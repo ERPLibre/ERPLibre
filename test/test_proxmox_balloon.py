@@ -202,8 +202,11 @@ class LaVoieConsole(unittest.TestCase):
         todo._pve_user_data = lambda *a, **k: ""
         # La posture se pose avant ces questions ; elle a ses épreuves.
         todo._deploy_ask_posture = lambda *a, **k: {}
-        # Nom, RAM min, mémoire à chaud, disque : dans l'ordre des questions.
-        pile, sortie, reste = saisir(["vm-essai", "2G", "", ""])
+        # Les réglages de l'invité ont leurs épreuves : bouchonnés ici.
+        todo._deploy_ask_guest = lambda vms, **_k: {}
+        # Nom, RAM min, mémoire à chaud, disque, installation : dans l'ordre
+        # des questions.
+        pile, sortie, reste = saisir(["vm-essai", "2G", "", "", "n"])
         with pile:
             pile.enter_context(
                 mock.patch.object(pve, "pick_storage", return_value="local")

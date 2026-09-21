@@ -9356,6 +9356,20 @@ def main() -> None:
     if not args.dry_run:
         preflight_firmware(args, resolved_osinfo, runner)
 
+    # LE RÉSEAU EST RENDU SÛR AVANT TOUT CE QUI EN DÉPEND. Il DÉMÉNAGE sur
+    # un autre /24 quand il recouvre ce que l'hôte route déjà, et l'adresse
+    # fixe de l'installateur est gravée dans l'initrd — où elle ne se
+    # renégocie plus. Choisie avant le déplacement, elle désigne un segment
+    # que plus rien ne route, et cet initrd ne porte que netcfg-static : il
+    # n'a aucun repli DHCP, et la question se pose sur une console série que
+    # personne ne regarde.
+    #
+    # Le démarrer ici rend de plus ses baux LISIBLES : « net-dhcp-leases »
+    # ne rend rien d'un réseau défini mais éteint, et le tirage se croit
+    # alors libre de toute la plage — jusqu'à redonner l'adresse d'une VM
+    # qui vit déjà.
+    ensure_network(network_name(args.network), runner)
+
     # Du premier fichier écrit jusqu'à virt-install : un échec retire ce que
     # ce lancement a créé. Le suivi de l'installateur reste dehors, le
     # domaine existe alors.
@@ -9458,7 +9472,6 @@ def main() -> None:
             )
 
         print(f"\n== 5/5 virt-install (--osinfo {resolved_osinfo}) ==")
-        ensure_network(network_name(args.network), runner)
         # Avant la création, et non après : la VM télécharge dès cloud-init.
         # Une famille sans magasin de certificats ne peut pas apprendre
         # l'autorité du cache : on l'en SOUSTRAIT plutôt que de la laisser buter

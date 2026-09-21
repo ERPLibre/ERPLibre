@@ -47,6 +47,8 @@ from script.todo.qemu_privilege import (
 from script.vm import verbs as vm_verbs
 from script.vm.backend import (
     LIBVIRT,
+    PVE,
+    VerbNotImplemented,
     group_by_host,
     handle_of,
     is_hosted,
@@ -615,6 +617,25 @@ def _log_header(vm: dict, branch: str, when: str) -> str:
     )
 
 
+def _ligne_ssh(handle, user: str = VM_USER_DEFAULT) -> str:
+    """La ligne à recopier pour entrer dans cette VM, ou "".
+
+    UN CONFORT, PAS UNE CONDITION D'EXISTENCE. Une VM libvirt sans bail
+    traverse le lanceur — son adresse se ré-résout en chemin — puis ne sait
+    pas encore composer sa ligne ssh. Laisser le refus sortir emportait la
+    boucle ET la fonction : aucun manifeste n'était écrit, si bien que les
+    VM joignables du même lot disparaissaient avec elle, leurs
+    installations détachées tournant sans rien pour les retrouver.
+
+    Vide dit « pas encore connue ». Le tableau de bord ré-résout l'adresse
+    à chaque tour, et l'affichera dès qu'elle existe.
+    """
+    try:
+        return vm_verbs.connect_command(handle, user=user)
+    except VerbNotImplemented:
+        return ""
+
+
 def launch_installs(
     vms: list[dict],
     branch: str,
@@ -710,19 +731,29 @@ def launch_installs(
         # laisserait trois vérités possibles si le dictionnaire bougeait
         # entre-temps, et c'est la preuve d'identité qui en souffrirait.
         fiche = handle_of(vm)
-        _launch_one(
-            fiche,
-            cmd_vm,
-            log_path,
-            installs=bool(branch),
-            # Une installation qui pose un NOYAU ne vaut rien avant le
-            # redémarrage : l'enveloppe s'en charge et ne conclut qu'après.
-            reboot=reboot_expected(cmd_vm),
-            emulated=is_emulated(vm.get("arch")),
-            identity=identity,
-            user=vm_user(vm),
-            secret=secret if vm.get("push_login") else None,
-        )
+        try:
+            _launch_one(
+                fiche,
+                cmd_vm,
+                log_path,
+                installs=bool(branch),
+                # Une installation qui pose un NOYAU ne vaut rien avant le
+                # redémarrage : l'enveloppe s'en charge et ne conclut
+                # qu'après.
+                reboot=reboot_expected(cmd_vm),
+                emulated=is_emulated(vm.get("arch")),
+                identity=identity,
+                user=vm_user(vm),
+                secret=secret if vm.get("push_login") else None,
+            )
+        except VerbNotImplemented as injoignable:
+            # Une VM sans point d'entrée n'emporte pas les autres : son
+            # refus va dans SON journal, que le tableau de bord affiche
+            # déjà, et la boucle poursuit. Refuser d'un bloc laisserait
+            # sans installation des machines qui, elles, se joignent.
+            with open(log_path, "a", encoding="utf-8") as journal:
+                journal.write(f"\n  ✗ {injoignable}\n")
+            continue
         entree = {
             "name": vm["name"],
             "ip": vm["ip"],
@@ -735,7 +766,7 @@ def launch_installs(
             # s'atteignent pas par ssh. Le tableau de bord l'affiche pour
             # qu'on la recopie : fausse, elle échoue chez qui la recopie, et
             # le message de ssh ne dit pas que le backend était le mauvais.
-            "ssh": vm_verbs.connect_command(fiche, user=vm_user(vm)),
+            "ssh": _ligne_ssh(fiche, user=vm_user(vm)),
             "user": vm_user(vm),
             # Ce que relaunch_install rejoue à l'identique. La commande ne
             # porte aucun secret — le cache, son autorité et la coupure hors
@@ -988,9 +1019,7 @@ def relaunch_install(
                 )
         if ip and not vm.get("pve"):
             vm["ip"] = ip
-            vm["ssh"] = vm_verbs.connect_command(
-                handle_of(vm), user=vm_user(vm)
-            )
+            vm["ssh"] = _ligne_ssh(handle_of(vm), user=vm_user(vm))
         ancien = _next_rotation(vm["log"])
         os.replace(vm["log"], ancien)
         try:
@@ -2770,6 +2799,16 @@ def delete_lines(vm) -> list:
             "",
             f"  /var/lib/libvirt/images/{vm['name']}.qcow2",
         ]
+    # LE VOCABULAIRE EST CLOS ICI AUSSI. Traiter libvirt puis SUPPOSER
+    # Proxmox donnait à une instance Lima le texte d'un hôte qu'elle n'a
+    # pas — « qm destroy … --purge » sur un hôte nommé « ? ». C'est la
+    # faute même que cette fonction existe pour empêcher, un backend plus
+    # tard.
+    if handle.backend != PVE:
+        return [
+            f"Cet écran ne sait pas détruire une VM « {handle.backend} ».",
+            "Rien ne sera touché ici.",
+        ]
     hote = handle.host.get("target") or "?"
     return [
         t("On the Proxmox host {host}, VM {vmid} is stopped").format(
@@ -4039,9 +4078,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 ip = await asyncio.to_thread(virsh_ip, vm["name"])
                 if ip and ip != vm.get("ip"):
                     vm["ip"] = ip
-                    vm["ssh"] = vm_verbs.connect_command(
-                        handle_of(vm), user=vm_user(vm)
-                    )
+                    vm["ssh"] = _ligne_ssh(handle_of(vm), user=vm_user(vm))
                     changed = True
             if changed:
                 self._refresh_ssh()
@@ -4073,11 +4110,32 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
         def action_follow(self) -> None:
             self._follow = not self._follow
 
+        def _verbe(self, faire):
+            """Exécute un verbe de VM. Rend son résultat, ou None.
+
+            UNE EXCEPTION DANS UNE ACTION TEXTUAL DÉMONTE L'APPLICATION :
+            l'écran disparaît, une trace s'imprime, et `run()` revient
+            NORMALEMENT — si bien que le « except » posé autour de lui par
+            le menu ne se déclenche jamais. L'utilisateur se retrouve au
+            shell sans un mot du programme, tandis que l'installation,
+            détachée, continue sans plus rien pour la suivre.
+
+            Un backend qui ne sait pas faire le DIT. C'est une nouvelle à
+            afficher, pas une panne du tableau de bord.
+            """
+            try:
+                return faire()
+            except VerbNotImplemented as refus:
+                self.notify(str(refus), severity="warning")
+                return None
+
         def action_ssh(self) -> None:
             vm = self._vm_by_name(self._selected)
             if not vm:
                 return
-            cmd = vm_ssh_prefix(vm)
+            cmd = self._verbe(lambda: vm_ssh_prefix(vm))
+            if not cmd:
+                return
             with self.suspend():
                 print(f"\n→ {cmd}\n")
                 os.system(f"{cmd} || true")
@@ -4100,9 +4158,13 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
             # L'identité choisit l'outil ET la séquence de sortie : elles
             # ne sont pas les mêmes selon qui attache, et la donner fausse
             # laisse l'utilisateur enfermé dans une console.
-            ouverture = vm_verbs.console(
-                handle_of(vm), sudo=sudo_prefix(), uri=URI
+            ouverture = self._verbe(
+                lambda: vm_verbs.console(
+                    handle_of(vm), sudo=sudo_prefix(), uri=URI
+                )
             )
+            if not ouverture:
+                return
             cmd, titre, sortie = ouverture
             with self.suspend():
                 # La console n'affiche que ce qui arrive APRÈS l'attachement :
@@ -4269,26 +4331,44 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
         def _virsh_bulk(action, cibles):
             """Suspend/reprend chaque VM, chacune par SON hyperviseur.
 
+            Rend les NOMS qu'elle n'a pas pu traiter, pour que l'appelant
+            n'annonce pas le lot entier. Compter comme mise en pause une VM
+            qui tourne encore est le même défaut que la pause posée sur la
+            mauvaise machine : rien ne casse, rien n'alerte.
+
             `cibles` : des identités. La pause est le pire endroit pour se
             tromper de machine — rien ne casse, rien n'alerte, et la VM
             figée est celle qu'on n'a pas regardée.
 
+            UN BACKEND QUI NE SAIT PAS METTRE EN PAUSE REFUSE, et ce refus
+            n'est ni une panne de sous-processus ni une raison d'abandonner
+            les suivantes. Absent du filet, il sortait de la boucle et
+            laissait en marche tout ce qui venait après la première
+            refusée.
+
             Le délai est celui de la plus lente : une commande distante
             traverse un ou deux rebonds avant d'atteindre l'hyperviseur.
             """
+            manques = []
             for handle in cibles:
                 try:
+                    commande = vm_verbs.power_command(
+                        handle, action, sudo_prefix(), URI
+                    )
+                except VerbNotImplemented:
+                    manques.append(handle.name)
+                    continue
+                try:
                     subprocess.run(
-                        vm_verbs.power_command(
-                            handle, action, sudo_prefix(), URI
-                        ),
+                        commande,
                         shell=True,
                         capture_output=True,
                         text=True,
                         timeout=60,
                     )
                 except (OSError, subprocess.SubprocessError):
-                    pass
+                    manques.append(handle.name)
+            return manques
 
         # -- largeur des colonnes ---------------------------------------- #
         COL_STEP = 2
@@ -4435,11 +4515,12 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 self.notify(t("No IP for this VM."), severity="error")
                 return
             avant = f"{guard} && " if guard else ""
+            prefixe = self._verbe(lambda: vm_ssh_prefix(vm, tty=True))
+            if not prefixe:
+                return
             with self.suspend():
                 print(f"\n=== {title} — {vm['name']} ===")
-                os.system(
-                    f"{avant}{vm_ssh_prefix(vm, tty=True)} {shlex.quote(cmd)} || true"
-                )
+                os.system(f"{avant}{prefixe} {shlex.quote(cmd)} || true")
                 input(f"\n{t('Press Enter to return to the monitor')}… ")
 
         def _run_update(self, vm, parts) -> None:
@@ -4485,9 +4566,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                     ).format(name=nom)
                 if ip != vm.get("ip"):
                     vm["ip"] = ip
-                    vm["ssh"] = vm_verbs.connect_command(
-                        handle_of(vm), user=vm_user(vm)
-                    )
+                    vm["ssh"] = _ligne_ssh(handle_of(vm), user=vm_user(vm))
                     self._refresh_ssh()
             return ""
 
@@ -4521,13 +4600,17 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 # seule autorité sur son VMID ; une VM locale a déjà prouvé
                 # son UUID dans _db_restore_refusal.
                 fiche = handle_of(vm)
-                garde = (
-                    vm_verbs.host_command(
-                        fiche, vm_verbs.identity_guard(fiche)
+                garde = ""
+                if vm.get("pve"):
+                    # Sans garde composable, on ne part pas : restaurer sans
+                    # lui écraserait la base de ce que porte le VMID.
+                    garde = self._verbe(
+                        lambda: vm_verbs.host_command(
+                            fiche, vm_verbs.identity_guard(fiche)
+                        )
                     )
-                    if vm.get("pve")
-                    else ""
-                )
+                    if not garde:
+                        return
                 self._run_in_vm(
                     vm,
                     db_restore_cmd(parts, database, image),
@@ -4547,22 +4630,34 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
             )
 
         def _ask_delete(self, vm) -> None:
-            """Suppression : jamais sans une seconde main."""
+            """Suppression : jamais sans une seconde main.
 
-            def confirmed(yes):
-                if not yes:
-                    return
-                # Le garde d'identité voyage avec la VM : c'est ce qui
-                # rend une suppression sûre depuis un suivi ROUVERT, dont le
-                # manifeste peut avoir des semaines. L'identité choisit le
-                # backend. Une VM locale passe par delete_vm_cmd, qui retire
-                # aussi sa réservation DHCP et ses journaux libvirt.
-                fiche = handle_of(vm)
-                cmd = (
+            LA COMMANDE EST COMPOSÉE AVANT L'ÉCRAN, et pas seulement pour
+            attraper le refus : un backend qu'on ne sait pas détruire ferait
+            autrement LIRE puis ACCORDER une destruction qui n'aura pas
+            lieu. Composée ici, elle garantit aussi que le texte montré et
+            le geste lancé viennent de la même décision.
+
+            Le garde d'identité voyage avec la VM : c'est ce qui rend une
+            suppression sûre depuis un suivi ROUVERT, dont le manifeste peut
+            avoir des semaines. L'identité choisit le backend. Une VM locale
+            passe par delete_vm_cmd, qui retire aussi sa réservation DHCP et
+            ses journaux libvirt.
+            """
+            fiche = handle_of(vm)
+            cmd = self._verbe(
+                lambda: (
                     delete_vm_cmd(fiche.name, True, fiche.proof)
                     if resolves_locally(fiche)
                     else vm_verbs.delete_command(fiche, with_disks=True, tr=t)
                 )
+            )
+            if not cmd:
+                return
+
+            def confirmed(yes):
+                if not yes:
+                    return
                 from script.todo import todo_journal
 
                 with self.suspend():
@@ -5066,9 +5161,19 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                     else t("No paused VM to resume.")
                 )
                 return
-            await asyncio.to_thread(self._virsh_bulk, action, targets)
+            manques = await asyncio.to_thread(
+                self._virsh_bulk, action, targets
+            )
             verb = t("paused") if action == "suspend" else t("resumed")
-            self.notify(f"{len(targets)} VM {verb}.")
+            # LE COMPTE EST CELUI DES VM TRAITÉES. Annoncer le lot entier
+            # quand une partie n'a pas bougé laisse croire un parc au repos
+            # qui tourne encore.
+            message = f"{len(targets) - len(manques)} VM {verb}."
+            if manques:
+                message += f" {len(manques)} {t('left alone:')} " + ", ".join(
+                    manques
+                )
+            self.notify(message)
             # Rafraîchit tout de suite l'état libvirt (pause/reprise visible).
             self.run_worker(self._tick_domstate(), exclusive=False)
 
