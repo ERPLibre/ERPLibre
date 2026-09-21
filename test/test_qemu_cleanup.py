@@ -27,6 +27,7 @@ sys.argv = ["todo.py"]
 from script.qemu import deploy_qemu as DQ  # noqa: E402
 from script.todo import qemu_privilege  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
+from script.vm import backend as vm_backend  # noqa: E402
 
 # La forme que produit libvirt : le nvram porte un attribut « template »,
 # qu'un filtre sur la seule valeur de l'élément laisse passer.
@@ -447,8 +448,14 @@ class TestLesFichiersOuverts(unittest.TestCase):
 class TestLesDomainesDeSonde(unittest.TestCase):
     """Un domaine de sonde firmware resté défini est proposé au retrait."""
 
-    def _nettoyer(self, reponse):
+    UUID = "0f0f0f0f-5555-6666-7777-888888888888"
+
+    def _nettoyer(self, reponse, uuid=UUID):
         todo = todo_avec({"vm-a": "", "erplibre-fwprobe-0a1b2c3d": ""})
+        todo._qemu_list_domains_proved = lambda: (
+            vm_backend.libvirt_handle("vm-a", uuid="1" * 8 + self.UUID[8:]),
+            vm_backend.libvirt_handle("erplibre-fwprobe-0a1b2c3d", uuid=uuid),
+        )
         todo.execute = mock.Mock()
         with (
             mock.patch("builtins.input", return_value=reponse),
@@ -467,6 +474,16 @@ class TestLesDomainesDeSonde(unittest.TestCase):
         self.assertLess(cmds[0].index(" undefine "), cmds[0].index(" && { _noms="))
         self.assertIn(f"{DQ.LIBVIRT_LOG_DIR} erplibre-fwprobe-0a1b2c3d", cmds[0])
         self.assertNotIn("vm-a", cmds[0])
+
+    def test_the_identity_guard_runs_before_undefine(self):
+        """Le retrait passe par le verbe gardé : l'UUID lu avec la liste est
+        comparé avant tout « destroy »."""
+        cmd = self._nettoyer("y")[0]
+        self.assertIn(self.UUID, cmd)
+        self.assertLess(cmd.index("REFUS"), cmd.index(" destroy "))
+
+    def test_a_probe_without_proof_is_refused(self):
+        self.assertEqual([], self._nettoyer("y", uuid=""))
 
     def test_refusal_runs_nothing(self):
         self.assertEqual([], self._nettoyer("n"))
@@ -620,6 +637,7 @@ VOISINS = ["vm-ab.log", "vm-a.log.1.log", "vm-b.log", "vm-a.txt", "vm-b-console.
 FAUX_VIRSH = """#!/bin/sh
 echo "virsh $*" >> "$FAUX_JOURNAL"
 case " $* " in
+  *" domuuid "*) echo "${FAUX_UUID:-}" ;;
   *" list "*) [ "${FAUX_LIST_RC:-0}" = 0 ] || exit "$FAUX_LIST_RC"
     for d in $FAUX_DOMAINES; do echo "$d"; done ;;
   *" undefine "*) exit "${FAUX_UNDEFINE_RC:-0}" ;;
@@ -764,13 +782,26 @@ class LesProprietairesDUnJournal(unittest.TestCase):
 
 class LesCheminsDeSuppression(JournauxBase):
     """Chaque suppression du menu efface les journaux APRÈS un undefine
-    réussi, et seulement alors."""
+    réussi, et seulement alors.
+
+    L'effacement et le nettoyage des fantômes passent par le garde
+    d'identité : la liste donne à chaque domaine son UUID, et la doublure
+    virsh le rend à « domuuid », sans quoi la commande s'arrête avant
+    l'undefine."""
+
+    UUID = "0f0f0f0f-1111-2222-3333-444444444444"
+
+    def lance(self, cmd, **env_faux):
+        return super().lance(cmd, **{"FAUX_UUID": self.UUID, **env_faux})
 
     def menu(self, entrees, methode, domaines=("vm-a",)):
         todo = TODO.__new__(TODO)
         todo.execute = mock.MagicMock()
         todo._qemu_list_vms = lambda: None
         todo._qemu_list_domains = lambda: list(domaines)
+        todo._qemu_list_domains_proved = lambda: tuple(
+            vm_backend.libvirt_handle(d, uuid=self.UUID) for d in domaines
+        )
         with (
             mock.patch("builtins.input", side_effect=entrees),
             mock.patch("builtins.print"),
@@ -795,7 +826,7 @@ class LesCheminsDeSuppression(JournauxBase):
 
     def commandes(self):
         return {
-            "suppression": self.menu(["1", "n", "y"], "_qemu_delete_vm"),
+            "suppression": self.menu(["1", "n", "vm-a"], "_qemu_delete_vm"),
             "fantôme": self.fantome(),
         }
 

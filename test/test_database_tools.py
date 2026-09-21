@@ -192,16 +192,22 @@ class UneDestructionNAnnonceQueCeQuElleAFait(unittest.TestCase):
             )
 
         mod.execute_shell = faux_shell
+        # Le contrôle par base répond « jetable » : ces tests portent sur
+        # l'annonce, le refus a les siens dans test_db_drop_all.
+        guard = mod.drill_guard
+        jetable = guard.Inspection(guard.DRILL)
 
         class Config:
             database = ""
             test_only = True
+            force = False
 
         mod.get_config = lambda: Config()
         sortie, erreur = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(sortie):
-            with contextlib.redirect_stderr(erreur):
-                code = mod.main()
+        with patch.object(guard, "inspect", lambda *a, **k: jetable):
+            with contextlib.redirect_stdout(sortie):
+                with contextlib.redirect_stderr(erreur):
+                    code = mod.main()
         return code, sortie.getvalue(), erreur.getvalue()
 
     def test_a_failed_drop_is_not_announced_as_done(self):

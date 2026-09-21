@@ -47,6 +47,7 @@ from script.todo.deploy_form_lib import (  # noqa: E402
     stable_ip_flags,
 )
 from script.todo.todo import TODO  # noqa: E402
+from script.vm import backend as vm_backend  # noqa: E402
 
 try:
     import textual  # noqa: F401
@@ -1195,10 +1196,16 @@ class LeRetraitALaSuppression(unittest.TestCase):
         self.assertEqual([], self.retraits(appels))
 
     def menu(self, entrees, methode):
+        """La commande que joue le menu. La liste prouvée donne à « vm-a »
+        l'UUID que la doublure virsh rend à « domuuid » quand le test passe
+        FAUX_UUID="uuid-a" : le garde d'identité laisse alors passer."""
         todo = TODO.__new__(TODO)
         todo.execute = mock.MagicMock()
         todo._qemu_list_vms = lambda: None
         todo._qemu_list_domains = lambda: ["vm-a"]
+        todo._qemu_list_domains_proved = lambda: (
+            vm_backend.libvirt_handle("vm-a", uuid="uuid-a"),
+        )
         with (
             mock.patch("builtins.input", side_effect=entrees),
             mock.patch("builtins.print"),
@@ -1210,8 +1217,8 @@ class LeRetraitALaSuppression(unittest.TestCase):
         return todo.execute.exec_command_live.call_args.args[0]
 
     def test_the_menu_deletion_releases_before_undefine(self):
-        cmd = self.menu(["1", "n", "y"], "_qemu_delete_vm")
-        _res, appels = self.lance(cmd)
+        cmd = self.menu(["1", "n", "vm-a"], "_qemu_delete_vm")
+        _res, appels = self.lance(cmd, FAUX_UUID="uuid-a")
         self.avant_undefine(appels)
 
     def test_the_ghost_cleanup_releases_before_undefine(self):
@@ -1227,7 +1234,7 @@ class LeRetraitALaSuppression(unittest.TestCase):
             mock.patch("script.todo.qemu_manage.subprocess.run", side_effect=faux_run),
         ):
             cmd = self.menu(["y"], "_cleanup_ghost_domains")
-        _res, appels = self.lance(cmd)
+        _res, appels = self.lance(cmd, FAUX_UUID="uuid-a")
         self.avant_undefine(appels)
 
 

@@ -69,6 +69,7 @@ from descente import (
 
 from script.proxmox import nesting  # noqa: E402
 from script.proxmox import proxmox_deploy as pve  # noqa: E402
+from script.vm import backend as vm_backend  # noqa: E402
 
 # Une Debian nue : c'est elle qui recevra libvirt et qemu-kvm.
 DISTRO = "debian"
@@ -203,19 +204,27 @@ def parse_domifaddr(texte):
 
 
 def parse_domaine(xml):
-    """Le domaine tourne-t-il sous KVM, et son CPU passe-t-il l'hôte ?
+    """Le domaine tourne-t-il sous KVM, son CPU passe-t-il, et qui est-il ?
 
-    Les deux comptent, et pour la même raison : un domaine type='qemu' est
-    ÉMULÉ, et un CPU qui ne passe pas les drapeaux de l'hôte ne porte pas la
-    virtualisation — l'étage suivant serait émulé à son tour, sept minutes et
-    demie de démarrage, sans qu'aucun code de retour ne le dise.
+    Les deux premiers comptent pour la même raison : un domaine type='qemu'
+    est ÉMULÉ, et un CPU qui ne passe pas les drapeaux de l'hôte ne porte pas
+    la virtualisation — l'étage suivant serait émulé à son tour, sept minutes
+    et demie de démarrage, sans qu'aucun code de retour ne le dise.
+
+    L'UUID est le troisième, et il était JETÉ : cette description est lue de
+    toute façon, et un nom de domaine se réemploie là où un UUID naît et
+    meurt avec la machine. Sans lui, la destruction ne pouvait garder que
+    par le nom.
     """
     propre = pve.strip_ssh_noise(xml or "")
     domaine = re.search(r"<domain[^>]*\btype=['\"](\w+)['\"]", propre)
     cpu = re.search(r"<cpu[^>]*\bmode=['\"]([\w-]+)['\"]", propre)
+    # Le frère immédiat de « <name> », et présent même sur un domaine arrêté.
+    uuid = re.search(r"<uuid>\s*([0-9a-fA-F-]{36})\s*</uuid>", propre)
     return {
         "type": domaine.group(1) if domaine else "",
         "cpu": cpu.group(1) if cpu else "",
+        "uuid": uuid.group(1) if uuid else "",
     }
 
 
@@ -526,27 +535,50 @@ class Descente(descente.Descente):
             self.dire("      ✗ créée, mais sans adresse : rien à joindre")
             return None, None
         self.dire(f"      {nom} : {adresse}")
-        return nom, adresse
+        # L'IDENTITÉ EST L'UUID, et non le nom. Le nom adresse, l'UUID
+        # prouve : c'est ce qui permet à la destruction de refuser une
+        # machine qui aurait pris ce nom depuis. Un rapport écrit avant ce
+        # changement porte un nom, et reste défaisable — la destruction
+        # reconnaît les deux formes.
+        return (vu["uuid"] or nom), adresse
 
 
 def _domaines_chez(parent):
-    """Les noms de domaines libvirt du parent, ou None s'il ne répond pas."""
-    code, out = pve.run(parent, "virsh -c qemu:///system list --all --name", 180)
+    """Les domaines libvirt du parent, {nom: uuid}, ou None s'il se tait.
+
+    Une seule lecture donne le nom ET la preuve. « --name » précède
+    « --uuid » sans rien changer à la sortie, qui porte l'UUID en tête
+    quel que soit l'ordre. Un domaine dont la ligne n'a pas d'UUID y
+    figure avec "" : il reste nommable, donc refusable.
+    """
+    code, out = pve.run(
+        parent, "virsh -c qemu:///system list --all --name --uuid", 180
+    )
     if code:
         return None
-    return [
-        ligne.strip()
-        for ligne in pve.strip_ssh_noise(out).splitlines()
-        if ligne.strip()
-    ]
+    return {
+        d.name: d.proof
+        for d in vm_backend.parse_uuid_listing(pve.strip_ssh_noise(out))
+    }
+
+
+def _preuve_attendue(identite, nom):
+    """L'UUID que le rapport exige du domaine `nom`, ou "" s'il n'en a pas.
+
+    Un rapport écrit avant que creer_enfant rende l'UUID, ou une création
+    interrompue après que `noter` a reçu le nom, porte le NOM comme
+    identité : il reste défaisable, avec ce que le nom seul vaut.
+    """
+    attendu = (identite or "").strip()
+    return "" if attendu == nom else attendu
 
 
 def sonder_une(parent_alias, identite, nom, journal, hote=None):
     """Ce que detruire_une ferait de ce domaine, sans rien arrêter ni effacer.
 
     Mêmes arguments et même lecture que detruire_une. Rend True quand le
-    défaire réussirait — domaine présent, ou déjà absent —, False quand le
-    parent ne répond pas.
+    défaire réussirait — domaine présent et de la bonne preuve, ou déjà
+    absent —, False quand le parent ne répond pas ou que l'UUID a changé.
     """
     parent = hote or {"target": parent_alias, "sudo": "sudo ", "jump": ""}
     presents = _domaines_chez(parent)
@@ -555,21 +587,37 @@ def sonder_une(parent_alias, identite, nom, journal, hote=None):
         return False
     if nom not in presents:
         dire(f"    — {nom} : déjà absent de {parent_alias}", journal)
-    else:
-        dire(f"    ✓ {nom} présent sur {parent_alias}", journal)
+        return True
+    attendu = _preuve_attendue(identite, nom)
+    if attendu and presents[nom] != attendu:
+        dire(
+            f"    ✗ {nom} sur {parent_alias} : l'UUID a changé"
+            f" ({presents[nom] or 'aucun'}), ne serait pas touché",
+            journal,
+        )
+        return False
+    garde = "" if attendu else ", garde par le nom seul"
+    dire(f"    ✓ {nom} présent sur {parent_alias}{garde}", journal)
     return True
 
 
 def detruire_une(parent_alias, identite, nom, journal, hote=None):
-    """Arrête puis détruit UNE VM chez son parent, par son NOM.
+    """Arrête puis détruit UNE VM chez son parent, par son nom et sa preuve.
 
-    `identite` est ce que creer_enfant a noté : le nom du domaine, connu
-    avant la création, et non un UUID. creer_enfant ne le note que s'il est
-    libre chez le parent : un nom inscrit au rapport désigne donc un domaine
-    que la descente a créé, et non un homonyme qui l'y attendait. Il ne sert
-    qu'au journal ; la recherche se fait par égalité STRICTE de `nom` : un
-    filtre par sous-chaîne aurait pris une « deep-qemu-lab » de production,
-    et « --remove-all-storage » efface un disque pour de bon.
+    `identite` est ce que le rapport porte : l'UUID que creer_enfant rend,
+    ou le nom du domaine qu'il a noté avant la création. creer_enfant ne
+    note ce nom que s'il est libre chez le parent : un nom inscrit au
+    rapport désigne donc un domaine que la descente a créé, et non un
+    homonyme qui l'y attendait.
+
+    La recherche se fait par égalité STRICTE de `nom` : un filtre par
+    sous-chaîne aurait pris une « deep-qemu-lab » de production, et
+    « --remove-all-storage » efface un disque pour de bon.
+
+    ET PAR L'UUID QUAND LE RAPPORT EN PORTE UN. Le nom seul ne prouve rien :
+    entre l'écriture du rapport et son défaisage, une autre machine peut
+    avoir pris ce nom. Un rapport qui ne porte que le nom reste défaisable,
+    avec ce que le nom seul vaut, et le journal le dit.
 
     `hote` : le dict d'hôte du parent quand il ne se joint pas par son seul
     alias — la racine empruntée, que joindre_racine rend avec son rebond et
@@ -584,6 +632,19 @@ def detruire_une(parent_alias, identite, nom, journal, hote=None):
     if nom not in presents:
         dire(f"    — {nom} : absent de {parent_alias}", journal)
         return True
+    attendu = _preuve_attendue(identite, nom)
+    if not attendu:
+        dire(
+            f"    ⚠ {nom} : rapport sans UUID, garde par le nom seul",
+            journal,
+        )
+    elif presents[nom] != attendu:
+        dire(
+            f"    ✗ {nom} sur {parent_alias} : l'UUID a changé"
+            f" ({presents[nom] or 'aucun'}), rien touché",
+            journal,
+        )
+        return False
     # La réservation DHCP que deploy_qemu.py a posée chez le parent part
     # avant la définition, qui seule dit quelle MAC la VM portait.
     pve.run(
