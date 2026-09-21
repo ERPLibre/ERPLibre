@@ -635,6 +635,14 @@ class DatabaseManager:
     def create_backup_from_database(self, show_remote_list: bool = True) -> None:
         self._guard_image_db()
         database_name = self.select_database()
+        # Le refus est une réponse : `select_database` rend faux quand
+        # PostgreSQL est illisible, qu'aucune base n'existe ou que « 0 »
+        # renonce. Sans ce garde, la commande reçoit « --database False », et
+        # la question du nom de fichier, posée avant, laisse croire le choix
+        # pris.
+        if not database_name:
+            print(t("No database selected."))
+            return
         backup_name = input("\U0001f4ac Backup name (default = name+date.zip) : ")
         if not backup_name:
             backup_name = (

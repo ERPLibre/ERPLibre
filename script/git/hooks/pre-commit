@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
-"""Hook pre-commit : refuse un commit écrit sur master, puis montre les
-commentaires hors convention des fichiers indexés.
+"""Hook pre-commit : refuse un commit écrit sur master, puis montre ce
+qu'il y a à relire dans les fichiers indexés.
 
 Le travail se fait sur une branche `dev/<nom>` tirée de master, fusionnée
 dans master par `git merge --no-ff`. Un commit écrit directement sur une
@@ -23,6 +23,11 @@ désinstaller la même semaine.
 Il relaie aussi check_python_version.py, sans bloquer davantage : le source
 indexé qui ne parse pas sous le Python de conf/python-erplibre-version.
 
+LES DÉTECTEURS, UNE SEULE MÉCANIQUE. Ils partagent la convention de sortie
+des outils du dépôt — 0 rien, 1 des trouvailles, 2 l'outil a échoué — et donc
+le même lancement, le même plafond et le même silence quand il n'y a rien.
+Écrire chacun à côté du précédent aurait donné autant de façons de se taire.
+
 Installation :
 
     git config core.hooksPath script/git/hooks
@@ -31,6 +36,7 @@ Il sort en 1 sur une branche protégée, en 0 sinon. Pour interroger les
 contrôles à la main, sur un fichier ou un répertoire :
 
     python3 script/analyse/check_comment_hygiene.py script/todo/todo.py
+    python3 script/analyse/check_guard_shape.py test/
     python3 script/analyse/check_python_version.py script/todo/todo.py
 """
 
@@ -40,8 +46,8 @@ import sys
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parents[3]
-OUTIL = RACINE / "script" / "analyse" / "check_comment_hygiene.py"
-VERSION = RACINE / "script" / "analyse" / "check_python_version.py"
+ANALYSE = RACINE / "script" / "analyse"
+VERSION = ANALYSE / "check_python_version.py"
 
 # En queue de sys.path, pour la même raison que dans commit_msg_lib : en
 # tête, le `test/` de la racine masquerait le paquet `test` du Python.
@@ -67,8 +73,44 @@ EN_COURS = (
     "rebase-apply",
 )
 
-# Au-delà, le rapport cesse d'être une invitation et devient un mur.
+# Au-delà, le rapport cesse d'être une invitation et devient un mur. Le
+# plafond est PAR OUTIL : deux rapports tronqués valent mieux qu'un seul
+# qui mange la place de l'autre.
 PLAFOND = 12
+
+# Chaque outil, son titre et ce qu'il faut savoir pour agir. La liste est
+# la seule chose à toucher pour en ajouter un autre.
+OUTILS = (
+    {
+        "script": "check_comment_hygiene.py",
+        "titre": "commentaires à relire dans ce que vous committez",
+        "pied": (
+            "  🔴 identifiant : à retirer. 🟡 récit, chaîne : à relire — un"
+            " fait durable\n     reste, l'incident où on l'a vu part."
+            "\n  La règle : .claude/rules/04-code-conventions.md"
+        ),
+    },
+    {
+        "script": "check_discarded_verdict.py",
+        "titre": "verdicts jetés là où le fichier les lit ailleurs",
+        "pied": (
+            "  🟡 Ce dépôt LIT cette réponse ailleurs. Jetée, elle se lit"
+            " comme\n     un succès — un refus annoncé comme une"
+            " suppression faite.\n     Un appelant peut avoir raison de"
+            " l'ignorer : qu'il le dise."
+        ),
+    },
+    {
+        "script": "check_guard_shape.py",
+        "titre": "gardes épinglés au texte du source",
+        "pied": (
+            "  🟡 Ce garde compare l'ORTHOGRAPHE du code. Il sera vert le"
+            " jour\n     où il devrait être rouge, et rouge sur un"
+            " renommage anodin.\n     Mesurer la propriété demande souvent"
+            " l'arbre syntaxique."
+        ),
+    },
+)
 
 
 def _git(*args: str) -> subprocess.CompletedProcess:
@@ -119,7 +161,7 @@ def refuser(branche: str) -> None:
 
 
 def tronque(lignes, plafond=PLAFOND):
-    """Le rapport de check_comment_hygiene ramené à `plafond` trouvailles.
+    """Le rapport d'un détecteur ramené à `plafond` trouvailles.
 
     Les 🔴 passent avant les 🟡 : un fichier de test lu jusqu'à ses chaînes
     porte souvent des dizaines de signaux, et couper dans l'ordre des lignes
@@ -154,49 +196,56 @@ def tronque(lignes, plafond=PLAFOND):
     return rendu
 
 
-def commentaires() -> int:
-    if not OUTIL.is_file():
-        return 0
-
+def rapport(outil):
+    """Les lignes à montrer pour cet outil, [] s'il n'y a rien à dire."""
+    chemin = ANALYSE / outil["script"]
+    if not chemin.is_file():
+        return []
     try:
         sortie = subprocess.run(
-            [sys.executable, str(OUTIL), "--staged", "--no-color"],
+            [sys.executable, str(chemin), "--staged", "--no-color"],
             capture_output=True,
             text=True,
             cwd=str(RACINE),
             timeout=30,
         )
     except (OSError, subprocess.SubprocessError):
-        return 0
-
+        return []
     if sortie.returncode not in (0, 1):
         # Jamais bloquant, mais jamais muet non plus : un outil cassé qui se
         # tait se confond avec un dépôt propre.
         print(
-            f"\n  ⓘ check_comment_hygiene a échoué ({sortie.returncode}) ;"
-            " les commentaires n'ont pas été relus\n",
+            f"\n  ⓘ {outil['script']} a échoué ({sortie.returncode}) ;"
+            " ce qu'il lit n'a pas été relu\n",
             file=sys.stderr,
         )
-        return 0
-
+        return []
     if sortie.returncode != 1 or not sortie.stdout.strip():
-        return 0
+        return []
+    return tronque(sortie.stdout.rstrip("\n").split("\n"))
 
-    lignes = tronque(sortie.stdout.rstrip("\n").split("\n"))
 
-    print(
-        "\n  ⓘ commentaires à relire dans ce que vous committez\n",
-        file=sys.stderr,
-    )
-    for ligne in lignes:
-        print(f"   {ligne}", file=sys.stderr)
-    print(
-        "\n  🔴 identifiant : à retirer. 🟡 récit, chaîne : à relire — un fait durable"
-        "\n     reste, l'incident où on l'a vu part."
-        "\n  La règle : .claude/rules/04-code-conventions.md"
-        "\n  Le commit n'est PAS bloqué. Corrigez ce que vous touchez.\n",
-        file=sys.stderr,
-    )
+def main() -> int:
+    branche = branche_protegee()
+    if branche:
+        refuser(branche)
+        return 1
+    dit = False
+    for outil in OUTILS:
+        lignes = rapport(outil)
+        if not lignes:
+            continue
+        dit = True
+        print(f"\n  ⓘ {outil['titre']}\n", file=sys.stderr)
+        for ligne in lignes:
+            print(f"   {ligne}", file=sys.stderr)
+        print(f"\n{outil['pied']}", file=sys.stderr)
+    if dit:
+        print(
+            "\n  Le commit n'est PAS bloqué. Corrigez ce que vous touchez.\n",
+            file=sys.stderr,
+        )
+    syntaxe()
     return 0
 
 
@@ -224,16 +273,6 @@ def syntaxe() -> None:
     for ligne in lignes:
         print(f"   {ligne}", file=sys.stderr)
     print("\n  Le commit n'est PAS bloqué.\n", file=sys.stderr)
-
-
-def main() -> int:
-    branche = branche_protegee()
-    if branche:
-        refuser(branche)
-        return 1
-    commentaires()
-    syntaxe()
-    return 0
 
 
 if __name__ == "__main__":
