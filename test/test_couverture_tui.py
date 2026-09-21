@@ -506,7 +506,7 @@ class TestLeMenuCouverture(MenuSansEffet, unittest.TestCase):
             menu,
         )
         self.assertIn("[12] " + todo_i18n.t("Database - Database tools"), menu)
-        self.assertIn("[23] " + todo_i18n.t("System - Diagnostic and disk space"), menu)
+        self.assertIn("[24] " + todo_i18n.t("System - Diagnostic and disk space"), menu)
 
     def test_each_entry_reaches_its_action(self):
         actions = (
