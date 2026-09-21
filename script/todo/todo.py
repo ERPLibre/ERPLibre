@@ -177,12 +177,15 @@ from script.todo.container_menu import ContainerMenuMixin
 from script.todo.database_manager import DatabaseManager
 from script.todo.deploy_target_menu import DeployTargetMenuMixin
 from script.todo.devstack_menu import DevstackMenuMixin
+from script.todo.egress_book_menu import EgressBookMenuMixin
+from script.todo.forge_menu import ForgeMenuMixin
 from script.todo.format_menu import FormatMenuMixin
 from script.todo.git_fork_menu import GitForkMenuMixin
 from script.todo.git_worktree_menu import GitWorktreeMenuMixin
 from script.todo.git_repo_menu import GitRepoMenuMixin, gel_des_sources
 from script.todo.install_update_menu import InstallUpdateMenuMixin
 from script.todo.kdbx_manager import KdbxManager
+from script.todo.lima_menu import LimaMenuMixin
 from script.todo.longtest_menu import LongTestMenuMixin
 from script.todo.mobile_menu import MobileMenuMixin
 from script.todo.module_menu import ModuleMenuMixin
@@ -214,9 +217,6 @@ from script.todo.todo_i18n import get_lang, lang_is_configured, set_lang, t
 from script.todo.transform_menu import TransformMenuMixin
 from script.todo.version_manager import get_odoo_version
 from script.todo.vm_backend_menu import VmBackendMenuMixin
-from script.todo.egress_book_menu import EgressBookMenuMixin
-from script.todo.forge_menu import ForgeMenuMixin
-from script.todo.lima_menu import LimaMenuMixin
 from script.todo.vpn_menu import VpnMenuMixin
 
 ERROR_LOG_PATH = ".erplibre.error.txt"
@@ -250,7 +250,6 @@ try:
     # openai n'est chargé qu'à l'usage, par l'assistant : l'importer ici
     # doublerait la durée de l'import de TODO, à chaque lancement.
     import todo_file_browser
-
     # import urwid
     # TODO implement rich for beautiful print and table
     # import rich
@@ -6918,6 +6917,24 @@ class TODO(
 
         from script.analyse import monitoring
 
+        # CE QUI N'EST PAS TENU, DIT AVANT LE SECRET. L'écran de choix
+        # refuse chaque analyse avec sa raison, mais après la saisie de la
+        # clé d'API, trop tard pour renoncer : le refus vient donc ici,
+        # avant elle. Aucune analyse ne lit une session RPC : elles
+        # descendent dans des tables qu'aucune session n'expose, et la
+        # dernière écrit.
+        if not monitoring.available(monitoring.KIND_LIVE):
+            print(f"\u26a0  {t('No analysis reads a live instance yet.')}")
+            for analyse in monitoring.unavailable(monitoring.KIND_LIVE):
+                print(f"   \u2716 {t(analyse['title'])}")
+                print(f"     {t(analyse['why_not'])}")
+            print()
+            if not self._is_yes(
+                input(t("Connect anyway, to check the credentials? (y/N): "))
+            ):
+                return None
+            print()
+
         base_url = input(t("Instance URL (ex. https://example.com): ")).strip()
         if not base_url:
             return None
@@ -8404,6 +8421,12 @@ class TODO(
         status = self.execute.exec_command_live(
             f"{env_prefix}{commande}", source_erplibre=False
         )
+        # L'ÉTAT SUIT LE LANCEMENT, et non l'intention : le code de
+        # sortie de la compilation écrit « Mobile context », que lit
+        # erplibre_state ; une compilation échouée le laisse inactif.
+        from script.version import erplibre_state
+
+        erplibre_state.set_mobile_active(not status)
 
     def _ask_mobile_sources(self, workspace="."):
         """Demande les sources du code que l'APK embarque, et rend
