@@ -138,9 +138,9 @@ class TestLogSilence(unittest.TestCase):
         self.assertIn("48", mark)
 
     def test_the_threshold_clears_the_longest_measured_silence(self):
-        """Mesuré : le téléchargement d'Android Studio reste ~5 min sans une
-        ligne. Un seuil en dessous transformerait chaque installation en alerte,
-        et l'alerte cesserait d'être lue."""
+        """Le téléchargement d'Android Studio reste ~5 min sans une ligne.
+        Un seuil en dessous transformerait chaque installation en alerte, et
+        l'alerte cesserait d'être lue."""
         studio_download = 5 * 60
         self.assertGreater(m.IDLE_HINT_SECS, studio_download)
         # Et pas si haut qu'une installation morte passe la demi-heure.

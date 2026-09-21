@@ -222,11 +222,13 @@ ARCH_ALIASES: dict[str, dict[str, str]] = {
 # diffèrent de l'architecture de l'hôte.
 NON_X86_ARCHES: tuple[str, ...] = ("arm64", "s390x")
 
-# Distros déployables par architecture :
-# - s390x (IBM Z)  : la liste ci-dessous ; Debian par debian-installer, faute
-#   d'image cloud. Ni Arch (x86 seulement), ni NixOS, ni Proxmox.
-# - arm64/aarch64  : voir ARM64_DISTROS (Arch : pas d'image cloud officielle
-#   aarch64 sur geo.mirror.pkgbuild.com).
+# Ce que chaque architecture sert. La table AU-DESSOUS fait autorité ; ce
+# commentaire dit seulement ce qui s'en déduit mal.
+#
+# Arch Linux ne publie d'image cloud ni pour s390x ni pour aarch64, et
+# n'apparaît donc dans aucune des deux listes. Debian est servi sur s390x
+# SANS image cloud, par l'installateur — voir uses_installer() et le
+# commentaire de son entrée.
 S390X_DISTROS: tuple[str, ...] = (
     "ubuntu",
     "almalinux",
@@ -794,7 +796,7 @@ def image_candidates(
             ]
         # Leap, lui, publie TOUTES les architectures dans un seul répertoire :
         # les chemins /ports/ équivalents rendent 404. x86_64, aarch64 et s390x
-        # y sont côte à côte (relevé dans l'index de 16.0, les trois en 200).
+        # y sont côte à côte dans ce seul index.
         return [
             f"{OPENSUSE_BASE}/distribution/leap/{version}/appliances/"
             f"Leap-{version}-Minimal-VM.{tag}-Cloud.qcow2"
@@ -6024,11 +6026,11 @@ def _ip_taken(ip: str) -> bool:
     """Adresse déjà occupée, même par une machine qui ne parle pas SSH.
 
     Un simple essai sur le port 22 ne suffit pas : il laisse passer toute
-    machine éteinte au moment du choix, ou dont sshd est filtré. Vécu — une
-    adresse attribuée à une VM Debian neuve appartenait déjà à une machine du
-    parc, et l'installation ERPLibre s'est déroulée SUR CETTE DERNIÈRE. Le
-    journal ne le disait qu'à demi-mot : « git is already the newest
-    version », impossible sur un système que d-i vient de poser.
+    machine éteinte au moment du choix, ou dont sshd est filtré. Une adresse
+    attribuée à une VM neuve peut appartenir déjà à une machine en service :
+    l'installation ERPLibre se déroule alors SUR CETTE DERNIÈRE, et le journal
+    ne le dit qu'à demi-mot — « git is already the newest version », impossible
+    sur un système que d-i vient de poser.
 
     On interroge donc trois choses : le voisinage ARP de l'hôte, qui connaît
     ce qui a parlé récemment ; ICMP, qui répond même sans service ; puis SSH.
@@ -6101,8 +6103,8 @@ def static_net_plan(
     # Départ DÉTERMINISTE, tiré du nom de la VM. Un simple « première libre
     # en partant du haut » donne la MÊME adresse à deux VM déployées en
     # parallèle : aucune des deux n'est encore montée quand l'autre cherche,
-    # donc aucune ne voit l'autre. Vécu — debian-12 et debian-13 ont tous
-    # deux pris .250 et se sont disputé l'adresse, une seule survivant.
+    # donc aucune ne voit l'autre. Les deux prennent .250 et se disputent
+    # l'adresse, une seule survivant.
     # Le nom, lui, diffère toujours, et le tirage reste stable d'un
     # redéploiement à l'autre.
     start = zlib.crc32(name.encode()) % 50
@@ -6300,11 +6302,11 @@ def build_preseed(
     early = [
         # LE correctif, pas un diagnostic : on ALLUME la carte.
         #
-        # Mesuré dans l'installateur : « enc1: <BROADCAST,MULTICAST> …
-        # qdisc noop » — ni UP ni LOWER_UP — alors qu'un udhcpc manuel
-        # obtenait un bail en deux secondes. Le réseau n'a jamais été en
-        # cause ; netcfg teste l'état du lien AVANT d'essayer, ne le voit
-        # pas, saute le DHCP et demande une adresse statique.
+        # Dans l'installateur, « enc1: <BROADCAST,MULTICAST> … qdisc
+        # noop » — ni UP ni LOWER_UP — alors qu'un udhcpc manuel obtient
+        # un bail en deux secondes. Le réseau n'est pas en cause :
+        # netcfg teste l'état du lien AVANT d'essayer, ne le voit pas,
+        # saute le DHCP et demande une adresse statique.
         #
         # Sur s390x c'est le udeb s390-netdevice qui active le périphérique.
         # En preseedant sa question pour qu'il ne s'affiche plus, on
