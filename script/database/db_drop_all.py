@@ -143,6 +143,11 @@ def main():
         # croyant ses bases parties. Le cas s'atteint dès que « parallel »
         # manque du PATH — le shell rend 127 et pas une base n'est
         # touchée, pendant que la liste s'affiche.
+        #
+        # LE CODE DU SHELL REMONTE TEL QUEL, et l'échec part sur la sortie
+        # d'erreur. Aplati à 1, il ne distingue plus « outil absent » de
+        # « base occupée » ; mêlé à la sortie standard, il se perd dans ce
+        # qu'un appelant lit pour obtenir la liste des bases effacées.
         print("Database NOT deleted :", file=sys.stderr)
         if sortie:
             print(sortie, file=sys.stderr)

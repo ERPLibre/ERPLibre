@@ -7,9 +7,11 @@ import io
 import json
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 from unittest.mock import patch
 
 from script.database.migrate.process_backup_file import process_zip
@@ -339,12 +341,14 @@ class UneDestructionNAnnonceQueCeQuElleAFait(unittest.TestCase):
         guard = mod.drill_guard
         jetable = guard.Inspection(guard.DRILL)
 
-        class Config:
-            database = ""
-            test_only = True
-            force = False
-
-        mod.get_config = lambda: Config()
+        # LA CONFIG VIENT DE L'ANALYSEUR D'OPTIONS, et non d'une classe qui
+        # recopie ses champs : une option ajoutée à l'outil manquerait à la
+        # copie, et l'épreuve lèverait AttributeError avant d'atteindre ce
+        # qu'elle tient — l'annonce de ce qui a été détruit.
+        argv = ["db_drop_all.py", "--test_only"]
+        with mock.patch.object(sys, "argv", argv):
+            config = mod.get_config()
+        mod.get_config = lambda: config
         sortie, erreur = io.StringIO(), io.StringIO()
         with patch.object(guard, "inspect", lambda *a, **k: jetable):
             with contextlib.redirect_stdout(sortie):
