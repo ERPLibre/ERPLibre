@@ -258,6 +258,13 @@ class TestLeHookLeLance(unittest.TestCase):
         import ast
 
         arbre = ast.parse(self.hook())
+        # `_git` lance git pour la garde de branche, pas un détecteur.
+        exclues = {
+            id(c)
+            for f in ast.walk(arbre)
+            if isinstance(f, ast.FunctionDef) and f.name == "_git"
+            for c in ast.walk(f)
+        }
         lances = [
             n.lineno
             for n in ast.walk(arbre)
@@ -265,6 +272,7 @@ class TestLeHookLeLance(unittest.TestCase):
             and isinstance(n.func, ast.Attribute)
             and n.func.attr == "run"
             and getattr(n.func.value, "id", "") == "subprocess"
+            and id(n) not in exclues
         ]
         self.assertEqual(
             1, len(lances), f"subprocess.run écrit {len(lances)} fois"
@@ -304,7 +312,10 @@ class TestLeHookLeLance(unittest.TestCase):
                 clefs = {
                     k.value for k in entree.keys if isinstance(k, ast.Constant)
                 }
-                self.assertEqual({"script", "titre", "pied"}, clefs)
+                # Ces trois-là sont dues ; une clé de plus dit comment
+                # lancer un outil dont les conventions diffèrent, et ne
+                # retire rien au lecteur.
+                self.assertLessEqual({"script", "titre", "pied"}, clefs)
 
 
 if __name__ == "__main__":
