@@ -283,15 +283,19 @@ class TestLeRenduDesVues(unittest.TestCase):
         self.assertEqual(self.appels, ["get_views"])
         self.assertIsNone(session._views_method)
 
-    def test_deux_noms_absents_rendent_une_erreur(self):
+    def test_trois_noms_absents_rendent_une_erreur(self):
         absent = {"name": "x", "message": "The method does not exist"}
         session = self.session(
-            {"get_views": (None, absent), "load_views": (None, absent)}
+            {
+                "get_views": (None, absent),
+                "load_views": (None, absent),
+                "fields_view_get": (None, absent),
+            }
         )
-        resultat, erreur = session.views_of("demo.modele", [])
+        resultat, erreur = session.views_of("demo.modele", [[False, "form"]])
         self.assertIsNone(resultat)
         self.assertIs(erreur, absent)
-        self.assertEqual(self.appels, ["get_views", "load_views"])
+        self.assertEqual(self.appels, ["get_views", "load_views", "fields_view_get"])
 
     @unittest.expectedFailure
     def test_l_erreur_du_nom_moderne_n_est_pas_masquee(self):
