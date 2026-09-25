@@ -1867,8 +1867,8 @@ class TestSerie(Base):
     def test_inconnue(self):
         dossier = os.path.join(self.tmp, "sortie")
         self.ecrire(dossier, {"mod/a.py": MAL_FORME})
-        self.assertEqual(self.lancer("--serie", "11.0", dossier), 2)
-        self.assertIn("11.0 absente", self.erreurs.getvalue())
+        self.assertEqual(self.lancer("--serie", "7.0", dossier), 2)
+        self.assertIn("7.0 absente", self.erreurs.getvalue())
 
     def test_option_et_chemin_contradictoires(self):
         depot = self.depot("tiers", {"a.py": MAL_FORME})
@@ -1888,7 +1888,7 @@ class TestSerie(Base):
     def test_cible_python(self):
         self.assertEqual(fa.cible_python("18.0"), ("py312", "3.12.16"))
         with self.assertRaises(fa.Refus):
-            fa.cible_python("11.0")
+            fa.cible_python("7.0")
 
 
 class TestCheck(Base):
