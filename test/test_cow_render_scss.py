@@ -144,6 +144,10 @@ class FausseBaseVues:
             return "UPDATE 1\n"
         assert read_only, f"une lecture doit rester en lecture seule : {sql}"
         if "information_schema.columns" in sql:
+            # website_id et arch_updated : la base les porte toutes deux.
+            colonne = re.search(r"column_name='(website_id|arch_updated)'", sql)
+            if colonne:
+                return f"{colonne[1]}\n"
             return "jsonb\n" if self.jsonb else "character varying\n"
         if sql.startswith("SELECT key FROM ir_ui_view"):
             return "".join(f"{v['key']}\n" for v in self.vues.values() if v.get("key"))

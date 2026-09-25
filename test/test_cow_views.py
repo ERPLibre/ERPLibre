@@ -322,10 +322,11 @@ class TestLeRelevePsqlDesCopies(CowCase):
     def test_query_cow_views_garde_les_barres_de_l_arch(self):
         """La sortie `id|clé|mode|site|arch` se découpe en cinq champs au
         plus : une barre verticale dans l'arch reste dans l'arch."""
-        self.subprocess_run.side_effect = None
-        self.subprocess_run.return_value = psql_termine(
-            stdout="7|website.layout|primary|1|<t t-att-x='a|b'/>\n\n"
-        )
+        # Première requête : la colonne website_id existe-t-elle ?
+        self.subprocess_run.side_effect = [
+            psql_termine(stdout="website_id\n"),
+            psql_termine(stdout="7|website.layout|primary|1|<t t-att-x='a|b'/>\n\n"),
+        ]
         self.assertEqual(
             [(7, "website.layout", "primary", "1", "<t t-att-x='a|b'/>")],
             check.query_cow_views(BASE),
@@ -347,6 +348,8 @@ class TestLeRelevePsqlDesCopies(CowCase):
 
         def faux(database, sql):
             appels.append(sql)
+            if "column_name='website_id'" in sql:
+                return "website_id\n"
             if "information_schema" in sql:
                 return "jsonb\n"
             return json.dumps(
@@ -369,7 +372,7 @@ class TestLeRelevePsqlDesCopies(CowCase):
         self.assertIn(" 'arch', arch_db)", appels[-1])
 
         with mock.patch.object(
-            check, "run_sql", side_effect=["text\n", "pas du json"]
+            check, "run_sql", side_effect=["website_id\n", "text\n", "pas du json"]
         ) as sql:
             self.assertEqual([], check.query_cow_archs(BASE))
         self.assertIn("json_build_object('', arch_db)", sql.call_args[0][1])
@@ -1385,7 +1388,7 @@ class TestLeMainDeReset(CowCase):
 # --------------------------------------------------------------------------
 
 
-def psql_releve(lignes, colonnes=("id", "key", "mode", "active")):
+def psql_releve(lignes, colonnes=("id", "key", "mode", "active", "website_id")):
     """(faux run_psql, requêtes reçues) pour snapshot_cow_views.collect."""
     appels = []
 
@@ -1402,10 +1405,12 @@ class TestLeReleve(CowCase):
     def test_seules_les_colonnes_presentes_sont_lues(self):
         """Une colonne absente de cette version d'ir_ui_view n'entre pas
         dans la requête ; l'arch est toujours lue en texte."""
-        psql, appels = psql_releve([], colonnes=("id", "key", "mode"))
+        psql, appels = psql_releve([], colonnes=("id", "key", "mode", "website_id"))
         with mock.patch.object(snapshot, "run_psql", side_effect=psql):
             self.assertEqual([], snapshot.collect(BASE))
-        self.assertIn("SELECT id, key, mode, arch_db::text AS arch_db", appels[1])
+        self.assertIn(
+            "SELECT id, key, mode, website_id, arch_db::text AS arch_db", appels[1]
+        )
         self.assertNotIn("arch_updated", appels[1])
 
     def test_chaque_vue_recoit_l_empreinte_et_la_taille_de_son_arch(self):
