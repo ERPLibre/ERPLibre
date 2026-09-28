@@ -13020,6 +13020,10 @@ TRANSLATIONS = {
         "fr": "Choix (1-2, défaut 1) : ",
         "en": "Choice (1-2, default 1): ",
     },
+    "Choice (1-2, default 2): ": {
+        "fr": "Choix (1-2, défaut 2) : ",
+        "en": "Choice (1-2, default 2): ",
+    },
     "Open (start)": {
         "fr": "Ouvrir (démarrer)",
         "en": "Open (start)",
@@ -23761,9 +23765,9 @@ TRANSLATIONS = {
         "fr": "joignable",
         "en": "reachable",
     },
-    "The history lives in memory and dies with this menu. /save writes it to a file.": {
-        "fr": "L'historique vit en mémoire et meurt avec ce menu. /save l'écrit dans un fichier.",
-        "en": "The history lives in memory and dies with this menu. /save writes it to a file.",
+    "Every turn is kept under ~/.erplibre/assistant/sessions. /save exports a Markdown copy.": {
+        "fr": "Chaque tour est gardé sous ~/.erplibre/assistant/sessions. /save en exporte une copie en Markdown.",
+        "en": "Every turn is kept under ~/.erplibre/assistant/sessions. /save exports a Markdown copy.",
     },
     "Commands start with a slash. /? lists them.": {
         "fr": "Les commandes commencent par une barre oblique. /? les liste.",
@@ -23996,6 +24000,10 @@ TRANSLATIONS = {
     "back": {
         "fr": "retour",
         "en": "back",
+    },
+    "New conversation": {
+        "fr": "Nouvelle conversation",
+        "en": "New conversation",
     },
     "Resume": {
         "fr": "Reprendre",
@@ -32600,6 +32608,10 @@ TRANSLATIONS = {
     "Extension: disabled": {
         "fr": "Extension : désactivée",
         "en": "Extension: disabled",
+    },
+    "Save the conversation": {
+        "fr": "Sauver la conversation",
+        "en": "Save the conversation",
     },
     # Mobile : adb
     "Mobile - Android devices over adb": {

@@ -2038,6 +2038,7 @@ class LeModeleServiEtLeModeleAnnonce(unittest.TestCase):
             patch.object(llm_backends, "HttpBackend", FauxBackend),
             patch.object(llm_fp, "collect_served", lambda *a, **kw: servis),
             patch.object(llm_mesure, "ecrire", lambda *a, **kw: None),
+            patch.object(todo_module.TODO, "_llm_ask_ui", lambda self: "cli"),
             patch("builtins.input", lire),
             patch("script.todo.todo_telemetry.record"),
             redirect_stdout(sortie),
@@ -2176,6 +2177,7 @@ class LeModeleServiEtLeModeleAnnonce(unittest.TestCase):
             patch.object(llm_fp, "collect_served", lambda *a, **kw: servis),
             patch.object(llm_mesure, "ecrire", lambda *a, **kw: None),
             patch.object(todo_module.TODO, "_llm_resolve_model", lambda self, s: s),
+            patch.object(todo_module.TODO, "_llm_ask_ui", lambda self: "cli"),
             patch("builtins.input", lire),
             patch("script.todo.todo_telemetry.record"),
             redirect_stdout(sortie),
@@ -2317,6 +2319,7 @@ class UneConversationUneSeance(unittest.TestCase):
         with (
             patch.object(llm_backends, "HttpBackend", FauxBackend),
             patch.object(llm_fp, "collect_served", lambda *a, **kw: ()),
+            patch.object(todo_module.TODO, "_llm_ask_ui", lambda self: "cli"),
             patch("builtins.input", lire),
             patch("script.todo.todo_telemetry.record"),
             redirect_stdout(io.StringIO()),
@@ -2609,6 +2612,37 @@ class UneFormeAnterieureDesHooksSeSignale(unittest.TestCase):
         self.assertIn("interprete-absent", rendu)
         self.assertNotIn(t("Rewrite the hooks with"), rendu)
         self.assertIn(t("Assistant › IA › Telemetry hooks.").split()[0], rendu)
+
+
+class LeDefautAnnonceEstCeluiQueDonneEntree(unittest.TestCase):
+    """L'étoile, l'invite et Entrée désignent la même interface.
+
+    Les deux questions mettent l'étoile sur les tours en ligne : l'invite le
+    dit, et Entrée seule y mène.
+    """
+
+    def _demander(self, methode):
+        todo = todo_module.TODO.__new__(todo_module.TODO)
+        invites = []
+
+        def repondre(invite):
+            invites.append(invite)
+            return ""
+
+        with (
+            patch("script.todo.todo_prefs.get", return_value="ask"),
+            patch("builtins.input", side_effect=repondre),
+            patch("builtins.print"),
+        ):
+            choix = getattr(todo, methode)()
+        return choix, invites[0]
+
+    def test_enter_picks_the_starred_line_by_line_prompts(self):
+        for methode in ("_llm_ask_ui",):
+            with self.subTest(methode=methode):
+                choix, invite = self._demander(methode)
+                self.assertEqual(choix, "cli")
+                self.assertEqual(invite, t("Choice (1-2, default 2): "))
 
 
 class InstallerUnHarnaisDepuisIA(unittest.TestCase):
