@@ -47,7 +47,7 @@ JOURNAL_DIR = ("private", "assistant")
 # Les droits du journal : un dossier que seul son propriétaire traverse, des
 # fichiers que seul lui lit. Chaque ligne porte un hôte, un port et un modèle,
 # ce qui situe une machine ; le masque du compte les laisserait souvent
-# lisibles par tous.
+# lisibles par tous, comme le sont les séances sans ces deux valeurs.
 MODE_DOSSIER = 0o700
 MODE_FICHIER = 0o600
 

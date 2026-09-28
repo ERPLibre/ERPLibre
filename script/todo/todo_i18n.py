@@ -15594,6 +15594,10 @@ TRANSLATIONS = {
         "fr": "Invite du nouvel agent :",
         "en": "Prompt for the new agent:",
     },
+    "Still answering: the question stays in the field.": {
+        "fr": "Réponse en cours : la question reste dans le champ.",
+        "en": "Still answering: the question stays in the field.",
+    },
     "The highlighted agent has left; press again to act on": {
         "fr": "L'agent surligné est parti ; redonner la touche pour agir sur",
         "en": "The highlighted agent has left; press again to act on",
@@ -23993,6 +23997,18 @@ TRANSLATIONS = {
         "fr": "retour",
         "en": "back",
     },
+    "Resume": {
+        "fr": "Reprendre",
+        "en": "Resume",
+    },
+    "%s resumed": {
+        "fr": "%s repris",
+        "en": "%s resumed",
+    },
+    "Every turn is written under ~/.erplibre, and nowhere else.": {
+        "fr": ("Chaque tour est écrit sous ~/.erplibre, et nulle part ailleurs."),
+        "en": "Every turn is written under ~/.erplibre, and nowhere else.",
+    },
     "theme": {
         "fr": "thème",
         "en": "theme",
@@ -25328,6 +25344,10 @@ TRANSLATIONS = {
     "Advanced options? (y/N): ": {
         "fr": "Options avancées ? (o/N) : ",
         "en": "Advanced options? (y/N): ",
+    },
+    "Start a new conversation": {
+        "fr": "✨ Nouvelle conversation",
+        "en": "✨ New conversation",
     },
     "every sheet": {
         "fr": "toutes les feuilles",
