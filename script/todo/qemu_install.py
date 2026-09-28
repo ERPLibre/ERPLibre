@@ -1727,7 +1727,11 @@ class QemuInstallMixin:
             "arches": ("amd64", "arm64"),
             "desktops": (),
             "needs_desktop": False,
-            "families": (),
+            # Les quatre gestionnaires de paquets, comme ses voisins : la pose
+            # passe par le dépôt de la distribution ou par un installateur
+            # amont, et ni l'un ni l'autre ne survit à la reconstruction d'un
+            # système déclaratif.
+            "families": ("apt", "dnf", "pacman", "zypper"),
             "phase": "after",
         },
         # Ni bureau ni famille de paquets : l'essentiel vient d'installateurs
