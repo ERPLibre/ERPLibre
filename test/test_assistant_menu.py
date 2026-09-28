@@ -2334,8 +2334,12 @@ class UneConversationUneSeance(unittest.TestCase):
         todo._llm_set_config = lambda keys, val: None
         return todo
 
-    def _parler(self, todo, question, reprise=None):
-        """Un échange complet, sans socket ni serveur."""
+    def _parler(self, todo, question, reprise=None, dossier="", suite=()):
+        """Un échange complet, sans socket ni serveur.
+
+        `suite` sont les lignes tapées APRÈS la question, avant de quitter :
+        c'est par là qu'une commande de conversation s'éprouve.
+        """
         import io
         from contextlib import redirect_stdout
 
@@ -2353,7 +2357,7 @@ class UneConversationUneSeance(unittest.TestCase):
                     "usage": {"completion_tokens": 2}
                 }
 
-        entrees = [question, "/q"]
+        entrees = [question, *suite, "/q"]
 
         def lire(_invite=""):
             return entrees.pop(0) if entrees else "/q"
@@ -2366,12 +2370,12 @@ class UneConversationUneSeance(unittest.TestCase):
             patch("script.todo.todo_telemetry.record"),
             redirect_stdout(io.StringIO()),
         ):
-            todo._llm_conversation(reprise=reprise)
+            todo._llm_conversation(reprise=reprise, dossier=dossier)
 
     def _seances(self):
         from script.todo.assistant import sessions as llm_seances
 
-        return llm_seances.lister(base=llm_seances.dossier())
+        return llm_seances.lister(base=llm_seances.racine())
 
     def test_deux_conversations_neuves_ne_partagent_pas_leur_fichier(self):
         """Une seule exécution du CLI, deux conversations sans rapport."""
@@ -2409,6 +2413,295 @@ class UneConversationUneSeance(unittest.TestCase):
         self.assertEqual(
             2, todo._llm_state()["mesures"][-1].rang, "le rang est reparti à 1"
         )
+
+
+class LesDossiersDeConversation(UneConversationUneSeance):
+    """Ranger des séances, et les retrouver par leur dossier.
+
+    La classe hérite du décor de sa voisine — dossier de séances par test,
+    serveur d'essai, boucle sans socket — parce que ce qui est éprouvé ici
+    est la MÊME boucle, vue par le rangement.
+    """
+
+    def _dossiers(self):
+        from script.todo.assistant import sessions as llm_seances
+
+        return llm_seances.dossiers(base=llm_seances.racine())
+
+    def test_une_conversation_neuve_dans_un_dossier_s_y_range(self):
+        todo = self._todo()
+        self._parler(todo, "une question inventée", dossier="dossier-invente")
+        (vue,) = self._seances()
+        self.assertEqual("dossier-invente", vue.dossier)
+        self.assertEqual(
+            [("dossier-invente", 1)],
+            [(un.nom, un.seances) for un in self._dossiers()],
+        )
+
+    def test_la_commande_range_puis_sort_la_conversation(self):
+        """Une conversation rangée par mégarde doit pouvoir en ressortir
+        sans qu'on aille éditer un fichier."""
+        todo = self._todo()
+        self._parler(
+            todo,
+            "une question inventée",
+            suite=["/dossier dossier-invente"],
+        )
+        self.assertEqual("dossier-invente", self._seances()[0].dossier)
+        self._parler(
+            todo,
+            "une autre question",
+            reprise=self._seances()[0].chemin,
+            suite=["/dossier"],
+        )
+        self.assertEqual("", self._seances()[0].dossier)
+
+    def _offert(self, todo):
+        """Ce que l'écran de reprise PROPOSE, tel qu'il est composé.
+
+        Le menu est interrogé, et non la couche qui range : un écran qui
+        cesserait de filtrer offrirait deux fois la même séance sans qu'une
+        vérification faite plus bas s'en aperçoive.
+        """
+        import io
+        from contextlib import redirect_stdout
+
+        vu = []
+
+        def prompt(texte, *a, **kw):
+            vu.append(texte)
+            return "0"
+
+        with (
+            patch("click.prompt", prompt),
+            patch("script.todo.todo_telemetry.record"),
+            redirect_stdout(io.StringIO()),
+        ):
+            todo._llm_reprendre()
+        return vu[0] if vu else ""
+
+    def test_une_seance_rangee_ne_parait_pas_dans_les_isolees(self):
+        """Les offrir des deux côtés ferait douter qu'il s'agisse des
+        mêmes."""
+        todo = self._todo()
+        self._parler(todo, "question rangée", dossier="dossier-invente")
+        self._parler(todo, "question isolée")
+        offert = self._offert(todo)
+        self.assertIn("question isolée", offert)
+        self.assertIn("dossier-invente", offert)
+        self.assertNotIn("question rangée", offert)
+
+    def test_un_dossier_parait_avec_son_compte_de_seances(self):
+        todo = self._todo()
+        self._parler(todo, "première question", dossier="dossier-invente")
+        self._parler(todo, "seconde question", dossier="dossier-invente")
+        offert = self._offert(todo)
+        from script.todo.assistant_menu import AssistantMenuMixin
+
+        combien = AssistantMenuMixin._llm_count(2, "session", "sessions")
+        self.assertIn("dossier-invente", offert)
+        self.assertIn(combien, offert)
+
+    def test_un_dossier_sans_serveur_connu_n_empeche_pas_d_ouvrir(self):
+        """Un serveur retiré depuis laisse le dossier sans défaut : refuser
+        d'ouvrir pour une adresse qui n'existe plus coûterait la
+        conversation."""
+        todo = self._todo()
+        self._parler(todo, "une question inventée", dossier="dossier-invente")
+        (vu,) = self._dossiers()
+        # Aucun serveur connu ne porte cette adresse : la recherche rend None.
+        self.assertIsNone(todo._llm_serveur_du_dossier(vu))
+
+
+class ViderLHistoriqueChangeDeSeance(UneConversationUneSeance):
+    """`/new` et `/model` vident l'historique ET ouvrent une séance neuve.
+
+    Vider en mémoire seulement laissait les tours suivants s'ajouter au
+    fichier de ceux qu'on venait d'écarter : une reprise rejouait les deux
+    comme une seule conversation, et l'en-tête nommait l'ancien modèle.
+    """
+
+    def test_new_separe_les_echanges_en_deux_seances(self):
+        from script.todo.assistant import sessions as llm_seances
+
+        todo = self._todo()
+        self._parler(todo, "question avant", suite=["/new", "question après"])
+        vues = self._seances()
+        self.assertEqual(2, len(vues))
+        for vue in vues:
+            textes = [tour.text for tour in llm_seances.charger(vue.chemin)]
+            self.assertEqual(2, len(textes), textes)
+        self.assertEqual({"question avant", "question après"}, {v.titre for v in vues})
+
+    def test_new_garde_le_dossier_de_la_seance(self):
+        todo = self._todo()
+        self._parler(
+            todo,
+            "question avant",
+            dossier="dossier-invente",
+            suite=["/new", "question après"],
+        )
+        self.assertEqual(
+            ["dossier-invente", "dossier-invente"],
+            [vue.dossier for vue in self._seances()],
+        )
+
+    def test_model_ouvre_une_seance_au_nom_du_nouveau_modele(self):
+        from dataclasses import replace
+
+        todo = self._todo()
+        with (
+            patch.object(
+                todo_module.TODO,
+                "_llm_pick_model",
+                lambda self, serveur, filtre: replace(serveur, model="modele-autre"),
+            ),
+            patch.object(todo_module.TODO, "_llm_remember_model", lambda self, s: None),
+        ):
+            self._parler(todo, "question avant", suite=["/model", "question après"])
+        vues = {vue.titre: vue for vue in self._seances()}
+        self.assertEqual(2, len(vues))
+        self.assertEqual(self.SERVI, vues["question avant"].modele)
+        self.assertEqual("modele-autre", vues["question après"].modele)
+        self.assertEqual(1, vues["question après"].tours)
+
+
+class LeServeurDUneSeanceReprise(UneConversationUneSeance):
+    """Une reprise suit le serveur de SA séance, et un dossier ouvert sans
+    rien choisir ne touche pas au serveur du menu."""
+
+    def _connus(self):
+        from dataclasses import replace
+
+        premier = self._serveur()
+        second = replace(
+            premier, handle="server-2", label="autre", port=10, model="modele-b"
+        )
+        return [premier, second]
+
+    def _todo(self):
+        todo = super()._todo()
+        connus = self._connus()
+        todo._llm_get_config = lambda keys: [
+            {
+                "label": s.label,
+                "host": s.host,
+                "port": s.port,
+                "software": s.software,
+                "model": s.model,
+                "hosting": s.hosting,
+                "secret_ref": "",
+            }
+            for s in connus
+        ]
+        return todo
+
+    def test_revenir_par_zero_laisse_le_serveur_du_menu(self):
+        import io
+        from contextlib import redirect_stdout
+
+        todo = self._todo()
+        premier, second = self._connus()
+        todo._llm_state()["serveur"] = premier
+        self._parler(todo, "une question", dossier="dossier-invente")
+        todo._llm_state()["serveur"] = second
+        with (
+            patch("click.prompt", lambda *a, **kw: "0"),
+            patch("script.todo.todo_telemetry.record"),
+            redirect_stdout(io.StringIO()),
+        ):
+            todo._llm_dossier("dossier-invente")
+        self.assertEqual(10, todo._llm_state()["serveur"].port)
+
+    def test_une_reprise_repart_contre_le_serveur_de_sa_seance(self):
+        todo = self._todo()
+        premier, second = self._connus()
+        todo._llm_state()["serveur"] = premier
+        self._parler(todo, "une question")
+        (vue,) = self._seances()
+        todo._llm_state()["serveur"] = second
+        self._parler(todo, "la suite", reprise=vue.chemin)
+        courant = todo._llm_state()["serveur"]
+        self.assertEqual((premier.port, premier.model), (courant.port, courant.model))
+
+    def _renoncer(self, todo, reprise, **renoncements):
+        """Rouvre `reprise` en renonçant avant l'ouverture : chaque entrée de
+        `renoncements` remplace une méthode du menu. La saisie rend « /q »,
+        si bien qu'une conversation ouverte quand même se referme aussitôt."""
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import fingerprint as llm_fp
+
+        with (
+            patch.object(llm_fp, "collect_served", lambda *a, **kw: ()),
+            patch.multiple(todo_module.TODO, **renoncements),
+            patch("builtins.input", lambda _invite="": "/q"),
+            patch("script.todo.todo_telemetry.record"),
+            redirect_stdout(io.StringIO()),
+        ):
+            todo._llm_conversation(reprise=reprise)
+
+    def test_renoncer_a_la_porte_du_contexte_garde_le_serveur_du_menu(self):
+        """Le serveur de la séance reprise ne remplace celui du menu qu'à
+        l'ouverture : un refus de la porte du contexte n'y touche pas."""
+        from types import SimpleNamespace
+
+        todo = self._todo()
+        premier, second = self._connus()
+        todo._llm_state()["serveur"] = premier
+        self._parler(todo, "une question")
+        (vue,) = self._seances()
+        todo._llm_state()["serveur"] = second
+        todo._llm_state()["gpt"] = SimpleNamespace(system="", params={}, stem="x")
+        self._renoncer(
+            todo,
+            vue.chemin,
+            _llm_context_gate=lambda self, outil, serveur: None,
+            _llm_ask_ui=lambda self: "cli",
+        )
+        self.assertIs(second, todo._llm_state()["serveur"])
+
+    def test_renoncer_au_choix_de_l_interface_garde_le_serveur_du_menu(self):
+        todo = self._todo()
+        premier, second = self._connus()
+        todo._llm_state()["serveur"] = premier
+        self._parler(todo, "une question")
+        (vue,) = self._seances()
+        todo._llm_state()["serveur"] = second
+        self._renoncer(todo, vue.chemin, _llm_ask_ui=lambda self: None)
+        self.assertIs(second, todo._llm_state()["serveur"])
+
+
+class CtrlCRendLaMainAuMenu(unittest.TestCase):
+    """Ctrl+C à une invite de l'assistant rend la main au menu.
+
+    Une interruption qui n'est pas attrapée remonte jusqu'à `__main__`, qui
+    termine le CLI entier : le choix de l'interface y échappait.
+    """
+
+    def _todo(self):
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        todo._llm_session = None
+        self.ecrits = []
+        todo._llm_get_config = lambda keys: []
+        todo._llm_set_config = lambda keys, val: self.ecrits.append(val)
+        return todo
+
+    def test_ctrl_c_au_choix_de_l_interface_rend_none(self):
+        from script.todo import todo_prefs
+
+        todo = self._todo()
+        for coupure in (KeyboardInterrupt, EOFError):
+            with self.subTest(coupure.__name__):
+                with (
+                    patch.object(todo_prefs, "get", lambda *a, **kw: None),
+                    patch("builtins.input", side_effect=coupure),
+                    patch("builtins.print"),
+                ):
+                    self.assertIsNone(todo._llm_ask_ui())
 
 
 class LaSuiteNOuvrePasLeVraiClaude(unittest.TestCase):

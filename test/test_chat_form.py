@@ -25,6 +25,7 @@ import unittest
 sys.argv = ["todo.py"]
 from script.todo.assistant.chat import Turn  # noqa: E402
 from script.todo.chat_form import run_chat  # noqa: E402
+from script.todo.todo_i18n import t  # noqa: E402
 
 try:
     import textual  # noqa: F401
@@ -99,8 +100,11 @@ async def repos(pilote, tours=30, delai=0.05):
         await pilote.pause()
 
 
-def scene(conversation, gestes, *, apres=None, archiver=None):
-    """Ouvre l'écran, tape `gestes`, et rend les bulles."""
+def scene(conversation, gestes, *, apres=None, archiver=None, aide=None, **options):
+    """Ouvre l'écran, tape `gestes`, et rend les bulles.
+
+    `options` passe tel quel à `run_chat` : `on_new`, `ranger`.
+    """
 
     async def scenario():
         app = run_chat(
@@ -108,14 +112,16 @@ def scene(conversation, gestes, *, apres=None, archiver=None):
             "serveur ▸ ",
             on_save=None if apres is None else apres,
             archiver=archiver,
-            aide=[("/q", "quitter")],
+            aide=[("/q", "quitter")] if aide is None else aide,
             run_app=False,
+            **options,
         )
         async with app.run_test(size=(100, 40)) as pilote:
             await pilote.pause()
             for geste in gestes:
                 if geste.startswith("@"):
-                    await pilote.press(*geste[1:].split("+"))
+                    # Une touche nommée, accord compris : « @ctrl+n ».
+                    await pilote.press(geste[1:])
                 else:
                     from textual.widgets import Input
 
@@ -325,6 +331,106 @@ class LesCommandes(unittest.TestCase):
         conv = FausseConversation(["ok"])
         scene(conv, [""])
         self.assertEqual(conv.demandes, [], conv.demandes)
+
+
+@unittest.skipUnless(TEXTUAL, "Textual absent")
+class UneCommandeNEstJamaisUneQuestion(unittest.TestCase):
+    """Ce qui suit une commande ne part jamais vers le modèle.
+
+    Une commande que l'écran ne sert pas, tapée AVEC un argument, envoyait
+    cet argument au serveur comme un tour — un nom de dossier, un filtre de
+    modèle — et la séance l'archivait comme une question posée.
+    """
+
+    def test_une_commande_non_servie_avec_argument_n_envoie_rien(self):
+        conv = FausseConversation(["ok"])
+        gardes = []
+        vues, _ = scene(
+            conv,
+            ["/dossier dossier-invente", "/model filtre-invente", "/inconnue x"],
+            archiver=gardes.append,
+        )
+        self.assertEqual([], conv.demandes)
+        self.assertEqual([], gardes)
+        self.assertEqual(3, sum(t("Command not found !") in v for v in vues), vues)
+
+    def test_dossier_passe_par_le_rangeur_fourni(self):
+        conv = FausseConversation(["ok"])
+        ranges = []
+
+        def ranger(nom):
+            ranges.append(nom)
+            return f"rangée sous {nom}"
+
+        vues, _ = scene(conv, ["/dossier dossier-invente"], ranger=ranger)
+        self.assertEqual(["dossier-invente"], ranges)
+        self.assertEqual([], conv.demandes)
+        self.assertIn("rangée sous dossier-invente", "\n".join(vues))
+
+    def test_l_aide_ne_liste_que_les_commandes_servies(self):
+        conv = FausseConversation(["ok"])
+        vues, _ = scene(
+            conv,
+            ["/?"],
+            aide=[("/q", "quitter"), ("/gpt", "catalogue"), ("/dossier", "ranger")],
+        )
+        joint = "\n".join(vues)
+        self.assertIn("quitter", joint)
+        self.assertNotIn("catalogue", joint)
+        self.assertNotIn("ranger", joint, "sans rangeur, /dossier n'est pas servie")
+
+
+@unittest.skipUnless(TEXTUAL, "Textual absent")
+class ViderOuvreUneSeanceNeuve(unittest.TestCase):
+    """`/new` et Ctrl+N vident l'historique ET changent de séance.
+
+    Vider en mémoire seulement laissait les tours d'après tomber dans le
+    fichier de ceux qu'on venait d'écarter : une reprise rejouait les deux.
+    """
+
+    def test_new_appelle_l_ouvreur_de_seance(self):
+        ouvertes = []
+        scene(
+            FausseConversation(["ok"]),
+            ["une question", "/new"],
+            on_new=lambda: ouvertes.append(1),
+        )
+        self.assertEqual([1], ouvertes)
+
+    def test_ctrl_n_appelle_l_ouvreur_de_seance(self):
+        ouvertes = []
+        scene(
+            FausseConversation(["ok"]),
+            ["une question", "@ctrl+n"],
+            on_new=lambda: ouvertes.append(1),
+        )
+        self.assertEqual([1], ouvertes)
+
+    def test_ctrl_n_pendant_une_reponse_dit_d_attendre(self):
+        """Une réponse en cours n'est pas « rien à faire » : la note dit
+        pourquoi la séance ne change pas, et comment la libérer."""
+        ouvertes = []
+
+        async def scenario():
+            app = run_chat(
+                FausseConversation(["ok"]),
+                "serveur ▸ ",
+                aide=[("/q", "quitter")],
+                run_app=False,
+                on_new=lambda: ouvertes.append(1),
+            )
+            async with app.run_test(size=(100, 40)) as pilote:
+                await pilote.pause()
+                app._occupe = True
+                await pilote.press("ctrl+n")
+                await repos(pilote, tours=12)
+                return bulles(app)
+
+        vues = asyncio.run(scenario())
+        self.assertEqual([], ouvertes)
+        joint = "\n".join(vues)
+        self.assertIn("Ctrl+C", joint, joint)
+        self.assertNotIn(t("Nothing to do."), joint, joint)
 
 
 @unittest.skipUnless(TEXTUAL, "Textual absent")

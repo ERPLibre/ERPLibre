@@ -40,6 +40,13 @@ from script.todo.todo_i18n import t
 MARQUE_HUMAIN = "▸"
 MARQUE_MODELE = "◂"
 
+# Les commandes que cet écran sert. Toute autre commande y est refusée,
+# argument compris : ce qui suit une commande n'est jamais une question, et
+# l'envoyer au modèle ferait partir vers le serveur un nom de dossier ou un
+# filtre que personne n'a voulu lui adresser. `/dossier` ne s'y ajoute que
+# lorsque l'appelant fournit de quoi ranger.
+COMMANDES_SERVIES = ("/?", "/q", "/new", "/ctx", "/save")
+
 
 def run_chat(
     conversation,
@@ -47,6 +54,8 @@ def run_chat(
     *,
     on_save=None,
     archiver=None,
+    on_new=None,
+    ranger=None,
     aide=(),
     run_app: bool = True,
 ):
@@ -62,6 +71,13 @@ def run_chat(
     même conversation, mais la boucle seule écrivait, et le fil se coupait
     à l'endroit où l'on avait changé d'écran.
 
+    `on_new()` ouvre une séance neuve quand l'historique est vidé (`/new`,
+    Ctrl+N) : sans elle, les tours d'après s'ajouteraient au fichier de ceux
+    qu'on vient d'écarter, et une reprise les rejouerait ensemble.
+    `ranger(nom)` sert `/dossier` et rend la ligne à afficher ; sans lui,
+    `/dossier` est refusée comme toute commande que l'écran ne sert pas.
+    `aide` n'est affichée que pour les commandes servies ici.
+
     Rend le nombre de tours de la conversation à la fermeture. `run_app=False`
     rend l'application sans la lancer, pour un contrôle sans terminal.
     """
@@ -70,6 +86,8 @@ def run_chat(
     from textual.widgets import Footer, Header, Input, Static
 
     from script.todo.assistant import chat as llm_chat
+
+    servies = COMMANDES_SERVIES + (("/dossier",) if ranger is not None else ())
 
     class Chat(App):
         CSS = """
@@ -197,7 +215,8 @@ def run_chat(
                 return
             if commande == "/?":
                 for nom, explication in aide:
-                    self._noter(f"  {nom}  {explication}")
+                    if nom in servies:
+                        self._noter(f"  {nom}  {explication}")
                 return
             if commande == "/new":
                 self.action_neuf()
@@ -209,12 +228,16 @@ def run_chat(
                 for message in conversation.last_sent:
                     self._noter(f"  [{message['role']}] {message['content']}")
                 return
-            if commande and not reste:
+            if commande == "/dossier" and ranger is not None:
+                self._noter(ranger(reste))
+                return
+            if commande is not None:
                 # Une commande que cet écran ne sert pas — celles qui
-                # ouvraient un autre menu n'ont pas de sens ici.
+                # ouvrent un autre menu n'ont pas de sens ici. Son argument
+                # ne part pas non plus : ce n'est pas une question.
                 self._noter(t("Command not found !"))
                 return
-            self._envoyer(reste if commande else texte)
+            self._envoyer(texte)
 
         def action_couper(self):
             """Coupe la réponse en cours ; ne quitte jamais.
@@ -235,7 +258,19 @@ def run_chat(
             on_save()
 
         def action_neuf(self):
+            if self._occupe:
+                # La réponse en cours appartient à l'historique qu'on vide :
+                # l'archiver dans la séance neuve la séparerait de sa question.
+                self._noter(
+                    t(
+                        "An answer is still arriving: wait for it, or cancel"
+                        " it with Ctrl+C, before a new conversation."
+                    )
+                )
+                return
             jetes = conversation.reset()
+            if on_new is not None:
+                on_new()
             self._noter(f"{jetes} {t('turns dropped')}")
 
     app = Chat()

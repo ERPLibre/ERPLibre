@@ -109,7 +109,20 @@ shown by its date, its model and the QUESTION that opened it: a date and a
 model do not tell two conversations of the same afternoon apart. Resuming
 loads the turns back into the history — the model receives, on the next turn,
 what it would have received without the interruption — and the rest is
-appended to the SAME file.
+appended to the SAME file, against the server and model that session recorded
+when the registry still knows them. `/new`, `/model` and Ctrl+N empty the
+history AND open a new session in the same folder: left in the same file, the
+dropped turns would come back with the next ones at the first resume.
+
+A session may belong to a FOLDER, and the folder is nothing but a name its
+sessions claim: nothing declares it, nothing creates it, and the last session
+to leave makes it vanish — which spares a second list to keep in agreement
+with the first. Its defaults — server, model, tool — are those of its most
+recent session, so a NEW conversation in it keeps the thread's model without
+being told to, and nothing kept up to date can lie about it; opening a folder
+changes nothing until a conversation actually opens. Filing appends a line
+rather than rewriting the first one: remaking the file would lose the turns
+another writer is appending at that moment, and the last line wins.
 
 EVERY screen writes, because they all speak to the same conversation: the
 line-by-line loop, the timings screen and the full-screen form. One that did

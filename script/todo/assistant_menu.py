@@ -63,6 +63,7 @@ COMMANDES_PHASE_1 = (
     "/gpt",
     "/srv",
     "/model",
+    "/dossier",
     "/tui",
     "/ctx",
     "/m",
@@ -138,6 +139,7 @@ class AssistantMenuMixin:
                 "tunnels": None,
                 "seance": "",
                 "seance_fichier": None,
+                "seance_dossier": "",
                 "rang_depart": 0,
                 "mesures": [],
             }
@@ -3609,46 +3611,140 @@ class AssistantMenuMixin:
         state["confirmes"].add(serveur.host)
         return True
 
-    def _llm_reprendre(self):
-        """Reprendre une conversation gardée, ou en ouvrir une neuve.
+    def _llm_serveur_du_dossier(self, vu):
+        """Le serveur d'un dossier ou d'une séance, retrouvé parmi les connus.
+        `None` sinon.
 
-        La liste passe AVANT la conversation parce qu'une question posée à un
-        modèle en appelle une autre : reprendre un fil est le cas courant, en
-        ouvrir un sans rapport avec aucun autre l'exception.
+        `vu` est un `sessions.Dossier` ou un `sessions.Resume` : les deux
+        portent l'hôte, le port et le modèle de leur en-tête. C'est le
+        COUPLE hôte-port qui désigne la machine, le modèle se posant par
+        dessus. Un serveur retiré depuis laisse le dossier sans défaut, et
+        la conversation s'ouvre sur celui du menu — mieux que de refuser
+        d'ouvrir pour une adresse qui n'existe plus.
+        """
+        if vu is None or not vu.hote or not vu.port:
+            return None
+        connus = llm_servers.load(get_config=self._llm_get_config)
+        for connu in connus:
+            if connu.host == vu.hote and connu.port == vu.port:
+                return replace(connu, model=vu.modele or connu.model)
+        return None
 
-        Sans séance gardée, il n'y a rien à choisir et la conversation
-        s'ouvre directement : une liste d'une seule entrée demande une frappe
-        pour ne rien apprendre.
+    def _llm_ligne_dossier(self, vu):
+        """Un dossier, en une ligne de liste."""
+        combien = self._llm_count(vu.seances, "session", "sessions")
+        parts = [f"📁 {vu.nom}", combien, vu.modele or vu.logiciel]
+        if vu.outil:
+            parts.append(vu.outil)
+        return " · ".join(part for part in parts if part)
+
+    def _llm_dossier(self, nom):
+        """Les séances d'un dossier, et de quoi en ouvrir une neuve.
+
+        Le serveur du dossier prime sur celui du menu pour une conversation
+        NEUVE : c'est ce qui rend un dossier utile, puisqu'un fil de travail
+        garde son modèle sans qu'on le rechoisisse à chaque fois. Une reprise
+        suit le serveur de SA séance, que `_llm_conversation` lit dans son
+        en-tête. Rien ne change le serveur du menu avant qu'une conversation
+        s'ouvre : revenir par 0 le laisse tel qu'il était.
         """
         from script.todo.assistant import sessions as llm_seances
 
-        gardees = llm_seances.lister(combien=REPRISES_MAX)
-        if not gardees:
-            self._llm_conversation()
-            return
-        choices = [{"prompt_description": t("Start a new conversation")}]
-        choices.append({"section": t("Resume")})
-        for vue in gardees:
-            choices.append({"prompt_description": self._llm_ligne_seance(vue)})
+        vus = llm_seances.dossiers()
+        vu = next((un for un in vus if un.nom == nom), None)
+        du_dossier = self._llm_serveur_du_dossier(vu)
+        gardees = llm_seances.lister(combien=REPRISES_MAX, dossier=nom)
+        choices = [{"prompt_description": t("New conversation here")}]
+        if gardees:
+            choices.append({"section": t("Resume")})
+            for garde in gardees:
+                choices.append({"prompt_description": self._llm_ligne_seance(garde)})
+        print(f"\n📁 {nom}")
         try:
             status = click.prompt(self.fill_help_info(choices))
         except (KeyboardInterrupt, click.exceptions.Abort):
             print()
             return
         print()
-        if status == "0":
+        rang = self._llm_ligne_choisie(status, 1 + len(gardees))
+        if rang is None:
             return
+        if rang == 1:
+            self._llm_conversation(dossier=nom, serveur=du_dossier)
+        else:
+            self._llm_conversation(reprise=gardees[rang - 2].chemin)
+
+    @staticmethod
+    def _llm_ligne_choisie(status, combien):
+        """Le numéro d'une ligne choisie, ou None pour « rien ».
+
+        Rend None sur le retour comme sur une entrée qui ne désigne aucune
+        ligne : l'appelant n'a qu'un cas à traiter, et aucune frappe ne
+        tombe dans une branche qu'elle ne visait pas.
+
+        La LECTURE reste chez l'appelant, et ce n'est pas un oubli : la
+        cartographie des menus reconnaît un menu à son appel de
+        `fill_help_info`, et le remonter ici ferait passer cette aide pour
+        un menu de plus, sans fil d'Ariane et sans étiquette.
+        """
+        if status == "0":
+            return None
         try:
             rang = int(status)
         except ValueError:
             print(t("Command not found !"))
+            return None
+        if not 1 <= rang <= combien:
+            print(t("Command not found !"))
+            return None
+        return rang
+
+    def _llm_reprendre(self):
+        """Les dossiers, les séances isolées, ou une conversation neuve.
+
+        Le choix passe AVANT la conversation parce qu'une question posée à un
+        modèle en appelle une autre : reprendre un fil est le cas courant, en
+        ouvrir un sans rapport avec aucun autre l'exception.
+
+        Les séances RANGÉES ne paraissent pas ici : elles s'atteignent par
+        leur dossier, et les lister deux fois ferait douter qu'il s'agisse
+        des mêmes. Sans dossier ni séance, la conversation s'ouvre
+        directement — une liste d'une seule entrée demande une frappe pour
+        ne rien apprendre.
+        """
+        from script.todo.assistant import sessions as llm_seances
+
+        rangees = llm_seances.dossiers()
+        isolees = llm_seances.lister(combien=REPRISES_MAX, dossier="")
+        if not rangees and not isolees:
+            self._llm_conversation()
+            return
+        choices = [{"prompt_description": t("Start a new conversation")}]
+        if rangees:
+            choices.append({"section": t("Folders")})
+            for vu in rangees:
+                choices.append({"prompt_description": self._llm_ligne_dossier(vu)})
+        if isolees:
+            choices.append({"section": t("Resume")})
+            for garde in isolees:
+                choices.append({"prompt_description": self._llm_ligne_seance(garde)})
+        combien = 1 + len(rangees) + len(isolees)
+        try:
+            status = click.prompt(self.fill_help_info(choices))
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        print()
+        rang = self._llm_ligne_choisie(status, combien)
+        if rang is None:
             return
         if rang == 1:
             self._llm_conversation()
-        elif 2 <= rang <= 1 + len(gardees):
-            self._llm_conversation(reprise=gardees[rang - 2].chemin)
+        elif rang <= 1 + len(rangees):
+            self._llm_dossier(rangees[rang - 2].nom)
         else:
-            print(t("Command not found !"))
+            depart = rang - 2 - len(rangees)
+            self._llm_conversation(reprise=isolees[depart].chemin)
 
     @staticmethod
     def _llm_ligne_seance(vue):
@@ -3673,6 +3769,9 @@ class AssistantMenuMixin:
         Le choix se pose ICI plutôt qu'à l'entrée du menu : il dépend de ce
         qu'on vient faire — copier une réponse depuis le terminal appelle les
         tours en ligne, suivre une longue génération appelle l'écran.
+
+        Rend None quand Ctrl+C ou Ctrl+D coupe la question : l'appelant
+        rend alors la main au menu, sans ouvrir ni l'un ni l'autre.
         """
         from script.todo import todo_prefs
 
@@ -3683,15 +3782,23 @@ class AssistantMenuMixin:
         print(f"  [1] {t('TUI form')}")
         print(f"  [2] {t('Classic questions (line by line)')} *")
         print(f"  {t('(change the default in TODO > Configuration)')}")
-        reponse = input(t("Choice (1-2, default 2): ")).strip()
+        try:
+            reponse = input(t("Choice (1-2, default 2): ")).strip()
+        except (KeyboardInterrupt, click.exceptions.Abort, EOFError):
+            print()
+            return None
         return "tui" if reponse == "1" else "cli"
 
-    def _llm_conversation_tui(self, conversation, invite):
+    def _llm_conversation_tui(self, conversation, invite, *, nouvelle=None):
         """La conversation en plein écran. Rend vrai si l'écran a bien tenu.
 
         Faux quand la bibliothèque manque ou que le terminal ne peut pas
         l'héberger : l'appelant enchaîne alors sur les tours en ligne, qui
         n'ont aucun prérequis.
+
+        `nouvelle()` ouvre une séance neuve quand l'écran vide l'historique.
+        L'archiviste lit le fichier de séance À CHAQUE tour, et non une fois
+        pour toutes : après `/new`, les tours vont au fichier neuf.
         """
         from script.todo import textual_setup
         from script.todo.assistant import chat as llm_chat
@@ -3704,22 +3811,40 @@ class AssistantMenuMixin:
             return False
         from script.todo.assistant import sessions as llm_seances
 
-        fichier = self._llm_state().get("seance_fichier")
         run_chat(
             conversation,
             invite,
             on_save=lambda: self._llm_save(conversation),
-            archiver=lambda tour: llm_seances.noter(fichier, tour),
+            archiver=lambda tour: llm_seances.noter(
+                self._llm_state().get("seance_fichier"), tour
+            ),
+            on_new=nouvelle,
+            ranger=self._llm_ranger,
             aide=[(nom, t(llm_chat.COMMANDS[nom])) for nom in COMMANDES_PHASE_1],
         )
         return True
 
-    def _llm_conversation(self, reprise=None):
+    def _llm_conversation(self, reprise=None, dossier="", serveur=None):
         """La boucle de conversation.
 
         `reprise` est le chemin d'une séance gardée : ses tours repartent
         dans l'historique, et la suite s'ajoute AU MÊME fichier. Rouvrir sur
-        un fichier neuf couperait la conversation en deux au milieu.
+        un fichier neuf couperait la conversation en deux au milieu. Une
+        reprise repart contre le serveur et le modèle de SA séance quand le
+        registre le connaît encore, et non contre celui du menu.
+
+        `dossier` range la séance neuve dès son ouverture. Une reprise garde
+        le sien : il appartient à la séance, pas à la façon dont on y est
+        entré.
+
+        `serveur` impose le serveur de la conversation. Le serveur choisi
+        ainsi — ou lu dans la séance reprise — ne devient celui du menu
+        qu'une fois les confirmations passées, quand la conversation
+        s'ouvre vraiment.
+
+        `/new` et `/model` vident l'historique ET ouvrent une séance neuve,
+        dans le même dossier : les tours d'avant restent dans leur fichier,
+        et une reprise ne les rejoue pas avec ceux d'après.
 
         L'invite d'une ligne EST la ligne d'état : elle porte le serveur et le
         modèle, elle est réimprimée par la lecture à chaque tour, et elle ne
@@ -3728,9 +3853,14 @@ class AssistantMenuMixin:
         """
         from script.todo.assistant import backends as llm_backends
         from script.todo.assistant import chat as llm_chat
+        from script.todo.assistant import sessions as llm_seances
 
         self._llm_quiet_http()
-        serveur = self._llm_current()
+        if serveur is None and reprise is not None:
+            serveur = self._llm_serveur_du_dossier(llm_seances.resume(reprise))
+        impose = serveur is not None
+        if serveur is None:
+            serveur = self._llm_current()
         cle = ""
         if serveur is None:
             serveur = REPLI_OPENAI
@@ -3743,8 +3873,6 @@ class AssistantMenuMixin:
             cle = self._llm_openai_key()
         if not self._llm_confirm_third_party(serveur):
             return
-        from script.todo.assistant import sessions as llm_seances
-
         print(t("Every turn is written under ~/.erplibre, and nowhere else."))
         print(t("Commands start with a slash. /? lists them."))
         outil = self._llm_state().get("gpt")
@@ -3760,16 +3888,7 @@ class AssistantMenuMixin:
         etat = self._llm_state()
         etat["mesures"] = []
         if reprise is None:
-            # Un identifiant NEUF par conversation. Le garder d'une
-            # conversation à l'autre les fait tomber dans le même fichier :
-            # deux échanges sans rapport s'y suivent, la liste n'en montre
-            # qu'un, et le reprendre rejoue les deux comme s'ils n'en
-            # faisaient qu'un.
-            etat["seance"] = ""
-            etat["rang_depart"] = 0
-            etat["seance_fichier"] = llm_seances.ouvrir(
-                self._llm_seance(), serveur, outil=outil.stem if outil else ""
-            )
+            self._llm_seance_neuve(serveur, outil, dossier)
         else:
             # La reprise garde l'identifiant du fichier : les tours qui
             # suivent appartiennent à la même séance, dans le journal des
@@ -3778,6 +3897,7 @@ class AssistantMenuMixin:
             etat["seance"] = (vue.seance if vue else "") or self._llm_seance()
             etat["rang_depart"] = vue.tours if vue else 0
             etat["seance_fichier"] = reprise
+            etat["seance_dossier"] = vue.dossier if vue else ""
 
         def ouvrir(cible):
             """Le backend et la conversation d'un serveur, l'invite avec.
@@ -3809,8 +3929,20 @@ class AssistantMenuMixin:
             conversation.turns = llm_seances.charger(reprise)
             combien = self._llm_count(len(conversation.turns) // 2, "turn", "turns")
             print(f"  ↩ {t('%s resumed') % combien}")
-        if self._llm_ask_ui() == "tui" and self._llm_conversation_tui(
-            conversation, invite
+        interface = self._llm_ask_ui()
+        if interface is None:
+            return
+        # Le serveur imposé ne devient celui du menu qu'ICI : la porte du
+        # contexte et le choix de l'interface peuvent encore annuler, et une
+        # conversation qui ne s'ouvre pas laisse le menu comme il était.
+        if impose:
+            etat["serveur"] = serveur
+        if interface == "tui" and self._llm_conversation_tui(
+            conversation,
+            invite,
+            nouvelle=lambda: self._llm_seance_neuve(
+                serveur, outil, etat.get("seance_dossier", "")
+            ),
         ):
             return
         while True:
@@ -3831,6 +3963,7 @@ class AssistantMenuMixin:
                 continue
             if commande == "/new":
                 jetes = conversation.reset()
+                self._llm_seance_neuve(serveur, outil, etat.get("seance_dossier", ""))
                 print(f"  {jetes} {t('turns dropped')}")
                 continue
             if commande == "/gpt":
@@ -3851,7 +3984,11 @@ class AssistantMenuMixin:
                 # par un autre modèle, et les lui rejouer comme les siens lui
                 # prête des mots qu'il n'a pas dits.
                 conversation, invite = ouvrir(serveur)
+                self._llm_seance_neuve(serveur, outil, etat.get("seance_dossier", ""))
                 print(f"✅ {self._llm_label(serveur)}")
+                continue
+            if commande == "/dossier":
+                print(self._llm_ranger(reste))
                 continue
             if commande == "/tui":
                 self._llm_tui(conversation, serveur, outil)
@@ -3956,6 +4093,57 @@ class AssistantMenuMixin:
         absente dit « aucun tour encore », jamais une panne.
         """
         return self._llm_state().setdefault("mesures", [])
+
+    def _llm_ranger(self, nom):
+        """Range la conversation en cours dans un dossier, ou l'en sort.
+        Rend la ligne qui le dit, sans l'imprimer.
+
+        Un nom vide l'en sort, ce qui est un geste et non une erreur : une
+        conversation rangée par mégarde doit pouvoir en ressortir sans qu'on
+        aille éditer un fichier. La ligne est RENDUE parce que deux écrans
+        la montrent : la boucle en ligne l'imprime, l'écran plein la peint
+        dans son fil, où une impression brouillerait l'affichage.
+        """
+        from script.todo.assistant import sessions as llm_seances
+
+        etat = self._llm_state()
+        fichier = etat.get("seance_fichier")
+        if fichier is None:
+            return f"⚠ {t('This conversation is not being kept.')}"
+        propre = llm_seances.nom_dossier(nom)
+        if not llm_seances.ranger(fichier, propre):
+            return f"⚠ {t('Could not file this conversation.')}"
+        # Le dossier suit la conversation : une séance ouverte par `/new`
+        # après ce rangement s'y range aussi.
+        etat["seance_dossier"] = propre
+        if propre:
+            return f"  📁 {t('Filed under %s') % propre}"
+        return f"  📂 {t('Taken out of its folder.')}"
+
+    def _llm_seance_neuve(self, serveur, outil, dossier=""):
+        """Ouvre le fichier d'une séance neuve et en fait la séance en cours.
+
+        Un identifiant NEUF par séance. Le garder d'une conversation à
+        l'autre les fait tomber dans le même fichier : deux échanges sans
+        rapport s'y suivent, la liste n'en montre qu'un, et le reprendre
+        rejoue les deux comme s'ils n'en faisaient qu'un. Le rang des
+        mesures repart de zéro avec l'identifiant, et `dossier` range la
+        séance dès son en-tête.
+        """
+        from script.todo.assistant import sessions as llm_seances
+
+        etat = self._llm_state()
+        etat["seance"] = ""
+        etat["rang_depart"] = 0
+        etat["mesures"] = []
+        etat["seance_dossier"] = llm_seances.nom_dossier(dossier)
+        etat["seance_fichier"] = llm_seances.ouvrir(
+            self._llm_seance(),
+            serveur,
+            outil=outil.stem if outil else "",
+            dossier=dossier,
+        )
+        return etat["seance_fichier"]
 
     def _llm_seance(self):
         """L'identifiant opaque de cette séance de conversation.

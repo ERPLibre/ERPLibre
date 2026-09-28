@@ -114,7 +114,20 @@ shown by its date, its model and the QUESTION that opened it: a date and a
 model do not tell two conversations of the same afternoon apart. Resuming
 loads the turns back into the history — the model receives, on the next turn,
 what it would have received without the interruption — and the rest is
-appended to the SAME file.
+appended to the SAME file, against the server and model that session recorded
+when the registry still knows them. `/new`, `/model` and Ctrl+N empty the
+history AND open a new session in the same folder: left in the same file, the
+dropped turns would come back with the next ones at the first resume.
+
+A session may belong to a FOLDER, and the folder is nothing but a name its
+sessions claim: nothing declares it, nothing creates it, and the last session
+to leave makes it vanish — which spares a second list to keep in agreement
+with the first. Its defaults — server, model, tool — are those of its most
+recent session, so a NEW conversation in it keeps the thread's model without
+being told to, and nothing kept up to date can lie about it; opening a folder
+changes nothing until a conversation actually opens. Filing appends a line
+rather than rewriting the first one: remaking the file would lose the turns
+another writer is appending at that moment, and the last line wins.
 
 EVERY screen writes, because they all speak to the same conversation: the
 line-by-line loop, the timings screen and the full-screen form. One that did
@@ -758,7 +771,22 @@ d'abord, chacune montrée par sa date, son modèle et la QUESTION qui l'a
 ouverte : une date et un modèle ne distinguent pas deux conversations du même
 après-midi. Reprendre recharge les tours dans l'historique — le modèle reçoit
 au tour suivant ce qu'il aurait reçu sans l'interruption — et la suite
-s'ajoute au MÊME fichier.
+s'ajoute au MÊME fichier, contre le serveur et le modèle que cette séance a
+notés quand le registre les connaît encore. `/new`, `/model` et Ctrl+N vident
+l'historique ET ouvrent une séance neuve dans le même dossier : laissés dans
+le même fichier, les tours écartés reviendraient avec les suivants à la
+première reprise.
+
+Une séance peut appartenir à un DOSSIER, et le dossier n'est rien qu'un nom
+dont ses séances se réclament : rien ne le déclare, rien ne le crée, et le
+départ de la dernière le fait disparaître — ce qui évite une seconde liste à
+tenir d'accord avec la première. Ses défauts — serveur, modèle, outil — sont
+ceux de sa séance la plus récente, si bien qu'une conversation NEUVE y garde
+le modèle du fil sans qu'on le lui dise, et que rien qu'on tienne à jour ne
+peut mentir à son sujet ; ouvrir un dossier ne change rien tant qu'aucune
+conversation ne s'ouvre. Ranger AJOUTE une ligne au lieu de réécrire la
+première : refaire le fichier perdrait les tours qu'un autre écrivain y ajoute
+au même moment, et la dernière ligne fait foi.
 
 TOUS les écrans écrivent, parce qu'ils parlent à la même conversation : la
 boucle en ligne, l'écran des durées et le formulaire plein écran. Celui qui

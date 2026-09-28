@@ -5649,6 +5649,10 @@ TRANSLATIONS = {
         "fr": "Rien à faire.",
         "en": "Nothing to do.",
     },
+    "An answer is still arriving: wait for it, or cancel it with Ctrl+C, before a new conversation.": {
+        "fr": "Une réponse arrive encore : l'attendre, ou l'annuler par Ctrl+C, avant une nouvelle conversation.",
+        "en": "An answer is still arriving: wait for it, or cancel it with Ctrl+C, before a new conversation.",
+    },
     "File created successfully: ": {
         "fr": "Fichier créé avec succès : ",
         "en": "File created successfully: ",
@@ -24000,6 +24004,34 @@ TRANSLATIONS = {
     "back": {
         "fr": "retour",
         "en": "back",
+    },
+    "Folders": {
+        "fr": "Dossiers",
+        "en": "Folders",
+    },
+    "New conversation here": {
+        "fr": "✨ Nouvelle conversation dans ce dossier",
+        "en": "✨ New conversation here",
+    },
+    "This conversation is not being kept.": {
+        "fr": "Cette conversation n'est pas gardée.",
+        "en": "This conversation is not being kept.",
+    },
+    "Could not file this conversation.": {
+        "fr": "Impossible de ranger cette conversation.",
+        "en": "Could not file this conversation.",
+    },
+    "Filed under %s": {
+        "fr": "Rangée dans %s",
+        "en": "Filed under %s",
+    },
+    "Taken out of its folder.": {
+        "fr": "Sortie de son dossier.",
+        "en": "Taken out of its folder.",
+    },
+    "file this conversation: /dossier <name>, empty to take it out": {
+        "fr": ("ranger cette conversation : /dossier <nom>, vide pour l'en sortir"),
+        "en": ("file this conversation: /dossier <name>, empty to take it out"),
     },
     "New conversation": {
         "fr": "Nouvelle conversation",
