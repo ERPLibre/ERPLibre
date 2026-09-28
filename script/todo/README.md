@@ -59,6 +59,9 @@ boundary.
 | `mobile_bench_phone.py` | the bench on a device: APK variant, CA push, push prerequisites, WebView floor, emulators, scenario runs and their logs |
 | `mobile_bench_control.py`, `mobile_bench_tui.py` | the `Bench` facade and the Textual screen that drives it, entry [17] of the Mobile menu |
 | `ntfy_mobile.py` | the ntfy accesses and the setup link of the chat push |
+| `setops_menu.py` | the Set-OPS menu: a gesture there launches the engine, never a copy of it; the state of the integration |
+| `state_screen.py` | the render shared by the state screens: three states, one line per segment, one count |
+| `script/setops/` | outside the menu: the engine as the manifest declares it, and the survey the Set-OPS lines are decided on — see [../setops/README.md](../setops/README.md) |
 
 The two deployment forms — libvirt here, Proxmox over there — ask the same
 questions, so they share a foundation rather than each holding a copy:

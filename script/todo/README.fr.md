@@ -60,6 +60,9 @@ frontière.
 | `mobile_bench_phone.py` | le banc sur un appareil : variante d'APK, envoi de l'autorité, prérequis du push, plancher WebView, émulateurs, passages des scénarios et leurs journaux |
 | `mobile_bench_control.py`, `mobile_bench_tui.py` | la façade `Bench` et l'écran Textual qui la pilote, l'entrée [17] du menu Mobile |
 | `ntfy_mobile.py` | les accès ntfy et le lien de configuration du push du clavardage |
+| `setops_menu.py` | le menu Set-OPS : un geste y lance le moteur, jamais une copie de lui ; l'état de l'intégration |
+| `state_screen.py` | le rendu commun des écrans d'état : trois états, une ligne par segment, un compte |
+| `script/setops/` | hors du menu : le moteur tel que le manifeste le déclare, et le relevé sur lequel se décident les lignes de Set-OPS — voir [../setops/README.fr.md](../setops/README.fr.md) |
 
 Les deux formulaires de déploiement — libvirt ici, Proxmox ailleurs — posent
 les mêmes questions : ils partagent donc un socle au lieu d'en garder chacun
