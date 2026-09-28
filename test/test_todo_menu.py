@@ -106,7 +106,6 @@ class TestExecuteMenuNumbering(unittest.TestCase):
         "Transform data": "prompt_execute_transform",
         "Shell": "prompt_execute_shell",
         "Doc": "prompt_execute_doc",
-        "GPT code": "prompt_execute_gpt_code",
         "Automation": "prompt_execute_function",
         "Deploy": "prompt_execute_deploy",
         "Network": "prompt_execute_network",

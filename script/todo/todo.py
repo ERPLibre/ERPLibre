@@ -415,7 +415,7 @@ class TODO(
 
         while True:
             help_info = f"""{self._menu_header()}
-[1] {t("AI question - Ask a model, local or remote")}
+[1] {t("AI - Agents, models and telemetry")}
 [2] {t("mail_menu")}
 [3] {t("sms_menu")}
 [4] {t("modem_menu")}
@@ -425,7 +425,7 @@ class TODO(
             if status == "0":
                 return
             if status == "1":
-                self.prompt_assistant_llm()
+                self.prompt_assistant_ia()
             elif status == "2":
                 prompt_execute_mail(self)
             elif status == "3":
@@ -461,21 +461,20 @@ class TODO(
 [16] {t("Doc - Documentation search")}
 
 ── {t("AI & automation")} ──
-[17] {t("GPT code - AI assistant tools")}
-[18] {t("Automation - Demonstration of developed features")}
+[17] {t("Automation - Demonstration of developed features")}
 
 ── {t("Deployment, network & security")} ──
-[19] {t("Deploy - Deploy ERPLibre locally")}
-[20] {t("Network - Network tools")}
-[21] {t("Security - Dependency audit and key generation")}
-[22] {t("Docker / Podman - Container engines")}
+[18] {t("Deploy - Deploy ERPLibre locally")}
+[19] {t("Network - Network tools")}
+[20] {t("Security - Dependency audit and key generation")}
+[21] {t("Docker / Podman - Container engines")}
 
 ── {t("System")} ──
-[23] {t("System - Diagnostic and disk space")}
-[24] {t("Mobile - Android devices over adb")}
+[22] {t("System - Diagnostic and disk space")}
+[23] {t("Mobile - Android devices over adb")}
 
 ── {t("🏠 ERPLibre Home")} ──
-[25] {t("ERPLibre Home - GNOME extension and Stream Deck")}
+[24] {t("ERPLibre Home - GNOME extension and Stream Deck")}
 {retour(t("Back"))}
 """
         while True:
@@ -548,38 +547,34 @@ class TODO(
                 if status is not False:
                     return
             elif status == "17":
-                status = self.prompt_execute_gpt_code()
-                if status is not False:
-                    return
-            elif status == "18":
                 status = self.prompt_execute_function()
                 if status is not False:
                     return
-            elif status == "19":
+            elif status == "18":
                 status = self.prompt_execute_deploy()
                 if status is not False:
                     return
-            elif status == "20":
+            elif status == "19":
                 status = self.prompt_execute_network()
                 if status is not False:
                     return
-            elif status == "21":
+            elif status == "20":
                 status = self.prompt_execute_security()
                 if status is not False:
                     return
-            elif status == "22":
+            elif status == "21":
                 status = self.prompt_execute_container()
                 if status is not False:
                     return
-            elif status == "23":
+            elif status == "22":
                 status = self.prompt_execute_system()
                 if status is not False:
                     return
-            elif status == "24":
+            elif status == "23":
                 status = self.prompt_execute_mobile()
                 if status is not False:
                     return
-            elif status == "25":
+            elif status == "24":
                 status = self.prompt_execute_streamdeck()
                 if status is not False:
                     return
@@ -1329,6 +1324,10 @@ class TODO(
         "prompt_healthcheck": "Healthcheck",
         "prompt_execute": "Execute",
         "prompt_assistant": "Assistant",
+        "prompt_assistant_ia": "IA",
+        "_agents_hooks": "Hooks",
+        "_agents_disque": "Disk",
+        "_agents_mcp": "MCP",
         "prompt_assistant_llm": "LLM",
         "_llm_servers": "Servers",
         "_llm_search": "Search",
@@ -1348,13 +1347,13 @@ class TODO(
         "prompt_execute_git_repo": "Repo",
         "prompt_execute_git_local_server": "Git local server",
         "_prompt_git_server_actions": "Actions",
-        "prompt_execute_gpt_code": "GPT code",
         "_prompt_claude_configs": "Claude configs",
         "_claude_reglages_depot": "Repository settings",
         "_healthcheck_une_verification": "One check",
         "prompt_execute_claude_plugins": "Plugins",
         "prompt_claude_sessions": "Claude Code",
         "prompt_execute_skills_odoo": "Odoo skills",
+        "_claude_gerer": "Manage",
         "prompt_execute_process": "Process",
         "prompt_execute_uninstall": "Uninstall",
         "prompt_execute_image_db": "Image Odoo",
@@ -4832,53 +4831,6 @@ class TODO(
             cmd,
             source_erplibre=False,
         )
-
-    def prompt_execute_gpt_code(self):
-        print(f"🤖 {t('AI assistant tools for development!')}")
-        choices = [
-            {"prompt_description": t("Configure Claude Code configurations")},
-            {"prompt_description": t("Add an automation with Claude in todo.py")},
-            {
-                "prompt_description": t(
-                    "RTK - CLI proxy to reduce LLM token consumption"
-                )
-            },
-            {"prompt_description": t("Show the context given to Claude")},
-            {
-                "prompt_description": t(
-                    "Claude Code plugins - marketplaces and ERPLibre list"
-                )
-            },
-            {"prompt_description": t("Claude Code - local sessions")},
-            {
-                "prompt_description": t(
-                    "Odoo skills for Claude - install, check upstream"
-                )
-            },
-        ]
-        help_info = self.fill_help_info(choices)
-
-        while True:
-            status = click.prompt(help_info)
-            print()
-            if status == "0":
-                return False
-            elif status == "1":
-                self._prompt_claude_configs()
-            elif status == "2":
-                self._claude_add_automation()
-            elif status == "3":
-                self.prompt_execute_rtk()
-            elif status == "4":
-                self._show_claude_context()
-            elif status == "5":
-                self.prompt_execute_claude_plugins()
-            elif status == "6":
-                self.prompt_claude_sessions()
-            elif status == "7":
-                self.prompt_execute_skills_odoo()
-            else:
-                print(t("Command not found !"))
 
     def prompt_execute_skills_odoo(self):
         """Les skills d'agent d'Odoo de .claude/skills/odoo-* : chaque
