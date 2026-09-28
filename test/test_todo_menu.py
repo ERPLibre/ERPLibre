@@ -2553,7 +2553,7 @@ class TestDeployMenuNumbering(MenuCoherence, unittest.TestCase):
     END = "def prompt_execute_deploy_ssh(self):"
 
     EXPECTED = {
-        "Clone ERPLibre locally": "_deploy_clone_erplibre",
+        "Install ERPLibre": "_deploy_erplibre",
         "Configure sshfs": "_configure_sshfs",
         "SSH port forwarding": "_deploy_port_forward",
         "Configure a SOCKS proxy": "_deploy_socks_proxy",
