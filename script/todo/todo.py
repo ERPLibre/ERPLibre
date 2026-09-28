@@ -1337,6 +1337,7 @@ class TODO(
         "_llm_servers": "Servers",
         "_llm_search": "Search",
         "_llm_search_remote": "Over SSH",
+        "_llm_models": "Models",
         "prompt_install": "Install",
         "prompt_install_update": "Update",
         "prompt_execute_function": "Automation",
