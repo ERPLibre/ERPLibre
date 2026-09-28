@@ -26,6 +26,7 @@ le disque réel.
 """
 
 import unittest
+from unittest.mock import patch
 
 from script.todo.assistant.agents import disque as dq
 
@@ -197,6 +198,83 @@ class TestLesOctetsLisibles(unittest.TestCase):
 
     def test_none_is_zero(self):
         self.assertEqual(dq.octets_lisibles(None), "0")
+
+
+class TestLaGardeNeTombeQueFermee(unittest.TestCase):
+    """L'écran de ménage supprime récursivement : sa garde doit tenir.
+
+    Elle reposait sur la présence du binaire sur le PATH, ce qui ne dit rien
+    de ce que le listage répond. Compte déconnecté, version qui ignore la
+    sous-commande, délai dépassé, sortie qui n'est pas du JSON : le binaire
+    est là, la question échoue, et l'ensemble VIDE se lisait « aucune session
+    vivante ». Tout historique devenait alors supprimable, y compris celui de
+    la session qui écrit en ce moment.
+    """
+
+    def test_a_listing_that_does_not_answer_offers_nothing(self):
+        """Les quatre silences, pris à la SOURCE et non cousus au verdict.
+
+        Coudre `live` sur None vérifiait trois fois la même chose : c'est la
+        lecture du listage qui doit rendre None sur chacune de ces sorties, et
+        une régression qui rendrait [] sur du non-JSON — la garde ouverte
+        qu'un correctif a justement fermée — passait inaperçue ici.
+        """
+        import subprocess
+
+        from script.todo.todo import TODO
+
+        muets = {
+            "sortie vide": ("", 0),
+            "code de sortie non nul": ('[{"pid": 1}]', 1),
+            "pas du json": ("pas du json", 0),
+            "json qui n'est pas une liste": ('{"pid": 1}', 0),
+        }
+        for quoi, (sortie, code) in muets.items():
+            fini = type("F", (), {"stdout": sortie, "returncode": code})
+            with patch.object(subprocess, "run", lambda *a, **k: fini):
+                self.assertIsNone(TODO._claude_vivantes(), quoi)
+
+    def test_a_timeout_also_answers_nothing(self):
+        """Le quatrième silence : l'outil qui ne rend pas la main."""
+        import subprocess
+
+        from script.todo.todo import TODO
+
+        def expire(*a, **k):
+            raise subprocess.TimeoutExpired("claude", 15)
+
+        with patch.object(subprocess, "run", expire):
+            self.assertIsNone(TODO._claude_vivantes())
+
+    def test_a_listing_that_answers_nothing_is_an_empty_set(self):
+        """L'outil a répondu « aucune » : les historiques sont retirables."""
+        from script.todo.todo import TODO
+
+        with patch("script.todo.assistant.claude_sessions.live", return_value=[]):
+            self.assertEqual(TODO._claude_vivantes(), set())
+
+    def test_only_the_live_ones_are_named(self):
+        from script.todo.assistant import claude_sessions as cs
+        from script.todo.todo import TODO
+
+        sessions = [
+            cs.Session(session_id="a" * 32, live=True),
+            cs.Session(session_id="b" * 32, live=False),
+        ]
+        with patch(
+            "script.todo.assistant.claude_sessions.live",
+            return_value=sessions,
+        ):
+            self.assertEqual(TODO._claude_vivantes(), {"a" * 32})
+
+    def test_a_listing_that_raises_offers_nothing(self):
+        from script.todo.todo import TODO
+
+        with patch(
+            "script.todo.assistant.claude_sessions.live",
+            side_effect=OSError("refusé"),
+        ):
+            self.assertIsNone(TODO._claude_vivantes())
 
 
 if __name__ == "__main__":

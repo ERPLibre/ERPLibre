@@ -36,7 +36,7 @@ défilement piloté.
 from __future__ import annotations
 
 import os
-import shutil
+import shlex
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -408,8 +408,22 @@ class AssistantMenuMixin:
         return oc.decoder_liste(self._opencode_lancer(oc.argv_lister())), "cli"
 
     def _opencode_compte(self):
-        """Ce que l'entrée du menu annonce, sans mentir sur la portée."""
-        seances, _ = self._opencode_seances()
+        """Ce que l'entrée du menu annonce, sans mentir sur la portée.
+
+        La BASE seulement, jamais le repli par le CLI. Celui-ci coûte un
+        lancement d'Open Code — près de deux secondes — et ce libellé se
+        recalcule à chaque affichage du menu, donc après chaque geste, y
+        compris ceux qui n'ont rien à voir avec ce harnais. L'écran qui suit,
+        lui, a le droit de payer : on le lui a demandé.
+
+        Base muette, suffixe vide : un compte inventé vaudrait moins que pas
+        de compte du tout.
+        """
+        from script.todo.assistant.harness import opencode as oc
+
+        seances = oc.lire_base(repertoire=os.getcwd())
+        if seances is None:
+            return ""
         if not seances:
             return t("nothing here")
         return self._llm_count(len(seances), "session here", "sessions here")
@@ -736,15 +750,21 @@ class AssistantMenuMixin:
         Une frappe sur « o » se donne par réflexe ; recopier un nom oblige à
         regarder ce qu'on retire.
         """
-        noms = [s.label for s in connus]
-        for rang, nom in enumerate(noms, 1):
-            print(f"[{rang}] {nom}")
+        # L'entrée est choisie par son RANG, jamais par son nom. Deux
+        # serveurs peuvent porter la même étiquette — elle retombe sur l'hôte
+        # quand le nom est laissé vide — et filtrer dessus retirait les deux.
+        # L'hôte et le port sont affichés pour que le choix soit possible.
+        for rang, serveur in enumerate(connus, 1):
+            print(f"[{rang}] {serveur.label}  ({serveur.host}:{serveur.port})")
         try:
-            choisis = self._parse_index_selection(
-                click.prompt(t("Delete a server")), noms
-            )
-            if not choisis:
+            brut = click.prompt(t("Delete a server")).strip()
+            if not brut:
                 return
+            if not brut.isdigit() or not 1 <= int(brut) <= len(connus):
+                print(t("Command not found !"))
+                return
+            rang = int(brut) - 1
+            cible = connus[rang]
             frappe = click.prompt(
                 t("Type the server name in full to delete it:"),
                 prompt_suffix=" ",
@@ -752,16 +772,22 @@ class AssistantMenuMixin:
         except (KeyboardInterrupt, click.exceptions.Abort):
             print()
             return
-        if frappe != choisis[0]:
+        # Le nom retapé CONFIRME, il ne sélectionne pas : c'est le rang qui
+        # désigne, et un homonyme ne peut donc plus partir avec.
+        if not cible.label or frappe != cible.label:
             print(t("Destination not retyped — nothing was sent."))
             return
-        restants = [s for s in connus if s.label != choisis[0]]
+        restants = [s for i, s in enumerate(connus) if i != rang]
         llm_servers.save(
             llm_servers.assign_handles(restants),
             set_config=self._llm_set_config,
         )
         state = self._llm_state()
-        if state["serveur"] and state["serveur"].label == choisis[0]:
+        courant = state.get("serveur")
+        if courant is not None and (courant.host, courant.port) == (
+            cible.host,
+            cible.port,
+        ):
             state["serveur"] = None
 
     def _llm_search(self):
@@ -1402,19 +1428,29 @@ class AssistantMenuMixin:
         Une session VIVANTE n'est jamais proposée. Elle écrit encore, et
         retirer son historique sous elle laisserait une session qui croit
         pouvoir restaurer ce qui n'existe plus.
+
+        Un listage qui n'a PAS répondu ferme la garde de la même façon, et
+        l'écran le dit autrement : « non demandé » et non « vivante ». Les
+        deux protègent également, mais la seconde est une mesure et la
+        première une absence de mesure, et confondre les deux envoie chercher
+        des sessions à fermer qui n'existent pas.
         """
         from script.todo.assistant.agents import disque
 
         while True:
             postes = disque.mesurer()
-            # Sans l'outil, la flotte rend une liste vide, qui se lit
-            # « aucune session vivante » et rendrait tout supprimable. None
-            # dit « on n'a pas pu demander », et rien n'est alors proposé.
-            vivantes = (
-                {s.session_id for s in self._claude_flotte() if s.live}
-                if shutil.which("claude")
-                else None
-            )
+            # La question est POSÉE, elle n'est pas devinée. Se fier à la
+            # présence du binaire sur le PATH laissait la garde tomber en
+            # ouvert dès que le listage échouait autrement : compte
+            # déconnecté, version qui ignore la sous-commande, délai dépassé,
+            # sortie qui n'est pas du JSON. `live()` rend None dans tous ces
+            # cas, et `historiques` ne propose alors rien.
+            vivantes = self._claude_vivantes()
+            # La garde tombe fermée quand le listage n'a pas répondu, et
+            # l'écran doit dire POURQUOI. Marquer chaque session « vivante,
+            # non proposée » affirmerait un fait qu'on n'a pas mesuré, et
+            # enverrait chercher des sessions à fermer qui n'existent pas.
+            repondu = vivantes is not None
             histoires = disque.historiques(vivantes=vivantes)
             print(f"{t('What Claude Code occupies')} :")
             for poste in postes:
@@ -1427,8 +1463,13 @@ class AssistantMenuMixin:
                 )
             print(f"\n{t('File history, per session')} :")
             for histoire in histoires:
-                marque = MARQUE["no"] if histoire.vivante else MARQUE["ok"]
-                detail = t("alive, not offered") if histoire.vivante else t("removable")
+                if not repondu:
+                    marque = MARQUE["unknown"]
+                    detail = t("not asked: the listing did not answer")
+                elif histoire.vivante:
+                    marque, detail = MARQUE["no"], t("alive, not offered")
+                else:
+                    marque, detail = MARQUE["ok"], t("removable")
                 print(
                     f"  {marque} {disque.octets_lisibles(histoire.octets):>10}"
                     f"  {t('largest')} {disque.octets_lisibles(histoire.plus_gros)}"
@@ -1437,7 +1478,11 @@ class AssistantMenuMixin:
             retirables = [h for h in histoires if h.retirable]
             if not retirables:
                 print(f"  {MARQUE['unknown']} {t('Nothing can be removed:')}")
-                print(f"     {t('every session with a history is alive.')}")
+                print(
+                    f"     {t('every session with a history is alive.')}"
+                    if repondu
+                    else f"     {t('the listing did not answer, so nothing is offered.')}"
+                )
             choices = [{"prompt_description": t("Remove one session's file history")}]
             try:
                 status = click.prompt(self.fill_help_info(choices))
@@ -1497,22 +1542,35 @@ class AssistantMenuMixin:
         )
 
     def _agents_hooks_etat(self):
-        """« global », « dépôt », « les deux » ou « aucun posé ».
+        """« global », « dépôt », « les deux », « illisible » ou « aucun ».
 
         Les deux endroits sont nommés parce qu'ils ne se remplacent pas : le
         global mesure toute la machine, celui du dépôt mesure ce dépôt pour
         tout clone. Un utilisateur qui pose le global et voit ses appels
         manquer doit pouvoir apprendre que le dépôt en portait un autre.
+
+        Un fichier de réglages qu'on n'a pas su relire n'est pas un fichier
+        sans hooks. Le confondre avec « aucun posé » invite à en poser un
+        par-dessus, et deux blocs de hooks comptent chaque appel d'outil deux
+        fois. L'écran de pose le distinguait déjà ; le libellé du menu, qui
+        est ce qu'on lit d'abord, non.
         """
         from script.todo.assistant.agents import pose
 
         etat = pose.etat(racine_depot=self._agents_racine())
         poses = [nom for nom, (_, actifs) in etat.items() if actifs]
+        inconnus = [nom for nom, (_, actifs) in etat.items() if actifs is None]
         if len(poses) == 2:
-            return t("both")
-        if poses:
-            return t("global") if poses[0] == pose.GLOBAL else t("repository")
-        return t("none installed")
+            libelle = t("both")
+        elif poses:
+            libelle = t("global") if poses[0] == pose.GLOBAL else t("repository")
+        elif inconnus:
+            return t("unreadable settings")
+        else:
+            return t("none installed")
+        # Un endroit posé, l'autre illisible : le libellé est vrai et
+        # incomplet, et la marque est ce qui le dit.
+        return f"{libelle} {MARQUE['unknown']}" if inconnus else libelle
 
     @staticmethod
     def _agents_racine():
@@ -1611,7 +1669,12 @@ class AssistantMenuMixin:
             return
         from script.todo.assistant.agents import tui
 
-        tui.run_tui()
+        # L'écran rend une commande quand il sort pour la laisser passer :
+        # « claude attach » prend le terminal et ne peut pas le partager avec
+        # une application qui le tient déjà.
+        commande = tui.run_tui()
+        if commande:
+            self._ouvrir_plein_ecran(commande)
 
     @staticmethod
     def _claude_transcription(session):
@@ -1758,7 +1821,7 @@ class AssistantMenuMixin:
             return
         print(
             f"   /proc/{session.pid}/environ · {env.resume(liste)}"
-            f"  ({t('total · in clear · masked')})"
+            f"  ({t('total · in clear · masked · secret')})"
         )
         for variable in liste:
             marque = "🔒" if variable.secret else ("  " if variable.visible else "· ")
@@ -1835,7 +1898,11 @@ class AssistantMenuMixin:
         if exigence == "id" and not self._claude_retape_id(session):
             return
         argv = adaptateur.argv_action(sous_commande, session.poignee)
-        self.execute.exec_command_live(" ".join(argv), source_erplibre=False)
+        # La ligne passe par un shell : chaque mot est cité, l'identifiant
+        # venant tel quel du listage de l'outil.
+        self.execute.exec_command_live(
+            " ".join(shlex.quote(m) for m in argv), source_erplibre=False
+        )
 
     def _claude_dit_oui(self, session):
         """Une confirmation simple, pour ce qui coupe sans détruire."""
@@ -1874,10 +1941,27 @@ class AssistantMenuMixin:
         except (KeyboardInterrupt, click.exceptions.Abort):
             print()
             return False
-        if frappe != session.session_id:
+        # Un identifiant VIDE rendrait la comparaison vraie sur une frappe
+        # d'Entrée : la garde la plus forte du paquet s'ouvrirait sur rien.
+        if not session.session_id or frappe != session.session_id:
             print(t("Nothing has been sent."))
             return False
         return True
+
+    def _ouvrir_plein_ecran(self, commande):
+        """Lancer une commande qui EXIGE un terminal, ou la faire copier.
+
+        Le lanceur ordinaire passe par un tube et lit la sortie : un programme
+        plein écran n'y trouve pas le terminal qu'il réclame, et l'utilisateur
+        perd l'écran sans obtenir la session. Sans fenêtre possible, la
+        commande est donc IMPRIMÉE plutôt que lancée là où elle ne survivrait
+        pas.
+        """
+        if not getattr(self.execute, "cmd_source_default", ""):
+            print(t("No terminal can be opened here. Paste this command:"))
+            print(f"  {commande}")
+            return
+        self.execute.exec_command_live(commande, source_erplibre=False, new_window=True)
 
     def _claude_attacher(self):
         """Ouvrir un agent détaché dans une fenêtre à lui.
@@ -1895,12 +1979,7 @@ class AssistantMenuMixin:
         if session is None:
             return
         argv = adaptateur.argv_action(adaptateur.ATTACHER, session.poignee)
-        commande = " ".join(shlex.quote(m) for m in argv)
-        if not getattr(self.execute, "cmd_source_default", ""):
-            print(t("No terminal can be opened here. Paste this command:"))
-            print(f"  {commande}")
-            return
-        self.execute.exec_command_live(commande, source_erplibre=False, new_window=True)
+        self._ouvrir_plein_ecran(" ".join(shlex.quote(m) for m in argv))
 
     def _claude_journal(self):
         """Imprimer la sortie récente d'un agent détaché. Elle ne fait que lire."""
@@ -1944,6 +2023,25 @@ class AssistantMenuMixin:
             print(t("Command not found !"))
             return
         self._claude_lancer_action(sous, session)
+
+    @staticmethod
+    def _claude_vivantes():
+        """Les identifiants des sessions qui TOURNENT, ou None.
+
+        None veut dire « le listage n'a pas répondu », ce qui n'est pas
+        « aucune session ne tourne ». Seul l'appelant qui protège un geste
+        destructeur a besoin de la différence, et c'est pour lui qu'elle
+        remonte jusqu'ici.
+        """
+        from script.todo.assistant import claude_sessions as cs
+
+        try:
+            trouvees = cs.live()
+        except Exception:
+            return None
+        if trouvees is None:
+            return None
+        return {s.session_id for s in trouvees if s.live}
 
     def _claude_flotte(self):
         """La flotte, relue à chaque tour du menu.
@@ -2205,7 +2303,7 @@ class AssistantMenuMixin:
             if fatals:
                 print(
                     f"      ⚠ {len(fatals)} {t('unreadable gpt files')}"
-                    f" — [d] {t('details')}"
+                    f" — [?] {t('details')}"
                 )
             try:
                 reponse = click.prompt(t("Choice")).strip().lower()
@@ -2214,7 +2312,12 @@ class AssistantMenuMixin:
                 return
             if reponse in ("0", ""):
                 return
-            if reponse == "d" and fatals:
+            # « ? » et non une lettre : les rangs sont eux-mêmes des
+            # lettres, et « d » désignait donc à la fois la quatrième entrée
+            # et ce détail-ci. La branche étant testée avant le rang, le
+            # quatrième outil devenait injoignable dès qu'un fichier gpt était
+            # illisible — l'écran n'affichant aucun chiffre pour le rattraper.
+            if reponse == "?" and fatals:
                 for souci in problemes:
                     self._llm_dire_probleme(souci)
                 continue
