@@ -59,8 +59,11 @@ fi
 # streamdeck, erplibre_home : un groupe absent de l'init fait supprimer par
 # repo le répertoire du projet, programme du deck et extension GNOME de
 # la session comprises.
+# « setops » garde le moteur Set-OPS d'un poste qui l'a rapatrié : un sync
+# qui l'écarte supprime son arbre. Sur un autre poste, la fusion ne le
+# déclare pas, et le groupe ne sélectionne rien.
 . ./script/manifest/repo_init.sh
-repo_init -u git://127.0.0.1:9418/ -b "${MANIFEST_REV}" -m ${MANIFEST_TARGET} -g base,code_generator,streamdeck,erplibre_home
+repo_init -u git://127.0.0.1:9418/ -b "${MANIFEST_REV}" -m ${MANIFEST_TARGET} -g base,code_generator,streamdeck,erplibre_home,setops
 # Un sync supprimerait, avec leurs branches locales, les projets encore
 # sur le disque que le manifeste ne nomme plus : la garde les nomme et
 # arrête avant lui.
