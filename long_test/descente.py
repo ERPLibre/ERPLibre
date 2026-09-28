@@ -916,17 +916,27 @@ def descente_vivante(pid):
     return bool(pid) and _lance_une_descente(pid)
 
 
-def _ascendance(pid, proc="/proc"):
-    """`pid` et ses ancêtres, lus de parent en parent dans `proc`/<pid>/stat.
+def _ancetres(pid=None, proc="/proc"):
+    """`pid` (os.getpid() par défaut) puis ses ancêtres, dans l'ordre de la
+    remontée, lus de parent en parent dans `proc`/<pid>/stat.
+
+    Un ancêtre qui NOMME un script de descente n'est pas une autre
+    descente : c'est celle du processus courant, vue d'un cran plus haut.
+    Le shell qui lance « --detruire », comme `timeout`, `env`, `nohup` et
+    `nice`, porte le chemin du script dans ses propres arguments, et le
+    contrôle lit les arguments. Compter un ancêtre fait refuser de détruire
+    à cause de soi, et le message envoie attendre un processus de sa propre
+    chaîne.
 
     Le nom de commande, entre parenthèses, peut contenir espaces et
     parenthèses : le parent est le 2e champ après la DERNIÈRE « ) ». La
     remontée s'arrête sur un stat illisible, sur le PID 0 et sur un PID
-    déjà vu.
+    déjà vu : un /proc incohérent ne fait pas tourner la boucle sans fin.
     """
-    vus = set()
+    pid = os.getpid() if pid is None else pid
+    vus = []
     while pid > 0 and pid not in vus:
-        vus.add(pid)
+        vus.append(pid)
         try:
             with open(f"{proc}/{pid}/stat", "rb") as fh:
                 stat = fh.read()
@@ -936,12 +946,20 @@ def _ascendance(pid, proc="/proc"):
     return vus
 
 
-def autre_descente(proc="/proc", moi=None):
+def _ascendance(pid, proc="/proc"):
+    """L'ensemble de `pid` et de ses ancêtres, lus dans `proc` (_ancetres)."""
+    return set(_ancetres(pid, proc))
+
+
+def autre_descente(proc="/proc", moi=None, exclus=None):
     """Les PID des AUTRES descentes vivantes, lues dans `proc`.
 
-    `moi` (os.getpid() par défaut) et tous ses ancêtres sont exclus : le
-    shell ou le lanceur qui a démarré ce processus nomme souvent le script,
-    et ce processus-ci peut lui-même en être un.
+    Sont exclus `exclus` s'il est donné, sinon `moi` (os.getpid() par
+    défaut) et tous ses ancêtres lus dans `proc` (_ancetres) : le shell ou
+    l'enveloppe qui a démarré ce processus nomme souvent le script, et ce
+    processus-ci peut lui-même en être un. `exclus` et `moi` servent aux
+    épreuves ; un `proc` factice n'est jamais complété par la chaîne réelle,
+    dont les PID y désigneraient d'autres processus.
 
     Le contrôle ne dépend d'aucun rapport : une descente lancée avant que le
     rapport porte un PID n'en écrit jamais, et détruire pendant qu'une
@@ -949,7 +967,11 @@ def autre_descente(proc="/proc", moi=None):
     /proc plutôt que pgrep : « pgrep -f » attrape aussi le shell qui
     l'invoque.
     """
-    exclus = _ascendance(os.getpid() if moi is None else moi, proc)
+    if exclus is None and moi is None and proc == "/proc":
+        exclus = _ancetres()
+    elif exclus is None:
+        exclus = _ancetres(os.getpid() if moi is None else moi, proc)
+    exclus = set(exclus)
     vivants = []
     try:
         entrees = os.listdir(proc)
