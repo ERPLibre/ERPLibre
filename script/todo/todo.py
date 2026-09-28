@@ -1354,6 +1354,8 @@ class TODO(
         "prompt_execute_claude_plugins": "Plugins",
         "prompt_claude_sessions": "Claude Code",
         "prompt_execute_skills_odoo": "Odoo skills",
+        "prompt_opencode_seances": "Open Code",
+        "_opencode_cout": "Cost",
         "_claude_gerer": "Manage",
         "prompt_execute_process": "Process",
         "prompt_execute_uninstall": "Uninstall",
