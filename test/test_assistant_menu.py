@@ -1723,6 +1723,7 @@ class LeModeleServiEtLeModeleAnnonce(unittest.TestCase):
             patch.object(llm_backends, "HttpBackend", FauxBackend),
             patch.object(llm_fp, "collect_served", lambda *a, **kw: servis),
             patch.object(llm_mesure, "ecrire", lambda *a, **kw: None),
+            patch.object(todo_module.TODO, "_llm_ask_ui", lambda self: "cli"),
             patch("builtins.input", lire),
             patch("script.todo.todo_telemetry.record"),
             redirect_stdout(sortie),
@@ -1861,6 +1862,7 @@ class LeModeleServiEtLeModeleAnnonce(unittest.TestCase):
             patch.object(llm_fp, "collect_served", lambda *a, **kw: servis),
             patch.object(llm_mesure, "ecrire", lambda *a, **kw: None),
             patch.object(todo_module.TODO, "_llm_resolve_model", lambda self, s: s),
+            patch.object(todo_module.TODO, "_llm_ask_ui", lambda self: "cli"),
             patch("builtins.input", lire),
             patch("script.todo.todo_telemetry.record"),
             redirect_stdout(sortie),
@@ -2002,6 +2004,7 @@ class UneConversationUneSeance(unittest.TestCase):
         with (
             patch.object(llm_backends, "HttpBackend", FauxBackend),
             patch.object(llm_fp, "collect_served", lambda *a, **kw: ()),
+            patch.object(todo_module.TODO, "_llm_ask_ui", lambda self: "cli"),
             patch("builtins.input", lire),
             patch("script.todo.todo_telemetry.record"),
             redirect_stdout(io.StringIO()),
