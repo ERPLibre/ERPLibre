@@ -46,6 +46,7 @@ SCRIPTS = (
     "usb_passthrough.py",
     "qemu_memory.py",
     "pve_memory.py",
+    "setops_banc.py",
 )
 
 # L'autorité du cache de téléchargement, telle que le service l'écrit sur
