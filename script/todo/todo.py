@@ -201,6 +201,7 @@ from script.todo.qemu_network import QemuNetworkMixin
 from script.todo.qemu_recover import QemuRecoverMixin
 from script.todo.qemu_usb_menu import QemuUsbMixin
 from script.todo.seal_menu import SealMenuMixin
+from script.todo.setops_menu import SetopsMenuMixin
 from script.todo.ssh_key_menu import SshKeyMenuMixin
 from script.todo import erplibre_home_status
 from script.todo.streamdeck_menu import RACINE as ERPLIBRE_HOME_RACINE
@@ -317,6 +318,7 @@ class TODO(
     LimaMenuMixin,
     EgressBookMenuMixin,
     DevstackMenuMixin,
+    SetopsMenuMixin,
     DeployTargetMenuMixin,
     VmBackendMenuMixin,
 ):
@@ -1417,9 +1419,7 @@ class TODO(
         "prompt_execute_vpn": "VPN",
         "prompt_execute_studio": "ERPLibre studio",
         "prompt_execute_devstack": "Devstack",
-        "prompt_execute_forge": "Forge",
-        "prompt_execute_lima": "Lima",
-        "prompt_execute_egress_book": "Address book",
+        "prompt_execute_setops": "Set-OPS",
         "prompt_configuration": "Configuration",
     }
 
@@ -1963,10 +1963,10 @@ class TODO(
         # TODO faire l'upgrade d'un odoo vers un autre
 
         choices = self.config_file.get_config("update_from_makefile")
-        # « method » porte la destination dans l'entrée elle-même. Un rang
-        # calculé sur la taille de la liste désignait l'entrée voisine dès
-        # qu'une autre s'ajoutait à la fin, et la soustraction en double du
-        # repli générique rendait la PREMIÈRE entrée injoignable.
+        # Les entrées propres au menu portent « method » plutôt qu'un
+        # rang : un « elif status == str(len(choices) - 1) » désigne une
+        # position, donc il change de cible dès que todo.json greffe une
+        # entrée de plus, et il oblige chaque branche à recompter.
         choices.append(
             {
                 "prompt_description": t("Upgrade Odoo - Migration Database"),
@@ -1986,32 +1986,21 @@ class TODO(
             print()
             if status == "0":
                 return False
-            cmd_no_found = True
-            try:
-                int_cmd = int(status)
-                if 0 < int_cmd <= len(choices):
-                    cmd_no_found = False
-                    instance = choices[int_cmd - 1]
-                    method = instance.get("method")
-                    if method:
-                        getattr(self, method)()
-                    else:
-                        self.execute_from_configuration(instance)
-            except ValueError:
-                pass
-            if cmd_no_found:
+            if not self._menu_dispatch_extra(choices, status):
                 print(t("Command not found !"))
 
     def _update_odoo_migration(self):
-        """La migration d'une base d'une version d'Odoo vers la suivante."""
+        """Joue la migration de base de données, et absorbe un rembobinage.
+
+        `MigrationRewind` signale un état DÉJÀ rembobiné et écrit : rendre la
+        main plutôt que rappeler la méthode évite de reprendre celle-ci au
+        milieu de son état local, et l'écran de reprise repart de l'étape
+        choisie au relancement.
+        """
         upgrade = todo_upgrade.TodoUpgrade(self)
         try:
             upgrade.execute_odoo_upgrade()
         except todo_upgrade.MigrationRewind:
-            # L'état est déjà rembobiné et écrit : il ne reste qu'à
-            # relancer, et l'écran de reprise repartira de l'étape
-            # choisie. Sortir d'ici plutôt que de rappeler la méthode
-            # évite de la reprendre au milieu de son état local.
             print(
                 f"\n⏪ {t('Rewound.')}"
                 f" {t('Relaunch the migration to resume from there.')}"
@@ -2085,6 +2074,17 @@ class TODO(
                     "Deploy - verify a deployed VM, layer by layer"
                 ),
                 "method": "_qemu_verify_vm",
+            }
+        )
+        # Déclarée par « method » comme les cinq qui la précèdent : son rang
+        # n'entre pas dans le calcul des « elif », et la greffe de todo.json
+        # qui suit s'affiche après elle.
+        choices.append(
+            {
+                "prompt_description": t(
+                    "Set-OPS - Sovereign ecosystem (plan, Ansible, Proxmox)"
+                ),
+                "method": "prompt_execute_setops",
             }
         )
         # Greffe de todo.json, comme les menus QEMU/KVM et Git : une entrée
