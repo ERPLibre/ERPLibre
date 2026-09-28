@@ -777,6 +777,9 @@ class LeMenuProxmoxAChaud(unittest.TestCase):
         todo = TODO.__new__(TODO)
         appels = []
         todo._pve_balloon_live = appels.append
+        # Sans moteur Set-OPS : la garde de coexistence a ses propres
+        # épreuves, et lirait sinon le plan du moteur installé sur la station.
+        todo._pve_devis = lambda: (False, None)
         vm = self._vm()
         pile, sortie, reste = saisir(["1", "4"])
         with pile:
