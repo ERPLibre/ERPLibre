@@ -7982,7 +7982,7 @@ class TODO(
                 continue
 
         status = self.execute.exec_command_live(
-            f"./script/process/kill_process_by_port.py {http_port} --kill-tree --nb_parent 2",
+            f"./script/process/kill_process_by_port.py {http_port} --kill-tree",
             source_erplibre=False,
         )
 
