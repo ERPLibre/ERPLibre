@@ -516,6 +516,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Fixed
 
+- Installing Claude Code, opencode or another harness from TODO writes `$HOME` rather than `~` in the PATH line it appends to the shell's startup file: a shell does not expand the tilde inside double quotes, so the line added a directory literally named `~` to the PATH, and the command stayed unreachable wherever the upstream installer did not write its own line
 - The TODO telemetry screen names each command of a numbered menu after its own entry: an entry whose label is held in a variable or computed by a method was dropped from the list, so the following ones slid by one and a leaf ran another command than the one it named — in `Assistant › IA › LLM`, « Search for a server… » opened the gpt catalogue. Such a label is now read where it is built, and one that cannot be read keeps its rank
 - `deploy_qemu.py` creates a missing image cache directory under a root-owned parent with sudo, when sudo is allowed and no libvirt pool serves the cache, instead of stopping on a permission error; without sudo, the refusal still comes before any download
 - TODO rewrites `~/.ssh/config` through a temporary file renamed into place, still in 0600, whenever it adds or removes a VM alias: an ssh started during the write reads the old file or the new one, never an emptied one

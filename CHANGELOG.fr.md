@@ -521,6 +521,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Corrigé
 
+- Installer Claude Code, opencode ou un autre harnais depuis TODO écrit `$HOME` plutôt que `~` dans la ligne de PATH ajoutée au fichier de démarrage du shell : entre guillemets, un shell n'étend pas le tilde, si bien que la ligne ajoutait au PATH un répertoire littéralement nommé `~`, et la commande restait introuvable là où l'installateur amont n'écrivait pas sa propre ligne
 - L'écran de télémétrie de TODO nomme chaque commande d'un menu numéroté d'après sa propre entrée : une entrée dont le libellé tient dans une variable ou se calcule par une méthode sortait de la liste, si bien que les suivantes glissaient d'un cran et qu'une feuille lançait une autre commande que celle qu'elle nommait — dans `Assistant › IA › LLM`, « Search for a server… » ouvrait le catalogue gpt. Un tel libellé se lit désormais là où il se construit, et celui qui ne se lit pas garde son rang
 - `deploy_qemu.py` crée par sudo un dossier de cache d'images absent sous un dossier parent appartenant à root, quand sudo est permis et qu'aucun pool libvirt ne sert le cache, au lieu de s'arrêter sur un refus de permission ; sans sudo, le refus vient toujours avant tout téléchargement
 - TODO réécrit `~/.ssh/config` par un fichier temporaire renommé en place, toujours en 0600, chaque fois qu'il ajoute ou retire l'alias d'une VM : un ssh lancé pendant l'écriture lit l'ancien fichier ou le nouveau, jamais un fichier vidé
