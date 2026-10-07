@@ -101,6 +101,34 @@ AGENTS = {
     ),
 }
 
+# Les autres harnais, posables sur CETTE machine seulement : le déploiement
+# QEMU n'offre que `AGENTS`, dont le menu pilote les séances. Chaque commande
+# est celle de la documentation officielle et de son script d'installation,
+# lus et non lancés par ce dépôt : l'écran de pose le dit. Elle coupe les
+# questions de l'installateur, qui lit /dev/tty même derrière un tube ; le
+# harnais se configure à son premier lancement. Gemini CLI n'y est
+# pas : il ne se pose que par « npm -g », dont le répertoire varie avec
+# l'installation de Node, si bien que le PATH ne se garantit pas.
+AGENTS_AUTRES = {
+    "hermes": (
+        "curl -fsSL https://hermesagent.com/install.sh | bash -s -- --non-interactive",
+        "~/.local/bin",
+    ),
+    "codex": (
+        "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh",
+        "~/.local/bin",
+    ),
+    "aider": (
+        "curl -LsSf https://aider.chat/install.sh | sh",
+        "~/.local/bin",
+    ),
+    "goose": (
+        "curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable"
+        "/download_cli.sh | CONFIGURE=false bash",
+        "~/.local/bin",
+    ),
+}
+
 # L'agent posé quand rien n'est choisi. Le premier de la table ferait
 # dépendre le défaut de l'ordre d'écriture d'un dictionnaire.
 AGENT_DEFAUT = "claude"

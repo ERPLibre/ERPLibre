@@ -1330,6 +1330,7 @@ class TODO(
         "_agents_disque": "Disk",
         "_agents_mcp": "MCP",
         "prompt_assistant_llm": "LLM",
+        "_ia_installation": "Installation",
         "_llm_servers": "Servers",
         "_llm_search": "Search",
         "_llm_search_remote": "Over SSH",
@@ -4758,16 +4759,20 @@ class TODO(
     def _shell_install_opencode(self):
         self._shell_install_upstream_tool("opencode")
 
-    def _shell_install_upstream_tool(self, binaire):
+    def _shell_install_upstream_tool(self, binaire, pose=None):
         """Lancer l'installateur amont d'un assistant, puis garantir le PATH.
+
+        `pose` est le couple (commande, répertoire) quand l'appelant l'a déjà
+        lu au registre des harnais ; sinon il se lit dans `_UPSTREAM_TOOLS`.
 
         Ces installateurs posent leur binaire dans un répertoire du HOME que
         le PATH d'un shell ne porte pas toujours : sans la ligne d'export, le
-        binaire est là et la commande reste introuvable. Le PATH du processus
-        courant, lui, est figé depuis son démarrage — le menu ne verra pas le
-        binaire avant d'être relancé.
+        binaire est là et la commande reste introuvable. Le répertoire est
+        aussi ajouté en tête du PATH de CE processus, figé depuis son
+        démarrage : le menu voit le binaire aussitôt, seuls les autres shells
+        sont à rouvrir.
         """
-        commande, repertoire = self._UPSTREAM_TOOLS[binaire]
+        commande, repertoire = pose or self._UPSTREAM_TOOLS[binaire]
         status = self.execute.exec_command_live(
             commande,
             source_erplibre=False,
@@ -4780,8 +4785,14 @@ class TODO(
         if not os.path.exists(pose):
             print(f"⚠ {t('Binary not found at: ')}{pose}")
             return
+        # Le PATH du processus est figé à son démarrage : sans cette ligne,
+        # l'écran qui vient de poser le binaire continue de le déclarer
+        # introuvable, et seul un redémarrage du menu le révélerait.
+        os.environ["PATH"] = os.pathsep.join(
+            [os.path.dirname(pose), os.environ.get("PATH", "")]
+        )
         print(f"✅ {binaire} : {pose}")
-        print(f"   {t('Open a new shell to see it.')}")
+        print(f"   {t('Other shells need to be reopened to see it.')}")
 
     def prompt_execute_git_local_server(self):
         print(f"🤖 {t('Manage local git repository server!')}")

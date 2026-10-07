@@ -609,12 +609,40 @@ class SessionsClaudeCode(unittest.TestCase):
             "prompt_execute_claude_plugins",
         )
 
-    def test_la_derniere_entree_reste_joignable(self):
+    def test_la_derniere_de_l_outillage_reste_joignable(self):
         """Un décalage d'un cran la rendrait injoignable."""
         self._dispatche(
             t("Add an automation with Claude in todo.py"),
             "_claude_add_automation",
         )
+
+    def test_la_derniere_entree_ouvre_l_installation(self):
+        """La dernière entrée : un décalage d'un cran la rendrait injoignable."""
+        self._dispatche(t("Install a harness…"), "_ia_installation")
+        self.assertEqual(len(self._entrees()), self._rang(t("Install a harness…")))
+
+    def test_l_installation_vient_apres_tout_le_reste(self):
+        """En fin de menu, elle ne décale aucun numéro existant."""
+        self.assertEqual(
+            self._rang(t("Add an automation with Claude in todo.py")) + 1,
+            self._rang(t("Install a harness…")),
+        )
+
+    def test_seuls_les_harnais_mesures_sont_en_tete(self):
+        """Un harnais qu'aucun écran ne sait ouvrir, Hermes le premier, est
+        sous « Autres harnais… », que son compte inclut."""
+        from script.todo.assistant.harness import registre as reg
+
+        entrees = self._entrees()
+        # La section Agents seule : plus bas, une entrée de l'outillage
+        # nomme aussi Claude Code.
+        agents = entrees[: self._rang(t("Other harnesses…")) - 1]
+        for harnais in reg.HARNAIS:
+            with self.subTest(harnais=harnais.cle):
+                en_tete = any(harnais.nom in e for e in agents)
+                self.assertEqual(harnais.verifie, en_tete)
+        autres = sum(1 for h in reg.HARNAIS if not h.verifie)
+        self.assertIn(f"{t('Other harnesses…')}  ({autres})", entrees)
 
     def test_un_numero_au_dela_de_la_liste_ne_lance_rien(self):
         """Les deux listes se construisent ensemble ; rien ne doit dépasser."""
@@ -784,6 +812,114 @@ class LActionSurUnAgentCiteSesMots(unittest.TestCase):
         todo._claude_lancer_action("stop", session)
         (ligne,) = lignes
         self.assertEqual(shlex.split(ligne), ["claude", "stop", "ab;cd ef"])
+
+
+class LaPoseDUnHarnaisAbsent(unittest.TestCase):
+    """Un harnais absent OFFRE sa pose au lieu de constater son absence.
+
+    Le message précédent disait « l'installer le fait apparaître de
+    lui-même » sans donner le moyen de le faire : un cul-de-sac poli.
+    """
+
+    def _ecran(self, harnais, reponse, *, table=None):
+        """Ouvrir l'écran d'un harnais ABSENT et rendre (sortie, poses).
+
+        `poses` recueille les binaires réellement passés à la routine
+        d'installation : c'est elle qui lance un script amont dans un shell,
+        donc le test doit prouver qu'elle n'est PAS appelée sans un oui.
+        """
+        import io
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+
+        from script.todo.assistant.harness import registre as reg
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        etat = reg.Etat(harnais=harnais, chemin="")
+        poses = []
+        self.passees = []
+        sortie = io.StringIO()
+        cibles = patch.object(
+            TODO,
+            "_shell_install_upstream_tool",
+            lambda _s, b, pose=None: poses.append(b) or self.passees.append(pose),
+        )
+        if table is not None:
+            pose_connue = patch.object(
+                reg, "installation", lambda h, **_: table.get(h.binaire)
+            )
+        else:
+            pose_connue = patch.object(reg, "installation", lambda h, **_: None)
+        with (
+            cibles,
+            pose_connue,
+            redirect_stdout(sortie),
+            patch("click.prompt", return_value=reponse),
+        ):
+            todo._harnais_ouvrir(etat)
+        return sortie.getvalue(), poses
+
+    HARNAIS = __import__(
+        "script.todo.assistant.harness.registre", fromlist=["Harnais"]
+    ).Harnais(cle="essai", nom="Essai", icone="🧪", binaire="essai-bin")
+    TABLE = {"essai-bin": ("poser-essai --oui", "~/.essai/bin")}
+
+    def test_la_commande_est_affichee_avant_la_question(self):
+        """Elle passe un script amont à un shell : un oui donné sans l'avoir
+        lue n'est pas un consentement."""
+        sortie, _ = self._ecran(self.HARNAIS, "n", table=self.TABLE)
+        self.assertIn("poser-essai --oui", sortie)
+        self.assertIn(t("This repository knows how to install it:"), sortie)
+
+    def test_un_refus_ne_pose_rien(self):
+        _, poses = self._ecran(self.HARNAIS, "n", table=self.TABLE)
+        self.assertEqual(poses, [])
+
+    def test_une_reponse_vide_ne_pose_rien(self):
+        """Le défaut est NON : une frappe sur entrée n'installe pas."""
+        _, poses = self._ecran(self.HARNAIS, "", table=self.TABLE)
+        self.assertEqual(poses, [])
+
+    def test_un_oui_pose_ce_binaire_la(self):
+        for frappe in ("o", "oui", "y", "YES"):
+            with self.subTest(frappe=frappe):
+                _, poses = self._ecran(self.HARNAIS, frappe, table=self.TABLE)
+                self.assertEqual(poses, ["essai-bin"])
+
+    def test_une_pose_lue_et_non_lancee_ne_se_dit_pas_eprouvee(self):
+        from script.todo import dev_tools
+
+        autres = {"essai-bin": self.TABLE["essai-bin"]}
+        with patch.dict(dev_tools.AGENTS_AUTRES, autres):
+            sortie, _ = self._ecran(self.HARNAIS, "n", table=self.TABLE)
+        self.assertIn(
+            t("Its official installer, not yet run by this repository:"), sortie
+        )
+        self.assertNotIn(t("This repository knows how to install it:"), sortie)
+
+    def test_la_pose_lue_au_registre_est_celle_qui_part(self):
+        """Un harnais hors de la table des VM se pose par SA commande, lue au
+        registre et passée telle quelle à l'installateur."""
+        self._ecran(self.HARNAIS, "o", table=self.TABLE)
+        self.assertEqual([self.TABLE["essai-bin"]], self.passees)
+
+    def test_une_pose_non_mesuree_le_dit_au_lieu_d_offrir(self):
+        """Offrir un bouton lancerait une devinette dans un shell."""
+        sortie, poses = self._ecran(self.HARNAIS, "o", table=None)
+        self.assertIn(t("This repository has not measured its install."), sortie)
+        self.assertEqual(poses, [])
+
+    def test_les_clefs_du_message_sont_traduites(self):
+        from script.todo import todo_i18n
+
+        for cle in (
+            "This repository knows how to install it:",
+            "This repository has not measured its install.",
+            "Install it now? (y/n)",
+        ):
+            self.assertIn(cle, todo_i18n.TRANSLATIONS, cle)
+            self.assertTrue(todo_i18n.TRANSLATIONS[cle]["fr"], cle)
 
 
 class LeHarnaisOpenCode(unittest.TestCase):
@@ -1546,6 +1682,176 @@ class UneFormeAnterieureDesHooksSeSignale(unittest.TestCase):
     def test_a_safe_form_says_nothing(self):
         rendu = self._ecran({})
         self.assertNotIn(t("Older hook form"), rendu)
+
+
+class InstallerUnHarnaisDepuisIA(unittest.TestCase):
+    """Assistant › IA › Installation › Installer un harnais : tous les harnais.
+
+    Rien ne s'installe ici : `_harnais_poser`, qui montre la commande et
+    exige un oui, est remplacé, et seul ce qui lui est passé est lu.
+    """
+
+    def _installer(self, cle, chemin):
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant.harness import registre as reg
+        from script.todo.todo import TODO
+
+        sortie = io.StringIO()
+        with (
+            patch.object(TODO, "_harnais_poser") as poser,
+            patch.object(
+                reg,
+                "etat_de",
+                side_effect=lambda h, **_: reg.Etat(harnais=h, chemin=chemin),
+            ),
+            redirect_stdout(sortie),
+        ):
+            TODO()._ia_installer(cle)
+        poser.assert_called_once()
+        return poser.call_args.args[0], sortie.getvalue()
+
+    def test_claude_absent_passe_par_la_pose(self):
+        harnais, sortie = self._installer("claude", "")
+        self.assertEqual(harnais.binaire, "claude")
+        self.assertNotIn(t("Installing again fetches the latest version."), sortie)
+
+    def test_opencode_absent_passe_par_la_pose(self):
+        harnais, _ = self._installer("opencode", "")
+        self.assertEqual(harnais.binaire, "opencode")
+
+    def test_un_harnais_present_dit_ou_il_est_avant_la_pose(self):
+        chemin = "/srv/outils/bin/claude"
+        harnais, sortie = self._installer("claude", chemin)
+        self.assertEqual(harnais.binaire, "claude")
+        self.assertIn(chemin, sortie)
+        self.assertIn(t("Installing again fetches the latest version."), sortie)
+
+    def test_le_libelle_dit_ce_qui_est_deja_en_place(self):
+        from script.todo.assistant.harness import registre as reg
+        from script.todo.todo import TODO
+
+        def etats():
+            return [
+                reg.Etat(harnais=h, chemin="/srv/bin/x" if h.cle == "claude" else "")
+                for h in reg.HARNAIS
+            ]
+
+        capture = []
+        with (
+            patch.object(TODO, "_harnais_etats", lambda self: etats()),
+            patch.object(
+                TODO,
+                "fill_help_info",
+                lambda self, choices: capture.extend(choices) or "",
+            ),
+            patch("script.todo.assistant.claude_sessions.fleet", return_value=[]),
+            patch(
+                "script.todo.assistant.harness.opencode.lire_base",
+                return_value=[],
+            ),
+            patch("script.todo.assistant.agents.disque.mesurer", return_value=[]),
+            patch(
+                "script.todo.assistant.agents.pose.etat",
+                return_value={"global": ("/g", []), "depot": ("/d", [])},
+            ),
+            patch("script.todo.assistant.agents.mcp.declares", return_value=[]),
+            patch("click.prompt", side_effect=["0"]),
+            patch("script.todo.todo_telemetry.record"),
+        ):
+            TODO().prompt_assistant_ia()
+        libelles = [c["prompt_description"] for c in capture if "section" not in c]
+        total = len(reg.HARNAIS)
+        self.assertIn(
+            f"{t('Install a harness…')}  (1/{total} {t('installed')})", libelles
+        )
+
+    def _sous_menu(self, reponses, chemins=None, mesures=("claude", "opencode")):
+        """Le sous-menu ; rend (libellés, clés passées à `_ia_installer`)."""
+        from script.todo.assistant.harness import registre as reg
+        from script.todo.todo import TODO
+
+        chemins = chemins or {}
+        capture, poses = [], []
+        reponses = list(reponses)
+        with (
+            patch.object(
+                TODO,
+                "_harnais_etats",
+                lambda self: [
+                    reg.Etat(harnais=h, chemin=chemins.get(h.cle, ""))
+                    for h in reg.HARNAIS
+                ],
+            ),
+            patch.object(
+                reg,
+                "installation",
+                side_effect=lambda h, **_: (
+                    ("vrai", "~/bin") if h.cle in mesures else None
+                ),
+            ),
+            patch.object(
+                TODO,
+                "fill_help_info",
+                lambda self, choices: capture.append(list(choices)) or "",
+            ),
+            patch.object(TODO, "_ia_installer", lambda self, cle: poses.append(cle)),
+            patch("click.prompt", side_effect=lambda *a, **kw: reponses.pop(0)),
+            patch("builtins.print"),
+        ):
+            TODO()._ia_installation()
+        return [c["prompt_description"] for c in capture[0]], poses
+
+    def test_le_sous_menu_a_une_ligne_par_harnais_du_registre(self):
+        from script.todo.assistant.harness import registre as reg
+
+        libelles, _ = self._sous_menu(["0"])
+        self.assertEqual(len(reg.HARNAIS), len(libelles))
+
+    def test_chaque_ligne_dit_ce_qui_est_en_place_ou_non_mesure(self):
+        libelles, _ = self._sous_menu(
+            ["0"], chemins={"claude": "/srv/bin/claude"}, mesures=("claude", "codex")
+        )
+        self.assertEqual(f"{t('Install Claude Code')}  ({t('installed')})", libelles[0])
+        self.assertEqual(
+            f"{t('Install Hermes')}  ({t('install not measured')})", libelles[2]
+        )
+        self.assertEqual(t("Install Codex"), libelles[3])
+
+    def test_l_arbre_de_la_telemetrie_relance_chaque_entree(self):
+        """Une entrée qu'il ne sait pas relancer n'y serait qu'un nom."""
+        from script.todo import todo_telemetry
+        from script.todo.assistant.harness import registre as reg
+
+        def trouver(noeud, chemin):
+            if not chemin:
+                return noeud
+            for enfant in noeud.get("children", []):
+                if enfant.get("label") == chemin[0]:
+                    return trouver(enfant, chemin[1:])
+            return None
+
+        arbre = todo_telemetry.build_code_tree()
+        installation = trouver(arbre, ["Assistant", "IA", "Installation"])
+        self.assertIsNotNone(installation)
+        self.assertEqual(
+            [f"_ia_installer_{h.cle}" for h in reg.HARNAIS],
+            [enfant.get("method") for enfant in installation["children"]],
+        )
+
+    def test_chaque_rang_pose_son_harnais(self):
+        from script.todo.assistant.harness import registre as reg
+
+        rangs = [str(r) for r in range(1, len(reg.HARNAIS) + 1)]
+        _, poses = self._sous_menu([*rangs, "0"])
+        self.assertEqual([h.cle for h in reg.HARNAIS], poses)
+
+    def test_un_rang_hors_liste_ne_pose_rien(self):
+        from script.todo.assistant.harness import registre as reg
+
+        _, poses = self._sous_menu([str(len(reg.HARNAIS) + 1), "x", "0"])
+        self.assertEqual([], poses)
 
 
 if __name__ == "__main__":

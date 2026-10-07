@@ -5233,6 +5233,10 @@ TRANSLATIONS = {
         "fr": "starship accroché à : ",
         "en": "starship hooked into: ",
     },
+    "Other shells need to be reopened to see it.": {
+        "fr": "Les autres shells doivent être rouverts pour le voir.",
+        "en": "Other shells need to be reopened to see it.",
+    },
     "Open a new shell to see it.": {
         "fr": "Ouvrir un nouveau shell pour le voir.",
         "en": "Open a new shell to see it.",
@@ -23588,13 +23592,61 @@ TRANSLATIONS = {
         "fr": "Ce harnais n'est pas utilisable ici :",
         "en": "This harness is not usable here:",
     },
-    "Installing it makes it appear on its own.": {
-        "fr": "L'installer le fait apparaître de lui-même.",
-        "en": "Installing it makes it appear on its own.",
+    "This repository knows how to install it:": {
+        "fr": "Ce dépôt sait l'installer :",
+        "en": "This repository knows how to install it:",
     },
-    "Installing one makes it appear on its own.": {
-        "fr": "En installer un le fait apparaître de lui-même.",
-        "en": "Installing one makes it appear on its own.",
+    "This repository has not measured its install.": {
+        "fr": "Ce dépôt n'a pas mesuré son installation.",
+        "en": "This repository has not measured its install.",
+    },
+    "Install it now? (y/n)": {
+        "fr": "L'installer maintenant ? (o/n)",
+        "en": "Install it now? (y/n)",
+    },
+    "Installing again fetches the latest version.": {
+        "fr": "Le réinstaller tire sa dernière version.",
+        "en": "Installing again fetches the latest version.",
+    },
+    "Install a harness… at the bottom of this menu installs them.": {
+        "fr": "« Installer un harnais… », en bas de ce menu, les installe.",
+        "en": "Install a harness… at the bottom of this menu installs them.",
+    },
+    "Install a harness…": {
+        "fr": "📦 Installer un harnais…",
+        "en": "📦 Install a harness…",
+    },
+    "Install Hermes": {
+        "fr": "🪯 Installer Hermes",
+        "en": "🪯 Install Hermes",
+    },
+    "Install Codex": {
+        "fr": "📐 Installer Codex",
+        "en": "📐 Install Codex",
+    },
+    "Install Gemini CLI": {
+        "fr": "💎 Installer Gemini CLI",
+        "en": "💎 Install Gemini CLI",
+    },
+    "Install Aider": {
+        "fr": "🔩 Installer Aider",
+        "en": "🔩 Install Aider",
+    },
+    "Install Goose": {
+        "fr": "🦆 Installer Goose",
+        "en": "🦆 Install Goose",
+    },
+    "Its official installer, not yet run by this repository:": {
+        "fr": "Son installateur officiel, pas encore lancé par ce dépôt :",
+        "en": "Its official installer, not yet run by this repository:",
+    },
+    "Which harness to install?": {
+        "fr": "Quel harnais installer ?",
+        "en": "Which harness to install?",
+    },
+    "install not measured": {
+        "fr": "installation non mesurée",
+        "en": "install not measured",
     },
     "The harnesses this repository knows by name": {
         "fr": "Les harnais que ce dépôt connaît de nom",

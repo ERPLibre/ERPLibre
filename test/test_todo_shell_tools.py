@@ -371,6 +371,23 @@ class TestUpstreamTools(ShellFixture):
             self.todo._shell_install_upstream_tool(outil)
         return out.getvalue()
 
+    def test_a_given_install_is_run_instead_of_the_table(self):
+        """`pose` vient du registre des harnais ; la table n'est pas lue."""
+        chemin = self.racine / "autre" / "bin"
+        chemin.mkdir(parents=True)
+        (chemin / "hermes").write_text("", encoding="utf-8")
+        self.todo.execute.exec_command_live.return_value = 0
+        with (
+            patch.dict(os.environ, {"SHELL": "/bin/bash"}),
+            patch("builtins.input", refuse_input),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.todo._shell_install_upstream_tool(
+                "hermes", ("poser-hermes --oui", str(chemin))
+            )
+        commande = self.todo.execute.exec_command_live.call_args.args[0]
+        self.assertEqual("poser-hermes --oui", commande)
+
     def test_the_documented_installers_are_the_ones_run(self):
         self.assertEqual(
             TODO._UPSTREAM_TOOLS["claude"][0],

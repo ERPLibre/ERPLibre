@@ -232,17 +232,23 @@ class AssistantMenuMixin:
         l'autre. Les mêler dans une seule section ferait partager les mêmes
         chiffres à deux modèles mentaux.
 
-        Un harnais absent garde son numéro et sa place. Le taire donnerait un
-        écran qui change de numérotation d'une machine à l'autre, et cacherait
-        justement l'information qui sert — qu'il existe, et qu'un `install`
-        suffirait.
+        En tête, les seuls harnais qu'un adaptateur pilote : un harnais
+        qu'aucun écran ne sait ouvrir n'y gagnerait qu'un numéro qui répond
+        « non utilisable ». Les autres sont sous « Autres harnais… ». Leur
+        pose, quand ce dépôt la connaît, est dans « Installer un harnais… ».
+
+        Un harnais mesuré mais absent garde son numéro et sa place. Le taire
+        donnerait un écran qui change de numérotation d'une machine à
+        l'autre, et cacherait justement l'information qui sert — qu'il
+        existe, et qu'une installation suffirait.
         """
         from script.todo.assistant.harness import registre as reg
 
         print(f"🤖 {t('An agent, a model, a conversation.')}")
         while True:
             etats = self._harnais_etats()
-            devant, autres = etats[:3], etats[3:]
+            devant = [e for e in etats if e.harnais.verifie]
+            autres = [e for e in etats if not e.harnais.verifie]
             serveur = self._llm_current()
             # Les deux listes se construisent EN MÊME TEMPS, une action par
             # entrée. Tenues séparément, elles se décalent d'un cran sans que
@@ -331,6 +337,18 @@ class AssistantMenuMixin:
             ):
                 choices.append({"prompt_description": t(cle)})
                 actions.append(methode)
+            # En dernier, pour ne décaler aucun numéro au-dessus.
+            poses = sum(1 for e in etats if e.chemin)
+            choices.append({"section": t("Installation")})
+            choices.append(
+                {
+                    "prompt_description": (
+                        f"{t('Install a harness…')}"
+                        f"  ({poses}/{len(etats)} {t('installed')})"
+                    )
+                }
+            )
+            actions.append(self._ia_installation)
             try:
                 status = click.prompt(self.fill_help_info(choices))
             except (KeyboardInterrupt, click.exceptions.Abort):
@@ -349,6 +367,148 @@ class AssistantMenuMixin:
             else:
                 print(t("Command not found !"))
 
+    def _harnais_poser(self, harnais):
+        """Offrir la pose d'un harnais absent, quand ce dépôt la connaît.
+
+        La commande s'affiche AVANT la question. Elle tire un script d'un site
+        amont et le passe à un shell : un « o » donné par réflexe sur une
+        invite qui n'a rien montré n'est pas un consentement.
+
+        Un harnais dont la pose n'est pas mesurée l'annonce, au lieu d'offrir
+        un bouton qui lancerait une devinette. C'est la règle que le registre
+        tient déjà pour le répertoire de configuration.
+
+        Une fois posé, le binaire est vu par CE menu : la routine de pose
+        ajoute son répertoire au PATH du processus. Les autres shells, eux,
+        ne relisent leur PATH qu'à leur ouverture, et la routine le dit en
+        terminant.
+        """
+        from script.todo.assistant.harness import registre as reg
+
+        pose = reg.installation(harnais)
+        if pose is None:
+            print(f"   {t('This repository has not measured its install.')}")
+            return
+        from script.todo import dev_tools
+
+        commande = pose[0]
+        # Une pose lue dans la documentation officielle, que ce dépôt n'a pas
+        # encore lancée, ne se présente pas comme éprouvée.
+        if harnais.binaire in dev_tools.AGENTS_AUTRES:
+            print(f"   {t('Its official installer, not yet run by this repository:')}")
+        else:
+            print(f"   {t('This repository knows how to install it:')}")
+        print(f"   {commande}")
+        try:
+            reponse = click.prompt(t("Install it now? (y/n)"), default="n")
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        if reponse.strip().lower() not in ("o", "oui", "y", "yes"):
+            return
+        self._shell_install_upstream_tool(harnais.binaire, pose)
+
+    def _ia_installation(self):
+        """Le menu Installation : chaque harnais connu, présent ou non.
+
+        Tous y figurent, mesurés ou non : poser un binaire ne demande pas
+        d'adaptateur. Un harnais dont ce dépôt ne connaît pas la pose le dit
+        sur sa ligne, et son entrée ne mène qu'à ce constat. L'ordre est
+        celui du registre, si bien qu'un numéro ne bouge pas quand un
+        harnais s'installe.
+
+        Les entrées sont écrites en toutes lettres, une méthode sans argument
+        chacune : l'arbre de la télémétrie ne relance que ce qu'il lit dans
+        le source, et un test vérifie qu'elles suivent le registre.
+        """
+        from script.todo.assistant.harness import registre as reg
+
+        print(f"📦 {t('Which harness to install?')}")
+        while True:
+            presents = {e.harnais.cle: e.chemin for e in self._harnais_etats()}
+            harnais_de = {h.cle: h for h in reg.HARNAIS}
+            choices = []
+            actions = []
+            for cle, libelle, methode in (
+                ("claude", "Install Claude Code", self._ia_installer_claude),
+                ("opencode", "Install opencode", self._ia_installer_opencode),
+                ("hermes", "Install Hermes", self._ia_installer_hermes),
+                ("codex", "Install Codex", self._ia_installer_codex),
+                ("gemini", "Install Gemini CLI", self._ia_installer_gemini),
+                ("aider", "Install Aider", self._ia_installer_aider),
+                ("goose", "Install Goose", self._ia_installer_goose),
+            ):
+                if reg.installation(harnais_de[cle]) is None:
+                    note = t("install not measured")
+                elif presents.get(cle):
+                    note = t("installed")
+                else:
+                    note = ""
+                suffixe = f"  ({note})" if note else ""
+                choices.append({"prompt_description": f"{t(libelle)}{suffixe}"})
+                actions.append(methode)
+            try:
+                status = click.prompt(self.fill_help_info(choices))
+            except (KeyboardInterrupt, click.exceptions.Abort):
+                print()
+                return
+            print()
+            if status == "0":
+                return
+            try:
+                rang = int(status)
+            except ValueError:
+                print(t("Command not found !"))
+                continue
+            if 1 <= rang <= len(actions):
+                actions[rang - 1]()
+            else:
+                print(t("Command not found !"))
+
+    def _ia_installer_claude(self):
+        """Entrée « Install Claude Code » d'Installation, sans argument : l'arbre la relance."""
+        self._ia_installer("claude")
+
+    def _ia_installer_opencode(self):
+        """Entrée « Install opencode » d'Installation, sans argument : l'arbre la relance."""
+        self._ia_installer("opencode")
+
+    def _ia_installer_hermes(self):
+        """Entrée « Install Hermes » d'Installation, sans argument : l'arbre la relance."""
+        self._ia_installer("hermes")
+
+    def _ia_installer_codex(self):
+        """Entrée « Install Codex » d'Installation, sans argument : l'arbre la relance."""
+        self._ia_installer("codex")
+
+    def _ia_installer_gemini(self):
+        """Entrée « Install Gemini CLI » d'Installation, sans argument : l'arbre la relance."""
+        self._ia_installer("gemini")
+
+    def _ia_installer_aider(self):
+        """Entrée « Install Aider » d'Installation, sans argument : l'arbre la relance."""
+        self._ia_installer("aider")
+
+    def _ia_installer_goose(self):
+        """Entrée « Install Goose » d'Installation, sans argument : l'arbre la relance."""
+        self._ia_installer("goose")
+
+    def _ia_installer(self, cle):
+        """Poser le harnais `cle`, présent ou non, par `_harnais_poser`.
+
+        Un harnais déjà présent dit d'abord où il est : l'installateur amont
+        tire sa dernière version, ce qui en fait aussi la mise à
+        jour. La commande s'affiche et un oui est exigé dans les deux cas.
+        """
+        from script.todo.assistant.harness import registre as reg
+
+        harnais = next(h for h in reg.HARNAIS if h.cle == cle)
+        chemin = reg.etat_de(harnais).chemin
+        if chemin:
+            print(f"{MARQUE['ok']} {harnais.nom} : {chemin}")
+            print(f"   {t('Installing again fetches the latest version.')}")
+        self._harnais_poser(harnais)
+
     def _harnais_ouvrir(self, etat):
         """L'écran d'un harnais, ou la raison pour laquelle il n'y en a pas."""
         from script.todo.assistant.harness import registre as reg
@@ -357,7 +517,7 @@ class AssistantMenuMixin:
             print(f"{MARQUE['no']} {t('This harness is not usable here:')}")
             print(f"   {etat.harnais.nom} — {t(etat.raison)}")
             if etat.verdict == reg.ABSENT:
-                print(f"   {t('Installing it makes it appear on its own.')}")
+                self._harnais_poser(etat.harnais)
             return
         if etat.harnais.cle == "claude":
             self.prompt_claude_sessions()
@@ -591,7 +751,7 @@ class AssistantMenuMixin:
                 f"  {MARQUE['no']} {etat.harnais.icone} {etat.harnais.nom}"
                 f" — {t(etat.raison)}"
             )
-        print(f"  {t('Installing one makes it appear on its own.')}")
+        print(f"  {t('Install a harness… at the bottom of this menu installs them.')}")
 
     def _claude_compte(self):
         """« 6 · 5 vivantes », ou ce qui le remplace quand il n'y a rien."""
