@@ -181,6 +181,7 @@ from script.todo.kdbx_manager import KdbxManager
 from script.todo.longtest_menu import LongTestMenuMixin
 from script.todo.mobile_menu import MobileMenuMixin
 from script.todo.module_menu import ModuleMenuMixin
+from script.todo.ops_menu import OpsMenuMixin
 from script.todo.proxmox_menu import ProxmoxMenuMixin
 from script.todo.python_menu import PythonMenuMixin
 from script.todo.qemu_access import QemuAccessMixin
@@ -308,6 +309,7 @@ class TODO(
     SystemCrashMenuMixin,
     SystemWatchMenuMixin,
     MobileMenuMixin,
+    OpsMenuMixin,
 ):
     def __init__(self):
         self.dir_path = None
@@ -470,6 +472,9 @@ class TODO(
 
 ── {t("🏠 ERPLibre Home")} ──
 [25] {t("ERPLibre Home - GNOME extension and Stream Deck")}
+
+── {t("Production")} ──
+[26] {t("Production - Update the modules of a systemd instance")}
 {retour(t("Back"))}
 """
         while True:
@@ -575,6 +580,10 @@ class TODO(
                     return
             elif status == "25":
                 status = self.prompt_execute_streamdeck()
+                if status is not False:
+                    return
+            elif status == "26":
+                status = self.prompt_execute_production()
                 if status is not False:
                     return
             else:
@@ -1392,6 +1401,7 @@ class TODO(
         "prompt_execute_test": "Test",
         "prompt_execute_longtest": "Long test",
         "prompt_execute_studio": "ERPLibre studio",
+        "prompt_execute_production": "Production",
         "prompt_configuration": "Configuration",
     }
 
@@ -8224,15 +8234,10 @@ class TODO(
             )
             print(f"[1] {t('⚡ No extra source: fast build (default)')}")
             print(f"[2] {t('📱 Bundle › Mobile: application source')}")
-            print(
-                "[3] " + t("🔗 Bundle › Mobile + Git URL: chosen repositories")
-            )
+            print("[3] " + t("🔗 Bundle › Mobile + Git URL: chosen repositories"))
             print(
                 "[4] "
-                + t(
-                    "📚 Bundle › Mobile + Git URL: every repository of the"
-                    " manifest"
-                )
+                + t("📚 Bundle › Mobile + Git URL: every repository of the manifest")
             )
             choix = input(t("Choice [1]: ")).strip() or mobile_build.NONE
             if choix == mobile_build.NONE:
@@ -8278,16 +8283,13 @@ class TODO(
             print(t("No manifest to reduce: {path}").format(path=source))
             return None
         try:
-            with open(
-                os.path.join(workspace, ".odoo-version"), encoding="utf-8"
-            ) as fh:
+            with open(os.path.join(workspace, ".odoo-version"), encoding="utf-8") as fh:
                 version = fh.read().strip()
         except OSError:
             version = ""
         defauts = mobile_build.default_paths(version) if version else []
         question = t(
-            "Repository paths, separated by commas, default {paths},"
-            " 0 to go back: "
+            "Repository paths, separated by commas, default {paths}, 0 to go back: "
         ).format(paths=", ".join(defauts))
         while True:
             reponse = input(question)
@@ -8308,9 +8310,7 @@ class TODO(
                 continue
             absents = mobile_build.missing_on_disk(workspace, chemins)
             if absents:
-                print(
-                    t("Not on disk: {paths}").format(paths=", ".join(absents))
-                )
+                print(t("Not on disk: {paths}").format(paths=", ".join(absents)))
                 continue
             manifeste = mobile_build.write_reduced_manifest(workspace, chemins)
             print(t("Reduced manifest: {path}").format(path=manifeste))
