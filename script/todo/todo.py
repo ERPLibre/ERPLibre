@@ -474,7 +474,7 @@ class TODO(
 [25] {t("ERPLibre Home - GNOME extension and Stream Deck")}
 
 ── {t("Production")} ──
-[26] {t("Production - Update the modules of a systemd instance")}
+[26] {t("Production - Update, back up and restore a systemd instance")}
 {retour(t("Back"))}
 """
         while True:
