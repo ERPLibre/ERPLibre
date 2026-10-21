@@ -5835,6 +5835,7 @@ description = "Python interface to MySQL"
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
+markers = "platform_machine != \"s390x\""
 files = [
     {file = "mysqlclient-2.3.0-cp310-cp310-win_amd64.whl", hash = "sha256:3153c5c9538b1fe6363b1c61b7e0d31e8007624bfa3de70dcca00b4d2461ca93"},
     {file = "mysqlclient-2.3.0-cp310-cp310-win_arm64.whl", hash = "sha256:fb94f509834cbe119c93c2b661d6115ff293d5db9300d8a410126923b5960d48"},
@@ -11921,4 +11922,4 @@ bindings = ["ghostscript"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12.16,<3.13"
-content-hash = "f886c185edd731f86288dc73fbf5a45226f44553ba64abb4224f84639e19cd7e"
+content-hash = "338c48733f74ba0d8ecec93633d4ee6eff815d93ef7e9d2862a1ad6763a80fc3"
