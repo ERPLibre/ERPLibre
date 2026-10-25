@@ -279,6 +279,27 @@ class TestBasesEtServeurs(unittest.TestCase):
         self.assertIn(odoo.POST_INSTALLATION_CHAT, odoo.post_installation(18))
         compile(odoo.post_installation(18), "post", "exec")
 
+    def test_les_reglages_d_avance_dans_chaque_version(self):
+        """Les réglages de chaque utilisateur interne se créent dans le
+        commun, après mc_user et avant le commit : la 16 et la 17 les ont
+        aussi. La partie du chat crée ceux de chat_user, venu après."""
+        commun = odoo.POST_INSTALLATION
+        reglages = commun.index(
+            'env["res.users.settings"]._find_or_create_for_user(interne)'
+        )
+        self.assertGreater(reglages, commun.index('"login": "mc_user"'))
+        self.assertLess(reglages, commun.rindex("env.cr.commit()"))
+        chat = odoo.POST_INSTALLATION_CHAT
+        self.assertNotIn("_find_or_create_for_user(interne)", chat)
+        self.assertLess(
+            chat.index("_find_or_create_for_user(utilisateur)"),
+            chat.rindex("env.cr.commit()"),
+        )
+        for numero in odoo.VERSIONS:
+            script = odoo.post_installation(numero)
+            self.assertIn("_find_or_create_for_user(interne)", script)
+            compile(script, "post", "exec")
+
     def test_cles_de_16_et_17_figees_et_18_suit_le_chat(self):
         """Les clés de 16 et 17 ne voient jamais le bloc du chat : elles
         valent le hachage du texte commun seul."""
@@ -508,8 +529,8 @@ class TestScenariosAppareil(unittest.TestCase):
     """Le clavardage ne se joue que sur la 18, seule version que le chat de
     l'app connaît ; les autres versions le sautent sans le compter."""
 
-    def test_api_du_hook_2(self):
-        self.assertEqual(appareil.DEVICE_HOOK_API, 2)
+    def test_api_du_hook_3(self):
+        self.assertEqual(appareil.DEVICE_HOOK_API, 3)
 
     def test_clavardage_sur_la_18_seulement(self):
         for version in (16, 17):
@@ -517,10 +538,13 @@ class TestScenariosAppareil(unittest.TestCase):
                 "clavardage",
                 [nom for nom, _ in appareil.scenarios_de(version)],
             )
-        self.assertIn(
+        for scenario in (
             ("clavardage", appareil.scenario_clavardage),
-            appareil.scenarios_de(18),
-        )
+            ("groupe créé du téléphone", appareil.scenario_groupe),
+        ):
+            self.assertIn(scenario, appareil.scenarios_de(18))
+            for version in (16, 17):
+                self.assertNotIn(scenario, appareil.scenarios_de(version))
         self.assertEqual(len(appareil.scenarios_de(16)), 4)
 
     def test_lancer_saute_sans_compter(self):

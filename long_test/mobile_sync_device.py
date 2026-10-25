@@ -3,12 +3,13 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """La synchronisation mobile de bout en bout, sur un téléphone branché.
 
-Cinq écrans que les tests d'intégration ne voient pas, joués sur l'app de
+Six écrans que les tests d'intégration ne voient pas, joués sur l'app de
 test (ca.erplibre.home.synctest, construite par -PsyncTest, à côté de l'app
 de l'utilisateur qu'elle ne touche pas) contre les Odoo de la course : le
 sélecteur de cibles, le bandeau d'une date changée sur le serveur, la saisie
 pendant un pull, la note datée créée depuis le calendrier et, sur la 18
-seulement, le clavardage, dont le temps réel passe par le websocket natif.
+seulement, le clavardage et un groupe créé depuis le téléphone, dont le
+temps réel passe par le websocket natif.
 
 Le téléphone joint les serveurs par adb reverse (127.0.0.1 de l'appareil vers
 celui de l'hôte) ; la page se pilote par CDP (mobile_sync_cdp.py), les écrans
@@ -39,11 +40,14 @@ import mobile_sync_odoo as odoo  # noqa: E402
 from mobile_sync_cdp import Cdp, ErreurPage  # noqa: E402
 
 PAQUET = "ca.erplibre.home.synctest"
-DEVICE_HOOK_API = 2
+DEVICE_HOOK_API = 3
 APK_CACHE = odoo.CACHE / "apk"
 APK_PRODUIT = Path("android/app/build/outputs/apk/debug/app-debug.apk")
 # Ce que le pull compare : write_date, à la seconde
 SECONDE_SUIVANTE = 1.1
+# L'écart des relevés de toucher_pose : trois identiques couvrent
+# l'animation d'un clavier qui s'ouvre
+POSE = 0.3
 # L'état de l'app selon Android, celui que suit appStateChange
 APP_ETAT = "window.Capacitor.Plugins.App.getState()"
 
@@ -501,6 +505,39 @@ class Contexte:
         )
         return f'[data-ms-marque="{marque}"]'
 
+    def toucher_pose(self, selecteur, delai=10):
+        """Touche selecteur une fois l'écran posé : son centre au même
+        endroit trois relevés de suite, POSE secondes d'écart, et l'élément
+        lui-même sous ce point. Un clavier qui s'ouvre redimensionne la
+        page pendant son animation, et un doigt posé avant la fin tombe là
+        où le bouton n'est plus."""
+        sonde = (
+            f"(() => {{ const e = document.querySelector({js(selecteur)});"
+            " if (!e) return null; e.scrollIntoView({block: 'center'});"
+            " const r = e.getBoundingClientRect(); const x = r.x + r.width / 2,"
+            " y = r.y + r.height / 2; const sous = document.elementFromPoint(x, y);"
+            " return [Math.round(x), Math.round(y), innerHeight,"
+            " !!sous && (sous === e || e.contains(sous))]; })()"
+        )
+        fin = time.monotonic() + delai
+        releves = []
+        while True:
+            releves = (releves + [self.cdp.evaluer(sonde)])[-3:]
+            dernier = releves[-1]
+            if (
+                len(releves) == 3
+                and dernier
+                and dernier[3]
+                and all(r == dernier for r in releves)
+            ):
+                break
+            if time.monotonic() > fin:
+                raise TimeoutError(
+                    f"{selecteur} jamais posé en {delai} s : {releves}"
+                )
+            time.sleep(POSE)
+        self.cdp.toucher(selecteur)
+
     def choisir(self, selecteur, valeur):
         self.cdp.evaluer(
             f"(() => {{ const s = document.querySelector({js(selecteur)}); s.value = {js(str(valeur))};"
@@ -661,6 +698,20 @@ SAISIE_PRETE = (
     "(() => { const i = document.querySelector('.chat-thread__input');"
     " if (!i) return false; i.focus(); return document.activeElement === i; })()"
 )
+# La place de la zone de saisie, en px CSS : [haut de la barre de navigation
+# moins bas de la saisie (null si la barre n'est pas affichée), bas de la
+# partie visible de la page moins bas de la saisie, hauteur de la page].
+# Négatif, la barre ou le clavier couvre la saisie.
+PLACE_SAISIE = (
+    "(() => { const c = document.querySelector('.chat-thread__composer');"
+    " const n = document.querySelector('nav#nav'); if (!c) return null;"
+    " const bas = c.getBoundingClientRect().bottom;"
+    " const barre = n && n.getClientRects().length"
+    " ? Math.round(n.getBoundingClientRect().top - bas) : null;"
+    " const vue = window.visualViewport;"
+    " const visible = vue ? vue.offsetTop + vue.height : innerHeight;"
+    " return [barre, Math.round(visible - bas), innerHeight]; })()"
+)
 
 
 def scenario_clavardage(ctx):
@@ -697,8 +748,74 @@ def scenario_clavardage(ctx):
     )
     saisie = time.monotonic() - debut
     assert saisie <= TUILE_VERS_SAISIE, f"tuile → saisie : {saisie:.2f} s"
+    mesure = echanger(ctx, pair, canal)
+    return (
+        f"tuile → liste {duree:.2f} s, tuile → saisie {saisie:.2f} s, {mesure}"
+    )
+
+
+def place_saisie(ctx, delai=10):
+    """PLACE_SAISIE une fois la page posée (trois relevés identiques, POSE
+    secondes d'écart), après avoir vérifié que ni la barre ni le bord de la
+    partie visible ne couvrent la saisie."""
+    fin = time.monotonic() + delai
+    releves = []
+    while True:
+        releves = (releves + [ctx.cdp.evaluer(PLACE_SAISIE)])[-3:]
+        if (
+            len(releves) == 3
+            and releves[-1]
+            and all(r == releves[-1] for r in releves)
+        ):
+            break
+        if time.monotonic() > fin:
+            raise TimeoutError(f"saisie jamais posée en {delai} s : {releves}")
+        time.sleep(POSE)
+    barre, visible, hauteur = releves[-1]
+    assert (
+        barre is None or barre >= 0
+    ), f"la barre couvre la saisie : {barre} px"
+    assert visible >= 0, f"la saisie sort de l'écran : {visible} px"
+    return barre, visible, hauteur
+
+
+def clavier_affiche(ctx):
+    """Vrai quand Android affiche la fenêtre du clavier."""
+    sortie = adb(
+        "shell",
+        "dumpsys",
+        "window",
+        "InputMethod",
+        executer=ctx.appareil.executer,
+    )
+    return "isVisible=true" in sortie
+
+
+def echanger(ctx, pair, canal):
+    """Dans la conversation canal ouverte : la saisie se tient au-dessus de
+    la barre de navigation, clavier fermé puis ouvert ; un message tapé et
+    envoyé arrive une fois sur le serveur, puis la réponse de pair
+    (chat_user) s'affiche dans le fil par le websocket natif. Rend la place
+    mesurée de la saisie."""
+    ctx.cdp.evaluer("document.activeElement && document.activeElement.blur()")
+    ferme = place_saisie(ctx)
+    # Touchée à l'endroit où elle s'affiche : un élément couvert ne la reçoit pas
+    ctx.toucher_pose(".chat-thread__input")
+    fin = time.monotonic() + 10
+    while not clavier_affiche(ctx):
+        if time.monotonic() > fin:
+            raise TimeoutError("le clavier ne s'ouvre pas sur la saisie")
+        time.sleep(POSE)
+    # La page se réduit au-dessus du clavier : place_saisie vérifie la saisie
+    # dans la partie visible et au-dessus de la barre
+    ouvert = place_saisie(ctx)
+    mesure = (
+        f"saisie à {ferme[0]} px au-dessus de la barre clavier fermé,"
+        f" {ouvert[0] if ouvert[0] is not None else '—'} px clavier ouvert"
+        f" (bas visible à {ferme[1]} puis {ouvert[1]} px,"
+        f" page de {ferme[2]} puis {ouvert[2]} px)"
+    )
     texte = ctx.unique("message")
-    ctx.cdp.toucher(".chat-thread__input")
     # Un toucher par CDP ne donne pas toujours le focus, qu'insertText suit
     ctx.cdp.evaluer("document.querySelector('.chat-thread__input').focus()")
     ctx.cdp.taper(texte)
@@ -706,7 +823,7 @@ def scenario_clavardage(ctx):
         f"document.querySelector('.chat-thread__input').value === {js(texte)}",
         delai=5,
     )
-    ctx.cdp.toucher(".chat-thread__send")
+    ctx.toucher_pose(".chat-thread__send")
 
     def recus(contenu):
         return pair.executer(
@@ -750,7 +867,47 @@ def scenario_clavardage(ctx):
         f".some(e => e.innerText.includes({js(reponse)}))",
         delai=20,
     )
-    return f"tuile → liste {duree:.2f} s, tuile → saisie {saisie:.2f} s"
+    return mesure
+
+
+def scenario_groupe(ctx):
+    """Un groupe créé depuis le téléphone avec chat_user : il existe une
+    fois sur le serveur sous son nom, sa fiche nomme chat_user parmi les
+    membres, et l'échange s'y fait dans les deux sens (echanger). Rend la
+    place mesurée de la saisie."""
+    pair = Odoo(ctx.cible, "chat")
+    partenaire = pair.lire("res.users", pair.uid, ["partner_id"])[
+        "partner_id"
+    ][0]
+    nom = ctx.unique("groupe")
+    ctx.hook(f"chatLoad({js(ctx.config_id)})")
+    canal = ctx.hook(
+        f"chatNewGroup({js(ctx.config_id)}, {js([partenaire])}, {js(nom)})"
+    )
+    assert isinstance(canal, int) and canal > 0, f"groupe non créé : {canal}"
+    groupes = ctx.odoo.executer(
+        "discuss.channel",
+        "search_read",
+        [[["name", "=", nom]]],
+        {"fields": ["channel_type", "channel_partner_ids"]},
+    )
+    assert [g["id"] for g in groupes] == [canal], groupes
+    assert groupes[0]["channel_type"] == "group", groupes
+    assert partenaire in groupes[0]["channel_partner_ids"], groupes
+
+    ctx.hook(f"chatOpenInfo({js(ctx.config_id)}, {canal})")
+    ctx.cdp.attendre(
+        "[...document.querySelectorAll('.chat-info__member-name')]"
+        ".some(e => e.innerText.includes('MS Chat'))",
+        delai=20,
+    )
+    ctx.hook(
+        f"open('/chat/' + encodeURIComponent({js(ctx.config_id)}) + '/{canal}')"
+    )
+    ctx.cdp.attendre(
+        f"location.pathname.endsWith('/{canal}') && {SAISIE_PRETE}", delai=20
+    )
+    return echanger(ctx, pair, canal)
 
 
 # (nom, scénario, versions d'Odoo qui le jouent) : le chat de l'app ne
@@ -761,6 +918,7 @@ SCENARIOS = (
     ("saisie pendant un pull", scenario_saisie_pendant_pull, odoo.VERSIONS),
     ("note datée du calendrier", scenario_calendrier, odoo.VERSIONS),
     ("clavardage", scenario_clavardage, (18,)),
+    ("groupe créé du téléphone", scenario_groupe, (18,)),
 )
 
 
