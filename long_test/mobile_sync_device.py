@@ -3,7 +3,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """La synchronisation mobile de bout en bout, sur un téléphone branché.
 
-Neuf écrans que les tests d'intégration ne voient pas, joués sur l'app de
+Les écrans que les tests d'intégration ne voient pas, joués sur l'app de
 test (ca.erplibre.home.synctest, construite par -PsyncTest, à côté de l'app
 de l'utilisateur qu'elle ne touche pas) contre les Odoo de la course : le
 sélecteur de cibles, le bandeau d'une date changée sur le serveur, la saisie
@@ -13,24 +13,34 @@ temps réel passe par le websocket natif, les pièces jointes du clavardage
 (fichier, message vocal enregistré au micro, image et message vocal
 reçus), les actions sur un message, et la recherche et la boîte de
 réception du clavardage (épingle, favori, avis des notifications par
-courriel, réponse dans le fil d'une tâche).
+courriel, réponse dans le fil d'une tâche), et ses notifications l'app
+fermée, puis leurs actions l'app tuée (répondre, marquer lu, sourdine,
+👍, reprise par l'app d'une action que le natif ne peut finir).
 
 Le téléphone joint les serveurs par adb reverse (127.0.0.1 de l'appareil vers
 celui de l'hôte) ; la page se pilote par CDP (mobile_sync_cdp.py), les écrans
 par de vrais touchers, et la mise en place par window.__erplibreTest, que
-seule une construction de développement contient. Pour chaque version, l'app
-repart de zéro (pm clear) avec la seule application de ce serveur.
+seule une construction de développement contient. Le volet des
+notifications n'est pas touché : les boutons d'une notification se lisent
+dans dumpsys notification et leurs actions passent par la porte de test de
+l'app (ChatTestDoor, -PsyncTest seulement, réservée au shell adb). Le doigt
+n'y va qu'avec --toucher-volet, sur un téléphone de test vide. Pour chaque
+version, l'app repart de zéro (pm clear) avec la seule application de ce
+serveur.
 
 Lancé par ./long_test/mobile_sync.py --appareil, ou seul contre les serveurs
 gardés d'une course :
 
   ./long_test/mobile_sync_device.py cache/mobile_sync/runs/<course>/targets.json
+  ./long_test/mobile_sync_device.py <targets.json> --toucher-volet
 """
 
+import calendar
 import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -51,7 +61,7 @@ PAQUET = "ca.erplibre.home.synctest"
 # L'app de l'utilisateur, à côté de l'app de test : une course ne la touche
 # jamais, et lancer() le vérifie
 APP_PERSO = "ca.erplibre.home"
-DEVICE_HOOK_API = 7
+DEVICE_HOOK_API = 8
 # La permission des notifications (Android 13+), accordée à l'app de test
 # par le scénario des notifications et retirée par rendre()
 NOTIFIER = "android.permission.POST_NOTIFICATIONS"
@@ -72,8 +82,14 @@ def adb(*args, executer=subprocess.run, check=True, binaire=False):
         ["adb", *args], capture_output=True, text=not binaire, check=False
     )
     if check and resultat.returncode != 0:
+        # La valeur qui suit « text » (extra de la porte, ou input text) est
+        # le texte d'une réponse : le message d'échec ne la cite jamais
+        montrees = [
+            "<texte>" if i and args[i - 1] == "text" else a
+            for i, a in enumerate(args)
+        ]
         raise RuntimeError(
-            f"adb {' '.join(args)} : {resultat.stderr or resultat.stdout}"
+            f"adb {' '.join(montrees)} : {resultat.stderr or resultat.stdout}"
         )
     return resultat.stdout
 
@@ -603,6 +619,9 @@ class Contexte:
     appareil: Appareil = None
     compteur: int = 0
     repertoire: Path = None
+    # Vrai seulement sur un téléphone de test vide (--toucher-volet) : les
+    # scénarios des notifications touchent alors le volet du doigt
+    toucher_volet: bool = False
 
     def unique(self, libelle):
         self.compteur += 1
@@ -1788,54 +1807,42 @@ def toucher_dialogue(ctx, libelle, delai=10):
     """Touche le bouton positif d'une boîte de dialogue native, une fois
     affichée avec le libellé libelle : Dialog.confirm de Capacitor ouvre
     une AlertDialog d'Android, hors du WebView. La fenêtre est relevée par
-    uiautomator, le centre du bouton touché par input tap."""
+    uiautomator, le centre du bouton touché par input tap quand un second
+    relevé, pris juste avant le toucher, le garde aux mêmes bornes."""
     executer = ctx.appareil.executer
     fin = time.monotonic() + delai
-    vu = None
-    try:
-        while True:
-            adb(
-                "shell",
-                "uiautomator",
-                "dump",
-                CONTENU_UI,
-                executer=executer,
-                check=False,
-            )
-            contenu = adb("shell", "cat", CONTENU_UI, executer=executer)
-            debut = contenu.find("<?xml")
-            noeuds = []
-            if debut >= 0:
-                try:
-                    noeuds = list(ET.fromstring(contenu[debut:]).iter("node"))
-                except ET.ParseError:
-                    noeuds = []
-            bouton = next(
-                (n for n in noeuds if n.get("resource-id") == BOUTON_POSITIF),
-                None,
-            )
-            vu = bouton.get("text") if bouton is not None else None
-            if vu and vu.strip().casefold() == libelle.casefold():
-                x1, y1, x2, y2 = map(
-                    int, re.findall(r"\d+", bouton.get("bounds"))
-                )
-                adb(
-                    "shell",
-                    "input",
-                    "tap",
-                    str((x1 + x2) // 2),
-                    str((y1 + y2) // 2),
-                    executer=executer,
-                )
+
+    def bouton_de(racine):
+        # Le bouton de la boîte de l'app de test : jamais celui d'une
+        # boîte d'une autre app affichée au même moment
+        if racine is None:
+            return None
+        return next(
+            (
+                n
+                for n in racine.iter("node")
+                if n.get("resource-id") == BOUTON_POSITIF
+                and n.get("package") == PAQUET
+            ),
+            None,
+        )
+
+    while True:
+        bouton = bouton_de(arbre_ui(executer))
+        vu = bouton.get("text") if bouton is not None else None
+        if vu and vu.strip().casefold() == libelle.casefold():
+            encore = bouton_de(arbre_ui(executer))
+            if encore is not None and encore.get("bounds") == bouton.get(
+                "bounds"
+            ):
+                toucher(executer, encore)
                 return
-            if time.monotonic() > fin:
-                raise TimeoutError(
-                    f"boîte de dialogue « {libelle} » absente en {delai} s"
-                    f" (bouton positif : {vu!r})"
-                )
-            time.sleep(POSE)
-    finally:
-        adb("shell", "rm", "-f", CONTENU_UI, executer=executer, check=False)
+        if time.monotonic() > fin:
+            raise TimeoutError(
+                f"boîte de dialogue « {libelle} » absente en {delai} s"
+                f" (bouton positif : {vu!r})"
+            )
+        time.sleep(POSE)
 
 
 def place_au_clavier(ctx, champ):
@@ -2333,54 +2340,17 @@ def accueil(ctx):
 
 def toucher_notification(ctx, texte, delai=10):
     """Le volet ouvert (cmd statusbar expand-notifications), la ligne
-    de notification qui affiche texte touchée en son centre, relevée par
-    uiautomator."""
+    de la notification de l'app de test qui affiche texte touchée en son
+    centre (toucher_dans : jamais une notification d'une autre app)."""
     executer = ctx.appareil.executer
     adb("shell", "cmd", "statusbar", "expand-notifications", executer=executer)
-    fin = time.monotonic() + delai
-    try:
-        while True:
-            adb(
-                "shell",
-                "uiautomator",
-                "dump",
-                CONTENU_UI,
-                executer=executer,
-                check=False,
-            )
-            contenu = adb(
-                "shell", "cat", CONTENU_UI, executer=executer, check=False
-            )
-            debut = contenu.find("<?xml")
-            noeuds = []
-            if debut >= 0:
-                try:
-                    noeuds = list(ET.fromstring(contenu[debut:]).iter("node"))
-                except ET.ParseError:
-                    noeuds = []
-            noeud = next(
-                (n for n in noeuds if texte in (n.get("text") or "")), None
-            )
-            if noeud is not None:
-                x1, y1, x2, y2 = map(
-                    int, re.findall(r"\d+", noeud.get("bounds"))
-                )
-                adb(
-                    "shell",
-                    "input",
-                    "tap",
-                    str((x1 + x2) // 2),
-                    str((y1 + y2) // 2),
-                    executer=executer,
-                )
-                return
-            if time.monotonic() > fin:
-                raise TimeoutError(
-                    f"aucune notification « {texte} » dans le volet"
-                )
-            time.sleep(POSE)
-    finally:
-        adb("shell", "rm", "-f", CONTENU_UI, executer=executer, check=False)
+    toucher_dans(
+        executer,
+        f"la ligne « {texte} »",
+        texte,
+        lambda n: porte(n, texte),
+        delai=delai,
+    )
 
 
 def masque_verrouille(executer):
@@ -2496,18 +2466,49 @@ def service_vivant(executer):
     return "ChatPushService" in services
 
 
+# Android tient pour répété un plantage à moins de 60 s du précédent
+# (ProcessList.MIN_CRASH_INTERVAL) et affiche alors « … plante
+# continuellement », qui garde le processus en vie jusqu'à ce qu'on la
+# ferme : deux morts par am crash sont espacées d'au moins PLANTAGE_ESPACE
+# secondes, d'un scénario au suivant compris (pm clear n'efface pas le
+# compte d'Android)
+PLANTAGE_ESPACE = 65
+# L'instant (time.monotonic) du dernier am crash de la course, None avant
+DERNIER_PLANTAGE = [None]
+
+
 def tuer_processus(executer, pid):
     """La mort du processus de l'app de test, comme Android le tue faute
     de mémoire : SIGKILL par run-as quand la politique SELinux de l'appareil
     laisse run-as signaler l'app, sinon `am crash` sur son pid (une mort de
-    la VM, sans boîte de dialogue pour une app à l'arrière-plan). Rend la
-    manière employée."""
+    la VM, sans boîte de dialogue pour une app à l'arrière-plan), à
+    PLANTAGE_ESPACE au moins du précédent. Rend la manière employée."""
     try:
         adb("shell", "run-as", PAQUET, "kill", "-9", pid, executer=executer)
         return "SIGKILL"
     except RuntimeError:
+        if DERNIER_PLANTAGE[0] is not None:
+            reste = DERNIER_PLANTAGE[0] + PLANTAGE_ESPACE - time.monotonic()
+            if reste > 0:
+                time.sleep(reste)
         adb("shell", "am", "crash", pid, executer=executer)
+        DERNIER_PLANTAGE[0] = time.monotonic()
         return "am crash"
+
+
+def oublier_appareils(odoo_, ntfy):
+    """Les appareils Web Push que le serveur tient sur le ntfy de la course
+    supprimés : chaque scénario de notification en enregistre un nouveau
+    (pm clear tire un nouveau sujet), et à 5 appareils d'un destinataire
+    Odoo passe par une file que seule une tâche planifiée vide (les
+    serveurs de la course n'en ont pas) : plus rien ne serait poussé."""
+    anciens = odoo_.executer(
+        "mail.push.device",
+        "search",
+        [[["endpoint", "=like", f"{ntfy['url']}/%"]]],
+    )
+    if anciens:
+        odoo_.executer("mail.push.device", "unlink", [anciens])
 
 
 def scenario_notifications(ctx):
@@ -2520,8 +2521,9 @@ def scenario_notifications(ctx):
     verrouillé (PRIVATE avec « Nouveau message — <libellé> », ou SECRET,
     selon le réglage d'Android). Le processus tué, le service
     revient (START_STICKY, sinon la tâche forcée) et le message suivant
-    s'empile dans la même notification. Touchée dans le volet, elle ouvre
-    la conversation et s'efface. App au premier plan, rien ne s'affiche ;
+    s'empile dans la même notification. Ouverte (ouvrir_notification : la
+    porte de test, ou le doigt avec --toucher-volet), elle ouvre la
+    conversation et s'efface. App au premier plan, rien ne s'affiche ;
     « Jamais affiché », titre et texte ne disent que « Nouveau message ».
     Le ntfy retiré, la tâche forcée affiche le sommaire direct d'Odoo
     « 2 nouveaux messages — <libellé> », sans rien marquer lu sur le
@@ -2529,6 +2531,7 @@ def scenario_notifications(ctx):
     ntfy = ctx.cible.get("ntfy")
     assert ntfy, "aucun ntfy dans la course (commande ntfy absente)"
     executer = ctx.appareil.executer
+    oublier_appareils(ctx.odoo, ntfy)
     pair = Odoo(ctx.cible, "chat")
     moi = ctx.odoo.lire("res.users", ctx.odoo.uid, ["partner_id"])[
         "partner_id"
@@ -2611,8 +2614,13 @@ def scenario_notifications(ctx):
         publique = bloc[bloc.find("publicVersion=") :].split("\n", 1)[0]
         assert premier not in publique, "texte dans la version publique"
     else:
+        # SECRET : rien sur l'écran verrouillé. La version publique reste
+        # portée, pour qu'un nouvel affichage puisse revenir à PRIVATE ;
+        # elle ne dit jamais le texte
         assert notif["vis"] == "SECRET", notif["vis"]
-        assert "publicVersion=" not in bloc, "version publique d'un SECRET"
+        if "publicVersion=" in bloc:
+            publique = bloc[bloc.find("publicVersion=") :].split("\n", 1)[0]
+            assert premier not in publique, "texte dans la version publique"
     ctx.capturer("notification_recue")
 
     # 3. Le processus tué : le service revient, le message suivant s'empile
@@ -2654,8 +2662,9 @@ def scenario_notifications(ctx):
         delai=30,
     )
 
-    # 4. Touchée dans le volet : la conversation s'ouvre, la notification part
-    toucher_notification(ctx, second)
+    # 4. Ouverte comme par son toucher : la conversation s'ouvre, la
+    # notification part
+    ouvrir_notification(ctx, second, tag)
     ctx.appareil.joindre()
     ctx.cdp = ctx.appareil.cdp
     chemin = f"/chat/{urllib.parse.quote(ctx.config_id, safe='')}/{canal}"
@@ -2754,6 +2763,964 @@ def scenario_notifications(ctx):
     )
 
 
+# ─── Actions du clavardage, app tuée ──────────────────────────────────────────
+
+# Le délai le plus long d'un toucher d'action à son effet sur le serveur
+ACTION_DELAI = 15
+# Le temps laissé à un second envoi d'une réponse qui ne doit pas venir
+DOUBLON_DELAI = 60
+# Les trois boutons qu'Android dessine sur une notification de
+# conversation : « 👍 » en troisième quand le dernier message a un id
+# (module 1.5), « Muet 1 h » sinon
+ACTIONS_CLAVARDAGE = ["Répondre", "Marquer lu", "👍"]
+ACTIONS_SANS_ID = ["Répondre", "Marquer lu", "Muet 1 h"]
+ACTION = re.compile(r'^\s*\[\d+\] "(?P<titre>.*)" -> ', re.MULTILINE)
+ENVOI_REPONSE = "com.android.systemui:id/remote_input_send"
+
+
+def actions_de(notification):
+    """Les titres des actions de la notification, dans l'ordre (le bloc
+    actions={…} de dumpsys notification)."""
+    bloc = notification["bloc"]
+    debut = bloc.find("actions={")
+    if debut < 0:
+        return []
+    titres = []
+    # Une ligne par action, son PendingIntent{…} compris ; le bloc se
+    # ferme sur une ligne qui ne porte que « } »
+    for ligne in bloc[debut:].splitlines()[1:]:
+        if ligne.strip() == "}":
+            break
+        trouve = ACTION.match(ligne)
+        if trouve:
+            titres.append(trouve["titre"])
+    return titres
+
+
+# Le relevé du volet d'Android 11 : chaque nœud y est à SystemUI, contenu
+# des notifications compris. Une rangée est un enfant du conteneur du volet,
+# ou du conteneur d'un groupe ; le nom de son app est dans son en-tête, ou
+# dans celui de son groupe
+CONTENEUR_VOLET = "com.android.systemui:id/notification_stack_scroller"
+GROUPE_VOLET = "com.android.systemui:id/notification_children_container"
+NOM_APPLI = "android:id/app_name_text"
+# Le nom de l'app de test au haut de ses notifications (son libellé,
+# -PsyncTest)
+ENTETE_TEST = "ERPLibre (test)"
+# Le libellé du chevron qui déplie une notification repliée
+DEPLIER = ("Développer", "Expand")
+
+
+def arbre_ui(executer):
+    """La racine du relevé uiautomator de l'écran, None quand le relevé
+    échoue (une animation en cours)."""
+    adb(
+        "shell",
+        "uiautomator",
+        "dump",
+        CONTENU_UI,
+        executer=executer,
+        check=False,
+    )
+    try:
+        contenu = adb(
+            "shell", "cat", CONTENU_UI, executer=executer, check=False
+        )
+    finally:
+        adb("shell", "rm", "-f", CONTENU_UI, executer=executer, check=False)
+    debut = contenu.find("<?xml")
+    if debut < 0:
+        return None
+    try:
+        return ET.fromstring(contenu[debut:])
+    except ET.ParseError:
+        return None
+
+
+def bornes(noeud):
+    """Les bornes (x1, y1, x2, y2) d'un nœud de uiautomator."""
+    return tuple(map(int, re.findall(r"\d+", noeud.get("bounds"))))
+
+
+def porte(noeud, ligne):
+    """Vrai quand le texte du nœud porte ligne."""
+    return ligne in (noeud.get("text") or "")
+
+
+def rangees_du_volet(racine):
+    """Les rangées de notification du relevé : chaque FrameLayout sans id
+    enfant de CONTENEUR_VOLET ou de GROUPE_VOLET (les en-têtes de section
+    et le pied du volet en sont aussi, sans nom d'app), et le dictionnaire
+    enfant → parent du relevé."""
+    parents = {enfant: parent for parent in racine.iter() for enfant in parent}
+    rangees = {
+        enfant
+        for conteneur in racine.iter("node")
+        if conteneur.get("resource-id") in (CONTENEUR_VOLET, GROUPE_VOLET)
+        for enfant in conteneur
+        if enfant.get("class") == "android.widget.FrameLayout"
+        and not enfant.get("resource-id")
+    }
+    return rangees, parents
+
+
+def nom_appli(haut, parents):
+    """Le nom d'app qu'affiche la rangée haut : le premier NOM_APPLI
+    qu'elle porte, sinon, pour un enfant de groupe, celui de l'en-tête de
+    son groupe ; None sans l'un ni l'autre."""
+    for source in (haut, parents.get(haut)):
+        if source is None:
+            continue
+        if source is not haut and source.get("resource-id") != GROUPE_VOLET:
+            continue
+        nom = next(
+            (
+                n.get("text")
+                for n in source.iter("node")
+                if n.get("resource-id") == NOM_APPLI
+            ),
+            None,
+        )
+        if nom is not None:
+            return nom
+    return None
+
+
+def rangee(racine, ligne):
+    """La rangée de la notification de l'app de test qui affiche ligne, ou
+    None. Sur Android 11 chaque nœud du volet est à SystemUI : le paquet ne
+    dit rien de l'app, la rangée se lie par son nom d'app. Depuis chaque
+    nœud dont le texte porte ligne, la rangée est sa plus proche ancêtre
+    de rangees_du_volet ; seules comptent celles dont nom_appli est
+    ENTETE_TEST, et une seule doit porter ligne : deux (deux notifications
+    de l'app qui l'affichent) ou aucune, et rien n'est désigné. Un nœud
+    portant ligne hors de toute rangée et rien n'est désigné non plus. Le
+    titre et le texte d'une même notification peuvent porter ligne tous
+    deux (« Nouveau message » d'un serveur « Jamais affiché ») : c'est
+    une rangée."""
+    if racine is None:
+        return None
+    lignes_volet, parents = rangees_du_volet(racine)
+    rangees = []
+    for texte in racine.iter("node"):
+        if not porte(texte, ligne):
+            continue
+        haut = parents.get(texte)
+        while haut is not None and haut not in lignes_volet:
+            haut = parents.get(haut)
+        if haut is None:
+            return None
+        if nom_appli(haut, parents) == ENTETE_TEST and haut not in rangees:
+            rangees.append(haut)
+    return rangees[0] if len(rangees) == 1 else None
+
+
+def dedans(noeud, cadre):
+    """Vrai quand les bornes du nœud tiennent dans celles du cadre."""
+    x1, y1, x2, y2 = bornes(noeud)
+    c1, d1, c2, d2 = bornes(cadre)
+    return c1 <= x1 and d1 <= y1 and x2 <= c2 and y2 <= d2
+
+
+def dans_rangee(racine, ligne, choisir):
+    """Le premier nœud de la rangée de ligne (rangee) pour lequel
+    choisir(nœud) est vrai et dont les bornes tiennent dans celles de la
+    rangée ; None sinon."""
+    haut = rangee(racine, ligne)
+    if haut is None:
+        return None
+    return premier_dedans(haut, choisir)
+
+
+def premier_dedans(haut, choisir):
+    """Le premier nœud de la rangée haut pour lequel choisir(nœud) est
+    vrai et dont les bornes tiennent dans les siennes, ou None."""
+    return next(
+        (n for n in haut.iter("node") if choisir(n) and dedans(n, haut)),
+        None,
+    )
+
+
+def toucher_stable(executer, ligne, designer):
+    """Touche le nœud que designer(rangée) désigne dans la rangée de la
+    notification de l'app de test qui affiche ligne, seulement quand deux
+    relevés de suite, le second pris juste avant le toucher, le désignent
+    aux mêmes bornes dans une rangée aux mêmes bornes : une notification
+    republiée ou arrivée entre deux relevés déplace les rangées, et des
+    coordonnées d'un relevé ancien tomberaient sur une autre. Vrai quand
+    il a été touché."""
+    designes = []
+    for _ in range(2):
+        haut = rangee(arbre_ui(executer), ligne)
+        noeud = None if haut is None else designer(haut)
+        if noeud is None:
+            return False
+        designes.append((bornes(haut), bornes(noeud), noeud))
+    if designes[0][:2] != designes[1][:2]:
+        return False
+    toucher(executer, designes[1][2])
+    return True
+
+
+def remettre_en_etat(echec, quoi, remise):
+    """Lance remise, la remise en état quoi de la fin d'un scénario. Sans
+    échec du scénario (echec None), son erreur remonte ; après un échec,
+    elle s'ajoute en note à echec, qui reste l'erreur qui remonte :
+    lignes_echec la journalise après lui."""
+    try:
+        remise()
+    except Exception as erreur:
+        if echec is None:
+            raise
+        echec.add_note(f"puis {quoi} : {type(erreur).__name__} {erreur}")
+
+
+def lignes_echec(titre, erreur):
+    """Les lignes de journal d'un scénario en échec : l'erreur, puis ses
+    notes (remettre_en_etat)."""
+    return [f"  ✗ {titre} : {type(erreur).__name__} {erreur}"] + [
+        f"    {note}" for note in getattr(erreur, "__notes__", ())
+    ]
+
+
+def toucher(executer, noeud):
+    """Un toucher au centre du nœud."""
+    x1, y1, x2, y2 = bornes(noeud)
+    adb(
+        "shell",
+        "input",
+        "tap",
+        str((x1 + x2) // 2),
+        str((y1 + y2) // 2),
+        executer=executer,
+    )
+
+
+def toucher_dans(executer, quoi, ligne, choisir, delai=10):
+    """Touche le premier nœud pour lequel choisir(nœud) est vrai dans la
+    rangée de la notification de l'app de test qui affiche ligne
+    (dans_rangee), relevée par uiautomator jusqu'à delai secondes ;
+    TimeoutError nommant quoi sinon. Rien hors de cette rangée n'est
+    jamais touché : la notification d'une autre app, même dépliée
+    au-dessus, garde son « Répondre », son champ et son envoi. Le toucher
+    suit deux relevés qui s'accordent (toucher_stable) ; un volet qui bouge
+    entre eux n'est pas touché."""
+    fin = time.monotonic() + delai
+    while True:
+        if toucher_stable(
+            executer, ligne, lambda haut: premier_dedans(haut, choisir)
+        ):
+            return
+        if time.monotonic() > fin:
+            raise TimeoutError(
+                f"{quoi} absent de la notification « {ligne} » en {delai} s"
+            )
+        time.sleep(POSE)
+
+
+def deplier(executer, ligne):
+    """Déplie la notification de l'app de test qui affiche ligne : le
+    chevron « Développer » de sa rangée le plus bas de ceux qui commencent
+    au-dessus de cette ligne, touché après deux relevés qui s'accordent
+    (toucher_stable). Vrai quand il a été touché."""
+
+    def chevron(haut):
+        texte = next(n for n in haut.iter("node") if porte(n, ligne))
+        chevrons = [
+            n
+            for n in haut.iter("node")
+            if n.get("content-desc") in DEPLIER
+            and bornes(n)[1] <= bornes(texte)[1]
+            and dedans(n, haut)
+        ]
+        return max(chevrons, key=lambda n: bornes(n)[1]) if chevrons else None
+
+    return toucher_stable(executer, ligne, chevron)
+
+
+def toucher_action(ctx, titre, ligne, delai=20):
+    """Le bouton d'action titre (sans égard à la casse : Android peut
+    l'afficher en capitales) de la notification de l'app de test qui
+    affiche ligne, touché à ses bornes (toucher_dans : jamais hors de sa
+    rangée). Seule la première notification du volet s'affiche dépliée,
+    ses boutons visibles : une autre (le débogage USB passé au-dessus) est
+    dépliée par son chevron. Chaque relevé rouvre le volet, refermé
+    d'abord à partir du second : un volet que l'action d'avant referme en
+    s'animant ignore une ouverture demandée pendant l'animation."""
+    executer = ctx.appareil.executer
+    fin = time.monotonic() + delai
+    essai = 0
+    bouton = (
+        lambda n: (n.get("text") or "").casefold() == titre.casefold()
+        and n.get("clickable") == "true"
+    )
+    while True:
+        if essai:
+            adb("shell", "cmd", "statusbar", "collapse", executer=executer)
+            time.sleep(POSE)
+        adb(
+            "shell",
+            "cmd",
+            "statusbar",
+            "expand-notifications",
+            executer=executer,
+        )
+        time.sleep(POSE)
+        essai += 1
+        try:
+            toucher_dans(executer, titre, ligne, bouton, delai=0)
+            return
+        except TimeoutError:
+            pass
+        if deplier(executer, ligne):
+            time.sleep(POSE)
+            try:
+                toucher_dans(executer, titre, ligne, bouton, delai=0)
+                return
+            except TimeoutError:
+                pass
+        if time.monotonic() > fin:
+            raise TimeoutError(
+                f"le bouton « {titre} » absent de la notification"
+                f" « {ligne} » en {delai} s ({essai} ouvertures)"
+            )
+
+
+def champ_focalise(noeud):
+    """Vrai pour le champ de réponse qui a le focus."""
+    return (
+        noeud.get("class") == "android.widget.EditText"
+        and noeud.get("focused") == "true"
+    )
+
+
+def attendre_dans(executer, quoi, ligne, choisir, delai):
+    """Le nœud de la rangée de ligne pour lequel choisir est vrai
+    (dans_rangee), relevé jusqu'à delai secondes ; TimeoutError nommant
+    quoi sinon."""
+    fin = time.monotonic() + delai
+    while True:
+        noeud = dans_rangee(arbre_ui(executer), ligne, choisir)
+        if noeud is not None:
+            return noeud
+        if time.monotonic() > fin:
+            raise TimeoutError(
+                f"{quoi} absent de la notification « {ligne} » en {delai} s"
+            )
+        time.sleep(POSE)
+
+
+def champ_seul_dans_rangee(executer, ligne, delai):
+    """Attend, jusqu'à delai secondes, un relevé où le seul champ focalisé
+    de tout l'écran est celui de la rangée de ligne ; TimeoutError sinon,
+    avant que rien ne soit tapé."""
+    fin = time.monotonic() + delai
+    while True:
+        racine = arbre_ui(executer)
+        focalises = (
+            [n for n in racine.iter("node") if champ_focalise(n)]
+            if racine is not None
+            else []
+        )
+        notre = dans_rangee(racine, ligne, champ_focalise)
+        if len(focalises) == 1 and notre is focalises[0]:
+            return
+        if time.monotonic() > fin:
+            raise TimeoutError(
+                f"{len(focalises)} champ(s) focalisé(s), le champ de la"
+                f" notification « {ligne} » pas seul : rien n'est tapé"
+            )
+        time.sleep(POSE)
+
+
+def mots_ailleurs(executer, ligne, mots):
+    """Où une saisie a pu atterrir, relevé une fois : pour chaque nœud
+    hors de la rangée de ligne dont le texte porte mots, le nom d'app de
+    sa rangée du volet, ou son paquet hors de toute rangée. Rien n'y est
+    touché."""
+    racine = arbre_ui(executer)
+    if racine is None:
+        return []
+    haut = rangee(racine, ligne)
+    dedans_rangee = set(haut.iter("node")) if haut is not None else set()
+    lignes_volet, parents = rangees_du_volet(racine)
+
+    def lieu(noeud):
+        rangee_de = parents.get(noeud)
+        while rangee_de is not None and rangee_de not in lignes_volet:
+            rangee_de = parents.get(rangee_de)
+        nom = None if rangee_de is None else nom_appli(rangee_de, parents)
+        return nom or noeud.get("package")
+
+    return sorted(
+        {
+            lieu(n)
+            for n in racine.iter("node")
+            if n not in dedans_rangee and mots in (n.get("text") or "")
+        }
+    )
+
+
+def repondre_du_volet(ctx, mots, ligne, delai=20):
+    """« Répondre » de la notification de l'app de test qui affiche ligne
+    touché, mots tapés (input text, ASCII sans espace) une fois relevé
+    que le seul champ focalisé de l'écran est celui de cette rangée,
+    puis, le champ de la rangée relu et portant mots, son bouton d'envoi
+    touché ; l'instant de l'envoi (time.monotonic). Un autre champ
+    focalisé : rien n'est tapé. Un champ qui ne porte pas mots : rien
+    n'est envoyé, et l'échec nomme le paquet d'un nœud hors de la rangée
+    qui porterait les mots, sans jamais y toucher."""
+    executer = ctx.appareil.executer
+    toucher_action(ctx, "Répondre", ligne, delai=delai)
+    champ_seul_dans_rangee(executer, ligne, delai)
+    adb("shell", "input", "text", mots, executer=executer)
+    try:
+        attendre_dans(
+            executer,
+            f"le champ portant « {mots} »",
+            ligne,
+            lambda n: champ_focalise(n) and n.get("text") == mots,
+            delai,
+        )
+    except TimeoutError as echec:
+        ailleurs = mots_ailleurs(executer, ligne, mots)
+        if ailleurs:
+            raise TimeoutError(
+                f"mots tapés hors de la notification « {ligne} », dans"
+                f" {', '.join(ailleurs)} : rien n'est envoyé"
+            ) from echec
+        raise
+    toucher_dans(
+        executer,
+        "le bouton d'envoi de la réponse",
+        ligne,
+        lambda n: n.get("resource-id") == ENVOI_REPONSE
+        and n.get("enabled") == "true",
+        delai=delai,
+    )
+    return time.monotonic()
+
+
+def ecran_allume(executer):
+    """Vrai quand l'écran est allumé (mWakefulness=Awake de dumpsys
+    power)."""
+    return "mWakefulness=Awake" in adb(
+        "shell", "dumpsys", "power", executer=executer
+    )
+
+
+def attendre_retour_service(ctx, pid):
+    """Attend la mort du processus pid de l'app de test, puis le retour
+    de son service permanent (START_STICKY, sinon la tâche périodique
+    forcée après RETOUR_COLLANT) ; (secondes, forcée)."""
+    executer = ctx.appareil.executer
+    # Le compte part de la mort : `am crash` peut laisser le processus
+    # vivre jusqu'à une minute avant qu'Android le tue
+    fin = time.monotonic() + RETOUR_DELAI
+    while (
+        adb("shell", "pidof", PAQUET, executer=executer, check=False).strip()
+        == pid
+    ):
+        if time.monotonic() > fin:
+            raise TimeoutError(f"processus {pid} vivant {RETOUR_DELAI} s")
+        time.sleep(0.2)
+    debut = time.monotonic()
+    force = False
+    while not service_vivant(executer):
+        ecoule = time.monotonic() - debut
+        if ecoule > RETOUR_DELAI:
+            raise TimeoutError(
+                f"service absent {RETOUR_DELAI} s après la mort"
+            )
+        if not force and ecoule > RETOUR_COLLANT:
+            adb(
+                "shell",
+                "cmd",
+                "jobscheduler",
+                "run",
+                "-f",
+                PAQUET,
+                str(TACHE_PERIODIQUE),
+                executer=executer,
+            )
+            force = True
+        time.sleep(0.5)
+    return time.monotonic() - debut, force
+
+
+def tuer_app(ctx):
+    """Le processus de l'app de test tué (tuer_processus) et son service
+    revenu ; la page morte n'est plus jointe. Rend la manière employée."""
+    executer = ctx.appareil.executer
+    pid = adb("shell", "pidof", PAQUET, executer=executer).strip()
+    maniere = tuer_processus(executer, pid)
+    attendre_retour_service(ctx, pid)
+    return maniere
+
+
+# La porte de test de l'app (ChatTestDoor, src/synctest/ du dépôt mobile,
+# construction -PsyncTest seulement) : un récepteur que seul le détenteur
+# de DUMP atteint, le shell adb ; il envoie la vraie PendingIntent d'une
+# notification de l'app, sans rien toucher au volet
+PORTE = f"{PAQUET}/ca.erplibre.home.chatpush.ChatTestDoor"
+PORTE_ACTION = "ca.erplibre.home.chatpush.TEST_DOOR"
+# La sorte de la porte pour chaque bouton d'une notification de conversation
+SORTES = {
+    "Répondre": "reply",
+    "Marquer lu": "read",
+    "Muet 1 h": "mute",
+    "👍": "react",
+}
+
+
+def porte_de_test(executer, tag, sorte, texte=None):
+    """La sorte (reply, read, mute, react, open) envoyée à la notification
+    de l'app de test sous tag par la porte de test (am broadcast ordonné,
+    composant explicite) ; texte, la réponse de reply. Pour open, la porte
+    reçoit le droit d'ouvrir un écran depuis l'arrière-plan, celui que le
+    toucher d'une notification donne à l'app. RuntimeError quand la porte
+    n'a rien envoyé, avec la raison qu'elle rend, jamais le texte."""
+    commande = ["shell", "am", "broadcast"]
+    if sorte == "open":
+        commande.append("--allow-background-activity-starts")
+    commande += [
+        "-n",
+        PORTE,
+        "-a",
+        PORTE_ACTION,
+        "--es",
+        "tag",
+        shlex.quote(tag),
+        "--es",
+        "kind",
+        sorte,
+    ]
+    if texte is not None:
+        commande += ["--es", "text", shlex.quote(texte)]
+    sortie = adb(*commande, executer=executer)
+    if 'data="sent"' not in sortie:
+        bilan = next(
+            (
+                ligne.strip()
+                for ligne in sortie.splitlines()
+                if ligne.startswith("Broadcast completed")
+            ),
+            "aucune réponse de la porte",
+        )
+        raise RuntimeError(f"porte de test, {sorte} sur {tag} : {bilan}")
+
+
+def attendre_bouton(ctx, tag, ligne, titre, delai):
+    """La notification de tag qui porte ligne et, quand titre est donné,
+    offre le bouton titre, lue dans dumpsys notification jusqu'à delai
+    secondes ; TimeoutError nommant ce qui manque sinon."""
+    debut = time.monotonic()
+    while True:
+        for n in notifications(ctx.appareil.executer):
+            if (
+                n["tag"] == tag
+                and ligne in n["bloc"]
+                and (titre is None or titre in actions_de(n))
+            ):
+                return n
+        if time.monotonic() - debut >= delai:
+            quoi = f"le bouton « {titre} »" if titre else "la notification"
+            raise TimeoutError(
+                f"{quoi} absent de la notification {tag} portant"
+                f" « {ligne} » (dumpsys) en {delai} s"
+            )
+        time.sleep(0.5)
+
+
+def agir(ctx, titre, ligne, tag, delai=20):
+    """Le bouton titre de la notification de l'app de test sous tag qui
+    affiche ligne. Par défaut, le bouton lu dans dumpsys notification puis
+    son action envoyée par la porte de test : rien ne touche le volet.
+    Avec ctx.toucher_volet (téléphone de test vide), le vrai toucher du
+    volet (toucher_action)."""
+    if ctx.toucher_volet:
+        toucher_action(ctx, titre, ligne, delai=delai)
+        return
+    attendre_bouton(ctx, tag, ligne, titre, delai)
+    porte_de_test(ctx.appareil.executer, tag, SORTES[titre])
+
+
+def repondre(ctx, mots, ligne, tag, delai=20):
+    """« Répondre » de la notification de l'app de test sous tag qui
+    affiche ligne, avec mots ; l'instant de l'envoi (time.monotonic). Par
+    défaut, le bouton lu dans dumpsys notification puis la réponse envoyée
+    par la porte de test, mots en résultat de son RemoteInput. Avec
+    ctx.toucher_volet, le doigt dans le volet (repondre_du_volet)."""
+    if ctx.toucher_volet:
+        return repondre_du_volet(ctx, mots, ligne, delai=delai)
+    attendre_bouton(ctx, tag, ligne, "Répondre", delai)
+    porte_de_test(ctx.appareil.executer, tag, "reply", mots)
+    return time.monotonic()
+
+
+def ouvrir_notification(ctx, ligne, tag, delai=10):
+    """La notification de l'app de test sous tag qui affiche ligne,
+    ouverte comme par son toucher. Par défaut, lue dans dumpsys
+    notification puis son contentIntent envoyé par la porte de test. Avec
+    ctx.toucher_volet, touchée dans le volet (toucher_notification)."""
+    if ctx.toucher_volet:
+        toucher_notification(ctx, ligne, delai=delai)
+        return
+    attendre_bouton(ctx, tag, ligne, None, delai)
+    porte_de_test(ctx.appareil.executer, tag, "open")
+
+
+def scenario_actions_notifications(ctx):
+    """Les actions d'une notification de conversation, l'app tuée, le
+    module 1.5 sur le serveur de la course : le lien appliqué au niveau 1,
+    l'appareil marqué comme celui de l'app. Le processus tué, un message
+    de chat_user s'affiche avec ses trois boutons, lus dans dumpsys. Les
+    boutons agissent par agir, repondre et ouvrir_notification : la porte
+    de test par défaut, le doigt dans le volet avec --toucher-volet.
+    « Répondre » poste une seule fois la réponse, et la poussée de
+    lecture de l'auteur efface la notification ; « Marquer lu » lit la
+    conversation jusqu'au message ; « 👍 » réagit au message et la
+    notification reste, « Muet 1 h » à la place de « 👍 » ; « Muet 1 h »
+    la met en sourdine pour une heure. Une lecture dans le navigateur
+    efface la notification. « Jamais affiché », la notification ne dit
+    que « Nouveau message », avec les mêmes boutons, et la réponse part
+    quand même. La copie de session du natif cassée, la réponse est
+    confiée à l'app : la notification de reprise s'affiche, ouverte elle
+    ouvre l'app, qui poste la réponse une fois. L'appareil démarqué, une
+    poussée sans id de message offre « Muet 1 h » en troisième. Rend les
+    délais mesurés."""
+    ntfy = ctx.cible.get("ntfy")
+    assert ntfy, "aucun ntfy dans la course (commande ntfy absente)"
+    executer = ctx.appareil.executer
+    oublier_appareils(ctx.odoo, ntfy)
+    pair = Odoo(ctx.cible, "chat")
+    moi = ctx.odoo.lire("res.users", ctx.odoo.uid, ["partner_id"])[
+        "partner_id"
+    ][0]
+    pair.executer("discuss.channel", "channel_get", [], {"partners_to": [moi]})
+    canal = pair.executer(
+        "discuss.channel",
+        "search",
+        [
+            [
+                ["channel_type", "=", "chat"],
+                ["channel_partner_ids", "in", [moi]],
+            ]
+        ],
+    )[0]
+
+    def poster(texte):
+        reponse = pair.route(
+            "/mail/message/post",
+            {
+                "thread_model": "discuss.channel",
+                "thread_id": canal,
+                "post_data": {
+                    "body": texte,
+                    "message_type": "comment",
+                    "subtype_xmlid": "mail.mt_comment",
+                },
+            },
+        )
+        return reponse["mail.message"][0]["id"]
+
+    def miens(mots):
+        """Les messages d'admin dans le canal dont le corps porte mots."""
+        return ctx.odoo.executer(
+            "mail.message",
+            "search",
+            [
+                [
+                    ["model", "=", "discuss.channel"],
+                    ["res_id", "=", canal],
+                    ["author_id", "=", moi],
+                    ["body", "ilike", mots],
+                ]
+            ],
+        )
+
+    def affichee(texte=None):
+        """La notification de la conversation, quand elle est affichée
+        (et porte texte, s'il est donné), sinon None."""
+        return next(
+            (
+                n
+                for n in notifications(executer)
+                if n["tag"] == tag and (texte is None or texte in n["bloc"])
+            ),
+            None,
+        )
+
+    def partie(quoi, delai=ACTION_DELAI):
+        """Attend que la notification de la conversation soit partie ;
+        le temps écoulé."""
+        debut = time.monotonic()
+        attendre_serveur(quoi, lambda: affichee() is None, delai)
+        return time.monotonic() - debut
+
+    def capturer(nom):
+        assert ecran_allume(executer), f"écran éteint avant « {nom} »"
+        ctx.capturer(nom)
+
+    def sourdine(minutes):
+        ctx.odoo.route(
+            "/discuss/settings/mute", {"channel_id": canal, "minutes": minutes}
+        )
+
+    ctx.appareil.autoriser_notifications()
+    ctx.appareil.exempter_batterie()
+    config = js(ctx.config_id)
+    tag = f"chat:{ctx.config_id}:{canal}"
+    reprise = f"handoff:{ctx.config_id}"
+    echec = None
+    try:
+        # 1. Le lien, le niveau 1, le ntfy connecté, l'appareil marqué
+        ctx.hook(f"chatLoad({config})")
+        applique = ctx.hook(f"chatPushApply({config}, {js(ntfy['link'])})")
+        assert applique["ok"], f"lien refusé : {applique['reason']}"
+        ctx.hook("chatPushLevel(1)")
+        ctx.cdp.attendre(
+            "window.__erplibreTest.chatPushStatus().then(h => h.ntfys.some("
+            f"n => n.url === {js(ntfy['url'])} && n.state === 'connected'))",
+            delai=30,
+        )
+        point = ctx.hook(f"chatPushRow({config})")["endpoint"]
+        attendre_serveur(
+            "l'appareil marqué comme celui de l'app",
+            lambda: ctx.odoo.executer(
+                "mail.push.device",
+                "search_count",
+                [[["endpoint", "=", point], ["erplibre_app", "=", True]]],
+            ),
+        )
+
+        # 2. App tuée : le message s'affiche avec ses trois boutons
+        accueil(ctx)
+        maniere = tuer_app(ctx)
+        ctx.cdp = None
+        premier = ctx.unique("actions")
+        poster(premier)
+        notif, delai_2 = attendre_notification(
+            ctx, tag, lambda n: premier in n["bloc"], delai=POUSSEE_DELAI
+        )
+        assert actions_de(notif) == ACTIONS_CLAVARDAGE, actions_de(notif)
+        capturer("actions_notification")
+
+        # 3. « Répondre » : une seule réponse, la notification effacée
+        mots = f"reponse{int(time.time())}a"
+        envoi = repondre(ctx, mots, premier, tag)
+        capturer("actions_reponse_envoyee")
+        attendre_serveur(
+            "la réponse sur le serveur", lambda: miens(mots), ACTION_DELAI
+        )
+        delai_reponse = time.monotonic() - envoi
+        partie("la notification après la réponse")
+        time.sleep(DOUBLON_DELAI)
+        assert len(miens(mots)) == 1, f"réponse postée {len(miens(mots))} fois"
+
+        # 4. « Marquer lu » : la conversation lue jusqu'au message
+        lire = ctx.unique("a-lire")
+        ident = poster(lire)
+        attendre_notification(ctx, tag, lambda n: lire in n["bloc"])
+        agir(ctx, "Marquer lu", lire, tag)
+        attendre_serveur(
+            "la conversation lue",
+            lambda: vu_de(ctx.odoo, canal, moi) == ident,
+            ACTION_DELAI,
+        )
+        partie("la notification après « Marquer lu »")
+
+        # 5. « 👍 » : une réaction d'admin, « Muet 1 h » à la place de « 👍 »
+        pouce = ctx.unique("pouce")
+        ident = poster(pouce)
+        attendre_notification(
+            ctx,
+            tag,
+            lambda n: pouce in n["bloc"]
+            and actions_de(n) == ACTIONS_CLAVARDAGE,
+        )
+        agir(ctx, "👍", pouce, tag)
+        attendre_serveur(
+            "le 👍 sur le serveur",
+            lambda: reactions_serveur(ctx.odoo, ident) == [("👍", moi)],
+            ACTION_DELAI,
+        )
+        notif, _ = attendre_notification(
+            ctx, tag, lambda n: "👍" not in actions_de(n), ACTION_DELAI
+        )
+        assert actions_de(notif) == ACTIONS_SANS_ID, actions_de(notif)
+
+        # 6. « Muet 1 h », offert une fois le 👍 donné : la sourdine d'une
+        # heure, puis levée
+        touche = time.time()
+        agir(ctx, "Muet 1 h", pouce, tag)
+        fin_muet = attendre_serveur(
+            "la sourdine",
+            lambda: ctx.odoo.executer(
+                "discuss.channel.member",
+                "search_read",
+                [[["channel_id", "=", canal], ["partner_id", "=", moi]]],
+                {"fields": ["mute_until_dt"]},
+            )[0]["mute_until_dt"],
+            ACTION_DELAI,
+        )
+        fin_epoch = calendar.timegm(
+            time.strptime(fin_muet, "%Y-%m-%d %H:%M:%S")
+        )
+        assert abs(fin_epoch - (touche + 3600)) < 120, fin_muet
+        partie("la notification après « Muet 1 h »")
+        sourdine(0)
+
+        # 7. Lu dans le navigateur : la notification part
+        dernier = ctx.unique("lu-ailleurs")
+        ident = poster(dernier)
+        attendre_notification(ctx, tag, lambda n: dernier in n["bloc"])
+        navigateur = Odoo(ctx.cible)
+        lu = time.monotonic()
+        navigateur.route(
+            "/discuss/channel/mark_as_read",
+            {"channel_id": canal, "last_message_id": ident},
+        )
+        partie("la notification après la lecture au navigateur")
+        delai_lecture = time.monotonic() - lu
+
+        # 7b. « Jamais affiché » : « Nouveau message » et les mêmes boutons
+        # La page est morte avec le processus : l'app relancée, sa page
+        # jointe à nouveau
+        adb(
+            "shell",
+            "monkey",
+            "-p",
+            PAQUET,
+            "-c",
+            "android.intent.category.LAUNCHER",
+            "1",
+            executer=executer,
+        )
+        ctx.appareil.joindre()
+        ctx.cdp = ctx.appareil.cdp
+        ctx.cdp.attendre(f"{APP_ETAT}.then(s => s.isActive)", delai=30)
+        ctx.hook(f"chatPushLockScreen({config}, 'never')")
+        accueil(ctx)
+        cache = ctx.unique("jamais")
+        poster(cache)
+        notif, _ = attendre_notification(ctx, tag, delai=POUSSEE_DELAI)
+        assert extra(notif, "android.title") == "Nouveau message", notif[
+            "bloc"
+        ]
+        assert extra(notif, "android.text") == "Nouveau message", notif["bloc"]
+        assert cache not in notif["bloc"], "texte du message affiché"
+        assert actions_de(notif) == ACTIONS_CLAVARDAGE, actions_de(notif)
+        mots_caches = f"cachee{int(time.time())}b"
+        repondre(ctx, mots_caches, "Nouveau message", tag)
+        capturer("actions_jamais_affiche")
+        attendre_serveur(
+            "la réponse « jamais affiché »",
+            lambda: miens(mots_caches),
+            ACTION_DELAI,
+        )
+        fin = time.monotonic() + ACTION_DELAI
+        while (restante := affichee()) is not None:
+            assert mots_caches not in restante["bloc"], "réponse affichée"
+            assert (
+                extra(restante, "android.text") == "Nouveau message"
+            ), restante["bloc"]
+            assert time.monotonic() < fin, "notification restée"
+            time.sleep(0.5)
+        assert len(miens(mots_caches)) == 1, "réponse postée plus d'une fois"
+        premier_plan(ctx)
+        ctx.hook(f"chatPushLockScreen({config}, 'hidden_locked')")
+
+        # 8. Session du natif cassée : la réponse confiée à l'app. Le retour
+        # au premier plan recopie la vraie session au natif après son
+        # chargement : un chargement de plus, rangé derrière, puis la copie
+        # cassée, une fois le travail des notifications en file achevé
+        ctx.hook(f"chatLoad({config})")
+        ctx.hook(f"chatPushBreakSession({config})")
+        accueil(ctx)
+        tuer_app(ctx)
+        ctx.cdp = None
+        confie = ctx.unique("confie")
+        poster(confie)
+        attendre_notification(
+            ctx, tag, lambda n: confie in n["bloc"], delai=POUSSEE_DELAI
+        )
+        mots_confies = f"confiee{int(time.time())}c"
+        repondre(ctx, mots_confies, confie, tag)
+        attendre_notification(ctx, reprise, delai=ACTION_DELAI)
+        assert not miens(mots_confies), "réponse postée par une session morte"
+        capturer("actions_reprise")
+        # « Ouvrez l'app pour terminer … » : la notification de reprise,
+        # pas celle d'état d'une session expirée (« … pour reprendre … »)
+        ouvrir_notification(ctx, "pour terminer", reprise)
+        ctx.appareil.joindre()
+        ctx.cdp = ctx.appareil.cdp
+        attendre_serveur(
+            "la réponse confiée sur le serveur",
+            lambda: miens(mots_confies),
+            60,
+        )
+        attendre_serveur(
+            "la notification de reprise retirée",
+            lambda: not any(
+                n["tag"] == reprise for n in notifications(executer)
+            ),
+            ACTION_DELAI,
+        )
+        attendre_serveur(
+            "le magasin d'actions vidé",
+            lambda: ctx.hook("chatPushActions()") == [],
+            ACTION_DELAI,
+        )
+        time.sleep(DOUBLON_DELAI)
+        assert (
+            len(miens(mots_confies)) == 1
+        ), "réponse confiée postée deux fois"
+
+        # 9. Un appareil que le module ne connaît pas : les poussées
+        # d'Odoo, sans id de message, offrent « Muet 1 h » en troisième
+        ctx.odoo.executer(
+            "mail.push.device",
+            "write",
+            [
+                ctx.odoo.executer(
+                    "mail.push.device",
+                    "search",
+                    [[["endpoint", "=", point]]],
+                ),
+                {"erplibre_app": False},
+            ],
+        )
+        accueil(ctx)
+        sans_module = ctx.unique("sans-module")
+        poster(sans_module)
+        notif, _ = attendre_notification(
+            ctx, tag, lambda n: sans_module in n["bloc"], POUSSEE_DELAI
+        )
+        assert actions_de(notif) == ACTIONS_SANS_ID, actions_de(notif)
+        assert ecran_allume(executer), "écran éteint pendant le scénario"
+    except BaseException as erreur:
+        echec = erreur
+        raise
+    finally:
+        adb(
+            "shell",
+            "cmd",
+            "statusbar",
+            "collapse",
+            executer=executer,
+            check=False,
+        )
+        remettre_en_etat(
+            echec, "la conversation remise en son", lambda: sourdine(0)
+        )
+    return (
+        f"poussée → notification {delai_2:.1f} s après {maniere},"
+        f" envoi de la réponse → message dans Odoo {delai_reponse:.1f} s,"
+        f" lecture au navigateur → notification partie {delai_lecture:.1f} s"
+    )
+
+
 # (nom, scénario, versions d'Odoo qui le jouent) : le chat de l'app ne
 # parle qu'à la 18
 SCENARIOS = (
@@ -2773,6 +3740,11 @@ SCENARIOS = (
     (
         "notifications du clavardage, app fermée",
         scenario_notifications,
+        (18,),
+    ),
+    (
+        "actions du clavardage, app tuée",
+        scenario_actions_notifications,
         (18,),
     ),
 )
@@ -2797,8 +3769,16 @@ def ports_de(cibles):
     return ports
 
 
-def lancer(cibles, repertoire, executer=subprocess.run, journal=print):
+def lancer(
+    cibles,
+    repertoire,
+    executer=subprocess.run,
+    journal=print,
+    toucher_volet=False,
+):
     """Les scénarios sur le téléphone, pour chaque cible : (total, échecs).
+    toucher_volet (--toucher-volet, téléphone de test vide) fait toucher le
+    volet des notifications du doigt ; sinon la porte de test agit.
     Un échec garde une capture d'écran dans repertoire. L'app de
     l'utilisateur (APP_PERSO) est relevée avant et après : une date de mise
     à jour changée, ou devenue illisible, compte pour un échec de plus ;
@@ -2838,6 +3818,7 @@ def lancer(cibles, repertoire, executer=subprocess.run, journal=print):
                             cible,
                             appareil,
                             repertoire=Path(repertoire),
+                            toucher_volet=toucher_volet,
                         )
                     )
                     journal(
@@ -2860,9 +3841,10 @@ def lancer(cibles, repertoire, executer=subprocess.run, journal=print):
                         appareil.capture(capture)
                     except RuntimeError:
                         capture = None
-                    journal(
-                        f"  ✗ Odoo {cible['version']} — {nom} : {type(erreur).__name__} {erreur}"
-                    )
+                    for ligne in lignes_echec(
+                        f"Odoo {cible['version']} — {nom}", erreur
+                    ):
+                        journal(ligne)
                     if capture:
                         journal(f"    capture : {capture}")
     finally:
@@ -2880,6 +3862,8 @@ def lancer(cibles, repertoire, executer=subprocess.run, journal=print):
 def main(argv=None):
     sys.stdout.reconfigure(line_buffering=True)
     argv = sys.argv[1:] if argv is None else argv
+    toucher_volet = "--toucher-volet" in argv
+    argv = [a for a in argv if a != "--toucher-volet"]
     if len(argv) != 1:
         print(__doc__)
         return 2
@@ -2890,7 +3874,11 @@ def main(argv=None):
             print(f"  - {probleme}")
         return 2
     chemin = Path(argv[0])
-    total, echecs = lancer(json.loads(chemin.read_text()), chemin.parent)
+    total, echecs = lancer(
+        json.loads(chemin.read_text()),
+        chemin.parent,
+        toucher_volet=toucher_volet,
+    )
     print(f"Appareil : {total - echecs}/{total} scénarios passés")
     return 0 if total and not echecs else 1
 

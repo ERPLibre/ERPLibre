@@ -542,6 +542,7 @@ ce qui passe sur le fil.
 ./long_test/mobile_sync.py --filtre conflit    # les tests dont le nom correspond
 ./long_test/mobile_sync.py --dry-run           # le plan, rien de créé
 ./long_test/mobile_sync.py --appareil          # aussi sur le téléphone branché
+./long_test/mobile_sync.py --appareil --toucher-volet  # téléphone de test vide seulement
 ./long_test/mobile_sync.py --garder            # garder bases et serveurs
 ./long_test/mobile_sync.py --detruire          # supprimer gabarits et cache
 ```
@@ -780,6 +781,20 @@ compte est retiré, le passage à un nouveau sujet quand un nouveau lien arrive
 et, seul dans un fichier en série, les clés VAPID retirées au sort, que le
 chargement suivant guérit.
 
+Deux autres fichiers jouent le deuxième lot des notifications.
+`chatPushModule.test.ts` joue le module 1.5 : un appareil marqué par
+`/erplibre_mobile_chat/push/device` reçoit l'identifiant du message et le type
+de canal, un appareil non marqué reçoit la charge propre d'Odoo, une lecture
+dans le navigateur ou la publication de l'auteur envoie un push « lu » aux
+seuls appareils de l'app, une lecture de la boîte de réception envoie
+`inbox_done` avec l'enregistrement, et un appareil marqué silencieux n'entend
+rien tant qu'un navigateur est en ligne. `chatPushActions.test.ts` joue ce que
+l'app fait d'une action que le téléphone lui a confiée : une réponse est
+publiée une fois, ou pas du tout quand Odoo la détient déjà, une lecture
+marque la conversation lue avec les accusés de lecture désactivés, une sourdine
+dure l'heure qui reste, et la réponse d'une réponse montre le message dans le
+cache.
+
 Avec `--appareil`, le scénario des notifications tourne sur le téléphone, sur
 Odoo 18, contre ce ntfy renvoyé au téléphone par `adb reverse` : au niveau 1
 l'app est connectée et montre une notification permanente ; un message d'un
@@ -788,7 +803,8 @@ conversation, son texte en clair et, pour l'écran verrouillé, seulement
 « Nouveau message — <serveur> » ou aucune version d'écran verrouillé, selon le
 réglage d'Android ; le processus tué (`am crash`, car SELinux refuse
 `run-as kill` sur Android 11), le service revient et le message suivant
-s'empile dans la même notification ; la toucher ouvre la conversation ; au
+s'empile dans la même notification ; l'ouvrir comme le fait un toucher ouvre
+la conversation et l'efface ; au
 premier plan rien ne s'affiche ; avec « Jamais affiché » le texte n'est pas dans
 la notification ; le ntfy retiré, le sommaire direct d'Odoo dit « 2 nouveaux
 messages » et rien n'est marqué lu sur le serveur. Le scénario ne verrouille
@@ -796,6 +812,48 @@ jamais le téléphone : la forme de l'écran verrouillé se lit dans
 `dumpsys notification --noredact`. Il remet en état ce qu'il change : le
 réglage `stay_on_while_plugged_in`, l'entrée d'optimisation de la batterie de
 l'app de test et les ports `adb reverse`.
+
+Un second scénario d'appareil, « actions du clavardage, app tuée », tourne avec
+le module sur l'Odoo de la course : l'app tuée, un message s'affiche avec trois
+boutons ; « Répondre » publie une fois et le push de lecture de l'auteur efface
+la notification ; « Marquer lu » lit la conversation
+jusqu'au message ; « 👍 » réagit et la notification reste, « Muet 1 h » prenant
+sa place pour une sourdine d'une heure ; une lecture dans le navigateur efface
+la notification ; avec « Jamais affiché » la notification dit seulement
+« Nouveau message », avec les mêmes boutons ; la copie de session du téléphone
+cassée, la réponse est confiée à l'app, qui la publie une fois quand on ouvre
+la notification de reprise ; un appareil que le module ne connaît pas reçoit la
+charge d'Odoo sans identifiant de message et « Muet 1 h » en troisième bouton.
+
+Par défaut, ces deux scénarios ne touchent jamais au volet des notifications :
+ils peuvent tourner sur un téléphone qui porte aussi les apps de son
+utilisateur. Les boutons d'une notification se lisent dans
+`dumpsys notification --noredact` (« Répondre », « Marquer lu », puis « 👍 » ou
+« Muet 1 h »), et chaque action est envoyée à l'app de test par sa porte de
+test : un récepteur que seule la construction `-PsyncTest` contient, joignable
+seulement avec la permission `DUMP`, que le shell adb tient et qu'une app n'a
+que si elle l'a reçue par `adb shell pm grant`. La porte retrouve la notification de l'app de test par son étiquette et
+envoie la PendingIntent même qu'enverrait un doigt (le texte de la réponse en
+résultat de son RemoteInput, l'intention de contenu pour une ouverture) : les
+récepteurs de l'app et le serveur voient une vraie action ; ce qui n'est pas
+exercé, c'est le geste lui-même, SystemUI qui dessine et reçoit le toucher, ni
+l'authentification de l'écran verrouillé qui conditionne les boutons
+(`setAuthenticationRequired`). Une ouverture passe par
+`contentIntent.send()`, qui s'appuie sur les règles de démarrage en
+arrière-plan d'Android 11 ; Android 14+ exige l'accord de l'expéditeur, à
+revoir pour un autre téléphone de test.
+
+`--toucher-volet` remet le doigt, sur un téléphone de test vide seulement :
+boutons, champ de réponse et envoi sont touchés dans le volet par `input tap`
+et la réponse tapée par `input text`. Sur Android 11, chaque nœud d'un relevé
+du volet appartient à SystemUI : le paquet ne dit rien de l'app, et la ligne se
+lie à l'app de test par le nom d'app de son en-tête (ou de celui de son
+groupe), « ERPLibre (test) », avec la ligne qu'elle doit afficher — le jeton
+unique de la course dans la plupart des étapes ; une seule ligne doit porter
+les deux, sinon rien n'est touché. Un toucher attend deux relevés de l'écran de
+suite, le second pris juste avant lui, qui s'accordent sur la ligne et le
+nœud ; une publication après le second relevé peut encore déplacer une ligne,
+d'où ce mode réservé à un téléphone dont le volet ne porte rien d'autre.
 
 ## mobile_bench_smoke.py — le banc d'essai mobile tient-il, de la base à la connexion ?
 
