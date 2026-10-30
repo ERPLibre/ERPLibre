@@ -728,7 +728,8 @@ The run starts its own `ntfy serve`, on `127.0.0.1` and a free port, with a
 temporary `server.yml`, access file and cache under the run directory; it never
 touches the ntfy of the machine (every `ntfy` call carries `--config`, placed
 before the subcommand for `user` and `token`). The phone's access is created
-the way the `TODO › Deploy › Prepare ntfy for ERPLibre mobile` menu creates it:
+the way this menu creates it:
+`TODO › Deploy › Call infrastructure › Prepare ntfy for ERPLibre mobile`,
 anonymous write-only on `up*`, a read-only user on its prefix, a token. The
 ntfy stops with the run (kept with the servers by `--garder`).
 
@@ -860,6 +861,59 @@ tapped. A tap waits for two screen dumps in a row, the second taken just before
 it, that agree on the row and the node; a post after the second dump can still
 move a row, which is why this mode is kept for a phone with nothing else on its
 shade.
+
+## call_infra.py — do coturn and ntfy install, check and uninstall on real machines?
+
+One VM per system, one after the other: `long-call-infra-debian` (Debian 13)
+and `long-call-infra-arch` (Arch, the current image), both created by
+`deploy_qemu.py` with the download cache flags. Every product step is the
+one of the menu `Deploy › Call infrastructure`, without its questions: the
+answers are written in the script, and the probe, plan, install script,
+firewall, host state, check and uninstall all come from
+`script/todo/call_infra.py`. Each product step runs in its own ssh session,
+as the menu runs each script with its own call.
+
+Debian covers adoption and the firewall:
+
+1. ufw is installed, `22/tcp` allowed, then ufw is enabled;
+2. ntfy is first installed the old way, `install_ntfy.sh` run alone (a
+   configuration without the tool's marker), and a phone account is added
+   with `access_script`;
+3. the tool installs both services in development mode, with a certificate
+   from a local authority (`local_cert`) for the VM address, and adds its
+   firewall rules: ntfy is ADOPTED;
+4. the check, from this machine: `turn-udp`, `turn-tcp`, `turn-tls`
+   (real allocations), `ntfy-health` (verified against the local
+   authority), `firewall` and both services must be green, and the phone
+   account is still listed;
+5. a second install with the same answers changes nothing;
+6. a REST secret is added to coturn's database with `turnadmin -s`, then a
+   REST allocation and one with the check account are tried: the result is
+   reported as `melange-ok` or `melange-refuse`, as information, never as a
+   failure;
+7. the uninstall, data included: no coturn unit, no `/etc/erplibre-call`,
+   no ufw `erplibre-call` rule, the adopted `server.yml` restored as it was,
+   ntfy still active with its phone account, and the tool's ports closed
+   from this machine; a second uninstall finds nothing to do.
+
+Arch covers the http path without a firewall: the menu's pacman
+preparation, both services in http, the check (`turn-udp`, `turn-tcp`,
+`ntfy-health`), the uninstall and its ports, then a second uninstall.
+
+```
+./long_test/call_infra.py                  # Debian, then Arch
+./long_test/call_infra.py --distro arch    # one system
+./long_test/call_infra.py --dry-run        # the plan, nothing created
+./long_test/call_infra.py --garder         # keep the VMs
+./long_test/call_infra.py --detruire       # undo the last run
+```
+
+The VM names are fixed: a VM kept by `--garder` makes the next run refuse
+until `--detruire`. Each system's log is a `.log` in the run's
+sub-directory; the secrets the scripts print (ntfy's admin password, the
+check account key, the phone's ntfy token) are masked there. The report
+gives a verdict per system, `OK` or `ECHEC(<first failed step>)`, with each
+step and the check lines.
 
 ## mobile_bench_smoke.py — does the mobile test bench hold, from database to login?
 
