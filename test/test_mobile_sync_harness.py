@@ -11,14 +11,17 @@ serveurs, la clé des gabarits, et la lecture du rapport de Vitest, où zéro
 test est un échec et pas une réussite silencieuse.
 """
 
+import ast
 import hashlib
 import inspect
+import io
 import json
 import os
 import re
 import shlex
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,6 +31,7 @@ RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE / "long_test"))
 
 import mobile_sync  # noqa: E402
+import mobile_sync_cdp as cdp  # noqa: E402
 import mobile_sync_device as appareil  # noqa: E402
 import mobile_sync_ntfy as harness_ntfy  # noqa: E402
 import mobile_sync_odoo as odoo  # noqa: E402
@@ -367,8 +371,8 @@ class TestBasesEtServeurs(unittest.TestCase):
                 odoo.cle_gabarit(v18, executer=executer), avant
             )
 
-    def test_harness_api_7(self):
-        self.assertEqual(odoo.HARNESS_API, 7)
+    def test_harness_api_8(self):
+        self.assertEqual(odoo.HARNESS_API, 8)
 
 
 class TestRapport(unittest.TestCase):
@@ -396,7 +400,7 @@ class TestRapport(unittest.TestCase):
         bilan = mobile_sync.lire_rapport(
             self.rapport(["Odoo 16 — a x", "Odoo 18 — a x"]), [16, 18]
         )
-        self.assertEqual(bilan, (2, 0, {16: 1, 18: 1}))
+        self.assertEqual(bilan, (2, 0, {16: 1, 18: 1}, []))
         self.assertEqual(mobile_sync.verdict(*bilan)[0], mobile_sync.SORTIE_OK)
 
     def test_aucun_test_ou_une_version_vide_echoue(self):
@@ -419,6 +423,149 @@ class TestRapport(unittest.TestCase):
         self.assertEqual(
             mobile_sync.verdict(*bilan)[0], mobile_sync.SORTIE_TESTS
         )
+
+
+class TestBilanDesEchecs(unittest.TestCase):
+    """Le bilan compte les TESTS en échec. Vitest compte aussi en échec
+    chaque bloc et chaque fichier qui contient un test en échec
+    (numFailedTestSuites) : additionnés, un test en échec se lirait
+    « 3 échec(s) ». Un fichier en échec sans test en échec (il ne charge
+    pas, un hook de fichier échoue) est nommé à part, avec son erreur."""
+
+    def rapport(self, fichiers, echecs_suites):
+        """Un rapport de Vitest : fichiers, une liste de (nom, statut,
+        message, [(fullName, statut du test)]) ; numFailedTests compte les
+        tests « failed », numFailedTestSuites vaut echecs_suites."""
+        tests = [t for _, _, _, liste in fichiers for t in liste]
+        donnees = {
+            "numTotalTests": len(tests),
+            "numFailedTests": sum(1 for _, st in tests if st == "failed"),
+            "numFailedTestSuites": echecs_suites,
+            "testResults": [
+                {
+                    "name": nom,
+                    "status": statut,
+                    "message": message,
+                    "assertionResults": [
+                        {"fullName": n, "status": st} for n, st in liste
+                    ],
+                }
+                for nom, statut, message, liste in fichiers
+            ],
+        }
+        fichier = tempfile.NamedTemporaryFile(
+            "w", suffix=".json", delete=False
+        )
+        json.dump(donnees, fichier)
+        fichier.close()
+        self.addCleanup(os.unlink, fichier.name)
+        return fichier.name
+
+    def test_un_test_en_echec_compte_un_echec(self):
+        # Le test, son bloc « Odoo 16 » et son fichier : trois suites
+        chemin = self.rapport(
+            [
+                (
+                    "/x/long_test/mobile_sync/a.test.ts",
+                    "failed",
+                    "",
+                    [("Odoo 16 a x", "failed"), ("Odoo 16 a y", "passed")],
+                )
+            ],
+            echecs_suites=3,
+        )
+        bilan = mobile_sync.lire_rapport(chemin, [16])
+        self.assertEqual(bilan.echecs, 1)
+        self.assertEqual(bilan.suites, [])
+        self.assertEqual(
+            mobile_sync.verdict(*bilan),
+            (mobile_sync.SORTIE_TESTS, "1 échec(s) sur 2 tests"),
+        )
+
+    def test_un_fichier_qui_ne_charge_pas_est_nomme_a_part(self):
+        chemin = self.rapport(
+            [
+                (
+                    "/x/long_test/mobile_sync/a.test.ts",
+                    "passed",
+                    "",
+                    [("Odoo 16 a x", "passed")],
+                ),
+                (
+                    "/x/long_test/mobile_sync/b.test.ts",
+                    "failed",
+                    "Cannot find module './absent'\n    at b.test.ts:3",
+                    [],
+                ),
+            ],
+            echecs_suites=1,
+        )
+        bilan = mobile_sync.lire_rapport(chemin, [16])
+        self.assertEqual(bilan.echecs, 0)
+        self.assertEqual(
+            bilan.suites, ["b.test.ts (Cannot find module './absent')"]
+        )
+        code, raison = mobile_sync.verdict(*bilan)
+        self.assertEqual(code, mobile_sync.SORTIE_TESTS)
+        self.assertEqual(
+            raison,
+            "aucun test en échec sur 1 tests ; fichier(s) en échec hors des"
+            " tests : b.test.ts (Cannot find module './absent')",
+        )
+
+    def test_un_fichier_avec_un_test_en_echec_n_est_pas_nomme_a_part(self):
+        chemin = self.rapport(
+            [
+                (
+                    "/x/a.test.ts",
+                    "failed",
+                    "afterAll a échoué",
+                    [("Odoo 16 a x", "failed")],
+                ),
+                ("/x/b.test.ts", "failed", "SyntaxError: x", []),
+            ],
+            echecs_suites=4,
+        )
+        bilan = mobile_sync.lire_rapport(chemin, [16])
+        self.assertEqual(
+            mobile_sync.verdict(*bilan)[1],
+            "1 échec(s) sur 1 tests ; fichier(s) en échec hors des tests :"
+            " b.test.ts (SyntaxError: x)",
+        )
+
+    def test_rien_n_a_tourne_nomme_le_fichier_qui_ne_charge_pas(self):
+        chemin = self.rapport(
+            [("/x/b.test.ts", "failed", "SyntaxError: x", [])],
+            echecs_suites=1,
+        )
+        self.assertEqual(
+            mobile_sync.verdict(*mobile_sync.lire_rapport(chemin, [16])),
+            (
+                mobile_sync.SORTIE_TESTS,
+                "aucun test n'a tourné ; fichier(s) en échec hors des tests"
+                " : b.test.ts (SyntaxError: x)",
+            ),
+        )
+
+    def test_les_passes_fusionnees_gardent_les_fichiers_en_echec(self):
+        premiere = self.rapport(
+            [("/x/a.test.ts", "failed", "", [("Odoo 16 a x", "failed")])],
+            echecs_suites=3,
+        )
+        seconde = self.rapport(
+            [
+                ("/x/c.serial.test.ts", "failed", "boom", []),
+                (
+                    "/x/d.serial.test.ts",
+                    "passed",
+                    "",
+                    [("Odoo 16 d", "passed")],
+                ),
+            ],
+            echecs_suites=1,
+        )
+        bilan = mobile_sync.lire_rapports([premiere, seconde], [16])
+        self.assertEqual(bilan, (2, 1, {16: 2}, ["c.serial.test.ts (boom)"]))
 
 
 class TestDeuxPasses(unittest.TestCase):
@@ -574,16 +721,19 @@ def faux_adb(
     devices="SERIE\tdevice\n",
     fenetre="isKeyguardShowing=false",
     paquets=("",),
+    installes="",
 ):
-    """Un faux subprocess.run qui répond à adb devices, dumpsys window et
+    """Un faux subprocess.run qui répond à adb devices, dumpsys window,
     dumpsys package (les sorties de paquets l'une après l'autre, la
-    dernière ensuite)."""
+    dernière ensuite) et pm list packages (installes)."""
     restants = list(paquets)
 
     def executer(commande, **_):
         sortie = ""
         if commande[:2] == ["adb", "devices"]:
             sortie = "List of devices attached\n" + devices
+        elif commande[2:4] == ["pm", "list"]:
+            sortie = installes
         elif "dumpsys" in commande and "package" in commande:
             sortie = restants.pop(0) if len(restants) > 1 else restants[0]
         elif "dumpsys" in commande:
@@ -612,6 +762,66 @@ def dumpsys_paquet(maj="2026-01-02 03:04:05", autre=None):
     return "\n".join(lignes) + "\n"
 
 
+class TestCdp(unittest.TestCase):
+    """Une page qui ne répond plus dans le délai du WebView est un
+    TimeoutError : lancer le compte comme l'échec d'un scénario et joue
+    les suivants, au lieu d'arrêter toute la course."""
+
+    def page_muette(self):
+        page = cdp.Cdp.__new__(cdp.Cdp)
+        page.suivant = 0
+        page.delai = 120
+        page.ws = mock.Mock()
+        page.ws.recv.side_effect = cdp.websocket.WebSocketTimeoutException(
+            "Connection timed out"
+        )
+        return page
+
+    def test_une_page_muette_est_un_timeouterror(self):
+        with self.assertRaises(TimeoutError) as attrape:
+            self.page_muette().evaluer("window.__erplibreTest.attendre()")
+        self.assertIn("Runtime.evaluate", str(attrape.exception))
+        self.assertIn("120 s", str(attrape.exception))
+
+    def test_lancer_compte_la_page_muette_et_joue_la_suite(self):
+        joues = []
+        page = self.page_muette()
+
+        def muet(ctx):
+            joues.append("muet")
+            page.evaluer("window.__erplibreTest.attendre()")
+
+        def suivant(ctx):
+            joues.append("suivant")
+
+        repertoire = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(repertoire))
+        faux = mock.MagicMock(remises_manquees=[])
+        cible = {
+            "version": "18",
+            "url": "http://odoo.exemple.test:8069",
+            "admin": {"login": "admin", "password": "admin"},
+            "database": "base",
+        }
+        with mock.patch.object(
+            appareil, "Appareil", return_value=faux
+        ), mock.patch.object(appareil, "Odoo"), mock.patch.object(
+            appareil, "construire_apk", return_value="app.apk"
+        ), mock.patch.object(
+            appareil, "maj_app_perso", return_value="2026-01-02 03:04:05"
+        ), mock.patch.object(
+            appareil,
+            "scenarios_de",
+            return_value=[("muet", muet), ("suivant", suivant)],
+        ):
+            total, echecs = appareil.lancer(
+                [cible], repertoire, journal=lambda ligne: None
+            )
+        self.assertEqual(joues, ["muet", "suivant"])
+        self.assertEqual((total, echecs), (2, 1))
+        faux.rendre.assert_called_once_with()
+
+
 class TestAppareil(unittest.TestCase):
     """Le téléphone d'abord : absent, verrouillé, non autorisé ou ambigu,
     la commande s'arrête en disant quoi faire, sans rien installer."""
@@ -623,11 +833,14 @@ class TestAppareil(unittest.TestCase):
         (self.mobile / "android" / "gradlew").write_text("")
         self.adb_present = lambda nom: "/usr/bin/adb"
 
-    def verifier(self, executer, which=None):
+    def verifier(self, executer, which=None, batterie_reelle=False):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("ANDROID_SERIAL", None)
             return appareil.verifier_appareil(
-                self.mobile, executer, which or self.adb_present
+                self.mobile,
+                executer,
+                which or self.adb_present,
+                batterie_reelle=batterie_reelle,
             )
 
     def test_pret(self):
@@ -662,6 +875,35 @@ class TestAppareil(unittest.TestCase):
                     faux_adb(devices="A\tdevice\nB\tdevice\n")
                 )
             )
+        )
+
+    def test_batterie_reelle_exige_un_telephone_sans_l_app_perso(self):
+        perso = faux_adb(
+            installes=f"package:{appareil.APP_PERSO}\n"
+            f"package:{appareil.PAQUET}\n"
+        )
+        self.assertEqual(self.verifier(perso), [])
+        problemes = self.verifier(perso, batterie_reelle=True)
+        self.assertTrue(any(appareil.APP_PERSO in p for p in problemes))
+        vide = faux_adb(installes=f"package:{appareil.PAQUET}\n")
+        self.assertEqual(self.verifier(vide, batterie_reelle=True), [])
+
+    def test_batterie_reelle_refuse_quand_les_paquets_sont_illisibles(self):
+        base = faux_adb(installes=f"package:{appareil.PAQUET}\n")
+
+        def executer(commande, **k):
+            if commande[2:4] == ["pm", "list"]:
+                return SimpleNamespace(stdout="", stderr="échec", returncode=1)
+            return base(commande, **k)
+
+        self.assertEqual(self.verifier(executer), [])
+        problemes = self.verifier(executer, batterie_reelle=True)
+        self.assertTrue(
+            any(
+                "--batterie-reelle" in p and appareil.APP_PERSO in p
+                for p in problemes
+            ),
+            problemes,
         )
 
     def test_gradlew_absent(self):
@@ -1445,12 +1687,80 @@ class TestPorteDeTest(unittest.TestCase):
 
         with self.assertRaises(RuntimeError) as echec:
             appareil.adb(
-                "shell", "am", "broadcast", "--es", "text", "motsinventes",
+                "shell",
+                "am",
+                "broadcast",
+                "--es",
+                "text",
+                "motsinventes",
                 executer=executer,
             )
         self.assertIn("failed", str(echec.exception))
         self.assertIn("broadcast", str(echec.exception))
         self.assertNotIn("motsinventes", str(echec.exception))
+
+    def test_l_alimentation_passe_par_la_porte_sans_tag(self):
+        executer, commandes = faux_telephone()
+        appareil.puissance_de_test(executer, pct=12, plugged=False)
+        appareil.puissance_de_test(executer, saver=True, plugged=False, pct=80)
+        appareil.puissance_de_test(executer, clear=True)
+        self.assertEqual(
+            [p[4:] for p in portes(commandes)],
+            [
+                [
+                    "-n",
+                    appareil.PORTE,
+                    "-a",
+                    appareil.PORTE_ACTION,
+                    "--es",
+                    "kind",
+                    "power",
+                    "--ei",
+                    "pct",
+                    "12",
+                    "--ez",
+                    "plugged",
+                    "false",
+                ],
+                [
+                    "-n",
+                    appareil.PORTE,
+                    "-a",
+                    appareil.PORTE_ACTION,
+                    "--es",
+                    "kind",
+                    "power",
+                    "--ez",
+                    "saver",
+                    "true",
+                    "--ez",
+                    "plugged",
+                    "false",
+                    "--ei",
+                    "pct",
+                    "80",
+                ],
+                [
+                    "-n",
+                    appareil.PORTE,
+                    "-a",
+                    appareil.PORTE_ACTION,
+                    "--es",
+                    "kind",
+                    "power",
+                    "--ez",
+                    "clear",
+                    "true",
+                ],
+            ],
+        )
+        self.assertEqual(touchers_volet(commandes), [])
+
+    def test_une_alimentation_refusee_par_la_porte_echoue(self):
+        executer, _ = faux_telephone(porte='data="refused"')
+        with self.assertRaises(RuntimeError) as echec:
+            appareil.puissance_de_test(executer, pct=101)
+        self.assertIn("refused", str(echec.exception))
 
     def test_toucher_volet_garde_les_vrais_touchers(self):
         executer, commandes = faux_telephone()
@@ -1463,12 +1773,14 @@ class TestPorteDeTest(unittest.TestCase):
         )
 
     def test_les_scenarios_n_atteignent_le_volet_que_par_le_mode(self):
-        # Les deux scénarios des notifications passent par agir, repondre
-        # et ouvrir_notification, qui choisissent la porte ou le doigt : ils
-        # ne touchent ni ne tapent rien d'eux-mêmes
+        # Les scénarios des notifications passent par agir, repondre et
+        # ouvrir_notification, qui choisissent la porte ou le doigt : ils ne
+        # touchent ni ne tapent rien d'eux-mêmes
         for scenario in (
             appareil.scenario_notifications,
             appareil.scenario_actions_notifications,
+            appareil.scenario_preferences_notifications,
+            appareil.etape_batterie_reelle,
         ):
             source = inspect.getsource(scenario)
             for interdit in (
@@ -1521,6 +1833,650 @@ class TestPorteDeTest(unittest.TestCase):
             mobile_sync.parser()
             .parse_args(["--appareil", "--toucher-volet"])
             .toucher_volet
+        )
+
+
+def appels_vers(noeud, nom):
+    """Les appels à la fonction nom sous le nœud ast, et la chaîne de
+    leurs ancêtres (du plus proche au plus lointain)."""
+    trouves = []
+
+    def visiter(n, ancetres):
+        if (
+            isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Name)
+            and n.func.id == nom
+        ):
+            trouves.append(ancetres)
+        for enfant in ast.iter_child_nodes(n):
+            visiter(enfant, [n] + ancetres)
+
+    visiter(noeud, [])
+    return trouves
+
+
+def sous_l_option(ancetres):
+    """Vrai quand un des ancêtres est un « if ctx.batterie_reelle: »."""
+    return any(
+        isinstance(a, ast.If) and ast.unparse(a.test) == "ctx.batterie_reelle"
+        for a in ancetres
+    )
+
+
+# Des numéros de série inventés : le téléphone branché, puis un autre
+SERIE = "SERIE-ESSAI-A"
+AUTRE_SERIE = "SERIE-ESSAI-B"
+
+
+def faux_telephone_batterie(
+    low_power="0",
+    ecran="30000",
+    paquets="",
+    echouent=(),
+    serie=SERIE,
+    branches=(SERIE,),
+):
+    """Un faux subprocess.run qui note chaque commande adb : settings get
+    rend low_power (global low_power) ou ecran (system
+    screen_off_timeout), pm list packages rend paquets, get-serialno rend
+    serie, devices liste branches prêts ; une commande dont le texte
+    contient un des morceaux de echouent rend le code 1."""
+    commandes = []
+
+    def executer(commande, **_):
+        commandes.append(commande[1:])
+        if any(morceau in " ".join(commande) for morceau in echouent):
+            return SimpleNamespace(stdout="", stderr="échec", returncode=1)
+        sortie = ""
+        if commande[1:] == ["get-serialno"]:
+            sortie = serie + "\n"
+        elif commande[1:] == ["devices"]:
+            sortie = "List of devices attached\n" + "".join(
+                f"{b}\tdevice\n" for b in branches
+            )
+        elif commande[2:5] == ["settings", "get", "global"]:
+            sortie = low_power + "\n"
+        elif commande[2:5] == ["settings", "get", "system"]:
+            sortie = ecran + "\n"
+        elif commande[2:4] == ["pm", "list"]:
+            sortie = paquets
+        return SimpleNamespace(stdout=sortie, stderr="", returncode=0)
+
+    return executer, commandes
+
+
+def touche_batterie(commande):
+    """Vrai quand la commande adb change ou lit l'état de la batterie ou
+    de l'alimentation du téléphone entier."""
+    texte = " ".join(commande)
+    return any(
+        mot in texte for mot in ("dumpsys battery", "cmd power", "low_power")
+    )
+
+
+class TestBatterieReelle(unittest.TestCase):
+    """La batterie et l'alimentation du téléphone entier ne changent que
+    sous --batterie-reelle, sur un téléphone de test vide : l'option refuse
+    un téléphone qui porte l'app de l'utilisateur, et rendre() remet l'état
+    noté, dans l'ordre (mode d'économie et low_power, batterie, délai de
+    l'écran). Par défaut, la porte de test simule seule l'alimentation."""
+
+    def setUp(self):
+        dossier = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(dossier))
+        self.notee = dossier / "batterie_notee.json"
+        relais = mock.patch.object(appareil, "BATTERIE_NOTEE", self.notee)
+        relais.start()
+        self.addCleanup(relais.stop)
+
+    def test_le_scenario_ne_touche_la_batterie_que_sous_l_option(self):
+        source = inspect.getsource(appareil.scenario_preferences_notifications)
+        for interdit in (
+            "dumpsys battery",
+            '"battery"',
+            "cmd power",
+            '"set-mode"',
+            "low_power",
+        ):
+            self.assertNotIn(interdit, source)
+        arbre = ast.parse(textwrap.dedent(source))
+        appels = appels_vers(arbre, "etape_batterie_reelle")
+        self.assertTrue(appels)
+        for ancetres in appels:
+            self.assertTrue(sous_l_option(ancetres))
+
+    def test_l_etape_reelle_note_avant_de_toucher_et_rend_a_la_fin(self):
+        source = textwrap.dedent(
+            inspect.getsource(appareil.etape_batterie_reelle)
+        )
+        self.assertLess(
+            source.index("noter_batterie()"), source.index("battery")
+        )
+        arbre = ast.parse(source)
+        (essai,) = [n for n in ast.walk(arbre) if isinstance(n, ast.Try)]
+        self.assertIn(
+            "rendre_batterie()",
+            "".join(ast.unparse(n) for n in essai.finalbody),
+        )
+
+    def test_batterie_reelle_refuse_un_telephone_portant_l_app_perso(self):
+        executer, commandes = faux_telephone_batterie(
+            paquets=f"package:{appareil.APP_PERSO}\n"
+            f"package:{appareil.PAQUET}\n"
+        )
+        with mock.patch.object(appareil, "construire_apk") as construire:
+            with self.assertRaises(RuntimeError) as refus:
+                appareil.lancer(
+                    [], "/x", executer=executer, batterie_reelle=True
+                )
+        self.assertIn(appareil.APP_PERSO, str(refus.exception))
+        construire.assert_not_called()
+        self.assertEqual(
+            commandes,
+            [["shell", "pm", "list", "packages", appareil.APP_PERSO]],
+        )
+
+    def test_batterie_reelle_accepte_un_telephone_de_test_vide(self):
+        executer, _ = faux_telephone_batterie(
+            paquets=f"package:{appareil.PAQUET}\n"
+        )
+        with mock.patch.object(appareil, "SCENARIOS", ()), mock.patch.object(
+            appareil, "construire_apk", return_value=Path("x.apk")
+        ) as construire, mock.patch.object(appareil, "Appareil"):
+            appareil.lancer(
+                [],
+                "/x",
+                executer=executer,
+                journal=lambda _: 0,
+                batterie_reelle=True,
+            )
+        construire.assert_called_once()
+
+    def test_sans_l_option_rien_ne_lit_les_paquets(self):
+        executer, commandes = faux_telephone_batterie(
+            paquets=f"package:{appareil.APP_PERSO}\n"
+        )
+        with mock.patch.object(appareil, "SCENARIOS", ()), mock.patch.object(
+            appareil, "construire_apk", return_value=Path("x.apk")
+        ), mock.patch.object(appareil, "Appareil"):
+            appareil.lancer([], "/x", executer=executer, journal=lambda _: 0)
+        self.assertNotIn(
+            ["shell", "pm", "list", "packages", appareil.APP_PERSO],
+            commandes,
+        )
+
+    def test_rendre_remet_batterie_et_alimentation_apres_batterie_reelle(
+        self,
+    ):
+        executer, commandes = faux_telephone_batterie(
+            low_power="1", ecran="45000"
+        )
+        telephone = appareil.Appareil([8018], executer)
+        telephone.noter_batterie()
+        self.assertEqual(
+            commandes[-1],
+            [
+                "shell",
+                "settings",
+                "put",
+                "system",
+                "screen_off_timeout",
+                str(appareil.ECRAN_BATTERIE_REELLE),
+            ],
+        )
+        debut = len(commandes)
+        telephone.rendre()
+        remise = [c for c in commandes[debut:] if touche_batterie(c)] + [
+            c for c in commandes[debut:] if "screen_off_timeout" in c
+        ]
+        self.assertEqual(
+            remise,
+            [
+                ["shell", "cmd", "power", "set-mode", "1"],
+                ["shell", "settings", "put", "global", "low_power", "1"],
+                ["shell", "dumpsys", "battery", "reset"],
+                [
+                    "shell",
+                    "settings",
+                    "put",
+                    "system",
+                    "screen_off_timeout",
+                    "45000",
+                ],
+            ],
+        )
+        ordre = [commandes.index(c) for c in remise]
+        self.assertEqual(ordre, sorted(ordre))
+        # Une seconde remise ne rejoue rien : l'état noté est rendu
+        debut = len(commandes)
+        telephone.rendre()
+        self.assertFalse(any(touche_batterie(c) for c in commandes[debut:]))
+
+    def test_une_valeur_absente_est_rendue_absente(self):
+        executer, commandes = faux_telephone_batterie(
+            low_power="null", ecran="null"
+        )
+        telephone = appareil.Appareil([8018], executer)
+        telephone.noter_batterie()
+        telephone.rendre()
+        self.assertIn(["shell", "cmd", "power", "set-mode", "0"], commandes)
+        self.assertIn(
+            ["shell", "settings", "delete", "global", "low_power"], commandes
+        )
+        self.assertIn(
+            ["shell", "settings", "delete", "system", "screen_off_timeout"],
+            commandes,
+        )
+
+    def test_le_releve_est_ecrit_avant_de_toucher_au_telephone(self):
+        executer, commandes = faux_telephone_batterie(
+            low_power="1", ecran="45000"
+        )
+        vus = []
+
+        def temoin(commande, **k):
+            if "put" in commande:
+                vus.append(self.notee.exists())
+            return executer(commande, **k)
+
+        appareil.Appareil([8018], temoin).noter_batterie()
+        self.assertEqual(vus, [True])
+        self.assertEqual(
+            json.loads(self.notee.read_text()),
+            {SERIE: {"low_power": "1", "screen_off_timeout": "45000"}},
+        )
+
+    def test_le_releve_garde_ceux_des_autres_telephones(self):
+        """Le relevé est rangé sous le numéro de série du téléphone : celui
+        d'un autre téléphone, laissé par une course tuée, reste intact,
+        et la remise complète n'efface que la clé de ce téléphone."""
+        autre = {"low_power": "1", "screen_off_timeout": "60000"}
+        self.notee.write_text(json.dumps({AUTRE_SERIE: autre}))
+        executer, _ = faux_telephone_batterie(low_power="0", ecran="45000")
+        telephone = appareil.Appareil([8018], executer)
+        telephone.noter_batterie()
+        self.assertEqual(
+            json.loads(self.notee.read_text()),
+            {
+                AUTRE_SERIE: autre,
+                SERIE: {"low_power": "0", "screen_off_timeout": "45000"},
+            },
+        )
+        telephone.rendre()
+        self.assertEqual(
+            json.loads(self.notee.read_text()), {AUTRE_SERIE: autre}
+        )
+
+    def test_noter_refuse_un_numero_de_serie_illisible(self):
+        """Sans numéro de série, le relevé ne saurait à quel téléphone il
+        appartient : rien n'est écrit ni touché."""
+        for illisible in ("", "unknown"):
+            executer, commandes = faux_telephone_batterie(serie=illisible)
+            with self.assertRaises(RuntimeError) as refus:
+                appareil.Appareil([8018], executer).noter_batterie()
+            self.assertIn("get-serialno", str(refus.exception))
+            self.assertFalse(any("put" in c for c in commandes))
+            self.assertFalse(self.notee.exists())
+
+    def test_preparer_rend_seulement_le_releve_du_telephone_branche(self):
+        autre = {"low_power": "1", "screen_off_timeout": "60000"}
+        self.notee.write_text(
+            json.dumps(
+                {
+                    AUTRE_SERIE: autre,
+                    SERIE: {"low_power": "0", "screen_off_timeout": "45000"},
+                }
+            )
+        )
+        executer, commandes = faux_telephone_batterie()
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as sortie:
+            appareil.Appareil([8018], executer, batterie_reelle=True).preparer(
+                Path("x.apk")
+            )
+        avant = commandes[: commandes.index(["install", "-r", "x.apk"])]
+        self.assertIn(
+            ["shell", "settings", "put", "global", "low_power", "0"], avant
+        )
+        self.assertIn(
+            [
+                "shell",
+                "settings",
+                "put",
+                "system",
+                "screen_off_timeout",
+                "45000",
+            ],
+            avant,
+        )
+        self.assertNotIn(["shell", "cmd", "power", "set-mode", "1"], avant)
+        self.assertEqual(
+            json.loads(self.notee.read_text()), {AUTRE_SERIE: autre}
+        )
+        self.assertIn(AUTRE_SERIE, sortie.getvalue())
+
+    def test_preparer_laisse_le_releve_d_un_autre_telephone(self):
+        contenu = json.dumps(
+            {AUTRE_SERIE: {"low_power": "1", "screen_off_timeout": "60000"}}
+        )
+        self.notee.write_text(contenu)
+        executer, commandes = faux_telephone_batterie()
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as sortie:
+            appareil.Appareil([8018], executer, batterie_reelle=True).preparer(
+                Path("x.apk")
+            )
+        self.assertFalse(any(touche_batterie(c) for c in commandes))
+        self.assertEqual(self.notee.read_text(), contenu)
+        self.assertIn(AUTRE_SERIE, sortie.getvalue())
+
+    def test_un_releve_sans_numero_est_rendu_au_seul_telephone_branche(self):
+        """Un relevé écrit avant le classement par numéro de série
+        (low_power et screen_off_timeout à la racine) n'est rendu que
+        quand un seul téléphone est branché, et une ligne le dit."""
+        self.notee.write_text(
+            json.dumps({"low_power": "1", "screen_off_timeout": "45000"})
+        )
+        executer, commandes = faux_telephone_batterie()
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as sortie:
+            appareil.Appareil([8018], executer, batterie_reelle=True).preparer(
+                Path("x.apk")
+            )
+        self.assertIn(["shell", "cmd", "power", "set-mode", "1"], commandes)
+        self.assertFalse(self.notee.exists())
+        self.assertIn("sans numéro de série", sortie.getvalue())
+        self.assertIn(SERIE, sortie.getvalue())
+
+    def test_un_releve_sans_numero_reste_quand_plusieurs_sont_branches(self):
+        """Plusieurs téléphones branchés : rien ne dit à lequel appartient
+        un relevé sans numéro de série. Il n'est pas rendu, une ligne le
+        nomme, et le relevé de la course le garde sous une clé à part."""
+        ancien = {"low_power": "1", "screen_off_timeout": "45000"}
+        self.notee.write_text(json.dumps(ancien))
+        executer, commandes = faux_telephone_batterie(
+            branches=(SERIE, AUTRE_SERIE)
+        )
+        telephone = appareil.Appareil([8018], executer, batterie_reelle=True)
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as sortie:
+            telephone.preparer(Path("x.apk"))
+        self.assertFalse(any(touche_batterie(c) for c in commandes))
+        self.assertEqual(json.loads(self.notee.read_text()), ancien)
+        self.assertIn("sans numéro de série", sortie.getvalue())
+        self.assertIn(str(self.notee), sortie.getvalue())
+        telephone.noter_batterie()
+        releves = json.loads(self.notee.read_text())
+        self.assertEqual(releves[appareil.SERIE_INCONNUE], ancien)
+        self.assertIn(SERIE, releves)
+        telephone.rendre()
+        self.assertEqual(
+            json.loads(self.notee.read_text()),
+            {appareil.SERIE_INCONNUE: ancien},
+        )
+
+    def test_un_releve_sans_numero_est_nomme_a_cote_du_releve_du_telephone(
+        self,
+    ):
+        """Le téléphone branché seul a son propre relevé : celui-ci est
+        rendu, et le relevé sans numéro de série, qui peut appartenir à un
+        autre téléphone, n'est pas rendu mais nommé par une ligne ⚠."""
+        ancien = {"low_power": "1", "screen_off_timeout": "45000"}
+        self.notee.write_text(
+            json.dumps(
+                {
+                    appareil.SERIE_INCONNUE: ancien,
+                    SERIE: {"low_power": "0", "screen_off_timeout": "60000"},
+                }
+            )
+        )
+        executer, commandes = faux_telephone_batterie()
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as sortie:
+            appareil.Appareil([8018], executer, batterie_reelle=True).preparer(
+                Path("x.apk")
+            )
+        self.assertIn(["shell", "cmd", "power", "set-mode", "0"], commandes)
+        self.assertNotIn(["shell", "cmd", "power", "set-mode", "1"], commandes)
+        self.assertEqual(
+            json.loads(self.notee.read_text()),
+            {appareil.SERIE_INCONNUE: ancien},
+        )
+        self.assertIn("⚠", sortie.getvalue())
+        self.assertIn("sans numéro de série", sortie.getvalue())
+        self.assertIn(str(self.notee), sortie.getvalue())
+
+    def test_une_remise_echouee_garde_la_cle_du_telephone(self):
+        self.notee.write_text(
+            json.dumps(
+                {SERIE: {"low_power": "0", "screen_off_timeout": "45000"}}
+            )
+        )
+        executer, _ = faux_telephone_batterie(echouent=("battery reset",))
+        with self.assertRaises(RuntimeError):
+            appareil.Appareil([8018], executer, batterie_reelle=True).preparer(
+                Path("x.apk")
+            )
+        self.assertIn(SERIE, json.loads(self.notee.read_text()))
+
+    def test_une_remise_complete_efface_le_releve(self):
+        executer, _ = faux_telephone_batterie()
+        telephone = appareil.Appareil([8018], executer)
+        telephone.noter_batterie()
+        telephone.rendre()
+        self.assertFalse(self.notee.exists())
+        self.assertEqual(telephone.remises_manquees, [])
+
+    def test_une_remise_echouee_est_nommee_et_le_releve_garde(self):
+        executer, commandes = faux_telephone_batterie(
+            echouent=("battery reset",)
+        )
+        telephone = appareil.Appareil([8018], executer)
+        telephone.noter_batterie()
+        debut = len(commandes)
+        telephone.rendre()
+        # Les remises suivantes jouent quand même
+        self.assertIn(
+            [
+                "shell",
+                "settings",
+                "put",
+                "system",
+                "screen_off_timeout",
+                "30000",
+            ],
+            commandes[debut:],
+        )
+        self.assertEqual(
+            telephone.remises_manquees,
+            ["adb shell dumpsys battery reset (code 1)"],
+        )
+        self.assertTrue(self.notee.exists())
+
+    def test_lancer_compte_une_remise_incomplete_comme_un_echec(self):
+        journal = []
+        executer, _ = faux_telephone_batterie()
+        with mock.patch.object(appareil, "SCENARIOS", ()), mock.patch.object(
+            appareil, "construire_apk", return_value=Path("x.apk")
+        ), mock.patch.object(
+            appareil, "Appareil"
+        ) as classe, mock.patch.object(
+            appareil, "maj_app_perso", return_value=None
+        ):
+            classe.return_value.remises_manquees = [
+                "adb shell dumpsys battery reset (code 1)",
+                "adb shell settings delete global low_power (code 1)",
+            ]
+            bilan = appareil.lancer(
+                [], "/x", executer=executer, journal=journal.append
+            )
+        self.assertEqual(bilan, (0, 1))
+        manquees = [l for l in journal if "remise incomplète" in l]
+        self.assertEqual(len(manquees), 2)
+        self.assertIn("adb shell dumpsys battery reset", manquees[0])
+
+    def test_lancer_passe_l_option_a_l_appareil(self):
+        executer, _ = faux_telephone_batterie(
+            paquets=f"package:{appareil.PAQUET}\n"
+        )
+        for option in (False, True):
+            with mock.patch.object(
+                appareil, "SCENARIOS", ()
+            ), mock.patch.object(
+                appareil, "construire_apk", return_value=Path("x.apk")
+            ), mock.patch.object(
+                appareil, "Appareil"
+            ) as classe:
+                appareil.lancer(
+                    [],
+                    "/x",
+                    executer=executer,
+                    journal=lambda _: 0,
+                    batterie_reelle=option,
+                )
+            self.assertEqual(
+                classe.call_args.kwargs.get("batterie_reelle"), option
+            )
+
+    def test_preparer_rend_d_abord_le_releve_d_une_course_tuee(self):
+        self.notee.write_text(
+            json.dumps({"low_power": "0", "screen_off_timeout": "45000"})
+        )
+        executer, commandes = faux_telephone_batterie()
+        appareil.Appareil([8018], executer, batterie_reelle=True).preparer(
+            Path("x.apk")
+        )
+        installe = commandes.index(["install", "-r", "x.apk"])
+        avant = commandes[:installe]
+        self.assertEqual(
+            [c for c in avant if touche_batterie(c)],
+            [
+                ["shell", "cmd", "power", "set-mode", "0"],
+                ["shell", "settings", "put", "global", "low_power", "0"],
+                ["shell", "dumpsys", "battery", "reset"],
+            ],
+        )
+        self.assertIn(
+            [
+                "shell",
+                "settings",
+                "put",
+                "system",
+                "screen_off_timeout",
+                "45000",
+            ],
+            avant,
+        )
+        self.assertFalse(self.notee.exists())
+
+    def test_preparer_sans_l_option_laisse_le_releve(self):
+        self.notee.write_text(
+            json.dumps({"low_power": "0", "screen_off_timeout": "45000"})
+        )
+        executer, commandes = faux_telephone_batterie()
+        with mock.patch("sys.stdout", new_callable=io.StringIO):
+            appareil.Appareil([8018], executer).preparer(Path("x.apk"))
+        self.assertFalse(any(touche_batterie(c) for c in commandes))
+        self.assertTrue(self.notee.exists())
+
+    def test_preparer_sans_l_option_nomme_le_releve_laisse(self):
+        """Une course par défaut ne rend pas le relevé d'une course
+        --batterie-reelle tuée, mais le nomme : sans cette ligne, le
+        téléphone garde sans le dire l'état de batterie de cette course."""
+        self.notee.write_text(
+            json.dumps({"low_power": "0", "screen_off_timeout": "45000"})
+        )
+        executer, _ = faux_telephone_batterie()
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as sortie:
+            appareil.Appareil([8018], executer).preparer(Path("x.apk"))
+        self.assertIn(str(self.notee), sortie.getvalue())
+        self.assertIn("--batterie-reelle", sortie.getvalue())
+
+    def test_preparer_sans_releve_n_affiche_rien(self):
+        executer, _ = faux_telephone_batterie()
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as sortie:
+            appareil.Appareil([8018], executer).preparer(Path("x.apk"))
+        self.assertEqual(sortie.getvalue(), "")
+
+    def test_preparer_s_arrete_quand_le_releve_ne_se_rend_pas(self):
+        self.notee.write_text(
+            json.dumps({"low_power": "0", "screen_off_timeout": "45000"})
+        )
+        executer, commandes = faux_telephone_batterie(
+            echouent=("battery reset",)
+        )
+        with self.assertRaises(RuntimeError) as refus:
+            appareil.Appareil([8018], executer, batterie_reelle=True).preparer(
+                Path("x.apk")
+            )
+        self.assertIn("dumpsys battery reset", str(refus.exception))
+        self.assertNotIn(["install", "-r", "x.apk"], commandes)
+        self.assertTrue(self.notee.exists())
+
+    def test_preparer_s_arrete_sur_un_releve_illisible(self):
+        self.notee.write_text("{pas du json")
+        executer, commandes = faux_telephone_batterie()
+        with self.assertRaises(RuntimeError) as refus:
+            appareil.Appareil([8018], executer, batterie_reelle=True).preparer(
+                Path("x.apk")
+            )
+        self.assertIn(str(self.notee), str(refus.exception))
+        self.assertIn(["shell", "dumpsys", "battery", "reset"], commandes)
+        self.assertNotIn(["install", "-r", "x.apk"], commandes)
+
+    def test_l_etape_reelle_attend_le_service_rendu_par_la_tache(self):
+        source = textwrap.dedent(
+            inspect.getsource(appareil.etape_batterie_reelle)
+        )
+        apres = source[source.index("rendre_batterie()") :]
+        self.assertLess(
+            apres.index("attendre_niveau(ctx, 1, None"),
+            apres.index("service_vivant(executer)"),
+        )
+        self.assertLess(
+            apres.index("service_vivant(executer)"),
+            apres.index("not tache_en_attente("),
+        )
+
+    def test_rendre_sans_batterie_reelle_ne_touche_pas_la_batterie(self):
+        executer, commandes = faux_telephone_batterie()
+        appareil.Appareil([8018], executer).rendre()
+        self.assertFalse(any(touche_batterie(c) for c in commandes))
+        self.assertFalse(any("screen_off_timeout" in c for c in commandes))
+
+    def test_l_option_suit_jusqu_au_scenario(self):
+        vus = []
+        cibles = [
+            {
+                "version": 18,
+                "url": "http://127.0.0.1:8018",
+                "database": "base_18",
+                "admin": {"login": "admin", "password": "admin"},
+            }
+        ]
+        executer, _ = faux_telephone_batterie()
+        for option in (False, True):
+            with mock.patch.object(
+                appareil,
+                "SCENARIOS",
+                (("n", lambda ctx: vus.append(ctx.batterie_reelle), (18,)),),
+            ), mock.patch.object(
+                appareil, "construire_apk", return_value=Path("x.apk")
+            ), mock.patch.object(
+                appareil, "Appareil"
+            ), mock.patch.object(
+                appareil, "Odoo"
+            ):
+                appareil.lancer(
+                    cibles,
+                    "/x",
+                    executer=executer,
+                    journal=lambda _: 0,
+                    batterie_reelle=option,
+                )
+        self.assertEqual(vus, [False, True])
+        self.assertFalse(
+            mobile_sync.parser().parse_args(["--appareil"]).batterie_reelle
+        )
+        self.assertTrue(
+            mobile_sync.parser()
+            .parse_args(["--appareil", "--batterie-reelle"])
+            .batterie_reelle
         )
 
 
@@ -1584,6 +2540,60 @@ class TestMortEspacee(unittest.TestCase):
         self.assertEqual(attentes, [])
 
 
+JOBSCHEDULER_TOUS = """Registered 3 jobs:
+  JOB #u0a888/4825: 1a2b3c ca.exemple.autre/.Tache
+  JOB #u0a777/4822: 4d5e6f ca.erplibre.home.synctest/.Tache
+  JOB #u0a888/4823: 7a8b9c ca.exemple.autre/.Autre
+  Job history:
+       -1m2s START: #u0a777/4825 ca.erplibre.home.synctest/.Tache
+       -1m1s  STOP: #u0a777/4825 ca.erplibre.home.synctest/.Tache
+         -50s START-P: #u0a777/4825 ca.erplibre.home.synctest/.Tache
+         -40s START: #u0a888/4825 ca.exemple.autre/.Tache
+"""
+
+
+def faux_jobscheduler(sortie=JOBSCHEDULER_TOUS, uid="10777"):
+    """Un faux subprocess.run : pm list packages -U rend le uid de l'app
+    de test, dumpsys jobscheduler rend sortie (les tâches de tous les
+    paquets, comme sur Android 11 malgré le nom du paquet passé)."""
+
+    def executer(commande, **_):
+        if commande[2:5] == ["pm", "list", "packages"]:
+            sortie_pm = f"package:{appareil.PAQUET} uid:{uid}\n"
+            return SimpleNamespace(stdout=sortie_pm, stderr="", returncode=0)
+        if commande[2:4] == ["dumpsys", "jobscheduler"]:
+            return SimpleNamespace(stdout=sortie, stderr="", returncode=0)
+        return SimpleNamespace(stdout="", stderr="", returncode=0)
+
+    return executer
+
+
+class TestTachesPlanifiees(unittest.TestCase):
+    """dumpsys jobscheduler <paquet> liste les tâches enregistrées de
+    tous les paquets : seules comptent les lignes du uid de l'app de
+    test, lu de pm list packages -U."""
+
+    def test_le_uid_de_dumpsys_vient_de_pm(self):
+        self.assertEqual(
+            appareil.uid_dumpsys(faux_jobscheduler(uid="10777")), "u0a777"
+        )
+
+    def test_un_uid_illisible_arrete(self):
+        with self.assertRaises(RuntimeError):
+            appareil.uid_dumpsys(faux_jobscheduler(uid="x"))
+
+    def test_la_tache_d_un_autre_paquet_n_est_pas_en_attente(self):
+        executer = faux_jobscheduler()
+        self.assertFalse(appareil.tache_en_attente(executer, 4825))
+        self.assertFalse(appareil.tache_en_attente(executer, 4823))
+        self.assertTrue(appareil.tache_en_attente(executer, 4822))
+
+    def test_seuls_les_demarrages_de_l_app_de_test_comptent(self):
+        self.assertEqual(
+            appareil.demarrages_tache(faux_jobscheduler(), 4825), 2
+        )
+
+
 class TestRemiseEnEtat(unittest.TestCase):
     """La remise en état de fin de scénario (la conversation remise en
     son) ne masque jamais l'échec du scénario : il remonte, et l'échec de
@@ -1625,8 +2635,8 @@ class TestScenariosAppareil(unittest.TestCase):
     """Le clavardage ne se joue que sur la 18, seule version que le chat de
     l'app connaît ; les autres versions le sautent sans le compter."""
 
-    def test_api_du_hook_8(self):
-        self.assertEqual(appareil.DEVICE_HOOK_API, 8)
+    def test_api_du_hook_9(self):
+        self.assertEqual(appareil.DEVICE_HOOK_API, 9)
 
     def test_clavardage_sur_la_18_seulement(self):
         for version in (16, 17):
@@ -1650,6 +2660,10 @@ class TestScenariosAppareil(unittest.TestCase):
             (
                 "actions du clavardage, app tuée",
                 appareil.scenario_actions_notifications,
+            ),
+            (
+                "préférences du clavardage, app fermée",
+                appareil.scenario_preferences_notifications,
             ),
         ):
             self.assertIn(scenario, appareil.scenarios_de(18))
@@ -1693,6 +2707,270 @@ class TestScenariosAppareil(unittest.TestCase):
             )
         self.assertEqual((total, echecs), (3, 0))
         self.assertEqual(joues, [("note", 16), ("note", 18), ("chat", 18)])
+
+    def test_le_message_lu_au_navigateur_est_bien_pousse(self):
+        """« Rien d'affiché » ne prouve la retenue que si la poussée du
+        message et celle de sa lecture ont atteint le ntfy : le compte est
+        lu avant le message, et vérifié grandi de deux à la fin de la
+        fenêtre, sans retarder la lecture."""
+        source = inspect.getsource(appareil.scenario_preferences_notifications)
+        cas = source[
+            source.index('ctx.unique("lu-au-navigateur")') : source.index(
+                'ctx.unique("retenu")'
+            )
+        ]
+        compte = cas.index("avant = messages_ntfy(ntfy, sujet)")
+        self.assertLess(compte, cas.index("poster("))
+        self.assertLess(
+            cas.index("while "),
+            cas.index("messages_ntfy(ntfy, sujet) >= avant + 2"),
+        )
+
+    def test_le_navigateur_imite_le_client_corrige_sans_signal_par_message(
+        self,
+    ):
+        """Un signal à l'ouverture et la cadence du correctif, jamais un
+        signal avant chaque message ; puis, le navigateur fermé et aucun
+        signal depuis NAVIGATEUR_FERME s, un message sonne tout de suite
+        sous « Attendre 10 s »."""
+        source = inspect.getsource(appareil.scenario_preferences_notifications)
+        self.assertNotIn("actif()", source)
+        self.assertNotIn("repli", source)
+        self.assertEqual(source.count("/websocket/update_bus_presence"), 1)
+        self.assertIn("NavigateurOuvert(", source)
+        cas = source[source.index("navigateur.fermer") : source.index("# 4.")]
+        self.assertNotIn("chatPushBrowserMode('ring')", cas)
+        self.assertIn("NAVIGATEUR_FERME", cas)
+        self.assertLess(cas.index("time.sleep("), cas.index("poster("))
+        self.assertIn("SONNER_DELAI", cas[cas.index("poster(") :])
+        self.assertLess(
+            source.index("chatPushBrowserMode('wait')"),
+            source.index("NavigateurOuvert("),
+        )
+
+    def test_sonner_tout_de_suite_se_joue_le_navigateur_ouvert(self):
+        """Sans navigateur en ligne, « Attendre 10 s » sonne aussi tout de
+        suite : seul un message posté sous « Sonner tout de suite », le
+        navigateur ouvert, prouve que ce mode ne retient pas. Le mode
+        revient à « Attendre 10 s » avant la fermeture, pour le cas du
+        navigateur fermé."""
+        source = inspect.getsource(appareil.scenario_preferences_notifications)
+        ouvert = source[
+            source.index("NavigateurOuvert(") : source.index(
+                "navigateur.fermer"
+            )
+        ]
+        sonner = ouvert.index("chatPushBrowserMode('ring')")
+        apres = ouvert[sonner:]
+        self.assertLess(apres.index('marque("ring")'), apres.index("poster("))
+        self.assertIn("SONNER_DELAI", apres[apres.index("poster(") :])
+        self.assertIn("chatPushBrowserMode('wait')", apres)
+        self.assertIn('marque("wait")', apres)
+        self.assertEqual(source.count("chatPushBrowserMode('ring')"), 1)
+
+    def test_l_erreur_du_scenario_gagne_sur_celle_du_navigateur(self):
+        """Le navigateur se ferme par remettre_en_etat, avec l'échec du bloc
+        du navigateur ouvert : l'erreur d'un envoi du fil devient une note
+        de cet échec, et ne remonte seule que quand le bloc a réussi."""
+        source = textwrap.dedent(
+            inspect.getsource(appareil.scenario_preferences_notifications)
+        )
+        (essai,) = [
+            n
+            for n in ast.walk(ast.parse(source))
+            if isinstance(n, ast.Try)
+            and "navigateur.fermer"
+            in "".join(ast.unparse(f) for f in n.finalbody)
+        ]
+        (fin,) = essai.finalbody
+        appel = fin.value if isinstance(fin, ast.Expr) else None
+        self.assertIsInstance(appel, ast.Call)
+        self.assertEqual(ast.unparse(appel.func), "remettre_en_etat")
+        self.assertEqual(ast.unparse(appel.args[2]), "navigateur.fermer")
+        (garde,) = essai.handlers
+        self.assertEqual(ast.unparse(garde.type), "BaseException")
+        self.assertIn(
+            f"{ast.unparse(appel.args[0])} = {garde.name}",
+            "".join(ast.unparse(n) for n in garde.body),
+        )
+        self.assertIsInstance(garde.body[-1], ast.Raise)
+
+    def test_les_heures_calmes_hors_fenetre_exigent_l_alerte_de_tous(self):
+        source = inspect.getsource(appareil.scenario_preferences_notifications)
+        self.assertNotIn("!= ALERTE_RESUME", source)
+        self.assertIn("alerte_de_groupe(notif) == ALERTE_TOUTES", source)
+        self.assertEqual(appareil.ALERTE_TOUTES, 0)
+
+    def test_la_tache_de_montee_n_est_pas_planifiee_sur_l_usb(self):
+        source = inspect.getsource(appareil.scenario_preferences_notifications)
+        apres = source[source.index("time.sleep(BOUCLE_FENETRE)") :]
+        self.assertIn(
+            "assert not tache_en_attente(",
+            apres[: apres.index("ctx.ouvrir(")],
+        )
+
+    def test_la_page_n_est_appelee_qu_au_premier_plan(self):
+        """La page du WebView se fige à l'arrière-plan : une évaluation
+        synchrone y tourne encore, mais ni la réponse d'un appel natif ni
+        un minuteur n'y arrivent. Entre accueil (ou au_premier_plan, qui
+        finit à l'accueil) et le premier_plan suivant, le scénario
+        n'attend donc rien de la page : ni ctx.hook, ni ctx.cdp.attendre,
+        ni ctx.ouvrir, ni attendre_niveau ou tache_forcee. Chaque hook qui
+        change un réglage passe ainsi par au_premier_plan."""
+        source = textwrap.dedent(
+            inspect.getsource(appareil.scenario_preferences_notifications)
+        )
+        appels = []
+        ignores = set()
+        for noeud in ast.walk(ast.parse(source)):
+            if isinstance(noeud, ast.Call):
+                appels.append(noeud)
+                if ast.unparse(noeud.func) == "au_premier_plan":
+                    ignores |= {
+                        id(n)
+                        for n in ast.walk(noeud)
+                        if n is not noeud and isinstance(n, ast.Call)
+                    }
+        appels.sort(key=lambda n: (n.lineno, n.col_offset))
+        attendent = {
+            "ctx.hook",
+            "ctx.cdp.attendre",
+            "ctx.ouvrir",
+            "attendre_niveau",
+            "tache_forcee",
+        }
+        arriere = False
+        fautes = []
+        aides = 0
+        for appel in appels:
+            if id(appel) in ignores:
+                continue
+            nom = ast.unparse(appel.func)
+            if nom in ("accueil", "au_premier_plan"):
+                arriere = True
+                aides += nom == "au_premier_plan"
+            elif nom == "premier_plan":
+                arriere = False
+            elif arriere and nom in attendent:
+                fautes.append(f"ligne {appel.lineno} : {ast.unparse(appel)}")
+        self.assertEqual(fautes, [])
+        self.assertGreaterEqual(aides, 1)
+
+    def test_au_premier_plan_appelle_puis_renvoie_a_l_accueil(self):
+        """Le hook, puis l'attente donnée, se jouent l'app au premier plan ;
+        l'app retourne à l'accueil avant que la valeur du hook ne soit
+        rendue."""
+        suite = []
+        ctx = SimpleNamespace(
+            hook=lambda appel: suite.append(("hook", appel)) or "valeur"
+        )
+        with mock.patch.object(
+            appareil, "premier_plan", lambda c: suite.append("premier_plan")
+        ), mock.patch.object(
+            appareil, "accueil", lambda c: suite.append("accueil")
+        ):
+            rendu = appareil.au_premier_plan(
+                ctx, "chatPushLevel(1)", puis=lambda: suite.append("puis")
+            )
+            self.assertEqual(rendu, "valeur")
+            self.assertEqual(
+                suite,
+                [
+                    "premier_plan",
+                    ("hook", "chatPushLevel(1)"),
+                    "puis",
+                    "accueil",
+                ],
+            )
+            suite.clear()
+            appareil.au_premier_plan(ctx, "chatPushStatus()")
+            self.assertEqual(
+                suite,
+                ["premier_plan", ("hook", "chatPushStatus()"), "accueil"],
+            )
+
+
+class TestNavigateurOuvert(unittest.TestCase):
+    """Le navigateur que le scénario des préférences imite envoie ce que le
+    client corrigé par le module envoie : un signal de présence à
+    l'ouverture, puis un à chaque cadence tant qu'il reste ouvert, aucun
+    une fois fermé."""
+
+    def test_un_signal_a_l_ouverture_puis_un_par_cadence(self):
+        signaux = []
+        navigateur = appareil.NavigateurOuvert(
+            lambda: signaux.append(__import__("time").monotonic()),
+            cadence=0.05,
+        )
+        navigateur.ouvrir()
+        self.assertEqual(len(signaux), 1)
+        __import__("time").sleep(0.18)
+        dernier = navigateur.fermer()
+        self.assertGreaterEqual(len(signaux), 3)
+        # L'instant noté suit la fin du dernier envoi
+        self.assertGreaterEqual(dernier, signaux[-1])
+        self.assertLess(dernier - signaux[-1], 0.04)
+        compte = len(signaux)
+        __import__("time").sleep(0.12)
+        self.assertEqual(len(signaux), compte)
+
+    def test_un_signal_refuse_ressort_a_la_fermeture(self):
+        appels = []
+
+        def signaler():
+            appels.append(1)
+            if len(appels) > 1:
+                raise RuntimeError("signal refusé")
+
+        navigateur = appareil.NavigateurOuvert(signaler, cadence=0.02)
+        navigateur.ouvrir()
+        __import__("time").sleep(0.1)
+        with self.assertRaises(RuntimeError):
+            navigateur.fermer()
+        self.assertEqual(len(appels), 2)
+
+    def test_la_cadence_est_celle_du_correctif_du_module(self):
+        self.assertEqual(appareil.PRESENCE_CADENCE, 60)
+        self.assertGreater(appareil.NAVIGATEUR_FERME, 65)
+
+
+class TestLigneMontee(unittest.TestCase):
+    """LIGNE_MONTEE est la ligne que l'écran des options compose pour un
+    niveau 3 monté sous le seuil de 15 % : les gabarits français de l'app
+    (chat.push_effective, chat.push_effective_below) remplis du niveau, du
+    seuil et du point de relâche (seuil plus CLIMB_RELEASE_MARGIN). Sans le
+    dépôt mobile, il n'y a rien à comparer."""
+
+    def test_la_ligne_attendue_est_celle_que_l_app_affiche(self):
+        fr = odoo.MOBILE / "src" / "i18n" / "fr.ts"
+        reglages = (
+            odoo.MOBILE / "src" / "services" / "chat" / "chatSettings.ts"
+        )
+        if not (fr.is_file() and reglages.is_file()):
+            self.skipTest("dépôt mobile absent")
+        texte = fr.read_text(encoding="utf-8")
+
+        def gabarit(cle):
+            trouve = re.search(rf'"{re.escape(cle)}":\s*"([^"]*)"', texte)
+            self.assertIsNotNone(trouve, cle)
+            return trouve.group(1)
+
+        marge = re.search(
+            r"export const CLIMB_RELEASE_MARGIN = (\d+);",
+            reglages.read_text(encoding="utf-8"),
+        )
+        self.assertIsNotNone(marge)
+        pourquoi = (
+            gabarit("chat.push_effective_below")
+            .replace("{pct}", "15")
+            .replace("{release}", str(15 + int(marge.group(1))))
+        )
+        ligne = (
+            gabarit("chat.push_effective")
+            .replace("{level}", "3")
+            .replace("{why}", pourquoi)
+        )
+        self.assertEqual(appareil.LIGNE_MONTEE, ligne)
 
 
 class TestCommandeAppareil(unittest.TestCase):
@@ -1810,6 +3088,44 @@ class TestDetruire(unittest.TestCase):
         supprimer.assert_not_called()
         arreter.assert_not_called()
         effacer.assert_not_called()
+
+    def detruire_dans(self, a_blanc=False):
+        """mobile_sync.detruire(a_blanc) sur un cache
+        temporaire qui porte un APK et le relevé de batterie d'une course
+        --batterie-reelle tuée, sans base : rend le cache, le relevé et la
+        sortie."""
+        cache = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(cache, True))
+        (cache / "apk").mkdir()
+        (cache / "apk" / "synctest_cle.apk").write_text("apk")
+        notee = cache / "batterie_notee.json"
+        notee.write_text(
+            json.dumps(
+                {SERIE: {"low_power": "0", "screen_off_timeout": "45000"}}
+            )
+        )
+        with mock.patch.object(odoo, "CACHE", cache), mock.patch.object(
+            appareil, "BATTERIE_NOTEE", notee
+        ), mock.patch.object(
+            odoo, "bases_existantes", return_value=set()
+        ), mock.patch.object(
+            odoo, "arreter_gardes", return_value=[]
+        ), mock.patch(
+            "sys.stdout", new_callable=io.StringIO
+        ) as sortie:
+            mobile_sync.detruire(a_blanc=a_blanc)
+        return cache, notee, sortie.getvalue()
+
+    def test_le_releve_de_batterie_survit_et_est_nomme(self):
+        cache, notee, sortie = self.detruire_dans()
+        self.assertTrue(notee.exists())
+        self.assertFalse((cache / "apk").exists())
+        self.assertIn(f"gardé : {notee}", sortie)
+
+    def test_a_blanc_nomme_le_releve_garde(self):
+        cache, notee, sortie = self.detruire_dans(a_blanc=True)
+        self.assertTrue((cache / "apk").exists())
+        self.assertIn(f"gardé : {notee}", sortie)
 
 
 class TestNtfy(unittest.TestCase):

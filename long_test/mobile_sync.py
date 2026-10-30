@@ -23,6 +23,7 @@ démarre des serveurs. Le premier passage construit un gabarit par version
   ./long_test/mobile_sync.py --detruire          # supprimer gabarits et cache
   ./long_test/mobile_sync.py --appareil          # aussi sur le téléphone branché
   ./long_test/mobile_sync.py --appareil --toucher-volet  # téléphone de test vide
+  ./long_test/mobile_sync.py --appareil --batterie-reelle  # téléphone de test vide
 
 Codes de sortie : 0 tout passe, 1 des tests échouent, 2 un prérequis
 manque (le message dit lequel et quoi faire), 3 l'infrastructure (base,
@@ -37,6 +38,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -91,6 +93,15 @@ def parser():
         help="téléphone de test vide seulement : les scénarios des"
         " notifications touchent le volet du doigt (par défaut, la porte de"
         " test de l'app agit et rien ne touche le volet)",
+    )
+    parseur.add_argument(
+        "--batterie-reelle",
+        action="store_true",
+        help="téléphone de test vide seulement : le scénario des préférences"
+        " change la batterie et l'alimentation du téléphone entier (dumpsys"
+        " battery, économiseur), rendues à la fin ; refusé quand l'app de"
+        " l'utilisateur est installée (par défaut, la porte de test simule"
+        " l'alimentation)",
     )
     return parseur
 
@@ -160,49 +171,80 @@ def jouer_vitest(
     return verdict(*lire_rapports(rapports, versions))
 
 
+# Le bilan d'un ou plusieurs rapports de Vitest : total des tests, tests en
+# échec, tests par version, et les fichiers en échec qui n'ont aucun test en
+# échec, chacun « nom (première ligne de son erreur) »
+Bilan = namedtuple("Bilan", "total echecs par_version suites")
+
+
 def lire_rapports(chemins, versions):
-    """Le bilan de plusieurs rapports de Vitest (les passes d'une course),
+    """Le Bilan de plusieurs rapports de Vitest (les passes d'une course),
     additionnés comme lire_rapport les lit chacun."""
     total = echecs = 0
     par_version = {version: 0 for version in versions}
+    suites = []
     for chemin in chemins:
-        t, e, v = lire_rapport(chemin, versions)
-        total += t
-        echecs += e
-        for version, n in v.items():
+        bilan = lire_rapport(chemin, versions)
+        total += bilan.total
+        echecs += bilan.echecs
+        suites += bilan.suites
+        for version, n in bilan.par_version.items():
             par_version[version] += n
-    return total, echecs, par_version
+    return Bilan(total, echecs, par_version, suites)
 
 
 def lire_rapport(chemin, versions):
-    """Le bilan du rapport JSON de Vitest : (total, échecs, par version).
-    Un test se range sous sa version par le nom de son bloc (« Odoo 17 »)."""
+    """Le Bilan du rapport JSON de Vitest. Un test se range sous sa version
+    par le nom de son bloc (« Odoo 17 »). echecs compte les tests en échec
+    seuls : numFailedTestSuites compte aussi chaque bloc et chaque fichier
+    qui contient un test en échec. Un fichier « failed » sans test
+    « failed » (il ne charge pas, un hook de fichier échoue) va dans
+    suites, nommé par son nom de fichier et la première ligne de son
+    erreur."""
     rapport = json.loads(Path(chemin).read_text())
     par_version = {version: 0 for version in versions}
+    suites = []
     for fichier in rapport.get("testResults", []):
-        for test in fichier.get("assertionResults", []):
+        tests = fichier.get("assertionResults", [])
+        for test in tests:
             for version in versions:
                 if f"Odoo {version}" in (test.get("fullName") or ""):
                     par_version[version] += 1
-    return (
+        if fichier.get("status") == "failed" and not any(
+            t.get("status") == "failed" for t in tests
+        ):
+            nom = Path(fichier.get("name") or "?").name
+            message = (fichier.get("message") or "").strip().splitlines()
+            suites.append(f"{nom} ({message[0][:160]})" if message else nom)
+    return Bilan(
         rapport.get("numTotalTests", 0),
-        rapport.get("numFailedTests", 0)
-        + rapport.get("numFailedTestSuites", 0),
+        rapport.get("numFailedTests", 0),
         par_version,
+        suites,
     )
 
 
-def verdict(total, echecs, par_version):
-    """Le code de sortie d'un rapport, et pourquoi : un rapport sans test,
-    ou une version sans test, est un échec, pas une réussite silencieuse."""
-    if total == 0:
-        return SORTIE_TESTS, "aucun test n'a tourné"
+def verdict(total, echecs, par_version, suites=()):
+    """Le code de sortie d'un bilan, et pourquoi : un rapport sans test,
+    ou une version sans test, est un échec, pas une réussite silencieuse ;
+    un fichier en échec hors des tests (suites) aussi, nommé à la suite de
+    la raison."""
     vides = [str(v) for v, n in par_version.items() if n == 0]
-    if vides:
-        return SORTIE_TESTS, f"aucun test pour Odoo {', '.join(vides)}"
-    if echecs:
-        return SORTIE_TESTS, f"{echecs} échec(s) sur {total} tests"
-    return SORTIE_OK, f"{total} tests, tous passés"
+    if total == 0:
+        raison = "aucun test n'a tourné"
+    elif vides:
+        raison = f"aucun test pour Odoo {', '.join(vides)}"
+    elif echecs:
+        raison = f"{echecs} échec(s) sur {total} tests"
+    elif suites:
+        raison = f"aucun test en échec sur {total} tests"
+    else:
+        return SORTIE_OK, f"{total} tests, tous passés"
+    if suites:
+        raison += (
+            f" ; fichier(s) en échec hors des tests : {', '.join(suites)}"
+        )
+    return SORTIE_TESTS, raison
 
 
 def plan(versions, args, ntfy=True):
@@ -242,6 +284,11 @@ def plan(versions, args, ntfy=True):
                 ", volet des notifications touché du doigt"
                 if args.toucher_volet
                 else ", notifications par la porte de test, volet non touché"
+            )
+            + (
+                ", batterie réelle du téléphone changée puis rendue"
+                if args.batterie_reelle
+                else ""
             )
         )
     return "\n".join(lignes)
@@ -285,20 +332,44 @@ def cibles(serveurs, ntfy=None):
 
 def detruire(a_blanc=False):
     """Supprime les bases mobile_sync_* et le cache ; a_blanc : les liste
-    seulement, ce que le menu montre avant de demander."""
+    seulement, ce que le menu montre avant de demander. Le relevé de
+    batterie d'une course --batterie-reelle tuée (appareil.BATTERIE_NOTEE,
+    à la racine du cache) reste, nommé : lui seul permet de rendre au
+    téléphone l'état d'avant cette course."""
     bases = sorted(odoo.bases_existantes())
+    notee = appareil.BATTERIE_NOTEE
+    garde = (
+        f"  gardé : {notee} (état de batterie d'une course"
+        " --batterie-reelle non rendu, que la prochaine rend au même"
+        " téléphone)"
+        if notee.exists()
+        else ""
+    )
     if a_blanc:
         for nom in bases:
             print(f"  à supprimer : {nom}")
         print(f"  à supprimer : {odoo.CACHE}")
+        if garde:
+            print(garde)
         return
     for pid in odoo.arreter_gardes(set(bases)):
         print(f"  serveur gardé arrêté : {pid}")
     for nom in bases:
         odoo.supprimer_base(nom)
         print(f"  supprimée : {nom}")
-    shutil.rmtree(odoo.CACHE, ignore_errors=True)
-    print(f"  supprimé : {odoo.CACHE}")
+    if not garde:
+        shutil.rmtree(odoo.CACHE, ignore_errors=True)
+        print(f"  supprimé : {odoo.CACHE}")
+        return
+    for chemin in odoo.CACHE.iterdir():
+        if chemin == notee:
+            continue
+        if chemin.is_dir() and not chemin.is_symlink():
+            shutil.rmtree(chemin, ignore_errors=True)
+        else:
+            chemin.unlink(missing_ok=True)
+    print(f"  supprimé : {odoo.CACHE}, sauf le relevé de batterie")
+    print(garde)
 
 
 def main(argv=None):
@@ -316,7 +387,9 @@ def main(argv=None):
 
     problemes = odoo.verifier_mobile()
     if args.appareil:
-        problemes += appareil.verifier_appareil()
+        problemes += appareil.verifier_appareil(
+            batterie_reelle=args.batterie_reelle
+        )
     try:
         installees = odoo.versions_installees(demandees=versions)
     except odoo.PrerequisManquant as erreur:
@@ -395,7 +468,10 @@ def main(argv=None):
         if args.appareil:
             print("Sur le téléphone :")
             total, echecs = appareil.lancer(
-                liste, repertoire, toucher_volet=args.toucher_volet
+                liste,
+                repertoire,
+                toucher_volet=args.toucher_volet,
+                batterie_reelle=args.batterie_reelle,
             )
             print(f"Appareil : {total - echecs}/{total} scénarios passés")
             if echecs or total == 0:
