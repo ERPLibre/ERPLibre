@@ -46,6 +46,7 @@ SCRIPTS = (
     "qemu_cache.py",
     "usb_passthrough.py",
     "qemu_memory.py",
+    "call_infra.py",
 )
 
 # L'autorité du cache de téléchargement, telle que le service l'écrit sur
