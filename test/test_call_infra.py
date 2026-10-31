@@ -15,13 +15,16 @@ lance les tests. Toutes les valeurs sont inventées (`*.exemple.test`,
 
 import ast
 import base64
+import copy
 import dataclasses
+import hashlib
 import datetime
 import http.server
 import json
 import os
 import re
 import shlex
+import shutil
 import ssl
 import stat
 import subprocess
@@ -3010,8 +3013,10 @@ case " ${PKGS:-} " in
   *) exit 1 ;;
 esac
 """
+# DPKG_V : ce que « dpkg -V » imprime (fichiers de configuration modifiés).
 STUB_DPKG = r"""#!/bin/sh
 echo "dpkg $*" >> "$LOG"
+[ "$1" = -V ] && printf '%s' "${DPKG_V:-}"
 exit 0
 """
 # La purge de ntfy peut emporter ses dossiers (script postrm du paquet) :
@@ -3038,6 +3043,32 @@ case "$1 $2" in
   *) exit 1 ;;
 esac
 """
+# NGINX_T_RC : code de « nginx -t », son message d'erreur sur stderr.
+STUB_NGINX = r"""#!/bin/sh
+echo "nginx $*" >> "$LOG"
+if [ "$1" = -t ] && [ "${NGINX_T_RC:-0}" != 0 ]; then
+  echo "nginx: [emerg] directive inventee in /etc/nginx/nginx.conf:1" >&2
+  exit "$NGINX_T_RC"
+fi
+exit 0
+"""
+# « certbot delete » retire la lignée sous le --config-dir reçu, comme
+# certbot ; CERTBOT_RC le fait échouer sans rien retirer.
+STUB_CERTBOT = r"""#!/bin/sh
+echo "certbot $*" >> "$LOG"
+dir=/etc/letsencrypt
+prev=
+for a; do [ "$prev" = --config-dir ] && dir=$a; prev=$a; done
+[ "${CERTBOT_RC:-0}" = 0 ] || { echo "erreur inventee" >&2; exit 1; }
+if [ "$1" = delete ]; then
+  # Comme certbot : sans fichier de renouvellement, la lignée est inconnue.
+  [ -f "$dir/renewal/erplibre-call.conf" ] || {
+    echo "No certificate found with name erplibre-call" >&2; exit 1; }
+  rm -rf "$dir/live/erplibre-call" "$dir/archive/erplibre-call" \
+    "$dir/renewal/erplibre-call.conf"
+fi
+exit 0
+"""
 NTFY_FOREIGN = (
     'base-url: "http://ancien.exemple.test:8080"\n'
     'listen-http: ":8080"\n'
@@ -3046,7 +3077,10 @@ NTFY_FOREIGN = (
 )
 
 
-class TestUninstall(unittest.TestCase):
+class UninstallSandbox(unittest.TestCase):
+    """Racine temporaire et commandes du système en bouchons pour jouer
+    `uninstall_script` ; aucune méthode de test ici."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -3070,6 +3104,8 @@ class TestUninstall(unittest.TestCase):
             ("apt-get", STUB_APT_GET),
             ("pacman", STUB_PACMAN),
             ("ufw", STUB_UFW),
+            ("nginx", STUB_NGINX),
+            ("certbot", STUB_CERTBOT),
         ):
             write(os.path.join(self.stubs, name), text)
 
@@ -3127,6 +3163,8 @@ class TestUninstall(unittest.TestCase):
             write(self.path("/etc/ntfy/tls/ntfy.key"), TURN_KEY, 0o640)
         return state
 
+
+class TestUninstall(UninstallSandbox):
     # Sans état, rien ne change.
     def test_no_state_prints_nothing_and_changes_nothing(self):
         write(self.path("/etc/turnserver.conf"), "listening-port=3478\n")
@@ -3767,6 +3805,3508 @@ class TestUninstall(unittest.TestCase):
     def test_bad_stamp(self):
         with self.assertRaises(ValueError):
             ci.uninstall_script(None, False, "a b")
+
+
+def production(**changes):
+    """Réponses de production inventées : les deux services, Let's Encrypt
+    par HTTP à travers un nginx installé par l'outil."""
+    values = dict(
+        mode="production",
+        tls="letsencrypt",
+        acme="http-nginx",
+        nginx="install",
+        public_name="exemple.test",
+        ntfy_name="ntfy.exemple.test",
+        turn_name="turn.exemple.test",
+        email="admin@exemple.test",
+    )
+    values.update(changes)
+    return answers(**values)
+
+
+def coturn_only(**changes):
+    values = dict(
+        services=frozenset({"coturn"}),
+        acme="http-standalone",
+        nginx=None,
+        ntfy_name=None,
+    )
+    values.update(changes)
+    return production(**values)
+
+
+def nginx_facts(
+    state="active", layout="debian", names=(), include=False, enabled=None
+):
+    return {
+        "state": state,
+        "layout": layout,
+        "include": include,
+        "names": tuple(names),
+        "enabled": enabled,
+        "pending": None,
+    }
+
+
+def certbot_facts(
+    lineage=None, held=False, plugins=(), version="4.0.0", authenticator=None
+):
+    return {
+        "version": version,
+        "lineage": tuple(lineage) if lineage is not None else None,
+        "held": held,
+        "plugins": tuple(plugins),
+        "authenticator": authenticator,
+        "timer_added": None,
+        "pending": None,
+    }
+
+
+def production_installed(ans, **changes):
+    """Les faits d'un hôte où une installation de production de `ans` a
+    réussi : services actifs sur leur configuration, nginx actif quand il
+    sert, lignée certbot aux noms du certificat avec Let's Encrypt."""
+    first = ci.plan_install(base_facts(), ans, NOW)
+    ports = [("udp", 3478, "turnserver"), ("tcp", 3478, "turnserver")]
+    ntfy = None
+    if "ntfy" in ans.services:
+        ntfy = service(ci.NTFY_CONFIG, ci.ntfy_config(ans), unit="ntfy")
+        ports.append(("tcp", 8080, "ntfy"))
+    nginx = certbot = None
+    if ans.nginx:
+        ports += [("tcp", 80, "nginx"), ("tcp", 443, "nginx")]
+        nginx = nginx_facts()
+    if ans.tls == "letsencrypt":
+        certbot = certbot_facts(
+            lineage=ci.certificate_names(ans),
+            authenticator=ci.certbot_authenticator(ans),
+        )
+    values = dict(
+        coturn=service("/etc/turnserver.conf", ci.coturn_config(ans)),
+        ntfy=ntfy,
+        busy_ports=tuple(ports),
+        state=ci.written_state(first, STAMP),
+        nginx=nginx,
+        certbot=certbot,
+    )
+    values.update(changes)
+    return base_facts(**values)
+
+
+def installer_ranges_block():
+    """Le tableau DENIED_PEER_RANGES d'install_coturn.sh, tel quel."""
+    with open(COTURN_INSTALLER) as handle:
+        text = handle.read()
+    return re.search(
+        r"^DENIED_PEER_RANGES=\(\n.*?^\)\n", text, re.M | re.S
+    ).group(0)
+
+
+def installer_ranges():
+    """Les plages de DENIED_PEER_RANGES, lues dans install_coturn.sh."""
+    return tuple(
+        line.strip() for line in installer_ranges_block().splitlines()[1:-1]
+    )
+
+
+class TestProduction(unittest.TestCase):
+    """Mode production : réponses, refus, configurations de coturn et ntfy,
+    ports, pare-feu et relecture de l'état."""
+
+    def refusal(self, facts, ans):
+        with self.assertRaises(ci.Refusal) as caught:
+            ci.plan_install(facts, ans, NOW)
+        return caught.exception
+
+    def test_constants(self):
+        self.assertEqual(ci.MODES, ("development", "production"))
+        self.assertEqual(ci.TLS_MODES, ("none", "supplied", "letsencrypt"))
+        self.assertEqual(
+            ci.ACME_METHODS, ("http-nginx", "http-standalone", "dns")
+        )
+        self.assertEqual(
+            ci.DNS_PLUGINS,
+            (
+                "cloudflare",
+                "digitalocean",
+                "dnsimple",
+                "google",
+                "linode",
+                "luadns",
+                "nsone",
+                "ovh",
+                "rfc2136",
+            ),
+        )
+        self.assertEqual((ci.PROD_MIN_PORT, ci.PROD_MAX_PORT), (49152, 65535))
+        self.assertEqual(
+            ci.FIREWALL_LABELS, ci.SERVICES + ("nginx", "certbot")
+        )
+
+    def test_answers_default_to_development(self):
+        ans = answers()
+        self.assertEqual(ans.mode, "development")
+        self.assertIsNone(ans.ntfy_name)
+        self.assertIsNone(ans.turn_name)
+        self.assertIsNone(ans.acme)
+        self.assertIsNone(ans.nginx)
+        self.assertFalse(ans.turns_443)
+        self.assertFalse(ans.ntfy_web)
+        self.assertEqual(ans.email, "")
+        plan = ci.plan_install(base_facts(), ans, NOW)
+        self.assertEqual(plan.new_state["mode"], "development")
+
+    def test_default_names(self):
+        self.assertEqual(
+            ci.default_names("exemple.test"),
+            ("ntfy.exemple.test", "turn.exemple.test"),
+        )
+        self.assertEqual(
+            ci.default_names(" exemple.test. "),
+            ("ntfy.exemple.test", "turn.exemple.test"),
+        )
+
+    def test_names_fall_back_to_the_public_name(self):
+        ans = production(ntfy_name=None, turn_name=None)
+        self.assertEqual(ci.ntfy_host(ans), "exemple.test")
+        self.assertEqual(ci.turn_host(ans), "exemple.test")
+        ans = production()
+        self.assertEqual(ci.ntfy_host(ans), "ntfy.exemple.test")
+        self.assertEqual(ci.turn_host(ans), "turn.exemple.test")
+
+    # --- Refus ------------------------------------------------------------
+
+    def test_production_without_tls_is_refused(self):
+        refusal = self.refusal(base_facts(), production(tls="none", acme=None))
+        self.assertEqual(refusal.key, "call_infra_prod_needs_tls")
+
+    def test_ntfy_in_production_needs_nginx(self):
+        refusal = self.refusal(base_facts(), production(nginx=None))
+        self.assertEqual(refusal.key, "call_infra_prod_needs_nginx")
+        # coturn seul se passe de nginx.
+        ci.plan_install(base_facts(), coturn_only(), NOW)
+
+    def test_supplied_certificate_must_cover_every_name_used(self):
+        ans = production(
+            tls="supplied", acme=None, cert_pem=TURN_CERT, key_pem=TURN_KEY
+        )
+        refusal = self.refusal(base_facts(), ans)
+        self.assertEqual(refusal.key, "call_infra_cert_name_missing")
+        self.assertEqual(refusal.values["name"], "ntfy.exemple.test")
+        # Un certificat générique couvre les deux noms.
+        ci.plan_install(
+            base_facts(),
+            dataclasses.replace(ans, cert_pem=WILD_CERT, key_pem=WILD_KEY),
+            NOW,
+        )
+        # Sur un hôte de coturn seul, seul le nom de TURN compte.
+        ci.plan_install(
+            base_facts(),
+            coturn_only(
+                tls="supplied", acme=None, cert_pem=TURN_CERT, key_pem=TURN_KEY
+            ),
+            NOW,
+        )
+
+    def test_acme_method_must_suit_the_services(self):
+        cases = {
+            "standalone while nginx is used": (
+                base_facts(),
+                production(acme="http-standalone"),
+            ),
+            "standalone while nginx answers on 80": (
+                base_facts(busy_ports=(("tcp", 80, "nginx"),)),
+                coturn_only(),
+            ),
+            "webroot without nginx": (
+                base_facts(),
+                coturn_only(acme="http-nginx"),
+            ),
+        }
+        for name, (facts, ans) in cases.items():
+            with self.subTest(name):
+                refusal = self.refusal(facts, ans)
+                self.assertEqual(refusal.key, "call_infra_acme_method")
+                self.assertEqual(refusal.values["method"], ans.acme)
+
+    def test_standalone_certbot_needs_port_80_free(self):
+        refusal = self.refusal(
+            base_facts(busy_ports=(("tcp", 80, "lighttpd"),)), coturn_only()
+        )
+        self.assertEqual(refusal.key, "call_infra_port_busy")
+        self.assertEqual(refusal.values["port"], 80)
+
+    def test_dns_plugin_needs_a_known_plugin_and_credentials(self):
+        good = dict(
+            acme="dns",
+            dns_plugin="cloudflare",
+            dns_credentials="dns_cloudflare_api_token = Inventejeton\n",
+        )
+        for changes in (
+            {"dns_plugin": "inconnu"},
+            {"dns_plugin": None},
+            {"dns_credentials": ""},
+            {"dns_credentials": "  \n"},
+            {"dns_credentials": None},
+        ):
+            with self.subTest(changes=changes):
+                refusal = self.refusal(
+                    base_facts(), coturn_only(**(good | changes))
+                )
+                self.assertEqual(refusal.key, "call_infra_dns_plugin")
+        plan = ci.plan_install(base_facts(), coturn_only(**good), NOW)
+        # Le fichier d'identifiants est un secret : jamais dans l'état.
+        self.assertNotIn("Inventejeton", json.dumps(plan.new_state))
+
+    def test_turns_443_replaces_the_tls_port_on_a_coturn_only_host(self):
+        ans = coturn_only(turns_443=True)
+        plan = ci.plan_install(base_facts(), ans, NOW)
+        config = ci.coturn_config(ans)
+        self.assertIn("tls-listening-port=443\n", config)
+        self.assertNotIn("tls-listening-port=5349", config)
+        rules = ci.firewall_rules(ans)
+        self.assertIn(rule("tcp", "443", "coturn"), rules)
+        self.assertNotIn(rule("tcp", "5349", "coturn"), rules)
+        self.assertIn(("tcp", 443, "coturn"), ci.needed_ports(ans))
+        block = "\n".join(ci._coturn_block(plan))
+        self.assertIn("  TURN_ALT_TLS_PORT=443\n", block)
+        self.assertTrue(
+            plan.new_state["services"]["coturn"]["settings"]["turns_443"]
+        )
+        # Sans le choix, rien de 443 pour coturn.
+        plain = ci.plan_install(base_facts(), coturn_only(), NOW)
+        self.assertNotIn(
+            "TURN_ALT_TLS_PORT", "\n".join(ci._coturn_block(plain))
+        )
+
+    def test_turns_443_is_refused_when_443_is_taken(self):
+        cases = {
+            "nginx used": (
+                base_facts(),
+                coturn_only(
+                    turns_443=True, acme="http-nginx", nginx="install"
+                ),
+                "nginx",
+            ),
+            "443 busy": (
+                base_facts(busy_ports=(("tcp", 443, "caddy"),)),
+                coturn_only(turns_443=True),
+                "caddy",
+            ),
+        }
+        for name, (facts, ans, holder) in cases.items():
+            with self.subTest(name):
+                refusal = self.refusal(facts, ans)
+                self.assertEqual(refusal.key, "call_infra_turns_443")
+                self.assertEqual(refusal.values["holder"], holder)
+                self.assertEqual(refusal.values["port"], 5349)
+        # coturn qui tient déjà 443 (relance) n'est pas un refus.
+        ci.plan_install(
+            base_facts(busy_ports=(("tcp", 443, "turnserver"),)),
+            coturn_only(turns_443=True),
+            NOW,
+        )
+
+    def test_answers_out_of_contract(self):
+        for ans in (
+            answers(mode="staging"),
+            answers(tls="letsencrypt", acme="http-nginx"),
+            production(nginx="ailleurs"),
+            production(acme=None),
+            production(acme="tls-alpn"),
+            answers(turns_443=True),
+        ):
+            with self.subTest(ans=ans):
+                with self.assertRaises(ValueError):
+                    ci.plan_install(base_facts(), ans, NOW)
+
+    def test_bad_names_and_email_are_refused(self):
+        for changes, name in (
+            ({"ntfy_name": "ntfy exemple"}, "ntfy_name"),
+            ({"turn_name": "-turn.exemple.test"}, "turn_name"),
+            ({"email": "pas une adresse"}, "email"),
+            ({"email": "a@b.test;reboot"}, "email"),
+        ):
+            with self.subTest(changes=changes):
+                refusal = self.refusal(base_facts(), production(**changes))
+                self.assertEqual(refusal.key, "call_infra_bad_value")
+                self.assertEqual(refusal.values["name"], name)
+        ci.plan_install(base_facts(), production(email=""), NOW)
+
+    # --- coturn -----------------------------------------------------------
+
+    def test_coturn_production_denies_the_installer_ranges(self):
+        self.assertEqual(ci.DENIED_PEER_RANGES, installer_ranges())
+        config = ci.coturn_config(production())
+        self.assertIn("denied-peer-ip=10.0.0.0-10.255.255.255\n", config)
+        denied = tuple(
+            line.split("=", 1)[1]
+            for line in config.splitlines()
+            if line.startswith("denied-peer-ip=")
+        )
+        self.assertEqual(denied, installer_ranges())
+        self.assertNotIn("denied-peer-ip", ci.coturn_config(answers()))
+        self.assertNotIn("denied-peer-ip", ci.coturn_config(supplied()))
+
+    def test_coturn_production_parity_with_the_installer(self):
+        ans = production(
+            tls="supplied",
+            acme=None,
+            cert_pem=WILD_CERT,
+            key_pem=WILD_KEY,
+            external_ip="203.0.113.7",
+        )
+        lo, hi = ci.relay_range(ans)
+        env = (
+            "TURN_REALM=%s\nTURN_PORT=%d\nTURN_TLS_PORT=%d\nTURN_MIN_PORT=%d\n"
+            "TURN_MAX_PORT=%d\nTURN_CERT_FILE=/x.crt\nTURN_KEY_FILE=/x.key\n"
+            "TURN_EXTERNAL_IP=%s\nTURN_ALLOW_PRIVATE=\n"
+            % (
+                ans.public_name,
+                ans.turn_port,
+                ans.turns_port,
+                lo,
+                hi,
+                ans.external_ip,
+            )
+        ) + installer_ranges_block()
+        self.assertEqual(
+            ci.coturn_config(ans), TestCoturnConfig.installer_config(self, env)
+        )
+
+    def test_coturn_turns_443_parity_with_the_installer(self):
+        # Ce que `_coturn_block` exporte pour turns_443 (TURN_TLS_PORT reste
+        # le port configuré, TURN_ALT_TLS_PORT=443 le remplace) donne au
+        # caractère près le texte de `coturn_config`.
+        ans = coturn_only(
+            turns_443=True,
+            tls="supplied",
+            acme=None,
+            cert_pem=WILD_CERT,
+            key_pem=WILD_KEY,
+        )
+        plan = ci.plan_install(base_facts(), ans, NOW)
+        block = "\n".join(ci._coturn_block(plan))
+        self.assertIn("  TURN_TLS_PORT=%d\n" % ans.turns_port, block)
+        self.assertIn("  TURN_ALT_TLS_PORT=443\n", block)
+        lo, hi = ci.relay_range(ans)
+        env = (
+            "TURN_REALM=%s\nTURN_PORT=%d\nTURN_TLS_PORT=%d\nTURN_MIN_PORT=%d\n"
+            "TURN_MAX_PORT=%d\nTURN_CERT_FILE=/x.crt\nTURN_KEY_FILE=/x.key\n"
+            "TURN_EXTERNAL_IP=\nTURN_ALLOW_PRIVATE=\nTURN_ALT_TLS_PORT=443\n"
+            % (ans.public_name, ans.turn_port, ans.turns_port, lo, hi)
+        ) + installer_ranges_block()
+        self.assertEqual(
+            ci.coturn_config(ans), TestCoturnConfig.installer_config(self, env)
+        )
+        self.assertIn("tls-listening-port=443\n", ci.coturn_config(ans))
+
+    def test_coturn_block_follows_the_mode(self):
+        prod = ci.plan_install(base_facts(), production(), NOW)
+        block = "\n".join(ci._coturn_block(prod))
+        self.assertNotIn("TURN_ALLOW_PRIVATE", block)
+        self.assertIn("  TURN_MIN_PORT=49152\n", block)
+        self.assertIn("  TURN_MAX_PORT=65535\n", block)
+        dev = ci.plan_install(base_facts(), answers(), NOW)
+        self.assertIn(
+            "  TURN_ALLOW_PRIVATE=1\n", "\n".join(ci._coturn_block(dev))
+        )
+
+    def test_letsencrypt_counts_as_tls_for_coturn(self):
+        config = ci.coturn_config(production())
+        self.assertIn("tls-listening-port=5349\n", config)
+        self.assertIn("cert=/etc/erplibre-call/tls/turn.crt\n", config)
+        self.assertNotIn("no-tls", config)
+        plan = ci.plan_install(base_facts(), production(), NOW)
+        self.assertEqual(
+            plan.new_state["services"]["coturn"]["tls_files"],
+            [
+                "/etc/erplibre-call/tls/turn.crt",
+                "/etc/erplibre-call/tls/turn.key",
+            ],
+        )
+
+    def test_external_ip_lands_in_the_coturn_config(self):
+        # Hôte derrière un NAT : le nom de TURN résout vers une adresse
+        # absente des interfaces, l'adresse confirmée part dans la config.
+        facts = base_facts(addresses=("10.0.0.5",))
+        ans = coturn_only(external_ip="203.0.113.7")
+        plan = ci.plan_install(facts, ans, NOW)
+        self.assertIn("external-ip=203.0.113.7\n", ci.coturn_config(ans))
+        self.assertIn(
+            "  TURN_EXTERNAL_IP=203.0.113.7\n",
+            "\n".join(ci._coturn_block(plan)),
+        )
+
+    def test_media_range_default_in_production(self):
+        self.assertEqual(ci.relay_range(production()), (49152, 65535))
+        self.assertEqual(ci.relay_range(answers()), (49152, 49252))
+        chosen = production(min_port=50000, max_port=50100)
+        self.assertEqual(ci.relay_range(chosen), (50000, 50100))
+        config = ci.coturn_config(production())
+        self.assertIn("min-port=49152\nmax-port=65535\n", config)
+        settings = ci.plan_install(base_facts(), production(), NOW).new_state[
+            "services"
+        ]["coturn"]["settings"]
+        self.assertEqual(
+            (settings["min_port"], settings["max_port"]), (49152, 65535)
+        )
+
+    # --- external-ip ------------------------------------------------------
+
+    @staticmethod
+    def resolver(*addresses):
+        def resolve(name, port, *args, **kwargs):
+            if not addresses:
+                raise OSError("name does not resolve")
+            return [
+                (
+                    10 if ":" in a else 2,
+                    1,
+                    6,
+                    "",
+                    (a, 0, 0, 0) if ":" in a else (a, 0),
+                )
+                for a in addresses
+            ]
+
+        return resolve
+
+    def test_external_ip_for(self):
+        name = "turn.exemple.test"
+        self.assertEqual(
+            ci.external_ip_for(
+                name, ("10.0.0.5",), self.resolver("203.0.113.7")
+            ),
+            ("203.0.113.7", "nat"),
+        )
+        self.assertEqual(
+            ci.external_ip_for(
+                name, ("10.0.0.5", "203.0.113.7"), self.resolver("203.0.113.7")
+            ),
+            ("203.0.113.7", "local"),
+        )
+        self.assertEqual(
+            ci.external_ip_for(name, ("10.0.0.5",), self.resolver()),
+            (None, "unresolved"),
+        )
+
+    def test_external_ip_for_judges_on_ipv4_first(self):
+        # L'IPv6 est sur l'hôte mais l'IPv4 passe par un NAT : coturn a
+        # besoin d'external-ip pour ses relais IPv4.
+        resolve = self.resolver("2001:db8::10", "203.0.113.7")
+        self.assertEqual(
+            ci.external_ip_for(
+                "turn.exemple.test", ("2001:db8::10",), resolve
+            ),
+            ("203.0.113.7", "nat"),
+        )
+        # Seulement de l'IPv6, présente sur l'hôte, sous une autre graphie.
+        self.assertEqual(
+            ci.external_ip_for(
+                "turn.exemple.test",
+                ("2001:db8:0:0::10",),
+                self.resolver("2001:db8::10"),
+            ),
+            ("2001:db8::10", "local"),
+        )
+
+    # --- ntfy -------------------------------------------------------------
+
+    def test_ntfy_production_config(self):
+        text = ci.ntfy_config(production())
+        keys = nm.read_yml_keys(text)
+        self.assertEqual(keys["behind-proxy"], "true")
+        self.assertEqual(keys["web-root"], "disable")
+        self.assertEqual(keys["base-url"], "https://ntfy.exemple.test")
+        self.assertTrue(keys["listen-http"].startswith("127.0.0.1:"))
+        self.assertEqual(keys["listen-http"], "127.0.0.1:8080")
+        for key in ("listen-https", "cert-file", "key-file"):
+            self.assertNotIn(key, keys)
+        self.assertIn("behind-proxy: true\n", text)
+        self.assertEqual(nm.config_problems(keys), [])
+        web = nm.read_yml_keys(ci.ntfy_config(production(ntfy_web=True)))
+        self.assertEqual(web["web-root"], "app")
+        self.assertEqual(
+            ci.ntfy_base_url(production()), "https://ntfy.exemple.test"
+        )
+        # Appliquée à son propre résultat, elle le rend inchangé.
+        self.assertEqual(ci.ntfy_config(production(), text), text)
+
+    def test_ntfy_from_development_https_to_production(self):
+        dev = ci.ntfy_config(supplied())
+        keys = nm.read_yml_keys(ci.ntfy_config(production(), dev))
+        for key in ("listen-https", "cert-file", "key-file"):
+            self.assertNotIn(key, keys)
+        self.assertEqual(keys["listen-http"], "127.0.0.1:8080")
+
+    def test_development_ntfy_is_unchanged(self):
+        keys = nm.read_yml_keys(ci.ntfy_config(answers()))
+        self.assertNotIn("behind-proxy", keys)
+        self.assertNotIn("web-root", keys)
+
+    def test_ntfy_block_in_production(self):
+        ans = production(
+            tls="supplied", acme=None, cert_pem=WILD_CERT, key_pem=WILD_KEY
+        )
+        plan = ci.plan_install(base_facts(), ans, NOW)
+        block = "\n".join(ci._ntfy_block(plan))
+        self.assertIn("  NTFY_PORT=8080\n", block)
+        self.assertIn("  NTFY_BASE_URL=https://ntfy.exemple.test\n", block)
+        self.assertNotIn("NTFY_HTTPS_PORT", block)
+        self.assertNotIn("NTFY_CERT_FILE", block)
+        self.assertEqual(plan.new_state["services"]["ntfy"]["tls_files"], [])
+
+    # --- Ports et pare-feu ------------------------------------------------
+
+    def test_firewall_rules_production_both_services(self):
+        self.assertEqual(
+            ci.firewall_rules(production()),
+            (
+                rule("tcp", "80", "nginx"),
+                rule("tcp", "443", "nginx"),
+                rule("udp", "3478", "coturn"),
+                rule("tcp", "3478", "coturn"),
+                rule("tcp", "5349", "coturn"),
+                rule("udp", "49152:65535", "coturn"),
+            ),
+        )
+        ports = [r.port for r in ci.firewall_rules(production(ntfy_port=8090))]
+        self.assertNotIn("8090", ports)
+        self.assertNotIn("8080", ports)
+
+    def test_firewall_rules_production_coturn_only(self):
+        self.assertEqual(
+            ci.firewall_rules(coturn_only()),
+            (
+                rule("tcp", "80", "certbot"),
+                rule("udp", "3478", "coturn"),
+                rule("tcp", "3478", "coturn"),
+                rule("tcp", "5349", "coturn"),
+                rule("udp", "49152:65535", "coturn"),
+            ),
+        )
+        # nginx installé pour le seul défi ACME : il n'écoute que sur 80.
+        self.assertEqual(
+            ci.firewall_rules(coturn_only(acme="http-nginx", nginx="install"))[
+                0
+            ],
+            rule("tcp", "80", "nginx"),
+        )
+        self.assertNotIn(
+            rule("tcp", "443", "nginx"),
+            ci.firewall_rules(coturn_only(acme="http-nginx", nginx="install")),
+        )
+        # DNS-01 n'ouvre rien pour le certificat.
+        dns = coturn_only(
+            acme="dns", dns_plugin="ovh", dns_credentials="dns_ovh_key = x\n"
+        )
+        self.assertEqual(
+            [r.service for r in ci.firewall_rules(dns)], ["coturn"] * 4
+        )
+
+    def test_needed_ports_production(self):
+        ports = ci.needed_ports(production())
+        self.assertIn(("tcp", 80, "nginx"), ports)
+        self.assertIn(("tcp", 443, "nginx"), ports)
+        self.assertIn(("tcp", 5349, "coturn"), ports)
+        # Le port de boucle locale de ntfy n'est pas une ouverture, mais il
+        # doit être libre : ntfy y écoute.
+        self.assertIn(("tcp", 8080, "ntfy"), ports)
+        self.assertIn(("tcp", 80, "certbot"), ci.needed_ports(coturn_only()))
+
+    def test_existing_nginx_holds_its_ports_without_refusal(self):
+        facts = base_facts(
+            busy_ports=(("tcp", 80, "nginx"), ("tcp", 443, "nginx"))
+        )
+        ci.plan_install(facts, production(nginx="existing"), NOW)
+        refusal = self.refusal(
+            base_facts(busy_ports=(("tcp", 443, "apache2"),)), production()
+        )
+        self.assertEqual(refusal.key, "call_infra_port_busy")
+        self.assertEqual(refusal.values["process"], "apache2")
+
+    def test_ntfy_port_clashing_with_nginx_is_refused(self):
+        refusal = self.refusal(base_facts(), production(ntfy_port=443))
+        self.assertEqual(refusal.key, "call_infra_bad_value")
+
+    def test_firewall_labels_for_nginx_and_certbot(self):
+        for label in ("nginx", "certbot", "coturn", "ntfy"):
+            ci._check_rule(rule("tcp", "80", label))
+        with self.assertRaises(ValueError):
+            ci._check_rule(rule("tcp", "80", "apache"))
+        state = {
+            "firewall": {
+                "kind": "ufw",
+                "rules": [["tcp", "80", "nginx"], ["tcp", "80", "certbot"]],
+            }
+        }
+        self.assertEqual(
+            ci.rules_from_state(state),
+            (rule("tcp", "80", "nginx"), rule("tcp", "80", "certbot")),
+        )
+        record = ci.firewall_record("ufw", "@@FIREWALL_ADDED tcp 443 nginx\n")
+        self.assertEqual(record["rules"], [["tcp", "443", "nginx"]])
+
+    def test_check_reads_back_nginx_and_certbot_rules(self):
+        lines = (
+            "ufw allow 443/tcp comment 'erplibre-call nginx'\n"
+            "ufw allow 80/tcp comment 'erplibre-call certbot'\n"
+            "ufw allow 8443/tcp comment 'erplibre-call apache'\n"
+        )
+        done = subprocess.run(
+            ["sed", "-n", "-E", ci._CHECK_UFW_SED],
+            input=lines,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(
+            done.stdout,
+            "@@FIREWALL_RULE ufw tcp 443 nginx\n"
+            "@@FIREWALL_RULE ufw tcp 80 certbot\n",
+        )
+        nft = '\t\ttcp dport 443 accept comment "erplibre-call nginx" # handle 7\n'
+        done = subprocess.run(
+            ["sed", "-n", "-E", ci._CHECK_NFT_SED],
+            input=nft,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(
+            done.stdout, "@@FIREWALL_RULE nftables tcp 443 nginx\n"
+        )
+
+    # --- État -------------------------------------------------------------
+
+    def test_new_state_mode_and_settings(self):
+        plan = ci.plan_install(base_facts(), production(), NOW)
+        self.assertEqual(plan.new_state["mode"], "production")
+        coturn = plan.new_state["services"]["coturn"]["settings"]
+        ntfy = plan.new_state["services"]["ntfy"]["settings"]
+        self.assertEqual(coturn["turn_name"], "turn.exemple.test")
+        self.assertEqual(ntfy["ntfy_name"], "ntfy.exemple.test")
+        self.assertEqual(ntfy["base_url"], "https://ntfy.exemple.test")
+        self.assertEqual(coturn["acme"], "http-nginx")
+        self.assertIs(ntfy["nginx"], True)
+        self.assertFalse(ntfy["web"])
+
+    def test_a_state_without_mode_reads_back_as_development(self):
+        state = installed_state(answers())
+        del state["mode"]
+        back = ci.state_answers(state)
+        self.assertEqual(back.mode, "development")
+        self.assertIsNone(back.ntfy_name)
+        self.assertFalse(back.turns_443)
+        # Les réglages d'un état de développement n'ont pas changé de forme.
+        self.assertNotIn(
+            "turn_name",
+            installed_state(answers())["services"]["coturn"]["settings"],
+        )
+
+    def test_production_round_trip(self):
+        cases = (
+            production(max_port=65535, ntfy_web=True, ntfy_port=8090),
+            coturn_only(
+                acme="dns",
+                dns_plugin="rfc2136",
+                dns_credentials="dns_rfc2136_secret = Invente\n",
+                turns_443=True,
+                max_port=65535,
+                external_ip="203.0.113.7",
+            ),
+            production(
+                tls="supplied",
+                acme=None,
+                cert_pem=WILD_CERT,
+                key_pem=WILD_KEY,
+                max_port=65535,
+                ntfy_port=8080,
+                email="",
+            ),
+        )
+        for ans in cases:
+            with self.subTest(ans=ans):
+                plan = ci.plan_install(base_facts(), ans, NOW)
+                back = ci.state_answers(ci.written_state(plan, STAMP))
+                # Un nginx installé par l'outil se relit comme existant.
+                self.assertEqual(
+                    back,
+                    dataclasses.replace(
+                        ans,
+                        cert_pem=None,
+                        key_pem=None,
+                        dns_credentials=None,
+                        nginx="existing" if ans.nginx else None,
+                    ),
+                )
+
+    def installed(self, ans):
+        return production_installed(ans)
+
+    def test_rerun_with_the_same_production_answers(self):
+        for ans in (
+            production(),
+            production(
+                tls="supplied", acme=None, cert_pem=WILD_CERT, key_pem=WILD_KEY
+            ),
+            coturn_only(turns_443=True),
+        ):
+            with self.subTest(ans=ans):
+                facts = self.installed(ans)
+                # Le nginx que l'outil a installé existe à la relance.
+                if ans.nginx:
+                    ans = dataclasses.replace(ans, nginx="existing")
+                self.assertTrue(ci.plan_install(facts, ans, NOW).nothing_to_do)
+
+    def test_switching_mode_is_something_to_do(self):
+        dev = answers()
+        facts = TestPlan.both_installed(self, dev)
+        prod = production(public_name="turn.exemple.test")
+        self.assertFalse(
+            ci.plan_install(
+                facts, dataclasses.replace(prod, nginx="existing"), NOW
+            ).nothing_to_do
+        )
+
+
+NGINX_PROBE = DEBIAN_PROBE.replace(
+    "@@FIREWALL none\n",
+    "@@NGINX active debian\n"
+    "@@NGINX_NAME _ /etc/nginx/sites-enabled/default\n"
+    "@@NGINX_NAME ntfy.exemple.test /etc/nginx/sites-enabled/x\n"
+    "@@NGINX_NAME *.exemple.test /etc/nginx/sites-enabled/joker\n"
+    "@@CERTBOT 4.0.0\n"
+    "@@CERTBOT_PLUGIN cloudflare\n"
+    "@@LINEAGE erplibre-call turn.exemple.test ntfy.exemple.test\n"
+    "@@HELD erplibre-call\n"
+    "@@AUTHENTICATOR erplibre-call dns-cloudflare\n"
+    "@@FIREWALL none\n",
+)
+
+
+class TestProductionProbe(unittest.TestCase):
+    """Sonde de production : nginx (état, disposition, noms des sites
+    étrangers), certbot (version, greffons DNS, lignée, fichier mis de
+    côté) et leur refus avant toute installation."""
+
+    def test_parse_nginx_and_certbot_lines(self):
+        facts = ci.parse_probe(NGINX_PROBE)
+        self.assertEqual(
+            facts.nginx,
+            nginx_facts(
+                names=(
+                    ("_", "/etc/nginx/sites-enabled/default"),
+                    ("ntfy.exemple.test", "/etc/nginx/sites-enabled/x"),
+                    ("*.exemple.test", "/etc/nginx/sites-enabled/joker"),
+                )
+            ),
+        )
+        self.assertEqual(
+            facts.certbot,
+            certbot_facts(
+                lineage=("turn.exemple.test", "ntfy.exemple.test"),
+                held=True,
+                plugins=("cloudflare",),
+                authenticator="dns-cloudflare",
+            ),
+        )
+
+    def test_nginx_enabled_state(self):
+        text = NGINX_PROBE.replace(
+            "@@NGINX active debian\n",
+            "@@NGINX inactive debian\n@@NGINX_ENABLED disabled\n",
+        )
+        facts = ci.parse_probe(text)
+        self.assertEqual(facts.nginx["state"], "inactive")
+        self.assertEqual(facts.nginx["enabled"], "disabled")
+        bad = text.replace("disabled", "dis abled;x")
+        self.assertIsNone(ci.parse_probe(bad).nginx["enabled"])
+
+    def test_existing_nginx_records_how_it_was_found(self):
+        # Les installateurs activent et démarrent nginx : la
+        # désinstallation doit savoir ce qu'il était avant l'outil.
+        facts = base_facts(
+            nginx=nginx_facts(state="inactive", enabled="disabled")
+        )
+        ans = production(nginx="existing")
+        record = ci.plan_install(facts, ans, NOW).new_state["nginx"]
+        self.assertIs(record["was_active"], False)
+        self.assertEqual(record["was_enabled"], "disabled")
+        # La relance le trouve actif et activé : l'état fait foi.
+        state = ci.written_state(ci.plan_install(facts, ans, NOW), STAMP)
+        again = base_facts(nginx=nginx_facts(enabled="enabled"), state=state)
+        record = ci.plan_install(again, ans, NOW).new_state["nginx"]
+        self.assertIs(record["was_active"], False)
+        self.assertEqual(record["was_enabled"], "disabled")
+        # Posé par l'outil : rien à remettre, la purge l'emporte.
+        record = ci.plan_install(base_facts(), production(), NOW).new_state[
+            "nginx"
+        ]
+        self.assertIsNone(record["was_active"])
+        self.assertIsNone(record["was_enabled"])
+
+    def test_an_unknown_authenticator_is_none(self):
+        text = NGINX_PROBE.replace("dns-cloudflare", "manual;rm")
+        self.assertIsNone(ci.parse_probe(text).certbot["authenticator"])
+
+    def test_a_probe_without_nginx_or_certbot_has_neither(self):
+        facts = ci.parse_probe(DEBIAN_PROBE)
+        self.assertIsNone(facts.nginx)
+        self.assertIsNone(facts.certbot)
+
+    def test_absent_nginx_and_certbot(self):
+        text = DEBIAN_PROBE.replace(
+            "@@FIREWALL none\n",
+            "@@NGINX absent -\n@@CERTBOT absent\n@@FIREWALL none\n",
+        )
+        facts = ci.parse_probe(text)
+        self.assertIsNone(facts.nginx)
+        self.assertIsNone(facts.certbot)
+
+    def test_pending_nginx_and_certbot(self):
+        nginx = {"installed_by_tool": True}
+        certbot = {"installed_by_tool": True, "plugins_installed": []}
+        text = DEBIAN_PROBE.replace(
+            "@@FIREWALL none\n",
+            "@@NGINX active debian\n@@CERTBOT 4.0.0\n"
+            f"@@PENDING nginx {b64(json.dumps(nginx))}\n"
+            f"@@PENDING certbot {b64(json.dumps(certbot))}\n"
+            "@@FIREWALL none\n",
+        )
+        facts = ci.parse_probe(text)
+        self.assertEqual(facts.nginx["pending"], nginx)
+        self.assertEqual(facts.certbot["pending"], certbot)
+        # Une fiche sans nginx sur l'hôte (passage coupé avant son paquet).
+        bare = text.replace("@@NGINX active debian\n", "@@NGINX absent -\n")
+        self.assertEqual(ci.parse_probe(bare).nginx["state"], "absent")
+
+    def test_name_served_by_a_foreign_site_is_refused(self):
+        # Le nom est pris : le refus nomme le fichier qui le sert.
+        facts = ci.parse_probe(NGINX_PROBE)
+        with self.assertRaises(ci.Refusal) as caught:
+            ci.plan_install(facts, production(nginx="existing"), NOW)
+        self.assertEqual(caught.exception.key, "call_infra_nginx_name_taken")
+        self.assertEqual(
+            caught.exception.values,
+            {
+                "name": "ntfy.exemple.test",
+                "file": "/etc/nginx/sites-enabled/x",
+            },
+        )
+        self.assertIn("call_infra_nginx_name_taken", ci_i18n_keys())
+
+    def test_name_match_ignores_case_and_covers_the_turn_name(self):
+        text = NGINX_PROBE.replace(
+            "ntfy.exemple.test /etc/nginx/sites-enabled/x",
+            "TURN.Exemple.test /etc/nginx/sites-enabled/y",
+        )
+        with self.assertRaises(ci.Refusal) as caught:
+            ci.plan_install(ci.parse_probe(text), production(), NOW)
+        self.assertEqual(caught.exception.values["name"], "turn.exemple.test")
+        self.assertEqual(
+            caught.exception.values["file"], "/etc/nginx/sites-enabled/y"
+        )
+
+    def test_wildcards_and_the_catch_all_name_are_not_taken(self):
+        # nginx préfère un nom exact à un joker et à « _ » : rien à refuser.
+        text = NGINX_PROBE.replace(
+            "@@NGINX_NAME ntfy.exemple.test /etc/nginx/sites-enabled/x\n", ""
+        )
+        plan = ci.plan_install(ci.parse_probe(text), production(), NOW)
+        self.assertFalse(plan.nothing_to_do)
+
+    def test_nginx_and_certbot_ports_are_not_busy_for_themselves(self):
+        self.assertEqual(ci.PROCESSES["nginx"], "nginx")
+        self.assertEqual(ci.PROCESSES["certbot"], "certbot")
+        facts = base_facts(
+            busy_ports=(("tcp", 80, "nginx"), ("tcp", 443, "nginx")),
+            nginx=nginx_facts(),
+        )
+        ci.plan_install(facts, production(nginx="existing"), NOW)
+        facts = base_facts(busy_ports=(("tcp", 80, "certbot"),))
+        ci.plan_install(facts, coturn_only(), NOW)
+
+    def sandbox(self, nginx_conf, files=None, links=None, dump=None):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = os.path.join(tmp.name, "root")
+        stubs = os.path.join(tmp.name, "stubs")
+        write(
+            os.path.join(root, "etc/os-release"),
+            'ID=debian\nVERSION_ID="13"\n',
+            0o644,
+        )
+        os.makedirs(os.path.join(root, "run/systemd/system"))
+        if nginx_conf is not None:
+            write(
+                os.path.join(root, "etc/nginx/nginx.conf"), nginx_conf, 0o644
+            )
+        for path, text in (files or {}).items():
+            write(os.path.join(root, path.lstrip("/")), text, 0o644)
+        for path, target in (links or {}).items():
+            os.symlink(target, os.path.join(root, path.lstrip("/")))
+        write(
+            os.path.join(stubs, "systemctl"),
+            "#!/bin/sh\n"
+            'case "$1 $2" in\n'
+            "  'is-active nginx') echo active ;;\n"
+            "  *) exit 3 ;;\n"
+            "esac\n",
+        )
+        write(
+            os.path.join(stubs, "certbot"),
+            "#!/bin/sh\n"
+            'case "$1" in\n'
+            "  --version) echo 'certbot 4.0.0' ;;\n"
+            "  certificates) cat <<'EOF'\n"
+            "Found the following certs:\n"
+            "  Certificate Name: erplibre-call\n"
+            "    Domains: ntfy.exemple.test turn.exemple.test\n"
+            "    Expiry Date: 2027-01-29 10:00:00+00:00 (VALID: 89 days)\n"
+            "EOF\n"
+            "  ;;\n"
+            "  *) exit 2 ;;\n"
+            "esac\n",
+        )
+        write(
+            os.path.join(stubs, "dpkg-query"),
+            "#!/bin/sh\n"
+            "echo 'install ok installed python3-certbot-dns-cloudflare'\n"
+            "echo 'deinstall ok config-files python3-certbot-dns-ovh'\n",
+        )
+        nginx = "#!/bin/sh\nexit 0\n"
+        if dump is not None:
+            write(os.path.join(tmp.name, "dump"), dump, 0o644)
+            nginx = (
+                "#!/bin/sh\n"
+                f'[ "$1" = -T ] && cat {shlex.quote(tmp.name)}/dump\n'
+            )
+        write(os.path.join(stubs, "nginx"), nginx)
+        write(os.path.join(stubs, "uname"), "#!/bin/sh\necho hote\n")
+        for name in ("ss", "ip", "ufw", "nft", "iptables", "pacman"):
+            write(os.path.join(stubs, name), "#!/bin/sh\nexit 1\n")
+        env = dict(os.environ, PATH=stubs + ":" + os.environ["PATH"])
+        done = subprocess.run(
+            ["sh", "-c", ci.probe_script(root=root)],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=30,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return root, ci.parse_probe(done.stdout)
+
+    DEBIAN_NGINX_CONF = (
+        "http {\n"
+        "    include /etc/nginx/conf.d/*.conf;\n"
+        "    include /etc/nginx/sites-enabled/*;\n"
+        "}\n"
+    )
+
+    def test_probe_reads_nginx_and_certbot_on_the_host(self):
+        ours = ci.MARKER + "\nserver { server_name ntfy.exemple.test; }\n"
+        _root, facts = self.sandbox(
+            self.DEBIAN_NGINX_CONF,
+            {
+                "/etc/nginx/sites-enabled/x": (
+                    "server {\n"
+                    "  listen 80;\n"
+                    "  server_name ntfy.exemple.test # server_name faux\n"
+                    "      www.exemple.test;\n"
+                    "  proxy_ssl_server_name on;\n"
+                    "}\n"
+                ),
+                "/etc/nginx/sites-available/erplibre-call-ntfy.conf": ours,
+                "/etc/nginx/conf.d/autre.conf": (
+                    "server { server_name autre.exemple.test; }\n"
+                ),
+                "/etc/letsencrypt/live/erplibre-call/cert.pem": "x\n",
+                "/etc/letsencrypt/renewal/erplibre-call.conf.erplibre-hold": (
+                    "[renewalparams]\nauthenticator = webroot\n"
+                ),
+            },
+            # Le lien de l'outil dans sites-enabled n'est pas un site
+            # étranger.
+            links={
+                "/etc/nginx/sites-enabled/erplibre-call-ntfy.conf": (
+                    "../sites-available/erplibre-call-ntfy.conf"
+                )
+            },
+        )
+        self.assertEqual(facts.nginx["state"], "active")
+        self.assertEqual(facts.nginx["layout"], "debian")
+        self.assertFalse(facts.nginx["include"])
+        self.assertEqual(
+            set(facts.nginx["names"]),
+            {
+                ("ntfy.exemple.test", "/etc/nginx/sites-enabled/x"),
+                ("www.exemple.test", "/etc/nginx/sites-enabled/x"),
+                ("autre.exemple.test", "/etc/nginx/conf.d/autre.conf"),
+            },
+        )
+        self.assertEqual(facts.certbot["version"], "4.0.0")
+        self.assertEqual(
+            facts.certbot["lineage"],
+            ("ntfy.exemple.test", "turn.exemple.test"),
+        )
+        self.assertTrue(facts.certbot["held"])
+        self.assertEqual(facts.certbot["plugins"], ("cloudflare",))
+        # Lu dans le fichier mis de côté quand il n'y en a pas d'actif.
+        self.assertEqual(facts.certbot["authenticator"], "webroot")
+        self.assertIsNone(facts.certbot["timer_added"])
+
+    def test_probe_reads_the_timer_the_tool_added(self):
+        # Le minuteur du paquet que l'installation a noté, puis les unités
+        # propres de l'outil (MARKER en tête) ; une unité d'une autre main
+        # ou un nom hors de CERTBOT_TIMERS ne compte pas.
+        with open(ci.INSTALLERS["certbot"], encoding="utf-8") as handle:
+            self.assertIn(
+                f'TIMER_RECORD="{ci.CERTBOT_TIMER_RECORD}"', handle.read()
+            )
+        record = ci.CERTBOT_TIMER_RECORD
+        own = "/etc/systemd/system/erplibre-call-certbot"
+        cases = (
+            ({record: "certbot-renew.timer\n"}, "certbot-renew.timer"),
+            ({record: "certbot.timer\n"}, "certbot.timer"),
+            (
+                {own + ".timer": ci.MARKER + "\n[Timer]\n"},
+                ci.CERTBOT_OWN_TIMER,
+            ),
+            ({own + ".service": ci.MARKER + "\n"}, ci.CERTBOT_OWN_TIMER),
+            ({own + ".timer": "[Timer]\n"}, None),
+            ({record: "autre.timer\n"}, None),
+            ({}, None),
+        )
+        for files, expected in cases:
+            with self.subTest(files=files):
+                _root, facts = self.sandbox(self.DEBIAN_NGINX_CONF, files)
+                self.assertEqual(facts.certbot["timer_added"], expected)
+
+    def test_parse_keeps_only_a_known_added_timer(self):
+        for line, expected in (
+            ("certbot-renew.timer", "certbot-renew.timer"),
+            ("erplibre-call-certbot.timer", ci.CERTBOT_OWN_TIMER),
+            ("certbot.timer;rm", None),
+            ("autre.timer", None),
+            ("", None),
+        ):
+            with self.subTest(line=line):
+                text = NGINX_PROBE.replace(
+                    "@@FIREWALL none\n",
+                    f"@@TIMER_ADDED {line}\n@@FIREWALL none\n",
+                )
+                facts = ci.parse_probe(text)
+                self.assertEqual(facts.certbot["timer_added"], expected)
+
+    def test_probe_reads_every_included_file_from_nginx_t(self):
+        # Un dossier inclus hors des emplacements connus porte un nom pris :
+        # « nginx -T » imprime chaque fichier lu, sous son chemin.
+        dump = (
+            "# configuration file /etc/nginx/nginx.conf:\n"
+            "http {\n"
+            "    include /etc/nginx/vhosts/*.conf;\n"
+            "    include /etc/nginx/erplibre-call.d/*.conf;\n"
+            "}\n"
+            "\n"
+            "# configuration file /etc/nginx/vhosts/a.conf:\n"
+            "server { server_name ntfy.exemple.test\n"
+            "    www.exemple.test; }\n"
+            "\n"
+            "# configuration file /etc/nginx/erplibre-call.d/"
+            "erplibre-call-ntfy.conf:\n"
+            f"{ci.MARKER}\n"
+            "server { server_name turn.exemple.test; }\n"
+            "\n"
+        )
+        _root, facts = self.sandbox(
+            "http {\n    include /etc/nginx/erplibre-call.d/*.conf;\n}\n",
+            # Lu seulement quand nginx -T ne répond pas.
+            {"/etc/nginx/conf.d/autre.conf": "server_name autre.test;\n"},
+            dump=dump,
+        )
+        self.assertEqual(
+            facts.nginx["names"],
+            (
+                ("ntfy.exemple.test", "/etc/nginx/vhosts/a.conf"),
+                ("www.exemple.test", "/etc/nginx/vhosts/a.conf"),
+            ),
+        )
+        with self.assertRaises(ci.Refusal) as caught:
+            ci.plan_install(facts, production(nginx="existing"), NOW)
+        self.assertEqual(
+            caught.exception.values["file"], "/etc/nginx/vhosts/a.conf"
+        )
+
+    def test_probe_skips_the_tool_site(self):
+        ours = ci.MARKER + "\nserver { server_name ntfy.exemple.test; }\n"
+        _root, facts = self.sandbox(
+            self.DEBIAN_NGINX_CONF,
+            {"/etc/nginx/sites-enabled/erplibre-call-ntfy.conf": ours},
+        )
+        self.assertEqual(facts.nginx["names"], ())
+
+    def test_probe_arch_layouts(self):
+        bare = "http {\n    server { server_name localhost; }\n}\n"
+        _root, facts = self.sandbox(bare)
+        self.assertEqual(facts.nginx["layout"], "arch-include")
+        self.assertFalse(facts.nginx["include"])
+        self.assertEqual(
+            facts.nginx["names"], (("localhost", "/etc/nginx/nginx.conf"),)
+        )
+        ours = "http {\n    include /etc/nginx/erplibre-call.d/*.conf;\n}\n"
+        _root, facts = self.sandbox(ours)
+        self.assertEqual(facts.nginx["layout"], "arch-include")
+        self.assertTrue(facts.nginx["include"])
+        confd = "http {\n    include conf.d/*.conf;\n}\n"
+        self.assertEqual(self.sandbox(confd)[1].nginx["layout"], "confd")
+
+    def test_probe_without_nginx_conf_says_absent(self):
+        _root, facts = self.sandbox(None)
+        self.assertIsNone(facts.nginx)
+
+
+def ci_i18n_keys():
+    from script.todo import todo_i18n
+
+    return set(todo_i18n.TRANSLATIONS)
+
+
+# Bouchon des installateurs de production : note l'ordre des appels (avec
+# l'étape de nginx), leur environnement (un fichier par appel), imprime la
+# sortie préparée pour cet appel et rend le code demandé. SIGNAL_AT=<étape>
+# envoie TERM au script joué pendant cette étape.
+STUB_BASH_PROD = r"""#!/bin/sh
+name=$(basename "$1" .sh)
+tag=$name${NGINX_STAGE:+-$NGINX_STAGE}
+echo "$tag" >> "$LOG/order"
+cp "$1" "$LOG/$tag.payload"
+n=0
+while [ -e "$LOG/$tag.$n.env" ]; do n=$((n + 1)); done
+env | grep -E '^(TURN|NTFY|NGINX|CERTBOT|RENEWED|ERPLIBRE)_' | sort \
+    > "$LOG/$tag.$n.env"
+[ -n "${TURN_CERT_FILE:-}" ] && cat "$TURN_CERT_FILE" > "$LOG/$tag.$n.cert"
+[ -f "$OUT/$tag" ] && cat "$OUT/$tag"
+if [ "${SIGNAL_AT:-}" = "$tag" ]; then
+    # Le script joué mène sa session : son pid est le groupe de ce bouchon.
+    read -r _ _ _ _ group _ < /proc/$$/stat
+    kill -TERM "$group"
+fi
+v=$(echo "$tag" | tr -- '-.' '__')
+# RC_<étape>_<n> vise le passage n (0 : le premier), RC_<étape> chacun.
+eval "exit \${RC_${v}_$n:-\${RC_$v:-0}}"
+"""
+
+LINEAGE = "/etc/letsencrypt/live/erplibre-call"
+RENEWAL = "/etc/letsencrypt/renewal/erplibre-call.conf"
+CREDENTIALS = "dns_cloudflare_api_token = Inventejeton0123456789abcdef\n"
+CERTBOT_ISSUED = (
+    "@@CERTBOT staging-ok\n"
+    "@@CERTBOT_TIMER certbot.timer present\n"
+    f"@@CERTBOT issued {LINEAGE}\n"
+)
+
+
+class TestProductionInstall(unittest.TestCase):
+    """Script d'installation de production joué dans une racine
+    temporaire : ordre nginx (acme), certbot, crochet, nginx (full), état ;
+    arrêt avant l'état à chaque échec ; état consigné par ce passage même."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = os.path.join(tmp.name, "root")
+        self.log = os.path.join(tmp.name, "log")
+        self.out = os.path.join(tmp.name, "out")
+        self.stubs = os.path.join(tmp.name, "stubs")
+        self.scratch = os.path.join(tmp.name, "scratch")
+        for path in (self.root, self.log, self.out, self.scratch):
+            os.makedirs(path)
+        write(os.path.join(self.stubs, "bash"), STUB_BASH_PROD)
+        write(os.path.join(self.stubs, "systemctl"), STUB_SYSTEMCTL)
+        for name in ("chown", "useradd"):
+            write(
+                os.path.join(self.stubs, name),
+                '#!/bin/sh\necho "%s $*" >> "$LOG/calls"\n' % name,
+            )
+        write(os.path.join(self.stubs, "id"), "#!/bin/sh\nexit 0\n")
+
+    def path(self, host_path):
+        return self.root + host_path
+
+    def read(self, path):
+        with open(path) as handle:
+            return handle.read()
+
+    def run_script(self, plan, outputs=None, **env):
+        for tag, text in (outputs or {}).items():
+            write(os.path.join(self.out, tag), text, 0o644)
+        script = ci.install_script(plan, STAMP, root=self.root)
+        full = dict(
+            os.environ,
+            PATH=self.stubs + ":" + os.environ["PATH"],
+            LOG=self.log,
+            OUT=self.out,
+            TMPDIR=self.scratch,
+        )
+        full.update(env)
+        return subprocess.run(
+            ["sh", "-c", script],
+            capture_output=True,
+            text=True,
+            env=full,
+            timeout=60,
+            start_new_session=True,
+        )
+
+    def order(self):
+        path = os.path.join(self.log, "order")
+        return self.read(path).split() if os.path.exists(path) else []
+
+    def env_of(self, tag, n=0):
+        return dict(
+            line.split("=", 1)
+            for line in self.read(
+                os.path.join(self.log, f"{tag}.{n}.env")
+            ).splitlines()
+        )
+
+    def state(self):
+        return json.loads(self.read(self.path(ci.STATE_PATH)))
+
+    def assert_no_state(self, done):
+        self.assertNotEqual(done.returncode, 0)
+        self.assertFalse(os.path.exists(self.path(ci.STATE_PATH)))
+        self.assertEqual(ci.marker_lines(done.stdout)[-1], ("SAVED", "no"))
+
+    def lineage_on_disk(self):
+        write(self.path(LINEAGE + "/fullchain.pem"), "chaine\n", 0o644)
+        write(self.path(LINEAGE + "/privkey.pem"), "cle\n", 0o600)
+
+    # --- Ordre ---------------------------------------------------------
+
+    def test_script_order_acme_certbot_hook_full_state(self):
+        plan = ci.plan_install(base_facts(), production(), NOW)
+        script = ci.install_script(plan, STAMP)
+        acme = script.index("NS=acme")
+        certbot = script.index('exec bash "$D/install_certbot.sh"')
+        guard = script.index("step_rc certbot || fail certbot")
+        hook = script.index("RENEWED_LINEAGE=")
+        full = script.index("NGINX_STAGE=full")
+        state = script.index('> "$STATE.new"')
+        self.assertLess(acme, certbot)
+        self.assertLess(certbot, guard)
+        self.assertLess(guard, hook)
+        self.assertLess(hook, full)
+        self.assertLess(full, state)
+        self.assertEqual(script.count('> "$STATE.new"'), 1)
+        self.assertIn("NGINX_ACME_ROOT=/var/lib/erplibre-call-acme", script)
+        self.assertIn("CERTBOT_WEBROOT=/var/lib/erplibre-call-acme", script)
+
+    def test_first_run_order_on_the_host(self):
+        plan = ci.plan_install(base_facts(), production(), NOW)
+        done = self.run_script(plan, {"install_certbot": CERTBOT_ISSUED})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(
+            self.order(),
+            [
+                "install_coturn",
+                "install_ntfy",
+                "install_nginx-acme",
+                "install_certbot",
+                "erplibre-call",
+                "install_coturn",
+                "install_nginx-full",
+            ],
+        )
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("ACTIVE", "nginx active"), markers)
+        self.assertEqual(markers[-1], ("SAVED", "yes"))
+        self.assertEqual(os.listdir(self.scratch), [])
+
+    def test_installer_environments(self):
+        plan = ci.plan_install(base_facts(), production(), NOW)
+        done = self.run_script(plan, {"install_certbot": CERTBOT_ISSUED})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        acme = self.env_of("install_nginx-acme")
+        self.assertEqual(
+            acme["NGINX_NAMES"], "turn.exemple.test ntfy.exemple.test"
+        )
+        self.assertEqual(acme["NGINX_NTFY_NAME"], "ntfy.exemple.test")
+        self.assertEqual(acme["NGINX_ACME_ROOT"], ci.ACME_ROOT)
+        self.assertEqual(acme["NGINX_INSTALL"], "1")
+        # Le paquet Debian inclut sites-enabled : nginx.conf ne change pas.
+        self.assertNotIn("NGINX_ADOPT_INCLUDE", acme)
+        certbot = self.env_of("install_certbot")
+        self.assertEqual(
+            certbot["CERTBOT_NAMES"], "turn.exemple.test ntfy.exemple.test"
+        )
+        self.assertEqual(certbot["CERTBOT_METHOD"], "webroot")
+        self.assertEqual(certbot["CERTBOT_WEBROOT"], ci.ACME_ROOT)
+        self.assertEqual(certbot["CERTBOT_EMAIL"], "admin@exemple.test")
+        self.assertNotIn("CERTBOT_SKIP_STAGING", certbot)
+        full = self.env_of("install_nginx-full")
+        self.assertEqual(full["NGINX_CERT_FILE"], LINEAGE + "/fullchain.pem")
+        self.assertEqual(full["NGINX_KEY_FILE"], LINEAGE + "/privkey.pem")
+        self.assertEqual(full["NGINX_UPSTREAM_PORT"], "8080")
+        hook = self.env_of("erplibre-call")
+        self.assertEqual(hook["RENEWED_LINEAGE"], self.path(LINEAGE))
+        self.assertEqual(hook["ERPLIBRE_CALL_ROOT"], self.root)
+        # Aucun `export` nu, qui imprimerait l'environnement du script.
+        script = ci.install_script(plan, STAMP)
+        self.assertNotRegex(script, r"(?m)^\s*export\s*$")
+        self.assertNotIn("export PATH", done.stdout)
+
+    # --- Ligne include de nginx.conf -------------------------------------
+
+    INCLUDE_LINE = "+    include /etc/nginx/erplibre-call.d/*.conf;"
+
+    def existing_nginx(self, **nginx):
+        return base_facts(
+            busy_ports=(("tcp", 22, "sshd"), ("tcp", 80, "nginx")),
+            nginx=nginx_facts(**nginx),
+        )
+
+    def test_include_line_is_announced_before_it_is_accepted(self):
+        # Un nginx.conf qui n'inclut aucun dossier de sites reçoit une
+        # ligne : le résumé la montre avant le oui, le script l'accepte.
+        facts = self.existing_nginx(layout="arch-include")
+        plan = ci.plan_install(facts, production(nginx="existing"), NOW)
+        shown = dict(plan.diffs)
+        self.assertIn(ci.NGINX_CONF, shown)
+        self.assertIn(self.INCLUDE_LINE, shown[ci.NGINX_CONF].splitlines())
+        self.assertIn("NGINX_ADOPT_INCLUDE=1", ci.install_script(plan, STAMP))
+
+    def test_no_include_consent_when_nginx_conf_does_not_change(self):
+        for nginx in (
+            {"layout": "arch-include", "include": True},
+            {"layout": "debian"},
+            {"layout": "confd"},
+        ):
+            with self.subTest(nginx=nginx):
+                facts = self.existing_nginx(**nginx)
+                plan = ci.plan_install(
+                    facts, production(nginx="existing"), NOW
+                )
+                self.assertNotIn(ci.NGINX_CONF, dict(plan.diffs))
+                self.assertNotIn(
+                    "NGINX_ADOPT_INCLUDE", ci.install_script(plan, STAMP)
+                )
+
+    def test_nginx_installed_on_arch_takes_the_include_line(self):
+        # Le nginx.conf est celui du paquet que ce passage installe :
+        # aucun fichier de l'administrateur à montrer.
+        facts = base_facts(family="arch", os_id="arch")
+        plan = ci.plan_install(facts, production(), NOW)
+        self.assertNotIn(ci.NGINX_CONF, dict(plan.diffs))
+        self.assertIn("NGINX_ADOPT_INCLUDE=1", ci.install_script(plan, STAMP))
+
+    def test_missing_include_line_is_never_nothing_to_do(self):
+        ans = production()
+        there = nginx_facts(layout="arch-include", include=True)
+        facts = production_installed(ans, nginx=there)
+        ans = dataclasses.replace(ans, nginx="existing")
+        self.assertTrue(ci.plan_install(facts, ans, NOW).nothing_to_do)
+        gone = nginx_facts(layout="arch-include")
+        facts = production_installed(ans, nginx=gone)
+        self.assertFalse(ci.plan_install(facts, ans, NOW).nothing_to_do)
+
+    def test_hook_installed_from_the_product_file(self):
+        with open(ci.HOOK_SOURCE) as handle:
+            self.assertEqual(ci.deploy_hook_text(), handle.read())
+        plan = ci.plan_install(base_facts(), production(), NOW)
+        done = self.run_script(plan, {"install_certbot": CERTBOT_ISSUED})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        hook = self.path(ci.HOOK_PATH)
+        self.assertEqual(self.read(hook), ci.deploy_hook_text())
+        self.assertEqual(stat.S_IMODE(os.stat(hook).st_mode), 0o755)
+        self.assertEqual(
+            ci.HOOK_PATH, "/etc/letsencrypt/renewal-hooks/deploy/erplibre-call"
+        )
+
+    # --- coturn et la lignée --------------------------------------------
+
+    def test_first_run_coturn_without_then_with_the_certificate(self):
+        # Pas de TURN_ALT_TLS_PORT tant qu'aucun certificat n'existe ;
+        # coturn reprend la lignée après la délivrance. Le crochet ne le
+        # peut pas : aucun état ne nomme encore coturn.
+        plan = ci.plan_install(base_facts(), coturn_only(turns_443=True), NOW)
+        done = self.run_script(plan, {"install_certbot": CERTBOT_ISSUED})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(
+            self.order(),
+            [
+                "install_coturn",
+                "install_certbot",
+                "erplibre-call",
+                "install_coturn",
+            ],
+        )
+        first = self.env_of("install_coturn", 0)
+        self.assertNotIn("TURN_CERT_FILE", first)
+        self.assertNotIn("TURN_ALT_TLS_PORT", first)
+        second = self.env_of("install_coturn", 1)
+        self.assertEqual(
+            second["TURN_CERT_FILE"], self.path(LINEAGE + "/fullchain.pem")
+        )
+        self.assertEqual(
+            second["TURN_KEY_FILE"], self.path(LINEAGE + "/privkey.pem")
+        )
+        self.assertEqual(second["TURN_ALT_TLS_PORT"], "443")
+        self.assertNotIn("TURN_ALLOW_PRIVATE", second)
+        self.assertEqual(
+            self.env_of("install_certbot")["CERTBOT_METHOD"], "standalone"
+        )
+
+    def test_lineage_already_there_coturn_runs_once_with_it(self):
+        self.lineage_on_disk()
+        plan = ci.plan_install(base_facts(), production(), NOW)
+        done = self.run_script(
+            plan,
+            {"install_certbot": CERTBOT_ISSUED.replace("issued", "unchanged")},
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        # Le site complet sert déjà le défi : 443 ne tombe pas le temps de
+        # certbot.
+        self.assertEqual(
+            self.order(),
+            [
+                "install_coturn",
+                "install_ntfy",
+                "install_nginx-full",
+                "install_certbot",
+                "erplibre-call",
+                "install_nginx-full",
+            ],
+        )
+        coturn = self.env_of("install_coturn")
+        self.assertEqual(
+            coturn["TURN_CERT_FILE"], self.path(LINEAGE + "/fullchain.pem")
+        )
+        self.assertEqual(
+            self.read(os.path.join(self.log, "install_coturn.0.cert")),
+            "chaine\n",
+        )
+
+    def test_reinstall_with_a_reissued_lineage_hands_it_to_coturn(self):
+        # Pas d'état encore : le crochet ne connaît pas coturn, qui reprend
+        # la nouvelle lignée par son installateur.
+        self.lineage_on_disk()
+        plan = ci.plan_install(base_facts(), coturn_only(), NOW)
+        skipped = "@@HOOK coturn-skip not-in-state\n"
+        done = self.run_script(
+            plan, {"install_certbot": CERTBOT_ISSUED, "erplibre-call": skipped}
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.order().count("install_coturn"), 2)
+        self.assertEqual(
+            self.env_of("install_coturn", 1)["TURN_CERT_FILE"],
+            self.path(LINEAGE + "/fullchain.pem"),
+        )
+
+    def test_hook_that_handed_the_lineage_spares_coturn_a_restart(self):
+        # Relance : le crochet a copié la lignée et signalé coturn (SIGUSR2)
+        # ; aucun second passage de l'installateur, qui le redémarrerait.
+        self.lineage_on_disk()
+        plan = ci.plan_install(base_facts(), coturn_only(), NOW)
+        handed = "@@HOOK signal coturn\n@@HOOK applied\n"
+        done = self.run_script(
+            plan, {"install_certbot": CERTBOT_ISSUED, "erplibre-call": handed}
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.order().count("install_coturn"), 1)
+
+    # --- Échecs ---------------------------------------------------------
+
+    def test_certbot_failure_stops_before_the_state(self):
+        plan = ci.plan_install(base_facts(), production(), NOW)
+        done = self.run_script(
+            plan,
+            {"install_certbot": "@@CERTBOT failed Detail: refus du serveur\n"},
+            RC_install_certbot="1",
+        )
+        self.assert_no_state(done)
+        self.assertEqual(self.order()[-1], "install_certbot")
+        self.assertIn(("FAILED", "certbot"), ci.marker_lines(done.stdout))
+        self.assertTrue(
+            os.path.exists(self.path(ci.PENDING_DIR + "/certbot.json"))
+        )
+        self.assertTrue(
+            os.path.exists(self.path(ci.PENDING_DIR + "/nginx.json"))
+        )
+
+    def test_each_step_failure_stops_before_the_state(self):
+        cases = {
+            "RC_install_coturn": "install_coturn",
+            "RC_install_ntfy": "install_ntfy",
+            "RC_install_nginx_acme": "install_nginx-acme",
+            "RC_erplibre_call": "erplibre-call",
+            "RC_install_nginx_full": "install_nginx-full",
+        }
+        for variable, last in cases.items():
+            with self.subTest(variable=variable):
+                self.tearDown_root()
+                plan = ci.plan_install(base_facts(), production(), NOW)
+                done = self.run_script(
+                    plan,
+                    {"install_certbot": CERTBOT_ISSUED},
+                    **{variable: "1"},
+                )
+                self.assert_no_state(done)
+                self.assertEqual(self.order()[-1], last)
+
+    def test_installer_markers_override_the_recorded_origin(self):
+        # L'état dit nginx et certbot trouvés sur l'hôte ; l'administrateur
+        # les a retirés depuis, ce passage les installe : la désinstallation
+        # doit les purger. Même règle en Python et en sh.
+        ans = production(
+            acme="dns", dns_plugin="cloudflare", dns_credentials=CREDENTIALS
+        )
+        prior = production_installed(ans)
+        state = copy.deepcopy(prior.state)
+        state["nginx"]["installed_by_tool"] = False
+        state["certbot"]["installed_by_tool"] = False
+        state["certbot"]["plugins_installed"] = []
+        facts = dataclasses.replace(
+            prior,
+            state=state,
+            nginx=None,
+            certbot=certbot_facts(plugins=("cloudflare",), version="absent"),
+            busy_ports=(),
+        )
+        plan = ci.plan_install(
+            facts, dataclasses.replace(ans, nginx="existing"), NOW
+        )
+        self.assertIs(plan.new_state["nginx"]["installed_by_tool"], False)
+        self.assertIs(plan.new_state["certbot"]["installed_by_tool"], False)
+        self.assertEqual(plan.new_state["certbot"]["plugins_installed"], [])
+        done = self.run_script(
+            plan,
+            {
+                "install_nginx-full": "@@NGINX_INSTALLED 1\n",
+                "install_certbot": "@@CERTBOT_INSTALLED 1\n"
+                "@@CERTBOT_PLUGIN_INSTALLED python3-certbot-dns-cloudflare\n"
+                + CERTBOT_ISSUED,
+            },
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        written = self.state()
+        self.assertEqual(written, ci.installed_state(plan, STAMP, done.stdout))
+        self.assertIs(written["nginx"]["installed_by_tool"], True)
+        self.assertIs(written["certbot"]["installed_by_tool"], True)
+        self.assertEqual(
+            written["certbot"]["plugins_installed"],
+            ["python3-certbot-dns-cloudflare"],
+        )
+
+    def test_second_coturn_pass_failure_stops_before_the_state(self):
+        # Premier passage Let's Encrypt : coturn démarre sans TLS, puis un
+        # second passage lui donne la lignée. S'il échoue, coturn reste
+        # sans TLS : aucun état ne doit dire letsencrypt.
+        unheld = f"@@CERTBOT_UNHELD {RENEWAL}\n" + CERTBOT_ISSUED
+        write(self.path(ci.RENEWAL_HOLD), "anterieur\n", 0o644)
+        os.makedirs(os.path.dirname(self.path(RENEWAL)), exist_ok=True)
+        os.rename(self.path(ci.RENEWAL_HOLD), self.path(RENEWAL))
+        plan = ci.plan_install(base_facts(), production(), NOW)
+        done = self.run_script(
+            plan, {"install_certbot": unheld}, RC_install_coturn_1="1"
+        )
+        self.assert_no_state(done)
+        self.assertEqual(self.order().count("install_coturn"), 2)
+        self.assertEqual(self.order()[-1], "install_coturn")
+        self.assertIn(("FAILED", "coturn-tls"), ci.marker_lines(done.stdout))
+        self.assertNotIn("install_nginx-full", self.order())
+        # Le fichier de renouvellement remis par certbot repart de côté.
+        self.assertTrue(os.path.exists(self.path(ci.RENEWAL_HOLD)))
+        self.assertFalse(os.path.exists(self.path(RENEWAL)))
+
+    def tearDown_root(self):
+        for path in (self.root, self.log):
+            subprocess.run(["rm", "-rf", path], check=True)
+            os.makedirs(path)
+
+    def test_inactive_nginx_leaves_no_state(self):
+        plan = ci.plan_install(base_facts(), production(), NOW)
+        done = self.run_script(
+            plan, {"install_certbot": CERTBOT_ISSUED}, ACTIVE_nginx="failed"
+        )
+        self.assert_no_state(done)
+        self.assertIn(("ACTIVE", "nginx failed"), ci.marker_lines(done.stdout))
+
+    def test_renewal_file_held_again_when_a_later_step_fails(self):
+        # install_certbot.sh remet le fichier mis de côté ; un échec après
+        # lui (crochet, nginx full, unité inactive) le remet de côté, faute
+        # d'état qui consigne Let's Encrypt.
+        unheld = f"@@CERTBOT_UNHELD {RENEWAL}\n" + CERTBOT_ISSUED
+        for env in ({"RC_erplibre_call": "1"}, {"ACTIVE_nginx": "failed"}):
+            with self.subTest(env=env):
+                self.tearDown_root()
+                write(self.path(RENEWAL), "renouvellement\n", 0o644)
+                plan = ci.plan_install(base_facts(), production(), NOW)
+                done = self.run_script(
+                    plan, {"install_certbot": unheld}, **env
+                )
+                self.assert_no_state(done)
+                self.assertFalse(os.path.exists(self.path(RENEWAL)))
+                self.assertEqual(
+                    self.read(self.path(RENEWAL + ".erplibre-hold")),
+                    "renouvellement\n",
+                )
+                self.assertIn(
+                    ("CERTBOT_REHELD", RENEWAL), ci.marker_lines(done.stdout)
+                )
+
+    def test_renewal_file_held_again_when_the_run_is_interrupted(self):
+        # Une session coupée (HUP, INT, TERM) après certbot laisse le même
+        # trou qu'un échec : aucun état ne consigne Let's Encrypt.
+        unheld = f"@@CERTBOT_UNHELD {RENEWAL}\n" + CERTBOT_ISSUED
+        write(self.path(RENEWAL), "renouvellement\n", 0o644)
+        plan = ci.plan_install(base_facts(), production(), NOW)
+        done = self.run_script(
+            plan, {"install_certbot": unheld}, SIGNAL_AT="erplibre-call"
+        )
+        self.assertEqual(done.returncode, 129, done.stdout + done.stderr)
+        self.assertFalse(os.path.exists(self.path(ci.STATE_PATH)))
+        self.assertFalse(os.path.exists(self.path(RENEWAL)))
+        self.assertEqual(
+            self.read(self.path(RENEWAL + ".erplibre-hold")),
+            "renouvellement\n",
+        )
+        self.assertNotIn("install_nginx-full", self.order())
+        self.assertEqual(os.listdir(self.scratch), [])
+
+    def test_an_interruption_after_the_state_holds_nothing(self):
+        # L'état écrit consigne Let's Encrypt : une coupure entre lui et la
+        # fin du script ne remet plus le fichier de renouvellement de côté.
+        which = shutil.which("rm")
+        write(
+            os.path.join(self.stubs, "rm"),
+            "#!/bin/sh\n"
+            'case "$*" in *"/pending/nginx.json"*)\n'
+            "  read -r _ _ _ _ group _ < /proc/$$/stat\n"
+            '  kill -TERM "$group" ;;\n'
+            "esac\n"
+            f'exec {which} "$@"\n',
+        )
+        unheld = f"@@CERTBOT_UNHELD {RENEWAL}\n" + CERTBOT_ISSUED
+        write(self.path(RENEWAL), "renouvellement\n", 0o644)
+        plan = ci.plan_install(base_facts(), production(), NOW)
+        done = self.run_script(plan, {"install_certbot": unheld})
+        self.assertEqual(done.returncode, 129, done.stdout + done.stderr)
+        self.assertEqual(self.state()["certbot"]["cert_name"], ci.CERT_NAME)
+        self.assertEqual(self.read(self.path(RENEWAL)), "renouvellement\n")
+        self.assertFalse(os.path.exists(self.path(ci.RENEWAL_HOLD)))
+
+    def test_renewal_file_left_alone_when_certbot_held_it_itself(self):
+        write(self.path(RENEWAL + ".erplibre-hold"), "garde\n", 0o644)
+        out = (
+            f"@@CERTBOT_UNHELD {RENEWAL}\n@@CERTBOT_REHELD {RENEWAL}\n"
+            "@@CERTBOT failed Detail: refus\n"
+        )
+        plan = ci.plan_install(base_facts(), production(), NOW)
+        done = self.run_script(
+            plan, {"install_certbot": out}, RC_install_certbot="1"
+        )
+        self.assert_no_state(done)
+        self.assertEqual(
+            [
+                v
+                for n, v in ci.marker_lines(done.stdout)
+                if n == "CERTBOT_REHELD"
+            ],
+            [RENEWAL],
+        )
+
+    # --- DNS, certificat fourni -----------------------------------------
+
+    def dns_answers(self, **changes):
+        values = dict(
+            acme="dns", dns_plugin="cloudflare", dns_credentials=CREDENTIALS
+        )
+        values.update(changes)
+        return coturn_only(**values)
+
+    def test_dns_credentials_only_in_base64(self):
+        plan = ci.plan_install(base_facts(), self.dns_answers(), NOW)
+        script = ci.install_script(plan, STAMP)
+        self.assertNotIn("Inventejeton0123456789abcdef", script)
+        self.assertNotIn("dns_cloudflare_api_token", script)
+        self.assertIn(b64(CREDENTIALS), script)
+        self.assertNotIn(
+            "Inventejeton", json.dumps(ci.written_state(plan, STAMP))
+        )
+
+    def test_dns_credentials_placed_root_0600(self):
+        plan = ci.plan_install(base_facts(), self.dns_answers(), NOW)
+        done = self.run_script(plan, {"install_certbot": CERTBOT_ISSUED})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        path = self.path("/etc/erplibre-call/dns/cloudflare.ini")
+        self.assertEqual(self.read(path), CREDENTIALS)
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        self.assertEqual(
+            stat.S_IMODE(os.stat(os.path.dirname(path)).st_mode), 0o700
+        )
+        certbot = self.env_of("install_certbot")
+        self.assertEqual(certbot["CERTBOT_METHOD"], "dns")
+        self.assertEqual(certbot["CERTBOT_DNS_PLUGIN"], "cloudflare")
+        self.assertEqual(
+            certbot["CERTBOT_DNS_CREDENTIALS"],
+            "/etc/erplibre-call/dns/cloudflare.ini",
+        )
+        self.assertNotIn("install_nginx", " ".join(self.order()))
+        record = self.state()["certbot"]
+        self.assertEqual(
+            record["dns_credentials"], "/etc/erplibre-call/dns/cloudflare.ini"
+        )
+        self.assertEqual(record["plugin"], "cloudflare")
+
+    def supplied_production(self):
+        return production(
+            tls="supplied", acme=None, cert_pem=WILD_CERT, key_pem=WILD_KEY
+        )
+
+    def test_supplied_production_skips_certbot_and_hook(self):
+        plan = ci.plan_install(base_facts(), self.supplied_production(), NOW)
+        script = ci.install_script(plan, STAMP)
+        self.assertNotIn("install_certbot", script)
+        self.assertNotIn("RENEWED_LINEAGE", script)
+        self.assertNotIn(ci.HOOK_PATH, script)
+        done = self.run_script(plan)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(
+            self.order(),
+            ["install_coturn", "install_ntfy", "install_nginx-full"],
+        )
+        for name, text in (("site.crt", WILD_CERT), ("site.key", WILD_KEY)):
+            path = self.path("/etc/erplibre-call/tls/" + name)
+            self.assertEqual(self.read(path), text)
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        full = self.env_of("install_nginx-full")
+        self.assertEqual(
+            full["NGINX_CERT_FILE"], "/etc/erplibre-call/tls/site.crt"
+        )
+        self.assertEqual(
+            full["NGINX_KEY_FILE"], "/etc/erplibre-call/tls/site.key"
+        )
+        self.assertEqual(full["NGINX_ACME_ROOT"], "")
+        # coturn reçoit le même certificat, qu'il copie en turn.{crt,key}.
+        self.assertEqual(
+            self.read(os.path.join(self.log, "install_coturn.0.cert")),
+            WILD_CERT,
+        )
+        state = self.state()
+        self.assertNotIn("certbot", state)
+        self.assertNotIn("hook", state)
+        self.assertEqual(
+            state["nginx"]["tls_files"],
+            [
+                "/etc/erplibre-call/tls/site.crt",
+                "/etc/erplibre-call/tls/site.key",
+            ],
+        )
+
+    # --- État -----------------------------------------------------------
+
+    def test_state_records_what_the_installers_reported(self):
+        facts = base_facts(family="arch", os_id="arch")
+        ans = production(
+            acme="dns", dns_plugin="cloudflare", dns_credentials=CREDENTIALS
+        )
+        plan = ci.plan_install(facts, ans, NOW)
+        nginx_out = (
+            "@@NGINX_INSTALLED 1\n"
+            "@@NGINX_LAYOUT arch-include\n"
+            "@@NGINX_INCLUDE /etc/nginx/nginx.conf\n"
+            "@@NGINX_BACKUP /etc/nginx/nginx.conf.bak-20261031101500\n"
+            "@@NGINX_SITE /etc/nginx/erplibre-call.d/erplibre-call-ntfy.conf\n"
+            "@@NGINX active\n"
+        )
+        certbot_out = (
+            "@@CERTBOT_INSTALLED 1\n"
+            "@@CERTBOT_PLUGIN_INSTALLED certbot-dns-cloudflare\n"
+            "@@CERTBOT staging-ok\n"
+            "@@CERTBOT_TIMER certbot-renew.timer added\n"
+            f"@@CERTBOT issued {LINEAGE}\n"
+        )
+        done = self.run_script(
+            plan,
+            {"install_nginx-full": nginx_out, "install_certbot": certbot_out},
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        state = self.state()
+        self.assertEqual(state, ci.installed_state(plan, STAMP, done.stdout))
+        nginx = state["nginx"]
+        self.assertTrue(nginx["installed_by_tool"])
+        self.assertEqual(nginx["layout"], "arch-include")
+        self.assertEqual(
+            nginx["site"], "/etc/nginx/erplibre-call.d/erplibre-call-ntfy.conf"
+        )
+        self.assertIsNone(nginx["link"])
+        self.assertEqual(nginx["include"], "/etc/nginx/nginx.conf")
+        self.assertEqual(
+            nginx["backup"], "/etc/nginx/nginx.conf.bak-20261031101500"
+        )
+        certbot = state["certbot"]
+        self.assertTrue(certbot["installed_by_tool"])
+        self.assertEqual(
+            certbot["plugins_installed"], ["certbot-dns-cloudflare"]
+        )
+        self.assertEqual(
+            certbot["timer"], {"unit": "certbot-renew.timer", "added": True}
+        )
+        self.assertEqual(certbot["method"], "dns")
+        self.assertEqual(
+            certbot["names"], ["turn.exemple.test", "ntfy.exemple.test"]
+        )
+        self.assertEqual(certbot["lineage"], LINEAGE)
+        self.assertEqual(
+            state["hook"], {"path": ci.HOOK_PATH, "installed_by_tool": True}
+        )
+        self.assertFalse(
+            os.path.exists(self.path(ci.PENDING_DIR + "/nginx.json"))
+        )
+        self.assertFalse(
+            os.path.exists(self.path(ci.PENDING_DIR + "/certbot.json"))
+        )
+
+    def test_state_keeps_plan_values_without_markers(self):
+        plan = ci.plan_install(base_facts(), production(), NOW)
+        done = self.run_script(plan, {"install_certbot": CERTBOT_ISSUED})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        state = self.state()
+        self.assertEqual(state, ci.installed_state(plan, STAMP, done.stdout))
+        nginx = state["nginx"]
+        self.assertEqual(nginx["layout"], "debian")
+        self.assertEqual(
+            nginx["link"], "/etc/nginx/sites-enabled/erplibre-call-ntfy.conf"
+        )
+        self.assertIsNone(nginx["include"])
+        self.assertIsNone(nginx["backup"])
+        self.assertEqual(
+            state["certbot"]["timer"],
+            {"unit": "certbot.timer", "added": False},
+        )
+
+    def test_layout_reported_by_the_installer_wins(self):
+        # Le plan prévoit « debian » sur un nginx absent de la sonde ; un
+        # paquet amont de nginx n'inclut que conf.d, ce qu'imprime
+        # install_nginx.sh.
+        plan = ci.plan_install(base_facts(), production(), NOW)
+        self.assertEqual(plan.new_state["nginx"]["layout"], "debian")
+        out = (
+            "@@NGINX_INSTALLED 1\n@@NGINX_LAYOUT confd\n"
+            "@@NGINX_SITE /etc/nginx/conf.d/erplibre-call-ntfy.conf\n"
+        )
+        done = self.run_script(
+            plan,
+            {"install_nginx-acme": out, "install_certbot": CERTBOT_ISSUED},
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        state = self.state()
+        self.assertEqual(state, ci.installed_state(plan, STAMP, done.stdout))
+        self.assertEqual(state["nginx"]["layout"], "confd")
+        self.assertEqual(
+            state["nginx"]["site"], "/etc/nginx/conf.d/erplibre-call-ntfy.conf"
+        )
+        self.assertIsNone(state["nginx"]["link"])
+
+    def test_a_marker_outside_its_form_is_ignored(self):
+        plan = ci.plan_install(base_facts(), production(), NOW)
+        out = (
+            "@@NGINX_LAYOUT ailleurs\n"
+            "@@NGINX_BACKUP /etc/nginx/x;rm -rf /\n"
+        )
+        cert = CERTBOT_ISSUED.replace("certbot.timer present", "x|y added")
+        done = self.run_script(
+            plan, {"install_nginx-full": out, "install_certbot": cert}
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        state = self.state()
+        self.assertEqual(state, ci.installed_state(plan, STAMP, done.stdout))
+        self.assertEqual(state["nginx"]["layout"], "debian")
+        self.assertIsNone(state["nginx"]["backup"])
+        self.assertIsNone(state["certbot"]["timer"])
+
+    def test_pending_origin_survives_a_failed_run(self):
+        # Un premier passage installe nginx puis certbot échoue : la relance
+        # voit nginx présent, la fiche dit qu'il vient de l'outil.
+        plan = ci.plan_install(base_facts(), production(), NOW)
+        self.run_script(plan, RC_install_certbot="1")
+        pending = json.loads(
+            self.read(self.path(ci.PENDING_DIR + "/nginx.json"))
+        )
+        self.assertEqual(
+            pending,
+            {
+                "installed_by_tool": True,
+                "was_active": None,
+                "was_enabled": None,
+            },
+        )
+        facts = base_facts(
+            nginx=dict(nginx_facts(), pending=pending),
+            busy_ports=(("tcp", 80, "nginx"),),
+        )
+        again = ci.plan_install(facts, production(nginx="existing"), NOW)
+        self.assertTrue(again.new_state["nginx"]["installed_by_tool"])
+        certbot = json.loads(
+            self.read(self.path(ci.PENDING_DIR + "/certbot.json"))
+        )
+        self.assertEqual(
+            certbot, {"installed_by_tool": True, "plugins_installed": []}
+        )
+
+    def test_plugins_of_a_failed_run_stay_recorded(self):
+        # Un état sans greffon, une relance DNS qui pose le paquet puis
+        # échoue : la suivante le trouve installé, la fiche seule le dit.
+        ans = production()
+        prior = production_installed(ans)
+        dns = dataclasses.replace(
+            ans,
+            nginx="existing",
+            acme="dns",
+            dns_plugin="cloudflare",
+            dns_credentials=CREDENTIALS,
+        )
+        pending = {
+            "installed_by_tool": False,
+            "plugins_installed": ["python3-certbot-dns-cloudflare"],
+        }
+        facts = dataclasses.replace(
+            prior,
+            certbot=dict(
+                prior.certbot, plugins=("cloudflare",), pending=pending
+            ),
+        )
+        record = ci.plan_install(facts, dns, NOW).new_state["certbot"]
+        self.assertEqual(
+            record["plugins_installed"], ["python3-certbot-dns-cloudflare"]
+        )
+
+    def test_other_dns_credentials_leave_after_certbot(self):
+        dns_dir = ci.DNS_DIR
+        for name in ("google", "cloudflare"):
+            write(self.path(f"{dns_dir}/{name}.ini"), "x\n", 0o600)
+        ans = production(
+            acme="dns", dns_plugin="cloudflare", dns_credentials=CREDENTIALS
+        )
+        plan = ci.plan_install(base_facts(), ans, NOW)
+        # certbot en échec : l'ancien fichier de renouvellement nomme
+        # encore l'ancien greffon, ses identifiants restent.
+        self.run_script(plan, RC_install_certbot="1")
+        self.assertTrue(os.path.exists(self.path(f"{dns_dir}/google.ini")))
+        done = self.run_script(plan, {"install_certbot": CERTBOT_ISSUED})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(
+            sorted(os.listdir(self.path(dns_dir))), ["cloudflare.ini"]
+        )
+        # HTTP-01 : plus aucun identifiant DNS sur l'hôte.
+        plan = ci.plan_install(base_facts(), production(), NOW)
+        done = self.run_script(plan, {"install_certbot": CERTBOT_ISSUED})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertFalse(os.path.exists(self.path(dns_dir)))
+
+    def test_fiches_of_a_failed_production_run_are_carried(self):
+        # Un passage de production pose nginx, certbot et un greffon puis
+        # échoue ; la relance part en développement : l'état consigne ce
+        # que les fiches disent, la désinstallation le défait.
+        nginx_pending = {"installed_by_tool": True}
+        certbot_pending = {
+            "installed_by_tool": True,
+            "plugins_installed": ["python3-certbot-dns-cloudflare"],
+        }
+        for layout in ("debian", "arch-include"):
+            with self.subTest(layout=layout):
+                facts = base_facts(
+                    nginx=dict(
+                        nginx_facts(layout=layout), pending=nginx_pending
+                    ),
+                    certbot=dict(certbot_facts(), pending=certbot_pending),
+                    busy_ports=(("tcp", 80, "nginx"),),
+                )
+                plan = ci.plan_install(facts, answers(), NOW)
+                nginx = plan.new_state["nginx"]
+                self.assertIs(nginx["installed_by_tool"], True)
+                self.assertEqual(nginx["layout"], layout)
+                self.assertEqual(
+                    (nginx["site"], nginx["link"], nginx["include"]),
+                    ci._nginx_paths(layout),
+                )
+                certbot = plan.new_state["certbot"]
+                self.assertIs(certbot["installed_by_tool"], True)
+                self.assertEqual(
+                    certbot["plugins_installed"],
+                    ["python3-certbot-dns-cloudflare"],
+                )
+                script = ci.uninstall_script(plan.new_state, False, STAMP)
+                self.assertIn(
+                    "pkg_purge python3-certbot-dns-cloudflare", script
+                )
+                self.assertIn(nginx["site"], script)
+                self.assertIn(ci.HOOK_PATH, script)
+        # Un certificat fourni en production : nginx sert, certbot non.
+        facts = base_facts(
+            nginx=nginx_facts(),
+            certbot=dict(certbot_facts(), pending=certbot_pending),
+            busy_ports=(("tcp", 80, "nginx"), ("tcp", 443, "nginx")),
+        )
+        ans = production(
+            tls="supplied",
+            acme=None,
+            nginx="existing",
+            cert_pem=WILD_CERT,
+            key_pem=WILD_KEY,
+        )
+        plan = ci.plan_install(facts, ans, NOW)
+        self.assertEqual(
+            plan.new_state["certbot"]["plugins_installed"],
+            ["python3-certbot-dns-cloudflare"],
+        )
+
+    def test_carried_fiches_leave_with_the_state_written(self):
+        write(
+            self.path(ci.PENDING_DIR + "/certbot.json"),
+            json.dumps({"installed_by_tool": True, "plugins_installed": []}),
+            0o600,
+        )
+        facts = base_facts(
+            certbot=dict(
+                certbot_facts(),
+                pending={"installed_by_tool": True, "plugins_installed": []},
+            )
+        )
+        plan = ci.plan_install(facts, answers(), NOW)
+        installed = TestPlan.both_installed(self, answers())
+        self.assertFalse(
+            ci.plan_install(
+                dataclasses.replace(installed, certbot=facts.certbot),
+                answers(),
+                NOW,
+            ).nothing_to_do
+        )
+        done = self.run_script(plan)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertFalse(
+            os.path.exists(self.path(ci.PENDING_DIR + "/certbot.json"))
+        )
+        self.assertIs(self.state()["certbot"]["installed_by_tool"], True)
+
+    def test_a_kept_record_gains_the_plugins_of_its_fiche(self):
+        ans = production(
+            acme="dns", dns_plugin="cloudflare", dns_credentials=CREDENTIALS
+        )
+        prior = production_installed(ans)
+        pending = {
+            "installed_by_tool": False,
+            "plugins_installed": ["python3-certbot-dns-google"],
+        }
+        facts = dataclasses.replace(
+            prior, certbot=dict(prior.certbot, pending=pending)
+        )
+        plan = ci.plan_install(facts, answers(), NOW)
+        self.assertEqual(
+            sorted(plan.new_state["certbot"]["plugins_installed"]),
+            ["python3-certbot-dns-cloudflare", "python3-certbot-dns-google"],
+        )
+
+    def test_a_carried_fiche_takes_the_timer_the_tool_added(self):
+        # Le passage coupé a activé un minuteur après certbot : la fiche
+        # minimale le consigne, une fiche gardée sans minuteur le gagne,
+        # une fiche qui en consigne un le garde.
+        pending = {"installed_by_tool": False, "plugins_installed": []}
+        added = {"unit": "certbot-renew.timer", "added": True}
+        facts = base_facts(
+            certbot=dict(
+                certbot_facts(),
+                pending=pending,
+                timer_added="certbot-renew.timer",
+            )
+        )
+        plan = ci.plan_install(facts, answers(), NOW)
+        self.assertEqual(plan.new_state["certbot"]["timer"], added)
+        prior = ci.plan_install(facts, answers(), NOW).new_state
+        for timer, expected in (
+            (None, added),
+            ({"unit": "certbot.timer", "added": False},) * 2,
+        ):
+            with self.subTest(timer=timer):
+                state = copy.deepcopy(prior)
+                state["certbot"]["timer"] = timer
+                kept = dataclasses.replace(facts, state=state)
+                record = ci.plan_install(kept, answers(), NOW).new_state[
+                    "certbot"
+                ]
+                self.assertEqual(record["timer"], expected)
+        # Sans minuteur ajouté, la fiche minimale n'en consigne aucun.
+        bare = base_facts(certbot=dict(certbot_facts(), pending=pending))
+        plan = ci.plan_install(bare, answers(), NOW)
+        self.assertIsNone(plan.new_state["certbot"]["timer"])
+
+    def test_the_planned_certbot_record_takes_the_added_timer(self):
+        # Un passage de production prévoit le minuteur que l'hôte dit
+        # ajouté par l'outil ; le marqueur de l'installateur l'emporte.
+        facts = base_facts(
+            certbot=dict(certbot_facts(), timer_added=ci.CERTBOT_OWN_TIMER)
+        )
+        record = ci.plan_install(facts, production(), NOW).new_state["certbot"]
+        self.assertEqual(
+            record["timer"], {"unit": ci.CERTBOT_OWN_TIMER, "added": True}
+        )
+        record = ci.plan_install(base_facts(), production(), NOW).new_state[
+            "certbot"
+        ]
+        self.assertIsNone(record["timer"])
+
+    def test_plugin_origin_from_the_probe(self):
+        ans = production(
+            acme="dns", dns_plugin="cloudflare", dns_credentials=CREDENTIALS
+        )
+        fresh = ci.plan_install(base_facts(), ans, NOW).new_state["certbot"]
+        self.assertTrue(fresh["installed_by_tool"])
+        self.assertEqual(
+            fresh["plugins_installed"], ["python3-certbot-dns-cloudflare"]
+        )
+        there = base_facts(certbot=certbot_facts(plugins=("cloudflare",)))
+        record = ci.plan_install(there, ans, NOW).new_state["certbot"]
+        self.assertFalse(record["installed_by_tool"])
+        self.assertEqual(record["plugins_installed"], [])
+
+    def test_admin_added_written_by_the_install_run(self):
+        # L'état de ce passage porte admin_added, sans attendre un second
+        # passage root.
+        foreign = 'listen-http: ":8080"\n'
+        write(self.path(ci.NTFY_CONFIG), foreign, 0o644)
+        facts = base_facts(
+            ntfy=service(ci.NTFY_CONFIG, foreign, unit="ntfy"),
+            busy_ports=(("tcp", 8080, "ntfy"),),
+        )
+        plan = ci.plan_install(
+            facts, answers(services=frozenset({"ntfy"})), NOW
+        )
+        self.assertEqual(plan.adopt, ("ntfy",))
+        done = self.run_script(
+            plan, {"install_ntfy": "@@ADMIN_PASSWORD Ab1\n"}
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        state = self.state()
+        self.assertIs(state["services"]["ntfy"]["admin_added"], True)
+        self.assertEqual(state, ci.installed_state(plan, STAMP, done.stdout))
+        self.assertEqual(
+            state,
+            ci.mark_admin_added(ci.written_state(plan, STAMP), done.stdout),
+        )
+        # Le mot de passe reste sur la sortie, nulle part sur le disque.
+        self.assertIn("@@ADMIN_PASSWORD Ab1", done.stdout)
+        self.assertNotIn("Ab1", self.read(self.path(ci.STATE_PATH)))
+
+    def test_no_admin_added_without_the_password_line(self):
+        foreign = 'listen-http: ":8080"\n'
+        write(self.path(ci.NTFY_CONFIG), foreign, 0o644)
+        facts = base_facts(
+            ntfy=service(ci.NTFY_CONFIG, foreign, unit="ntfy"),
+            busy_ports=(("tcp", 8080, "ntfy"),),
+        )
+        plan = ci.plan_install(
+            facts, answers(services=frozenset({"ntfy"})), NOW
+        )
+        done = self.run_script(plan)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        state = self.state()
+        self.assertNotIn("admin_added", state["services"]["ntfy"])
+        self.assertEqual(state, ci.written_state(plan, STAMP))
+
+    def test_dropin_recorded_with_turns_443(self):
+        record = ci.plan_install(
+            base_facts(), coturn_only(turns_443=True), NOW
+        ).new_state["services"]["coturn"]
+        self.assertEqual(
+            record["dropin"],
+            "/etc/systemd/system/coturn.service.d/erplibre-call.conf",
+        )
+        arch = base_facts(family="arch", os_id="arch")
+        record = ci.plan_install(
+            arch, coturn_only(turns_443=True), NOW
+        ).new_state["services"]["coturn"]
+        self.assertEqual(
+            record["dropin"],
+            "/etc/systemd/system/turnserver.service.d/erplibre-call.conf",
+        )
+        record = ci.plan_install(base_facts(), coturn_only(), NOW).new_state[
+            "services"
+        ]["coturn"]
+        self.assertIsNone(record["dropin"])
+
+    # --- Relance --------------------------------------------------------
+
+    def test_rerun_with_an_unchanged_lineage(self):
+        ans = production()
+        facts = production_installed(ans)
+        ans = dataclasses.replace(ans, nginx="existing")
+        self.assertTrue(ci.plan_install(facts, ans, NOW).nothing_to_do)
+        changed = dataclasses.replace(ans, ntfy_web=True)
+        plan = ci.plan_install(facts, changed, NOW)
+        self.assertFalse(plan.nothing_to_do)
+        self.assertIn("CERTBOT_SKIP_STAGING=1", ci.install_script(plan, STAMP))
+
+    def test_rerun_with_another_lineage_runs_staging(self):
+        ans = production()
+        others = {
+            "names": certbot_facts(lineage=("turn.exemple.test",)),
+            "held": certbot_facts(
+                lineage=("turn.exemple.test", "ntfy.exemple.test"), held=True
+            ),
+            "none": certbot_facts(),
+        }
+        for name, certbot in others.items():
+            with self.subTest(name):
+                facts = production_installed(ans, certbot=certbot)
+                plan = ci.plan_install(
+                    facts, dataclasses.replace(ans, nginx="existing"), NOW
+                )
+                self.assertFalse(plan.nothing_to_do)
+                self.assertNotIn(
+                    "CERTBOT_SKIP_STAGING", ci.install_script(plan, STAMP)
+                )
+
+    def test_method_change_with_the_same_names_forces_a_renewal(self):
+        # Sans renouvellement forcé, certbot dit « pas à échéance » et son
+        # fichier de renouvellement garde l'ancien authentificateur.
+        ans = production()
+        facts = production_installed(ans)
+        dns = dataclasses.replace(
+            ans,
+            nginx="existing",
+            acme="dns",
+            dns_plugin="cloudflare",
+            dns_credentials=CREDENTIALS,
+        )
+        plan = ci.plan_install(facts, dns, NOW)
+        self.assertFalse(plan.nothing_to_do)
+        self.assertFalse(plan.lineage_unchanged)
+        self.assertTrue(plan.certbot_force)
+        script = ci.install_script(plan, STAMP)
+        self.assertIn("CERTBOT_FORCE_RENEWAL=1", script)
+        self.assertNotIn("CERTBOT_SKIP_STAGING", script)
+        # Même méthode, autre greffon : renouvellement forcé aussi.
+        facts = production_installed(dns)
+        google = dataclasses.replace(dns, dns_plugin="google")
+        self.assertTrue(ci.plan_install(facts, google, NOW).certbot_force)
+        # Même méthode, même greffon : rien de forcé.
+        self.assertFalse(ci.plan_install(facts, dns, NOW).certbot_force)
+        # Lignée mise de côté sous une autre méthode : forcé aussi.
+        held = production_installed(
+            dns,
+            state=None,
+            certbot=certbot_facts(
+                lineage=ci.certificate_names(dns),
+                held=True,
+                authenticator="webroot",
+            ),
+        )
+        self.assertTrue(ci.plan_install(held, dns, NOW).certbot_force)
+
+    def test_new_dns_credentials_are_something_to_do(self):
+        old = production(
+            acme="dns", dns_plugin="cloudflare", dns_credentials=CREDENTIALS
+        )
+        facts = production_installed(old)
+        old = dataclasses.replace(old, nginx="existing")
+        self.assertTrue(ci.plan_install(facts, old, NOW).nothing_to_do)
+        new = dataclasses.replace(
+            old, dns_credentials=CREDENTIALS.replace("0123", "9876")
+        )
+        plan = ci.plan_install(facts, new, NOW)
+        self.assertFalse(plan.nothing_to_do)
+        # L'essai à blanc éprouve les nouveaux identifiants.
+        self.assertFalse(plan.lineage_unchanged)
+        self.assertFalse(plan.certbot_force)
+        # Le secret n'est consigné que par son empreinte.
+        state = json.dumps(plan.new_state)
+        self.assertNotIn("Inventejeton", state)
+        self.assertEqual(
+            plan.new_state["certbot"]["credentials_sha256"],
+            hashlib.sha256(new.dns_credentials.encode()).hexdigest(),
+        )
+
+    def test_rerun_needs_an_active_nginx(self):
+        ans = production()
+        facts = production_installed(ans, nginx=nginx_facts(state="inactive"))
+        plan = ci.plan_install(
+            facts, dataclasses.replace(ans, nginx="existing"), NOW
+        )
+        self.assertFalse(plan.nothing_to_do)
+
+    def test_development_ntfy_drops_the_production_keys(self):
+        # De la production au développement, behind-proxy et web-root
+        # partent.
+        prod = ci.ntfy_config(production())
+        dev = ci.ntfy_config(answers(), existing=prod)
+        keys = nm.read_yml_keys(dev)
+        self.assertNotIn("behind-proxy", keys)
+        self.assertNotIn("web-root", keys)
+
+    def test_fits_in_one_argument(self):
+        ans = production(
+            acme="dns", dns_plugin="cloudflare", dns_credentials=CREDENTIALS
+        )
+        script = ci.install_script(
+            ci.plan_install(base_facts(), ans, NOW), STAMP
+        )
+        self.assertLess(len(shlex.quote(script).encode()), 128 * 1024 - 4096)
+
+
+class FakePermission:
+    """`turn_client.permission` qui note ses appels et rend `result`."""
+
+    def __init__(self, result=None):
+        self.result = result or tc.Allocation(False, None, "403 Forbidden")
+        self.calls = []
+
+    def __call__(
+        self,
+        host,
+        port,
+        transport,
+        username,
+        key,
+        peer,
+        timeout=5.0,
+        cafile=None,
+        server_name=None,
+    ):
+        self.calls.append(
+            dict(
+                host=host,
+                port=port,
+                transport=transport,
+                username=username,
+                key=key,
+                peer=peer,
+            )
+        )
+        return self.result
+
+
+def production_state(ans=None, output="", facts=None):
+    """L'état qu'écrit une installation de production réussie de `ans`
+    (Let's Encrypt par nginx par défaut), marqueurs des installateurs
+    compris."""
+    plan = ci.plan_install(facts or base_facts(), ans or production(), NOW)
+    return ci.installed_state(plan, STAMP, output)
+
+
+def production_remote(
+    state,
+    certs=None,
+    hook="exec",
+    renewal="active",
+    timers=(("certbot.timer", "active"),),
+):
+    """Sortie de `check_remote_script` d'un hôte de production inventé."""
+    lines = remote_output(
+        state,
+        {"coturn": "active", "ntfy": "active"},
+        certs=certs,
+    ).splitlines()[:-1]
+    if hook:
+        lines.append(f"@@HOOK {hook}")
+    if renewal:
+        lines.append(f"@@RENEWAL {renewal}")
+    lines += [f"@@TIMER {unit} {value}" for unit, value in timers]
+    lines.append("@@END")
+    return "\n".join(lines) + "\n"
+
+
+class TestProductionCheck(unittest.TestCase):
+    """`check_local` sur un état de production : TLS de Let's Encrypt,
+    émetteur, renouvellement, ntfy par nginx sur 443, plages privées."""
+
+    def setUp(self):
+        global STAGING_CERT, PROD_CERT, PROD_KEY
+        if "STAGING_CERT" not in globals():
+            STAGING_CERT, _key = Certificates.make(
+                "staging",
+                "(STAGING) Faux Navet R99",
+                "DNS:ntfy.exemple.test,DNS:turn.exemple.test",
+            )
+            PROD_CERT, PROD_KEY = Certificates.make(
+                "prod",
+                "exemple.test",
+                "DNS:ntfy.exemple.test,DNS:turn.exemple.test",
+            )
+
+    def check(
+        self,
+        state,
+        permission=None,
+        allocate=None,
+        get=None,
+        cafile=None,
+        **remote,
+    ):
+        remote.setdefault("certs", {"coturn": TURN_CERT, "lineage": TURN_CERT})
+        facts = ci.parse_check_remote(production_remote(state, **remote))
+        self.allocate = allocate or FakeAllocate()
+        self.get = get or FakeGet()
+        self.permission = permission or FakePermission()
+        return ci.check_local(
+            facts,
+            HOST,
+            cafile,
+            allocate=self.allocate,
+            https_get=self.get,
+            now=NOW,
+            permission=self.permission,
+        )
+
+    def test_lets_encrypt_lines_and_their_targets(self):
+        lines = self.check(production_state())
+        self.assertEqual(
+            [line.name for line in lines],
+            [
+                "turn-udp",
+                "turn-tcp",
+                "turn-tls",
+                "private-denied",
+                "ntfy-health",
+                "cert-expiry",
+                "cert-issuer",
+                "renewal",
+                "firewall",
+                "service-coturn",
+                "service-ntfy",
+            ],
+        )
+        named = by_name(lines)
+        for name in (
+            "turn-tls",
+            "private-denied",
+            "ntfy-health",
+            "cert-expiry",
+            "cert-issuer",
+            "renewal",
+        ):
+            self.assertIs(named[name].ok, True, named[name])
+        tls = self.allocate.calls[2]
+        self.assertEqual(
+            (tls["transport"], tls["port"], tls["cafile"], tls["server_name"]),
+            ("tls", 5349, None, "turn.exemple.test"),
+        )
+        self.assertEqual(
+            self.get.calls,
+            [
+                dict(
+                    address=HOST,
+                    port=443,
+                    path="/v1/health",
+                    tls=True,
+                    server_name="ntfy.exemple.test",
+                    cafile=None,
+                )
+            ],
+        )
+        self.assertEqual(
+            self.permission.calls,
+            [
+                dict(
+                    host=HOST,
+                    port=3478,
+                    transport="udp",
+                    username="erplibre-check",
+                    key=bytes.fromhex(CHECK_KEY),
+                    peer="10.0.0.1",
+                )
+            ],
+        )
+        self.assertEqual(
+            named["private-denied"].detail, "call_infra_check_private_denied"
+        )
+        self.assertEqual(
+            named["cert-issuer"].values, {"issuer": "turn.exemple.test"}
+        )
+
+    def test_a_granted_private_peer_is_an_open_relay_to_the_network(self):
+        granted = FakePermission(tc.Allocation(True, RELAYED, None))
+        line = by_name(self.check(production_state(), permission=granted))[
+            "private-denied"
+        ]
+        self.assertIs(line.ok, False)
+        self.assertEqual(line.detail, "call_infra_check_private_open")
+        self.assertEqual(line.values, {"peer": "10.0.0.1"})
+
+    def test_a_failed_allocation_leaves_the_private_ranges_unknown(self):
+        failed = FakePermission(tc.Allocation(False, None, "timeout"))
+        line = by_name(self.check(production_state(), permission=failed))[
+            "private-denied"
+        ]
+        self.assertIsNone(line.ok)
+        self.assertEqual(line.detail, "call_infra_check_private_unknown")
+        self.assertEqual(line.values, {"error": "timeout"})
+
+    def test_no_check_key_checks_no_private_range(self):
+        state = production_state()
+        facts = ci.parse_check_remote(
+            production_remote(state).replace(
+                "@@CHECK_KEY " + CHECK_KEY + "\n", ""
+            )
+        )
+        permission = FakePermission()
+        line = by_name(
+            ci.check_local(
+                facts,
+                HOST,
+                None,
+                allocate=FakeAllocate(),
+                https_get=FakeGet(),
+                now=NOW,
+                permission=permission,
+            )
+        )["private-denied"]
+        self.assertIsNone(line.ok)
+        self.assertEqual(line.detail, "call_infra_check_no_key")
+        self.assertEqual(permission.calls, [])
+
+    def test_development_checks_no_private_range(self):
+        names = [
+            line.name
+            for line in ci.check_local(
+                ci.parse_check_remote(remote_output(installed_state())),
+                HOST,
+                None,
+                allocate=FakeAllocate(),
+                https_get=FakeGet(),
+                now=NOW,
+                permission=FakePermission(),
+            )
+        ]
+        self.assertNotIn("private-denied", names)
+        self.assertNotIn("renewal", names)
+
+    def test_staging_issuer_is_a_failure(self):
+        line = by_name(
+            self.check(
+                production_state(),
+                certs={"coturn": STAGING_CERT, "lineage": STAGING_CERT},
+            )
+        )["cert-issuer"]
+        self.assertIs(line.ok, False)
+        self.assertEqual(line.detail, "call_infra_check_cert_staging")
+        self.assertEqual(line.values, {"issuer": "(STAGING) Faux Navet R99"})
+
+    def test_turns_on_443(self):
+        ans = coturn_only(turns_443=True)
+        self.check(production_state(ans), certs={"coturn": TURN_CERT})
+        self.assertEqual(self.allocate.calls[2]["port"], 443)
+        self.assertEqual(self.get.calls, [])
+
+    def test_lets_encrypt_tls_failure_is_a_failure(self):
+        # Les autorités du système vérifient un certificat de Let's
+        # Encrypt : un échec TLS n'y est pas un « non vérifié ».
+        error = ssl.SSLCertVerificationError("unable to get local issuer")
+        lines = by_name(
+            self.check(
+                production_state(),
+                get=FakeGet(error),
+                allocate=FakeAllocate(tls=tc.Allocation(False, None, "tls")),
+            )
+        )
+        self.assertIs(lines["turn-tls"].ok, False)
+        self.assertIs(lines["ntfy-health"].ok, False)
+        self.assertEqual(
+            lines["ntfy-health"].detail, "call_infra_check_http_error"
+        )
+
+    def test_renewal_needs_an_executable_hook_an_active_timer_and_no_hold(
+        self,
+    ):
+        state = production_state()
+        cases = (
+            (dict(hook=None), "call_infra_check_renewal_no_hook"),
+            (dict(hook="present"), "call_infra_check_renewal_no_hook"),
+            (dict(renewal="held"), "call_infra_check_renewal_held"),
+            (dict(renewal=None), "call_infra_check_renewal_held"),
+            (
+                dict(timers=(("certbot.timer", "inactive"),)),
+                "call_infra_check_renewal_timer",
+            ),
+            (dict(timers=()), "call_infra_check_renewal_timer"),
+        )
+        for remote, detail in cases:
+            with self.subTest(remote=remote):
+                line = by_name(self.check(state, **remote))["renewal"]
+                self.assertIs(line.ok, False)
+                self.assertEqual(line.detail, detail)
+
+    def test_the_recorded_timer_is_the_one_read(self):
+        state = production_state(
+            output="@@CERTBOT_TIMER certbot-renew.timer added\n"
+        )
+        timers = (
+            ("certbot.timer", "active"),
+            ("certbot-renew.timer", "inactive"),
+        )
+        line = by_name(self.check(state, timers=timers))["renewal"]
+        self.assertIs(line.ok, False)
+        self.assertEqual(
+            line.values, {"timer": "certbot-renew.timer", "state": "inactive"}
+        )
+        timers = (("certbot-renew.timer", "active"),)
+        line = by_name(self.check(state, timers=timers))["renewal"]
+        self.assertIs(line.ok, True)
+        self.assertEqual(line.values, {"timer": "certbot-renew.timer"})
+
+    def test_supplied_certificate_behind_nginx(self):
+        ans = production(tls="supplied", cert_pem=PROD_CERT, key_pem=PROD_KEY)
+        state = production_state(ans)
+        lines = self.check(
+            state,
+            certs={"coturn": PROD_CERT, "site": PROD_CERT},
+            cafile="/ca/exemple.pem",
+            hook=None,
+            renewal=None,
+            timers=(),
+        )
+        names = [line.name for line in lines]
+        self.assertNotIn("renewal", names)
+        self.assertIn("private-denied", names)
+        named = by_name(lines)
+        self.assertIs(named["cert-expiry"].ok, True)
+        self.assertIs(named["cert-issuer"].ok, True)
+        self.assertEqual(self.get.calls[0]["port"], 443)
+        self.assertEqual(self.get.calls[0]["cafile"], "/ca/exemple.pem")
+        self.assertEqual(self.allocate.calls[2]["cafile"], "/ca/exemple.pem")
+        # Le certificat de nginx manque : l'échéance le dit.
+        line = by_name(
+            self.check(
+                state,
+                certs={"coturn": PROD_CERT},
+                hook=None,
+                renewal=None,
+                timers=(),
+            )
+        )["cert-expiry"]
+        self.assertIs(line.ok, False)
+        self.assertEqual(line.values, {"service": "site"})
+
+    def test_coturn_left_on_an_older_certificate_is_seen(self):
+        # Un crochet qui ne copierait plus les renouvellements laisse
+        # coturn sur une copie proche de l'échéance, la lignée fraîche.
+        soon, _key = Certificates.make(
+            "coturn-soon",
+            "turn.exemple.test",
+            "DNS:turn.exemple.test",
+            days=5,
+        )
+        line = by_name(
+            self.check(
+                production_state(),
+                certs={"coturn": soon, "lineage": TURN_CERT},
+            )
+        )["cert-expiry"]
+        self.assertIs(line.ok, False)
+        self.assertLess(line.values["days"], ci.CERT_WARN_DAYS)
+
+    def test_lets_encrypt_certificate_missing(self):
+        line = by_name(
+            self.check(production_state(), certs={"coturn": TURN_CERT})
+        )["cert-expiry"]
+        self.assertIs(line.ok, False)
+        self.assertEqual(line.values, {"service": "lineage"})
+
+    def test_remote_script_reads_hook_renewal_timers_and_certificates(self):
+        state = production_state()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.join(tmp, "root")
+            stubs = os.path.join(tmp, "stubs")
+            write(root + ci.STATE_PATH, json.dumps(state), 0o600)
+            write(root + ci.HOOK_PATH, "#!/bin/sh\n", 0o755)
+            write(root + ci.RENEWAL_FILE, "version = 4.0.0\n", 0o644)
+            write(
+                root + "/etc/letsencrypt/archive/erplibre-call/cert1.pem",
+                TURN_CERT,
+                0o644,
+            )
+            os.makedirs(root + ci.LINEAGE_DIR)
+            os.symlink(
+                "../../archive/erplibre-call/cert1.pem",
+                root + ci.LINEAGE_DIR + "/cert.pem",
+            )
+            write(root + ci.SITE_CERT, OTHER_CERT, 0o644)
+            write(
+                os.path.join(stubs, "systemctl"),
+                "#!/bin/sh\n"
+                'case "$1 $2" in\n'
+                "  'cat certbot.timer'|'cat erplibre-call-certbot.timer')"
+                " exit 0 ;;\n"
+                "  'is-active certbot.timer') echo active ;;\n"
+                "  'is-active erplibre-call-certbot.timer') echo inactive;"
+                " exit 3 ;;\n"
+                "  *) exit 3 ;;\n"
+                "esac\n",
+            )
+            for name in ("ufw", "nft"):
+                write(os.path.join(stubs, name), "#!/bin/sh\nexit 1\n")
+            before = snapshot(root)
+            done = subprocess.run(
+                ["sh", "-c", ci.check_remote_script(root=root)],
+                capture_output=True,
+                text=True,
+                env=dict(os.environ, PATH=stubs + ":" + os.environ["PATH"]),
+                timeout=30,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(snapshot(root), before)
+            write(root + ci.HOOK_PATH, "#!/bin/sh\n", 0o644)
+            os.rename(root + ci.RENEWAL_FILE, root + ci.RENEWAL_HOLD)
+            second = subprocess.run(
+                ["sh", "-c", ci.check_remote_script(root=root)],
+                capture_output=True,
+                text=True,
+                env=dict(os.environ, PATH=stubs + ":" + os.environ["PATH"]),
+                timeout=30,
+            )
+        facts = ci.parse_check_remote(done.stdout)
+        self.assertEqual(facts["hook"], "exec")
+        self.assertEqual(facts["renewal"], "active")
+        self.assertEqual(
+            facts["timers"],
+            {
+                "certbot.timer": "active",
+                "erplibre-call-certbot.timer": "inactive",
+            },
+        )
+        self.assertEqual(
+            facts["certs"], {"lineage": TURN_CERT, "site": OTHER_CERT}
+        )
+        facts = ci.parse_check_remote(second.stdout)
+        self.assertEqual(facts["hook"], "present")
+        self.assertEqual(facts["renewal"], "held")
+
+    def test_parse_ignores_unknown_hook_renewal_and_timer_values(self):
+        facts = ci.parse_check_remote(
+            "@@HOOK ouvert\n@@RENEWAL peut-etre\n"
+            "@@TIMER x;y.timer active\n@@TIMER certbot.timer\n"
+            "@@CERT inconnu " + b64(TURN_CERT) + "\n@@END\n"
+        )
+        self.assertIsNone(facts["hook"])
+        self.assertIsNone(facts["renewal"])
+        self.assertEqual(facts["timers"], {})
+        self.assertEqual(facts["certs"], {})
+
+
+SITE_DEBIAN = "/etc/nginx/sites-available/erplibre-call-ntfy.conf"
+LINK_DEBIAN = "/etc/nginx/sites-enabled/erplibre-call-ntfy.conf"
+SITE_ARCH = "/etc/nginx/erplibre-call.d/erplibre-call-ntfy.conf"
+NGINX_BACKUP = "/etc/nginx/nginx.conf.bak-20261030101500"
+ARCH_NGINX_CONF = (
+    "worker_processes 1;\n"
+    "http {\n"
+    "    include mime.types;\n"
+    "    server {\n"
+    "        listen 80;\n"
+    "        server_name localhost;\n"
+    "    }\n"
+    "}\n"
+)
+INCLUDE_LINE = "    include /etc/nginx/erplibre-call.d/*.conf;\n"
+LE_OUTPUT = (
+    "@@NGINX_INSTALLED 1\n"
+    "@@NGINX_LAYOUT debian\n"
+    "@@CERTBOT_INSTALLED 1\n"
+    "@@CERTBOT_TIMER certbot.timer present\n"
+)
+DEBIAN_PKGS = "nginx nginx-common certbot"
+
+
+class TestProductionUninstall(UninstallSandbox):
+    """`uninstall_script` d'un état de production : site nginx, ligne
+    include, crochet, minuteur ajouté, identifiants DNS, lignée gardée
+    (mise de côté) ou retirée par certbot, paquets purgés seulement quand
+    l'outil les a posés et que rien d'autre n'en dépend."""
+
+    def place_production(self, state, layout="debian"):
+        """L'hôte tel qu'une installation de production l'a laissé."""
+        self.place_state(state)
+        for svc, record in state["services"].items():
+            write(self.path(record["config"]), ci.MARKER + "\n", 0o644)
+        nginx = state.get("nginx")
+        if nginx:
+            write(self.path(nginx["site"]), ci.MARKER + "\nserver {}\n", 0o644)
+            if nginx["link"]:
+                os.makedirs(os.path.dirname(self.path(nginx["link"])))
+                os.symlink(nginx["site"], self.path(nginx["link"]))
+            write(self.path(ci.NGINX_APPLIED), "empreinte\n", 0o600)
+        if state.get("certbot"):
+            write(self.path(ci.ACME_ROOT + "/.well-known/x"), "defi", 0o644)
+            write(self.path(ci.HOOK_PATH), ci.deploy_hook_text(), 0o755)
+            write(self.path(RENEWAL), "version = 4.0.0\n", 0o644)
+            for name in ("cert.pem", "privkey.pem", "fullchain.pem"):
+                write(self.path(LINEAGE + "/" + name), name, 0o600)
+        return state
+
+    def read(self, host_path):
+        with open(self.path(host_path)) as handle:
+            return handle.read()
+
+    def exists(self, host_path):
+        return os.path.lexists(self.path(host_path))
+
+    def test_kept_certificate_is_held_and_tool_nginx_purged(self):
+        state = self.place_production(production_state(output=LE_OUTPUT))
+        done = self.uninstall(state, UNITS="nginx", PKGS=DEBIAN_PKGS)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        markers = self.markers(done)
+        for expected in (
+            f"REMOVED hook {ci.HOOK_PATH}",
+            f"HELD {ci.RENEWAL_FILE}",
+            f"KEPT {ci.LINEAGE_DIR}",
+            f"REMOVED nginx-site {SITE_DEBIAN}",
+            f"REMOVED nginx-link {LINK_DEBIAN}",
+            f"REMOVED acme {ci.ACME_ROOT}",
+            "REMOVED package nginx",
+            "REMOVED package nginx-common",
+            "KEPT package certbot",
+            "REMOVED state",
+        ):
+            self.assertIn(expected, markers)
+        self.assertEqual(markers[-1], "DONE yes")
+        self.assertFalse(self.exists(ci.HOOK_PATH))
+        self.assertFalse(self.exists(ci.RENEWAL_FILE))
+        self.assertEqual(self.read(ci.RENEWAL_HOLD), "version = 4.0.0\n")
+        self.assertTrue(self.exists(LINEAGE + "/cert.pem"))
+        for path in (SITE_DEBIAN, LINK_DEBIAN, ci.ACME_ROOT, ci.CALL_DIR):
+            self.assertFalse(self.exists(path), path)
+        calls = self.calls()
+        self.assertFalse([c for c in calls if c.startswith("certbot")])
+        self.assertIn("systemctl disable --now nginx", calls)
+        self.assertIn("apt-get purge -y nginx", calls)
+        self.assertNotIn("apt-get purge -y certbot", calls)
+        # nginx part avec son paquet : rien à tester ni à recharger.
+        self.assertNotIn("nginx -t", calls)
+        self.assertNotIn("systemctl reload nginx", calls)
+
+    def test_remove_data_deletes_the_lineage_through_certbot(self):
+        for held in (False, True):
+            with self.subTest(held=held):
+                self.setUp()
+                state = self.place_production(
+                    production_state(output=LE_OUTPUT)
+                )
+                if held:
+                    os.rename(self.path(RENEWAL), self.path(ci.RENEWAL_HOLD))
+                done = self.uninstall(
+                    state, remove_data=True, UNITS="nginx", PKGS=DEBIAN_PKGS
+                )
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                markers = self.markers(done)
+                self.assertIn("REMOVED certificate erplibre-call", markers)
+                self.assertIn("REMOVED package certbot", markers)
+                self.assertEqual(markers[-1], "DONE yes")
+                deletes = [
+                    c for c in self.calls() if c.startswith("certbot delete")
+                ]
+                self.assertEqual(len(deletes), 1)
+                self.assertIn("--cert-name erplibre-call", deletes[0])
+                self.assertIn("--non-interactive", deletes[0])
+                for path in (LINEAGE, ci.RENEWAL_FILE, ci.RENEWAL_HOLD):
+                    self.assertFalse(self.exists(path), path)
+                self.assertIn("apt-get purge -y certbot", self.calls())
+
+    def test_failed_certbot_delete_holds_the_renewal_again(self):
+        state = self.place_production(production_state(output=LE_OUTPUT))
+        os.rename(self.path(RENEWAL), self.path(ci.RENEWAL_HOLD))
+        done = self.uninstall(
+            state,
+            remove_data=True,
+            UNITS="nginx",
+            PKGS=DEBIAN_PKGS,
+            CERTBOT_RC="1",
+        )
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("FAILED certbot-delete", self.markers(done))
+        self.assertTrue(self.exists(ci.RENEWAL_HOLD))
+        self.assertFalse(self.exists(ci.RENEWAL_FILE))
+        self.assertTrue(self.exists(ci.STATE_PATH))
+        self.assertNotIn("apt-get purge -y certbot", self.calls())
+
+    def test_nginx_not_installed_by_the_tool_is_tested_reloaded_not_purged(
+        self,
+    ):
+        state = production_state(output=LE_OUTPUT)
+        state["nginx"]["installed_by_tool"] = False
+        state["certbot"]["installed_by_tool"] = False
+        self.place_production(state)
+        done = self.uninstall(
+            state, remove_data=True, UNITS="nginx", PKGS=DEBIAN_PKGS
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        calls = self.calls()
+        self.assertLess(
+            calls.index("nginx -t"), calls.index("systemctl reload nginx")
+        )
+        self.assertFalse([c for c in calls if c.startswith("apt-get")])
+        self.assertNotIn("systemctl disable --now nginx", calls)
+        markers = self.markers(done)
+        self.assertNotIn("KEPT package nginx", markers)
+        self.assertNotIn("KEPT package certbot", markers)
+        self.assertFalse(self.exists(SITE_DEBIAN))
+
+    def test_an_existing_stopped_nginx_is_stopped_again(self):
+        facts = base_facts(
+            nginx=nginx_facts(state="inactive", enabled="disabled")
+        )
+        state = production_state(production(nginx="existing"), facts=facts)
+        state["certbot"]["installed_by_tool"] = False
+        self.place_production(state)
+        done = self.uninstall(state, UNITS="nginx", PKGS=DEBIAN_PKGS)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        calls = self.calls()
+        self.assertIn("systemctl stop nginx", calls)
+        self.assertIn("systemctl disable nginx", calls)
+        self.assertLess(
+            calls.index("nginx -t"), calls.index("systemctl stop nginx")
+        )
+        self.assertFalse([c for c in calls if c.startswith("apt-get")])
+        # Trouvé actif et activé : il le reste.
+        self.setUp()
+        facts = base_facts(nginx=nginx_facts(enabled="enabled"))
+        state = production_state(production(nginx="existing"), facts=facts)
+        self.place_production(state)
+        done = self.uninstall(state, UNITS="nginx", PKGS=DEBIAN_PKGS)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        calls = self.calls()
+        self.assertNotIn("systemctl stop nginx", calls)
+        self.assertNotIn("systemctl disable nginx", calls)
+
+    def test_another_enabled_site_keeps_the_tool_nginx(self):
+        state = self.place_production(production_state(output=LE_OUTPUT))
+        write(self.path("/etc/nginx/sites-enabled/autre"), "server {}\n")
+        done = self.uninstall(state, UNITS="nginx", PKGS=DEBIAN_PKGS)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        markers = self.markers(done)
+        self.assertIn(
+            "NGINX_OTHER_SITE /etc/nginx/sites-enabled/autre", markers
+        )
+        self.assertIn("KEPT package nginx", markers)
+        calls = self.calls()
+        self.assertNotIn("apt-get purge -y nginx", calls)
+        self.assertIn("systemctl reload nginx", calls)
+        self.assertTrue(self.exists("/etc/nginx/sites-enabled/autre"))
+
+    def test_the_package_default_site_alone_does_not_keep_nginx(self):
+        state = self.place_production(production_state(output=LE_OUTPUT))
+        os.symlink(
+            "/etc/nginx/sites-available/default",
+            self.path("/etc/nginx/sites-enabled/default"),
+        )
+        done = self.uninstall(state, UNITS="nginx", PKGS=DEBIAN_PKGS)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("apt-get purge -y nginx", self.calls())
+
+    def test_a_modified_package_configuration_keeps_nginx(self):
+        state = self.place_production(production_state(output=LE_OUTPUT))
+        done = self.uninstall(
+            state,
+            UNITS="nginx",
+            PKGS=DEBIAN_PKGS,
+            DPKG_V="??5?????? c /etc/nginx/nginx.conf\n",
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        markers = self.markers(done)
+        self.assertIn("NGINX_MODIFIED /etc/nginx/nginx.conf", markers)
+        self.assertIn("KEPT package nginx", markers)
+        self.assertNotIn("apt-get purge -y nginx", self.calls())
+
+    def test_failing_nginx_test_puts_our_files_back_and_reloads_nothing(self):
+        state = production_state(output=LE_OUTPUT)
+        state["nginx"]["installed_by_tool"] = False
+        self.place_production(state)
+        done = self.uninstall(
+            state, remove_data=True, UNITS="nginx", NGINX_T_RC="1"
+        )
+        self.assertNotEqual(done.returncode, 0)
+        markers = self.markers(done)
+        self.assertIn(
+            "NGINX_TEST_FAILED nginx: [emerg] directive inventee in"
+            " /etc/nginx/nginx.conf:1",
+            markers,
+        )
+        self.assertIn("FAILED nginx-test", markers)
+        self.assertEqual(markers[-1], "DONE no")
+        self.assertNotIn("systemctl reload nginx", self.calls())
+        self.assertEqual(self.read(SITE_DEBIAN), ci.MARKER + "\nserver {}\n")
+        self.assertEqual(os.readlink(self.path(LINK_DEBIAN)), SITE_DEBIAN)
+        # Le site remis lit encore la lignée et le dossier du défi.
+        self.assertTrue(self.exists(LINEAGE + "/cert.pem"))
+        self.assertTrue(self.exists(ci.ACME_ROOT))
+        self.assertFalse([c for c in self.calls() if "certbot" in c])
+        self.assertTrue(self.exists(ci.STATE_PATH))
+        # La relance, nginx réparé, va au bout.
+        done = self.uninstall(state, remove_data=True, UNITS="nginx")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertFalse(self.exists(SITE_DEBIAN))
+        self.assertFalse(self.exists(LINEAGE))
+        self.assertFalse(self.exists(ci.STATE_PATH))
+
+    def arch_state(self, installed=False):
+        write(self.path("/etc/os-release"), "ID=arch\n", 0o644)
+        facts = base_facts(family="arch", os_id="arch")
+        output = (
+            "@@NGINX_LAYOUT arch-include\n"
+            f"@@NGINX_BACKUP {NGINX_BACKUP}\n"
+            "@@CERTBOT_TIMER certbot-renew.timer added\n"
+        )
+        state = production_state(output=output, facts=facts)
+        self.assertEqual(state["nginx"]["backup"], NGINX_BACKUP)
+        state["nginx"]["installed_by_tool"] = installed
+        return self.place_production(state)
+
+    def test_arch_include_line_goes_and_the_backup_comes_back(self):
+        state = self.arch_state()
+        conf = ARCH_NGINX_CONF[:-2] + INCLUDE_LINE + "}\n"
+        write(self.path(ci.NGINX_CONF), conf, 0o644)
+        write(self.path(NGINX_BACKUP), ARCH_NGINX_CONF, 0o644)
+        done = self.uninstall(state, UNITS="nginx certbot-renew.timer")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        # Le motif de la ligne include est une ERE sans échappement que grep
+        # signalerait.
+        self.assertEqual(done.stderr, "")
+        self.assertEqual(self.read(ci.NGINX_CONF), ARCH_NGINX_CONF)
+        self.assertFalse(self.exists(NGINX_BACKUP))
+        self.assertFalse(self.exists(ci.NGINX_INCLUDE_DIR))
+        markers = self.markers(done)
+        self.assertIn(f"REMOVED nginx-include {ci.NGINX_CONF}", markers)
+        self.assertIn(f"RESTORED {ci.NGINX_CONF} {NGINX_BACKUP}", markers)
+        self.assertIn(f"REMOVED nginx-site {SITE_ARCH}", markers)
+        calls = self.calls()
+        self.assertIn("nginx -t", calls)
+        self.assertIn("systemctl disable --now certbot-renew.timer", calls)
+
+    def test_arch_include_line_goes_and_an_edited_conf_keeps_its_edits(self):
+        state = self.arch_state()
+        edited = "# ajout de l'admin\n" + ARCH_NGINX_CONF
+        write(
+            self.path(ci.NGINX_CONF),
+            edited[:-2] + INCLUDE_LINE + "}\n",
+            0o640,
+        )
+        write(self.path(NGINX_BACKUP), ARCH_NGINX_CONF, 0o644)
+        done = self.uninstall(state, UNITS="nginx")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.read(ci.NGINX_CONF), edited)
+        self.assertEqual(
+            stat.S_IMODE(os.stat(self.path(ci.NGINX_CONF)).st_mode), 0o640
+        )
+        self.assertTrue(self.exists(NGINX_BACKUP))
+        self.assertIn(f"KEPT {NGINX_BACKUP}", self.markers(done))
+
+    def test_arch_tool_nginx_purged_with_pacman(self):
+        state = self.arch_state(installed=True)
+        write(
+            self.path(ci.NGINX_CONF),
+            ARCH_NGINX_CONF[:-2] + INCLUDE_LINE + "}\n",
+            0o644,
+        )
+        write(self.path(NGINX_BACKUP), ARCH_NGINX_CONF, 0o644)
+        done = self.uninstall(state, UNITS="nginx", PKGS="nginx")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("pacman -Rn --noconfirm nginx", self.calls())
+        self.assertEqual(self.read(ci.NGINX_CONF), ARCH_NGINX_CONF)
+
+    def test_dropin_of_coturn_on_443_goes_with_a_daemon_reload(self):
+        state = production_state(coturn_only(turns_443=True))
+        dropin = state["services"]["coturn"]["dropin"]
+        self.assertEqual(
+            dropin, "/etc/systemd/system/coturn.service.d/erplibre-call.conf"
+        )
+        self.place_production(state)
+        write(self.path(dropin), ci.MARKER + "\n[Service]\n", 0o644)
+        done = self.uninstall(state, UNITS="coturn")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn(f"REMOVED dropin {dropin}", self.markers(done))
+        self.assertFalse(self.exists(os.path.dirname(dropin)))
+        self.assertIn("systemctl daemon-reload", self.calls())
+
+    def test_dropin_goes_on_the_adopted_and_package_only_branches(self):
+        for adopted in (True, False):
+            with self.subTest(adopted=adopted):
+                self.setUp()
+                state = production_state(coturn_only(turns_443=True))
+                record = state["services"]["coturn"]
+                record["installed_by_tool"] = False
+                record["adopted"] = adopted
+                self.place_production(state)
+                if adopted:
+                    record["backup"] = record["config"] + ".bak-" + STAMP
+                    write(self.path(record["backup"]), "listening-port=3478\n")
+                    self.place_state(state)
+                dropin = record["dropin"]
+                write(self.path(dropin), ci.MARKER + "\n[Service]\n", 0o644)
+                done = self.uninstall(state, UNITS="coturn")
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertIn(f"REMOVED dropin {dropin}", self.markers(done))
+                self.assertFalse(self.exists(dropin))
+                calls = self.calls()
+                reload = calls.index("systemctl daemon-reload")
+                if adopted:
+                    # Avant que l'unité adoptée ne reparte sans lui.
+                    self.assertLess(
+                        reload, calls.index("systemctl try-restart coturn")
+                    )
+                else:
+                    self.assertLess(
+                        calls.index("systemctl disable --now coturn"), reload
+                    )
+
+    def test_an_unmarked_site_is_never_removed(self):
+        state = self.place_production(production_state(output=LE_OUTPUT))
+        write(self.path(SITE_DEBIAN), "server { listen 80; }\n", 0o644)
+        done = self.uninstall(state, UNITS="nginx", PKGS=DEBIAN_PKGS)
+        self.assertEqual(self.read(SITE_DEBIAN), "server { listen 80; }\n")
+        self.assertNotIn(
+            f"REMOVED nginx-site {SITE_DEBIAN}", self.markers(done)
+        )
+
+    def test_other_sites_that_keep_the_tool_nginx(self):
+        # Un conf.d/*.conf, un lien « default » qui ne vise pas le site du
+        # paquet : chacun garde nginx.
+        cases = {
+            "confd": lambda: write(
+                self.path("/etc/nginx/conf.d/autre.conf"), "server {}\n"
+            ),
+            "default": lambda: os.symlink(
+                "/etc/nginx/sites-available/autre",
+                self.path("/etc/nginx/sites-enabled/default"),
+            ),
+        }
+        for name, place in cases.items():
+            with self.subTest(name=name):
+                self.setUp()
+                state = self.place_production(
+                    production_state(output=LE_OUTPUT)
+                )
+                place()
+                done = self.uninstall(state, UNITS="nginx", PKGS=DEBIAN_PKGS)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertIn("KEPT package nginx", self.markers(done))
+                self.assertNotIn("apt-get purge -y nginx", self.calls())
+
+    def test_a_link_to_another_site_is_not_removed(self):
+        state = self.place_production(production_state(output=LE_OUTPUT))
+        os.remove(self.path(LINK_DEBIAN))
+        os.symlink("/etc/nginx/sites-available/autre", self.path(LINK_DEBIAN))
+        done = self.uninstall(state, UNITS="nginx", PKGS=DEBIAN_PKGS)
+        self.assertTrue(os.path.islink(self.path(LINK_DEBIAN)))
+        self.assertNotIn(
+            f"REMOVED nginx-link {LINK_DEBIAN}", self.markers(done)
+        )
+
+    def test_no_nginx_purge_after_an_earlier_failure(self):
+        # Une étape en échec avant nginx (ici le pare-feu) : rien ne se
+        # purge, la relance reprendra.
+        state = production_state(output=LE_OUTPUT)
+        state["firewall"] = ufw_record("tcp 80 nginx")
+        self.place_production(state)
+        write(
+            self.added,
+            "ufw allow 80/tcp comment 'erplibre-call nginx'\n",
+            0o644,
+        )
+        done = self.uninstall(
+            state, UNITS="nginx", PKGS=DEBIAN_PKGS, UFW_DELETE_RC="1"
+        )
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("FAILED firewall", self.markers(done))
+        self.assertNotIn("apt-get purge -y nginx", self.calls())
+        self.assertTrue(self.exists(ci.STATE_PATH))
+
+    def test_arch_failing_nginx_test_puts_nginx_conf_back(self):
+        state = self.arch_state()
+        conf = ARCH_NGINX_CONF[:-2] + INCLUDE_LINE + "}\n"
+        write(self.path(ci.NGINX_CONF), conf, 0o644)
+        write(self.path(NGINX_BACKUP), ARCH_NGINX_CONF, 0o644)
+        done = self.uninstall(
+            state, UNITS="nginx certbot-renew.timer", NGINX_T_RC="1"
+        )
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("FAILED nginx-test", self.markers(done))
+        self.assertEqual(self.read(ci.NGINX_CONF), conf)
+        self.assertTrue(self.exists(SITE_ARCH))
+        self.assertTrue(self.exists(NGINX_BACKUP))
+        self.assertNotIn("systemctl reload nginx", self.calls())
+
+    def test_a_foreign_dropin_stays(self):
+        state = production_state(coturn_only(turns_443=True))
+        dropin = state["services"]["coturn"]["dropin"]
+        self.place_production(state)
+        write(self.path(dropin), "[Service]\nNice=5\n", 0o644)
+        done = self.uninstall(state, UNITS="coturn")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertTrue(self.exists(dropin))
+
+    def test_timer_added_by_the_tool_is_stopped_a_present_one_left(self):
+        cases = (
+            ("certbot-renew.timer added", True),
+            ("certbot.timer present", False),
+        )
+        for marker, stopped in cases:
+            with self.subTest(marker=marker):
+                self.setUp()
+                state = self.place_production(
+                    production_state(
+                        coturn_only(), output=f"@@CERTBOT_TIMER {marker}\n"
+                    )
+                )
+                unit = marker.split()[0]
+                done = self.uninstall(state, UNITS=f"coturn {unit}")
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertEqual(
+                    f"systemctl disable --now {unit}" in self.calls(), stopped
+                )
+
+    def test_own_timer_units_are_removed(self):
+        state = self.place_production(
+            production_state(
+                coturn_only(),
+                output="@@CERTBOT_TIMER erplibre-call-certbot.timer added\n",
+            )
+        )
+        units = "/etc/systemd/system/erplibre-call-certbot"
+        for suffix in (".service", ".timer"):
+            write(self.path(units + suffix), ci.MARKER + "\n", 0o644)
+        done = self.uninstall(
+            state, UNITS="coturn erplibre-call-certbot.timer"
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        for suffix in (".service", ".timer"):
+            self.assertFalse(self.exists(units + suffix))
+        calls = self.calls()
+        self.assertIn(
+            "systemctl disable --now erplibre-call-certbot.timer", calls
+        )
+        self.assertIn("systemctl daemon-reload", calls)
+
+    def cut_run_then_development(self, probe, timer):
+        """L'état qu'écrit une relance en développement après un passage de
+        production coupé une fois certbot réussi : `probe` est la sortie de
+        sonde de l'hôte, `timer` la ligne `@@TIMER_ADDED`."""
+        pending = {"installed_by_tool": False, "plugins_installed": []}
+        lines = (
+            "@@CERTBOT 4.0.0\n"
+            f"@@PENDING certbot {b64(json.dumps(pending))}\n"
+            f"@@TIMER_ADDED {timer}\n"
+        )
+        firewall = re.search(r"@@FIREWALL [a-z]+\r?\n", probe).group(0)
+        facts = ci.parse_probe(probe.replace(firewall, lines + firewall))
+        plan = ci.plan_install(facts, answers(), NOW)
+        self.assertEqual(
+            plan.new_state["certbot"]["timer"], {"unit": timer, "added": True}
+        )
+        return self.place_production(plan.new_state)
+
+    def test_a_timer_enabled_by_a_cut_run_is_stopped_after_a_rerun(self):
+        # Arch : le passage coupé a activé certbot-renew.timer, que la
+        # relance en développement consigne ; la désinstallation l'arrête.
+        write(self.path("/etc/os-release"), "ID=arch\n", 0o644)
+        probe = re.sub(
+            r"@@COTURN .*\r\n(@@NTFY .*\r\n)@@FILE .*\r\n",
+            r"@@COTURN - - -\r\n\1",
+            ARCH_PROBE,
+        )
+        state = self.cut_run_then_development(probe, "certbot-renew.timer")
+        done = self.uninstall(
+            state, UNITS="turnserver ntfy certbot-renew.timer"
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn(
+            "systemctl disable --now certbot-renew.timer", self.calls()
+        )
+        self.assertIn("REMOVED timer certbot-renew.timer", self.markers(done))
+
+    def test_own_units_of_a_cut_run_leave_after_a_rerun(self):
+        state = self.cut_run_then_development(
+            DEBIAN_PROBE, ci.CERTBOT_OWN_TIMER
+        )
+        units = "/etc/systemd/system/erplibre-call-certbot"
+        for suffix in (".service", ".timer"):
+            write(self.path(units + suffix), ci.MARKER + "\n", 0o644)
+        done = self.uninstall(
+            state, UNITS="coturn ntfy erplibre-call-certbot.timer"
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        for suffix in (".service", ".timer"):
+            self.assertFalse(self.exists(units + suffix))
+        self.assertIn(
+            "systemctl disable --now erplibre-call-certbot.timer", self.calls()
+        )
+
+    def test_another_lineage_keeps_the_timer_certbot_and_plugins(self):
+        ans = coturn_only(
+            acme="dns", dns_plugin="cloudflare", dns_credentials=CREDENTIALS
+        )
+        state = production_state(
+            ans,
+            output="@@CERTBOT_INSTALLED 1\n"
+            "@@CERTBOT_TIMER certbot-renew.timer added\n",
+        )
+        self.place_production(state)
+        write(self.path("/etc/letsencrypt/renewal/autre.conf"), "x\n")
+        done = self.uninstall(
+            state,
+            remove_data=True,
+            UNITS="coturn certbot-renew.timer",
+            PKGS="certbot python3-certbot-dns-cloudflare",
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        markers = self.markers(done)
+        self.assertIn("KEPT timer certbot-renew.timer", markers)
+        self.assertIn("KEPT package certbot", markers)
+        self.assertIn("KEPT package python3-certbot-dns-cloudflare", markers)
+        calls = self.calls()
+        self.assertFalse([c for c in calls if c.startswith("apt-get")])
+        self.assertNotIn("systemctl disable --now certbot-renew.timer", calls)
+        # La lignée de l'outil part quand même.
+        self.assertIn("REMOVED certificate erplibre-call", markers)
+
+    def test_dns_credentials_go_and_the_tool_plugin_is_purged(self):
+        ans = coturn_only(
+            acme="dns", dns_plugin="cloudflare", dns_credentials=CREDENTIALS
+        )
+        state = production_state(ans)
+        self.assertEqual(
+            state["certbot"]["plugins_installed"],
+            ["python3-certbot-dns-cloudflare"],
+        )
+        self.place_production(state)
+        credentials = ci.DNS_DIR + "/cloudflare.ini"
+        write(self.path(credentials), CREDENTIALS, 0o600)
+        # Ceux d'un greffon d'un passage précédent partent aussi.
+        write(self.path(ci.DNS_DIR + "/google.ini"), "{}", 0o600)
+        done = self.uninstall(
+            state,
+            UNITS="coturn",
+            PKGS="python3-certbot-dns-cloudflare",
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        markers = self.markers(done)
+        self.assertIn(f"REMOVED dns {credentials}", markers)
+        self.assertIn(f"REMOVED dns {ci.DNS_DIR}/google.ini", markers)
+        self.assertIn(
+            "REMOVED package python3-certbot-dns-cloudflare", markers
+        )
+        self.assertNotIn(CREDENTIALS.strip(), done.stdout + done.stderr)
+        self.assertFalse(self.exists(ci.DNS_DIR))
+
+    def test_credentials_go_even_when_another_step_fails(self):
+        ans = coturn_only(
+            acme="dns", dns_plugin="cloudflare", dns_credentials=CREDENTIALS
+        )
+        state = self.place_production(production_state(ans))
+        credentials = ci.DNS_DIR + "/cloudflare.ini"
+        write(self.path(credentials), CREDENTIALS, 0o600)
+        done = self.uninstall(
+            state, remove_data=True, UNITS="coturn", CERTBOT_RC="1"
+        )
+        self.assertNotEqual(done.returncode, 0)
+        self.assertFalse(self.exists(credentials))
+        self.assertTrue(self.exists(ci.STATE_PATH))
+
+    def test_supplied_certificate_copies_for_nginx(self):
+        cert, key = Certificates.make(
+            "prod-uninstall",
+            "exemple.test",
+            "DNS:ntfy.exemple.test,DNS:turn.exemple.test",
+        )
+        ans = production(tls="supplied", cert_pem=cert, key_pem=key)
+        for remove_data in (False, True):
+            with self.subTest(remove_data=remove_data):
+                self.setUp()
+                state = self.place_production(production_state(ans))
+                self.assertNotIn("certbot", state)
+                for path in (ci.SITE_CERT, ci.SITE_KEY):
+                    write(self.path(path), "pem", 0o600)
+                done = self.uninstall(
+                    state,
+                    remove_data=remove_data,
+                    UNITS="nginx",
+                    PKGS="nginx",
+                )
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                markers = self.markers(done)
+                word = "REMOVED tls" if remove_data else "KEPT"
+                self.assertIn(f"{word} {ci.SITE_CERT}", markers)
+                self.assertEqual(self.exists(ci.SITE_KEY), not remove_data)
+                self.assertFalse([c for c in self.calls() if "certbot" in c])
+
+    def test_uninstall_twice_says_nothing_the_second_time(self):
+        state = self.place_production(production_state(output=LE_OUTPUT))
+        done = self.uninstall(state, UNITS="nginx", PKGS=DEBIAN_PKGS)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertFalse(self.exists(ci.STATE_PATH))
+        again = self.uninstall(None)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(self.markers(again), ["NOTHING"])
+
+    def test_pending_records_of_nginx_and_certbot(self):
+        for name in ("nginx", "certbot"):
+            write(self.path(f"{ci.PENDING_DIR}/{name}.json"), "{}", 0o600)
+        done = self.uninstall(None)
+        self.assertEqual(
+            self.markers(done), ["PENDING nginx", "PENDING certbot", "NOTHING"]
+        )
+        state = self.place_production(production_state(output=LE_OUTPUT))
+        done = self.uninstall(state, UNITS="nginx", PKGS=DEBIAN_PKGS)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertFalse(self.exists(ci.PENDING_DIR))
+
+    def test_production_values_read_from_the_state_are_checked(self):
+        good = production_state(
+            production(
+                acme="dns",
+                dns_plugin="cloudflare",
+                dns_credentials=CREDENTIALS,
+            ),
+            output=LE_OUTPUT,
+        )
+        ci.uninstall_script(good, True, STAMP)
+        cases = {
+            "site": ("nginx", "site", "/etc/nginx/sites-available/autre"),
+            "link": ("nginx", "link", "/etc/nginx/sites-enabled/autre"),
+            "layout": ("nginx", "layout", "autre"),
+            "include": ("nginx", "include", "/etc/nginx/autre.conf"),
+            "backup": ("nginx", "backup", "/etc/nginx/nginx.conf.bak-x;y"),
+            "backup-elsewhere": ("nginx", "backup", "/tmp/nginx.conf.bak-1"),
+            "acme": ("nginx", "acme_root", "/var/lib"),
+            "site-tls": ("nginx", "tls_files", ["/root/.ssh/id_ed25519"]),
+            "nginx-record": ("nginx", None, "pas un dict"),
+            "plugin": ("certbot", "plugins_installed", ["openssh-server"]),
+            "timer": (
+                "certbot",
+                "timer",
+                {"unit": "ssh.timer", "added": True},
+            ),
+            "credentials": ("certbot", "dns_credentials", "/root/x.ini"),
+            "renewal": ("certbot", "renewal", "/etc/letsencrypt/renewal/x"),
+            "cert-name": ("certbot", "cert_name", "autre"),
+            "hook": ("hook", "path", "/usr/local/bin/x"),
+        }
+        for label, (record, key, value) in cases.items():
+            with self.subTest(label):
+                state = json.loads(json.dumps(good))
+                if key is None:
+                    state[record] = value
+                else:
+                    state[record][key] = value
+                with self.assertRaises(ci.Refusal) as caught:
+                    ci.uninstall_script(state, False, STAMP)
+                self.assertEqual(
+                    caught.exception.key, "call_infra_state_invalid"
+                )
+        state = json.loads(json.dumps(good))
+        state["services"]["coturn"]["dropin"] = "/etc/systemd/system/x.conf"
+        with self.assertRaises(ci.Refusal):
+            ci.uninstall_script(state, False, STAMP)
 
 
 class TestStdlibOnly(unittest.TestCase):

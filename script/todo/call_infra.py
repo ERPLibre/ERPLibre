@@ -50,6 +50,7 @@ import json
 import os
 import re
 import shlex
+import socket
 import ssl
 import subprocess
 import tempfile
@@ -68,7 +69,41 @@ PENDING_DIR = "/etc/erplibre-call/pending"
 MARKER = "# erplibre-call: managed"
 
 SERVICES = ("coturn", "ntfy")
-TLS_MODES = ("none", "supplied")
+# Libellés d'une règle de pare-feu : les services, plus nginx (80 et 443,
+# devant ntfy ou pour le défi ACME) et certbot autonome (80). Le libellé
+# finit dans le commentaire de la règle, que la vérification et la
+# désinstallation relisent.
+FIREWALL_LABELS = SERVICES + ("nginx", "certbot")
+MODES = ("development", "production")
+# « letsencrypt » n'existe qu'en production ; « none » y est refusé.
+TLS_MODES = ("none", "supplied", "letsencrypt")
+# Défi ACME : HTTP-01 par le webroot d'un nginx, HTTP-01 par certbot qui
+# écoute lui-même sur 80, ou DNS-01 par un greffon DNS de certbot.
+ACME_METHODS = ("http-nginx", "http-standalone", "dns")
+# Greffons DNS de certbot proposés ; chacun lit un fichier d'identifiants.
+DNS_PLUGINS = (
+    "cloudflare",
+    "digitalocean",
+    "dnsimple",
+    "google",
+    "linode",
+    "luadns",
+    "nsone",
+    "ovh",
+    "rfc2136",
+)
+NGINX_MODES = ("existing", "install")
+# Plage des relais de coturn en production : sa plage par défaut entière.
+PROD_MIN_PORT, PROD_MAX_PORT = 49152, 65535
+# Plage par défaut d'`Answers` : en production, elle cède la place à la
+# plage entière (voir `relay_range`).
+DEV_MIN_PORT, DEV_MAX_PORT = 49152, 49252
+HTTP_PORT, HTTPS_PORT = 80, 443
+# coturn ne sert TLS que sur un seul port avec les lignes de l'installateur
+# (deux `tls-listening-port` : le dernier gagne ; `alt-tls-listening-port`
+# reste inerte avec `no-rfc5780`). Le choix de 443 remplace donc
+# `turns_port` au lieu de s'y ajouter.
+TURNS_ALT_PORT = 443
 SUPPORTED = "Debian, Ubuntu, Arch Linux"
 FIREWALLS = ("ufw", "nftables", "none", "unknown")
 
@@ -92,8 +127,53 @@ NTFY_HTTPS_PORT = 8443
 # imprime alors `@@ADMIN_PASSWORD`, une seule fois.
 NTFY_ADMIN_USER = "erplibre"
 
-# Nom du processus qui tient les ports d'un service (colonne de `ss -p`).
-PROCESSES = {"coturn": "turnserver", "ntfy": "ntfy"}
+# Nom du processus qui tient les ports d'un libellé (colonne de `ss -p`) :
+# un port que tient ce processus-là n'est pas « occupé » pour lui. certbot
+# autonome n'ouvre 80 que le temps d'un défi ; tout autre processus sur 80
+# le lui refuse.
+PROCESSES = {
+    "coturn": "turnserver",
+    "ntfy": "ntfy",
+    "nginx": "nginx",
+    "certbot": "certbot",
+}
+
+# nginx de production (voir install_nginx.sh) : le site de l'outil, son
+# dossier d'inclusion sur Arch et le dossier du défi HTTP-01, hors de
+# /var/lib/erplibre-call que l'installateur coturn garde en 0750.
+NGINX_CONF = "/etc/nginx/nginx.conf"
+NGINX_SITE_FILE = "erplibre-call-ntfy.conf"
+NGINX_INCLUDE_DIR = "/etc/nginx/erplibre-call.d"
+NGINX_LAYOUTS = ("debian", "confd", "arch-include")
+NGINX_APPLIED = "/etc/erplibre-call/nginx.applied"
+ACME_ROOT = "/var/lib/erplibre-call-acme"
+# Lignée certbot de l'outil : un seul certificat pour tous ses noms.
+CERT_NAME = "erplibre-call"
+LINEAGE_DIR = "/etc/letsencrypt/live/erplibre-call"
+RENEWAL_FILE = "/etc/letsencrypt/renewal/erplibre-call.conf"
+# Fichier de renouvellement mis de côté (désinstallation qui garde le
+# certificat) : « certbot renew » ignore alors la lignée.
+RENEWAL_HOLD = RENEWAL_FILE + ".erplibre-hold"
+HOOK_PATH = "/etc/letsencrypt/renewal-hooks/deploy/erplibre-call"
+DNS_DIR = "/etc/erplibre-call/dns"
+# Nom du minuteur du paquet qu'install_certbot.sh a activé (TIMER_RECORD) :
+# la sonde le lit pour qu'une fiche de passage coupé consigne ce minuteur.
+CERTBOT_TIMER_RECORD = "/etc/erplibre-call/certbot-timer.added"
+# Certificat fourni en production : nginx le lit en root depuis ces copies,
+# coturn reçoit les siennes (turn.crt, turn.key) par son installateur.
+SITE_CERT = "/etc/erplibre-call/tls/site.crt"
+SITE_KEY = "/etc/erplibre-call/tls/site.key"
+# Unité systemd complétée pour que coturn lie 443 (voir install_coturn.sh,
+# write_dropin).
+COTURN_DROPIN = "/etc/systemd/system/{unit}.service.d/erplibre-call.conf"
+# Défi ACME de l'outil → méthode d'install_certbot.sh (CERTBOT_METHOD).
+CERTBOT_METHODS = {
+    "http-nginx": "webroot",
+    "http-standalone": "standalone",
+    "dns": "dns",
+}
+# Paquet du greffon DNS de certbot, par famille de systèmes.
+DNS_PACKAGES = {"debian": "python3-certbot-dns-{}", "arch": "certbot-dns-{}"}
 
 _REPO = os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -101,7 +181,15 @@ _REPO = os.path.dirname(
 INSTALLERS = {
     "coturn": os.path.join(_REPO, "script", "install", "install_coturn.sh"),
     "ntfy": os.path.join(_REPO, "script", "install", "install_ntfy.sh"),
+    "nginx": os.path.join(_REPO, "script", "install", "install_nginx.sh"),
+    "certbot": os.path.join(_REPO, "script", "install", "install_certbot.sh"),
 }
+HOOK_SOURCE = os.path.join(
+    _REPO, "script", "install", "erplibre_call_deploy_hook.sh"
+)
+# Fiches `PENDING_DIR/<nom>.json` : les services, puis nginx et certbot,
+# dont l'origine (installés par l'outil ou non) survit à un passage coupé.
+PENDING_NAMES = SERVICES + ("nginx", "certbot")
 
 _DEBIAN_IDS = {"debian", "ubuntu", "linuxmint", "pop", "raspbian"}
 _ARCH_IDS = {"arch", "manjaro", "endeavouros", "artix", "garuda"}
@@ -110,6 +198,9 @@ _MARKER_LINE = re.compile(r"@@([A-Z_]+)(?: (.*))?$")
 # écrit dans turnserver.conf et dans une requête SQL.
 _NAME = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.:-]*[A-Za-z0-9])?$")
 _EXTERNAL_IP = re.compile(r"^[0-9A-Fa-f:./]+$")
+# Courriel donné à certbot (`--email`) : une forme simple, sans espace ni
+# caractère du shell.
+_EMAIL = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 _STAMP = re.compile(r"^[A-Za-z0-9_-]+$")
 # Locale des scripts lancés sur l'hôte : ufw traduit ses messages
 # (« Status: active », « Skipping »), que les scripts lisent en anglais.
@@ -118,6 +209,9 @@ _STAMP = re.compile(r"^[A-Za-z0-9_-]+$")
 _C_LOCALE = "LC_ALL=C; export LC_ALL; unset LANGUAGE"
 # Réponse de `systemctl is-enabled` : enabled, disabled, static, masked...
 _UNIT_STATE = re.compile(r"^[a-z-]+$")
+# Authentificateur d'un fichier de renouvellement de certbot que l'outil
+# sait reconnaître (voir `certbot_authenticator`).
+_AUTHENTICATOR = re.compile(r"^(webroot|standalone|dns-[a-z0-9]+)$")
 
 
 class Refusal(Exception):
@@ -151,6 +245,17 @@ class HostFacts:
 
     `ufw_added` : les lignes `ufw ...` de `ufw show added` quand ufw est
     le pare-feu actif, () sinon.
+
+    `nginx` : None sans nginx ni fiche en attente, sinon `state` (active,
+    inactive, absent), `layout` (une de NGINX_LAYOUTS, la règle
+    d'install_nginx.sh ; None sans nginx), `include` (nginx.conf porte la
+    ligne include de l'outil), `names` (((nom, fichier), ...) de chaque
+    `server_name` des sites que l'outil n'a pas écrits), `pending`.
+
+    `certbot` : None sans certbot ni lignée, fichier mis de côté ou fiche,
+    sinon `version` (None sans certbot), `lineage` (noms de la lignée de
+    l'outil, None sans elle), `held` (son fichier de renouvellement est mis
+    de côté), `plugins` (greffons DNS installés), `pending`.
     """
 
     family: str | None
@@ -167,12 +272,23 @@ class HostFacts:
     nft_chains: tuple[tuple[str, str, str], ...] = ()
     firewall_pending: tuple = ()
     ufw_added: tuple[str, ...] = ()
+    nginx: dict | None = None
+    certbot: dict | None = None
 
 
 @dataclasses.dataclass(frozen=True)
 class Answers:
     """Les réponses de l'utilisateur. `ntfy_port` None : 8080 en http,
-    8443 avec un certificat fourni."""
+    8443 avec un certificat fourni en développement ; 8080 sur 127.0.0.1
+    en production, derrière nginx.
+
+    Production (`mode`) : `ntfy_name` et `turn_name` (None : `public_name`,
+    qui reste le realm de coturn), `acme` pour `tls="letsencrypt"` (une de
+    `ACME_METHODS`), `dns_plugin` et `dns_credentials` (texte du fichier
+    d'identifiants, un secret jamais consigné) pour `acme="dns"`, `email`
+    pour Let's Encrypt (vide : aucun), `ntfy_web` (interface web de ntfy),
+    `turns_443` (TURN sur TLS écoute 443 au lieu de `turns_port`), `nginx`
+    (« existing », « install », None sans nginx)."""
 
     services: frozenset[str]
     tls: str
@@ -181,10 +297,20 @@ class Answers:
     public_name: str
     turn_port: int = 3478
     turns_port: int = 5349
-    min_port: int = 49152
-    max_port: int = 49252
+    min_port: int = DEV_MIN_PORT
+    max_port: int = DEV_MAX_PORT
     ntfy_port: int | None = None
     external_ip: str | None = None
+    mode: str = "development"
+    ntfy_name: str | None = None
+    turn_name: str | None = None
+    acme: str | None = None
+    dns_plugin: str | None = None
+    dns_credentials: str | None = None
+    email: str = ""
+    ntfy_web: bool = False
+    turns_443: bool = False
+    nginx: str | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -194,7 +320,21 @@ class InstallPlan:
     place qui change, valeurs secrètes masquées (`redact_secrets`) ; `new_state` : l'état à écrire, sans les chemins des
     copies, qui dépendent du tampon (voir `written_state`) ; `configs` :
     {service: texte voulu} des configurations que le script écrit lui-même
-    (ntfy ; celle de coturn est écrite par son installateur)."""
+    (ntfy ; celle de coturn est écrite par son installateur).
+    `lineage_unchanged` : la lignée certbot de l'hôte porte déjà exactement
+    les noms du certificat et n'est pas mise de côté : certbot passe sans
+    essai à blanc (CERTBOT_SKIP_STAGING=1) ; il faut pour cela que son
+    fichier de renouvellement porte la méthode voulue
+    (`certbot_authenticator`) et, en DNS-01, que les identifiants aient la
+    même empreinte que ceux de l'état.
+    `certbot_force` : la lignée de l'hôte (active ou mise de côté) porte un
+    autre authentificateur ; certbot délivre alors avant l'échéance
+    (CERTBOT_FORCE_RENEWAL=1), seule manière de réécrire son fichier de
+    renouvellement, qui sans cela renouvellerait par l'ancienne méthode.
+    `nginx_include` : install_nginx.sh ajoute sa ligne include à nginx.conf
+    (disposition arch-include sans elle) ; le script lui en donne l'accord
+    (NGINX_ADOPT_INCLUDE=1), et `diffs` montre la ligne quand nginx.conf
+    est déjà sur l'hôte."""
 
     answers: Answers
     adopt: tuple[str, ...]
@@ -202,6 +342,9 @@ class InstallPlan:
     nothing_to_do: bool
     new_state: dict
     configs: dict = dataclasses.field(default_factory=dict)
+    lineage_unchanged: bool = False
+    nginx_include: bool = False
+    certbot_force: bool = False
 
 
 # --- Sonde ------------------------------------------------------------------
@@ -235,6 +378,47 @@ _EXEC_CONF_SED = (
     "s/^ExecStart=.*[[:space:]](-c|--conf-file)[[:space:]=]+"
     "([^[:space:]]+).*/\\2/p"
 )
+# Lignes `include` actives de nginx.conf qui décident de la disposition,
+# les mêmes motifs qu'install_nginx.sh (`has_include`, `layout`) : la ligne
+# de l'outil, sites-enabled (Debian), conf.d (paquet amont de nginx).
+_NGINX_INCLUDE_OURS = (
+    r"^[[:space:]]*include[[:space:]]+/etc/nginx/erplibre-call\.d/\*\.conf"
+    r"[[:space:]]*;"
+)
+_NGINX_INCLUDE_SITES = (
+    r"^[[:space:]]*include[[:space:]]+(/etc/nginx/)?sites-enabled/\*"
+    r"[[:space:]]*;"
+)
+_NGINX_INCLUDE_CONFD = (
+    r"^[[:space:]]*include[[:space:]]+(/etc/nginx/)?conf\.d/\*\.conf"
+    r"[[:space:]]*;"
+)
+# Chaque nom d'une directive `server_name`, jusqu'à son « ; », même sur
+# plusieurs lignes ; un commentaire (# jusqu'à la fin de ligne) ne compte
+# pas. `proxy_ssl_server_name` et les autres mots qui finissent pareil ne
+# sont pas `server_name` : seul le mot exact ouvre la liste.
+_NGINX_NAMES_AWK = (
+    '{ sub(/#.*/, ""); gsub(/;/, " ; "); n = split($0, w);'
+    ' for (i = 1; i <= n; i++) { t = w[i]; if (t == "") continue;'
+    ' if (on) { if (t == ";") on = 0; else print "@@NGINX_NAME " t " " file }'
+    ' else if (t == "server_name") on = 1 } }'
+)
+# Les mêmes noms dans la sortie de `nginx -T`, qui imprime chaque fichier
+# que nginx lit (inclusions comprises) sous une ligne « # configuration
+# file <chemin>: ». Un fichier dont la première ligne est `marker` (ceux de
+# l'outil) est sauté ; la liste d'un `server_name` ne déborde pas d'un
+# fichier sur le suivant.
+_NGINX_DUMP_AWK = (
+    'index($0, "# configuration file ") == 1 && /:$/'
+    " { file = substr($0, 22, length($0) - 22); first = 1; skip = 0; on = 0;"
+    " next }"
+    " first { first = 0; if ($0 == marker) skip = 1 }"
+    ' skip || file == "" { next } ' + _NGINX_NAMES_AWK
+)
+_DPKG_PLUGINS_AWK = (
+    '$3 == "installed" { sub(/^python3-certbot-dns-/, "", $4);'
+    ' print "@@CERTBOT_PLUGIN " $4 }'
+)
 
 
 def probe_script(root=""):
@@ -252,7 +436,16 @@ def probe_script(root=""):
     seulement), `@@STATE <base64>`, `@@FIREWALL_PENDING <ufw|nftables>
     <proto> <port> <service>` par règle posée que l'état ne consigne pas
     encore, `@@UFW_ADDED <ligne>` par ligne de `ufw show added` quand ufw
-    est actif, puis `@@END` : sans lui, la sortie est tronquée.
+    est actif, `@@NGINX <active|inactive|absent> <disposition> [include]`
+    (« include » : nginx.conf porte la ligne de l'outil), `@@NGINX_NAME
+    <nom> <fichier>` par nom de `server_name` des fichiers que nginx lit
+    et que l'outil n'a pas écrits (`_nginx_probe_lines`), `@@CERTBOT <version|absent>`, `@@CERTBOT_PLUGIN
+    <greffon>` par greffon DNS installé, `@@LINEAGE erplibre-call
+    <noms...>` (lu par `certbot certificates`, qui n'écrit que son
+    journal), `@@HELD erplibre-call` quand son fichier de renouvellement est
+    mis de côté, `@@TIMER_ADDED <unité>` par minuteur que l'outil a activé
+    ou posé (`_certbot_probe_lines`), puis `@@END` : sans lui, la sortie
+    est tronquée.
     """
     files = " ".join(
         [
@@ -315,7 +508,7 @@ def probe_script(root=""):
             '    echo "@@FILE $f $(base64 -w0 < "$R$f")"',
             "  fi",
             "done",
-            "for s in " + " ".join(SERVICES) + "; do",
+            "for s in " + " ".join(PENDING_NAMES) + "; do",
             f'  f="$R{PENDING_DIR}/$s.json"',
             '  if [ -f "$f" ]; then'
             ' echo "@@PENDING $s $(base64 -w0 < "$f")"; fi',
@@ -346,6 +539,8 @@ def probe_script(root=""):
             'if [ "$FW" = nftables ]; then',
             '  printf "%s\\n" "$NI" | sed \'s/^/@@NFT_INPUT /\'',
             "fi",
+            *_nginx_probe_lines(),
+            *_certbot_probe_lines(),
             f'S="$R{STATE_PATH}"',
             'if [ -f "$S" ]; then echo "@@STATE $(base64 -w0 < "$S")"; fi',
             f'FP="$R{PENDING_DIR}/firewall"',
@@ -354,6 +549,102 @@ def probe_script(root=""):
             "",
         ]
     )
+
+
+def _nginx_probe_lines():
+    """Lignes de la sonde pour nginx : présent quand son binaire répond et
+    que nginx.conf existe (la règle d'install_nginx.sh). Les noms des
+    sites viennent de `nginx -T` (lecture seule, chaque fichier inclus) ;
+    quand il échoue (configuration invalide), des emplacements connus :
+    nginx.conf, sites-enabled, conf.d, le dossier de l'outil."""
+    conf = '"$NC"'
+    sites = ['"$NC"'] + [
+        f'"$R{d}/"{g}'
+        for d, g in (
+            ("/etc/nginx/sites-enabled", "*"),
+            ("/etc/nginx/conf.d", "*.conf"),
+            (NGINX_INCLUDE_DIR, "*.conf"),
+        )
+    ]
+    return [
+        "NX=absent; NL=-; NO=",
+        f'NC="$R{NGINX_CONF}"',
+        f"if command -v nginx >/dev/null 2>&1 && [ -f {conf} ]; then",
+        "  NX=$(systemctl is-active nginx 2>/dev/null)",
+        '  [ "$NX" = active ] || NX=inactive',
+        f"  if grep -qE {shlex.quote(_NGINX_INCLUDE_OURS)} {conf}; then"
+        " NL=arch-include; NO=include",
+        f"  elif grep -qE {shlex.quote(_NGINX_INCLUDE_SITES)} {conf}; then"
+        " NL=debian",
+        f"  elif grep -qE {shlex.quote(_NGINX_INCLUDE_CONFD)} {conf}; then"
+        " NL=confd",
+        "  else NL=arch-include; fi",
+        "fi",
+        'echo "@@NGINX $NX $NL${NO:+ $NO}"',
+        'if [ "$NX" != absent ]; then',
+        '  echo "@@NGINX_ENABLED $(systemctl is-enabled nginx 2>/dev/null)"',
+        "  if NT=$(nginx -T 2>/dev/null)"
+        " && printf '%s\\n' \"$NT\" | grep -q '^# configuration file '; then",
+        "    printf '%s\\n' \"$NT\""
+        f" | awk -v marker={shlex.quote(MARKER)}"
+        f" {shlex.quote(_NGINX_DUMP_AWK)}",
+        "  else",
+        f"    for f in {' '.join(sites)}; do",
+        '      [ -f "$f" ] || continue',
+        f'      [ "$(head -n 1 "$f")" = {shlex.quote(MARKER)} ] && continue',
+        f'      awk -v file="${{f#"$R"}}" {shlex.quote(_NGINX_NAMES_AWK)} "$f"',
+        "    done",
+        "  fi",
+        "fi",
+    ]
+
+
+def _certbot_probe_lines():
+    """Lignes de la sonde pour certbot : version, greffons DNS installés
+    (dpkg ou pacman), noms de la lignée de l'outil, fichier mis de côté,
+    authentificateur de son fichier de renouvellement (l'actif, sinon celui
+    mis de côté), minuteur ajouté par l'outil : la première ligne de
+    CERTBOT_TIMER_RECORD, puis CERTBOT_OWN_TIMER quand l'une de ses unités
+    porte MARKER en tête. `parse_probe` ne garde qu'un nom de
+    CERTBOT_TIMERS."""
+    renewal = f'"$R{RENEWAL_FILE}"'
+    own = " ".join(_host(path) for path in _CERTBOT_OWN_UNITS)
+    return [
+        "CV=absent",
+        "command -v certbot >/dev/null 2>&1"
+        " && CV=$(certbot --version 2>&1 | awk 'NR == 1 { print $NF }')",
+        'echo "@@CERTBOT ${CV:-unknown}"',
+        'if [ "$CV" != absent ]; then',
+        "  if command -v dpkg-query >/dev/null 2>&1; then",
+        "    dpkg-query -W -f '${Status} ${Package}\\n'"
+        " 'python3-certbot-dns-*' 2>/dev/null"
+        f" | awk {shlex.quote(_DPKG_PLUGINS_AWK)}",
+        "  elif command -v pacman >/dev/null 2>&1; then",
+        "    pacman -Qq 2>/dev/null"
+        " | sed -n 's/^certbot-dns-/@@CERTBOT_PLUGIN /p'",
+        "  fi",
+        f'  if [ -d "$R{LINEAGE_DIR}" ]; then',
+        f"    certbot certificates --cert-name {CERT_NAME} 2>/dev/null"
+        " | sed -n 's/^[[:space:]]*Domains:[[:space:]]*/"
+        f"@@LINEAGE {CERT_NAME} /p'",
+        "  fi",
+        "fi",
+        f'if [ -f "$R{RENEWAL_HOLD}" ]; then echo "@@HELD {CERT_NAME}"; fi',
+        f"RF={renewal}",
+        f'[ -f "$RF" ] || RF="$R{RENEWAL_HOLD}"',
+        'if [ -f "$RF" ]; then',
+        "  sed -n 's/^[[:space:]]*authenticator[[:space:]]*=[[:space:]]*/"
+        f'@@AUTHENTICATOR {CERT_NAME} /p\' "$RF" | head -n 1',
+        "fi",
+        f"TR={_host(CERTBOT_TIMER_RECORD)}",
+        'if [ -f "$TR" ]; then echo "@@TIMER_ADDED $(head -n 1 "$TR")"; fi',
+        f"for f in {own}; do",
+        f'  if [ -f "$f" ] && [ "$(head -n 1 "$f")" = {shlex.quote(MARKER)} ];'
+        " then",
+        f'    echo "@@TIMER_ADDED {CERTBOT_OWN_TIMER}"; break',
+        "  fi",
+        "done",
+    ]
 
 
 def marker_lines(output):
@@ -446,6 +737,9 @@ def parse_probe(output):
     addresses, ports, files, pending, chains = [], [], {}, {}, []
     firewall_pending, ufw_added = [], []
     coturn_marker, ntfy_marker, complete, enabled = [], [], False, {}
+    nginx_marker, nginx_names, plugins, nginx_enabled = [], [], [], None
+    certbot_version, lineage, held, authenticator = None, None, False, None
+    timer_added = None
     for name, value in marker_lines(output):
         if name == "OS":
             parts = value.split()
@@ -483,8 +777,42 @@ def parse_probe(output):
         elif name == "PENDING":
             svc, _, encoded = value.partition(" ")
             record = _decode_json(encoded)
-            if svc in SERVICES and record is not None:
+            if svc in PENDING_NAMES and record is not None:
                 pending[svc] = record
+        elif name == "NGINX":
+            nginx_marker = value.split()
+        elif name == "NGINX_ENABLED":
+            current = value.strip()
+            nginx_enabled = current if _UNIT_STATE.match(current) else None
+        elif name == "NGINX_NAME":
+            found, _, where = value.strip().partition(" ")
+            entry = (found, where.strip())
+            if found and entry[1] and entry not in nginx_names:
+                nginx_names.append(entry)
+        elif name == "CERTBOT":
+            certbot_version = value.strip() or "unknown"
+        elif name == "CERTBOT_PLUGIN":
+            plugin = value.strip()
+            if plugin in DNS_PLUGINS and plugin not in plugins:
+                plugins.append(plugin)
+        elif name == "LINEAGE":
+            parts = value.split()
+            if parts and parts[0] == CERT_NAME:
+                lineage = tuple(parts[1:])
+        elif name == "HELD":
+            held = held or value.strip() == CERT_NAME
+        elif name == "AUTHENTICATOR":
+            parts = value.split()
+            if (
+                len(parts) == 2
+                and parts[0] == CERT_NAME
+                and _AUTHENTICATOR.match(parts[1])
+            ):
+                authenticator = parts[1]
+        elif name == "TIMER_ADDED":
+            unit = value.strip()
+            if timer_added is None and unit in CERTBOT_TIMERS:
+                timer_added = unit
         elif name == "FIREWALL":
             kind = value.strip()
             firewall = kind if kind in FIREWALLS else "unknown"
@@ -538,7 +866,58 @@ def parse_probe(output):
         nft_chains=tuple(chains),
         firewall_pending=tuple(firewall_pending),
         ufw_added=tuple(ufw_added),
+        nginx=_nginx_facts(
+            nginx_marker, nginx_names, nginx_enabled, pending.get("nginx")
+        ),
+        certbot=_certbot_facts(
+            certbot_version,
+            lineage,
+            held,
+            plugins,
+            authenticator,
+            timer_added,
+            pending.get("certbot"),
+        ),
     )
+
+
+def _nginx_facts(marker, names, enabled, pending):
+    """`HostFacts.nginx` des lignes `@@NGINX`, `@@NGINX_NAME` et
+    `@@NGINX_ENABLED` (réponse de `systemctl is-enabled`)."""
+    state = marker[0] if marker[:1] in (["active"], ["inactive"]) else "absent"
+    if state == "absent" and pending is None:
+        return None
+    present = state != "absent"
+    layout = marker[1] if len(marker) > 1 else None
+    return {
+        "state": state,
+        "layout": layout if present and layout in NGINX_LAYOUTS else None,
+        "include": present and marker[2:3] == ["include"],
+        "names": tuple(names) if present else (),
+        "enabled": enabled if present else None,
+        "pending": pending,
+    }
+
+
+def _certbot_facts(
+    version, lineage, held, plugins, authenticator, timer_added, pending
+):
+    """`HostFacts.certbot` des lignes `@@CERTBOT*`, `@@LINEAGE`, `@@HELD`,
+    `@@AUTHENTICATOR` (None quand il manque ou n'est pas reconnu) et
+    `@@TIMER_ADDED` (`timer_added` : un minuteur de CERTBOT_TIMERS, ou
+    None)."""
+    present = version not in (None, "absent")
+    if not present and lineage is None and not held and pending is None:
+        return None
+    return {
+        "version": version if present else None,
+        "lineage": lineage,
+        "held": held,
+        "plugins": tuple(plugins),
+        "authenticator": authenticator,
+        "timer_added": timer_added,
+        "pending": pending,
+    }
 
 
 def _pending_rule(value):
@@ -558,19 +937,128 @@ def _pending_rule(value):
 # --- Configurations ---------------------------------------------------------
 
 
+def is_production(answers):
+    return answers.mode == "production"
+
+
+def has_tls(answers):
+    """Vrai quand coturn reçoit un certificat : fourni, ou de Let's
+    Encrypt (copié par le crochet de déploiement)."""
+    return answers.tls in ("supplied", "letsencrypt")
+
+
+def _ntfy_own_tls(answers):
+    """Vrai quand ntfy sert https lui-même : un certificat fourni en
+    développement. En production, nginx tient le TLS devant lui."""
+    return answers.tls == "supplied" and not is_production(answers)
+
+
+def default_names(domain):
+    """(nom de ntfy, nom de TURN) proposés pour un domaine."""
+    domain = domain.strip().rstrip(".")
+    return f"ntfy.{domain}", f"turn.{domain}"
+
+
+def ntfy_host(answers):
+    return answers.ntfy_name or answers.public_name
+
+
+def turn_host(answers):
+    return answers.turn_name or answers.public_name
+
+
+def coturn_tls_port(answers):
+    """Le port TLS de coturn : 443 quand `turns_443`, sinon `turns_port`."""
+    return TURNS_ALT_PORT if answers.turns_443 else answers.turns_port
+
+
+def relay_range(answers):
+    """(min, max) des relais : en production, la plage par défaut des
+    réponses devient PROD_MIN_PORT–PROD_MAX_PORT ; une plage choisie
+    reste."""
+    pair = (answers.min_port, answers.max_port)
+    if is_production(answers) and pair == (DEV_MIN_PORT, DEV_MAX_PORT):
+        return PROD_MIN_PORT, PROD_MAX_PORT
+    return pair
+
+
+def _nginx_ports(answers):
+    """Ports que nginx écoute en production : 80 dès qu'il sert (défi
+    ACME, redirection), 443 quand il porte le site de ntfy."""
+    if not is_production(answers) or answers.nginx is None:
+        return []
+    ports = [HTTP_PORT]
+    if "ntfy" in answers.services:
+        ports.append(HTTPS_PORT)
+    return ports
+
+
+def _certbot_ports(answers):
+    """Port que certbot autonome ouvre le temps d'un défi HTTP-01."""
+    if (
+        is_production(answers)
+        and answers.tls == "letsencrypt"
+        and answers.acme == "http-standalone"
+    ):
+        return [HTTP_PORT]
+    return []
+
+
+def external_ip_for(turn_name, addresses, resolve=socket.getaddrinfo):
+    """(adresse, raison) pour `external-ip` de coturn.
+
+    `resolve` (forme de `socket.getaddrinfo`) donne les adresses du nom de
+    TURN ; `addresses` sont celles des interfaces de l'hôte
+    (`HostFacts.addresses`). L'IPv4 est jugée d'abord : un relais IPv4
+    derrière un NAT a besoin d'external-ip même quand l'IPv6 du nom est sur
+    l'hôte. Raisons : « local » (une adresse résolue de la famille jugée
+    est sur l'hôte, pas d'external-ip), « nat » (aucune ne l'est : la
+    première est proposée), « unresolved » (le nom ne résout pas : à
+    demander), avec None pour adresse.
+    """
+    try:
+        found = resolve(turn_name, None)
+    except (OSError, UnicodeError):
+        return None, "unresolved"
+    resolved = []
+    for entry in found or ():
+        try:
+            address = ipaddress.ip_address(str(entry[4][0]).split("%", 1)[0])
+        except (IndexError, TypeError, ValueError):
+            continue
+        if address not in resolved:
+            resolved.append(address)
+    if not resolved:
+        return None, "unresolved"
+    local = set()
+    for value in addresses:
+        try:
+            local.add(ipaddress.ip_address(str(value).split("%", 1)[0]))
+        except ValueError:
+            continue
+    v4 = [a for a in resolved if a.version == 4]
+    judged = v4 or resolved
+    for address in judged:
+        if address in local:
+            return str(address), "local"
+    return str(judged[0]), "nat"
+
+
 def ntfy_port(answers):
-    """Port public de ntfy : `answers.ntfy_port`, sinon 8080 en http et
-    8443 avec un certificat."""
+    """Port de ntfy : `answers.ntfy_port`, sinon 8080 en http et 8443 avec
+    un certificat fourni en développement ; en production, son port sur
+    127.0.0.1, 8080 par défaut."""
     if answers.ntfy_port is not None:
         return answers.ntfy_port
-    return NTFY_HTTPS_PORT if answers.tls == "supplied" else NTFY_HTTP_PORT
+    return NTFY_HTTPS_PORT if _ntfy_own_tls(answers) else NTFY_HTTP_PORT
 
 
 def ntfy_http_port(answers):
-    """Port http de ntfy. Avec un certificat, http n'écoute que sur
-    127.0.0.1 (la sonde de santé d'`inspect_script` le lit) : 8080, ou
-    8081 quand https a pris 8080."""
-    if answers.tls != "supplied":
+    """Port http de ntfy. Avec un certificat en développement, http
+    n'écoute que sur 127.0.0.1 (la sonde de santé d'`inspect_script` le
+    lit) : 8080, ou 8081 quand https a pris 8080. En production, c'est
+    `ntfy_port`, sur 127.0.0.1."""
+    if not _ntfy_own_tls(answers):
         return ntfy_port(answers)
     return (
         NTFY_HTTP_PORT + 1
@@ -589,32 +1077,61 @@ def _url_host(name):
 
 
 def ntfy_base_url(answers):
-    scheme = "https" if answers.tls == "supplied" else "http"
+    """URL publique de ntfy : en production `https://<nom de ntfy>`, sans
+    port (nginx sert 443) ; sinon le nom public et le port de ntfy."""
+    if is_production(answers):
+        return f"https://{_url_host(ntfy_host(answers))}"
+    scheme = "https" if _ntfy_own_tls(answers) else "http"
     return f"{scheme}://{_url_host(answers.public_name)}:{ntfy_port(answers)}"
+
+
+# Plages refusées aux relais en production : DENIED_PEER_RANGES
+# d'install_coturn.sh, dans le même ordre (un test compare les deux).
+DENIED_PEER_RANGES = (
+    "0.0.0.0-0.255.255.255",
+    "10.0.0.0-10.255.255.255",
+    "100.64.0.0-100.127.255.255",
+    "127.0.0.0-127.255.255.255",
+    "169.254.0.0-169.254.255.255",
+    "172.16.0.0-172.31.255.255",
+    "192.168.0.0-192.168.255.255",
+    "::",
+    "::1",
+    "::ffff:0.0.0.0-::ffff:255.255.255.255",
+    "64:ff9b::-64:ff9b::ffff:ffff",
+    "fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+    "fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+)
 
 
 def coturn_config(answers):
     """Le `turnserver.conf` qu'`install_coturn.sh` (`write_config`) écrit
-    pour ces réponses dans un plan de développement (TURN_ALLOW_PRIVATE=1,
-    aucune ligne `denied-peer-ip`), au caractère près : il sert au diff
-    montré avant d'adopter et à reconnaître une configuration déjà à
-    jour."""
+    pour ces réponses, au caractère près : il sert au diff montré avant
+    d'adopter et à reconnaître une configuration déjà à jour.
+
+    Développement : TURN_ALLOW_PRIVATE=1, aucune ligne `denied-peer-ip`.
+    Production : une ligne `denied-peer-ip` par plage de
+    DENIED_PEER_RANGES, la plage des relais de `relay_range`. Un
+    certificat, fourni ou de Let's Encrypt, ouvre TLS sur
+    `coturn_tls_port` (443 avec `turns_443`, que l'installateur reçoit en
+    TURN_ALT_TLS_PORT)."""
+    low, high = relay_range(answers)
     lines = [
         MARKER,
         "# Comptes dans userdb, pas ici. Ecrit par install_coturn.sh.",
         f"listening-port={answers.turn_port}",
     ]
-    if answers.tls == "supplied":
+    if has_tls(answers):
         lines += [
-            f"tls-listening-port={answers.turns_port}",
+            f"tls-listening-port={coturn_tls_port(answers)}",
             f"cert={COTURN_TLS_DIR}/turn.crt",
             f"pkey={COTURN_TLS_DIR}/turn.key",
         ]
     else:
         lines += ["no-tls", "no-dtls"]
     lines += [
-        f"min-port={answers.min_port}",
-        f"max-port={answers.max_port}",
+        f"min-port={low}",
+        f"max-port={high}",
         "fingerprint",
         "lt-cred-mech",
         f"realm={answers.public_name}",
@@ -622,6 +1139,8 @@ def coturn_config(answers):
         "no-cli",
         "no-multicast-peers",
     ]
+    if is_production(answers):
+        lines += [f"denied-peer-ip={r}" for r in DENIED_PEER_RANGES]
     if answers.external_ip:
         lines.append(f"external-ip={answers.external_ip}")
     lines += [
@@ -682,11 +1201,15 @@ def ntfy_config(answers, existing=None):
     lignes, dont les hôtes exemptés et le contrôle d'accès choisi, restent
     telles quelles. Sans fichier, ou avec un fichier fait de commentaires
     seulement, la base est `_NTFY_TEMPLATE`. Clés posées : MARKER en tête,
-    `base-url`, `listen-http`, et avec un certificat `listen-https`,
-    `cert-file`, `key-file` (retirées en http). `auth-file` et
-    `auth-default-access: deny-all` sont ajoutées seulement si elles
-    manquent : avec elles, install_ntfy.sh garde le fichier tel quel.
-    Appliquée à son propre résultat, elle le rend inchangé.
+    `base-url`, `listen-http`, et avec un certificat en développement
+    `listen-https`, `cert-file`, `key-file` (retirées sinon). En
+    production, ntfy n'écoute que sur 127.0.0.1 derrière nginx :
+    `behind-proxy: true` (l'adresse du client vient de X-Forwarded-For,
+    sans quoi chaque client serait 127.0.0.1) et `web-root: disable`, ou
+    `app` avec `ntfy_web`. `auth-file` et `auth-default-access: deny-all`
+    sont ajoutées seulement si elles manquent : avec elles,
+    install_ntfy.sh garde le fichier tel quel. Appliquée à son propre
+    résultat, elle le rend inchangé.
     """
     text = (
         existing if existing and _has_live_line(existing) else (_NTFY_TEMPLATE)
@@ -694,7 +1217,19 @@ def ntfy_config(answers, existing=None):
     if not is_managed(text):
         text = MARKER + "\n" + text
     text = nm._set_key(text, "base-url", ntfy_base_url(answers), True)
-    if answers.tls == "supplied":
+    if is_production(answers):
+        http = f"127.0.0.1:{ntfy_http_port(answers)}"
+        text = nm._set_key(text, "listen-http", http, True)
+        for key in ("listen-https", "cert-file", "key-file"):
+            text = _drop_key(text, key)
+        text = nm._set_key(text, "behind-proxy", "true", False)
+        web = "app" if answers.ntfy_web else "disable"
+        text = nm._set_key(text, "web-root", web, False)
+        return _ntfy_auth_keys(text)
+    # Un retour au développement retire ce que la production a posé.
+    for key in ("behind-proxy", "web-root"):
+        text = _drop_key(text, key)
+    if _ntfy_own_tls(answers):
         http = f"127.0.0.1:{ntfy_http_port(answers)}"
         text = nm._set_key(text, "listen-http", http, True)
         text = nm._set_key(
@@ -706,6 +1241,12 @@ def ntfy_config(answers, existing=None):
         text = nm._set_key(text, "listen-http", f":{ntfy_port(answers)}", True)
         for key in ("listen-https", "cert-file", "key-file"):
             text = _drop_key(text, key)
+    return _ntfy_auth_keys(text)
+
+
+def _ntfy_auth_keys(text):
+    """`text` avec `auth-file` et `auth-default-access: deny-all` quand
+    elles manquent ; présentes, elles restent telles quelles."""
     keys = nm.read_yml_keys(text)
     if not keys.get("auth-file"):
         text = nm._set_key(text, "auth-file", NTFY_AUTH_FILE, True)
@@ -794,8 +1335,18 @@ def _check_answers(answers):
     refuserait après avoir commencé."""
     if not answers.services or not answers.services <= set(SERVICES):
         raise ValueError(f"services: {sorted(answers.services)}")
+    if answers.mode not in MODES:
+        raise ValueError(f"mode: {answers.mode}")
     if answers.tls not in TLS_MODES:
         raise ValueError(f"tls: {answers.tls}")
+    if answers.nginx is not None and answers.nginx not in NGINX_MODES:
+        raise ValueError(f"nginx: {answers.nginx}")
+    if not is_production(answers) and (
+        answers.tls == "letsencrypt" or answers.turns_443
+    ):
+        raise ValueError("letsencrypt and turns_443 need production mode")
+    if answers.tls == "letsencrypt" and answers.acme not in ACME_METHODS:
+        raise ValueError(f"acme: {answers.acme}")
     if answers.tls == "supplied" and not (
         answers.cert_pem and answers.key_pem
     ):
@@ -806,6 +1357,15 @@ def _check_answers(answers):
             name="public_name",
             value=answers.public_name,
         )
+    if is_production(answers):
+        for name in ("ntfy_name", "turn_name"):
+            value = getattr(answers, name)
+            if value is not None and not _NAME.match(value):
+                raise Refusal("call_infra_bad_value", name=name, value=value)
+        if answers.email and not _EMAIL.match(answers.email):
+            raise Refusal(
+                "call_infra_bad_value", name="email", value=answers.email
+            )
     ports = {
         "turn_port": answers.turn_port,
         "turns_port": answers.turns_port,
@@ -828,6 +1388,13 @@ def _check_answers(answers):
             name="external_ip",
             value=answers.external_ip,
         )
+
+
+def _check_port_values(answers):
+    """Refusal `call_infra_bad_value` pour une règle sur le port de ssh ou
+    deux écoutes sur le même port. Après `_check_production` : nginx et
+    certbot autonome sur 80 sont un défi mal choisi avant d'être un
+    doublon."""
     firewall_rules(answers)
     seen = {}
     for proto, port, svc in needed_ports(answers):
@@ -841,27 +1408,34 @@ def _check_answers(answers):
 def needed_ports(answers):
     """[(proto, port, service)] que les services choisis vont écouter. La
     plage des relais n'y est pas : coturn passe un port pris, et `ss` y
-    liste aussi les sockets clients éphémères."""
-    ports = []
+    liste aussi les sockets clients éphémères. En production s'y ajoutent
+    80 et 443 de nginx, 80 de certbot autonome ; le port de ntfy, sur
+    127.0.0.1, y reste : il doit être libre, sans être ouvert au pare-feu
+    (`firewall_rules`)."""
+    ports = [("tcp", p, "nginx") for p in _nginx_ports(answers)]
+    ports += [("tcp", p, "certbot") for p in _certbot_ports(answers)]
     if "coturn" in answers.services:
         ports += [
             ("udp", answers.turn_port, "coturn"),
             ("tcp", answers.turn_port, "coturn"),
         ]
-        if answers.tls == "supplied":
-            ports.append(("tcp", answers.turns_port, "coturn"))
+        if has_tls(answers):
+            ports.append(("tcp", coturn_tls_port(answers), "coturn"))
     if "ntfy" in answers.services:
         ports.append(("tcp", ntfy_port(answers), "ntfy"))
-        if answers.tls == "supplied":
+        if _ntfy_own_tls(answers):
             ports.append(("tcp", ntfy_http_port(answers), "ntfy"))
     return ports
 
 
 def _check_ports(facts, answers):
+    """Refusal `call_infra_port_busy` pour un port voulu qu'un autre
+    processus tient ; un libellé sans processus connu (certbot) veut son
+    port libre de tout processus."""
     for proto, port, svc in needed_ports(answers):
         for busy_proto, busy_port, process in facts.busy_ports:
             if (busy_proto, busy_port) == (proto, port) and (
-                process != PROCESSES[svc]
+                process != PROCESSES.get(svc)
             ):
                 raise Refusal(
                     "call_infra_port_busy",
@@ -971,6 +1545,20 @@ def _name_covered(name, dns, ips):
     return False
 
 
+def certificate_names(answers):
+    """Les noms qu'un certificat fourni doit couvrir : le nom public en
+    développement ; en production, le nom de TURN avec coturn et celui de
+    ntfy avec ntfy."""
+    if not is_production(answers):
+        return [answers.public_name]
+    names = []
+    if "coturn" in answers.services:
+        names.append(turn_host(answers))
+    if "ntfy" in answers.services and ntfy_host(answers) not in names:
+        names.append(ntfy_host(answers))
+    return names
+
+
 def _check_certificate(answers, now):
     not_after, dns, ips, subject = _certificate_facts(answers.cert_pem)
     if not _key_matches(answers.cert_pem, answers.key_pem):
@@ -981,13 +1569,91 @@ def _check_certificate(answers, now):
         raise Refusal(
             "call_infra_cert_expired", date=not_after.strftime("%Y-%m-%d")
         )
-    if not _name_covered(answers.public_name, dns, ips):
-        names = [f"DNS:{d}" for d in dns] + [f"IP:{i}" for i in ips]
-        raise Refusal(
-            "call_infra_cert_name_missing",
-            name=answers.public_name,
-            names=", ".join(names) or subject,
-        )
+    for wanted in certificate_names(answers):
+        if not _name_covered(wanted, dns, ips):
+            names = [f"DNS:{d}" for d in dns] + [f"IP:{i}" for i in ips]
+            raise Refusal(
+                "call_infra_cert_name_missing",
+                name=wanted,
+                names=", ".join(names) or subject,
+            )
+
+
+def _check_production(facts, answers):
+    """Refus propres à la production, avant les ports : sans TLS
+    (`call_infra_prod_needs_tls`), ntfy sans nginx
+    (`call_infra_prod_needs_nginx`), défi ACME que les services ne
+    permettent pas (`call_infra_acme_method` : certbot autonome quand
+    nginx sert ou écoute déjà 80, webroot sans nginx), greffon DNS inconnu
+    ou sans identifiants (`call_infra_dns_plugin`), nom que nginx servirait
+    déjà servi par un site que l'outil n'a pas écrit
+    (`call_infra_nginx_name_taken`, avec ce fichier : deux `server_name`
+    égaux sur un port, nginx n'en garde qu'un), 443 pour coturn quand
+    nginx s'en sert ou qu'un autre processus le tient
+    (`call_infra_turns_443`)."""
+    if answers.tls == "none":
+        raise Refusal("call_infra_prod_needs_tls")
+    if "ntfy" in answers.services and answers.nginx is None:
+        raise Refusal("call_infra_prod_needs_nginx")
+    nginx_on_80 = any(
+        busy == ("tcp", HTTP_PORT, PROCESSES["nginx"])
+        for busy in facts.busy_ports
+    )
+    if answers.tls == "letsencrypt":
+        method = answers.acme
+        if (
+            method == "http-standalone"
+            and (answers.nginx is not None or nginx_on_80)
+        ) or (method == "http-nginx" and answers.nginx is None):
+            raise Refusal("call_infra_acme_method", method=method)
+        if method == "dns" and (
+            answers.dns_plugin not in DNS_PLUGINS
+            or not (answers.dns_credentials or "").strip()
+        ):
+            raise Refusal(
+                "call_infra_dns_plugin", plugin=answers.dns_plugin or ""
+            )
+    if answers.nginx is not None:
+        taken = _nginx_taken(facts)
+        for wanted in certificate_names(answers):
+            where = taken.get(wanted.lower())
+            if where is not None:
+                raise Refusal(
+                    "call_infra_nginx_name_taken", name=wanted, file=where
+                )
+    if answers.turns_443 and "coturn" in answers.services:
+        others = [
+            process
+            for proto, port, process in facts.busy_ports
+            if (proto, port) == ("tcp", TURNS_ALT_PORT)
+            and process != PROCESSES["coturn"]
+        ]
+        holder = "nginx" if answers.nginx is not None else None
+        holder = holder or (others[0] if others else None)
+        if holder is not None:
+            raise Refusal(
+                "call_infra_turns_443",
+                holder=holder,
+                port=answers.turns_port,
+            )
+
+
+def _nginx_present(facts):
+    return bool(facts.nginx) and facts.nginx.get("state") != "absent"
+
+
+def _nginx_taken(facts):
+    """{nom en minuscules: fichier} des `server_name` exacts des sites
+    étrangers. Un joker (`*.x`, `.x`), une expression (`~...`) ou « _ » ne
+    prennent aucun nom : nginx préfère le nom exact de l'outil."""
+    taken = {}
+    if not _nginx_present(facts):
+        return taken
+    for name, where in facts.nginx.get("names") or ():
+        key = name.lower().rstrip(".")
+        if _NAME.match(key) and key not in taken:
+            taken[key] = where
+    return taken
 
 
 # --- Plan -------------------------------------------------------------------
@@ -995,26 +1661,56 @@ def _check_certificate(answers, now):
 
 def _settings(svc, answers, cert_sha):
     """Ce qu'un service a reçu ; deux plans aux mêmes réglages ne changent
-    rien à ce service."""
+    rien à ce service.
+
+    Un plan de développement garde les clés d'avant le mode production, à
+    l'identique : un état de développement déjà écrit reste « rien à
+    changer ». La production y ajoute les
+    noms, la source du certificat (`acme`, `dns_plugin`, `email`) et
+    `nginx` en booléen : un nginx que l'outil a installé existe à la
+    relance, « install » et « existing » y reviennent au même. Le fichier
+    d'identifiants DNS, secret, n'y est jamais."""
+    low, high = relay_range(answers)
     if svc == "coturn":
-        return {
+        settings = {
             "tls": answers.tls,
             "public_name": answers.public_name,
             "turn_port": answers.turn_port,
             "turns_port": answers.turns_port,
-            "min_port": answers.min_port,
-            "max_port": answers.max_port,
+            "min_port": low,
+            "max_port": high,
             "external_ip": answers.external_ip or None,
             "cert_sha256": cert_sha,
         }
-    return {
-        "tls": answers.tls,
-        "public_name": answers.public_name,
-        "port": ntfy_port(answers),
-        "http_port": ntfy_http_port(answers),
-        "base_url": ntfy_base_url(answers),
-        "cert_sha256": cert_sha,
-    }
+        extra = {
+            "turn_name": turn_host(answers),
+            "turns_443": answers.turns_443,
+        }
+    else:
+        settings = {
+            "tls": answers.tls,
+            "public_name": answers.public_name,
+            "port": ntfy_port(answers),
+            "http_port": ntfy_http_port(answers),
+            "base_url": ntfy_base_url(answers),
+            "cert_sha256": cert_sha,
+        }
+        extra = {"ntfy_name": ntfy_host(answers), "web": answers.ntfy_web}
+    if is_production(answers):
+        settings.update(extra)
+        settings.update(
+            {
+                "acme": answers.acme if answers.tls == "letsencrypt" else None,
+                "dns_plugin": (
+                    answers.dns_plugin
+                    if answers.tls == "letsencrypt" and answers.acme == "dns"
+                    else None
+                ),
+                "email": answers.email,
+                "nginx": answers.nginx is not None,
+            }
+        )
+    return settings
 
 
 def _origin(current, prior_record):
@@ -1061,22 +1757,353 @@ def _origin(current, prior_record):
     }
 
 
+def _nginx_paths(layout):
+    """(site, lien dans sites-enabled, nginx.conf quand l'outil y a sa
+    ligne include) d'une disposition : `site_path`, `link_path` et
+    `ensure_include` d'install_nginx.sh."""
+    if layout == "debian":
+        return (
+            f"/etc/nginx/sites-available/{NGINX_SITE_FILE}",
+            f"/etc/nginx/sites-enabled/{NGINX_SITE_FILE}",
+            None,
+        )
+    if layout == "confd":
+        return f"/etc/nginx/conf.d/{NGINX_SITE_FILE}", None, None
+    return f"{NGINX_INCLUDE_DIR}/{NGINX_SITE_FILE}", None, NGINX_CONF
+
+
+def _tool_origin(prior_record, pending, present):
+    """(installé par l'outil, source) : du dernier état écrit, sinon de la
+    fiche d'un passage coupé, sinon de la sonde (absent : ce passage
+    l'installe). `source` est le dict lu, None pour la sonde."""
+    for source in (prior_record, pending):
+        if isinstance(source, dict) and "installed_by_tool" in source:
+            return bool(source["installed_by_tool"]), source
+    return not present, None
+
+
+def _nginx_settings(answers):
+    """Ce que nginx reçoit d'un plan ; deux plans aux mêmes valeurs ne
+    changent rien au site."""
+    ntfy = "ntfy" in answers.services
+    http_challenge = (
+        answers.tls == "letsencrypt" and answers.acme == "http-nginx"
+    )
+    return {
+        "names": certificate_names(answers),
+        "ntfy_name": ntfy_host(answers) if ntfy else None,
+        "upstream_port": ntfy_http_port(answers) if ntfy else None,
+        "acme_root": ACME_ROOT if http_challenge else None,
+        "tls_files": (
+            [SITE_CERT, SITE_KEY] if answers.tls == "supplied" else []
+        ),
+    }
+
+
+def certbot_authenticator(answers):
+    """L'authentificateur que certbot inscrit dans le fichier de
+    renouvellement pour la méthode de `answers` : « webroot »,
+    « standalone » ou « dns-<greffon> »."""
+    if answers.acme == "dns":
+        return f"dns-{answers.dns_plugin}"
+    return CERTBOT_METHODS[answers.acme]
+
+
+def _credentials_sha256(answers):
+    """Empreinte du fichier d'identifiants DNS : l'état ne garde jamais le
+    secret, mais un jeton remplacé doit être reposé à la relance."""
+    if answers.acme != "dns" or answers.dns_credentials is None:
+        return None
+    return hashlib.sha256(answers.dns_credentials.encode()).hexdigest()
+
+
+def _certbot_settings(answers):
+    dns = answers.acme == "dns"
+    return {
+        "method": answers.acme,
+        "plugin": answers.dns_plugin if dns else None,
+        "names": certificate_names(answers),
+        "email": answers.email,
+        "credentials_sha256": _credentials_sha256(answers),
+    }
+
+
+def _nginx_record(facts, answers, prior):
+    """Fiche « nginx » de l'état. `installed_by_tool`, `layout` (et `site`,
+    `link`, `include` qui en découlent) et `backup` (copie de nginx.conf
+    d'avant la ligne include) sont des valeurs de plan : le script les
+    remplace par ce qu'install_nginx.sh imprime (`installed_state`).
+
+    `was_active` et `was_enabled` disent ce qu'était un nginx déjà là,
+    qu'install_nginx.sh active et démarre : la désinstallation le remet
+    arrêté ou désactivé (comme `_origin` pour les services). None pour un
+    nginx que l'outil pose, ou pour un état qui ne les consigne pas."""
+    record = prior.get("nginx")
+    record = record if isinstance(record, dict) else {}
+    pending = (facts.nginx or {}).get("pending")
+    tool, source = _tool_origin(record, pending, _nginx_present(facts))
+    if source is not None:
+        was_active = source.get("was_active")
+        was_enabled = source.get("was_enabled")
+    elif not tool:
+        was_active = facts.nginx.get("state") == "active"
+        was_enabled = facts.nginx.get("enabled")
+    else:
+        was_active = was_enabled = None
+    layout = (facts.nginx or {}).get("layout")
+    if not _nginx_present(facts) or layout not in NGINX_LAYOUTS:
+        # Le paquet Debian inclut sites-enabled ; celui d'Arch, aucun
+        # dossier.
+        layout = "debian" if facts.family == "debian" else "arch-include"
+    site, link, include = _nginx_paths(layout)
+    backup = record.get("backup")
+    return {
+        "installed_by_tool": tool,
+        "layout": layout,
+        "site": site,
+        "link": link,
+        "include": include,
+        "backup": backup if _run_path(backup) else None,
+        "applied": NGINX_APPLIED,
+        "was_active": was_active if isinstance(was_active, bool) else None,
+        "was_enabled": (
+            was_enabled
+            if isinstance(was_enabled, str) and _UNIT_STATE.match(was_enabled)
+            else None
+        ),
+        **_nginx_settings(answers),
+    }
+
+
+def _nginx_include_added(facts, record):
+    """Vrai quand install_nginx.sh ajoutera sa ligne include à nginx.conf :
+    disposition arch-include sans la ligne. nginx absent, la disposition
+    du record est celle du paquet que ce passage installe."""
+    return record["layout"] == "arch-include" and not (
+        (facts.nginx or {}).get("include")
+    )
+
+
+def _include_diff():
+    """Le changement d'`ensure_include` (install_nginx.sh) à nginx.conf,
+    montré avant le oui : une ligne à la fin du bloc http {}. La sonde ne
+    lit pas nginx.conf, d'où un bloc sans numéros de ligne ;
+    install_nginx.sh imprime le diff exact et garde la copie d'avant."""
+    return (
+        f"--- {NGINX_CONF}\n"
+        f"+++ {NGINX_CONF}\n"
+        "@@ http { } @@\n"
+        " http {\n"
+        "     ...\n"
+        f"+    include {NGINX_INCLUDE_DIR}/*.conf;\n"
+        " }\n"
+    )
+
+
+def _added_timer(found):
+    """Fiche de minuteur `{unit, added: True}` du minuteur que la sonde dit
+    ajouté par l'outil (`timer_added` de `HostFacts.certbot`), None sans."""
+    unit = (found or {}).get("timer_added")
+    return {"unit": unit, "added": True} if unit in CERTBOT_TIMERS else None
+
+
+def _certbot_record(facts, answers, prior):
+    """Fiche « certbot » de l'état : origine du paquet, paquets de greffons
+    DNS que l'outil a installés (union des passages, ceux de la fiche d'un
+    passage coupé compris), minuteur de renouvellement (celui de l'état,
+    sinon celui que la sonde dit ajouté par l'outil ; `installed_state` le
+    remplace par celui de `@@CERTBOT_TIMER`), lignée, identifiants DNS
+    posés."""
+    record = prior.get("certbot")
+    record = record if isinstance(record, dict) else {}
+    found = facts.certbot or {}
+    tool, source = _tool_origin(
+        record, found.get("pending"), bool(found.get("version"))
+    )
+    plugins = []
+    for origin in (source, found.get("pending")):
+        listed = origin.get("plugins_installed") if origin else None
+        for p in listed if isinstance(listed, list) else ():
+            if isinstance(p, str) and _PACKAGE.match(p) and p not in plugins:
+                plugins.append(p)
+    dns = answers.acme == "dns"
+    if dns and answers.dns_plugin not in found.get("plugins", ()):
+        package = DNS_PACKAGES[facts.family].format(answers.dns_plugin)
+        if package not in plugins:
+            plugins.append(package)
+    timer = record.get("timer")
+    return {
+        "installed_by_tool": tool,
+        "plugins_installed": plugins,
+        "timer": timer if _timer_record(timer) else _added_timer(found),
+        "cert_name": CERT_NAME,
+        "lineage": LINEAGE_DIR,
+        "renewal": RENEWAL_FILE,
+        "dns_credentials": (
+            f"{DNS_DIR}/{answers.dns_plugin}.ini" if dns else None
+        ),
+        **_certbot_settings(answers),
+    }
+
+
+def _carry_fiches(new_state, facts, answers):
+    """Les fiches nginx et certbot d'un passage coupé que ce plan n'utilise
+    pas (relance en développement, ou certificat fourni) passent dans
+    l'état, que `install_script` écrit avant de retirer les fiches : sans
+    cela, ce que ce passage a posé (paquets, greffons, site de l'étape
+    acme, crochet) ne serait jamais défait. Une fiche absente de l'état
+    devient une fiche minimale, aux chemins de l'outil ; une fiche déjà
+    dans l'état n'y gagne que les greffons de celle du passage coupé et,
+    quand elle n'en consigne aucun, le minuteur. Ce minuteur est celui que
+    la sonde dit ajouté par l'outil (`_added_timer`) : la désinstallation
+    l'arrête, et retire les unités propres de l'outil."""
+    nginx_found, certbot_found = facts.nginx or {}, facts.certbot or {}
+    pending = nginx_found.get("pending")
+    if (
+        not _uses_nginx(answers)
+        and "nginx" not in new_state
+        and isinstance(pending, dict)
+        and "installed_by_tool" in pending
+    ):
+        layout = nginx_found.get("layout")
+        if layout not in NGINX_LAYOUTS:
+            layout = "debian" if facts.family == "debian" else "arch-include"
+        site, link, include = _nginx_paths(layout)
+        new_state["nginx"] = {
+            "installed_by_tool": bool(pending["installed_by_tool"]),
+            "layout": layout,
+            "site": site,
+            "link": link,
+            "include": include,
+            "backup": None,
+            "applied": NGINX_APPLIED,
+            "was_active": (
+                pending.get("was_active")
+                if isinstance(pending.get("was_active"), bool)
+                else None
+            ),
+            "was_enabled": (
+                pending.get("was_enabled")
+                if isinstance(pending.get("was_enabled"), str)
+                and _UNIT_STATE.match(pending["was_enabled"])
+                else None
+            ),
+            "names": [],
+            "ntfy_name": None,
+            "upstream_port": None,
+            "acme_root": ACME_ROOT,
+            "tls_files": [],
+        }
+    pending = certbot_found.get("pending")
+    if _uses_certbot(answers) or not isinstance(pending, dict):
+        return
+    record = new_state.get("certbot")
+    if not isinstance(record, dict):
+        if "installed_by_tool" not in pending:
+            return
+        record = {
+            "installed_by_tool": bool(pending["installed_by_tool"]),
+            "plugins_installed": [],
+            "timer": None,
+            "cert_name": CERT_NAME,
+            "lineage": LINEAGE_DIR,
+            "renewal": RENEWAL_FILE,
+            "dns_credentials": None,
+            "method": None,
+            "plugin": None,
+            "names": [],
+            "email": "",
+            "credentials_sha256": None,
+        }
+    plugins = record.get("plugins_installed")
+    plugins = list(plugins) if isinstance(plugins, list) else []
+    listed = pending.get("plugins_installed")
+    for p in listed if isinstance(listed, list) else ():
+        if p in _DNS_PLUGIN_PACKAGES and p not in plugins:
+            plugins.append(p)
+    timer = record.get("timer")
+    if not _timer_record(timer):
+        timer = _added_timer(certbot_found)
+    new_state["certbot"] = dict(record, plugins_installed=plugins, timer=timer)
+
+
+def _lineage_unchanged(facts, answers, prior):
+    """Vrai quand la lignée active porte exactement les noms voulus, que son
+    fichier de renouvellement passe par la méthode voulue et que les
+    identifiants DNS sont ceux que l'état consigne : certbot n'a rien à
+    éprouver."""
+    found = facts.certbot or {}
+    lineage = found.get("lineage")
+    if lineage is None or found.get("held"):
+        return False
+    if found.get("authenticator") != certbot_authenticator(answers):
+        return False
+    record = prior.get("certbot")
+    record = record if isinstance(record, dict) else {}
+    if record.get("credentials_sha256") != _credentials_sha256(answers):
+        return False
+    wanted = {n.lower() for n in certificate_names(answers)}
+    return {n.lower() for n in lineage} == wanted
+
+
+def _certbot_force(facts, answers):
+    """Vrai quand une lignée de l'hôte, active ou mise de côté, renouvelle
+    par un autre authentificateur que celui de `answers`."""
+    found = facts.certbot or {}
+    current = found.get("authenticator")
+    return (
+        found.get("lineage") is not None or bool(found.get("held"))
+    ) and current not in (None, certbot_authenticator(answers))
+
+
+def _production_unchanged(facts, answers, prior):
+    """Vrai quand nginx et certbot n'ont rien à refaire : fiches de l'état
+    aux mêmes réglages, nginx actif, lignée aux mêmes noms, crochet posé."""
+
+    def same(name, settings):
+        record = prior.get(name)
+        return isinstance(record, dict) and all(
+            record.get(key) == value for key, value in settings.items()
+        )
+
+    if answers.nginx is not None and not (
+        same("nginx", _nginx_settings(answers))
+        and _nginx_present(facts)
+        and facts.nginx.get("state") == "active"
+    ):
+        return False
+    if answers.tls == "letsencrypt" and not (
+        same("certbot", _certbot_settings(answers))
+        and _lineage_unchanged(facts, answers, prior)
+        and isinstance(prior.get("hook"), dict)
+    ):
+        return False
+    return True
+
+
 def plan_install(facts, answers, now):
     """Plan d'installation, ou Refusal avant que rien ne soit touché.
 
     Refus, dans l'ordre : système (`call_infra_unsupported_os`,
     `call_infra_no_systemd`), état d'une autre version
-    (`call_infra_state_version`), réponses (`call_infra_bad_value`), port
-    tenu par un autre processus que le service réinstallé
-    (`call_infra_port_busy`), certificat fourni illisible, d'une autre clé,
-    expiré ou sans le nom public (`call_infra_cert_unreadable`,
+    (`call_infra_state_version`), réponses (`call_infra_bad_value`), en
+    production ceux de `_check_production`, port tenu par un autre
+    processus que le service réinstallé (`call_infra_port_busy`),
+    certificat fourni illisible, d'une autre clé, expiré ou sans l'un des
+    noms de `certificate_names` (`call_infra_cert_unreadable`,
     `call_infra_cert_key_mismatch`, `call_infra_cert_expired`,
     `call_infra_cert_name_missing`).
 
     `nothing_to_do` : chaque service choisi est consigné avec les mêmes
     réglages, son unité est active et sa configuration sur l'hôte est déjà
-    celle voulue. Les services consignés et non choisis restent dans
-    l'état tels quels, comme toute clé inconnue de l'état (pare-feu...).
+    celle voulue ; en production, nginx et certbot aussi
+    (`_production_unchanged`). Les services consignés et non choisis
+    restent dans l'état tels quels, comme toute clé inconnue de l'état
+    (pare-feu...).
+
+    Production : l'état gagne les fiches « nginx » (`_nginx_record`),
+    « certbot » (`_certbot_record`) et « hook » quand le plan s'en sert, et
+    la fiche de coturn son complément d'unité (`dropin`, None sans 443).
     """
     if facts.family is None:
         raise Refusal(
@@ -1094,6 +2121,9 @@ def plan_install(facts, answers, now):
             expected=STATE_VERSION,
         )
     _check_answers(answers)
+    if is_production(answers):
+        _check_production(facts, answers)
+    _check_port_values(answers)
     _check_ports(facts, answers)
     cert_sha = None
     if answers.tls == "supplied":
@@ -1119,6 +2149,7 @@ def plan_install(facts, answers, now):
                 f"{COTURN_TLS_DIR}/turn.crt",
                 f"{COTURN_TLS_DIR}/turn.key",
             ]
+            tls_files = tls_files if has_tls(answers) else []
         else:
             unit, config = NTFY_UNIT, NTFY_CONFIG
             desired = ntfy_config(
@@ -1128,6 +2159,7 @@ def plan_install(facts, answers, now):
                 f"{NTFY_TLS_DIR}/ntfy.crt",
                 f"{NTFY_TLS_DIR}/ntfy.key",
             ]
+            tls_files = tls_files if _ntfy_own_tls(answers) else []
             configs[svc] = desired
         old_text = current["config_text"] if current else ""
         if current and is_foreign(old_text):
@@ -1147,7 +2179,13 @@ def plan_install(facts, answers, now):
         record = {"unit": unit, "config": config}
         record.update(_origin(current, prior_record))
         record["settings"] = settings
-        record["tls_files"] = tls_files if answers.tls == "supplied" else []
+        record["tls_files"] = tls_files
+        if svc == "coturn" and is_production(answers):
+            # Complément d'unité qui laisse coturn servir TLS sur 443 ; la
+            # désinstallation le retire.
+            record["dropin"] = (
+                COTURN_DROPIN.format(unit=unit) if answers.turns_443 else None
+            )
         services[svc] = record
 
     stamp_now = now.isoformat(timespec="seconds")
@@ -1156,12 +2194,34 @@ def plan_install(facts, answers, now):
         {
             "version": STATE_VERSION,
             "method": "packages",
-            "mode": "development",
+            "mode": answers.mode,
             "created_at": prior.get("created_at") or stamp_now,
             "updated_at": stamp_now,
             "services": services,
         }
     )
+    # Une fiche d'un passage précédent que ce plan n'utilise pas reste
+    # telle quelle : la désinstallation défait encore ce qu'elle consigne
+    # (avec ce qu'en dit la fiche d'un passage coupé, `_carry_fiches`).
+    include = False
+    if is_production(answers):
+        if answers.nginx is not None:
+            new_state["nginx"] = _nginx_record(facts, answers, prior)
+            include = _nginx_include_added(facts, new_state["nginx"])
+            if include and _nginx_present(facts):
+                diffs.append((NGINX_CONF, _include_diff()))
+            unchanged = unchanged and not include
+        if answers.tls == "letsencrypt":
+            new_state["certbot"] = _certbot_record(facts, answers, prior)
+            new_state["hook"] = {"path": HOOK_PATH, "installed_by_tool": True}
+        unchanged = unchanged and _production_unchanged(facts, answers, prior)
+    before = [new_state.get(name) for name in ("nginx", "certbot")]
+    _carry_fiches(new_state, facts, answers)
+    # Une fiche à consigner demande un passage : l'état s'écrit.
+    unchanged = unchanged and before == [
+        new_state.get(name) for name in ("nginx", "certbot")
+    ]
+    letsencrypt = _uses_certbot(answers)
     return InstallPlan(
         answers=answers,
         adopt=tuple(adopt),
@@ -1169,6 +2229,11 @@ def plan_install(facts, answers, now):
         nothing_to_do=unchanged,
         new_state=new_state,
         configs=configs,
+        lineage_unchanged=(
+            letsencrypt and _lineage_unchanged(facts, answers, prior)
+        ),
+        nginx_include=include,
+        certbot_force=letsencrypt and _certbot_force(facts, answers),
     )
 
 
@@ -1224,7 +2289,10 @@ def mark_admin_added(state, output):
 def state_answers(state):
     """Les réponses d'un état écrit, pour préremplir une relance ; None
     pour un état absent, d'une autre version ou sans service. Le
-    certificat et la clé n'y sont pas : l'état ne garde que l'empreinte."""
+    certificat, la clé et le fichier d'identifiants DNS n'y sont pas :
+    l'état ne garde que l'empreinte du certificat. Un état sans « mode »
+    (écrit avant le mode production) est de développement ; un nginx
+    consigné se relit « existing »."""
     if not isinstance(state, dict) or state.get("version") != STATE_VERSION:
         return None
     services = state.get("services")
@@ -1241,6 +2309,13 @@ def state_answers(state):
     coturn = coturn if isinstance(coturn, dict) else {}
     ntfy = ntfy if isinstance(ntfy, dict) else {}
     first = coturn or ntfy
+    mode = state.get("mode", "development")
+    production = mode == "production"
+
+    def text(settings, key):
+        value = settings.get(key) if production else None
+        return value if isinstance(value, str) and value else None
+
     try:
         return Answers(
             services=frozenset(names),
@@ -1250,10 +2325,19 @@ def state_answers(state):
             public_name=first.get("public_name", ""),
             turn_port=int(coturn.get("turn_port", 3478)),
             turns_port=int(coturn.get("turns_port", 5349)),
-            min_port=int(coturn.get("min_port", 49152)),
-            max_port=int(coturn.get("max_port", 49252)),
+            min_port=int(coturn.get("min_port", DEV_MIN_PORT)),
+            max_port=int(coturn.get("max_port", DEV_MAX_PORT)),
             ntfy_port=int(ntfy["port"]) if ntfy.get("port") else None,
             external_ip=coturn.get("external_ip") or None,
+            mode=mode if mode in MODES else "development",
+            ntfy_name=text(ntfy, "ntfy_name"),
+            turn_name=text(coturn, "turn_name"),
+            acme=text(first, "acme"),
+            dns_plugin=text(first, "dns_plugin"),
+            email=text(first, "email") or "",
+            ntfy_web=production and ntfy.get("web") is True,
+            turns_443=production and coturn.get("turns_443") is True,
+            nginx="existing" if production and first.get("nginx") else None,
         )
     except (TypeError, ValueError):
         return None
@@ -1303,18 +2387,71 @@ def _export(variables, raw=None):
     return lines
 
 
-def _place(payload, path, mode, group=None):
+def _place(payload, path, mode, group=None, gunzip=False):
     """Écrit un fichier de l'hôte par `.new` puis renommage, droits posés
     avant le renommage : le fichier n'existe jamais avec d'autres droits."""
     new, final = _host(path + ".new"), _host(path)
     owner = f" && chown root:{group} {new}" if group else ""
     return (
-        _decode_to(payload, new) + owner + f" && chmod {mode} {new}"
+        _decode_to(payload, new, gunzip) + owner + f" && chmod {mode} {new}"
         f" && mv -f {new} {final}"
     )
 
 
+# Lignée de l'outil sur l'hôte, pour les lignes du script (`$R` devant).
+_LIVE = f'"$R"{shlex.quote(LINEAGE_DIR)}'
+
+
+def _coturn_variables(plan):
+    """Variables d'install_coturn.sh communes à ses passages."""
+    answers = plan.answers
+    low, high = relay_range(answers)
+    variables = {
+        "TURN_REALM": answers.public_name,
+        "TURN_PORT": answers.turn_port,
+        "TURN_TLS_PORT": answers.turns_port,
+        "TURN_MIN_PORT": low,
+        "TURN_MAX_PORT": high,
+    }
+    # Un plan de développement relaie aussi vers les plages privées (réseau
+    # local, boucle locale) : sans TURN_ALLOW_PRIVATE=1, l'installateur les
+    # refuse, et la configuration écrite ne serait plus celle que
+    # `coturn_config` décrit. Un plan de production ne l'exporte jamais :
+    # le défaut de l'installateur refuse ces plages.
+    if plan.new_state.get("mode") == "development":
+        variables["TURN_ALLOW_PRIVATE"] = "1"
+    # TLS sur 443 au lieu de TURN_TLS_PORT : coturn ne sert TLS que sur un
+    # port à la fois. L'installateur refuse 443 sans certificat : avec
+    # Let's Encrypt, la variable suit la lignée (`_lineage_exports`).
+    if answers.turns_443 and answers.tls != "letsencrypt":
+        variables["TURN_ALT_TLS_PORT"] = TURNS_ALT_PORT
+    if answers.external_ip:
+        variables["TURN_EXTERNAL_IP"] = answers.external_ip
+    if "coturn" in plan.adopt:
+        variables["TURN_GARDER_CONFIG"] = "1"
+    return variables
+
+
+def _lineage_exports(plan, indent):
+    """Lignes qui donnent à install_coturn.sh la lignée certbot comme
+    certificat, et 443 avec `turns_443`."""
+    names = ["TURN_CERT_FILE", "TURN_KEY_FILE"]
+    lines = [
+        f'TURN_CERT_FILE={_LIVE}"/fullchain.pem"',
+        f'TURN_KEY_FILE={_LIVE}"/privkey.pem"',
+    ]
+    if plan.answers.turns_443:
+        lines.append(f"TURN_ALT_TLS_PORT={TURNS_ALT_PORT}")
+        names.append("TURN_ALT_TLS_PORT")
+    lines.append("export " + " ".join(names))
+    return [indent + line for line in lines]
+
+
 def _coturn_block(plan):
+    """Premier passage d'install_coturn.sh. Avec Let's Encrypt, la lignée
+    déjà sur le disque ($LE=1) lui sert de certificat ; sans elle, coturn
+    démarre sans TLS (`no-tls`) et `_coturn_lineage_lines` le reprend après
+    la délivrance."""
     answers = plan.answers
     lines = [
         "# coturn",
@@ -1323,22 +2460,7 @@ def _coturn_block(plan):
         )
         + " || fail payload-coturn",
     ]
-    variables = {
-        "TURN_REALM": answers.public_name,
-        "TURN_PORT": answers.turn_port,
-        "TURN_TLS_PORT": answers.turns_port,
-        "TURN_MIN_PORT": answers.min_port,
-        "TURN_MAX_PORT": answers.max_port,
-    }
     raw = {}
-    # Un plan de développement relaie aussi vers les plages privées (réseau
-    # local, boucle locale) : sans TURN_ALLOW_PRIVATE=1, l'installateur les
-    # refuse, et la configuration écrite ne serait plus celle que
-    # `coturn_config` décrit.
-    if plan.new_state.get("mode") == "development":
-        variables["TURN_ALLOW_PRIVATE"] = "1"
-    if answers.external_ip:
-        variables["TURN_EXTERNAL_IP"] = answers.external_ip
     if answers.tls == "supplied":
         # L'installateur copie ces fichiers dans COTURN_TLS_DIR ; ici ils ne
         # vivent que dans le dossier de travail, effacé en sortie.
@@ -1352,13 +2474,40 @@ def _coturn_block(plan):
             "TURN_CERT_FILE": '"$D/turn.crt"',
             "TURN_KEY_FILE": '"$D/turn.key"',
         }
-    if "coturn" in plan.adopt:
-        variables["TURN_GARDER_CONFIG"] = "1"
     # Sans TURN_CHECK_PASSWORD, install_coturn.sh tire le mot de passe du
     # compte de contrôle sur l'hôte et n'en garde que la clé, que la
     # vérification relit : aucun secret de ce compte ne part d'ici.
-    lines += ["(", "  umask 022"] + _export(variables, raw)
+    lines += ["(", "  umask 022"] + _export(_coturn_variables(plan), raw)
+    if answers.tls == "letsencrypt":
+        lines.append('  if [ "$LE" = 1 ]; then')
+        lines += _lineage_exports(plan, "    ")
+        lines.append("  fi")
     lines += ['  exec bash "$D/install_coturn.sh"', ")", "RC_coturn=$?"]
+    return lines
+
+
+def _coturn_lineage_lines(plan):
+    """Second passage d'install_coturn.sh, avec la lignée : quand coturn a
+    démarré sans elle ($LE=0), ou quand certbot vient d'en délivrer une
+    nouvelle que le crochet n'a pas pu lui remettre (`@@HOOK coturn-skip` :
+    aucun état ne nomme encore coturn, ou l'état d'avant le dit sur un
+    autre certificat). L'installateur écrit alors les lignes TLS et
+    redémarre coturn."""
+    lines = [
+        "CB=$(mval CERTBOT)",
+        'if [ "$LE" = 0 ] || { [ "${CB%% *}" = issued ]'
+        " && grep -q '^@@HOOK coturn-skip' \"$D/run.m\"; }; then",
+        "  (",
+        "    umask 022",
+    ]
+    lines += ["  " + line for line in _export(_coturn_variables(plan))]
+    lines += _lineage_exports(plan, "    ")
+    lines += [
+        '    exec bash "$D/install_coturn.sh"',
+        "  )",
+        '  [ "$?" = 0 ] || fail coturn-tls',
+        "fi",
+    ]
     return lines
 
 
@@ -1387,7 +2536,7 @@ def _ntfy_block(plan):
         f" || install -d -m 0755 {_host(os.path.dirname(NTFY_CONFIG))}"
         " || fail ntfy-config"
     )
-    if answers.tls == "supplied":
+    if _ntfy_own_tls(answers):
         tls_dir = _host(NTFY_TLS_DIR)
         # Le groupe « ntfy » doit exister avant le paquet pour que la clé
         # lui soit lisible : le compte est créé comme install_ntfy.sh le
@@ -1412,7 +2561,8 @@ def _ntfy_block(plan):
         variables["NTFY_KEY_FILE"] = f"{NTFY_TLS_DIR}/ntfy.key"
     else:
         # Comme install_coturn.sh : sans certificat, l'ancienne copie part,
-        # et l'état ne consigne plus aucun fichier TLS pour ntfy.
+        # et l'état ne consigne plus aucun fichier TLS pour ntfy. En
+        # production, nginx tient le certificat : ntfy n'en a aucun.
         lines.append(
             f"rm -f {_host(NTFY_TLS_DIR + '/ntfy.crt')}"
             f" {_host(NTFY_TLS_DIR + '/ntfy.key')} || fail ntfy-tls"
@@ -1429,11 +2579,20 @@ def _ntfy_block(plan):
         f"  chmod 0644 {new} || fail ntfy-config",
         "fi",
         f"mv -f {new} {config} || fail ntfy-config",
-        "(",
-        "  umask 022",
+        "{",
+        "  (",
+        "    umask 022",
     ]
-    lines += _export(variables)
-    lines += ['  exec bash "$D/install_ntfy.sh"', ")", "RC_ntfy=$?"]
+    lines += ["  " + line for line in _export(variables)]
+    # La sortie passe par `cap` : `@@ADMIN_PASSWORD` y devient
+    # `@@ADMIN_ADDED`, que l'écriture de l'état lit (`admin_added`).
+    lines += [
+        '    exec bash "$D/install_ntfy.sh"',
+        "  )",
+        '  echo "$?" > "$D/rc.ntfy"',
+        "} | cap",
+        'RC_ntfy=$(cat "$D/rc.ntfy" 2>/dev/null)',
+    ]
     return lines
 
 
@@ -1451,30 +2610,523 @@ def _state_write_lines(state):
     ]
 
 
+# Valeurs que le script prend aux marqueurs des installateurs : un paquet
+# (`@@CERTBOT_PLUGIN_INSTALLED`), un chemin (`@@NGINX_BACKUP`), une unité
+# de minuteur (`@@CERTBOT_TIMER`). Les formes sont celles que les lignes
+# `sh` de `_run_field_lines` vérifient, au caractère près.
+_PACKAGE = re.compile(r"^[a-z0-9.+-]+$")
+_RUN_PATH = re.compile(r"^(/[A-Za-z0-9._-]+)+$")
+_TIMER = re.compile(r"^[A-Za-z0-9@._-]*\.timer$")
+
+
+def _run_path(value):
+    return (
+        isinstance(value, str)
+        and bool(_RUN_PATH.match(value))
+        and not {".", ".."} & set(value.split("/"))
+    )
+
+
+def _timer_record(value):
+    return (
+        isinstance(value, dict)
+        and set(value) == {"unit", "added"}
+        and isinstance(value["added"], bool)
+        and isinstance(value["unit"], str)
+        and bool(_TIMER.match(value["unit"]))
+    )
+
+
+def deploy_hook_text():
+    """Le crochet de déploiement certbot que l'installation pose en
+    HOOK_PATH, tel quel."""
+    with open(HOOK_SOURCE, encoding="utf-8") as handle:
+        return handle.read()
+
+
+def _hook_payload():
+    with open(HOOK_SOURCE, "rb") as handle:
+        return _b64(gzip.compress(handle.read(), mtime=0))
+
+
+def _uses_nginx(answers):
+    return is_production(answers) and answers.nginx is not None
+
+
+def _uses_certbot(answers):
+    return is_production(answers) and answers.tls == "letsencrypt"
+
+
+def _run_fields(plan):
+    """[(nom, (fiche, clé))] des valeurs de l'état que le script prend à la
+    sortie des installateurs de ce passage : nginx et certbot impriment ce
+    qu'ils ont fait, le plan n'en a qu'une prévision."""
+    fields = []
+    if _uses_nginx(plan.answers):
+        fields += [
+            ("nginx_tool", ("nginx", "installed_by_tool")),
+            ("nginx_layout", ("nginx", "layout")),
+            ("nginx_site", ("nginx", "site")),
+            ("nginx_link", ("nginx", "link")),
+            ("nginx_include", ("nginx", "include")),
+            ("nginx_backup", ("nginx", "backup")),
+        ]
+    if _uses_certbot(plan.answers):
+        fields += [
+            ("certbot_tool", ("certbot", "installed_by_tool")),
+            ("certbot_plugins", ("certbot", "plugins_installed")),
+            ("certbot_timer", ("certbot", "timer")),
+        ]
+    return fields
+
+
+def _last_markers(output):
+    """{NOM: valeur} de la dernière ligne `@@NOM valeur` de chaque nom."""
+    return dict(marker_lines(output or ""))
+
+
+def _run_values(defaults, last):
+    """`defaults` ({nom: valeur de plan}) où chaque marqueur bien formé
+    impose ce que l'installateur a fait ; la règle des lignes `sh` de
+    `_run_field_lines`."""
+    values = dict(defaults)
+    if "nginx_tool" in values and last.get("NGINX_INSTALLED"):
+        values["nginx_tool"] = True
+    layout = last.get("NGINX_LAYOUT")
+    if "nginx_layout" in values and layout in NGINX_LAYOUTS:
+        values["nginx_layout"] = layout
+        (
+            values["nginx_site"],
+            values["nginx_link"],
+            values["nginx_include"],
+        ) = _nginx_paths(layout)
+    backup = last.get("NGINX_BACKUP")
+    if "nginx_backup" in values and _run_path(backup):
+        values["nginx_backup"] = backup
+    if "certbot_tool" in values and last.get("CERTBOT_INSTALLED"):
+        values["certbot_tool"] = True
+    plugin = last.get("CERTBOT_PLUGIN_INSTALLED") or ""
+    plugins = values.get("certbot_plugins")
+    if (
+        plugins is not None
+        and _PACKAGE.match(plugin)
+        and plugin not in plugins
+    ):
+        values["certbot_plugins"] = [*plugins, plugin]
+    unit, sep, kind = (last.get("CERTBOT_TIMER") or "").rpartition(" ")
+    if (
+        "certbot_timer" in values
+        and sep
+        and _TIMER.match(unit)
+        and kind in ("added", "present")
+    ):
+        values["certbot_timer"] = {"unit": unit, "added": kind == "added"}
+    return values
+
+
+def _run_field_lines(fields, defaults):
+    """Lignes `sh` qui posent `J_<nom>` (texte JSON) pour chaque champ :
+    la valeur de plan, remplacée par celle d'un marqueur bien formé de
+    "$D/run.m" (voir `cap`). Les valeurs admises ne portent ni « | », ni
+    « & », ni « \\ » : elles passent telles quelles dans `sed`."""
+    names = {name for name, _key in fields}
+    lines = [
+        f"J_{name}={shlex.quote(json.dumps(defaults[name]))}"
+        for name, _key in fields
+    ]
+    if "nginx_tool" in names:
+        lines.append('[ -n "$(mval NGINX_INSTALLED)" ] && J_nginx_tool=true')
+    if "nginx_layout" in names:
+        lines.append('case "$(mval NGINX_LAYOUT)" in')
+        for layout in NGINX_LAYOUTS:
+            site, link, include = _nginx_paths(layout)
+            sets = [
+                f"J_nginx_layout={shlex.quote(json.dumps(layout))}",
+                f"J_nginx_site={shlex.quote(json.dumps(site))}",
+                f"J_nginx_link={shlex.quote(json.dumps(link))}",
+                f"J_nginx_include={shlex.quote(json.dumps(include))}",
+            ]
+            lines.append(f"  {layout}) " + "; ".join(sets) + " ;;")
+        lines.append("esac")
+    if "nginx_backup" in names:
+        lines.append(
+            'V=$(mval NGINX_BACKUP); okpath "$V" && J_nginx_backup="\\"$V\\""'
+        )
+    if "certbot_tool" in names:
+        lines.append(
+            '[ -n "$(mval CERTBOT_INSTALLED)" ] && J_certbot_tool=true'
+        )
+    if "certbot_plugins" in names:
+        lines += [
+            "V=$(mval CERTBOT_PLUGIN_INSTALLED)",
+            'case "$V" in',
+            "  ''|*[!a-z0-9.+-]*) ;;",
+            '  *) case "$J_certbot_plugins" in',
+            '    *"\\"$V\\""*) ;;',
+            '    \'[]\') J_certbot_plugins="[\\"$V\\"]" ;;',
+            '    *) J_certbot_plugins="${J_certbot_plugins%]}, \\"$V\\"]" ;;',
+            "  esac ;;",
+            "esac",
+        ]
+    if "certbot_timer" in names:
+        lines += [
+            "V=$(mval CERTBOT_TIMER); U=${V% *}; K=${V##* }",
+            'case "$U" in',
+            "  *[!A-Za-z0-9@._-]*) ;;",
+            '  *.timer) case "$K" in',
+            '    added) J_certbot_timer="{\\"added\\": true,'
+            ' \\"unit\\": \\"$U\\"}" ;;',
+            '    present) J_certbot_timer="{\\"added\\": false,'
+            ' \\"unit\\": \\"$U\\"}" ;;',
+            "  esac ;;",
+            "esac",
+        ]
+    return lines
+
+
+def _template(state, fields):
+    """`state` en JSON où chaque champ de `fields` devient
+    "__RUN_<nom>__", que `sed` remplace sur l'hôte."""
+    template = copy.deepcopy(state)
+    for name, (record, key) in fields:
+        template[record][key] = f"__RUN_{name}__"
+    return json.dumps(template, indent=2, sort_keys=True)
+
+
+def _admin_pending(state):
+    """Vrai quand l'état peut encore gagner `admin_added` à ce passage : un
+    ntfy adopté qui ne le porte pas (voir `mark_admin_added`)."""
+    record = state["services"].get("ntfy")
+    return (
+        isinstance(record, dict)
+        and bool(record.get("adopted"))
+        and record.get("admin_added") is not True
+    )
+
+
+def installed_state(plan, stamp, output):
+    """L'état que `install_script(plan, stamp)` a écrit, d'après `output`,
+    sa sortie : `written_state`, avec `admin_added` quand l'installateur a
+    créé le compte d'un ntfy adopté, et les fiches nginx et certbot telles
+    que leurs installateurs les ont imprimées. C'est celui que l'appelant
+    complète ensuite (pare-feu) : il ne perd rien de ce que le passage root
+    a consigné."""
+    state = mark_admin_added(written_state(plan, stamp), output)
+    state = copy.deepcopy(state)
+    fields = _run_fields(plan)
+    defaults = {name: state[r][k] for name, (r, k) in fields}
+    values = _run_values(defaults, _last_markers(output))
+    for name, (record, key) in fields:
+        state[record][key] = values[name]
+    return state
+
+
+def _state_from_run_lines(state, fields):
+    """Lignes `sh` qui écrivent l'état en prenant aux marqueurs de ce
+    passage ce que `_run_fields` désigne et `admin_added` : le même état
+    qu'`installed_state` calcule de la sortie. Une seule écriture de
+    "$STATE.new", comme `_state_write_lines`."""
+    defaults = {name: state[r][k] for name, (r, k) in fields}
+    lines = _run_field_lines(fields, defaults)
+    tpl = '"$D/state.tpl"'
+    plain = _decode_to(_b64(_template(state, fields)), tpl) + " || fail state"
+    if _admin_pending(state):
+        marked = copy.deepcopy(state)
+        marked["services"]["ntfy"]["admin_added"] = True
+        lines += [
+            "if grep -qx '@@ADMIN_ADDED' \"$D/run.m\" 2>/dev/null; then",
+            "  "
+            + _decode_to(_b64(_template(marked, fields)), tpl)
+            + " || fail state",
+            "else",
+            "  " + plain,
+            "fi",
+        ]
+    else:
+        lines.append(plain)
+    edits = " ".join(
+        f'-e "s|\\"__RUN_{name}__\\"|$J_{name}|"' for name, _key in fields
+    )
+    copy_tpl = f"sed {edits}" if edits else "cat"
+    lines += [
+        f'{copy_tpl} {tpl} > "$STATE.new" || fail state',
+        'chown root:root "$STATE.new"; chmod 0600 "$STATE.new"',
+        'mv -f "$STATE.new" "$STATE" || fail state',
+    ]
+    return lines
+
+
+def _capture_lines():
+    """Fonctions `sh` des étapes dont la sortie compte pour l'état.
+
+    `cap` recopie sa sortie ligne à ligne et garde chaque ligne `@@` dans
+    "$D/run.m", sauf `@@ADMIN_PASSWORD <mot de passe>` qui y devient
+    `@@ADMIN_ADDED` : le mot de passe ne touche pas le disque. `mval
+    <NOM>` imprime la valeur de la dernière ligne `@@NOM` gardée.
+    `step_rc <étape>` lit le code de sortie déposé par l'étape (une
+    étape coupée n'en dépose aucun). `okpath` admet un chemin absolu fait
+    de [A-Za-z0-9._-], sans composant « . » ni « .. »."""
+    keep = (
+        "{ print; fflush() }"
+        ' /^@@ADMIN_PASSWORD [^ ]/ { print "@@ADMIN_ADDED" >> f; next }'
+        " /^@@[A-Z_]+/ { print >> f }"
+    )
+    return [
+        f'cap() {{ awk -v f="$D/run.m" {shlex.quote(keep)}; }}',
+        'mval() { sed -n "s/^@@$1 //p" "$D/run.m" 2>/dev/null | tail -n 1; }',
+        'step_rc() { [ "$(cat "$D/rc.$1" 2>/dev/null)" = 0 ]; }',
+        "okpath() {",
+        '  case "$1" in /?*) ;; *) return 1 ;; esac',
+        '  case "$1" in *[!A-Za-z0-9._/-]*|*//*|*/|*/./*|*/../*|*/.|*/..)'
+        " return 1 ;; esac",
+        "}",
+    ]
+
+
+def _rehold_lines():
+    """Fonction `sh` `rehold` : install_certbot.sh a remis le fichier de
+    renouvellement mis de côté (`@@CERTBOT_UNHELD`) et ce passage échoue
+    ensuite, avant l'état : le fichier repart de côté, faute d'état qui
+    consigne Let's Encrypt. Rien quand l'installateur l'a déjà fait
+    (`@@CERTBOT_REHELD`)."""
+    renewal = f'"$R"{shlex.quote(RENEWAL_FILE)}'
+    return [
+        "rehold() {",
+        "  grep -q '^@@CERTBOT_UNHELD ' \"$D/run.m\" 2>/dev/null || return 0",
+        "  grep -q '^@@CERTBOT_REHELD ' \"$D/run.m\" 2>/dev/null && return 0",
+        f"  F={renewal}",
+        '  if [ -f "$F" ] && [ ! -e "$F.erplibre-hold" ]'
+        ' && mv -f "$F" "$F.erplibre-hold"; then',
+        f'    echo "@@CERTBOT_REHELD {RENEWAL_FILE}"',
+        "  fi",
+        "}",
+    ]
+
+
+def _step(name, script, variables, raw=None, env_lines=()):
+    """Étape lancée par `bash <script>` dans un sous-shell (umask 022),
+    sortie par `cap`, arrêt du script (`fail <nom>`) sur un code non
+    nul."""
+    lines = ["{", "  (", "    umask 022"]
+    # Un `export` sans nom imprimerait tout l'environnement.
+    if variables or raw:
+        lines += ["  " + line for line in _export(variables, raw)]
+    lines += ["    " + line for line in env_lines]
+    lines += [
+        f"    exec bash {script}",
+        "  )",
+        f'  echo "$?" > "$D/rc.{name}"',
+        "} | cap",
+        f"step_rc {name} || fail {name}",
+    ]
+    return lines
+
+
+def _nginx_variables(plan):
+    """Variables d'install_nginx.sh, les mêmes aux deux étapes : les noms
+    du certificat sur 80, ntfy sur 443, la lignée ou le certificat fourni,
+    le dossier du défi quand certbot passe par nginx."""
+    answers, record = plan.answers, plan.new_state["nginx"]
+    ntfy = "ntfy" in answers.services
+    if answers.tls == "letsencrypt":
+        cert = f"{LINEAGE_DIR}/fullchain.pem"
+        key = f"{LINEAGE_DIR}/privkey.pem"
+    else:
+        cert, key = SITE_CERT, SITE_KEY
+    variables = {
+        "NGINX_NAMES": " ".join(certificate_names(answers)),
+        "NGINX_NTFY_NAME": ntfy_host(answers) if ntfy else "",
+    }
+    if ntfy:
+        variables["NGINX_UPSTREAM_PORT"] = ntfy_http_port(answers)
+    variables.update(
+        {
+            "NGINX_CERT_FILE": cert,
+            "NGINX_KEY_FILE": key,
+            "NGINX_ACME_ROOT": record["acme_root"] or "",
+        }
+    )
+    if answers.nginx == "install" or record["installed_by_tool"]:
+        variables["NGINX_INSTALL"] = 1
+    # Sans cet accord, install_nginx.sh montre la ligne include et s'arrête :
+    # il n'est donné que pour la ligne que le plan a annoncée
+    # (`nginx_include`). install_nginx.sh garde la copie d'avant.
+    if plan.nginx_include:
+        variables["NGINX_ADOPT_INCLUDE"] = 1
+    return variables
+
+
+def _certbot_variables(plan):
+    answers = plan.answers
+    variables = {
+        "CERTBOT_NAMES": " ".join(certificate_names(answers)),
+        "CERTBOT_METHOD": CERTBOT_METHODS[answers.acme],
+        "CERTBOT_EMAIL": answers.email,
+    }
+    if answers.acme == "http-nginx":
+        variables["CERTBOT_WEBROOT"] = ACME_ROOT
+    if answers.acme == "dns":
+        variables["CERTBOT_DNS_PLUGIN"] = answers.dns_plugin
+        variables["CERTBOT_DNS_CREDENTIALS"] = plan.new_state["certbot"][
+            "dns_credentials"
+        ]
+    if plan.lineage_unchanged:
+        variables["CERTBOT_SKIP_STAGING"] = 1
+    if plan.certbot_force:
+        variables["CERTBOT_FORCE_RENEWAL"] = 1
+    return variables
+
+
+def _dns_prune_lines(plan):
+    """Après une délivrance réussie, les identifiants DNS d'une autre
+    méthode ou d'un autre greffon quittent DNS_DIR : le fichier de
+    renouvellement ne les nomme plus. Avant elle, ils restent, l'ancien
+    fichier pouvant encore les lire."""
+    keep = plan.new_state["certbot"]["dns_credentials"]
+    test = f'[ "$f" = "$R"{shlex.quote(keep)} ] || ' if keep else ""
+    return [
+        f'for f in "$R"{shlex.quote(DNS_DIR)}/*.ini; do',
+        '  [ -e "$f" ] || continue',
+        f'  {test}rm -f "$f"',
+        "done",
+        f"rmdir {_host(DNS_DIR)} 2>/dev/null",
+    ]
+
+
+def _production_lines(plan):
+    """Étapes de production après coturn et ntfy, chacune arrêtant le
+    script avant l'état : certificat fourni posé pour nginx, nginx avant
+    certbot (défi HTTP-01 par le webroot), identifiants DNS, certbot,
+    crochet posé puis lancé sur la lignée, coturn repris sur la lignée,
+    nginx complet (443 devant ntfy)."""
+    answers = plan.answers
+    nginx, certbot = _uses_nginx(answers), _uses_certbot(answers)
+    lines = []
+    if nginx:
+        lines.append(
+            _decode_to(
+                _installer_payload("nginx"), '"$D/install_nginx.sh"', True
+            )
+            + " || fail payload-nginx"
+        )
+    if nginx and answers.tls == "supplied":
+        lines += [
+            f"mkdir -p {_host(COTURN_TLS_DIR)} || fail site-tls",
+            _place(_b64(answers.cert_pem), SITE_CERT, "0600")
+            + " || fail site-tls",
+            _place(_b64(answers.key_pem), SITE_KEY, "0600")
+            + " || fail site-tls",
+        ]
+    if certbot and answers.acme == "http-nginx":
+        # Le défi passe par le port 80 de nginx. Sans lignée, l'étape acme
+        # n'écrit que 80 ; avec elle, le site complet sert déjà le défi,
+        # et 443 ne tombe pas le temps de certbot.
+        lines += ["# nginx avant certbot", 'NS=acme; [ "$LE" = 1 ] && NS=full']
+        lines += _step(
+            "nginx-acme",
+            '"$D/install_nginx.sh"',
+            _nginx_variables(plan),
+            {"NGINX_STAGE": '"$NS"'},
+        )
+    if certbot and answers.acme == "dns":
+        path = plan.new_state["certbot"]["dns_credentials"]
+        lines += [
+            f"install -d -m 0700 {_host(DNS_DIR)} || fail dns",
+            _place(_b64(answers.dns_credentials), path, "0600")
+            + " || fail dns",
+        ]
+    if certbot:
+        hook = _host(HOOK_PATH)
+        lines += [
+            "# certbot",
+            _decode_to(
+                _installer_payload("certbot"), '"$D/install_certbot.sh"', True
+            )
+            + " || fail payload-certbot",
+        ]
+        lines += _step(
+            "certbot", '"$D/install_certbot.sh"', _certbot_variables(plan)
+        )
+        lines += _dns_prune_lines(plan)
+        lines += [
+            "# crochet de déploiement",
+            f"install -d -m 0755 {_host(os.path.dirname(HOOK_PATH))}"
+            " || fail hook",
+            _place(_hook_payload(), HOOK_PATH, "0755", gunzip=True)
+            + " || fail hook",
+        ]
+        lines += _step(
+            "hook",
+            hook,
+            {},
+            env_lines=(
+                'ERPLIBRE_CALL_ROOT="$R"',
+                f"RENEWED_LINEAGE={_LIVE}",
+                "export ERPLIBRE_CALL_ROOT RENEWED_LINEAGE",
+            ),
+        )
+        if "coturn" in answers.services:
+            lines += _coturn_lineage_lines(plan)
+    if nginx:
+        lines.append("# nginx complet")
+        lines += _step(
+            "nginx-full",
+            '"$D/install_nginx.sh"',
+            {"NGINX_STAGE": "full", **_nginx_variables(plan)},
+        )
+    return lines
+
+
 def install_script(plan, stamp, root=""):
     """Script `sh` d'installation, lancé en root sur l'hôte.
 
-    Ordre : fiche de l'origine de chaque service dans `PENDING_DIR` (gardée
-    si elle existe déjà), copie `cp -p` de chaque configuration adoptée
-    vers le chemin que consigne `written_state` (quand ce fichier existe
-    déjà, seule une configuration qui en diffère est copiée, sous
-    `<config>.bak-<stamp>`), installateurs décodés du base64 et lancés avec
-    leurs variables (umask 022 : ce qu'ils écrivent doit rester lisible des
-    comptes de service), une ligne `@@ACTIVE <service> <état>` par service,
-    et SEULEMENT si chaque installateur a réussi et chaque unité est
-    active : l'état écrit en `.new` (0600) puis renommé, et les fiches
-    retirées. Dernière ligne : `@@SAVED yes`, ou `@@SAVED no` et un code non
-    nul. Une coupure en cours de route laisse l'ancien état (ou aucun) et
-    les fiches : la relance repart de là.
+    Ordre : fiche de l'origine de chaque service, et de nginx et certbot en
+    production, dans `PENDING_DIR` (gardée si elle existe déjà), copie
+    `cp -p` de chaque configuration adoptée vers le chemin que consigne
+    `written_state` (quand ce fichier existe déjà, seule une configuration
+    qui en diffère est copiée, sous `<config>.bak-<stamp>`), installateurs
+    décodés du base64 et lancés avec leurs variables (umask 022 : ce qu'ils
+    écrivent doit rester lisible des comptes de service), en production
+    les étapes de `_production_lines`, une ligne `@@ACTIVE <service>
+    <état>` par service (et nginx), et SEULEMENT si chaque installateur a
+    réussi et chaque unité est active : l'état écrit en `.new` (0600) puis
+    renommé, et les fiches retirées. Dernière ligne : `@@SAVED yes`, ou
+    `@@SAVED no` et un code non nul. Une coupure en cours de route laisse
+    l'ancien état (ou aucun) et les fiches : la relance repart de là.
+
+    L'état écrit est celui d'`installed_state` : `admin_added` et ce que
+    nginx et certbot ont imprimé y sont consignés par ce passage même, sans
+    attendre un second passage root.
+
+    Production : un échec de coturn ou de ntfy arrête le script avant
+    nginx et certbot. Avec Let's Encrypt, coturn démarre sans TLS tant que
+    la lignée n'existe pas, puis la reprend après certbot ; un échec après
+    certbot, ou une coupure (HUP, INT, TERM), remet de côté le fichier de
+    renouvellement qu'il avait remis (`rehold`).
 
     Le mot de passe du compte de contrôle de coturn n'y figure pas :
-    l'installateur le tire sur l'hôte. Le certificat et la clé n'y
-    figurent qu'en base64. `root` préfixe chaque chemin de l'hôte (tests).
+    l'installateur le tire sur l'hôte. Le certificat, la clé et les
+    identifiants DNS n'y figurent qu'en base64. `root` préfixe chaque
+    chemin de l'hôte (tests).
     """
     if not _STAMP.match(stamp or ""):
         raise ValueError(f"stamp: {stamp!r}")
-    services = [s for s in SERVICES if s in plan.answers.services]
+    answers = plan.answers
+    services = [s for s in SERVICES if s in answers.services]
     state = written_state(plan, stamp)
+    production = is_production(answers)
+    certbot = _uses_certbot(answers)
+    # nginx et certbot ont leur fiche quand ce plan s'en sert.
+    extra = ["nginx"] if _uses_nginx(answers) else []
+    extra += ["certbot"] if certbot else []
+    rehold = " rehold;" if certbot else ""
+    # Les fiches nginx et certbot que ce plan n'utilise pas sont consignées
+    # dans l'état (`_carry_fiches`) : elles partent avec lui.
+    carried = [
+        name
+        for name in ("nginx", "certbot")
+        if name not in extra and isinstance(state.get(name), dict)
+    ]
     lines = [
         "set -u",
         f"R={shlex.quote(root)}",
@@ -1482,17 +3134,22 @@ def install_script(plan, stamp, root=""):
         f'STATE="$R"{shlex.quote(STATE_PATH)}',
         f'PENDING="$R"{shlex.quote(PENDING_DIR)}',
         "umask 077",
-        'fail() { echo "@@FAILED $1"; echo "@@SAVED no"; exit 1; }',
+        f'fail() {{ echo "@@FAILED $1";{rehold} echo "@@SAVED no"; exit 1; }}',
         "D=$(mktemp -d) || fail workdir",
         "trap 'rm -rf \"$D\"' EXIT",
-        "trap 'exit 129' HUP INT TERM",
+        # Une coupure laisse le même trou qu'un échec ; le piège EXIT, qui
+        # retire $D, passe après `rehold` qui y lit run.m.
+        f"trap '{'rehold; ' if certbot else ''}exit 129' HUP INT TERM",
+        *_capture_lines(),
+        *(_rehold_lines() if certbot else []),
         # Le dossier reste traversable : coturn y lit son certificat.
         'mkdir -p "$PENDING" && chmod 0755 "$CALL" && chmod 0700 "$PENDING"'
         " || fail pending",
     ]
+    origins = {}
     for svc in services:
         record = state["services"][svc]
-        origin = {
+        origins[svc] = {
             k: record[k]
             for k in (
                 "installed_by_tool",
@@ -1503,14 +3160,25 @@ def install_script(plan, stamp, root=""):
                 "was_enabled",
             )
         }
-        pending = f'"$PENDING/{svc}.json"'
+    for name in extra:
+        keys = (
+            "installed_by_tool",
+            "plugins_installed",
+            "was_active",
+            "was_enabled",
+        )
+        origins[name] = {k: state[name][k] for k in keys if k in state[name]}
+    for name, origin in origins.items():
+        pending = f'"$PENDING/{name}.json"'
         lines += [
             f"if [ ! -e {pending} ]; then",
             "  "
-            + _decode_to(_b64(json.dumps(origin)), f'"$PENDING/{svc}.new"')
-            + f' && mv -f "$PENDING/{svc}.new" {pending} || fail pending',
+            + _decode_to(_b64(json.dumps(origin)), f'"$PENDING/{name}.new"')
+            + f' && mv -f "$PENDING/{name}.new" {pending} || fail pending',
             "fi",
         ]
+    for svc in services:
+        record = state["services"][svc]
         if svc in plan.adopt:
             backup = record.get("backup")
             if not _is_backup_of(record["config"], backup):
@@ -1519,12 +3187,16 @@ def install_script(plan, stamp, root=""):
             # : elle garde l'original. Une configuration étrangère qui en
             # diffère (refaite à la main depuis) est copiée à part, sous le
             # tampon de ce passage, plutôt que perdue.
-            config, extra = record["config"], f"{record['config']}.bak-{stamp}"
+            config, extra_copy = (
+                record["config"],
+                f"{record['config']}.bak-{stamp}",
+            )
             lines += [
                 f"if [ ! -e {_host(backup)} ]; then",
                 f"  cp -p {_host(config)} {_host(backup)} || fail backup-{svc}",
                 f"elif ! cmp -s {_host(config)} {_host(backup)}; then",
-                f"  cp -p {_host(config)} {_host(extra)} || fail backup-{svc}",
+                f"  cp -p {_host(config)} {_host(extra_copy)}"
+                f" || fail backup-{svc}",
                 "fi",
             ]
             # Une configuration de coturn sans paquet (installed_by_tool) :
@@ -1533,26 +3205,48 @@ def install_script(plan, stamp, root=""):
             # pose celle du paquet puis la remplace (TURN_GARDER_CONFIG=1).
             if svc == "coturn" and record["installed_by_tool"]:
                 lines.append(f"rm -f {_host(config)} || fail backup-{svc}")
-    for svc in services:
-        if svc == "coturn":
-            lines += _coturn_block(plan)
-        else:
-            lines += _ntfy_block(plan)
-    lines.append("OK=1")
-    for svc in services:
-        unit = shlex.quote(state["services"][svc]["unit"])
+    if certbot:
+        # $LE : la lignée est déjà sur le disque (relance, réinstallation
+        # après une désinstallation qui a gardé le certificat).
         lines += [
-            f'[ "$RC_{svc}" = 0 ] || OK=0',
-            f"A=$(systemctl is-active {unit} 2>/dev/null)",
-            f'echo "@@ACTIVE {svc} ${{A:-unknown}}"',
+            "LE=0",
+            f'[ -f {_LIVE}"/fullchain.pem" ] && [ -f {_LIVE}"/privkey.pem" ]'
+            " && LE=1",
+        ]
+    for svc in services:
+        lines += _coturn_block(plan) if svc == "coturn" else _ntfy_block(plan)
+        if production:
+            lines.append(f'[ "$RC_{svc}" = 0 ] || fail {svc}')
+    if production:
+        lines += _production_lines(plan)
+    units = [(svc, state["services"][svc]["unit"]) for svc in services]
+    if _uses_nginx(answers):
+        units.append(("nginx", "nginx"))
+    lines.append("OK=1")
+    for name, unit in units:
+        if name in services:
+            lines.append(f'[ "$RC_{name}" = 0 ] || OK=0')
+        lines += [
+            f"A=$(systemctl is-active {shlex.quote(unit)} 2>/dev/null)",
+            f'echo "@@ACTIVE {name} ${{A:-unknown}}"',
             '[ "$A" = active ] || OK=0',
         ]
+    fields = _run_fields(plan)
+    if fields or _admin_pending(state):
+        write = _state_from_run_lines(state, fields)
+    else:
+        write = _state_write_lines(state)
     lines.append('if [ "$OK" = 1 ]; then')
-    lines += ["  " + line for line in _state_write_lines(state)]
+    lines += ["  " + line for line in write]
+    if certbot:
+        # L'état écrit consigne Let's Encrypt : une coupure ne remet plus
+        # le fichier de renouvellement de côté.
+        lines.append("  trap 'exit 129' HUP INT TERM")
     lines += [
-        *[f'  rm -f "$PENDING/{svc}.json"' for svc in services],
+        *[f'  rm -f "$PENDING/{name}.json"' for name in [*origins, *carried]],
         '  echo "@@SAVED yes"',
         "else",
+        *(["  rehold"] if certbot else []),
         '  echo "@@SAVED no"',
         "  exit 1",
         "fi",
@@ -1623,7 +3317,7 @@ def _check_rule(rule):
     if (
         not isinstance(rule, Rule)
         or rule.proto not in ("tcp", "udp")
-        or rule.service not in SERVICES
+        or rule.service not in FIREWALL_LABELS
         or _port_bounds(rule.port) is None
     ):
         raise ValueError(f"firewall rule: {rule!r}")
@@ -1635,22 +3329,35 @@ def _span(low, high):
     return str(low) if low == high else f"{low}:{high}"
 
 
+def firewall_before_install(answers):
+    """Vrai quand le défi HTTP-01 de Let's Encrypt (par nginx ou par certbot
+    seul) a lieu pendant le script d'installation : le port 80 doit déjà
+    passer le pare-feu, sinon l'essai à blanc échoue et aucun état ne
+    s'écrit, à chaque passage."""
+    return _uses_certbot(answers) and answers.acme in (
+        "http-nginx",
+        "http-standalone",
+    )
+
+
 def firewall_rules(answers):
-    """Les ouvertures des services choisis : coturn TURN en udp et tcp,
-    TURNS en tcp avec un certificat, la plage des relais en udp ; ntfy son
-    port en tcp. Son port http interne, sur 127.0.0.1 avec un certificat,
-    n'est pas ouvert. Refusal `call_infra_bad_value` pour une règle qui
-    couvrirait le port de ssh."""
-    rules = []
+    """Les ouvertures des services choisis : en production, nginx en tcp
+    sur 80 (et 443 devant ntfy), certbot autonome sur 80 ; coturn TURN en
+    udp et tcp, TURNS en tcp avec un certificat (sur `coturn_tls_port`),
+    la plage des relais de `relay_range` en udp ; ntfy son port en tcp en
+    développement. Son port http interne, sur 127.0.0.1 avec un
+    certificat ou en production, n'est pas ouvert. Refusal
+    `call_infra_bad_value` pour une règle qui couvrirait le port de
+    ssh."""
+    rules = [Rule("tcp", str(p), "nginx") for p in _nginx_ports(answers)]
+    rules += [Rule("tcp", str(p), "certbot") for p in _certbot_ports(answers)]
     if "coturn" in answers.services:
         turn = str(answers.turn_port)
         rules += [Rule("udp", turn, "coturn"), Rule("tcp", turn, "coturn")]
-        if answers.tls == "supplied":
-            rules.append(Rule("tcp", str(answers.turns_port), "coturn"))
-        rules.append(
-            Rule("udp", _span(answers.min_port, answers.max_port), "coturn")
-        )
-    if "ntfy" in answers.services:
+        if has_tls(answers):
+            rules.append(Rule("tcp", str(coturn_tls_port(answers)), "coturn"))
+        rules.append(Rule("udp", _span(*relay_range(answers)), "coturn"))
+    if "ntfy" in answers.services and not is_production(answers):
         rules.append(Rule("tcp", str(ntfy_port(answers)), "ntfy"))
     for rule in rules:
         bounds = _port_bounds(rule.port)
@@ -2160,10 +3867,26 @@ def state_write_script(state, root=""):
 CHECK_USER = "erplibre-check"
 # Un certificat qui expire dans moins de jours que ceci est signalé.
 CERT_WARN_DAYS = 14
+# Certificats que la vérification lit sur l'hôte, par étiquette : ceux des
+# services, celui que nginx sert pour un certificat fourni (`site`) et la
+# feuille de la lignée de certbot (`lineage`).
 TLS_CERTS = {
     "coturn": f"{COTURN_TLS_DIR}/turn.crt",
     "ntfy": f"{NTFY_TLS_DIR}/ntfy.crt",
+    "site": SITE_CERT,
+    "lineage": f"{LINEAGE_DIR}/cert.pem",
 }
+# Minuteurs de renouvellement que l'installation de certbot active ou pose :
+# ceux des paquets (Debian et Ubuntu, Arch), puis celui de l'outil quand le
+# paquet n'en livre aucun.
+CERTBOT_OWN_TIMER = "erplibre-call-certbot.timer"
+CERTBOT_TIMERS = ("certbot.timer", "certbot-renew.timer", CERTBOT_OWN_TIMER)
+# Pair d'une plage privée (RFC 1918) vers lequel la vérification demande
+# une permission : coturn de production doit la refuser.
+PRIVATE_PROBE_PEER = "10.0.0.1"
+# Mot que Let's Encrypt met dans le nom des émetteurs de son serveur de
+# test : un certificat qu'aucun client ne reconnaît.
+STAGING_ISSUER = "(STAGING)"
 _HEX_KEY = re.compile(r"^[0-9a-f]{32}$")
 
 # Clés i18n que porte `CheckLine.detail` ; chacune a sa traduction dans
@@ -2182,6 +3905,15 @@ CHECK_KEYS = (
     "call_infra_check_cert_days",
     "call_infra_check_cert_missing",
     "call_infra_check_cert_unreadable",
+    "call_infra_check_cert_issuer",
+    "call_infra_check_cert_staging",
+    "call_infra_check_renewal_ok",
+    "call_infra_check_renewal_no_hook",
+    "call_infra_check_renewal_held",
+    "call_infra_check_renewal_timer",
+    "call_infra_check_private_denied",
+    "call_infra_check_private_open",
+    "call_infra_check_private_unknown",
     "call_infra_check_firewall_none",
     "call_infra_check_firewall_ok",
     "call_infra_check_firewall_missing",
@@ -2207,14 +3939,14 @@ class CheckLine:
 # de l'outil. Imprime « @@FIREWALL_RULE ufw <proto> <port> <service> ».
 _CHECK_UFW_SED = (
     r"s/^ufw allow ([0-9]+(:[0-9]+)?)\/(tcp|udp) comment"
-    f" '{FIREWALL_COMMENT} ({'|'.join(SERVICES)})'$"
+    f" '{FIREWALL_COMMENT} ({'|'.join(FIREWALL_LABELS)})'$"
     r"/@@FIREWALL_RULE ufw \3 \1 \4/p"
 )
 # `nft list ruleset` : une règle de l'outil, telle que `_nft_rule` la pose
 # (une plage s'y écrit avec « - »).
 _CHECK_NFT_SED = (
     r"s/.*[[:space:]](tcp|udp) dport ([0-9]+(-[0-9]+)?) accept comment"
-    f' "{FIREWALL_COMMENT} ({"|".join(SERVICES)})".*'
+    f' "{FIREWALL_COMMENT} ({"|".join(FIREWALL_LABELS)})".*'
     r"/@@FIREWALL_RULE nftables \1 \2 \4/p"
 )
 
@@ -2227,10 +3959,15 @@ def check_remote_script(root=""):
     <état systemd>` (« absent » sans unité), `@@CHECK_KEY <hex>` (la clé
     long terme du compte de contrôle, lue dans la base de coturn par
     `sqlite3 -readonly` sous le compte du service : root n'ouvre aucun
-    fichier de ce dossier, qui appartient à ce compte), `@@CERT <service>
-    <base64>` par certificat installé, `@@FIREWALL_RULE <ufw|nftables>
-    <proto> <port> <service>` par règle de l'outil présente dans un pare-feu
-    actif, puis `@@END`. `root` préfixe chaque chemin lu (tests).
+    fichier de ce dossier, qui appartient à ce compte), `@@CERT <étiquette>
+    <base64>` par certificat de TLS_CERTS présent, `@@HOOK <exec|present>`
+    quand le crochet de déploiement existe (exécutable ou non),
+    `@@RENEWAL <active|held>` selon le fichier de renouvellement de la
+    lignée (en place, ou mis de côté), `@@TIMER <unité> <état systemd>` par
+    minuteur de CERTBOT_TIMERS que systemd connaît, `@@FIREWALL_RULE
+    <ufw|nftables> <proto> <port> <service>` par règle de l'outil présente
+    dans un pare-feu actif, puis `@@END`. `root` préfixe chaque chemin lu
+    (tests).
 
     La ligne `@@CHECK_KEY` porte un secret : qui la lit s'authentifie
     auprès du relais sous le compte de contrôle. La sortie se capture sans
@@ -2274,6 +4011,19 @@ def check_remote_script(root=""):
             '  if [ -f "$f" ]; then'
             ' echo "@@CERT ${c%%:*} $(base64 -w0 < "$f")"; fi',
             "done",
+            f'H="$R"{shlex.quote(HOOK_PATH)}',
+            'if [ -f "$H" ] && [ -x "$H" ]; then echo "@@HOOK exec";'
+            ' elif [ -e "$H" ]; then echo "@@HOOK present"; fi',
+            f'if [ -f "$R"{shlex.quote(RENEWAL_FILE)} ]; then'
+            ' echo "@@RENEWAL active";'
+            f' elif [ -f "$R"{shlex.quote(RENEWAL_HOLD)} ]; then'
+            ' echo "@@RENEWAL held"; fi',
+            "for u in " + " ".join(CERTBOT_TIMERS) + "; do",
+            '  if systemctl cat "$u" >/dev/null 2>&1; then',
+            '    A=$(systemctl is-active "$u" 2>/dev/null)',
+            '    echo "@@TIMER $u ${A:-unknown}"',
+            "  fi",
+            "done",
             "if command -v ufw >/dev/null 2>&1"
             " && ufw status 2>/dev/null | grep -q '^Status: active'; then",
             "  ufw show added 2>/dev/null"
@@ -2292,12 +4042,17 @@ def check_remote_script(root=""):
 def parse_check_remote(output):
     """Dict de la sortie de `check_remote_script` : `state` (dict ou None),
     `active` {service: état}, `check_key` (32 chiffres hexa ou None),
-    `firewall_rules` [(ufw|nftables, Rule)], `certs` {service: PEM}.
+    `firewall_rules` [(ufw|nftables, Rule)], `certs` {étiquette de
+    TLS_CERTS: PEM}, `hook` (« exec », « present » ou None), `renewal`
+    (« active », « held » ou None), `timers` {minuteur de CERTBOT_TIMERS:
+    état}. Une valeur hors de ces formes est écartée.
 
     Une règle hors format ou sur le port de ssh est écartée, comme dans
     `rules_from_state`. Refusal `call_infra_probe_incomplete` sans `@@END`.
     """
     state, active, key, rules, certs = None, {}, None, [], {}
+    hook = renewal = None
+    timers = {}
     complete = False
     for name, value in marker_lines(output):
         if name == "STATE":
@@ -2322,10 +4077,24 @@ def parse_check_remote(output):
             if (parts[0], found) not in rules:
                 rules.append((parts[0], found))
         elif name == "CERT":
-            svc, _, encoded = value.partition(" ")
+            label, _, encoded = value.partition(" ")
             text = _decode(encoded)
-            if svc in SERVICES and text:
-                certs[svc] = text
+            if label in TLS_CERTS and text:
+                certs[label] = text
+        elif name == "HOOK":
+            if value.strip() in ("exec", "present"):
+                hook = value.strip()
+        elif name == "RENEWAL":
+            if value.strip() in ("active", "held"):
+                renewal = value.strip()
+        elif name == "TIMER":
+            parts = value.split()
+            if (
+                len(parts) == 2
+                and parts[0] in CERTBOT_TIMERS
+                and _UNIT_STATE.match(parts[1])
+            ):
+                timers[parts[0]] = parts[1]
         elif name == "END":
             complete = True
     if not complete:
@@ -2336,6 +4105,9 @@ def parse_check_remote(output):
         "check_key": key,
         "firewall_rules": rules,
         "certs": certs,
+        "hook": hook,
+        "renewal": renewal,
+        "timers": timers,
     }
 
 
@@ -2391,25 +4163,39 @@ def _int(value, default):
 
 
 def _turn_lines(settings, key, address, cafile, allocate, timeout):
-    """Une allocation réelle par transport, sous le compte de contrôle.
-    Sans autorité fournie, un échec TLS ne distingue pas un certificat que
-    le système ne connaît pas d'une panne : la ligne vaut None."""
+    """Une allocation réelle par transport, sous le compte de contrôle ;
+    TLS dès qu'un certificat existe (fourni ou de Let's Encrypt), sur 443
+    quand coturn y sert TLS. Le nom attendu dans le certificat est celui de
+    TURN en production, le nom public sinon. Un certificat de Let's Encrypt
+    se vérifie contre les autorités du système ; un certificat fourni,
+    contre `cafile`. Sans autorité fournie, un échec TLS sur un certificat
+    fourni ne distingue pas une autorité que le système ne connaît pas
+    d'une panne : la ligne vaut None."""
+    tls = settings.get("tls")
     turn_port = _int(settings.get("turn_port"), 3478)
     transports = [("udp", turn_port), ("tcp", turn_port)]
-    if settings.get("tls") == "supplied":
-        transports.append(("tls", _int(settings.get("turns_port"), 5349)))
+    if tls in ("supplied", "letsencrypt"):
+        tls_port = (
+            TURNS_ALT_PORT
+            if settings.get("turns_443")
+            else _int(settings.get("turns_port"), 5349)
+        )
+        transports.append(("tls", tls_port))
     if not key:
         return [
             CheckLine(f"turn-{transport}", None, "call_infra_check_no_key")
             for transport, _ in transports
         ]
+    authority = cafile if tls == "supplied" else None
     lines = []
     for transport, port in transports:
         extra = {}
         if transport == "tls":
             extra = dict(
-                cafile=cafile,
-                server_name=settings.get("public_name") or address,
+                cafile=authority,
+                server_name=settings.get("turn_name")
+                or settings.get("public_name")
+                or address,
             )
         result = allocate(
             address,
@@ -2434,10 +4220,20 @@ def _turn_lines(settings, key, address, cafile, allocate, timeout):
             )
         elif result.error == "no-auth":
             lines.append(CheckLine(name, False, "call_infra_check_open_relay"))
-        elif result.error == "tls" and transport == "tls" and not cafile:
-            lines.append(
-                CheckLine(name, None, "call_infra_check_cert_unverified")
-            )
+        elif result.error == "tls" and transport == "tls" and not authority:
+            if tls == "supplied":
+                lines.append(
+                    CheckLine(name, None, "call_infra_check_cert_unverified")
+                )
+            else:
+                lines.append(
+                    CheckLine(
+                        name,
+                        False,
+                        "call_infra_check_turn_error",
+                        {"error": result.error},
+                    )
+                )
         else:
             lines.append(
                 CheckLine(
@@ -2450,11 +4246,50 @@ def _turn_lines(settings, key, address, cafile, allocate, timeout):
     return lines
 
 
-def _ntfy_line(settings, address, cafile, https_get, timeout):
-    tls = settings.get("tls") == "supplied"
-    port = _int(
-        settings.get("port"), NTFY_HTTPS_PORT if tls else NTFY_HTTP_PORT
+def _private_line(settings, key, address, permission, timeout):
+    """Production : une permission demandée vers PRIVATE_PROBE_PEER depuis
+    une allocation du compte de contrôle. coturn la refuse (403) quand ses
+    plages privées sont refusées ; accordée, n'importe quel détenteur
+    d'identifiants relaie vers le réseau de l'hôte. Une allocation en échec
+    ne dit rien des plages : None, la cause dans `error`."""
+    name = "private-denied"
+    if not key:
+        return CheckLine(name, None, "call_infra_check_no_key")
+    result = permission(
+        address,
+        _int(settings.get("turn_port"), 3478),
+        "udp",
+        CHECK_USER,
+        bytes.fromhex(key),
+        PRIVATE_PROBE_PEER,
+        timeout=timeout,
     )
+    peer = {"peer": PRIVATE_PROBE_PEER}
+    if result.ok:
+        return CheckLine(name, False, "call_infra_check_private_open", peer)
+    if (result.error or "").startswith("403"):
+        return CheckLine(name, True, "call_infra_check_private_denied", peer)
+    return CheckLine(
+        name, None, "call_infra_check_private_unknown", {"error": result.error}
+    )
+
+
+def _ntfy_line(settings, address, cafile, https_get, timeout, production):
+    """`/v1/health` de ntfy : en production par nginx, en https sur 443 sous
+    le nom de ntfy ; sinon sur le port de ntfy, en https avec un
+    certificat fourni. Un échec de vérification ne vaut None que pour un
+    certificat fourni sans autorité donnée."""
+    tls_mode = settings.get("tls")
+    if production:
+        tls, port = True, HTTPS_PORT
+        server_name = settings.get("ntfy_name") or settings.get("public_name")
+    else:
+        tls = tls_mode == "supplied"
+        port = _int(
+            settings.get("port"), NTFY_HTTPS_PORT if tls else NTFY_HTTP_PORT
+        )
+        server_name = settings.get("public_name")
+    authority = cafile if tls and tls_mode == "supplied" else None
     name = "ntfy-health"
     try:
         status, body = https_get(
@@ -2462,12 +4297,17 @@ def _ntfy_line(settings, address, cafile, https_get, timeout):
             port,
             "/v1/health",
             tls,
-            server_name=settings.get("public_name") or address,
-            cafile=cafile if tls else None,
+            server_name=server_name or address,
+            cafile=authority,
             timeout=timeout,
         )
-    except ssl.SSLCertVerificationError:
-        return CheckLine(name, None, "call_infra_check_cert_unverified")
+    except ssl.SSLCertVerificationError as exc:
+        if tls_mode == "supplied" and not authority:
+            return CheckLine(name, None, "call_infra_check_cert_unverified")
+        error = str(exc) or type(exc).__name__
+        return CheckLine(
+            name, False, "call_infra_check_http_error", {"error": error}
+        )
     except (OSError, http.client.HTTPException, ValueError) as exc:
         error = str(exc) or type(exc).__name__
         return CheckLine(
@@ -2484,16 +4324,40 @@ def _ntfy_line(settings, address, cafile, https_get, timeout):
     )
 
 
-def _expiry_line(services, certs, now):
-    """Le certificat installé qui expire le premier, parmi ceux des
-    services en https ; sous CERT_WARN_DAYS jours, la ligne échoue."""
+def _cert_labels(settings, production):
+    """Étiquettes de TLS_CERTS des certificats que voient les clients :
+    celui de coturn dès qu'il a TLS ; pour ntfy, le sien en développement
+    avec un certificat fourni, en production celui que sert nginx (la
+    copie `site` d'un certificat fourni, ou la lignée de Let's Encrypt)."""
+    labels = []
+    coturn = settings.get("coturn")
+    if coturn is not None and coturn.get("tls") in ("supplied", "letsencrypt"):
+        labels.append("coturn")
+    ntfy = settings.get("ntfy")
+    if ntfy is not None:
+        tls = ntfy.get("tls")
+        if production and tls == "supplied":
+            labels.append("site")
+        elif production and tls == "letsencrypt":
+            labels.append("lineage")
+        elif tls == "supplied":
+            labels.append("ntfy")
+    return labels
+
+
+def _expiry_line(labels, certs, now):
+    """Le certificat installé qui expire le premier, parmi `labels` ; sous
+    CERT_WARN_DAYS jours, la ligne échoue."""
     name = "cert-expiry"
     earliest = None
-    for svc in services:
-        pem = certs.get(svc)
+    for label in labels:
+        pem = certs.get(label)
         if not pem:
             return CheckLine(
-                name, False, "call_infra_check_cert_missing", {"service": svc}
+                name,
+                False,
+                "call_infra_check_cert_missing",
+                {"service": label},
             )
         try:
             not_after = _certificate_facts(pem)[0]
@@ -2511,6 +4375,130 @@ def _expiry_line(services, certs, now):
         days >= CERT_WARN_DAYS,
         "call_infra_check_cert_days",
         {"days": days, "date": earliest.strftime("%Y-%m-%d")},
+    )
+
+
+def _certificate_issuer(cert_pem):
+    """(nom commun de l'émetteur, texte de l'émetteur) du premier
+    certificat de `cert_pem`, lus par la commande openssl ; le nom commun
+    vaut le texte entier quand l'émetteur n'en a pas. Refusal
+    `call_infra_cert_unreadable` sinon."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "cert.pem")
+        with open(path, "w") as handle:
+            handle.write(cert_pem)
+        try:
+            done = subprocess.run(
+                [
+                    "openssl",
+                    "x509",
+                    "-noout",
+                    "-issuer",
+                    "-nameopt",
+                    "multiline,utf8",
+                    "-in",
+                    path,
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        except (OSError, subprocess.CalledProcessError) as exc:
+            reason = getattr(exc, "stderr", None) or str(exc)
+            raise Refusal(
+                "call_infra_cert_unreadable", reason=reason.strip()
+            ) from None
+    fields = []
+    for line in done.stdout.splitlines()[1:]:
+        key, sep, value = line.partition("=")
+        if sep:
+            fields.append((key.strip(), value.strip()))
+    text = ", ".join(value for _key, value in fields)
+    common = [value for key, value in fields if key == "commonName"]
+    return (common[0] if common else text), text
+
+
+def _issuer_line(labels, certs):
+    """L'émetteur des certificats lisibles de `labels` (None sans aucun) ;
+    un émetteur du serveur de test de Let's Encrypt (STAGING_ISSUER) fait
+    échouer la ligne : aucun navigateur ni téléphone ne le reconnaît."""
+    issuers = []
+    for label in labels:
+        pem = certs.get(label)
+        if not pem:
+            continue
+        try:
+            found = _certificate_issuer(pem)
+        except Refusal:
+            continue
+        if found not in issuers:
+            issuers.append(found)
+    if not issuers:
+        return None
+    staging = [common for common, text in issuers if STAGING_ISSUER in text]
+    if staging:
+        return CheckLine(
+            "cert-issuer",
+            False,
+            "call_infra_check_cert_staging",
+            {"issuer": staging[0]},
+        )
+    names = []
+    for common, _text in issuers:
+        if common not in names:
+            names.append(common)
+    return CheckLine(
+        "cert-issuer",
+        True,
+        "call_infra_check_cert_issuer",
+        {"issuer": ", ".join(names)},
+    )
+
+
+def _renewal_line(state, facts_remote):
+    """Let's Encrypt : le renouvellement passe par le crochet de
+    déploiement (présent et exécutable), le fichier de renouvellement de
+    la lignée en place (pas mis de côté) et un minuteur actif, celui que
+    l'état consigne, sinon n'importe lequel de CERTBOT_TIMERS."""
+    name = "renewal"
+    if facts_remote.get("hook") != "exec":
+        return CheckLine(
+            name,
+            False,
+            "call_infra_check_renewal_no_hook",
+            {"path": HOOK_PATH},
+        )
+    if facts_remote.get("renewal") != "active":
+        return CheckLine(
+            name,
+            False,
+            "call_infra_check_renewal_held",
+            {"path": RENEWAL_FILE},
+        )
+    timers = facts_remote.get("timers") or {}
+    record = state.get("certbot")
+    timer = record.get("timer") if isinstance(record, dict) else None
+    if _timer_record(timer):
+        unit = timer["unit"]
+        current = timers.get(unit, "absent")
+    else:
+        active = [u for u in CERTBOT_TIMERS if timers.get(u) == "active"]
+        unit, current = (
+            (active[0], "active")
+            if active
+            else next(
+                iter(timers.items()), (", ".join(CERTBOT_TIMERS), "absent")
+            )
+        )
+    if current != "active":
+        return CheckLine(
+            name,
+            False,
+            "call_infra_check_renewal_timer",
+            {"timer": unit, "state": current},
+        )
+    return CheckLine(
+        name, True, "call_infra_check_renewal_ok", {"timer": unit}
     )
 
 
@@ -2552,16 +4540,20 @@ def check_local(
     https_get=https_get,
     now=None,
     timeout=5.0,
+    permission=turn_client.permission,
 ):
     """Vérification depuis la machine qui lance `todo.py`.
 
     `facts_remote` vient de `parse_check_remote` ; `address` est le nom ou
     l'adresse par où l'hôte est joint ; `cafile` l'autorité d'un certificat
-    fourni (None : celles du système). Lignes, pour les services consignés
-    dans l'état : `turn-udp`, `turn-tcp`, `turn-tls` (avec un certificat ;
-    allocations réelles sous le compte de contrôle), `ntfy-health`
-    (`/v1/health`), `cert-expiry` (avec un certificat), `firewall`, puis
-    `service-<service>`. Sans état : une seule ligne `state` en échec.
+    fourni (None : celles du système, qui vérifient Let's Encrypt). Lignes,
+    pour les services consignés dans l'état : `turn-udp`, `turn-tcp`,
+    `turn-tls` (avec un certificat ; allocations réelles sous le compte de
+    contrôle), `private-denied` (production : `_private_line`),
+    `ntfy-health` (`/v1/health`, par nginx sur 443 en production),
+    `cert-expiry` et `cert-issuer` (avec un certificat), `renewal` (Let's
+    Encrypt), `firewall`, puis `service-<service>`. Sans état : une seule
+    ligne `state` en échec.
     """
     state = facts_remote.get("state")
     services = state.get("services") if isinstance(state, dict) else None
@@ -2576,6 +4568,7 @@ def check_local(
         now = datetime.datetime.now(datetime.timezone.utc)
     elif now.tzinfo is None:
         now = now.replace(tzinfo=datetime.timezone.utc)
+    production = state.get("mode") == "production"
     settings = {
         svc: (
             record.get("settings")
@@ -2584,25 +4577,38 @@ def check_local(
         )
         for svc, record in records.items()
     }
+    key = facts_remote.get("check_key")
     lines = []
     if "coturn" in records:
         lines += _turn_lines(
-            settings["coturn"],
-            facts_remote.get("check_key"),
-            address,
-            cafile,
-            allocate,
-            timeout,
+            settings["coturn"], key, address, cafile, allocate, timeout
         )
+        if production:
+            lines.append(
+                _private_line(
+                    settings["coturn"], key, address, permission, timeout
+                )
+            )
     if "ntfy" in records:
         lines.append(
-            _ntfy_line(settings["ntfy"], address, cafile, https_get, timeout)
+            _ntfy_line(
+                settings["ntfy"],
+                address,
+                cafile,
+                https_get,
+                timeout,
+                production,
+            )
         )
-    with_tls = [s for s in records if settings[s].get("tls") == "supplied"]
-    if with_tls:
-        lines.append(
-            _expiry_line(with_tls, facts_remote.get("certs") or {}, now)
-        )
+    labels = _cert_labels(settings, production)
+    certs = facts_remote.get("certs") or {}
+    if labels:
+        lines.append(_expiry_line(labels, certs, now))
+        issuer = _issuer_line(labels, certs)
+        if issuer is not None:
+            lines.append(issuer)
+    if any(s.get("tls") == "letsencrypt" for s in settings.values()):
+        lines.append(_renewal_line(state, facts_remote))
     lines.append(
         _firewall_line(state, facts_remote.get("firewall_rules") or [])
     )
@@ -2658,7 +4664,8 @@ def _safe_path(path):
 def _uninstall_records(state):
     """[(service, fiche)] des services consignés, chaque valeur vérifiée :
     unité connue, chemins sûrs, copie `<config>.bak-<tampon>`, fichiers TLS
-    de ceux que l'outil pose. Refusal `call_infra_state_invalid` sinon."""
+    de ceux que l'outil pose, complément d'unité de coturn (COTURN_DROPIN
+    de son unité). Refusal `call_infra_state_invalid` sinon."""
     services = state.get("services", {})
     if not isinstance(services, dict):
         raise Refusal("call_infra_state_invalid", service="services")
@@ -2690,6 +4697,11 @@ def _uninstall_records(state):
             for path in tls_files
         ):
             raise invalid
+        dropin = record.get("dropin") if svc == "coturn" else None
+        if dropin is not None and dropin != COTURN_DROPIN.format(
+            unit=record["unit"]
+        ):
+            raise invalid
         records.append(
             (
                 svc,
@@ -2703,6 +4715,7 @@ def _uninstall_records(state):
                     "was_enabled": was_enabled,
                     "admin_added": record.get("admin_added") is True,
                     "tls_files": sorted(tls_files),
+                    "dropin": dropin,
                 },
             )
         )
@@ -2844,7 +4857,7 @@ def _admin_removal_lines():
     ]
 
 
-def _restore_lines(svc, record):
+def _restore_lines(svc, record, before_restart=()):
     """Copie remise par `mv` (droits et propriétaire de l'original) ; une
     copie disparue alors que la configuration de l'outil est en place se
     dit (`@@BACKUP_MISSING`) et laisse le service tel que l'outil l'a
@@ -2854,7 +4867,8 @@ def _restore_lines(svc, record):
     L'unité retrouve ce qu'elle était avant l'outil, dont l'installateur
     l'a activée et démarrée : arrêtée si elle ne tournait pas, désactivée
     si `is-enabled` disait « disabled », relancée sinon (et pour un état
-    qui ne le consigne pas)."""
+    qui ne le consigne pas). `before_restart` (lignes `sh`) passe juste
+    avant, la configuration remise."""
     config, backup = record["config"], record["backup"]
     unit = shlex.quote(record["unit"])
     lines = []
@@ -2875,6 +4889,7 @@ def _restore_lines(svc, record):
         f" KEEP_{svc}=1; KEPT=1",
         "fi",
         f'if [ "$KEEP_{svc}" = 0 ]; then',
+        *["  " + line for line in before_restart],
     ]
     if record.get("was_active") is False:
         lines.append(
@@ -2918,14 +4933,18 @@ def _service_uninstall_lines(svc, record, remove_data, stamp):
     d'origine remise quand l'outil l'avait aussi adoptée. Adopté :
     configuration d'origine remise, unité rendue à son état d'avant
     l'outil, paquet laissé. Paquet déjà là sans configuration : arrêt et
-    configuration de l'outil retirée. Puis ses fichiers TLS et ses
-    données, retirés ou gardés selon `remove_data`."""
+    configuration de l'outil retirée. Le complément d'unité de coturn
+    (`_dropin_lines`) part une fois le service arrêté, ou avant que
+    l'unité adoptée ne reparte. Puis ses fichiers TLS et ses données,
+    retirés ou gardés selon `remove_data`."""
     installed = record["installed_by_tool"]
     hold = svc == "ntfy" and installed and not remove_data
     package = PACKAGES[svc]
+    dropin = _dropin_lines(record["dropin"]) if record.get("dropin") else []
     lines = [f"# {svc}", f"KEEP_{svc}=0"]
     if installed:
         lines += _stop_lines(svc, record["unit"])
+        lines += dropin
         purge = [
             f"if pkg_installed {package}; then",
             f"  if pkg_purge {package}; then"
@@ -2969,9 +4988,10 @@ def _service_uninstall_lines(svc, record, remove_data, stamp):
                     " || failed data-ntfy; fi"
                 )
     elif record["adopted"]:
-        lines += _restore_lines(svc, record)
+        lines += _restore_lines(svc, record, before_restart=dropin)
     else:
         lines += _stop_lines(svc, record["unit"])
+        lines += dropin
         lines += _remove_managed_lines(svc, record["config"])
     lines.append(f'if [ "$KEEP_{svc}" = 0 ]; then')
     for path in record["tls_files"]:
@@ -3001,16 +5021,540 @@ def _service_uninstall_lines(svc, record, remove_data, stamp):
     return lines
 
 
+# Ligne include qu'install_nginx.sh ajoute à nginx.conf (disposition
+# arch-include), reconnue telle que `ensure_include` l'écrit, à l'espace
+# près.
+_NGINX_INCLUDE_LINE_ERE = (
+    r"^[[:space:]]*include[[:space:]]+"
+    + NGINX_INCLUDE_DIR.replace(".", r"\.")
+    + r"/\*\.conf[[:space:]]*;[[:space:]]*$"
+)
+# Copie de nginx.conf d'avant la ligne include : `<nginx.conf>.bak-<date>`,
+# suivie de « .<pid> » quand la date était déjà prise.
+_NGINX_BACKUP_SUFFIX = re.compile(r"^[0-9]+(\.[0-9]+)?$")
+# Paquets de greffons DNS que l'installation de certbot peut poser.
+_DNS_PLUGIN_PACKAGES = frozenset(
+    pattern.format(plugin)
+    for pattern in DNS_PACKAGES.values()
+    for plugin in DNS_PLUGINS
+)
+# Unités du minuteur que l'outil écrit quand le paquet n'en livre aucun.
+_CERTBOT_OWN_UNITS = tuple(
+    f"/etc/systemd/system/{CERTBOT_OWN_TIMER[: -len('.timer')]}{suffix}"
+    for suffix in (".service", ".timer")
+)
+# Paquets que la purge d'un nginx posé par l'outil retire : Debian sépare
+# la configuration (nginx-common) du binaire.
+_NGINX_PACKAGES = ("nginx", "nginx-common")
+
+
+def _production_records(state):
+    """Fiches « nginx », « certbot » et « hook » de l'état, chaque valeur
+    vérifiée : chemins exactement ceux de l'outil (site, lien et nginx.conf
+    déduits de la disposition), copie `nginx.conf.bak-<date>`, paquets de
+    greffons connus, minuteur de CERTBOT_TIMERS, identifiants sous DNS_DIR.
+    Une fiche absente vaut None. Refusal `call_infra_state_invalid` sinon,
+    `service` nommant la fiche."""
+    found = {"nginx": None, "certbot": None, "hook": False}
+    nginx = state.get("nginx")
+    if nginx is not None:
+        invalid = Refusal("call_infra_state_invalid", service="nginx")
+        if not isinstance(nginx, dict):
+            raise invalid
+        layout = nginx.get("layout")
+        if layout not in NGINX_LAYOUTS:
+            raise invalid
+        site, link, include = _nginx_paths(layout)
+        backup = nginx.get("backup")
+        tls_files = nginx.get("tls_files") or []
+        if (
+            (nginx.get("site"), nginx.get("link"), nginx.get("include"))
+            != (site, link, include)
+            or nginx.get("acme_root") not in (None, ACME_ROOT)
+            or not (
+                backup is None
+                or (
+                    isinstance(backup, str)
+                    and backup.startswith(NGINX_CONF + ".bak-")
+                    and _NGINX_BACKUP_SUFFIX.match(
+                        backup[len(NGINX_CONF) + 5 :]
+                    )
+                )
+            )
+            or not isinstance(tls_files, list)
+            or not all(
+                isinstance(path, str) and path in (SITE_CERT, SITE_KEY)
+                for path in tls_files
+            )
+        ):
+            raise invalid
+        was_enabled = nginx.get("was_enabled")
+        found["nginx"] = {
+            "installed_by_tool": nginx.get("installed_by_tool") is True,
+            "was_active": nginx.get("was_active") is not False,
+            "was_disabled": was_enabled == "disabled",
+            "site": site,
+            "link": link,
+            "include": include,
+            "backup": backup,
+            "tls_files": sorted(tls_files),
+        }
+    certbot = state.get("certbot")
+    if certbot is not None:
+        invalid = Refusal("call_infra_state_invalid", service="certbot")
+        if not isinstance(certbot, dict):
+            raise invalid
+        plugins = certbot.get("plugins_installed") or []
+        timer = certbot.get("timer")
+        credentials = certbot.get("dns_credentials")
+        expected = {
+            "cert_name": CERT_NAME,
+            "lineage": LINEAGE_DIR,
+            "renewal": RENEWAL_FILE,
+        }
+        if (
+            any(
+                certbot.get(key, value) != value
+                for key, value in expected.items()
+            )
+            or not isinstance(plugins, list)
+            or not all(p in _DNS_PLUGIN_PACKAGES for p in plugins)
+            or not (
+                timer is None
+                or (_timer_record(timer) and timer["unit"] in CERTBOT_TIMERS)
+            )
+            or credentials
+            not in (None, *(f"{DNS_DIR}/{p}.ini" for p in DNS_PLUGINS))
+        ):
+            raise invalid
+        found["certbot"] = {
+            "installed_by_tool": certbot.get("installed_by_tool") is True,
+            "plugins": list(dict.fromkeys(plugins)),
+            "timer": timer["unit"] if timer and timer["added"] else None,
+        }
+    hook = state.get("hook")
+    if hook is not None:
+        if not isinstance(hook, dict) or hook.get("path") != HOOK_PATH:
+            raise Refusal("call_infra_state_invalid", service="hook")
+        found["hook"] = True
+    return found
+
+
+def _dropin_lines(path):
+    """Le complément d'unité de coturn que l'outil a posé (MARKER en tête)
+    part, son dossier s'il est vide, puis systemd relit les unités ; un
+    complément d'une autre main reste."""
+    host = _host(path)
+    return [
+        f"if {_is_managed_test(path)}; then",
+        f'  if rm -f {host}; then echo "@@REMOVED dropin {path}";'
+        " else failed dropin-coturn; fi",
+        f"  rmdir {_host(os.path.dirname(path))} 2>/dev/null",
+        "  systemctl daemon-reload >/dev/null 2>&1",
+        "fi",
+    ]
+
+
+def _hook_lines():
+    host = _host(HOOK_PATH)
+    return [
+        "# crochet de déploiement",
+        f"if [ -e {host} ] || [ -L {host} ]; then",
+        f'  if rm -f {host}; then echo "@@REMOVED hook {HOOK_PATH}";'
+        " else failed hook; fi",
+        "fi",
+    ]
+
+
+def _foreign_lineage_lines():
+    """FOREIGN=1 quand certbot renouvelle une autre lignée que celle de
+    l'outil : son minuteur, son paquet et ses greffons restent alors."""
+    return [
+        "FOREIGN=0",
+        f'for f in "$R"{shlex.quote(os.path.dirname(RENEWAL_FILE))}/*.conf;'
+        " do",
+        '  [ -f "$f" ] || continue',
+        f'  [ "$f" = "$R"{shlex.quote(RENEWAL_FILE)} ] || FOREIGN=1',
+        "done",
+    ]
+
+
+def _timer_lines(unit):
+    """Le minuteur que l'outil a activé ou posé (`@@CERTBOT_TIMER <unité>
+    added`) s'arrête ; ses unités propres partent. Une autre lignée garde
+    le minuteur."""
+    quoted = shlex.quote(unit)
+    lines = [
+        "# minuteur de renouvellement",
+        'if [ "$FOREIGN" = 1 ]; then',
+        f'  echo "@@KEPT timer {unit}"',
+        "else",
+        f"  if systemctl cat {quoted} >/dev/null 2>&1; then",
+        f"    if systemctl disable --now {quoted} >/dev/null 2>&1; then"
+        f' echo "@@REMOVED timer {unit}";',
+        "    else failed timer; fi",
+        "  fi",
+    ]
+    if unit == CERTBOT_OWN_TIMER:
+        for path in _CERTBOT_OWN_UNITS:
+            lines += [
+                f"  if {_is_managed_test(path)}; then",
+                f"    if rm -f {_host(path)}; then"
+                f' echo "@@REMOVED unit-file {path}";'
+                " else failed timer; fi",
+                "  fi",
+            ]
+        lines.append("  systemctl daemon-reload >/dev/null 2>&1")
+    lines.append("fi")
+    return lines
+
+
+def _nginx_remove_lines(record):
+    """Le site de l'outil (MARKER en tête), son lien dans sites-enabled et
+    la ligne include de nginx.conf partent ; chacun est d'abord copié dans
+    `$D/nginx` pour que `_nginx_restore_lines` le remette. NGX=1 quand
+    quelque chose a changé. Un fichier au même nom sans MARKER reste."""
+    site = record["site"]
+    lines = [
+        "# nginx",
+        'NGX=0; NOK=1; NB="$D/nginx"',
+        'mkdir -p "$NB" || failed nginx-workdir',
+        f"if [ ! -L {_host(site)} ] && {_is_managed_test(site)}; then",
+        f'  if cp -p {_host(site)} "$NB/site" && rm -f {_host(site)}; then',
+        f'    echo "@@REMOVED nginx-site {site}"; NGX=1',
+        "  else failed nginx-site; fi",
+        "fi",
+    ]
+    if record["link"]:
+        link = _host(record["link"])
+        lines += [
+            f'if [ -L {link} ] && [ "$(readlink {link})" = {shlex.quote(site)} ];'
+            " then",
+            f'  if rm -f {link}; then echo "@@REMOVED nginx-link'
+            f' {record["link"]}"; NGX=1;',
+            "  else failed nginx-link; fi",
+            "fi",
+        ]
+    if record["include"]:
+        conf = _host(record["include"])
+        ere = shlex.quote(_NGINX_INCLUDE_LINE_ERE)
+        lines += [
+            f"if [ -f {conf} ] && [ ! -L {conf} ] && grep -qE {ere} {conf};"
+            " then",
+            f'  T=$(mktemp "$(dirname {conf})/.nginx.conf.XXXXXX")' " || T=",
+            f'  if [ -n "$T" ] && cp -p {conf} "$NB/conf"'
+            f' && grep -vE {ere} {conf} > "$T"'
+            f' && chmod --reference={conf} "$T"'
+            f' && chown --reference={conf} "$T"'
+            f' && mv -f "$T" {conf}; then',
+            f'    echo "@@REMOVED nginx-include {record["include"]}"; NGX=1',
+            '  else [ -z "$T" ] || rm -f "$T"; failed nginx-include; fi',
+            "fi",
+            f"rmdir {_host(NGINX_INCLUDE_DIR)} 2>/dev/null",
+        ]
+    return lines
+
+
+def _nginx_restore_lines(record):
+    """Les copies de `$D/nginx` remises : site, lien, nginx.conf."""
+    lines = [
+        f'  if [ -f "$NB/site" ]; then mkdir -p'
+        f" {_host(os.path.dirname(record['site']))}"
+        f' && mv -f "$NB/site" {_host(record["site"])}; fi',
+    ]
+    if record["link"]:
+        link = _host(record["link"])
+        lines.append(
+            f"  if [ ! -e {link} ] && [ ! -L {link} ]; then"
+            f" ln -s {shlex.quote(record['site'])} {link}; fi"
+        )
+    if record["include"]:
+        lines.append(
+            f'  if [ -f "$NB/conf" ]; then'
+            f' mv -f "$NB/conf" {_host(record["include"])}; fi'
+        )
+    return lines
+
+
+def _nginx_backup_lines(record):
+    """Après le retrait de la ligne include, nginx.conf est remis par sa
+    copie d'avant l'outil quand il lui est identique (droits et
+    propriétaire d'origine) ; une copie qui diffère dit que l'administrateur
+    a changé nginx.conf depuis : elle reste, ses changements aussi."""
+    backup = record["backup"]
+    if not (record["include"] and backup):
+        return []
+    conf, saved = _host(record["include"]), _host(backup)
+    return [
+        f"  if [ -f {saved} ] && cmp -s {conf} {saved}; then",
+        f"    if mv -f {saved} {conf}; then"
+        f' echo "@@RESTORED {record["include"]} {backup}";',
+        "    else failed nginx-backup; fi",
+        f'  elif [ -f {saved} ]; then echo "@@KEPT {backup}"; fi',
+    ]
+
+
+def _nginx_other_sites_lines():
+    """NGP reste à 1 quand nginx n'a plus que ce que son paquet livre :
+    aucun fichier dans sites-enabled hormis le lien `default` du paquet,
+    aucun conf.d/*.conf, rien dans erplibre-call.d, et aucun fichier de
+    configuration du paquet modifié (`dpkg -V`, `pacman -Qii`), qu'une
+    purge emporterait. Chaque raison de garder nginx s'imprime, puis
+    `@@KEPT package nginx`."""
+    default = "/etc/nginx/sites-enabled/default"
+    places = (
+        '"$R"/etc/nginx/sites-enabled/* "$R"/etc/nginx/conf.d/*.conf'
+        f' "$R"{NGINX_INCLUDE_DIR}/*'
+    )
+    return [
+        f"  for f in {places}; do",
+        '    [ -e "$f" ] || [ -L "$f" ] || continue',
+        f'    if [ "$f" = "$R"{shlex.quote(default)} ]; then',
+        '      case "$(readlink "$f")" in',
+        "        /etc/nginx/sites-available/default|../sites-available/default)"
+        " continue ;;",
+        "      esac",
+        "    fi",
+        '    NGP=0; echo "@@NGINX_OTHER_SITE ${f#"$R"}"',
+        "  done",
+        '  case "$FAMILY" in',
+        "    debian) M=$(dpkg -V " + " ".join(_NGINX_PACKAGES) + " 2>/dev/null"
+        " | awk '$NF ~ /^\\/etc\\/nginx\\// { print $NF; exit }') ;;",
+        "    arch) M=$(pacman -Qii nginx 2>/dev/null"
+        ' | awk \'$1 == "MODIFIED" && $NF ~ /^\\/etc\\/nginx\\//'
+        " { print $NF; exit }') ;;",
+        "    *) M= ;;",
+        "  esac",
+        '  if [ -n "$M" ]; then NGP=0; echo "@@NGINX_MODIFIED $M"; fi',
+        '  if [ "$NGP" = 0 ] && pkg_installed nginx; then'
+        ' echo "@@KEPT package nginx"; fi',
+    ]
+
+
+def _nginx_finish_lines(record, remove_data):
+    """Après le retrait : purge du paquet quand l'outil l'a posé et que
+    rien d'autre n'y vit (NGP=1, `_nginx_other_sites_lines`), sans test ni
+    rechargement ; sinon, si un fichier a changé, « nginx -t » puis
+    rechargement de nginx s'il tourne. Un test en échec remet les fichiers
+    de l'outil (`_nginx_restore_lines`), ne recharge rien, imprime
+    `@@NGINX_TEST_FAILED <ligne>` et met NOK à 0 : le dossier du défi et la
+    lignée, que le site remis lit, restent. Puis les copies du certificat
+    fourni lues par nginx, gardées ou retirées selon `remove_data`."""
+    lines = ["NGP=0"]
+    if record["installed_by_tool"]:
+        lines += ['if [ "$OK" = 1 ]; then', "  NGP=1"]
+        lines += _nginx_other_sites_lines()
+        lines.append("fi")
+    lines += [
+        'if [ "$NGP" = 1 ]; then',
+        *_nginx_backup_lines(record),
+        "  if systemctl cat nginx >/dev/null 2>&1; then",
+        "    systemctl disable --now nginx >/dev/null 2>&1"
+        " || failed stop-nginx",
+        "  fi",
+    ]
+    for package in _NGINX_PACKAGES:
+        lines += [
+            f"  if pkg_installed {package}; then",
+            f"    if pkg_purge {package}; then"
+            f' echo "@@REMOVED package {package}";'
+            " else failed package-nginx; fi",
+            "  fi",
+        ]
+    lines += [
+        'elif [ "$NGX" = 1 ] && command -v nginx >/dev/null 2>&1; then',
+        "  if NT=$(nginx -t 2>&1); then",
+        *["  " + line for line in _nginx_backup_lines(record)],
+        "    if systemctl is-active --quiet nginx; then",
+        "      systemctl reload nginx >/dev/null 2>&1"
+        ' && echo "@@RELOADED nginx" || failed nginx-reload',
+        "    fi",
+        "  else",
+        "    E=$(printf '%s\\n' \"$NT\" | grep -m 1 -F '[emerg]')"
+        " || E=$(printf '%s\\n' \"$NT\" | tail -n 1)",
+        '    echo "@@NGINX_TEST_FAILED $E"',
+        *["  " + line for line in _nginx_restore_lines(record)],
+        "    NOK=0; failed nginx-test",
+        "  fi",
+    ]
+    if _nginx_backup_lines(record):
+        lines += ['elif [ "$NGX" = 1 ]; then', *_nginx_backup_lines(record)]
+    lines.append("fi")
+    # Un nginx déjà là retrouve ce qu'il était : install_nginx.sh l'a
+    # activé et démarré. Pas après un test en échec : le site de l'outil
+    # est revenu, la relance reprendra.
+    restore = []
+    if not record["was_active"]:
+        restore.append(
+            "  systemctl stop nginx >/dev/null 2>&1 || failed stop-nginx"
+        )
+    if record["was_disabled"]:
+        restore.append(
+            "  systemctl disable nginx >/dev/null 2>&1 || failed disable-nginx"
+        )
+    if restore:
+        lines += [
+            'if [ "$NGP" = 0 ] && [ "$NOK" = 1 ]'
+            " && systemctl cat nginx >/dev/null 2>&1; then",
+            *restore,
+            "fi",
+        ]
+    for path in record["tls_files"]:
+        host = _host(path)
+        if remove_data:
+            lines.append(
+                f"if [ -e {host} ]; then rm -f {host}"
+                f' && echo "@@REMOVED tls {path}" || failed tls-nginx; fi'
+            )
+        else:
+            lines.append(f'if [ -e {host} ]; then echo "@@KEPT {path}"; fi')
+    return lines
+
+
+def _lineage_lines(remove_data):
+    """La lignée de l'outil. Gardée : son fichier de renouvellement est mis
+    de côté (RENEWAL_HOLD), « certbot renew » l'ignore et une
+    réinstallation le remet. Avec `remove_data` et NOK à 1 : un fichier mis
+    de côté revient, puis « certbot delete » retire la lignée ; sans
+    certbot sur l'hôte, ses dossiers partent à la main. Un échec remet le
+    fichier de côté."""
+    live, renewal = _host(LINEAGE_DIR), _host(RENEWAL_FILE)
+    hold = _host(RENEWAL_HOLD)
+    if not remove_data:
+        return [
+            "# certificat gardé",
+            f"if [ -e {renewal} ]; then",
+            f'  if mv -f {renewal} {hold}; then echo "@@HELD {RENEWAL_FILE}";'
+            " else failed hold-renewal; fi",
+            "fi",
+            f'if [ -e {live} ]; then echo "@@KEPT {LINEAGE_DIR}"; fi',
+        ]
+    archive = _host(LINEAGE_DIR.replace("/live/", "/archive/"))
+    config = (
+        f'"$R"{shlex.quote(os.path.dirname(os.path.dirname(LINEAGE_DIR)))}'
+    )
+    return [
+        "# certificat retiré",
+        'if [ "$NOK" = 1 ]; then',
+        "  UH=0",
+        f"  if [ ! -e {renewal} ] && [ -e {hold} ]; then",
+        f"    mv -f {hold} {renewal} && UH=1",
+        "  fi",
+        f"  if [ -e {renewal} ] || [ -e {live} ]; then",
+        "    if command -v certbot >/dev/null 2>&1; then",
+        f"      certbot delete --cert-name {CERT_NAME} --non-interactive"
+        f' --config-dir {config} > "$D/certbot.out" 2>&1; CRC=$?',
+        "    else",
+        f"      rm -rf {live} {archive} {renewal}; CRC=$?",
+        "    fi",
+        '    if [ "$CRC" = 0 ]; then',
+        f'      rm -f {hold}; echo "@@REMOVED certificate {CERT_NAME}"',
+        "    else",
+        '      tail -n 1 "$D/certbot.out" 2>/dev/null >&2',
+        f'      [ "$UH" = 0 ] || mv -f {renewal} {hold}',
+        "      failed certbot-delete",
+        "    fi",
+        "  fi",
+        "fi",
+    ]
+
+
+def _dns_lines():
+    """Les identifiants DNS sous DNS_DIR partent, quoi qu'il arrive aux
+    autres étapes : ce sont des clés d'API."""
+    return [
+        "# identifiants DNS",
+        f'for f in "$R"{shlex.quote(DNS_DIR)}/*.ini; do',
+        '  [ -e "$f" ] || continue',
+        '  if rm -f "$f"; then echo "@@REMOVED dns ${f#"$R"}";'
+        " else failed dns; fi",
+        "done",
+        f"rmdir {_host(DNS_DIR)} 2>/dev/null",
+    ]
+
+
+def _certbot_package_lines(record, remove_data):
+    """Paquets que l'outil a posés : ses greffons DNS quand certbot ne
+    renouvelle aucune autre lignée, certbot en plus quand la lignée de
+    l'outil a quitté le disque (`remove_data`, « certbot delete » réussi) ;
+    gardés, ils se disent."""
+    lines = []
+    for package in record["plugins"]:
+        lines += [
+            f"if pkg_installed {package}; then",
+            '  if [ "$FOREIGN" = 1 ]; then'
+            f' echo "@@KEPT package {package}";',
+            f"  elif pkg_purge {package}; then"
+            f' echo "@@REMOVED package {package}";',
+            "  else failed package-certbot; fi",
+            "fi",
+        ]
+    if record["installed_by_tool"] and remove_data:
+        gone = " && ".join(
+            f"[ ! -e {_host(path)} ]"
+            for path in (LINEAGE_DIR, RENEWAL_FILE, RENEWAL_HOLD)
+        )
+        lines += [
+            "if pkg_installed certbot; then",
+            f'  if [ "$FOREIGN" = 0 ] && {gone}; then',
+            "    if pkg_purge certbot; then"
+            ' echo "@@REMOVED package certbot";',
+            "    else failed package-certbot; fi",
+            '  else echo "@@KEPT package certbot"; fi',
+            "fi",
+        ]
+    elif record["installed_by_tool"]:
+        lines.append(
+            'if pkg_installed certbot; then echo "@@KEPT package certbot"; fi'
+        )
+    return lines
+
+
+def _production_uninstall_lines(prod, remove_data):
+    """Lignes `sh` des fiches de production, après les services : minuteur
+    ajouté, site nginx, dossier du défi ACME, lignée, identifiants DNS,
+    paquets. Le crochet part avant les services (`_hook_lines`)."""
+    lines = []
+    certbot, nginx = prod["certbot"], prod["nginx"]
+    if certbot:
+        lines += _foreign_lineage_lines()
+        if certbot["timer"]:
+            lines += _timer_lines(certbot["timer"])
+    if nginx:
+        lines += _nginx_remove_lines(nginx)
+        lines += _nginx_finish_lines(nginx, remove_data)
+    else:
+        lines.append("NOK=1")
+    if nginx or certbot:
+        acme = _host(ACME_ROOT)
+        lines += [
+            f'if [ "$NOK" = 1 ] && [ -e {acme} ]; then',
+            f'  if rm -rf {acme}; then echo "@@REMOVED acme {ACME_ROOT}";'
+            " else failed acme; fi",
+            "fi",
+        ]
+    if certbot:
+        lines += _lineage_lines(remove_data)
+        lines += _dns_lines()
+        lines += _certbot_package_lines(certbot, remove_data)
+    return lines
+
+
 def uninstall_script(state, remove_data, stamp, root=""):
     """Script `sh` de désinstallation, lancé en root sur l'hôte.
 
-    Sans état (`state` None) : `@@PENDING <service>` pour chaque fiche
-    d'une installation interrompue, puis `@@NOTHING` ; rien ne change.
+    Sans état (`state` None) : `@@PENDING <nom>` pour chaque fiche d'une
+    installation interrompue (PENDING_NAMES), puis `@@NOTHING` ; rien ne
+    change.
 
     Avec un état, dans l'ordre : ce qu'une désinstallation coupée a laissé
     de côté revient ; les règles consignées partent du pare-feu
     (`firewall_script` « delete », ses lignes `@@FIREWALL_*` relayées) ;
-    chaque service consigné est traité par `_service_uninstall_lines` ;
+    le crochet de déploiement de certbot part (`_hook_lines`) ; chaque
+    service consigné est traité par `_service_uninstall_lines` ; les fiches
+    de production par `_production_uninstall_lines` (minuteur ajouté, site
+    nginx et ligne include, dossier du défi ACME, lignée gardée ou retirée,
+    identifiants DNS, paquets posés par l'outil) ;
     puis, SEULEMENT si aucune étape n'a échoué, `/etc/erplibre-call` est
     retiré, sauf `tls/` (gardé sans `remove_data`) et les fiches des
     services que l'état ne consigne pas (`@@PENDING_LEFT <service>`), l'état
@@ -3027,8 +5571,10 @@ def uninstall_script(state, remove_data, stamp, root=""):
     La base des comptes de ntfy n'est retirée, avec `remove_data`, que si
     l'outil a posé ntfy : celle d'un ntfy adopté porte les comptes et
     jetons d'avant lui ; seul le compte que l'installateur y a ajouté
-    (`admin_added`) en part (`@@REMOVED account <nom>`). Refusal `call_infra_state_version` ou
-    `call_infra_state_invalid` pour un état qu'on ne peut pas suivre.
+    (`admin_added`) en part (`@@REMOVED account <nom>`). De même, la lignée
+    de Let's Encrypt n'est retirée qu'avec `remove_data` ; gardée, elle est
+    mise de côté (`@@HELD <fichier>`). Refusal `call_infra_state_version`
+    ou `call_infra_state_invalid` pour un état qu'on ne peut pas suivre.
     `root` préfixe chaque chemin de l'hôte (tests).
     """
     if not _STAMP.match(stamp or ""):
@@ -3044,7 +5590,7 @@ def uninstall_script(state, remove_data, stamp, root=""):
         return "\n".join(
             head
             + [
-                "for s in " + " ".join(SERVICES) + "; do",
+                "for s in " + " ".join(PENDING_NAMES) + "; do",
                 '  if [ -f "$PENDING/$s.json" ]; then echo "@@PENDING $s"; fi',
                 "done",
                 'echo "@@NOTHING"',
@@ -3058,6 +5604,7 @@ def uninstall_script(state, remove_data, stamp, root=""):
             expected=STATE_VERSION,
         )
     records = _uninstall_records(state)
+    prod = _production_records(state)
     record = state.get("firewall")
     kind = record.get("kind") if isinstance(record, dict) else None
     rules = rules_from_state(state)
@@ -3089,10 +5636,14 @@ def uninstall_script(state, remove_data, stamp, root=""):
             "grep -v '^@@END$' \"$D/firewall.out\"",
             '[ "$FRC" = 0 ] || failed firewall',
         ]
+    if prod["hook"] or prod["certbot"]:
+        lines += _hook_lines()
     for svc, svc_record in records:
         lines += _service_uninstall_lines(svc, svc_record, remove_data, stamp)
+    lines += _production_uninstall_lines(prod, remove_data)
     recorded = [svc for svc, _ in records]
-    others = [svc for svc in SERVICES if svc not in recorded]
+    recorded += [name for name in ("nginx", "certbot") if prod[name]]
+    others = [name for name in PENDING_NAMES if name not in recorded]
     tls = '"$CALL/tls"'
     # Un service gardé (KEPT) est encore configuré par l'outil : l'état,
     # ses fiches et `tls/`, que sa configuration nomme, restent.
