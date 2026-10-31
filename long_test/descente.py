@@ -1546,7 +1546,7 @@ def _sonder(famille, liste, emprunte, joindre, journal):
     return echecs
 
 
-def detruire(famille, journal=None, dry_run=False, jump="", choisi=""):
+def detruire(famille, journal=None, dry_run=False, jump="", choisi="", avant=None):
     """Défait ce que le DERNIER rapport dit avoir créé, du plus profond.
 
     Rien d'autre : chaque machine visée est nommée par le rapport, avec
@@ -1576,6 +1576,12 @@ def detruire(famille, journal=None, dry_run=False, jump="", choisi=""):
     En essai à blanc, rien n'est arrêté ni détruit : chaque machine imbriquée
     est seulement lue chez son parent (_sonder), chaque racine en local, et le
     code dit si le défaire les atteindrait toutes.
+
+    `avant(a_blanc)` : ce que l'appelant défait hors des VM (bases,
+    processus), sous les mêmes garde-fous. Il n'est appelé ni quand une
+    descente tourne ni sans rapport ; avec `dry_run`, il l'est à blanc
+    (`a_blanc` vrai) après la liste des VM ; sinon après la confirmation,
+    avant la première VM, et jamais sur un refus.
 
     Rend 0 quand rien ne reste debout, 1 quand une descente tourne, quand la
     confirmation est refusée, ou quand une racine ou un étage reste debout ;
@@ -1661,6 +1667,8 @@ def detruire(famille, journal=None, dry_run=False, jump="", choisi=""):
         for nom, uuid, cree in racines:
             etat_racine(journal, nom, uuid, cree and not emprunte)
         hors_atteinte += len(etrangeres)
+        if avant is not None:
+            avant(True)
         dire("\n  --dry-run : rien ne sera détruit.", journal)
         if hors_atteinte:
             dire(f"  ⚠ {hors_atteinte} machine(s) hors d'atteinte du défaire.", journal)
@@ -1683,6 +1691,8 @@ def detruire(famille, journal=None, dry_run=False, jump="", choisi=""):
     if reponse != "OUI":
         dire("  annulé.", journal)
         return 1
+    if avant is not None:
+        avant(False)
     faits, detruits, echecs = 0, [], []
     for niveau, parent_alias, identite, nom in liste:
         if emprunte and parent_alias == emprunte.get("alias"):

@@ -17,14 +17,15 @@ import ast
 import base64
 import copy
 import dataclasses
-import hashlib
 import datetime
+import hashlib
 import http.server
 import json
 import os
 import re
 import shlex
 import shutil
+import sqlite3
 import ssl
 import stat
 import subprocess
@@ -35,6 +36,7 @@ import unittest
 
 from script.todo import call_infra as ci
 from script.todo import ntfy_mobile as nm
+from script.todo import odoo_link as ol
 from script.todo import turn_client as tc
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -909,14 +911,14 @@ class TestCoturnConfig(unittest.TestCase):
             with open(conf) as handle:
                 return handle.read()
 
-    def env(self, ans, cert):
+    def env(self, ans, cert, auth="fixed"):
         # coturn_config décrit un plan de développement : les plages
         # privées y restent permises, l'installateur reçoit
         # TURN_ALLOW_PRIVATE=1.
         return (
             "TURN_REALM=%s\nTURN_PORT=%d\nTURN_TLS_PORT=%d\nTURN_MIN_PORT=%d\n"
             "TURN_MAX_PORT=%d\nTURN_CERT_FILE=%s\nTURN_KEY_FILE=%s\n"
-            "TURN_EXTERNAL_IP=%s\nTURN_ALLOW_PRIVATE=1\n"
+            "TURN_EXTERNAL_IP=%s\nTURN_ALLOW_PRIVATE=1\nTURN_AUTH=%s\n"
             % (
                 ans.public_name,
                 ans.turn_port,
@@ -926,6 +928,7 @@ class TestCoturnConfig(unittest.TestCase):
                 "/x.crt" if cert else "",
                 "/x.key" if cert else "",
                 ans.external_ip or "",
+                auth,
             )
         )
 
@@ -940,6 +943,27 @@ class TestCoturnConfig(unittest.TestCase):
         self.assertEqual(
             ci.coturn_config(ans), self.installer_config(self.env(ans, True))
         )
+
+    def test_parity_in_both_modes(self):
+        """Le mode de l'état choisit la ligne d'identification, des deux
+        côtés : use-auth-secret en mode secret, lt-cred-mech sinon."""
+        for ans, cert in ((answers(), False), (supplied(), True)):
+            for mode, auth in (
+                (None, "fixed"),
+                ("fixed", "fixed"),
+                ("secret", "secret"),
+            ):
+                with self.subTest(tls=ans.tls, mode=mode):
+                    text = ci.coturn_config(ans, mode)
+                    self.assertEqual(
+                        text,
+                        self.installer_config(self.env(ans, cert, auth)),
+                    )
+                    lines = text.splitlines()
+                    self.assertEqual(
+                        "use-auth-secret" in lines, mode == "secret"
+                    )
+                    self.assertEqual("lt-cred-mech" in lines, mode != "secret")
 
 
 class TestNtfyConfig(unittest.TestCase):
@@ -4160,7 +4184,7 @@ class TestProduction(unittest.TestCase):
         env = (
             "TURN_REALM=%s\nTURN_PORT=%d\nTURN_TLS_PORT=%d\nTURN_MIN_PORT=%d\n"
             "TURN_MAX_PORT=%d\nTURN_CERT_FILE=/x.crt\nTURN_KEY_FILE=/x.key\n"
-            "TURN_EXTERNAL_IP=%s\nTURN_ALLOW_PRIVATE=\n"
+            "TURN_EXTERNAL_IP=%s\nTURN_ALLOW_PRIVATE=\nTURN_AUTH=fixed\n"
             % (
                 ans.public_name,
                 ans.turn_port,
@@ -4194,6 +4218,7 @@ class TestProduction(unittest.TestCase):
             "TURN_REALM=%s\nTURN_PORT=%d\nTURN_TLS_PORT=%d\nTURN_MIN_PORT=%d\n"
             "TURN_MAX_PORT=%d\nTURN_CERT_FILE=/x.crt\nTURN_KEY_FILE=/x.key\n"
             "TURN_EXTERNAL_IP=\nTURN_ALLOW_PRIVATE=\nTURN_ALT_TLS_PORT=443\n"
+            "TURN_AUTH=fixed\n"
             % (ans.public_name, ans.turn_port, ans.turns_port, lo, hi)
         ) + installer_ranges_block()
         self.assertEqual(
@@ -7309,8 +7334,2380 @@ class TestProductionUninstall(UninstallSandbox):
             ci.uninstall_script(state, False, STAMP)
 
 
+STUB_ODOO_SQLITE = r"""#!%(python)s
+import os
+import sqlite3
+import sys
+
+args = sys.argv[1:]
+with open(os.environ["STUB_LOG"], "a") as log:
+    log.write("sqlite3 " + " ".join(args) + "\n")
+readonly = "-readonly" in args
+rest, i = [], 0
+while i < len(args):
+    if args[i] == "-init":
+        i += 2
+        continue
+    if args[i].startswith("-"):
+        i += 1
+        continue
+    rest.append(args[i])
+    i += 1
+base = rest[0]
+if readonly:
+    if not os.path.exists(base):
+        sys.exit("unable to open database file")
+    con = sqlite3.connect("file:%%s?mode=ro" %% base, uri=True)
+    for row in con.execute(rest[1]):
+        print("|".join(str(c) for c in row))
+    sys.exit(0)
+sql = "\n".join(
+    line for line in sys.stdin.read().splitlines() if not line.startswith(".")
+)
+fail = os.environ.get("SQLITE_FAIL_ON")
+if fail and fail in sql:
+    sys.exit("stub: refused")
+con = sqlite3.connect(base, isolation_level=None)
+try:
+    con.executescript(sql)
+except sqlite3.Error as error:
+    sys.exit(str(error))
+"""
+STUB_ODOO_RUNUSER = (
+    '#!/bin/sh\necho "runuser $*" >> "$STUB_LOG"\n'
+    'while [ "$1" != "--" ]; do shift; done\nshift\nexec "$@"\n'
+)
+STUB_ODOO_SYSTEMCTL = r"""#!/bin/sh
+echo "systemctl $*" >> "$STUB_LOG"
+case "$1" in
+  show) echo "${UNIT_USER:-turnserver}" ;;
+  is-active) eval "v=\${ACTIVE_$2:-active}"; echo "$v"; [ "$v" = active ] ;;
+  restart) eval "exit \${RC_RESTART_$2:-0}" ;;
+esac
+"""
+STUB_ODOO_BASH = r"""#!/bin/sh
+name=$(basename "$1" .sh)
+echo "bash $*" >> "$STUB_LOG"
+env | grep -E '^TURN_' | sort > "$LOG/$name.env"
+if [ -n "${TURN_CERT_FILE:-}" ]; then cat "$TURN_CERT_FILE" > "$LOG/$name.cert"; fi
+echo "@@ACTIVE ${name#install_} active"
+exit "${RC_INSTALLER:-0}"
+"""
+# Commandes relayées vers la vraie : leur argv est noté, pour prouver qu'aucun
+# secret n'y passe.
+RELAYED_COMMANDS = (
+    "base64",
+    "sha256sum",
+    "cut",
+    "cmp",
+    "mv",
+    "cp",
+    "chmod",
+    "gzip",
+    "mkdir",
+    "rm",
+    "cat",
+    "mktemp",
+    "env",
+    "grep",
+    "sort",
+)
+COTURN_SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS turnusers_lt ( realm varchar(127) default '',"
+    " name varchar(512), hmackey char(128), PRIMARY KEY (realm,name));"
+    "CREATE TABLE IF NOT EXISTS turn_secret (realm varchar(127) default '',"
+    " value varchar(127), primary key (realm,value));"
+)
+REALM = "turn.exemple.test"
+# Valeurs inventées, de la forme de `secrets.token_urlsafe(32)`.
+SECRET_A = "InventeSecretA_0123456789abcdefghijklmnopq"
+SECRET_B = "InventeSecretB_0123456789abcdefghijklmnopq"
+SECRET_C = "InventeSecretC_0123456789abcdefghijklmnopq"
+CHECK_SECRET = "InventeControle_0123456789abcdefghijklmno"
+PASSWORD_1 = "InventeMotDePasse1_0123456789abcdefghijkl"
+PASSWORD_2 = "InventeMotDePasse2_0123456789abcdefghijkl"
+URL_A, DB_A = "https://erp-a.exemple.test", "base_a"
+URL_B, DB_B = "https://erp-b.exemple.test", "base_b"
+NTFY_YML = (
+    ci.MARKER + '\nbase-url: "http://turn.exemple.test:8080"\n'
+    'visitor-request-limit-exempt-hosts: "203.0.113.50"\n'
+)
+
+
+def sha(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+KEY_A, KEY_B = ol.odoo_key(URL_A, DB_A), ol.odoo_key(URL_B, DB_B)
+USER_A = ol.owned_username(URL_A, DB_A)
+
+
+def secret_entry(value, retired=(), exempt=None):
+    return {
+        "method": "webapi",
+        "module": True,
+        "credential": {"kind": "secret", "value_sha256": sha(value)},
+        "retired": list(retired),
+        "rows": False,
+        "exempt": exempt,
+        "added_at": "2026-10-30T10:00:00+00:00",
+    }
+
+
+def secret_state(ans=None, odoos=None):
+    """L'état d'un coturn déjà passé en mode secret."""
+    state = installed_state(ans)
+    state["turn_mode"] = "secret"
+    state["check_secret_sha256"] = sha(CHECK_SECRET)
+    state["odoos"] = dict(odoos or {})
+    return state
+
+
+class OdooSandbox(unittest.TestCase):
+    """Les scripts des serveurs Odoo joués dans une racine temporaire, avec
+    une vraie base SQLite au schéma de coturn."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = os.path.join(self.tmp.name, "root")
+        self.log = os.path.join(self.tmp.name, "log")
+        self.stubs = os.path.join(self.tmp.name, "stubs")
+        self.scratch = os.path.join(self.tmp.name, "scratch")
+        for path in (self.root, self.log, self.scratch):
+            os.makedirs(path)
+        write(
+            os.path.join(self.stubs, "sqlite3"),
+            STUB_ODOO_SQLITE % {"python": sys.executable},
+        )
+        write(os.path.join(self.stubs, "runuser"), STUB_ODOO_RUNUSER)
+        write(os.path.join(self.stubs, "systemctl"), STUB_ODOO_SYSTEMCTL)
+        write(os.path.join(self.stubs, "bash"), STUB_ODOO_BASH)
+        for name in ("chown", "useradd"):
+            write(
+                os.path.join(self.stubs, name),
+                '#!/bin/sh\necho "%s $*" >> "$STUB_LOG"\n' % name,
+            )
+        write(os.path.join(self.stubs, "id"), "#!/bin/sh\nexit 0\n")
+        for name in RELAYED_COMMANDS:
+            real = shutil.which(name)
+            write(
+                os.path.join(self.stubs, name),
+                '#!/bin/sh\necho "%s $*" >> "$STUB_LOG"\nexec %s "$@"\n'
+                % (name, real),
+            )
+        os.makedirs(os.path.dirname(self.db), exist_ok=True)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def path(self, host_path):
+        return self.root + host_path
+
+    @property
+    def db(self):
+        return self.path(ci.COTURN_DB)
+
+    def seed(self, secrets=(), users=(), check_user=True):
+        con = sqlite3.connect(self.db)
+        con.executescript(COTURN_SCHEMA)
+        if check_user:
+            con.execute(
+                "insert into turnusers_lt values (?, ?, ?)",
+                (REALM, ci.CHECK_USER, "c" * 32),
+            )
+        for value in secrets:
+            con.execute(
+                "insert into turn_secret values (?, ?)", (REALM, value)
+            )
+        for name, key in users:
+            con.execute(
+                "insert into turnusers_lt values (?, ?, ?)", (REALM, name, key)
+            )
+        con.commit()
+        con.close()
+
+    def put(self, host_path, text):
+        full = self.path(host_path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w") as handle:
+            handle.write(text)
+
+    def put_state(self, state):
+        self.put(ci.STATE_PATH, json.dumps(state))
+
+    def run_script(self, script, **env):
+        full = dict(
+            os.environ,
+            PATH=self.stubs + ":" + os.environ["PATH"],
+            LOG=self.log,
+            STUB_LOG=os.path.join(self.log, "argv"),
+            TMPDIR=self.scratch,
+            SEEN="",
+        )
+        full.update(env)
+        return subprocess.run(
+            ["sh", "-c", script],
+            capture_output=True,
+            text=True,
+            env=full,
+            timeout=60,
+            start_new_session=True,
+        )
+
+    def argv(self):
+        path = os.path.join(self.log, "argv")
+        if not os.path.exists(path):
+            return []
+        with open(path) as handle:
+            return handle.read().splitlines()
+
+    def secrets(self):
+        con = sqlite3.connect(self.db)
+        try:
+            return {v for (v,) in con.execute("select value from turn_secret")}
+        finally:
+            con.close()
+
+    def users(self):
+        con = sqlite3.connect(self.db)
+        try:
+            return dict(con.execute("select name, hmackey from turnusers_lt"))
+        finally:
+            con.close()
+
+    def state_on_host(self):
+        with open(self.path(ci.STATE_PATH)) as handle:
+            return json.load(handle)
+
+    def installer_env(self):
+        with open(os.path.join(self.log, "install_coturn.env")) as handle:
+            return dict(
+                line.split("=", 1)
+                for line in handle.read().split("\n")
+                if line
+            )
+
+    def installer_ran(self):
+        return any(a.startswith("bash ") for a in self.argv())
+
+
+class TestTurnMode(unittest.TestCase):
+    def test_first_odoo_sets_the_mode(self):
+        lot1 = installed_state()
+        self.assertEqual(ci.turn_mode_for(lot1, True), "secret")
+        self.assertEqual(ci.turn_mode_for(lot1, False), "fixed")
+
+    def test_the_other_kind_is_refused_with_mode_and_odoos(self):
+        state = secret_state(odoos={KEY_A: secret_entry(SECRET_A)})
+        with self.assertRaises(ci.Refusal) as caught:
+            ci.turn_mode_for(state, False)
+        self.assertEqual(caught.exception.key, "call_infra_turn_mode_mismatch")
+        self.assertEqual(caught.exception.values["mode"], "secret")
+        self.assertIn(KEY_A, caught.exception.values["odoos"])
+        self.assertEqual(ci.turn_mode_for(state, True), "secret")
+
+    def test_an_empty_registry_accepts_either_mode(self):
+        """Le dernier Odoo retiré laisse le mode tel quel ; le suivant peut
+        repartir dans l'autre."""
+        state = secret_state(odoos={})
+        self.assertEqual(ci.turn_mode_for(state, False), "fixed")
+        fixed = installed_state()
+        fixed["turn_mode"] = "fixed"
+        self.assertEqual(ci.turn_mode_for(fixed, True), "secret")
+
+    def test_ttl_hours(self):
+        for raw, hours in (
+            (None, 24),
+            (False, 24),
+            ("", 24),
+            ("x", 24),
+            ("48", 48),
+            (0, 1),
+            ("-3", 1),
+            (12, 12),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(ci.odoo_ttl_hours(raw), hours)
+
+
+class TestIceUrls(unittest.TestCase):
+    def test_with_tls_four_urls_turns_on_the_tls_port(self):
+        state = installed_state(supplied())
+        self.assertEqual(
+            ci.ice_urls(state),
+            [
+                "stun:turn.exemple.test:3478",
+                "turn:turn.exemple.test:3478?transport=udp",
+                "turn:turn.exemple.test:3478?transport=tcp",
+                "turns:turn.exemple.test:5349?transport=tcp",
+            ],
+        )
+
+    def test_without_tls_three_urls(self):
+        urls = ci.ice_urls(installed_state(answers(turn_port=3479)))
+        self.assertEqual(len(urls), 3)
+        self.assertFalse([u for u in urls if u.startswith("turns:")])
+        self.assertIn("turn:turn.exemple.test:3479?transport=tcp", urls)
+
+    def test_ipv6_name_is_bracketed(self):
+        urls = ci.ice_urls(
+            installed_state(answers(public_name="2001:db8::10"))
+        )
+        self.assertEqual(urls[0], "stun:[2001:db8::10]:3478")
+
+    def test_production_turn_name_and_443(self):
+        state = installed_state(supplied())
+        settings = state["services"]["coturn"]["settings"]
+        state["mode"] = "production"
+        settings.update(
+            public_name="exemple.test",
+            turn_name="turn.exemple.test",
+            turns_443=True,
+        )
+        urls = ci.ice_urls(state)
+        self.assertEqual(urls[0], "stun:turn.exemple.test:3478")
+        self.assertEqual(urls[-1], "turns:turn.exemple.test:443?transport=tcp")
+
+    def test_no_coturn_in_the_state(self):
+        state = installed_state(answers(services=frozenset({"ntfy"})))
+        with self.assertRaises(ValueError):
+            ci.ice_urls(state)
+
+
+class TestOdooCredentials(OdooSandbox):
+    """Le côté coturn d'un serveur Odoo branché : son secret ou son compte
+    fixe dans la base de coturn, le registre `odoos` de l'état."""
+
+    def add(
+        self,
+        state,
+        key=KEY_A,
+        kind="secret",
+        value=SECRET_A,
+        user=None,
+        exempt=None,
+        **kw,
+    ):
+        kw.setdefault("check_secret", CHECK_SECRET)
+        return ci.odoo_add_script(
+            state, key, kind, value, user, exempt, NOW, root=self.root, **kw
+        )
+
+    def test_first_module_odoo_switches_a_lot1_coturn_to_secret(self):
+        state = installed_state()
+        self.seed()
+        self.put_state(state)
+        done = self.run_script(self.add(state))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.installer_env()["TURN_AUTH"], "secret")
+        self.assertEqual(self.secrets(), {CHECK_SECRET, SECRET_A})
+        host = self.state_on_host()
+        self.assertEqual(host["turn_mode"], "secret")
+        self.assertEqual(host["check_secret_sha256"], sha(CHECK_SECRET))
+        # Le registre n'est écrit qu'une fois Odoo écrit (`odoo_added_state`).
+        self.assertEqual(host.get("odoos", {}), {})
+        lines = done.stdout.splitlines()
+        self.assertIn("@@TURN_MODE secret", lines)
+        self.assertEqual(lines[-1], "@@ODOO_ADDED yes")
+        self.assertEqual(
+            ci.odoo_result(done.stdout),
+            {"ok": True, "failed": None, "turn_mode": "secret"},
+        )
+
+    def test_the_switch_keeps_the_supplied_certificate(self):
+        """Rejouer l'installateur sans certificat retirerait TLS : il
+        reçoit une copie de celui en place."""
+        state = installed_state(supplied())
+        self.seed()
+        self.put(ci.COTURN_TLS_DIR + "/turn.crt", TURN_CERT)
+        self.put(ci.COTURN_TLS_DIR + "/turn.key", TURN_KEY)
+        done = self.run_script(self.add(state))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        env = self.installer_env()
+        self.assertEqual(env["TURN_AUTH"], "secret")
+        self.assertIn("TURN_KEY_FILE", env)
+        with open(os.path.join(self.log, "install_coturn.cert")) as handle:
+            self.assertEqual(handle.read(), TURN_CERT)
+        self.assertNotIn("PRIVATE KEY", self.add(state))
+
+    def test_the_switch_refuses_without_the_certificate_copies(self):
+        state = installed_state(supplied())
+        self.seed()
+        done = self.run_script(self.add(state))
+        self.assertNotEqual(done.returncode, 0)
+        self.assertFalse(self.installer_ran())
+        self.assertEqual(self.secrets(), set())
+        self.assertEqual(ci.odoo_result(done.stdout)["ok"], False)
+
+    def test_the_switch_with_letsencrypt_uses_the_lineage(self):
+        state = installed_state(supplied())
+        state["services"]["coturn"]["settings"]["tls"] = "letsencrypt"
+        self.seed()
+        self.put(ci.LINEAGE_DIR + "/fullchain.pem", TURN_CERT)
+        self.put(ci.LINEAGE_DIR + "/privkey.pem", TURN_KEY)
+        done = self.run_script(self.add(state))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        env = self.installer_env()
+        self.assertTrue(env["TURN_CERT_FILE"].endswith("/fullchain.pem"))
+        self.assertEqual(env["TURN_AUTH"], "secret")
+
+    def test_a_failed_switch_writes_nothing(self):
+        state = installed_state()
+        self.seed()
+        self.put_state(state)
+        done = self.run_script(self.add(state), RC_INSTALLER="1")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("@@FAILED switch", done.stdout)
+        self.assertEqual(self.secrets(), set())
+        self.assertEqual(self.state_on_host(), state)
+
+    def test_second_module_odoo_no_restart(self):
+        state = secret_state(odoos={KEY_A: secret_entry(SECRET_A)})
+        self.seed(secrets=(CHECK_SECRET, SECRET_A), check_user=False)
+        script = self.add(state, key=KEY_B, value=SECRET_B)
+        self.assertNotIn("install_coturn", script)
+        self.assertNotIn("restart", script)
+        done = self.run_script(script)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertFalse(self.installer_ran())
+        self.assertEqual(self.secrets(), {CHECK_SECRET, SECRET_A, SECRET_B})
+        self.assertIn("@@TURN_MODE secret", done.stdout.splitlines())
+        # Ni bascule ni purge : l'état reste celui de l'hôte.
+        self.assertFalse(os.path.exists(self.path(ci.STATE_PATH)))
+
+    def test_module_less_odoo_on_a_secret_coturn_is_refused(self):
+        state = secret_state(odoos={KEY_A: secret_entry(SECRET_A)})
+        with self.assertRaises(ci.Refusal) as caught:
+            self.add(
+                state,
+                key=KEY_B,
+                kind="user",
+                value=PASSWORD_1,
+                user=ol.owned_username(URL_B, DB_B),
+            )
+        self.assertEqual(caught.exception.key, "call_infra_turn_mode_mismatch")
+
+    def test_secret_back_to_fixed_when_no_odoo_is_left(self):
+        state = secret_state(odoos={})
+        self.seed(secrets=(CHECK_SECRET, SECRET_C), check_user=False)
+        done = self.run_script(
+            self.add(state, kind="user", value=PASSWORD_1, user=USER_A)
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.installer_env()["TURN_AUTH"], "fixed")
+        # Le secret de contrôle part, un secret inconnu de l'état reste.
+        self.assertEqual(self.secrets(), {SECRET_C})
+        host = self.state_on_host()
+        self.assertEqual(host["turn_mode"], "fixed")
+        self.assertNotIn("check_secret_sha256", host)
+        expected = tc.long_term_key(USER_A, REALM, PASSWORD_1).hex()
+        self.assertEqual(self.users()[USER_A], expected)
+        self.assertIn("@@TURN_MODE fixed", done.stdout.splitlines())
+
+    def test_rotation_keeps_the_old_digest_one_lifetime(self):
+        state = secret_state(odoos={KEY_A: secret_entry(SECRET_A)})
+        new = ci.odoo_added_state(
+            state, KEY_A, "secret", SECRET_B, None, None, NOW, ttl_hours=6
+        )
+        entry = new["odoos"][KEY_A]
+        self.assertEqual(
+            entry["credential"],
+            {"kind": "secret", "value_sha256": sha(SECRET_B)},
+        )
+        expires = (NOW + datetime.timedelta(hours=6)).isoformat(
+            timespec="seconds"
+        )
+        self.assertEqual(
+            entry["retired"],
+            [{"value_sha256": sha(SECRET_A), "expires_at": expires}],
+        )
+        self.assertNotIn(SECRET_B, json.dumps(new))
+        # La rotation garde les deux secrets dans la base.
+        self.seed(secrets=(CHECK_SECRET, SECRET_A), check_user=False)
+        done = self.run_script(self.add(state, value=SECRET_B))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.secrets(), {CHECK_SECRET, SECRET_A, SECRET_B})
+
+    def test_first_add_entry(self):
+        new = ci.odoo_added_state(
+            installed_state(),
+            KEY_A,
+            "secret",
+            SECRET_A,
+            None,
+            None,
+            NOW,
+            check_secret=CHECK_SECRET,
+            method="shell",
+        )
+        self.assertEqual(new["turn_mode"], "secret")
+        self.assertEqual(new["check_secret_sha256"], sha(CHECK_SECRET))
+        entry = new["odoos"][KEY_A]
+        self.assertEqual(entry["method"], "shell")
+        self.assertTrue(entry["module"])
+        self.assertFalse(entry["rows"])
+        self.assertEqual(entry["retired"], [])
+        self.assertIsNone(entry["exempt"])
+        self.assertEqual(entry["added_at"], NOW.isoformat(timespec="seconds"))
+        fixed = ci.odoo_added_state(
+            installed_state(), KEY_A, "user", PASSWORD_1, USER_A, None, NOW
+        )
+        self.assertEqual(fixed["turn_mode"], "fixed")
+        self.assertEqual(
+            fixed["odoos"][KEY_A]["credential"],
+            {"kind": "user", "user": USER_A},
+        )
+        self.assertTrue(fixed["odoos"][KEY_A]["rows"])
+        self.assertNotIn(PASSWORD_1, json.dumps(fixed))
+
+    def expired_state(self):
+        past = (NOW - datetime.timedelta(minutes=1)).isoformat()
+        future = (NOW + datetime.timedelta(hours=1)).isoformat()
+        return secret_state(
+            odoos={
+                KEY_A: secret_entry(
+                    SECRET_A,
+                    retired=[
+                        {"value_sha256": sha(SECRET_B), "expires_at": past},
+                        {"value_sha256": sha(SECRET_C), "expires_at": future},
+                    ],
+                )
+            }
+        )
+
+    def test_an_expired_retired_secret_is_deleted_by_a_later_add(self):
+        state = self.expired_state()
+        self.seed(
+            secrets=(CHECK_SECRET, SECRET_A, SECRET_B, SECRET_C),
+            check_user=False,
+        )
+        other = "InventeSecretD_0123456789abcdefghijklmnopq"
+        done = self.run_script(self.add(state, key=KEY_B, value=other))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(
+            self.secrets(), {CHECK_SECRET, SECRET_A, SECRET_C, other}
+        )
+        retired = self.state_on_host()["odoos"][KEY_A]["retired"]
+        self.assertEqual([r["value_sha256"] for r in retired], [sha(SECRET_C)])
+
+    def test_an_expired_retired_secret_is_deleted_by_a_later_remove(self):
+        state = self.expired_state()
+        state["odoos"][KEY_B] = secret_entry(SECRET_C)
+        self.seed(
+            secrets=(CHECK_SECRET, SECRET_A, SECRET_B, SECRET_C),
+            check_user=False,
+        )
+        done = self.run_script(
+            ci.odoo_remove_script(state, KEY_B, now=NOW, root=self.root)
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        # SECRET_C est le secret de B, et un ancien de A encore valide.
+        self.assertEqual(self.secrets(), {CHECK_SECRET, SECRET_A})
+        host = self.state_on_host()
+        self.assertEqual(list(host["odoos"]), [KEY_A])
+
+    def test_remove_deletes_only_its_own_secret(self):
+        """Deux Odoo sur un coturn, un retiré : l'autre garde son secret,
+        donc ses allocations."""
+        future = (NOW + datetime.timedelta(hours=1)).isoformat()
+        state = secret_state(
+            odoos={
+                KEY_A: secret_entry(
+                    SECRET_A,
+                    retired=[
+                        {"value_sha256": sha(SECRET_C), "expires_at": future}
+                    ],
+                ),
+                KEY_B: secret_entry(SECRET_B),
+            }
+        )
+        self.seed(
+            secrets=(CHECK_SECRET, SECRET_A, SECRET_B, SECRET_C),
+            check_user=False,
+        )
+        done = self.run_script(
+            ci.odoo_remove_script(state, KEY_A, now=NOW, root=self.root)
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        # Le retrait ne laisse aucun délai de grâce : l'ancien secret part.
+        self.assertEqual(self.secrets(), {CHECK_SECRET, SECRET_B})
+        host = self.state_on_host()
+        self.assertEqual(list(host["odoos"]), [KEY_B])
+        self.assertEqual(host["turn_mode"], "secret")
+        self.assertEqual(done.stdout.splitlines()[-1], "@@ODOO_REMOVED yes")
+
+    def test_the_last_odoo_removed_leaves_the_mode(self):
+        state = secret_state(odoos={KEY_A: secret_entry(SECRET_A)})
+        self.seed(secrets=(CHECK_SECRET, SECRET_A), check_user=False)
+        done = self.run_script(
+            ci.odoo_remove_script(state, KEY_A, now=NOW, root=self.root)
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        host = self.state_on_host()
+        self.assertEqual(host["odoos"], {})
+        self.assertEqual(host["turn_mode"], "secret")
+        self.assertEqual(self.secrets(), {CHECK_SECRET})
+        self.assertFalse(self.installer_ran())
+
+    def test_remove_a_fixed_user(self):
+        state = installed_state()
+        state["turn_mode"] = "fixed"
+        state["odoos"] = {
+            KEY_A: {
+                "method": "webapi",
+                "module": False,
+                "credential": {"kind": "user", "user": USER_A},
+                "retired": [],
+                "rows": True,
+                "exempt": None,
+                "added_at": "2026-10-30T10:00:00+00:00",
+            }
+        }
+        self.seed(users=((USER_A, "d" * 32), ("autre-compte", "e" * 32)))
+        done = self.run_script(
+            ci.odoo_remove_script(state, KEY_A, now=NOW, root=self.root)
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(set(self.users()), {ci.CHECK_USER, "autre-compte"})
+
+    def test_secrets_only_in_base64_never_in_argv(self):
+        state = installed_state()
+        self.seed()
+        script = self.add(state)
+        for clear in (SECRET_A, CHECK_SECRET):
+            self.assertNotIn(clear, script)
+            self.assertIn(b64(clear), script)
+        done = self.run_script(script)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        argv = self.argv()
+        self.assertTrue([a for a in argv if a.startswith("base64")])
+        for line in argv + [done.stdout, done.stderr]:
+            for clear in (SECRET_A, CHECK_SECRET):
+                self.assertNotIn(clear, line)
+                self.assertNotIn(b64(clear), line)
+        # Le retrait lit les valeurs de la base pour les comparer à leur
+        # empreinte : elles ne passent pas plus dans un argv.
+        removing = secret_state(odoos={KEY_A: secret_entry(SECRET_A)})
+        done = self.run_script(
+            ci.odoo_remove_script(removing, KEY_A, now=NOW, root=self.root)
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.secrets(), {CHECK_SECRET})
+        self.assertTrue([a for a in self.argv() if a.startswith("sha256sum")])
+        for line in self.argv() + [done.stdout, done.stderr]:
+            self.assertNotIn(SECRET_A, line)
+
+    def test_fixed_user_hmackey_and_password_never_in_clear(self):
+        state = installed_state()
+        self.seed()
+        script = self.add(state, kind="user", value=PASSWORD_1, user=USER_A)
+        key = tc.long_term_key(USER_A, REALM, PASSWORD_1).hex()
+        self.assertNotIn(PASSWORD_1, script)
+        self.assertNotIn(key, script)
+        self.assertNotIn("install_coturn", script)
+        done = self.run_script(script)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.users()[USER_A], key)
+        # Le compte de contrôle long terme reste en mode fixe.
+        self.assertIn(ci.CHECK_USER, self.users())
+        for line in self.argv() + [done.stdout]:
+            self.assertNotIn(key, line)
+        self.assertIn("@@TURN_MODE fixed", done.stdout.splitlines())
+
+    def test_fixed_rotation_rolled_back_restores_the_old_key(self):
+        state = installed_state()
+        state["turn_mode"] = "fixed"
+        old = tc.long_term_key(USER_A, REALM, PASSWORD_1).hex()
+        self.seed(users=((USER_A, old),))
+        done = self.run_script(
+            self.add(state, kind="user", value=PASSWORD_2, user=USER_A)
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        new = tc.long_term_key(USER_A, REALM, PASSWORD_2).hex()
+        self.assertEqual(self.users()[USER_A], new)
+        done = self.run_script(
+            ci.odoo_rollback_script(state, KEY_A, USER_A, root=self.root)
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.users()[USER_A], old)
+        self.assertEqual(done.stdout.splitlines()[-1], "@@ODOO_ROLLBACK yes")
+
+    def test_first_fixed_add_rolled_back_deletes_the_user(self):
+        state = installed_state()
+        self.seed()
+        self.run_script(
+            self.add(state, kind="user", value=PASSWORD_1, user=USER_A)
+        )
+        done = self.run_script(
+            ci.odoo_rollback_script(state, KEY_A, USER_A, root=self.root)
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(set(self.users()), {ci.CHECK_USER})
+
+    def test_rollback_of_a_secret_deletes_only_the_new_one(self):
+        state = secret_state(odoos={KEY_A: secret_entry(SECRET_A)})
+        self.seed(secrets=(CHECK_SECRET, SECRET_A, SECRET_B), check_user=False)
+        done = self.run_script(
+            ci.odoo_rollback_script(
+                state, KEY_A, sha(SECRET_B), root=self.root
+            )
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.secrets(), {CHECK_SECRET, SECRET_A})
+        self.assertFalse(os.path.exists(self.path(ci.STATE_PATH)))
+
+    def test_exempt_address_added_then_removed(self):
+        state = secret_state(odoos={})
+        self.seed(secrets=(CHECK_SECRET,), check_user=False)
+        self.put(ci.NTFY_CONFIG, NTFY_YML)
+        done = self.run_script(
+            self.add(state, exempt="198.51.100.20", ntfy_text=NTFY_YML)
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        with open(self.path(ci.NTFY_CONFIG)) as handle:
+            text = handle.read()
+        self.assertIn(
+            'visitor-request-limit-exempt-hosts: "203.0.113.50,198.51.100.20"',
+            text,
+        )
+        self.assertIn("systemctl restart ntfy", self.argv())
+        added = ci.odoo_added_state(
+            state,
+            KEY_A,
+            "secret",
+            SECRET_A,
+            None,
+            "198.51.100.20",
+            NOW,
+            ntfy_text=NTFY_YML,
+        )
+        self.assertEqual(added["odoos"][KEY_A]["exempt"], "198.51.100.20")
+        done = self.run_script(
+            ci.odoo_remove_script(
+                added, KEY_A, now=NOW, ntfy_text=text, root=self.root
+            )
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        with open(self.path(ci.NTFY_CONFIG)) as handle:
+            self.assertEqual(handle.read(), NTFY_YML)
+
+    def test_a_shared_or_hand_written_exempt_address_stays(self):
+        shared = secret_state(
+            odoos={KEY_B: secret_entry(SECRET_B, exempt="198.51.100.20")}
+        )
+        text = NTFY_YML.replace("203.0.113.50", "203.0.113.50,198.51.100.20")
+        added = ci.odoo_added_state(
+            shared,
+            KEY_A,
+            "secret",
+            SECRET_A,
+            None,
+            "198.51.100.20",
+            NOW,
+            ntfy_text=text,
+        )
+        self.assertEqual(added["odoos"][KEY_A]["exempt"], "198.51.100.20")
+        script = ci.odoo_remove_script(
+            added, KEY_A, now=NOW, ntfy_text=text, root=self.root
+        )
+        self.assertNotIn("restart ntfy", script)
+        # Une adresse posée à la main n'appartient pas à l'outil.
+        hand = ci.odoo_added_state(
+            secret_state(),
+            KEY_A,
+            "secret",
+            SECRET_A,
+            None,
+            "203.0.113.50",
+            NOW,
+            ntfy_text=NTFY_YML,
+        )
+        self.assertIsNone(hand["odoos"][KEY_A]["exempt"])
+        script = self.add(
+            secret_state(), exempt="203.0.113.50", ntfy_text=NTFY_YML
+        )
+        self.assertNotIn("restart ntfy", script)
+
+    def test_a_new_exempt_address_replaces_the_old_one(self):
+        state = secret_state(
+            odoos={KEY_A: secret_entry(SECRET_A, exempt="198.51.100.20")}
+        )
+        text = NTFY_YML.replace("203.0.113.50", "203.0.113.50,198.51.100.20")
+        self.seed(secrets=(CHECK_SECRET, SECRET_A), check_user=False)
+        self.put(ci.NTFY_CONFIG, text)
+        done = self.run_script(
+            self.add(
+                state, value=SECRET_B, exempt="198.51.100.21", ntfy_text=text
+            )
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        with open(self.path(ci.NTFY_CONFIG)) as handle:
+            self.assertIn(
+                'exempt-hosts: "203.0.113.50,198.51.100.21"', handle.read()
+            )
+        # Une adresse consignée ne se perd pas faute du texte de server.yml.
+        with self.assertRaises(ValueError):
+            self.add(state, value=SECRET_B)
+        with self.assertRaises(ValueError):
+            ci.odoo_remove_script(state, KEY_A, now=NOW)
+
+    def test_exempt_address_refusals(self):
+        for address in (
+            "127.0.0.1",
+            "::1",
+            "0.0.0.0",
+            "169.254.1.2",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+            "pas-une-adresse",
+            "0.0.0.0/0",
+            "::/0",
+            "0.0.0.0/1",
+            "127.0.0.0/7",
+            "198.51.100.0/24",
+            "198.51.100.20/32",
+        ):
+            with self.subTest(address=address):
+                with self.assertRaises(ci.Refusal) as caught:
+                    self.add(
+                        secret_state(), exempt=address, ntfy_text=NTFY_YML
+                    )
+                self.assertEqual(
+                    caught.exception.key, "call_infra_odoo_exempt"
+                )
+                self.assertEqual(caught.exception.values["address"], address)
+
+    def test_no_ntfy_in_the_state_no_exempt(self):
+        state = secret_state(ans=answers(services=frozenset({"coturn"})))
+        script = self.add(state, exempt="198.51.100.20")
+        self.assertNotIn("ntfy", script)
+        added = ci.odoo_added_state(
+            state, KEY_A, "secret", SECRET_A, None, "198.51.100.20", NOW
+        )
+        self.assertIsNone(added["odoos"][KEY_A]["exempt"])
+
+    def test_a_failed_credential_puts_ntfy_back(self):
+        state = secret_state(odoos={})
+        self.seed(secrets=(CHECK_SECRET,), check_user=False)
+        self.put(ci.NTFY_CONFIG, NTFY_YML)
+        done = self.run_script(
+            self.add(state, exempt="198.51.100.20", ntfy_text=NTFY_YML),
+            SQLITE_FAIL_ON=SECRET_A,
+        )
+        self.assertNotEqual(done.returncode, 0)
+        with open(self.path(ci.NTFY_CONFIG)) as handle:
+            self.assertEqual(handle.read(), NTFY_YML)
+        self.assertEqual(done.stdout.splitlines()[-1], "@@ODOO_ADDED no")
+        self.assertEqual(self.secrets(), {CHECK_SECRET})
+
+    def test_ntfy_changed_since_the_probe_is_not_overwritten(self):
+        state = secret_state(odoos={})
+        self.seed(secrets=(CHECK_SECRET,), check_user=False)
+        edited = NTFY_YML + "# ajout fait a la main\n"
+        self.put(ci.NTFY_CONFIG, edited)
+        done = self.run_script(
+            self.add(state, exempt="198.51.100.20", ntfy_text=NTFY_YML)
+        )
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("@@FAILED ntfy-changed", done.stdout)
+        with open(self.path(ci.NTFY_CONFIG)) as handle:
+            self.assertEqual(handle.read(), edited)
+        self.assertEqual(self.secrets(), {CHECK_SECRET})
+
+    def test_rollback_puts_the_exempt_address_back_out(self):
+        state = secret_state(odoos={})
+        self.seed(secrets=(CHECK_SECRET,), check_user=False)
+        self.put(ci.NTFY_CONFIG, NTFY_YML)
+        self.run_script(
+            self.add(state, exempt="198.51.100.20", ntfy_text=NTFY_YML)
+        )
+        done = self.run_script(
+            ci.odoo_rollback_script(
+                state,
+                KEY_A,
+                sha(SECRET_A),
+                exempt="198.51.100.20",
+                ntfy_text=NTFY_YML,
+                root=self.root,
+            )
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        with open(self.path(ci.NTFY_CONFIG)) as handle:
+            self.assertEqual(handle.read(), NTFY_YML)
+        self.assertEqual(self.secrets(), {CHECK_SECRET})
+
+    def test_bad_arguments(self):
+        state = installed_state()
+        bad = (
+            dict(key="https://ERP-A.exemple.test/|base_a"),
+            dict(kind="autre"),
+            dict(value="court"),
+            dict(value="avec'apostrophe_0123456789abcdef"),
+            dict(kind="user", value=PASSWORD_1, user="erplibre-00000000"),
+            dict(kind="user", value=PASSWORD_1, user=None),
+            dict(kind="secret", user=USER_A),
+        )
+        for changes in bad:
+            with self.subTest(changes=changes):
+                with self.assertRaises(ValueError):
+                    self.add(state, **changes)
+        with self.assertRaises(ValueError):
+            self.add(state, check_secret=None)
+        with self.assertRaises(ValueError):
+            # Une adresse à exempter sans le texte de server.yml.
+            self.add(secret_state(), exempt="198.51.100.20")
+        with self.assertRaises(ValueError):
+            ci.odoo_rollback_script(state, KEY_A, "ni-empreinte-ni-compte")
+
+
+class TestInstallKeepsTheMode(OdooSandbox):
+    """Une réinstallation garde le mode de coturn et purge les anciens
+    secrets expirés."""
+
+    def test_secret_state_same_answers_nothing_to_do(self):
+        ans = answers()
+        state = secret_state(ans, odoos={KEY_A: secret_entry(SECRET_A)})
+        conf, text = "/etc/turnserver.conf", ci.coturn_config(ans, "secret")
+        facts = base_facts(
+            state=state,
+            coturn=service(conf, text),
+            ntfy=service(ci.NTFY_CONFIG, ci.ntfy_config(ans), unit="ntfy"),
+        )
+        plan = ci.plan_install(facts, ans, NOW)
+        self.assertTrue(plan.nothing_to_do)
+        self.assertEqual(plan.new_state["turn_mode"], "secret")
+        self.assertIn("use-auth-secret", text.splitlines())
+        # Sur un fichier encore en lt-cred-mech, le diff montre le passage.
+        lt = ci.coturn_config(ans)
+        plan = ci.plan_install(
+            dataclasses.replace(facts, coturn=service(conf, lt)), ans, NOW
+        )
+        self.assertFalse(plan.nothing_to_do)
+        self.assertIn("+use-auth-secret", plan.diffs[0][1])
+
+    def test_secret_mode_reaches_the_installer(self):
+        state = secret_state(answers())
+        plan = ci.plan_install(base_facts(state=state), answers(), NOW)
+        done = self.run_script(ci.install_script(plan, STAMP, root=self.root))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.installer_env()["TURN_AUTH"], "secret")
+        # Un état de lot précédent, sans mode, n'exporte rien : le défaut
+        # de l'installateur est le mode fixe.
+        plan = ci.plan_install(
+            base_facts(state=installed_state()), answers(), NOW
+        )
+        self.assertNotIn("TURN_AUTH", ci.install_script(plan, STAMP))
+
+    def test_the_letsencrypt_second_pass_keeps_the_mode(self):
+        state = secret_state(answers())
+        plan = ci.plan_install(base_facts(state=state), answers(), NOW)
+        self.assertIn(
+            "TURN_AUTH=secret", "\n".join(ci._coturn_lineage_lines(plan))
+        )
+
+    def test_install_purges_expired_retired_secrets(self):
+        past = (NOW - datetime.timedelta(minutes=1)).isoformat()
+        future = (NOW + datetime.timedelta(hours=1)).isoformat()
+        state = secret_state(
+            answers(),
+            odoos={
+                KEY_A: secret_entry(
+                    SECRET_A,
+                    retired=[
+                        {"value_sha256": sha(SECRET_B), "expires_at": past},
+                        {"value_sha256": sha(SECRET_C), "expires_at": future},
+                    ],
+                )
+            },
+        )
+        ans = answers()
+        facts = base_facts(
+            state=state,
+            coturn=service(
+                "/etc/turnserver.conf", ci.coturn_config(ans, "secret")
+            ),
+            ntfy=service(ci.NTFY_CONFIG, ci.ntfy_config(ans), unit="ntfy"),
+        )
+        plan = ci.plan_install(facts, ans, NOW)
+        self.assertFalse(plan.nothing_to_do)
+        self.assertEqual(plan.purge_secrets, (sha(SECRET_B),))
+        retired = plan.new_state["odoos"][KEY_A]["retired"]
+        self.assertEqual([r["value_sha256"] for r in retired], [sha(SECRET_C)])
+        self.seed(
+            secrets=(CHECK_SECRET, SECRET_A, SECRET_B, SECRET_C),
+            check_user=False,
+        )
+        done = self.run_script(ci.install_script(plan, STAMP, root=self.root))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.secrets(), {CHECK_SECRET, SECRET_A, SECRET_C})
+        self.assertEqual(
+            self.state_on_host()["odoos"][KEY_A]["retired"], retired
+        )
+
+    def test_realm_change_refused_while_odoo_are_plugged(self):
+        state = secret_state(answers(), odoos={KEY_A: secret_entry(SECRET_A)})
+        with self.assertRaises(ci.Refusal) as caught:
+            ci.plan_install(
+                base_facts(state=state),
+                answers(public_name="nouveau.exemple.test"),
+                NOW,
+            )
+        self.assertEqual(caught.exception.key, "call_infra_odoo_realm")
+        self.assertIn(KEY_A, caught.exception.values["odoos"])
+        # Sans Odoo branché, le nom change comme avant.
+        ci.plan_install(
+            base_facts(state=secret_state(answers())),
+            answers(public_name="nouveau.exemple.test"),
+            NOW,
+        )
+
+    def test_port_change_lists_the_odoo_to_add_again(self):
+        fixed_entry = {
+            "method": "webapi",
+            "module": False,
+            "credential": {"kind": "user", "user": USER_A},
+            "retired": [],
+            "rows": True,
+            "exempt": None,
+            "added_at": "2026-10-30T10:00:00+00:00",
+        }
+        state = secret_state(
+            supplied(),
+            odoos={KEY_A: fixed_entry, KEY_B: secret_entry(SECRET_B)},
+        )
+        facts = base_facts(state=state)
+        plan = ci.plan_install(facts, supplied(turn_port=3479), NOW)
+        self.assertEqual(plan.odoo_readd, (KEY_A, KEY_B))
+        # Le port TLS ne sert qu'à la liste du module : les lignes fixes
+        # n'ont pas de turns:.
+        plan = ci.plan_install(facts, supplied(turns_port=5350), NOW)
+        self.assertEqual(plan.odoo_readd, (KEY_B,))
+        plan = ci.plan_install(facts, supplied(), NOW)
+        self.assertEqual(plan.odoo_readd, ())
+
+
+def odoo_facts(module_state="installed", rows=(), params=None, version="18.0"):
+    """`ol.OdooFacts` d'une base Odoo inventée."""
+    return ol.OdooFacts(
+        version=version,
+        major=ol.major_of(version),
+        module_state=module_state,
+        params=dict(params or {}),
+        rows=tuple(rows),
+        host_name="erp-a.exemple.test",
+    )
+
+
+def ice_row(row_id, uri, username="", server_type="turn"):
+    return {
+        "id": row_id,
+        "server_type": server_type,
+        "uri": uri,
+        "username": username,
+    }
+
+
+# Lignes `mail.ice.server` écrites à la main par l'administrateur d'une base :
+# l'outil ne les écrit ni ne les efface jamais, même sur l'hôte de coturn.
+HAND_ROWS = (
+    ice_row(1, "turn.exemple.test:3478", "alice"),
+    ice_row(2, "stun.exemple.test:3478", "", "stun"),
+    ice_row(3, "relais.exemple.test:3478?transport=tcp", "bob"),
+)
+
+
+class FakeLink:
+    """`ol.WebApi` ou `ol.OdooShell` d'une base inventée : note ses appels
+    dans `events` (partagé avec le `run` du test, pour l'ordre), tient ses
+    lignes et ses paramètres, et lève `fail_on[<méthode>]` à la demande."""
+
+    def __init__(self, events, rows=(), params=None, fail_on=None):
+        self.events = events
+        self.rows = [dict(row) for row in rows]
+        self.params = dict(params or {})
+        self.fail_on = dict(fail_on or {})
+        self.next_id = 100
+
+    def _call(self, name, *args):
+        self.events.append((name,) + args)
+        if name in self.fail_on:
+            raise self.fail_on[name]
+
+    def install_module(self):
+        self._call("install_module")
+
+    def set_params(self, values):
+        self._call("set_params", dict(values))
+        for key, value in values.items():
+            if value is None:
+                self.params.pop(key, None)
+            else:
+                self.params[key] = value
+
+    def replace_rows(self, owned, rows):
+        self._call("replace_rows", owned, [dict(r) for r in rows])
+        kept = [r for r in self.rows if r.get("username") != owned]
+        for row in rows:
+            self.next_id += 1
+            kept.append(dict(row, id=self.next_id))
+        self.rows = kept
+
+
+def unreachable():
+    return ol.OdooError(
+        "call_infra_odoo_unreachable",
+        url=URL_A,
+        reason="connection refused",
+    )
+
+
+class TestOdooPlan(OdooSandbox):
+    """« Ajouter » et « Retirer un serveur Odoo » : le plan, puis le côté
+    coturn d'abord, Odoo ensuite, défait quand Odoo refuse l'écriture."""
+
+    def setUp(self):
+        super().setUp()
+        self.events = []
+        self.scripts = []
+
+    def run_host(self, script):
+        """Le `run` que le menu et le test long passent : (code, sortie)
+        du script joué dans la racine temporaire."""
+        self.scripts.append(script)
+        self.events.append(("host", ci.odoo_result(script)))
+        done = self.run_script(script)
+        self.events.append(("host-done", done.returncode))
+        return done.returncode, done.stdout
+
+    def kinds(self):
+        """Le genre de chaque script joué, par son marqueur final."""
+        found = []
+        for script in self.scripts:
+            for marker in ("ODOO_ADDED", "ODOO_REMOVED", "ODOO_ROLLBACK"):
+                if f'"@@{marker} yes"' in script:
+                    found.append(marker)
+                    break
+            else:
+                found.append("SAVED" if "@@SAVED yes" in script else "?")
+        return found
+
+    @staticmethod
+    def draw(*values):
+        drawn = iter(values)
+        return lambda nbytes: next(drawn)
+
+    def plan(self, state, facts, exempt=None, want=False, **kw):
+        return ci.plan_odoo_add(state, facts, URL_A, DB_A, want, exempt, **kw)
+
+    def add(self, link, plan, *values):
+        return ci.apply_odoo_add(
+            self.run_host,
+            link,
+            plan,
+            NOW,
+            draw=self.draw(*values),
+            root=self.root,
+        )
+
+    def odoo_calls(self):
+        return [e for e in self.events if not e[0].startswith("host")]
+
+    # --- Le plan --------------------------------------------------------
+
+    def test_module_installed_plans_params_and_no_rows(self):
+        state = secret_state()
+        plan = self.plan(state, odoo_facts("installed"))
+        self.assertEqual(plan.key, KEY_A)
+        self.assertEqual(plan.kind, "secret")
+        self.assertFalse(plan.install_module)
+        self.assertEqual(
+            plan.params, {ol.PARAM_URLS: "\n".join(ci.ice_urls(state))}
+        )
+        self.assertNotIn(ol.PARAM_SECRET, plan.params)
+        self.assertEqual(plan.rows, ())
+        self.assertEqual(plan.rows_total, 3)
+        self.assertEqual(plan.warnings, ())
+        self.assertEqual(plan.realm, REALM)
+        self.assertEqual(plan.ttl_hours, 24)
+        self.assertEqual(plan.state, state)
+
+    def test_module_absent_on_a_fixed_coturn_plans_three_rows(self):
+        state = installed_state()
+        plan = self.plan(state, odoo_facts("absent"), want=True)
+        self.assertEqual(plan.kind, "user")
+        self.assertFalse(plan.install_module)
+        self.assertEqual(
+            plan.rows,
+            (
+                {
+                    "server_type": "stun",
+                    "uri": "turn.exemple.test:3478",
+                    "username": USER_A,
+                },
+                {
+                    "server_type": "turn",
+                    "uri": "turn.exemple.test:3478?transport=udp",
+                    "username": USER_A,
+                },
+                {
+                    "server_type": "turn",
+                    "uri": "turn.exemple.test:3478?transport=tcp",
+                    "username": USER_A,
+                },
+            ),
+        )
+        self.assertEqual(plan.params, {})
+        self.assertIn("call_infra_no_turns", plan.warnings)
+        self.assertIn("call_infra_module_absent", plan.warnings)
+        self.assertNotIn("call_infra_ice_over_5", plan.warnings)
+
+    def test_fixed_rows_never_carry_turns_even_with_tls(self):
+        plan = self.plan(installed_state(supplied()), odoo_facts("absent"))
+        self.assertEqual(len(plan.rows), 3)
+        self.assertFalse([r for r in plan.rows if "5349" in r["uri"]])
+
+    def test_module_on_the_path_installed_when_asked(self):
+        state = installed_state()
+        plan = self.plan(state, odoo_facts("uninstalled"), want=True)
+        self.assertTrue(plan.install_module)
+        self.assertEqual(plan.kind, "secret")
+        self.assertNotIn("call_infra_module_absent", plan.warnings)
+        declined = self.plan(state, odoo_facts("uninstalled"), want=False)
+        self.assertFalse(declined.install_module)
+        self.assertEqual(declined.kind, "user")
+        self.assertEqual(declined.warnings, ("call_infra_no_turns",))
+
+    def test_fixed_plan_clears_a_left_module_configuration(self):
+        """Des paramètres du module restés dans une base où il n'est plus
+        installé reprendraient vie à sa réinstallation, avec un secret
+        révoqué : le plan fixe les retire."""
+        facts = odoo_facts(
+            "uninstalled",
+            params={ol.PARAM_SECRET: "sha256:" + "a" * 64, ol.PARAM_TTL: "8"},
+        )
+        plan = self.plan(installed_state(), facts)
+        self.assertEqual(plan.params, {ol.PARAM_SECRET: None})
+
+    def test_ice_over_five_counts_hand_rows_and_tool_rows(self):
+        own = (
+            ice_row(4, "turn.exemple.test:3478", USER_A, "stun"),
+            ice_row(5, "turn.exemple.test:3478?transport=udp", USER_A),
+            ice_row(6, "turn.exemple.test:3478?transport=tcp", USER_A),
+        )
+        facts = odoo_facts("absent", rows=HAND_ROWS + own)
+        plan = self.plan(installed_state(), facts)
+        self.assertEqual(plan.rows_total, 6)
+        self.assertIn("call_infra_ice_over_5", plan.warnings)
+        self.assertIn(("call_infra_ice_over_5", {"count": 6}), plan.messages())
+        self.assertIn(("call_infra_no_turns", {}), plan.messages())
+        module = self.plan(
+            secret_state(), odoo_facts("installed", rows=HAND_ROWS + own)
+        )
+        self.assertEqual(module.rows_total, 6)
+        self.assertIn("call_infra_ice_over_5", module.warnings)
+
+    def test_five_entries_do_not_warn(self):
+        facts = odoo_facts("absent", rows=HAND_ROWS[:2])
+        plan = self.plan(installed_state(), facts)
+        self.assertEqual(plan.rows_total, 5)
+        self.assertNotIn("call_infra_ice_over_5", plan.warnings)
+
+    def test_ttl_comes_from_the_odoo_parameter(self):
+        facts = odoo_facts("installed", params={ol.PARAM_TTL: "48"})
+        self.assertEqual(self.plan(secret_state(), facts).ttl_hours, 48)
+        facts = odoo_facts("installed", params={ol.PARAM_TTL: "0"})
+        self.assertEqual(self.plan(secret_state(), facts).ttl_hours, 1)
+
+    def test_refusals_before_anything_changes(self):
+        mixed = secret_state(odoos={KEY_B: secret_entry(SECRET_B)})
+        cases = (
+            (mixed, odoo_facts("absent"), "call_infra_turn_mode_mismatch"),
+            (
+                secret_state(),
+                odoo_facts(version="17.0"),
+                "call_infra_odoo_version",
+            ),
+            (
+                installed_state(answers(services=frozenset({"ntfy"}))),
+                odoo_facts(),
+                "call_infra_odoo_no_coturn",
+            ),
+        )
+        for state, facts, key in cases:
+            with self.subTest(key=key):
+                with self.assertRaises(ci.Refusal) as caught:
+                    self.plan(state, facts)
+                self.assertEqual(caught.exception.key, key)
+        with self.assertRaises(ci.Refusal) as caught:
+            ci.plan_odoo_add({}, odoo_facts(), URL_A, DB_A, False, None)
+        self.assertEqual(caught.exception.key, "call_infra_odoo_no_coturn")
+
+    def test_a_database_already_plugged_under_another_url_warns(self):
+        # Même base, autre URL (alias) : son secret ou sa ligne de compte
+        # fixe est celle d'une autre fiche de l'état.
+        user_b = ol.owned_username(URL_B, DB_B)
+        cases = (
+            (
+                secret_state(odoos={KEY_B: secret_entry(SECRET_A)}),
+                odoo_facts(
+                    "installed",
+                    params={ol.PARAM_SECRET: ol.secret_digest(SECRET_A)},
+                ),
+            ),
+            (
+                fixed_state(odoos={KEY_B: user_entry(user_b)}),
+                odoo_facts(
+                    "absent",
+                    rows=(ice_row(9, "turn.exemple.test:3478", user_b),),
+                ),
+            ),
+        )
+        for state, facts in cases:
+            with self.subTest(mode=state["turn_mode"]):
+                plan = self.plan(state, facts)
+                self.assertIn(ci.ODOO_ALIAS_WARNING, plan.warnings)
+                self.assertIn(
+                    (ci.ODOO_ALIAS_WARNING, {"other": KEY_B}), plan.messages()
+                )
+
+    def test_the_same_key_rerun_is_no_alias(self):
+        state = secret_state(odoos={KEY_A: secret_entry(SECRET_A)})
+        facts = odoo_facts(
+            "installed", params={ol.PARAM_SECRET: ol.secret_digest(SECRET_A)}
+        )
+        self.assertNotIn(
+            ci.ODOO_ALIAS_WARNING, self.plan(state, facts).warnings
+        )
+
+    def test_exempt_address(self):
+        state = secret_state()
+        plan = self.plan(
+            state, odoo_facts(), exempt="203.0.113.7", ntfy_text=NTFY_YML
+        )
+        self.assertEqual(plan.exempt, "203.0.113.7")
+        self.assertEqual(plan.ntfy_text, NTFY_YML)
+        with self.assertRaises(ci.Refusal) as caught:
+            self.plan(state, odoo_facts(), exempt="127.0.0.1", ntfy_text="")
+        self.assertEqual(caught.exception.key, "call_infra_odoo_exempt")
+        with self.assertRaises(ValueError):
+            self.plan(state, odoo_facts(), exempt="203.0.113.7")
+        coturn_only = installed_state(answers(services=frozenset({"coturn"})))
+        alone = self.plan(
+            coturn_only, odoo_facts("absent"), exempt="127.0.0.1"
+        )
+        self.assertIsNone(alone.exempt)
+
+    def test_every_key_the_plan_hands_out_is_translated(self):
+        keys = set(ci.ODOO_PLAN_KEYS)
+        self.assertTrue(
+            {
+                "call_infra_no_turns",
+                "call_infra_ice_over_5",
+                "call_infra_module_absent",
+                "call_infra_odoo_write_failed",
+            }
+            <= keys
+        )
+        translations = ci_i18n_keys()
+        for key in sorted(keys):
+            self.assertIn(key, translations, key)
+
+    # --- Ajouter --------------------------------------------------------
+
+    def test_add_with_the_module_writes_coturn_then_odoo_then_the_state(self):
+        state = installed_state()
+        self.seed()
+        self.put_state(state)
+        link = FakeLink(self.events, rows=HAND_ROWS)
+        plan = self.plan(state, odoo_facts("installed", rows=HAND_ROWS))
+        final = self.add(link, plan, CHECK_SECRET, SECRET_A)
+        # Le secret de contrôle de la bascule, puis celui de cet Odoo.
+        self.assertEqual(self.secrets(), {CHECK_SECRET, SECRET_A})
+        self.assertEqual(self.kinds(), ["ODOO_ADDED", "SAVED"])
+        self.assertEqual(
+            self.odoo_calls(),
+            [
+                ("replace_rows", USER_A, []),
+                (
+                    "set_params",
+                    {
+                        ol.PARAM_URLS: "\n".join(ci.ice_urls(state)),
+                        ol.PARAM_SECRET: SECRET_A,
+                    },
+                ),
+            ],
+        )
+        # Le secret en dernier : sur l'API web, chaque paramètre est sa
+        # propre transaction, et un nouveau secret ne doit jamais signer
+        # d'anciennes URL.
+        self.assertEqual(
+            list(self.odoo_calls()[1][1]), [ol.PARAM_URLS, ol.PARAM_SECRET]
+        )
+        names = [e[0] for e in self.events]
+        self.assertLess(names.index("host-done"), names.index("set_params"))
+        host = self.state_on_host()
+        self.assertEqual(host, final)
+        self.assertEqual(host["turn_mode"], "secret")
+        self.assertEqual(host["check_secret_sha256"], sha(CHECK_SECRET))
+        entry = host["odoos"][KEY_A]
+        self.assertEqual(
+            entry["credential"],
+            {"kind": "secret", "value_sha256": sha(SECRET_A)},
+        )
+        self.assertTrue(entry["module"])
+        self.assertFalse(entry["rows"])
+        self.assertEqual(link.rows, list(HAND_ROWS))
+        self.assertNotIn(SECRET_A, json.dumps(host))
+
+    def test_add_installs_the_module_before_touching_coturn(self):
+        """Le module installé sans paramètre rend ce que mail rend : rien ne
+        change pour les appels tant que coturn n'a pas reçu le secret."""
+        state = installed_state()
+        self.seed()
+        self.put_state(state)
+        link = FakeLink(self.events)
+        plan = self.plan(state, odoo_facts("uninstalled"), want=True)
+        self.add(link, plan, CHECK_SECRET, SECRET_A)
+        names = [e[0] for e in self.events]
+        self.assertEqual(names[0], "install_module")
+        self.assertLess(names.index("host"), names.index("set_params"))
+
+    def test_a_failed_install_changes_nothing_on_the_host(self):
+        state = installed_state()
+        self.seed()
+        self.put_state(state)
+        error = ol.OdooError("call_infra_odoo_install_failed", state="absent")
+        link = FakeLink(self.events, fail_on={"install_module": error})
+        plan = self.plan(state, odoo_facts("uninstalled"), want=True)
+        with self.assertRaises(ol.OdooError):
+            self.add(link, plan, CHECK_SECRET, SECRET_A)
+        self.assertEqual(self.scripts, [])
+        self.assertEqual(self.state_on_host(), state)
+
+    def test_add_without_the_module_writes_three_rows_with_the_password(self):
+        state = installed_state()
+        self.seed()
+        self.put_state(state)
+        link = FakeLink(self.events, rows=HAND_ROWS)
+        plan = self.plan(state, odoo_facts("absent", rows=HAND_ROWS))
+        final = self.add(link, plan, PASSWORD_1)
+        self.assertEqual(
+            self.users()[USER_A],
+            tc.long_term_key(USER_A, REALM, PASSWORD_1).hex(),
+        )
+        (call,) = [e for e in self.odoo_calls() if e[0] == "replace_rows"]
+        _, owned, rows = call
+        self.assertEqual(owned, USER_A)
+        self.assertEqual([r["username"] for r in rows], [USER_A] * 3)
+        self.assertEqual(
+            [r.get("credential") for r in rows],
+            [None, PASSWORD_1, PASSWORD_1],
+        )
+        self.assertFalse(
+            [e for e in self.odoo_calls() if e[0] == "set_params"]
+        )
+        entry = final["odoos"][KEY_A]
+        self.assertEqual(entry["credential"], {"kind": "user", "user": USER_A})
+        self.assertTrue(entry["rows"])
+        self.assertEqual(final["turn_mode"], "fixed")
+        self.assertEqual(self.state_on_host(), final)
+        self.assertNotIn(PASSWORD_1, json.dumps(final))
+        for row in HAND_ROWS:
+            self.assertIn(row, link.rows)
+
+    def test_add_keeps_the_pending_firewall_record(self):
+        # Des règles posées par une installation dont l'état n'a pas été
+        # écrit : l'ajout ne les consigne pas, il laisse donc leur fiche à
+        # la prochaine installation ou désinstallation.
+        state = installed_state()
+        self.seed()
+        self.put_state(state)
+        pending = self.path(ci.PENDING_DIR + "/firewall")
+        os.makedirs(os.path.dirname(pending), exist_ok=True)
+        with open(pending, "w") as handle:
+            handle.write("ufw 3478/udp\n")
+        link = FakeLink(self.events, rows=HAND_ROWS)
+        plan = self.plan(state, odoo_facts("absent", rows=HAND_ROWS))
+        final = self.add(link, plan, PASSWORD_1)
+        self.assertEqual(self.state_on_host(), final)
+        with open(pending) as handle:
+            self.assertEqual(handle.read(), "ufw 3478/udp\n")
+
+    def test_rerun_rotates_the_secret_with_the_odoo_lifetime(self):
+        state = secret_state(odoos={KEY_A: secret_entry(SECRET_A)})
+        self.seed(secrets=(CHECK_SECRET, SECRET_A), check_user=False)
+        self.put_state(state)
+        link = FakeLink(self.events)
+        facts = odoo_facts("installed", params={ol.PARAM_TTL: "48"})
+        final = self.add(link, self.plan(state, facts), SECRET_B)
+        # Pas de bascule : aucun secret de contrôle n'est tiré.
+        self.assertEqual(self.secrets(), {CHECK_SECRET, SECRET_A, SECRET_B})
+        entry = final["odoos"][KEY_A]
+        self.assertEqual(entry["credential"]["value_sha256"], sha(SECRET_B))
+        expires = NOW + datetime.timedelta(hours=48)
+        self.assertEqual(
+            entry["retired"],
+            [
+                {
+                    "value_sha256": sha(SECRET_A),
+                    "expires_at": expires.isoformat(timespec="seconds"),
+                }
+            ],
+        )
+        self.assertEqual(self.state_on_host(), final)
+
+    def test_odoo_write_failure_rolls_coturn_back_and_keeps_the_state(self):
+        """Review Focus 1 : un mot de passe d'administrateur faux, un refus
+        d'accès ou une coupure au moment d'écrire Odoo retire de coturn le
+        secret qui vient d'y être posé ; l'état reste celui d'avant."""
+        state = secret_state(odoos={KEY_B: secret_entry(SECRET_B)})
+        self.seed(secrets=(CHECK_SECRET, SECRET_B), check_user=False)
+        self.put_state(state)
+        error = ol.OdooError(
+            "call_infra_odoo_rpc_error", message="AccessError"
+        )
+        link = FakeLink(self.events, fail_on={"set_params": error})
+        plan = self.plan(state, odoo_facts("installed"))
+        with self.assertRaises(ci.Refusal) as caught:
+            self.add(link, plan, SECRET_A)
+        self.assertEqual(caught.exception.key, "call_infra_odoo_write_failed")
+        self.assertIs(caught.exception.__cause__, error)
+        self.assertEqual(self.kinds(), ["ODOO_ADDED", "ODOO_ROLLBACK"])
+        self.assertEqual(self.secrets(), {CHECK_SECRET, SECRET_B})
+        self.assertEqual(self.state_on_host(), state)
+        self.assertNotIn(SECRET_A, repr(caught.exception.values))
+
+    def test_a_failed_rotation_of_a_fixed_account_restores_its_key(self):
+        entry = {
+            "method": "webapi",
+            "module": False,
+            "credential": {"kind": "user", "user": USER_A},
+            "retired": [],
+            "rows": True,
+            "exempt": None,
+            "added_at": "2026-10-30T10:00:00+00:00",
+        }
+        state = installed_state()
+        state["turn_mode"] = "fixed"
+        state["odoos"] = {KEY_A: entry}
+        old_key = tc.long_term_key(USER_A, REALM, PASSWORD_1).hex()
+        self.seed(users=((USER_A, old_key),))
+        self.put_state(state)
+        link = FakeLink(self.events, fail_on={"replace_rows": unreachable()})
+        plan = self.plan(state, odoo_facts("absent"))
+        with self.assertRaises(ci.Refusal) as caught:
+            self.add(link, plan, PASSWORD_2)
+        self.assertEqual(caught.exception.key, "call_infra_odoo_write_failed")
+        self.assertEqual(self.users()[USER_A], old_key)
+        self.assertEqual(self.state_on_host(), state)
+
+    def test_a_secret_write_failing_late_leaves_odoo_on_a_live_secret(self):
+        """Le secret est la dernière écriture dans Odoo : quand l'appel qui
+        retire les lignes de l'outil échoue, Odoo n'a pas reçu le secret que
+        le retour arrière retire de coturn, et garde celui d'avant."""
+        state = secret_state(odoos={KEY_A: secret_entry(SECRET_A)})
+        self.seed(secrets=(CHECK_SECRET, SECRET_A), check_user=False)
+        self.put_state(state)
+        link = FakeLink(
+            self.events,
+            params={ol.PARAM_SECRET: SECRET_A},
+            fail_on={"replace_rows": unreachable()},
+        )
+        plan = self.plan(state, odoo_facts("installed"))
+        with self.assertRaises(ci.Refusal) as caught:
+            self.add(link, plan, SECRET_B)
+        self.assertEqual(caught.exception.key, "call_infra_odoo_write_failed")
+        self.assertEqual(self.secrets(), {CHECK_SECRET, SECRET_A})
+        self.assertEqual(link.params[ol.PARAM_SECRET], SECRET_A)
+        self.assertEqual(self.state_on_host(), state)
+
+    def test_a_fixed_write_failing_late_leaves_odoo_on_the_live_key(self):
+        """Le mot de passe est la dernière écriture dans Odoo : quand le
+        retrait des paramètres du module échoue, les lignes d'Odoo portent
+        encore le mot de passe que le retour arrière remet sur coturn."""
+        entry = {
+            "method": "webapi",
+            "module": False,
+            "credential": {"kind": "user", "user": USER_A},
+            "retired": [],
+            "rows": True,
+            "exempt": None,
+            "added_at": "2026-10-30T10:00:00+00:00",
+        }
+        state = installed_state()
+        state["turn_mode"] = "fixed"
+        state["odoos"] = {KEY_A: entry}
+        old_key = tc.long_term_key(USER_A, REALM, PASSWORD_1).hex()
+        self.seed(users=((USER_A, old_key),))
+        self.put_state(state)
+        udp, tcp = (
+            f"turn.exemple.test:3478?transport={proto}"
+            for proto in ("udp", "tcp")
+        )
+        live = (
+            ice_row(10, "turn.exemple.test:3478", USER_A, "stun"),
+            dict(ice_row(11, udp, USER_A), credential=PASSWORD_1),
+            dict(ice_row(12, tcp, USER_A), credential=PASSWORD_1),
+        )
+        left = {ol.PARAM_SECRET: "sha256:" + "a" * 64}
+        link = FakeLink(
+            self.events,
+            rows=live,
+            params=left,
+            fail_on={"set_params": unreachable()},
+        )
+        plan = self.plan(state, odoo_facts("uninstalled", params=left))
+        self.assertTrue(plan.params)
+        with self.assertRaises(ci.Refusal) as caught:
+            self.add(link, plan, PASSWORD_2)
+        self.assertEqual(caught.exception.key, "call_infra_odoo_write_failed")
+        self.assertEqual(self.users()[USER_A], old_key)
+        held = {r.get("credential") for r in link.rows} - {None}
+        self.assertEqual(held, {PASSWORD_1})
+
+    def test_ice_over_five_names_what_the_module_keeps(self):
+        """Avec le module, ses entrées passent toujours en premier et ce
+        sont les lignes écrites à la main qui sont écartées : le texte le
+        dit, sans quoi il conseillerait d'en retirer pour rien."""
+        from script.todo import todo_i18n
+
+        text = todo_i18n.TRANSLATIONS["call_infra_ice_over_5"]
+        for lang in ("fr", "en"):
+            self.assertIn("erplibre_turn", text[lang], lang)
+            self.assertIn("{count}", text[lang], lang)
+
+    def test_an_interrupted_write_whose_rollback_fails_says_so(self):
+        """Ctrl-C pendant l'écriture, puis un retour arrière en échec :
+        l'identifiant reste valide sur coturn, le refus le dit plutôt que
+        la seule interruption, qui reste dans `__cause__`."""
+        state = secret_state()
+        self.seed(secrets=(CHECK_SECRET,), check_user=False)
+        self.put_state(state)
+        stop = KeyboardInterrupt()
+        link = FakeLink(self.events, fail_on={"set_params": stop})
+        plan = self.plan(state, odoo_facts())
+
+        def run(script):
+            if '"@@ODOO_ROLLBACK yes"' in script:
+                return 1, "@@FAILED revoke\n@@ODOO_ROLLBACK no\n"
+            return self.run_host(script)
+
+        with self.assertRaises(ci.Refusal) as caught:
+            ci.apply_odoo_add(
+                run, link, plan, NOW, draw=self.draw(SECRET_A), root=self.root
+            )
+        self.assertEqual(
+            caught.exception.key, "call_infra_odoo_rollback_failed"
+        )
+        self.assertIs(caught.exception.__cause__, stop)
+
+    def test_an_interrupted_odoo_write_is_rolled_back_too(self):
+        state = secret_state()
+        self.seed(secrets=(CHECK_SECRET,), check_user=False)
+        self.put_state(state)
+        link = FakeLink(
+            self.events, fail_on={"set_params": KeyboardInterrupt()}
+        )
+        with self.assertRaises(KeyboardInterrupt):
+            self.add(link, self.plan(state, odoo_facts()), SECRET_A)
+        self.assertEqual(self.kinds(), ["ODOO_ADDED", "ODOO_ROLLBACK"])
+        self.assertEqual(self.secrets(), {CHECK_SECRET})
+
+    def test_a_failed_rollback_says_the_credential_may_stay(self):
+        state = secret_state()
+        self.seed(secrets=(CHECK_SECRET,), check_user=False)
+        self.put_state(state)
+        link = FakeLink(self.events, fail_on={"set_params": unreachable()})
+        plan = self.plan(state, odoo_facts())
+
+        def run(script):
+            if '"@@ODOO_ROLLBACK yes"' in script:
+                return 1, "@@FAILED revoke\n@@ODOO_ROLLBACK no\n"
+            return self.run_host(script)
+
+        with self.assertRaises(ci.Refusal) as caught:
+            ci.apply_odoo_add(
+                run, link, plan, NOW, draw=self.draw(SECRET_A), root=self.root
+            )
+        self.assertEqual(
+            caught.exception.key, "call_infra_odoo_rollback_failed"
+        )
+        self.assertEqual(caught.exception.values, {"step": "revoke"})
+
+    def test_a_failed_host_script_leaves_odoo_alone(self):
+        state = secret_state()
+        self.put_state(state)
+        link = FakeLink(self.events)
+        plan = self.plan(state, odoo_facts())
+        with self.assertRaises(ci.Refusal) as caught:
+            ci.apply_odoo_add(
+                lambda script: (1, "@@FAILED secret\n@@ODOO_ADDED no\n"),
+                link,
+                plan,
+                NOW,
+                draw=self.draw(SECRET_A),
+                root=self.root,
+            )
+        self.assertEqual(caught.exception.key, "call_infra_odoo_host_failed")
+        self.assertEqual(caught.exception.values, {"step": "secret"})
+        self.assertEqual(self.odoo_calls(), [])
+        with self.assertRaises(ci.Refusal) as caught:
+            ci.apply_odoo_add(
+                lambda script: None,
+                link,
+                plan,
+                NOW,
+                draw=self.draw(SECRET_A),
+                root=self.root,
+            )
+        self.assertEqual(caught.exception.key, "call_infra_odoo_host_failed")
+        self.assertEqual(self.odoo_calls(), [])
+
+    def test_a_failed_state_write_is_said(self):
+        state = secret_state()
+        self.seed(secrets=(CHECK_SECRET,), check_user=False)
+        self.put_state(state)
+        link = FakeLink(self.events)
+
+        def run(script):
+            if '"@@ODOO_ADDED yes"' in script:
+                return self.run_host(script)
+            return 1, "@@FAILED state\n@@SAVED no\n"
+
+        with self.assertRaises(ci.Refusal) as caught:
+            ci.apply_odoo_add(
+                run,
+                link,
+                self.plan(state, odoo_facts()),
+                NOW,
+                draw=self.draw(SECRET_A),
+                root=self.root,
+            )
+        self.assertEqual(caught.exception.key, "call_infra_odoo_state_failed")
+
+    def test_add_with_an_exempt_address_writes_it_to_ntfy(self):
+        state = secret_state()
+        self.seed(secrets=(CHECK_SECRET,), check_user=False)
+        self.put_state(state)
+        self.put(ci.NTFY_CONFIG, NTFY_YML)
+        plan = self.plan(
+            state, odoo_facts(), exempt="198.51.100.20", ntfy_text=NTFY_YML
+        )
+        final = self.add(FakeLink(self.events), plan, SECRET_A)
+        self.assertEqual(final["odoos"][KEY_A]["exempt"], "198.51.100.20")
+        with open(self.path(ci.NTFY_CONFIG)) as handle:
+            self.assertIn("198.51.100.20", handle.read())
+
+    def test_the_method_comes_from_the_link(self):
+        self.assertEqual(
+            ci._link_method(ol.WebApi.__new__(ol.WebApi)), "webapi"
+        )
+        shell = ol.OdooShell.__new__(ol.OdooShell)
+        self.assertEqual(ci._link_method(shell), "shell")
+        self.assertIsNone(ci._link_method(FakeLink([])))
+
+    # --- Retirer --------------------------------------------------------
+
+    def test_remove_cleans_odoo_first_then_revokes_on_the_host(self):
+        state = secret_state(
+            odoos={
+                KEY_A: secret_entry(SECRET_A),
+                KEY_B: secret_entry(SECRET_B),
+            }
+        )
+        self.seed(secrets=(CHECK_SECRET, SECRET_A, SECRET_B), check_user=False)
+        self.put_state(state)
+        own = ice_row(9, "turn.exemple.test:3478?transport=udp", USER_A)
+        link = FakeLink(
+            self.events,
+            rows=HAND_ROWS + (own,),
+            params={
+                ol.PARAM_SECRET: SECRET_A,
+                ol.PARAM_URLS: "x",
+                ol.PARAM_TTL: "8",
+            },
+        )
+        final = ci.apply_odoo_remove(
+            self.run_host, link, state, KEY_A, now=NOW, root=self.root
+        )
+        self.assertEqual(
+            [e[0] for e in self.events],
+            ["set_params", "replace_rows", "host", "host-done"],
+        )
+        self.assertEqual(
+            self.events[0][1], {ol.PARAM_SECRET: None, ol.PARAM_URLS: None}
+        )
+        self.assertEqual(self.events[1][1:], (USER_A, []))
+        # Le module reste installé et sa durée de vie aussi.
+        self.assertEqual(link.params, {ol.PARAM_TTL: "8"})
+        self.assertEqual(link.rows, list(HAND_ROWS))
+        # L'autre Odoo garde son secret, donc ses allocations.
+        self.assertEqual(self.secrets(), {CHECK_SECRET, SECRET_B})
+        self.assertNotIn(KEY_A, final["odoos"])
+        self.assertEqual(self.state_on_host(), final)
+        self.assertEqual(final["turn_mode"], "secret")
+
+    def test_hand_rows_survive_add_and_remove(self):
+        """Review Focus 2 : une ligne écrite à la main sur l'hôte de coturn,
+        dont le nom n'est pas celui de l'outil, n'est jamais effacée."""
+        state = installed_state()
+        self.seed()
+        self.put_state(state)
+        link = FakeLink(self.events, rows=HAND_ROWS)
+        plan = self.plan(state, odoo_facts("absent", rows=HAND_ROWS))
+        self.assertFalse([r for r in plan.rows if r["username"] == "alice"])
+        added = self.add(link, plan, PASSWORD_1)
+        ci.apply_odoo_remove(
+            self.run_host, link, added, KEY_A, now=NOW, root=self.root
+        )
+        self.assertEqual(link.rows, list(HAND_ROWS))
+        for event in self.odoo_calls():
+            if event[0] == "replace_rows":
+                self.assertEqual(event[1], USER_A)
+                self.assertFalse(
+                    [r for r in event[2] if r["username"] != USER_A]
+                )
+        self.assertNotIn(USER_A, self.users())
+
+    def test_remove_with_odoo_unreachable_asks_before_revoking(self):
+        state = secret_state(odoos={KEY_A: secret_entry(SECRET_A)})
+        self.seed(secrets=(CHECK_SECRET, SECRET_A), check_user=False)
+        self.put_state(state)
+        link = FakeLink(self.events, fail_on={"set_params": unreachable()})
+        with self.assertRaises(ci.Refusal) as caught:
+            ci.apply_odoo_remove(
+                self.run_host, link, state, KEY_A, now=NOW, root=self.root
+            )
+        self.assertEqual(
+            caught.exception.key, "call_infra_odoo_remove_unreachable"
+        )
+        self.assertEqual(
+            caught.exception.__cause__.key, "call_infra_odoo_unreachable"
+        )
+        self.assertEqual(self.scripts, [])
+        self.assertEqual(self.secrets(), {CHECK_SECRET, SECRET_A})
+        final = ci.apply_odoo_remove(
+            self.run_host,
+            link,
+            state,
+            KEY_A,
+            now=NOW,
+            revoke_anyway=True,
+            root=self.root,
+        )
+        self.assertEqual(self.secrets(), {CHECK_SECRET})
+        self.assertEqual(self.state_on_host(), final)
+
+    def test_remove_without_a_link_needs_the_flag(self):
+        state = secret_state(odoos={KEY_A: secret_entry(SECRET_A)})
+        self.seed(secrets=(CHECK_SECRET, SECRET_A), check_user=False)
+        self.put_state(state)
+        with self.assertRaises(ci.Refusal):
+            ci.apply_odoo_remove(
+                self.run_host, None, state, KEY_A, now=NOW, root=self.root
+            )
+        ci.apply_odoo_remove(
+            self.run_host,
+            None,
+            state,
+            KEY_A,
+            now=NOW,
+            revoke_anyway=True,
+            root=self.root,
+        )
+        self.assertEqual(self.secrets(), {CHECK_SECRET})
+
+    def test_remove_of_an_unknown_odoo_touches_nothing(self):
+        state = secret_state(odoos={KEY_B: secret_entry(SECRET_B)})
+        link = FakeLink(self.events)
+        with self.assertRaises(ValueError):
+            ci.apply_odoo_remove(self.run_host, link, state, KEY_A, now=NOW)
+        self.assertEqual(self.events, [])
+
+    def test_a_failed_remove_script_is_said(self):
+        state = secret_state(odoos={KEY_A: secret_entry(SECRET_A)})
+        link = FakeLink(self.events)
+        with self.assertRaises(ci.Refusal) as caught:
+            ci.apply_odoo_remove(
+                lambda s: (1, "@@FAILED revoke\n@@ODOO_REMOVED no\n"),
+                link,
+                state,
+                KEY_A,
+                now=NOW,
+            )
+        self.assertEqual(caught.exception.key, "call_infra_odoo_host_failed")
+        self.assertEqual(caught.exception.values, {"step": "revoke"})
+
+
+# --- Vérification par serveur Odoo, et par la liste ICE d'Odoo --------------
+
+# Clés hexa et identifiants inventés de la vérification des serveurs Odoo.
+FIXED_KEY = "d" * 32
+OTHER_REALM = "autre.exemple.test"
+ICE_HOST = "turn.exemple.test"
+ICE_SECRET = "InventeSecretIce_0123456789abcdefghijklm"
+ICE_USER = "1893542400:odoo-u7"
+ICE_PASSWORD = tc.rest_credentials(ICE_SECRET, "odoo-u7", 1893542400)[1]
+
+
+def user_entry(user):
+    """La fiche d'un Odoo sans module : un compte fixe dans coturn."""
+    entry = secret_entry(SECRET_A)
+    entry.update(
+        module=False, rows=True, credential={"kind": "user", "user": user}
+    )
+    return entry
+
+
+def fixed_state(odoos=None):
+    state = installed_state()
+    state["turn_mode"] = "fixed"
+    state["odoos"] = dict(odoos or {})
+    return state
+
+
+def odoo_remote(state, secrets=(), users=(), key=CHECK_KEY, realm=REALM):
+    """Sortie de `check_remote_script` qui porte aussi les lignes de la
+    base de coturn : `@@TURN_SECRET <realm> <valeur>` et `@@TURN_USER
+    <realm> <nom> <clé>`."""
+    text = remote_output(state, {"coturn": "active", "ntfy": "active"}, key)
+    extra = [f"@@TURN_SECRET {realm} {value}\n" for value in secrets]
+    extra += [f"@@TURN_USER {realm} {n} {k}\n" for n, k in users]
+    return text.replace("@@END\n", "".join(extra) + "@@END\n")
+
+
+def rest_key(secret, now=NOW):
+    """(utilisateur, clé) que la vérification tire d'un secret de coturn."""
+    expiry = int(now.timestamp()) + ci.CHECK_REST_SECONDS
+    username, password = tc.rest_credentials(secret, ci.CHECK_USER, expiry)
+    return username, tc.long_term_key(username, REALM, password)
+
+
+class TestOdooCheck(unittest.TestCase):
+    """`check_local` sur un coturn où des serveurs Odoo sont branchés."""
+
+    def check(self, state, secrets=(), users=(), key=CHECK_KEY, **results):
+        self.allocate = FakeAllocate(**results)
+        facts = ci.parse_check_remote(odoo_remote(state, secrets, users, key))
+        return ci.check_local(
+            facts,
+            HOST,
+            None,
+            allocate=self.allocate,
+            https_get=FakeGet(),
+            now=NOW,
+        )
+
+    def calls_with(self, username, key):
+        return [
+            c
+            for c in self.allocate.calls
+            if c["username"] == username and c["key"] == key
+        ]
+
+    def test_one_line_per_odoo_one_failing_without_its_secret(self):
+        state = secret_state(
+            odoos={
+                KEY_B: secret_entry(SECRET_B),
+                KEY_A: secret_entry(SECRET_A),
+            }
+        )
+        lines = by_name(self.check(state, secrets=(CHECK_SECRET, SECRET_A)))
+        self.assertEqual(
+            lines["odoo-1"],
+            ci.CheckLine(
+                "odoo-1",
+                True,
+                "call_infra_check_odoo_relayed",
+                {"odoo": KEY_A, "relayed": "192.0.2.10:50000"},
+            ),
+        )
+        self.assertEqual(
+            lines["odoo-2"],
+            ci.CheckLine(
+                "odoo-2",
+                False,
+                "call_infra_check_odoo_no_secret",
+                {"odoo": KEY_B},
+            ),
+        )
+        (call,) = self.calls_with(*rest_key(SECRET_A))
+        self.assertEqual(
+            (call["host"], call["port"], call["transport"]),
+            (HOST, 3478, "udp"),
+        )
+        self.assertEqual(self.calls_with(*rest_key(SECRET_B)), [])
+
+    def test_odoo_lines_follow_the_turn_lines(self):
+        state = secret_state(odoos={KEY_A: secret_entry(SECRET_A)})
+        names = [
+            line.name
+            for line in self.check(state, secrets=(CHECK_SECRET, SECRET_A))
+        ]
+        self.assertEqual(names[:3], ["turn-udp", "turn-tcp", "odoo-1"])
+
+    def test_secret_mode_checks_turn_with_the_check_secret(self):
+        state = secret_state(odoos={KEY_A: secret_entry(SECRET_A)})
+        lines = by_name(self.check(state, secrets=(SECRET_A, CHECK_SECRET)))
+        self.assertTrue(lines["turn-udp"].ok)
+        self.assertTrue(lines["turn-tcp"].ok)
+        self.assertEqual(len(self.calls_with(*rest_key(CHECK_SECRET))), 2)
+        self.assertNotIn(
+            ci.CHECK_USER, [c["username"] for c in self.allocate.calls]
+        )
+
+    def test_secret_mode_without_the_check_secret_says_so(self):
+        state = secret_state(odoos={KEY_A: secret_entry(SECRET_A)})
+        lines = by_name(self.check(state, secrets=(SECRET_A,)))
+        self.assertEqual(
+            lines["turn-udp"],
+            ci.CheckLine("turn-udp", None, "call_infra_check_no_secret"),
+        )
+        self.assertTrue(lines["odoo-1"].ok)
+
+    def test_production_private_line_uses_the_check_secret(self):
+        state = production_state()
+        state["turn_mode"] = "secret"
+        state["check_secret_sha256"] = sha(CHECK_SECRET)
+        seen = []
+
+        def permission(host, port, transport, username, key, peer, **kw):
+            seen.append((username, key))
+            return tc.Allocation(False, None, "403 Forbidden")
+
+        facts = ci.parse_check_remote(
+            odoo_remote(state, secrets=(CHECK_SECRET,), realm="exemple.test")
+        )
+        lines = by_name(
+            ci.check_local(
+                facts,
+                HOST,
+                None,
+                allocate=FakeAllocate(),
+                https_get=FakeGet(),
+                now=NOW,
+                permission=permission,
+            )
+        )
+        self.assertTrue(lines["private-denied"].ok)
+        expiry = int(NOW.timestamp()) + ci.CHECK_REST_SECONDS
+        username, password = tc.rest_credentials(
+            CHECK_SECRET, ci.CHECK_USER, expiry
+        )
+        self.assertEqual(
+            seen,
+            [(username, tc.long_term_key(username, "exemple.test", password))],
+        )
+
+    def test_fixed_odoo_allocates_with_its_user_key(self):
+        state = fixed_state({KEY_A: user_entry(USER_A)})
+        lines = by_name(self.check(state, users=((USER_A, FIXED_KEY),)))
+        self.assertEqual(
+            lines["odoo-1"].detail, "call_infra_check_odoo_relayed"
+        )
+        self.assertEqual(
+            len(self.calls_with(USER_A, bytes.fromhex(FIXED_KEY))), 1
+        )
+        # Le compte de contrôle long terme reste celui du mode fixe.
+        self.assertEqual(
+            len(self.calls_with(ci.CHECK_USER, bytes.fromhex(CHECK_KEY))), 2
+        )
+
+    def test_fixed_odoo_whose_user_is_gone(self):
+        state = fixed_state({KEY_A: user_entry(USER_A)})
+        lines = by_name(self.check(state))
+        self.assertEqual(
+            lines["odoo-1"],
+            ci.CheckLine(
+                "odoo-1",
+                False,
+                "call_infra_check_odoo_no_user",
+                {"odoo": KEY_A, "user": USER_A},
+            ),
+        )
+
+    def test_a_refused_allocation_names_the_odoo_and_the_error(self):
+        state = fixed_state({KEY_A: user_entry(USER_A)})
+        refused = tc.Allocation(False, None, "401 Unauthorized")
+        lines = by_name(
+            self.check(state, users=((USER_A, FIXED_KEY),), udp=refused)
+        )
+        self.assertEqual(
+            lines["odoo-1"],
+            ci.CheckLine(
+                "odoo-1",
+                False,
+                "call_infra_check_odoo_error",
+                {"odoo": KEY_A, "error": "401 Unauthorized"},
+            ),
+        )
+
+    def test_rows_of_another_realm_do_not_count(self):
+        state = secret_state(odoos={KEY_A: secret_entry(SECRET_A)})
+        facts = ci.parse_check_remote(
+            odoo_remote(
+                state, secrets=(CHECK_SECRET, SECRET_A), realm=OTHER_REALM
+            )
+        )
+        lines = by_name(
+            ci.check_local(
+                facts,
+                HOST,
+                None,
+                allocate=FakeAllocate(),
+                https_get=FakeGet(),
+                now=NOW,
+            )
+        )
+        self.assertEqual(
+            lines["odoo-1"].detail, "call_infra_check_odoo_no_secret"
+        )
+        self.assertEqual(
+            lines["turn-udp"].detail, "call_infra_check_no_secret"
+        )
+
+    def test_no_secret_reaches_a_line(self):
+        state = secret_state(
+            odoos={KEY_A: secret_entry(SECRET_A), KEY_B: user_entry(USER_A)}
+        )
+        lines = self.check(
+            state,
+            secrets=(CHECK_SECRET, SECRET_A),
+            users=((USER_A, FIXED_KEY),),
+        )
+        text = repr(lines)
+        for secret in (CHECK_SECRET, SECRET_A, FIXED_KEY, CHECK_KEY):
+            self.assertNotIn(secret, text)
+
+    def test_parse_keeps_coturn_rows_and_drops_malformed_ones(self):
+        facts = ci.parse_check_remote(
+            f"@@TURN_SECRET {REALM} {SECRET_A}\n"
+            f"@@TURN_SECRET {REALM}\n"
+            f"@@TURN_SECRET {REALM} a b\n"
+            f"@@TURN_USER {REALM} {USER_A} {FIXED_KEY}\n"
+            f"@@TURN_USER {REALM} {USER_A} pas-hexa\n"
+            f"@@TURN_USER {REALM} {USER_A}\n"
+            "@@END\n"
+        )
+        self.assertEqual(facts["turn_secrets"], [(REALM, SECRET_A)])
+        self.assertEqual(facts["turn_users"], {(REALM, USER_A): FIXED_KEY})
+
+
+class TestOdooCheckRemoteRun(OdooSandbox):
+    """`check_remote_script` lit les secrets et les comptes de la vraie base
+    SQLite de coturn, en lecture seule."""
+
+    def test_reads_every_secret_and_user_of_the_database(self):
+        self.seed(
+            secrets=(SECRET_A, CHECK_SECRET), users=((USER_A, FIXED_KEY),)
+        )
+        con = sqlite3.connect(self.db)
+        con.execute(
+            "insert into turn_secret values (?, ?)", (OTHER_REALM, SECRET_B)
+        )
+        con.commit()
+        con.close()
+        self.put_state(secret_state(odoos={KEY_A: secret_entry(SECRET_A)}))
+        write(
+            os.path.join(self.stubs, "systemctl"),
+            "#!/bin/sh\n"
+            'case "$1 $2" in\n'
+            "  'cat coturn') exit 0 ;;\n"
+            "  'is-active coturn') echo active ;;\n"
+            "  'show -p') echo turnserver ;;\n"
+            "  *) exit 3 ;;\n"
+            "esac\n",
+        )
+        before = self.secrets(), self.users()
+        done = self.run_script(ci.check_remote_script(root=self.root))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        facts = ci.parse_check_remote(done.stdout)
+        self.assertEqual(
+            sorted(facts["turn_secrets"]),
+            sorted(
+                [
+                    (REALM, SECRET_A),
+                    (REALM, CHECK_SECRET),
+                    (OTHER_REALM, SECRET_B),
+                ]
+            ),
+        )
+        self.assertEqual(
+            facts["turn_users"],
+            {(REALM, ci.CHECK_USER): "c" * 32, (REALM, USER_A): FIXED_KEY},
+        )
+        self.assertEqual(facts["check_key"], "c" * 32)
+        self.assertEqual((self.secrets(), self.users()), before)
+        reads = [a for a in self.argv() if a.startswith("sqlite3 ")]
+        self.assertTrue(reads)
+        self.assertTrue(all("-readonly" in a for a in reads), reads)
+
+
+def ice_server(url, username=ICE_USER, credential=ICE_PASSWORD):
+    entry = {"urls": url}
+    if username is not None:
+        entry["username"] = username
+    if credential is not None:
+        entry["credential"] = credential
+    return entry
+
+
+ICE_LIST = [
+    {"urls": f"stun:{ICE_HOST}:3478"},
+    ice_server(f"turn:{ICE_HOST}:3478?transport=udp"),
+    ice_server(f"turn:{ICE_HOST}:3478?transport=tcp"),
+    ice_server(f"turns:{ICE_HOST}:5349?transport=tcp"),
+]
+
+
+class TestCheckThroughOdoo(unittest.TestCase):
+    """`check_through_odoo` : la liste ICE qu'Odoo remet à un appelant,
+    allouée telle quelle."""
+
+    def run_check(self, ice, **kw):
+        self.allocate = kw.pop("allocate", None) or FakeAllocate()
+        kw.setdefault("now", NOW)
+        return ci.check_through_odoo(
+            ice,
+            REALM,
+            kw.pop("address", None),
+            kw.pop("cafile", None),
+            allocate=self.allocate,
+            **kw,
+        )
+
+    def test_every_turn_url_is_allocated_and_stun_is_skipped(self):
+        lines = self.run_check(ICE_LIST, cafile="/ca.pem")
+        self.assertEqual(
+            [(c["transport"], c["port"]) for c in self.allocate.calls],
+            [("udp", 3478), ("tcp", 3478), ("tls", 5349)],
+        )
+        key = tc.long_term_key(ICE_USER, REALM, ICE_PASSWORD)
+        for call in self.allocate.calls:
+            self.assertEqual(
+                (call["host"], call["username"]), (ICE_HOST, ICE_USER)
+            )
+            self.assertEqual(call["key"], key)
+        self.assertEqual(
+            [(c["cafile"], c["server_name"]) for c in self.allocate.calls],
+            [(None, None), (None, None), ("/ca.pem", ICE_HOST)],
+        )
+        self.assertEqual(
+            [line.name for line in lines],
+            [
+                f"odoo-ice-turn:{ICE_HOST}:3478?transport=udp",
+                f"odoo-ice-turn:{ICE_HOST}:3478?transport=tcp",
+                f"odoo-ice-turns:{ICE_HOST}:5349?transport=tcp",
+            ],
+        )
+        self.assertEqual(
+            lines[0].values,
+            {
+                "url": f"turn:{ICE_HOST}:3478?transport=udp",
+                "relayed": "192.0.2.10:50000",
+            },
+        )
+        self.assertTrue(all(line.ok for line in lines))
+
+    def test_credentials_are_never_in_a_line(self):
+        refused = tc.Allocation(False, None, "401 Unauthorized")
+        for allocate in (FakeAllocate(), FakeAllocate(udp=refused)):
+            text = repr(self.run_check(ICE_LIST, allocate=allocate))
+            self.assertNotIn(ICE_PASSWORD, text)
+            self.assertNotIn(ICE_USER, text)
+
+    def test_an_expired_username_reads_false_with_the_reason(self):
+        expired = f"{int(NOW.timestamp()) - 60}:odoo-u7"
+        refused = tc.Allocation(False, None, "401 Unauthorized")
+        (line,) = self.run_check(
+            [ice_server(f"turn:{ICE_HOST}:3478", username=expired)],
+            allocate=FakeAllocate(udp=refused),
+        )
+        self.assertFalse(line.ok)
+        self.assertEqual(line.detail, "call_infra_check_ice_expired")
+        self.assertEqual(line.values["error"], "401 Unauthorized")
+        self.assertEqual(line.values["url"], f"turn:{ICE_HOST}:3478")
+
+    def test_a_refusal_before_expiry_is_an_error(self):
+        refused = tc.Allocation(False, None, "401 Unauthorized")
+        (line,) = self.run_check(
+            [ice_server(f"turn:{ICE_HOST}:3478?transport=udp")],
+            allocate=FakeAllocate(udp=refused),
+        )
+        self.assertEqual(
+            line,
+            ci.CheckLine(
+                f"odoo-ice-turn:{ICE_HOST}:3478?transport=udp",
+                False,
+                "call_infra_check_ice_error",
+                {
+                    "url": f"turn:{ICE_HOST}:3478?transport=udp",
+                    "error": "401 Unauthorized",
+                },
+            ),
+        )
+
+    def test_urls_as_a_list_defaults_and_an_address_override(self):
+        entry = ice_server(
+            [
+                f"turn:{ICE_HOST}",
+                f"turns:{ICE_HOST}",
+                "turn:[2001:db8::5]:3479",
+            ]
+        )
+        self.run_check([entry], address="192.0.2.10")
+        self.assertEqual(
+            [
+                (c["host"], c["port"], c["transport"], c["server_name"])
+                for c in self.allocate.calls
+            ],
+            [
+                ("192.0.2.10", 3478, "udp", None),
+                ("192.0.2.10", 5349, "tls", ICE_HOST),
+                ("192.0.2.10", 3479, "udp", None),
+            ],
+        )
+
+    def test_ipv6_host_without_override(self):
+        self.run_check([ice_server("turn:[2001:db8::5]:3478?transport=tcp")])
+        self.assertEqual(self.allocate.calls[0]["host"], "2001:db8::5")
+
+    def test_odoo_handing_no_turn_url(self):
+        for ice in (False, None, [], [{"urls": f"stun:{ICE_HOST}:3478"}]):
+            self.assertEqual(
+                self.run_check(ice),
+                [ci.CheckLine("odoo-ice", False, "call_infra_check_ice_none")],
+            )
+            self.assertEqual(self.allocate.calls, [])
+
+    def test_missing_credential_bad_url_and_foreign_host(self):
+        lines = self.run_check(
+            [
+                ice_server(f"turn:{ICE_HOST}:3478", credential=None),
+                ice_server("turn:relais.autre.test:3478"),
+                ice_server(f"turns:{ICE_HOST}:5349?transport=udp"),
+                ice_server("pas une url"),
+            ],
+            turn_host=ICE_HOST.upper(),
+        )
+        self.assertEqual(
+            [(line.ok, line.detail) for line in lines],
+            [
+                (False, "call_infra_check_ice_no_credential"),
+                (None, "call_infra_check_ice_foreign"),
+                (None, "call_infra_check_ice_bad_url"),
+                (None, "call_infra_check_ice_bad_url"),
+            ],
+        )
+        self.assertEqual(self.allocate.calls, [])
+
+
 class TestStdlibOnly(unittest.TestCase):
-    ALLOWED_SIBLINGS = {"script.todo.ntfy_mobile", "script.todo.turn_client"}
+    ALLOWED_SIBLINGS = {
+        "script.todo.ntfy_mobile",
+        "script.todo.odoo_link",
+        "script.todo.turn_client",
+    }
 
     def test_module_imports_only_stdlib(self):
         with open(os.path.join(REPO, "script", "todo", "call_infra.py")) as f:

@@ -6,8 +6,8 @@
 d'installation, script d'installation, état de l'hôte, vérification et
 désinstallation.
 
-Fonctions pures, stdlib seule (plus `ntfy_mobile` et `turn_client`, stdlib
-seule aussi) :
+Fonctions pures, stdlib seule (plus `ntfy_mobile`, `odoo_link` et
+`turn_client`, stdlib seule aussi) :
 le menu de `todo.py` les appelle, les scripts `sh` qu'elles construisent
 sont exécutés en root par `ntfy_mobile.LocalHost` ou `SshHost`, et leur
 sortie est relue par des lignes `@@NOM valeur`.
@@ -24,9 +24,22 @@ Déroulé :
    qu'une fois chaque service vu actif.
 4. `check_remote_script()` lit l'hôte sans rien écrire ; `check_local()`
    en tire le verdict depuis la machine qui lance `todo.py` : allocations
-   TURN réelles, santé de ntfy, certificat, pare-feu, unités.
+   TURN réelles (dont une par serveur Odoo branché, sous ce que coturn
+   connaît de lui), santé de ntfy, certificat, pare-feu, unités.
+   `check_through_odoo()` alloue la liste ICE qu'un Odoo remet à un
+   appelant, telle quelle.
 5. `uninstall_script(state, remove_data, stamp)` défait ce que l'état
    consigne et n'efface l'état qu'en dernier, une fois tout réussi.
+6. `odoo_add_script`, `odoo_remove_script` et `odoo_rollback_script`
+   posent ou retirent, dans la base de coturn, le secret (module
+   `erplibre_turn`) ou le compte fixe d'un serveur Odoo ; `turn_mode_for`
+   dit le mode de coturn que ce serveur demande, `ice_urls` les URL que le
+   module distribue.
+7. `plan_odoo_add(state, facts, url, base, ...)` rend un `OdooPlan` (ou
+   refuse) sans rien écrire ; `apply_odoo_add` pose l'identifiant sur
+   coturn, puis écrit Odoo, et défait coturn quand Odoo refuse ;
+   `apply_odoo_remove` nettoie Odoo, puis révoque sur l'hôte. Les deux
+   lancent leurs scripts par le `run` que l'appelant leur donne.
 
 L'état (`STATE_PATH`, root 0600) est le seul registre de ce que l'outil a
 fait sur l'hôte ; il ne porte aucun secret. Avant de toucher à un service,
@@ -49,6 +62,7 @@ import ipaddress
 import json
 import os
 import re
+import secrets
 import shlex
 import socket
 import ssl
@@ -56,6 +70,7 @@ import subprocess
 import tempfile
 
 from script.todo import ntfy_mobile as nm
+from script.todo import odoo_link as ol
 from script.todo import turn_client
 
 STATE_PATH = "/etc/erplibre-call/state.json"
@@ -75,6 +90,11 @@ SERVICES = ("coturn", "ntfy")
 # désinstallation relisent.
 FIREWALL_LABELS = SERVICES + ("nginx", "certbot")
 MODES = ("development", "production")
+# Mode d'identification de coturn, un seul à la fois (coturn 4.6 ne les
+# mélange pas) : « fixed », des comptes long terme (`lt-cred-mech`) ;
+# « secret », des identifiants temporaires signés par les secrets de
+# `turn_secret` (`use-auth-secret`). Absent de l'état : « fixed ».
+TURN_MODES = ("fixed", "secret")
 # « letsencrypt » n'existe qu'en production ; « none » y est refusé.
 TLS_MODES = ("none", "supplied", "letsencrypt")
 # Défi ACME : HTTP-01 par le webroot d'un nginx, HTTP-01 par certbot qui
@@ -334,7 +354,13 @@ class InstallPlan:
     `nginx_include` : install_nginx.sh ajoute sa ligne include à nginx.conf
     (disposition arch-include sans elle) ; le script lui en donne l'accord
     (NGINX_ADOPT_INCLUDE=1), et `diffs` montre la ligne quand nginx.conf
-    est déjà sur l'hôte."""
+    est déjà sur l'hôte.
+    `purge_secrets` : empreintes des anciens secrets d'Odoo expirés que le
+    script efface de la base de coturn ; `new_state` ne les porte plus.
+    `odoo_readd` : clés des serveurs Odoo dont les URL de TURN changent
+    avec ce plan (nom de TURN, ports, TLS) et qu'il faut ajouter de
+    nouveau pour qu'ils les reçoivent ; l'avertissement est la clé
+    ODOO_READD_WARNING (valeur `odoos`)."""
 
     answers: Answers
     adopt: tuple[str, ...]
@@ -345,6 +371,8 @@ class InstallPlan:
     lineage_unchanged: bool = False
     nginx_include: bool = False
     certbot_force: bool = False
+    purge_secrets: tuple[str, ...] = ()
+    odoo_readd: tuple[str, ...] = ()
 
 
 # --- Sonde ------------------------------------------------------------------
@@ -1104,10 +1132,13 @@ DENIED_PEER_RANGES = (
 )
 
 
-def coturn_config(answers):
+def coturn_config(answers, turn_mode=None):
     """Le `turnserver.conf` qu'`install_coturn.sh` (`write_config`) écrit
     pour ces réponses, au caractère près : il sert au diff montré avant
     d'adopter et à reconnaître une configuration déjà à jour.
+
+    `turn_mode` est celui de l'état (`TURN_AUTH` de l'installateur) :
+    « secret » écrit `use-auth-secret`, tout autre valeur `lt-cred-mech`.
 
     Développement : TURN_ALLOW_PRIVATE=1, aucune ligne `denied-peer-ip`.
     Production : une ligne `denied-peer-ip` par plage de
@@ -1133,7 +1164,7 @@ def coturn_config(answers):
         f"min-port={low}",
         f"max-port={high}",
         "fingerprint",
-        "lt-cred-mech",
+        "use-auth-secret" if turn_mode == "secret" else "lt-cred-mech",
         f"realm={answers.public_name}",
         f"userdb={COTURN_DB}",
         "no-cli",
@@ -2092,7 +2123,13 @@ def plan_install(facts, answers, now):
     certificat fourni illisible, d'une autre clé, expiré ou sans l'un des
     noms de `certificate_names` (`call_infra_cert_unreadable`,
     `call_infra_cert_key_mismatch`, `call_infra_cert_expired`,
-    `call_infra_cert_name_missing`).
+    `call_infra_cert_name_missing`), nom public changé alors que des
+    serveurs Odoo sont branchés (`call_infra_odoo_realm`).
+
+    La configuration de coturn voulue suit le `turn_mode` de l'état
+    (`coturn_config`) : une réinstallation garde le mode qu'un serveur Odoo
+    a choisi. Les anciens secrets d'Odoo expirés partent de l'état et de la
+    base (`purge_secrets`).
 
     `nothing_to_do` : chaque service choisi est consigné avec les mêmes
     réglages, son unité est active et sa configuration sur l'hôte est déjà
@@ -2121,6 +2158,7 @@ def plan_install(facts, answers, now):
             expected=STATE_VERSION,
         )
     _check_answers(answers)
+    readd = _odoo_readd(prior, answers)
     if is_production(answers):
         _check_production(facts, answers)
     _check_port_values(answers)
@@ -2144,7 +2182,7 @@ def plan_install(facts, answers, now):
             config = COTURN_CONFIGS[facts.family]
             if current:
                 unit, config = current["unit"], current["config"]
-            desired = coturn_config(answers)
+            desired = coturn_config(answers, prior.get("turn_mode"))
             tls_files = [
                 f"{COTURN_TLS_DIR}/turn.crt",
                 f"{COTURN_TLS_DIR}/turn.key",
@@ -2221,6 +2259,8 @@ def plan_install(facts, answers, now):
     unchanged = unchanged and before == [
         new_state.get(name) for name in ("nginx", "certbot")
     ]
+    new_state, purge = _purged(new_state, now)
+    unchanged = unchanged and not purge
     letsencrypt = _uses_certbot(answers)
     return InstallPlan(
         answers=answers,
@@ -2234,7 +2274,40 @@ def plan_install(facts, answers, now):
         ),
         nginx_include=include,
         certbot_force=letsencrypt and _certbot_force(facts, answers),
+        purge_secrets=tuple(purge),
+        odoo_readd=readd,
     )
+
+
+def _odoo_readd(prior, answers):
+    """Clés des serveurs Odoo de `prior` dont les URL de TURN changent avec
+    `answers`, triées. Le nom public est le realm de coturn : il entre dans
+    la clé de chaque compte fixe, qui ne se migre pas, et dans l'URL de
+    chaque Odoo ; le changer avec des Odoo branchés est refusé
+    (`call_infra_odoo_realm`). L'installeur passe les lignes de
+    `turn_secret` au nouveau realm (`remove_check_user`). Un compte fixe ne reçoit pas de `turns:` :
+    un changement de TLS ne concerne que les Odoo du module."""
+    odoos = _odoos(prior)
+    before = state_answers(prior) if odoos else None
+    if (
+        before is None
+        or "coturn" not in before.services
+        or "coturn" not in answers.services
+    ):
+        return ()
+    if before.public_name != answers.public_name:
+        raise Refusal(
+            "call_infra_odoo_realm",
+            old=before.public_name,
+            new=answers.public_name,
+            odoos=", ".join(sorted(odoos)),
+        )
+    changed = []
+    for key, entry in odoos.items():
+        module = isinstance(entry, dict) and entry.get("module") is True
+        if _ice_urls_for(before, module) != _ice_urls_for(answers, module):
+            changed.append(key)
+    return tuple(sorted(changed))
 
 
 def _is_backup_of(config, backup):
@@ -2404,7 +2477,20 @@ _LIVE = f'"$R"{shlex.quote(LINEAGE_DIR)}'
 
 def _coturn_variables(plan):
     """Variables d'install_coturn.sh communes à ses passages."""
-    answers = plan.answers
+    return _coturn_env(
+        plan.answers,
+        plan.new_state.get("turn_mode"),
+        "coturn" in plan.adopt,
+    )
+
+
+def _coturn_env(answers, turn_mode=None, adopt=False):
+    """Variables d'install_coturn.sh pour `answers` : celles d'un plan
+    (`_coturn_variables`) comme celles de la bascule de mode d'un ajout
+    d'Odoo (`odoo_add_script`). `turn_mode` (« fixed », « secret ») part
+    en TURN_AUTH ; None, d'un état qui n'en consigne pas, n'exporte rien
+    et l'installateur garde son défaut, le mode fixe. `adopt` :
+    TURN_GARDER_CONFIG=1."""
     low, high = relay_range(answers)
     variables = {
         "TURN_REALM": answers.public_name,
@@ -2418,7 +2504,7 @@ def _coturn_variables(plan):
     # refuse, et la configuration écrite ne serait plus celle que
     # `coturn_config` décrit. Un plan de production ne l'exporte jamais :
     # le défaut de l'installateur refuse ces plages.
-    if plan.new_state.get("mode") == "development":
+    if answers.mode == "development":
         variables["TURN_ALLOW_PRIVATE"] = "1"
     # TLS sur 443 au lieu de TURN_TLS_PORT : coturn ne sert TLS que sur un
     # port à la fois. L'installateur refuse 443 sans certificat : avec
@@ -2427,12 +2513,14 @@ def _coturn_variables(plan):
         variables["TURN_ALT_TLS_PORT"] = TURNS_ALT_PORT
     if answers.external_ip:
         variables["TURN_EXTERNAL_IP"] = answers.external_ip
-    if "coturn" in plan.adopt:
+    if adopt:
         variables["TURN_GARDER_CONFIG"] = "1"
+    if turn_mode in TURN_MODES:
+        variables["TURN_AUTH"] = turn_mode
     return variables
 
 
-def _lineage_exports(plan, indent):
+def _lineage_exports(answers, indent):
     """Lignes qui donnent à install_coturn.sh la lignée certbot comme
     certificat, et 443 avec `turns_443`."""
     names = ["TURN_CERT_FILE", "TURN_KEY_FILE"]
@@ -2440,7 +2528,7 @@ def _lineage_exports(plan, indent):
         f'TURN_CERT_FILE={_LIVE}"/fullchain.pem"',
         f'TURN_KEY_FILE={_LIVE}"/privkey.pem"',
     ]
-    if plan.answers.turns_443:
+    if answers.turns_443:
         lines.append(f"TURN_ALT_TLS_PORT={TURNS_ALT_PORT}")
         names.append("TURN_ALT_TLS_PORT")
     lines.append("export " + " ".join(names))
@@ -2480,7 +2568,7 @@ def _coturn_block(plan):
     lines += ["(", "  umask 022"] + _export(_coturn_variables(plan), raw)
     if answers.tls == "letsencrypt":
         lines.append('  if [ "$LE" = 1 ]; then')
-        lines += _lineage_exports(plan, "    ")
+        lines += _lineage_exports(answers, "    ")
         lines.append("  fi")
     lines += ['  exec bash "$D/install_coturn.sh"', ")", "RC_coturn=$?"]
     return lines
@@ -2501,7 +2589,7 @@ def _coturn_lineage_lines(plan):
         "    umask 022",
     ]
     lines += ["  " + line for line in _export(_coturn_variables(plan))]
-    lines += _lineage_exports(plan, "    ")
+    lines += _lineage_exports(plan.answers, "    ")
     lines += [
         '    exec bash "$D/install_coturn.sh"',
         "  )",
@@ -3108,6 +3196,10 @@ def install_script(plan, stamp, root=""):
     l'installateur le tire sur l'hôte. Le certificat, la clé et les
     identifiants DNS n'y figurent qu'en base64. `root` préfixe chaque
     chemin de l'hôte (tests).
+
+    `plan.purge_secrets` : ces anciens secrets d'Odoo sont effacés de la
+    base de coturn avant l'écriture de l'état ; un échec arrête le script
+    sans écrire l'état, qui les nomme encore pour la relance.
     """
     if not _STAMP.match(stamp or ""):
         raise ValueError(f"stamp: {stamp!r}")
@@ -3219,6 +3311,7 @@ def install_script(plan, stamp, root=""):
             lines.append(f'[ "$RC_{svc}" = 0 ] || fail {svc}')
     if production:
         lines += _production_lines(plan)
+    lines += _purge_lines(plan, state)
     units = [(svc, state["services"][svc]["unit"]) for svc in services]
     if _uses_nginx(answers):
         units.append(("nginx", "nginx"))
@@ -3841,12 +3934,14 @@ def with_firewall(state, record):
     return updated
 
 
-def state_write_script(state, root=""):
+def state_write_script(state, root="", pending_taken=True):
     """Script `sh`, lancé en root, qui remplace l'état de l'hôte par
-    `state` (après `with_firewall`) : `.new` en 0600 puis renommage, puis
-    la fiche `PENDING_DIR/firewall` retirée : l'appelant y a pris les
-    règles (`firewall_record`, argument `pending`). Dernière ligne
-    `@@SAVED yes`, ou `@@FAILED state` et `@@SAVED no`."""
+    `state` (après `with_firewall`) : `.new` en 0600 puis renommage, puis,
+    avec `pending_taken`, la fiche `PENDING_DIR/firewall` retirée :
+    l'appelant y a pris les règles (`firewall_record`, argument
+    `pending`). Sans lui, la fiche reste pour qui la consignera. Dernière
+    ligne `@@SAVED yes`, ou `@@FAILED state` et `@@SAVED no`."""
+    pending = [f'rm -f "$R"{shlex.quote(PENDING_DIR)}/firewall']
     lines = [
         "set -u",
         f"R={shlex.quote(root)}",
@@ -3855,11 +3950,1263 @@ def state_write_script(state, root=""):
         'fail() { echo "@@FAILED $1"; echo "@@SAVED no"; exit 1; }',
         f'mkdir -p "$R"{shlex.quote(CALL_DIR)} || fail state',
         *_state_write_lines(state),
-        f'rm -f "$R"{shlex.quote(PENDING_DIR)}/firewall',
+        *(pending if pending_taken else []),
         'echo "@@SAVED yes"',
         "",
     ]
     return "\n".join(lines)
+
+
+# --- Serveurs Odoo ----------------------------------------------------------
+
+# Durée de vie par défaut des identifiants temporaires, en heures : celle du
+# paramètre `erplibre_turn.ttl_hours` du module quand il est absent.
+DEFAULT_TTL_HOURS = 24
+# Avertissement d'un plan d'installation qui change les URL de TURN des
+# serveurs Odoo branchés (`InstallPlan.odoo_readd`), valeur `odoos`.
+ODOO_READD_WARNING = "call_infra_odoo_readd"
+# Table de l'outil dans la base de coturn, que coturn ne lit pas : la clé
+# qu'un compte fixe avait avant d'être remplacé y reste, et
+# `odoo_rollback_script` la remet en place quand la base Odoo n'a pas pu
+# recevoir le nouveau mot de passe.
+HELD_TABLE = "erplibre_held_user"
+# Un secret ou un mot de passe de `secrets.token_urlsafe` : il entre tel quel
+# dans une requête SQL et dans `turn_secret.value` (varchar(127)).
+_CREDENTIAL = re.compile(r"^[A-Za-z0-9_-]{16,127}$")
+_DIGEST = re.compile(r"^[0-9a-f]{64}$")
+_OWNED_USER = re.compile(r"^erplibre-[0-9a-f]{8}$")
+_UNIT_NAME = re.compile(r"^[A-Za-z0-9@._-]+$")
+_ODOO_DONE = ("ODOO_ADDED", "ODOO_REMOVED", "ODOO_ROLLBACK")
+# Tables que les scripts d'un serveur Odoo écrivent, au schéma de coturn
+# 4.6 (`schema_sql` d'install_coturn.sh) ; IF NOT EXISTS laisse en place
+# une base déjà créée.
+_USERDB_SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS turnusers_lt ( realm varchar(127)"
+    " default '', name varchar(512), hmackey char(128),"
+    " PRIMARY KEY (realm,name));",
+    "CREATE TABLE IF NOT EXISTS turn_secret (realm varchar(127)"
+    " default '', value varchar(127), primary key (realm,value));",
+    f"CREATE TABLE IF NOT EXISTS {HELD_TABLE} (realm varchar(127)"
+    " default '', name varchar(512), hmackey char(128),"
+    " PRIMARY KEY (realm,name));",
+)
+
+
+def odoo_ttl_hours(raw):
+    """La durée de vie en heures que le module `erplibre_turn` applique à
+    la valeur brute de `erplibre_turn.ttl_hours` : absente ou illisible,
+    24 ; zéro ou négative, 1. La même règle que `ttl_hours` du module, pour
+    que l'ancien secret d'une rotation vive autant que les identifiants
+    qu'il a signés."""
+    if raw is None or raw is False or raw == "":
+        return DEFAULT_TTL_HOURS
+    try:
+        hours = int(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_TTL_HOURS
+    return max(hours, 1)
+
+
+def _ice_urls_for(answers, tls=True):
+    """Les URL de TURN de ces réponses : STUN, TURN en UDP et en TCP sur
+    `turn_port`, et avec `tls` et un certificat, TURN sur TLS au port que
+    coturn sert (`coturn_tls_port`). L'hôte est le nom de TURN
+    (`turn_host`), entre crochets pour une IPv6."""
+    host = _url_host(turn_host(answers))
+    port = answers.turn_port
+    urls = [
+        f"stun:{host}:{port}",
+        f"turn:{host}:{port}?transport=udp",
+        f"turn:{host}:{port}?transport=tcp",
+    ]
+    if tls and has_tls(answers):
+        urls.append(f"turns:{host}:{coturn_tls_port(answers)}?transport=tcp")
+    return urls
+
+
+def ice_urls(state):
+    """Les URL que le module `erplibre_turn` distribue
+    (`erplibre_turn.urls`) pour le coturn de cet état : trois sans TLS,
+    quatre avec un `turns:`. ValueError pour un état sans coturn."""
+    answers = state_answers(state)
+    if answers is None or "coturn" not in answers.services:
+        raise ValueError("ice_urls: no coturn in the state")
+    return _ice_urls_for(answers)
+
+
+def _odoos(state):
+    """Le registre des serveurs Odoo branchés, {clé: fiche} ; {} quand
+    l'état n'en porte pas."""
+    odoos = state.get("odoos") if isinstance(state, dict) else None
+    return odoos if isinstance(odoos, dict) else {}
+
+
+def turn_mode_for(state, module_installed):
+    """Le mode de coturn qu'un serveur Odoo demande : « secret » avec le
+    module `erplibre_turn`, « fixed » sans lui. Refuse
+    (`call_infra_turn_mode_mismatch`, valeurs `mode` et `odoos`) quand
+    d'autres Odoo sont branchés sur un coturn de l'autre mode : coturn 4.6
+    ne mélange pas les deux. Sans Odoo branché, l'un ou l'autre est
+    accepté, et l'ajout fait basculer coturn."""
+    wanted = "secret" if module_installed else "fixed"
+    mode = state.get("turn_mode") if isinstance(state, dict) else None
+    mode = mode if mode in TURN_MODES else "fixed"
+    odoos = _odoos(state)
+    if odoos and mode != wanted:
+        raise Refusal(
+            "call_infra_turn_mode_mismatch",
+            mode=mode,
+            odoos=", ".join(sorted(odoos)),
+        )
+    return wanted
+
+
+def _switch_to(state, mode):
+    """Le mode vers lequel la configuration de coturn bascule pour accueillir
+    un Odoo de `mode`, ou None quand elle y est déjà. Un état sans
+    `turn_mode` est en `lt-cred-mech`, déjà le mode fixe."""
+    current = state.get("turn_mode")
+    if mode == "secret" and current != "secret":
+        return "secret"
+    if mode == "fixed" and current == "secret":
+        return "fixed"
+    return None
+
+
+def _sha256(value):
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _expired(item, now):
+    """Vrai quand l'ancien secret `item` a passé son `expires_at`. Une date
+    illisible compte pour passée : un secret ne reste jamais sans fin."""
+    try:
+        when = datetime.datetime.fromisoformat(str(item.get("expires_at")))
+    except ValueError:
+        return True
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.timezone.utc)
+    return when <= now
+
+
+def _purged(state, now):
+    """(copie de `state` sans les anciens secrets expirés à `now`, leurs
+    empreintes). Une entrée qui n'est pas un dict part sans empreinte."""
+    new = copy.deepcopy(state)
+    digests = []
+    for entry in _odoos(new).values():
+        if not isinstance(entry, dict) or not isinstance(
+            entry.get("retired"), list
+        ):
+            continue
+        kept = []
+        for item in entry["retired"]:
+            if not isinstance(item, dict):
+                continue
+            if not _expired(item, now):
+                kept.append(item)
+            elif _DIGEST.match(str(item.get("value_sha256", ""))):
+                digests.append(item["value_sha256"])
+        entry["retired"] = kept
+    return new, digests
+
+
+def _coturn_target(state):
+    """(unité de coturn, realm) de l'état ; ValueError sans coturn. Les deux
+    finissent dans un script root : l'unité a la forme d'un nom d'unité, le
+    realm celle de `_NAME`."""
+    answers = state_answers(state)
+    if answers is None or "coturn" not in answers.services:
+        raise ValueError("no coturn in the state")
+    record = state["services"]["coturn"]
+    unit = record.get("unit")
+    if not isinstance(unit, str) or not _UNIT_NAME.match(unit):
+        raise ValueError(f"coturn unit: {unit!r}")
+    if not _NAME.match(answers.public_name or ""):
+        raise ValueError(f"realm: {answers.public_name!r}")
+    return unit, answers.public_name
+
+
+def _has_ntfy(state):
+    services = state.get("services") if isinstance(state, dict) else None
+    return isinstance(services, dict) and isinstance(
+        services.get("ntfy"), dict
+    )
+
+
+def _check_exempt(address):
+    """Refuse (`call_infra_odoo_exempt`) ce qui n'est pas UNE adresse IP,
+    et la boucle locale, l'adresse non spécifiée et le lien local, sous
+    leur forme IPv4 projetée en IPv6 comprise : derrière nginx, ntfy voit
+    chaque client en 127.0.0.1, et l'exempter exempterait tout le monde.
+    Un réseau est refusé, même étroit : ntfy exempterait chaque client
+    qu'il couvre, et 0.0.0.0/0 les couvre tous."""
+    try:
+        if address != address.strip():
+            raise ValueError(address)
+        found = ipaddress.ip_address(address)
+    except (AttributeError, TypeError, ValueError):
+        raise Refusal("call_infra_odoo_exempt", address=address) from None
+    found = getattr(found, "ipv4_mapped", None) or found
+    if found.is_loopback or found.is_unspecified or found.is_link_local:
+        raise Refusal("call_infra_odoo_exempt", address=address)
+
+
+def _exempt_list(text):
+    value = nm.read_yml_keys(text or "").get(nm.EXEMPT_HOSTS_KEY, "")
+    return [host.strip() for host in value.split(",") if host.strip()]
+
+
+def _owned_exempt(state, key, exempt, ntfy_text):
+    """L'adresse exemptée que la fiche de `key` consigne : `exempt` quand
+    l'outil la pose ou la partage avec un autre Odoo de l'état, None sans
+    ntfy dans l'état (ntfy sur un autre hôte : rien n'est écrit) ou quand
+    `server.yml` la portait déjà sans qu'aucun Odoo de l'état ne la
+    consigne (une entrée écrite à la main, que l'outil ne retire jamais)."""
+    if exempt is None or not _has_ntfy(state):
+        return None
+    _check_exempt(exempt)
+    owned = {
+        entry.get("exempt")
+        for entry in _odoos(state).values()
+        if isinstance(entry, dict)
+    }
+    if exempt in owned:
+        return exempt
+    if ntfy_text is None:
+        raise ValueError("ntfy_text is required to exempt an address")
+    return None if exempt in _exempt_list(ntfy_text) else exempt
+
+
+def _exempt_text(text, before, after):
+    """`server.yml` (`text`) dont la liste des hôtes exemptés passe des
+    adresses que l'outil consigne dans `before` à celles de `after` : une
+    adresse que plus aucun Odoo ne consigne part, une adresse consignée qui
+    manque est ajoutée, les entrées écrites à la main restent. Une liste
+    vide retire la clé. `text` tel quel quand rien ne change."""
+
+    def owned(state):
+        return {
+            entry["exempt"]
+            for entry in _odoos(state).values()
+            if isinstance(entry, dict) and entry.get("exempt")
+        }
+
+    present = _exempt_list(text)
+    dropped = owned(before) - owned(after)
+    kept = [host for host in present if host not in dropped]
+    wanted = kept + [h for h in sorted(owned(after)) if h not in kept]
+    if wanted == present:
+        return text
+    if not wanted:
+        return _drop_key(text, nm.EXEMPT_HOSTS_KEY)
+    return nm._set_key(text, nm.EXEMPT_HOSTS_KEY, ",".join(wanted), True)
+
+
+def _split_key(key):
+    """(URL, base) d'une clé `ol.odoo_key` ; ValueError pour une clé que
+    `odoo_key` n'aurait pas rendue telle quelle."""
+    url, sep, database = str(key).rpartition("|")
+    try:
+        if not sep or ol.odoo_key(url, database) != key:
+            raise ValueError(f"odoo key: {key!r}")
+    except ol.OdooError:
+        raise ValueError(f"odoo key: {key!r}") from None
+    return url, database
+
+
+def _check_odoo(state, key, kind, value, user, now):
+    """Les arguments d'un ajout : ValueError, une erreur de programmation et
+    non un refus pour l'utilisateur. `kind` « secret » (module) ou « user »
+    (compte fixe, dont le nom est `ol.owned_username` de la clé)."""
+    if kind not in ("secret", "user"):
+        raise ValueError(f"kind: {kind!r}")
+    if not isinstance(value, str) or not _CREDENTIAL.match(value):
+        raise ValueError("credential value")
+    url, database = _split_key(key)
+    if kind == "user" and user != ol.owned_username(url, database):
+        raise ValueError(f"user: {user!r}")
+    if kind == "secret" and user is not None:
+        raise ValueError("a secret has no user")
+    if not isinstance(now, datetime.datetime) or now.tzinfo is None:
+        raise ValueError("now must be an aware datetime")
+    _coturn_target(state)
+
+
+def _odoo_host_state(state, kind, now, check_secret):
+    """L'état qu'écrit le script d'ajout, avant toute écriture dans Odoo :
+    la bascule du mode de coturn quand elle a lieu (`turn_mode`, et
+    `check_secret_sha256` en mode secret), les anciens secrets expirés
+    retirés. Le registre `odoos` n'y gagne rien : la fiche ne s'écrit
+    qu'une fois Odoo écrit (`odoo_added_state`)."""
+    mode = turn_mode_for(state, kind == "secret")
+    new, _ = _purged(state, now)
+    switch = _switch_to(state, mode)
+    if switch == "secret":
+        if not isinstance(check_secret, str) or not _CREDENTIAL.match(
+            check_secret
+        ):
+            raise ValueError("a check secret is required to switch")
+        new["turn_mode"] = "secret"
+        new["check_secret_sha256"] = _sha256(check_secret)
+    elif switch == "fixed":
+        new["turn_mode"] = "fixed"
+        new.pop("check_secret_sha256", None)
+    return new
+
+
+def odoo_added_state(
+    state,
+    key,
+    kind,
+    value,
+    user,
+    exempt,
+    now,
+    *,
+    ttl_hours=DEFAULT_TTL_HOURS,
+    check_secret=None,
+    method=None,
+    ntfy_text=None,
+):
+    """L'état une fois Odoo écrit : celui du script d'ajout
+    (`_odoo_host_state`), `turn_mode` posé, et la fiche `odoos[key]` :
+    `method` (« webapi », « shell »), `module`, `credential`
+    ({"kind": "secret", "value_sha256"} ou {"kind": "user", "user"}),
+    `retired`, `rows` (lignes `mail.ice.server` écrites, en mode fixe),
+    `exempt` (`_owned_exempt`), `added_at` (le premier ajout).
+
+    Rotation d'un secret : l'ancien passe dans `retired` avec `expires_at`
+    = `now` + `odoo_ttl_hours(ttl_hours)` ; il reste dans la base de coturn
+    jusqu'au premier script qui le trouve expiré. Un compte fixe est
+    remplacé sur-le-champ, sans délai. Aucun secret ni mot de passe n'est
+    consigné, seulement l'empreinte d'un secret."""
+    _check_odoo(state, key, kind, value, user, now)
+    new = _odoo_host_state(state, kind, now, check_secret)
+    new["turn_mode"] = "secret" if kind == "secret" else "fixed"
+    if not isinstance(new.get("odoos"), dict):
+        new["odoos"] = {}
+    previous = new["odoos"].get(key)
+    previous = previous if isinstance(previous, dict) else {}
+    retired = previous.get("retired")
+    retired = (
+        [r for r in retired if isinstance(r, dict)]
+        if isinstance(retired, list)
+        else []
+    )
+    if kind == "secret":
+        digest = _sha256(value)
+        credential = {"kind": "secret", "value_sha256": digest}
+        old = previous.get("credential")
+        old = old.get("value_sha256") if isinstance(old, dict) else None
+        retired = [r for r in retired if r.get("value_sha256") != digest]
+        if isinstance(old, str) and _DIGEST.match(old) and old != digest:
+            hours = odoo_ttl_hours(ttl_hours)
+            expires = now + datetime.timedelta(hours=hours)
+            retired.append(
+                {
+                    "value_sha256": old,
+                    "expires_at": expires.isoformat(timespec="seconds"),
+                }
+            )
+    else:
+        credential = {"kind": "user", "user": user}
+    new["odoos"][key] = {
+        "method": method,
+        "module": kind == "secret",
+        "credential": credential,
+        "retired": retired,
+        "rows": kind == "user",
+        "exempt": _owned_exempt(state, key, exempt, ntfy_text),
+        "added_at": previous.get("added_at")
+        or now.isoformat(timespec="seconds"),
+    }
+    return new
+
+
+def odoo_removed_state(state, key, now):
+    """L'état sans la fiche de `key`, anciens secrets expirés retirés. Le
+    mode de coturn reste tel quel, même quand c'était le dernier Odoo."""
+    new, _ = _purged(state, now)
+    if isinstance(new.get("odoos"), dict):
+        new["odoos"].pop(key, None)
+    return new
+
+
+def _userdb_lines(unit, realm):
+    """Lignes `sh` qui préparent l'accès à la base de coturn : `DB`,
+    `REALM`, `U` (le compte de l'unité, comme la vérification le lit),
+    `sq` (requête sur l'entrée standard) et `sqr` (lecture seule, requête en
+    argument), lancés sous ce compte par `runuser` : root n'ouvre aucun
+    fichier du dossier de la base, qui lui appartient. Puis `revoke`.
+
+    `revoke <empreinte>...` efface de `turn_secret`, pour ce realm, chaque
+    valeur dont le sha256 est donné. sqlite3 n'a pas de sha256 : les valeurs
+    sont lues puis hachées une à une ; `printf` est intégré au shell, une
+    valeur n'atteint `sha256sum` que par le tube et `sqlite3` que par son
+    entrée standard, jamais par un argv. Une valeur hors de l'alphabet des
+    secrets de l'outil n'entre pas dans la requête. Sans base, rien à
+    effacer. Les lignes supposent `R` et une fonction `fail`."""
+    return [
+        f'DB="$R"{shlex.quote(COTURN_DB)}',
+        f"REALM={shlex.quote(realm)}",
+        f"U=$(systemctl show -p User --value {shlex.quote(unit)}"
+        " 2>/dev/null)",
+        "U=${U:-turnserver}",
+        'sq() { runuser -u "$U" -- sqlite3 -bail -init /dev/null "$DB"; }',
+        'sqr() { runuser -u "$U" -- sqlite3 -readonly -bail -init /dev/null'
+        ' "$DB" "$1"; }',
+        "revoke() {",
+        '  [ -f "$DB" ] || return 0',
+        "  VALS=$(sqr \"SELECT value FROM turn_secret WHERE realm='$REALM';\")"
+        " || return 1",
+        "  printf '%s\\n' \"$VALS\" | while IFS= read -r v; do",
+        "    case \"$v\" in ''|*[!A-Za-z0-9_-]*) continue ;; esac",
+        "    h=$(printf %s \"$v\" | sha256sum | cut -d ' ' -f 1)",
+        '    case " $* " in *" $h "*) ;; *) continue ;; esac',
+        "    sq <<EOF || exit 1",
+        ".timeout 5000",
+        "DELETE FROM turn_secret WHERE realm='$REALM' AND value='$v';",
+        "EOF",
+        "  done",
+        "  RC=$?",
+        "  VALS=",
+        '  return "$RC"',
+        "}",
+    ]
+
+
+def _purge_lines(plan, state):
+    """Lignes d'`install_script` qui effacent de la base de coturn les
+    anciens secrets d'Odoo expirés (`plan.purge_secrets`), avant que l'état
+    qui ne les nomme plus soit écrit ; aucune sans eux."""
+    if not plan.purge_secrets:
+        return []
+    return [
+        *_userdb_lines(*_coturn_target(state)),
+        _revoke_line(plan.purge_secrets, "purge"),
+    ]
+
+
+def _revoke_line(digests, step):
+    """`revoke` des empreintes `digests` (64 chiffres hexa chacune)."""
+    for digest in digests:
+        if not _DIGEST.match(str(digest)):
+            raise ValueError(f"digest: {digest!r}")
+    return "revoke " + " ".join(digests) + f" || fail {step}"
+
+
+def _sql_lines(step, statements):
+    """Un `sq` dont la requête, sur l'entrée standard, crée les tables qui
+    manquent puis joue `statements`. `$REALM` et les variables du script
+    s'y développent ; un échec appelle `fail <step>`."""
+    return [
+        f"sq <<EOF || fail {step}",
+        ".timeout 5000",
+        *_USERDB_SCHEMA,
+        *statements,
+        "EOF",
+    ]
+
+
+def _secret_insert_lines(value, step):
+    """Pose le secret `value` dans `turn_secret`. Il voyage en base64 dans
+    le script et n'est décodé que sur l'hôte, dans une variable."""
+    return [
+        f"V=$(printf %s {shlex.quote(_b64(value))} | base64 -d)"
+        f" || fail {step}",
+        *_sql_lines(
+            step,
+            [
+                "INSERT OR IGNORE INTO turn_secret (realm, value)"
+                " VALUES ('$REALM', '$V');"
+            ],
+        ),
+        "V=",
+    ]
+
+
+def _user_insert_lines(user, hmackey):
+    """Pose ou remplace le compte fixe `user` (clé long terme `hmackey`) ;
+    la clé qu'il avait passe dans HELD_TABLE, dans la même transaction."""
+    held = f"{HELD_TABLE} WHERE realm='$REALM' AND name='{user}'"
+    return [
+        f"K=$(printf %s {shlex.quote(_b64(hmackey))} | base64 -d)"
+        " || fail user",
+        *_sql_lines(
+            "user",
+            [
+                "BEGIN;",
+                f"DELETE FROM {held};",
+                f"INSERT INTO {HELD_TABLE} (realm, name, hmackey)"
+                " SELECT realm, name, hmackey FROM turnusers_lt"
+                f" WHERE realm='$REALM' AND name='{user}';",
+                "INSERT OR REPLACE INTO turnusers_lt (realm, name, hmackey)"
+                f" VALUES ('$REALM', '{user}', '$K');",
+                "COMMIT;",
+            ],
+        ),
+        "K=",
+    ]
+
+
+def _user_undo_lines(user, step):
+    """Défait `_user_insert_lines` : la clé gardée dans HELD_TABLE revient,
+    ou le compte part quand il n'en avait pas."""
+    return _sql_lines(
+        step,
+        [
+            "BEGIN;",
+            f"DELETE FROM turnusers_lt WHERE realm='$REALM' AND name='{user}';",
+            "INSERT INTO turnusers_lt (realm, name, hmackey)"
+            f" SELECT realm, name, hmackey FROM {HELD_TABLE}"
+            f" WHERE realm='$REALM' AND name='{user}';",
+            f"DELETE FROM {HELD_TABLE} WHERE name='{user}';",
+            "COMMIT;",
+        ],
+    )
+
+
+def _user_remove_lines(user, step):
+    """Retire le compte fixe `user`, de tout realm, et sa clé gardée."""
+    return _sql_lines(
+        step,
+        [
+            f"DELETE FROM turnusers_lt WHERE name='{user}';",
+            f"DELETE FROM {HELD_TABLE} WHERE name='{user}';",
+        ],
+    )
+
+
+def _odoo_head(state, done, root):
+    """Début commun des scripts d'un serveur Odoo. `fail <étape>` imprime
+    `@@FAILED <étape>`, appelle `undo` (rien tant qu'un script ne le
+    redéfinit pas), puis `@@<done> no`, et sort en erreur."""
+    return [
+        "set -u",
+        _C_LOCALE,
+        f"R={shlex.quote(root)}",
+        f'CALL="$R"{shlex.quote(CALL_DIR)}',
+        f'STATE="$R"{shlex.quote(STATE_PATH)}',
+        "umask 077",
+        "undo() { :; }",
+        f'fail() {{ echo "@@FAILED $1"; undo; echo "@@{done} no"; exit 1; }}',
+        "D=$(mktemp -d) || fail workdir",
+        "trap 'rm -rf \"$D\"' EXIT",
+        *_userdb_lines(*_coturn_target(state)),
+    ]
+
+
+def _state_lines(state):
+    return [
+        'mkdir -p "$CALL" || fail state',
+        *_state_write_lines(state),
+    ]
+
+
+def _ntfy_put_lines(source):
+    """Remplace `server.yml` par le fichier `source` de l'hôte : voisin
+    `.erplibre-new` aux propriétaire et droits de l'original, renommé, puis
+    ntfy redémarré."""
+    new = '"$N.erplibre-new"'
+    return [
+        f'cp {source} {new} && chown --reference="$N" {new}'
+        f' && chmod --reference="$N" {new} && mv -f {new} "$N"',
+        f"systemctl restart {NTFY_UNIT}",
+    ]
+
+
+def _ntfy_lines(old, new):
+    """Écrit `new` à la place de `server.yml`, seulement si le fichier de
+    l'hôte est encore `old`, le texte que la sonde a lu : une modification
+    faite depuis n'est pas écrasée (`fail ntfy-changed`). `NTFY=1` dès que
+    le fichier est remplacé ; `undo` remet alors `old`. ntfy doit
+    redevenir actif."""
+    put = _ntfy_put_lines('"$D/ntfy.new"')
+    restore = _ntfy_put_lines('"$D/ntfy.old"')
+    return [
+        f'N="$R"{shlex.quote(NTFY_CONFIG)}',
+        "NTFY=0",
+        "undo() {",
+        '  if [ "$NTFY" = 1 ]; then',
+        "    NTFY=0",
+        "    { " + " && ".join(restore) + "; }"
+        ' || echo "@@FAILED ntfy-restore"',
+        "  fi",
+        "}",
+        _decode_to(_b64(old), '"$D/ntfy.old"') + " || fail ntfy",
+        _decode_to(_b64(new), '"$D/ntfy.new"') + " || fail ntfy",
+        'cmp -s "$D/ntfy.old" "$N" || fail ntfy-changed',
+        put[0] + " || fail ntfy",
+        "NTFY=1",
+        put[1] + " || fail ntfy-restart",
+        f"A=$(systemctl is-active {NTFY_UNIT} 2>/dev/null)",
+        '[ "$A" = active ] || fail ntfy-restart',
+    ]
+
+
+def _switch_lines(state, mode):
+    """Bascule la configuration de coturn en `mode` : install_coturn.sh
+    rejoué avec les réponses de l'état et TURN_AUTH, qui réécrit
+    `turnserver.conf` et redémarre coturn une fois. Le certificat lui est
+    rendu : copie de celui en place pour un certificat fourni (sans elle,
+    l'installateur retirerait TLS ; une copie absente arrête le script
+    avant lui), la lignée certbot avec Let's Encrypt quand elle existe."""
+    answers = state_answers(state)
+    lines = [
+        _decode_to(
+            _installer_payload("coturn"), '"$D/install_coturn.sh"', gunzip=True
+        )
+        + " || fail payload-coturn",
+    ]
+    raw = {}
+    if answers.tls == "supplied":
+        lines.append(
+            f'cp {_host(COTURN_TLS_DIR + "/turn.crt")} "$D/turn.crt"'
+            f' && cp {_host(COTURN_TLS_DIR + "/turn.key")} "$D/turn.key"'
+            " || fail tls-copy"
+        )
+        raw = {
+            "TURN_CERT_FILE": '"$D/turn.crt"',
+            "TURN_KEY_FILE": '"$D/turn.key"',
+        }
+    letsencrypt = answers.tls == "letsencrypt"
+    if letsencrypt:
+        lines += [
+            "LE=0",
+            f'[ -f {_LIVE}"/fullchain.pem" ] && [ -f {_LIVE}"/privkey.pem" ]'
+            " && LE=1",
+        ]
+    lines += ["(", "  umask 022"] + _export(_coturn_env(answers, mode), raw)
+    if letsencrypt:
+        lines.append('  if [ "$LE" = 1 ]; then')
+        lines += _lineage_exports(answers, "    ")
+        lines.append("  fi")
+    lines += [
+        '  exec bash "$D/install_coturn.sh"',
+        ")",
+        '[ "$?" = 0 ] || fail switch',
+    ]
+    return lines
+
+
+def _need_ntfy_text(state, key, exempt, ntfy_text):
+    """ValueError quand `server.yml` peut changer sans que son texte soit
+    donné : ntfy dans l'état et une adresse à exempter, ou une adresse que
+    la fiche de `key` consigne déjà (elle partirait de l'état et resterait
+    dans le fichier)."""
+    entry = _odoos(state).get(key)
+    held = isinstance(entry, dict) and entry.get("exempt")
+    if _has_ntfy(state) and ntfy_text is None and (exempt or held):
+        raise ValueError("ntfy_text is required to change the exempt hosts")
+
+
+def _entry_of(state, key):
+    entry = _odoos(state).get(key)
+    if not isinstance(entry, dict):
+        raise ValueError(f"no Odoo {key!r} in the state")
+    return entry
+
+
+def odoo_add_script(
+    state,
+    key,
+    kind,
+    value,
+    user,
+    exempt,
+    now,
+    *,
+    ttl_hours=DEFAULT_TTL_HOURS,
+    check_secret=None,
+    ntfy_text=None,
+    root="",
+):
+    """Script `sh`, lancé en root sur l'hôte de coturn, qui y pose le côté
+    coturn d'un serveur Odoo, AVANT toute écriture dans Odoo.
+
+    `kind` « secret » : `value` est le secret de cet Odoo (module
+    `erplibre_turn`), posé dans `turn_secret` sous le realm. « user » :
+    `value` est le mot de passe du compte fixe `user`
+    (`ol.owned_username` de la clé), posé dans `turnusers_lt` avec sa clé
+    long terme MD5(user:realm:mot de passe) ; la clé qu'il avait est
+    gardée pour `odoo_rollback_script`. Secrets et clés ne voyagent qu'en
+    base64 dans le corps du script, jamais dans un argv.
+
+    Ordre : bascule du mode de coturn quand `turn_mode_for` le demande
+    (`_switch_lines` ; vers « secret » le secret de contrôle `check_secret`
+    est posé, vers « fixed » il est effacé, l'installateur remettant le
+    compte de contrôle), anciens secrets expirés effacés (tous les Odoo),
+    état écrit quand l'un des deux a eu lieu (`_odoo_host_state`), adresse
+    exemptée ajoutée à `server.yml` de ntfy (texte `ntfy_text` lu par la
+    sonde) quand elle n'y est pas, puis l'identifiant. Un échec après
+    `server.yml` le remet tel quel. Dernières lignes : `@@TURN_MODE
+    <mode>`, `@@ODOO_ADDED yes` ; `@@FAILED <étape>` et `@@ODOO_ADDED no`
+    sinon. `ttl_hours` ne sert qu'à l'état final (`odoo_added_state`) ; il
+    est accepté ici pour que l'appelant passe les mêmes arguments aux
+    deux. Refus : `call_infra_turn_mode_mismatch`,
+    `call_infra_odoo_exempt`."""
+    _check_odoo(state, key, kind, value, user, now)
+    _need_ntfy_text(state, key, exempt, ntfy_text)
+    mode = turn_mode_for(state, kind == "secret")
+    switch = _switch_to(state, mode)
+    host_state = _odoo_host_state(state, kind, now, check_secret)
+    added = odoo_added_state(
+        state,
+        key,
+        kind,
+        value,
+        user,
+        exempt,
+        now,
+        ttl_hours=ttl_hours,
+        check_secret=check_secret,
+        ntfy_text=ntfy_text,
+    )
+    _, purge = _purged(state, now)
+    lines = _odoo_head(state, "ODOO_ADDED", root)
+    if switch is not None:
+        lines += _switch_lines(state, switch)
+        if switch == "secret":
+            lines += _secret_insert_lines(check_secret, "check-secret")
+        elif _DIGEST.match(str(state.get("check_secret_sha256", ""))):
+            lines.append(
+                _revoke_line([state["check_secret_sha256"]], "check-secret")
+            )
+    if purge:
+        lines.append(_revoke_line(purge, "purge"))
+    if host_state != state:
+        lines += _state_lines(host_state)
+    if _has_ntfy(state) and ntfy_text is not None:
+        text = _exempt_text(ntfy_text, state, added)
+        if text != ntfy_text:
+            lines += _ntfy_lines(ntfy_text, text)
+    if kind == "secret":
+        lines += _secret_insert_lines(value, "secret")
+    else:
+        realm = _coturn_target(state)[1]
+        hmackey = turn_client.long_term_key(user, realm, value).hex()
+        lines += _user_insert_lines(user, hmackey)
+    lines += [f'echo "@@TURN_MODE {mode}"', 'echo "@@ODOO_ADDED yes"', ""]
+    return "\n".join(lines)
+
+
+def odoo_remove_script(state, key, *, now=None, ntfy_text=None, root=""):
+    """Script `sh`, lancé en root sur l'hôte de coturn, qui débranche le
+    serveur Odoo `key` de l'état : son secret courant et ses anciens
+    secrets effacés sans délai de grâce (les autres Odoo gardent les
+    leurs, donc leurs allocations), ou son compte fixe retiré ; les anciens
+    secrets expirés des autres effacés aussi ; son adresse exemptée retirée
+    de `server.yml` (texte `ntfy_text`) quand aucun autre Odoo ne la
+    consigne ; l'état écrit sans lui (`odoo_removed_state`), le mode de
+    coturn inchangé. Dernière ligne `@@ODOO_REMOVED yes`, ou `@@FAILED
+    <étape>` et `@@ODOO_REMOVED no`. Rejouer le script après un échec
+    refait le même travail. `now` : l'instant de la purge (maintenant, en
+    UTC, par défaut)."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    url, database = _split_key(key)
+    entry = _entry_of(state, key)
+    _need_ntfy_text(state, key, None, ntfy_text)
+    removed = odoo_removed_state(state, key, now)
+    credential = entry.get("credential")
+    credential = credential if isinstance(credential, dict) else {}
+    lines = _odoo_head(state, "ODOO_REMOVED", root)
+    if credential.get("kind") == "user":
+        if credential.get("user") != ol.owned_username(url, database):
+            raise ValueError(f"user: {credential.get('user')!r}")
+        lines += _user_remove_lines(credential["user"], "revoke")
+    digests = [credential.get("value_sha256")] + [
+        item.get("value_sha256")
+        for item in entry.get("retired") or ()
+        if isinstance(item, dict)
+    ]
+    digests = [d for d in digests if isinstance(d, str) and _DIGEST.match(d)]
+    _, purge = _purged(state, now)
+    digests += [d for d in purge if d not in digests]
+    if digests:
+        lines.append(_revoke_line(digests, "revoke"))
+    if ntfy_text is not None and _has_ntfy(state):
+        text = _exempt_text(ntfy_text, state, removed)
+        if text != ntfy_text:
+            lines += _ntfy_lines(ntfy_text, text)
+            # L'état qui suit ne nomme plus cet Odoo : un échec à l'écrire
+            # ne remet pas l'adresse, la relance du retrait la retirerait.
+            lines.append("NTFY=0")
+    lines += _state_lines(removed)
+    lines += ['echo "@@ODOO_REMOVED yes"', ""]
+    return "\n".join(lines)
+
+
+def odoo_rollback_script(
+    state, key, credential, *, exempt=None, ntfy_text=None, root=""
+):
+    """Script `sh`, lancé en root sur l'hôte de coturn, qui défait un
+    `odoo_add_script` dont l'écriture dans Odoo a échoué : `credential` est
+    l'empreinte sha256 du secret posé (seul ce secret part, l'ancien de cet
+    Odoo reste) ou le nom du compte fixe (sa clé d'avant revient, ou il
+    part quand il n'existait pas). Avec `ntfy_text` et `exempt`, les mêmes
+    qu'à l'ajout, `server.yml` reprend `ntfy_text` s'il porte encore ce
+    que l'ajout y a écrit (`@@NTFY_KEPT` sinon). L'état n'est pas touché :
+    la bascule de mode que l'ajout a consignée reste vraie. Dernière ligne
+    `@@ODOO_ROLLBACK yes`, ou `@@FAILED <étape>` et `@@ODOO_ROLLBACK
+    no`."""
+    url, database = _split_key(key)
+    lines = _odoo_head(state, "ODOO_ROLLBACK", root)
+    if isinstance(credential, str) and _DIGEST.match(credential):
+        lines.append(_revoke_line([credential], "revoke"))
+    elif credential == ol.owned_username(url, database):
+        lines += _user_undo_lines(credential, "revoke")
+    else:
+        raise ValueError(f"credential: {credential!r}")
+    if ntfy_text is not None and _has_ntfy(state):
+        after = copy.deepcopy(state)
+        if not isinstance(after.get("odoos"), dict):
+            after["odoos"] = {}
+        after["odoos"][key] = {
+            "exempt": _owned_exempt(state, key, exempt, ntfy_text)
+        }
+        written = _exempt_text(ntfy_text, state, after)
+        if written != ntfy_text:
+            restore = _ntfy_put_lines('"$D/ntfy.old"')
+            lines += [
+                f'N="$R"{shlex.quote(NTFY_CONFIG)}',
+                _decode_to(_b64(ntfy_text), '"$D/ntfy.old"') + " || fail ntfy",
+                _decode_to(_b64(written), '"$D/ntfy.cur"') + " || fail ntfy",
+                'if cmp -s "$D/ntfy.cur" "$N"; then',
+                f"  {restore[0]} || fail ntfy",
+                f"  {restore[1]} || fail ntfy-restart",
+                "else",
+                '  echo "@@NTFY_KEPT"',
+                "fi",
+            ]
+    lines += ['echo "@@ODOO_ROLLBACK yes"', ""]
+    return "\n".join(lines)
+
+
+def odoo_result(output):
+    """Ce que dit la sortie d'un script d'Odoo : `ok` (dernier
+    `@@ODOO_ADDED`, `@@ODOO_REMOVED` ou `@@ODOO_ROLLBACK` à « yes »),
+    `failed` (la première étape de `@@FAILED`, ou None), `turn_mode` (celui
+    de `@@TURN_MODE`, ou None)."""
+    result = {"ok": False, "failed": None, "turn_mode": None}
+    for name, value in marker_lines(output or ""):
+        value = (value or "").strip()
+        if name in _ODOO_DONE:
+            result["ok"] = value == "yes"
+        elif name == "FAILED" and result["failed"] is None:
+            result["failed"] = value
+        elif name == "TURN_MODE" and value in TURN_MODES:
+            result["turn_mode"] = value
+    return result
+
+
+# --- Ajouter et retirer un serveur Odoo -------------------------------------
+
+# Avertissements d'un plan d'ajout (`OdooPlan.warnings`) : compte fixe sans
+# TURN sur TLS, module absent du chemin des addons (le texte dit comment
+# l'y mettre), plus d'entrées ICE qu'Odoo n'en envoie (valeur `count`),
+# base qui porte déjà l'identifiant d'une autre fiche (valeur `other`).
+NO_TURNS_WARNING = "call_infra_no_turns"
+MODULE_ABSENT_WARNING = "call_infra_module_absent"
+ICE_OVER_WARNING = "call_infra_ice_over_5"
+ODOO_ALIAS_WARNING = "call_infra_odoo_alias"
+# Clés i18n que l'ajout et le retrait rendent : avertissements, puis refus
+# (`Refusal`) de `plan_odoo_add`, `apply_odoo_add` et `apply_odoo_remove`.
+ODOO_PLAN_KEYS = (
+    NO_TURNS_WARNING,
+    MODULE_ABSENT_WARNING,
+    ICE_OVER_WARNING,
+    ODOO_ALIAS_WARNING,
+    "call_infra_odoo_no_coturn",
+    "call_infra_odoo_version",
+    "call_infra_turn_mode_mismatch",
+    "call_infra_odoo_exempt",
+    "call_infra_odoo_host_failed",
+    "call_infra_odoo_write_failed",
+    "call_infra_odoo_rollback_failed",
+    "call_infra_odoo_state_failed",
+    "call_infra_odoo_remove_unreachable",
+)
+# mail envoie au navigateur au plus cinq serveurs ICE (`search(limit=5)`,
+# la borne de Firefox) ; le module `erplibre_turn` garde la même.
+MAX_ICE_SERVERS = 5
+# États d'`ir.module.module` : module installé (une mise à jour en attente
+# ne le désinstalle pas), ou présent sur le chemin des addons et
+# installable. Tout autre état, « absent » compris, ne s'installe pas.
+_MODULE_INSTALLED = ("installed", "to upgrade")
+_MODULE_INSTALLABLE = ("uninstalled", "to install")
+# Longueur, en octets, des secrets et mots de passe tirés : celle de
+# `secrets.token_urlsafe(32)`, 43 caractères.
+_DRAW_BYTES = 32
+
+
+@dataclasses.dataclass(frozen=True)
+class OdooPlan:
+    """Ce que « Ajouter un serveur Odoo » fera, calculé avant tout
+    changement (`plan_odoo_add`).
+
+    `key` : `ol.odoo_key` de la base. `kind` : « secret » (module
+    `erplibre_turn`, identifiants temporaires) ou « user » (compte fixe).
+    `install_module` : le module, présent sur le chemin des addons,
+    s'installe d'abord. `params` : paramètres d'Odoo à écrire, sans le
+    secret, tiré seulement par `apply_odoo_add` (avec le module : la liste
+    `erplibre_turn.urls` ; sans lui : None pour chaque paramètre du module
+    resté dans la base). `rows` : les trois lignes `mail.ice.server` du
+    compte fixe, au nom `ol.owned_username`, sans mot de passe ; () avec le
+    module. `rows_total` : les entrées ICE qu'Odoo aura, celles de l'outil
+    plus les lignes qui ne sont pas les siennes. `warnings` : clés i18n,
+    leurs valeurs dans `messages()`. `exempt` : l'adresse à exempter des
+    limites de ntfy, None sans ntfy dans l'état. `alias` : la clé d'une
+    autre fiche de l'état dont la base porte déjà l'identifiant, None
+    sinon.
+
+    `state` : l'état de l'hôte que le plan suppose (lu par la sonde) ;
+    `realm` : celui de coturn ; `ttl_hours` : la durée de vie des
+    identifiants que la base applique, qui borne la grâce de l'ancien
+    secret ; `ntfy_text` : `server.yml` tel que la sonde l'a lu."""
+
+    key: str
+    kind: str
+    install_module: bool
+    params: dict
+    rows: tuple
+    rows_total: int
+    warnings: tuple
+    exempt: str | None
+    state: dict = dataclasses.field(default_factory=dict)
+    realm: str = ""
+    ttl_hours: int = DEFAULT_TTL_HOURS
+    ntfy_text: str | None = None
+    alias: str | None = None
+
+    def messages(self):
+        """((clé, valeurs), ...) des avertissements, dans leur ordre, pour
+        `t(clé).format(**valeurs)`."""
+        values = {
+            ICE_OVER_WARNING: {"count": self.rows_total},
+            ODOO_ALIAS_WARNING: {"other": self.alias},
+        }
+        return tuple((key, dict(values.get(key, {}))) for key in self.warnings)
+
+
+def _fixed_row(url, owned):
+    """La ligne `mail.ice.server` de l'URL `stun:…` ou `turn:…` : le type
+    avant le premier « : », l'URI après (mail les recolle en
+    `type:uri`). Chaque ligne porte le nom de l'outil, celle du STUN aussi :
+    sans nom, elle ne se distinguerait pas d'une ligne écrite à la main, et
+    WebRTC ignore le nom d'une URL `stun:`."""
+    server_type, _, uri = url.partition(":")
+    return {"server_type": server_type, "uri": uri, "username": owned}
+
+
+def _alias_of(state, key, facts):
+    """La clé d'une autre fiche de `state` que la base de `facts` porte
+    déjà : son secret (`erplibre_turn.secret`, actuel ou ancien) ou une
+    ligne `mail.ice.server` au nom de son compte fixe. La même base
+    branchée sous deux URL a deux fiches ; retirer l'une débrancherait
+    l'autre. None sans telle fiche."""
+    digest = facts.params.get(ol.PARAM_SECRET) or ""
+    names = {r.get("username") or "" for r in facts.rows}
+    for other, entry in sorted(_odoos(state).items()):
+        if other == key or not isinstance(entry, dict):
+            continue
+        credential = entry.get("credential")
+        credential = credential if isinstance(credential, dict) else {}
+        retired = entry.get("retired")
+        hashes = [credential.get("value_sha256")] + [
+            item.get("value_sha256")
+            for item in (retired if isinstance(retired, list) else ())
+            if isinstance(item, dict)
+        ]
+        if (
+            any(h and digest == ol.SECRET_DIGEST_PREFIX + h for h in hashes)
+            or (credential.get("user") or None) in names
+        ):
+            return other
+    return None
+
+
+def plan_odoo_add(
+    state, facts, url, database, want_module_install, exempt, *, ntfy_text=None
+):
+    """Le plan d'ajout de la base `database` de l'Odoo `url` (`facts` :
+    `ol.OdooFacts` lus par son lien) au coturn de `state`. Rien n'est
+    écrit.
+
+    Module installé, ou présent et `want_module_install` : mode secret,
+    `erplibre_turn.urls` = `ice_urls(state)`, aucune ligne. Sinon : compte
+    fixe, trois lignes (STUN, TURN en UDP et en TCP, jamais `turns:`, que
+    `server_type` n'offre pas). L'adresse `exempt` n'est gardée qu'avec
+    ntfy dans l'état ; `ntfy_text` est alors requis (ValueError).
+
+    Refus (`Refusal`), avant toute écriture : `call_infra_odoo_no_coturn`
+    (aucun coturn dans l'état), `call_infra_odoo_version` (`version`),
+    `call_infra_turn_mode_mismatch`, `call_infra_odoo_exempt`. Une URL ou
+    une base invalide lève `ol.OdooError`."""
+    key = ol.odoo_key(url, database)
+    answers = state_answers(state)
+    if answers is None or "coturn" not in answers.services:
+        raise Refusal("call_infra_odoo_no_coturn")
+    if facts.major != ol.SUPPORTED_MAJOR:
+        raise Refusal("call_infra_odoo_version", version=facts.version)
+    realm = _coturn_target(state)[1]
+    installed = facts.module_state in _MODULE_INSTALLED
+    install = (
+        not installed
+        and bool(want_module_install)
+        and facts.module_state in _MODULE_INSTALLABLE
+    )
+    secret = installed or install
+    turn_mode_for(state, secret)
+    owned = ol.owned_username(url, database)
+    warnings = []
+    if secret:
+        urls = _ice_urls_for(answers)
+        params = {ol.PARAM_URLS: "\n".join(urls)}
+        rows = ()
+        entries = len(urls)
+    else:
+        params = {
+            name: None
+            for name in (ol.PARAM_URLS, ol.PARAM_SECRET)
+            if name in facts.params
+        }
+        rows = tuple(
+            _fixed_row(u, owned) for u in _ice_urls_for(answers, tls=False)
+        )
+        entries = len(rows)
+        warnings.append(NO_TURNS_WARNING)
+    if facts.module_state not in _MODULE_INSTALLED + _MODULE_INSTALLABLE:
+        warnings.append(MODULE_ABSENT_WARNING)
+    alias = _alias_of(state, key, facts)
+    if alias is not None:
+        warnings.append(ODOO_ALIAS_WARNING)
+    others = [r for r in facts.rows if (r.get("username") or "") != owned]
+    total = len(others) + entries
+    if total > MAX_ICE_SERVERS:
+        warnings.append(ICE_OVER_WARNING)
+    if exempt is not None and _has_ntfy(state):
+        _check_exempt(exempt)
+    else:
+        exempt = None
+    _need_ntfy_text(state, key, exempt, ntfy_text)
+    return OdooPlan(
+        key=key,
+        kind="secret" if secret else "user",
+        install_module=install,
+        params=params,
+        rows=rows,
+        rows_total=total,
+        warnings=tuple(warnings),
+        exempt=exempt,
+        state=copy.deepcopy(state),
+        realm=realm,
+        ttl_hours=odoo_ttl_hours(facts.params.get(ol.PARAM_TTL)),
+        ntfy_text=ntfy_text,
+        alias=alias,
+    )
+
+
+def _link_method(link):
+    """« webapi » ou « shell », le chemin du lien vers Odoo que la fiche
+    de l'état consigne ; None pour un autre objet."""
+    if isinstance(link, ol.OdooShell):
+        return "shell"
+    if isinstance(link, ol.WebApi):
+        return "webapi"
+    return None
+
+
+def _host_step(run, script):
+    """Lance `script` par `run` (script → (code, sortie), ou None quand il
+    n'a pas tourné) et rend `odoo_result` de sa sortie ; un script qui
+    n'a pas abouti rend un résultat `ok` faux, `failed` à « - » quand sa
+    sortie ne nomme aucune étape."""
+    done = run(script)
+    result = odoo_result(done[1] if done else "")
+    if not result["ok"] and not result["failed"]:
+        result["failed"] = "-"
+    return result
+
+
+def _write_odoo(link, plan, value):
+    """Écrit dans Odoo, par `link`, ce que `plan` prévoit, avec le secret
+    ou le mot de passe `value`.
+
+    L'appel qui porte `value` est le dernier : un appel qui échoue avant
+    lui laisse Odoo sur l'identifiant d'avant, que le retour arrière
+    d'`apply_odoo_add` garde sur coturn, et non sur `value`, qu'il en
+    retire. Avec le module : les lignes que l'outil avait écrites retirées,
+    puis la liste d'URL, le secret en dernier (sur l'API web, chaque
+    paramètre est sa propre transaction : une coupure entre les deux laisse
+    l'ancienne configuration ou aucune, jamais un nouveau secret sur
+    d'anciennes URL). Sans lui : les paramètres du module restés dans la
+    base retirés, puis les trois lignes (le mot de passe sur les deux TURN,
+    aucun sur le STUN). `replace_rows` crée avant d'effacer : un échec
+    entre les deux laisse aussi les lignes d'avant, dont le retour arrière
+    remet la clé sur coturn."""
+    url, database = _split_key(plan.key)
+    owned = ol.owned_username(url, database)
+    if plan.kind == "secret":
+        link.replace_rows(owned, [])
+        link.set_params({**plan.params, ol.PARAM_SECRET: value})
+        return
+    if plan.params:
+        link.set_params(plan.params)
+    rows = [
+        dict(row, credential=value) if row["server_type"] == "turn" else row
+        for row in plan.rows
+    ]
+    link.replace_rows(owned, rows)
+
+
+def apply_odoo_add(
+    run, link, plan, now, *, draw=secrets.token_urlsafe, root=""
+):
+    """Branche la base de `plan` sur coturn ; rend l'état écrit.
+
+    `run` lance un script root sur l'hôte de coturn et rend (code, sortie),
+    ou None quand il n'a pas tourné : le menu passe son `_call_infra_run`,
+    le test long son lanceur, chacun masquant ce qu'il doit. `link` est le
+    `ol.WebApi` ou `ol.OdooShell` de la base, `draw(nbytes)` tire les
+    secrets (`secrets.token_urlsafe`) sur la machine qui lance `todo.py`.
+
+    Ordre : le module installé quand le plan le demande (sans paramètre,
+    il rend ce que mail rend : rien ne change pour les appels, et un échec
+    laisse l'hôte intact) ; puis l'hôte (`odoo_add_script`, l'identifiant
+    posé sur coturn avant qu'Odoo le distribue) ; puis Odoo
+    (`_write_odoo`) ; enfin l'état avec la fiche de la base
+    (`odoo_added_state`, `state_write_script`).
+
+    Odoo qui refuse ou ne répond plus pendant l'écriture : le script
+    `odoo_rollback_script` retire de coturn l'identifiant qui vient d'y
+    être posé, et l'état garde sa fiche d'avant ; `Refusal`
+    (`call_infra_odoo_write_failed`), sa cause dans `__cause__`. Une
+    interruption (Ctrl-C) est défaite de même, puis relevée telle quelle ;
+    un retour arrière en échec, interruption ou non, lève
+    `call_infra_odoo_rollback_failed`, l'erreur d'origine dans `__cause__`.
+    Autres refus : `call_infra_odoo_host_failed` (`step`), rien n'est
+    écrit dans Odoo ; `call_infra_odoo_rollback_failed` (`step`) ;
+    `call_infra_odoo_state_failed`. Une erreur d'installation du module
+    (`ol.OdooError`) remonte telle quelle, l'hôte n'est pas touché."""
+    url, database = _split_key(plan.key)
+    secret = plan.kind == "secret"
+    user = None if secret else ol.owned_username(url, database)
+    mode = turn_mode_for(plan.state, secret)
+    check_secret = None
+    if _switch_to(plan.state, mode) == "secret":
+        check_secret = draw(_DRAW_BYTES)
+    value = draw(_DRAW_BYTES)
+    if plan.install_module:
+        link.install_module()
+    common = dict(
+        ttl_hours=plan.ttl_hours,
+        check_secret=check_secret,
+        ntfy_text=plan.ntfy_text,
+    )
+    script = odoo_add_script(
+        plan.state,
+        plan.key,
+        plan.kind,
+        value,
+        user,
+        plan.exempt,
+        now,
+        root=root,
+        **common,
+    )
+    result = _host_step(run, script)
+    if not result["ok"]:
+        raise Refusal("call_infra_odoo_host_failed", step=result["failed"])
+    try:
+        _write_odoo(link, plan, value)
+    except BaseException as error:
+        rollback = odoo_rollback_script(
+            plan.state,
+            plan.key,
+            _sha256(value) if secret else user,
+            exempt=plan.exempt,
+            ntfy_text=plan.ntfy_text,
+            root=root,
+        )
+        undone = _host_step(run, rollback)
+        if not undone["ok"]:
+            raise Refusal(
+                "call_infra_odoo_rollback_failed", step=undone["failed"]
+            ) from error
+        if not isinstance(error, Exception):
+            raise
+        raise Refusal("call_infra_odoo_write_failed") from error
+    final = odoo_added_state(
+        plan.state,
+        plan.key,
+        plan.kind,
+        value,
+        user,
+        plan.exempt,
+        now,
+        method=_link_method(link),
+        **common,
+    )
+    # L'état de la sonde ne porte pas les règles en attente : leur fiche
+    # reste à l'installation ou à la désinstallation qui les consigne.
+    done = run(state_write_script(final, root=root, pending_taken=False))
+    saved = dict(marker_lines(done[1] if done else "")).get("SAVED")
+    if (saved or "").strip() != "yes":
+        raise Refusal("call_infra_odoo_state_failed")
+    return final
+
+
+def apply_odoo_remove(
+    run,
+    link,
+    state,
+    key,
+    *,
+    now=None,
+    ntfy_text=None,
+    revoke_anyway=False,
+    root="",
+):
+    """Débranche la base `key` de `state` ; rend l'état écrit.
+
+    Odoo d'abord, par `link` : `erplibre_turn.secret` et
+    `erplibre_turn.urls` retirés (le module reste installé, sa durée de vie
+    aussi), puis les lignes au nom de l'outil (`replace_rows(owned, [])`),
+    jamais une autre. Puis l'hôte, par `run` (comme `apply_odoo_add`) :
+    `odoo_remove_script`, qui révoque sans grâce et écrit l'état sans la
+    fiche. Révoquer avant de nettoyer Odoo laisserait Odoo distribuer un
+    identifiant mort.
+
+    Odoo injoignable ou qui refuse (`ol.OdooError`), ou `link` None : sans
+    `revoke_anyway`, rien n'est fait sur l'hôte, `Refusal`
+    (`call_infra_odoo_remove_unreachable`, la cause dans `__cause__`) ; le
+    menu demande alors s'il faut révoquer quand même et rappelle avec
+    `revoke_anyway=True`. Script en échec : `call_infra_odoo_host_failed`
+    (`step`). `ntfy_text` : `server.yml` lu par la sonde, requis quand la
+    fiche consigne une adresse exemptée. ValueError pour une clé absente
+    de l'état, avant tout appel."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    url, database = _split_key(key)
+    _entry_of(state, key)
+    _need_ntfy_text(state, key, None, ntfy_text)
+    cleaned, cause = False, None
+    if link is not None:
+        try:
+            link.set_params({ol.PARAM_SECRET: None, ol.PARAM_URLS: None})
+            link.replace_rows(ol.owned_username(url, database), [])
+            cleaned = True
+        except ol.OdooError as error:
+            cause = error
+    if not cleaned and not revoke_anyway:
+        raise Refusal("call_infra_odoo_remove_unreachable") from cause
+    script = odoo_remove_script(
+        state, key, now=now, ntfy_text=ntfy_text, root=root
+    )
+    result = _host_step(run, script)
+    if not result["ok"]:
+        raise Refusal("call_infra_odoo_host_failed", step=result["failed"])
+    return odoo_removed_state(state, key, now)
 
 
 # --- Vérification -----------------------------------------------------------
@@ -3887,7 +5234,22 @@ PRIVATE_PROBE_PEER = "10.0.0.1"
 # Mot que Let's Encrypt met dans le nom des émetteurs de son serveur de
 # test : un certificat qu'aucun client ne reconnaît.
 STAGING_ISSUER = "(STAGING)"
+# Durée de vie, en secondes, des identifiants temporaires que la
+# vérification tire d'un secret de coturn : le temps d'une allocation.
+CHECK_REST_SECONDS = 300
+# Ports par défaut d'une URL ICE sans port (RFC 7065) : 3478 pour `turn:`,
+# 5349 pour `turns:`.
+ICE_DEFAULT_PORTS = {"turn": 3478, "turns": 5349}
 _HEX_KEY = re.compile(r"^[0-9a-f]{32}$")
+# URL ICE (RFC 7064, RFC 7065) : schéma, hôte (IPv6 entre crochets), port
+# et transport facultatifs.
+_ICE_URL = re.compile(
+    r"^(?P<scheme>stuns?|turns?):"
+    r"(?P<host>\[[0-9A-Fa-f:.]+\]|[^\s:?\[\]/@]+)"
+    r"(?::(?P<port>[0-9]{1,5}))?"
+    r"(?:\?transport=(?P<transport>udp|tcp))?$",
+    re.IGNORECASE,
+)
 
 # Clés i18n que porte `CheckLine.detail` ; chacune a sa traduction dans
 # todo_i18n.py, avec les champs de `CheckLine.values` entre accolades.
@@ -3917,6 +5279,18 @@ CHECK_KEYS = (
     "call_infra_check_firewall_none",
     "call_infra_check_firewall_ok",
     "call_infra_check_firewall_missing",
+    "call_infra_check_no_secret",
+    "call_infra_check_odoo_relayed",
+    "call_infra_check_odoo_error",
+    "call_infra_check_odoo_no_secret",
+    "call_infra_check_odoo_no_user",
+    "call_infra_check_ice_relayed",
+    "call_infra_check_ice_error",
+    "call_infra_check_ice_expired",
+    "call_infra_check_ice_no_credential",
+    "call_infra_check_ice_bad_url",
+    "call_infra_check_ice_foreign",
+    "call_infra_check_ice_none",
 )
 
 
@@ -3959,7 +5333,9 @@ def check_remote_script(root=""):
     <état systemd>` (« absent » sans unité), `@@CHECK_KEY <hex>` (la clé
     long terme du compte de contrôle, lue dans la base de coturn par
     `sqlite3 -readonly` sous le compte du service : root n'ouvre aucun
-    fichier de ce dossier, qui appartient à ce compte), `@@CERT <étiquette>
+    fichier de ce dossier, qui appartient à ce compte), `@@TURN_SECRET
+    <realm> <valeur>` par ligne de `turn_secret` et `@@TURN_USER <realm>
+    <nom> <clé hexa>` par ligne de `turnusers_lt` (même lecture), `@@CERT <étiquette>
     <base64>` par certificat de TLS_CERTS présent, `@@HOOK <exec|present>`
     quand le crochet de déploiement existe (exécutable ou non),
     `@@RENEWAL <active|held>` selon le fichier de renouvellement de la
@@ -3969,11 +5345,20 @@ def check_remote_script(root=""):
     dans un pare-feu actif, puis `@@END`. `root` préfixe chaque chemin lu
     (tests).
 
-    La ligne `@@CHECK_KEY` porte un secret : qui la lit s'authentifie
-    auprès du relais sous le compte de contrôle. La sortie se capture sans
-    être recopiée à l'écran.
+    Les lignes `@@CHECK_KEY`, `@@TURN_SECRET` et `@@TURN_USER` portent des
+    secrets : qui les lit s'authentifie auprès du relais sous le compte de
+    contrôle ou au nom d'un serveur Odoo. La sortie se capture sans que ces
+    lignes soient recopiées à l'écran ni au journal.
     """
     query = f"select hmackey from turnusers_lt where name='{CHECK_USER}'"
+    reads = (
+        (query, "CHECK_KEY"),
+        ("select realm || ' ' || value from turn_secret", "TURN_SECRET"),
+        (
+            "select realm || ' ' || name || ' ' || hmackey from turnusers_lt",
+            "TURN_USER",
+        ),
+    )
     certs = " ".join(f"{svc}:{path}" for svc, path in TLS_CERTS.items())
     return "\n".join(
         [
@@ -4002,9 +5387,12 @@ def check_remote_script(root=""):
             'if [ "$CU" != - ] && [ -f "$DB" ]'
             " && command -v sqlite3 >/dev/null 2>&1; then",
             '  U=$(systemctl show -p User --value "$CU" 2>/dev/null)',
-            '  runuser -u "${U:-turnserver}" -- sqlite3 -readonly'
-            f' -init /dev/null "$DB" "{query}" 2>/dev/null'
-            " | sed 's/^/@@CHECK_KEY /'",
+            *(
+                '  runuser -u "${U:-turnserver}" -- sqlite3 -readonly'
+                f' -init /dev/null "$DB" "{sql}" 2>/dev/null'
+                f" | sed 's/^/@@{marker} /'"
+                for sql, marker in reads
+            ),
             "fi",
             f"for c in {certs}; do",
             '  f="$R${c#*:}"',
@@ -4039,9 +5427,25 @@ def check_remote_script(root=""):
     )
 
 
+def _coturn_row(name, value, turn_secrets, turn_users):
+    """Range une ligne `@@TURN_SECRET <realm> <valeur>` dans
+    `turn_secrets` [(realm, valeur)], ou `@@TURN_USER <realm> <nom> <clé>`
+    dans `turn_users` {(realm, nom): clé hexa} ; une ligne d'une autre
+    forme est écartée."""
+    parts = value.split()
+    if name == "TURN_SECRET" and len(parts) == 2:
+        if tuple(parts) not in turn_secrets:
+            turn_secrets.append(tuple(parts))
+    elif name == "TURN_USER" and len(parts) == 3:
+        if _HEX_KEY.match(parts[2].lower()):
+            turn_users[(parts[0], parts[1])] = parts[2].lower()
+
+
 def parse_check_remote(output):
     """Dict de la sortie de `check_remote_script` : `state` (dict ou None),
     `active` {service: état}, `check_key` (32 chiffres hexa ou None),
+    `turn_secrets` [(realm, valeur)], `turn_users` {(realm, nom): clé
+    hexa},
     `firewall_rules` [(ufw|nftables, Rule)], `certs` {étiquette de
     TLS_CERTS: PEM}, `hook` (« exec », « present » ou None), `renewal`
     (« active », « held » ou None), `timers` {minuteur de CERTBOT_TIMERS:
@@ -4051,6 +5455,7 @@ def parse_check_remote(output):
     `rules_from_state`. Refusal `call_infra_probe_incomplete` sans `@@END`.
     """
     state, active, key, rules, certs = None, {}, None, [], {}
+    turn_secrets, turn_users = [], {}
     hook = renewal = None
     timers = {}
     complete = False
@@ -4065,6 +5470,8 @@ def parse_check_remote(output):
             candidate = value.strip().lower()
             if key is None and _HEX_KEY.match(candidate):
                 key = candidate
+        elif name in ("TURN_SECRET", "TURN_USER"):
+            _coturn_row(name, value, turn_secrets, turn_users)
         elif name == "FIREWALL_RULE":
             parts = value.split()
             if len(parts) != 4 or parts[0] not in ("ufw", "nftables"):
@@ -4103,6 +5510,8 @@ def parse_check_remote(output):
         "state": state,
         "active": active,
         "check_key": key,
+        "turn_secrets": turn_secrets,
+        "turn_users": turn_users,
         "firewall_rules": rules,
         "certs": certs,
         "hook": hook,
@@ -4162,8 +5571,9 @@ def _int(value, default):
         return default
 
 
-def _turn_lines(settings, key, address, cafile, allocate, timeout):
-    """Une allocation réelle par transport, sous le compte de contrôle ;
+def _turn_lines(settings, credential, address, cafile, allocate, timeout):
+    """Une allocation réelle par transport, sous le compte de contrôle
+    (`credential` : (utilisateur, clé) de `_check_credential`) ;
     TLS dès qu'un certificat existe (fourni ou de Let's Encrypt), sur 443
     quand coturn y sert TLS. Le nom attendu dans le certificat est celui de
     TURN en production, le nom public sinon. Un certificat de Let's Encrypt
@@ -4181,11 +5591,12 @@ def _turn_lines(settings, key, address, cafile, allocate, timeout):
             else _int(settings.get("turns_port"), 5349)
         )
         transports.append(("tls", tls_port))
-    if not key:
+    if not credential[1]:
         return [
-            CheckLine(f"turn-{transport}", None, "call_infra_check_no_key")
+            CheckLine(f"turn-{transport}", None, credential[0])
             for transport, _ in transports
         ]
+    username, key = credential
     authority = cafile if tls == "supplied" else None
     lines = []
     for transport, port in transports:
@@ -4201,8 +5612,8 @@ def _turn_lines(settings, key, address, cafile, allocate, timeout):
             address,
             port,
             transport,
-            CHECK_USER,
-            bytes.fromhex(key),
+            username,
+            key,
             timeout=timeout,
             **extra,
         )
@@ -4246,21 +5657,21 @@ def _turn_lines(settings, key, address, cafile, allocate, timeout):
     return lines
 
 
-def _private_line(settings, key, address, permission, timeout):
+def _private_line(settings, credential, address, permission, timeout):
     """Production : une permission demandée vers PRIVATE_PROBE_PEER depuis
     une allocation du compte de contrôle. coturn la refuse (403) quand ses
     plages privées sont refusées ; accordée, n'importe quel détenteur
     d'identifiants relaie vers le réseau de l'hôte. Une allocation en échec
     ne dit rien des plages : None, la cause dans `error`."""
     name = "private-denied"
-    if not key:
-        return CheckLine(name, None, "call_infra_check_no_key")
+    if not credential[1]:
+        return CheckLine(name, None, credential[0])
     result = permission(
         address,
         _int(settings.get("turn_port"), 3478),
         "udp",
-        CHECK_USER,
-        bytes.fromhex(key),
+        credential[0],
+        credential[1],
         PRIVATE_PROBE_PEER,
         timeout=timeout,
     )
@@ -4272,6 +5683,114 @@ def _private_line(settings, key, address, permission, timeout):
     return CheckLine(
         name, None, "call_infra_check_private_unknown", {"error": result.error}
     )
+
+
+def _secret_of(facts_remote, realm, digest):
+    """La valeur de `turn_secret` du realm dont le SHA-256 vaut `digest`,
+    None sans elle."""
+    for found_realm, value in facts_remote.get("turn_secrets") or ():
+        if found_realm == realm and _sha256(value) == digest:
+            return value
+    return None
+
+
+def _rest_credential(secret, realm, now):
+    """(utilisateur, clé) temporaires que coturn en mode `use-auth-secret`
+    accepte sous `secret` : utilisateur `<now + CHECK_REST_SECONDS>:` +
+    CHECK_USER, clé long terme de son mot de passe REST dans `realm`."""
+    expiry = int(now.timestamp()) + CHECK_REST_SECONDS
+    username, password = turn_client.rest_credentials(
+        secret, CHECK_USER, expiry
+    )
+    return username, turn_client.long_term_key(username, realm, password)
+
+
+def _check_credential(state, facts_remote, realm, now):
+    """(utilisateur, clé) du compte de contrôle, ou (clé i18n, None) quand
+    la base de coturn ne le porte pas. Mode secret : des identifiants
+    temporaires tirés du secret de contrôle (`check_secret_sha256`), car
+    `use-auth-secret` refuse tout compte long terme ; sinon le compte long
+    terme CHECK_USER et sa clé (`@@CHECK_KEY`)."""
+    if state.get("turn_mode") == "secret":
+        digest = state.get("check_secret_sha256")
+        secret = _secret_of(facts_remote, realm, digest)
+        if secret is None:
+            return "call_infra_check_no_secret", None
+        return _rest_credential(secret, realm, now)
+    key = facts_remote.get("check_key")
+    if not key:
+        return "call_infra_check_no_key", None
+    return CHECK_USER, bytes.fromhex(key)
+
+
+def _odoo_lines(
+    state, facts_remote, settings, address, allocate, now, timeout
+):
+    """Une ligne `odoo-<n>` par serveur Odoo de l'état, dans l'ordre de
+    leurs clés : une allocation UDP sous ce que coturn connaît de lui.
+    Un Odoo du module s'authentifie par des identifiants temporaires tirés
+    de SON secret (retrouvé par `value_sha256`), un Odoo sans module par son
+    compte fixe et la clé que porte `turnusers_lt`. Sans l'un ni l'autre
+    dans la base de coturn, la ligne échoue sans rien allouer. Le realm
+    est le nom public de coturn (`public_name`)."""
+    realm = settings.get("public_name")
+    users = facts_remote.get("turn_users") or {}
+    port = _int(settings.get("turn_port"), 3478)
+    lines = []
+    for n, key in enumerate(sorted(_odoos(state)), 1):
+        entry = _odoos(state)[key]
+        credential = entry.get("credential") if isinstance(entry, dict) else {}
+        credential = credential if isinstance(credential, dict) else {}
+        name, who = f"odoo-{n}", {"odoo": key}
+        if credential.get("kind") == "user":
+            user = credential.get("user")
+            hexkey = users.get((realm, user))
+            if hexkey is None:
+                lines.append(
+                    CheckLine(
+                        name,
+                        False,
+                        "call_infra_check_odoo_no_user",
+                        {**who, "user": user},
+                    )
+                )
+                continue
+            username, secret_key = user, bytes.fromhex(hexkey)
+        else:
+            value = _secret_of(
+                facts_remote, realm, credential.get("value_sha256")
+            )
+            if value is None:
+                lines.append(
+                    CheckLine(
+                        name, False, "call_infra_check_odoo_no_secret", who
+                    )
+                )
+                continue
+            username, secret_key = _rest_credential(value, realm, now)
+        result = allocate(
+            address, port, "udp", username, secret_key, timeout=timeout
+        )
+        if result.ok:
+            host, relayed_port = result.relayed or ("?", 0)
+            lines.append(
+                CheckLine(
+                    name,
+                    True,
+                    "call_infra_check_odoo_relayed",
+                    {**who, "relayed": f"{_url_host(host)}:{relayed_port}"},
+                )
+            )
+        else:
+            lines.append(
+                CheckLine(
+                    name,
+                    False,
+                    "call_infra_check_odoo_error",
+                    {**who, "error": result.error},
+                )
+            )
+    return lines
 
 
 def _ntfy_line(settings, address, cafile, https_get, timeout, production):
@@ -4549,7 +6068,8 @@ def check_local(
     fourni (None : celles du système, qui vérifient Let's Encrypt). Lignes,
     pour les services consignés dans l'état : `turn-udp`, `turn-tcp`,
     `turn-tls` (avec un certificat ; allocations réelles sous le compte de
-    contrôle), `private-denied` (production : `_private_line`),
+    contrôle, `_check_credential`), `private-denied` (production :
+    `_private_line`), `odoo-<n>` par serveur Odoo branché (`_odoo_lines`),
     `ntfy-health` (`/v1/health`, par nginx sur 443 en production),
     `cert-expiry` et `cert-issuer` (avec un certificat), `renewal` (Let's
     Encrypt), `firewall`, puis `service-<service>`. Sans état : une seule
@@ -4577,18 +6097,33 @@ def check_local(
         )
         for svc, record in records.items()
     }
-    key = facts_remote.get("check_key")
     lines = []
     if "coturn" in records:
+        credential = _check_credential(
+            state, facts_remote, settings["coturn"].get("public_name"), now
+        )
         lines += _turn_lines(
-            settings["coturn"], key, address, cafile, allocate, timeout
+            settings["coturn"], credential, address, cafile, allocate, timeout
         )
         if production:
             lines.append(
                 _private_line(
-                    settings["coturn"], key, address, permission, timeout
+                    settings["coturn"],
+                    credential,
+                    address,
+                    permission,
+                    timeout,
                 )
             )
+        lines += _odoo_lines(
+            state,
+            facts_remote,
+            settings["coturn"],
+            address,
+            allocate,
+            now,
+            timeout,
+        )
     if "ntfy" in records:
         lines.append(
             _ntfy_line(
@@ -4623,6 +6158,159 @@ def check_local(
                 {"state": current},
             )
         )
+    return lines
+
+
+def _ice_expired(username, now):
+    """La date d'expiration d'un utilisateur REST `<horodatage>:<id>` déjà
+    passée à `now` (« AAAA-MM-JJ HH:MM UTC »), None sinon."""
+    stamp, sep, _ = str(username).partition(":")
+    if not sep or not stamp.isdigit():
+        return None
+    try:
+        when = datetime.datetime.fromtimestamp(
+            int(stamp), datetime.timezone.utc
+        )
+    except (OverflowError, OSError, ValueError):
+        return None
+    return when.strftime("%Y-%m-%d %H:%M UTC") if when <= now else None
+
+
+def _ice_targets(ice):
+    """(url, entrée) de chaque URL d'une liste RTCIceServer ; `urls` est
+    une chaîne ou une liste, une entrée qui n'est pas un dict est
+    ignorée."""
+    for entry in ice if isinstance(ice, (list, tuple)) else ():
+        if not isinstance(entry, dict):
+            continue
+        urls = entry.get("urls")
+        for url in [urls] if isinstance(urls, str) else urls or ():
+            if isinstance(url, str):
+                yield url.strip(), entry
+
+
+def _parse_ice_url(url):
+    """(schéma, hôte, port, transport de `turn_client`) d'une URL ICE ;
+    l'hôte sans crochets, le port par défaut d'ICE_DEFAULT_PORTS, `turns:`
+    en « tls ». None pour une URL illisible, un port hors plage, ou
+    `turns:` sur UDP (DTLS, que `turn_client` ne parle pas)."""
+    match = _ICE_URL.match(url)
+    if not match:
+        return None
+    scheme = match.group("scheme").lower()
+    transport = (match.group("transport") or "udp").lower()
+    port = int(match.group("port") or ICE_DEFAULT_PORTS.get(scheme, 3478))
+    if not 0 < port < 65536:
+        return None
+    if scheme == "turns":
+        if match.group("transport") and transport == "udp":
+            return None
+        transport = "tls"
+    return scheme, match.group("host").strip("[]"), port, transport
+
+
+def _ice_credential(entry):
+    """(utilisateur, mot de passe) d'une entrée RTCIceServer, None quand
+    l'un manque."""
+    username, password = entry.get("username"), entry.get("credential")
+    if isinstance(username, str) and isinstance(password, str):
+        if username and password:
+            return username, password
+    return None
+
+
+def _ice_line(name, shown, result, username, now):
+    """La ligne d'une URL de TURN d'après son allocation `result` ; un
+    refus sous un `username` REST déjà expiré à `now` le dit."""
+    if result.ok:
+        relayed_host, relayed_port = result.relayed or ("?", 0)
+        relayed = f"{_url_host(relayed_host)}:{relayed_port}"
+        return CheckLine(
+            name,
+            True,
+            "call_infra_check_ice_relayed",
+            {**shown, "relayed": relayed},
+        )
+    expired = _ice_expired(username, now)
+    if expired:
+        return CheckLine(
+            name,
+            False,
+            "call_infra_check_ice_expired",
+            {**shown, "error": result.error, "date": expired},
+        )
+    return CheckLine(
+        name,
+        False,
+        "call_infra_check_ice_error",
+        {**shown, "error": result.error},
+    )
+
+
+def check_through_odoo(
+    ice,
+    realm,
+    address_override=None,
+    cafile=None,
+    allocate=turn_client.allocate,
+    *,
+    turn_host=None,
+    now=None,
+    timeout=5.0,
+):
+    """Une ligne `odoo-ice-<url>` par URL `turn:` ou `turns:` de `ice`, la
+    liste `iceServers` qu'Odoo a remise à un appelant
+    (`WebApi.join_call_ice`) : une allocation réelle sous le nom
+    d'utilisateur et le mot de passe remis, clé MD5(utilisateur:`realm`:mot
+    de passe). `realm` est le nom public de coturn ; les URL `stun:` ne
+    s'allouent pas.
+
+    `turn:` part en UDP sauf `?transport=tcp`, `turns:` en TLS (TCP) avec
+    le nom de l'URL attendu dans le certificat, vérifié contre `cafile`
+    (sinon les autorités du système). `address_override` remplace l'hôte
+    de l'URL pour la connexion. Avec `turn_host`, une URL d'un autre hôte
+    n'est pas allouée : None, son realm n'est pas celui de coturn.
+
+    Une URL sans nom d'utilisateur ou sans mot de passe échoue ; une URL
+    illisible, ou `turns:` sur UDP (DTLS), vaut None. Un refus sous un nom
+    déjà expiré à `now` le dit (`call_infra_check_ice_expired`). Sans
+    aucune URL de TURN, une seule ligne `odoo-ice` en échec. Les
+    identifiants n'entrent dans aucune ligne."""
+    if now is None:
+        now = datetime.datetime.now(datetime.timezone.utc)
+    expected = (turn_host or "").strip("[]").lower()
+    lines = []
+    for url, entry in _ice_targets(ice):
+        name, shown = f"odoo-ice-{url}", {"url": url}
+        target = _parse_ice_url(url)
+        if target is not None and target[0].startswith("stun"):
+            continue
+        if target is None:
+            detail, ok = "call_infra_check_ice_bad_url", None
+        elif expected and target[1].lower() != expected:
+            detail, ok = "call_infra_check_ice_foreign", None
+        elif not _ice_credential(entry):
+            detail, ok = "call_infra_check_ice_no_credential", False
+        else:
+            _scheme, host, port, transport = target
+            username, password = _ice_credential(entry)
+            extra = {}
+            if transport == "tls":
+                extra = dict(cafile=cafile, server_name=host)
+            result = allocate(
+                address_override or host,
+                port,
+                transport,
+                username,
+                turn_client.long_term_key(username, realm, password),
+                timeout=timeout,
+                **extra,
+            )
+            lines.append(_ice_line(name, shown, result, username, now))
+            continue
+        lines.append(CheckLine(name, ok, detail, shown))
+    if not lines:
+        return [CheckLine("odoo-ice", False, "call_infra_check_ice_none")]
     return lines
 
 
