@@ -118,9 +118,9 @@ class FauxRunner:
                 return mot
         return "?"
 
-    def run(self, cmd, *, privileged=False, check=True, capture=False):
+    def run(self, cmd, *, privileged=False, libvirt=False, check=True, capture=False):
         sc = self.sous_commande(cmd)
-        self.appels.append((sc, list(cmd), privileged, check, capture))
+        self.appels.append((sc, list(cmd), privileged, check, capture, libvirt))
         if sc in self.leve:
             raise self.leve[sc]()
         if self.dry_run:
@@ -227,7 +227,9 @@ class SondeCmd(unittest.TestCase):
             dry_run = False
             use_sudo = False
 
-            def run(self, cmd, *, privileged=False, check=True, capture=False):
+            def run(
+                self, cmd, *, privileged=False, libvirt=False, check=True, capture=False
+            ):
                 lances.append(list(cmd))
                 return (0, "") if capture else None
 
@@ -384,8 +386,10 @@ class SondeFirmware(unittest.TestCase):
         for sc in ("destroy", "undefine", "rm"):
             self.assertFalse(par_nom[sc][3], sc)
             self.assertTrue(par_nom[sc][4], sc)
-        for sc, cmd, privileged, _check, capture in runner.appels:
-            self.assertTrue(privileged, sc)
+        # virsh et virt-install passent par la famille libvirt (sudo seulement
+        # si la socket le refuse) ; le rm vise des fichiers de root.
+        for sc, cmd, privileged, _check, capture, libvirt in runner.appels:
+            self.assertTrue(privileged if sc == "rm" else libvirt, sc)
             self.assertTrue(capture, sc)
             if sc != "rm":
                 self.assertEqual("timeout", cmd[0], sc)

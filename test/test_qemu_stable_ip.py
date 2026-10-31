@@ -207,6 +207,11 @@ class FauxRunner:
         self.dry_run = False
         self.cmds = []
 
+    @property
+    def libvirt_sudo(self):
+        """Comme Runner : sudo pour libvirt seulement s'il est permis."""
+        return self.use_sudo
+
     def run(self, cmd, **_kw):
         self.cmds.append(cmd)
         return (0, "")
@@ -685,6 +690,8 @@ class LeModeReservationSeule(unittest.TestCase):
             ),
             mock.patch.object(DQ.os, "geteuid", return_value=1000),
             mock.patch.object(DQ, "libvirt_ready", return_value=False),
+            # Un opérateur devant son terminal : sudo peut demander le mot de passe.
+            mock.patch.object(DQ, "terminal_present", return_value=True),
             mock.patch.object(
                 DQ,
                 "sudo_facts",

@@ -42,7 +42,7 @@ class FauxRunner:
         self.use_sudo = False
         self.appels = []
 
-    def run(self, cmd, *, privileged=False, check=True, capture=False):
+    def run(self, cmd, *, privileged=False, libvirt=False, check=True, capture=False):
         self.appels.append((list(cmd), privileged, check, capture))
         return (0, "") if capture else None
 
@@ -104,10 +104,10 @@ class VirtinstEnv(unittest.TestCase):
         )
         os.rmdir(d)
 
-    def test_without_a_creatable_directory_the_prefix_is_empty(self):
+    def test_without_a_creatable_directory_the_prefix_keeps_only_the_path(self):
         with mock.patch.object(DQ, "VIRTINST_RACINE", str(self.racine / "absent")):
             with DQ.virtinst_env(self.runner) as env:
-                self.assertEqual([], env)
+                self.assertEqual(["env", f"PATH={DQ.system_path()}"], env)
         self.assertEqual([], self.runner.appels)
 
 
@@ -124,7 +124,7 @@ class Appelants(unittest.TestCase):
 
     def _env_de(self, cmd):
         i = cmd.index("env")
-        return cmd[i : i + 3]
+        return cmd[i : i + 4]
 
     def test_the_probe_print_xml_runs_in_its_own_directory(self):
         vus = []
