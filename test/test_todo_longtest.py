@@ -877,18 +877,18 @@ class TestLEtage1SIdentifiePasParSonNom(unittest.TestCase):
         self.dp.subprocess.run = faux
 
     def _verbes(self):
+        # Le « sh -c » du retrait des réservations DHCP n'est pas un virsh.
         return [
             (argv[argv.index("qemu:///system") + 1], argv)
             for argv in self.argvs
+            if argv[:2] != ["sh", "-c"]
         ]
 
     def test_destroy_and_undefine_target_the_checked_uuid(self):
         """Entre la vérification et le geste, le nom peut changer de
         machine : viser l'UUID vérifié ferme cette fenêtre."""
         self._virsh()
-        self.moteur.Descente.uuid_libvirt = staticmethod(
-            lambda nom: "LE-NOTRE"
-        )
+        self.moteur.Descente.uuid_libvirt = staticmethod(lambda nom: "LE-NOTRE")
         with contextlib.redirect_stdout(io.StringIO()):
             self.dp.detruire_etage1(None, "deep-pve-1", attendu="LE-NOTRE")
         gestes = {v: a for v, a in self._verbes() if v in ("destroy", "undefine")}
@@ -909,20 +909,13 @@ class TestLEtage1SIdentifiePasParSonNom(unittest.TestCase):
         relecture de son pool : sans elle, --remove-all-storage le laisse,
         en root 0600, hors de portée de l'utilisateur."""
         self._virsh()
-        self.moteur.Descente.uuid_libvirt = staticmethod(
-            lambda nom: "LE-NOTRE"
-        )
+        self.moteur.Descente.uuid_libvirt = staticmethod(lambda nom: "LE-NOTRE")
         with contextlib.redirect_stdout(io.StringIO()):
             self.dp.detruire_etage1(None, "deep-pve-1", attendu="LE-NOTRE")
-        verbes = [
-            (v, a[-1]) if v == "pool-refresh" else v
-            for v, a in self._verbes()
-        ]
+        verbes = [(v, a[-1]) if v == "pool-refresh" else v for v, a in self._verbes()]
         self.assertIn(("pool-refresh", "default"), verbes)
         self.assertIn(("pool-refresh", "iso"), verbes)
-        self.assertLess(
-            verbes.index(("pool-refresh", "iso")), verbes.index("undefine")
-        )
+        self.assertLess(verbes.index(("pool-refresh", "iso")), verbes.index("undefine"))
 
     def test_a_homonym_with_another_uuid_is_left_alone(self):
         self._virsh()

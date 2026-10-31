@@ -1262,20 +1262,20 @@ def detruire_etage1(journal, nom, dry_run=False, attendu=None, cree=True):
     if dry_run:
         dire(f"    [à blanc] virsh undefine {nom} --remove-all-storage", journal)
         return True
+    # Les gestes visent l'UUID vérifié quand il y en a un : entre la
+    # vérification et le geste, le nom peut être passé à un autre domaine.
+    cible = attendu or nom
     # La réservation DHCP que deploy_qemu.py a posée part avant la
     # définition, qui seule dit quelle MAC la VM portait.
     subprocess.run(
         [
             "sh",
             "-c",
-            module_qemu().ip_release_shell(nom, shlex.join(virsh_local(invite=True))),
+            module_qemu().ip_release_shell(cible, shlex.join(virsh_local(invite=True))),
         ],
         capture_output=True,
         text=True,
     )
-    # Les gestes visent l'UUID vérifié quand il y en a un : entre la
-    # vérification et le geste, le nom peut être passé à un autre domaine.
-    cible = attendu or nom
     rafraichir_pools()
     # « --remove-all-storage » retire les VOLUMES du domaine — disque dans
     # son pool, seed dans le sien — et laisse l'image de base du cache, qui

@@ -397,6 +397,10 @@ class UnePublicationInterrompue(unittest.TestCase):
             raise subprocess.CalledProcessError(code, cmd)
         return subprocess.CompletedProcess(cmd, code, "", None)
 
+    def _faux_watched(self, cmd, **_k):
+        """run_watched, par où Runner.run lance ses commandes : (code, sortie)."""
+        return self._faux_run(cmd).returncode, ""
+
     def _publier(self, dest):
         self.dest = dest
         runner = DQ.Runner(use_sudo=True, dry_run=False, libvirt_sudo=False)
@@ -406,6 +410,7 @@ class UnePublicationInterrompue(unittest.TestCase):
             mock.patch.object(DQ, "_inscriptible", return_value=False),
             mock.patch.object(DQ, "pool_for_dir", return_value="iso"),
             mock.patch.object(DQ.subprocess, "run", self._faux_run),
+            mock.patch.object(DQ, "run_watched", self._faux_watched),
             redirect_stdout(io.StringIO()),
         ):
             depot = DQ.Depot(dest.parent, runner)
