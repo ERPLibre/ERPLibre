@@ -42,6 +42,11 @@ class FauxRunner:
         self.use_sudo = True
         self.dry_run = False
 
+    @property
+    def libvirt_sudo(self):
+        """Comme Runner : sudo pour libvirt seulement s'il est permis."""
+        return self.use_sudo
+
     def run(self, cmd, *, privileged=False, check=True, capture=False):
         self.commandes.append(list(cmd))
         for motif, reponse in self.reponses.items():
@@ -274,9 +279,9 @@ class TestUnRefusDefaitLeDisque(unittest.TestCase):
             "image_en_cache": lambda _p: True,
             "resolve_password": lambda _a: "$6$faux",
             "load_ssh_keys": lambda _p: [],
-            "prepare_disk": lambda _i, disk, *_a: disk.touch(),
+            "prepare_disk": lambda _i, disk, *_a, **_k: disk.touch(),
             "build_cloud_config": lambda *a: "",
-            "build_seed": lambda _c, _h, seed, *_a: seed.touch(),
+            "build_seed": lambda _c, _h, seed, *_a, **_k: seed.touch(),
             "osinfo_arg": lambda *a: "debian13",
             "ensure_network": mock.Mock(),
             "macs_deja_prises": lambda _r: set(),
