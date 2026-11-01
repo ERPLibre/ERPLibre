@@ -6,8 +6,8 @@
 d'installation, script d'installation, état de l'hôte, vérification et
 désinstallation.
 
-Fonctions pures, stdlib seule (plus `ntfy_mobile`, `odoo_link` et
-`turn_client`, stdlib seule aussi) :
+Fonctions pures, stdlib seule (plus `call_infra_container`, `ntfy_mobile`,
+`odoo_link` et `turn_client`, stdlib seule aussi) :
 le menu de `todo.py` les appelle, les scripts `sh` qu'elles construisent
 sont exécutés en root par `ntfy_mobile.LocalHost` ou `SshHost`, et leur
 sortie est relue par des lignes `@@NOM valeur`.
@@ -69,12 +69,19 @@ import ssl
 import subprocess
 import tempfile
 
+from script.todo import call_infra_container as cc
 from script.todo import ntfy_mobile as nm
 from script.todo import odoo_link as ol
 from script.todo import turn_client
 
 STATE_PATH = "/etc/erplibre-call/state.json"
+# Version de l'état d'un hôte par paquets ; celui d'un hôte en conteneurs
+# est à CONTAINER_STATE_VERSION, et seulement lui : un état écrit par une
+# version de l'outil qui ne connaissait que les paquets reste lisible et
+# « rien à changer ».
 STATE_VERSION = 1
+CONTAINER_STATE_VERSION = 2
+STATE_VERSIONS_READ = (STATE_VERSION, CONTAINER_STATE_VERSION)
 CALL_DIR = "/etc/erplibre-call"
 PENDING_DIR = "/etc/erplibre-call/pending"
 
@@ -90,6 +97,9 @@ SERVICES = ("coturn", "ntfy")
 # désinstallation relisent.
 FIREWALL_LABELS = SERVICES + ("nginx", "certbot")
 MODES = ("development", "production")
+# Méthode d'installation, une par hôte : paquets de la distribution sous
+# systemd, ou conteneurs lancés par un fichier compose.
+METHODS = ("packages", "container")
 # Mode d'identification de coturn, un seul à la fois (coturn 4.6 ne les
 # mélange pas) : « fixed », des comptes long terme (`lt-cred-mech`) ;
 # « secret », des identifiants temporaires signés par les secrets de
@@ -134,6 +144,12 @@ COTURN_CONFIGS = {
 }
 COTURN_TLS_DIR = "/etc/erplibre-call/tls"
 COTURN_DB = "/var/lib/erplibre-call/turndb"
+# Empreinte de la configuration que coturn sert (install_coturn.sh,
+# APPLIED_FILE) et, en conteneurs, celle que l'installateur vient d'écrire
+# et que le script d'installation promeut une fois le conteneur en marche
+# (PENDING_FILE).
+COTURN_APPLIED = "/etc/erplibre-call/coturn.applied"
+COTURN_APPLIED_PENDING = COTURN_APPLIED + ".erplibre-pending"
 
 NTFY_UNIT = "ntfy"
 NTFY_CONFIG = nm.DEFAULT_CONFIG
@@ -208,8 +224,10 @@ HOOK_SOURCE = os.path.join(
     _REPO, "script", "install", "erplibre_call_deploy_hook.sh"
 )
 # Fiches `PENDING_DIR/<nom>.json` : les services, puis nginx et certbot,
-# dont l'origine (installés par l'outil ou non) survit à un passage coupé.
-PENDING_NAMES = SERVICES + ("nginx", "certbot")
+# dont l'origine (installés par l'outil ou non) survit à un passage coupé,
+# et « container », ce qu'une installation en conteneurs a ajouté à l'hôte
+# (paquets, comptes, images...) avant de s'arrêter.
+PENDING_NAMES = SERVICES + ("nginx", "certbot", "container")
 
 _DEBIAN_IDS = {"debian", "ubuntu", "linuxmint", "pop", "raspbian"}
 _ARCH_IDS = {"arch", "manjaro", "endeavouros", "artix", "garuda"}
@@ -276,6 +294,13 @@ class HostFacts:
     sinon `version` (None sans certbot), `lineage` (noms de la lignée de
     l'outil, None sans elle), `held` (son fichier de renouvellement est mis
     de côté), `plugins` (greffons DNS installés), `pending`.
+
+    `engines` : les moteurs de conteneurs, leurs outils de composition, les
+    comptes et les conteneurs de l'outil (`cc.EngineFacts`) ; None quand la
+    sortie ne porte aucune ligne de moteur.
+
+    `container_pending` : la fiche « container » d'une installation en
+    conteneurs coupée (ce qu'elle a ajouté à l'hôte), ou None.
     """
 
     family: str | None
@@ -294,6 +319,8 @@ class HostFacts:
     ufw_added: tuple[str, ...] = ()
     nginx: dict | None = None
     certbot: dict | None = None
+    engines: cc.EngineFacts | None = None
+    container_pending: dict | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -308,7 +335,12 @@ class Answers:
     d'identifiants, un secret jamais consigné) pour `acme="dns"`, `email`
     pour Let's Encrypt (vide : aucun), `ntfy_web` (interface web de ntfy),
     `turns_443` (TURN sur TLS écoute 443 au lieu de `turns_port`), `nginx`
-    (« existing », « install », None sans nginx)."""
+    (« existing », « install », None sans nginx).
+
+    Méthode (`method`, une de METHODS) : en « container », `engine` (un de
+    `cc.ENGINES`) et `rootless` (Podman sous un compte sans privilège) ;
+    `install_engine` vaut accord pour installer les paquets
+    qu'`engine_offer` nomme. En « packages », `engine` vaut None."""
 
     services: frozenset[str]
     tls: str
@@ -331,6 +363,10 @@ class Answers:
     ntfy_web: bool = False
     turns_443: bool = False
     nginx: str | None = None
+    method: str = "packages"
+    engine: str | None = None
+    rootless: bool = False
+    install_engine: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -360,7 +396,15 @@ class InstallPlan:
     `odoo_readd` : clés des serveurs Odoo dont les URL de TURN changent
     avec ce plan (nom de TURN, ports, TLS) et qu'il faut ajouter de
     nouveau pour qu'ils les reçoivent ; l'avertissement est la clé
-    ODOO_READD_WARNING (valeur `odoos`)."""
+    ODOO_READD_WARNING (valeur `odoos`).
+    `migration` : « to_container » ou « to_packages » quand la méthode de
+    l'état change avec ce plan, None sinon. `engine_packages` : paquets du
+    moteur et de son outil de composition que le script installe (accord
+    `install_engine`). `compose` : gabarit du fichier compose
+    (`cc.compose_text`, chaque service consigné), vide par paquets.
+    `prior_state` : l'état écrit d'avant une migration (None sans elle),
+    d'où le script tire les unités à arrêter et le bloc `container` à
+    défaire, et où il revient quand la nouvelle méthode ne démarre pas."""
 
     answers: Answers
     adopt: tuple[str, ...]
@@ -373,6 +417,10 @@ class InstallPlan:
     certbot_force: bool = False
     purge_secrets: tuple[str, ...] = ()
     odoo_readd: tuple[str, ...] = ()
+    migration: str | None = None
+    engine_packages: tuple[str, ...] = ()
+    compose: str = ""
+    prior_state: dict | None = None
 
 
 # --- Sonde ------------------------------------------------------------------
@@ -472,8 +520,9 @@ def probe_script(root=""):
     <noms...>` (lu par `certbot certificates`, qui n'écrit que son
     journal), `@@HELD erplibre-call` quand son fichier de renouvellement est
     mis de côté, `@@TIMER_ADDED <unité>` par minuteur que l'outil a activé
-    ou posé (`_certbot_probe_lines`), puis `@@END` : sans lui, la sortie
-    est tronquée.
+    ou posé (`_certbot_probe_lines`), les lignes des moteurs de conteneurs
+    (`cc.engine_probe_lines`), puis `@@END` : sans lui, la sortie est
+    tronquée.
     """
     files = " ".join(
         [
@@ -573,6 +622,7 @@ def probe_script(root=""):
             'if [ -f "$S" ]; then echo "@@STATE $(base64 -w0 < "$S")"; fi',
             f'FP="$R{PENDING_DIR}/firewall"',
             'if [ -f "$FP" ]; then sed "s/^/@@FIREWALL_PENDING /" "$FP"; fi',
+            *cc.engine_probe_lines(root),
             'echo "@@END"',
             "",
         ]
@@ -768,8 +818,11 @@ def parse_probe(output):
     nginx_marker, nginx_names, plugins, nginx_enabled = [], [], [], None
     certbot_version, lineage, held, authenticator = None, None, False, None
     timer_added = None
+    engine_pairs = []
     for name, value in marker_lines(output):
-        if name == "OS":
+        if name in cc.ENGINE_MARKERS:
+            engine_pairs.append((name, value))
+        elif name == "OS":
             parts = value.split()
             os_id = parts[0] if parts else "unknown"
             version = parts[1] if len(parts) > 1 else "-"
@@ -906,6 +959,8 @@ def parse_probe(output):
             timer_added,
             pending.get("certbot"),
         ),
+        engines=cc.parse_engine_lines(engine_pairs) if engine_pairs else None,
+        container_pending=pending.get("container"),
     )
 
 
@@ -1132,7 +1187,12 @@ DENIED_PEER_RANGES = (
 )
 
 
-def coturn_config(answers, turn_mode=None):
+# Ce que la saveur conteneur de `coturn_config` retire des lignes de la
+# saveur paquets : coturn 4.18, celui de l'image, ne les connaît plus.
+_COTURN_DROPPED_IN_CONTAINER = ("no-dtls", "no-stun-backward-compatibility")
+
+
+def coturn_config(answers, turn_mode=None, flavour="packages"):
     """Le `turnserver.conf` qu'`install_coturn.sh` (`write_config`) écrit
     pour ces réponses, au caractère près : il sert au diff montré avant
     d'adopter et à reconnaître une configuration déjà à jour.
@@ -1145,7 +1205,14 @@ def coturn_config(answers, turn_mode=None):
     DENIED_PEER_RANGES, la plage des relais de `relay_range`. Un
     certificat, fourni ou de Let's Encrypt, ouvre TLS sur
     `coturn_tls_port` (443 avec `turns_443`, que l'installateur reçoit en
-    TURN_ALT_TLS_PORT)."""
+    TURN_ALT_TLS_PORT).
+
+    `flavour` « container » rend ce qu'écrit l'installateur sous
+    TURN_TARGET=container : `log-file=stdout` à la place de `syslog`, sans
+    `no-dtls` ni `no-stun-backward-compatibility`. Toute autre valeur que
+    « packages » ou « container » lève ValueError."""
+    if flavour not in ("packages", "container"):
+        raise ValueError(f"saveur coturn inconnue : {flavour!r}")
     low, high = relay_range(answers)
     lines = [
         MARKER,
@@ -1180,6 +1247,12 @@ def coturn_config(answers, turn_mode=None):
         "no-stun-backward-compatibility",
         "response-origin-only-with-rfc5780",
     ]
+    if flavour == "container":
+        lines = [
+            "log-file=stdout" if line == "syslog" else line
+            for line in lines
+            if line not in _COTURN_DROPPED_IN_CONTAINER
+        ]
     return "\n".join(lines) + "\n"
 
 
@@ -1366,6 +1439,15 @@ def _check_answers(answers):
     refuserait après avoir commencé."""
     if not answers.services or not answers.services <= set(SERVICES):
         raise ValueError(f"services: {sorted(answers.services)}")
+    if answers.method not in METHODS:
+        raise ValueError(f"method: {answers.method}")
+    if answers.method == "container":
+        if answers.engine not in cc.ENGINES:
+            raise ValueError(f"engine: {answers.engine}")
+    elif answers.engine is not None:
+        raise ValueError("engine set with the packages method")
+    if answers.rootless and answers.engine != "podman":
+        raise ValueError("rootless needs podman")
     if answers.mode not in MODES:
         raise ValueError(f"mode: {answers.mode}")
     if answers.tls not in TLS_MODES:
@@ -1700,7 +1782,9 @@ def _settings(svc, answers, cert_sha):
     noms, la source du certificat (`acme`, `dns_plugin`, `email`) et
     `nginx` en booléen : un nginx que l'outil a installé existe à la
     relance, « install » et « existing » y reviennent au même. Le fichier
-    d'identifiants DNS, secret, n'y est jamais."""
+    d'identifiants DNS, secret, n'y est jamais. En conteneurs s'y ajoutent
+    `method`, `engine` et `rootless` ; un état par paquets garde les clés
+    qu'il avait."""
     low, high = relay_range(answers)
     if svc == "coturn":
         settings = {
@@ -1739,6 +1823,14 @@ def _settings(svc, answers, cert_sha):
                 ),
                 "email": answers.email,
                 "nginx": answers.nginx is not None,
+            }
+        )
+    if answers.method == "container":
+        settings.update(
+            {
+                "method": answers.method,
+                "engine": answers.engine,
+                "rootless": answers.rootless,
             }
         )
     return settings
@@ -2112,12 +2204,410 @@ def _production_unchanged(facts, answers, prior):
     return True
 
 
+def _state_refusal(state):
+    """Refusal pour un état écrit que cet outil ne suit pas, None sinon :
+    version hors de STATE_VERSIONS_READ (`call_infra_state_version`),
+    méthode inconnue ou qui ne va pas avec la version, CONTAINER_STATE_VERSION
+    étant celle du mode conteneur et de lui seul
+    (`call_infra_state_invalid`, `service` « method »). Un état sans
+    `method` est un état par paquets."""
+    version = state.get("version")
+    if isinstance(version, bool) or version not in STATE_VERSIONS_READ:
+        return Refusal(
+            "call_infra_state_version",
+            found=version,
+            expected=", ".join(str(v) for v in STATE_VERSIONS_READ),
+        )
+    method = state.get("method", "packages")
+    if method not in METHODS or (method == "container") != (
+        version == CONTAINER_STATE_VERSION
+    ):
+        return Refusal("call_infra_state_invalid", service="method")
+    return None
+
+
+def _recorded(state):
+    """Services que `state` consigne (fiche dict), dans l'ordre de
+    SERVICES."""
+    services = state.get("services") if isinstance(state, dict) else None
+    if not isinstance(services, dict):
+        return ()
+    return tuple(s for s in SERVICES if isinstance(services.get(s), dict))
+
+
+def _state_method(state):
+    """Méthode de l'état écrit, None quand il ne consigne aucun service."""
+    if not _recorded(state):
+        return None
+    return state.get("method", "packages")
+
+
+def _engine_label(engine, rootless):
+    return f"{engine} (rootless)" if rootless else str(engine)
+
+
+def engine_offer(facts, engine, rootless):
+    """Paquets de la distribution qui manquent à l'hôte pour conduire
+    `engine` (et le mode rootless) : `cc.engine_packages` sur ce que la
+    sonde a lu, où une sortie sans section des moteurs compte pour rien de
+    présent. () sur un système que l'outil ne prend pas en charge, que
+    `plan_install` refuse avant."""
+    if facts.family is None:
+        return ()
+    return cc.engine_packages(
+        facts.os_id,
+        facts.family,
+        engine,
+        rootless,
+        facts.engines,
+        os_version=facts.os_version,
+    )
+
+
+def container_account(facts, svc, rootless, purged):
+    """Compte sous lequel le conteneur de `svc` tourne : en rootless, le
+    compte ROOTLESS_ACCOUNT pour les deux ; sinon ntfy sous `ntfy`, et
+    coturn sous `turnserver` quand la sonde le trouve et que ce plan ne
+    purge pas le paquet de coturn (`purged`), dont la purge supprime ce
+    compte, ou sous le compte système que l'outil crée."""
+    if svc not in SERVICES:
+        raise ValueError(f"service: {svc}")
+    if rootless:
+        return cc.ROOTLESS_ACCOUNT
+    if svc == "ntfy":
+        return cc.NTFY_ACCOUNT
+    accounts = facts.engines.accounts if facts.engines else {}
+    package_account, own_account = cc.COTURN_ACCOUNTS
+    if package_account in accounts and not purged:
+        return package_account
+    return own_account
+
+
+def _container_ports(answers):
+    """(port, port proposé à la place) de chaque port qu'un conteneur lie
+    sous un compte sans privilège : ceux de coturn en rootless seulement
+    (en root, la capacité posée sur son binaire lui ouvre les ports bas),
+    ceux de ntfy dans tout mode conteneur (l'image ne pose pas cette
+    capacité). Le port proposé est la valeur par défaut d'`Answers`."""
+    ports = []
+    if answers.rootless and "coturn" in answers.services:
+        ports.append((answers.turn_port, Answers.turn_port))
+        if has_tls(answers):
+            ports.append((coturn_tls_port(answers), Answers.turns_port))
+    if "ntfy" in answers.services:
+        default = ntfy_port(dataclasses.replace(answers, ntfy_port=None))
+        ports.append((ntfy_port(answers), default))
+        if _ntfy_own_tls(answers):
+            ports.append((ntfy_http_port(answers), NTFY_HTTP_PORT))
+    return ports
+
+
+def method_refusal(facts, answers):
+    """Refusal tiré de la méthode d'installation, avant que rien ne soit
+    touché, ou None. Dans l'ordre :
+
+    - `call_infra_engine_unreadable` (`engine`, `detail`) : le moteur et
+      mode voulus, ou ceux du bloc `container` de l'état, ont refusé de
+      lister leurs conteneurs (`listing_failed`) : la sonde ne sait pas
+      ce qui tourne, le plan n'en conclut rien ;
+    - `call_infra_foreign_container` (`names`) : un conteneur aux noms ou
+      à l'image de l'outil que l'état ne consigne pas comme le sien
+      (`cc.foreign_containers`), quelle que soit la méthode ; en
+      conteneurs, ceux qu'une installation ou une migration coupée, ou un
+      retour en arrière dont le `down` a échoué, a lancés (sa fiche
+      « container » est sur l'hôte) sous le moteur et le mode choisis
+      sont les siens : la relance les reprend ;
+    - `call_infra_method_partial` (`service`) : la méthode change alors
+      qu'un service consigné n'est pas choisi ; elle est la même pour tout
+      l'hôte, chaque service consigné migre ;
+    - `call_infra_method_added` (`service`) : le retour aux paquets ajoute
+      un service que l'état ne consigne pas ; le retour en arrière d'une
+      migration ne défait que les services qu'elle déplace ;
+    - `call_infra_container_over_packages` (`service`) : en conteneurs,
+      un service que l'état ne consigne pas a déjà son unité de paquet
+      sur l'hôte ; seule une migration depuis un état par paquets arrête
+      cette unité et garde ses données ;
+    - `call_infra_ntfy_downgrade` (`host`, `image`) : retour aux paquets
+      d'un ntfy en conteneur alors que l'hôte porte un binaire ntfy plus
+      ancien que celui de l'image, qui a mis à jour la base des comptes ;
+      sans binaire sur l'hôte, l'installateur pose la version de l'image ;
+    - `call_infra_engine_switch` (`old`, `new`) : un hôte en conteneurs
+      passe à un autre moteur ou mode ; les anciens conteneurs garderaient
+      leurs ports ;
+    - `call_infra_engine_missing` (`engine`, `packages`) : il manque des
+      paquets (`engine_offer`) et `install_engine` ne les accorde pas ;
+    - `call_infra_container_port` (`port`, `start`, `alt`) : un port de
+      `_container_ports` sous `unpriv_port_start` de l'hôte.
+    """
+    prior = facts.state if isinstance(facts.state, dict) else {}
+    engines = facts.engines or cc.EngineFacts()
+    modes = []
+    if answers.method == "container":
+        modes.append((answers.engine, answers.rootless))
+    if _state_method(prior) == "container":
+        block = prior.get("container")
+        block = block if isinstance(block, dict) else {}
+        modes.append((block.get("engine"), block.get("rootless") is True))
+    for mode in modes:
+        if mode in engines.listing_failed:
+            return Refusal(
+                "call_infra_engine_unreadable",
+                engine=_engine_label(*mode),
+                detail=engines.listing_failed[mode],
+            )
+    pending = None
+    if answers.method == "container" and isinstance(
+        facts.container_pending, dict
+    ):
+        pending = (answers.engine, answers.rootless)
+    names = cc.foreign_containers(engines, prior, pending)
+    if names:
+        return Refusal("call_infra_foreign_container", names=", ".join(names))
+    recorded = _recorded(prior)
+    before = _state_method(prior)
+    if before is not None and before != answers.method:
+        for svc in recorded:
+            if svc not in answers.services:
+                return Refusal("call_infra_method_partial", service=svc)
+        if answers.method == "packages":
+            for svc in SERVICES:
+                if svc in answers.services and svc not in recorded:
+                    return Refusal("call_infra_method_added", service=svc)
+        host = engines.ntfy_host_version
+        image = cc.IMAGE_VERSIONS["ntfy"]
+        if (
+            before == "container"
+            and "ntfy" in recorded
+            and host
+            and cc.version_older(host, image)
+        ):
+            return Refusal("call_infra_ntfy_downgrade", host=host, image=image)
+    if answers.method == "container":
+        for svc in SERVICES:
+            current = facts.coturn if svc == "coturn" else facts.ntfy
+            if (
+                svc in answers.services
+                and svc not in recorded
+                and isinstance(current, dict)
+                and current.get("unit_found")
+            ):
+                return Refusal(
+                    "call_infra_container_over_packages", service=svc
+                )
+    if before == "container" and answers.method == "container":
+        block = prior.get("container")
+        block = block if isinstance(block, dict) else {}
+        old = (block.get("engine"), block.get("rootless") is True)
+        if old != (answers.engine, answers.rootless):
+            return Refusal(
+                "call_infra_engine_switch",
+                old=_engine_label(*old),
+                new=_engine_label(answers.engine, answers.rootless),
+            )
+    if answers.method != "container":
+        return None
+    missing = engine_offer(facts, answers.engine, answers.rootless)
+    if missing and not answers.install_engine:
+        return Refusal(
+            "call_infra_engine_missing",
+            engine=answers.engine,
+            packages=", ".join(missing),
+        )
+    start = engines.unpriv_port_start
+    for port, alt in _container_ports(answers):
+        if port < start:
+            return Refusal(
+                "call_infra_container_port", port=port, start=start, alt=alt
+            )
+    return None
+
+
+def _carried(block, key, kind, default):
+    """`block[key]` copié quand il est du type `kind`, sinon `default`."""
+    value = block.get(key)
+    return copy.deepcopy(value) if isinstance(value, kind) else default
+
+
+# Champs du bloc `container` que le script d'installation remplit de ce
+# qu'il a fait sur l'hôte : (clé, type, défaut). Le plan les reprend de
+# l'état précédent ; ils disent à la désinstallation ce qu'elle défait.
+_CONTAINER_ADDED = (
+    ("images_pulled", list, []),
+    ("engine_packages_added", list, []),
+    ("accounts_added", list, []),
+    ("restart_unit_enabled", str, None),
+    ("linger_added", bool, False),
+)
+
+
+# Valeurs admises dans les champs de _CONTAINER_ADDED : les unités dont
+# le script consigne l'activation (`@@RESTART_UNIT_ENABLED`, « user » pour
+# celle du compte rootless) et les comptes qu'il peut créer
+# (`@@ACCOUNT_ADDED`) ; `turnserver` vient du paquet de coturn.
+CONTAINER_RESTART_UNITS = ("docker.service", "podman-restart.service", "user")
+CONTAINER_ADDED_ACCOUNTS = (
+    cc.COTURN_ACCOUNTS[1],
+    cc.NTFY_ACCOUNT,
+    cc.ROOTLESS_ACCOUNT,
+)
+
+
+def _added_item(key, value):
+    """`value` est-il admis dans le champ `key` de _CONTAINER_ADDED ? Une
+    image épinglée, un nom de paquet (`_PACKAGE`), un compte de
+    CONTAINER_ADDED_ACCOUNTS, une unité de CONTAINER_RESTART_UNITS : la
+    règle des lignes `sh` de `_container_json_lines`."""
+    if not isinstance(value, str):
+        return False
+    if key == "images_pulled":
+        return value in cc.IMAGES.values()
+    if key == "engine_packages_added":
+        return bool(_PACKAGE.match(value))
+    if key == "accounts_added":
+        return value in CONTAINER_ADDED_ACCOUNTS
+    if key == "restart_unit_enabled":
+        return value in CONTAINER_RESTART_UNITS
+    return False
+
+
+# Référence d'image épinglée par condensat, de la forme de cc.IMAGES :
+# registre et chemin en minuscules, étiquette, condensat sha256. Aucun
+# caractère que `sh` interprète.
+_PINNED_IMAGE = re.compile(
+    r"^[a-z0-9][a-z0-9.-]*(/[a-z0-9][a-z0-9._-]*)+"
+    r":[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}@sha256:[0-9a-f]{64}\Z"
+)
+
+
+def _pinned_image(value):
+    """`value` est-il une référence d'image épinglée (`_PINNED_IMAGE`) ?"""
+    return isinstance(value, str) and bool(_PINNED_IMAGE.match(value))
+
+
+def _recorded_item(key, value):
+    """`value` est-il admis dans le champ `key` de _CONTAINER_ADDED d'un
+    état écrit ? La règle de `_added_item`, sauf pour `images_pulled`, qui
+    admet toute image épinglée (`_pinned_image`) : l'état garde les images
+    qu'une épingle remplacée depuis a tirées, que la désinstallation
+    retire encore."""
+    if key == "images_pulled":
+        return _pinned_image(value)
+    return _added_item(key, value)
+
+
+def _merge_fiche(block, fiche):
+    """`block` (bloc `container`) gagne ce que la fiche « container » d'un
+    passage coupé consigne : les listes s'y ajoutent, `linger_added` vrai
+    l'emporte, une unité activée remplace la valeur de l'état. Une valeur
+    hors de `_added_item` est ignorée."""
+    for key, kind, _default in _CONTAINER_ADDED:
+        value = fiche.get(key)
+        if kind is list and isinstance(value, list):
+            block[key] = block[key] + [
+                item
+                for item in value
+                if _added_item(key, item) and item not in block[key]
+            ]
+        elif kind is bool and value is True:
+            block[key] = True
+        elif kind is str and _added_item(key, value):
+            block[key] = value
+
+
+def _container_block(facts, answers, prior, services):
+    """Le bloc `container` de l'état pour `answers`. L'outil de composition
+    est celui que la sonde trouve, sinon le premier de
+    `cc.COMPOSE_PROVIDERS`, celui que chaque paquet de `engine_offer`
+    fournit. L'uid du compte rootless et les champs de _CONTAINER_ADDED
+    viennent de l'état précédent en conteneurs, auxquels s'ajoute la fiche
+    « container » d'un passage coupé (`_merge_fiche`) ; le script
+    d'installation les complète."""
+    old = (
+        prior.get("container") if _state_method(prior) == "container" else None
+    )
+    old = old if isinstance(old, dict) else {}
+    engines = facts.engines or cc.EngineFacts()
+    account = cc.ROOTLESS_ACCOUNT if answers.rootless else None
+    uid = old.get("uid") if account and old.get("account") == account else None
+    compose = engines.compose.get(answers.engine) or (
+        cc.COMPOSE_PROVIDERS[answers.engine][0]
+    )
+    block = {
+        "engine": answers.engine,
+        "rootless": answers.rootless,
+        "account": account,
+        "uid": uid,
+        "compose": list(compose),
+        "compose_file": cc.COMPOSE_FILE,
+        "project": cc.PROJECT,
+        "images": {svc: cc.IMAGES[svc] for svc in services},
+    }
+    for key, kind, default in _CONTAINER_ADDED:
+        block[key] = _carried(old, key, kind, default)
+    if isinstance(facts.container_pending, dict):
+        _merge_fiche(block, facts.container_pending)
+    return block
+
+
+def _container_added(prior):
+    """Ce qu'une installation en conteneurs a ajouté à l'hôte, gardé sous
+    `container_added` quand l'hôte revient aux paquets : moteur, mode et
+    compte rootless, puis les champs de _CONTAINER_ADDED, réunis avec
+    ceux d'un retour précédent. La désinstallation le défait."""
+    block = prior.get("container")
+    block = block if isinstance(block, dict) else {}
+    before = prior.get("container_added")
+    before = before if isinstance(before, dict) else {}
+    added = {
+        key: copy.deepcopy(block.get(key))
+        for key in ("engine", "rootless", "account", "uid")
+    }
+    for key, kind, default in _CONTAINER_ADDED:
+        new = _carried(block, key, kind, default)
+        old = _carried(before, key, kind, default)
+        if kind is list:
+            added[key] = old + [item for item in new if item not in old]
+        elif kind is bool:
+            added[key] = old or new
+        else:
+            added[key] = new if new is not None else old
+    return added
+
+
+def _container_running(facts, answers, svc):
+    """Le conteneur de `svc` tourne, sous le moteur et le mode voulus, sur
+    son image épinglée (`cc.runs_pinned` : par identifiant d'image, quelle
+    que soit la forme de nom que le moteur rend)."""
+    engines = facts.engines or cc.EngineFacts()
+    wanted = (cc.CONTAINERS[svc], answers.engine, answers.rootless, "running")
+    return any(
+        container[:4] == wanted and cc.runs_pinned(engines, container, svc)
+        for container in engines.containers
+    )
+
+
+def _compose_users(services):
+    """{service: « uid:gid »} des fiches qui portent leurs deux ids."""
+    users = {}
+    for svc, record in services.items():
+        if not isinstance(record, dict):
+            continue
+        uid, gid = record.get("uid"), record.get("gid")
+        if all(
+            isinstance(v, int) and not isinstance(v, bool) for v in (uid, gid)
+        ):
+            users[svc] = f"{uid}:{gid}"
+    return users
+
+
 def plan_install(facts, answers, now):
     """Plan d'installation, ou Refusal avant que rien ne soit touché.
 
     Refus, dans l'ordre : système (`call_infra_unsupported_os`,
     `call_infra_no_systemd`), état d'une autre version
-    (`call_infra_state_version`), réponses (`call_infra_bad_value`), en
+    (`call_infra_state_version`) ou qu'on ne peut pas suivre
+    (`call_infra_state_invalid` : méthode, bloc `container` altéré),
+    réponses (`call_infra_bad_value`), ceux de `method_refusal`, en
     production ceux de `_check_production`, port tenu par un autre
     processus que le service réinstallé (`call_infra_port_busy`),
     certificat fourni illisible, d'une autre clé, expiré ou sans l'un des
@@ -2140,7 +2630,23 @@ def plan_install(facts, answers, now):
 
     Production : l'état gagne les fiches « nginx » (`_nginx_record`),
     « certbot » (`_certbot_record`) et « hook » quand le plan s'en sert, et
-    la fiche de coturn son complément d'unité (`dropin`, None sans 443).
+    la fiche de coturn son complément d'unité (`dropin`, None sans 443 ou
+    en conteneurs).
+
+    Conteneurs (`answers.method`) : l'état passe à CONTAINER_STATE_VERSION
+    avec un bloc `container` (`_container_block`) ; chaque fiche de service
+    porte `container`, `account` (`container_account`, ou celui de l'état
+    précédent en conteneurs), `uid` et `gid` (repris de l'état précédent
+    pour le même compte, remplis par le script sinon), `config` (le chemin
+    de la famille pour coturn) et `unit`, l'unité d'un paquet qui était là
+    avant l'outil et reste sur l'hôte, arrêtée, pour être remise à la
+    désinstallation (None sinon). `nothing_to_do` y demande, au lieu de
+    l'unité active, le conteneur en marche sur son image épinglée
+    (`_container_running`), le même compte, la configuration de coturn de
+    la saveur « container », aucun paquet à installer et le fichier compose
+    de l'hôte égal au gabarit résolu par les uid:gid des fiches. Le retour
+    aux paquets rend un état à STATE_VERSION sans bloc `container`, dont
+    les ajouts passent sous `container_added` (`_container_added`).
     """
     if facts.family is None:
         raise Refusal(
@@ -2151,13 +2657,27 @@ def plan_install(facts, answers, now):
     if not facts.systemd:
         raise Refusal("call_infra_no_systemd")
     prior = facts.state if isinstance(facts.state, dict) else {}
-    if prior and prior.get("version") != STATE_VERSION:
-        raise Refusal(
-            "call_infra_state_version",
-            found=prior.get("version"),
-            expected=STATE_VERSION,
-        )
+    refusal = _state_refusal(prior) if prior else None
+    if refusal is None and prior.get("method") == "container":
+        problem = cc.container_block_problem(prior)
+        if problem:
+            refusal = Refusal("call_infra_state_invalid", service=problem)
+    if refusal is not None:
+        raise refusal
     _check_answers(answers)
+    refusal = method_refusal(facts, answers)
+    if refusal is not None:
+        raise refusal
+    container = answers.method == "container"
+    before = _state_method(prior)
+    migration = None
+    if before is not None and before != answers.method:
+        migration = "to_container" if container else "to_packages"
+    engine_packages = (
+        engine_offer(facts, answers.engine, answers.rootless)
+        if container
+        else ()
+    )
     readd = _odoo_readd(prior, answers)
     if is_production(answers):
         _check_production(facts, answers)
@@ -2172,7 +2692,8 @@ def plan_install(facts, answers, now):
     if not isinstance(prior_services, dict):
         prior_services = {}
     services = copy.deepcopy(prior_services)
-    adopt, diffs, configs, unchanged = [], [], {}, bool(prior)
+    adopt, diffs, configs = [], [], {}
+    unchanged = bool(prior) and migration is None
     for svc in SERVICES:
         if svc not in answers.services:
             continue
@@ -2181,8 +2702,15 @@ def plan_install(facts, answers, now):
             unit = COTURN_UNITS[facts.family]
             config = COTURN_CONFIGS[facts.family]
             if current:
-                unit, config = current["unit"], current["config"]
-            desired = coturn_config(answers, prior.get("turn_mode"))
+                unit = current["unit"]
+                # En conteneurs, l'installateur écrit le chemin de la
+                # famille, celui que le fichier compose monte.
+                config = config if container else current["config"]
+            desired = coturn_config(
+                answers,
+                prior.get("turn_mode"),
+                flavour="container" if container else "packages",
+            )
             tls_files = [
                 f"{COTURN_TLS_DIR}/turn.crt",
                 f"{COTURN_TLS_DIR}/turn.key",
@@ -2199,7 +2727,9 @@ def plan_install(facts, answers, now):
             ]
             tls_files = tls_files if _ntfy_own_tls(answers) else []
             configs[svc] = desired
-        old_text = current["config_text"] if current else ""
+        old_text = ""
+        if current and (not container or current["config"] == config):
+            old_text = current["config_text"]
         if current and is_foreign(old_text):
             adopt.append(svc)
         if old_text and old_text != desired:
@@ -2207,37 +2737,84 @@ def plan_install(facts, answers, now):
             diffs.append((config, nm.unified_diff(*shown, config)))
         prior_record = prior_services.get(svc)
         settings = _settings(svc, answers, cert_sha)
-        unchanged = unchanged and (
+        origin = _origin(current, prior_record)
+        same = (
             isinstance(prior_record, dict)
             and prior_record.get("settings") == settings
             and bool(current)
-            and current.get("active") == "active"
             and old_text == desired
         )
-        record = {"unit": unit, "config": config}
-        record.update(_origin(current, prior_record))
+        if container:
+            record = _container_record(
+                facts, answers, svc, prior_record, current, origin, migration
+            )
+            record["config"] = config
+            same = (
+                same
+                and prior_record.get("account") == record["account"]
+                and _container_running(facts, answers, svc)
+            )
+        else:
+            record = {"unit": unit, "config": config}
+            same = same and current.get("active") == "active"
+        unchanged = unchanged and same
+        record.update(origin)
         record["settings"] = settings
         record["tls_files"] = tls_files
         if svc == "coturn" and is_production(answers):
             # Complément d'unité qui laisse coturn servir TLS sur 443 ; la
-            # désinstallation le retire.
+            # désinstallation le retire. Le conteneur n'en a pas besoin :
+            # la capacité est posée sur le binaire de son image.
             record["dropin"] = (
-                COTURN_DROPIN.format(unit=unit) if answers.turns_443 else None
+                COTURN_DROPIN.format(unit=unit)
+                if answers.turns_443 and not container
+                else None
             )
         services[svc] = record
+
+    compose = ""
+    if container:
+        chosen = tuple(
+            s for s in SERVICES if isinstance(services.get(s), dict)
+        )
+        compose = cc.compose_text(
+            chosen, COTURN_CONFIGS[facts.family], answers.rootless
+        )
+        try:
+            resolved = cc.compose_resolved(compose, _compose_users(services))
+        except ValueError:
+            resolved = None
+        found = (facts.engines or cc.EngineFacts()).compose_text
+        unchanged = unchanged and not engine_packages and resolved == found
 
     stamp_now = now.isoformat(timespec="seconds")
     new_state = copy.deepcopy(prior)
     new_state.update(
         {
-            "version": STATE_VERSION,
-            "method": "packages",
+            "version": (
+                CONTAINER_STATE_VERSION if container else STATE_VERSION
+            ),
+            "method": answers.method,
             "mode": answers.mode,
             "created_at": prior.get("created_at") or stamp_now,
             "updated_at": stamp_now,
             "services": services,
         }
     )
+    if container:
+        new_state["container"] = _container_block(
+            facts, answers, prior, chosen
+        )
+        # L'outil de composition que la sonde trouve a changé : l'état
+        # s'écrit, les opérations suivantes passent par celui-là.
+        unchanged = unchanged and new_state["container"]["compose"] == (
+            prior.get("container") or {}
+        ).get("compose")
+        # Une fiche « container » à consigner demande un passage.
+        unchanged = unchanged and not isinstance(facts.container_pending, dict)
+    elif migration == "to_packages":
+        new_state["container_added"] = _container_added(prior)
+        new_state.pop("container", None)
     # Une fiche d'un passage précédent que ce plan n'utilise pas reste
     # telle quelle : la désinstallation défait encore ce qu'elle consigne
     # (avec ce qu'en dit la fiche d'un passage coupé, `_carry_fiches`).
@@ -2276,7 +2853,46 @@ def plan_install(facts, answers, now):
         certbot_force=letsencrypt and _certbot_force(facts, answers),
         purge_secrets=tuple(purge),
         odoo_readd=readd,
+        migration=migration,
+        engine_packages=engine_packages,
+        compose=compose,
+        prior_state=copy.deepcopy(prior) if migration else None,
     )
+
+
+def _container_record(
+    facts, answers, svc, prior_record, current, origin, migration
+):
+    """Début de la fiche d'un service en conteneurs : `container`,
+    `account`, `uid`, `gid` et `unit` (voir `plan_install`). Le compte de
+    l'état précédent en conteneurs reste, avec ses ids : ses données lui
+    appartiennent déjà. Une migration vers les conteneurs purge le paquet
+    d'un service que l'outil avait posé (`installed_by_tool`)."""
+    account = uid = gid = None
+    if (
+        isinstance(prior_record, dict)
+        and prior_record.get("container") == cc.CONTAINERS[svc]
+        and isinstance(prior_record.get("account"), str)
+        and cc.ACCOUNT_RE.match(prior_record["account"])
+    ):
+        account = prior_record["account"]
+        uid, gid = prior_record.get("uid"), prior_record.get("gid")
+    if account is None:
+        purged = migration == "to_container" and origin["installed_by_tool"]
+        account = container_account(facts, svc, answers.rootless, purged)
+    unit = None
+    if not origin["installed_by_tool"]:
+        if isinstance(prior_record, dict):
+            unit = prior_record.get("unit")
+        if not isinstance(unit, str):
+            unit = current["unit"] if current else None
+    return {
+        "container": cc.CONTAINERS[svc],
+        "account": account,
+        "uid": uid,
+        "gid": gid,
+        "unit": unit,
+    }
 
 
 def _odoo_readd(prior, answers):
@@ -2365,8 +2981,11 @@ def state_answers(state):
     certificat, la clé et le fichier d'identifiants DNS n'y sont pas :
     l'état ne garde que l'empreinte du certificat. Un état sans « mode »
     (écrit avant le mode production) est de développement ; un nginx
-    consigné se relit « existing »."""
-    if not isinstance(state, dict) or state.get("version") != STATE_VERSION:
+    consigné se relit « existing ». La méthode, le moteur et le mode
+    rootless viennent du bloc `container` ; `install_engine` reste faux,
+    un accord ne se consigne pas. None aussi pour un état que
+    `_state_refusal` refuse ou un moteur hors de `cc.ENGINES`."""
+    if not isinstance(state, dict) or _state_refusal(state) is not None:
         return None
     services = state.get("services")
     if not isinstance(services, dict):
@@ -2384,6 +3003,15 @@ def state_answers(state):
     first = coturn or ntfy
     mode = state.get("mode", "development")
     production = mode == "production"
+    method = state.get("method", "packages")
+    engine, rootless = None, False
+    if method == "container":
+        block = state.get("container")
+        block = block if isinstance(block, dict) else {}
+        engine = block.get("engine")
+        if engine not in cc.ENGINES:
+            return None
+        rootless = engine == "podman" and block.get("rootless") is True
 
     def text(settings, key):
         value = settings.get(key) if production else None
@@ -2411,6 +3039,9 @@ def state_answers(state):
             ntfy_web=production and ntfy.get("web") is True,
             turns_443=production and coturn.get("turns_443") is True,
             nginx="existing" if production and first.get("nginx") else None,
+            method=method,
+            engine=engine,
+            rootless=rootless,
         )
     except (TypeError, ValueError):
         return None
@@ -2476,12 +3107,20 @@ _LIVE = f'"$R"{shlex.quote(LINEAGE_DIR)}'
 
 
 def _coturn_variables(plan):
-    """Variables d'install_coturn.sh communes à ses passages."""
-    return _coturn_env(
+    """Variables d'install_coturn.sh communes à ses passages ; en
+    conteneurs, la cible « container » et le compte du conteneur, qui
+    possède la base."""
+    variables = _coturn_env(
         plan.answers,
         plan.new_state.get("turn_mode"),
         "coturn" in plan.adopt,
     )
+    if plan.answers.method == "container":
+        variables["TURN_TARGET"] = "container"
+        variables["TURN_SERVICE_USER"] = plan.new_state["services"]["coturn"][
+            "account"
+        ]
+    return variables
 
 
 def _coturn_env(answers, turn_mode=None, adopt=False):
@@ -2535,12 +3174,11 @@ def _lineage_exports(answers, indent):
     return [indent + line for line in lines]
 
 
-def _coturn_block(plan):
-    """Premier passage d'install_coturn.sh. Avec Let's Encrypt, la lignée
-    déjà sur le disque ($LE=1) lui sert de certificat ; sans elle, coturn
-    démarre sans TLS (`no-tls`) et `_coturn_lineage_lines` le reprend après
-    la délivrance."""
-    answers = plan.answers
+def _coturn_payload_lines(answers):
+    """(lignes, variables brutes) communes aux deux méthodes :
+    install_coturn.sh décodé dans le dossier de travail et, avec un
+    certificat fourni, ses deux fichiers à côté, que TURN_CERT_FILE et
+    TURN_KEY_FILE nomment."""
     lines = [
         "# coturn",
         _decode_to(
@@ -2562,6 +3200,20 @@ def _coturn_block(plan):
             "TURN_CERT_FILE": '"$D/turn.crt"',
             "TURN_KEY_FILE": '"$D/turn.key"',
         }
+    return lines, raw
+
+
+def _coturn_block(plan, payload=True):
+    """Premier passage d'install_coturn.sh. Avec Let's Encrypt, la lignée
+    déjà sur le disque ($LE=1) lui sert de certificat ; sans elle, coturn
+    démarre sans TLS (`no-tls`) et `_coturn_lineage_lines` le reprend après
+    la délivrance. `payload` faux : l'installateur et le certificat sont
+    déjà décodés dans "$D" (`_coturn_payload_lines`), le script ne les
+    porte qu'une fois."""
+    answers = plan.answers
+    lines, raw = _coturn_payload_lines(answers)
+    if not payload:
+        lines = ["# coturn"]
     # Sans TURN_CHECK_PASSWORD, install_coturn.sh tire le mot de passe du
     # compte de contrôle sur l'hôte et n'en garde que la clé, que la
     # vérification relit : aucun secret de ce compte ne part d'ici.
@@ -2580,7 +3232,10 @@ def _coturn_lineage_lines(plan):
     nouvelle que le crochet n'a pas pu lui remettre (`@@HOOK coturn-skip` :
     aucun état ne nomme encore coturn, ou l'état d'avant le dit sur un
     autre certificat). L'installateur écrit alors les lignes TLS et
-    redémarre coturn."""
+    redémarre coturn ; en conteneurs, il imprime `@@RECREATE 1` et le
+    conteneur est recréé (`_coturn_container_lineage_lines`)."""
+    if plan.answers.method == "container":
+        return _coturn_container_lineage_lines(plan)
     lines = [
         "CB=$(mval CERTBOT)",
         'if [ "$LE" = 0 ] || { [ "${CB%% *}" = issued ]'
@@ -2599,22 +3254,37 @@ def _coturn_lineage_lines(plan):
     return lines
 
 
-def _ntfy_block(plan):
-    answers = plan.answers
-    config = _host(NTFY_CONFIG)
-    new = _host(NTFY_CONFIG + ".erplibre-new")
-    lines = [
-        "# ntfy",
+# Création d'un compte système sans connexion, comme install_ntfy.sh crée
+# le compte « ntfy ».
+_USERADD = "useradd --system --no-create-home --shell /usr/sbin/nologin"
+
+
+def _ntfy_payload_line():
+    """install_ntfy.sh décodé dans le dossier de travail."""
+    return (
         _decode_to(
             _installer_payload("ntfy"), '"$D/install_ntfy.sh"', gunzip=True
         )
-        + " || fail payload-ntfy",
-    ]
+        + " || fail payload-ntfy"
+    )
+
+
+def _ntfy_block(plan, payload=True, version=None):
+    """install_ntfy.sh avec la configuration voulue déjà en place.
+    `payload` faux : l'installateur est déjà dans "$D"
+    (`_ntfy_payload_line`). `version` : NTFY_VERSION, la version exacte que
+    l'installateur pose quand ntfy manque à l'hôte."""
+    answers = plan.answers
+    config = _host(NTFY_CONFIG)
+    new = _host(NTFY_CONFIG + ".erplibre-new")
+    lines = ["# ntfy"] + ([_ntfy_payload_line()] if payload else [])
     variables = {
         "NTFY_PORT": ntfy_http_port(answers),
         "NTFY_BASE_URL": ntfy_base_url(answers),
         "NTFY_NON_INTERACTIVE": 1,
     }
+    if version is not None:
+        variables["NTFY_VERSION"] = version
     # Le compte « ntfy » doit traverser le dossier pour lire server.yml ;
     # sans lui, ntfy démarre sur ses valeurs par défaut, sans contrôle
     # d'accès. Créé ici en 0755 malgré l'umask 077 du script ; un dossier
@@ -2630,8 +3300,7 @@ def _ntfy_block(plan):
         # lui soit lisible : le compte est créé comme install_ntfy.sh le
         # crée, et le paquet garde un compte déjà là.
         lines += [
-            "id ntfy >/dev/null 2>&1 || useradd --system --no-create-home"
-            " --shell /usr/sbin/nologin ntfy || fail ntfy-user",
+            f"id ntfy >/dev/null 2>&1 || {_USERADD} ntfy || fail ntfy-user",
             f"mkdir -p {tls_dir} && chown root:ntfy {tls_dir}"
             f" && chmod 0750 {tls_dir} || fail ntfy-tls",
             _place(_b64(answers.cert_pem), f"{NTFY_TLS_DIR}/ntfy.crt", "0644")
@@ -2745,10 +3414,34 @@ def _uses_certbot(answers):
     return is_production(answers) and answers.tls == "letsencrypt"
 
 
+# Champs du bloc `container` que le script prend à ses propres marqueurs :
+# (nom du champ, clé du bloc, marqueur). Les listes cumulent chaque ligne
+# du marqueur (`mall`), les autres prennent la dernière (`mval`).
+_CONTAINER_RUN = (
+    ("c_images", "images_pulled", "IMAGE_PULLED"),
+    ("c_packages", "engine_packages_added", "ENGINE_PACKAGE"),
+    ("c_accounts", "accounts_added", "ACCOUNT_ADDED"),
+    ("c_restart", "restart_unit_enabled", "RESTART_UNIT_ENABLED"),
+    ("c_linger", "linger_added", "LINGER_ADDED"),
+)
+# Un uid ou un gid tel que le script l'admet : de 1 à 2³¹−1, sans zéro de
+# tête (la règle de `okid`).
+_ID_TEXT = re.compile(r"^[1-9][0-9]{0,9}$")
+
+
+def _container_services(state):
+    """Services du fichier compose : chaque fiche de l'état en conteneurs,
+    dans l'ordre de SERVICES."""
+    return _recorded(state)
+
+
 def _run_fields(plan):
-    """[(nom, (fiche, clé))] des valeurs de l'état que le script prend à la
-    sortie des installateurs de ce passage : nginx et certbot impriment ce
-    qu'ils ont fait, le plan n'en a qu'une prévision."""
+    """[(nom, chemin)] des valeurs de l'état que le script prend à la sortie
+    de ce passage, `chemin` étant la suite de clés qui y mène : nginx et
+    certbot impriment ce qu'ils ont fait, le plan n'en a qu'une prévision ;
+    en conteneurs, le script imprime ce qu'il a ajouté à l'hôte
+    (_CONTAINER_RUN), et l'uid:gid du compte de chaque service, qu'il lit
+    sur l'hôte, d'où vient l'uid du compte rootless."""
     fields = []
     if _uses_nginx(plan.answers):
         fields += [
@@ -2765,7 +3458,88 @@ def _run_fields(plan):
             ("certbot_plugins", ("certbot", "plugins_installed")),
             ("certbot_timer", ("certbot", "timer")),
         ]
+    if plan.answers.method == "container":
+        state = plan.new_state
+        fields += [
+            (name, ("container", key)) for name, key, _m in _CONTAINER_RUN
+        ]
+        if state["container"]["rootless"]:
+            fields.append(("c_uid", ("container", "uid")))
+        for svc in _container_services(state):
+            fields += [
+                (f"{svc}_uid", ("services", svc, "uid")),
+                (f"{svc}_gid", ("services", svc, "gid")),
+            ]
     return fields
+
+
+def _at(state, path):
+    for key in path:
+        state = state[key]
+    return state
+
+
+def _put(state, path, value):
+    for key in path[:-1]:
+        state = state[key]
+    state[path[-1]] = value
+
+
+def _container_field(path):
+    return path[0] in ("container", "services")
+
+
+def _container_run_values(values, pairs, state):
+    """`values` où chaque champ conteneur de `_run_fields` prend ce que les
+    marqueurs `pairs` ([(NOM, valeur)] dans l'ordre) disent : la règle des
+    lignes `sh` de `_container_json_lines`, au caractère près. Les listes
+    gagnent chaque valeur admise (`_added_item`) qu'elles n'ont pas ;
+    l'unité activée est la dernière valeur, si elle est admise ;
+    `linger_added` devient vrai quand la dernière ligne nomme le compte
+    rootless ; l'uid:gid d'un service vient de sa dernière ligne
+    `@@SERVICE_ACCOUNT <service> <compte> <uid> <gid>` au compte de sa
+    fiche, quand ses ids sont admis (`_ID_TEXT`) ; l'uid du compte rootless
+    est celui du premier service."""
+    values = dict(values)
+    last = dict(pairs)
+    for name, key, marker in _CONTAINER_RUN:
+        if name not in values:
+            continue
+        if isinstance(values[name], list):
+            items = list(values[name])
+            for found, value in pairs:
+                if (
+                    found == marker
+                    and _added_item(key, value)
+                    and value not in items
+                ):
+                    items.append(value)
+            values[name] = items
+        elif name == "c_restart":
+            if _added_item(key, last.get(marker)):
+                values[name] = last[marker]
+        elif last.get(marker) == cc.ROOTLESS_ACCOUNT:
+            values[name] = True
+    services = _container_services(state)
+    for svc in services:
+        if f"{svc}_uid" not in values:
+            continue
+        account = state["services"][svc]["account"]
+        ids = None
+        for found, value in pairs:
+            parts = value.split()
+            if (
+                found == "SERVICE_ACCOUNT"
+                and len(parts) == 4
+                and parts[:2] == [svc, account]
+            ):
+                ids = parts[2:]
+        if ids and all(_ID_TEXT.match(p) and int(p) <= 2**31 - 1 for p in ids):
+            values[f"{svc}_uid"] = int(ids[0])
+            values[f"{svc}_gid"] = int(ids[1])
+    if "c_uid" in values and services:
+        values["c_uid"] = values[f"{services[0]}_uid"]
+    return values
 
 
 def _last_markers(output):
@@ -2820,8 +3594,13 @@ def _run_field_lines(fields, defaults):
     names = {name for name, _key in fields}
     lines = [
         f"J_{name}={shlex.quote(json.dumps(defaults[name]))}"
-        for name, _key in fields
+        for name, path in fields
+        if not _container_field(path)
     ]
+    # Les champs conteneur ont leur fonction, que la fiche « container »
+    # appelle aussi (`_container_json_lines`).
+    if any(_container_field(path) for _name, path in fields):
+        lines.append("cjson")
     if "nginx_tool" in names:
         lines.append('[ -n "$(mval NGINX_INSTALLED)" ] && J_nginx_tool=true')
     if "nginx_layout" in names:
@@ -2876,8 +3655,8 @@ def _template(state, fields):
     """`state` en JSON où chaque champ de `fields` devient
     "__RUN_<nom>__", que `sed` remplace sur l'hôte."""
     template = copy.deepcopy(state)
-    for name, (record, key) in fields:
-        template[record][key] = f"__RUN_{name}__"
+    for name, path in fields:
+        _put(template, path, f"__RUN_{name}__")
     return json.dumps(template, indent=2, sort_keys=True)
 
 
@@ -2895,17 +3674,20 @@ def _admin_pending(state):
 def installed_state(plan, stamp, output):
     """L'état que `install_script(plan, stamp)` a écrit, d'après `output`,
     sa sortie : `written_state`, avec `admin_added` quand l'installateur a
-    créé le compte d'un ntfy adopté, et les fiches nginx et certbot telles
-    que leurs installateurs les ont imprimées. C'est celui que l'appelant
-    complète ensuite (pare-feu) : il ne perd rien de ce que le passage root
-    a consigné."""
+    créé le compte d'un ntfy adopté, les fiches nginx et certbot telles que
+    leurs installateurs les ont imprimées et, en conteneurs, le bloc
+    `container` et l'uid:gid de chaque service tels que le script les a
+    imprimés (`_container_run_values`). C'est celui que l'appelant complète
+    ensuite (pare-feu) : il ne perd rien de ce que le passage root a
+    consigné."""
     state = mark_admin_added(written_state(plan, stamp), output)
     state = copy.deepcopy(state)
     fields = _run_fields(plan)
-    defaults = {name: state[r][k] for name, (r, k) in fields}
+    defaults = {name: _at(state, path) for name, path in fields}
     values = _run_values(defaults, _last_markers(output))
-    for name, (record, key) in fields:
-        state[record][key] = values[name]
+    values = _container_run_values(values, marker_lines(output or ""), state)
+    for name, path in fields:
+        _put(state, path, values[name])
     return state
 
 
@@ -2914,7 +3696,7 @@ def _state_from_run_lines(state, fields):
     passage ce que `_run_fields` désigne et `admin_added` : le même état
     qu'`installed_state` calcule de la sortie. Une seule écriture de
     "$STATE.new", comme `_state_write_lines`."""
-    defaults = {name: state[r][k] for name, (r, k) in fields}
+    defaults = {name: _at(state, path) for name, path in fields}
     lines = _run_field_lines(fields, defaults)
     tpl = '"$D/state.tpl"'
     plain = _decode_to(_b64(_template(state, fields)), tpl) + " || fail state"
@@ -3165,6 +3947,1483 @@ def _production_lines(plan):
     return lines
 
 
+# --- Script d'installation en conteneurs ------------------------------------
+
+# États passagers d'un conteneur, relus par `cwait` avant de conclure.
+_TRANSIENT = "created|restarting|starting|configured|initialized|stopping"
+# Format d'`inspect` : l'état seul, commun à Docker et à Podman.
+_STATUS_FORMAT = "{{.State.Status}}"
+
+
+def _reown_lines():
+    """Fonction `sh` `reown <propriétaire> <dossier>` : rend `dossier` et
+    ce qu'il contient à `propriétaire` (« uid:gid », « nom:groupe » ou
+    « --reference=<chemin> ») par `chown -R --no-dereference`. Ce parcours
+    ouvre chaque dossier relativement à son parent et change chaque entrée
+    sans la suivre : un dossier remplacé par un lien en cours de route ne
+    détourne aucun chown hors de l'arbre, ce que ferait une liste de
+    chemins complets passée à chown après coup. Un lien symbolique change
+    de propriétaire, jamais sa cible. Un dossier qui est un lien, qui porte
+    un fichier à plusieurs liens physiques ou qui traverse un autre système
+    de fichiers n'est pas touché : `@@UNSAFE_TREE <dossier>` et un code non
+    nul. Le compte d'un service ou d'un conteneur écrit dans ce dossier ;
+    un lien physique vers un fichier de root, que root rendrait à ce
+    compte, est la seule entrée qui reste quand aucun lien symbolique n'est
+    suivi. Un dossier absent ne fait rien. L'appelant arrête d'abord ce qui
+    tourne sous ce compte, service de l'hôte comme conteneur : entre la
+    vérification et le chown, rien n'écrit plus dans l'arbre."""
+    return [
+        "reown() {",
+        '  [ -e "$2" ] || [ -L "$2" ] || return 0',
+        '  if [ -L "$2" ] || [ ! -d "$2" ]'
+        ' || [ -n "$(find "$2" -xdev -type f -links +1 -print 2>/dev/null'
+        ' | head -n 1)" ]'
+        ' || [ "$(find "$2" -xdev -printf \'%D\\n\' 2>/dev/null'
+        ' | sort -u | wc -l)" != 1 ]; then',
+        '    echo "@@UNSAFE_TREE ${2#"$R"}"; return 1',
+        "  fi",
+        '  chown -R --no-dereference "$1" "$2"',
+        "}",
+    ]
+
+
+def _indented(command):
+    """Commande `sh` qui lance `command` (texte `sh`), garde sa sortie et
+    ses erreurs dans un fichier de `mktemp`, puis les imprime en retrait et
+    rend vrai seulement quand elle a réussi. Ce qu'impriment le moteur,
+    l'outil de composition, systemd ou sqlite3 sous le compte d'un
+    conteneur, que ce compte peut détourner, ne commence jamais une ligne
+    par `@@` : aucune ne passe pour un marqueur du script, que l'état
+    écrit relit (`installed_state`)."""
+    return (
+        f'{{ IO=$(mktemp) && {{ {command}; }} > "$IO" 2>&1; IRC=$?;'
+        ' [ -n "$IO" ] && sed \'s/^/  /\' "$IO"; rm -f "$IO";'
+        ' [ "$IRC" = 0 ]; }'
+    )
+
+
+def _engine_shell_lines(block):
+    """Fonctions `sh` du bloc `container` d'un plan : `eng` (le moteur) et
+    `comp` (l'outil de composition, `-f COMPOSE_FILE -p PROJECT`), et en
+    rootless `ruser`, qui lance une commande sous le compte rootless et dans
+    sa session (`cc.rootless_prefix_sh`) : son uid n'est connu qu'en cours
+    de script, dans `$RUID` (`_container_accounts_lines`). ValueError pour
+    un moteur ou un outil hors de `cc.COMPOSE_PROVIDERS`."""
+    engine, words = block["engine"], tuple(block["compose"])
+    if words not in cc.COMPOSE_PROVIDERS.get(engine, ()):
+        raise ValueError(f"compose: {engine} {words}")
+    comp = " ".join(words) + f" -f {cc.COMPOSE_FILE} -p {cc.PROJECT}"
+    if block["rootless"]:
+        prefix = cc.rootless_prefix_sh(block["account"], "RUID")
+        return [
+            f'ruser() {{ {prefix} "$@"; }}',
+            f'eng() {{ ruser {engine} "$@"; }}',
+            f'comp() {{ ruser {comp} "$@"; }}',
+        ]
+    return [f'eng() {{ {engine} "$@"; }}', f'comp() {{ {comp} "$@"; }}']
+
+
+def _container_json_lines(plan, state):
+    """Fonction `sh` `cjson` : pose `J_<champ>` (texte JSON) pour chaque
+    champ conteneur de `_run_fields`, valeur du plan complétée par les
+    marqueurs déjà gardés dans "$D/run.m" (la règle de
+    `_container_run_values`). Les valeurs admises sont des images
+    épinglées, des noms de paquets, de comptes et d'unités, des chiffres :
+    ni « | », ni « & », ni « \\\\ », elles passent telles quelles dans `sed`.
+    Une ligne lue entière (IFS d'une fin de ligne, sans expansion de
+    chemins) n'entre que si toute la ligne est admise."""
+    fields = [
+        (n, path) for n, path in _run_fields(plan) if _container_field(path)
+    ]
+    names = {name for name, _path in fields}
+    lines = ["cjson() {"]
+    lines += [
+        f"  J_{name}={shlex.quote(json.dumps(_at(state, path)))}"
+        for name, path in fields
+    ]
+    images = "|".join(cc.IMAGES[svc] for svc in cc.CONTAINERS)
+    accounts = "|".join(CONTAINER_ADDED_ACCOUNTS)
+    lines += [
+        "  set -f",
+        "  IFS='",
+        "'",
+        "  for V in $(mall IMAGE_PULLED); do",
+        f'    case "$V" in {images}) jadd J_c_images "$V" ;; esac',
+        "  done",
+        "  for V in $(mall ENGINE_PACKAGE); do",
+        "    case \"$V\" in ''|*[!a-z0-9.+-]*) ;;"
+        ' *) jadd J_c_packages "$V" ;; esac',
+        "  done",
+        "  for V in $(mall ACCOUNT_ADDED); do",
+        f'    case "$V" in {accounts}) jadd J_c_accounts "$V" ;; esac',
+        "  done",
+        "  unset IFS",
+        "  set +f",
+        "  V=$(mval RESTART_UNIT_ENABLED)",
+        f'  case "$V" in {"|".join(CONTAINER_RESTART_UNITS)})'
+        ' J_c_restart="\\"$V\\"" ;; esac',
+        f'  [ "$(mval LINGER_ADDED)" = {cc.ROOTLESS_ACCOUNT} ]'
+        " && J_c_linger=true",
+    ]
+    services = _container_services(state)
+    for svc in services:
+        account = state["services"][svc]["account"]
+        if not cc.ACCOUNT_RE.match(account or ""):
+            raise ValueError(f"account: {account!r}")
+        lines += [
+            f"  V=$(mall SERVICE_ACCOUNT | awk -v s={svc} -v n={account}"
+            ' \'NF == 4 && $1 == s && $2 == n { v = $3 " " $4 }'
+            " END { print v }')",
+            "  JI=${V% *}; JG=${V#* }",
+            f'  okid "$JI" && okid "$JG" && J_{svc}_uid=$JI && J_{svc}_gid=$JG',
+        ]
+    if "c_uid" in names and services:
+        lines.append(f"  J_c_uid=$J_{services[0]}_uid")
+    lines += ["  :", "}"]
+    return lines
+
+
+def _container_helper_lines(plan, state):
+    """Fonctions `sh` du script en conteneurs, après celles de
+    `_capture_lines` :
+
+    - `mall <NOM>` : la valeur de chaque ligne `@@NOM` gardée ; `mark <NOM>
+      <valeur>...` imprime `@@NOM valeur` et la garde dans "$D/run.m",
+      comme `cap` ;
+    - `jadd <variable> <valeur>` ajoute la chaîne au tableau JSON de la
+      variable quand il ne l'a pas ; `okid` admet un uid ou un gid de 1 à
+      2³¹−1 (`_ID_TEXT`) ; `ids <compte>` pose `I` et `G`, ses ids ;
+    - `cjson` (`_container_json_lines`) et `cfiche`, qui écrit la fiche
+      PENDING_DIR/container.json de ce que le passage a déjà ajouté à
+      l'hôte : une coupure ou un échec la laisse, la relance la reprend
+      dans son plan, la désinstallation sans état la signale ;
+    - `pkg_installed` (`_family_lines`), `eng`, `comp`
+      (`_engine_shell_lines`) ;
+    - `cstatus <conteneur>` pose `S`, son état d'`inspect` (« missing »
+      sans lui) ; `cwait` relit un état passager (_TRANSIENT) une fois par
+      seconde, dix au plus ;
+    - `pullclass <fichier>` : « rate-limit » quand la sortie d'un pull dit
+      le refus du registre (`cc.PULL_RATE_LIMIT`, la règle de
+      `cc.classify_pull`), « failed » sinon.
+
+    Le script part de « / » : sous le compte rootless, l'outil de
+    composition ne peut pas lire le dossier courant de root."""
+    fiche = (
+        'printf \'{"accounts_added": %s, "engine_packages_added": %s,'
+        ' "images_pulled": %s, "linger_added": %s,'
+        ' "restart_unit_enabled": %s}\\n\''
+        ' "$J_c_accounts" "$J_c_packages" "$J_c_images" "$J_c_linger"'
+        ' "$J_c_restart" > "$PENDING/container.new"'
+    )
+    return [
+        "cd / || fail workdir",
+        'mall() { sed -n "s/^@@$1 //p" "$D/run.m" 2>/dev/null; }',
+        'mark() { echo "@@$*"; echo "@@$*" >> "$D/run.m"; }',
+        "jadd() {",
+        '  eval "J=\\$$1"',
+        '  case "$J" in',
+        '    *"\\"$2\\""*) return 0 ;;',
+        '    \'[]\') J="[\\"$2\\"]" ;;',
+        '    *) J="${J%]}, \\"$2\\"]" ;;',
+        "  esac",
+        '  eval "$1=\\$J"',
+        "}",
+        "okid() {",
+        "  case \"$1\" in ''|0*|*[!0-9]*) return 1 ;; esac",
+        '  [ "${#1}" -le 10 ] && [ "$1" -le 2147483647 ]',
+        "}",
+        "ids() {",
+        '  L=$(getent passwd "$1" 2>/dev/null | head -n 1)',
+        "  I=$(printf '%s\\n' \"$L\" | cut -d: -f3)",
+        "  G=$(printf '%s\\n' \"$L\" | cut -d: -f4)",
+        '  okid "$I" && okid "$G"',
+        "}",
+        *_container_json_lines(plan, state),
+        "cfiche() {",
+        "  cjson",
+        f"  {fiche}"
+        ' && mv -f "$PENDING/container.new" "$PENDING/container.json"'
+        " || fail pending",
+        "}",
+        *_family_lines(),
+        *_engine_shell_lines(state["container"]),
+        *_status_lines(),
+        "pullclass() {",
+        f'  if LC_ALL=C grep -qiE {shlex.quote(cc.PULL_RATE_LIMIT)} "$1";'
+        " then echo rate-limit; else echo failed; fi",
+        "}",
+    ]
+
+
+def _status_lines(listing=None):
+    """Fonctions `sh` `cstatus <conteneur>`, qui pose `S`, son état
+    d'`inspect` (« missing » sans lui), et `cwait`, qui relit un état
+    passager (_TRANSIENT) une fois par seconde, dix au plus. Elles
+    supposent `eng` (`_engine_shell_lines`). `listing` (moteur, rootless)
+    : un `inspect` qui échoue ne vaut « missing » que si le moteur liste
+    ses conteneurs (`eng ps -a -q`) ; sinon `S` vaut « unknown », et
+    `@@ENGINE_LIST_FAILED <moteur> <0|1> <message>` (cc.MESSAGE_AWK) le
+    dit une fois par script."""
+    head, unknown = [], []
+    if listing is not None:
+        engine, rootless = listing
+        awk = shlex.quote(cc.MESSAGE_AWK)
+        head = ["SLF="]
+        unknown = [
+            '  [ "$S" = missing ] || return 0',
+            "  SL=$(eng ps -a -q 2>&1) && return 0",
+            '  S=unknown; [ -z "$SLF" ] || return 0; SLF=1',
+            f"  SLM=$(printf '%s\\n' \"$SL\" | awk {awk})",
+            f'  echo "@@ENGINE_LIST_FAILED {engine} {int(bool(rootless))}'
+            ' ${SLM:--}"',
+        ]
+    return head + [
+        "cstatus() {",
+        f'  S=$(eng inspect -f {shlex.quote(_STATUS_FORMAT)} "$1"'
+        " 2>/dev/null) || S=",
+        "  case \"$S\" in ''|*[!a-z]*) S=missing ;; esac",
+        *unknown,
+        "}",
+        "cwait() {",
+        '  cstatus "$1"; N=0',
+        '  while [ "$N" -lt 10 ]; do',
+        f'    case "$S" in {_TRANSIENT}) ;; *) break ;; esac',
+        '    sleep 1; N=$((N + 1)); cstatus "$1"',
+        "  done",
+        "}",
+    ]
+
+
+def _engine_lines(plan):
+    """Lignes du moteur : les paquets de `plan.engine_packages` qui
+    manquent encore, installés par apt-get ou pacman (`@@ENGINE_PACKAGE
+    <nom>` pour chacun que l'installation a posé, même quand elle échoue
+    ensuite) ; la commande du moteur, qui doit répondre à `--version`
+    (sans démon), sinon `@@FAILED engine-command` avant tout compte et
+    toute image : un paquet qui ne fait que recommander le client pose un
+    démon sans commande. Puis l'unité qui relance les conteneurs au démarrage :
+    docker.service activée et démarrée, podman-restart.service activée
+    pour Podman en root (`@@RESTART_UNIT_ENABLED <unité>`, seulement
+    quand elle ne l'était pas). podman-restart n'est pas lancé tout de
+    suite : il démarrerait tout conteneur arrêté de l'hôte en
+    `restart: always`. Le rootless a la sienne (`_rootless_lines`)."""
+    block = plan.new_state["container"]
+    lines = ["# moteur"]
+    packages = plan.engine_packages
+    for package in packages:
+        if not _PACKAGE.match(package):
+            raise ValueError(f"engine package: {package!r}")
+    if packages:
+        lines += [
+            "EP=",
+            f"for P in {' '.join(packages)}; do"
+            ' pkg_installed "$P" || EP="$EP $P"; done',
+            'if [ -n "$EP" ]; then',
+            '  case "$FAMILY" in',
+            "    debian) apt-get update -qq </dev/null",
+            "      DEBIAN_FRONTEND=noninteractive apt-get install -y"
+            " --no-install-recommends $EP </dev/null ;;",
+            "    arch) pacman -S --noconfirm --needed $EP </dev/null ;;",
+            "    *) false ;;",
+            "  esac",
+            "  ERC=$?",
+            '  for P in $EP; do pkg_installed "$P" && mark ENGINE_PACKAGE "$P";'
+            " done",
+            "  cfiche",
+            '  [ "$ERC" = 0 ] || fail engine-packages',
+            "fi",
+        ]
+    lines.append(
+        f"{block['engine']} --version >/dev/null 2>&1 || fail engine-command"
+    )
+    if block["rootless"]:
+        return lines
+    unit = {"docker": "docker.service", "podman": "podman-restart.service"}[
+        block["engine"]
+    ]
+    lines += [
+        f'if [ "$(systemctl is-enabled {unit} 2>/dev/null)" != enabled ]; then',
+        f"  systemctl enable {unit} || fail engine-service",
+        f"  mark RESTART_UNIT_ENABLED {unit}; cfiche",
+        "fi",
+    ]
+    if block["engine"] == "docker":
+        lines += [
+            f'if [ "$(systemctl is-active {unit} 2>/dev/null)" != active ];'
+            " then",
+            f"  systemctl start {unit} || fail engine-service",
+            "fi",
+        ]
+    return lines
+
+
+def _container_accounts_lines(plan):
+    """Lignes des comptes : chaque compte de CONTAINER_ADDED_ACCOUNTS qui
+    manque est créé (`useradd --system`, le compte rootless avec son
+    dossier personnel ROOTLESS_HOME, où vit son stockage ; `@@ACCOUNT_ADDED
+    <nom>`), un autre compte manquant (`turnserver`, du paquet) arrête le
+    script ; puis `@@SERVICE_ACCOUNT <service> <compte> <uid> <gid>` par
+    service, ids lus sur l'hôte, et `U_<service>` (uid:gid), `G_<service>`
+    (gid) pour la suite. En rootless, `RUID` et `RGID` sont ceux du compte
+    rootless."""
+    state = plan.new_state
+    services = _container_services(state)
+    accounts = []
+    for svc in services:
+        account = state["services"][svc]["account"]
+        if not cc.ACCOUNT_RE.match(account or "") or account == "root":
+            raise ValueError(f"account: {account!r}")
+        if account not in accounts:
+            accounts.append(account)
+    lines = ["# comptes"]
+    for account in accounts:
+        if account == cc.ROOTLESS_ACCOUNT:
+            add = (
+                "useradd --system --create-home --home-dir"
+                f" {cc.ROOTLESS_HOME} --shell /usr/sbin/nologin {account}"
+            )
+        elif account in CONTAINER_ADDED_ACCOUNTS:
+            add = f"{_USERADD} {account}"
+        else:
+            lines.append(
+                f"getent passwd {account} >/dev/null 2>&1"
+                f" || fail account-{account}"
+            )
+            continue
+        lines += [
+            f"if ! getent passwd {account} >/dev/null 2>&1; then",
+            f"  {add} || fail account-{account}",
+            f"  mark ACCOUNT_ADDED {account}; cfiche",
+            "fi",
+        ]
+    for svc in services:
+        account = state["services"][svc]["account"]
+        lines += [
+            f"ids {account} || fail account-{svc}",
+            f'U_{svc}="$I:$G"; G_{svc}=$G',
+            f'mark SERVICE_ACCOUNT {svc} {account} "$I" "$G"',
+        ]
+    if state["container"]["rootless"]:
+        lines.append("RUID=$I; RGID=$G")
+    return lines
+
+
+def _rootless_lines(plan):
+    """Lignes du compte rootless : ses plages d'ids subordonnés quand
+    /etc/subuid ou /etc/subgid n'en ont aucune, 65 536 ids à partir de la
+    fin de la plus haute plage déjà donnée et jamais sous 100 000, de sorte
+    qu'aucune ne recouvre celle d'un autre compte (`usermod
+    --add-subuids`) ; sa session permanente (`loginctl enable-linger`,
+    `@@LINGER_ADDED <compte>` quand elle ne l'était pas), attendue 30 s au
+    plus jusqu'au bus de son gestionnaire, /run/user/<uid>/bus : le
+    dossier paraît avant lui, et le Podman du compte a besoin du bus. Une
+    fois le dossier là, `dbus.socket` du compte est démarré une fois : un
+    gestionnaire lancé avant la pose de `cc.USER_BUS_PACKAGE` (relance
+    après un échec) n'ouvre pas le bus de lui-même ; `systemctl --user`
+    lui parle par sa socket privée, sans bus. Un bus qui ne vient pas
+    imprime `@@ROOTLESS_SESSION run-dir=<0|1> manager=<is-active de
+    user@<uid>.service> bus-unit=<0|1>` (une unité de `cc.USER_BUS_UNITS`
+    est installée), de quoi dire laquelle des trois manque, puis `@@FAILED
+    rootless-session`. Enfin son
+    podman-restart.service d'utilisateur activé (`@@RESTART_UNIT_ENABLED
+    user`)."""
+    account = cc.ROOTLESS_ACCOUNT
+    span = (
+        "$2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ && $2 + $3 > m { m = $2 + $3 }"
+        " END { print m + 0 }"
+    )
+    return [
+        "# compte rootless",
+        "for F in subuid subgid; do",
+        f'  if ! grep -qE "^({account}|$RUID):" "$R/etc/$F" 2>/dev/null; then',
+        f'    S=$(awk -F: {shlex.quote(span)} "$R/etc/$F" 2>/dev/null)',
+        "    case \"$S\" in ''|*[!0-9]*) S=0 ;; esac",
+        '    [ "$S" -ge 100000 ] || S=100000',
+        f'    usermod "--add-${{F}}s" "$S-$((S + 65535))" {account}'
+        ' || fail "rootless-$F"',
+        "  fi",
+        "done",
+        f'if [ ! -e "$R/var/lib/systemd/linger/{account}" ]; then',
+        f"  loginctl enable-linger {account} || fail rootless-linger",
+        f"  mark LINGER_ADDED {account}; cfiche",
+        "fi",
+        "N=0; BS=0",
+        'while [ ! -e "$R/run/user/$RUID/bus" ] && [ "$N" -lt 30 ]; do',
+        '  if [ "$BS" = 0 ] && [ -d "$R/run/user/$RUID" ]; then',
+        "    BS=1; ruser systemctl --user start dbus.socket >/dev/null 2>&1",
+        "  fi",
+        "  sleep 1; N=$((N + 1))",
+        "done",
+        'if [ ! -e "$R/run/user/$RUID/bus" ]; then',
+        '  RD=0; [ -d "$R/run/user/$RUID" ] && RD=1',
+        '  RM=$(systemctl is-active "user@$RUID.service" 2>/dev/null)',
+        f"  RB=0; for F in {' '.join(cc.USER_BUS_UNITS)}; do"
+        ' [ -e "$R$F" ] && RB=1; done',
+        '  echo "@@ROOTLESS_SESSION run-dir=$RD manager=${RM:--} bus-unit=$RB"',
+        "  fail rootless-session",
+        "fi",
+        'if [ "$(ruser systemctl --user is-enabled podman-restart.service'
+        ' 2>/dev/null)" != enabled ]; then',
+        "  "
+        + _indented("ruser systemctl --user enable podman-restart.service")
+        + " || fail rootless-restart",
+        "  mark RESTART_UNIT_ENABLED user; cfiche",
+        "fi",
+    ]
+
+
+def _pull_lines(plan):
+    """Lignes des images : chaque image épinglée absente du moteur est
+    tirée (`@@IMAGE_PULLED <référence>`). Un pull qui échoue imprime sa
+    sortie en retrait, `@@PULL_FAILED <service> <rate-limit|failed>`
+    (`pullclass`) et arrête le script avant tout service : rien n'est
+    encore arrêté ni configuré."""
+    state = plan.new_state
+    exists = {"docker": "image inspect", "podman": "image exists"}[
+        state["container"]["engine"]
+    ]
+    lines = ["# images"]
+    for svc in _container_services(state):
+        ref = cc.IMAGES[svc]
+        lines += [
+            f"if ! eng {exists} {ref} >/dev/null 2>&1; then",
+            f'  if eng pull {ref} > "$D/pull.out" 2>&1; then',
+            f"    mark IMAGE_PULLED {ref}; cfiche",
+            "  else",
+            "    sed 's/^/  /' \"$D/pull.out\"",
+            f'    mark PULL_FAILED {svc} "$(pullclass "$D/pull.out")"',
+            f"    fail pull-{svc}",
+            "  fi",
+            "fi",
+        ]
+    return lines
+
+
+def _coturn_container_block(plan, payload=True):
+    """coturn en conteneurs : install_coturn.sh avec TURN_TARGET=container
+    et le compte du conteneur (`_coturn_variables`) écrit configuration,
+    copies TLS et base, et pose sur l'hôte le sqlite3 que l'outil lit. Sa
+    sortie passe par `cap` : `@@RECREATE 1` (configuration changée,
+    empreinte en attente) y est relu par `_compose_lines`. Un échec arrête
+    le script : le conteneur ne démarrerait pas sur une configuration
+    incomplète. `payload` : comme pour `_coturn_block`."""
+    answers = plan.answers
+    lines, raw = _coturn_payload_lines(answers)
+    if not payload:
+        lines = ["# coturn"]
+    lines += ["{", "  (", "    umask 022"]
+    lines += ["  " + line for line in _export(_coturn_variables(plan), raw)]
+    if answers.tls == "letsencrypt":
+        lines.append('    if [ "$LE" = 1 ]; then')
+        lines += _lineage_exports(answers, "      ")
+        lines.append("    fi")
+    lines += [
+        '    exec bash "$D/install_coturn.sh"',
+        "  )",
+        '  echo "$?" > "$D/rc.coturn"',
+        "} | cap",
+        'RC_coturn=$(cat "$D/rc.coturn" 2>/dev/null)',
+        '[ "$RC_coturn" = 0 ] || fail coturn',
+    ]
+    return lines
+
+
+def _coturn_recreate_lines(on_fail, indent=""):
+    """Lignes `sh` qui recréent le conteneur de coturn, pour qu'il relise
+    sa configuration : arrêté puis retiré avec ses volumes anonymes (`eng
+    rm -v`) quand il existe, puis `comp up -d coturn`. Pas de `up
+    --force-recreate` : podman-compose y retire l'ancien conteneur sans
+    `-v`, et le volume anonyme que l'image de coturn déclare restait sans
+    conteneur à chaque recréation. Aucune donnée n'y vit : chaque montage
+    de l'outil est un chemin de l'hôte. `on_fail` : commande `sh` d'un
+    retrait ou d'un `up` refusé. Suppose `eng` et `comp`."""
+    name = cc.CONTAINERS["coturn"]
+    status = shlex.quote(_STATUS_FORMAT)
+    return [
+        indent + line
+        for line in (
+            f"if eng inspect -f {status} {name} >/dev/null 2>&1; then",
+            f"  eng stop {name} >/dev/null 2>&1",
+            f"  {_indented(f'eng rm -v {name}')} || {on_fail}",
+            "fi",
+            f"{_indented('comp up -d coturn')} || {on_fail}",
+        )
+    ]
+
+
+def _coturn_container_lineage_lines(plan):
+    """Second passage d'install_coturn.sh en conteneurs, aux mêmes
+    conditions que `_coturn_lineage_lines`, sortie par `cap` ; sur
+    `@@RECREATE 1`, le conteneur de coturn est recréé pour lire la
+    configuration TLS (`_coturn_recreate_lines`)."""
+    lines = [
+        "CB=$(mval CERTBOT)",
+        'if [ "$LE" = 0 ] || { [ "${CB%% *}" = issued ]'
+        " && grep -q '^@@HOOK coturn-skip' \"$D/run.m\"; }; then",
+        "  {",
+        "    (",
+        "      umask 022",
+    ]
+    lines += ["    " + line for line in _export(_coturn_variables(plan))]
+    lines += _lineage_exports(plan.answers, "      ")
+    lines += [
+        '      exec bash "$D/install_coturn.sh"',
+        "    )",
+        '    echo "$?" > "$D/rc.coturn-tls"',
+        "  } | cap",
+        "  step_rc coturn-tls || fail coturn-tls",
+        '  if [ "$(mval RECREATE)" = 1 ]; then',
+        *_coturn_recreate_lines("fail coturn-recreate", "    "),
+        "  fi",
+        "fi",
+    ]
+    return lines
+
+
+def _ntfy_container_block(plan):
+    """ntfy en conteneurs : dossier de la configuration traversable,
+    certificat propre posé (clé lisible du groupe du compte du conteneur)
+    ou retiré, server.yml écrit comme `_ntfy_block` l'écrit, puis la base
+    des comptes et le cache, créés au besoin et rendus au compte du
+    conteneur. Aucun binaire ntfy ni aucune unité sur l'hôte. NC=1 quand
+    server.yml ou le certificat propre a changé : ntfy ne relit sa
+    configuration qu'à son démarrage (`_compose_lines`). Les données ne
+    passent au compte (`reown`) que conteneur arrêté : un conteneur qui
+    tourne les possède déjà, et n'y écrit pas pendant le passage ; un
+    dossier créé ici est vide, et seul lui change de propriétaire."""
+    answers = plan.answers
+    config = _host(NTFY_CONFIG)
+    new = _host(NTFY_CONFIG + ".erplibre-new")
+    conf_dir = _host(os.path.dirname(NTFY_CONFIG))
+    read = " ".join(
+        _host(path)
+        for path in (
+            NTFY_CONFIG,
+            NTFY_TLS_DIR + "/ntfy.crt",
+            NTFY_TLS_DIR + "/ntfy.key",
+        )
+    )
+    # Empreinte de ce que ntfy lit, avant et après : un fichier absent ne
+    # compte pour rien, son apparition ou son retrait change l'empreinte.
+    nsum = f"nsum() {{ cat {read} 2>/dev/null | sha256sum; }}"
+    lines = [
+        "# ntfy",
+        nsum,
+        "N0=$(nsum); NC=0",
+        f"[ -d {conf_dir} ] || install -d -m 0755 {conf_dir}"
+        " || fail ntfy-config",
+    ]
+    if _ntfy_own_tls(answers):
+        tls_dir = _host(NTFY_TLS_DIR)
+        lines += [
+            f'mkdir -p {tls_dir} && chown "root:$G_ntfy" {tls_dir}'
+            f" && chmod 0750 {tls_dir} || fail ntfy-tls",
+            _place(_b64(answers.cert_pem), f"{NTFY_TLS_DIR}/ntfy.crt", "0644")
+            + " || fail ntfy-tls",
+            _place(
+                _b64(answers.key_pem),
+                f"{NTFY_TLS_DIR}/ntfy.key",
+                "0640",
+                group="$G_ntfy",
+            )
+            + " || fail ntfy-tls",
+        ]
+    else:
+        lines.append(
+            f"rm -f {_host(NTFY_TLS_DIR + '/ntfy.crt')}"
+            f" {_host(NTFY_TLS_DIR + '/ntfy.key')} || fail ntfy-tls"
+        )
+    lines += [
+        _decode_to(_b64(plan.configs["ntfy"]), new) + " || fail ntfy-config",
+        f"if [ -f {config} ]; then",
+        f"  chown --reference={config} {new}"
+        f" && chmod --reference={config} {new} || fail ntfy-config",
+        "else",
+        f"  chmod 0644 {new} || fail ntfy-config",
+        "fi",
+        f"mv -f {new} {config} || fail ntfy-config",
+        '[ "$(nsum)" = "$N0" ] || NC=1',
+    ]
+    for path in (NTFY_DATA_DIR, NTFY_CACHE_DIR):
+        lines.append(
+            f"[ -d {_host(path)} ] || {{ install -d -m 0750 {_host(path)}"
+            f' && chown "$U_ntfy" {_host(path)}; }} || fail ntfy-data'
+        )
+    name = cc.CONTAINERS["ntfy"]
+    lines += [f"cstatus {name}", 'if [ "$S" != running ]; then']
+    lines.append(
+        f'  [ "$S" = missing ] || eng stop {name} >/dev/null 2>&1'
+        " || fail ntfy-stop"
+    )
+    for path in (NTFY_DATA_DIR, NTFY_CACHE_DIR):
+        lines.append(f'  reown "$U_ntfy" {_host(path)} || fail ntfy-data')
+    lines += ["fi", "RC_ntfy=0"]
+    return lines
+
+
+def _compose_lines(plan):
+    """Lignes du fichier compose et du lancement : `plan.compose`, chaque
+    `@USER_<SVC>@` remplacé par l'uid:gid lu sur l'hôte, écrit 0640
+    root:root (en rootless, root et le groupe du compte, qui doit le lire)
+    par `.new` puis renommage. `comp up -d` seulement quand un conteneur
+    manque ou ne tourne pas, ou que le fichier a changé : podman-compose
+    relance sinon `podman run` sur des conteneurs déjà là. Sur `@@RECREATE
+    1` de l'installateur de coturn, et quand son conteneur existait déjà,
+    il est recréé (`_coturn_recreate_lines`) : il relit sa configuration. De
+    même, quand ce passage a changé ce que ntfy lit (NC=1,
+    `_ntfy_container_block`) et que son conteneur tournait déjà, `comp
+    restart ntfy` : rien d'autre ne le redémarre. Sous Podman, un fichier
+    changé fait d'abord retirer chaque conteneur de l'outil avec ses
+    volumes anonymes (`_volume_rm_lines`) : podman-compose recrée alors
+    tout le projet, mais par un `down` sans `-v`. En
+    production, un conteneur qui ne tourne pas arrête le script avant nginx
+    et certbot."""
+    state = plan.new_state
+    services = _container_services(state)
+    group = "$RGID" if state["container"]["rootless"] else "root"
+    path = _host(cc.COMPOSE_FILE)
+    new = _host(cc.COMPOSE_FILE + ".new")
+    edits = " ".join(
+        f'-e "s|@USER_{svc.upper()}@|$U_{svc}|"' for svc in services
+    )
+    lines = [
+        "# fichier compose",
+        f"printf %s {shlex.quote(_b64(plan.compose))} | base64 -d"
+        f" | sed {edits} > {new} || fail compose-file",
+        f'chown "root:{group}" {new} && chmod 0640 {new} || fail compose-file',
+        f"CHANGED=1; cmp -s {new} {path} && CHANGED=0",
+        f"mv -f {new} {path} || fail compose-file",
+        "UP=$CHANGED",
+    ]
+    if plan.migration is not None:
+        # FA=0 : la fiche n'existe que par la ligne qui suit. Le retour en
+        # arrière qui retire les conteneurs la retire alors aussi
+        # (`_to_container_rollback_lines`) : elle ne consigne rien d'autre.
+        lines.append('FA=0; [ -e "$PENDING/container.json" ] && FA=1')
+    # La fiche « container » est sur l'hôte avant que les conteneurs
+    # n'existent : une relance après un échec, un passage tué ou un retour
+    # en arrière dont le `down` a échoué les reconnaît pour siens
+    # (`method_refusal`).
+    lines.append("cfiche")
+    if state["container"]["engine"] == "podman":
+        lines += ['if [ "$CHANGED" = 1 ]; then', *_volume_rm_lines("  "), "fi"]
+    for svc in services:
+        lines += [
+            f"cstatus {cc.CONTAINERS[svc]}; E_{svc}=$S",
+            f'[ "$E_{svc}" = running ] || UP=1',
+        ]
+    lines.append(
+        f'if [ "$UP" = 1 ]; then {_indented("comp up -d")} || fail compose-up;'
+        " fi"
+    )
+    if "coturn" in services and "coturn" in plan.answers.services:
+        lines += [
+            'if [ "$(mval RECREATE)" = 1 ] && [ "$E_coturn" != missing ]; then',
+            *_coturn_recreate_lines("fail compose-recreate", "  "),
+            "fi",
+        ]
+    if "ntfy" in services and "ntfy" in plan.answers.services:
+        lines += [
+            'if [ "$NC" = 1 ] && [ "$E_ntfy" = running ]; then',
+            f"  {_indented('comp restart ntfy')} || fail compose-restart",
+            "fi",
+        ]
+    if is_production(plan.answers):
+        for svc in services:
+            lines.append(
+                f'cwait {cc.CONTAINERS[svc]}; [ "$S" = running ] || fail {svc}'
+            )
+    return lines
+
+
+def _ntfy_exec(engine_sh, user_sh):
+    """Préfixe `sh` de la CLI de ntfy dans son conteneur : `exec -e
+    NTFY_PASSWORD` (sans valeur : le client la prend à son environnement,
+    elle n'atteint aucun argv) sous l'uid:gid `user_sh`."""
+    return (
+        f"{engine_sh} exec -e NTFY_PASSWORD -u {user_sh}"
+        f" {cc.CONTAINERS['ntfy']} ntfy"
+    )
+
+
+def _ntfy_admin_lines(plan):
+    """Le compte NTFY_ADMIN_USER, créé comme install_ntfy.sh le crée
+    (`ensure_admin_user`) quand le conteneur de ntfy tourne et que le
+    compte manque : mot de passe tiré sur l'hôte, passé par NTFY_PASSWORD,
+    imprimé une seule fois sur `@@ADMIN_PASSWORD`, que `cap` garde en
+    `@@ADMIN_ADDED`."""
+    cli = _ntfy_exec("eng", '"$U_ntfy"')
+    cfg = shlex.quote(NTFY_CONFIG)
+    user = NTFY_ADMIN_USER
+    return [
+        "# compte administrateur de ntfy",
+        f"cwait {cc.CONTAINERS['ntfy']}",
+        'if [ "$S" = running ]; then',
+        "  {",
+        f"    if {cli} user --config {cfg} list 2>&1"
+        f' | grep -q "^user {user} "; then',
+        f'      echo "Compte {user} deja present, mot de passe inchange."',
+        "    else",
+        "      NTFY_PASSWORD=$(head -c 24 /dev/urandom | base64"
+        " | tr -d '/+=' | head -c 24)",
+        "      export NTFY_PASSWORD",
+        f"      if {cli} user --config {cfg} add --role=admin {user}"
+        " >/dev/null 2>&1; then",
+        '        echo "@@ADMIN_PASSWORD $NTFY_PASSWORD"',
+        "      else",
+        f'        echo "AVERTISSEMENT : creation du compte {user} impossible."',
+        "      fi",
+        "      unset NTFY_PASSWORD",
+        "    fi",
+        "  } | cap",
+        "fi",
+    ]
+
+
+def _container_gate_lines(plan):
+    """Barrière des conteneurs : `@@ACTIVE <service> active` quand son
+    conteneur tourne (après `cwait`), sinon son état (« exited »,
+    « missing »...) et OK=0. Conteneur de coturn en marche : l'empreinte en
+    attente devient COTURN_APPLIED ; sinon elle est retirée, et la relance
+    la recalcule."""
+    state = plan.new_state
+    pending, applied = _host(COTURN_APPLIED_PENDING), _host(COTURN_APPLIED)
+    lines = []
+    for svc in _container_services(state):
+        lines += [
+            f"cwait {cc.CONTAINERS[svc]}",
+            'A=$S; [ "$A" = running ] && A=active',
+            f'echo "@@ACTIVE {svc} $A"',
+            '[ "$A" = active ] || OK=0',
+        ]
+        if svc == "coturn":
+            lines += [
+                'if [ "$A" = active ]; then',
+                f"  if [ -f {pending} ]; then mv -f {pending} {applied}"
+                " || OK=0; fi",
+                "else",
+                f"  rm -f {pending}",
+                "fi",
+            ]
+    return lines
+
+
+# --- Migration entre méthodes -----------------------------------------------
+
+# Copies des bases qu'une migration prend avant de changer de méthode, un
+# dossier root 0700 par tampon : hors de tout montage d'un conteneur, et
+# hors de CALL_DIR, que la désinstallation parcourt.
+MIGRATION_BACKUP_DIR = "/var/lib/erplibre-call-backup"
+# (service, fichier) des données qu'une migration copie, et qu'un retour en
+# arrière remet.
+_MIGRATED_DATA = (("coturn", COTURN_DB), ("ntfy", NTFY_AUTH_FILE))
+# Fichiers de coturn qu'un retour aux paquets met dans la copie avant que
+# l'installateur ne les réécrive : la configuration du conteneur et son
+# empreinte, que remet un retour en arrière.
+_COTURN_HELD_FOR_PACKAGES = ("turnserver.conf", "coturn.applied")
+
+
+def _migration_cp(source, target):
+    """`cp` d'un fichier de données, `source` et `target` déjà cités : un
+    lien n'est jamais suivi, la destination est retirée avant d'être
+    recréée (un lien posé à sa place ne détourne pas l'écriture), droits et
+    dates gardés, propriétaire root."""
+    return (
+        "cp --remove-destination --no-dereference"
+        f" --preserve=mode,timestamps {source} {target}"
+    )
+
+
+def _traversable_dir(path):
+    """Commande `sh` qui crée le dossier `path` de l'hôte en 0755 quand il
+    manque, malgré l'umask 077 du script : le compte d'un conteneur doit
+    le traverser pour lire le fichier qu'on y remet. Un dossier déjà là
+    garde ses droits."""
+    host = _host(path)
+    return f"{{ [ -d {host} ] || install -d -m 0755 {host}; }}"
+
+
+def _migration_dir_lines(stamp):
+    """`MBD`, le dossier des copies, et `MB`, celui de ce passage."""
+    return [
+        f'MBD="$R"{shlex.quote(MIGRATION_BACKUP_DIR)}',
+        f'MB="$MBD"/{shlex.quote(stamp)}',
+    ]
+
+
+def _migration_backup_lines(services, stamp):
+    """Copie dans "$MB" de chaque base de `_MIGRATED_DATA` des `services`,
+    leurs services arrêtés et avant toute purge, par root (le compte d'un
+    paquet purgé n'existe plus), `@@BACKUP <chemin>` pour chacune. Seul un
+    fichier ordinaire se copie : un lien ou un autre type arrête le
+    script, comme un fichier à plusieurs liens physiques (`@@UNSAFE_TREE
+    <base>`) : root en recopierait le contenu, et un retour en arrière le
+    remettrait dans le dossier du compte. Une copie déjà là sous ce
+    tampon est gardée, elle est la plus ancienne."""
+    lines = ['mkdir -p "$MB" && chmod 0700 "$MBD" "$MB" || fail backup']
+    for svc, path in _MIGRATED_DATA:
+        if svc not in services:
+            continue
+        name = os.path.basename(path)
+        source = _host(path)
+        lines += [
+            f'if [ ! -e "$MB/{name}" ]; then',
+            f"  if [ -L {source} ] || {{ [ -e {source} ] && [ ! -f {source} ];"
+            f' }} || [ -n "$(find {source} -maxdepth 0 -links +1'
+            ' 2>/dev/null)" ]; then',
+            f'    echo "@@UNSAFE_TREE {path}"; fail backup-{svc}',
+            "  fi",
+            f"  if [ -f {source} ]; then",
+            "    "
+            + _migration_cp(source, f'"$MB/{name}.new"')
+            + f' && mv -f "$MB/{name}.new" "$MB/{name}" || fail backup-{svc}',
+            "  fi",
+            "fi",
+            f'if [ -f "$MB/{name}" ]; then'
+            f' echo "@@BACKUP {MIGRATION_BACKUP_DIR}/{stamp}/{name}"; fi',
+        ]
+    return lines
+
+
+def _migration_restore_lines(svc, stamp):
+    """La base de `svc` remise de sa copie quand elle en diffère
+    (`@@RESTORED <base> <copie>`) : un conteneur qui a tourné, même un
+    instant, a pu la changer (ntfy met à jour le schéma de sa base des
+    comptes), et le service d'avant relit celle qu'il a laissée."""
+    path = dict(_MIGRATED_DATA)[svc]
+    name = os.path.basename(path)
+    target = _host(path)
+    copy_back = _migration_cp(f'"$MB/{name}"', target)
+    return [
+        f'if [ -f "$MB/{name}" ] && ! cmp -s "$MB/{name}" {target}; then',
+        f"  mkdir -p {_host(os.path.dirname(path))} && {copy_back}"
+        f" || fail restore-{svc}",
+        f'  echo "@@RESTORED {path} {MIGRATION_BACKUP_DIR}/{stamp}/{name}"',
+        "fi",
+    ]
+
+
+def _migration_stop_lines(svc, unit):
+    """L'unité arrêtée et désactivée quand elle existe."""
+    quoted = shlex.quote(unit)
+    return [
+        f"if systemctl cat {quoted} >/dev/null 2>&1; then",
+        f"  systemctl disable --now {quoted} >/dev/null 2>&1"
+        f" || fail stop-{svc}",
+        "fi",
+    ]
+
+
+def _migration_purge_lines(svc, stamp):
+    """Le paquet d'un service que l'outil avait posé, retiré pour passer en
+    conteneurs comme la désinstallation le retire (`pkg_purge`), sans
+    jamais toucher à ses données ni à ses copies TLS. Les dossiers de ntfy
+    que la purge de son paquet efface (_HELD) sont mis à l'abri sous
+    HOLD_PREFIX<tampon> le temps de la purge, puis remis (`held_back`) ;
+    l'unité et le binaire qu'install_ntfy.sh a posés hors paquet partent
+    (`_ntfy_tool_files_lines`), le cache de ntfy peut partir avec le
+    paquet. La base de coturn vit hors des dossiers de son paquet."""
+    package = PACKAGES[svc]
+    purge = [
+        f"if pkg_installed {package}; then",
+        f"  pkg_purge {package} || fail package-{svc}",
+        f'  echo "@@REMOVED package {package}"',
+        "fi",
+    ]
+    if svc != "ntfy":
+        return purge
+    lines = [
+        f'H="$R"{shlex.quote(HOLD_PREFIX + stamp)}',
+        'mkdir -p "$H" || fail hold-ntfy',
+    ]
+    for name, path in _HELD:
+        lines.append(
+            f"if [ -e {_host(path)} ]; then"
+            f' mv {_host(path)} "$H/{name}" || fail hold-ntfy; fi'
+        )
+    return lines + purge + _ntfy_tool_files_lines() + ['held_back "$H"']
+
+
+def _migration_records(plan):
+    """{service: fiche vérifiée} de l'état d'avant une migration vers les
+    conteneurs (`_uninstall_records`), pour chaque service de ce plan
+    que cet état consigne."""
+    records = dict(_uninstall_records(plan.prior_state or {}))
+    return {
+        s: records[s]
+        for s in SERVICES
+        if s in plan.answers.services and s in records
+    }
+
+
+def _packages_plan(plan):
+    """`plan` aux réponses passées à la méthode des paquets : les blocs par
+    paquets qui rendent les services d'avant, avec le certificat que le
+    menu vient de lire (un passage sans lui effacerait les copies TLS)."""
+    answers = dataclasses.replace(
+        plan.answers,
+        method="packages",
+        engine=None,
+        rootless=False,
+        install_engine=False,
+    )
+    return dataclasses.replace(plan, answers=answers)
+
+
+def _rollback_function(head, steps, tail):
+    """Fonction `sh` `migback` : `MIG` repasse à 0 (un `fail` n'y revient
+    plus), puis les lignes `head` ; chaque liste de `steps` tourne dans un
+    sous-shell où `fail` imprime `@@ROLLBACK_FAILED <étape>` et ne quitte
+    que lui, sans arrêter les autres ; `tail` suit, puis `@@MIGRATION
+    rolled-back`, ou `@@MIGRATION rollback-failed` quand une étape a
+    échoué (MRB=0)."""
+    lines = ["migback() {", "  MIG=0; MRB=1"]
+    lines += ["  " + line for line in head]
+    for step in steps:
+        lines += [
+            "  (",
+            '    fail() { echo "@@ROLLBACK_FAILED $1"; exit 1; }',
+            *["    " + line for line in step],
+            "  ) || MRB=0",
+        ]
+    lines += ["  " + line for line in tail]
+    lines += [
+        '  if [ "$MRB" = 1 ]; then echo "@@MIGRATION rolled-back";',
+        '  else echo "@@MIGRATION rollback-failed"; fi',
+        "}",
+    ]
+    return lines
+
+
+def _coturn_reown_lines(unit):
+    """Lignes `sh` qui rendent la base de coturn, et ce que SQLite pose à
+    côté, au compte que son installateur par paquets a donné à son dossier
+    (`reown --reference`), après cet installateur : le compte du paquet
+    n'existe qu'une fois le paquet posé. L'installateur a démarré l'unité
+    `unit`, dont le compte écrit dans ce dossier : elle s'arrête avant le
+    chown et repart après. À lancer seulement quand l'installateur a
+    réussi."""
+    quoted, data = shlex.quote(unit), _host(COTURN_DATA_DIR)
+    return [
+        f"systemctl stop {quoted} >/dev/null 2>&1 || fail stop-coturn",
+        f"reown --reference={data} {data} || fail chown-coturn",
+        f"systemctl start {quoted} >/dev/null 2>&1 || fail coturn",
+    ]
+
+
+def _cutback_lines():
+    """Fonction `sh` `cutback` : `migback` lancé par le piège d'une coupure,
+    sa sortie et ses erreurs, comme celles des installateurs qu'il relance,
+    écrites dans "$MB/rollback.log" (dossier root 0700 des copies de ce
+    passage, créé au besoin), ou jetées quand ce fichier ne peut pas
+    s'ouvrir. Le lecteur de la sortie du script peut être parti avec la
+    coupure : rien du retour en arrière n'écrit dans son tube, aucune
+    écriture n'y échoue. Le journal est ensuite recopié sur la sortie
+    d'origine (descripteur 9), où un lecteur resté en vie lit les
+    marqueurs ; SIGPIPE ignoré, une écriture refusée là ne coupe rien."""
+    log = '"$MB/rollback.log"'
+    return [
+        "cutback() {",
+        '  if mkdir -p "$MB" 2>/dev/null && chmod 0700 "$MBD" "$MB" 2>/dev/null'
+        f" && : > {log} 2>/dev/null; then",
+        f"    exec 9>&1 >> {log} 2>&1; migback; cat {log} >&9 2>/dev/null",
+        "  else",
+        "    exec 9>&1 > /dev/null 2>&1; migback",
+        "  fi",
+        "}",
+    ]
+
+
+def _to_container_rollback_lines(plan, stamp, records):
+    """`migback` d'une migration vers les conteneurs : conteneurs arrêtés
+    et fichier compose retiré, puis chaque service rendu à la méthode des
+    paquets, sa base remise de sa copie (`_migration_restore_lines`) et ses
+    données rendues au compte de son paquet. coturn repasse par son
+    installateur par paquets (`_packages_plan`), qui réécrit sa
+    configuration, réinstalle un paquet purgé, rend la base à son compte et
+    relance l'unité, puis ses données passent au compte du paquet, l'unité
+    arrêtée le temps du chown (`_coturn_reown_lines`) ; sans son paquet, la
+    configuration gérée part avant lui. ntfy posé par l'outil repasse par
+    install_ntfy.sh à la version de l'image, ntfy adopté retrouve son
+    unité activée et démarrée, sa configuration (la même par les deux
+    méthodes) et la copie de son adoption telles quelles."""
+    packages = _packages_plan(plan)
+    compose = _host(cc.COMPOSE_FILE)
+    steps = []
+    if "coturn" in records:
+        config = records["coturn"]["config"]
+        if config not in COTURN_CONFIGS.values():
+            raise ValueError(f"coturn config: {config!r}")
+        steps.append(
+            [
+                *_migration_restore_lines("coturn", stamp),
+                # pacman refuse un paquet dont un fichier existe déjà sans
+                # propriétaire : la configuration que l'installateur en
+                # conteneurs a écrite après la purge quitte sa place,
+                # l'installateur par paquets la réécrit.
+                f"if ! pkg_installed {PACKAGES['coturn']}"
+                f" && {_is_managed_test(config)}; then",
+                f"  rm -f {_host(config)} || fail coturn-config",
+                "fi",
+                *_coturn_block(packages, payload=False),
+                '[ "$RC_coturn" = 0 ] || fail coturn',
+                *_coturn_reown_lines(records["coturn"]["unit"]),
+            ]
+        )
+    if "ntfy" in records:
+        record = records["ntfy"]
+        step = []
+        if record["installed_by_tool"]:
+            step.append('if [ -d "${H:-}" ]; then held_back "$H"; fi')
+        step += [
+            f"id ntfy >/dev/null 2>&1 || {_USERADD} ntfy || fail ntfy-user",
+            *_migration_restore_lines("ntfy", stamp),
+        ]
+        for path in (NTFY_DATA_DIR, NTFY_CACHE_DIR):
+            step.append(f"reown ntfy:ntfy {_host(path)} || fail chown-ntfy")
+        if record["installed_by_tool"]:
+            step += _ntfy_block(
+                packages, payload=False, version=cc.IMAGE_VERSIONS["ntfy"]
+            )
+            step.append('[ "$RC_ntfy" = 0 ] || fail ntfy')
+        else:
+            if _ntfy_own_tls(plan.answers):
+                for path in (NTFY_TLS_DIR, NTFY_TLS_DIR + "/ntfy.key"):
+                    step.append(
+                        f"if [ -e {_host(path)} ]; then chown root:ntfy"
+                        f" {_host(path)} || fail ntfy-tls; fi"
+                    )
+            unit = shlex.quote(record["unit"])
+            step.append(
+                f"systemctl enable --now {unit} >/dev/null 2>&1 || fail ntfy"
+            )
+        steps.append(step)
+    # Les conteneurs s'arrêtent avant que les paquets ne reprennent leurs
+    # ports, et avant que leurs données ne changent de propriétaire : sans
+    # `down` (CD=0), aucune étape ne touche aux données.
+    # La fiche que ce passage n'a posée que pour ses conteneurs (FA=0,
+    # `_compose_lines`) part avec eux ; sans `down`, elle reste, et la
+    # relance les reconnaît pour siens.
+    head = [
+        "CD=1",
+        f"if [ -f {compose} ]; then",
+        *_volume_rm_lines("  "),
+        f"  if comp down >/dev/null 2>&1; then rm -f {compose};",
+        '    [ "${FA:-1}" = 1 ] || rm -f "$PENDING/container.json"',
+        '  else echo "@@ROLLBACK_FAILED compose-down"; MRB=0; CD=0; fi',
+        "fi",
+        f"rm -f {_host(COTURN_APPLIED_PENDING)}",
+    ]
+    steps = [['[ "$CD" = 1 ] || exit 1', *step] for step in steps]
+    return _rollback_function(head, steps, [])
+
+
+def _to_container_lines(plan, stamp):
+    """Lignes d'une migration vers les conteneurs, après les images
+    (`_pull_lines`) : rien n'est arrêté tant qu'un pull peut encore
+    échouer. Installateurs et certificat décodés une seule fois pour les
+    deux méthodes ; `migback` défini (`_to_container_rollback_lines`) et
+    MIG=1, d'où tout `fail` revient aux paquets ; les conteneurs de
+    l'outil qu'un passage précédent a laissés retirés ; chaque unité de
+    l'état d'avant arrêtée et désactivée, puis les bases copiées
+    (`_migration_backup_lines`), puis le complément d'unité de coturn
+    retiré et le paquet de chaque service que l'outil avait posé purgé
+    (`_migration_purge_lines`) ; un paquet adopté reste, son unité
+    arrêtée, que la fiche garde (`unit`, `was_active`, `was_enabled`) pour
+    la désinstallation. Après une purge, les comptes sont relus (la purge
+    d'un paquet supprime son compte, recréé ici) ; les données passent
+    enfin au compte du conteneur."""
+    records = _migration_records(plan)
+    services = [s for s in SERVICES if s in plan.answers.services]
+    lines = ["# migration vers les conteneurs"]
+    if "coturn" in services:
+        lines += _coturn_payload_lines(plan.answers)[0]
+    if "ntfy" in records and records["ntfy"]["installed_by_tool"]:
+        lines.append(_ntfy_payload_line())
+    lines += _purge_helper_lines() + ['failed() { fail "$1"; }']
+    lines += _migration_dir_lines(stamp)
+    lines += _to_container_rollback_lines(plan, stamp, records)
+    lines.append("MIG=1")
+    # Conteneurs de l'outil qu'un passage tué ou un retour en arrière sans
+    # `down` a laissés (leur fiche les a fait reconnaître) : retirés avant
+    # que les bases ne soient copiées et que leurs données ne changent de
+    # propriétaire, sur lesquelles ils écriraient encore.
+    lines += [
+        *_volume_rm_lines(),
+        f"if [ -f {_host(cc.COMPOSE_FILE)} ]; then",
+        f"  {_indented('comp down')} || fail compose-down",
+        "fi",
+    ]
+    for svc, record in records.items():
+        lines += _migration_stop_lines(svc, record["unit"])
+    lines += _migration_backup_lines(records, stamp)
+    purged = False
+    for svc, record in records.items():
+        if record.get("dropin"):
+            lines += _dropin_lines(record["dropin"])
+        if record["installed_by_tool"]:
+            lines += _migration_purge_lines(svc, stamp)
+            purged = True
+    if purged:
+        lines += _container_accounts_lines(plan)
+    for svc, path in (("coturn", COTURN_DATA_DIR), ("ntfy", NTFY_DATA_DIR)):
+        if svc in services:
+            lines.append(f'reown "$U_{svc}" {_host(path)} || fail chown-{svc}')
+    return lines
+
+
+def _prior_ids(record):
+    """(uid, gid) d'une fiche de l'état en conteneurs, chacun de 1 à
+    2³¹−1 ; ValueError sinon."""
+    ids = (record.get("uid"), record.get("gid"))
+    if not all(
+        isinstance(v, int) and not isinstance(v, bool) and 1 <= v < 2**31
+        for v in ids
+    ):
+        raise ValueError(f"ids: {ids!r}")
+    return ids
+
+
+# Configuration de ntfy qu'un retour aux paquets copie : la purge de son
+# paquet l'efface, et le conteneur relancé par un retour en arrière la lit.
+_NTFY_HELD_FOR_PACKAGES = "server.yml"
+
+
+def _reverse_purgeable(plan, services):
+    """Services d'un retour aux paquets dont la fiche en conteneurs n'a
+    aucune unité de l'hôte (`unit` None) : un paquet que le passage trouve
+    absent puis pose n'appartient qu'à lui."""
+    prior = plan.prior_state["services"]
+    return [s for s in services if prior[s].get("unit") is None]
+
+
+def _reverse_purge_lines(plan, svc, stamp):
+    """Étape de retour en arrière qui retire ce qu'un retour aux paquets a
+    posé pour `svc` : unité arrêtée, puis, quand le paquet manquait avant
+    le passage (PKG0_<svc>=0), sa purge (`_migration_purge_lines`, qui met
+    les dossiers de ntfy à l'abri) et, pour coturn, son complément
+    d'unité. L'état en conteneurs, qui reste, ne consigne aucun de ces
+    ajouts."""
+    unit = plan.new_state["services"][svc]["unit"]
+    lines = _migration_stop_lines(svc, unit)
+    lines.append(f'if [ "${{PKG0_{svc}:-1}}" = 0 ]; then')
+    lines += ["  " + line for line in _migration_purge_lines(svc, stamp)]
+    lines.append("fi")
+    dropin = plan.new_state["services"][svc].get("dropin")
+    if dropin:
+        lines += _dropin_lines(dropin)
+    return lines
+
+
+def _account_back_lines(svc, account, uid, gid):
+    """Le compte `account` du conteneur de `svc` recréé avec ses ids
+    consignés (`uid`, `gid`, son groupe d'abord) quand il manque : la
+    purge d'un paquet supprime le compte qui porte son nom (le postrm du
+    .deb de ntfy supprime `ntfy`), alors que le conteneur relancé tourne
+    sous ces ids et que l'état qui reste nomme ce compte."""
+    if not cc.ACCOUNT_RE.match(account or "") or account == "root":
+        raise ValueError(f"account: {account!r}")
+    return [
+        f"if ! getent passwd {account} >/dev/null 2>&1; then",
+        f"  getent group {gid} >/dev/null 2>&1"
+        f" || groupadd --system --gid {gid} {account} || fail account-{svc}",
+        f"  {_USERADD} --uid {uid} --gid {gid} {account}"
+        f" || fail account-{svc}",
+        "fi",
+    ]
+
+
+def _to_packages_rollback_lines(plan, stamp, services):
+    """`migback` d'un retour aux paquets : un paquet que le passage a posé
+    purgé (`_reverse_purge_lines`), un paquet déjà là gardé ; chaque unité
+    arrêtée et désactivée, le compte d'un conteneur que la purge a
+    supprimé recréé (`_account_back_lines`), les bases remises de leur
+    copie, la configuration de coturn et son empreinte remises, comme
+    celle de ntfy, chacune dans un dossier traversable recréé au besoin,
+    les fichiers que le conteneur lit (configuration de coturn, copies
+    TLS, données) rendus à son compte, puis les conteneurs relancés par le
+    fichier compose, resté en place. Chaque purge est une étape à part :
+    son échec laisse les autres rendre leurs fichiers aux conteneurs. Sans
+    `comp down` réussi (DN=0), aucune étape ne tourne : rien n'a encore
+    changé sur l'hôte, et des conteneurs encore en marche écriraient dans
+    les données que les étapes rendent à leur compte."""
+    prior = plan.prior_state["services"]
+    purgeable = _reverse_purgeable(plan, services)
+    steps = []
+    for svc in services:
+        if svc in purgeable:
+            steps.append(_reverse_purge_lines(plan, svc, stamp))
+        uid, gid = _prior_ids(prior[svc])
+        step = _migration_stop_lines(
+            svc, plan.new_state["services"][svc]["unit"]
+        )
+        account = prior[svc]["account"]
+        if svc in purgeable and account != cc.ROOTLESS_ACCOUNT:
+            step += _account_back_lines(svc, account, uid, gid)
+        if svc == "ntfy" and svc in purgeable:
+            # Dossiers restés à l'abri quand la purge a échoué en route.
+            hold = f'"$R"{shlex.quote(HOLD_PREFIX + stamp)}'
+            step.append(f"if [ -d {hold} ]; then held_back {hold}; fi")
+        step += _migration_restore_lines(svc, stamp)
+        if svc == "coturn":
+            config = prior[svc]["config"]
+            for name, path in zip(
+                _COTURN_HELD_FOR_PACKAGES, (config, COTURN_APPLIED)
+            ):
+                # La purge du paquet peut emporter le dossier de la
+                # configuration (/etc/turnserver sur Arch).
+                folder = _traversable_dir(os.path.dirname(path))
+                copy_back = _migration_cp(f'"$MB/{name}"', _host(path))
+                step.append(
+                    f'if [ -f "$MB/{name}" ]; then {folder} && {copy_back}'
+                    " || fail coturn-config; fi"
+                )
+            owned = (
+                config,
+                COTURN_TLS_DIR,
+                COTURN_TLS_DIR + "/turn.crt",
+                COTURN_TLS_DIR + "/turn.key",
+            )
+            data = (COTURN_DATA_DIR,)
+        else:
+            name = _NTFY_HELD_FOR_PACKAGES
+            copy_back = _migration_cp(f'"$MB/{name}"', _host(NTFY_CONFIG))
+            folder = _traversable_dir(os.path.dirname(NTFY_CONFIG))
+            step += [
+                f'if [ -f "$MB/{name}" ]; then',
+                f"  {folder} && {copy_back} || fail ntfy-config",
+                "fi",
+            ]
+            owned = (NTFY_TLS_DIR, NTFY_TLS_DIR + "/ntfy.key")
+            data = (NTFY_DATA_DIR, NTFY_CACHE_DIR)
+        for path in owned:
+            step.append(
+                f"if [ -e {_host(path)} ]; then chown root:{gid}"
+                f" {_host(path)} || fail chown-{svc}; fi"
+            )
+        for path in data:
+            # Le cache de ntfy part avec son paquet : le conteneur relancé
+            # le monte.
+            if svc == "ntfy":
+                step.append(
+                    f"{{ [ -d {_host(path)} ] || install -d -m 0750"
+                    f" {_host(path)}; }} && reown {uid}:{gid} {_host(path)}"
+                    f" || fail chown-{svc}"
+                )
+                continue
+            step.append(f"reown {uid}:{gid} {_host(path)} || fail chown-{svc}")
+        steps.append(step)
+    steps = [['[ "$DN" = 1 ] || exit 0', *step] for step in steps]
+    tail = [
+        _indented("comp up -d")
+        + ' || { echo "@@ROLLBACK_FAILED compose-up"; MRB=0; }'
+    ]
+    return _rollback_function([], steps, tail)
+
+
+def _to_packages_lines(plan, stamp):
+    """Lignes d'un retour aux paquets, avant leurs installateurs : `eng`
+    et `comp` du bloc `container` d'avant ; `migback` défini
+    (`_to_packages_rollback_lines`) et MIG=1 ; conteneurs arrêtés
+    (`comp down`, DN=1), puis les bases copiées
+    (`_migration_backup_lines`) ; la configuration de coturn du conteneur
+    et son empreinte mises dans la copie (pacman refuse un paquet dont un
+    fichier existe déjà sans propriétaire ; l'installateur réécrit l'une et
+    l'autre), celle de ntfy copiée ; le compte `ntfy` créé au besoin et les
+    données de ntfy rendues à ce compte, avant que son installateur ne
+    démarre le service. La base de coturn passe au compte de son paquet
+    après son installateur, l'unité arrêtée le temps du chown
+    (`_coturn_reown_lines`). PKG0_<svc> dit, avant tout installateur, si le
+    paquet d'un service sans unité de l'hôte était déjà là
+    (`_reverse_purgeable`)."""
+    prior = plan.prior_state
+    block = prior["container"]
+    services = [
+        s
+        for s in SERVICES
+        if s in plan.answers.services
+        and isinstance(prior["services"].get(s), dict)
+    ]
+    purgeable = _reverse_purgeable(plan, services)
+    lines = [
+        "# migration vers les paquets",
+        "cd / || fail workdir",
+        f'eng() {{ {shlex.join(cc.engine_argv(block))} "$@"; }}',
+        f'comp() {{ {shlex.join(cc.compose_argv(block))} "$@"; }}',
+        *_migration_dir_lines(stamp),
+    ]
+    if purgeable:
+        lines += _uninstall_helpers() + ['failed() { fail "$1"; }']
+    for svc in purgeable:
+        lines.append(
+            f"PKG0_{svc}=0; pkg_installed {PACKAGES[svc]} && PKG0_{svc}=1"
+        )
+    lines += [
+        *_to_packages_rollback_lines(plan, stamp, services),
+        "DN=0; MIG=1",
+        *_volume_rm_lines(),
+        _indented("comp down") + " || fail compose-down",
+        "DN=1",
+        *_migration_backup_lines(services, stamp),
+    ]
+    if "coturn" in services:
+        config = prior["services"]["coturn"]["config"]
+        if config not in COTURN_CONFIGS.values():
+            raise ValueError(f"coturn config: {config!r}")
+        name, applied = _COTURN_HELD_FOR_PACKAGES
+        lines += [
+            f"if {_is_managed_test(config)}; then",
+            f'  if [ -e "$MB/{name}" ]; then rm -f {_host(config)};'
+            f' else mv -f {_host(config)} "$MB/{name}"; fi'
+            " || fail coturn-config",
+            "fi",
+            f"if [ -f {_host(COTURN_APPLIED)} ]; then",
+            f'  if [ -e "$MB/{applied}" ]; then rm -f {_host(COTURN_APPLIED)};'
+            f' else mv -f {_host(COTURN_APPLIED)} "$MB/{applied}"; fi'
+            " || fail coturn-config",
+            "fi",
+        ]
+    if "ntfy" in services:
+        name, config = _NTFY_HELD_FOR_PACKAGES, _host(NTFY_CONFIG)
+        lines += [
+            f'if [ ! -e "$MB/{name}" ] && [ -f {config} ]'
+            f" && [ ! -L {config} ]; then",
+            "  "
+            + _migration_cp(config, f'"$MB/{name}.new"')
+            + f' && mv -f "$MB/{name}.new" "$MB/{name}" || fail backup-ntfy',
+            "fi",
+            f"id ntfy >/dev/null 2>&1 || {_USERADD} ntfy || fail ntfy-user",
+        ]
+        for path in (NTFY_DATA_DIR, NTFY_CACHE_DIR):
+            lines.append(f"reown ntfy:ntfy {_host(path)} || fail chown-ntfy")
+    return lines
+
+
+def _volume_rm_lines(indent=""):
+    """Lignes `sh` qui arrêtent puis retirent chaque conteneur de l'outil
+    encore là avec ses volumes anonymes (`eng rm -v`), avant le `down` de
+    l'outil de composition : l'image de coturn déclare un volume, que
+    `down` sans `-v` garde, et que podman-compose garde même avec `-v`,
+    faute d'étiquette du projet. Chaque montage de l'outil est un chemin
+    de l'hôte : aucune donnée n'y vit. Un retrait refusé laisse le
+    conteneur au `down` qui suit."""
+    names = " ".join(cc.CONTAINERS[svc] for svc in SERVICES)
+    return [
+        indent + line
+        for line in (
+            f"for C in {names}; do",
+            f'  if eng inspect -f {shlex.quote(_STATUS_FORMAT)} "$C"'
+            " >/dev/null 2>&1; then",
+            '    eng stop "$C" >/dev/null 2>&1; eng rm -v "$C" >/dev/null 2>&1',
+            "  fi",
+            "done",
+        )
+    ]
+
+
+def _image_removal_lines(plan):
+    """Après la barrière des unités d'un retour aux paquets : chaque image
+    que l'outil a tirée pendant la période en conteneurs, retirée sans
+    forcer (`@@IMAGE_REMOVED <référence>`, ou `@@IMAGE_KEPT <référence>`
+    quand le moteur la refuse, une image encore servie), puis le fichier
+    compose."""
+    block = plan.prior_state["container"]
+    lines = _rmi_lines(block["engine"], block.get("images_pulled") or [])
+    lines.append(f"rm -f {_host(cc.COMPOSE_FILE)}")
+    return lines
+
+
+def _rmi_lines(engine, refs, call="eng"):
+    """Lignes `sh` qui retirent par `<call> rmi`, sans forcer, chaque image
+    épinglée de `refs` présente sous le moteur `engine`, que la fonction
+    `sh` `call` lance : `@@IMAGE_REMOVED <référence>`, ou `@@IMAGE_KEPT
+    <référence>` quand le moteur la refuse (une image encore servie). Une
+    image absente ne dit rien ; une valeur qui n'est pas une image épinglée
+    (`_pinned_image`) est ignorée."""
+    exists = {"docker": "image inspect", "podman": "image exists"}[engine]
+    lines = []
+    for ref in refs:
+        if not _pinned_image(ref):
+            continue
+        quoted = shlex.quote(ref)
+        lines += [
+            f"if {call} {exists} {quoted} >/dev/null 2>&1; then",
+            f"  if {call} rmi {quoted} >/dev/null 2>&1; then"
+            f' echo "@@IMAGE_REMOVED {ref}";',
+            f'  else echo "@@IMAGE_KEPT {ref}"; fi',
+            "fi",
+        ]
+    return lines
+
+
+def _migration_lines(plan, stamp):
+    """Lignes de la migration de `plan.migration` : celles de
+    `_to_container_lines` ou de `_to_packages_lines`, [] sans migration."""
+    if plan.migration == "to_container":
+        return _to_container_lines(plan, stamp)
+    if plan.migration == "to_packages":
+        return _to_packages_lines(plan, stamp)
+    return []
+
+
+# --- CLI de ntfy selon la méthode -------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True)
+class NtfyCli:
+    """Comment parler au ntfy d'un état : `prefix` remplace le mot `ntfy`
+    d'une commande de sa CLI, lancée sous `sudo_user` (None : root) ;
+    `restart` le redémarre et `active` imprime « active » quand il tourne,
+    « activating » dans un état passager, sinon son état ; ces deux-là se
+    lancent en root."""
+
+    prefix: str
+    sudo_user: str | None
+    restart: str
+    active: str
+
+
+def ntfy_cli(state, owner):
+    """`NtfyCli` du ntfy de `state`. Par paquets (ou sans état) : le binaire
+    de l'hôte sous `owner`, le propriétaire de la base des comptes, et les
+    commandes systemctl de l'unité. En conteneurs : `<moteur> exec -e
+    NTFY_PASSWORD -u <uid>:<gid> erplibre-call-ntfy ntfy` lancé en root,
+    précédé en rootless du préfixe de `cc.engine_argv`, qui passe sous le
+    compte rootless ; redémarrage par l'outil de composition, état par
+    `inspect`. Refusal `call_infra_state_invalid` (`service` : le champ)
+    pour un bloc `container` altéré ou un état sans ntfy."""
+    if not isinstance(state, dict) or state.get("method") != "container":
+        return NtfyCli(
+            prefix="ntfy",
+            sudo_user=owner,
+            restart="systemctl restart ntfy",
+            active="systemctl is-active ntfy",
+        )
+    problem = cc.container_block_problem(state)
+    if problem:
+        raise Refusal("call_infra_state_invalid", service=problem)
+    record = state["services"].get("ntfy")
+    if not isinstance(record, dict):
+        raise Refusal("call_infra_state_invalid", service="ntfy")
+    block = state["container"]
+    user = f"{record['uid']}:{record['gid']}"
+    engine = shlex.join(cc.engine_argv(block))
+    status = (
+        f"S=$({engine} inspect -f {shlex.quote(_STATUS_FORMAT)}"
+        f" {cc.CONTAINERS['ntfy']} 2>/dev/null)"
+        '; case "$S" in running) S=active ;;'
+        f" {_TRANSIENT}) S=activating ;; esac"
+        '; echo "${S:-unknown}"'
+    )
+    restart = shlex.join(cc.compose_argv(block) + ["restart", "ntfy"])
+    return NtfyCli(
+        prefix=_ntfy_exec(engine, user),
+        sudo_user=None,
+        restart=restart,
+        active=status,
+    )
+
+
 def install_script(plan, stamp, root=""):
     """Script `sh` d'installation, lancé en root sur l'hôte.
 
@@ -3200,6 +5459,30 @@ def install_script(plan, stamp, root=""):
     `plan.purge_secrets` : ces anciens secrets d'Odoo sont effacés de la
     base de coturn avant l'écriture de l'état ; un échec arrête le script
     sans écrire l'état, qui les nomme encore pour la relance.
+
+    Conteneurs (`answers.method`) : les fiches portent aussi `method` ;
+    après les copies viennent le moteur (`_engine_lines`), les comptes
+    (`_container_accounts_lines`), le compte rootless (`_rootless_lines`),
+    les images (`_pull_lines` : un pull refusé arrête le script avant tout
+    service), coturn et ntfy (`_coturn_container_block`,
+    `_ntfy_container_block`), le fichier compose et le lancement
+    (`_compose_lines`), le compte administrateur de ntfy
+    (`_ntfy_admin_lines`), les étapes de production, puis la barrière des
+    conteneurs (`_container_gate_lines`) au lieu de celle des unités. Ce
+    que le passage ajoute à l'hôte va dans la fiche « container » au fur et
+    à mesure (`cfiche`) ; l'état écrit le prend aux marqueurs du passage
+    (`installed_state`), et la fiche part avec les autres.
+
+    Migration (`plan.migration`, `_migration_lines`) : vers les conteneurs,
+    après les images ; vers les paquets, avant leurs installateurs, qui
+    posent ntfy à la version de l'image. Les bases sont copiées
+    (`@@BACKUP`). Dès qu'un service a changé, un échec ou une barrière
+    ratée revient à la méthode d'avant (`migback`, `@@MIGRATION
+    rolled-back` ou `rollback-failed`) sans écrire l'état ; une coupure
+    aussi, SIGPIPE ignoré et le récit du retour en arrière gardé dans
+    `<copies>/<tampon>/rollback.log` (`cutback`). Une barrière franchie
+    écrit l'état et imprime `@@MIGRATION done`. Le retour aux
+    paquets retire ensuite les images tirées et le fichier compose.
     """
     if not _STAMP.match(stamp or ""):
         raise ValueError(f"stamp: {stamp!r}")
@@ -3207,11 +5490,18 @@ def install_script(plan, stamp, root=""):
     services = [s for s in SERVICES if s in answers.services]
     state = written_state(plan, stamp)
     production = is_production(answers)
+    container = answers.method == "container"
     certbot = _uses_certbot(answers)
     # nginx et certbot ont leur fiche quand ce plan s'en sert.
     extra = ["nginx"] if _uses_nginx(answers) else []
     extra += ["certbot"] if certbot else []
     rehold = " rehold;" if certbot else ""
+    migration = plan.migration is not None
+    # Une migration engagée (MIG=1) revient à la méthode d'avant avant de
+    # s'arrêter (`migback`, `_migration_lines`) ; sur une coupure, par
+    # `cutback`, qui survit au lecteur parti.
+    back = ' [ "$MIG" = 1 ] && migback;' if migration else ""
+    cut = ' [ "$MIG" = 1 ] && cutback;' if migration else ""
     # Les fiches nginx et certbot que ce plan n'utilise pas sont consignées
     # dans l'état (`_carry_fiches`) : elles partent avec lui.
     carried = [
@@ -3226,17 +5516,38 @@ def install_script(plan, stamp, root=""):
         f'STATE="$R"{shlex.quote(STATE_PATH)}',
         f'PENDING="$R"{shlex.quote(PENDING_DIR)}',
         "umask 077",
-        f'fail() {{ echo "@@FAILED $1";{rehold} echo "@@SAVED no"; exit 1; }}',
+        f'fail() {{ echo "@@FAILED $1";{rehold}{back} echo "@@SAVED no";'
+        " exit 1; }",
+        *(["MIG=0"] if migration else []),
         "D=$(mktemp -d) || fail workdir",
         "trap 'rm -rf \"$D\"' EXIT",
-        # Une coupure laisse le même trou qu'un échec ; le piège EXIT, qui
-        # retire $D, passe après `rehold` qui y lit run.m.
-        f"trap '{'rehold; ' if certbot else ''}exit 129' HUP INT TERM",
+        # Une coupure fait ce que fait un échec : `rehold`, et le retour à la
+        # méthode d'avant d'une migration engagée ; le piège EXIT, qui
+        # retire $D, passe après eux, qui y lisent run.m.
+        f"trap '{(rehold + cut).strip()} exit 129' HUP INT TERM",
+        # Une migration ignore SIGPIPE : la coupure qui arrête le script
+        # (Ctrl-C, terminal fermé) arrête aussi le programme qui lit sa
+        # sortie, et la première écriture dans ce tube fermé, ne serait-ce
+        # que le « Terminated » que le shell imprime pour un enfant tué,
+        # le tuerait avant ou pendant son retour en arrière. Une écriture
+        # refusée échoue alors sans rien tuer (`cutback`).
+        *(["trap '' PIPE", *_cutback_lines()] if migration else []),
         *_capture_lines(),
+        *_reown_lines(),
         *(_rehold_lines() if certbot else []),
+        *(_container_helper_lines(plan, state) if container else []),
         # Le dossier reste traversable : coturn y lit son certificat.
         'mkdir -p "$PENDING" && chmod 0755 "$CALL" && chmod 0700 "$PENDING"'
         " || fail pending",
+        # Les dossiers de ntfy qu'un passage tué en pleine purge a laissés
+        # à l'abri reviennent avant toute autre chose : sans eux, la suite
+        # repartirait d'une base des comptes vide. Leur place reprise
+        # arrête le script (`fail hold-<nom>`), rien n'étant encore changé.
+        *_purge_helper_lines(),
+        'failed() { fail "$1"; }',
+        f'for H in "$R"{shlex.quote(HOLD_PREFIX)}*; do',
+        '  if [ -d "$H" ]; then held_back "$H"; fi',
+        "done",
     ]
     origins = {}
     for svc in services:
@@ -3252,6 +5563,8 @@ def install_script(plan, stamp, root=""):
                 "was_enabled",
             )
         }
+        if container:
+            origins[svc]["method"] = answers.method
     for name in extra:
         keys = (
             "installed_by_tool",
@@ -3305,17 +5618,54 @@ def install_script(plan, stamp, root=""):
             f'[ -f {_LIVE}"/fullchain.pem" ] && [ -f {_LIVE}"/privkey.pem" ]'
             " && LE=1",
         ]
-    for svc in services:
-        lines += _coturn_block(plan) if svc == "coturn" else _ntfy_block(plan)
-        if production:
-            lines.append(f'[ "$RC_{svc}" = 0 ] || fail {svc}')
+    if container:
+        lines += _engine_lines(plan) + _container_accounts_lines(plan)
+        if state["container"]["rootless"]:
+            lines += _rootless_lines(plan)
+        lines += _pull_lines(plan)
+        lines += _migration_lines(plan, stamp)
+        for svc in services:
+            lines += (
+                _coturn_container_block(plan, payload=not migration)
+                if svc == "coturn"
+                else _ntfy_container_block(plan)
+            )
+        lines += _compose_lines(plan)
+        if "ntfy" in services:
+            lines += _ntfy_admin_lines(plan)
+    else:
+        lines += _migration_lines(plan, stamp)
+        # Un retour aux paquets pose ntfy à la version de l'image, qui a
+        # mis à jour sa base des comptes.
+        version = cc.IMAGE_VERSIONS["ntfy"] if migration else None
+        for svc in services:
+            if svc == "coturn":
+                lines += _coturn_block(plan)
+            else:
+                lines += _ntfy_block(plan, version=version)
+            if svc == "coturn" and migration:
+                unit = plan.new_state["services"]["coturn"]["unit"]
+                lines += [
+                    'if [ "$RC_coturn" = 0 ]; then',
+                    *["  " + line for line in _coturn_reown_lines(unit)],
+                    "fi",
+                ]
+            if production:
+                lines.append(f'[ "$RC_{svc}" = 0 ] || fail {svc}')
     if production:
         lines += _production_lines(plan)
     lines += _purge_lines(plan, state)
-    units = [(svc, state["services"][svc]["unit"]) for svc in services]
+    units = (
+        []
+        if container
+        else [(svc, state["services"][svc]["unit"]) for svc in services]
+    )
     if _uses_nginx(answers):
         units.append(("nginx", "nginx"))
     lines.append("OK=1")
+    if container:
+        lines += [f'[ "$RC_{svc}" = 0 ] || OK=0' for svc in services]
+        lines += _container_gate_lines(plan)
     for name, unit in units:
         if name in services:
             lines.append(f'[ "$RC_{name}" = 0 ] || OK=0')
@@ -3330,16 +5680,24 @@ def install_script(plan, stamp, root=""):
     else:
         write = _state_write_lines(state)
     lines.append('if [ "$OK" = 1 ]; then')
+    if migration:
+        lines.append("  MIG=0")
+    if plan.migration == "to_packages":
+        lines += ["  " + line for line in _image_removal_lines(plan)]
     lines += ["  " + line for line in write]
     if certbot:
         # L'état écrit consigne Let's Encrypt : une coupure ne remet plus
         # le fichier de renouvellement de côté.
         lines.append("  trap 'exit 129' HUP INT TERM")
+    # La fiche « container » passe dans l'état écrit (`_container_block`).
+    done = [*origins, *carried, *(["container"] if container else [])]
     lines += [
-        *[f'  rm -f "$PENDING/{name}.json"' for name in [*origins, *carried]],
+        *[f'  rm -f "$PENDING/{name}.json"' for name in done],
+        *(['  echo "@@MIGRATION done"'] if migration else []),
         '  echo "@@SAVED yes"',
         "else",
         *(["  rehold"] if certbot else []),
+        *(["  migback"] if migration else []),
         '  echo "@@SAVED no"',
         "  exit 1",
         "fi",
@@ -4112,19 +6470,45 @@ def _purged(state, now):
 
 
 def _coturn_target(state):
-    """(unité de coturn, realm) de l'état ; ValueError sans coturn. Les deux
-    finissent dans un script root : l'unité a la forme d'un nom d'unité, le
-    realm celle de `_NAME`."""
+    """(unité de coturn, realm, compte) de l'état ; ValueError sans coturn.
+    Tous finissent dans un script root : l'unité a la forme d'un nom
+    d'unité, le realm celle de `_NAME`.
+
+    Par paquets, le compte est None : la base se lit sous le compte de
+    l'unité. En conteneurs, c'est celui du conteneur de coturn, qui possède
+    la base (ACCOUNT_RE, jamais root ; sinon Refusal
+    `call_infra_state_invalid`), et l'unité celle d'un paquet adopté gardé
+    sur l'hôte, ou None. Un état en conteneurs que `state_answers` ne lit
+    pas (moteur hors liste...) est altéré : Refusal
+    `call_infra_state_invalid` aussi."""
     answers = state_answers(state)
+    container = isinstance(state, dict) and state.get("method") == "container"
+    if answers is None and container:
+        problem = cc.container_block_problem(state) or "container"
+        raise Refusal("call_infra_state_invalid", service=problem)
     if answers is None or "coturn" not in answers.services:
         raise ValueError("no coturn in the state")
     record = state["services"]["coturn"]
     unit = record.get("unit")
-    if not isinstance(unit, str) or not _UNIT_NAME.match(unit):
-        raise ValueError(f"coturn unit: {unit!r}")
+    if container:
+        account = record.get("account")
+        if (
+            not isinstance(account, str)
+            or not cc.ACCOUNT_RE.match(account)
+            or account == "root"
+        ):
+            raise Refusal(
+                "call_infra_state_invalid", service="services.coturn.account"
+            )
+        if not isinstance(unit, str) or not _UNIT_NAME.match(unit):
+            unit = None
+    else:
+        account = None
+        if not isinstance(unit, str) or not _UNIT_NAME.match(unit):
+            raise ValueError(f"coturn unit: {unit!r}")
     if not _NAME.match(answers.public_name or ""):
         raise ValueError(f"realm: {answers.public_name!r}")
-    return unit, answers.public_name
+    return unit, answers.public_name, account
 
 
 def _has_ntfy(state):
@@ -4333,12 +6717,14 @@ def odoo_removed_state(state, key, now):
     return new
 
 
-def _userdb_lines(unit, realm):
+def _userdb_lines(unit, realm, account=None):
     """Lignes `sh` qui préparent l'accès à la base de coturn : `DB`,
-    `REALM`, `U` (le compte de l'unité, comme la vérification le lit),
-    `sq` (requête sur l'entrée standard) et `sqr` (lecture seule, requête en
-    argument), lancés sous ce compte par `runuser` : root n'ouvre aucun
-    fichier du dossier de la base, qui lui appartient. Puis `revoke`.
+    `REALM`, `U` (le compte de l'unité, comme la vérification le lit ; avec
+    `account`, ce compte tel quel, celui du conteneur de coturn, sans
+    systemd), `sq` (requête sur l'entrée standard) et `sqr` (lecture
+    seule, requête en argument), lancés sous ce compte par `runuser` : root
+    n'ouvre aucun fichier du dossier de la base, qui lui appartient. Puis
+    `revoke`.
 
     `revoke <empreinte>...` efface de `turn_secret`, pour ce realm, chaque
     valeur dont le sha256 est donné. sqlite3 n'a pas de sha256 : les valeurs
@@ -4346,16 +6732,33 @@ def _userdb_lines(unit, realm):
     valeur n'atteint `sha256sum` que par le tube et `sqlite3` que par son
     entrée standard, jamais par un argv. Une valeur hors de l'alphabet des
     secrets de l'outil n'entre pas dans la requête. Sans base, rien à
-    effacer. Les lignes supposent `R` et une fonction `fail`."""
+    effacer. Les lignes supposent `R`, `D` (dossier de travail) et une
+    fonction `fail`. Un `account`
+    hors d'ACCOUNT_RE : Refusal `call_infra_state_invalid`."""
+    if account is None:
+        user = [
+            f"U=$(systemctl show -p User --value {shlex.quote(unit)}"
+            " 2>/dev/null)",
+            "U=${U:-turnserver}",
+        ]
+    elif isinstance(account, str) and cc.ACCOUNT_RE.match(account):
+        user = [f"U={account}"]
+    else:
+        raise Refusal(
+            "call_infra_state_invalid", service="services.coturn.account"
+        )
     return [
         f'DB="$R"{shlex.quote(COTURN_DB)}',
         f"REALM={shlex.quote(realm)}",
-        f"U=$(systemctl show -p User --value {shlex.quote(unit)}"
-        " 2>/dev/null)",
-        "U=${U:-turnserver}",
-        'sq() { runuser -u "$U" -- sqlite3 -bail -init /dev/null "$DB"; }',
+        *user,
+        "sq() { "
+        + _indented('runuser -u "$U" -- sqlite3 -bail -init /dev/null "$DB"')
+        + "; }",
+        # Les erreurs de la lecture vont en retrait, comme toute sortie du
+        # compte de coturn ; les lignes lues reviennent à l'appelant.
         'sqr() { runuser -u "$U" -- sqlite3 -readonly -bail -init /dev/null'
-        ' "$DB" "$1"; }',
+        ' "$DB" "$1" 2>"$D/sqr.err"; SRC=$?;'
+        ' sed \'s/^/  /\' "$D/sqr.err" >&2; return "$SRC"; }',
         "revoke() {",
         '  [ -f "$DB" ] || return 0',
         "  VALS=$(sqr \"SELECT value FROM turn_secret WHERE realm='$REALM';\")"
@@ -4481,7 +6884,14 @@ def _user_remove_lines(user, step):
 def _odoo_head(state, done, root):
     """Début commun des scripts d'un serveur Odoo. `fail <étape>` imprime
     `@@FAILED <étape>`, appelle `undo` (rien tant qu'un script ne le
-    redéfinit pas), puis `@@<done> no`, et sort en erreur."""
+    redéfinit pas), puis `@@<done> no`, et sort en erreur. Un état en
+    conteneurs dont le bloc ne passe pas `cc.container_block_problem`
+    n'atteint aucune commande : Refusal `call_infra_state_invalid`, le
+    champ en `service`."""
+    if isinstance(state, dict) and state.get("method") == "container":
+        problem = cc.container_block_problem(state)
+        if problem:
+            raise Refusal("call_infra_state_invalid", service=problem)
     return [
         "set -u",
         _C_LOCALE,
@@ -4504,26 +6914,52 @@ def _state_lines(state):
     ]
 
 
-def _ntfy_put_lines(source):
+# Relectures, une par seconde, d'un conteneur de ntfy encore dans un état
+# passager après son redémarrage.
+_NTFY_RECHECKS = 10
+
+
+def _ntfy_put_lines(source, state):
     """Remplace `server.yml` par le fichier `source` de l'hôte : voisin
     `.erplibre-new` aux propriétaire et droits de l'original, renommé, puis
-    ntfy redémarré."""
+    ntfy redémarré. En conteneurs, le redémarrage est `ntfy_cli(state,
+    ...).restart`, suivi de sa barrière : l'état d'`inspect` relu tant
+    qu'il est passager (_NTFY_RECHECKS fois au plus), et vrai seulement
+    quand le conteneur tourne. Par paquets, `systemctl restart`, qui rend
+    la main une fois l'unité démarrée."""
     new = '"$N.erplibre-new"'
+    restart = f"systemctl restart {NTFY_UNIT}"
+    if isinstance(state, dict) and state.get("method") == "container":
+        cli = ntfy_cli(state, None)
+        active = f"A=$({cli.active})"
+        restart = (
+            f"{_indented(cli.restart)} && {{ {active}; NW=0;"
+            f' while [ "$A" = activating ] && [ "$NW" -lt {_NTFY_RECHECKS} ];'
+            f" do sleep 1; NW=$((NW + 1)); {active}; done;"
+            ' [ "$A" = active ]; }'
+        )
     return [
         f'cp {source} {new} && chown --reference="$N" {new}'
         f' && chmod --reference="$N" {new} && mv -f {new} "$N"',
-        f"systemctl restart {NTFY_UNIT}",
+        restart,
     ]
 
 
-def _ntfy_lines(old, new):
+def _ntfy_lines(old, new, state):
     """Écrit `new` à la place de `server.yml`, seulement si le fichier de
     l'hôte est encore `old`, le texte que la sonde a lu : une modification
     faite depuis n'est pas écrasée (`fail ntfy-changed`). `NTFY=1` dès que
     le fichier est remplacé ; `undo` remet alors `old`. ntfy doit
-    redevenir actif."""
-    put = _ntfy_put_lines('"$D/ntfy.new"')
-    restore = _ntfy_put_lines('"$D/ntfy.old"')
+    redevenir actif : l'unité par paquets, le conteneur en conteneurs (sa
+    barrière est celle de `_ntfy_put_lines`)."""
+    put = _ntfy_put_lines('"$D/ntfy.new"', state)
+    restore = _ntfy_put_lines('"$D/ntfy.old"', state)
+    gate = [
+        f"A=$(systemctl is-active {NTFY_UNIT} 2>/dev/null)",
+        '[ "$A" = active ] || fail ntfy-restart',
+    ]
+    if state.get("method") == "container":
+        gate = []
     return [
         f'N="$R"{shlex.quote(NTFY_CONFIG)}',
         "NTFY=0",
@@ -4540,8 +6976,7 @@ def _ntfy_lines(old, new):
         put[0] + " || fail ntfy",
         "NTFY=1",
         put[1] + " || fail ntfy-restart",
-        f"A=$(systemctl is-active {NTFY_UNIT} 2>/dev/null)",
-        '[ "$A" = active ] || fail ntfy-restart',
+        *gate,
     ]
 
 
@@ -4551,8 +6986,14 @@ def _switch_lines(state, mode):
     `turnserver.conf` et redémarre coturn une fois. Le certificat lui est
     rendu : copie de celui en place pour un certificat fourni (sans elle,
     l'installateur retirerait TLS ; une copie absente arrête le script
-    avant lui), la lignée certbot avec Let's Encrypt quand elle existe."""
+    avant lui), la lignée certbot avec Let's Encrypt quand elle existe.
+
+    En conteneurs, l'installateur reçoit TURN_TARGET=container et le compte
+    du conteneur : il écrit la configuration sans rien redémarrer, et sa
+    sortie, gardée dans "$D/coturn.out", dit `@@RECREATE 1` quand elle a
+    changé (`_recreate_lines`)."""
     answers = state_answers(state)
+    container = state.get("method") == "container"
     lines = [
         _decode_to(
             _installer_payload("coturn"), '"$D/install_coturn.sh"', gunzip=True
@@ -4577,7 +7018,26 @@ def _switch_lines(state, mode):
             f'[ -f {_LIVE}"/fullchain.pem" ] && [ -f {_LIVE}"/privkey.pem" ]'
             " && LE=1",
         ]
-    lines += ["(", "  umask 022"] + _export(_coturn_env(answers, mode), raw)
+    variables = _coturn_env(answers, mode)
+    if container:
+        variables["TURN_TARGET"] = "container"
+        variables["TURN_SERVICE_USER"] = _coturn_target(state)[2]
+        lines += ["{", "  ("] + [
+            "  " + line for line in ["  umask 022", *_export(variables, raw)]
+        ]
+        if letsencrypt:
+            lines.append('    if [ "$LE" = 1 ]; then')
+            lines += _lineage_exports(answers, "      ")
+            lines.append("    fi")
+        return lines + [
+            '    exec bash "$D/install_coturn.sh"',
+            "  )",
+            '  echo "$?" > "$D/rc.switch"',
+            '} | tee "$D/coturn.out"',
+            '[ "$(cat "$D/rc.switch" 2>/dev/null)" = 0 ] || fail switch',
+            *_recreate_lines(state),
+        ]
+    lines += ["(", "  umask 022"] + _export(variables, raw)
     if letsencrypt:
         lines.append('  if [ "$LE" = 1 ]; then')
         lines += _lineage_exports(answers, "    ")
@@ -4588,6 +7048,37 @@ def _switch_lines(state, mode):
         '[ "$?" = 0 ] || fail switch',
     ]
     return lines
+
+
+def _recreate_lines(state):
+    """Après l'installateur de `_switch_lines` en conteneurs : seulement
+    sur la ligne `@@RECREATE 1` de "$D/coturn.out", le conteneur de coturn
+    recréé par le moteur et l'outil de composition de l'état
+    (`_coturn_recreate_lines` : il relit sa configuration), puis sa barrière : en marche, l'empreinte en attente
+    devient COTURN_APPLIED ; sinon elle est retirée (la relance la
+    recalcule) et le script échoue (`switch-recreate`). Sans cette ligne,
+    rien ne touche au conteneur."""
+    block = state["container"]
+    pending, applied = _host(COTURN_APPLIED_PENDING), _host(COTURN_APPLIED)
+    name = cc.CONTAINERS["coturn"]
+    return [
+        *([f"RUID={int(block['uid'])}"] if block["rootless"] else []),
+        *_engine_shell_lines(block),
+        *_status_lines(),
+        "if grep -q '^@@RECREATE 1$' \"$D/coturn.out\"; then",
+        *_coturn_recreate_lines(
+            f"{{ rm -f {pending}; fail switch-recreate; }}", "  "
+        ),
+        f"  cwait {name}",
+        '  if [ "$S" = running ]; then',
+        f"    if [ -f {pending} ]; then mv -f {pending} {applied}"
+        " || fail switch-applied; fi",
+        "  else",
+        f"    rm -f {pending}",
+        "    fail switch-recreate",
+        "  fi",
+        "fi",
+    ]
 
 
 def _need_ntfy_text(state, key, exempt, ntfy_text):
@@ -4680,7 +7171,7 @@ def odoo_add_script(
     if _has_ntfy(state) and ntfy_text is not None:
         text = _exempt_text(ntfy_text, state, added)
         if text != ntfy_text:
-            lines += _ntfy_lines(ntfy_text, text)
+            lines += _ntfy_lines(ntfy_text, text, state)
     if kind == "secret":
         lines += _secret_insert_lines(value, "secret")
     else:
@@ -4728,7 +7219,7 @@ def odoo_remove_script(state, key, *, now=None, ntfy_text=None, root=""):
     if ntfy_text is not None and _has_ntfy(state):
         text = _exempt_text(ntfy_text, state, removed)
         if text != ntfy_text:
-            lines += _ntfy_lines(ntfy_text, text)
+            lines += _ntfy_lines(ntfy_text, text, state)
             # L'état qui suit ne nomme plus cet Odoo : un échec à l'écrire
             # ne remet pas l'adresse, la relance du retrait la retirerait.
             lines.append("NTFY=0")
@@ -4767,7 +7258,7 @@ def odoo_rollback_script(
         }
         written = _exempt_text(ntfy_text, state, after)
         if written != ntfy_text:
-            restore = _ntfy_put_lines('"$D/ntfy.old"')
+            restore = _ntfy_put_lines('"$D/ntfy.old"', state)
             lines += [
                 f'N="$R"{shlex.quote(NTFY_CONFIG)}',
                 _decode_to(_b64(ntfy_text), '"$D/ntfy.old"') + " || fail ntfy",
@@ -5291,6 +7782,8 @@ CHECK_KEYS = (
     "call_infra_check_ice_bad_url",
     "call_infra_check_ice_foreign",
     "call_infra_check_ice_none",
+    "call_infra_check_container_account",
+    "call_infra_check_engine_unreadable",
 )
 
 
@@ -5325,18 +7818,111 @@ _CHECK_NFT_SED = (
 )
 
 
+# Format d'`inspect` de la vérification : l'état du conteneur et le
+# `user:` sous lequel il tourne (l'uid:gid du fichier compose).
+_CHECK_INSPECT = "{{.State.Status}} {{.Config.User}}"
+
+
+def _check_container_lines():
+    """Lignes `sh` (lecture seule) de `check_remote_script` qui cherchent
+    les conteneurs aux noms fixes de cc.CONTAINERS : sous Docker en root
+    quand docker.service tourne déjà (une socket active lancerait le
+    démon), sous Podman en root quand son stockage existe, sous Podman
+    rootless quand le compte cc.ROOTLESS_ACCOUNT, sa session
+    (/run/user/<uid>) et son stockage existent ; rien n'est créé ni
+    réveillé, chaque appel passe par `timeout 20`.
+
+    Pour chaque conteneur trouvé : `@@CONTAINER_ACTIVE <service> <moteur>
+    <0|1> <état> <uid:gid>` (« - » pour un `user` illisible) ; le premier
+    trouvé par service pose `CS_<service>` (« active » pour « running »,
+    son état sinon) ; celui de coturn pose `CA`, le compte de l'hôte qui
+    porte son uid (`getent passwd`), sous lequel la base se lit. Un moteur
+    qui refuse de lister ses conteneurs (`ps`) imprime
+    `@@CONTAINER_LIST_FAILED <moteur> <0|1> <message>` et pose CLF à
+    « unknown » : ses conteneurs ne sont ni lus ni dits absents. Suppose
+    `R`."""
+    rootless = cc.rootless_prefix_sh(cc.ROOTLESS_ACCOUNT, "C_RU")
+    first = [
+        f'    {svc}) [ -n "$CS_{svc}" ] || CS_{svc}=$a ;;'
+        for svc in cc.CONTAINERS
+    ]
+    tries = [
+        f'  cact {svc} {name} "$@"' for svc, name in cc.CONTAINERS.items()
+    ]
+    return [
+        "CA=; CLF=; " + "; ".join(f"CS_{svc}=" for svc in cc.CONTAINERS),
+        "clist() {",
+        "  e=$1; r=$2; shift 2",
+        '  L=$(timeout 20 "$@" ps -a -q 2>&1) && return 0',
+        f"  M=$(printf '%s\\n' \"$L\" | awk {shlex.quote(cc.MESSAGE_AWK)})",
+        '  echo "@@CONTAINER_LIST_FAILED $e $r ${M:--}"; CLF=unknown',
+        "  return 1",
+        "}",
+        "cact() {",
+        "  s=$1; n=$2; e=$3; r=$4; shift 4",
+        f'  L=$(timeout 20 "$@" inspect -f {shlex.quote(_CHECK_INSPECT)}'
+        ' "$n" 2>/dev/null | head -n 1)',
+        '  st=${L%% *}; us=${L#"$st"}; us=${us# }',
+        "  case \"$st\" in ''|*[!a-z]*) return 0 ;; esac",
+        '  case "$us" in [1-9]*:[1-9]*) ;; *) us=- ;; esac',
+        '  case "$us" in *[!0-9:]*|*:*:*) us=- ;; esac',
+        '  echo "@@CONTAINER_ACTIVE $s $e $r $st $us"',
+        '  a=$st; [ "$st" = running ] && a=active',
+        '  case "$s" in',
+        *first,
+        "  esac",
+        '  if [ "$s" = coturn ] && [ -z "$CA" ] && [ "$us" != - ]; then',
+        '    CA=$(getent passwd "${us%%:*}" 2>/dev/null | head -n 1'
+        " | cut -d: -f1)",
+        "  fi",
+        "}",
+        "ctry() {",
+        '  clist "$@" || return 0',
+        *tries,
+        "}",
+        "if command -v docker >/dev/null 2>&1"
+        ' && [ "$(systemctl is-active docker.service 2>/dev/null)"'
+        " = active ]; then",
+        "  ctry docker 0 docker",
+        "fi",
+        "if command -v podman >/dev/null 2>&1"
+        f' && [ -d "$R"{shlex.quote(cc.PODMAN_ROOT_STORAGE)} ]; then',
+        "  ctry podman 0 podman",
+        "fi",
+        f"C_RP=$(getent passwd {cc.ROOTLESS_ACCOUNT} 2>/dev/null"
+        " | head -n 1)",
+        "C_RU=$(printf '%s\\n' \"$C_RP\" | cut -d: -f3)",
+        "C_RH=$(printf '%s\\n' \"$C_RP\" | cut -d: -f6)",
+        "case \"$C_RU\" in ''|*[!0-9]*) C_RU= ;; esac",
+        'if command -v podman >/dev/null 2>&1 && [ -n "$C_RU" ]'
+        ' && [ -d "$R/run/user/$C_RU" ] && [ -n "$C_RH" ]'
+        f' && [ -d "$R$C_RH/{cc.PODMAN_USER_STORAGE}" ]; then',
+        f"  ctry podman 1 {rootless} podman",
+        "fi",
+    ]
+
+
 def check_remote_script(root=""):
     """Script `sh` en lecture seule, lancé en root, qui imprime ce que la
     vérification lit sur l'hôte.
 
-    Lignes : `@@STATE <base64>` (l'état, s'il existe), `@@ACTIVE <service>
-    <état systemd>` (« absent » sans unité), `@@CHECK_KEY <hex>` (la clé
-    long terme du compte de contrôle, lue dans la base de coturn par
-    `sqlite3 -readonly` sous le compte du service : root n'ouvre aucun
-    fichier de ce dossier, qui appartient à ce compte), `@@TURN_SECRET
-    <realm> <valeur>` par ligne de `turn_secret` et `@@TURN_USER <realm>
-    <nom> <clé hexa>` par ligne de `turnusers_lt` (même lecture), `@@CERT <étiquette>
-    <base64>` par certificat de TLS_CERTS présent, `@@HOOK <exec|present>`
+    Lignes : `@@STATE <base64>` (l'état, s'il existe),
+    `@@CONTAINER_ACTIVE <service> <moteur> <0|1> <état> <uid:gid>` par
+    conteneur aux noms fixes trouvé (`_check_container_lines`),
+    `@@CONTAINER_LIST_FAILED <moteur> <0|1> <message>` par moteur qui
+    refuse de lister ses conteneurs,
+    `@@ACTIVE <service> <état>` : celui de l'unité systemd, sauf quand
+    elle n'est pas active et qu'un conteneur du service existe, dont
+    l'état (« running » lu « active ») est alors donné ; « absent » sans
+    unité ni conteneur, « unknown » quand un moteur n'a pas pu lister.
+    `@@CHECK_KEY <hex>` (la clé long terme du compte
+    de contrôle, lue dans la base de coturn par `sqlite3 -readonly` sous
+    le compte du service : root n'ouvre aucun fichier de ce dossier, qui
+    appartient à ce compte ; le compte du conteneur de coturn quand il
+    existe, sinon celui de l'unité), `@@TURN_SECRET <realm> <valeur>` par
+    ligne de `turn_secret` et `@@TURN_USER <realm> <nom> <clé hexa>` par
+    ligne de `turnusers_lt` (même lecture), `@@CERT <étiquette> <base64>`
+    par certificat de TLS_CERTS présent, `@@HOOK <exec|present>`
     quand le crochet de déploiement existe (exécutable ou non),
     `@@RENEWAL <active|held>` selon le fichier de renouvellement de la
     lignée (en place, ou mis de côté), `@@TIMER <unité> <état systemd>` par
@@ -5367,26 +7953,30 @@ def check_remote_script(root=""):
             "echo",
             f'S="$R"{shlex.quote(STATE_PATH)}',
             'if [ -f "$S" ]; then echo "@@STATE $(base64 -w0 < "$S")"; fi',
+            *_check_container_lines(),
             "CU=-",
             "for u in " + " ".join(COTURN_UNITS.values()) + "; do",
             '  if systemctl cat "$u" >/dev/null 2>&1; then CU=$u; break; fi',
             "done",
             'if [ "$CU" != - ]; then',
             '  A=$(systemctl is-active "$CU" 2>/dev/null)',
+            '  [ "$A" != active ] && [ -n "$CS_coturn" ] && A=$CS_coturn',
             '  echo "@@ACTIVE coturn ${A:-unknown}"',
             "else",
-            '  echo "@@ACTIVE coturn absent"',
+            '  echo "@@ACTIVE coturn ${CS_coturn:-${CLF:-absent}}"',
             "fi",
             f"if systemctl cat {NTFY_UNIT} >/dev/null 2>&1; then",
             f"  A=$(systemctl is-active {NTFY_UNIT} 2>/dev/null)",
+            '  [ "$A" != active ] && [ -n "$CS_ntfy" ] && A=$CS_ntfy',
             '  echo "@@ACTIVE ntfy ${A:-unknown}"',
             "else",
-            '  echo "@@ACTIVE ntfy absent"',
+            '  echo "@@ACTIVE ntfy ${CS_ntfy:-${CLF:-absent}}"',
             "fi",
             f'DB="$R"{shlex.quote(COTURN_DB)}',
-            'if [ "$CU" != - ] && [ -f "$DB" ]'
+            'if { [ -n "$CA" ] || [ "$CU" != - ]; } && [ -f "$DB" ]'
             " && command -v sqlite3 >/dev/null 2>&1; then",
-            '  U=$(systemctl show -p User --value "$CU" 2>/dev/null)',
+            '  if [ -n "$CA" ]; then U=$CA;'
+            ' else U=$(systemctl show -p User --value "$CU" 2>/dev/null); fi',
             *(
                 '  runuser -u "${U:-turnserver}" -- sqlite3 -readonly'
                 f' -init /dev/null "$DB" "{sql}" 2>/dev/null'
@@ -5449,7 +8039,10 @@ def parse_check_remote(output):
     `firewall_rules` [(ufw|nftables, Rule)], `certs` {étiquette de
     TLS_CERTS: PEM}, `hook` (« exec », « present » ou None), `renewal`
     (« active », « held » ou None), `timers` {minuteur de CERTBOT_TIMERS:
-    état}. Une valeur hors de ces formes est écartée.
+    état}, `containers` {service: [(moteur, rootless, état, uid ou
+    None)]}, dans l'ordre des lignes, `list_failed` {(moteur, rootless):
+    message} des moteurs qui ont refusé de lister. Une valeur hors de ces
+    formes est écartée.
 
     Une règle hors format ou sur le port de ssh est écartée, comme dans
     `rules_from_state`. Refusal `call_infra_probe_incomplete` sans `@@END`.
@@ -5457,7 +8050,7 @@ def parse_check_remote(output):
     state, active, key, rules, certs = None, {}, None, [], {}
     turn_secrets, turn_users = [], {}
     hook = renewal = None
-    timers = {}
+    timers, containers, list_failed = {}, {}, {}
     complete = False
     for name, value in marker_lines(output):
         if name == "STATE":
@@ -5502,6 +8095,21 @@ def parse_check_remote(output):
                 and _UNIT_STATE.match(parts[1])
             ):
                 timers[parts[0]] = parts[1]
+        elif name == "CONTAINER_ACTIVE":
+            found = _container_active(value)
+            if found:
+                containers.setdefault(found[0], []).append(found[1:])
+        elif name == "CONTAINER_LIST_FAILED":
+            parts = value.split()
+            if (
+                len(parts) >= 2
+                and parts[0] in cc.ENGINES
+                and parts[1] in ("0", "1")
+            ):
+                list_failed.setdefault(
+                    (parts[0], parts[1] == "1"),
+                    (" ".join(parts[2:]) or "-")[:200],
+                )
         elif name == "END":
             complete = True
     if not complete:
@@ -5517,7 +8125,30 @@ def parse_check_remote(output):
         "hook": hook,
         "renewal": renewal,
         "timers": timers,
+        "containers": containers,
+        "list_failed": list_failed,
     }
+
+
+_CONTAINER_STATUS = re.compile(r"^[a-z]+$")
+_CONTAINER_USER = re.compile(r"^([1-9][0-9]{0,9}):[1-9][0-9]{0,9}$")
+
+
+def _container_active(value):
+    """(service, moteur, rootless, état, uid ou None) d'une ligne
+    `@@CONTAINER_ACTIVE`, ou None hors de sa forme."""
+    parts = value.split()
+    if len(parts) != 5:
+        return None
+    svc, engine, flag, status, user = parts
+    if svc not in SERVICES or engine not in cc.ENGINES:
+        return None
+    if flag not in ("0", "1") or not _CONTAINER_STATUS.match(status):
+        return None
+    found = _CONTAINER_USER.match(user)
+    if not found and user != "-":
+        return None
+    return svc, engine, flag == "1", status, int(found[1]) if found else None
 
 
 class _NamedHTTPS(http.client.HTTPConnection):
@@ -6147,12 +8778,81 @@ def check_local(
     lines.append(
         _firewall_line(state, facts_remote.get("firewall_rules") or [])
     )
+    if state.get("method") == "container":
+        lines += _container_service_lines(state, records, facts_remote)
+        return lines
     active = facts_remote.get("active") or {}
     for svc in records:
         current = active.get(svc, "unknown")
         lines.append(
             CheckLine(
                 f"service-{svc}",
+                current == "active",
+                "call_infra_check_active",
+                {"state": current},
+            )
+        )
+    return lines
+
+
+def _container_service_lines(state, records, facts_remote):
+    """Lignes `service-<service>` d'un état en conteneurs : l'état du
+    conteneur que le bloc `container` désigne (même moteur, même mode
+    rootless), « missing » sans lui, et non celui d'une unité systemd
+    qu'un paquet adopté garderait sur l'hôte. Un conteneur qui tourne sous
+    un autre uid que celui de l'état, ou sans `user` uid:gid non root (uid
+    None, « - » dans le détail : défaut de l'image, nom, root) :
+    `call_infra_check_container_account` (la base de coturn, que la
+    vérification et les scripts d'Odoo lisent sous le compte de l'état, ne
+    serait pas la sienne). Sans conteneur lu, quand le moteur du bloc a
+    refusé de lister les siens : `call_infra_check_engine_unreadable` et
+    son message, et non « missing »."""
+    block = state.get("container")
+    block = block if isinstance(block, dict) else {}
+    found = facts_remote.get("containers") or {}
+    failed = (facts_remote.get("list_failed") or {}).get(
+        (block.get("engine"), block.get("rootless"))
+    )
+    lines = []
+    for svc, record in records.items():
+        match = next(
+            (
+                item
+                for item in found.get(svc, ())
+                if item[:2] == (block.get("engine"), block.get("rootless"))
+            ),
+            None,
+        )
+        name = f"service-{svc}"
+        if match is None and failed is not None:
+            lines.append(
+                CheckLine(
+                    name,
+                    False,
+                    "call_infra_check_engine_unreadable",
+                    {"detail": failed},
+                )
+            )
+            continue
+        if match is None:
+            current = "missing"
+        else:
+            current = "active" if match[2] == "running" else match[2]
+            expected = record.get("uid")
+            if match[3] is None or match[3] != expected:
+                found_uid = "-" if match[3] is None else match[3]
+                lines.append(
+                    CheckLine(
+                        name,
+                        False,
+                        "call_infra_check_container_account",
+                        {"found": found_uid, "expected": expected},
+                    )
+                )
+                continue
+        lines.append(
+            CheckLine(
+                name,
                 current == "active",
                 "call_infra_check_active",
                 {"state": current},
@@ -6353,10 +9053,15 @@ def _uninstall_records(state):
     """[(service, fiche)] des services consignés, chaque valeur vérifiée :
     unité connue, chemins sûrs, copie `<config>.bak-<tampon>`, fichiers TLS
     de ceux que l'outil pose, complément d'unité de coturn (COTURN_DROPIN
-    de son unité). Refusal `call_infra_state_invalid` sinon."""
+    de son unité). En conteneurs, l'unité est celle d'un paquet adopté
+    gardé sur l'hôte, ou None, et la fiche garde le compte du service, son
+    nom de conteneur et ses ids étant vérifiés par
+    `cc.container_block_problem`. Refusal `call_infra_state_invalid`
+    sinon."""
     services = state.get("services", {})
     if not isinstance(services, dict):
         raise Refusal("call_infra_state_invalid", service="services")
+    container = state.get("method") == "container"
     records = []
     for svc in SERVICES:
         if svc not in services:
@@ -6367,7 +9072,12 @@ def _uninstall_records(state):
             raise invalid
         config, backup = record.get("config"), record.get("backup")
         tls_files = record.get("tls_files") or []
-        if record.get("unit") not in _UNITS[svc] or not _safe_path(config):
+        unit = record.get("unit")
+        if container and unit is None:
+            pass
+        elif unit not in _UNITS[svc]:
+            raise invalid
+        if not _safe_path(config):
             raise invalid
         if backup is not None and not _is_backup_of(config, backup):
             raise invalid
@@ -6386,27 +9096,25 @@ def _uninstall_records(state):
         ):
             raise invalid
         dropin = record.get("dropin") if svc == "coturn" else None
-        if dropin is not None and dropin != COTURN_DROPIN.format(
-            unit=record["unit"]
+        if dropin is not None and (
+            unit is None or dropin != COTURN_DROPIN.format(unit=unit)
         ):
             raise invalid
-        records.append(
-            (
-                svc,
-                {
-                    "unit": record["unit"],
-                    "config": config,
-                    "installed_by_tool": bool(record.get("installed_by_tool")),
-                    "adopted": bool(record.get("adopted")),
-                    "backup": backup,
-                    "was_active": was_active,
-                    "was_enabled": was_enabled,
-                    "admin_added": record.get("admin_added") is True,
-                    "tls_files": sorted(tls_files),
-                    "dropin": dropin,
-                },
-            )
-        )
+        checked = {
+            "unit": unit,
+            "config": config,
+            "installed_by_tool": bool(record.get("installed_by_tool")),
+            "adopted": bool(record.get("adopted")),
+            "backup": backup,
+            "was_active": was_active,
+            "was_enabled": was_enabled,
+            "admin_added": record.get("admin_added") is True,
+            "tls_files": sorted(tls_files),
+            "dropin": dropin,
+        }
+        if container:
+            checked["account"] = record.get("account")
+        records.append((svc, checked))
     return records
 
 
@@ -6419,15 +9127,13 @@ _DPKG_INTERRUPTED = (
 )
 
 
-def _uninstall_helpers():
-    """Fonctions `sh` du script : famille du système (os-release, mêmes
-    listes qu'`os_family`), paquet présent et purge, remise en place de ce
-    qui a été mis de côté. Sur Debian, un paquet dans un état de
-    _DPKG_INTERRUPTED compte comme présent, et sa purge passe d'abord par
-    « dpkg --configure -a » ; « config-files » ne compte pas."""
+def _family_lines():
+    """Lignes `sh` : `FAMILY` (debian, arch ou vide, d'os-release, mêmes
+    listes qu'`os_family`) et `pkg_installed <paquet>`. Sur Debian, un
+    paquet dans un état de _DPKG_INTERRUPTED compte comme présent ;
+    « config-files » ne compte pas."""
     debian = "|".join(sorted(_DEBIAN_IDS))
     arch = "|".join(sorted(_ARCH_IDS))
-    held = " ".join(f"{name}:{path}" for name, path in _HELD)
     return [
         "FAMILY=",
         'if [ -r "$R/etc/os-release" ]; then',
@@ -6447,6 +9153,26 @@ def _uninstall_helpers():
         "    *) return 1 ;;",
         "  esac",
         "}",
+    ]
+
+
+def _uninstall_helpers():
+    """Fonctions `sh` du script : famille du système et paquet présent
+    (`_family_lines`), purge et remise en place (`_purge_helper_lines`)."""
+    return _family_lines() + _purge_helper_lines()
+
+
+def _purge_helper_lines():
+    """Fonctions `sh` `pkg_purge <paquet>` et `held_back <dossier>`, qui
+    remet à leur place les dossiers de _HELD mis à l'abri dans `dossier`
+    et appelle `failed` pour celui dont la place est reprise. Un dossier
+    parent que la purge a retiré (le postrm du .deb de ntfy retire
+    /etc/ntfy vide) revient en 0755 malgré l'umask 077 du script : le
+    compte de ntfy, sous paquet ou en conteneur, le traverse. Elles
+    demandent celles de `_family_lines`. La purge d'un paquet dans un état
+    de _DPKG_INTERRUPTED passe d'abord par « dpkg --configure -a »."""
+    held = " ".join(f"{name}:{path}" for name, path in _HELD)
+    return [
         "pkg_purge() {",
         '  case "$FAMILY" in',
         f'    debian) case "$(dpkg_status "$1")" in {_DPKG_INTERRUPTED})',
@@ -6465,7 +9191,8 @@ def _uninstall_helpers():
         '    [ -e "$1/$N" ] || continue',
         '    if [ -d "$P" ]; then rmdir "$P" 2>/dev/null; fi',
         '    if [ -e "$P" ]; then failed "hold-$N"; continue; fi',
-        '    mkdir -p "$(dirname "$P")" && mv "$1/$N" "$P"'
+        '    { [ -d "$(dirname "$P")" ]'
+        ' || install -d -m 0755 "$(dirname "$P")"; } && mv "$1/$N" "$P"'
         ' || failed "hold-$N"',
         "  done",
         '  rmdir "$1" 2>/dev/null',
@@ -6681,7 +9408,17 @@ def _service_uninstall_lines(svc, record, remove_data, stamp):
         lines += _stop_lines(svc, record["unit"])
         lines += dropin
         lines += _remove_managed_lines(svc, record["config"])
-    lines.append(f'if [ "$KEEP_{svc}" = 0 ]; then')
+    return lines + _service_data_lines(svc, record, remove_data)
+
+
+def _service_data_lines(svc, record, remove_data):
+    """Lignes `sh` des fichiers TLS et des données d'un service, quand il
+    n'est pas gardé (KEEP_<service>=0) : fichiers TLS retirés avec
+    `remove_data`, sinon gardés (`@@KEPT <chemin>`) ; la base de coturn
+    retirée ; la base des comptes de ntfy, que les lignes du service
+    retirent ou non, dite gardée quand elle reste, et les dossiers de ntfy
+    retirés s'ils sont vides."""
+    lines = [f'if [ "$KEEP_{svc}" = 0 ]; then']
     for path in record["tls_files"]:
         host = _host(path)
         if remove_data:
@@ -6706,6 +9443,503 @@ def _service_uninstall_lines(svc, record, remove_data, stamp):
             f"  rmdir {_host(os.path.dirname(NTFY_CONFIG))} 2>/dev/null",
         ]
     lines += ["  :", "fi"]
+    return lines
+
+
+# --- Désinstallation en conteneurs ------------------------------------------
+
+# Avis du menu quand un ntfy adopté reste désactivé (`@@NTFY_DOWNGRADE`) :
+# champs `unit`, `host` et `image`.
+NTFY_DOWNGRADE_NOTICE = "call_infra_uninstall_ntfy_disabled"
+# `loginctl enable-linger <compte>` pose ce fichier, que `disable-linger`
+# retire.
+_LINGER_FILE = "/var/lib/systemd/linger/{account}"
+
+
+def _checked_added(block, where):
+    """Champs de _CONTAINER_ADDED de `block` (bloc `container` ou
+    `container_added`), chaque valeur admise par `_recorded_item`, un champ
+    absent valant son défaut. Refusal `call_infra_state_invalid`
+    (`service` : `<where>.<champ>`) sinon : ces valeurs finissent dans un
+    script lancé en root."""
+    values = {}
+    for key, kind, default in _CONTAINER_ADDED:
+        value = block.get(key, copy.deepcopy(default))
+        if kind is list:
+            ok = isinstance(value, list) and all(
+                _recorded_item(key, item) for item in value
+            )
+        elif kind is bool:
+            ok = isinstance(value, bool)
+        else:
+            ok = value is None or _recorded_item(key, value)
+        if not ok:
+            raise Refusal("call_infra_state_invalid", service=f"{where}.{key}")
+        values[key] = value
+    return values
+
+
+def _added_engine_argv(added):
+    """Commande du moteur que consigne `container_added` (`cc.engine_argv`,
+    dont la règle vérifie moteur, mode, compte et uid rootless). Refusal
+    `call_infra_state_invalid` (`service` « container_added ») pour une
+    valeur hors de cette règle."""
+    engine = added.get("engine")
+    probe = {key: added.get(key) for key in ("engine", "rootless", "account")}
+    probe["uid"] = added.get("uid")
+    try:
+        # Un moteur qui n'est pas une chaîne (liste, dict) lève TypeError
+        # dès la recherche de son outil de composition.
+        probe["compose"] = list(cc.COMPOSE_PROVIDERS.get(engine, [()])[0])
+        return cc.engine_argv(probe)
+    except (ValueError, TypeError):
+        raise Refusal("call_infra_state_invalid", service="container_added")
+
+
+def _engine_additions(state):
+    """Ce que l'outil a ajouté à l'hôte pour les conteneurs : le bloc
+    `container` d'un état en conteneurs, réuni avec `container_added`, ce
+    qu'une période en conteneurs a laissé à un retour aux paquets. Dict :
+    `engine` (commande du moteur, du bloc `container`, sinon de
+    `container_added`) ; `images`, une liste de (nom du moteur, commande
+    du moteur, références tirées), une entrée par commande : les images de
+    `container_added` tirées sous un autre moteur ou un autre mode vivent
+    dans un autre stockage ; puis `packages`, `accounts` et `units` (listes
+    sans doublon, le bloc d'abord), `linger` (vrai si l'un l'a ajoutée) et
+    `uid`, celui du compte rootless ou None. None quand l'état ne consigne
+    ni l'un ni l'autre. Refusal `call_infra_state_invalid` pour une valeur
+    altérée ; le bloc `container` est déjà passé par
+    `cc.container_block_problem`."""
+    parts = []
+    if state.get("method") == "container":
+        block = state["container"]
+        parts.append(("container", block, cc.engine_argv(block)))
+    added = state.get("container_added")
+    if added is not None:
+        if not isinstance(added, dict):
+            raise Refusal(
+                "call_infra_state_invalid", service="container_added"
+            )
+        parts.append(("container_added", added, _added_engine_argv(added)))
+    if not parts:
+        return None
+    merged = {
+        "engine": parts[0][2],
+        "images": [],
+        "packages": [],
+        "accounts": [],
+        "units": [],
+        "linger": False,
+        "uid": None,
+    }
+    for where, block, argv in parts:
+        values = _checked_added(block, where)
+        group = next((g for g in merged["images"] if g[1] == argv), None)
+        if group is None:
+            group = (block["engine"], argv, [])
+            merged["images"].append(group)
+        group[2].extend(
+            v for v in values["images_pulled"] if v not in group[2]
+        )
+        for key, name in (
+            ("engine_packages_added", "packages"),
+            ("accounts_added", "accounts"),
+        ):
+            merged[name] += [v for v in values[key] if v not in merged[name]]
+        unit = values["restart_unit_enabled"]
+        if unit is not None and unit not in merged["units"]:
+            merged["units"].append(unit)
+        merged["linger"] = merged["linger"] or values["linger_added"]
+        if merged["uid"] is None and block.get("rootless") is True:
+            merged["uid"] = block["uid"]
+    return merged
+
+
+def _pulled_image_lines(additions):
+    """Lignes `sh` qui retirent les images tirées de `additions`
+    (`_engine_additions`), chaque groupe par son moteur (`_rmi_lines`) : le
+    premier par `eng`, déjà définie sur la commande `additions["engine"]`,
+    un autre par une fonction `eng_added` définie sur la sienne."""
+    lines = []
+    for index, (name, argv, refs) in enumerate(additions["images"]):
+        call = "eng"
+        if index:
+            call = "eng_added"
+            lines.append(f'eng_added() {{ {shlex.join(argv)} "$@"; }}')
+        lines += _rmi_lines(name, refs, call)
+    return lines
+
+
+def _version_older_lines():
+    """Fonction `sh` `nolder <trouvée> <épinglée>`, vraie quand la version
+    trouvée est antérieure, selon la règle de `cc.version_older` : seul le
+    préfixe numérique compte, une partie manquante vaut zéro, une version
+    illisible compte pour plus ancienne."""
+    program = (
+        "BEGIN {"
+        " if (!match(a, /^v?[0-9]+(\\.[0-9]+)*/)) exit 0;"
+        ' a = substr(a, RSTART, RLENGTH); sub(/^v/, "", a);'
+        ' n = split(a, x, "."); m = split(b, y, ".");'
+        " k = (n > m) ? n : m;"
+        " for (i = 1; i <= k; i++) {"
+        " p = (i <= n) ? x[i] + 0 : 0; q = (i <= m) ? y[i] + 0 : 0;"
+        " if (p < q) exit 0; if (p > q) exit 1 }"
+        " exit 1 }"
+    )
+    return [f'nolder() {{ awk -v a="$1" -v b="$2" {shlex.quote(program)}; }}']
+
+
+def _container_admin_lines(state):
+    """Retrait de NTFY_ADMIN_USER d'un ntfy adopté par la CLI de son
+    conteneur (`ntfy_cli`, sous l'uid:gid du service : les fichiers de la
+    base restent à lui), tant que le conteneur tourne, un état passager
+    attendu (`cwait`) ; un compte déjà parti ne fait rien. Un conteneur qui
+    ne tourne pas ne permet pas de le vérifier : `@@KEPT ntfy-admin
+    <NTFY_ADMIN_USER>` dit que ce compte de ntfy peut rester dans sa base
+    (un passage précédent a pu le retirer avant un `down` en échec), sauf
+    quand ni le conteneur ni le fichier compose ne restent, une relance
+    après un `down` réussi, qui a déjà fait ce retrait ou l'a dit."""
+    cli = ntfy_cli(state, None)
+    run = cli.prefix
+    if cli.sudo_user is not None:
+        run = f"runuser -u {shlex.quote(cli.sudo_user)} -- {run}"
+    cfg, user = shlex.quote(NTFY_CONFIG), shlex.quote(NTFY_ADMIN_USER)
+    found = shlex.quote(f"^user {NTFY_ADMIN_USER} ")
+    return [
+        f"cwait {cc.CONTAINERS['ntfy']}",
+        'if [ "$S" = running ]; then',
+        f"  if {run} user --config {cfg} list 2>&1 | grep -q {found}; then",
+        f"    if {run} user --config {cfg} del {user} >/dev/null 2>&1;"
+        f' then echo "@@REMOVED account {NTFY_ADMIN_USER}";',
+        "    else failed account-ntfy; fi",
+        "  fi",
+        f'elif [ "$S" != missing ] || [ -f {_host(cc.COMPOSE_FILE)} ]; then',
+        f'  echo "@@KEPT ntfy-admin {NTFY_ADMIN_USER}"',
+        "fi",
+    ]
+
+
+def _container_uninstall_lines(state, additions, records):
+    """Lignes `sh` d'un état en conteneurs, avant celles des services :
+    `eng` et `comp` du bloc `container` (`cc.engine_argv`,
+    `cc.compose_argv`), `cstatus` (qui dit « unknown » quand le moteur
+    refuse de lister) et `nolder` ; NTFY_ADMIN_USER retiré d'un
+    ntfy adopté qui l'a reçu de l'outil (`admin_added`), conteneur encore
+    en marche (`_container_admin_lines`) ; les conteneurs arrêtés et
+    retirés avec leurs volumes anonymes (`comp down -v` : chaque montage de
+    l'outil est un chemin de l'hôte, et l'image de coturn déclare un volume
+    que `down` seul garderait ; `_volume_rm_lines` d'abord, pour
+    podman-compose), puis le fichier compose ; sans lui, chaque
+    conteneur consigné retiré par son nom, et un état « unknown » est un
+    échec : aucun conteneur vu arrêté, CDOWN reste à 0 et rien ne change
+    de propriétaire (`_ntfy_handback_lines`) ; enfin les images que l'outil a
+    tirées (`_pulled_image_lines`). Un `down` qui échoue garde le fichier : la
+    relance le reprend."""
+    block = state["container"]
+    lines = [
+        "# conteneurs",
+        "cd / || failed workdir",
+        f'eng() {{ {shlex.join(cc.engine_argv(block))} "$@"; }}',
+        f'comp() {{ {shlex.join(cc.compose_argv(block))} "$@"; }}',
+        *_status_lines((block["engine"], block["rootless"])),
+        *_version_older_lines(),
+    ]
+    ntfy = dict(records).get("ntfy")
+    if ntfy is not None and ntfy["adopted"] and ntfy["admin_added"]:
+        lines += _container_admin_lines(state)
+    path = _host(cc.COMPOSE_FILE)
+    lines += [
+        "CDOWN=1",
+        f"if [ -f {path} ]; then",
+        *_volume_rm_lines("  "),
+        f"  if {_indented('comp down -v')}; then",
+        f"    if rm -f {path}; then"
+        f' echo "@@REMOVED compose {cc.COMPOSE_FILE}";',
+        "    else failed compose-file; fi",
+        "  else failed compose-down; CDOWN=0; fi",
+        "else",
+    ]
+    for svc, _record in records:
+        name = cc.CONTAINERS[svc]
+        lines += [
+            f"  cstatus {name}",
+            f'  if [ "$S" = unknown ]; then failed container-{svc}; CDOWN=0',
+            '  elif [ "$S" != missing ]; then',
+            f"    if eng rm -f -v {name} >/dev/null 2>&1; then"
+            f' echo "@@REMOVED container {name}";',
+            f"    else failed container-{svc}; CDOWN=0; fi",
+            "  fi",
+        ]
+    lines += ["  :", "fi"]
+    return lines + _pulled_image_lines(additions)
+
+
+def _container_restore_lines(svc, record):
+    """Lignes `sh` d'un service adopté en conteneurs : la configuration
+    d'origine remise par `mv`, ou `@@BACKUP_MISSING` et le service gardé
+    (KEEP_<service>=1, KEPT=1), comme `_restore_lines` ; puis l'unité du
+    paquet gardé, que la migration a laissée désactivée et arrêtée, rendue
+    à ce qu'elle était avant l'outil : activée quand `was_enabled` vaut
+    « enabled », démarrée quand `was_active` est vrai. Un ntfy de l'hôte
+    plus ancien que celui de l'image, ou de version illisible (`nolder`),
+    ne relirait pas la base des comptes que l'image a mise à jour : quand
+    elle avait à repartir, son unité reste désactivée et arrêtée, et
+    `@@NTFY_DOWNGRADE <unité> <version de l'hôte> <version de l'image>
+    <action>` le dit (NTFY_DOWNGRADE_NOTICE), `action` étant ce que
+    `systemctl` doit faire pour rendre l'unité à son état d'avant l'outil
+    (« enable --now », « enable » ou « start »). Les données de ntfy reviennent d'abord à son
+    paquet (`_ntfy_handback_lines`)."""
+    config, backup, unit = record["config"], record["backup"], record["unit"]
+    lines = []
+    if backup:
+        lines += [
+            f"if [ -f {_host(backup)} ]; then",
+            f"  if mv -f {_host(backup)} {_host(config)}; then"
+            f' echo "@@RESTORED {config} {backup}";',
+            f"  else failed restore-{svc}; fi",
+            f"elif {_is_managed_test(config)}; then",
+        ]
+    else:
+        lines.append(f"if {_is_managed_test(config)}; then")
+    lines += [
+        f'  echo "@@BACKUP_MISSING {svc} {backup or "-"}";'
+        f" KEEP_{svc}=1; KEPT=1",
+        "fi",
+    ]
+    handback = ["  " + line for line in _ntfy_handback_lines(svc, record)]
+    if unit is None:
+        if handback:
+            lines += [f'if [ "$KEEP_{svc}" = 0 ]; then', *handback, "fi"]
+        return lines
+    quoted = shlex.quote(unit)
+    start = []
+    if record["was_enabled"] == "enabled":
+        start.append(
+            f"systemctl enable {quoted} >/dev/null 2>&1"
+            f" || failed enable-{svc}"
+        )
+    if record["was_active"] is True:
+        start.append(
+            f"systemctl start {quoted} >/dev/null 2>&1"
+            f' || echo "@@RESTART_FAILED {svc}"'
+        )
+    body = ["  " + line for line in start]
+    if svc == "ntfy" and start:
+        image = cc.IMAGE_VERSIONS["ntfy"]
+        action = {
+            (True, True): "enable --now",
+            (True, False): "enable",
+            (False, True): "start",
+        }[(record["was_enabled"] == "enabled", record["was_active"] is True)]
+        body = [
+            "  NV=$(timeout 20 ntfy --version 2>/dev/null"
+            f" | sed -n {shlex.quote(cc._NTFY_VERSION_SED)} | head -n 1)",
+            f'  if nolder "$NV" {image}; then',
+            f'    echo "@@NTFY_DOWNGRADE {unit} ${{NV:-unknown}} {image}'
+            f' {action}"',
+            "  else",
+            *["    " + line for line in start],
+            "  fi",
+        ]
+    if handback or body:
+        lines += [f'if [ "$KEEP_{svc}" = 0 ]; then', *handback, *body, "fi"]
+    return lines
+
+
+def _ntfy_handback_lines(svc, record):
+    """Lignes `sh` qui rendent à `ntfy:ntfy` la base des comptes et le cache
+    d'un ntfy dont le paquet reste sur l'hôte (fiche que l'outil n'a pas
+    posée) quand son conteneur tournait sous un autre compte, le compte
+    rootless : l'installation en conteneurs les lui a donnés, et l'unité du
+    paquet, qui tourne sous `ntfy`, ne les ouvrirait plus (`reown`). Des
+    conteneurs que le script n'a pas pu retirer (CDOWN=0) y écriraient
+    encore : rien ne change alors, l'étape échoue. [] sinon."""
+    if (
+        svc != "ntfy"
+        or record["installed_by_tool"]
+        or record.get("account") in (None, cc.NTFY_ACCOUNT)
+    ):
+        return []
+    lines = ['if [ "$CDOWN" = 1 ]; then']
+    lines += [
+        f"  reown ntfy:ntfy {_host(path)} || failed chown-ntfy"
+        for path in (NTFY_DATA_DIR, NTFY_CACHE_DIR)
+    ]
+    return lines + ["else failed chown-ntfy; fi"]
+
+
+def _container_service_uninstall_lines(svc, record, remove_data):
+    """Lignes `sh` d'un service en conteneurs, son conteneur déjà retiré.
+    Posé par l'outil (aucun paquet à purger : la migration vers les
+    conteneurs l'a fait) : sa configuration retirée, l'originale remise
+    quand l'outil l'avait aussi adoptée, le cache de ntfy retiré, et sa
+    base des comptes avec `remove_data`, comme par paquets. Adopté :
+    `_container_restore_lines`. Paquet déjà là sans configuration : son
+    unité arrêtée, la configuration de l'outil retirée, les données de
+    ntfy rendues à son paquet (`_ntfy_handback_lines`). Puis
+    `_service_data_lines`."""
+    lines = [f"# {svc}", f"KEEP_{svc}=0"]
+    if record["installed_by_tool"]:
+        lines += _remove_managed_lines(svc, record["config"])
+        if record["adopted"] and record["backup"]:
+            lines += _put_back_lines(svc, record)
+        if svc == "ntfy":
+            gone = [(NTFY_CACHE_DIR, "cache-ntfy")]
+            if remove_data:
+                gone.append((NTFY_DATA_DIR, "data-ntfy"))
+            for path, step in gone:
+                lines.append(
+                    f"if [ -e {_host(path)} ]; then rm -rf {_host(path)}"
+                    f' && echo "@@REMOVED data {path}" || failed {step}; fi'
+                )
+    elif record["adopted"]:
+        lines += _container_restore_lines(svc, record)
+    else:
+        if record["unit"] is not None:
+            lines += _stop_lines(svc, record["unit"])
+        lines += _remove_managed_lines(svc, record["config"])
+        lines += _ntfy_handback_lines(svc, record)
+    return lines + _service_data_lines(svc, record, remove_data)
+
+
+def _account_data_goes(state, records, account, remove_data):
+    """Les données que possède `account`, un compte que l'outil a créé,
+    partent-elles avec cette désinstallation ? En conteneurs, ce sont
+    celles des services qu'il fait tourner ; par paquets, le compte `ntfy`
+    est celui du paquet de ntfy. La base de coturn part toujours, ses
+    fichiers TLS (de groupe ce compte) avec `remove_data` ; la base des
+    comptes de ntfy avec `remove_data`, et seulement si l'outil a posé
+    ntfy. Celle d'un ntfy dont le paquet reste revient à `ntfy`
+    (`_ntfy_handback_lines`) et ne retient pas le compte de son
+    conteneur ; ses fichiers TLS, comme ceux de coturn, si."""
+    container = state.get("method") == "container"
+    for svc, record in records:
+        if container:
+            owner = record.get("account")
+        else:
+            owner = cc.NTFY_ACCOUNT if svc == "ntfy" else None
+        if owner != account:
+            continue
+        if svc == "coturn":
+            goes = remove_data or not record["tls_files"]
+        elif container and _ntfy_handback_lines(svc, record):
+            goes = remove_data or not record["tls_files"]
+        else:
+            goes = remove_data and record["installed_by_tool"]
+        if not goes:
+            return False
+    return True
+
+
+def accounts_kept(state, remove_data):
+    """Comptes que l'outil a ajoutés pour les conteneurs et qu'une
+    désinstallation de `state` garde, même avec `remove_engine` : ceux
+    dont les données restent (`_account_data_goes`). Refusal
+    `call_infra_state_invalid` pour un état qu'on ne peut pas suivre."""
+    additions = _engine_additions(state)
+    if additions is None:
+        return []
+    records = _uninstall_records(state)
+    return [
+        name
+        for name in additions["accounts"]
+        if not _account_data_goes(state, records, name, remove_data)
+    ]
+
+
+def _engine_removal_lines(
+    state, additions, records, remove_data, remove_engine
+):
+    """Lignes `sh` de ce que l'installation en conteneurs a ajouté pour le
+    moteur, après les services. Par paquets (`container_added` seul), les
+    images tirées partent d'abord (`_pulled_image_lines`), par le moteur
+    consigné.
+
+    Sans `remove_engine` : `@@KEPT engine <paquets>` pour les paquets du
+    moteur posés par l'outil. Avec, et seulement quand aucune étape n'a
+    échoué ni aucun service n'est gardé : l'unité de redémarrage que
+    l'outil a activée, désactivée (`@@REMOVED enable <unité>`, celle du
+    compte rootless par sa session quand elle existe) ; la session
+    permanente du compte rootless retirée (`@@REMOVED linger <compte>`) ;
+    chaque compte que l'outil a créé retiré (`@@REMOVED account <nom>`)
+    quand les données qu'il possède partent aussi (`_account_data_goes`),
+    sinon gardé (`@@KEPT account <nom>`) ; le compte rootless avec son
+    dossier personnel, où vit le stockage de Podman (`userdel -r`), une fois
+    sa session fermée et ses processus finis, attendus dix secondes au
+    plus ; un `userdel` refusé garde le compte sans faire échouer la
+    désinstallation ; enfin les paquets du moteur que l'outil a posés,
+    purgés (`@@REMOVED package <nom>`)."""
+    lines = ["# ajouts pour les conteneurs"]
+    if state.get("method") != "container":
+        lines += [
+            "cd / || failed workdir",
+            f'eng() {{ {shlex.join(additions["engine"])} "$@"; }}',
+            *_pulled_image_lines(additions),
+        ]
+    packages = additions["packages"]
+    if not remove_engine:
+        if packages:
+            lines.append(f'echo "@@KEPT engine {" ".join(packages)}"')
+        return lines
+    rootless, uid = cc.ROOTLESS_ACCOUNT, additions["uid"]
+    body = []
+    for unit in additions["units"]:
+        if unit != "user":
+            body.append(
+                f"if systemctl disable {unit} >/dev/null 2>&1; then"
+                f' echo "@@REMOVED enable {unit}"; else failed restart-unit; fi'
+            )
+        elif uid is not None:
+            prefix = shlex.join(cc.rootless_prefix(rootless, uid))
+            body += [
+                f'if [ -d "$R/run/user/{uid}" ]; then',
+                f"  {prefix} systemctl --user disable podman-restart.service"
+                " >/dev/null 2>&1"
+                ' && echo "@@REMOVED enable user podman-restart.service"',
+                "fi",
+            ]
+    if additions["linger"]:
+        linger = _host(_LINGER_FILE.format(account=rootless))
+        body.append(
+            f"if [ -e {linger} ]; then loginctl disable-linger {rootless}"
+            f' && echo "@@REMOVED linger {rootless}" || failed linger; fi'
+        )
+    for name in additions["accounts"]:
+        found = f"getent passwd {name} >/dev/null 2>&1"
+        if not _account_data_goes(state, records, name, remove_data):
+            body.append(f'if {found}; then echo "@@KEPT account {name}"; fi')
+            continue
+        body.append(f"if {found}; then")
+        remove = f"userdel {name}"
+        if name == rootless:
+            remove = f"userdel -r {name}"
+            body += [
+                f"  loginctl terminate-user {name} >/dev/null 2>&1",
+                "  N=0",
+                f'  while [ "$N" -lt 10 ] && pgrep -u {name} >/dev/null 2>&1;'
+                " do",
+                "    sleep 1; N=$((N + 1))",
+                "  done",
+            ]
+        body += [
+            f'  if {remove} >/dev/null 2>&1; then echo "@@REMOVED account {name}";',
+            f'  else echo "@@KEPT account {name}"; fi',
+            "fi",
+        ]
+    for package in packages:
+        body += [
+            f"if pkg_installed {package}; then",
+            f"  if pkg_purge {package}; then"
+            f' echo "@@REMOVED package {package}";',
+            f"  else failed package-{package}; fi",
+            "fi",
+        ]
+    lines += [
+        'if [ "$OK" = 1 ] && [ "$KEPT" = 0 ]; then',
+        *["  " + line for line in body],
+        "  :",
+        "fi",
+    ]
     return lines
 
 
@@ -7228,7 +10462,7 @@ def _production_uninstall_lines(prod, remove_data):
     return lines
 
 
-def uninstall_script(state, remove_data, stamp, root=""):
+def uninstall_script(state, remove_data, stamp, root="", remove_engine=False):
     """Script `sh` de désinstallation, lancé en root sur l'hôte.
 
     Sans état (`state` None) : `@@PENDING <nom>` pour chaque fiche d'une
@@ -7244,7 +10478,8 @@ def uninstall_script(state, remove_data, stamp, root=""):
     nginx et ligne include, dossier du défi ACME, lignée gardée ou retirée,
     identifiants DNS, paquets posés par l'outil) ;
     puis, SEULEMENT si aucune étape n'a échoué, `/etc/erplibre-call` est
-    retiré, sauf `tls/` (gardé sans `remove_data`) et les fiches des
+    retiré, sauf `tls/` (gardé sans `remove_data`, comme les copies des
+    migrations, MIGRATION_BACKUP_DIR, `@@KEPT backup <dossier>`) et les fiches des
     services que l'état ne consigne pas (`@@PENDING_LEFT <service>`), l'état
     en dernier (`@@REMOVED state`). Chaque retrait imprime `@@REMOVED
     <quoi> <chemin ou nom>`, chaque chose gardée `@@KEPT <chemin>`, une
@@ -7264,6 +10499,18 @@ def uninstall_script(state, remove_data, stamp, root=""):
     mise de côté (`@@HELD <fichier>`). Refusal `call_infra_state_version`
     ou `call_infra_state_invalid` pour un état qu'on ne peut pas suivre.
     `root` préfixe chaque chemin de l'hôte (tests).
+
+    En conteneurs, le bloc `container` passe d'abord par
+    `cc.container_block_problem` (`call_infra_state_invalid`, `service` :
+    le champ refusé) ; les conteneurs, le fichier compose et les images
+    partent avant les services (`_container_uninstall_lines`), chaque
+    service suit `_container_service_uninstall_lines`, aux mêmes règles de
+    données. Ce que l'installation en conteneurs a ajouté pour le moteur
+    (bloc `container`, et `container_added` d'un retour aux paquets) suit
+    la production (`_engine_removal_lines`) : paquets du moteur, unité de
+    redémarrage, session permanente et comptes ne partent qu'avec
+    `remove_engine`. Un état par paquets sans `container_added` donne le
+    même script, quel que soit `remove_engine`.
     """
     if not _STAMP.match(stamp or ""):
         raise ValueError(f"stamp: {stamp!r}")
@@ -7285,13 +10532,16 @@ def uninstall_script(state, remove_data, stamp, root=""):
                 "",
             ]
         )
-    if state.get("version") != STATE_VERSION:
-        raise Refusal(
-            "call_infra_state_version",
-            found=state.get("version"),
-            expected=STATE_VERSION,
-        )
+    refusal = _state_refusal(state)
+    if refusal is not None:
+        raise refusal
+    container = state.get("method") == "container"
+    if container:
+        problem = cc.container_block_problem(state)
+        if problem:
+            raise Refusal("call_infra_state_invalid", service=problem)
     records = _uninstall_records(state)
+    additions = _engine_additions(state)
     prod = _production_records(state)
     record = state.get("firewall")
     kind = record.get("kind") if isinstance(record, dict) else None
@@ -7311,6 +10561,7 @@ def uninstall_script(state, remove_data, stamp, root=""):
         "trap 'rm -rf \"$D\"' EXIT",
         "trap 'exit 129' HUP INT TERM",
         *_uninstall_helpers(),
+        *_reown_lines(),
         f'for H in "$R"{shlex.quote(HOLD_PREFIX)}*; do',
         '  if [ -d "$H" ]; then held_back "$H"; fi',
         "done",
@@ -7326,9 +10577,22 @@ def uninstall_script(state, remove_data, stamp, root=""):
         ]
     if prod["hook"] or prod["certbot"]:
         lines += _hook_lines()
-    for svc, svc_record in records:
-        lines += _service_uninstall_lines(svc, svc_record, remove_data, stamp)
+    if container:
+        lines += _container_uninstall_lines(state, additions, records)
+        for svc, svc_record in records:
+            lines += _container_service_uninstall_lines(
+                svc, svc_record, remove_data
+            )
+    else:
+        for svc, svc_record in records:
+            lines += _service_uninstall_lines(
+                svc, svc_record, remove_data, stamp
+            )
     lines += _production_uninstall_lines(prod, remove_data)
+    if additions is not None:
+        lines += _engine_removal_lines(
+            state, additions, records, remove_data, remove_engine
+        )
     recorded = [svc for svc, _ in records]
     recorded += [name for name in ("nginx", "certbot") if prod[name]]
     others = [name for name in PENDING_NAMES if name not in recorded]
@@ -7352,15 +10616,24 @@ def uninstall_script(state, remove_data, stamp, root=""):
         "    esac",
         "  done",
     ]
+    # Les copies des migrations portent la base de coturn (secrets d'Odoo)
+    # et celle des comptes de ntfy : elles partent avec les données, ou la
+    # fin le dit.
+    backups = _host(MIGRATION_BACKUP_DIR)
     if remove_data:
-        lines.append(
+        lines += [
             f"  if [ -e {tls} ]; then rm -rf {tls}"
-            f' && echo "@@REMOVED tls {COTURN_TLS_DIR}" || failed tls; fi'
-        )
+            f' && echo "@@REMOVED tls {COTURN_TLS_DIR}" || failed tls; fi',
+            f"  if [ -e {backups} ]; then rm -rf {backups}"
+            f' && echo "@@REMOVED data {MIGRATION_BACKUP_DIR}"'
+            " || failed backups; fi",
+        ]
     else:
-        lines.append(
-            f'  if [ -e {tls} ]; then echo "@@KEPT {COTURN_TLS_DIR}"; fi'
-        )
+        lines += [
+            f'  if [ -e {tls} ]; then echo "@@KEPT {COTURN_TLS_DIR}"; fi',
+            f"  if [ -e {backups} ]; then"
+            f' echo "@@KEPT backup {MIGRATION_BACKUP_DIR}"; fi',
+        ]
     lines += [
         '  if [ "$OK" = 1 ]; then',
         '    rm -f "$STATE" && echo "@@REMOVED state" || failed state',

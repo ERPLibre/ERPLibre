@@ -25,6 +25,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import sqlite3
 import ssl
 import stat
@@ -35,6 +36,7 @@ import threading
 import unittest
 
 from script.todo import call_infra as ci
+from script.todo import call_infra_container as cc
 from script.todo import ntfy_mobile as nm
 from script.todo import odoo_link as ol
 from script.todo import turn_client as tc
@@ -272,6 +274,39 @@ class TestParseProbe(unittest.TestCase):
         self.assertEqual(facts.ntfy["pending"], pending)
         self.assertEqual(facts.state, state)
 
+    def test_engine_facts(self):
+        text = DEBIAN_PROBE.replace(
+            "@@END\n",
+            "@@ENGINE docker 26.1.5\n"
+            "@@ENGINE podman 5.4.2\n"
+            "@@COMPOSE docker docker compose\n"
+            "@@COMPOSE podman podman-compose\n"
+            "@@UNPRIV_PORT 1024\n"
+            "@@ACCOUNT turnserver 998 998\n"
+            "@@ACCOUNT ntfy 997 997\n"
+            "@@SQLITE 1\n"
+            "@@END\n",
+        )
+        engines = ci.parse_probe(text).engines
+        self.assertIsInstance(engines, ci.cc.EngineFacts)
+        self.assertEqual(
+            engines.engines, {"docker": "26.1.5", "podman": "5.4.2"}
+        )
+        self.assertEqual(
+            engines.compose,
+            {"docker": ("docker", "compose"), "podman": ("podman-compose",)},
+        )
+        self.assertEqual(engines.unpriv_port_start, 1024)
+        self.assertEqual(
+            engines.accounts, {"turnserver": (998, 998), "ntfy": (997, 997)}
+        )
+        self.assertTrue(engines.sqlite3)
+
+    def test_no_engine_section_leaves_engines_unknown(self):
+        # Une sortie sans aucune ligne de moteur (sonde d'un outil plus
+        # ancien) ne passe pas pour un hôte sans moteur.
+        self.assertIsNone(ci.parse_probe(DEBIAN_PROBE).engines)
+
     def test_truncated_output_is_refused(self):
         with self.assertRaises(ci.Refusal) as caught:
             ci.parse_probe(DEBIAN_PROBE.replace("@@END\n", ""))
@@ -320,6 +355,38 @@ COTURN_UNIT = (
 )
 
 
+def engine_probe_stubs(stubs):
+    """Bouchons de chaque commande de la section des moteurs : rien de réel
+    n'est joignable même quand l'hôte des tests porte un vrai `docker`.
+    Chacun note son argv dans `$ENGINE_LOG` ; `timeout` lance le reste."""
+    note = '#!/bin/sh\nprintf "%s\\n" "${0##*/} $*" >> "$ENGINE_LOG"\n'
+    scripts = {
+        "docker": note + '[ "$1" = --version ] && echo "Docker version'
+        ' 26.1.5, build x"\n[ "$1 $2" = "compose version" ]\n',
+        "podman": note + '[ "$1" = --version ] && echo "podman version'
+        ' 5.4.2"\n',
+        "timeout": note + 'shift\nexec "$@"\n',
+        "getent": note + "exit 2\n",
+        "sqlite3": note,
+        "ntfy": note + "exit 1\n",
+        "newuidmap": note,
+    }
+    for name in (
+        "podman-compose",
+        "docker-compose",
+        "runuser",
+        "loginctl",
+        "useradd",
+        "usermod",
+        "userdel",
+        "apt-get",
+        "pacman",
+    ):
+        scripts[name] = note + "exit 99\n"
+    for name, text in scripts.items():
+        write(os.path.join(stubs, name), text)
+
+
 class TestProbeScript(unittest.TestCase):
     """La sonde jouée pour de vrai, racine et commandes en bouchons."""
 
@@ -327,6 +394,7 @@ class TestProbeScript(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = os.path.join(tmp, "root")
             stubs = os.path.join(tmp, "stubs")
+            log = os.path.join(tmp, "engine.log")
             write(
                 os.path.join(root, "etc/os-release"),
                 'ID=debian\nVERSION_ID="13"\nNAME="Debian"\n',
@@ -377,8 +445,12 @@ class TestProbeScript(unittest.TestCase):
             )
             for name in ("nft", "iptables"):
                 write(os.path.join(stubs, name), "#!/bin/sh\nexit 1\n")
+            engine_probe_stubs(stubs)
             env = dict(
-                os.environ, PATH=stubs + ":" + os.environ["PATH"], **FRENCH
+                os.environ,
+                PATH=stubs + ":" + os.environ["PATH"],
+                ENGINE_LOG=log,
+                **FRENCH,
             )
             done = subprocess.run(
                 ["sh", "-c", ci.probe_script(root=root)],
@@ -387,7 +459,32 @@ class TestProbeScript(unittest.TestCase):
                 env=env,
                 timeout=30,
             )
+            calls = []
+            if os.path.exists(log):
+                with open(log) as handle:
+                    calls = handle.read().splitlines()
+            self.engine_calls = calls
             return done
+
+    def test_probe_reads_the_engines_without_touching_them(self):
+        done = self.run_probe()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(done.stdout.rstrip().endswith("@@END"))
+        engines = ci.parse_probe(done.stdout).engines
+        self.assertEqual(
+            engines.engines, {"docker": "26.1.5", "podman": "5.4.2"}
+        )
+        self.assertEqual(
+            engines.compose,
+            {"docker": ("docker", "compose"), "podman": ("podman-compose",)},
+        )
+        self.assertEqual(engines.unpriv_port_start, 1024)
+        self.assertTrue(engines.sqlite3)
+        self.assertTrue(self.engine_calls)
+        for call in self.engine_calls:
+            words = call.split()
+            for forbidden in ("pull", "run", "rm", "rmi", "up", "exec"):
+                self.assertNotIn(forbidden, words[1:], call)
 
     def test_probe_reads_the_host(self):
         state = {"version": 1, "services": {}}
@@ -964,6 +1061,89 @@ class TestCoturnConfig(unittest.TestCase):
                         "use-auth-secret" in lines, mode == "secret"
                     )
                     self.assertEqual("lt-cred-mech" in lines, mode != "secret")
+
+    def production_env(self, ans, auth="fixed"):
+        lo, hi = ci.relay_range(ans)
+        return (
+            "TURN_REALM=%s\nTURN_PORT=%d\nTURN_TLS_PORT=%d\nTURN_MIN_PORT=%d\n"
+            "TURN_MAX_PORT=%d\nTURN_CERT_FILE=/x.crt\nTURN_KEY_FILE=/x.key\n"
+            "TURN_EXTERNAL_IP=%s\nTURN_ALLOW_PRIVATE=\nTURN_AUTH=%s\n"
+            % (
+                ans.public_name,
+                ans.turn_port,
+                ans.turns_port,
+                lo,
+                hi,
+                ans.external_ip or "",
+                auth,
+            )
+        ) + installer_ranges_block()
+
+    def test_container_parity_with_the_installer(self):
+        """La saveur conteneur est ce qu'écrit l'installateur sous
+        TURN_TARGET=container, en développement, en développement avec
+        TLS et en production, dans les deux modes."""
+        cases = (
+            ("dev", answers(), lambda a, auth: self.env(a, False, auth)),
+            ("dev-tls", supplied(), lambda a, auth: self.env(a, True, auth)),
+            (
+                "production",
+                production(external_ip="203.0.113.7"),
+                self.production_env,
+            ),
+        )
+        for label, ans, env in cases:
+            for mode, auth in (
+                (None, "fixed"),
+                ("fixed", "fixed"),
+                ("secret", "secret"),
+            ):
+                with self.subTest(case=label, mode=mode):
+                    self.assertEqual(
+                        ci.coturn_config(ans, mode, "container"),
+                        self.installer_config(
+                            env(ans, auth) + "TURN_TARGET=container\n"
+                        ),
+                    )
+
+    def test_container_flavour_lines(self):
+        """coturn 4.18 ne connaît plus no-dtls ni
+        no-stun-backward-compatibility, et journalise sur la sortie
+        standard que lit le moteur ; le reste est la saveur paquets."""
+        for ans in (answers(), supplied(), production()):
+            with self.subTest(tls=ans.tls, mode=ans.mode):
+                packages = ci.coturn_config(ans, "secret").splitlines()
+                container = ci.coturn_config(
+                    ans, "secret", "container"
+                ).splitlines()
+                self.assertIn("log-file=stdout", container)
+                self.assertIn("syslog", packages)
+                for gone in (
+                    "syslog",
+                    "no-dtls",
+                    "no-stun-backward-compatibility",
+                ):
+                    self.assertNotIn(gone, container)
+                self.assertEqual(
+                    [
+                        line
+                        for line in packages
+                        if line
+                        not in ("no-dtls", "no-stun-backward-compatibility")
+                    ],
+                    [
+                        "syslog" if line == "log-file=stdout" else line
+                        for line in container
+                    ],
+                )
+        self.assertEqual(
+            ci.coturn_config(answers(), None, "packages"),
+            ci.coturn_config(answers()),
+        )
+
+    def test_unknown_flavour_refused(self):
+        with self.assertRaises(ValueError):
+            ci.coturn_config(answers(), None, "conteneur")
 
 
 class TestNtfyConfig(unittest.TestCase):
@@ -1976,6 +2156,11 @@ class TestFirewallRun(unittest.TestCase):
             "  *) exit 1 ;;\n"
             "esac\n",
         )
+        # La sonde complète, que certains tests jouent, ne joint ni moteur,
+        # ni certbot, ni base des paquets de l'hôte des tests.
+        engine_probe_stubs(self.stubs)
+        for name in ("certbot", "dpkg-query"):
+            write(os.path.join(self.stubs, name), "#!/bin/sh\nexit 1\n")
 
     def run_script(self, script, ruleset="", handles="", added="", **env):
         files = {}
@@ -1991,6 +2176,7 @@ class TestFirewallRun(unittest.TestCase):
             PATH=self.stubs + ":" + os.environ["PATH"],
             LOG=self.log,
             TMPDIR=self.tmp.name,
+            ENGINE_LOG=os.path.join(self.tmp.name, "engine.log"),
             **files,
             **env,
         )
@@ -2852,6 +3038,7 @@ class TestCheckRemoteRun(unittest.TestCase):
                 "esac\n" % (IN_C, added),
             )
             write(os.path.join(stubs, "nft"), "#!/bin/sh\nexit 1\n")
+            shadow_engines(stubs)
             before = snapshot(root)
             done = subprocess.run(
                 ["sh", "-c", ci.check_remote_script(root=root)],
@@ -2908,6 +3095,7 @@ class TestCheckRemoteRun(unittest.TestCase):
             )
             for name in ("ufw", "systemctl"):
                 write(os.path.join(stubs, name), "#!/bin/sh\nexit 1\n")
+            shadow_engines(stubs)
             done = subprocess.run(
                 ["sh", "-c", ci.check_remote_script(root=tmp)],
                 capture_output=True,
@@ -3005,6 +3193,14 @@ class TestHttpsGet(unittest.TestCase):
         facts = ci.parse_check_remote(remote_output(state, {"ntfy": "active"}))
         line = by_name(ci.check_local(facts, "127.0.0.1", None))["ntfy-health"]
         self.assertIs(line.ok, True, line)
+
+
+def shadow_engines(stubs):
+    """Doublures qui passent devant tout vrai moteur du PATH (le vrai
+    `docker` peut exister sur la machine des tests) : elles échouent sans
+    rien faire."""
+    for name in STUB_ODOO_ENGINES:
+        write(os.path.join(stubs, name), "#!/bin/sh\nexit 97\n")
 
 
 def snapshot(root):
@@ -3132,6 +3328,10 @@ class UninstallSandbox(unittest.TestCase):
             ("certbot", STUB_CERTBOT),
         ):
             write(os.path.join(self.stubs, name), text)
+        # Aucun moteur ni ntfy de la machine des tests n'est joignable : un
+        # test qui en veut un pose sa propre doublure.
+        shadow_engines(self.stubs)
+        write(os.path.join(self.stubs, "ntfy"), "#!/bin/sh\nexit 97\n")
 
     def path(self, host_path):
         return self.root + host_path
@@ -4812,7 +5012,13 @@ class TestProductionProbe(unittest.TestCase):
         write(os.path.join(stubs, "uname"), "#!/bin/sh\necho hote\n")
         for name in ("ss", "ip", "ufw", "nft", "iptables", "pacman"):
             write(os.path.join(stubs, name), "#!/bin/sh\nexit 1\n")
-        env = dict(os.environ, PATH=stubs + ":" + os.environ["PATH"])
+        # Aucun moteur de l'hôte des tests n'est joignable.
+        engine_probe_stubs(stubs)
+        env = dict(
+            os.environ,
+            PATH=stubs + ":" + os.environ["PATH"],
+            ENGINE_LOG=os.path.join(tmp.name, "engine.log"),
+        )
         done = subprocess.run(
             ["sh", "-c", ci.probe_script(root=root)],
             capture_output=True,
@@ -6572,6 +6778,7 @@ class TestProductionCheck(unittest.TestCase):
             )
             for name in ("ufw", "nft"):
                 write(os.path.join(stubs, name), "#!/bin/sh\nexit 1\n")
+            shadow_engines(stubs)
             before = snapshot(root)
             done = subprocess.run(
                 ["sh", "-c", ci.check_remote_script(root=root)],
@@ -7391,8 +7598,13 @@ echo "bash $*" >> "$STUB_LOG"
 env | grep -E '^TURN_' | sort > "$LOG/$name.env"
 if [ -n "${TURN_CERT_FILE:-}" ]; then cat "$TURN_CERT_FILE" > "$LOG/$name.cert"; fi
 echo "@@ACTIVE ${name#install_} active"
+if [ -n "${STUB_BASH_OUT:-}" ]; then printf '%s\n' "$STUB_BASH_OUT"; fi
 exit "${RC_INSTALLER:-0}"
 """
+# Moteurs et outils de composition : aucun script d'Odoo par paquets ne les
+# appelle. Le vrai `docker` peut exister sur la machine des tests : ces
+# doublures passent devant lui dans le PATH, notent l'appel et échouent.
+STUB_ODOO_ENGINES = ("docker", "podman", "docker-compose", "podman-compose")
 # Commandes relayées vers la vraie : leur argv est noté, pour prouver qu'aucun
 # secret n'y passe.
 RELAYED_COMMANDS = (
@@ -7488,6 +7700,11 @@ class OdooSandbox(unittest.TestCase):
                 '#!/bin/sh\necho "%s $*" >> "$STUB_LOG"\n' % name,
             )
         write(os.path.join(self.stubs, "id"), "#!/bin/sh\nexit 0\n")
+        for name in STUB_ODOO_ENGINES:
+            write(
+                os.path.join(self.stubs, name),
+                '#!/bin/sh\necho "%s $*" >> "$STUB_LOG"\nexit 97\n' % name,
+            )
         for name in RELAYED_COMMANDS:
             real = shutil.which(name)
             write(
@@ -7545,6 +7762,8 @@ class OdooSandbox(unittest.TestCase):
             SEEN="",
         )
         full.update(env)
+        # Le dossier courant de qui lance le script, comme celui d'une
+        # session ssh : le compte rootless n'a pas à y entrer.
         return subprocess.run(
             ["sh", "-c", script],
             capture_output=True,
@@ -7552,6 +7771,7 @@ class OdooSandbox(unittest.TestCase):
             env=full,
             timeout=60,
             start_new_session=True,
+            cwd=self.scratch,
         )
 
     def argv(self):
@@ -9702,8 +9922,5411 @@ class TestCheckThroughOdoo(unittest.TestCase):
         self.assertEqual(self.allocate.calls, [])
 
 
+# État de développement tel qu'une installation par paquets l'écrivait avant
+# la méthode des conteneurs (coturn et ntfy posés par l'outil), recopié
+# littéralement : le nouveau code doit le relire « rien à changer ».
+PACKAGES_STATE_V1 = """{
+ "created_at": "2026-10-30T10:15:00+00:00",
+ "method": "packages",
+ "mode": "development",
+ "services": {
+  "coturn": {
+   "adopted": false,
+   "backup": null,
+   "config": "/etc/turnserver.conf",
+   "installed_by_tool": true,
+   "settings": {
+    "cert_sha256": null,
+    "external_ip": null,
+    "max_port": 49252,
+    "min_port": 49152,
+    "public_name": "turn.exemple.test",
+    "tls": "none",
+    "turn_port": 3478,
+    "turns_port": 5349
+   },
+   "tls_files": [],
+   "unit": "coturn",
+   "was_active": null,
+   "was_enabled": null
+  },
+  "ntfy": {
+   "adopted": false,
+   "backup": null,
+   "config": "/etc/ntfy/server.yml",
+   "installed_by_tool": true,
+   "settings": {
+    "base_url": "http://turn.exemple.test:8080",
+    "cert_sha256": null,
+    "http_port": 8080,
+    "port": 8080,
+    "public_name": "turn.exemple.test",
+    "tls": "none"
+   },
+   "tls_files": [],
+   "unit": "ntfy",
+   "was_active": null,
+   "was_enabled": null
+  }
+ },
+ "updated_at": "2026-10-30T10:15:00+00:00",
+ "version": 1
+}"""
+
+# uid:gid inventés des comptes que l'installation crée ou trouve.
+ACCOUNT_IDS = {
+    "turnserver": (998, 998),
+    "erplibre-coturn": (997, 997),
+    "ntfy": (996, 996),
+    "erplibre-call": (995, 995),
+}
+
+
+def engine_facts(**changes):
+    """Docker et Podman présents, chacun avec son outil de composition."""
+    values = dict(
+        engines={"docker": "26.1.5", "podman": "5.4.2"},
+        compose={
+            "docker": ("docker", "compose"),
+            "podman": ("podman-compose",),
+        },
+        docker_service=("active", "enabled"),
+        newuidmap=True,
+        user_bus=True,
+    )
+    values.update(changes)
+    return cc.EngineFacts(**values)
+
+
+def container_answers(**changes):
+    values = dict(method="container", engine="docker")
+    values.update(changes)
+    return answers(**values)
+
+
+def config_only(config, text):
+    """Ce que la sonde lit d'un service sans unité : son fichier seul."""
+    return dict(service(config, text), unit_found=False, active="inactive")
+
+
+def packages_facts(state=None, **changes):
+    """Hôte où coturn et ntfy tournent par paquets, de `answers()`."""
+    ans = answers()
+    facts = base_facts(
+        coturn=service("/etc/turnserver.conf", ci.coturn_config(ans)),
+        ntfy=service(ci.NTFY_CONFIG, ci.ntfy_config(ans), unit="ntfy"),
+        busy_ports=(
+            ("udp", 3478, "turnserver"),
+            ("tcp", 3478, "turnserver"),
+            ("tcp", 8080, "ntfy"),
+        ),
+        state=state if state is not None else json.loads(PACKAGES_STATE_V1),
+    )
+    return dataclasses.replace(facts, **changes)
+
+
+def ps_image(engine, svc):
+    """L'image du conteneur de `svc` telle que `ps` du moteur la rend :
+    Docker, dépôt et étiquette sans registre ni condensat
+    (« coturn/coturn:4.18.0 ») ; Podman, en root comme en rootless, la
+    référence épinglée sans étiquette."""
+    name, digest = cc.IMAGES[svc].split("@")
+    if engine == "podman":
+        return f"{name.rsplit(':', 1)[0]}@{digest}"
+    return name.split("/", 1)[1]
+
+
+# Identifiants inventés des images épinglées, tels que les deux moteurs
+# les rendent : Docker « sha256:<hex> », Podman l'hexadécimal seul.
+IMAGE_IDS = {"coturn": "c0" * 32, "ntfy": "f1" * 32}
+
+
+def inspect_id(engine, svc):
+    """L'identifiant de l'image de `svc` sous la forme que rendent
+    `container inspect` et `image inspect` du moteur."""
+    return ("sha256:" if engine == "docker" else "") + IMAGE_IDS[svc]
+
+
+def probed_ids(engines):
+    """`engines` (cc.EngineFacts) relu par `parse_engine_lines` depuis les
+    lignes que la sonde imprimerait, identifiants compris : la forme brute
+    de chaque moteur passe par l'analyse réelle."""
+    pairs = []
+    for name, engine, rootless, status, image in engines.containers:
+        svc = next(s for s, n in cc.CONTAINERS.items() if n == name)
+        flag = "1" if rootless else "0"
+        pairs.append(
+            (
+                "CONTAINER",
+                f"{name} {engine} {flag} {status} {image}"
+                f" {inspect_id(engine, svc)}",
+            )
+        )
+        pairs.append(
+            (
+                "IMAGE",
+                f"{engine} {flag} {cc.IMAGES[svc]} {inspect_id(engine, svc)}",
+            )
+        )
+    parsed = cc.parse_engine_lines(pairs)
+    return dataclasses.replace(
+        engines,
+        container_image_ids=parsed.container_image_ids,
+        image_ids=parsed.image_ids,
+    )
+
+
+def container_installed(ans, facts=None):
+    """Faits de la relance qui suit une installation en conteneurs réussie
+    de `ans` : l'état tel que le script l'écrit (uid et gid relus sur
+    l'hôte, images tirées), les conteneurs en marche sur les images
+    épinglées, le fichier compose résolu sur l'hôte, les configurations
+    écrites."""
+    facts = facts or base_facts(engines=engine_facts())
+    plan = ci.plan_install(facts, ans, NOW)
+    state = ci.written_state(plan, STAMP)
+    users = {}
+    for svc, record in state["services"].items():
+        uid, gid = ACCOUNT_IDS[record["account"]]
+        record.update(uid=uid, gid=gid)
+        users[svc] = f"{uid}:{gid}"
+    block = state["container"]
+    if block["rootless"]:
+        block["uid"] = ACCOUNT_IDS[cc.ROOTLESS_ACCOUNT][0]
+    block["images_pulled"] = sorted(block["images"].values())
+    block["engine_packages_added"] = list(plan.engine_packages)
+    engines = dataclasses.replace(
+        facts.engines or engine_facts(),
+        accounts={
+            record["account"]: ACCOUNT_IDS[record["account"]]
+            for record in state["services"].values()
+        },
+        containers=tuple(
+            (
+                cc.CONTAINERS[svc],
+                ans.engine,
+                ans.rootless,
+                "running",
+                ps_image(ans.engine, svc),
+            )
+            for svc in state["services"]
+        ),
+        compose_text=cc.compose_resolved(plan.compose, users),
+    )
+    changes = {"state": state, "engines": probed_ids(engines)}
+    if "coturn" in state["services"]:
+        changes["coturn"] = config_only(
+            ci.COTURN_CONFIGS[facts.family],
+            ci.coturn_config(ans, None, flavour="container"),
+        )
+    if "ntfy" in state["services"]:
+        changes["ntfy"] = config_only(ci.NTFY_CONFIG, ci.ntfy_config(ans))
+    return dataclasses.replace(facts, **changes)
+
+
+class TestContainerPlan(unittest.TestCase):
+    """Plan de la méthode des conteneurs : état de version 2, migration
+    entre paquets et conteneurs, refus avant tout changement."""
+
+    def refusal(self, facts, ans):
+        with self.assertRaises(ci.Refusal) as caught:
+            ci.plan_install(facts, ans, NOW)
+        return caught.exception
+
+    def test_packages_state_v1_still_nothing_to_do(self):
+        fixture = json.loads(PACKAGES_STATE_V1)
+        for name, engines in (
+            ("older probe", None),
+            ("engines present", engine_facts()),
+        ):
+            with self.subTest(name):
+                facts = packages_facts(engines=engines)
+                plan = ci.plan_install(facts, answers(), NOW)
+                self.assertTrue(plan.nothing_to_do)
+                self.assertIsNone(plan.migration)
+                self.assertEqual(plan.engine_packages, ())
+                self.assertEqual(plan.compose, "")
+                state = plan.new_state
+                self.assertEqual(state["version"], 1)
+                self.assertEqual(state["method"], "packages")
+                self.assertNotIn("container", state)
+                self.assertNotIn("container_added", state)
+                for svc in ("coturn", "ntfy"):
+                    self.assertEqual(
+                        set(state["services"][svc]["settings"]),
+                        set(fixture["services"][svc]["settings"]),
+                    )
+                    self.assertEqual(
+                        state["services"][svc], fixture["services"][svc]
+                    )
+                script = ci.install_script(plan, STAMP)
+                for word in ("compose", "podman", "docker"):
+                    self.assertNotIn(word, script)
+
+    def test_container_rerun_has_nothing_to_do(self):
+        for name, ans in (
+            ("docker", container_answers()),
+            ("podman", container_answers(engine="podman")),
+            (
+                "podman rootless",
+                container_answers(engine="podman", rootless=True),
+            ),
+        ):
+            with self.subTest(name):
+                facts = container_installed(ans)
+                plan = ci.plan_install(facts, ans, NOW)
+                self.assertTrue(plan.nothing_to_do)
+                self.assertEqual(plan.engine_packages, ())
+                self.assertIsNone(plan.migration)
+                self.assertEqual(plan.new_state["version"], 2)
+                self.assertEqual(plan.new_state["method"], "container")
+                # Les champs que l'installation a remplis passent tels quels.
+                self.assertEqual(
+                    plan.new_state["container"], facts.state["container"]
+                )
+                self.assertEqual(
+                    plan.new_state["services"], facts.state["services"]
+                )
+
+    def test_container_on_another_image_is_not_nothing_to_do(self):
+        # Même nom, même moteur, mais l'identifiant d'une autre image : la
+        # relance refait le passage, quel que soit le nom que `ps` rend.
+        for ans in (
+            container_answers(),
+            container_answers(engine="podman"),
+            container_answers(engine="podman", rootless=True),
+        ):
+            with self.subTest(engine=ans.engine, rootless=ans.rootless):
+                facts = container_installed(ans)
+                key = (cc.CONTAINERS["coturn"], ans.engine, ans.rootless)
+                ids = dict(facts.engines.container_image_ids)
+                ids[key] = "0e" * 32
+                changed = dataclasses.replace(
+                    facts,
+                    engines=dataclasses.replace(
+                        facts.engines, container_image_ids=ids
+                    ),
+                )
+                self.assertFalse(
+                    ci.plan_install(changed, ans, NOW).nothing_to_do
+                )
+
+    def test_engine_that_cannot_list_refuses_the_plan(self):
+        # Un moteur qui refuse de lister ses conteneurs (ENGINE_LIST_FAILED)
+        # ne dit pas « aucun conteneur » : ni relance, ni migration, ni
+        # première installation sous ce moteur et ce mode.
+        rootless = container_answers(engine="podman", rootless=True)
+        installed = container_installed(rootless)
+        failed = {("podman", True): "cannot chdir to /home/invente"}
+        cases = (
+            ("rerun", installed, rootless),
+            ("to packages", installed, answers()),
+            (
+                "fresh",
+                base_facts(engines=engine_facts()),
+                container_answers(engine="podman", rootless=True),
+            ),
+        )
+        for name, facts, ans in cases:
+            with self.subTest(name):
+                broken = dataclasses.replace(
+                    facts,
+                    engines=dataclasses.replace(
+                        facts.engines,
+                        containers=(),
+                        listing_failed=failed,
+                    ),
+                )
+                refusal = self.refusal(broken, ans)
+                self.assertEqual(refusal.key, "call_infra_engine_unreadable")
+                self.assertEqual(
+                    refusal.values,
+                    {
+                        "engine": "podman (rootless)",
+                        "detail": "cannot chdir to /home/invente",
+                    },
+                )
+        # Un autre moteur ou mode qui échoue ne change rien à celui-ci.
+        other = dataclasses.replace(
+            installed,
+            engines=dataclasses.replace(
+                installed.engines, listing_failed={("docker", False): "x"}
+            ),
+        )
+        self.assertTrue(ci.plan_install(other, rootless, NOW).nothing_to_do)
+
+    def test_container_without_image_ids_falls_back_to_the_name(self):
+        # Sans identifiant (sonde plus ancienne, `inspect` muet), seule la
+        # forme du nom compte : celle de Podman porte le condensat, celle
+        # de Docker ne prouve rien et la relance refait le passage.
+        for ans, expected in (
+            (container_answers(), False),
+            (container_answers(engine="podman"), True),
+            (container_answers(engine="podman", rootless=True), True),
+        ):
+            with self.subTest(engine=ans.engine, rootless=ans.rootless):
+                facts = container_installed(ans)
+                changed = dataclasses.replace(
+                    facts,
+                    engines=dataclasses.replace(
+                        facts.engines, container_image_ids={}, image_ids={}
+                    ),
+                )
+                self.assertEqual(
+                    ci.plan_install(changed, ans, NOW).nothing_to_do,
+                    expected,
+                )
+
+    def test_container_rerun_keeps_the_recorded_account_and_ids(self):
+        # Le paquet de coturn a depuis posé `turnserver` : la relance garde
+        # le compte de l'état et ses ids, à qui les données appartiennent.
+        for ans, account, uid in (
+            (container_answers(), "erplibre-coturn", 997),
+            (
+                container_answers(engine="podman", rootless=True),
+                "erplibre-call",
+                995,
+            ),
+        ):
+            with self.subTest(rootless=ans.rootless):
+                facts = container_installed(ans)
+                accounts = dict(facts.engines.accounts, turnserver=(998, 998))
+                facts = dataclasses.replace(
+                    facts,
+                    engines=dataclasses.replace(
+                        facts.engines, accounts=accounts
+                    ),
+                )
+                plan = ci.plan_install(
+                    facts, dataclasses.replace(ans, turn_port=3479), NOW
+                )
+                coturn = plan.new_state["services"]["coturn"]
+                self.assertEqual(coturn["account"], account)
+                self.assertEqual((coturn["uid"], coturn["gid"]), (uid, uid))
+                if ans.rootless:
+                    self.assertEqual(plan.new_state["container"]["uid"], 995)
+
+    def test_container_rerun_with_something_to_do(self):
+        ans = container_answers()
+        facts = container_installed(ans)
+        engines = facts.engines
+        cases = {
+            "stopped": dataclasses.replace(
+                engines,
+                containers=tuple(
+                    (n, e, r, "exited" if n.endswith("coturn") else s, i)
+                    for n, e, r, s, i in engines.containers
+                ),
+            ),
+            "other image": dataclasses.replace(
+                engines,
+                containers=tuple(
+                    (n, e, r, s, "docker.io/coturn/coturn:4.6.2")
+                    for n, e, r, s, i in engines.containers
+                ),
+                container_image_ids={
+                    key: "0e" * 32 for key in engines.container_image_ids
+                },
+            ),
+            "missing": dataclasses.replace(engines, containers=()),
+            "compose edited": dataclasses.replace(
+                engines, compose_text=engines.compose_text + "# main\n"
+            ),
+            "compose missing": dataclasses.replace(engines, compose_text=""),
+            "other compose tool": dataclasses.replace(
+                engines, compose={"docker": ("docker-compose",)}
+            ),
+        }
+        for name, changed in cases.items():
+            with self.subTest(name):
+                plan = ci.plan_install(
+                    dataclasses.replace(facts, engines=changed), ans, NOW
+                )
+                self.assertFalse(plan.nothing_to_do)
+        # La configuration de coturn n'est pas celle de la saveur conteneur.
+        packaged = dataclasses.replace(
+            facts,
+            coturn=dict(facts.coturn, config_text=ci.coturn_config(ans)),
+        )
+        self.assertFalse(ci.plan_install(packaged, ans, NOW).nothing_to_do)
+        # Un uid que l'état ne porte pas : le fichier résolu diffère.
+        state = copy.deepcopy(facts.state)
+        state["services"]["ntfy"]["uid"] = 990
+        self.assertFalse(
+            ci.plan_install(
+                dataclasses.replace(facts, state=state), ans, NOW
+            ).nothing_to_do
+        )
+
+    def test_container_settings_name_the_method(self):
+        ans = container_answers(engine="podman", rootless=True)
+        plan = ci.plan_install(base_facts(engines=engine_facts()), ans, NOW)
+        for record in plan.new_state["services"].values():
+            self.assertEqual(record["settings"]["method"], "container")
+            self.assertEqual(record["settings"]["engine"], "podman")
+            self.assertIs(record["settings"]["rootless"], True)
+
+    def test_fresh_container_plan(self):
+        ans = container_answers()
+        plan = ci.plan_install(base_facts(engines=engine_facts()), ans, NOW)
+        self.assertIsNone(plan.migration)
+        self.assertFalse(plan.nothing_to_do)
+        state = plan.new_state
+        self.assertEqual(state["version"], ci.CONTAINER_STATE_VERSION)
+        self.assertEqual(state["method"], "container")
+        coturn, ntfy = state["services"]["coturn"], state["services"]["ntfy"]
+        self.assertEqual(coturn["container"], "erplibre-call-coturn")
+        self.assertEqual(coturn["account"], "erplibre-coturn")
+        self.assertEqual(coturn["config"], "/etc/turnserver.conf")
+        self.assertIsNone(coturn["unit"])
+        self.assertTrue(coturn["installed_by_tool"])
+        self.assertEqual(ntfy["container"], "erplibre-call-ntfy")
+        self.assertEqual(ntfy["account"], "ntfy")
+        self.assertEqual(ntfy["config"], ci.NTFY_CONFIG)
+        self.assertEqual(
+            state["container"],
+            {
+                "engine": "docker",
+                "rootless": False,
+                "account": None,
+                "uid": None,
+                "compose": ["docker", "compose"],
+                "compose_file": "/etc/erplibre-call/compose.yml",
+                "project": "erplibre-call",
+                "images": dict(cc.IMAGES),
+                "images_pulled": [],
+                "engine_packages_added": [],
+                "accounts_added": [],
+                "restart_unit_enabled": None,
+                "linger_added": False,
+            },
+        )
+        self.assertEqual(
+            plan.compose,
+            cc.compose_text(("coturn", "ntfy"), "/etc/turnserver.conf", False),
+        )
+        self.assertEqual(plan.configs["ntfy"], ci.ntfy_config(ans))
+        rootless = ci.plan_install(
+            base_facts(engines=engine_facts()),
+            container_answers(engine="podman", rootless=True),
+            NOW,
+        )
+        block = rootless.new_state["container"]
+        self.assertEqual(block["account"], "erplibre-call")
+        self.assertEqual(block["compose"], ["podman-compose"])
+        for record in rootless.new_state["services"].values():
+            self.assertEqual(record["account"], "erplibre-call")
+        self.assertIn("userns_mode: keep-id", rootless.compose)
+
+    def test_first_container_plan_on_a_packages_state_migrates(self):
+        state = json.loads(PACKAGES_STATE_V1)
+        state["turn_mode"] = "fixed"
+        state["odoos"] = {FIXED_KEY: user_entry("odoo-u1")}
+        facts = packages_facts(
+            state=state,
+            engines=engine_facts(
+                accounts={"turnserver": (998, 998), "ntfy": (996, 996)}
+            ),
+        )
+        plan = ci.plan_install(facts, container_answers(), NOW)
+        self.assertEqual(plan.migration, "to_container")
+        self.assertEqual(plan.odoo_readd, ())
+        self.assertFalse(plan.nothing_to_do)
+        new = plan.new_state
+        self.assertEqual(new["version"], 2)
+        self.assertEqual(new["method"], "container")
+        self.assertEqual(new["odoos"], state["odoos"])
+        coturn = new["services"]["coturn"]
+        # coturn posé par l'outil : son paquet part, et avec lui le compte
+        # « turnserver » que le paquet supprime.
+        self.assertEqual(coturn["account"], "erplibre-coturn")
+        self.assertIsNone(coturn["unit"])
+        self.assertTrue(coturn["installed_by_tool"])
+        self.assertEqual(new["services"]["ntfy"]["account"], "ntfy")
+        self.assertIn("erplibre-call-ntfy", plan.compose)
+
+    def test_adopted_service_keeps_its_unit_and_account(self):
+        state = json.loads(PACKAGES_STATE_V1)
+        state["services"]["coturn"].update(
+            installed_by_tool=False,
+            adopted=True,
+            backup="/etc/turnserver.conf.bak-20261029-080000",
+            was_active=True,
+            was_enabled="enabled",
+        )
+        facts = packages_facts(
+            state=state,
+            engines=engine_facts(accounts={"turnserver": (998, 998)}),
+        )
+        plan = ci.plan_install(facts, container_answers(), NOW)
+        coturn = plan.new_state["services"]["coturn"]
+        self.assertEqual(coturn["account"], "turnserver")
+        self.assertEqual(coturn["unit"], "coturn")
+        self.assertFalse(coturn["installed_by_tool"])
+        self.assertEqual(
+            coturn["backup"], state["services"]["coturn"]["backup"]
+        )
+        self.assertIs(coturn["was_active"], True)
+        self.assertEqual(coturn["was_enabled"], "enabled")
+
+    def test_container_to_packages_migrates_back(self):
+        facts = container_installed(container_answers())
+        plan = ci.plan_install(facts, answers(), NOW)
+        self.assertEqual(plan.migration, "to_packages")
+        self.assertEqual(plan.odoo_readd, ())
+        self.assertEqual(plan.engine_packages, ())
+        self.assertEqual(plan.compose, "")
+        new = plan.new_state
+        self.assertEqual(new["version"], 1)
+        self.assertEqual(new["method"], "packages")
+        self.assertNotIn("container", new)
+        added = new["container_added"]
+        self.assertEqual(added["engine"], "docker")
+        self.assertIs(added["rootless"], False)
+        self.assertEqual(added["images_pulled"], sorted(cc.IMAGES.values()))
+        coturn = new["services"]["coturn"]
+        self.assertEqual(coturn["unit"], "coturn")
+        self.assertNotIn("container", coturn)
+        self.assertNotIn("account", coturn)
+        self.assertNotIn("method", coturn["settings"])
+        self.assertTrue(coturn["installed_by_tool"])
+        # Un retour aux conteneurs garde ces ajouts pour la désinstallation.
+        back = dataclasses.replace(
+            facts,
+            state=ci.written_state(plan, STAMP),
+            engines=dataclasses.replace(facts.engines, containers=()),
+        )
+        again = ci.plan_install(back, container_answers(), NOW)
+        self.assertEqual(again.migration, "to_container")
+        self.assertEqual(again.new_state["container_added"], added)
+        # Second retour : ce que la seconde période a ajouté s'unit à ce
+        # que garde le premier, listes jointes, drapeaux réunis.
+        second = ci.written_state(again, STAMP)
+        for record in second["services"].values():
+            record.update(uid=997, gid=997)
+        second["container"].update(
+            engine_packages_added=["paquet-invente"],
+            images_pulled=[cc.IMAGES["ntfy"]],
+            linger_added=True,
+            restart_unit_enabled=None,
+        )
+        facts2 = dataclasses.replace(facts, state=second)
+        plan2 = ci.plan_install(facts2, answers(), NOW)
+        self.assertEqual(plan2.migration, "to_packages")
+        merged = plan2.new_state["container_added"]
+        self.assertEqual(
+            merged["engine_packages_added"],
+            added["engine_packages_added"] + ["paquet-invente"],
+        )
+        self.assertEqual(merged["images_pulled"], added["images_pulled"])
+        self.assertIs(merged["linger_added"], True)
+        self.assertEqual(
+            merged["restart_unit_enabled"], added["restart_unit_enabled"]
+        )
+
+    def test_rootless_low_port_refused_early(self):
+        facts = base_facts(engines=engine_facts())
+        rootless = dict(method="container", engine="podman", rootless=True)
+        refusal = self.refusal(facts, coturn_only(turns_443=True, **rootless))
+        self.assertEqual(refusal.key, "call_infra_container_port")
+        self.assertEqual(refusal.values["port"], 443)
+        self.assertEqual(refusal.values["start"], 1024)
+        self.assertEqual(refusal.values["alt"], 5349)
+        refusal = self.refusal(
+            facts,
+            answers(services=frozenset({"ntfy"}), ntfy_port=80, **rootless),
+        )
+        self.assertEqual(refusal.values["port"], 80)
+        self.assertEqual(refusal.values["alt"], 8080)
+        # ntfy n'a pas la capacité de coturn : refusé en root aussi.
+        refusal = self.refusal(
+            facts,
+            container_answers(services=frozenset({"ntfy"}), ntfy_port=80),
+        )
+        self.assertEqual(refusal.key, "call_infra_container_port")
+        # coturn en root lie 443 par la capacité de son binaire.
+        ci.plan_install(
+            facts,
+            coturn_only(turns_443=True, method="container", engine="docker"),
+            NOW,
+        )
+        # Le seuil est celui de l'hôte.
+        low = base_facts(engines=engine_facts(unpriv_port_start=0))
+        ci.plan_install(low, coturn_only(turns_443=True, **rootless), NOW)
+
+    def test_method_switch_must_take_every_recorded_service(self):
+        refusal = self.refusal(
+            packages_facts(engines=engine_facts()),
+            container_answers(services=frozenset({"ntfy"})),
+        )
+        self.assertEqual(refusal.key, "call_infra_method_partial")
+        self.assertEqual(refusal.values["service"], "coturn")
+
+    def test_return_to_packages_adds_no_service(self):
+        facts = container_installed(
+            container_answers(services=frozenset({"coturn"}))
+        )
+        refusal = self.refusal(facts, answers())
+        self.assertEqual(refusal.key, "call_infra_method_added")
+        self.assertEqual(refusal.values["service"], "ntfy")
+        plan = ci.plan_install(
+            facts, answers(services=frozenset({"coturn"})), NOW
+        )
+        self.assertEqual(plan.migration, "to_packages")
+        # Vers les conteneurs, le service ajouté a son conteneur, que le
+        # retour en arrière arrête avec les autres.
+        state = json.loads(PACKAGES_STATE_V1)
+        del state["services"]["ntfy"]
+        facts = packages_facts(state=state, ntfy=None, engines=engine_facts())
+        plan = ci.plan_install(facts, container_answers(), NOW)
+        self.assertEqual(plan.migration, "to_container")
+
+    def test_container_install_over_host_packages_is_refused(self):
+        # Sans état de l'outil, coturn tourne par paquets : l'installer en
+        # conteneurs prendrait ses fichiers sous lui.
+        facts = base_facts(
+            engines=engine_facts(),
+            coturn=service("/etc/turnserver.conf", "listening-port=3478\n"),
+        )
+        refusal = self.refusal(facts, container_answers())
+        self.assertEqual(refusal.key, "call_infra_container_over_packages")
+        self.assertEqual(refusal.values["service"], "coturn")
+        ntfy = base_facts(
+            engines=engine_facts(),
+            ntfy=service(ci.NTFY_CONFIG, "listen-http: :8080\n", unit="ntfy"),
+        )
+        refusal = self.refusal(ntfy, container_answers())
+        self.assertEqual(refusal.values["service"], "ntfy")
+        # Un service non choisi, ou une configuration sans unité, passe.
+        ci.plan_install(
+            ntfy, container_answers(services=frozenset({"coturn"})), NOW
+        )
+        lone = base_facts(
+            engines=engine_facts(),
+            ntfy=config_only(ci.NTFY_CONFIG, "listen-http: :8080\n"),
+        )
+        ci.plan_install(lone, container_answers(), NOW)
+        # Par paquets, l'outil l'adopte, comme avant.
+        ci.plan_install(facts, answers(), NOW)
+
+    def test_foreign_container_is_refused(self):
+        engines = engine_facts(
+            containers=(
+                (
+                    "erplibre-call-coturn",
+                    "docker",
+                    False,
+                    "running",
+                    cc.IMAGES["coturn"],
+                ),
+            )
+        )
+        for ans in (container_answers(), answers()):
+            with self.subTest(method=ans.method):
+                refusal = self.refusal(base_facts(engines=engines), ans)
+                self.assertEqual(refusal.key, "call_infra_foreign_container")
+                self.assertEqual(
+                    refusal.values["names"], "erplibre-call-coturn"
+                )
+
+    def test_containers_of_an_interrupted_install_are_its_own(self):
+        # Un premier passage en conteneurs a lancé les conteneurs puis
+        # échoué : pas d'état, sa fiche « container » reste sur l'hôte.
+        running = tuple(
+            (cc.CONTAINERS[svc], "docker", False, "exited", cc.IMAGES[svc])
+            for svc in ("coturn", "ntfy")
+        )
+        facts = base_facts(
+            engines=engine_facts(containers=running),
+            container_pending={"accounts_added": ["ntfy"]},
+        )
+        plan = ci.plan_install(facts, container_answers(), NOW)
+        self.assertIsNone(plan.migration)
+        self.assertEqual(
+            plan.new_state["container"]["accounts_added"], ["ntfy"]
+        )
+        # Un autre moteur ou mode, ou la méthode des paquets : ces
+        # conteneurs restent étrangers.
+        for ans in (
+            answers(),
+            container_answers(engine="podman"),
+            container_answers(engine="podman", rootless=True),
+        ):
+            with self.subTest(method=ans.method, engine=ans.engine):
+                refusal = self.refusal(facts, ans)
+                self.assertEqual(refusal.key, "call_infra_foreign_container")
+        # Sans fiche, rien ne dit qu'ils viennent de l'outil.
+        refusal = self.refusal(
+            dataclasses.replace(facts, container_pending=None),
+            container_answers(),
+        )
+        self.assertEqual(refusal.key, "call_infra_foreign_container")
+        # Une autre image sous le nom de l'outil reste étrangère.
+        other = engine_facts(
+            containers=(
+                ("erplibre-call-ntfy", "docker", False, "running", "x/y:1"),
+            )
+        )
+        refusal = self.refusal(
+            dataclasses.replace(facts, engines=other), container_answers()
+        )
+        self.assertEqual(refusal.values["names"], "erplibre-call-ntfy")
+
+    def test_ntfy_downgrade_refused_only_with_an_older_host_binary(self):
+        facts = container_installed(container_answers())
+
+        def host(version):
+            return dataclasses.replace(
+                facts,
+                engines=dataclasses.replace(
+                    facts.engines, ntfy_host_version=version
+                ),
+            )
+
+        refusal = self.refusal(host("2.11.0"), answers())
+        self.assertEqual(refusal.key, "call_infra_ntfy_downgrade")
+        self.assertEqual(refusal.values["host"], "2.11.0")
+        self.assertEqual(refusal.values["image"], "2.36.0")
+        for version in (None, "2.36.0", "2.37.1"):
+            with self.subTest(version=version):
+                plan = ci.plan_install(host(version), answers(), NOW)
+                self.assertEqual(plan.migration, "to_packages")
+        # coturn seul revient aux paquets sans condition de version.
+        coturn = container_installed(
+            container_answers(services=frozenset({"coturn"}))
+        )
+        coturn = dataclasses.replace(
+            coturn,
+            engines=dataclasses.replace(
+                coturn.engines, ntfy_host_version="2.11.0"
+            ),
+        )
+        ci.plan_install(coturn, answers(services=frozenset({"coturn"})), NOW)
+
+    def test_missing_engine_needs_consent(self):
+        facts = base_facts(engines=cc.EngineFacts())
+        ans = container_answers(engine="podman")
+        refusal = self.refusal(facts, ans)
+        self.assertEqual(refusal.key, "call_infra_engine_missing")
+        self.assertEqual(refusal.values["engine"], "podman")
+        self.assertEqual(refusal.values["packages"], "podman, podman-compose")
+        self.assertEqual(
+            ci.engine_offer(facts, "podman", False),
+            ("podman", "podman-compose"),
+        )
+        plan = ci.plan_install(
+            facts, dataclasses.replace(ans, install_engine=True), NOW
+        )
+        self.assertEqual(plan.engine_packages, ("podman", "podman-compose"))
+        self.assertEqual(
+            plan.new_state["container"]["compose"], ["podman-compose"]
+        )
+        # Une sortie de sonde sans section des moteurs : rien n'est là.
+        self.assertEqual(
+            self.refusal(base_facts(), ans).key, "call_infra_engine_missing"
+        )
+
+    def test_engine_switch_on_a_container_host_is_refused(self):
+        # Même moteur, autre mode : les anciens conteneurs garderaient
+        # leurs ports.
+        rootful = container_installed(container_answers(engine="podman"))
+        refusal = self.refusal(
+            rootful, container_answers(engine="podman", rootless=True)
+        )
+        self.assertEqual(refusal.key, "call_infra_engine_switch")
+        self.assertEqual(refusal.values["old"], "podman")
+        self.assertEqual(refusal.values["new"], "podman (rootless)")
+        rootless = container_installed(
+            container_answers(engine="podman", rootless=True)
+        )
+        refusal = self.refusal(rootless, container_answers(engine="podman"))
+        self.assertEqual(refusal.values["old"], "podman (rootless)")
+        facts = container_installed(container_answers())
+        for ans, new in (
+            (container_answers(engine="podman"), "podman"),
+            (
+                container_answers(engine="podman", rootless=True),
+                "podman (rootless)",
+            ),
+        ):
+            with self.subTest(new=new):
+                refusal = self.refusal(facts, ans)
+                self.assertEqual(refusal.key, "call_infra_engine_switch")
+                self.assertEqual(refusal.values["old"], "docker")
+                self.assertEqual(refusal.values["new"], new)
+
+    def test_state_versions(self):
+        refusal = self.refusal(
+            base_facts(state={"version": 3, "services": {}}), answers()
+        )
+        self.assertEqual(refusal.key, "call_infra_state_version")
+        self.assertEqual(refusal.values["found"], 3)
+        self.assertEqual(refusal.values["expected"], "1, 2")
+        container = container_installed(container_answers()).state
+        for name, state in (
+            (
+                "v2 without the container method",
+                dict(container, method="packages"),
+            ),
+            ("v1 with the container method", dict(container, version=1)),
+            ("unknown method", dict(container, method="lxc")),
+        ):
+            with self.subTest(name):
+                refusal = self.refusal(base_facts(state=state), answers())
+                self.assertEqual(refusal.key, "call_infra_state_invalid")
+                self.assertEqual(refusal.values["service"], "method")
+                self.assertIsNone(ci.state_answers(state))
+                with self.assertRaises(ci.Refusal):
+                    ci.uninstall_script(state, False, STAMP)
+        tampered = copy.deepcopy(container)
+        tampered["container"]["engine"] = "sh"
+        refusal = self.refusal(
+            base_facts(state=tampered, engines=engine_facts()),
+            container_answers(),
+        )
+        self.assertEqual(refusal.key, "call_infra_state_invalid")
+        self.assertEqual(refusal.values["service"], "engine")
+
+    def test_answers_out_of_contract(self):
+        for ans in (
+            answers(method="lxc"),
+            container_answers(engine="lxc"),
+            container_answers(engine=None),
+            answers(engine="docker"),
+            container_answers(rootless=True),
+            answers(rootless=True),
+        ):
+            with self.subTest(ans=ans):
+                with self.assertRaises(ValueError):
+                    ci.plan_install(
+                        base_facts(engines=engine_facts()), ans, NOW
+                    )
+
+    def test_container_account(self):
+        facts = base_facts(
+            engines=engine_facts(accounts={"turnserver": (998, 998)})
+        )
+        self.assertEqual(
+            ci.container_account(facts, "coturn", False, False), "turnserver"
+        )
+        self.assertEqual(
+            ci.container_account(facts, "coturn", False, True),
+            "erplibre-coturn",
+        )
+        self.assertEqual(
+            ci.container_account(base_facts(), "coturn", False, False),
+            "erplibre-coturn",
+        )
+        self.assertEqual(
+            ci.container_account(facts, "ntfy", False, False), "ntfy"
+        )
+        for svc in ("coturn", "ntfy"):
+            self.assertEqual(
+                ci.container_account(facts, svc, True, False), "erplibre-call"
+            )
+
+    def test_state_answers_of_a_container_state(self):
+        ans = container_answers(engine="podman", rootless=True, ntfy_port=8080)
+        state = container_installed(ans).state
+        self.assertEqual(ci.state_answers(state), ans)
+        state = container_installed(container_answers()).state
+        back = ci.state_answers(state)
+        self.assertEqual(
+            (back.method, back.engine, back.rootless),
+            ("container", "docker", False),
+        )
+        self.assertIs(back.install_engine, False)
+        packages = ci.state_answers(json.loads(PACKAGES_STATE_V1))
+        self.assertEqual(
+            (packages.method, packages.engine, packages.rootless),
+            ("packages", None, False),
+        )
+
+    def test_container_state_keeps_the_odoo_paths_working(self):
+        state = container_installed(container_answers()).state
+        state["turn_mode"] = "fixed"
+        state["odoos"] = {FIXED_KEY: user_entry("odoo-u1")}
+        self.assertEqual(
+            ci.ice_urls(state), ci._ice_urls_for(container_answers())
+        )
+        # Le nom public reste le realm : le changer avec un Odoo branché
+        # est refusé, en conteneurs comme par paquets.
+        facts = container_installed(container_answers())
+        refusal = self.refusal(
+            dataclasses.replace(facts, state=state),
+            container_answers(public_name="appel.exemple.test"),
+        )
+        self.assertEqual(refusal.key, "call_infra_odoo_realm")
+        # Une unité adoptée gardée laisse passer le script d'un Odoo.
+        state["services"]["coturn"]["unit"] = "coturn"
+        script = ci.odoo_add_script(
+            state, KEY_A, "user", PASSWORD_1, USER_A, None, NOW
+        )
+        self.assertIn("turn.exemple.test", script)
+
+
+# --- Script d'installation en conteneurs ------------------------------------
+
+# Chaque bouchon note son argv dans "$LOG/argv", précédé du compte sous
+# lequel `runuser` l'a lancé et de son XDG_RUNTIME_DIR. L'état simulé de
+# l'hôte (comptes, groupes, paquets, images, conteneurs) vit dans "$FK".
+# Avec FAKE_DOWN_FAIL, le `down` de l'outil de composition échoue sans rien
+# arrêter ; avec FAKE_UP_KILL, son `up` tue tout le groupe du script par
+# SIGKILL, une fois les conteneurs lancés. Avec FAKE_NO_CLI, docker et
+# podman répondent 127, comme une commande absente. La purge d'apt-get échoue pour le
+# paquet FAKE_PURGE_FAIL ; celle du paquet FAKE_PURGE_SIGNAL envoie SIGTERM
+# à tout le groupe du script, comme une session coupée ; celle du paquet
+# FAKE_PURGE_CUT imprime « lecteur-parti », écrit jusqu'à ce que le lecteur
+# de la sortie ferme son tube, puis envoie FAKE_CUT_SIGNAL (INT par défaut)
+# au groupe, comme un Ctrl-C ou un terminal fermé qui tue aussi ce lecteur ;
+# avec FAKE_PURGE_WIPES, elle efface les dossiers du paquet ; avec
+# FAKE_POSTRM, celle de ntfy fait d'abord ce que fait le postrm du .deb :
+# compte supprimé, configuration effacée, dossier retiré s'il est vide ; un
+# échec demandé vient après.
+_NOTE = (
+    '#!/bin/sh\nprintf "%s\\n" "${0##*/} as=${FAKE_AS:-root}'
+    ' xdg=${XDG_RUNTIME_DIR:-} $*" >> "$LOG/argv"\n'
+)
+# Podman et podman-compose lancés sous un compte (FAKE_AS, posé par
+# `runuser`) depuis un autre dossier que « / » s'arrêtent comme Podman
+# rootless devant un dossier courant que le compte ne peut pas ouvrir ;
+# `run_text` lance les scripts depuis un dossier de la racine de test.
+_CWD_GUARD = (
+    'if [ -n "${FAKE_AS:-}" ] && [ "$(pwd -P)" != / ]; then\n'
+    '  echo "cannot chdir to $(pwd -P): Permission denied" >&2; exit 125\n'
+    "fi\n"
+)
+_COMPOSE_UP = r"""
+case " $* " in *" up "*)
+  for s in coturn ntfy; do
+    if grep -q "container_name: erplibre-call-$s" \
+        "$ROOT/etc/erplibre-call/compose.yml"; then
+      eval "st=\${FAKE_STATUS_$s:-running}"
+      echo "$st" > "$FK/container.erplibre-call-$s"
+    fi
+  done
+  [ -z "${FAKE_UP_KILL:-}" ] || kill -KILL 0 ;;
+  *" down "*) [ -z "${FAKE_DOWN_FAIL:-}" ] || exit 1
+    rm -f "$FK"/container.erplibre-call-* ;;
+esac
+exit 0
+"""
+CONTAINER_STUBS = {
+    "docker": _NOTE
+    + r"""
+[ -z "${FAKE_NO_CLI:-}" ] || exit 127
+[ -z "${FAKE_ENGINE_DOWN:-}" ] || { echo "$FAKE_ENGINE_DOWN" >&2; exit 125; }
+case "$1" in
+  image) grep -qxF "$3" "$FK/images" 2>/dev/null; exit ;;
+  pull)
+    if [ -n "${FAKE_PULL_OUT:-}" ]; then echo "$FAKE_PULL_OUT"; exit 1; fi
+    echo "$2" >> "$FK/images"; exit 0 ;;
+  rmi) [ -z "${FAKE_RMI_BUSY:-}" ] || exit 1
+    grep -vxF "$2" "$FK/images" > "$FK/images.new"
+    mv "$FK/images.new" "$FK/images"; exit 0 ;;
+  inspect) [ -f "$FK/container.$4" ] || exit 1; cat "$FK/container.$4"
+    exit 0 ;;
+  exec)
+    case " $* " in
+      *" list "*) [ -f "$FK/admin" ] \
+          && echo "user erplibre (role: admin, tier: none)" >&2; exit 0 ;;
+      *" add "*) [ -n "${NTFY_PASSWORD:-}" ] || exit 1
+        printf %s "$NTFY_PASSWORD" > "$FK/password"; touch "$FK/admin"
+        exit 0 ;;
+    esac
+    exit 0 ;;
+  compose) ;;
+  *) exit 0 ;;
+esac
+"""
+    + _COMPOSE_UP,
+    "docker-compose": _NOTE + _COMPOSE_UP,
+    "podman-compose": _NOTE + _CWD_GUARD + _COMPOSE_UP,
+    "runuser": _NOTE
+    + '[ "$1" = -u ] && [ "$3" = -- ] || exit 97\n'
+    + 'FAKE_AS=$2; export FAKE_AS; shift 3\nexec "$@"\n',
+    "systemctl": _NOTE
+    + r"""
+if [ "$1" = --user ]; then
+  shift
+  [ "$1" = is-enabled ] || exit 0
+  echo "${FAKE_USER_RESTART:-disabled}"; exit 0
+fi
+v=$(printf %s "$2" | tr -- '-.@' '___')
+case "$1" in
+  is-enabled) eval "s=\${ENABLED_$v:-enabled}"; echo "$s"
+    [ "$s" = enabled ]; exit ;;
+  is-active) eval "s=\${ACTIVE_$v:-active}"; echo "$s"
+    [ "$s" = active ]; exit ;;
+esac
+exit 0
+""",
+    "getent": r"""#!/bin/sh
+case "$1" in
+  passwd) grep "^$2:" "$FK/passwd" 2>/dev/null || exit 2 ;;
+  group) grep -E "^$2:|^[^:]*:x:$2:" "$FK/group" 2>/dev/null || exit 2 ;;
+  *) exit 2 ;;
+esac
+""",
+    "groupadd": _NOTE
+    + r"""
+while [ $# -gt 1 ]; do [ "$1" = --gid ] && g=$2; shift; done
+echo "$1:x:$g:" >> "$FK/group"
+""",
+    "useradd": _NOTE
+    + r"""
+for last; do :; done
+id=$(printf '%s\n' $FAKE_IDS | sed -n "s/^$last://p")
+echo "$last:x:$id:$id::/nonexistent:/usr/sbin/nologin" >> "$FK/passwd"
+""",
+    "usermod": _NOTE
+    + r"""
+case "$1" in --add-subuids) f=subuid ;; --add-subgids) f=subgid ;;
+  *) exit 97 ;; esac
+start=${2%-*}; end=${2#*-}
+mkdir -p "$ROOT/etc"
+echo "$3:$start:$((end - start + 1))" >> "$ROOT/etc/$f"
+""",
+    "loginctl": _NOTE
+    + r"""
+[ "$1" = enable-linger ] || exit 97
+mkdir -p "$ROOT/var/lib/systemd/linger"; touch "$ROOT/var/lib/systemd/linger/$2"
+id=$(grep "^$2:" "$FK/passwd" | cut -d: -f3)
+mkdir -p "$ROOT/run/user/$id"; : > "$ROOT/run/user/$id/bus"
+""",
+    "apt-get": _NOTE
+    + r"""
+if [ "$1" = purge ]; then
+  if [ -n "${FAKE_POSTRM:-}" ] && [ "$3" = ntfy ]; then
+    grep -v "^ntfy:" "$FK/passwd" > "$FK/passwd.new"
+    mv "$FK/passwd.new" "$FK/passwd"
+    rm -f "$ROOT/etc/ntfy/server.yml" "$ROOT/etc/ntfy/client.yml"
+    rmdir "$ROOT/etc/ntfy" 2>/dev/null
+  fi
+  [ "$3" != "${FAKE_PURGE_FAIL:-}" ] || exit 100
+  [ "$3" != "${FAKE_PURGE_SIGNAL:-}" ] || kill -TERM 0
+  if [ "$3" = "${FAKE_PURGE_CUT:-}" ]; then
+    trap '' PIPE
+    echo lecteur-parti
+    while printf '.\n' 2>/dev/null; do :; done
+    kill -"${FAKE_CUT_SIGNAL:-INT}" 0
+  fi
+  for p; do
+    grep -vxF -- "$p" "$FK/installed" > "$FK/installed.new"
+    mv "$FK/installed.new" "$FK/installed"
+  done
+  echo "purge-sees $(ls "$ROOT/var/lib/erplibre-call-backup"/*/ 2>/dev/null \
+      | tr '\n' ' ')" >> "$LOG/argv"
+  if [ -n "${FAKE_PURGE_WIPES:-}" ]; then
+    case "$3" in
+      ntfy) rm -rf "$ROOT/var/lib/ntfy" "$ROOT/etc/ntfy/tls" \
+          "$ROOT/etc/ntfy/server.yml" "$ROOT/var/cache/ntfy" ;;
+      coturn) rm -f "$ROOT/etc/turnserver.conf" ;;
+    esac
+  fi
+  exit 0
+fi
+[ "$1" = install ] || exit 0
+for p; do case "$p" in -*|install) ;; *) echo "$p" >> "$FK/installed" ;;
+  esac; done
+exit "${FAKE_APT_RC:-0}"
+""",
+    "dpkg-query": "#!/bin/sh\nfor p; do :; done\n"
+    'grep -qxF "$p" "$FK/installed" 2>/dev/null || exit 1\n'
+    'echo "install ok installed"\n',
+    "chown": _NOTE,
+    "sleep": _NOTE,
+    "id": '#!/bin/sh\nfor a; do :; done\ngrep -q "^$a:" "$FK/passwd"\n',
+}
+# Commandes que le script n'a pas à lancer ici : chacune note son appel et
+# échoue.
+for _name in (
+    "pacman",
+    "sudo",
+    "sqlite3",
+    "timeout",
+    "userdel",
+    "gpasswd",
+    "podman",
+):
+    CONTAINER_STUBS.setdefault(_name, _NOTE + "exit 97\n")
+# Podman répond comme Docker, sauf `image exists` (même place pour la
+# référence), et garde son dossier courant (_CWD_GUARD).
+CONTAINER_STUBS["podman"] = CONTAINER_STUBS["docker"].replace(
+    _NOTE, _NOTE + _CWD_GUARD, 1
+)
+# Les installateurs : TURN_*/NTFY_* notés par passage ; celui de coturn,
+# en conteneurs, imprime `@@RECREATE` (FAKE_RECREATE_<n>, sinon
+# FAKE_RECREATE, sinon 1) et pose alors l'empreinte en attente. Par
+# paquets, avec FAKE_INSTALLS, chacun ajoute son paquet à la liste des
+# paquets présents. FAKE_TOUCH_<étiquette>_<n> : fichiers de la racine que
+# ce passage modifie, comme un service qui écrit dans sa base.
+STUB_BASH_CONTAINER = r"""#!/bin/sh
+# Un installateur que le script n'a pas décodé, ou un certificat qu'il ne
+# lui a pas posé, échoue comme le vrai.
+[ -s "$1" ] || { echo "installateur absent : $1" >&2; exit 98; }
+for f in "${TURN_CERT_FILE:-}" "${TURN_KEY_FILE:-}"; do
+  [ -z "$f" ] || [ -s "$f" ] || { echo "fichier absent : $f" >&2; exit 98; }
+done
+name=$(basename "$1" .sh)
+# FAKE_LINEAGE : la lignée que certbot émet pendant son passage.
+if [ "$name" = install_certbot ] && [ -n "${FAKE_LINEAGE:-}" ]; then
+  mkdir -p "$FAKE_LINEAGE"
+  echo certificat > "$FAKE_LINEAGE/fullchain.pem"
+  echo cle > "$FAKE_LINEAGE/privkey.pem"
+fi
+tag=$name${NGINX_STAGE:+-$NGINX_STAGE}
+n=0
+while [ -e "$LOG/$tag.$n.env" ]; do n=$((n + 1)); done
+env | grep -E '^(TURN|NTFY|NGINX|CERTBOT)_' | sort > "$LOG/$tag.$n.env"
+echo "bash $tag" >> "$LOG/argv"
+[ -f "$OUT/$tag" ] && cat "$OUT/$tag"
+if [ "$name" = install_coturn ] && [ "${TURN_TARGET:-}" = container ]; then
+  eval "r=\${FAKE_RECREATE_$n:-\${FAKE_RECREATE:-1}}"
+  if [ "$r" = 1 ]; then
+    mkdir -p "$ROOT/etc/erplibre-call"
+    echo "empreinte-$n" \
+        > "$ROOT/etc/erplibre-call/coturn.applied.erplibre-pending"
+  fi
+  echo "@@RECREATE $r"
+  echo "@@CONFIGURED coturn"
+fi
+if [ -z "${TURN_TARGET:-}" ] && [ -n "${FAKE_INSTALLS:-}" ]; then
+  case "$name" in
+    install_coturn) echo coturn >> "$FK/installed" ;;
+    install_ntfy) echo ntfy >> "$FK/installed" ;;
+  esac
+fi
+v=$(echo "$tag" | tr -- '-.' '__')
+eval "touched=\${FAKE_TOUCH_${v}_$n:-}"
+for f in $touched; do printf changed >> "$ROOT$f"; done
+eval "exit \${RC_$v:-0}"
+"""
+FAKE_IDS = "erplibre-coturn:997 ntfy:996 erplibre-call:995 turnserver:998"
+
+
+def reowned(argv, owner, path):
+    """Index de la ligne du journal où `reown` rend `path` (chemin de la
+    racine de test) à `owner` : `chown -R --no-dereference <owner> <path>` ;
+    None sans elle."""
+    line = f"chown as=root xdg= -R --no-dereference {owner} {path}"
+    return next(
+        (index for index, logged in enumerate(argv) if logged == line), None
+    )
+
+
+class ContainerSandbox(unittest.TestCase):
+    """Racine temporaire et bouchons des scripts en conteneurs : moteurs et
+    outils système devant le PATH, aucun vrai docker ni podman n'est
+    joignable ; chaque appel se lit dans le journal des bouchons."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        names = ("root", "log", "fk", "out", "stubs", "scratch")
+        for name in names:
+            setattr(self, name, os.path.join(tmp.name, name))
+            os.makedirs(getattr(self, name))
+        for name, text in CONTAINER_STUBS.items():
+            write(os.path.join(self.stubs, name), text)
+        write(os.path.join(self.stubs, "bash"), STUB_BASH_CONTAINER)
+        write(self.path("/etc/os-release"), "ID=debian\n", 0o644)
+
+    def path(self, host_path):
+        return self.root + host_path
+
+    def read(self, path):
+        with open(path) as handle:
+            return handle.read()
+
+    def run_script(self, plan, outputs=None, **env):
+        for tag, text in (outputs or {}).items():
+            write(os.path.join(self.out, tag), text, 0o644)
+        return self.run_text(
+            ci.install_script(plan, STAMP, root=self.root), **env
+        )
+
+    def run_text(self, script, **env):
+        full = dict(
+            os.environ,
+            PATH=self.stubs + ":" + os.environ["PATH"],
+            LOG=self.log,
+            FK=self.fk,
+            OUT=self.out,
+            ROOT=self.root,
+            TMPDIR=self.scratch,
+            FAKE_IDS=FAKE_IDS,
+        )
+        # Le compte qui lance les tests a sa propre session : les bouchons
+        # ne doivent voir que celle que `runuser` leur donne.
+        full.pop("XDG_RUNTIME_DIR", None)
+        full.pop("NTFY_PASSWORD", None)
+        full.update(env)
+        if os.path.exists(os.path.join(self.log, "argv")):
+            os.remove(os.path.join(self.log, "argv"))
+        return subprocess.run(
+            ["sh", "-c", script],
+            capture_output=True,
+            text=True,
+            env=full,
+            timeout=60,
+            start_new_session=True,
+        )
+
+    def argv(self):
+        path = os.path.join(self.log, "argv")
+        return self.read(path).splitlines() if os.path.exists(path) else []
+
+    def env_of(self, tag, n=0):
+        return dict(
+            line.split("=", 1)
+            for line in self.read(
+                os.path.join(self.log, f"{tag}.{n}.env")
+            ).splitlines()
+        )
+
+    def state(self):
+        return json.loads(self.read(self.path(ci.STATE_PATH)))
+
+    def assert_no_state(self, done):
+        self.assertNotEqual(done.returncode, 0)
+        self.assertFalse(os.path.exists(self.path(ci.STATE_PATH)))
+        self.assertEqual(ci.marker_lines(done.stdout)[-1], ("SAVED", "no"))
+
+
+class TestContainerInstallRun(ContainerSandbox):
+    """Le script d'installation en conteneurs joué dans une racine
+    temporaire : moteur, comptes, images, configurations, fichier compose,
+    barrière des conteneurs et état."""
+
+    def fresh_docker(self, **changes):
+        ans = container_answers(install_engine=True, **changes)
+        facts = base_facts(engines=cc.EngineFacts())
+        return ci.plan_install(facts, ans, NOW)
+
+    def rootless_plan(self, **changes):
+        ans = container_answers(
+            engine="podman", rootless=True, install_engine=True, **changes
+        )
+        return ci.plan_install(base_facts(engines=engine_facts()), ans, NOW)
+
+    def test_docker_fresh_dev_install(self):
+        plan = self.fresh_docker()
+        # Debian 13 : le client est dans docker-cli, que docker.io ne fait
+        # que recommander.
+        self.assertEqual(
+            plan.engine_packages, ("docker.io", "docker-cli", "docker-compose")
+        )
+        done = self.run_script(plan)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        argv = self.argv()
+        self.assertIn(
+            "apt-get as=root xdg= install -y --no-install-recommends"
+            " docker.io docker-cli docker-compose",
+            argv,
+        )
+        self.assertIn("docker as=root xdg= --version", argv)
+        for svc in ("coturn", "ntfy"):
+            self.assertIn(f"docker as=root xdg= pull {cc.IMAGES[svc]}", argv)
+        self.assertIn(
+            "docker as=root xdg= compose -f /etc/erplibre-call/compose.yml"
+            " -p erplibre-call up -d",
+            argv,
+        )
+        self.assertFalse([line for line in argv if "--force-recreate" in line])
+        coturn = self.env_of("install_coturn")
+        self.assertEqual(coturn["TURN_TARGET"], "container")
+        self.assertEqual(coturn["TURN_SERVICE_USER"], "erplibre-coturn")
+        # Les comptes manquants sont créés comme install_ntfy.sh crée
+        # « ntfy », sans connexion.
+        for account in ("erplibre-coturn", "ntfy"):
+            self.assertIn(
+                "useradd as=root xdg= --system --no-create-home"
+                f" --shell /usr/sbin/nologin {account}",
+                argv,
+            )
+        state = self.state()
+        self.assertEqual(state["version"], 2)
+        self.assertEqual(state["method"], "container")
+        block = state["container"]
+        self.assertEqual(
+            sorted(block["images_pulled"]), sorted(cc.IMAGES.values())
+        )
+        self.assertEqual(
+            block["engine_packages_added"],
+            ["docker.io", "docker-cli", "docker-compose"],
+        )
+        self.assertEqual(block["accounts_added"], ["erplibre-coturn", "ntfy"])
+        self.assertIsNone(block["restart_unit_enabled"])
+        self.assertIsNone(cc.container_block_problem(state))
+        self.assertEqual(
+            (
+                state["services"]["coturn"]["uid"],
+                state["services"]["coturn"]["gid"],
+            ),
+            (997, 997),
+        )
+        self.assertEqual(state["services"]["ntfy"]["uid"], 996)
+        # Le passage root et la relecture de sa sortie donnent le même état.
+        self.assertEqual(state, ci.installed_state(plan, STAMP, done.stdout))
+        compose = self.path(cc.COMPOSE_FILE)
+        self.assertEqual(
+            self.read(compose),
+            cc.compose_resolved(
+                plan.compose, {"coturn": "997:997", "ntfy": "996:996"}
+            ),
+        )
+        self.assertEqual(stat.S_IMODE(os.stat(compose).st_mode), 0o640)
+        self.assertIn(f"chown as=root xdg= root:root {compose}.new", argv)
+        # Les données de ntfy sont au compte de son conteneur.
+        for path in (ci.NTFY_DATA_DIR, ci.NTFY_CACHE_DIR):
+            self.assertTrue(os.path.isdir(self.path(path)))
+            self.assertIsNotNone(reowned(argv, "996:996", self.path(path)))
+        self.assertEqual(
+            self.read(self.path(ci.NTFY_CONFIG)), plan.configs["ntfy"]
+        )
+        # L'empreinte en attente devient celle que coturn sert.
+        self.assertEqual(
+            self.read(self.path(ci.COTURN_APPLIED)).strip(), "empreinte-0"
+        )
+        self.assertFalse(os.path.exists(self.path(ci.COTURN_APPLIED_PENDING)))
+        self.assertFalse(
+            os.path.exists(self.path(ci.PENDING_DIR + "/container.json"))
+        )
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("ACTIVE", "coturn active"), markers)
+        self.assertIn(("ACTIVE", "ntfy active"), markers)
+        self.assertEqual(markers[-1], ("SAVED", "yes"))
+        self.assertEqual(os.listdir(self.scratch), [])
+
+    def test_admin_password_only_in_the_environment(self):
+        plan = self.fresh_docker()
+        done = self.run_script(plan)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        passwords = [
+            v for n, v in ci.marker_lines(done.stdout) if n == "ADMIN_PASSWORD"
+        ]
+        self.assertEqual(len(passwords), 1)
+        self.assertEqual(
+            self.read(os.path.join(self.fk, "password")), passwords[0]
+        )
+        self.assertNotIn(passwords[0], "\n".join(self.argv()))
+        adds = [line for line in self.argv() if " add --role=admin " in line]
+        self.assertEqual(
+            adds,
+            [
+                "docker as=root xdg= exec -e NTFY_PASSWORD -u 996:996"
+                " erplibre-call-ntfy ntfy user --config /etc/ntfy/server.yml"
+                " add --role=admin erplibre"
+            ],
+        )
+        # Un compte déjà là n'est pas recréé.
+        done = self.run_script(plan)
+        self.assertFalse(
+            [
+                n
+                for n, _v in ci.marker_lines(done.stdout)
+                if n == "ADMIN_PASSWORD"
+            ]
+        )
+
+    def test_pull_rate_limit_stops_before_anything(self):
+        plan = self.fresh_docker()
+        done = self.run_script(
+            plan,
+            FAKE_PULL_OUT="toomanyrequests: You have reached your rate limit",
+        )
+        self.assert_no_state(done)
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("PULL_FAILED", "coturn rate-limit"), markers)
+        argv = self.argv()
+        self.assertFalse([line for line in argv if line.startswith("bash ")])
+        self.assertFalse([line for line in argv if " compose " in line])
+        self.assertFalse(os.path.exists(self.path(cc.COMPOSE_FILE)))
+        # Les fiches des services disent la méthode du passage coupé.
+        origin = json.loads(
+            self.read(self.path(ci.PENDING_DIR + "/coturn.json"))
+        )
+        self.assertEqual(origin["method"], "container")
+        # Ce que le passage a déjà ajouté reste consigné dans la fiche, que
+        # la désinstallation sans état signale.
+        fiche = json.loads(
+            self.read(self.path(ci.PENDING_DIR + "/container.json"))
+        )
+        listed = subprocess.run(
+            ["sh", "-c", ci.uninstall_script(None, False, STAMP, self.root)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertIn(("PENDING", "container"), ci.marker_lines(listed.stdout))
+        self.assertEqual(
+            fiche,
+            {
+                "accounts_added": ["erplibre-coturn", "ntfy"],
+                "engine_packages_added": [
+                    "docker.io",
+                    "docker-cli",
+                    "docker-compose",
+                ],
+                "images_pulled": [],
+                "linger_added": False,
+                "restart_unit_enabled": None,
+            },
+        )
+
+    def test_engine_without_its_command_stops_before_any_account(self):
+        # Des paquets posés qui ne donnent pas la commande du moteur (un
+        # client recommandé seulement, que --no-install-recommends écarte)
+        # arrêtent le script sur cette cause, avant comptes et images.
+        for plan in (self.fresh_docker(), self.rootless_plan()):
+            engine = plan.new_state["container"]["engine"]
+            with self.subTest(engine=engine):
+                done = self.run_script(plan, FAKE_NO_CLI="1")
+                self.assert_no_state(done)
+                markers = ci.marker_lines(done.stdout)
+                self.assertIn(("FAILED", "engine-command"), markers)
+                for package in plan.engine_packages:
+                    self.assertIn(("ENGINE_PACKAGE", package), markers)
+                argv = self.argv()
+                self.assertIn(f"{engine} as=root xdg= --version", argv)
+                self.assertFalse(
+                    [line for line in argv if line.startswith("useradd ")]
+                )
+                self.assertFalse([line for line in argv if " pull " in line])
+
+    def test_pull_failure_other_than_the_registry_limit(self):
+        done = self.run_script(
+            self.fresh_docker(), FAKE_PULL_OUT="dial tcp: no such host"
+        )
+        self.assert_no_state(done)
+        self.assertIn(
+            ("PULL_FAILED", "coturn failed"), ci.marker_lines(done.stdout)
+        )
+
+    def test_fiche_carried_into_the_next_plan(self):
+        fiche = {
+            "accounts_added": ["erplibre-coturn", "root"],
+            "engine_packages_added": ["docker.io", "x;y"],
+            "images_pulled": [cc.IMAGES["coturn"], "autre/image"],
+            "linger_added": False,
+            "restart_unit_enabled": "docker.service",
+        }
+        ans = container_answers(install_engine=True)
+        facts = base_facts(engines=engine_facts(), container_pending=fiche)
+        block = ci.plan_install(facts, ans, NOW).new_state["container"]
+        self.assertEqual(block["accounts_added"], ["erplibre-coturn"])
+        self.assertEqual(block["engine_packages_added"], ["docker.io"])
+        self.assertEqual(block["images_pulled"], [cc.IMAGES["coturn"]])
+        self.assertEqual(block["restart_unit_enabled"], "docker.service")
+        # Une relance qui n'aurait rien d'autre à faire écrit l'état.
+        installed = container_installed(ans)
+        self.assertTrue(ci.plan_install(installed, ans, NOW).nothing_to_do)
+        pending = dataclasses.replace(installed, container_pending=fiche)
+        self.assertFalse(ci.plan_install(pending, ans, NOW).nothing_to_do)
+        # La sonde relit la fiche.
+        output = DEBIAN_PROBE.replace(
+            "@@END",
+            "@@PENDING container " + b64(json.dumps(fiche)) + "\n@@END",
+        )
+        self.assertEqual(ci.parse_probe(output).container_pending, fiche)
+
+    def test_engine_unit_enabled_only_when_it_was_not(self):
+        plan = self.fresh_docker()
+        done = self.run_script(
+            plan,
+            ENABLED_docker_service="disabled",
+            ACTIVE_docker_service="inactive",
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        argv = self.argv()
+        self.assertIn("systemctl as=root xdg= enable docker.service", argv)
+        self.assertIn("systemctl as=root xdg= start docker.service", argv)
+        self.assertEqual(
+            self.state()["container"]["restart_unit_enabled"], "docker.service"
+        )
+        ans = container_answers(engine="podman")
+        plan = ci.plan_install(base_facts(engines=engine_facts()), ans, NOW)
+        done = self.run_script(plan, ENABLED_podman_restart_service="disabled")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        argv = self.argv()
+        self.assertIn(
+            "systemctl as=root xdg= enable podman-restart.service", argv
+        )
+        self.assertNotIn(
+            "systemctl as=root xdg= start podman-restart.service", argv
+        )
+        self.assertTrue(
+            [line for line in argv if line.startswith("podman as=root ")]
+        )
+        self.assertEqual(
+            self.state()["container"]["restart_unit_enabled"],
+            "podman-restart.service",
+        )
+
+    def test_rootless_runs_every_podman_call_under_its_account(self):
+        write(self.path("/etc/subuid"), "autre:100000:65536\n", 0o644)
+        plan = self.rootless_plan()
+        done = self.run_script(plan)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        argv = self.argv()
+        # `podman --version` seul tourne en root, comme dans la sonde : le
+        # client répond sans toucher à aucun stockage.
+        self.assertIn("podman as=root xdg= --version", argv)
+        engine = [
+            line
+            for line in argv
+            if line.split()[0] in ("podman", "podman-compose")
+            and line != "podman as=root xdg= --version"
+        ]
+        self.assertTrue(engine)
+        for line in engine:
+            self.assertTrue(
+                line.split()[1:3] == ["as=erplibre-call", "xdg=/run/user/995"],
+                line,
+            )
+        for line in argv:
+            if line.startswith("runuser "):
+                self.assertTrue(
+                    line.startswith(
+                        "runuser as=root xdg= -u erplibre-call -- env -C /"
+                        " XDG_RUNTIME_DIR=/run/user/995"
+                        " DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/995/bus "
+                    ),
+                    line,
+                )
+        self.assertIn(
+            "useradd as=root xdg= --system --create-home --home-dir"
+            " /var/lib/erplibre-call-podman --shell /usr/sbin/nologin"
+            " erplibre-call",
+            argv,
+        )
+        # La plage subordonnée commence après la plus haute déjà donnée.
+        self.assertIn(
+            "usermod as=root xdg= --add-subuids 165536-231071 erplibre-call",
+            argv,
+        )
+        self.assertIn(
+            "usermod as=root xdg= --add-subgids 100000-165535 erplibre-call",
+            argv,
+        )
+        self.assertIn(
+            "loginctl as=root xdg= enable-linger erplibre-call", argv
+        )
+        self.assertIn(
+            "systemctl as=erplibre-call xdg=/run/user/995 --user enable"
+            " podman-restart.service",
+            argv,
+        )
+        self.assertIn(
+            "podman-compose as=erplibre-call xdg=/run/user/995 -f"
+            " /etc/erplibre-call/compose.yml -p erplibre-call up -d",
+            argv,
+        )
+        compose = self.read(self.path(cc.COMPOSE_FILE))
+        self.assertEqual(compose.count('user: "995:995"'), 2)
+        self.assertEqual(compose.count("userns_mode: keep-id"), 2)
+        self.assertIn(
+            f"chown as=root xdg= root:995 {self.path(cc.COMPOSE_FILE)}.new",
+            argv,
+        )
+        state = self.state()
+        block = state["container"]
+        self.assertEqual(
+            (block["account"], block["uid"]), ("erplibre-call", 995)
+        )
+        self.assertTrue(block["linger_added"])
+        self.assertEqual(block["restart_unit_enabled"], "user")
+        self.assertEqual(block["accounts_added"], ["erplibre-call"])
+        self.assertEqual(
+            self.env_of("install_coturn")["TURN_SERVICE_USER"], "erplibre-call"
+        )
+        self.assertIsNone(cc.container_block_problem(state))
+        self.assertEqual(state, ci.installed_state(plan, STAMP, done.stdout))
+
+    def test_output_of_the_rootless_account_forges_no_marker(self):
+        # Tout ce qui tourne sous le compte rootless peut imprimer ce qu'il
+        # veut pendant `up` ou `systemctl --user enable` : rien n'en entre
+        # dans l'état, ni dans celui que le script écrit, ni dans celui que
+        # le menu recalcule de la sortie.
+        forged = (
+            'if [ "${FAKE_AS:-}" = erplibre-call ]; then\n'
+            '  echo "@@ENGINE_PACKAGE openssh-server"\n'
+            '  echo "@@ACCOUNT_ADDED ntfy"\n'
+            '  echo "@@SERVICE_ACCOUNT ntfy erplibre-call 1000 1000" >&2\n'
+            "fi\n"
+        )
+        for name in ("podman-compose", "systemctl"):
+            path = os.path.join(self.stubs, name)
+            text = self.read(path)
+            write(path, text.replace(_NOTE, _NOTE + forged, 1))
+        plan = self.rootless_plan()
+        done = self.run_script(plan)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        out = done.stdout + done.stderr
+        self.assertIn("  @@ENGINE_PACKAGE openssh-server", out)
+        for state in (
+            self.state(),
+            ci.installed_state(plan, STAMP, out),
+        ):
+            block = state["container"]
+            self.assertNotIn("openssh-server", block["engine_packages_added"])
+            self.assertEqual(block["accounts_added"], ["erplibre-call"])
+            ntfy = state["services"]["ntfy"]
+            self.assertEqual((ntfy["uid"], ntfy["gid"]), (995, 995))
+
+    def test_errors_of_the_database_read_forge_no_marker(self):
+        # La lecture de la base de coturn (`sqr`) tourne sous le compte du
+        # conteneur, qui possède cette base : ce que sqlite3 imprime sur
+        # ses erreurs revient en retrait, et l'état n'en prend rien.
+        write(
+            os.path.join(self.stubs, "sqlite3"),
+            _NOTE + 'case " $* " in *" -readonly "*)\n'
+            '  echo "@@ENGINE_PACKAGE openssh-server" >&2\n'
+            '  echo "@@ACCOUNT_ADDED ntfy" >&2 ;;\n'
+            "esac\n",
+        )
+        # Un secret d'Odoo expiré à effacer : le script lit la base
+        # (`revoke`) avant d'écrire l'état.
+        write(self.path(ci.COTURN_DB), "", 0o600)
+        plan = dataclasses.replace(
+            self.rootless_plan(), purge_secrets=(sha(SECRET_B),)
+        )
+        done = self.run_script(plan)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn(
+            "sqlite3 as=erplibre-call xdg= -readonly -bail -init /dev/null",
+            "\n".join(self.argv()),
+        )
+        out = done.stdout + done.stderr
+        self.assertIn("  @@ENGINE_PACKAGE openssh-server", out)
+        lines = out.splitlines()
+        self.assertNotIn("@@ENGINE_PACKAGE openssh-server", lines)
+        self.assertNotIn("@@ACCOUNT_ADDED ntfy", lines)
+        for state in (self.state(), ci.installed_state(plan, STAMP, out)):
+            block = state["container"]
+            self.assertNotIn("openssh-server", block["engine_packages_added"])
+            self.assertEqual(block["accounts_added"], ["erplibre-call"])
+
+    def test_subordinate_range_follows_the_highest_one(self):
+        # Une plage d'un autre compte qui n'est pas de 65 536 ids : la
+        # nouvelle commence à sa fin, sans recouvrement.
+        write(self.path("/etc/subuid"), "autre:100000:70000\n", 0o644)
+        write(self.path("/etc/subgid"), "autre:100000:70000\n", 0o644)
+        done = self.run_script(self.rootless_plan())
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        argv = self.argv()
+        for kind in ("subuids", "subgids"):
+            self.assertIn(
+                f"usermod as=root xdg= --add-{kind} 170000-235535"
+                " erplibre-call",
+                argv,
+            )
+        # Le compte a déjà sa plage : aucune autre ne s'ajoute.
+        for name in ("subuid", "subgid"):
+            write(
+                self.path(f"/etc/{name}"),
+                "autre:100000:70000\nerplibre-call:300000:65536\n",
+                0o644,
+            )
+        done = self.run_script(self.rootless_plan())
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertFalse(
+            [line for line in self.argv() if line.startswith("usermod ")]
+        )
+
+    def test_rootless_session_that_never_appears_stops(self):
+        # Le dossier de la session paraît, le bus de son gestionnaire
+        # jamais : le script n'attend que 30 s simulées (sleep en
+        # bouchon), puis s'arrête avant tout `systemctl --user`.
+        write(
+            os.path.join(self.stubs, "loginctl"),
+            _NOTE + 'mkdir -p "$ROOT/run/user/995"\n',
+        )
+        done = self.run_script(self.rootless_plan())
+        # Seul `dbus.socket` est démarré, une fois, rien d'autre sous
+        # `systemctl --user` avant le bus.
+        self.assertEqual(
+            [
+                line
+                for line in self.argv()
+                if line.startswith("systemctl ") and " --user " in line
+            ],
+            [
+                "systemctl as=erplibre-call xdg=/run/user/995 --user start"
+                " dbus.socket"
+            ],
+        )
+        self.assert_no_state(done)
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("FAILED", "rootless-session"), markers)
+        self.assertEqual(
+            len([line for line in self.argv() if line.startswith("sleep ")]),
+            30,
+        )
+        # Le constat dit lequel manque : dossier, gestionnaire, unité du bus.
+        self.assertIn(
+            ("ROOTLESS_SESSION", "run-dir=1 manager=active bus-unit=0"),
+            markers,
+        )
+        self.assertIn(
+            "systemctl as=root xdg= is-active user@995.service", self.argv()
+        )
+
+    def test_rootless_session_report_reads_each_fact(self):
+        # Sans dossier ni gestionnaire, unité du bus présente : le constat
+        # le dit tel quel.
+        write(os.path.join(self.stubs, "loginctl"), _NOTE)
+        write(self.path(cc.USER_BUS_UNITS[0]), "", 0o644)
+        done = self.run_script(
+            self.rootless_plan(), ACTIVE_user_995_service="inactive"
+        )
+        self.assert_no_state(done)
+        self.assertIn(
+            ("ROOTLESS_SESSION", "run-dir=0 manager=inactive bus-unit=1"),
+            ci.marker_lines(done.stdout),
+        )
+
+    def test_rootless_session_started_before_the_bus_package_gets_its_bus(
+        self,
+    ):
+        # Gestionnaire du compte lancé avant dbus-user-session (relance sur
+        # un hôte où le bus manquait) : le démarrage de dbus.socket ouvre
+        # le bus, et l'installation continue.
+        write(
+            os.path.join(self.stubs, "loginctl"),
+            _NOTE + 'mkdir -p "$ROOT/run/user/995"\n',
+        )
+        write(
+            os.path.join(self.stubs, "systemctl"),
+            CONTAINER_STUBS["systemctl"].replace(
+                'if [ "$1" = --user ]; then\n  shift\n',
+                'if [ "$1" = --user ]; then\n  shift\n'
+                '  [ "$*" = "start dbus.socket" ]'
+                ' && : > "$ROOT/run/user/995/bus"\n',
+            ),
+        )
+        done = self.run_script(self.rootless_plan())
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertNotIn("ROOTLESS_SESSION", done.stdout)
+        self.assertIn(
+            "systemctl as=erplibre-call xdg=/run/user/995 --user enable"
+            " podman-restart.service",
+            self.argv(),
+        )
+
+    def test_rootless_fresh_install_adds_the_user_bus_package(self):
+        # podman ne fait que recommander dbus-user-session, d'où vient le
+        # bus du compte : sans lui, la session ne paraît jamais.
+        plan = ci.plan_install(
+            base_facts(engines=cc.EngineFacts()),
+            container_answers(
+                engine="podman", rootless=True, install_engine=True
+            ),
+            NOW,
+        )
+        self.assertEqual(
+            plan.engine_packages,
+            ("podman", "podman-compose", "uidmap", "dbus-user-session"),
+        )
+        done = self.run_script(plan)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn(
+            "apt-get as=root xdg= install -y --no-install-recommends"
+            " podman podman-compose uidmap dbus-user-session",
+            self.argv(),
+        )
+        self.assertIn(
+            "dbus-user-session",
+            self.state()["container"]["engine_packages_added"],
+        )
+
+    def test_no_docker_group_nor_dropped_capability(self):
+        plans = [
+            self.fresh_docker(),
+            self.rootless_plan(),
+            ci.plan_install(
+                base_facts(engines=engine_facts()),
+                container_answers(engine="podman"),
+                NOW,
+            ),
+        ]
+        for plan in plans:
+            script = ci.install_script(plan, STAMP)
+            for word in (
+                "usermod -aG",
+                "gpasswd",
+                "no-new-privileges",
+                "docker group",
+            ):
+                self.assertNotIn(word, script)
+            self.assertNotIn("no-new-privileges", plan.compose)
+
+    def test_exited_container_writes_no_state_and_drops_the_digest(self):
+        done = self.run_script(
+            self.fresh_docker(), FAKE_STATUS_coturn="exited"
+        )
+        self.assert_no_state(done)
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("ACTIVE", "coturn exited"), markers)
+        self.assertIn(("ACTIVE", "ntfy active"), markers)
+        self.assertFalse(os.path.exists(self.path(ci.COTURN_APPLIED_PENDING)))
+        self.assertFalse(os.path.exists(self.path(ci.COTURN_APPLIED)))
+        self.assertTrue(
+            os.path.exists(self.path(ci.PENDING_DIR + "/container.json"))
+        )
+
+    def test_fiche_written_before_the_containers_start(self):
+        # Moteur, comptes et images déjà là : seul le lancement laisse une
+        # trace, la fiche, que la relance lit pour reconnaître ses
+        # conteneurs.
+        write(
+            os.path.join(self.fk, "passwd"),
+            "erplibre-coturn:x:997:997::/nonexistent:/usr/sbin/nologin\n"
+            "ntfy:x:996:996::/nonexistent:/usr/sbin/nologin\n",
+            0o644,
+        )
+        write(
+            os.path.join(self.fk, "images"),
+            "".join(ref + "\n" for ref in cc.IMAGES.values()),
+            0o644,
+        )
+        plan = ci.plan_install(
+            base_facts(engines=engine_facts()), container_answers(), NOW
+        )
+        self.assertEqual(plan.engine_packages, ())
+        done = self.run_script(plan, FAKE_STATUS_coturn="exited")
+        self.assert_no_state(done)
+        fiche = self.path(ci.PENDING_DIR + "/container.json")
+        self.assertEqual(
+            json.loads(self.read(fiche)),
+            {
+                "accounts_added": [],
+                "engine_packages_added": [],
+                "images_pulled": [],
+                "linger_added": False,
+                "restart_unit_enabled": None,
+            },
+        )
+        argv = self.argv()
+        self.assertTrue([line for line in argv if " up -d" in line])
+
+    def rerun_plan(self, ans):
+        """Plan de la relance, de l'état que le premier passage a écrit."""
+        facts = dataclasses.replace(
+            container_installed(ans), state=self.state()
+        )
+        return ci.plan_install(facts, ans, NOW)
+
+    def test_second_run_pulls_nothing_and_recreates_nothing(self):
+        ans = container_answers(install_engine=True)
+        first = self.run_script(self.fresh_docker())
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        done = self.run_script(self.rerun_plan(ans), FAKE_RECREATE="0")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        argv = self.argv()
+        self.assertFalse([line for line in argv if " pull " in line])
+        self.assertFalse([line for line in argv if " up " in line + " "])
+        self.assertFalse([line for line in argv if " restart " in line])
+        # Le conteneur de ntfy tourne : ses données restent telles quelles.
+        for path in (ci.NTFY_DATA_DIR, ci.NTFY_CACHE_DIR):
+            self.assertFalse(
+                [line for line in argv if f" {self.path(path)}" in line]
+            )
+        self.assertFalse(
+            [line for line in argv if line.startswith("useradd ")]
+        )
+        self.assertFalse(
+            [line for line in argv if line.startswith("apt-get ")]
+        )
+        block = self.state()["container"]
+        # Ce que le premier passage a ajouté reste consigné.
+        self.assertEqual(
+            sorted(block["images_pulled"]), sorted(cc.IMAGES.values())
+        )
+        self.assertEqual(block["accounts_added"], ["erplibre-coturn", "ntfy"])
+
+    def test_changed_coturn_config_recreates_only_coturn(self):
+        ans = container_answers(install_engine=True)
+        first = self.run_script(self.fresh_docker())
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        done = self.run_script(self.rerun_plan(ans), FAKE_RECREATE="1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        argv = self.argv()
+        ups = [line for line in argv if " up " in line + " "]
+        up = (
+            "docker as=root xdg= compose -f /etc/erplibre-call/compose.yml"
+            " -p erplibre-call up -d coturn"
+        )
+        self.assertEqual(ups, [up])
+        # Retiré avec ses volumes anonymes avant d'être recréé : le volume
+        # que l'image de coturn déclare ne reste pas derrière.
+        stop = "docker as=root xdg= stop erplibre-call-coturn"
+        remove = "docker as=root xdg= rm -v erplibre-call-coturn"
+        self.assertLess(argv.index(stop), argv.index(remove))
+        self.assertLess(argv.index(remove), argv.index(up))
+        self.assertFalse([line for line in argv if "--force-recreate" in line])
+        self.assertFalse(
+            [
+                line
+                for line in argv
+                if "erplibre-call-ntfy" in line
+                and (" rm " in line or " stop " in line)
+            ]
+        )
+
+    def rerun_on_a_changed_compose_file(self, engine):
+        """argv de la relance de `engine` en root, le fichier compose de
+        l'hôte changé depuis le premier passage."""
+        ans = container_answers(engine=engine, install_engine=True)
+        plan = ci.plan_install(base_facts(engines=engine_facts()), ans, NOW)
+        first = self.run_script(plan)
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        with open(self.path(cc.COMPOSE_FILE), "a") as handle:
+            handle.write("# change\n")
+        done = self.run_script(self.rerun_plan(ans), FAKE_RECREATE="0")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return self.argv()
+
+    def test_changed_compose_file_takes_podman_containers_with_volumes(self):
+        # podman-compose recrée tout le projet quand le fichier change, et
+        # retire alors les conteneurs sans -v : l'outil les retire d'abord,
+        # chacun avec ses volumes anonymes.
+        argv = self.rerun_on_a_changed_compose_file("podman")
+        up = argv.index(
+            "podman-compose as=root xdg= -f /etc/erplibre-call/compose.yml"
+            " -p erplibre-call up -d"
+        )
+        for svc in ("coturn", "ntfy"):
+            remove = f"podman as=root xdg= rm -v {cc.CONTAINERS[svc]}"
+            self.assertLess(argv.index(remove), up)
+
+    def test_changed_compose_file_leaves_docker_containers_to_compose(self):
+        # Docker compose ne recrée que le service changé et garde ses
+        # volumes anonymes : rien n'est retiré avant son `up`.
+        argv = self.rerun_on_a_changed_compose_file("docker")
+        self.assertIn(
+            "docker as=root xdg= compose -f /etc/erplibre-call/compose.yml"
+            " -p erplibre-call up -d",
+            argv,
+        )
+        self.assertFalse([line for line in argv if " rm " in line])
+
+    def test_changed_ntfy_config_restarts_the_running_ntfy(self):
+        first = self.run_script(self.fresh_docker())
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        common = dict(method="container", engine="docker", install_engine=True)
+        for name, ans in (
+            ("port", answers(ntfy_port=9090, **common)),
+            ("certificate", supplied(ntfy_port=9090, **common)),
+        ):
+            with self.subTest(name):
+                plan = self.rerun_plan(ans)
+                self.assertFalse(plan.nothing_to_do)
+                done = self.run_script(plan, FAKE_RECREATE="0")
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                restarts = [
+                    line for line in self.argv() if " restart " in line
+                ]
+                self.assertEqual(
+                    restarts,
+                    [
+                        "docker as=root xdg= compose -f"
+                        " /etc/erplibre-call/compose.yml -p erplibre-call"
+                        " restart ntfy"
+                    ],
+                )
+        # Un conteneur arrêté démarre par `up -d` et lit la configuration
+        # écrite : rien à redémarrer.
+        write(
+            os.path.join(self.fk, "container.erplibre-call-ntfy"), "exited\n"
+        )
+        ans = container_answers(install_engine=True, ntfy_port=9191)
+        done = self.run_script(self.rerun_plan(ans), FAKE_RECREATE="0")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertFalse([line for line in self.argv() if " restart " in line])
+
+    def test_ntfy_data_reowned_only_with_its_container_stopped(self):
+        first = self.run_script(self.fresh_docker())
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        write(
+            os.path.join(self.fk, "container.erplibre-call-ntfy"),
+            "restarting\n",
+        )
+        ans = container_answers(install_engine=True)
+        done = self.run_script(self.rerun_plan(ans), FAKE_RECREATE="0")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        argv = self.argv()
+        stop = argv.index("docker as=root xdg= stop erplibre-call-ntfy")
+        chown = reowned(argv, "996:996", self.path(ci.NTFY_DATA_DIR))
+        self.assertLess(stop, chown)
+
+    def test_hardlink_in_ntfy_data_changes_nothing(self):
+        # Un fichier à deux liens physiques dans le dossier du compte : root
+        # ne le rend à personne.
+        data = self.path(ci.NTFY_DATA_DIR)
+        os.makedirs(data)
+        outside = self.path("/etc/fichier-de-root")
+        write(outside, "secret de root", 0o600)
+        os.link(outside, os.path.join(data, "lien"))
+        done = self.run_script(self.fresh_docker())
+        self.assert_no_state(done)
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("UNSAFE_TREE", ci.NTFY_DATA_DIR), markers)
+        self.assertIn(("FAILED", "ntfy-data"), markers)
+        self.assertIsNone(reowned(self.argv(), "996:996", data))
+        self.assertFalse([line for line in self.argv() if " up " in line])
+
+    def test_stopped_container_is_brought_up(self):
+        first = self.run_script(self.fresh_docker())
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        write(
+            os.path.join(self.fk, "container.erplibre-call-ntfy"), "exited\n"
+        )
+        ans = container_answers(install_engine=True)
+        done = self.run_script(self.rerun_plan(ans), FAKE_RECREATE="0")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        ups = [line for line in self.argv() if " up " in line + " "]
+        self.assertEqual(
+            ups,
+            [
+                "docker as=root xdg= compose -f /etc/erplibre-call/compose.yml"
+                " -p erplibre-call up -d"
+            ],
+        )
+
+    def test_production_letsencrypt_second_pass_recreates_coturn_once(self):
+        ans = coturn_only(method="container", engine="docker")
+        plan = ci.plan_install(base_facts(engines=engine_facts()), ans, NOW)
+        done = self.run_script(
+            plan,
+            {"install_certbot": CERTBOT_ISSUED},
+            FAKE_LINEAGE=self.path(LINEAGE),
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        argv = self.argv()
+        passes = [line for line in argv if line == "bash install_coturn"]
+        self.assertEqual(len(passes), 2)
+        second = self.env_of("install_coturn", 1)
+        self.assertEqual(second["TURN_TARGET"], "container")
+        self.assertEqual(second["TURN_SERVICE_USER"], "erplibre-coturn")
+        self.assertEqual(
+            second["TURN_CERT_FILE"], self.path(LINEAGE) + "/fullchain.pem"
+        )
+        recreate = [line for line in argv if line.endswith(" up -d coturn")]
+        self.assertEqual(len(recreate), 1)
+        self.assertLess(
+            argv.index("docker as=root xdg= rm -v erplibre-call-coturn"),
+            argv.index(recreate[0]),
+        )
+        self.assertFalse([line for line in argv if "--force-recreate" in line])
+        self.assertLess(argv.index(passes[0]), argv.index(recreate[0]))
+        self.assertLess(
+            [
+                i
+                for i, line in enumerate(argv)
+                if line == "bash install_coturn"
+            ][1],
+            argv.index(recreate[0]),
+        )
+        self.assertEqual(
+            self.read(self.path(ci.COTURN_APPLIED)).strip(), "empreinte-1"
+        )
+        self.assertEqual(self.state()["version"], 2)
+
+    def test_pull_classification_matches_the_python_rule(self):
+        # Une seule liste de sorties pour la règle Python et sa copie shell.
+        samples = [
+            "toomanyrequests: You have reached your pull rate limit",
+            "Error response from daemon: TOOMANYREQUESTS",
+            "reading manifest: received 429 Too Many",
+            "status\t429\tToo Many",
+            "HTTP/429",
+            "429",
+            "at429 y",
+            "size 14290 bytes",
+            "dial tcp: lookup registry: no such host",
+            "",
+        ]
+        plan = self.fresh_docker()
+        helpers = ci._container_helper_lines(
+            plan, ci.written_state(plan, STAMP)
+        )
+        start = helpers.index("pullclass() {")
+        script = "\n".join(helpers[start : helpers.index("}", start) + 1])
+        for text in samples:
+            with self.subTest(text=text):
+                sample = os.path.join(self.scratch, "sortie")
+                write(sample, text + "\n", 0o644)
+                done = subprocess.run(
+                    ["sh", "-c", f'{script}\npullclass "$1"', "sh", sample],
+                    capture_output=True,
+                    text=True,
+                    env=dict(
+                        os.environ, PATH=self.stubs + ":" + os.environ["PATH"]
+                    ),
+                    timeout=30,
+                )
+                self.assertEqual(done.stdout.strip(), cc.classify_pull(text))
+
+
+# Secrets d'Odoo inventés dans la base de coturn d'un hôte qui migre.
+MIGRATION_SECRETS = (
+    ("turn.exemple.test", "InventeSecretMigration_A0123456789abcdefgh"),
+    ("turn.exemple.test", "InventeSecretMigration_B0123456789abcdefgh"),
+)
+USER_DB = b"SQLite format 3\0base des comptes inventee\n"
+
+
+def packages_host(ans, ntfy_adopted=False):
+    """Faits d'un hôte où une installation par paquets de `ans` a réussi :
+    coturn et ntfy actifs sur leur configuration, Docker présent, comptes
+    des paquets. `ntfy_adopted` : le paquet de ntfy était là avant l'outil,
+    actif et activé."""
+    first = ci.plan_install(base_facts(), ans, NOW)
+    state = ci.written_state(first, STAMP)
+    if ntfy_adopted:
+        state["services"]["ntfy"].update(
+            installed_by_tool=False, was_active=True, was_enabled="enabled"
+        )
+    return base_facts(
+        coturn=service("/etc/turnserver.conf", ci.coturn_config(ans)),
+        ntfy=service(ci.NTFY_CONFIG, ci.ntfy_config(ans), unit="ntfy"),
+        state=state,
+        engines=engine_facts(
+            accounts={"turnserver": (998, 998), "ntfy": (996, 996)}
+        ),
+    )
+
+
+class TestMigrationRun(ContainerSandbox):
+    """Migration entre paquets et conteneurs jouée dans le bac à sable :
+    images tirées avant tout arrêt, bases copiées avant toute purge,
+    retour à la méthode d'avant quand la barrière échoue, données et
+    certificats intacts dans les deux cas."""
+
+    def prepare(self, state, cert=None):
+        """L'hôte avant le passage : son état, ses comptes et paquets, une
+        base de coturn (secrets d'Odoo) et une base des comptes de ntfy, la
+        configuration de coturn de l'outil et, avec `cert` (certificat,
+        clé), les copies TLS de coturn et de ntfy."""
+        write(self.path(ci.STATE_PATH), json.dumps(state), 0o600)
+        write(
+            os.path.join(self.fk, "passwd"),
+            "turnserver:x:998:998::/nonexistent:/usr/sbin/nologin\n"
+            "ntfy:x:996:996::/nonexistent:/usr/sbin/nologin\n",
+            0o644,
+        )
+        write(os.path.join(self.fk, "installed"), "coturn\nntfy\nsqlite3\n")
+        os.makedirs(self.path(ci.COTURN_DATA_DIR), exist_ok=True)
+        with sqlite3.connect(self.path(ci.COTURN_DB)) as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS turn_secret"
+                " (realm varchar(127) default '',"
+                " value varchar(127), primary key (realm,value))"
+            )
+            db.executemany(
+                "INSERT OR IGNORE INTO turn_secret VALUES (?, ?)",
+                MIGRATION_SECRETS,
+            )
+        os.makedirs(self.path(ci.NTFY_DATA_DIR), exist_ok=True)
+        with open(self.path(ci.NTFY_AUTH_FILE), "wb") as handle:
+            handle.write(USER_DB)
+        write(
+            self.path("/etc/turnserver.conf"),
+            ci.MARKER + "\nlistening-port=3478\n",
+            0o640,
+        )
+        if cert:
+            for path in (
+                ci.COTURN_TLS_DIR + "/turn",
+                ci.NTFY_TLS_DIR + "/ntfy",
+            ):
+                write(self.path(path + ".crt"), cert[0], 0o644)
+                write(self.path(path + ".key"), cert[1], 0o640)
+        return self.read(self.path(ci.STATE_PATH))
+
+    def secrets(self):
+        with sqlite3.connect(self.path(ci.COTURN_DB)) as db:
+            return sorted(db.execute("SELECT realm, value FROM turn_secret"))
+
+    def read_bytes(self, host_path):
+        with open(self.path(host_path), "rb") as handle:
+            return handle.read()
+
+    def user_db(self):
+        with open(self.path(ci.NTFY_AUTH_FILE), "rb") as handle:
+            return handle.read()
+
+    def to_container(self, ans=None, ntfy_adopted=False, **changes):
+        ans = ans or answers()
+        facts = packages_host(ans, ntfy_adopted)
+        plan = ci.plan_install(
+            facts,
+            dataclasses.replace(
+                ans, method="container", engine="docker", **changes
+            ),
+            NOW,
+        )
+        self.assertEqual(plan.migration, "to_container")
+        self.assertEqual(plan.odoo_readd, ())
+        cert = (ans.cert_pem, ans.key_pem) if ans.cert_pem else None
+        return plan, self.prepare(facts.state, cert)
+
+    def to_packages(self, ans=None, facts=None, **changes):
+        """Plan de retour aux paquets d'un hôte en conteneurs (`facts` :
+        faits de départ de `container_installed`), et l'hôte préparé : ses
+        conteneurs en marche, ses images, son fichier compose."""
+        ans = ans or container_answers()
+        facts = container_installed(ans, facts)
+        plan = ci.plan_install(
+            facts,
+            dataclasses.replace(
+                ans, method="packages", engine=None, rootless=False
+            ),
+            NOW,
+        )
+        self.assertEqual(plan.migration, "to_packages")
+        self.assertEqual(plan.odoo_readd, ())
+        cert = (ans.cert_pem, ans.key_pem) if ans.cert_pem else None
+        before = self.prepare(facts.state, cert)
+        write(
+            os.path.join(self.fk, "passwd"),
+            "erplibre-coturn:x:997:997::/nonexistent:/usr/sbin/nologin\n"
+            "ntfy:x:996:996::/nonexistent:/usr/sbin/nologin\n"
+            "erplibre-call:x:995:995::/var/lib/erplibre-call-podman:"
+            "/usr/sbin/nologin\n",
+            0o644,
+        )
+        write(os.path.join(self.fk, "installed"), "sqlite3\n")
+        write(
+            os.path.join(self.fk, "images"),
+            "".join(ref + "\n" for ref in cc.IMAGES.values()),
+            0o644,
+        )
+        for svc in ("coturn", "ntfy"):
+            write(
+                os.path.join(self.fk, f"container.{cc.CONTAINERS[svc]}"),
+                "running\n",
+                0o644,
+            )
+        write(self.path(cc.COMPOSE_FILE), facts.engines.compose_text, 0o640)
+        return plan, before
+
+    @staticmethod
+    def first(argv, *needles):
+        for index, line in enumerate(argv):
+            if any(needle in line for needle in needles):
+                return index
+        return None
+
+    def to_container_ready(self):
+        """`to_container` sur un hôte qui a déjà les comptes des conteneurs
+        et les images : seul le lancement laisse une trace, la fiche."""
+        plan, before = self.to_container()
+        with open(os.path.join(self.fk, "passwd"), "a") as handle:
+            handle.write(
+                "erplibre-coturn:x:997:997::/nonexistent:/usr/sbin/nologin\n"
+            )
+        write(
+            os.path.join(self.fk, "images"),
+            "".join(ref + "\n" for ref in cc.IMAGES.values()),
+            0o644,
+        )
+        return plan, before
+
+    def fiche(self):
+        path = self.path(ci.PENDING_DIR + "/container.json")
+        return json.loads(self.read(path)) if os.path.exists(path) else None
+
+    def rerun_facts(self):
+        """Faits de la relance : l'hôte d'avant la migration, sa fiche
+        « container » et les conteneurs de l'outil encore là."""
+        facts = packages_host(answers())
+        containers = tuple(
+            (
+                cc.CONTAINERS[svc],
+                "docker",
+                False,
+                self.read(path).strip(),
+                cc.IMAGES[svc],
+            )
+            for svc in ("coturn", "ntfy")
+            for path in [
+                os.path.join(self.fk, f"container.{cc.CONTAINERS[svc]}")
+            ]
+            if os.path.exists(path)
+        )
+        engines = dataclasses.replace(facts.engines, containers=containers)
+        return dataclasses.replace(
+            facts, engines=engines, container_pending=self.fiche()
+        )
+
+    def test_a_rolled_back_migration_takes_its_fiche_away(self):
+        # La fiche est sur l'hôte avant les conteneurs, comme hors
+        # migration ; un retour en arrière qui les retire la retire aussi :
+        # elle ne consignait rien d'autre.
+        plan, before = self.to_container_ready()
+        lines = ci.install_script(plan, STAMP).splitlines()
+        up = lines.index("UP=$CHANGED")
+        self.assertEqual(
+            lines[up + 1 : up + 3],
+            ['FA=0; [ -e "$PENDING/container.json" ] && FA=1', "cfiche"],
+        )
+        done = self.run_script(plan, FAKE_STATUS_coturn="exited")
+        markers = ci.marker_lines(done.stdout)
+        self.assertEqual(
+            markers[-2:], [("MIGRATION", "rolled-back"), ("SAVED", "no")]
+        )
+        self.assertIsNone(self.fiche())
+        self.assertEqual(self.read(self.path(ci.STATE_PATH)), before)
+
+    def assert_rerun_takes_them_back(self):
+        """La relance reconnaît les conteneurs laissés pour siens, les
+        retire avant toute copie de base et tout chown, puis termine la
+        migration."""
+        ans = dataclasses.replace(
+            answers(), method="container", engine="docker"
+        )
+        facts = self.rerun_facts()
+        self.assertTrue(facts.engines.containers)
+        self.assertIsNone(ci.method_refusal(facts, ans))
+        # Sans la fiche, ils restent étrangers.
+        refusal = ci.method_refusal(
+            dataclasses.replace(facts, container_pending=None), ans
+        )
+        self.assertEqual(refusal.key, "call_infra_foreign_container")
+        plan = ci.plan_install(facts, ans, NOW)
+        self.assertEqual(plan.migration, "to_container")
+        done = self.run_script(plan)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(
+            ci.marker_lines(done.stdout)[-2:],
+            [("MIGRATION", "done"), ("SAVED", "yes")],
+        )
+        argv = self.argv()
+        remove = argv.index(
+            f"docker as=root xdg= rm -v {cc.CONTAINERS['coturn']}"
+        )
+        down = self.first(argv, " -p erplibre-call down")
+        backup = self.first(argv, "purge-sees ")
+        chown = self.first(argv, "chown as=root xdg= -R")
+        up = self.first(argv, " -p erplibre-call up -d")
+        self.assertLess(remove, down)
+        self.assertLess(down, chown)
+        self.assertLess(down, up)
+        if backup is not None:
+            self.assertLess(down, backup)
+        self.assertEqual(self.state()["method"], "container")
+        self.assertEqual(self.user_db(), USER_DB)
+
+    def test_containers_of_a_killed_migration_are_taken_back(self):
+        plan, _before = self.to_container_ready()
+        done = self.run_script(plan, FAKE_UP_KILL="1")
+        self.assertEqual(done.returncode, -signal.SIGKILL)
+        self.assertIsNotNone(self.fiche())
+        self.assert_rerun_takes_them_back()
+
+    def test_containers_of_a_rollback_without_down_are_taken_back(self):
+        plan, before = self.to_container_ready()
+        done = self.run_script(
+            plan, FAKE_STATUS_coturn="exited", FAKE_DOWN_FAIL="1"
+        )
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("ROLLBACK_FAILED", "compose-down"), markers)
+        self.assertEqual(self.read(self.path(ci.STATE_PATH)), before)
+        self.assertIsNotNone(self.fiche())
+        self.assert_rerun_takes_them_back()
+
+    def test_pull_precedes_first_stop(self):
+        plan, _before = self.to_container()
+        done = self.run_script(plan)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        argv = self.argv()
+        pull = self.first(argv, " pull ")
+        stop = self.first(argv, " disable --now ", " stop ")
+        self.assertIsNotNone(pull)
+        self.assertIsNotNone(stop)
+        self.assertLess(pull, stop)
+        # Un registre qui refuse : rien n'est arrêté ni purgé, l'état reste.
+        plan, before = self.to_container()
+        os.remove(os.path.join(self.fk, "images"))
+        done = self.run_script(
+            plan,
+            FAKE_PULL_OUT="toomanyrequests: You have reached your rate limit",
+        )
+        self.assertNotEqual(done.returncode, 0)
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("PULL_FAILED", "coturn rate-limit"), markers)
+        self.assertNotIn("MIGRATION", [name for name, _v in markers])
+        argv = self.argv()
+        self.assertIsNone(self.first(argv, " disable ", " stop ", " purge "))
+        self.assertIsNone(self.first(argv, "bash "))
+        self.assertEqual(self.read(self.path(ci.STATE_PATH)), before)
+
+    def test_migration_to_containers_keeps_data_and_the_adopted_unit(self):
+        plan, before = self.to_container(ntfy_adopted=True)
+        secrets = self.secrets()
+        done = self.run_script(plan, FAKE_PURGE_WIPES="1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        markers = ci.marker_lines(done.stdout)
+        self.assertEqual(
+            markers[-2:], [("MIGRATION", "done"), ("SAVED", "yes")]
+        )
+        argv = self.argv()
+        # coturn posé par l'outil : arrêté, copié, puis purgé ; ntfy
+        # adopté : arrêté et désactivé, son paquet reste.
+        stop = argv.index("systemctl as=root xdg= disable --now coturn")
+        purge = argv.index("apt-get as=root xdg= purge -y coturn")
+        self.assertLess(stop, purge)
+        self.assertIn("systemctl as=root xdg= disable --now ntfy", argv)
+        self.assertFalse([line for line in argv if "purge -y ntfy" in line])
+        self.assertIn("purge-sees turndb user.db ", argv)
+        backup = f"{ci.MIGRATION_BACKUP_DIR}/{STAMP}"
+        self.assertIn(("BACKUP", f"{backup}/turndb"), markers)
+        self.assertIn(("BACKUP", f"{backup}/user.db"), markers)
+        self.assertEqual(
+            stat.S_IMODE(os.stat(self.path(backup)).st_mode), 0o700
+        )
+        with open(self.path(f"{backup}/user.db"), "rb") as handle:
+            self.assertEqual(handle.read(), USER_DB)
+        # Copies faites par root, jamais par le compte de l'ancien service.
+        self.assertFalse([line for line in argv if line.startswith("cp ")])
+        self.assertFalse([line for line in argv if " as=turnserver " in line])
+        # Données remises au compte du conteneur, sans suivre de lien.
+        self.assertIsNotNone(
+            reowned(argv, "997:997", self.path(ci.COTURN_DATA_DIR))
+        )
+        self.assertEqual(self.secrets(), secrets)
+        self.assertEqual(self.user_db(), USER_DB)
+        self.assertFalse([line for line in argv if line.startswith("sqlite3")])
+        state = self.state()
+        self.assertEqual(state["version"], 2)
+        ntfy = state["services"]["ntfy"]
+        self.assertEqual(ntfy["unit"], "ntfy")
+        self.assertIs(ntfy["was_active"], True)
+        self.assertEqual(ntfy["was_enabled"], "enabled")
+        self.assertIsNone(state["services"]["coturn"]["unit"])
+        self.assertNotEqual(self.read(self.path(ci.STATE_PATH)), before)
+        self.assertEqual(state, ci.installed_state(plan, STAMP, done.stdout))
+        self.assertTrue(os.path.exists(self.path(cc.COMPOSE_FILE)))
+
+    def test_purged_ntfy_keeps_its_data_and_tls(self):
+        # La purge du paquet de ntfy efface ses dossiers : ils sont mis à
+        # l'abri le temps de la purge, puis remis.
+        plan, _before = self.to_container(supplied())
+        done = self.run_script(plan, FAKE_PURGE_WIPES="1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        argv = self.argv()
+        self.assertIn("apt-get as=root xdg= purge -y ntfy", argv)
+        self.assertEqual(self.user_db(), USER_DB)
+        self.assertEqual(
+            self.read(self.path(ci.NTFY_TLS_DIR + "/ntfy.key")), TURN_KEY
+        )
+        self.assertFalse(
+            os.path.exists(self.path(ci.HOLD_PREFIX + STAMP)), argv
+        )
+        self.assertEqual(self.state()["services"]["ntfy"]["unit"], None)
+        # Le postrm du .deb retire /etc/ntfy resté vide : les copies TLS
+        # remises le recréent traversable pour le compte du conteneur.
+        plan, _before = self.to_container(supplied())
+        config_dir = self.path(os.path.dirname(ci.NTFY_CONFIG))
+        os.chmod(config_dir, 0o755)
+        done = self.run_script(plan, FAKE_PURGE_WIPES="1", FAKE_POSTRM="1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(stat.S_IMODE(os.stat(config_dir).st_mode), 0o755)
+
+    def test_container_exited_rolls_back_to_packages(self):
+        plan, before = self.to_container(ntfy_adopted=True)
+        secrets = self.secrets()
+        done = self.run_script(plan, FAKE_STATUS_coturn="exited")
+        self.assertNotEqual(done.returncode, 0)
+        markers = ci.marker_lines(done.stdout)
+        self.assertEqual(
+            markers[-2:], [("MIGRATION", "rolled-back"), ("SAVED", "no")]
+        )
+        self.assertIn(("ACTIVE", "coturn exited"), markers)
+        backup = f"{ci.MIGRATION_BACKUP_DIR}/{STAMP}"
+        self.assertIn(("BACKUP", f"{backup}/turndb"), markers)
+        argv = self.argv()
+        up = self.first(argv, " up -d")
+        down = self.first(
+            argv,
+            " compose -f /etc/erplibre-call/compose.yml"
+            " -p erplibre-call down",
+        )
+        self.assertIsNotNone(down)
+        self.assertLess(up, down)
+        remove = self.first(argv, "docker as=root xdg= rm -v erplibre-call-")
+        self.assertIsNotNone(remove)
+        self.assertLess(remove, down)
+        self.assertFalse(os.path.exists(self.path(cc.COMPOSE_FILE)))
+        # coturn rejoué par son installateur de paquets, sans la cible
+        # conteneur ; ntfy adopté relancé et réactivé.
+        self.assertEqual(
+            self.env_of("install_coturn", 0)["TURN_TARGET"], "container"
+        )
+        self.assertNotIn("TURN_TARGET", self.env_of("install_coturn", 1))
+        self.assertNotIn("TURN_SERVICE_USER", self.env_of("install_coturn", 1))
+        enable = argv.index("systemctl as=root xdg= enable --now ntfy")
+        self.assertLess(down, enable)
+        data = self.path(ci.NTFY_DATA_DIR)
+        self.assertIsNotNone(reowned(argv, "ntfy:ntfy", data))
+        coturn_dir = self.path(ci.COTURN_DATA_DIR)
+        self.assertIsNotNone(
+            reowned(argv, f"--reference={coturn_dir}", coturn_dir)
+        )
+        self.assertEqual(self.read(self.path(ci.STATE_PATH)), before)
+        self.assertEqual(self.secrets(), secrets)
+        self.assertEqual(self.user_db(), USER_DB)
+
+    def test_cut_during_the_ntfy_purge_rolls_back(self):
+        plan, before = self.to_container(supplied())
+        done = self.run_script(plan, FAKE_PURGE_SIGNAL="ntfy")
+        self.assertEqual(done.returncode, 129, done.stdout + done.stderr)
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("MIGRATION", "rolled-back"), markers)
+        # Les dossiers mis à l'abri pour la purge sont revenus, l'état
+        # d'avant reste.
+        self.assertEqual(self.user_db(), USER_DB)
+        self.assertEqual(
+            self.read(self.path(ci.NTFY_TLS_DIR + "/ntfy.key")), TURN_KEY
+        )
+        self.assertFalse(os.path.exists(self.path(ci.HOLD_PREFIX + STAMP)))
+        self.assertEqual(self.read(self.path(ci.STATE_PATH)), before)
+        self.assertIn("bash install_ntfy", self.argv())
+
+    def test_cut_rollback_outlives_the_reader_of_its_output(self):
+        # Le Ctrl-C ou le terminal fermé qui coupe le script tue aussi le
+        # programme qui lit sa sortie : le retour en arrière va à son terme
+        # sans ce lecteur, son récit dans le journal du dossier des copies.
+        # Pour un enfant tué par TERM ou HUP, le shell imprime d'abord une
+        # ligne dans ce tube fermé, avant même son piège.
+        for signal_name in ("INT", "TERM", "HUP"):
+            with self.subTest(signal_name):
+                self.setUp()  # un bac à sable neuf par signal
+                self.cut_with_the_reader_gone(signal_name)
+
+    def cut_with_the_reader_gone(self, signal_name):
+        plan, before = self.to_container(supplied())
+        for tag in ("install_coturn", "install_ntfy"):
+            write(os.path.join(self.out, tag), "sortie\n" * 50, 0o644)
+        env = dict(
+            os.environ,
+            PATH=self.stubs + ":" + os.environ["PATH"],
+            LOG=self.log,
+            FK=self.fk,
+            OUT=self.out,
+            ROOT=self.root,
+            TMPDIR=self.scratch,
+            FAKE_IDS=FAKE_IDS,
+            FAKE_PURGE_CUT="ntfy",
+            FAKE_CUT_SIGNAL=signal_name,
+        )
+        env.pop("XDG_RUNTIME_DIR", None)
+        proc = subprocess.Popen(
+            ["sh", "-c", ci.install_script(plan, STAMP, root=self.root)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env=env,
+            start_new_session=True,
+        )
+        try:
+            for line in proc.stdout:
+                if line == b"lecteur-parti\n":
+                    break
+            proc.stdout.close()
+            code = proc.wait(timeout=60)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        self.assertEqual(code, 129)
+        log = self.path(f"{ci.MIGRATION_BACKUP_DIR}/{STAMP}/rollback.log")
+        markers = ci.marker_lines(self.read(log))
+        self.assertEqual(markers[-1], ("MIGRATION", "rolled-back"))
+        self.assertNotIn(("MIGRATION", "rollback-failed"), markers)
+        self.assertEqual(self.user_db(), USER_DB)
+        self.assertFalse(os.path.exists(self.path(ci.HOLD_PREFIX + STAMP)))
+        self.assertEqual(self.read(self.path(ci.STATE_PATH)), before)
+        argv = self.argv()
+        cut = argv.index("apt-get as=root xdg= purge -y ntfy")
+        self.assertIn("bash install_ntfy", argv[cut:])
+        self.assertIn("bash install_coturn", argv[cut:])
+
+    def test_dirs_held_by_a_killed_run_come_back_first(self):
+        plan, _before = self.to_container()
+        hold = self.path(ci.HOLD_PREFIX + "20200101-000000")
+        os.makedirs(hold)
+        os.rename(self.path(ci.NTFY_DATA_DIR), hold + "/ntfy-data")
+        done = self.run_script(plan, FAKE_PURGE_WIPES="1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        backup = f"{ci.MIGRATION_BACKUP_DIR}/{STAMP}"
+        self.assertIn(
+            ("BACKUP", f"{backup}/user.db"), ci.marker_lines(done.stdout)
+        )
+        self.assertEqual(self.user_db(), USER_DB)
+        self.assertFalse(os.path.exists(hold))
+        # Leur place reprise entre-temps : rien ne change, l'opérateur
+        # tranche.
+        plan, before = self.to_container()
+        os.makedirs(hold + "/ntfy-data")
+        write(hold + "/ntfy-data/user.db", "ancienne base", 0o600)
+        done = self.run_script(plan)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn(
+            ("FAILED", "hold-ntfy-data"), ci.marker_lines(done.stdout)
+        )
+        self.assertFalse(
+            [line for line in self.argv() if line.startswith("systemctl ")]
+        )
+        self.assertEqual(self.read(self.path(ci.STATE_PATH)), before)
+        self.assertEqual(self.user_db(), USER_DB)
+
+    def test_hardlinked_database_is_never_copied(self):
+        plan, before = self.to_container()
+        outside = self.path("/etc/fichier-de-root")
+        write(outside, "secret de root", 0o600)
+        os.remove(self.path(ci.NTFY_AUTH_FILE))
+        os.link(outside, self.path(ci.NTFY_AUTH_FILE))
+        done = self.run_script(plan)
+        self.assertNotEqual(done.returncode, 0)
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("UNSAFE_TREE", ci.NTFY_AUTH_FILE), markers)
+        self.assertIn(("FAILED", "backup-ntfy"), markers)
+        self.assertFalse(
+            os.path.exists(
+                self.path(f"{ci.MIGRATION_BACKUP_DIR}/{STAMP}/user.db")
+            )
+        )
+        # Le retour en arrière ne rend pas non plus ce dossier au paquet :
+        # l'opérateur le vérifie d'abord.
+        self.assertIn(("ROLLBACK_FAILED", "chown-ntfy"), markers)
+        self.assertIn(("MIGRATION", "rollback-failed"), markers)
+        self.assertIsNone(
+            reowned(self.argv(), "ntfy:ntfy", self.path(ci.NTFY_DATA_DIR))
+        )
+        self.assertEqual(self.read(outside), "secret de root")
+        self.assertEqual(self.read(self.path(ci.STATE_PATH)), before)
+
+    def test_rollback_without_down_leaves_the_data_alone(self):
+        # Les conteneurs ne s'arrêtent pas : aucune étape ne rend leurs
+        # données aux paquets pendant qu'ils y écrivent.
+        plan, _before = self.to_container(ntfy_adopted=True)
+        done = self.run_script(
+            plan, FAKE_STATUS_coturn="exited", FAKE_DOWN_FAIL="1"
+        )
+        self.assertNotEqual(done.returncode, 0)
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("ROLLBACK_FAILED", "compose-down"), markers)
+        self.assertIn(("MIGRATION", "rollback-failed"), markers)
+        argv = self.argv()
+        down = self.first(argv, " -p erplibre-call down")
+        self.assertFalse(
+            [line for line in argv[down:] if line.startswith("chown ")]
+        )
+        self.assertFalse(
+            [line for line in argv[down:] if line.startswith("bash ")]
+        )
+
+    def test_rollback_restores_a_database_the_container_changed(self):
+        # La base des comptes que le conteneur a mise à jour revient à sa
+        # copie : le ntfy de l'hôte, peut-être plus ancien, la relit.
+        plan, _before = self.to_container(ntfy_adopted=True)
+        write(
+            os.path.join(self.stubs, "chown"),
+            _NOTE + 'case " $* " in *" 996:996 "*)'
+            f' printf schema-10 > "$ROOT{ci.NTFY_AUTH_FILE}" ;; esac\n',
+        )
+        done = self.run_script(plan, FAKE_STATUS_coturn="exited")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(self.user_db(), USER_DB)
+        self.assertIn(
+            (
+                "RESTORED",
+                f"{ci.NTFY_AUTH_FILE} {ci.MIGRATION_BACKUP_DIR}"
+                f"/{STAMP}/user.db",
+            ),
+            ci.marker_lines(done.stdout),
+        )
+
+    def test_rollback_restores_a_turndb_the_container_side_changed(self):
+        plan, _before = self.to_container(ntfy_adopted=True)
+        turndb = self.read_bytes(ci.COTURN_DB)
+        done = self.run_script(
+            plan,
+            FAKE_STATUS_coturn="exited",
+            FAKE_TOUCH_install_coturn_0=ci.COTURN_DB,
+        )
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(self.read_bytes(ci.COTURN_DB), turndb)
+        self.assertIn(
+            (
+                "RESTORED",
+                f"{ci.COTURN_DB} {ci.MIGRATION_BACKUP_DIR}/{STAMP}/turndb",
+            ),
+            ci.marker_lines(done.stdout),
+        )
+
+    def test_rollback_gives_an_adopted_ntfy_its_tls_back(self):
+        # Le conteneur avait la clé de ntfy à son groupe : le ntfy adopté,
+        # relancé, la relit sous le sien.
+        plan, _before = self.to_container(supplied(), ntfy_adopted=True)
+        done = self.run_script(plan, FAKE_STATUS_coturn="exited")
+        self.assertNotEqual(done.returncode, 0)
+        argv = self.argv()
+        enable = argv.index("systemctl as=root xdg= enable --now ntfy")
+        for path in (ci.NTFY_TLS_DIR, ci.NTFY_TLS_DIR + "/ntfy.key"):
+            chown = argv.index(
+                f"chown as=root xdg= root:ntfy {self.path(path)}"
+            )
+            self.assertLess(chown, enable)
+
+    def test_arch_rollback_reinstalls_the_purged_coturn(self):
+        # pacman refuse coturn tant que sa configuration existe sans paquet
+        # pour la porter : celle que l'installateur en conteneurs a écrite
+        # après la purge quitte sa place avant le paquet.
+        write(self.path("/etc/os-release"), "ID=arch\n", 0o644)
+        config = ci.COTURN_CONFIGS["arch"]
+        ans = answers(services=frozenset({"coturn"}))
+        arch = base_facts(family="arch", os_id="arch")
+        state = ci.written_state(ci.plan_install(arch, ans, NOW), STAMP)
+        facts = dataclasses.replace(
+            arch,
+            coturn=service(config, ci.coturn_config(ans), unit="turnserver"),
+            state=state,
+            engines=engine_facts(accounts={"turnserver": (998, 998)}),
+        )
+        plan = ci.plan_install(
+            facts,
+            dataclasses.replace(ans, method="container", engine="docker"),
+            NOW,
+        )
+        self.assertEqual(plan.migration, "to_container")
+        before = self.prepare(state)
+        secrets = self.secrets()
+        write(os.path.join(self.fk, "installed"), "coturn\nsqlite\n")
+        write(self.path(config), ci.MARKER + "\nlistening-port=3478\n", 0o640)
+        write(
+            os.path.join(self.stubs, "pacman"),
+            _NOTE
+            + r"""
+case "$1" in
+  -Qq) grep -qxF "$2" "$FK/installed" ;;
+  -Rn) for p; do :; done
+    grep -vxF "$p" "$FK/installed" > "$FK/installed.new"
+    mv "$FK/installed.new" "$FK/installed" ;;
+  -S) if [ -e "$ROOT/etc/turnserver/turnserver.conf" ]; then
+      echo "coturn: /etc/turnserver/turnserver.conf exists in filesystem"
+      exit 1
+    fi
+    for p; do case "$p" in -*) ;; *) echo "$p" >> "$FK/installed" ;; esac
+    done ;;
+  *) exit 97 ;;
+esac
+""",
+        )
+        # install_packages d'install_coturn.sh par paquets : pacman -S
+        # quand coturn manque.
+        write(
+            os.path.join(self.stubs, "bash"),
+            STUB_BASH_CONTAINER.replace(
+                'name=$(basename "$1" .sh)\n',
+                'name=$(basename "$1" .sh)\n'
+                'if [ "$name" = install_coturn ] && [ -z "${TURN_TARGET:-}" ]'
+                "; then\n"
+                "  pacman -Qq coturn >/dev/null 2>&1"
+                " || pacman -S --noconfirm --needed coturn sqlite || exit 1\n"
+                "fi\n",
+                1,
+            ),
+        )
+        done = self.run_script(plan, FAKE_STATUS_coturn="exited")
+        self.assertNotEqual(done.returncode, 0)
+        markers = ci.marker_lines(done.stdout)
+        self.assertEqual(
+            markers[-2:], [("MIGRATION", "rolled-back"), ("SAVED", "no")]
+        )
+        argv = self.argv()
+        purge = argv.index("pacman as=root xdg= -Rn --noconfirm coturn")
+        install = argv.index(
+            "pacman as=root xdg= -S --noconfirm --needed coturn sqlite"
+        )
+        self.assertLess(purge, install)
+        self.assertIn("coturn", self.read(os.path.join(self.fk, "installed")))
+        self.assertEqual(self.read(self.path(ci.STATE_PATH)), before)
+        self.assertEqual(self.secrets(), secrets)
+
+    def test_failure_after_the_stop_rolls_back_too(self):
+        # Un installateur en échec après l'arrêt des paquets remet aussi
+        # les services d'avant.
+        plan, before = self.to_container()
+        done = self.run_script(plan, RC_install_coturn="1")
+        self.assertNotEqual(done.returncode, 0)
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("FAILED", "coturn"), markers)
+        self.assertEqual(
+            markers[-2:], [("MIGRATION", "rollback-failed"), ("SAVED", "no")]
+        )
+        # Le même installateur, rejoué par paquets, échoue aussi ; ntfy,
+        # posé par l'outil, revient par le sien à la version de l'image.
+        ntfy = self.env_of("install_ntfy", 0)
+        self.assertEqual(ntfy["NTFY_VERSION"], cc.IMAGE_VERSIONS["ntfy"])
+        self.assertEqual(self.read(self.path(ci.STATE_PATH)), before)
+
+    def test_failed_ntfy_purge_gets_its_held_dirs_back(self):
+        # La purge de ntfy échoue une fois ses dossiers mis à l'abri : le
+        # retour en arrière les remet avant de réinstaller.
+        plan, before = self.to_container(supplied())
+        done = self.run_script(plan, FAKE_PURGE_FAIL="ntfy")
+        self.assertNotEqual(done.returncode, 0)
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("FAILED", "package-ntfy"), markers)
+        self.assertEqual(
+            markers[-2:], [("MIGRATION", "rolled-back"), ("SAVED", "no")]
+        )
+        self.assertEqual(self.user_db(), USER_DB)
+        self.assertEqual(
+            self.read(self.path(ci.NTFY_TLS_DIR + "/ntfy.key")), TURN_KEY
+        )
+        self.assertFalse(os.path.exists(self.path(ci.HOLD_PREFIX + STAMP)))
+        self.assertEqual(self.read(self.path(ci.STATE_PATH)), before)
+
+    def test_rollback_recreates_the_account_the_postrm_deleted(self):
+        # Le postrm du .deb a supprimé `ntfy`, puis la purge échoue : le
+        # retour en arrière recrée le compte avant de lui rendre ses
+        # données.
+        plan, _before = self.to_container()
+        done = self.run_script(plan, FAKE_PURGE_FAIL="ntfy", FAKE_POSTRM="1")
+        self.assertNotEqual(done.returncode, 0)
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("MIGRATION", "rolled-back"), markers)
+        argv = self.argv()
+        useradd = argv.index(
+            "useradd as=root xdg= --system --no-create-home --shell"
+            " /usr/sbin/nologin ntfy"
+        )
+        chown = reowned(argv, "ntfy:ntfy", self.path(ci.NTFY_DATA_DIR))
+        self.assertLess(useradd, chown)
+        self.assertEqual(self.user_db(), USER_DB)
+
+    def test_purge_that_deletes_the_account_is_followed_by_a_reread(self):
+        plan, _before = self.to_container()
+        done = self.run_script(plan, FAKE_POSTRM="1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        argv = self.argv()
+        purge = argv.index("apt-get as=root xdg= purge -y ntfy")
+        useradd = argv.index(
+            "useradd as=root xdg= --system --no-create-home --shell"
+            " /usr/sbin/nologin ntfy"
+        )
+        self.assertLess(purge, useradd)
+        self.assertIn("ntfy:", self.read(os.path.join(self.fk, "passwd")))
+        self.assertIn("ntfy", self.state()["container"]["accounts_added"])
+
+    def test_symlinked_database_is_never_backed_up(self):
+        plan, before = self.to_container()
+        target = self.path("/etc/ailleurs")
+        write(target, "autre fichier", 0o600)
+        os.remove(self.path(ci.COTURN_DB))
+        os.symlink(target, self.path(ci.COTURN_DB))
+        done = self.run_script(plan)
+        self.assertNotEqual(done.returncode, 0)
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("FAILED", "backup-coturn"), markers)
+        self.assertFalse(
+            os.path.exists(
+                self.path(f"{ci.MIGRATION_BACKUP_DIR}/{STAMP}/turndb")
+            )
+        )
+        self.assertEqual(self.read(self.path(ci.STATE_PATH)), before)
+
+    def test_forward_migration_removes_the_coturn_dropin(self):
+        ans = answers()
+        facts = packages_host(ans)
+        dropin = ci.COTURN_DROPIN.format(unit="coturn")
+        facts.state["services"]["coturn"]["dropin"] = dropin
+        plan = ci.plan_install(
+            facts,
+            dataclasses.replace(ans, method="container", engine="docker"),
+            NOW,
+        )
+        self.assertEqual(plan.migration, "to_container")
+        self.prepare(facts.state)
+        write(self.path(dropin), ci.MARKER + "\n[Service]\n", 0o644)
+        done = self.run_script(plan)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn(
+            ("REMOVED", f"dropin {dropin}"), ci.marker_lines(done.stdout)
+        )
+        self.assertFalse(os.path.exists(self.path(dropin)))
+
+    def test_rollback_keeps_both_tls_pairs(self):
+        cert = (TURN_CERT, TURN_KEY)
+        plan, _before = self.to_container(supplied())
+        done = self.run_script(plan, FAKE_STATUS_ntfy="exited")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn(
+            ("MIGRATION", "rolled-back"), ci.marker_lines(done.stdout)
+        )
+        for path in (ci.COTURN_TLS_DIR + "/turn", ci.NTFY_TLS_DIR + "/ntfy"):
+            self.assertEqual(self.read(self.path(path + ".crt")), cert[0])
+            self.assertEqual(self.read(self.path(path + ".key")), cert[1])
+        # Chaque passage de l'installateur de coturn reçoit le certificat :
+        # sans lui, il effacerait ses copies.
+        for n in (0, 1):
+            self.assertIn("TURN_CERT_FILE", self.env_of("install_coturn", n))
+
+    def test_migration_back_to_packages(self):
+        plan, before = self.to_packages()
+        secrets = self.secrets()
+        config = self.path("/etc/turnserver.conf")
+        done = self.run_script(plan)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        markers = ci.marker_lines(done.stdout)
+        self.assertEqual(
+            markers[-2:], [("MIGRATION", "done"), ("SAVED", "yes")]
+        )
+        argv = self.argv()
+        down = argv.index(
+            "docker as=root xdg= compose -f /etc/erplibre-call/compose.yml"
+            " -p erplibre-call down"
+        )
+        installer = argv.index("bash install_coturn")
+        self.assertLess(down, installer)
+        for svc in ("coturn", "ntfy"):
+            remove = argv.index(
+                f"docker as=root xdg= rm -v {cc.CONTAINERS[svc]}"
+            )
+            self.assertLess(remove, down)
+        self.assertNotIn("TURN_TARGET", self.env_of("install_coturn"))
+        self.assertNotIn("TURN_SERVICE_USER", self.env_of("install_coturn"))
+        self.assertEqual(
+            self.env_of("install_ntfy")["NTFY_VERSION"],
+            cc.IMAGE_VERSIONS["ntfy"],
+        )
+        # La configuration du conteneur quitte sa place avant le paquet.
+        self.assertFalse(os.path.exists(config))
+        data = self.path(ci.NTFY_DATA_DIR)
+        chown = reowned(argv, "ntfy:ntfy", data)
+        self.assertIsNotNone(chown)
+        self.assertLess(chown, argv.index("bash install_ntfy"))
+        # Les images partent seulement une fois coturn actif par paquets.
+        active = argv.index("systemctl as=root xdg= is-active coturn")
+        for ref in cc.IMAGES.values():
+            rmi = argv.index(f"docker as=root xdg= rmi {ref}")
+            self.assertLess(active, rmi)
+            self.assertIn(("IMAGE_REMOVED", ref), markers)
+        self.assertLess(
+            markers.index(("ACTIVE", "coturn active")),
+            markers.index(("IMAGE_REMOVED", cc.IMAGES["coturn"])),
+        )
+        self.assertFalse(os.path.exists(self.path(cc.COMPOSE_FILE)))
+        state = self.state()
+        self.assertEqual(state["version"], 1)
+        self.assertNotIn("container", state)
+        self.assertNotEqual(self.read(self.path(ci.STATE_PATH)), before)
+        self.assertEqual(self.secrets(), secrets)
+        self.assertEqual(self.user_db(), USER_DB)
+        self.assertFalse([line for line in argv if " rmi -f" in line])
+
+    def test_image_in_use_is_kept(self):
+        plan, _before = self.to_packages()
+        done = self.run_script(plan, FAKE_RMI_BUSY="1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        markers = ci.marker_lines(done.stdout)
+        for ref in cc.IMAGES.values():
+            self.assertIn(("IMAGE_KEPT", ref), markers)
+        self.assertEqual(self.state()["version"], 1)
+
+    def assert_coturn_reowned_stopped(self, argv, after):
+        """Dans `argv` après l'index `after` : l'installateur de coturn par
+        paquets, puis son unité arrêtée, sa base rendue au compte du
+        paquet, son unité relancée, dans cet ordre."""
+        installer = argv.index("bash install_coturn", after + 1)
+        stop = argv.index("systemctl as=root xdg= stop coturn", installer)
+        data = self.path(ci.COTURN_DATA_DIR)
+        chown = reowned(argv, f"--reference={data}", data)
+        self.assertIsNotNone(chown)
+        start = argv.index("systemctl as=root xdg= start coturn", stop)
+        self.assertLess(after, installer)
+        self.assertLess(installer, stop)
+        self.assertLess(stop, chown)
+        self.assertLess(chown, start)
+
+    def test_coturn_data_reowned_with_its_unit_stopped(self):
+        # L'installateur par paquets démarre coturn, dont le compte écrit
+        # dans le dossier de la base : le chown ne passe qu'unité arrêtée,
+        # conteneurs déjà retirés.
+        plan, _before = self.to_packages()
+        done = self.run_script(plan)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        argv = self.argv()
+        down = argv.index(
+            "docker as=root xdg= compose -f /etc/erplibre-call/compose.yml"
+            " -p erplibre-call down"
+        )
+        self.assert_coturn_reowned_stopped(argv, down)
+        # Le retour en arrière d'une migration vers les conteneurs fait de
+        # même, après le `down` de ses conteneurs.
+        plan, _before = self.to_container(ntfy_adopted=True)
+        done = self.run_script(plan, FAKE_STATUS_coturn="exited")
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("MIGRATION", "rolled-back"), markers)
+        argv = self.argv()
+        down = self.first(argv, " -p erplibre-call down")
+        self.assertIsNotNone(down)
+        self.assert_coturn_reowned_stopped(argv, down)
+
+    def test_reverse_rollback_without_down_reowns_nothing(self):
+        # Le `down` échoue : rien n'a changé sur l'hôte, et des conteneurs
+        # peut-être encore en marche écrivent dans leurs données. Aucune
+        # étape ne les leur rend ; ils sont relancés.
+        plan, before = self.to_packages()
+        done = self.run_script(plan, FAKE_DOWN_FAIL="1")
+        self.assertNotEqual(done.returncode, 0)
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("FAILED", "compose-down"), markers)
+        self.assertEqual(
+            markers[-2:], [("MIGRATION", "rolled-back"), ("SAVED", "no")]
+        )
+        argv = self.argv()
+        self.assertFalse([line for line in argv if line.startswith("chown ")])
+        down = self.first(argv, " -p erplibre-call down")
+        up = self.first(argv, " -p erplibre-call up -d")
+        self.assertLess(down, up)
+        self.assertEqual(self.read(self.path(ci.STATE_PATH)), before)
+
+    def test_failing_reverse_gate_restarts_the_containers(self):
+        plan, before = self.to_packages()
+        secrets = self.secrets()
+        config = self.read(self.path("/etc/turnserver.conf"))
+        done = self.run_script(plan, ACTIVE_coturn="failed")
+        self.assertNotEqual(done.returncode, 0)
+        markers = ci.marker_lines(done.stdout)
+        self.assertEqual(
+            markers[-2:], [("MIGRATION", "rolled-back"), ("SAVED", "no")]
+        )
+        argv = self.argv()
+        self.assertFalse([line for line in argv if " rmi " in line])
+        down = argv.index(
+            "docker as=root xdg= compose -f /etc/erplibre-call/compose.yml"
+            " -p erplibre-call down"
+        )
+        stop = argv.index("systemctl as=root xdg= disable --now coturn")
+        up = argv.index(
+            "docker as=root xdg= compose -f /etc/erplibre-call/compose.yml"
+            " -p erplibre-call up -d"
+        )
+        self.assertLess(down, stop)
+        self.assertLess(stop, up)
+        self.assertIsNotNone(
+            reowned(argv[stop:up], "997:997", self.path(ci.COTURN_DATA_DIR))
+        )
+        self.assertEqual(self.read(self.path("/etc/turnserver.conf")), config)
+        self.assertTrue(os.path.exists(self.path(cc.COMPOSE_FILE)))
+        self.assertEqual(self.read(self.path(ci.STATE_PATH)), before)
+        self.assertEqual(self.secrets(), secrets)
+        self.assertEqual(self.user_db(), USER_DB)
+
+    def test_failing_reverse_gate_restores_databases_and_ownership(self):
+        # Les installateurs par paquets ont écrit dans les bases et donné
+        # configuration et clés à leurs comptes : le retour en arrière remet
+        # les bases de leur copie et rend au groupe des conteneurs les
+        # fichiers qu'ils lisent, avant de les relancer.
+        plan, _before = self.to_packages(
+            container_answers(
+                tls="supplied", cert_pem=TURN_CERT, key_pem=TURN_KEY
+            )
+        )
+        turndb = self.read_bytes(ci.COTURN_DB)
+        done = self.run_script(
+            plan,
+            ACTIVE_coturn="failed",
+            FAKE_TOUCH_install_coturn_0=ci.COTURN_DB,
+            FAKE_TOUCH_install_ntfy_0=ci.NTFY_AUTH_FILE,
+        )
+        self.assertNotEqual(done.returncode, 0)
+        markers = ci.marker_lines(done.stdout)
+        self.assertEqual(markers[-2], ("MIGRATION", "rolled-back"))
+        backup = f"{ci.MIGRATION_BACKUP_DIR}/{STAMP}"
+        self.assertIn(("RESTORED", f"{ci.COTURN_DB} {backup}/turndb"), markers)
+        self.assertIn(
+            ("RESTORED", f"{ci.NTFY_AUTH_FILE} {backup}/user.db"), markers
+        )
+        self.assertEqual(self.read_bytes(ci.COTURN_DB), turndb)
+        self.assertEqual(self.user_db(), USER_DB)
+        argv = self.argv()
+        stop = argv.index("systemctl as=root xdg= disable --now coturn")
+        up = argv.index(
+            "docker as=root xdg= compose -f /etc/erplibre-call/compose.yml"
+            " -p erplibre-call up -d"
+        )
+        for gid, path in (
+            (997, "/etc/turnserver.conf"),
+            (997, ci.COTURN_TLS_DIR),
+            (997, ci.COTURN_TLS_DIR + "/turn.crt"),
+            (997, ci.COTURN_TLS_DIR + "/turn.key"),
+            (996, ci.NTFY_TLS_DIR),
+            (996, ci.NTFY_TLS_DIR + "/ntfy.key"),
+        ):
+            self.assertIn(
+                f"chown as=root xdg= root:{gid} {self.path(path)}",
+                argv[stop:up],
+            )
+
+    def test_failing_reverse_gate_purges_the_packages_it_installed(self):
+        # Un paquet que ce passage a posé repart avec le retour en
+        # arrière : l'état en conteneurs, qui reste, ne le consigne pas.
+        # Données, copies TLS, configuration de ntfy et cache survivent à
+        # la purge.
+        plan, _before = self.to_packages(
+            container_answers(
+                tls="supplied", cert_pem=TURN_CERT, key_pem=TURN_KEY
+            )
+        )
+        secrets = self.secrets()
+        write(self.path(ci.NTFY_CONFIG), "# server.yml du conteneur\n", 0o644)
+        os.makedirs(self.path(ci.NTFY_CACHE_DIR))
+        coturn_config = self.read(self.path("/etc/turnserver.conf"))
+        done = self.run_script(
+            plan,
+            ACTIVE_coturn="failed",
+            FAKE_INSTALLS="1",
+            FAKE_PURGE_WIPES="1",
+        )
+        self.assertNotEqual(done.returncode, 0)
+        markers = ci.marker_lines(done.stdout)
+        self.assertEqual(
+            markers[-2:], [("MIGRATION", "rolled-back"), ("SAVED", "no")]
+        )
+        argv = self.argv()
+        stop = argv.index("systemctl as=root xdg= disable --now coturn")
+        up = argv.index(
+            "docker as=root xdg= compose -f /etc/erplibre-call/compose.yml"
+            " -p erplibre-call up -d"
+        )
+        for package in ("coturn", "ntfy"):
+            purge = argv.index(f"apt-get as=root xdg= purge -y {package}")
+            self.assertLess(stop, purge)
+            self.assertLess(purge, up)
+            self.assertIn(("REMOVED", f"package {package}"), markers)
+        self.assertEqual(
+            self.read(os.path.join(self.fk, "installed")), "sqlite3\n"
+        )
+        self.assertEqual(self.secrets(), secrets)
+        self.assertEqual(self.user_db(), USER_DB)
+        self.assertEqual(
+            self.read(self.path(ci.NTFY_TLS_DIR + "/ntfy.key")), TURN_KEY
+        )
+        self.assertEqual(
+            self.read(self.path(ci.NTFY_CONFIG)), "# server.yml du conteneur\n"
+        )
+        self.assertTrue(os.path.isdir(self.path(ci.NTFY_CACHE_DIR)))
+        self.assertEqual(
+            self.read(self.path("/etc/turnserver.conf")), coturn_config
+        )
+        self.assertFalse(os.path.exists(self.path(ci.HOLD_PREFIX + STAMP)))
+        # Un paquet déjà là avant le passage reste.
+        plan, _before = self.to_packages()
+        write(os.path.join(self.fk, "installed"), "coturn\nsqlite3\n")
+        done = self.run_script(plan, ACTIVE_coturn="failed", FAKE_INSTALLS="1")
+        self.assertEqual(
+            ci.marker_lines(done.stdout)[-2], ("MIGRATION", "rolled-back")
+        )
+        argv = self.argv()
+        self.assertNotIn("apt-get as=root xdg= purge -y coturn", argv)
+        self.assertIn("apt-get as=root xdg= purge -y ntfy", argv)
+
+    def test_arch_failing_reverse_gate_puts_the_coturn_config_back(self):
+        # pacman -Rn emporte la configuration de coturn puis le dossier
+        # /etc/turnserver vide : la configuration du conteneur revient
+        # quand même, avec son dossier, et rendue à son groupe.
+        write(self.path("/etc/os-release"), "ID=arch\n", 0o644)
+        config = ci.COTURN_CONFIGS["arch"]
+        arch = base_facts(family="arch", os_id="arch", engines=engine_facts())
+        plan, _before = self.to_packages(
+            container_answers(services=frozenset({"coturn"})), arch
+        )
+        self.assertEqual(
+            plan.prior_state["services"]["coturn"]["config"], config
+        )
+        os.remove(self.path("/etc/turnserver.conf"))
+        text = ci.MARKER + "\nlistening-port=3478\n"
+        write(self.path(config), text, 0o640)
+        write(
+            os.path.join(self.stubs, "pacman"),
+            _NOTE
+            + r"""
+case "$1" in
+  -Qq) grep -qxF "$2" "$FK/installed" ;;
+  -Rn) for p; do :; done
+    grep -vxF "$p" "$FK/installed" > "$FK/installed.new"
+    mv "$FK/installed.new" "$FK/installed"
+    rm -f "$ROOT/etc/turnserver/turnserver.conf"
+    rmdir "$ROOT/etc/turnserver" 2>/dev/null ;;
+  *) exit 97 ;;
+esac
+""",
+        )
+        done = self.run_script(plan, ACTIVE_coturn="failed", FAKE_INSTALLS="1")
+        self.assertNotEqual(done.returncode, 0)
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("REMOVED", "package coturn"), markers)
+        self.assertEqual(
+            markers[-2:], [("MIGRATION", "rolled-back"), ("SAVED", "no")]
+        )
+        self.assertEqual(self.read(self.path(config)), text)
+        self.assertEqual(
+            stat.S_IMODE(os.stat(self.path("/etc/turnserver")).st_mode), 0o755
+        )
+        argv = self.argv()
+        up = argv.index(
+            "docker as=root xdg= compose -f /etc/erplibre-call/compose.yml"
+            " -p erplibre-call up -d"
+        )
+        self.assertIn(
+            f"chown as=root xdg= root:997 {self.path(config)}", argv[:up]
+        )
+        self.assertIsNotNone(
+            reowned(argv[:up], "997:997", self.path(ci.COTURN_DATA_DIR))
+        )
+
+    def test_reverse_purge_of_ntfy_keeps_its_account_and_config_dir(self):
+        # Le postrm du .deb de ntfy supprime le compte « ntfy », celui du
+        # conteneur, et retire /etc/ntfy vide : le retour en arrière
+        # recrée le compte avec les ids consignés, et le dossier en 0755,
+        # que le conteneur doit traverser pour lire server.yml.
+        plan, _before = self.to_packages(
+            container_answers(
+                tls="supplied", cert_pem=TURN_CERT, key_pem=TURN_KEY
+            )
+        )
+        record = plan.prior_state["services"]["ntfy"]
+        self.assertEqual((record["uid"], record["gid"]), (996, 996))
+        write(self.path(ci.NTFY_CONFIG), "# server.yml du conteneur\n", 0o644)
+        os.chmod(self.path(os.path.dirname(ci.NTFY_CONFIG)), 0o755)
+        done = self.run_script(
+            plan,
+            ACTIVE_coturn="failed",
+            FAKE_INSTALLS="1",
+            FAKE_PURGE_WIPES="1",
+            FAKE_POSTRM="1",
+        )
+        self.assertNotEqual(done.returncode, 0)
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("REMOVED", "package ntfy"), markers)
+        self.assertEqual(
+            markers[-2:], [("MIGRATION", "rolled-back"), ("SAVED", "no")]
+        )
+        argv = self.argv()
+        purge = argv.index("apt-get as=root xdg= purge -y ntfy")
+        up = argv.index(
+            "docker as=root xdg= compose -f /etc/erplibre-call/compose.yml"
+            " -p erplibre-call up -d"
+        )
+        add = argv.index(
+            "useradd as=root xdg= --system --no-create-home --shell"
+            " /usr/sbin/nologin --uid 996 --gid 996 ntfy"
+        )
+        self.assertLess(purge, add)
+        self.assertLess(add, up)
+        self.assertIn(
+            "groupadd as=root xdg= --system --gid 996 ntfy", argv[purge:add]
+        )
+        self.assertIn("ntfy:", self.read(os.path.join(self.fk, "passwd")))
+        config_dir = self.path(os.path.dirname(ci.NTFY_CONFIG))
+        self.assertEqual(stat.S_IMODE(os.stat(config_dir).st_mode), 0o755)
+        self.assertEqual(
+            self.read(self.path(ci.NTFY_CONFIG)), "# server.yml du conteneur\n"
+        )
+        self.assertEqual(
+            self.read(self.path(ci.NTFY_TLS_DIR + "/ntfy.key")), TURN_KEY
+        )
+        self.assertEqual(self.user_db(), USER_DB)
+        # Sans copie TLS dans le dossier, seule la remise de server.yml le
+        # recrée.
+        plan, _before = self.to_packages()
+        shutil.rmtree(self.path(ci.NTFY_TLS_DIR))
+        write(self.path(ci.NTFY_CONFIG), "# server.yml du conteneur\n", 0o644)
+        os.chmod(config_dir, 0o755)
+        done = self.run_script(
+            plan,
+            ACTIVE_coturn="failed",
+            FAKE_INSTALLS="1",
+            FAKE_PURGE_WIPES="1",
+            FAKE_POSTRM="1",
+        )
+        self.assertEqual(
+            ci.marker_lines(done.stdout)[-2], ("MIGRATION", "rolled-back")
+        )
+        self.assertEqual(stat.S_IMODE(os.stat(config_dir).st_mode), 0o755)
+        self.assertIn("ntfy:", self.read(os.path.join(self.fk, "passwd")))
+
+    def test_failed_reverse_purge_returns_the_held_ntfy_dirs(self):
+        # La purge de ntfy échoue après la mise à l'abri de ses dossiers :
+        # l'étape du service les remet avant de rendre ses fichiers au
+        # conteneur, au lieu de lui recréer un dossier de données vide.
+        plan, _before = self.to_packages(
+            container_answers(
+                tls="supplied", cert_pem=TURN_CERT, key_pem=TURN_KEY
+            )
+        )
+        done = self.run_script(
+            plan,
+            ACTIVE_coturn="failed",
+            FAKE_INSTALLS="1",
+            FAKE_PURGE_FAIL="ntfy",
+        )
+        self.assertNotEqual(done.returncode, 0)
+        markers = ci.marker_lines(done.stdout)
+        self.assertIn(("ROLLBACK_FAILED", "package-ntfy"), markers)
+        self.assertEqual(
+            markers[-2:], [("MIGRATION", "rollback-failed"), ("SAVED", "no")]
+        )
+        self.assertEqual(self.user_db(), USER_DB)
+        self.assertEqual(
+            self.read(self.path(ci.NTFY_TLS_DIR + "/ntfy.key")), TURN_KEY
+        )
+        self.assertFalse(os.path.exists(self.path(ci.HOLD_PREFIX + STAMP)))
+        self.assertIn(
+            "docker as=root xdg= compose -f /etc/erplibre-call/compose.yml"
+            " -p erplibre-call up -d",
+            self.argv(),
+        )
+
+    def test_reverse_rollback_removes_the_coturn_dropin(self):
+        # Le complément d'unité que l'installateur par paquets de coturn
+        # pose pour 443 repart avec son paquet.
+        plan, _before = self.to_packages(
+            coturn_only(turns_443=True, method="container", engine="docker")
+        )
+        dropin = plan.new_state["services"]["coturn"]["dropin"]
+        self.assertEqual(dropin, ci.COTURN_DROPIN.format(unit="coturn"))
+        folder = os.path.dirname(dropin)
+        write(
+            os.path.join(self.stubs, "bash"),
+            STUB_BASH_CONTAINER.replace(
+                'name=$(basename "$1" .sh)\n',
+                'name=$(basename "$1" .sh)\n'
+                'if [ "$name" = install_coturn ] && [ -z "${TURN_TARGET:-}" ]'
+                "; then\n"
+                f'  mkdir -p "$ROOT{folder}"\n'
+                f'  echo {shlex.quote(ci.MARKER)} > "$ROOT{dropin}"\n'
+                "fi\n",
+                1,
+            ),
+        )
+        done = self.run_script(plan, ACTIVE_coturn="failed", FAKE_INSTALLS="1")
+        markers = ci.marker_lines(done.stdout)
+        self.assertEqual(
+            markers[-2:], [("MIGRATION", "rolled-back"), ("SAVED", "no")]
+        )
+        self.assertIn(("REMOVED", f"dropin {dropin}"), markers)
+        self.assertFalse(os.path.exists(self.path(folder)))
+
+    def test_rootless_reverse_removes_images_under_its_account(self):
+        plan, _before = self.to_packages(
+            container_answers(engine="podman", rootless=True)
+        )
+        done = self.run_script(plan)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        argv = self.argv()
+        for ref in cc.IMAGES.values():
+            self.assertIn(
+                f"podman as=erplibre-call xdg=/run/user/995 rmi {ref}", argv
+            )
+        self.assertIn(
+            "podman-compose as=erplibre-call xdg=/run/user/995"
+            " -f /etc/erplibre-call/compose.yml -p erplibre-call down",
+            argv,
+        )
+        self.assertIsNotNone(
+            reowned(argv, "ntfy:ntfy", self.path(ci.NTFY_DATA_DIR))
+        )
+
+
+class TestReown(unittest.TestCase):
+    """`reown` joué seul : il rend un dossier sans suivre aucun lien, et
+    refuse un dossier qui porte un lien physique ou traverse un autre
+    système de fichiers."""
+
+    def run_reown(self, target, find=None):
+        with tempfile.TemporaryDirectory() as stubs:
+            write(os.path.join(stubs, "chown"), _NOTE)
+            if find:
+                write(os.path.join(stubs, "find"), find)
+            log = os.path.join(stubs, "log")
+            os.makedirs(log)
+            script = "\n".join(ci._reown_lines()) + '\nR=\nreown 7:7 "$1"'
+            env = dict(
+                os.environ, PATH=stubs + ":" + os.environ["PATH"], LOG=log
+            )
+            env.pop("XDG_RUNTIME_DIR", None)
+            done = subprocess.run(
+                ["sh", "-c", script, "sh", target],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=30,
+            )
+            path = os.path.join(log, "argv")
+            if not os.path.exists(path):
+                return done, []
+            with open(path) as handle:
+                return done, handle.read().splitlines()
+
+    def test_tree_is_reowned_by_one_physical_walk(self):
+        # Un seul chown sur le dossier, jamais une liste de chemins
+        # complets : le parcours de `chown -R --no-dereference` ne suit
+        # aucun lien, pas même un dossier remplacé en cours de route.
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = os.path.join(tmp, "data")
+            os.makedirs(os.path.join(tree, "sub"))
+            write(os.path.join(tree, "sub", "f"), "x", 0o600)
+            os.symlink("/etc/passwd", os.path.join(tree, "lien"))
+            done, argv = self.run_reown(tree)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(
+                argv,
+                [f"chown as=root xdg= -R --no-dereference 7:7 {tree}"],
+            )
+            # Absent : rien à faire.
+            done, argv = self.run_reown(os.path.join(tmp, "absent"))
+            self.assertEqual((done.returncode, argv), (0, []))
+
+    def test_refusals_change_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = os.path.join(tmp, "data")
+            os.makedirs(tree)
+            write(os.path.join(tmp, "root-file"), "x", 0o600)
+            link = os.path.join(tmp, "lien-dossier")
+            os.symlink(tree, link)
+            for name, target, find in (
+                ("symlinked top", link, None),
+                (
+                    "other filesystem",
+                    tree,
+                    '#!/bin/sh\ncase " $* " in *" -printf "*)'
+                    " printf '1\\n2\\n'; exit 0 ;; esac\n"
+                    f'exec {shutil.which("find")} "$@"\n',
+                ),
+            ):
+                with self.subTest(name):
+                    done, argv = self.run_reown(target, find)
+                    self.assertNotEqual(done.returncode, 0)
+                    self.assertEqual(
+                        done.stdout.strip(), f"@@UNSAFE_TREE {target}"
+                    )
+                    self.assertEqual(argv, [])
+            os.link(os.path.join(tmp, "root-file"), os.path.join(tree, "h"))
+            done, argv = self.run_reown(tree)
+            self.assertNotEqual(done.returncode, 0)
+            self.assertEqual(done.stdout.strip(), f"@@UNSAFE_TREE {tree}")
+            self.assertEqual(argv, [])
+
+
+class TestContainerRunFields(unittest.TestCase):
+    """La fonction `cjson` du script et `installed_state` lisent les mêmes
+    marqueurs de la même façon, lignes mal formées comprises."""
+
+    LINES = (
+        f"@@IMAGE_PULLED {cc.IMAGES['coturn']}",
+        "@@IMAGE_PULLED autre/image:1",
+        f"@@IMAGE_PULLED {cc.IMAGES['coturn']}",
+        "@@ENGINE_PACKAGE podman",
+        "@@ENGINE_PACKAGE deux mots",
+        "@@ENGINE_PACKAGE *",
+        "@@ENGINE_PACKAGE uidmap",
+        "@@ACCOUNT_ADDED erplibre-call",
+        "@@ACCOUNT_ADDED root",
+        "@@RESTART_UNIT_ENABLED user",
+        "@@RESTART_UNIT_ENABLED autre.service",
+        "@@LINGER_ADDED erplibre-call",
+        "@@SERVICE_ACCOUNT coturn erplibre-call 995 995",
+        "@@SERVICE_ACCOUNT ntfy erplibre-call 995 995",
+        "@@SERVICE_ACCOUNT ntfy erplibre-call 0 995",
+        "@@SERVICE_ACCOUNT coturn autre 1 1",
+    )
+
+    def test_shell_and_python_agree(self):
+        ans = container_answers(engine="podman", rootless=True)
+        plan = ci.plan_install(base_facts(engines=engine_facts()), ans, NOW)
+        state = ci.written_state(plan, STAMP)
+        fields = [
+            (name, path)
+            for name, path in ci._run_fields(plan)
+            if ci._container_field(path)
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            write(os.path.join(tmp, "run.m"), "\n".join(self.LINES) + "\n")
+            script = "\n".join(
+                [
+                    f"D={shlex.quote(tmp)}",
+                    "R=/nulle-part",
+                    "fail() { exit 9; }",
+                    *ci._capture_lines(),
+                    *ci._container_helper_lines(plan, state),
+                    "cjson",
+                    *[f'printf "%s\\n" "$J_{name}"' for name, _p in fields],
+                ]
+            )
+            done = subprocess.run(
+                ["sh", "-c", script],
+                capture_output=True,
+                text=True,
+                cwd=tmp,
+                timeout=30,
+            )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        shell = [json.loads(line) for line in done.stdout.splitlines()]
+        defaults = {name: ci._at(state, path) for name, path in fields}
+        pairs = ci.marker_lines("\n".join(self.LINES))
+        python = ci._container_run_values(defaults, pairs, state)
+        self.assertEqual(shell, [python[name] for name, _p in fields])
+        self.assertEqual(python["c_images"], [cc.IMAGES["coturn"]])
+        self.assertEqual(python["c_packages"], ["podman", "uidmap"])
+        self.assertEqual(python["c_accounts"], ["erplibre-call"])
+        self.assertIsNone(python["c_restart"])
+        self.assertTrue(python["c_linger"])
+        self.assertEqual(
+            (python["coturn_uid"], python["coturn_gid"], python["c_uid"]),
+            (995, 995, 995),
+        )
+        self.assertIsNone(python["ntfy_uid"])
+
+
+class TestRootlessPrefixEverywhere(unittest.TestCase):
+    """Toute commande que l'outil lance sous un compte par `runuser -u
+    <compte> -- env` passe par le préfixe de `cc.rootless_prefix` (ou son
+    texte `sh`) : dans la session du compte, depuis « / ». Un `env` sans
+    `-C /` laisserait Podman rootless dans le dossier courant de
+    l'appelant, que le compte ne peut pas toujours ouvrir."""
+
+    RUNUSER = re.compile(r"runuser -u (\S+) -- (\S+)((?: \S+){0,4})")
+    LITERAL = (
+        " -C / XDG_RUNTIME_DIR=/run/user/995"
+        " DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/995/bus"
+    )
+    SHELL = re.compile(
+        r'^ -C / "XDG_RUNTIME_DIR=/run/user/\$([A-Z_]+)"'
+        r' "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/\$\1/bus"$'
+    )
+
+    def scripts(self):
+        ans = container_answers(engine="podman", rootless=True)
+        facts = container_installed(ans)
+        state = facts.state
+        rerun = ci.plan_install(
+            facts, dataclasses.replace(ans, turn_port=3479), NOW
+        )
+        cli = ci.ntfy_cli(state, None)
+        added = ci.odoo_add_script(
+            state, KEY_A, "user", PASSWORD_1, USER_A, None, NOW
+        )
+        return {
+            "install": ci.install_script(rerun, STAMP),
+            "uninstall": ci.uninstall_script(
+                state, True, STAMP, remove_engine=True
+            ),
+            "odoo-add": added,
+            "check": ci.check_remote_script(),
+            "probe": ci.probe_script(),
+            "ntfy-cli": "\n".join((cli.prefix, cli.restart, cli.active)),
+        }
+
+    def test_every_rootless_env_goes_through_the_prefix(self):
+        seen = 0
+        for name, script in self.scripts().items():
+            for match in self.RUNUSER.finditer(script):
+                account, command, rest = match.groups()
+                if command != "env":
+                    # Une commande directe sous un compte de service
+                    # (sqlite3, la CLI de ntfy de l'hôte) : aucun Podman.
+                    self.assertNotIn(
+                        command, ("podman", "podman-compose", "systemctl")
+                    )
+                    continue
+                seen += 1
+                with self.subTest(script=name, at=match.group(0)):
+                    self.assertTrue(
+                        rest == self.LITERAL or self.SHELL.match(rest),
+                        match.group(0),
+                    )
+        self.assertGreater(seen, 0)
+
+    def test_nothing_reaches_the_rootless_account_through_sudo(self):
+        # `sudo -u` garderait le dossier courant de l'appelant.
+        state = container_installed(
+            container_answers(engine="podman", rootless=True)
+        ).state
+        self.assertIsNone(ci.ntfy_cli(state, "ignoré").sudo_user)
+
+
+class TestNtfyCli(unittest.TestCase):
+    def installed(self, ans):
+        return container_installed(ans).state
+
+    def test_packages_keeps_the_host_binary(self):
+        cli = ci.ntfy_cli(json.loads(PACKAGES_STATE_V1), "ntfy")
+        self.assertEqual(
+            cli,
+            ci.NtfyCli(
+                "ntfy",
+                "ntfy",
+                "systemctl restart ntfy",
+                "systemctl is-active ntfy",
+            ),
+        )
+        self.assertEqual(ci.ntfy_cli(None, "ntfy"), cli)
+
+    def test_rootful_container(self):
+        cli = ci.ntfy_cli(self.installed(container_answers()), "ignoré")
+        self.assertEqual(
+            cli.prefix,
+            "docker exec -e NTFY_PASSWORD -u 996:996 erplibre-call-ntfy ntfy",
+        )
+        self.assertIsNone(cli.sudo_user)
+        self.assertEqual(
+            cli.restart,
+            "docker compose -f /etc/erplibre-call/compose.yml -p erplibre-call"
+            " restart ntfy",
+        )
+        self.assertIn(
+            "docker inspect -f '{{.State.Status}}' erplibre-call-ntfy",
+            cli.active,
+        )
+
+    def test_rootless_container(self):
+        ans = container_answers(engine="podman", rootless=True)
+        cli = ci.ntfy_cli(self.installed(ans), "ignoré")
+        # Lancée en root, par le même préfixe que tout appel rootless :
+        # sous le compte, dans sa session, depuis « / ».
+        prefix = (
+            "runuser -u erplibre-call -- env -C / XDG_RUNTIME_DIR=/run/user/995"
+            " DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/995/bus"
+        )
+        self.assertEqual(
+            cli.prefix,
+            f"{prefix} podman exec -e NTFY_PASSWORD -u 995:995"
+            " erplibre-call-ntfy ntfy",
+        )
+        self.assertIsNone(cli.sudo_user)
+        self.assertTrue(cli.restart.startswith(prefix + " "))
+        self.assertTrue(
+            cli.restart.endswith(
+                "podman-compose -f /etc/erplibre-call/compose.yml"
+                " -p erplibre-call restart ntfy"
+            )
+        )
+        self.assertTrue(
+            cli.active.startswith("S=$(runuser -u erplibre-call -- ")
+        )
+
+    def test_active_line_maps_the_container_state(self):
+        cli = ci.ntfy_cli(self.installed(container_answers()), "x")
+        with tempfile.TemporaryDirectory() as tmp:
+            for status, shown in (
+                ("running", "active"),
+                ("restarting", "activating"),
+                ("exited", "exited"),
+                ("", "unknown"),
+            ):
+                with self.subTest(status=status):
+                    write(
+                        os.path.join(tmp, "docker"),
+                        f'#!/bin/sh\n[ -n "{status}" ] && echo {status}\n',
+                    )
+                    done = subprocess.run(
+                        ["sh", "-c", cli.active],
+                        capture_output=True,
+                        text=True,
+                        env=dict(
+                            os.environ, PATH=tmp + ":" + os.environ["PATH"]
+                        ),
+                        timeout=30,
+                    )
+                    self.assertEqual(done.stdout.strip(), shown)
+
+    def test_tampered_block_refused(self):
+        state = self.installed(container_answers())
+        for path, value in (
+            (("container", "engine"), "sh"),
+            (("services", "ntfy", "uid"), 0),
+            (("services", "ntfy", "container"), "x;rm"),
+        ):
+            with self.subTest(path=path):
+                bad = copy.deepcopy(state)
+                ci._put(bad, path, value)
+                with self.assertRaises(ci.Refusal) as caught:
+                    ci.ntfy_cli(bad, "ntfy")
+                self.assertEqual(
+                    caught.exception.key, "call_infra_state_invalid"
+                )
+
+
+# Doublures propres à la désinstallation en conteneurs, posées devant
+# celles de CONTAINER_STUBS : session et comptes défaits (FAKE_USERDEL_RC
+# fait échouer `userdel`), processus d'un compte (FAKE_PGREP : il en
+# reste), ntfy de l'hôte (FAKE_NTFY_VERSION) ; `timeout` lance la commande.
+UNINSTALL_CONTAINER_STUBS = {
+    "loginctl": _NOTE
+    + r"""
+case "$1" in
+  disable-linger) rm -f "$ROOT/var/lib/systemd/linger/$2" ;;
+  terminate-user) ;;
+  *) exit 97 ;;
+esac
+""",
+    "userdel": _NOTE
+    + r"""
+for last; do :; done
+[ -z "${FAKE_USERDEL_RC:-}" ] || exit "$FAKE_USERDEL_RC"
+grep -v "^$last:" "$FK/passwd" > "$FK/passwd.new"
+mv "$FK/passwd.new" "$FK/passwd"
+""",
+    "pgrep": _NOTE + '[ -n "${FAKE_PGREP:-}" ]\n',
+    "timeout": _NOTE + 'shift\nexec "$@"\n',
+    "ntfy": _NOTE
+    + 'echo "ntfy ${FAKE_NTFY_VERSION:-2.36.0} (inventee), runtime go"\n',
+}
+
+
+def tool_additions(state, **values):
+    """`state` dont le bloc `container` consigne `values` (champs de ce que
+    l'installation a ajouté à l'hôte)."""
+    state = copy.deepcopy(state)
+    state["container"].update(values)
+    return state
+
+
+class TestContainerUninstall(ContainerSandbox):
+    """La désinstallation d'un état en conteneurs jouée dans le bac à
+    sable : conteneurs arrêtés et retirés, fichier compose et images
+    tirées retirés, données selon les règles des paquets, unités adoptées
+    rendues, et ce que l'installation a ajouté pour le moteur, seulement
+    sur demande."""
+
+    def setUp(self):
+        super().setUp()
+        for name, text in UNINSTALL_CONTAINER_STUBS.items():
+            write(os.path.join(self.stubs, name), text)
+
+    def host(self, state):
+        """L'hôte d'une installation en conteneurs réussie de `state` : son
+        état, son fichier compose, les images épinglées, ses conteneurs en
+        marche, les comptes, les paquets du moteur, les configurations de
+        l'outil, la base de coturn, celle des comptes de ntfy et son
+        cache."""
+        write(self.path(ci.STATE_PATH), json.dumps(state), 0o600)
+        write(self.path(cc.COMPOSE_FILE), cc.MANAGED_LINE + "\n", 0o640)
+        write(
+            os.path.join(self.fk, "images"),
+            "".join(ref + "\n" for ref in cc.IMAGES.values()),
+            0o644,
+        )
+        services = state["services"]
+        for svc in services:
+            write(
+                os.path.join(self.fk, f"container.{cc.CONTAINERS[svc]}"),
+                "running\n",
+                0o644,
+            )
+        write(
+            os.path.join(self.fk, "passwd"),
+            "".join(
+                f"{name}:x:{uid}:{uid}::/nonexistent:/usr/sbin/nologin\n"
+                for name, (uid, _gid) in ACCOUNT_IDS.items()
+            ),
+            0o644,
+        )
+        block = state.get("container") or state.get("container_added") or {}
+        write(
+            os.path.join(self.fk, "installed"),
+            "".join(
+                p + "\n"
+                for p in (block.get("engine_packages_added") or [])
+                + ["sqlite3"]
+            ),
+        )
+        if block.get("linger_added"):
+            write(
+                self.path("/var/lib/systemd/linger/erplibre-call"), "", 0o644
+            )
+        if block.get("rootless"):
+            os.makedirs(self.path(f"/run/user/{block['uid']}"), exist_ok=True)
+        if "coturn" in services:
+            write(
+                self.path(services["coturn"]["config"]),
+                ci.MARKER + "\nlistening-port=3478\n",
+                0o640,
+            )
+            write(self.path(ci.COTURN_DB), "base inventee", 0o640)
+        if "ntfy" in services:
+            write(
+                self.path(ci.NTFY_CONFIG),
+                ci.MARKER + '\nlisten-http: ":8080"\n',
+                0o644,
+            )
+            os.makedirs(self.path(ci.NTFY_DATA_DIR), exist_ok=True)
+            with open(self.path(ci.NTFY_AUTH_FILE), "wb") as handle:
+                handle.write(USER_DB)
+            write(self.path("/var/cache/ntfy/cache.db"), "cache", 0o640)
+
+    def uninstall(self, state, remove_data=False, remove_engine=False, **env):
+        script = ci.uninstall_script(
+            state,
+            remove_data,
+            STAMP,
+            root=self.root,
+            remove_engine=remove_engine,
+        )
+        return self.run_text(script, **env)
+
+    @staticmethod
+    def markers(done):
+        return [
+            f"{name} {value}".strip()
+            for name, value in ci.marker_lines(done.stdout)
+        ]
+
+    def docker_state(self, **values):
+        """Docker en root, coturn et ntfy, avec ce que l'installation a
+        ajouté : paquets du moteur, comptes, docker.service activée."""
+        state = container_installed(container_answers()).state
+        values = dict(
+            dict(
+                engine_packages_added=["docker.io", "docker-compose"],
+                accounts_added=["erplibre-coturn", "ntfy"],
+                restart_unit_enabled="docker.service",
+            ),
+            **values,
+        )
+        return tool_additions(state, **values)
+
+    def rootless_state(self, **values):
+        ans = container_answers(engine="podman", rootless=True)
+        values = dict(
+            dict(
+                engine_packages_added=["podman", "podman-compose"],
+                accounts_added=["erplibre-call"],
+                restart_unit_enabled="user",
+                linger_added=True,
+            ),
+            **values,
+        )
+        return tool_additions(container_installed(ans).state, **values)
+
+    def first(self, *needles):
+        for index, line in enumerate(self.argv()):
+            if all(needle in line for needle in needles):
+                return index
+        return None
+
+    def test_docker_keeps_user_db_and_engine(self):
+        state = self.docker_state()
+        self.host(state)
+        done = self.uninstall(state)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        markers = self.markers(done)
+        self.assertEqual(markers[-1], "DONE yes")
+        down = self.first(
+            "docker as=root xdg= compose -f /etc/erplibre-call/compose.yml"
+            " -p erplibre-call down -v"
+        )
+        self.assertIsNotNone(down)
+        # Chaque conteneur part avec son volume anonyme avant le `down`.
+        for svc in ("coturn", "ntfy"):
+            name = cc.CONTAINERS[svc]
+            stop = self.first(f"docker as=root xdg= stop {name}")
+            remove = self.first(f"docker as=root xdg= rm -v {name}")
+            self.assertIsNotNone(stop)
+            self.assertLess(stop, remove)
+            self.assertLess(remove, down)
+        self.assertFalse(os.path.exists(self.path(cc.COMPOSE_FILE)))
+        self.assertIn(f"REMOVED compose {cc.COMPOSE_FILE}", markers)
+        for ref in cc.IMAGES.values():
+            self.assertIn(f"IMAGE_REMOVED {ref}", markers)
+            self.assertLess(down, self.first(f"docker as=root xdg= rmi {ref}"))
+        self.assertEqual(self.read(os.path.join(self.fk, "images")), "")
+        # Les règles des données ne changent pas : la base des comptes de
+        # ntfy reste sans remove_data, celle de coturn part comme par
+        # paquets.
+        with open(self.path(ci.NTFY_AUTH_FILE), "rb") as handle:
+            self.assertEqual(handle.read(), USER_DB)
+        self.assertIn(f"KEPT {ci.NTFY_AUTH_FILE}", markers)
+        self.assertFalse(os.path.exists(self.path(ci.COTURN_DATA_DIR)))
+        self.assertFalse(os.path.exists(self.path(ci.NTFY_CACHE_DIR)))
+        self.assertFalse(os.path.exists(self.path(ci.NTFY_CONFIG)))
+        self.assertFalse(os.path.exists(self.path("/etc/turnserver.conf")))
+        self.assertIn("KEPT engine docker.io docker-compose", markers)
+        self.assertIn("REMOVED state", markers)
+        # Fiches sans unité : rien à arrêter ni à purger côté systemd ou
+        # paquets ; rien du moteur ne part sans la demande.
+        for line in self.argv():
+            for word in (
+                "systemctl",
+                "userdel",
+                "loginctl",
+                "apt-get",
+                "sqlite3",
+                "--force",
+                "rmi -f",
+            ):
+                self.assertNotIn(word, line)
+
+    def test_migration_backups_go_with_the_data_or_are_said_kept(self):
+        backup = self.path(f"{ci.MIGRATION_BACKUP_DIR}/{STAMP}/turndb")
+        for remove_data in (False, True):
+            with self.subTest(remove_data=remove_data):
+                state = self.docker_state()
+                self.host(state)
+                write(backup, "copie inventee", 0o600)
+                done = self.uninstall(state, remove_data=remove_data)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                markers = self.markers(done)
+                if remove_data:
+                    self.assertIn(
+                        f"REMOVED data {ci.MIGRATION_BACKUP_DIR}", markers
+                    )
+                    self.assertFalse(
+                        os.path.exists(self.path(ci.MIGRATION_BACKUP_DIR))
+                    )
+                else:
+                    self.assertIn(
+                        f"KEPT backup {ci.MIGRATION_BACKUP_DIR}", markers
+                    )
+                    self.assertEqual(self.read(backup), "copie inventee")
+
+    def test_containers_without_compose_file_are_removed_by_name(self):
+        state = self.docker_state()
+        self.host(state)
+        os.remove(self.path(cc.COMPOSE_FILE))
+        done = self.uninstall(state)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        for svc in ("coturn", "ntfy"):
+            name = cc.CONTAINERS[svc]
+            self.assertIsNotNone(
+                self.first(f"docker as=root xdg= rm -f -v {name}")
+            )
+            self.assertIn(f"REMOVED container {name}", self.markers(done))
+        self.assertIsNone(self.first(" down "))
+
+    def test_rootless_removes_engine_account_and_data(self):
+        state = self.rootless_state()
+        self.host(state)
+        done = self.uninstall(state, remove_data=True, remove_engine=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        markers = self.markers(done)
+        self.assertEqual(markers[-1], "DONE yes")
+        user = "as=erplibre-call xdg=/run/user/995"
+        down = self.first(
+            f"podman-compose {user} -f /etc/erplibre-call/compose.yml"
+            " -p erplibre-call down -v"
+        )
+        self.assertIsNotNone(down)
+        for ref in cc.IMAGES.values():
+            self.assertIsNotNone(self.first(f"podman {user} rmi {ref}"))
+        unit = self.first(
+            f"systemctl {user} --user disable podman-restart.service"
+        )
+        linger = self.first(
+            "loginctl as=root xdg= disable-linger erplibre-call"
+        )
+        end = self.first("loginctl as=root xdg= terminate-user erplibre-call")
+        userdel = self.first("userdel as=root xdg= -r erplibre-call")
+        purge = self.first("apt-get as=root xdg= purge -y podman")
+        self.assertTrue(
+            down < unit < linger < end < userdel < purge,
+            (down, unit, linger, end, userdel, purge),
+        )
+        self.assertIsNotNone(
+            self.first("apt-get as=root xdg= purge -y podman-compose")
+        )
+        for marker in (
+            "REMOVED account erplibre-call",
+            "REMOVED linger erplibre-call",
+            "REMOVED package podman",
+            "REMOVED package podman-compose",
+        ):
+            self.assertIn(marker, markers)
+        self.assertNotIn("erplibre-call:", self.read(f"{self.fk}/passwd"))
+        self.assertFalse(
+            os.path.exists(self.path("/var/lib/systemd/linger/erplibre-call"))
+        )
+        for path in (ci.NTFY_DATA_DIR, ci.COTURN_DATA_DIR, ci.CALL_DIR):
+            self.assertFalse(os.path.exists(self.path(path)), path)
+
+    def test_rootless_account_busy_is_kept_not_failed(self):
+        state = self.rootless_state()
+        self.host(state)
+        done = self.uninstall(
+            state,
+            remove_data=True,
+            remove_engine=True,
+            FAKE_PGREP="1",
+            FAKE_USERDEL_RC="8",
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        markers = self.markers(done)
+        self.assertIn("KEPT account erplibre-call", markers)
+        self.assertEqual(markers[-1], "DONE yes")
+        sleeps = [line for line in self.argv() if line.startswith("sleep ")]
+        self.assertEqual(len(sleeps), 10)
+        self.assertLess(
+            self.first("loginctl", "terminate-user"), self.first("userdel")
+        )
+
+    def test_account_kept_while_its_data_stays(self):
+        state = self.docker_state()
+        self.host(state)
+        done = self.uninstall(state, remove_data=False, remove_engine=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        markers = self.markers(done)
+        # coturn sans TLS : sa base partie, son compte peut partir ; la base
+        # des comptes de ntfy reste, son compte aussi.
+        self.assertIsNotNone(
+            self.first("userdel as=root xdg= erplibre-coturn")
+        )
+        self.assertIn("REMOVED account erplibre-coturn", markers)
+        self.assertIn("KEPT account ntfy", markers)
+        self.assertIsNone(self.first("userdel", "ntfy"))
+        self.assertIsNotNone(
+            self.first("systemctl as=root xdg= disable docker.service")
+        )
+        for package in ("docker.io", "docker-compose"):
+            self.assertIsNotNone(
+                self.first(f"apt-get as=root xdg= purge -y {package}")
+            )
+            self.assertIn(f"REMOVED package {package}", markers)
+        self.assertNotIn("KEPT engine docker.io docker-compose", markers)
+
+    def test_coturn_account_kept_while_its_tls_files_stay(self):
+        # Certificat fourni, gardé sans remove_data : turn.crt et turn.key
+        # sont du groupe du compte, qui reste avec eux.
+        ans = supplied(method="container", engine="docker")
+        state = tool_additions(
+            container_installed(ans).state,
+            accounts_added=["erplibre-coturn", "ntfy"],
+            restart_unit_enabled="docker.service",
+        )
+        self.assertTrue(state["services"]["coturn"]["tls_files"])
+        self.host(state)
+        done = self.uninstall(state, remove_data=False, remove_engine=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        markers = self.markers(done)
+        self.assertIn("KEPT account erplibre-coturn", markers)
+        self.assertIsNone(self.first("userdel", "erplibre-coturn"))
+
+    def test_image_of_an_older_pin_is_removed(self):
+        # Une épingle déplacée depuis : l'état garde la référence que
+        # l'installation d'alors a tirée (condensat inventé).
+        older = "docker.io/coturn/coturn:4.17.0@sha256:" + "5a" * 32
+        state = self.docker_state(
+            images_pulled=[older] + list(cc.IMAGES.values())
+        )
+        self.host(state)
+        with open(os.path.join(self.fk, "images"), "a") as handle:
+            handle.write(older + "\n")
+        done = self.uninstall(state)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        markers = self.markers(done)
+        for ref in [older] + list(cc.IMAGES.values()):
+            self.assertIn(f"IMAGE_REMOVED {ref}", markers)
+        self.assertEqual(self.read(os.path.join(self.fk, "images")), "")
+        self.assertEqual(markers[-1], "DONE yes")
+
+    def test_images_pulled_under_an_earlier_engine_are_removed_there(self):
+        # Docker en root, retour aux paquets, puis Podman rootless : les
+        # images de la période Docker sont dans le stockage de Docker.
+        docker = CONTAINER_STUBS["docker"].replace(
+            "$FK/images", "$FK/docker-images"
+        )
+        write(os.path.join(self.stubs, "docker"), docker)
+        state = self.rootless_state()
+        state["container_added"] = {
+            "engine": "docker",
+            "rootless": False,
+            "account": None,
+            "uid": None,
+            "images_pulled": [cc.IMAGES["coturn"]],
+            "engine_packages_added": [],
+            "accounts_added": [],
+            "restart_unit_enabled": None,
+            "linger_added": False,
+        }
+        self.host(state)
+        write(
+            os.path.join(self.fk, "docker-images"),
+            cc.IMAGES["coturn"] + "\n",
+            0o644,
+        )
+        done = self.uninstall(state, remove_data=True, remove_engine=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        markers = self.markers(done)
+        ref = cc.IMAGES["coturn"]
+        self.assertEqual(markers.count(f"IMAGE_REMOVED {ref}"), 2)
+        user = "as=erplibre-call xdg=/run/user/995"
+        rootless = self.first(f"podman {user} rmi {ref}")
+        rootful = self.first(f"docker as=root xdg= rmi {ref}")
+        self.assertIsNotNone(rootless)
+        self.assertIsNotNone(rootful)
+        self.assertLess(rootful, self.first("userdel"))
+        self.assertEqual(self.read(os.path.join(self.fk, "docker-images")), "")
+        self.assertEqual(self.read(os.path.join(self.fk, "images")), "")
+        self.assertEqual(markers[-1], "DONE yes")
+
+    def test_image_in_use_is_kept_and_the_uninstall_goes_on(self):
+        state = self.docker_state()
+        self.host(state)
+        done = self.uninstall(state, FAKE_RMI_BUSY="1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        markers = self.markers(done)
+        for ref in cc.IMAGES.values():
+            self.assertIn(f"IMAGE_KEPT {ref}", markers)
+        self.assertEqual(markers[-1], "DONE yes")
+        self.assertIn("REMOVED state", markers)
+        for line in self.argv():
+            self.assertNotIn("rmi -f", line)
+            self.assertNotIn("--force", line)
+
+    def test_adopted_ntfy_unit_comes_back_as_it_was(self):
+        backup = f"{ci.NTFY_CONFIG}.bak-{STAMP}"
+        state = self.docker_state(accounts_added=[])
+        state["services"]["ntfy"].update(
+            unit="ntfy",
+            installed_by_tool=False,
+            adopted=True,
+            backup=backup,
+            was_active=True,
+            was_enabled="enabled",
+            admin_added=True,
+        )
+        for version, started in (("2.36.0", True), ("2.11.0", False)):
+            with self.subTest(version=version):
+                self.host(state)
+                write(self.path(backup), NTFY_FOREIGN, 0o640)
+                write(os.path.join(self.fk, "admin"), "", 0o644)
+                done = self.uninstall(state, FAKE_NTFY_VERSION=version)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                markers = self.markers(done)
+                # L'administrateur de l'outil part par le conteneur, tant
+                # qu'il tourne, sous le compte du service.
+                admin = self.first(
+                    "docker as=root xdg= exec -e NTFY_PASSWORD -u 996:996"
+                    " erplibre-call-ntfy ntfy user --config"
+                    " /etc/ntfy/server.yml del erplibre"
+                )
+                down = self.first(" down -v")
+                self.assertIsNotNone(admin)
+                self.assertLess(admin, down)
+                self.assertIn("REMOVED account erplibre", markers)
+                self.assertEqual(
+                    self.read(self.path(ci.NTFY_CONFIG)), NTFY_FOREIGN
+                )
+                self.assertIn(f"RESTORED {ci.NTFY_CONFIG} {backup}", markers)
+                self.assertTrue(os.path.exists(self.path(ci.NTFY_AUTH_FILE)))
+                # En root, le conteneur tournait déjà sous `ntfy`.
+                self.assertIsNone(self.first("chown"))
+                enable = self.first("systemctl as=root xdg= enable ntfy")
+                start = self.first("systemctl as=root xdg= start ntfy")
+                if started:
+                    self.assertLess(down, enable)
+                    self.assertLess(enable, start)
+                    self.assertFalse(
+                        [m for m in markers if m.startswith("NTFY_DOWNGRADE")]
+                    )
+                else:
+                    # Un ntfy de l'hôte plus ancien que l'image ne relirait
+                    # pas la base qu'elle a mise à jour : l'unité reste
+                    # désactivée, et c'est dit.
+                    self.assertIsNone(enable)
+                    self.assertIsNone(start)
+                    self.assertIn(
+                        "NTFY_DOWNGRADE ntfy 2.11.0 2.36.0 enable --now",
+                        markers,
+                    )
+                self.assertEqual(markers[-1], "DONE yes")
+
+    def test_adopted_unit_left_off_when_it_was_off(self):
+        backup = f"{ci.NTFY_CONFIG}.bak-{STAMP}"
+        state = self.docker_state(accounts_added=[])
+        state["services"]["ntfy"].update(
+            unit="ntfy",
+            installed_by_tool=False,
+            adopted=True,
+            backup=backup,
+            was_active=False,
+            was_enabled="disabled",
+        )
+        self.host(state)
+        write(self.path(backup), NTFY_FOREIGN, 0o640)
+        done = self.uninstall(state, FAKE_NTFY_VERSION="2.11.0")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIsNone(self.first("systemctl", " enable "))
+        self.assertIsNone(self.first("systemctl", " start "))
+        self.assertIsNone(self.first(" exec "))
+        # Rien à démarrer : la version de l'hôte ne compte pas, et aucun
+        # avis ne propose d'activer une unité qui était arrêtée.
+        self.assertIsNone(self.first("ntfy as=root xdg= --version"))
+        self.assertFalse(
+            [m for m in self.markers(done) if m.startswith("NTFY_DOWNGRADE")]
+        )
+
+    def test_half_on_unit_gets_only_what_it_had(self):
+        # Activée mais arrêtée, ou l'inverse : l'avis ne propose que ce
+        # que l'unité avait avant l'outil.
+        backup = f"{ci.NTFY_CONFIG}.bak-{STAMP}"
+        for enabled, active, action in (
+            ("enabled", False, "enable"),
+            ("disabled", True, "start"),
+        ):
+            with self.subTest(action=action):
+                state = self.docker_state(accounts_added=[])
+                state["services"]["ntfy"].update(
+                    unit="ntfy",
+                    installed_by_tool=False,
+                    adopted=True,
+                    backup=backup,
+                    was_active=active,
+                    was_enabled=enabled,
+                )
+                self.host(state)
+                write(self.path(backup), NTFY_FOREIGN, 0o640)
+                done = self.uninstall(state, FAKE_NTFY_VERSION="2.11.0")
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertIn(
+                    f"NTFY_DOWNGRADE ntfy 2.11.0 2.36.0 {action}",
+                    self.markers(done),
+                )
+
+    def test_admin_in_a_stopped_container_is_said_kept(self):
+        backup = f"{ci.NTFY_CONFIG}.bak-{STAMP}"
+        state = self.docker_state(accounts_added=[])
+        state["services"]["ntfy"].update(
+            unit="ntfy",
+            installed_by_tool=False,
+            adopted=True,
+            backup=backup,
+            was_active=True,
+            was_enabled="enabled",
+            admin_added=True,
+        )
+        for status, compose, kept in (
+            ("exited", True, True),
+            ("restarting", True, True),
+            ("missing", True, True),
+            # Relance après un `down` réussi : le retrait a déjà été tenté.
+            ("missing", False, False),
+        ):
+            with self.subTest(status=status, compose=compose):
+                self.host(state)
+                write(self.path(backup), NTFY_FOREIGN, 0o640)
+                write(os.path.join(self.fk, "admin"), "", 0o644)
+                name = os.path.join(self.fk, "container.erplibre-call-ntfy")
+                if status == "missing":
+                    os.remove(name)
+                else:
+                    write(name, status + "\n", 0o644)
+                if not compose:
+                    os.remove(self.path(cc.COMPOSE_FILE))
+                done = self.uninstall(state)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                markers = self.markers(done)
+                self.assertIsNone(self.first(" exec "))
+                self.assertNotIn("REMOVED account erplibre", markers)
+                self.assertEqual("KEPT ntfy-admin erplibre" in markers, kept)
+                self.assertNotIn("KEPT account erplibre", markers)
+                self.assertEqual(markers[-1], "DONE yes")
+
+    def test_rootless_host_ntfy_gets_its_data_back(self):
+        # En rootless, l'installation a donné la base des comptes et le
+        # cache au compte rootless : le paquet gardé sur l'hôte tourne sous
+        # `ntfy` et ne les ouvrirait plus.
+        backup = f"{ci.NTFY_CONFIG}.bak-{STAMP}"
+        adopted = dict(
+            unit="ntfy",
+            installed_by_tool=False,
+            adopted=True,
+            backup=backup,
+            was_active=True,
+            was_enabled="enabled",
+        )
+        present = dict(unit="ntfy", installed_by_tool=False, adopted=False)
+        for name, values, version in (
+            ("adopted", adopted, "2.36.0"),
+            ("adopted-older-host", adopted, "2.11.0"),
+            ("package-without-config", present, "2.36.0"),
+        ):
+            with self.subTest(name):
+                state = self.rootless_state()
+                state["services"]["ntfy"].update(values)
+                self.host(state)
+                write(self.path(backup), NTFY_FOREIGN, 0o640)
+                done = self.uninstall(
+                    state, remove_engine=True, FAKE_NTFY_VERSION=version
+                )
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                markers = self.markers(done)
+                for path in (ci.NTFY_DATA_DIR, ci.NTFY_CACHE_DIR):
+                    chown = reowned(self.argv(), "ntfy:ntfy", self.path(path))
+                    self.assertIsNotNone(chown, path)
+                    start = self.first("systemctl as=root xdg= start ntfy")
+                    if start is not None:
+                        self.assertLess(chown, start)
+                with open(self.path(ci.NTFY_AUTH_FILE), "rb") as handle:
+                    self.assertEqual(handle.read(), USER_DB)
+                # Rendues à `ntfy`, ces données ne retiennent plus le
+                # compte rootless.
+                self.assertIn("REMOVED account erplibre-call", markers)
+                self.assertEqual(markers[-1], "DONE yes")
+
+    def test_host_ntfy_data_untouched_while_its_container_stays(self):
+        # Le `down` échoue : le conteneur rootless écrit peut-être encore
+        # dans ces dossiers, rien n'y change de propriétaire.
+        state = self.rootless_state()
+        state["services"]["ntfy"].update(
+            unit="ntfy", installed_by_tool=False, adopted=False
+        )
+        self.host(state)
+        done = self.uninstall(state, FAKE_DOWN_FAIL="1")
+        self.assertNotEqual(done.returncode, 0)
+        markers = self.markers(done)
+        self.assertIn("FAILED compose-down", markers)
+        self.assertIn("FAILED chown-ntfy", markers)
+        self.assertFalse(
+            [line for line in self.argv() if line.startswith("chown ")]
+        )
+        self.assertEqual(markers[-1], "DONE no")
+
+    def test_host_ntfy_data_untouched_while_the_engine_cannot_list(self):
+        # Sans fichier compose, chaque conteneur se lit par `inspect`. Un
+        # moteur qui refuse aussi de lister ne les dit pas partis : aucun
+        # n'est vu arrêté, rien ne change de propriétaire, et la sortie
+        # rend le message du moteur.
+        state = self.rootless_state()
+        state["services"]["ntfy"].update(
+            unit="ntfy", installed_by_tool=False, adopted=False
+        )
+        self.host(state)
+        os.remove(self.path(cc.COMPOSE_FILE))
+        done = self.uninstall(
+            state,
+            FAKE_ENGINE_DOWN="Error: cannot chdir to /var/invente:"
+            " Permission denied",
+        )
+        self.assertNotEqual(done.returncode, 0)
+        markers = self.markers(done)
+        failed = (
+            "ENGINE_LIST_FAILED podman 1 Error: cannot chdir to"
+            " /var/invente: Permission denied"
+        )
+        self.assertEqual(markers.count(failed), 1, markers)
+        for svc in ("coturn", "ntfy"):
+            self.assertIn(f"FAILED container-{svc}", markers)
+            self.assertNotIn(
+                f"REMOVED container {cc.CONTAINERS[svc]}", markers
+            )
+        self.assertIsNone(self.first(" rm -f -v "))
+        self.assertIn("FAILED chown-ntfy", markers)
+        self.assertFalse(
+            [line for line in self.argv() if line.startswith("chown ")]
+        )
+        self.assertEqual(markers[-1], "DONE no")
+
+    def test_rootless_account_kept_while_ntfy_files_stay_its_own(self):
+        # La base d'un ntfy posé par l'outil reste au compte rootless ; les
+        # fichiers TLS gardés d'un ntfy adopté restent de son groupe.
+        tls = sorted(ci._TLS_FILES["ntfy"])
+        adopted = dict(
+            unit="ntfy",
+            installed_by_tool=False,
+            adopted=False,
+            tls_files=tls,
+        )
+        for name, values in (("tool", {}), ("adopted-with-tls", adopted)):
+            with self.subTest(name):
+                state = self.rootless_state()
+                state["services"]["ntfy"].update(values)
+                self.host(state)
+                done = self.uninstall(state, remove_engine=True)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertIn("KEPT account erplibre-call", self.markers(done))
+                self.assertIsNone(self.first("userdel"))
+                if not values:
+                    self.assertIsNone(self.first("chown"))
+
+    def test_engine_stays_while_a_service_stays_configured(self):
+        state = self.docker_state()
+        state["services"]["ntfy"].update(
+            unit="ntfy",
+            installed_by_tool=False,
+            adopted=True,
+            backup=f"{ci.NTFY_CONFIG}.bak-{STAMP}",
+        )
+        self.host(state)
+        done = self.uninstall(state, remove_data=True, remove_engine=True)
+        self.assertNotEqual(done.returncode, 0)
+        markers = self.markers(done)
+        self.assertEqual(markers[-1], "DONE partial")
+        self.assertTrue(os.path.exists(self.path(ci.STATE_PATH)))
+        for word in ("userdel", "purge", "disable docker.service"):
+            self.assertIsNone(self.first(word), word)
+
+    def test_return_to_packages_undoes_container_leftovers(self):
+        ans = container_answers()
+        facts = container_installed(ans)
+        block = facts.state["container"]
+        block.update(
+            engine_packages_added=["docker.io", "docker-compose"],
+            accounts_added=["erplibre-coturn"],
+            restart_unit_enabled="docker.service",
+        )
+        plan = ci.plan_install(
+            facts,
+            dataclasses.replace(
+                ans, method="packages", engine=None, rootless=False
+            ),
+            NOW,
+        )
+        state = ci.written_state(plan, STAMP)
+        self.assertEqual(state.get("method", "packages"), "packages")
+        self.assertIn("container_added", state)
+        for remove_engine in (False, True):
+            with self.subTest(remove_engine=remove_engine):
+                self.host(state)
+                done = self.uninstall(state, remove_engine=remove_engine)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                markers = self.markers(done)
+                for ref in cc.IMAGES.values():
+                    self.assertIn(f"IMAGE_REMOVED {ref}", markers)
+                self.assertIsNone(self.first(" down "))
+                kept = "KEPT engine docker.io docker-compose"
+                if remove_engine:
+                    self.assertNotIn(kept, markers)
+                    self.assertIn("REMOVED package docker.io", markers)
+                    self.assertIn("REMOVED account erplibre-coturn", markers)
+                    self.assertIsNotNone(
+                        self.first("systemctl", "disable docker.service")
+                    )
+                else:
+                    self.assertIn(kept, markers)
+                    self.assertIsNone(self.first("userdel"))
+                self.assertEqual(markers[-1], "DONE yes")
+
+    def test_uninstall_refuses_tampered_container_block(self):
+        rootful = self.docker_state()
+        rootless = self.rootless_state()
+        for state, path, value, field in (
+            (rootful, ("container", "engine"), "sh", "engine"),
+            (
+                rootful,
+                ("services", "coturn", "container"),
+                "x;rm",
+                "services.coturn.container",
+            ),
+            (rootful, ("services", "ntfy", "uid"), 0, "services.ntfy.uid"),
+            (rootless, ("container", "uid"), 0, "uid"),
+            (
+                rootful,
+                ("container", "images_pulled"),
+                ["x;rm -rf /"],
+                "container.images_pulled",
+            ),
+            (
+                rootful,
+                ("container", "images_pulled"),
+                ["docker.io/coturn/coturn:latest"],
+                "container.images_pulled",
+            ),
+            (
+                rootful,
+                ("container", "images_pulled"),
+                [cc.IMAGES["coturn"] + "\n"],
+                "container.images_pulled",
+            ),
+            (
+                rootful,
+                ("container", "images_pulled"),
+                [cc.IMAGES["coturn"].replace("docker.io", "$(id)")],
+                "container.images_pulled",
+            ),
+            (
+                rootful,
+                ("container", "accounts_added"),
+                ["root"],
+                "container.accounts_added",
+            ),
+            (
+                rootful,
+                ("container", "engine_packages_added"),
+                ["a b"],
+                "container.engine_packages_added",
+            ),
+            (
+                rootful,
+                ("container", "restart_unit_enabled"),
+                "sshd.service",
+                "container.restart_unit_enabled",
+            ),
+            (rootful, ("services", "ntfy", "unit"), "sshd", "ntfy"),
+        ):
+            with self.subTest(path=path, value=value):
+                bad = copy.deepcopy(state)
+                ci._put(bad, path, value)
+                with self.assertRaises(ci.Refusal) as caught:
+                    ci.uninstall_script(bad, True, STAMP, remove_engine=True)
+                self.assertEqual(
+                    caught.exception.key, "call_infra_state_invalid"
+                )
+                self.assertEqual(caught.exception.values, {"service": field})
+
+    def test_tampered_leftovers_of_a_return_to_packages_refused(self):
+        state = json.loads(PACKAGES_STATE_V1)
+        good = {
+            "engine": "docker",
+            "rootless": False,
+            "account": None,
+            "uid": None,
+            "images_pulled": [cc.IMAGES["coturn"]],
+            "engine_packages_added": [],
+            "accounts_added": [],
+            "restart_unit_enabled": None,
+            "linger_added": False,
+        }
+        state["container_added"] = good
+        ci.uninstall_script(state, True, STAMP, remove_engine=True)
+        for key, value in (
+            ("engine", "sh"),
+            ("engine", ["docker"]),
+            ("engine", {"docker": "docker"}),
+            ("rootless", True),
+            ("uid", 0),
+            ("images_pulled", ["busybox"]),
+            ("linger_added", "yes"),
+        ):
+            with self.subTest(key=key):
+                bad = copy.deepcopy(state)
+                bad["container_added"][key] = value
+                with self.assertRaises(ci.Refusal) as caught:
+                    ci.uninstall_script(bad, True, STAMP)
+                self.assertEqual(
+                    caught.exception.key, "call_infra_state_invalid"
+                )
+                self.assertTrue(
+                    caught.exception.values["service"].startswith(
+                        "container_added"
+                    )
+                )
+
+    def test_packages_state_script_unchanged(self):
+        ans = supplied()
+        for state in (
+            json.loads(PACKAGES_STATE_V1),
+            installed_state(ans, firewall=ufw_record("udp 3478 coturn")),
+        ):
+            for remove_data in (False, True):
+                script = ci.uninstall_script(state, remove_data, STAMP)
+                self.assertEqual(
+                    ci.uninstall_script(
+                        state, remove_data, STAMP, remove_engine=True
+                    ),
+                    script,
+                )
+                for word in (
+                    "compose",
+                    "rmi",
+                    "userdel",
+                    "loginctl",
+                    "nolder",
+                ):
+                    self.assertNotIn(word, script)
+
+    def test_version_rule_matches_the_python_one(self):
+        lines = "\n".join(ci._version_older_lines())
+        image = cc.IMAGE_VERSIONS["ntfy"]
+        for found in (
+            "2.11.0",
+            "2.35.9",
+            "2.36.0",
+            "v2.36.0",
+            "2.36",
+            "2.36.0.1",
+            "2.36.1",
+            "2.4",
+            "10.0.0",
+            "3",
+            "2.36.0+dfsg1",
+            "",
+            "inconnue",
+        ):
+            with self.subTest(found=found):
+                done = subprocess.run(
+                    [
+                        "sh",
+                        "-c",
+                        lines + '\nnolder "$1" "$2"',
+                        "sh",
+                        found,
+                        image,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                self.assertEqual(
+                    done.returncode == 0, cc.version_older(found, image)
+                )
+
+
+STUB_ODOO_DOCKER = r"""#!/bin/sh
+echo "docker $*" >> "$STUB_LOG"
+case "$1" in
+  inspect) echo "${DOCKER_STATUS:-running}" ;;
+  compose) exit "${RC_COMPOSE:-0}" ;;
+esac
+"""
+COMPOSE_RUN = (
+    "docker compose -f /etc/erplibre-call/compose.yml -p erplibre-call"
+)
+
+
+def container_state(rootless=False, turn_mode=None, odoos=None):
+    """L'état d'une installation en conteneurs réussie : en root, coturn
+    sous le compte `turnserver` que son paquet a laissé ; en rootless, les
+    deux services sous le compte rootless."""
+    if rootless:
+        ans = container_answers(engine="podman", rootless=True)
+    else:
+        ans = container_answers()
+    state = container_installed(ans).state
+    if not rootless:
+        uid, gid = ACCOUNT_IDS["turnserver"]
+        state["services"]["coturn"].update(
+            account="turnserver", uid=uid, gid=gid
+        )
+    if turn_mode is not None:
+        state["turn_mode"] = turn_mode
+    if turn_mode == "secret":
+        state["check_secret_sha256"] = sha(CHECK_SECRET)
+    if odoos is not None:
+        state["odoos"] = dict(odoos)
+    return state
+
+
+class TestContainerOdoo(OdooSandbox):
+    """Les scripts d'un serveur Odoo sur un coturn et un ntfy en
+    conteneurs : la base lue et écrite sur l'hôte sous le compte du
+    conteneur, coturn recréé seulement quand sa configuration change, ntfy
+    redémarré par l'outil de composition."""
+
+    def setUp(self):
+        super().setUp()
+        write(os.path.join(self.stubs, "docker"), STUB_ODOO_DOCKER)
+
+    def add(
+        self,
+        state,
+        key=KEY_A,
+        kind="secret",
+        value=SECRET_A,
+        user=None,
+        exempt=None,
+        **kw,
+    ):
+        kw.setdefault("check_secret", CHECK_SECRET)
+        return ci.odoo_add_script(
+            state, key, kind, value, user, exempt, NOW, root=self.root, **kw
+        )
+
+    def calls(self, prefix):
+        return [a for a in self.argv() if a.startswith(prefix)]
+
+    def test_rootful_database_read_as_the_coturn_container_account(self):
+        state = container_state(
+            turn_mode="secret", odoos={KEY_A: secret_entry(SECRET_A)}
+        )
+        self.seed(secrets=(CHECK_SECRET, SECRET_A), check_user=False)
+        script = self.add(state, key=KEY_B, value=SECRET_B)
+        self.assertIn("U=turnserver", script.splitlines())
+        self.assertNotIn("systemctl show", script)
+        done = self.run_script(script)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.secrets(), {CHECK_SECRET, SECRET_A, SECRET_B})
+        runs = self.calls("runuser ")
+        self.assertTrue(runs)
+        self.assertTrue(
+            all(a.startswith("runuser -u turnserver ") for a in runs)
+        )
+        self.assertEqual(self.calls("systemctl"), [])
+
+    def test_rootless_database_read_as_the_rootless_account(self):
+        state = container_state(
+            rootless=True,
+            turn_mode="secret",
+            odoos={KEY_A: secret_entry(SECRET_A)},
+        )
+        self.seed(secrets=(CHECK_SECRET, SECRET_A), check_user=False)
+        script = self.add(state, key=KEY_B, value=SECRET_B)
+        self.assertIn("U=erplibre-call", script.splitlines())
+        self.assertNotIn("systemctl show", script)
+        done = self.run_script(script)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertTrue(
+            all(
+                a.startswith("runuser -u erplibre-call ")
+                for a in self.calls("runuser ")
+            )
+        )
+
+    def test_second_module_odoo_touches_no_container(self):
+        state = container_state(
+            turn_mode="secret", odoos={KEY_A: secret_entry(SECRET_A)}
+        )
+        self.seed(secrets=(CHECK_SECRET, SECRET_A), check_user=False)
+        scripts = [
+            self.add(state, key=KEY_B, value=SECRET_B),
+            ci.odoo_remove_script(state, KEY_A, now=NOW, root=self.root),
+            ci.odoo_rollback_script(
+                state, KEY_A, sha(SECRET_A), root=self.root
+            ),
+        ]
+        rotated = ci.odoo_added_state(
+            state, KEY_A, "secret", SECRET_B, None, None, NOW
+        )
+        scripts.append(self.add(rotated, value=SECRET_C))
+        for script in scripts:
+            for word in ("compose", "kill", "restart", "install_coturn"):
+                self.assertNotIn(word, script)
+        done = self.run_script(scripts[0])
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.calls("docker"), [])
+
+    def test_first_module_odoo_recreates_coturn_once_on_a_changed_config(self):
+        state = container_state(turn_mode="fixed", odoos={})
+        self.seed()
+        self.put_state(state)
+        self.put(ci.COTURN_APPLIED_PENDING, "nouvelle\n")
+        self.put(ci.COTURN_APPLIED, "ancienne\n")
+        script = self.add(state)
+        self.assertNotIn("--force-recreate", script)
+        self.assertEqual(script.count("comp up -d coturn"), 1)
+        lines = script.splitlines()
+        guard = lines.index(
+            "if grep -q '^@@RECREATE 1$' \"$D/coturn.out\"; then"
+        )
+        recreate = next(
+            i for i, ln in enumerate(lines) if "comp up -d coturn" in ln
+        )
+        self.assertLess(guard, recreate)
+        done = self.run_script(script, STUB_BASH_OUT="@@RECREATE 1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        env = self.installer_env()
+        self.assertEqual(env["TURN_TARGET"], "container")
+        self.assertEqual(env["TURN_SERVICE_USER"], "turnserver")
+        self.assertEqual(env["TURN_AUTH"], "secret")
+        self.assertEqual(
+            self.calls("docker compose"), [COMPOSE_RUN + " up -d coturn"]
+        )
+        docker = self.calls("docker ")
+        self.assertLess(
+            docker.index("docker stop erplibre-call-coturn"),
+            docker.index("docker rm -v erplibre-call-coturn"),
+        )
+        self.assertLess(
+            docker.index("docker rm -v erplibre-call-coturn"),
+            docker.index(COMPOSE_RUN + " up -d coturn"),
+        )
+        self.assertFalse(os.path.exists(self.path(ci.COTURN_APPLIED_PENDING)))
+        with open(self.path(ci.COTURN_APPLIED)) as handle:
+            self.assertEqual(handle.read(), "nouvelle\n")
+        self.assertEqual(self.secrets(), {CHECK_SECRET, SECRET_A})
+        self.assertEqual(self.state_on_host()["turn_mode"], "secret")
+        self.assertEqual(done.stdout.splitlines()[-1], "@@ODOO_ADDED yes")
+        self.assertEqual(self.calls("systemctl"), [])
+
+    def test_rootless_recreate_runs_under_the_rootless_account(self):
+        state = container_state(rootless=True, turn_mode="fixed", odoos={})
+        self.seed()
+        write(
+            os.path.join(self.stubs, "podman-compose"),
+            '#!/bin/sh\necho "podman-compose $*" >> "$STUB_LOG"\n',
+        )
+        write(
+            os.path.join(self.stubs, "podman"),
+            '#!/bin/sh\necho "podman $*" >> "$STUB_LOG"\necho running\n',
+        )
+        script = self.add(state)
+        self.assertIn("RUID=995", script.splitlines())
+        done = self.run_script(script, STUB_BASH_OUT="@@RECREATE 1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(
+            self.installer_env()["TURN_SERVICE_USER"], "erplibre-call"
+        )
+        self.assertEqual(
+            self.calls("podman-compose"),
+            [
+                "podman-compose -f /etc/erplibre-call/compose.yml"
+                " -p erplibre-call up -d coturn"
+            ],
+        )
+        prefix = (
+            "runuser -u erplibre-call -- env -C / XDG_RUNTIME_DIR=/run/user/995"
+            " DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/995/bus"
+        )
+        self.assertIn(
+            f"{prefix} podman-compose -f /etc/erplibre-call/compose.yml"
+            " -p erplibre-call up -d coturn",
+            self.argv(),
+        )
+        self.assertIn(
+            f"{prefix} podman rm -v erplibre-call-coturn", self.argv()
+        )
+        self.assertIn(
+            f"{prefix} podman inspect -f {{{{.State.Status}}}}"
+            " erplibre-call-coturn",
+            self.argv(),
+        )
+        self.assertEqual(self.calls("docker"), [])
+
+    def test_unchanged_coturn_config_recreates_nothing(self):
+        state = container_state(turn_mode="fixed", odoos={})
+        self.seed()
+        done = self.run_script(self.add(state), STUB_BASH_OUT="@@RECREATE 0")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.calls("docker"), [])
+
+    def test_coturn_not_running_after_the_recreate_fails(self):
+        state = container_state(turn_mode="fixed", odoos={})
+        self.seed()
+        self.put_state(state)
+        self.put(ci.COTURN_APPLIED_PENDING, "nouvelle\n")
+        done = self.run_script(
+            self.add(state),
+            STUB_BASH_OUT="@@RECREATE 1",
+            DOCKER_STATUS="exited",
+        )
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("@@FAILED switch-recreate", done.stdout)
+        self.assertFalse(os.path.exists(self.path(ci.COTURN_APPLIED_PENDING)))
+        self.assertFalse(os.path.exists(self.path(ci.COTURN_APPLIED)))
+        self.assertEqual(self.secrets(), set())
+        self.assertEqual(self.state_on_host(), state)
+
+    def test_failed_installer_stops_before_any_container(self):
+        state = container_state(turn_mode="fixed", odoos={})
+        self.seed()
+        done = self.run_script(
+            self.add(state), STUB_BASH_OUT="@@RECREATE 1", RC_INSTALLER="1"
+        )
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("@@FAILED switch", done.stdout)
+        self.assertEqual(self.calls("docker"), [])
+
+    def test_exempt_edit_restarts_ntfy_through_compose(self):
+        state = container_state(turn_mode="secret", odoos={})
+        self.seed(secrets=(CHECK_SECRET,), check_user=False)
+        self.put(ci.NTFY_CONFIG, NTFY_YML)
+        script = self.add(state, exempt="198.51.100.20", ntfy_text=NTFY_YML)
+        self.assertIn(COMPOSE_RUN + " restart ntfy", script)
+        self.assertNotIn("systemctl", script)
+        done = self.run_script(script)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        with open(self.path(ci.NTFY_CONFIG)) as handle:
+            text = handle.read()
+        self.assertIn("203.0.113.50,198.51.100.20", text)
+        self.assertEqual(
+            self.calls("docker compose"), [COMPOSE_RUN + " restart ntfy"]
+        )
+        self.assertIn(
+            "docker inspect -f {{.State.Status}} erplibre-call-ntfy",
+            self.argv(),
+        )
+        added = ci.odoo_added_state(
+            state,
+            KEY_A,
+            "secret",
+            SECRET_A,
+            None,
+            "198.51.100.20",
+            NOW,
+            ntfy_text=NTFY_YML,
+        )
+        done = self.run_script(
+            ci.odoo_remove_script(
+                added, KEY_A, now=NOW, ntfy_text=text, root=self.root
+            )
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        with open(self.path(ci.NTFY_CONFIG)) as handle:
+            self.assertEqual(handle.read(), NTFY_YML)
+
+    def test_rollback_restarts_ntfy_through_compose(self):
+        state = container_state(turn_mode="secret", odoos={})
+        script = ci.odoo_rollback_script(
+            state,
+            KEY_A,
+            sha(SECRET_A),
+            exempt="198.51.100.20",
+            ntfy_text=NTFY_YML,
+            root=self.root,
+        )
+        self.assertIn(COMPOSE_RUN + " restart ntfy", script)
+        self.assertNotIn("systemctl", script)
+
+    def test_ntfy_not_running_after_the_restart_puts_the_file_back(self):
+        state = container_state(turn_mode="secret", odoos={})
+        self.seed(secrets=(CHECK_SECRET,), check_user=False)
+        self.put(ci.NTFY_CONFIG, NTFY_YML)
+        done = self.run_script(
+            self.add(state, exempt="198.51.100.20", ntfy_text=NTFY_YML),
+            DOCKER_STATUS="exited",
+        )
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("@@FAILED ntfy-restart", done.stdout)
+        with open(self.path(ci.NTFY_CONFIG)) as handle:
+            self.assertEqual(handle.read(), NTFY_YML)
+        self.assertEqual(self.secrets(), {CHECK_SECRET})
+
+    def test_tampered_container_state_refused(self):
+        state = container_state(
+            turn_mode="secret", odoos={KEY_A: secret_entry(SECRET_A)}
+        )
+        builders = (
+            lambda s: self.add(s, key=KEY_B, value=SECRET_B),
+            lambda s: ci.odoo_remove_script(s, KEY_A, now=NOW),
+            lambda s: ci.odoo_rollback_script(s, KEY_A, sha(SECRET_A)),
+        )
+        for path, value in (
+            (("services", "coturn", "account"), "root;id"),
+            (("services", "coturn", "account"), "root"),
+            (("container", "engine"), "sh"),
+            (("services", "ntfy", "uid"), 0),
+        ):
+            bad = copy.deepcopy(state)
+            ci._put(bad, path, value)
+            for build in builders:
+                with self.subTest(path=path, value=value):
+                    with self.assertRaises(ci.Refusal) as caught:
+                        build(bad)
+                    self.assertEqual(
+                        caught.exception.key, "call_infra_state_invalid"
+                    )
+
+
+def container_remote(state, containers=(), active=None):
+    """Sortie de `check_remote_script` d'un hôte en conteneurs inventé :
+    les lignes `@@CONTAINER_ACTIVE` de `containers` en plus."""
+    extra = "".join(f"@@CONTAINER_ACTIVE {line}\n" for line in containers)
+    return remote_output(state, active).replace("@@END\n", extra + "@@END\n")
+
+
+class TestContainerCheck(unittest.TestCase):
+    RUNNING = (
+        "coturn docker 0 running 998:998",
+        "ntfy docker 0 running 996:996",
+    )
+
+    def check(self, state, containers=RUNNING, active=None):
+        if active is None:
+            active = {"coturn": "active", "ntfy": "active"}
+        facts = ci.parse_check_remote(
+            container_remote(state, containers, active)
+        )
+        return ci.check_local(
+            facts,
+            HOST,
+            None,
+            allocate=FakeAllocate(),
+            https_get=FakeGet(),
+            now=NOW,
+        )
+
+    def test_running_container_under_the_recorded_uid(self):
+        lines = by_name(self.check(container_state()))
+        self.assertEqual(
+            lines["service-coturn"],
+            ci.CheckLine(
+                "service-coturn",
+                True,
+                "call_infra_check_active",
+                {"state": "active"},
+            ),
+        )
+        self.assertTrue(lines["service-ntfy"].ok)
+
+    def test_another_uid_than_the_state_is_a_mismatch(self):
+        state = container_state()
+        state["services"]["coturn"]["uid"] = 999
+        line = by_name(self.check(state))["service-coturn"]
+        self.assertIs(line.ok, False)
+        self.assertEqual(line.detail, "call_infra_check_container_account")
+        self.assertEqual(line.values, {"found": 998, "expected": 999})
+        self.assertIn(line.detail, ci.CHECK_KEYS)
+
+    def test_engine_that_cannot_list_is_not_a_missing_container(self):
+        state = container_state()
+        facts = ci.parse_check_remote(
+            container_remote(state, (), {"coturn": "unknown"}).replace(
+                "@@END\n",
+                "@@CONTAINER_LIST_FAILED docker 0 Cannot connect to the"
+                " daemon\n@@CONTAINER_LIST_FAILED podman 1 autre\n@@END\n",
+            )
+        )
+        lines = by_name(
+            ci.check_local(
+                facts,
+                HOST,
+                None,
+                allocate=FakeAllocate(),
+                https_get=FakeGet(),
+                now=NOW,
+            )
+        )
+        for svc in ("coturn", "ntfy"):
+            line = lines[f"service-{svc}"]
+            self.assertEqual(
+                line,
+                ci.CheckLine(
+                    f"service-{svc}",
+                    False,
+                    "call_infra_check_engine_unreadable",
+                    {"detail": "Cannot connect to the daemon"},
+                ),
+            )
+            self.assertIn(line.detail, ci.CHECK_KEYS)
+
+    def test_a_user_other_than_a_non_root_uid_is_a_mismatch(self):
+        """Un conteneur qui tourne sans `user` uid:gid non root (champ vide,
+        nom, 0:0 : « - » dans la ligne) n'est pas sous le compte de l'état,
+        même en marche."""
+        line = by_name(
+            self.check(
+                container_state(),
+                containers=(
+                    "coturn docker 0 running -",
+                    "ntfy docker 0 running 996:996",
+                ),
+            )
+        )["service-coturn"]
+        self.assertEqual(
+            line,
+            ci.CheckLine(
+                "service-coturn",
+                False,
+                "call_infra_check_container_account",
+                {"found": "-", "expected": 998},
+            ),
+        )
+
+    def test_status_comes_from_the_recorded_engine_and_mode(self):
+        lines = by_name(
+            self.check(
+                container_state(),
+                containers=(
+                    "coturn podman 0 running 998:998",
+                    "coturn docker 0 exited 998:998",
+                    "ntfy docker 1 running 996:996",
+                ),
+            )
+        )
+        self.assertEqual(
+            (lines["service-coturn"].ok, lines["service-coturn"].values),
+            (False, {"state": "exited"}),
+        )
+        # Un ntfy rootless n'est pas celui d'un état en root.
+        self.assertEqual(lines["service-ntfy"].values, {"state": "missing"})
+
+    def test_an_active_unit_does_not_stand_for_a_missing_container(self):
+        lines = by_name(self.check(container_state(), containers=()))
+        self.assertEqual(
+            (lines["service-coturn"].ok, lines["service-coturn"].values),
+            (False, {"state": "missing"}),
+        )
+
+    def test_rootless_container(self):
+        state = container_state(rootless=True)
+        lines = by_name(
+            self.check(
+                state,
+                containers=(
+                    "coturn podman 1 running 995:995",
+                    "ntfy podman 1 running 995:995",
+                ),
+            )
+        )
+        self.assertTrue(lines["service-coturn"].ok)
+        self.assertTrue(lines["service-ntfy"].ok)
+
+    def test_other_lines_unchanged(self):
+        packages = [line.name for line in self.check(installed_state(), ())]
+        lines = self.check(container_state())
+        self.assertEqual([line.name for line in lines], packages)
+        self.assertEqual(
+            [line.name for line in lines],
+            [
+                "turn-udp",
+                "turn-tcp",
+                "ntfy-health",
+                "firewall",
+                "service-coturn",
+                "service-ntfy",
+            ],
+        )
+
+    def test_packages_state_ignores_the_container_lines(self):
+        state = installed_state()
+        plain = self.check(state, containers=())
+        with_containers = self.check(
+            state, containers=("coturn docker 0 exited 999:999",)
+        )
+        self.assertEqual(with_containers, plain)
+
+    def test_parse_container_lines(self):
+        facts = ci.parse_check_remote(
+            "@@CONTAINER_ACTIVE coturn docker 0 running 998:998\n"
+            "@@CONTAINER_ACTIVE ntfy podman 1 exited -\n"
+            "@@CONTAINER_ACTIVE nginx docker 0 running 1:1\n"
+            "@@CONTAINER_ACTIVE coturn lxc 0 running 1:1\n"
+            "@@CONTAINER_ACTIVE coturn docker 2 running 1:1\n"
+            "@@CONTAINER_ACTIVE coturn docker 0 Running 1:1\n"
+            "@@CONTAINER_ACTIVE coturn docker 0 running root\n"
+            "@@CONTAINER_ACTIVE coturn docker 0 running\n"
+            "@@END\n"
+        )
+        self.assertEqual(
+            facts["containers"],
+            {
+                "coturn": [("docker", False, "running", 998)],
+                "ntfy": [("podman", True, "exited", None)],
+            },
+        )
+
+
+STUB_CHECK_RUNUSER = (
+    '#!/bin/sh\necho "runuser $*" >> "$LOG"\n'
+    'while [ "$1" != -- ]; do shift; done; shift; exec "$@"\n'
+)
+
+
+class TestContainerCheckRemoteRun(unittest.TestCase):
+    """`check_remote_script` sur un hôte en conteneurs, chaque moteur et
+    outil système remplacé par une doublure qui note son appel."""
+
+    def run_check(
+        self, systemctl, engine, engine_out, passwd, dirs=(), ps_error=None
+    ):
+        """`ps_error` : le message que `ps` du moteur imprime en échouant,
+        comme Podman rootless devant un dossier courant fermé ; None : `ps`
+        répond."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.join(tmp, "root")
+            stubs = os.path.join(tmp, "stubs")
+            log = os.path.join(tmp, "log")
+            write(root + ci.COTURN_DB, "base", 0o640)
+            for path in dirs:
+                os.makedirs(root + path)
+            shadow_engines(stubs)
+            write(os.path.join(stubs, "systemctl"), systemctl)
+            write(
+                os.path.join(stubs, engine),
+                f'#!/bin/sh\necho "{engine} $*" >> "$LOG"\n'
+                + (
+                    'if [ "$1" = ps ]; then echo "$PS_ERROR" >&2; exit 125; fi\n'
+                    if ps_error is not None
+                    else '[ "$1" = ps ] && exit 0\n'
+                )
+                + '[ "$1" = inspect ] || exit 97\n'
+                'case "$4" in\n'
+                + "".join(
+                    f"  {name}) echo '{out}' ;;\n"
+                    for name, out in engine_out.items()
+                )
+                + "  *) exit 1 ;;\nesac\n",
+            )
+            write(
+                os.path.join(stubs, "getent"),
+                '#!/bin/sh\ncase "$2" in\n'
+                + "".join(
+                    f"  {key}) echo '{line}' ;;\n"
+                    for key, line in passwd.items()
+                )
+                + "  *) exit 2 ;;\nesac\n",
+            )
+            write(os.path.join(stubs, "runuser"), STUB_CHECK_RUNUSER)
+            write(
+                os.path.join(stubs, "sqlite3"),
+                '#!/bin/sh\necho "sqlite3 $*" >> "$LOG"\n'
+                "echo %s\n" % CHECK_KEY,
+            )
+            for name in ("ufw", "nft"):
+                write(os.path.join(stubs, name), "#!/bin/sh\nexit 1\n")
+            before = snapshot(root)
+            done = subprocess.run(
+                ["sh", "-c", ci.check_remote_script(root=root)],
+                capture_output=True,
+                text=True,
+                env=dict(
+                    os.environ,
+                    PATH=stubs + ":" + os.environ["PATH"],
+                    LOG=log,
+                    PS_ERROR=ps_error or "",
+                ),
+                timeout=30,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(snapshot(root), before)
+            calls = []
+            if os.path.exists(log):
+                with open(log) as handle:
+                    calls = handle.read().splitlines()
+        return done.stdout, calls
+
+    def test_rootful_docker_containers(self):
+        out, calls = self.run_check(
+            "#!/bin/sh\n"
+            'case "$1 $2" in\n'
+            "  'is-active docker.service') echo active ;;\n"
+            "  *) exit 3 ;;\n"
+            "esac\n",
+            "docker",
+            {
+                "erplibre-call-coturn": "running 998:998",
+                "erplibre-call-ntfy": "exited 996:996",
+            },
+            {"998": "turnserver:x:998:998::/var/lib/turnserver:/bin/false"},
+        )
+        lines = out.splitlines()
+        self.assertIn(
+            "@@CONTAINER_ACTIVE coturn docker 0 running 998:998", lines
+        )
+        self.assertIn("@@CONTAINER_ACTIVE ntfy docker 0 exited 996:996", lines)
+        facts = ci.parse_check_remote(out)
+        self.assertEqual(
+            facts["active"], {"coturn": "active", "ntfy": "exited"}
+        )
+        self.assertEqual(facts["check_key"], CHECK_KEY)
+        engine = [c for c in calls if c.startswith("docker ")]
+        self.assertTrue(engine)
+        self.assertEqual(engine[0], "docker ps -a -q")
+        self.assertTrue(
+            all(c.startswith("docker inspect ") for c in engine[1:])
+        )
+        reads = [c for c in calls if c.startswith("runuser ")]
+        self.assertTrue(reads)
+        self.assertTrue(
+            all(
+                c.startswith("runuser -u turnserver -- sqlite3 -readonly")
+                for c in reads
+            )
+        )
+
+    def test_docker_not_running_is_never_woken(self):
+        out, calls = self.run_check(
+            "#!/bin/sh\nexit 3\n",
+            "docker",
+            {"erplibre-call-coturn": "running 998:998"},
+            {},
+        )
+        self.assertNotIn("@@CONTAINER_ACTIVE", out)
+        self.assertEqual([c for c in calls if c.startswith("docker")], [])
+        self.assertEqual(
+            ci.parse_check_remote(out)["active"],
+            {"coturn": "absent", "ntfy": "absent"},
+        )
+
+    def test_rootless_podman_containers(self):
+        home = cc.ROOTLESS_HOME
+        out, calls = self.run_check(
+            "#!/bin/sh\nexit 3\n",
+            "podman",
+            {
+                "erplibre-call-coturn": "running 995:995",
+                "erplibre-call-ntfy": "running 995:995",
+            },
+            {
+                "erplibre-call": f"erplibre-call:x:995:995::{home}:/bin/false",
+                "995": f"erplibre-call:x:995:995::{home}:/bin/false",
+            },
+            dirs=("/run/user/995", f"{home}/{cc.PODMAN_USER_STORAGE}"),
+        )
+        lines = out.splitlines()
+        self.assertIn(
+            "@@CONTAINER_ACTIVE coturn podman 1 running 995:995", lines
+        )
+        engine = [c for c in calls if c.startswith("podman ")]
+        self.assertTrue(engine)
+        self.assertEqual(engine[0], "podman ps -a -q")
+        self.assertTrue(
+            all(c.startswith("podman inspect ") for c in engine[1:])
+        )
+        self.assertNotIn("@@CONTAINER_LIST_FAILED", out)
+        self.assertIn(
+            "runuser -u erplibre-call -- env -C / XDG_RUNTIME_DIR=/run/user/995"
+            " DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/995/bus podman"
+            " inspect -f {{.State.Status}} {{.Config.User}}"
+            " erplibre-call-coturn",
+            calls,
+        )
+        self.assertTrue(
+            [
+                c
+                for c in calls
+                if c.startswith("runuser -u erplibre-call -- sqlite3")
+            ]
+        )
+
+    def test_rootless_listing_refused_is_not_absent(self):
+        # Podman rootless qui refuse de lister (dossier courant fermé au
+        # compte, session absente...) : la vérification le dit et ne
+        # conclut pas à l'absence des conteneurs.
+        home = cc.ROOTLESS_HOME
+        out, calls = self.run_check(
+            "#!/bin/sh\nexit 3\n",
+            "podman",
+            {"erplibre-call-coturn": "running 995:995"},
+            {
+                "erplibre-call": f"erplibre-call:x:995:995::{home}:/bin/false",
+            },
+            dirs=("/run/user/995", f"{home}/{cc.PODMAN_USER_STORAGE}"),
+            ps_error="cannot chdir to /home/invente: Permission denied",
+        )
+        lines = out.splitlines()
+        self.assertIn(
+            "@@CONTAINER_LIST_FAILED podman 1 cannot chdir to"
+            " /home/invente: Permission denied",
+            lines,
+        )
+        self.assertNotIn("@@CONTAINER_ACTIVE", out)
+        self.assertEqual(
+            [c for c in calls if c.startswith("podman ")], ["podman ps -a -q"]
+        )
+        facts = ci.parse_check_remote(out)
+        self.assertEqual(
+            facts["active"], {"coturn": "unknown", "ntfy": "unknown"}
+        )
+        self.assertEqual(
+            facts["list_failed"],
+            {
+                (
+                    "podman",
+                    True,
+                ): "cannot chdir to /home/invente: Permission denied"
+            },
+        )
+
+
+class TestAppliedDigestPaths(unittest.TestCase):
+    def test_same_paths_as_the_installer(self):
+        with open(COTURN_INSTALLER) as handle:
+            text = handle.read()
+        self.assertIn(f'APPLIED_FILE="{ci.COTURN_APPLIED}"', text)
+        self.assertIn(f'PENDING_FILE="{ci.COTURN_APPLIED_PENDING}"', text)
+
+
 class TestStdlibOnly(unittest.TestCase):
     ALLOWED_SIBLINGS = {
+        "script.todo.call_infra_container",
         "script.todo.ntfy_mobile",
         "script.todo.odoo_link",
         "script.todo.turn_client",

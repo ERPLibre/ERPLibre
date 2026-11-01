@@ -7501,12 +7501,212 @@ TRANSLATIONS = {
         "en": "No systemd on the host: the install by packages and systemd services needs it.",
     },
     "call_infra_state_version": {
-        "fr": "L'état de l'hôte est de la version {found}, cet outil lit la version {expected} : rien n'est touché.",
-        "en": "The host state is version {found}, this tool reads version {expected}: nothing is touched.",
+        "fr": "L'état de l'hôte est de la version {found}, cet outil lit les versions {expected} : rien n'est touché.",
+        "en": "The host state is version {found}, this tool reads versions {expected}: nothing is touched.",
     },
     "call_infra_state_invalid": {
         "fr": "L'état de l'hôte porte une fiche {service} qu'on ne peut pas suivre : rien n'est touché.",
         "en": "The host state holds a {service} record that cannot be followed: nothing is touched.",
+    },
+    "call_infra_engine_unreadable": {
+        "fr": "{engine} refuse de lister ses conteneurs ({detail}) : l'outil ne sait pas ce qui tourne et ne touche à rien. Corrigez ce que le moteur répond, puis relancez.",
+        "en": "{engine} refuses to list its containers ({detail}): the tool cannot tell what runs and touches nothing. Fix what the engine answers, then run again.",
+    },
+    "call_infra_foreign_container": {
+        "fr": "Des conteneurs que l'état de l'outil ne consigne pas portent ses noms ou ses images : {names}. Retirez-les, ou désinstallez d'abord : rien n'est touché.",
+        "en": "Containers that the tool's state does not record carry its names or images: {names}. Remove them, or uninstall first: nothing is touched.",
+    },
+    "call_infra_method_partial": {
+        "fr": "La méthode d'installation vaut pour tout l'hôte : en changer migre chaque service consigné. Choisissez aussi {service}.",
+        "en": "The install method applies to the whole host: changing it migrates every recorded service. Choose {service} too.",
+    },
+    "call_infra_unsafe_tree": {
+        "fr": "{path} porte un fichier à plusieurs liens physiques, est un lien, ou traverse un autre système de fichiers : root n'y a rien changé de propriétaire ni rien copié. Vérifiez-le, puis relancez.",
+        "en": "{path} holds a file with several hard links, is a link, or crosses another filesystem: root changed no owner there and copied nothing. Check it, then run again.",
+    },
+    "call_infra_backup_kept": {
+        "fr": "Copies des bases prises par les migrations gardées sous {path} : secrets de coturn et comptes de ntfy. Retirez-les quand elles ne servent plus.",
+        "en": "Database copies taken by the migrations kept under {path}: coturn's secrets and ntfy's accounts. Remove them once they are no longer needed.",
+    },
+    "call_infra_method_added": {
+        "fr": "Le retour aux paquets ne déplace que les services de l'état : revenez d'abord aux paquets sans {service}, puis ajoutez-le par une nouvelle installation.",
+        "en": "The return to packages moves only the services of the state: return to packages without {service} first, then add it with a new install.",
+    },
+    "call_infra_container_over_packages": {
+        "fr": "{service} tourne déjà par paquets sur cet hôte, sans état de l'outil. Installez-le d'abord par paquets (l'outil l'adopte), puis passez aux conteneurs : la migration arrête son unité et garde ses données.",
+        "en": "{service} already runs from packages on this host, with no state of the tool. Install it from packages first (the tool adopts it), then move to containers: the migration stops its unit and keeps its data.",
+    },
+    "call_infra_ntfy_downgrade": {
+        "fr": "Le ntfy de l'hôte ({host}) est plus ancien que celui de l'image ({image}), qui a mis à jour la base des comptes : il ne pourrait plus la lire. Mettez à jour ntfy sur l'hôte, ou gardez les conteneurs.",
+        "en": "The host's ntfy ({host}) is older than the image's ({image}), which upgraded the user database: it could no longer read it. Upgrade ntfy on the host, or keep the containers.",
+    },
+    "call_infra_uninstall_ntfy_disabled": {
+        "fr": "Le ntfy de l'hôte ({host}) est plus ancien que celui de l'image ({image}), qui a mis à jour la base des comptes : l'unité {unit} reste désactivée et arrêtée. Mettez à jour ntfy sur l'hôte, puis rendez-lui son état d'avant l'outil (systemctl {action} {unit}).",
+        "en": "The host's ntfy ({host}) is older than the image's ({image}), which upgraded the user database: the {unit} unit stays disabled and stopped. Upgrade ntfy on the host, then give it back its state from before the tool (systemctl {action} {unit}).",
+    },
+    "call_infra_engine_switch": {
+        "fr": "Les conteneurs tournent sous {old} : passer à {new} demande d'abord de désinstaller, ou de revenir aux paquets.",
+        "en": "The containers run under {old}: moving to {new} first needs an uninstall, or a return to packages.",
+    },
+    "call_infra_engine_missing": {
+        "fr": "{engine} demande des paquets absents de l'hôte : {packages}. Acceptez leur installation, ou installez-les vous-même.",
+        "en": "{engine} needs packages the host lacks: {packages}. Accept their installation, or install them yourself.",
+    },
+    "call_infra_container_port": {
+        "fr": "Le port {port} est sous {start}, le premier port qu'un compte sans privilège peut ouvrir sur cet hôte, et ce conteneur ne tourne pas en root : choisissez un port d'au moins {start}, {alt} par exemple.",
+        "en": "Port {port} is below {start}, the first port an unprivileged account can open on this host, and this container does not run as root: choose a port of at least {start}, {alt} for instance.",
+    },
+    "call_infra_install_method": {
+        "fr": "Méthode d'installation :",
+        "en": "Install method:",
+    },
+    "call_infra_method_packages": {
+        "fr": "Paquets du système (systemd)",
+        "en": "System packages (systemd)",
+    },
+    "call_infra_method_container": {
+        "fr": "Conteneurs (Docker ou Podman)",
+        "en": "Containers (Docker or Podman)",
+    },
+    "call_infra_choice_method": {
+        "fr": "Méthode (1/2)",
+        "en": "Method (1/2)",
+    },
+    "call_infra_engine": {
+        "fr": "Moteur de conteneurs :",
+        "en": "Container engine:",
+    },
+    "call_infra_choice_engine": {
+        "fr": "Moteur (1/2)",
+        "en": "Engine (1/2)",
+    },
+    "call_infra_engine_none": {
+        "fr": "Ni Docker ni Podman sur l'hôte : le moteur choisi y sera installé, après accord.",
+        "en": "Neither Docker nor Podman on the host: the chosen engine is installed there, once agreed.",
+    },
+    "call_infra_engine_found": {
+        "fr": "{engine} est sur l'hôte : les conteneurs tourneront sous lui.",
+        "en": "{engine} is on the host: the containers will run under it.",
+    },
+    "call_infra_podman_mode": {
+        "fr": "Podman :",
+        "en": "Podman:",
+    },
+    "call_infra_podman_root": {
+        "fr": "En root",
+        "en": "As root",
+    },
+    "call_infra_podman_rootless": {
+        "fr": "Sans root (compte erplibre-call)",
+        "en": "Rootless (erplibre-call account)",
+    },
+    "call_infra_choice_podman": {
+        "fr": "Mode de Podman (1/2)",
+        "en": "Podman mode (1/2)",
+    },
+    "call_infra_engine_offer": {
+        "fr": "Paquets à installer sur l'hôte pour {engine} : {packages}",
+        "en": "Packages to install on the host for {engine}: {packages}",
+    },
+    "call_infra_ask_install_engine": {
+        "fr": "Les installer ?",
+        "en": "Install them?",
+    },
+    "call_infra_rootless_no_443": {
+        "fr": "Podman sans root : coturn tourne sous un compte sans privilège, qui ne peut pas ouvrir 443 ; TURN sur TLS garde son propre port ({port} proposé).",
+        "en": "Rootless Podman: coturn runs under an unprivileged account, which cannot open 443; TURN over TLS keeps its own port ({port} proposed).",
+    },
+    "call_infra_by_packages": {
+        "fr": "paquets du système",
+        "en": "system packages",
+    },
+    "call_infra_by_containers": {
+        "fr": "conteneurs",
+        "en": "containers",
+    },
+    "call_infra_migration_notice": {
+        "fr": "Passage de la méthode « {old} » à « {new} » pour {services} : chaque service s'arrête sous l'ancienne méthode et repart sous la nouvelle, avec sa configuration, ses secrets, la base de coturn et les comptes de ntfy. Ces bases sont d'abord copiées dans {backup}/<horodatage>/ ; le cache de ntfy peut être perdu. Si la nouvelle méthode ne démarre pas, l'ancienne revient. Les serveurs Odoo branchés ne sont pas touchés et gardent leurs identifiants.",
+        "en": "Moving from the \"{old}\" method to \"{new}\" for {services}: each service stops under the old method and starts again under the new one, with its configuration, its secrets, coturn's database and ntfy's accounts. Those databases are first copied into {backup}/<timestamp>/; ntfy's cache may be lost. If the new method does not start, the old one comes back. Plugged Odoo servers are not touched and keep their credentials.",
+    },
+    "call_infra_ask_migrate": {
+        "fr": "Migrer maintenant ?",
+        "en": "Migrate now?",
+    },
+    "Method:": {
+        "fr": "Méthode :",
+        "en": "Method:",
+    },
+    "Images:": {
+        "fr": "Images :",
+        "en": "Images:",
+    },
+    "Packages to install:": {
+        "fr": "Paquets à installer :",
+        "en": "Packages to install:",
+    },
+    "call_infra_summary_rootful": {
+        "fr": "conteneurs sous {engine} (moteur en root)",
+        "en": "containers under {engine} (engine as root)",
+    },
+    "call_infra_summary_rootless": {
+        "fr": "conteneurs sous Podman sans root (compte {account})",
+        "en": "containers under rootless Podman ({account} account)",
+    },
+    "call_infra_docker_forward_note": {
+        "fr": "Docker passe la politique FORWARD d'iptables à DROP en démarrant : sur un hôte qui route pour d'autres (VM en pont, conteneurs d'un autre outil), ce trafic peut être coupé.",
+        "en": "Docker sets iptables' FORWARD policy to DROP when it starts: on a host that routes for others (bridged VMs, another tool's containers), that traffic can be cut.",
+    },
+    "call_infra_registry_limit": {
+        "fr": "Limite du registre atteinte (Docker Hub) : réessayer plus tard.",
+        "en": "Registry limit reached (Docker Hub): try again later.",
+    },
+    "call_infra_pull_failed": {
+        "fr": "Le téléchargement de l'image de {service} a échoué : aucun service n'est arrêté, l'état de l'hôte n'est pas écrit.",
+        "en": "Downloading the {service} image failed: no service is stopped, the host state is not written.",
+    },
+    "call_infra_migration_rolled_back": {
+        "fr": "La nouvelle méthode n'a pas démarré : l'hôte est revenu à la précédente et son état n'a pas changé. Copies des bases : {backups}",
+        "en": "The new method did not start: the host went back to the previous one and its state did not change. Copies of the databases: {backups}",
+    },
+    "call_infra_migration_rollback_failed": {
+        "fr": "La nouvelle méthode n'a pas démarré, et le retour à la précédente a échoué ({steps}) : l'état de l'hôte reste celui d'avant. Copies des bases : {backups}. Relancez l'installation, ou remettez les services à la main.",
+        "en": "The new method did not start, and going back to the previous one failed ({steps}): the host state stays as it was. Copies of the databases: {backups}. Run the install again, or put the services back by hand.",
+    },
+    "call_infra_migration_backups": {
+        "fr": "Copies des bases d'avant la migration : {backups}",
+        "en": "Copies of the databases from before the migration: {backups}",
+    },
+    "call_infra_image_kept": {
+        "fr": "Image gardée, le moteur refuse de la retirer (encore utilisée ?) : {image}",
+        "en": "Image kept, the engine refuses to remove it (still in use?): {image}",
+    },
+    "call_infra_engine_kept": {
+        "fr": "Paquets du moteur gardés : {packages}",
+        "en": "Engine packages kept: {packages}",
+    },
+    "call_infra_account_kept": {
+        "fr": "Compte gardé sur l'hôte : {account}",
+        "en": "Account kept on the host: {account}",
+    },
+    "call_infra_ntfy_admin_kept": {
+        "fr": "Le compte {account} de ntfy n'a pas pu être vérifié, son conteneur ne tournant pas : il peut rester dans la base des comptes de ntfy.",
+        "en": "ntfy's {account} account could not be checked, its container not running: it may remain in ntfy's user database.",
+    },
+    "call_infra_ask_remove_engine": {
+        "fr": "Retirer aussi ce que l'outil a ajouté pour les conteneurs ({added}) ? (o/N) : ",
+        "en": "Also remove what the tool added for the containers ({added})? (y/N): ",
+    },
+    "call_infra_uninstall_containers": {
+        "fr": "conteneurs arrêtés et retirés, avec le fichier compose",
+        "en": "containers stopped and removed, with the compose file",
+    },
+    "call_infra_uninstall_container": {
+        "fr": "conteneur retiré, configuration de l'outil retirée",
+        "en": "container removed, the tool's configuration removed",
+    },
+    "call_infra_uninstall_images": {
+        "fr": "Images tirées par l'outil, retirées quand le moteur l'accepte :",
+        "en": "Images the tool pulled, removed when the engine accepts:",
     },
     "call_infra_bad_value": {
         "fr": "Valeur refusée pour {name} : {value}",
@@ -7711,6 +7911,14 @@ TRANSLATIONS = {
     "call_infra_check_ice_none": {
         "fr": "Odoo ne remet aucune URL de TURN à l'appelant",
         "en": "Odoo hands the caller no TURN URL",
+    },
+    "call_infra_check_engine_unreadable": {
+        "fr": "le moteur refuse de lister ses conteneurs : {detail}",
+        "en": "the engine refuses to list its containers: {detail}",
+    },
+    "call_infra_check_container_account": {
+        "fr": "le conteneur tourne sous l'uid {found}, l'état consigne {expected}",
+        "en": "the container runs as uid {found}, the state records {expected}",
     },
     # Infrastructure d'appel : questions et résumé de la production
     "call_infra_mode_development": {
@@ -11886,18 +12094,24 @@ TRANSLATIONS = {
         "fr": "Infrastructure d'appel sur des VM jetables : le lancer",
         "en": "Call infrastructure on throwaway VMs: run it",
     },
-    "This creates five VMs one after the other (development, then production with nginx, on Debian and on Arch, then Odoo servers on one coturn on Debian, with three throwaway Odoo 18 databases on this machine) and installs coturn and ntfy on them. call_infra.py --scenario dev, prod or odoo runs only one.": {
-        "fr": "Cela crée cinq VM l'une après l'autre (développement, puis"
-        " production avec nginx, sous Debian et sous Arch, puis des"
-        " serveurs Odoo sur un même coturn sous Debian, avec trois bases"
-        " Odoo 18 jetables sur cette machine), et y installe coturn et"
-        " ntfy. call_infra.py --scenario dev, prod ou odoo n'en lance"
-        " qu'un.",
-        "en": "This creates five VMs one after the other (development, then"
-        " production with nginx, on Debian and on Arch, then Odoo servers on"
-        " one coturn on Debian, with three throwaway Odoo 18 databases on"
-        " this machine) and installs coturn and ntfy on them. call_infra.py"
-        " --scenario dev, prod or odoo runs only one.",
+    "This creates nine VMs one after the other (development, then production with nginx, on Debian and on Arch; then on Debian: Odoo servers on one coturn with three throwaway Odoo 18 databases on this machine, coturn and ntfy in containers under Docker, Podman and rootless Podman, and a migration from packages to containers with one more Odoo database) and installs coturn and ntfy on them. call_infra.py --scenario dev, prod, odoo, conteneur or migration runs only one, --moteur only one engine.": {
+        "fr": "Cela crée neuf VM l'une après l'autre (développement, puis"
+        " production avec nginx, sous Debian et sous Arch ; puis sous"
+        " Debian : des serveurs Odoo sur un même coturn avec trois bases"
+        " Odoo 18 jetables sur cette machine, coturn et ntfy en conteneurs"
+        " sous Docker, Podman et Podman sans root, et une migration des"
+        " paquets vers les conteneurs avec une base Odoo de plus), et y"
+        " installe coturn et ntfy. call_infra.py --scenario dev, prod, odoo,"
+        " conteneur ou migration n'en lance qu'un, --moteur un seul"
+        " moteur.",
+        "en": "This creates nine VMs one after the other (development, then"
+        " production with nginx, on Debian and on Arch; then on Debian: Odoo"
+        " servers on one coturn with three throwaway Odoo 18 databases on"
+        " this machine, coturn and ntfy in containers under Docker, Podman"
+        " and rootless Podman, and a migration from packages to containers"
+        " with one more Odoo database) and installs coturn and ntfy on them."
+        " call_infra.py --scenario dev, prod, odoo, conteneur or migration"
+        " runs only one, --moteur only one engine.",
     },
     "This destroys the machines of this test and their disks, stops its local Odoo servers and drops its call_infra_odoo_* databases.": {
         "fr": "Cela détruit les machines de ce test et leurs disques, arrête"
