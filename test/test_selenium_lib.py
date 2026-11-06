@@ -463,21 +463,31 @@ class TestCoffreKdbx(BaseOutil):
         outil.get_kdbx()
         self.keepass.assert_called_once_with("/demo/coffre.kdbx", password="demo_saisi")
 
-    def test_sans_chemin_ni_tkinter_rien_n_est_ouvert(self):
-        """Sans chemin et sans tkinter, l'erreur est journalisée."""
-        self.patch(mock.patch.object(selenium_lib, "tk", None))
+    def test_sans_chemin_ni_choix_rien_n_est_ouvert(self):
+        """Sans kdbx.path, le chemin vient de choisir_fichier_kdbx, le
+        sélecteur du CLI ; sans choix, l'erreur est journalisée et rien
+        n'est ouvert."""
+        choisir = self.patch(
+            mock.patch.object(selenium_lib, "choisir_fichier_kdbx", return_value=None)
+        )
         outil = self.outil_avec({})
         with self.assertLogs(selenium_lib._logger, "ERROR"):
             self.assertIsNone(outil.get_kdbx())
+        choisir.assert_called_once_with()
         self.keepass.assert_not_called()
 
-    def test_selecteur_annule_rien_n_est_ouvert(self):
-        """Un sélecteur de fichier fermé sans choix n'ouvre rien."""
-        self.patch(mock.patch.object(selenium_lib, "tk"))
-        dialogue = self.patch(mock.patch.object(selenium_lib, "filedialog"))
-        dialogue.askopenfilename.return_value = ""
-        self.assertIsNone(self.outil_avec({}).get_kdbx())
-        self.keepass.assert_not_called()
+    def test_le_fichier_choisi_est_ouvert(self):
+        """Un fichier rendu par choisir_fichier_kdbx est ouvert avec le mot
+        de passe configuré."""
+        self.patch(
+            mock.patch.object(
+                selenium_lib, "choisir_fichier_kdbx", return_value="/demo/choisi.kdbx"
+            )
+        )
+        self.outil_avec({"password": "demo_secret"}).get_kdbx()
+        self.keepass.assert_called_once_with(
+            "/demo/choisi.kdbx", password="demo_secret"
+        )
 
 
 class TestGenerateurs(BaseOutil):
