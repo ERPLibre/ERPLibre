@@ -42,7 +42,9 @@ def _version_par_defaut():
     with CATALOGUE.open(encoding="utf-8") as fh:
         catalogue = json.load(fh)
     return next(
-        valeur["odoo_version"] for valeur in catalogue.values() if valeur.get("default")
+        valeur["odoo_version"]
+        for valeur in catalogue.values()
+        if valeur.get("default")
     )
 
 
@@ -193,7 +195,12 @@ class TestArgumentsDeConstruction(unittest.TestCase):
         cette version d'ERPLibre, et non celle d'une version passée."""
         odoo = _version_par_defaut()
         sortie = subprocess.run(
-            ["python3", "./script/version/get_version.py", "--odoo_version", odoo],
+            [
+                "python3",
+                "./script/version/get_version.py",
+                "--odoo_version",
+                odoo,
+            ],
             cwd=RACINE,
             capture_output=True,
             text=True,
