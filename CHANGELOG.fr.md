@@ -821,6 +821,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Le modèle qu'un serveur SERT est employé, et non celui que la configuration annonce : une requête nommant un modèle que le serveur ne porte pas est refusée en entier, et un serveur peut annoncer cent vingt et un modèles pour le seul qu'il sert vraiment. `/model` liste ce que le serveur répond et le filtre, si bien que le nom qui part est un nom qui est revenu
 - `Exécution › Déployer` s'intitule « Déployer ERPLibre et ses services : cette machine, un hôte distant ou une VM ! » au lieu de « Déployer ERPLibre dans un répertoire local ! », que ses entrées SSH, VM, services et VPN dépassaient
 - La télémétrie de navigation de TODO s'écrit dans un fichier temporaire puis renommé : un TODO qui la lit pendant qu'un autre l'écrit ne voit plus un fichier vide et ne remet plus tous les compteurs à zéro. Le lanceur des tests unitaires envoie les compteurs des menus qu'affichent ses tests dans son répertoire de travail plutôt que dans `~/.erplibre/todo_telemetry.json`
+- L'installation de toutes les versions d'Odoo (make install_odoo_all_version) se termine désormais par une bascule sur la version par défaut (Odoo 18) : le service et la restauration d'image de base pointent sur elle, et non plus sur la dernière version installée. L'invite d'installation d'une VM nomme le profil que choisit une réponse vide. La restauration d'une base sur une VM dont la version d'Odoo n'a aucune image le dit, au lieu d'afficher une liste vide
 
 ## Retiré
 

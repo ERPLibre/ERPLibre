@@ -815,6 +815,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The model a server SERVES is used, not the one the configuration announces: a request naming a model the server does not hold is refused whole, and one server can announce a hundred and twenty-one models for the single one it actually serves. `/model` lists what the server answers with and filters it, so the name that leaves is one that came back
 - `Execute › Deploy` is titled « Deploy ERPLibre and its services: this machine, a remote host or a VM! » instead of « Deploy ERPLibre to a local directory! », which its SSH, VM, service and VPN entries had outgrown
 - TODO navigation telemetry is written through a temporary file then renamed: a TODO reading it while another writes no longer sees an empty file and no longer rewrites every counter to zero. The unit test runner sends the counters of the menus its tests display to its work directory instead of `~/.erplibre/todo_telemetry.json`
+- Installing every Odoo version (make install_odoo_all_version) now ends by switching to the default version (Odoo 18), so the service and the database image restore point to it instead of the last version it installed. The VM install prompt names the profile that a blank answer picks. Restoring a database on a VM whose Odoo version has no image now says so, instead of printing an empty list
 
 ## Removed
 
