@@ -622,7 +622,7 @@ class TestMain(unittest.TestCase):
             [], code_enfant, stdout="a\nb\n", stderr="WARNING x\n"
         )
         sortie, erreur = io.StringIO(), io.StringIO()
-        with mock.patch.object(L, "lire_version", return_value="14.0"):
+        with mock.patch.object(L, "lire_version", return_value="20.0"):
             with mock.patch.object(L.subprocess, "run", return_value=fait):
                 with redirect_stdout(sortie), redirect_stderr(erreur):
                     code = L.main(["db", "list"])
