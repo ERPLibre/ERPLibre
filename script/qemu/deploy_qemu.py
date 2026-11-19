@@ -7665,10 +7665,13 @@ def virt_install(
         ]
     else:
         cmd.append("--import")
-    # discard=unmap : un bloc que l'invité libère (fstrim, ou btrfs monté
-    # avec discard) est rendu au qcow2, donc à l'hôte. Sans lui, le qcow2 ne
-    # fait que grossir jusqu'à sa taille virtuelle, quoi que l'invité efface,
-    # et remplit le disque de l'hôte pendant une longue installation.
+    # discard=unmap : un bloc que l'invité libère (fstrim, ou un système de
+    # fichiers monté en discard) redevient un trou du qcow2, donc de l'espace
+    # rendu à l'hôte. Sans lui, le qcow2 creux ne fait que croître jusqu'à sa
+    # taille virtuelle, quoi que l'invité efface : une longue installation,
+    # ou un invité qui crée et détruit des disques à la chaîne, remplit
+    # l'hôte avec des blocs qu'il ne lit plus, et qemu met la VM en pause dès
+    # qu'une écriture rencontre un disque hôte plein.
     cmd += [
         "--disk",
         f"path={disk},format=qcow2,bus=virtio,discard=unmap",
