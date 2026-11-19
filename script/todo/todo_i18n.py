@@ -12486,6 +12486,10 @@ TRANSLATIONS = {
         "fr": "fuseau non posé",
         "en": "timezone not set",
     },
+    "NixOS not brought to its channel": {
+        "fr": "NixOS n'a pas rejoint son canal",
+        "en": "NixOS not brought to its channel",
+    },
     "No internet connection": {
         "fr": "Sans connexion internet",
         "en": "No internet connection",
@@ -28408,8 +28412,7 @@ TRANSLATIONS = {
             " 0 pour revenir : "
         ),
         "en": (
-            "Repository paths, separated by commas, default {paths},"
-            " 0 to go back: "
+            "Repository paths, separated by commas, default {paths}, 0 to go back: "
         ),
     },
     "No repository given.": {

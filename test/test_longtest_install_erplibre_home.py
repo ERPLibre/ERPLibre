@@ -171,7 +171,7 @@ class LaMatrice(unittest.TestCase):
             [
                 "almalinux:9",
                 "debian:12",
-                "nixos:25.11",
+                "nixos:26.05",
                 "proxmox:9",
                 "rocky:9",
             ],

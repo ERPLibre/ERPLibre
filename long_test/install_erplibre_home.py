@@ -136,7 +136,7 @@ NON_SUPPORTES = [
     {"distro": "rocky", "version": "9", "raison": "GNOME 40 < 45"},
     {
         "distro": "nixos",
-        "version": "25.11",
+        "version": "26.05",
         "raison": "no GNOME desktop path in the QEMU installer",
     },
     {
