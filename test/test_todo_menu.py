@@ -701,6 +701,7 @@ class TestQemuMenuNumbering(MenuCoherence, unittest.TestCase):
         "Show the libvirt network state": "_qemu_network_status",
         "Recreate the VM subnet": "_qemu_network_recreate",
         "USB devices": "_qemu_usb_menu",
+        "KSM memory sharing": "_qemu_ksm_menu",
     }
 
 
