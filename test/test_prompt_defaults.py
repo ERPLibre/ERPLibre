@@ -33,31 +33,12 @@ import zipfile
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "script", "odoo", "migration"))
 sys.path.insert(0, os.path.join(REPO, "script", "addons"))
+sys.path.insert(0, os.path.join(REPO, "test"))
+
+from closed_input import closed_after  # noqa: E402
 
 from script.todo import auto_ask  # noqa: E402
 from script.todo.todo_upgrade import TodoUpgrade  # noqa: E402
-
-
-@contextlib.contextmanager
-def closed_after(count):
-    """Une entrée fermée bornée pour le port scripté : ses `count`
-    premières questions lèvent EOFError, comme Ctrl+D, la suivante
-    AssertionError. Une question qui revient sans fin fait échouer le test
-    au lieu de le bloquer."""
-    from unittest import mock
-
-    from script.todo.ui.port import ScriptedPort
-
-    original, asked = ScriptedPort._answer, []
-
-    def answer(port, message):
-        asked.append(message)
-        if len(asked) > count:
-            raise AssertionError("the question keeps coming back")
-        return original(port, message)
-
-    with mock.patch.object(ScriptedPort, "_answer", answer):
-        yield
 
 
 class EnvCase(unittest.TestCase):
