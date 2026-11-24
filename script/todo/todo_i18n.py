@@ -27477,6 +27477,25 @@ TRANSLATIONS = {
         "fr": "Fuseau horaire inconnu : %s",
         "en": "Unknown timezone: %s",
     },
+    "Unreadable configuration: %s": {
+        "fr": "Configuration illisible : %s",
+        "en": "Unreadable configuration: %s",
+    },
+    "a JSON object is expected.": {
+        "fr": "un objet JSON est attendu.",
+        "en": "a JSON object is expected.",
+    },
+    "The country is already %s and the instance holds records (%s):"
+    " --force-country changes it anyway.": {
+        "fr": "Le pays est déjà %s et l'instance a des enregistrements"
+        " (%s) : --force-country le change quand même.",
+        "en": "The country is already %s and the instance holds records"
+        " (%s): --force-country changes it anyway.",
+    },
+    "Setup of %s applied.": {
+        "fr": "Configuration de %s appliquée.",
+        "en": "Setup of %s applied.",
+    },
 }
 
 

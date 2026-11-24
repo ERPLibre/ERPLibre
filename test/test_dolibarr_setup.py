@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+# © 2026 TechnoLibre (http://www.technolibre.ca)
+# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
+"""setup.py : une instance Dolibarr configurée depuis un JSON, rejouable.
+
+Un système simulé joue PHP : il rend l'état relu sur le marqueur
+ERPLIBRE_SETUP_STATE et répond ERPLIBRE_SETUP_OK à tout le reste. Ce qui se
+garde :
+- le plan est pur : une valeur absente ou vide ne touche rien, une valeur
+  égale non plus, une valeur différente écrase ;
+- changer le pays d'une instance qui a des tiers ou des factures est refusé,
+  sauf --force-country ;
+- le nom de la société voyage sur stdin, jamais en argv ;
+- --dry-run montre l'ancienne et la nouvelle valeur et n'écrit rien ;
+- le pays s'applique avant la société ;
+- une configuration invalide est refusée avant tout appel PHP ;
+- une production exige son nom retapé.
+"""
+
+import contextlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(RACINE))
+
+from script.dolibarr import setup  # noqa: E402
+
+NOM = "L'Atelier « Ça » inc. ✓"
+
+
+def etat_vierge():
+    return {
+        "consts": {},
+        "country": "",
+        "state": "",
+        "modules": [],
+        "counts": {"societe": 0, "facture": 0},
+        "demo": "",
+    }
+
+
+class Systeme:
+    def __init__(self):
+        self.appels = []  # (argv, stdin)
+        self.etat = etat_vierge()
+
+    def run(self, argv, env=None, stdin_path=None):
+        recu = Path(stdin_path).read_text() if stdin_path else None
+        self.appels.append((list(argv), recu))
+        if "ERPLIBRE_SETUP_STATE" in " ".join(argv):
+            return 0, "bruit\nERPLIBRE_SETUP_STATE %s\n" % json.dumps(
+                self.etat
+            )
+        return 0, "ERPLIBRE_SETUP_OK\n"
+
+    def ecritures(self):
+        return [
+            a
+            for a in self.appels
+            if "ERPLIBRE_SETUP_STATE" not in " ".join(a[0])
+        ]
+
+    def engine(self, moteur):
+        return {
+            "moteur": moteur,
+            "sans_sudo": True,
+            "avec_sudo": False,
+            "rootless": True,
+            "docker_host": None,
+        }
+
+
+class Banc(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.racine = Path(tmp.name)
+        self.entree = {
+            "mode": "dev",
+            "runtime": "native",
+            "code_root": str(self.racine / "dolibarr"),
+            "data_root": str(self.racine / "etat" / "documents"),
+            "state_dir": str(self.racine / "etat"),
+            "url": "http://127.0.0.1:8081",
+        }
+        self.sys = Systeme()
+
+    def config(self, cfg):
+        chemin = self.racine / "config.json"
+        chemin.write_text(json.dumps(cfg))
+        return str(chemin)
+
+    def lancer(self, *argv, entree=None, stdin=None):
+        registre = self.racine / "private" / "dolibarr" / "instances.json"
+        registre.parent.mkdir(parents=True, exist_ok=True)
+        registre.write_text(
+            json.dumps({"instances": {"erp": entree or self.entree}})
+        )
+        sortie = io.StringIO()
+        with contextlib.redirect_stdout(sortie):
+            code = setup.main(
+                list(argv),
+                root=str(self.racine),
+                system=self.sys,
+                stdin=stdin,
+            )
+        return code, sortie.getvalue()
+
+
+class TestLePlan(unittest.TestCase):
+    def cfg(self, raw):
+        return setup.setup_config.normalize(raw)
+
+    def test_absent_values_change_nothing(self):
+        # Devise, langue et TVA déjà celles que le pays déduit : seul le
+        # pays reste à poser, et le nom ni la ville déjà là ne bougent.
+        etat = etat_vierge()
+        etat["consts"] = {
+            "MAIN_INFO_SOCIETE_NOM": "Ancien nom",
+            "MAIN_INFO_SOCIETE_TOWN": "Ancienne ville",
+            "MAIN_MONNAIE": "CAD",
+            "MAIN_LANG_DEFAULT": "en_CA",
+            "FACTURE_TVAOPTION": "1",
+        }
+        plan = setup.plan(etat, self.cfg({"country": "CA"}))
+        self.assertEqual(
+            plan, [setup.Change("country", setup.COUNTRY_CONST, "", "CA")]
+        )
+        self.assertEqual([c for c in plan if c.kind == "const"], [])
+
+    def test_a_different_value_overwrites(self):
+        etat = etat_vierge()
+        etat["consts"] = {
+            "MAIN_INFO_SOCIETE_TOWN": "A",
+            "FACTURE_TVAOPTION": "1",
+        }
+        plan = setup.plan(etat, self.cfg({"company": {"town": "B"}}))
+        self.assertEqual(
+            plan,
+            [setup.Change("const", "MAIN_INFO_SOCIETE_TOWN", "A", "B")],
+        )
+
+    def test_same_config_twice_plans_nothing(self):
+        cfg = self.cfg(
+            {
+                "company": {"name": NOM, "town": "Ville"},
+                "country": "CA",
+                "state": "QC",
+                "vat_subject": False,
+            }
+        )
+        etat = etat_vierge()
+        for change in setup.plan(etat, cfg):
+            if change.kind == "country":
+                etat["country"] = change.new
+            elif change.kind == "state":
+                etat["state"] = change.new
+            else:
+                etat["consts"][change.name] = change.new
+        self.assertEqual(setup.plan(etat, cfg), [])
+
+    def test_vat_off_matches_an_unset_option(self):
+        plan = setup.plan(etat_vierge(), self.cfg({"vat_subject": False}))
+        self.assertEqual(plan, [])
+
+    def test_country_change_refused_with_data(self):
+        etat = etat_vierge()
+        etat["country"] = "FR"
+        etat["counts"]["facture"] = 3
+        with self.assertRaises(setup.Refused):
+            setup.plan(etat, self.cfg({"country": "CA"}))
+
+    def test_force_country_allows_it(self):
+        etat = etat_vierge()
+        etat["country"] = "FR"
+        etat["counts"]["facture"] = 3
+        plan = setup.plan(
+            etat, self.cfg({"country": "CA"}), force_country=True
+        )
+        self.assertIn(
+            setup.Change("country", setup.COUNTRY_CONST, "FR", "CA"), plan
+        )
+
+    def test_a_first_country_is_not_a_change_of_country(self):
+        etat = etat_vierge()
+        etat["counts"]["societe"] = 2
+        plan = setup.plan(etat, self.cfg({"country": "CA"}))
+        self.assertEqual(plan[0].kind, "country")
+
+
+class TestLaSociete(Banc):
+    def test_name_travels_verbatim_on_stdin(self):
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            self.config({"company": {"name": NOM}}),
+        )
+        self.assertEqual(code, 0, sortie)
+        for argv, _recu in self.sys.appels:
+            texte = " ".join(argv)
+            self.assertNotIn(NOM, texte)
+            self.assertNotIn("Atelier", texte)
+        envoye = [json.loads(r) for _a, r in self.sys.ecritures()]
+        self.assertIn(["MAIN_INFO_SOCIETE_NOM", NOM], envoye[-1]["set"])
+
+    def test_config_on_stdin(self):
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            "-",
+            stdin=io.StringIO(json.dumps({"company": {"name": NOM}})),
+        )
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(len(self.sys.ecritures()), 1)
+
+    def test_dry_run_lists_changes_and_writes_nothing(self):
+        self.sys.etat["consts"]["MAIN_INFO_SOCIETE_TOWN"] = "Ancienne"
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            self.config({"company": {"town": "Nouvelle"}}),
+            "--dry-run",
+        )
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("MAIN_INFO_SOCIETE_TOWN", sortie)
+        self.assertIn('"Ancienne" → "Nouvelle"', sortie)
+        self.assertEqual(len(self.sys.appels), 1)
+        self.assertEqual(self.sys.ecritures(), [])
+
+    def test_nothing_to_change_is_said(self):
+        self.sys.etat["consts"]["MAIN_INFO_SOCIETE_TOWN"] = "Même"
+        self.sys.etat["consts"]["FACTURE_TVAOPTION"] = "1"
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            self.config({"company": {"town": "Même"}}),
+        )
+        self.assertEqual(code, 0, sortie)
+        self.assertIn(setup.t("Nothing to change."), sortie)
+        self.assertEqual(self.sys.ecritures(), [])
+
+    def test_country_before_company(self):
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            self.config(
+                {"company": {"name": NOM}, "country": "CA", "state": "QC"}
+            ),
+        )
+        self.assertEqual(code, 0, sortie)
+        ecritures = [" ".join(a) for a, _r in self.sys.ecritures()]
+        self.assertEqual(len(ecritures), 2)
+        self.assertIn("activateModulesRequiredByCountry", ecritures[0])
+        self.assertIn("MAIN_INFO_SOCIETE_SETUP_TODO_WARNING", ecritures[1])
+        pays = json.loads(self.sys.ecritures()[0][1])
+        self.assertEqual(pays, {"country": "CA", "state": "QC", "vat": True})
+        societe = dict(json.loads(self.sys.ecritures()[1][1])["set"])
+        # Devise et langue déduites du pays et de la province.
+        self.assertEqual(societe["MAIN_MONNAIE"], "CAD")
+        self.assertEqual(societe["MAIN_LANG_DEFAULT"], "fr_CA")
+
+    def test_a_php_refusal_fails(self):
+        self.sys.run = lambda argv, env=None, stdin_path=None: (
+            (
+                0,
+                "ERPLIBRE_SETUP_STATE %s\n" % json.dumps(etat_vierge()),
+            )
+            if "ERPLIBRE_SETUP_STATE" in " ".join(argv)
+            else (1, 'ERPLIBRE_SETUP_ERR ["unknown country ZZ"]\n')
+        )
+        code, sortie = self.lancer(
+            "--instance", "erp", "--config", self.config({"country": "ZZ"})
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("unknown country ZZ", sortie)
+
+    def test_invalid_config_is_refused_before_php(self):
+        code, _s = self.lancer(
+            "--instance", "erp", "--config", self.config({"demo": "full"})
+        )
+        self.assertEqual(code, 2)
+        self.assertEqual(self.sys.appels, [])
+
+    def test_unreadable_config_is_refused_before_php(self):
+        chemin = self.racine / "config.json"
+        chemin.write_text("{pas du json")
+        code, _s = self.lancer("--instance", "erp", "--config", str(chemin))
+        self.assertEqual(code, 2)
+        self.assertEqual(self.sys.appels, [])
+
+    def test_country_change_with_data_is_refused_before_any_write(self):
+        self.sys.etat["country"] = "FR"
+        self.sys.etat["counts"]["societe"] = 1
+        code, sortie = self.lancer(
+            "--instance", "erp", "--config", self.config({"country": "CA"})
+        )
+        self.assertEqual(code, 2, sortie)
+        self.assertIn("--force-country", sortie)
+        self.assertEqual(self.sys.ecritures(), [])
+
+    def test_production_needs_confirm(self):
+        prod = dict(self.entree, mode="prod")
+        cfg = self.config({"company": {"name": NOM}})
+        code, _s = self.lancer(
+            "--instance", "erp", "--config", cfg, entree=prod
+        )
+        self.assertEqual(code, 2)
+        self.assertEqual(self.sys.ecritures(), [])
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            cfg,
+            "--confirm",
+            "erp",
+            entree=prod,
+        )
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(len(self.sys.ecritures()), 1)
+
+    def test_unknown_instance(self):
+        code, _s = self.lancer(
+            "--instance", "autre", "--config", self.config({})
+        )
+        self.assertEqual(code, 2)
+        self.assertEqual(self.sys.appels, [])
+
+
+class TestShow(Banc):
+    def test_show_prints_the_state(self):
+        self.sys.etat["country"] = "CA"
+        self.sys.etat["modules"] = ["societe"]
+        code, sortie = self.lancer("--instance", "erp", "--show")
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(json.loads(sortie), self.sys.etat)
+        self.assertEqual(self.sys.ecritures(), [])
+        argv, recu = self.sys.appels[0]
+        self.assertIn("MAIN_INFO_SOCIETE_NOM", json.loads(recu)["names"])
+
+    def test_an_unreadable_state_fails(self):
+        self.sys.run = lambda argv, env=None, stdin_path=None: (
+            255,
+            "PHP Fatal error\n",
+        )
+        code, sortie = self.lancer("--instance", "erp", "--show")
+        self.assertEqual(code, 1)
+        self.assertIn("PHP Fatal error", sortie)
+
+
+if __name__ == "__main__":
+    unittest.main()

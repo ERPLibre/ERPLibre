@@ -483,5 +483,21 @@ class TestJournal(unittest.TestCase):
         self.assertEqual(list(debug.matching(lignes, None)), lignes)
 
 
+class TestPhpAdmin(Banc):
+    def test_the_admin_header_comes_before_the_body(self):
+        cible = debug.Target(self.entree, self.sys)
+        cible.php_admin('echo "corps %s";', stdin_text='{"a": 1}')
+        argv, recu = self.sys.appels[0]
+        code = argv[-1]
+        entete = (
+            'require "%s"; require_once DOL_DOCUMENT_ROOT.'
+            '"/core/lib/admin.lib.php";' % cible.master
+        )
+        self.assertIn(entete, code)
+        # Le corps est collé tel quel : son « %s » n'est pas un gabarit.
+        self.assertLess(code.index(entete), code.index('echo "corps %s";'))
+        self.assertEqual(recu, '{"a": 1}')
+
+
 if __name__ == "__main__":
     unittest.main()

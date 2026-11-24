@@ -370,6 +370,17 @@ class Target:
         finally:
             os.remove(f.name)
 
+    def php_admin(self, body, stdin_text=None):
+        """php() de `body` précédé de master.inc.php et admin.lib.php.
+
+        `body` est collé tel quel : il n'est pas un gabarit, un « % » y
+        reste un « % »."""
+        head = (
+            'require "%s"; require_once DOL_DOCUMENT_ROOT.'
+            '"/core/lib/admin.lib.php";' % self.master
+        )
+        return self.php(head + " " + body, stdin_text)
+
     def conf_path(self):
         return (
             None

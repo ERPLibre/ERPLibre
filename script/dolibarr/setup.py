@@ -1,0 +1,513 @@
+#!/usr/bin/env python3
+# © 2026 TechnoLibre (http://www.technolibre.ca)
+# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
+"""Configure une instance Dolibarr depuis un JSON, sans navigateur.
+
+    ./script/dolibarr/setup.py --instance erp --config config.json
+        [--dry-run] [--confirm erp] [--force-country] [--demo-again]
+    ./script/dolibarr/setup.py --instance erp --config -   # JSON sur stdin
+    ./script/dolibarr/setup.py --instance erp --show       # état relu
+
+Le schéma du JSON est celui de setup_config. La commande relit l'état de
+l'instance (un appel PHP), en tire un plan de changements, puis l'applique
+dans l'ordre de admin/company.php : le pays et la province d'abord (ils
+activent les modules qu'exige le pays et fixent les taxes locales), la
+société ensuite. Chaque étape est un appel PHP qui charge master.inc.php et
+appelle les fonctions du cœur ; ses données arrivent en JSON sur stdin,
+jamais dans argv, et elle répond par une ligne témoin ERPLIBRE_SETUP_OK ou
+ERPLIBRE_SETUP_ERR <liste JSON>.
+
+Rejouable, « absent = intact » : une valeur absente ou vide ne touche
+rien, une valeur égale non plus, une valeur différente écrase et --dry-run
+la montre (ancienne → nouvelle) sans rien écrire. Rien n'est effacé, pas
+même la province. Changer le pays d'une instance qui a déjà des tiers ou des
+factures est refusé, sauf --force-country. Une production exige son nom
+retapé avec --confirm, sauf pour --show et --dry-run qui n'écrivent rien.
+
+Sorties : 0 fait (ou rien à faire), 1 échec, 2 refus avant toute écriture.
+"""
+
+import argparse
+import collections
+import json
+import os
+import re
+import sys
+
+new_path = os.path.normpath(
+    os.path.join(os.path.dirname(__file__), "..", "..")
+)
+if new_path not in sys.path:
+    sys.path.append(new_path)
+
+from script.dolibarr import (  # noqa: E402
+    api,
+    backup,
+    debug,
+    lib_dolibarr,
+    setup_config,
+)
+
+ROOT = new_path
+t = backup.t
+
+COMPANY_CONSTS = {
+    "name": "MAIN_INFO_SOCIETE_NOM",
+    "address": "MAIN_INFO_SOCIETE_ADDRESS",
+    "zip": "MAIN_INFO_SOCIETE_ZIP",
+    "town": "MAIN_INFO_SOCIETE_TOWN",
+    "email": "MAIN_INFO_SOCIETE_MAIL",
+    "phone": "MAIN_INFO_SOCIETE_TEL",
+    "web": "MAIN_INFO_SOCIETE_WEB",
+}
+# Clé de configuration -> constante, dans l'ordre où le plan les liste.
+OTHER_CONSTS = (("currency", "MAIN_MONNAIE"), ("lang", "MAIN_LANG_DEFAULT"))
+VAT_CONST = "FACTURE_TVAOPTION"
+COUNTRY_CONST = "MAIN_INFO_SOCIETE_COUNTRY"
+STATE_CONST = "MAIN_INFO_SOCIETE_STATE"
+DEMO_CONST = "ERPLIBRE_SETUP_DEMO"
+# Constantes que read_state relit, à l'entité courante.
+READ_CONSTS = (
+    tuple(COMPANY_CONSTS.values())
+    + tuple(c for _k, c in OTHER_CONSTS)
+    + (
+        VAT_CONST,
+        "FACTURE_LOCAL_TAX1_OPTION",
+        "FACTURE_LOCAL_TAX2_OPTION",
+        COUNTRY_CONST,
+        STATE_CONST,
+        DEMO_CONST,
+    )
+)
+
+Change = collections.namedtuple("Change", "kind name old new")
+
+
+class Refused(Exception):
+    """Le plan refuse la configuration : sortie 2, rien n'est écrit."""
+
+
+# Fonctions PHP communes aux étapes qui écrivent. erplibre_set écrit à
+# l'entité courante et rend false sur un refus de dolibarr_set_const.
+# erplibre_local_taxes suit les cases « taxe locale » de company.php : une
+# taxe est utilisée si la TVA l'est et que le dictionnaire c_tva du pays de
+# $mysoc en porte une (Societe::useLocalTax) ; taux et mode de calcul, que
+# le formulaire poste à 0 par défaut, ne sont posés que s'ils manquent.
+_PHP_FUNCTIONS = r"""
+function erplibre_fail($errors) {
+    echo "ERPLIBRE_SETUP_ERR ", json_encode(array_values($errors)), "\n";
+    exit(1);
+}
+function erplibre_set($k, $v) {
+    global $db, $conf;
+    return dolibarr_set_const($db, $k, $v, "chaine", 0, "", $conf->entity) >= 0;
+}
+function erplibre_local_taxes($vat) {
+    global $mysoc;
+    $ok = true;
+    foreach (array(1, 2) as $n) {
+        $on = $vat && $mysoc->useLocalTax($n);
+        $ok = erplibre_set("FACTURE_LOCAL_TAX".$n."_OPTION",
+            $on ? "localtax".$n."on" : "localtax".$n."off") && $ok;
+        foreach (array("MAIN_INFO_VALUE_LOCALTAX", "MAIN_INFO_LOCALTAX_CALC") as $p) {
+            if ($on && getDolGlobalString($p.$n) === "") {
+                $ok = erplibre_set($p.$n, "0") && $ok;
+            }
+        }
+    }
+    return $ok;
+}
+"""
+
+# stdin : {"names": [...]}. Les constantes sont lues à l'entité courante,
+# pas dans $conf->global qui mêle l'entité 0. Pays et province sont gardés
+# sous la forme « id:code:libellé » ; une ancienne valeur réduite à l'id
+# passe par le dictionnaire.
+_PHP_STATE = (
+    'require_once DOL_DOCUMENT_ROOT."/core/lib/company.lib.php";'
+    + _PHP_FUNCTIONS
+    + r"""
+function erplibre_code($value, $isstate) {
+    global $db;
+    if ($value === "") return "";
+    $p = explode(":", $value);
+    if (isset($p[1])) return $p[1];
+    $r = $isstate ? getState((int) $p[0], "all", $db, 0, null, 0)
+        : getCountry((int) $p[0], "all", $db, null, 0);
+    return is_array($r) ? (string) $r["code"] : "";
+}
+$in = json_decode(trim(stream_get_contents(STDIN)), true);
+$ent = (int) $conf->entity;
+$k = array();
+foreach ($in["names"] as $n) {
+    $r = $db->query("SELECT value FROM ".MAIN_DB_PREFIX."const WHERE name = '"
+        .$db->escape($n)."' AND entity = ".$ent);
+    $o = $r ? $db->fetch_object($r) : null;
+    if ($o) $k[$n] = (string) $o->value;
+}
+$m = array();
+$r = $db->query("SELECT name, value FROM ".MAIN_DB_PREFIX."const"
+    ." WHERE name LIKE 'MAIN_MODULE_%' AND entity = ".$ent);
+if (!$r) erplibre_fail(array($db->lasterror()));
+while ($o = $db->fetch_object($r)) {
+    if (preg_match('/^MAIN_MODULE_([A-Z0-9]+)$/', $o->name, $g)
+        && !empty($o->value)) $m[] = strtolower($g[1]);
+}
+sort($m);
+$counts = array();
+foreach (array("societe", "facture") as $t) {
+    $r = $db->query("SELECT COUNT(*) AS n FROM ".MAIN_DB_PREFIX.$t
+        ." WHERE entity = ".$ent);
+    $o = $r ? $db->fetch_object($r) : null;
+    if (!$o) erplibre_fail(array("count ".$t.": ".$db->lasterror()));
+    $counts[$t] = (int) $o->n;
+}
+$get = function ($n) use ($k) { return isset($k[$n]) ? $k[$n] : ""; };
+echo "ERPLIBRE_SETUP_STATE ", json_encode(array(
+    "consts" => (object) $k,
+    "country" => erplibre_code($get("MAIN_INFO_SOCIETE_COUNTRY"), false),
+    "state" => erplibre_code($get("MAIN_INFO_SOCIETE_STATE"), true),
+    "modules" => $m,
+    "counts" => $counts,
+    "demo" => $get("ERPLIBRE_SETUP_DEMO"),
+), JSON_INVALID_UTF8_SUBSTITUTE), "\n";
+"""
+)
+
+# stdin : {"country": code ou "", "state": code ou "", "vat": bool}.
+# Suit l'action update de admin/company.php : getCountry, refus de quitter
+# la France sous une version ALNE, MAIN_PROFID1_IN_ADDRESS en arrivant en
+# France, MAIN_INFO_SOCIETE_COUNTRY = « id:code:libellé », puis
+# activateModulesRequiredByCountry une fois $mysoc à jour (activateModule
+# filtre les dépendances par son pays). La province se cherche par son code
+# parmi celles du pays, puis getState. Tout est résolu avant la première
+# écriture : un code inconnu ne laisse rien à moitié fait. Seul ce qui
+# diffère de l'instance s'écrit ; les taxes locales ne se recalculent que si
+# le pays change.
+_PHP_COUNTRY = (
+    'require_once DOL_DOCUMENT_ROOT."/core/lib/company.lib.php";'
+    + _PHP_FUNCTIONS
+    + r"""
+$in = json_decode(trim(stream_get_contents(STDIN)), true);
+$err = array();
+$c = null;
+if ($in["country"] !== "") {
+    $c = getCountry($in["country"], "all", $db, null, 0);
+    if (!is_array($c) || empty($c["id"])) {
+        $err[] = "unknown country ".$in["country"];
+        $c = null;
+    }
+}
+$changed = $c && $c["code"] != $mysoc->country_code;
+if ($changed && $mysoc->country_code == "FR") {
+    $f = DOL_DOCUMENT_ROOT."/blockedlog/lib/blockedlog.lib.php";
+    if (is_readable($f)) include_once $f;
+    if (function_exists("isALNERunningVersion") && isALNERunningVersion()) {
+        $err[] = "BlockedLogCountryChangeNotAllowedFR";
+    }
+}
+$s = null;
+if ($in["state"] !== "") {
+    $cid = $c ? (int) $c["id"] : (int) $mysoc->country_id;
+    $r = $db->query("SELECT d.rowid FROM ".MAIN_DB_PREFIX."c_departements as d, "
+        .MAIN_DB_PREFIX."c_regions as r WHERE d.fk_region = r.code_region"
+        ." AND r.fk_pays = ".$cid." AND d.code_departement = '"
+        .$db->escape($in["state"])."' AND d.active = 1 AND r.active = 1");
+    $o = $r ? $db->fetch_object($r) : null;
+    $s = $o ? getState((int) $o->rowid, "all", $db, 0, null, 0) : null;
+    if (!is_array($s)) {
+        $err[] = "unknown state ".$in["state"];
+        $s = null;
+    }
+}
+if ($err) erplibre_fail($err);
+if ($changed) {
+    if ($c["code"] == "FR") {
+        if (!erplibre_set("MAIN_PROFID1_IN_ADDRESS", "1")) $err[] = "MAIN_PROFID1_IN_ADDRESS";
+    }
+    if (!erplibre_set("MAIN_INFO_SOCIETE_COUNTRY", $c["id"].":".$c["code"].":".$c["label"])) {
+        erplibre_fail(array("MAIN_INFO_SOCIETE_COUNTRY"));
+    }
+    $mysoc->setMysoc($conf);
+    activateModulesRequiredByCountry($c["code"]);
+}
+if ($s) {
+    if (!erplibre_set("MAIN_INFO_SOCIETE_STATE", $s["id"].":".$s["code"].":".$s["label"])) {
+        $err[] = "MAIN_INFO_SOCIETE_STATE";
+    }
+}
+$mysoc->setMysoc($conf);
+if ($changed && !erplibre_local_taxes(!empty($in["vat"]))) $err[] = "local taxes";
+if ($err) erplibre_fail($err);
+echo "ERPLIBRE_SETUP_OK\n";
+"""
+)
+
+# stdin : {"set": [[constante, valeur], ...], "vat": bool ou null}. La devise
+# est vérifiée contre c_currencies avant toute écriture. Une TVA qui change
+# recalcule les taxes locales : company.php refuse une taxe locale sans TVA.
+# Comme company.php, l'avertissement « société à configurer » s'efface.
+_PHP_CONSTS = _PHP_FUNCTIONS + r"""
+$in = json_decode(trim(stream_get_contents(STDIN)), true);
+$err = array();
+foreach ($in["set"] as $p) {
+    if ($p[0] != "MAIN_MONNAIE") continue;
+    $r = $db->query("SELECT code_iso FROM ".MAIN_DB_PREFIX."c_currencies"
+        ." WHERE code_iso = '".$db->escape($p[1])."' AND active = 1");
+    if (!$r || !$db->fetch_object($r)) $err[] = "unknown currency ".$p[1];
+}
+if ($err) erplibre_fail($err);
+foreach ($in["set"] as $p) {
+    if (!erplibre_set($p[0], $p[1])) $err[] = $p[0];
+}
+if ($in["vat"] !== null && !erplibre_local_taxes($in["vat"])) $err[] = "local taxes";
+dolibarr_del_const($db, "MAIN_INFO_SOCIETE_SETUP_TODO_WARNING", $conf->entity);
+if ($err) erplibre_fail($err);
+echo "ERPLIBRE_SETUP_OK\n";
+"""
+
+
+def _refused(out):
+    """Dit pourquoi PHP a refusé : sa liste ERR, sinon la fin de sa sortie."""
+    print(t("Dolibarr refused:"))
+    m = re.search(r"^ERPLIBRE_SETUP_ERR (.*)$", out, re.M)
+    try:
+        reasons = json.loads(m.group(1)) if m else None
+    except ValueError:
+        reasons = None
+    if isinstance(reasons, list):
+        print("; ".join(str(r) for r in reasons))
+    else:
+        print(out.strip()[-1000:])
+
+
+def _write(target, body, payload):
+    """Un appel PHP d'écriture ; vrai sur sa ligne OK et un code 0."""
+    rc, out = target.php_admin(body, json.dumps(payload))
+    if rc == 0 and re.search(r"^ERPLIBRE_SETUP_OK\b", out, re.M):
+        return True
+    _refused(out)
+    return False
+
+
+def read_state(entry, system):
+    """L'état relu de l'instance (voir _PHP_STATE), ou None après avoir dit
+    pourquoi."""
+    target = debug.Target(entry, system)
+    rc, out = target.php_admin(
+        _PHP_STATE, json.dumps({"names": list(READ_CONSTS)})
+    )
+    m = re.search(r"^ERPLIBRE_SETUP_STATE (\{.*\})$", out, re.M)
+    if rc == 0 and m:
+        try:
+            return json.loads(m.group(1))
+        except ValueError:
+            pass
+    _refused(out)
+    return None
+
+
+def _truthy(value):
+    return value not in ("", "0", None)
+
+
+def plan(state, cfg, force_country=False, demo_again=False):
+    """Les changements qui mènent l'instance relue (`state`) à `cfg`.
+
+    Pur : ne lit ni n'écrit rien. Devise et langue vides suivent le pays de
+    `cfg` (setup_config.effective). Une valeur vide ne produit rien, une
+    valeur égale non plus. La TVA compare des booléens : une option absente
+    vaut « non assujetti ». Lève Refused pour un pays déjà posé qui
+    changerait alors que l'instance a des enregistrements, sauf
+    `force_country`. `demo_again` sert à l'étape de démonstration."""
+    cfg = setup_config.effective(cfg)
+    consts = state.get("consts") or {}
+    changes = []
+    old_country = state.get("country") or ""
+    country = cfg.get("country") or ""
+    country_changed = bool(country) and country != old_country
+    if country_changed:
+        records = {k: n for k, n in (state.get("counts") or {}).items() if n}
+        if old_country and records and not force_country:
+            raise Refused(
+                t(
+                    "The country is already %s and the instance holds"
+                    " records (%s): --force-country changes it anyway."
+                )
+                % (
+                    old_country,
+                    ", ".join("%s: %s" % kv for kv in sorted(records.items())),
+                )
+            )
+        changes.append(Change("country", COUNTRY_CONST, old_country, country))
+    old_state = state.get("state") or ""
+    new_state = cfg.get("state") or ""
+    # Une province se résout dans son pays : un nouveau pays la réécrit.
+    if new_state and (new_state != old_state or country_changed):
+        changes.append(Change("state", STATE_CONST, old_state, new_state))
+    pairs = [
+        (const, cfg["company"].get(key) or "")
+        for key, const in COMPANY_CONSTS.items()
+    ]
+    pairs += [(const, cfg.get(key) or "") for key, const in OTHER_CONSTS]
+    for const, new in pairs:
+        old = consts.get(const, "")
+        if new and new != old:
+            changes.append(Change("const", const, old, new))
+    vat = bool(cfg.get("vat_subject"))
+    old_vat = consts.get(VAT_CONST, "")
+    if vat != _truthy(old_vat):
+        changes.append(
+            Change("const", VAT_CONST, old_vat, "1" if vat else "0")
+        )
+    return changes
+
+
+def apply_country(target, cfg):
+    """Pays et province de `cfg` (configuration effective) ; vrai si fait."""
+    return _write(
+        target,
+        _PHP_COUNTRY,
+        {
+            "country": cfg.get("country") or "",
+            "state": cfg.get("state") or "",
+            "vat": bool(cfg.get("vat_subject")),
+        },
+    )
+
+
+def apply_consts(target, changes):
+    """Les changements de genre « const », dans l'ordre ; vrai si fait."""
+    consts = [c for c in changes if c.kind == "const"]
+    vat = [c.new == "1" for c in consts if c.name == VAT_CONST]
+    return _write(
+        target,
+        _PHP_CONSTS,
+        {
+            "set": [[c.name, c.new] for c in consts],
+            "vat": vat[0] if vat else None,
+        },
+    )
+
+
+def apply(target, cfg, changes):
+    """Les étapes du plan, dans l'ordre de admin/company.php : pays et
+    province, puis constantes. S'arrête à la première qui échoue ; vrai si
+    toutes ont réussi."""
+    kinds = {c.kind for c in changes}
+    if kinds & {"country", "state"} and not apply_country(
+        target, setup_config.effective(cfg)
+    ):
+        return False
+    if "const" in kinds and not apply_consts(target, changes):
+        return False
+    return True
+
+
+def show(entry, system):
+    """--show : l'état relu, en JSON ; 0, ou 1 s'il est illisible."""
+    state = read_state(entry, system)
+    if state is None:
+        return 1
+    print(json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True))
+    return 0
+
+
+def _shown(value):
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _load_config(path, stdin):
+    """La configuration normalisée, ou None après avoir dit pourquoi."""
+    try:
+        if path == "-":
+            text = (stdin or sys.stdin).read()
+        else:
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+        raw = json.loads(text)
+    except (OSError, ValueError) as e:
+        print(t("Unreadable configuration: %s") % e)
+        return None
+    if not isinstance(raw, dict):
+        print(
+            t("Unreadable configuration: %s") % t("a JSON object is expected.")
+        )
+        return None
+    return setup_config.normalize(raw)
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description=__doc__,
+    )
+    parser.add_argument("--instance", required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--config", metavar="FILE")
+    source.add_argument("--show", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--confirm", default="")
+    parser.add_argument("--force-country", action="store_true")
+    parser.add_argument("--demo-again", action="store_true")
+    return parser
+
+
+def main(argv=None, root=None, system=None, stdin=None):
+    args = build_parser().parse_args(argv)
+    root = root or ROOT
+    system = system or api.System()
+    try:
+        known = lib_dolibarr.load_registry(root)
+    except lib_dolibarr.RegistryError as e:
+        print(t("Dolibarr registry unreadable: %s") % e)
+        return 2
+    name = args.instance
+    entry = known.get(name)
+    if entry is None:
+        print(t("No instance named %s.") % name)
+        return 2
+    if args.show:
+        return show(entry, system)
+    cfg = _load_config(args.config, stdin)
+    if cfg is None:
+        return 2
+    errors = setup_config.validate(cfg)
+    if errors:
+        for error in errors:
+            print(error)
+        return 2
+    if (
+        entry.get("mode") == "prod"
+        and not args.dry_run
+        and args.confirm != name
+    ):
+        print(t("%s is a production: retype its name with --confirm.") % name)
+        return 2
+    state = read_state(entry, system)
+    if state is None:
+        return 1
+    try:
+        changes = plan(state, cfg, args.force_country, args.demo_again)
+    except Refused as e:
+        print(e)
+        return 2
+    if not changes:
+        print(t("Nothing to change."))
+        return 0
+    print(t("Changes:"))
+    for change in changes:
+        print(
+            "  %s: %s → %s"
+            % (change.name, _shown(change.old), _shown(change.new))
+        )
+    if args.dry_run:
+        return 0
+    if not apply(debug.Target(entry, system), cfg, changes):
+        return 1
+    print(t("Setup of %s applied.") % name)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
