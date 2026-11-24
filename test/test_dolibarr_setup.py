@@ -52,7 +52,15 @@ CLASSES = (
     "modBanque",
     "modStock",
     "modApi",
+    "modAccounting",
+    "modComptabilite",
 )
+# Les descripteurs, tels que les relit l'appel PHP en lecture seule : deux
+# modules qui s'excluent, comme les deux comptabilités de Dolibarr.
+DESCRIPTEURS = {
+    "modAccounting": {"depends": [], "conflictwith": ["modComptabilite"]},
+    "modComptabilite": {"depends": [], "conflictwith": ["modAccounting"]},
+}
 
 
 def etat_vierge():
@@ -74,6 +82,10 @@ class Systeme:
         self.classes = list(CLASSES)
         self.reponse_http = (200, "")
         self.http_appels = []
+        self.descripteurs = dict(DESCRIPTEURS)
+        # Script de démonstration -> (code, sortie) ; sinon il crée ses
+        # enregistrements et répond 0.
+        self.generation = {}
 
     def run(self, argv, env=None, stdin_path=None):
         recu = Path(stdin_path).read_text() if stdin_path else None
@@ -85,6 +97,26 @@ class Systeme:
                     for n, c in enumerate(self.classes, 1)
                 )
             )
+        if "ERPLIBRE_SETUP_MODINFO" in " ".join(argv):
+            infos = {
+                c: self.descripteurs.get(
+                    c, {"depends": [], "conflictwith": []}
+                )
+                for c in json.loads(recu)["classes"] + list(self.descripteurs)
+            }
+            return 0, "ERPLIBRE_SETUP_MODINFO %s\n" % json.dumps(infos)
+        texte = " ".join(argv)
+        if "generate-" in texte:
+            for genre, reponse in self.generation.items():
+                if "generate-%s.php" % genre in texte:
+                    return reponse
+            for genre, table in (
+                ("thirdparty", "societe"),
+                ("invoice", "facture"),
+            ):
+                if "generate-%s.php" % genre in texte:
+                    self.etat["counts"][table] += int(argv[-1].split()[-1])
+            return 0, "fait\n"
         if "ERPLIBRE_SETUP_STATE" in " ".join(argv):
             demande = json.loads(recu or "{}").get("currencies", [])
             etat = dict(
@@ -104,6 +136,7 @@ class Systeme:
             for a in self.appels
             if "ERPLIBRE_SETUP_STATE" not in " ".join(a[0])
             and "ERPLIBRE_MODULES" not in " ".join(a[0])
+            and "ERPLIBRE_SETUP_MODINFO" not in " ".join(a[0])
         ]
 
     def generations(self):
@@ -502,6 +535,7 @@ class TestEntree(unittest.TestCase):
             setup._PHP_COUNTRY,
             setup._PHP_CONSTS,
             setup._PHP_MODULES,
+            setup._PHP_MODINFO,
             setup._PHP_DEMO,
         ):
             self.assertIn("$in = erplibre_input();", corps)
@@ -691,8 +725,10 @@ class TestModulesApiDemo(Banc):
             self.assertIn(attendu, appel)
             self.assertIn("cd %s &&" % initdata, appel)
         marque = self.sys.ecritures()[-1]
-        self.assertIn("ERPLIBRE_SETUP_DEMO", " ".join(marque[0]))
-        self.assertEqual(json.loads(marque[1]), {"demo": "generated"})
+        self.assertEqual(
+            json.loads(marque[1]),
+            {"name": "ERPLIBRE_SETUP_DEMO", "value": "generated"},
+        )
 
     def test_generated_demo_is_not_repeated(self):
         self.demo_possible()
@@ -722,6 +758,12 @@ class TestModulesApiDemo(Banc):
             "--instance", "erp", "--config", cfg, entree=conteneur
         )
         self.assertEqual(code, 2, sortie)
+        self.assertIn(
+            setup.t(
+                "Generated demo data needs a native development instance."
+            ),
+            sortie,
+        )
         self.assertEqual(self.sys.ecritures(), [])
         # En natif, sans dev/initdata, puis sans le login « admin ».
         code, sortie = self.lancer("--instance", "erp", "--config", cfg)
@@ -751,9 +793,138 @@ class TestModulesApiDemo(Banc):
         self.assertEqual(code, 1, sortie)
         self.assertIn("PHP Fatal error", sortie)
         self.assertEqual(len(self.sys.generations()), 2)
-        self.assertNotIn(
-            "ERPLIBRE_SETUP_DEMO", " ".join(self.sys.ecritures()[-1][0])
+        self.assertEqual(self.marques(), [])
+
+    def marques(self):
+        """Les valeurs de marque de démonstration envoyées."""
+        return [
+            json.loads(r)["value"]
+            for _a, r in self.sys.ecritures()
+            if r and '"ERPLIBRE_SETUP_DEMO"' in r
+        ]
+
+    def test_a_demo_script_saying_error_with_rc_0_fails(self):
+        self.demo_possible()
+        for sortie_script in (
+            'A user with login "admin" and all permissions must be created\n',
+            "Error: bad value\n",
+            "Proposal 3 KO\n",
+        ):
+            with self.subTest(sortie_script=sortie_script):
+                self.sys.generation = {"proposal": (0, sortie_script)}
+                code, sortie = self.lancer(
+                    "--instance",
+                    "erp",
+                    "--config",
+                    self.config({"demo": "generated"}),
+                )
+                self.assertEqual(code, 1, sortie)
+                self.assertIn("generate-proposal.php", sortie)
+                self.assertEqual(self.marques(), [])
+
+    def test_a_demo_that_adds_no_records_is_not_marked(self):
+        self.demo_possible()
+        self.sys.generation = {"invoice": (0, "rien\n")}
+        code, sortie = self.lancer(
+            "--instance", "erp", "--config", self.config({"demo": "generated"})
         )
+        self.assertEqual(code, 1, sortie)
+        self.assertIn("facture", sortie)
+        self.assertEqual(self.marques(), [])
+
+    def test_a_module_conflicting_with_an_active_one_is_refused(self):
+        self.sys.etat["modules"] = {"MAIN_MODULE_COMPTABILITE": "1"}
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            self.config({"modules": {"extra": ["accounting"]}}),
+        )
+        self.assertEqual(code, 2, sortie)
+        self.assertIn("modAccounting", sortie)
+        self.assertIn("modComptabilite", sortie)
+        self.assertEqual(self.sys.ecritures(), [])
+
+    def test_two_planned_modules_in_conflict_are_refused(self):
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            self.config(
+                {"modules": {"extra": ["accounting", "comptabilite"]}}
+            ),
+        )
+        self.assertEqual(code, 2, sortie)
+        self.assertIn("modAccounting", sortie)
+        self.assertIn("modComptabilite", sortie)
+        self.assertEqual(self.sys.ecritures(), [])
+
+    def test_a_dependency_conflicting_with_an_active_module_is_refused(self):
+        self.sys.etat["modules"] = {"MAIN_MODULE_COMPTABILITE": "1"}
+        self.sys.descripteurs["modStock"] = {
+            "depends": ["modAccounting"],
+            "conflictwith": [],
+        }
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            self.config({"modules": {"extra": ["stock"]}}),
+        )
+        self.assertEqual(code, 2, sortie)
+        self.assertIn("modComptabilite", sortie)
+        self.assertEqual(self.sys.ecritures(), [])
+        # Déjà active, une dépendance n'est pas réactivée : pas de conflit.
+        self.sys.etat["modules"]["MAIN_MODULE_ACCOUNTING"] = "1"
+        self.sys.etat["modules"]["MAIN_MODULE_COMPTABILITE"] = "0"
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            self.config({"modules": {"extra": ["stock"]}}),
+        )
+        self.assertEqual(code, 0, sortie)
+
+    def test_a_demo_replacing_the_base_skips_country_company_modules(self):
+        ordre = []
+
+        def remplace(name, entry, root, system):
+            ordre.append(("demo", name, entry, root, system))
+            return True
+
+        def enable(*args):
+            ordre.append(("api",))
+            return 0
+
+        factice = setup.Demo(lambda name, entry: None, remplace, True)
+        with mock.patch.dict(
+            setup.DEMOS, {"official": factice}
+        ), mock.patch.object(setup.api, "enable", side_effect=enable):
+            code, sortie = self.lancer(
+                "--instance",
+                "erp",
+                "--config",
+                self.config(
+                    {
+                        "company": {"name": NOM},
+                        "country": "CA",
+                        "modules": {"extra": ["stock"]},
+                        "api": True,
+                        "demo": "official",
+                    }
+                ),
+            )
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(
+            ordre,
+            [
+                ("demo", "erp", self.entree, str(self.racine), self.sys),
+                ("api",),
+            ],
+        )
+        self.assertEqual(self.sys.ecritures(), [])
+        self.assertNotIn("MAIN_INFO_SOCIETE_NOM", sortie)
+        self.assertNotIn("MAIN_MODULE_STOCK", sortie)
 
 
 class TestModulesActifs(Banc):

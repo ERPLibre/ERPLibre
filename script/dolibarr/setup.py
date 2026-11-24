@@ -31,7 +31,8 @@ la province d'un pays qu'on quitte sans en donner une nouvelle : elle
 désignerait une province d'un autre pays. Un module actif n'est jamais
 désactivé (module.py disable s'en charge). Changer le pays d'une instance
 qui a déjà des tiers ou des factures est refusé, sauf --force-country. Un
-module inconnu, une API demandée à un site arrêté ou une démonstration
+module inconnu, un module dont l'activation en désactiverait un autre
+(conflictwith), une API demandée à un site arrêté ou une démonstration
 impossible sont refusés avant toute écriture. Une production exige son nom
 retapé avec --confirm, sauf pour --show et --dry-run qui n'écrivent rien.
 
@@ -111,6 +112,11 @@ Change = collections.namedtuple("Change", "kind name old new")
 
 class Refused(Exception):
     """Le plan refuse la configuration : sortie 2, rien n'est écrit."""
+
+
+class Failed(Exception):
+    """Une lecture préalable a échoué, motif déjà dit : sortie 1, rien
+    n'est écrit."""
 
 
 # Fonctions PHP communes aux étapes. erplibre_input rend le JSON de stdin
@@ -341,18 +347,63 @@ foreach ($classes as $cls) {
 echo "ERPLIBRE_SETUP_OK\n";
 """
 
-# stdin : {"demo": valeur}. La marque se pose à l'entité courante, une fois
-# toutes les données chargées : une démonstration interrompue n'est pas
-# marquée, et la relance la refait en entier, par-dessus ce qu'elle avait
-# déjà créé.
+# Lecture seule. stdin : {"classes": [...], "country": code}. Instancie
+# chaque classe trouvée dans dolGetModulesDirs, comme activateModule, puis
+# ses dépendances, et rend pour chacune « depends » et « conflictwith » ;
+# null pour une classe sans fichier. Les dépendances sont filtrées comme
+# activateModule les filtre : une clé ni numérique ni « always* » ne compte
+# que si elle commence par le code du pays. activateModule désactive chaque
+# module de « conflictwith » : plan le refuse avant toute écriture.
+_PHP_MODINFO = _PHP_FUNCTIONS + r"""
+$in = erplibre_input();
+$country = isset($in["country"]) && is_string($in["country"])
+    ? $in["country"] : "";
+$todo = isset($in["classes"]) && is_array($in["classes"])
+    ? $in["classes"] : array();
+$dirs = dolGetModulesDirs();
+$out = array();
+while ($todo) {
+    $cls = array_shift($todo);
+    if (!is_string($cls) || !preg_match('/^mod\w+$/', $cls)) continue;
+    if (array_key_exists($cls, $out)) continue;
+    $out[$cls] = null;
+    foreach ($dirs as $dir) {
+        if (file_exists($dir.$cls.".class.php")) {
+            include_once $dir.$cls.".class.php";
+            break;
+        }
+    }
+    if (!class_exists($cls)) continue;
+    $m = new $cls($db);
+    $deps = array();
+    $all = isset($m->depends) && is_array($m->depends) ? $m->depends : array();
+    foreach ($all as $key => $v) {
+        if (!is_numeric($key) && !preg_match('/^always/', $key)
+            && $country !== "" && strpos($key, $country) !== 0) continue;
+        foreach ((is_array($v) ? $v : array($v)) as $d) $deps[] = (string) $d;
+    }
+    $cw = isset($m->conflictwith) && is_array($m->conflictwith)
+        ? $m->conflictwith : array();
+    $out[$cls] = array(
+        "depends" => $deps,
+        "conflictwith" => array_values(array_map("strval", $cw)),
+    );
+    foreach ($deps as $d) $todo[] = $d;
+}
+echo "ERPLIBRE_SETUP_MODINFO ", json_encode((object) $out), "\n";
+"""
+
+# stdin : {"name": constante, "value": valeur}, posée à l'entité courante.
+# Sert à la marque de démonstration, écrite une fois toutes les données
+# chargées : une démonstration interrompue n'est pas marquée, et la relance
+# la refait en entier, par-dessus ce qu'elle avait déjà créé.
 _PHP_DEMO = _PHP_FUNCTIONS + r"""
 $in = erplibre_input();
-if (!isset($in["demo"]) || !is_string($in["demo"])) {
-    erplibre_fail(array("invalid demo"));
+if (!isset($in["name"], $in["value"]) || !is_string($in["name"])
+    || !is_string($in["value"])) {
+    erplibre_fail(array("invalid mark"));
 }
-if (!erplibre_set("ERPLIBRE_SETUP_DEMO", $in["demo"])) {
-    erplibre_fail(array("ERPLIBRE_SETUP_DEMO"));
-}
+if (!erplibre_set($in["name"], $in["value"])) erplibre_fail(array($in["name"]));
 echo "ERPLIBRE_SETUP_OK\n";
 """
 
@@ -456,7 +507,33 @@ def plan(state, cfg, force_country=False, demo_again=False):
     api est éteint, ou si `state` porte « api_key » faux (clé absente de
     private/, que main relève). La démonstration demandée donne un
     changement « demo » si la marque diffère, ou toujours avec
-    `demo_again`."""
+    `demo_again`.
+
+    Une démonstration qui remplace la base (Demo.replaces_base) écarte
+    pays, province, société et modules : la base chargée les écraserait.
+    Quand elle tourne, l'API se refait par-dessus la nouvelle base."""
+    demo = cfg.get("demo") or "none"
+    old_demo = state.get("demo") or ""
+    demo_runs = demo != "none" and (demo != old_demo or demo_again)
+    replaces = demo in DEMOS and DEMOS[demo].replaces_base
+    changes = []
+    if not replaces:
+        changes = _base_changes(state, cfg, force_country)
+    active = set(state.get("modules") or ())
+    if cfg.get("api"):
+        if replaces and demo_runs:
+            changes.append(Change("api", "api", "replaced", "on"))
+        elif "api" not in active:
+            changes.append(Change("api", "api", "off", "on"))
+        elif not state.get("api_key", True):
+            changes.append(Change("api", "api", "no key", "on"))
+    if demo_runs:
+        changes.append(Change("demo", DEMO_CONST, old_demo, demo))
+    return changes
+
+
+def _base_changes(state, cfg, force_country):
+    """Pays, province, société, devise, langue, TVA et modules de plan."""
     consts = state.get("consts") or {}
     changes = []
     old_country = state.get("country") or ""
@@ -517,15 +594,6 @@ def plan(state, cfg, force_country=False, demo_again=False):
             changes.append(
                 Change("module", MODULE_PREFIX + name.upper(), "", "1")
             )
-    if cfg.get("api"):
-        if "api" not in active:
-            changes.append(Change("api", "api", "off", "on"))
-        elif not state.get("api_key", True):
-            changes.append(Change("api", "api", "no key", "on"))
-    demo = cfg.get("demo") or "none"
-    old_demo = state.get("demo") or ""
-    if demo != "none" and (demo != old_demo or demo_again):
-        changes.append(Change("demo", DEMO_CONST, old_demo, demo))
     return changes
 
 
@@ -579,10 +647,25 @@ def _initdata(entry):
     return os.path.join(entry.get("code_root") or "", "dev", "initdata")
 
 
-def apply_demo_generated(entry, system, counts=DEMO_COUNTS):
+# Ce que les scripts de dev/initdata impriment quand ils échouent tout en
+# sortant à 0 : l'utilisateur « admin » absent (exit nu), une erreur de
+# création, un enregistrement refusé.
+_DEMO_FAILURE = re.compile(r'A user with login "admin"|^Error:| KO\b', re.M)
+# Genre de script -> table dont read_state compte les lignes.
+_DEMO_TABLES = {"thirdparty": "societe", "invoice": "facture"}
+
+
+def apply_demo_generated(name, entry, root, system, counts=DEMO_COUNTS):
     """Chaque generate-<genre>.php de `counts`, dans l'ordre, lancé depuis
-    dev/initdata ; puis la marque ERPLIBRE_SETUP_DEMO = generated. S'arrête
-    au premier script qui échoue, sans poser la marque ; vrai si fait."""
+    dev/initdata ; puis la marque ERPLIBRE_SETUP_DEMO = generated.
+
+    Un script échoue sur un code non nul ou sur _DEMO_FAILURE dans sa
+    sortie. Les tiers et les factures, comptés avant et après, doivent
+    avoir augmenté. Au premier échec, rien de plus ne tourne et la marque
+    n'est pas posée ; vrai si fait."""
+    before = read_state(entry, system)
+    if before is None:
+        return False
     folder = shlex.quote(_initdata(entry))
     for kind, count in counts.items():
         script = "generate-%s.php" % kind
@@ -590,12 +673,29 @@ def apply_demo_generated(entry, system, counts=DEMO_COUNTS):
         rc, out = system.run(
             ["sh", "-c", "cd %s && exec php %s %d" % (folder, script, count)]
         )
-        if rc:
+        if rc or _DEMO_FAILURE.search(out):
             print(t("Demo script failed: %s") % script)
             print(out.strip()[-1000:])
             return False
+    after = read_state(entry, system)
+    if after is None:
+        return False
+    for kind, table in _DEMO_TABLES.items():
+        old = (before.get("counts") or {}).get(table, 0)
+        new = (after.get("counts") or {}).get(table, 0)
+        if counts.get(kind) and new <= old:
+            print(
+                t(
+                    "The demo scripts added no records to %s (still %d):"
+                    " the demo is not marked as done."
+                )
+                % (table, new)
+            )
+            return False
     return _write(
-        debug.Target(entry, system), _PHP_DEMO, {"demo": "generated"}
+        debug.Target(entry, system),
+        _PHP_DEMO,
+        {"name": DEMO_CONST, "value": "generated"},
     )
 
 
@@ -614,16 +714,19 @@ def _generated_refusal(name, entry):
         )
     login = entry.get("admin_login", "admin")
     if login != "admin":
-        reason = t(
-            "Generated demo data needs the login « admin »; %s uses %s."
-        )
+        reason = t('Generated demo data needs the login "admin"; %s uses %s.')
         return reason % (name, login)
     return None
 
 
-# Démonstration -> (refus(nom, fiche) : motif ou None, vérifié avant toute
-# écriture ; action(fiche, système) : vrai si faite).
-DEMOS = {"generated": (_generated_refusal, apply_demo_generated)}
+# Une démonstration : refusal(nom, fiche) rend un motif ou None, vérifié
+# avant toute écriture ; action(nom, fiche, racine, système) rend vrai si
+# faite ; replaces_base dit qu'elle remplace la base, ce qui écarte du plan
+# pays, société et modules, et fait passer l'API après elle.
+Demo = collections.namedtuple("Demo", "refusal action replaces_base")
+DEMOS = {
+    "generated": Demo(_generated_refusal, apply_demo_generated, False),
+}
 
 
 def _site_answers(entry, system):
@@ -633,17 +736,82 @@ def _site_answers(entry, system):
     return 0 < code < 500
 
 
-def prepare(name, entry, system, changes):
+def read_module_info(entry, system, classes, country):
+    """{classe: {"depends": [...], "conflictwith": [...]} ou None} des
+    classes et de leurs dépendances (voir _PHP_MODINFO), ou None après
+    avoir dit pourquoi."""
+    rc, out = debug.Target(entry, system).php_admin(
+        _PHP_MODINFO,
+        json.dumps({"classes": list(classes), "country": country}),
+    )
+    m = re.search(r"^ERPLIBRE_SETUP_MODINFO (\{.*\})$", out, re.M)
+    if rc == 0 and m:
+        try:
+            info = json.loads(m.group(1))
+            if isinstance(info, dict):
+                return info
+        except ValueError:
+            pass
+    _refused(out)
+    return None
+
+
+def conflicts(info, planned, active):
+    """[(classe, classe désactivée)] que l'activation de `planned` (classes)
+    provoquerait. Une classe activée l'est avec ses dépendances, sauf celles
+    déjà actives, qu'activateModule ne réinitialise pas ; chacune désactive
+    sa liste « conflictwith » si ce module est actif ou activé ici.
+    `active` : noms de modules actifs, en minuscules."""
+    info = {k.lower(): v for k, v in info.items() if isinstance(v, dict)}
+    turned_on, queue = [], list(planned)
+    while queue:
+        cls = queue.pop(0)
+        low = cls.lower()
+        if low in (c.lower() for c in turned_on) or low[3:] in active:
+            continue
+        turned_on.append(cls)
+        queue += (info.get(low) or {}).get("depends", [])
+    on = {c.lower() for c in turned_on}
+    found = []
+    for cls in turned_on:
+        for other in (info.get(cls.lower()) or {}).get("conflictwith", []):
+            low = other.lower()
+            if low != cls.lower() and (low[3:] in active or low in on):
+                found.append((cls, other))
+    return found
+
+
+def prepare(name, entry, system, changes, state, cfg):
     """Ce que les étapes exigent hors de la base, vérifié avant toute
-    écriture : la classe de chaque module à activer, un site qui répond
-    pour l'API, une démonstration possible sur cette instance. Rend
-    {module: classe} ; lève Refused, ou module.Unreachable si l'inventaire
-    des modules ne se lit pas."""
+    écriture : la classe de chaque module à activer, qu'aucun n'en
+    désactive un autre, un site qui répond pour l'API, une démonstration
+    possible sur cette instance. Rend {module: classe} ; lève Refused,
+    module.Unreachable si l'inventaire des modules ne se lit pas, Failed si
+    les descripteurs ne se lisent pas."""
     names = [module_name(c) for c in changes if c.kind == "module"]
     classes = module.find_classes(entry, system, names) if names else {}
     unknown = [n for n in names if classes[n] is None]
     if unknown:
         raise Refused(t("No module %s on %s.") % (", ".join(unknown), name))
+    if names:
+        planned = [classes[n] for n in names]
+        country = cfg.get("country") or state.get("country") or ""
+        info = read_module_info(entry, system, planned, country)
+        if info is None:
+            raise Failed()
+        active = set(state.get("modules") or ())
+        found = conflicts(info, planned, active)
+        if found:
+            raise Refused(
+                "\n".join(
+                    t(
+                        "%s would deactivate %s: Dolibarr does not run them"
+                        " together; nothing was changed."
+                    )
+                    % pair
+                    for pair in found
+                )
+            )
     if any(c.kind == "api" for c in changes) and not _site_answers(
         entry, system
     ):
@@ -655,7 +823,7 @@ def prepare(name, entry, system, changes):
             continue
         if change.new not in DEMOS:
             raise Refused(t("Demo %s is not available.") % change.new)
-        reason = DEMOS[change.new][0](name, entry)
+        reason = DEMOS[change.new].refusal(name, entry)
         if reason:
             raise Refused(reason)
     return classes
@@ -665,7 +833,8 @@ def steps(name, entry, root, system, cfg, changes, classes):
     """[(étape, action)] du plan, dans l'ordre d'application : pays et
     province, société, modules, API, démonstration. Les modules suivent le
     pays : activateModule filtre leurs dépendances par le pays de $mysoc.
-    Chaque action rend vrai si elle a réussi."""
+    Une démonstration qui remplace la base passe avant l'API, qui se refait
+    dans la base chargée. Chaque action rend vrai si elle a réussi."""
     target = debug.Target(entry, system)
     kinds = {c.kind for c in changes}
     drop = any(c.kind == "state" and c.new == "" for c in changes)
@@ -684,12 +853,16 @@ def steps(name, entry, root, system, cfg, changes, classes):
     mods = [classes[module_name(c)] for c in changes if c.kind == "module"]
     if mods:
         out.append(("modules", lambda: apply_modules(target, mods)))
+    later = []
     if "api" in kinds:
-        out.append(("api", lambda: apply_api(name, entry, root, system) == 0))
-    demo = [DEMOS[c.new][1] for c in changes if c.kind == "demo"]
+        later.append(
+            ("api", lambda: apply_api(name, entry, root, system) == 0)
+        )
+    demo = [DEMOS[c.new] for c in changes if c.kind == "demo"]
     if demo:
-        out.append(("demo", lambda: demo[0](entry, system)))
-    return out
+        step = ("demo", lambda: demo[0].action(name, entry, root, system))
+        later.insert(0 if demo[0].replaces_base else len(later), step)
+    return out + later
 
 
 def apply(plan_steps):
@@ -768,13 +941,24 @@ def configure(name, entry, root, system, cfg, args):
     state["api_key"] = bool(api._read_key(api._key_path(root, name)))
     try:
         changes = plan(state, cfg, args.force_country, args.demo_again)
-        classes = prepare(name, entry, system, changes)
+        classes = prepare(name, entry, system, changes, state, cfg)
     except Refused as e:
         print(e)
         return 2
     except module.Unreachable:
         print(module._unreachable(name))
         return 1
+    except Failed:
+        return 1
+    demo = DEMOS.get(cfg.get("demo"))
+    if demo and demo.replaces_base:
+        print(
+            t(
+                "Demo %s replaces the database: the company, country and"
+                " modules of the configuration are not applied."
+            )
+            % cfg["demo"]
+        )
     if not changes:
         print(t("Nothing to change."))
         return 0

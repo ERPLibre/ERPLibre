@@ -27516,9 +27516,9 @@ TRANSLATIONS = {
         "fr": "Les données de démonstration générées exigent %s, que seul le checkout de développement contient.",
         "en": "Generated demo data needs %s, which only the development checkout has.",
     },
-    "Generated demo data needs the login « admin »; %s uses %s.": {
+    'Generated demo data needs the login "admin"; %s uses %s.': {
         "fr": "Les données de démonstration générées exigent le login « admin » ; %s utilise %s.",
-        "en": "Generated demo data needs the login « admin »; %s uses %s.",
+        "en": 'Generated demo data needs the login "admin"; %s uses %s.',
     },
     "Demo script failed: %s": {
         "fr": "Échec du script de démonstration : %s",
@@ -27527,6 +27527,18 @@ TRANSLATIONS = {
     "Step %s failed; a rerun of setup.py resumes from the state of the instance.": {
         "fr": "Échec de l'étape %s ; relancer setup.py reprend depuis l'état de l'instance.",
         "en": "Step %s failed; a rerun of setup.py resumes from the state of the instance.",
+    },
+    "%s would deactivate %s: Dolibarr does not run them together; nothing was changed.": {
+        "fr": "%s désactiverait %s : Dolibarr ne les fait pas tourner ensemble ; rien n'a été changé.",
+        "en": "%s would deactivate %s: Dolibarr does not run them together; nothing was changed.",
+    },
+    "The demo scripts added no records to %s (still %d): the demo is not marked as done.": {
+        "fr": "Les scripts de démonstration n'ont rien ajouté à %s (toujours %d) : la démonstration n'est pas marquée comme faite.",
+        "en": "The demo scripts added no records to %s (still %d): the demo is not marked as done.",
+    },
+    "Demo %s replaces the database: the company, country and modules of the configuration are not applied.": {
+        "fr": "La démonstration %s remplace la base : la société, le pays et les modules de la configuration ne s'appliquent pas.",
+        "en": "Demo %s replaces the database: the company, country and modules of the configuration are not applied.",
     },
 }
 
