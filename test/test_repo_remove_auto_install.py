@@ -213,7 +213,7 @@ class TestLeMenu(Depots):
     def test_the_checked_repositories_are_handled_together(self):
         for choix in ("1,2", "1 2", "1-2", "all", "tout", "*"):
             with self.subTest(choix=choix):
-                traiter, port = self.lancer([choix])
+                traiter, port = self.lancer([choix, "n"])
                 traiter.assert_called_once_with(
                     [
                         "/racine/odoo18.0/addons/OCA_a",
@@ -226,7 +226,7 @@ class TestLeMenu(Depots):
         self.assertTrue(choix[0]["multi"])
 
     def test_a_repository_is_checked_by_its_path(self):
-        traiter, _p = self.lancer(["odoo18.0/addons/OCA_b"])
+        traiter, _p = self.lancer(["odoo18.0/addons/OCA_b", "n"])
         traiter.assert_called_once_with(
             ["/racine/odoo18.0/addons/OCA_b"], commit=False, push=False
         )
@@ -250,10 +250,19 @@ class TestLeMenu(Depots):
                 )
                 self.assertEqual(port.answers, ["de trop"])
 
+    def test_a_ctrl_d_at_commit_or_push_rewrites_nothing(self):
+        # Le port à court de réponses lève EOFError : à la question du
+        # commit, puis à celle du push une fois le commit accepté.
+        for reponses in (["1"], ["1", "o"]):
+            with self.subTest(reponses=reponses):
+                traiter, port = self.lancer(reponses)
+                traiter.assert_not_called()
+                self.assertEqual(port.answers, [])
+
     def test_a_wrong_number_is_named_and_asked_again(self):
         for faute in ("9", "1,9", "OCA_a", "01"):
             with self.subTest(faute=faute):
-                traiter, port = self.lancer([faute, "1"])
+                traiter, port = self.lancer([faute, "1", "n"])
                 traiter.assert_called_once_with(
                     ["/racine/odoo18.0/addons/OCA_a"], commit=False, push=False
                 )

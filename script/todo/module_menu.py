@@ -135,7 +135,8 @@ class ModuleMenuMixin:
         multiple de `ui.choose` : numéro, plage, « tout » ou chemin exact.
         Rend le nombre de dépôts traités, ou None si rien n'a été lancé :
         [0], une réponse vide et Ctrl+D reviennent avant toute réécriture
-        et toute question de commit."""
+        et toute question de commit ; Ctrl+D à la question du commit ou à
+        celle du push revient aussi avant toute réécriture."""
         version = repo_upgrade.version_active(RACINE)
         if not version:
             print(f"❌ {t('No Odoo version found')}")
@@ -157,10 +158,15 @@ class ModuleMenuMixin:
                 " branch)?"
             ),
             default=False,
+            back=True,
         )
         push = commit and ui.confirm(
-            t("Push each commit to its tracked branch?"), default=False
+            t("Push each commit to its tracked branch?"),
+            default=False,
+            back=True,
         )
+        if commit is None or push is None:
+            return None
         print(f"  {len(choisis)} {t('repositories, in parallel…')}")
         resultats = repo_remove_auto_install.traiter(
             [os.path.join(RACINE, c) for c in choisis],

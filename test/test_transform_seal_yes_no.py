@@ -12,7 +12,8 @@ n'écrit, ne lance ni ne retire rien ; o, oui, y et yes agissent.
 
 Les questions du formulaire d'anonymisation, après la première, prennent
 `back` : Ctrl+D y abandonne tout le formulaire, comme « 0 » à ses
-questions texte.
+questions texte. Les questions du commit et du push des manifestes le
+prennent aussi : Ctrl+D y revient avant toute réécriture.
 
 Rien ne part : `execute`, `traiter`, `retirer_du_registre` et
 `analyser` sont des doubles qui notent, et les copies à effacer vivent
@@ -416,9 +417,9 @@ class TestAnalyseModule(_Base):
         )
         push = (t("Push each commit to its tracked branch?"), "n")
         for answers, wanted, questions in (
-            *[(["1", *r], (False, False), [commit] * len(r)) for r in REFUS],
+            (["1", ""], (False, False), [commit]),
+            (["1", "n"], (False, False), [commit]),
             (["1", "o", ""], (True, False), [commit, push]),
-            (["1", "oui", EOFError()], (True, False), [commit, push]),
             (["1", "y", "non"], (True, False), [commit, push]),
             (["1", "YES", "o"], (True, True), [commit, push]),
         ):
@@ -430,6 +431,33 @@ class TestAnalyseModule(_Base):
                 )
                 self.assertEqual(self.port.answers, [])
                 self.assertEqual(self.asked(), questions)
+
+    def test_a_ctrl_d_at_commit_or_push_rewrites_nothing(self):
+        # `traiter` réécrit les manifestes même sans commit : Ctrl+D, à
+        # l'une ou l'autre question, revient avant lui.
+        commit = (
+            t(
+                "Commit the changed manifests in each repository (current"
+                " branch)?"
+            ),
+            "n",
+        )
+        push = (t("Push each commit to its tracked branch?"), "n")
+        for answers, questions in (
+            (["1", EOFError()], [commit]),
+            (["1", "peut-être", EOFError()], [commit, commit]),
+            (["1", "oui", EOFError()], [commit, push]),
+            (["1", "o", "peut-être", EOFError()], [commit, push, push]),
+        ):
+            with self.subTest(answers=answers):
+                traiter = self.auto_install(answers)
+                traiter.assert_not_called()
+                self.assertEqual(self.port.answers, [])
+                self.assertEqual(self.asked(), questions)
+                confirms = [
+                    e for e in self.port.events if e.get("kind") == "confirm"
+                ]
+                self.assertTrue(all(e.get("back") for e in confirms))
 
     def test_the_repositories_outside_the_manifest_are_included_by_default(
         self,
