@@ -1596,179 +1596,16 @@ class TodoUpgrade:
         self._upgrade_bounds(run)
 
         # ⚠️ ℹ 💬 ❗ 🔷 ✨ 🟦 🔹 🔵 ⟳ ⧖ ⚙ ✔ ✅ ❌ ⏵ ⏸ ⏹ ◆ ◇ … ➤ ⚑ ★ ☆ ☰ ⬍ ⍟ ⊗ ⌘ ⏻ ⍰
-        self._begin_step("0 - Inspect zip")
-        print(f"✅ -> {t('Search the Odoo version')}")
-        print(f"✅ -> {t('Find the right environment, read the .zip file')}")
-
-        is_state_4_reach_open_upgrade = self.dct_progression.get(
-            "state_4_reach_open_upgrade"
-        )
-
-        if not is_state_4_reach_open_upgrade and not self.dct_progression.get(
-            "state_0_install_odoo"
-        ):
-            lst_diff_version = sorted(
-                list(
-                    set([f"odoo{a}.0" for a in run.range_version]).difference(
-                        set(run.lst_version_installed)
-                    )
-                )
-            )
-            for odoo_version_to_install in lst_diff_version:
-                iter_range_version = odoo_version_to_install.replace(
-                    "odoo", ""
-                ).replace(".0", "")
-                if not self.confirm(
-                    "💬 "
-                    + t("Would you like to install '%s'?")
-                    % odoo_version_to_install,
-                    default=False,
-                ):
-                    return
-                self.todo_upgrade_execute(
-                    f"make install_odoo_{iter_range_version}"
-                )
-
-                if not os.path.isfile(FILENAME_ODOO_VERSION):
-                    print(
-                        f"⚠️ {t('You need an installed system before')}"
-                        f" {t('continuing, check your Odoo installation.')}"
-                    )
-                    return
-
-        self.dct_progression["state_0_install_odoo"] = True
-        self.write_config()
-        # not self.dct_progression.get("state_0_switch_odoo")
-        if not is_state_4_reach_open_upgrade:
-            self.switch_odoo(run.odoo_actual_version)
-        # self.dct_progression["state_0_switch_odoo"] = True
-        # self.write_config()
-
-        print(f"✅ -> {t('Install the environment if missing')}")
-
-        if not self.dct_progression.get("state_0_search_missing_module"):
-            self.switch_odoo(run.odoo_actual_version)
-            dct_bd_modules = run.json_manifest_file_1.get("modules")
-            lst_module_to_check = [a for a in dct_bd_modules.keys()]
-            (
-                lst_module_missing,
-                lst_module_duplicate,
-                lst_module_exist,
-                lst_module_error,
-            ) = self.check_addons_exist(lst_module_to_check, get_all_info=True)
-            if not lst_module_missing:
-                lst_module_missing = []
-            dct_module_exist = {}
-            if not lst_module_exist:
-                lst_module_exist = []
-            else:
-                for item_lst_module_exist in lst_module_exist:
-                    dct_module_exist[item_lst_module_exist[0]] = (
-                        item_lst_module_exist[1].replace(os.getcwd(), ".")
-                    )
-            if not lst_module_duplicate:
-                lst_module_duplicate = []
-
-            lst_module_missing = sorted(list(set(lst_module_missing)))
-            self.dct_progression["len_lst_module_missing"] = len(
-                lst_module_missing
-            )
-            self.dct_progression["lst_module_missing"] = lst_module_missing
-            self.dct_progression["len_dct_module_exist"] = len(
-                lst_module_exist
-            )
-            self.dct_progression["dct_module_exist"] = dct_module_exist
-            self.dct_progression["len_lst_module_duplicate"] = len(
-                lst_module_duplicate
-            )
-
-            self.dct_progression["lst_module_duplicate"] = lst_module_duplicate
-            self.write_config()
-            if lst_module_missing or lst_module_duplicate:
-                print(t("Cannot set up the environment to begin."))
-                if lst_module_missing:
-                    print(f"{t('Missing module')} :")
-                    print(lst_module_missing)
-                if lst_module_duplicate:
-                    print(f"{t('Duplicate module')} :")
-                    print(lst_module_duplicate)
-                if not self.confirm(
-                    "💬 "
-                    + t(
-                        "Missing or duplicate module detected at init,"
-                        " do you want to continue?"
-                    ),
-                    default=False,
-                ):
-                    return
-
-            self.dct_progression["state_0_search_missing_module"] = True
-            self.write_config()
-        else:
-            # TODO fill from config
-            lst_module_missing = []
-
-        print(f"✅ -> {t('Search missing modules')}")
-
-        print(
-            f"❌ -> {t('Install the missing modules, search for them or')}"
-            f" {t('ask to uninstall them (can break data)')}"
-        )
+        if not self._upgrade_step0(run):
+            return
 
         self._begin_step("1 - Import database from zip")
 
-        database_name = self.dct_progression.get("config_database_name")
-        if not database_name:
-            database_name = (
-                self.ask(
-                    f"💬 {t('Which database name do you want to work with?')}"
-                    f" {t('Default')} ({run.default_database_name}) : "
-                ).strip()
-                or run.default_database_name
-            )
-            self.dct_progression["config_database_name"] = database_name
-            self.write_config()
+        self._step1_database_name(run)
+        self._step1_neutralize_gate(run)
+        if not self._step1_restore(run):
+            return
 
-        do_neutralize = False
-        if not self.dct_progression.get("state_1_neutralize_database"):
-            print(f"[1] {t('Ignore the database neutralization')}")
-            wait_continue = (
-                self.ask_gate(
-                    "💬 "
-                    + t("Neutralize database, press to continue")
-                    + f" {t('(b = go back a step, t = show the migration state)')} : "
-                )
-                .strip()
-                .lower()
-            )
-            if wait_continue != "1":
-                do_neutralize = True
-                database_name += "_neutralize"
-                self.dct_progression["config_database_name"] = database_name
-                self.write_config()
-
-        print(f"★ {t('Working with database')} '{database_name}'")
-
-        if not self.dct_progression.get("state_1_restore_database"):
-            file_name = os.path.basename(self.file_path)
-            image_db_file_path = os.path.join("image_db", file_name)
-            if not shutil._samefile(self.file_path, image_db_file_path):
-                if not self.copy_to_image_db(image_db_file_path):
-                    return
-
-            neutralize_arg = ""
-            if run.start_version >= 16 and do_neutralize:
-                neutralize_arg = " --neutralize"
-
-            status, cmd_executed = self.todo_upgrade_execute(
-                f"./script/database/db_restore.py --database {database_name} --image {file_name} --ignore_cache{neutralize_arg}",
-                single_source_odoo=True,
-            )
-            if not status:
-                self.dct_progression["state_1_restore_database"] = True
-                self.write_config()
-
-        print(f"✅ -> {t('Restore the database')}")
         already_update_state_1 = False
 
         if not self.dct_progression.get("state_1_update_all"):
@@ -1786,7 +1623,7 @@ class TodoUpgrade:
             )
             if wait_continue == "1":
                 status, cmd_executed = self.todo_upgrade_execute(
-                    f"./script/addons/update_addons_all.sh {database_name}",
+                    f"./script/addons/update_addons_all.sh {run.database_name}",
                     single_source_odoo=True,
                 )
 
@@ -1807,9 +1644,9 @@ class TodoUpgrade:
             )
 
         print(f"✅ -> {t('Neutralize the database')}")
-        if do_neutralize:
+        if run.do_neutralize:
             status, cmd_executed = self.todo_upgrade_execute(
-                f"./script/addons/update_prod_to_dev.sh {database_name}",
+                f"./script/addons/update_prod_to_dev.sh {run.database_name}",
                 single_source_odoo=True,
             )
 
@@ -1833,7 +1670,7 @@ class TodoUpgrade:
             self.write_config()
 
         if not self.dct_progression.get("state_1_theme_uninstalled"):
-            self.prompt_uninstall_theme(database_name)
+            self.prompt_uninstall_theme(run.database_name)
             self.dct_progression["state_1_theme_uninstalled"] = True
             self.write_config()
 
@@ -1844,10 +1681,10 @@ class TodoUpgrade:
             "config_state_1_install_module"
         )
 
-        if not is_state_4_reach_open_upgrade:
+        if not run.is_state_4_reach_open_upgrade:
             lst_module_to_uninstall, lst_uninstall_reason = (
                 self.read_uninstall_module_list(
-                    run.start_version, database_name
+                    run.start_version, run.database_name
                 )
             )
             if lst_uninstall_reason:
@@ -1861,7 +1698,9 @@ class TodoUpgrade:
 
             if lst_module_to_uninstall:
                 self.uninstall_from_database(
-                    lst_module_to_uninstall, database_name, run.start_version
+                    lst_module_to_uninstall,
+                    run.database_name,
+                    run.start_version,
                 )
                 self.dct_progression["state_1_uninstall_module"] = True
                 self.write_config()
@@ -1875,7 +1714,7 @@ class TodoUpgrade:
         print(f"✅ -> {t('Uninstall modules')}")
 
         print(f"✅ -> {t('Install modules')}")
-        if not is_state_4_reach_open_upgrade:
+        if not run.is_state_4_reach_open_upgrade:
             lst_module_to_install = []
             if config_state_1_install_module:
                 lst_module_to_install = (
@@ -1883,7 +1722,7 @@ class TodoUpgrade:
                 )
             if lst_module_to_install:
                 self.install_from_database(
-                    lst_module_to_install, database_name, run.start_version
+                    lst_module_to_install, run.database_name, run.start_version
                 )
                 self.dct_progression["state_1_install_module"] = True
                 self.write_config()
@@ -1896,7 +1735,7 @@ class TodoUpgrade:
 
         if self.needs_update_all(self.dct_progression, already_update_state_1):
             status, cmd_executed = self.todo_upgrade_execute(
-                f"./script/addons/update_addons_all.sh {database_name}",
+                f"./script/addons/update_addons_all.sh {run.database_name}",
                 single_source_odoo=True,
             )
             if not status:
@@ -1917,7 +1756,7 @@ class TodoUpgrade:
         # bien. 1 veut dire « des copies casseront », pas « l'outil a raté ».
         status = self.run_captured(
             f"{PYTHON_BIN} ./script/odoo/migration/check_cow_views.py"
-            f" -d {database_name} -t odoo{run.start_version + 1}.0"
+            f" -d {run.database_name} -t odoo{run.start_version + 1}.0"
         )
         # Un avertissement qui annonce un problème et invite à arbitrer
         # appelle une question : dire « la question viendra au palier » ne
@@ -1928,7 +1767,9 @@ class TodoUpgrade:
         # Chercher une phrase anglaise dans la sortie rendrait cette invite
         # muette dès que l'outil parle français.
         if status == 1:
-            self.prompt_cow_prediction(database_name, run.start_version + 1)
+            self.prompt_cow_prediction(
+                run.database_name, run.start_version + 1
+            )
 
         # Même prédiction, autre matière : un SCSS personnalisé est lui aussi
         # une copie figée, et un palier renomme aussi des variables. Celle-ci
@@ -1943,7 +1784,7 @@ class TodoUpgrade:
         # n'attend de réponse, tout est bon à garder.
         self.run_captured(
             f"{PYTHON_BIN} ./script/odoo/migration/check_stale_scss.py"
-            f" -d {database_name} -t odoo{run.start_version + 1}.0 --report-only"
+            f" -d {run.database_name} -t odoo{run.start_version + 1}.0 --report-only"
         )
 
         # La mesure de DÉPART. Sans elle, une page qui rendait déjà 500 avant
@@ -1952,8 +1793,8 @@ class TodoUpgrade:
         # Le nettoyage AVANT la mesure : interroger les pages sur une base
         # encombrée fait chercher des pannes dans des restes, et le nettoyage
         # en répare une partie de lui-même.
-        self.prompt_database_cleanup(database_name)
-        self.prompt_smoke_public_url(database_name, baseline=True)
+        self.prompt_database_cleanup(run.database_name)
+        self.prompt_smoke_public_url(run.database_name, baseline=True)
 
         self._begin_step("3 - Clean up database before data migration")
 
@@ -1976,7 +1817,7 @@ class TodoUpgrade:
             a for a in range(run.start_version + 1, run.end_version + 1)
         ]
         lst_database_name_upgrade = [
-            f"{database_name}_upgrade_{str(a)}" for a in lst_next_version
+            f"{run.database_name}_upgrade_{str(a)}" for a in lst_next_version
         ]
         # Setup lst_switch_odoo
         lst_clone_odoo = self.dct_progression.get(
@@ -2037,7 +1878,7 @@ class TodoUpgrade:
             self.add_comment_progression(msg)
 
             if not database_name_upgrade:
-                last_database_name = database_name
+                last_database_name = run.database_name
             else:
                 last_database_name = database_name_upgrade
             database_name_upgrade = lst_database_name_upgrade[index]
@@ -2066,7 +1907,7 @@ class TodoUpgrade:
 
                 print(
                     f"⧖ -> {t('Cloning to Odoo')}{next_version},"
-                    f" {t('from')} '{database_name}'"
+                    f" {t('from')} '{run.database_name}'"
                     f" {t('to')} '{database_name_upgrade}'."
                 )
                 # Delete if exist database
@@ -2119,7 +1960,7 @@ class TodoUpgrade:
                 # right before the 13 -> 14 data migration. Without this the
                 # per-bump files would exist in name only and never be read.
                 lst_module_to_uninstall = self.uninstall_list_for(
-                    next_version, database_name, lst_module_to_uninstall
+                    next_version, run.database_name, lst_module_to_uninstall
                 )
 
                 if lst_module_to_uninstall:
@@ -2397,7 +2238,7 @@ class TodoUpgrade:
                         self.uninstall_from_database(
                             self.uninstall_list_for(
                                 next_version,
-                                database_name,
+                                run.database_name,
                                 lst_module_to_delete,
                             ),
                             database_name_upgrade,
@@ -3179,6 +3020,225 @@ class TodoUpgrade:
         run.start_version = start_version
         run.end_version = end_version
         run.range_version = range_version
+
+    def _upgrade_step0(self, run):
+        """Étape 0, l'environnement. Installe, chacun sur un oui
+        (`make install_odoo_<version>`), les environnements Odoo des
+        paliers (`run.range_version`) absents de
+        `run.lst_version_installed`, écrit `state_0_install_odoo`, puis
+        bascule le checkout sur `run.odoo_actual_version` ; y cherche
+        ensuite les modules de la sauvegarde (`run.json_manifest_file_1`,
+        `check_addons_exist`), écrit dans `dct_progression` les manquants,
+        les présents et les doublons avec leurs comptes, puis
+        `state_0_search_missing_module`. L'installation est sautée quand
+        `dct_progression` porte `state_0_install_odoo`, la recherche quand
+        il porte `state_0_search_missing_module` ; l'installation et la
+        bascule le sont aussi quand l'étape 4 a été atteinte
+        (`state_4_reach_open_upgrade`), ce que `run` garde dans
+        `is_state_4_reach_open_upgrade`. Rend False quand une installation
+        est refusée ou ne laisse pas de version active
+        (`FILENAME_ODOO_VERSION`), ou quand la suite est refusée malgré
+        des modules manquants ou en double : la migration s'arrête ici ;
+        True sinon."""
+        self._begin_step("0 - Inspect zip")
+        print(f"✅ -> {t('Search the Odoo version')}")
+        print(f"✅ -> {t('Find the right environment, read the .zip file')}")
+
+        is_state_4_reach_open_upgrade = self.dct_progression.get(
+            "state_4_reach_open_upgrade"
+        )
+
+        if not is_state_4_reach_open_upgrade and not self.dct_progression.get(
+            "state_0_install_odoo"
+        ):
+            lst_diff_version = sorted(
+                list(
+                    set([f"odoo{a}.0" for a in run.range_version]).difference(
+                        set(run.lst_version_installed)
+                    )
+                )
+            )
+            for odoo_version_to_install in lst_diff_version:
+                iter_range_version = odoo_version_to_install.replace(
+                    "odoo", ""
+                ).replace(".0", "")
+                if not self.confirm(
+                    "💬 "
+                    + t("Would you like to install '%s'?")
+                    % odoo_version_to_install,
+                    default=False,
+                ):
+                    return False
+                self.todo_upgrade_execute(
+                    f"make install_odoo_{iter_range_version}"
+                )
+
+                if not os.path.isfile(FILENAME_ODOO_VERSION):
+                    print(
+                        f"⚠️ {t('You need an installed system before')}"
+                        f" {t('continuing, check your Odoo installation.')}"
+                    )
+                    return False
+
+        self.dct_progression["state_0_install_odoo"] = True
+        self.write_config()
+        # not self.dct_progression.get("state_0_switch_odoo")
+        if not is_state_4_reach_open_upgrade:
+            self.switch_odoo(run.odoo_actual_version)
+        # self.dct_progression["state_0_switch_odoo"] = True
+        # self.write_config()
+
+        print(f"✅ -> {t('Install the environment if missing')}")
+
+        if not self.dct_progression.get("state_0_search_missing_module"):
+            self.switch_odoo(run.odoo_actual_version)
+            dct_bd_modules = run.json_manifest_file_1.get("modules")
+            lst_module_to_check = [a for a in dct_bd_modules.keys()]
+            (
+                lst_module_missing,
+                lst_module_duplicate,
+                lst_module_exist,
+                lst_module_error,
+            ) = self.check_addons_exist(lst_module_to_check, get_all_info=True)
+            if not lst_module_missing:
+                lst_module_missing = []
+            dct_module_exist = {}
+            if not lst_module_exist:
+                lst_module_exist = []
+            else:
+                for item_lst_module_exist in lst_module_exist:
+                    dct_module_exist[item_lst_module_exist[0]] = (
+                        item_lst_module_exist[1].replace(os.getcwd(), ".")
+                    )
+            if not lst_module_duplicate:
+                lst_module_duplicate = []
+
+            lst_module_missing = sorted(list(set(lst_module_missing)))
+            self.dct_progression["len_lst_module_missing"] = len(
+                lst_module_missing
+            )
+            self.dct_progression["lst_module_missing"] = lst_module_missing
+            self.dct_progression["len_dct_module_exist"] = len(
+                lst_module_exist
+            )
+            self.dct_progression["dct_module_exist"] = dct_module_exist
+            self.dct_progression["len_lst_module_duplicate"] = len(
+                lst_module_duplicate
+            )
+
+            self.dct_progression["lst_module_duplicate"] = lst_module_duplicate
+            self.write_config()
+            if lst_module_missing or lst_module_duplicate:
+                print(t("Cannot set up the environment to begin."))
+                if lst_module_missing:
+                    print(f"{t('Missing module')} :")
+                    print(lst_module_missing)
+                if lst_module_duplicate:
+                    print(f"{t('Duplicate module')} :")
+                    print(lst_module_duplicate)
+                if not self.confirm(
+                    "💬 "
+                    + t(
+                        "Missing or duplicate module detected at init,"
+                        " do you want to continue?"
+                    ),
+                    default=False,
+                ):
+                    return False
+
+            self.dct_progression["state_0_search_missing_module"] = True
+            self.write_config()
+        else:
+            # TODO fill from config
+            lst_module_missing = []
+
+        print(f"✅ -> {t('Search missing modules')}")
+
+        print(
+            f"❌ -> {t('Install the missing modules, search for them or')}"
+            f" {t('ask to uninstall them (can break data)')}"
+        )
+        run.is_state_4_reach_open_upgrade = is_state_4_reach_open_upgrade
+        return True
+
+    def _step1_database_name(self, run):
+        """Le nom de la base de travail : `config_database_name` de
+        `dct_progression` quand il y est, sinon tapé, ou
+        `run.default_database_name` sur une réponse vide, puis écrit dans
+        `config_database_name`. Pose `run.database_name`."""
+        database_name = self.dct_progression.get("config_database_name")
+        if not database_name:
+            database_name = (
+                self.ask(
+                    f"💬 {t('Which database name do you want to work with?')}"
+                    f" {t('Default')} ({run.default_database_name}) : "
+                ).strip()
+                or run.default_database_name
+            )
+            self.dct_progression["config_database_name"] = database_name
+            self.write_config()
+        run.database_name = database_name
+
+    def _step1_neutralize_gate(self, run):
+        """La porte de la neutralisation (`ask_gate`), posée tant que
+        `dct_progression` ne porte pas `state_1_neutralize_database` :
+        « 1 » l'ignore ; toute autre réponse la demande, ajoute
+        « _neutralize » à `run.database_name` et l'écrit dans
+        `config_database_name`. Pose `run.do_neutralize`, vrai quand la
+        neutralisation est demandée."""
+        do_neutralize = False
+        if not self.dct_progression.get("state_1_neutralize_database"):
+            print(f"[1] {t('Ignore the database neutralization')}")
+            wait_continue = (
+                self.ask_gate(
+                    "💬 "
+                    + t("Neutralize database, press to continue")
+                    + f" {t('(b = go back a step, t = show the migration state)')} : "
+                )
+                .strip()
+                .lower()
+            )
+            if wait_continue != "1":
+                do_neutralize = True
+                run.database_name += "_neutralize"
+                self.dct_progression["config_database_name"] = (
+                    run.database_name
+                )
+                self.write_config()
+        run.do_neutralize = do_neutralize
+
+    def _step1_restore(self, run):
+        """La restauration de la sauvegarde sous `run.database_name`
+        (`db_restore.py`), neutralisée par l'outil à partir de 16.0 quand
+        `run.do_neutralize` est vrai, sauf quand `dct_progression` porte
+        `state_1_restore_database`, que seule une restauration réussie
+        écrit. La sauvegarde est d'abord copiée dans `image_db/` quand
+        elle n'y est pas (`copy_to_image_db`). Rend False quand cette
+        copie arrête la migration avant toute restauration : la migration
+        s'arrête ici ; True sinon, restauration en échec comprise."""
+        print(f"★ {t('Working with database')} '{run.database_name}'")
+
+        if not self.dct_progression.get("state_1_restore_database"):
+            file_name = os.path.basename(self.file_path)
+            image_db_file_path = os.path.join("image_db", file_name)
+            if not shutil._samefile(self.file_path, image_db_file_path):
+                if not self.copy_to_image_db(image_db_file_path):
+                    return False
+
+            neutralize_arg = ""
+            if run.start_version >= 16 and run.do_neutralize:
+                neutralize_arg = " --neutralize"
+
+            status, cmd_executed = self.todo_upgrade_execute(
+                f"./script/database/db_restore.py --database {run.database_name} --image {file_name} --ignore_cache{neutralize_arg}",
+                single_source_odoo=True,
+            )
+            if not status:
+                self.dct_progression["state_1_restore_database"] = True
+                self.write_config()
+
+        print(f"✅ -> {t('Restore the database')}")
+        return True
 
     def _begin_step(self, label):
         """Ouvre l'étape `label` du déroulé : son en-tête à l'écran

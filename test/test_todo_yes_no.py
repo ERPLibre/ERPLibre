@@ -1087,6 +1087,17 @@ CONFIRM_DEFAULTS = {
     ): [False],
     (
         "script/todo/todo_upgrade.py",
+        "TodoUpgrade._upgrade_step0",
+        "Missing or duplicate module detected at init, do you want to"
+        " continue?",
+    ): [False],
+    (
+        "script/todo/todo_upgrade.py",
+        "TodoUpgrade._upgrade_step0",
+        "Would you like to install '%s'?",
+    ): [False],
+    (
+        "script/todo/todo_upgrade.py",
         "TodoUpgrade.confirm_rewind",
         "Confirm?",
     ): [False],
@@ -1103,23 +1114,12 @@ CONFIRM_DEFAULTS = {
     (
         "script/todo/todo_upgrade.py",
         "TodoUpgrade.execute_odoo_upgrade",
-        "Missing or duplicate module detected at init, do you want to"
-        " continue?",
-    ): [False],
-    (
-        "script/todo/todo_upgrade.py",
-        "TodoUpgrade.execute_odoo_upgrade",
         "Open the server with Selenium to test this upgrade?",
     ): [False],
     (
         "script/todo/todo_upgrade.py",
         "TodoUpgrade.execute_odoo_upgrade",
         "Test the migration?",
-    ): [False],
-    (
-        "script/todo/todo_upgrade.py",
-        "TodoUpgrade.execute_odoo_upgrade",
-        "Would you like to install '%s'?",
     ): [False],
     (
         "script/todo/todo_upgrade.py",
