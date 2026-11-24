@@ -84,7 +84,6 @@ with open(sys.argv[2], "w") as out:
 # crochets, et un écran converti en sort.
 EXCEPTIONS = {
     ("script/todo/qemu_network.py", "_qemu_network_recreate"),
-    ("script/todo/todo_upgrade.py", "execute_odoo_upgrade"),
 }
 ASKS = {"input", "click.prompt", "click.confirm", "self.ask", "auto_ask.ask"}
 NUMBERINGS = {
@@ -227,7 +226,9 @@ def _skeleton(node) -> str:
 def screens() -> dict:
     """(fichier, fonction) -> numérotations de chaque écran de script/todo :
     une fonction qui pose une question et dont les chaînes portent des
-    lignes numérotées, ou qui appelle fill_help_info (des crochets)."""
+    lignes numérotées, ou qui appelle fill_help_info (des crochets). Le
+    libellé passé à `self._begin_step` n'en est pas une : c'est la marque
+    d'une étape dans le journal de migration, pas une ligne d'écran."""
     found = {}
     for path in sorted((REPO / "script" / "todo").rglob("*.py")):
         rel = path.relative_to(REPO).as_posix()
@@ -237,13 +238,18 @@ def screens() -> dict:
                 function, (ast.FunctionDef, ast.AsyncFunctionDef)
             ):
                 continue
-            asks, numberings = False, set()
+            asks, numberings, markers = False, set(), set()
+            # Un appel vient avant ses arguments dans `_own_nodes`.
             for node in _own_nodes(function):
                 if isinstance(node, ast.Call):
                     name = _dotted(node.func)
                     asks = asks or name in ASKS
                     if name.endswith("fill_help_info"):
                         numberings.add("bracket")
+                    if name == "self._begin_step":
+                        markers.update(map(id, node.args))
+                if id(node) in markers:
+                    continue
                 for line in _skeleton(node).splitlines():
                     numberings.update(
                         kind

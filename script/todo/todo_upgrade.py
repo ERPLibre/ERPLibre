@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import types
 import zipfile
 from uuid import uuid4
 
@@ -1583,184 +1584,19 @@ class TodoUpgrade:
         self.lst_command_executed = []
         self.dct_module_per_version = {}
         self.dct_module_per_dct_version_path = {}
-        default_database_name = "test"
-
-        # L'écran de statistiques ne fait rien : on y revient autant de fois
-        # qu'on veut, et on repose ensuite le choix d'interface.
-        while True:
-            interface = self.ask_ui()
-            if interface is None:
-                return
-            if interface != "stats":
-                break
-            self.show_stats()
-        use_tui = interface == "tui"
-
-        if os.path.exists(UPGRADE_DATABASE_CONFIG_LOG):
-            old_dct_progression = self.read_progression()
-            if old_dct_progression:
-                resumed = self.prompt_resume(old_dct_progression, use_tui)
-                if resumed is None:
-                    return
-                self.dct_progression, changed = resumed
-                if changed:
-                    self.write_config()
-            elif use_tui:
-                print(f"ℹ️  {t('No migration in progress to resume.')}")
-        elif use_tui:
-            print(f"ℹ️  {t('No migration in progress to resume.')}")
-
-        if "migration_file" in self.dct_progression:
-            self.file_path = self.dct_progression["migration_file"]
-        else:
-            print("")
-            print(t("Select the zip file of your database backup."))
-
-            self.file_path = self.ask(
-                f"💬 {t('Give the path of the file, or empty to use a file')}"
-                f" {t('browser, or type')} 'remote'"
-                f" {t('to download from production')} : "
-            )
-            if not self.file_path.strip():
-                self.file_path = None
-            if not self.file_path:
-                initial_dir = os.path.join(os.getcwd(), "image_db")
-                file_browser = todo_file_browser.FileBrowser(
-                    initial_dir, self.on_file_selected
-                )
-                file_browser.run_main_frame()
-            elif self.file_path == "remote":
-                status, self.file_path, default_database_name = (
-                    self.todo.db_manager.download_database_backup_cli()
-                )
-                if status:
-                    _logger.error(
-                        t(
-                            "Cannot retrieve the database from remote, please"
-                            " retry the migration."
-                        )
-                    )
-                    return
-
-            self.dct_progression["migration_file"] = self.file_path
-            self.write_config()
-
-        # Le téléchargement distant a déjà nommé la base — le serveur sait
-        # mieux que le nom du fichier. Sinon, c'est le fichier qui parle.
-        if default_database_name == "test" and self.file_path:
-            default_database_name = database_name_from_file(
-                self.file_path, default_database_name
-            )
-
-        print(f"✅ {t('Open file')} {self.file_path}")
-        with zipfile.ZipFile(self.file_path, "r") as zip_ref:
-            manifest_file_1 = zip_ref.open("manifest.json")
-        json_manifest_file_1 = json.load(manifest_file_1)
-        odoo_actual_version = json_manifest_file_1.get("version")
-        print(f"✅ {t('Detected Odoo CE version')} '{odoo_actual_version}'.")
-
-        # print("What is your actual Odoo version?")
-        lst_version, lst_version_installed, odoo_installed_version = (
-            get_odoo_version()
-        )
-
-        lst_odoo_version = [
-            {"prompt_description": a.get("odoo_version")}
-            for a in lst_version
-            if float(a.get("odoo_version")) > float(odoo_actual_version)
-        ]
-        help_info = self.todo.fill_help_info(lst_odoo_version)
-
-        if "target_odoo_version" in self.dct_progression:
-            odoo_target_version = self.dct_progression["target_odoo_version"]
-        else:
-            # Le défaut est le NUMÉRO de la version la plus haute, calculé
-            # sur la liste réellement affichée : « 6 » n'est pas une
-            # constante, c'est le rang de 18.0 tant qu'elle est la plus
-            # haute. Une version de plus dans le catalogue le déplace, et
-            # l'écrire en dur ferait choisir 18.0 quand l'écran propose 19.0.
-            #
-            # La plus haute se COMPARE, elle ne se lit pas au bout de la
-            # liste : l'ordre d'affichage n'est pas une garantie, et « 9.0 »
-            # se trie après « 18.0 » en chaînes.
-            default_index = None
-            default_version = None
-            if lst_odoo_version:
-                default_index = (
-                    max(
-                        range(len(lst_odoo_version)),
-                        key=lambda i: float(
-                            lst_odoo_version[i].get("prompt_description")
-                        ),
-                    )
-                    + 1
-                )
-                default_version = lst_odoo_version[default_index - 1].get(
-                    "prompt_description"
-                )
-            print(
-                f"💬 {t('Which version do you want to upgrade to?')}"
-                + (
-                    f" ({t('Enter =')} {default_version})"
-                    if default_version
-                    else ""
-                )
-            )
-            odoo_target_version = None
-            cmd_no_found = True
-            while cmd_no_found:
-                # `self.ask` et non click.prompt : c'est lui qui porte le
-                # mode auto, et click ne sait pas rendre la main après un
-                # délai — l'auto se serait arrêté à la première question.
-                # La marque « [6] » est donc posée à la main.
-                marque = f" [{default_index}]" if default_index else ""
-                status = self.ask(
-                    f"{help_info}{marque}: ",
-                    default=str(default_index) if default_index else "",
-                )
-                if not str(status).strip() and default_index:
-                    status = str(default_index)
-                try:
-                    int_cmd = int(status)
-                    if 0 < int_cmd <= len(lst_odoo_version):
-                        cmd_no_found = False
-                        odoo_target_version = lst_odoo_version[
-                            int_cmd - 1
-                        ].get("prompt_description")
-                except ValueError:
-                    pass
-                if cmd_no_found:
-                    print(t("Command not found") + " 🤖!")
-
-            self.dct_progression["target_odoo_version"] = odoo_target_version
-            self.write_config()
-
-        # Search nb diff to use range
-        start_version = int(float(odoo_actual_version))
-        end_version = int(float(odoo_target_version))
-        range_version = range(start_version, end_version)
-        lst_module = sorted(
-            list(set(json_manifest_file_1.get("modules").keys()))
-        )
-        self.dct_module_per_version[start_version] = lst_module
-        self.dct_progression["dct_module_per_version"] = (
-            self.dct_module_per_version
-        )
-        self.dct_progression["lst_module_per_version_origin"] = lst_module
-        # TODO need support minor version, example 18.2, the .2 (no need for OCE OCB)
-
-        print(f"✨ {t('Documentation for this version')} :")
-        # TODO Generate it locally and show it if asked
-
-        for next_version in range_version:
-            print(
-                f"https://oca.github.io/OpenUpgrade/coverage_analysis/modules{next_version * 10}-{(next_version + 1) * 10}.html"
-            )
+        run = types.SimpleNamespace()
+        use_tui = self._upgrade_interface()
+        if use_tui is None:
+            return
+        if not self._upgrade_resume(use_tui):
+            return
+        if not self._upgrade_backup_file(run):
+            return
+        self._upgrade_target(run)
+        self._upgrade_bounds(run)
 
         # ⚠️ ℹ 💬 ❗ 🔷 ✨ 🟦 🔹 🔵 ⟳ ⧖ ⚙ ✔ ✅ ❌ ⏵ ⏸ ⏹ ◆ ◇ … ➤ ⚑ ★ ☆ ☰ ⬍ ⍟ ⊗ ⌘ ⏻ ⍰
-        msg = "0 - Inspect zip"
-        self.print_step(msg)
-        self.add_comment_progression(msg)
+        self._begin_step("0 - Inspect zip")
         print(f"✅ -> {t('Search the Odoo version')}")
         print(f"✅ -> {t('Find the right environment, read the .zip file')}")
 
@@ -1773,8 +1609,8 @@ class TodoUpgrade:
         ):
             lst_diff_version = sorted(
                 list(
-                    set([f"odoo{a}.0" for a in range_version]).difference(
-                        set(lst_version_installed)
+                    set([f"odoo{a}.0" for a in run.range_version]).difference(
+                        set(run.lst_version_installed)
                     )
                 )
             )
@@ -1804,15 +1640,15 @@ class TodoUpgrade:
         self.write_config()
         # not self.dct_progression.get("state_0_switch_odoo")
         if not is_state_4_reach_open_upgrade:
-            self.switch_odoo(odoo_actual_version)
+            self.switch_odoo(run.odoo_actual_version)
         # self.dct_progression["state_0_switch_odoo"] = True
         # self.write_config()
 
         print(f"✅ -> {t('Install the environment if missing')}")
 
         if not self.dct_progression.get("state_0_search_missing_module"):
-            self.switch_odoo(odoo_actual_version)
-            dct_bd_modules = json_manifest_file_1.get("modules")
+            self.switch_odoo(run.odoo_actual_version)
+            dct_bd_modules = run.json_manifest_file_1.get("modules")
             lst_module_to_check = [a for a in dct_bd_modules.keys()]
             (
                 lst_module_missing,
@@ -1879,18 +1715,16 @@ class TodoUpgrade:
             f" {t('ask to uninstall them (can break data)')}"
         )
 
-        msg = "1 - Import database from zip"
-        self.print_step(msg)
-        self.add_comment_progression(msg)
+        self._begin_step("1 - Import database from zip")
 
         database_name = self.dct_progression.get("config_database_name")
         if not database_name:
             database_name = (
                 self.ask(
                     f"💬 {t('Which database name do you want to work with?')}"
-                    f" {t('Default')} ({default_database_name}) : "
+                    f" {t('Default')} ({run.default_database_name}) : "
                 ).strip()
-                or default_database_name
+                or run.default_database_name
             )
             self.dct_progression["config_database_name"] = database_name
             self.write_config()
@@ -1923,7 +1757,7 @@ class TodoUpgrade:
                     return
 
             neutralize_arg = ""
-            if start_version >= 16 and do_neutralize:
+            if run.start_version >= 16 and do_neutralize:
                 neutralize_arg = " --neutralize"
 
             status, cmd_executed = self.todo_upgrade_execute(
@@ -2012,7 +1846,9 @@ class TodoUpgrade:
 
         if not is_state_4_reach_open_upgrade:
             lst_module_to_uninstall, lst_uninstall_reason = (
-                self.read_uninstall_module_list(start_version, database_name)
+                self.read_uninstall_module_list(
+                    run.start_version, database_name
+                )
             )
             if lst_uninstall_reason:
                 print(f"✨ {t('Modules to uninstall before the migration')} :")
@@ -2025,7 +1861,7 @@ class TodoUpgrade:
 
             if lst_module_to_uninstall:
                 self.uninstall_from_database(
-                    lst_module_to_uninstall, database_name, start_version
+                    lst_module_to_uninstall, database_name, run.start_version
                 )
                 self.dct_progression["state_1_uninstall_module"] = True
                 self.write_config()
@@ -2047,7 +1883,7 @@ class TodoUpgrade:
                 )
             if lst_module_to_install:
                 self.install_from_database(
-                    lst_module_to_install, database_name, start_version
+                    lst_module_to_install, database_name, run.start_version
                 )
                 self.dct_progression["state_1_install_module"] = True
                 self.write_config()
@@ -2056,9 +1892,7 @@ class TodoUpgrade:
         )
         self.write_config()
 
-        msg = "2 - Succeed update all addons"
-        self.print_step(msg)
-        self.add_comment_progression(msg)
+        self._begin_step("2 - Succeed update all addons")
 
         if self.needs_update_all(self.dct_progression, already_update_state_1):
             status, cmd_executed = self.todo_upgrade_execute(
@@ -2083,7 +1917,7 @@ class TodoUpgrade:
         # bien. 1 veut dire « des copies casseront », pas « l'outil a raté ».
         status = self.run_captured(
             f"{PYTHON_BIN} ./script/odoo/migration/check_cow_views.py"
-            f" -d {database_name} -t odoo{start_version + 1}.0"
+            f" -d {database_name} -t odoo{run.start_version + 1}.0"
         )
         # Un avertissement qui annonce un problème et invite à arbitrer
         # appelle une question : dire « la question viendra au palier » ne
@@ -2094,7 +1928,7 @@ class TodoUpgrade:
         # Chercher une phrase anglaise dans la sortie rendrait cette invite
         # muette dès que l'outil parle français.
         if status == 1:
-            self.prompt_cow_prediction(database_name, start_version + 1)
+            self.prompt_cow_prediction(database_name, run.start_version + 1)
 
         # Même prédiction, autre matière : un SCSS personnalisé est lui aussi
         # une copie figée, et un palier renomme aussi des variables. Celle-ci
@@ -2109,7 +1943,7 @@ class TodoUpgrade:
         # n'attend de réponse, tout est bon à garder.
         self.run_captured(
             f"{PYTHON_BIN} ./script/odoo/migration/check_stale_scss.py"
-            f" -d {database_name} -t odoo{start_version + 1}.0 --report-only"
+            f" -d {database_name} -t odoo{run.start_version + 1}.0 --report-only"
         )
 
         # La mesure de DÉPART. Sans elle, une page qui rendait déjà 500 avant
@@ -2121,9 +1955,7 @@ class TodoUpgrade:
         self.prompt_database_cleanup(database_name)
         self.prompt_smoke_public_url(database_name, baseline=True)
 
-        msg = "3 - Clean up database before data migration"
-        self.print_step(msg)
-        self.add_comment_progression(msg)
+        self._begin_step("3 - Clean up database before data migration")
 
         # Le nettoyage est fait à l'étape 2, par l'outil, et il pose lui-même
         # le module s'il manque. Redemander ici « avez-vous fini de nettoyer
@@ -2136,14 +1968,12 @@ class TodoUpgrade:
 
         self.install_OCA_odoo_module_migrator()
 
-        msg = "4 - Upgrade version with OpenUpgrade"
-        self.print_step(msg)
-        self.add_comment_progression(msg)
+        self._begin_step("4 - Upgrade version with OpenUpgrade")
 
         self.dct_progression["state_4_reach_open_upgrade"] = True
         self.write_config()
         lst_next_version = [
-            a for a in range(start_version + 1, end_version + 1)
+            a for a in range(run.start_version + 1, run.end_version + 1)
         ]
         lst_database_name_upgrade = [
             f"{database_name}_upgrade_{str(a)}" for a in lst_next_version
@@ -3105,9 +2935,7 @@ class TodoUpgrade:
         # waiting_input = self.ask("💬 Press any keyboard key to continue...")
         print("")
 
-        msg = "5 - Cleaning up database after upgrade"
-        self.print_step(msg)
-        self.add_comment_progression(msg)
+        self._begin_step("5 - Cleaning up database after upgrade")
 
         print(
             f"✨ {t('Re-update i18n, purge the data and the tables')}"
@@ -3115,9 +2943,7 @@ class TodoUpgrade:
         )
         self.prompt_purge_dead_attachments(database_name_upgrade)
         # waiting_input = self.ask("💬print Press any keyboard key to continue...")
-        msg = "6 - Migration finished"
-        self.print_step(msg)
-        self.add_comment_progression(msg)
+        self._begin_step("6 - Migration finished")
 
         cmd_backup_template = (
             f"./odoo_bin.sh db dump {database_name_upgrade} --image"
@@ -3136,6 +2962,231 @@ class TodoUpgrade:
 
         if self.confirm(f"💬 {t('Test the migration?')}", default=False):
             self.todo.prompt_execute_selenium_and_run_db(database_name_upgrade)
+
+    def _upgrade_interface(self):
+        """Le choix d'interface de la migration (`ask_ui`), l'écran de
+        statistiques rouvert autant de fois qu'on le choisit. Rend
+        `use_tui`, vrai pour l'interface Textual, ou None quand le choix
+        est annulé : la migration s'arrête ici."""
+        # L'écran de statistiques ne fait rien : on y revient autant de fois
+        # qu'on veut, et on repose ensuite le choix d'interface.
+        while True:
+            interface = self.ask_ui()
+            if interface is None:
+                return None
+            if interface != "stats":
+                return interface == "tui"
+            self.show_stats()
+
+    def _upgrade_resume(self, use_tui):
+        """La reprise d'une migration en cours, quand le fichier de
+        progression en porte une : `prompt_resume` rend la progression qui
+        remplace `dct_progression`, réécrite quand la reprise l'a changée.
+        Rend False quand la reprise est abandonnée : la migration s'arrête
+        ici ; True sinon."""
+        if os.path.exists(UPGRADE_DATABASE_CONFIG_LOG):
+            old_dct_progression = self.read_progression()
+            if old_dct_progression:
+                resumed = self.prompt_resume(old_dct_progression, use_tui)
+                if resumed is None:
+                    return False
+                self.dct_progression, changed = resumed
+                if changed:
+                    self.write_config()
+            elif use_tui:
+                print(f"ℹ️  {t('No migration in progress to resume.')}")
+        elif use_tui:
+            print(f"ℹ️  {t('No migration in progress to resume.')}")
+        return True
+
+    def _upgrade_backup_file(self, run):
+        """La sauvegarde à migrer : `migration_file` de `dct_progression`
+        quand il y est, sinon un chemin tapé, le navigateur de fichiers ou
+        un téléchargement de la production, écrit ensuite dans
+        `migration_file`. Pose `self.file_path`, et sur `run` le nom de
+        base proposé (`default_database_name`), le manifeste du zip
+        (`json_manifest_file_1`) et sa version d'Odoo
+        (`odoo_actual_version`). Rend False quand le téléchargement
+        échoue : la migration s'arrête ici ; True sinon."""
+        default_database_name = "test"
+        if "migration_file" in self.dct_progression:
+            self.file_path = self.dct_progression["migration_file"]
+        else:
+            print("")
+            print(t("Select the zip file of your database backup."))
+
+            self.file_path = self.ask(
+                f"💬 {t('Give the path of the file, or empty to use a file')}"
+                f" {t('browser, or type')} 'remote'"
+                f" {t('to download from production')} : "
+            )
+            if not self.file_path.strip():
+                self.file_path = None
+            if not self.file_path:
+                initial_dir = os.path.join(os.getcwd(), "image_db")
+                file_browser = todo_file_browser.FileBrowser(
+                    initial_dir, self.on_file_selected
+                )
+                file_browser.run_main_frame()
+            elif self.file_path == "remote":
+                status, self.file_path, default_database_name = (
+                    self.todo.db_manager.download_database_backup_cli()
+                )
+                if status:
+                    _logger.error(
+                        t(
+                            "Cannot retrieve the database from remote, please"
+                            " retry the migration."
+                        )
+                    )
+                    return False
+
+            self.dct_progression["migration_file"] = self.file_path
+            self.write_config()
+
+        # Le téléchargement distant a déjà nommé la base — le serveur sait
+        # mieux que le nom du fichier. Sinon, c'est le fichier qui parle.
+        if default_database_name == "test" and self.file_path:
+            default_database_name = database_name_from_file(
+                self.file_path, default_database_name
+            )
+
+        print(f"✅ {t('Open file')} {self.file_path}")
+        with zipfile.ZipFile(self.file_path, "r") as zip_ref:
+            manifest_file_1 = zip_ref.open("manifest.json")
+        json_manifest_file_1 = json.load(manifest_file_1)
+        odoo_actual_version = json_manifest_file_1.get("version")
+        print(f"✅ {t('Detected Odoo CE version')} '{odoo_actual_version}'.")
+        run.default_database_name = default_database_name
+        run.json_manifest_file_1 = json_manifest_file_1
+        run.odoo_actual_version = odoo_actual_version
+        return True
+
+    def _upgrade_target(self, run):
+        """La version d'Odoo visée : `target_odoo_version` de
+        `dct_progression` quand il y est, sinon choisie parmi les versions
+        du catalogue plus hautes que `run.odoo_actual_version`, puis
+        écrite dans `target_odoo_version`. Pose sur `run`
+        `odoo_target_version` et `lst_version_installed`, les
+        environnements Odoo déjà installés."""
+        # print("What is your actual Odoo version?")
+        lst_version, lst_version_installed, odoo_installed_version = (
+            get_odoo_version()
+        )
+
+        lst_odoo_version = [
+            {"prompt_description": a.get("odoo_version")}
+            for a in lst_version
+            if float(a.get("odoo_version")) > float(run.odoo_actual_version)
+        ]
+        help_info = self.todo.fill_help_info(lst_odoo_version)
+
+        if "target_odoo_version" in self.dct_progression:
+            odoo_target_version = self.dct_progression["target_odoo_version"]
+        else:
+            # Le défaut est le NUMÉRO de la version la plus haute, calculé
+            # sur la liste réellement affichée : « 6 » n'est pas une
+            # constante, c'est le rang de 18.0 tant qu'elle est la plus
+            # haute. Une version de plus dans le catalogue le déplace, et
+            # l'écrire en dur ferait choisir 18.0 quand l'écran propose 19.0.
+            #
+            # La plus haute se COMPARE, elle ne se lit pas au bout de la
+            # liste : l'ordre d'affichage n'est pas une garantie, et « 9.0 »
+            # se trie après « 18.0 » en chaînes.
+            default_index = None
+            default_version = None
+            if lst_odoo_version:
+                default_index = (
+                    max(
+                        range(len(lst_odoo_version)),
+                        key=lambda i: float(
+                            lst_odoo_version[i].get("prompt_description")
+                        ),
+                    )
+                    + 1
+                )
+                default_version = lst_odoo_version[default_index - 1].get(
+                    "prompt_description"
+                )
+            print(
+                f"💬 {t('Which version do you want to upgrade to?')}"
+                + (
+                    f" ({t('Enter =')} {default_version})"
+                    if default_version
+                    else ""
+                )
+            )
+            odoo_target_version = None
+            cmd_no_found = True
+            while cmd_no_found:
+                # `self.ask` et non click.prompt : c'est lui qui porte le
+                # mode auto, et click ne sait pas rendre la main après un
+                # délai — l'auto se serait arrêté à la première question.
+                # La marque « [6] » est donc posée à la main.
+                marque = f" [{default_index}]" if default_index else ""
+                status = self.ask(
+                    f"{help_info}{marque}: ",
+                    default=str(default_index) if default_index else "",
+                )
+                if not str(status).strip() and default_index:
+                    status = str(default_index)
+                try:
+                    int_cmd = int(status)
+                    if 0 < int_cmd <= len(lst_odoo_version):
+                        cmd_no_found = False
+                        odoo_target_version = lst_odoo_version[
+                            int_cmd - 1
+                        ].get("prompt_description")
+                except ValueError:
+                    pass
+                if cmd_no_found:
+                    print(t("Command not found") + " 🤖!")
+
+            self.dct_progression["target_odoo_version"] = odoo_target_version
+            self.write_config()
+        run.odoo_target_version = odoo_target_version
+        run.lst_version_installed = lst_version_installed
+
+    def _upgrade_bounds(self, run):
+        """Les paliers, de `run.odoo_actual_version` à
+        `run.odoo_target_version` : pose sur `run` `start_version`,
+        `end_version` et `range_version`, la version de départ de chaque
+        palier. Range les modules de la sauvegarde dans
+        `dct_progression` (`dct_module_per_version`,
+        `lst_module_per_version_origin`) sans l'écrire sur disque, et
+        affiche la documentation d'OpenUpgrade de chaque palier."""
+        # Search nb diff to use range
+        start_version = int(float(run.odoo_actual_version))
+        end_version = int(float(run.odoo_target_version))
+        range_version = range(start_version, end_version)
+        lst_module = sorted(
+            list(set(run.json_manifest_file_1.get("modules").keys()))
+        )
+        self.dct_module_per_version[start_version] = lst_module
+        self.dct_progression["dct_module_per_version"] = (
+            self.dct_module_per_version
+        )
+        self.dct_progression["lst_module_per_version_origin"] = lst_module
+        # TODO need support minor version, example 18.2, the .2 (no need for OCE OCB)
+
+        print(f"✨ {t('Documentation for this version')} :")
+        # TODO Generate it locally and show it if asked
+
+        for next_version in range_version:
+            print(
+                f"https://oca.github.io/OpenUpgrade/coverage_analysis/modules{next_version * 10}-{(next_version + 1) * 10}.html"
+            )
+        run.start_version = start_version
+        run.end_version = end_version
+        run.range_version = range_version
+
+    def _begin_step(self, label):
+        """Ouvre l'étape `label` du déroulé : son en-tête à l'écran
+        (`print_step`), puis sa marque dans le journal
+        (`add_comment_progression`), que `journal_by_step` et la reprise
+        relisent. `label` est le texte anglais du journal, à l'octet."""
+        self.print_step(label)
+        self.add_comment_progression(label)
 
     def _prompt_on_error(self, database_name, defaut, repare):
         """Le menu proposé quand une commande échoue. Rend (choix, réparé).

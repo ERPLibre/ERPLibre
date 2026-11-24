@@ -6045,13 +6045,13 @@ class TestMenuLabels(unittest.TestCase):
     `Menu`.
 
     Une méthode est exemptée, qui s'affiche sous le fil du menu qui
-    l'ouvre : une ACTION qui pose une question — une montée de version
-    d'Odoo — et non un écran où l'on navigue. Lui donner un segment
-    mettrait une miette sur une invite passagère.
+    l'ouvre : une ACTION qui pose une question — la version visée d'une
+    montée de version d'Odoo — et non un écran où l'on navigue. Lui
+    donner un segment mettrait une miette sur une invite passagère.
     """
 
     ECRANS_EXEMPTES = {
-        "execute_odoo_upgrade",
+        "_upgrade_target",
     }
     # Les menus déclarés sans segment : chacun s'affiche sous le fil du
     # menu qui l'ouvre, sans clé de télémétrie à lui, et l'arbre fait une
