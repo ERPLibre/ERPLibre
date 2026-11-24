@@ -61,6 +61,24 @@ class TestDevFpm(unittest.TestCase):
         )
         self.assertIn("php_admin_value[post_max_size] = 64M", self.lignes)
 
+    def test_timezone_reaches_the_pool(self):
+        lignes = [
+            x.strip()
+            for x in web_config.render_dev_fpm(
+                RUN, "America/Toronto"
+            ).splitlines()
+        ]
+        self.assertIn(
+            "php_admin_value[date.timezone] = America/Toronto", lignes
+        )
+        self.assertNotIn("date.timezone", self.texte)
+
+    def test_a_timezone_cannot_inject_a_line(self):
+        self.assertFalse(
+            web_config.valid_timezone("UTC\nlisten = 0.0.0.0:9000")
+        )
+        self.assertTrue(web_config.valid_timezone("America/Toronto"))
+
 
 class TestDevNginx(unittest.TestCase):
     def setUp(self):

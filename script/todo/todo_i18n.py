@@ -27473,6 +27473,10 @@ TRANSLATIONS = {
         "fr": "Valeur invalide pour « %s ».",
         "en": "Invalid value for « %s ».",
     },
+    "Unknown timezone: %s": {
+        "fr": "Fuseau horaire inconnu : %s",
+        "en": "Unknown timezone: %s",
+    },
 }
 
 

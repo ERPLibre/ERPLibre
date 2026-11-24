@@ -216,6 +216,38 @@ class Banc(unittest.TestCase):
         return install_native.read_secrets(str(f))
 
 
+class TestTimezone(Banc):
+    def test_the_pool_carries_the_timezone(self):
+        code, runner = self.installer("--yes", "--timezone", "Europe/Paris")
+        self.assertEqual(code, 0, "\n".join(runner.sortie))
+        conf = self.xdg / "ERPLibre" / "dolibarr" / "erp" / "run"
+        self.assertIn(
+            "php_admin_value[date.timezone] = Europe/Paris",
+            (conf / "php-fpm.conf").read_text(),
+        )
+
+    def test_a_bad_timezone_is_refused_before_any_command(self):
+        code, runner = self.installer("--yes", "--timezone", "x;y")
+        self.assertEqual(code, 2)
+        self.assertFalse(runner.lances)
+
+    def test_default_timezone_comes_from_the_os(self):
+        ok = mock.Mock(returncode=0, stdout="America/Montreal\n")
+        with mock.patch.object(
+            install_native.subprocess, "run", return_value=ok
+        ):
+            self.assertEqual(
+                install_native.default_timezone(), "America/Montreal"
+            )
+        with (
+            mock.patch.object(
+                install_native.subprocess, "run", side_effect=OSError
+            ),
+            mock.patch("builtins.open", side_effect=OSError),
+        ):
+            self.assertEqual(install_native.default_timezone(), "UTC")
+
+
 class TestParcoursComplet(Banc):
     def test_a_full_development_install_succeeds(self):
         code, runner = self.installer("--yes")

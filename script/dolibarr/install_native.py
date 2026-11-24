@@ -185,6 +185,26 @@ def default_lang():
         return "en_US"
 
 
+def default_timezone():
+    """Fuseau du système (timedatectl, puis /etc/timezone), UTC à défaut."""
+    try:
+        r = subprocess.run(
+            ["timedatectl", "show", "-p", "Timezone", "--value"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        with open("/etc/timezone") as f:
+            return f.read().strip() or "UTC"
+    except OSError:
+        return "UTC"
+
+
 def tail(text, lines=20):
     return "\n".join((text or "").strip().splitlines()[-lines:])
 
@@ -835,7 +855,7 @@ def step_web(ctx, runner):
         os.makedirs(path, mode=0o700, exist_ok=True)
     runner.write(
         os.path.join(ctx.run_dir, "php-fpm.conf"),
-        web_config.render_dev_fpm(ctx.run_dir),
+        web_config.render_dev_fpm(ctx.run_dir, ctx.args.timezone),
         mode=0o600,
     )
     runner.write(
@@ -966,6 +986,7 @@ def build_parser():
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--admin-login", default="admin")
     parser.add_argument("--lang", default=None)
+    parser.add_argument("--timezone", default=None)
     parser.add_argument("--domain")
     parser.add_argument(
         "--tls", choices=("certbot", "local", "none"), default="none"
@@ -999,6 +1020,10 @@ def main(argv=None, facts=None, runner=None):
         return 2
     if args.mode == "prod" and not web_config.valid_domain(args.domain):
         print(t("Production needs a valid domain name (--domain)."))
+        return 2
+    args.timezone = args.timezone or default_timezone()
+    if not web_config.valid_timezone(args.timezone):
+        print(t("Unknown timezone: %s") % args.timezone)
         return 2
     args.lang = args.lang or default_lang()
     try:

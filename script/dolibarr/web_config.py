@@ -19,6 +19,7 @@ try_files : try_files le viderait. Le PHP de /conf/ et /includes/ n'est
 jamais exécuté.
 """
 
+import os
 import re
 
 MIME_TYPES = "/etc/nginx/mime.types"
@@ -32,8 +33,25 @@ def run_dirs(run):
     return [run, f"{run}/sessions"] + [f"{run}/tmp/{d}" for d in _TMP]
 
 
-def render_dev_fpm(run):
+# Un fuseau IANA : il entre tel quel dans une directive du pool, où un
+# saut de ligne ajouterait une directive ; fullmatch pour la même raison.
+_TIMEZONE = re.compile(r"[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)*")
+_ZONEINFO = "/usr/share/zoneinfo"
+
+
+def valid_timezone(tz):
+    """Vrai si `tz` est un fuseau sûr, et connu quand la base zoneinfo existe."""
+    if not _TIMEZONE.fullmatch(tz or ""):
+        return False
+    if os.path.isdir(_ZONEINFO):
+        return os.path.exists(os.path.join(_ZONEINFO, tz))
+    return True
+
+
+def render_dev_fpm(run, timezone=None):
     """php-fpm.conf d'une instance de développement, maître non root.
+
+    PHP ignore le fuseau du système : sans `timezone`, il retombe sur UTC.
 
     Sans directive user : un maître qui ne tourne pas en root ne peut pas
     changer de compte, et le pool tourne sous celui qui le lance.
@@ -53,7 +71,7 @@ php_admin_value[session.save_path] = {run}/sessions
 php_admin_value[upload_max_filesize] = 64M
 php_admin_value[post_max_size] = 64M
 php_admin_value[memory_limit] = 256M
-"""
+""" + (f"php_admin_value[date.timezone] = {timezone}\n" if timezone else "")
 
 
 def render_dev_nginx(run, htdocs, port):
