@@ -19,7 +19,12 @@ garde :
 - les modules actifs suivent le tri de conf.class.php ;
 - devise et langue ne se déduisent du pays que si le pays change ;
 - une devise inconnue de Dolibarr est refusée avant toute écriture ;
-- chaque appel PHP refuse une entrée stdin illisible.
+- chaque appel PHP refuse une entrée stdin illisible ;
+- un module inconnu, une API sur un site arrêté ou une démo sans checkout
+  de développement sont refusés avant toute écriture ;
+- les étapes suivent l'ordre pays, société, modules, API, démo ; un module
+  actif n'est pas réactivé, la démo générée ne se rejoue qu'avec
+  --demo-again.
 """
 
 import contextlib
@@ -29,6 +34,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))
@@ -36,6 +42,17 @@ sys.path.insert(0, str(RACINE))
 from script.dolibarr import setup  # noqa: E402
 
 NOM = "L'Atelier « Ça » inc. ✓"
+# Les descripteurs que l'inventaire simulé trouve dans core/modules.
+CLASSES = (
+    "modSociete",
+    "modProduct",
+    "modPropale",
+    "modCommande",
+    "modFacture",
+    "modBanque",
+    "modStock",
+    "modApi",
+)
 
 
 def etat_vierge():
@@ -54,10 +71,20 @@ class Systeme:
         self.appels = []  # (argv, stdin)
         self.etat = etat_vierge()
         self.devises = {"CAD", "EUR", "USD"}
+        self.classes = list(CLASSES)
+        self.reponse_http = (200, "")
+        self.http_appels = []
 
     def run(self, argv, env=None, stdin_path=None):
         recu = Path(stdin_path).read_text() if stdin_path else None
         self.appels.append((list(argv), recu))
+        if "ERPLIBRE_MODULES" in " ".join(argv):
+            return 0, "core\ncustom\nERPLIBRE_MODULES\n%sERPLIBRE_END\n" % (
+                "".join(
+                    "core/modules/%s.class.php:numero = %d\n" % (c, n)
+                    for n, c in enumerate(self.classes, 1)
+                )
+            )
         if "ERPLIBRE_SETUP_STATE" in " ".join(argv):
             demande = json.loads(recu or "{}").get("currencies", [])
             etat = dict(
@@ -66,11 +93,22 @@ class Systeme:
             return 0, "bruit\nERPLIBRE_SETUP_STATE %s\n" % json.dumps(etat)
         return 0, "ERPLIBRE_SETUP_OK\n"
 
+    def http(self, url, host, headers):
+        self.http_appels.append((url, host))
+        return self.reponse_http
+
     def ecritures(self):
+        """Les appels qui peuvent écrire : ni la relecture ni l'inventaire."""
         return [
             a
             for a in self.appels
             if "ERPLIBRE_SETUP_STATE" not in " ".join(a[0])
+            and "ERPLIBRE_MODULES" not in " ".join(a[0])
+        ]
+
+    def generations(self):
+        return [
+            " ".join(a) for a, _r in self.appels if "generate-" in " ".join(a)
         ]
 
     def engine(self, moteur):
@@ -459,10 +497,263 @@ class TestEntree(unittest.TestCase):
         self.assertIn(
             "if (!is_array($in)) erplibre_fail(", setup._PHP_FUNCTIONS
         )
-        for corps in (setup._PHP_STATE, setup._PHP_COUNTRY, setup._PHP_CONSTS):
+        for corps in (
+            setup._PHP_STATE,
+            setup._PHP_COUNTRY,
+            setup._PHP_CONSTS,
+            setup._PHP_MODULES,
+            setup._PHP_DEMO,
+        ):
             self.assertIn("$in = erplibre_input();", corps)
             # La seule lecture de stdin est celle de l'aide partagée.
             self.assertEqual(corps.count(lecture), 1)
+
+
+class TestModulesApiDemo(Banc):
+    def setUp(self):
+        super().setUp()
+        # Assujetti comme la configuration par défaut : la TVA ne change pas.
+        self.sys.etat["consts"]["FACTURE_TVAOPTION"] = "1"
+
+    def test_unknown_module_refused_before_any_write(self):
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            self.config(
+                {"company": {"name": NOM}, "modules": {"extra": ["zorglub"]}}
+            ),
+        )
+        self.assertEqual(code, 2, sortie)
+        self.assertIn("zorglub", sortie)
+        self.assertEqual(self.sys.ecritures(), [])
+        php = [a for a, _r in self.sys.appels if "php -r" in " ".join(a)]
+        self.assertEqual(len(php), 1)
+        self.assertIn("ERPLIBRE_SETUP_STATE", " ".join(php[0]))
+
+    def test_modules_activated_after_the_country(self):
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            self.config(
+                {
+                    "company": {"name": NOM},
+                    "country": "CA",
+                    "modules": {"extra": ["stock"]},
+                }
+            ),
+        )
+        self.assertEqual(code, 0, sortie)
+        ecritures = self.sys.ecritures()
+        self.assertEqual(len(ecritures), 3)
+        self.assertIn(
+            "activateModulesRequiredByCountry", " ".join(ecritures[0][0])
+        )
+        self.assertIn(
+            "MAIN_INFO_SOCIETE_SETUP_TODO_WARNING", " ".join(ecritures[1][0])
+        )
+        self.assertIn("activateModule($cls)", " ".join(ecritures[2][0]))
+        self.assertEqual(
+            json.loads(ecritures[2][1]), {"classes": ["modStock"]}
+        )
+        self.assertIn('MAIN_MODULE_STOCK: "" → "1"', sortie)
+
+    def test_a_preset_is_resolved_to_its_classes_in_order(self):
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            self.config({"modules": {"preset": "minimal", "extra": ["api"]}}),
+        )
+        self.assertEqual(code, 0, sortie)
+        recu = json.loads(self.sys.ecritures()[-1][1])
+        self.assertEqual(recu, {"classes": ["modSociete", "modApi"]})
+
+    def test_active_module_is_not_reactivated(self):
+        self.sys.etat["modules"] = {"MAIN_MODULE_STOCK": "1"}
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            self.config({"modules": {"extra": ["stock"]}}),
+        )
+        self.assertEqual(code, 0, sortie)
+        self.assertIn(setup.t("Nothing to change."), sortie)
+        self.assertEqual(self.sys.ecritures(), [])
+
+    def test_a_failed_step_is_named(self):
+        def run(argv, env=None, stdin_path=None):
+            reponse = Systeme.run(self.sys, argv, env, stdin_path)
+            if "activateModule($cls)" in " ".join(argv):
+                return 1, 'ERPLIBRE_SETUP_ERR ["modStock: refused"]\n'
+            return reponse
+
+        self.sys.run = run
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            self.config({"modules": {"extra": ["stock"]}}),
+        )
+        self.assertEqual(code, 1, sortie)
+        self.assertIn("modStock: refused", sortie)
+        self.assertIn("modules", sortie)
+
+    def test_api_on_a_stopped_site_is_refused_first(self):
+        self.sys.reponse_http = (0, "")
+        with mock.patch.object(setup.api, "enable") as enable:
+            code, sortie = self.lancer(
+                "--instance",
+                "erp",
+                "--config",
+                self.config({"company": {"name": NOM}, "api": True}),
+            )
+        self.assertEqual(code, 2, sortie)
+        self.assertIn("run.py start", sortie)
+        self.assertEqual(self.sys.ecritures(), [])
+        enable.assert_not_called()
+        self.assertEqual(self.sys.http_appels[0][0], "http://127.0.0.1:8081/")
+
+    def test_api_delegates_to_api_enable(self):
+        moments = []
+
+        def enable(*args):
+            moments.append(len(self.sys.ecritures()))
+            return 0
+
+        with mock.patch.object(
+            setup.api, "enable", side_effect=enable
+        ) as appel:
+            code, sortie = self.lancer(
+                "--instance",
+                "erp",
+                "--config",
+                self.config({"modules": {"extra": ["stock"]}, "api": True}),
+            )
+        self.assertEqual(code, 0, sortie)
+        appel.assert_called_once_with(
+            "erp",
+            self.entree,
+            "erplibre_api",
+            False,
+            str(self.racine),
+            self.sys,
+        )
+        # Après l'activation des modules.
+        self.assertEqual(moments, [1])
+
+    def test_api_already_on_with_its_key_is_left(self):
+        self.sys.etat["modules"] = {"MAIN_MODULE_API": "1"}
+        cle = self.racine / "private" / "dolibarr" / "api" / "erp.key"
+        cle.parent.mkdir(parents=True)
+        cle.write_text("k" * 32 + "\n")
+        with mock.patch.object(setup.api, "enable") as enable:
+            code, sortie = self.lancer(
+                "--instance", "erp", "--config", self.config({"api": True})
+            )
+        self.assertEqual(code, 0, sortie)
+        self.assertIn(setup.t("Nothing to change."), sortie)
+        enable.assert_not_called()
+        cle.unlink()
+        with mock.patch.object(setup.api, "enable", return_value=0) as enable:
+            code, sortie = self.lancer(
+                "--instance", "erp", "--config", self.config({"api": True})
+            )
+        self.assertEqual(code, 0, sortie)
+        enable.assert_called_once()
+
+    def demo_possible(self):
+        self.entree["admin_login"] = "admin"
+        initdata = self.racine / "dolibarr" / "dev" / "initdata"
+        initdata.mkdir(parents=True)
+        return initdata
+
+    def test_generated_demo_runs_the_five_scripts_in_order(self):
+        initdata = self.demo_possible()
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            self.config({"demo": "generated"}),
+        )
+        self.assertEqual(code, 0, sortie)
+        generations = self.sys.generations()
+        attendus = [
+            "generate-thirdparty.php 20",
+            "generate-product.php 20",
+            "generate-proposal.php 10",
+            "generate-order.php 10",
+            "generate-invoice.php 10",
+        ]
+        self.assertEqual(len(generations), 5)
+        for appel, attendu in zip(generations, attendus):
+            self.assertIn(attendu, appel)
+            self.assertIn("cd %s &&" % initdata, appel)
+        marque = self.sys.ecritures()[-1]
+        self.assertIn("ERPLIBRE_SETUP_DEMO", " ".join(marque[0]))
+        self.assertEqual(json.loads(marque[1]), {"demo": "generated"})
+
+    def test_generated_demo_is_not_repeated(self):
+        self.demo_possible()
+        self.sys.etat["demo"] = "generated"
+        cfg = self.config({"demo": "generated"})
+        code, sortie = self.lancer("--instance", "erp", "--config", cfg)
+        self.assertEqual(code, 0, sortie)
+        self.assertIn(setup.t("Nothing to change."), sortie)
+        self.assertEqual(self.sys.generations(), [])
+        code, sortie = self.lancer(
+            "--instance", "erp", "--config", cfg, "--demo-again"
+        )
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(len(self.sys.generations()), 5)
+
+    def test_generated_demo_needs_a_dev_checkout(self):
+        conteneur = {
+            "mode": "dev",
+            "runtime": "container",
+            "engine": "podman",
+            "containers": ["x-db", "x-web", "x-cron"],
+            "url": "http://127.0.0.1:8081",
+            "admin_login": "admin",
+        }
+        cfg = self.config({"company": {"name": NOM}, "demo": "generated"})
+        code, sortie = self.lancer(
+            "--instance", "erp", "--config", cfg, entree=conteneur
+        )
+        self.assertEqual(code, 2, sortie)
+        self.assertEqual(self.sys.ecritures(), [])
+        # En natif, sans dev/initdata, puis sans le login « admin ».
+        code, sortie = self.lancer("--instance", "erp", "--config", cfg)
+        self.assertEqual(code, 2, sortie)
+        self.assertIn("initdata", sortie)
+        self.demo_possible()
+        self.entree["admin_login"] = "patron"
+        code, sortie = self.lancer("--instance", "erp", "--config", cfg)
+        self.assertEqual(code, 2, sortie)
+        self.assertIn("patron", sortie)
+        self.assertEqual(self.sys.ecritures(), [])
+        self.assertEqual(self.sys.generations(), [])
+
+    def test_a_failed_demo_script_stops_before_the_mark(self):
+        self.demo_possible()
+
+        def run(argv, env=None, stdin_path=None):
+            reponse = Systeme.run(self.sys, argv, env, stdin_path)
+            if "generate-product" in " ".join(argv):
+                return 255, "PHP Fatal error: x\n"
+            return reponse
+
+        self.sys.run = run
+        code, sortie = self.lancer(
+            "--instance", "erp", "--config", self.config({"demo": "generated"})
+        )
+        self.assertEqual(code, 1, sortie)
+        self.assertIn("PHP Fatal error", sortie)
+        self.assertEqual(len(self.sys.generations()), 2)
+        self.assertNotIn(
+            "ERPLIBRE_SETUP_DEMO", " ".join(self.sys.ecritures()[-1][0])
+        )
 
 
 class TestModulesActifs(Banc):

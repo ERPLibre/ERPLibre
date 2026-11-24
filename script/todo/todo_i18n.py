@@ -27500,6 +27500,34 @@ TRANSLATIONS = {
         "fr": "Devise inconnue : %s",
         "en": "Unknown currency: %s",
     },
+    "%s does not answer: start it first (run.py start).": {
+        "fr": "%s ne répond pas : démarrez-la d'abord (run.py start).",
+        "en": "%s does not answer: start it first (run.py start).",
+    },
+    "Demo %s is not available.": {
+        "fr": "La démonstration %s n'est pas disponible.",
+        "en": "Demo %s is not available.",
+    },
+    "Generated demo data needs a native development instance.": {
+        "fr": "Les données de démonstration générées exigent une instance de développement native.",
+        "en": "Generated demo data needs a native development instance.",
+    },
+    "Generated demo data needs %s, which only the development checkout has.": {
+        "fr": "Les données de démonstration générées exigent %s, que seul le checkout de développement contient.",
+        "en": "Generated demo data needs %s, which only the development checkout has.",
+    },
+    "Generated demo data needs the login « admin »; %s uses %s.": {
+        "fr": "Les données de démonstration générées exigent le login « admin » ; %s utilise %s.",
+        "en": "Generated demo data needs the login « admin »; %s uses %s.",
+    },
+    "Demo script failed: %s": {
+        "fr": "Échec du script de démonstration : %s",
+        "en": "Demo script failed: %s",
+    },
+    "Step %s failed; a rerun of setup.py resumes from the state of the instance.": {
+        "fr": "Échec de l'étape %s ; relancer setup.py reprend depuis l'état de l'instance.",
+        "en": "Step %s failed; a rerun of setup.py resumes from the state of the instance.",
+    },
 }
 
 

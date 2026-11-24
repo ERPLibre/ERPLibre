@@ -561,6 +561,25 @@ class TestActivation(Banc):
         self.assertEqual(code, 0)
         self.assertIn('unActivateModule("modProduct")', self.php()[-1])
 
+    def test_find_class_matches_switch(self):
+        self.creer()
+        self.assertEqual(
+            module.find_class(self.entree, self.sys, "zorglub"), "modZorglub"
+        )
+        self.assertEqual(
+            module.find_class(self.entree, self.sys, "PRODUCT"), "modProduct"
+        )
+        self.assertIsNone(module.find_class(self.entree, self.sys, "rien"))
+        self.assertEqual(
+            module.find_classes(self.entree, self.sys, ["autre", "rien"]),
+            {"autre": "modAutre", "rien": None},
+        )
+
+    def test_an_unreadable_inventory_is_not_an_unknown_module(self):
+        entree = dict(self.entree, code_root=str(self.racine / "absent"))
+        with self.assertRaises(module.Unreachable):
+            module.find_class(entree, self.sys, "product")
+
 
 def _retraits_du_modulebuilder(index):
     """Les retraits de l'action initmodule, lus dans index.php."""

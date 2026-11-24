@@ -140,6 +140,11 @@ class ModuleError(Exception):
     """Refus avant toute écriture : sortie 2."""
 
 
+class Unreachable(Exception):
+    """L'inventaire des descripteurs ne se lit pas : code absent, ou
+    conteneur arrêté. Distinct d'un module qui n'existe pas."""
+
+
 def normalize_name(raw):
     """Le nom tel que le ModuleBuilder le garde : accents ôtés, première
     lettre en capitale, lettres et chiffres seulement."""
@@ -491,28 +496,48 @@ def _listdir(path):
         return []
 
 
+def find_classes(entry, system, names):
+    """{nom: classe exacte, ou None si aucun descripteur ne la porte}, pour
+    chaque nom de `names`, comparé sans égard à la casse au nom de classe
+    sans « mod ». Un seul inventaire pour tous les noms ; lève Unreachable
+    s'il ne se lit pas."""
+    inventory = Place(entry, system).inventory()
+    if inventory is None:
+        raise Unreachable()
+    found = {}
+    for name in names:
+        hit = inventory.modules.get("mod" + name.lower())
+        found[name] = hit[0] if hit else None
+    return found
+
+
+def find_class(entry, system, name):
+    """La classe exacte du module `name`, ou None ; voir find_classes."""
+    return find_classes(entry, system, [name])[name]
+
+
 def switch(name, entry, module_name, on, system):
     """activateModule ou unActivateModule sur la classe exacte, trouvée
     sans égard à la casse parmi les descripteurs de l'instance."""
-    inventory = Place(entry, system).inventory()
-    if inventory is None:
+    try:
+        cls = find_class(entry, system, module_name)
+    except Unreachable:
         print(_unreachable(name))
         return 1
-    found = inventory.modules.get("mod" + module_name.lower())
-    if found is None:
+    if cls is None:
         raise ModuleError(t("No module %s on %s.") % (module_name, name))
     target = debug.Target(entry, system)
     code, out = target.php(
-        (_PHP_ENABLE if on else _PHP_DISABLE) % (target.master, found[0])
+        (_PHP_ENABLE if on else _PHP_DISABLE) % (target.master, cls)
     )
     if code or "ERPLIBRE_MODULE_OK" not in out:
-        print(t("Dolibarr refused: %s") % found[0])
+        print(t("Dolibarr refused: %s") % cls)
         m = re.search(r"^ERPLIBRE_MODULE_ERRORS (.*)$", out, re.M)
         print("; ".join(json.loads(m.group(1))) if m else out.strip()[-1000:])
         return 1
     print(
         (t("%s enabled on %s.") if on else t("%s disabled on %s."))
-        % (found[0], name)
+        % (cls, name)
     )
     return 0
 

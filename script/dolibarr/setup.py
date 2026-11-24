@@ -12,19 +12,28 @@ Le schéma du JSON est celui de setup_config. La commande relit l'état de
 l'instance (un appel PHP), en tire un plan de changements, puis l'applique
 dans l'ordre de admin/company.php : le pays et la province d'abord (ils
 activent les modules qu'exige le pays et fixent les taxes locales), la
-société ensuite. Chaque étape est un appel PHP qui charge master.inc.php et
-appelle les fonctions du cœur ; ses données arrivent en JSON sur stdin,
+société ensuite. Viennent alors les modules (activateModule, qui filtre les
+dépendances par le pays), l'API REST (api.py enable, utilisateur
+erplibre_api) et la démonstration. Chaque étape PHP charge master.inc.php
+et appelle les fonctions du cœur ; ses données arrivent en JSON sur stdin,
 jamais dans argv, et elle répond par une ligne témoin ERPLIBRE_SETUP_OK ou
 ERPLIBRE_SETUP_ERR <liste JSON>.
+
+La démonstration « generated » lance dev/initdata/generate-*.php du
+checkout de développement (absent du code de production et de l'image
+conteneur), qui exigent le login « admin » ; une marque ERPLIBRE_SETUP_DEMO
+empêche de rajouter ces données à chaque relance, sauf --demo-again.
 
 Rejouable, « absent = intact » : une valeur absente ou vide ne touche
 rien, une valeur égale non plus, une valeur différente écrase et --dry-run
 la montre (ancienne → nouvelle) sans rien écrire. Rien n'est effacé, sauf
 la province d'un pays qu'on quitte sans en donner une nouvelle : elle
-désignerait une province d'un autre pays. Changer le pays d'une instance
-qui a déjà des tiers ou des factures est refusé, sauf --force-country. Une
-production exige son nom retapé avec --confirm, sauf pour --show et
---dry-run qui n'écrivent rien.
+désignerait une province d'un autre pays. Un module actif n'est jamais
+désactivé (module.py disable s'en charge). Changer le pays d'une instance
+qui a déjà des tiers ou des factures est refusé, sauf --force-country. Un
+module inconnu, une API demandée à un site arrêté ou une démonstration
+impossible sont refusés avant toute écriture. Une production exige son nom
+retapé avec --confirm, sauf pour --show et --dry-run qui n'écrivent rien.
 
 Sorties : 0 fait (ou rien à faire), 1 échec, 2 refus avant toute écriture.
 """
@@ -34,6 +43,7 @@ import collections
 import json
 import os
 import re
+import shlex
 import sys
 
 new_path = os.path.normpath(
@@ -46,7 +56,9 @@ from script.dolibarr import (  # noqa: E402
     api,
     backup,
     debug,
+    fleet,
     lib_dolibarr,
+    module,
     setup_config,
 )
 
@@ -68,6 +80,18 @@ VAT_CONST = "FACTURE_TVAOPTION"
 COUNTRY_CONST = "MAIN_INFO_SOCIETE_COUNTRY"
 STATE_CONST = "MAIN_INFO_SOCIETE_STATE"
 DEMO_CONST = "ERPLIBRE_SETUP_DEMO"
+MODULE_PREFIX = "MAIN_MODULE_"
+API_LOGIN = "erplibre_api"
+# Script de dev/initdata -> nombre d'enregistrements, dans l'ordre où ils
+# tournent : les propositions, commandes et factures piochent parmi les
+# tiers et produits déjà créés.
+DEMO_COUNTS = {
+    "thirdparty": 20,
+    "product": 20,
+    "proposal": 10,
+    "order": 10,
+    "invoice": 10,
+}
 # Constantes que read_state relit, à l'entité courante.
 READ_CONSTS = (
     tuple(COMPANY_CONSTS.values())
@@ -291,6 +315,48 @@ echo "ERPLIBRE_SETUP_OK\n";
 """
 
 
+# stdin : {"classes": [...]}. Chaque nom de classe vient de l'inventaire
+# des descripteurs (module.find_classes) et se vérifie encore ici avant
+# qu'activateModule ne l'instancie. activateModule active aussi les
+# dépendances, filtrées par le pays de $mysoc ; il ne fait rien pour un
+# module déjà actif. La première erreur arrête l'étape : les modules
+# suivants peuvent dépendre de celui-là.
+_PHP_MODULES = _PHP_FUNCTIONS + r"""
+$in = erplibre_input();
+$classes = isset($in["classes"]) && is_array($in["classes"])
+    ? $in["classes"] : array();
+foreach ($classes as $cls) {
+    if (!is_string($cls) || !preg_match('/^mod\w+$/', $cls)) {
+        erplibre_fail(array("invalid module class"));
+    }
+}
+foreach ($classes as $cls) {
+    $r = activateModule($cls);
+    if (!empty($r["errors"])) {
+        $err = array();
+        foreach ($r["errors"] as $e) $err[] = $cls.": ".$e;
+        erplibre_fail($err);
+    }
+}
+echo "ERPLIBRE_SETUP_OK\n";
+"""
+
+# stdin : {"demo": valeur}. La marque se pose à l'entité courante, une fois
+# toutes les données chargées : une démonstration interrompue n'est pas
+# marquée, et la relance la refait en entier, par-dessus ce qu'elle avait
+# déjà créé.
+_PHP_DEMO = _PHP_FUNCTIONS + r"""
+$in = erplibre_input();
+if (!isset($in["demo"]) || !is_string($in["demo"])) {
+    erplibre_fail(array("invalid demo"));
+}
+if (!erplibre_set("ERPLIBRE_SETUP_DEMO", $in["demo"])) {
+    erplibre_fail(array("ERPLIBRE_SETUP_DEMO"));
+}
+echo "ERPLIBRE_SETUP_OK\n";
+"""
+
+
 def _refused(out):
     """Dit pourquoi PHP a refusé : sa liste ERR, sinon la fin de sa sortie."""
     print(t("Dolibarr refused:"))
@@ -382,7 +448,15 @@ def plan(state, cfg, force_country=False, demo_again=False):
     Refused. La TVA compare des booléens : une option absente
     vaut « non assujetti ». Lève Refused pour un pays déjà posé qui
     changerait alors que l'instance a des enregistrements, sauf
-    `force_country`. `demo_again` sert à l'étape de démonstration."""
+    `force_country`.
+
+    Un module du préréglage ou de la liste libre absent de « modules »
+    donne un changement « module » (MAIN_MODULE_<NOM> : "" → "1") ; aucun
+    n'est retiré. L'API demandée donne un changement « api » si le module
+    api est éteint, ou si `state` porte « api_key » faux (clé absente de
+    private/, que main relève). La démonstration demandée donne un
+    changement « demo » si la marque diffère, ou toujours avec
+    `demo_again`."""
     consts = state.get("consts") or {}
     changes = []
     old_country = state.get("country") or ""
@@ -437,7 +511,27 @@ def plan(state, cfg, force_country=False, demo_again=False):
         changes.append(
             Change("const", VAT_CONST, old_vat, "1" if vat else "0")
         )
+    active = set(state.get("modules") or ())
+    for name in setup_config.modules_of(cfg):
+        if name not in active:
+            changes.append(
+                Change("module", MODULE_PREFIX + name.upper(), "", "1")
+            )
+    if cfg.get("api"):
+        if "api" not in active:
+            changes.append(Change("api", "api", "off", "on"))
+        elif not state.get("api_key", True):
+            changes.append(Change("api", "api", "no key", "on"))
+    demo = cfg.get("demo") or "none"
+    old_demo = state.get("demo") or ""
+    if demo != "none" and (demo != old_demo or demo_again):
+        changes.append(Change("demo", DEMO_CONST, old_demo, demo))
     return changes
+
+
+def module_name(change):
+    """Le nom de module d'un changement « module », en minuscules."""
+    return change.name[len(MODULE_PREFIX) :].lower()
 
 
 def apply_country(target, cfg, drop_state=False):
@@ -469,18 +563,149 @@ def apply_consts(target, changes):
     )
 
 
-def apply(target, cfg, changes):
-    """Les étapes du plan, dans l'ordre de admin/company.php : pays et
-    province, puis constantes. S'arrête à la première qui échoue ; vrai si
-    toutes ont réussi."""
+def apply_modules(target, classes):
+    """activateModule pour chaque classe, dans l'ordre, en un appel PHP ;
+    vrai si fait."""
+    return _write(target, _PHP_MODULES, {"classes": list(classes)})
+
+
+def apply_api(name, entry, root, system):
+    """api.py enable pour l'utilisateur technique, clé gardée ; son code
+    de sortie (0 si l'API répond avec la clé)."""
+    return api.enable(name, entry, API_LOGIN, False, root, system)
+
+
+def _initdata(entry):
+    return os.path.join(entry.get("code_root") or "", "dev", "initdata")
+
+
+def apply_demo_generated(entry, system, counts=DEMO_COUNTS):
+    """Chaque generate-<genre>.php de `counts`, dans l'ordre, lancé depuis
+    dev/initdata ; puis la marque ERPLIBRE_SETUP_DEMO = generated. S'arrête
+    au premier script qui échoue, sans poser la marque ; vrai si fait."""
+    folder = shlex.quote(_initdata(entry))
+    for kind, count in counts.items():
+        script = "generate-%s.php" % kind
+        print("php %s %d" % (script, count), flush=True)
+        rc, out = system.run(
+            ["sh", "-c", "cd %s && exec php %s %d" % (folder, script, count)]
+        )
+        if rc:
+            print(t("Demo script failed: %s") % script)
+            print(out.strip()[-1000:])
+            return False
+    return _write(
+        debug.Target(entry, system), _PHP_DEMO, {"demo": "generated"}
+    )
+
+
+def _generated_refusal(name, entry):
+    """Pourquoi la démonstration générée est impossible ici, ou None."""
+    if entry.get("mode") != "dev" or entry.get("runtime") == "container":
+        return t("Generated demo data needs a native development instance.")
+    folder = _initdata(entry)
+    if not os.path.isdir(folder):
+        return (
+            t(
+                "Generated demo data needs %s, which only the development"
+                " checkout has."
+            )
+            % folder
+        )
+    login = entry.get("admin_login", "admin")
+    if login != "admin":
+        reason = t(
+            "Generated demo data needs the login « admin »; %s uses %s."
+        )
+        return reason % (name, login)
+    return None
+
+
+# Démonstration -> (refus(nom, fiche) : motif ou None, vérifié avant toute
+# écriture ; action(fiche, système) : vrai si faite).
+DEMOS = {"generated": (_generated_refusal, apply_demo_generated)}
+
+
+def _site_answers(entry, system):
+    """Vrai si le site de l'instance répond, même par une erreur client."""
+    base, host = fleet._local_base(entry)
+    code, _body = system.http(base + "/", host, {})
+    return 0 < code < 500
+
+
+def prepare(name, entry, system, changes):
+    """Ce que les étapes exigent hors de la base, vérifié avant toute
+    écriture : la classe de chaque module à activer, un site qui répond
+    pour l'API, une démonstration possible sur cette instance. Rend
+    {module: classe} ; lève Refused, ou module.Unreachable si l'inventaire
+    des modules ne se lit pas."""
+    names = [module_name(c) for c in changes if c.kind == "module"]
+    classes = module.find_classes(entry, system, names) if names else {}
+    unknown = [n for n in names if classes[n] is None]
+    if unknown:
+        raise Refused(t("No module %s on %s.") % (", ".join(unknown), name))
+    if any(c.kind == "api" for c in changes) and not _site_answers(
+        entry, system
+    ):
+        raise Refused(
+            t("%s does not answer: start it first (run.py start).") % name
+        )
+    for change in changes:
+        if change.kind != "demo":
+            continue
+        if change.new not in DEMOS:
+            raise Refused(t("Demo %s is not available.") % change.new)
+        reason = DEMOS[change.new][0](name, entry)
+        if reason:
+            raise Refused(reason)
+    return classes
+
+
+def steps(name, entry, root, system, cfg, changes, classes):
+    """[(étape, action)] du plan, dans l'ordre d'application : pays et
+    province, société, modules, API, démonstration. Les modules suivent le
+    pays : activateModule filtre leurs dépendances par le pays de $mysoc.
+    Chaque action rend vrai si elle a réussi."""
+    target = debug.Target(entry, system)
     kinds = {c.kind for c in changes}
     drop = any(c.kind == "state" and c.new == "" for c in changes)
-    if kinds & {"country", "state"} and not apply_country(
-        target, setup_config.effective(cfg), drop
-    ):
-        return False
-    if "const" in kinds and not apply_consts(target, changes):
-        return False
+    out = []
+    if kinds & {"country", "state"}:
+        out.append(
+            (
+                "country",
+                lambda: apply_country(
+                    target, setup_config.effective(cfg), drop
+                ),
+            )
+        )
+    if "const" in kinds:
+        out.append(("company", lambda: apply_consts(target, changes)))
+    mods = [classes[module_name(c)] for c in changes if c.kind == "module"]
+    if mods:
+        out.append(("modules", lambda: apply_modules(target, mods)))
+    if "api" in kinds:
+        out.append(("api", lambda: apply_api(name, entry, root, system) == 0))
+    demo = [DEMOS[c.new][1] for c in changes if c.kind == "demo"]
+    if demo:
+        out.append(("demo", lambda: demo[0](entry, system)))
+    return out
+
+
+def apply(plan_steps):
+    """Les étapes dans l'ordre ; s'arrête à la première qui échoue et la
+    nomme. Vrai si toutes ont réussi. Les étapes faites restent : la
+    relance recalcule le plan depuis l'état relu et reprend là."""
+    for step, action in plan_steps:
+        if not action():
+            print(
+                t(
+                    "Step %s failed; a rerun of setup.py resumes from the"
+                    " state of the instance."
+                )
+                % step
+            )
+            return False
     return True
 
 
@@ -533,6 +758,40 @@ def build_parser():
     return parser
 
 
+def configure(name, entry, root, system, cfg, args):
+    """Relit l'instance, planifie, vérifie, puis applique `cfg` (validée) ;
+    le code de sortie de main."""
+    asked = {cfg["currency"], setup_config.effective(cfg)["currency"]}
+    state = read_state(entry, system, sorted(c for c in asked if c))
+    if state is None:
+        return 1
+    state["api_key"] = bool(api._read_key(api._key_path(root, name)))
+    try:
+        changes = plan(state, cfg, args.force_country, args.demo_again)
+        classes = prepare(name, entry, system, changes)
+    except Refused as e:
+        print(e)
+        return 2
+    except module.Unreachable:
+        print(module._unreachable(name))
+        return 1
+    if not changes:
+        print(t("Nothing to change."))
+        return 0
+    print(t("Changes:"))
+    for change in changes:
+        print(
+            "  %s: %s → %s"
+            % (change.name, _shown(change.old), _shown(change.new))
+        )
+    if args.dry_run:
+        return 0
+    if not apply(steps(name, entry, root, system, cfg, changes, classes)):
+        return 1
+    print(t("Setup of %s applied.") % name)
+    return 0
+
+
 def main(argv=None, root=None, system=None, stdin=None):
     args = build_parser().parse_args(argv)
     root = root or ROOT
@@ -564,30 +823,7 @@ def main(argv=None, root=None, system=None, stdin=None):
     ):
         print(t("%s is a production: retype its name with --confirm.") % name)
         return 2
-    asked = {cfg["currency"], setup_config.effective(cfg)["currency"]}
-    state = read_state(entry, system, sorted(c for c in asked if c))
-    if state is None:
-        return 1
-    try:
-        changes = plan(state, cfg, args.force_country, args.demo_again)
-    except Refused as e:
-        print(e)
-        return 2
-    if not changes:
-        print(t("Nothing to change."))
-        return 0
-    print(t("Changes:"))
-    for change in changes:
-        print(
-            "  %s: %s → %s"
-            % (change.name, _shown(change.old), _shown(change.new))
-        )
-    if args.dry_run:
-        return 0
-    if not apply(debug.Target(entry, system), cfg, changes):
-        return 1
-    print(t("Setup of %s applied.") % name)
-    return 0
+    return configure(name, entry, root, system, cfg, args)
 
 
 if __name__ == "__main__":
