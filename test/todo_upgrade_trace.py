@@ -84,12 +84,20 @@ NOW = datetime.datetime(2001, 2, 3, 4, 5, 6)
 CHECKOUT = "<CHECKOUT>"
 MAX_QUESTIONS = 200
 ALL_VERSIONS = (16, 17, 18)
-# La liste de désinstallation du palier 16 → 17.
+# La liste de désinstallation et le correctif SQL du palier 16 → 17.
 MIGRATION = "script/odoo/migration"
 UNINSTALL_16_TO_17 = (
     f"{MIGRATION}/uninstall_module_list_odoo160_to_odoo170.txt"
 )
+FIX_16_TO_17 = f"{MIGRATION}/fix_migration_odoo160_to_odoo170.sql"
 
+# Les premières réponses d'une migration neuve, au terminal : sans mode
+# automatique, questions ligne à ligne, la sauvegarde du répertoire.
+FRESH = (
+    ("Auto-run", ""),
+    ("Choice (0-3", "2"),
+    ("Give the path of the file", BACKUP),
+)
 # Une reprise : sans mode automatique, questions ligne à ligne.
 RESUMED = (("Auto-run", ""), ("Choice (0-3", "2"))
 # Ce que la migration complète rencontre : des copies COW annoncées à
@@ -156,6 +164,83 @@ SCENARIOS = {
     "03_resume_at_bump_1": {
         "replies": (*RESUMED, ("Your choice", "")),
         "saved": SAVED_AT_BUMP_1,
+    },
+    "04_exit_interface_cancelled": {
+        "replies": (("Auto-run", ""), ("Choice (0-3", "0")),
+    },
+    "05_exit_resume_abandoned": {
+        "replies": (*RESUMED, ("Your choice", "0")),
+        "saved": SAVED_AT_BUMP_1,
+    },
+    "06_exit_download_failed": {
+        "replies": (*FRESH[:2], ("Give the path", "remote")),
+        "remote": (1, None, "test"),
+    },
+    "07_exit_odoo_install_refused": {
+        "replies": FRESH,
+        "installed": (16, 18),
+    },
+    "08_exit_odoo_install_failed": {
+        "replies": (*FRESH, ("install 'odoo17.0'", "y")),
+        "installed": (16, 18),
+    },
+    "09_exit_missing_module_at_start": {
+        "replies": FRESH,
+        "missing": {16: (MODULE,)},
+    },
+    "10_exit_image_not_copied": {"replies": FRESH, "copy": False},
+    "11_exit_clone_failed": {
+        "replies": FRESH,
+        "status": (("db duplicate", 1),),
+    },
+    "12_exit_migration_fix_failed": {
+        "replies": FRESH,
+        "files": {
+            FIX_16_TO_17: "SELECT 1;\n",
+        },
+        "status": (("ON_ERROR_STOP", 1),),
+    },
+    # Au palier d'index 0, le clone, la désinstallation, l'installation et
+    # le correctif SQL ont agi avant qu'OpenUpgrade échoue : leurs quatre
+    # drapeaux sont debout, et leur remise se lit dans l'écriture d'échec.
+    "13_exit_openupgrade_failed": {
+        "replies": FRESH,
+        "progression": {
+            "config_state_4_install_module": [[f"{MODULE}_extra"], False],
+        },
+        "files": {
+            UNINSTALL_16_TO_17: f"{MODULE}_web  # forged reason\n",
+            FIX_16_TO_17: "SELECT 1;\n",
+        },
+        "status": (("openupgrade_scripts", 1),),
+    },
+    "14_missing_at_bump_enter": {
+        "replies": FRESH,
+        "missing": {17: MODULES},
+    },
+    "15_missing_at_bump_none": {
+        "replies": (*FRESH, ("List the missing modules", "n")),
+        "missing": {17: MODULES},
+    },
+    "16_missing_at_bump_one_and_extra": {
+        "replies": (
+            *FRESH,
+            ("List the missing modules", "1,e"),
+            ("List the module names", f"{MODULE}_extra, {MODULE}_other"),
+        ),
+        "missing": {17: MODULES},
+    },
+    # Entourée d'espaces, la réponse « 1 » saute encore la neutralisation.
+    "17_neutralization_skipped": {
+        "replies": (*FRESH, ("Neutralize database", " 1 ")),
+    },
+    "18_pause_before_openupgrade_ignores_x": {
+        "replies": (*FRESH, ("Press to continue", "x")),
+    },
+    "19_restore_interrupted_then_relaunched": {
+        "replies": (*FRESH, *RESUMED, ("Your choice", "")),
+        "status": (("db_restore.py --database", KeyboardInterrupt),),
+        "runs": 2,
     },
 }
 

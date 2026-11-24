@@ -1116,25 +1116,15 @@ class TestTheGateKeepsItsTextCallers(unittest.TestCase):
     pas des oui/non : la neutralisation (« 1 » la saute), la pause avant
     un palier (Entrée rend la main) et la remise des copies COW (des
     numéros, « a », « n »). Les trois portes oui/non passent par
-    `self.confirm`."""
+    `self.confirm`. Ce que la neutralisation et la pause font de leur
+    réponse dans le déroulé, la trace de la migration le fixe
+    (`test_upgrade_run_trace`, scénarios 17 et 18)."""
 
     @staticmethod
     def tree():
         chemin = os.path.join(REPO, "script", "todo", "todo_upgrade.py")
         with open(chemin, encoding="utf-8") as handle:
             return ast.parse(handle.read())
-
-    @staticmethod
-    def names(node, ctx):
-        return {
-            n.id
-            for n in ast.walk(node)
-            if isinstance(n, ast.Name) and isinstance(n.ctx, ctx)
-        }
-
-    @staticmethod
-    def constants(node):
-        return {n.value for n in ast.walk(node) if isinstance(n, ast.Constant)}
 
     def calls(self, methode):
         found = []
@@ -1178,86 +1168,6 @@ class TestTheGateKeepsItsTextCallers(unittest.TestCase):
             with self.subTest(reponse=reponse):
                 upgrade.ask = lambda prompt, default="", r=reponse: r
                 self.assertEqual(upgrade.ask_gate("? "), reponse)
-
-    def neutralize(self, reponse):
-        """Le nom de base, `do_neutralize` et les écritures du journal après
-        le vrai bloc de neutralisation d'`execute_odoo_upgrade`, exécuté
-        seul : `ask` rend `reponse` au vrai `ask_gate`."""
-        import builtins
-
-        from script.todo.todo_i18n import t
-
-        (bloc,) = [
-            node
-            for node in ast.walk(self.tree())
-            if isinstance(node, ast.If)
-            and "state_1_neutralize_database" in self.constants(node.test)
-        ]
-        upgrade = TodoUpgrade.__new__(TodoUpgrade)
-        upgrade.dct_progression = {}
-        ecrit, asks = [], []
-        upgrade.write_config = lambda: ecrit.append(1)
-        upgrade.ask = lambda prompt, default="": asks.append(prompt) or reponse
-        scope = {
-            "__builtins__": builtins,
-            "self": upgrade,
-            "t": t,
-            "database_name": DB,
-            "do_neutralize": False,
-        }
-        code = compile(ast.Module(body=[bloc], type_ignores=[]), "<n>", "exec")
-        with contextlib.redirect_stdout(io.StringIO()):
-            exec(code, scope)
-        self.assertEqual(len(asks), 1)
-        self.assertIn(t("Neutralize database, press to continue"), asks[0])
-        return scope["database_name"], scope["do_neutralize"], len(ecrit)
-
-    def test_1_skips_the_neutralization(self):
-        self.assertEqual(self.neutralize("1"), (DB, False, 0))
-        self.assertEqual(self.neutralize(" 1 "), (DB, False, 0))
-
-    def test_enter_neutralizes(self):
-        self.assertEqual(self.neutralize(""), (f"{DB}_neutralize", True, 1))
-
-    def test_enter_at_the_pause_hands_back(self):
-        # La pause avant un palier rend la main après une seule question,
-        # et rien ne lit sa réponse avant que `status` reçoive celui de la
-        # commande suivante : aucune réponse n'y décide de rien.
-        upgrade = TodoUpgrade.__new__(TodoUpgrade)
-        asks = []
-        upgrade.ask = lambda prompt, default="": asks.append(prompt) or ""
-        self.assertEqual(upgrade.ask_gate("? "), "")
-        self.assertEqual(len(asks), 1)
-
-        tree = self.tree()
-        (pause,) = [
-            node
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Assign)
-            and "Press to continue" in self.constants(node.value)
-            and "ask_gate"
-            in {
-                n.attr
-                for n in ast.walk(node.value)
-                if isinstance(n, ast.Attribute)
-            }
-        ]
-        self.assertEqual(self.names(pause, ast.Store), {"status"})
-        (corps,) = [
-            body
-            for node in ast.walk(tree)
-            for body in (getattr(node, "body", None),)
-            if isinstance(body, list) and pause in body
-        ]
-        suite = corps[corps.index(pause) + 1 :]
-        relu = []
-        for statement in suite:
-            relu.append("status" in self.names(statement, ast.Load))
-            if "status" in self.names(statement, ast.Store):
-                break
-        else:
-            self.fail("status n'est pas réaffecté après la pause")
-        self.assertNotIn(True, relu)
 
 
 class TestTheSimplePromptsAreYesNoQuestions(EnvCase):
