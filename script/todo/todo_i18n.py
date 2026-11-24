@@ -27469,6 +27469,10 @@ TRANSLATIONS = {
         "fr": "Allumer avec Xdebug (pas à pas)",
         "en": "Turn on with Xdebug (step debugging)",
     },
+    "Invalid value for « %s ».": {
+        "fr": "Valeur invalide pour « %s ».",
+        "en": "Invalid value for « %s ».",
+    },
 }
 
 
