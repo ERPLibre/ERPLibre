@@ -151,6 +151,9 @@ def validate(cfg):
             errors.append(_bad(name))
 
     company = cfg.get("company", {})
+    if not isinstance(company, dict):
+        errors.append(_bad("company"))
+        company = {}
     for k in COMPANY_FIELDS:
         v = company.get(k, "")
         if (
@@ -170,13 +173,17 @@ def validate(cfg):
         if not isinstance(cfg.get(k), bool):
             errors.append(_bad(k))
     modules = cfg.get("modules", {})
+    if not isinstance(modules, dict):
+        errors.append(_bad("modules"))
+        return errors
     preset = modules.get("preset", "")
-    if preset != "" and preset not in PRESETS:
+    if preset != "" and not (isinstance(preset, str) and preset in PRESETS):
         errors.append(_bad("modules.preset"))
-    for name in modules.get("extra", []):
-        if not (isinstance(name, str) and _RE_MODULE.match(name)):
-            errors.append(_bad("modules.extra"))
-            break
+    extra = modules.get("extra", [])
+    if not isinstance(extra, list) or not all(
+        isinstance(n, str) and _RE_MODULE.match(n) for n in extra
+    ):
+        errors.append(_bad("modules.extra"))
     return errors
 
 
@@ -243,9 +250,10 @@ def load_last(environ=None):
     """Dernière saisie normalisée, ou None si absente ou illisible."""
     try:
         with open(last_path(environ), encoding="utf-8") as fh:
-            return normalize(json.load(fh))
+            raw = json.load(fh)
     except (OSError, ValueError):
         return None
+    return normalize(raw) if isinstance(raw, dict) else None
 
 
 def save_last(cfg, environ=None):
@@ -271,7 +279,8 @@ def initial(environ=None):
     cfg = normalize(FICTIVE)
     if match:
         cfg["country"] = match.group(1)
-        cfg["state"] = ""
+        if cfg["country"] != FICTIVE["country"]:
+            cfg["state"] = ""
     else:
         cfg["country"] = "CA"
     return cfg
