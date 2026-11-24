@@ -19,10 +19,12 @@ ERPLIBRE_SETUP_ERR <liste JSON>.
 
 Rejouable, « absent = intact » : une valeur absente ou vide ne touche
 rien, une valeur égale non plus, une valeur différente écrase et --dry-run
-la montre (ancienne → nouvelle) sans rien écrire. Rien n'est effacé, pas
-même la province. Changer le pays d'une instance qui a déjà des tiers ou des
-factures est refusé, sauf --force-country. Une production exige son nom
-retapé avec --confirm, sauf pour --show et --dry-run qui n'écrivent rien.
+la montre (ancienne → nouvelle) sans rien écrire. Rien n'est effacé, sauf
+la province d'un pays qu'on quitte sans en donner une nouvelle : elle
+désignerait une province d'un autre pays. Changer le pays d'une instance
+qui a déjà des tiers ou des factures est refusé, sauf --force-country. Une
+production exige son nom retapé avec --confirm, sauf pour --show et
+--dry-run qui n'écrivent rien.
 
 Sorties : 0 fait (ou rien à faire), 1 échec, 2 refus avant toute écriture.
 """
@@ -122,7 +124,8 @@ function erplibre_local_taxes($vat) {
 # stdin : {"names": [...]}. Les constantes sont lues à l'entité courante,
 # pas dans $conf->global qui mêle l'entité 0. Pays et province sont gardés
 # sous la forme « id:code:libellé » ; une ancienne valeur réduite à l'id
-# passe par le dictionnaire.
+# passe par le dictionnaire. « modules » sort brut, {constante: valeur} de
+# chaque MAIN_MODULE_* : read_state le trie par active_modules.
 _PHP_STATE = (
     'require_once DOL_DOCUMENT_ROOT."/core/lib/company.lib.php";'
     + _PHP_FUNCTIONS
@@ -149,11 +152,7 @@ $m = array();
 $r = $db->query("SELECT name, value FROM ".MAIN_DB_PREFIX."const"
     ." WHERE name LIKE 'MAIN_MODULE_%' AND entity = ".$ent);
 if (!$r) erplibre_fail(array($db->lasterror()));
-while ($o = $db->fetch_object($r)) {
-    if (preg_match('/^MAIN_MODULE_([A-Z0-9]+)$/', $o->name, $g)
-        && !empty($o->value)) $m[] = strtolower($g[1]);
-}
-sort($m);
+while ($o = $db->fetch_object($r)) $m[$o->name] = (string) $o->value;
 $counts = array();
 foreach (array("societe", "facture") as $t) {
     $r = $db->query("SELECT COUNT(*) AS n FROM ".MAIN_DB_PREFIX.$t
@@ -167,14 +166,16 @@ echo "ERPLIBRE_SETUP_STATE ", json_encode(array(
     "consts" => (object) $k,
     "country" => erplibre_code($get("MAIN_INFO_SOCIETE_COUNTRY"), false),
     "state" => erplibre_code($get("MAIN_INFO_SOCIETE_STATE"), true),
-    "modules" => $m,
+    "modules" => (object) $m,
     "counts" => $counts,
     "demo" => $get("ERPLIBRE_SETUP_DEMO"),
 ), JSON_INVALID_UTF8_SUBSTITUTE), "\n";
 """
 )
 
-# stdin : {"country": code ou "", "state": code ou "", "vat": bool}.
+# stdin : {"country": code ou "", "state": code ou "", "vat": bool,
+# "drop_state": bool}. drop_state efface la province quand le pays change
+# sans nouvelle province, comme company.php quand aucune n'est choisie.
 # Suit l'action update de admin/company.php : getCountry, refus de quitter
 # la France sous une version ALNE, MAIN_PROFID1_IN_ADDRESS en arrivant en
 # France, MAIN_INFO_SOCIETE_COUNTRY = « id:code:libellé », puis
@@ -235,6 +236,10 @@ if ($s) {
     if (!erplibre_set("MAIN_INFO_SOCIETE_STATE", $s["id"].":".$s["code"].":".$s["label"])) {
         $err[] = "MAIN_INFO_SOCIETE_STATE";
     }
+} elseif ($changed && !empty($in["drop_state"])) {
+    if (dolibarr_del_const($db, "MAIN_INFO_SOCIETE_STATE", $conf->entity) < 0) {
+        $err[] = "MAIN_INFO_SOCIETE_STATE";
+    }
 }
 $mysoc->setMysoc($conf);
 if ($changed && !erplibre_local_taxes(!empty($in["vat"]))) $err[] = "local taxes";
@@ -290,9 +295,39 @@ def _write(target, body, payload):
     return False
 
 
+def _truthy(value):
+    """Vrai comme une chaîne PHP : ni vide ni « 0 »."""
+    return value not in ("", "0", None)
+
+
+# Le tri de conf.class.php (setValues) : une constante MAIN_MODULE_* non
+# vide est un onglet si elle porte _TABS_, une partie (TRIGGERS, CSS,
+# HOOKS...) si elle finit par « _ » et des lettres seules, et sinon un
+# module, dont le nom peut porter « _ ». Le nom est rendu tel que la
+# constante le porte, en minuscules, sans les renommages historiques de
+# conf.class.php (propale reste propale).
+_MODULE_TAB = re.compile(r"^MAIN_MODULE_[0-9A-Z_]+_TABS_", re.I)
+_MODULE_PART = re.compile(r"^MAIN_MODULE_[0-9A-Z_]+_[A-Z]+$", re.I)
+_MODULE = re.compile(r"^MAIN_MODULE_([0-9A-Z_]+)$", re.I)
+
+
+def active_modules(consts):
+    """Noms triés des modules actifs parmi {constante: valeur}."""
+    names = set()
+    for key, value in consts.items():
+        if not _truthy(value) or _MODULE_TAB.match(key):
+            continue
+        if _MODULE_PART.match(key):
+            continue
+        m = _MODULE.match(key)
+        if m:
+            names.add(m.group(1).lower())
+    return sorted(names)
+
+
 def read_state(entry, system):
     """L'état relu de l'instance (voir _PHP_STATE), ou None après avoir dit
-    pourquoi."""
+    pourquoi. « modules » y est la liste d'active_modules."""
     target = debug.Target(entry, system)
     rc, out = target.php_admin(
         _PHP_STATE, json.dumps({"names": list(READ_CONSTS)})
@@ -300,15 +335,13 @@ def read_state(entry, system):
     m = re.search(r"^ERPLIBRE_SETUP_STATE (\{.*\})$", out, re.M)
     if rc == 0 and m:
         try:
-            return json.loads(m.group(1))
-        except ValueError:
+            state = json.loads(m.group(1))
+            state["modules"] = active_modules(state.get("modules") or {})
+            return state
+        except (ValueError, AttributeError):
             pass
     _refused(out)
     return None
-
-
-def _truthy(value):
-    return value not in ("", "0", None)
 
 
 def plan(state, cfg, force_country=False, demo_again=False):
@@ -342,9 +375,14 @@ def plan(state, cfg, force_country=False, demo_again=False):
         changes.append(Change("country", COUNTRY_CONST, old_country, country))
     old_state = state.get("state") or ""
     new_state = cfg.get("state") or ""
-    # Une province se résout dans son pays : un nouveau pays la réécrit.
+    # Une province se résout dans son pays : un nouveau pays la réécrit, ou
+    # l'efface s'il n'en donne pas (new ""), car l'ancienne désigne alors
+    # une province d'un autre pays. Même pays sans province : intacte.
+    old_raw = old_state or consts.get(STATE_CONST, "")
     if new_state and (new_state != old_state or country_changed):
         changes.append(Change("state", STATE_CONST, old_state, new_state))
+    elif country_changed and not new_state and old_raw:
+        changes.append(Change("state", STATE_CONST, old_raw, ""))
     pairs = [
         (const, cfg["company"].get(key) or "")
         for key, const in COMPANY_CONSTS.items()
@@ -363,8 +401,9 @@ def plan(state, cfg, force_country=False, demo_again=False):
     return changes
 
 
-def apply_country(target, cfg):
-    """Pays et province de `cfg` (configuration effective) ; vrai si fait."""
+def apply_country(target, cfg, drop_state=False):
+    """Pays et province de `cfg` (configuration effective) ; `drop_state`
+    efface la province si le pays change. Vrai si fait."""
     return _write(
         target,
         _PHP_COUNTRY,
@@ -372,6 +411,7 @@ def apply_country(target, cfg):
             "country": cfg.get("country") or "",
             "state": cfg.get("state") or "",
             "vat": bool(cfg.get("vat_subject")),
+            "drop_state": bool(drop_state),
         },
     )
 
@@ -395,8 +435,9 @@ def apply(target, cfg, changes):
     province, puis constantes. S'arrête à la première qui échoue ; vrai si
     toutes ont réussi."""
     kinds = {c.kind for c in changes}
+    drop = any(c.kind == "state" and c.new == "" for c in changes)
     if kinds & {"country", "state"} and not apply_country(
-        target, setup_config.effective(cfg)
+        target, setup_config.effective(cfg), drop
     ):
         return False
     if "const" in kinds and not apply_consts(target, changes):

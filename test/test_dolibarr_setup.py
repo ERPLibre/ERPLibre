@@ -14,7 +14,9 @@ garde :
 - --dry-run montre l'ancienne et la nouvelle valeur et n'écrit rien ;
 - le pays s'applique avant la société ;
 - une configuration invalide est refusée avant tout appel PHP ;
-- une production exige son nom retapé.
+- une production exige son nom retapé, sauf pour --dry-run ;
+- un nouveau pays sans province efface l'ancienne province ;
+- les modules actifs suivent le tri de conf.class.php.
 """
 
 import contextlib
@@ -38,7 +40,7 @@ def etat_vierge():
         "consts": {},
         "country": "",
         "state": "",
-        "modules": [],
+        "modules": {},
         "counts": {"societe": 0, "facture": 0},
         "demo": "",
     }
@@ -186,6 +188,18 @@ class TestLePlan(unittest.TestCase):
             setup.Change("country", setup.COUNTRY_CONST, "FR", "CA"), plan
         )
 
+    def test_new_country_without_state_drops_the_old_one(self):
+        etat = etat_vierge()
+        etat["country"], etat["state"] = "CA", "QC"
+        plan = setup.plan(etat, self.cfg({"country": "FR"}))
+        self.assertIn(setup.Change("state", setup.STATE_CONST, "QC", ""), plan)
+
+    def test_same_country_without_state_keeps_it(self):
+        etat = etat_vierge()
+        etat["country"], etat["state"] = "CA", "QC"
+        plan = setup.plan(etat, self.cfg({"country": "CA"}))
+        self.assertEqual([c for c in plan if c.kind == "state"], [])
+
     def test_a_first_country_is_not_a_change_of_country(self):
         etat = etat_vierge()
         etat["counts"]["societe"] = 2
@@ -263,7 +277,10 @@ class TestLaSociete(Banc):
         self.assertIn("activateModulesRequiredByCountry", ecritures[0])
         self.assertIn("MAIN_INFO_SOCIETE_SETUP_TODO_WARNING", ecritures[1])
         pays = json.loads(self.sys.ecritures()[0][1])
-        self.assertEqual(pays, {"country": "CA", "state": "QC", "vat": True})
+        self.assertEqual(
+            pays,
+            {"country": "CA", "state": "QC", "vat": True, "drop_state": False},
+        )
         societe = dict(json.loads(self.sys.ecritures()[1][1])["set"])
         # Devise et langue déduites du pays et de la province.
         self.assertEqual(societe["MAIN_MONNAIE"], "CAD")
@@ -328,6 +345,33 @@ class TestLaSociete(Banc):
         self.assertEqual(code, 0, sortie)
         self.assertEqual(len(self.sys.ecritures()), 1)
 
+    def test_country_change_without_state_drops_it(self):
+        self.sys.etat["country"], self.sys.etat["state"] = "CA", "QC"
+        code, sortie = self.lancer(
+            "--instance", "erp", "--config", self.config({"country": "FR"})
+        )
+        self.assertEqual(code, 0, sortie)
+        pays = json.loads(self.sys.ecritures()[0][1])
+        self.assertEqual(pays["state"], "")
+        self.assertTrue(pays["drop_state"])
+        self.assertIn(
+            "MAIN_INFO_SOCIETE_STATE", self.sys.ecritures()[0][0][-1]
+        )
+
+    def test_dry_run_on_production_needs_no_confirm(self):
+        prod = dict(self.entree, mode="prod")
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            self.config({"company": {"name": NOM}}),
+            "--dry-run",
+            entree=prod,
+        )
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(len(self.sys.appels), 1)
+        self.assertEqual(self.sys.ecritures(), [])
+
     def test_unknown_instance(self):
         code, _s = self.lancer(
             "--instance", "autre", "--config", self.config({})
@@ -339,10 +383,12 @@ class TestLaSociete(Banc):
 class TestShow(Banc):
     def test_show_prints_the_state(self):
         self.sys.etat["country"] = "CA"
-        self.sys.etat["modules"] = ["societe"]
+        self.sys.etat["modules"] = {"MAIN_MODULE_SOCIETE": "1"}
         code, sortie = self.lancer("--instance", "erp", "--show")
         self.assertEqual(code, 0, sortie)
-        self.assertEqual(json.loads(sortie), self.sys.etat)
+        self.assertEqual(
+            json.loads(sortie), dict(self.sys.etat, modules=["societe"])
+        )
         self.assertEqual(self.sys.ecritures(), [])
         argv, recu = self.sys.appels[0]
         self.assertIn("MAIN_INFO_SOCIETE_NOM", json.loads(recu)["names"])
@@ -355,6 +401,26 @@ class TestShow(Banc):
         code, sortie = self.lancer("--instance", "erp", "--show")
         self.assertEqual(code, 1)
         self.assertIn("PHP Fatal error", sortie)
+
+
+class TestModulesActifs(Banc):
+    def test_underscore_names_count_and_parts_do_not(self):
+        brut = {
+            "MAIN_MODULE_SOCIETE": "1",
+            "MAIN_MODULE_SOCIETE_TABS_0": "thirdparty:+onglet",
+            "MAIN_MODULE_ZORGLUB_V2": "1",
+            "MAIN_MODULE_ZORGLUB_V2_TRIGGERS": "1",
+            "MAIN_MODULE_ZORGLUB_V2_HOOKS": '["main"]',
+            "MAIN_MODULE_FACTURE": "0",
+            "MAIN_MODULE_STOCK": "",
+        }
+        self.assertEqual(setup.active_modules(brut), ["societe", "zorglub_v2"])
+        self.sys.etat["modules"] = brut
+        code, sortie = self.lancer("--instance", "erp", "--show")
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(
+            json.loads(sortie)["modules"], ["societe", "zorglub_v2"]
+        )
 
 
 if __name__ == "__main__":
