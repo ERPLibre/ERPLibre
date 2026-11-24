@@ -1457,7 +1457,7 @@ class LeVerrouEtLeMenu(unittest.TestCase):
         self.assertIn("install_erplibre_home.py", SCRIPTS_DEFAISABLES)
 
     def test_the_menu_dispatches_plan_run_and_undo(self):
-        """10 : le plan, 11 : la course, 12 : le défaire. Aucun ne passe
+        """10 : le plan, 11 : la course, 16 : le défaire. Aucun ne passe
         « --depth » : il n'y a pas d'étages ici."""
         from unittest import mock
 
@@ -1469,7 +1469,7 @@ class LeVerrouEtLeMenu(unittest.TestCase):
         self.todo._longtest_defaire = lambda: vus.append("défaire")
         with mock.patch(
             "script.todo.longtest_menu.click.prompt",
-            side_effect=["10", "11", "12", "0"],
+            side_effect=["10", "11", "16", "0"],
         ):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.todo.prompt_execute_longtest()

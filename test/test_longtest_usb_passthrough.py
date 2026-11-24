@@ -556,7 +556,7 @@ class LInscription(unittest.TestCase):
         todo._longtest_run = lambda nom, args="", demander=None: vus.append((nom, args))
         with mock.patch(
             "script.todo.longtest_menu.click.prompt",
-            side_effect=["13", "14", "0"],
+            side_effect=["12", "13", "0"],
         ):
             with contextlib.redirect_stdout(io.StringIO()):
                 todo.prompt_execute_longtest()
