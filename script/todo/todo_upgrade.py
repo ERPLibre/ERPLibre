@@ -1616,176 +1616,14 @@ class TodoUpgrade:
 
         bump = self._bump_state(run)
         for index, next_version in enumerate(bump.lst_next_version):
-            # Reinit the list
-            lst_module_missing_last_version = (
-                bump.lst_module_missing_next_version[:]
-            )
-            bump.lst_module_to_delete_last_version.extend(
-                bump.lst_module_to_delete
-            )
-            bump.lst_module_to_delete = []
+            self._bump_analyse(run, bump, index, next_version)
+            if not self._bump_clone(run, bump, index, next_version):
+                return
+            self._bump_uninstall(run, bump, index, next_version)
+            self._bump_install(bump, index, next_version)
 
-            msg = f"4.{index} - Ready to work with version {next_version}"
-            self.add_comment_progression(msg)
-
-            option_comment = 0
-            msg = f"4.{index}.{chr(option_comment + 65)} - Search updated module list to next version"
-            self.add_comment_progression(msg)
-
-            if not bump.database_name_upgrade:
-                bump.last_database_name = run.database_name
-            else:
-                bump.last_database_name = bump.database_name_upgrade
-            bump.database_name_upgrade = bump.lst_database_name_upgrade[index]
-            bump.lst_module_to_uninstall = []
-            bump.lst_module_to_install = []
-            bump.lst_module_to_analyse = self.get_rename_module(
-                self.dct_module_per_version[next_version - 1],
-                next_version,
-            )
-            self.dct_module_per_version[next_version] = sorted(
-                list(set(bump.lst_module_to_analyse))
-            )
-            self.dct_progression["dct_module_per_version"] = (
-                self.dct_module_per_version
-            )
-
-            option_comment += 1
-            msg = f"4.{index}.{chr(option_comment + 65)} - Clone Odoo"
-            self.add_comment_progression(msg)
-
-            if not os.path.exists(f"odoo{next_version}.0/addons/addons"):
-                os.makedirs(f"odoo{next_version}.0/addons/addons")
-
-            if not bump.lst_clone_odoo[index]:
-                self.switch_odoo(next_version - 1)
-
-                print(
-                    f"⧖ -> {t('Cloning to Odoo')}{next_version},"
-                    f" {t('from')} '{run.database_name}'"
-                    f" {t('to')} '{bump.database_name_upgrade}'."
-                )
-                # Delete if exist database
-                self.todo_upgrade_execute(
-                    f"./script/database/db_restore.py -d {bump.database_name_upgrade} --only_drop",
-                )
-
-                # Duplicate database
-                cmd_clone_database = f"./odoo_bin.sh db duplicate {bump.last_database_name} {bump.database_name_upgrade}"
-                status, cmd_executed = self.todo_upgrade_execute(
-                    cmd_clone_database
-                )
-
-                # Everything downstream runs against this clone: if it failed,
-                # do not mark it done (a rerun would skip the clone and migrate
-                # a missing or truncated database).
-                if status:
-                    print(
-                        f"❌ -> {t('Clone to Odoo')}{next_version}"
-                        f" {t('FAILED (status')} {status})."
-                        f" {t('Stopping:')} '{bump.database_name_upgrade}'"
-                        f" {t('is not usable.')}"
-                    )
-                    return
-
-                bump.lst_clone_odoo[index] = True
-                self.dct_progression["state_4_clone_odoo_lst"] = (
-                    bump.lst_clone_odoo
-                )
-                self.write_config()
-                print(f"✅ -> {t('Clone done for Odoo')}{next_version}")
-            else:
-                print(
-                    f"✅ -> {t('Clone already done for Odoo')}{next_version}"
-                )
-
-            option_comment += 1
-            msg = f"4.{index}.{chr(option_comment + 65)} - Uninstall module"
-            self.add_comment_progression(msg)
-
-            config_state_4_uninstall_module = self.dct_progression.get(
-                "config_state_4_uninstall_module",
-                [False] * len(bump.lst_next_version),
-            )
-
-            if not bump.lst_module_uninstall_module[index]:
-                bump.lst_module_to_uninstall = (
-                    config_state_4_uninstall_module[index] or []
-                )
-                # Same file convention as step 1, one file per version bump:
-                # uninstall_module_list_odoo130_to_odoo140.txt is read HERE,
-                # right before the 13 -> 14 data migration. Without this the
-                # per-bump files would exist in name only and never be read.
-                bump.lst_module_to_uninstall = self.uninstall_list_for(
-                    next_version,
-                    run.database_name,
-                    bump.lst_module_to_uninstall,
-                )
-
-                if bump.lst_module_to_uninstall:
-                    self.uninstall_from_database(
-                        bump.lst_module_to_uninstall,
-                        bump.database_name_upgrade,
-                        next_version - 1,
-                    )
-                    bump.lst_module_uninstall_module[index] = True
-                    self.write_config()
-
-            self.dct_progression["config_state_4_uninstall_module"] = (
-                config_state_4_uninstall_module
-            )
-            self.dct_progression["state_4_uninstall_module"] = (
-                bump.lst_module_uninstall_module
-            )
-            self.write_config()
-
-            option_comment += 1
-            msg = f"4.{index}.{chr(option_comment + 65)} - Install module"
-            self.add_comment_progression(msg)
-
-            config_state_4_install_module = self.dct_progression.get(
-                "config_state_4_install_module",
-                [False] * len(bump.lst_next_version),
-            )
-
-            # Special case to install module to fix migration
-            if (
-                next_version == 13
-                and "dms" in bump.lst_module_to_analyse
-                and "muk_dms"
-                not in self.dct_progression.get("dct_module_exist", {}).keys()
-            ):
-                # Force install dms into odoo 12
-                if not config_state_4_install_module[index]:
-                    config_state_4_install_module[index] = ["dms"]
-                elif "dms" not in config_state_4_install_module[index]:
-                    config_state_4_install_module[index].append("dms")
-
-            if not bump.lst_module_install_module[index]:
-                bump.lst_module_to_install = config_state_4_install_module[
-                    index
-                ]
-                if not bump.lst_module_to_install:
-                    bump.lst_module_to_install = []
-
-                if bump.lst_module_to_install:
-                    self.install_from_database(
-                        bump.lst_module_to_install,
-                        bump.database_name_upgrade,
-                        next_version - 1,
-                    )
-                    bump.lst_module_install_module[index] = True
-                    self.write_config()
-
-            self.dct_progression["config_state_4_install_module"] = (
-                config_state_4_install_module
-            )
-            self.dct_progression["state_4_install_module"] = (
-                bump.lst_module_install_module
-            )
-            self.write_config()
-
-            option_comment += 1
+            # A à D se marquent dans leurs méthodes : la lettre suivante est E.
+            option_comment = 4
             msg = f"4.{index}.{chr(option_comment + 65)} - Switch Odoo"
             self.add_comment_progression(msg)
 
@@ -3327,6 +3165,207 @@ class TodoUpgrade:
         bump.lst_module_to_delete = []
         bump.lst_module_to_delete_last_version = []
         return bump
+
+    def _bump_analyse(self, run, bump, index, next_version):
+        """Ouvre le palier `index`, vers `next_version`. Reporte les
+        modules à supprimer du palier précédent dans
+        `bump.lst_module_to_delete_last_version`, vide
+        `bump.lst_module_to_delete`, puis marque le palier et son étape A
+        au journal. La base de départ, `bump.last_database_name`, est
+        `run.database_name` au premier palier, la base du palier
+        précédent ensuite ; `bump.database_name_upgrade` devient celle de
+        ce palier. Vide les modules à désinstaller et à installer, pose
+        dans `bump.lst_module_to_analyse` les modules de la version
+        précédente sous leur nom de `next_version`, et écrit leur liste
+        triée sous `dct_module_per_version` de `dct_progression`, sans
+        l'enregistrer."""
+        # Reinit the list
+        bump.lst_module_to_delete_last_version.extend(
+            bump.lst_module_to_delete
+        )
+        bump.lst_module_to_delete = []
+
+        self.add_comment_progression(
+            f"4.{index} - Ready to work with version {next_version}"
+        )
+        self.add_comment_progression(
+            f"4.{index}.A - Search updated module list to next version"
+        )
+
+        if not bump.database_name_upgrade:
+            bump.last_database_name = run.database_name
+        else:
+            bump.last_database_name = bump.database_name_upgrade
+        bump.database_name_upgrade = bump.lst_database_name_upgrade[index]
+        bump.lst_module_to_uninstall = []
+        bump.lst_module_to_install = []
+        bump.lst_module_to_analyse = self.get_rename_module(
+            self.dct_module_per_version[next_version - 1],
+            next_version,
+        )
+        self.dct_module_per_version[next_version] = sorted(
+            list(set(bump.lst_module_to_analyse))
+        )
+        self.dct_progression["dct_module_per_version"] = (
+            self.dct_module_per_version
+        )
+
+    def _bump_clone(self, run, bump, index, next_version):
+        """Palier B : la base de `next_version`. Crée le dossier des
+        addons de la version s'il manque. Tant que
+        `bump.lst_clone_odoo[index]` n'est pas cochée, active la version
+        précédente, supprime `bump.database_name_upgrade` si elle existe
+        et la recrée en copie de `bump.last_database_name` ; une copie
+        réussie coche la case, écrit `state_4_clone_odoo_lst` dans
+        `dct_progression` et l'enregistre. Rend False quand la copie
+        échoue : la migration s'arrête ici, la case reste vide et une
+        relance refait la copie. Rend True sinon."""
+        self.add_comment_progression(f"4.{index}.B - Clone Odoo")
+
+        if not os.path.exists(f"odoo{next_version}.0/addons/addons"):
+            os.makedirs(f"odoo{next_version}.0/addons/addons")
+
+        if not bump.lst_clone_odoo[index]:
+            self.switch_odoo(next_version - 1)
+
+            print(
+                f"⧖ -> {t('Cloning to Odoo')}{next_version},"
+                f" {t('from')} '{run.database_name}'"
+                f" {t('to')} '{bump.database_name_upgrade}'."
+            )
+            # Delete if exist database
+            self.todo_upgrade_execute(
+                f"./script/database/db_restore.py -d {bump.database_name_upgrade} --only_drop",
+            )
+
+            # Duplicate database
+            cmd_clone_database = f"./odoo_bin.sh db duplicate {bump.last_database_name} {bump.database_name_upgrade}"
+            status, cmd_executed = self.todo_upgrade_execute(
+                cmd_clone_database
+            )
+
+            # Everything downstream runs against this clone: if it failed,
+            # do not mark it done (a rerun would skip the clone and migrate
+            # a missing or truncated database).
+            if status:
+                print(
+                    f"❌ -> {t('Clone to Odoo')}{next_version}"
+                    f" {t('FAILED (status')} {status})."
+                    f" {t('Stopping:')} '{bump.database_name_upgrade}'"
+                    f" {t('is not usable.')}"
+                )
+                return False
+
+            bump.lst_clone_odoo[index] = True
+            self.dct_progression["state_4_clone_odoo_lst"] = (
+                bump.lst_clone_odoo
+            )
+            self.write_config()
+            print(f"✅ -> {t('Clone done for Odoo')}{next_version}")
+        else:
+            print(f"✅ -> {t('Clone already done for Odoo')}{next_version}")
+        return True
+
+    def _bump_uninstall(self, run, bump, index, next_version):
+        """Palier C. Tant que `bump.lst_module_uninstall_module[index]`
+        n'est pas cochée, pose dans `bump.lst_module_to_uninstall` les
+        modules de `config_state_4_uninstall_module` pour ce palier et
+        ceux des listes du passage à `next_version`, la liste propre à
+        `run.database_name` puis la commune ; une liste non vide se
+        désinstalle de `bump.database_name_upgrade` sous la version
+        précédente et coche la case. Écrit ensuite
+        `config_state_4_uninstall_module` et `state_4_uninstall_module`
+        dans `dct_progression`, et l'enregistre."""
+        self.add_comment_progression(f"4.{index}.C - Uninstall module")
+
+        config_state_4_uninstall_module = self.dct_progression.get(
+            "config_state_4_uninstall_module",
+            [False] * len(bump.lst_next_version),
+        )
+
+        if not bump.lst_module_uninstall_module[index]:
+            bump.lst_module_to_uninstall = (
+                config_state_4_uninstall_module[index] or []
+            )
+            # Same file convention as step 1, one file per version bump:
+            # uninstall_module_list_odoo130_to_odoo140.txt is read HERE,
+            # right before the 13 -> 14 data migration. Without this the
+            # per-bump files would exist in name only and never be read.
+            bump.lst_module_to_uninstall = self.uninstall_list_for(
+                next_version,
+                run.database_name,
+                bump.lst_module_to_uninstall,
+            )
+
+            if bump.lst_module_to_uninstall:
+                self.uninstall_from_database(
+                    bump.lst_module_to_uninstall,
+                    bump.database_name_upgrade,
+                    next_version - 1,
+                )
+                bump.lst_module_uninstall_module[index] = True
+                self.write_config()
+
+        self.dct_progression["config_state_4_uninstall_module"] = (
+            config_state_4_uninstall_module
+        )
+        self.dct_progression["state_4_uninstall_module"] = (
+            bump.lst_module_uninstall_module
+        )
+        self.write_config()
+
+    def _bump_install(self, bump, index, next_version):
+        """Palier D. Vers 13, ajoute `dms` aux modules à installer
+        quand `bump.lst_module_to_analyse` le porte et que
+        `dct_module_exist` ne porte pas `muk_dms`. Tant que
+        `bump.lst_module_install_module[index]` n'est pas cochée, pose
+        dans `bump.lst_module_to_install` les modules de
+        `config_state_4_install_module` pour ce palier ; une liste non
+        vide s'installe dans `bump.database_name_upgrade` sous la version
+        précédente et coche la case. Écrit ensuite
+        `config_state_4_install_module` et `state_4_install_module` dans
+        `dct_progression`, et l'enregistre."""
+        self.add_comment_progression(f"4.{index}.D - Install module")
+
+        config_state_4_install_module = self.dct_progression.get(
+            "config_state_4_install_module",
+            [False] * len(bump.lst_next_version),
+        )
+
+        # Special case to install module to fix migration
+        if (
+            next_version == 13
+            and "dms" in bump.lst_module_to_analyse
+            and "muk_dms"
+            not in self.dct_progression.get("dct_module_exist", {}).keys()
+        ):
+            # Force install dms into odoo 12
+            if not config_state_4_install_module[index]:
+                config_state_4_install_module[index] = ["dms"]
+            elif "dms" not in config_state_4_install_module[index]:
+                config_state_4_install_module[index].append("dms")
+
+        if not bump.lst_module_install_module[index]:
+            bump.lst_module_to_install = config_state_4_install_module[index]
+            if not bump.lst_module_to_install:
+                bump.lst_module_to_install = []
+
+            if bump.lst_module_to_install:
+                self.install_from_database(
+                    bump.lst_module_to_install,
+                    bump.database_name_upgrade,
+                    next_version - 1,
+                )
+                bump.lst_module_install_module[index] = True
+                self.write_config()
+
+        self.dct_progression["config_state_4_install_module"] = (
+            config_state_4_install_module
+        )
+        self.dct_progression["state_4_install_module"] = (
+            bump.lst_module_install_module
+        )
+        self.write_config()
 
     def _begin_step(self, label):
         """Ouvre l'étape `label` du déroulé : son en-tête à l'écran
