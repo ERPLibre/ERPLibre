@@ -207,6 +207,53 @@ class TestNatifDev(Banc):
             (fiche["version"], fiche["commit"]), ("24.0.1", NOUVEAU)
         )
 
+    def test_native_run_still_unlocks_migrates_and_relocks(self):
+        with mock.patch.object(
+            upgrade, "migrate_native", wraps=upgrade.migrate_native
+        ) as migre:
+            code, sortie, _r = self.monter()
+        self.assertEqual(code, 0, sortie)
+        migre.assert_called_once()
+        self.assertEqual(migre.call_args[0][0], self.entree)
+        self.assertEqual(migre.call_args[0][2:], ("23.0.4", "24.0.1"))
+        joint = " ; ".join(self.cmds())
+        self.assertLess(
+            joint.index("php upgrade.php 23.0.4 24.0.1"),
+            joint.index("php step5.php 23.0.4 24.0.1"),
+        )
+        self.assertFalse((self.etat / "documents" / "upgrade.unlock").exists())
+
+    def test_migrate_native_alone(self):
+        vus = []
+        origine = self.sys.run
+
+        def run(argv, env=None, stdin_path=None):
+            if "php" in " ".join(argv):
+                vus.append(
+                    (self.etat / "documents" / "upgrade.unlock").exists()
+                )
+            return origine(argv, env, stdin_path)
+
+        self.sys.run = run
+        upgrade.migrate_native(self.entree, self.sys, "24.0.0", "24.0.1")
+        php = [c.split("exec ", 1)[1] for c in self.cmds() if "exec php" in c]
+        self.assertEqual(
+            php,
+            [
+                "php upgrade.php 24.0.0 24.0.1",
+                "php upgrade2.php 24.0.0 24.0.1",
+                "php step5.php 24.0.0 24.0.1",
+            ],
+        )
+        self.assertEqual(vus, [True, True, True])
+        self.assertFalse((self.etat / "documents" / "upgrade.unlock").exists())
+        # Une base qui ne dit pas la cible lève, et rien ne reste ouvert.
+        self.sys.apres_step5 = None
+        self.sys.base.pop("MAIN_VERSION_LAST_UPGRADE")
+        with self.assertRaises(upgrade.UpgradeError):
+            upgrade.migrate_native(self.entree, self.sys, "24.0.0", "24.0.1")
+        self.assertFalse((self.etat / "documents" / "upgrade.unlock").exists())
+
     def test_modified_core_files_stop_before_anything(self):
         self.sys.run_original = self.sys.run
 

@@ -205,6 +205,56 @@ class LoggedSystem:
         return code, out
 
 
+def migrate_native(entry, system, from_v, to_v):
+    """Migre la base d'une instance native de développement, dont le code
+    est déjà à `to_v`, de `from_v` à `to_v`.
+
+    upgrade.unlock posé dans le dossier de données ouvre les scripts ;
+    upgrade.php puis upgrade2.php se jouent par saut majeur (hops), step5.php
+    une fois, depuis htdocs/install. Lève UpgradeError au premier code non
+    nul, ou si MAIN_VERSION_LAST_UPGRADE ne vaut pas `to_v` ensuite : un
+    script verrouillé sort 0 sans rien faire. Les scripts sont reverrouillés
+    dans tous les cas."""
+    install = os.path.join(entry["code_root"], "htdocs", "install")
+    open(os.path.join(entry["data_root"], "upgrade.unlock"), "w").close()
+    try:
+        for a, b in hops(from_v, to_v):
+            for script in ("upgrade.php", "upgrade2.php"):
+                _install_script(system, install, f"php {script} {a} {b}")
+        _install_script(system, install, f"php step5.php {from_v} {to_v}")
+        got = _query(entry, system, "MAIN_VERSION_LAST_UPGRADE")
+        if got != to_v:
+            raise UpgradeError(
+                t("The database reads %s, %s expected.") % (got or "?", to_v)
+            )
+    finally:
+        relock_native(entry)
+
+
+def _install_script(system, directory, command):
+    _run(
+        system,
+        "Upgrade scripts",
+        ["sh", "-c", f"cd {shlex.quote(directory)} && exec {command}"],
+    )
+
+
+def relock_native(entry):
+    """Ôte upgrade.unlock (données et htdocs) et le journal d'installation
+    de /tmp s'il appartient à l'utilisateur courant."""
+    for path in (
+        os.path.join(entry["data_root"], "upgrade.unlock"),
+        os.path.join(entry["code_root"], "htdocs", "upgrade.unlock"),
+    ):
+        _remove(path)
+    log = "/tmp/dolibarr_install.log"
+    try:
+        if os.stat(log).st_uid == os.getuid():
+            os.remove(log)
+    except OSError:
+        pass
+
+
 class NativeDev:
     """Le checkout est le code : il bascule sur le commit épinglé."""
 
@@ -212,7 +262,6 @@ class NativeDev:
         self.name, self.entry, self.pin = name, entry, pin
         self.system, self.root = system, root
         self.git = ["git", "-C", entry["code_root"]]
-        self.htdocs = os.path.join(entry["code_root"], "htdocs")
         self.swapped = False
 
     def check(self):
@@ -237,42 +286,11 @@ class NativeDev:
             self.git + ["checkout", "--detach", commit],
         )
         self.swapped = True
-        unlock = os.path.join(self.entry["data_root"], "upgrade.unlock")
-        open(unlock, "w").close()
-        install = os.path.join(self.htdocs, "install")
-        env = None
-        for a, b in hops(from_v, to_v):
-            for script in ("upgrade.php", "upgrade2.php"):
-                self._php(install, f"php {script} {a} {b}", env)
-        self._php(install, f"php step5.php {from_v} {to_v}", env)
-        got = _query(self.entry, self.system, "MAIN_VERSION_LAST_UPGRADE")
-        if got != to_v:
-            raise UpgradeError(
-                t("The database reads %s, %s expected.") % (got or "?", to_v)
-            )
-        self.relock()
+        migrate_native(self.entry, self.system, from_v, to_v)
         start_dev(self.name, self.root)
 
-    def _php(self, directory, command, env):
-        _run(
-            self.system,
-            "Upgrade scripts",
-            ["sh", "-c", f"cd {shlex.quote(directory)} && exec {command}"],
-            env,
-        )
-
     def relock(self):
-        for path in (
-            os.path.join(self.entry["data_root"], "upgrade.unlock"),
-            os.path.join(self.htdocs, "upgrade.unlock"),
-        ):
-            _remove(path)
-        log = "/tmp/dolibarr_install.log"
-        try:
-            if os.stat(log).st_uid == os.getuid():
-                os.remove(log)
-        except OSError:
-            pass
+        relock_native(self.entry)
 
     def rollback(self):
         self.relock()
