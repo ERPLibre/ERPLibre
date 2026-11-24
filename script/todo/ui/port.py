@@ -7,7 +7,7 @@ les questions de TODO, et deux ports qui le font.
 Un port répond à `menu(view)`, `ask(text, default, kind, timeout)`,
 `secret(text)`, `confirm(text, default, typed, timeout, back, letters)`,
 `choose(text, options, multi, default, labels, letters, names,
-timeout)`,
+timeout)`, `pause(text, letters, timeout, back)`,
 `pick_path(start, directory)`, `notice(text, level)`, `run(cmd, **opts)`
 et `open_view(view)`. `menu` et `ask` sont les deux primitives : elles
 montrent leur texte tel quel et rendent la ligne répondue, sans son saut
@@ -17,7 +17,8 @@ porte `timeout_s`) rend `default` à l'échéance ; pour une confirmation,
 le terminal rend ce défaut en un mot de la langue (`answer_word`), le
 canal web en y ou n, que `confirmed` relit tous deux. `menu` pose un message
 déjà fait : un `menu`, ou l'`ask` que construisent `confirm`, `choose` et
-`pick_path`. `BasePort` en déduit les autres questions.
+`pick_path` ; `pause` est un `choose`. `BasePort` en déduit les autres
+questions.
 
 Chaque question est aussi un message `todo.v1` (`question`, `menu_view`) :
 `speak`, un libellé court pour la voix ; `requires`, les capacités qu'un
@@ -458,6 +459,27 @@ class BasePort:
                 return [options[int(key) - 1] for key in keys]
             else:
                 return options[int(keys[0]) - 1]
+
+    def pause(self, text, letters=None, timeout=None, back=False):
+        """Une pause : `choose` sans option, [c] Continuer par défaut, les
+        actions de `letters` ({lettre: libellé}), [0] Retour. Rend "" pour
+        continuer : Entrée, « c », l'échéance de `timeout` et, à rebours,
+        Ctrl+D ; la lettre d'une action ; pour [0], et pour Ctrl+D hors
+        compte à rebours, None avec `back`, que l'appelant lit comme l'arrêt
+        de son action, et "" sans lui : une pause d'affichage n'a rien à
+        arrêter.
+        Une réponse invalide le dit et la question revient (`choose`).
+        ValueError, avant de demander, pour une lettre « c » dans
+        `letters`, et pour ce que `choose` refuse."""
+        if "c" in (letters or {}):
+            raise ValueError("c is the letter of Continue")
+        actions = {"c": t("Continue"), **(letters or {})}
+        answer = self.choose(
+            text, [], default="c", letters=actions, timeout=timeout
+        )
+        if answer is None:
+            return None if back else ""
+        return "" if answer == "c" else answer
 
     def pick_path(self, start, directory=False):
         """Le chemin absolu d'un fichier, ou avec `directory` d'un

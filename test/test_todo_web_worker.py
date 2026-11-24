@@ -974,6 +974,29 @@ class TestPipePort(unittest.TestCase):
         self.assertEqual(future.result(10), "beta")
         self.assertEqual(self.received(), {**answered, "qid": asked["qid"]})
 
+    def test_a_pause_reaches_the_page_as_a_choice_of_continue_or_back(self):
+        # Un test en échec laisse sa question posée : Ctrl+D la finit.
+        self.addCleanup(os.write, self.master, b"\x04")
+        future, asked = self.asking(self.port.pause, "forged-pause-vm is up")
+        self.assertEqual(
+            (asked["t"], asked["kind"], asked["multi"], asked["default"]),
+            ("ask", "choose", False, "c"),
+        )
+        self.assertEqual(
+            [(o["key"], o["label"]) for o in asked["options"]],
+            [("c", "Continue (default)"), ("0", "🔙 Back")],
+        )
+        self.assertEqual(asked["prompt"], "forged-pause-vm is up")
+        self.reply(t="answer", qid=asked["qid"], value="")
+        self.assertEqual(future.result(10), "")
+        closed = {"t": "answered", "qid": asked["qid"], "keys": ["c"]}
+        self.assertEqual(self.received(), closed)
+        # Annuler, hors compte à rebours, arrête une pause avec `back`.
+        stop = functools.partial(self.port.pause, back=True)
+        future, asked = self.asking(stop, "forged-pause-vm is up")
+        self.reply(t="cancel", qid=asked["qid"])
+        self.assertIsNone(future.result(10))
+
     def test_a_path_is_asked_over_the_channel_and_checked(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

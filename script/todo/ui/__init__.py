@@ -93,6 +93,12 @@ def choose(
     return _asked(port.choose, text, options, *rules)
 
 
+def pause(text, letters=None, timeout=None, back=False):
+    """Rend "" pour continuer, la lettre d'une action, ou None pour
+    arrêter avec `back` (`BasePort.pause`)."""
+    return _asked(current().pause, text, letters, timeout, back)
+
+
 def pick_path(start, directory=False):
     """Le chemin d'un fichier, ou d'un répertoire, choisi à partir de
     `start` ; None si l'utilisateur renonce."""

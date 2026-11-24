@@ -61,6 +61,10 @@ TRANSLATIONS = {
         "fr": "🔙 Retour",
         "en": "🔙 Back",
     },
+    "Continue": {
+        "fr": "Continuer",
+        "en": "Continue",
+    },
     # Execute submenu
     "Run - Execute and install an instance": {
         "fr": "🏃 Run - Exécuter et installer une instance",

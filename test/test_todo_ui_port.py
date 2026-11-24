@@ -92,9 +92,10 @@ class TestFacade(unittest.TestCase):
             self.assertEqual(ui.menu(view), "2")
             self.assertTrue(ui.confirm("Go?", default=True))
             self.assertIsNone(ui.pick_path(_forged_dir(self)))
+            self.assertEqual(ui.pause("Ready"), "")
             with self.assertRaises(EOFError):
                 ui.secret("Password: ")
-        self.assertEqual(ended, [1] * 6)
+        self.assertEqual(ended, [1] * 7)
 
     def test_confirm_passes_each_argument_to_the_bound_port(self):
         seen = []
@@ -907,6 +908,123 @@ class TestChoose(unittest.TestCase):
         with ui.bind(scripted):
             self.assertEqual(ui.choose("?", [1, 2], default=2, **rules), 2)
             self.assertEqual(ui.choose("?", [1, 2], default=2, **rules), 1)
+
+
+class TestPause(unittest.TestCase):
+    """Une pause est un choix sans option : [c] Continuer par défaut, les
+    actions de `letters`, [0] Retour. Elle rend "" pour continuer, la
+    lettre d'une action, et None avec `back` pour [0], et pour Ctrl+D hors
+    compte à rebours."""
+
+    def setUp(self):
+        _english(self)
+
+    def paused(self, answers, *args, **rules):
+        """(ce que rend la pause, les événements du port) quand elle
+        reçoit `answers`, puis Ctrl+D."""
+        scripted = port.ScriptedPort(answers)
+        return scripted.pause(*args, **rules), scripted.events
+
+    def test_the_pause_is_a_choice_whose_default_is_continue(self):
+        _, [asked] = self.paused(
+            [""], "forged_pause_db is ready", {"s": "Show the log"}
+        )
+        self.assertEqual(
+            asked["text"],
+            "forged_pause_db is ready\n[c] Continue (default)\n"
+            "[s] Show the log\n[0] 🔙 Back\n: ",
+        )
+        self.assertEqual(
+            (asked["kind"], asked["default"], asked["multi"]),
+            ("choose", "c", False),
+        )
+        self.assertEqual([o["key"] for o in asked["options"]], ["c", "s", "0"])
+        self.assertNotIn("timeout_s", asked)
+
+    def test_enter_c_and_its_capital_continue_a_letter_comes_back(self):
+        for answer in ("", "  ", "c", "C"):
+            with self.subTest(answer=answer):
+                self.assertEqual(self.paused([answer], "Ready")[0], "")
+        letters = {"s": "Show the log"}
+        for answer in ("s", "S"):
+            with self.subTest(answer=answer):
+                self.assertEqual(
+                    self.paused([answer], "Ready", letters)[0], "s"
+                )
+
+    def test_a_wrong_answer_says_so_and_asks_the_same_question(self):
+        chosen, events = self.paused(["1", "s"], "Ready", {"s": "Show"})
+        self.assertEqual(chosen, "s")
+        self.assertEqual(
+            [e["text"] for e in events if e["t"] == "notice"],
+            ["Invalid choice: 1"],
+        )
+        self.assertEqual(events[1]["level"], "error")
+        self.assertEqual(events[0], events[2])
+
+    def test_zero_and_ctrl_d_continue_without_back_and_stop_with_it(self):
+        for answers in (["0"], [EOFError()], []):
+            with self.subTest(answers=answers):
+                chosen, events = self.paused(list(answers), "Ready")
+                self.assertEqual((chosen, len(events)), ("", 1))
+                chosen, events = self.paused(list(answers), "Ready", back=True)
+                self.assertEqual((chosen, len(events)), (None, 1))
+        with self.assertRaises(KeyboardInterrupt):
+            self.paused([KeyboardInterrupt()], "Ready", back=True)
+
+    def test_at_a_countdown_ctrl_d_continues_even_with_back(self):
+        chosen, [asked] = self.paused(
+            [EOFError()], "Ready", timeout=5, back=True
+        )
+        self.assertEqual((chosen, asked["timeout_s"]), ("", 5))
+        chosen, _ = self.paused(["0"], "Ready", timeout=5, back=True)
+        self.assertIsNone(chosen)
+
+    def test_the_deadline_of_the_terminal_takes_continue(self):
+        calls = []
+
+        def deadline(text, default, seconds):
+            calls.append((text, default, seconds))
+            return default
+
+        with (
+            patch.dict(port.ORIGINAL, {"auto_ask.ask": deadline}),
+            redirect_stdout(io.StringIO()) as out,
+        ):
+            paused = port.TerminalPort().pause("Ready", timeout=5, back=True)
+        self.assertEqual(paused, "")
+        self.assertEqual(calls, [(": ", "c", 5)])
+        self.assertEqual(
+            out.getvalue(), "Ready\n[c] Continue (default)\n[0] 🔙 Back\n"
+        )
+
+    def test_a_letter_c_is_refused_before_asking(self):
+        for letters in ({"c": "Check"}, {"s": "Show", "c": "Check"}):
+            with self.subTest(letters=letters):
+                scripted = port.ScriptedPort([""])
+                with self.assertRaises(ValueError):
+                    scripted.pause("Ready", letters)
+                self.assertEqual(scripted.events, [])
+
+    def test_the_facade_passes_every_rule_to_the_bound_port(self):
+        seen = []
+
+        class Port(port.ScriptedPort):
+            def pause(self, *args):
+                seen.append(args)
+
+        with ui.bind(Port()):
+            ui.pause("Ready", {"s": "Show"}, 5, True)
+            ui.pause("Ready")
+        self.assertEqual(
+            seen,
+            [
+                ("Ready", {"s": "Show"}, 5, True),
+                ("Ready", None, None, False),
+            ],
+        )
+        with ui.bind(port.ScriptedPort(["s"])):
+            self.assertEqual(ui.pause("Ready", {"s": "Show"}), "s")
 
 
 class TestConfirm(unittest.TestCase):
