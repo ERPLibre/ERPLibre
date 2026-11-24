@@ -1623,9 +1623,8 @@ class TodoUpgrade:
             self._bump_install(bump, index, next_version)
             self._bump_switch(bump, index, next_version)
 
-            # A à E se marquent dans leurs méthodes, F ici : ses options
-            # et G lisent encore leur lettre dans `option_comment`.
-            option_comment = 5
+            # A à E et G se marquent dans leurs méthodes, F ici : sa marque
+            # s'écrit même quand la reprise saute la suite du palier.
             self.add_comment_progression(
                 f"4.{index}.F - Search missing module"
             )
@@ -1635,220 +1634,19 @@ class TodoUpgrade:
                 # if lst_module_missing_next_version and not lst_module_to_migrate:
                 if bump.lst_module_missing_next_version:
                     self._bump_missing_choice(bump, next_version)
-
-                    if bump.lst_module_to_delete:
-                        msg = f"4.{index}.{chr(option_comment + 65)}.option - Choose delete missing module"
-                        self.add_comment_progression(msg)
-
-                    self.switch_odoo(next_version - 1)
-
-                    if bump.lst_module_to_delete:
-                        # Delete if exist database
-                        self.todo_upgrade_execute(
-                            f"./script/database/db_restore.py -d {bump.database_name_upgrade} --only_drop",
-                        )
-                        # Duplicate database
-                        cmd_clone_database = f"./odoo_bin.sh db duplicate {bump.last_database_name} {bump.database_name_upgrade}"
-                        self.todo_upgrade_execute(cmd_clone_database)
-                        # Le clone est NEUF : ce qu'on a retiré du précédent
-                        # revient avec lui. La liste du palier
-                        # se rejoue donc ici, avec les modules choisis.
-                        self.uninstall_from_database(
-                            self.uninstall_list_for(
-                                next_version,
-                                run.database_name,
-                                bump.lst_module_to_delete,
-                            ),
-                            bump.database_name_upgrade,
-                            next_version,
-                        )
-                        self.install_from_database(
-                            bump.lst_module_to_install,
-                            bump.database_name_upgrade,
-                            next_version - 1,
-                        )
-
-                    if not bump.is_delete_all:
-                        msg = f"4.{index}.{chr(option_comment + 65)}.option - Choose auto-fix (not implemented yet)"
-                        self.add_comment_progression(msg)
-
-                        lst_module_to_migrate_code = set(
-                            bump.lst_module_missing_next_version
-                        ) - set(bump.lst_module_to_delete)
-                        (
-                            lst_module_missing_last,
-                            lst_module_duplicate_last,
-                            lst_module_exist_last,
-                            lst_module_error_last,
-                        ) = self.check_addons_exist(
-                            lst_module_to_migrate_code, get_all_info=True
-                        )
-
-                        if lst_module_missing_last:
-                            print(
-                                f"{t('Missing module error')} :"
-                                f" {lst_module_missing_last}"
-                            )
-                        if lst_module_duplicate_last:
-                            print(
-                                f"{t('Duplicate module error')} :"
-                                f" {lst_module_duplicate_last}"
-                            )
-                        if lst_module_error_last:
-                            print(
-                                f"{t('Module error')} : {lst_module_error_last}"
-                            )
-
-                        if lst_module_exist_last:
-                            odoo_name_last_version = (
-                                f"odoo{next_version - 1}.0"
-                            )
-                            odoo_name_actual_version = f"odoo{next_version}.0"
-                            for (
-                                module_name,
-                                module_path,
-                            ) in lst_module_exist_last:
-                                module_dir_path = os.path.dirname(module_path)
-                                module_dir_path_new_version = (
-                                    module_dir_path.replace(
-                                        odoo_name_last_version,
-                                        odoo_name_actual_version,
-                                    )
-                                )
-                                module_dir_path_manifest = os.path.join(
-                                    module_path, "__manifest__.py"
-                                )
-                                module_dir_new_version = os.path.join(
-                                    module_dir_path_new_version, module_name
-                                )
-                                module_dir_new_version_manifest = os.path.join(
-                                    module_dir_new_version, "__manifest__.py"
-                                )
-                                dct_module_to_migrate_module = {
-                                    "source_module_path": module_path,
-                                    "source_manifest_path": module_dir_path_manifest,
-                                    "source_addons_path": module_dir_path,
-                                    "target_module_path": module_dir_new_version,
-                                    "target_manifest_path": module_dir_new_version_manifest,
-                                    "target_addons_path": module_dir_path_new_version,
-                                    "module_name": module_name,
-                                    "source_version_odoo": next_version - 1,
-                                    "target_version_odoo": next_version,
-                                }
-                                # TODO move this into config
-                                bump.lst_module_to_migrate.append(
-                                    dct_module_to_migrate_module
-                                )
-
-                    self.dct_progression[
-                        "config_state_4_module_to_migrate_code"
-                    ][index] = bump.lst_module_to_migrate
-                    self.write_config()
-
-                    self.switch_odoo(next_version)
-                    # TODO auto-fix
-                    # TODO try to migrate module, find in previous version, application la migration vers une nouvelle version
-                    # TODO ajouté menu todo qui permet de faire une migration d'un module et migrer le générateur de code.
-                    # TODO when check module, reminder provenance
-                    # TODO implement asyncio instead of parallel
-                    # TODO detect when duplicate path module ou module manquant, prendre décision qui ont efface si dupliqué
-                    # TODO pourquoi web_ir_actions_act_multi est doublé dans odoo 13
+                    self._bump_delete_missing(run, bump, index, next_version)
+                    self._bump_code_to_migrate(bump, index, next_version)
 
                 bump.lst_module_search_missing_module[index] = True
                 self.dct_progression["state_4_search_missing_module"] = (
                     bump.lst_module_search_missing_module
                 )
                 self.write_config()
-            option_comment += 1
-            msg = f"4.{index}.{chr(option_comment + 65)} - Migrate module"
-            self.add_comment_progression(msg)
-            bump.lst_path_git_clone_migrate = []
+            self._bump_migrate_code(bump, index, next_version)
 
-            if not bump.lst_module_migrate_odoo[index]:
-                # TODO Searching module
-                #  search addons/addons
-                #  search read manifest and detect branch difference, manifest into private?
-                #  Extract module name and run migration to another list
-                #  Maybe check if already exist and show list or continue with overwrite
-                #  Expliquer pourquoi on ne fait pas le oca-port, c'est
-
-                config_migrate_repo = self.dct_progression.get(
-                    "config_migrate_repo", False
-                )
-                self.dct_progression["config_migrate_repo"] = (
-                    config_migrate_repo
-                )
-
-                if config_migrate_repo:
-                    dct_module_result = self.search_module_to_move(
-                        next_version - 1, next_version
-                    )
-
-                    # TODO code migration
-                    #  git stash
-                    #  call odoo-module-migrate, without commit
-
-                    source_module_path = dct_module_result.get(
-                        "source_module_path"
-                    )
-                    if not source_module_path:
-                        _logger.error(
-                            f"Missing source module path '{source_module_path}'"
-                        )
-                    else:
-                        if os.path.exists(
-                            os.path.join(source_module_path, ".git")
-                        ):
-                            self.todo_upgrade_execute(
-                                f"cd '{source_module_path}' && git stash && cd ~-"
-                            )
-
-                    target_module_path = dct_module_result.get(
-                        "target_module_path"
-                    )
-                    if not target_module_path:
-                        _logger.error(
-                            f"Missing target module path '{target_module_path}'"
-                        )
-                    else:
-                        if os.path.exists(
-                            os.path.join(target_module_path, ".git")
-                        ):
-                            self.todo_upgrade_execute(
-                                f"cd '{target_module_path}' && git stash && cd ~-"
-                            )
-
-                    lst_module_to_migrate_all = dct_module_result.get(
-                        "lst_module", []
-                    )
-                else:
-                    lst_module_to_migrate_all = []
-
-                # TODO remove duplicate au lieu d'extend
-                lst_module_to_migrate_all.extend(bump.lst_module_to_migrate)
-
-                self.internal_module_upgrade(
-                    next_version,
-                    lst_module_to_migrate_all,
-                    bump.lst_path_git_clone_migrate,
-                )
-
-                bump.lst_module_migrate_odoo[index] = True
-                self.dct_progression["state_4_module_migrate_odoo_lst"] = (
-                    bump.lst_module_migrate_odoo
-                )
-                self.write_config()
-
-                print(
-                    f"✅ -> {t('Module upgrade done for Odoo')}{next_version}"
-                )
-            else:
-                print(
-                    f"✅ -> {t('Module upgrade already done for Odoo')}"
-                    f"{next_version}"
-                )
-
-            option_comment += 1
+            # H et I lisent leur lettre dans `option_comment` : 7 donne
+            # H, son incrément I.
+            option_comment = 7
             msg = f"4.{index}.{chr(option_comment + 65)} - Fix migrate code"
             self.add_comment_progression(msg)
 
@@ -3028,8 +2826,8 @@ class TodoUpgrade:
         )
 
     def _bump_clone(self, run, bump, index, next_version):
-        """Palier B : la base de `next_version`. Crée le dossier des
-        addons de la version s'il manque. Tant que
+        """Palier B : la base de `next_version`. Marque son étape B au
+        journal. Crée le dossier des addons de la version s'il manque. Tant que
         `bump.lst_clone_odoo[index]` n'est pas cochée, active la version
         précédente, supprime `bump.database_name_upgrade` si elle existe
         et la recrée en copie de `bump.last_database_name` ; une copie
@@ -3084,7 +2882,8 @@ class TodoUpgrade:
         return True
 
     def _bump_uninstall(self, run, bump, index, next_version):
-        """Palier C. Tant que `bump.lst_module_uninstall_module[index]`
+        """Palier C. Marque son étape C au journal. Tant que
+        `bump.lst_module_uninstall_module[index]`
         n'est pas cochée, pose dans `bump.lst_module_to_uninstall` les
         modules de `config_state_4_uninstall_module` pour ce palier et
         ceux des listes du passage à `next_version`, la liste propre à
@@ -3132,8 +2931,8 @@ class TodoUpgrade:
         self.write_config()
 
     def _bump_install(self, bump, index, next_version):
-        """Palier D. Vers 13, ajoute `dms` aux modules à installer
-        quand `bump.lst_module_to_analyse` le porte et que
+        """Palier D. Marque son étape D au journal. Vers 13, ajoute `dms` aux
+        modules à installer quand `bump.lst_module_to_analyse` le porte et que
         `dct_module_exist` ne porte pas `muk_dms`. Tant que
         `bump.lst_module_install_module[index]` n'est pas cochée, pose
         dans `bump.lst_module_to_install` les modules de
@@ -3377,6 +3176,234 @@ class TodoUpgrade:
                 )
                 lst_to_extend = [a.strip() for a in want_continue.split(",")]
                 bump.lst_module_to_delete.extend(lst_to_extend)
+
+    def _bump_delete_missing(self, run, bump, index, next_version):
+        """Palier F, la suppression. Quand `bump.lst_module_to_delete`
+        n'est pas vide, marque son option F au journal. Active la version
+        précédente dans tous les cas. Une liste non vide supprime ensuite
+        `bump.database_name_upgrade` si elle existe, la recrée en copie de
+        `bump.last_database_name`, y désinstalle les modules choisis et
+        ceux des listes du passage à `next_version`, la liste propre à
+        `run.database_name` puis la commune, et y réinstalle
+        `bump.lst_module_to_install` sous la version précédente."""
+        if bump.lst_module_to_delete:
+            self.add_comment_progression(
+                f"4.{index}.F.option - Choose delete missing module"
+            )
+
+        self.switch_odoo(next_version - 1)
+
+        if bump.lst_module_to_delete:
+            # Delete if exist database
+            self.todo_upgrade_execute(
+                f"./script/database/db_restore.py -d {bump.database_name_upgrade} --only_drop",
+            )
+            # Duplicate database
+            cmd_clone_database = f"./odoo_bin.sh db duplicate {bump.last_database_name} {bump.database_name_upgrade}"
+            self.todo_upgrade_execute(cmd_clone_database)
+            # Le clone est NEUF : ce qu'on a retiré du précédent
+            # revient avec lui. La liste du palier
+            # se rejoue donc ici, avec les modules choisis.
+            self.uninstall_from_database(
+                self.uninstall_list_for(
+                    next_version,
+                    run.database_name,
+                    bump.lst_module_to_delete,
+                ),
+                bump.database_name_upgrade,
+                next_version,
+            )
+            self.install_from_database(
+                bump.lst_module_to_install,
+                bump.database_name_upgrade,
+                next_version - 1,
+            )
+
+    def _bump_code_to_migrate(self, bump, index, next_version):
+        """Palier F, le code à migrer. Quand `bump.is_delete_all` est faux,
+        marque son option F au journal, cherche dans les addons de la
+        version active les manquants que `bump.lst_module_to_delete` ne
+        prend pas. S'appelle après `_bump_delete_missing`, qui active la
+        version précédente : c'est là qu'elle cherche. Imprime ceux qui
+        manquent, sont en double ou en erreur, et ajoute à
+        `bump.lst_module_to_migrate` un dictionnaire de chemins source et
+        cible par module trouvé. Écrit cette liste sous
+        `config_state_4_module_to_migrate_code` de `dct_progression` pour
+        ce palier, l'enregistre, puis active `next_version`."""
+        if not bump.is_delete_all:
+            self.add_comment_progression(
+                f"4.{index}.F.option - Choose auto-fix (not implemented yet)"
+            )
+
+            lst_module_to_migrate_code = set(
+                bump.lst_module_missing_next_version
+            ) - set(bump.lst_module_to_delete)
+            (
+                lst_module_missing_last,
+                lst_module_duplicate_last,
+                lst_module_exist_last,
+                lst_module_error_last,
+            ) = self.check_addons_exist(
+                lst_module_to_migrate_code, get_all_info=True
+            )
+
+            if lst_module_missing_last:
+                print(
+                    f"{t('Missing module error')} : {lst_module_missing_last}"
+                )
+            if lst_module_duplicate_last:
+                print(
+                    f"{t('Duplicate module error')} :"
+                    f" {lst_module_duplicate_last}"
+                )
+            if lst_module_error_last:
+                print(f"{t('Module error')} : {lst_module_error_last}")
+
+            if lst_module_exist_last:
+                odoo_name_last_version = f"odoo{next_version - 1}.0"
+                odoo_name_actual_version = f"odoo{next_version}.0"
+                for (
+                    module_name,
+                    module_path,
+                ) in lst_module_exist_last:
+                    module_dir_path = os.path.dirname(module_path)
+                    module_dir_path_new_version = module_dir_path.replace(
+                        odoo_name_last_version,
+                        odoo_name_actual_version,
+                    )
+                    module_dir_path_manifest = os.path.join(
+                        module_path, "__manifest__.py"
+                    )
+                    module_dir_new_version = os.path.join(
+                        module_dir_path_new_version, module_name
+                    )
+                    module_dir_new_version_manifest = os.path.join(
+                        module_dir_new_version, "__manifest__.py"
+                    )
+                    dct_module_to_migrate_module = {
+                        "source_module_path": module_path,
+                        "source_manifest_path": module_dir_path_manifest,
+                        "source_addons_path": module_dir_path,
+                        "target_module_path": module_dir_new_version,
+                        "target_manifest_path": module_dir_new_version_manifest,
+                        "target_addons_path": module_dir_path_new_version,
+                        "module_name": module_name,
+                        "source_version_odoo": next_version - 1,
+                        "target_version_odoo": next_version,
+                    }
+                    # TODO move this into config
+                    bump.lst_module_to_migrate.append(
+                        dct_module_to_migrate_module
+                    )
+
+        self.dct_progression["config_state_4_module_to_migrate_code"][
+            index
+        ] = bump.lst_module_to_migrate
+        self.write_config()
+
+        self.switch_odoo(next_version)
+        # TODO auto-fix
+        # TODO try to migrate module, find in previous version, application la migration vers une nouvelle version
+        # TODO ajouté menu todo qui permet de faire une migration d'un module et migrer le générateur de code.
+        # TODO when check module, reminder provenance
+        # TODO implement asyncio instead of parallel
+        # TODO detect when duplicate path module ou module manquant, prendre décision qui ont efface si dupliqué
+        # TODO pourquoi web_ir_actions_act_multi est doublé dans odoo 13
+
+    def _bump_migrate_code(self, bump, index, next_version):
+        """Palier G. Marque son étape G au journal et vide
+        `bump.lst_path_git_clone_migrate`. Tant que
+        `bump.lst_module_migrate_odoo[index]` n'est pas cochée : quand
+        `config_migrate_repo` de `dct_progression` est vrai (posé faux
+        quand il manque), cherche les modules à déplacer vers
+        `next_version` et met de côté (`git stash`) les changements de
+        leurs dépôts source et cible ; migre ensuite le code de ces
+        modules et de `bump.lst_module_to_migrate` vers `next_version`, ce
+        qui remplit `bump.lst_path_git_clone_migrate`, puis coche la case,
+        écrit `state_4_module_migrate_odoo_lst` dans `dct_progression` et
+        l'enregistre."""
+        self.add_comment_progression(f"4.{index}.G - Migrate module")
+        bump.lst_path_git_clone_migrate = []
+
+        if not bump.lst_module_migrate_odoo[index]:
+            # TODO Searching module
+            #  search addons/addons
+            #  search read manifest and detect branch difference, manifest into private?
+            #  Extract module name and run migration to another list
+            #  Maybe check if already exist and show list or continue with overwrite
+            #  Expliquer pourquoi on ne fait pas le oca-port, c'est
+
+            config_migrate_repo = self.dct_progression.get(
+                "config_migrate_repo", False
+            )
+            self.dct_progression["config_migrate_repo"] = config_migrate_repo
+
+            if config_migrate_repo:
+                dct_module_result = self.search_module_to_move(
+                    next_version - 1, next_version
+                )
+
+                # TODO code migration
+                #  git stash
+                #  call odoo-module-migrate, without commit
+
+                source_module_path = dct_module_result.get(
+                    "source_module_path"
+                )
+                if not source_module_path:
+                    _logger.error(
+                        f"Missing source module path '{source_module_path}'"
+                    )
+                else:
+                    if os.path.exists(
+                        os.path.join(source_module_path, ".git")
+                    ):
+                        self.todo_upgrade_execute(
+                            f"cd '{source_module_path}' && git stash && cd ~-"
+                        )
+
+                target_module_path = dct_module_result.get(
+                    "target_module_path"
+                )
+                if not target_module_path:
+                    _logger.error(
+                        f"Missing target module path '{target_module_path}'"
+                    )
+                else:
+                    if os.path.exists(
+                        os.path.join(target_module_path, ".git")
+                    ):
+                        self.todo_upgrade_execute(
+                            f"cd '{target_module_path}' && git stash && cd ~-"
+                        )
+
+                lst_module_to_migrate_all = dct_module_result.get(
+                    "lst_module", []
+                )
+            else:
+                lst_module_to_migrate_all = []
+
+            # TODO remove duplicate au lieu d'extend
+            lst_module_to_migrate_all.extend(bump.lst_module_to_migrate)
+
+            self.internal_module_upgrade(
+                next_version,
+                lst_module_to_migrate_all,
+                bump.lst_path_git_clone_migrate,
+            )
+
+            bump.lst_module_migrate_odoo[index] = True
+            self.dct_progression["state_4_module_migrate_odoo_lst"] = (
+                bump.lst_module_migrate_odoo
+            )
+            self.write_config()
+
+            print(f"✅ -> {t('Module upgrade done for Odoo')}{next_version}")
+        else:
+            print(
+                f"✅ -> {t('Module upgrade already done for Odoo')}"
+                f"{next_version}"
+            )
 
     def _begin_step(self, label):
         """Ouvre l'étape `label` du déroulé : son en-tête à l'écran
