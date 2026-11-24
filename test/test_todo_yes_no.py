@@ -1328,7 +1328,7 @@ YES_NO_COMPARES = {
     ("script/todo/todo.py", "_telemetry_tui_loop"): (
         "une pause : « r » ou oui revient au suivi, Entrée quitte"
     ),
-    ("script/todo/todo_upgrade.py", "execute_odoo_upgrade"): (
+    ("script/todo/todo_upgrade.py", "_bump_missing_choice"): (
         "« n » = aucun, dans la liste des modules manquants à supprimer"
     ),
     ("script/todo/todo_upgrade.py", "prompt_reset_stale_cow_views"): (

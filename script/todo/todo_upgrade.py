@@ -1621,203 +1621,20 @@ class TodoUpgrade:
                 return
             self._bump_uninstall(run, bump, index, next_version)
             self._bump_install(bump, index, next_version)
+            self._bump_switch(bump, index, next_version)
 
-            # A à D se marquent dans leurs méthodes : la lettre suivante est E.
-            option_comment = 4
-            msg = f"4.{index}.{chr(option_comment + 65)} - Switch Odoo"
-            self.add_comment_progression(msg)
-
-            if not bump.lst_switch_odoo[index]:
-                self.switch_odoo(next_version)
-                bump.lst_switch_odoo[index] = True
-                self.dct_progression["state_4_switch_odoo_lst"] = (
-                    bump.lst_switch_odoo
-                )
-                self.write_config()
-                print(
-                    f"✅ -> {t('Switch done with update for Odoo')}"
-                    f"{next_version}"
-                )
-            else:
-                print(
-                    f"✅ -> {t('Switch already done for Odoo')}{next_version}"
-                )
-
-            lst_state_4_module_migrate_code = self.dct_progression.get(
-                "config_state_4_module_to_migrate_code",
-                [[]] * len(bump.lst_next_version),
+            # A à E se marquent dans leurs méthodes, F ici : ses options
+            # et G lisent encore leur lettre dans `option_comment`.
+            option_comment = 5
+            self.add_comment_progression(
+                f"4.{index}.F - Search missing module"
             )
-            if (
-                "config_state_4_module_to_migrate_code"
-                not in self.dct_progression.keys()
-            ):
-                self.dct_progression[
-                    "config_state_4_module_to_migrate_code"
-                ] = lst_state_4_module_migrate_code
-            bump.lst_module_to_migrate = lst_state_4_module_migrate_code[index]
-
-            option_comment += 1
-            msg = (
-                f"4.{index}.{chr(option_comment + 65)} - Search missing module"
-            )
-            self.add_comment_progression(msg)
 
             if not bump.lst_module_search_missing_module[index]:
-                lst_module_to_analyse_updated = []
-                for bd_module in bump.lst_module_to_analyse:
-                    if (
-                        bump.lst_module_to_uninstall
-                        and bd_module in bump.lst_module_to_uninstall
-                    ):
-                        # Ignore check if uninstall before
-                        continue
-                    lst_module_to_analyse_updated.append(bd_module)
-
-                # TODO remove from list past module deleted
-                lst_module_to_check = [
-                    a
-                    for a in lst_module_to_analyse_updated
-                    if a not in bump.lst_module_to_delete_last_version
-                ]
-                (
-                    bump.lst_module_missing_next_version,
-                    lst_module_duplicate_next_version,
-                ) = self.check_addons_exist(lst_module_to_check)
-
-                bump.lst_module_missing_next_version = sorted(
-                    list(set(bump.lst_module_missing_next_version))
-                )
-
-                self.dct_progression["state_4_len_lst_module_missing"] = len(
-                    bump.lst_module_missing_next_version
-                )
-                self.dct_progression["state_4_lst_module_missing"] = (
-                    bump.lst_module_missing_next_version
-                )
-
-                lst_module_duplicate = sorted(
-                    list(set(lst_module_duplicate_next_version))
-                )
-
-                self.dct_progression["state_4_len_lst_module_duplicate"] = len(
-                    lst_module_duplicate
-                )
-                self.dct_progression["state_4_lst_module_duplicate"] = (
-                    lst_module_duplicate
-                )
-
-                if lst_module_duplicate:
-                    print(f"{t('Duplicate module in Odoo')}{next_version} : ")
-                    print(lst_module_duplicate)
-                    self.ask(
-                        f"💬 {t('Duplicate module error detected, handle it')}"
-                        f" {t('manually then press enter to continue.')}"
-                    )
+                self._bump_search_missing(bump, next_version)
                 # if lst_module_missing_next_version and not lst_module_to_migrate:
                 if bump.lst_module_missing_next_version:
-                    # TODO support when lst_module_to_migrate is fill
-                    bump.lst_module_to_migrate = []
-                    print(
-                        f"👹 {t('Missing module error detected, missing in')}"
-                        f" Odoo{next_version} :"
-                    )
-                    for index_missing_module, module_missing in enumerate(
-                        bump.lst_module_missing_next_version
-                    ):
-                        old_path = self.dct_progression.get(
-                            "dct_module_exist", {}
-                        ).get(module_missing)
-                        print(
-                            f"[{index_missing_module}] {module_missing} - {old_path}"
-                        )
-                    print(f"[a] {t('All of the list above')}")
-                    print(f"[e] {t('Add an extra custom one')}")
-
-                    want_continue = (
-                        self.ask(
-                            f"💬 {t('List the missing modules to delete,')}"
-                            f" {t('separated by commas. The others will be')}"
-                            f" {t('migrated')}"
-                            f" ({t('Enter = all, n = none')}) : ",
-                            default="a",
-                        )
-                        .strip()
-                        .lower()
-                    )
-
-                    bump.is_delete_all = False
-
-                    # « n » saute le bloc ENTIER, ajouts par version compris :
-                    # Entrée valant « toutes », il faut un mot pour dire non,
-                    # et il doit vraiment ne rien supprimer.
-                    if want_continue == "n":
-                        want_continue = ""
-                    if want_continue:
-                        lst_want_continue = [
-                            a.strip() for a in want_continue.split(",")
-                        ]
-                        if "a" in lst_want_continue:
-                            bump.is_delete_all = True
-                            bump.lst_module_to_delete = [
-                                bump.lst_module_missing_next_version[a]
-                                for a in range(
-                                    len(bump.lst_module_missing_next_version)
-                                )
-                            ]
-                        else:
-                            # TODO show error if the index is wrong
-                            lst_want_continue_number = [
-                                int(a)
-                                for a in lst_want_continue
-                                if a.isdigit()
-                            ]
-                            bump.lst_module_to_delete = [
-                                bump.lst_module_missing_next_version[a]
-                                for a in lst_want_continue_number
-                                if 0
-                                <= a
-                                < len(bump.lst_module_missing_next_version)
-                            ]
-                            if len(bump.lst_module_to_delete) == len(
-                                bump.lst_module_missing_next_version
-                            ):
-                                bump.is_delete_all = True
-
-                        if next_version == 15:
-                            bump.lst_module_to_delete.append(
-                                "users_default_groups"
-                            )
-                            bump.lst_module_to_delete.append(
-                                "web_editor_backend_context"
-                            )
-                            bump.lst_module_to_delete.append(
-                                "website_google_analytics_fixed"
-                            )
-                        elif next_version == 17:
-                            bump.lst_module_to_delete.append(
-                                "export_delete_login_log"
-                            )
-                        elif next_version == 18:
-                            bump.lst_module_to_delete.append(
-                                "base_attachment_object_storage"
-                            )
-                            bump.lst_module_to_delete.append(
-                                "user_password_strength"
-                            )
-
-                        if "e" in lst_want_continue:
-                            want_continue = (
-                                self.ask(
-                                    f"💬 {t('List the module names to delete,')}"
-                                    f" {t('separated by commas')} : "
-                                )
-                                .strip()
-                                .lower()
-                            )
-                            lst_to_extend = [
-                                a.strip() for a in want_continue.split(",")
-                            ]
-                            bump.lst_module_to_delete.extend(lst_to_extend)
+                    self._bump_missing_choice(bump, next_version)
 
                     if bump.lst_module_to_delete:
                         msg = f"4.{index}.{chr(option_comment + 65)}.option - Choose delete missing module"
@@ -3366,6 +3183,200 @@ class TodoUpgrade:
             bump.lst_module_install_module
         )
         self.write_config()
+
+    def _bump_switch(self, bump, index, next_version):
+        """Palier E. Marque son étape E au journal. Tant que
+        `bump.lst_switch_odoo[index]` n'est pas cochée, active
+        `next_version`, coche la case, écrit
+        `state_4_switch_odoo_lst` dans `dct_progression` et l'enregistre.
+        Pose ensuite `config_state_4_module_to_migrate_code` dans
+        `dct_progression` quand il n'y est pas, une liste vide par
+        version, sans l'enregistrer ; `bump.lst_module_to_migrate` devient
+        la liste de ce palier."""
+        self.add_comment_progression(f"4.{index}.E - Switch Odoo")
+
+        if not bump.lst_switch_odoo[index]:
+            self.switch_odoo(next_version)
+            bump.lst_switch_odoo[index] = True
+            self.dct_progression["state_4_switch_odoo_lst"] = (
+                bump.lst_switch_odoo
+            )
+            self.write_config()
+            print(
+                f"✅ -> {t('Switch done with update for Odoo')}{next_version}"
+            )
+        else:
+            print(f"✅ -> {t('Switch already done for Odoo')}{next_version}")
+
+        lst_state_4_module_migrate_code = self.dct_progression.get(
+            "config_state_4_module_to_migrate_code",
+            [[]] * len(bump.lst_next_version),
+        )
+        if (
+            "config_state_4_module_to_migrate_code"
+            not in self.dct_progression.keys()
+        ):
+            self.dct_progression["config_state_4_module_to_migrate_code"] = (
+                lst_state_4_module_migrate_code
+            )
+        bump.lst_module_to_migrate = lst_state_4_module_migrate_code[index]
+
+    def _bump_search_missing(self, bump, next_version):
+        """Palier F, la recherche. Parmi `bump.lst_module_to_analyse`,
+        hors de `bump.lst_module_to_uninstall` et des modules que les
+        paliers précédents ont supprimés
+        (`bump.lst_module_to_delete_last_version`), cherche dans les
+        addons de la version active ceux qui manquent et ceux qui sont en
+        double. Pose les manquants, triés et sans doublon, dans
+        `bump.lst_module_missing_next_version`, et écrit le nombre et la
+        liste des manquants, puis des doublons, dans `dct_progression`,
+        sans l'enregistrer. Des doublons s'affichent, puis une question
+        attend qu'on les règle à la main ; sa réponse ne compte pas."""
+        lst_module_to_analyse_updated = []
+        for bd_module in bump.lst_module_to_analyse:
+            if (
+                bump.lst_module_to_uninstall
+                and bd_module in bump.lst_module_to_uninstall
+            ):
+                # Ignore check if uninstall before
+                continue
+            lst_module_to_analyse_updated.append(bd_module)
+
+        # TODO remove from list past module deleted
+        lst_module_to_check = [
+            a
+            for a in lst_module_to_analyse_updated
+            if a not in bump.lst_module_to_delete_last_version
+        ]
+        (
+            bump.lst_module_missing_next_version,
+            lst_module_duplicate_next_version,
+        ) = self.check_addons_exist(lst_module_to_check)
+
+        bump.lst_module_missing_next_version = sorted(
+            list(set(bump.lst_module_missing_next_version))
+        )
+
+        self.dct_progression["state_4_len_lst_module_missing"] = len(
+            bump.lst_module_missing_next_version
+        )
+        self.dct_progression["state_4_lst_module_missing"] = (
+            bump.lst_module_missing_next_version
+        )
+
+        lst_module_duplicate = sorted(
+            list(set(lst_module_duplicate_next_version))
+        )
+
+        self.dct_progression["state_4_len_lst_module_duplicate"] = len(
+            lst_module_duplicate
+        )
+        self.dct_progression["state_4_lst_module_duplicate"] = (
+            lst_module_duplicate
+        )
+
+        if lst_module_duplicate:
+            print(f"{t('Duplicate module in Odoo')}{next_version} : ")
+            print(lst_module_duplicate)
+            self.ask(
+                f"💬 {t('Duplicate module error detected, handle it')}"
+                f" {t('manually then press enter to continue.')}"
+            )
+
+    def _bump_missing_choice(self, bump, next_version):
+        """Palier F, le choix, quand `bump.lst_module_missing_next_version`
+        n'est pas vide. Vide `bump.lst_module_to_migrate`, montre chaque
+        module manquant avec son numéro et son ancien chemin, et demande
+        ceux à supprimer, séparés par des virgules : « a », le défaut, les
+        prend tous ; des numéros prennent ceux-là, un numéro hors de la
+        liste ne compte pas ; « n » n'en prend aucun ; « e » demande en
+        plus des noms à ajouter. Sauf sur « n », la suppression reçoit
+        aussi les modules que le passage à 15, 17 ou 18 retire toujours.
+        Pose `bump.lst_module_to_delete`, et `bump.is_delete_all`, vrai
+        quand tous les manquants partent."""
+        # TODO support when lst_module_to_migrate is fill
+        bump.lst_module_to_migrate = []
+        print(
+            f"👹 {t('Missing module error detected, missing in')}"
+            f" Odoo{next_version} :"
+        )
+        for index_missing_module, module_missing in enumerate(
+            bump.lst_module_missing_next_version
+        ):
+            old_path = self.dct_progression.get("dct_module_exist", {}).get(
+                module_missing
+            )
+            print(f"[{index_missing_module}] {module_missing} - {old_path}")
+        print(f"[a] {t('All of the list above')}")
+        print(f"[e] {t('Add an extra custom one')}")
+
+        want_continue = (
+            self.ask(
+                f"💬 {t('List the missing modules to delete,')}"
+                f" {t('separated by commas. The others will be')}"
+                f" {t('migrated')}"
+                f" ({t('Enter = all, n = none')}) : ",
+                default="a",
+            )
+            .strip()
+            .lower()
+        )
+
+        bump.is_delete_all = False
+
+        # « n » saute le bloc ENTIER, ajouts par version compris :
+        # Entrée valant « toutes », il faut un mot pour dire non,
+        # et il doit vraiment ne rien supprimer.
+        if want_continue == "n":
+            want_continue = ""
+        if want_continue:
+            lst_want_continue = [a.strip() for a in want_continue.split(",")]
+            if "a" in lst_want_continue:
+                bump.is_delete_all = True
+                bump.lst_module_to_delete = [
+                    bump.lst_module_missing_next_version[a]
+                    for a in range(len(bump.lst_module_missing_next_version))
+                ]
+            else:
+                # TODO show error if the index is wrong
+                lst_want_continue_number = [
+                    int(a) for a in lst_want_continue if a.isdigit()
+                ]
+                bump.lst_module_to_delete = [
+                    bump.lst_module_missing_next_version[a]
+                    for a in lst_want_continue_number
+                    if 0 <= a < len(bump.lst_module_missing_next_version)
+                ]
+                if len(bump.lst_module_to_delete) == len(
+                    bump.lst_module_missing_next_version
+                ):
+                    bump.is_delete_all = True
+
+            if next_version == 15:
+                bump.lst_module_to_delete.append("users_default_groups")
+                bump.lst_module_to_delete.append("web_editor_backend_context")
+                bump.lst_module_to_delete.append(
+                    "website_google_analytics_fixed"
+                )
+            elif next_version == 17:
+                bump.lst_module_to_delete.append("export_delete_login_log")
+            elif next_version == 18:
+                bump.lst_module_to_delete.append(
+                    "base_attachment_object_storage"
+                )
+                bump.lst_module_to_delete.append("user_password_strength")
+
+            if "e" in lst_want_continue:
+                want_continue = (
+                    self.ask(
+                        f"💬 {t('List the module names to delete,')}"
+                        f" {t('separated by commas')} : "
+                    )
+                    .strip()
+                    .lower()
+                )
+                lst_to_extend = [a.strip() for a in want_continue.split(",")]
+                bump.lst_module_to_delete.extend(lst_to_extend)
 
     def _begin_step(self, label):
         """Ouvre l'étape `label` du déroulé : son en-tête à l'écran
