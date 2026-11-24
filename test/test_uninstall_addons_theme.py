@@ -30,7 +30,9 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(REPO, "script", "addons", "uninstall_addons_theme.sh")
 
 sys.path.insert(0, os.path.join(REPO, "script", "addons"))
+sys.path.insert(0, os.path.join(REPO, "test"))
 import theme_leftover  # noqa: E402
+from todo_upgrade_source import run_source  # noqa: E402
 
 
 class TestTheScriptShape(unittest.TestCase):
@@ -220,11 +222,7 @@ class TestTheMigrationOffersIt(unittest.TestCase):
     def test_it_is_asked_before_the_first_bump(self):
         # L'ordre est le point : posée après le premier palier, la question
         # arrive quand les copies ont déjà traversé un renommage.
-        import inspect
-
-        from script.todo.todo_upgrade import TodoUpgrade
-
-        source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
+        source = run_source()
         appel = source.index("prompt_uninstall_theme")
         palier = source.index("4 - Upgrade version with OpenUpgrade")
         self.assertLess(appel, palier)
@@ -457,11 +455,7 @@ class TestTheMisleadingErrorCode(unittest.TestCase):
     def test_the_cow_check_no_longer_goes_through_the_capturing_executor(self):
         # exec_command_live imprime « Command returned error code: 1 » dès
         # qu'un code non nul sort, y compris sur un rapport qui va bien.
-        import inspect
-
-        from script.todo.todo_upgrade import TodoUpgrade
-
-        source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
+        source = run_source()
         avant = source[: source.index("check_cow_views.py")]
         terminal = max(
             avant.rfind("run_on_terminal("), avant.rfind("run_captured(")

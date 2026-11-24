@@ -23,10 +23,15 @@ l'arbre syntaxique, jamais le texte.
 """
 
 import ast
+import sys
 import unittest
 from pathlib import Path
 
-from script.todo.todo_upgrade import TodoUpgrade
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from todo_upgrade_source import run_source  # noqa: E402
+
+from script.todo.todo_upgrade import TodoUpgrade  # noqa: E402
 
 PILOTE = (
     Path(__file__).resolve().parent.parent
@@ -128,28 +133,52 @@ class TestTheyAreActuallyCalled(unittest.TestCase):
                 return noeud
         raise AssertionError("boucle des paliers introuvable")
 
+    def _portee_des_paliers(self):
+        """Les plages de lignes que joue un palier : la boucle, et chaque
+        méthode `_bump_*` qu'elle appelle, de proche en proche."""
+        methodes = {
+            n.name: n
+            for n in ast.walk(self.arbre)
+            if isinstance(n, ast.FunctionDef) and n.name.startswith("_bump_")
+        }
+        portee, a_lire = [], [self._boucle_des_paliers()]
+        while a_lire:
+            noeud = a_lire.pop()
+            portee.append((noeud.lineno, noeud.end_lineno))
+            for appel in ast.walk(noeud):
+                nom = getattr(getattr(appel, "func", None), "attr", "")
+                if isinstance(appel, ast.Call) and nom in methodes:
+                    a_lire.append(methodes.pop(nom))
+        return portee
+
     def test_both_repairs_are_called_from_the_tier_loop(self):
-        boucle = self._boucle_des_paliers()
+        portee = self._portee_des_paliers()
         for nom in ("drop_duplicate_index", "restore_config_defaults"):
             dedans = [
                 n
                 for n in self.appels.get(nom, [])
-                if boucle.lineno < n.lineno < boucle.end_lineno
+                if any(debut <= n.lineno <= fin for debut, fin in portee)
             ]
             self.assertEqual(len(dedans), 1, nom)
 
     def test_the_index_repair_comes_after_the_cleanup(self):
-        """Le nettoyage supprime des colonnes, donc leurs index avec."""
-        nettoyage = self.appels["prompt_database_cleanup"][-1].lineno
-        index = self.appels["drop_duplicate_index"][0].lineno
-        fumee = self.appels["prompt_smoke_public_url"][-1].lineno
+        """Le nettoyage supprime des colonnes, donc leurs index avec.
+
+        L'ordre se lit dans le déroulé (`run_source`) : la place des
+        méthodes d'étape dans le fichier ne dit pas celui de l'exécution.
+        Le déroulé ne porte pas les docstrings des deux réparations."""
+        deroule = run_source()
+        nettoyage = deroule.rindex("self.prompt_database_cleanup(")
+        index = deroule.index("self.drop_duplicate_index(")
+        fumee = deroule.rindex("self.prompt_smoke_public_url(")
         self.assertLess(nettoyage, index)
         self.assertLess(index, fumee)
 
     def test_the_defaults_repair_runs_before_the_smoke_test(self):
         """Le test de fumée doit voir une base cohérente."""
-        defauts = self.appels["restore_config_defaults"][0].lineno
-        fumee = self.appels["prompt_smoke_public_url"][-1].lineno
+        deroule = run_source()
+        defauts = deroule.index("self.restore_config_defaults(")
+        fumee = deroule.rindex("self.prompt_smoke_public_url(")
         self.assertLess(defauts, fumee)
 
     def test_the_last_step_is_computed_from_the_loop_itself(self):

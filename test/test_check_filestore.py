@@ -940,7 +940,9 @@ class TestTheMigrationWiring(unittest.TestCase):
         # REVIENNENT : purger là trancherait sur du transitoire.
         src = self.source("script/todo/todo_upgrade.py")
         self.assertIn("prompt_purge_dead_attachments", src)
-        appel = "self.prompt_purge_dead_attachments(database_name_upgrade)"
+        # L'appel sans son argument : la base qu'il reçoit peut changer de
+        # nom ou d'objet porteur sans que l'ordre change.
+        appel = "self.prompt_purge_dead_attachments("
         self.assertEqual(src.count(appel), 1)
         boucle = src.index("for index, next_version in enumerate(")
         self.assertGreater(
@@ -953,7 +955,7 @@ class TestTheMigrationWiring(unittest.TestCase):
         # Qui veut garder l'état d'avant refuse la purge ; la sauvegarde
         # qui suit doit capturer l'état nettoyé.
         src = self.source("script/todo/todo_upgrade.py")
-        appel = "self.prompt_purge_dead_attachments(database_name_upgrade)"
+        appel = "self.prompt_purge_dead_attachments("
         self.assertLess(src.index(appel), src.index("cmd_backup_template"))
 
     def test_the_restore_offers_to_tidy_where_the_fault_is_born(self):

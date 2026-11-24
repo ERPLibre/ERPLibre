@@ -21,6 +21,9 @@ import sys
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "test"))
+
+from todo_upgrade_source import run_methods  # noqa: E402
 
 # Les outils COW, ceux que la migration lance et dont la sortie est lue par un
 # humain au milieu d'une migration de plusieurs heures.
@@ -103,8 +106,9 @@ class TestNoEnglishLeftInTheTools(unittest.TestCase):
 class TestTheDatabaseMigrationSpeaksFrench(unittest.TestCase):
     """Le parcours que l'on suit pendant des heures, en une seule langue.
 
-    `execute_odoo_upgrade` est la migration de base : c'est ce qui défile à
-    l'écran de l'étape 0 à l'étape 6. Elle alternait les deux langues.
+    `execute_odoo_upgrade` et ses méthodes d'étape (`run_methods`) sont la
+    migration de base : c'est ce qui défile à l'écran de l'étape 0 à
+    l'étape 6, dans une seule langue.
     """
 
     def driver(self):
@@ -115,13 +119,13 @@ class TestTheDatabaseMigrationSpeaksFrench(unittest.TestCase):
     def test_no_english_sentence_is_displayed_raw(self):
         tree, path = self.driver()
         # `copy_to_image_db` affiche l'étape 1 du déroulé : même langue.
+        noms = (*run_methods(), "copy_to_image_db")
         target = [
             node
             for node in ast.walk(tree)
-            if isinstance(node, ast.FunctionDef)
-            and node.name in ("execute_odoo_upgrade", "copy_to_image_db")
+            if isinstance(node, ast.FunctionDef) and node.name in noms
         ]
-        self.assertEqual(len(target), 2, "fonction introuvable")
+        self.assertEqual(len(target), len(noms), "fonction introuvable")
         left = [
             text
             for _, text in displayed_strings(path)

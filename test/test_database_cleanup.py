@@ -24,8 +24,10 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "script", "odoo", "migration"))
+sys.path.insert(0, os.path.join(REPO, "test"))
 
 import database_cleanup as cleanup  # noqa: E402
+from todo_upgrade_source import run_source  # noqa: E402
 
 
 class FakeLine:
@@ -749,11 +751,7 @@ class TestTheMigrationRunsItBeforeTheSmokeTest(unittest.TestCase):
     """Interroger les pages sur une base encombrée fait chercher à côté."""
 
     def source(self):
-        import inspect
-
-        from script.todo.todo_upgrade import TodoUpgrade
-
-        return inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
+        return run_source()
 
     def test_it_runs_before_both_smoke_tests(self):
         source = self.source()
@@ -890,22 +888,14 @@ class TestTheModuleIsInstalledFirst(unittest.TestCase):
 class TestTheMigrationNoLongerAsksTwice(unittest.TestCase):
     def test_the_manual_cleanup_prompt_is_gone(self):
         # Le faire à la main après l'avoir fait automatiquement.
-        import inspect
-
-        from script.todo.todo_upgrade import TodoUpgrade
-
-        source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
+        source = run_source()
         self.assertNotIn("Did you finish to clean database", source)
         self.assertNotIn("Go to Settings / Technical / Cleanup", source)
 
     def test_the_late_install_is_gone_too(self):
         # Elle arrivait à l'étape 3, après l'usage de l'étape 2 : l'outil
         # pose désormais le module lui-même, au bon moment.
-        import inspect
-
-        from script.todo.todo_upgrade import TodoUpgrade
-
-        source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
+        source = run_source()
         self.assertNotIn(
             "install_addons.sh {database_name} database_cleanup", source
         )

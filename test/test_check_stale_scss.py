@@ -23,8 +23,10 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "script", "odoo", "migration"))
+sys.path.insert(0, os.path.join(REPO, "test"))
 
 import check_stale_scss as scss  # noqa: E402
+from todo_upgrade_source import run_source  # noqa: E402
 
 
 class TestWhatCountsAsAUse(unittest.TestCase):
@@ -278,11 +280,7 @@ class TestTheMigrationRunsIt(unittest.TestCase):
     def test_it_is_checked_at_the_same_place_as_the_cow_views(self):
         # Les deux prédictions valent avant le palier, pas après : c'est le
         # seul moment où l'on peut encore arbitrer sans avoir tout rejoué.
-        import inspect
-
-        from script.todo.todo_upgrade import TodoUpgrade
-
-        source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
+        source = run_source()
         self.assertIn("check_stale_scss.py", source)
         self.assertLess(
             source.index("check_stale_scss.py"),
@@ -297,11 +295,7 @@ class TestTheMigrationRunsIt(unittest.TestCase):
         # Les DEUX voies terminal conviennent : `run_on_terminal` laisse
         # le vrai terminal, `run_captured` en fabrique un et garde une
         # copie. Seul `todo_upgrade_execute` bufferise.
-        import inspect
-
-        from script.todo.todo_upgrade import TodoUpgrade
-
-        source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
+        source = run_source()
         depart = 0
         vus = 0
         while True:
@@ -405,11 +399,7 @@ class TestTheMigrationAsksAtTheRightMoment(unittest.TestCase):
     """Prédire avant le palier, corriger après — jamais l'inverse."""
 
     def source(self):
-        import inspect
-
-        from script.todo.todo_upgrade import TodoUpgrade
-
-        return inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
+        return run_source()
 
     def test_the_early_call_cannot_offer_the_fix(self):
         source = self.source()

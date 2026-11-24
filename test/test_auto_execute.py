@@ -25,6 +25,9 @@ import sys
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "test"))
+
+from todo_upgrade_source import run_methods, run_source  # noqa: E402
 
 from script.todo import todo_i18n  # noqa: E402
 from script.todo.todo_upgrade import TodoUpgrade  # noqa: E402
@@ -227,7 +230,7 @@ class TestTheQuestionThatEnablesIt(EnvCase):
 
 class TestWhereItIsAsked(unittest.TestCase):
     def source(self):
-        return inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
+        return run_source()
 
     def test_it_comes_before_the_version_choice(self):
         # « avant de choisir la version d'Odoo » : activée, elle vaut aussi
@@ -256,16 +259,17 @@ class TestNoPromptEscapesIt(unittest.TestCase):
         path = os.path.join(REPO, "script", "todo", "todo_upgrade.py")
         with open(path) as handle:
             tree = ast.parse(handle.read())
+        etapes = run_methods()
         target = [
             node
             for node in ast.walk(tree)
-            if isinstance(node, ast.FunctionDef)
-            and node.name == "execute_odoo_upgrade"
+            if isinstance(node, ast.FunctionDef) and node.name in etapes
         ]
-        self.assertEqual(len(target), 1, "fonction introuvable")
+        self.assertEqual(len(target), len(etapes), "fonction introuvable")
         bare = [
             node.lineno
-            for node in ast.walk(target[0])
+            for fonction in target
+            for node in ast.walk(fonction)
             if isinstance(node, ast.Call)
             and getattr(node.func, "id", "") == "input"
         ]

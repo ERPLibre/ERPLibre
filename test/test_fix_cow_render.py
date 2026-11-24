@@ -17,6 +17,7 @@ gabarit disparu en 18.
 """
 
 import os
+import re
 import sys
 import unittest
 
@@ -419,7 +420,8 @@ class TestItRunsInsideTheMigration(unittest.TestCase):
 
     def test_it_is_called_after_the_data_migration(self):
         source = self.pilote()
-        migration = source.index("cmd_upgrade,\n                    new_env=")
+        # L'appel d'OpenUpgrade, quelle que soit son indentation.
+        migration = re.search(r"cmd_upgrade,\s*new_env=", source).start()
         appel = source.index("self.repair_cow_render(")
         self.assertLess(
             migration,

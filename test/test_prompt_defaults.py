@@ -36,6 +36,7 @@ sys.path.insert(0, os.path.join(REPO, "script", "addons"))
 sys.path.insert(0, os.path.join(REPO, "test"))
 
 from closed_input import closed_after  # noqa: E402
+from todo_upgrade_source import run_methods, run_source  # noqa: E402
 
 from script.todo import auto_ask  # noqa: E402
 from script.todo.todo_upgrade import TodoUpgrade  # noqa: E402
@@ -337,11 +338,7 @@ class TestTheDatabaseNameTheFileSuggests(unittest.TestCase):
 
 class TestTheMigrationUsesThatName(unittest.TestCase):
     def test_the_prompt_offers_what_the_file_suggests(self):
-        import inspect
-
-        from script.todo.todo_upgrade import TodoUpgrade
-
-        source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
+        source = run_source()
         pose = source.index("database_name_from_file(")
         invite = source.index("Which database name do you want to work with?")
         # Il faut le calculer AVANT de le proposer.
@@ -349,11 +346,7 @@ class TestTheMigrationUsesThatName(unittest.TestCase):
 
     def test_a_remote_download_keeps_the_name_the_server_gave(self):
         # Le serveur sait mieux que le nom du fichier téléchargé.
-        import inspect
-
-        from script.todo.todo_upgrade import TodoUpgrade
-
-        source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
+        source = run_source()
         fenetre = source[
             source.index("database_name_from_file(") - 400 : source.index(
                 "database_name_from_file("
@@ -503,16 +496,16 @@ class TestNoPromptOfTheMigrationCanHang(unittest.TestCase):
     """Un `input()` nu ne sait rien du mode auto : il attend, pour toujours.
 
     Le garde-fou regarde TOUTES les méthodes du chemin de migration, et
-    non la seule `execute_odoo_upgrade` : une invite posée dans une
-    méthode voisine, comme la prédiction COW ou le choix de
-    désinstallation, y échapperait sinon.
+    non le seul déroulé : une invite posée dans une méthode voisine, comme
+    la prédiction COW ou le choix de désinstallation, y échapperait sinon.
+    Le déroulé, ce sont `execute_odoo_upgrade` et ses méthodes d'étape
+    (`run_methods`) : une question qui change d'étape reste gardée.
     """
 
-    METHODES = (
-        "execute_odoo_upgrade",
+    METHODES = tuple(run_methods()) + (
         "copy_to_image_db",
-        # Appelée DEPUIS execute_odoo_upgrade : c'est par elle que le
-        # « validez que le dépôt est prêt » arrivait, et il bloquait.
+        # Appelée DEPUIS le déroulé : une pause qu'elle pose sans compte à
+        # rebours bloque la migration automatique.
         "internal_module_upgrade",
         "prompt_cow_prediction",
         "prompt_uninstall_theme",
@@ -575,18 +568,12 @@ class TestWhereBlockingIsStillRight(unittest.TestCase):
     """
 
     def test_the_module_menu_is_not_on_the_automatic_path(self):
-        import inspect
-
-        source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
-        self.assertNotIn("execute_module_upgrade", source)
+        self.assertNotIn("execute_module_upgrade", run_source())
 
     def test_but_the_step_it_shares_IS(self):
         # `internal_module_upgrade` est appelée des DEUX côtés : par le
         # menu et par la migration. C'est ce qui la rend obligatoire.
-        import inspect
-
-        source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
-        self.assertIn("internal_module_upgrade", source)
+        self.assertIn("internal_module_upgrade", run_source())
 
     def test_its_prompts_ask_for_values_with_no_default(self):
         # Si l'un d'eux devenait un oui/non, il faudrait le faire passer
@@ -1166,13 +1153,16 @@ class TestTheGateKeepsItsTextCallers(unittest.TestCase):
         return sorted(found)
 
     def test_the_text_callers_stay(self):
+        # Deux dans le déroulé, quelle que soit l'étape qui les porte, et
+        # la remise des copies COW.
+        deroule = set(run_methods())
+        appelants = self.calls("ask_gate")
         self.assertEqual(
-            self.calls("ask_gate"),
-            [
-                "execute_odoo_upgrade",
-                "execute_odoo_upgrade",
-                "prompt_reset_stale_cow_views",
-            ],
+            (
+                sum(nom in deroule for nom in appelants),
+                [nom for nom in appelants if nom not in deroule],
+            ),
+            (2, ["prompt_reset_stale_cow_views"]),
         )
 
     def test_the_yes_no_gates_confirm(self):
@@ -1452,9 +1442,7 @@ class TestTheBackupAtTheEnd(unittest.TestCase):
     def test_enter_backs_up_because_the_default_says_so(self):
         # Le défaut oui, et l'indice du port qui le dit dans la langue
         # choisie, [O/n] ou [Y/n], suivi du nom de fichier qu'on peut taper.
-        import inspect
-
-        source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
+        source = run_source()
         debut = source.index('t("[Y/n]: ")')
         fenetre = source[debut : debut + 300]
         self.assertIn("or type filename.zip", fenetre)
@@ -1949,9 +1937,7 @@ class TestTestingEveryBump(unittest.TestCase):
     """« a » dit une fois ce qu'on répétait six fois."""
 
     def source(self):
-        import inspect
-
-        return inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
+        return run_source()
 
     def test_the_option_is_offered(self):
         self.assertIn("Open it at EVERY version bump", self.source())

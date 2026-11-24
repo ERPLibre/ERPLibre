@@ -24,6 +24,9 @@ import unittest
 sys.path.append(
     os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
 )
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from todo_upgrade_source import run_methods, run_source  # noqa: E402
 
 from script.todo.todo_upgrade import TodoUpgrade  # noqa: E402
 
@@ -104,12 +107,9 @@ class TestEveryListIsWellFormed(unittest.TestCase):
 class TestWhenItRuns(unittest.TestCase):
     def test_the_uninstall_precedes_the_openupgrade_run(self):
         # Retirer un module APRÈS la montée serait trop tard : c'est la
-        # montée elle-même qui refuse l'état.
-        with io.open(
-            os.path.join(RACINE, "script", "todo", "todo_upgrade.py"),
-            encoding="utf-8",
-        ) as handle:
-            src = handle.read()
+        # montée elle-même qui refuse l'état. L'ordre est celui du
+        # déroulé, que la place des méthodes dans le fichier ne dit pas.
+        src = run_source()
         self.assertLess(
             src.index("- Uninstall module"), src.index("- Migrate database")
         )
@@ -136,11 +136,10 @@ class TestTheListFollowsTheClone(unittest.TestCase):
 
     Deux endroits bâtissent la base intermédiaire : l'étape « Uninstall
     module », et « Choose delete missing module » qui la jette et la
-    refait depuis la version précédente. Le second ne rejouait que les
-    modules choisis là. Mesuré sur test_neutralize_upgrade_18 :
-    web_responsive retiré au rang 218, clone refait au rang 230, et il
-    était revenu — la 18 a refusé de charger sur l'exclusion de
-    muk_web_theme, alors que la désinstallation avait réussi.
+    refait depuis la version précédente. Le clone refait repart avec tout
+    ce que l'étape avait retiré : sans la liste rejouée, un module du
+    fichier revient, et le palier refuse de charger sur son exclusion
+    alors que la désinstallation a réussi.
     """
 
     def source(self):
@@ -150,16 +149,16 @@ class TestTheListFollowsTheClone(unittest.TestCase):
         ) as handle:
             return handle.read()
 
-    def fonction(self):
+    def fonctions(self):
+        """`execute_odoo_upgrade` et ses méthodes d'étape (`run_methods`)."""
         import ast
 
-        for noeud in ast.walk(ast.parse(self.source())):
-            if (
-                isinstance(noeud, ast.FunctionDef)
-                and noeud.name == "execute_odoo_upgrade"
-            ):
-                return noeud
-        return None
+        etapes = run_methods()
+        return [
+            noeud
+            for noeud in ast.walk(ast.parse(self.source()))
+            if isinstance(noeud, ast.FunctionDef) and noeud.name in etapes
+        ]
 
     @staticmethod
     def _appelle(noeud, methode):
@@ -174,22 +173,35 @@ class TestTheListFollowsTheClone(unittest.TestCase):
 
         return [
             n
-            for n in ast.walk(self.fonction())
+            for f in self.fonctions()
+            for n in ast.walk(f)
             if self._appelle(n, "uninstall_from_database")
         ]
 
+    @staticmethod
+    def _nom(noeud):
+        """Le nom d'une variable ou d'un attribut (`x` ou `objet.x`)."""
+        import ast
+
+        if isinstance(noeud, ast.Name):
+            return noeud.id
+        if isinstance(noeud, ast.Attribute):
+            return noeud.attr
+        return None
+
     def noms_venant_de_la_liste(self):
-        """Les variables affectées depuis `uninstall_list_for(...)`."""
+        """Les variables et attributs affectés depuis
+        `uninstall_list_for(...)`."""
         import ast
 
         noms = set()
-        for n in ast.walk(self.fonction()):
-            if isinstance(n, ast.Assign) and self._appelle(
-                n.value, "uninstall_list_for"
-            ):
-                for cible in n.targets:
-                    if isinstance(cible, ast.Name):
-                        noms.add(cible.id)
+        for f in self.fonctions():
+            for n in ast.walk(f):
+                if isinstance(n, ast.Assign) and self._appelle(
+                    n.value, "uninstall_list_for"
+                ):
+                    noms.update(self._nom(cible) for cible in n.targets)
+        noms.discard(None)
         return noms
 
     def test_there_is_more_than_one_place_that_uninstalls(self):
@@ -198,14 +210,12 @@ class TestTheListFollowsTheClone(unittest.TestCase):
         self.assertGreaterEqual(len(self.appels_uninstall()), 2)
 
     def test_every_uninstall_goes_through_the_shared_list(self):
-        import ast
-
         noms = self.noms_venant_de_la_liste()
         self.assertTrue(noms, "aucune variable ne vient de uninstall_list_for")
         for appel in self.appels_uninstall():
             premier = appel.args[0] if appel.args else None
             direct = self._appelle(premier, "uninstall_list_for")
-            indirect = isinstance(premier, ast.Name) and premier.id in noms
+            indirect = self._nom(premier) in noms
             self.assertTrue(
                 direct or indirect,
                 "un chemin désinstalle sans rejouer la liste du palier :"

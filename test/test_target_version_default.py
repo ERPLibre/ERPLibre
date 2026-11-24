@@ -19,13 +19,14 @@ Deux pièges, tous deux vérifiés ici :
 """
 
 import ast
-import inspect
 import os
+import sys
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "test"))
 
-from script.todo.todo_upgrade import TodoUpgrade  # noqa: E402
+from todo_upgrade_source import run_source  # noqa: E402
 
 
 def prompt_call(source):
@@ -46,7 +47,7 @@ class TestTheSource(unittest.TestCase):
     """
 
     def source(self):
-        return inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
+        return run_source()
 
     def test_the_prompt_receives_a_default(self):
         window = prompt_call(self.source())

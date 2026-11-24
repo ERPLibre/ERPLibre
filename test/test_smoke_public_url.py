@@ -21,8 +21,10 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "script", "odoo", "migration"))
+sys.path.insert(0, os.path.join(REPO, "test"))
 
 import smoke_public_url as smoke  # noqa: E402
+from todo_upgrade_source import run_source  # noqa: E402
 
 
 class TestTheUrlAreBroughtHome(unittest.TestCase):
@@ -464,11 +466,7 @@ class TestTheMigrationOffersIt(unittest.TestCase):
         # LA mesure de départ : sans elle, une page qui rendait déjà 500
         # avant la migration se lit comme un dégât du palier, et l'on
         # cherche des heures du mauvais côté.
-        import inspect
-
-        from script.todo.todo_upgrade import TodoUpgrade
-
-        source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
+        source = run_source()
         self.assertEqual(source.count("prompt_smoke_public_url"), 2)
         premier = source.index("prompt_smoke_public_url")
         self.assertLess(
@@ -478,11 +476,7 @@ class TestTheMigrationOffersIt(unittest.TestCase):
     def test_the_baseline_runs_on_the_database_before_the_bump(self):
         # Sur la base d'AVANT, pas sur une base de palier qui n'existe pas
         # encore : la mesurer après ne dirait plus d'où vient la panne.
-        import inspect
-
-        from script.todo.todo_upgrade import TodoUpgrade
-
-        source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
+        source = run_source()
         premier = source.index("prompt_smoke_public_url")
         fenetre = source[premier : premier + 90]
         self.assertIn("database_name", fenetre)
@@ -526,11 +520,7 @@ class TestTheMigrationOffersIt(unittest.TestCase):
     def test_it_is_asked_before_the_selenium_prompt(self):
         # Après, la question arriverait une fois le navigateur ouvert : on
         # aurait déjà cherché à la main ce que le test nomme.
-        import inspect
-
-        from script.todo.todo_upgrade import TodoUpgrade
-
-        source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
+        source = run_source()
         self.assertLess(
             source.index("prompt_smoke_public_url"),
             source.index("Open the server with Selenium"),

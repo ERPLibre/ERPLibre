@@ -28,6 +28,17 @@ RACINE = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
 SOURCE = os.path.join(RACINE, "script", "todo", "todo_upgrade.py")
 
 
+def nom_de(noeud):
+    """Le nom d'une variable ou d'un attribut : `x` pour `x` comme pour
+    `objet.x`, None pour toute autre expression. Une liste d'état garde son
+    nom qu'elle soit locale ou portée par un objet."""
+    if isinstance(noeud, ast.Name):
+        return noeud.id
+    if isinstance(noeud, ast.Attribute):
+        return noeud.attr
+    return None
+
+
 class FauxPilote(TodoUpgrade):
     """Un pilote qui n'exécute rien, mais respecte le contrat de retour."""
 
@@ -162,9 +173,9 @@ class TestNoStepWritesAnotherStepsFlag(unittest.TestCase):
                     and str(cible.slice.value).startswith("state_4_")
                 ):
                     continue
-                if isinstance(noeud.value, ast.Name):
+                if isinstance(noeud.value, (ast.Name, ast.Attribute)):
                     vues.setdefault(cible.slice.value, set()).add(
-                        noeud.value.id
+                        nom_de(noeud.value)
                     )
         return vues
 
@@ -214,8 +225,7 @@ class TestAFailedOpenUpgradeStaysUnrecorded(unittest.TestCase):
             for cible in noeud.targets:
                 if (
                     isinstance(cible, ast.Subscript)
-                    and isinstance(cible.value, ast.Name)
-                    and cible.value.id == "lst_upgrade_odoo"
+                    and nom_de(cible.value) == "lst_upgrade_odoo"
                 ):
                     lignes.append(noeud.lineno)
         return lignes
@@ -241,8 +251,7 @@ class TestAFailedOpenUpgradeStaysUnrecorded(unittest.TestCase):
             for cible in petit.targets:
                 if (
                     isinstance(cible, ast.Subscript)
-                    and isinstance(cible.value, ast.Name)
-                    and cible.value.id == "lst_clone_odoo"
+                    and nom_de(cible.value) == "lst_clone_odoo"
                 ):
                     return True
         return False
@@ -323,10 +332,8 @@ class TestDiscardingTheCloneDiscardsItsPreparation(unittest.TestCase):
             ):
                 continue
             for cible in petit.targets:
-                if isinstance(cible, ast.Subscript) and isinstance(
-                    cible.value, ast.Name
-                ):
-                    noms.add(cible.value.id)
+                if isinstance(cible, ast.Subscript) and nom_de(cible.value):
+                    noms.add(nom_de(cible.value))
         return noms
 
     def test_the_failure_block_is_found(self):
