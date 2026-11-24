@@ -89,7 +89,9 @@ class Refused(Exception):
     """Le plan refuse la configuration : sortie 2, rien n'est écrit."""
 
 
-# Fonctions PHP communes aux étapes qui écrivent. erplibre_set écrit à
+# Fonctions PHP communes aux étapes. erplibre_input rend le JSON de stdin
+# et échoue s'il manque ou ne se décode pas en objet : une étape ne tourne
+# jamais sur une entrée vide. erplibre_set écrit à
 # l'entité courante et rend false sur un refus de dolibarr_set_const.
 # erplibre_local_taxes suit les cases « taxe locale » de company.php : une
 # taxe est utilisée si la TVA l'est et que le dictionnaire c_tva du pays de
@@ -99,6 +101,11 @@ _PHP_FUNCTIONS = r"""
 function erplibre_fail($errors) {
     echo "ERPLIBRE_SETUP_ERR ", json_encode(array_values($errors)), "\n";
     exit(1);
+}
+function erplibre_input() {
+    $in = json_decode(trim(stream_get_contents(STDIN)), true);
+    if (!is_array($in)) erplibre_fail(array("unreadable input on stdin"));
+    return $in;
 }
 function erplibre_set($k, $v) {
     global $db, $conf;
@@ -126,6 +133,8 @@ function erplibre_local_taxes($vat) {
 # sous la forme « id:code:libellé » ; une ancienne valeur réduite à l'id
 # passe par le dictionnaire. « modules » sort brut, {constante: valeur} de
 # chaque MAIN_MODULE_* : read_state le trie par active_modules.
+# « currencies » dit, pour chaque code demandé, s'il est actif dans
+# c_currencies : plan refuse ainsi une devise inconnue avant toute écriture.
 _PHP_STATE = (
     'require_once DOL_DOCUMENT_ROOT."/core/lib/company.lib.php";'
     + _PHP_FUNCTIONS
@@ -139,7 +148,7 @@ function erplibre_code($value, $isstate) {
         : getCountry((int) $p[0], "all", $db, null, 0);
     return is_array($r) ? (string) $r["code"] : "";
 }
-$in = json_decode(trim(stream_get_contents(STDIN)), true);
+$in = erplibre_input();
 $ent = (int) $conf->entity;
 $k = array();
 foreach ($in["names"] as $n) {
@@ -161,6 +170,15 @@ foreach (array("societe", "facture") as $t) {
     if (!$o) erplibre_fail(array("count ".$t.": ".$db->lasterror()));
     $counts[$t] = (int) $o->n;
 }
+$cur = array();
+$asked = isset($in["currencies"]) && is_array($in["currencies"])
+    ? $in["currencies"] : array();
+foreach ($asked as $code) {
+    $r = $db->query("SELECT code_iso FROM ".MAIN_DB_PREFIX."c_currencies"
+        ." WHERE code_iso = '".$db->escape($code)."' AND active = 1");
+    if (!$r) erplibre_fail(array($db->lasterror()));
+    $cur[$code] = (bool) $db->fetch_object($r);
+}
 $get = function ($n) use ($k) { return isset($k[$n]) ? $k[$n] : ""; };
 echo "ERPLIBRE_SETUP_STATE ", json_encode(array(
     "consts" => (object) $k,
@@ -169,6 +187,7 @@ echo "ERPLIBRE_SETUP_STATE ", json_encode(array(
     "modules" => (object) $m,
     "counts" => $counts,
     "demo" => $get("ERPLIBRE_SETUP_DEMO"),
+    "currencies" => (object) $cur,
 ), JSON_INVALID_UTF8_SUBSTITUTE), "\n";
 """
 )
@@ -189,7 +208,7 @@ _PHP_COUNTRY = (
     'require_once DOL_DOCUMENT_ROOT."/core/lib/company.lib.php";'
     + _PHP_FUNCTIONS
     + r"""
-$in = json_decode(trim(stream_get_contents(STDIN)), true);
+$in = erplibre_input();
 $err = array();
 $c = null;
 if ($in["country"] !== "") {
@@ -253,7 +272,7 @@ echo "ERPLIBRE_SETUP_OK\n";
 # recalcule les taxes locales : company.php refuse une taxe locale sans TVA.
 # Comme company.php, l'avertissement « société à configurer » s'efface.
 _PHP_CONSTS = _PHP_FUNCTIONS + r"""
-$in = json_decode(trim(stream_get_contents(STDIN)), true);
+$in = erplibre_input();
 $err = array();
 foreach ($in["set"] as $p) {
     if ($p[0] != "MAIN_MONNAIE") continue;
@@ -325,18 +344,26 @@ def active_modules(consts):
     return sorted(names)
 
 
-def read_state(entry, system):
+def read_state(entry, system, currencies=()):
     """L'état relu de l'instance (voir _PHP_STATE), ou None après avoir dit
-    pourquoi. « modules » y est la liste d'active_modules."""
+    pourquoi. « modules » y est la liste d'active_modules. Si `currencies`
+    nomme des codes, « currencies » dit lesquels Dolibarr connaît (un code
+    absent de la réponse compte pour inconnu) ; sinon la clé n'y est pas."""
     target = debug.Target(entry, system)
     rc, out = target.php_admin(
-        _PHP_STATE, json.dumps({"names": list(READ_CONSTS)})
+        _PHP_STATE,
+        json.dumps(
+            {"names": list(READ_CONSTS), "currencies": list(currencies)}
+        ),
     )
     m = re.search(r"^ERPLIBRE_SETUP_STATE (\{.*\})$", out, re.M)
     if rc == 0 and m:
         try:
             state = json.loads(m.group(1))
             state["modules"] = active_modules(state.get("modules") or {})
+            known = state.pop("currencies", None)
+            if currencies:
+                state["currencies"] = known if isinstance(known, dict) else {}
             return state
         except (ValueError, AttributeError):
             pass
@@ -348,17 +375,21 @@ def plan(state, cfg, force_country=False, demo_again=False):
     """Les changements qui mènent l'instance relue (`state`) à `cfg`.
 
     Pur : ne lit ni n'écrit rien. Devise et langue vides suivent le pays de
-    `cfg` (setup_config.effective). Une valeur vide ne produit rien, une
-    valeur égale non plus. La TVA compare des booléens : une option absente
+    `cfg` (setup_config.effective) seulement quand ce pays est posé pour la
+    première fois ou change ; sinon elles restent intactes. Une valeur vide
+    ne produit rien, une valeur égale non plus. Si `state` porte
+    « currencies » (read_state), une devise qu'il ne dit pas connue lève
+    Refused. La TVA compare des booléens : une option absente
     vaut « non assujetti ». Lève Refused pour un pays déjà posé qui
     changerait alors que l'instance a des enregistrements, sauf
     `force_country`. `demo_again` sert à l'étape de démonstration."""
-    cfg = setup_config.effective(cfg)
     consts = state.get("consts") or {}
     changes = []
     old_country = state.get("country") or ""
     country = cfg.get("country") or ""
     country_changed = bool(country) and country != old_country
+    if country_changed:
+        cfg = setup_config.effective(cfg)
     if country_changed:
         records = {k: n for k, n in (state.get("counts") or {}).items() if n}
         if old_country and records and not force_country:
@@ -388,10 +419,18 @@ def plan(state, cfg, force_country=False, demo_again=False):
         for key, const in COMPANY_CONSTS.items()
     ]
     pairs += [(const, cfg.get(key) or "") for key, const in OTHER_CONSTS]
+    known = state.get("currencies")
     for const, new in pairs:
         old = consts.get(const, "")
-        if new and new != old:
-            changes.append(Change("const", const, old, new))
+        if not new or new == old:
+            continue
+        if (
+            const == "MAIN_MONNAIE"
+            and known is not None
+            and not known.get(new)
+        ):
+            raise Refused(t("Unknown currency: %s") % new)
+        changes.append(Change("const", const, old, new))
     vat = bool(cfg.get("vat_subject"))
     old_vat = consts.get(VAT_CONST, "")
     if vat != _truthy(old_vat):
@@ -525,7 +564,8 @@ def main(argv=None, root=None, system=None, stdin=None):
     ):
         print(t("%s is a production: retype its name with --confirm.") % name)
         return 2
-    state = read_state(entry, system)
+    asked = {cfg["currency"], setup_config.effective(cfg)["currency"]}
+    state = read_state(entry, system, sorted(c for c in asked if c))
     if state is None:
         return 1
     try:

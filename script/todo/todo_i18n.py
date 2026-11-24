@@ -27496,6 +27496,10 @@ TRANSLATIONS = {
         "fr": "Configuration de %s appliquée.",
         "en": "Setup of %s applied.",
     },
+    "Unknown currency: %s": {
+        "fr": "Devise inconnue : %s",
+        "en": "Unknown currency: %s",
+    },
 }
 
 

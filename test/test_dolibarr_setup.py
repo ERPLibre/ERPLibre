@@ -16,7 +16,10 @@ garde :
 - une configuration invalide est refusée avant tout appel PHP ;
 - une production exige son nom retapé, sauf pour --dry-run ;
 - un nouveau pays sans province efface l'ancienne province ;
-- les modules actifs suivent le tri de conf.class.php.
+- les modules actifs suivent le tri de conf.class.php ;
+- devise et langue ne se déduisent du pays que si le pays change ;
+- une devise inconnue de Dolibarr est refusée avant toute écriture ;
+- chaque appel PHP refuse une entrée stdin illisible.
 """
 
 import contextlib
@@ -50,14 +53,17 @@ class Systeme:
     def __init__(self):
         self.appels = []  # (argv, stdin)
         self.etat = etat_vierge()
+        self.devises = {"CAD", "EUR", "USD"}
 
     def run(self, argv, env=None, stdin_path=None):
         recu = Path(stdin_path).read_text() if stdin_path else None
         self.appels.append((list(argv), recu))
         if "ERPLIBRE_SETUP_STATE" in " ".join(argv):
-            return 0, "bruit\nERPLIBRE_SETUP_STATE %s\n" % json.dumps(
-                self.etat
+            demande = json.loads(recu or "{}").get("currencies", [])
+            etat = dict(
+                self.etat, currencies={d: d in self.devises for d in demande}
             )
+            return 0, "bruit\nERPLIBRE_SETUP_STATE %s\n" % json.dumps(etat)
         return 0, "ERPLIBRE_SETUP_OK\n"
 
     def ecritures(self):
@@ -119,21 +125,41 @@ class TestLePlan(unittest.TestCase):
         return setup.setup_config.normalize(raw)
 
     def test_absent_values_change_nothing(self):
-        # Devise, langue et TVA déjà celles que le pays déduit : seul le
-        # pays reste à poser, et le nom ni la ville déjà là ne bougent.
+        # Même pays : devise et langue vides ne se déduisent pas, celles que
+        # l'administrateur a choisies (autres que celles du pays) restent.
         etat = etat_vierge()
+        etat["country"] = "CA"
         etat["consts"] = {
             "MAIN_INFO_SOCIETE_NOM": "Ancien nom",
             "MAIN_INFO_SOCIETE_TOWN": "Ancienne ville",
-            "MAIN_MONNAIE": "CAD",
-            "MAIN_LANG_DEFAULT": "en_CA",
+            "MAIN_MONNAIE": "USD",
+            "MAIN_LANG_DEFAULT": "fr_CA",
             "FACTURE_TVAOPTION": "1",
         }
         plan = setup.plan(etat, self.cfg({"country": "CA"}))
-        self.assertEqual(
-            plan, [setup.Change("country", setup.COUNTRY_CONST, "", "CA")]
+        self.assertEqual(plan, [])
+
+    def test_a_new_country_deduces_currency_and_lang(self):
+        etat = etat_vierge()
+        etat["country"] = "FR"
+        etat["consts"] = {
+            "MAIN_MONNAIE": "EUR",
+            "MAIN_LANG_DEFAULT": "fr_FR",
+            "FACTURE_TVAOPTION": "1",
+        }
+        plan = setup.plan(etat, self.cfg({"country": "CA"}))
+        self.assertIn(
+            setup.Change("const", "MAIN_MONNAIE", "EUR", "CAD"), plan
         )
-        self.assertEqual([c for c in plan if c.kind == "const"], [])
+        self.assertIn(
+            setup.Change("const", "MAIN_LANG_DEFAULT", "fr_FR", "en_CA"), plan
+        )
+
+    def test_a_currency_dolibarr_does_not_know_is_refused(self):
+        etat = etat_vierge()
+        etat["currencies"] = {"ZZZ": False}
+        with self.assertRaises(setup.Refused):
+            setup.plan(etat, self.cfg({"currency": "ZZZ"}))
 
     def test_a_different_value_overwrites(self):
         etat = etat_vierge()
@@ -354,9 +380,7 @@ class TestLaSociete(Banc):
         pays = json.loads(self.sys.ecritures()[0][1])
         self.assertEqual(pays["state"], "")
         self.assertTrue(pays["drop_state"])
-        self.assertIn(
-            "MAIN_INFO_SOCIETE_STATE", self.sys.ecritures()[0][0][-1]
-        )
+        self.assertIn('MAIN_INFO_SOCIETE_STATE: "QC" → ""', sortie)
 
     def test_dry_run_on_production_needs_no_confirm(self):
         prod = dict(self.entree, mode="prod")
@@ -371,6 +395,31 @@ class TestLaSociete(Banc):
         self.assertEqual(code, 0, sortie)
         self.assertEqual(len(self.sys.appels), 1)
         self.assertEqual(self.sys.ecritures(), [])
+
+    def test_unknown_currency_is_refused_before_any_write(self):
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            self.config({"country": "CA", "currency": "ZZZ"}),
+        )
+        self.assertEqual(code, 2, sortie)
+        self.assertIn("ZZZ", sortie)
+        self.assertEqual(self.sys.ecritures(), [])
+        demande = json.loads(self.sys.appels[0][1])["currencies"]
+        self.assertIn("ZZZ", demande)
+
+    def test_a_refused_state_read_plans_nothing(self):
+        self.sys.run = lambda argv, env=None, stdin_path=None: (
+            1,
+            'ERPLIBRE_SETUP_ERR ["unreadable input on stdin"]\n',
+        )
+        code, sortie = self.lancer(
+            "--instance", "erp", "--config", self.config({"country": "CA"})
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("unreadable input on stdin", sortie)
+        self.assertNotIn(setup.t("Changes:"), sortie)
 
     def test_unknown_instance(self):
         code, _s = self.lancer(
@@ -401,6 +450,19 @@ class TestShow(Banc):
         code, sortie = self.lancer("--instance", "erp", "--show")
         self.assertEqual(code, 1)
         self.assertIn("PHP Fatal error", sortie)
+
+
+class TestEntree(unittest.TestCase):
+    def test_every_php_step_refuses_an_unreadable_stdin(self):
+        lecture = "json_decode(trim(stream_get_contents(STDIN)), true)"
+        self.assertEqual(setup._PHP_FUNCTIONS.count(lecture), 1)
+        self.assertIn(
+            "if (!is_array($in)) erplibre_fail(", setup._PHP_FUNCTIONS
+        )
+        for corps in (setup._PHP_STATE, setup._PHP_COUNTRY, setup._PHP_CONSTS):
+            self.assertIn("$in = erplibre_input();", corps)
+            # La seule lecture de stdin est celle de l'aide partagée.
+            self.assertEqual(corps.count(lecture), 1)
 
 
 class TestModulesActifs(Banc):
