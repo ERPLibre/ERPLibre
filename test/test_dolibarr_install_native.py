@@ -35,6 +35,9 @@ sys.path.insert(0, str(RACINE))
 
 from script.dolibarr import install_native  # noqa: E402
 
+# Avant que Banc ne remplace default_timezone par un fuseau fixe.
+REEL_DEFAULT_TIMEZONE = install_native.default_timezone
+
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
 FAITS = {
@@ -186,6 +189,9 @@ class Banc(unittest.TestCase):
         self.xdg = Path(tmp.name, "xdg")
         patches = [
             mock.patch.object(install_native, "ROOT", str(self.racine)),
+            mock.patch.object(
+                install_native, "default_timezone", return_value="UTC"
+            ),
             mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(self.xdg)}),
             mock.patch.object(install_native, "_remove_install_log"),
         ]
@@ -231,21 +237,56 @@ class TestTimezone(Banc):
         self.assertEqual(code, 2)
         self.assertFalse(runner.lances)
 
-    def test_default_timezone_comes_from_the_os(self):
-        ok = mock.Mock(returncode=0, stdout="America/Montreal\n")
-        with mock.patch.object(
-            install_native.subprocess, "run", return_value=ok
-        ):
-            self.assertEqual(
-                install_native.default_timezone(), "America/Montreal"
-            )
-        with (
-            mock.patch.object(
+    def detecte(self, timedatectl, fichier):
+        """default_timezone() avec timedatectl et /etc/timezone simulés."""
+        if timedatectl is None:
+            run = mock.patch.object(
                 install_native.subprocess, "run", side_effect=OSError
+            )
+        else:
+            run = mock.patch.object(
+                install_native.subprocess,
+                "run",
+                return_value=mock.Mock(returncode=0, stdout=timedatectl),
+            )
+        if fichier is None:
+            ouvre = mock.patch("builtins.open", side_effect=OSError)
+        else:
+            ouvre = mock.patch(
+                "builtins.open", mock.mock_open(read_data=fichier)
+            )
+        zones = tempfile.TemporaryDirectory()
+        self.addCleanup(zones.cleanup)
+        for zone in ("America/Montreal", "Europe/Paris"):
+            Path(zones.name, zone).parent.mkdir(parents=True, exist_ok=True)
+            Path(zones.name, zone).touch()
+        with (
+            run,
+            ouvre,
+            mock.patch.object(
+                install_native.web_config, "_ZONEINFO", zones.name
             ),
-            mock.patch("builtins.open", side_effect=OSError),
         ):
-            self.assertEqual(install_native.default_timezone(), "UTC")
+            return REEL_DEFAULT_TIMEZONE()
+
+    def test_default_timezone_comes_from_the_os(self):
+        self.assertEqual(
+            self.detecte("America/Montreal\n", None), "America/Montreal"
+        )
+        self.assertEqual(self.detecte(None, None), "UTC")
+
+    def test_a_junk_detection_falls_back_to_utc(self):
+        self.assertEqual(self.detecte("n/a\n", "junk value\n"), "UTC")
+
+    def test_the_file_serves_when_timedatectl_fails(self):
+        self.assertEqual(self.detecte(None, "Europe/Paris\n"), "Europe/Paris")
+
+    def test_an_undetectable_default_does_not_stop_the_install(self):
+        with mock.patch.object(
+            install_native, "default_timezone", return_value="UTC"
+        ):
+            code, runner = self.installer("--yes")
+        self.assertEqual(code, 0, "\n".join(runner.sortie))
 
 
 class TestParcoursComplet(Banc):

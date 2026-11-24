@@ -186,7 +186,10 @@ def default_lang():
 
 
 def default_timezone():
-    """Fuseau du système (timedatectl, puis /etc/timezone), UTC à défaut."""
+    """Fuseau du système (timedatectl, puis /etc/timezone) ; UTC si aucun
+    des deux ne donne un fuseau que `valid_timezone` accepte (« n/a » en
+    conteneur, fichier vide ou inconnu de zoneinfo)."""
+    candidats = []
     try:
         r = subprocess.run(
             ["timedatectl", "show", "-p", "Timezone", "--value"],
@@ -194,15 +197,19 @@ def default_timezone():
             text=True,
             timeout=10,
         )
-        if r.returncode == 0 and r.stdout.strip():
-            return r.stdout.strip()
+        if r.returncode == 0:
+            candidats.append(r.stdout.strip())
     except (OSError, subprocess.SubprocessError):
         pass
     try:
         with open("/etc/timezone") as f:
-            return f.read().strip() or "UTC"
+            candidats.append(f.read().strip())
     except OSError:
-        return "UTC"
+        pass
+    for tz in candidats:
+        if web_config.valid_timezone(tz):
+            return tz
+    return "UTC"
 
 
 def tail(text, lines=20):
@@ -1021,8 +1028,9 @@ def main(argv=None, facts=None, runner=None):
     if args.mode == "prod" and not web_config.valid_domain(args.domain):
         print(t("Production needs a valid domain name (--domain)."))
         return 2
-    args.timezone = args.timezone or default_timezone()
-    if not web_config.valid_timezone(args.timezone):
+    if args.timezone is None:
+        args.timezone = default_timezone()
+    elif not web_config.valid_timezone(args.timezone):
         print(t("Unknown timezone: %s") % args.timezone)
         return 2
     args.lang = args.lang or default_lang()

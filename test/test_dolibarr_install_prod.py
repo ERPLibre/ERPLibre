@@ -189,6 +189,9 @@ class Banc(unittest.TestCase):
         self.home = Path(tmp.name, "home")
         patches = [
             mock.patch.object(install_native, "ROOT", str(self.racine)),
+            mock.patch.object(
+                install_native, "default_timezone", return_value="UTC"
+            ),
             mock.patch.dict(
                 os.environ,
                 {"HOME": str(self.home), "XDG_DATA_HOME": str(self.home)},
