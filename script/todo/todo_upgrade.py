@@ -1606,208 +1606,11 @@ class TodoUpgrade:
         if not self._step1_restore(run):
             return
 
-        already_update_state_1 = False
-
-        if not self.dct_progression.get("state_1_update_all"):
-            print(
-                f"[1] {t('Update all addons before neutralizing (already')}"
-                f" {t('neutralized by Odoo if supported)')}"
-            )
-            wait_continue = (
-                self.ask(
-                    f"💬 {t('Do you need to upgrade before neutralizing the')}"
-                    f" {t('database? Press enter to ignore')} : "
-                )
-                .strip()
-                .lower()
-            )
-            if wait_continue == "1":
-                status, cmd_executed = self.todo_upgrade_execute(
-                    f"./script/addons/update_addons_all.sh {run.database_name}",
-                    single_source_odoo=True,
-                )
-
-                if not status:
-                    already_update_state_1 = True
-                    self.dct_progression["state_1_update_all"] = True
-                    # La mise à jour de tous les modules EST l'étape 2, même
-                    # faite plus tôt. Ne l'enregistrer que sous state_1 la
-                    # laisserait « non démarrée » à l'écran alors qu'elle vient
-                    # de tourner, et la ferait refaire entièrement à la
-                    # reprise suivante — sur une grosse base, des heures.
-                    self.dct_progression["state_2_update_all"] = True
-                    self.dct_progression["state_2_done_early"] = True
-                    self.write_config()
-
-            print(
-                f"✅ -> {t('Update the database before neutralizing, by module')}"
-            )
-
-        print(f"✅ -> {t('Neutralize the database')}")
-        if run.do_neutralize:
-            status, cmd_executed = self.todo_upgrade_execute(
-                f"./script/addons/update_prod_to_dev.sh {run.database_name}",
-                single_source_odoo=True,
-            )
-
-            # TODO exécuter next line si status != 0 et log contient
-            # psycopg2.errors.UndefinedTable: relation "discuss_channel" does not exist
-            # LIGNE 1 : SELECT "discuss_channel"."id" FROM "discuss_channel" WHERE (...
-            # source ./.venv.odoo18.0_python3.12.10/bin/activate && cat script/postgresql/migration/fix_migration_postgresql_17_to_postgresql_18_module_mail_nov_2025.py | ./odoo18.0/odoo/odoo-bin shell -d <base>
-            # psycopg2.errors.ForeignKeyViolation: insert or update on table "discuss_channel_member" violates foreign key constraint "discuss_channel_member_channel_id_fkey"
-            # DÉTAIL : Key (channel_id)=(20) is not present in table "discuss_channel".
-            # ./script/database/migrate/process_backup_file.py --path_backup_zip image_db/db.zip --path_output_zip image_db/dbFIX.zip --word_to_delete discuss_channel_channel_type_not_null
-            # Puis faire un retry de la commande, sinon rien
-
-            # Only record the step when it actually succeeded. Recorded
-            # unconditionally, a failed neutralization would be remembered as
-            # done and skipped on resume.
-            if not status:
-                self.dct_progression["state_1_neutralize_database"] = True
-                self.write_config()
-        else:
-            self.dct_progression["state_1_neutralize_database"] = True
-            self.write_config()
-
-        if not self.dct_progression.get("state_1_theme_uninstalled"):
-            self.prompt_uninstall_theme(run.database_name)
-            self.dct_progression["state_1_theme_uninstalled"] = True
-            self.write_config()
-
-        config_state_1_uninstall_module = self.dct_progression.get(
-            "config_state_1_uninstall_module"
-        )
-        config_state_1_install_module = self.dct_progression.get(
-            "config_state_1_install_module"
-        )
-
-        if not run.is_state_4_reach_open_upgrade:
-            lst_module_to_uninstall, lst_uninstall_reason = (
-                self.read_uninstall_module_list(
-                    run.start_version, run.database_name
-                )
-            )
-            if lst_uninstall_reason:
-                print(f"✨ {t('Modules to uninstall before the migration')} :")
-                self.print_uninstall_reason(lst_uninstall_reason)
-
-            if config_state_1_uninstall_module:
-                lst_module_to_uninstall = (
-                    lst_module_to_uninstall + config_state_1_uninstall_module
-                )
-
-            if lst_module_to_uninstall:
-                self.uninstall_from_database(
-                    lst_module_to_uninstall,
-                    run.database_name,
-                    run.start_version,
-                )
-                self.dct_progression["state_1_uninstall_module"] = True
-                self.write_config()
-
-        self.dct_progression["config_state_1_uninstall_module"] = (
-            config_state_1_uninstall_module
-        )
-
-        self.write_config()
-
-        print(f"✅ -> {t('Uninstall modules')}")
-
-        print(f"✅ -> {t('Install modules')}")
-        if not run.is_state_4_reach_open_upgrade:
-            lst_module_to_install = []
-            if config_state_1_install_module:
-                lst_module_to_install = (
-                    lst_module_to_install + config_state_1_install_module
-                )
-            if lst_module_to_install:
-                self.install_from_database(
-                    lst_module_to_install, run.database_name, run.start_version
-                )
-                self.dct_progression["state_1_install_module"] = True
-                self.write_config()
-        self.dct_progression["config_state_1_install_module"] = (
-            config_state_1_install_module
-        )
-        self.write_config()
-
-        self._begin_step("2 - Succeed update all addons")
-
-        if self.needs_update_all(self.dct_progression, already_update_state_1):
-            status, cmd_executed = self.todo_upgrade_execute(
-                f"./script/addons/update_addons_all.sh {run.database_name}",
-                single_source_odoo=True,
-            )
-            if not status:
-                self.dct_progression["state_2_update_all"] = True
-                self.write_config()
-
-        # Predict the website COW views that the NEXT version bump will break.
-        # A copy-on-write view freezes the structure of the module view it was
-        # copied from; when that module view changes mode between two versions,
-        # the copy keeps an arch written for the old mode and the upgrade dies
-        # on « Element ... cannot be located in parent view ». Reporting it here
-        # -- before hours of migration -- leaves time to arbitrate.
-        # Only the next bump can be predicted: the modes in database describe
-        # the current version.
-        # Sur le terminal, sans capturer : rien ne relit cette sortie — la
-        # décision se prend sur le code de retour — et la capture ferait
-        # annoncer « Command returned error code: 1 » sur un rapport qui va
-        # bien. 1 veut dire « des copies casseront », pas « l'outil a raté ».
-        status = self.run_captured(
-            f"{PYTHON_BIN} ./script/odoo/migration/check_cow_views.py"
-            f" -d {run.database_name} -t odoo{run.start_version + 1}.0"
-        )
-        # Un avertissement qui annonce un problème et invite à arbitrer
-        # appelle une question : dire « la question viendra au palier » ne
-        # remplace pas la possibilité de regarder maintenant. Les copies
-        # sont visibles ici, et les neutraliser ici vaut pour tous les paliers
-        # — chaque base de palier est un clone de celle-ci.
-        # Le code de sortie, pas le texte : 1 = des copies casseront.
-        # Chercher une phrase anglaise dans la sortie rendrait cette invite
-        # muette dès que l'outil parle français.
-        if status == 1:
-            self.prompt_cow_prediction(
-                run.database_name, run.start_version + 1
-            )
-
-        # Même prédiction, autre matière : un SCSS personnalisé est lui aussi
-        # une copie figée, et un palier renomme aussi des variables. Celle-ci
-        # ne se voit qu'à l'écran d'une page — « Style error », sans dire quel
-        # fichier ni depuis quand — et seulement une fois le palier passé.
-        # Ici on PRÉDIT, on ne corrige pas : le checkout est encore sur la
-        # version d'avant, et reset_asset n'existe qu'à partir de 13.0.
-        # Appliquer depuis là lève « KeyError: 'web_editor.assets' » — c'est
-        # arrivé sur une vraie migration, et l'échec est passé pour un
-        # succès. La correction est proposée après le palier, plus bas.
-        # « --report-only » éteint l'invite de l'outil : rien ici
-        # n'attend de réponse, tout est bon à garder.
-        self.run_captured(
-            f"{PYTHON_BIN} ./script/odoo/migration/check_stale_scss.py"
-            f" -d {run.database_name} -t odoo{run.start_version + 1}.0 --report-only"
-        )
-
-        # La mesure de DÉPART. Sans elle, une page qui rendait déjà 500 avant
-        # la migration se lit comme un dégât de la migration, et l'on cherche
-        # des heures du côté du palier.
-        # Le nettoyage AVANT la mesure : interroger les pages sur une base
-        # encombrée fait chercher des pannes dans des restes, et le nettoyage
-        # en répare une partie de lui-même.
-        self.prompt_database_cleanup(run.database_name)
-        self.prompt_smoke_public_url(run.database_name, baseline=True)
-
-        self._begin_step("3 - Clean up database before data migration")
-
-        # Le nettoyage est fait à l'étape 2, par l'outil, et il pose lui-même
-        # le module s'il manque. Redemander ici « avez-vous fini de nettoyer
-        # dans l'interface ? » ferait faire à la main ce qui vient d'être
-        # fait — et l'installation qui suivait arrivait APRÈS l'usage.
-        if not self.dct_progression.get("state_3_clean_database"):
-            self.dct_progression["state_3_install_clean_database"] = True
-            self.dct_progression["state_3_clean_database"] = True
-            self.write_config()
-
-        self.install_OCA_odoo_module_migrator()
+        self._step1_update_before(run)
+        self._step1_neutralize(run)
+        self._step1_modules(run)
+        self._upgrade_step2(run)
+        self._upgrade_step3()
 
         self._begin_step("4 - Upgrade version with OpenUpgrade")
 
@@ -3239,6 +3042,251 @@ class TodoUpgrade:
 
         print(f"✅ -> {t('Restore the database')}")
         return True
+
+    def _step1_update_before(self, run):
+        """La mise à jour de tous les modules de `run.database_name` avant
+        la neutralisation, proposée tant que `dct_progression` ne porte
+        pas `state_1_update_all` : « 1 » la lance, toute autre réponse
+        l'ignore. Une mise à jour réussie écrit `state_1_update_all`, et
+        aussi `state_2_update_all` et `state_2_done_early` : elle tient
+        lieu de celle de l'étape 2. Pose `run.already_update_state_1`,
+        vrai quand elle vient de réussir."""
+        already_update_state_1 = False
+
+        if not self.dct_progression.get("state_1_update_all"):
+            print(
+                f"[1] {t('Update all addons before neutralizing (already')}"
+                f" {t('neutralized by Odoo if supported)')}"
+            )
+            wait_continue = (
+                self.ask(
+                    f"💬 {t('Do you need to upgrade before neutralizing the')}"
+                    f" {t('database? Press enter to ignore')} : "
+                )
+                .strip()
+                .lower()
+            )
+            if wait_continue == "1":
+                status, cmd_executed = self.todo_upgrade_execute(
+                    f"./script/addons/update_addons_all.sh {run.database_name}",
+                    single_source_odoo=True,
+                )
+
+                if not status:
+                    already_update_state_1 = True
+                    self.dct_progression["state_1_update_all"] = True
+                    # La mise à jour de tous les modules EST l'étape 2, même
+                    # faite plus tôt. Ne l'enregistrer que sous state_1 la
+                    # laisserait « non démarrée » à l'écran alors qu'elle vient
+                    # de tourner, et la ferait refaire entièrement à la
+                    # reprise suivante — sur une grosse base, des heures.
+                    self.dct_progression["state_2_update_all"] = True
+                    self.dct_progression["state_2_done_early"] = True
+                    self.write_config()
+
+            print(
+                f"✅ -> {t('Update the database before neutralizing, by module')}"
+            )
+        run.already_update_state_1 = already_update_state_1
+
+    def _step1_neutralize(self, run):
+        """La neutralisation de `run.database_name` quand
+        `run.do_neutralize` est vrai : seule une neutralisation réussie
+        écrit `state_1_neutralize_database`. Quand elle n'est pas
+        demandée, `state_1_neutralize_database` s'écrit d'emblée."""
+        print(f"✅ -> {t('Neutralize the database')}")
+        if run.do_neutralize:
+            status, cmd_executed = self.todo_upgrade_execute(
+                f"./script/addons/update_prod_to_dev.sh {run.database_name}",
+                single_source_odoo=True,
+            )
+
+            # TODO exécuter next line si status != 0 et log contient
+            # psycopg2.errors.UndefinedTable: relation "discuss_channel" does not exist
+            # LIGNE 1 : SELECT "discuss_channel"."id" FROM "discuss_channel" WHERE (...
+            # source ./.venv.odoo18.0_python3.12.10/bin/activate && cat script/postgresql/migration/fix_migration_postgresql_17_to_postgresql_18_module_mail_nov_2025.py | ./odoo18.0/odoo/odoo-bin shell -d <base>
+            # psycopg2.errors.ForeignKeyViolation: insert or update on table "discuss_channel_member" violates foreign key constraint "discuss_channel_member_channel_id_fkey"
+            # DÉTAIL : Key (channel_id)=(20) is not present in table "discuss_channel".
+            # ./script/database/migrate/process_backup_file.py --path_backup_zip image_db/db.zip --path_output_zip image_db/dbFIX.zip --word_to_delete discuss_channel_channel_type_not_null
+            # Puis faire un retry de la commande, sinon rien
+
+            # Only record the step when it actually succeeded. Recorded
+            # unconditionally, a failed neutralization would be remembered as
+            # done and skipped on resume.
+            if not status:
+                self.dct_progression["state_1_neutralize_database"] = True
+                self.write_config()
+        else:
+            self.dct_progression["state_1_neutralize_database"] = True
+            self.write_config()
+
+    def _step1_modules(self, run):
+        """Les modules de `run.database_name` avant la migration. Propose
+        la désinstallation des thèmes tant que `dct_progression` ne porte
+        pas `state_1_theme_uninstalled`, puis l'écrit. Tant que l'étape 4
+        n'a pas été atteinte (`run.is_state_4_reach_open_upgrade`),
+        désinstalle les modules que la version de départ
+        (`run.start_version`) fait retirer et ceux de
+        `config_state_1_uninstall_module`, puis installe ceux de
+        `config_state_1_install_module` ; une liste non vide écrit
+        `state_1_uninstall_module` ou `state_1_install_module`. Réécrit
+        les deux listes de configuration dans `dct_progression`."""
+        if not self.dct_progression.get("state_1_theme_uninstalled"):
+            self.prompt_uninstall_theme(run.database_name)
+            self.dct_progression["state_1_theme_uninstalled"] = True
+            self.write_config()
+
+        config_state_1_uninstall_module = self.dct_progression.get(
+            "config_state_1_uninstall_module"
+        )
+        config_state_1_install_module = self.dct_progression.get(
+            "config_state_1_install_module"
+        )
+
+        if not run.is_state_4_reach_open_upgrade:
+            lst_module_to_uninstall, lst_uninstall_reason = (
+                self.read_uninstall_module_list(
+                    run.start_version, run.database_name
+                )
+            )
+            if lst_uninstall_reason:
+                print(f"✨ {t('Modules to uninstall before the migration')} :")
+                self.print_uninstall_reason(lst_uninstall_reason)
+
+            if config_state_1_uninstall_module:
+                lst_module_to_uninstall = (
+                    lst_module_to_uninstall + config_state_1_uninstall_module
+                )
+
+            if lst_module_to_uninstall:
+                self.uninstall_from_database(
+                    lst_module_to_uninstall,
+                    run.database_name,
+                    run.start_version,
+                )
+                self.dct_progression["state_1_uninstall_module"] = True
+                self.write_config()
+
+        self.dct_progression["config_state_1_uninstall_module"] = (
+            config_state_1_uninstall_module
+        )
+
+        self.write_config()
+
+        print(f"✅ -> {t('Uninstall modules')}")
+
+        print(f"✅ -> {t('Install modules')}")
+        if not run.is_state_4_reach_open_upgrade:
+            lst_module_to_install = []
+            if config_state_1_install_module:
+                lst_module_to_install = (
+                    lst_module_to_install + config_state_1_install_module
+                )
+            if lst_module_to_install:
+                self.install_from_database(
+                    lst_module_to_install, run.database_name, run.start_version
+                )
+                self.dct_progression["state_1_install_module"] = True
+                self.write_config()
+        self.dct_progression["config_state_1_install_module"] = (
+            config_state_1_install_module
+        )
+        self.write_config()
+
+    def _upgrade_step2(self, run):
+        """Étape 2. Met à jour tous les modules de `run.database_name`
+        tant qu'aucune mise à jour complète n'est faite, celle de
+        `run.already_update_state_1` comprise, et écrit
+        `state_2_update_all` après une mise à jour réussie. Prédit
+        ensuite ce que le palier suivant (`run.start_version` + 1)
+        casse : les vues COW, dont une casse annoncée ouvre une question,
+        et le SCSS personnalisé, en rapport seul. Propose enfin le
+        nettoyage de la base, puis la mesure des pages publiques de
+        départ."""
+        self._begin_step("2 - Succeed update all addons")
+
+        if self.needs_update_all(
+            self.dct_progression, run.already_update_state_1
+        ):
+            status, cmd_executed = self.todo_upgrade_execute(
+                f"./script/addons/update_addons_all.sh {run.database_name}",
+                single_source_odoo=True,
+            )
+            if not status:
+                self.dct_progression["state_2_update_all"] = True
+                self.write_config()
+
+        # Predict the website COW views that the NEXT version bump will break.
+        # A copy-on-write view freezes the structure of the module view it was
+        # copied from; when that module view changes mode between two versions,
+        # the copy keeps an arch written for the old mode and the upgrade dies
+        # on « Element ... cannot be located in parent view ». Reporting it here
+        # -- before hours of migration -- leaves time to arbitrate.
+        # Only the next bump can be predicted: the modes in database describe
+        # the current version.
+        # Sur le terminal, sans capturer : rien ne relit cette sortie — la
+        # décision se prend sur le code de retour — et la capture ferait
+        # annoncer « Command returned error code: 1 » sur un rapport qui va
+        # bien. 1 veut dire « des copies casseront », pas « l'outil a raté ».
+        status = self.run_captured(
+            f"{PYTHON_BIN} ./script/odoo/migration/check_cow_views.py"
+            f" -d {run.database_name} -t odoo{run.start_version + 1}.0"
+        )
+        # Un avertissement qui annonce un problème et invite à arbitrer
+        # appelle une question : dire « la question viendra au palier » ne
+        # remplace pas la possibilité de regarder maintenant. Les copies
+        # sont visibles ici, et les neutraliser ici vaut pour tous les paliers
+        # — chaque base de palier est un clone de celle-ci.
+        # Le code de sortie, pas le texte : 1 = des copies casseront.
+        # Chercher une phrase anglaise dans la sortie rendrait cette invite
+        # muette dès que l'outil parle français.
+        if status == 1:
+            self.prompt_cow_prediction(
+                run.database_name, run.start_version + 1
+            )
+
+        # Même prédiction, autre matière : un SCSS personnalisé est lui aussi
+        # une copie figée, et un palier renomme aussi des variables. Celle-ci
+        # ne se voit qu'à l'écran d'une page — « Style error », sans dire quel
+        # fichier ni depuis quand — et seulement une fois le palier passé.
+        # Ici on PRÉDIT, on ne corrige pas : le checkout est encore sur la
+        # version d'avant, et reset_asset n'existe qu'à partir de 13.0.
+        # Appliquer depuis là lève « KeyError: 'web_editor.assets' » — c'est
+        # arrivé sur une vraie migration, et l'échec est passé pour un
+        # succès. La correction est proposée après le palier, plus bas.
+        # « --report-only » éteint l'invite de l'outil : rien ici
+        # n'attend de réponse, tout est bon à garder.
+        self.run_captured(
+            f"{PYTHON_BIN} ./script/odoo/migration/check_stale_scss.py"
+            f" -d {run.database_name} -t odoo{run.start_version + 1}.0 --report-only"
+        )
+
+        # La mesure de DÉPART. Sans elle, une page qui rendait déjà 500 avant
+        # la migration se lit comme un dégât de la migration, et l'on cherche
+        # des heures du côté du palier.
+        # Le nettoyage AVANT la mesure : interroger les pages sur une base
+        # encombrée fait chercher des pannes dans des restes, et le nettoyage
+        # en répare une partie de lui-même.
+        self.prompt_database_cleanup(run.database_name)
+        self.prompt_smoke_public_url(run.database_name, baseline=True)
+
+    def _upgrade_step3(self):
+        """Étape 3. Écrit `state_3_install_clean_database` et
+        `state_3_clean_database` tant que `dct_progression` ne porte pas
+        le second (le nettoyage se fait à l'étape 2), puis installe
+        l'outil de migration du code de l'OCA quand il manque."""
+        self._begin_step("3 - Clean up database before data migration")
+
+        # Le nettoyage est fait à l'étape 2, par l'outil, et il pose lui-même
+        # le module s'il manque. Redemander ici « avez-vous fini de nettoyer
+        # dans l'interface ? » ferait faire à la main ce qui vient d'être
+        # fait — et l'installation qui suivait arrivait APRÈS l'usage.
+        if not self.dct_progression.get("state_3_clean_database"):
+            self.dct_progression["state_3_install_clean_database"] = True
+            self.dct_progression["state_3_clean_database"] = True
+            self.write_config()
+
+        self.install_OCA_odoo_module_migrator()
 
     def _begin_step(self, label):
         """Ouvre l'étape `label` du déroulé : son en-tête à l'écran
