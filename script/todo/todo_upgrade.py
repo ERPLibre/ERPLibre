@@ -1611,195 +1611,10 @@ class TodoUpgrade:
         self._step1_modules(run)
         self._upgrade_step2(run)
         self._upgrade_step3()
-
-        self._begin_step("4 - Upgrade version with OpenUpgrade")
-
-        bump = self._bump_state(run)
-        for index, next_version in enumerate(bump.lst_next_version):
-            self._bump_analyse(run, bump, index, next_version)
-            if not self._bump_clone(run, bump, index, next_version):
-                return
-            self._bump_uninstall(run, bump, index, next_version)
-            self._bump_install(bump, index, next_version)
-            self._bump_switch(bump, index, next_version)
-
-            # A à E et G à I se marquent dans leurs méthodes, F ici : sa
-            # marque s'écrit même quand la reprise saute la suite du palier.
-            self.add_comment_progression(
-                f"4.{index}.F - Search missing module"
-            )
-
-            if not bump.lst_module_search_missing_module[index]:
-                self._bump_search_missing(bump, next_version)
-                # if lst_module_missing_next_version and not lst_module_to_migrate:
-                if bump.lst_module_missing_next_version:
-                    self._bump_missing_choice(bump, next_version)
-                    self._bump_delete_missing(run, bump, index, next_version)
-                    self._bump_code_to_migrate(bump, index, next_version)
-
-                bump.lst_module_search_missing_module[index] = True
-                self.dct_progression["state_4_search_missing_module"] = (
-                    bump.lst_module_search_missing_module
-                )
-                self.write_config()
-            self._bump_migrate_code(bump, index, next_version)
-
-            if not self._bump_fix_code(bump, index, next_version):
-                return
-
-            migrated = self._bump_migrate_database(bump, index, next_version)
-            if migrated is False:
-                return
-            if migrated:
-                # ICI seulement la correction est possible : le checkout est
-                # passé à la version cible, donc le shell sait faire
-                # reset_asset. Et c'est le dernier moment utile — la mise à
-                # jour des modules qui suit est ce qui compile les bundles,
-                # donc ce qui échoue si un SCSS figé reste en place.
-                self.run_on_terminal(
-                    f"{PYTHON_BIN}"
-                    " ./script/odoo/migration/check_stale_scss.py"
-                    f" -d {bump.database_name_upgrade} -t odoo{next_version}.0"
-                )
-
-                str_wait_next_version = (
-                    f" ({t('or wait next version')} 🤖)"
-                    if next_version != bump.lst_next_version[-1]
-                    else ""
-                )
-
-                if self.confirm(
-                    "💬 "
-                    + t("Do you want to upgrade all addons of the database?")
-                    + str_wait_next_version,
-                    default=True,
-                ):
-                    self.todo_upgrade_execute(
-                        f"./script/addons/update_addons_all.sh {bump.database_name_upgrade}",
-                    )
-
-                # Au palier 13 SEULEMENT, et après la mise à jour des
-                # modules : c'est là que MuK DMS devient OCA DMS, et donc
-                # là que le modèle de sécurité change. OCA pose des règles
-                # GLOBALES sur `permission_read`, accordé par une
-                # `dms.access.group` — que la conversion ne crée pas,
-                # puisque MuK n'en avait aucune. Les documents restent en
-                # base, intacts, et plus personne ne les voit.
-                #
-                # L'outil ne fait rien s'il n'y a pas de DMS, et rien non
-                # plus s'il a déjà réparé : le rejouer est sans effet.
-                if next_version == 13:
-                    self.run_captured(
-                        f"{PYTHON_BIN}"
-                        " ./script/odoo/migration/dms_access_repair.py"
-                        f" -d {bump.database_name_upgrade} --apply"
-                    )
-
-                print(
-                    f"✅ -> {t('Database upgrade done for Odoo')}"
-                    f"{next_version}"
-                )
-
-                # Update config without OCA_OpenUpgrade
-                cmd_update_config = f"./script/git/git_repo_update_group.py && ./script/generate_config.sh"
-                self.todo_upgrade_execute(cmd_update_config)
-
-                # Une migration peut charger tous ses modules et servir
-                # quand même un 500 sur une page que personne n'ouvre, sans
-                # que le journal de migration le signale.
-                self.prompt_database_cleanup(bump.database_name_upgrade)
-                # APRÈS le nettoyage : il supprime des colonnes et des
-                # tables, donc leurs index avec. Avant lui, on travaillerait
-                # sur des index qui vont disparaître.
-                self.drop_duplicate_index(
-                    bump.database_name_upgrade, next_version
-                )
-                self.restore_config_defaults(
-                    bump.database_name_upgrade,
-                    index == len(bump.lst_next_version) - 1,
-                )
-                self.prompt_smoke_public_url(bump.database_name_upgrade)
-
-                # Le trou que ni les comptages ni le test de fumée ne
-                # voient : des données PRÉSENTES qu'une règle globale
-                # masque intégralement. Les comptages disent « tout est
-                # là » — et c'est vrai. Les pages publiques répondent — et
-                # c'est vrai aussi. Pourtant plus personne n'atteint les
-                # données : intactes, elles ne sont visibles d'aucun
-                # utilisateur.
-                self.run_tool(
-                    "check_hidden_models",
-                    f"{PYTHON_BIN}"
-                    " ./script/odoo/migration/check_hidden_models.py"
-                    f" -d {bump.database_name_upgrade}",
-                )
-
-                # Une migration traverse jusqu'à six paliers. Répondre oui à
-                # chacun oblige à rester devant ; « a » est la réponse
-                # qu'on donnait de toute façon six fois de suite, dite une
-                # seule fois — et retenue, donc valable après une reprise.
-                if self.dct_progression.get("state_4_selenium_every_bump"):
-                    status = True
-                    print(
-                        f"ℹ -> {t('Testing every bump, as chosen earlier.')}"
-                    )
-                else:
-                    every = t("Open it at EVERY version bump, stop asking")
-                    status = self.confirm(
-                        "💬 "
-                        + t(
-                            "Open the server with Selenium to test this upgrade?"
-                        ),
-                        default=False,
-                        letters={"a": every},
-                    )
-                    if status == "a":
-                        self.dct_progression["state_4_selenium_every_bump"] = (
-                            True
-                        )
-                        self.write_config()
-                "make repo_show_status"
-                if status:
-                    self.todo.prompt_execute_selenium_and_run_db(
-                        bump.database_name_upgrade
-                    )
-                    status = self.ask(
-                        f"💬 {t('Press enter to continue')} 4.{index} : "
-                    ).strip()
-
-        #
-        # waiting_input = self.ask("💬 Press any keyboard key to continue...")
-        print("")
-
-        self._begin_step("5 - Cleaning up database after upgrade")
-
-        print(
-            f"✨ {t('Re-update i18n, purge the data and the tables')}"
-            f" ({t('except mail_test and mail_test_full')})"
-        )
-        self.prompt_purge_dead_attachments(bump.database_name_upgrade)
-        # waiting_input = self.ask("💬print Press any keyboard key to continue...")
-        self._begin_step("6 - Migration finished")
-
-        cmd_backup_template = (
-            f"./odoo_bin.sh db dump {bump.database_name_upgrade} --image"
-        )
-        cmd_backup = f"{cmd_backup_template} {bump.database_name_upgrade}_finish_{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}"
-        print(f"✨ {t('A backup can be created')} :\n{cmd_backup}")
-        hint = t("[Y/n]: ").replace("]", f", {t('or type filename.zip')}]", 1)
-        status = self.ask(
-            f"💬 {t('Export a backup?')} {hint}", default="y"
-        ).strip()
-        cmd_backup = self.backup_command(
-            status, cmd_backup_template, cmd_backup
-        )
-        if cmd_backup:
-            self.todo_upgrade_execute(cmd_backup)
-
-        if self.confirm(f"💬 {t('Test the migration?')}", default=False):
-            self.todo.prompt_execute_selenium_and_run_db(
-                bump.database_name_upgrade
-            )
+        bump = self._upgrade_step4(run)
+        if bump is None:
+            return
+        self._upgrade_finish(bump.database_name_upgrade)
 
     def _upgrade_interface(self):
         """Le choix d'interface de la migration (`ask_ui`), l'écran de
@@ -2481,6 +2296,54 @@ class TodoUpgrade:
             self.write_config()
 
         self.install_OCA_odoo_module_migrator()
+
+    def _upgrade_step4(self, run):
+        """Étape 4, un palier par version de `bump.lst_next_version`,
+        de A à I. Prépare l'état des paliers (`_bump_state`), puis
+        enchaîne leurs méthodes ; seule la marque F s'écrit ici. Rend
+        `bump`, ou None quand un palier arrête la migration : le clone
+        (B), le correctif (H) ou OpenUpgrade (I) échoue."""
+        self._begin_step("4 - Upgrade version with OpenUpgrade")
+
+        bump = self._bump_state(run)
+        for index, next_version in enumerate(bump.lst_next_version):
+            self._bump_analyse(run, bump, index, next_version)
+            if not self._bump_clone(run, bump, index, next_version):
+                return None
+            self._bump_uninstall(run, bump, index, next_version)
+            self._bump_install(bump, index, next_version)
+            self._bump_switch(bump, index, next_version)
+
+            # A à E et G à I se marquent dans leurs méthodes, F ici : sa
+            # marque s'écrit même quand la reprise saute la suite du palier.
+            self.add_comment_progression(
+                f"4.{index}.F - Search missing module"
+            )
+
+            if not bump.lst_module_search_missing_module[index]:
+                self._bump_search_missing(bump, next_version)
+                # if lst_module_missing_next_version and not lst_module_to_migrate:
+                if bump.lst_module_missing_next_version:
+                    self._bump_missing_choice(bump, next_version)
+                    self._bump_delete_missing(run, bump, index, next_version)
+                    self._bump_code_to_migrate(bump, index, next_version)
+
+                bump.lst_module_search_missing_module[index] = True
+                self.dct_progression["state_4_search_missing_module"] = (
+                    bump.lst_module_search_missing_module
+                )
+                self.write_config()
+            self._bump_migrate_code(bump, index, next_version)
+
+            if not self._bump_fix_code(bump, index, next_version):
+                return None
+            if not self._bump_migrate_database(bump, index, next_version):
+                return None
+
+        #
+        # waiting_input = self.ask("💬 Press any keyboard key to continue...")
+        print("")
+        return bump
 
     def _bump_state(self, run):
         """Prépare l'étape 4 : écrit `state_4_reach_open_upgrade` dans
@@ -3261,7 +3124,7 @@ class TodoUpgrade:
     def _bump_migrate_database(self, bump, index, next_version):
         """Palier I, le lancement d'OpenUpgrade. Marque son étape I au
         journal. Quand `bump.lst_upgrade_odoo[index]` est remplie, le dit
-        et rend None : le palier est déjà migré, rien d'autre ne s'y fait.
+        et rend True : le palier est déjà migré, rien d'autre ne s'y fait.
         Sinon, ajoute OCA_OpenUpgrade de `next_version` à la
         configuration, attend la porte (`ask_gate`), relève les vues COW
         et écarte celles qui ne passent pas le palier, puis lance
@@ -3270,8 +3133,9 @@ class TodoUpgrade:
         l'installation du palier, les enregistre et rend False : la
         migration s'arrête ici. Une réussite relève les vues COW après la
         migration, les compare au relevé d'avant, répare leur rendu, écrit
-        la commande dans la case (`state_4_upgrade_odoo_lst`), l'enregistre
-        et rend True : la suite du palier I s'enchaîne."""
+        la commande dans la case (`state_4_upgrade_odoo_lst`), l'enregistre,
+        enchaîne la suite du palier I (`_bump_after_upgrade`) et rend
+        True."""
         msg = f"4.{index}.I - Migrate database"
         self.add_comment_progression(msg)
 
@@ -3280,7 +3144,7 @@ class TodoUpgrade:
                 f"✅ -> {t('Database upgrade already done for Odoo')}"
                 f"{next_version}"
             )
-            return None
+            return True
 
         path_addons_openupgrade = os.path.join(
             os.getcwd(), f"odoo{next_version}.0", "OCA_OpenUpgrade"
@@ -3419,7 +3283,155 @@ class TodoUpgrade:
             bump.lst_upgrade_odoo
         )
         self.write_config()
+        self._bump_after_upgrade(bump, index, next_version)
         return True
+
+    def _bump_after_upgrade(self, bump, index, next_version):
+        """Palier I, la suite d'une migration faite à l'instant, sur
+        `bump.database_name_upgrade` : le SCSS figé, la mise à jour de
+        tous les modules proposée, la réparation de DMS au palier 13, la
+        configuration sans OCA_OpenUpgrade, le nettoyage, les index en
+        double, la configuration par défaut, le test de fumée des pages
+        publiques, les modèles masqués, puis le test par Selenium
+        proposé. La réponse « a », Selenium à chaque palier, se retient
+        dans `dct_progression`, enregistré aussitôt."""
+        # ICI seulement la correction est possible : le checkout est
+        # passé à la version cible, donc le shell sait faire
+        # reset_asset. Et c'est le dernier moment utile — la mise à
+        # jour des modules qui suit est ce qui compile les bundles,
+        # donc ce qui échoue si un SCSS figé reste en place.
+        self.run_on_terminal(
+            f"{PYTHON_BIN}"
+            " ./script/odoo/migration/check_stale_scss.py"
+            f" -d {bump.database_name_upgrade} -t odoo{next_version}.0"
+        )
+
+        str_wait_next_version = (
+            f" ({t('or wait next version')} 🤖)"
+            if next_version != bump.lst_next_version[-1]
+            else ""
+        )
+
+        if self.confirm(
+            "💬 "
+            + t("Do you want to upgrade all addons of the database?")
+            + str_wait_next_version,
+            default=True,
+        ):
+            self.todo_upgrade_execute(
+                f"./script/addons/update_addons_all.sh {bump.database_name_upgrade}",
+            )
+
+        # Au palier 13 SEULEMENT, et après la mise à jour des
+        # modules : c'est là que MuK DMS devient OCA DMS, et donc
+        # là que le modèle de sécurité change. OCA pose des règles
+        # GLOBALES sur `permission_read`, accordé par une
+        # `dms.access.group` — que la conversion ne crée pas,
+        # puisque MuK n'en avait aucune. Les documents restent en
+        # base, intacts, et plus personne ne les voit.
+        #
+        # L'outil ne fait rien s'il n'y a pas de DMS, et rien non
+        # plus s'il a déjà réparé : le rejouer est sans effet.
+        if next_version == 13:
+            self.run_captured(
+                f"{PYTHON_BIN}"
+                " ./script/odoo/migration/dms_access_repair.py"
+                f" -d {bump.database_name_upgrade} --apply"
+            )
+
+        print(f"✅ -> {t('Database upgrade done for Odoo')}{next_version}")
+
+        # Update config without OCA_OpenUpgrade
+        cmd_update_config = f"./script/git/git_repo_update_group.py && ./script/generate_config.sh"
+        self.todo_upgrade_execute(cmd_update_config)
+
+        # Une migration peut charger tous ses modules et servir
+        # quand même un 500 sur une page que personne n'ouvre, sans
+        # que le journal de migration le signale.
+        self.prompt_database_cleanup(bump.database_name_upgrade)
+        # APRÈS le nettoyage : il supprime des colonnes et des
+        # tables, donc leurs index avec. Avant lui, on travaillerait
+        # sur des index qui vont disparaître.
+        self.drop_duplicate_index(bump.database_name_upgrade, next_version)
+        self.restore_config_defaults(
+            bump.database_name_upgrade,
+            index == len(bump.lst_next_version) - 1,
+        )
+        self.prompt_smoke_public_url(bump.database_name_upgrade)
+
+        # Le trou que ni les comptages ni le test de fumée ne
+        # voient : des données PRÉSENTES qu'une règle globale
+        # masque intégralement. Les comptages disent « tout est
+        # là » — et c'est vrai. Les pages publiques répondent — et
+        # c'est vrai aussi. Pourtant plus personne n'atteint les
+        # données : intactes, elles ne sont visibles d'aucun
+        # utilisateur.
+        self.run_tool(
+            "check_hidden_models",
+            f"{PYTHON_BIN}"
+            " ./script/odoo/migration/check_hidden_models.py"
+            f" -d {bump.database_name_upgrade}",
+        )
+
+        # Une migration traverse jusqu'à six paliers. Répondre oui à
+        # chacun oblige à rester devant ; « a » est la réponse
+        # qu'on donnait de toute façon six fois de suite, dite une
+        # seule fois — et retenue, donc valable après une reprise.
+        if self.dct_progression.get("state_4_selenium_every_bump"):
+            status = True
+            print(f"ℹ -> {t('Testing every bump, as chosen earlier.')}")
+        else:
+            every = t("Open it at EVERY version bump, stop asking")
+            status = self.confirm(
+                "💬 "
+                + t("Open the server with Selenium to test this upgrade?"),
+                default=False,
+                letters={"a": every},
+            )
+            if status == "a":
+                self.dct_progression["state_4_selenium_every_bump"] = True
+                self.write_config()
+        "make repo_show_status"
+        if status:
+            self.todo.prompt_execute_selenium_and_run_db(
+                bump.database_name_upgrade
+            )
+            status = self.ask(
+                f"💬 {t('Press enter to continue')} 4.{index} : "
+            ).strip()
+
+    def _upgrade_finish(self, database_name_upgrade):
+        """Étapes 5 et 6, sur `database_name_upgrade`, la base du dernier
+        palier : purge des pièces jointes mortes, puis la sauvegarde
+        proposée (oui, non, ou le nom du .zip) et le test de la migration
+        proposé."""
+        self._begin_step("5 - Cleaning up database after upgrade")
+
+        print(
+            f"✨ {t('Re-update i18n, purge the data and the tables')}"
+            f" ({t('except mail_test and mail_test_full')})"
+        )
+        self.prompt_purge_dead_attachments(database_name_upgrade)
+        # waiting_input = self.ask("💬print Press any keyboard key to continue...")
+        self._begin_step("6 - Migration finished")
+
+        cmd_backup_template = (
+            f"./odoo_bin.sh db dump {database_name_upgrade} --image"
+        )
+        cmd_backup = f"{cmd_backup_template} {database_name_upgrade}_finish_{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}"
+        print(f"✨ {t('A backup can be created')} :\n{cmd_backup}")
+        hint = t("[Y/n]: ").replace("]", f", {t('or type filename.zip')}]", 1)
+        status = self.ask(
+            f"💬 {t('Export a backup?')} {hint}", default="y"
+        ).strip()
+        cmd_backup = self.backup_command(
+            status, cmd_backup_template, cmd_backup
+        )
+        if cmd_backup:
+            self.todo_upgrade_execute(cmd_backup)
+
+        if self.confirm(f"💬 {t('Test the migration?')}", default=False):
+            self.todo.prompt_execute_selenium_and_run_db(database_name_upgrade)
 
     def _begin_step(self, label):
         """Ouvre l'étape `label` du déroulé : son en-tête à l'écran

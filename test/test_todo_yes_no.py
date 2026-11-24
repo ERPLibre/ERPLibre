@@ -1108,17 +1108,17 @@ CONFIRM_DEFAULTS = {
     ): [False],
     (
         "script/todo/todo_upgrade.py",
-        "TodoUpgrade.execute_odoo_upgrade",
+        "TodoUpgrade._bump_after_upgrade",
         "Do you want to upgrade all addons of the database?",
     ): [True],
     (
         "script/todo/todo_upgrade.py",
-        "TodoUpgrade.execute_odoo_upgrade",
+        "TodoUpgrade._bump_after_upgrade",
         "Open the server with Selenium to test this upgrade?",
     ): [False],
     (
         "script/todo/todo_upgrade.py",
-        "TodoUpgrade.execute_odoo_upgrade",
+        "TodoUpgrade._upgrade_finish",
         "Test the migration?",
     ): [False],
     (
@@ -1272,8 +1272,8 @@ HINT = re.compile(
 HINTED_TEXTS = {
     "[Y/n]: ": (
         "l'indice que le port ajoute à une confirmation, et que « Export a"
-        " backup? » (execute_odoo_upgrade, question texte) reprend pour son"
-        " propre indice"
+        " backup? » (le déroulé de migration, question texte) reprend"
+        " pour son propre indice"
     ),
     "[y/N]: ": "l'indice que le port ajoute à une confirmation",
     "Install it now? (Y/n): ": (
