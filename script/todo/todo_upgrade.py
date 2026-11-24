@@ -1623,8 +1623,8 @@ class TodoUpgrade:
             self._bump_install(bump, index, next_version)
             self._bump_switch(bump, index, next_version)
 
-            # A à E et G se marquent dans leurs méthodes, F ici : sa marque
-            # s'écrit même quand la reprise saute la suite du palier.
+            # A à E et G à I se marquent dans leurs méthodes, F ici : sa
+            # marque s'écrit même quand la reprise saute la suite du palier.
             self.add_comment_progression(
                 f"4.{index}.F - Search missing module"
             )
@@ -1644,235 +1644,13 @@ class TodoUpgrade:
                 self.write_config()
             self._bump_migrate_code(bump, index, next_version)
 
-            # H et I lisent leur lettre dans `option_comment` : 7 donne
-            # H, son incrément I.
-            option_comment = 7
-            msg = f"4.{index}.{chr(option_comment + 65)} - Fix migrate code"
-            self.add_comment_progression(msg)
+            if not self._bump_fix_code(bump, index, next_version):
+                return
 
-            if not bump.lst_fix_migration_odoo[index]:
-                print("")
-                stem = os.path.join(
-                    PATH_MIGRATION_GLOBAL,
-                    f"fix_migration_odoo{(next_version - 1) * 10}"
-                    f"_to_odoo{next_version * 10}",
-                )
-                # Two flavours. « .sql » runs through psql: no Odoo registry,
-                # so it works on a database not yet migrated -- exactly when
-                # loading it with the TARGET version's code would fail. « .py »
-                # is piped into the Odoo shell when the ORM is really needed.
-                file_path_fix_migration = ""
-                cmd_fix_migration = ""
-                if os.path.exists(f"{stem}.sql"):
-                    file_path_fix_migration = f"{stem}.sql"
-                    cmd_fix_migration = (
-                        f"psql -v ON_ERROR_STOP=1 -d {bump.database_name_upgrade}"
-                        f" -f ./{file_path_fix_migration}"
-                    )
-                elif os.path.exists(f"{stem}.py"):
-                    file_path_fix_migration = f"{stem}.py"
-                    cmd_fix_migration = (
-                        f"cat ./{file_path_fix_migration} |"
-                        f" ./odoo{next_version}.0/odoo/odoo-bin shell"
-                        f" -d {bump.database_name_upgrade}"
-                    )
-                if file_path_fix_migration:
-                    status, cmd_executed = self.todo_upgrade_execute(
-                        cmd_fix_migration,
-                        single_source_odoo=True,
-                    )
-
-                    # A fix that did not run must not be recorded as applied,
-                    # otherwise the rerun skips it and OpenUpgrade hits the very
-                    # problem the fix exists to prevent.
-                    if status:
-                        print(
-                            f"❌ -> {t('Migration fix for Odoo')}{next_version}"
-                            f" {t('FAILED (status')} {status}) :"
-                            f" {file_path_fix_migration}"
-                        )
-                        return
-
-                    bump.lst_fix_migration_odoo[index] = (
-                        file_path_fix_migration
-                    )
-                    self.dct_progression["state_4_fix_migration_odoo_lst"] = (
-                        bump.lst_fix_migration_odoo
-                    )
-                    self.write_config()
-                    print(
-                        f"✅ -> {t('Migration fix done for Odoo')}"
-                        f"{next_version}"
-                    )
-                else:
-                    print(
-                        f"✅ -> {t('No migration fix to run for Odoo')}"
-                        f"{next_version}"
-                    )
-            else:
-                print(
-                    f"✅ -> {t('Migration fix already done for Odoo')}"
-                    f"{next_version}"
-                )
-
-            for path_git_clone_migrate in bump.lst_path_git_clone_migrate:
-                cmd = f"./script/code/git_commit_migration_addons_path.py --path {path_git_clone_migrate} --odoo_version {next_version}.0"
-                self.todo_upgrade_execute(cmd)
-
-            option_comment += 1
-            msg = f"4.{index}.{chr(option_comment + 65)} - Migrate database"
-            self.add_comment_progression(msg)
-
-            if not bump.lst_upgrade_odoo[index]:
-                path_addons_openupgrade = os.path.join(
-                    os.getcwd(), f"odoo{next_version}.0", "OCA_OpenUpgrade"
-                )
-
-                # Update config with OCA_OpenUpgrade
-                ignore_path = (
-                    "--ignore-odoo-path " if next_version <= 13 else ""
-                )
-                extra_addons_path_extra = (
-                    f",{path_addons_openupgrade}/addons,{path_addons_openupgrade}/odoo/addons"
-                    if next_version <= 13
-                    else ""
-                )
-                cmd_update_config = (
-                    f"./script/git/git_repo_update_group.py {ignore_path}"
-                    f"--extra-addons-path {path_addons_openupgrade}{extra_addons_path_extra} "
-                    f"&& ./script/generate_config.sh"
-                )
-                self.todo_upgrade_execute(cmd_update_config)
-
-                print(
-                    f"🚸 {t('Please validate the commits after the code')}"
-                    f" {t('migration.')}"
-                )
-                print(
-                    f"ℹ {t('To show the repo status')} :"
-                    "\nmake repo_show_status"
-                )
-                print(
-                    f"🚸 {t('Please validate this path in config.conf')} :"
-                    f" '{path_addons_openupgrade}'."
-                )
-                status = self.ask_gate(
-                    f"💬 {t('Press to continue')} {msg}"
-                    f" {t('(b = go back a step, t = show the migration state)')} : "
-                ).strip()
-                # The technique change at version 14
-                if next_version <= 13:
-                    erplibre_version = self.install_OCA_openupgrade(
-                        next_version
-                    )
-                    cmd_upgrade = f".venv.{erplibre_version}/bin/python ./odoo{next_version}.0/OCA_OpenUpgrade/odoo-bin -c ./config.conf --update all --no-http --stop-after-init -d {bump.database_name_upgrade}"
-                else:
-                    cmd_upgrade = f"./run.sh --upgrade-path=./odoo{next_version}.0/OCA_OpenUpgrade/openupgrade_scripts/scripts --update all -c config.conf --stop-after-init --no-http --load=base,web,openupgrade_framework -d {bump.database_name_upgrade}"
-                # NE PAS enregistrer la commande ici. `bump.lst_upgrade_odoo`
-                # EST la liste de `dct_progression` — `_bump_state` l'en
-                # tire par `.get`, qui rend l'objet, pas une copie — donc la
-                # muter maintenant la fait persister au premier
-                # write_config() venu, y compris celui du chemin d'échec
-                # juste en dessous. L'étape passerait alors pour faite et la
-                # reprise SAUTERAIT OpenUpgrade : la base reste en 17.0.1.3
-                # avec sa commande 18 déjà consignée. On l'enregistre après
-                # la réussite, où le commentaire dit déjà qu'elle appartient.
-
-                # Record the website COW views before the data migration. The
-                # upgrade silently deletes and recreates copies (measured on
-                # 12->13: 16 copies dropped, 13 created, children re-parented),
-                # and rewrites the arch of many others. Without a before/after
-                # record, "the site looks wrong" cannot be investigated.
-                self.snapshot_cow_views(
-                    bump.database_name_upgrade, f"before_{next_version}"
-                )
-
-                # Take the copies that cannot survive this bump out of the way,
-                # otherwise the data migration dies on them. Offered, not
-                # forced: their arch is a real customization.
-                self.neutralize_cow_views(
-                    bump.database_name_upgrade, next_version
-                )
-
-                # wait_at_error=False on purpose: the generic « [1] to redo the
-                # command » would replay OpenUpgrade on a database it has just
-                # half migrated, which never recovers. The failure is handled
-                # below by dropping the clone flag so the replay REBUILDS the
-                # intermediate database from the previous version.
-                status, cmd_executed = self.todo_upgrade_execute(
-                    cmd_upgrade,
-                    new_env={
-                        "OPENUPGRADE_TARGET_VERSION": f"{next_version}.0"
-                    },
-                    wait_at_error=False,
-                )
-
-                # This is THE data migration. Recording it as done when it
-                # fails would send the loop to the next version on top of a
-                # half-migrated database. Stop here instead: the state stays
-                # unset, so a rerun replays this version.
-                if status:
-                    # The intermediate database is now half migrated and must
-                    # not be reused: drop the clone flag so the rerun rebuilds
-                    # it from the pristine source. Without this the replay
-                    # would restart OpenUpgrade on top of the broken clone.
-                    bump.lst_clone_odoo[index] = False
-                    self.dct_progression["state_4_clone_odoo_lst"] = (
-                        bump.lst_clone_odoo
-                    )
-                    # Tout ce qui a été fait À ce clone meurt avec lui : la
-                    # base reconstruite est une copie neuve de la version
-                    # précédente et réclame la même préparation. Laisser ces
-                    # drapeaux debout sauterait le SQL de pré-migration sur
-                    # le clone neuf, et OpenUpgrade retomberait sur le
-                    # problème même que ce SQL existe pour écarter.
-                    bump.lst_fix_migration_odoo[index] = []
-                    self.dct_progression["state_4_fix_migration_odoo_lst"] = (
-                        bump.lst_fix_migration_odoo
-                    )
-                    bump.lst_module_uninstall_module[index] = False
-                    self.dct_progression["state_4_uninstall_module"] = (
-                        bump.lst_module_uninstall_module
-                    )
-                    bump.lst_module_install_module[index] = False
-                    self.dct_progression["state_4_install_module"] = (
-                        bump.lst_module_install_module
-                    )
-                    self.write_config()
-                    print(
-                        f"\n❌ -> {t('Database migration to Odoo')}"
-                        f"{next_version} {t('FAILED (status')} {status}).\n"
-                        f"   '{bump.database_name_upgrade}'"
-                        f" {t('is now half migrated: replaying the command on')}"
-                        f" {t('it would never recover, so it is NOT offered.')}"
-                        f"\n   {t('The clone step has been reset. Fix the')}"
-                        f" {t('cause, then relaunch the migration and answer')}"
-                        f" [c] ({t('continue')}) :"
-                        f" '{bump.database_name_upgrade}'"
-                        f" {t('will be dropped and rebuilt from the previous')}"
-                        f" {t('version before retrying.')}"
-                    )
-                    return
-
-                self.snapshot_cow_views(
-                    bump.database_name_upgrade, f"after_{next_version}"
-                )
-                self.diff_cow_views(
-                    bump.database_name_upgrade,
-                    f"before_{next_version}",
-                    f"after_{next_version}",
-                )
-                # ICI et pas avant : la réparation prend l'ancrage manquant
-                # dans la vue MODULE, qui ne porte l'arch de la cible
-                # qu'une fois la migration passée.
-                self.repair_cow_render(bump.database_name_upgrade)
-
-                bump.lst_upgrade_odoo[index] = cmd_upgrade
-                self.dct_progression["state_4_upgrade_odoo_lst"] = (
-                    bump.lst_upgrade_odoo
-                )
-                self.write_config()
-
+            migrated = self._bump_migrate_database(bump, index, next_version)
+            if migrated is False:
+                return
+            if migrated:
                 # ICI seulement la correction est possible : le checkout est
                 # passé à la version cible, donc le shell sait faire
                 # reset_asset. Et c'est le dernier moment utile — la mise à
@@ -1988,11 +1766,6 @@ class TodoUpgrade:
                     status = self.ask(
                         f"💬 {t('Press enter to continue')} 4.{index} : "
                     ).strip()
-            else:
-                print(
-                    f"✅ -> {t('Database upgrade already done for Odoo')}"
-                    f"{next_version}"
-                )
 
         #
         # waiting_input = self.ask("💬 Press any keyboard key to continue...")
@@ -3404,6 +3177,249 @@ class TodoUpgrade:
                 f"✅ -> {t('Module upgrade already done for Odoo')}"
                 f"{next_version}"
             )
+
+    def _bump_fix_code(self, bump, index, next_version):
+        """Palier H. Marque son étape H au journal. Tant que
+        `bump.lst_fix_migration_odoo[index]` est vide, lance sur
+        `bump.database_name_upgrade` le correctif de `next_version - 1` à
+        `next_version` que porte `PATH_MIGRATION_GLOBAL`, s'il en porte
+        un : le `.sql` par psql, sinon le `.py` dans le shell Odoo de
+        `next_version`. Réussi, son chemin remplit la case, écrite sous
+        `state_4_fix_migration_odoo_lst` de `dct_progression` et
+        enregistrée. Commite ensuite le code migré de chaque dépôt de
+        `bump.lst_path_git_clone_migrate`. Rend False quand le correctif
+        échoue, la case restant vide : la migration s'arrête ici."""
+        self.add_comment_progression(f"4.{index}.H - Fix migrate code")
+
+        if not bump.lst_fix_migration_odoo[index]:
+            print("")
+            stem = os.path.join(
+                PATH_MIGRATION_GLOBAL,
+                f"fix_migration_odoo{(next_version - 1) * 10}"
+                f"_to_odoo{next_version * 10}",
+            )
+            # Two flavours. « .sql » runs through psql: no Odoo registry,
+            # so it works on a database not yet migrated -- exactly when
+            # loading it with the TARGET version's code would fail. « .py »
+            # is piped into the Odoo shell when the ORM is really needed.
+            file_path_fix_migration = ""
+            cmd_fix_migration = ""
+            if os.path.exists(f"{stem}.sql"):
+                file_path_fix_migration = f"{stem}.sql"
+                cmd_fix_migration = (
+                    f"psql -v ON_ERROR_STOP=1 -d {bump.database_name_upgrade}"
+                    f" -f ./{file_path_fix_migration}"
+                )
+            elif os.path.exists(f"{stem}.py"):
+                file_path_fix_migration = f"{stem}.py"
+                cmd_fix_migration = (
+                    f"cat ./{file_path_fix_migration} |"
+                    f" ./odoo{next_version}.0/odoo/odoo-bin shell"
+                    f" -d {bump.database_name_upgrade}"
+                )
+            if file_path_fix_migration:
+                status, cmd_executed = self.todo_upgrade_execute(
+                    cmd_fix_migration,
+                    single_source_odoo=True,
+                )
+
+                # A fix that did not run must not be recorded as applied,
+                # otherwise the rerun skips it and OpenUpgrade hits the very
+                # problem the fix exists to prevent.
+                if status:
+                    print(
+                        f"❌ -> {t('Migration fix for Odoo')}{next_version}"
+                        f" {t('FAILED (status')} {status}) :"
+                        f" {file_path_fix_migration}"
+                    )
+                    return False
+
+                bump.lst_fix_migration_odoo[index] = file_path_fix_migration
+                self.dct_progression["state_4_fix_migration_odoo_lst"] = (
+                    bump.lst_fix_migration_odoo
+                )
+                self.write_config()
+                print(
+                    f"✅ -> {t('Migration fix done for Odoo')}{next_version}"
+                )
+            else:
+                print(
+                    f"✅ -> {t('No migration fix to run for Odoo')}"
+                    f"{next_version}"
+                )
+        else:
+            print(
+                f"✅ -> {t('Migration fix already done for Odoo')}"
+                f"{next_version}"
+            )
+
+        for path_git_clone_migrate in bump.lst_path_git_clone_migrate:
+            cmd = f"./script/code/git_commit_migration_addons_path.py --path {path_git_clone_migrate} --odoo_version {next_version}.0"
+            self.todo_upgrade_execute(cmd)
+        return True
+
+    def _bump_migrate_database(self, bump, index, next_version):
+        """Palier I, le lancement d'OpenUpgrade. Marque son étape I au
+        journal. Quand `bump.lst_upgrade_odoo[index]` est remplie, le dit
+        et rend None : le palier est déjà migré, rien d'autre ne s'y fait.
+        Sinon, ajoute OCA_OpenUpgrade de `next_version` à la
+        configuration, attend la porte (`ask_gate`), relève les vues COW
+        et écarte celles qui ne passent pas le palier, puis lance
+        OpenUpgrade sur `bump.database_name_upgrade`. Un échec remet à
+        zéro les cases du clone, du correctif, de la désinstallation et de
+        l'installation du palier, les enregistre et rend False : la
+        migration s'arrête ici. Une réussite relève les vues COW après la
+        migration, les compare au relevé d'avant, répare leur rendu, écrit
+        la commande dans la case (`state_4_upgrade_odoo_lst`), l'enregistre
+        et rend True : la suite du palier I s'enchaîne."""
+        msg = f"4.{index}.I - Migrate database"
+        self.add_comment_progression(msg)
+
+        if bump.lst_upgrade_odoo[index]:
+            print(
+                f"✅ -> {t('Database upgrade already done for Odoo')}"
+                f"{next_version}"
+            )
+            return None
+
+        path_addons_openupgrade = os.path.join(
+            os.getcwd(), f"odoo{next_version}.0", "OCA_OpenUpgrade"
+        )
+
+        # Update config with OCA_OpenUpgrade
+        ignore_path = "--ignore-odoo-path " if next_version <= 13 else ""
+        extra_addons_path_extra = (
+            f",{path_addons_openupgrade}/addons,{path_addons_openupgrade}/odoo/addons"
+            if next_version <= 13
+            else ""
+        )
+        cmd_update_config = (
+            f"./script/git/git_repo_update_group.py {ignore_path}"
+            f"--extra-addons-path {path_addons_openupgrade}{extra_addons_path_extra} "
+            f"&& ./script/generate_config.sh"
+        )
+        self.todo_upgrade_execute(cmd_update_config)
+
+        print(
+            f"🚸 {t('Please validate the commits after the code')}"
+            f" {t('migration.')}"
+        )
+        print(f"ℹ {t('To show the repo status')} :\nmake repo_show_status")
+        print(
+            f"🚸 {t('Please validate this path in config.conf')} :"
+            f" '{path_addons_openupgrade}'."
+        )
+        status = self.ask_gate(
+            f"💬 {t('Press to continue')} {msg}"
+            f" {t('(b = go back a step, t = show the migration state)')} : "
+        ).strip()
+        # The technique change at version 14
+        if next_version <= 13:
+            erplibre_version = self.install_OCA_openupgrade(next_version)
+            cmd_upgrade = f".venv.{erplibre_version}/bin/python ./odoo{next_version}.0/OCA_OpenUpgrade/odoo-bin -c ./config.conf --update all --no-http --stop-after-init -d {bump.database_name_upgrade}"
+        else:
+            cmd_upgrade = f"./run.sh --upgrade-path=./odoo{next_version}.0/OCA_OpenUpgrade/openupgrade_scripts/scripts --update all -c config.conf --stop-after-init --no-http --load=base,web,openupgrade_framework -d {bump.database_name_upgrade}"
+        # NE PAS enregistrer la commande ici. `bump.lst_upgrade_odoo`
+        # EST la liste de `dct_progression` — `_bump_state` l'en
+        # tire par `.get`, qui rend l'objet, pas une copie — donc la
+        # muter maintenant la fait persister au premier
+        # write_config() venu, y compris celui du chemin d'échec
+        # juste en dessous. L'étape passerait alors pour faite et la
+        # reprise SAUTERAIT OpenUpgrade : la base reste en 17.0.1.3
+        # avec sa commande 18 déjà consignée. On l'enregistre après
+        # la réussite, où le commentaire dit déjà qu'elle appartient.
+
+        # Record the website COW views before the data migration. The
+        # upgrade silently deletes and recreates copies (measured on
+        # 12->13: 16 copies dropped, 13 created, children re-parented),
+        # and rewrites the arch of many others. Without a before/after
+        # record, "the site looks wrong" cannot be investigated.
+        self.snapshot_cow_views(
+            bump.database_name_upgrade, f"before_{next_version}"
+        )
+
+        # Take the copies that cannot survive this bump out of the way,
+        # otherwise the data migration dies on them. Offered, not
+        # forced: their arch is a real customization.
+        self.neutralize_cow_views(bump.database_name_upgrade, next_version)
+
+        # wait_at_error=False on purpose: the generic « [1] to redo the
+        # command » would replay OpenUpgrade on a database it has just
+        # half migrated, which never recovers. The failure is handled
+        # below by dropping the clone flag so the replay REBUILDS the
+        # intermediate database from the previous version.
+        status, cmd_executed = self.todo_upgrade_execute(
+            cmd_upgrade,
+            new_env={"OPENUPGRADE_TARGET_VERSION": f"{next_version}.0"},
+            wait_at_error=False,
+        )
+
+        # This is THE data migration. Recording it as done when it
+        # fails would send the loop to the next version on top of a
+        # half-migrated database. Stop here instead: the state stays
+        # unset, so a rerun replays this version.
+        if status:
+            # The intermediate database is now half migrated and must
+            # not be reused: drop the clone flag so the rerun rebuilds
+            # it from the pristine source. Without this the replay
+            # would restart OpenUpgrade on top of the broken clone.
+            bump.lst_clone_odoo[index] = False
+            self.dct_progression["state_4_clone_odoo_lst"] = (
+                bump.lst_clone_odoo
+            )
+            # Tout ce qui a été fait À ce clone meurt avec lui : la
+            # base reconstruite est une copie neuve de la version
+            # précédente et réclame la même préparation. Laisser ces
+            # drapeaux debout sauterait le SQL de pré-migration sur
+            # le clone neuf, et OpenUpgrade retomberait sur le
+            # problème même que ce SQL existe pour écarter.
+            bump.lst_fix_migration_odoo[index] = []
+            self.dct_progression["state_4_fix_migration_odoo_lst"] = (
+                bump.lst_fix_migration_odoo
+            )
+            bump.lst_module_uninstall_module[index] = False
+            self.dct_progression["state_4_uninstall_module"] = (
+                bump.lst_module_uninstall_module
+            )
+            bump.lst_module_install_module[index] = False
+            self.dct_progression["state_4_install_module"] = (
+                bump.lst_module_install_module
+            )
+            self.write_config()
+            print(
+                f"\n❌ -> {t('Database migration to Odoo')}"
+                f"{next_version} {t('FAILED (status')} {status}).\n"
+                f"   '{bump.database_name_upgrade}'"
+                f" {t('is now half migrated: replaying the command on')}"
+                f" {t('it would never recover, so it is NOT offered.')}"
+                f"\n   {t('The clone step has been reset. Fix the')}"
+                f" {t('cause, then relaunch the migration and answer')}"
+                f" [c] ({t('continue')}) :"
+                f" '{bump.database_name_upgrade}'"
+                f" {t('will be dropped and rebuilt from the previous')}"
+                f" {t('version before retrying.')}"
+            )
+            return False
+
+        self.snapshot_cow_views(
+            bump.database_name_upgrade, f"after_{next_version}"
+        )
+        self.diff_cow_views(
+            bump.database_name_upgrade,
+            f"before_{next_version}",
+            f"after_{next_version}",
+        )
+        # ICI et pas avant : la réparation prend l'ancrage manquant
+        # dans la vue MODULE, qui ne porte l'arch de la cible
+        # qu'une fois la migration passée.
+        self.repair_cow_render(bump.database_name_upgrade)
+
+        bump.lst_upgrade_odoo[index] = cmd_upgrade
+        self.dct_progression["state_4_upgrade_odoo_lst"] = (
+            bump.lst_upgrade_odoo
+        )
+        self.write_config()
+        return True
 
     def _begin_step(self, label):
         """Ouvre l'étape `label` du déroulé : son en-tête à l'écran
