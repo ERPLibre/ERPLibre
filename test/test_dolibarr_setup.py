@@ -24,7 +24,10 @@ garde :
   de développement sont refusés avant toute écriture ;
 - les étapes suivent l'ordre pays, société, modules, API, démo ; un module
   actif n'est pas réactivé, la démo générée ne se rejoue qu'avec
-  --demo-again.
+  --demo-again ;
+- la démo officielle remplace la base : pays, société et modules sont
+  écartés, l'API passe après elle avec une clé neuve, et une instance qui
+  ne peut pas la recevoir est refusée avant toute sauvegarde.
 """
 
 import contextlib
@@ -39,7 +42,7 @@ from unittest import mock
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))
 
-from script.dolibarr import setup  # noqa: E402
+from script.dolibarr import demo_official, setup  # noqa: E402
 
 NOM = "L'Atelier « Ça » inc. ✓"
 # Les descripteurs que l'inventaire simulé trouve dans core/modules.
@@ -885,21 +888,31 @@ class TestModulesApiDemo(Banc):
         )
         self.assertEqual(code, 0, sortie)
 
-    def test_a_demo_replacing_the_base_skips_country_company_modules(self):
+    def vidage_officiel(self):
+        initdemo = self.racine / "dolibarr" / "dev" / "initdemo"
+        initdemo.mkdir(parents=True)
+        (initdemo / "mysqldump_dolibarr_24.0.0.sql").write_text("--\n")
+
+    def test_official_demo_skips_company_and_modules(self):
+        self.vidage_officiel()
         ordre = []
 
-        def remplace(name, entry, root, system):
-            ordre.append(("demo", name, entry, root, system))
-            return True
-
-        def enable(*args):
-            ordre.append(("api",))
+        def charge(name, entry, system, root, version, stamp):
+            ordre.append(("demo", name, entry, system, root, version))
             return 0
 
-        factice = setup.Demo(lambda name, entry: None, remplace, True)
-        with mock.patch.dict(
-            setup.DEMOS, {"official": factice}
-        ), mock.patch.object(setup.api, "enable", side_effect=enable):
+        def enable(name, entry, login, rotate, root, system):
+            ordre.append(("api", login, rotate))
+            return 0
+
+        epingle = {"version": "24.0.1", "commit": "b" * 40}
+        with mock.patch.object(
+            demo_official, "load", side_effect=charge
+        ), mock.patch.object(
+            setup.lib_dolibarr, "read_pin", return_value=epingle
+        ), mock.patch.object(
+            setup.api, "enable", side_effect=enable
+        ):
             code, sortie = self.lancer(
                 "--instance",
                 "erp",
@@ -915,16 +928,43 @@ class TestModulesApiDemo(Banc):
                 ),
             )
         self.assertEqual(code, 0, sortie)
+        # La clé gardée dans private/ n'existe pas dans la base chargée :
+        # l'API se refait avec une clé neuve.
         self.assertEqual(
             ordre,
             [
-                ("demo", "erp", self.entree, str(self.racine), self.sys),
-                ("api",),
+                (
+                    "demo",
+                    "erp",
+                    self.entree,
+                    self.sys,
+                    str(self.racine),
+                    "24.0.1",
+                ),
+                ("api", setup.API_LOGIN, True),
             ],
         )
         self.assertEqual(self.sys.ecritures(), [])
         self.assertNotIn("MAIN_INFO_SOCIETE_NOM", sortie)
         self.assertNotIn("MAIN_MODULE_STOCK", sortie)
+
+    def test_official_demo_refused_before_backup_on_postgresql(self):
+        self.vidage_officiel()
+        self.entree["db"] = "postgresql"
+        with mock.patch.object(
+            setup.backup, "create"
+        ) as cree, mock.patch.object(demo_official, "load") as charge:
+            code, sortie = self.lancer(
+                "--instance",
+                "erp",
+                "--config",
+                self.config({"company": {"name": NOM}, "demo": "official"}),
+            )
+        self.assertEqual(code, 2, sortie)
+        self.assertIn("MariaDB", sortie)
+        cree.assert_not_called()
+        charge.assert_not_called()
+        self.assertEqual(self.sys.ecritures(), [])
 
 
 class TestModulesActifs(Banc):

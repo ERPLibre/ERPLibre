@@ -27540,6 +27540,74 @@ TRANSLATIONS = {
         "fr": "La démonstration %s remplace la base : la société, le pays et les modules de la configuration ne s'appliquent pas.",
         "en": "Demo %s replaces the database: the company, country and modules of the configuration are not applied.",
     },
+    "The official demo needs MariaDB; this instance uses %s.": {
+        "fr": "La démonstration officielle exige MariaDB ; cette instance utilise %s.",
+        "en": "The official demo needs MariaDB; this instance uses %s.",
+    },
+    "The official demo needs a native instance, not a container.": {
+        "fr": "La démonstration officielle exige une instance native, pas un conteneur.",
+        "en": "The official demo needs a native instance, not a container.",
+    },
+    "The official demo needs a development instance: dev/initdemo only comes with the development checkout.": {
+        "fr": "La démonstration officielle exige une instance de développement : dev/initdemo n'existe que dans le checkout de développement.",
+        "en": "The official demo needs a development instance: dev/initdemo only comes with the development checkout.",
+    },
+    "No official demo dump in %s.": {
+        "fr": "Aucun vidage de la démonstration officielle dans %s.",
+        "en": "No official demo dump in %s.",
+    },
+    "The official demo has no administrator but \"%s\"; this instance uses %s.": {
+        "fr": "La démonstration officielle n'a pas d'autre administrateur que « %s » ; cette instance utilise %s.",
+        "en": "The official demo has no administrator but \"%s\"; this instance uses %s.",
+    },
+    "The demo dump is %s, newer than the pinned code %s.": {
+        "fr": "Le vidage de démonstration est en %s, plus récent que le code épinglé %s.",
+        "en": "The demo dump is %s, newer than the pinned code %s.",
+    },
+    "No administrator password in the secrets of %s.": {
+        "fr": "Aucun mot de passe d'administrateur dans les secrets de %s.",
+        "en": "No administrator password in the secrets of %s.",
+    },
+    "The backup failed: the demo is not loaded.": {
+        "fr": "La sauvegarde a échoué : la démonstration n'est pas chargée.",
+        "en": "The backup failed: the demo is not loaded.",
+    },
+    "Demo tables dropped": {
+        "fr": "Tables de démonstration ôtées",
+        "en": "Demo tables dropped",
+    },
+    "Demo dump loaded": {
+        "fr": "Vidage de démonstration chargé",
+        "en": "Demo dump loaded",
+    },
+    "Demo dates moved": {
+        "fr": "Dates de démonstration décalées",
+        "en": "Demo dates moved",
+    },
+    "Demo files copied": {
+        "fr": "Fichiers de démonstration copiés",
+        "en": "Demo files copied",
+    },
+    "The demo is not complete; the instance before it is in %s.": {
+        "fr": "La démonstration n'est pas complète ; l'instance d'avant est dans %s.",
+        "en": "The demo is not complete; the instance before it is in %s.",
+    },
+    "%s does not start again: run.py start.": {
+        "fr": "%s ne redémarre pas : run.py start.",
+        "en": "%s does not start again: run.py start.",
+    },
+    "Official demo %s loaded, database migrated to %s.": {
+        "fr": "Démonstration officielle %s chargée, base migrée en %s.",
+        "en": "Official demo %s loaded, database migrated to %s.",
+    },
+    "Demo accounts disabled; %s keeps the password of the instance.": {
+        "fr": "Comptes de démonstration désactivés ; %s garde le mot de passe de l'instance.",
+        "en": "Demo accounts disabled; %s keeps the password of the instance.",
+    },
+    "Encrypted demo values stay unreadable: the instance keeps its own key.": {
+        "fr": "Les valeurs chiffrées de la démonstration restent illisibles : l'instance garde sa propre clé.",
+        "en": "Encrypted demo values stay unreadable: the instance keeps its own key.",
+    },
 }
 
 

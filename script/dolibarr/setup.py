@@ -23,6 +23,10 @@ La démonstration « generated » lance dev/initdata/generate-*.php du
 checkout de développement (absent du code de production et de l'image
 conteneur), qui exigent le login « admin » ; une marque ERPLIBRE_SETUP_DEMO
 empêche de rajouter ces données à chaque relance, sauf --demo-again.
+La démonstration « official » remplace la base par le vidage de
+dev/initdemo (demo_official.load) : pays, société et modules de la
+configuration ne s'appliquent pas, et l'API se refait après elle avec une
+clé neuve, l'utilisateur technique n'existant pas dans la base chargée.
 
 Rejouable, « absent = intact » : une valeur absente ou vide ne touche
 rien, une valeur égale non plus, une valeur différente écrase et --dry-run
@@ -637,10 +641,12 @@ def apply_modules(target, classes):
     return _write(target, _PHP_MODULES, {"classes": list(classes)})
 
 
-def apply_api(name, entry, root, system):
-    """api.py enable pour l'utilisateur technique, clé gardée ; son code
-    de sortie (0 si l'API répond avec la clé)."""
-    return api.enable(name, entry, API_LOGIN, False, root, system)
+def apply_api(name, entry, root, system, rotate=False):
+    """api.py enable pour l'utilisateur technique ; son code de sortie (0 si
+    l'API répond avec la clé). La clé gardée dans private/ est reprise, sauf
+    `rotate` : api.py ne la repose pas sur un utilisateur qu'il crée, et une
+    base remplacée n'a plus l'utilisateur."""
+    return api.enable(name, entry, API_LOGIN, rotate, root, system)
 
 
 def _initdata(entry):
@@ -719,6 +725,26 @@ def _generated_refusal(name, entry):
     return None
 
 
+def _official_refusal(name, entry):
+    """Pourquoi la démonstration officielle est impossible ici, ou None."""
+    from script.dolibarr import demo_official
+
+    return demo_official.refusal(entry, entry.get("code_root") or "") or None
+
+
+def apply_demo_official(name, entry, root, system):
+    """demo_official.load vers la version de l'épinglage ; vrai si fait."""
+    from script.dolibarr import demo_official
+
+    try:
+        version = lib_dolibarr.read_pin(root)["version"]
+    except lib_dolibarr.PinError as e:
+        print(t("Dolibarr pin unreadable: %s") % e)
+        return False
+    stamp = backup._now()
+    return demo_official.load(name, entry, system, root, version, stamp) == 0
+
+
 # Une démonstration : refusal(nom, fiche) rend un motif ou None, vérifié
 # avant toute écriture ; action(nom, fiche, racine, système) rend vrai si
 # faite ; replaces_base dit qu'elle remplace la base, ce qui écarte du plan
@@ -726,6 +752,7 @@ def _generated_refusal(name, entry):
 Demo = collections.namedtuple("Demo", "refusal action replaces_base")
 DEMOS = {
     "generated": Demo(_generated_refusal, apply_demo_generated, False),
+    "official": Demo(_official_refusal, apply_demo_official, True),
 }
 
 
@@ -855,8 +882,12 @@ def steps(name, entry, root, system, cfg, changes, classes):
         out.append(("modules", lambda: apply_modules(target, mods)))
     later = []
     if "api" in kinds:
+        rotate = any(c.kind == "api" and c.old == "replaced" for c in changes)
         later.append(
-            ("api", lambda: apply_api(name, entry, root, system) == 0)
+            (
+                "api",
+                lambda: apply_api(name, entry, root, system, rotate) == 0,
+            )
         )
     demo = [DEMOS[c.new] for c in changes if c.kind == "demo"]
     if demo:
