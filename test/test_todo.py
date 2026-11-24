@@ -2654,5 +2654,76 @@ class TestModeInstallation(unittest.TestCase):
         )
 
 
+class TestTheMigrationStops(unittest.TestCase):
+    """Les deux entrées qui construisent un `TodoUpgrade` rattrapent
+    MigrationStop, que lève une question de la migration sur [0] ou
+    Ctrl+D : elles disent l'arrêt et rendent la main au menu. Upgrade
+    Module rattrape aussi MigrationRewind. Les migrations sont des doubles
+    qui lèvent."""
+
+    def setUp(self):
+        saved = todo_i18n._current_lang
+        self.addCleanup(setattr, todo_i18n, "_current_lang", saved)
+        todo_i18n.use_lang("fr")
+
+    def enter(self, entree, methode, erreur):
+        """(ce que rend `entree`, ce qu'elle imprime, les doubles des deux
+        migrations) quand `methode` lève `erreur`. TODO importe
+        `todo_upgrade` depuis son répertoire, absent du chemin des tests :
+        le module du paquet prend sa place."""
+        from script.todo import todo as module
+        from script.todo import todo_upgrade
+
+        doubles = {
+            nom: MagicMock()
+            for nom in ("execute_odoo_upgrade", "execute_module_upgrade")
+        }
+        doubles[methode].side_effect = erreur
+        printed = io.StringIO()
+        with (
+            patch.object(module, "todo_upgrade", todo_upgrade, create=True),
+            patch.multiple(todo_upgrade.TodoUpgrade, **doubles),
+            patch("builtins.input", side_effect=AssertionError),
+            redirect_stdout(printed),
+        ):
+            rendu = getattr(TODO(), entree)()
+        return rendu, printed.getvalue(), doubles
+
+    def test_the_database_migration_says_it_stopped(self):
+        from script.todo.todo_upgrade import MigrationStop
+
+        rendu, printed, doubles = self.enter(
+            "_upgrade_odoo", "execute_odoo_upgrade", MigrationStop()
+        )
+        self.assertIsNone(rendu)
+        self.assertEqual(
+            printed,
+            "\n⏹ Arrêté. Relancez la migration pour reprendre à partir de"
+            " là.\n",
+        )
+        doubles["execute_odoo_upgrade"].assert_called_once_with()
+        doubles["execute_module_upgrade"].assert_not_called()
+
+    def test_upgrade_module_says_it_stopped(self):
+        from script.todo.todo_upgrade import MigrationStop
+
+        rendu, printed, doubles = self.enter(
+            "upgrade_module", "execute_module_upgrade", MigrationStop()
+        )
+        self.assertEqual((rendu, printed), (None, "\n⏹ Arrêté.\n"))
+        doubles["execute_module_upgrade"].assert_called_once_with()
+        doubles["execute_odoo_upgrade"].assert_not_called()
+
+    def test_upgrade_module_lets_no_rewind_through(self):
+        # « b », offert par la porte jusque dans le menu d'erreur, lève
+        # MigrationRewind depuis Upgrade Module aussi.
+        from script.todo.todo_upgrade import MigrationRewind
+
+        rendu, printed, _doubles = self.enter(
+            "upgrade_module", "execute_module_upgrade", MigrationRewind()
+        )
+        self.assertEqual((rendu, printed), (None, "\n⏪ Rembobiné.\n"))
+
+
 if __name__ == "__main__":
     unittest.main()

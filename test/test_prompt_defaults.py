@@ -948,6 +948,182 @@ class TestTheGatesAreYesNoQuestions(EnvCase):
                 self.assertEqual(self.lst_cmd, [])
 
 
+class TestTheGate(EnvCase):
+    """`TodoUpgrade.choose` et `TodoUpgrade.pause` passent par la porte de
+    `confirm` : en mode automatique, exporté avant, la question compte à
+    rebours AUTO_DELAY secondes ; « t » montre l'état puis repose la MÊME
+    question ; « b » rembobine et lève MigrationRewind, ou, refusé, repose
+    la question. Une pause arrête la migration (MigrationStop) sur [0] et
+    sur Ctrl+D hors compte à rebours ; à rebours, Ctrl+D et l'échéance
+    continuent."""
+
+    MODULES = ["forged_choice_module", "forged_choice_module_bis"]
+
+    def setUp(self):
+        super().setUp()
+        from script.todo import todo_i18n
+
+        saved = todo_i18n._current_lang
+        self.addCleanup(setattr, todo_i18n, "_current_lang", saved)
+        todo_i18n.use_lang("en")
+
+    def play(self, question, answers, auto=False, rewind=False):
+        """(ce que rend `question(upgrade)`, les événements du port
+        scripté) sur `answers`, qui doivent toutes être lues ; « b »
+        rembobine si `rewind`, sinon on y renonce."""
+        from unittest import mock
+
+        from script.todo import ui
+        from script.todo.ui.port import ScriptedPort
+
+        upgrade = TodoUpgrade.__new__(TodoUpgrade)
+        self.shown, self.rewinds = [], []
+        upgrade.show_migration_status = lambda: self.shown.append(1)
+        upgrade.rewind_to_chosen_step = lambda: (
+            self.rewinds.append(1) or rewind
+        )
+        if auto:
+            upgrade.auto_execute = True
+        with (
+            mock.patch("builtins.input", side_effect=AssertionError),
+            contextlib.redirect_stdout(io.StringIO()),
+            ui.bind(ScriptedPort(list(answers))) as port,
+        ):
+            answer = question(upgrade)
+        self.assertEqual(port.answers, [])
+        return answer, port.events
+
+    def choose(self, upgrade):
+        return upgrade.choose(
+            "Which module?",
+            self.MODULES,
+            default=self.MODULES[1],
+            letters={**upgrade.gate_letters(), "s": "Show"},
+        )
+
+    @staticmethod
+    def pause(upgrade):
+        letters = {**upgrade.gate_letters(), "s": "Show"}
+        return upgrade.pause("forged_pause_db is ready", letters=letters)
+
+    @staticmethod
+    def asked(events):
+        return [e for e in events if e.get("kind") == "choose"]
+
+    def test_in_auto_mode_choose_and_pause_count_down(self):
+        for question in (self.choose, self.pause):
+            for auto, attendu in ((False, None), (True, 5)):
+                with self.subTest(question=question.__name__, auto=auto):
+                    auto_ask.export(False)
+                    _, events = self.play(question, ["s"], auto=auto)
+                    (asked,) = self.asked(events)
+                    self.assertEqual(asked.get("timeout_s"), attendu)
+                    self.assertEqual(auto_ask.enabled(), auto)
+
+    def test_an_answer_or_a_letter_comes_back(self):
+        cases = (
+            (self.choose, ["1"], self.MODULES[0]),
+            (self.choose, [""], self.MODULES[1]),
+            (self.choose, ["s"], "s"),
+            (self.pause, [""], ""),
+            (self.pause, ["c"], ""),
+            (self.pause, ["s"], "s"),
+        )
+        for question, answers, attendu in cases:
+            with self.subTest(question=question.__name__, answers=answers):
+                answer, events = self.play(question, answers)
+                self.assertEqual(answer, attendu)
+                self.assertEqual(len(self.asked(events)), 1)
+                self.assertEqual((self.shown, self.rewinds), ([], []))
+
+    def test_t_shows_the_state_then_asks_the_same_question(self):
+        for question, fin in ((self.choose, "1"), (self.pause, "")):
+            with self.subTest(question=question.__name__):
+                _, events = self.play(question, ["t", "t", fin])
+                premiere, seconde, troisieme = self.asked(events)
+                self.assertEqual(premiere, seconde)
+                self.assertEqual(premiere, troisieme)
+                self.assertEqual(len(self.shown), 2)
+
+    def test_b_refused_asks_the_same_question(self):
+        for question, fin in ((self.choose, "1"), (self.pause, "")):
+            with self.subTest(question=question.__name__):
+                _, events = self.play(question, ["b", fin])
+                premiere, seconde = self.asked(events)
+                self.assertEqual(premiere, seconde)
+                self.assertEqual(self.rewinds, [1])
+
+    def test_b_accepted_rewinds_the_migration(self):
+        from script.todo.todo_upgrade import MigrationRewind
+
+        for question in (self.choose, self.pause):
+            with self.subTest(question=question.__name__):
+                with self.assertRaises(MigrationRewind):
+                    self.play(question, ["b"], rewind=True)
+                self.assertEqual(self.rewinds, [1])
+
+    def test_an_undeclared_letter_is_an_answer(self):
+        # Seule une lettre déclarée ouvre l'état ou rembobine : une option
+        # qui s'écrit « t » ou « b » est rendue telle quelle.
+        answer, _ = self.play(
+            lambda upgrade: upgrade.choose("Which?", ["t", "b"]), ["2"]
+        )
+        self.assertEqual(answer, "b")
+        self.assertEqual((self.shown, self.rewinds), ([], []))
+
+    def test_zero_and_ctrl_d_stop_the_migration_at_a_pause(self):
+        from script.todo.todo_upgrade import MigrationStop
+
+        for answers in (["0"], [EOFError()]):
+            with self.subTest(answers=answers):
+                with self.assertRaises(MigrationStop):
+                    self.play(self.pause, answers)
+        with closed_after(1), self.assertRaises(MigrationStop):
+            self.play(self.pause, [])
+        with self.assertRaises(MigrationStop):
+            self.play(self.pause, ["0"], auto=True)
+
+    def test_zero_and_ctrl_d_go_back_from_a_choice(self):
+        for answers in (["0"], [EOFError()]):
+            with self.subTest(answers=answers):
+                self.assertIsNone(self.play(self.choose, answers)[0])
+
+    def test_at_a_countdown_ctrl_d_takes_the_default(self):
+        answer, _ = self.play(self.choose, [EOFError()], auto=True)
+        self.assertEqual(answer, self.MODULES[1])
+        answer, _ = self.play(self.pause, [EOFError()], auto=True)
+        self.assertEqual(answer, "")
+
+    def test_in_auto_mode_the_deadline_takes_the_default(self):
+        # Au terminal, l'échéance du compte à rebours d'auto_ask rend la
+        # clé du défaut ; le mode automatique est exporté avant.
+        from unittest import mock
+
+        from script.todo.ui import port
+
+        heard = []
+
+        def deadline(text, default, seconds):
+            heard.append((default, seconds, auto_ask.enabled()))
+            return default
+
+        for question, cle, attendu in (
+            (self.choose, "2", self.MODULES[1]),
+            (self.pause, "c", ""),
+        ):
+            with self.subTest(question=question.__name__):
+                heard.clear()
+                upgrade = TodoUpgrade.__new__(TodoUpgrade)
+                upgrade.auto_execute = True
+                with (
+                    mock.patch.dict(port.ORIGINAL, {"auto_ask.ask": deadline}),
+                    mock.patch("builtins.input", side_effect=AssertionError),
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    self.assertEqual(question(upgrade), attendu)
+                self.assertEqual(heard, [(cle, TodoUpgrade.AUTO_DELAY, True)])
+
+
 class TestTheGateKeepsItsTextCallers(unittest.TestCase):
     """`ask_gate` reste une question texte pour trois invites qui ne sont
     pas des oui/non : la neutralisation (« 1 » la saute), la pause avant

@@ -1825,16 +1825,23 @@ class TODO(
 
     def _upgrade_odoo(self):
         """Migre une base Odoo (`TodoUpgrade.execute_odoo_upgrade`). Un
-        rembobinage a déjà écrit l'état : il ne reste qu'à relancer, et
-        l'écran de reprise repart de l'étape choisie. Rendre la main au
-        menu plutôt que de rappeler la migration évite de la reprendre au
-        milieu de son état local."""
+        rembobinage (MigrationRewind) a déjà écrit l'état : il ne reste
+        qu'à relancer, et l'écran de reprise repart de l'étape choisie. Un
+        arrêt (MigrationStop) garde de même la progression écrite. L'un et
+        l'autre se disent, « Rembobiné. » ou « Arrêté. », avec l'invite à
+        relancer. Rendre la main au menu plutôt que de rappeler la
+        migration évite de la reprendre au milieu de son état local."""
         upgrade = todo_upgrade.TodoUpgrade(self)
         try:
             upgrade.execute_odoo_upgrade()
         except todo_upgrade.MigrationRewind:
             print(
                 f"\n⏪ {t('Rewound.')}"
+                f" {t('Relaunch the migration to resume from there.')}"
+            )
+        except todo_upgrade.MigrationStop:
+            print(
+                f"\n⏹ {t('Stopped.')}"
                 f" {t('Relaunch the migration to resume from there.')}"
             )
 
@@ -6550,8 +6557,17 @@ class TODO(
         self.execute.exec_command_live(cmd, source_erplibre=False)
 
     def upgrade_module(self):
+        """Migre le code d'un module (`TodoUpgrade.execute_module_upgrade`).
+        Un arrêt (MigrationStop) ou un rembobinage (MigrationRewind), levés
+        par une question de la migration, se disent et rendent la main au
+        menu."""
         upgrade = todo_upgrade.TodoUpgrade(self)
-        upgrade.execute_module_upgrade()
+        try:
+            upgrade.execute_module_upgrade()
+        except todo_upgrade.MigrationStop:
+            print(f"\n⏹ {t('Stopped.')}")
+        except todo_upgrade.MigrationRewind:
+            print(f"\n⏪ {t('Rewound.')}")
 
     def upgrade_poetry(self):
         # Only show the version to the user

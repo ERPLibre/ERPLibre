@@ -16055,6 +16055,7 @@ TRANSLATIONS = {
         "en": "Replay from which step? (empty to cancel)",
     },
     "Rewound.": {"fr": "Rembobiné.", "en": "Rewound."},
+    "Stopped.": {"fr": "Arrêté.", "en": "Stopped."},
     "Relaunch the migration to resume from there.": {
         "fr": "Relancez la migration pour reprendre à partir de là.",
         "en": "Relaunch the migration to resume from there.",

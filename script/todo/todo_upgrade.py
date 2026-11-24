@@ -170,6 +170,15 @@ class MigrationRewind(Exception):
     """
 
 
+class MigrationStop(Exception):
+    """Une question de la migration a reçu [0], ou Ctrl+D hors compte à
+    rebours : la migration s'arrête là. La progression déjà écrite reste ;
+    relancer la migration reprend où elle s'est arrêtée. Une exception,
+    comme MigrationRewind, parce que la question peut être posée à
+    n'importe quelle profondeur.
+    """
+
+
 # Le pilote suffixe le nom choisi : « _neutralize » à l'étape 1, puis
 # « _upgrade_<version> » à chaque palier. PostgreSQL tronque un
 # identifiant à 63 octets — deux paliers finiraient alors sur le MÊME
@@ -985,32 +994,59 @@ class TodoUpgrade:
             # Renoncer au retour en arrière ne doit pas arrêter la migration :
             # on revient à la même invite, exactement là où l'on était.
 
+    def _gated(self, question, *args, **kwargs):
+        """Ce que rend `question(*args, **kwargs)`, une question du port
+        (`ui.confirm`, `ui.choose`, `ui.pause`), posée par la porte de la
+        migration. Le mode automatique est exporté comme par `ask`, et la
+        question y compte à rebours AUTO_DELAY secondes (`timeout`). Une
+        lettre de `letters` revient seule : « t » montre l'état de la
+        migration puis repose la même question ; « b » rembobine
+        (`rewind_to_chosen_step`) puis lève MigrationRewind, ou, si l'on y
+        renonce, repose la question. Toute autre réponse est rendue, dont
+        une option qui s'écrit « t » ou « b »."""
+        auto = getattr(self, "auto_execute", False)
+        auto_ask.export(auto, self.AUTO_DELAY)
+        letters = kwargs.get("letters") or {}
+        timeout = self.AUTO_DELAY if auto else None
+        while True:
+            answer = question(*args, timeout=timeout, **kwargs)
+            if answer not in ("b", "t") or answer not in letters:
+                return answer
+            if answer == "t":
+                self.show_migration_status()
+            elif self.rewind_to_chosen_step():
+                raise MigrationRewind()
+
     def confirm(self, text, default, letters=None, back=False):
         """La réponse à la question oui/non `text` (`ui.confirm`), de
         défaut `default` : True, False, ou la lettre d'une action de
-        `letters` ({lettre: libellé}). Le mode automatique est exporté
-        comme par `ask`, et y compte à rebours AUTO_DELAY secondes avant de
-        prendre le défaut, que Ctrl+D y prend aussi ; hors de lui, Ctrl+D
-        vaut non, ou None avec `back`, que l'appelant lit comme l'arrêt de
-        la migration. « b » rembobine (`rewind_to_chosen_step`) puis
-        lève MigrationRewind, ou, si l'on y renonce, repose la question ;
-        « t » montre l'état de la migration puis la repose."""
-        auto = getattr(self, "auto_execute", False)
-        auto_ask.export(auto, self.AUTO_DELAY)
-        while True:
-            answer = ui.confirm(
-                text,
-                default=default,
-                timeout=self.AUTO_DELAY if auto else None,
-                back=back,
-                letters=letters,
-            )
-            if answer == "t":
-                self.show_migration_status()
-            elif answer != "b":
-                return answer
-            elif self.rewind_to_chosen_step():
-                raise MigrationRewind()
+        `letters` ({lettre: libellé}), par la porte (`_gated`). En mode
+        automatique, Ctrl+D prend le défaut, comme l'échéance ; hors de
+        lui, Ctrl+D vaut non, ou None avec `back`, que l'appelant lit
+        comme l'arrêt de la migration."""
+        return self._gated(
+            ui.confirm, text, default=default, back=back, letters=letters
+        )
+
+    def choose(self, text, options, **rules):
+        """L'option choisie parmi `options` (`ui.choose`, mêmes `rules`),
+        ou la lettre d'une action de `letters` autre que « b » et « t »,
+        par la porte (`_gated`). None pour [0], pour une réponse vide sans
+        défaut et, hors compte à rebours, pour Ctrl+D ; en mode
+        automatique, l'échéance et Ctrl+D prennent le défaut, None sans
+        lui."""
+        return self._gated(ui.choose, text, options, **rules)
+
+    def pause(self, text, letters=None):
+        """Une pause (`ui.pause`) par la porte (`_gated`) : rend "" pour
+        continuer — Entrée, « c », l'échéance et Ctrl+D en mode
+        automatique — ou la lettre d'une action de `letters` autre que
+        « b » et « t ». MigrationStop sur [0], et sur Ctrl+D hors compte à
+        rebours."""
+        answer = self._gated(ui.pause, text, letters=letters, back=True)
+        if answer is None:
+            raise MigrationStop()
+        return answer
 
     @staticmethod
     def gate_letters():
