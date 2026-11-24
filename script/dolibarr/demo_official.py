@@ -15,16 +15,20 @@ install.lock :
    l'année courante ;
 4. documents_demo/ copié dans le dossier de données, les modèles de
    htdocs/install/doctemplates/ dans doctemplates/, les images de
-   htdocs/install/medias/ dans medias/image/ : rien n'est effacé, et
-   install.lock et dolibarr.log de l'instance restent les siens ;
+   htdocs/install/medias/ dans medias/image/, doc/images/ dans
+   ecm/Images/ : rien n'est effacé, et install.lock et dolibarr.log de
+   l'instance restent les siens ;
 5. la base migrée de la version du vidage à celle de l'épinglage
    (upgrade.migrate_native) ;
 6. les comptes : l'administrateur reprend le mot de passe de l'instance,
-   tout autre compte est désactivé, aucune clé d'API ne reste, et la
-   marque ERPLIBRE_SETUP_DEMO vaut « official ».
+   tout autre compte est désactivé, aucune clé d'API ne reste, CRON_KEY
+   est tirée à neuf, et la marque ERPLIBRE_SETUP_DEMO vaut « official ».
 
 Le site est arrêté de l'étape 2 à la fin : personne n'ouvre une base à
-moitié chargée, ni les scripts d'installation pendant la migration.
+moitié chargée, ni les scripts d'installation pendant la migration. Il ne
+repart qu'après une démonstration complète, et s'il tournait avant : une
+base à moitié chargée porte encore les mots de passe et les clés publics
+du vidage.
 Les mots de passe voyagent par l'environnement (MYSQL_PWD) et par stdin,
 jamais par argv. conf.php n'est pas touché : l'instance garde sa clé
 dolibarr_main_instance_unique_id, et les valeurs que la démonstration a
@@ -32,7 +36,9 @@ chiffrées avec la sienne restent illisibles.
 
 Seule une instance native de développement sur MariaDB la reçoit : le
 vidage est un vidage MariaDB, et dev/initdemo n'existe que dans le
-checkout de développement.
+checkout de développement. refusal le vérifie, avec le login de
+l'administrateur, la version du vidage et le mot de passe dans les
+secrets, avant toute écriture.
 """
 
 import os
@@ -64,11 +70,13 @@ _DROP = (
 # stdin : {"login", "password", "demo"}. Chaque compte actif autre que
 # `login` est désactivé par User::setstatus(0), sous l'administrateur comme
 # utilisateur courant (les déclencheurs le lisent). Les clés d'API sont
-# vidées pour tous : celle de la démonstration est publique. Un login
-# absent laisse tous les comptes désactivés et échoue : aucun compte au mot
-# de passe public ne reste ouvert. Puis User::setPassword pose le mot de
-# passe de l'instance, le compte est réactivé s'il ne l'était pas, et la
-# marque de démonstration est posée.
+# vidées pour tous, et CRON_KEY (entité 0, comme restore.py la pose)
+# reçoit une valeur tirée ici et jamais imprimée : celles du vidage sont
+# publiques. Un login absent laisse tous les comptes désactivés et échoue.
+# Puis User::setPassword pose le mot de passe de l'instance ; s'il échoue,
+# l'administrateur est désactivé lui aussi : aucun compte au mot de passe
+# public ne reste ouvert. Sinon le compte est réactivé s'il ne l'était pas,
+# et la marque de démonstration est posée.
 _PHP_ACCOUNTS = (
     'require_once DOL_DOCUMENT_ROOT."/user/class/user.class.php";'
     + setup._PHP_FUNCTIONS
@@ -96,9 +104,16 @@ foreach ($ids as $id) {
 if (!$db->query("UPDATE ".MAIN_DB_PREFIX."user SET api_key = NULL")) {
     $err[] = "api keys: ".$db->lasterror();
 }
+if (dolibarr_set_const($db, "CRON_KEY", bin2hex(random_bytes(16)), "chaine",
+    0, "", 0) < 0) {
+    $err[] = "CRON_KEY";
+}
 if (!$found) erplibre_fail(array_merge(array("no user ".$in["login"]), $err));
 $p = $admin->setPassword($user, $in["password"]);
-if (is_int($p) && $p <= 0) $err[] = "password: ".$admin->error;
+if (is_int($p) && $p <= 0) {
+    $admin->setstatus(0);
+    erplibre_fail(array_merge(array("password: ".$admin->error), $err));
+}
 if ((int) $admin->status !== 1 && $admin->setstatus(1) < 0) {
     $err[] = "enable ".$in["login"];
 }
@@ -135,9 +150,10 @@ def dump_of(code_root):
     return os.path.join(folder, n), ".".join(str(x) for x in version)
 
 
-def refusal(entry, code_root):
+def refusal(entry, code_root, pin_version=None):
     """Pourquoi la démonstration officielle est impossible sur `entry`,
-    dont le code est à `code_root` ; "" si elle est possible."""
+    dont le code est à `code_root` (à `pin_version` si elle est donnée) ;
+    "" si elle est possible. Ne lit que le disque."""
     db = entry.get("db", "mariadb")
     if db != "mariadb":
         return (
@@ -158,14 +174,32 @@ def refusal(entry, code_root):
             'The official demo has no administrator but "%s"; this'
             " instance uses %s."
         ) % (DEMO_ADMIN, login)
+    version = dump_of(code_root)[1]
+    if pin_version and upgrade._version(version) > upgrade._version(
+        pin_version
+    ):
+        return t("The demo dump is %s, newer than the pinned code %s.") % (
+            version,
+            pin_version,
+        )
+    if not backup._secrets(entry).get("ADMIN_PASSWORD"):
+        return t("No administrator password in the secrets of the instance.")
     return ""
 
 
 def copy_demo(entry):
     """Copie les fichiers de la démonstration dans le dossier de données,
-    sans rien effacer ; un dossier source absent est sauté. Lève OSError."""
+    comme initdemo.sh : documents_demo/ à la racine, les modèles de
+    htdocs/install/doctemplates/ dans doctemplates/, htdocs/install/medias/
+    dans medias/image/, doc/images/ du checkout dans ecm/Images/ ; crée
+    aussi ecm/Administrative documents/. Rien n'est effacé, install.lock et
+    dolibarr.log ne sont jamais copiés ; un dossier source absent est sauté.
+    Lève OSError."""
     code, data = entry["code_root"], entry["data_root"]
     install = os.path.join(code, "htdocs", "install")
+    ecm = os.path.join(data, "ecm")
+    for folder in ("Administrative documents", "Images"):
+        os.makedirs(os.path.join(ecm, folder), exist_ok=True)
     pairs = (
         (os.path.join(_initdemo(code), "documents_demo"), data),
         (
@@ -176,6 +210,7 @@ def copy_demo(entry):
             os.path.join(install, "medias"),
             os.path.join(data, "medias", "image"),
         ),
+        (os.path.join(code, "doc", "images"), os.path.join(ecm, "Images")),
     )
     for src, dst in pairs:
         if os.path.isdir(src):
@@ -185,6 +220,18 @@ def copy_demo(entry):
                 dirs_exist_ok=True,
                 ignore=shutil.ignore_patterns(*KEPT),
             )
+
+
+def site_running(name, entry):
+    """Vrai si PHP-FPM ou nginx de l'instance tourne, ou si leur état ne
+    se lit pas : seul un site sûrement arrêté compte pour arrêté."""
+    from script.dolibarr import run
+
+    try:
+        inst = run.Instance(name, entry)
+    except (KeyError, ValueError):
+        return False
+    return run.state(inst, run.System()) != "stopped"
 
 
 def _step(system, label, argv, env=None, stdin_path=None):
@@ -204,13 +251,13 @@ def lock_accounts(entry, system, password):
     return setup._write(debug.Target(entry, system), _PHP_ACCOUNTS, payload)
 
 
-def _replace(name, entry, system, dump, version, pin_version, password):
+def _replace(entry, system, dump, version, pin_version, password):
     """Étapes 2 à 6 du module, site arrêté ; vrai si toutes ont réussi,
     sinon faux après avoir dit laquelle a échoué."""
-    db = entry["db_name"]
-    env = {"MYSQL_PWD": backup._secrets(entry).get("DB_PASSWORD", "")}
-    initdemo = shlex.quote(_initdemo(entry["code_root"]))
     try:
+        db = entry["db_name"]
+        env = {"MYSQL_PWD": backup._secrets(entry).get("DB_PASSWORD", "")}
+        initdemo = shlex.quote(_initdemo(entry["code_root"]))
         _step(
             system,
             "Demo tables dropped",
@@ -231,31 +278,28 @@ def _replace(name, entry, system, dump, version, pin_version, password):
     except upgrade.UpgradeError as e:
         print(e)
         return False
+    except (OSError, KeyError) as e:
+        print(t("The demo stopped: %s") % e)
+        return False
     return lock_accounts(entry, system, password)
 
 
 def load(name, entry, system, root, pin_version, stamp):
     """Charge la démonstration officielle dans `name` (voir le module), le
-    code étant à `pin_version` ; 0 fait, 1 échec. Rien n'est écrit si la
-    démonstration est refusée, si son vidage est plus récent que le code,
-    si le mot de passe de l'administrateur manque ou si la sauvegarde
-    échoue. Le site est relancé même après un échec."""
+    code étant à `pin_version`. Rend 0 fait, 2 refusée (refusal, rien
+    d'écrit), 1 échec.
+
+    Le site est arrêté avant de toucher la base. Il ne repart qu'après une
+    démonstration complète, et seulement s'il tournait avant : une base
+    à moitié chargée garde les comptes et les clés publics du vidage, et
+    reste donc fermée jusqu'à la restauration de la sauvegarde."""
     code_root = entry.get("code_root") or ""
-    reason = refusal(entry, code_root)
+    reason = refusal(entry, code_root, pin_version)
     if reason:
         print(reason)
-        return 1
+        return 2
     dump, version = dump_of(code_root)
-    if upgrade._version(version) > upgrade._version(pin_version):
-        print(
-            t("The demo dump is %s, newer than the pinned code %s.")
-            % (version, pin_version)
-        )
-        return 1
-    password = backup._secrets(entry).get("ADMIN_PASSWORD", "")
-    if not password:
-        print(t("No administrator password in the secrets of %s.") % name)
-        return 1
+    password = backup._secrets(entry)["ADMIN_PASSWORD"]
     archive = backup.create(
         name,
         entry,
@@ -266,20 +310,19 @@ def load(name, entry, system, root, pin_version, stamp):
     if not archive:
         print(t("The backup failed: the demo is not loaded."))
         return 1
+    was_running = site_running(name, entry)
     upgrade.stop_dev(name, root)
-    try:
-        done = _replace(
-            name, entry, system, dump, version, pin_version, password
-        )
-    finally:
-        started = upgrade.start_dev(name, root)
-    if not done:
+    if not _replace(entry, system, dump, version, pin_version, password):
         print(
-            t("The demo is not complete; the instance before it is in %s.")
-            % archive
+            t(
+                "The demo is not complete: %s stays stopped, its demo"
+                " accounts may still have public passwords. Restore the"
+                " instance from %s."
+            )
+            % (name, archive)
         )
         return 1
-    if started:
+    if was_running and upgrade.start_dev(name, root):
         print(t("%s does not start again: run.py start.") % name)
         return 1
     print(

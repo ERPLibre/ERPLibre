@@ -705,7 +705,7 @@ def apply_demo_generated(name, entry, root, system, counts=DEMO_COUNTS):
     )
 
 
-def _generated_refusal(name, entry):
+def _generated_refusal(name, entry, root):
     """Pourquoi la démonstration générée est impossible ici, ou None."""
     if entry.get("mode") != "dev" or entry.get("runtime") == "container":
         return t("Generated demo data needs a native development instance.")
@@ -725,11 +725,17 @@ def _generated_refusal(name, entry):
     return None
 
 
-def _official_refusal(name, entry):
-    """Pourquoi la démonstration officielle est impossible ici, ou None."""
+def _official_refusal(name, entry, root):
+    """Pourquoi la démonstration officielle est impossible ici, ou None :
+    demo_official.refusal, contre la version de l'épinglage de `root`."""
     from script.dolibarr import demo_official
 
-    return demo_official.refusal(entry, entry.get("code_root") or "") or None
+    try:
+        version = lib_dolibarr.read_pin(root)["version"]
+    except lib_dolibarr.PinError as e:
+        return t("Dolibarr pin unreadable: %s") % e
+    code_root = entry.get("code_root") or ""
+    return demo_official.refusal(entry, code_root, version) or None
 
 
 def apply_demo_official(name, entry, root, system):
@@ -745,10 +751,10 @@ def apply_demo_official(name, entry, root, system):
     return demo_official.load(name, entry, system, root, version, stamp) == 0
 
 
-# Une démonstration : refusal(nom, fiche) rend un motif ou None, vérifié
-# avant toute écriture ; action(nom, fiche, racine, système) rend vrai si
-# faite ; replaces_base dit qu'elle remplace la base, ce qui écarte du plan
-# pays, société et modules, et fait passer l'API après elle.
+# Une démonstration : refusal(nom, fiche, racine) rend un motif ou None,
+# vérifié avant toute écriture ; action(nom, fiche, racine, système) rend
+# vrai si faite ; replaces_base dit qu'elle remplace la base, ce qui écarte
+# du plan pays, société et modules, et fait passer l'API après elle.
 Demo = collections.namedtuple("Demo", "refusal action replaces_base")
 DEMOS = {
     "generated": Demo(_generated_refusal, apply_demo_generated, False),
@@ -808,7 +814,7 @@ def conflicts(info, planned, active):
     return found
 
 
-def prepare(name, entry, system, changes, state, cfg):
+def prepare(name, entry, system, changes, state, cfg, root):
     """Ce que les étapes exigent hors de la base, vérifié avant toute
     écriture : la classe de chaque module à activer, qu'aucun n'en
     désactive un autre, un site qui répond pour l'API, une démonstration
@@ -850,7 +856,7 @@ def prepare(name, entry, system, changes, state, cfg):
             continue
         if change.new not in DEMOS:
             raise Refused(t("Demo %s is not available.") % change.new)
-        reason = DEMOS[change.new].refusal(name, entry)
+        reason = DEMOS[change.new].refusal(name, entry, root)
         if reason:
             raise Refused(reason)
     return classes
@@ -972,7 +978,7 @@ def configure(name, entry, root, system, cfg, args):
     state["api_key"] = bool(api._read_key(api._key_path(root, name)))
     try:
         changes = plan(state, cfg, args.force_country, args.demo_again)
-        classes = prepare(name, entry, system, changes, state, cfg)
+        classes = prepare(name, entry, system, changes, state, cfg, root)
     except Refused as e:
         print(e)
         return 2

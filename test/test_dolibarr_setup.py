@@ -892,6 +892,10 @@ class TestModulesApiDemo(Banc):
         initdemo = self.racine / "dolibarr" / "dev" / "initdemo"
         initdemo.mkdir(parents=True)
         (initdemo / "mysqldump_dolibarr_24.0.0.sql").write_text("--\n")
+        secrets = self.racine / "etat" / "secrets.env"
+        secrets.parent.mkdir(parents=True, exist_ok=True)
+        secrets.write_text("ADMIN_PASSWORD=MdpInvente3\n")
+        self.entree["secrets"] = f"file:{secrets}"
 
     def test_official_demo_skips_company_and_modules(self):
         self.vidage_officiel()
@@ -951,9 +955,14 @@ class TestModulesApiDemo(Banc):
     def test_official_demo_refused_before_backup_on_postgresql(self):
         self.vidage_officiel()
         self.entree["db"] = "postgresql"
+        epingle = {"version": "24.0.1", "commit": "b" * 40}
         with mock.patch.object(
             setup.backup, "create"
-        ) as cree, mock.patch.object(demo_official, "load") as charge:
+        ) as cree, mock.patch.object(
+            demo_official, "load"
+        ) as charge, mock.patch.object(
+            setup.lib_dolibarr, "read_pin", return_value=epingle
+        ):
             code, sortie = self.lancer(
                 "--instance",
                 "erp",
@@ -963,6 +972,31 @@ class TestModulesApiDemo(Banc):
         self.assertEqual(code, 2, sortie)
         self.assertIn("MariaDB", sortie)
         cree.assert_not_called()
+        charge.assert_not_called()
+        self.assertEqual(self.sys.ecritures(), [])
+
+    def test_official_demo_refused_on_unreadable_pin_or_newer_dump(self):
+        self.vidage_officiel()
+        with mock.patch.object(demo_official, "load") as charge:
+            code, sortie = self.lancer(
+                "--instance",
+                "erp",
+                "--config",
+                self.config({"demo": "official"}),
+            )
+            self.assertEqual(code, 2, sortie)
+            ancien = {"version": "23.0.4", "commit": "b" * 40}
+            with mock.patch.object(
+                setup.lib_dolibarr, "read_pin", return_value=ancien
+            ):
+                code, sortie = self.lancer(
+                    "--instance",
+                    "erp",
+                    "--config",
+                    self.config({"demo": "official"}),
+                )
+            self.assertEqual(code, 2, sortie)
+            self.assertIn("23.0.4", sortie)
         charge.assert_not_called()
         self.assertEqual(self.sys.ecritures(), [])
 

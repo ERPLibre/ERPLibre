@@ -27564,9 +27564,9 @@ TRANSLATIONS = {
         "fr": "Le vidage de démonstration est en %s, plus récent que le code épinglé %s.",
         "en": "The demo dump is %s, newer than the pinned code %s.",
     },
-    "No administrator password in the secrets of %s.": {
-        "fr": "Aucun mot de passe d'administrateur dans les secrets de %s.",
-        "en": "No administrator password in the secrets of %s.",
+    "No administrator password in the secrets of the instance.": {
+        "fr": "Aucun mot de passe d'administrateur dans les secrets de l'instance.",
+        "en": "No administrator password in the secrets of the instance.",
     },
     "The backup failed: the demo is not loaded.": {
         "fr": "La sauvegarde a échoué : la démonstration n'est pas chargée.",
@@ -27588,9 +27588,13 @@ TRANSLATIONS = {
         "fr": "Fichiers de démonstration copiés",
         "en": "Demo files copied",
     },
-    "The demo is not complete; the instance before it is in %s.": {
-        "fr": "La démonstration n'est pas complète ; l'instance d'avant est dans %s.",
-        "en": "The demo is not complete; the instance before it is in %s.",
+    "The demo is not complete: %s stays stopped, its demo accounts may still have public passwords. Restore the instance from %s.": {
+        "fr": "La démonstration n'est pas complète : %s reste arrêtée, ses comptes de démonstration peuvent encore avoir des mots de passe publics. Restaurez l'instance depuis %s.",
+        "en": "The demo is not complete: %s stays stopped, its demo accounts may still have public passwords. Restore the instance from %s.",
+    },
+    "The demo stopped: %s": {
+        "fr": "La démonstration s'est arrêtée : %s",
+        "en": "The demo stopped: %s",
     },
     "%s does not start again: run.py start.": {
         "fr": "%s ne redémarre pas : run.py start.",

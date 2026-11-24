@@ -89,6 +89,8 @@ class Banc(unittest.TestCase):
         (install / "doctemplates" / "invoices" / "modele.odt").write_text("o")
         (install / "medias").mkdir()
         (install / "medias" / "fond.png").write_text("m")
+        (self.code / "doc" / "images").mkdir(parents=True)
+        (self.code / "doc" / "images" / "schema.png").write_text("s")
         self.etat = self.racine / "etat"
         self.docs = self.etat / "documents"
         self.docs.mkdir(parents=True)
@@ -109,6 +111,8 @@ class Banc(unittest.TestCase):
             "secrets": f"file:{self.etat}/secrets.env",
         }
         self.ordre = []
+        self.site = []
+        self.en_marche = True
         self.sys = Systeme(self.ordre)
         self.sauvegardes = []
         self.migrations = []
@@ -133,10 +137,19 @@ class Banc(unittest.TestCase):
             mock.patch.object(demo_official.upgrade, "migrate_native", migre),
             mock.patch.object(demo_official, "copy_demo", copie_notee),
             mock.patch.object(
-                demo_official.upgrade, "stop_dev", lambda name, root: None
+                demo_official.upgrade,
+                "stop_dev",
+                lambda name, root: self.site.append("stop"),
             ),
             mock.patch.object(
-                demo_official.upgrade, "start_dev", lambda name, root: 0
+                demo_official.upgrade,
+                "start_dev",
+                lambda name, root: self.site.append("start") or 0,
+            ),
+            mock.patch.object(
+                demo_official,
+                "site_running",
+                lambda name, entry: self.en_marche,
             ),
         ]
         for p in patches:
@@ -174,13 +187,13 @@ class TestRefus(Banc):
                 demo_official.refusal(self.entree, str(self.code)), changement
             )
             code, _sortie = self.charger()
-            self.assertEqual(code, 1, changement)
+            self.assertEqual(code, 2, changement)
         self.entree = normale
         for vidage in self.initdemo.glob("mysqldump_dolibarr_*.sql"):
             vidage.unlink()
         self.assertTrue(demo_official.refusal(self.entree, str(self.code)))
         code, _sortie = self.charger()
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 2)
         self.assertEqual(self.sauvegardes, [])
         self.assertEqual(self.sys.appels, [])
 
@@ -192,7 +205,7 @@ class TestRefus(Banc):
             "admin", demo_official.refusal(self.entree, str(self.code))
         )
         code, _sortie = self.charger()
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 2)
         self.assertEqual(self.sauvegardes, [])
 
     def test_a_dump_newer_than_the_code_or_no_admin_password_writes_nothing(
@@ -203,11 +216,15 @@ class TestRefus(Banc):
             code = demo_official.load(
                 "erp", self.entree, self.sys, str(self.racine), "23.0.4", "x"
             )
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 2)
         self.assertIn("24.0.0", sortie.getvalue())
+        self.assertTrue(
+            demo_official.refusal(self.entree, str(self.code), "23.0.4")
+        )
         (self.etat / "secrets.env").write_text(f"DB_PASSWORD={MDP_BASE}\n")
+        self.assertTrue(demo_official.refusal(self.entree, str(self.code)))
         code, _sortie = self.charger()
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 2)
         self.assertEqual(self.sauvegardes, [])
         self.assertEqual(self.sys.appels, [])
 
@@ -289,19 +306,53 @@ class TestChargement(Banc):
 
     def test_a_failed_load_stops_before_the_migration(self):
         self.sys.echec.add("dolibarr_erp dolibarr_erp")
-        site = []
-        with mock.patch.object(
-            demo_official.upgrade,
-            "start_dev",
-            lambda name, root: site.append("start") or 0,
-        ):
-            code, sortie = self.charger()
+        code, sortie = self.charger()
         self.assertEqual(code, 1)
         self.assertNotIn("migrate", self.ordre)
         self.assertNotIn("accounts", self.ordre)
-        # Le site repart, et la sauvegarde d'avant est nommée.
-        self.assertEqual(site, ["start"])
+        # La base à moitié chargée garde les comptes publics du vidage : le
+        # site reste arrêté, et la sauvegarde d'avant est nommée.
+        self.assertEqual(self.site, ["stop"])
         self.assertIn("erp-pre-demo.tar.gz", sortie)
+
+    def test_a_failed_migration_or_account_step_keeps_the_site_stopped(self):
+        def migre(entry, system, from_v, to_v):
+            raise demo_official.upgrade.UpgradeError("step5")
+
+        with mock.patch.object(demo_official.upgrade, "migrate_native", migre):
+            code, _sortie = self.charger()
+        self.assertEqual(code, 1)
+        self.assertEqual(self.site, ["stop"])
+        self.assertNotIn("accounts", self.ordre)
+        self.site.clear()
+        origine = self.sys.run
+
+        def run(argv, env=None, stdin_path=None):
+            if "setstatus(0)" in " ".join(argv):
+                return 1, 'ERPLIBRE_SETUP_ERR ["password: weak"]\n'
+            return origine(argv, env, stdin_path)
+
+        self.sys.run = run
+        code, _sortie = self.charger()
+        self.assertEqual(code, 1)
+        self.assertEqual(self.site, ["stop"])
+
+    def test_an_unexpected_error_is_a_failed_step_not_a_traceback(self):
+        del self.entree["db_name"]
+        code, sortie = self.charger()
+        self.assertEqual(code, 1)
+        self.assertIn("db_name", sortie)
+        self.assertEqual(self.site, ["stop"])
+
+    def test_the_site_restarts_only_if_it_was_running(self):
+        code, sortie = self.charger()
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(self.site, ["stop", "start"])
+        self.site.clear()
+        self.en_marche = False
+        code, sortie = self.charger()
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(self.site, ["stop"])
 
     def test_password_never_in_argv(self):
         code, sortie = self.charger()
@@ -335,6 +386,9 @@ class TestChargement(Banc):
         self.assertTrue(
             (self.docs / "medias" / "image" / "fond.png").is_file()
         )
+        ecm = self.docs / "ecm"
+        self.assertTrue((ecm / "Images" / "schema.png").is_file())
+        self.assertTrue((ecm / "Administrative documents").is_dir())
 
     def test_other_accounts_disabled(self):
         code, sortie = self.charger()
@@ -347,6 +401,17 @@ class TestChargement(Banc):
         self.assertIn("setPassword($user", corps)
         self.assertIn("api_key", corps)
         self.assertIn("ERPLIBRE_SETUP_DEMO", corps)
+        # CRON_KEY se tire dans PHP, à l'entité 0, et ne sort jamais.
+        self.assertIn(
+            'dolibarr_set_const($db, "CRON_KEY", bin2hex(random_bytes(16)),',
+            " ".join(corps.split()),
+        )
+        self.assertNotIn("CRON_KEY", recu)
+        self.assertNotIn("echo $", corps.replace('echo "', ""))
+        # Un mot de passe refusé désactive aussi l'administrateur.
+        echec = corps[corps.index("setPassword($user") :]
+        echec = echec[: echec.index("erplibre_fail")]
+        self.assertIn("$admin->setstatus(0)", echec)
         self.assertEqual(
             json.loads(recu),
             {"login": "admin", "password": MDP_ADMIN, "demo": "official"},
