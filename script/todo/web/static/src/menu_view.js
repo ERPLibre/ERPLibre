@@ -4,22 +4,27 @@
 // les titres de section, un bouton « N. libellé » par entrée, l'entrée 0 à
 // part, un filtre au-delà de FILTER_FROM entrées, et le champ « Autre
 // réponse », qui envoie son texte tel quel. Un choix simple (`ask` de genre
-// `choose`) s'y montre aussi : son texte, puis ses options en entrées. Les
+// `choose`) s'y montre aussi : son texte, puis ses options en entrées, et,
+// à rebours (`timeout_s`), le temps qui reste, compté comme dans
+// QuestionView ; l'échéance qui compte est celle du worker. Les
 // libellés viennent du message, dans la langue de la session : ce module
 // ne nomme aucune commande. Au clavier, hors des champs, les touches
 // choisissent comme au CLI (`menuKey`) : plusieurs chiffres partent à
 // Entrée ou après PAUSE ms. Le parent reçoit la réponse
 // (`answer(qid, valeur)`) ou l'annulation (`cancel(qid)`, qui vaut
-// Ctrl+D), avec le qid de ce menu. Rien ne part tant qu'une réponse attend
-// la fin de la question (`pending`), ni dans les ARM ms qui suivent
-// l'apparition du menu, ni d'une touche tenue qui se répète : une frappe
-// destinée à la question d'avant ne répond pas à celle-ci.
+// Ctrl+D, Entrée à rebours), avec le qid de ce menu. Rien ne part tant
+// qu'une réponse attend la fin de la question (`pending`), ni dans les ARM
+// ms qui suivent l'apparition du menu, ni d'une touche tenue qui se
+// répète : une frappe destinée à la question d'avant ne répond pas à
+// celle-ci.
 import {Component, onMounted, onWillUnmount, useEffect, useRef, useState, xml} from "@odoo/owl";
 import {
     ARM,
     PAUSE,
     backItem,
     composing,
+    countsDown,
+    deadlineOf,
     filterItems,
     filterMisses,
     keyCounts,
@@ -29,6 +34,8 @@ import {
     menuText,
     sendable,
     showsFilter,
+    startTicking,
+    timeLeft,
 } from "./prompt.js";
 
 export class MenuView extends Component {
@@ -55,6 +62,7 @@ export class MenuView extends Component {
             </t>
             <p t-if="missed" class="empty" t-esc="env.t('No entry matches the filter.')"/>
             <div class="answer-row">
+                <span t-if="countsDown" class="countdown" role="timer" t-esc="countdownText"/>
                 <button t-if="back" type="button" class="entry" t-att-disabled="locked"
                     t-att-aria-label="'0. ' + (back.speak or back.label)" t-on-click="() => this.choose('0')">
                     <span class="key" t-esc="'0.'"/>
@@ -72,10 +80,11 @@ export class MenuView extends Component {
         </section>`;
 
     setup() {
-        this.state = useState({query: "", other: "", typed: "", armed: false});
+        this.state = useState({query: "", other: "", typed: "", armed: false, now: Date.now()});
         this.root = useRef("root");
         this.timer = null;
         this.shownAt = Infinity;
+        this.deadline = deadlineOf(this.props.question, Date.now());
         // Le menu prend le clavier quand il paraît et quand la vue revient.
         useEffect(
             (visible) => {
@@ -89,10 +98,12 @@ export class MenuView extends Component {
         onMounted(() => {
             this.shownAt = performance.now();
             this.arming = setTimeout(() => (this.state.armed = true), ARM);
+            this.stopTicking = startTicking(this.props.question, this.state);
         });
         onWillUnmount(() => {
             clearTimeout(this.timer);
             clearTimeout(this.arming);
+            this.stopTicking?.();
         });
     }
 
@@ -109,6 +120,14 @@ export class MenuView extends Component {
 
     get crumbs() {
         return this.props.question.crumbs ?? [];
+    }
+
+    get countsDown() {
+        return countsDown(this.props.question);
+    }
+
+    get countdownText() {
+        return timeLeft(this.env.t, this.deadline, this.state.now);
     }
 
     // Ce qui se lit au-dessus des entrées (`menuText`) : le texte d'un

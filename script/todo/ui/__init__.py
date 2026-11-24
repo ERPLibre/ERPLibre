@@ -86,9 +86,10 @@ def choose(
     labels=None,
     letters=None,
     names=None,
+    timeout=None,
 ):
     port = current()
-    rules = (multi, default, labels, letters, names)
+    rules = (multi, default, labels, letters, names, timeout)
     return _asked(port.choose, text, options, *rules)
 
 

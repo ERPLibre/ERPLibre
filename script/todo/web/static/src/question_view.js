@@ -17,8 +17,9 @@
 //   L'échéance qui compte est celle du worker, qui prend le défaut et
 //   ferme la question ;
 // - choose avec `multi` : une case à cocher par option numérotée, Valider,
-//   Tout, qui les prend toutes, un bouton par action à lettre et l'entrée
-//   0, le retour (un choix simple est un menu : MenuView).
+//   Tout, qui les prend toutes, à rebours le temps qui reste, un bouton par
+//   action à lettre et l'entrée 0, le retour (un choix simple est un
+//   menu : MenuView).
 // Une confirmation et un choix gardent le champ « Autre réponse ». Chaque
 // widget a un nom accessible tiré de `speak`, et Annuler (une confirmation
 // du port seulement avec `back`, hors compte à rebours : `offersCancel`),
@@ -41,16 +42,15 @@ import {
     composing,
     confirmKey,
     countsDown,
+    deadlineOf,
     keyCounts,
     offersCancel,
     promptText,
-    secondsLeft,
     sendable,
+    startTicking,
+    timeLeft,
     typedReady,
 } from "./prompt.js";
-
-// Rafraîchissement du temps qui reste, en millisecondes.
-const TICK = 250;
 
 export class QuestionView extends Component {
     static template = xml`
@@ -89,6 +89,7 @@ export class QuestionView extends Component {
                         t-esc="env.t('Validate')"/>
                     <button type="button" t-att-disabled="locked" t-on-click="() => this.send(allAnswer)"
                         t-esc="env.t('All')"/>
+                    <span t-if="countsDown" class="countdown" role="timer" t-esc="countdownText"/>
                 </t>
                 <button t-foreach="actions" t-as="action" t-key="action.key" type="button" class="entry"
                     t-att-disabled="locked" t-att-aria-label="action.key + '. ' + (action.speak or action.label)"
@@ -117,7 +118,7 @@ export class QuestionView extends Component {
         this.root = useRef("root");
         this.field = useRef("field");
         this.shownAt = Infinity;
-        this.deadline = Date.now() + (this.props.question.timeout_s ?? 0) * 1000;
+        this.deadline = deadlineOf(this.props.question, Date.now());
         // La question prend le clavier quand elle paraît et quand la vue
         // revient.
         useEffect(
@@ -132,13 +133,11 @@ export class QuestionView extends Component {
         onMounted(() => {
             this.shownAt = performance.now();
             this.arming = setTimeout(() => (this.state.armed = true), ARM);
-            if (this.countsDown) {
-                this.ticker = setInterval(() => (this.state.now = Date.now()), TICK);
-            }
+            this.stopTicking = startTicking(this.props.question, this.state);
         });
         onWillUnmount(() => {
             clearTimeout(this.arming);
-            clearInterval(this.ticker);
+            this.stopTicking?.();
             if (this.kind === "secret" && this.field.el) {
                 this.field.el.value = "";
             }
@@ -189,12 +188,8 @@ export class QuestionView extends Component {
         return ALL_ANSWER;
     }
 
-    get left() {
-        return secondsLeft(this.deadline, this.state.now);
-    }
-
     get countdownText() {
-        return this.env.t("Time left: %s s").replace("%s", this.left);
+        return timeLeft(this.env.t, this.deadline, this.state.now);
     }
 
     get submitLabel() {

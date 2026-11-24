@@ -6,7 +6,8 @@ les questions de TODO, et deux ports qui le font.
 
 Un port répond à `menu(view)`, `ask(text, default, kind, timeout)`,
 `secret(text)`, `confirm(text, default, typed, timeout, back, letters)`,
-`choose(text, options, multi, default, labels, letters, names)`,
+`choose(text, options, multi, default, labels, letters, names,
+timeout)`,
 `pick_path(start, directory)`, `notice(text, level)`, `run(cmd, **opts)`
 et `open_view(view)`. `menu` et `ask` sont les deux primitives : elles
 montrent leur texte tel quel et rendent la ligne répondue, sans son saut
@@ -169,7 +170,13 @@ def path_question(start, directory=False) -> dict:
 
 
 def choice_question(
-    text, labels, multi=False, default=None, names=None, letters=None
+    text,
+    labels,
+    multi=False,
+    default=None,
+    names=None,
+    letters=None,
+    timeout=None,
 ) -> dict:
     """Message `ask` de genre `choose` : chaque libellé de `labels` sous
     son numéro, à partir de 1, puis chaque action de `letters` ({lettre:
@@ -177,7 +184,8 @@ def choice_question(
     choisit, marque la première ligne de son entrée ; `names` ({nom:
     clé}) porte les options qu'un nom exact choisit. `text` montre la
     question, `prompt` la même, sans ses entrées, pour la page ;
-    l'invite d'un choix multiple dit les réponses qu'il lit."""
+    l'invite d'un choix multiple dit les réponses qu'il lit ; `timeout_s`
+    pour un compte à rebours."""
     entries = [(str(n), label) for n, label in enumerate(labels, 1)]
     options = []
     for key, label in [*entries, *(letters or {}).items()]:
@@ -194,6 +202,7 @@ def choice_question(
         "choose",
         "\n".join(lines) + "\n" + invite,
         default,
+        timeout,
         options=options,
         multi=bool(multi),
         names=dict(names or {}),
@@ -376,11 +385,15 @@ class BasePort:
         labels=None,
         letters=None,
         names=None,
+        timeout=None,
     ):
         """L'option choisie, ou avec `multi` la liste de celles choisies,
         dans l'ordre de `options` ; None pour [0] Retour, Ctrl+D (EOFError)
         ou, sans `default`, une réponse vide d'un choix simple, et [] pour
-        celle d'un choix multiple. Chaque option se montre par son libellé
+        celle d'un choix multiple. Avec `timeout`, en secondes, un compte à
+        rebours prend à l'échéance ce que prend une réponse vide, et Ctrl+D
+        comme Annuler y valent Entrée : le défaut, None sans lui, [] en
+        choix multiple. Chaque option se montre par son libellé
         de `labels`, `str(option)` sans eux, et se choisit par son numéro,
         ou par un nom de `names` ({nom affiché: option}) ; sans `labels`,
         une option qui est une chaîne est aussi son nom. `default`, une
@@ -402,7 +415,7 @@ class BasePort:
         if labels is None:
             labels = [str(option) for option in options]
             strings = [option for option in options if isinstance(option, str)]
-            names = {**dict(zip(strings, strings)), **(names or {})}
+            names = {**{name: name for name in strings}, **(names or {})}
         if multi and default is not None:
             raise ValueError("a multiple choice has no default")
         if len(labels) != len(options) or not all(
@@ -422,12 +435,16 @@ class BasePort:
             key = default
         else:
             key = None if default is None else str(options.index(default) + 1)
-        message = choice_question(text, labels, multi, key, shown, letters)
+        message = choice_question(
+            text, labels, multi, key, shown, letters, timeout
+        )
         while True:
             try:
                 answer = self.menu(message)
             except EOFError:
-                return None
+                if timeout is None:
+                    return None
+                answer = ""
             keys = chosen_keys(message, answer)
             if keys is None:
                 self.notice(

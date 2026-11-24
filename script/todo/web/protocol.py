@@ -13,7 +13,8 @@ confirmation et `end` (`timeout`, `cancel`) pour une question finie sans
 réponse ; `notice`, `run_start`, `run_end`, `open_view`. Une confirmation
 (`ask` de genre `confirm`) porte `timeout_s` quand elle compte à rebours,
 `back` quand Annuler y arrête l'action, et `options` pour ses actions à
-lettre.
+lettre ; un choix (`ask` de genre `choose`) porte aussi `timeout_s` quand
+il compte à rebours.
 Le hub relaie ces messages à la page tels quels.
 
 Une ligne du worker tient toujours dans LINE_LIMIT octets, ce que le hub

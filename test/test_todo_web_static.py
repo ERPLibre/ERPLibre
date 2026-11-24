@@ -1248,6 +1248,43 @@ console.log(JSON.stringify({
 """
 
 
+# Un choix simple et un choix multiple à rebours, puis un choix sans compte
+# à rebours, tels que le port les pose (MESSAGES, remplacé par leur JSON) :
+# lesquels comptent à rebours, leur échéance, et ce que fait leur minuteur
+# sous une horloge factice (`clock`, à 7000 ms) : le délai demandé, l'heure
+# écrite à chaque coup, l'arrêt ; puis le texte du temps qui reste, 6,5 s
+# après l'arrivée d'une question de 10 s, sous une traduction qui encadre
+# sa clé.
+COUNTDOWN_CHECK = r"""
+const ticking = (message) => {
+    const seen = {delays: [], cleared: []};
+    let tick = null;
+    const clock = {
+        Date: {now: () => 7000},
+        setInterval: (fn, delay) => {
+            tick = fn;
+            seen.delays.push(delay);
+            return "ticker";
+        },
+        clearInterval: (id) => seen.cleared.push(id),
+    };
+    const state = {now: 0};
+    const stop = m.startTicking(message, state, clock);
+    tick?.();
+    seen.now = state.now;
+    stop();
+    return seen;
+};
+console.log(JSON.stringify({
+    counts: MESSAGES.map(m.countsDown),
+    deadlines: MESSAGES.map((message) => m.deadlineOf(message, 1000)),
+    ticking: MESSAGES.map(ticking),
+    tick: m.TICK,
+    text: m.timeLeft((key) => `[${key}]`, 10000, 6500),
+}));
+"""
+
+
 # Des confirmations telles que le port les pose (MESSAGES, remplacé par leur
 # JSON) : sans `back`, avec, à rebours avec `back`, à rebours sans lui, et
 # une de la capture ; puis un compte à rebours de la capture et une question
@@ -1353,6 +1390,53 @@ class TestQuestionWidgets(unittest.TestCase):
         )[1]
         self.assertIn('t-foreach="actions"', template)
         self.assertNotIn('t-foreach="actions"', choose_only)
+
+    def test_a_choice_at_a_countdown_shows_the_time_left(self):
+        # Un choix simple (MenuView) et un choix multiple (QuestionView)
+        # que le port pose à rebours comptent à rebours, sans lui non ;
+        # leur échéance suit `timeout_s`, leur minuteur rafraîchit l'heure
+        # et s'arrête ; les deux vues montrent le temps qui reste, sous le
+        # même texte.
+        saved = todo_i18n._current_lang
+        self.addCleanup(setattr, todo_i18n, "_current_lang", saved)
+        todo_i18n.use_lang("en")
+        messages = []
+        for multi, timeout in ((False, 5), (True, 5), (False, None)):
+            scripted = port.ScriptedPort()
+            scripted.choose("Which?", ["a", "b"], multi=multi, timeout=timeout)
+            messages.append(scripted.events[0])
+        script = COUNTDOWN_CHECK.replace("MESSAGES", json.dumps(messages))
+        out = _node_json(script, "prompt.js")
+        self.assertEqual(out["counts"], [True, True, False])
+        self.assertEqual(out["deadlines"], [6000, 6000, 1000])
+        running = {"delays": [out["tick"]], "cleared": ["ticker"], "now": 7000}
+        idle = {"delays": [], "cleared": [], "now": 0}
+        self.assertEqual(out["ticking"], [running, running, idle])
+        self.assertEqual(out["text"], "[Time left: 4 s]")
+        span = (
+            '<span t-if="countsDown" class="countdown" role="timer"'
+            ' t-esc="countdownText"/>'
+        )
+        menu = (SRC / "menu_view.js").read_text(encoding="utf-8")
+        self.assertIn(span, TEMPLATE.search(menu)[1])
+        question = (SRC / "question_view.js").read_text(encoding="utf-8")
+        choose_only = re.search(
+            r"<t t-if=\"kind === 'choose'\">(.*?)</t>",
+            TEMPLATE.search(question)[1],
+            re.S,
+        )[1]
+        self.assertIn(span, choose_only)
+        # Les deux vues tirent leur échéance et leur minuteur des aides
+        # vérifiées ci-dessus, et l'arrêtent en partant.
+        for source in (menu, question):
+            for call in (
+                "this.deadline = deadlineOf(this.props.question, Date.now());",
+                "this.stopTicking = startTicking(this.props.question, this.state);",
+                "this.stopTicking?.();",
+                "timeLeft(this.env.t, this.deadline, this.state.now)",
+            ):
+                self.assertEqual(source.count(call), 1, call)
+            self.assertNotIn("setInterval", source)
 
     def test_the_page_shows_every_kind_the_port_asks(self):
         self.assertEqual(self.out["kinds"], list(port.REQUIRES))

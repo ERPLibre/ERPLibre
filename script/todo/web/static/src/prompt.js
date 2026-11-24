@@ -17,6 +17,8 @@ export const ANSWER_LIMIT = 4096;
 // n'accepte rien : une frappe destinée à la question d'avant, partie avant
 // qu'on ait vu celle-ci, n'y répond pas.
 export const ARM = 250;
+// Millisecondes entre deux rafraîchissements du temps qui reste.
+export const TICK = 250;
 
 // Entrées autres que 0, en groupes {section, items} dans l'ordre du menu :
 // un groupe par suite d'entrées d'une même section (null hors section).
@@ -192,6 +194,31 @@ export function typedReady(question, value) {
 // Secondes entières qui restent avant `deadline` (en ms), 0 au plus bas.
 export function secondsLeft(deadline, now) {
     return Math.max(0, Math.ceil((deadline - now) / 1000));
+}
+
+// Le temps qui reste avant `deadline` (en ms), tel que le montre une
+// question à rebours, dans la langue de `t`.
+export function timeLeft(t, deadline, now) {
+    return t("Time left: %s s").replace("%s", secondsLeft(deadline, now));
+}
+
+// L'échéance de `question` en ms : `timeout_s` après `now`, `now` sans
+// compte à rebours.
+export function deadlineOf(question, now) {
+    return now + (question.timeout_s ?? 0) * 1000;
+}
+
+// Le minuteur d'une vue : à rebours (`countsDown`), il écrit l'heure dans
+// `state.now` toutes les TICK ms, ce qui refait le texte du temps qui
+// reste ; sans compte à rebours, il ne lance rien. Rend la fonction qui
+// l'arrête. `clock` fournit Date, setInterval et clearInterval (ceux du
+// navigateur par défaut).
+export function startTicking(question, state, clock = globalThis) {
+    if (!countsDown(question)) {
+        return () => {};
+    }
+    const ticker = clock.setInterval(() => (state.now = clock.Date.now()), TICK);
+    return () => clock.clearInterval(ticker);
 }
 
 // La réponse d'un choix multiple : les clés cochées dans l'ordre des

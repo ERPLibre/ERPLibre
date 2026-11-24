@@ -31,9 +31,10 @@ aucune pour une réponse invalide. Pour une confirmation, il porte le oui
 ou le non lu (`yes`, `port.confirmed`), ou la lettre d'une action (`key`),
 aucun pour une réponse invalide.
 Pour une question finie sans réponse, il porte `end` : `timeout` à
-l'échéance, `cancel` sur une exception (annulée par la page, Ctrl+D,
-Ctrl+C), sauf pour une confirmation sans `back`, où Annuler et Ctrl+D
-valent non : `yes` faux. Hors d'un compte à rebours, Annuler et Ctrl+D
+l'échéance, avec, pour un choix, les clés que prend une réponse vide ;
+`cancel` sur une exception (annulée par la page, Ctrl+D, Ctrl+C), sauf
+pour une confirmation sans `back`, où Annuler et Ctrl+D valent non :
+`yes` faux. Hors d'un compte à rebours, Annuler et Ctrl+D
 finissent la ligne de l'invite ; pendant un compte à rebours, Ctrl+D au
 terminal la laisse ouverte, comme `auto_ask.ask`. Un secret se pose écho coupé, comme `getpass` ; le hub y voit
 l'invite d'un mot de passe. Après une réponse
@@ -69,6 +70,18 @@ def transcript(message, value) -> str:
         if item["key"] == value.strip():
             return f"{value} → {item['label']}"
     return value
+
+
+def _taken(message, answered) -> str:
+    """Ce que prend l'échéance de `message`, tel que le terminal le dit
+    après « ⏱ → Entrée » : Oui ou Non pour une confirmation, chaque option
+    que nomment les clés de `answered` pour un choix, sinon le défaut."""
+    if message.get("kind") == "confirm":
+        return port.answer_word(message)
+    if message.get("kind") == "choose":
+        keys = answered.get("keys", ())
+        return ", ".join(transcript(message, key) for key in keys)
+    return message.get("default") or ""
 
 
 def _flush_input(fd):
@@ -162,12 +175,13 @@ class PipePort(port.BasePort):
         message["qid"] = qid = self.qid
         kind, timeout = message.get("kind"), message.get("timeout_s")
         text = message["text"]
-        if kind == "confirm" and timeout is not None:
-            # Comme TerminalPort.menu, le temps se dit devant l'invite.
+        if timeout is not None and kind == "countdown":
+            # Comme auto_ask.ask, le temps se dit devant tout le texte.
+            text = f"⏱{timeout:g}s {text}"
+        elif timeout is not None:
+            # Comme TerminalPort.menu, devant l'invite, sous l'écran.
             screen, cut, invite = text.rpartition("\n")
             text = f"{screen}{cut}⏱{timeout:g}s {invite}"
-        elif timeout is not None:
-            text = f"⏱{timeout:g}s {text}"
         _flush_input(self.tty)
         self.typed = b""
         # L'écho se coupe avant l'invite, comme dans getpass : ce qui est
@@ -178,6 +192,8 @@ class PipePort(port.BasePort):
             self._write(text)
             self.send(message)
             source, value = self._wait(qid, timeout, timeout is not None)
+            if source is None and kind == "choose":
+                value = message.get("default") or ""  # une réponse vide
             keys = [item["key"] for item in message.get("items", ())]
             if value is not None and value.strip() in keys:
                 answered["key"] = value.strip()
@@ -208,11 +224,10 @@ class PipePort(port.BasePort):
             _flush_input(self.tty)
             self.send(answered)
         if source is None:
-            default = message.get("default") or ""
-            shown = port.answer_word(message) if kind == "confirm" else default
+            shown = _taken(message, answered)
             detail = f" ({shown})" if shown else ""
             self._write(f" ⏱ → {t('Enter')}{detail}\n")
-            return default
+            return message.get("default") or ""
         if kind == "secret":
             self._write(MASK + "\n")
         elif source == "channel":

@@ -17,6 +17,7 @@ arrière-plan.
 import ast
 import asyncio
 import fcntl
+import functools
 import importlib.abc
 import importlib.util
 import io
@@ -930,6 +931,48 @@ class TestPipePort(unittest.TestCase):
         self.assertIsNone(future.result(10))
         closed = {"t": "answered", "qid": again["qid"], "keys": ["0"]}
         self.assertEqual(self.received(), closed)
+
+    def test_a_countdown_choice_ends_on_the_keys_of_its_default(self):
+        # Un test en échec laisse sa question posée : Ctrl+D la finit.
+        self.addCleanup(os.write, self.master, b"\x04")
+        options = ["alpha", "beta"]
+        choose = functools.partial(self.port.choose, timeout=0.2)
+        future, asked = self.asking(choose, "Which?", options, False, "beta")
+        self.assertEqual((asked["kind"], asked["timeout_s"]), ("choose", 0.2))
+        self.assertEqual(future.result(10), "beta")
+        timed_out = {
+            "t": "answered",
+            "qid": asked["qid"],
+            "keys": ["2"],
+            "end": "timeout",
+        }
+        self.assertEqual(self.received(), timed_out)
+        # Le temps se dit devant l'invite, sous les options, et l'échéance
+        # nomme l'option prise.
+        self.assertEqual(
+            self.out.getvalue(),
+            "Which?\n[1] alpha\n[2] beta (default)\n[0] 🔙 Back\n"
+            "⏱0.2s :  ⏱ → Enter (2 → beta (default))\n",
+        )
+        # Un choix multiple, sans défaut, n'en prend aucune.
+        future, asked = self.asking(choose, "Which?", options, True)
+        self.assertEqual(future.result(10), [])
+        self.assertEqual(
+            self.received(),
+            {**timed_out, "qid": asked["qid"], "keys": []},
+        )
+        self.assertTrue(self.out.getvalue().endswith(":  ⏱ → Enter\n"))
+        # Ctrl+D au terminal et Annuler de la page valent Entrée : le défaut.
+        choose = functools.partial(self.port.choose, timeout=30)
+        future, asked = self.asking(choose, "Which?", options, False, "beta")
+        os.write(self.master, b"\x04")
+        self.assertEqual(future.result(10), "beta")
+        answered = {"t": "answered", "qid": asked["qid"], "keys": ["2"]}
+        self.assertEqual(self.received(), answered)
+        future, asked = self.asking(choose, "Which?", options, False, "beta")
+        self.reply(t="cancel", qid=asked["qid"])
+        self.assertEqual(future.result(10), "beta")
+        self.assertEqual(self.received(), {**answered, "qid": asked["qid"]})
 
     def test_a_path_is_asked_over_the_channel_and_checked(self):
         tmp = tempfile.TemporaryDirectory()

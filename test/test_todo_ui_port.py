@@ -116,6 +116,24 @@ class TestFacade(unittest.TestCase):
             ],
         )
 
+    def test_choose_passes_its_countdown_to_the_bound_port(self):
+        seen = []
+
+        class Port(port.ScriptedPort):
+            def choose(self, *args):
+                seen.append(args)
+
+        with ui.bind(Port()):
+            ui.choose("Which?", ["a", "b"], default="b", timeout=5)
+            ui.choose("Which?", ["a"])
+        self.assertEqual(
+            seen,
+            [
+                ("Which?", ["a", "b"], False, "b", None, None, None, 5),
+                ("Which?", ["a"], False, None, None, None, None, None),
+            ],
+        )
+
     def test_two_threads_keep_distinct_ports(self):
         both_bound = threading.Barrier(2, timeout=10)
         seen = {}
@@ -261,6 +279,35 @@ class TestTerminalPort(unittest.TestCase):
         self.assertEqual(
             out.getvalue(), "Which?\n[1] alpha\n[2] beta\n[0] 🔙 Back\n"
         )
+
+    def test_a_countdown_choice_takes_its_default_key_at_its_end(self):
+        # Le compte à rebours reçoit la clé du défaut : l'échéance la rend,
+        # une ligne vide d'un stdin fermé la laisse au choix, et Ctrl+D y
+        # vaut Entrée.
+        calls = []
+
+        def deadline(text, default, seconds):
+            calls.append((text, default, seconds))
+            return default
+
+        def closed(text, default, seconds):
+            return ""
+
+        def ctrl_d(text, default, seconds):
+            raise EOFError
+
+        _english(self)
+        for countdown in (deadline, closed, ctrl_d):
+            with (
+                self.subTest(countdown=countdown.__name__),
+                patch.dict(port.ORIGINAL, {"auto_ask.ask": countdown}),
+                redirect_stdout(io.StringIO()),
+            ):
+                chosen = port.TerminalPort().choose(
+                    "Which?", ["alpha", "beta"], default="beta", timeout=5
+                )
+                self.assertEqual(chosen, "beta")
+        self.assertEqual(calls, [(": ", "2", 5)])
 
     def test_without_the_capture_the_process_input_answers(self):
         # Le double qu'un test pose sur `input`, après l'import du port,
@@ -537,7 +584,8 @@ class TestChoose(unittest.TestCase):
     numéro tel qu'affiché ou le nom exact d'une option, [0] Retour, une
     réponse vide qui prend le défaut et jamais tout, « tout » et les
     plages en choix multiple seulement, une réponse invalide dite puis la
-    question reposée, Ctrl+D qui revient."""
+    question reposée, Ctrl+D qui revient, sauf à rebours, où il vaut
+    Entrée."""
 
     def setUp(self):
         _english(self)
@@ -664,6 +712,46 @@ class TestChoose(unittest.TestCase):
         self.assertEqual(self.chosen([], "Which?", ["a"], True)[0], None)
         with self.assertRaises(KeyboardInterrupt):
             self.chosen([KeyboardInterrupt()], "Which?", ["a"])
+
+    def test_a_countdown_carries_its_seconds(self):
+        _, [asked] = self.chosen(
+            [""], "Which?", ["a", "b"], default="b", timeout=5
+        )
+        self.assertEqual(
+            (asked["kind"], asked["timeout_s"], asked["default"]),
+            ("choose", 5, "2"),
+        )
+        _, [asked] = self.chosen([""], "Which?", ["a", "b"], default="b")
+        self.assertNotIn("timeout_s", asked)
+
+    def test_ctrl_d_at_a_countdown_is_enter_elsewhere_back(self):
+        # À rebours, Ctrl+D prend ce que prend une réponse vide : l'option
+        # ou la lettre par défaut, le retour sans défaut, aucune option en
+        # choix multiple. Hors compte à rebours, il revient.
+        cases = [
+            ((["a", "b"],), {"default": "b"}, "b"),
+            ((["a"],), {"default": "c", "letters": {"c": "Continue"}}, "c"),
+            ((["a"],), {}, None),
+            ((["a", "b"], True), {}, []),
+        ]
+        for args, rules, want in cases:
+            with self.subTest(args=args, rules=rules):
+                chosen, events = self.chosen(
+                    [EOFError()], "?", *args, timeout=5, **rules
+                )
+                self.assertEqual((chosen, len(events)), (want, 1))
+                chosen, events = self.chosen([EOFError()], "?", *args, **rules)
+                self.assertEqual((chosen, len(events)), (None, 1))
+
+    def test_a_wrong_answer_at_a_countdown_asks_the_same_question(self):
+        chosen, events = self.chosen(
+            ["9", ""], "?", ["a", "b"], default="b", timeout=5
+        )
+        self.assertEqual(chosen, "b")
+        self.assertEqual(self.refusals(events), ["Invalid choice: 9"])
+        self.assertEqual(events[1]["level"], "error")
+        self.assertEqual(events[0], events[2])
+        self.assertEqual(events[2]["timeout_s"], 5)
 
     def test_a_blank_answer_takes_the_default_or_goes_back_never_all(self):
         for blank in ("", "  \t"):

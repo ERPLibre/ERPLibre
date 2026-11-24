@@ -1686,6 +1686,26 @@ class TestRecorder(StoreCase):
             ],
         )
 
+    def test_a_choice_at_a_countdown_cancelled_by_the_page_is_its_default(
+        self,
+    ):
+        # Comme Ctrl+D au terminal, Annuler un choix à rebours prend son
+        # défaut, la clé de l'option, que le journal dit ; sans compte à
+        # rebours, le choix reste annulé.
+        self.start()
+        text = "Which?\n[1] alpha\n[2] beta (default)\n[0] Back\n: "
+        cases = ((2, {"timeout_s": 5}, {"keys": ["2"]}), (3, {}, {}))
+        for qid, fields, end in cases:
+            ask = {"t": "ask", "qid": qid, "kind": "choose", "text": text}
+            self.rec.worker(dict(ask, default="2", multi=False, **fields))
+            self.rec.page({"t": "cancel", "qid": qid})
+            self.rec.worker({"t": "answered", "qid": qid, **end})
+        self.rec.end()
+        ends = [d for s, d in self.records()[1] if d["t"] != "ask"]
+        self.assertEqual(
+            ends, [{"t": "answer", "value": "2"}, {"t": "cancel"}]
+        )
+
     def test_a_confirmation_keeps_its_yes_or_no(self):
         # Le journal garde la décision que le worker a lue, d'où que vienne
         # la réponse. Annuler une confirmation à rebours vaut Entrée, son
