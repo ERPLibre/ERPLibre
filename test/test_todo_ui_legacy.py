@@ -157,9 +157,6 @@ RAW_CALLS = {
 # ne fait que rétrécir, et son test en borne les noms : un menu neuf se
 # déclare dans script/todo/menus/, et un menu déclaré en sort.
 NUMBERED_LOOPS = {
-    ("script/todo/todo_upgrade.py", "show_stats"): (
-        "[t], une lettre, répond hors d'un menu `asks`"
-    ),
     ("script/todo/todo_upgrade.py", "_prompt_on_error"): (
         "une réponse par défaut, et [6] garde son numéro quand [2] à [5]"
         " manquent"
@@ -967,10 +964,7 @@ class TestGuards(unittest.TestCase):
         # une boucle neuve ne prend pas la place d'une boucle déclarée.
         self.assertLessEqual(
             set(NUMBERED_LOOPS),
-            {
-                ("script/todo/todo_upgrade.py", "show_stats"),
-                ("script/todo/todo_upgrade.py", "_prompt_on_error"),
-            },
+            {("script/todo/todo_upgrade.py", "_prompt_on_error")},
             "declare the menu in script/todo/menus/, never list it here",
         )
 

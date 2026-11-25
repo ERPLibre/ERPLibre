@@ -7352,9 +7352,9 @@ TRANSLATIONS = {
         "fr": "📊 Statistiques de la migration (lecture seule)",
         "en": "📊 Migration statistics (read-only)",
     },
-    "Choice (0-3, default 1): ": {
-        "fr": "Choix (0-3, défaut 1) : ",
-        "en": "Choice (0-3, default 1): ",
+    "Details to show:": {
+        "fr": "Détails à afficher :",
+        "en": "Details to show:",
     },
     "Migration statistics": {
         "fr": "Statistiques de la migration",
@@ -12459,10 +12459,6 @@ TRANSLATIONS = {
         "en": "Keep the zip only, ask every question again",
     },
     "Your choice": {"fr": "Votre choix", "en": "Your choice"},
-    "Unknown choice, continuing where it stopped": {
-        "fr": "Choix inconnu, on continue là où ça s'est arrêté",
-        "en": "Unknown choice, continuing where it stopped",
-    },
     "Replaying from step": {
         "fr": "Reprise à partir de l'étape",
         "en": "Replaying from step",

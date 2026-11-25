@@ -532,7 +532,8 @@ class TodoUpgrade:
         avec `use_tui`, sinon le choix du port (`resume_choice`), qui prend
         aussi le relais quand Textual manque ou que l'écran se ferme sans
         réponse. Rend (progression, changée), ou None pour quitter sans
-        rien changer : [0] ou Ctrl+D au choix du port, « q » ou toute
+        rien changer : [0] au choix du port, ou Ctrl+D hors compte à
+        rebours (en mode automatique, il prend [c]), « q » ou toute
         chaîne qu'`apply_resume_answer` ne connaît pas venue de l'écran
         Textual. Le choix du port demande un oui avant d'effacer
         (`confirm_rewind`) ; l'écran Textual efface sans confirmation.
@@ -553,7 +554,8 @@ class TodoUpgrade:
         (`step_choices`) ; [n] et [r] sont des actions à lettre. Une étape,
         un palier, « n » ou « r » ne sont rendus que confirmés
         (`confirm_rewind`) : sinon, comme après une faute, la question
-        revient."""
+        revient. Posée par la porte (`choose`) : en mode automatique, elle
+        compte à rebours, et l'échéance comme Ctrl+D prennent [c]."""
         options, labels, names = self.step_choices(ctx, bumps=True)
         letters = {
             "c": t("Continue where it stopped"),
@@ -562,7 +564,7 @@ class TodoUpgrade:
         }
         while True:
             print()
-            answer = ui.choose(
+            answer = self.choose(
                 self.resume_text(ctx),
                 options,
                 default="c",
@@ -599,13 +601,19 @@ class TodoUpgrade:
 
     @staticmethod
     def ask_ui():
-        """Interface of the migration: TUI, line-by-line prompts, or the
-        read-only statistics screen. Returns None to leave the tool.
+        """L'interface de la migration : « tui », le formulaire, « cli »,
+        les questions ligne à ligne, ou « stats », l'écran de statistiques
+        en lecture seule ; None pour [0], et pour Ctrl+D hors compte à
+        rebours : la migration s'arrête avant d'écrire quoi que ce soit.
 
-        The preference can settle it in advance (TODO > Configuration);
-        « ask » asks. Same contract as the QEMU deployment — except for
-        « stats », which is never a stored default: it does nothing, so
-        landing there every time would only be in the way.
+        La préférence peut trancher d'avance (TODO > Configuration) ;
+        « ask » pose la question (`ui.choose`), la TUI sur une réponse
+        vide. Même contrat que le déploiement QEMU, sauf « stats », jamais
+        un défaut enregistré : l'écran ne fait rien, y arriver à chaque
+        fois ne ferait que gêner. Posée juste après la question du mode
+        automatique, elle y compte à rebours (`auto_ask.seconds`), et
+        l'échéance prend la TUI ; méthode statique, d'où ce `timeout`
+        plutôt que la porte de `choose`.
         """
         try:
             from script.todo import todo_prefs
@@ -615,18 +623,18 @@ class TodoUpgrade:
             pref = "ask"
         if pref in ("tui", "cli"):
             return pref
-        print(f"\n{t('Interface:')}")
-        print(f"  [1] {t('TUI form')} *")
-        print(f"  [2] {t('Classic questions (line by line)')}")
-        print(f"  [3] {t('Migration statistics (read-only)')}")
-        print(f"  [0] {t('Cancel')}")
-        print(f"  {t('(change the default in TODO > Configuration)')}")
-        # `auto_ask` et non `input` : c'est la PREMIÈRE question posée
-        # après l'activation de l'auto-exécution, et un input() nu y
-        # arrêtait la migration avant même qu'elle ne commence. Méthode
-        # statique, d'où l'appel direct plutôt que `self.ask`.
-        answer = auto_ask.ask(t("Choice (0-3, default 1): ")).strip()
-        return {"0": None, "2": "cli", "3": "stats"}.get(answer, "tui")
+        return ui.choose(
+            f"{t('Interface:')}\n"
+            f"  {t('(change the default in TODO > Configuration)')}",
+            ["tui", "cli", "stats"],
+            default="tui",
+            labels=[
+                t("TUI form"),
+                t("Classic questions (line by line)"),
+                t("Migration statistics (read-only)"),
+            ],
+            timeout=auto_ask.seconds(),
+        )
 
     @staticmethod
     def database_from_command(cmd):
@@ -676,7 +684,11 @@ class TodoUpgrade:
 
     def show_stats(self):
         """Écran de statistiques, en lecture seule : rien n'est écrit, ni
-        dans la base ni dans le journal de migration."""
+        dans la base ni dans le journal de migration. Après le tableau de
+        bord, un choix de la porte (`choose`), sans défaut, ouvre l'une des
+        cinq vues, puis le tableau revient ; « t » montre l'état plein
+        écran et repose la même question. Une réponse vide, [0], Ctrl+D et,
+        en mode automatique, l'échéance quittent l'écran."""
         from script.todo import migration_stats as ms
 
         if not os.path.exists(UPGRADE_DATABASE_CONFIG_LOG):
@@ -696,47 +708,45 @@ class TodoUpgrade:
             PATH_MIGRATION_PRIVATE,
             PATH_MIGRATION_GLOBAL,
         )
+        views = {
+            "reasons": t("Removed modules, with their reason"),
+            "flat": t("Removed modules, comma-separated (copy)"),
+            "cow": t("COW views: snapshots and differences"),
+            "journal": t("Recorded decisions (journal)"),
+            "commands": t("Executed commands (last 30)"),
+        }
 
         while True:
             self.print_stats(ctx, stats)
-            print(f"\n   [1] {t('Removed modules, with their reason')}")
-            print(f"   [2] {t('Removed modules, comma-separated (copy)')}")
-            print(f"   [3] {t('COW views: snapshots and differences')}")
-            print(f"   [4] {t('Recorded decisions (journal)')}")
-            print(f"   [5] {t('Executed commands (last 30)')}")
-            print(f"   [t] {t('Migration state (full screen)')}")
-            print(f"   {retour(t('Back'))}")
-            # `self.ask` : cet écran est atteint DEPUIS execute_odoo_upgrade,
-            # donc après la question d'auto-exécution. Un input() nu y
-            # arrêtait une migration automatique sans rien signaler.
-            answer = self.ask(f"💬 {t('Your choice')} : ").strip().lower()
-            if answer in ("", "0"):
+            print()
+            # La MÊME lettre que les portes de la migration : une lettre
+            # qui change de sens d'un écran à l'autre ne s'apprend pas.
+            answer = self.choose(
+                f"💬 {t('Details to show:')}",
+                list(views),
+                labels=list(views.values()),
+                letters={"t": self.gate_letters()["t"]},
+            )
+            if answer is None:
                 return
-            if answer == "t":
-                # La MÊME lettre que dans les invites : une lettre qui
-                # change de sens d'un écran à l'autre ne s'apprend pas.
-                self.show_migration_status()
-                continue
-            if answer == "1":
+            if answer == "reasons":
                 for version, detail in sorted(stats["uninstall"].items()):
                     print(f"\n── {version - 1}.0 → {version}.0 ──")
                     self.print_uninstall_reason(detail)
-            elif answer == "2":
+            elif answer == "flat":
                 flat = ms.flat_module_list(stats["uninstall"])
                 print(f"\n{len(flat)} {t('modules')} :\n")
                 print(",".join(flat))
-            elif answer == "3":
+            elif answer == "cow":
                 self.stats_cow(stats, database_name)
-            elif answer == "4":
+            elif answer == "journal":
                 for line in stats["journal"]["comments"]:
                     print(f"   · {line}")
                 if not stats["journal"]["comments"]:
                     print(f"   {t('nothing recorded')}")
-            elif answer == "5":
+            else:
                 for line in stats["journal"]["commands"][-30:]:
                     print(f"   $ {line}")
-            else:
-                print(f"⚠️ {t('Unknown choice, continuing where it stopped')}.")
 
     @staticmethod
     def print_stats(ctx, stats):

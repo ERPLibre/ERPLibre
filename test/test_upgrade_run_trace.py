@@ -55,7 +55,7 @@ class TestTheHarness(unittest.TestCase):
             self.play(
                 (
                     ("Auto-run", ""),
-                    ("Choice (0-3", "0"),
+                    ("Interface", "0"),
                     ("forged question nobody asks", "x"),
                 )
             )
@@ -65,19 +65,24 @@ class TestTheHarness(unittest.TestCase):
             self.play(
                 (
                     ("Auto-run", ""),
-                    ("Choice (0-3", "2"),
+                    ("Interface", "2"),
                     ("Give the path", ""),
                 )
             )
 
     def test_a_cancelled_interface_leaves_at_once(self):
-        events = [
-            event
-            for event in self.play((("Auto-run", ""), ("Choice (0-3", "0")))
-            if "out" not in event
-        ]
-        self.assertEqual(events[-1], {"return": "None"})
-        self.assertEqual(len(events), 3)
+        # [0] et Ctrl+D au choix d'interface : rien n'est écrit.
+        for reponse in ("0", EOFError()):
+            with self.subTest(reponse=reponse):
+                events = [
+                    event
+                    for event in self.play(
+                        (("Auto-run", ""), ("Interface", reponse))
+                    )
+                    if "out" not in event
+                ]
+                self.assertEqual(events[-1], {"return": "None"})
+                self.assertEqual(len(events), 3)
 
 
 if __name__ == "__main__":

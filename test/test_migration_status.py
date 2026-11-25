@@ -23,6 +23,7 @@ Deux choses se vérifient ici, et la seconde est la moins évidente :
 import io
 import os
 import shutil
+import sys
 import unittest
 from contextlib import redirect_stdout
 
@@ -32,6 +33,9 @@ from script.todo import migration_status as status  # noqa: E402
 from script.todo import migration_status_tui as tui  # noqa: E402
 from script.todo import todo_i18n  # noqa: E402
 from script.todo.todo_upgrade import TodoUpgrade  # noqa: E402
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from closed_input import closed_after  # noqa: E402
 
 
 def progression(**override):
@@ -1427,106 +1431,203 @@ class TestTheStatisticsScreenOffersIt(Base):
     """L'écran de statistiques répond « qu'a-t-on supprimé, et pourquoi ».
 
     L'état, lui, répond « où en est-on, et qu'est-ce qui a cassé ». Deux
-    questions voisines, posées au même moment : les séparer par un menu
+    questions voisines, posées au même moment : les séparer par un choix
     plutôt que par deux commandes à retenir est ce qui les rend
-    utilisables.
+    utilisables. Le choix est celui du port (`TodoUpgrade.choose`) : cinq
+    vues, sans défaut, et « t », l'état plein écran, la lettre des portes
+    de la migration.
     """
 
-    def stats(self, lst_answer):
+    STATS = {
+        "uninstall": {},
+        "journal": {"comments": [], "commands": []},
+        "origin_count": 0,
+        "evolution": [],
+        "removed_total": 0,
+        "missing": [],
+        "duplicate": [],
+        "fixes": [],
+        "cow": [],
+        "delay": "0s",
+    }
+
+    def stats(self, answers, auto=False):
+        """Les questions `choose` du port scripté après `show_stats` sur
+        `answers`, qui doivent toutes être lues ; l'état plein écran ouvert
+        se note dans `self.vu`, la sortie dans `self.out`, les messages
+        `notice` dans `self.notices`. Avec `auto`, en mode automatique."""
+        from unittest import mock
+
+        import script.todo.migration_stats as ms
+        import script.todo.todo_upgrade as tu
+        from script.todo import auto_ask, ui
+        from script.todo.ui.port import ScriptedPort
+
         obj = TodoUpgrade.__new__(TodoUpgrade)
         self.vu = []
         obj.show_migration_status = lambda: self.vu.append("ouvert")
-        reponses = iter(lst_answer)
-        obj.ask = lambda prompt, default="": next(reponses)
-        obj.print_stats = staticmethod(lambda ctx, stats: None)
-        obj.read_progression = staticmethod(
-            lambda: {"config_database_name": "db"}
-        )
+        obj.print_stats = lambda ctx, stats: None
+        obj.read_progression = lambda: {"config_database_name": "db"}
         obj.resume_context = lambda dct: {"steps": [], "versions": []}
-        return obj
+        if auto:
+            obj.auto_execute = True
+        self.addCleanup(auto_ask.export, False)
+        out = io.StringIO()
+        with (
+            mock.patch.object(tu.os.path, "exists", lambda path: True),
+            mock.patch.object(ms, "compute", lambda *a, **kw: self.STATS),
+            mock.patch("builtins.input", side_effect=AssertionError),
+            redirect_stdout(out),
+            ui.bind(ScriptedPort(list(answers))) as port,
+        ):
+            self.assertIsNone(obj.show_stats())
+        self.assertEqual(port.answers, [])
+        self.out = out.getvalue()
+        self.notices = [e["text"] for e in port.events if "level" in e]
+        return [e for e in port.events if e.get("kind") == "choose"]
 
-    def test_t_opens_the_full_screen(self):
-        import script.todo.todo_upgrade as tu
-
-        obj = self.stats(["t", "0"])
-        original_exists = tu.os.path.exists
-        tu.os.path.exists = lambda path: True
-        self.addCleanup(setattr, tu.os.path, "exists", original_exists)
-        import script.todo.migration_stats as ms
-
-        original = ms.compute
-        ms.compute = lambda *a, **kw: {
-            "uninstall": {},
-            "journal": {"comments": [], "commands": []},
-            "origin_count": 0,
-            "evolution": [],
-            "removed_total": 0,
-            "missing": [],
-            "duplicate": [],
-            "fixes": [],
-            "cow": [],
-            "delay": "0s",
-        }
-        self.addCleanup(setattr, ms, "compute", original)
-        with redirect_stdout(io.StringIO()):
-            obj.show_stats()
-        self.assertEqual(self.vu, ["ouvert"])
-
-    def test_the_menu_announces_it(self):
-        import inspect
-
-        source = inspect.getsource(TodoUpgrade.show_stats)
-        self.assertIn("Migration state (full screen)", source)
-        self.assertIn('answer == "t"', source)
-
-    def test_it_is_the_SAME_letter_as_the_prompts(self):
-        # Une lettre qui change de sens d'un écran à l'autre ne s'apprend
-        # pas. Les deux endroits doivent tester la même.
-        import inspect
-
-        self.assertIn(
-            'reponse == "t"', inspect.getsource(TodoUpgrade.ask_gate)
+    def test_five_views_and_the_state_letter_without_default(self):
+        (asked,) = self.stats(["0"])
+        self.assertEqual(
+            [option["key"] for option in asked["options"]],
+            ["1", "2", "3", "4", "5", "t", "0"],
         )
-        self.assertIn(
-            'answer == "t"', inspect.getsource(TodoUpgrade.show_stats)
+        self.assertEqual(
+            asked["options"][5]["label"],
+            TodoUpgrade.gate_letters()["t"],
         )
+        self.assertIsNone(asked["default"])
+        self.assertNotIn("timeout_s", asked)
 
-    def test_looking_returns_to_the_statistics(self):
-        # Comme dans les invites : regarder n'est pas répondre.
-        import inspect
+    def test_t_opens_the_full_screen_then_asks_again(self):
+        # Regarder n'est pas répondre : la MÊME question revient.
+        asked = self.stats(["t", "t", "0"])
+        self.assertEqual(self.vu, ["ouvert", "ouvert"])
+        self.assertEqual(asked, [asked[0]] * 3)
 
-        source = inspect.getsource(TodoUpgrade.show_stats)
-        debut = source.index('answer == "t"')
-        self.assertIn("continue", source[debut : debut + 400])
+    def test_a_view_shows_then_the_statistics_come_back(self):
+        asked = self.stats(["4", "0"])
+        self.assertIn(todo_i18n.t("nothing recorded"), self.out)
+        self.assertEqual(len(asked), 2)
+
+    def test_a_typo_is_said_and_asked_again(self):
+        asked = self.stats(["9", "x", "0"])
+        self.assertEqual(len(asked), 3)
+        self.assertEqual(
+            self.notices,
+            [f"{todo_i18n.t('Invalid choice: ')}{faute}" for faute in "9x"],
+        )
+        self.assertNotIn("Unknown choice", self.out)
+
+    def test_empty_back_or_ctrl_d_leaves(self):
+        for answers in ([""], ["0"], [EOFError()]):
+            with self.subTest(answers=answers):
+                self.assertEqual(len(self.stats(answers)), 1)
+        with closed_after(1):
+            self.assertEqual(len(self.stats([])), 1)
+
+    def test_in_auto_mode_it_counts_down_and_leaves(self):
+        # Atteint après la question du mode automatique : l'échéance, sans
+        # défaut, quitte l'écran au lieu d'attendre une frappe. À rebours,
+        # une entrée fermée vaut Entrée : `closed_after` borne la boucle,
+        # qu'un défaut ferait reposer la question sans fin.
+        for answers in ([""], [EOFError()], []):
+            with self.subTest(answers=answers), closed_after(1):
+                (asked,) = self.stats(answers, auto=True)
+                self.assertEqual(asked["timeout_s"], TodoUpgrade.AUTO_DELAY)
 
 
 class TestNothingOnThatScreenCanHang(Base):
-    """L'écran est atteint APRÈS la question d'auto-exécution.
-
-    `ask_ui` est la toute première question posée ensuite, et elle était un
-    `input()` nu : une migration automatique s'arrêtait là, avant même
-    d'avoir commencé, sans que rien ne le signale.
+    """Le choix d'interface, première question après celle du mode
+    automatique : un choix du port (`ui.choose`), la TUI par défaut, qui
+    compte à rebours en mode automatique. [0] et Ctrl+D l'annulent ; une
+    faute le redemande.
     """
 
-    def test_the_interface_question_goes_through_the_timer(self):
-        import inspect
+    def ask_ui(self, answers, auto=False):
+        """(ce que rend `ask_ui` sur `answers`, toutes lues, ses questions
+        `choose`) ; la préférence dit « ask », les messages `notice` vont
+        dans `self.notices`. Avec `auto`, en mode automatique, exporté à
+        cinq secondes."""
+        from unittest import mock
 
-        source = inspect.getsource(TodoUpgrade.ask_ui)
-        self.assertIn("auto_ask.ask(", source)
-        # L'APPEL, pas le mot : le commentaire du correctif nomme lui-même
-        # ce qu'il remplace, et le chercher à l'aveugle se déclenche sur la
-        # prose. Deuxième fois que ce piège se referme sur moi.
-        self.assertNotIn("= input(", source)
+        from script.todo import auto_ask, todo_prefs, ui
+        from script.todo.ui.port import ScriptedPort
 
-    def test_the_statistics_menu_too(self):
-        import inspect
+        self.addCleanup(auto_ask.export, False)
+        auto_ask.export(auto, 5)
+        with (
+            mock.patch.object(todo_prefs, "get", lambda key: "ask"),
+            mock.patch("builtins.input", side_effect=AssertionError),
+            redirect_stdout(io.StringIO()),
+            ui.bind(ScriptedPort(list(answers))) as port,
+        ):
+            rendu = TodoUpgrade.ask_ui()
+        self.assertEqual(port.answers, [])
+        self.notices = [e["text"] for e in port.events if "level" in e]
+        return rendu, [e for e in port.events if e.get("kind") == "choose"]
 
-        source = inspect.getsource(TodoUpgrade.show_stats)
-        self.assertIn("self.ask(", source)
-        self.assertNotIn("= input(", source)
+    def test_three_interfaces_the_form_by_default(self):
+        rendu, (asked,) = self.ask_ui([""])
+        self.assertEqual(rendu, "tui")
+        self.assertEqual(
+            [option["key"] for option in asked["options"]],
+            ["1", "2", "3", "0"],
+        )
+        self.assertEqual(asked["default"], "1")
+        self.assertNotIn("timeout_s", asked)
+
+    def test_each_number_names_its_interface(self):
+        for reponse, interface in (("1", "tui"), ("2", "cli"), ("3", "stats")):
+            with self.subTest(reponse=reponse):
+                self.assertEqual(self.ask_ui([reponse])[0], interface)
+
+    def test_a_typo_is_said_and_asked_again(self):
+        rendu, asked = self.ask_ui(["x", "2"])
+        self.assertEqual((rendu, len(asked)), ("cli", 2))
+        self.assertEqual(self.notices, [f"{todo_i18n.t('Invalid choice: ')}x"])
+
+    def test_back_or_ctrl_d_cancels(self):
+        for answers in (["0"], [EOFError()]):
+            with self.subTest(answers=answers):
+                self.assertIsNone(self.ask_ui(answers)[0])
+        with closed_after(1):
+            self.assertIsNone(self.ask_ui([])[0])
+
+    def test_in_auto_mode_it_counts_down_to_the_form(self):
+        # À rebours, Ctrl+D vaut Entrée : la migration automatique continue.
+        for answers in ([""], [EOFError()]):
+            with self.subTest(answers=answers):
+                rendu, (asked,) = self.ask_ui(answers, auto=True)
+                self.assertEqual((rendu, asked["timeout_s"]), ("tui", 5))
+
+    def test_the_deadline_takes_the_form(self):
+        # Au terminal, l'échéance du compte à rebours d'auto_ask rend le
+        # défaut de la question.
+        from unittest import mock
+
+        from script.todo import auto_ask, todo_prefs
+        from script.todo.ui import port
+
+        heard = []
+
+        def deadline(text, default, seconds):
+            heard.append((default, seconds))
+            return default
+
+        self.addCleanup(auto_ask.export, False)
+        auto_ask.export(True, 5)
+        with (
+            mock.patch.object(todo_prefs, "get", lambda key: "ask"),
+            mock.patch.dict(port.ORIGINAL, {"auto_ask.ask": deadline}),
+            mock.patch("builtins.input", side_effect=AssertionError),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(TodoUpgrade.ask_ui(), "tui")
+        self.assertEqual(heard, [("1", 5)])
 
     def test_the_default_interface_is_still_the_form(self):
-        # Le défaut ne doit pas changer en passant par le lecteur temporisé.
+        # Au terminal, hors mode automatique, Entrée prend la TUI.
         import script.todo.todo_prefs as prefs
 
         original = prefs.get

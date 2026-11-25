@@ -523,20 +523,37 @@ class TestLaReprise(Reprise):
 
     def test_an_empty_answer_or_c_continues_without_a_question(self):
         """La réponse vide prend le défaut marqué, [c], et « c » tapé, sans
-        casse, continue aussi : sans confirmation, ni compte à rebours en
-        mode automatique."""
-        for auto in (False, True):
-            for reponse in ("", "c", "C"):
-                with self.subTest(auto=auto, reponse=reponse):
-                    rendu = self.reprendre(reponse, auto=auto)
-                    self.assertEqual(rendu, (self.PROGRESSION, False))
-                    self.assertEqual(self.invites, [": "])
-                    self.assertNotIn("⏱", self.ecran)
-                    self.assertEqual(self.effacements, [])
+        casse, continue aussi : sans confirmation ni compte à rebours."""
+        for reponse in ("", "c", "C"):
+            with self.subTest(reponse=reponse):
+                rendu = self.reprendre(reponse)
+                self.assertEqual(rendu, (self.PROGRESSION, False))
+                self.assertEqual(self.invites, [": "])
+                self.assertNotIn("⏱", self.ecran)
+                self.assertEqual(self.effacements, [])
         self.assertIn(
             f"[c] {t('Continue where it stopped')} {t('(default)')}\n",
             self.ecran,
         )
+        self.assertEqual(self.archives(), [])
+
+    def test_in_auto_mode_the_deadline_continues(self):
+        """En mode automatique, la reprise compte à rebours AUTO_DELAY
+        secondes, et son échéance prend [c] : une reprise automatique
+        n'attend pas une frappe qui ne vient pas."""
+        from script.todo.ui import port
+
+        entendu = []
+
+        def echeance(texte, defaut, secondes):
+            entendu.append((defaut, secondes))
+            return defaut
+
+        with mock.patch.dict(port.ORIGINAL, {"auto_ask.ask": echeance}):
+            rendu = self.reprendre(auto=True)
+        self.assertEqual(rendu, (self.PROGRESSION, False))
+        self.assertEqual(entendu, [("c", TodoUpgrade.AUTO_DELAY)])
+        self.assertEqual(self.effacements, [])
         self.assertEqual(self.archives(), [])
 
     def test_back_or_ctrl_d_quits_and_erases_nothing(self):
@@ -642,21 +659,23 @@ class TestLaReprise(Reprise):
         self.assertEqual(self.archives(), [])
 
     def test_the_countdown_at_the_confirmation_rewinds_nothing(self):
-        """En mode automatique, une étape ou « n », puis la confirmation
-        laissée à son compte à rebours, sur une entrée qui ne dit rien
-        sans être fermée : son échéance prend le défaut, non, rien n'est
-        archivé ni rembobiné, et [0] quitte ensuite."""
+        """En mode automatique, une étape ou « n » tapée au compte à
+        rebours de la reprise, puis la confirmation laissée au sien, sur
+        une entrée qui ne dit plus rien sans être fermée : son échéance
+        prend le défaut, non, rien n'est archivé ni rembobiné, et
+        l'échéance de la reprise, qui revient, continue."""
         lecture, ecriture = os.pipe()
         self.addCleanup(os.close, ecriture)
         entree = os.fdopen(lecture)
         self.addCleanup(entree.close)
         for efface in ("3", "n"):
+            os.write(ecriture, f"{efface}\n".encode())
             with (
                 self.subTest(efface=efface),
                 mock.patch.object(sys, "stdin", entree),
             ):
-                rendu = self.reprendre(efface, "0", auto=True, delai=0.1)
-                self.assertIsNone(rendu)
+                rendu = self.reprendre(auto=True, delai=0.1)
+                self.assertEqual(rendu, (self.PROGRESSION, False))
                 non = t("Answer no")
                 self.assertIn(f"⏱ → {t('Enter')} ({non})", self.ecran)
                 self.assertEqual(self.effacements, [])

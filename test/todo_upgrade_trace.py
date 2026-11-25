@@ -20,9 +20,9 @@ liste de ce que la migration a fait, dans l'ordre :
   et `status` ou `raise` quand le scénario fait échouer la commande ;
 - `port` : chaque question du port (genre, texte sans ses entrées,
   défaut, options, `timeout_s`, `back`), puis `answer` ; `notice` ;
-- `ask` : chaque invite d'`auto_ask.ask` — `self.ask`, `ask_gate` et le
-  choix d'interface —, son défaut, puis `answer` ; « <deadline> » quand le
-  mode automatique prend le défaut ;
+- `ask` : chaque invite d'`auto_ask.ask` — `self.ask` et `ask_gate` —,
+  son défaut, puis `answer` ; « <deadline> » quand le mode automatique
+  prend le défaut ;
 - `write` : à chaque `write_config`, les clés de la progression qui ont
   changé depuis l'écriture précédente, `drop` celles qui ont disparu ;
   `command_executed` n'y figure pas, ses marques sont les `mark` ;
@@ -95,11 +95,11 @@ FIX_16_TO_17 = f"{MIGRATION}/fix_migration_odoo160_to_odoo170.sql"
 # automatique, questions ligne à ligne, la sauvegarde du répertoire.
 FRESH = (
     ("Auto-run", ""),
-    ("Choice (0-3", "2"),
+    ("Interface", "2"),
     ("Give the path of the file", BACKUP),
 )
 # Une reprise : sans mode automatique, questions ligne à ligne.
-RESUMED = (("Auto-run", ""), ("Choice (0-3", "2"))
+RESUMED = (("Auto-run", ""), ("Interface", "2"))
 # Ce que la migration complète rencontre : des copies COW annoncées à
 # l'étape 2, un module de la liste de désinstallation sans code, un
 # doublon au palier 18.
@@ -166,7 +166,7 @@ SCENARIOS = {
         "saved": SAVED_AT_BUMP_1,
     },
     "04_exit_interface_cancelled": {
-        "replies": (("Auto-run", ""), ("Choice (0-3", "0")),
+        "replies": (("Auto-run", ""), ("Interface", "0")),
     },
     "05_exit_resume_abandoned": {
         "replies": (*RESUMED, ("Your choice", "0")),
