@@ -219,7 +219,9 @@ Les jeux prennent le deck : le menu des jeux de TODO, la galerie et
 `make streamdeck_<jeu>` lancent chaque jeu par
 `script/install/erplibre_home_streamdeck_handover.sh`, qui
 arrête le service, lance le jeu, puis relance le service à la fin du jeu,
-sauf si `RESTART_AFTER_GAME=no`. Le deck a un verrou,
+sauf si `RESTART_AFTER_GAME=no`. La clé prend `yes` ou `no`, à la
+lettre : toute autre valeur laisse le service arrêté après le jeu, et la
+passation comme TODO › ERPLibre Home › Diagnostic la nomment. Le deck a un verrou,
 `$XDG_RUNTIME_DIR/erplibre-home/deck.lock` : le window tiler et le
 contrôleur le prennent, et la passation le prend au nom de `game` et le
 passe au jeu : il reste tenu tant qu'un processus du jeu tourne. Un second

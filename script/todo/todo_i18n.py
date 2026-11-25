@@ -944,6 +944,12 @@ TRANSLATIONS = {
         "fr": "Relancer le programme du deck après un jeu ? (O/n) : ",
         "en": "Restart the deck program after a game? (Y/n): ",
     },
+    "Restart the deck program after a game? {value} (invalid) (y/n): ": {
+        "fr": "Relancer le programme du deck après un jeu ? {value} (invalide)"
+        " (o/n) : ",
+        "en": "Restart the deck program after a game? {value} (invalid)"
+        " (y/n): ",
+    },
     "Restart the deck program after a game? (y/N): ": {
         "fr": "Relancer le programme du deck après un jeu ? (o/N) : ",
         "en": "Restart the deck program after a game? (y/N): ",
@@ -1097,6 +1103,10 @@ TRANSLATIONS = {
     "Unknown GAMES value:": {
         "fr": "Valeur GAMES inconnue :",
         "en": "Unknown GAMES value:",
+    },
+    "Unknown RESTART_AFTER_GAME value:": {
+        "fr": "Valeur RESTART_AFTER_GAME inconnue :",
+        "en": "Unknown RESTART_AFTER_GAME value:",
     },
     "TODO › ERPLibre Home › Games on/off": {
         "fr": "TODO › ERPLibre Home › Jeux on/off",
@@ -29116,6 +29126,14 @@ TRANSLATIONS = {
     "Invalid GAMES setting": {
         "fr": "Réglage GAMES invalide",
         "en": "Invalid GAMES setting",
+    },
+    "Invalid RESTART_AFTER_GAME setting": {
+        "fr": "Réglage RESTART_AFTER_GAME invalide",
+        "en": "Invalid RESTART_AFTER_GAME setting",
+    },
+    "Rewrite RESTART_AFTER_GAME with the installer": {
+        "fr": "Réécrire RESTART_AFTER_GAME par l'installateur",
+        "en": "Rewrite RESTART_AFTER_GAME with the installer",
     },
     "Unknown plugin in DECK_PLUGINS_OFF": {
         "fr": "Plugin inconnu dans DECK_PLUGINS_OFF",

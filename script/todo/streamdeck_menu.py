@@ -524,7 +524,8 @@ class StreamDeckMenuMixin:
         défauts sont les valeurs des réglages en place, si bien qu'Entrée
         partout les réécrit telles quelles ; sans réglages, ce sont ceux de
         DEFAULTS. Un programme invalide dans les réglages se montre avec
-        la question, sans défaut. Un autre programme que celui en place,
+        la question, sans défaut ; une relance ni yes ni no aussi, et
+        Entrée repose alors la question. Un autre programme que celui en place,
         quand l'Odoo pilote le verrouille, s'annonce par une ligne sitôt
         choisi, et l'option part quand même. Le démarrage automatique n'a
         pas d'option négative : « non » n'ajoute rien. Les outils
@@ -553,14 +554,25 @@ class StreamDeckMenuMixin:
         )
         if self._is_yes(input(demande)):
             options.append("--autostart")
-        if reglages["RESTART_AFTER_GAME"] == "no":
+        actuelle = reglages["RESTART_AFTER_GAME"]
+        if actuelle == "no":
             relance = self._is_yes(
                 input(t("Restart the deck program after a game? (y/N): "))
             )
-        else:
+        elif actuelle == "yes":
             relance = not self._is_no(
                 input(t("Restart the deck program after a game? (Y/n): "))
             )
+        else:
+            question = t(
+                "Restart the deck program after a game? {value} (invalid)"
+                " (y/n): "
+            ).format(value=repr(actuelle))
+            while True:
+                reponse = input(question)
+                if self._is_yes(reponse) or self._is_no(reponse):
+                    break
+            relance = self._is_yes(reponse)
         if relance:
             options.append("--restart-after-game")
         else:

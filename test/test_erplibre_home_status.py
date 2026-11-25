@@ -1022,6 +1022,36 @@ class LeDiagnostic(unittest.TestCase):
             statut.diagnosis_lines(f),
         )
 
+    def test_diagnosis_names_an_unknown_restart_after_game_value(self):
+        """yes ou no à la lettre, comme la passation qui le lit : toute
+        autre valeur, vide comprise, est nommée avec la commande qui la
+        réécrit ; yes, no et une clé absente ne disent rien."""
+        for valeur in ("Yes", "oui", "yes\r", ""):
+            with self.subTest(valeur=valeur):
+                f = faits(unit_file=False)
+                f["settings"] = dict(f["settings"], RESTART_AFTER_GAME=valeur)
+                self.assertIn(
+                    (
+                        "Unknown RESTART_AFTER_GAME value: %r" % valeur,
+                        "./script/install/install_erplibre_home.sh"
+                        " --stream-deck --[no-]restart-after-game",
+                    ),
+                    statut.diagnosis_lines(f),
+                )
+        for valeur in ("yes", "no", None):
+            with self.subTest(valeur=valeur):
+                f = faits()
+                f["settings"] = dict(f["settings"], RESTART_AFTER_GAME=valeur)
+                if valeur is None:
+                    del f["settings"]["RESTART_AFTER_GAME"]
+                self.assertFalse(
+                    [
+                        p
+                        for p in statut.diagnosis_lines(f)
+                        if "RESTART_AFTER_GAME" in p[0]
+                    ]
+                )
+
     def test_diagnosis_names_an_unknown_plugin_id(self):
         f = faits()
         f["settings"] = dict(f["settings"], DECK_PLUGINS_OFF="tiling, nope ,sound")

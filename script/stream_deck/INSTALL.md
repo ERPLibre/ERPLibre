@@ -210,7 +210,9 @@ Games take the deck over: TODO's games menu, the gallery and
 `make streamdeck_<game>` run each game through
 `script/install/erplibre_home_streamdeck_handover.sh`, which stops
 the service, runs the game, and starts the service again when the game
-ends, unless `RESTART_AFTER_GAME=no`. The deck has a lock,
+ends, unless `RESTART_AFTER_GAME=no`. The key takes `yes` or `no`, as
+written: any other value leaves the service stopped after the game, and
+the hand-over and TODO › ERPLibre Home › Diagnosis name it. The deck has a lock,
 `$XDG_RUNTIME_DIR/erplibre-home/deck.lock`: the window tiler and the
 controller take it, and the hand-over takes it as `game` and passes it to
 the game, so it stays held while any process of the game runs. A second

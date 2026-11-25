@@ -188,6 +188,7 @@ class LeCatalogue(Base):
                 "settings": {
                     "DECK_PROGRAM": "x",
                     "GAMES": "x",
+                    "RESTART_AFTER_GAME": "x",
                     "DECK_PLUGINS_OFF": "x",
                     "DECK_SESSION_REFRESH_SEC": "x",
                 }

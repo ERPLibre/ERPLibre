@@ -119,6 +119,12 @@ def state_disabled(state):
 # Le Result d'une unité que systemd ne relance plus : trop de démarrages
 # dans l'intervalle de StartLimitIntervalSec ; reset-failed l'efface.
 RESULT_START_LIMIT = "start-limit-hit"
+# Le remède d'un RESTART_AFTER_GAME inconnu : l'installateur réécrit la clé
+# avec l'une de ses deux options, sans toucher aux autres réglages.
+STREAMDECK_RESTART = (
+    "./script/install/install_erplibre_home.sh"
+    " --stream-deck --[no-]restart-after-game"
+)
 
 # Pilote du noyau qui tient l'interface d'un deck resté à l'hôte.
 HOST_HID_DRIVER = "usbhid"
@@ -716,6 +722,13 @@ def diagnosis_checked(facts):
         valeur_jeux not in service.GAMES_VALUES,
         "%s %r" % (t("Unknown GAMES value:"), valeur_jeux),
         t("TODO › ERPLibre Home › Games on/off"),
+    )
+    relance = facts["settings"].get("RESTART_AFTER_GAME", "yes")
+    sonde(
+        "restart_after_game_invalid",
+        relance not in service.RESTART_VALUES,
+        "%s %r" % (t("Unknown RESTART_AFTER_GAME value:"), relance),
+        STREAMDECK_RESTART,
     )
     inconnus = [
         i

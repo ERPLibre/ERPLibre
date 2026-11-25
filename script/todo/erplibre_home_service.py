@@ -22,6 +22,8 @@ UNIT_NAME = "erplibre-home-streamdeck.service"
 DECK_REPO_DIR = "script/stream_deck/deck"
 PROGRAMS = ("tiler", "controller", "none")
 GAMES_VALUES = ("on", "off")
+# RESTART_AFTER_GAME, à la lettre : la passation ne relance que sur yes.
+RESTART_VALUES = ("yes", "no")
 DEFAULTS = {
     "DECK_PROGRAM": "tiler",
     "RESTART_AFTER_GAME": "yes",

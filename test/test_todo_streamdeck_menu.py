@@ -223,6 +223,41 @@ class LInstallationStreamDeck(Menu):
                 self.assertEqual([f"{INSTALLATEUR} --stream-deck{options}"], commandes)
                 self.assertIn("[2] Controller *", sortie)
 
+    def test_an_unknown_restart_value_has_no_default(self):
+        """RESTART_AFTER_GAME vaut yes ou no à la lettre, comme pour la
+        passation : une autre valeur se montre avec la question, sans
+        défaut, et Entrée la repose jusqu'à une réponse explicite."""
+        self.reglages.parent.mkdir(parents=True)
+        self.reglages.write_text(
+            "DECK_PROGRAM=tiler\nRESTART_AFTER_GAME=Yes\n"
+        )
+        for reponse, option in (
+            ("n", "--no-restart-after-game"),
+            ("y", "--restart-after-game"),
+        ):
+            with self.subTest(reponse=reponse):
+                questions = []
+                reponses = iter(("", "", "", "", reponse))
+
+                def clavier(question=""):
+                    questions.append(question)
+                    return next(reponses)
+
+                todo = TODO.__new__(TODO)
+                with (
+                    contextlib.redirect_stdout(io.StringIO()),
+                    mock.patch("builtins.input", clavier),
+                ):
+                    options = todo._erplibre_home_streamdeck_options()
+                self.assertEqual(
+                    ["--deck-program=tiler", option], options, questions
+                )
+                relance = questions[2:]
+                self.assertEqual(3, len(relance), questions)
+                for question in relance:
+                    self.assertIn("'Yes' (invalid)", question)
+                    self.assertIn("(y/n)", question)
+
     def test_zero_installs_nothing(self):
         commandes, _sortie, rendu = self.jouer(
             "_erplibre_home_streamdeck_install_local", ("0",)

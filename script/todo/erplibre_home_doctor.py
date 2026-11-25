@@ -309,6 +309,12 @@ def _repairs(which=None):
             "command": "",
             "sudo": False,
         },
+        "restart_after_game_set": {
+            "kind": "manual",
+            "label": t("Rewrite RESTART_AFTER_GAME with the installer"),
+            "command": statut.STREAMDECK_RESTART,
+            "sudo": False,
+        },
         "plug_deck": {
             "kind": "manual",
             "label": t("Plug a Stream Deck in"),
@@ -495,6 +501,13 @@ def problems():
             DEGRADED,
             t("Invalid GAMES setting"),
             ["todo_setting"],
+        ),
+        _p(
+            "restart_after_game_invalid",
+            "settings",
+            DEGRADED,
+            t("Invalid RESTART_AFTER_GAME setting"),
+            ["restart_after_game_set"],
         ),
         _p(
             "plugins_off_unknown",
