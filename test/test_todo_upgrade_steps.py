@@ -1103,5 +1103,127 @@ class TestTheMissingModulesOfABump(Step1Case):
         self.assertEqual(self.commands, [])
 
 
+class TestTheBumpSuiteResumes(StatusCase):
+    """La suite du palier I (`_bump_after_upgrade`) se rejoue à la relance
+    quand un arrêt l'a coupée après qu'OpenUpgrade a réussi, sans relancer
+    OpenUpgrade. Rien n'est lancé : chaque commande et chaque étape doublée
+    est notée ; la mise à jour de tous les modules lève MigrationStop au
+    premier passage, comme [0] au menu de son erreur."""
+
+    UPGRADE_ALL = "./script/addons/update_addons_all.sh"
+    CONFIG = (
+        "./script/git/git_repo_update_group.py && ./script/generate_config.sh"
+    )
+
+    def setUp(self):
+        super().setUp()
+        from script.todo import auto_ask
+
+        self.addCleanup(auto_ask.export, False)
+
+    def bump_i(self, progression, answers, stop_at=None):
+        """(commandes et étapes notées, issue) du palier I d'une migration
+        de 16 vers 17 sur `progression`, que les écritures modifient en
+        place, les questions recevant `answers` ; l'issue vaut le nom de
+        l'exception levée, None sinon. Une commande qui contient
+        `stop_at` lève MigrationStop."""
+        import contextlib
+        import io
+        import types
+        from unittest import mock
+
+        from script.todo import ui
+        from script.todo.todo_upgrade import MigrationStop
+        from script.todo.ui.port import ScriptedPort
+
+        upgrade = TodoUpgrade.__new__(TodoUpgrade)
+        upgrade.dct_progression = progression
+        upgrade.write_config = lambda: None
+        upgrade.add_comment_progression = lambda message: None
+        done = []
+
+        def execute(command, **kwargs):
+            done.append(command)
+            if stop_at and stop_at in command:
+                raise MigrationStop()
+            return 0, command
+
+        upgrade.todo_upgrade_execute = execute
+        for name in (
+            "run_on_terminal",
+            "run_captured",
+            "snapshot_cow_views",
+            "diff_cow_views",
+            "neutralize_cow_views",
+            "repair_cow_render",
+            "prompt_database_cleanup",
+            "drop_duplicate_index",
+            "restore_config_defaults",
+            "prompt_smoke_public_url",
+            "run_tool",
+        ):
+            setattr(
+                upgrade,
+                name,
+                lambda *args, name=name, **kwargs: done.append(name),
+            )
+        run = types.SimpleNamespace(
+            start_version=16, end_version=17, database_name="forged_pause_db"
+        )
+        issue = None
+        with (
+            mock.patch("builtins.input", side_effect=AssertionError),
+            contextlib.redirect_stdout(io.StringIO()),
+            ui.bind(ScriptedPort(list(answers))) as port,
+        ):
+            bump = upgrade._bump_state(run)
+            bump.database_name_upgrade = bump.lst_database_name_upgrade[0]
+            try:
+                upgrade._bump_migrate_database(bump, 0, 17)
+            except MigrationStop as error:
+                issue = type(error).__name__
+        self.assertEqual(port.answers, [])
+        return done, issue
+
+    def test_a_stop_in_the_suite_is_replayed_on_relaunch(self):
+        import copy
+
+        # La pause avant OpenUpgrade, puis oui à la mise à jour de tous
+        # les modules, qui s'arrête.
+        progression = {}
+        done, issue = self.bump_i(
+            progression, ["", "y"], stop_at=self.UPGRADE_ALL
+        )
+        self.assertEqual(issue, "MigrationStop")
+        self.assertNotIn(self.CONFIG, done)
+        upgraded = [c for c in done if "--upgrade-path=" in c]
+        self.assertEqual(len(upgraded), 1, done)
+        # La relance, sur la progression relue : la suite tourne, et
+        # OpenUpgrade ne se relance pas.
+        saved = copy.deepcopy(progression)
+        done, issue = self.bump_i(saved, ["y", ""])
+        self.assertIsNone(issue)
+        self.assertEqual([c for c in done if "--upgrade-path=" in c], [])
+        for step in (
+            f"{self.UPGRADE_ALL} forged_pause_db_upgrade_17",
+            self.CONFIG,
+            "prompt_database_cleanup",
+            "prompt_smoke_public_url",
+        ):
+            with self.subTest(step=step):
+                self.assertIn(step, done)
+        self.assertEqual(saved["state_4_after_upgrade_lst"], [True])
+        # Une fois la suite finie, une autre relance ne fait plus rien.
+        done, issue = self.bump_i(copy.deepcopy(saved), [])
+        self.assertEqual((done, issue), ([], None))
+
+    def test_a_progression_without_the_list_has_its_suite_done(self):
+        # Une progression écrite avant la liste de la suite : un palier
+        # migré l'a finie.
+        progression = {"state_4_upgrade_odoo_lst": ["forged OpenUpgrade run"]}
+        done, issue = self.bump_i(progression, [])
+        self.assertEqual((done, issue), ([], None))
+
+
 if __name__ == "__main__":
     unittest.main()

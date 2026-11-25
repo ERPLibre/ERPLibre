@@ -2338,13 +2338,17 @@ class TodoUpgrade:
         paliers se passent. `bump.lst_next_version` porte les versions de
         `run.start_version + 1` à `run.end_version`, et
         `bump.lst_database_name_upgrade` le nom de la base de chacune.
-        Les huit listes d'état des paliers sont celles de
+        Les neuf listes d'état des paliers sont celles de
         `dct_progression` quand une reprise les y trouve, SANS copie :
         cocher une case du palier la coche aussi là. Sinon elles ont une
-        case par version. Celles des bascules et des migrations
-        s'allongent de l'écart entre leur longueur et le nombre de
-        versions. `bump.database_name_upgrade` vaut None, et trois listes
-        de modules partent vides ; les paliers les remplissent."""
+        case par version ; celle de la suite du palier I, posée aussitôt
+        dans `dct_progression`, est alors cochée là où la migration du
+        palier est consignée : une progression qui n'a pas cette liste a
+        fini la suite de ses paliers migrés. Celles des bascules, des
+        migrations et de la suite du palier I s'allongent de l'écart
+        entre leur longueur et le nombre de versions.
+        `bump.database_name_upgrade` vaut None, et trois listes de modules
+        partent vides ; les paliers les remplissent."""
         bump = types.SimpleNamespace()
         self.dct_progression["state_4_reach_open_upgrade"] = True
         self.write_config()
@@ -2397,6 +2401,13 @@ class TodoUpgrade:
         )
         if nb_missing_value_upgrade_odoo:
             bump.lst_upgrade_odoo += [[]] * nb_missing_value_upgrade_odoo
+        bump.lst_after_upgrade = self.dct_progression.setdefault(
+            "state_4_after_upgrade_lst",
+            [bool(done) for done in bump.lst_upgrade_odoo],
+        )
+        bump.lst_after_upgrade += [False] * (
+            len(bump.lst_next_version) - len(bump.lst_after_upgrade)
+        )
 
         bump.database_name_upgrade = None
         bump.lst_module_missing_next_version = []
@@ -3126,8 +3137,10 @@ class TodoUpgrade:
 
     def _bump_migrate_database(self, bump, index, next_version):
         """Palier I, le lancement d'OpenUpgrade. Marque son étape I au
-        journal. Quand `bump.lst_upgrade_odoo[index]` est remplie, le dit
-        et rend True : le palier est déjà migré, rien d'autre ne s'y fait.
+        journal. Quand `bump.lst_upgrade_odoo[index]` est remplie, rend
+        True : le palier est déjà migré ; sa suite (`_bump_after_upgrade`)
+        tourne alors si `bump.lst_after_upgrade[index]` ne la dit pas
+        finie, et sinon il le dit.
         Sinon, ajoute OCA_OpenUpgrade de `next_version` à la
         configuration, attend la pause (`pause`, avec b et t ;
         MigrationStop sur [0], et sur Ctrl+D hors compte à rebours), relève
@@ -3144,10 +3157,13 @@ class TodoUpgrade:
         self.add_comment_progression(msg)
 
         if bump.lst_upgrade_odoo[index]:
-            print(
-                f"✅ -> {t('Database upgrade already done for Odoo')}"
-                f"{next_version}"
-            )
+            if bump.lst_after_upgrade[index]:
+                print(
+                    f"✅ -> {t('Database upgrade already done for Odoo')}"
+                    f"{next_version}"
+                )
+            else:
+                self._bump_after_upgrade(bump, index, next_version)
             return True
 
         path_addons_openupgrade = os.path.join(
@@ -3291,16 +3307,19 @@ class TodoUpgrade:
         return True
 
     def _bump_after_upgrade(self, bump, index, next_version):
-        """Palier I, la suite d'une migration faite à l'instant, sur
-        `bump.database_name_upgrade` : le SCSS figé, la mise à jour de
+        """Palier I, la suite d'une migration faite à l'instant, ou que
+        la relance trouve inachevée, sur `bump.database_name_upgrade` : le SCSS figé, la mise à jour de
         tous les modules proposée, la réparation de DMS au palier 13, la
         configuration sans OCA_OpenUpgrade, le nettoyage, les index en
         double, la configuration par défaut, le test de fumée des pages
         publiques, les modèles masqués, puis le test par Selenium
-        proposé, suivi d'une pause (`pause`) une fois le serveur ouvert. La
-        réponse « a », Selenium à chaque palier, se retient dans
-        `dct_progression`, enregistré aussitôt. MigrationStop sur [0] à la
-        pause, et sur Ctrl+D hors compte à rebours."""
+        proposé, suivi d'une pause (`pause`) une fois le serveur ouvert.
+        Avant le test, la case du palier dans `state_4_after_upgrade_lst`
+        dit la suite finie, enregistrée aussitôt : une relance après un
+        arrêt plus tôt la rejoue. La réponse « a », Selenium à chaque
+        palier, se retient dans `dct_progression`, enregistré aussitôt.
+        MigrationStop sur [0] à la pause, et sur Ctrl+D hors compte à
+        rebours."""
         # ICI seulement la correction est possible : le checkout est
         # passé à la version cible, donc le shell sait faire
         # reset_asset. Et c'est le dernier moment utile — la mise à
@@ -3378,6 +3397,12 @@ class TodoUpgrade:
             " ./script/odoo/migration/check_hidden_models.py"
             f" -d {bump.database_name_upgrade}",
         )
+
+        bump.lst_after_upgrade[index] = True
+        self.dct_progression["state_4_after_upgrade_lst"] = (
+            bump.lst_after_upgrade
+        )
+        self.write_config()
 
         # Une migration traverse jusqu'à six paliers. Répondre oui à
         # chacun oblige à rester devant ; « a » est la réponse
