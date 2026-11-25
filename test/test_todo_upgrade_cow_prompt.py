@@ -133,7 +133,7 @@ class TestWhatEachAnswerRuns(PromptCase):
         self.assertNotIn("timeout_s", asked)
 
     def test_a_typo_is_said_and_asked_again(self):
-        # Une faute décidait « rien » : elle est dite, puis la question
+        # Une faute ne décide rien : elle est dite, puis la question
         # revient.
         lst_cmd, _ = self.run_prompt(["a", "x", "n"])
         self.assertEqual(lst_cmd, [])

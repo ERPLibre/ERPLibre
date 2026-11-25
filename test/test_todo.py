@@ -2449,7 +2449,7 @@ class TestLesValeursDuDeploiementSsh(unittest.TestCase):
     lancer. Une réponse vide prend le défaut que la question annonce, la clé
     vide vaut aucune clé, l'hôte vide renonce ; la cible, le domaine et le
     courriel, qui n'annoncent rien, se redemandent. Rien ne part :
-    `execute` est un double qui note, et `click.prompt` n'est plus lu."""
+    `execute` est un double qui note, et `click.prompt` n'est pas lu."""
 
     HOTE = "forged-value-host"
     # L'utilisateur, le port, la clé et le chemin distant, laissés vides.

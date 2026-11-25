@@ -302,8 +302,8 @@ class TestTheHumanKeepsTheWheel(Harness):
         self.assertEqual(len(self.lst_run), 1)
 
     def test_a_typo_asks_again_and_runs_nothing(self):
-        # « x », « n » ou « 7 » continuaient après l'échec, comme si
-        # l'on avait choisi de ne rien réparer.
+        # « x », « n » ou « 7 » ne continuent pas sans réparer : la
+        # question revient.
         for faute in ("x", "n", "7"):
             with self.subTest(faute=faute):
                 obj = self.upgrade(lst_answer=[faute, "c"], auto=False)

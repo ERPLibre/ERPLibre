@@ -144,8 +144,9 @@ class TestWhatEachAnswerRuns(PromptCase):
                 self.assertFalse(rendu)
 
     def test_an_invalid_answer_asks_again(self):
-        # « a » et « n » étaient « toutes » et « aucune » ; un numéro hors
-        # de la liste ne tombe ni sur « toutes » ni sur la première clé.
+        # « a » et « n » ne valent ni « toutes » ni « aucune », et un numéro
+        # hors de la liste ne tombe ni sur « toutes » ni sur la première
+        # clé : la question revient.
         for faute in ("a", "n", "99", "zzz"):
             with self.subTest(faute=faute):
                 lst_cmd, _ = self.run_prompt([faute, "2"])
