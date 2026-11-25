@@ -130,7 +130,7 @@ RAW_CALLS = {
     "script/todo/modem/menu.py": 7,
     "script/todo/qemu_cache_menu.py": 6,
     "script/todo/sms/menu.py": 2,
-    "script/todo/todo.py": 56,
+    "script/todo/todo.py": 41,
     "script/todo/transform_menu.py": 2,
     "script/todo/ui/navigator.py": 1,
     "script/vpn/runner.py": 1,

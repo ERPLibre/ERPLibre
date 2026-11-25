@@ -355,7 +355,9 @@ class TestTheModuleInstall(_Base):
 
 class TestMonitoring(_Base):
     """Les options d'anonymisation, la neutralisation de la base restaurée
-    et le lien sous image_db/."""
+    et le lien sous image_db/. Le port répond aussi aux valeurs tapées
+    (les modèles, le fichier de mots, le nom de la base) : `input` n'est
+    plus lu."""
 
     def options(self, question):
         """(`call`, `acted`) des options du mode hybride : `acted` dit si
@@ -376,17 +378,16 @@ class TestMonitoring(_Base):
         self.check(
             lambda: self.options("logins"),
             t("Anonymise the logins too?"),
-            pre=["1"],
-            after=["n"],
-            typed=["", ""],
+            pre=["1", ""],
+            after=["n", ""],
         )
 
     def test_the_digit_count_is_kept_on_a_yes_only(self):
         self.check(
             lambda: self.options("digits"),
             t("Keep the digit count?"),
-            pre=["1", "n"],
-            typed=["", ""],
+            pre=["1", "", "n"],
+            after=[""],
         )
 
     def restore(self):
@@ -419,20 +420,29 @@ class TestMonitoring(_Base):
             t("Neutralize the database?"),
             default=True,
             back=True,
-            typed=[""],
+            pre=[""],
         )
 
     def test_ctrl_d_at_neutralize_restores_nothing(self):
         for answers in ([EOFError()], ["peut-être", EOFError()]):
             with self.subTest(answers=answers):
                 call, _acted = self.restore()
-                self.play(call, answers, typed=[""])
+                self.play(call, ["", *answers])
                 self.assertEqual(self.rendu, [None])
                 self.assertEqual(self.todo.execute.cmds, [])
 
+    def test_ctrl_d_at_the_database_name_restores_nothing(self):
+        """Ctrl+D au nom de la base : None, ni question de neutralisation
+        ni commande."""
+        call, _acted = self.restore()
+        self.play(call, [EOFError()])
+        self.assertEqual(self.rendu, [None])
+        self.assertEqual(self.confirms(), [])
+        self.assertEqual(self.todo.execute.cmds, [])
+
     def test_a_refusal_restores_without_neutralizing(self):
         call, _acted = self.restore()
-        self.play(call, ["n"], typed=[""])
+        self.play(call, ["", "n"])
         self.assertEqual(self.rendu, [DB])
         [restore] = self.todo.execute.cmds
         self.assertIn(f"-d {DB} --ignore_cache", restore)

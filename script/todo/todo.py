@@ -3380,42 +3380,33 @@ class TODO(
         print(f"nautilus {mount_point}/home/{user}")
 
     def _get_ssh_params(self):
-        """Prompt for SSH connection parameters. Returns dict or None on cancel."""
-        host = click.prompt(
-            t("Remote host (user@hostname or hostname): "), prompt_suffix=""
-        ).strip()
-        if not host:
-            print(t("SSH host is required!"))
+        """Les paramètres de connexion SSH, en dict, ou None pour renoncer :
+        un hôte vide, ou Ctrl+D à l'une des questions. Une réponse vide
+        prend le défaut que la question annonce ; une clé vide vaut aucune
+        clé, et la commande n'en passe pas."""
+        try:
+            host = ui.ask(
+                t("Remote host (user@hostname or hostname): ")
+            ).strip()
+            if not host:
+                print(t("SSH host is required!"))
+                return None
+            user = ui.ask(t("SSH user (default: erplibre): ")).strip()
+            port = ui.ask(t("SSH port (default: 22): ")).strip()
+            key = ui.ask(
+                t("SSH key path (default: ~/.ssh/id_rsa, empty for none): ")
+            ).strip()
+            path = ui.ask(
+                t("Remote path (default: ~/erplibre_deploy_2): ")
+            ).strip()
+        except EOFError:
             return None
-        user = (
-            click.prompt(
-                t("SSH user (default: erplibre): "), prompt_suffix=""
-            ).strip()
-            or "erplibre"
-        )
-        port = (
-            click.prompt(
-                t("SSH port (default: 22): "), prompt_suffix=""
-            ).strip()
-            or "22"
-        )
-        key = click.prompt(
-            t("SSH key path (default: ~/.ssh/id_rsa, empty for none): "),
-            prompt_suffix="",
-        ).strip()
-        path = (
-            click.prompt(
-                t("Remote path (default: ~/erplibre_deploy_2): "),
-                prompt_suffix="",
-            ).strip()
-            or "~/erplibre_deploy_2"
-        )
         return {
             "SSH_HOST": host,
-            "SSH_USER": user,
-            "SSH_PORT": port,
+            "SSH_USER": user or "erplibre",
+            "SSH_PORT": port or "22",
             "SSH_KEY": key,
-            "SSH_PATH": path,
+            "SSH_PATH": path or "~/erplibre_deploy_2",
         }
 
     def _build_ssh_make_cmd(self, target, params, extra=None):
@@ -3511,14 +3502,16 @@ class TODO(
         )
 
     def _deploy_ssh_make(self):
+        """La cible make tapée, lancée sur l'hôte distant. Une cible vide
+        se redemande ; Ctrl+D ne lance rien."""
         params = self._get_ssh_params()
         if not params:
             return
-        target = click.prompt(
-            t("Make target to run remotely: "), prompt_suffix=""
-        ).strip()
-        if not target:
-            print(t("SSH host is required!"))
+        target = ""
+        try:
+            while not target:
+                target = ui.ask(t("Make target to run remotely: ")).strip()
+        except EOFError:
             return
         cmd = self._build_ssh_make_cmd(
             "ssh_make", params, extra={"SSH_TARGET": target}
@@ -3539,18 +3532,19 @@ class TODO(
         )
 
     def _deploy_ssh_install_nginx(self):
+        """nginx et son certificat SSL sur l'hôte distant. Un domaine ou un
+        courriel vide se redemande ; Ctrl+D ne lance rien."""
         params = self._get_ssh_params()
         if not params:
             return
-        domain = click.prompt(
-            t("Domain name (e.g.: example.com): "), prompt_suffix=""
-        ).strip()
-        if not domain:
-            print(t("SSH host is required!"))
+        domain = email = ""
+        try:
+            while not domain:
+                domain = ui.ask(t("Domain name (e.g.: example.com): ")).strip()
+            while not email:
+                email = ui.ask(t("Admin email for SSL certificate: ")).strip()
+        except EOFError:
             return
-        email = click.prompt(
-            t("Admin email for SSL certificate: "), prompt_suffix=""
-        ).strip()
         cmd = self._build_ssh_make_cmd(
             "ssh_install_nginx",
             params,
@@ -5467,8 +5461,9 @@ class TODO(
 
     def _monitoring_anonymize_options(self):
         """Le mode et ses listes, ou None si l'on renonce : [0], une
-        réponse vide ou Ctrl+D au mode, une liste blanche sans modèle, un
-        fichier de mots introuvable."""
+        réponse vide ou Ctrl+D au mode, Ctrl+D à la liste des modèles ou au
+        fichier de mots, une liste blanche sans modèle, un fichier de mots
+        introuvable."""
         print()
         mode = ui.choose(
             t("Anonymisation mode:"),
@@ -5487,7 +5482,10 @@ class TODO(
             if mode != "blacklist"
             else t("Models to EXCLUDE, comma separated: ")
         )
-        noms = input(f"💬 {invite}").strip()
+        try:
+            noms = ui.ask(f"💬 {invite}").strip()
+        except EOFError:
+            return None
         if noms:
             extra += ["--exclude" if mode == "blacklist" else "--models", noms]
         elif mode == "whitelist":
@@ -5505,9 +5503,11 @@ class TODO(
         print(f"   {t('Keeping the digit count drops the measured extent.')}")
         if ui.confirm(t("Keep the digit count?"), default=False):
             extra.append("--keep-digits")
-        mots = input(
-            f"💬 {t('Python file declaring MOTS (empty for the built-in): ')}"
-        ).strip()
+        invite = t("Python file declaring MOTS (empty for the built-in): ")
+        try:
+            mots = ui.ask(f"💬 {invite}").strip()
+        except EOFError:
+            return None
         if mots:
             if not os.path.isfile(os.path.expanduser(mots)):
                 print(f"❌ {t('No such file: ')}{mots}")
@@ -5597,20 +5597,25 @@ class TODO(
         """Se connecter pour de bon, ou ne pas prétendre l'être.
 
         Une faute dans l'URL ou dans la clé ne se verrait sinon qu'à la
-        première analyse, et passerait pour un défaut de l'analyse.
+        première analyse, et passerait pour un défaut de l'analyse. Une
+        valeur vide, ou Ctrl+D à l'une d'elles, rend None sans se
+        connecter.
         """
-        import getpass
-
         from script.analyse import monitoring
 
-        base_url = input(t("Instance URL (ex. https://example.com): ")).strip()
-        if not base_url:
-            return None
-        database = input(t("Database name on that instance: ")).strip()
-        if not database:
-            return None
-        login = input(t("User login: ")).strip()
-        if not login:
+        try:
+            base_url = ui.ask(
+                t("Instance URL (ex. https://example.com): ")
+            ).strip()
+            if not base_url:
+                return None
+            database = ui.ask(t("Database name on that instance: ")).strip()
+            if not database:
+                return None
+            login = ui.ask(t("User login: ")).strip()
+            if not login:
+                return None
+        except EOFError:
             return None
         print()
         invite = ui.choose(
@@ -5620,7 +5625,10 @@ class TODO(
         )
         if invite is None:
             return None
-        secret = getpass.getpass(invite)
+        try:
+            secret = ui.secret(invite)
+        except EOFError:
+            return None
         if not secret:
             return None
         try:
@@ -5640,7 +5648,8 @@ class TODO(
         aucune trace : `database.is_neutralized` absent, des crons encore
         actifs, un domaine de courriel toujours en place. Poser la question,
         recevoir oui et ne rien vérifier reproduit exactement cette illusion
-        — on relit donc la base. Ctrl+D à cette question ne restaure rien.
+        — on relit donc la base. Ctrl+D au nom de la base ou à cette
+        question ne restaure rien.
         """
         from script.analyse import monitoring
 
@@ -5648,9 +5657,12 @@ class TODO(
         if not image:
             return None
         defaut = image
-        database = input(
-            f"💬 {t('Database name (default=')}{defaut}) : "
-        ).strip()
+        try:
+            database = ui.ask(
+                f"💬 {t('Database name (default=')}{defaut}) : "
+            ).strip()
+        except EOFError:
+            return None
         database = database or defaut
 
         neutralise = ui.confirm(

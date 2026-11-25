@@ -18,6 +18,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import MagicMock, mock_open, patch
 
+from closed_input import closed_after
+
 from script.execute.execute import Execute
 from script.todo import database_manager, todo_i18n, ui
 from script.todo.todo import (
@@ -2285,6 +2287,13 @@ class TestOptionsDeLAnonymiseur(unittest.TestCase):
             with self.subTest(reponse=reponse):
                 self.assertIsNone(self._repondre(reponse))
 
+    def test_ctrl_d_aux_modeles_ou_au_fichier_de_mots_renonce(self):
+        """Ctrl+D à la liste des modèles ou au fichier de MOTS : None,
+        comme un renoncement au mode."""
+        for reponses in ([EOFError()], ["", "n", "n", EOFError()]):
+            with self.subTest(reponses=reponses):
+                self.assertIsNone(self._repondre("1", *reponses))
+
     def test_un_fichier_de_mots_introuvable_est_REFUSE(self):
         """Le lancer produirait une trace au lieu d'un message."""
         self.assertIsNone(
@@ -2413,6 +2422,150 @@ class TestLesQuestionsDuMonitoring(unittest.TestCase):
         secret.assert_not_called()
         connecte.assert_not_called()
         self.assertIn(f"{todo_i18n.t('Invalid choice: ')}x", sortie.getvalue())
+
+    def test_ctrl_d_at_a_typed_value_connects_to_nothing(self):
+        """Ctrl+D à l'adresse, à la base, à l'identifiant ou au secret :
+        None, aucune connexion, et rien n'est lu après lui."""
+        from script.analyse import monitoring
+
+        tapes = ["https://forged.invalid", "forged", "forged"]
+        for rang in range(4):
+            with self.subTest(rang=rang):
+                suite = tapes[:rang] + [EOFError() if rang < 3 else "1"]
+                lues = self.repondre(*suite)
+                with (
+                    patch("getpass.getpass", side_effect=EOFError) as secret,
+                    patch.object(monitoring, "live_connect") as connecte,
+                ):
+                    self.assertIsNone(self.todo._monitoring_live())
+                self.assertEqual(lues.call_count, len(suite))
+                self.assertEqual(secret.call_count, int(rang == 3))
+                connecte.assert_not_called()
+
+
+class TestLesValeursDuDeploiementSsh(unittest.TestCase):
+    """Deploy › SSH : les cinq paramètres de connexion, la cible make et le
+    domaine de nginx, par le port. Ctrl+D à l'une d'elles renonce sans rien
+    lancer. Une réponse vide prend le défaut que la question annonce, la clé
+    vide vaut aucune clé, l'hôte vide renonce ; la cible, le domaine et le
+    courriel, qui n'annoncent rien, se redemandent. Rien ne part :
+    `execute` est un double qui note, et `click.prompt` n'est plus lu."""
+
+    HOTE = "forged-value-host"
+    # L'utilisateur, le port, la clé et le chemin distant, laissés vides.
+    VIDES = ["", "", "", ""]
+
+    def setUp(self):
+        self.todo = TODO.__new__(TODO)
+        self.todo.execute = MagicMock()
+        self.sortie = self.enterContext(redirect_stdout(io.StringIO()))
+        self.enterContext(patch("click.prompt", side_effect=AssertionError))
+
+    def jouer(self, action, reponses):
+        """Ce que rend `action()` quand le port répond `reponses`, toutes
+        lues ; `self.port` garde ses événements."""
+        self.port = port.ScriptedPort(reponses)
+        with ui.bind(self.port):
+            rendu = action()
+        self.assertEqual(self.port.answers, [])
+        return rendu
+
+    def lances(self):
+        appels = self.todo.execute.exec_command_live.call_args_list
+        return [appel.args[0] for appel in appels]
+
+    def test_empty_values_take_the_announced_defaults(self):
+        self.assertEqual(
+            self.jouer(self.todo._get_ssh_params, [self.HOTE, *self.VIDES]),
+            {
+                "SSH_HOST": self.HOTE,
+                "SSH_USER": "erplibre",
+                "SSH_PORT": "22",
+                "SSH_KEY": "",
+                "SSH_PATH": "~/erplibre_deploy_2",
+            },
+        )
+        kinds = [e["kind"] for e in self.port.events]
+        self.assertEqual(kinds, ["text"] * 5)
+
+    def test_typed_values_are_kept(self):
+        tapes = ["deploy", "2222", "~/.ssh/forged", "/srv/forged"]
+        rendu = self.jouer(self.todo._get_ssh_params, [self.HOTE, *tapes])
+        self.assertEqual(list(rendu.values()), [self.HOTE, *tapes])
+
+    def test_an_empty_host_gives_up(self):
+        self.assertIsNone(self.jouer(self.todo._get_ssh_params, [""]))
+        self.assertEqual(len(self.port.events), 1)
+        self.assertIn(
+            todo_i18n.t("SSH host is required!"), self.sortie.getvalue()
+        )
+
+    def test_ctrl_d_at_each_value_gives_up(self):
+        for rang in range(5):
+            with self.subTest(rang=rang):
+                reponses = [self.HOTE, *self.VIDES][:rang] + [EOFError()]
+                rendu = self.jouer(self.todo._get_ssh_params, reponses)
+                self.assertIsNone(rendu)
+                self.assertEqual(len(self.port.events), rang + 1)
+
+    def test_ctrl_d_at_a_value_runs_no_ssh_command(self):
+        for action in (
+            self.todo._deploy_ssh_check,
+            self.todo._deploy_ssh_push,
+        ):
+            for rang in (0, 4):
+                with self.subTest(action=action.__name__, rang=rang):
+                    reponses = [self.HOTE, *self.VIDES][:rang] + [EOFError()]
+                    self.assertIsNone(self.jouer(action, reponses))
+        self.assertEqual(self.lances(), [])
+
+    def test_the_check_runs_once_answered(self):
+        """Épingle : les défauts dans la commande, la clé vide absente."""
+        self.jouer(self.todo._deploy_ssh_check, [self.HOTE, *self.VIDES])
+        self.assertEqual(
+            self.lances(),
+            [
+                f'make ssh_check SSH_HOST="{self.HOTE}" SSH_USER="erplibre"'
+                ' SSH_PORT="22" SSH_PATH="~/erplibre_deploy_2"'
+            ],
+        )
+
+    def test_ctrl_d_at_the_make_target_runs_nothing(self):
+        reponses = [self.HOTE, *self.VIDES, EOFError()]
+        self.assertIsNone(self.jouer(self.todo._deploy_ssh_make, reponses))
+        self.assertEqual(self.lances(), [])
+
+    def test_an_empty_make_target_is_asked_again(self):
+        reponses = [self.HOTE, *self.VIDES, "", "status"]
+        self.jouer(self.todo._deploy_ssh_make, reponses)
+        [commande] = self.lances()
+        self.assertTrue(commande.endswith(' SSH_TARGET="status"'), commande)
+        with closed_after(7):
+            reponses = [self.HOTE, *self.VIDES, ""]
+            self.assertIsNone(self.jouer(self.todo._deploy_ssh_make, reponses))
+        self.assertEqual(len(self.lances()), 1)
+
+    def test_ctrl_d_at_the_nginx_domain_or_email_runs_nothing(self):
+        for tapes in ([EOFError()], ["forged.invalid", EOFError()]):
+            with self.subTest(tapes=tapes):
+                reponses = [self.HOTE, *self.VIDES, *tapes]
+                action = self.todo._deploy_ssh_install_nginx
+                self.assertIsNone(self.jouer(action, reponses))
+        self.assertEqual(self.lances(), [])
+
+    def test_an_empty_domain_or_email_is_asked_again(self):
+        tapes = ["", "forged.invalid", "", "ssl@forged.invalid"]
+        reponses = [self.HOTE, *self.VIDES, *tapes]
+        self.jouer(self.todo._deploy_ssh_install_nginx, reponses)
+        [commande] = self.lances()
+        self.assertIn('SSH_DOMAIN="forged.invalid"', commande)
+        self.assertIn('SSH_ADMIN_EMAIL="ssl@forged.invalid"', commande)
+        for reste in ([""], ["forged.invalid", ""]):
+            with self.subTest(reste=reste), closed_after(6 + len(reste)):
+                action = self.todo._deploy_ssh_install_nginx
+                reponses = [self.HOTE, *self.VIDES, *reste]
+                self.assertIsNone(self.jouer(action, reponses))
+        self.assertEqual(len(self.lances()), 1)
 
 
 class TestAttributsDeTODO(unittest.TestCase):

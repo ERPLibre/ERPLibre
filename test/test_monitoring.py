@@ -396,6 +396,24 @@ class TestTheSourceQuestion(unittest.TestCase):
                 self.assertEqual(kinds, ["choose", "text"])
         self.todo._monitoring_restore.assert_not_called()
 
+    def test_ctrl_d_at_the_database_name_restores_nothing(self):
+        """Une sauvegarde locale choisie, puis Ctrl+D au nom de la base du
+        vrai `_monitoring_restore` : rien n'est restauré, aucune question
+        ne suit."""
+        from unittest import mock
+
+        del self.todo._monitoring_restore
+        self.todo.db_manager.select_backup_path.return_value = "/forged.zip"
+        self.todo._monitoring_image_name = lambda _chemin: "forged_db"
+        self.todo.execute = mock.MagicMock()
+        for live in (True, False):
+            with self.subTest(live=live):
+                rendu, events = self.repondre(["2", EOFError()], live=live)
+                self.assertIsNone(rendu)
+                kinds = [e.get("kind") for e in events]
+                self.assertEqual(kinds, ["choose", "text"])
+        self.todo.execute.exec_command_live.assert_not_called()
+
     def test_monitoring_goes_back_before_any_analysis(self):
         """[0], une réponse vide ou Ctrl+D à la provenance : ni
         description, ni écran des analyses. La réponse est lue : un retour
