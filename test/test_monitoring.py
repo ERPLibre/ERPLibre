@@ -376,6 +376,26 @@ class TestTheSourceQuestion(unittest.TestCase):
         self.todo._monitoring_restore.assert_not_called()
         self.todo._monitoring_live.assert_not_called()
 
+    def test_ctrl_d_at_the_backup_path_restores_nothing(self):
+        """Une sauvegarde locale, puis Ctrl+D au chemin tapé du vrai
+        `select_backup_path`, sans le parcours : rien n'est restauré."""
+        from unittest import mock
+
+        from script.todo import database_manager
+
+        gestion = database_manager.DatabaseManager(mock.MagicMock(), None)
+        self.todo.db_manager.select_backup_path = gestion.select_backup_path
+        for live in (True, False):
+            with (
+                self.subTest(live=live),
+                mock.patch.object(database_manager, "todo_file_browser", None),
+            ):
+                rendu, events = self.repondre(["2", EOFError()], live=live)
+                self.assertIsNone(rendu)
+                kinds = [e.get("kind") for e in events]
+                self.assertEqual(kinds, ["choose", "text"])
+        self.todo._monitoring_restore.assert_not_called()
+
     def test_monitoring_goes_back_before_any_analysis(self):
         """[0], une réponse vide ou Ctrl+D à la provenance : ni
         description, ni écran des analyses. La réponse est lue : un retour

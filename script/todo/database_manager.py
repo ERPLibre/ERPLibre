@@ -3,7 +3,6 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 
 import datetime
-import getpass
 import logging
 import os
 import zipfile
@@ -347,15 +346,18 @@ class DatabaseManager:
         aucun serveur de courriel, et garde ses clés de paiement vivantes.
         Le défaut à « oui » est le seul qui protège celui qui appuie sur
         Entrée ; Ctrl+D (`back`) ne copie rien, là où un non copierait
-        sans neutraliser.
+        sans neutraliser. Ctrl+D au nom de la copie ne copie rien non plus.
         """
         source = self.select_database()
         if not source:
             return
         defaut = f"{source}_neutralize"
-        cible = input(
-            f"\U0001f4ac {t('Name of the copy (default=')}{defaut}) : "
-        ).strip()
+        try:
+            cible = ui.ask(
+                f"\U0001f4ac {t('Name of the copy (default=')}{defaut}) : "
+            ).strip()
+        except EOFError:
+            return
         cible = cible or defaut
 
         neutraliser = ui.confirm(
@@ -409,13 +411,16 @@ class DatabaseManager:
     ) -> None:
         """Sauvegarde en .zip la base que choisit `select_database`, et
         rien quand il ne rend pas de nom (False, dans chacun des cas que
-        décrit son contrat)."""
+        décrit son contrat) ou sur Ctrl+D au nom de la sauvegarde."""
         database_name = self.select_database()
         if not database_name:
             return
-        backup_name = input(
-            "\U0001f4ac Backup name (default = name+date.zip) : "
-        )
+        try:
+            backup_name = ui.ask(
+                f"\U0001f4ac {t('Backup name (default = name+date.zip): ')}"
+            ).strip()
+        except EOFError:
+            return
         if not backup_name:
             backup_name = (
                 database_name
@@ -455,7 +460,8 @@ class DatabaseManager:
         Les deux, parce que ni l'un ni l'autre ne suffit : le parcours part
         d'`image_db/` et n'aide pas si la sauvegarde vient d'ailleurs ; le
         chemin tapé oblige à le connaître. Le parcours d'abord, et une saisie
-        directe si l'on en sort sans rien choisir.
+        directe si l'on en sort sans rien choisir. None quand on renonce :
+        une saisie vide, Ctrl+D ou un fichier absent.
         """
         directory = start or os.path.join(os.getcwd(), "image_db")
         if todo_file_browser is not None and os.path.isdir(directory):
@@ -467,9 +473,12 @@ class DatabaseManager:
             if self._dir_path and os.path.isfile(self._dir_path):
                 print(self._dir_path)
                 return self._dir_path
-        answer = input(
-            t("Path to the backup .zip (empty to cancel): ")
-        ).strip()
+        try:
+            answer = ui.ask(
+                t("Path to the backup .zip (empty to cancel): ")
+            ).strip()
+        except EOFError:
+            return None
         if not answer:
             return None
         path = os.path.expanduser(answer)
@@ -484,7 +493,8 @@ class DatabaseManager:
         """Télécharger la sauvegarde d'une base distante. Rend (code de
         download_remote.sh, chemin de l'archive, nom de la base), ou
         (1, "", "") sans rien télécharger sur [0] ou une réponse vide au
-        choix de la base, comme sur un nom tapé vide.
+        choix de la base, comme sur un nom tapé vide ou Ctrl+D à l'une des
+        valeurs tapées.
 
         La base se choisit par son numéro ou son nom dans ce que liste
         `list_remote.py`, ou se tape quand la liste n'est pas demandée, est
@@ -492,44 +502,54 @@ class DatabaseManager:
         (`exec_command_live`) : en échec, son code non nul l'écarte, et
         aucune ligne n'est prise pour un nom.
         """
-        database_domain = input("Domain Odoo (ex. https://mondomain.com) : ")
-        output_lines = []
-        if show_remote_list:
-            status, output_lines = self._execute.exec_command_live(
-                f"python3 ./script/database/list_remote.py --raw"
-                f" --odoo-url {database_domain}",
-                return_status_and_output=True,
-                single_source_erplibre=True,
-                source_erplibre=False,
-            )
-            if status:
-                print(f"❌ {t('Cannot read the list of remote databases.')}")
-                output_lines = []
-        if len(output_lines) > 1:
-            # Une base de la liste, par son numéro ou son nom ; [0] ou une
-            # réponse vide annule.
-            database_name = ui.choose(
-                t("Which database?"), [name.strip() for name in output_lines]
-            )
-        elif len(output_lines) == 1:
-            database_name = output_lines[0].strip()
-        else:
-            database_name = ui.ask(
-                t("Database name (empty to cancel): ")
+        try:
+            database_domain = ui.ask(
+                t("Odoo domain (ex. https://example.com): ")
             ).strip()
+            output_lines = []
+            if show_remote_list:
+                status, output_lines = self._execute.exec_command_live(
+                    f"python3 ./script/database/list_remote.py --raw"
+                    f" --odoo-url {database_domain}",
+                    return_status_and_output=True,
+                    single_source_erplibre=True,
+                    source_erplibre=False,
+                )
+                if status:
+                    print(
+                        f"❌ {t('Cannot read the list of remote databases.')}"
+                    )
+                    output_lines = []
+            if len(output_lines) > 1:
+                # Une base de la liste, par son numéro ou son nom ; [0] ou
+                # une réponse vide annule.
+                database_name = ui.choose(
+                    t("Which database?"),
+                    [name.strip() for name in output_lines],
+                )
+            elif len(output_lines) == 1:
+                database_name = output_lines[0].strip()
+            else:
+                database_name = ui.ask(
+                    t("Database name (empty to cancel): ")
+                ).strip()
+            if database_name:
+                timestamp = datetime.datetime.now().strftime(
+                    "%Y-%m-%d_%Hh%Mm%Ss"
+                )
+                default_output_path = (
+                    f"./image_db/{database_name}_{timestamp}.zip"
+                )
+                output_path = ui.ask(
+                    t("Output path (default: %s): ") % default_output_path
+                ).strip()
+                output_path = output_path or default_output_path
+                master_password = ui.secret(t("Master password: "))
+        except EOFError:
+            database_name = ""
         if not database_name:
             print(t("Download cancelled."))
             return 1, "", ""
-
-        timestamp = datetime.datetime.now().strftime("%Y-%m-%d_%Hh%Mm%Ss")
-        default_output_path = f"./image_db/{database_name}_{timestamp}.zip"
-        output_path = input(
-            f"Output path (default: {default_output_path}) : "
-        ).strip()
-        if not output_path:
-            output_path = default_output_path
-
-        master_password = getpass.getpass(prompt="Master password : ")
 
         cmd = "script/database/download_remote.sh --quiet"
         my_env = os.environ.copy()

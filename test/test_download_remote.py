@@ -179,9 +179,7 @@ class TestDownloadDatabaseBackupCli(unittest.TestCase):
         reponses = iter(["https://odoo.essai.invalid", "essai_base", chemin])
         with (
             mock.patch("builtins.input", lambda *_: next(reponses)),
-            mock.patch.object(
-                database_manager.getpass, "getpass", lambda **_: "x"
-            ),
+            mock.patch("getpass.getpass", lambda *_a, **_k: "x"),
             mock.patch("sys.stderr", new_callable=io.StringIO),
         ):
             return self.gestion.download_database_backup_cli(

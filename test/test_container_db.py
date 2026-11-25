@@ -29,7 +29,12 @@ from unittest import mock
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))
 
-from script.todo import container_db, container_menu, todo_i18n  # noqa: E402
+from script.todo import (  # noqa: E402
+    container_db,
+    container_menu,
+    database_manager,
+    todo_i18n,
+)
 from script.todo.todo import TODO  # noqa: E402
 
 MOT_DE_PASSE = "motdepasse-essai-7f3a"
@@ -632,6 +637,25 @@ class TestMenuRestauration(BancMenu):
     def test_une_base_deplacee_garde_son_uuid(self):
         lances, _ = self.lancer(["n", "n", "", "o"])
         self.assertEqual(lances[1], ("RESTAURER", ["essai_base", "--move"]))
+
+    def test_ctrl_d_au_chemin_de_la_sauvegarde_ne_restaure_rien(self):
+        """Le vrai `select_backup_path`, sans le parcours : Ctrl+D au
+        chemin tapé ne sonde, ne demande ni ne lance rien."""
+        with (
+            mock.patch.object(database_manager, "todo_file_browser", None),
+            mock.patch.object(
+                FauxGestionnaire,
+                "select_backup_path",
+                database_manager.DatabaseManager.select_backup_path,
+            ),
+        ):
+            lances, sortie = self.lancer([EOFError()], prompts=())
+        self.assertEqual(lances, [])
+        self.assertEqual(
+            self.questions,
+            [container_menu.t("Path to the backup .zip (empty to cancel): ")],
+        )
+        self.assertIn(container_menu.t("Nothing to do."), sortie)
 
     def test_un_refus_final_ne_copie_rien(self):
         lances, _ = self.lancer(["n", "", "", "n"])

@@ -1245,6 +1245,22 @@ TRANSLATIONS = {
         "fr": "Téléchargement annulé.",
         "en": "Download cancelled.",
     },
+    "Odoo domain (ex. https://example.com): ": {
+        "fr": "Domaine Odoo (ex. https://example.com) : ",
+        "en": "Odoo domain (ex. https://example.com): ",
+    },
+    "Output path (default: %s): ": {
+        "fr": "Chemin de sortie (défaut : %s) : ",
+        "en": "Output path (default: %s): ",
+    },
+    "Master password: ": {
+        "fr": "Mot de passe maître : ",
+        "en": "Master password: ",
+    },
+    "Backup name (default = name+date.zip): ": {
+        "fr": "Nom de la sauvegarde (défaut = nom+date.zip) : ",
+        "en": "Backup name (default = name+date.zip): ",
+    },
     "Manage execution processes!": {
         "fr": "Manipuler les processus d'exécution!",
         "en": "Manage execution processes!",

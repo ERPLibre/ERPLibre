@@ -19,7 +19,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, mock_open, patch
 
 from script.execute.execute import Execute
-from script.todo import todo_i18n, ui
+from script.todo import database_manager, todo_i18n, ui
 from script.todo.todo import (
     ANDROID_DIR,
     CONFIG_FILE,
@@ -1245,6 +1245,22 @@ class TestTheDatabaseListGoesBack(unittest.TestCase):
             self.todo.db_manager.create_backup_from_database
         )
 
+    def test_ctrl_d_at_the_name_runs_nothing_after_the_list(self):
+        """Ctrl+D au nom de la copie ou de la sauvegarde, une base
+        choisie : ni copie, ni neutralisation demandée, ni sauvegarde."""
+        for call in (
+            self.todo.db_manager.duplicate_database,
+            self.todo.db_manager.create_backup_from_database,
+        ):
+            with self.subTest(call=call.__name__):
+                self.commands.clear()
+                with patch(
+                    "builtins.input", side_effect=["1", EOFError()]
+                ) as asked:
+                    call()
+                self.assertEqual(self.commands, ["./odoo_bin.sh db list"])
+                self.assertEqual(asked.call_count, 2)
+
     def test_generating_the_configuration_writes_nothing(self):
         self.assert_nothing_after_the_list(
             self.todo.generate_config_from_database
@@ -1915,15 +1931,40 @@ class TestCreateBackupFromDatabase(unittest.TestCase):
         todo.db_manager._execute.exec_command_live.assert_not_called()
 
 
-class TestDownloadDatabaseBackup(unittest.TestCase):
-    """Database › Download database : les réponses sont tapées par des
-    doubles, les commandes et l'archive aussi ; rien ne part."""
+class TestSelectBackupPath(unittest.TestCase):
+    """Le chemin tapé d'une sauvegarde, sans le parcours : le chemin d'un
+    fichier présent ; None pour une réponse vide ou Ctrl+D."""
 
-    def download(self, answers, listed, status=0, typed=()):
+    def select(self, answer):
+        scripted = port.ScriptedPort([answer])
+        with (
+            patch.object(database_manager, "todo_file_browser", None),
+            ui.bind(scripted),
+            redirect_stdout(io.StringIO()),
+        ):
+            chosen = TODO().db_manager.select_backup_path()
+        self.assertEqual(scripted.answers, [])
+        return chosen
+
+    def test_a_typed_path_or_nothing(self):
+        with tempfile.NamedTemporaryFile(suffix=".zip") as backup:
+            self.assertEqual(self.select(backup.name), backup.name)
+        for answer in ("", EOFError()):
+            with self.subTest(answer=answer):
+                self.assertIsNone(self.select(answer))
+
+
+class TestDownloadDatabaseBackup(unittest.TestCase):
+    """Database › Download database : les réponses viennent d'un port
+    scripté, les commandes et l'archive sont des doubles ; rien ne part."""
+
+    def download(self, answers, listed, status=0):
         """(ce que rend le dialogue, les chemins que lit `zipfile.ZipFile`)
-        quand `input` reçoit `answers`, le nom demandé à la main `typed`, et
-        que la liste des bases distantes rend `status` et les lignes
-        `listed`. Garde les commandes lancées et la sortie imprimée."""
+        quand le port répond `answers` dans l'ordre — domaine, base quand
+        elle se choisit ou se tape, chemin de sortie, mot de passe maître —
+        et que la liste des bases distantes rend `status` et les lignes
+        `listed`. Garde les commandes lancées et la sortie imprimée ; chaque
+        réponse est lue."""
         todo = TODO()
         execute = todo.db_manager._execute = MagicMock()
         execute.exec_command_live.side_effect = [
@@ -1931,15 +1972,14 @@ class TestDownloadDatabaseBackup(unittest.TestCase):
             (0, "forged"),
         ]
         out = io.StringIO()
-        self.scripted = port.ScriptedPort(typed)
+        self.scripted = port.ScriptedPort(answers)
         with (
             ui.bind(self.scripted),
-            patch("builtins.input", side_effect=answers),
-            patch("getpass.getpass", return_value="forged"),
             patch("zipfile.ZipFile") as archive,
             redirect_stdout(out),
         ):
             done = todo.db_manager.download_database_backup_cli()
+        self.assertEqual(self.scripted.answers, [])
         self.commands = [
             c.args[0] for c in execute.exec_command_live.call_args_list
         ]
@@ -1947,9 +1987,32 @@ class TestDownloadDatabaseBackup(unittest.TestCase):
         return done, [c.args[0] for c in archive.call_args_list]
 
     def test_it_checks_the_archive_at_the_path_typed(self):
-        done, read = self.download(["forged", "forged.zip"], ["forged_one"])
+        done, read = self.download(
+            ["forged", "forged.zip", "forged"], ["forged_one"]
+        )
         self.assertEqual(done, (0, "forged.zip", "forged_one"))
         self.assertEqual(read, ["forged.zip"])
+        kinds = [e["kind"] for e in self.scripted.events if e["t"] == "ask"]
+        self.assertEqual(kinds, ["text", "text", "secret"])
+
+    def test_ctrl_d_at_any_value_downloads_nothing(self):
+        """Ctrl+D au domaine, au nom tapé, au chemin de sortie ou au mot
+        de passe maître : (1, "", ""), « Download cancelled. », ni
+        download_remote.sh ni archive lue ; seule la liste a pu partir."""
+        for answers, listed, status in (
+            ([EOFError()], ["forged_one"], 0),
+            (["https://forged.invalid", EOFError()], ["forged refusal"], 1),
+            (["forged", EOFError()], ["forged_one"], 0),
+            (["forged", "", EOFError()], ["forged_one"], 0),
+        ):
+            with self.subTest(answers=answers):
+                done, read = self.download(answers, listed, status)
+                self.assertEqual((done, read), ((1, "", ""), []))
+                ran = len(answers) > 1
+                self.assertEqual(len(self.commands), int(ran))
+                for command in self.commands:
+                    self.assertIn("list_remote.py", command)
+                self.assertIn(todo_i18n.t("Download cancelled."), self.printed)
 
     def test_a_shown_number_or_name_picks_its_database(self):
         # « 2 » est le numéro affiché de forged_two, et son nom le choisit
@@ -1969,7 +2032,8 @@ class TestDownloadDatabaseBackup(unittest.TestCase):
             ([""], "", []),
         ):
             with self.subTest(typed=typed):
-                done, read = self.download(["forged", ""], listed, typed=typed)
+                after = ["", "forged"] if name else []
+                done, read = self.download(["forged", *typed, *after], listed)
                 if name:
                     path = done[1]
                     self.assertTrue(path.startswith(f"./image_db/{name}_"))
@@ -1992,10 +2056,9 @@ class TestDownloadDatabaseBackup(unittest.TestCase):
         # list_remote.py rend 1, et son erreur arrive dans la sortie
         # fusionnée : elle n'est pas un nom de base.
         done, _ = self.download(
-            ["https://forged.invalid", ""],
+            ["https://forged.invalid", "forged_typed", "", "forged"],
             ["Connection Error: forged refusal"],
             status=1,
-            typed=["forged_typed"],
         )
         self.assertEqual((done[0], done[2]), (0, "forged_typed"))
         self.assertNotIn("Connection Error", done[1])
@@ -2012,7 +2075,7 @@ class TestDownloadDatabaseBackup(unittest.TestCase):
             ([], 0),
         ):
             done, read = self.download(
-                ["https://forged.invalid", "", ""], listed, status, [""]
+                ["https://forged.invalid", ""], listed, status
             )
             self.assertEqual(done, (1, "", ""), listed)
             self.assertEqual(read, [], listed)
@@ -2035,16 +2098,16 @@ class TestADownloadCancelledStopsItsCaller(unittest.TestCase):
             (1, ["Connection Error: forged refusal"]),
             (0, "forged"),
         ]
-        self.enterContext(ui.bind(port.ScriptedPort([""])))
-        self.enterContext(
-            patch(
-                "builtins.input",
-                side_effect=["https://forged.invalid", "", ""],
-            )
-        )
-        self.enterContext(patch("getpass.getpass", return_value="forged"))
         self.enterContext(patch("zipfile.ZipFile"))
         self.enterContext(redirect_stdout(io.StringIO()))
+
+    def answering(self, *before):
+        """Le port lié, qui répond `before`, puis le domaine et le nom
+        tapé vide du dialogue."""
+        self.scripted = port.ScriptedPort(
+            [*before, "https://forged.invalid", ""]
+        )
+        return ui.bind(self.scripted)
 
     def assert_only_the_list_ran(self):
         commands = [
@@ -2052,11 +2115,12 @@ class TestADownloadCancelledStopsItsCaller(unittest.TestCase):
         ]
         self.assertEqual(len(commands), 1, commands)
         self.assertIn("list_remote.py", commands[0])
+        self.assertEqual(self.scripted.answers, [])
 
     def test_monitoring_restores_nothing(self):
         # La provenance, une sauvegarde distante, puis le dialogue.
         with (
-            ui.bind(port.ScriptedPort(["3", ""])),
+            self.answering("3"),
             patch.object(self.todo, "_monitoring_restore") as restore,
         ):
             self.assertIsNone(self.todo._database_source(live=True))
@@ -2065,7 +2129,7 @@ class TestADownloadCancelledStopsItsCaller(unittest.TestCase):
 
     def test_anonymise_restores_nothing(self):
         with (
-            ui.bind(port.ScriptedPort(["3", ""])),
+            self.answering("3"),
             patch.object(self.todo, "_monitoring_restore") as restore,
         ):
             self.assertIsNone(self.todo._database_source())
@@ -2085,6 +2149,7 @@ class TestADownloadCancelledStopsItsCaller(unittest.TestCase):
             )
         )
         with (
+            self.answering(),
             patch.object(upgrade, "prompt_auto_execute"),
             patch.object(upgrade, "ask_ui", return_value="cli"),
             patch.object(upgrade, "ask", return_value="remote"),

@@ -480,6 +480,27 @@ class TestLAnalyse(unittest.TestCase):
                 self.assertIn(f"[0] {t('Back')}", sortie)
         self.assertEqual(self.demandes, [])
 
+    def test_ctrl_d_at_the_backup_path_analyses_nothing(self):
+        """Une sauvegarde, puis Ctrl+D au chemin tapé du vrai
+        `select_backup_path`, sans le parcours : ni base ni sauvegarde
+        analysée."""
+        from script.analyse import analyse_custom_field
+        from script.todo import database_manager
+
+        self.todo.db_manager = database_manager.DatabaseManager(None, None)
+        with (
+            patch.object(database_manager, "todo_file_browser", None),
+            patch.object(analyse_custom_field, "collect") as base,
+            patch.object(analyse_custom_field, "collect_from_backup") as zip_,
+        ):
+            rendu, _, reste = joue_tout(
+                self.todo.execute_analyse_custom_field, "2", EOFError()
+            )
+        self.assertIsNone(rendu)
+        self.assertEqual(reste, [])
+        base.assert_not_called()
+        zip_.assert_not_called()
+
     def suite(self, *reponses, rend=None):
         """Les rangs que reçoit le `handler` d'« aller plus loin », qui
         rend `rend`, et ce qui s'imprime."""
