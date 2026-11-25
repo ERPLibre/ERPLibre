@@ -1087,6 +1087,17 @@ CONFIRM_DEFAULTS = {
     ): [False],
     (
         "script/todo/todo_upgrade.py",
+        "TodoUpgrade._step1_neutralize_gate",
+        "Neutralize the database?",
+    ): [True],
+    (
+        "script/todo/todo_upgrade.py",
+        "TodoUpgrade._step1_update_before",
+        "Update all addons before neutralizing (already neutralized by Odoo"
+        " if supported)?",
+    ): [False],
+    (
+        "script/todo/todo_upgrade.py",
         "TodoUpgrade._upgrade_step0",
         "Missing or duplicate module detected at init, do you want to"
         " continue?",

@@ -14,10 +14,15 @@ démarrée » alors qu'elle venait de tourner, et la reprise suivante relançait
 `update_addons_all` sur une base déjà à jour.
 """
 
+import os
+import sys
 import unittest
 
 from script.todo import todo_i18n
 from script.todo.todo_upgrade import MIGRATION_STEP, TodoUpgrade
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from closed_input import closed_after  # noqa: E402
 
 
 class StatusCase(unittest.TestCase):
@@ -476,18 +481,20 @@ class TestStep1KeepsTheNeutralizedName(StatusCase):
     def step1(self, progression, answer="", default="forged_pause_db"):
         """(nom de travail, commandes lancées, progression) après le nom,
         la porte, la restauration et la neutralisation de l'étape 1, la
-        porte recevant `answer`, le nom proposé valant `default` et
-        accepté d'une réponse vide."""
+        porte recevant `answer` du port scripté, le nom proposé valant
+        `default` et accepté d'une réponse vide."""
         import contextlib
         import io
         import types
+
+        from script.todo import ui
+        from script.todo.ui.port import ScriptedPort
 
         upgrade = TodoUpgrade.__new__(TodoUpgrade)
         upgrade.dct_progression = dict(progression)
         upgrade.file_path = "forged_pause_db.zip"
         upgrade.write_config = lambda: None
         upgrade.ask = lambda prompt: ""
-        upgrade.ask_gate = lambda prompt, default="": answer
         upgrade.copy_to_image_db = lambda path: True
         commands = []
 
@@ -499,11 +506,15 @@ class TestStep1KeepsTheNeutralizedName(StatusCase):
         run = types.SimpleNamespace(
             default_database_name=default, start_version=16
         )
-        with contextlib.redirect_stdout(io.StringIO()):
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            ui.bind(ScriptedPort([answer])) as port,
+        ):
             upgrade._step1_database_name(run)
             upgrade._step1_neutralize_gate(run)
             upgrade._step1_restore(run)
             upgrade._step1_neutralize(run)
+        self.assertEqual(port.answers, [])
         return run.database_name, commands, upgrade.dct_progression
 
     def test_a_relaunch_after_the_restore_neutralizes_the_same_base(self):
@@ -556,12 +567,254 @@ class TestStep1KeepsTheNeutralizedName(StatusCase):
 
     def test_skipping_the_neutralization_keeps_the_name(self):
         name, commands, progression = self.step1(
-            {"config_database_name": "forged_pause_db"}, answer="1"
+            {"config_database_name": "forged_pause_db"}, answer="n"
         )
         self.assertEqual(name, "forged_pause_db")
         self.assertNotIn("config_database_suffixed", progression)
         self.assertEqual(len(commands), 1, commands)
         self.assertTrue(progression["state_1_neutralize_database"])
+
+
+class Step1Case(StatusCase):
+    """Les questions du début de l'étape 1, jouées sur le port scripté,
+    dont chaque réponse doit être lue. Rien n'est lancé : chaque commande
+    de `todo_upgrade_execute` est notée dans `self.commands` et réussit ;
+    chaque `write_config`, la progression qu'il écrit, dans
+    `self.writes`."""
+
+    def setUp(self):
+        super().setUp()
+        from script.todo import auto_ask
+
+        self.addCleanup(auto_ask.export, False)
+        self.commands, self.writes = [], []
+
+    def upgrade(self, progression, auto=False):
+        upgrade = TodoUpgrade.__new__(TodoUpgrade)
+        upgrade.dct_progression = dict(progression)
+        upgrade.lst_command_executed = []
+        upgrade.write_config = lambda: self.writes.append(
+            dict(upgrade.dct_progression)
+        )
+
+        def execute(command, **kwargs):
+            self.commands.append(command)
+            return 0, command
+
+        upgrade.todo_upgrade_execute = execute
+        if auto:
+            upgrade.auto_execute = True
+        return upgrade
+
+    def play(self, step, answers, progression, auto=False, **doubles):
+        """(issue, run) de la méthode `step` jouée sur `answers` ; l'issue
+        vaut le nom de l'exception levée, None sinon. `doubles` remplacent
+        des méthodes de la migration. Les questions du port dans
+        `self.asked`, ses `notice` dans `self.notices`."""
+        import contextlib
+        import io
+        import types
+        from unittest import mock
+
+        from script.todo import ui
+        from script.todo.todo_upgrade import MigrationRewind, MigrationStop
+        from script.todo.ui.port import ScriptedPort
+
+        upgrade = self.upgrade(progression, auto)
+        for name, double in doubles.items():
+            setattr(upgrade, name, double)
+        run = types.SimpleNamespace(
+            database_name="forged_pause_db",
+            default_database_name="forged_pause_db",
+        )
+        issue = None
+        with (
+            mock.patch("builtins.input", side_effect=AssertionError),
+            contextlib.redirect_stdout(io.StringIO()),
+            ui.bind(ScriptedPort(list(answers))) as port,
+        ):
+            try:
+                getattr(upgrade, step)(run)
+            except (MigrationStop, MigrationRewind) as error:
+                issue = type(error).__name__
+        self.assertEqual(port.answers, [])
+        self.asked = [e for e in port.events if "kind" in e]
+        self.notices = [e["text"] for e in port.events if "level" in e]
+        return issue, run
+
+
+class TestTheNeutralizationGate(Step1Case):
+    """« Neutraliser la base ? », oui par défaut : oui ajoute
+    « _neutralize » au nom de travail, non le garde, Ctrl+D arrête la
+    migration avant d'écrire quoi que ce soit."""
+
+    FRESH = {"config_database_name": "forged_pause_db"}
+
+    def gate(self, answers, auto=False, **doubles):
+        return self.play(
+            "_step1_neutralize_gate", answers, self.FRESH, auto, **doubles
+        )
+
+    def test_enter_and_yes_neutralize(self):
+        for answer in ("", "y", " Y ", "o"):
+            with self.subTest(answer=answer):
+                self.writes.clear()
+                issue, run = self.gate([answer])
+                self.assertIsNone(issue)
+                self.assertTrue(run.do_neutralize)
+                self.assertEqual(
+                    run.database_name, "forged_pause_db_neutralize"
+                )
+                self.assertEqual(
+                    self.writes[-1]["config_database_name"],
+                    "forged_pause_db_neutralize",
+                )
+
+    def test_no_keeps_the_name(self):
+        issue, run = self.gate(["n"])
+        self.assertIsNone(issue)
+        self.assertFalse(run.do_neutralize)
+        self.assertEqual(run.database_name, "forged_pause_db")
+        self.assertEqual(self.writes, [])
+
+    def test_the_old_1_is_a_typo(self):
+        issue, run = self.gate(["1", "n"])
+        self.assertIsNone(issue)
+        self.assertEqual(len(self.asked), 2)
+        self.assertEqual(len(self.notices), 1)
+        self.assertEqual(run.database_name, "forged_pause_db")
+
+    def test_ctrl_d_stops_and_writes_nothing(self):
+        issue, run = self.gate([EOFError()])
+        self.assertEqual(issue, "MigrationStop")
+        self.assertEqual(self.writes, [])
+        self.assertEqual(run.database_name, "forged_pause_db")
+
+    def test_the_question_says_its_default_and_its_letters(self):
+        self.gate([""])
+        (asked,) = self.asked
+        self.assertEqual(asked["kind"], "confirm")
+        self.assertEqual(asked["prompt"], "💬 Neutralize the database?")
+        self.assertEqual(asked["default"], "y")
+        self.assertTrue(asked["back"])
+        self.assertEqual([o["key"] for o in asked["options"]], ["b", "t"])
+        self.assertNotIn("timeout_s", asked)
+
+    def test_t_shows_the_state_then_asks_again(self):
+        shown = []
+        issue, run = self.gate(
+            ["t", "n"], show_migration_status=lambda: shown.append(1)
+        )
+        self.assertIsNone(issue)
+        self.assertEqual(shown, [1])
+        self.assertEqual(self.asked, [self.asked[0]] * 2)
+
+    def test_b_rewinds_or_asks_again(self):
+        issue, _run = self.gate(["b"], rewind_to_chosen_step=lambda: True)
+        self.assertEqual(issue, "MigrationRewind")
+        self.assertEqual(self.writes, [])
+        issue, _run = self.gate(
+            ["b", "n"], rewind_to_chosen_step=lambda: False
+        )
+        self.assertIsNone(issue)
+
+    def test_the_deadline_neutralizes(self):
+        with closed_after(1):
+            issue, run = self.gate([], auto=True)
+        self.assertIsNone(issue)
+        self.assertTrue(run.do_neutralize)
+        (asked,) = self.asked
+        self.assertEqual(asked["timeout_s"], TodoUpgrade.AUTO_DELAY)
+
+    def test_once_neutralized_nothing_is_asked(self):
+        issue, run = self.play(
+            "_step1_neutralize_gate",
+            [],
+            {**self.FRESH, "state_1_neutralize_database": True},
+        )
+        self.assertIsNone(issue)
+        self.assertFalse(run.do_neutralize)
+        self.assertEqual(self.asked, [])
+
+
+class TestTheUpdateBeforeNeutralizing(Step1Case):
+    """« Mettre à jour tous les modules avant la neutralisation (déjà
+    neutralisée par Odoo si pris en charge) ? », non par défaut : seul un
+    oui, « y » ou « o », lance `update_addons_all.sh`."""
+
+    UPDATE = "./script/addons/update_addons_all.sh forged_pause_db"
+
+    def update(self, answers, auto=False):
+        return self.play("_step1_update_before", answers, {}, auto)
+
+    def test_enter_and_no_run_nothing(self):
+        for answer in ("", "n", EOFError()):
+            with self.subTest(answer=answer):
+                issue, run = self.update([answer])
+                self.assertIsNone(issue)
+                self.assertEqual(self.commands, [])
+                self.assertFalse(run.already_update_state_1)
+                self.assertEqual(self.writes, [])
+
+    def test_yes_updates(self):
+        for answer in ("y", "o"):
+            with self.subTest(answer=answer):
+                self.commands.clear()
+                self.writes.clear()
+                issue, run = self.update([answer])
+                self.assertIsNone(issue)
+                self.assertEqual(self.commands, [self.UPDATE])
+                self.assertTrue(run.already_update_state_1)
+                self.assertTrue(self.writes[-1]["state_1_update_all"])
+
+    def test_the_old_1_is_a_typo(self):
+        issue, _run = self.update(["1", "n"])
+        self.assertIsNone(issue)
+        self.assertEqual(self.commands, [])
+        self.assertEqual(len(self.asked), 2)
+        self.assertEqual(len(self.notices), 1)
+
+    def test_the_question_says_its_default(self):
+        self.update([""])
+        (asked,) = self.asked
+        self.assertEqual(asked["kind"], "confirm")
+        self.assertEqual(
+            asked["prompt"],
+            "💬 Update all addons before neutralizing (already neutralized"
+            " by Odoo if supported)?",
+        )
+        self.assertEqual(asked["default"], "n")
+
+
+class TestCtrlDAtTheTypedValues(Step1Case):
+    """Ctrl+D au chemin de la sauvegarde ou au nom de la base arrête la
+    migration (MigrationStop) sans rien écrire dans la progression."""
+
+    def typed(self, step, progression=None):
+        import contextlib
+        import io
+        import types
+        from unittest import mock
+
+        from script.todo.todo_upgrade import MigrationStop
+
+        upgrade = self.upgrade(progression or {})
+        run = types.SimpleNamespace(default_database_name="forged_pause_db")
+        with (
+            mock.patch("builtins.input", side_effect=EOFError),
+            contextlib.redirect_stdout(io.StringIO()),
+            self.assertRaises(MigrationStop),
+        ):
+            getattr(upgrade, step)(run)
+        return upgrade.dct_progression
+
+    def test_at_the_backup_file(self):
+        progression = self.typed("_upgrade_backup_file")
+        self.assertEqual((progression, self.writes), ({}, []))
+
+    def test_at_the_database_name(self):
+        progression = self.typed("_step1_database_name")
+        self.assertEqual((progression, self.writes), ({}, []))
 
 
 if __name__ == "__main__":

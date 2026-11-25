@@ -13073,10 +13073,6 @@ TRANSLATIONS = {
         "fr": "Avec quel nom de base voulez-vous travailler ?",
         "en": "Which database name do you want to work with?",
     },
-    "Ignore the database neutralization": {
-        "fr": "Ignorer la neutralisation de la base",
-        "en": "Ignore the database neutralization",
-    },
     "Working with database": {
         "fr": "Travail sur la base",
         "en": "Working with database",
@@ -13093,21 +13089,12 @@ TRANSLATIONS = {
         "fr": "Restauration de la base",
         "en": "Restore the database",
     },
-    "Update all addons before neutralizing (already": {
-        "fr": "Mettre à jour tous les modules avant la neutralisation (déjà",
-        "en": "Update all addons before neutralizing (already",
-    },
-    "neutralized by Odoo if supported)": {
-        "fr": "neutralisée par Odoo si pris en charge)",
-        "en": "neutralized by Odoo if supported)",
-    },
-    "Do you need to upgrade before neutralizing the": {
-        "fr": "Faut-il mettre à jour avant de neutraliser la",
-        "en": "Do you need to upgrade before neutralizing the",
-    },
-    "database? Press enter to ignore": {
-        "fr": "base ? Entrée pour ignorer",
-        "en": "database? Press enter to ignore",
+    "Update all addons before neutralizing (already neutralized by Odoo"
+    " if supported)?": {
+        "fr": "Mettre à jour tous les modules avant la neutralisation (déjà"
+        " neutralisée par Odoo si pris en charge) ?",
+        "en": "Update all addons before neutralizing (already neutralized by"
+        " Odoo if supported)?",
     },
     "Update the database before neutralizing, by module": {
         "fr": "Mise à jour de la base avant neutralisation, par module",
@@ -16017,10 +16004,6 @@ TRANSLATIONS = {
     "(b = go back to a previous step)": {
         "fr": "(b = revenir à une étape précédente)",
         "en": "(b = go back to a previous step)",
-    },
-    "Neutralize database, press to continue": {
-        "fr": "Neutraliser la base, appuyez pour continuer",
-        "en": "Neutralize database, press to continue",
     },
     "Replay from which step? (empty to cancel)": {
         "fr": "Rejouer à partir de quelle étape ? (vide pour annuler)",

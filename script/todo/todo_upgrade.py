@@ -1674,7 +1674,8 @@ class TodoUpgrade:
         base proposé (`default_database_name`), le manifeste du zip
         (`json_manifest_file_1`) et sa version d'Odoo
         (`odoo_actual_version`). Rend False quand le téléchargement
-        échoue : la migration s'arrête ici ; True sinon."""
+        échoue : la migration s'arrête ici ; True sinon. MigrationStop sur
+        Ctrl+D au chemin, avant d'écrire `migration_file`."""
         default_database_name = "test"
         if "migration_file" in self.dct_progression:
             self.file_path = self.dct_progression["migration_file"]
@@ -1682,11 +1683,14 @@ class TodoUpgrade:
             print("")
             print(t("Select the zip file of your database backup."))
 
-            self.file_path = self.ask(
-                f"💬 {t('Give the path of the file, or empty to use a file')}"
-                f" {t('browser, or type')} 'remote'"
-                f" {t('to download from production')} : "
-            )
+            try:
+                self.file_path = self.ask(
+                    f"💬 {t('Give the path of the file, or empty to use a file')}"
+                    f" {t('browser, or type')} 'remote'"
+                    f" {t('to download from production')} : "
+                )
+            except EOFError:
+                raise MigrationStop() from None
             if not self.file_path.strip():
                 self.file_path = None
             if not self.file_path:
@@ -1941,52 +1945,53 @@ class TodoUpgrade:
         """Le nom de la base de travail : `config_database_name` de
         `dct_progression` quand il y est, sinon tapé, ou
         `run.default_database_name` sur une réponse vide, puis écrit dans
-        `config_database_name`. Pose `run.database_name`."""
+        `config_database_name`. Pose `run.database_name`. MigrationStop
+        sur Ctrl+D, avant d'écrire."""
         database_name = self.dct_progression.get("config_database_name")
         if not database_name:
-            database_name = (
-                self.ask(
+            try:
+                typed = self.ask(
                     f"💬 {t('Which database name do you want to work with?')}"
                     f" {t('Default')} ({run.default_database_name}) : "
-                ).strip()
-                or run.default_database_name
-            )
+                )
+            except EOFError:
+                raise MigrationStop() from None
+            database_name = typed.strip() or run.default_database_name
             self.dct_progression["config_database_name"] = database_name
             self.write_config()
         run.database_name = database_name
 
     def _step1_neutralize_gate(self, run):
-        """La porte de la neutralisation (`ask_gate`), posée tant que
-        `dct_progression` ne porte pas `state_1_neutralize_database` :
-        « 1 » l'ignore ; toute autre réponse la demande, ajoute
-        « _neutralize » à `run.database_name` sauf quand
-        `config_database_suffixed` dit que c'est fait, et écrit les deux.
-        Le suffixe s'écrit avant le drapeau : une relance après un arrêt
-        entre les deux garde le nom suffixé. Un nom qui finit déjà par
-        « _neutralize » au premier passage est suffixé : restaurer sous
-        lui supprimerait la base qui le porte. Pose `run.do_neutralize`,
-        vrai quand la neutralisation est demandée."""
+        """La porte de la neutralisation, posée tant que `dct_progression`
+        ne porte pas `state_1_neutralize_database` : « Neutraliser la
+        base ? », oui par défaut (`self.confirm`, lettres b et t). Oui
+        ajoute « _neutralize » à `run.database_name` sauf quand
+        `config_database_suffixed` dit que c'est fait, et écrit les deux ;
+        non garde le nom. MigrationStop sur Ctrl+D hors compte à rebours,
+        avant d'écrire. Le suffixe s'écrit avant le drapeau : une relance
+        après un arrêt entre les deux garde le nom suffixé. Un nom qui
+        finit déjà par « _neutralize » au premier passage est suffixé :
+        restaurer sous lui supprimerait la base qui le porte. Pose
+        `run.do_neutralize`, vrai quand la neutralisation est demandée."""
         do_neutralize = False
         if not self.dct_progression.get("state_1_neutralize_database"):
-            print(f"[1] {t('Ignore the database neutralization')}")
-            wait_continue = (
-                self.ask_gate(
-                    "💬 "
-                    + t("Neutralize database, press to continue")
-                    + f" {t('(b = go back a step, t = show the migration state)')} : "
-                )
-                .strip()
-                .lower()
+            do_neutralize = self.confirm(
+                f"💬 {t('Neutralize the database?')}",
+                default=True,
+                letters=self.gate_letters(),
+                back=True,
             )
-            if wait_continue != "1":
-                do_neutralize = True
-                if not self.dct_progression.get("config_database_suffixed"):
-                    run.database_name += "_neutralize"
-                    self.dct_progression["config_database_name"] = (
-                        run.database_name
-                    )
-                    self.dct_progression["config_database_suffixed"] = True
-                    self.write_config()
+            if do_neutralize is None:
+                raise MigrationStop()
+            if do_neutralize and not self.dct_progression.get(
+                "config_database_suffixed"
+            ):
+                run.database_name += "_neutralize"
+                self.dct_progression["config_database_name"] = (
+                    run.database_name
+                )
+                self.dct_progression["config_database_suffixed"] = True
+                self.write_config()
         run.do_neutralize = do_neutralize
 
     def _step1_restore(self, run):
@@ -2025,27 +2030,22 @@ class TodoUpgrade:
     def _step1_update_before(self, run):
         """La mise à jour de tous les modules de `run.database_name` avant
         la neutralisation, proposée tant que `dct_progression` ne porte
-        pas `state_1_update_all` : « 1 » la lance, toute autre réponse
-        l'ignore. Une mise à jour réussie écrit `state_1_update_all`, et
-        aussi `state_2_update_all` et `state_2_done_early` : elle tient
-        lieu de celle de l'étape 2. Pose `run.already_update_state_1`,
-        vrai quand elle vient de réussir."""
+        pas `state_1_update_all` (`self.confirm`, non par défaut, et pour
+        Ctrl+D) : seul oui la lance. Une mise à jour réussie écrit
+        `state_1_update_all`, et aussi `state_2_update_all` et
+        `state_2_done_early` : elle tient lieu de celle de l'étape 2. Pose
+        `run.already_update_state_1`, vrai quand elle vient de réussir."""
         already_update_state_1 = False
 
         if not self.dct_progression.get("state_1_update_all"):
-            print(
-                f"[1] {t('Update all addons before neutralizing (already')}"
-                f" {t('neutralized by Odoo if supported)')}"
-            )
-            wait_continue = (
-                self.ask(
-                    f"💬 {t('Do you need to upgrade before neutralizing the')}"
-                    f" {t('database? Press enter to ignore')} : "
-                )
-                .strip()
-                .lower()
-            )
-            if wait_continue == "1":
+            if self.confirm(
+                "💬 "
+                + t(
+                    "Update all addons before neutralizing (already"
+                    " neutralized by Odoo if supported)?"
+                ),
+                default=False,
+            ):
                 status, cmd_executed = self.todo_upgrade_execute(
                     f"./script/addons/update_addons_all.sh {run.database_name}",
                     single_source_odoo=True,

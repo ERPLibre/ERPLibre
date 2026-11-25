@@ -1254,12 +1254,11 @@ class TestTheGate(EnvCase):
 
 
 class TestTheGateKeepsItsTextCallers(unittest.TestCase):
-    """`ask_gate` reste une question texte pour deux invites qui ne sont
-    pas des oui/non : la neutralisation (« 1 » la saute) et la pause avant
-    un palier (Entrée rend la main). Les trois portes oui/non passent par
-    `self.confirm`. Ce que la neutralisation et la pause font de leur
-    réponse dans le déroulé, la trace de la migration le fixe
-    (`test_upgrade_run_trace`, scénarios 17 et 18)."""
+    """`ask_gate` reste une question texte pour une invite qui n'est pas un
+    oui/non : la pause avant un palier (Entrée rend la main). Les portes
+    oui/non passent par `self.confirm`. Ce que la pause fait de sa réponse
+    dans le déroulé, la trace de la migration le fixe
+    (`test_upgrade_run_trace`, scénario 18)."""
 
     @staticmethod
     def tree():
@@ -1284,7 +1283,7 @@ class TestTheGateKeepsItsTextCallers(unittest.TestCase):
         return sorted(found)
 
     def test_the_text_callers_stay(self):
-        # Deux dans le déroulé, quelle que soit l'étape qui les porte.
+        # Un dans le déroulé, quelle que soit l'étape qui le porte.
         deroule = set(run_methods())
         appelants = self.calls("ask_gate")
         self.assertEqual(
@@ -1292,7 +1291,7 @@ class TestTheGateKeepsItsTextCallers(unittest.TestCase):
                 sum(nom in deroule for nom in appelants),
                 [nom for nom in appelants if nom not in deroule],
             ),
-            (2, []),
+            (1, []),
         )
 
     def test_the_yes_no_gates_confirm(self):
@@ -1301,8 +1300,8 @@ class TestTheGateKeepsItsTextCallers(unittest.TestCase):
             self.assertIn(nom, appelants)
 
     def test_a_text_answer_passes_through_untouched(self):
-        # « 1 » saute la neutralisation, Entrée rend la main : ask_gate rend
-        # la réponse telle quelle, sans la lire comme un oui ou un non.
+        # Entrée rend la main : ask_gate rend la réponse telle quelle, sans
+        # la lire comme un oui ou un non.
         upgrade = TodoUpgrade.__new__(TodoUpgrade)
         for reponse in ("1", "", "1,2", "a"):
             with self.subTest(reponse=reponse):

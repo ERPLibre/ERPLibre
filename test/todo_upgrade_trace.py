@@ -230,9 +230,9 @@ SCENARIOS = {
         ),
         "missing": {17: MODULES},
     },
-    # Entourée d'espaces, la réponse « 1 » saute encore la neutralisation.
+    # Entouré d'espaces, « n » garde le nom de la base sans la neutraliser.
     "17_neutralization_skipped": {
-        "replies": (*FRESH, ("Neutralize database", " 1 ")),
+        "replies": (*FRESH, ("Neutralize the database", " n ")),
     },
     "18_pause_before_openupgrade_ignores_x": {
         "replies": (*FRESH, ("Press to continue", "x")),
