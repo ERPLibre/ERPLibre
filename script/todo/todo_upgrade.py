@@ -1731,84 +1731,34 @@ class TodoUpgrade:
 
     def _upgrade_target(self, run):
         """La version d'Odoo visée : `target_odoo_version` de
-        `dct_progression` quand il y est, sinon choisie parmi les versions
-        du catalogue plus hautes que `run.odoo_actual_version`, puis
-        écrite dans `target_odoo_version`. Pose sur `run`
+        `dct_progression` quand il y est, sinon choisie (`self.choose`)
+        parmi les versions du catalogue plus hautes que
+        `run.odoo_actual_version`, la plus haute par défaut, puis écrite
+        dans `target_odoo_version`. MigrationStop sur [0], sur Ctrl+D hors
+        compte à rebours et, quand aucune version n'est plus haute, sur
+        Entrée ou l'échéance : rien n'est alors écrit. Pose sur `run`
         `odoo_target_version` et `lst_version_installed`, les
         environnements Odoo déjà installés."""
-        # print("What is your actual Odoo version?")
-        lst_version, lst_version_installed, odoo_installed_version = (
-            get_odoo_version()
-        )
-
-        lst_odoo_version = [
-            {"prompt_description": a.get("odoo_version")}
-            for a in lst_version
-            if float(a.get("odoo_version")) > float(run.odoo_actual_version)
-        ]
-        help_info = self.todo.fill_help_info(lst_odoo_version)
-
+        lst_version, lst_version_installed, _installed = get_odoo_version()
         if "target_odoo_version" in self.dct_progression:
             odoo_target_version = self.dct_progression["target_odoo_version"]
         else:
-            # Le défaut est le NUMÉRO de la version la plus haute, calculé
-            # sur la liste réellement affichée : « 6 » n'est pas une
-            # constante, c'est le rang de 18.0 tant qu'elle est la plus
-            # haute. Une version de plus dans le catalogue le déplace, et
-            # l'écrire en dur ferait choisir 18.0 quand l'écran propose 19.0.
-            #
+            lst_odoo_version = [
+                a.get("odoo_version")
+                for a in lst_version
+                if float(a.get("odoo_version"))
+                > float(run.odoo_actual_version)
+            ]
             # La plus haute se COMPARE, elle ne se lit pas au bout de la
-            # liste : l'ordre d'affichage n'est pas une garantie, et « 9.0 »
-            # se trie après « 18.0 » en chaînes.
-            default_index = None
-            default_version = None
-            if lst_odoo_version:
-                default_index = (
-                    max(
-                        range(len(lst_odoo_version)),
-                        key=lambda i: float(
-                            lst_odoo_version[i].get("prompt_description")
-                        ),
-                    )
-                    + 1
-                )
-                default_version = lst_odoo_version[default_index - 1].get(
-                    "prompt_description"
-                )
-            print(
-                f"💬 {t('Which version do you want to upgrade to?')}"
-                + (
-                    f" ({t('Enter =')} {default_version})"
-                    if default_version
-                    else ""
-                )
+            # liste : l'ordre du catalogue n'est pas une garantie, et
+            # « 9.0 » se trie après « 18.0 » en chaînes.
+            odoo_target_version = self.choose(
+                f"💬 {t('Which version do you want to upgrade to?')}",
+                lst_odoo_version,
+                default=max(lst_odoo_version, key=float, default=None),
             )
-            odoo_target_version = None
-            cmd_no_found = True
-            while cmd_no_found:
-                # `self.ask` et non click.prompt : c'est lui qui porte le
-                # mode auto, et click ne sait pas rendre la main après un
-                # délai — l'auto se serait arrêté à la première question.
-                # La marque « [6] » est donc posée à la main.
-                marque = f" [{default_index}]" if default_index else ""
-                status = self.ask(
-                    f"{help_info}{marque}: ",
-                    default=str(default_index) if default_index else "",
-                )
-                if not str(status).strip() and default_index:
-                    status = str(default_index)
-                try:
-                    int_cmd = int(status)
-                    if 0 < int_cmd <= len(lst_odoo_version):
-                        cmd_no_found = False
-                        odoo_target_version = lst_odoo_version[
-                            int_cmd - 1
-                        ].get("prompt_description")
-                except ValueError:
-                    pass
-                if cmd_no_found:
-                    print(t("Command not found") + " 🤖!")
-
+            if odoo_target_version is None:
+                raise MigrationStop()
             self.dct_progression["target_odoo_version"] = odoo_target_version
             self.write_config()
         run.odoo_target_version = odoo_target_version

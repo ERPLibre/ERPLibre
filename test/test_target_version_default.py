@@ -2,195 +2,207 @@
 # © 2021-2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 
-"""« Vers quelle version migrer ? » : Entrée doit viser la plus haute.
+"""« Vers quelle version migrer ? » : un choix du port, la plus haute par
+défaut.
 
-C'est le choix qu'on fait presque toujours — migrer, c'est aller au bout — et
-il fallait le taper. `click.prompt` reçoit donc un défaut : il affiche
-« [6] » et rend « 6 » sur Entrée, si bien que la réponse suit le chemin
-normal, sans second comportement à tenir d'accord avec le premier.
+Migrer, c'est presque toujours aller au bout : Entrée vise la version la
+plus haute du catalogue, celle que l'écran marque comme le défaut. Elle se
+trouve en COMPARANT les versions, pas en lisant le bout de la liste :
+l'ordre du catalogue n'est pas une garantie, et « 9.0 » se trie après
+« 18.0 » en chaînes. Une version de plus au catalogue déplace le défaut
+sans que personne ne touche au code.
 
-Deux pièges, tous deux vérifiés ici :
-
-- SANS `default`, click redemande en silence sur une ligne vide. Une valeur
-  par défaut ajoutée sans lui n'aurait jamais été atteinte, et rien ne
-  l'aurait signalé.
-- « 6 » est le rang de 18.0 AUJOURD'HUI. Une version de plus au catalogue le
-  déplace ; écrit en dur, il ferait choisir 18.0 quand l'écran propose 19.0.
+[0] et Ctrl+D arrêtent la migration (MigrationStop) avant d'écrire
+`target_odoo_version` ; une sauvegarde déjà à la plus haute version n'a
+que [0], et l'échéance du mode automatique l'arrête au lieu de reposer la
+question sans fin.
 """
 
-import ast
+import contextlib
+import io
 import os
 import sys
+import types
 import unittest
+from unittest import mock
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(REPO, "test"))
+from script.todo import auto_ask, todo_i18n, todo_upgrade, ui
+from script.todo.todo_upgrade import MigrationStop, TodoUpgrade
+from script.todo.ui.port import ScriptedPort
 
-from todo_upgrade_source import run_source  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from closed_input import closed_after  # noqa: E402
 
-
-def prompt_call(source):
-    """Le voisinage de l'invite de version, où se joue le défaut.
-
-    Ce n'est plus click.prompt : lui ne sait pas rendre la main après un
-    délai, et le mode auto se serait arrêté à la première question.
-    """
-    start = source.index("Which version do you want to upgrade to?")
-    return source[start : start + 1400]
+QUESTION = "Which version do you want to upgrade to?"
 
 
-class TestTheSource(unittest.TestCase):
-    """Le choix se joue dans une boucle interactive de mille lignes.
-
-    On vérifie donc les décisions là où elles s'écrivent : que click reçoive
-    un défaut, qu'il soit calculé, et que la question dise la version.
-    """
-
-    def source(self):
-        return run_source()
-
-    def test_the_prompt_receives_a_default(self):
-        window = prompt_call(self.source())
-        self.assertIn("default=", window)
-        self.assertIn("default_index", window)
-
-    def test_it_goes_through_the_auto_aware_reader(self):
-        # `self.ask` porte le mode auto ; click.prompt bloquerait pour
-        # toujours sur une invite que personne ne vient servir.
-        window = prompt_call(self.source())
-        self.assertIn("self.ask(", window)
-        self.assertNotIn("click.prompt(", window)
-
-    def test_the_default_is_not_written_by_hand(self):
-        window = prompt_call(self.source())
-        self.assertNotIn('default="6"', window)
-        self.assertNotIn("default=6", window)
-
-    def test_the_rank_is_computed_by_comparison(self):
-        # Lire le dernier élément marcherait par chance : l'ordre
-        # d'affichage n'est pas une garantie.
-        source = self.source()
-        self.assertIn("max(", source)
-        self.assertIn("range(len(lst_odoo_version))", source)
-
-    def test_an_empty_catalogue_shows_no_default(self):
-        # Afficher « [] » se lirait comme un choix possible : la marque
-        # n'est posée que s'il y a vraiment un défaut.
-        self.assertIn(
-            'marque = f" [{default_index}]" if default_index else ""',
-            prompt_call(self.source()),
+class TargetCase(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(
+            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
         )
+        todo_i18n.use_lang("en")
+        self.addCleanup(auto_ask.export, False)
 
-    def test_the_question_announces_the_version_not_the_rank(self):
-        # click montre « [6] » ; seul le texte dit que c'est 18.0.
-        source = self.source()
-        self.assertIn("Enter =", source)
-        self.assertIn("default_version", source)
-
-    def test_an_empty_answer_still_takes_the_default(self):
-        # click rendait « 6 » lui-même ; `self.ask` ne le fait qu'en mode
-        # AUTO. Hors mode auto, Entrée rend une chaîne vide, et sans ce cas
-        # le défaut ne servirait que la moitié du temps.
-        window = prompt_call(self.source())
-        self.assertIn("if not str(status).strip()", window)
-
-
-class TestTheRankItself(unittest.TestCase):
-    """Le calcul du défaut, rejoué sur des catalogues réels."""
-
-    def rank(self, lst_version):
-        """Le rang affiché de la plus haute version, comme le code le fait."""
-        lst_odoo_version = [{"prompt_description": v} for v in lst_version]
-        if not lst_odoo_version:
-            return None
-        return (
-            max(
-                range(len(lst_odoo_version)),
-                key=lambda i: float(
-                    lst_odoo_version[i].get("prompt_description")
-                ),
+    def upgrade(self, catalogue, auto=False, actual="16.0", **progression):
+        """(migration, run, écritures) : une migration qui part d'Odoo
+        `actual`, le catalogue `catalogue` ; chaque `write_config` note la
+        progression qu'il écrit."""
+        upgrade = TodoUpgrade.__new__(TodoUpgrade)
+        upgrade.dct_progression = dict(progression)
+        writes = []
+        upgrade.write_config = lambda: writes.append(
+            dict(upgrade.dct_progression)
+        )
+        if auto:
+            upgrade.auto_execute = True
+        run = types.SimpleNamespace(odoo_actual_version=actual)
+        versions = ([{"odoo_version": v} for v in catalogue], [], "odoo16.0")
+        self.enterContext(
+            mock.patch.object(
+                todo_upgrade, "get_odoo_version", return_value=versions
             )
-            + 1
         )
+        return upgrade, run, writes
 
-    def test_the_case_reported(self):
-        # Base en 12.0 : la liste proposée va de 13.0 à 18.0, donc [6].
-        self.assertEqual(
-            self.rank(["13.0", "14.0", "15.0", "16.0", "17.0", "18.0"]), 6
+    def play(self, answers, catalogue=("17.0", "18.0"), auto=False):
+        """(version visée ou MigrationStop, écritures) après `answers`,
+        données au port scripté, qui doit toutes les lire ; ses questions
+        `choose` dans `self.asked`, ses `notice` dans `self.notices`."""
+        upgrade, run, writes = self.upgrade(catalogue, auto)
+        with (
+            mock.patch("builtins.input", side_effect=AssertionError),
+            contextlib.redirect_stdout(io.StringIO()),
+            ui.bind(ScriptedPort(list(answers))) as port,
+        ):
+            try:
+                upgrade._upgrade_target(run)
+                outcome = run.odoo_target_version
+            except MigrationStop:
+                outcome = MigrationStop
+        self.assertEqual(port.answers, [])
+        self.asked = [e for e in port.events if e.get("kind") == "choose"]
+        self.notices = [e["text"] for e in port.events if "level" in e]
+        return outcome, writes
+
+
+class TestTheChoice(TargetCase):
+    def test_enter_takes_the_highest(self):
+        outcome, writes = self.play([""])
+        self.assertEqual(outcome, "18.0")
+        self.assertEqual(writes, [{"target_odoo_version": "18.0"}])
+
+    def test_a_number_takes_its_version(self):
+        outcome, writes = self.play(["1"])
+        self.assertEqual(outcome, "17.0")
+        self.assertEqual(writes, [{"target_odoo_version": "17.0"}])
+
+    def test_the_shown_name_takes_it_too(self):
+        outcome, _ = self.play(["17.0"])
+        self.assertEqual(outcome, "17.0")
+
+    def test_the_question_lists_the_versions_and_its_default(self):
+        self.play([""])
+        (asked,) = self.asked
+        self.assertEqual(asked["prompt"], f"💬 {QUESTION}")
+        self.assertEqual([o["key"] for o in asked["options"]], ["1", "2", "0"])
+        self.assertEqual(asked["default"], "2")
+        self.assertIn("18.0", asked["options"][1]["label"])
+        self.assertNotIn("timeout_s", asked)
+
+    def test_a_typo_asks_again(self):
+        outcome, _ = self.play(["7", "x", "2"])
+        self.assertEqual(outcome, "18.0")
+        self.assertEqual(len(self.asked), 3)
+        self.assertEqual(len(self.notices), 2)
+
+    def test_back_and_ctrl_d_stop_before_writing(self):
+        for answer in ("0", EOFError()):
+            with self.subTest(answer=answer):
+                outcome, writes = self.play([answer])
+                self.assertIs(outcome, MigrationStop)
+                self.assertEqual(writes, [])
+
+    def test_a_closed_input_stops_without_looping(self):
+        with closed_after(1):
+            outcome, writes = self.play([])
+        self.assertIs(outcome, MigrationStop)
+        self.assertEqual(writes, [])
+
+
+class TestNothingHigher(TargetCase):
+    """La sauvegarde est déjà à la plus haute version du catalogue : la
+    liste n'a que [0], et rien ne la fait boucler."""
+
+    def test_enter_stops(self):
+        outcome, writes = self.play([""], catalogue=("16.0",))
+        self.assertIs(outcome, MigrationStop)
+        self.assertEqual(writes, [])
+        (asked,) = self.asked
+        self.assertEqual([o["key"] for o in asked["options"]], ["0"])
+        self.assertIsNone(asked["default"])
+
+    def test_the_deadline_stops_instead_of_asking_again(self):
+        with closed_after(1):
+            outcome, writes = self.play([], catalogue=("16.0",), auto=True)
+        self.assertIs(outcome, MigrationStop)
+        self.assertEqual(writes, [])
+
+
+class TestTheCountdown(TargetCase):
+    def test_in_auto_mode_the_deadline_takes_the_highest(self):
+        with closed_after(1):
+            outcome, writes = self.play([], auto=True)
+        self.assertEqual(outcome, "18.0")
+        self.assertEqual(writes, [{"target_odoo_version": "18.0"}])
+        (asked,) = self.asked
+        self.assertEqual(asked["timeout_s"], TodoUpgrade.AUTO_DELAY)
+
+
+class TestAResumeKeepsItsTarget(TargetCase):
+    def test_nothing_is_asked(self):
+        upgrade, run, writes = self.upgrade(
+            ("17.0", "18.0"), target_odoo_version="17.0"
         )
+        with ui.bind(ScriptedPort([])) as port:
+            upgrade._upgrade_target(run)
+        self.assertEqual(run.odoo_target_version, "17.0")
+        self.assertEqual((port.events, writes), ([], []))
+
+
+class TestTheRankItself(TargetCase):
+    """Le défaut, joué sur des catalogues : Entrée vise la plus haute,
+    comparée en nombres, quel que soit l'ordre du catalogue."""
+
+    def highest(self, catalogue, actual="16.0"):
+        upgrade, run, _writes = self.upgrade(catalogue, actual=actual)
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            ui.bind(ScriptedPort([""])) as port,
+        ):
+            upgrade._upgrade_target(run)
+        self.assertEqual(port.answers, [])
+        return run.odoo_target_version
+
+    def test_a_base_in_12_goes_to_18(self):
+        catalogue = ("13.0", "14.0", "15.0", "16.0", "17.0", "18.0")
+        self.assertEqual(self.highest(catalogue, actual="12.0"), "18.0")
 
     def test_it_follows_a_new_version(self):
-        # LE point : le jour où 19.0 entre au catalogue, le défaut devient
-        # [7] sans que personne ne touche au code.
-        self.assertEqual(
-            self.rank(
-                ["13.0", "14.0", "15.0", "16.0", "17.0", "18.0", "19.0"]
-            ),
-            7,
-        )
+        # Le jour où 19.0 entre au catalogue, le défaut la suit sans que
+        # personne ne touche au code.
+        self.assertEqual(self.highest(("17.0", "18.0", "19.0")), "19.0")
 
     def test_an_unsorted_list_points_at_the_highest(self):
-        self.assertEqual(self.rank(["18.0", "13.0", "16.0"]), 1)
+        self.assertEqual(self.highest(("18.0", "17.0")), "18.0")
 
     def test_versions_compare_as_numbers(self):
         # « 9.0 » se trie après « 18.0 » en chaînes : la comparaison
         # numérique est ce qui évite de proposer une version antérieure.
-        self.assertEqual(self.rank(["9.0", "18.0"]), 2)
+        self.assertEqual(self.highest(("9.0", "18.0"), actual="8.0"), "18.0")
 
     def test_a_single_choice(self):
-        self.assertEqual(self.rank(["18.0"]), 1)
-
-    def test_no_choice_at_all_has_no_rank(self):
-        # Une base déjà à la version maximale : pas de défaut plutôt qu'une
-        # erreur là où il n'y a rien à faire.
-        self.assertIsNone(self.rank([]))
-
-
-class TestClickReallyReturnsIt(unittest.TestCase):
-    """Ce que click fait vraiment, mesuré et non supposé."""
-
-    def answer(self, typed, default):
-        import io
-        import sys
-
-        import click
-
-        original = sys.stdin
-        sys.stdin = io.StringIO(typed)
-        try:
-            return click.prompt(
-                "", default=default, show_default=True, prompt_suffix=""
-            )
-        finally:
-            sys.stdin = original
-
-    def test_enter_returns_the_default(self):
-        self.assertEqual(self.answer("\n", "6"), "6")
-
-    def test_a_typed_value_wins(self):
-        self.assertEqual(self.answer("2\n", "6"), "2")
-
-    def test_without_a_default_enter_is_swallowed(self):
-        # La raison d'être du `default` : ici click redemande, et c'est la
-        # SECONDE ligne qui revient. Entrée n'aurait rien déclenché.
-        import io
-        import sys
-
-        import click
-
-        original = sys.stdin
-        sys.stdin = io.StringIO("\n2\n")
-        try:
-            self.assertEqual(click.prompt("", prompt_suffix=""), "2")
-        finally:
-            sys.stdin = original
-
-
-class TestTheModuleStillParses(unittest.TestCase):
-    def test_it_parses(self):
-        path = os.path.join(REPO, "script", "todo", "todo_upgrade.py")
-        with open(path) as handle:
-            ast.parse(handle.read())
+        self.assertEqual(self.highest(("17.0",)), "17.0")
 
 
 if __name__ == "__main__":

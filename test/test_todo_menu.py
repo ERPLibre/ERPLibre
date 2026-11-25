@@ -6038,21 +6038,14 @@ class TestMenuLabels(unittest.TestCase):
     `fill_help_info` ou `_menu_header` — dans tout script/todo/*.py, et non
     par la table d'un menu : un écran ouvert depuis ailleurs, ou défini
     dans un mixin, comme le sous-menu VPN, serait manqué. Chacun est un
-    menu déclaré avec son segment, l'un des menus déclarés sans segment
-    que nomme `MENUS_SANS_SEGMENT`, ou l'une des exceptions. Le segment
-    d'une entrée (`Entry.crumb`) que le navigateur sait poser, la garde le
-    refuse : aucune entrée n'en déclare, un écran tient le sien de son
-    `Menu`.
-
-    Une méthode est exemptée, qui s'affiche sous le fil du menu qui
-    l'ouvre : une ACTION qui pose une question — la version visée d'une
-    montée de version d'Odoo — et non un écran où l'on navigue. Lui
-    donner un segment mettrait une miette sur une invite passagère.
+    menu déclaré avec son segment, ou l'un des menus déclarés sans segment
+    que nomme `MENUS_SANS_SEGMENT`. Une action qui pose une question passe
+    par le port (`ui.choose`), qui n'écrit pas d'en-tête : elle n'est pas
+    un écran. Le segment d'une entrée (`Entry.crumb`) que le navigateur
+    sait poser, la garde le refuse : aucune entrée n'en déclare, un écran
+    tient le sien de son `Menu`.
     """
 
-    ECRANS_EXEMPTES = {
-        "_upgrade_target",
-    }
     # Les menus déclarés sans segment : chacun s'affiche sous le fil du
     # menu qui l'ouvre, sans clé de télémétrie à lui, et l'arbre fait une
     # feuille de l'entrée qui l'ouvre. La liste ne fait que rétrécir : un
@@ -6205,14 +6198,11 @@ class TestMenuLabels(unittest.TestCase):
         self.assertGreater(len(menus), 20)
 
     def test_no_screen_forgets_its_crumb(self):
-        """Chaque écran est un menu déclaré avec son segment, l'un des
-        MENUS_SANS_SEGMENT, ou une exception."""
+        """Chaque écran est un menu déclaré avec son segment, ou l'un des
+        MENUS_SANS_SEGMENT."""
         avec_segment = {n for n, m in self.menus.items() if m["crumb"]}
         missing = (
-            self._menus_du_paquet()
-            - avec_segment
-            - self.MENUS_SANS_SEGMENT
-            - self.ECRANS_EXEMPTES
+            self._menus_du_paquet() - avec_segment - self.MENUS_SANS_SEGMENT
         )
         self.assertEqual(missing, set(), "écrans sans segment déclaré")
 
@@ -6270,15 +6260,6 @@ class TestMenuLabels(unittest.TestCase):
                 if len(valeurs & segments) >= 3:
                     copies.append(f"{chemin.name}:{noeud.lineno}")
         self.assertEqual(copies, [])
-
-    def test_no_stale_exemption(self):
-        """Une exemption qui ne nomme plus un écran est à retirer."""
-        fantomes = self.ECRANS_EXEMPTES - self._menus_du_paquet()
-        self.assertEqual(fantomes, set())
-
-    def test_an_exemption_is_never_also_declared(self):
-        """Exempter ET déclarer dirait deux choses opposées du même écran."""
-        self.assertEqual(self.ECRANS_EXEMPTES & set(self.menus), set())
 
 
 if __name__ == "__main__":

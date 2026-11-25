@@ -416,13 +416,6 @@ class ForgedTodo:
         self.remote = remote
         self.db_manager = self
 
-    def fill_help_info(self, choices):
-        self.doubles.note("todo.fill_help_info", choices)
-        return "\n".join(
-            f"[{n}] {item['prompt_description']}"
-            for n, item in enumerate(choices, 1)
-        )
-
     def prompt_execute_selenium_and_run_db(self, database):
         self.doubles.note("todo.prompt_execute_selenium_and_run_db", database)
 

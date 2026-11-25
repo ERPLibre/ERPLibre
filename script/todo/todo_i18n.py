@@ -13425,10 +13425,6 @@ TRANSLATIONS = {
         "fr": "Documentation de cette version",
         "en": "Documentation for this version",
     },
-    "Command not found": {
-        "fr": "Commande non trouvée",
-        "en": "Command not found",
-    },
     "Execute command": {
         "fr": "Exécution de la commande",
         "en": "Execute command",
@@ -13748,10 +13744,6 @@ TRANSLATIONS = {
     "it would be tested instead of this database.": {
         "fr": "il serait testé à la place de cette base.",
         "en": "it would be tested instead of this database.",
-    },
-    "Enter =": {
-        "fr": "Entrée =",
-        "en": "Enter =",
     },
     "No COW copy carries this key": {
         "fr": "Aucune copie COW ne porte cette clé",
