@@ -207,6 +207,17 @@ CMD_VENV = (
     ' print("ok")\''
 )
 
+# La détection de l'extension par le programme du deck, dans la session
+# ouverte : erplibre_streamdeck.dbus.available(), du venv du deck, lit
+# TileWindow dans l'introspection de l'objet que l'extension exporte sur le
+# bus de la session. Le paquet s'importe depuis le clone du deck.
+CMD_DETECTION = (
+    BUS + "cd ~/git/erplibre/script/stream_deck/deck"
+    " && ~/git/erplibre/.venv.streamdeck/bin/python -c"
+    " 'from erplibre_streamdeck import dbus;"
+    ' print("ok" if dbus.available() else "absent")\''
+)
+
 
 def reference_du_clone(manifeste):
     """La référence du checkout repo qui porte la révision du manifeste
@@ -437,6 +448,7 @@ ETAPES = (
             "service-enabled",
             "service-condition",
             "stream-deck-active",
+            "deck-detects-extension",
             "stream-deck-idempotent",
         ),
     ),
@@ -936,6 +948,7 @@ DELAIS_CONTROLE = {
     "extension-indicators": 30,
     "venv": 60,
     "stream-deck-active": 120,
+    "deck-detects-extension": 30,
     "partial-uninstall-kept": 120,
     "reinstall-active": 300,
     "reinstall-indicators": 30,
@@ -1499,6 +1512,14 @@ def _etape_stream_deck(cible, log):
     info = extension_active(controle, DELAIS_CONTROLE["stream-deck-active"])
     if not controle.clore(est_active(info)):
         return "stream-deck-active", info
+    if not constat(
+        cible,
+        log,
+        "deck-detects-extension",
+        CMD_DETECTION,
+        DELAIS_CONTROLE["deck-detects-extension"],
+    ):
+        return "deck-detects-extension", info
     controle = Controle(cible, log, "stream-deck-idempotent")
     if not controle.clore(_idempotent(controle, option, CMD_MTIMES)):
         return "stream-deck-idempotent", info

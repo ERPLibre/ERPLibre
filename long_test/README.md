@@ -286,8 +286,10 @@ That is the first of five stages, run in order on the same VM:
    `ExecMainStartTimestampMonotonic=0`, and the entry point's "no Stream
    Deck plugged in" line in the unit's journal written since that start,
    so an earlier skip at login does not count; the read is retried a few
-   times while journald catches up), the extension stays ACTIVE, and a
-   second run
+   times while journald catches up), the extension stays ACTIVE, the deck
+   program's own detection, `erplibre_streamdeck.dbus.available()` run by
+   `.venv.streamdeck` on the session bus, finds `TileWindow` in the
+   extension's introspection (`deck-detects-extension`), and a second run
    changes nothing, unit and settings included;
 3. **partial-uninstall**: `--uninstall --stream-deck` removes the rule,
    the venv, the unit, its `graphical-session.target.wants` link and its
@@ -311,6 +313,12 @@ of openSUSE) inside each VM it creates; `install_erplibre_home.sh` and what
 it sources never write them, since it runs on the user's own machine, where
 an automatic login opens the session without a password. A unit test,
 `test/test_install_erplibre_home.py::LAutologin`, holds that rule.
+
+The VMs have no USB. Stage 2 proves that the udev rule is written and holds
+`uaccess` and `0fd9`, not that `uaccess` grants the session user access to
+a plugged-in deck: no deck, real or emulated, reaches this test's VMs, so
+that grant stays unproven here. `usb_passthrough.py` below passes an
+emulated deck to a VM of its own, without the ERPLibre Home install.
 
 ```
 ./long_test/install_erplibre_home.py                 # the whole matrix
