@@ -14161,6 +14161,13 @@ TRANSLATIONS = {
         "fr": "Vérifiez le code migré",
         "en": "Check the migrated code",
     },
+    "Check the migrated code. Stopping here copies the module code again"
+    " on the next run: commit your fixes first.": {
+        "fr": "Vérifiez le code migré. Arrêter ici recopie le code du module"
+        " à la relance : faites d'abord le commit de vos corrections.",
+        "en": "Check the migrated code. Stopping here copies the module code"
+        " again on the next run: commit your fixes first.",
+    },
     "Validate that the repo is ready to run": {
         "fr": "Validez que le dépôt est prêt pour",
         "en": "Validate that the repo is ready to run",

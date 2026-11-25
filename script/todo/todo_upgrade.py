@@ -1492,7 +1492,11 @@ class TodoUpgrade:
                 print("List of path with migrate code :")
                 print(lst_path_git_clone_migrate)
                 print("ℹ To show repo status :\nmake repo_show_status")
-                self.pause(f"💬 {t('Check the migrated code')}")
+                stop = t(
+                    "Check the migrated code. Stopping here copies the module"
+                    " code again on the next run: commit your fixes first."
+                )
+                self.pause(f"💬 {stop}")
 
             # source_module_path = dct_module_result.get(
             #     "source_module_path"
