@@ -1326,7 +1326,6 @@ ANSWER_ASKS = {
     "ui.ask",
     "click.prompt",
     "self.ask",
-    "self.ask_gate",
     "auto_ask.ask",
 }
 QUESTIONS = ANSWER_ASKS | {"ui.confirm", "click.confirm", "self.confirm"}
@@ -1749,7 +1748,7 @@ def ask(self, name):
     ui.confirm(t("Wipe it? (y/N): "), default=False)
     ui.ask(f"{name} " + t("Keep it, default: yes"))
     input("Go? [o/N] ")
-    self.ask_gate(t("Purge? (Y/n, b, t)"), default="y")
+    self.ask(t("Purge? (Y/n, b, t)"), default="y")
     click.prompt(t("Depth (1 = these only, default:"))
     print(t("Shown, not asked (y/N)"))
     hint = "(y/N)"
@@ -1774,7 +1773,7 @@ def peeled(self):
     b in ("o", "oui")
 
 def first(self):
-    self.ask_gate("?")[0] != "n"
+    self.ask("?")[0] != "n"
 
 def walrus():
     if (a := click.prompt("?")) not in {"yes", "r"}:

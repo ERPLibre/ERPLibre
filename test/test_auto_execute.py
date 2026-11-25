@@ -18,7 +18,6 @@ que rien ne le signale.
 """
 
 import ast
-import inspect
 import io
 import os
 import sys
@@ -274,13 +273,6 @@ class TestNoPromptEscapesIt(unittest.TestCase):
             and getattr(node.func, "id", "") == "input"
         ]
         self.assertEqual(bare, [], "invites hors du mode auto")
-
-    def test_the_gate_uses_it_too(self):
-        # `ask_gate` porte le retour en arrière : la laisser en input() nu
-        # aurait fait un mode auto qui s'arrête à chaque « b = revenir ».
-        source = inspect.getsource(TodoUpgrade.ask_gate)
-        self.assertIn("self.ask(", source)
-        self.assertNotIn("= input(", source)
 
 
 if __name__ == "__main__":

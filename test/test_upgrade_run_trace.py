@@ -203,5 +203,77 @@ class TestTheUninstallChoiceStops(unittest.TestCase):
         self.assertEqual(relance[-1], {"return": "None"})
 
 
+class TestThePausesStop(unittest.TestCase):
+    """Les pauses de la migration (`pause`) : avant OpenUpgrade, après les
+    doublons du palier F et après le test Selenium d'un palier. [0] et
+    Ctrl+D y arrêtent la migration (MigrationStop) sans rien écrire de
+    plus dans la progression ; Entrée continue (la référence). Ctrl+D à
+    la sauvegarde de la fin n'en lance aucune et la migration finit."""
+
+    OPENUPGRADE = "OpenUpgrade runs once"
+    DUPLICATE = "Handle the duplicate modules"
+    SELENIUM = "once the Selenium test is done"
+
+    def play(self, replies, **spec):
+        forged = {"forged_scenario": {"replies": replies, **spec}}
+        with mock.patch.dict(trace.SCENARIOS, forged):
+            return trace.run("forged_scenario")
+
+    def stops_at(self, needle, replies, **spec):
+        """Vérifie que la pause de `needle`, à [0] puis à Ctrl+D, arrête
+        la migration sans écriture après elle."""
+        for reponse in ("0", EOFError()):
+            with self.subTest(needle=needle, reponse=reponse):
+                events = self.play((*replies, (needle, reponse)), **spec)
+                paused = [
+                    i
+                    for i, event in enumerate(events)
+                    if "port" in event and needle in event["text"]
+                ]
+                self.assertEqual(len(paused), 1)
+                after = events[paused[0] + 1 :]
+                self.assertEqual(after, [{"raise": "MigrationStop"}])
+                self.assertEqual(events[paused[0]]["port"], "choose")
+
+    def test_before_openupgrade(self):
+        self.stops_at(self.OPENUPGRADE, trace.FRESH)
+
+    def test_after_the_duplicates(self):
+        self.stops_at(
+            self.DUPLICATE, trace.FRESH, duplicate={17: (trace.MODULE,)}
+        )
+
+    def test_after_the_selenium_test(self):
+        self.stops_at(
+            self.SELENIUM,
+            (*trace.FRESH, ("Open the server with Selenium", "y")),
+        )
+
+    def test_the_pause_before_openupgrade_offers_b_and_t(self):
+        events = self.play(trace.FRESH)
+        (pause, *_) = [
+            event
+            for event in events
+            if "port" in event and self.OPENUPGRADE in event["text"]
+        ]
+        self.assertEqual(
+            [option.split("]")[0] for option in pause["options"]],
+            ["[c", "[b", "[t", "[0"],
+        )
+
+    def test_ctrl_d_at_the_backup_makes_none(self):
+        events = self.play((*trace.FRESH, ("Export a backup", EOFError())))
+        dumps = [
+            event
+            for event in events
+            if event.get("call") == "todo_upgrade_execute"
+            and "db dump" in event["args"][0]
+        ]
+        self.assertEqual(dumps, [])
+        asked = [event["text"] for event in events if "port" in event]
+        self.assertIn("Test the migration?", asked[-1])
+        self.assertEqual(events[-1], {"return": "None"})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -995,31 +995,6 @@ class TodoUpgrade:
         auto_ask.export(getattr(self, "auto_execute", False), self.AUTO_DELAY)
         return auto_ask.ask(prompt, default=default, seconds=self.AUTO_DELAY)
 
-    def ask_gate(self, prompt, default=""):
-        """Une invite d'attente, avec une porte de sortie vers l'arrière.
-
-        Ces invites ne demandent qu'à continuer. Quand on s'aperçoit à ce
-        moment-là qu'une étape précédente méritait un autre choix, Ctrl+C
-        laisse la progression telle quelle et oblige à retrouver l'écran de
-        reprise. « b » fait le travail proprement : il rembobine l'état,
-        l'écrit, et s'arrête en disant quoi relancer.
-        """
-        while True:
-            answer = self.ask(prompt, default=default)
-            reponse = (answer or "").strip().lower()
-            if reponse == "t":
-                # Regarder n'est pas répondre : on repose la MÊME question
-                # après. Sans cela, ouvrir l'état vaudrait « continuer », ce
-                # qui est exactement ce qu'on ne voulait pas faire.
-                self.show_migration_status()
-                continue
-            if reponse != "b":
-                return answer
-            if self.rewind_to_chosen_step():
-                raise MigrationRewind()
-            # Renoncer au retour en arrière ne doit pas arrêter la migration :
-            # on revient à la même invite, exactement là où l'on était.
-
     def _gated(self, question, *args, **kwargs):
         """Ce que rend `question(*args, **kwargs)`, une question du port
         (`ui.confirm`, `ui.choose`, `ui.pause`), posée par la porte de la
@@ -2658,8 +2633,9 @@ class TodoUpgrade:
         double. Pose les manquants, triés et sans doublon, dans
         `bump.lst_module_missing_next_version`, et écrit le nombre et la
         liste des manquants, puis des doublons, dans `dct_progression`,
-        sans l'enregistrer. Des doublons s'affichent, puis une question
-        attend qu'on les règle à la main ; sa réponse ne compte pas."""
+        sans l'enregistrer. Des doublons s'affichent, puis une pause
+        (`pause`) attend qu'on les règle à la main : MigrationStop sur [0],
+        et sur Ctrl+D hors compte à rebours."""
         lst_module_to_analyse_updated = []
         for bd_module in bump.lst_module_to_analyse:
             if (
@@ -2706,9 +2682,8 @@ class TodoUpgrade:
         if lst_module_duplicate:
             print(f"{t('Duplicate module in Odoo')}{next_version} : ")
             print(lst_module_duplicate)
-            self.ask(
-                f"💬 {t('Duplicate module error detected, handle it')}"
-                f" {t('manually then press enter to continue.')}"
+            self.pause(
+                f"💬 {t('Handle the duplicate modules by hand, then continue.')}"
             )
 
     def _bump_missing_choice(self, bump, next_version):
@@ -3135,8 +3110,9 @@ class TodoUpgrade:
         journal. Quand `bump.lst_upgrade_odoo[index]` est remplie, le dit
         et rend True : le palier est déjà migré, rien d'autre ne s'y fait.
         Sinon, ajoute OCA_OpenUpgrade de `next_version` à la
-        configuration, attend la porte (`ask_gate`), relève les vues COW
-        et écarte celles qui ne passent pas le palier, puis lance
+        configuration, attend la pause (`pause`, avec b et t ;
+        MigrationStop sur [0], et sur Ctrl+D hors compte à rebours), relève
+        les vues COW et écarte celles qui ne passent pas le palier, puis lance
         OpenUpgrade sur `bump.database_name_upgrade`. Un échec remet à
         zéro les cases du clone, du correctif, de la désinstallation et de
         l'installation du palier, les enregistre et rend False : la
@@ -3182,10 +3158,10 @@ class TodoUpgrade:
             f"🚸 {t('Please validate this path in config.conf')} :"
             f" '{path_addons_openupgrade}'."
         )
-        status = self.ask_gate(
-            f"💬 {t('Press to continue')} {msg}"
-            f" {t('(b = go back a step, t = show the migration state)')} : "
-        ).strip()
+        self.pause(
+            f"💬 {msg} : {t('OpenUpgrade runs once you continue.')}",
+            letters=self.gate_letters(),
+        )
         # The technique change at version 14
         if next_version <= 13:
             erplibre_version = self.install_OCA_openupgrade(next_version)
@@ -3302,8 +3278,10 @@ class TodoUpgrade:
         configuration sans OCA_OpenUpgrade, le nettoyage, les index en
         double, la configuration par défaut, le test de fumée des pages
         publiques, les modèles masqués, puis le test par Selenium
-        proposé. La réponse « a », Selenium à chaque palier, se retient
-        dans `dct_progression`, enregistré aussitôt."""
+        proposé, suivi d'une pause (`pause`) une fois le serveur ouvert. La
+        réponse « a », Selenium à chaque palier, se retient dans
+        `dct_progression`, enregistré aussitôt. MigrationStop sur [0] à la
+        pause, et sur Ctrl+D hors compte à rebours."""
         # ICI seulement la correction est possible : le checkout est
         # passé à la version cible, donc le shell sait faire
         # reset_asset. Et c'est le dernier moment utile — la mise à
@@ -3405,15 +3383,14 @@ class TodoUpgrade:
             self.todo.prompt_execute_selenium_and_run_db(
                 bump.database_name_upgrade
             )
-            status = self.ask(
-                f"💬 {t('Press enter to continue')} 4.{index} : "
-            ).strip()
+            done = t("The migration continues once the Selenium test is done.")
+            self.pause(f"💬 4.{index} : {done}")
 
     def _upgrade_finish(self, database_name_upgrade):
         """Étapes 5 et 6, sur `database_name_upgrade`, la base du dernier
         palier : purge des pièces jointes mortes, puis la sauvegarde
-        proposée (oui, non, ou le nom du .zip) et le test de la migration
-        proposé."""
+        proposée (oui, non, ou le nom du .zip ; Ctrl+D n'en fait aucune) et
+        le test de la migration proposé."""
         self._begin_step("5 - Cleaning up database after upgrade")
 
         print(
@@ -3430,11 +3407,15 @@ class TodoUpgrade:
         cmd_backup = f"{cmd_backup_template} {database_name_upgrade}_finish_{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}"
         print(f"✨ {t('A backup can be created')} :\n{cmd_backup}")
         hint = t("[Y/n]: ").replace("]", f", {t('or type filename.zip')}]", 1)
-        status = self.ask(
-            f"💬 {t('Export a backup?')} {hint}", default="y"
-        ).strip()
+        try:
+            answer = self.ask(
+                f"💬 {t('Export a backup?')} {hint}", default="y"
+            )
+        except EOFError:
+            # Ctrl+D : « » ne demande aucune sauvegarde (`backup_command`).
+            answer = ""
         cmd_backup = self.backup_command(
-            status, cmd_backup_template, cmd_backup
+            answer, cmd_backup_template, cmd_backup
         )
         if cmd_backup:
             self.todo_upgrade_execute(cmd_backup)

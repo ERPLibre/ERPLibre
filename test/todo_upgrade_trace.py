@@ -20,8 +20,8 @@ liste de ce que la migration a fait, dans l'ordre :
   et `status` ou `raise` quand le scénario fait échouer la commande ;
 - `port` : chaque question du port (genre, texte sans ses entrées,
   défaut, options, `timeout_s`, `back`), puis `answer` ; `notice` ;
-- `ask` : chaque invite d'`auto_ask.ask` — `self.ask` et `ask_gate` —,
-  son défaut, puis `answer` ; « <deadline> » quand le mode automatique
+- `ask` : chaque invite d'`auto_ask.ask` (celles de `self.ask`), son
+  défaut, puis `answer` ; « <deadline> » quand le mode automatique
   prend le défaut ;
 - `write` : à chaque `write_config`, les clés de la progression qui ont
   changé depuis l'écriture précédente, `drop` celles qui ont disparu ;
@@ -237,8 +237,9 @@ SCENARIOS = {
     "17_neutralization_skipped": {
         "replies": (*FRESH, ("Neutralize the database", " n ")),
     },
-    "18_pause_before_openupgrade_ignores_x": {
-        "replies": (*FRESH, ("Press to continue", "x")),
+    # « x » n'est pas une réponse de la pause : dite invalide, elle revient.
+    "18_pause_before_openupgrade_asks_again_on_x": {
+        "replies": (*FRESH, ("OpenUpgrade runs once", "x")),
     },
     "19_restore_interrupted_then_relaunched": {
         "replies": (*FRESH, *RESUMED, ("Your choice", "")),

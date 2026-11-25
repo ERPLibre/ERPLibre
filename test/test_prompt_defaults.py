@@ -1253,12 +1253,12 @@ class TestTheGate(EnvCase):
                 self.assertEqual(heard, [(cle, TodoUpgrade.AUTO_DELAY, True)])
 
 
-class TestTheGateKeepsItsTextCallers(unittest.TestCase):
-    """`ask_gate` reste une question texte pour une invite qui n'est pas un
-    oui/non : la pause avant un palier (Entrée rend la main). Les portes
-    oui/non passent par `self.confirm`. Ce que la pause fait de sa réponse
-    dans le déroulé, la trace de la migration le fixe
-    (`test_upgrade_run_trace`, scénario 18)."""
+class TestTheGatesAndPausesOfTheRun(unittest.TestCase):
+    """Les portes oui/non du déroulé passent par `self.confirm`, ses pauses
+    par `self.pause` : la pause avant OpenUpgrade, celle des doublons du
+    palier F et celle qui suit le test Selenium d'un palier. Ce que les
+    pauses font de leur réponse, la trace de la migration le fixe
+    (`test_upgrade_run_trace`)."""
 
     @staticmethod
     def tree():
@@ -1282,31 +1282,21 @@ class TestTheGateKeepsItsTextCallers(unittest.TestCase):
                     found.append(node.name)
         return sorted(found)
 
-    def test_the_text_callers_stay(self):
-        # Un dans le déroulé, quelle que soit l'étape qui le porte.
+    def test_the_pauses_of_the_run(self):
         deroule = set(run_methods())
-        appelants = self.calls("ask_gate")
         self.assertEqual(
-            (
-                sum(nom in deroule for nom in appelants),
-                [nom for nom in appelants if nom not in deroule],
-            ),
-            (1, []),
+            [nom for nom in self.calls("pause") if nom in deroule],
+            [
+                "_bump_after_upgrade",
+                "_bump_migrate_database",
+                "_bump_search_missing",
+            ],
         )
 
     def test_the_yes_no_gates_confirm(self):
         appelants = self.calls("confirm")
         for nom, _cle, _defaut, _outil in GATES:
             self.assertIn(nom, appelants)
-
-    def test_a_text_answer_passes_through_untouched(self):
-        # Entrée rend la main : ask_gate rend la réponse telle quelle, sans
-        # la lire comme un oui ou un non.
-        upgrade = TodoUpgrade.__new__(TodoUpgrade)
-        for reponse in ("1", "", "1,2", "a"):
-            with self.subTest(reponse=reponse):
-                upgrade.ask = lambda prompt, default="", r=reponse: r
-                self.assertEqual(upgrade.ask_gate("? "), reponse)
 
 
 class TestTheSimplePromptsAreYesNoQuestions(EnvCase):
@@ -1740,8 +1730,8 @@ class TestTheBumpsOfTheMigration(MigrationRun):
     migration (non par défaut).
 
     Ici `execute` réussit chaque commande ; les outils de chaque palier,
-    sa porte d'attente et la sauvegarde finale (une question texte, à
-    laquelle le double répond non) sont des doubles muets."""
+    ses pauses et la sauvegarde finale (une question texte, à laquelle le
+    double répond non) sont des doubles muets."""
 
     BUMPS = {
         "target_odoo_version": "18.0",
@@ -1793,7 +1783,7 @@ class TestTheBumpsOfTheMigration(MigrationRun):
         for nom in self.TOOLS:
             setattr(upgrade, nom, lambda *_a, **_kw: 0)
         upgrade.get_rename_module = lambda modules, version: list(modules)
-        upgrade.ask_gate = lambda prompt, default="": ""
+        upgrade.pause = lambda text, letters=None: ""
         upgrade.ask = lambda prompt, default="": "n"
         # Le journal, dans l'ordre : ce que chaque écriture de la
         # progression retient de « a », puis chaque base ouverte.

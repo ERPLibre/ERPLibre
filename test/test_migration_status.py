@@ -379,19 +379,17 @@ class TestTheLetterIsFreeAndUniform(Base):
         self.assertIn('"v"', source)
 
     def test_the_state_letter_is_t_everywhere(self):
-        import inspect
+        self.assertEqual(set(TodoUpgrade.gate_letters()), {"b", "t"})
 
-        source = inspect.getsource(TodoUpgrade.ask_gate)
-        self.assertIn('reponse == "t"', source)
-
-    def test_every_gate_prompt_announces_it(self):
+    def test_no_gate_prompt_announces_them_by_hand(self):
+        # Le port les affiche, avec leur libellé, à chaque question de la
+        # porte (`gate_letters`) : une invite qui les écrirait elle-même
+        # divergerait d'une question à l'autre.
         chemin = os.path.join(REPO, "script", "todo", "todo_upgrade.py")
         with open(chemin) as handle:
             texte = handle.read()
-        # Une seule chaîne porte les deux raccourcis : les annoncer
-        # séparément les laisserait diverger d'une invite à l'autre.
-        self.assertGreaterEqual(texte.count("t = show the migration state"), 1)
-        self.assertNotIn("(b = go back to a previous step)", texte)
+        self.assertNotIn("t = show the migration state", texte)
+        self.assertNotIn("(b = go back", texte)
 
     def test_t_collides_with_no_other_answer(self):
         import inspect
@@ -408,13 +406,22 @@ class TestTheLetterIsFreeAndUniform(Base):
 
 class TestLookingIsNotAnswering(Base):
     def test_the_state_reopens_the_same_question(self):
+        from unittest import mock
+
+        from script.todo import ui
+        from script.todo.ui.port import ScriptedPort
+
         obj = TodoUpgrade.__new__(TodoUpgrade)
         vu = []
         obj.show_migration_status = lambda: vu.append("ouvert")
-        reponses = iter(["t", "t", "y"])
-        obj.ask = lambda prompt, default="": next(reponses)
-        self.assertEqual(obj.ask_gate("q : "), "y")
-        self.assertEqual(len(vu), 2)
+        with (
+            mock.patch("builtins.input", side_effect=AssertionError),
+            redirect_stdout(io.StringIO()),
+            ui.bind(ScriptedPort(["t", "t", ""])) as port,
+        ):
+            pause = obj.pause("q", letters=obj.gate_letters())
+        self.assertEqual(pause, "")
+        self.assertEqual((len(vu), port.answers), (2, []))
 
     def test_it_writes_before_it_reads(self):
         # L'écran lit le FICHIER de progression : ce qui vient de se passer

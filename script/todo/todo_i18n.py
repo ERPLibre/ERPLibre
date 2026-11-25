@@ -13256,14 +13256,6 @@ TRANSLATIONS = {
         "fr": "Module en double dans Odoo",
         "en": "Duplicate module in Odoo",
     },
-    "Duplicate module error detected, handle it": {
-        "fr": "Erreur de module en double détectée, la traiter",
-        "en": "Duplicate module error detected, handle it",
-    },
-    "manually then press enter to continue.": {
-        "fr": "manuellement puis Entrée pour continuer.",
-        "en": "manually then press enter to continue.",
-    },
     "What to do with the missing modules?": {
         "fr": "Que faire des modules manquants ?",
         "en": "What to do with the missing modules?",
@@ -13299,6 +13291,18 @@ TRANSLATIONS = {
     "The others have their code migrated, which writes in the addons repositories: %s.": {
         "fr": "Le code des autres est migré, ce qui écrit dans les dépôts d'addons : %s.",
         "en": "The others have their code migrated, which writes in the addons repositories: %s.",
+    },
+    "Handle the duplicate modules by hand, then continue.": {
+        "fr": "Réglez à la main les modules en double, puis continuez.",
+        "en": "Handle the duplicate modules by hand, then continue.",
+    },
+    "OpenUpgrade runs once you continue.": {
+        "fr": "OpenUpgrade se lance une fois que vous continuez.",
+        "en": "OpenUpgrade runs once you continue.",
+    },
+    "The migration continues once the Selenium test is done.": {
+        "fr": "La migration continue une fois le test Selenium fini.",
+        "en": "The migration continues once the Selenium test is done.",
     },
     "Missing module error detected, missing in": {
         "fr": "Erreur de module manquant détectée, manquant dans",
@@ -13395,10 +13399,6 @@ TRANSLATIONS = {
     "Open the server with Selenium to test this upgrade?": {
         "fr": "Ouvrir le serveur avec Selenium pour tester cette migration ?",
         "en": "Open the server with Selenium to test this upgrade?",
-    },
-    "Press enter to continue": {
-        "fr": "Entrée pour continuer",
-        "en": "Press enter to continue",
     },
     "Re-update i18n, purge the data and the tables": {
         "fr": "Remise à jour de l'i18n, purge des données et des tables",
@@ -14443,11 +14443,6 @@ TRANSLATIONS = {
     "Nothing to show yet.": {
         "fr": "Rien à montrer pour l'instant.",
         "en": "Nothing to show yet.",
-    },
-    "(b = go back a step, t = show the migration state)": {
-        "fr": "(b = revenir à une étape précédente,"
-        " t = afficher l'état de la migration)",
-        "en": "(b = go back a step, t = show the migration state)",
     },
     "Migration state (full screen)": {
         "fr": "État de la migration (plein écran)",
@@ -16004,10 +15999,6 @@ TRANSLATIONS = {
         "fr": "au moment du palier lui-même, en montrant ce que chacune"
         " contient.",
         "en": "at the version bump itself, showing what each one holds.",
-    },
-    "Press to continue": {
-        "fr": "Appuyez pour continuer",
-        "en": "Press to continue",
     },
     "(b = go back to a previous step)": {
         "fr": "(b = revenir à une étape précédente)",

@@ -362,12 +362,12 @@ class TestRewindOneVersionBump(unittest.TestCase):
 
 
 class TestBackGate(unittest.TestCase):
-    """Revenir à une étape précédente depuis une invite en cours de route.
+    """Revenir à une étape précédente depuis une pause de la migration
+    (`pause` et les lettres de `gate_letters`), joué sur le port scripté.
 
-    Ces invites ne demandaient qu'à continuer. S'apercevoir à ce moment-là
-    qu'une étape antérieure méritait un autre choix n'avait qu'une issue :
-    Ctrl+C, qui laisse la progression telle quelle et oblige à retrouver
-    l'écran de reprise. « b » fait le travail proprement.
+    « b » choisit l'étape, la confirme, rembobine la progression, l'écrit
+    et lève MigrationRewind ; y renoncer repose la même pause, qui
+    continue ensuite.
     """
 
     def setUp(self):
@@ -388,12 +388,15 @@ class TestBackGate(unittest.TestCase):
         todo_i18n._current_lang = "en"
 
     def gate(self, answers):
-        """(a arrêté ?, valeur rendue, progression) après ces réponses."""
-        import builtins
+        """(a arrêté ?, valeur rendue, progression) après ces réponses,
+        qui doivent toutes être lues."""
         import contextlib
         import io
+        from unittest import mock
 
+        from script.todo import ui
         from script.todo.todo_upgrade import MigrationRewind
+        from script.todo.ui.port import ScriptedPort
 
         upgrade = TodoUpgrade.__new__(TodoUpgrade)
         upgrade.dct_progression = {
@@ -404,23 +407,25 @@ class TestBackGate(unittest.TestCase):
             "state_3_clean_database": True,
         }
         upgrade.lst_command_executed = []
-        seq = iter(answers)
-        original = builtins.input
-        builtins.input = lambda *a: next(seq)
-        self.addCleanup(setattr, builtins, "input", original)
         stopped, returned = False, None
-        try:
-            with contextlib.redirect_stdout(io.StringIO()):
-                returned = upgrade.ask_gate("? ")
-        except MigrationRewind:
-            stopped = True
-        self.assertEqual(next(seq, None), None, "réponse non lue")
+        with (
+            mock.patch("builtins.input", side_effect=AssertionError),
+            contextlib.redirect_stdout(io.StringIO()),
+            ui.bind(ScriptedPort(list(answers))) as port,
+        ):
+            try:
+                returned = upgrade.pause("? ", letters=upgrade.gate_letters())
+            except MigrationRewind:
+                stopped = True
+        self.assertEqual(port.answers, [], "réponse non lue")
         return stopped, returned, upgrade.dct_progression
 
-    def test_a_normal_answer_passes_straight_through(self):
-        stopped, returned, _ = self.gate(["y"])
-        self.assertFalse(stopped)
-        self.assertEqual(returned, "y")
+    def test_continuing_passes_straight_through(self):
+        for answer in ("", "c"):
+            with self.subTest(answer=answer):
+                stopped, returned, _ = self.gate([answer])
+                self.assertFalse(stopped)
+                self.assertEqual(returned, "")
 
     def test_b_then_a_step_rewinds_and_stops(self):
         # L'étape 2, par le numéro que la liste affiche, [3], ou par son
@@ -436,24 +441,24 @@ class TestBackGate(unittest.TestCase):
                 self.assertNotIn("state_3_clean_database", progression)
 
     def test_cancelling_the_rewind_does_not_stop_the_migration(self):
-        # Renoncer au retour en arrière n'arrête pas la migration : on
-        # revient à la même invite, exactement là où l'on était.
-        stopped, returned, progression = self.gate(["b", "", "y"])
+        # Renoncer au retour en arrière n'arrête pas la migration : la
+        # même pause revient, exactement là où l'on était.
+        stopped, returned, progression = self.gate(["b", "", ""])
         self.assertFalse(stopped)
-        self.assertEqual(returned, "y")
+        self.assertEqual(returned, "")
         self.assertIn("state_3_clean_database", progression)
 
     def test_a_step_not_confirmed_is_not_a_rewind(self):
         # Une étape choisie, puis une réponse vide à la confirmation : rien
-        # n'est rembobiné, et l'invite reprend.
-        stopped, returned, progression = self.gate(["b", "3", "", "y"])
+        # n'est rembobiné, et la pause reprend.
+        stopped, returned, progression = self.gate(["b", "3", "", ""])
         self.assertFalse(stopped)
-        self.assertEqual(returned, "y")
+        self.assertEqual(returned, "")
         self.assertIn("state_3_clean_database", progression)
 
     def test_an_unknown_step_is_not_a_rewind(self):
         # « zzz » est dit invalide et la question revient ; la réponse vide
-        # qui suit renonce, et l'invite reprend.
+        # qui suit renonce, et la pause reprend.
         stopped, returned, progression = self.gate(["b", "zzz", "", ""])
         self.assertFalse(stopped)
         self.assertEqual(returned, "")
