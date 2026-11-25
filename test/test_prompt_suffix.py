@@ -95,7 +95,9 @@ class TestLesInvitesFurentTrouvees(unittest.TestCase):
     """Sans ceci, une recherche cassée rendrait tous les tests verts."""
 
     def test_the_search_finds_prompts(self):
-        self.assertGreater(len(_invites()), 20)
+        # Un plancher, pas un compte : il baisse à mesure que les
+        # `click.prompt` passent au port.
+        self.assertGreater(len(_invites()), 10)
 
     def test_a_known_prompt_is_among_them(self):
         # Une invite que `click.prompt` pose, celle du réseau à

@@ -63,8 +63,14 @@ Entry("My feature - What it does", "_my_feature"),
 menu runs it, the navigation telemetry TUI and the web page do not. A menu
 file holds registry calls with literal arguments, nothing else. A numbered
 menu is always declared: `TestGuards` in `test/test_todo_ui_legacy.py`
-refuses a menu loop numbered by hand in `script/todo/`, except the loops
-named in `NUMBERED_LOOPS`, in the same test file, a list that only shrinks.
+refuses a menu loop numbered by hand in `script/todo/`, without exception.
+Inside a command, a choice goes through `ui.choose`, which numbers its
+options in brackets, and a pause through `ui.pause`, which offers
+Continue; neither prints its entries nor says "press Enter". A choice of
+the database migration (`TodoUpgrade`) counts down in automatic mode:
+`ui.choose(…, timeout=…)`, or `self.choose` and `self.pause`. A value
+typed after a question reads `ui.ask` under `try … except EOFError`, so
+that Ctrl+D goes back instead of ending TODO.
 
 3. **Keep the menu method as it is**: the public method of a declared menu
 stays `return navigate(self, menus_git.GIT)`. A new submenu is a `Menu(...)`

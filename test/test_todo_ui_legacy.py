@@ -10,7 +10,8 @@ sys.stdout d'urwid, le navigateur que todo.py importe sous son nom court)
 et les menus du vrai TODO se vérifient dans un processus à part, HOME
 temporaire, la capture posée avant tout import de TODO comme dans le
 worker. Des gardes lisent le code : les écrans qui numérotent sans
-crochets et les menus numérotés écrits à la main, épinglés, et les formes
+crochets, épinglés ; les menus numérotés écrits à la main, refusés ; les
+valeurs tapées après une question sans rattraper Ctrl+D ; et les formes
 que la capture ne voit pas.
 """
 
@@ -79,11 +80,44 @@ with open(sys.argv[2], "w") as out:
 """
 
 
-# Écrans connus qui numérotent sans crochets : ils restent des questions
-# texte. La liste ne fait que rétrécir : un écran neuf numérote entre
-# crochets, et un écran converti en sort.
-EXCEPTIONS = set()
-ASKS = {"input", "click.prompt", "click.confirm", "self.ask", "auto_ask.ask"}
+# Écrans qui numérotent sans crochets des étapes à suivre dans l'ordre, et
+# non un choix : leurs numéros sont dans les clés traduites. (fichier,
+# fonction) -> raison ; la table ne fait que baisser : un écran neuf
+# numérote entre crochets, ou met ses étapes en puces.
+PROCEDURES = {
+    ("script/todo/qemu_access.py", "_qemu_scrcpy_tunnel"): (
+        "les étapes de l'émulateur puis du tunnel, à faire dans l'ordre"
+    ),
+    ("script/todo/qemu_cache_menu.py", "_cache_sans_sudo_la_bas"): (
+        "les deux issues décrites, la seconde lancée par le oui/non qui suit"
+    ),
+}
+# Les questions d'un écran : les appels bruts, la lecture à rebours de la
+# migration, et celles du port, directes ou par la porte de TodoUpgrade.
+ASKS = {
+    "input",
+    "click.prompt",
+    "click.confirm",
+    "auto_ask.ask",
+    "ui.ask",
+    "ui.secret",
+    "ui.confirm",
+    "ui.choose",
+    "ui.menu",
+    "ui.pause",
+    "self.ask",
+    "self.confirm",
+    "self.choose",
+    "self.pause",
+}
+# Écrans dont une ligne a la forme d'une numérotation sans en être une :
+# (fichier, fonction) -> ce que la ligne est. La table ne fait que baisser.
+NOT_NUMBERINGS = {
+    ("script/todo/todo_upgrade.py", "_bump_missing_choice"): (
+        "« {module} - {chemin} », le libellé d'un module manquant, qu'une"
+        " puce précède"
+    ),
+}
 NUMBERINGS = {
     "bracket": re.compile(r"^\s*\[(\d+|\{\}|[a-zA-Z]{1,3})\]\s"),
     "paren": re.compile(r"^\s*(\d+|\{\})\)\s"),
@@ -136,16 +170,73 @@ RAW_CALLS = {
     "script/vpn/runner.py": 1,
     "script/vpn/vault.py": 2,
 }
-# Les menus numérotés écrits à la main hors du navigateur, par (fichier,
-# fonction), chacun avec ce que le registre ne sait pas en dire. La liste
-# ne fait que rétrécir, et son test en borne les noms : un menu neuf se
-# déclare dans script/todo/menus/, et un menu déclaré en sort.
-NUMBERED_LOOPS = {}
 # Une entrée fixe d'un menu : « [k] », k un chiffre ou une lettre.
 FIXED_ENTRY = re.compile(r"\[([0-9A-Za-z])\]")
-# Les questions d'une boucle de menu : celles de ASKS, et celles de
-# script.todo.ui, où RAW_CALLS envoie toute question neuve.
-LOOP_ASKS = ASKS | {"ui.ask", "ui.menu", "ui.choose", "ui.confirm"}
+# Les questions d'une boucle de menu : celles d'un écran.
+LOOP_ASKS = ASKS
+# Les lectures d'une valeur tapée, où Ctrl+D lève EOFError (Abort pour
+# click), et les questions après lesquelles une valeur tapée ne doit plus
+# terminer TODO : Ctrl+D à la question y revient déjà.
+VALUE_READS = {
+    "input",
+    "click.prompt",
+    "click.confirm",
+    "getpass",
+    "getpass.getpass",
+    "ui.ask",
+    "ui.secret",
+    "self.ask",
+    "auto_ask.ask",
+}
+QUESTIONS = {
+    "ui.choose",
+    "ui.confirm",
+    "ui.menu",
+    "ui.pick_path",
+    "self.choose",
+    "self.confirm",
+    "self.pause",
+}
+# Une méthode dont le nom dit qu'elle fait choisir pose une question :
+# `self._pve_pick_vm`, `self.db_manager.select_backup_path`.
+PICKER = re.compile(r"(^|_)(pick|choose|choisir|select)(_|$)")
+# Ce qu'une clause `except` doit nommer pour rattraper Ctrl+D ; une clause
+# nue rattrape tout. click change EOFError en Abort : pour une lecture de
+# click, il faut Abort ou une classe qui le contient, EOFError ne suffit
+# pas.
+CATCHES_EOF = {"EOFError", "Exception", "BaseException"}
+CLICK_ABORT = {"click.Abort", "click.exceptions.Abort"}
+CATCHES_CLICK_EOF = CLICK_ABORT | {"Exception", "BaseException"}
+# Les aides qui laissent remonter EOFError par contrat, chacune avec ceux
+# qui le rattrapent : leurs propres lectures ne sont pas relevées, et
+# chacun de leurs appels `self.<aide>(…)` compte comme une lecture.
+CATCHING_CALLERS = {
+    "_qemu_ask_value": "_qemu_ask_cpu, _qemu_ask_ram et _qemu_ask_disk",
+    "_qemu_ask_cpu": (
+        "_qemu_prompt_resources, _qemu_customize_vms, _pve_deploy_prompts"
+    ),
+    "_qemu_ask_ram": (
+        "_qemu_prompt_resources, _qemu_customize_vms, _pve_deploy_prompts"
+    ),
+    "_qemu_ask_disk": "_qemu_prompt_resources, _qemu_customize_vms",
+    "_vpn_ask": "_vpn_ask_fields, _vpn_ask_form, puis _vpn_edit_profile",
+    "_vpn_ask_fields": "_vpn_ask_form, puis _vpn_edit_profile",
+    "_vpn_ask_form": "_vpn_edit_profile",
+    "_qemu_hw_ask": "_qemu_hw_prompts",
+    "_container_mot_de_passe_maitre": (
+        "_container_restaurer_base et _container_supprimer_base"
+    ),
+}
+# Les fonctions qui lisent encore une valeur tapée après une question hors
+# d'un `try` : (fichier, fonction) -> raison. La table ne fait que baisser.
+VALUES_LEFT = {
+    ("script/todo/container_menu.py", "_container_supprimer_base"): (
+        "la confirmation tapée du nom de la base, avant de la supprimer"
+    ),
+    ("script/todo/todo.py", "callback_make_mobile_home"): (
+        "le formulaire de personnalisation de l'application mobile"
+    ),
+}
 # Les comparaisons qui égalent une réponse à un numéro.
 MATCHES = (ast.Eq, ast.NotEq, ast.In, ast.NotIn)
 
@@ -199,41 +290,56 @@ def _skeleton(node) -> str:
     return ""
 
 
-def screens() -> dict:
-    """(fichier, fonction) -> numérotations de chaque écran de script/todo :
-    une fonction qui pose une question et dont les chaînes portent des
-    lignes numérotées, ou qui appelle fill_help_info (des crochets). Le
-    libellé passé à `self._begin_step` n'en est pas une : c'est la marque
+def _journal_markers(nodes) -> set:
+    """Les id des nœuds de `nodes` passés à `self._begin_step` : la marque
     d'une étape dans le journal de migration, pas une ligne d'écran."""
+    return {
+        id(part)
+        for node in nodes
+        if isinstance(node, ast.Call)
+        and _dotted(node.func) == "self._begin_step"
+        for arg in node.args
+        for part in ast.walk(arg)
+    }
+
+
+def screen_numberings(function) -> set:
+    """Les numérotations de l'écran `function` : celles de ses chaînes
+    (NUMBERINGS), et « bracket » pour un appel de fill_help_info ; un
+    ensemble vide quand elle ne pose aucune question (ASKS). Le libellé
+    d'une étape du journal n'en est pas (`_journal_markers`)."""
+    nodes = list(_own_nodes(function))
+    skipped = _journal_markers(nodes)
+    asks, numberings = False, set()
+    for node in nodes:
+        if isinstance(node, ast.Call):
+            name = _dotted(node.func)
+            asks = asks or name in ASKS
+            if name.endswith("fill_help_info"):
+                numberings.add("bracket")
+        if id(node) in skipped:
+            continue
+        for line in _skeleton(node).splitlines():
+            numberings.update(
+                kind
+                for kind, pattern in NUMBERINGS.items()
+                if pattern.match(line)
+            )
+    return numberings if asks else set()
+
+
+def screens() -> dict:
+    """(fichier, fonction) -> numérotations de chaque écran de script/todo
+    qui en a (`screen_numberings`)."""
     found = {}
     for path in sorted((REPO / "script" / "todo").rglob("*.py")):
         rel = path.relative_to(REPO).as_posix()
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for function in ast.walk(tree):
-            if not isinstance(
-                function, (ast.FunctionDef, ast.AsyncFunctionDef)
-            ):
-                continue
-            asks, numberings, markers = False, set(), set()
-            # Un appel vient avant ses arguments dans `_own_nodes`.
-            for node in _own_nodes(function):
-                if isinstance(node, ast.Call):
-                    name = _dotted(node.func)
-                    asks = asks or name in ASKS
-                    if name.endswith("fill_help_info"):
-                        numberings.add("bracket")
-                    if name == "self._begin_step":
-                        markers.update(map(id, node.args))
-                if id(node) in markers:
-                    continue
-                for line in _skeleton(node).splitlines():
-                    numberings.update(
-                        kind
-                        for kind, pattern in NUMBERINGS.items()
-                        if pattern.match(line)
-                    )
-            if asks and numberings:
-                found[(rel, function.name)] = numberings
+            if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                numberings = screen_numberings(function)
+                if numberings:
+                    found[(rel, function.name)] = numberings
     return found
 
 
@@ -371,6 +477,86 @@ def blind_spots(source, rel) -> list:
             and rel not in STDIN_READERS
         ):
             found.append(f"{rel}:{node.lineno} sys.{node.attr}")
+    return found
+
+
+def _caught(handler) -> set:
+    """Les noms qu'une clause `except` rattrape ; tous pour une clause
+    nue."""
+    if handler.type is None:
+        return CATCHES_EOF | CLICK_ABORT
+    types = (
+        handler.type.elts
+        if isinstance(handler.type, ast.Tuple)
+        else [handler.type]
+    )
+    return {_dotted(kind) for kind in types}
+
+
+def _calls_under(node, caught, out):
+    """Ajoute à `out` chaque appel de `node` en paire (appel, noms que
+    rattrapent les `try` qui l'entourent), hors des fonctions et classes
+    que `node` définit."""
+    if isinstance(
+        node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+    ):
+        return
+    if isinstance(node, ast.Call):
+        out.append((node, caught))
+    if isinstance(node, (ast.Try, ast.TryStar)):
+        inner = caught.union(*map(_caught, node.handlers))
+        for child in node.body:
+            _calls_under(child, inner, out)
+        for child in (*node.handlers, *node.orelse, *node.finalbody):
+            _calls_under(child, caught, out)
+        return
+    for child in ast.iter_child_nodes(node):
+        _calls_under(child, caught, out)
+
+
+def _is_question(name) -> bool:
+    """Vrai pour l'appel `name` d'une question : QUESTIONS, ou une méthode
+    de `self` dont le dernier segment du nom fait choisir (PICKER)."""
+    return name in QUESTIONS or (
+        name.startswith("self.")
+        and PICKER.search(name.rsplit(".", 1)[-1]) is not None
+    )
+
+
+def values_after_a_question(source) -> dict:
+    """fonction -> lignes de `source` où une valeur tapée (VALUE_READS, ou
+    un appel `self.<aide>` d'une aide de CATCHING_CALLERS) se lit après la
+    première question de sa fonction (`_is_question`), dans l'ordre du
+    source, hors d'un `try` qui rattrape EOFError (Abort, pour click).
+    Une aide de CATCHING_CALLERS n'est pas lue elle-même : ses appelants
+    le sont.
+
+    La garde ne voit pas une aide qui lit une valeur sans être dans
+    CATCHING_CALLERS, appelée après une question chez son appelant : le
+    test du site la couvre. Elle ne suit pas une boucle qui repose une
+    question après la lecture."""
+    reads = VALUE_READS | {f"self.{name}" for name in CATCHING_CALLERS}
+    found = {}
+    for function in ast.walk(ast.parse(source)):
+        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if function.name in CATCHING_CALLERS:
+            continue
+        calls = []
+        for statement in function.body:
+            _calls_under(statement, set(), calls)
+        calls.sort(key=lambda pair: (pair[0].lineno, pair[0].col_offset))
+        asked = False
+        for call, caught in calls:
+            name = _dotted(call.func)
+            if _is_question(name):
+                asked = True
+                continue
+            enough = CATCHES_EOF
+            if name.startswith("click."):
+                enough = CATCHES_CLICK_EOF
+            if asked and name in reads and not caught & enough:
+                found.setdefault(function.name, []).append(call.lineno)
     return found
 
 
@@ -888,8 +1074,38 @@ class TestGuards(unittest.TestCase):
     def test_only_the_known_screens_number_without_brackets(self):
         found = screens()
         others = {key for key, kinds in found.items() if kinds != {"bracket"}}
-        self.assertEqual(others, EXCEPTIONS)
+        self.assertEqual(sorted(set(NOT_NUMBERINGS) - others), [])
+        others -= set(NOT_NUMBERINGS)
+        self.assertEqual(others, set(PROCEDURES))
+        # Une recherche cassée ne trouverait aucun écran, à crochets ou non.
         self.assertGreater(len(found), 2 * len(others))
+
+    def test_the_screen_guard_sees_each_form(self):
+        # Un écran : une question, du port ou brute, et une ligne numérotée
+        # qu'il imprime ou pose. Une ligne seule, sans question, et la
+        # marque d'une étape du journal n'en sont pas.
+        def kinds(*lines):
+            body = "".join(f"    {line}\n" for line in lines)
+            source = f"def screen(self, xs, n, x):\n{body}"
+            return screen_numberings(ast.parse(source).body[0])
+
+        seen = [
+            ('print("  1. Start it")', 'ui.confirm("Go?")'),
+            ('print("  1) Allow it")', 'self.pause("Done?")'),
+            ('ui.choose("1. Pick\\n2. Other", xs)',),
+            ('print(f"  {n} - {x}")', 'ui.ask("Name: ")'),
+            ('print("  [1] A")', 'self.choose("?", xs)'),
+        ]
+        for lines in seen:
+            with self.subTest(lines=lines):
+                self.assertNotEqual(kinds(*lines), set())
+        unseen = [
+            ('print("  1. Start it")',),
+            ('self._begin_step("0 - Inspect zip")', 'self.pause("?")'),
+        ]
+        for lines in unseen:
+            with self.subTest(lines=lines):
+                self.assertEqual(kinds(*lines), set())
 
     def test_no_form_escapes_the_capture(self):
         found = []
@@ -919,8 +1135,9 @@ class TestGuards(unittest.TestCase):
         self.assertEqual(lower, [], "lower RAW_CALLS to these counts")
 
     def test_no_numbered_menu_is_written_by_hand(self):
-        # Hors du navigateur, dans script/todo/ : les seuls menus numérotés
-        # écrits à la main sont ceux de NUMBERED_LOOPS.
+        # Hors du navigateur, dans script/todo/ : aucun menu numéroté écrit
+        # à la main, sans exception. Un menu se déclare au registre, un
+        # choix passe par `ui.choose`.
         found = set()
         for path in sorted((REPO / "script" / "todo").rglob("*.py")):
             rel = path.relative_to(REPO).as_posix()
@@ -928,24 +1145,108 @@ class TestGuards(unittest.TestCase):
                 continue
             names = numbered_loops(path.read_text(encoding="utf-8"))
             found |= {(rel, name) for name in names}
-        listed = set(NUMBERED_LOOPS)
         self.assertEqual(
-            sorted(found - listed),
+            sorted(found), [], "declare the menu in script/todo/menus/"
+        )
+
+    def test_a_value_after_a_question_survives_ctrl_d(self):
+        # Dans script/todo, hors du port et de la page : une valeur tapée
+        # après une question rattrape Ctrl+D, comme la question avant elle.
+        found = {}
+        for path in sorted((REPO / "script" / "todo").rglob("*.py")):
+            rel = path.relative_to(REPO).as_posix()
+            if rel.startswith(("script/todo/ui/", "script/todo/web/")):
+                continue
+            source = path.read_text(encoding="utf-8")
+            for name, lines in values_after_a_question(source).items():
+                found[(rel, name)] = lines
+        self.assertEqual(
+            {key: found[key] for key in sorted(set(found) - set(VALUES_LEFT))},
+            {},
+            "read the value under try … except EOFError",
+        )
+        self.assertEqual(
+            sorted(set(VALUES_LEFT) - set(found)),
             [],
-            "declare the menu in script/todo/menus/",
+            "remove these from VALUES_LEFT",
         )
-        self.assertEqual(
-            sorted(listed - found),
-            [],
-            "remove these from NUMBERED_LOOPS",
-        )
-        # Le plafond : un ensemble vide, qui ne gagne aucun nom ; un menu
-        # neuf se déclare au registre.
-        self.assertEqual(
-            set(NUMBERED_LOOPS),
-            set(),
-            "declare the menu in script/todo/menus/, never list it here",
-        )
+
+    def test_each_helper_that_lets_ctrl_d_rise_exists(self):
+        # Un nom de CATCHING_CALLERS qu'aucune fonction ne porte plus
+        # laisserait les appels de l'aide renommée hors des lectures.
+        defined = {
+            node.name
+            for path in (REPO / "script" / "todo").rglob("*.py")
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
+        self.assertEqual(sorted(set(CATCHING_CALLERS) - defined), [])
+
+    def test_the_value_guard_sees_each_form(self):
+        # Une lecture après une question (du port, de la porte, ou d'une
+        # méthode qui fait choisir), hors d'un `try` qui rattrape Ctrl+D ;
+        # un appel d'une aide qui le laisse remonter en est une, comme une
+        # lecture de click sous un simple `except EOFError`. Avant la
+        # question, après un `select.select`, sous `except EOFError`, sous
+        # `except Abort` pour click, dans une fonction imbriquée, ou dans
+        # l'aide elle-même, ce n'en est pas.
+        def body(*lines, name="action"):
+            text = "".join(f"    {line}\n" for line in lines)
+            return f"def {name}(self):\n{text}"
+
+        def guarded(line, *caught):
+            handler = (
+                f"except ({', '.join(caught)},):" if caught else "except:"
+            )
+            return ["try:", f"    {line}", handler, "    return"]
+
+        seen = [
+            body('ui.confirm("Go?")', 'x = ui.ask("Name: ")'),
+            body('a = ui.choose("?", xs)', 'x = input("Name: ")'),
+            body('a = self.choose("?", xs)', 'x = self.ask("Name: ")'),
+            body("p = self.select_backup_path()", "x = getpass.getpass()"),
+            body('self.pause("?")', 'x = self._vpn_ask("Name", "")'),
+            body("vm = self._pve_pick_vm()", 'x = ui.ask("Size: ")'),
+            body(
+                'ui.confirm("Go?")',
+                *guarded('x = ui.ask("Name: ")', "click.exceptions.Abort"),
+            ),
+            body(
+                'ui.confirm("Go?")',
+                *guarded('x = ui.ask("Name: ")', "ValueError"),
+            ),
+            body(
+                'ui.confirm("Go?")',
+                *guarded('x = click.prompt("Name")', "EOFError"),
+            ),
+        ]
+        for source in seen:
+            with self.subTest(source=source):
+                self.assertEqual(
+                    list(values_after_a_question(source)), ["action"]
+                )
+        unseen = [
+            body('x = ui.ask("Name: ")', 'ui.confirm("Go?")'),
+            body("r = select.select([], [], [], 1)", 'x = input("")'),
+            body(
+                'ui.confirm("Go?")',
+                *guarded('x = ui.ask("Name: ")', "EOFError"),
+            ),
+            body(
+                'ui.confirm("Go?")',
+                *guarded('x = click.prompt("Name")', "click.exceptions.Abort"),
+            ),
+            body('ui.confirm("Go?")', *guarded('x = input("Name: ")')),
+            body(
+                'ui.confirm("Go?")',
+                "def inner():",
+                '    return ui.ask("Name: ")',
+            ),
+            body('ui.confirm("Go?")', 'x = ui.ask("Name: ")', name="_vpn_ask"),
+        ]
+        for source in unseen:
+            with self.subTest(source=source):
+                self.assertEqual(values_after_a_question(source), {})
 
     def test_the_loop_guard_sees_each_form(self):
         # Un menu numéroté : des entrées fixes, ou, dans un `while`, des
