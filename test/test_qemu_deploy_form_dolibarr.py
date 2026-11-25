@@ -369,6 +369,29 @@ class TestLaConfigurationDolibarr(unittest.TestCase):
                 self.assertEqual([], vu["apres_echap"])
                 self.assertEqual([vu["config"]], recu)
 
+    def test_a_row_override_is_not_kept_for_next_time(self):
+        # Seule la configuration commune devient le départ de la fois
+        # suivante : la surcharge d'une VM n'est le défaut de personne.
+        for nom in FORMES:
+            with self.subTest(nom):
+                recu = []
+
+                async def gestes(app, pilote, vu):
+                    await commun(app, pilote, DOLI)
+                    app.action_dolibarr_config_row(0)
+                    await ouvrir_et_saisir(app, pilote, NOM_RANGEE)
+                    vu["surcharge"] = list(recu)
+                    vu["rangee"] = app.rows[0]["vm"].get("dolibarr")
+                    await pilote.press("f10")
+                    await ouvrir_et_saisir(app, pilote, NOM_COMMUN)
+
+                vu = scenario(nom, ["ubuntu"], gestes, ctx_dolibarr(nom, recu))
+                self.assertEqual([], vu["surcharge"])
+                self.assertEqual(NOM_RANGEE, vu["rangee"]["company"]["name"])
+                self.assertEqual(
+                    [NOM_COMMUN], [c["company"]["name"] for c in recu]
+                )
+
     def test_summary_line_follows_the_config(self):
         for nom in FORMES:
             with self.subTest(nom):

@@ -93,7 +93,8 @@ again with `--confirm`, except for `--show` and `--dry-run`. Exit status: 0
 done (or nothing to do), 1 failure, 2 refused before any write.
 
 The last answers are kept in `$XDG_STATE_HOME/erplibre/todo/dolibarr_setup.json`
-(`~/.local/state` by default), mode 0600: they hold company data.
+(`~/.local/state` by default), mode 0600: they hold company data. A deployment
+form keeps its common configuration there, never a per-VM override.
 `install_native.py --timezone` sets the `date.timezone` of a development
 PHP-FPM pool (the OS zone by default, UTC when it has none).
 
@@ -199,7 +200,8 @@ fait (ou rien à faire), 1 échec, 2 refus avant toute écriture.
 
 Les dernières réponses sont gardées dans
 `$XDG_STATE_HOME/erplibre/todo/dolibarr_setup.json` (`~/.local/state` par
-défaut), mode 0600 : elles portent des données de société.
+défaut), mode 0600 : elles portent des données de société. Un formulaire de
+déploiement y garde sa configuration commune, jamais la surcharge d'une VM.
 `install_native.py --timezone` fixe le `date.timezone` du pool PHP-FPM de
 développement (le fuseau du système par défaut, UTC à défaut).
 

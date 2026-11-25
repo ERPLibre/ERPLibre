@@ -10,8 +10,9 @@ surcharge « dolibarr » d'une rangée, et la rend à la spec par
 qemu_dolibarr.config_for.
 
 Le formulaire ne fait aucune entrée-sortie : la configuration de départ
-arrive par `ctx["defaults"]["dolibarr"]`, la saisie enregistrée repart par
-le rappel `ctx["dolibarr_sink"]`.
+arrive par `ctx["defaults"]["dolibarr"]`, la configuration commune
+enregistrée repart par le rappel `ctx["dolibarr_sink"]`. La surcharge d'une
+rangée n'y repart pas : elle ne vaut que pour sa VM.
 
 Les widgets de l'écran portent des ids « dlb_* », qu'aucun gestionnaire du
 formulaire ne reconnaît, et ses gestionnaires arrêtent leurs messages : un
@@ -347,11 +348,12 @@ class DolibarrMixin:
             return {}
         return {"dolibarr": copy.deepcopy(self.dolibarr_config)}
 
-    def _dolibarr_saved(self, cfg) -> None:
-        """Après un enregistrement : le rappel garde la saisie pour la fois
-        suivante, puis le plan et l'historique la prennent en compte. Un
-        rappel qui échoue n'empêche pas le déploiement de s'en servir."""
-        sink = self._extras.get("dolibarr_sink")
+    def _dolibarr_saved(self, cfg, remember=True) -> None:
+        """Après un enregistrement : si `remember`, le rappel garde la
+        saisie pour la fois suivante ; puis le plan et l'historique la
+        prennent en compte. Un rappel qui échoue n'empêche pas le
+        déploiement de s'en servir."""
+        sink = self._extras.get("dolibarr_sink") if remember else None
         if sink is not None:
             try:
                 sink(cfg)
@@ -389,7 +391,8 @@ class DolibarrMixin:
     def action_dolibarr_config_row(self, index: int) -> None:
         """Ouvre l'écran sur la configuration de la rangée `index` : la
         sienne, sinon la commune. Le résultat devient sa surcharge
-        « dolibarr », retirée quand il égale la configuration commune.
+        « dolibarr », retirée quand il égale la configuration commune. Il
+        ne va pas au rappel : la fois suivante part de la commune.
 
         La VM est retrouvée par sa clé à la fermeture : le plan a pu changer
         pendant que l'écran était ouvert."""
@@ -412,7 +415,7 @@ class DolibarrMixin:
                 "dolibarr",
                 None if cfg == self.dolibarr_config else cfg,
             )
-            self._dolibarr_saved(cfg)
+            self._dolibarr_saved(cfg, remember=False)
 
         self.push_screen(
             dolibarr_screen()(
