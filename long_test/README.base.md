@@ -435,7 +435,9 @@ directory and `htdocs/`).
 
 A real run needs `sudo`, `/dev/kvm` and a clean working tree: the VM is
 created by `sudo deploy_qemu.py` and destroyed by UUID through
-`sudo -n virsh`.
+`sudo -n virsh`. The VM installs Python with `mise`, a precompiled
+CPython, which is faster: a green run does not cover the menu's default
+Python provider.
 
 ## Starting from a host you already have
 
@@ -919,7 +921,9 @@ et le compte de l'API que `setup.py` refait par-dessus la base chargée, et
 
 Une vraie course demande `sudo`, `/dev/kvm` et un arbre de travail propre :
 la VM est créée par `sudo deploy_qemu.py` et détruite par son UUID au moyen
-de `sudo -n virsh`.
+de `sudo -n virsh`. La VM installe Python par `mise`, un CPython
+précompilé, plus rapide : une course verte ne couvre pas le fournisseur
+Python par défaut du menu.
 
 ## Partir d'un hôte qu'on possède déjà
 

@@ -430,7 +430,9 @@ directory and `htdocs/`).
 
 A real run needs `sudo`, `/dev/kvm` and a clean working tree: the VM is
 created by `sudo deploy_qemu.py` and destroyed by UUID through
-`sudo -n virsh`.
+`sudo -n virsh`. The VM installs Python with `mise`, a precompiled
+CPython, which is faster: a green run does not cover the menu's default
+Python provider.
 
 ## Starting from a host you already have
 

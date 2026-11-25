@@ -52,6 +52,7 @@ from descente import (  # noqa: E402
     drapeaux_cache,
     retirer_alias,
 )
+from install_erplibre_home import OPTIONS_SSH as _OPTIONS_SSH  # noqa: E402
 from install_erplibre_home import (  # noqa: E402
     _ajouter,
     adresse_de,
@@ -61,7 +62,6 @@ from install_erplibre_home import (  # noqa: E402
     deposer_code,
     lancer,
     rafraichir_sudo,
-    ssh_base,
 )
 
 from script.dolibarr import api, lib_dolibarr, setup_config  # noqa: E402
@@ -187,6 +187,17 @@ def commande_preparation():
     )
 
 
+# Les options ssh d'install_erplibre_home.py, OpenSSH réduit aux erreurs :
+# avec UserKnownHostsFile=/dev/null, il écrit sinon « Warning: Permanently
+# added … » sur stderr à chaque connexion.
+OPTIONS_SSH = _OPTIONS_SSH + ["-o", "LogLevel=ERROR"]
+
+
+def ssh_base(cible):
+    """argv de ssh vers `cible`, la commande distante à ajouter."""
+    return ["ssh"] + OPTIONS_SSH + [cible]
+
+
 def _q(texte):
     return shlex.quote(str(texte))
 
@@ -263,12 +274,17 @@ def cmd_fuseau(fiche):
 
 def cmd_api(fiche):
     """Le corps de GET /api/index.php/thirdparties?limit=1, puis le code
-    HTTP. La clé est lue dans la VM, sous private/, et n'en sort pas."""
+    HTTP. La clé est lue dans la VM, sous private/, et n'en sort pas :
+    printf, intégré au shell, l'écrit dans un fichier d'en-tête de mktemp
+    (0600), que curl lit par « -H @fichier » ; elle n'est dans l'argv
+    d'aucun processus. Le fichier est retiré, et le code de curl rendu."""
     cle = f"{DEPOT}/{api.KEYS}/{qd.INSTANCE}.key"
     url = _q(fiche["url"] + "/api/index.php/thirdparties?limit=1")
     return (
-        f'k=$(cat {cle}) && curl -sS -H "DOLAPIKEY: $k"'
-        f" -w '\\n%{{http_code}}' {url}"
+        f"f=$(mktemp) || exit 1; k=$(cat {cle})"
+        ' && printf \'DOLAPIKEY: %s\\n\' "$k" > "$f"'
+        f" && curl -sS -H @\"$f\" -w '\\n%{{http_code}}' {url};"
+        ' r=$?; rm -f "$f"; exit $r'
     )
 
 
@@ -405,20 +421,28 @@ def lignes(sortie):
 
 
 def distant(cible, commande, delai=DELAI_CONTROLE):
-    """(code, sortie) d'une commande lancée en ssh sur `cible`, stderr
-    mêlée ; (None, message) quand elle n'a pas abouti dans `delai`."""
+    """(code, stdout, stderr) d'une commande lancée en ssh sur `cible`,
+    rognées ; (None, "", message) quand elle n'a pas abouti dans `delai`.
+
+    Les deux flux restent séparés : les lectures ne voient que stdout, là
+    où ssh et la commande écrivent aussi leurs avertissements sur stderr.
+    """
     try:
         fini = subprocess.run(
             ssh_base(cible) + [commande],
             input="",
             stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
+            stderr=subprocess.PIPE,
             text=True,
             timeout=delai,
         )
     except (OSError, subprocess.SubprocessError) as souci:
-        return None, str(souci)
-    return fini.returncode, (fini.stdout or "").strip()
+        return None, "", str(souci)
+    return (
+        fini.returncode,
+        (fini.stdout or "").strip(),
+        (fini.stderr or "").strip(),
+    )
 
 
 class Controle:
@@ -426,7 +450,7 @@ class Controle:
 
     `clore(ok)` écrit au journal du système « ── contrôle <nom> :
     réussi|ÉCHEC », puis « $ <commande> » pour chaque commande lancée ;
-    sur un échec, la réponse brute de chacune la suit.
+    sur un échec, son code, sa stdout et sa stderr la suivent.
     """
 
     def __init__(self, cible, log, nom):
@@ -436,9 +460,13 @@ class Controle:
         self.lus = []
 
     def lancer(self, commande, delai=DELAI_CONTROLE):
-        """distant() sur la cible ; rend (code, sortie), inscrits."""
-        code, sortie = distant(self.cible, commande, delai)
-        self.lus.append((commande, f"[{code}] {sortie}"))
+        """distant() sur la cible ; rend (code, stdout), inscrits avec la
+        stderr."""
+        code, sortie, erreur = distant(self.cible, commande, delai)
+        reponse = f"[{code}] {sortie}"
+        if erreur:
+            reponse += f"\n     stderr : {erreur}"
+        self.lus.append((commande, reponse))
         return code, sortie
 
     def lire(self, commande, delai=DELAI_CONTROLE):
@@ -663,7 +691,7 @@ def controler_officielle(cible, log, fiche, verdict):
     deux install.lock. Un setup.py en échec arrête ses contrôles."""
     c = Controle(cible, log, "official-setup")
     code, sortie = c.lancer(cmd_setup(CONFIG_OFFICIELLE), DELAI_OFFICIELLE)
-    _ajouter(log, sortie)
+    _ajouter(log, c.lus[-1][1])
     if not verdict.noter("official-setup", c.clore(code == 0)):
         return False
 

@@ -176,11 +176,15 @@ class LaCommandeDeLaVM(unittest.TestCase):
 
     def test_the_api_key_stays_in_the_vm(self):
         """La clé est lue DANS la VM : la commande la nomme par son
-        fichier, jamais par sa valeur."""
+        fichier, jamais par sa valeur, et curl la lit dans un fichier
+        d'en-tête temporaire plutôt que dans son argv."""
         cmd = dq.cmd_api(FICHE)
         self.assertIn("private/dolibarr/api/dolibarr.key", cmd)
         self.assertIn("DOLAPIKEY", cmd)
         self.assertIn("/api/index.php/thirdparties?limit=1", cmd)
+        self.assertIn('-H @"$f"', cmd)
+        self.assertNotIn('-H "DOLAPIKEY', cmd)
+        self.assertIn('rm -f "$f"', cmd)
 
     def test_the_admin_password_never_reaches_argv(self):
         cmd = dq.cmd_connexion(FICHE)
@@ -368,6 +372,72 @@ class VMSimulee:
         raise AssertionError(f"commande inattendue : {commande[:120]}")
 
 
+# Ce qu'OpenSSH écrit sur stderr à chaque connexion quand
+# UserKnownHostsFile=/dev/null et que LogLevel laisse passer INFO.
+AVERTISSEMENT_SSH = (
+    "Warning: Permanently added '192.0.2.10' (ED25519) to the list of known"
+    " hosts."
+)
+
+
+def _ssh_simule(vm):
+    """Un subprocess.run qui répond comme ssh vers la VM simulée : la
+    réponse de `vm` sur stdout, l'avertissement d'OpenSSH sur stderr, ou
+    mêlés quand l'appelant demande stderr=STDOUT."""
+    import subprocess
+
+    def run(argv, **kw):
+        assert argv[0] == "ssh", argv
+        code, sortie = vm.repondre(argv[-2], argv[-1])
+        erreur = AVERTISSEMENT_SSH + "\n"
+        if kw.get("stderr") == subprocess.STDOUT:
+            return subprocess.CompletedProcess(argv, code, erreur + sortie)
+        return subprocess.CompletedProcess(argv, code, sortie, erreur)
+
+    return run
+
+
+class LaSortieDeSsh(unittest.TestCase):
+    """OpenSSH écrit sur stderr à chaque connexion : seule stdout se lit."""
+
+    def test_stdout_only_is_parsed_and_stderr_is_kept(self):
+        etat = _etat()
+        vm = mock.Mock()
+        vm.repondre = lambda cible, commande: (0, json.dumps(etat))
+        with mock.patch.object(dq.subprocess, "run", _ssh_simule(vm)):
+            code, sortie, erreur = dq.distant("vm", dq.CMD_SHOW)
+        self.assertEqual(code, 0)
+        self.assertEqual(dq.objet_json(sortie), etat)
+        self.assertIn("Permanently added", erreur)
+
+    def test_ssh_is_quiet_below_errors(self):
+        vus = []
+
+        def run(argv, **kw):
+            import subprocess
+
+            vus.append(argv)
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        with mock.patch.object(dq.subprocess, "run", run):
+            dq.distant("vm", "true")
+        self.assertIn("LogLevel=ERROR", vus[0])
+        self.assertEqual(dq.ssh_base("vm")[-1], "vm")
+        self.assertIn("LogLevel=ERROR", dq.ssh_base("vm"))
+
+    def test_stderr_reaches_the_failure_log(self):
+        vm = mock.Mock()
+        vm.repondre = lambda cible, commande: (1, "")
+        log = os.path.join(tempfile.mkdtemp(prefix="dlb-log-"), "x.log")
+        self.addCleanup(shutil.rmtree, os.path.dirname(log))
+        with mock.patch.object(dq.subprocess, "run", _ssh_simule(vm)):
+            c = dq.Controle("vm", log, "show")
+            c.lire(dq.CMD_SHOW)
+            c.clore(False)
+        with open(log, encoding="utf-8") as fh:
+            self.assertIn("Permanently added", fh.read())
+
+
 class UneCourseSimulee(unittest.TestCase):
     """Une VM du début à la fin, chaque appel vers elle remplacé."""
 
@@ -398,7 +468,7 @@ class UneCourseSimulee(unittest.TestCase):
             mock.patch.object(
                 dq, "creer_bundle", lambda d, j: ("a" * 40, "/x.bundle")
             ),
-            mock.patch.object(dq, "distant", vm.repondre),
+            mock.patch.object(dq.subprocess, "run", _ssh_simule(vm)),
             mock.patch.object(
                 dq,
                 "detruire_etage1",
