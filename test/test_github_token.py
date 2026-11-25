@@ -243,6 +243,34 @@ class TestLeMenu(unittest.TestCase):
             [(t("Configure a GitHub token now?"), "n", False)],
         )
 
+    def test_ctrl_d_at_the_token_offered_queries_nothing(self):
+        # Sans jeton, oui à l'assistant, puis Ctrl+D au jeton collé.
+        port = par_le_port(self, ["o", EOFError(), "o"])
+        with (
+            mock.patch.object(gm.github_fork, "jeton", return_value=""),
+            mock.patch("getpass.getpass", side_effect=EOFError),
+            mock.patch.object(gm.github_fork, "ClientGitHub") as fabrique,
+            mock.patch("builtins.print"),
+        ):
+            self.assertIsNone(self.todo._git_client())
+        fabrique.assert_not_called()
+        self.assertEqual(port.answers, ["o"])
+        self.assertNotIn("_git_jeton_session", self.todo.__dict__)
+
+    def test_ctrl_d_at_the_organisation_checks_nothing(self):
+        port = par_le_port(self, [EOFError(), "Org"])
+        with (
+            mock.patch.object(gm.github_fork, "jeton", return_value="x"),
+            mock.patch.object(gm.github_fork, "ClientGitHub") as fabrique,
+            mock.patch.object(gm.github_fork, "verifier_jeton") as verifier,
+            mock.patch("builtins.print"),
+        ):
+            self.assertIsNone(self.todo._git_verifier_jeton())
+        fabrique.assert_not_called()
+        verifier.assert_not_called()
+        self.assertEqual(port.answers, ["Org"])
+        self.assertEqual([e["kind"] for e in port.events], ["text"])
+
     def test_the_check_entry_shows_account_and_scopes(self):
         with (
             mock.patch.object(gm.github_fork, "jeton", return_value="x"),
@@ -376,7 +404,7 @@ class TestLeCoffre(unittest.TestCase):
         self.assertEqual(self.todo._git_jeton(), "neuf")
 
     def test_ctrl_d_at_storing_keeps_the_token_for_the_session(self):
-        port = par_le_port(self, [EOFError()])
+        port = par_le_port(self, ["neuf", EOFError()])
         jeton, texte = self.assistant("neuf", [])
         self.assertEqual(jeton, "neuf")
         self.assertEqual(self.todo._git_jeton_du_coffre(), "")
@@ -386,6 +414,21 @@ class TestLeCoffre(unittest.TestCase):
             confirmations(port),
             [(t("Store it in the ERPLibre KeePass vault?"), "y", False)],
         )
+
+    def test_ctrl_d_at_the_token_keeps_and_stores_nothing(self):
+        # Le « o » qui suit, s'il était lu, rangerait un jeton.
+        port = par_le_port(self, [EOFError(), "o"])
+        with (
+            mock.patch("getpass.getpass", side_effect=EOFError),
+            mock.patch.object(gm.github_fork, "ClientGitHub") as fabrique,
+            mock.patch("builtins.print"),
+        ):
+            self.assertIsNone(self.todo._git_assistant_jeton())
+        fabrique.assert_not_called()
+        self.assertEqual(port.answers, ["o"])
+        self.assertEqual([e["kind"] for e in port.events], ["secret"])
+        self.assertEqual(self.coffre.root_group.subgroups, [])
+        self.assertNotIn("_git_jeton_session", self.todo.__dict__)
 
     def test_a_refused_or_empty_token_is_neither_kept_nor_stored(self):
         self.assertEqual(

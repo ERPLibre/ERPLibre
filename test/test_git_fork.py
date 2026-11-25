@@ -534,7 +534,7 @@ class TestCtrlDALaSaisie(unittest.TestCase):
 
 class LeMenuGit(unittest.TestCase):
     """Les méthodes du menu Répertoire git, questions posées au port
-    scripté ; `input` n'a que les réponses `saisies`. manifest_repo est
+    scripté ; `input` lu hors du port échoue. manifest_repo est
     un double, GitHub aussi : rien n'est écrit, lancé ni envoyé."""
 
     def lancer(
@@ -542,7 +542,6 @@ class LeMenuGit(unittest.TestCase):
         methode,
         reponses,
         *args,
-        saisies=(),
         branches=True,
         installees=("17.0", "18.0"),
         manifestes=("17.0", "18.0"),
@@ -647,7 +646,9 @@ class LeMenuGit(unittest.TestCase):
             mock.patch.object(gm.github_fork, "ClientGitHub") as fabrique,
             mock.patch.object(gm, "ref_de_base", return_value="HEAD"),
             mock.patch.object(gm, "todo_file_browser", navigateur),
-            mock.patch("builtins.input", side_effect=list(saisies)),
+            mock.patch(
+                "builtins.input", side_effect=AssertionError("hors du port")
+            ),
             mock.patch("builtins.print") as self.imprime,
             ui.bind(port),
         ):
@@ -741,7 +742,7 @@ class TestUnRetourNAgitPas(LeMenuGit):
         ):
             with self.subTest(reponses=reponses):
                 retour, double, _p, fabrique = self.lancer(
-                    "_git_ajouter_depot", reponses, saisies=[URL_AJOUT]
+                    "_git_ajouter_depot", [URL_AJOUT, *reponses]
                 )
                 self.assertEqual(retour, 0)
                 self.assertRienNAgit(double, fabrique)
@@ -974,8 +975,7 @@ class TestCtrlDApresLeChoix(LeMenuGit):
             with self.subTest(reponses=reponses, branches=branches):
                 retour, double, port, _f = self.lancer(
                     "_git_ajouter_depot",
-                    [*reponses, "o"],
-                    saisies=[URL_AJOUT],
+                    [URL_AJOUT, *reponses, "o"],
                     branches=branches,
                 )
                 self.assertEqual(retour, code)
@@ -996,8 +996,7 @@ class TestCtrlDApresLeChoix(LeMenuGit):
             ):
                 retour, double, _p, _f = self.lancer(
                     "_git_ajouter_depot",
-                    ["", "1", "", "", reponse],
-                    saisies=[URL_AJOUT],
+                    [URL_AJOUT, "", "1", "", "", reponse],
                     ajoute=LUNE["path"],
                 )
                 self.assertEqual(retour, 0)
@@ -1017,6 +1016,34 @@ class TestCtrlDApresLeChoix(LeMenuGit):
         double.ajouter_existant.assert_not_called()
 
 
+class TestCtrlDAUneValeurTapee(LeMenuGit):
+    """Ctrl+D à l'URL du dépôt à ajouter ou à l'organisation des pull
+    requests revient sans rien écrire ni demander à GitHub ; la réponse
+    qui suit, si elle était lue, irait plus loin."""
+
+    def test_add_a_repository_at_its_url(self):
+        retour, double, port, fabrique = self.lancer(
+            "_git_ajouter_depot", [EOFError(), "1"]
+        )
+        self.assertEqual(retour, 0)
+        self.assertRienNAgit(double, fabrique)
+        double.depot_de_l_url.assert_not_called()
+        self.assertEqual(port.answers, ["1"])
+        self.assertEqual(
+            [(e["kind"], e["text"]) for e in port.events],
+            [("text", t("URL of the repository to add: "))],
+        )
+
+    def test_list_pull_requests_at_the_organisation(self):
+        retour, double, port, fabrique = self.lancer(
+            "_git_lister_pull_requests", [EOFError(), "Bidon"]
+        )
+        self.assertIsNone(retour)
+        double.lister_pull_requests.assert_not_called()
+        fabrique.assert_not_called()
+        self.assertEqual(port.answers, ["Bidon"])
+
+
 class TestLesQuestionsOuiNon(LeMenuGit):
     """Chaque question oui/non du menu passe par `ui.confirm`, qui dit son
     défaut au port et, avec `back`, que Ctrl+D arrête toute l'action ; une
@@ -1029,8 +1056,7 @@ class TestLesQuestionsOuiNon(LeMenuGit):
             with self.subTest(gel=gel):
                 retour, double, port, _f = self.lancer(
                     "_git_ajouter_depot",
-                    ["", "1", "", "", "n"],
-                    saisies=[URL_AJOUT],
+                    [URL_AJOUT, "", "1", "", "", "n"],
                     gel=gel,
                 )
                 self.assertEqual(retour, 0)
@@ -1050,8 +1076,7 @@ class TestLesQuestionsOuiNon(LeMenuGit):
     def test_a_typo_at_the_freeze_is_said_and_asked_again(self):
         retour, double, port, _f = self.lancer(
             "_git_ajouter_depot",
-            ["", "1", "", "peut-être", "o", "n"],
-            saisies=[URL_AJOUT],
+            [URL_AJOUT, "", "1", "", "peut-être", "o", "n"],
         )
         self.assertEqual(retour, 0)
         self.assertIs(double.ajouter_depot.call_args.args[3], True)
@@ -1061,8 +1086,7 @@ class TestLesQuestionsOuiNon(LeMenuGit):
     def test_an_unchecked_repository_is_added_after_a_yes(self):
         retour, double, port, _f = self.lancer(
             "_git_ajouter_depot",
-            ["", "1", "peut-être", "oui", "", "n"],
-            saisies=[URL_AJOUT],
+            [URL_AJOUT, "", "1", "peut-être", "oui", "", "n"],
             branches=False,
         )
         self.assertEqual(retour, 0)

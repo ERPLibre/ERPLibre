@@ -36,8 +36,6 @@ import datetime
 import os
 import sys
 
-import click
-
 new_path = os.path.normpath(
     os.path.join(os.path.dirname(__file__), "..", "..")
 )
@@ -994,7 +992,8 @@ class GitRepoMenuMixin:
 
         Le genre se choisit (`ui.choose`), le tag par défaut ; [0] ou
         Ctrl+D ne posent rien. Le nom proposé se modifie avant la
-        confirmation. Rend True quand plus aucun commit n'est à retenir.
+        confirmation ; Entrée le garde, Ctrl+D ne pousse rien. Rend True
+        quand plus aucun commit n'est à retenir.
         """
         ancien = plan["ancien"]
         print(
@@ -1021,7 +1020,10 @@ class GitRepoMenuMixin:
             defaut = repo_apply.nom_par_defaut_branche(
                 plan["revision"], horodatage
             )
-        nom = click.prompt(f"  {t('Name')}", default=defaut).strip()
+        try:
+            nom = ui.ask(f"  {t('Name')} [{defaut}]: ").strip() or defaut
+        except EOFError:
+            nom = None
         if not nom or not ui.confirm(
             f"{t('Push')} {genre} {nom} ({ancien[:12]}) → {plan['remote']}?",
             default=False,
@@ -1187,7 +1189,8 @@ class GitRepoMenuMixin:
     def _git_repo_saisir_revisions(self):
         """Demande les deux côtés : un numéro des listes affichées (commits
         de gel, puis branches et tags d'ERPLibre qui portent un gel), une
-        révision d'ERPLibre, « worktree » ou « clones »."""
+        révision d'ERPLibre, « worktree » ou « clones ». Une réponse vide
+        prend le côté proposé ; Ctrl+D rend None."""
         gels = git_freeze_diff.freeze_commits(RACINE)
         refs, _ = git_freeze_diff.frozen_refs(RACINE)
         choix = [sha for sha, _, _ in gels] + [c for _, c in refs]
@@ -1203,23 +1206,32 @@ class GitRepoMenuMixin:
                 print(f"   {i:>2}. {commit[:8]}  {noms}")
 
         def lire(question, defaut):
-            valeur = click.prompt(question, default=defaut).strip()
+            valeur = ui.ask(f"{question} [{defaut}]: ").strip() or defaut
             if valeur.isdecimal() and 1 <= int(valeur) <= len(choix):
                 return choix[int(valeur) - 1]
             return valeur
 
         aide = t("number, revision, worktree or clones")
-        gauche = lire(f"  {t('From')} ({aide})", "HEAD")
-        droite = lire(f"  {t('To')} ({aide})", git_freeze_diff.CLONES)
+        try:
+            gauche = lire(f"  {t('From')} ({aide})", "HEAD")
+            droite = lire(f"  {t('To')} ({aide})", git_freeze_diff.CLONES)
+        except EOFError:
+            return None
         return gauche, droite
 
     def _git_repo_matrice(self):
         """Affiche la matrice des gels : les branches et tags d'ERPLibre qui
-        en portent un, le disque et les clones, ou les côtés saisis."""
+        en portent un, le disque et les clones, ou les côtés saisis ; une
+        réponse vide prend ceux-là. Rend 0, 2 sur un côté inconnu ; Ctrl+D
+        n'affiche rien et rend 0."""
         defaut = ",".join(git_freeze_diff.default_matrix_sides(RACINE))
-        cotes = click.prompt(
-            f"  {t('Sides, separated by commas')}", default=defaut
-        )
+        try:
+            cotes = (
+                ui.ask(f"  {t('Sides, separated by commas')} [{defaut}]: ")
+                or defaut
+            )
+        except EOFError:
+            return 0
         try:
             table = git_freeze_diff.matrix(
                 RACINE, [c.strip() for c in cotes.split(",") if c.strip()]
@@ -1265,7 +1277,8 @@ class GitRepoMenuMixin:
         """Les gestes offerts sur un rapport de comparaison.
 
         tig hérite du terminal : il ne passe pas par `exec_command_live`,
-        dont le tube sur la sortie le priverait de son écran.
+        dont le tube sur la sortie le priverait de son écran. Une réponse
+        vide, « 0 » et Ctrl+D reviennent.
         """
         groupes = [g for g in git_freeze_diff.GROUPS if g != "none"]
         groupe = groupes[0]
@@ -1285,7 +1298,10 @@ class GitRepoMenuMixin:
             )
             print(f"  w   🌳 {t('Open an old commit in a git worktree')}")
             print(f"  {bleu_poudre('⏎   ' + t('Back'))}")
-            choix = input("  : ").strip().lower()
+            try:
+                choix = ui.ask("  : ").strip().lower()
+            except EOFError:
+                return
             if choix in ("", "0"):
                 return
             prefixe = choix[:1] if choix[:1] in ("s", "b") else ""

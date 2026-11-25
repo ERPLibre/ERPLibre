@@ -4575,18 +4575,16 @@ class TestGitRepoPublish(unittest.TestCase):
             "a_retenir": list(a_retenir),
         }
 
-    def _publier(
-        self, plan, saisies=("1",), prompts=(), port=None, **remplaces
-    ):
+    def _publier(self, plan, saisies=("1",), port=None, **remplaces):
         """Lance la publication, `repo_apply` et les questions remplacés.
 
         `saisies` répondent, par `input`, dans l'ordre où elles se posent,
         aux choix (`ui.choose`) des dépôts et du genre de la référence qui
-        retient, et aux questions oui/non (`ui.confirm`) ; `port`, un
-        `ScriptedPort`, y répond seul. `prompts` répondent au nom
-        de la référence ; `remplaces` remplace d'autres fonctions de
-        `repo_apply` (nom=mock). Rend (code, publier, retenir,
-        mettre_a_jour_passe, geler) ; l'affichage est dans `self.sortie`."""
+        retient, à son nom et aux questions oui/non (`ui.confirm`) ;
+        `port`, un `ScriptedPort`, y répond seul. `remplaces` remplace
+        d'autres fonctions de `repo_apply` (nom=mock). Rend (code,
+        publier, retenir, mettre_a_jour_passe, geler) ; l'affichage est
+        dans `self.sortie`."""
         from contextlib import ExitStack
 
         mock = self.mock
@@ -4615,11 +4613,6 @@ class TestGitRepoPublish(unittest.TestCase):
             self.sortie = pile.enter_context(redirect_stdout(io.StringIO()))
             if port:
                 pile.enter_context(self.menu.ui.bind(port))
-            pile.enter_context(
-                mock.patch.object(
-                    self.menu.click, "prompt", side_effect=list(prompts)
-                )
-            )
             geler = pile.enter_context(
                 mock.patch.object(type(self.obj), "_git_repo_geler")
             )
@@ -4656,10 +4649,10 @@ class TestGitRepoPublish(unittest.TestCase):
         plan = self._plan(force=True, a_retenir=[self.SHA_A])
         for refus in REFUS_REPO:
             with self.subTest(refus=refus):
-                port = ScriptedPort(["1", "1", *refus, "o"])
-                code, publier, retenir, _m, _g = self._publier(
-                    plan, prompts=["ERPLibre/v9.9.9_odooX.0"], port=port
+                port = ScriptedPort(
+                    ["1", "1", "ERPLibre/v9.9.9_odooX.0", *refus, "o"]
                 )
+                code, publier, retenir, _m, _g = self._publier(plan, port=port)
                 self.assertEqual(code, 0)
                 retenir.assert_not_called()
                 publier.assert_not_called()
@@ -4680,8 +4673,7 @@ class TestGitRepoPublish(unittest.TestCase):
         plan = self._plan(force=True, a_retenir=[self.SHA_A])
         _c, publier, retenir, _m, _g = self._publier(
             plan,
-            saisies=["1", "branch", "o", "o", "n"],
-            prompts=["X.0_avant"],
+            saisies=["1", "branch", "X.0_avant", "o", "o", "n"],
         )
         retenir.assert_called_once_with(
             self.mock.ANY,
@@ -4691,6 +4683,37 @@ class TestGitRepoPublish(unittest.TestCase):
             "X.0_avant",
         )
         publier.assert_called_once()
+
+    def test_an_empty_retention_name_takes_the_one_offered(self):
+        # Entrée au nom pousse le nom proposé, que la question montre.
+        plan = self._plan(force=True, a_retenir=[self.SHA_A])
+        port = ScriptedPort(["1", "1", "", "o", "o", "n"])
+        _c, publier, retenir, _m, _g = self._publier(plan, port=port)
+        nom = self.ra.nom_par_defaut_tag(
+            "9.9.9", "X.0", set(), self.passe["horodatage"]
+        )
+        retenir.assert_called_once_with(
+            self.mock.ANY, self.SHA_A, "fork_origin_amont", "tag", nom
+        )
+        publier.assert_called_once()
+        textes = [e for e in port.events if e.get("kind") == "text"]
+        self.assertEqual(len(textes), 1)
+        self.assertIn(f"[{nom}]", textes[0]["text"])
+
+    def test_ctrl_d_at_the_retention_name_pushes_nothing(self):
+        # Le « o » qui suit, s'il était lu, pousserait la référence.
+        plan = self._plan(force=True, a_retenir=[self.SHA_A])
+        port = ScriptedPort(["1", "1", EOFError(), "o"])
+        code, publier, retenir, maj, _g = self._publier(plan, port=port)
+        self.assertEqual(code, 0)
+        retenir.assert_not_called()
+        publier.assert_not_called()
+        maj.assert_not_called()
+        self.assertEqual(port.answers, ["o"])
+        self.assertIn(
+            self.menu.t("Cancelled: nothing was pushed."),
+            self.sortie.getvalue(),
+        )
 
     def test_retention_kind_back_pushes_nothing(self):
         # [0] ou Ctrl+D au genre de la référence : ni référence ni push,
@@ -5006,7 +5029,9 @@ class TestGitRepoCompareFreezes(unittest.TestCase):
         ):
             self.assertIsNone(self.choisir("4"))
 
-    def test_deux_revisions_dont_un_numero_de_la_liste(self):
+    def revisions(self, *saisies):
+        """Le choix « deux révisions » ([5]) suivi des `saisies`, deux
+        commits de gel et une branche listés."""
         gels = [
             ("f" * 40, "2026-01-02", "gel 2"),
             ("e" * 40, "2026-01-01", "x"),
@@ -5019,11 +5044,35 @@ class TestGitRepoCompareFreezes(unittest.TestCase):
             self.mock.patch.object(
                 self.fd, "frozen_refs", return_value=(refs, 0)
             ),
-            self.mock.patch.object(
-                self.menu.click, "prompt", side_effect=["2", "3"]
-            ),
+            redirect_stdout(io.StringIO()),
         ):
-            self.assertEqual(self.choisir("5"), ("e" * 40, "d" * 40))
+            return self.choisir("5", *saisies)
+
+    def test_deux_revisions_dont_un_numero_de_la_liste(self):
+        self.assertEqual(self.revisions("2", "3"), ("e" * 40, "d" * 40))
+
+    def test_une_revision_vide_prend_celle_proposee(self):
+        self.assertEqual(self.revisions("", ""), ("HEAD", self.fd.CLONES))
+
+    def test_ctrl_d_a_une_revision_ne_compare_rien(self):
+        # Le « 3 » qui suit, s'il était lu, compléterait la paire.
+        for saisies in ([EOFError(), "3"], ["2", EOFError(), "3"]):
+            with self.subTest(saisies=saisies):
+                self.assertIsNone(self.revisions(*saisies))
+        with (
+            self.mock.patch.object(self.fd, "build") as construire,
+            self.mock.patch.object(self.fd, "freeze_commits", return_value=[]),
+            self.mock.patch.object(
+                self.fd, "frozen_refs", return_value=([], 0)
+            ),
+            self.mock.patch(
+                "builtins.input", side_effect=["5", EOFError(), "3"]
+            ) as entree,
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(self.obj._git_repo_comparer(), 0)
+        construire.assert_not_called()
+        self.assertEqual(entree.call_count, 2)
 
     def test_la_matrice(self):
         with (
@@ -5031,29 +5080,41 @@ class TestGitRepoCompareFreezes(unittest.TestCase):
                 self.fd, "default_matrix_sides", return_value=["v1", "clones"]
             ),
             self.mock.patch.object(
-                self.menu.click, "prompt", return_value="v1, clones"
-            ),
-            self.mock.patch.object(
                 self.fd, "matrix", return_value={"columns": [], "rows": []}
             ) as matrice,
             self.mock.patch.object(
                 self.fd, "render_matrix", return_value=["ok"]
             ),
+            redirect_stdout(io.StringIO()),
         ):
-            self.assertIsNone(self.choisir("6"))
-        self.assertEqual(matrice.call_args[0][1], ["v1", "clones"])
+            self.assertIsNone(self.choisir("6", "v1, clones"))
+            self.assertEqual(matrice.call_args[0][1], ["v1", "clones"])
+            self.assertIsNone(self.choisir("6", ""))
+            self.assertEqual(matrice.call_args[0][1], ["v1", "clones"])
         with (
             self.mock.patch.object(
                 self.fd, "default_matrix_sides", return_value=[]
             ),
-            self.mock.patch.object(
-                self.menu.click, "prompt", return_value="nulle"
-            ),
+            self.mock.patch("builtins.input", return_value="nulle"),
             self.mock.patch.object(
                 self.fd, "matrix", side_effect=ValueError("unknown revision")
             ),
+            redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(self.obj._git_repo_matrice(), 2)
+
+    def test_ctrl_d_a_la_matrice_n_affiche_rien(self):
+        with (
+            self.mock.patch.object(
+                self.fd, "default_matrix_sides", return_value=["v1", "clones"]
+            ),
+            self.mock.patch.object(self.fd, "matrix") as matrice,
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertIsNone(self.choisir("6", EOFError()))
+            with self.mock.patch("builtins.input", side_effect=EOFError):
+                self.assertEqual(self.obj._git_repo_matrice(), 0)
+        matrice.assert_not_called()
 
     def rapport(self, manquant=False):
         stats = {"missing": ["new"] if manquant else [], "files": []}
@@ -5132,6 +5193,23 @@ class TestGitRepoCompareFreezes(unittest.TestCase):
         ):
             self.obj._git_repo_parcourir_comparaison(rapport)
         self.assertEqual(tig.call_count, 1)
+
+    def test_ctrl_d_aux_gestes_revient(self):
+        # Le « a » qui suit, s'il était lu, ouvrirait tig sur chacun.
+        for saisies in ([EOFError(), "a"], ["2", EOFError(), "a"]):
+            with (
+                self.subTest(saisies=saisies),
+                self.mock.patch(
+                    "builtins.input", side_effect=saisies
+                ) as entree,
+                self.mock.patch.object(
+                    self.fd, "open_history", return_value=0
+                ) as tig,
+                self.mock.patch("builtins.print"),
+            ):
+                self.obj._git_repo_parcourir_comparaison(self.rapport())
+            self.assertEqual(entree.call_count, len(saisies) - 1)
+            self.assertEqual(tig.call_count, len(saisies) - 2)
 
     def test_saisies_hors_limites(self):
         rapport = self.rapport()

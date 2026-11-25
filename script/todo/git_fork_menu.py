@@ -369,9 +369,9 @@ class GitForkMenuMixin:
         """Ajoute un dépôt au manifeste public ou privé de la version
         choisie, sur la branche que l'hôte annonce, puis propose de forker
         un dépôt GitHub public. Rend 0, ou 2 sur un refus ; Ctrl+D, à
-        chaque question après l'URL, revient sans rien écrire de plus : 0,
-        sauf à « l'ajouter sans vérifier la branche ? », où il vaut non."""
-        url = input(t("URL of the repository to add: ")).strip()
+        chaque question, l'URL comprise, revient sans rien écrire de plus :
+        0, sauf à « l'ajouter sans vérifier la branche ? », où il vaut non."""
+        url = self._git_repondre(t("URL of the repository to add: "))
         if not url:
             return 0
         if not manifest_repo.depot_de_l_url(url):
@@ -1107,9 +1107,8 @@ class GitForkMenuMixin:
         """Guide la création d'un jeton, classique ou à granularité fine,
         le lit sans écho, le vérifie, puis propose de le ranger dans le
         coffre. Le jeton vaut pour la session dès qu'il est accepté. Rend
-        le jeton, ou None."""
-        import getpass
-
+        le jeton, ou None : un jeton vide ou refusé, ou Ctrl+D à sa
+        saisie."""
         print(f"🔑 {t('GitHub token for ERPLibre: two kinds.')}")
         print(
             f"  [1] {t('Classic: its scopes are checked, so problems are named precisely. Pre-filled page (repo, workflow, read:org):')}"
@@ -1121,9 +1120,12 @@ class GitForkMenuMixin:
         print(f"      {URL_JETON_FIN}")
         for droit in DROITS_JETON_FIN:
             print(f"      · {t(droit)}")
-        jeton = getpass.getpass(
-            t("Paste the token (hidden, Enter to cancel): ")
-        ).strip()
+        try:
+            jeton = ui.secret(
+                t("Paste the token (hidden, Enter to cancel): ")
+            ).strip()
+        except EOFError:
+            return None
         if not jeton:
             return None
         try:
@@ -1236,7 +1238,7 @@ class GitForkMenuMixin:
         """Le compte, les portées et, si une organisation est tapée,
         l'adhésion du jeton de la session ; l'assistant est proposé sans
         jeton, ou après un rapport qui porte un problème. Rend le nombre de
-        problèmes, ou None sans jeton."""
+        problèmes, ou None sans jeton ou sur Ctrl+D à l'organisation."""
         jeton = self._git_jeton()
         if not jeton:
             print(f"⚠ {t(MESSAGE_JETON)}")
@@ -1245,9 +1247,11 @@ class GitForkMenuMixin:
             )
             if not jeton:
                 return None
-        organisation = input(
+        organisation = self._git_repondre(
             t("Organisation to check (Enter: none): ")
-        ).strip()
+        )
+        if organisation is None:
+            return None
         try:
             rapport = github_fork.verifier_jeton(
                 github_fork.ClientGitHub(jeton), organisation or None
@@ -1262,12 +1266,15 @@ class GitForkMenuMixin:
 
     def _git_lister_pull_requests(self):
         """Les pull requests ouvertes, dans une organisation, des dépôts du
-        manifeste de la version active. Rend le nombre trouvé, ou None."""
+        manifeste de la version active. Rend le nombre trouvé, ou None :
+        aucune version, une organisation vide ou Ctrl+D à sa saisie."""
         version = repo_upgrade.version_active(RACINE)
         if not version:
             print(f"❌ {t('No Odoo version found')}")
             return None
-        organisation = input(t("Organisation (or GitHub account): ")).strip()
+        organisation = self._git_repondre(
+            t("Organisation (or GitHub account): ")
+        )
         if not organisation:
             return None
         client = self._git_client()
