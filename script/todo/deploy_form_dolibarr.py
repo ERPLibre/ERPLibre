@@ -22,6 +22,7 @@ formulaire et enregistré dans l'historique.
 import copy
 
 from script.dolibarr import setup_config as sc
+from script.todo import qemu_dolibarr as qd
 from script.todo.deploy_form_lib import t
 
 # (clé, libellé) des coordonnées de la société, dans l'ordre affiché.
@@ -43,6 +44,38 @@ OFFICIAL_FIXED = tuple(f"dlb_{k}" for k, _l in COMPANY_LABELS) + (
     "dlb_preset",
     "dlb_extra",
 )
+
+
+def _text(value):
+    """Une valeur de champ texte : une valeur non textuelle, qu'un fichier
+    de dernière saisie modifié à la main peut porter, s'affiche vide."""
+    return value if isinstance(value, str) else ""
+
+
+def official_ready(cfg):
+    """`cfg` prêt pour la démonstration officielle : chaque coordonnée de
+    société, le pays, la région et les modules que validate refuse sont
+    remis à vide. La démonstration apporte les siens et ces valeurs ne
+    servent pas ; setup.py valide pourtant la configuration entière, et
+    les garder ferait échouer l'installation. Chaque champ est jugé seul,
+    dans une configuration vierge par ailleurs : une valeur valide reste."""
+    out = copy.deepcopy(cfg)
+    for key in sc.COMPANY_FIELDS:
+        trial = sc.empty()
+        trial["company"][key] = out["company"].get(key, "")
+        if sc.validate(trial):
+            out["company"][key] = ""
+    for key in ("country", "state"):
+        trial = sc.empty()
+        trial[key] = out.get(key, "")
+        if sc.validate(trial):
+            out[key] = ""
+    trial = sc.empty()
+    trial["modules"] = out.get("modules")
+    if sc.validate(trial):
+        out["modules"] = sc.empty()["modules"]
+    return out
+
 
 # L'écran est construit à l'APPEL, pas à l'import : ce module se lit sans
 # Textual installé.
@@ -86,7 +119,11 @@ def _build_screen():
                         "Demonstration data:",
                         Select(
                             [(c, c) for c in sc.DEMO_CHOICES],
-                            value=cfg["demo"],
+                            value=(
+                                cfg["demo"]
+                                if cfg["demo"] in sc.DEMO_CHOICES
+                                else "none"
+                            ),
                             allow_blank=False,
                             id="dlb_demo",
                         ),
@@ -103,20 +140,23 @@ def _build_screen():
                     for key, label in COMPANY_LABELS:
                         yield self._row(
                             label,
-                            Input(value=cfg["company"][key], id=f"dlb_{key}"),
+                            Input(
+                                value=_text(cfg["company"][key]),
+                                id=f"dlb_{key}",
+                            ),
                         )
                     yield self._row(
                         "Country (2 letters)",
-                        Input(value=cfg["country"], id="dlb_country"),
+                        Input(value=_text(cfg["country"]), id="dlb_country"),
                     )
                     yield self._row(
                         "State or region",
-                        Input(value=cfg["state"], id="dlb_state"),
+                        Input(value=_text(cfg["state"]), id="dlb_state"),
                     )
                     yield self._row(
                         "Currency",
                         Input(
-                            value=cfg["currency"],
+                            value=_text(cfg["currency"]),
                             placeholder=deduced["currency"],
                             id="dlb_currency",
                         ),
@@ -124,7 +164,7 @@ def _build_screen():
                     yield self._row(
                         "Language",
                         Input(
-                            value=cfg["lang"],
+                            value=_text(cfg["lang"]),
                             placeholder=deduced["lang"],
                             id="dlb_lang",
                         ),
@@ -139,14 +179,23 @@ def _build_screen():
                         "Modules preset:",
                         Select(
                             [(p, p) for p in sc.PRESETS],
-                            value=preset if preset in sc.PRESETS else null,
+                            value=(
+                                preset
+                                if isinstance(preset, str)
+                                and preset in sc.PRESETS
+                                else null
+                            ),
                             id="dlb_preset",
                         ),
                     )
                     yield self._row(
                         "Extra modules (comma list)",
                         Input(
-                            value=", ".join(cfg["modules"]["extra"]),
+                            value=", ".join(
+                                n
+                                for n in cfg["modules"]["extra"]
+                                if isinstance(n, str)
+                            ),
                             id="dlb_extra",
                         ),
                     )
@@ -235,7 +284,11 @@ def _build_screen():
                 self.dismiss(None)
 
         def action_save(self) -> None:
+            """Avec la démonstration officielle, les champs grisés ne
+            bloquent pas : official_ready vide ceux que validate refuse."""
             cfg = self.values()
+            if cfg["demo"] == "official":
+                cfg = official_ready(cfg)
             errors = sc.validate(cfg)
             if errors:
                 self.notify("\n".join(errors), severity="error", markup=False)
@@ -272,6 +325,19 @@ class DolibarrMixin:
             sc.normalize(start) if isinstance(start, dict) else sc.empty()
         )
         self._extras["dolibarr_sink"] = ctx.get("dolibarr_sink")
+
+    def _dolibarr_prune(self) -> None:
+        """Retire « dolibarr » des VM de `vms` qui n'installent pas
+        Dolibarr : une rangée revenue à un profil Odoo ne porte pas dans la
+        spec une configuration qui ne la concerne plus. La surcharge reste,
+        et revient avec le profil Dolibarr. À appeler après la pose des
+        commandes imposées, que `install_cmd` porte alors."""
+        installe = self._install_state()[0]
+        commun = self._profile_cmd()
+        for vm in self.vms:
+            cmd = vm.get("install_cmd") or commun
+            if not installe or qd.profile_app(cmd) != qd.APP_DOLIBARR:
+                vm.pop("dolibarr", None)
 
     def dolibarr_install_values(self) -> dict:
         """{"dolibarr": configuration commune} quand le profil commun ou une

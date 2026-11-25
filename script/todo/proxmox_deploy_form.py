@@ -677,6 +677,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
                 impose = distro_profiles.get(vm["distro"])
                 if impose and not vm.get("install_cmd"):
                     vm["install_label"], vm["install_cmd"] = impose
+            self._dolibarr_prune()
             self.rows = plan_rows(
                 self.vms, noms_pris, orphelin=lambda _n: False
             )

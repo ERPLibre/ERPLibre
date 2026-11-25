@@ -43,6 +43,11 @@ from script.todo.deploy_form_lib import (
 # « Odoo 18 » à côté d'une VM qui n'installe plus rien.
 COMPANIONS = {"install_cmd": ("install_label",)}
 
+# Surcharges qui ne découlent d'aucun réglage commun : le verrou ne les
+# recopie pas (il n'y a rien à figer) et ne les retire pas non plus. Le nom
+# donné à la VM et sa configuration Dolibarr survivent donc aux deux gestes.
+LOCK_KEEPS = ("name", "dolibarr")
+
 # Les écrans sont construits à l'APPEL, pas à l'import : ce module se lit sans
 # Textual installé (le CLI TODO l'importe pour ses fonctions pures).
 _ECRANS = {}
@@ -309,19 +314,28 @@ class PlanMixin:
         explicite, et il couvre tous les champs d'un coup.
 
         `_lock_fields` dit CE QUI est recopié : chaque formulaire y ajoute
-        ce qui, chez lui, vient d'un choix commun."""
+        ce qui, chez lui, vient d'un choix commun. Les champs de LOCK_KEEPS
+        restent tels quels dans les deux sens."""
         from textual.containers import VerticalScroll
         from textual.widgets import Button
 
         key = self._row_key(index)
         if key is None or index >= len(self.rows):
             return
+        keep = {
+            field: value
+            for field, value in (self.overrides.get(key) or {}).items()
+            if field in LOCK_KEEPS
+        }
         if on:
             self.locked.add(key)
-            self.overrides[key] = self._lock_fields(index)
+            self.overrides[key] = {**self._lock_fields(index), **keep}
         else:
             self.locked.discard(key)
-            self.overrides.pop(key, None)
+            if keep:
+                self.overrides[key] = keep
+            else:
+                self.overrides.pop(key, None)
         self._recompute()
         # La couleur de la ligne suit le verrou sans tout remonter : un
         # remontage volerait le focus à la case qu'on vient de cocher.

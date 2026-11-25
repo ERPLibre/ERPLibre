@@ -686,6 +686,7 @@ def run_deploy_form(ctx, run_app: bool = True):
                         impose[0],
                         impose[1],
                     )
+            self._dolibarr_prune()
             self.rows = plan_rows(self.vms, domains)
             # ERPLibre et GNOME pèsent chacun sur le disque, et se cumulent.
             # Le supplément d'ERPLibre ne vaut que pour les VM qui l'auront
