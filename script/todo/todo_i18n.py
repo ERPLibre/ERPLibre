@@ -27612,6 +27612,82 @@ TRANSLATIONS = {
         "fr": "Les valeurs chiffrées de la démonstration restent illisibles : l'instance garde sa propre clé.",
         "en": "Encrypted demo values stay unreadable: the instance keeps its own key.",
     },
+    "Company name": {
+        "fr": "Nom de la société",
+        "en": "Company name",
+    },
+    "Address": {
+        "fr": "Adresse",
+        "en": "Address",
+    },
+    "Zip code": {
+        "fr": "Code postal",
+        "en": "Zip code",
+    },
+    "Town": {
+        "fr": "Ville",
+        "en": "Town",
+    },
+    "Email": {
+        "fr": "Courriel",
+        "en": "Email",
+    },
+    "Phone": {
+        "fr": "Téléphone",
+        "en": "Phone",
+    },
+    "Website": {
+        "fr": "Site web",
+        "en": "Website",
+    },
+    "Country (2 letters)": {
+        "fr": "Pays (2 lettres)",
+        "en": "Country (2 letters)",
+    },
+    "State or region": {
+        "fr": "Province ou région",
+        "en": "State or region",
+    },
+    "Currency": {
+        "fr": "Devise",
+        "en": "Currency",
+    },
+    "Language": {
+        "fr": "Langue",
+        "en": "Language",
+    },
+    "Subject to VAT?": {
+        "fr": "Assujettie à la TVA ?",
+        "en": "Subject to VAT?",
+    },
+    "Modules preset:": {
+        "fr": "Préréglage de modules :",
+        "en": "Modules preset:",
+    },
+    "Extra modules (comma list)": {
+        "fr": "Modules supplémentaires (liste, virgules)",
+        "en": "Extra modules (comma list)",
+    },
+    "Enable the REST API?": {
+        "fr": "Activer l'API REST ?",
+        "en": "Enable the REST API?",
+    },
+    "Demonstration data:": {
+        "fr": "Données de démonstration :",
+        "en": "Demonstration data:",
+    },
+    "Different configuration for one VM? (y/N): ": {
+        "fr": "Configuration différente pour une VM ? (o/N) : ",
+        "en": "Different configuration for one VM? (y/N): ",
+    },
+    "VM number: ": {
+        "fr": "Numéro de la VM : ",
+        "en": "VM number: ",
+    },
+    "Official demo: company, country and modules come from it.": {
+        "fr": "Démonstration officielle : société, pays et modules en viennent.",
+        "en": "Official demo: company, country and modules come from it.",
+    },
 }
 
 

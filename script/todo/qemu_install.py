@@ -6,6 +6,7 @@
 import re
 import shlex
 
+from script.dolibarr import setup_config
 from script.todo import dev_tools
 from script.todo import qemu_dolibarr as qd
 from script.todo.deploy_form_lib import VM_LOGIN_FILE, VM_LOGIN_READ_CMD
@@ -1878,7 +1879,11 @@ class QemuInstallMixin:
             # Le mot de passe du compte de la VM quitte l'écran par ce rappel,
             # jamais par la spec : il le pose en mémoire de CE processus.
             "vm_secret_sink": self._qemu_set_vm_secret,
+            # Dernière saisie Dolibarr (ou société fictive), et le rappel qui
+            # la garde pour la fois suivante.
+            "dolibarr_sink": setup_config.save_last,
             "defaults": {
+                "dolibarr": setup_config.initial(),
                 "install": True,
                 "add_ssh_config": True,
                 "monitor": True,

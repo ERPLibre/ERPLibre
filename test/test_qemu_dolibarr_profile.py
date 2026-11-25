@@ -538,6 +538,34 @@ class TestLInvite(unittest.TestCase):
         self.assertIn("✗ nixos: ", sortie)
         self.assertIn(t(lib_dolibarr.NIXOS_DECLARE), sortie)
 
+    def test_text_prompts_put_the_config_in_the_spec(self):
+        """Le profil Dolibarr pose ses questions, garde la saisie, et les
+        écarts par VM atterrissent dans vm["dolibarr"]."""
+        todo = TODO.__new__(TODO)
+        cmd = qd.build_install_cmd(None)
+        todo._qemu_pick_install_profile = mock.Mock(return_value=("L", cmd))
+        saisie = setup_config.normalize(setup_config.FICTIVE)
+        saisie["company"]["name"] = "Société inventée"
+        vms = [{"name": "a"}, {"name": "b"}]
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            mock.patch.object(setup_config, "initial", return_value=saisie),
+            mock.patch.object(setup_config, "save_last") as sauve,
+            mock.patch(
+                "builtins.input",
+                side_effect=[""] * 16
+                + ["y", "2", "Autre inc."]
+                + [""] * 15
+                + ["n"],
+            ),
+        ):
+            label, cmd2, cfg = todo._qemu_pick_profile_and_dolibarr("", ("a",))
+            todo._qemu_ask_dolibarr_overrides(vms, cfg)
+        self.assertEqual(saisie, cfg)
+        sauve.assert_called_once_with(cfg)
+        self.assertNotIn("dolibarr", vms[0])
+        self.assertEqual("Autre inc.", vms[1]["dolibarr"]["company"]["name"])
+
 
 class TestLesGardes(unittest.TestCase):
     """Le déploiement refuse avant de créer quoi que ce soit, quelle que

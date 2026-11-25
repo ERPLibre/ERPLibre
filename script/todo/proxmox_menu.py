@@ -27,6 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import click
 
+from script.dolibarr import setup_config
 from script.todo import qemu_dolibarr as qd
 from script.todo import qemu_privilege, todo_journal, todo_prefs
 from script.todo.deploy_form_lib import VM_LOGIN_READ_CMD, VM_USER_DEFAULT
@@ -1846,6 +1847,8 @@ class ProxmoxMenuMixin:
             # La branche du dépôt : c'est elle qu'on déploie le plus souvent.
             "branch_current": self._qemu_repo_branch(),
             "install_profiles": self._qemu_install_profiles(),
+            "dolibarr_sink": setup_config.save_last,
+            "defaults": {"dolibarr": setup_config.initial()},
             # Type de VM, magasin d'applications, outils, fuseau,
             # interpréteur Python : les réglages du système INVITÉ, qui ne
             # regardent pas l'hyperviseur. Cet écran n'en portait que trois —
@@ -3330,11 +3333,13 @@ class ProxmoxMenuMixin:
             input(f"\n{t('Install ERPLibre on it? (Y/n): ')}")
         ):
             branch = self._qemu_pick_branch()
-            label, cmd = self._qemu_pick_install_profile(
+            label, cmd, dolibarr = self._qemu_pick_profile_and_dolibarr(
                 distro, systems=(distro,)
             )
             print(f"  {label}")
             install = {"branch": branch, "cmd": cmd, "label": label}
+            if dolibarr is not None:
+                install["dolibarr"] = dolibarr
         spec_finale = {
             "host": host,
             "storage": stockage,

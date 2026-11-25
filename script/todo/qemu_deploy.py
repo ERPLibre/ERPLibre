@@ -17,6 +17,8 @@ import sys
 import threading
 import time
 
+from script.dolibarr import setup_config
+from script.todo import dolibarr_prompts
 from script.todo import qemu_dolibarr as qd
 from script.todo import todo_prefs
 from script.todo.deploy_form_lib import (
@@ -2689,6 +2691,33 @@ class QemuDeployMixin:
             return default
         return answer
 
+    def _qemu_pick_profile_and_dolibarr(self, distro, systems):
+        """(libellé, commande, configuration Dolibarr ou None).
+
+        Choisit le profil d'installation ; si c'est celui de Dolibarr, pose
+        ses questions et garde la saisie comme défaut de la fois suivante.
+        « Retour » aux questions ramène au choix du profil.
+        """
+        while True:
+            label, cmd = self._qemu_pick_install_profile(
+                distro, systems=systems
+            )
+            if qd.profile_app(cmd) != qd.APP_DOLIBARR:
+                return label, cmd, None
+            cfg = dolibarr_prompts.ask_config(setup_config.initial())
+            if cfg is not None:
+                setup_config.save_last(cfg)
+                return label, cmd, cfg
+
+    def _qemu_ask_dolibarr_overrides(self, vms, common):
+        """Écrit vm["dolibarr"] pour les VM dont la configuration diffère."""
+        by_name = dolibarr_prompts.ask_overrides(
+            [vm["name"] for vm in vms], common
+        )
+        for vm in vms:
+            if vm["name"] in by_name:
+                vm["dolibarr"] = by_name[vm["name"]]
+
     def _qemu_ask_locale(self):
         """Locale des VM. « C.UTF-8 » par défaut : les autres déclenchent un
         locale-gen dans l'invité, de l'ordre de 30 s sur s390x — payé à chaque
@@ -2775,7 +2804,7 @@ class QemuDeployMixin:
             branch = self._qemu_pick_branch()
             # dev (~/git, SELinux relâché) vs prod (/opt, confiné)
             prod = self._qemu_ask_prod()
-            label, cmd = self._qemu_pick_install_profile(
+            label, cmd, dolibarr = self._qemu_pick_profile_and_dolibarr(
                 "proxmox"
                 if any(v.get("distro") == "proxmox" for v in vms)
                 else "",
@@ -2794,6 +2823,9 @@ class QemuDeployMixin:
                 "cmd": cmd,
                 "monitor": monitor,
             }
+            if dolibarr is not None:
+                install["dolibarr"] = dolibarr
+                self._qemu_ask_dolibarr_overrides(vms, dolibarr)
         else:
             # Rien à installer : le suivi garde tout son sens — il regarde les
             # VM arriver (cloud-init, puis relevé système) et porte le tableau
