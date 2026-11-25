@@ -403,6 +403,59 @@ fausserait le verdict : un rattachement automatique posé, une
 correspondance non vide, un deck réel, l'UDC de `dummy_hcd` pris par un
 autre gadget, un service deck qui tourne.
 
+## dolibarr_qemu.py — Dolibarr s'installe-t-il, configuré, dans une VM ?
+
+Une VM Debian, à la version par défaut du catalogue QEMU (`DISTROS`). Elle
+reçoit le code de **ce checkout** par un `git bundle` de `HEAD`, comme
+`install_erplibre_home.py`, puis la commande distante du menu avec le
+profil Dolibarr construit d'après la configuration du test : la société
+fictive de `setup_config`, Canada/Québec (donc CAD et `fr_CA`), le
+préréglage `commercial` plus `stock`, l'API et la démonstration générée.
+Le menu garde le checkout qu'il trouve : la VM ne joint jamais GitHub pour
+ERPLibre ; la source de Dolibarr vient de GitHub par Google Repo, à la
+révision épinglée.
+
+Puis chaque contrôle passe, même après un échec, chacun une ligne
+`── contrôle <nom> : réussi|ÉCHEC` dans le `.log` du système, et le verdict
+nomme le premier qui est tombé :
+
+- **login-page** : la page d'accueil répond 200 avec le formulaire de
+  connexion ;
+- **admin-login** : l'administrateur se connecte par ce formulaire avec le
+  mot de passe de `secrets.env`, qui parvient à `curl` par son entrée
+  standard ;
+- **show** : `setup.py --show` donne le nom de la société,
+  `MAIN_MONNAIE=CAD`, `MAIN_LANG_DEFAULT=fr_CA` et chaque module de la
+  configuration ;
+- **timezone** : le fuseau de l'OS (`timedatectl`) est le `date.timezone`
+  du pool PHP-FPM ;
+- **api** : `GET /api/index.php/thirdparties?limit=1` avec la clé lue dans
+  la VM sous `private/dolibarr/api/` répond 200 et une liste non vide ;
+- **counts** : des tiers et des factures existent ;
+- **idempotent** : le même `setup.py` relancé dit « Nothing to change. »
+  (dans l'une ou l'autre langue) et les nombres ne bougent pas.
+
+Le second cas, sauf `--sans-demo-officielle`, relance `setup.py` avec
+`demo: official` sur la même VM : **official-setup** rend 0,
+**official-version** trouve `MAIN_VERSION_LAST_UPGRADE` à la version
+épinglée, **official-admin-login** se connecte avec le mot de passe de
+`secrets.env`, **official-users** ne trouve d'actifs que l'administrateur
+et le compte de l'API que `setup.py` refait par-dessus la base chargée, et
+**official-locks** trouve les deux `install.lock` (dossier de données et
+`htdocs/`).
+
+```
+./long_test/dolibarr_qemu.py                         # la course
+./long_test/dolibarr_qemu.py --sans-demo-officielle  # sans le second cas
+./long_test/dolibarr_qemu.py --dry-run               # le plan, rien de créé
+./long_test/dolibarr_qemu.py --garder                # garder la VM
+./long_test/dolibarr_qemu.py --detruire              # défaire la course
+```
+
+Une vraie course demande `sudo`, `/dev/kvm` et un arbre de travail propre :
+la VM est créée par `sudo deploy_qemu.py` et détruite par son UUID au moyen
+de `sudo -n virsh`.
+
 ## Partir d'un hôte qu'on possède déjà
 
 Les trois scripts acceptent `--hote`. Créer une VM de tête pour héberger un

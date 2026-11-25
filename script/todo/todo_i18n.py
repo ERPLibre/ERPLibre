@@ -25649,6 +25649,15 @@ TRANSLATIONS = {
         "fr": "Passage USB, deck simulé : le lancer",
         "en": "USB passthrough, emulated deck: run it",
     },
+    # Tests longs — Dolibarr dans une VM configurée
+    "Dolibarr in a configured VM: plan only (dry-run)": {
+        "fr": "Dolibarr dans une VM configurée : le plan seulement (à blanc)",
+        "en": "Dolibarr in a configured VM: plan only (dry-run)",
+    },
+    "Dolibarr in a configured VM: run it": {
+        "fr": "Dolibarr dans une VM configurée : le lancer",
+        "en": "Dolibarr in a configured VM: run it",
+    },
     # Dolibarr (script/todo/dolibarr_menu.py, script/dolibarr/)
     "Dolibarr pin unreadable: %s": {
         "fr": "Épinglage de Dolibarr illisible : %s",
