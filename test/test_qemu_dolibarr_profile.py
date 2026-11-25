@@ -16,6 +16,7 @@ from unittest import mock
 
 sys.argv = ["todo.py"]
 from script.dolibarr import lib_dolibarr  # noqa: E402
+from script.dolibarr import setup_config  # noqa: E402
 from script.todo import qemu_dolibarr as qd  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
 from script.todo.todo_i18n import t  # noqa: E402
@@ -84,6 +85,265 @@ class TestLaCommande(unittest.TestCase):
     def test_it_parses_as_shell(self):
         rc = subprocess.run(["bash", "-n", "-c", qd.INSTALL_CMD]).returncode
         self.assertEqual(0, rc)
+
+    def test_without_config_the_command_is_unchanged(self):
+        today = (
+            "make install_os && ./script/install/install_erplibre.sh"
+            " && ./.venv.erplibre/bin/python -u"
+            " script/dolibarr/install_native.py --mode dev --db mariadb"
+            " --instance dolibarr --port 8080 --yes"
+            " && ./.venv.erplibre/bin/python script/dolibarr/run.py start"
+            " --instance dolibarr"
+        )
+        self.assertEqual(today, qd.INSTALL_CMD)
+        self.assertEqual(today, qd.build_install_cmd(None))
+        self.assertEqual(today, qd.build_install_cmd({}))
+        self.assertEqual(today, qd.build_install_cmd(setup_config.empty()))
+
+    def test_old_spec_recreates_the_same_command(self):
+        self.assertEqual(
+            qd.INSTALL_CMD,
+            qd.resolve_cmd(
+                {"install": {"cmd": qd.INSTALL_CMD}},
+                {"name": "a"},
+                qd.INSTALL_CMD,
+            ),
+        )
+
+    def test_config_command_is_valid_shell_and_recognized(self):
+        cmd = qd.build_install_cmd(setup_config.FICTIVE)
+        rc = subprocess.run(["bash", "-n", "-c", cmd]).returncode
+        self.assertEqual(0, rc)
+        self.assertEqual(qd.APP_DOLIBARR, qd.profile_app(cmd))
+        self.assertIn("--lang fr_CA", cmd)
+        self.assertIn("setup.py --instance dolibarr --config -", cmd)
+        self.assertLess(cmd.index("run.py start"), cmd.index("setup.py"))
+        self.assertNotIn("install_odoo", cmd)
+        self.assertNotIn("password", cmd.lower())
+
+    def test_no_lang_without_a_known_country(self):
+        cmd = qd.build_install_cmd({"company": {"name": "A"}})
+        self.assertNotIn("--lang", cmd)
+        self.assertIn("setup.py --instance dolibarr --config -", cmd)
+
+
+def b64_of(cmd):
+    """Le base64 que la commande donne à « base64 -d »."""
+    mots = cmd.split()
+    i = next(
+        i for i in range(len(mots) - 1) if mots[i : i + 2] == ["base64", "-d"]
+    )
+    return mots[i - 2]
+
+
+def payload(cmd):
+    """La configuration que porte la commande, décodée de son base64."""
+    return setup_config.decode(b64_of(cmd))
+
+
+class TestLaConfiguration(unittest.TestCase):
+    """La configuration Dolibarr de la spec : commune dans install, propre à
+    une VM dans sa rangée, et jamais appliquée à une VM Odoo."""
+
+    def test_the_common_config_is_read_from_install(self):
+        s = {"install": {"cmd": qd.INSTALL_CMD, "dolibarr": {"country": "FR"}}}
+        self.assertEqual({"country": "FR"}, qd.config_for(s, {"name": "a"}))
+        self.assertIsNone(qd.config_for({"install": None}, {"name": "a"}))
+
+    def test_vm_override_wins(self):
+        s = {
+            "install": {
+                "cmd": qd.INSTALL_CMD,
+                "dolibarr": {"company": {"name": "A"}},
+            }
+        }
+        vm = {"name": "a", "dolibarr": {"company": {"name": "B"}}}
+        cmd = qd.resolve_cmd(s, vm, qd.INSTALL_CMD)
+        self.assertEqual("B", payload(cmd)["company"]["name"])
+        commun = qd.resolve_cmd(s, {"name": "b"}, qd.INSTALL_CMD)
+        self.assertEqual("A", payload(commun)["company"]["name"])
+
+    def test_an_odoo_vm_keeps_its_command(self):
+        s = {"install": {"cmd": ODOO_18, "dolibarr": setup_config.FICTIVE}}
+        self.assertEqual(ODOO_18, qd.resolve_cmd(s, {"name": "a"}, ODOO_18))
+        self.assertIsNone(qd.resolve_cmd({"install": None}, {}, None))
+
+    def _qemu_todo(self):
+        todo = TODO.__new__(TODO)
+        todo._qemu_vm_password_hash = lambda _s: ""
+        todo._qemu_vm_password = lambda _s: None
+        todo._qemu_vm_user = lambda _n: "erplibre"
+        todo._ssh_private_key = lambda _k: None
+        todo._qemu_import_module = lambda: None
+        todo._qemu_deploy_parts_for = lambda *a, **k: []
+        todo._qemu_deploy_jobs_tui = lambda *a, **k: None
+        todo._qemu_deploy_jobs_cli = lambda jobs, workers, stdin=None: [
+            (n, 0, "", 0.0) for _k, n, _p in jobs
+        ]
+        todo._qemu_resolve_ips = lambda names, labels=None: {
+            n: f"192.0.2.{i}" for i, n in enumerate(names, 1)
+        }
+        todo._qemu_login_line = lambda _s: ""
+        return todo
+
+    def _qemu_spec(self, monitor):
+        return {
+            "vms": [
+                {
+                    "name": "a",
+                    "distro": "ubuntu",
+                    "install_cmd": "",
+                    "dolibarr": {"company": {"name": "B"}},
+                },
+                {"name": "b", "distro": "ubuntu", "install_cmd": ""},
+            ],
+            "existing": [],
+            "install": {
+                "branch": "develop",
+                "cmd": qd.INSTALL_CMD,
+                "prod": False,
+                "label": "x",
+                "monitor": monitor,
+                "dolibarr": dict(setup_config.FICTIVE),
+            },
+            "monitor": monitor,
+            "add_ssh_config": False,
+            "parallelism": 1,
+        }
+
+    def test_monitored_map_uses_the_built_command(self):
+        from script.todo import qemu_install_monitor as mon
+
+        vu = {}
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        manifeste = Path(tmp.name) / "session.json"
+        manifeste.write_text(json.dumps({"vms": []}))
+
+        def lance(vms, branch, remote, **_kw):
+            vu["vms"] = vms
+            return str(manifeste)
+
+        todo = self._qemu_todo()
+        spec = self._qemu_spec(monitor=True)
+        with (
+            mock.patch.object(mon, "launch_installs", lance),
+            mock.patch.object(mon, "run_monitor", lambda m, **_k: None),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            todo._qemu_deploie_spec_corps(spec, False, None)
+        par = {v["name"]: v for v in vu["vms"]}
+        configs = {
+            "a": spec["vms"][0]["dolibarr"],
+            "b": spec["install"]["dolibarr"],
+        }
+        for nom, config in configs.items():
+            entree = par[nom]
+            self.assertEqual("dolibarr", entree["app"])
+            attendue = qd.build_install_cmd(config)
+            self.assertIn(attendue, entree["remote_cmd"])
+            self.assertEqual(
+                config["company"]["name"],
+                payload(entree["remote_cmd"])["company"]["name"],
+            )
+        # La spec gardée pour « Recréer » porte toujours le marqueur et la
+        # configuration, pas la commande construite.
+        gardee = par["a"]["spec"]
+        self.assertEqual(qd.INSTALL_CMD, gardee["install"]["cmd"])
+        self.assertEqual(
+            {"company": {"name": "B"}}, gardee["vms"][0]["dolibarr"]
+        )
+
+    def test_sync_path_uses_the_built_command(self):
+        vu = {}
+        todo = self._qemu_todo()
+        todo._qemu_install_erplibre_vm = (
+            lambda name, _k, _b, _ip, cmd, *a, **k: (vu.__setitem__(name, cmd))
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            todo._qemu_deploie_spec_corps(
+                self._qemu_spec(monitor=False), False, None
+            )
+        self.assertEqual("B", payload(vu["a"])["company"]["name"])
+        self.assertEqual(
+            setup_config.FICTIVE["company"]["name"],
+            payload(vu["b"])["company"]["name"],
+        )
+
+    def _pve_todo(self):
+        todo = TODO.__new__(TODO)
+        todo._write_ssh_config_entry = lambda *a, **k: None
+        todo._ssh_private_key = lambda _k: None
+        todo._ssh_config_block = lambda _n: {}
+        todo._pve_guest_ip = lambda vmid, attente=120: ""
+        todo._pve_write_guide = lambda *a, **k: True
+        todo._pve_set_timezone = lambda *a, **k: True
+        todo._pve_attendre_ssh = lambda *a, **k: True
+        todo._pve_cache_ca = lambda _h: ""
+        todo._qemu_import_module = lambda: None
+        todo._qemu_list_domains = lambda: []
+        todo._qemu_vm_password = lambda _s: None
+        return todo
+
+    def _pve_spec(self, monitor):
+        return {
+            "host": {"target": "pve1"},
+            "vms": [
+                {
+                    "name": "vm-a",
+                    "vmid": 100,
+                    "ipconfig": "ip=192.0.2.10/24,gw=192.0.2.1",
+                    "install_cmd": "",
+                    "dolibarr": {"company": {"name": "B"}},
+                },
+                {
+                    "name": "vm-b",
+                    "vmid": 101,
+                    "ipconfig": "ip=192.0.2.11/24,gw=192.0.2.1",
+                    "install_cmd": "",
+                },
+            ],
+            "user": "erplibre",
+            "add_ssh_config": True,
+            "install": {
+                "branch": "develop",
+                "cmd": qd.INSTALL_CMD,
+                "label": "X",
+                "dolibarr": dict(setup_config.FICTIVE),
+            },
+            "monitor": monitor,
+        }
+
+    def test_proxmox_monitored_path_uses_the_built_command(self):
+        vu = {}
+        todo = self._pve_todo()
+        todo._qemu_install_erplibre_monitored = (
+            lambda names, b, ips, cmd, **k: (vu.__setitem__("cmd", cmd))
+        )
+        spec = self._pve_spec(monitor=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            todo._pve_after_create(spec["host"], spec, ["vm-a", "vm-b"], "")
+        cartes = vu["cmd"]
+        self.assertEqual("B", payload(cartes["vm-a"])["company"]["name"])
+        self.assertEqual(
+            setup_config.FICTIVE["company"]["name"],
+            payload(cartes["vm-b"])["company"]["name"],
+        )
+
+    def test_proxmox_sync_path_uses_the_built_command(self):
+        vu = {}
+        todo = self._pve_todo()
+        todo._qemu_install_erplibre_vm = (
+            lambda name, _k, _b, _a, cmd, *a, **k: (vu.__setitem__(name, cmd))
+        )
+        spec = self._pve_spec(monitor=False)
+        with contextlib.redirect_stdout(io.StringIO()):
+            todo._pve_after_create(spec["host"], spec, ["vm-a", "vm-b"], "")
+        self.assertEqual("B", payload(vu["vm-a"])["company"]["name"])
+        self.assertEqual(
+            setup_config.FICTIVE["company"]["name"],
+            payload(vu["vm-b"])["company"]["name"],
+        )
 
 
 class TestLesSystemes(unittest.TestCase):

@@ -2995,9 +2995,16 @@ class ProxmoxMenuMixin:
         # Une commande PAR VM dès qu'elles diffèrent : un Proxmox imbriqué
         # installe son hyperviseur, ses voisines ERPLibre. Une commande
         # unique en aurait imposé une aux deux.
-        commun = (install or {}).get("cmd") or ""
+        # La commande de la spec reste le marqueur du profil ; qd.resolve_cmd
+        # en tire celle qui part, avec la configuration Dolibarr de la VM ou
+        # du parc.
+        marqueur = (install or {}).get("cmd") or ""
+        commun = qd.resolve_cmd(spec, {}, marqueur)
         cartes = {
-            vm["name"]: (vm.get("install_cmd") or commun) for vm in joignables
+            vm["name"]: qd.resolve_cmd(
+                spec, vm, vm.get("install_cmd") or marqueur
+            )
+            for vm in joignables
         }
         finale = cartes if self._qemu_per_vm(cartes, commun) else commun
         branche = (install or {}).get("branch") or ""
@@ -3101,7 +3108,7 @@ class ProxmoxMenuMixin:
                 cle_locale,
                 branches_vm.get(vm["name"], ""),
                 alias.get(vm["name"], vm["name"]),
-                vm.get("install_cmd") or commun,
+                cartes.get(vm["name"]) or commun,
                 bool(spec.get("prod")),
                 desktop=bureaux.get(vm["name"], ""),
                 python_provider=spec.get("python_provider") or "",

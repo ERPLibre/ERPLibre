@@ -3614,9 +3614,17 @@ class QemuDeployMixin:
         for _n in deployed:
             branch_map.setdefault(_n, install_branch or "")
         branch_multi = self._qemu_per_vm(branch_map, install_branch or "")
-        base_cmd = install["cmd"] if install else None
+        # La commande de la spec reste le marqueur du profil ; la commande
+        # lancée est celle que qd.resolve_cmd en tire, VM par VM : le profil
+        # Dolibarr y porte la configuration de la VM, ou celle du parc. Une
+        # VM existante reçoit celle du parc.
+        spec_cmd = install["cmd"] if install else None
+        base_cmd = qd.resolve_cmd(spec, {}, spec_cmd)
         cmd_map = {
-            vm["name"]: (vm.get("install_cmd") or base_cmd) for vm in pending
+            vm["name"]: qd.resolve_cmd(
+                spec, vm, vm.get("install_cmd") or spec_cmd
+            )
+            for vm in pending
         }
         for _n in deployed:
             cmd_map.setdefault(_n, base_cmd)
@@ -3770,7 +3778,7 @@ class QemuDeployMixin:
                         ssh_key,
                         install_branch,
                         ip_map.get(name),
-                        install["cmd"],
+                        cmd_map.get(name) or base_cmd,
                         install["prod"],
                         desktop=desktop_map.get(name, ""),
                         python_provider=python_provider,

@@ -5,15 +5,16 @@
 
 Le profil d'installation « Dolibarr » installe, dans la VM, une instance de
 développement native sur MariaDB, sans Odoo. Ce module en tient la partie
-pure : la commande du profil, qui le reconnaît par égalité et non par une
-sous-chaîne ; la table système → famille de paquets que juge
+pure : la commande du profil, reconnue par son préfixe exact et non par une
+sous-chaîne, et sa variante construite d'après la configuration Dolibarr de
+la spec ; la table système → famille de paquets que juge
 lib_dolibarr.native_support ; les refus d'une spec avant toute création ;
 la commande qui relance l'instance dans l'invité.
 """
 
 import shlex
 
-from script.dolibarr import lib_dolibarr
+from script.dolibarr import lib_dolibarr, setup_config
 
 try:
     from script.todo.todo_i18n import t
@@ -41,12 +42,47 @@ PYTHON = lib_dolibarr.PYTHON
 # évite la confirmation des paquets, qui bloquerait sous « ssh -n » ; -u
 # rend sa sortie au journal du suivi au fil de l'eau. Le mot de passe admin
 # est généré dans l'invité et n'y quitte pas secrets.env.
-INSTALL_CMD = (
+#
+# CMD_PREFIX ouvre toute commande du profil, avec ou sans configuration :
+# profile_app s'y fie. Il s'arrête avant les options qui varient (--lang).
+CMD_PREFIX = (
     "make install_os && ./script/install/install_erplibre.sh"
     f" && {PYTHON} -u script/dolibarr/install_native.py --mode dev"
-    f" --db mariadb --instance {INSTANCE} --port {PORT} --yes"
-    f" && {PYTHON} script/dolibarr/run.py start --instance {INSTANCE}"
+    f" --db mariadb --instance {INSTANCE} --port {PORT}"
 )
+START_CMD = f"{PYTHON} script/dolibarr/run.py start --instance {INSTANCE}"
+
+
+def build_install_cmd(config=None):
+    """La commande du profil pour la configuration Dolibarr `config`.
+
+    Sans configuration, ou avec une configuration vierge (normalize() égale
+    à empty()), rend INSTALL_CMD tel quel. Sinon la configuration effective
+    (devise et langue tirées du pays) donne --lang à l'installateur, et
+    setup.py la reçoit en JSON sur son entrée standard après « run.py
+    start » : son étape API exige un site qui répond. Le JSON voyage en
+    base64 (A-Za-z0-9+/=), qui ne demande aucun guillemet au shell.
+    """
+    if not config:
+        return f"{CMD_PREFIX} --yes && {START_CMD}"
+    cfg = setup_config.normalize(config)
+    if cfg == setup_config.empty():
+        return f"{CMD_PREFIX} --yes && {START_CMD}"
+    cfg = setup_config.effective(cfg)
+    lang = cfg.get("lang") or ""
+    opt_lang = f" --lang {shlex.quote(lang)}" if lang else ""
+    return (
+        f"{CMD_PREFIX}{opt_lang} --yes && {START_CMD}"
+        f" && printf %s {setup_config.encode(cfg)} | base64 -d"
+        f" | {PYTHON} -u script/dolibarr/setup.py --instance {INSTANCE}"
+        " --config -"
+    )
+
+
+# Marqueur du profil dans les specs (install.cmd, install_cmd d'une VM) :
+# le formulaire, le récapitulatif et _qemu_effective_prod le comparent tel
+# quel. La commande réellement lancée sort de resolve_cmd.
+INSTALL_CMD = build_install_cmd()
 
 # Clés i18n : l'appelant les traduit par t().
 PROFILE_LABEL = "Dolibarr (development, MariaDB)"
@@ -71,8 +107,32 @@ DISTRO_FAMILY = {
 
 
 def profile_app(cmd):
-    """APP_DOLIBARR si `cmd` est la commande du profil, sinon APP_ODOO."""
-    return APP_DOLIBARR if (cmd or "").strip() == INSTALL_CMD else APP_ODOO
+    """APP_DOLIBARR si `cmd` est une commande du profil, sinon APP_ODOO.
+
+    Toute commande du profil commence par CMD_PREFIX : le marqueur
+    INSTALL_CMD comme celle qu'a construite build_install_cmd."""
+    if (cmd or "").strip().startswith(CMD_PREFIX):
+        return APP_DOLIBARR
+    return APP_ODOO
+
+
+def config_for(spec, vm):
+    """La configuration Dolibarr de `vm` : la sienne (vm["dolibarr"]),
+    sinon celle du parc (spec["install"]["dolibarr"]), sinon None."""
+    return (vm or {}).get("dolibarr") or (spec.get("install") or {}).get(
+        "dolibarr"
+    )
+
+
+def resolve_cmd(spec, vm, cmd):
+    """La commande à lancer sur `vm` pour la commande de spec `cmd`.
+
+    Une commande du profil Dolibarr devient build_install_cmd de la
+    configuration de la VM ; toute autre, None comprise, est rendue telle
+    quelle."""
+    if profile_app(cmd) != APP_DOLIBARR:
+        return cmd
+    return build_install_cmd(config_for(spec, vm))
 
 
 def app_of(entry):
