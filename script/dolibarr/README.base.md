@@ -75,8 +75,9 @@ modules, REST API (through `api.py`), demo. The modules come from a preset
 module whose activation would disable another is refused. The demo is
 `none`, `generated` (the `dev/initdata` generators, once, unless
 `--demo-again`) or `official` (the official demo dump: backup, load, upgrade,
-admin password reset, other accounts disabled, public access keys rotated;
-the site stays stopped if that fails).
+admin password reset, other accounts disabled, public access keys rotated,
+relaxed security options of the dump removed; the site stays stopped if that
+fails).
 Both demos need a native development instance; `official` also needs
 MariaDB. `official` replaces the database, so the country, company and
 modules of the configuration are not applied (`setup.py` says so); the API,
@@ -179,7 +180,8 @@ est refusé. La démonstration est `none`, `generated` (les générateurs de
 `dev/initdata`, une seule fois, sauf `--demo-again`) ou `official` (le
 vidage de démonstration officiel : sauvegarde, chargement, mise à niveau,
 mot de passe admin réinitialisé, autres comptes désactivés, clés d'accès
-publiques renouvelées ; le site reste arrêté en cas d'échec).
+publiques renouvelées, options de sécurité relâchées du vidage supprimées ;
+le site reste arrêté en cas d'échec).
 Les deux démonstrations exigent une instance de développement native ;
 `official` exige aussi MariaDB. `official` remplace la base : le pays, la
 société et les modules de la configuration ne s'appliquent donc pas

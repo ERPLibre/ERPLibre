@@ -14,7 +14,8 @@ remplacées par des témoins. Ce qui se garde :
 - l'ordre : sauvegarde, tables comptables ôtées, vidage, dates décalées,
   documents copiés, migration, comptes ;
 - l'administrateur reprend le mot de passe de l'instance, tout autre
-  compte est désactivé, aucune clé d'API de la démonstration ne reste.
+  compte est désactivé, aucune clé d'API de la démonstration ne reste ;
+- les options du vidage qui relâchent une protection sont supprimées.
 """
 
 import contextlib
@@ -419,6 +420,7 @@ class TestChargement(Banc):
                 "password": MDP_ADMIN,
                 "demo": "official",
                 "keys": list(demo_official.DEMO_PUBLIC_KEYS),
+                "drop": list(demo_official.DEMO_RELAXED),
             },
         )
         self.assertEqual(
@@ -432,6 +434,27 @@ class TestChargement(Banc):
                 "EVENTORGANIZATION_SECUREKEY",
             },
         )
+
+    def test_relaxed_security_settings_of_the_dump_are_deleted(self):
+        # Le vidage assouplit dol_eval et l'éditeur WYSIWYG ; ces options se
+        # suppriment à toutes les entités, par leur nom sur stdin.
+        code, sortie = self.charger()
+        self.assertEqual(code, 0, sortie)
+        argv, _env, recu = self.comptes()[0]
+        plat = " ".join(" ".join(argv).split())
+        self.assertIn("dolibarr_del_const($db, $n, -1)", plat)
+        self.assertEqual(
+            set(json.loads(recu)["drop"]),
+            {
+                "MAIN_ALLOW_UNSECURED_SPECIAL_CHARS_IN_DOL_EVAL",
+                "MAIN_ALLOW_WYSIWYG_EVEN_ON_UNSECURED_EXTERNAL_HTTP_URL",
+            },
+        )
+        self.assertNotIn("MAIN_ALLOW_UNSECURED", plat)
+        # Les noms se vérifient comme ceux des clés avant toute écriture.
+        validation = plat.index('erplibre_fail(array("invalid key name"))')
+        self.assertLess(validation, plat.index("UPDATE "))
+        self.assertIn("array_merge($keys, $drop)", plat)
 
     def test_a_refused_account_step_fails(self):
         origine = self.sys.run

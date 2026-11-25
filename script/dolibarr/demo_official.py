@@ -22,7 +22,8 @@ install.lock :
    (upgrade.migrate_native) ;
 6. les comptes : l'administrateur reprend le mot de passe de l'instance,
    tout autre compte est désactivé, aucune clé d'API ne reste, les clés
-   d'accès publiques du vidage (DEMO_PUBLIC_KEYS) sont tirées à neuf, et
+   d'accès publiques du vidage (DEMO_PUBLIC_KEYS) sont tirées à neuf, ses
+   options qui relâchent une protection (DEMO_RELAXED) sont supprimées, et
    la marque ERPLIBRE_SETUP_DEMO vaut « official ».
 
 Le site est arrêté de l'étape 2 à la fin : personne n'ouvre une base à
@@ -76,18 +77,30 @@ DEMO_PUBLIC_KEYS = (
     "CAPTURESERVER_SECURITY_KEY",
     "EVENTORGANIZATION_SECUREKEY",
 )
+# Options du vidage qui relâchent une protection que Dolibarr tient par
+# défaut : la première élargit ce que dol_eval accepte, la seconde laisse
+# l'éditeur WYSIWYG lier des médias locaux quand l'URL publique est en
+# http. Une instance qui reçoit la démonstration garde le réglage par
+# défaut, qui est leur absence.
+DEMO_RELAXED = (
+    "MAIN_ALLOW_UNSECURED_SPECIAL_CHARS_IN_DOL_EVAL",
+    "MAIN_ALLOW_WYSIWYG_EVEN_ON_UNSECURED_EXTERNAL_HTTP_URL",
+)
 _DROP = (
     "DROP TABLE IF EXISTS llx_accounting_account;"
     " DROP TABLE IF EXISTS llx_accounting_system;"
 )
 
-# stdin : {"login", "password", "demo", "keys"}. Chaque compte actif autre
-# que `login` est désactivé par User::setstatus(0), sous l'administrateur
-# comme utilisateur courant (les déclencheurs le lisent). Les clés d'API
-# sont vidées pour tous. Chaque constante nommée dans « keys » reçoit, à
-# l'entité de chaque ligne de llx_const qui la porte, une valeur tirée ici
-# par random_bytes et jamais imprimée ; une constante absente n'est pas
-# créée. Un login absent laisse tous les comptes désactivés et échoue.
+# stdin : {"login", "password", "demo", "keys", "drop"}. Chaque compte
+# actif autre que `login` est désactivé par User::setstatus(0), sous
+# l'administrateur comme utilisateur courant (les déclencheurs le lisent).
+# Les clés d'API sont vidées pour tous. Chaque constante nommée dans « keys »
+# reçoit, à l'entité de chaque ligne de llx_const qui la porte, une valeur
+# tirée ici par random_bytes et jamais imprimée ; une constante absente
+# n'est pas créée. Chaque constante nommée dans « drop » est supprimée à
+# toutes les entités (dolibarr_del_const, entité -1). Les noms se vérifient
+# avant la première écriture. Un login absent laisse tous les comptes
+# désactivés et échoue.
 # Puis User::setPassword pose le mot de passe de l'instance ; s'il échoue,
 # l'administrateur est désactivé lui aussi : aucun compte au mot de passe
 # public ne reste ouvert. Sinon le compte est réactivé s'il ne l'était pas,
@@ -103,7 +116,8 @@ foreach (array("login", "password", "demo") as $k) {
     }
 }
 $keys = isset($in["keys"]) && is_array($in["keys"]) ? $in["keys"] : array();
-foreach ($keys as $n) {
+$drop = isset($in["drop"]) && is_array($in["drop"]) ? $in["drop"] : array();
+foreach (array_merge($keys, $drop) as $n) {
     if (!is_string($n) || !preg_match('/^[A-Z0-9_]+$/', $n)) {
         erplibre_fail(array("invalid key name"));
     }
@@ -140,6 +154,9 @@ foreach ($keys as $n) {
             $err[] = $n;
         }
     }
+}
+foreach ($drop as $n) {
+    if (dolibarr_del_const($db, $n, -1) < 0) $err[] = $n;
 }
 if (!$found) erplibre_fail(array_merge(array("no user ".$in["login"]), $err));
 $p = $admin->setPassword($user, $in["password"]);
@@ -281,6 +298,7 @@ def lock_accounts(entry, system, password):
         "password": password,
         "demo": "official",
         "keys": list(DEMO_PUBLIC_KEYS),
+        "drop": list(DEMO_RELAXED),
     }
     return setup._write(debug.Target(entry, system), _PHP_ACCOUNTS, payload)
 
