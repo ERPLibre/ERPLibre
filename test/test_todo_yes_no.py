@@ -1134,6 +1134,11 @@ CONFIRM_DEFAULTS = {
     ): [False],
     (
         "script/todo/todo_upgrade.py",
+        "TodoUpgrade.prompt_cow_prediction",
+        "Neutralize these COW copies now? (reversible)",
+    ): [True],
+    (
+        "script/todo/todo_upgrade.py",
         "TodoUpgrade.prompt_database_cleanup",
         "Clean the database before testing the pages?",
     ): [False],

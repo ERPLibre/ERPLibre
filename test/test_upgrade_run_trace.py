@@ -85,5 +85,122 @@ class TestTheHarness(unittest.TestCase):
                 self.assertEqual(len(events), 3)
 
 
+class TestTheUninstallChoiceStops(unittest.TestCase):
+    """[0] et Ctrl+D au choix de ce qu'il faut désinstaller, quand un module
+    de la liste n'a plus de code, arrêtent la migration (MigrationStop),
+    sans lancer `uninstall_addons.sh` : à l'étape 1, au palier C et au
+    palier F, ce dernier juste après avoir recréé sa base. Une relance
+    reprend au palier F, sur la version du palier, et ne refait ni
+    l'étape 1 ni le palier C."""
+
+    QUESTION = "What to uninstall?"
+    GONE = f"{trace.MODULE}_gone"
+    WEB = f"{trace.MODULE}_web"
+
+    def play(self, replies, missing=None, runs=1):
+        """La trace d'un scénario forgé : la liste du palier 16 → 17 nomme
+        WEB, présent, et GONE, que le code d'Odoo 16 n'a plus ; `missing`
+        complète."""
+        forged = {
+            "forged_scenario": {
+                "replies": replies,
+                "files": {
+                    trace.UNINSTALL_16_TO_17: (
+                        f"{self.WEB}  # forged\n{self.GONE}  # forged\n"
+                    ),
+                },
+                "missing": {16: (self.GONE,), **(missing or {})},
+                "runs": runs,
+            }
+        }
+        with mock.patch.dict(trace.SCENARIOS, forged):
+            return trace.run("forged_scenario")
+
+    @staticmethod
+    def runs(events):
+        """Les événements de chaque lancement, séparés par `run`."""
+        lancements = [[]]
+        for event in events:
+            if "run" in event:
+                lancements.append([])
+            else:
+                lancements[-1].append(event)
+        return lancements
+
+    @staticmethod
+    def uninstalled(events):
+        """Les modules de chaque `uninstall_addons.sh` lancé."""
+        return [
+            event["args"][0].rsplit(" ", 1)[-1]
+            for event in events
+            if event.get("call") == "todo_upgrade_execute"
+            and "uninstall_addons.sh" in event["args"][0]
+        ]
+
+    def stops(self, events, mark):
+        """Vérifie que `events` finit par MigrationStop, sa dernière marque
+        d'étape étant `mark` et sa dernière question celle de QUESTION."""
+        marks = [
+            event["mark"]
+            for event in events
+            if not event.get("mark", "uninstall - ").startswith("uninstall - ")
+        ]
+        asked = [event["text"] for event in events if "port" in event]
+        self.assertEqual(events[-1], {"raise": "MigrationStop"})
+        self.assertEqual(marks[-1], mark)
+        self.assertIn(self.QUESTION, asked[-1])
+
+    def test_at_step_1(self):
+        for reponse in ("0", EOFError()):
+            with self.subTest(reponse=reponse):
+                events = self.play((*trace.FRESH, (self.QUESTION, reponse)))
+                self.stops(events, "1 - Import database from zip")
+                self.assertEqual(self.uninstalled(events), [])
+
+    def test_at_bump_c(self):
+        for reponse in ("0", EOFError()):
+            with self.subTest(reponse=reponse):
+                events = self.play(
+                    (
+                        *trace.FRESH,
+                        (self.QUESTION, ""),
+                        (self.QUESTION, reponse),
+                    )
+                )
+                self.stops(events, "4.0.C - Uninstall module")
+                self.assertEqual(self.uninstalled(events), [self.WEB])
+
+    def test_at_bump_f_then_a_relaunch_resumes_there(self):
+        events = self.play(
+            (
+                *trace.FRESH,
+                (self.QUESTION, ""),
+                (self.QUESTION, ""),
+                ("List the missing modules", ""),
+                (self.QUESTION, EOFError()),
+                *trace.RESUMED,
+                ("Your choice", ""),
+                ("List the missing modules", ""),
+                (self.QUESTION, ""),
+            ),
+            missing={17: trace.MODULES},
+            runs=2,
+        )
+        premier, relance = self.runs(events)
+        self.stops(premier, "4.0.F.option - Choose delete missing module")
+        self.assertEqual(self.uninstalled(premier), [self.WEB, self.WEB])
+        # Le palier F a basculé le checkout sur 16 pour supprimer : l'arrêt
+        # le rend à 17, la version que la progression dit active.
+        switches = [
+            e["args"] for e in premier if e.get("call") == "switch_odoo"
+        ]
+        self.assertEqual(switches[-2:], [["16"], ["17"]])
+        # Seul le palier F désinstalle à la relance : ses modules
+        # manquants, le module que ce palier retire toujours, et WEB.
+        retires = (*trace.MODULES, "export_delete_login_log")
+        self.assertEqual(self.uninstalled(relance), [",".join(retires)])
+        self.assertEqual(relance[-1], {"return": "None"})
+
+
 if __name__ == "__main__":
     unittest.main()

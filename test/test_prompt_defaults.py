@@ -630,24 +630,163 @@ class TestWhatEnterDoesIsWritten(unittest.TestCase):
         self.assertIn("Enter = all", source)
         self.assertIn('default="a"', source)
 
-    def test_the_cow_prediction_says_enter_neutralizes(self):
-        source = self.source("prompt_cow_prediction")
-        self.assertIn("Enter = neutralize now", source)
-        self.assertIn('default="a"', source)
-
-    def test_the_uninstall_strategy_defaults_to_one(self):
-        source = self.source("prompt_uninstall_missing")
-        self.assertIn("Enter = 1", source)
-        self.assertIn('default="1"', source)
+    def test_the_cow_prediction_defaults_to_neutralize(self):
+        # Neutraliser est réversible : l'arch des copies est gardée.
+        cle = "Neutralize these COW copies now? (reversible)"
+        nom = "prompt_cow_prediction"
+        self.assertEqual(self.defaults(nom, cle), [True])
 
     def test_every_default_has_a_way_to_say_no(self):
         # Un défaut qui agit sans issue n'est plus un défaut, c'est un ordre.
-        for nom, refus in (
-            ("prompt_reset_stale_cow_views", '== "n"'),
-            ("prompt_uninstall_missing", '== "3"'),
-            ("prompt_cow_prediction", "n = "),
-        ):
+        for nom, refus in (("prompt_reset_stale_cow_views", '== "n"'),):
             self.assertIn(refus, self.source(nom), nom)
+
+
+class TestTheUninstallChoice(EnvCase):
+    """Une liste à désinstaller dont une partie n'a plus de code : un choix
+    du port (`TodoUpgrade.choose`) entre les présents, la liste entière et
+    rien, les présents par défaut. Sans module présent, « rien » vient en
+    [1] et par défaut : un « 1 » tapé par habitude ne lance rien. [0] et
+    Ctrl+D arrêtent la migration (MigrationStop) sans rien lancer ; en
+    mode automatique, l'échéance prend le défaut. `uninstall_addons.sh`
+    est un double qui note."""
+
+    PRESENT = ["forged_choice_module"]
+    MISSING = ["forged_choice_module_gone"]
+
+    def setUp(self):
+        super().setUp()
+        from script.todo import todo_i18n
+
+        saved = todo_i18n._current_lang
+        self.addCleanup(setattr, todo_i18n, "_current_lang", saved)
+        todo_i18n.use_lang("en")
+
+    def play(self, answers, present=True, auto=False):
+        """(les lancements d'`uninstall_addons.sh` d'`uninstall_from_database`
+        sur PRESENT, s'ils sont là, et MISSING, les questions `choose`) sur
+        `answers`, qui doivent toutes être lues ; les messages `notice`
+        dans `self.notices`. MigrationStop remonte."""
+        from unittest import mock
+
+        from script.todo import ui
+        from script.todo.ui.port import ScriptedPort
+
+        lst_present = list(self.PRESENT) if present else []
+        upgrade = TodoUpgrade.__new__(TodoUpgrade)
+        upgrade.dct_progression = {}
+        upgrade.dct_module_per_version = {16: lst_present + self.MISSING}
+        upgrade.write_config = lambda: None
+        upgrade.add_comment_progression = lambda msg: None
+        upgrade.split_present_missing = lambda lst: (
+            list(lst_present),
+            list(self.MISSING),
+        )
+        upgrade.still_installed = lambda database, lst: []
+        lst_cmd = []
+        upgrade.todo_upgrade_execute = lambda cmd, **kw: (
+            lst_cmd.append(cmd) or (0, cmd)
+        )
+        if auto:
+            upgrade.auto_execute = True
+        port = ScriptedPort(list(answers))
+        try:
+            with (
+                mock.patch("builtins.input", side_effect=AssertionError),
+                contextlib.redirect_stdout(io.StringIO()),
+                ui.bind(port),
+            ):
+                upgrade.uninstall_from_database(
+                    lst_present + self.MISSING, DB, 16
+                )
+        finally:
+            self.assertEqual(port.answers, [])
+            self.notices = [e["text"] for e in port.events if "level" in e]
+            self.events = [e for e in port.events if e.get("kind")]
+            self.launched = [c for c in lst_cmd if "uninstall_addons.sh" in c]
+        return self.launched, self.events
+
+    def test_the_present_ones_by_default(self):
+        from script.todo.todo_i18n import t
+
+        launched, (asked,) = self.play([""])
+        self.assertEqual(
+            launched,
+            [f"./script/addons/uninstall_addons.sh {DB} forged_choice_module"],
+        )
+        self.assertEqual(asked["kind"], "choose")
+        self.assertEqual(asked["default"], "1")
+        self.assertEqual(
+            [(o["key"], o["label"]) for o in asked["options"]],
+            [
+                (
+                    "1",
+                    f"{t('Uninstall the present ones, skip the missing')} {t('(default)')}",
+                ),
+                ("2", t("Try the whole list anyway (it will fail)")),
+                ("3", t("Uninstall nothing, continue")),
+                ("0", t("Back")),
+            ],
+        )
+        self.assertNotIn("timeout_s", asked)
+
+    def test_each_option_does_what_it_says(self):
+        tout = "forged_choice_module,forged_choice_module_gone"
+        for reponse, lance in (
+            ("1", ["forged_choice_module"]),
+            ("2", [tout]),
+            ("3", []),
+        ):
+            with self.subTest(reponse=reponse):
+                launched, _asked = self.play([reponse])
+                self.assertEqual(
+                    [c.rsplit(" ", 1)[-1] for c in launched], lance
+                )
+
+    def test_without_a_present_one_nothing_comes_first(self):
+        from script.todo.todo_i18n import t
+
+        for answers in ([""], ["1"]):
+            with self.subTest(answers=answers):
+                launched, (asked,) = self.play(answers, present=False)
+                self.assertEqual(launched, [])
+                self.assertEqual(
+                    [o["label"] for o in asked["options"]],
+                    [
+                        f"{t('Uninstall nothing, continue')} {t('(default)')}",
+                        t("Try the whole list anyway (it will fail)"),
+                        t("Back"),
+                    ],
+                )
+
+    def test_a_typo_is_said_and_asked_again(self):
+        from script.todo.todo_i18n import t
+
+        launched, asked = self.play(["7", "x", "3"])
+        self.assertEqual((launched, len(asked)), ([], 3))
+        self.assertEqual(
+            self.notices, [f"{t('Invalid choice: ')}{faute}" for faute in "7x"]
+        )
+
+    def test_back_or_ctrl_d_stops_the_migration(self):
+        from script.todo.todo_upgrade import MigrationStop
+
+        for answers in (["0"], [EOFError()], ["x", EOFError()]):
+            with self.subTest(answers=answers):
+                with self.assertRaises(MigrationStop):
+                    self.play(answers)
+                self.assertEqual(self.launched, [])
+        with closed_after(1), self.assertRaises(MigrationStop):
+            self.play([])
+        self.assertEqual(self.launched, [])
+
+    def test_in_auto_mode_the_deadline_takes_the_present_ones(self):
+        # À rebours, Ctrl+D vaut Entrée, comme l'échéance.
+        for answers in ([""], [EOFError()]):
+            with self.subTest(answers=answers):
+                launched, (asked,) = self.play(answers, auto=True)
+                self.assertEqual(asked["timeout_s"], TodoUpgrade.AUTO_DELAY)
+                self.assertEqual(len(launched), 1)
 
 
 DB = "forged_yesno_db"

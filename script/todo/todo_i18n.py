@@ -7311,6 +7311,10 @@ TRANSLATIONS = {
         "fr": "Ne rien désinstaller, continuer",
         "en": "Uninstall nothing, continue",
     },
+    "What to uninstall?": {
+        "fr": "Que désinstaller ?",
+        "en": "What to uninstall?",
+    },
     "Nothing uninstalled.": {
         "fr": "Rien de désinstallé.",
         "en": "Nothing uninstalled.",
@@ -12579,9 +12583,9 @@ TRANSLATIONS = {
         "en": "website copies compared with their module view,",
     },
     "differ.": {"fr": "diffèrent.", "en": "differ."},
-    "What do you want to do with these COW copies?": {
-        "fr": "Que voulez-vous faire de ces copies COW ?",
-        "en": "What do you want to do with these COW copies?",
+    "Neutralize these COW copies now? (reversible)": {
+        "fr": "Neutraliser ces copies COW maintenant ? (réversible)",
+        "en": "Neutralize these COW copies now? (reversible)",
     },
     "Enter = decide at the version bump": {
         "fr": "Entrée = décider au palier de version",
@@ -13929,10 +13933,6 @@ TRANSLATIONS = {
         "fr": "rien n'a été modifié",
         "en": "nothing was changed",
     },
-    "Enter = 1": {
-        "fr": "Entrée = 1",
-        "en": "Enter = 1",
-    },
     "Enter = all, n = none": {
         "fr": "Entrée = tous, n = aucun",
         "en": "Enter = all, n = none",
@@ -13940,10 +13940,6 @@ TRANSLATIONS = {
     "Enter = delete, after saving them": {
         "fr": "Entrée = effacer, après les avoir sauvegardés",
         "en": "Enter = delete, after saving them",
-    },
-    "Enter = neutralize now, reversible": {
-        "fr": "Entrée = neutraliser maintenant, réversible",
-        "en": "Enter = neutralize now, reversible",
     },
     "Enter = reset them onto the module file": {
         "fr": "Entrée = les réinitialiser sur le fichier du module",
@@ -13960,10 +13956,6 @@ TRANSLATIONS = {
     "numbers separated by commas, Enter = all, n =": {
         "fr": "numéros séparés par des virgules, Entrée = toutes, n =",
         "en": "numbers separated by commas, Enter = all, n =",
-    },
-    "decide at the version bump": {
-        "fr": "décider au palier de version",
-        "en": "decide at the version bump",
     },
     "keep": {
         "fr": "garder",

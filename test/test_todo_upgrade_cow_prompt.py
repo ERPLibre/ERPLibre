@@ -13,7 +13,6 @@ Ces tests portent sur ce que chaque réponse déclenche réellement, pas sur le
 texte de l'invite.
 """
 
-import builtins
 import contextlib
 import io
 import os
@@ -38,8 +37,16 @@ class PromptCase(unittest.TestCase):
         )
         todo_i18n._current_lang = "en"
 
-    def run_prompt(self, answers, database="db", version=13):
-        """(commandes lancées, texte affiché) après ces réponses."""
+    def run_prompt(self, answers, database="db", version=13, auto=False):
+        """(commandes lancées, texte affiché) après ces réponses, données
+        au port scripté, qui doit toutes les lire ; ses questions
+        `confirm` dans `self.asked`, ses messages `notice` dans
+        `self.notices`. Avec `auto`, en mode automatique."""
+        from unittest import mock
+
+        from script.todo import auto_ask, ui
+        from script.todo.ui.port import ScriptedPort
+
         upgrade = TodoUpgrade.__new__(TodoUpgrade)
         upgrade.dct_progression = {}
         upgrade.lst_command_executed = []
@@ -53,13 +60,19 @@ class PromptCase(unittest.TestCase):
         # stdout qui n'est pas un terminal. Sans ce bouchon, ces tests
         # lanceraient les vraies commandes.
         upgrade.run_on_terminal = lambda cmd: lst_cmd.append(cmd) or 0
-        seq = iter(answers)
-        original = builtins.input
-        builtins.input = lambda *a: next(seq)
-        self.addCleanup(setattr, builtins, "input", original)
+        if auto:
+            upgrade.auto_execute = True
+        self.addCleanup(auto_ask.export, False)
         out = io.StringIO()
-        with contextlib.redirect_stdout(out):
+        with (
+            mock.patch("builtins.input", side_effect=AssertionError),
+            contextlib.redirect_stdout(out),
+            ui.bind(ScriptedPort(list(answers))) as port,
+        ):
             upgrade.prompt_cow_prediction(database, version)
+        self.assertEqual(port.answers, [])
+        self.asked = [e for e in port.events if e.get("kind") == "confirm"]
+        self.notices = [e["text"] for e in port.events if "level" in e]
         return lst_cmd, out.getvalue()
 
 
@@ -96,14 +109,65 @@ class TestWhatEachAnswerRuns(PromptCase):
     def test_looking_does_not_answer_the_question(self):
         # LE piège de l'invite précédente : montrer puis passer à la suite.
         # Après avoir regardé, on doit pouvoir encore choisir.
-        lst_cmd, _ = self.run_prompt(["v", "s", "w", "a"])
+        lst_cmd, _ = self.run_prompt(["v", "s", "w", "y"])
         self.assertEqual(len(lst_cmd), 4)
         self.assertIn("--apply", lst_cmd[-1])
+        self.assertEqual(self.asked, [self.asked[0]] * 4)
+
+    def test_the_question_says_its_default_and_its_letters(self):
+        self.run_prompt([""])
+        (asked,) = self.asked
+        self.assertEqual(
+            asked["prompt"],
+            f"💬 {todo_i18n.t('Neutralize these COW copies now? (reversible)')}",
+        )
+        self.assertEqual(asked["default"], "y")
+        self.assertEqual(
+            [(o["key"], o["label"]) for o in asked["options"]],
+            [
+                ("v", todo_i18n.t("what each copy holds")),
+                ("s", todo_i18n.t("why it breaks")),
+                ("w", todo_i18n.t("full screen")),
+            ],
+        )
+        self.assertNotIn("timeout_s", asked)
+
+    def test_a_typo_is_said_and_asked_again(self):
+        # Une faute décidait « rien » : elle est dite, puis la question
+        # revient.
+        lst_cmd, _ = self.run_prompt(["a", "x", "n"])
+        self.assertEqual(lst_cmd, [])
+        self.assertEqual(len(self.asked), 3)
+        self.assertEqual(
+            self.notices,
+            [f"{todo_i18n.t('Answer yes or no: ')}{faute}" for faute in "ax"],
+        )
+
+    def test_ctrl_d_decides_nothing(self):
+        for answers in ([EOFError()], ["v", EOFError()]):
+            with self.subTest(answers=answers):
+                lst_cmd, text = self.run_prompt(answers)
+                self.assertEqual([c for c in lst_cmd if "--apply" in c], [])
+                self.assertIn("version bump", text)
+        with closed_after(1):
+            lst_cmd, _ = self.run_prompt([])
+        self.assertEqual(lst_cmd, [])
+
+    def test_in_auto_mode_the_deadline_neutralizes(self):
+        # À rebours, Ctrl+D vaut Entrée, comme l'échéance.
+        for answers in ([""], [EOFError()]):
+            with self.subTest(answers=answers):
+                lst_cmd, _ = self.run_prompt(answers, auto=True)
+                self.assertEqual(len(lst_cmd), 1)
+                self.assertIn("--apply", lst_cmd[0])
+                self.assertEqual(
+                    self.asked[0]["timeout_s"], TodoUpgrade.AUTO_DELAY
+                )
 
 
 class TestNeutralizingNow(PromptCase):
-    def test_a_applies_and_stops_asking(self):
-        lst_cmd, _ = self.run_prompt(["a"])
+    def test_yes_applies_and_stops_asking(self):
+        lst_cmd, _ = self.run_prompt(["y"])
         self.assertEqual(len(lst_cmd), 1)
         self.assertIn("neutralize_cow_views.py", lst_cmd[0])
         self.assertIn("-d db -t odoo13.0 --apply", lst_cmd[0])
@@ -111,14 +175,14 @@ class TestNeutralizingNow(PromptCase):
     def test_the_way_back_is_printed_and_is_valid(self):
         # `--restore` refuse `-t` : une commande d'annulation qu'on ne peut
         # pas coller est une commande d'annulation qui n'existe pas.
-        _, text = self.run_prompt(["a"])
+        _, text = self.run_prompt(["y"])
         self.assertIn("--restore", text)
         ligne = [x for x in text.splitlines() if "--restore" in x][0]
         self.assertIn("-d db", ligne)
         self.assertNotIn("-t odoo", ligne)
 
     def test_applying_says_nothing_about_deciding_later(self):
-        _, text = self.run_prompt(["a"])
+        _, text = self.run_prompt(["y"])
         self.assertNotIn("ask again", text)
 
 

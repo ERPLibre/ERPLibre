@@ -2312,7 +2312,9 @@ class TodoUpgrade:
         de A à I. Prépare l'état des paliers (`_bump_state`), puis
         enchaîne leurs méthodes ; seule la marque F s'écrit ici. Rend
         `bump`, ou None quand un palier arrête la migration : le clone
-        (B), le correctif (H) ou OpenUpgrade (I) échoue."""
+        (B), le correctif (H) ou OpenUpgrade (I) échoue. MigrationStop
+        remonte, le checkout rendu à la version du palier quand l'arrêt
+        vient de la suppression des modules manquants (F)."""
         self._begin_step("4 - Upgrade version with OpenUpgrade")
 
         bump = self._bump_state(run)
@@ -2335,8 +2337,18 @@ class TodoUpgrade:
                 # if lst_module_missing_next_version and not lst_module_to_migrate:
                 if bump.lst_module_missing_next_version:
                     self._bump_missing_choice(bump, next_version)
-                    self._bump_delete_missing(run, bump, index, next_version)
-                    self._bump_code_to_migrate(bump, index, next_version)
+                    try:
+                        self._bump_delete_missing(
+                            run, bump, index, next_version
+                        )
+                        self._bump_code_to_migrate(bump, index, next_version)
+                    except MigrationStop:
+                        # Ces deux méthodes travaillent sur la version
+                        # précédente. La progression tient la bascule E pour
+                        # faite : sans ce retour, la relance chercherait les
+                        # modules manquants dans le code de la précédente.
+                        self.switch_odoo(next_version)
+                        raise
 
                 bump.lst_module_search_missing_module[index] = True
                 self.dct_progression["state_4_search_missing_module"] = (
@@ -4199,7 +4211,14 @@ class TodoUpgrade:
         return status
 
     def prompt_cow_prediction(self, database_name, next_version):
-        """Que faire des copies COW annoncées, dès l'étape 2.
+        """Que faire des copies COW annoncées, dès l'étape 2 : une question
+        oui/non de la porte (`confirm`), oui par défaut. Oui, Entrée et
+        l'échéance du mode automatique les neutralisent sur
+        `database_name` (réversible : l'arch est gardée), et la commande
+        d'annulation s'imprime ; non et Ctrl+D hors compte à rebours ne
+        décident rien, la migration redemande au palier. « v », « s » et
+        « w » montrent les copies (`show_cow_drift`), puis la même question
+        revient ; une faute est dite et la question revient.
 
         La neutralisation officielle a lieu au palier, sur la base de palier.
         Mais celle-ci en est la source : ce qu'on neutralise ici vaut pour
@@ -4211,40 +4230,30 @@ class TodoUpgrade:
             f"{PYTHON_BIN} ./script/odoo/migration/neutralize_cow_views.py"
             f" -d {database_name} -t odoo{next_version}.0"
         )
+        views = {"v": "diff", "s": "shape", "w": "tui"}
+        letters = {
+            "v": t("what each copy holds"),
+            "s": t("why it breaks"),
+            "w": t("full screen"),
+        }
         while True:
-            # `self.ask`, pas `input` : cette invite boucle, et un `input`
-            # nu ici arrêtait net une migration automatique — sans rien
-            # afficher, puisque la question attendait déjà.
-            answer = (
-                self.ask(
-                    f"💬 {t('What do you want to do with these COW copies?')}"
-                    f" ({t('Enter = neutralize now, reversible')},"
-                    f" v = {t('what each copy holds')},"
-                    f" s = {t('why it breaks')},"
-                    f" w = {t('full screen')},"
-                    f" n = {t('decide at the version bump')}) : ",
-                    default="a",
-                )
-                .strip()
-                .lower()
+            answer = self.confirm(
+                f"💬 {t('Neutralize these COW copies now? (reversible)')}",
+                default=True,
+                letters=letters,
             )
-            if answer in ("v", "s", "w"):
-                self.show_cow_drift(
-                    database_name,
-                    next_version,
-                    {"v": "diff", "s": "shape", "w": "tui"}[answer],
-                )
-                continue
-            if answer == "a":
-                self.todo_upgrade_execute(
-                    f"{neutralize} --apply", wait_at_error=False
-                )
-                print(
-                    f"ℹ -> {t('Undo with')} :"
-                    f" {neutralize.rsplit(' -t', 1)[0]} --restore"
-                )
-                return
-            break
+            if answer not in views:
+                break
+            self.show_cow_drift(database_name, next_version, views[answer])
+        if answer:
+            self.todo_upgrade_execute(
+                f"{neutralize} --apply", wait_at_error=False
+            )
+            print(
+                f"ℹ -> {t('Undo with')} :"
+                f" {neutralize.rsplit(' -t', 1)[0]} --restore"
+            )
+            return
         print(
             f"ℹ -> {t('Nothing decided')} :"
             f" {t('the migration will ask again at the version bump.')}"
@@ -4490,8 +4499,13 @@ class TodoUpgrade:
         )
 
     def prompt_uninstall_missing(self, lst_present, lst_missing):
-        """Ask what to do when part of the list has no code left.
-        Returns the list to actually uninstall (possibly empty)."""
+        """La liste à désinstaller (vide pour rien) quand `lst_missing`, une
+        partie de la liste, n'a plus de code : un choix de la porte
+        (`choose`) entre `lst_present`, la liste entière, que la commande
+        refusera, et rien. Les présents sont le défaut ; sans présent,
+        « rien » vient en tête et devient le défaut, pour qu'un « 1 » tapé
+        par habitude ne lance rien. MigrationStop sur [0], et sur Ctrl+D
+        hors compte à rebours."""
         print()
         print(
             f"⚠️  {len(lst_missing)} "
@@ -4512,21 +4526,29 @@ class TodoUpgrade:
         else:
             print(f"    {t('No module of the list is present.')}")
         print()
-        if lst_present:
-            print(
-                f"    [1] {t('Uninstall the present ones, skip the missing')}"
-                " *"
-            )
-        print(f"    [2] {t('Try the whole list anyway (it will fail)')}")
-        print(f"    [3] {t('Uninstall nothing, continue')}")
-        answer = self.ask(
-            f"💬 {t('Your choice')} ({t('Enter = 1')}) : ", default="1"
-        ).strip()
-        if answer == "2":
-            return lst_present + lst_missing
-        if answer == "3" or not lst_present:
-            return []
-        return lst_present
+        choices = {
+            "present": (
+                t("Uninstall the present ones, skip the missing"),
+                lst_present,
+            ),
+            "all": (
+                t("Try the whole list anyway (it will fail)"),
+                lst_present + lst_missing,
+            ),
+            "none": (t("Uninstall nothing, continue"), []),
+        }
+        options = (
+            ["present", "all", "none"] if lst_present else ["none", "all"]
+        )
+        answer = self.choose(
+            f"💬 {t('What to uninstall?')}",
+            options,
+            default=options[0],
+            labels=[choices[option][0] for option in options],
+        )
+        if answer is None:
+            raise MigrationStop()
+        return choices[answer][1]
 
     def uninstall_list_for(self, next_version, database_name, extra=()):
         """Ce qu'il faut retirer avant `next_version`, liste du palier comprise.
