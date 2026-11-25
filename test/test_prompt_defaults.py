@@ -567,13 +567,22 @@ class TestNoPromptOfTheMigrationCanHang(unittest.TestCase):
                 bloquants = [
                     fonction
                     for fonction, node in method_calls(nom)
-                    if fonction in ("ui.confirm", "ui.choose", "ui.pause")
+                    if fonction
+                    in (
+                        "ui.confirm",
+                        "ui.choose",
+                        "ui.pause",
+                        "ui.pick_path",
+                        "ui.menu",
+                    )
                     and not self.passes(node, "timeout")
                 ]
                 self.assertNotEqual(bloquants, [])
 
     def test_none_of_them_asks_outside_the_timer(self):
         # Une valeur tapée passe par `self.ask`, qui compte à rebours.
+        # `ui.pick_path` et `ui.menu` ne prennent aucun compte à rebours :
+        # une méthode qui doit les poser va dans BLOCKING_ON_PURPOSE.
         self.assertEqual(
             self.culprits(
                 "input",
@@ -583,6 +592,8 @@ class TestNoPromptOfTheMigrationCanHang(unittest.TestCase):
                 "click.confirm",
                 "ui.ask",
                 "ui.secret",
+                "ui.pick_path",
+                "ui.menu",
             ),
             {},
             "invites hors du mode auto",
