@@ -16040,10 +16040,6 @@ TRANSLATIONS = {
         " contient.",
         "en": "at the version bump itself, showing what each one holds.",
     },
-    "(b = go back to a previous step)": {
-        "fr": "(b = revenir à une étape précédente)",
-        "en": "(b = go back to a previous step)",
-    },
     "Replay from which step? (empty to cancel)": {
         "fr": "Rejouer à partir de quelle étape ? (vide pour annuler)",
         "en": "Replay from which step? (empty to cancel)",
