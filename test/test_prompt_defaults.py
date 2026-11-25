@@ -598,12 +598,8 @@ class TestWhatEnterDoesIsWritten(unittest.TestCase):
     Les trois portes oui/non posent leur question par `self.confirm`,
     dont l'indice suit le défaut : celui-ci se lit dans le relevé des
     défauts (`test_todo_yes_no.survey`). Désinstaller un thème et nettoyer
-    la base écrivent en base : non. Interroger les pages : oui."""
-
-    def source(self, nom):
-        import inspect
-
-        return inspect.getsource(getattr(TodoUpgrade, nom))
+    la base écrivent en base : non. Interroger les pages : oui. La remise
+    des copies COW, un choix multiple, n'a pas de défaut."""
 
     def defaults(self, nom, cle):
         from test.test_todo_yes_no import survey
@@ -625,21 +621,28 @@ class TestWhatEnterDoesIsWritten(unittest.TestCase):
         nom = "prompt_smoke_public_url"
         self.assertEqual(self.defaults(nom, cle), [True])
 
-    def test_the_reset_prompt_says_enter_is_all(self):
-        source = self.source("prompt_reset_stale_cow_views")
-        self.assertIn("Enter = all", source)
-        self.assertIn('default="a"', source)
+    def test_the_reset_prompt_resets_nothing_on_enter(self):
+        # Un choix multiple n'a pas de défaut : Entrée ne remet aucune
+        # copie COW, et l'outil n'est pas lancé.
+        from script.todo import ui
+        from script.todo.ui.port import ScriptedPort
+
+        upgrade = TodoUpgrade.__new__(TodoUpgrade)
+        upgrade.stale_cow_keys = lambda db: ["web.layout"]
+        upgrade.run_captured = lambda cmd: self.fail(cmd)
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            ui.bind(ScriptedPort([""])) as port,
+        ):
+            self.assertFalse(upgrade.prompt_reset_stale_cow_views("db"))
+        (asked,) = port.events
+        self.assertEqual((asked["multi"], asked["default"]), (True, None))
 
     def test_the_cow_prediction_defaults_to_neutralize(self):
         # Neutraliser est réversible : l'arch des copies est gardée.
         cle = "Neutralize these COW copies now? (reversible)"
         nom = "prompt_cow_prediction"
         self.assertEqual(self.defaults(nom, cle), [True])
-
-    def test_every_default_has_a_way_to_say_no(self):
-        # Un défaut qui agit sans issue n'est plus un défaut, c'est un ordre.
-        for nom, refus in (("prompt_reset_stale_cow_views", '== "n"'),):
-            self.assertIn(refus, self.source(nom), nom)
 
 
 class TestTheUninstallChoice(EnvCase):
@@ -1251,10 +1254,9 @@ class TestTheGate(EnvCase):
 
 
 class TestTheGateKeepsItsTextCallers(unittest.TestCase):
-    """`ask_gate` reste une question texte pour trois invites qui ne sont
-    pas des oui/non : la neutralisation (« 1 » la saute), la pause avant
-    un palier (Entrée rend la main) et la remise des copies COW (des
-    numéros, « a », « n »). Les trois portes oui/non passent par
+    """`ask_gate` reste une question texte pour deux invites qui ne sont
+    pas des oui/non : la neutralisation (« 1 » la saute) et la pause avant
+    un palier (Entrée rend la main). Les trois portes oui/non passent par
     `self.confirm`. Ce que la neutralisation et la pause font de leur
     réponse dans le déroulé, la trace de la migration le fixe
     (`test_upgrade_run_trace`, scénarios 17 et 18)."""
@@ -1282,8 +1284,7 @@ class TestTheGateKeepsItsTextCallers(unittest.TestCase):
         return sorted(found)
 
     def test_the_text_callers_stay(self):
-        # Deux dans le déroulé, quelle que soit l'étape qui les porte, et
-        # la remise des copies COW.
+        # Deux dans le déroulé, quelle que soit l'étape qui les porte.
         deroule = set(run_methods())
         appelants = self.calls("ask_gate")
         self.assertEqual(
@@ -1291,7 +1292,7 @@ class TestTheGateKeepsItsTextCallers(unittest.TestCase):
                 sum(nom in deroule for nom in appelants),
                 [nom for nom in appelants if nom not in deroule],
             ),
-            (2, ["prompt_reset_stale_cow_views"]),
+            (2, []),
         )
 
     def test_the_yes_no_gates_confirm(self):

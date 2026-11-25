@@ -1336,9 +1336,6 @@ YES_NO_COMPARES = {
     ("script/todo/todo_upgrade.py", "_bump_missing_choice"): (
         "« n » = aucun, dans la liste des modules manquants à supprimer"
     ),
-    ("script/todo/todo_upgrade.py", "prompt_reset_stale_cow_views"): (
-        "« n » = aucune, dans la liste des vues à réinitialiser"
-    ),
 }
 
 # Des fonctions qui comparent à un mot oui/non une valeur qui n'est pas

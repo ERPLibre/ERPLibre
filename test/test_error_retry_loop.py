@@ -228,40 +228,40 @@ class TestTheHumanKeepsTheWheel(Harness):
 class TestTheResetReportsWhatItDid(unittest.TestCase):
     """Sans verdict, on ne peut pas décider de rejouer."""
 
-    def test_nothing_drifted_is_False(self):
-        obj = TodoUpgrade.__new__(TodoUpgrade)
-        obj.stale_cow_keys = lambda db: []
-        with redirect_stdout(io.StringIO()):
-            self.assertFalse(obj.prompt_reset_stale_cow_views("db"))
+    def reset(self, answers, keys=("web.layout",), status=0):
+        """Ce que rend `prompt_reset_stale_cow_views("db")` après
+        `answers`, que le port scripté doit toutes lire."""
+        from script.todo import ui
+        from script.todo.ui.port import ScriptedPort
 
-    def test_saying_no_is_False(self):
-        obj = TodoUpgrade.__new__(TodoUpgrade)
-        obj.stale_cow_keys = lambda db: ["web.layout"]
-        obj.ask_gate = lambda prompt, default="": "n"
-        with redirect_stdout(io.StringIO()):
-            self.assertFalse(obj.prompt_reset_stale_cow_views("db"))
-
-    def test_a_reset_that_ran_is_True(self):
         obj = TodoUpgrade.__new__(TodoUpgrade)
         obj.dct_progression = {}
         obj.write_config = lambda: None
-        obj.stale_cow_keys = lambda db: ["web.layout"]
-        obj.ask_gate = lambda prompt, default="": default
-        obj.run_captured = lambda cmd: 0
-        with redirect_stdout(io.StringIO()):
-            self.assertTrue(obj.prompt_reset_stale_cow_views("db"))
+        obj.stale_cow_keys = lambda db: list(keys)
+        obj.run_captured = lambda cmd: status
+        with (
+            redirect_stdout(io.StringIO()),
+            ui.bind(ScriptedPort(list(answers))) as port,
+        ):
+            rendu = obj.prompt_reset_stale_cow_views("db")
+        self.assertEqual(port.answers, [])
+        return rendu
+
+    def test_nothing_drifted_is_False(self):
+        self.assertFalse(self.reset([], keys=[]))
+
+    def test_choosing_none_is_False(self):
+        for reponse in ("", "0", EOFError()):
+            with self.subTest(reponse=reponse):
+                self.assertFalse(self.reset([reponse]))
+
+    def test_a_reset_that_ran_is_True(self):
+        self.assertTrue(self.reset(["tout"]))
 
     def test_a_reset_that_FAILED_is_False(self):
         # Rejouer derrière une réinitialisation qui a échoué, c'est brûler
         # une tentative sur un état inchangé.
-        obj = TodoUpgrade.__new__(TodoUpgrade)
-        obj.dct_progression = {}
-        obj.write_config = lambda: None
-        obj.stale_cow_keys = lambda db: ["web.layout"]
-        obj.ask_gate = lambda prompt, default="": default
-        obj.run_captured = lambda cmd: 2
-        with redirect_stdout(io.StringIO()):
-            self.assertFalse(obj.prompt_reset_stale_cow_views("db"))
+        self.assertFalse(self.reset(["1"], status=2))
 
 
 if __name__ == "__main__":

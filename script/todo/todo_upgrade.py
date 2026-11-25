@@ -3955,16 +3955,19 @@ class TodoUpgrade:
         return [line.strip() for line in (output or []) if line.strip()]
 
     def prompt_reset_stale_cow_views(self, database_name):
-        """Choisir quoi réinitialiser dans une LISTE, pas de mémoire.
+        """Remettre sur leur vue module des copies COW de `database_name`
+        qui ont dérivé (`stale_cow_keys`), choisies dans une LISTE
+        (`self.choose`, choix multiple) plutôt que recopiées : une clé mal
+        recopiée ne correspond à rien, et l'outil n'en dit rien. Des
+        numéros, des plages, ou `tout` pour toutes, lancent
+        `reset_stale_cow_views.py --reset <clé>… --apply` (`--reset all`
+        pour toutes) ; une réponse vide, l'échéance du compte à rebours,
+        [0] et Ctrl+D n'en remettent aucune. « b » et « t » sont ceux de
+        la porte (`gate_letters`).
 
-        Une aide qui dit « --reset <key> --apply » laisse retrouver la clé
-        dans un diff de mille lignes. On la recopie, on se trompe d'un
-        caractère, et la commande ne fait rien sans le dire — une clé qui ne
-        correspond à rien n'est pas une erreur pour l'outil.
-
-        Rend True si quelque chose a VRAIMENT été réinitialisé. C'est ce qui
-        permet de rejouer la commande derrière : rejouer alors qu'on n'a
-        rien changé donnerait le même échec, indéfiniment.
+        Rend True seulement si une remise a eu lieu et a réussi : c'est ce
+        qui permet de rejouer la commande derrière, qui sans changement
+        échouerait de même, indéfiniment.
         """
         lst_key = self.stale_cow_keys(database_name)
         if not lst_key:
@@ -3972,35 +3975,19 @@ class TodoUpgrade:
                 f"✅ -> {t('No COW copy has drifted from its module view.')}"
             )
             return False
-        print(f"\n✨ {t('Drifted COW copies')} :")
-        for index, key in enumerate(lst_key, start=1):
-            print(f"   [{index}] {key}")
-        print(f"   [a] {t('All of the list above')}")
-        answer = (
-            self.ask_gate(
-                f"💬 {t('Which one(s) to reset onto the module view?')}"
-                f" ({t('numbers separated by commas, Enter = all, n =')}"
-                f" {t('nothing')}) : ",
-                default="a",
-            )
-            .strip()
-            .lower()
+        lst_chosen = self.choose(
+            f"✨ {t('Drifted COW copies')} :"
+            f" {t('Which one(s) to reset onto the module view?')}",
+            lst_key,
+            multi=True,
+            labels=lst_key,
+            letters=self.gate_letters(),
         )
-        # « n », et non plus le vide : Entrée vaut « toutes » maintenant, et
-        # une sortie sans mot pour dire non serait une sortie sans issue.
-        if not answer or answer == "n":
+        if not lst_chosen:
             print(f"ℹ -> {t('Kept. Nothing was reset.')}")
             return False
-        if answer == "a":
+        if len(lst_chosen) == len(lst_key):
             lst_chosen = ["all"]
-        else:
-            lst_chosen = []
-            for part in answer.replace(" ", "").split(","):
-                if part.isdigit() and 1 <= int(part) <= len(lst_key):
-                    lst_chosen.append(lst_key[int(part) - 1])
-            if not lst_chosen:
-                print(f"⚠️ {t('Unknown choice, nothing was reset.')}")
-                return False
         args = " ".join(f"--reset {key}" for key in lst_chosen)
         status = self.run_tool(
             "reset_stale_cow_views",
