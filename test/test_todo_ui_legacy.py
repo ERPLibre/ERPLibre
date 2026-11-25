@@ -160,7 +160,7 @@ RAW_CALLS = {
     "script/todo/auto_ask.py": 2,
     "script/todo/container_menu.py": 4,
     "script/todo/kdbx_manager.py": 1,
-    "script/todo/mail/menu.py": 2,
+    "script/todo/mail/menu.py": 1,
     "script/todo/modem/menu.py": 7,
     "script/todo/qemu_cache_menu.py": 6,
     "script/todo/sms/menu.py": 2,

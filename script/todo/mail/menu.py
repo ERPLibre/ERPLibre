@@ -12,7 +12,6 @@ s'ouvrent sur `MailMenus`, qui porte leurs actions.
 
 from __future__ import annotations
 
-import getpass
 import logging
 import os
 import shutil
@@ -707,7 +706,11 @@ def retry_password(
     # au-dessus se lit une fois, l'invite se relit à chaque tentative.
     invite = t("mail_ask_app_password" if attendu_app else "mail_ask_password")
     for _ in range(attempts):
-        password = getpass.getpass(invite)
+        try:
+            password = ui.secret(invite)
+        except EOFError:
+            # Ctrl+D, ou Annuler sur la page : comme une réponse vide.
+            return False
         if not password:
             return False
         try:

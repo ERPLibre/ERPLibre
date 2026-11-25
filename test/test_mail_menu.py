@@ -1743,6 +1743,28 @@ class TestRetryPassword(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(self.vault, {})
 
+    def test_ctrl_d_gives_up_without_touching_the_vault(self):
+        """Ctrl+D, ou Annuler sur la page, au mot de passe redemandé :
+        False, comme une réponse vide, et le coffre n'est pas écrit."""
+        from unittest.mock import patch
+
+        from script.todo.mail.menu import retry_password
+
+        with (
+            patch("getpass.getpass", side_effect=EOFError),
+            patch("script.todo.mail.menu.secret_store_for") as store,
+            patch("builtins.print"),
+        ):
+            self.assertFalse(
+                retry_password(
+                    self._todo(),
+                    self.account,
+                    connect_fn=lambda a, p: None,
+                    cause=OSError("530 refus"),
+                )
+            )
+        store.return_value.set.assert_not_called()
+
     def test_empty_input_gives_up(self):
         from unittest.mock import patch
 

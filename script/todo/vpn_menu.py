@@ -634,10 +634,13 @@ class VpnMenuMixin:
             return
         vault = VpnVault(self.config_file, self.kdbx_manager)
         try:
-            path = vault.ensure_vault(ask=input)
+            path = vault.ensure_vault(ask=ui.ask)
         except VaultError as error:
             print(f"✗ {error}")
             return
+        except EOFError:
+            # Ctrl+D au chemin, à la création ou au mot de passe maître.
+            path = ""
         if not path:
             print(t("No vault: nothing stored."))
             return

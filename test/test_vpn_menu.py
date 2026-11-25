@@ -683,6 +683,46 @@ class CtrlDAtATypedValue(MenuBase):
         typed.assert_called_once()
         coffre.write.assert_not_called()
 
+    def test_ctrl_d_at_the_vault_stores_nothing(self):
+        """Ctrl+D au chemin d'un coffre à configurer, à la question qui
+        propose de le créer et à son mot de passe maître : rien n'est
+        créé ni écrit, et le menu revient."""
+        from script.todo import ui
+        from script.todo.ui.port import ScriptedPort
+
+        profiles.save(
+            {
+                "name": self.PROFILE,
+                "driver": "l2tp_ipsec",
+                "server": "vpn.example.net",
+                "ppp_user": "user",
+            }
+        )
+        target = os.path.join(self.tmp.name, "forged_vault.kdbx")
+        for answers, master in (
+            ([EOFError()], []),
+            ([target, EOFError()], []),
+            ([target, "o"], [EOFError()]),
+        ):
+            with (
+                self.subTest(answers=answers, master=master),
+                patch.object(
+                    self.todo, "_vpn_select_profile", return_value=self.PROFILE
+                ),
+                patch("getpass.getpass", side_effect=master) as typed,
+                patch("pykeepass.create_database") as create,
+                patch("script.vpn.vault.VpnVault.write") as write,
+                redirect_stdout(io.StringIO()) as out,
+                ui.bind(ScriptedPort(list(answers))) as port,
+            ):
+                self.assertIsNone(self.todo._vpn_store_secrets())
+            self.assertEqual(port.answers, [])
+            self.assertEqual(typed.call_count, len(master))
+            create.assert_not_called()
+            write.assert_not_called()
+            self.assertIn(t("No vault: nothing stored."), out.getvalue())
+            self.assertFalse(os.path.exists(target))
+
 
 class SsoHelperOffer(MenuBase):
     """La proposition d'installer le greffon SSO.
