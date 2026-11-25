@@ -803,11 +803,19 @@ repo_project_lines() {
         END { exit !trouve }' "$1"
 }
 
-# repo_remote_line MANIFESTE NOM écrit la ligne <remote …/> du manifeste
-# dont name vaut NOM ; code 1 quand il n'y en a pas.
+# repo_remote_line MANIFESTE NOM écrit, telles qu'elles s'y lisent, les
+# lignes de l'élément <remote …/> du manifeste dont name vaut NOM ; code 1
+# quand il n'y en a pas. Comme pour repo_project_lines, l'élément s'ouvre
+# sur sa ligne et se ferme par « /> », ses attributs sur une ou plusieurs
+# lignes.
 repo_remote_line() {
     awk -v voulu="name=\"$2\"" '
-        /<remote[[:space:]]/ && index($0, voulu) { print; trouve = 1; exit }
+        /<remote[[:space:]]|<remote$/ { bloc = ""; dans = 1 }
+        dans { bloc = bloc $0 "\n" }
+        dans && /\/>/ {
+            dans = 0
+            if (index(bloc, voulu)) { printf "%s", bloc; trouve = 1; exit }
+        }
         END { exit !trouve }' "$1"
 }
 

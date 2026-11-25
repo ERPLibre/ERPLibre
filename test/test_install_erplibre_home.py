@@ -2009,6 +2009,54 @@ class TestPoseParRepo(CopieDuCheckout):
             fait.stdout.splitlines(),
         )
 
+    def test_the_games_read_their_url_and_revision_from_their_manifest(self):
+        """La ligne de --dry-run, le projet ajouté au manifeste local et le
+        bilan prennent l'URL et la révision de
+        manifest/git_manifest_streamdeck_game.xml : celles du fichier livré,
+        puis celles d'un manifeste dont les attributs tiennent sur plusieurs
+        lignes, freeze-revision écrit avant revision."""
+        fait = self.poser("games", dry_run=True)
+        self.assertIn(
+            "games: repo sync %s (https://github.com/TechnoLibre/"
+            "streamdeck_game.git at main)" % self.jeux,
+            fait.stdout.splitlines(),
+        )
+        (self.depot / MANIFESTE_JEUX).write_text(
+            '<?xml version="1.0" encoding="UTF-8" ?>\n<manifest>\n'
+            '  <remote name="local"\n          fetch="file:///amont/" />\n'
+            "  <project\n"
+            '      name="jeux.git"\n'
+            '      path="%s"\n'
+            '      remote="local"\n'
+            '      freeze-revision="0123456789abcdef0123456789abcdef01234567"\n'
+            '      revision="refs/tags/v3.1.0"\n'
+            '      groups="streamdeck"\n'
+            "  />\n</manifest>\n" % JEUX_CHEMIN
+        )
+        fait = self.poser("games", dry_run=True)
+        self.assertIn(
+            "games: repo sync %s (file:///amont/jeux.git at"
+            " refs/tags/v3.1.0)" % self.jeux,
+            fait.stdout.splitlines(),
+        )
+        fait = self.poser("games")
+        self.assertEqual(0, fait.returncode, fait.stderr)
+        self.assertIn(
+            "games synced: %s (refs/tags/v3.1.0)" % self.jeux,
+            fait.stdout.splitlines(),
+        )
+        racine = ET.fromstring(self.local.read_text())
+        (projet,) = racine.findall("project")
+        self.assertEqual(
+            ("jeux.git", JEUX_CHEMIN, "local", "refs/tags/v3.1.0"),
+            tuple(
+                projet.get(cle)
+                for cle in ("name", "path", "remote", "revision")
+            ),
+        )
+        (remote,) = racine.findall("remote")
+        self.assertEqual("file:///amont/", remote.get("fetch"))
+
     def test_the_shrink_guard_stops_before_a_sync_that_would_delete(self):
         """Tout repo sync, même d'un seul chemin, supprime les chemins de
         project.list que le manifeste ne nomme plus : l'installateur refuse
