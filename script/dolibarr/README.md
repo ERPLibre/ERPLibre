@@ -53,6 +53,43 @@ script also runs on its own.
 Supported families: Debian/Ubuntu (apt), Fedora/EL (dnf), Arch (pacman),
 openSUSE (zypper).
 
+## Configure an instance: setup.py
+
+`setup.py` configures an instance from a JSON file, without a browser:
+
+```
+./script/dolibarr/setup.py --instance erp --config config.json
+./script/dolibarr/setup.py --instance erp --config - < config.json
+./script/dolibarr/setup.py --instance erp --show
+```
+
+Steps, in order: country and province, company (currency and language
+deduced from the country when left empty, VAT subject, local taxes),
+modules, REST API (through `api.py`), demo. The modules come from a preset
+(`minimal`, `commercial`, `complete`) plus extras; they are only added, and a
+module whose activation would disable another is refused. The demo is
+`none`, `generated` (the `dev/initdata` generators, once, unless
+`--demo-again`) or `official` (the official demo dump: backup, load, upgrade,
+admin password reset, other accounts disabled, public access keys rotated;
+the site stays stopped if that fails).
+
+A value that is absent or empty leaves the instance as it is; an equal one
+does nothing; a different one overwrites. `--dry-run` prints old → new and
+writes nothing. Changing the country of an instance that has third parties
+or invoices needs `--force-country`. A production instance needs its name
+again with `--confirm`, except for `--show` and `--dry-run`. Exit status: 0
+done (or nothing to do), 1 failure, 2 refused before any write.
+
+The last answers are kept in `$XDG_STATE_HOME/erplibre/todo/dolibarr_setup.json`
+(`~/.local/state` by default), mode 0600: they hold company data.
+`install_native.py --timezone` sets the `date.timezone` of a development
+PHP-FPM pool (the OS zone by default, UTC when it has none).
+
+From TODO, **Execute › Dolibarr › Configure** asks for a file or asks the
+questions, offers a dry run, then applies. For a VM configured at
+deployment, see `script/qemu/README.md`; the end-to-end test is described in
+`long_test/README.md`.
+
 ## Development
 
 ```bash

@@ -526,6 +526,21 @@ admin login and password, read in the VM, and restart the instance with
 `run.py start`; the Odoo database restore and the update of Odoo's Python
 dependencies are refused with a message.
 
+The configuration lives in the deployment's `install` block, under `dolibarr`,
+and a VM may carry its own under `dolibarr`. It holds the questions of
+`script/dolibarr/setup.py` (country, province, company, currency and language,
+VAT, modules, REST API, demo; demo first in text mode). Once the instance
+runs, the deployment starts it with `run.py start` then runs `setup.py` in the
+VM, the configuration passed as base64 in the SSH command. The same value is
+written to `<vm>.spec.json`: the configuration is stored in clear in that file
+and appears in the command line, so keep real company data and keys out of a
+deployment you share.
+
+In the deployment form, **F10** or **Configure Dolibarr…** opens the
+questions and one line summarises them; the ⚙ button of a VM's row sets a
+configuration for that VM alone, and ctrl+z undoes the last change. See
+`script/dolibarr/README.md` for what each step does.
+
 ## Main options
 
 - `--distro` — `ubuntu` (default), `debian`, `fedora`, `almalinux`,
@@ -825,6 +840,21 @@ actions de la VM montrent l'identifiant et le mot de passe admin, lus dans la
 VM, et relancent l'instance par `run.py start` ; la restauration d'une base
 Odoo et la mise à jour des dépendances Python d'Odoo sont refusées avec un
 message.
+
+La configuration vit dans le bloc `install` du déploiement, sous `dolibarr`,
+et une VM peut porter la sienne sous `dolibarr`. Elle reprend les questions de
+`script/dolibarr/setup.py` (pays, province, société, devise et langue, TVA,
+modules, API REST, démonstration ; la démonstration d'abord en mode texte).
+Une fois l'instance lancée, le déploiement la démarre par `run.py start` puis
+exécute `setup.py` dans la VM, la configuration passée en base64 dans la
+commande SSH. La même valeur est écrite dans `<vm>.spec.json` : la
+configuration y est en clair et paraît dans la ligne de commande, donc aucune
+vraie donnée de société ni clé dans un déploiement qu'on partage.
+
+Dans le formulaire de déploiement, **F10** ou **Configurer Dolibarr…** ouvre
+les questions et une ligne les résume ; le bouton ⚙ de la ligne d'une VM fixe
+une configuration pour cette VM seule, et ctrl+z annule le dernier
+changement. Voir `script/dolibarr/README.md` pour ce que fait chaque étape.
 
 ## Principales options
 

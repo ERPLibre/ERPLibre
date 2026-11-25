@@ -358,6 +358,21 @@ admin login and password, read in the VM, and restart the instance with
 `run.py start`; the Odoo database restore and the update of Odoo's Python
 dependencies are refused with a message.
 
+The configuration lives in the deployment's `install` block, under `dolibarr`,
+and a VM may carry its own under `dolibarr`. It holds the questions of
+`script/dolibarr/setup.py` (country, province, company, currency and language,
+VAT, modules, REST API, demo; demo first in text mode). Once the instance
+runs, the deployment starts it with `run.py start` then runs `setup.py` in the
+VM, the configuration passed as base64 in the SSH command. The same value is
+written to `<vm>.spec.json`: the configuration is stored in clear in that file
+and appears in the command line, so keep real company data and keys out of a
+deployment you share.
+
+In the deployment form, **F10** or **Configure Dolibarr…** opens the
+questions and one line summarises them; the ⚙ button of a VM's row sets a
+configuration for that VM alone, and ctrl+z undoes the last change. See
+`script/dolibarr/README.md` for what each step does.
+
 ## Main options
 
 - `--distro` — `ubuntu` (default), `debian`, `fedora`, `almalinux`,

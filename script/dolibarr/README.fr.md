@@ -55,6 +55,45 @@ chaque script se lance aussi seul.
 Familles prises en charge : Debian/Ubuntu (apt), Fedora/EL (dnf), Arch
 (pacman), openSUSE (zypper).
 
+## Configurer une instance : setup.py
+
+`setup.py` configure une instance depuis un fichier JSON, sans navigateur :
+
+```
+./script/dolibarr/setup.py --instance erp --config config.json
+./script/dolibarr/setup.py --instance erp --config - < config.json
+./script/dolibarr/setup.py --instance erp --show
+```
+
+Étapes, dans l'ordre : pays et province, société (devise et langue déduites
+du pays si elles sont vides, assujettissement à la TVA, taxes locales),
+modules, API REST (par `api.py`), démonstration. Les modules viennent d'un
+préréglage (`minimal`, `commercial`, `complete`) plus des ajouts ; ils sont
+seulement ajoutés, et un module dont l'activation en désactiverait un autre
+est refusé. La démonstration est `none`, `generated` (les générateurs de
+`dev/initdata`, une seule fois, sauf `--demo-again`) ou `official` (le
+vidage de démonstration officiel : sauvegarde, chargement, mise à niveau,
+mot de passe admin réinitialisé, autres comptes désactivés, clés d'accès
+publiques renouvelées ; le site reste arrêté en cas d'échec).
+
+Une valeur absente ou vide laisse l'instance telle quelle ; une valeur égale
+ne fait rien ; une valeur différente écrase. `--dry-run` affiche ancien →
+nouveau sans rien écrire. Changer le pays d'une instance qui a des tiers ou
+des factures exige `--force-country`. Une instance de production exige son
+nom retapé avec `--confirm`, sauf pour `--show` et `--dry-run`. Sortie : 0
+fait (ou rien à faire), 1 échec, 2 refus avant toute écriture.
+
+Les dernières réponses sont gardées dans
+`$XDG_STATE_HOME/erplibre/todo/dolibarr_setup.json` (`~/.local/state` par
+défaut), mode 0600 : elles portent des données de société.
+`install_native.py --timezone` fixe le `date.timezone` du pool PHP-FPM de
+développement (le fuseau du système par défaut, UTC à défaut).
+
+Depuis TODO, **Exécution › Dolibarr › Configurer** demande un fichier ou pose
+les questions, propose un essai à blanc, puis applique. Pour une VM
+configurée au déploiement, voir `script/qemu/README.md` ; le test de bout en
+bout est décrit dans `long_test/README.md`.
+
 ## Développement
 
 ```bash

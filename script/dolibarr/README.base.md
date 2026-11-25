@@ -58,6 +58,43 @@ script also runs on its own.
 Supported families: Debian/Ubuntu (apt), Fedora/EL (dnf), Arch (pacman),
 openSUSE (zypper).
 
+## Configure an instance: setup.py
+
+`setup.py` configures an instance from a JSON file, without a browser:
+
+```
+./script/dolibarr/setup.py --instance erp --config config.json
+./script/dolibarr/setup.py --instance erp --config - < config.json
+./script/dolibarr/setup.py --instance erp --show
+```
+
+Steps, in order: country and province, company (currency and language
+deduced from the country when left empty, VAT subject, local taxes),
+modules, REST API (through `api.py`), demo. The modules come from a preset
+(`minimal`, `commercial`, `complete`) plus extras; they are only added, and a
+module whose activation would disable another is refused. The demo is
+`none`, `generated` (the `dev/initdata` generators, once, unless
+`--demo-again`) or `official` (the official demo dump: backup, load, upgrade,
+admin password reset, other accounts disabled, public access keys rotated;
+the site stays stopped if that fails).
+
+A value that is absent or empty leaves the instance as it is; an equal one
+does nothing; a different one overwrites. `--dry-run` prints old → new and
+writes nothing. Changing the country of an instance that has third parties
+or invoices needs `--force-country`. A production instance needs its name
+again with `--confirm`, except for `--show` and `--dry-run`. Exit status: 0
+done (or nothing to do), 1 failure, 2 refused before any write.
+
+The last answers are kept in `$XDG_STATE_HOME/erplibre/todo/dolibarr_setup.json`
+(`~/.local/state` by default), mode 0600: they hold company data.
+`install_native.py --timezone` sets the `date.timezone` of a development
+PHP-FPM pool (the OS zone by default, UTC when it has none).
+
+From TODO, **Execute › Dolibarr › Configure** asks for a file or asks the
+questions, offers a dry run, then applies. For a VM configured at
+deployment, see `script/qemu/README.md`; the end-to-end test is described in
+`long_test/README.md`.
+
 ## Development
 
 <!-- [fr] -->
@@ -116,6 +153,45 @@ chaque script se lance aussi seul.
 
 Familles prises en charge : Debian/Ubuntu (apt), Fedora/EL (dnf), Arch
 (pacman), openSUSE (zypper).
+
+## Configurer une instance : setup.py
+
+`setup.py` configure une instance depuis un fichier JSON, sans navigateur :
+
+```
+./script/dolibarr/setup.py --instance erp --config config.json
+./script/dolibarr/setup.py --instance erp --config - < config.json
+./script/dolibarr/setup.py --instance erp --show
+```
+
+Étapes, dans l'ordre : pays et province, société (devise et langue déduites
+du pays si elles sont vides, assujettissement à la TVA, taxes locales),
+modules, API REST (par `api.py`), démonstration. Les modules viennent d'un
+préréglage (`minimal`, `commercial`, `complete`) plus des ajouts ; ils sont
+seulement ajoutés, et un module dont l'activation en désactiverait un autre
+est refusé. La démonstration est `none`, `generated` (les générateurs de
+`dev/initdata`, une seule fois, sauf `--demo-again`) ou `official` (le
+vidage de démonstration officiel : sauvegarde, chargement, mise à niveau,
+mot de passe admin réinitialisé, autres comptes désactivés, clés d'accès
+publiques renouvelées ; le site reste arrêté en cas d'échec).
+
+Une valeur absente ou vide laisse l'instance telle quelle ; une valeur égale
+ne fait rien ; une valeur différente écrase. `--dry-run` affiche ancien →
+nouveau sans rien écrire. Changer le pays d'une instance qui a des tiers ou
+des factures exige `--force-country`. Une instance de production exige son
+nom retapé avec `--confirm`, sauf pour `--show` et `--dry-run`. Sortie : 0
+fait (ou rien à faire), 1 échec, 2 refus avant toute écriture.
+
+Les dernières réponses sont gardées dans
+`$XDG_STATE_HOME/erplibre/todo/dolibarr_setup.json` (`~/.local/state` par
+défaut), mode 0600 : elles portent des données de société.
+`install_native.py --timezone` fixe le `date.timezone` du pool PHP-FPM de
+développement (le fuseau du système par défaut, UTC à défaut).
+
+Depuis TODO, **Exécution › Dolibarr › Configurer** demande un fichier ou pose
+les questions, propose un essai à blanc, puis applique. Pour une VM
+configurée au déploiement, voir `script/qemu/README.md` ; le test de bout en
+bout est décrit dans `long_test/README.md`.
 
 ## Développement
 

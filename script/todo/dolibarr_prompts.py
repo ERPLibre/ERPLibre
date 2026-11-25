@@ -10,6 +10,7 @@ par setup_config.validate redonne son message et repose la même question.
 """
 
 from script.dolibarr import setup_config as sc
+from script.todo.todo_couleur import bleu_poudre
 
 try:
     from script.todo.todo_i18n import t
@@ -71,7 +72,7 @@ def _menu(question, options, current, ask):
         for i, name in enumerate(options, start=1):
             mark = "*" if name == current else " "
             print(f"  {mark}{i}: {name}")
-        print(f"   0: {t('Back')}")
+        print(bleu_poudre(f"   0: {t('Back')}"))
         answer = ask(f"{t('Select: ')}[{current}] ").strip()
         if not answer:
             return True, current
