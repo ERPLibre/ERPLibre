@@ -319,6 +319,14 @@ Une commande d'étape qui échoue, ou le premier contrôle tombé, nomme le
 verdict (`FAILED(install-stream-deck)`, `FAILED(reinstall-no-udev)`…) :
 chaque nom est unique, il dit donc quelle étape s'est arrêtée.
 
+L'ouverture de session automatique n'appartient qu'à la VM. Ce test écrit
+les clés d'autologin du gestionnaire de connexion (`AutomaticLogin` de GDM,
+`DISPLAYMANAGER_AUTOLOGIN` d'openSUSE) dans chaque VM qu'il crée ;
+`install_erplibre_home.sh` et ce qu'il source ne les écrivent jamais,
+puisqu'il tourne sur le poste même de l'utilisateur, où une ouverture
+automatique ouvre la session sans mot de passe. Un test unitaire,
+`test/test_install_erplibre_home.py::LAutologin`, tient cette règle.
+
 ```
 ./long_test/install_erplibre_home.py                 # toute la matrice
 ./long_test/install_erplibre_home.py --only ubuntu:24.04,fedora:44

@@ -14,7 +14,8 @@ Ce que ces tests gardent :
   groupe streamdeck, sous le remote TechnoLibre du mobile ; seule
   conf/git_manifest_streamdeck.csv le nomme, que git_merge_repo_manifest.py
   ne lit que si les jeux sont là ou avec --with_streamdeck, comme pour le
-  mobile : un serveur Odoo ne les clone pas ;
+  mobile : un serveur Odoo ne les clone pas ; l'init de repo du générateur
+  de code, qui nomme ses groupes, garde streamdeck ;
 - games_contract porte une version MAJEUR.MINEUR, et des jeux clonés dont
   la version MAJEURE diffère font échouer la suite ;
 - l'extension GNOME parle à la galerie sur le port 8042, celui que la
@@ -148,6 +149,22 @@ class LeManifeste(unittest.TestCase):
         supprimerait son répertoire."""
         groupes = self.projet.get("groups", "").split(",")
         self.assertIn("streamdeck", groupes)
+
+    def test_the_code_generator_init_keeps_the_streamdeck_group(self):
+        """L'init du générateur de code nomme ses groupes : sans
+        streamdeck, le sync qui la suit supprimerait les jeux et le
+        programme du deck."""
+        script = ROOT / (
+            "script/manifest/update_manifest_local_dev_code_generator.sh"
+        )
+        (init,) = [
+            ligne
+            for ligne in script.read_text(encoding="utf-8").splitlines()
+            if ligne.startswith("repo_init ")
+        ]
+        groupes = re.search(r"-g (\S+)", init).group(1).split(",")
+        self.assertIn("streamdeck", groupes)
+        self.assertIn("streamdeck", self.projet.get("groups", "").split(","))
 
     def test_its_remote_is_named_technolibre_like_the_mobile(self):
         """repo nomme le remote git d'un projet d'après celui du

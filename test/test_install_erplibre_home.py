@@ -80,6 +80,7 @@ manque.
 import contextlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -393,6 +394,63 @@ class LeScript(Installateur):
                 self.assertIn("--extension-only", fini.stderr)
                 self.assertNotIn("UNSUPPORTED", fini.stderr)
                 self.assertEqual([], self.lignes(fini, "write: "))
+
+
+# Les clés et les fichiers de l'ouverture de session automatique des
+# gestionnaires de connexion : ceux de GDM (custom.conf, daemon.conf) et
+# celui de openSUSE (sysconfig/displaymanager).
+AUTOLOGIN = re.compile(
+    r"AutomaticLogin|autologin|custom\.conf|gdm3?/daemon\.conf"
+    r"|sysconfig/displaymanager",
+    re.IGNORECASE,
+)
+
+
+class LAutologin(Installateur):
+    """L'ouverture de session sans mot de passe n'appartient qu'aux VM du
+    test long : l'installateur, qui tourne sur le poste de l'utilisateur,
+    n'en écrit jamais la clé, ni lui ni ce qu'il source."""
+
+    def sources(self):
+        """Le script et chaque fichier du dépôt qu'il source par
+        « . "${RACINE}/…" »."""
+        texte = SCRIPT.read_text(encoding="utf-8")
+        fichiers = [SCRIPT] + [
+            RACINE / chemin
+            for chemin in re.findall(
+                r'^\s*\.\s+"\$\{RACINE\}/([^"]+)"', texte, re.MULTILINE
+            )
+        ]
+        return fichiers
+
+    def test_neither_the_script_nor_what_it_sources_names_an_autologin(
+        self,
+    ):
+        fichiers = self.sources()
+        self.assertIn(
+            RACINE / "script/install/erplibre_home_settings.sh", fichiers
+        )
+        for fichier in fichiers:
+            with self.subTest(fichier=fichier.name):
+                self.assertEqual(
+                    [],
+                    AUTOLOGIN.findall(fichier.read_text(encoding="utf-8")),
+                )
+
+    def test_no_run_writes_an_autologin_key_on_any_family(self):
+        for systeme in FAMILLES:
+            for options in (
+                ("--stream-deck", "--autostart", "--with-extras"),
+                ("--uninstall",),
+            ):
+                with self.subTest(systeme=systeme, options=options):
+                    fini = self.lancer("--dry-run", *options, systeme=systeme)
+                    self.assertEqual(0, fini.returncode, fini.stderr)
+                    self.assertTrue(fini.stdout.strip())
+                    self.assertEqual(
+                        [], AUTOLOGIN.findall(fini.stdout + fini.stderr)
+                    )
+                    self.assertFalse(self.trace_sudo.exists())
 
 
 class LaFamille(Installateur):
@@ -2057,6 +2115,106 @@ class TestPoseParRepo(CopieDuCheckout):
         (remote,) = racine.findall("remote")
         self.assertEqual("file:///amont/", remote.get("fetch"))
 
+    def test_a_second_run_over_posed_games_moves_nothing(self):
+        """Des jeux posés par repo, .git en lien vers .repo/projects/ : une
+        relance les synchronise en place. Rien n'est mis de côté, le lien
+        et un ancien save/ restent, le manifeste local garde ses octets et
+        le bilan est vide ; --dry-run n'annonce que le sync."""
+        self.assertEqual(0, self.poser("games").returncode)
+        self.appels()
+        lien = os.readlink(self.jeux / ".git")
+        sauvegarde = self.jeux / "save/partie.json"
+        sauvegarde.parent.mkdir()
+        sauvegarde.write_text("{}")
+        avant = _git(self.jeux, "rev-parse", "HEAD")
+        manifeste = self.local.read_bytes()
+        fait = self.poser("games", dry_run=True)
+        self.assertEqual(
+            [
+                "games: repo sync %s (https://github.com/TechnoLibre/"
+                "streamdeck_game.git at main)" % self.jeux
+            ],
+            fait.stdout.splitlines(),
+        )
+        fait = self.poser("games")
+        self.assertEqual(0, fait.returncode, fait.stderr)
+        self.assertEqual("", fait.stderr)
+        self.assertEqual("\n", fait.stdout)
+        self.assertEqual(
+            [
+                "list -p --all",
+                "sync -n -c " + JEUX_CHEMIN,
+                "sync -l -c " + JEUX_CHEMIN,
+            ],
+            self.appels(),
+        )
+        self.assertEqual([], self.mis_de_cote(self.jeux))
+        self.assertEqual(lien, os.readlink(self.jeux / ".git"))
+        self.assertEqual("{}", sauvegarde.read_text())
+        self.assertEqual(avant, _git(self.jeux, "rev-parse", "HEAD"))
+        self.assertEqual(manifeste, self.local.read_bytes())
+
+    def test_the_games_follow_a_new_commit_and_a_rewritten_main(self):
+        """Chaque exécution va chercher main : un commit de plus, puis un
+        main réécrit en amont, arrivent au checkout, et le bilan le dit."""
+        self.assertEqual(0, self.poser("games").returncode)
+        voulu = pousser(self.amont, "games", "game_un.py")
+        fait = self.poser("games")
+        self.assertEqual(0, fait.returncode, fait.stderr)
+        self.assertEqual(voulu, _git(self.jeux, "rev-parse", "HEAD"))
+        self.assertEqual("games updated: %s (main)\n" % self.jeux, fait.stdout)
+        travail = self.amont / "travail/games"
+        _git(travail, "reset", "-q", "--hard", "HEAD~1")
+        (travail / "game_deux.py").write_text("")
+        _git(travail, "add", "-A")
+        _git(travail, "commit", "-q", "-m", "réécrit")
+        _git(
+            travail, "push", "-q", "-f", str(self.amont / "games.git"), "main"
+        )
+        reecrit = _git(travail, "rev-parse", "HEAD")
+        fait = self.poser("games")
+        self.assertEqual(0, fait.returncode, fait.stderr)
+        self.assertEqual(reecrit, _git(self.jeux, "rev-parse", "HEAD"))
+        self.assertFalse((self.jeux / "game_un.py").exists())
+        self.assertEqual("games updated: %s (main)\n" % self.jeux, fait.stdout)
+
+    def test_a_refused_games_sync_keeps_the_local_work_and_says_so(self):
+        """Un sync que repo refuse, comme sur un travail non commité : le
+        travail reste, le commit aussi, l'installation sort en 0 et le bilan
+        dit « NOT updated » en nommant le journal."""
+        self.assertEqual(0, self.poser("games").returncode)
+        avant = _git(self.jeux, "rev-parse", "HEAD")
+        (self.jeux / "games_cli.py").write_text("# travail local\n")
+        pousser(self.amont, "games", "game_un.py")
+        fait = self.poser("games", env={"FAUX_REPO_ECHEC": "local"})
+        self.assertEqual(0, fait.returncode, fait.stderr)
+        self.assertEqual("", fait.stderr)
+        self.assertRegex(
+            fait.stdout,
+            r"^games NOT updated: repo sync -l failed; log: \S+\n$",
+        )
+        self.assertEqual(
+            "# travail local\n", (self.jeux / "games_cli.py").read_text()
+        )
+        self.assertEqual(avant, _git(self.jeux, "rev-parse", "HEAD"))
+        self.assertEqual([], self.mis_de_cote(self.jeux))
+
+    def test_a_failed_games_fetch_is_reported_not_fatal(self):
+        self.assertEqual(0, self.poser("games").returncode)
+        self.appels()
+        avant = _git(self.jeux, "rev-parse", "HEAD")
+        pousser(self.amont, "games", "game_un.py")
+        fait = self.poser("games", env={"FAUX_REPO_ECHEC": "fetch"})
+        self.assertEqual(0, fait.returncode, fait.stderr)
+        self.assertEqual("", fait.stderr)
+        self.assertRegex(
+            fait.stdout, r"^games NOT updated: fetch failed; log: \S+\n$"
+        )
+        self.assertEqual(
+            ["list -p --all", "sync -n -c " + JEUX_CHEMIN], self.appels()
+        )
+        self.assertEqual(avant, _git(self.jeux, "rev-parse", "HEAD"))
+
     def test_the_shrink_guard_stops_before_a_sync_that_would_delete(self):
         """Tout repo sync, même d'un seul chemin, supprime les chemins de
         project.list que le manifeste ne nomme plus : l'installateur refuse
@@ -2485,6 +2643,7 @@ class TestAvecVraiRepo(CopieDuCheckout):
         for nom, manifeste in (
             ("erplibre_home", MANIFESTE_EXT),
             ("deck", MANIFESTE_DECK),
+            ("games", MANIFESTE_JEUX),
         ):
             texte = (self.depot / manifeste).read_text()
             texte = texte.replace(
@@ -2493,6 +2652,7 @@ class TestAvecVraiRepo(CopieDuCheckout):
             for vrai in (
                 "erplibre-home-gnome-extension.git",
                 "erplibre_streamdeck.git",
+                "streamdeck_game.git",
             ):
                 if vrai in texte:
                     texte = texte.replace(vrai, nom + ".git")
@@ -2578,6 +2738,95 @@ class TestAvecVraiRepo(CopieDuCheckout):
         self.assertEqual(1, len(self.mis_de_cote(self.deck)))
         self.assertEqual(attendus, self.liste())
 
+    def test_the_games_follow_main_its_tags_and_a_rewrite(self):
+        """repo sync, à chaque exécution, amène au checkout des jeux un
+        commit de plus sur main, un tag poussé en amont et un main réécrit
+        en amont ; le bilan dit chaque mise à jour."""
+        fait = self.poser("games", env=self.env)
+        self.assertEqual(0, fait.returncode, fait.stdout + fait.stderr)
+        self.assertPose(self.jeux)
+        mis_a_jour = "games updated: %s (main)\n" % self.jeux
+        voulu = pousser(self.amont, "games", "game_un.py")
+        fait = self.poser("games", env=self.env)
+        self.assertEqual(0, fait.returncode, fait.stdout + fait.stderr)
+        self.assertEqual(voulu, _git(self.jeux, "rev-parse", "HEAD"))
+        self.assertEqual(mis_a_jour, fait.stdout)
+        travail = self.amont / "travail/games"
+        nu = str(self.amont / "games.git")
+        _git(travail, "tag", "v9.0")
+        _git(travail, "push", "-q", nu, "v9.0")
+        voulu = pousser(self.amont, "games", "game_deux.py")
+        fait = self.poser("games", env=self.env)
+        self.assertEqual(0, fait.returncode, fait.stdout + fait.stderr)
+        self.assertEqual(voulu, _git(self.jeux, "rev-parse", "HEAD"))
+        self.assertEqual(
+            _git(travail, "rev-parse", "v9.0^{commit}"),
+            _git(self.jeux, "rev-parse", "v9.0^{commit}"),
+        )
+        _git(travail, "reset", "-q", "--hard", "HEAD~2")
+        (travail / "game_trois.py").write_text("")
+        _git(travail, "add", "-A")
+        _git(travail, "commit", "-q", "-m", "réécrit")
+        _git(travail, "push", "-q", "-f", nu, "main")
+        fait = self.poser("games", env=self.env)
+        self.assertEqual(0, fait.returncode, fait.stdout + fait.stderr)
+        self.assertEqual(
+            _git(travail, "rev-parse", "HEAD"),
+            _git(self.jeux, "rev-parse", "HEAD"),
+        )
+        self.assertFalse((self.jeux / "game_un.py").exists())
+        self.assertEqual(mis_a_jour, fait.stdout)
+
+    def test_a_branch_and_local_work_in_the_games_stay(self):
+        """Une branche de repo start garde ses commits, rebasés sur le
+        nouveau main ; un travail non commité sur cette branche fait
+        refuser le sync à repo, et reste ; un amont injoignable aussi :
+        chaque fois, l'installation sort en 0 et le bilan le dit."""
+        fait = self.poser("games", env=self.env)
+        self.assertEqual(0, fait.returncode, fait.stdout + fait.stderr)
+        demarre = self.repo("start", "travail", JEUX_CHEMIN)
+        self.assertEqual(0, demarre.returncode, demarre.stderr)
+        # repo ne rebase que les commits dont le committer est user.email
+        # du projet : il remet la branche sur main sans les autres.
+        _git(self.jeux, "config", "user.email", "test@example.invalid")
+        (self.jeux / "game_local.py").write_text("")
+        _git(self.jeux, "add", "game_local.py")
+        _git(self.jeux, "commit", "-q", "-m", "local")
+        amont = pousser(self.amont, "games", "game_un.py")
+        fait = self.poser("games", env=self.env)
+        self.assertEqual(0, fait.returncode, fait.stdout + fait.stderr)
+        self.assertEqual(
+            "travail", _git(self.jeux, "symbolic-ref", "--short", "HEAD")
+        )
+        self.assertTrue((self.jeux / "game_local.py").is_file())
+        self.assertEqual(amont, _git(self.jeux, "rev-parse", "HEAD~1"))
+        self.assertEqual("games updated: %s (main)\n" % self.jeux, fait.stdout)
+        avant = _git(self.jeux, "rev-parse", "HEAD")
+        (self.jeux / "games_cli.py").write_text("# travail local\n")
+        pousser(self.amont, "games", "game_deux.py")
+        fait = self.poser("games", env=self.env)
+        self.assertEqual(0, fait.returncode, fait.stdout + fait.stderr)
+        self.assertRegex(
+            fait.stdout,
+            r"^games NOT updated: repo sync -l failed; log: \S+\n$",
+        )
+        self.assertEqual(
+            "# travail local\n", (self.jeux / "games_cli.py").read_text()
+        )
+        self.assertEqual(avant, _git(self.jeux, "rev-parse", "HEAD"))
+        (self.amont / "games.git").rename(self.amont / "ailleurs.git")
+        fait = self.poser("games", env=self.env)
+        self.assertEqual(0, fait.returncode, fait.stdout + fait.stderr)
+        self.assertRegex(
+            fait.stdout, r"^games NOT updated: fetch failed; log: \S+\n$"
+        )
+        self.assertEqual(
+            "# travail local\n", (self.jeux / "games_cli.py").read_text()
+        )
+        self.assertEqual(
+            "travail", _git(self.jeux, "symbolic-ref", "--short", "HEAD")
+        )
+
 
 class TestVenv(unittest.TestCase):
     """make_venv sous un faux python3 en tête du PATH : celui que le
@@ -2628,6 +2877,62 @@ class TestVenv(unittest.TestCase):
         self.assertEqual(1, len(second), second)
         self.assertTrue(second[0].startswith("venv -m pip install"))
         self.assertNotIn("venv created", reprise.stdout)
+
+    # Un venv déjà là, dont le python note ses appels de pip et refuse
+    # le requirements.txt des jeux quand ECHEC_JEUX est posé.
+    PYTHON_DU_VENV = (
+        '#!/bin/sh\necho "venv $*" >>"$DOSSIER/appels"\n'
+        'case "$*" in *"$DOSSIER/games/requirements.txt"*)\n'
+        '    [ -z "${ECHEC_JEUX:-}" ] || exit 1 ;;\nesac\n'
+    )
+
+    def test_the_games_requirements_are_installed_a_failure_reported(self):
+        """Des jeux posés : un second pip installe leur requirements.txt.
+        Son échec est dit au bilan sans arrêter l'installation : le
+        programme du deck et le service n'en dépendent pas. Sans le
+        fichier, un seul pip, celui du deck."""
+        fragment = (
+            'VENV="$DOSSIER/venv"\nGAMES_DIR="$DOSSIER/games"\n'
+            'make_venv\nprintf "%s\\n" "${DONE[@]}"\necho fin\n'
+        )
+        with tempfile.TemporaryDirectory() as dossier:
+            python = Path(dossier, "venv/bin/python")
+            python.parent.mkdir(parents=True)
+            python.write_text(self.PYTHON_DU_VENV)
+            python.chmod(0o755)
+            jeux = Path(dossier, "games/requirements.txt")
+            appels = Path(dossier, "appels")
+            resultats = {}
+            for cas, env in (
+                ("sans jeux", {}),
+                ("jeux", {}),
+                ("echec", {"ECHEC_JEUX": "1"}),
+            ):
+                if cas == "jeux":
+                    jeux.parent.mkdir()
+                    jeux.write_text("pillow\n")
+                fait = sourcer(fragment, dict(env, DOSSIER=dossier))
+                resultats[cas] = (fait, appels.read_text().splitlines())
+                appels.unlink()
+        deck = "-r %s/requirements.txt" % DECK_CLONE
+        pip_des_jeux = "-r %s/games/requirements.txt" % dossier
+        manque = "games requirements NOT installed: %s/games/requirements.txt"
+        for cas, (fait, lignes) in resultats.items():
+            with self.subTest(cas=cas):
+                self.assertEqual(0, fait.returncode, fait.stderr)
+                self.assertEqual("fin", fait.stdout.splitlines()[-1])
+                self.assertTrue(lignes[0].startswith("venv -m pip install"))
+                self.assertTrue(lignes[0].endswith(deck), lignes)
+        fait, lignes = resultats["sans jeux"]
+        self.assertEqual(1, len(lignes), lignes)
+        for cas in ("jeux", "echec"):
+            fait, lignes = resultats[cas]
+            with self.subTest(cas=cas):
+                self.assertEqual(2, len(lignes), lignes)
+                self.assertTrue(lignes[1].startswith("venv -m pip install"))
+                self.assertTrue(lignes[1].endswith(pip_des_jeux), lignes)
+        self.assertNotIn("NOT installed", resultats["jeux"][0].stdout)
+        self.assertIn(manque % dossier, resultats["echec"][0].stdout)
 
 
 @SANS_EXTENSION

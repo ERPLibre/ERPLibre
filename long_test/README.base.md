@@ -310,6 +310,13 @@ A stage command that fails, or the first failed check, names the verdict
 (`FAILED(install-stream-deck)`, `FAILED(reinstall-no-udev)`…): every name is
 unique, so it tells which stage stopped.
 
+The automatic login belongs to the VM only. This test writes the display
+manager's autologin keys (`AutomaticLogin` of GDM, `DISPLAYMANAGER_AUTOLOGIN`
+of openSUSE) inside each VM it creates; `install_erplibre_home.sh` and what
+it sources never write them, since it runs on the user's own machine, where
+an automatic login opens the session without a password. A unit test,
+`test/test_install_erplibre_home.py::LAutologin`, holds that rule.
+
 ```
 ./long_test/install_erplibre_home.py                 # the whole matrix
 ./long_test/install_erplibre_home.py --only ubuntu:24.04,fedora:44
@@ -789,6 +796,14 @@ C'est la première de cinq étapes, menées dans l'ordre sur la même VM :
 Une commande d'étape qui échoue, ou le premier contrôle tombé, nomme le
 verdict (`FAILED(install-stream-deck)`, `FAILED(reinstall-no-udev)`…) :
 chaque nom est unique, il dit donc quelle étape s'est arrêtée.
+
+L'ouverture de session automatique n'appartient qu'à la VM. Ce test écrit
+les clés d'autologin du gestionnaire de connexion (`AutomaticLogin` de GDM,
+`DISPLAYMANAGER_AUTOLOGIN` d'openSUSE) dans chaque VM qu'il crée ;
+`install_erplibre_home.sh` et ce qu'il source ne les écrivent jamais,
+puisqu'il tourne sur le poste même de l'utilisateur, où une ouverture
+automatique ouvre la session sans mot de passe. Un test unitaire,
+`test/test_install_erplibre_home.py::LAutologin`, tient cette règle.
 
 ```
 ./long_test/install_erplibre_home.py                 # toute la matrice

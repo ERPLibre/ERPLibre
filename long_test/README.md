@@ -305,6 +305,13 @@ A stage command that fails, or the first failed check, names the verdict
 (`FAILED(install-stream-deck)`, `FAILED(reinstall-no-udev)`…): every name is
 unique, so it tells which stage stopped.
 
+The automatic login belongs to the VM only. This test writes the display
+manager's autologin keys (`AutomaticLogin` of GDM, `DISPLAYMANAGER_AUTOLOGIN`
+of openSUSE) inside each VM it creates; `install_erplibre_home.sh` and what
+it sources never write them, since it runs on the user's own machine, where
+an automatic login opens the session without a password. A unit test,
+`test/test_install_erplibre_home.py::LAutologin`, holds that rule.
+
 ```
 ./long_test/install_erplibre_home.py                 # the whole matrix
 ./long_test/install_erplibre_home.py --only ubuntu:24.04,fedora:44
