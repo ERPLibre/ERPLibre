@@ -686,6 +686,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Assistant › Modem › Sonder le chemin audio, sous Son et peripheriques : le mode PCM à essayer se choisit dans la liste des trois modes, par son numéro dans la liste, de [1] à [3], là où il se tapait de 0 à 2, le mode retenu marqué par défaut ; une faute est dite et la question revient, là où elle sondait en silence le mode retenu, et [0] ou Ctrl+D revient sans appeler
 - Exécution › Analyse module › Désactiver auto_install dans des dépôts du manifeste : Ctrl+D à la question du commit ou à celle du push revient sans réécrire les manifestes, là où il valait non et réécrivait les manifestes de chaque dépôt coché, sans commit, ou les committait sans les pousser
 - Exécution › Code › Mise à jour › Mise à jour Odoo - Migration de base de données : relancée après un arrêt pendant l'étape 1, la migration garde le nom de base qu'elle avait, au lieu de lui ajouter une seconde fois « _neutralize »
+- Exécution › Code › Mise à jour de module refuse un chemin qui nomme un fichier, dit que ce n'est pas un répertoire et revient avant de demander les versions d'Odoo, là où TODO s'arrêtait sur une erreur
 
 ## Retiré
 

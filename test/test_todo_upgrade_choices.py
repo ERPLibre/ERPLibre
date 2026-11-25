@@ -212,6 +212,17 @@ class TestLesChoix(Banc):
             with self.subTest(nom=nom):
                 self.assertEqual(self.migrer(["1", "2", nom]), [])
 
+    def test_a_path_naming_a_file_migrates_nothing(self):
+        """Un « Path » qui nomme un fichier, au module comme au dépôt : la
+        migration le dit et revient avant les versions, sans basculer de
+        version ni rien migrer."""
+        fichier = os.path.join(self.depot, "forged_choice_module.txt")
+        open(fichier, "w").close()
+        for avant in (["1", "1"], ["2"]):
+            with self.subTest(avant=avant):
+                self.assertEqual(self.migrer([*avant, fichier]), [])
+                self.assertIn(f"{t('Not a directory: ')}{fichier}", self.ecran)
+
     def test_a_module_by_name_switches_to_the_chosen_start(self):
         """Le module par son nom, la version de départ par la version
         affichée, l'arrivée par son numéro : le checkout bascule sur le

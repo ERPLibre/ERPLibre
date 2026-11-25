@@ -1264,7 +1264,8 @@ class TodoUpgrade:
         quand ils se lisent palier par palier sous `self.dir_path`. None
         quand on y renonce : [0], Ctrl+D ou une réponse vide sans défaut à
         un choix, Ctrl+D au chemin, un navigateur quitté sans répertoire,
-        un chemin qui n'existe pas, ou None de `_module_upgrade_by_name`.
+        un chemin qui n'existe pas ou qui nomme un fichier, ou None de
+        `_module_upgrade_by_name`.
         Le navigateur s'ouvre pour le défaut, pour un « Path » vide et pour
         un module trouvé par son nom sans chemin.
         """
@@ -1315,6 +1316,9 @@ class TodoUpgrade:
 
         if not lst_dir_path and not os.path.exists(self.dir_path):
             _logger.error(f"Path '{self.dir_path}' not exists.")
+            return None
+        if not lst_dir_path and not os.path.isdir(self.dir_path):
+            print(t("Not a directory: ") + self.dir_path)
             return None
 
         if versions is None:

@@ -680,6 +680,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Assistant › Modem › Probe the audio path, under Sound and devices: the PCM mode to try is chosen from a list of the three modes, by its number in the list, [1] to [3], where it was typed as 0 to 2, the mode kept marked as the default; a typo is said and the question comes back, where it silently probed the mode kept, and [0] or Ctrl+D goes back without placing the call
 - Execute › Analyse module › Disable auto_install in repositories of the manifest: Ctrl+D at the commit or the push question goes back without rewriting the manifests, where it meant no and rewrote the manifests of each checked repository without a commit, or committed them without pushing
 - Execute › Code › Update › Upgrade Odoo - Migration Database: relaunched after a stop during step 1, the migration keeps the database name it had, instead of adding « _neutralize » to it a second time
+- Execute › Code › Upgrade Module refuses a Path that names a file, says it is not a directory and goes back before asking the Odoo versions, where TODO ended on an error
 
 ## Removed
 
