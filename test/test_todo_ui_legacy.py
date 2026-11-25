@@ -82,9 +82,7 @@ with open(sys.argv[2], "w") as out:
 # Écrans connus qui numérotent sans crochets : ils restent des questions
 # texte. La liste ne fait que rétrécir : un écran neuf numérote entre
 # crochets, et un écran converti en sort.
-EXCEPTIONS = {
-    ("script/todo/qemu_network.py", "_qemu_network_recreate"),
-}
+EXCEPTIONS = set()
 ASKS = {"input", "click.prompt", "click.confirm", "self.ask", "auto_ask.ask"}
 NUMBERINGS = {
     "bracket": re.compile(r"^\s*\[(\d+|\{\}|[a-zA-Z]{1,3})\]\s"),
@@ -131,12 +129,9 @@ RAW_CALLS = {
     "script/todo/mail/menu.py": 2,
     "script/todo/modem/menu.py": 7,
     "script/todo/proxmox_menu.py": 3,
-    "script/todo/qemu_access.py": 4,
     "script/todo/qemu_cache_menu.py": 6,
     "script/todo/qemu_deploy.py": 8,
     "script/todo/qemu_manage.py": 5,
-    "script/todo/qemu_network.py": 2,
-    "script/todo/qemu_recover.py": 4,
     "script/todo/sms/menu.py": 2,
     "script/todo/todo.py": 56,
     "script/todo/transform_menu.py": 2,

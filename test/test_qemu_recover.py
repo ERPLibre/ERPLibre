@@ -14,7 +14,9 @@ Ce que ces tests gardent :
 - le nom du paquet suit la distribution — celui de Debian n'existe nulle part
   ailleurs ;
 - les chemins saisis par l'utilisateur sont échappés avant d'atteindre le
-  shell.
+  shell ;
+- Ctrl+D à un chemin tapé revient sans rien extraire, même à « Entrée pour
+  extraire ».
 """
 
 import re
@@ -25,7 +27,9 @@ from unittest import mock
 
 sys.argv = ["todo.py"]
 from script.todo import qemu_recover as qr  # noqa: E402
+from script.todo import ui  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
+from script.todo.ui.port import ScriptedPort  # noqa: E402
 
 DISQUE = "/var/lib/libvirt/images/vm-a.qcow2"
 
@@ -182,6 +186,75 @@ class LExtraction(unittest.TestCase):
             )
         self.assertFalse(ok)
         self.assertEqual([], self.lances)
+
+
+class LesValeursTapees(unittest.TestCase):
+    """Le répertoire à lister, l'autre répertoire, le chemin à extraire et
+    la destination sont des questions texte du port ; Ctrl+D à chacune
+    revient sans rien extraire."""
+
+    VM = "forged-value-vm"
+
+    def setUp(self):
+        self.todo = TODO.__new__(TODO)
+        self.todo._qemu_recover_ensure_tools = lambda: True
+        self.todo._qemu_list_vms = lambda *a, **k: None
+        self.todo._qemu_pick_vm = lambda: self.VM
+        self.todo._qemu_main_disk = lambda name: DISQUE
+        self.todo._qemu_recover_ready = lambda name: True
+        self.todo._qemu_recover_pick_filesystem = lambda disk: "/dev/sda3"
+        self.vus = []
+        self.todo._qemu_recover_browse = lambda disk, part, chemin: (
+            self.vus.append(chemin)
+        )
+        self.extraits = []
+        self.todo._qemu_recover_copy_out = lambda *a: self.extraits.append(a)
+
+    def _scripted(self, *answers):
+        """Le port scripté qui a répondu « non » aux diagnostics, puis
+        `answers` ; `input` n'est pas lu."""
+        with (
+            ui.bind(ScriptedPort(["n", *answers])) as port,
+            mock.patch("builtins.input", side_effect=EOFError),
+            mock.patch("builtins.print"),
+        ):
+            self.assertIsNone(self.todo._qemu_recover_files())
+        return port
+
+    def test_ctrl_d_at_a_path_extracts_nothing(self):
+        for answers, vus in (
+            ([EOFError()], []),
+            (["", EOFError()], ["/"]),
+            (
+                ["", "/forged-value-dir", EOFError()],
+                ["/", "/forged-value-dir"],
+            ),
+            (["", "", EOFError()], ["/"]),
+            (["", "", "", EOFError()], ["/"]),
+        ):
+            with self.subTest(answers=answers):
+                self.vus.clear()
+                port = self._scripted(*answers)
+                self.assertEqual(port.answers, [])
+                kinds = [e.get("kind") for e in port.events]
+                self.assertEqual(kinds, ["confirm"] + ["text"] * len(answers))
+                self.assertEqual(self.vus, vus)
+                self.assertEqual(self.extraits, [])
+
+    def test_blank_values_take_the_defaults_they_announce(self):
+        self._scripted("", "/forged-value-dir", "", "", "")
+        self.assertEqual(self.vus, ["/", "/forged-value-dir"])
+        self.assertEqual(
+            self.extraits,
+            [
+                (
+                    DISQUE,
+                    "/dev/sda3",
+                    "/forged-value-dir",
+                    f"/tmp/{self.VM}-backup",
+                )
+            ],
+        )
 
 
 class LesDiagnostics(unittest.TestCase):

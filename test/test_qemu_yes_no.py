@@ -16,18 +16,22 @@ virsh, sudo et rm ne partent jamais : `execute` et
 répond aux questions du port ; `input` ne lit que les questions texte.
 """
 
+import io
 import itertools
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import types
 import unittest
+from contextlib import redirect_stdout
 from unittest import mock
 
 sys.argv = ["todo.py"]
 from script.todo import qemu_manage as qm  # noqa: E402
 from script.todo import qemu_recover, todo_i18n, ui  # noqa: E402
+from script.todo.qemu_network import PREFIXE_LIBVIRT  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
 from script.todo.todo_i18n import t  # noqa: E402
 from script.todo.ui.port import ScriptedPort  # noqa: E402
@@ -495,23 +499,57 @@ class TestLesStatistiques(_Base):
 
 
 class TestLeReseau(_Base):
-    def test_vms_are_powered_off_only_on_yes(self):
+    def setUp(self):
+        super().setUp()
         self.todo._qemu_network_status = lambda: None
         self.todo._qemu_network_cmd = lambda *a: " ".join(["forged", *a])
+
+    def test_vms_are_powered_off_only_on_yes(self):
         for answers in (*REFUS, ["y"]):
             with self.subTest(answers=answers):
                 self.todo.execute.cmds.clear()
-                self.play(
-                    self.todo._qemu_network_recreate,
-                    answers,
-                    typed=["", ""],
-                )
+                # Le préfixe et le réseau, vides, prennent leur défaut.
+                self.play(self.todo._qemu_network_recreate, ["", "", *answers])
                 [cmd] = self.todo.execute.cmds
+                self.assertIn(
+                    f"--network default --prefix {PREFIXE_LIBVIRT}", cmd
+                )
                 self.assertEqual("--force-off" in cmd, answers == ["y"])
         self.assertEqual(
             self.asked(),
             [(t("Power off VMs that ignore the shutdown?"), "n")],
         )
+
+    def test_ctrl_d_at_a_value_launches_nothing(self):
+        # Le préfixe, puis le réseau : des questions texte du port.
+        for answers in ([EOFError()], ["", EOFError()]):
+            with self.subTest(answers=answers):
+                self.todo.execute.cmds.clear()
+                self.play(self.todo._qemu_network_recreate, answers)
+                self.assertEqual(self.port.answers, [])
+                kinds = [e.get("kind") for e in self.port.events]
+                self.assertEqual(kinds, ["text"] * len(answers))
+                self.assertEqual(self.todo.execute.cmds, [])
+
+    def test_the_three_steps_are_bullets_not_ranks(self):
+        # « 0. » se lirait comme le [0] Retour d'une liste : les étapes,
+        # qui ne se choisissent pas, sont des puces.
+        out = io.StringIO()
+        with (
+            redirect_stdout(out),
+            mock.patch("builtins.input", side_effect=EOFError),
+            ui.bind(ScriptedPort([EOFError()])),
+        ):
+            self.todo._qemu_network_recreate()
+        steps = (
+            "shut down the VMs attached to the network",
+            "redefine the network on the wanted prefix",
+            "start those same VMs again",
+        )
+        lines = out.getvalue().splitlines()
+        for step in steps:
+            self.assertIn(f"  • {t(step)}", lines)
+        self.assertFalse([x for x in lines if re.match(r"\s*\d+\.\s", x)])
 
 
 class TestLesOutilsAInstaller(_Base):

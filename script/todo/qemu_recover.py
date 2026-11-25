@@ -281,7 +281,8 @@ class QemuRecoverMixin:
                 return
 
     def _qemu_recover_files(self):
-        """Récupère des fichiers dans le disque d'une VM, sans la démarrer."""
+        """Récupère des fichiers dans le disque d'une VM, sans la démarrer.
+        Ctrl+D à un chemin tapé revient sans rien extraire."""
         print(f"\n💾 {t('Recover files from a VM disk (libguestfs)')}")
         if not self._qemu_recover_ensure_tools():
             return
@@ -303,18 +304,21 @@ class QemuRecoverMixin:
         part = self._qemu_recover_pick_filesystem(disk)
         if not part:
             return
-        chemin = input(t("Directory to list [/]: ")).strip() or "/"
-        while True:
-            self._qemu_recover_browse(disk, part, chemin)
-            suite = input(
-                t("Another directory, or Enter to extract: ")
-            ).strip()
-            if not suite:
-                break
-            chemin = suite
-        source = input(f"{t('Path to extract')} [{chemin}] : ").strip()
-        source = source or chemin
-        defaut_dest = f"/tmp/{name}-backup"
-        dest = input(f"{t('Destination on the host')} [{defaut_dest}] : ")
-        dest = dest.strip() or defaut_dest
+        try:
+            chemin = ui.ask(t("Directory to list [/]: ")).strip() or "/"
+            while True:
+                self._qemu_recover_browse(disk, part, chemin)
+                suite = ui.ask(
+                    t("Another directory, or Enter to extract: ")
+                ).strip()
+                if not suite:
+                    break
+                chemin = suite
+            source = ui.ask(f"{t('Path to extract')} [{chemin}] : ").strip()
+            source = source or chemin
+            defaut_dest = f"/tmp/{name}-backup"
+            dest = ui.ask(f"{t('Destination on the host')} [{defaut_dest}] : ")
+            dest = dest.strip() or defaut_dest
+        except EOFError:
+            return
         self._qemu_recover_copy_out(disk, part, source, dest)

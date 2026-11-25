@@ -64,18 +64,22 @@ class QemuNetworkMixin:
 
         L'état est montré AVANT la question : le préfixe à viser se lit sur
         celui que le réseau sert aujourd'hui, et personne ne devrait avoir à
-        deviner ce qu'il va changer.
+        deviner ce qu'il va changer. Ctrl+D au préfixe ou au réseau revient
+        sans rien lancer.
         """
         self._qemu_network_status()
         print(f"\n{t('Recreating the subnet does three things:')}")
-        print(f"  0. {t('shut down the VMs attached to the network')}")
-        print(f"  1. {t('redefine the network on the wanted prefix')}")
-        print(f"  2. {t('start those same VMs again')}")
-        prefixe = input(
-            f"\n{t('Target prefix')} [{PREFIXE_LIBVIRT}] : "
-        ).strip()
+        print(f"  • {t('shut down the VMs attached to the network')}")
+        print(f"  • {t('redefine the network on the wanted prefix')}")
+        print(f"  • {t('start those same VMs again')}")
+        try:
+            prefixe = ui.ask(
+                f"\n{t('Target prefix')} [{PREFIXE_LIBVIRT}] : "
+            ).strip()
+            reseau = ui.ask(f"{t('libvirt network')} [default] : ").strip()
+        except EOFError:
+            return
         prefixe = prefixe or PREFIXE_LIBVIRT
-        reseau = input(f"{t('libvirt network')} [default] : ").strip()
         reseau = reseau or "default"
         forcer = ui.confirm(
             t("Power off VMs that ignore the shutdown?"), default=False

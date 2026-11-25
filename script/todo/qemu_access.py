@@ -86,7 +86,8 @@ class QemuAccessMixin:
         toujours une VM d'ici : elle peut être un hôte déjà connu de
         ~/.ssh/config, ou une adresse qu'on vient d'obtenir. Les VM locales
         sont le défaut ; les hôtes se choisissent sous les règles d'un choix
-        multiple, où une réponse vide n'en prend aucun."""
+        multiple, où une réponse vide n'en prend aucun. Ctrl+D à l'hôte
+        tapé, à son nom ou à son compte rend []."""
         answer = ui.choose(
             t("Where should the machines come from?"),
             ["virsh", "ssh_config", "typed"],
@@ -123,35 +124,39 @@ class QemuAccessMixin:
             ]
 
         if answer == "typed":
-            target = input(f"{t('Host or IP:')} ").strip()
-            if not target:
-                return []
-            if target in self._ssh_config_hosts():
-                return [
-                    {
-                        "alias": target,
-                        "ip": None,
-                        "user": self._ssh_config_user(target),
-                    }
-                ]
-            # « utilisateur@hôte » est accepté : c'est la forme qu'on tape
-            # naturellement, et elle évite une question de plus.
-            user, _, address = target.rpartition("@")
-            # Une IP brute n'est pas un alias : on lui en donne un, sinon ni
-            # le ProxyJump des enfants ni virt-manager n'auraient de nom.
-            default_alias = "qemu-" + address.replace(".", "-")
-            alias = (
-                input(
-                    f"{t('Name for ~/.ssh/config')} ({default_alias}): "
-                ).strip()
-                or default_alias
-            )
-            if not user:
-                user = (
-                    input(f"{t('User')} ({self.QEMU_VM_USER}): ").strip()
-                    or self.QEMU_VM_USER
+            try:
+                target = ui.ask(f"{t('Host or IP:')} ").strip()
+                if not target:
+                    return []
+                if target in self._ssh_config_hosts():
+                    return [
+                        {
+                            "alias": target,
+                            "ip": None,
+                            "user": self._ssh_config_user(target),
+                        }
+                    ]
+                # « utilisateur@hôte » est accepté : c'est la forme qu'on
+                # tape naturellement, et elle évite une question de plus.
+                user, _, address = target.rpartition("@")
+                # Une IP brute n'est pas un alias : on lui en donne un, sinon
+                # ni le ProxyJump des enfants ni virt-manager n'auraient de
+                # nom.
+                default_alias = "qemu-" + address.replace(".", "-")
+                alias = (
+                    ui.ask(
+                        f"{t('Name for ~/.ssh/config')} ({default_alias}): "
+                    ).strip()
+                    or default_alias
                 )
-            return [{"alias": alias, "ip": address, "user": user}]
+                if not user:
+                    user = (
+                        ui.ask(f"{t('User')} ({self.QEMU_VM_USER}): ").strip()
+                        or self.QEMU_VM_USER
+                    )
+                return [{"alias": alias, "ip": address, "user": user}]
+            except EOFError:
+                return []
 
         names = self._qemu_pick_domains()
         if not names:
@@ -996,15 +1001,19 @@ class QemuAccessMixin:
 
         Un seul flux : les deux anciennes entrées (« VM locales » et
         « imbriquées, récursif ») écrivaient la même chose et ne différaient
-        que par la profondeur — c'est donc une question, pas un menu."""
+        que par la profondeur — c'est donc une question, pas un menu.
+        Ctrl+D à une valeur tapée revient sans rien écrire."""
         print(f"🔑 {t('SSH configuration for QEMU VMs')}")
         roots = self._qemu_ssh_pick_roots()
         if not roots:
             return
-        raw = input(
-            f"{t('Depth (1 = these machines only, default:')}"
-            f" {self._QEMU_SSH_DEPTH}): "
-        ).strip()
+        try:
+            raw = ui.ask(
+                f"{t('Depth (1 = these machines only, default:')}"
+                f" {self._QEMU_SSH_DEPTH}): "
+            ).strip()
+        except EOFError:
+            return
         try:
             max_depth = max(1, int(raw)) if raw else self._QEMU_SSH_DEPTH
         except ValueError:
