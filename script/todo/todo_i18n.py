@@ -27712,6 +27712,26 @@ TRANSLATIONS = {
         "fr": "Configuration Dolibarr non gardée pour la prochaine fois : %s",
         "en": "Dolibarr configuration not kept for next time: %s",
     },
+    "Dolibarr - Configure: company, modules, demo": {
+        "fr": "⚙️ Dolibarr - Configurer : société, modules, démonstration",
+        "en": "⚙️ Dolibarr - Configure: company, modules, demo",
+    },
+    "Configuration:": {
+        "fr": "Configuration :",
+        "en": "Configuration:",
+    },
+    "From a JSON file": {
+        "fr": "Depuis un fichier JSON",
+        "en": "From a JSON file",
+    },
+    "Answer the questions": {
+        "fr": "Répondre aux questions",
+        "en": "Answer the questions",
+    },
+    "JSON file path: ": {
+        "fr": "Chemin du fichier JSON : ",
+        "en": "JSON file path: ",
+    },
 }
 
 

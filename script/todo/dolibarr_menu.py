@@ -21,7 +21,8 @@ import shlex
 import shutil
 
 from script.dolibarr import lib_dolibarr, web_config
-from script.todo import todo_install
+from script.dolibarr import setup_config
+from script.todo import dolibarr_prompts, todo_install
 from script.todo.todo_couleur import bleu_poudre
 from script.todo.todo_i18n import t
 
@@ -57,6 +58,8 @@ HOOKS_CLI = f"{lib_dolibarr.PYTHON} -u script/dolibarr/hooks_index.py"
 CORE_CLI = f"{lib_dolibarr.PYTHON} -u script/dolibarr/core.py"
 # API REST : module, utilisateur technique en lecture, clé DOLAPIKEY.
 API_CLI = f"{lib_dolibarr.PYTHON} -u script/dolibarr/api.py"
+# Configurer une instance : société, modules, démonstration.
+SETUP_CLI = f"{lib_dolibarr.PYTHON} -u script/dolibarr/setup.py"
 # Monter une instance à la version épinglée.
 UPGRADE_CLI = f"{lib_dolibarr.PYTHON} -u script/dolibarr/upgrade.py"
 # Le parc : lister les instances, en retirer une.
@@ -148,6 +151,11 @@ class DolibarrMenuMixin:
                     "Dolibarr - REST API: technical user and key"
                 )
             },
+            {
+                "prompt_description": t(
+                    "Dolibarr - Configure: company, modules, demo"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -195,6 +203,8 @@ class DolibarrMenuMixin:
                 self._dolibarr_core()
             elif status == "20":
                 self._dolibarr_api()
+            elif status == "21":
+                self._dolibarr_setup()
             else:
                 print(t("Command not found !"))
 
@@ -641,6 +651,68 @@ class DolibarrMenuMixin:
             args += ["--confirm", name]
         self.execute.exec_command_live(
             f"{API_CLI} {shlex.join(args)}", source_erplibre=False
+        )
+
+    def _dolibarr_setup(self):
+        """setup.py sur l'instance choisie, d'abord à blanc.
+
+        La configuration vient d'un fichier JSON ou des questions (gardées
+        comme dernière configuration). Rien ne s'applique sans un oui après
+        l'essai à blanc, et une production exige son nom retapé.
+        """
+        try:
+            known = lib_dolibarr.load_registry(ROOT)
+        except lib_dolibarr.RegistryError as e:
+            print(t("Dolibarr registry unreadable: %s") % e)
+            return
+        names = sorted(known)
+        if not names:
+            print(t("No Dolibarr instance."))
+            return
+        name = (
+            names[0]
+            if len(names) == 1
+            else self._dolibarr_choose(t("Instance:"), [(n, n) for n in names])
+        )
+        if name is None:
+            return
+        source = self._dolibarr_choose(
+            t("Configuration:"),
+            [
+                ("file", t("From a JSON file")),
+                ("ask", t("Answer the questions")),
+            ],
+        )
+        if source is None:
+            return
+        if source == "file":
+            path = input(t("JSON file path: ")).strip()
+            if not path:
+                print(t("Cancelled."))
+                return
+        else:
+            cfg = dolibarr_prompts.ask_config(setup_config.initial())
+            if cfg is None:
+                return
+            path = str(setup_config.save_last(cfg))
+        base = f"--instance {shlex.quote(name)} --config {shlex.quote(path)}"
+        status = self.execute.exec_command_live(
+            f"{SETUP_CLI} {base} --dry-run", source_erplibre=False
+        )
+        if status != 0:
+            return
+        if not self._is_yes(
+            input(t("Apply these changes? (y/N): ")).strip().lower()
+        ):
+            return
+        confirm = ""
+        if known[name].get("mode") == "prod":
+            if input(t("Retype %s to confirm: ") % name).strip() != name:
+                print(t("Cancelled."))
+                return
+            confirm = f" --confirm {shlex.quote(name)}"
+        self.execute.exec_command_live(
+            f"{SETUP_CLI} {base}{confirm}", source_erplibre=False
         )
 
     def _dolibarr_detect(self):

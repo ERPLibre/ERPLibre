@@ -58,6 +58,7 @@ class TestDolibarrMenuNumbering(menus.MenuCoherence, unittest.TestCase):
             "_dolibarr_quality"
         ),
         "Dolibarr - Hooks and triggers between versions": "_dolibarr_hooks",
+        "Dolibarr - Configure: company, modules, demo": "_dolibarr_setup",
         "Dolibarr - Core changes: branch, check, patches": "_dolibarr_core",
         "Dolibarr - REST API: technical user and key": "_dolibarr_api",
     }
@@ -677,6 +678,81 @@ class TestApi(Banc):
         self.assertEqual(self.lancer_api(["1", "er"]), [])
         self.assertEqual(
             self.lancer_api(["2"]), [f"{API} status --instance erp"]
+        )
+
+
+SETUP = "./.venv.erplibre/bin/python -u script/dolibarr/setup.py"
+
+
+class TestConfigurer(Banc):
+    def lancer_setup(self, reponses, statuts=(0, 0)):
+        todo = TODO.__new__(TODO)
+        lances = []
+        rendus = iter(statuts)
+
+        class Execute:
+            def exec_command_live(inner, cmd, **kwargs):
+                lances.append(cmd)
+                return next(rendus, 0)
+
+        todo.execute = Execute()
+        suite = iter(reponses)
+        with (
+            mock.patch.object(builtins, "input", lambda p="": next(suite)),
+            mock.patch.object(
+                dolibarr_menu.dolibarr_prompts, "ask_config", lambda i: {}
+            ),
+            mock.patch.object(
+                dolibarr_menu.setup_config, "initial", lambda: {}
+            ),
+            mock.patch.object(
+                dolibarr_menu.setup_config,
+                "save_last",
+                lambda cfg: "/x/last.json",
+            ),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            todo._dolibarr_setup()
+        return lances
+
+    def test_dry_run_then_apply(self):
+        self.registre = {"erp": dict(DEV)}
+        path = "/x/cfg.json"
+        self.assertEqual(
+            self.lancer_setup(["1", path, "y"]),
+            [
+                f"{SETUP} --instance erp --config {path} --dry-run",
+                f"{SETUP} --instance erp --config {path}",
+            ],
+        )
+
+    def test_answers_are_saved_then_used(self):
+        self.registre = {"erp": dict(DEV)}
+        lances = self.lancer_setup(["2", "y"])
+        self.assertEqual(
+            lances[1], f"{SETUP} --instance erp --config /x/last.json"
+        )
+
+    def test_production_retyped(self):
+        self.registre = {"erp": dict(DEV, mode="prod")}
+        path = "/x/cfg.json"
+        self.assertEqual(
+            self.lancer_setup(["1", path, "y", "erp"]),
+            [
+                f"{SETUP} --instance erp --config {path} --dry-run",
+                f"{SETUP} --instance erp --config {path} --confirm erp",
+            ],
+        )
+        self.assertEqual(len(self.lancer_setup(["1", path, "y", "er"])), 1)
+
+    def test_no_on_dry_run_applies_nothing(self):
+        self.registre = {"erp": dict(DEV)}
+        self.assertEqual(len(self.lancer_setup(["1", "/x/c.json", "n"])), 1)
+
+    def test_failed_dry_run_applies_nothing(self):
+        self.registre = {"erp": dict(DEV)}
+        self.assertEqual(
+            len(self.lancer_setup(["1", "/x/c.json"], statuts=(2,))), 1
         )
 
 
