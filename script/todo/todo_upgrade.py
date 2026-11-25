@@ -1960,19 +1960,25 @@ class TodoUpgrade:
         run.database_name = database_name
 
     def _step1_neutralize_gate(self, run):
-        """La porte de la neutralisation, posée tant que `dct_progression`
-        ne porte pas `state_1_neutralize_database` : « Neutraliser la
-        base ? », oui par défaut (`self.confirm`, lettres b et t). Oui
-        ajoute « _neutralize » à `run.database_name` sauf quand
-        `config_database_suffixed` dit que c'est fait, et écrit les deux ;
+        """La porte de la neutralisation, tant que `dct_progression` ne
+        porte pas `state_1_neutralize_database`. La réponse est celle de
+        `config_state_1_neutralize` quand il y est ; sinon « Neutraliser
+        la base ? », oui par défaut (`self.confirm`, lettres b et t), dont
+        la réponse s'y écrit : une relance ne la repose pas, et la base
+        reste celle que la restauration a créée. Oui ajoute « _neutralize »
+        à `run.database_name` et l'écrit avec la réponse, sauf quand
+        `config_database_suffixed` dit que c'est fait ou que
+        `state_1_restore_database` dit la base déjà restaurée sous ce nom ;
         non garde le nom. MigrationStop sur Ctrl+D hors compte à rebours,
-        avant d'écrire. Le suffixe s'écrit avant le drapeau : une relance
-        après un arrêt entre les deux garde le nom suffixé. Un nom qui
-        finit déjà par « _neutralize » au premier passage est suffixé :
-        restaurer sous lui supprimerait la base qui le porte. Pose
-        `run.do_neutralize`, vrai quand la neutralisation est demandée."""
+        avant d'écrire. Un nom qui finit déjà par « _neutralize » au
+        premier passage est suffixé : restaurer sous lui supprimerait la
+        base qui le porte. Pose `run.do_neutralize`, vrai quand la
+        neutralisation est demandée."""
+        progression = self.dct_progression
         do_neutralize = False
-        if not self.dct_progression.get("state_1_neutralize_database"):
+        if not progression.get("state_1_neutralize_database"):
+            do_neutralize = progression.get("config_state_1_neutralize")
+        if do_neutralize is None:
             do_neutralize = self.confirm(
                 f"💬 {t('Neutralize the database?')}",
                 default=True,
@@ -1981,15 +1987,16 @@ class TodoUpgrade:
             )
             if do_neutralize is None:
                 raise MigrationStop()
-            if do_neutralize and not self.dct_progression.get(
-                "config_database_suffixed"
+            if (
+                do_neutralize
+                and not progression.get("config_database_suffixed")
+                and not progression.get("state_1_restore_database")
             ):
                 run.database_name += "_neutralize"
-                self.dct_progression["config_database_name"] = (
-                    run.database_name
-                )
-                self.dct_progression["config_database_suffixed"] = True
-                self.write_config()
+                progression["config_database_name"] = run.database_name
+                progression["config_database_suffixed"] = True
+            progression["config_state_1_neutralize"] = do_neutralize
+            self.write_config()
         run.do_neutralize = do_neutralize
 
     def _step1_restore(self, run):

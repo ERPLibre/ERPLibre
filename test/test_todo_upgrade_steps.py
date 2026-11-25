@@ -470,24 +470,28 @@ class TestBackGate(unittest.TestCase):
 
 
 class TestStep1KeepsTheNeutralizedName(StatusCase):
-    """L'étape 1 suffixe « _neutralize » une seule fois.
+    """L'étape 1 suffixe « _neutralize » une seule fois, et neutralise la
+    base qu'elle a restaurée.
 
-    `config_database_name` porte le suffixe, et `config_database_suffixed`
-    le dit, avant que `state_1_neutralize_database` ne soit écrit : un
-    arrêt entre les deux laisse ce drapeau faux, et la relance repose la
-    question de la porte sur un nom déjà suffixé.
+    `config_database_name` porte le suffixe, `config_database_suffixed`
+    le dit et `config_state_1_neutralize` garde la réponse de la porte,
+    avant que `state_1_neutralize_database` ne soit écrit : un arrêt entre
+    les deux laisse ce drapeau faux, et la relance reprend la réponse
+    gardée sans reposer la question.
     """
 
     SUFFIXED = {
         "config_database_name": "forged_pause_db_neutralize",
         "config_database_suffixed": True,
+        "config_state_1_neutralize": True,
     }
 
     def step1(self, progression, answer="", default="forged_pause_db"):
         """(nom de travail, commandes lancées, progression) après le nom,
         la porte, la restauration et la neutralisation de l'étape 1, la
-        porte recevant `answer` du port scripté, le nom proposé valant
-        `default` et accepté d'une réponse vide."""
+        porte recevant `answer` du port scripté, aucune réponse quand
+        `answer` vaut None, le nom proposé valant `default` et accepté
+        d'une réponse vide."""
         import contextlib
         import io
         import types
@@ -513,7 +517,7 @@ class TestStep1KeepsTheNeutralizedName(StatusCase):
         )
         with (
             contextlib.redirect_stdout(io.StringIO()),
-            ui.bind(ScriptedPort([answer])) as port,
+            ui.bind(ScriptedPort([] if answer is None else [answer])) as port,
         ):
             upgrade._step1_database_name(run)
             upgrade._step1_neutralize_gate(run)
@@ -526,7 +530,7 @@ class TestStep1KeepsTheNeutralizedName(StatusCase):
         # La restauration a réussi, la neutralisation non : la relance la
         # rejoue sur la base restaurée, pas sur un nom suffixé deux fois.
         name, commands, progression = self.step1(
-            {**self.SUFFIXED, "state_1_restore_database": True}
+            {**self.SUFFIXED, "state_1_restore_database": True}, answer=None
         )
         self.assertEqual(name, "forged_pause_db_neutralize")
         self.assertEqual(
@@ -541,8 +545,42 @@ class TestStep1KeepsTheNeutralizedName(StatusCase):
         )
         self.assertTrue(progression["state_1_neutralize_database"])
 
+    def test_a_relaunch_after_a_no_keeps_the_restored_base(self):
+        # Non, puis la restauration sous le nom nu : la relance ne repose
+        # pas la question, ne suffixe pas et ne neutralise rien.
+        restored = {
+            "config_database_name": "forged_pause_db",
+            "config_state_1_neutralize": False,
+            "state_1_restore_database": True,
+        }
+        name, commands, progression = self.step1(restored, answer=None)
+        self.assertEqual(name, "forged_pause_db")
+        self.assertEqual(
+            progression["config_database_name"], "forged_pause_db"
+        )
+        self.assertEqual(commands, [])
+        self.assertTrue(progression["state_1_neutralize_database"])
+
+    def test_a_relaunch_without_the_answer_keeps_the_restored_name(self):
+        # Une progression qui n'a pas gardé la réponse repose la question,
+        # mais la base restaurée garde son nom : oui la neutralise.
+        restored = {
+            "config_database_name": "forged_pause_db_neutralize",
+            "state_1_restore_database": True,
+        }
+        name, commands, progression = self.step1(restored)
+        self.assertEqual(name, "forged_pause_db_neutralize")
+        self.assertEqual(
+            commands,
+            [
+                "./script/addons/update_prod_to_dev.sh"
+                " forged_pause_db_neutralize"
+            ],
+        )
+        self.assertTrue(progression["config_state_1_neutralize"])
+
     def test_a_relaunch_before_the_restore_restores_under_the_same_name(self):
-        name, commands, _ = self.step1(dict(self.SUFFIXED))
+        name, commands, _ = self.step1(dict(self.SUFFIXED), answer=None)
         self.assertEqual(name, "forged_pause_db_neutralize")
         self.assertIn("--database forged_pause_db_neutralize ", commands[0])
 
@@ -576,6 +614,7 @@ class TestStep1KeepsTheNeutralizedName(StatusCase):
         )
         self.assertEqual(name, "forged_pause_db")
         self.assertNotIn("config_database_suffixed", progression)
+        self.assertIs(progression["config_state_1_neutralize"], False)
         self.assertEqual(len(commands), 1, commands)
         self.assertTrue(progression["state_1_neutralize_database"])
 
@@ -680,7 +719,10 @@ class TestTheNeutralizationGate(Step1Case):
         self.assertIsNone(issue)
         self.assertFalse(run.do_neutralize)
         self.assertEqual(run.database_name, "forged_pause_db")
-        self.assertEqual(self.writes, [])
+        self.assertEqual(
+            self.writes,
+            [{**self.FRESH, "config_state_1_neutralize": False}],
+        )
 
     def test_the_old_1_is_a_typo(self):
         issue, run = self.gate(["1", "n"])
