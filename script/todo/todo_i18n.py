@@ -950,6 +950,14 @@ TRANSLATIONS = {
         "en": "Restart the deck program after a game? {value} (invalid)"
         " (y/n): ",
     },
+    "Restart the deck service now? (Y/n): ": {
+        "fr": "Relancer le service du deck maintenant ? (O/n) : ",
+        "en": "Restart the deck service now? (Y/n): ",
+    },
+    "The change applies at the next start of the deck.": {
+        "fr": "Le changement compte au prochain démarrage du deck.",
+        "en": "The change applies at the next start of the deck.",
+    },
     "Restart the deck program after a game? (y/N): ": {
         "fr": "Relancer le programme du deck après un jeu ? (o/N) : ",
         "en": "Restart the deck program after a game? (y/N): ",

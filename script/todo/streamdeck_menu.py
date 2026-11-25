@@ -344,8 +344,9 @@ class StreamDeckMenuMixin:
         état. Les identifiants de la liste qui n'ont pas de fichier
         restent là où ils sont : seul l'identifiant choisi entre ou sort,
         à la fin de la liste quand il y entre. Le deck lit le réglage au
-        démarrage : l'unité, quand elle tourne, se relance pour le
-        prendre en compte."""
+        démarrage : quand l'unité tourne, une question propose de la
+        relancer, Entrée l'accepte ; refusée, le deck garde ses plugins
+        jusqu'à son prochain démarrage."""
         chemin = service.settings_path()
         coupes = service.plugins_off(service.read_settings(chemin))
         ids = service.deck_plugin_ids(RACINE)
@@ -376,8 +377,12 @@ class StreamDeckMenuMixin:
         etat = t("on") if choix not in coupes else t("off")
         print(f"{choix}: {etat}")
         code, _sortie = self._streamdeck_probe(statut.cmd_unit("is-active"))
-        if code == 0:
-            self._streamdeck_systemctl("restart", service.UNIT_NAME)
+        if code != 0:
+            return
+        if self._is_no(input(t("Restart the deck service now? (Y/n): "))):
+            print(t("The change applies at the next start of the deck."))
+            return
+        self._streamdeck_systemctl("restart", service.UNIT_NAME)
 
     def _streamdeck_session_refresh_setting(self):
         """Réécrit DECK_SESSION_REFRESH_SEC, la période des pages de

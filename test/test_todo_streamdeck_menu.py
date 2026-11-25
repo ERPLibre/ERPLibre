@@ -910,14 +910,38 @@ class LeReglageDesPlugins(Menu):
         self.assertFalse(self.reglages.exists())
 
     def test_an_active_unit_is_restarted(self):
+        """Une unité active se relance quand la question l'accepte, Entrée
+        comprise : le plugin basculé ne compte qu'au démarrage du deck."""
         self.reponses_sondes[("systemctl", "--user", "is-active", UNITE)] = (
             0,
             "active\n",
         )
-        commandes, _, _ = self.jouer("_streamdeck_plugins_setting", ("1",))
-        self.assertEqual([f"systemctl --user restart {UNITE}"], commandes)
+        for reponse in ("", "y", "o"):
+            with self.subTest(reponse=reponse):
+                commandes, _, _ = self.jouer(
+                    "_streamdeck_plugins_setting", ("1", reponse)
+                )
+                self.assertEqual(
+                    [f"systemctl --user restart {UNITE}"], commandes
+                )
+
+    def test_an_active_unit_declined_is_not_restarted(self):
+        """Refuser laisse le deck tourner tel quel, le réglage écrit, et
+        dit qu'il comptera au prochain démarrage."""
+        self.reponses_sondes[("systemctl", "--user", "is-active", UNITE)] = (
+            0,
+            "active\n",
+        )
+        commandes, sortie, _ = self.jouer(
+            "_streamdeck_plugins_setting", ("1", "n")
+        )
+        self.assertEqual([], commandes)
+        self.assertEqual("DECK_PLUGINS_OFF=sound\n", self.reglages.read_text())
+        self.assertIn("applies at the next start of the deck", sortie)
 
     def test_a_stopped_unit_stays_stopped(self):
+        """Sans unité active, rien à relancer : aucune question, la seule
+        réponse est le choix du plugin."""
         commandes, _, _ = self.jouer("_streamdeck_plugins_setting", ("1",))
         self.assertEqual([], commandes)
 

@@ -202,8 +202,10 @@ ou à la main dans ce fichier.
 `DECK_PLUGINS_OFF=<id>,<id>` liste les plugins du programme du deck qui ne
 sont pas chargés (vide ou absent : tous se chargent). Se règle dans TODO ›
 ERPLibre Home › Plugins on/off, ou à la main dans ce fichier ; TODO › ERPLibre
-Home › Diagnostic nomme un identifiant qui ne correspond à aucun plugin. Les
-plugins de l'utilisateur vivent dans
+Home › Diagnostic nomme un identifiant qui ne correspond à aucun plugin. Le
+deck le lit au démarrage : quand le service du deck tourne, l'entrée demande
+avant de le relancer, et une relance refusée laisse le changement au
+prochain démarrage. Les plugins de l'utilisateur vivent dans
 `$XDG_CONFIG_HOME/erplibre-home/deck-plugins/`. `python
 script/stream_deck/deck/erplibre_streamdeck --list-plugins` affiche chaque plugin
 que le chargeur trouve et son état, sans ouvrir le deck.

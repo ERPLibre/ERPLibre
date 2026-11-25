@@ -195,7 +195,9 @@ TODO › ERPLibre Home › Games on/off, or by hand in this file.
 `DECK_PLUGINS_OFF=<id>,<id>` lists the deck program plugins that are not
 loaded (empty or absent: all load). Set it from TODO › ERPLibre Home ›
 Plugins on/off, or by hand in this file; TODO › ERPLibre Home › Diagnosis
-names an id that matches no plugin. User plugins live in
+names an id that matches no plugin. The deck reads it at start: with the
+deck service running, the entry asks before restarting it, and a refused
+restart leaves the change for the next start. User plugins live in
 `$XDG_CONFIG_HOME/erplibre-home/deck-plugins/`. `python
 script/stream_deck/deck/erplibre_streamdeck --list-plugins` prints each plugin
 the loader finds and its status, without opening the deck.
