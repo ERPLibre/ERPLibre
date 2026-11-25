@@ -1026,6 +1026,7 @@ class SystemMenuMixin:
             {"prompt_description": t("System logs")},
             {"prompt_description": t("Background watch")},
             {"prompt_description": t("Command cheat sheet")},
+            {"prompt_description": t("Performance audit of this machine (read-only)")},
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -1064,6 +1065,11 @@ class SystemMenuMixin:
             elif status == "15":
                 print("\n".join(lignes_aide()))
                 print()
+            elif status == "16":
+                # Le même audit que Production › Audit de l'hôte, avec le
+                # profil d'hôte `local` : mesuré sur une durée, là où le
+                # diagnostic [1] décrit le poste à un instant.
+                self._ops_perf_audit()
             else:
                 print(t("Command not found !"))
 
