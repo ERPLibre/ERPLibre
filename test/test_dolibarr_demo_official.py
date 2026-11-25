@@ -401,12 +401,12 @@ class TestChargement(Banc):
         self.assertIn("setPassword($user", corps)
         self.assertIn("api_key", corps)
         self.assertIn("ERPLIBRE_SETUP_DEMO", corps)
-        # CRON_KEY se tire dans PHP, à l'entité 0, et ne sort jamais.
-        self.assertIn(
-            'dolibarr_set_const($db, "CRON_KEY", bin2hex(random_bytes(16)),',
-            " ".join(corps.split()),
-        )
-        self.assertNotIn("CRON_KEY", recu)
+        # Les clés publiques du vidage se tirent dans PHP, à l'entité de
+        # chaque ligne qui les porte, et ne sortent jamais : stdin n'en
+        # porte que les noms.
+        plat = " ".join(corps.split())
+        self.assertIn("bin2hex(random_bytes(16))", plat)
+        self.assertIn("(int) $o->entity", plat)
         self.assertNotIn("echo $", corps.replace('echo "', ""))
         # Un mot de passe refusé désactive aussi l'administrateur.
         echec = corps[corps.index("setPassword($user") :]
@@ -414,7 +414,23 @@ class TestChargement(Banc):
         self.assertIn("$admin->setstatus(0)", echec)
         self.assertEqual(
             json.loads(recu),
-            {"login": "admin", "password": MDP_ADMIN, "demo": "official"},
+            {
+                "login": "admin",
+                "password": MDP_ADMIN,
+                "demo": "official",
+                "keys": list(demo_official.DEMO_PUBLIC_KEYS),
+            },
+        )
+        self.assertEqual(
+            set(demo_official.DEMO_PUBLIC_KEYS),
+            {
+                "CRON_KEY",
+                "MAIN_CRON_KEY",
+                "WEBSERVICES_KEY",
+                "MAIN_AGENDA_XCAL_EXPORTKEY",
+                "CAPTURESERVER_SECURITY_KEY",
+                "EVENTORGANIZATION_SECUREKEY",
+            },
         )
 
     def test_a_refused_account_step_fails(self):

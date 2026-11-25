@@ -21,8 +21,9 @@ install.lock :
 5. la base migrée de la version du vidage à celle de l'épinglage
    (upgrade.migrate_native) ;
 6. les comptes : l'administrateur reprend le mot de passe de l'instance,
-   tout autre compte est désactivé, aucune clé d'API ne reste, CRON_KEY
-   est tirée à neuf, et la marque ERPLIBRE_SETUP_DEMO vaut « official ».
+   tout autre compte est désactivé, aucune clé d'API ne reste, les clés
+   d'accès publiques du vidage (DEMO_PUBLIC_KEYS) sont tirées à neuf, et
+   la marque ERPLIBRE_SETUP_DEMO vaut « official ».
 
 Le site est arrêté de l'étape 2 à la fin : personne n'ouvre une base à
 moitié chargée, ni les scripts d'installation pendant la migration. Il ne
@@ -62,17 +63,31 @@ _DUMP = re.compile(r"^mysqldump_dolibarr_(\d+)\.(\d+)\.(\d+)\.sql$")
 DEMO_ADMIN = "admin"
 # Fichiers du dossier de données qui restent ceux de l'instance.
 KEPT = ("install.lock", "dolibarr.log")
+# Constantes du vidage qui ouvrent un accès à l'instance (cron, SOAP,
+# export d'agenda, serveur de capture, pages publiques d'événements) avec
+# une valeur que quiconque a lu le vidage public connaît. Les clés vers des
+# services tiers (IA, FTP, proxy, marketplace) n'ouvrent pas l'instance et
+# restent telles quelles.
+DEMO_PUBLIC_KEYS = (
+    "CRON_KEY",
+    "MAIN_CRON_KEY",
+    "WEBSERVICES_KEY",
+    "MAIN_AGENDA_XCAL_EXPORTKEY",
+    "CAPTURESERVER_SECURITY_KEY",
+    "EVENTORGANIZATION_SECUREKEY",
+)
 _DROP = (
     "DROP TABLE IF EXISTS llx_accounting_account;"
     " DROP TABLE IF EXISTS llx_accounting_system;"
 )
 
-# stdin : {"login", "password", "demo"}. Chaque compte actif autre que
-# `login` est désactivé par User::setstatus(0), sous l'administrateur comme
-# utilisateur courant (les déclencheurs le lisent). Les clés d'API sont
-# vidées pour tous, et CRON_KEY (entité 0, comme restore.py la pose)
-# reçoit une valeur tirée ici et jamais imprimée : celles du vidage sont
-# publiques. Un login absent laisse tous les comptes désactivés et échoue.
+# stdin : {"login", "password", "demo", "keys"}. Chaque compte actif autre
+# que `login` est désactivé par User::setstatus(0), sous l'administrateur
+# comme utilisateur courant (les déclencheurs le lisent). Les clés d'API
+# sont vidées pour tous. Chaque constante nommée dans « keys » reçoit, à
+# l'entité de chaque ligne de llx_const qui la porte, une valeur tirée ici
+# par random_bytes et jamais imprimée ; une constante absente n'est pas
+# créée. Un login absent laisse tous les comptes désactivés et échoue.
 # Puis User::setPassword pose le mot de passe de l'instance ; s'il échoue,
 # l'administrateur est désactivé lui aussi : aucun compte au mot de passe
 # public ne reste ouvert. Sinon le compte est réactivé s'il ne l'était pas,
@@ -85,6 +100,12 @@ $in = erplibre_input();
 foreach (array("login", "password", "demo") as $k) {
     if (!isset($in[$k]) || !is_string($in[$k]) || $in[$k] === "") {
         erplibre_fail(array("missing ".$k));
+    }
+}
+$keys = isset($in["keys"]) && is_array($in["keys"]) ? $in["keys"] : array();
+foreach ($keys as $n) {
+    if (!is_string($n) || !preg_match('/^[A-Z0-9_]+$/', $n)) {
+        erplibre_fail(array("invalid key name"));
     }
 }
 $admin = new User($db);
@@ -104,9 +125,21 @@ foreach ($ids as $id) {
 if (!$db->query("UPDATE ".MAIN_DB_PREFIX."user SET api_key = NULL")) {
     $err[] = "api keys: ".$db->lasterror();
 }
-if (dolibarr_set_const($db, "CRON_KEY", bin2hex(random_bytes(16)), "chaine",
-    0, "", 0) < 0) {
-    $err[] = "CRON_KEY";
+foreach ($keys as $n) {
+    $r = $db->query("SELECT DISTINCT entity FROM ".MAIN_DB_PREFIX."const"
+        ." WHERE name = '".$db->escape($n)."'");
+    if (!$r) {
+        $err[] = $n.": ".$db->lasterror();
+        continue;
+    }
+    $ents = array();
+    while ($o = $db->fetch_object($r)) $ents[] = (int) $o->entity;
+    foreach ($ents as $e) {
+        if (dolibarr_set_const($db, $n, bin2hex(random_bytes(16)), "chaine",
+            0, "", $e) < 0) {
+            $err[] = $n;
+        }
+    }
 }
 if (!$found) erplibre_fail(array_merge(array("no user ".$in["login"]), $err));
 $p = $admin->setPassword($user, $in["password"]);
@@ -247,6 +280,7 @@ def lock_accounts(entry, system, password):
         "login": entry.get("admin_login", DEMO_ADMIN),
         "password": password,
         "demo": "official",
+        "keys": list(DEMO_PUBLIC_KEYS),
     }
     return setup._write(debug.Target(entry, system), _PHP_ACCOUNTS, payload)
 
