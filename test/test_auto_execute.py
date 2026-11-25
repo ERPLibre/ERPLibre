@@ -17,7 +17,6 @@ Le test qui compte le plus est le dernier : une invite écrite plus tard en
 que rien ne le signale.
 """
 
-import ast
 import io
 import os
 import sys
@@ -26,7 +25,11 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "test"))
 
-from todo_upgrade_source import run_methods, run_source  # noqa: E402
+from todo_upgrade_source import (  # noqa: E402
+    automatic_methods,
+    method_calls,
+    run_source,
+)
 
 from script.todo import todo_i18n  # noqa: E402
 from script.todo.todo_upgrade import TodoUpgrade  # noqa: E402
@@ -255,22 +258,13 @@ class TestNoPromptEscapesIt(unittest.TestCase):
     """
 
     def test_every_prompt_of_the_migration_uses_ask(self):
-        path = os.path.join(REPO, "script", "todo", "todo_upgrade.py")
-        with open(path) as handle:
-            tree = ast.parse(handle.read())
-        etapes = run_methods()
-        target = [
-            node
-            for node in ast.walk(tree)
-            if isinstance(node, ast.FunctionDef) and node.name in etapes
-        ]
-        self.assertEqual(len(target), len(etapes), "fonction introuvable")
+        # Les méthodes que la migration automatique peut atteindre, celles
+        # qui bloquent exprès retirées (`automatic_methods`).
         bare = [
-            node.lineno
-            for fonction in target
-            for node in ast.walk(fonction)
-            if isinstance(node, ast.Call)
-            and getattr(node.func, "id", "") == "input"
+            (nom, node.lineno)
+            for nom in sorted(automatic_methods())
+            for fonction, node in method_calls(nom)
+            if fonction == "input"
         ]
         self.assertEqual(bare, [], "invites hors du mode auto")
 

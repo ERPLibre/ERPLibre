@@ -13,7 +13,10 @@ déroulé lit `run_source()` ou parcourt `run_methods()` : il vaut quelle
 que soit la méthode qui porte l'étape, et à chaque état du découpage.
 
 `reachable_methods` répond à une autre question, plus large : tout ce que
-la migration peut appeler, questions voisines comprises.
+la migration peut appeler, questions voisines comprises. `automatic_methods`
+en retire ce qui bloque exprès (BLOCKING_ON_PURPOSE) : ce qui reste ne doit
+jamais attendre une frappe en mode automatique, et `method_calls` en donne
+les appels à relire.
 """
 
 import ast
@@ -23,6 +26,22 @@ import textwrap
 
 ROOT = "execute_odoo_upgrade"
 STEP_PREFIXES = ("_upgrade_", "_step", "_bump_")
+# Les méthodes atteintes depuis la migration qui attendent une frappe
+# exprès : nom -> ce qui le permet. La table ne fait que baisser.
+BLOCKING_ON_PURPOSE = {
+    "prompt_auto_execute": (
+        "la question qui active le mode automatique, posée avant lui ; elle"
+        " ne l'active jamais d'elle-même"
+    ),
+    "stats_cow": (
+        "atteinte seulement par [3] des statistiques, une réponse tapée :"
+        " quelqu'un est au clavier"
+    ),
+    "rewind_to_chosen_step": (
+        "atteinte seulement par « b » d'une porte, une réponse tapée :"
+        " quelqu'un est au clavier"
+    ),
+}
 
 
 def _todo_upgrade():
@@ -111,3 +130,27 @@ def reachable_methods(root=ROOT, cls=None):
                 seen.add(called)
                 todo.append(called)
     return seen
+
+
+def automatic_methods(cls=None):
+    """Les méthodes que la migration automatique peut atteindre et qui ne
+    doivent jamais attendre une frappe : `reachable_methods()` moins
+    BLOCKING_ON_PURPOSE. Un ensemble de noms."""
+    return reachable_methods(cls=cls) - set(BLOCKING_ON_PURPOSE)
+
+
+def method_calls(name, cls=None):
+    """Les appels du source de la méthode `name`, celui de la fonction
+    d'un autre module que la classe lie sous ce nom compris : une liste de
+    (fonction appelée sous `ast.unparse`, nœud `ast.Call`), chaque nœud à
+    son numéro de ligne dans son fichier."""
+    lines, start = inspect.getsourcelines(
+        getattr(cls or _todo_upgrade(), name)
+    )
+    tree = ast.parse(textwrap.dedent("".join(lines)))
+    ast.increment_lineno(tree, start - 1)
+    return [
+        (ast.unparse(node.func), node)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+    ]

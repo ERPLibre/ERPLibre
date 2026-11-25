@@ -36,7 +36,14 @@ sys.path.insert(0, os.path.join(REPO, "script", "addons"))
 sys.path.insert(0, os.path.join(REPO, "test"))
 
 from closed_input import closed_after  # noqa: E402
-from todo_upgrade_source import run_methods, run_source  # noqa: E402
+from todo_upgrade_source import (  # noqa: E402
+    BLOCKING_ON_PURPOSE,
+    automatic_methods,
+    method_calls,
+    reachable_methods,
+    run_methods,
+    run_source,
+)
 
 from script.todo import auto_ask  # noqa: E402
 from script.todo.todo_upgrade import TodoUpgrade  # noqa: E402
@@ -495,71 +502,103 @@ class TestEveryPromptAnnouncesTheCountdown(EnvCase):
 class TestNoPromptOfTheMigrationCanHang(unittest.TestCase):
     """Un `input()` nu ne sait rien du mode auto : il attend, pour toujours.
 
-    Le garde-fou regarde TOUTES les méthodes du chemin de migration, et
-    non le seul déroulé : une invite posée dans une méthode voisine, comme
-    la prédiction COW ou le choix de désinstallation, y échapperait sinon.
-    Le déroulé, ce sont `execute_odoo_upgrade` et ses méthodes d'étape
-    (`run_methods`) : une question qui change d'étape reste gardée.
+    Le garde-fou regarde TOUTES les méthodes que la migration peut
+    atteindre (`automatic_methods`), et non le seul déroulé : une question
+    posée dans une méthode voisine, comme la prédiction COW ou le choix de
+    désinstallation, y échapperait sinon. Celles qui bloquent exprès sont
+    nommées dans BLOCKING_ON_PURPOSE, avec leur raison.
     """
 
-    METHODES = tuple(run_methods()) + (
-        "copy_to_image_db",
-        # Appelée DEPUIS le déroulé : une pause qu'elle pose sans compte à
-        # rebours bloque la migration automatique.
-        "internal_module_upgrade",
-        # Appelées par `internal_module_upgrade` : le remote d'une branche
-        # à pousser compte à rebours lui aussi.
-        "check_and_clone_source_to_target_migration_code",
-        "get_local_branch_remote_actual_branch_git",
-        "ask_remote",
-        "prompt_cow_prediction",
-        "prompt_uninstall_theme",
-        "prompt_reset_stale_cow_views",
-        "prompt_database_cleanup",
-        "prompt_smoke_public_url",
-        "split_present_missing",
-        "prompt_uninstall_missing",
-        "todo_upgrade_execute",
-        "confirm_rewind",
-        "prompt_fix_view_type",
-        "prompt_purge_dead_attachments",
-        "neutralize_cow_views",
-    )
+    METHODES = tuple(sorted(automatic_methods()))
 
-    def calls(self, nom, appel):
-        """Les lignes des appels de `nom` dont la fonction, sous
-        `ast.unparse`, est `appel`."""
-        chemin = os.path.join(REPO, "script", "todo", "todo_upgrade.py")
-        with open(chemin) as handle:
-            tree = ast.parse(handle.read())
-        cible = [
-            node
-            for node in ast.walk(tree)
-            if isinstance(node, ast.FunctionDef) and node.name == nom
-        ]
-        self.assertEqual(len(cible), 1, f"méthode introuvable : {nom}")
-        return [
-            node.lineno
-            for node in ast.walk(cible[0])
-            if isinstance(node, ast.Call) and ast.unparse(node.func) == appel
-        ]
+    @staticmethod
+    def passes(node, mot):
+        """Vrai quand l'appel `node` passe le mot-clé `mot` avec une autre
+        valeur que None : `timeout=None` ne compte pas à rebours, et un
+        `**` ne nomme rien."""
+        return any(
+            k.arg == mot
+            and not (
+                isinstance(k.value, ast.Constant) and k.value.value is None
+            )
+            for k in node.keywords
+        )
 
-    def culprits(self, appel):
-        return {
-            nom: self.calls(nom, appel)
-            for nom in self.METHODES
-            if self.calls(nom, appel)
-        }
+    def culprits(self, *appels, sans=None):
+        """nom -> lignes des appels de `appels` dans chaque méthode de
+        METHODES ; avec `sans`, seulement ceux qui ne le passent pas
+        (`passes`)."""
+        found = {}
+        for nom in self.METHODES:
+            lignes = [
+                node.lineno
+                for fonction, node in method_calls(nom)
+                if fonction in appels
+                and (sans is None or not self.passes(node, sans))
+            ]
+            if lignes:
+                found[nom] = lignes
+        return found
+
+    def test_it_reaches_the_questions_beside_the_run(self):
+        # La porte, le menu d'erreur, la reprise et les questions voisines
+        # du déroulé en font partie ; le menu d'Upgrade Module, non.
+        for nom in (
+            "_gated",
+            "_prompt_on_error",
+            "resume_choice",
+            "ask_ui",
+            "prompt_uninstall_missing",
+            "prompt_reset_stale_cow_views",
+            "check_and_clone_source_to_target_migration_code",
+            "get_local_branch_remote_actual_branch_git",
+        ):
+            with self.subTest(nom=nom):
+                self.assertIn(nom, self.METHODES)
+        self.assertNotIn("execute_module_upgrade", self.METHODES)
+
+    def test_what_blocks_on_purpose_still_blocks(self):
+        # Une méthode qui ne bloque plus, ou que la migration n'atteint
+        # plus, sort de BLOCKING_ON_PURPOSE.
+        atteint = reachable_methods()
+        for nom in BLOCKING_ON_PURPOSE:
+            with self.subTest(nom=nom):
+                self.assertIn(nom, atteint)
+                bloquants = [
+                    fonction
+                    for fonction, node in method_calls(nom)
+                    if fonction in ("ui.confirm", "ui.choose", "ui.pause")
+                    and not self.passes(node, "timeout")
+                ]
+                self.assertNotEqual(bloquants, [])
 
     def test_none_of_them_asks_outside_the_timer(self):
+        # Une valeur tapée passe par `self.ask`, qui compte à rebours.
         self.assertEqual(
-            self.culprits("input"), {}, "invites hors du mode auto"
+            self.culprits(
+                "input",
+                "getpass",
+                "getpass.getpass",
+                "click.prompt",
+                "click.confirm",
+                "ui.ask",
+                "ui.secret",
+            ),
+            {},
+            "invites hors du mode auto",
         )
 
     def test_their_yes_no_questions_count_down(self):
         # `ui.confirm` tel quel ne compte pas à rebours en mode auto : une
         # question oui/non du chemin de migration passe par `self.confirm`.
         self.assertEqual(self.culprits("ui.confirm"), {})
+
+    def test_their_choices_count_down(self):
+        # Un choix ou une pause du port compte à rebours par `timeout=`, ou
+        # passe par `self.choose` et `self.pause`, la porte qui le pose.
+        self.assertEqual(
+            self.culprits("ui.choose", "ui.pause", sans="timeout"), {}
+        )
 
 
 class TestWhereBlockingIsStillRight(unittest.TestCase):
