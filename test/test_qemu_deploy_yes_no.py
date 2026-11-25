@@ -273,6 +273,22 @@ class TestLesOptionsDuDeploiement(_Base):
         self.assertIsNone(self.todo._qemu_vm_secret)
         self.assertEqual(len(self.asked()), 5)
 
+    def test_nothing_to_create_drops_the_secret(self):
+        """Toutes les VM déjà là : un oui aux collisions ne laisse rien à
+        créer, et le clair saisi au compte part avec le retour, sans que le
+        parallélisme ni « Déployer ? » soient demandés."""
+        vms = [{"name": VM, "distro": "debian", "arch": "amd64"}]
+        # Sans réponse tapée : `input` (le parallélisme) lève s'il est lu.
+        call = lambda: self.todo._qemu_collect_options_cli(vms, "x1")  # noqa: E731
+        self.todo._qemu_list_domains = lambda: [VM]
+        self.todo._qemu_orphan_disks = lambda names: []
+        self.assertIsNone(self.play(call, [""] * 5 + ["o"]))
+        self.assertIsNone(self.todo._qemu_vm_secret)
+        self.assertEqual(
+            self.asked()[-1], (t("Continue despite these collisions?"), "n")
+        )
+        self.assert_read(["o"])
+
 
 class TestLaCleSSH(_Base):
     """`_qemu_collect_guest_cli` sans clé publique : « En générer une

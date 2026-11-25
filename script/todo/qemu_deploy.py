@@ -2813,6 +2813,7 @@ class QemuDeployMixin:
             print(t("Cancelled."))
             return None
         if not pending:
+            self._qemu_set_vm_secret(None)
             print(t("Nothing to create - every VM already exists."))
             return None
 
