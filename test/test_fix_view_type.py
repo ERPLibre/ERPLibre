@@ -21,6 +21,9 @@ from contextlib import redirect_stdout
 sys.path.append(
     os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
 )
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from test_error_retry_loop import error_menu  # noqa: E402
 
 from script.odoo.migration import fix_view_type as fvt  # noqa: E402
 from script.todo import todo_i18n  # noqa: E402
@@ -475,10 +478,12 @@ class TestTheWiring(unittest.TestCase):
             return handle.read()
 
     def test_the_error_menu_offers_the_entry(self):
-        src = self.source()
-        self.assertIn("Fix views whose type contradicts their", src)
-        self.assertIn('if wait_status == "5" and database_name:', src)
-        self.assertIn("def prompt_fix_view_type", src)
+        menu = error_menu(["5", "c"])
+        self.assertEqual(
+            menu.events[0]["options"][4]["label"],
+            "Fix views whose type contradicts their inheritance",
+        )
+        self.assertEqual(menu.acts, [("prompt_fix_view_type", "db")])
 
     def test_it_runs_the_tool_twice_report_then_apply(self):
         src = self.source()
@@ -497,19 +502,15 @@ class TestTheWiring(unittest.TestCase):
         self.assertIn("if status != 1:", src[debut:fin])
 
     def test_every_menu_entry_has_its_branch(self):
-        src = self.source()
-        debut = src.index("def _prompt_on_error")
-        fin = src.index("def prompt_fix_view_type")
-        bloc = src[debut:fin]
-        for rang in ("1", "2", "3", "4", "5"):
-            self.assertTrue(
-                f'f"[{rang}] ' in bloc, f"entrée [{rang}] absente du menu"
-            )
-        for rang in ("2", "3", "4", "5"):
-            self.assertTrue(
-                f'wait_status == "{rang}"' in bloc,
-                f"aiguillage [{rang}] absent",
-            )
+        for reponse, action in (
+            ("2", "check_stale_cow_views"),
+            ("3", "prompt_reset_stale_cow_views"),
+            ("4", "run_on_terminal"),
+            ("5", "prompt_fix_view_type"),
+        ):
+            with self.subTest(reponse=reponse):
+                menu = error_menu([reponse, "c"])
+                self.assertEqual([nom for nom, *_ in menu.acts], [action])
 
 
 class TestTheToolIsCalledWithTheRightContract(unittest.TestCase):
@@ -518,7 +519,7 @@ class TestTheToolIsCalledWithTheRightContract(unittest.TestCase):
     `todo_upgrade_execute` ouvre SON menu d'erreur sur tout statut non
     nul. Sans `wait_at_error=False`, ce menu se superpose au nôtre : la
     question « Les corriger ? » n'est jamais posée, et l'on tourne en
-    rond. C'est arrivé en vrai, sur une migration bloquée.
+    rond.
     """
 
     def setUp(self):

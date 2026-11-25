@@ -14141,13 +14141,13 @@ TRANSLATIONS = {
         "fr": "tentatives : celle-ci demande un développeur.",
         "en": "attempts: this one needs a developer.",
     },
-    "Error detected. Choose, or ctrl+c to": {
-        "fr": "Erreur détectée. Choisissez, ou ctrl+c pour",
-        "en": "Error detected. Choose, or ctrl+c to",
+    "Error detected: what to do?": {
+        "fr": "Erreur détectée : que faire ?",
+        "en": "Error detected: what to do?",
     },
-    "stop": {
-        "fr": "arrêter",
-        "en": "stop",
+    "Continue without repairing": {
+        "fr": "Continuer sans réparer",
+        "en": "Continue without repairing",
     },
     "Too many turns on this prompt: moving on.": {
         "fr": "Trop de tours sur cette invite : on passe.",

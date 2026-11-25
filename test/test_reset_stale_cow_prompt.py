@@ -22,6 +22,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "test"))
 
 from closed_input import closed_after  # noqa: E402
+from test_error_retry_loop import error_menu  # noqa: E402
 
 from script.todo import todo_i18n  # noqa: E402
 from script.todo.todo_upgrade import TodoUpgrade  # noqa: E402
@@ -200,17 +201,12 @@ class TestTheKeysComeFromTheTool(unittest.TestCase):
         self.assertEqual(upgrade.stale_cow_keys("nope"), [])
 
     def test_the_error_prompt_offers_it(self):
-        import inspect
-
-        # Le menu d'erreur vit dans `_prompt_on_error`, extrait de
-        # `todo_upgrade_execute` quand celui-ci a passé le seuil de
-        # complexité. Lire les deux : c'est le CHEMIN d'erreur qu'on
-        # éprouve, pas une méthode en particulier.
-        source = inspect.getsource(
-            TodoUpgrade.todo_upgrade_execute
-        ) + inspect.getsource(TodoUpgrade._prompt_on_error)
-        self.assertIn("prompt_reset_stale_cow_views", source)
-        self.assertIn("Reset one of them onto its module view", source)
+        menu = error_menu(["3", "c"])
+        self.assertEqual(
+            menu.events[0]["options"][2]["label"],
+            "Reset one of them onto its module view (default)",
+        )
+        self.assertEqual(menu.acts, [("prompt_reset_stale_cow_views", "db")])
 
 
 class TestTheToolAcceptsWhatWeSend(unittest.TestCase):

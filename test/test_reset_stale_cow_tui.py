@@ -21,9 +21,11 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "script", "odoo", "migration"))
+sys.path.insert(0, os.path.join(REPO, "test"))
 
 import reset_stale_cow_tui as tui  # noqa: E402
 import reset_stale_cow_views as reset  # noqa: E402
+from test_error_retry_loop import error_menu  # noqa: E402
 
 
 def finding(**override):
@@ -137,38 +139,20 @@ class TestTheToolAndTheMigrationOfferIt(unittest.TestCase):
         self.assertIn("--tui", done.stdout)
 
     def test_the_error_prompt_offers_it_as_option_four(self):
-        import inspect
-
-        from script.todo.todo_upgrade import TodoUpgrade
-
-        # Le menu d'erreur vit dans `_prompt_on_error`, extrait de
-        # `todo_upgrade_execute` quand celui-ci a passé le seuil de
-        # complexité. Lire les deux : c'est le CHEMIN d'erreur qu'on
-        # éprouve, pas une méthode en particulier.
-        source = inspect.getsource(
-            TodoUpgrade.todo_upgrade_execute
-        ) + inspect.getsource(TodoUpgrade._prompt_on_error)
-        self.assertIn("Browse the differences full screen", source)
-        self.assertIn('wait_status == "4"', source)
+        menu = error_menu(["4", "c"])
+        self.assertEqual(
+            menu.events[0]["options"][3]["label"],
+            "Browse the differences full screen",
+        )
+        self.assertEqual(len(menu.acts), 1)
 
     def test_it_gets_a_real_terminal(self):
         # Un plein écran lancé par l'exécuteur qui capture retomberait sur
         # le rapport texte, sans que rien ne distingue les deux.
-        import inspect
-
-        from script.todo.todo_upgrade import TodoUpgrade
-
-        # Le menu d'erreur vit dans `_prompt_on_error`, extrait de
-        # `todo_upgrade_execute` quand celui-ci a passé le seuil de
-        # complexité. Lire les deux : c'est le CHEMIN d'erreur qu'on
-        # éprouve, pas une méthode en particulier.
-        source = inspect.getsource(
-            TodoUpgrade.todo_upgrade_execute
-        ) + inspect.getsource(TodoUpgrade._prompt_on_error)
-        start = source.index('wait_status == "4"')
-        window = source[start : start + 620]
-        self.assertIn("run_on_terminal", window)
-        self.assertIn("--tui", window)
+        menu = error_menu(["4", "c"])
+        ((nom, cmd),) = menu.acts
+        self.assertEqual(nom, "run_on_terminal")
+        self.assertTrue(cmd.endswith("reset_stale_cow_views.py -d db --tui"))
 
 
 if __name__ == "__main__":

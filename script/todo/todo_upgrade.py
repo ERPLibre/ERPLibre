@@ -3473,109 +3473,65 @@ class TodoUpgrade:
         self.print_step(label)
         self.add_comment_progression(label)
 
-    def _prompt_on_error(self, database_name, defaut, repare):
-        """Le menu proposé quand une commande échoue. Rend (choix, réparé).
+    def _prompt_on_error(self, database_name):
+        """Le menu d'une commande qui a échoué sur `database_name` (« »
+        quand elle n'en nomme aucune). Rend (choix, réparé) : choix vaut
+        "1" pour rejouer la commande, "" pour continuer après l'échec ;
+        réparé, vrai quand une réparation a changé quelque chose, autorise
+        le rejeu automatique, que `todo_upgrade_execute` borne.
 
-        Hors de `todo_upgrade_execute` : à cinq entrées, la boucle d'invite
-        y ferait passer le seuil de complexité, et elle se relit mieux seule
-        que noyée dans l'exécution d'une commande.
+        Une question du port (`self.choose`) : rejouer, puis, avec une
+        base, regarder les copies COW qui ont dérivé, en remettre, les
+        parcourir en plein écran, corriger les vues au type faux et, s'il
+        y en a, désinstaller les thèmes que l'erreur nomme ; [c] continue
+        sans réparer. Le défaut est la remise des copies COW avec une base,
+        [c] sans elle, et [c] après une réparation sans effet, qu'il ne
+        repropose pas. Regarder repose la question. MigrationStop sur [0],
+        et sur Ctrl+D hors compte à rebours. Au plus MAX_ERROR_TURNS
+        questions, puis la migration continue : une borne structurelle,
+        qui tient même si la bascule du défaut se casse.
         """
         # Une fois, avant la boucle : la détection lit un journal et
-        # interroge la base, et la boucle peut tourner huit fois.
+        # interroge la base.
         themes = self.theme_blamed_by_the_error(database_name)
-        tours = 0
-        while True:
-            # Une borne STRUCTURELLE, et non pas seulement la logique
-            # ci-dessous qui bascule le défaut. Les deux protections
-            # visent la même panne — une invite qui se repropose sans
-            # fin — mais celle-ci tient même si l'autre est cassée un
-            # jour par mégarde. Une boucle infinie dans une migration
-            # lancée sans surveillance coûte une nuit.
-            tours += 1
-            if tours > self.MAX_ERROR_TURNS:
-                print(f"🛑 {t('Too many turns on this prompt: moving on.')}")
-                wait_status = ""
-                break
-            print(f"[1] {t('to redo the command')}")
-            if database_name:
-                print(
-                    f"[2] {t('Check the COW views that drifted')}"
-                    f" ({database_name})"
-                )
-                print(f"[3] {t('Reset one of them onto its module view')}")
-                print(f"[4] {t('Browse the differences full screen')}")
-                print(
-                    f"[5] {t('Fix views whose type contradicts their')}"
-                    f" {t('inheritance')}"
-                )
-                if themes:
-                    print(
-                        f"[6] {t('Uninstall the theme(s) the error names')}"
-                        f" : {', '.join(themes)}"
-                    )
-            # `self.ask` : sans lui, une migration automatique s'arrête ICI,
-            # sur une invite qui ne demande qu'à continuer, et reste
-            # bloquée sans que rien ne le signale.
-            wait_status = (
-                self.ask(
-                    f"💬 {t('Error detected. Choose, or ctrl+c to')}"
-                    f" {t('stop')}"
-                    f" ({t('Enter')} = {defaut or t('continue')}) : ",
-                    default=defaut,
-                )
-                .strip()
-                .lower()
+        labels = {"redo": t("to redo the command")}
+        if database_name:
+            labels["drift"] = (
+                f"{t('Check the COW views that drifted')} ({database_name})"
             )
-
-            # psycopg2.errors.UndefinedTable: relation "discuss_channel" does not exist
-            # LIGNE 1 : SELECT "discuss_channel"."id" FROM "discuss_channel" WHERE (...
-
-            if wait_status == "2" and database_name:
-                # Le motif d'échec le plus fréquent ici est « Element
-                # <xpath …> cannot be located in parent view » : une copie
-                # COW en retard sur sa vue module. On propose l'outil sur
-                # place, puis on repose le choix pour rejouer.
+            labels["reset"] = t("Reset one of them onto its module view")
+            labels["browse"] = t("Browse the differences full screen")
+            labels["fix_type"] = (
+                f"{t('Fix views whose type contradicts their')}"
+                f" {t('inheritance')}"
+            )
+        if themes:
+            labels["theme"] = (
+                f"{t('Uninstall the theme(s) the error names')}"
+                f" : {', '.join(themes)}"
+            )
+        # La remise par défaut : le motif d'échec le plus fréquent ici est
+        # « Element <xpath …> cannot be located in parent view », une copie
+        # COW en retard sur sa vue module.
+        defaut = "reset" if database_name else "c"
+        for _turn in range(self.MAX_ERROR_TURNS):
+            choice = self.choose(
+                f"💬 {t('Error detected: what to do?')}",
+                list(labels),
+                default=defaut,
+                labels=list(labels.values()),
+                letters={"c": t("Continue without repairing")},
+            )
+            if choice is None:
+                raise MigrationStop()
+            if choice in ("redo", "c"):
+                return ("1" if choice == "redo" else ""), False
+            if choice == "drift":
                 self.check_stale_cow_views(database_name)
-                continue
-            if wait_status == "3" and database_name:
-                repare = self.prompt_reset_stale_cow_views(database_name)
-                if repare:
-                    # Quelque chose a changé : la commande mérite un
-                    # nouvel essai, et c'est le seul cas où le rejeu
-                    # est AUTOMATIQUE.
-                    wait_status = "1"
-                    break
-                # Rien à réinitialiser. Reproposer « 3 » ferait tourner
-                # en rond sur « Aucune copie COW n'a dérivé », sans fin.
-                defaut = ""
-                continue
-            if wait_status == "6" and themes:
-                # Le thème parti, la commande mérite un nouvel essai —
-                # et `repare` autorise le rejeu automatique borné.
-                for theme in themes:
-                    self.run_captured(
-                        f"./script/addons/uninstall_addons_theme.sh"
-                        f" {database_name} {theme}"
-                    )
-                wait_status = "1"
-                repare = True
-                break
-            if wait_status == "5" and database_name:
-                # Rien à voir avec les COW : ici la vue n'est PAS une
-                # copie, c'est son `type` stocké qui ment. Odoo ne le
-                # recalcule jamais — il le pose à la création — donc
-                # aucune mise à jour ne le réparera, et le chargement
-                # échoue avant d'y arriver.
-                repare = self.prompt_fix_view_type(database_name)
-                if repare:
-                    wait_status = "1"
-                    break
-                defaut = ""
-                continue
-            if wait_status == "4" and database_name:
-                # Sur le VRAI terminal : un plein écran refuse de
-                # s'ouvrir sur un stdout capturé, et retomberait sur le
-                # rapport texte sans que rien ne distingue les deux.
+            elif choice == "browse":
+                # Sur le VRAI terminal : un plein écran refuse de s'ouvrir
+                # sur un stdout capturé, et retomberait sur le rapport texte
+                # sans que rien ne distingue les deux.
                 self.run_on_terminal(
                     f"{PYTHON_BIN} ./"
                     + os.path.join(
@@ -3583,10 +3539,37 @@ class TodoUpgrade:
                     )
                     + f" -d {database_name} --tui"
                 )
-                continue
-            break
+            elif self._repair_after_error(choice, database_name, themes):
+                return "1", True
+            else:
+                defaut = "c"
+        print(f"🛑 {t('Too many turns on this prompt: moving on.')}")
+        return "", False
 
-        return wait_status, repare
+    def _repair_after_error(self, choice, database_name, themes):
+        """La réparation `choice` du menu d'erreur sur `database_name` :
+        « reset » remet des copies COW (`prompt_reset_stale_cow_views`),
+        « fix_type » corrige les vues au type faux (`prompt_fix_view_type`),
+        « theme » désinstalle `themes`. Rend True quand elle a changé
+        quelque chose, ce qui autorise le rejeu de la commande. Tout autre
+        choix lève ValueError : une option du menu sans sa branche ici ne
+        se lit jamais comme une réparation, qui relancerait la commande."""
+        if choice == "reset":
+            return self.prompt_reset_stale_cow_views(database_name)
+        if choice == "fix_type":
+            # Ici la vue n'est PAS une copie : c'est son `type` stocké qui
+            # ment. Odoo le pose à la création et ne le recalcule jamais.
+            return self.prompt_fix_view_type(database_name)
+        if choice != "theme":
+            raise ValueError(f"no repair for the choice {choice!r}")
+        # `run_captured` : `uninstall_addons_theme.sh` pose une question,
+        # qu'un pseudo-terminal montre comme sur un vrai.
+        for theme in themes:
+            self.run_captured(
+                f"./script/addons/uninstall_addons_theme.sh"
+                f" {database_name} {theme}"
+            )
+        return bool(themes)
 
     def prompt_fix_view_type(self, database):
         """Corriger les vues dont le `type` contredit leur héritage.
@@ -4803,15 +4786,8 @@ class TodoUpgrade:
             # même figurer dans l'état — c'est précisément celui qu'on
             # cherchera en revenant.
             self.record_event("command", cmd, status if status else 1)
-            database_name = self.database_from_command(cmd)
-            # « 3 » par défaut, car le motif d'échec le plus fréquent ici est
-            # une copie COW en retard : la réparer est presque toujours ce
-            # qu'on allait faire. Sans base nommée, les options 2 à 4
-            # n'existent pas et le défaut redevient « continuer ».
-            defaut = "3" if database_name else ""
-            repare = False
             wait_status, repare = self._prompt_on_error(
-                database_name, defaut, repare
+                self.database_from_command(cmd)
             )
 
             if wait_status == "1":

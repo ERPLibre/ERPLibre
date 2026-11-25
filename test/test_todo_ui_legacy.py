@@ -156,12 +156,7 @@ RAW_CALLS = {
 # fonction), chacun avec ce que le registre ne sait pas en dire. La liste
 # ne fait que rétrécir, et son test en borne les noms : un menu neuf se
 # déclare dans script/todo/menus/, et un menu déclaré en sort.
-NUMBERED_LOOPS = {
-    ("script/todo/todo_upgrade.py", "_prompt_on_error"): (
-        "une réponse par défaut, et [6] garde son numéro quand [2] à [5]"
-        " manquent"
-    ),
-}
+NUMBERED_LOOPS = {}
 # Une entrée fixe d'un menu : « [k] », k un chiffre ou une lettre.
 FIXED_ENTRY = re.compile(r"\[([0-9A-Za-z])\]")
 # Les questions d'une boucle de menu : celles de ASKS, et celles de
@@ -960,11 +955,11 @@ class TestGuards(unittest.TestCase):
             [],
             "remove these from NUMBERED_LOOPS",
         )
-        # Le plafond : des boucles de cet ensemble, qui ne gagne aucun nom ;
-        # une boucle neuve ne prend pas la place d'une boucle déclarée.
-        self.assertLessEqual(
+        # Le plafond : un ensemble vide, qui ne gagne aucun nom ; un menu
+        # neuf se déclare au registre.
+        self.assertEqual(
             set(NUMBERED_LOOPS),
-            {("script/todo/todo_upgrade.py", "_prompt_on_error")},
+            set(),
             "declare the menu in script/todo/menus/, never list it here",
         )
 

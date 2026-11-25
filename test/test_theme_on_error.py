@@ -25,6 +25,9 @@ import unittest
 sys.path.append(
     os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
 )
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from test_error_retry_loop import THEME, error_menu  # noqa: E402
 
 from script.todo import todo_i18n  # noqa: E402
 from script.todo.todo_upgrade import TodoUpgrade  # noqa: E402
@@ -129,60 +132,49 @@ class TestReadingTheTail(unittest.TestCase):
 
 
 class TestTheMenu(unittest.TestCase):
-    RACINE = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-
-    def source(self):
-        with io.open(
-            os.path.join(self.RACINE, "script", "todo", "todo_upgrade.py"),
-            encoding="utf-8",
-        ) as handle:
-            src = handle.read()
-        debut = src.index("def _prompt_on_error")
-        fin = src.index("def prompt_fix_view_type")
-        return src[debut:fin]
+    """L'entrée du menu d'erreur (`_prompt_on_error`), jouée par le port
+    scripté (`error_menu`) : ses actions sont des doubles."""
 
     def test_the_entry_is_conditional(self):
         # Affichée sans condition, elle proposerait de retirer le thème
         # à chaque erreur, quelle qu'elle soit.
-        bloc = self.source()
-        self.assertIn("if themes:", bloc)
-        self.assertIn('f"[6] ', bloc)
+        sans = error_menu(["c"]).events[0]["options"]
+        avec = error_menu(["c"], themes=[THEME]).events[0]["options"]
+        self.assertEqual(len(avec), len(sans) + 1)
+        self.assertEqual(avec[5]["key"], "6")
+        self.assertIn(THEME, avec[5]["label"])
 
     def test_the_branch_requires_a_blamed_theme(self):
-        bloc = self.source()
-        self.assertIn('if wait_status == "6" and themes:', bloc)
+        menu = error_menu(["6", "c"])
+        self.assertEqual(menu.acts, [])
+        self.assertEqual(menu.result, ("", False))
 
     def test_the_detection_runs_once_outside_the_loop(self):
         # La boucle peut tourner huit fois ; la détection lit un journal
         # et interroge la base.
-        bloc = self.source()
-        self.assertEqual(bloc.count("theme_blamed_by_the_error"), 1)
-        self.assertLess(
-            bloc.index("theme_blamed_by_the_error"), bloc.index("while True:")
-        )
+        menu = error_menu(["2", "4", "c"], themes=[THEME])
+        self.assertEqual(menu.detected, 1)
 
     def test_uninstalling_asks_for_a_retry(self):
-        bloc = self.source()
-        debut = bloc.index('if wait_status == "6"')
-        fin = bloc.index('if wait_status == "5"')
-        morceau = bloc[debut:fin]
-        self.assertIn('wait_status = "1"', morceau)
-        self.assertIn("repare = True", morceau)
+        menu = error_menu(["6"], themes=[THEME])
+        self.assertEqual(menu.result, ("1", True))
 
     def test_it_goes_through_the_real_terminal(self):
         # `uninstall_addons_theme.sh` finit par poser une question ; un
         # tube la rendrait invisible et l'on répondrait à l'aveugle.
         # `run_captured` fabrique un pseudo-terminal : l'invite s'affiche
         # comme sur un vrai, et le journal de désinstallation est gardé.
-        bloc = self.source()
-        debut = bloc.index('if wait_status == "6"')
-        fin = bloc.index('if wait_status == "5"')
-        fenetre = bloc[debut:fin]
-        self.assertTrue(
-            "run_captured" in fenetre or "run_on_terminal" in fenetre,
-            fenetre[:120],
+        menu = error_menu(["6"], themes=[THEME, f"{THEME}_web"])
+        self.assertEqual(
+            menu.acts,
+            [
+                (
+                    "run_captured",
+                    f"./script/addons/uninstall_addons_theme.sh db {theme}",
+                )
+                for theme in (THEME, f"{THEME}_web")
+            ],
         )
-        self.assertNotIn("todo_upgrade_execute", fenetre)
 
     def test_the_label_is_translated(self):
         self.assertIn(
