@@ -1032,6 +1032,11 @@ CONFIRM_DEFAULTS = {
     ): [False],
     (
         "script/todo/todo.py",
+        "TODO._telemetry_tui_loop",
+        "Back to telemetry?",
+    ): [False],
+    (
+        "script/todo/todo.py",
         "TODO._todo_web_stop",
         "<dynamique>",
     ): [False],
@@ -1349,9 +1354,6 @@ YES_NO_COMPARES = {
     ("script/todo/todo.py", "_bootstrap"): (
         "l'amorçage, sous le Python du système, avant que `ui` puisse"
         " s'importer"
-    ),
-    ("script/todo/todo.py", "_telemetry_tui_loop"): (
-        "une pause : « r » ou oui revient au suivi, Entrée quitte"
     ),
 }
 
@@ -1971,6 +1973,104 @@ class TestCountdownOnlyInAutoMode(unittest.TestCase):
             self.assertEqual(auto_ask.seconds(), 7)
             os.environ[auto_ask.ENV_DELAY] = "-1"
             self.assertEqual(auto_ask.seconds(), auto_ask.DEFAULT_DELAY)
+
+
+class TestBackToTelemetry(unittest.TestCase):
+    """Après la commande qu'ouvre la TUI de télémétrie,
+    `_telemetry_tui_loop` demande s'il faut y revenir : un oui/non du port,
+    défaut non, avec la lettre « r ». Oui ou « r » rouvre la TUI sur son
+    état ; Entrée, non et Ctrl+D quittent ; une autre réponse redemande.
+    La TUI est un double qui rend une commande, puis rien ; la commande,
+    un double qui note."""
+
+    STATE = {"view": "tree", "cursor": 3}
+
+    def setUp(self):
+        import io
+        from contextlib import redirect_stdout
+        from unittest.mock import MagicMock
+
+        from script.todo import textual_setup, todo_telemetry
+        from script.todo.todo import TODO as Todo
+
+        self.todo = Todo.__new__(Todo)
+        self.todo._forged_telemetry_leaf = MagicMock()
+        self.tui = self.enterContext(
+            patch.object(
+                todo_telemetry,
+                "run_tui",
+                side_effect=[(("_forged_telemetry_leaf", {}), self.STATE)]
+                + [None],
+            )
+        )
+        self.enterContext(
+            patch.object(textual_setup, "ensure", return_value=True)
+        )
+        self.enterContext(redirect_stdout(io.StringIO()))
+
+    def answer(self, *answers):
+        """Le port scripté qui a répondu `answers`, toutes lues, à la
+        boucle ; elle rend None."""
+        from script.todo import ui
+        from script.todo.ui.port import ScriptedPort
+
+        port = ScriptedPort(answers)
+        with ui.bind(port):
+            self.assertIsNone(self.todo._telemetry_tui_loop())
+        self.assertEqual(port.answers, [])
+        self.todo._forged_telemetry_leaf.assert_called_once_with()
+        return port
+
+    def asked(self, port):
+        return [e for e in port.events if e.get("t") == "ask"]
+
+    def assert_one_question(self, port):
+        (event,) = self.asked(port)
+        self.assertEqual(event["kind"], "confirm")
+        self.assertEqual(event["default"], "n")
+        self.assertNotIn("timeout_s", event)
+        self.assertEqual([o["key"] for o in event["options"]], ["r"])
+
+    def test_yes_or_r_reopens_the_tui_on_its_state(self):
+        for answer in ("o", "y", "oui", "r", " R "):
+            with self.subTest(answer=answer):
+                self.tui.reset_mock(side_effect=True)
+                self.tui.side_effect = [
+                    (("_forged_telemetry_leaf", {}), self.STATE),
+                    None,
+                ]
+                self.todo._forged_telemetry_leaf.reset_mock()
+                port = self.answer(answer)
+                self.assert_one_question(port)
+                self.assertEqual(self.tui.call_count, 2)
+                self.assertEqual(
+                    self.tui.call_args.kwargs, {"state": self.STATE}
+                )
+
+    def test_enter_no_or_ctrl_d_quits(self):
+        for answer in ("", "n", EOFError()):
+            with self.subTest(answer=answer):
+                self.tui.reset_mock(side_effect=True)
+                self.tui.side_effect = [
+                    (("_forged_telemetry_leaf", {}), self.STATE)
+                ]
+                self.todo._forged_telemetry_leaf.reset_mock()
+                port = self.answer(answer)
+                self.assert_one_question(port)
+                self.assertEqual(self.tui.call_count, 1)
+
+    def test_another_word_asks_again(self):
+        port = self.answer("revenir", "")
+        self.assertEqual(len(self.asked(port)), 2)
+        self.assertEqual(self.tui.call_count, 1)
+
+    def test_a_closed_input_quits(self):
+        from closed_input import closed_after
+
+        with closed_after(1):
+            port = self.answer()
+        self.assert_one_question(port)
+        self.assertEqual(self.tui.call_count, 1)
 
 
 if __name__ == "__main__":

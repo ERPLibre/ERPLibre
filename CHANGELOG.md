@@ -419,6 +419,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Execute › Code › Update › Upgrade Odoo - Migration Database: « Uninstall them properly before migrating? », asked when a theme is installed, is now no by default, in automatic mode too, where an empty answer and the end of the countdown uninstalled the themes: uninstalling a theme removes its data from the intermediate database, and so from the result
 - Execute › Code › Update › Upgrade Odoo - Migration Database: « Clean the database before testing the pages? » is now no by default, in automatic mode too, where an empty answer and the end of the countdown cleaned it: the cleanup purges models, columns and tables from the database
 - Execute › Code › Update › Upgrade Odoo - Migration Database: « Delete them? », asked at the end of the migration when attachments point at a field that no longer exists, is now no by default, in automatic mode too, where an empty answer and the end of the countdown deleted them: the purge deletes their rows from the database
+- Navigation telemetry › Navigation telemetry (TUI): after a command launched from the TUI, « Back to telemetry? » is a yes/no question, no by default, with r for Back to telemetry: yes or r goes back to the TUI where it was, an empty answer, no or Ctrl+D quits it, and any other answer is named and asked again, where every answer other than r, revenir, o, oui or y quit; revenir is now an invalid answer
 
 ## Fixed
 

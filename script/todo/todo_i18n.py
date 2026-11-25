@@ -8548,9 +8548,13 @@ TRANSLATIONS = {
         "fr": "Aucune commande trouvée.",
         "en": "No command found.",
     },
-    "Back to telemetry (r) or quit (Enter)? ": {
-        "fr": "Revenir à la télémétrie (r) ou quitter (Entrée) ? ",
-        "en": "Back to telemetry (r) or quit (Enter)? ",
+    "Back to telemetry?": {
+        "fr": "Revenir à la télémétrie ?",
+        "en": "Back to telemetry?",
+    },
+    "Back to telemetry": {
+        "fr": "Revenir à la télémétrie",
+        "en": "Back to telemetry",
     },
     "F2 system · F3/F4 views · Enter run": {
         "fr": "F2 système · F3/F4 vues · Entrée exécute",

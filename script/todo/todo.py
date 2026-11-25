@@ -1222,8 +1222,10 @@ class TODO(
 
     def _telemetry_tui_loop(self):
         """Ouvre le TUI de télémétrie (arbre/Kanban). Une commande choisie est
-        exécutée au retour (hors du TUI) ; on propose ensuite de REVENIR (l'état
-        et la position du curseur sont restaurés) ou de quitter."""
+        exécutée au retour (hors du TUI), puis un oui/non du port, défaut
+        non, avec la lettre « r », demande s'il faut REVENIR (l'état et la
+        position du curseur sont restaurés) : oui ou « r » revient ; Entrée,
+        non et Ctrl+D quittent ; une autre réponse redemande."""
         from script.todo import textual_setup
         from script.todo.todo_telemetry import run_tui
 
@@ -1267,9 +1269,13 @@ class TODO(
                         fn(**(kwargs or {}))
                     except Exception as exc:
                         print(f"{t('Command failed: ')}{exc}")
-            # Revenir (curseur restauré) ou quitter ?
-            ans = input(f"\n{t('Back to telemetry (r) or quit (Enter)? ')}")
-            if ans.strip().lower() not in ("r", "revenir", "o", "oui", "y"):
+            print()
+            ans = ui.confirm(
+                t("Back to telemetry?"),
+                default=False,
+                letters={"r": t("Back to telemetry")},
+            )
+            if ans not in (True, "r"):
                 return
 
     def _web_status(self):
