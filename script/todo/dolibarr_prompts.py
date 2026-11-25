@@ -86,13 +86,19 @@ def ask_config(initial, ask=None):
     """Pose la configuration Dolibarr ; rend le dict normalisé, ou None.
 
     None veut dire Retour (« 0 » aux menus du préréglage et de la
-    démonstration). Avec la démonstration officielle déjà choisie dans
-    `initial`, la société, le pays et les modules viennent de la démo : ces
+    démonstration, posée en premier). Avec la démonstration officielle
+    choisie, la société, le pays et les modules viennent de la démo : ces
     questions sautent, avec une ligne qui le dit.
     """
     ask = ask or input
     cfg = sc.normalize(initial)
-    official = cfg["demo"] == "official"
+    ok, demo = _menu(
+        t("Demonstration data:"), list(sc.DEMO_CHOICES), cfg["demo"], ask
+    )
+    if not ok:
+        return None
+    cfg["demo"] = demo
+    official = demo == "official"
     if official:
         print(
             f"  {t('Official demo: company, country and modules come from it.')}"
@@ -164,12 +170,6 @@ def ask_config(initial, ask=None):
     cfg["api"] = _yes(
         ask(f"{t('Enable the REST API?')} ({'Y/n' if api else 'y/N'}): "), api
     )
-    ok, demo = _menu(
-        t("Demonstration data:"), list(sc.DEMO_CHOICES), cfg["demo"], ask
-    )
-    if not ok:
-        return None
-    cfg["demo"] = demo
     return sc.normalize(cfg)
 
 
@@ -188,9 +188,9 @@ def ask_overrides(vm_names, common, ask=None):
         for i, name in enumerate(vm_names, start=1):
             print(f"  {i}: {name}")
         answer = ask(t("VM number: ")).strip()
-        if not (answer.isdigit() and 1 <= int(answer) <= len(vm_names)):
+        while not (answer.isdigit() and 1 <= int(answer) <= len(vm_names)):
             print(f"{t('Error, cannot understand value')} '{answer}'")
-            continue
+            answer = ask(t("VM number: ")).strip()
         name = vm_names[int(answer) - 1]
         cfg = ask_config(overrides.get(name, common), ask=ask)
         if cfg is not None:

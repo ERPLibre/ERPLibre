@@ -36,25 +36,35 @@ class TestAskConfig(unittest.TestCase):
 
     def test_invalid_currency_is_asked_again(self):
         initial = setup_config.normalize(setup_config.FICTIVE)
-        # 7 coordonnées, pays, région, puis la devise refusée puis bonne.
-        answers = [""] * 9 + ["ca", "CAD"] + [""] * 20
+        # démo, 7 coordonnées, pays, région, puis devise refusée puis bonne.
+        answers = [""] * 10 + ["ca", "CAD"] + [""] * 20
         result, out, _ = run(answers, dp.ask_config, initial)
         self.assertEqual("CAD", result["currency"])
         self.assertIn("currency", out)
 
     def test_official_demo_skips_company_questions(self):
         initial = setup_config.normalize(setup_config.FICTIVE)
+        # initiale « none », on choisit « official » (n° 3) : société sautée.
         _r, _o, normal = run([""] * 40, dp.ask_config, initial)
-        official = dict(initial, demo="official")
-        result, out, asked = run([""] * 40, dp.ask_config, official)
+        result, out, asked = run(["3"] + [""] * 40, dp.ask_config, initial)
         self.assertLess(len(asked), len(normal))
         self.assertEqual("official", result["demo"])
         self.assertIn("official", out.lower())
 
+    def test_leaving_official_asks_company_again(self):
+        initial = dict(
+            setup_config.normalize(setup_config.FICTIVE), demo="official"
+        )
+        result, _o, asked = run(
+            ["1", "Neuve inc."] + [""] * 40, dp.ask_config, initial
+        )
+        self.assertEqual("none", result["demo"])
+        self.assertEqual("Neuve inc.", result["company"]["name"])
+        self.assertGreater(len(asked), 10)
+
     def test_back_returns_none(self):
         initial = setup_config.normalize(setup_config.FICTIVE)
-        # 7 coordonnées, pays, région, devise, langue, TVA, puis préréglage.
-        answers = [""] * 12 + ["0"]
+        answers = ["0"]
         result, _o, _a = run(answers, dp.ask_config, initial)
         self.assertIsNone(result)
 
@@ -63,10 +73,16 @@ class TestOverrides(unittest.TestCase):
     def test_override_for_one_vm(self):
         common = setup_config.normalize(setup_config.FICTIVE)
         # oui, VM n°2, le nom puis 15 Entrée, puis non.
-        answers = ["y", "2", "Autre inc."] + [""] * 15 + ["n"]
+        answers = ["y", "2", "", "Autre inc."] + [""] * 15 + ["n"]
         result, _o, _a = run(answers, dp.ask_overrides, ["a", "b"], common)
         self.assertEqual(["b"], list(result))
         self.assertEqual("Autre inc.", result["b"]["company"]["name"])
+
+    def test_invalid_vm_number_is_asked_again(self):
+        common = setup_config.normalize(setup_config.FICTIVE)
+        answers = ["y", "9", "1", "", "Un inc."] + [""] * 15 + ["n"]
+        result, _o, _a = run(answers, dp.ask_overrides, ["a", "b"], common)
+        self.assertEqual("Un inc.", result["a"]["company"]["name"])
 
     def test_no_override_by_default(self):
         common = setup_config.normalize(setup_config.FICTIVE)

@@ -554,7 +554,7 @@ class TestLInvite(unittest.TestCase):
             mock.patch(
                 "builtins.input",
                 side_effect=[""] * 16
-                + ["y", "2", "Autre inc."]
+                + ["y", "2", "", "Autre inc."]
                 + [""] * 15
                 + ["n"],
             ),
