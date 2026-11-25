@@ -74,7 +74,8 @@ est refusé. La démonstration est `none`, `generated` (les générateurs de
 `dev/initdata`, une seule fois, sauf `--demo-again`) ou `official` (le
 vidage de démonstration officiel : sauvegarde, chargement, mise à niveau,
 mot de passe admin réinitialisé, autres comptes désactivés, clés d'accès
-publiques renouvelées ; le site reste arrêté en cas d'échec).
+publiques renouvelées, options de sécurité relâchées du vidage supprimées ;
+le site reste arrêté en cas d'échec).
 Les deux démonstrations exigent une instance de développement native ;
 `official` exige aussi MariaDB. `official` remplace la base : le pays, la
 société et les modules de la configuration ne s'appliquent donc pas
@@ -84,13 +85,16 @@ chargement avec une clé neuve.
 Une valeur absente ou vide laisse l'instance telle quelle ; une valeur égale
 ne fait rien ; une valeur différente écrase. `--dry-run` affiche ancien →
 nouveau sans rien écrire. Changer le pays d'une instance qui a des tiers ou
-des factures exige `--force-country`. Une instance de production exige son
+des factures exige `--force-country`. Un pays, une province ou une devise
+que Dolibarr ne connaît pas est refusé avant toute écriture, `--dry-run`
+compris ; une province se cherche dans le pays demandé. Une instance de production exige son
 nom retapé avec `--confirm`, sauf pour `--show` et `--dry-run`. Sortie : 0
 fait (ou rien à faire), 1 échec, 2 refus avant toute écriture.
 
 Les dernières réponses sont gardées dans
 `$XDG_STATE_HOME/erplibre/todo/dolibarr_setup.json` (`~/.local/state` par
-défaut), mode 0600 : elles portent des données de société.
+défaut), mode 0600 : elles portent des données de société. Un formulaire de
+déploiement y garde sa configuration commune, jamais la surcharge d'une VM.
 `install_native.py --timezone` fixe le `date.timezone` du pool PHP-FPM de
 développement (le fuseau du système par défaut, UTC à défaut).
 

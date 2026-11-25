@@ -35,10 +35,11 @@ la province d'un pays qu'on quitte sans en donner une nouvelle : elle
 désignerait une province d'un autre pays. Un module actif n'est jamais
 désactivé (module.py disable s'en charge). Changer le pays d'une instance
 qui a déjà des tiers ou des factures est refusé, sauf --force-country. Un
-module inconnu, un module dont l'activation en désactiverait un autre
-(conflictwith), une API demandée à un site arrêté ou une démonstration
-impossible sont refusés avant toute écriture. Une production exige son nom
-retapé avec --confirm, sauf pour --show et --dry-run qui n'écrivent rien.
+pays, une province ou une devise inconnus de Dolibarr, un module inconnu,
+un module dont l'activation en désactiverait un autre (conflictwith), une
+API demandée à un site arrêté ou une démonstration impossible sont refusés
+avant toute écriture. Une production exige son nom retapé avec --confirm,
+sauf pour --show et --dry-run qui n'écrivent rien.
 
 Sorties : 0 fait (ou rien à faire), 1 échec, 2 refus avant toute écriture.
 """
@@ -97,7 +98,7 @@ DEMO_COUNTS = {
     "order": 10,
     "invoice": 10,
 }
-# Constantes que read_state relit, à l'entité courante.
+# Constantes que read_state relit (voir _PHP_STATE).
 READ_CONSTS = (
     tuple(COMPANY_CONSTS.values())
     + tuple(c for _k, c in OTHER_CONSTS)
@@ -125,8 +126,10 @@ class Failed(Exception):
 
 # Fonctions PHP communes aux étapes. erplibre_input rend le JSON de stdin
 # et échoue s'il manque ou ne se décode pas en objet : une étape ne tourne
-# jamais sur une entrée vide. erplibre_set écrit à
-# l'entité courante et rend false sur un refus de dolibarr_set_const.
+# jamais sur une entrée vide. erplibre_state_rowid rend le rowid de la
+# province active de code `code` dans le pays d'id `cid`, 0 sinon.
+# erplibre_set écrit à l'entité courante et rend false sur un refus de
+# dolibarr_set_const.
 # erplibre_local_taxes suit les cases « taxe locale » de company.php : une
 # taxe est utilisée si la TVA l'est et que le dictionnaire c_tva du pays de
 # $mysoc en porte une (Societe::useLocalTax) ; taux et mode de calcul, que
@@ -140,6 +143,16 @@ function erplibre_input() {
     $in = json_decode(trim(stream_get_contents(STDIN)), true);
     if (!is_array($in)) erplibre_fail(array("unreadable input on stdin"));
     return $in;
+}
+function erplibre_state_rowid($cid, $code) {
+    global $db;
+    $r = $db->query("SELECT d.rowid FROM ".MAIN_DB_PREFIX."c_departements as d, "
+        .MAIN_DB_PREFIX."c_regions as r WHERE d.fk_region = r.code_region"
+        ." AND r.fk_pays = ".((int) $cid)." AND d.code_departement = '"
+        .$db->escape($code)."' AND d.active = 1 AND r.active = 1");
+    if (!$r) erplibre_fail(array($db->lasterror()));
+    $o = $db->fetch_object($r);
+    return $o ? (int) $o->rowid : 0;
 }
 function erplibre_set($k, $v) {
     global $db, $conf;
@@ -162,13 +175,18 @@ function erplibre_local_taxes($vat) {
 }
 """
 
-# stdin : {"names": [...]}. Les constantes sont lues à l'entité courante,
-# pas dans $conf->global qui mêle l'entité 0. Pays et province sont gardés
-# sous la forme « id:code:libellé » ; une ancienne valeur réduite à l'id
-# passe par le dictionnaire. « modules » sort brut, {constante: valeur} de
-# chaque MAIN_MODULE_* : read_state le trie par active_modules.
-# « currencies » dit, pour chaque code demandé, s'il est actif dans
-# c_currencies : plan refuse ainsi une devise inconnue avant toute écriture.
+# stdin : {"names": [...], "currencies": [...], "country": code ou "",
+# "state": code ou ""}. Les constantes se lisent comme conf.class.php les
+# charge : à l'entité 0 et à l'entité courante, celle-ci lue en dernier et
+# l'emportant. Un module core_enabled ou always_enabled (api, user) est
+# activé à l'entité 0 seulement. Pays et province sont gardés sous la forme
+# « id:code:libellé » ; une ancienne valeur réduite à l'id passe par le
+# dictionnaire. « modules » sort brut, {constante: valeur} de chaque
+# MAIN_MODULE_* : read_state le trie par active_modules. « currencies » dit,
+# pour chaque code demandé, s'il est actif dans c_currencies ; « places »
+# dit si le pays demandé est connu, et si la province demandée l'est dans ce
+# pays (sinon dans celui de $mysoc), comme _PHP_COUNTRY les résout : plan
+# refuse ainsi un code inconnu avant toute écriture.
 _PHP_STATE = (
     'require_once DOL_DOCUMENT_ROOT."/core/lib/company.lib.php";'
     + _PHP_FUNCTIONS
@@ -187,13 +205,13 @@ $ent = (int) $conf->entity;
 $k = array();
 foreach ($in["names"] as $n) {
     $r = $db->query("SELECT value FROM ".MAIN_DB_PREFIX."const WHERE name = '"
-        .$db->escape($n)."' AND entity = ".$ent);
-    $o = $r ? $db->fetch_object($r) : null;
-    if ($o) $k[$n] = (string) $o->value;
+        .$db->escape($n)."' AND entity IN (0, ".$ent.") ORDER BY entity");
+    if (!$r) erplibre_fail(array($n.": ".$db->lasterror()));
+    while ($o = $db->fetch_object($r)) $k[$n] = (string) $o->value;
 }
 $m = array();
 $r = $db->query("SELECT name, value FROM ".MAIN_DB_PREFIX."const"
-    ." WHERE name LIKE 'MAIN_MODULE_%' AND entity = ".$ent);
+    ." WHERE name LIKE 'MAIN_MODULE_%' AND entity IN (0, ".$ent.") ORDER BY entity");
 if (!$r) erplibre_fail(array($db->lasterror()));
 while ($o = $db->fetch_object($r)) $m[$o->name] = (string) $o->value;
 $counts = array();
@@ -213,6 +231,16 @@ foreach ($asked as $code) {
     if (!$r) erplibre_fail(array($db->lasterror()));
     $cur[$code] = (bool) $db->fetch_object($r);
 }
+$places = array();
+$cid = (int) $mysoc->country_id;
+if (isset($in["country"]) && is_string($in["country"]) && $in["country"] !== "") {
+    $c = getCountry($in["country"], "all", $db, null, 0);
+    $places["country"] = is_array($c) && !empty($c["id"]);
+    if ($places["country"]) $cid = (int) $c["id"];
+}
+if (isset($in["state"]) && is_string($in["state"]) && $in["state"] !== "") {
+    $places["state"] = erplibre_state_rowid($cid, $in["state"]) > 0;
+}
 $get = function ($n) use ($k) { return isset($k[$n]) ? $k[$n] : ""; };
 echo "ERPLIBRE_SETUP_STATE ", json_encode(array(
     "consts" => (object) $k,
@@ -222,6 +250,7 @@ echo "ERPLIBRE_SETUP_STATE ", json_encode(array(
     "counts" => $counts,
     "demo" => $get("ERPLIBRE_SETUP_DEMO"),
     "currencies" => (object) $cur,
+    "places" => (object) $places,
 ), JSON_INVALID_UTF8_SUBSTITUTE), "\n";
 """
 )
@@ -263,12 +292,8 @@ if ($changed && $mysoc->country_code == "FR") {
 $s = null;
 if ($in["state"] !== "") {
     $cid = $c ? (int) $c["id"] : (int) $mysoc->country_id;
-    $r = $db->query("SELECT d.rowid FROM ".MAIN_DB_PREFIX."c_departements as d, "
-        .MAIN_DB_PREFIX."c_regions as r WHERE d.fk_region = r.code_region"
-        ." AND r.fk_pays = ".$cid." AND d.code_departement = '"
-        .$db->escape($in["state"])."' AND d.active = 1 AND r.active = 1");
-    $o = $r ? $db->fetch_object($r) : null;
-    $s = $o ? getState((int) $o->rowid, "all", $db, 0, null, 0) : null;
+    $sid = erplibre_state_rowid($cid, $in["state"]);
+    $s = $sid ? getState($sid, "all", $db, 0, null, 0) : null;
     if (!is_array($s)) {
         $err[] = "unknown state ".$in["state"];
         $s = null;
@@ -465,16 +490,24 @@ def active_modules(consts):
     return sorted(names)
 
 
-def read_state(entry, system, currencies=()):
+def read_state(entry, system, currencies=(), country="", province=""):
     """L'état relu de l'instance (voir _PHP_STATE), ou None après avoir dit
     pourquoi. « modules » y est la liste d'active_modules. Si `currencies`
     nomme des codes, « currencies » dit lesquels Dolibarr connaît (un code
-    absent de la réponse compte pour inconnu) ; sinon la clé n'y est pas."""
+    absent de la réponse compte pour inconnu) ; sinon la clé n'y est pas.
+    Si `country` ou `province` (code de province) est donné, « places »
+    dit {"country": bool, "state": bool} de ceux-là ; sinon la clé n'y est
+    pas."""
     target = debug.Target(entry, system)
     rc, out = target.php_admin(
         _PHP_STATE,
         json.dumps(
-            {"names": list(READ_CONSTS), "currencies": list(currencies)}
+            {
+                "names": list(READ_CONSTS),
+                "currencies": list(currencies),
+                "country": country,
+                "state": province,
+            }
         ),
     )
     m = re.search(r"^ERPLIBRE_SETUP_STATE (\{.*\})$", out, re.M)
@@ -485,6 +518,9 @@ def read_state(entry, system, currencies=()):
             known = state.pop("currencies", None)
             if currencies:
                 state["currencies"] = known if isinstance(known, dict) else {}
+            places = state.pop("places", None)
+            if country or province:
+                state["places"] = places if isinstance(places, dict) else {}
             return state
         except (ValueError, AttributeError):
             pass
@@ -500,9 +536,10 @@ def plan(state, cfg, force_country=False, demo_again=False):
     première fois ou change ; sinon elles restent intactes. Une valeur vide
     ne produit rien, une valeur égale non plus. Si `state` porte
     « currencies » (read_state), une devise qu'il ne dit pas connue lève
-    Refused. La TVA compare des booléens : une option absente
-    vaut « non assujetti ». Lève Refused pour un pays déjà posé qui
-    changerait alors que l'instance a des enregistrements, sauf
+    Refused ; s'il porte « places », un nouveau pays ou une province à
+    écrire qu'il dit inconnus aussi. La TVA compare des booléens : une
+    option absente vaut « non assujetti ». Lève Refused pour un pays déjà
+    posé qui changerait alors que l'instance a des enregistrements, sauf
     `force_country`.
 
     Un module du préréglage ou de la liste libre absent de « modules »
@@ -543,6 +580,9 @@ def _base_changes(state, cfg, force_country):
     old_country = state.get("country") or ""
     country = cfg.get("country") or ""
     country_changed = bool(country) and country != old_country
+    places = state.get("places") or {}
+    if country_changed and places.get("country") is False:
+        raise Refused(t("Unknown country: %s") % country)
     if country_changed:
         cfg = setup_config.effective(cfg)
     if country_changed:
@@ -566,6 +606,11 @@ def _base_changes(state, cfg, force_country):
     # une province d'un autre pays. Même pays sans province : intacte.
     old_raw = old_state or consts.get(STATE_CONST, "")
     if new_state and (new_state != old_state or country_changed):
+        if places.get("state") is False:
+            raise Refused(
+                t("Unknown state %s in country %s.")
+                % (new_state, country or old_country or "?")
+            )
         changes.append(Change("state", STATE_CONST, old_state, new_state))
     elif country_changed and not new_state and old_raw:
         changes.append(Change("state", STATE_CONST, old_raw, ""))
@@ -654,9 +699,23 @@ def _initdata(entry):
 
 
 # Ce que les scripts de dev/initdata impriment quand ils échouent tout en
-# sortant à 0 : l'utilisateur « admin » absent (exit nu), une erreur de
-# création, un enregistrement refusé.
-_DEMO_FAILURE = re.compile(r'A user with login "admin"|^Error:| KO\b', re.M)
+# sortant à 0, dans l'ordre : l'utilisateur « admin » absent (exit nu) ;
+# « Error: » d'un tiers refusé ou d'un PHP CGI ; « Error <n> - » d'un
+# produit refusé, collé au début de sa ligne ; « KO » d'une proposition ou
+# d'une commande ; « err » d'une lecture refusée, imprimé sans retour à la
+# ligne ; dol_print_error en ligne de commande (une ligne « > …: » puis le
+# nom du script, quelle que soit la langue), et sa variante quand
+# dolibarr_main_prod la masque. Une ligne qui réussit n'en porte aucun.
+_DEMO_FAILURE = re.compile(
+    r'A user with login "admin"'
+    r"|^Error:"
+    r"|Error -?\d+ - "
+    r"| KO\b"
+    r"|^(?:err)+(?![a-z])"
+    r"|> [^\n]*:\n\S*generate-[\w-]+\.php$"
+    r"|failed after a technical error",
+    re.M,
+)
 # Genre de script -> table dont read_state compte les lignes.
 _DEMO_TABLES = {"thirdparty": "societe", "invoice": "facture"}
 
@@ -972,7 +1031,13 @@ def configure(name, entry, root, system, cfg, args):
     """Relit l'instance, planifie, vérifie, puis applique `cfg` (validée) ;
     le code de sortie de main."""
     asked = {cfg["currency"], setup_config.effective(cfg)["currency"]}
-    state = read_state(entry, system, sorted(c for c in asked if c))
+    state = read_state(
+        entry,
+        system,
+        sorted(c for c in asked if c),
+        cfg.get("country") or "",
+        cfg.get("state") or "",
+    )
     if state is None:
         return 1
     state["api_key"] = bool(api._read_key(api._key_path(root, name)))

@@ -18,7 +18,10 @@ garde :
 - un nouveau pays sans province efface l'ancienne province ;
 - les modules actifs suivent le tri de conf.class.php ;
 - devise et langue ne se déduisent du pays que si le pays change ;
-- une devise inconnue de Dolibarr est refusée avant toute écriture ;
+- une devise, un pays ou une province inconnus de Dolibarr sont refusés
+  avant toute écriture, --dry-run compris ;
+- un module actif à l'entité 0 (api, comme Dolibarr l'y pose) compte pour
+  actif : la relance n'a rien à faire, même site arrêté ;
 - chaque appel PHP refuse une entrée stdin illisible ;
 - un module inconnu, une API sur un site arrêté ou une démo sans checkout
   de développement sont refusés avant toute écriture ;
@@ -89,6 +92,28 @@ class Systeme:
         # Script de démonstration -> (code, sortie) ; sinon il crée ses
         # enregistrements et répond 0.
         self.generation = {}
+        # Les lignes de llx_const à l'entité 0, {constante: valeur} : là
+        # que Dolibarr pose un module core_enabled ou always_enabled. Les
+        # constantes d'etat sont à l'entité de l'instance. La relecture ne
+        # voit l'entité 0 que si sa requête la demande, et une ligne de
+        # l'entité de l'instance l'emporte, comme dans conf.class.php.
+        self.entite0 = {}
+        # Pays connus de Dolibarr -> codes de leurs provinces.
+        self.lieux = {"CA": {"QC", "ON"}, "FR": {"75"}, "US": {"NY"}}
+
+    def lieux_connus(self, demande):
+        """« places » de la relecture : la province se cherche dans le pays
+        demandé s'il est connu, sinon dans celui de l'instance."""
+        lieux = {}
+        pays = demande.get("country") or ""
+        dans = self.etat["country"]
+        if pays:
+            lieux["country"] = pays in self.lieux
+            if lieux["country"]:
+                dans = pays
+        if demande.get("state"):
+            lieux["state"] = demande["state"] in self.lieux.get(dans, ())
+        return lieux
 
     def run(self, argv, env=None, stdin_path=None):
         recu = Path(stdin_path).read_text() if stdin_path else None
@@ -121,10 +146,24 @@ class Systeme:
                     self.etat["counts"][table] += int(argv[-1].split()[-1])
             return 0, "fait\n"
         if "ERPLIBRE_SETUP_STATE" in " ".join(argv):
-            demande = json.loads(recu or "{}").get("currencies", [])
+            demande = json.loads(recu or "{}")
+            devises = demande.get("currencies", [])
             etat = dict(
-                self.etat, currencies={d: d in self.devises for d in demande}
+                self.etat,
+                currencies={d: d in self.devises for d in devises},
+                places=self.lieux_connus(demande),
             )
+            if "entity IN (0, " in texte:
+                noms = demande.get("names", [])
+                modules = {
+                    k: v
+                    for k, v in self.entite0.items()
+                    if k.startswith(setup.MODULE_PREFIX)
+                }
+                modules.update(self.etat["modules"])
+                consts = {k: v for k, v in self.entite0.items() if k in noms}
+                consts.update(self.etat["consts"])
+                etat.update(modules=modules, consts=consts)
             return 0, "bruit\nERPLIBRE_SETUP_STATE %s\n" % json.dumps(etat)
         return 0, "ERPLIBRE_SETUP_OK\n"
 
@@ -299,6 +338,23 @@ class TestLePlan(unittest.TestCase):
         etat["country"], etat["state"] = "CA", "QC"
         plan = setup.plan(etat, self.cfg({"country": "CA"}))
         self.assertEqual([c for c in plan if c.kind == "state"], [])
+
+    def test_an_unknown_country_is_refused(self):
+        etat = etat_vierge()
+        etat["places"] = {"country": False}
+        with self.assertRaises(setup.Refused) as e:
+            setup.plan(etat, self.cfg({"country": "ZZ"}))
+        self.assertIn("ZZ", str(e.exception))
+
+    def test_a_state_of_another_country_is_refused(self):
+        # Le pays change, la province de l'ancien est restée dans la saisie.
+        etat = etat_vierge()
+        etat["country"], etat["state"] = "CA", "QC"
+        etat["places"] = {"country": True, "state": False}
+        with self.assertRaises(setup.Refused) as e:
+            setup.plan(etat, self.cfg({"country": "FR", "state": "QC"}))
+        self.assertIn("QC", str(e.exception))
+        self.assertIn("FR", str(e.exception))
 
     def test_a_first_country_is_not_a_change_of_country(self):
         etat = etat_vierge()
@@ -483,6 +539,46 @@ class TestLaSociete(Banc):
         demande = json.loads(self.sys.appels[0][1])["currencies"]
         self.assertIn("ZZZ", demande)
 
+    def test_unknown_country_is_refused_before_any_write(self):
+        for essai in ((), ("--dry-run",)):
+            with self.subTest(essai=essai):
+                code, sortie = self.lancer(
+                    "--instance",
+                    "erp",
+                    "--config",
+                    self.config({"country": "ZZ"}),
+                    *essai,
+                )
+                self.assertEqual(code, 2, sortie)
+                self.assertIn("ZZ", sortie)
+                self.assertNotIn(setup.t("Changes:"), sortie)
+                self.assertEqual(self.sys.ecritures(), [])
+        demande = json.loads(self.sys.appels[0][1])
+        self.assertEqual((demande["country"], demande["state"]), ("ZZ", ""))
+
+    def test_a_state_left_from_the_old_country_is_refused(self):
+        self.sys.etat["country"], self.sys.etat["state"] = "CA", "QC"
+        for essai in ((), ("--dry-run",)):
+            with self.subTest(essai=essai):
+                code, sortie = self.lancer(
+                    "--instance",
+                    "erp",
+                    "--config",
+                    self.config({"country": "FR", "state": "QC"}),
+                    *essai,
+                )
+                self.assertEqual(code, 2, sortie)
+                self.assertIn("QC", sortie)
+                self.assertEqual(self.sys.ecritures(), [])
+        # Une province du pays demandé passe.
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            self.config({"country": "FR", "state": "75"}),
+        )
+        self.assertEqual(code, 0, sortie)
+
     def test_a_refused_state_read_plans_nothing(self):
         self.sys.run = lambda argv, env=None, stdin_path=None: (
             1,
@@ -524,6 +620,17 @@ class TestShow(Banc):
         code, sortie = self.lancer("--instance", "erp", "--show")
         self.assertEqual(code, 1)
         self.assertIn("PHP Fatal error", sortie)
+
+
+class TestEntite(unittest.TestCase):
+    def test_constants_are_read_at_entity_0_and_the_instance_one(self):
+        # Dolibarr pose MAIN_MODULE_API (core_enabled) à l'entité 0 ; la
+        # ligne de l'entité de l'instance, lue après, l'emporte.
+        plat = " ".join(setup._PHP_STATE.split())
+        lecture = 'entity IN (0, ".$ent.") ORDER BY entity'
+        self.assertEqual(plat.count(lecture), 2)
+        self.assertIn("MAIN_MODULE_%", plat)
+        self.assertNotIn('AND entity = ".$ent', plat)
 
 
 class TestEntree(unittest.TestCase):
@@ -681,7 +788,11 @@ class TestModulesApiDemo(Banc):
         self.assertEqual(moments, [1])
 
     def test_api_already_on_with_its_key_is_left(self):
-        self.sys.etat["modules"] = {"MAIN_MODULE_API": "1"}
+        # modApi est core_enabled : Dolibarr pose MAIN_MODULE_API à
+        # l'entité 0. La relance n'a rien à faire, et le site arrêté ne la
+        # refuse pas : elle n'a pas besoin de lui.
+        self.sys.entite0 = {"MAIN_MODULE_API": "1"}
+        self.sys.reponse_http = (0, "")
         cle = self.racine / "private" / "dolibarr" / "api" / "erp.key"
         cle.parent.mkdir(parents=True)
         cle.write_text("k" * 32 + "\n")
@@ -692,6 +803,10 @@ class TestModulesApiDemo(Banc):
         self.assertEqual(code, 0, sortie)
         self.assertIn(setup.t("Nothing to change."), sortie)
         enable.assert_not_called()
+        self.assertEqual(self.sys.ecritures(), [])
+        code, sortie = self.lancer("--instance", "erp", "--show")
+        self.assertIn("api", json.loads(sortie)["modules"])
+        self.sys.reponse_http = (200, "")
         cle.unlink()
         with mock.patch.object(setup.api, "enable", return_value=0) as enable:
             code, sortie = self.lancer(
@@ -824,6 +939,60 @@ class TestModulesApiDemo(Banc):
                 self.assertEqual(code, 1, sortie)
                 self.assertIn("generate-proposal.php", sortie)
                 self.assertEqual(self.marques(), [])
+
+    def test_each_demo_script_failure_line_is_caught(self):
+        # Les lignes d'échec de dev/initdata/generate-*.php en 24.0, telles
+        # que chaque script les imprime ; une erreur suit souvent, sans
+        # retour à la ligne, le début de ligne de l'enregistrement.
+        echecs = {
+            "admin absent": 'A user with login "admin" and all permissions'
+            " must be created to use this script.\n",
+            "php-cgi": "Error: You are using PHP for CGI. To execute"
+            " generate-product.php from command line, you must use PHP for"
+            " CLI mode.\n",
+            "thirdparty": "Company 3\n> client=1, fournisseur=0, remise=\n"
+            "Error: ErrorCustomerCodeAlreadyUsed\n",
+            "product": "Generates 20 products\nProduct 0 OK with ref"
+            " P17000000000\nProduct 1Error -1 - ErrorProductAlreadyExists\n",
+            "lecture refusée": "***** generate-product.php (24.0.0) pid=7"
+            " *****\nerrerrGenerates 20 products\n",
+            "proposal": "Proposal 1 for socid 3 KO\n",
+            "order": "Process order 0\n KO\n",
+            "invoice": "Invoice 1 for socid 4> Error detected:\n"
+            "generate-invoice.php\n> Message:\nErrorBadValue\n",
+            "invoice, production": "Invoice 1 for socid 4This website or"
+            " feature is currently temporarily not available or failed after"
+            " a technical error.<br><br>",
+        }
+        for cas, sortie_script in echecs.items():
+            with self.subTest(cas=cas):
+                self.assertTrue(setup._DEMO_FAILURE.search(sortie_script))
+        reussites = (
+            "***** generate-thirdparty.php (24.0.0) pid=7 *****\n"
+            "Generates 20 companies\nCompany 0\n"
+            "> client=2, fournisseur=1, remise=5\n> Generates 3 contact(s)\n"
+            "Company 0 created nom=Company num 17000000000\n",
+            "Product 0 OK with ref S17000000000\n",
+            "Build 10 orders\nProcess order 0\n OK with ref CO2411-0001\n",
+            "Proposal 1 for socid 3 OK with ref PR2411-0001\n",
+            "Invoice 1 for socid 4 OK with ref FA2411-0001\n",
+        )
+        for sortie_script in reussites:
+            with self.subTest(sortie_script=sortie_script):
+                self.assertIsNone(setup._DEMO_FAILURE.search(sortie_script))
+
+    def test_a_failed_product_with_rc_0_stops_the_demo(self):
+        self.demo_possible()
+        self.sys.generation = {
+            "product": (0, "Product 0Error -1 - ErrorProductAlreadyExists\n")
+        }
+        code, sortie = self.lancer(
+            "--instance", "erp", "--config", self.config({"demo": "generated"})
+        )
+        self.assertEqual(code, 1, sortie)
+        self.assertIn("generate-product.php", sortie)
+        self.assertEqual(len(self.sys.generations()), 2)
+        self.assertEqual(self.marques(), [])
 
     def test_a_demo_that_adds_no_records_is_not_marked(self):
         self.demo_possible()
@@ -1002,6 +1171,24 @@ class TestModulesApiDemo(Banc):
 
 
 class TestModulesActifs(Banc):
+    def test_a_const_kept_at_entity_0_counts_as_set(self):
+        self.sys.entite0 = {"MAIN_MONNAIE": "CAD", "FACTURE_TVAOPTION": "1"}
+        code, sortie = self.lancer(
+            "--instance", "erp", "--config", self.config({"currency": "CAD"})
+        )
+        self.assertEqual(code, 0, sortie)
+        self.assertIn(setup.t("Nothing to change."), sortie)
+        # Une ligne de l'entité de l'instance l'emporte sur l'entité 0.
+        self.sys.etat["consts"]["MAIN_MONNAIE"] = "EUR"
+        code, sortie = self.lancer(
+            "--instance",
+            "erp",
+            "--config",
+            self.config({"currency": "CAD"}),
+            "--dry-run",
+        )
+        self.assertIn('MAIN_MONNAIE: "EUR" → "CAD"', sortie)
+
     def test_underscore_names_count_and_parts_do_not(self):
         brut = {
             "MAIN_MODULE_SOCIETE": "1",

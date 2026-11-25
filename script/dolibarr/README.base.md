@@ -85,7 +85,9 @@ if asked, is applied after the load with a new key.
 A value that is absent or empty leaves the instance as it is; an equal one
 does nothing; a different one overwrites. `--dry-run` prints old → new and
 writes nothing. Changing the country of an instance that has third parties
-or invoices needs `--force-country`. A production instance needs its name
+or invoices needs `--force-country`. A country, province or currency that
+Dolibarr does not know is refused before any write, `--dry-run` included; a
+province is looked up in the requested country. A production instance needs its name
 again with `--confirm`, except for `--show` and `--dry-run`. Exit status: 0
 done (or nothing to do), 1 failure, 2 refused before any write.
 
@@ -187,7 +189,9 @@ chargement avec une clé neuve.
 Une valeur absente ou vide laisse l'instance telle quelle ; une valeur égale
 ne fait rien ; une valeur différente écrase. `--dry-run` affiche ancien →
 nouveau sans rien écrire. Changer le pays d'une instance qui a des tiers ou
-des factures exige `--force-country`. Une instance de production exige son
+des factures exige `--force-country`. Un pays, une province ou une devise
+que Dolibarr ne connaît pas est refusé avant toute écriture, `--dry-run`
+compris ; une province se cherche dans le pays demandé. Une instance de production exige son
 nom retapé avec `--confirm`, sauf pour `--show` et `--dry-run`. Sortie : 0
 fait (ou rien à faire), 1 échec, 2 refus avant toute écriture.
 

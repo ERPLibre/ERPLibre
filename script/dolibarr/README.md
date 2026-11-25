@@ -70,8 +70,9 @@ modules, REST API (through `api.py`), demo. The modules come from a preset
 module whose activation would disable another is refused. The demo is
 `none`, `generated` (the `dev/initdata` generators, once, unless
 `--demo-again`) or `official` (the official demo dump: backup, load, upgrade,
-admin password reset, other accounts disabled, public access keys rotated;
-the site stays stopped if that fails).
+admin password reset, other accounts disabled, public access keys rotated,
+relaxed security options of the dump removed; the site stays stopped if that
+fails).
 Both demos need a native development instance; `official` also needs
 MariaDB. `official` replaces the database, so the country, company and
 modules of the configuration are not applied (`setup.py` says so); the API,
@@ -80,12 +81,15 @@ if asked, is applied after the load with a new key.
 A value that is absent or empty leaves the instance as it is; an equal one
 does nothing; a different one overwrites. `--dry-run` prints old → new and
 writes nothing. Changing the country of an instance that has third parties
-or invoices needs `--force-country`. A production instance needs its name
+or invoices needs `--force-country`. A country, province or currency that
+Dolibarr does not know is refused before any write, `--dry-run` included; a
+province is looked up in the requested country. A production instance needs its name
 again with `--confirm`, except for `--show` and `--dry-run`. Exit status: 0
 done (or nothing to do), 1 failure, 2 refused before any write.
 
 The last answers are kept in `$XDG_STATE_HOME/erplibre/todo/dolibarr_setup.json`
-(`~/.local/state` by default), mode 0600: they hold company data.
+(`~/.local/state` by default), mode 0600: they hold company data. A deployment
+form keeps its common configuration there, never a per-VM override.
 `install_native.py --timezone` sets the `date.timezone` of a development
 PHP-FPM pool (the OS zone by default, UTC when it has none).
 

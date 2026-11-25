@@ -27509,6 +27509,14 @@ TRANSLATIONS = {
         "fr": "Devise inconnue : %s",
         "en": "Unknown currency: %s",
     },
+    "Unknown country: %s": {
+        "fr": "Pays inconnu : %s",
+        "en": "Unknown country: %s",
+    },
+    "Unknown state %s in country %s.": {
+        "fr": "Province %s inconnue dans le pays %s.",
+        "en": "Unknown state %s in country %s.",
+    },
     "%s does not answer: start it first (run.py start).": {
         "fr": "%s ne répond pas : démarrez-la d'abord (run.py start).",
         "en": "%s does not answer: start it first (run.py start).",
