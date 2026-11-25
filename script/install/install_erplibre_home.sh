@@ -1696,7 +1696,36 @@ step_service() {
         fi
         return 0
     fi
+    warn_config_home_mismatch
     install_service
+}
+
+# Prévient sur stderr, sans rien arrêter, quand systemd --user ne cherche
+# pas ses unités sous le répertoire de configuration de ce shell
+# (deck_config_home), où l'unité s'écrit : XDG_CONFIG_HOME posé dans le
+# seul fichier rc du shell en est la cause ordinaire. Le répertoire du
+# gestionnaire est son XDG_CONFIG_HOME non vide, sinon son HOME suivi de
+# .config ; un gestionnaire qui ne répond pas, ou sans l'un ni l'autre, ne
+# dit rien. Les deux chemins se comparent sans « / » final.
+warn_config_home_mismatch() {
+    local sortie line manager="" home="" shell
+    sortie="$(user_systemctl show-environment 2>/dev/null)" || return 0
+    while IFS= read -r line; do
+        case "${line}" in
+            XDG_CONFIG_HOME=*) manager="${line#*=}" ;;
+            HOME=*) home="${line#*=}" ;;
+        esac
+    done <<<"${sortie}"
+    if [ -z "${manager}" ]; then
+        [ -n "${home}" ] || return 0
+        manager="${home%/}/.config"
+    fi
+    shell="$(deck_config_home)"
+    [ "${manager%/}" != "${shell%/}" ] || return 0
+    log "WARNING: XDG_CONFIG_HOME is ${shell} in this shell but ${manager}" \
+        "for systemd --user: the deck unit goes where systemd does not" \
+        "look. Set XDG_CONFIG_HOME in ~/.config/environment.d/*.conf," \
+        "then log out and back in." >&2
 }
 
 # L'extension, par repo_project ; sous --dry-run, ses lignes.

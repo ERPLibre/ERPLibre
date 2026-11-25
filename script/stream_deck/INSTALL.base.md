@@ -504,7 +504,10 @@ under `$XDG_CONFIG_HOME`; the user manager and the service read their own
 environment. Set `XDG_CONFIG_HOME` in `~/.config/environment.d/*.conf`,
 which both the session and the user manager read, not only in the shell's
 rc file: otherwise the unit is written where systemd does not look, and the
-service reads its default settings instead of the saved ones.
+service reads its default settings instead of the saved ones. The
+installer and TODO › ERPLibre Home › Diagnosis compare this shell's
+directory with the one `systemctl --user show-environment` gives, and
+warn on a mismatch.
 
 <!-- [fr] -->
 L'installateur, TODO et l'extension trouvent l'unité et les réglages sous
@@ -513,7 +516,9 @@ leur propre environnement. Poser `XDG_CONFIG_HOME` dans
 `~/.config/environment.d/*.conf`, que lisent la session et le gestionnaire
 de l'utilisateur, et pas seulement dans le fichier rc du shell : sinon
 l'unité s'écrit là où systemd ne regarde pas, et le service lit ses
-réglages par défaut au lieu de ceux enregistrés.
+réglages par défaut au lieu de ceux enregistrés. L'installateur et TODO ›
+ERPLibre Home › Diagnostic comparent le répertoire de ce shell à celui que
+donne `systemctl --user show-environment`, et préviennent d'un écart.
 
 <!-- [end] -->
 <!-- [en] -->

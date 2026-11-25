@@ -309,6 +309,15 @@ def _repairs(which=None):
             "command": "",
             "sudo": False,
         },
+        "config_home_environment": {
+            "kind": "manual",
+            "label": t("Give systemd --user the same XDG_CONFIG_HOME"),
+            "command": t(
+                "set XDG_CONFIG_HOME in ~/.config/environment.d/*.conf,"
+                " then log out and back in"
+            ),
+            "sudo": False,
+        },
         "restart_after_game_set": {
             "kind": "manual",
             "label": t("Rewrite RESTART_AFTER_GAME with the installer"),
@@ -536,6 +545,13 @@ def problems():
             BROKEN,
             t("The deck service is not installed"),
             ["streamdeck_install"],
+        ),
+        _p(
+            "config_home_mismatch",
+            "service",
+            DEGRADED,
+            t("The shell and systemd --user disagree on XDG_CONFIG_HOME"),
+            ["config_home_environment"],
         ),
         _p(
             "deck_program_unknown",

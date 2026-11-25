@@ -3931,6 +3931,68 @@ class TestServiceInstalle(unittest.TestCase):
             )
 
 
+class TestLeConfigHomeDuGestionnaire(unittest.TestCase):
+    """L'unité s'écrit sous le XDG_CONFIG_HOME du shell, et systemd --user
+    la cherche sous le sien : un écart rend l'unité invisible. L'installation
+    du service le compare à systemctl --user show-environment et prévient,
+    sans s'arrêter."""
+
+    def jouer(self, environnement, shell=None, code=0):
+        """Lance step_service, install_service remplacé par un témoin, avec
+        un systemctl qui rend `environnement` et `code` à show-environment.
+        `shell` est le XDG_CONFIG_HOME du shell, absent quand None."""
+        env = {"T_ENV": environnement, "T_CODE": str(code)}
+        if shell is not None:
+            env["XDG_CONFIG_HOME"] = shell
+        return sourcer(
+            'on_session_bus() { "$@"; }\n'
+            "systemctl() {\n"
+            '    [ "$2" = show-environment ] || return 1\n'
+            '    printf "%s" "$T_ENV"\n'
+            '    return "$T_CODE"\n'
+            "}\n"
+            "install_service() { echo installe; }\n"
+            "DRY_RUN=0\nstep_service\n",
+            env,
+        )
+
+    def test_a_mismatch_warns_and_installs_anyway(self):
+        fait = self.jouer(
+            "HOME=/maison\nXDG_CONFIG_HOME=/ailleurs\n", shell="/ici"
+        )
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        self.assertIn("installe", fait.stdout)
+        self.assertIn(
+            "XDG_CONFIG_HOME is /ici in this shell but /ailleurs for"
+            " systemd --user",
+            fait.stderr,
+        )
+        self.assertIn("~/.config/environment.d/", fait.stderr)
+
+    def test_the_manager_home_counts_when_it_has_no_xdg_config_home(self):
+        fait = self.jouer("HOME=/maison\n", shell="/ici")
+        self.assertIn("but /maison/.config for systemd --user", fait.stderr)
+
+    def test_agreement_or_no_answer_says_nothing(self):
+        for environnement, shell, code in (
+            ("HOME=/maison\nXDG_CONFIG_HOME=/ici\n", "/ici", 0),
+            ("HOME=/maison\nXDG_CONFIG_HOME=/ici/\n", "/ici", 0),
+            ("HOME=/maison\nXDG_CONFIG_HOME=/ailleurs\n", "/ici", 1),
+            ("LANG=C\n", "/ici", 0),
+        ):
+            with self.subTest(environnement=environnement, code=code):
+                fait = self.jouer(environnement, shell=shell, code=code)
+                self.assertEqual(fait.returncode, 0, fait.stderr)
+                self.assertIn("installe", fait.stdout)
+                self.assertNotIn("XDG_CONFIG_HOME", fait.stderr)
+
+    def test_the_shell_home_is_compared_too(self):
+        """Sans XDG_CONFIG_HOME dans le shell, c'est son ~/.config qui se
+        compare : le HOME de sourcer est un répertoire temporaire."""
+        fait = self.jouer("HOME=/maison\n")
+        self.assertIn("in this shell but /maison/.config", fait.stderr)
+
+
 class TestServiceSurLeBus(unittest.TestCase):
     """Le vrai on_session_bus reste en place : chaque systemctl --user du
     service passe par le bus de session qu'il choisit, jamais en direct.

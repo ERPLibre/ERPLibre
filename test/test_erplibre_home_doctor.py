@@ -202,6 +202,7 @@ class LeCatalogue(Base):
             },
             {"unit_active": "inactive", "lock": None},
             {"unit_enabled": "", "unit_active": ""},
+            {"manager_config_home": "/ailleurs", "config_home": "/maison/.config"},
         ]
         vus = set()
         for changes in cas:

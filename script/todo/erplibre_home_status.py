@@ -31,6 +31,12 @@ Les faits :
 - lock_age : secondes depuis que le détenteur tient le verrou, None quand
   il est libre ou que le fichier ne se lit pas : le détenteur écrit son
   texte en le prenant, l'âge est celui de cette écriture ;
+- config_home : le répertoire de configuration de ce processus,
+  $XDG_CONFIG_HOME ou ~/.config, celui où l'installateur lancé d'ici
+  écrit l'unité ;
+- manager_config_home : celui du gestionnaire systemd --user, lu par
+  show-environment (parse_manager_config_home), où il cherche les unités ;
+  None quand l'unité n'est pas installée ou que systemctl ne répond pas ;
 - decks : les périphériques USB du vendeur 0fd9, triés par chemin sysfs,
   chacun {"product": nom annoncé, "" s'il manque ; "id_product" ;
   "model": nom du modèle d'après streamdeck_models, "" s'il est inconnu ;
@@ -153,6 +159,25 @@ def cmd_virsh(*args):
 
 
 CMD_DOMAINS = cmd_virsh("list", "--name")
+
+
+CMD_MANAGER_ENVIRONMENT = ("systemctl", "--user", "show-environment")
+
+
+def parse_manager_config_home(sortie):
+    """Le répertoire de configuration que rend `sortie`, les lignes
+    « CLÉ=valeur » de systemctl --user show-environment : XDG_CONFIG_HOME
+    non vide, sinon HOME suivi de .config ; None sans l'un ni l'autre."""
+    variables = {}
+    for ligne in sortie.splitlines():
+        cle, egal, valeur = ligne.partition("=")
+        if egal:
+            variables[cle] = valeur
+    if variables.get("XDG_CONFIG_HOME"):
+        return variables["XDG_CONFIG_HOME"]
+    if variables.get("HOME"):
+        return os.path.join(variables["HOME"], ".config")
+    return None
 
 
 def cmd_unit(verb):
@@ -478,10 +503,19 @@ def collect(
         "lock_running": deck_lock.holder_running(tenu) if tenu else False,
         "lock_pids": deck_lock.holder_pids(verrou) if tenu else [],
         "lock_age": _age(verrou) if tenu else None,
+        "config_home": service.config_home(environ),
+        "manager_config_home": (
+            _manager_config_home(run) if unit_file else None
+        ),
         "decks": decks_with_vm(
             plugged_decks(sysfs, devfs, owner_of), run, mapping_path, uid
         ),
     }
+
+
+def _manager_config_home(run):
+    code, sortie = run(CMD_MANAGER_ENVIRONMENT)
+    return parse_manager_config_home(sortie) if code == 0 else None
 
 
 def _age(chemin):
@@ -791,6 +825,25 @@ def diagnosis_checked(facts):
         STREAMDECK_INSTALL,
     ):
         return problemes, verifies
+    gestionnaire = facts.get("manager_config_home")
+    sonde(
+        "config_home_mismatch",
+        bool(gestionnaire)
+        and os.path.normpath(gestionnaire)
+        != os.path.normpath(facts["config_home"]),
+        "%s %s %s, %s %s"
+        % (
+            t("XDG_CONFIG_HOME differs:"),
+            t("this shell"),
+            facts["config_home"],
+            "systemd --user",
+            gestionnaire,
+        ),
+        t(
+            "set XDG_CONFIG_HOME in ~/.config/environment.d/*.conf,"
+            " then log out and back in"
+        ),
+    )
     programme = facts["settings"]["DECK_PROGRAM"]
     sonde(
         "deck_program_unknown",

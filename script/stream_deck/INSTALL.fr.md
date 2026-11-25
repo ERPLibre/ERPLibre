@@ -258,7 +258,9 @@ leur propre environnement. Poser `XDG_CONFIG_HOME` dans
 `~/.config/environment.d/*.conf`, que lisent la session et le gestionnaire
 de l'utilisateur, et pas seulement dans le fichier rc du shell : sinon
 l'unité s'écrit là où systemd ne regarde pas, et le service lit ses
-réglages par défaut au lieu de ceux enregistrés.
+réglages par défaut au lieu de ceux enregistrés. L'installateur et TODO ›
+ERPLibre Home › Diagnostic comparent le répertoire de ce shell à celui que
+donne `systemctl --user show-environment`, et préviennent d'un écart.
 
 Le menu **Exécution › ERPLibre Home** de TODO a cinq sections. Extension
 GNOME : son installation locale seule, son rechargement et ses préférences,

@@ -108,6 +108,8 @@ def faits(**changes):
         "lock_running": True,
         "lock_pids": [4242],
         "lock_age": None,
+        "config_home": "/maison/.config",
+        "manager_config_home": "/maison/.config",
         "decks": [deck()],
     }
     base.update(changes)
@@ -379,6 +381,8 @@ class LaCollecte(unittest.TestCase):
                 "lock_running": False,
                 "lock_pids": [],
                 "lock_age": None,
+                "config_home": str(self.home / ".config"),
+                "manager_config_home": None,
                 "decks": [],
             },
             recu,
@@ -424,6 +428,26 @@ class LaCollecte(unittest.TestCase):
         self.appels.clear()
         self.assertEqual("", self.collecter(sorties)["unit_result"])
         self.assertNotIn(statut.cmd_unit_property("Result"), self.appels)
+
+    def test_the_manager_config_home_is_read_with_the_unit(self):
+        """XDG_CONFIG_HOME du gestionnaire systemd --user, sinon son HOME
+        suivi de .config ; None quand show-environment ne répond pas, et
+        systemctl n'est appelé qu'avec l'unité installée."""
+        cmd = ("systemctl", "--user", "show-environment")
+        for sortie, attendu in (
+            ((0, "HOME=/maison\nXDG_CONFIG_HOME=/ailleurs\n"), "/ailleurs"),
+            ((0, "LANG=C\nHOME=/maison\n"), "/maison/.config"),
+            ((0, "HOME=/maison\nXDG_CONFIG_HOME=\n"), "/maison/.config"),
+            ((0, "LANG=C\n"), None),
+            ((1, ""), None),
+        ):
+            with self.subTest(sortie=sortie):
+                shutil.rmtree(self.home / ".config", ignore_errors=True)
+                recu = self.collecter({cmd: sortie}, unite=True)
+                self.assertEqual(attendu, recu["manager_config_home"])
+                self.assertEqual(
+                    str(self.home / ".config"), recu["config_home"]
+                )
 
     def test_without_the_deck_clone_the_lock_is_not_read(self):
         """Un checkout sans le clone du deck : rien ne charge deck_lock.py,
@@ -927,6 +951,31 @@ class LeDiagnostic(unittest.TestCase):
             ),
             problemes,
         )
+
+    def test_a_config_home_systemd_does_not_share_is_named(self):
+        """L'installateur écrit l'unité sous le XDG_CONFIG_HOME du shell ;
+        systemd --user la cherche sous le sien : un écart est nommé avec
+        l'endroit où le poser pour les deux."""
+        self.assertIn(
+            (
+                "XDG_CONFIG_HOME differs: this shell /maison/.config,"
+                " systemd --user /ailleurs",
+                "set XDG_CONFIG_HOME in ~/.config/environment.d/*.conf,"
+                " then log out and back in",
+            ),
+            statut.diagnosis_lines(faits(manager_config_home="/ailleurs")),
+        )
+        for gestionnaire in ("/maison/.config", "/maison/.config/", None):
+            with self.subTest(gestionnaire=gestionnaire):
+                self.assertFalse(
+                    [
+                        p
+                        for p in statut.diagnosis_lines(
+                            faits(manager_config_home=gestionnaire)
+                        )
+                        if "XDG_CONFIG_HOME" in p[0]
+                    ]
+                )
 
     def test_a_game_with_no_process_found_names_the_lock_pid(self):
         self.assertIn(

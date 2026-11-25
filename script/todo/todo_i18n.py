@@ -1176,6 +1176,21 @@ TRANSLATIONS = {
         "fr": "brancher un Stream Deck",
         "en": "plug a Stream Deck in",
     },
+    "XDG_CONFIG_HOME differs:": {
+        "fr": "XDG_CONFIG_HOME diffère :",
+        "en": "XDG_CONFIG_HOME differs:",
+    },
+    "this shell": {
+        "fr": "ce shell",
+        "en": "this shell",
+    },
+    "set XDG_CONFIG_HOME in ~/.config/environment.d/*.conf,"
+    " then log out and back in": {
+        "fr": "poser XDG_CONFIG_HOME dans ~/.config/environment.d/*.conf,"
+        " puis fermer et rouvrir la session",
+        "en": "set XDG_CONFIG_HOME in ~/.config/environment.d/*.conf,"
+        " then log out and back in",
+    },
     "for {duration}": {
         "fr": "depuis {duration}",
         "en": "for {duration}",
@@ -29146,6 +29161,14 @@ TRANSLATIONS = {
     "Rewrite RESTART_AFTER_GAME with the installer": {
         "fr": "Réécrire RESTART_AFTER_GAME par l'installateur",
         "en": "Rewrite RESTART_AFTER_GAME with the installer",
+    },
+    "The shell and systemd --user disagree on XDG_CONFIG_HOME": {
+        "fr": "Le shell et systemd --user divergent sur XDG_CONFIG_HOME",
+        "en": "The shell and systemd --user disagree on XDG_CONFIG_HOME",
+    },
+    "Give systemd --user the same XDG_CONFIG_HOME": {
+        "fr": "Donner le même XDG_CONFIG_HOME à systemd --user",
+        "en": "Give systemd --user the same XDG_CONFIG_HOME",
     },
     "Unknown plugin in DECK_PLUGINS_OFF": {
         "fr": "Plugin inconnu dans DECK_PLUGINS_OFF",

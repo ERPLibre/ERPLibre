@@ -245,7 +245,10 @@ under `$XDG_CONFIG_HOME`; the user manager and the service read their own
 environment. Set `XDG_CONFIG_HOME` in `~/.config/environment.d/*.conf`,
 which both the session and the user manager read, not only in the shell's
 rc file: otherwise the unit is written where systemd does not look, and the
-service reads its default settings instead of the saved ones.
+service reads its default settings instead of the saved ones. The
+installer and TODO › ERPLibre Home › Diagnosis compare this shell's
+directory with the one `systemctl --user show-environment` gives, and
+warn on a mismatch.
 
 TODO's **Execute › ERPLibre Home** menu has five sections. GNOME
 extension: its local install alone, its reload and preferences, and the
