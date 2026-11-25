@@ -34,8 +34,13 @@ from script.todo import (  # noqa: E402
     container_menu,
     database_manager,
     todo_i18n,
+    ui,
 )
 from script.todo.todo import TODO  # noqa: E402
+from script.todo.ui.port import ScriptedPort  # noqa: E402
+
+sys.path.insert(0, str(RACINE / "test"))
+from closed_input import closed_after  # noqa: E402
 
 MOT_DE_PASSE = "motdepasse-essai-7f3a"
 
@@ -461,7 +466,8 @@ class BancMenu(unittest.TestCase):
     }
 
     def setUp(self):
-        # Les réponses à getpass, dans l'ordre ; un appel de trop lève.
+        # Les réponses au mot de passe maître, dans l'ordre ; une exception
+        # est levée (EOFError, Ctrl+D), un appel de trop lève.
         self.maitre = ["maitre-invente-70"]
         self._tmp = tempfile.TemporaryDirectory()
         self.zip = os.path.join(self._tmp.name, "essai_base.zip")
@@ -483,12 +489,15 @@ class BancMenu(unittest.TestCase):
         """Joue `geste` : `entrees` répondent à input(), qui répond aussi aux
         choix (ui.choose) ; une réponse qui est une exception est levée
         (EOFError, Ctrl+D), et input() rend "" une fois ses réponses
-        épuisées. `conteneurs` remplace la liste des conteneurs ERPLibre en
-        marche, CONTENEUR seul par défaut. Rend (scripts lancés, sortie) ;
-        les questions posées sont dans `self.questions`."""
+        épuisées. Le nom de la base est la seule question qui lit
+        `prompts`, dans l'ordre, et chacune de ses questions va dans
+        `self.noms`. `conteneurs` remplace la liste des conteneurs ERPLibre
+        en marche, CONTENEUR seul par défaut. Rend (scripts lancés,
+        sortie) ; les autres questions posées sont dans `self.questions`."""
         self.libelles = []
         self.secrets = []
         self.questions = []
+        self.noms = []
         todo = TODO.__new__(TODO)
         todo.db_manager = self.gestionnaire = FauxGestionnaire(self.zip)
         todo._container_fiche = lambda: {"moteur": "docker", "sans_sudo": True}
@@ -514,14 +523,19 @@ class BancMenu(unittest.TestCase):
             raise AssertionError(cmd)
 
         todo._container_dans = dans
-        suite = iter(entrees)
+        suite, noms = iter(entrees), list(prompts)
 
-        def repondre(question=""):
-            self.questions.append(question)
-            reponse = next(suite, "")
+        def lever(reponse):
             if isinstance(reponse, BaseException):
                 raise reponse
             return reponse
+
+        def repondre(question=""):
+            if question.startswith(container_menu.t("Database name")):
+                self.noms.append(question)
+                return lever(noms.pop(0))
+            self.questions.append(question)
+            return lever(next(suite, ""))
 
         sortie = io.StringIO()
         with (
@@ -531,13 +545,12 @@ class BancMenu(unittest.TestCase):
                 return_value=conteneurs or [self.CONTENEUR],
             ),
             mock.patch.object(
-                container_menu.click, "prompt", side_effect=list(prompts)
+                container_menu.click, "prompt", side_effect=AssertionError
             ),
             mock.patch("builtins.input", repondre),
-            mock.patch.object(
-                container_menu.getpass,
-                "getpass",
-                side_effect=lambda *a: self.maitre.pop(0),
+            mock.patch(
+                "getpass.getpass",
+                side_effect=lambda *a: lever(self.maitre.pop(0)),
             ),
             contextlib.redirect_stdout(sortie),
         ):
@@ -657,6 +670,61 @@ class TestMenuRestauration(BancMenu):
         )
         self.assertIn(container_menu.t("Nothing to do."), sortie)
 
+    def test_le_nom_propose_est_celui_du_fichier(self):
+        """Une réponse vide au nom, ou faite de blancs, prend celui que
+        porte la sauvegarde, écrit entre crochets ; un nom tapé le
+        remplace."""
+        for tape, nom in (
+            ("", "essai_base"),
+            ("  ", "essai_base"),
+            ("autre_base", "autre_base"),
+        ):
+            with self.subTest(tape=tape):
+                lances, _ = self.lancer(["n", "", "", "o"], prompts=[tape])
+                self.assertEqual(lances[1], ("RESTAURER", [nom]))
+                self.assertEqual(
+                    self.noms,
+                    [f"{container_menu.t('Database name')} [essai_base]: "],
+                )
+
+    def test_sans_nom_propose_une_reponse_vide_redemande(self):
+        """Sans nom proposé, une réponse vide ou faite de blancs repose la
+        question."""
+        self.zip = os.path.join(self._tmp.name, "a b.zip")
+        with zipfile.ZipFile(self.zip, "w") as z:
+            z.writestr("dump.sql", "x" * 1000)
+        lances, _ = self.lancer(
+            ["n", "", "", "o"], prompts=["", "  ", "essai"]
+        )
+        self.assertEqual(lances[1], ("RESTAURER", ["essai"]))
+        self.assertEqual(
+            self.noms, [f"{container_menu.t('Database name')}: "] * 3
+        )
+        # Une entrée fermée y met fin : rien n'est restauré.
+        with closed_after(1), ui.bind(ScriptedPort([])) as port:
+            lances, sortie = self.lancer([])
+        self.assertEqual(lances, [])
+        self.assertEqual(
+            [e["kind"] for e in port.events if e.get("t") == "ask"], ["text"]
+        )
+        self.assertIn(container_menu.t("Nothing to do."), sortie)
+
+    def test_ctrl_d_au_nom_de_la_base_ne_restaure_rien(self):
+        lances, sortie = self.lancer([], prompts=[EOFError()])
+        self.assertEqual(lances, [])
+        self.assertEqual(self.questions, [])
+        self.assertIn(container_menu.t("Nothing to do."), sortie)
+
+    def test_ctrl_d_au_mot_de_passe_maitre_ne_restaure_rien(self):
+        """Restaurer par-dessus une base existante, accepté, puis Ctrl+D
+        au mot de passe maître : rien n'est copié ni restauré, et aucune
+        autre question n'est posée."""
+        self.maitre = [EOFError()]
+        lances, sortie = self.lancer(["o"], bases=[("essai_base", False)])
+        self.assertEqual(lances, [])
+        self.assertEqual(len(self.questions), 1)
+        self.assertIn(container_menu.t("Nothing to do."), sortie)
+
     def test_un_refus_final_ne_copie_rien(self):
         lances, _ = self.lancer(["n", "", "", "n"])
         self.assertEqual(lances, [])
@@ -686,6 +754,18 @@ class TestMenuRestauration(BancMenu):
             ["RECEVOIR", "RESTAURER", "NETTOYER", "SUPPRIMER"],
         )
         self.assertIn(("SUPPRIMER", "maitre-invente-75", True), self.secrets)
+
+    def test_ctrl_d_au_mot_de_passe_garde_la_base_vide_d_un_echec(self):
+        self.maitre = ["maitre-invente-74", EOFError()]
+        lances, sortie = self.lancer(
+            ["o", "n", "", "", "o", "o"],
+            bases=[("essai_base", True)],
+            codes={"RESTAURER": 1},
+        )
+        self.assertEqual(
+            [n for n, _ in lances], ["RECEVOIR", "RESTAURER", "NETTOYER"]
+        )
+        self.assertIn(container_menu.t("Nothing to do."), sortie)
 
 
 class TestChoixAvantDeDetruire(BancMenu):
@@ -766,6 +846,16 @@ class TestChoixAvantDeDetruire(BancMenu):
         )
         self.assertEqual(lances, [("SUPPRIMER", ["autre_base"])])
         self.assertIn(("SUPPRIMER", "maitre-invente-78", True), self.secrets)
+
+    def test_ctrl_d_au_mot_de_passe_maitre_ne_supprime_rien(self):
+        self.maitre = [EOFError()]
+        lances, sortie = self.lancer(
+            ["1", "essai_base"],
+            bases=self.BASES,
+            geste="_container_supprimer_base",
+        )
+        self.assertEqual(lances, [])
+        self.assertIn(container_menu.t("Nothing to do."), sortie)
 
 
 class TestLesQuestionsQuiEffacent(BancMenu):

@@ -21,7 +21,6 @@ Mixin de la classe TODO : ses méthodes vivent sur la même instance que celles
 des autres fichiers, elles s'appellent donc par « self. » sans rien importer.
 """
 
-import getpass
 import json
 import os
 import shlex
@@ -1085,10 +1084,11 @@ class ContainerMenuMixin:
 
         La commande « db » d'ERPLibre l'exige pour supprimer une base et pour
         restaurer par-dessus une base existante. Vide, elle essaie le
-        défaut d'Odoo, « admin ». getpass n'écrit pas ce qu'on tape : il
-        n'atteint ni l'écran ni le journal de session.
+        défaut d'Odoo, « admin ». Une saisie secrète du port n'écrit pas ce
+        qu'on tape : il n'atteint ni l'écran ni le journal de session.
+        Ctrl+D (EOFError) remonte : l'appelant renonce sans rien lancer.
         """
-        return getpass.getpass(f"🔑 {t('Odoo master password: ')}")
+        return ui.secret(f"🔑 {t('Odoo master password: ')}")
 
     def _container_dans(self, cmd, libelle, entree=None, secret=None):
         """Lance une commande « exec » et rend son code.
@@ -1226,7 +1226,9 @@ class ContainerMenuMixin:
         d'Odoo, et « odoo-bin db load » s'y extrait (voir container_db). La
         place se vérifie AVANT de copier quoi que ce soit, sur la taille
         décompressée que donne l'index du zip, et le dossier de travail
-        s'efface quoi qu'il arrive.
+        s'efface quoi qu'il arrive. Ctrl+D au nom de la base ou au mot de
+        passe maître dit « Nothing to do. » : rien n'est copié, restauré ni
+        supprimé.
         """
         fiche = self._container_fiche()
         if not fiche:
@@ -1273,10 +1275,18 @@ class ContainerMenuMixin:
             print(f"⚠ {t('PostgreSQL did not list the databases.')}")
             bases = []
         vides = dict(bases)
-        nom = click.prompt(
-            t("Database name"),
-            default=container_db.nom_par_defaut(chemin) or None,
-        ).strip()
+        # Vide ou fait de blancs, le nom prend celui que porte le fichier ;
+        # sans lui, la question se repose.
+        defaut = container_db.nom_par_defaut(chemin)
+        indice = f" [{defaut}]" if defaut else ""
+        nom = ""
+        try:
+            while not nom:
+                nom = ui.ask(f"{t('Database name')}{indice}: ").strip()
+                nom = nom or defaut
+        except EOFError:
+            print(t("Nothing to do."))
+            return
         if not container_db.RE_NOM_BASE.match(nom):
             print(f"❌ {t('Invalid database name:')} {nom}")
             return
@@ -1291,7 +1301,11 @@ class ContainerMenuMixin:
                 print(t("Nothing to do."))
                 return
             options.append("-f")
-            secret_restauration = self._container_mot_de_passe_maitre()
+            try:
+                secret_restauration = self._container_mot_de_passe_maitre()
+            except EOFError:
+                print(t("Nothing to do."))
+                return
         if ui.confirm(t("Neutralize (mail servers, crons)?"), default=False):
             options.append("-n")
         # Le défaut du gestionnaire web d'Odoo : une copie reçoit un nouvel
@@ -1388,6 +1402,11 @@ class ContainerMenuMixin:
         if restes.get(nom):
             print(f"⚠ {t('The failed restore left an empty database:')} {nom}")
             if ui.confirm(t("Delete it?"), default=False):
+                try:
+                    secret = self._container_mot_de_passe_maitre()
+                except EOFError:
+                    print(t("Nothing to do."))
+                    return
                 self._container_dans(
                     container_db.executer(
                         fiche,
@@ -1397,7 +1416,7 @@ class ContainerMenuMixin:
                         interactif=True,
                     ),
                     container_db.libelle(conteneur, f"odoo-bin db drop {nom}"),
-                    secret=self._container_mot_de_passe_maitre(),
+                    secret=secret,
                 )
 
     def _container_supprimer_base(self):
@@ -1406,6 +1425,7 @@ class ContainerMenuMixin:
         Le nom se RETAPE : recopier un nom long oblige à regarder ce qu'on
         détruit, là où un numéro se tape par réflexe. Une base vide — ce que
         laisse une restauration interrompue — est signalée comme telle.
+        Ctrl+D au mot de passe maître ne supprime rien.
         """
         fiche = self._container_fiche()
         if not fiche:
@@ -1436,7 +1456,11 @@ class ContainerMenuMixin:
         if input(f"💬 {t('Type its name to confirm: ')}").strip() != nom:
             print(t("Nothing to do."))
             return
-        secret = self._container_mot_de_passe_maitre()
+        try:
+            secret = self._container_mot_de_passe_maitre()
+        except EOFError:
+            print(t("Nothing to do."))
+            return
         code = self._container_dans(
             container_db.executer(
                 fiche,

@@ -622,14 +622,19 @@ class ProxmoxMenuMixin:
         self.execute.exec_command_live(cmd, source_erplibre=False)
 
     def _pve_resize(self):
-        """Agrandit un disque. Proxmox REFUSE de rétrécir : on le dit avant."""
+        """Agrandit un disque. Proxmox REFUSE de rétrécir : on le dit avant.
+        Ctrl+D à la taille revient sans rien lancer."""
         from script.proxmox import proxmox_deploy as pve
 
         vm = self._pve_pick_vm()
         if not vm:
             return
         print(f"\n  ⚠ {t('Proxmox can only GROW a disk, never shrink it.')}")
-        taille = input(t("Size (+10G to add, 40G for a target): ")).strip()
+        try:
+            taille = ui.ask(t("Size (+10G to add, 40G for a target): "))
+        except EOFError:
+            return
+        taille = taille.strip()
         if not re.match(r"^\+?\d+[MGT]$", taille):
             print(t("Invalid selection!"))
             return
@@ -2686,7 +2691,8 @@ class ProxmoxMenuMixin:
         Le catalogue d'images est celui du dépôt (le même que QEMU/KVM) : c'est
         une connaissance locale, indépendante de l'hyperviseur. Tout le reste
         part sur l'hôte — téléchargement compris, puisque c'est là que le
-        disque sera écrit.
+        disque sera écrit. Ctrl+D au nom, à la RAM, aux vCPU ou au disque
+        rend None sans rien demander à l'hôte, comme [0] à une liste.
         """
         from script.proxmox import proxmox_deploy as pve
 
@@ -2701,18 +2707,23 @@ class ProxmoxMenuMixin:
         if version is None:
             return
         arch = "amd64"
-        nom = (
-            input(t("VM name (default: erplibre-<distro>): ")).strip()
-            or f"erplibre-{distro}"
-        )
-        memoire = (
-            self._qemu_ask_ram(t("RAM in MB, blank = 4096"), 4096) or 4096
-        )
-        vcpus = (
-            self._qemu_ask_cpu(t("vCPU, blank = 2"), 2, os.cpu_count() or 2)
-            or 2
-        )
-        disque = input(t("Disk size (default 32G): ")).strip() or "32G"
+        try:
+            nom = (
+                ui.ask(t("VM name (default: erplibre-<distro>): ")).strip()
+                or f"erplibre-{distro}"
+            )
+            memoire = (
+                self._qemu_ask_ram(t("RAM in MB, blank = 4096"), 4096) or 4096
+            )
+            vcpus = (
+                self._qemu_ask_cpu(
+                    t("vCPU, blank = 2"), 2, os.cpu_count() or 2
+                )
+                or 2
+            )
+            disque = ui.ask(t("Disk size (default 32G): ")).strip() or "32G"
+        except EOFError:
+            return
 
         code, _v = mod.DISTROS[distro][0][version][:2]
         url = mod.image_url(distro, code, arch, version)

@@ -18,7 +18,6 @@ Deux chemins d'exécution, pour une raison :
   sortie en direct est ce qui rend un « ipsec up » suivable.
 """
 
-import getpass
 import os
 
 try:
@@ -306,7 +305,8 @@ class VpnMenuMixin:
         pour tout le monde ; il ne reste à taper que l'identifiant. Le
         formulaire est celui de `_vpn_edit_profile`, amorcé : dupliquer les
         questions ici ferait vivre deux formulaires qui divergeraient au
-        prochain champ ajouté à un pilote.
+        prochain champ ajouté à un pilote. Ctrl+D au nom du profil revient
+        sans rien écrire.
         """
         found, errors = presets.load_all()
         for error in errors:
@@ -335,9 +335,13 @@ class VpnMenuMixin:
         if preset is None:
             return
         print(f"\n{t('An empty answer keeps the preset value.')}")
-        name = input(
-            f"{t('Profile name (lowercase, digits, - or _)')} : "
-        ).strip()
+        try:
+            name = ui.ask(
+                f"{t('Profile name (lowercase, digits, - or _)')} : "
+            )
+        except EOFError:
+            return
+        name = name.strip()
         if not name:
             return
         existing = profiles.load(name)
@@ -368,7 +372,8 @@ class VpnMenuMixin:
         self._vpn_edit_profile(seed=seed)
 
     def _vpn_select_xml(self):
-        """Chemin du profil `.xml`, "" si l'utilisateur renonce.
+        """Chemin du profil `.xml`, "" si l'utilisateur renonce : une
+        saisie vide ou Ctrl+D.
 
         Le parcours d'abord, la saisie ensuite, parce que ni l'un ni l'autre
         ne suffit : le parcours part des répertoires du client de Cisco et
@@ -398,7 +403,10 @@ class VpnMenuMixin:
                 browser.run_main_frame()
                 if self._xml_path and os.path.isfile(self._xml_path):
                     return self._xml_path
-        answer = input(f"{t('Path to the .xml profile')} : ").strip()
+        try:
+            answer = ui.ask(f"{t('Path to the .xml profile')} : ").strip()
+        except EOFError:
+            return ""
         return os.path.expanduser(answer) if answer else ""
 
     def _on_xml_selected(self, path):
@@ -448,7 +456,9 @@ class VpnMenuMixin:
         ligne ici.
 
         Une réponse vide garde la valeur actuelle : modifier une seule route
-        ne doit pas obliger à ressaisir tout le reste.
+        ne doit pas obliger à ressaisir tout le reste. Ctrl+D à une valeur
+        tapée, le nom compris, abandonne tout le formulaire : rien n'est
+        écrit.
 
         `seed` amorce le formulaire avec un profil déjà rempli — un
         préréglage de site. Il porte alors le nom ET la technologie, donc les
@@ -464,9 +474,12 @@ class VpnMenuMixin:
                 print(f"✗ {t('Unknown driver: ')}{current.get('driver')}")
                 return
         else:
-            name = input(
-                f"{t('Profile name (lowercase, digits, - or _)')} : "
-            ).strip()
+            try:
+                name = ui.ask(
+                    f"{t('Profile name (lowercase, digits, - or _)')} : "
+                ).strip()
+            except EOFError:
+                return
             if not name:
                 return
             current = profiles.load(name) or {"name": name}
@@ -478,6 +491,29 @@ class VpnMenuMixin:
         # défaut sensé même sur un profil qui change de technologie.
         draft = profiles.with_defaults(dict(current, driver=driver_cls.name))
 
+        try:
+            self._vpn_ask_form(draft, driver_cls)
+        except EOFError:
+            return
+
+        try:
+            saved = profiles.save(draft)
+        except profiles.ProfileError as error:
+            print(f"\n✗ {t('Profile refused: ')}{error}")
+            return
+        print(f"\n✓ {t('Profile saved: ')}{saved['name']}")
+        if not saved["routes"] and not saved["default_route"]:
+            print(f"  {t(NO_ROUTE_NOTE)}")
+        if driver_cls.secret_fields:
+            print(f"  {t('Next step: store its secrets in the vault.')}")
+        else:
+            print(
+                f"  {t('No secret to store: this one authenticates over SSH.')}"
+            )
+
+    def _vpn_ask_form(self, draft, driver_cls):
+        """Pose les questions du formulaire de `driver_cls` et remplit
+        `draft` en place ; Ctrl+D à une valeur tapée remonte (EOFError)."""
         draft["server"] = self._vpn_ask(
             t(driver_cls.server_label), draft.get("server", "")
         )
@@ -512,23 +548,9 @@ class VpnMenuMixin:
                 )
             self._vpn_ask_fields(draft, driver_cls, advanced=True)
 
-        try:
-            saved = profiles.save(draft)
-        except profiles.ProfileError as error:
-            print(f"\n✗ {t('Profile refused: ')}{error}")
-            return
-        print(f"\n✓ {t('Profile saved: ')}{saved['name']}")
-        if not saved["routes"] and not saved["default_route"]:
-            print(f"  {t(NO_ROUTE_NOTE)}")
-        if driver_cls.secret_fields:
-            print(f"  {t('Next step: store its secrets in the vault.')}")
-        else:
-            print(
-                f"  {t('No secret to store: this one authenticates over SSH.')}"
-            )
-
     def _vpn_ask_fields(self, draft, driver_cls, advanced):
-        """Déroule les champs déclarés par le pilote."""
+        """Déroule les champs déclarés par le pilote ; Ctrl+D à une valeur
+        tapée remonte (EOFError) jusqu'à `_vpn_edit_profile`."""
         for key, label, kind, is_advanced in driver_cls.form_fields:
             if bool(is_advanced) != advanced:
                 continue
@@ -682,12 +704,17 @@ class VpnMenuMixin:
         elle ressort en « no matching proposal » côté IKE, trois étages plus
         loin, et fait chercher au mauvais endroit pendant une heure.
 
-        Rend "" pour « garder la valeur en place », None pour renoncer.
+        Rend "" pour « garder la valeur en place », None pour renoncer :
+        deux saisies qui diffèrent, ou Ctrl+D à l'une d'elles.
         """
-        first = getpass.getpass(f"{label} : ")
-        if not first:
-            return ""
-        if first != getpass.getpass(f"{t('Confirm')} : "):
+        try:
+            first = ui.secret(f"{label} : ")
+            if not first:
+                return ""
+            again = ui.secret(f"{t('Confirm')} : ")
+        except EOFError:
+            return None
+        if first != again:
             print(f"✗ {t('The two entries differ, nothing stored.')}")
             return None
         return first
@@ -705,7 +732,8 @@ class VpnMenuMixin:
 
     @staticmethod
     def _vpn_ask(label, default):
-        """Question à réponse par défaut. Vide = on garde `default`."""
+        """Question à réponse par défaut. Vide = on garde `default`. Ctrl+D
+        (EOFError) remonte : `_vpn_edit_profile` abandonne le formulaire."""
         shown = f" [{default}]" if default else ""
-        answer = input(f"{label}{shown} : ").strip()
+        answer = ui.ask(f"{label}{shown} : ").strip()
         return answer or default

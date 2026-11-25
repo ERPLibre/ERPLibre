@@ -11,6 +11,9 @@ puis Ctrl+D, Ctrl+D — ne lance, n'efface, n'enregistre ni ne libère rien ;
 o, oui, y et yes agissent. Les drapeaux d'un profil VPN prennent l'état du
 profil pour défaut, et Ctrl+D garde cet état.
 
+Ctrl+D à une valeur tapée — la taille d'un disque, le nom, la RAM, les
+vCPU et le disque d'une VM à déployer — revient sans rien lancer.
+
 ssh, ssh-keyscan, qm, pvesm, le CLI VPN et les tests longs ne partent
 jamais : `execute`, `_pve_show`, `pve.run` et `subprocess.run` sont des
 doubles qui notent. Un `ScriptedPort` répond aux questions du port ;
@@ -49,6 +52,8 @@ OUI = (["o"], ["oui"], ["y"], ["YES"])
 # Défaut oui : n, non, une faute puis Ctrl+D, Ctrl+D refusent.
 REFUS_OUI = (["n"], ["non"], ["peut-être", EOFError()], [EOFError()])
 OUI_OUI = ([""], *OUI)
+# Le nom et la taille du disque d'une VM Proxmox, vides : leurs défauts.
+VALEURS = ["", ""]
 
 
 class _Execute:
@@ -191,6 +196,28 @@ class TestLesVmProxmox(_Base):
             before=[apply],
         )
 
+    def test_ctrl_d_at_the_size_resizes_nothing(self):
+        """La taille est une question texte du port : Ctrl+D n'y lance
+        aucun « qm resize », une taille valide le lance."""
+        for answers, resized in (([EOFError()], False), (["+10G"], True)):
+            with self.subTest(answers=answers):
+                shown = []
+                todo = self.new()
+                todo._pve_pick_vm = lambda *a, **k: {"vmid": "9", "name": VM}
+                todo._pve_show = lambda cmd, **k: shown.append(cmd) or (0, "")
+                self.play(todo._pve_resize, answers)
+                wanted = [pve.resize_cmd("9", "+10G")] if resized else []
+                self.assertEqual(shown, wanted)
+                self.assertEqual(
+                    [
+                        e["kind"]
+                        for e in self.port.events
+                        if e.get("t") == "ask"
+                    ],
+                    ["text"],
+                )
+                self.assertEqual(self.port.answers, [])
+
     def test_orphan_disks_are_freed_on_a_yes_only(self):
         def make():
             freed = []
@@ -301,14 +328,15 @@ class TestLeDeploiementParQuestions(_Base):
                         )
                     )
                 stack.enter_context(
-                    mock.patch("builtins.input", side_effect=["", ""])
+                    mock.patch("builtins.input", side_effect=AssertionError)
                 )
-                todo._pve_deploy_prompts()
+                return todo._pve_deploy_prompts()
 
         return call, shown, installs
 
     def play(self, call, answers):
-        """Le nom et le disque se lisent par `input` dans `call`."""
+        """Le nom, la RAM, les vCPU et le disque sont des questions du port,
+        comme les oui/non : `input` n'est jamais lu."""
         with (
             mock.patch("builtins.print"),
             ui.bind(ScriptedPort(list(answers))) as self.port,
@@ -326,7 +354,7 @@ class TestLeDeploiementParQuestions(_Base):
         for answers in REFUS_OUI:
             with self.subTest(answers=answers):
                 call, acted = make()
-                self.play(call, answers)
+                self.play(call, [*VALEURS, *answers])
                 self.assertFalse(acted())
                 self.assertEqual(self.port.answers, [])
                 fois = 2 if "peut-être" in answers else 1
@@ -334,7 +362,7 @@ class TestLeDeploiementParQuestions(_Base):
         for answers in OUI_OUI:
             with self.subTest(answers=answers):
                 call, acted = make()
-                self.play(call, [*answers, "n"])
+                self.play(call, [*VALEURS, *answers, "n"])
                 self.assertTrue(acted())
                 self.assertEqual(self.asked()[-1], install)
 
@@ -342,13 +370,40 @@ class TestLeDeploiementParQuestions(_Base):
         # « z » n'est aucune suggestion de RAM : la question revient, et
         # « b » prend la deuxième ; les vCPU vides gardent 2.
         call, shown, _ = self.deploy(sizes=True)
-        self.play(call, ["z", "b", "", "o", "n"])
+        self.play(call, ["", "z", "b", "", "", "o", "n"])
         self.assertIn("forged create", shown)
         vm = self.summaries[0]["vms"][0]
         self.assertEqual((vm["ram"], vm["vcpus"]), (2048, 2))
         kinds = [e["kind"] for e in self.port.events if e.get("t") == "ask"]
-        self.assertEqual(kinds, ["text"] * 3 + ["confirm"] * 2)
+        self.assertEqual(kinds, ["text"] * 5 + ["confirm"] * 2)
         self.assertEqual(self.port.answers, [])
+
+    def test_ctrl_d_at_a_typed_value_creates_nothing(self):
+        """Le nom, la RAM, les vCPU, puis le disque : Ctrl+D à l'un d'eux
+        rend None sans poser le suivant ni rien demander à l'hôte."""
+        for typed in range(4):
+            with self.subTest(typed=typed):
+                call, shown, installs = self.deploy(sizes=True)
+                got = self.play(call, [""] * typed + [EOFError()])
+                self.assertIsNone(got)
+                self.assertEqual(
+                    (shown, installs, self.summaries), ([], [], [])
+                )
+                kinds = [
+                    e["kind"] for e in self.port.events if e.get("t") == "ask"
+                ]
+                self.assertEqual(kinds, ["text"] * (typed + 1))
+                self.assertEqual(self.port.answers, [])
+
+    def test_empty_values_take_the_announced_defaults(self):
+        call, shown, _ = self.deploy(sizes=True)
+        self.play(call, ["", "", "", "", "o", "n"])
+        self.assertIn("forged create", shown)
+        vm = self.summaries[0]["vms"][0]
+        self.assertEqual(
+            (vm["name"], vm["ram"], vm["vcpus"], vm["disk"]),
+            ("erplibre-debian", 4096, 2, "32G"),
+        )
 
     def test_erplibre_is_installed_on_a_yes_only(self):
         def make():
@@ -360,7 +415,7 @@ class TestLeDeploiementParQuestions(_Base):
             make,
             t("Install ERPLibre on it?"),
             default=True,
-            pre=["o"],
+            pre=[*VALEURS, "o"],
             before=[deploy],
         )
 
@@ -456,8 +511,9 @@ class TestLeVpn(_Base):
         self.check(make, t("Browse it?"), default=True)
 
     def edit(self, saved):
-        """`call` qui remplit le profil sshuttle `PROFILE`, chaque valeur
-        tapée gardée ; `saved` reçoit ce que le formulaire enregistre."""
+        """`call` qui remplit le profil sshuttle `PROFILE` ; ses valeurs
+        tapées sont des questions du port, et `input` n'est jamais lu ;
+        `saved` reçoit ce que le formulaire enregistre."""
         todo = self.vpn()
         seed = {"name": PROFILE, "driver": "sshuttle", "server": HOST}
 
@@ -468,7 +524,7 @@ class TestLeVpn(_Base):
         def call():
             with (
                 mock.patch.object(vpn_menu.profiles, "save", save),
-                mock.patch("builtins.input", side_effect=lambda *_a: ""),
+                mock.patch("builtins.input", side_effect=AssertionError),
             ):
                 todo._vpn_edit_profile(seed=seed)
 
@@ -477,15 +533,23 @@ class TestLeVpn(_Base):
     def test_advanced_settings_wait_for_a_yes(self):
         """Le port SSH, tapé, et le DNS par le tunnel, un drapeau, ne se
         demandent qu'après un oui ; le profil s'enregistre dans les deux
-        cas."""
+        cas. Les valeurs tapées — serveur, réseaux, témoin, port SSH —
+        restent vides, donc gardées."""
         traffic = (t("Send ALL traffic through the tunnel?"), "n")
         dns = (t("Also send DNS queries through the tunnel?"), "y")
+        # Serveur, réseaux, tout le trafic, témoin ; après un oui, port SSH
+        # et DNS par le tunnel.
+        avant, apres = ["", "", "", ""], ["", ""]
         for answers, expected in [(r, False) for r in REFUS] + [
             (o, True) for o in OUI
         ]:
             with self.subTest(answers=answers):
                 saved = []
-                self.play(self.edit(saved), ["", *answers, ""])
+                self.play(
+                    self.edit(saved),
+                    [*avant, *answers, *(apres if expected else [])],
+                )
+                self.assertEqual(self.port.answers, [])
                 asked = self.asked()
                 self.assertEqual(asked[0], traffic)
                 self.assertEqual(asked[-1] == dns, expected)

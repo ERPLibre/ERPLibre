@@ -1250,6 +1250,11 @@ CONFIRM_DEFAULTS = {
     ): ["état"],
     (
         "script/todo/vpn_menu.py",
+        "VpnMenuMixin._vpn_ask_form",
+        "Advanced settings?",
+    ): [False],
+    (
+        "script/todo/vpn_menu.py",
         "VpnMenuMixin._vpn_connect",
         "Connect it again?",
     ): [False],
@@ -1262,11 +1267,6 @@ CONFIRM_DEFAULTS = {
         "script/todo/vpn_menu.py",
         "VpnMenuMixin._vpn_delete_profile",
         "Delete profile « %s »?",
-    ): [False],
-    (
-        "script/todo/vpn_menu.py",
-        "VpnMenuMixin._vpn_edit_profile",
-        "Advanced settings?",
     ): [False],
     (
         "script/todo/vpn_menu.py",

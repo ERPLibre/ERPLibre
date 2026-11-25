@@ -10,7 +10,9 @@ technologie n'ajoute pas une ligne au menu — et c'est donc ce qui doit
 casser bruyamment si quelqu'un y remet un cas particulier.
 
 Aucune saisie réelle : `input` est remplacé par une liste de réponses, dans
-l'ordre où les questions sont posées.
+l'ordre où les questions sont posées. Une réponse qui est une exception est
+levée : EOFError y joue Ctrl+D, qui n'écrit ni profil, ni préréglage, ni
+secret.
 """
 
 import base64
@@ -568,6 +570,118 @@ class SecretsOnlyWhenThereAreSome(MenuBase):
     def test_an_empty_answer_keeps_the_stored_value(self):
         with patch("getpass.getpass", return_value=""):
             self.assertEqual(self.todo._vpn_ask_secret("PSK"), "")
+
+
+class CtrlDAtATypedValue(MenuBase):
+    """Ctrl+D à une valeur tapée du formulaire — le nom, le serveur, un
+    champ du pilote, les réseaux, le témoin, un réglage avancé — abandonne
+    tout le formulaire : aucune question de plus, aucun profil écrit."""
+
+    PROFILE = "forged_value_profile"
+
+    def form(self, driver, *values):
+        """Les réponses d'un profil `driver` neuf, nom et technologie en
+        tête, puis `values`."""
+        return [self.PROFILE, str(list(DRIVERS).index(driver) + 1), *values]
+
+    def test_the_form_is_given_up_whole(self):
+        # sshuttle : serveur, réseaux, tout le trafic, témoin, réglages
+        # avancés, port SSH ; wireguard : serveur, puis wg_address, un
+        # champ que déclare le pilote.
+        sshuttle = self.form(
+            "sshuttle",
+            "bastion.example.net",
+            "10.42.0.0/16",
+            "",
+            "",
+            "o",
+            "22",
+        )
+        wireguard = self.form("wireguard", "vpn.example.net", "10.7.0.2/32")
+        for answers, typed in (
+            (sshuttle, 0),
+            (sshuttle, 2),
+            (sshuttle, 3),
+            (sshuttle, 5),
+            (sshuttle, 7),
+            (wireguard, 3),
+        ):
+            with (
+                self.subTest(answers=answers[: typed + 1]),
+                patch("script.vpn.profiles.save") as save,
+                self.answering(*answers[:typed], EOFError()) as asked,
+                redirect_stdout(io.StringIO()),
+            ):
+                self.todo._vpn_edit_profile()
+            save.assert_not_called()
+            self.assertEqual(asked.call_count, typed + 1)
+            self.assertEqual(profiles.names(), [])
+
+    def test_a_preset_profile_name(self):
+        seeds = []
+        with (
+            patch(
+                "script.vpn.presets.load_all",
+                return_value=([dict(FromPreset.PRESET)], []),
+            ),
+            patch.object(
+                self.todo, "_vpn_edit_profile", lambda seed: seeds.append(seed)
+            ),
+            self.answering("1", EOFError()),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.todo._vpn_from_preset()
+        self.assertEqual(seeds, [])
+        self.assertEqual(profiles.names(), [])
+
+    def test_the_typed_path_of_an_anyconnect_profile(self):
+        with (
+            patch("script.todo.vpn_menu.ANYCONNECT_DIRS", ("/nowhere/cisco",)),
+            patch("script.vpn.anyconnect_xml.parse_file") as parse,
+            patch("script.vpn.presets.save") as save,
+            self.answering(EOFError(), EOFError()),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(self.todo._vpn_select_xml(), "")
+            self.todo._vpn_import_anyconnect()
+        parse.assert_not_called()
+        save.assert_not_called()
+
+    def test_a_secret_or_its_confirmation(self):
+        for typed in ([EOFError()], ["forged-psk", EOFError()]):
+            with (
+                self.subTest(typed=typed),
+                patch("getpass.getpass", side_effect=typed),
+                redirect_stdout(io.StringIO()),
+            ):
+                self.assertIsNone(self.todo._vpn_ask_secret("PSK"))
+
+    def test_no_secret_reaches_the_vault(self):
+        """Ctrl+D au premier secret de `_vpn_store_secrets` : le coffre
+        n'est jamais écrit."""
+        profiles.save(
+            {
+                "name": self.PROFILE,
+                "driver": "l2tp_ipsec",
+                "server": "vpn.example.net",
+                "ppp_user": "user",
+            }
+        )
+        with (
+            patch("script.todo.vpn_menu.VpnVault") as vault,
+            patch.object(
+                self.todo, "_vpn_select_profile", return_value=self.PROFILE
+            ),
+            patch("getpass.getpass", side_effect=EOFError) as typed,
+            redirect_stdout(io.StringIO()),
+        ):
+            coffre = vault.return_value
+            coffre.ensure_vault.return_value = "/nowhere/vault.kdbx"
+            coffre.master_password_is_stored.return_value = False
+            coffre.read.return_value = {}
+            self.todo._vpn_store_secrets()
+        typed.assert_called_once()
+        coffre.write.assert_not_called()
 
 
 class SsoHelperOffer(MenuBase):
