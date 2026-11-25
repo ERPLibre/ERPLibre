@@ -1031,7 +1031,18 @@ class QemuManageMixin:
         )
 
     def _qemu_hw_prompts(self, rows, node, nets=None):
-        """Même ajustement, en invites, quand Textual n'est pas disponible."""
+        """Même ajustement, en invites, quand Textual n'est pas disponible :
+        l'intention par VM, ou {} quand Ctrl+D à une valeur tapée abandonne
+        le formulaire entier, VM déjà réglées comprises."""
+        try:
+            return self._qemu_hw_ask(rows, node, nets)
+        except EOFError:
+            return {}
+
+    def _qemu_hw_ask(self, rows, node, nets):
+        """Les invites de `_qemu_hw_prompts`, VM par VM : rend l'intention
+        de chaque VM (`hw.build_want`), par son nom ; Ctrl+D à une valeur
+        tapée remonte (EOFError)."""
         from script.todo import qemu_hardware as hw
 
         cpus = hw.cpu_choices(rows)
@@ -1039,8 +1050,8 @@ class QemuManageMixin:
         want = {}
         for r in rows:
             print(f"\n  {r['name']} — {hw.hw_summary(r)}")
-            vcpus = input(f"    vCPU [{r.get('vcpus')}] : ")
-            ram = input(f"    RAM [{hw.fmt_mib(r.get('mem_mib'))}] : ")
+            vcpus = ui.ask(f"    vCPU [{r.get('vcpus')}] : ")
+            ram = ui.ask(f"    RAM [{hw.fmt_mib(r.get('mem_mib'))}] : ")
             reason = hw.gpu_allowed(r, node)
             if reason:
                 print(f"    ⚠ {t('3D acceleration (host GPU)')} : {reason}")
@@ -1058,7 +1069,9 @@ class QemuManageMixin:
             cpu = self._qemu_pick(f"    {t('CPU mode')}", cpus, r.get("cpu"))
             heads = ""
             if r.get("video"):
-                heads = input(f"    {t('Screens')} [{r.get('heads') or 1}] : ")
+                heads = ui.ask(
+                    f"    {t('Screens')} [{r.get('heads') or 1}] : "
+                )
             net = r.get("net") or ""
             # Une seule possibilité : rien à demander. C'est le cas d'un hôte
             # sans pont, où le réseau libvirt est la seule voie.
@@ -1731,7 +1744,10 @@ class QemuManageMixin:
             "(e.g. +20G, -10G, 60G)."
         )
         print(f"\n{guide}")
-        raw = input(t("Resize: ")).strip().upper().replace("G", "")
+        try:
+            raw = ui.ask(t("Resize: ")).strip().upper().replace("G", "")
+        except EOFError:
+            return
         try:
             if raw.startswith("+"):
                 new_gb = cur_gb + float(raw[1:])
@@ -3454,12 +3470,15 @@ class QemuManageMixin:
         """La branche d'ERPLibre, choisie parmi les branches distantes
         (`ui.choose`) par son numéro ou son nom, master (sinon la
         première) sur une réponse vide, None pour [0] ; tapée quand la
-        liste ne se lit pas, master sur une réponse vide, None pour
-        « 0 »."""
+        liste ne se lit pas, master sur une réponse vide, None pour « 0 »
+        ou Ctrl+D."""
         print(f"\n{t('Fetching ERPLibre branch list...')}")
         branches = self._qemu_branch_list()
         if not branches:
-            typed = input(f"{t('Branch (default:')} master): ").strip()
+            try:
+                typed = ui.ask(f"{t('Branch (default:')} master): ").strip()
+            except EOFError:
+                return None
             return None if typed == "0" else typed or "master"
         default = "master" if "master" in branches else branches[0]
         return ui.choose(t("Branches:"), branches, default=default)

@@ -34,8 +34,10 @@ from unittest import mock
 
 sys.argv = ["todo.py"]
 from script.todo import qemu_hardware as hw  # noqa: E402
+from script.todo import todo_i18n, ui  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
 from script.todo.todo_i18n import t  # noqa: E402
+from script.todo.ui.port import ScriptedPort  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from async_case import AsyncCase  # noqa: E402
@@ -543,6 +545,58 @@ class TestMenuGlue(unittest.TestCase):
         ):
             self.assertTrue(todo._qemu_ask_bool("? ", True))
         self.assertIn("n'importe quoi", out.getvalue())
+
+    def _scripted(self, todo, names, answers):
+        """Ce que `_qemu_adjust_hardware(names)` imprime quand un
+        `ScriptedPort` (`self.port`) répond `answers`, sans Textual ;
+        `input` n'est jamais lu."""
+        saved = todo_i18n._current_lang
+        self.addCleanup(setattr, todo_i18n, "_current_lang", saved)
+        todo_i18n.use_lang("en")
+        todo._qemu_hw_form = lambda rows, node, nets=None: {}
+        out = io.StringIO()
+        with (
+            mock.patch("builtins.input", side_effect=AssertionError),
+            ui.bind(ScriptedPort(list(answers))) as self.port,
+            contextlib.redirect_stdout(out),
+        ):
+            todo._qemu_adjust_hardware(names)
+        return out.getvalue()
+
+    def kinds(self):
+        return [e.get("kind") for e in self.port.events if e.get("t") == "ask"]
+
+    def test_the_prompts_are_text_questions_of_the_port(self):
+        todo = self._todo({"vm-a": "shut off"})
+        # vCPU, RAM, 3D, démarrage auto, mode CPU, écrans, puis la validation.
+        self._scripted(todo, ["vm-a"], ["6", "", "o", "n", "", "", "o"])
+        self.assertIn("--vcpus 6", " ".join(todo.launched))
+        self.assertEqual(self.port.answers, [])
+        self.assertEqual(self.kinds()[:2], ["text", "text"])
+        self.assertEqual(self.kinds()[-2:], ["text", "confirm"])
+        self.assertEqual(len(self.kinds()), 7)
+
+    def test_ctrl_d_at_a_typed_value_cancels_the_whole_form(self):
+        """Ctrl+D au vCPU, à la RAM ou aux écrans abandonne le formulaire
+        entier, VM déjà réglées comprises : rien n'est lancé, « Cancelled. »
+        est dit, et la validation n'est pas posée."""
+        one = ["6", "", "o", "n", "", ""]
+        for names, answers in (
+            (["vm-a"], [EOFError()]),
+            (["vm-a"], ["6", EOFError()]),
+            (["vm-a"], [*one[:5], EOFError()]),
+            (["vm-a", "vm-b"], [*one, EOFError()]),
+        ):
+            with self.subTest(names=names, answers=answers):
+                todo = self._todo(dict.fromkeys(names, "shut off"))
+                out = self._scripted(todo, names, answers)
+                self.assertEqual(todo.launched, [])
+                self.assertEqual(self.port.answers, [])
+                self.assertIn(t("Cancelled.") + "\n", out)
+                # Une question par réponse : la dernière est la valeur
+                # tapée, aucune n'a suivi.
+                self.assertEqual(len(self.kinds()), len(answers))
+                self.assertEqual(self.kinds()[-1], "text")
 
     def test_autostart_is_read_from_virsh(self):
         out = "Id:  -\nName: vm-a\nAutostart:      enable\n"

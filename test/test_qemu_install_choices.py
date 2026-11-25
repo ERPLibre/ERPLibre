@@ -9,7 +9,8 @@ liste écrit ; une réponse vide prend le défaut marqué ; une faute est dite
 et la question revient, au lieu de prendre le défaut en silence. [0]
 renonce : au déploiement QEMU, dont rien n'est encore créé ; à
 l'installation seule sur Proxmox, où la VM existe déjà. Chaque liste de
-réponses finit par une réponse acceptée ou « 0 ».
+réponses finit par une réponse acceptée ou « 0 ». La branche tapée, quand
+la liste ne se lit pas, est une question texte : Ctrl+D y renonce.
 
 Les branches, l'hôte, le module de déploiement et les commandes sont
 doublés : rien n'est lancé.
@@ -24,8 +25,10 @@ from unittest import mock
 
 sys.argv = ["todo.py"]
 from script.proxmox import proxmox_deploy  # noqa: E402
+from script.todo import ui  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
 from script.todo.todo_i18n import t  # noqa: E402
+from script.todo.ui.port import ScriptedPort  # noqa: E402
 
 BRANCHES = ["develop", "master", "forged_branch"]
 
@@ -73,6 +76,25 @@ class TestLesTroisQuestions(_Cas):
         self.assertEqual(self.play(pick, ""), "master")
         self.assertEqual(self.play(pick, "forged_typed"), "forged_typed")
         self.assertIsNone(self.play(pick, "0"))
+
+    def test_ctrl_d_at_the_typed_branch_gives_up_the_three(self):
+        # Sans liste lisible, la branche est une question texte du port ;
+        # Ctrl+D y renonce comme « 0 », sans poser dev ou prod ni le profil.
+        self.todo._qemu_branch_list = lambda: []
+        self.assertIsNone(self.play(self.todo._qemu_pick_branch, EOFError()))
+        self.assertIsNone(
+            self.play(self.todo._qemu_install_questions, EOFError())
+        )
+        self.assertEqual(len(self.asked), 1)
+        with (
+            mock.patch("builtins.input", side_effect=AssertionError),
+            redirect_stdout(io.StringIO()),
+            ui.bind(ScriptedPort([EOFError()])) as port,
+        ):
+            self.assertIsNone(self.todo._qemu_install_questions())
+        [asked] = [e for e in port.events if e.get("t") == "ask"]
+        self.assertEqual(asked["kind"], "text")
+        self.assertEqual(port.answers, [])
 
     def test_dev_or_prod_and_dev_by_default(self):
         ask = self.todo._qemu_ask_prod

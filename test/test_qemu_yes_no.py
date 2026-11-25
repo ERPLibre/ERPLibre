@@ -13,7 +13,8 @@ de la VM.
 
 virsh, sudo et rm ne partent jamais : `execute` et
 `todo_journal.lancer_journalise` notent chaque commande. Un `ScriptedPort`
-répond aux questions du port ; `input` ne lit que les questions texte.
+répond à chaque question, valeurs tapées comprises ; `input` n'est jamais
+lu.
 """
 
 import io
@@ -74,15 +75,11 @@ class _Base(unittest.TestCase):
         self.todo = TODO.__new__(TODO)
         self.todo.execute = _Execute()
 
-    def play(self, call, answers, typed=()):
+    def play(self, call, answers):
         """Ce que rend `call()` quand `answers` répondent, dans l'ordre, par
-        un `ScriptedPort` (`self.port`) ; `typed` répond aux questions texte
-        lues par `input`, qu'aucune autre question ne lit."""
+        un `ScriptedPort` (`self.port`) ; `input` lu lève AssertionError."""
         with (
-            mock.patch(
-                "builtins.input",
-                side_effect=list(typed) if typed else AssertionError,
-            ),
+            mock.patch("builtins.input", side_effect=AssertionError),
             mock.patch("builtins.print"),
             ui.bind(ScriptedPort(list(answers))) as self.port,
         ):
@@ -311,9 +308,25 @@ class TestLeRedimensionnement(_Base):
             )
         )
 
-    def resize(self, answers):
+    def resize(self, answers, size="-5"):
+        """`_qemu_resize_disk` quand `size` répond à « Resize: », puis
+        `answers`."""
         self.todo.execute.cmds.clear()
-        return self.play(self.todo._qemu_resize_disk, answers, typed=["-5"])
+        return self.play(self.todo._qemu_resize_disk, [size, *answers])
+
+    def test_ctrl_d_at_the_size_resizes_nothing(self):
+        for self.state in ("shut off", "running"):
+            with self.subTest(state=self.state):
+                self.assertIsNone(self.resize([], size=EOFError()))
+                # Seule la lecture de l'espace actuel est partie.
+                [info] = self.todo.execute.cmds
+                self.assertIn("qemu-img info -U", info)
+                self.assertEqual((self.stopped, self.shrunk), ([], []))
+                self.assertEqual(self.port.answers, [])
+                [asked] = [e for e in self.port.events if e.get("t") == "ask"]
+                self.assertEqual(
+                    (asked["kind"], asked["text"]), ("text", t("Resize: "))
+                )
 
     def test_the_shrink_goes_only_on_the_vm_name_typed(self):
         # Ctrl+D, comme l'Annuler de la page, vaut un autre nom : l'action
