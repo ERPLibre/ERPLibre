@@ -817,5 +817,244 @@ class TestCtrlDAtTheTypedValues(Step1Case):
         self.assertEqual((progression, self.writes), ({}, []))
 
 
+class TestTheMissingModulesOfABump(Step1Case):
+    """Palier F : les modules manquants de la version, un choix simple —
+    tous les supprimer (par défaut), en choisir, n'en supprimer aucun et
+    migrer leur code —, joué sur le port scripté avec la suppression qui
+    suit (`_bump_missing_choice` puis `_bump_delete_missing`). Rien n'est
+    lancé : chaque commande est notée dans `self.commands`, chaque liste
+    désinstallée dans `self.uninstalled`."""
+
+    MISSING = ["forged_choice_module", "forged_choice_module_web"]
+    # Ce que le passage à 15 et à 17 retire toujours, avec les choisis.
+    BUMP_15 = [
+        "users_default_groups",
+        "web_editor_backend_context",
+        "website_google_analytics_fixed",
+    ]
+    BUMP_17 = ["export_delete_login_log"]
+    CHOICE = "What to do with the missing modules?"
+    PICK = "Which missing modules to delete?"
+    MORE = "Add other module names to delete?"
+    DELETE = "Delete these modules from the bump database:"
+    OTHERS = (
+        "The others have their code migrated, which writes in the addons"
+        " repositories:"
+    )
+
+    def bump_f(self, answers, version=17, auto=False, typed=""):
+        """(issue, bump) du palier F vers `version`, joué sur `answers` ;
+        `typed`, ce que rendent les noms tapés, une exception levée."""
+        import types
+
+        bump = types.SimpleNamespace(
+            lst_module_missing_next_version=list(self.MISSING),
+            lst_module_to_delete=[],
+            lst_module_to_migrate=["forged_stale_entry"],
+            lst_module_to_install=[],
+            database_name_upgrade="forged_pause_db_upgrade",
+            last_database_name="forged_pause_db",
+            is_delete_all=None,
+        )
+        self.uninstalled, self.typed_asks = [], []
+
+        def ask(prompt, default=""):
+            self.typed_asks.append(prompt)
+            if isinstance(typed, BaseException):
+                raise typed
+            return typed
+
+        def step(run):
+            self.played._bump_missing_choice(bump, version)
+            self.played._bump_delete_missing(run, bump, 0, version)
+
+        issue, _run = self.play(
+            "forged_bump_f",
+            answers,
+            {},
+            auto,
+            ask=ask,
+            add_comment_progression=lambda message: None,
+            switch_odoo=lambda odoo_version: None,
+            uninstall_list_for=lambda v, db, chosen: list(chosen),
+            uninstall_from_database=lambda modules, db, v: (
+                self.uninstalled.append(modules)
+            ),
+            install_from_database=lambda modules, db, v: None,
+            forged_bump_f=step,
+        )
+        return issue, bump
+
+    def upgrade(self, progression, auto=False):
+        """La migration de `Step1Case`, gardée dans `self.played`."""
+        self.played = super().upgrade(progression, auto)
+        return self.played
+
+    def dropped(self):
+        return [c for c in self.commands if "--only_drop" in c]
+
+    def asked_text(self, needle):
+        return [e for e in self.asked if needle in e.get("prompt", "")]
+
+    def test_the_choice_and_its_default(self):
+        self.bump_f([""])
+        (choice,) = self.asked
+        self.assertEqual(choice["kind"], "choose")
+        self.assertEqual(choice["prompt"], f"💬 {self.CHOICE}")
+        self.assertEqual(choice["default"], "1")
+        self.assertEqual(
+            [o["key"] for o in choice["options"]], ["1", "2", "3", "0"]
+        )
+        self.assertIn("(default)", choice["options"][0]["label"])
+        self.assertIn("writes", choice["options"][2]["label"])
+        self.assertIsNone(choice.get("timeout_s"))
+
+    def test_enter_deletes_them_all_and_those_of_the_bump(self):
+        for version, always in ((15, self.BUMP_15), (17, self.BUMP_17)):
+            with self.subTest(version=version):
+                self.commands.clear()
+                issue, bump = self.bump_f([""], version=version)
+                self.assertIsNone(issue)
+                self.assertTrue(bump.is_delete_all)
+                self.assertEqual(bump.lst_module_to_migrate, [])
+                self.assertEqual(self.uninstalled, [[*self.MISSING, *always]])
+                self.assertEqual(len(self.dropped()), 1)
+                # La liste des manquants n'est pas la liste supprimée.
+                self.assertEqual(
+                    bump.lst_module_missing_next_version, self.MISSING
+                )
+
+    def test_in_auto_mode_the_deadline_deletes_them_all(self):
+        # L'échéance, et l'annulation du compte à rebours (Ctrl+D comme le
+        # journal des tâches), prennent le défaut : tous.
+        for answers in ([""], [EOFError()]):
+            with self.subTest(answers=answers):
+                self.commands.clear()
+                issue, bump = self.bump_f(answers, auto=True)
+                self.assertIsNone(issue)
+                (choice,) = self.asked
+                self.assertEqual(choice["timeout_s"], TodoUpgrade.AUTO_DELAY)
+                self.assertTrue(bump.is_delete_all)
+                self.assertEqual(
+                    self.uninstalled, [[*self.MISSING, *self.BUMP_17]]
+                )
+
+    def test_3_deletes_none_and_migrates_their_code(self):
+        issue, bump = self.bump_f(["3"])
+        self.assertIsNone(issue)
+        self.assertFalse(bump.is_delete_all)
+        self.assertEqual(bump.lst_module_to_delete, [])
+        self.assertEqual((self.dropped(), self.uninstalled), ([], []))
+
+    def test_pick_one_names_it_and_no_asks_the_choice_again(self):
+        issue, _bump = self.bump_f(["2", "1", "", "n", "0"])
+        self.assertEqual(issue, "MigrationStop")
+        (pick,) = self.asked_text(self.PICK)
+        self.assertTrue(pick["multi"])
+        self.assertIsNone(pick["default"])
+        self.assertEqual(
+            [o["label"] for o in pick["options"][:2]],
+            [f"{module} - None" for module in self.MISSING],
+        )
+        (delete,) = self.asked_text(self.DELETE)
+        self.assertEqual(delete["default"], "n")
+        # Ce qui part, puis le manquant non coché, dont le code est migré.
+        self.assertEqual(
+            delete["prompt"],
+            f"💬 {self.DELETE} {self.MISSING[0]}, {self.BUMP_17[0]}?"
+            f" {self.OTHERS} {self.MISSING[1]}.",
+        )
+        self.assertEqual(len(self.asked_text(self.CHOICE)), 2)
+        self.assertEqual((self.commands, self.uninstalled), ([], []))
+
+    def test_pick_one_then_yes_deletes_it_and_those_of_the_bump(self):
+        issue, bump = self.bump_f(["2", "1", "", "y"])
+        self.assertIsNone(issue)
+        self.assertFalse(bump.is_delete_all)
+        self.assertEqual(self.uninstalled, [[self.MISSING[0], *self.BUMP_17]])
+        (more,) = self.asked_text(self.MORE)
+        self.assertEqual(more["default"], "n")
+        self.assertEqual(self.typed_asks, [])
+
+    def test_pick_none_then_a_name_deletes_only_that_name(self):
+        typed = "forged_choice_module_extra"
+        issue, bump = self.bump_f(["2", "", "y", "y"], typed=f" {typed} ,")
+        self.assertIsNone(issue)
+        self.assertFalse(bump.is_delete_all)
+        self.assertEqual(self.uninstalled, [[*self.BUMP_17, typed]])
+        self.assertEqual(len(self.typed_asks), 1)
+        (delete,) = self.asked_text(self.DELETE)
+        self.assertTrue(
+            delete["prompt"].endswith(
+                f" {self.OTHERS} {', '.join(self.MISSING)}."
+            )
+        )
+
+    def test_pick_all_deletes_them_all(self):
+        for every in ("tout", "all", "*"):
+            with self.subTest(every=every):
+                issue, bump = self.bump_f(["2", every, "", "y"])
+                self.assertIsNone(issue)
+                self.assertTrue(bump.is_delete_all)
+                (delete,) = self.asked_text(self.DELETE)
+                self.assertNotIn(self.OTHERS, delete["prompt"])
+                self.assertEqual(
+                    self.uninstalled, [[*self.MISSING, *self.BUMP_17]]
+                )
+
+    def test_ctrl_d_at_the_names_adds_none(self):
+        issue, _bump = self.bump_f(["2", "1", "y", "y"], typed=EOFError())
+        self.assertIsNone(issue)
+        self.assertEqual(self.uninstalled, [[self.MISSING[0], *self.BUMP_17]])
+
+    def test_back_or_ctrl_d_in_the_list_asks_the_choice_again(self):
+        for answer in ("0", EOFError()):
+            with self.subTest(answer=answer):
+                self.commands.clear()
+                issue, _bump = self.bump_f(["2", answer, "3"])
+                self.assertIsNone(issue)
+                self.assertEqual(len(self.asked_text(self.CHOICE)), 2)
+                self.assertEqual(self.asked_text(self.MORE), [])
+                self.assertEqual(self.dropped(), [])
+
+    def test_ctrl_d_at_the_deletion_asks_the_choice_again(self):
+        issue, _bump = self.bump_f(["2", "1", "", EOFError(), "3"])
+        self.assertIsNone(issue)
+        self.assertEqual(len(self.asked_text(self.CHOICE)), 2)
+        self.assertEqual((self.dropped(), self.uninstalled), ([], []))
+
+    def test_nothing_to_delete_asks_the_choice_again(self):
+        # Le passage à 16 ne retire rien de lui-même : une liste vide sans
+        # nom ajouté ne demande pas de confirmer une suppression vide.
+        issue, _bump = self.bump_f(["2", "", "", "3"], version=16)
+        self.assertIsNone(issue)
+        self.assertEqual(self.asked_text(self.DELETE), [])
+        self.assertEqual(len(self.asked_text(self.CHOICE)), 2)
+        self.assertEqual(self.dropped(), [])
+
+    def test_a_typo_asks_again_and_runs_nothing(self):
+        for answers in (["x", "3"], ["2", "x", "0", "3"], ["1,e", "3"]):
+            with self.subTest(answers=answers):
+                self.commands.clear()
+                issue, _bump = self.bump_f(answers)
+                self.assertIsNone(issue)
+                self.assertEqual(len(self.notices), 1)
+                self.assertEqual(self.dropped(), [])
+
+    def test_back_and_ctrl_d_stop_the_migration(self):
+        for answer in ("0", EOFError()):
+            with self.subTest(answer=answer):
+                self.commands.clear()
+                issue, _bump = self.bump_f([answer])
+                self.assertEqual(issue, "MigrationStop")
+                self.assertEqual((self.commands, self.writes), ([], []))
+
+    def test_a_closed_input_stops_without_looping(self):
+        with closed_after(1):
+            issue, _bump = self.bump_f([])
+        self.assertEqual(issue, "MigrationStop")
+        self.assertEqual(self.commands, [])
+
+
 if __name__ == "__main__":
     unittest.main()

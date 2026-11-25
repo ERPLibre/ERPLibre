@@ -936,6 +936,17 @@ class TodoUpgrade:
     AUTO_DELAY = 5
     MAX_ERROR_RETRY = 3
     MAX_ERROR_TURNS = 8
+    # Les modules que le passage à une version supprime toujours, avec les
+    # modules manquants choisis au palier F (`_bump_missing_choice`).
+    ALWAYS_REMOVED = {
+        15: (
+            "users_default_groups",
+            "web_editor_backend_context",
+            "website_google_analytics_fixed",
+        ),
+        17: ("export_delete_login_log",),
+        18: ("base_attachment_object_storage", "user_password_strength"),
+    }
 
     def prompt_auto_execute(self):
         """Proposer que les invites prennent leur défaut après un délai.
@@ -2702,98 +2713,114 @@ class TodoUpgrade:
 
     def _bump_missing_choice(self, bump, next_version):
         """Palier F, le choix, quand `bump.lst_module_missing_next_version`
-        n'est pas vide. Vide `bump.lst_module_to_migrate`, montre chaque
-        module manquant avec son numéro et son ancien chemin, et demande
-        ceux à supprimer, séparés par des virgules : « a », le défaut, les
-        prend tous ; des numéros prennent ceux-là, un numéro hors de la
-        liste ne compte pas ; « n » n'en prend aucun ; « e » demande en
-        plus des noms à ajouter. Sauf sur « n », la suppression reçoit
-        aussi les modules que le passage à 15, 17 ou 18 retire toujours.
-        Pose `bump.lst_module_to_delete`, et `bump.is_delete_all`, vrai
-        quand tous les manquants partent."""
+        n'est pas vide. Vide `bump.lst_module_to_migrate`, liste chaque
+        module manquant avec son ancien chemin, puis demande quoi en faire
+        (`choose`) : tous les supprimer, le défaut, que prend aussi
+        l'échéance du mode automatique ; en choisir (`_bump_pick_missing`),
+        d'où un renoncement ramène ici ; n'en supprimer aucun et migrer
+        leur code. Une suppression reçoit aussi les modules que le passage
+        à `next_version` retire toujours (ALWAYS_REMOVED), puis les noms
+        tapés. Pose `bump.lst_module_to_delete`, et `bump.is_delete_all`,
+        vrai quand tous les manquants partent. MigrationStop sur [0], et
+        sur Ctrl+D hors compte à rebours."""
         # TODO support when lst_module_to_migrate is fill
         bump.lst_module_to_migrate = []
+        missing = bump.lst_module_missing_next_version
+        known = self.dct_progression.get("dct_module_exist", {})
+        labels = [f"{module} - {known.get(module)}" for module in missing]
         print(
             f"👹 {t('Missing module error detected, missing in')}"
             f" Odoo{next_version} :"
         )
-        for index_missing_module, module_missing in enumerate(
-            bump.lst_module_missing_next_version
-        ):
-            old_path = self.dct_progression.get("dct_module_exist", {}).get(
-                module_missing
+        for label in labels:
+            print(f"  - {label}")
+        while True:
+            how = self.choose(
+                f"💬 {t('What to do with the missing modules?')}",
+                ["all", "pick", "migrate"],
+                default="all",
+                labels=[
+                    t("Delete them all (and those this bump always removes)"),
+                    t("Choose which ones to delete"),
+                    t(
+                        "Delete none: migrate their code (not implemented,"
+                        " writes in the addons repositories)"
+                    ),
+                ],
             )
-            print(f"[{index_missing_module}] {module_missing} - {old_path}")
-        print(f"[a] {t('All of the list above')}")
-        print(f"[e] {t('Add an extra custom one')}")
+            if how is None:
+                raise MigrationStop()
+            if how == "migrate":
+                bump.is_delete_all, bump.lst_module_to_delete = False, []
+                return
+            picked = (
+                ([*missing], [])
+                if how == "all"
+                else self._bump_pick_missing(bump, next_version, labels)
+            )
+            if picked is not None:
+                break
+        chosen, extra = picked
+        bump.is_delete_all = len(chosen) == len(missing)
+        bump.lst_module_to_delete = [
+            *chosen,
+            *self.ALWAYS_REMOVED.get(next_version, ()),
+            *extra,
+        ]
 
-        want_continue = (
-            self.ask(
-                f"💬 {t('List the missing modules to delete,')}"
-                f" {t('separated by commas. The others will be')}"
-                f" {t('migrated')}"
-                f" ({t('Enter = all, n = none')}) : ",
-                default="a",
-            )
-            .strip()
-            .lower()
+    def _bump_pick_missing(self, bump, next_version, labels):
+        """Palier F, « en choisir » : les modules manquants à supprimer,
+        cochés dans une liste numérotée dès 1 sous leurs `labels` (`choose`
+        multiple, `tout` compris), puis, sur un oui, des noms tapés en
+        plus, séparés par des virgules. Rend (cochés, tapés) une fois oui
+        répondu à la question qui nomme tout ce qui part, ceux que le
+        passage à `next_version` retire toujours compris, et les
+        manquants qui restent, dont le code sera migré ; None sur [0] ou
+        Ctrl+D à la liste, sur non ou Ctrl+D à cette question, et quand
+        rien ne partirait. Ctrl+D aux noms n'en ajoute aucun."""
+        missing = bump.lst_module_missing_next_version
+        chosen = self.choose(
+            f"💬 {t('Which missing modules to delete?')}",
+            missing,
+            multi=True,
+            labels=labels,
+            names={module: module for module in missing},
         )
-
-        bump.is_delete_all = False
-
-        # « n » saute le bloc ENTIER, ajouts par version compris :
-        # Entrée valant « toutes », il faut un mot pour dire non,
-        # et il doit vraiment ne rien supprimer.
-        if want_continue == "n":
-            want_continue = ""
-        if want_continue:
-            lst_want_continue = [a.strip() for a in want_continue.split(",")]
-            if "a" in lst_want_continue:
-                bump.is_delete_all = True
-                bump.lst_module_to_delete = [
-                    bump.lst_module_missing_next_version[a]
-                    for a in range(len(bump.lst_module_missing_next_version))
-                ]
-            else:
-                # TODO show error if the index is wrong
-                lst_want_continue_number = [
-                    int(a) for a in lst_want_continue if a.isdigit()
-                ]
-                bump.lst_module_to_delete = [
-                    bump.lst_module_missing_next_version[a]
-                    for a in lst_want_continue_number
-                    if 0 <= a < len(bump.lst_module_missing_next_version)
-                ]
-                if len(bump.lst_module_to_delete) == len(
-                    bump.lst_module_missing_next_version
-                ):
-                    bump.is_delete_all = True
-
-            if next_version == 15:
-                bump.lst_module_to_delete.append("users_default_groups")
-                bump.lst_module_to_delete.append("web_editor_backend_context")
-                bump.lst_module_to_delete.append(
-                    "website_google_analytics_fixed"
+        if chosen is None:
+            return None
+        extra = []
+        if self.confirm(
+            f"💬 {t('Add other module names to delete?')}", default=False
+        ):
+            try:
+                typed = self.ask(
+                    f"💬 {t('Module names, separated by commas:')} "
                 )
-            elif next_version == 17:
-                bump.lst_module_to_delete.append("export_delete_login_log")
-            elif next_version == 18:
-                bump.lst_module_to_delete.append(
-                    "base_attachment_object_storage"
-                )
-                bump.lst_module_to_delete.append("user_password_strength")
-
-            if "e" in lst_want_continue:
-                want_continue = (
-                    self.ask(
-                        f"💬 {t('List the module names to delete,')}"
-                        f" {t('separated by commas')} : "
-                    )
-                    .strip()
-                    .lower()
-                )
-                lst_to_extend = [a.strip() for a in want_continue.split(",")]
-                bump.lst_module_to_delete.extend(lst_to_extend)
+            except EOFError:
+                typed = ""
+            extra = [n.strip().lower() for n in typed.split(",") if n.strip()]
+        doomed = [*chosen, *self.ALWAYS_REMOVED.get(next_version, ()), *extra]
+        # Les manquants qui restent vont à `_bump_code_to_migrate`.
+        kept = [module for module in missing if module not in doomed]
+        others = (
+            " "
+            + t(
+                "The others have their code migrated, which writes in the"
+                " addons repositories: %s."
+            )
+            % ", ".join(kept)
+            if kept
+            else ""
+        )
+        if doomed and self.confirm(
+            "💬 "
+            + t("Delete these modules from the bump database: %s?")
+            % ", ".join(doomed)
+            + others,
+            default=False,
+        ):
+            return chosen, extra
+        return None
 
     def _bump_delete_missing(self, run, bump, index, next_version):
         """Palier F, la suppression. Quand `bump.lst_module_to_delete`

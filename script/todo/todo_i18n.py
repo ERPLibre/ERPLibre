@@ -13264,6 +13264,42 @@ TRANSLATIONS = {
         "fr": "manuellement puis Entrée pour continuer.",
         "en": "manually then press enter to continue.",
     },
+    "What to do with the missing modules?": {
+        "fr": "Que faire des modules manquants ?",
+        "en": "What to do with the missing modules?",
+    },
+    "Delete them all (and those this bump always removes)": {
+        "fr": "Les supprimer tous (et ceux que ce palier retire toujours)",
+        "en": "Delete them all (and those this bump always removes)",
+    },
+    "Choose which ones to delete": {
+        "fr": "Choisir lesquels supprimer",
+        "en": "Choose which ones to delete",
+    },
+    "Delete none: migrate their code (not implemented, writes in the addons repositories)": {
+        "fr": "N'en supprimer aucun : migrer leur code (non implémenté, écrit dans les dépôts d'addons)",
+        "en": "Delete none: migrate their code (not implemented, writes in the addons repositories)",
+    },
+    "Which missing modules to delete?": {
+        "fr": "Quels modules manquants supprimer ?",
+        "en": "Which missing modules to delete?",
+    },
+    "Add other module names to delete?": {
+        "fr": "Ajouter d'autres noms de modules à supprimer ?",
+        "en": "Add other module names to delete?",
+    },
+    "Module names, separated by commas:": {
+        "fr": "Noms des modules, séparés par des virgules :",
+        "en": "Module names, separated by commas:",
+    },
+    "Delete these modules from the bump database: %s?": {
+        "fr": "Supprimer ces modules de la base du palier : %s ?",
+        "en": "Delete these modules from the bump database: %s?",
+    },
+    "The others have their code migrated, which writes in the addons repositories: %s.": {
+        "fr": "Le code des autres est migré, ce qui écrit dans les dépôts d'addons : %s.",
+        "en": "The others have their code migrated, which writes in the addons repositories: %s.",
+    },
     "Missing module error detected, missing in": {
         "fr": "Erreur de module manquant détectée, manquant dans",
         "en": "Missing module error detected, missing in",
@@ -13271,22 +13307,6 @@ TRANSLATIONS = {
     "All of the list above": {
         "fr": "Toute la liste ci-dessus",
         "en": "All of the list above",
-    },
-    "Add an extra custom one": {
-        "fr": "Ajouter un module personnalisé",
-        "en": "Add an extra custom one",
-    },
-    "List the missing modules to delete,": {
-        "fr": "Énumérer les modules manquants à supprimer,",
-        "en": "List the missing modules to delete,",
-    },
-    "separated by commas. The others will be": {
-        "fr": "séparés par des virgules. Les autres seront",
-        "en": "separated by commas. The others will be",
-    },
-    "migrated": {
-        "fr": "migrés",
-        "en": "migrated",
     },
     "Migration fix for Odoo": {
         "fr": "Correctif de migration pour Odoo",
@@ -13303,14 +13323,6 @@ TRANSLATIONS = {
     "Migration fix already done for Odoo": {
         "fr": "Correctif de migration déjà fait pour Odoo",
         "en": "Migration fix already done for Odoo",
-    },
-    "List the module names to delete,": {
-        "fr": "Énumérer les noms de modules à supprimer,",
-        "en": "List the module names to delete,",
-    },
-    "separated by commas": {
-        "fr": "séparés par des virgules",
-        "en": "separated by commas",
     },
     "Missing module error": {
         "fr": "Erreur de module manquant",
@@ -13907,10 +13919,6 @@ TRANSLATIONS = {
     "nothing was changed": {
         "fr": "rien n'a été modifié",
         "en": "nothing was changed",
-    },
-    "Enter = all, n = none": {
-        "fr": "Entrée = tous, n = aucun",
-        "en": "Enter = all, n = none",
     },
     "Enter = delete, after saving them": {
         "fr": "Entrée = effacer, après les avoir sauvegardés",

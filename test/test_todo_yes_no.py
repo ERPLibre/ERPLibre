@@ -1134,6 +1134,16 @@ CONFIRM_DEFAULTS = {
     ): [False],
     (
         "script/todo/todo_upgrade.py",
+        "TodoUpgrade._bump_pick_missing",
+        "Add other module names to delete?",
+    ): [False],
+    (
+        "script/todo/todo_upgrade.py",
+        "TodoUpgrade._bump_pick_missing",
+        "Delete these modules from the bump database: %s?",
+    ): [False],
+    (
+        "script/todo/todo_upgrade.py",
         "TodoUpgrade.neutralize_cow_views",
         "Neutralize these copies so the upgrade can proceed? Their arch is"
         " kept and the change is reversible.",
@@ -1343,9 +1353,6 @@ YES_NO_COMPARES = {
     ),
     ("script/todo/todo.py", "_telemetry_tui_loop"): (
         "une pause : « r » ou oui revient au suivi, Entrée quitte"
-    ),
-    ("script/todo/todo_upgrade.py", "_bump_missing_choice"): (
-        "« n » = aucun, dans la liste des modules manquants à supprimer"
     ),
 }
 

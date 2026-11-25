@@ -218,15 +218,18 @@ SCENARIOS = {
         "replies": FRESH,
         "missing": {17: MODULES},
     },
-    "15_missing_at_bump_none": {
-        "replies": (*FRESH, ("List the missing modules", "n")),
+    "15_missing_at_bump_migrate_their_code": {
+        "replies": (*FRESH, ("What to do with the missing modules", "3")),
         "missing": {17: MODULES},
     },
     "16_missing_at_bump_one_and_extra": {
         "replies": (
             *FRESH,
-            ("List the missing modules", "1,e"),
-            ("List the module names", f"{MODULE}_extra, {MODULE}_other"),
+            ("What to do with the missing modules", "2"),
+            ("Which missing modules", "2"),
+            ("Add other module names", "y"),
+            ("Module names", f"{MODULE}_extra, {MODULE}_other"),
+            ("Delete these modules", "y"),
         ),
         "missing": {17: MODULES},
     },

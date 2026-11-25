@@ -94,6 +94,7 @@ class TestTheUninstallChoiceStops(unittest.TestCase):
     l'étape 1 ni le palier C."""
 
     QUESTION = "What to uninstall?"
+    MISSING = "What to do with the missing modules"
     GONE = f"{trace.MODULE}_gone"
     WEB = f"{trace.MODULE}_web"
 
@@ -176,11 +177,11 @@ class TestTheUninstallChoiceStops(unittest.TestCase):
                 *trace.FRESH,
                 (self.QUESTION, ""),
                 (self.QUESTION, ""),
-                ("List the missing modules", ""),
+                (self.MISSING, ""),
                 (self.QUESTION, EOFError()),
                 *trace.RESUMED,
                 ("Your choice", ""),
-                ("List the missing modules", ""),
+                (self.MISSING, ""),
                 (self.QUESTION, ""),
             ),
             missing={17: trace.MODULES},
