@@ -269,17 +269,20 @@ class TestLeDeploiementParQuestions(_Base):
         "create_cmds": ["forged create"],
     }
 
-    def deploy(self):
+    def deploy(self, sizes=False):
         """(`call`, ce que `_pve_show` a lancé, les questions
-        d'installation posées)."""
+        d'installation posées). Avec `sizes`, la RAM et les vCPU se posent
+        par le port ; chaque récapitulatif final va dans `self.summaries`."""
         shown, installs = [], []
+        self.summaries = []
         todo = self.new()
         todo._pve_host = lambda: {"target": f"root@{HOST}"}
         todo._qemu_import_module = lambda: self.MOD
         todo._qemu_prompt_distro = lambda: "debian"
         todo._qemu_prompt_version = lambda distro: "12"
-        todo._qemu_ask_ram = lambda *a: 1024
-        todo._qemu_ask_cpu = lambda *a: 2
+        if not sizes:
+            todo._qemu_ask_ram = lambda *a: 1024
+            todo._qemu_ask_cpu = lambda *a: 2
         todo._pve_show = lambda cmd, **k: shown.append(cmd) or (0, "")
         todo._pve_vms = lambda: []
         todo._qemu_default_ssh_key = lambda: ""
@@ -287,7 +290,7 @@ class TestLeDeploiementParQuestions(_Base):
         todo._qemu_host_timezone = lambda: "UTC"
         todo._qemu_install_questions = lambda *a, **k: installs.append(a)
         todo._pve_after_create = lambda *a: None
-        todo._pve_print_summary = lambda *a: None
+        todo._pve_print_summary = lambda spec, *a: self.summaries.append(spec)
 
         def call():
             with ExitStack() as stack:
@@ -334,6 +337,18 @@ class TestLeDeploiementParQuestions(_Base):
                 self.play(call, [*answers, "n"])
                 self.assertTrue(acted())
                 self.assertEqual(self.asked()[-1], install)
+
+    def test_a_letter_outside_the_sizes_is_asked_again(self):
+        # « z » n'est aucune suggestion de RAM : la question revient, et
+        # « b » prend la deuxième ; les vCPU vides gardent 2.
+        call, shown, _ = self.deploy(sizes=True)
+        self.play(call, ["z", "b", "", "o", "n"])
+        self.assertIn("forged create", shown)
+        vm = self.summaries[0]["vms"][0]
+        self.assertEqual((vm["ram"], vm["vcpus"]), (2048, 2))
+        kinds = [e["kind"] for e in self.port.events if e.get("t") == "ask"]
+        self.assertEqual(kinds, ["text"] * 3 + ["confirm"] * 2)
+        self.assertEqual(self.port.answers, [])
 
     def test_erplibre_is_installed_on_a_yes_only(self):
         def make():

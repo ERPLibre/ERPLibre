@@ -790,27 +790,29 @@ class QemuDeployMixin:
 
     @staticmethod
     def _qemu_ask_value(label, current, presets, fmt=str):
-        """Invite avec raccourcis lettrés. Renvoie '' pour « garder ».
+        """Invite avec raccourcis lettrés, une question texte du port.
+        Renvoie '' pour « garder ».
 
         Une lettre choisit une suggestion, un chiffre reste une valeur
-        littérale, vide garde la valeur actuelle. Les suggestions sont
-        réparties sur plusieurs lignes pour rester lisibles.
+        littérale, vide garde la valeur actuelle ; une lettre hors des
+        suggestions est dite et la question revient. Ctrl+D (EOFError)
+        remonte : c'est à l'appelant de la rattraper et d'abandonner son
+        formulaire. Les suggestions sont réparties sur plusieurs lignes pour
+        rester lisibles.
         """
         lst_item = [
             f"[{chr(ord('a') + i)}] {fmt(p)}" for i, p in enumerate(presets)
         ]
         for start in range(0, len(lst_item), 5):
             print("    " + "  ".join(lst_item[start : start + 5]))
-        answer = input(f"  {label} ({current}): ").strip()
-        if not answer:
-            return ""
-        if len(answer) == 1 and answer.isalpha():
+        while True:
+            answer = ui.ask(f"  {label} ({current}): ").strip()
+            if len(answer) != 1 or not answer.isalpha():
+                return answer
             index = ord(answer.lower()) - ord("a")
             if 0 <= index < len(presets):
                 return str(presets[index])
             print(f"    ⚠ {t('Invalid size.')}")
-            return ""
-        return answer
 
     def _qemu_ask_disk(self, label, current):
         raw = self._qemu_ask_value(label, current, self._QEMU_DISK_PRESETS)
@@ -872,8 +874,9 @@ class QemuDeployMixin:
 
         `selected` = liste de (d, v, ram_min, disk, arch). Renvoie
         (label, selected) où selected porte désormais les valeurs FINALES et
-        un vCPU par VM : (d, v, ram, disk, arch, vcpus) ; None pour [0]. Le
-        choix passe par `ui.choose`, x1 sur une réponse vide."""
+        un vCPU par VM : (d, v, ram, disk, arch, vcpus) ; None pour [0], ou
+        pour Ctrl+D à une valeur de « Personnalisé ». Le choix passe par
+        `ui.choose`, x1 sur une réponse vide."""
         base_ram = sum(s[2] for s in selected)  # RAM min totale (x1)
         base_vcpus = self._QEMU_BASE_VCPUS
         cpu_txt = f"{host_cpu} vCPU"
@@ -913,17 +916,20 @@ class QemuDeployMixin:
 
         # Personnalisé : une réponse vide garde la valeur du catalogue, qui
         # peut différer d'une VM à l'autre — d'où « varié » comme « actuel ».
-        cpu = self._qemu_ask_cpu(
-            t("vCPU per VM, blank = keep"), base_vcpus, host_cpu
-        )
-        ram = self._qemu_ask_ram(
-            t("New RAM in MB, blank = keep"),
-            self._qemu_shared_value([s[2] for s in selected]),
-        )
-        disk = self._qemu_ask_disk(
-            t("New disk size in G, blank = keep"),
-            self._qemu_shared_value([s[3] for s in selected]),
-        )
+        try:
+            cpu = self._qemu_ask_cpu(
+                t("vCPU per VM, blank = keep"), base_vcpus, host_cpu
+            )
+            ram = self._qemu_ask_ram(
+                t("New RAM in MB, blank = keep"),
+                self._qemu_shared_value([s[2] for s in selected]),
+            )
+            disk = self._qemu_ask_disk(
+                t("New disk size in G, blank = keep"),
+                self._qemu_shared_value([s[3] for s in selected]),
+            )
+        except EOFError:
+            return None
         return t("custom"), [
             (
                 d,
@@ -942,7 +948,8 @@ class QemuDeployMixin:
         déjà FINALES (profil de ressources appliqué). Les VM à modifier se
         choisissent sous les règles d'un choix multiple (`ui.choose`), par
         numéro, plage, nom ou `tout` ; une réponse vide n'en modifie aucune.
-        Renvoie (names, selected_maj), ou None pour [0]."""
+        Renvoie (names, selected_maj), ou None pour [0] et pour Ctrl+D à
+        l'une des valeurs, qui abandonne toute la personnalisation."""
         names = [
             self._qemu_infra_name(d, v, a) for d, v, _r, _dk, a, _c in selected
         ]
@@ -964,28 +971,31 @@ class QemuDeployMixin:
         )
         if chosen is None:
             return None
-        for i in chosen:
-            # Pour la VM i : nom, disque, RAM, vCPU (vide = garder la valeur).
-            new = input(
-                f"  {names[i]} — {t('new name (blank = keep):')} "
-            ).strip()
-            if new:
-                names[i] = new
-            dk = self._qemu_ask_disk(
-                t("New disk size in G, blank = keep"), sel[i][3]
-            )
-            if dk:
-                sel[i][3] = dk
-            rm = self._qemu_ask_ram(
-                t("New RAM in MB, blank = keep"), sel[i][2]
-            )
-            if rm:
-                sel[i][2] = rm
-            cpu = self._qemu_ask_cpu(
-                t("New vCPU count, blank = keep"), sel[i][5], host_cpu
-            )
-            if cpu:
-                sel[i][5] = cpu
+        try:
+            for i in chosen:
+                # Pour la VM i : nom, disque, RAM, vCPU (vide = garder).
+                new = ui.ask(
+                    f"  {names[i]} — {t('new name (blank = keep):')} "
+                ).strip()
+                if new:
+                    names[i] = new
+                dk = self._qemu_ask_disk(
+                    t("New disk size in G, blank = keep"), sel[i][3]
+                )
+                if dk:
+                    sel[i][3] = dk
+                rm = self._qemu_ask_ram(
+                    t("New RAM in MB, blank = keep"), sel[i][2]
+                )
+                if rm:
+                    sel[i][2] = rm
+                cpu = self._qemu_ask_cpu(
+                    t("New vCPU count, blank = keep"), sel[i][5], host_cpu
+                )
+                if cpu:
+                    sel[i][5] = cpu
+        except EOFError:
+            return None
         if len(set(names)) != len(names):
             print(f"  ⚠ {t('Duplicate names detected; keeping as entered.')}")
         return names, [tuple(s) for s in sel]
@@ -2528,7 +2538,8 @@ class QemuDeployMixin:
 
     def _qemu_ask_ai_tools(self, vm_tools):
         """(agent, nom, courriel) — rien à poser si l'outil n'est pas coché ;
-        None pour [0] au choix de l'agent (`ui.choose`).
+        None pour [0] au choix de l'agent (`ui.choose`), ou pour Ctrl+D au
+        nom ou au courriel.
 
         Le nom et le courriel sont proposés avec l'identité de l'HÔTE, qui
         est ce que la VM reçoit aujourd'hui : une réponse vide la garde. Sans
@@ -2548,8 +2559,11 @@ class QemuDeployMixin:
             return None
         hote_nom = self._qemu_host_git("user.name")
         hote_mail = self._qemu_host_git("user.email")
-        nom = input(f"    {t('Name for git')} [{hote_nom}] : ").strip()
-        mail = input(f"    {t('Email for git')} [{hote_mail}] : ").strip()
+        try:
+            nom = ui.ask(f"    {t('Name for git')} [{hote_nom}] : ").strip()
+            mail = ui.ask(f"    {t('Email for git')} [{hote_mail}] : ").strip()
+        except EOFError:
+            return None
         return agent, nom, mail
 
     def _qemu_ask_python_provider(self, arches):
@@ -2597,12 +2611,17 @@ class QemuDeployMixin:
             return "UTC"
 
     def _qemu_ask_timezone(self):
-        """Fuseau des VM à créer, celui de l'hôte par défaut.
+        """Fuseau des VM à créer, celui de l'hôte par défaut ; None pour
+        Ctrl+D.
 
         Une VM qui hérite du fuseau de son opérateur horodate ses journaux et
         ses bases comme lui ; en UTC l'écart ne se remarque qu'après coup."""
         default = self._qemu_host_timezone()
-        answer = input(f"{t('Timezone for the VMs')} ({default}): ").strip()
+        try:
+            answer = ui.ask(f"{t('Timezone for the VMs')} ({default}): ")
+        except EOFError:
+            return None
+        answer = answer.strip()
         if not answer:
             return default
         # Un fuseau inconnu ne casse pas cloud-init : il l'ignore en silence et
@@ -2616,10 +2635,14 @@ class QemuDeployMixin:
     def _qemu_ask_locale(self):
         """Locale des VM. « C.UTF-8 » par défaut : les autres déclenchent un
         locale-gen dans l'invité, de l'ordre de 30 s sur s390x — payé à chaque
-        déploiement pour un confort dont une VM jetable n'a pas besoin."""
+        déploiement pour un confort dont une VM jetable n'a pas besoin.
+        None pour Ctrl+D."""
         default = "C.UTF-8"
-        answer = input(f"{t('Locale for the VMs')} ({default}): ").strip()
-        return answer or default
+        try:
+            answer = ui.ask(f"{t('Locale for the VMs')} ({default}): ")
+        except EOFError:
+            return None
+        return answer.strip() or default
 
     def _qemu_collect_guest_cli(self, vms):
         """Invites en ligne du système invité, dans l'ordre : clé SSH,
@@ -2627,8 +2650,8 @@ class QemuDeployMixin:
         d'applications, des outils de développement et de l'interpréteur
         Python. Rend {ssh_key, timezone, locale, desktop, vm_tools,
         python_provider, app_store}, les clés dans l'ordre de la spec, ou
-        None dès qu'une liste rend None ([0], Ctrl+D), sans poser les
-        suivantes.
+        None dès qu'une liste rend None ([0], Ctrl+D) ou que Ctrl+D répond à
+        la clé, au fuseau ou à la locale, sans poser les suivantes.
 
         Le type choisi est posé sur chaque VM de `vms` qui n'en porte pas,
         et le nom de chacune prend le suffixe de son bureau, avant la
@@ -2644,14 +2667,20 @@ class QemuDeployMixin:
             if ui.confirm(t("Generate one now?"), default=True):
                 default_key = self._ssh_ensure_key()
         key_hint = default_key or t("none")
-        ssh_key = input(f"{t('SSH public key path')} ({key_hint}): ").strip()
-        if not ssh_key:
-            ssh_key = default_key
+        try:
+            ssh_key = ui.ask(f"{t('SSH public key path')} ({key_hint}): ")
+        except EOFError:
+            return None
+        ssh_key = ssh_key.strip() or default_key
         if ssh_key:
             ssh_key = os.path.expanduser(ssh_key)
 
         timezone = self._qemu_ask_timezone()
+        if timezone is None:
+            return None
         locale = self._qemu_ask_locale()
+        if locale is None:
+            return None
         # [0] à l'une des listes qui suivent renonce au déploiement, sans un
         # mot, rien n'étant encore créé.
         desktop = self._qemu_ask_desktop(
@@ -2703,6 +2732,37 @@ class QemuDeployMixin:
             "python_provider": python_provider,
             "app_store": app_store,
         }
+
+    @staticmethod
+    def _qemu_ask_parallelism(n_jobs):
+        """Nombre de déploiements en parallèle, une question texte du port,
+        pour `n_jobs` VM à créer ; None pour Ctrl+D.
+
+        Par défaut UNE EXÉCUTION PAR INSTALLATION : le plafond du nombre de
+        CPU ne s'applique pas, c'est le nombre de VM qui fait foi. « n »
+        retombe sur ce plafond, et un nombre vaut pour lui-même, 1 au
+        moins — même règle que les autres invites. Une faute est dite et la
+        question revient."""
+        default_par = n_jobs or 1
+        cpu_par = min(n_jobs, os.cpu_count() or 4) or 1
+        print(f"  [n] {t('limit to host cores')} ({cpu_par})")
+        while True:
+            try:
+                raw = ui.ask(
+                    f"{t('Parallel deployments (default:')} {default_par}, "
+                    f"{n_jobs} {t('VMs')}): "
+                )
+            except EOFError:
+                return None
+            raw = raw.strip().lower()
+            if raw == "n":
+                return cpu_par
+            if not raw:
+                return default_par
+            try:
+                return max(1, int(raw))
+            except ValueError:
+                print(f"{t('Invalid choice: ')}{raw}")
 
     def _qemu_collect_options_cli(self, vms, res_label):
         """Invites en ligne : système invité (`_qemu_collect_guest_cli`),
@@ -2817,28 +2877,13 @@ class QemuDeployMixin:
             print(t("Nothing to create - every VM already exists."))
             return None
 
-        # Nombre de déploiements en parallèle. Par défaut UNE EXÉCUTION PAR
-        # INSTALLATION : le plafond du nombre de CPU ne s'applique pas, c'est
-        # le nombre de VM qui fait foi. « n » retombe sur ce plafond, et un
-        # chiffre vaut pour lui-même — même règle que les autres invites.
-        default_par = n_jobs or 1
-        cpu_par = min(n_jobs, os.cpu_count() or 4) or 1
-        print(f"  [n] {t('limit to host cores')} ({cpu_par})")
-        raw = (
-            input(
-                f"{t('Parallel deployments (default:')} {default_par}, "
-                f"{n_jobs} {t('VMs')}): "
-            )
-            .strip()
-            .lower()
-        )
-        if raw == "n":
-            parallelism = cpu_par
-        else:
-            try:
-                parallelism = max(1, int(raw)) if raw else default_par
-            except ValueError:
-                parallelism = default_par
+        # Ctrl+D au parallélisme renonce : le clair part comme aux autres
+        # refus.
+        parallelism = self._qemu_ask_parallelism(n_jobs)
+        if parallelism is None:
+            self._qemu_set_vm_secret(None)
+            print(t("Cancelled."))
+            return None
 
         spec = {
             "res_label": res_label,

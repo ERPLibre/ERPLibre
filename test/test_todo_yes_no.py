@@ -1343,7 +1343,7 @@ YES_NO_COMPARES = {
     ("script/todo/database_manager.py", "_confirm_drop"): (
         "une confirmation tapée : « oui » ou « yes » en toutes lettres"
     ),
-    ("script/todo/qemu_deploy.py", "_qemu_collect_options_cli"): (
+    ("script/todo/qemu_deploy.py", "_qemu_ask_parallelism"): (
         "« n » y est une valeur, le plafond des cœurs de l'hôte"
     ),
     ("script/todo/todo.py", "_bootstrap"): (
