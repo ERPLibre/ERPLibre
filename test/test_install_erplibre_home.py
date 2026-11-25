@@ -882,6 +882,7 @@ class LesRefus(Installateur):
 
 INSTALLEUR = SCRIPT
 BIBLIOTHEQUE = RACINE / "script/install/erplibre_home_settings.sh"
+GARDE = RACINE / "script/manifest/repo_shrink_guard.sh"
 MAKEFILE_STREAMDECK = RACINE / "conf/make.streamdeck.Makefile"
 
 
@@ -1426,9 +1427,11 @@ class CopieDuCheckout(unittest.TestCase):
         self.tmp = Path(dossier.name)
         self.depot = self.tmp / self.NOM_DE_LA_COPIE
         (self.depot / "script/install").mkdir(parents=True)
+        (self.depot / "script/manifest").mkdir(parents=True)
         (self.depot / "manifest").mkdir()
         shutil.copy2(INSTALLEUR, self.depot / "script/install")
         shutil.copy2(BIBLIOTHEQUE, self.depot / "script/install")
+        shutil.copy2(GARDE, self.depot / "script/manifest")
         for manifeste in (
             MANIFESTE_INIT,
             MANIFESTE_EXT,
@@ -3595,12 +3598,14 @@ class TestUniteDuService(unittest.TestCase):
         with tempfile.TemporaryDirectory() as dossier:
             depot = Path(dossier, "copie du depot $exemple ${exemple} 100%")
             (depot / "script/install").mkdir(parents=True)
+            (depot / "script/manifest").mkdir(parents=True)
             for nom in (
                 "install_erplibre_home.sh",
                 "erplibre_home_settings.sh",
                 "erplibre_home_deck.sh",
             ):
                 shutil.copy2(RACINE / "script/install" / nom, depot / "script/install")
+            shutil.copy2(GARDE, depot / "script/manifest")
             unite = Path(dossier, UNITE)
             fait = sourcer(
                 'unit_content >"$UNITE"\n',

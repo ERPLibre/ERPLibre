@@ -82,6 +82,11 @@ MANIFEST_REV=$(manifest_revision) || exit 1
 
 . ./script/manifest/repo_init.sh
 repo_init -u git://127.0.0.1:9418/ -b "${MANIFEST_REV}" -m ${MANIFEST_TARGET} "$@"
+# Un sync supprimerait, avec leurs branches locales, les projets encore
+# sur le disque que le manifeste ne nomme plus : la garde les nomme et
+# arrête avant lui.
+. ./script/manifest/repo_shrink_guard.sh
+manifest_shrink_guard .venv.erplibre/bin/repo || exit 1
 # Nomme les dépôts posés sur une branche datée de mise à niveau, que le
 # sync va détacher. N'arrête jamais le script.
 .venv.erplibre/bin/python ./script/git/repo_sync_guard.py

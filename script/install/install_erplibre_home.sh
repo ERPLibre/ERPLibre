@@ -56,6 +56,8 @@ RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${RACINE}"
 # shellcheck source=script/install/erplibre_home_settings.sh
 . "${RACINE}/script/install/erplibre_home_settings.sh"
+# shellcheck source=script/manifest/repo_shrink_guard.sh
+. "${RACINE}/script/manifest/repo_shrink_guard.sh"
 
 UUID="erplibre-home@technolibre.ca"
 EXT_SRC="${RACINE}/${ERPLIBRE_HOME_EXT_DIR}"
@@ -909,25 +911,21 @@ repo_init_once() {
 }
 
 # Tout repo sync, même limité à un chemin, supprime, .git compris, chaque
-# chemin de .repo/project.list que le manifeste ne retient plus (les
-# groupes comptent). Avant un sync, un tel chemin encore sur le disque
-# arrête l'installation : c'est la fusion des manifestes (make) qui doit
-# passer d'abord. Sans project.list, aucun sync n'a eu lieu, et rien ne peut
-# être supprimé.
+# chemin de .repo/project.list que le manifeste ne retient plus (voir
+# repo_shrink_paths, dans script/manifest/repo_shrink_guard.sh). Avant un
+# sync, un tel chemin encore sur le disque arrête l'installation, nommé
+# avec le premier : c'est la fusion des manifestes (make) qui doit passer
+# d'abord. Sans project.list, aucun sync n'a eu lieu, et repo n'est pas
+# appelé.
 repo_shrink_guard() {
-    local liste="${RACINE}/.repo/project.list" retenus chemin log
-    [ -f "${liste}" ] || return 0
+    local chemins log
     log="$(repo_log)"
-    retenus="$("${REPO_CMD[@]}" list -p --all </dev/null 2>>"${log}")" \
+    chemins="$(repo_shrink_paths "${RACINE}" "${REPO_CMD[@]}" 2>>"${log}")" \
         || die "repo list impossible ; journal : ${log}"
     rm -f "${log}"
-    while IFS= read -r chemin; do
-        [ -n "${chemin}" ] || continue
-        [ -e "${RACINE}/${chemin}/.git" ] || continue
-        grep -qxF -- "${chemin}" <<<"${retenus}" && continue
-        die "un changement de manifeste en attente supprimerait ${chemin}" \
-            "au prochain repo sync : lancez make d'abord"
-    done <"${liste}"
+    [ -z "${chemins}" ] \
+        || die "un changement de manifeste en attente supprimerait" \
+            "${chemins%%$'\n'*} au prochain repo sync : lancez make d'abord"
 }
 
 # repo_dir_state DIR rend « absent » (rien, ou un répertoire vide),
