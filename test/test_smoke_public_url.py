@@ -356,13 +356,18 @@ class TestTheServerIsKilledForReal(unittest.TestCase):
 
 
 class TestOfferingTheFix(unittest.TestCase):
+    """La liste des copies à remettre : un choix multiple écrit à la main,
+    aux règles de celui du port. Rien n'est remis sans être nommé."""
+
+    KEYS = ["website_blog.blog_post_complete", "website_form.x", "web.y"]
+
     def setUp(self):
         from script.todo import todo_i18n
 
         self.addCleanup(
             setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
         )
-        todo_i18n._current_lang = "en"
+        todo_i18n.use_lang("en")
         self.applied = []
         original = smoke.apply_reset
         smoke.apply_reset = lambda db, keys: (
@@ -371,50 +376,169 @@ class TestOfferingTheFix(unittest.TestCase):
         )[1]
         self.addCleanup(setattr, smoke, "apply_reset", original)
 
-    def run_prompt(self, answer, lst_key=None):
+    def run_prompt(self, answers, lst_key=None):
+        """(ce que rend `prompt`, texte affiché) après `answers`, lues dans
+        l'ordre par un `ask` injecté, qui doit toutes les lire ; au-delà,
+        EOFError, comme Ctrl+D. Chaque question posée est dans
+        `self.asked`. Vingt questions font échouer le test plutôt que de
+        le laisser boucler."""
         import contextlib
         import io
 
         if lst_key is None:
-            lst_key = ["website_blog.blog_post_complete", "website_form.x"]
+            lst_key = self.KEYS
+        pending, self.asked = list(answers), []
+
+        def scripted(prompt=""):
+            self.asked.append(prompt)
+            if len(self.asked) > 20:
+                raise AssertionError("the question keeps coming back")
+            if not pending:
+                raise EOFError
+            return pending.pop(0)
+
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             done = smoke.prompt(
                 "db",
                 [("http://h/a", 500, ["2841"], "http://h/a")],
                 lst_key,
-                ask=lambda prompt: answer,
+                ask=scripted,
             )
+        self.assertEqual(pending, [])
         return done, out.getvalue()
 
-    def test_every_key_is_numbered(self):
-        _done, text = self.run_prompt("")
+    def test_every_key_is_numbered_and_all_is_a_word(self):
+        _done, text = self.run_prompt([""])
         self.assertIn("[1] website_blog.blog_post_complete", text)
-        self.assertIn("[a]", text)
+        self.assertNotIn("[a]", text)
+        self.assertIn("all = All of the list above", text)
+        self.assertIn("2-5 or all; empty for none", self.asked[0])
+        self.assertNotIn("Enter = all", self.asked[0])
 
     def test_a_number_applies_only_that_one(self):
-        done, _text = self.run_prompt("1")
+        done, _text = self.run_prompt(["1"])
         self.assertEqual(done, ["website_blog.blog_post_complete"])
         self.assertEqual(self.applied, [["website_blog.blog_post_complete"]])
 
-    def test_a_applies_them_all(self):
-        done, _text = self.run_prompt("a")
-        self.assertEqual(len(done), 2)
+    def test_the_all_words_apply_them_all(self):
+        for answer in ("tout", "all", "*", " TOUT "):
+            with self.subTest(answer=answer):
+                self.applied = []
+                done, _text = self.run_prompt([answer])
+                self.assertEqual(done, self.KEYS)
+                self.assertEqual(self.applied, [self.KEYS])
+
+    def test_numbers_and_ranges(self):
+        k1, k2, k3 = self.KEYS
+        cases = {"1,3": [k1, k3], "1-2": [k1, k2], "3 1": [k1, k3]}
+        for answer, expected in cases.items():
+            with self.subTest(answer=answer):
+                done, _text = self.run_prompt([answer])
+                self.assertEqual(done, expected)
 
     def test_empty_applies_nothing(self):
-        done, text = self.run_prompt("")
+        done, text = self.run_prompt([""])
         self.assertEqual(done, [])
         self.assertEqual(self.applied, [])
         self.assertIn("Kept", text)
 
-    def test_an_unknown_answer_applies_nothing(self):
-        done, text = self.run_prompt("9")
-        self.assertEqual(self.applied, [])
-        self.assertIn("Unknown choice", text)
+    def test_n_applies_nothing(self):
+        done, _text = self.run_prompt(["n"])
+        self.assertEqual((done, self.applied), ([], []))
+
+    def test_enter_at_the_default_reader_applies_nothing(self):
+        """Sans `ask`, le lecteur d'auto_ask hors mode automatique : une
+        réponse vide y vaut `DEFAULT_ANSWER`."""
+        from unittest import mock
+
+        from script.todo import auto_ask
+
+        self.addCleanup(auto_ask.export, False)
+        auto_ask.export(False)
+        with mock.patch("builtins.input", return_value="") as read:
+            done, _text = self.call_default_reader()
+        self.assertEqual(read.call_count, 1)
+        self.assertEqual((done, self.applied), ([], []))
+
+    def call_default_reader(self):
+        """`prompt` sans `ask`, comme la migration le lance."""
+        import contextlib
+        import io
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            done = smoke.prompt(
+                "db", [("http://h/a", 500, [], "http://h/a")], self.KEYS
+            )
+        return done, out.getvalue()
+
+    def test_the_deadline_applies_nothing(self):
+        """L'échéance d'un faux `make_ask` rend le défaut qu'on lui donne."""
+        from unittest import mock
+
+        given = []
+
+        class Countdown:
+            @staticmethod
+            def make_ask(default, seconds=None):
+                given.append(default)
+                return lambda prompt="": default
+
+        with mock.patch.object(smoke, "auto_ask", Countdown):
+            done, text = self.call_default_reader()
+        self.assertEqual(given, [smoke.DEFAULT_ANSWER])
+        self.assertEqual((done, self.applied), ([], []))
+        self.assertIn("Kept", text)
+
+    def test_the_deadline_line_names_only_enter(self):
+        """Le vrai compte à rebours, échu : sa ligne nomme « Entrée », la
+        réponse que l'invite propose, sans valeur brute entre parenthèses
+        qu'elle ne propose pas."""
+        from unittest import mock
+
+        from script.todo import auto_ask
+
+        self.addCleanup(auto_ask.export, False)
+        auto_ask.export(True, seconds=1)
+        with mock.patch("select.select", return_value=([], [], [])):
+            done, text = self.call_default_reader()
+        deadline = [line for line in text.splitlines() if "⏱ →" in line]
+        self.assertEqual(len(deadline), 1)
+        self.assertNotIn("(", deadline[0].split("⏱ →")[1])
+        self.assertEqual((done, self.applied), ([], []))
+
+    def test_a_is_asked_again(self):
+        done, text = self.run_prompt(["a", "n"])
+        self.assertEqual((done, self.applied), ([], []))
+        self.assertEqual(len(self.asked), 2)
+        self.assertIn("Invalid choice: a", text)
+
+    def test_a_number_out_of_the_list_is_asked_again(self):
+        for typo in ("99", "4", "0", "01", "+1", "1-4", "2-1", "1,x"):
+            with self.subTest(typo=typo):
+                self.applied = []
+                done, text = self.run_prompt([typo, "2"])
+                self.assertEqual(done, ["website_form.x"])
+                self.assertEqual(self.applied, [["website_form.x"]])
+                self.assertEqual(len(self.asked), 2)
+                self.assertIn("Invalid choice", text)
+
+    def test_a_closed_input_applies_nothing_without_looping(self):
+        done, text = self.run_prompt([])
+        self.assertEqual((done, self.applied), ([], []))
+        self.assertEqual(len(self.asked), 1)
+        self.assertIn("Kept", text)
+
+    def test_endless_typos_end_without_reset(self):
+        done, _text = self.run_prompt(["x"] * smoke.MAX_TURNS)
+        self.assertEqual((done, self.applied), ([], []))
+        self.assertEqual(len(self.asked), smoke.MAX_TURNS)
 
     def test_no_key_found_says_so(self):
-        done, text = self.run_prompt("a", lst_key=[])
+        done, text = self.run_prompt([], lst_key=[])
         self.assertEqual(done, [])
+        self.assertEqual(self.asked, [])
         self.assertIn("nothing to offer", text)
 
 

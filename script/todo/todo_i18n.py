@@ -13637,10 +13637,6 @@ TRANSLATIONS = {
         "fr": "Conservées. Rien n'a été réinitialisé.",
         "en": "Kept. Nothing was reset.",
     },
-    "Unknown choice, nothing was reset.": {
-        "fr": "Choix inconnu, rien n'a été réinitialisé.",
-        "en": "Unknown choice, nothing was reset.",
-    },
     "Delete these leftovers, or keep them?": {
         "fr": "Effacer ces restes, ou les garder ?",
         "en": "Delete these leftovers, or keep them?",
@@ -13952,10 +13948,6 @@ TRANSLATIONS = {
     "Testing every bump, as chosen earlier.": {
         "fr": "Test à chaque palier, comme choisi plus tôt.",
         "en": "Testing every bump, as chosen earlier.",
-    },
-    "numbers separated by commas, Enter = all, n =": {
-        "fr": "numéros séparés par des virgules, Entrée = toutes, n =",
-        "en": "numbers separated by commas, Enter = all, n =",
     },
     "keep": {
         "fr": "garder",

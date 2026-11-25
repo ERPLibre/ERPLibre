@@ -430,22 +430,65 @@ def apply_reset(database, lst_key):
     return done.returncode, done.stdout + done.stderr
 
 
-DEFAULT_ANSWER = "a"
+# Ce que rend l'échéance du compte à rebours : une réponse vide, qui ne
+# remet aucune copie. Un choix multiple n'a pas de défaut, et la ligne
+# d'échéance ne nomme ainsi que « Entrée », la réponse que l'invite propose.
+DEFAULT_ANSWER = ""
+# Les mots qui prennent toute la liste, ceux du choix multiple du port.
+ALL_WORDS = ("tout", "all", "*")
+# Questions posées au plus : une réponse qui ne se lit jamais finit sans
+# remise plutôt qu'en boucle, sous un `ask` qui répond toujours la même.
+MAX_TURNS = 5
+RE_NUMBER = re.compile(r"[1-9][0-9]*")
+RE_RANGE = re.compile(r"([1-9][0-9]*)-([1-9][0-9]*)")
+
+
+def chosen_keys(answer, lst_key):
+    """Les clés de `lst_key` que nomme `answer`, dans l'ordre de la liste et
+    sans doublon : des numéros tels que la liste les écrit (jamais « 01 »
+    ni « +1 »), des plages « 1-3 », ou un mot de `ALL_WORDS` pour toutes,
+    séparés de virgules ou d'espaces. [] pour une réponse vide ou « n » ;
+    None pour une réponse qui ne se lit pas ainsi, un numéro hors de la
+    liste compris.
+
+    Trois lectures diffèrent du choix multiple du port (`ui.port`) : « n »
+    vaut aucune où le port redemande ; « 0 » est une faute, la liste
+    n'affichant pas de [0] Retour ; le nom exact d'une copie ne se lit pas,
+    seul son numéro la choisit."""
+    typed = answer.strip().lower()
+    if typed in ("", "n"):
+        return []
+    picked = set()
+    for token in filter(None, re.split(r"[\s,]+", typed)):
+        span = RE_RANGE.fullmatch(token)
+        if token in ALL_WORDS:
+            picked.update(range(1, len(lst_key) + 1))
+        elif RE_NUMBER.fullmatch(token) and int(token) <= len(lst_key):
+            picked.add(int(token))
+        elif span and int(span[1]) <= int(span[2]) <= len(lst_key):
+            picked.update(range(int(span[1]), int(span[2]) + 1))
+        else:
+            return None
+    return [key for n, key in enumerate(lst_key, 1) if n in picked]
 
 
 def prompt(database, lst_failure, lst_key, ask=None):
-    """Proposer de corriger, puis dire ce qu'il reste. Rend les clés traitées.
+    """Proposer de remettre sur leur vue module les copies `lst_key`, puis
+    les remettre (`apply_reset`). Rend les clés remises, [] sans remise.
 
-    Détecter sans offrir le geste, c'est laisser relever des identifiants
-    dans une trace pour les traduire en clés à la main — au moment précis où
-    l'on veut juste que la page réponde.
+    Un choix multiple, lu par `chosen_keys` : des numéros, des plages ou
+    `tout` remettent les copies nommées ; une réponse vide, « n »,
+    l'échéance du compte à rebours et Ctrl+D n'en remettent aucune ; une
+    faute le dit et la question revient, `MAX_TURNS` fois au plus. Ce
+    processus, lancé à part par la migration, n'a pas le port de TODO : la
+    règle s'écrit ici, et `ask` (une question, une réponse) vient
+    d'`auto_ask.make_ask`, qui compte à rebours en mode automatique, ou
+    d'`input` sans lui.
     """
     if not lst_key:
         print(f"ℹ -> {t('No parent view named: nothing to offer.')}")
         return []
     if ask is None:
-        # Lancé à part par la migration : sans lecteur temporisé, cette
-        # question arrêtait net une exécution automatique.
         ask = (
             auto_ask.make_ask(DEFAULT_ANSWER)
             if auto_ask
@@ -454,31 +497,25 @@ def prompt(database, lst_failure, lst_key, ask=None):
     print(f"\n✨ {t('Copies to reset onto their module view')} :")
     for index, key in enumerate(lst_key, start=1):
         print(f"   [{index}] {key}")
-    print(f"   [a] {t('All of the list above')}")
-    answer = (
-        ask(
-            f"💬 {t('Which one(s) to reset?')}"
-            f" ({t('numbers separated by commas, Enter = all, n =')}"
-            f" {t('nothing')}) : "
-        )
-        .strip()
-        .lower()
+    print(f"   {t('all')} = {t('All of the list above')}")
+    question = (
+        f"💬 {t('Which one(s) to reset?')}"
+        f" {t('Several: 1 3, 2-5 or all; empty for none: ')}"
     )
-    # « n », et non plus le vide : Entrée vaut « toutes » maintenant, et une
-    # sortie sans mot pour dire non serait une sortie sans issue.
-    if not answer or answer == "n":
+    lst_chosen = None
+    for _turn in range(MAX_TURNS):
+        try:
+            answer = ask(question)
+        except EOFError:
+            print()
+            break
+        lst_chosen = chosen_keys(answer, lst_key)
+        if lst_chosen is not None:
+            break
+        print(f"⚠️ {t('Invalid choice: ')}{answer.strip()}")
+    if not lst_chosen:
         print(f"ℹ -> {t('Kept. Nothing was reset.')}")
         return []
-    if answer == "a":
-        lst_chosen = list(lst_key)
-    else:
-        lst_chosen = []
-        for part in answer.replace(" ", "").split(","):
-            if part.isdigit() and 1 <= int(part) <= len(lst_key):
-                lst_chosen.append(lst_key[int(part) - 1])
-        if not lst_chosen:
-            print(f"⚠️ {t('Unknown choice, nothing was reset.')}")
-            return []
     status, output = apply_reset(database, lst_chosen)
     print(output.strip()[-2000:])
     if status == 2:

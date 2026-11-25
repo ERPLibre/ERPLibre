@@ -1951,10 +1951,13 @@ class TestTheToolsLaunchedApart(unittest.TestCase):
         self.assertIn("Enter = delete", source)
         self.assertIn("k = ", source)
 
-    def test_the_smoke_reset_defaults_to_all(self):
+    def test_the_smoke_reset_defaults_to_none(self):
+        # Un choix multiple n'a pas de défaut (A.4) : l'échéance rend une
+        # réponse vide, qui n'en remet aucune.
         import smoke_public_url
 
-        self.assertEqual(smoke_public_url.DEFAULT_ANSWER, "a")
+        self.assertEqual(smoke_public_url.DEFAULT_ANSWER, "")
+        self.assertEqual(smoke_public_url.chosen_keys("", ["x"]), [])
 
     def test_the_scss_default_follows_what_the_checkout_can_do(self):
         # « a » là où `reset_asset` n'existe pas (avant la 13.0) ferait
