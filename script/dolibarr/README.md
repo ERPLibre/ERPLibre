@@ -72,6 +72,10 @@ module whose activation would disable another is refused. The demo is
 `--demo-again`) or `official` (the official demo dump: backup, load, upgrade,
 admin password reset, other accounts disabled, public access keys rotated;
 the site stays stopped if that fails).
+Both demos need a native development instance; `official` also needs
+MariaDB. `official` replaces the database, so the country, company and
+modules of the configuration are not applied (`setup.py` says so); the API,
+if asked, is applied after the load with a new key.
 
 A value that is absent or empty leaves the instance as it is; an equal one
 does nothing; a different one overwrites. `--dry-run` prints old → new and

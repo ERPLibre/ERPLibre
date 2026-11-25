@@ -75,6 +75,11 @@ est refusé. La démonstration est `none`, `generated` (les générateurs de
 vidage de démonstration officiel : sauvegarde, chargement, mise à niveau,
 mot de passe admin réinitialisé, autres comptes désactivés, clés d'accès
 publiques renouvelées ; le site reste arrêté en cas d'échec).
+Les deux démonstrations exigent une instance de développement native ;
+`official` exige aussi MariaDB. `official` remplace la base : le pays, la
+société et les modules de la configuration ne s'appliquent donc pas
+(`setup.py` le dit) ; l'API, si elle est demandée, s'applique après le
+chargement avec une clé neuve.
 
 Une valeur absente ou vide laisse l'instance telle quelle ; une valeur égale
 ne fait rien ; une valeur différente écrase. `--dry-run` affiche ancien →
