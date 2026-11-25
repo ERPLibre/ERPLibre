@@ -4665,6 +4665,34 @@ class TestCiblesDeLExtension(unittest.TestCase):
             ["%s/LC_MESSAGES/%s.mo" % (langue, domaine()) for langue in langues()],
         )
 
+    @SANS_EXTENSION
+    @unittest.skipUnless(shutil.which("msgfmt"), "msgfmt absent")
+    def test_extension_i18n_compile_compiles_a_po_added_to_po(self):
+        """La cible parcourt po/*.po : une langue ajoutée à po/ est compilée
+        sans retouche de la recette."""
+        po = self.source / "po"
+        po.mkdir()
+        for fichier in (EXTENSION / "po").glob("*.po"):
+            shutil.copy2(fichier, po)
+        (po / "eo.po").write_text(
+            'msgid ""\nmsgstr ""\n'
+            '"Content-Type: text/plain; charset=UTF-8\\n"\n\n'
+            'msgid "Settings"\nmsgstr "Agordoj"\n',
+            encoding="utf-8",
+        )
+        fait = self.faire(MAKEFILE_INSTALLATION, "extension_i18n_compile")
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        self.assertEqual(
+            sorted(
+                str(p.relative_to(self.source / "locale"))
+                for p in (self.source / "locale").rglob("*.mo")
+            ),
+            [
+                "%s/LC_MESSAGES/%s.mo" % (langue, domaine())
+                for langue in sorted(langues() + ["eo"])
+            ],
+        )
+
 
 @unittest.skipUnless(
     shutil.which("git") and (RACINE / ".git").exists(), "not a git checkout"

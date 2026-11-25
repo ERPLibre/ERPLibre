@@ -257,11 +257,14 @@ odoo_version_remove_odoo_12:
 odoo_version_remove_all:
 	./.venv.erplibre/bin/python ./script/version/odoo_version_remove.py --all $(if $(filter 1,$(DRY)),--dry-run,)
 
+# one catalogue per po/*.po: a language added to po/ needs no edit here
 extension_i18n_compile: erplibre_home_extension_present
-	@for lang in en fr; do \
+	@for po in script/gnome-extension/erplibre_home/po/*.po; do \
+		[ -e "$$po" ] || continue; \
+		lang=$$(basename "$$po" .po); \
 		mkdir -p script/gnome-extension/erplibre_home/locale/$$lang/LC_MESSAGES; \
 		msgfmt -o script/gnome-extension/erplibre_home/locale/$$lang/LC_MESSAGES/erplibre-home.mo \
-		       script/gnome-extension/erplibre_home/po/$$lang.po; \
+		       "$$po" || exit 1; \
 	done
 
 .PHONY: extension_i18n_compile
