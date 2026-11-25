@@ -232,6 +232,15 @@ le deck : le service, ou **Démarrer le programme du deck** dans le
 panneau, reste arrêté pendant un jeu. Dans un jeu, un seul programme du
 deck tourne à la fois : un second sort avec le code 2 et nomme le premier.
 Pour libérer le deck, fermer le jeu.
+Un jeu oublié dans un terminal garde le deck, et le service arrêté, jusqu'à
+la fin de son dernier processus : TODO › ERPLibre Home › État et Diagnostic
+disent depuis combien de temps le détenteur tient le verrou. Un
+programme du deck lancé à la main, d'un terminal, prend le verrou de la
+même façon : le service sort alors avec le code 2, que systemd ne relance
+pas, tant que ce programme tourne, et l'État nomme le détenteur et son PID.
+Une fois qu'il a fini,
+`systemctl --user start erplibre-home-streamdeck.service`, un
+rebranchement ou la prochaine ouverture de session relance le service.
 En dernier recours, le diagnostic Stream Deck de TODO nomme chaque
 processus qui tient le verrou, le jeu entier, pour un seul `kill` ; un
 `kill` sur le PID que nomme le verrou atteint lui aussi chaque processus du

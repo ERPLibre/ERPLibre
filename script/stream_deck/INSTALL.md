@@ -222,7 +222,14 @@ holder exits with code 2 and names the program and PID that hold the deck,
 so the service, or **Start deck program** in the panel, stays down while a
 game runs. Inside a game, one deck program runs at a time: a second one
 exits with code 2 and names the first. To free the deck, close the game.
-As a last resort, TODO's Stream Deck diagnosis names every process that
+A game forgotten in a terminal keeps the deck, and the service down, until
+its last process ends: TODO › ERPLibre Home › Status and Diagnosis say for
+how long the holder has held the lock. A deck program started by hand,
+from a terminal, takes the lock the same way: the service then exits with
+code 2, which systemd does not retry, until that program ends, and
+Status names the holder and its PID. Once it ends,
+`systemctl --user start erplibre-home-streamdeck.service`, a replug or
+the next login starts the service again. As a last resort, TODO's Stream Deck diagnosis names every process that
 holds the lock, the whole game, for one `kill`; a `kill` on the PID the
 lock names also reaches every process of the game. `systemctl --user`
 controls the service:

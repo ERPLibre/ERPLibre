@@ -1176,6 +1176,10 @@ TRANSLATIONS = {
         "fr": "brancher un Stream Deck",
         "en": "plug a Stream Deck in",
     },
+    "for {duration}": {
+        "fr": "depuis {duration}",
+        "en": "for {duration}",
+    },
     "The deck is held by": {
         "fr": "Le deck est tenu par",
         "en": "The deck is held by",

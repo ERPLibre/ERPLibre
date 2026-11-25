@@ -398,7 +398,14 @@ holder exits with code 2 and names the program and PID that hold the deck,
 so the service, or **Start deck program** in the panel, stays down while a
 game runs. Inside a game, one deck program runs at a time: a second one
 exits with code 2 and names the first. To free the deck, close the game.
-As a last resort, TODO's Stream Deck diagnosis names every process that
+A game forgotten in a terminal keeps the deck, and the service down, until
+its last process ends: TODO › ERPLibre Home › Status and Diagnosis say for
+how long the holder has held the lock. A deck program started by hand,
+from a terminal, takes the lock the same way: the service then exits with
+code 2, which systemd does not retry, until that program ends, and
+Status names the holder and its PID. Once it ends,
+`systemctl --user start erplibre-home-streamdeck.service`, a replug or
+the next login starts the service again. As a last resort, TODO's Stream Deck diagnosis names every process that
 holds the lock, the whole game, for one `kill`; a `kill` on the PID the
 lock names also reaches every process of the game. `systemctl --user`
 controls the service:
@@ -468,6 +475,15 @@ le deck : le service, ou **Démarrer le programme du deck** dans le
 panneau, reste arrêté pendant un jeu. Dans un jeu, un seul programme du
 deck tourne à la fois : un second sort avec le code 2 et nomme le premier.
 Pour libérer le deck, fermer le jeu.
+Un jeu oublié dans un terminal garde le deck, et le service arrêté, jusqu'à
+la fin de son dernier processus : TODO › ERPLibre Home › État et Diagnostic
+disent depuis combien de temps le détenteur tient le verrou. Un
+programme du deck lancé à la main, d'un terminal, prend le verrou de la
+même façon : le service sort alors avec le code 2, que systemd ne relance
+pas, tant que ce programme tourne, et l'État nomme le détenteur et son PID.
+Une fois qu'il a fini,
+`systemctl --user start erplibre-home-streamdeck.service`, un
+rebranchement ou la prochaine ouverture de session relance le service.
 En dernier recours, le diagnostic Stream Deck de TODO nomme chaque
 processus qui tient le verrou, le jeu entier, pour un seul `kill` ; un
 `kill` sur le PID que nomme le verrou atteint lui aussi chaque processus du

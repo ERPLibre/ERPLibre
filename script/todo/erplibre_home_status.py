@@ -28,6 +28,9 @@ Les faits :
   écrit le verrou (deck_lock.holder_running) ; faux quand il est libre ;
 - lock_pids : [pid] des processus qui ont le verrou ouvert, [] quand il
   est libre ; pour un jeu, tout son arbre, l'enveloppe fût-elle morte ;
+- lock_age : secondes depuis que le détenteur tient le verrou, None quand
+  il est libre ou que le fichier ne se lit pas : le détenteur écrit son
+  texte en le prenant, l'âge est celui de cette écriture ;
 - decks : les périphériques USB du vendeur 0fd9, triés par chemin sysfs,
   chacun {"product": nom annoncé, "" s'il manque ; "id_product" ;
   "model": nom du modèle d'après streamdeck_models, "" s'il est inconnu ;
@@ -52,6 +55,7 @@ import glob
 import importlib.util
 import os
 import re
+import time
 
 from script.todo import erplibre_home_service as service
 from script.todo.streamdeck_models import model_name
@@ -473,10 +477,41 @@ def collect(
         "lock": tenu[:2] if tenu else None,
         "lock_running": deck_lock.holder_running(tenu) if tenu else False,
         "lock_pids": deck_lock.holder_pids(verrou) if tenu else [],
+        "lock_age": _age(verrou) if tenu else None,
         "decks": decks_with_vm(
             plugged_decks(sysfs, devfs, owner_of), run, mapping_path, uid
         ),
     }
+
+
+def _age(chemin):
+    """Les secondes écoulées depuis la dernière écriture de `chemin`,
+    jamais négatives ; None quand il ne se lit pas."""
+    try:
+        return max(0, int(time.time() - os.stat(chemin).st_mtime))
+    except OSError:
+        return None
+
+
+def _duree(secondes):
+    """« 42 s » sous la minute, « 10 min » sous l'heure, « 2 h 05 min »
+    au-delà : les heures ne passent pas aux jours, un jeu oublié se compte
+    en heures."""
+    if secondes < 60:
+        return "%d s" % secondes
+    minutes = secondes // 60
+    if minutes < 60:
+        return "%d min" % minutes
+    return "%d h %02d min" % (minutes // 60, minutes % 60)
+
+
+def _depuis(facts):
+    """« for <durée> », précédé d'une espace, quand l'âge du verrou est
+    connu ; rien sinon."""
+    age = facts.get("lock_age")
+    if age is None:
+        return ""
+    return " " + t("for {duration}").format(duration=_duree(age))
 
 
 def _actif(extension):
@@ -558,10 +593,11 @@ def status_lines(facts):
         pid = facts["lock"][0]
         if not facts["lock_running"]:
             pid = "%s, %s" % (pid, t("no longer running"))
-        verrou = "%s %s (PID %s)" % (
+        verrou = "%s %s (PID %s)%s" % (
             t("Deck lock: held by"),
             facts["lock"][1],
             pid,
+            _depuis(facts),
         )
     else:
         verrou = t("Deck lock: free")
@@ -834,6 +870,7 @@ def _tenu(facts):
     else:
         remede = ferme
     return (
-        "%s %s (PID %s)" % (t("The deck is held by"), detenteur, pid),
+        "%s %s (PID %s)%s"
+        % (t("The deck is held by"), detenteur, pid, _depuis(facts)),
         remede,
     )

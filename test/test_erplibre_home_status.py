@@ -36,6 +36,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -106,6 +107,7 @@ def faits(**changes):
         "lock": ("4242", "tiler"),
         "lock_running": True,
         "lock_pids": [4242],
+        "lock_age": None,
         "decks": [deck()],
     }
     base.update(changes)
@@ -376,6 +378,7 @@ class LaCollecte(unittest.TestCase):
                 "lock": None,
                 "lock_running": False,
                 "lock_pids": [],
+                "lock_age": None,
                 "decks": [],
             },
             recu,
@@ -450,6 +453,24 @@ class LaCollecte(unittest.TestCase):
         recu = self.collecter({})
         self.assertEqual(("777", "game"), recu["lock"])
         self.assertEqual([os.getpid()], recu["lock_pids"])
+
+    @SANS_DECK
+    def test_the_lock_age_is_the_age_of_the_holder_text(self):
+        """Le détenteur écrit son texte en prenant le verrou : l'âge du
+        fichier est le temps depuis lequel il tient le deck."""
+        chemin = self.tmp / "deck.lock"
+        chemin.parent.mkdir(parents=True, exist_ok=True)
+        os.chmod(chemin.parent, 0o700)
+        tenu = open(chemin, "w", encoding="utf-8")
+        self.addCleanup(tenu.close)
+        tenu.write("777 game\n")
+        tenu.flush()
+        fcntl.flock(tenu, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        pris = time.time() - 7500
+        os.utime(chemin, (pris, pris))
+        age = self.collecter({})["lock_age"]
+        self.assertGreaterEqual(age, 7500)
+        self.assertLess(age, 7560)
 
     @SANS_DECK
     def test_the_lock_pid_is_running_only_with_its_start_time(self):
@@ -631,6 +652,21 @@ class LEtat(unittest.TestCase):
                 faits(decks=[deck(product="", model="Stream Deck XL")])
             ),
         )
+
+    def test_a_held_lock_says_for_how_long(self):
+        for age, duree in (
+            (42, "42 s"),
+            (600, "10 min"),
+            (7500, "2 h 05 min"),
+            (90000, "25 h 00 min"),
+        ):
+            with self.subTest(age=age):
+                self.assertIn(
+                    "Deck lock: held by game (PID 777) for %s" % duree,
+                    statut.status_lines(
+                        faits(lock=("777", "game"), lock_age=age)
+                    ),
+                )
 
     def test_a_lock_naming_a_process_gone_says_so(self):
         self.assertIn(
@@ -868,6 +904,26 @@ class LeDiagnostic(unittest.TestCase):
             (
                 "The deck is held by game (PID 777)",
                 "close the game; as a last resort: kill 777 778 779",
+            ),
+            problemes,
+        )
+
+    def test_a_game_left_open_says_how_long_it_has_held_the_deck(self):
+        """Un jeu oublié dans un terminal garde le deck, et le service
+        arrêté, jusqu'à sa fin : la diagnostic dit depuis combien de temps,
+        et comment le terminer."""
+        problemes = statut.diagnosis_lines(
+            faits(
+                unit_active="inactive",
+                lock=("777", "game"),
+                lock_pids=[777, 778],
+                lock_age=7500,
+            )
+        )
+        self.assertIn(
+            (
+                "The deck is held by game (PID 777) for 2 h 05 min",
+                "close the game; as a last resort: kill 777 778",
             ),
             problemes,
         )
