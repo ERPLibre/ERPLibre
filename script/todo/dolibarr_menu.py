@@ -690,6 +690,7 @@ class DolibarrMenuMixin:
             if not path:
                 print(t("Cancelled."))
                 return
+            path = os.path.expanduser(path)
         else:
             cfg = dolibarr_prompts.ask_config(setup_config.initial())
             if cfg is None:
@@ -711,9 +712,14 @@ class DolibarrMenuMixin:
                 print(t("Cancelled."))
                 return
             confirm = f" --confirm {shlex.quote(name)}"
-        self.execute.exec_command_live(
+        status = self.execute.exec_command_live(
             f"{SETUP_CLI} {base}{confirm}", source_erplibre=False
         )
+        if status == 0:
+            self.execute.exec_command_live(
+                f"{SETUP_CLI} --instance {shlex.quote(name)} --show",
+                source_erplibre=False,
+            )
 
     def _dolibarr_detect(self):
         """Ce poste, un hôte de ~/.ssh/config ou tous : detect.py sonde et

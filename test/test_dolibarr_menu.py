@@ -723,6 +723,7 @@ class TestConfigurer(Banc):
             [
                 f"{SETUP} --instance erp --config {path} --dry-run",
                 f"{SETUP} --instance erp --config {path}",
+                f"{SETUP} --instance erp --show",
             ],
         )
 
@@ -741,9 +742,20 @@ class TestConfigurer(Banc):
             [
                 f"{SETUP} --instance erp --config {path} --dry-run",
                 f"{SETUP} --instance erp --config {path} --confirm erp",
+                f"{SETUP} --instance erp --show",
             ],
         )
         self.assertEqual(len(self.lancer_setup(["1", path, "y", "er"])), 1)
+
+    def test_failed_apply_shows_nothing(self):
+        self.registre = {"erp": dict(DEV)}
+        lances = self.lancer_setup(["1", "/x/c.json", "y"], statuts=(0, 1))
+        self.assertEqual(len(lances), 2)
+
+    def test_typed_home_path_is_expanded(self):
+        self.registre = {"erp": dict(DEV)}
+        lances = self.lancer_setup(["1", "~/c.json", "n"])
+        self.assertNotIn("~", lances[0])
 
     def test_no_on_dry_run_applies_nothing(self):
         self.registre = {"erp": dict(DEV)}
