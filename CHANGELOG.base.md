@@ -1106,6 +1106,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Execute › Deploy › QEMU/KVM › Deploy VM(s) (one or many), at the prompts: a no or Ctrl+D at « Continue despite these collisions? », or at the orphan disks kept, gives up and drops the VM account password from TODO's memory, as a no to the final confirmation does; it stayed there after the deployment was given up
 - Assistant › Modem › Probe the audio path, under Sound and devices: the PCM mode to try is chosen from a list of the three modes, by its number in the list, [1] to [3], where it was typed as 0 to 2, the mode kept marked as the default; a typo is said and the question comes back, where it silently probed the mode kept, and [0] or Ctrl+D goes back without placing the call
 - Execute › Analyse module › Disable auto_install in repositories of the manifest: Ctrl+D at the commit or the push question goes back without rewriting the manifests, where it meant no and rewrote the manifests of each checked repository without a commit, or committed them without pushing
+- Execute › Code › Update › Upgrade Odoo - Migration Database: relaunched after a stop during step 1, the migration keeps the database name it had, instead of adding « _neutralize » to it a second time
 
 <!-- [fr] -->
 
@@ -1368,6 +1369,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Exécution › Déployer › QEMU/KVM › Déployer une ou plusieurs VM, aux invites : un non ou Ctrl+D à « Continuer malgré ces collisions ? », ou aux disques orphelins gardés, renonce et retire de la mémoire de TODO le mot de passe du compte de la VM, comme un non à la confirmation finale ; il y restait après l'abandon du déploiement
 - Assistant › Modem › Sonder le chemin audio, sous Son et peripheriques : le mode PCM à essayer se choisit dans la liste des trois modes, par son numéro dans la liste, de [1] à [3], là où il se tapait de 0 à 2, le mode retenu marqué par défaut ; une faute est dite et la question revient, là où elle sondait en silence le mode retenu, et [0] ou Ctrl+D revient sans appeler
 - Exécution › Analyse module › Désactiver auto_install dans des dépôts du manifeste : Ctrl+D à la question du commit ou à celle du push revient sans réécrire les manifestes, là où il valait non et réécrivait les manifestes de chaque dépôt coché, sans commit, ou les committait sans les pousser
+- Exécution › Code › Mise à jour › Mise à jour Odoo - Migration de base de données : relancée après un arrêt pendant l'étape 1, la migration garde le nom de base qu'elle avait, au lieu de lui ajouter une seconde fois « _neutralize »
 
 <!-- [en] -->
 ## Removed

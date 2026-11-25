@@ -102,6 +102,10 @@ GLOBAL_PROGRESSION_KEY = frozenset(
         # justement ce qu'on vient consulter après être revenu.
         "lst_event",
         "config_database_name",
+        # Vrai quand `config_database_name` porte le « _neutralize » que
+        # l'étape 1 lui ajoute : il suit le nom, sinon une relance le
+        # suffixerait une seconde fois.
+        "config_database_suffixed",
         "config_migrate_repo",
         "date_create",
         "date_update",
@@ -2005,9 +2009,13 @@ class TodoUpgrade:
         """La porte de la neutralisation (`ask_gate`), posée tant que
         `dct_progression` ne porte pas `state_1_neutralize_database` :
         « 1 » l'ignore ; toute autre réponse la demande, ajoute
-        « _neutralize » à `run.database_name` et l'écrit dans
-        `config_database_name`. Pose `run.do_neutralize`, vrai quand la
-        neutralisation est demandée."""
+        « _neutralize » à `run.database_name` sauf quand
+        `config_database_suffixed` dit que c'est fait, et écrit les deux.
+        Le suffixe s'écrit avant le drapeau : une relance après un arrêt
+        entre les deux garde le nom suffixé. Un nom qui finit déjà par
+        « _neutralize » au premier passage est suffixé : restaurer sous
+        lui supprimerait la base qui le porte. Pose `run.do_neutralize`,
+        vrai quand la neutralisation est demandée."""
         do_neutralize = False
         if not self.dct_progression.get("state_1_neutralize_database"):
             print(f"[1] {t('Ignore the database neutralization')}")
@@ -2022,11 +2030,13 @@ class TodoUpgrade:
             )
             if wait_continue != "1":
                 do_neutralize = True
-                run.database_name += "_neutralize"
-                self.dct_progression["config_database_name"] = (
-                    run.database_name
-                )
-                self.write_config()
+                if not self.dct_progression.get("config_database_suffixed"):
+                    run.database_name += "_neutralize"
+                    self.dct_progression["config_database_name"] = (
+                        run.database_name
+                    )
+                    self.dct_progression["config_database_suffixed"] = True
+                    self.write_config()
         run.do_neutralize = do_neutralize
 
     def _step1_restore(self, run):

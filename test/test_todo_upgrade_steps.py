@@ -459,5 +459,110 @@ class TestBackGate(unittest.TestCase):
         self.assertTrue(stopped)
 
 
+class TestStep1KeepsTheNeutralizedName(StatusCase):
+    """L'étape 1 suffixe « _neutralize » une seule fois.
+
+    `config_database_name` porte le suffixe, et `config_database_suffixed`
+    le dit, avant que `state_1_neutralize_database` ne soit écrit : un
+    arrêt entre les deux laisse ce drapeau faux, et la relance repose la
+    question de la porte sur un nom déjà suffixé.
+    """
+
+    SUFFIXED = {
+        "config_database_name": "forged_pause_db_neutralize",
+        "config_database_suffixed": True,
+    }
+
+    def step1(self, progression, answer="", default="forged_pause_db"):
+        """(nom de travail, commandes lancées, progression) après le nom,
+        la porte, la restauration et la neutralisation de l'étape 1, la
+        porte recevant `answer`, le nom proposé valant `default` et
+        accepté d'une réponse vide."""
+        import contextlib
+        import io
+        import types
+
+        upgrade = TodoUpgrade.__new__(TodoUpgrade)
+        upgrade.dct_progression = dict(progression)
+        upgrade.file_path = "forged_pause_db.zip"
+        upgrade.write_config = lambda: None
+        upgrade.ask = lambda prompt: ""
+        upgrade.ask_gate = lambda prompt, default="": answer
+        upgrade.copy_to_image_db = lambda path: True
+        commands = []
+
+        def execute(command, **kwargs):
+            commands.append(command)
+            return 0, command
+
+        upgrade.todo_upgrade_execute = execute
+        run = types.SimpleNamespace(
+            default_database_name=default, start_version=16
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            upgrade._step1_database_name(run)
+            upgrade._step1_neutralize_gate(run)
+            upgrade._step1_restore(run)
+            upgrade._step1_neutralize(run)
+        return run.database_name, commands, upgrade.dct_progression
+
+    def test_a_relaunch_after_the_restore_neutralizes_the_same_base(self):
+        # La restauration a réussi, la neutralisation non : la relance la
+        # rejoue sur la base restaurée, pas sur un nom suffixé deux fois.
+        name, commands, progression = self.step1(
+            {**self.SUFFIXED, "state_1_restore_database": True}
+        )
+        self.assertEqual(name, "forged_pause_db_neutralize")
+        self.assertEqual(
+            progression["config_database_name"], "forged_pause_db_neutralize"
+        )
+        self.assertEqual(
+            commands,
+            [
+                "./script/addons/update_prod_to_dev.sh"
+                " forged_pause_db_neutralize"
+            ],
+        )
+        self.assertTrue(progression["state_1_neutralize_database"])
+
+    def test_a_relaunch_before_the_restore_restores_under_the_same_name(self):
+        name, commands, _ = self.step1(dict(self.SUFFIXED))
+        self.assertEqual(name, "forged_pause_db_neutralize")
+        self.assertIn("--database forged_pause_db_neutralize ", commands[0])
+
+    def test_a_first_run_suffixes_once(self):
+        name, commands, progression = self.step1(
+            {"config_database_name": "forged_pause_db"}
+        )
+        self.assertEqual(name, "forged_pause_db_neutralize")
+        self.assertEqual(
+            progression["config_database_name"], "forged_pause_db_neutralize"
+        )
+        self.assertIn("--database forged_pause_db_neutralize ", commands[0])
+        self.assertTrue(progression["config_database_suffixed"])
+
+    def test_a_first_run_suffixes_a_name_that_ends_like_the_suffix(self):
+        # Le nom proposé d'une sauvegarde « …_neutralize.zip » finit déjà
+        # par le suffixe : restaurer sous lui supprimerait la base qui le
+        # porte, la restauration vise donc le nom suffixé.
+        name, commands, progression = self.step1(
+            {}, default="forged_pause_db_neutralize"
+        )
+        self.assertEqual(name, "forged_pause_db_neutralize_neutralize")
+        self.assertIn(
+            "--database forged_pause_db_neutralize_neutralize ", commands[0]
+        )
+        self.assertTrue(progression["config_database_suffixed"])
+
+    def test_skipping_the_neutralization_keeps_the_name(self):
+        name, commands, progression = self.step1(
+            {"config_database_name": "forged_pause_db"}, answer="1"
+        )
+        self.assertEqual(name, "forged_pause_db")
+        self.assertNotIn("config_database_suffixed", progression)
+        self.assertEqual(len(commands), 1, commands)
+        self.assertTrue(progression["state_1_neutralize_database"])
+
+
 if __name__ == "__main__":
     unittest.main()

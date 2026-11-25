@@ -677,6 +677,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Exécution › Déployer › QEMU/KVM › Déployer une ou plusieurs VM, aux invites : un non ou Ctrl+D à « Continuer malgré ces collisions ? », ou aux disques orphelins gardés, renonce et retire de la mémoire de TODO le mot de passe du compte de la VM, comme un non à la confirmation finale ; il y restait après l'abandon du déploiement
 - Assistant › Modem › Sonder le chemin audio, sous Son et peripheriques : le mode PCM à essayer se choisit dans la liste des trois modes, par son numéro dans la liste, de [1] à [3], là où il se tapait de 0 à 2, le mode retenu marqué par défaut ; une faute est dite et la question revient, là où elle sondait en silence le mode retenu, et [0] ou Ctrl+D revient sans appeler
 - Exécution › Analyse module › Désactiver auto_install dans des dépôts du manifeste : Ctrl+D à la question du commit ou à celle du push revient sans réécrire les manifestes, là où il valait non et réécrivait les manifestes de chaque dépôt coché, sans commit, ou les committait sans les pousser
+- Exécution › Code › Mise à jour › Mise à jour Odoo - Migration de base de données : relancée après un arrêt pendant l'étape 1, la migration garde le nom de base qu'elle avait, au lieu de lui ajouter une seconde fois « _neutralize »
 
 ## Retiré
 
