@@ -507,6 +507,11 @@ class TestNoPromptOfTheMigrationCanHang(unittest.TestCase):
         # Appelée DEPUIS le déroulé : une pause qu'elle pose sans compte à
         # rebours bloque la migration automatique.
         "internal_module_upgrade",
+        # Appelées par `internal_module_upgrade` : le remote d'une branche
+        # à pousser compte à rebours lui aussi.
+        "check_and_clone_source_to_target_migration_code",
+        "get_local_branch_remote_actual_branch_git",
+        "ask_remote",
         "prompt_cow_prediction",
         "prompt_uninstall_theme",
         "prompt_reset_stale_cow_views",

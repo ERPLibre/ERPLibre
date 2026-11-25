@@ -1199,8 +1199,14 @@ class TodoUpgrade:
         les règles d'un sélecteur ; [0], Ctrl+D, ou une réponse vide d'un
         choix sans défaut reviennent avant que le checkout change de
         version d'Odoo ou que rien ne soit migré, comme un nom de module
-        vide, et Ctrl+D au nom du module ou au chemin."""
-        print("Welcome to Odoo module upgrade processus with ERPLibre 🤖")
+        vide, et Ctrl+D au nom du module ou au chemin. Une pause suit chaque
+        palier, le dernier compris (`pause`) ; MigrationStop levée dans un
+        palier, après `switch_odoo`, arrête la migration en disant sur
+        quelle version le checkout est resté. Levée au menu d'erreur de
+        `switch_odoo`, elle remonte sans version : `switch_odoo` ne dit pas
+        laquelle de ses deux commandes a échoué, ni donc si la bascule a eu
+        lieu."""
+        print(t("Welcome to the Odoo module upgrade with ERPLibre") + " 🤖")
 
         if os.path.exists(UPGRADE_DATABASE_CONFIG_LOG):
             with open(UPGRADE_DATABASE_CONFIG_LOG, "r") as f:
@@ -1243,20 +1249,24 @@ class TodoUpgrade:
             # TODO detect from manifest version
 
             self.switch_odoo(next_version)
-            self.install_OCA_odoo_module_migrator()
+            try:
+                self.install_OCA_odoo_module_migrator()
 
-            self.internal_module_upgrade(
-                next_version, lst_module_to_migrate_all, []
-            )
+                self.internal_module_upgrade(
+                    next_version, lst_module_to_migrate_all, []
+                )
 
-            for commit_path in set_path_migrate_addons:
-                cmd = f"./script/code/git_commit_migration_addons_path.py --path {commit_path} --odoo_version {next_version}.0"
-                self.todo_upgrade_execute(cmd)
-            print(set_path_migrate_addons)
-            self.ask(
-                f"💬 {t('Please validate git commit on repos, press to')}"
-                f" {t('continue')} : "
-            )
+                for commit_path in set_path_migrate_addons:
+                    cmd = f"./script/code/git_commit_migration_addons_path.py --path {commit_path} --odoo_version {next_version}.0"
+                    self.todo_upgrade_execute(cmd)
+                print(set_path_migrate_addons)
+                self.pause(
+                    f"💬 {t('Validate the git commits on the repositories')}"
+                )
+            except MigrationStop:
+                arret = t("Stopped. The checkout is on odoo%s.0.")
+                print(f"\n⏹ {arret % next_version}")
+                return
 
     def _module_upgrade_what(self):
         """Ce qu'Upgrade Module migre : (modules, version de départ,
@@ -1294,7 +1304,7 @@ class TodoUpgrade:
             lst_dir_path, versions = choisi
         elif status in ("path", "repo"):
             try:
-                self.dir_path = ui.ask("💬 Path : ").strip()
+                self.dir_path = ui.ask(f"💬 {t('Path')} : ").strip()
             except EOFError:
                 return None
         elif status == "browse":
@@ -1337,7 +1347,7 @@ class TodoUpgrade:
         ce qui se dit.
         """
         try:
-            module_name = ui.ask("💬 Module name : ").strip().lower()
+            module_name = ui.ask(f"💬 {t('Module name')} : ").strip().lower()
         except EOFError:
             return None
         # Un nom vide ne désigne aucun module : rien à basculer.
@@ -1437,6 +1447,12 @@ class TodoUpgrade:
         lst_module_to_migrate_all,
         lst_path_git_clone_migrate,
     ):
+        """Migre le code de `lst_module_to_migrate_all` vers `next_version`
+        (odoo_module_migrate), puis, vers 17 et 18, ses vues. Une pause
+        (`pause`) suit chaque lot de commandes et précède celui des vues :
+        MigrationStop sur [0], et sur Ctrl+D hors compte à rebours, avant
+        la commande suivante. Appelée par Upgrade Module et par le palier G
+        de la migration de base."""
         has_cmd = False
         cmd_parallel = "parallel :::"
         for dct_module in lst_module_to_migrate_all:
@@ -1476,9 +1492,7 @@ class TodoUpgrade:
                 print("List of path with migrate code :")
                 print(lst_path_git_clone_migrate)
                 print("ℹ To show repo status :\nmake repo_show_status")
-                self.ask(
-                    f"💬 {t('Check the migrated code, press to continue')} : "
-                )
+                self.pause(f"💬 {t('Check the migrated code')}")
 
             # source_module_path = dct_module_result.get(
             #     "source_module_path"
@@ -1514,10 +1528,10 @@ class TodoUpgrade:
 
         if next_version in [18]:
             # TODO need odoo 18, validate python version without switch
-            status = self.ask(
-                f"💬 {t('Please validate the repo is ready to run')}"
-                f" views_migration_18, {t('press to continue')} : "
-            ).strip()
+            self.pause(
+                f"💬 {t('Validate that the repo is ready to run')}"
+                " views_migration_18"
+            )
             # Apply modification with views_migration_18
             has_cmd = False
             # cmd_serial = ""
@@ -1539,16 +1553,13 @@ class TodoUpgrade:
                 print("List of module with migration 18 :")
                 print(lst_module_to_migrate_all)
                 print("ℹ To show repo status :\nmake repo_show_status")
-                self.ask(
-                    f"💬 {t('Check the migrated code, press to continue')}"
-                    " (18) : "
-                )
+                self.pause(f"💬 {t('Check the migrated code')} (18)")
 
         if next_version == 17:
-            status = self.ask(
-                f"💬 {t('Please validate the repo is ready to run')}"
-                f" views_migration_17, {t('press to continue')} : "
-            ).strip()
+            self.pause(
+                f"💬 {t('Validate that the repo is ready to run')}"
+                " views_migration_17"
+            )
             # Apply modification with views_migration_17
             has_cmd = False
             cmd_serial = ""
@@ -1574,10 +1585,7 @@ class TodoUpgrade:
                 print("List of module with migration 17 :")
                 print(lst_module_to_migrate_all)
                 print("ℹ To show repo status :\nmake repo_show_status")
-                self.ask(
-                    f"💬 {t('Check the migrated code, press to continue')}"
-                    " (17) : "
-                )
+                self.pause(f"💬 {t('Check the migrated code')} (17)")
 
     def execute_odoo_upgrade(self):
         # TODO update dev environment for git project
@@ -4840,8 +4848,8 @@ class TodoUpgrade:
                 remote = lst_output[0].strip()
                 # TODO write this modification into repo manifest
             else:
-                remote = input(
-                    "👹 BUG, you need to push last branch. Please write the remote/ :"
+                remote = self.ask_remote(
+                    t("The branch is not pushed. Remote:")
                 )
         else:
             local_branch, remote, remote_branch = (
@@ -4935,21 +4943,33 @@ class TodoUpgrade:
             if len(parts) >= 4:
                 # The remote and remote branch are in the 4th part, e.g., '[origin/main]'
                 remote_info = parts[3].strip("[]")
-                # Split 'origin/main' into 'origin' and 'main'
-                # remote, remote_branch = remote_info.split("/", 1)
-                try:
-                    remote, remote_branch = remote_info.split("/", 1)
-                except ValueError as e:
-                    # # TODO this means no remote, take default one? or last one?
-                    # # TODO supporter la migration 17 vers 18
-                    # print("👹 BUG, you need to push ")
+                if "/" not in remote_info:
                     # TODO search remote and associate branch
-                    value = input(
-                        "👹 BUG, you need to push last branch. Please write the remote/branch_name :"
+                    remote_info = self.ask_remote(
+                        t("The branch is not pushed. Remote/branch:"),
+                        branch=True,
                     )
-                    remote, remote_branch = value.split("/", 1)
+                # Split 'origin/main' into 'origin' and 'main'
+                remote, remote_branch = remote_info.split("/", 1)
                 return parts[1], remote, remote_branch
         return None, None, None
+
+    def ask_remote(self, text, branch=False):
+        """Le remote tapé à `text` (`ask`, à rebours en mode automatique),
+        sans ses blancs ; avec `branch`, un « remote/branche », redemandé
+        tant qu'il n'a pas de « / ». Vide, Ctrl+D et l'échéance disent de
+        pousser la branche, puis lèvent MigrationStop."""
+        while True:
+            try:
+                answer = self.ask(f"💬 {text} ").strip()
+            except EOFError:
+                answer = ""
+            if not answer:
+                print(t("Push the branch to its remote, then relaunch."))
+                raise MigrationStop()
+            if not branch or "/" in answer:
+                return answer
+            print(f"{t('Not a remote/branch: ')}{answer}")
 
     MAX_EVENT = 200
 

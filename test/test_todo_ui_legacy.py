@@ -145,7 +145,6 @@ RAW_CALLS = {
     "script/todo/sms/menu.py": 2,
     "script/todo/sms/tui.py": 1,
     "script/todo/todo.py": 56,
-    "script/todo/todo_upgrade.py": 2,
     "script/todo/transform_menu.py": 3,
     "script/todo/ui/navigator.py": 1,
     "script/todo/vpn_menu.py": 6,

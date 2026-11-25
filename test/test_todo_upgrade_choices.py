@@ -9,9 +9,11 @@ sur une version d'Odoo, clone le migrateur et migre le code. Ici, rien de
 cela ne part : `switch_odoo`, `install_OCA_odoo_module_migrator`,
 `internal_module_upgrade` et `todo_upgrade_execute` sont des doubles qui
 notent leur appel, le navigateur de fichiers un double qui ne choisit
-rien, et le journal de migration un fichier d'un répertoire jetable. La
-reprise d'une migration et l'étape à rejouer tournent dans un répertoire
-courant jetable, où s'écrit l'archive du journal.
+rien, et le journal de migration un fichier d'un répertoire jetable. Les
+pauses de la migration du code et le remote d'une branche à pousser se
+jouent sur ces mêmes doubles. La reprise d'une migration et l'étape à
+rejouer tournent dans un répertoire courant jetable, où s'écrit l'archive
+du journal.
 """
 
 import builtins
@@ -26,9 +28,14 @@ import tempfile
 import unittest
 from unittest import mock
 
-from script.todo import auto_ask, todo_upgrade
+from script.todo import auto_ask, todo_upgrade, ui
 from script.todo.todo_i18n import t
-from script.todo.todo_upgrade import TodoUpgrade
+from script.todo.todo_upgrade import MigrationStop, TodoUpgrade
+from script.todo.ui import port
+from script.todo.ui.port import ScriptedPort
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from closed_input import closed_after  # noqa: E402
 
 
 class Arret(Exception):
@@ -74,6 +81,12 @@ class Banc(unittest.TestCase):
         self.addCleanup(patcher.stop)
         NavigateurQuiRenonce.ouverts = []
         self.trouves = [["forged_module", "/forged"]]
+        self.leve = {}
+        # La porte des pauses exporte le mode automatique dans
+        # l'environnement : il est rendu tel qu'il était.
+        environnement = mock.patch.dict(os.environ)
+        environnement.start()
+        self.addCleanup(environnement.stop)
 
     def migrer(
         self,
@@ -90,7 +103,9 @@ class Banc(unittest.TestCase):
         qui vient avant la question visée ne passe pas pour elle. Le
         premier `switch_odoo` arrête la migration après l'avoir noté
         (`Arret`), sauf avec `arret` faux : la migration va alors au bout,
-        et `ask`, la pause après chaque palier, est noté aussi.
+        et `pause`, la pause après chaque palier, est notée puis posée
+        pour de vrai : elle lit une réponse. Un double nommé dans
+        `self.leve` lève son exception une fois son appel noté.
         `check_addons_exist` trouve le module demandé, `self.trouves`, et
         `internal_module_upgrade` complète son troisième argument comme le
         vrai, chaque dépôt cible une fois ; les arguments sont notés tels
@@ -104,6 +119,8 @@ class Banc(unittest.TestCase):
         def noter(nom):
             def double(*args, **kwargs):
                 gestes.append((nom, copy.deepcopy(args)))
+                if nom in self.leve:
+                    raise self.leve[nom]
                 if nom == "internal_module_upgrade":
                     for module in args[1]:
                         if module["target_addons_path"] not in args[2]:
@@ -112,8 +129,8 @@ class Banc(unittest.TestCase):
                     raise Arret
                 if nom == "check_addons_exist":
                     return [], [], self.trouves, []
-                if nom == "ask":
-                    return ""
+                if nom == "pause":
+                    return TodoUpgrade.pause(upgrade, *args, **kwargs)
 
             return double
 
@@ -123,7 +140,7 @@ class Banc(unittest.TestCase):
             "internal_module_upgrade",
             "todo_upgrade_execute",
             "check_addons_exist",
-            "ask",
+            "pause",
         ):
             setattr(upgrade, nom, noter(nom))
         suite = iter(reponses)
@@ -298,31 +315,30 @@ class TestLaMigrationDuCode(Banc):
                 f" --path {os.path.dirname(cible)}"
                 f" --odoo_version {suivante}.0"
             )
-            pause = (
-                f"💬 {t('Please validate git commit on repos, press to')}"
-                f" {t('continue')} : "
-            )
+            pause = f"💬 {t('Validate the git commits on the repositories')}"
             gestes += [
                 ("switch_odoo", (suivante,)),
                 ("install_OCA_odoo_module_migrator", ()),
                 ("internal_module_upgrade", (suivante, [module], [])),
                 ("todo_upgrade_execute", (commit,)),
-                ("ask", (pause,)),
+                ("pause", (pause,)),
             ]
         return gestes
 
     def test_a_repo_migrates_each_of_its_modules_at_each_step(self):
-        gestes = self.migrer(["2", self.depot, "1", "2"], arret=False)
+        gestes = self.migrer(["2", self.depot, "1", "2", "", ""], arret=False)
         self.assertEqual(gestes, self.paliers(12, 14))
 
     def test_a_module_by_its_path_migrates_one_step(self):
-        gestes = self.migrer(["1", "1", self.module, "1", "1"], arret=False)
+        gestes = self.migrer(
+            ["1", "1", self.module, "1", "1", ""], arret=False
+        )
         self.assertEqual(gestes, self.paliers(12, 13))
 
     def test_a_directory_from_the_browser_migrates_its_modules(self):
         NavigateurQuiChoisit.choix = self.depot
         gestes = self.migrer(
-            ["", "1", "1"], arret=False, navigateur=NavigateurQuiChoisit
+            ["", "1", "1", ""], arret=False, navigateur=NavigateurQuiChoisit
         )
         self.assertEqual(gestes, self.paliers(12, 13))
 
@@ -332,7 +348,9 @@ class TestLaMigrationDuCode(Banc):
         trouve = ("check_addons_exist", (["forged_module"],))
         for nom in ("forged_module", "  Forged_Module "):
             with self.subTest(nom=nom):
-                gestes = self.migrer(["1", "2", nom, "12", "2"], arret=False)
+                gestes = self.migrer(
+                    ["1", "2", nom, "12", "2", "", ""], arret=False
+                )
                 self.assertEqual(
                     gestes,
                     [("switch_odoo", (12,)), trouve, *self.paliers(12, 14)],
@@ -346,7 +364,7 @@ class TestLaMigrationDuCode(Banc):
         self.trouves = []
         NavigateurQuiChoisit.choix = self.depot
         gestes = self.migrer(
-            ["1", "2", "forged_module", "1", "1"],
+            ["1", "2", "forged_module", "1", "1", ""],
             arret=False,
             navigateur=NavigateurQuiChoisit,
         )
@@ -364,7 +382,9 @@ class TestLaMigrationDuCode(Banc):
         du premier."""
         upgrade = TodoUpgrade(todo=None)
         gestes = self.migrer(
-            ["1", "1", self.module, "1", "1"], arret=False, upgrade=upgrade
+            ["1", "1", self.module, "1", "1", ""],
+            arret=False,
+            upgrade=upgrade,
         )
         self.assertEqual(gestes, self.paliers(12, 13))
         self.assertEqual(NavigateurQuiRenonce.ouverts, [])
@@ -375,6 +395,259 @@ class TestLaMigrationDuCode(Banc):
         trouve = ("check_addons_exist", (["forged_module"],))
         self.assertEqual(gestes, [("switch_odoo", (12,)), trouve])
         self.assertEqual(len(NavigateurQuiRenonce.ouverts), 1)
+
+    def arret(self, version):
+        return t("Stopped. The checkout is on odoo%s.0.") % version
+
+    def test_zero_or_ctrl_d_between_two_steps_stops_there(self):
+        """[0] ou Ctrl+D à la pause d'après un palier : rien ne bascule
+        plus, et l'arrêt dit la version où le checkout est resté."""
+        for retour in ("0", EOFError()):
+            with self.subTest(retour=retour):
+                gestes = self.migrer(
+                    ["2", self.depot, "1", "2", retour], arret=False
+                )
+                self.assertEqual(gestes, self.paliers(12, 13))
+                self.assertIn(self.arret(13), self.ecran)
+
+    def test_c_continues_to_the_next_step_then_pauses_after_the_last(self):
+        gestes = self.migrer(["2", self.depot, "1", "2", "c", ""], arret=False)
+        self.assertEqual(gestes, self.paliers(12, 14))
+        self.assertNotIn(self.arret(14), self.ecran)
+
+    def test_in_auto_mode_the_deadline_continues(self):
+        """En mode automatique, la pause compte à rebours : l'échéance
+        continue, après chaque palier."""
+        upgrade = TodoUpgrade(todo=None)
+        upgrade.auto_execute = True
+        entendu = []
+
+        def echeance(text, default, seconds):
+            entendu.append(seconds)
+            return default
+
+        with mock.patch.dict(port.ORIGINAL, {"auto_ask.ask": echeance}):
+            gestes = self.migrer(
+                ["2", self.depot, "1", "2"], arret=False, upgrade=upgrade
+            )
+        self.assertEqual(gestes, self.paliers(12, 14))
+        self.assertEqual(entendu, [TodoUpgrade.AUTO_DELAY] * 2)
+
+    def test_a_stop_inside_a_step_names_the_checkout_version(self):
+        """MigrationStop levée dans un palier, par une pause de la migration
+        du code, le remote d'une branche à pousser ou le menu d'erreur d'un
+        commit : rien d'autre ne part, et l'arrêt dit la version du
+        checkout."""
+        for nom, fait in (
+            ("internal_module_upgrade", 3),
+            ("todo_upgrade_execute", 4),
+        ):
+            with self.subTest(nom=nom):
+                self.leve = {nom: MigrationStop()}
+                gestes = self.migrer(["2", self.depot, "1", "2"], arret=False)
+                self.assertEqual(gestes, self.paliers(12, 13)[:fait])
+                self.assertIn(self.arret(13), self.ecran)
+
+
+class TestLesPausesDuCodeMigre(unittest.TestCase):
+    """Les pauses d'`internal_module_upgrade`, qu'appellent Upgrade Module
+    et le palier G de la migration de base : après la migration du code,
+    puis, vers 17 et 18, avant et après les vues migrées. Entrée continue ;
+    [0] et Ctrl+D lèvent MigrationStop, et rien de ce qui suit la pause
+    n'est lancé. `todo_upgrade_execute` et le clone du dépôt cible sont des
+    doubles."""
+
+    # Les pauses de chaque version, et les commandes lancées avant chacune.
+    LANCEES = {14: [1], 17: [1, 1, 2], 18: [1, 1, 2]}
+
+    def setUp(self):
+        environnement = mock.patch.dict(os.environ)
+        environnement.start()
+        self.addCleanup(environnement.stop)
+
+    def lancer(self, version, reponses):
+        """(MigrationStop levée, commandes lancées, pauses posées) sur
+        `reponses`, qui doivent toutes être lues."""
+        upgrade = TodoUpgrade(todo=None)
+        lancees = []
+        upgrade.todo_upgrade_execute = lambda cmd, **kw: lancees.append(cmd)
+        upgrade.check_and_clone_source_to_target_migration_code = (
+            lambda *args: None
+        )
+        module = {
+            "module_name": "forged_choice_module",
+            "source_module_path": "/forged/source/forged_choice_module",
+            "source_addons_path": "/forged/source",
+            "target_addons_path": "/forged/target",
+            "source_version_odoo": version - 1,
+            "target_version_odoo": version,
+        }
+        arrete = False
+        with (
+            mock.patch.object(builtins, "input", side_effect=AssertionError),
+            contextlib.redirect_stdout(io.StringIO()),
+            ui.bind(ScriptedPort(list(reponses))) as scripte,
+        ):
+            try:
+                upgrade.internal_module_upgrade(version, [module], [])
+            except MigrationStop:
+                arrete = True
+        self.assertEqual(scripte.answers, [])
+        pauses = [e for e in scripte.events if e.get("kind") == "choose"]
+        return arrete, lancees, pauses
+
+    def test_enter_at_each_pause_runs_everything(self):
+        for version, lancees in self.LANCEES.items():
+            with self.subTest(version=version):
+                arrete, faites, pauses = self.lancer(
+                    version, [""] * len(lancees)
+                )
+                self.assertFalse(arrete)
+                self.assertEqual(len(faites), lancees[-1])
+                self.assertEqual(len(pauses), len(lancees))
+                for pause in pauses:
+                    touches = [o["key"] for o in pause["options"]]
+                    self.assertEqual(touches, ["c", "0"])
+
+    def test_zero_or_ctrl_d_at_each_pause_stops_there(self):
+        for version, lancees in self.LANCEES.items():
+            for rang, avant in enumerate(lancees):
+                for retour in ("0", EOFError()):
+                    with self.subTest(
+                        version=version, rang=rang, retour=retour
+                    ):
+                        arrete, faites, pauses = self.lancer(
+                            version, [*[""] * rang, retour]
+                        )
+                        self.assertTrue(arrete)
+                        self.assertEqual(len(faites), avant)
+                        self.assertEqual(len(pauses), rang + 1)
+
+    def test_a_closed_input_stops_at_the_first_pause(self):
+        with closed_after(1):
+            arrete, faites, pauses = self.lancer(14, [])
+        self.assertTrue(arrete)
+        self.assertEqual((len(faites), len(pauses)), (1, 1))
+
+
+class TestLeRemoteAPousser(unittest.TestCase):
+    """Le remote d'un dépôt dont la branche n'est pas poussée, demandé avant
+    de cloner le dépôt de la version suivante : un remote quand le dépôt
+    n'en a aucun (`check_and_clone_source_to_target_migration_code`), un
+    « remote/branche » quand la branche n'en suit aucune
+    (`get_local_branch_remote_actual_branch_git`). Vide, Ctrl+D et
+    l'échéance du mode automatique disent de pousser la branche, puis
+    lèvent MigrationStop avant toute autre commande git ; sans « / », le
+    « remote/branche » est redemandé. Les commandes git sont des doubles."""
+
+    def setUp(self):
+        racine = tempfile.TemporaryDirectory()
+        self.addCleanup(racine.cleanup)
+        self.source = os.path.join(racine.name, "odoo16.0", "forged_repo")
+        self.cible = os.path.join(racine.name, "odoo17.0", "forged_repo")
+        os.makedirs(os.path.join(self.source, ".git"))
+        environnement = mock.patch.dict(os.environ)
+        environnement.start()
+        self.addCleanup(environnement.stop)
+
+    def cloner(self, reponses, sans_remote, auto=False):
+        """(MigrationStop levée, commandes lancées, invites lues) ; le dépôt
+        source n'a aucun remote avec `sans_remote`, sinon une branche qui
+        n'en suit aucun. Une réponse qui est une exception est levée ;
+        une invite de plus que de réponses fait échouer le test."""
+        upgrade = TodoUpgrade(todo=None)
+        upgrade.auto_execute = auto
+        lancees, invites = [], []
+        suite = iter(reponses)
+
+        def executer(cmd, **kwargs):
+            lancees.append(cmd)
+            sortie = []
+            if "--show-current" in cmd:
+                sortie = ["16.0-forged\n"]
+            elif "git branch -vv" in cmd:
+                if sans_remote:
+                    return 1, cmd, []
+                sortie = ["* 16.0-forged abc1234 forged commit\n"]
+            elif "get-url" in cmd:
+                sortie = ["forged_repo_url\n"]
+            return 0, cmd, sortie
+
+        def repondre(prompt=""):
+            invites.append(prompt)
+            reponse = next(suite, AssertionError(f"sans réponse : {prompt}"))
+            if isinstance(reponse, BaseException):
+                raise reponse
+            return reponse
+
+        upgrade.todo_upgrade_execute = executer
+        arrete = False
+        ecran = io.StringIO()
+        with (
+            mock.patch.object(builtins, "input", repondre),
+            mock.patch("select.select", return_value=([], [], [])),
+            contextlib.redirect_stdout(ecran),
+        ):
+            try:
+                upgrade.check_and_clone_source_to_target_migration_code(
+                    17, self.source, self.cible
+                )
+            except MigrationStop:
+                arrete = True
+        self.ecran = ecran.getvalue()
+        self.assertEqual(next(suite, None), None, "réponse non lue")
+        return arrete, lancees, invites
+
+    @staticmethod
+    def git_vers_la_cible(lancees):
+        return [c for c in lancees if "get-url" in c or "git clone" in c]
+
+    def test_empty_or_ctrl_d_stops_before_cloning(self):
+        for sans_remote in (True, False):
+            for retour in ("", "  ", EOFError()):
+                with self.subTest(sans_remote=sans_remote, retour=retour):
+                    arrete, lancees, invites = self.cloner(
+                        [retour], sans_remote
+                    )
+                    self.assertTrue(arrete)
+                    self.assertEqual(len(invites), 1)
+                    self.assertEqual(self.git_vers_la_cible(lancees), [])
+                    self.assertIn(
+                        t("Push the branch to its remote, then relaunch."),
+                        self.ecran,
+                    )
+
+    def test_in_auto_mode_the_deadline_stops_without_waiting(self):
+        for sans_remote in (True, False):
+            with self.subTest(sans_remote=sans_remote):
+                arrete, lancees, invites = self.cloner(
+                    [], sans_remote, auto=True
+                )
+                self.assertTrue(arrete)
+                self.assertEqual(invites, [])
+                self.assertEqual(self.git_vers_la_cible(lancees), [])
+
+    def test_a_remote_typed_clones_from_it(self):
+        for sans_remote, reponse in (
+            (True, " forged_remote "),
+            (False, "forged_remote/16.0-forged"),
+        ):
+            with self.subTest(sans_remote=sans_remote):
+                arrete, lancees, _invites = self.cloner([reponse], sans_remote)
+                self.assertFalse(arrete)
+                url = [c for c in lancees if "get-url" in c]
+                self.assertEqual(len(url), 1)
+                self.assertIn("git remote get-url forged_remote ", url[0])
+                self.assertEqual(len(self.git_vers_la_cible(lancees)), 2)
+
+    def test_a_remote_branch_without_a_slash_is_asked_again(self):
+        for fin in ("forged_remote/16.0-forged", EOFError()):
+            with self.subTest(fin=fin):
+                arrete, lancees, invites = self.cloner(["x", fin], False)
+                self.assertEqual(len(invites), 2)
+                self.assertEqual(invites[0], invites[1])
+                self.assertIn(f"{t('Not a remote/branch: ')}x", self.ecran)
+                self.assertEqual(arrete, isinstance(fin, EOFError))
 
 
 class TestLesInstantanesCOW(unittest.TestCase):

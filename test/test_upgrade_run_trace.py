@@ -205,7 +205,9 @@ class TestTheUninstallChoiceStops(unittest.TestCase):
 
 class TestThePausesStop(unittest.TestCase):
     """Les pauses de la migration (`pause`) : avant OpenUpgrade, après les
-    doublons du palier F et après le test Selenium d'un palier. [0] et
+    doublons du palier F, après le test Selenium d'un palier, et celles de
+    la migration du code d'un module au palier G
+    (`internal_module_upgrade`). [0] et
     Ctrl+D y arrêtent la migration (MigrationStop) sans rien écrire de
     plus dans la progression ; Entrée continue (la référence). Ctrl+D à
     la sauvegarde de la fin n'en lance aucune et la migration finit."""
@@ -248,6 +250,19 @@ class TestThePausesStop(unittest.TestCase):
             self.SELENIUM,
             (*trace.FRESH, ("Open the server with Selenium", "y")),
         )
+
+    def test_after_the_code_of_the_missing_modules_is_migrated(self):
+        self.stops_at(
+            "Check the migrated code",
+            (*trace.FRESH, ("What to do with the missing modules", "3")),
+            missing={17: trace.MODULES},
+        )
+
+    def test_before_the_views_are_migrated(self):
+        for version in (17, 18):
+            self.stops_at(
+                f"ready to run views_migration_{version}", trace.FRESH
+            )
 
     def test_the_pause_before_openupgrade_offers_b_and_t(self):
         events = self.play(trace.FRESH)

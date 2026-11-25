@@ -14132,21 +14132,42 @@ TRANSLATIONS = {
         "fr": "Trop de tours sur cette invite : on passe.",
         "en": "Too many turns on this prompt: moving on.",
     },
-    "Please validate git commit on repos, press to": {
-        "fr": "Veuillez valider les commits sur les dépôts, appuyez pour",
-        "en": "Please validate git commit on repos, press to",
+    "Welcome to the Odoo module upgrade with ERPLibre": {
+        "fr": "Bienvenue dans la migration du code d'un module Odoo avec ERPLibre",
+        "en": "Welcome to the Odoo module upgrade with ERPLibre",
     },
-    "Check the migrated code, press to continue": {
-        "fr": "Vérifiez le code migré, appuyez pour continuer",
-        "en": "Check the migrated code, press to continue",
+    "Module name": {"fr": "Nom du module", "en": "Module name"},
+    "Validate the git commits on the repositories": {
+        "fr": "Validez les commits git sur les dépôts",
+        "en": "Validate the git commits on the repositories",
     },
-    "Please validate the repo is ready to run": {
-        "fr": "Veuillez valider que le dépôt est prêt pour",
-        "en": "Please validate the repo is ready to run",
+    "Stopped. The checkout is on odoo%s.0.": {
+        "fr": "Arrêté. Le checkout est sur odoo%s.0.",
+        "en": "Stopped. The checkout is on odoo%s.0.",
     },
-    "press to continue": {
-        "fr": "appuyez pour continuer",
-        "en": "press to continue",
+    "Check the migrated code": {
+        "fr": "Vérifiez le code migré",
+        "en": "Check the migrated code",
+    },
+    "Validate that the repo is ready to run": {
+        "fr": "Validez que le dépôt est prêt pour",
+        "en": "Validate that the repo is ready to run",
+    },
+    "The branch is not pushed. Remote:": {
+        "fr": "La branche n'est pas poussée. Remote :",
+        "en": "The branch is not pushed. Remote:",
+    },
+    "The branch is not pushed. Remote/branch:": {
+        "fr": "La branche n'est pas poussée. Remote/branche :",
+        "en": "The branch is not pushed. Remote/branch:",
+    },
+    "Not a remote/branch: ": {
+        "fr": "Pas un remote/branche : ",
+        "en": "Not a remote/branch: ",
+    },
+    "Push the branch to its remote, then relaunch.": {
+        "fr": "Poussez la branche sur son remote, puis relancez.",
+        "en": "Push the branch to its remote, then relaunch.",
     },
     "smoke_internal_ui.py is missing": {
         "fr": "smoke_internal_ui.py est absent",
