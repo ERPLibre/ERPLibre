@@ -952,6 +952,86 @@ class TestEnsureKdbx(unittest.TestCase):
             existing_path,
         )
 
+    def _ctrl_d(self, appel, reponses):
+        """`appel(self.todo)` sous un `ScriptedPort` de `reponses`, ni
+        `input` ni `getpass` lus ; rend (ce qu'il rend, le port)."""
+        import io
+        from contextlib import redirect_stdout
+        from unittest.mock import patch as mock_patch
+
+        from script.todo import ui
+        from script.todo.ui.port import ScriptedPort
+
+        with (
+            mock_patch("builtins.input", side_effect=AssertionError),
+            mock_patch("getpass.getpass", side_effect=AssertionError),
+            redirect_stdout(io.StringIO()),
+            ui.bind(ScriptedPort(reponses)) as port,
+        ):
+            return appel(self.todo), port
+
+    def test_ctrl_d_at_a_typed_value_creates_and_records_nothing(self):
+        """Ctrl+D au chemin, au mot de passe ou à sa confirmation d'un
+        nouveau coffre, ou au chemin d'un coffre existant : `_ensure_kdbx`
+        rend faux, aucun fichier n'est créé, aucun chemin retenu, et aucun
+        chemin, même vide, n'est proposé comme coffre existant."""
+        from unittest.mock import patch as mock_patch
+
+        import script.todo.mail.menu as menu
+
+        kdbx_path = os.path.join(self.tmp.name, "new.kdbx")
+        cas = (
+            (["1", EOFError()], ["text"]),
+            (["1", kdbx_path, EOFError()], ["text", "secret"]),
+            (
+                ["1", kdbx_path, "hunter2", EOFError()],
+                ["text", "secret", "secret"],
+            ),
+            (["2", EOFError()], ["text"]),
+        )
+        for reponses, genres in cas:
+            with (
+                self.subTest(reponses=reponses),
+                mock_patch.object(
+                    menu.account_setup, "use_existing_vault"
+                ) as existant,
+            ):
+                rendu, port = self._ctrl_d(menu._ensure_kdbx, reponses)
+                existant.assert_not_called()
+                self.assertIs(rendu, False)
+                self.assertEqual(port.answers, [])
+                self.assertEqual(
+                    [
+                        e["kind"]
+                        for e in port.events
+                        if e.get("kind") in ("text", "secret")
+                    ],
+                    genres,
+                )
+            self.assertFalse(os.path.exists(kdbx_path))
+            self.assertFalse(
+                self.todo.config_file.get_config_value(["kdbx", "path"])
+            )
+
+    def test_ctrl_d_at_the_vault_path_adds_no_account(self):
+        """Add an account, sans coffre : Ctrl+D au chemin du nouveau coffre
+        revient sans ouvrir de coffre ni enregistrer de compte."""
+        from unittest.mock import patch as mock_patch
+
+        import script.todo.mail.menu as menu
+
+        with (
+            mock_patch.object(menu, "secret_store_for") as store,
+            mock_patch.object(menu.mail_accounts, "save") as save,
+        ):
+            _rendu, port = self._ctrl_d(menu._add_account, ["1", EOFError()])
+        self.assertEqual(port.answers, [])
+        store.assert_not_called()
+        save.assert_not_called()
+        self.assertFalse(
+            self.todo.config_file.get_config_value(["kdbx", "path"])
+        )
+
     def test_cancel_creates_neither_file_nor_account(self):
         from unittest.mock import patch as mock_patch
 
@@ -1243,6 +1323,94 @@ class TestReplacingAToken(unittest.TestCase):
                 menu._set_oauth_token(MagicMock())
             secret.assert_not_called()
             coffre.return_value.set.assert_not_called()
+
+
+class TestCtrlDAtATypedValueWritesNothing(unittest.TestCase):
+    """Ctrl+D à une valeur tapée d'Add an account (nom, courriel, nom
+    affiché, serveurs IMAP et SMTP, mot de passe) ou au jeton collé d'un
+    compte OAuth : ni compte ni secret écrits, et le menu le dit."""
+
+    # Nom, courriel, nom affiché, fournisseur (le générique), IMAP, SMTP.
+    VALEURS = [
+        "forged_a",
+        "a@forged.invalid",
+        "",
+        "",
+        "imap.forged.invalid",
+        "smtp.forged.invalid",
+    ]
+    # Rang de chaque valeur tapée dans les réponses, et son genre.
+    SAISIES = ((0, "text"), (1, "text"), (2, "text"), (4, "text"))
+    SAISIES += ((5, "text"), (6, "secret"))
+
+    def _joue(self, appel, reponses, comptes=()):
+        """`appel(todo)` sous un `ScriptedPort` de `reponses`, le coffre et
+        les comptes doublés ; rend (le port, le coffre, l'enregistrement
+        du compte, ce qui est imprimé)."""
+        import io
+        from contextlib import redirect_stdout
+        from unittest.mock import MagicMock, patch
+
+        import script.todo.mail.menu as menu
+        from script.todo import ui
+        from script.todo.ui.port import ScriptedPort
+
+        coffre = MagicMock()
+        coffre.available_backends.return_value = ["kdbx"]
+        todo = MagicMock()
+        todo.config_file.get_config_value.return_value = None
+        with (
+            patch("builtins.input", side_effect=AssertionError),
+            patch("getpass.getpass", side_effect=AssertionError),
+            patch.object(menu, "secret_store_for", return_value=coffre),
+            patch.object(menu, "_ensure_kdbx", return_value=True),
+            patch.object(menu, "_load_accounts", return_value=list(comptes)),
+            patch.object(menu.account_setup, "save_new_account") as enregistre,
+            redirect_stdout(io.StringIO()) as sortie,
+            ui.bind(ScriptedPort(reponses)) as port,
+        ):
+            appel(todo)
+        return port, coffre, enregistre, sortie.getvalue()
+
+    def _rien_ecrit(self, port, coffre, enregistre, sortie):
+        self.assertEqual(port.answers, [])
+        enregistre.assert_not_called()
+        coffre.set.assert_not_called()
+        self.assertIn(t("mail_nothing_written"), sortie)
+
+    def test_ctrl_d_at_each_value_of_a_new_account(self):
+        import script.todo.mail.menu as menu
+
+        for rang, genre in self.SAISIES:
+            with self.subTest(rang=rang):
+                port, *reste = self._joue(
+                    menu._add_account, [*self.VALEURS[:rang], EOFError()]
+                )
+                self._rien_ecrit(port, *reste)
+                self.assertEqual(port.events[-1]["kind"], genre)
+
+    def test_ctrl_d_at_the_pasted_token_of_a_new_account(self):
+        import script.todo.mail.menu as menu
+        from script.todo.mail.accounts import PRESETS
+
+        outlook = str(list(PRESETS).index("outlook") + 1)
+        port, *reste = self._joue(
+            menu._add_account, [*self.VALEURS[:3], outlook, EOFError()]
+        )
+        self._rien_ecrit(port, *reste)
+        self.assertEqual(port.events[-1]["kind"], "secret")
+
+    def test_ctrl_d_at_the_token_that_replaces_another(self):
+        import script.todo.mail.menu as menu
+
+        compte = account_from_preset(
+            "forged_a", "a@forged.invalid", "gmail", auth="oauth"
+        )
+        port, *reste = self._joue(
+            menu._set_oauth_token, ["1", EOFError()], comptes=[compte]
+        )
+        self._rien_ecrit(port, *reste)
+        self.assertEqual(port.events[-1]["kind"], "secret")
 
 
 class TestAuthorisingInTheBrowser(unittest.TestCase):

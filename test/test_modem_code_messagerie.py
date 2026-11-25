@@ -126,6 +126,57 @@ class TestMenu(unittest.TestCase):
             menu._repondeur_code(todo=None)
         self.assertEqual(store.contenu, {})
 
+    def _ctrl_d(self, reponses, todo=None, store=None):
+        """`_repondeur_code(todo)` sous un `ScriptedPort` de `reponses`, ni
+        `input` ni `getpass` lus ; rend (le port, le coffre)."""
+        from script.todo import ui
+        from script.todo.modem import menu
+        from script.todo.ui.port import ScriptedPort
+
+        store = store or CoffreFactice()
+        with (
+            mock.patch.object(code_mod, "coffre", return_value=store),
+            mock.patch("builtins.input", side_effect=AssertionError),
+            mock.patch("getpass.getpass", side_effect=AssertionError),
+            redirect_stdout(io.StringIO()),
+            ui.bind(ScriptedPort(reponses)) as port,
+        ):
+            menu._repondeur_code(todo)
+        return port, store
+
+    def test_ctrl_d_au_code_ou_a_sa_confirmation_n_enregistre_rien(self):
+        for reponses in (["1", EOFError()], ["1", "864209", EOFError()]):
+            with self.subTest(reponses=reponses):
+                port, store = self._ctrl_d(reponses)
+                self.assertEqual(store.contenu, {})
+                self.assertEqual(port.answers, [])
+                self.assertEqual(port.events[-1]["kind"], "secret")
+
+    def test_ctrl_d_au_chemin_d_un_nouveau_coffre_n_en_cree_aucun(self):
+        """Sans KeePass, le parcours du courriel propose d'en creer un :
+        Ctrl+D au chemin n'en cree aucun, puis le code se demande pour le
+        trousseau, ou Ctrl+D n'enregistre rien non plus."""
+        from script.todo.mail import account_setup
+
+        todo = mock.Mock()
+        todo.config_file.get_config_value.return_value = ""
+        with (
+            mock.patch.object(code_mod, "kdbx_configure", return_value=False),
+            mock.patch.object(account_setup, "create_vault") as cree,
+        ):
+            port, store = self._ctrl_d(
+                ["1", "1", EOFError(), EOFError()],
+                todo,
+                CoffreFactice(("keyring",)),
+            )
+        cree.assert_not_called()
+        self.assertEqual(store.contenu, {})
+        self.assertEqual(port.answers, [])
+        self.assertEqual(
+            [e["kind"] for e in port.events if e.get("kind") != "choose"],
+            ["text", "secret"],
+        )
+
     def test_l_etat_ne_force_pas_l_ouverture_du_coffre(self):
         """Afficher le menu ne doit pas demander le mot de passe KeePass."""
         from script.todo.modem import menu

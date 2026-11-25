@@ -343,11 +343,16 @@ def _ensure_kdbx(todo) -> bool:
 
 
 def _create_kdbx_interactive(todo) -> bool:
+    """Crée un nouveau `.kdbx` et retient son chemin ; faux quand les deux
+    mots de passe diffèrent, que la création échoue ou que Ctrl+D répond
+    à une saisie, sans rien créer."""
     prompt = f"{t('mail_kdbx_ask_path_new')} [{_DEFAULT_KDBX_PATH}]: "
-    path = input(prompt).strip() or _DEFAULT_KDBX_PATH
-
-    password = getpass.getpass(t("mail_kdbx_ask_password"))
-    confirm = getpass.getpass(t("mail_kdbx_ask_password_confirm"))
+    try:
+        path = ui.ask(prompt).strip() or _DEFAULT_KDBX_PATH
+        password = ui.secret(t("mail_kdbx_ask_password"))
+        confirm = ui.secret(t("mail_kdbx_ask_password_confirm"))
+    except EOFError:
+        return False
     if password != confirm:
         print(t("mail_kdbx_password_mismatch"))
         return False
@@ -363,7 +368,12 @@ def _create_kdbx_interactive(todo) -> bool:
 
 
 def _choose_kdbx_interactive(todo) -> bool:
-    path = input(t("mail_kdbx_ask_path_existing")).strip()
+    """Retient le chemin d'un `.kdbx` existant ; faux quand il n'existe
+    pas ou que Ctrl+D répond, sans rien retenir."""
+    try:
+        path = ui.ask(t("mail_kdbx_ask_path_existing")).strip()
+    except EOFError:
+        return False
     try:
         account_setup.use_existing_vault(todo.config_file, path)
     except SecretError:
@@ -375,6 +385,8 @@ def _choose_kdbx_interactive(todo) -> bool:
 
 
 def _add_account(todo) -> None:
+    """Add an account : le coffre, puis le compte et son secret ; Ctrl+D
+    à une valeur tapée revient sans rien écrire, et le dit."""
     if not _ensure_kdbx(todo):
         return
 
@@ -383,60 +395,68 @@ def _add_account(todo) -> None:
         print(t("mail_no_vault"))
         return
 
-    name = input(t("mail_ask_name")).strip()
-    email_addr = input(t("mail_ask_email")).strip()
-    display = input(t("mail_ask_display_name")).strip()
-
-    # Un fournisseur se choisit par son numéro ou par son libellé ; une
-    # réponse vide prend le générique, qui demande les serveurs ; [0]
-    # renonce au compte.
-    keys = list(PRESETS)
-    labels = [PRESETS[key]["label"] for key in keys]
-    rank = ui.choose(
-        t("mail_ask_preset").strip(),
-        range(len(keys)),
-        default=keys.index("generic"),
-        labels=labels,
-        names={label: index for index, label in enumerate(labels)},
-    )
-    if rank is None:
-        return
-    preset_key = keys[rank]
-
-    vault = "kdbx" if "kdbx" in store.available_backends() else "keyring"
     try:
-        account = mail_accounts.account_from_preset(
-            name, email_addr, preset_key, display_name=display, vault=vault
+        name = ui.ask(t("mail_ask_name")).strip()
+        email_addr = ui.ask(t("mail_ask_email")).strip()
+        display = ui.ask(t("mail_ask_display_name")).strip()
+
+        # Un fournisseur se choisit par son numéro ou par son libellé ; une
+        # réponse vide prend le générique, qui demande les serveurs ; [0]
+        # renonce au compte.
+        keys = list(PRESETS)
+        labels = [PRESETS[key]["label"] for key in keys]
+        rank = ui.choose(
+            t("mail_ask_preset").strip(),
+            range(len(keys)),
+            default=keys.index("generic"),
+            labels=labels,
+            names={label: index for index, label in enumerate(labels)},
         )
-    except AccountError as exc:
-        print(exc)
-        return
+        if rank is None:
+            return
+        preset_key = keys[rank]
 
-    if preset_key == "generic":
-        account.imap.host = input(t("mail_ask_imap_host")).strip()
-        account.smtp.host = input(t("mail_ask_smtp_host")).strip()
-    attendu_app = bool(PRESETS[preset_key]["app_password"])
-    if attendu_app:
-        print(t("mail_app_password_note"))
-    # La note, elle, se dit TOUJOURS : c'est le seul endroit où un
-    # fournisseur explique ce qu'il attend, et celui qui n'accepte plus de
-    # mot de passe du tout est justement celui qu'il faut prévenir.
-    print(f"  {t(PRESETS[preset_key]['note_key'])}")
+        vault = "kdbx" if "kdbx" in store.available_backends() else "keyring"
+        try:
+            account = mail_accounts.account_from_preset(
+                name, email_addr, preset_key, display_name=display, vault=vault
+            )
+        except AccountError as exc:
+            print(exc)
+            return
 
-    auth = _demander_authentification(preset_key)
-    if auth is None:
-        print(t("mail_nothing_written"))
-        return
-    account.auth = auth
-    if account.auth == "oauth":
-        secret = _obtenir_jeton(todo, account)
-        if not secret:
+        if preset_key == "generic":
+            account.imap.host = ui.ask(t("mail_ask_imap_host")).strip()
+            account.smtp.host = ui.ask(t("mail_ask_smtp_host")).strip()
+        attendu_app = bool(PRESETS[preset_key]["app_password"])
+        if attendu_app:
+            print(t("mail_app_password_note"))
+        # La note, elle, se dit TOUJOURS : c'est le seul endroit où un
+        # fournisseur explique ce qu'il attend, et celui qui n'accepte plus de
+        # mot de passe du tout est justement celui qu'il faut prévenir.
+        print(f"  {t(PRESETS[preset_key]['note_key'])}")
+
+        auth = _demander_authentification(preset_key)
+        if auth is None:
             print(t("mail_nothing_written"))
             return
-    else:
-        secret = getpass.getpass(
-            t("mail_ask_app_password" if attendu_app else "mail_ask_password")
-        )
+        account.auth = auth
+        if account.auth == "oauth":
+            secret = _obtenir_jeton(todo, account)
+            if not secret:
+                print(t("mail_nothing_written"))
+                return
+        else:
+            secret = ui.secret(
+                t(
+                    "mail_ask_app_password"
+                    if attendu_app
+                    else "mail_ask_password"
+                )
+            )
+    except EOFError:
+        print(t("mail_nothing_written"))
+        return
     existing = [a for a in _load_accounts() if a.name != account.name]
     try:
         account_setup.save_new_account(
@@ -551,8 +571,9 @@ def _obtenir_jeton(todo, account) -> str:
     « invalid_client », et l'utilisateur chercherait la panne chez lui.
     La voie se choisit alors par `ui.choose`, le navigateur en défaut
     marqué d'une réponse vide. Rend la chaîne vide quand rien n'a été
-    obtenu, [0] ou Ctrl+D à ce choix compris ; l'appelant n'écrit alors
-    rien plutôt que d'effacer le jeton en place.
+    obtenu, [0] ou Ctrl+D à ce choix ou au jeton collé compris ;
+    l'appelant n'écrit alors rien plutôt que d'effacer le jeton en
+    place.
     """
     from script.todo.mail import oauth
 
@@ -584,7 +605,10 @@ def _obtenir_jeton(todo, account) -> str:
             except oauth.OAuthError as exc:
                 print(exc)
                 return ""
-    return getpass.getpass(t("mail_ask_refresh_token"))
+    try:
+        return ui.secret(t("mail_ask_refresh_token"))
+    except EOFError:
+        return ""
 
 
 def _pick_account():

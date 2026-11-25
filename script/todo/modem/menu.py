@@ -435,13 +435,12 @@ def _etat_code_messagerie(todo) -> str:
 
 def _repondeur_code(todo):
     """Saisir, remplacer ou effacer le code de la boite vocale ; [0], une
-    reponse vide ou Ctrl+D reviennent sans ouvrir le coffre.
+    reponse vide ou Ctrl+D reviennent sans ouvrir le coffre ; Ctrl+D au
+    code ou a sa confirmation revient sans rien enregistrer.
 
     Saisi deux fois, sans echo : une faute de frappe ne se voit pas a l'ecran,
     et un code faux ferait echouer chaque recuperation sans dire pourquoi.
     """
-    import getpass
-
     from script.todo.mail.secrets import SecretError
     from script.todo.modem import code_messagerie as code_mod
 
@@ -467,10 +466,10 @@ def _repondeur_code(todo):
             _ensure_kdbx(todo)
         store = code_mod.coffre(todo)
         if choix == "saisir":
-            code = getpass.getpass("  " + t("modem_ans_pin_ask"))
+            code = ui.secret("  " + t("modem_ans_pin_ask"))
             if not code:
                 return
-            if getpass.getpass("  " + t("modem_ans_pin_confirm")) != code:
+            if ui.secret("  " + t("modem_ans_pin_confirm")) != code:
                 print("  " + t("modem_ans_pin_mismatch"))
                 return
             ref = code_mod.enregistrer(store, code)
@@ -483,6 +482,8 @@ def _repondeur_code(todo):
         print("  " + str(exc))
     except SecretError as exc:
         print("  " + str(exc))
+    except EOFError:
+        return
 
 
 def _repondeur_recuperer(todo):
@@ -934,8 +935,8 @@ AUTRE_ANNONCE, SANS_ANNONCE = "autre", "aucune"
 def _choisir_annonce():
     """L'annonce d'un appel : le chemin d'une annonce livrée, ou d'un autre
     fichier tapé ensuite ; "" pour aucune, le défaut d'une réponse vide, ou
-    pour un fichier tapé vide ou introuvable ; None pour [0] ou Ctrl+D,
-    où l'appelant revient sans appeler."""
+    pour un fichier tapé vide ou introuvable ; None pour [0] ou Ctrl+D, au
+    choix comme au chemin tapé, où l'appelant revient sans appeler."""
     sons = sipgo_mod.sons_fournis()
     print()
     choix = ui.choose(
@@ -952,7 +953,10 @@ def _choisir_annonce():
         return None if choix is None else ""
     if choix != AUTRE_ANNONCE:
         return choix
-    chemin = input("  " + t("voip_announce") + " : ").strip()
+    try:
+        chemin = ui.ask("  " + t("voip_announce") + " : ").strip()
+    except EOFError:
+        return None
     if chemin and not os.path.isfile(chemin):
         print("  " + t("voip_announce_missing"))
         return ""
@@ -971,7 +975,10 @@ def _appel_voip(todo):
         if not ui.confirm(t("modem_continue"), default=False):
             return
 
-    brut = input("  " + t("modem_number") + " : ").strip()
+    try:
+        brut = ui.ask("  " + t("modem_number") + " : ").strip()
+    except EOFError:
+        return
     norm = calls_mod.numero_valide(brut)
     if not norm:
         print("  " + t("modem_number_invalid"))

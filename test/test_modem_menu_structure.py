@@ -398,6 +398,78 @@ class TestLesChoixReviennentAvantDAgir(unittest.TestCase):
             ):
                 double.assert_not_called()
 
+    def test_ctrl_d_au_numero_d_un_appel_voip(self):
+        # Ctrl+D au numero : ni annonce demandee, ni appel compose.
+        with (
+            self._repondre([EOFError()]),
+            mock.patch.object(menu.sipgo_mod, "installe", return_value=True),
+            mock.patch.object(
+                menu.calls_mod, "voix_disponible", return_value=(True, "")
+            ),
+            mock.patch.object(menu, "_choisir_annonce") as annonce,
+            mock.patch.object(menu.sipgo_mod, "commande_appel") as commande,
+            mock.patch.object(menu.sipgo_mod, "appeler") as appeler,
+            mock.patch.object(menu, "_lancer_interruptible") as lancer,
+        ):
+            menu._appel_voip(todo=None)
+        for double in (annonce, commande, appeler, lancer):
+            double.assert_not_called()
+
+    def test_ctrl_d_au_chemin_d_une_autre_annonce(self):
+        # Les deux appelants de `_choisir_annonce` : Ctrl+D au chemin d'une
+        # autre annonce ne compose aucun appel et ne sonde rien ; un chemin
+        # vide, lui, mene jusqu'a la commande, refusee a la confirmation.
+        for chemin, atteint in ((EOFError(), False), ("", True)):
+            with (
+                self.subTest(appelant="_appel_voip", chemin=chemin),
+                self._repondre(["forged", "1", chemin]),
+                mock.patch.object(
+                    menu.sipgo_mod, "installe", return_value=True
+                ),
+                mock.patch.object(
+                    menu.sipgo_mod, "sons_fournis", return_value=[]
+                ),
+                mock.patch.object(
+                    menu.calls_mod, "voix_disponible", return_value=(True, "")
+                ),
+                mock.patch.object(
+                    menu.calls_mod, "numero_valide", return_value="10000000000"
+                ),
+                mock.patch.object(
+                    menu.sipgo_mod, "commande_appel", return_value=["sipgo"]
+                ) as commande,
+                mock.patch.object(menu.sipgo_mod, "appeler") as appeler,
+                mock.patch.object(menu, "_lancer_interruptible") as lancer,
+                mock.patch.object(menu.ui, "confirm", return_value=False),
+            ):
+                menu._appel_voip(todo=None)
+                self.assertEqual(commande.called, atteint)
+                appeler.assert_not_called()
+                lancer.assert_not_called()
+            # La sonde demande son mode PCM entre le numero et l'annonce.
+            with (
+                self.subTest(appelant="_sonder_audio", chemin=chemin),
+                self._repondre(["forged", "", "1", chemin]),
+                mock.patch.object(
+                    menu.sipgo_mod, "installe", return_value=True
+                ),
+                mock.patch.object(
+                    menu.sipgo_mod, "sons_fournis", return_value=[]
+                ),
+                mock.patch.object(menu.sipgo_mod, "mode_pcm", return_value=2),
+                mock.patch.object(
+                    menu.calls_mod, "numero_valide", return_value="10000000000"
+                ),
+                mock.patch.object(
+                    menu.sipgo_mod, "commande_sonde", return_value=["sipgo"]
+                ) as commande_sonde,
+                mock.patch.object(menu.sipgo_mod, "sonder") as sonder,
+                mock.patch.object(menu.ui, "confirm", return_value=False),
+            ):
+                menu._sonder_audio()
+                self.assertEqual(commande_sonde.called, atteint)
+                sonder.assert_not_called()
+
     def test_l_annonce_choisie(self):
         # Une reponse vide garde le defaut marque, aucune annonce ; un son
         # livre rend son chemin ; « autre » demande le chemin d'un fichier.
@@ -408,6 +480,7 @@ class TestLesChoixReviennentAvantDAgir(unittest.TestCase):
             (["2"], sons[1]),
             (["3", ""], ""),
             (["3", "/forged/absent.wav"], ""),
+            (["3", EOFError()], None),
             (["0"], None),
             ([EOFError()], None),
         )
@@ -657,8 +730,10 @@ class TestLesQuestionsOuiNon(unittest.TestCase):
             )
 
     def _voip(self, reponses, voix=(True, "")):
-        """Un appel VoIP sans annonce, le numero saisi, `voix` la carte son.
-        Rend les doubles de la commande, de l'appel et du lancement."""
+        """Un appel VoIP sans annonce, `voix` la carte son, le port
+        repondant le numero puis `reponses` ; sans carte son, `reponses`
+        refuse avant que le numero ne soit demande. Rend les doubles de la
+        commande, de l'appel et du lancement."""
         with ExitStack() as pile:
             self._doubles(pile, menu.sipgo_mod, installe=True)
             self._doubles(
@@ -677,7 +752,8 @@ class TestLesQuestionsOuiNon(unittest.TestCase):
             lancer = pile.enter_context(
                 mock.patch.object(menu, "_lancer_interruptible")
             )
-            self._lancer(menu._appel_voip, reponses, None, saisies=["f"])
+            numero = ["f"] if voix[0] else []
+            self._lancer(menu._appel_voip, [*numero, *reponses], None)
         return doubles["commande_appel"], doubles["appeler"], lancer
 
     def test_un_appel_voip(self):
