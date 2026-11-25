@@ -231,7 +231,10 @@ class PipePort(port.BasePort):
         if kind == "secret":
             self._write(MASK + "\n")
         elif source == "channel":
-            self._write(transcript(message, value) + "\n")
+            # Une réponse vide de la page, ou Annuler à rebours, prend ce
+            # que prendrait l'échéance : le terminal le nomme.
+            shown = transcript(message, value) or _taken(message, answered)
+            self._write(shown + "\n")
         return value
 
     def _wait(self, qid, timeout, eof_is_enter=False) -> tuple:

@@ -679,7 +679,8 @@ class TestPipePort(unittest.TestCase):
         self.assertEqual(
             self.received(), {"t": "answered", "qid": asked["qid"]}
         )
-        self.assertEqual(self.out.getvalue(), "⏱30s Go? \n")
+        # Le terminal nomme le défaut que la réponse vide prend.
+        self.assertEqual(self.out.getvalue(), "⏱30s Go? n\n")
 
         def captured():
             uninstall = legacy.install(self.port)
@@ -701,7 +702,7 @@ class TestPipePort(unittest.TestCase):
         )
         self.reply(t="cancel", qid=asked["qid"])
         self.assertEqual(future.result(10), "")
-        self.assertEqual(self.out.getvalue(), "⏱30s Kept:\nGo? \n")
+        self.assertEqual(self.out.getvalue(), "⏱30s Kept:\nGo? n\n")
 
     def test_a_confirmation_is_asked_with_its_hint_and_default(self):
         # Un test en échec laisse sa question posée : Ctrl+D la finit.
@@ -973,6 +974,21 @@ class TestPipePort(unittest.TestCase):
         self.reply(t="cancel", qid=asked["qid"])
         self.assertEqual(future.result(10), "beta")
         self.assertEqual(self.received(), {**answered, "qid": asked["qid"]})
+
+    def test_a_cancelled_countdown_choice_names_what_it_took(self):
+        # Annuler à rebours prend le défaut : le terminal le nomme, comme à
+        # l'échéance, au lieu d'une ligne vide.
+        self.addCleanup(os.write, self.master, b"\x04")
+        choose = functools.partial(self.port.choose, timeout=30)
+        future, asked = self.asking(
+            choose, "Which?", ["alpha", "beta"], False, "beta"
+        )
+        self.reply(t="cancel", qid=asked["qid"])
+        self.assertEqual(future.result(10), "beta")
+        self.assertTrue(
+            self.out.getvalue().endswith("⏱30s : 2 → beta (default)\n"),
+            self.out.getvalue(),
+        )
 
     def test_a_pause_reaches_the_page_as_a_choice_of_continue_or_back(self):
         # Un test en échec laisse sa question posée : Ctrl+D la finit.
