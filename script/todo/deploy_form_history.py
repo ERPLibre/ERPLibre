@@ -43,6 +43,7 @@ effaceraient les surcharges qu'on vient de remettre.
 import copy
 import time
 
+from script.dolibarr import setup_config
 from script.todo.deploy_form_lib import FREE, t
 
 # Au-delà, la plus ancienne entrée part : deux cents états couvrent une
@@ -93,6 +94,7 @@ OVERRIDE_NAMES = {
     "desktop": "VM type (default):",
     "branch": "ERPLibre branch",
     "install_cmd": "Install profile",
+    "dolibarr": "Dolibarr configuration",
 }
 
 
@@ -277,10 +279,19 @@ def describe(before, after, info=None):
                 valeur = ap.get(field)
                 if field == "install_cmd":
                     valeur = ap.get("install_label") or valeur
+                elif field == "dolibarr" and isinstance(valeur, dict):
+                    valeur = setup_config.summary(valeur) or "—"
                 parts.append(
                     f"{nom} : {t(OVERRIDE_NAMES[field]).rstrip(': ')} "
                     f"{_fmt(valeur) if valeur is not None else '—'}"
                 )
+    dlb_av = before.get("dolibarr_config")
+    dlb_ap = after.get("dolibarr_config")
+    if dlb_av != dlb_ap and isinstance(dlb_ap, dict):
+        parts.append(
+            f"{t('Dolibarr configuration')} : "
+            f"{_fmt(setup_config.summary(dlb_ap) or '—')}"
+        )
     custom_av, custom_ap = before.get("custom", {}), after.get("custom", {})
     for field in sorted(set(custom_av) | set(custom_ap)):
         if custom_av.get(field) != custom_ap.get(field):

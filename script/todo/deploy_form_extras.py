@@ -30,6 +30,7 @@ l'écran par le rappel `vm_secret_sink` du contexte, qui le pose en mémoire
 du processus todo.
 """
 
+from script.dolibarr import setup_config
 from script.todo import qemu_dolibarr as qd
 from script.todo.deploy_form_lib import (
     FREE,
@@ -298,7 +299,13 @@ class ExtrasMixin:
         """Ce qui pend à la case « installer » : production, magasin,
         outils. Posé DANS la section « Installation », après la branche et le
         profil."""
-        from textual.widgets import Checkbox, RadioButton, RadioSet, Static
+        from textual.widgets import (
+            Button,
+            Checkbox,
+            RadioButton,
+            RadioSet,
+            Static,
+        )
 
         tab = self._extras
         yield Checkbox(
@@ -311,6 +318,19 @@ class ExtrasMixin:
         note = Static(t(qd.PROD_NOTE), id="t_prod_note")
         note.display = False
         yield note
+        # La configuration Dolibarr commune : le bouton ouvre son écran
+        # (DolibarrMixin), la ligne la résume. _sync_dolibarr les montre
+        # seulement quand une VM installe Dolibarr.
+        bouton = Button(
+            f"{t('Configure Dolibarr…')} (F10)",
+            id="f_dolibarr_cfg",
+            action="app.dolibarr_config",
+        )
+        bouton.display = False
+        yield bouton
+        resume = Static("", id="t_dolibarr_sum")
+        resume.display = False
+        yield resume
         if tab["app_stores"]:
             yield Static(
                 t("Application store:"), id="t_store", classes="grouptitle"
@@ -827,6 +847,42 @@ class ExtrasMixin:
             return ""
         return qd.distro_refusal(vm.get("distro", ""))
 
+    def _row_dolibarr(self, i) -> bool:
+        """La rangée `i` installe-t-elle Dolibarr ? Seulement quand on
+        installe, d'après sa commande propre ou commune."""
+        if i >= len(getattr(self, "rows", ())) or not self._install_state()[0]:
+            return False
+        cmd = self.rows[i]["vm"].get("install_cmd") or self._row_default_cmd(i)
+        return qd.profile_app(cmd) == qd.APP_DOLIBARR
+
+    def _dolibarr_chosen(self) -> bool:
+        """Une configuration Dolibarr sert-elle ? Le profil commun ou une
+        rangée installe Dolibarr."""
+        if not self._install_state()[0]:
+            return False
+        return self._dolibarr_common() or any(
+            self._row_dolibarr(i)
+            for i in range(len(getattr(self, "rows", ())))
+        )
+
+    def _sync_dolibarr(self) -> None:
+        """Montre le bouton et le résumé de la configuration commune quand
+        une VM installe Dolibarr, et le bouton « ⚙ » des seules rangées
+        Dolibarr. Le résumé suit `dolibarr_config`, historique compris."""
+        vu = self._dolibarr_chosen()
+        for cible in ("#f_dolibarr_cfg", "#t_dolibarr_sum"):
+            widget = self._widget(cible)
+            if widget is not None:
+                widget.display = vu
+        resume = self._widget("#t_dolibarr_sum")
+        cfg = getattr(self, "dolibarr_config", None)
+        if resume is not None and cfg is not None:
+            resume.update(f"  {setup_config.summary(cfg) or '—'}")
+        for i in range(len(getattr(self, "rows", ()))):
+            widget = self._widget(f"#v{i}_dlb")
+            if widget is not None:
+                widget.display = self._row_dolibarr(i)
+
     def _row_profile_index(self, i) -> int:
         """Rang du profil que la rangée doit AFFICHER."""
         cmd = ""
@@ -853,13 +909,18 @@ class ExtrasMixin:
         ]
 
     def install_row_widgets(self, i, null=None):
-        """Les trois choix qu'une VM peut prendre à elle seule.
+        """Les trois choix qu'une VM peut prendre à elle seule, puis le
+        bouton « ⚙ » de sa configuration Dolibarr, visible sur une rangée
+        Dolibarr seulement.
 
-        Ici et non dans un formulaire : ce sont les mêmes trois des deux
-        côtés, et ils manquaient à l'écran Proxmox — où l'on déploie pourtant
-        le plus souvent un parc MIXTE, un hyperviseur imbriqué à côté de VM
-        ERPLibre."""
-        from textual.widgets import Select, Static
+        Ici et non dans un formulaire : ce sont les mêmes des deux côtés, et
+        ils manquaient à l'écran Proxmox — où l'on déploie pourtant le plus
+        souvent un parc MIXTE, un hyperviseur imbriqué à côté de VM
+        ERPLibre.
+
+        Le bouton lance son action par `action=` : il n'émet aucun
+        Button.Pressed, que les gestionnaires des formulaires liraient."""
+        from textual.widgets import Button, Select, Static
 
         tab = self._extras
         if null is None:
@@ -903,6 +964,14 @@ class ExtrasMixin:
                     id=f"v{i}_type",
                 )
             )
+        bouton = Button(
+            "⚙",
+            id=f"v{i}_dlb",
+            action=f"app.dolibarr_config_row({i})",
+            classes="vmcopy",
+        )
+        bouton.display = self._row_dolibarr(i)
+        widgets.append(bouton)
         return widgets
 
     def extras_on_row_select(self, event, index, field, null=None) -> bool:
@@ -1062,11 +1131,12 @@ class ExtrasMixin:
             )
 
     def render_extras(self) -> None:
-        """Les quatre, dans l'ordre. Appelée à la fin de chaque recalcul."""
+        """Chaque rendu, dans l'ordre. Appelée à la fin de chaque recalcul."""
         self._render_mise()
         self._render_store()
         self._render_tools()
         self._sync_usb_deck()
+        self._sync_dolibarr()
 
     def _usb_offered(self) -> bool:
         """Vrai quand au moins une VM retenue est graphique et a un bus
@@ -1139,6 +1209,7 @@ class ExtrasMixin:
         note = self._widget("#t_prod_note")
         if note is not None:
             note.display = dolibarr
+        self._sync_dolibarr()
         # Le magasin, les outils et l'interpréteur Python ont leur PROPRE
         # raison de se griser (architecture, bureau, distribution) : ils
         # composent les deux dans « _render_* », qui a le dernier mot.

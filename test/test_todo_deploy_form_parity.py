@@ -47,6 +47,9 @@ REGLAGES = (
     # Les Stream Deck de l'hôte passés à la VM : la même case sur les deux
     # hyperviseurs, SPICE en plus sur libvirt seulement.
     "f_usb_deck",
+    # « Configurer Dolibarr… » : la configuration de l'instance, la même
+    # fenêtre sur les deux hyperviseurs.
+    "f_dolibarr_cfg",
 )
 
 CATALOGUE = [
@@ -198,7 +201,7 @@ class TestLesDeuxEcrans(unittest.TestCase):
         L'écran Proxmox n'en offrait aucun, alors qu'on y déploie le plus
         souvent un parc MIXTE — un hyperviseur imbriqué à côté de VM
         ERPLibre — c'est-à-dire le cas où ils servent le plus."""
-        for ident in ("v0_branch", "v0_prof", "v0_type"):
+        for ident in ("v0_branch", "v0_prof", "v0_type", "v0_dlb"):
             with self.subTest(reglage=ident):
                 self.assertIn(ident, self.qemu["rangee"], "QEMU/KVM")
                 self.assertIn(ident, self.pve["rangee"], "Proxmox")
@@ -224,6 +227,25 @@ class TestLesDeuxEcrans(unittest.TestCase):
             }
         self.assertEqual(touches["QEMU/KVM"], touches["Proxmox"])
         self.assertIn("select_main", touches["Proxmox"].values())
+
+    def test_both_screens_bind_the_same_dolibarr_key(self):
+        from script.todo.proxmox_deploy_form import run_proxmox_form
+        from script.todo.qemu_deploy_form import run_deploy_form
+
+        todo = todo_muet()
+        mod = todo._qemu_import_module()
+        touches = {}
+        for nom, app in (
+            ("QEMU/KVM", run_deploy_form(todo._qemu_form_context(mod), False)),
+            ("Proxmox", run_proxmox_form(contexte_proxmox(todo), False)),
+        ):
+            touches[nom] = {
+                touche: action
+                for touche, action in (liaison(b) for b in app.BINDINGS)
+                if action == "dolibarr_config"
+            }
+        self.assertEqual(touches["QEMU/KVM"], touches["Proxmox"])
+        self.assertEqual({"f10": "dolibarr_config"}, touches["Proxmox"])
 
     def test_both_screens_bind_the_same_history_keys(self):
         # Les deux écrans partagent l'historique ; une touche qui ne

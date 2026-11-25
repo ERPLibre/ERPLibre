@@ -3,7 +3,9 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Le profil Dolibarr dans les deux écrans de déploiement : la case
 Production se grise et dit pourquoi, un système refusé est nommé sur sa
-rangée, et F5 ne déploie rien qui serait refusé."""
+rangée, et F5 ne déploie rien qui serait refusé. L'écran « Configurer
+Dolibarr… » (F10) porte la configuration commune et celle d'une rangée
+jusqu'à la spec, l'historique la défait, le rappel la reçoit."""
 
 import asyncio
 import contextlib
@@ -22,6 +24,7 @@ from test_todo_deploy_form_parity import (  # noqa: E402
 )
 
 from script.dolibarr import lib_dolibarr  # noqa: E402
+from script.dolibarr import setup_config as sc  # noqa: E402
 from script.todo import qemu_dolibarr as qd  # noqa: E402
 
 NIXOS = {
@@ -60,8 +63,8 @@ def fabrique(nom):
     return run_proxmox_form
 
 
-def scenario(nom, distros, gestes):
-    ctx = CTX[nom]
+def scenario(nom, distros, gestes, ctx=None):
+    ctx = CTX[nom] if ctx is None else ctx
     rangs = {}
     for i, e in enumerate(ctx["catalog"]["amd64"]):
         rangs.setdefault(e["distro"], i)
@@ -195,6 +198,252 @@ class TestLesSystemesRefuses(unittest.TestCase):
         install = scenario("qemu", ["ubuntu"], gestes)["spec"]["install"]
         self.assertEqual(qd.INSTALL_CMD, install["cmd"])
         self.assertFalse(install["prod"])
+
+
+# Une société inventée, pour que la spec la reconnaisse sans ambiguïté.
+NOM_COMMUN = "Atelier Ficelle Ondine"
+NOM_RANGEE = "Comptoir Ondine Bis"
+
+
+def ctx_dolibarr(nom, recu):
+    """Le contexte de l'écran `nom`, avec une configuration de départ connue
+    et un rappel qui consigne dans `recu` au lieu d'écrire sur le disque."""
+    ctx = dict(CTX[nom])
+    ctx["defaults"] = dict(ctx.get("defaults") or {})
+    ctx["defaults"]["dolibarr"] = sc.normalize(sc.FICTIVE)
+    ctx["dolibarr_sink"] = recu.append
+    return ctx
+
+
+async def calme(pilote, n=4):
+    for _ in range(n):
+        await pilote.pause()
+
+
+async def ouvrir_et_saisir(app, pilote, nom_societe, enregistrer=True):
+    """Dans l'écran ouvert : écrit le nom de la société, puis enregistre."""
+    from textual.widgets import Input
+
+    await calme(pilote)
+    ecran = app.screen
+    ecran.query_one("#dlb_name", Input).value = nom_societe
+    await calme(pilote)
+    if enregistrer:
+        ecran.query_one("#dlb_save").press()
+        await calme(pilote)
+
+
+@unittest.skipUnless(TEXTUAL, "Textual absent")
+class TestLaConfigurationDolibarr(unittest.TestCase):
+    def test_f10_opens_the_screen_only_for_dolibarr(self):
+        for nom in FORMES:
+            with self.subTest(nom):
+
+                async def gestes(app, pilote, vu):
+                    await commun(app, pilote, 0)
+                    await pilote.press("f10")
+                    await calme(pilote)
+                    vu["odoo"] = app.screen.__class__.__name__
+                    await commun(app, pilote, DOLI)
+                    await pilote.press("f10")
+                    await calme(pilote)
+                    vu["doli"] = app.screen.__class__.__name__
+
+                vu = scenario(nom, ["ubuntu"], gestes, ctx_dolibarr(nom, []))
+                self.assertNotEqual("DolibarrScreen", vu["odoo"])
+                self.assertEqual("DolibarrScreen", vu["doli"])
+
+    def test_saved_config_reaches_the_spec(self):
+        for nom in FORMES:
+            with self.subTest(nom):
+
+                async def gestes(app, pilote, vu):
+                    await commun(app, pilote, DOLI)
+                    await pilote.press("f10")
+                    await ouvrir_et_saisir(app, pilote, NOM_COMMUN)
+                    vu["ecran"] = app.screen.__class__.__name__
+                    app.action_deploy()
+                    await pilote.pause()
+                    vu["spec"] = spec_rendue(nom, app)
+
+                vu = scenario(nom, ["ubuntu"], gestes, ctx_dolibarr(nom, []))
+                self.assertNotEqual("DolibarrScreen", vu["ecran"])
+                dolibarr = vu["spec"]["install"]["dolibarr"]
+                self.assertEqual(NOM_COMMUN, dolibarr["company"]["name"])
+                self.assertEqual([], sc.validate(dolibarr))
+
+    def test_odoo_alone_carries_no_dolibarr_config(self):
+        for nom in FORMES:
+            with self.subTest(nom):
+
+                async def gestes(app, pilote, vu):
+                    await commun(app, pilote, 0)
+                    vu["install"] = app._form_values()["install"]
+
+                vu = scenario(nom, ["ubuntu"], gestes, ctx_dolibarr(nom, []))
+                self.assertNotIn("dolibarr", vu["install"])
+
+    def test_row_override_reaches_the_vm(self):
+        for nom in FORMES:
+            with self.subTest(nom):
+
+                async def gestes(app, pilote, vu):
+                    await commun(app, pilote, DOLI)
+                    app.action_dolibarr_config_row(0)
+                    await ouvrir_et_saisir(app, pilote, NOM_RANGEE)
+                    vu["tete"] = app._row_head(0, app.rows[0])
+                    app.action_deploy()
+                    await pilote.pause()
+                    vu["spec"] = spec_rendue(nom, app)
+
+                vu = scenario(nom, ["ubuntu"], gestes, ctx_dolibarr(nom, []))
+                spec = vu["spec"]
+                self.assertEqual(
+                    NOM_RANGEE, spec["vms"][0]["dolibarr"]["company"]["name"]
+                )
+                self.assertEqual(
+                    sc.FICTIVE["company"]["name"],
+                    spec["install"]["dolibarr"]["company"]["name"],
+                )
+                self.assertIn("✎", vu["tete"])
+
+    def test_the_row_button_shows_only_on_dolibarr_rows(self):
+        for nom in FORMES:
+            with self.subTest(nom):
+
+                async def gestes(app, pilote, vu):
+                    await commun(app, pilote, 0)
+                    await calme(pilote)
+                    vu["odoo"] = app.query_one("#v0_dlb").display
+                    await commun(app, pilote, DOLI)
+                    await calme(pilote)
+                    vu["doli"] = app.query_one("#v0_dlb").display
+
+                vu = scenario(nom, ["ubuntu"], gestes, ctx_dolibarr(nom, []))
+                self.assertFalse(vu["odoo"])
+                self.assertTrue(vu["doli"])
+
+    def test_undo_restores_the_previous_config(self):
+        for nom in FORMES:
+            with self.subTest(nom):
+
+                async def gestes(app, pilote, vu):
+                    await commun(app, pilote, DOLI)
+                    await calme(pilote)
+                    app._hist_settle()
+                    await pilote.press("f10")
+                    await ouvrir_et_saisir(app, pilote, NOM_COMMUN)
+                    vu["apres"] = app.dolibarr_config["company"]["name"]
+                    await pilote.press("ctrl+z")
+                    await calme(pilote)
+                    vu["annule"] = app.dolibarr_config["company"]["name"]
+                    vu["resume"] = str(
+                        app.query_one("#t_dolibarr_sum").content
+                    )
+                    vu["libelle"] = app._hist.entries[-1]["label"]
+
+                vu = scenario(nom, ["ubuntu"], gestes, ctx_dolibarr(nom, []))
+                self.assertEqual(NOM_COMMUN, vu["apres"])
+                self.assertEqual(sc.FICTIVE["company"]["name"], vu["annule"])
+                self.assertNotIn(NOM_COMMUN, vu["resume"])
+                self.assertIn(t_key("Dolibarr configuration"), vu["libelle"])
+
+    def test_sink_receives_the_saved_config(self):
+        for nom in FORMES:
+            with self.subTest(nom):
+                recu = []
+
+                async def gestes(app, pilote, vu):
+                    await commun(app, pilote, DOLI)
+                    # Échap : rien n'est gardé.
+                    await pilote.press("f10")
+                    await calme(pilote)
+                    await pilote.press("escape")
+                    await calme(pilote)
+                    vu["apres_echap"] = list(recu)
+                    await pilote.press("f10")
+                    await ouvrir_et_saisir(app, pilote, NOM_COMMUN)
+                    vu["config"] = app.dolibarr_config
+
+                vu = scenario(nom, ["ubuntu"], gestes, ctx_dolibarr(nom, recu))
+                self.assertEqual([], vu["apres_echap"])
+                self.assertEqual([vu["config"]], recu)
+
+    def test_summary_line_follows_the_config(self):
+        for nom in FORMES:
+            with self.subTest(nom):
+
+                async def gestes(app, pilote, vu):
+                    resume = app.query_one("#t_dolibarr_sum")
+                    bouton = app.query_one("#f_dolibarr_cfg")
+                    await commun(app, pilote, 0)
+                    vu["odoo"] = (resume.display, bouton.display)
+                    await commun(app, pilote, DOLI)
+                    vu["doli"] = (resume.display, bouton.display)
+                    await pilote.press("f10")
+                    await ouvrir_et_saisir(app, pilote, NOM_COMMUN)
+                    vu["texte"] = str(resume.content)
+                    vu["config"] = app.dolibarr_config
+
+                vu = scenario(nom, ["ubuntu"], gestes, ctx_dolibarr(nom, []))
+                self.assertEqual((False, False), vu["odoo"])
+                self.assertEqual((True, True), vu["doli"])
+                self.assertIn(sc.summary(vu["config"]), vu["texte"])
+                self.assertIn(NOM_COMMUN, vu["texte"])
+
+    def test_official_demo_greys_company_country_modules(self):
+        async def gestes(app, pilote, vu):
+            from textual.widgets import Select
+
+            await commun(app, pilote, DOLI)
+            await pilote.press("f10")
+            await calme(pilote)
+            ecran = app.screen
+            ids = ("#dlb_name", "#dlb_country", "#dlb_preset", "#dlb_extra")
+            vu["avant"] = [ecran.query_one(i).disabled for i in ids]
+            ecran.query_one("#dlb_demo", Select).value = "official"
+            await calme(pilote)
+            vu["apres"] = [ecran.query_one(i).disabled for i in ids]
+            vu["note"] = ecran.query_one("#dlb_official").display
+            vu["devise"] = ecran.query_one("#dlb_currency").disabled
+            # Le changement de liste n'a pas atteint le formulaire.
+            vu["surcharges"] = dict(app.overrides)
+
+        vu = scenario("qemu", ["ubuntu"], gestes, ctx_dolibarr("qemu", []))
+        self.assertEqual([False] * 4, vu["avant"])
+        self.assertEqual([True] * 4, vu["apres"])
+        self.assertTrue(vu["note"])
+        self.assertFalse(vu["devise"])
+        self.assertEqual({}, vu["surcharges"])
+
+    def test_an_invalid_value_keeps_the_screen_open(self):
+        recu = []
+
+        async def gestes(app, pilote, vu):
+            from textual.widgets import Input
+
+            await commun(app, pilote, DOLI)
+            await pilote.press("f10")
+            await calme(pilote)
+            ecran = app.screen
+            ecran.query_one("#dlb_email", Input).value = "pas-un-courriel"
+            await calme(pilote)
+            with mock.patch.object(type(app), "notify") as dit:
+                ecran.query_one("#dlb_save").press()
+                await calme(pilote)
+            vu["dit"] = " ".join(str(c.args[0]) for c in dit.call_args_list)
+            vu["ecran"] = app.screen.__class__.__name__
+
+        vu = scenario("qemu", ["ubuntu"], gestes, ctx_dolibarr("qemu", recu))
+        self.assertEqual("DolibarrScreen", vu["ecran"])
+        self.assertIn("company.email", vu["dit"])
+        self.assertEqual([], recu)
+
+
+def t_key(key):
+    from script.todo.todo_i18n import t
+
+    return t(key)
 
 
 def t_nixos():

@@ -27688,6 +27688,30 @@ TRANSLATIONS = {
         "fr": "Démonstration officielle : société, pays et modules en viennent.",
         "en": "Official demo: company, country and modules come from it.",
     },
+    "Configure Dolibarr…": {
+        "fr": "Configurer Dolibarr…",
+        "en": "Configure Dolibarr…",
+    },
+    "Dolibarr configuration": {
+        "fr": "Configuration Dolibarr",
+        "en": "Dolibarr configuration",
+    },
+    "Common Dolibarr configuration": {
+        "fr": "Configuration Dolibarr commune",
+        "en": "Common Dolibarr configuration",
+    },
+    "Save": {
+        "fr": "Enregistrer",
+        "en": "Save",
+    },
+    "No VM installs Dolibarr.": {
+        "fr": "Aucune VM n'installe Dolibarr.",
+        "en": "No VM installs Dolibarr.",
+    },
+    "Dolibarr configuration not kept for next time: %s": {
+        "fr": "Configuration Dolibarr non gardée pour la prochaine fois : %s",
+        "en": "Dolibarr configuration not kept for next time: %s",
+    },
 }
 
 

@@ -35,6 +35,7 @@ except Exception:  # pragma: no cover - repli si i18n indisponible
 # Le socle commun aux deux formulaires (QEMU/KVM et Proxmox VE). Réexporté
 # tel quel : les appelants historiques importent encore ces noms ICI.
 from script.todo import qemu_dolibarr as qd
+from script.todo.deploy_form_dolibarr import DolibarrMixin
 from script.todo.deploy_form_extras import SERVER, ExtrasMixin
 from script.todo.deploy_form_history import HistoryMixin
 from script.todo.deploy_form_lib import (  # noqa: F401
@@ -152,7 +153,7 @@ def run_deploy_form(ctx, run_app: bool = True):
             f"RAM≥{e['ram']}Mo  {e['disk']}"
         )
 
-    class DeployForm(HistoryMixin, ExtrasMixin, PlanMixin, App):
+    class DeployForm(HistoryMixin, DolibarrMixin, ExtrasMixin, PlanMixin, App):
         # Le socle porte la mise en page et les modales ; ne reste ici que ce
         # qui nomme les widgets propres à QEMU/KVM.
         CSS = (
@@ -183,6 +184,7 @@ def run_deploy_form(ctx, run_app: bool = True):
             ("f7", "select_main", t("Main versions")),
             ("f8", "select_none", t("None")),
             ("f1", "help", t("Help")),
+            Binding("f10", "dolibarr_config", t("Configure Dolibarr…")),
             # « ? » aussi, parce que c'est la touche qu'on essaie d'abord.
             # Cachée du pied de page : la même action deux fois s'y lirait
             # comme deux aides. Un champ de saisie qui a le focus l'avale, et
@@ -215,6 +217,7 @@ def run_deploy_form(ctx, run_app: bool = True):
             # Jeu de VM actuellement monté dans le panneau droit.
             self._shown_ids = ()
             self.extras_init(ctx, branches, profiles)
+            self.dolibarr_init(ctx)
             # Génération du jeu de rangées monté. Les identifiants de widgets
             # portent un RANG, et le rang se décale quand on coche ou décoche
             # une entrée : un événement émis par un widget déjà détruit
@@ -729,6 +732,7 @@ def run_deploy_form(ctx, run_app: bool = True):
                 "locked",
                 "copies",
                 "_suivi_avant",
+                "dolibarr_config",
             )
 
         def _hist_catalog(self):
@@ -1262,6 +1266,7 @@ def run_deploy_form(ctx, run_app: bool = True):
                     "cmd": cmd,
                     "monitor": monitor,
                 }
+                install.update(self.dolibarr_install_values())
             key = self.query_one("#f_key", Input).value.strip()
             return {
                 # Le suivi est demandé au NIVEAU DU DÉPLOIEMENT, pas de

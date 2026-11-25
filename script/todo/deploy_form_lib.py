@@ -992,6 +992,22 @@ RenameScreen { align: center middle; }
 #rentitle { color: $accent; text-style: bold; }
 #renhint { color: $text-muted; }
 #renbtns { height: auto; padding-top: 1; }
+/* La configuration Dolibarr : l'écran (deploy_form_dolibarr) et son résumé
+dans le formulaire. */
+DolibarrScreen { align: center middle; }
+#dlbbox {
+    width: 84; height: 90%; padding: 1 2;
+    border: thick $accent; background: $surface;
+}
+#dlbtitle { height: 1; color: $accent; text-style: bold; }
+#dlbbody { height: 1fr; }
+.dlbrow { height: auto; }
+.dlblabel { width: 30; padding: 1 1 0 0; }
+.dlbrow Input { width: 1fr; }
+.dlbrow Select { width: 1fr; }
+#dlb_official { color: $text-muted; }
+#dlbbtns { height: auto; padding-top: 1; }
+#t_dolibarr_sum { color: $text-muted; }
 """
 
 

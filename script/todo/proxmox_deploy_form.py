@@ -24,6 +24,7 @@ import os
 import re
 
 from script.todo import qemu_dolibarr as qd
+from script.todo.deploy_form_dolibarr import DolibarrMixin
 from script.todo.deploy_form_extras import ExtrasMixin
 from script.todo.deploy_form_history import HistoryMixin
 from script.todo.deploy_form_lib import (
@@ -207,7 +208,9 @@ def run_proxmox_form(ctx, run_app: bool = True):
             f"{e['distro']} {e['version']}{star}  [{e['arch']}]  {e['name']}"
         )
 
-    class ProxmoxForm(HistoryMixin, ExtrasMixin, PlanMixin, App):
+    class ProxmoxForm(
+        HistoryMixin, DolibarrMixin, ExtrasMixin, PlanMixin, App
+    ):
         TITLE = t("Deploy one or more ERPLibre VMs on Proxmox VE!")
         BINDINGS = [
             ("f5", "deploy", t("Deploy")),
@@ -217,6 +220,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
             ("f7", "select_main", t("Main versions")),
             ("f8", "select_none", t("None")),
             ("f1", "help", t("Help")),
+            Binding("f10", "dolibarr_config", t("Configure Dolibarr…")),
             # « ? » aussi, parce que c'est la touche qu'on essaie d'abord.
             # Cachée du pied de page : la même action deux fois s'y lirait
             # comme deux aides. Un champ de saisie qui a le focus l'avale, et
@@ -270,6 +274,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
             # pour que l'historique la garde dès l'ouverture.
             self._suivi_avant = True
             self.extras_init(ctx, branches, profiles)
+            self.dolibarr_init(ctx)
             self.hist_init()
 
         # ---------------------------------------------------------------- #
@@ -718,6 +723,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
                 "locked",
                 "copies",
                 "_suivi_avant",
+                "dolibarr_config",
             )
 
         # Le texte d'une valeur libre commune n'agit qu'à Entrée.
@@ -1180,6 +1186,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
                 "prod": self._prod_value(),
                 "label": label,
                 "cmd": cmd,
+                **self.dolibarr_install_values(),
             }
 
         def _form_values(self):
