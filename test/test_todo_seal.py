@@ -24,7 +24,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from script.todo import seal_menu
+from script.todo import seal_menu, ui
 from script.todo.seal_menu import (
     NOM_CRT,
     NOM_P12,
@@ -37,6 +37,7 @@ from script.todo.seal_menu import (
 )
 from script.todo.todo_i18n import TRANSLATIONS, t
 from script.todo.ui.navigator import crumbs, crumbs_at
+from script.todo.ui.port import ScriptedPort
 
 MOT_DE_PASSE = "essai-sceau-inventé"
 OPENSSL = shutil.which("openssl")
@@ -276,9 +277,11 @@ class _Isole(unittest.TestCase):
 class TestLeMenu(_Isole):
     def _lance(self, reponses, mots_de_passe=(MOT_DE_PASSE, MOT_DE_PASSE)):
         sortie = io.StringIO()
-        with patch("builtins.input", side_effect=list(reponses)), patch.object(
-            seal_menu.getpass, "getpass", side_effect=list(mots_de_passe)
-        ), redirect_stdout(sortie):
+        with (
+            patch("builtins.input", side_effect=list(reponses)),
+            patch("getpass.getpass", side_effect=list(mots_de_passe)),
+            redirect_stdout(sortie),
+        ):
             _Menu().execute_generate_seal()
         return sortie.getvalue()
 
@@ -358,6 +361,61 @@ class TestLeMenu(_Isole):
         self._lance(
             [dossier, "", "", ""], mots_de_passe=(MOT_DE_PASSE, "autre")
         )
+        self.assertFalse(os.path.exists(dossier))
+
+
+class TestCtrlDAUneValeurTapee(_Isole):
+    """Ctrl+D à chacune des six valeurs de la génération : l'aide qui la
+    lit rend None, et `generer_sceau` n'est jamais appelé."""
+
+    # Dossier, organisation, nom, durée, mot de passe et sa confirmation.
+    GENRES = ("text", "text", "text", "text", "secret", "secret")
+
+    def _joue(self, appel, reponses):
+        """`appel()` sous un `ScriptedPort` de `reponses`, `generer_sceau`
+        doublé ; rend (ce qu'il rend, le port, le double)."""
+        with (
+            patch("builtins.input", side_effect=AssertionError),
+            patch("getpass.getpass", side_effect=AssertionError),
+            patch.object(seal_menu, "generer_sceau") as generer,
+            redirect_stdout(io.StringIO()),
+            ui.bind(ScriptedPort(reponses)) as port,
+        ):
+            return appel(), port, generer
+
+    def test_ctrl_d_a_chaque_valeur_ne_genere_rien(self):
+        dossier = os.path.join(self.tmp, "sceau")
+        valides = [dossier, "", "", "", MOT_DE_PASSE]
+        for rang, genre in enumerate(self.GENRES):
+            with self.subTest(rang=rang):
+                _rendu, port, generer = self._joue(
+                    _Menu().execute_generate_seal,
+                    [*valides[:rang], EOFError()],
+                )
+                generer.assert_not_called()
+                self.assertEqual(port.answers, [])
+                genres = [
+                    e["kind"] for e in port.events if e.get("t") == "ask"
+                ]
+                self.assertEqual(genres, list(self.GENRES[: rang + 1]))
+                self.assertEqual(genres[-1], genre)
+                self.assertFalse(os.path.exists(dossier))
+                self.assertEqual(seal_menu.lire_registre(), [])
+
+    def test_chaque_aide_rend_none(self):
+        dossier = os.path.join(self.tmp, "sceau")
+        for aide, valides in (
+            ("_seal_ask_folder", []),
+            ("_seal_ask_identity", ["", ""]),
+            ("_seal_ask_password", [MOT_DE_PASSE]),
+        ):
+            for rang in range(len(valides) + 1):
+                with self.subTest(aide=aide, rang=rang):
+                    rendu, port, _generer = self._joue(
+                        getattr(_Menu(), aide), [*valides[:rang], EOFError()]
+                    )
+                    self.assertIsNone(rendu)
+                    self.assertEqual(port.answers, [])
         self.assertFalse(os.path.exists(dossier))
 
 

@@ -329,6 +329,14 @@ class TestExportDuZip(BaseDialogue):
         menu._transform_export_zip("s")
         self.assertIn("--image livraison ", execute.commandes[0] + " ")
 
+    def test_ctrl_d_au_nom_ne_sauvegarde_rien(self):
+        execute = _Execute()
+        menu = _menu(execute=execute)
+        self._repondre(EOFError())
+        menu._transform_export_zip("s_neutralize")
+        self.assertEqual(execute.commandes, [])
+        self.assertIn(todo_i18n.t("Nothing to do."), self.sortie.getvalue())
+
     def test_un_echec_de_la_sauvegarde_est_DIT(self):
         execute = _Execute(statut=1)
         menu = _menu(execute=execute)

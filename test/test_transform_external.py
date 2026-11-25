@@ -418,8 +418,8 @@ class TestMenuQuestions(unittest.TestCase):
 
     def test_zero_a_une_question_oui_non_est_une_faute(self):
         """« 0 » annule une question texte ; à une question oui/non, il est
-        dit, et la même question revient. Le bandeau nomme la sortie de
-        ces questions-là, Ctrl+D ou Annuler."""
+        dit, et la même question revient. Le bandeau nomme les deux
+        sorties : « 0 » à une valeur tapée, Ctrl+D ou Annuler partout."""
         entrees = self._repondre("o", "", "", "0", "n")
         self.assertIsNotNone(self.menu._transform_ask_options(self.RAPPORT))
         self.assertEqual(len(entrees.demandes), 5)
@@ -427,7 +427,10 @@ class TestMenuQuestions(unittest.TestCase):
             f"{todo_i18n.t('Answer yes or no: ')}0", self.sortie.getvalue()
         )
         self.assertIn(
-            todo_i18n.t("0 to cancel, Ctrl+D or Cancel at a yes/no question"),
+            todo_i18n.t(
+                "0 to cancel a typed value,"
+                " Ctrl+D or Cancel at any question of this form"
+            ),
             self.sortie.getvalue(),
         )
 
@@ -461,6 +464,41 @@ class TestMenuQuestions(unittest.TestCase):
                     self.menu._transform_ask_options(self.RAPPORT)
                 )
                 self.assertEqual(len(entrees.demandes), rang + 1)
+
+    def test_ctrl_d_a_CHAQUE_question_texte(self):
+        """Ctrl+D (ou l'Annuler de la page) à une valeur tapée renonce
+        comme « 0 » : rien n'est rendu, aucune question ne suit."""
+        valides = ["o", "csv", "", "o", "Ventes", "", "", "", "", "", "42"]
+        for rang in (1, 2, 4, 5, 10):
+            with self.subTest(rang=rang):
+                entrees = self._repondre(*valides[:rang], EOFError())
+                self.assertIsNone(
+                    self.menu._transform_ask_options(self.RAPPORT)
+                )
+                self.assertEqual(len(entrees.demandes), rang + 1)
+
+    def test_ctrl_d_a_la_premiere_valeur_n_anonymise_rien(self):
+        """Par l'entrée du menu : Ctrl+D à la conversion rend la main
+        avant tout plan, toute destination et toute écriture."""
+        lances = []
+        menu = self.menu
+        menu._transform_select_file = lambda: "forged_ctrl_d.xlsx"
+        menu._transform_format = lambda chemin: "xlsx"
+        menu._transform_render_report = lambda rapport: ""
+
+        def lancer(arguments, fmt):
+            lances.append(arguments)
+            return self.RAPPORT
+
+        menu._transform_run = lancer
+        vrai_ensure = transform_setup.ensure
+        self.addCleanup(setattr, transform_setup, "ensure", vrai_ensure)
+        transform_setup.ensure = lambda fmt: True
+        entrees = self._repondre("o", EOFError())
+        menu._transform_open_and_report()
+        self.assertEqual(lances, [["--report", "forged_ctrl_d.xlsx"]])
+        self.assertEqual(len(entrees.demandes), 2)
+        self.assertIn(todo_i18n.t("Nothing to do."), self.sortie.getvalue())
 
     def test_une_cible_inconnue_est_refusee(self):
         entrees = self._repondre("o", "parquet")
@@ -808,6 +846,10 @@ class TestMenuDestination(unittest.TestCase):
 
     def test_zero_renonce(self):
         self._repondre("0")
+        self.assertIsNone(self.menu._transform_select_destination("s", "xlsx"))
+
+    def test_ctrl_d_renonce(self):
+        builtins.input = _Entrees(EOFError())
         self.assertIsNone(self.menu._transform_select_destination("s", "xlsx"))
 
 

@@ -358,15 +358,18 @@ class TransformMenuMixin:
     @staticmethod
     def _transform_ask(libelle):
         """La réponse à une question texte, ou None quand l'opérateur tape
-        « 0 ».
+        « 0 » ou Ctrl+D (l'Annuler de la page).
 
         Une sortie doit exister à CHAQUE question : s'apercevoir à la
         onzième qu'on a ouvert le mauvais fichier ne doit pas obliger à
         répondre à tout puis à refuser un nom de fichier. Une question
         oui/non du formulaire en donne une par `back` : Ctrl+D, ou
-        l'Annuler de la page, y rend None.
+        l'Annuler de la page, y rend None aussi.
         """
-        reponse = input(libelle).strip()
+        try:
+            reponse = ui.ask(libelle).strip()
+        except EOFError:
+            return None
         return None if reponse == "0" else reponse
 
     def _transform_ask_options(self, rapport):
@@ -374,7 +377,13 @@ class TransformMenuMixin:
         options = {}
         if not ui.confirm(t("Anonymise this file?"), default=False):
             return None
-        print(f"   {t('0 to cancel, Ctrl+D or Cancel at a yes/no question')}")
+        print(
+            "   %s"
+            % t(
+                "0 to cancel a typed value,"
+                " Ctrl+D or Cancel at any question of this form"
+            )
+        )
 
         cible = self._transform_ask(
             t("Convert at the same time? (xlsx/csv/json/xml, empty = keep): ")

@@ -21075,9 +21075,9 @@ TRANSLATIONS = {
         "fr": "Seuls 20 mots de repli sont disponibles : randomwordfr est absent.",
         "en": "Only 20 fallback words are available: randomwordfr is missing.",
     },
-    "0 to cancel, Ctrl+D or Cancel at a yes/no question": {
-        "fr": "0 pour annuler, Ctrl+D ou Annuler à une question oui/non",
-        "en": "0 to cancel, Ctrl+D or Cancel at a yes/no question",
+    "0 to cancel a typed value, Ctrl+D or Cancel at any question of this form": {
+        "fr": "0 pour annuler une valeur tapée, Ctrl+D ou Annuler à toute question de ce formulaire",
+        "en": "0 to cancel a typed value, Ctrl+D or Cancel at any question of this form",
     },
     "Anonymise this file?": {
         "fr": "Anonymiser ce fichier ?",

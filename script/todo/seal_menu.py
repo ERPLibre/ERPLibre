@@ -27,7 +27,6 @@ un sceau a été généré : l'état les relit, avec le dossier par défaut.
 """
 
 import datetime
-import getpass
 import hashlib
 import json
 import os
@@ -802,10 +801,13 @@ class SealMenuMixin:
 
     def _seal_ask_folder(self):
         """Le dossier du sceau, ou None : hors de portée de git, et un
-        sceau existant n'y est remplacé que sur un oui."""
-        reponse = input(
-            f"💬 {t('Folder for the seal (default: %s): ') % DOSSIER_DEFAUT}"
-        ).strip()
+        sceau existant n'y est remplacé que sur un oui. Ctrl+D rend None."""
+        try:
+            reponse = ui.ask(
+                f"💬 {t('Folder for the seal (default: %s): ') % DOSSIER_DEFAUT}"
+            ).strip()
+        except EOFError:
+            return None
         dossier = os.path.abspath(
             os.path.join(RACINE, os.path.expanduser(reponse or DOSSIER_DEFAUT))
         )
@@ -839,26 +841,29 @@ class SealMenuMixin:
 
     def _seal_ask_identity(self):
         """``(organisation, nom commun, jours)``, ou None quand une réponse
-        est refusée."""
-        organisation = input(
-            f"💬 {t('Organisation name (optional): ')}"
-        ).strip()
-        if organisation and nom_refuse(organisation):
-            print(nom_refuse(organisation))
-            return None
-        defaut_cn = t("Document seal")
-        nom_commun = (
-            input(
-                f"💬 {t('Certificate name (default: %s): ') % defaut_cn}"
+        est refusée ou que Ctrl+D répond."""
+        try:
+            organisation = ui.ask(
+                f"💬 {t('Organisation name (optional): ')}"
             ).strip()
-            or defaut_cn
-        )
-        if nom_refuse(nom_commun):
-            print(nom_refuse(nom_commun))
+            if organisation and nom_refuse(organisation):
+                print(nom_refuse(organisation))
+                return None
+            defaut_cn = t("Document seal")
+            nom_commun = (
+                ui.ask(
+                    f"💬 {t('Certificate name (default: %s): ') % defaut_cn}"
+                ).strip()
+                or defaut_cn
+            )
+            if nom_refuse(nom_commun):
+                print(nom_refuse(nom_commun))
+                return None
+            reponse = ui.ask(
+                f"💬 {t('Validity in days (default: %s): ') % JOURS_DEFAUT}"
+            ).strip()
+        except EOFError:
             return None
-        reponse = input(
-            f"💬 {t('Validity in days (default: %s): ') % JOURS_DEFAUT}"
-        ).strip()
         # isdecimal et non isdigit : « ² » est un chiffre, que int() refuse.
         if reponse and not (reponse.isdecimal() and int(reponse) > 0):
             print(f"{t('Error, cannot understand value')} '{reponse}'")
@@ -867,15 +872,19 @@ class SealMenuMixin:
         return organisation, nom_commun, jours
 
     def _seal_ask_password(self):
-        """Le mot de passe du ``.p12``, saisi deux fois, ou None."""
-        # getpass et non input : le mot de passe ne doit rester ni à
-        # l'écran ni dans l'historique du terminal.
-        mot_de_passe = getpass.getpass(t("Password of the .p12 file: "))
-        if not mot_de_passe:
-            print(t("The password cannot be empty."))
-            return None
-        if mot_de_passe != getpass.getpass(t("Password again: ")):
-            print(t("The two passwords differ."))
+        """Le mot de passe du ``.p12``, saisi deux fois, ou None : vide,
+        différent la seconde fois, ou Ctrl+D."""
+        # ui.secret et non ui.ask : le mot de passe ne reste ni à l'écran
+        # ni dans l'historique du terminal.
+        try:
+            mot_de_passe = ui.secret(t("Password of the .p12 file: "))
+            if not mot_de_passe:
+                print(t("The password cannot be empty."))
+                return None
+            if mot_de_passe != ui.secret(t("Password again: ")):
+                print(t("The two passwords differ."))
+                return None
+        except EOFError:
             return None
         return mot_de_passe
 

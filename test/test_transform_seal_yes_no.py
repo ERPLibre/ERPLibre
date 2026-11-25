@@ -18,7 +18,7 @@ prennent aussi : Ctrl+D y revient avant toute réécriture.
 Rien ne part : `execute`, `traiter`, `retirer_du_registre` et
 `analyser` sont des doubles qui notent, et les copies à effacer vivent
 dans un dossier temporaire. Un `ScriptedPort` répond aux questions du
-port ; `input` ne lit que les valeurs tapées.
+port, les valeurs tapées à part ; `input` ne lit rien.
 """
 
 import os
@@ -38,7 +38,7 @@ from script.todo import (  # noqa: E402
     ui,
 )
 from script.todo.todo_i18n import t  # noqa: E402
-from script.todo.ui.port import ScriptedPort  # noqa: E402
+from script.todo.ui.port import ScriptedPort, question  # noqa: E402
 
 SEAL_DIR = "forged_yesno_seal"
 # Défaut non : une réponse vide, une faute puis Ctrl+D, Ctrl+D refusent.
@@ -47,6 +47,22 @@ OUI = (["o"], ["oui"], ["y"], ["YES"])
 # Défaut oui : n, non, une faute puis Ctrl+D, Ctrl+D refusent.
 REFUS_OUI = (["n"], ["non"], ["peut-être", EOFError()], [EOFError()])
 OUI_OUI = ([""], *OUI)
+
+
+class _Port(ScriptedPort):
+    """Un `ScriptedPort` dont les valeurs tapées (`ask`, `secret`)
+    répondent depuis `typed`, dans l'ordre, à part des questions oui/non ;
+    sans réponse, EOFError."""
+
+    def __init__(self, answers, typed):
+        super().__init__(answers)
+        self.typed = list(typed)
+
+    def ask(self, text, default=None, kind="text", timeout=None) -> str:
+        self.events.append(question(kind, text, default, timeout))
+        if not self.typed:
+            raise EOFError("no typed answer left")
+        return self.typed.pop(0)
 
 
 class _Execute:
@@ -68,15 +84,11 @@ class _Base(unittest.TestCase):
 
     def play(self, call, answers, typed=()):
         """Ce que rend `call()` quand `answers` répondent, dans l'ordre, par
-        un `ScriptedPort` (`self.port`) ; `typed` répond aux valeurs lues
-        par `input`, qu'aucune autre question ne lit."""
+        un `_Port` (`self.port`), et `typed` aux valeurs tapées."""
         with (
-            mock.patch(
-                "builtins.input",
-                side_effect=list(typed) if typed else AssertionError,
-            ),
+            mock.patch("builtins.input", side_effect=AssertionError),
             mock.patch("builtins.print"),
-            ui.bind(ScriptedPort(list(answers))) as self.port,
+            ui.bind(_Port(answers, typed)) as self.port,
         ):
             return call()
 
