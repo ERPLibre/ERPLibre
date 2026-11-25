@@ -682,6 +682,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Execute › Analyse module › Disable auto_install in repositories of the manifest: Ctrl+D at the commit or the push question goes back without rewriting the manifests, where it meant no and rewrote the manifests of each checked repository without a commit, or committed them without pushing
 - Execute › Code › Update › Upgrade Odoo - Migration Database: relaunched after a stop during step 1, the migration keeps the database name it had, instead of adding « _neutralize » to it a second time
 - Execute › Code › Upgrade Module refuses a Path that names a file, says it is not a directory and goes back before asking the Odoo versions, where TODO ended on an error
+- The QEMU install monitor and Assistant › Mobile gateway › Open the dashboard (TUI), the same under Modem › Modem gateway: Ctrl+D at the pause after a command in a VM, a deletion, a CLI browser install or a dashboard step goes back to the screen, where it closed the screen on an error; each pause, the web page one included, asks again on an invalid answer, where any answer went on; the CLI browser install and web page pauses, the console hints and the web page diagnostic speak the chosen language, where they were French only
 
 ## Removed
 

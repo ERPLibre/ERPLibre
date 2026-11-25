@@ -193,9 +193,14 @@ def run_sms_tui(todo, run_app: bool = True, materiel: str = "mobile"):
             return step.id == "vm" and self.state.spec.mode != "local"
 
         def _run_suspended(self, step, enchainer: bool) -> None:
+            """L'étape jouée la TUI suspendue, puis une pause du port
+            (`ui.pause`) avant de reprendre l'écran, que Ctrl+D continue
+            aussi ; l'état se relit ensuite du disque."""
+            from script.todo import ui
+
             with self.suspend():
                 menu_mod._run_one(todo, self.state, step)
-                input(f"\n  {t('sms_tui_resume')}")
+                ui.pause(t("sms_tui_resume"))
             self.state = spec_mod.load(materiel)
             self._refresh_table()
             if enchainer and self.state.is_done(step.id):

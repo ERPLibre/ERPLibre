@@ -13124,10 +13124,6 @@ TRANSLATIONS = {
         "fr": "purger les modules obsolètes",
         "en": "purge the obsolete modules",
     },
-    "Press enter to continue step 3": {
-        "fr": "Entrée pour continuer l'étape 3",
-        "en": "Press enter to continue step 3",
-    },
     "Inspect zip": {
         "fr": "Inspection du zip",
         "en": "Inspect zip",
@@ -13411,10 +13407,6 @@ TRANSLATIONS = {
     "A backup can be created": {
         "fr": "Une sauvegarde peut être créée",
         "en": "A backup can be created",
-    },
-    "enter to continue": {
-        "fr": "Entrée pour continuer",
-        "en": "enter to continue",
     },
     "Test the migration?": {
         "fr": "Tester la migration ?",
@@ -16917,8 +16909,8 @@ TRANSLATIONS = {
         "en": "A step is already running.",
     },
     "sms_tui_resume": {
-        "fr": "Entree pour revenir au tableau de bord... ",
-        "en": "Press Enter to return to the dashboard... ",
+        "fr": "Retour au tableau de bord",
+        "en": "Back to the dashboard",
     },
     "sms_step_env": {
         "fr": "🧰 Verifier l'environnement local",
@@ -22211,9 +22203,38 @@ TRANSLATIONS = {
         "fr": "Effacement refusé ou en échec : rien n'est recréé.",
         "en": "Deletion refused or failed: nothing recreated.",
     },
-    "Press Enter to return to the monitor": {
-        "fr": "Entrée pour revenir au suivi",
-        "en": "Press Enter to return to the monitor",
+    "Back to the monitor": {
+        "fr": "Retour au suivi",
+        "en": "Back to the monitor",
+    },
+    "Installation finished (code %s).": {
+        "fr": "Installation terminée (code %s).",
+        "en": "Installation finished (code %s).",
+    },
+    "[%s] finished (code %s).": {
+        "fr": "[%s] terminé (code %s).",
+        "en": "[%s] finished (code %s).",
+    },
+    "The page may not have shown: Odoo is not running on :8069, or a"
+    " network/firewall issue. Check that the Odoo service runs in the VM"
+    " (make run / systemd).": {
+        "fr": "La page ne s'est peut-être pas affichée : Odoo n'est pas"
+        " démarré sur :8069, ou réseau/pare-feu. Vérifie que le service"
+        " Odoo tourne dans la VM (make run / systemd).",
+        "en": "The page may not have shown: Odoo is not running on :8069,"
+        " or a network/firewall issue. Check that the Odoo service runs in"
+        " the VM (make run / systemd).",
+    },
+    "Blank screen? Press Enter: the console only shows the output that"
+    " follows the attachment.": {
+        "fr": "Écran vide ? Appuyez sur Entrée : la console ne montre que"
+        " la sortie qui suit l'attachement.",
+        "en": "Blank screen? Press Enter: the console only shows the output"
+        " that follows the attachment.",
+    },
+    "%s then Enter to return to the monitor.": {
+        "fr": "%s puis Entrée pour revenir au suivi.",
+        "en": "%s then Enter to return to the monitor.",
     },
     "This terminal cannot be handed back.": {
         "fr": "Ce terminal ne peut pas être rendu.",

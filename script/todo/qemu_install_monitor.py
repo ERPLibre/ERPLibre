@@ -1778,8 +1778,9 @@ def install_cli_browser(pause=False, execute=None):
     exec_command_live recopie la commande et sa sortie au journal de
     session ; sans lui, os.system (le dashboard, la TUI suspendue). La
     question, défaut non, passe par `ui.confirm`. Avec `pause`, le
-    dashboard attend Entrée avant de reprendre l'écran."""
-    from script.todo import todo_install
+    dashboard marque une pause du port (`ui.pause`) avant de reprendre
+    l'écran ; Ctrl+D y continue."""
+    from script.todo import todo_install, ui
 
     browser = pick_installable_browser()
     if browser is None:
@@ -1788,7 +1789,7 @@ def install_cli_browser(pause=False, execute=None):
     if not etapes:
         print(t("Unknown package manager; install it manually."))
         if pause:
-            input("Entrée… ")
+            ui.pause(t("Back to the monitor"))
         return None
     rc = todo_install.ask_and_install(
         execute or _OsSystem(),
@@ -1798,8 +1799,7 @@ def install_cli_browser(pause=False, execute=None):
         prefix="",
     )
     if pause and rc is not None:
-        print(f"\nInstallation terminée (code {rc}).")
-        input("Entrée pour continuer… ")
+        ui.pause(t("Installation finished (code %s).") % rc)
     return browser if shutil.which(browser) else None
 
 
@@ -4332,16 +4332,26 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 # rien envoyé. On le dit, plutôt que de laisser croire à un gel.
                 print(f"\n→ {titre}")
                 print(
-                    "   Écran vide ? Appuyez sur Entrée : la console ne montre"
-                    " que la sortie qui suit l'attachement."
+                    "   "
+                    + t(
+                        "Blank screen? Press Enter: the console only shows"
+                        " the output that follows the attachment."
+                    )
                 )
-                print(f"   {sortie} puis Entrée pour revenir au suivi.\n")
+                print(
+                    "   "
+                    + t("%s then Enter to return to the monitor.") % sortie
+                )
+                print()
                 os.system(f"{cmd} || true")
 
         def action_web(self) -> None:
             """Ouvre l'UI web de la VM (Odoo :8069) dans un navigateur CLI
             (browsh/carbonyl/w3m/links/elinks/lynx). Surtout utile une fois
-            l'installation TERMINÉE."""
+            l'installation TERMINÉE. Une pause du port (`ui.pause`) rend la
+            main au suivi ; Ctrl+D y revient aussi."""
+            from script.todo import ui
+
             vm = self._vm_by_name(self._selected)
             if not vm or not vm.get("ip"):
                 self.notify(t("No IP for this VM."), title="Web")
@@ -4371,17 +4381,17 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                     proc.terminate()
                 # Diagnostic : sinon le navigateur « clignote » et revient au
                 # TUI sans qu'on voie l'erreur (souvent Odoo pas démarré).
-                print(f"\n[{browser}] terminé (code {rc}).")
+                print("\n" + t("[%s] finished (code %s).") % (browser, rc))
                 if rc != 0:
                     print(
-                        "La page ne s'est peut-être pas affichée : Odoo n'est "
-                        "pas démarré sur :8069, ou réseau/pare-feu. Vérifie que "
-                        "le service Odoo tourne dans la VM (make run / systemd)."
+                        t(
+                            "The page may not have shown: Odoo is not running"
+                            " on :8069, or a network/firewall issue. Check"
+                            " that the Odoo service runs in the VM (make run"
+                            " / systemd)."
+                        )
                     )
-                try:
-                    input("Entrée pour revenir au suivi… ")
-                except EOFError:
-                    pass
+                ui.pause(t("Back to the monitor"))
 
         def _choose_browser(self):
             """Le navigateur CLI choisi pour voir la page, la TUI suspendue
@@ -4611,6 +4621,8 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
 
             `guard` : commande shell exécutée AVANT le ssh, liée par « && » :
             son échec empêche la connexion, et sa sortie dit pourquoi."""
+            from script.todo import ui
+
             if not vm.get("ip"):
                 self.notify(t("No IP for this VM."), severity="error")
                 return
@@ -4621,7 +4633,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                     f"{avant}{vm_ssh_prefix(vm, tty=True)} {shlex.quote(cmd)}"
                     " || true"
                 )
-                input(f"\n{t('Press Enter to return to the monitor')}… ")
+                ui.pause(t("Back to the monitor"))
 
         def _run_update(self, vm, parts) -> None:
             cmd = update_remote_cmd(parts)
@@ -4742,7 +4754,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                     if info
                     else delete_vm_cmd(vm["name"], True, vm.get("uuid") or "")
                 )
-                from script.todo import todo_journal
+                from script.todo import todo_journal, ui
 
                 with self.suspend():
                     print(f"\n=== {t('Deletion')} — {vm['name']} ===")
@@ -4758,7 +4770,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                     # Par lancer_au_terminal : la commande exacte et son code
                     # vont au journal de session, le résumé ci-dessus y renvoie.
                     todo_journal.lancer_au_terminal(["bash", "-c", cmd])
-                    input(f"\n{t('Press Enter to return to the monitor')}… ")
+                    ui.pause(t("Back to the monitor"))
 
             self.push_screen(
                 ConfirmScreen(
@@ -5104,7 +5116,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 with self.suspend():
                     print(f"\n=== {t('Recreate')} — {nom} ===")
                     ok = True
-                    from script.todo import todo_journal
+                    from script.todo import todo_journal, ui
 
                     if os.geteuid() != 0:
                         ok = subprocess.run(["sudo", "-v"]).returncode == 0
@@ -5149,9 +5161,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                                 " recreated."
                             )
                         )
-                        input(
-                            f"\n{t('Press Enter to return to the monitor')}… "
-                        )
+                        ui.pause(t("Back to the monitor"))
                         return False
                     if vm.get("pve"):
                         return True

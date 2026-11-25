@@ -24,12 +24,17 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from scripted_pause import assert_paused, ctrl_d_at_the_pause  # noqa: E402
+
 sys.argv = ["todo.py"]
 from script.todo import qemu_install_monitor, todo_i18n  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
 from script.todo.todo_i18n import t  # noqa: E402
 
 VMS = ["forged_vm_a", "forged_vm_b"]
+# Le texte de la pause qui rend la main au suivi, dans chaque langue.
+BACK = {"en": "Back to the monitor", "fr": "Retour au suivi"}
 
 
 class _Execute:
@@ -481,6 +486,101 @@ class TestLeNavigateurDuSuivi(unittest.TestCase):
         )
         self.assertIn("[i] Install another browser\n", shown)
         self.assertIn("[1] w3m — light, renders some HTML (default)\n", shown)
+
+    def test_ctrl_d_at_the_pauses_of_an_install_returns(self):
+        # Sans gestionnaire de paquets connu, puis après les étapes, la
+        # pause est celle du port, dans la langue de TODO : Ctrl+D y
+        # revient au suivi au lieu de lever.
+        from script.todo import todo_install
+
+        for steps, rc, texts in (
+            ([], None, BACK),
+            (
+                ["forged step"],
+                3,
+                {
+                    "en": "Installation finished (code 3).",
+                    "fr": "Installation terminée (code 3).",
+                },
+            ),
+        ):
+            for lang, text in texts.items():
+                with (
+                    self.subTest(lang=lang, rc=rc),
+                    ctrl_d_at_the_pause(lang, "") as port,
+                    mock.patch.object(
+                        qemu_install_monitor,
+                        "browser_install_command",
+                        lambda _b, steps=steps: steps,
+                    ),
+                    mock.patch.object(
+                        todo_install,
+                        "ask_and_install",
+                        lambda *_a, rc=rc, **_k: rc,
+                    ),
+                    redirect_stdout(io.StringIO()),
+                ):
+                    got = qemu_install_monitor.install_cli_browser(pause=True)
+                    assert_paused(self, port, lang, text)
+                    self.assertEqual(got, rc and "w3m")
+
+    def test_ctrl_d_at_the_pause_after_the_page_returns(self):
+        # Le code du navigateur refermé et le diagnostic parlent la langue
+        # de TODO ; Ctrl+D à la pause revient au suivi.
+        self.app._choose_browser = lambda: "forged_browser"
+        for lang, said in (
+            ("en", "[forged_browser] finished (code 256)."),
+            ("fr", "[forged_browser] terminé (code 256)."),
+        ):
+            out = io.StringIO()
+            with (
+                self.subTest(lang=lang),
+                ctrl_d_at_the_pause(lang) as port,
+                mock.patch.object(
+                    qemu_install_monitor.os, "system", lambda _c: 256
+                ),
+                redirect_stdout(out),
+            ):
+                self.app.action_web()
+                assert_paused(self, port, lang, BACK[lang])
+            self.assertIn(said, out.getvalue())
+            self.assertEqual(
+                lang == "fr", "Odoo n'est pas démarré" in out.getvalue()
+            )
+
+    def test_the_console_hints_speak_the_language_of_todo(self):
+        # Avant la console série, les deux indications parlent la langue de
+        # TODO ; la commande ne va qu'au double d'os.system, sans sudo.
+        ran = []
+        self.addCleanup(todo_i18n.use_lang, todo_i18n.get_lang())
+        for lang, said in (
+            (
+                "en",
+                "Blank screen? Press Enter: the console only shows the output"
+                " that follows the attachment.\n"
+                "   Ctrl+] then Enter to return to the monitor.\n",
+            ),
+            (
+                "fr",
+                "Écran vide ? Appuyez sur Entrée : la console ne montre que"
+                " la sortie qui suit l'attachement.\n"
+                "   Ctrl+] puis Entrée pour revenir au suivi.\n",
+            ),
+        ):
+            out = io.StringIO()
+            todo_i18n.use_lang(lang)
+            with (
+                self.subTest(lang=lang),
+                mock.patch.object(qemu_install_monitor, "sudo_prefix", str),
+                mock.patch.object(
+                    qemu_install_monitor.os, "system", ran.append
+                ),
+                redirect_stdout(out),
+            ):
+                self.app.action_console()
+            self.assertIn(said, out.getvalue())
+        self.assertEqual(len(ran), 2)
+        self.assertIn("console forged_vm_a || true", ran[0])
 
 
 if __name__ == "__main__":

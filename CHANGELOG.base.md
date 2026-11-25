@@ -1126,6 +1126,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Execute › Analyse module › Disable auto_install in repositories of the manifest: Ctrl+D at the commit or the push question goes back without rewriting the manifests, where it meant no and rewrote the manifests of each checked repository without a commit, or committed them without pushing
 - Execute › Code › Update › Upgrade Odoo - Migration Database: relaunched after a stop during step 1, the migration keeps the database name it had, instead of adding « _neutralize » to it a second time
 - Execute › Code › Upgrade Module refuses a Path that names a file, says it is not a directory and goes back before asking the Odoo versions, where TODO ended on an error
+- The QEMU install monitor and Assistant › Mobile gateway › Open the dashboard (TUI), the same under Modem › Modem gateway: Ctrl+D at the pause after a command in a VM, a deletion, a CLI browser install or a dashboard step goes back to the screen, where it closed the screen on an error; each pause, the web page one included, asks again on an invalid answer, where any answer went on; the CLI browser install and web page pauses, the console hints and the web page diagnostic speak the chosen language, where they were French only
 
 <!-- [fr] -->
 
@@ -1390,6 +1391,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Exécution › Analyse module › Désactiver auto_install dans des dépôts du manifeste : Ctrl+D à la question du commit ou à celle du push revient sans réécrire les manifestes, là où il valait non et réécrivait les manifestes de chaque dépôt coché, sans commit, ou les committait sans les pousser
 - Exécution › Code › Mise à jour › Mise à jour Odoo - Migration de base de données : relancée après un arrêt pendant l'étape 1, la migration garde le nom de base qu'elle avait, au lieu de lui ajouter une seconde fois « _neutralize »
 - Exécution › Code › Mise à jour de module refuse un chemin qui nomme un fichier, dit que ce n'est pas un répertoire et revient avant de demander les versions d'Odoo, là où TODO s'arrêtait sur une erreur
+- Suivi d'installation QEMU et Assistant › Passerelle mobile › Ouvrir le tableau de bord (TUI), de même sous Modem › Passerelle modem : Ctrl+D à la pause qui suit une commande dans une VM, une suppression, l'installation d'un navigateur CLI ou une étape du tableau de bord revient à l'écran, là où il fermait l'écran sur une erreur ; chaque pause, celle de la page web comprise, redemande sur une réponse invalide, là où toute réponse continuait ; les pauses de l'installation d'un navigateur CLI et de la page web, les indications de la console et le diagnostic de la page web parlent la langue choisie, là où ils n'étaient qu'en français
 
 <!-- [en] -->
 ## Removed

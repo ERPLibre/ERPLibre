@@ -38,6 +38,7 @@ sys.path.insert(0, str(RACINE))
 sys.path.insert(0, str(RACINE / "test"))
 
 from async_case import AsyncCase  # noqa: E402
+from scripted_pause import assert_paused, ctrl_d_at_the_pause  # noqa: E402
 
 from script.todo import qemu_install_monitor as mon  # noqa: E402
 
@@ -628,6 +629,15 @@ class TestLaGardePasseAvantLeSsh(unittest.TestCase):
 
     def test_without_a_guard_ssh_comes_first(self):
         self.assertTrue(self.lance("").startswith("ssh "))
+
+    def test_ctrl_d_at_the_pause_returns_to_the_monitor(self):
+        # La pause qui suit la commande est celle du port, dans la langue
+        # de TODO : Ctrl+D y revient au suivi au lieu de lever.
+        back = {"en": "Back to the monitor", "fr": "Retour au suivi"}
+        for lang, text in back.items():
+            with self.subTest(lang=lang), ctrl_d_at_the_pause(lang) as port:
+                self.lance("")
+                assert_paused(self, port, lang, text)
 
 
 if __name__ == "__main__":

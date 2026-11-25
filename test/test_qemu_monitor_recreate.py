@@ -37,8 +37,12 @@ sys.path.insert(0, str(RACINE))
 sys.path.insert(0, str(RACINE / "test"))
 
 from async_case import AsyncCase  # noqa: E402
+from scripted_pause import assert_paused, ctrl_d_at_the_pause  # noqa: E402
 
 from script.todo import qemu_install_monitor as mon  # noqa: E402
+
+# Le texte de la pause qui rend la main au suivi, dans chaque langue.
+BACK = {"en": "Back to the monitor", "fr": "Retour au suivi"}
 
 SPEC = {
     "vms": [
@@ -471,6 +475,15 @@ class TestLeSuivi(AsyncCase):
         self.assertEqual(1, len(lances))
         self.assertEqual(["bash", "-c"], lances[0][:2])
         self.assertIn(f"→ {lances[0][2]}", sortie)
+
+    async def test_ctrl_d_at_the_pause_after_a_delete_returns(self):
+        # La pause qui suit la suppression est celle du port, dans la
+        # langue de TODO : Ctrl+D y revient au suivi au lieu de lever.
+        for lang, text in BACK.items():
+            with self.subTest(lang=lang), ctrl_d_at_the_pause(lang) as port:
+                lances, _ = await self.supprime()
+                assert_paused(self, port, lang, text)
+            self.assertEqual(1, len(lances))
 
     async def test_n_efface_recree_et_remet_la_ligne_a_zero(self):
         from textual.widgets import DataTable
@@ -1465,6 +1478,15 @@ class TestLEffacementAvantRecreation(AsyncCase):
         lanceur qui finira par y écrire son marqueur."""
         await self.efface(rc_bash=1)
         self.assertEqual([], self.arretes)
+
+    async def test_ctrl_d_at_the_pause_of_a_refusal_returns(self):
+        # Un effacement refusé s'arrête sur la pause du port, dans la
+        # langue de TODO : Ctrl+D y revient au suivi, rien n'est recréé.
+        for lang, text in BACK.items():
+            with self.subTest(lang=lang), ctrl_d_at_the_pause(lang) as port:
+                ok, _ = await self.efface(rc_bash=1)
+                assert_paused(self, port, lang, text)
+            self.assertFalse(ok)
 
     async def test_le_lanceur_s_arrete_une_fois_l_effacement_fait(self):
         """L'arrêt vient APRÈS la commande d'effacement : arrêté avant, le
