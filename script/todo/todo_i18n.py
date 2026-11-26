@@ -28000,6 +28000,15 @@ TRANSLATIONS = {
         "fr": "La mémoire ajoutée pendant que la VM tourne reste hors ligne ici (auto_online_blocks = offline) : ajouter memhp_default_state=online_movable à la ligne de commande du noyau.",
         "en": "Memory added while the VM runs stays offline here (auto_online_blocks = offline): add memhp_default_state=online_movable to the kernel command line.",
     },
+    # Tests longs — une forge Forgejo reçoit le projet
+    "Forgejo forge receives the project: plan only (dry-run)": {
+        "fr": "Une forge Forgejo reçoit le projet : le plan seulement (à blanc)",
+        "en": "Forgejo forge receives the project: plan only (dry-run)",
+    },
+    "Forgejo forge receives the project: run it": {
+        "fr": "Une forge Forgejo reçoit le projet : le lancer",
+        "en": "Forgejo forge receives the project: run it",
+    },
 }
 
 
