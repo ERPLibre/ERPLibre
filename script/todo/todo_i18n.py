@@ -27415,6 +27415,47 @@ TRANSLATIONS = {
         "fr": "L'espace libre de /var/log est sous quatre fois ce plafond.",
         "en": "The free space of /var/log is under four times this cap.",
     },
+    # virtio-mem : formulaire matériel d'une VM éteinte.
+    "RAM hotplug": {
+        "fr": "RAM à chaud",
+        "en": "RAM hotplug",
+    },
+    "RAM hotplug (virtio-mem)": {
+        "fr": "RAM à chaud (virtio-mem)",
+        "en": "RAM hotplug (virtio-mem)",
+    },
+    "virtio-mem: the most RAM reachable live; empty keeps the device, 0 removes it": {
+        "fr": "virtio-mem : le plus de RAM atteignable en marche ; vide garde le périphérique, 0 le retire",
+        "en": "virtio-mem: the most RAM reachable live; empty keeps the device, 0 removes it",
+    },
+    "not above the RAM max of the VM": {
+        "fr": "pas au-dessus de la RAM max de la VM",
+        "en": "not above the RAM max of the VM",
+    },
+    "this VM has several NUMA cells": {
+        "fr": "cette VM a plusieurs cellules NUMA",
+        "en": "this VM has several NUMA cells",
+    },
+    "this VM has other memory devices": {
+        "fr": "cette VM a d'autres périphériques mémoire",
+        "en": "this VM has other memory devices",
+    },
+    "virtio-mem is offered for x86_64 VMs only": {
+        "fr": "virtio-mem n'est proposé qu'aux VM x86_64",
+        "en": "virtio-mem is offered for x86_64 VMs only",
+    },
+    "this VM has no NUMA cell": {
+        "fr": "cette VM n'a pas de cellule NUMA",
+        "en": "this VM has no NUMA cell",
+    },
+    "virtio-mem: removed": {
+        "fr": "virtio-mem : retiré",
+        "en": "virtio-mem: removed",
+    },
+    "NUMA cell": {
+        "fr": "Cellule NUMA",
+        "en": "NUMA cell",
+    },
 }
 
 

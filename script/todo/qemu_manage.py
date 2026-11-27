@@ -1495,6 +1495,21 @@ class QemuManageMixin:
                     f"    {t('RAM max')} [{hw.fmt_mib(r.get('max_mem_mib'))}]"
                     " : "
                 )
+            # virtio-mem, sur x86_64 seulement, et aux mêmes conditions que
+            # le plafond — ou quand la VM en porte déjà un. Les crochets
+            # disent ce qu'une réponse vide applique : la taille du
+            # périphérique gardée, au-dessus de la RAM max qui vient d'être
+            # saisie.
+            hotplug = ""
+            vmem = r.get("vmem") or {}
+            if r.get("arch") in hw.VIRTIO_MEM_ARCHES and (
+                ram.strip() or max_ram.strip() or vmem
+            ):
+                portee = hw.hotplug_reach(r, max_ram)
+                actuel = hw.fmt_mib(portee) if portee else "—"
+                hotplug = input(
+                    f"    {t('RAM hotplug (virtio-mem)')} [{actuel}] : "
+                )
             reason = hw.gpu_allowed(r, node)
             if reason:
                 print(f"    ⚠ {t('3D acceleration (host GPU)')} : {reason}")
@@ -1531,6 +1546,7 @@ class QemuManageMixin:
                 heads=heads,
                 net=net,
                 max_ram=max_ram,
+                hotplug_ram=hotplug,
             )
         return want
 
