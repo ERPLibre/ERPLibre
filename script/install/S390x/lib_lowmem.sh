@@ -143,6 +143,33 @@ el_build_jobs() {
   echo "${jobs}"
 }
 
+# Gio libres qu'il faut au répertoire temporaire des compilations.
+EL_BUILD_TMP_MIN_GIB="${EL_BUILD_TMP_MIN_GIB:-8}"
+
+# Redirige TMPDIR vers le disque quand le répertoire temporaire courant a
+# moins de ${EL_BUILD_TMP_MIN_GIB} Gio libres.
+#
+# pip bâtit chaque roue sous TMPDIR, et plusieurs à la fois sous Poetry : un
+# arbre de grpc et un de numpy ensemble dépassent 2 Gio. Une distribution qui
+# monte /tmp en tmpfs à la moitié de la RAM (openSUSE Leap 16, Fedora) n'en
+# offre que 2 sur 4 Gio de mémoire, et la compilation s'arrête sur « No space
+# left on device » alors que le disque est presque vide. Le répertoire de
+# remplacement vit dans le cache de l'utilisateur, sur le disque ; il n'est
+# retenu que s'il offre lui-même davantage.
+el_build_tmpdir() {
+  local courant libre cible libre_cible
+  courant="${TMPDIR:-/tmp}"
+  libre="$(df --output=avail -BG "${courant}" 2> /dev/null | tail -1 | tr -dc 0-9)"
+  [ -n "${libre}" ] || return 0
+  [ "${libre}" -ge "${EL_BUILD_TMP_MIN_GIB}" ] && return 0
+  cible="${XDG_CACHE_HOME:-${HOME}/.cache}/erplibre/build-tmp"
+  mkdir -p "${cible}" || return 0
+  libre_cible="$(df --output=avail -BG "${cible}" 2> /dev/null | tail -1 | tr -dc 0-9)"
+  [ -n "${libre_cible}" ] && [ "${libre_cible}" -gt "${libre}" ] || return 0
+  export TMPDIR="${cible}"
+  echo "  ${courant} n'offre que ${libre} Gio : compilations dans ${TMPDIR} (${libre_cible} Gio)."
+}
+
 # Paquets que Poetry construit en même temps. Le budget d'el_build_jobs est
 # PARTAGÉ entre eux : par défaut Poetry en lance nproc + 4 à la fois, chacun
 # avec le parallélisme exporté plus bas, et leur somme dépasse la mémoire même
@@ -168,7 +195,10 @@ EL_POETRY_BUILD_WORKERS="${EL_POETRY_BUILD_WORKERS:-2}"
 #          « env_ninja = os.environ.get('NINJA') »). On y met une enveloppe
 #          qui ajoute le -j. C'est ce qui sauve matplotlib.
 #   MAX_JOBS  convention de PyTorch et de quelques autres.
+#
+# Le répertoire temporaire est borné lui aussi, par el_build_tmpdir.
 el_build_limit_jobs() {
+  el_build_tmpdir
   local budget workers jobs real wrapper
   budget="$(el_build_jobs)"
   workers="${EL_POETRY_BUILD_WORKERS}"
