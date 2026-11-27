@@ -7484,7 +7484,8 @@ def wait_for_ip(name: str, use_sudo: bool, timeout: int) -> str | None:
 # dnsmasq de libvirt ne rend alors à cette MAC que cette adresse, et ne la
 # donne à aucune autre, quel que soit l'identifiant de client que présente
 # l'invité — un initrd et le système installé n'envoient pas le même. Elle
-# est posée d'après le PREMIER bail joignable.
+# est posée d'après le PREMIER bail joignable, et retirée par les chemins de
+# suppression du dépôt (ip_release_shell).
 #
 # Côté INVITÉ, le bail est gardé à l'arrêt. systemd-networkd envoie par défaut
 # un DHCPRELEASE en s'arrêtant : dnsmasq oublie alors le bail, et l'adresse
@@ -7856,6 +7857,31 @@ def ip_reserve_later(args: argparse.Namespace) -> None:
     )
 
 
+def ip_release_shell(name: str, virsh: str) -> str:
+    """La commande shell qui retire les réservations DHCP du domaine `name`.
+
+    `virsh` : le préfixe de la commande, sudo et URI compris (ex.
+    « sudo virsh --connect qemu:///system »). Pour chaque interface du domaine
+    branchée sur un réseau libvirt, la réservation de sa MAC est retirée de
+    ce réseau, à chaud puis dans la définition, ou dans la définition seule
+    quand le réseau est arrêté.
+
+    À lancer AVANT « undefine » : ensuite, plus rien ne dit quelles MAC le
+    domaine portait. Sans réservation, ou sans domaine, la commande ne fait
+    rien et rend 0 — elle ne bloque jamais la suppression qui la suit.
+    """
+    q = shlex.quote(name)
+    return (
+        f"for r in $({virsh} domiflist {q} 2>/dev/null"
+        ' | awk \'$2 == "network" {print $3 "/" $5}\'); do'
+        f" h=\"<host mac='${{r#*/}}'/>\";"
+        f' {virsh} net-update "${{r%/*}}" delete ip-dhcp-host "$h"'
+        " --live --config >/dev/null 2>&1"
+        f' || {virsh} net-update "${{r%/*}}" delete ip-dhcp-host "$h"'
+        " --config >/dev/null 2>&1; done; true"
+    )
+
+
 def ssh_command(user: str, ip: str, has_key: bool) -> str:
     """Commande SSH adaptée : clé -> connexion simple ; mot de passe seul ->
     force le mot de passe pour éviter « Too many authentication failures »."""
@@ -8000,7 +8026,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=True,
         help="Réserve dans le réseau libvirt l'adresse du premier bail de la "
         "VM (MAC -> IP), pour qu'elle la retrouve à chaque démarrage. C'est "
-        "le défaut. Sans objet hors d'un réseau libvirt.",
+        "le défaut. Retirée quand la VM est supprimée par le menu TODO. Sans "
+        "objet hors d'un réseau libvirt.",
     )
     g_vm.add_argument(
         "--no-ip-reservation",

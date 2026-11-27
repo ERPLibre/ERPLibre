@@ -38,7 +38,11 @@ from script.todo.deploy_form_lib import (
 )
 from script.test.journal_odoo import IGNORE_AVERTISSEMENT, IGNORE_ERREUR
 from script.todo.qemu_privilege import LIBVIRT_URI as URI
-from script.todo.qemu_privilege import sudo_prefix, virsh_argv
+from script.todo.qemu_privilege import (
+    ip_release_cmd,
+    sudo_prefix,
+    virsh_argv,
+)
 
 # Racine du dépôt : le formulaire d'ajout s'y lance en « python -m ».
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -2841,7 +2845,8 @@ def delete_vm_cmd(name: str, with_disks: bool, uuid: str = "") -> str:
             f'echo "{_refus_autre_domaine(name)}"; exit 1; fi; '
         )
     cmd += (
-        f"{sudo_prefix()}virsh --connect {URI} destroy {q} 2>/dev/null; "
+        ip_release_cmd(name)
+        + f"{sudo_prefix()}virsh --connect {URI} destroy {q} 2>/dev/null; "
         f"{sudo_prefix()}virsh --connect {URI} "
         f"undefine {q} --nvram 2>/dev/null "
         f"|| {sudo_prefix()}virsh --connect {URI} undefine {q}"
@@ -2887,6 +2892,7 @@ def recreate_delete_cmd(name: str, uuid: str) -> str:
         f"{{ echo {shlex.quote(illisible)}; exit 1; }}; "
         f"if printf '%s\\n' \"$noms\" | grep -qxF -- {q}; then "
         + garde
+        + ip_release_cmd(name)
         + f"{v} destroy {q} 2>/dev/null; "
         f"{v} undefine {q} --nvram 2>/dev/null || {v} undefine {q} || exit 1; "
         f"fi; "

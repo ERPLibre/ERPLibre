@@ -954,8 +954,11 @@ reserves it; it stops at once, reserving nothing, if the VM is deleted
 meanwhile. That process has no terminal: run as a non-root user whose sudo
 asks for a password, the deployment does not start it and prints the
 `--ip-reservation-only` command to run once the VM is up.
-Deleting the VM leaves its reservation in the network. By
-hand, one reservation:
+The reservation is removed by every deletion path of the
+project — **Delete VM(s)**, ghost cleanup, delete or recreate from the
+installation monitor, SMS reset, and the `long_test/` teardowns — *before*
+`undefine`, the last moment the VM's MAC is known. A VM removed by hand with
+`virsh undefine` leaves its reservation behind. By hand, one reservation:
 
 ```bash
 virsh -c qemu:///system net-update default delete ip-dhcp-host \
@@ -1286,8 +1289,13 @@ plus, puis le réserve ; il s'arrête aussitôt, sans rien réserver, si la VM
 est supprimée entre-temps. Ce processus n'a pas de terminal : lancé hors root
 avec un sudo qui demande un mot de passe, le déploiement ne le démarre pas et
 affiche la commande `--ip-reservation-only` à lancer une fois la VM démarrée.
-Supprimer la VM laisse sa réservation dans le
-réseau. À la main, une réservation :
+La réservation est retirée par tous les chemins de
+suppression du dépôt — **Effacer une ou plusieurs VM**, ménage des domaines
+fantômes, suppression ou recréation depuis le suivi d'installation, remise à
+zéro SMS, et les démontages de `long_test/` — *avant* `undefine`, dernier
+moment où la MAC de la VM est connue. Une VM retirée à la main par
+`virsh undefine` laisse sa réservation derrière elle. À la main, une
+réservation :
 
 ```bash
 virsh -c qemu:///system net-update default delete ip-dhcp-host \

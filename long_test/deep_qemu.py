@@ -527,6 +527,13 @@ def detruire_une(parent_alias, identite, nom, journal):
     if nom not in presents:
         dire(f"    — {nom} : absent de {parent_alias}", journal)
         return True
+    # La réservation DHCP que deploy_qemu.py a posée chez le parent part
+    # avant la définition, qui seule dit quelle MAC la VM portait.
+    pve.run(
+        parent,
+        module_qemu().ip_release_shell(nom, "virsh -c qemu:///system"),
+        120,
+    )
     pve.run(parent, f"virsh -c qemu:///system destroy {nom}", 300)
     code, _o = pve.run(
         parent,

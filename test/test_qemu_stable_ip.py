@@ -17,6 +17,8 @@ Ce que ces tests gardent :
 - l'annonce de sudo du mode --ip-reservation-only dit ce que fait ce mode ;
 - le script de l'invité pose « SendRelease=no » sur le fichier .network que
   systemd-networkd applique réellement, et ne fait rien sans networkd ;
+- chaque chemin de suppression retire la réservation AVANT « undefine », et
+  seulement quand la suppression a lieu ;
 - la question du formulaire et des invites atteint la commande.
 """
 
@@ -33,6 +35,8 @@ import yaml
 
 sys.argv = ["todo.py"]
 from script.qemu import deploy_qemu as DQ  # noqa: E402
+from script.todo import qemu_install_monitor as mon  # noqa: E402
+from script.todo import qemu_privilege  # noqa: E402
 from script.todo.deploy_form_lib import (  # noqa: E402
     STABLE_IP_CHOICES,
     build_spec,
@@ -841,6 +845,155 @@ class LeScriptDeLInvite(unittest.TestCase):
         res, racine, _appels = self.lance(FAUX_SANS_NETWORKD="1")
         self.assertEqual(0, res.returncode, res.stderr)
         self.assertFalse(racine.exists())
+
+
+FAUX_VIRSH = """#!/bin/sh
+echo "virsh $*" >> "$FAUX_JOURNAL"
+case " $* " in
+  *" list "*) for d in $FAUX_DOMAINES; do echo "$d"; done ;;
+  *" domuuid "*) echo "$FAUX_UUID" ;;
+  *" domiflist "*)
+    [ -n "$FAUX_SANS_DOMAINE" ] && exit 1
+    echo " Interface   Type      Source    Modèle   MAC"
+    echo "-------------------------------------------------"
+    echo " vnet1       network   default   virtio   52:54:00:0a:0b:0c"
+    echo " vnet2       bridge    br0       virtio   52:54:00:0d:0e:0f" ;;
+  *" net-update "*" --live "*) exit "${FAUX_LIVE_RC:-0}" ;;
+esac
+exit 0
+"""
+
+
+class LeRetraitALaSuppression(unittest.TestCase):
+    """Les commandes de suppression exécutées sous sh, virsh remplacé."""
+
+    def lance(self, cmd, **env_faux):
+        coin = tempfile.TemporaryDirectory()
+        self.addCleanup(coin.cleanup)
+        for nom, corps in (("virsh", FAUX_VIRSH), ("sudo", FAUX_SUDO)):
+            faux = Path(coin.name, nom)
+            faux.write_text(corps)
+            faux.chmod(0o755)
+        journal = Path(coin.name, "journal")
+        env = {
+            "PATH": f"{coin.name}:/usr/bin:/bin",
+            "FAUX_JOURNAL": str(journal),
+            "FAUX_DOMAINES": "",
+            "FAUX_UUID": "",
+            **{k: str(v) for k, v in env_faux.items()},
+        }
+        res = subprocess.run(
+            ["bash", "-c", cmd], env=env, capture_output=True, text=True
+        )
+        appels = journal.read_text().splitlines() if journal.exists() else []
+        return res, appels
+
+    @staticmethod
+    def retraits(appels):
+        return [a for a in appels if " net-update " in a]
+
+    def test_the_reservation_of_each_libvirt_interface_is_deleted(self):
+        res, appels = self.lance(DQ.ip_release_shell("vm-a", "virsh"))
+        self.assertEqual(0, res.returncode)
+        self.assertEqual(
+            [
+                "virsh net-update default delete ip-dhcp-host"
+                f" <host mac='{MAC}'/> --live --config"
+            ],
+            self.retraits(appels),
+        )
+
+    def test_a_stopped_network_falls_back_to_the_definition(self):
+        res, appels = self.lance(DQ.ip_release_shell("vm-a", "virsh"), FAUX_LIVE_RC=1)
+        self.assertEqual(0, res.returncode)
+        self.assertEqual(2, len(self.retraits(appels)))
+        self.assertTrue(self.retraits(appels)[-1].endswith(" --config"))
+
+    def test_without_a_domain_it_does_nothing_and_succeeds(self):
+        res, appels = self.lance(
+            DQ.ip_release_shell("vm-a", "virsh"), FAUX_SANS_DOMAINE=1
+        )
+        self.assertEqual(0, res.returncode)
+        self.assertEqual([], self.retraits(appels))
+
+    def test_the_name_is_quoted(self):
+        self.assertIn("domiflist 'vm a;x'", DQ.ip_release_shell("vm a;x", "v"))
+
+    def avant_undefine(self, appels):
+        idx_retrait = [i for i, a in enumerate(appels) if "net-update" in a]
+        idx_undefine = [i for i, a in enumerate(appels) if " undefine " in a]
+        self.assertTrue(idx_retrait, appels)
+        self.assertTrue(idx_undefine, appels)
+        self.assertLess(max(idx_retrait), min(idx_undefine))
+
+    def test_the_monitor_deletion_releases_before_undefine(self):
+        with (
+            mock.patch.object(mon, "sudo_prefix", lambda: ""),
+            mock.patch.object(qemu_privilege, "sudo_prefix", lambda: ""),
+        ):
+            cmd = mon.delete_vm_cmd("vm-a", False)
+        _res, appels = self.lance(cmd)
+        self.avant_undefine(appels)
+
+    def test_the_recreation_releases_before_undefine(self):
+        with (
+            mock.patch.object(mon, "sudo_prefix", lambda: ""),
+            mock.patch.object(qemu_privilege, "sudo_prefix", lambda: ""),
+        ):
+            cmd = mon.recreate_delete_cmd("vm-a", "uuid-a")
+        _res, appels = self.lance(
+            cmd.replace("sudo rm -f", "true"),
+            FAUX_DOMAINES="vm-a",
+            FAUX_UUID="uuid-a",
+        )
+        self.avant_undefine(appels)
+
+    def test_a_refused_recreation_keeps_the_reservation(self):
+        """Un nom repris par une autre VM : rien n'est effacé, pas même la
+        réservation de cette autre VM."""
+        with (
+            mock.patch.object(mon, "sudo_prefix", lambda: ""),
+            mock.patch.object(qemu_privilege, "sudo_prefix", lambda: ""),
+        ):
+            cmd = mon.recreate_delete_cmd("vm-a", "uuid-a")
+        _res, appels = self.lance(cmd, FAUX_DOMAINES="vm-a", FAUX_UUID="uuid-autre")
+        self.assertEqual([], self.retraits(appels))
+
+    def menu(self, entrees, methode):
+        todo = TODO.__new__(TODO)
+        todo.execute = mock.MagicMock()
+        todo._qemu_list_vms = lambda: None
+        todo._qemu_list_domains = lambda: ["vm-a"]
+        with (
+            mock.patch("builtins.input", side_effect=entrees),
+            mock.patch("builtins.print"),
+            mock.patch.object(qemu_privilege, "sudo_prefix", lambda: ""),
+            mock.patch("script.todo.qemu_manage.sudo_prefix", lambda: ""),
+            mock.patch("script.todo.qemu_manage.bypass_menage", return_value=0),
+        ):
+            getattr(todo, methode)()
+        return todo.execute.exec_command_live.call_args.args[0]
+
+    def test_the_menu_deletion_releases_before_undefine(self):
+        cmd = self.menu(["1", "n", "y"], "_qemu_delete_vm")
+        _res, appels = self.lance(cmd)
+        self.avant_undefine(appels)
+
+    def test_the_ghost_cleanup_releases_before_undefine(self):
+        def faux_run(argv, **_kw):
+            if "domblklist" in argv:
+                sortie = " file  disk  vda  /n/existe/pas.qcow2\n"
+                return subprocess.CompletedProcess(argv, 0, sortie, "")
+            return subprocess.CompletedProcess(argv, 1, "", "")
+
+        with (
+            mock.patch.object(TODO, "_qemu_c_env", lambda self: None, create=True),
+            mock.patch("script.todo.qemu_manage.virsh_argv", lambda *a: list(a)),
+            mock.patch("script.todo.qemu_manage.subprocess.run", side_effect=faux_run),
+        ):
+            cmd = self.menu(["y"], "_cleanup_ghost_domains")
+        _res, appels = self.lance(cmd)
+        self.avant_undefine(appels)
 
 
 class LaQuestion(unittest.TestCase):

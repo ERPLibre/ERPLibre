@@ -22,6 +22,7 @@ from script.todo.qemu_privilege import (
     LIBVIRT_URI as URI,
 )
 from script.todo.qemu_privilege import (
+    ip_release_cmd,
     sudo_prefix,
     system_path,
     virsh_argv,
@@ -3179,8 +3180,10 @@ class QemuManageMixin:
             fichiers = self._qemu_vm_own_files(name) if del_disks else []
             # Éteindre si en cours, puis retirer la définition (+ nvram si
             # UEFI ; repli sans l'option pour les vieilles versions de virsh).
+            # La réservation DHCP part AVANT : une MAC libérée se réattribue,
+            # et sa réservation donnerait l'adresse à une machine neuve.
             cmd = (
-                f"{sudo_prefix()}virsh --connect {URI} "
+                ip_release_cmd(name) + f"{sudo_prefix()}virsh --connect {URI} "
                 f"destroy {q} 2>/dev/null; "
                 f"{sudo_prefix()}virsh --connect {URI} "
                 f"undefine {q} --nvram 2>/dev/null "
@@ -3405,7 +3408,7 @@ class QemuManageMixin:
         for name in ghosts:
             q = shlex.quote(name)
             cmd = (
-                f"{sudo_prefix()}virsh --connect {URI} "
+                ip_release_cmd(name) + f"{sudo_prefix()}virsh --connect {URI} "
                 f"destroy {q} 2>/dev/null; "
                 f"{sudo_prefix()}virsh --connect {URI} "
                 f"undefine {q} --nvram 2>/dev/null "
