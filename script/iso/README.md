@@ -342,8 +342,12 @@ starts `erplibre-offline start --profile <key>`:
 - nft redirects TCP 80/443 output of every process but the proxy to it
   (IPv6 to 80/443 is rejected so that clients fall back to IPv4);
 - the live trusts the authority (anchor + `trust extract-compat`);
-- the live mirrorlist gets a server if it has none: pacstrap copies it into
-  the target, which keeps a real mirror;
+- the live mirrorlist stays byte for byte when it has an active server
+  (releng uncomments every HTTPS mirror of `pacman-mirrorlist`), and gets
+  the worldwide `geo.mirror.pkgbuild.com` otherwise. archinstall gets no
+  `mirror_config` and pacstrap copies the live list into the target, online
+  as offline: the target ends up with the list of an online install, with
+  no local entry and no network needed (the live runs no `reflector`);
 - a self-test fetches `core.db` through the whole path;
 - the live keyring is updated from the payload repository when the
   snapshot's `archlinux-keyring` is newer (`pacman -Sy`, `pacman -Qu`,
@@ -363,7 +367,8 @@ a removed anchor whose extract failed (full disk, killed stage) leaves it
 trusted. If the authority is still there the install fails with code `29`.
 It then stops the service, which undoes each step in reverse order; any
 exception during `start`, Ctrl-C included, undoes it as well. The installed system is
-normal: regular mirrorlist, no proxy authority, no proxy service.
+normal: the mirrorlist of an online install, no proxy authority, no proxy
+service.
 
 The payload is built on the host by `archlinux/offline_payload.py`
 (`build-proxy`, `manifest`, `image`); the proxy is compiled there with the

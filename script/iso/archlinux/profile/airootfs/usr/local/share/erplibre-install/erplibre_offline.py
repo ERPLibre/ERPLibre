@@ -16,8 +16,8 @@ Le paquet, à la racine de la partition :
 Mise en service (start) :
 
 - l'horloge du live est avancée à la création du paquet si elle est en
-  retard (clock_floor) : l'autorité et les signatures de l'instantané
-  seraient sinon « pas encore valides » ;
+  retard (clock_floor) : l'autorité serait sinon « pas encore valide »
+  et les clés récentes du trousseau « créées dans le futur » ;
 - le trousseau pacman est initialisé : pacman-init (releng) attend
   time-sync.target, que systemd-time-wait-sync ne rend jamais sans
   réseau ; sans trousseau, pacman refuse chaque signature de paquet.
@@ -568,8 +568,12 @@ def proxy_properties(log_dir, uid=PROXY_UID):
 def mirrorlist_with_server(text, server=FALLBACK_SERVER):
     """(texte, changé) : `text` tel quel s'il porte un « Server = » actif,
     sinon un serveur ajouté en tête. Le mandataire sert tout miroir Arch
-    hors ligne ; pacstrap recopie la liste dans la cible, qui garde donc
-    un miroir réel."""
+    hors ligne, sous son nom réel. archinstall ne reçoit pas de
+    mirror_config et lance pacstrap sans -M : pacstrap recopie la liste
+    du live dans la cible, en ligne comme hors ligne. Une liste active
+    laissée intacte donne donc à la cible la liste d'une installation en
+    ligne (pacman-mirrorlist, miroirs HTTPS décommentés par releng), sans
+    entrée locale (file://, localhost) ni réseau à l'installation."""
     for ligne in (text or "").splitlines():
         if re.match(r"^\s*Server\s*=", ligne):
             return text, False
@@ -1078,10 +1082,17 @@ def start_plan(paths, manifest, lang="fr"):
 def clock_floor(manifest):
     """L'heure (secondes epoch, UTC) sous laquelle l'horloge du live ne
     doit pas rester : la création du paquet (« created »), ou None si
-    elle ne se lit pas. L'autorité du paquet et les signatures de son
-    instantané Arch sont antérieures ; une horloge en retard (horloge
-    matérielle tenue à l'heure locale, pile morte) les ferait refuser
-    comme « pas encore valides ». Sans réseau, rien d'autre ne la
+    elle ne se lit pas.
+
+    Deux contrôles dépendent de l'heure : TLS refuse l'autorité du
+    paquet avant son début (created − 7 jours), et GnuPG refuse une
+    clé ou sous-clé du trousseau créée après l'heure courante ; une
+    signature de paquet postérieure à l'heure courante reste acceptée.
+    « created » borne les deux, l'autorité et le trousseau du paquet
+    lui étant antérieurs. Au démarrage, systemd avance déjà l'horloge
+    à /usr/lib/clock-epoch, l'heure de construction de l'ISO : l'étape
+    n'agit que sur une ISO antérieure au paquet, ou une horloge
+    matérielle plus en retard encore. Sans réseau, rien d'autre ne la
     corrige : l'attente de NTP est levée."""
     texte = str(manifest.get("created") or "")
     for forme, longueur in ((CREATED_FORMAT, 20), ("%Y-%m-%d", 10)):

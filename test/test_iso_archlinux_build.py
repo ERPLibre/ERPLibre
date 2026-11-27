@@ -1187,6 +1187,15 @@ class TestInstallerConfig(unittest.TestCase):
         )
         self.assertNotIn("disk_config", self.template)
 
+    def test_no_mirror_config(self):
+        # Sans mirror_config, archinstall n'écrit aucune liste de miroirs :
+        # la cible garde celle que pacstrap recopie du live, la même en
+        # ligne et hors ligne.
+        self.assertNotIn("mirror_config", self.template)
+        for profile in self.doc["profiles"]:
+            config = self._config(profile["key"])
+            self.assertNotIn("mirror_config", config, profile["key"])
+
     def test_erplibre_profiles_get_stage_and_packages(self):
         for key in ("odoo18", "home", "dev"):
             config = self._config(key)

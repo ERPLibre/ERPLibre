@@ -13,6 +13,7 @@ n'est lancée hors bash, sur des fichiers temporaires.
 
 import base64
 import io
+import ipaddress
 import json
 import os
 import re
@@ -21,6 +22,7 @@ import tarfile
 import tempfile
 import unittest
 import unittest.mock
+import urllib.parse
 from pathlib import Path
 
 from test import iso_installer_modules as m
@@ -275,6 +277,15 @@ class TestBuilders(unittest.TestCase):
         self.assertIn(f"Server = {om.FALLBACK_SERVER}", texte)
         self.assertTrue(texte.endswith(commente))
         self.assertTrue(om.mirrorlist_with_server("")[1])
+
+    def test_mirrorlist_fallback_is_remote(self):
+        # pacstrap recopie la liste du live dans la cible : le serveur
+        # ajouté reste un vrai miroir, jamais une entrée locale.
+        url = urllib.parse.urlsplit(om.FALLBACK_SERVER)
+        self.assertEqual(url.scheme, "https")
+        self.assertNotEqual(url.hostname, "localhost")
+        with self.assertRaises(ValueError):
+            ipaddress.ip_address(url.hostname)
 
     def test_selftest_url(self):
         self.assertEqual(
@@ -618,6 +629,34 @@ class TestPlan(unittest.TestCase):
             )
             self.assertFalse(Path(paths["resolved"]).exists())
             self.assertIsNone(om.load_state(paths))
+
+    def test_active_mirrorlist_unchanged_through_start_and_stop(self):
+        # Forme de pacman-mirrorlist après le crochet de releng : HTTPS
+        # actifs, HTTP commentés. La liste du live reste octet pour octet
+        # pendant toute la mise en service : pacstrap en donne à la cible
+        # la copie qu'une installation en ligne lui donnerait.
+        liste = (
+            "## Monde\n"
+            "Server = https://miroir-a.example.invalid/$repo/os/$arch\n"
+            "#Server = http://miroir-a.example.invalid/$repo/os/$arch\n"
+            "\n## Pays\n"
+            "Server = https://miroir-b.example.invalid/arch/$repo/os/$arch\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            Path(paths["mirrorlist"]).write_text(liste)
+            plan = [
+                s
+                for s in om.start_plan(paths, manifest())
+                if s["kind"] == "mirrorlist"
+            ]
+            self.assertEqual(len(plan), 1)
+            om.execute_plan(
+                paths, plan, {"undo": []}, FakeRun(), log=lambda _m: None
+            )
+            self.assertEqual(Path(paths["mirrorlist"]).read_text(), liste)
+            om.stop(paths, FakeRun(), log=lambda _m: None)
+            self.assertEqual(Path(paths["mirrorlist"]).read_text(), liste)
 
     def test_failure_stops_and_keeps_undo(self):
         with tempfile.TemporaryDirectory() as tmp:
