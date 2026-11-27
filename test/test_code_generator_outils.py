@@ -684,13 +684,10 @@ class TestGenerateModule(_AvecDossier):
         self.assertNotIn("disable_generate_menu", cg)
         self.assertNotIn("disable_generate_access", cg)
 
-    @unittest.expectedFailure
     def test_assistant_du_gabarit_active_sans_configuration(self):
-        """Défaut : le remplacement qui active enable_template_wizard_view
-        n'est appliqué que dans la branche « configuration fournie ». Sans
-        --config, le gabarit garde son assistant désactivé, alors que la
-        liste de remplacements est construite hors de cette branche et que
-        le remplacement s'appliquait toujours avant l'ajout de --config."""
+        """Sans --config, le gabarit reçoit quand même son assistant :
+        enable_template_wizard_view passe à True, que des modèles soient
+        fournis ou non."""
         self.assertTrue(self.generer(self.projet()))
         gabarit = self.lire(os.path.join(self.chemin_gabarit, "hooks.py"))
         self.assertIn('value["enable_template_wizard_view"] = True', gabarit)

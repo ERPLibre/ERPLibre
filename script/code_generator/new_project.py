@@ -414,10 +414,10 @@ class ProjectManagement:
             new_str = f'value["template_model_name"] = "{str_lst_model}"'
             lst_template_hooks_py_replace.append((old_str, new_str))
 
-            self.search_and_replace_file(
-                template_hooks_py,
-                lst_template_hooks_py_replace,
-            )
+        self.search_and_replace_file(
+            template_hooks_py,
+            lst_template_hooks_py_replace,
+        )
 
         # Execute all
         bd_name_template = (
