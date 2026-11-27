@@ -8797,6 +8797,10 @@ TRANSLATIONS = {
         "fr": "accélération de la console graphique non coupée",
         "en": "graphical console acceleration not disabled",
     },
+    "login screen blanking not disabled": {
+        "fr": "mise en veille de l'écran de connexion non coupée",
+        "en": "login screen blanking not disabled",
+    },
     "Xfce volume plugin not installed": {
         "fr": "greffon de volume de Xfce non installé",
         "en": "Xfce volume plugin not installed",

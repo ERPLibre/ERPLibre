@@ -228,7 +228,10 @@ gets `xubuntu-wallpapers`, which ships the backdrop its xfdesktop names by
 default. LightDM's GTK greeter, whose Ubuntu default background comes with
 the 65 MB `ubuntu-wallpapers`, is pointed at an installed wallpaper when the
 named file is missing or none is named, and at a solid colour when the
-flavour installs none (i3). On Ubuntu 24.04 and 25.10 and Debian 12 and 13,
+flavour installs none (i3). LightDM starts its X server with `-s 0 -dpms`
+(`/etc/lightdm/lightdm.conf.d/90-erplibre-no-blank.conf`), added to the
+distribution's `xserver-command`: otherwise Xorg turns the login screen black
+after 600 s without input. On Ubuntu 24.04 and 25.10 and Debian 12 and 13,
 Xorg draws without glamor on the VM's virtio-gpu
 (`/etc/X11/xorg.conf.d/20-erplibre-virtio-no-glamor.conf`):
 with glamor on the virgl GPU, the QEMU console stays black or shows a stale

@@ -2465,6 +2465,7 @@ class QemuInstallMixin:
                 out += self._qemu_gnome_welcome_cmd()
             if self._qemu_desktop_value(de, "service", distro, version) == ("lightdm"):
                 out += self._qemu_greeter_background_cmd()
+                out += self._qemu_greeter_no_blank_cmd()
             if (distro, version) in self._QEMU_X_NO_GLAMOR:
                 out += self._qemu_x_no_glamor_cmd()
             if flavour == "xfce" and distro == "opensuse":
@@ -2801,6 +2802,37 @@ class QemuInstallMixin:
             f"[ -e {conf} ] || printf '{texte}' "
             f"| sudo install -D -m 644 /dev/stdin {conf} "
             f'|| echo "   ⚠ {ko}"; '
+        )
+
+    def _qemu_greeter_no_blank_cmd(self):
+        """Bloc shell : le serveur X de LightDM n'éteint jamais l'écran.
+
+        Sans réglage, Xorg vide l'écran et coupe le moniteur (DPMS) après
+        600 s sans entrée : l'écran de connexion devient noir à la console
+        QEMU jusqu'à la première touche. LightDM lance son serveur par la
+        clé « xserver-command », lue dans /usr/share/lightdm/lightdm.conf.d,
+        /etc/xdg/lightdm/lightdm.conf.d, /etc/lightdm/lightdm.conf.d puis
+        /etc/lightdm/lightdm.conf, la dernière valeur gagnant (Ubuntu y met
+        « X -core »). Un fichier de /etc/lightdm/lightdm.conf.d reprend
+        cette valeur, « X » à défaut, et lui ajoute « -s 0 -dpms » : ni
+        économiseur ni DPMS. Une valeur qui porte déjà « -dpms » est
+        laissée telle quelle. /etc/lightdm/lightdm.conf, lu après lui, garde
+        le dernier mot, et le fichier n'est jamais réécrit. La session
+        ouverte sur ce serveur hérite du réglage ; un gestionnaire
+        d'énergie de bureau (celui de Xfce) le remplace par le sien."""
+        d = "lightdm/lightdm.conf.d"
+        conf = f"/etc/{d}/90-erplibre-no-blank.conf"
+        ko = t("login screen blanking not disabled")
+        return (
+            f"if [ ! -e {conf} ]; then "
+            f"EL_XC=$(cat /usr/share/{d}/*.conf /etc/xdg/{d}/*.conf "
+            f"/etc/{d}/*.conf /etc/lightdm/lightdm.conf 2>/dev/null "
+            "| sed -n 's/^[[:space:]]*xserver-command[[:space:]]*="
+            "[[:space:]]*//p' | tail -1); "
+            'case " $EL_XC " in *" -dpms "*) ;; *) '
+            "printf '[Seat:*]\\nxserver-command=%s -s 0 -dpms\\n' "
+            f'"${{EL_XC:-X}}" | sudo install -D -m 644 /dev/stdin {conf} '
+            f'|| echo "   ⚠ {ko}";; esac; fi; '
         )
 
     def _qemu_autologin_cmd(self, service, sessions):

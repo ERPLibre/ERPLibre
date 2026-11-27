@@ -141,6 +141,10 @@ class _DesktopRun(unittest.TestCase):
             "mkdir",
             "dirname",
             "id",
+            # Lecture du xserver-command de LightDM
+            # (_qemu_greeter_no_blank_cmd).
+            "sed",
+            "tail",
         ):
             real = shutil.which(util)
             if real:
@@ -163,6 +167,11 @@ class _DesktopRun(unittest.TestCase):
             .replace("/usr/sbin/xrdp", str(sbin_xrdp))
             .replace("/etc/pam.d/system-login", str(tmp / "no-pam"))
             .replace("/etc/polkit-1", str(tmp / "no-polkit"))
+            # La configuration de LightDM de l'hôte ne doit ni être lue ni
+            # recevoir le fichier du bloc.
+            .replace("/usr/share/lightdm", str(tmp / "no-lightdm-share"))
+            .replace("/etc/xdg/lightdm", str(tmp / "no-lightdm-xdg"))
+            .replace("/etc/lightdm", str(tmp / "no-lightdm-etc"))
         )
         shell_bin = self.todo._QEMU_DESKTOP[self.flavour]["probe"]
         full_env = {

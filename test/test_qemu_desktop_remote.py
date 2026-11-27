@@ -162,6 +162,7 @@ class _Invite:
         "/etc/xdg/lightdm",
         "/etc/lightdm/lightdm-gtk-greeter.conf",
         "/usr/share/xfce4/backdrops",
+        "/etc/lightdm/lightdm.conf",
     )
 
     def __init__(self, tmp):
@@ -1794,6 +1795,68 @@ class TestNewFlavoursRun(unittest.TestCase):
         rc, out, _log = self.vm.run(_cmd("xfce", distro="ubuntu", version="26.04"))
         self.assertEqual(0, rc, out)
         self.assertEqual(f"[greeter]\nbackground={wp}\n", ovr.read_text())
+
+    def _no_blank(self, valeur=None):
+        """Un « install » qui écrit vraiment, et, si `valeur`, le
+        50-xserver-command.conf d'Ubuntu qui la nomme."""
+        self._xrdp_apt()
+        self.vm.stub("install", 'mkdir -p "$(dirname "${@: -1}")"; cat > "${@: -1}"')
+        if valeur is not None:
+            d = self.vm.etc("/usr/share/lightdm") / "lightdm.conf.d"
+            d.mkdir(parents=True)
+            (d / "50-xserver-command.conf").write_text(
+                f"[Seat:*]\nxserver-command={valeur}\n"
+            )
+        return self.vm.etc("/etc/lightdm/lightdm.conf.d") / "90-erplibre-no-blank.conf"
+
+    def test_the_lightdm_x_server_never_blanks_the_login_screen(self):
+        """Xorg éteint l'écran après 600 s sans entrée : la console de la
+        VM montre alors un écran de connexion noir. Les arguments que la
+        distribution donne au serveur sont gardés."""
+        for valeur, attendu in (("X -core", "X -core"), (None, "X")):
+            with self.subTest(valeur=valeur):
+                self.setUp()
+                conf = self._no_blank(valeur)
+                rc, out, _log = self.vm.run(
+                    _cmd("i3", distro="ubuntu", version="24.04")
+                )
+                self.assertEqual(0, rc, out)
+                self.assertEqual(
+                    f"[Seat:*]\nxserver-command={attendu} -s 0 -dpms\n",
+                    conf.read_text(),
+                )
+
+    def test_the_last_xserver_command_read_is_the_one_extended(self):
+        """/etc/lightdm/lightdm.conf, lu en dernier, l'emporte sur le
+        fichier de la distribution."""
+        conf = self._no_blank("X -core")
+        principal = self.vm.etc("/etc/lightdm/lightdm.conf")
+        principal.parent.mkdir(parents=True, exist_ok=True)
+        principal.write_text("[Seat:*]\nxserver-command=X -core -background none\n")
+        rc, out, _log = self.vm.run(_cmd("i3", distro="ubuntu", version="26.04"))
+        self.assertEqual(0, rc, out)
+        self.assertIn(
+            "xserver-command=X -core -background none -s 0 -dpms\n",
+            conf.read_text(),
+        )
+
+    def test_a_server_already_without_dpms_is_kept(self):
+        conf = self._no_blank("X -core -dpms")
+        rc, out, _log = self.vm.run(_cmd("xfce", distro="ubuntu", version="26.04"))
+        self.assertEqual(0, rc, out)
+        self.assertFalse(conf.exists())
+
+    def test_an_existing_no_blank_override_is_kept(self):
+        conf = self._no_blank("X -core")
+        conf.parent.mkdir(parents=True)
+        conf.write_text("# choisi\n")
+        rc, out, _log = self.vm.run(_cmd("xfce", distro="ubuntu", version="26.04"))
+        self.assertEqual(0, rc, out)
+        self.assertEqual("# choisi\n", conf.read_text())
+
+    def test_only_lightdm_gets_the_no_blank_file(self):
+        self.assertIn("-s 0 -dpms", _cmd("xfce", distro="arch"))
+        self.assertNotIn("-dpms", _cmd("plasma", distro="ubuntu"))
 
     def test_an_existing_greeter_override_is_kept(self):
         """Même quand il nomme lui-même un fond absent : le fichier, une
