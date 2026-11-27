@@ -193,7 +193,7 @@ class TestCountSpaceTab(unittest.TestCase):
         self.assertEqual(tp.count_space_tab("\t\t  x\n"), (2, 2))
 
     def test_blank_and_whitespace_only_lines_are_marked_minus_one(self):
-        for ligne in ("\n", "\r\n", "        \n", "\t\n"):
+        for ligne in ("\n", "\r", "\r\n", "        \n", "\t\n"):
             with self.subTest(ligne=ligne):
                 self.assertEqual(tp.count_space_tab(ligne), (-1, 0))
 
