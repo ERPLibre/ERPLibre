@@ -2,7 +2,7 @@
 # © 2021-2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 
-"""« Vers quelle version migrer ? » : Entrée doit viser la plus haute.
+"""« Vers quelle version migrer ? » : Entrée vise la plus haute atteinte.
 
 C'est le choix qu'on fait presque toujours — migrer, c'est aller au bout — et
 il fallait le taper. `click.prompt` reçoit donc un défaut : il affiche
@@ -16,6 +16,9 @@ Deux pièges, tous deux vérifiés ici :
   l'aurait signalé.
 - « 6 » est le rang de 18.0 AUJOURD'HUI. Une version de plus au catalogue le
   déplace ; écrit en dur, il ferait choisir 18.0 quand l'écran propose 19.0.
+
+La plus haute s'entend de saut en saut : `default_target_index` s'arrête au
+premier palier sans OpenUpgrade (voir test_migration_openupgrade).
 """
 
 import ast
@@ -25,7 +28,10 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-from script.todo.todo_upgrade import TodoUpgrade  # noqa: E402
+from script.todo.todo_upgrade import (  # noqa: E402
+    TodoUpgrade,
+    default_target_index,
+)
 
 
 def prompt_call(source):
@@ -65,12 +71,12 @@ class TestTheSource(unittest.TestCase):
         self.assertNotIn('default="6"', window)
         self.assertNotIn("default=6", window)
 
-    def test_the_rank_is_computed_by_comparison(self):
-        # Lire le dernier élément marcherait par chance : l'ordre
-        # d'affichage n'est pas une garantie.
+    def test_the_rank_is_computed_by_the_function(self):
+        # Le rang se calcule sur la liste affichée, par la fonction que
+        # TestTheRankItself rejoue : pas de second calcul à tenir d'accord.
         source = self.source()
-        self.assertIn("max(", source)
-        self.assertIn("range(len(lst_odoo_version))", source)
+        self.assertIn("default_target_index(", source)
+        self.assertIn('v.get("prompt_description")', source)
 
     def test_an_empty_catalogue_shows_no_default(self):
         # Afficher « [] » se lirait comme un choix possible : la marque
@@ -98,16 +104,17 @@ class TestTheRankItself(unittest.TestCase):
     """Le calcul du défaut, rejoué sur des catalogues réels."""
 
     def rank(self, lst_version):
-        """Le rang affiché de la plus haute version, comme le code le fait."""
-        lst_odoo_version = [{"prompt_description": v} for v in lst_version]
-        if not lst_odoo_version:
-            return None
-        return (
-            max(
-                range(len(lst_odoo_version)),
-                key=lambda i: float(lst_odoo_version[i].get("prompt_description")),
-            )
-            + 1
+        """Le rang affiché de la plus haute version, chaque saut couvert.
+
+        Le point de départ est la plus basse moins un : la liste affichée
+        commence au palier suivant celui de la base.
+        """
+        if not lst_version:
+            return default_target_index(lst_version, "0.0")
+        depart = min(int(float(v)) for v in lst_version) - 1
+        tous = set(int(float(v)) for v in lst_version)
+        return default_target_index(
+            lst_version, f"{depart}.0", lambda v: v in tous
         )
 
     def test_the_case_reported(self):
@@ -123,12 +130,12 @@ class TestTheRankItself(unittest.TestCase):
         )
 
     def test_an_unsorted_list_points_at_the_highest(self):
-        self.assertEqual(self.rank(["18.0", "13.0", "16.0"]), 1)
+        self.assertEqual(self.rank(["18.0", "16.0", "17.0"]), 1)
 
     def test_versions_compare_as_numbers(self):
-        # « 9.0 » se trie après « 18.0 » en chaînes : la comparaison
+        # « 9.0 » se trie après « 10.0 » en chaînes : la comparaison
         # numérique est ce qui évite de proposer une version antérieure.
-        self.assertEqual(self.rank(["9.0", "18.0"]), 2)
+        self.assertEqual(self.rank(["9.0", "10.0"]), 2)
 
     def test_a_single_choice(self):
         self.assertEqual(self.rank(["18.0"]), 1)
