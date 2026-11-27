@@ -202,41 +202,5 @@ def main():
         print(output)
 
 
-def add_line(
-    cw, line, no_line, nb_indent, no_indent, init_no_intend, nb_space
-):
-    """
-    Recursive check indent and write line
-    :param cw: code_writer module
-    :param line: line to write
-    :param line: actual position of line, useful for debug
-    :param nb_indent: number of indent to support
-    :param no_indent: actual indentation
-    :param init_no_intend: initial indentation, can detect if new indent or use the last
-    :param nb_space: more space to add
-    :return: the actual no_indent
-    """
-    max_indent = 19
-    if nb_indent > max_indent:
-        print(f"Do not support more than {max_indent} indent.")
-        sys.exit(-1)
-
-    if nb_indent == -1:
-        cw.emit('cw.emit("")')
-        return 0
-    elif nb_indent == no_indent:
-        if nb_indent == 0:
-            cw.emit(f'cw.emit("{line}")')
-            return 0
-        elif nb_indent == 1:
-            if no_indent != init_no_intend:
-                cw.emit(f"with cw.indent({4 + nb_space if nb_space else ''}):")
-            with cw.indent():
-                cw.emit(f'cw.emit("{line}")')
-        elif nb_indent == 2:
-            if nb_indent - 1 > init_no_intend:
-                cw.emit(f"with cw.indent():")
-
-
 if __name__ == "__main__":
     main()

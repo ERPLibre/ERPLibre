@@ -466,60 +466,6 @@ class TestMainXml(_AvecDossier):
         self.assertEqual(p.find("i").tail, "\u00a0")
 
 
-class TestAddLine(unittest.TestCase):
-    def setUp(self):
-        self.cw = FauxCodeWriter()
-
-    def test_ligne_vide(self):
-        """Une indentation -1 émet une ligne vide et rend 0."""
-        self.assertEqual(xml_cw.add_line(self.cw, "x", 1, -1, 0, 0, 0), 0)
-        self.assertEqual(self.cw.render(), 'cw.emit("")\n')
-
-    def test_niveau_zero(self):
-        """Au niveau 0, la ligne est émise sans bloc d'indentation."""
-        self.assertEqual(xml_cw.add_line(self.cw, "a = 1", 1, 0, 0, 0, 0), 0)
-        self.assertEqual(self.cw.render(), 'cw.emit("a = 1")\n')
-
-    def test_niveau_un_ouvre_un_bloc(self):
-        """Au niveau 1, partant d'une autre indentation initiale, un bloc
-        `with cw.indent():` s'ouvre et la ligne y est émise."""
-        xml_cw.add_line(self.cw, "a = 1", 1, 1, 1, 0, 0)
-        self.assertEqual(
-            self.cw.render(),
-            'with cw.indent():\n    cw.emit("a = 1")\n',
-        )
-
-    def test_niveau_un_avec_espaces_supplementaires(self):
-        """Des espaces en plus élargissent le bloc de 4 + nb_space."""
-        xml_cw.add_line(self.cw, "a", 1, 1, 1, 0, 2)
-        self.assertEqual(
-            self.cw.render().splitlines()[0], "with cw.indent(6):"
-        )
-
-    def test_niveau_un_meme_bloc(self):
-        """Au niveau 1 déjà ouvert, la ligne est émise sans rouvrir de
-        bloc."""
-        xml_cw.add_line(self.cw, "a", 1, 1, 1, 1, 0)
-        self.assertEqual(self.cw.render(), '    cw.emit("a")\n')
-
-    def test_trop_d_indentation(self):
-        """Au-delà de 19 niveaux, le script s'arrête en code -1."""
-        with contextlib.redirect_stdout(io.StringIO()) as sortie:
-            with self.assertRaises(SystemExit) as arret:
-                xml_cw.add_line(self.cw, "a", 1, 20, 20, 0, 0)
-        self.assertEqual(arret.exception.code, -1)
-        self.assertIn("19", sortie.getvalue())
-        self.assertEqual(self.cw.render(), "")
-
-    @unittest.expectedFailure
-    def test_niveau_deux_emet_la_ligne(self):
-        """DÉFAUT : au niveau 2, seul `with cw.indent():` est émis, la
-        ligne elle-même jamais. La fonction est inachevée (aucun appelant
-        dans le dépôt)."""
-        xml_cw.add_line(self.cw, "a = 1", 1, 2, 2, 0, 0)
-        self.assertIn('cw.emit("a = 1")', self.cw.render())
-
-
 # ---------------------------------------------------------------------------
 # technical/transform_xml_data_website_page_to_controller
 # ---------------------------------------------------------------------------
