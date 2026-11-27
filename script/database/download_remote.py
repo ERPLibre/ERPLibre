@@ -65,8 +65,13 @@ def download_odoo_db():
             )
             sys.exit(1)
 
+        # ONE iterator reads the whole body. An abandoned iter_content
+        # generator closes the connection of a chunked response when it is
+        # collected, and a second one would then end early: the archive
+        # written after it would be truncated yet look complete.
+        flux = response.iter_content(chunk_size=8192)
         # Check if the content is an HTML page (to handle incorrect passwords)
-        first_chunk = next(response.iter_content(chunk_size=128), b"")
+        first_chunk = next(flux, b"")
         if not first_chunk:
             logger.error(
                 "ERROR: The server returned an empty response instead of a database file."
@@ -80,9 +85,11 @@ def download_odoo_db():
                 "This is often due to an incorrect master password or an invalid request."
             )
             logger.error("Server Response (First 200 chars):")
-            # first_chunk is already taken from the stream: response.content
-            # holds only what follows it.
-            page = first_chunk + response.content
+            page = first_chunk
+            for chunk in flux:
+                if len(page) >= 200:
+                    break
+                page += chunk
             logger.error(page[:200].decode("utf-8", errors="replace"))
             sys.exit(1)
 
@@ -91,9 +98,9 @@ def download_odoo_db():
 
         output_path = Path(OUTPUT_FILE_NAME)
         # The body goes to a temporary file beside the destination, renamed
-        # only once the stream is complete: an interrupted transfer leaves
-        # neither a truncated archive under the final name nor a leftover,
-        # and a file already there stays intact.
+        # only once the stream ends without error: a transfer cut by the
+        # server raises, and leaves neither a truncated archive under the
+        # final name nor a leftover, and a file already there stays intact.
         descripteur, provisoire = tempfile.mkstemp(
             prefix=f"{output_path.name}.part.", dir=output_path.parent
         )
@@ -101,8 +108,8 @@ def download_odoo_db():
             with os.fdopen(descripteur, "wb") as f:
                 # Write the content from the first chunk to the file
                 f.write(first_chunk)
-                # Continue writing the rest of the stream in chunks
-                for chunk in response.iter_content(chunk_size=8192):
+                # Continue writing the rest of the SAME stream
+                for chunk in flux:
                     f.write(chunk)
             # mkstemp creates its file 0600: the backup gets the mode the
             # umask gives any new file, as open() did.

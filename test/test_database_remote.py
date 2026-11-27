@@ -58,7 +58,7 @@ BASE = "demo_sauvegarde"
 MOT_DE_PASSE = "mdp_essai ; & ' \""
 
 # Un début de zip (signature PK) suivi d'assez d'octets pour que le
-# téléchargement lise plusieurs morceaux après le premier de 128 octets.
+# téléchargement lise plusieurs morceaux de 8 192 octets après le premier.
 ZIP = b"PK\x03\x04" + bytes(range(256)) * 80
 
 PAGE_REFUS = (
@@ -92,6 +92,26 @@ class FluxCoupe:
         for debut in range(0, len(self.avant), taille):
             yield self.avant[debut : debut + taille]
         raise urllib3.exceptions.ProtocolError("Connection broken")
+
+
+class FluxFermeAuRamassage:
+    """Le flux d'une réponse en morceaux (chunked) : un générateur de
+    lecture abandonné ferme la connexion quand il est ramassé, et toute
+    lecture suivante ne rend plus rien."""
+
+    def __init__(self, corps):
+        self.corps = corps
+        self.position = 0
+        self.ferme = False
+
+    def stream(self, taille, decode_content=True):
+        try:
+            while not self.ferme and self.position < len(self.corps):
+                morceau = self.corps[self.position : self.position + taille]
+                self.position += len(morceau)
+                yield morceau
+        finally:
+            self.ferme = True
 
 
 class TestTelechargementOdoo(unittest.TestCase):
@@ -156,6 +176,16 @@ class TestTelechargementOdoo(unittest.TestCase):
         self.assertEqual(ZIP, self.sortie.read_bytes())
         self.assertIn("Download successful", journal)
         self.assertIn(str(self.sortie.resolve()), journal)
+
+    def test_une_reponse_en_morceaux_est_ecrite_en_entier(self):
+        """Un générateur de lecture abandonné ferme la connexion d'une
+        réponse en morceaux : lu par deux itérateurs, le corps s'arrêterait
+        après le premier, et l'archive tronquée serait renommée comme
+        complète."""
+        rendu = reponse(b"")
+        rendu.raw = FluxFermeAuRamassage(ZIP)
+        self.telecharger(rendu)
+        self.assertEqual(self.sortie.read_bytes(), ZIP)
 
     def test_un_corps_plus_court_qu_un_morceau_est_ecrit(self):
         corps = b"PK\x05\x06" + bytes(18)
