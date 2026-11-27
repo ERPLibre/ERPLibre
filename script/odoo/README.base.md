@@ -919,7 +919,7 @@ sudo ./script/odoo/update_module.py --module my_module_a --wait-quiet 1800
 ./script/odoo/update_module.py --check-activity
 ```
 
-Aussi accessible depuis `make todo` : `TODO › Exécuter › Production › Mise
+Aussi accessible depuis `make todo` : `TODO › Exécution › Production › Mise
 à jour`, qui lance d'abord la simulation et demande avant l'exécution
 réelle ; ses entrées 3 à 5 sont la relance seule, la mise à jour de la
 liste des applications et le retrait des modules sans code, 6 à 8 la
@@ -1198,7 +1198,7 @@ ligne, avant toute commande simulée.
 faut écrire `--no-backup` en entier.
 
 Du groupe `warmup` du profil, `--warmup-deep` ne lit que l'identifiant et
-la clé d'API : la clé est une référence KeePass que `TODO › Exécuter ›
+la clé d'API : la clé est une référence KeePass que `TODO › Exécution ›
 Production` transmet par un fichier 0600, un chemin absolu, ou le
 credential `warmup.api_key` de l'unité ; une référence KeePass
 inaccessible ici écarte l'identifiant avec elle. Les voies suivent les
@@ -1243,7 +1243,7 @@ lecture est refusée avec le code 2.
 **Durée de lecture.** `--timeout` (300 s) borne toute la lecture. Avec
 `--by-hour` et sans `--timeout` tapé, la borne grandit avec les jours lus :
 120 s par jour, jamais moins que le défaut ou la valeur du profil ;
-`TODO › Exécuter › Production` transmet cette borne. Sur un terminal, les
+`TODO › Exécution › Production` transmet cette borne. Sur un terminal, les
 lignes lues et les secondes écoulées s'écrivent sur stderr toutes les
 500 000 lignes.
 
@@ -1491,7 +1491,7 @@ demande root.
 Il vérifie une instance Odoo, servie par systemd ou publiée à une URL. Ce
 n'est pas le **Bilan de santé** (Healthcheck) de TODO, entrée propre du
 menu principal (`TODO › Bilan de santé`), qui vérifie le checkout ERPLibre — dépôts, venvs, hooks —
-et ne touche à aucune instance. Dans `make todo` : `TODO › Exécuter ›
+et ne touche à aucune instance. Dans `make todo` : `TODO › Exécution ›
 Production › Santé et préchauffage`, dont l'entrée [8] ajoute `--assets` à
 la vérification de cette instance.
 
@@ -1607,7 +1607,7 @@ configuration : une erreur se voit au démarrage, c'est-à-dire après un
 `systemctl stop`. Cet outil lit le fichier de `--file`, sinon celui que lit
 l'unité systemd (`--service`, sinon l'unité détectée, comme la trouve
 `update_module.py`), avec les règles d'Odoo lui-même, et ne change rien
-sans `--preload` ni `--trim`. Dans `make todo` : `TODO › Exécuter ›
+sans `--preload` ni `--trim`. Dans `make todo` : `TODO › Exécution ›
 Production › Santé et préchauffage › Valider odoo.conf`.
 
 | Niveau | Constat |
@@ -1664,7 +1664,7 @@ jamais un lien) avant que le nouveau texte le remplace d'un coup,
 propriétaire et droits gardés ; seules les lignes de ces clés changent
 (clés indentées comprises), toute autre clé doit garder sa valeur, et un
 fichier modifié depuis sa lecture n'est pas écrasé. Odoo le lit à son prochain démarrage (`update_module.py
---restart-only`). Dans `make todo` : `TODO › Exécuter › Production › Santé
+--restart-only`). Dans `make todo` : `TODO › Exécution › Production › Santé
 et préchauffage › Précharger les dossiers statiques` et `› Réduire
 l'addons_path` (simulation, confirmation, puis l'outil sous sudo, qui
 redemande).

@@ -338,7 +338,7 @@ activité qui ne se lit pas compte comme occupée, tout comme une session
 d'un autre rôle dont le rôle de l'instance ne lit pas l'état.
 `--check-activity` la lit une fois et sort, en lecture seule, sans root
 sous le compte de l'unité : 0 calme, 3 occupé ou illisible. C'est
-`TODO › Exécuter › Production › Mise à jour › Lire l'activité du site`.
+`TODO › Exécution › Production › Mise à jour › Lire l'activité du site`.
 
 Un module demandé que la base n'a pas installé est signalé, puisque `-u`
 l'ignore ; la mise à jour est refusée avant l'arrêt quand aucun ne l'est.
@@ -349,9 +349,9 @@ santé. Le rapport finit par la durée de chaque phase et le temps où le site
 est resté coupé. Les anciens journaux de mise à jour de la base sont
 retirés après chaque exécution réelle (`--log-keep-days`, 180 jours par
 défaut, les 10 plus récents gardés), une valeur aussi modifiable dans
-`TODO › Exécuter › Production › Réglages`.
+`TODO › Exécution › Production › Réglages`.
 
-Le même geste est accessible depuis `make todo` : `TODO › Exécuter ›
+Le même geste est accessible depuis `make todo` : `TODO › Exécution ›
 Production › Mise à jour`. Options, ordre de détection et codes de sortie :
 [script/odoo/README.fr.md](../script/odoo/README.fr.md).
 
@@ -459,7 +459,7 @@ jours. Les archives de l'ancien
 outil de sauvegarde (`.zip` ou `.tar.xz`, nommées
 `BASE_AAAA-MM-JJ_HHMMSS`) ne sont ni élaguées ni vues par `--status` : les
 essayer ou les restaurer par `--file`, puis les supprimer à la main. Tout
-cela est aussi dans `make todo` : `TODO › Exécuter › Production ›
+cela est aussi dans `make todo` : `TODO › Exécution › Production ›
 Sauvegardes` et `› Minuteries systemd`, qui demande la copie hors site et
 le calendrier. Détails, règles de rétention et codes de sortie :
 [script/database/README.fr.md](../script/database/README.fr.md).
@@ -486,7 +486,7 @@ et la supprime : simulation d'abord, nom de la table tapé au terminal
 (`--yes` le saute), verrou de la base, et jamais une table de l'espace de
 noms de `base` ni une table qu'une table non orpheline référence. L'export
 est vérifié avant le `DROP`, et la suppression échoue si une ligne a été
-écrite depuis l'export. Dans `make todo` : `TODO › Exécuter › Production ›
+écrite depuis l'export. Dans `make todo` : `TODO › Exécution › Production ›
 Sauvegardes › Maintenance de la base`. Détails et codes de sortie :
 [script/database/README.fr.md](../script/database/README.fr.md).
 
@@ -538,9 +538,11 @@ TODO › Execute › Production
 [1] Choose the instance
 ── Operate ──
 [2] Update              update, simulate only, restart (with PostgreSQL),
-                        apps list, zip archive, git rollback
+                        apps list, modules without code, zip archive,
+                        git rollback, site activity
 [3] Backups             now, status, test restore, restore into a new database,
-                        test restore of a file (.zip or older .tar.xz)
+                        test restore of a file (.zip or older .tar.xz);
+                        database maintenance: orphan tables, export then drop
 [4] Journal and mail    Odoo errors (since the last check, last hours, per hour),
                         failed outgoing mail (list, retry), errors only,
                         mail diagnosis with the database, mail overview
@@ -553,7 +555,8 @@ TODO › Execute › Production
 ── Configure ──
 [7] systemd timers      status and credentials, backup: install or update,
                         remove; warm-up after each start: install or
-                        update, remove
+                        update, remove; scheduled health check: install
+                        or update, remove
 [8] Settings            edit, show, check, KeePass secrets, delete,
                         host audit settings
 ```
@@ -585,7 +588,7 @@ est une référence KeePass ou un chemin absolu.
 - Une valeur en conflit avec la ligne de commande (`--namespace` avec
   `--file`) est écartée avec un ATTN, jamais une erreur.
 
-`TODO › Exécuter › Production › Réglages` l'édite, en formulaire Textual
+`TODO › Exécution › Production › Réglages` l'édite, en formulaire Textual
 ou ligne par ligne (`Interface des réglages de production` dans
 `TODO › Configuration`), montre chaque valeur avec son défaut et son
 origine, le vérifie avec les outils de ce checkout avant d'enregistrer,
@@ -603,16 +606,18 @@ de ce qui est supprimé, copié ou ignoré ; l'exécution réelle porte
 `--profile-sha256`, refusé quand le profil a changé depuis la simulation.
 
 ```text
-TODO › Exécuter › Production
+TODO › Exécution › Production
 🏭 Instance : <unité> · profil : private/production/<unité>.json (n valeur(s))
 [1] Choisir l'instance
 ── Exploiter ──
 [2] Mise à jour             mettre à jour, simuler seulement, relancer (avec
-                            PostgreSQL), liste des applications, archive zip,
-                            retour git
+                            PostgreSQL), liste des applications, modules sans
+                            code, archive zip, retour git, activité du site
 [3] Sauvegardes             maintenant, état, restauration d'essai,
                             restauration dans une nouvelle base,
-                            essai d'un fichier (.zip ou ancien .tar.xz)
+                            essai d'un fichier (.zip ou ancien .tar.xz) ;
+                            maintenance de la base : tables orphelines,
+                            exporter puis supprimer
 [4] Journal et courriels    erreurs d'Odoo (depuis la dernière lecture,
                             dernières heures, par heure), courriels en échec
                             (liste, renvoi), erreurs seules, diagnostic des
@@ -629,7 +634,8 @@ TODO › Exécuter › Production
 [7] Minuteries systemd      état et credentials, sauvegarde : installer ou
                             mettre à jour, retirer ; préchauffage après
                             chaque démarrage : installer ou mettre à jour,
-                            retirer
+                            retirer ; santé planifiée : installer ou mettre
+                            à jour, retirer
 [8] Réglages                modifier, afficher, vérifier, secrets KeePass,
                             supprimer, réglages de l'audit de l'hôte
 ```
@@ -716,7 +722,7 @@ et garde alors aussi le `login` du profil, même quand le profil ne porte
 qu'une référence KeePass.
 
 Un secret du profil vit dans KeePass, sous
-`ERPLibre/Production/<unité>/<nom>` : `TODO › Exécuter › Production ›
+`ERPLibre/Production/<unité>/<nom>` : `TODO › Exécution › Production ›
 Réglages › Secrets dans KeePass` le demande par une saisie masquée, jamais
 dans le formulaire Textual. Pour un lancement depuis le menu, todo
 l'écrit dans un fichier 0600 d'un tmpfs (`$XDG_RUNTIME_DIR`, sinon
@@ -887,7 +893,7 @@ offert que si le shell d'Odoo de l'unité peut se lancer. Sans terminal,
 `--resend all | oldest N | ids LISTE` exige `--yes`. Codes de sortie : 0
 aucun échec ou tous les courriels choisis remis en file, 1 des échecs
 restent ou une partie de la sélection est ignorée, 2 refusé ou impossible.
-Les deux outils sont dans `make todo` : `TODO › Exécuter › Production ›
+Les deux outils sont dans `make todo` : `TODO › Exécution › Production ›
 Journal et courriels`. Détails et matrice Odoo 12 à 18 :
 [script/odoo/README.fr.md](../script/odoo/README.fr.md).
 
@@ -1109,7 +1115,7 @@ plus lente. Il sort en 0, ou en 1 avec `--strict` quand une requête a
 connexions partent vers cette adresse (le proxy local, quand le serveur ne
 joint pas son propre nom public), l'en-tête Host, le SNI de TLS et le
 certificat gardant le nom de l'URL. Tout est dans `make todo` : `TODO ›
-Exécuter › Production › Santé et préchauffage`. Détails et matrice Odoo 12
+Exécution › Production › Santé et préchauffage`. Détails et matrice Odoo 12
 à 18 : [script/odoo/README.fr.md](../script/odoo/README.fr.md).
 
 `script/systemd/install_warmup_unit.py` installe un préchauffage profond
@@ -1122,7 +1128,7 @@ privilège. Il simule par défaut ; `--apply` écrit (root, confirmation,
 que `--yes` saute) et `--remove` la retire. La clé d'API ne lui arrive que
 par le credential systemd `warmup.api_key` (`--credential` ou le chemin
 absolu du profil), jamais dans le texte de l'unité. Il est dans `TODO ›
-Exécuter › Production › Minuteries systemd`.
+Exécution › Production › Minuteries systemd`.
 
 `script/systemd/install_health_timer.py` planifie la vérification de
 santé : un service et une minuterie, `erplibre-health-<unité>.service` et
@@ -1148,7 +1154,7 @@ des deux outils ne lit de secret, et une URL qui porte un identifiant est
 refusée : le texte de l'unité n'en porte aucun. Comme le déployeur du
 préchauffage, il simule par défaut ; `--apply` écrit (root, confirmation,
 que `--yes` saute) et `--remove` retire les deux unités. Il est dans
-`TODO › Exécuter › Production › Minuteries systemd`, qui demande la cible
+`TODO › Exécution › Production › Minuteries systemd`, qui demande la cible
 sur un hôte Proxmox VE.
 
 **Valider odoo.conf.** Odoo n'a pas de commande qui vérifie seulement son
@@ -1164,7 +1170,7 @@ d'options, avec les types de la version d'Odoo du checkout. Il ajoute des
 conseils de workers et de mémoire d'après les processeurs et la mémoire du
 poste. Codes de sortie : 0 aucune erreur, 1 Odoo refuserait le fichier, 2
 vérification impossible. `health_check.py --local` rend le même constat
-sous `odoo_conf`, et l'outil est dans `make todo` : `TODO › Exécuter ›
+sous `odoo_conf`, et l'outil est dans `make todo` : `TODO › Exécution ›
 Production › Santé et préchauffage › Valider odoo.conf`.
 
 **Dossiers statiques et addons_path.** Dès Odoo 16, chaque worker lit le
@@ -1193,7 +1199,7 @@ démarrage (`update_module.py --restart-only`). `warmup_http.py` détecte le
 module et ne demande alors qu'un seul fichier statique, comme contrôle.
 `update_module.py` refuse (code 2, rien d'arrêté) un module server-wide
 passé à `-m` que la base n'a pas installé : `-u` n'en fait rien. Les deux
-écritures sont dans `TODO › Exécuter › Production › Santé et
+écritures sont dans `TODO › Exécution › Production › Santé et
 préchauffage`.
 
 <!-- [en] -->
@@ -1237,17 +1243,17 @@ d'E/S en valeurs en marche, `compression`, `atime`, `sync` et
 `recordsize` ZFS — après les avoir listés avec leur valeur actuelle et
 demandé une fois, et écrit un script d'annulation avant le premier
 changement ; jamais sur le disque d'un invité en marche. Il est dans
-`make todo` : `TODO › Exécuter › Production › Audit
+`make todo` : `TODO › Exécution › Production › Audit
 de l'hôte` pour ce poste, et le menu Proxmox VE pour l'hyperviseur retenu.
 La cible se choisit d'abord, puis son profil d'hôte
 (`private/production/host/local.json` ou `host/pve-<cible>.json`) donne la
 durée par défaut et les autres réglages ; un hôte distant n'a pas le
-fichier, ses valeurs partent donc en options validées. `TODO › Exécuter ›
+fichier, ses valeurs partent donc en options validées. `TODO › Exécution ›
 Système › Audit de performance de ce poste` lance le même audit de ce
-poste, avec le même profil ; à côté, `TODO › Exécuter › Système ›
+poste, avec le même profil ; à côté, `TODO › Exécution › Système ›
 Diagnostic du système` décrit le poste à un instant, mises à jour de
 sécurité en attente (simulation d'apt, sans root) et redémarrage requis
-compris, et `TODO › Exécuter ›
+compris, et `TODO › Exécution ›
 Système › Mémoire Swap` applique les réglages du swap et de
 `vm.swappiness` avec leur fichier de démarrage, que l'audit ne fait
 qu'afficher. Détails :

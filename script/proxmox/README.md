@@ -151,7 +151,9 @@ It covers pressure stall information (`/proc/pressure`), per-disk
 utilisation and wait (rotational disks are judged on utilisation and wait,
 SSD and NVMe on wait only), swap activity, ZFS (ARC hit ratio, pool fill,
 fragmentation, health, latency) and, on a Proxmox host with cgroup v2, each
-running container and VM, named from `/etc/pve`. A pool's disks are read
+running container and VM, named from `/etc/pve`; `--no-guests` skips that
+per-guest measurement, and `--top N` sets how many guests the text report
+shows, busiest on the disks first (8 by default). A pool's disks are read
 from its own vdevs (`zpool status -P -L`): an idle backup HDD outside any
 pool never makes the answer "yes, buy SSD".
 

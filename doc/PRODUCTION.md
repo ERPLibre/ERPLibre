@@ -303,9 +303,11 @@ TODO › Execute › Production
 [1] Choose the instance
 ── Operate ──
 [2] Update              update, simulate only, restart (with PostgreSQL),
-                        apps list, zip archive, git rollback
+                        apps list, modules without code, zip archive,
+                        git rollback, site activity
 [3] Backups             now, status, test restore, restore into a new database,
-                        test restore of a file (.zip or older .tar.xz)
+                        test restore of a file (.zip or older .tar.xz);
+                        database maintenance: orphan tables, export then drop
 [4] Journal and mail    Odoo errors (since the last check, last hours, per hour),
                         failed outgoing mail (list, retry), errors only,
                         mail diagnosis with the database, mail overview
@@ -318,7 +320,8 @@ TODO › Execute › Production
 ── Configure ──
 [7] systemd timers      status and credentials, backup: install or update,
                         remove; warm-up after each start: install or
-                        update, remove
+                        update, remove; scheduled health check: install
+                        or update, remove
 [8] Settings            edit, show, check, KeePass secrets, delete,
                         host audit settings
 ```

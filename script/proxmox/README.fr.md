@@ -153,7 +153,10 @@ de chaque disque (un disque rotatif est jugé sur son utilisation et son
 attente, un SSD ou un NVMe sur son attente seulement), l'activité du swap,
 ZFS (taux de succès de l'ARC, remplissage, fragmentation, santé, latence
 des pools) et, sur un hôte Proxmox en cgroup v2, chaque conteneur et VM en
-marche, nommés d'après `/etc/pve`. Les disques d'un pool sont lus dans ses
+marche, nommés d'après `/etc/pve` ; `--no-guests` saute cette mesure par
+invité, et `--top N` fixe le nombre d'invités du rapport texte, les plus
+actifs sur les disques d'abord (8 par défaut). Les disques d'un pool sont
+lus dans ses
 propres vdev (`zpool status -P -L`) : un HDD de sauvegarde oisif, hors de
 tout pool, ne fait jamais répondre « oui, des SSD ».
 
@@ -266,7 +269,7 @@ grosse VM sans ballooning, verrou tenu par une tâche en cours).
 
 **Swappiness.** Le conseil suit le swap en service, lu dans `/proc/swaps`.
 Avec une zram, il recommande 100 quand la valeur est sous 60, comme
-`TODO › Exécuter › Système › Mémoire Swap` ; avec un swap sur disque seul,
+`TODO › Exécution › Système › Mémoire Swap` ; avec un swap sur disque seul,
 utilisé au-delà de 512 Mio, il recommande 10, qui garde les invités en RAM
 sur un hôte ZFS. Il nomme le fichier de `sysctl.d` qui fixe la valeur au
 démarrage, dans l'ordre de systemd — le dernier nom l'emporte, donc
@@ -279,21 +282,21 @@ part et le modifie aussi. L'audit mesure dans la durée et, sans
 `--apply`, ne change rien (avec, la valeur en marche seulement) ; Mémoire
 Swap applique les réglages, fichier de démarrage compris, sur le poste où
 tourne TODO, et
-`TODO › Exécuter › Système › Diagnostic du système` décrit ce poste à un
+`TODO › Exécution › Système › Diagnostic du système` décrit ce poste à un
 instant.
 
 C'est un seul fichier, bibliothèque standard seulement, lançable par le
 `python3` d'un hôte dès Debian 10. L'entrée `[20]` de ce menu l'envoie à
 l'hôte retenu par `ssh -T`, le fichier sur stdin, ou le lance sur ce
-poste ; `TODO › Exécuter › Production › Audit de l'hôte` et `TODO ›
-Exécuter › Système › Audit de performance de ce poste` le lancent aussi en
+poste ; `TODO › Exécution › Production › Audit de l'hôte` et `TODO ›
+Exécution › Système › Audit de performance de ce poste` le lancent aussi en
 local, avec le profil d'hôte `local`. Ctrl-C
 arrête la mesure plus tôt et donne quand même le rapport quand le script
 tourne sur l'hôte lui-même ; par ssh, un Ctrl-C local ferme la connexion
 et le rapport est perdu. `--json` produit un document aux clés stables,
 `--csv FICHIER` garde les échantillons bruts (sur l'hôte mesuré) ; une
 erreur d'écriture (disque plein) coupe ce fichier, pas l'audit. L'entrée
-`[21]` de ce menu et `TODO › Exécuter › Production › Audit de l'hôte ›
+`[21]` de ce menu et `TODO › Exécution › Production › Audit de l'hôte ›
 Rapport JSON` lancent l'audit avec `--json` et gardent sa sortie sur ce
 poste, dans
 `private/production/audit/<local|pve-cible>-AAAAMMJJ-HHMMSS.json` (mode
@@ -313,11 +316,11 @@ READ/WRITE/CKSUM des pools — dans `/var/lib/erplibre-host-audit/state.json`
 suivant signale tout compteur qui a augmenté, pour le même modèle de
 disque ; aucune mesure de performance n'y est gardée. `--no-state` ne le
 lit ni ne l'écrit, `--remove-state` le retire et s'arrête (`TODO ›
-Exécuter › Production › Audit de l'hôte › Retirer le fichier d'état`, ou
+Exécution › Production › Audit de l'hôte › Retirer le fichier d'état`, ou
 l'entrée `[22]` de ce menu pour l'hôte distant).
 
 **Autres modes.** L'entrée `[22]` de ce menu, et les entrées qui suivent
-le rapport JSON dans `TODO › Exécuter › Production › Audit de l'hôte`, les
+le rapport JSON dans `TODO › Exécution › Production › Audit de l'hôte`, les
 lancent sur l'hôte distant ou sur ce poste :
 
 - `--health` : l'état de l'hôte en quelques secondes, sans mesure :
@@ -400,7 +403,7 @@ limite en place. Chaque changement est relu ;
 le premier échec arrête la suite et redonne la commande d'annulation
 (code de sortie 4). Jamais de suppression, d'installation de paquet,
 d'unité systemd ni de fichier de démarrage (`sysctl.d`, `modprobe.d`,
-initramfs : ces commandes restent affichées). `TODO › Exécuter ›
+initramfs : ces commandes restent affichées). `TODO › Exécution ›
 Production › Audit de l'hôte › Appliquer les réglages réversibles` le
 lance sur ce poste sous sudo, sans `--yes` : la liste tient lieu de
 simulation, la question vient de l'audit lui-même. Par `ssh -T`, l'hôte

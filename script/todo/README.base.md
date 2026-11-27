@@ -193,7 +193,7 @@ retomber en deux copies.
 
 ## Menu Production
 
-`TODO › Exécuter › Production` s'ouvre sur un en-tête qui nomme l'instance
+`TODO › Exécution › Production` s'ouvre sur un en-tête qui nomme l'instance
 et son profil, puis huit entrées au plus par écran :
 
 ```text

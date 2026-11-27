@@ -54,10 +54,10 @@ systemd, au format zip d'Odoo (`dump.sql`, `manifest.json`, `filestore/`),
 celui que `/web/database/manager` restaure tel quel. Il en donne aussi
 l'âge, les essaie dans une base temporaire et en restaure une dans une
 nouvelle base. Il n'a besoin ni du venv Odoo ni de `list_db`. Dans
-`make todo` : `TODO › Exécuter › Production › Sauvegardes` (maintenant,
+`make todo` : `TODO › Exécution › Production › Sauvegardes` (maintenant,
 état, restauration d'essai, restauration dans une nouvelle base,
 restauration d'essai d'un fichier) et
-`TODO › Exécuter › Production › Minuteries systemd` pour la sauvegarde
+`TODO › Exécution › Production › Minuteries systemd` pour la sauvegarde
 planifiée.
 
 <!-- [common] -->
@@ -471,7 +471,7 @@ qui contient un `/` est un chemin, lu tel quel et restauré sans copie
 (dès Odoo 16 : crons et serveurs de courriel coupés) ; `update_prod_to_dev.sh`
 installe ensuite les modules de développement (compte `test`/`test`,
 courriel sortant, sauvegardes automatiques et fournisseurs de paiement
-désactivés). `TODO › Exécuter › Database › Restaurer a partir d'une sauvegarde
+désactivés). `TODO › Exécution › Database › Restaurer a partir d'une sauvegarde
 (.zip)` pose les mêmes questions pour un zip rangé dans
 `image_db/`.
 
@@ -663,7 +663,7 @@ une table d'extension ne sont jamais orphelines. Deux propriétaires de
 plus sont reconnus avant de supprimer : une table nommée par
 `relation_table` d'`ir_model_fields`, et une table qui porte une
 contrainte enregistrée dans `ir_model_constraint`. Dans `make todo` :
-`TODO › Exécuter › Production › Sauvegardes › Maintenance de la base`.
+`TODO › Exécution › Production › Sauvegardes › Maintenance de la base`.
 
 <!-- [common] -->
 ```bash
