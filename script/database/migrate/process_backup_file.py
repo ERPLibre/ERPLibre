@@ -61,13 +61,18 @@ def main():
         description="Modifier un fichier dans un zip en supprimant les lignes contenant un mot donné."
     )
     parser.add_argument(
-        "--path_backup_zip", help="Chemin vers le zip original"
+        "--path_backup_zip",
+        required=True,
+        help="Chemin vers le zip original",
     )
     parser.add_argument(
-        "--path_output_zip", help="Chemin vers le nouveau zip à créer"
+        "--path_output_zip",
+        required=True,
+        help="Chemin vers le nouveau zip à créer",
     )
     parser.add_argument(
         "--word_to_delete",
+        required=True,
         help="Mot clé à supprimer (lignes contenant ce mot seront retirées)",
     )
     parser.add_argument(

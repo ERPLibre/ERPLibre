@@ -797,29 +797,36 @@ class LigneDeCommandeSauvegarde(AvecDossier):
             self.assertEqual(b"a\n", archive.read("dump.sql"))
             self.assertEqual(b"c demo_cle\n", archive.read("autre.sql"))
 
-    @unittest.expectedFailure
-    def test_un_mot_manquant_est_une_erreur_d_usage(self):
-        """DÉFAUT : --word_to_delete n'est pas obligatoire. Sans lui, la
-        réécriture lève TypeError (« 'in <string>' requires string ») au
-        premier fichier visé, après avoir ouvert la sortie, au lieu de
-        l'erreur d'usage d'argparse (SystemExit 2)."""
+    def test_un_argument_manquant_est_une_erreur_d_usage(self):
+        """--path_backup_zip, --path_output_zip et --word_to_delete sont
+        obligatoires : sans l'un d'eux, argparse sort en 2 avant toute
+        lecture ou écriture, au lieu d'un TypeError levé en pleine
+        réécriture."""
         source = os.path.join(self.tmp, "demo_source.zip")
         with zipfile.ZipFile(source, "w") as archive:
             archive.writestr("dump.sql", "a\n")
-        argv = [
-            "process_backup_file.py",
-            "--path_backup_zip",
-            source,
-            "--path_output_zip",
-            os.path.join(self.tmp, "sortie.zip"),
-        ]
-        with (
-            mock.patch.object(sys, "argv", argv),
-            contextlib.redirect_stderr(io.StringIO()),
-        ):
-            with self.assertRaises(SystemExit) as sortie_code:
-                pbf.main()
-        self.assertEqual(2, sortie_code.exception.code)
+        sortie = os.path.join(self.tmp, "sortie.zip")
+        complet = {
+            "--path_backup_zip": source,
+            "--path_output_zip": sortie,
+            "--word_to_delete": "demo_cle",
+        }
+        for manquant in complet:
+            with self.subTest(manquant=manquant):
+                argv = ["process_backup_file.py"]
+                for option, valeur in complet.items():
+                    if option != manquant:
+                        argv += [option, valeur]
+                erreur = io.StringIO()
+                with (
+                    mock.patch.object(sys, "argv", argv),
+                    contextlib.redirect_stderr(erreur),
+                ):
+                    with self.assertRaises(SystemExit) as sortie_code:
+                        pbf.main()
+                self.assertEqual(2, sortie_code.exception.code)
+                self.assertIn(manquant, erreur.getvalue())
+                self.assertFalse(os.path.exists(sortie))
 
 
 if __name__ == "__main__":
