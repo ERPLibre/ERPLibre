@@ -146,6 +146,16 @@ CHEMINS_BALLON = (
     "/sys/module/virtio_balloon",
 )
 
+# Le pilote virtio_mem de l'invité. Le répertoire existe dès que le pilote
+# est intégré au noyau, sans périphérique ; un périphérique lié y apparaît
+# en lien « virtioN ». Seul ce lien dit que l'hôte peut brancher de la RAM.
+CHEMIN_VIRTIO_MEM = "/sys/bus/virtio/drivers/virtio_mem"
+
+# Ce que devient la mémoire ajoutée à chaud : « online », « online_movable »
+# ou « online_kernel » la rendent utilisable, « offline » la laisse hors
+# ligne jusqu'à ce que quelqu'un l'y mette.
+CHEMIN_AUTO_ONLINE = "/sys/devices/system/memory/auto_online_blocks"
+
 # Les hyperviseurs, tels que systemd-detect-virt les nomme, dont l'invité
 # reçoit un ballon virtio. Ailleurs le ballon a un autre pilote (VMware,
 # Hyper-V) ou n'existe pas (conteneur) : ni sa présence ni son absence ne
@@ -800,6 +810,24 @@ def ballon_virtio(racine="/"):
     return any(os.path.exists(_sous(racine, c)) for c in CHEMINS_BALLON)
 
 
+def virtio_mem_actif(racine="/"):
+    """Vrai si le pilote virtio_mem de l'invité tient un périphérique : une
+    entrée « virtio… » dans son répertoire. Le répertoire seul, sans
+    périphérique, ne dit rien de la VM."""
+    try:
+        noms = os.listdir(_sous(racine, CHEMIN_VIRTIO_MEM))
+    except OSError:
+        return False
+    return any(nom.startswith("virtio") for nom in noms)
+
+
+def auto_online(racine="/"):
+    """auto_online_blocks du noyau (« online », « offline »…), ou None
+    quand le fichier ne se lit pas."""
+    valeur = lire(_sous(racine, CHEMIN_AUTO_ONLINE))
+    return valeur.strip() if valeur else None
+
+
 def version_btrfs(texte):
     """« btrfs-progs v6.6.3 » -> (6, 6) ; None sinon."""
     m = re.search(r"v(\d+)\.(\d+)", texte or "")
@@ -880,6 +908,8 @@ def etat(racine="/"):
         "kernel": module["running"],
         "postgresql": postgresql_actif(racine),
         "balloon": ballon_virtio(racine),
+        "virtio_mem": virtio_mem_actif(racine),
+        "auto_online": auto_online(racine),
         "racine": racine,
     }
 
@@ -1954,7 +1984,9 @@ def verdict_memoire(etat, dmi=None):
     virtualization et balloon : dans une VM de HYPERVISEURS_VIRTIO, vrai
     si le pilote virtio_balloon de l'invité est là (l'hôte peut alors
     changer sa RAM pendant qu'elle tourne), faux sinon ; None ailleurs,
-    conteneur et autres hyperviseurs compris."""
+    conteneur et autres hyperviseurs compris. virtio_mem suit la même
+    règle pour un périphérique virtio-mem lié au pilote de l'invité, et
+    auto_online porte alors auto_online_blocks du noyau."""
     ram = etat["memory"].get("total")
     res = {
         "verdict": "unknown",
@@ -1973,12 +2005,16 @@ def verdict_memoire(etat, dmi=None):
         "swap_growth": croissance_swap(etat),
         "virtualization": etat.get("virtualization"),
         "balloon": None,
+        "virtio_mem": None,
+        "auto_online": None,
     }
     virt = etat.get("virtualization")
     if virt:
         res["verdict"] = "container" if etat.get("container") else "vm"
         if virt in HYPERVISEURS_VIRTIO and not etat.get("container"):
             res["balloon"] = bool(etat.get("balloon"))
+            res["virtio_mem"] = bool(etat.get("virtio_mem"))
+            res["auto_online"] = etat.get("auto_online")
         return res
     if not dmi or not dmi.get("devices"):
         return res

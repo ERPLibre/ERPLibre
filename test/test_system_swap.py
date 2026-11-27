@@ -1562,6 +1562,33 @@ class TestMemoireVive(unittest.TestCase):
         self.r.sorties["systemd-detect-virt"] = "none\n"
         self.assertIsNone(ss.verdict_memoire(self.r.etat())["balloon"])
 
+    def test_vm_virtio_mem_needs_a_bound_device(self):
+        """Le répertoire du pilote existe sans périphérique quand virtio_mem
+        est intégré au noyau : seul un lien « virtioN » y dit qu'un
+        virtio-mem est lié."""
+        self.r.sorties["systemd-detect-virt"] = "kvm\n"
+        self.assertIs(ss.verdict_memoire(self.r.etat())["virtio_mem"], False)
+        dossier = self.r.sous("/sys/bus/virtio/drivers/virtio_mem")
+        os.makedirs(dossier)
+        os.symlink(self.r.sous("/sys/devices"), os.path.join(dossier, "bind"))
+        self.assertIs(ss.verdict_memoire(self.r.etat())["virtio_mem"], False)
+        os.symlink(
+            self.r.sous("/sys/devices"), os.path.join(dossier, "virtio3")
+        )
+        self.assertIs(ss.verdict_memoire(self.r.etat())["virtio_mem"], True)
+        self.r.sorties["systemd-detect-virt"] = "none\n"
+        self.assertIsNone(ss.verdict_memoire(self.r.etat())["virtio_mem"])
+
+    def test_vm_auto_online_is_read(self):
+        self.r.sorties["systemd-detect-virt"] = "kvm\n"
+        self.assertIsNone(ss.verdict_memoire(self.r.etat())["auto_online"])
+        self.r.ecrire(
+            "/sys/devices/system/memory/auto_online_blocks", "offline\n"
+        )
+        self.assertEqual(
+            "offline", ss.verdict_memoire(self.r.etat())["auto_online"]
+        )
+
     def test_balloon_is_unknown_outside_a_virtio_hypervisor(self):
         """Un conteneur n'a pas de RAM de VM, VMware et Hyper-V ont leur
         propre pilote de ballon : balloon reste None, même si le module

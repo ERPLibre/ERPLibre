@@ -873,7 +873,34 @@ def lignes_memoire(v):
             "only, in the same menu."
         )
         lignes.append(f"  {ballon}")
-    elif v.get("balloon") is False:
+    if v.get("virtio_mem"):
+        # L'entrée de l'hôte lit la mémoire occupée dans les compteurs du
+        # pilote virtio_balloon, virtio-mem compris : sans lui, elle refuse.
+        if v.get("balloon"):
+            vmem = t(
+                "The virtio_mem driver drives a device: the host can also "
+                "add RAM to this VM while it runs, beyond the balloon's "
+                "maximum and up to the virtio-mem size set while it is shut "
+                "off, from the same Change RAM of a running VM (balloon) "
+                "entry."
+            )
+        else:
+            vmem = t(
+                "The virtio_mem driver drives a device, but the host's "
+                "Change RAM of a running VM (balloon) entry also needs the "
+                "virtio_balloon driver: its statistics give the memory the "
+                "guest uses."
+            )
+        lignes.append(f"  {vmem}")
+        if v.get("auto_online") == "offline":
+            hors_ligne = t(
+                "Memory added while the VM runs stays offline here "
+                "(auto_online_blocks = offline): add "
+                "memhp_default_state=online_movable to the kernel command "
+                "line."
+            )
+            lignes.append(f"  ⚠ {hors_ligne}")
+    if v.get("balloon") is False:
         sans_ballon = t(
             "No virtio_balloon driver: the host changes this VM's RAM only "
             "while it is shut off."

@@ -27538,6 +27538,19 @@ TRANSLATIONS = {
         "fr": "Taille virtio-mem illisible.",
         "en": "virtio-mem size unreadable.",
     },
+    # Mémoire Swap : virtio-mem dans l'invité.
+    "The virtio_mem driver drives a device: the host can also add RAM to this VM while it runs, beyond the balloon's maximum and up to the virtio-mem size set while it is shut off, from the same Change RAM of a running VM (balloon) entry.": {
+        "fr": "Le pilote virtio_mem tient un périphérique : l'hôte peut aussi ajouter de la RAM à cette VM pendant qu'elle tourne, au-delà du maximum du ballon et jusqu'à la taille virtio-mem fixée VM éteinte, depuis la même entrée Changer la RAM d'une VM allumée (ballon).",
+        "en": "The virtio_mem driver drives a device: the host can also add RAM to this VM while it runs, beyond the balloon's maximum and up to the virtio-mem size set while it is shut off, from the same Change RAM of a running VM (balloon) entry.",
+    },
+    "The virtio_mem driver drives a device, but the host's Change RAM of a running VM (balloon) entry also needs the virtio_balloon driver: its statistics give the memory the guest uses.": {
+        "fr": "Le pilote virtio_mem tient un périphérique, mais l'entrée Changer la RAM d'une VM allumée (ballon) de l'hôte demande aussi le pilote virtio_balloon : ses compteurs donnent la mémoire qu'occupe l'invité.",
+        "en": "The virtio_mem driver drives a device, but the host's Change RAM of a running VM (balloon) entry also needs the virtio_balloon driver: its statistics give the memory the guest uses.",
+    },
+    "Memory added while the VM runs stays offline here (auto_online_blocks = offline): add memhp_default_state=online_movable to the kernel command line.": {
+        "fr": "La mémoire ajoutée pendant que la VM tourne reste hors ligne ici (auto_online_blocks = offline) : ajouter memhp_default_state=online_movable à la ligne de commande du noyau.",
+        "en": "Memory added while the VM runs stays offline here (auto_online_blocks = offline): add memhp_default_state=online_movable to the kernel command line.",
+    },
 }
 
 
