@@ -33,6 +33,11 @@ omit = [
     "**/node_modules/**",
     # L'enveloppe du lanceur, qui exécute les tests sans en faire partie.
     "script/test/unit_file.py",
+    # Ni de l'outillage, ni testables sans le monde qu'ils visent : la
+    # réparation des données d'une base de démonstration MariaDB, et les
+    # épreuves que les scénarios lancent contre un vrai Odoo.
+    "script/database/fix_mariadb_sql_example_1.py",
+    "script/code_generator/test_*.py",
     ".venv*/**",
     ".claude/**",
 ]
@@ -62,6 +67,8 @@ omit = [
     "script/gnome-extension/**",
     "**/node_modules/**",
     "script/test/unit_file.py",
+    "script/database/fix_mariadb_sql_example_1.py",
+    "script/code_generator/test_*.py",
     ".venv*/**",
     ".claude/**",
 ]
