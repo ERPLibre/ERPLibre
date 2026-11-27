@@ -135,7 +135,7 @@ def main():
             _logger.error(f"Missing file {filename_odoo_version}")
             sys.exit(1)
         with open(filename_odoo_version, "r") as f:
-            config.odoo_version = f.readline()
+            config.odoo_version = f.readline().strip()
 
     # Open configuration file
     config_file = os.path.join("conf", f"module_list_image_db_odoo.json")

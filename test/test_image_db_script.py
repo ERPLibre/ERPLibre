@@ -442,14 +442,14 @@ class TestImageSaBase(_DansUnDepot):
 class TestVersionAvecFinDeLigne(_DansUnDepot):
     odoo_version = "18.0\n"
 
-    @unittest.expectedFailure
     def test_la_fin_de_ligne_de_odoo_version_est_ignoree(self):
-        """Défaut : main() lit `.odoo-version` par f.readline() sans strip.
-        Un fichier terminé par une fin de ligne, ce qu'écrit tout éditeur
-        et `echo 18.0 > .odoo-version`, donne la version « 18.0\\n » : le
-        préfixe « odoo18.0\\n » ne correspond à aucune image, les listes
-        sortent vides et l'image par défaut est introuvable. Les scripts
-        shell du dépôt, eux, lisent ce fichier par xargs, qui la retire."""
+        """main() retire la fin de ligne de `.odoo-version`. Un fichier
+        terminé par une fin de ligne, ce qu'écrit tout éditeur et
+        `echo 18.0 > .odoo-version`, donnerait sinon la version « 18.0\\n » :
+        le préfixe « odoo18.0\\n » ne correspondrait à aucune image, les
+        listes sortiraient vides et l'image par défaut serait introuvable.
+        Les scripts shell du dépôt lisent ce fichier par xargs, qui la
+        retire aussi."""
         code, sortie = self.lancer("--show_list_only")
         self.assertEqual(0, code)
         self.assertIn("odoo18.0_base", sortie.splitlines())
