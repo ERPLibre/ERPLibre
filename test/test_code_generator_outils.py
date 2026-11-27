@@ -1152,12 +1152,10 @@ class TestSearchClassModelMain(_AvecDossier):
                 self.assertEqual(code, -1)
         self.systeme.assert_not_called()
 
-    @unittest.expectedFailure
     def test_hooks_sans_cle_preserve(self):
-        """Défaut : quand hooks.py ne porte pas template_model_name,
-        search_and_replace() rend -1, que main() écrit tel quel : le fichier
-        est ouvert en écriture, donc vidé, puis write(-1) lève TypeError. Le
-        hooks.py du gabarit est perdu au lieu d'un retour -1."""
+        """Quand hooks.py ne porte pas template_model_name, main() rend -1
+        sans rouvrir le fichier en écriture : le hooks.py du gabarit reste
+        intact et n'est pas confié au formateur."""
         hooks = self.ecrire("demo_gabarit/hooks.py", 'value["autre"] = ""\n')
         with self.assertLogs(scm._logger, "ERROR"):
             code, _ = self.lancer(
@@ -1165,6 +1163,24 @@ class TestSearchClassModelMain(_AvecDossier):
             )
         self.assertEqual(code, -1)
         self.assertEqual(self.lire(hooks), 'value["autre"] = ""\n')
+        self.systeme.assert_not_called()
+
+    def test_hooks_sans_cle_d_heritage_preserve(self):
+        """Avec --with_inherit, un hooks.py sans template_inherit_model_name
+        reste intact lui aussi, même si template_model_name y est."""
+        contenu = 'value["template_model_name"] = ""\n'
+        hooks = self.ecrire("demo_gabarit/hooks.py", contenu)
+        with self.assertLogs(scm._logger, "ERROR"):
+            code, _ = self.lancer(
+                self.module,
+                "-q",
+                "--with_inherit",
+                "-t",
+                os.path.dirname(hooks),
+            )
+        self.assertEqual(code, -1)
+        self.assertEqual(self.lire(hooks), contenu)
+        self.systeme.assert_not_called()
 
     @unittest.expectedFailure
     def test_appel_de_fonction_dans_la_classe(self):

@@ -425,17 +425,19 @@ def main():
 
         with open(hooks_file_path, "r") as source:
             f_lines = source.read()
-            # Throw exception if not found
             new_file_content = search_and_replace(
                 f_lines, hooks_file_path, models_name
             )
-            if models_inherit_name:
+            if models_inherit_name and new_file_content != -1:
                 new_file_content = search_and_replace(
                     new_file_content,
                     hooks_file_path,
                     models_inherit_name,
                     search_word="template_inherit_model_name",
                 )
+        # -1 means a key is missing, already logged: hooks.py stays intact
+        if new_file_content == -1:
+            return -1
 
         with open(hooks_file_path, "w") as source:
             source.write(new_file_content)
