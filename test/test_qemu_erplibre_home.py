@@ -143,8 +143,9 @@ class LesCases(unittest.TestCase):
                 )
 
     def test_every_imperative_family_gets_them(self):
-        """L'installateur connaît apt, dnf, zypper et pacman ; NixOS n'a pas
-        de chemin de bureau GNOME dans l'installateur QEMU."""
+        """L'installateur connaît apt, dnf, zypper et pacman ; sur NixOS,
+        install_erplibre_home.sh refuse de partir : les paquets s'y déclarent
+        dans la configuration du système, ils ne s'installent pas."""
         for outil in OUTILS:
             self.assertEqual(
                 ("apt", "dnf", "pacman", "zypper"),

@@ -248,8 +248,9 @@ that fix repairs.
 One VM per distribution version, one at a time: Ubuntu 24.04, 25.10 and
 26.04, Debian 13, Fedora 44 and 45, AlmaLinux 10, Rocky Linux 10, openSUSE
 Leap 16.0, and the two rolling ones, Arch Linux and openSUSE Tumbleweed. The
-systems GNOME 45 to 51 does not reach — Debian 12, the EL9 rebuilds — and
-those without a GNOME desktop path — NixOS, Proxmox — are listed
+systems GNOME 45 to 51 does not reach — Debian 12, the EL9 rebuilds —,
+NixOS, whose packages are declared and which `install_erplibre_home.sh`
+therefore refuses, and Proxmox VE, a hypervisor host, are listed
 `UNSUPPORTED` and get no VM.
 
 Each VM gets the GNOME desktop through the menu's own remote command, then
@@ -814,8 +815,9 @@ Une VM par version de distribution, l'une après l'autre : Ubuntu 24.04, 25.10
 et 26.04, Debian 13, Fedora 44 et 45, AlmaLinux 10, Rocky Linux 10, openSUSE
 Leap 16.0, et les deux roulantes, Arch Linux et openSUSE Tumbleweed. Les
 systèmes que GNOME 45 à 51 n'atteint pas — Debian 12, les reconstructions
-EL9 — et ceux sans chemin de bureau GNOME — NixOS, Proxmox — sont listés
-`UNSUPPORTED` et n'ont pas de VM.
+EL9 —, NixOS, dont les paquets se déclarent et que
+`install_erplibre_home.sh` refuse donc, et Proxmox VE, hôte d'hyperviseur,
+sont listés `UNSUPPORTED` et n'ont pas de VM.
 
 Chaque VM reçoit le bureau GNOME par la commande distante du menu, puis le
 code de **ce checkout**, envoyé en `git bundle` de `HEAD` : la VM ne joint

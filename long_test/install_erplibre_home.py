@@ -137,7 +137,7 @@ NON_SUPPORTES = [
     {
         "distro": "nixos",
         "version": "26.05",
-        "raison": "no GNOME desktop path in the QEMU installer",
+        "raison": "install_erplibre_home.sh refuses NixOS (declarative)",
     },
     {
         "distro": "proxmox",
