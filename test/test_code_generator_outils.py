@@ -1236,6 +1236,15 @@ class TestSearchAndReplaceHooks(unittest.TestCase):
             )
         self.assertEqual(resultat, -1)
 
+    def test_egal_en_fin_de_fichier(self):
+        """Un « = » qui termine le fichier, ou que ne suivent que des
+        blancs, n'a pas de valeur : -1 et un message, pas d'IndexError."""
+        for texte in ("template_model_name =", "template_model_name = \n "):
+            with self.subTest(texte=texte):
+                with self.assertLogs(scm._logger, "ERROR"):
+                    resultat = scm.search_and_replace(texte, "hooks.py", "m")
+                self.assertEqual(resultat, -1)
+
 
 class TestFillSearchFieldCas(unittest.TestCase):
     def test_operateur_unaire_non_negatif(self):

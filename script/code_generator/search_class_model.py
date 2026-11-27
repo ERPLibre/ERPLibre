@@ -123,8 +123,14 @@ def search_and_replace(
         return -1
     # find next character
     i = 1
-    while f_lines[t_index_equation + i] in (" ", "\n"):
+    while t_index_equation + i < len(f_lines) and f_lines[
+        t_index_equation + i
+    ] in (" ", "\n"):
         i += 1
+    if t_index_equation + i >= len(f_lines):
+        # « = » ends the file: no value follows it.
+        _logger.error(f"Cannot find {search_word} value in {hooks_file_path}")
+        return -1
     first_char = f_lines[t_index_equation + i]
     if first_char == "(":
         second_char = ")"
