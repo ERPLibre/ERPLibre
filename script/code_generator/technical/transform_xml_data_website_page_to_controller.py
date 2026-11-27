@@ -69,7 +69,7 @@ def get_value_from_field(lst_field, by_attr, name, record_id, get_attr):
     field_info = [a for a in lst_field if a.get(by_attr) == name]
     if not field_info:
         raise ValueError(
-            f"Missing <field {by_attr[1:]}={name}'/> from record {record_id}"
+            f"Missing <field {by_attr[1:]}='{name}'/> from record {record_id}"
         )
     field_info = field_info[0]
     return field_info.get(get_attr)

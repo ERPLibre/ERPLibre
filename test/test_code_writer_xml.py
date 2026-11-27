@@ -609,6 +609,18 @@ class TestGetValueFromField(unittest.TestCase):
         self.assertIn("groups_id", message)
         self.assertIn("demo_page", message)
 
+    def test_message_du_champ_absent(self):
+        """Le message cite la balise manquante en XML bien formé, la valeur
+        entre deux apostrophes."""
+        with self.assertRaises(ValueError) as erreur:
+            page.get_value_from_field(
+                self.CHAMPS, "@name", "groups_id", "demo_page", "@eval"
+            )
+        self.assertEqual(
+            str(erreur.exception),
+            "Missing <field name='groups_id'/> from record demo_page",
+        )
+
 
 class TestGetConfigPage(_AvecDossier):
     def test_source_existante(self):
