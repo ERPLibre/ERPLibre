@@ -407,12 +407,12 @@ class TestDefautsConnus(CasTransformation):
     """Bords du transformateur. Chaque test dit le comportement attendu ;
     ceux marqués expectedFailure échouent tant que le défaut reste."""
 
-    @unittest.expectedFailure
     def test_sub_indentation_on_the_same_level_is_kept(self):
-        """Défaut : au niveau ≥ 1, les espaces en surplus d'un multiple de 4
-        ne sont rendus que lorsque le niveau change. Une ligne qui reste au
-        même niveau que la précédente (texte décalé dans une docstring) ou
-        qui y revient par une désindentation perd ses espaces en trop."""
+        """Au niveau ≥ 1, une ligne garde ses espaces en surplus d'un
+        multiple de 4, qu'elle reste au niveau de la précédente (texte
+        décalé dans une docstring) ou qu'elle y revienne par une
+        désindentation ; la ligne suivante sans surplus revient au
+        multiple de 4."""
         source = (
             "def f():\n"
             '    """Résumé.\n'
@@ -420,6 +420,17 @@ class TestDefautsConnus(CasTransformation):
             "    Exemple :\n"
             "      valeur_decalee\n"
             '    """\n'
+        )
+        self.assertEqual(self.aller_retour(source), source)
+        source = (
+            "def f():\n"
+            "    x = g(\n"
+            "          1,\n"
+            "          2,\n"
+            "        h(\n"
+            "            3),\n"
+            "      4)\n"
+            "    return x\n"
         )
         self.assertEqual(self.aller_retour(source), source)
 
