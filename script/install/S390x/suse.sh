@@ -57,9 +57,14 @@ el_rust_ensure
 #               executable not found. Please set the PROJ_DIR variable ».
 #               proj-devel ne le tire pas : la dépendance manque en silence
 #               jusqu'au build, et aucune roue s390x ne vient l'éviter.
+#   gcc-fortran, libopenblas_pthreads-devel
+#               scipy, qui n'a pas de roue s390x : meson s'arrête sur
+#               « Unknown compiler(s) » sans Fortran, puis sur le BLAS/LAPACK
+#               absent ; scikit-learn tombe avec lui. La variante pthreads
+#               tire openblas-common-devel, qui pose openblas.pc.
 zyp_soft qpdf-devel libjpeg8-devel cmake pkgconf-pkg-config \
   tbb-devel geos-devel proj proj-devel krb5-devel ninja clang-devel \
-  llvm-devel
+  llvm-devel gcc-fortran libopenblas_pthreads-devel
 # Le qpdf de Tumbleweed suffit ou non selon le seuil de S390x/lib_qpdf.sh :
 # l'appel le constate, ou compile. Les trois familles suivent la même règle.
 el_qpdf_ensure
