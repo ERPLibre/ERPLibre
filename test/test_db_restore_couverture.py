@@ -729,15 +729,13 @@ class TestMain(_Dossier):
         self.assertEqual(config.database, "demo_cible")
         self.assertEqual(arg_base, ARG_BASE)
 
-    @unittest.expectedFailure
     def test_une_version_terminee_par_un_saut_de_ligne_donne_la_meme_image(
         self,
     ):
-        """DÉFAUT : « main » lit « .odoo-version » par « readline » sans
-        retirer le saut de ligne. Un fichier qui se termine par « \\n » —
-        ce qu'écrit un éditeur — donne l'image « odoo18.0\\n_base », qu'aucune
-        archive ne porte. « lire_version » d'odoo_db_legacy, lui, fait
-        « strip »."""
+        """« main » retire le saut de ligne de « .odoo-version ». Un fichier
+        qui se termine par « \\n » — ce qu'écrit un éditeur — donnerait sinon
+        l'image « odoo18.0\\n_base », qu'aucune archive ne porte.
+        « lire_version » d'odoo_db_legacy fait le même « strip »."""
         self.ecrire(".odoo-version", "18.0\n")
         self.lancer("-d", "demo_cible")
         self.assertEqual(self.config_passee().image, "odoo18.0_base")

@@ -1332,7 +1332,7 @@ def main():
 
     if not config.image:
         with open(".odoo-version", "r") as f:
-            odoo_version = f.readline()
+            odoo_version = f.readline().strip()
             config.image = f"odoo{odoo_version}_base"
 
     # Sans cache, ou pour un chemin, l'archive servira forcément : la
