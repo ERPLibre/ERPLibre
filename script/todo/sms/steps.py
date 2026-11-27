@@ -12,6 +12,7 @@ divergeront.
 Aucune dépendance à Textual, à QEMU ni à `todo.py` : ce fichier se teste en
 une milliseconde.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -110,8 +111,13 @@ STEPS = (
     # L'identifiant reste « mobile » alors que l'etape vaut pour les deux
     # materiels : il sert de CLE dans l'etat garde sur disque, et le
     # renommer effacerait la progression de toute demonstration en cours.
-    Step("mobile", "sms_step_mobile", manual=True, requires=("gateway",),
-         par_materiel={"modem": Variante("sms_step_agent", manual=False)}),
+    Step(
+        "mobile",
+        "sms_step_mobile",
+        manual=True,
+        requires=("gateway",),
+        par_materiel={"modem": Variante("sms_step_agent", manual=False)},
+    ),
     Step("verify", "sms_step_verify", requires=("gateway",)),
     Step("confirm", "sms_step_confirm", requires=("verify",)),
 )

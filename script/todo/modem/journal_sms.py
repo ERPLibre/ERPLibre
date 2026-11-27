@@ -15,6 +15,7 @@ Une ligne par message, ajoutee et jamais reecrite : un fichier tenu en un seul
 bloc se perd en entier quand l'ecriture est interrompue, la ou une ligne
 tronquee ne coute que le dernier message.
 """
+
 from __future__ import annotations
 
 import json
@@ -26,7 +27,9 @@ FICHIER_RELATIF = "private/sms/historique.jsonl"
 
 
 def racine() -> str:
-    return os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+    return os.path.normpath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "..")
+    )
 
 
 def chemin(fichier: str = "") -> str:
@@ -49,8 +52,11 @@ def cle_numero(numero: str) -> str:
 def _signature(entree: dict) -> tuple:
     """Ce qui distingue deux messages. L'horodatage en est ecarte : le meme
     message relu depuis le modem n'en porte pas toujours un."""
-    return (entree.get("sens"), cle_numero(entree.get("numero")),
-            (entree.get("texte") or "").strip())
+    return (
+        entree.get("sens"),
+        cle_numero(entree.get("numero")),
+        (entree.get("texte") or "").strip(),
+    )
 
 
 def lister(fichier: str = "") -> list:
@@ -76,14 +82,16 @@ def lister(fichier: str = "") -> list:
     return entrees
 
 
-def ajouter(sens: str, numero: str, texte: str, horodatage: str = "",
-            fichier: str = "") -> dict:
+def ajouter(
+    sens: str, numero: str, texte: str, horodatage: str = "", fichier: str = ""
+) -> dict:
     """Ajoute un message et le rend. Un doublon exact n'est pas reecrit."""
     entree = {
         "sens": sens,
         "numero": numero,
         "texte": texte,
-        "horodatage": horodatage or datetime.now().isoformat(timespec="seconds"),
+        "horodatage": horodatage
+        or datetime.now().isoformat(timespec="seconds"),
     }
     connues = {_signature(e) for e in lister(fichier)}
     if _signature(entree) in connues:
@@ -105,15 +113,26 @@ def fusionner_du_modem(messages, fichier: str = "") -> int:
     """
     retenus = 0
     for message in messages:
-        sens = "out" if (message.get("etat") or "") in ("sent", "sending") else "in"
-        entree = {"sens": sens, "numero": message.get("numero") or "",
-                  "texte": message.get("texte") or ""}
+        sens = (
+            "out"
+            if (message.get("etat") or "") in ("sent", "sending")
+            else "in"
+        )
+        entree = {
+            "sens": sens,
+            "numero": message.get("numero") or "",
+            "texte": message.get("texte") or "",
+        }
         if not entree["numero"]:
             continue
         avant = len(lister(fichier))
-        ajouter(sens, entree["numero"], entree["texte"],
-                message.get("horodatage") or message.get("remis_le") or "",
-                fichier)
+        ajouter(
+            sens,
+            entree["numero"],
+            entree["texte"],
+            message.get("horodatage") or message.get("remis_le") or "",
+            fichier,
+        )
         retenus += len(lister(fichier)) - avant
     return retenus
 
@@ -130,5 +149,7 @@ def par_correspondant(fichier: str = "") -> list:
     for _cle, messages in fils.items():
         messages.sort(key=lambda m: m.get("horodatage") or "")
         conversations.append((messages[-1].get("numero") or "?", messages))
-    conversations.sort(key=lambda c: c[1][-1].get("horodatage") or "", reverse=True)
+    conversations.sort(
+        key=lambda c: c[1][-1].get("horodatage") or "", reverse=True
+    )
     return conversations

@@ -11,6 +11,7 @@ Ce que ces tests couvrent d'abord, c'est la portée : le dossier nommé se
 vide en entier, et RIEN d'autre ne bouge. Un vidage qui déborderait sur un
 autre dossier détruirait des messages que personne n'a désignés.
 """
+
 import unittest
 
 try:

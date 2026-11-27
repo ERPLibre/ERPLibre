@@ -289,12 +289,10 @@ class TestStatsReadAnEncryptedCache(unittest.TestCase):
         import script.todo.mail.menu as menu
 
         buf = io.StringIO()
-        with patch.object(
-            menu, "_load_accounts", return_value=[self.account]
-        ), patch.object(
-            menu, "secret_store_for", return_value=self.coffre
-        ), redirect_stdout(
-            buf
+        with (
+            patch.object(menu, "_load_accounts", return_value=[self.account]),
+            patch.object(menu, "secret_store_for", return_value=self.coffre),
+            redirect_stdout(buf),
         ):
             menu._show_stats(MagicMock(), base=self.base)
         return buf.getvalue()
@@ -313,9 +311,10 @@ class TestStatsReadAnEncryptedCache(unittest.TestCase):
         import script.todo.mail.menu as menu
 
         self.account.cache_mode = "clear"
-        with patch.object(
-            menu, "_load_accounts", return_value=[self.account]
-        ), patch.object(menu, "secret_store_for") as coffre:
+        with (
+            patch.object(menu, "_load_accounts", return_value=[self.account]),
+            patch.object(menu, "secret_store_for") as coffre,
+        ):
             menu._show_stats(MagicMock(), base=self.base)
         coffre.assert_not_called()
 
@@ -351,15 +350,14 @@ class TestSyncNowEmptiesTheOutbox(unittest.TestCase):
                 pass
 
         buf = io.StringIO()
-        with patch.object(
-            menu, "_load_accounts", return_value=[account]
-        ), patch(
-            "script.todo.mail.tui.open_sessions",
-            return_value=[FakeSession()],
-        ), patch(
-            "script.todo.mail.tui.flush_outbox", side_effect=flush
-        ), redirect_stdout(
-            buf
+        with (
+            patch.object(menu, "_load_accounts", return_value=[account]),
+            patch(
+                "script.todo.mail.tui.open_sessions",
+                return_value=[FakeSession()],
+            ),
+            patch("script.todo.mail.tui.flush_outbox", side_effect=flush),
+            redirect_stdout(buf),
         ):
             menu._sync_now(MagicMock())
         return buf.getvalue()
@@ -835,20 +833,18 @@ class TestAddingAnOAuthAccount(unittest.TestCase):
         todo = MagicMock()
         todo.config_file.get_config_value.return_value = None
         sauvegardes = []
-        with patch.object(
-            menu, "secret_store_for", return_value=coffre
-        ), patch.object(menu, "_ensure_kdbx", return_value=True), patch.object(
-            menu, "_load_accounts", return_value=[]
-        ), patch.object(
-            menu.mail_accounts,
-            "save",
-            side_effect=lambda comptes: sauvegardes.append(comptes),
-        ), patch(
-            "builtins.input", side_effect=saisies
-        ), patch(
-            "getpass.getpass", return_value=secret
-        ), patch(
-            "builtins.print"
+        with (
+            patch.object(menu, "secret_store_for", return_value=coffre),
+            patch.object(menu, "_ensure_kdbx", return_value=True),
+            patch.object(menu, "_load_accounts", return_value=[]),
+            patch.object(
+                menu.mail_accounts,
+                "save",
+                side_effect=lambda comptes: sauvegardes.append(comptes),
+            ),
+            patch("builtins.input", side_effect=saisies),
+            patch("getpass.getpass", return_value=secret),
+            patch("builtins.print"),
         ):
             menu._add_account(todo)
         return coffre, (sauvegardes[0][0] if sauvegardes else None)
@@ -923,14 +919,12 @@ class TestReplacingAToken(unittest.TestCase):
         todo = MagicMock()
         todo.config_file.get_config_value.return_value = None
         buf = io.StringIO()
-        with patch.object(
-            menu, "secret_store_for", return_value=coffre
-        ), patch.object(menu, "_load_accounts", return_value=[compte]), patch(
-            "builtins.input", side_effect=["1"]
-        ), patch(
-            "getpass.getpass", return_value=secret
-        ), redirect_stdout(
-            buf
+        with (
+            patch.object(menu, "secret_store_for", return_value=coffre),
+            patch.object(menu, "_load_accounts", return_value=[compte]),
+            patch("builtins.input", side_effect=["1"]),
+            patch("getpass.getpass", return_value=secret),
+            redirect_stdout(buf),
         ):
             menu._set_oauth_token(todo)
         return compte, coffre, buf.getvalue()
@@ -978,17 +972,16 @@ class TestAuthorisingInTheBrowser(unittest.TestCase):
             refresh_token="r-du-navigateur", access_token="a", expires_at=9e9
         )
         buf = io.StringIO()
-        with patch.object(
-            menu, "secret_store_for", return_value=coffre
-        ), patch.object(menu, "_load_accounts", return_value=[compte]), patch(
-            "script.todo.mail.oauth.authorize",
-            side_effect=autoriser or defaut,
-        ) as mock_auth, patch(
-            "builtins.input", side_effect=saisies
-        ), patch(
-            "getpass.getpass", return_value="jeton-collé"
-        ), redirect_stdout(
-            buf
+        with (
+            patch.object(menu, "secret_store_for", return_value=coffre),
+            patch.object(menu, "_load_accounts", return_value=[compte]),
+            patch(
+                "script.todo.mail.oauth.authorize",
+                side_effect=autoriser or defaut,
+            ) as mock_auth,
+            patch("builtins.input", side_effect=saisies),
+            patch("getpass.getpass", return_value="jeton-collé"),
+            redirect_stdout(buf),
         ):
             menu._set_oauth_token(todo)
         return compte, coffre, mock_auth, buf.getvalue()

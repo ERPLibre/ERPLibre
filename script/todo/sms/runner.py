@@ -11,6 +11,7 @@ Chaque fonction d'étape renvoie `(ok: bool, message: str)` et n'écrit jamais
 dans l'état : c'est l'appelant qui décide de marquer l'étape, pour que le
 menu et le tableau de bord aient la même politique.
 """
+
 from __future__ import annotations
 
 import shlex

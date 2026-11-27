@@ -10,6 +10,7 @@ L'état est relu à chaque tour de boucle plutôt que mis en cache : une SIM
 retirée, un modem débranché ou un service arrêté ailleurs apparaissent sans
 qu'on ait à quitter le menu.
 """
+
 from __future__ import annotations
 
 import json
@@ -91,10 +92,15 @@ def _etat_messagerie() -> str:
         texte = t("modem_voicemail_empty")
     else:
         return t("modem_voicemail_unknown") + (
-            " — " + lecture["detail"] if lecture["detail"] else "")
+            " — " + lecture["detail"] if lecture["detail"] else ""
+        )
     if lecture["source"] == "service":
-        texte += " (" + t("modem_voicemail_from_service") % mv_mod.age_lisible(
-            lecture["age"]) + ")"
+        texte += (
+            " ("
+            + t("modem_voicemail_from_service")
+            % mv_mod.age_lisible(lecture["age"])
+            + ")"
+        )
         if lecture["perime"]:
             texte += " — " + t("modem_voicemail_stale")
     return texte
@@ -126,7 +132,7 @@ def _bandeau_voip():
     else:
         sip = t("voip_not_installed")
 
-    return f"  Asterisk         : {ast}\n" f"  erplibre_sip_go  : {sip}"
+    return f"  Asterisk         : {ast}\n  erplibre_sip_go  : {sip}"
 
 
 def prompt_execute_modem(todo) -> None:
@@ -150,7 +156,7 @@ def prompt_execute_modem(todo) -> None:
 [7] {t("modem_menu_voip")}
 [8] {t("modem_menu_service")}
 [9] {t("modem_gateway_agent")}
-{retour(t('Back'))}"""
+{retour(t("Back"))}"""
         status = click.prompt(help_info)
         print()
         if status == "0":
@@ -201,26 +207,35 @@ def _sous_menu(titre, entrees):
 
 
 def _sous_menu_etat():
-    _sous_menu(t("modem_menu_state"), (
-        (t("modem_status"), _etat_detaille),
-        (t("modem_diag"), _diagnostic),
-    ))
+    _sous_menu(
+        t("modem_menu_state"),
+        (
+            (t("modem_status"), _etat_detaille),
+            (t("modem_diag"), _diagnostic),
+        ),
+    )
 
 
 def _sous_menu_appels(todo):
-    _sous_menu(t("modem_menu_calls"), (
-        (t("modem_call"), _appeler),
-        (t("modem_hangup"), _raccrocher),
-        (t("modem_calls_list"), _lister_appels),
-        (t("voip_call"), lambda: _appel_voip(todo)),
-    ))
+    _sous_menu(
+        t("modem_menu_calls"),
+        (
+            (t("modem_call"), _appeler),
+            (t("modem_hangup"), _raccrocher),
+            (t("modem_calls_list"), _lister_appels),
+            (t("voip_call"), lambda: _appel_voip(todo)),
+        ),
+    )
 
 
 def _sous_menu_sms(todo):
-    _sous_menu(t("modem_menu_sms"), (
-        (t("modem_sms_send"), _envoyer_sms),
-        (t("modem_sms_list"), _lister_sms),
-    ))
+    _sous_menu(
+        t("modem_menu_sms"),
+        (
+            (t("modem_sms_send"), _envoyer_sms),
+            (t("modem_sms_list"), _lister_sms),
+        ),
+    )
 
 
 def _sous_menu_audio():
@@ -229,27 +244,39 @@ def _sous_menu_audio():
     Sonder le chemin audio et essayer le combine servent a regler le son :
     ils sont plus utiles ici qu'entre une regle udev et une passerelle SMS.
     """
-    _sous_menu(t("modem_menu_audio"), (
-        (t("modem_probe_audio"), _sonder_audio),
-        (t("modem_audio_try"), _essai_combine),
-        (t("modem_uac_toggle"), _basculer_uac),
-        (t("modem_audio_rule") + " — " + _etat_regle_audio(), _regle_audio),
-        (t("modem_udev"), _regle_udev),
-    ))
+    _sous_menu(
+        t("modem_menu_audio"),
+        (
+            (t("modem_probe_audio"), _sonder_audio),
+            (t("modem_audio_try"), _essai_combine),
+            (t("modem_uac_toggle"), _basculer_uac),
+            (
+                t("modem_audio_rule") + " — " + _etat_regle_audio(),
+                _regle_audio,
+            ),
+            (t("modem_udev"), _regle_udev),
+        ),
+    )
 
 
 def _sous_menu_service():
-    _sous_menu(t("modem_menu_service"), (
-        (t("modem_service_state"), _service_etat),
-        (t("modem_service_env"), _service_environnement),
-        (t("modem_service_install"), _service_poser),
-        (t("modem_service_start"), lambda: _service_commander("start")),
-        (t("modem_service_stop"), lambda: _service_commander("stop")),
-        (t("modem_service_enable"), lambda: _service_commander("enable")),
-        (t("modem_service_disable"), lambda: _service_commander("disable")),
-        (t("modem_service_log"), _service_journal),
-        (t("modem_service_remove"), _service_retirer),
-    ))
+    _sous_menu(
+        t("modem_menu_service"),
+        (
+            (t("modem_service_state"), _service_etat),
+            (t("modem_service_env"), _service_environnement),
+            (t("modem_service_install"), _service_poser),
+            (t("modem_service_start"), lambda: _service_commander("start")),
+            (t("modem_service_stop"), lambda: _service_commander("stop")),
+            (t("modem_service_enable"), lambda: _service_commander("enable")),
+            (
+                t("modem_service_disable"),
+                lambda: _service_commander("disable"),
+            ),
+            (t("modem_service_log"), _service_journal),
+            (t("modem_service_remove"), _service_retirer),
+        ),
+    )
 
 
 def _service_etat():
@@ -261,21 +288,43 @@ def _service_etat():
     """
     from script.todo.modem import service as svc_mod
 
-    print("  " + t("modem_service_env_label") + " : "
-          + (t("modem_service_present") if svc_mod.environnement_pose()
-             else t("modem_service_absent")))
+    print(
+        "  "
+        + t("modem_service_env_label")
+        + " : "
+        + (
+            t("modem_service_present")
+            if svc_mod.environnement_pose()
+            else t("modem_service_absent")
+        )
+    )
     for unite, pose, actif, demarrage, manquantes in svc_mod.etat():
         print()
         print("  " + unite)
         if pose != "posee":
             print("    " + t("modem_service_absent"))
         else:
-            print("    " + (t("modem_service_running") if actif
-                            else t("modem_service_stopped")))
-            print("    " + (t("modem_service_enabled") if demarrage
-                            else t("modem_service_not_enabled")))
+            print(
+                "    "
+                + (
+                    t("modem_service_running")
+                    if actif
+                    else t("modem_service_stopped")
+                )
+            )
+            print(
+                "    "
+                + (
+                    t("modem_service_enabled")
+                    if demarrage
+                    else t("modem_service_not_enabled")
+                )
+            )
         if manquantes:
-            print("    " + t("modem_service_missing_vars") % ", ".join(manquantes))
+            print(
+                "    "
+                + t("modem_service_missing_vars") % ", ".join(manquantes)
+            )
 
 
 def _service_environnement():
@@ -295,8 +344,12 @@ def _service_poser():
         return
     for unite in svc_mod.UNITES:
         ok, detail = svc_mod.poser(unite)
-        print("  " + ("✅ " if ok else "❌ ") + unite
-              + ("" if ok else " — " + detail.strip()[:300]))
+        print(
+            "  "
+            + ("✅ " if ok else "❌ ")
+            + unite
+            + ("" if ok else " — " + detail.strip()[:300])
+        )
 
 
 def _service_commander(action):
@@ -304,8 +357,12 @@ def _service_commander(action):
 
     for unite in svc_mod.UNITES:
         ok, detail = svc_mod.commander(unite, action)
-        print("  " + ("✅ " if ok else "❌ ") + unite
-              + ("" if ok else " — " + (detail or "")[:200]))
+        print(
+            "  "
+            + ("✅ " if ok else "❌ ")
+            + unite
+            + ("" if ok else " — " + (detail or "")[:200])
+        )
 
 
 def _service_journal():
@@ -323,16 +380,23 @@ def _service_retirer():
 
     for unite in svc_mod.UNITES:
         ok, detail = svc_mod.retirer(unite)
-        print("  " + ("✅ " if ok else "❌ ") + unite
-              + ("" if ok else " — " + detail.strip()[:200]))
+        print(
+            "  "
+            + ("✅ " if ok else "❌ ")
+            + unite
+            + ("" if ok else " — " + detail.strip()[:200])
+        )
 
 
 def _sous_menu_voip(todo):
-    _sous_menu(t("modem_menu_voip"), (
-        (t("voip_install"), lambda: _installer_voip(todo)),
-        (t("voip_status"), _etat_voip),
-        (t("voip_softphone_odoo"), _declarer_softphone),
-    ))
+    _sous_menu(
+        t("modem_menu_voip"),
+        (
+            (t("voip_install"), lambda: _installer_voip(todo)),
+            (t("voip_status"), _etat_voip),
+            (t("voip_softphone_odoo"), _declarer_softphone),
+        ),
+    )
 
 
 def _declarer_softphone():
@@ -398,7 +462,9 @@ def _clavier(todo=None):
 
     code = ""
     manager = getattr(todo, "kdbx_manager", None)
-    if todo is not None and (manager is None or getattr(manager, "_kdbx", None)):
+    if todo is not None and (
+        manager is None or getattr(manager, "_kdbx", None)
+    ):
         from script.todo.modem import code_messagerie as code_mod
 
         try:
@@ -518,7 +584,7 @@ def _repondeur(todo=None):
 [6] {t("modem_ans_pin")} — {_etat_code_messagerie(todo)}
 [7] {t("modem_ans_pin_hand")} — {_etat_nip_du_service()}
 [8] {t("modem_ans_fetch")}
-{retour(t('Back'))}"""
+{retour(t("Back"))}"""
         choix = click.prompt(help_info)
         print()
         if choix == "0":
@@ -555,7 +621,11 @@ def _etat_nip_du_service() -> str:
     detient = code_mod.service_a_le_code()
     if detient is None:
         return t("modem_ans_pin_service_down")
-    return t("modem_ans_pin_in_memory") if detient else t("modem_ans_pin_not_in_memory")
+    return (
+        t("modem_ans_pin_in_memory")
+        if detient
+        else t("modem_ans_pin_not_in_memory")
+    )
 
 
 def _repondeur_remettre_code(todo) -> None:
@@ -599,8 +669,11 @@ def _etat_code_messagerie(todo) -> str:
         store = code_mod.coffre(todo)
     except Exception:
         return t("modem_ans_pin_unset")
-    return t("modem_ans_pin_set") if code_mod.est_defini(store) else t(
-        "modem_ans_pin_unset")
+    return (
+        t("modem_ans_pin_set")
+        if code_mod.est_defini(store)
+        else t("modem_ans_pin_unset")
+    )
 
 
 def _repondeur_code(todo):
@@ -620,7 +693,11 @@ def _repondeur_code(todo):
     print(f"  {retour(t('Back'))}")
     choix = input("  > ").strip()
     try:
-        if choix == "1" and todo is not None and not code_mod.kdbx_configure(todo):
+        if (
+            choix == "1"
+            and todo is not None
+            and not code_mod.kdbx_configure(todo)
+        ):
             # Meme parcours que le courriel : proposer de creer ou de choisir
             # un fichier KeePass. Refuse, le trousseau systeme prend le relais
             # s'il chiffre — sinon rien n'est enregistre.
@@ -636,8 +713,15 @@ def _repondeur_code(todo):
                 print("  " + t("modem_ans_pin_mismatch"))
                 return
             ref = code_mod.enregistrer(store, code)
-            print("  " + t("modem_ans_pin_saved") % (
-                "KeePass" if ref.startswith("kdbx:") else t("modem_ans_pin_keyring")))
+            print(
+                "  "
+                + t("modem_ans_pin_saved")
+                % (
+                    "KeePass"
+                    if ref.startswith("kdbx:")
+                    else t("modem_ans_pin_keyring")
+                )
+            )
         elif choix == "2":
             code_mod.effacer(store)
             print("  " + t("modem_ans_pin_deleted"))
@@ -685,10 +769,14 @@ def _repondeur_recuperer(todo):
     # corbeille — et c'est ce qui separe les deux options.
     print("  ⚠ " + t("modem_ans_fetch_delete_warn"))
     silence = rec_mod.silence_avant_effacement_s(
-        rec_mod.charger_recette("recuperer_un_message"))
+        rec_mod.charger_recette("recuperer_un_message")
+    )
     if silence is not None:
-        print("  ⚠ " + t("modem_ans_fetch_silence_risk") % (
-            str(silence).replace(".", ","), str(silence).replace(".", ",")))
+        print(
+            "  ⚠ "
+            + t("modem_ans_fetch_silence_risk")
+            % (str(silence).replace(".", ","), str(silence).replace(".", ","))
+        )
     print()
     print(f"  [1] {t('modem_ans_fetch_one')}")
     print(f"  [2] {t('modem_ans_fetch_survey')}")
@@ -696,7 +784,9 @@ def _repondeur_recuperer(todo):
     choix = input("  > ").strip()
     if choix not in ("1", "2"):
         return
-    recette = "recuperer_un_message" if choix == "1" else "reperage_code_ecoute"
+    recette = (
+        "recuperer_un_message" if choix == "1" else "reperage_code_ecoute"
+    )
     if choix == "1":
         if mv_mod.lire()["etat"] != mv_mod.ATTENTE:
             print("  " + t("modem_ans_fetch_no_flag"))
@@ -722,7 +812,9 @@ def _repondeur_recuperer(todo):
         return
 
     print("  " + t("modem_ans_fetch_running"))
-    bilan, wav = rec_mod.jouer(recette, numero, code, binaire, device_mod.PORT_RESERVE)
+    bilan, wav = rec_mod.jouer(
+        recette, numero, code, binaire, device_mod.PORT_RESERVE
+    )
     del code
     for ligne in rec_mod.resume(bilan):
         print("  " + ligne)
@@ -730,7 +822,12 @@ def _repondeur_recuperer(todo):
         print("  " + t("modem_ans_fetch_file") % wav)
     if choix == "1" and wav:
         message = rec_mod.extraire_message(
-            wav, bilan, os.path.join(rec_mod.racine(), rec_mod.DOSSIER_RELATIF, "messages"))
+            wav,
+            bilan,
+            os.path.join(
+                rec_mod.racine(), rec_mod.DOSSIER_RELATIF, "messages"
+            ),
+        )
         if message:
             print("  " + t("modem_ans_fetch_message") % message)
             for recupere in rec_mod.lister_messages():
@@ -757,15 +854,22 @@ def _repondeur_messages():
     montrer cote a cote, chacun avec son etat, dit ou regarder avant d'ouvrir.
     """
     nombre = len(rep_mod.lister())
-    print(f"  [1] {t('modem_ans_erplibre')} — "
-          + (t("modem_ans_count") % nombre if nombre else t("modem_ans_none")))
+    print(
+        f"  [1] {t('modem_ans_erplibre')} — "
+        + (t("modem_ans_count") % nombre if nombre else t("modem_ans_none"))
+    )
     print(f"  [2] {t('modem_ans_operator')} — {_etat_messagerie()}")
     from script.todo.modem import recuperation as rec_mod
 
     recuperes = rec_mod.lister_messages()
-    print(f"  [3] {t('modem_ans_fetched')} — "
-          + (t("modem_ans_count") % len(recuperes) if recuperes
-             else t("modem_ans_none")))
+    print(
+        f"  [3] {t('modem_ans_fetched')} — "
+        + (
+            t("modem_ans_count") % len(recuperes)
+            if recuperes
+            else t("modem_ans_none")
+        )
+    )
     print(f"  {retour(t('Back'))}")
     choix = input("  > ").strip()
     if choix == "1":
@@ -790,10 +894,14 @@ def _repondeur_messages_recuperes(messages):
         print("  " + t("modem_ans_none"))
         return
     for index, message in enumerate(messages, start=1):
-        print("  [%d] %s  %s s" % (
-            index,
-            (message.get("recupere_le") or "")[:19].replace("T", " "),
-            message.get("duree_secondes") or "?"))
+        print(
+            "  [%d] %s  %s s"
+            % (
+                index,
+                (message.get("recupere_le") or "")[:19].replace("T", " "),
+                message.get("duree_secondes") or "?",
+            )
+        )
     print()
     choix = input("  " + t("modem_ans_play") + " > ").strip()
     if not choix.isdigit() or not 1 <= int(choix) <= len(messages):
@@ -803,10 +911,17 @@ def _repondeur_messages_recuperes(messages):
     if not succes:
         print("  " + plainte)
         return
-    if input("  " + t("modem_ans_delete") + " > ").strip().lower() in ("o", "y"):
+    if input("  " + t("modem_ans_delete") + " > ").strip().lower() in (
+        "o",
+        "y",
+    ):
         rec_mod.effacer_message(message)
         print("  " + t("modem_ans_deleted"))
-        print("  " + t("modem_ans_full_kept") % (message.get("enregistrement_complet") or "?"))
+        print(
+            "  "
+            + t("modem_ans_full_kept")
+            % (message.get("enregistrement_complet") or "?")
+        )
 
 
 def _repondeur_messagerie_operateur():

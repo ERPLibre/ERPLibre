@@ -13,6 +13,7 @@ ligne, serveur qui n'a pas pu vider la source. Un message qui disparaît de
 l'écran sans avoir bougé sur le serveur serait pire que pas de touche du
 tout.
 """
+
 import os
 import tempfile
 import unittest

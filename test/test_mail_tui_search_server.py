@@ -14,6 +14,7 @@ Ce que ces tests couvrent surtout, ce sont les refus — pas de terme, compte
 hors ligne, serveur qui ne trouve rien. Chacun doit se DIRE : une touche
 qui ne fait rien en silence se lit comme une touche cassée.
 """
+
 import os
 import tempfile
 import unittest

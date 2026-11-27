@@ -1786,8 +1786,7 @@ def get_config(argv=None):
         default=CLONES,
         metavar="SIDE",
         help=(
-            f"An ERPLibre revision, {WORKTREE} or {CLONES}."
-            f" Default: {CLONES}."
+            f"An ERPLibre revision, {WORKTREE} or {CLONES}. Default: {CLONES}."
         ),
     )
     parser.add_argument(

@@ -249,9 +249,7 @@ class LaPeriodeDeRafraichissement(unittest.TestCase):
             with self.subTest(contenu=contenu):
                 sortie, lu = self.shell(contenu)
                 self.assertEqual(attendu, float(sortie))
-                self.assertEqual(
-                    attendu, service.session_refresh_sec(lu)
-                )
+                self.assertEqual(attendu, service.session_refresh_sec(lu))
 
     def test_a_decimal_comma_gives_one_in_shell_and_python(self):
         """Seul le point se lit : la virgule, que le menu TODO accepte

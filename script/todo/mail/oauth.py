@@ -22,6 +22,7 @@ configuration de celui qui déploie. Un champ vide est donc l'état NORMAL
 d'une installation neuve, et le message le dit plutôt que de laisser le
 fournisseur répondre « invalid_client ».
 """
+
 from __future__ import annotations
 
 import base64

@@ -17,6 +17,7 @@ protège : l'état qui interdit qu'une autre page injecte son code, le
 vérificateur PKCE qui lie l'échange à la demande, le délai qui empêche
 d'attendre pour toujours, et la socket qui se referme quoi qu'il arrive.
 """
+
 import threading
 import unittest
 import urllib.parse

@@ -34,12 +34,15 @@ class TestPreseedCache(unittest.TestCase):
 
     def _args(self, *extra):
         return DQ.build_parser().parse_args(
-            ["--distro", "debian", "--arch", "s390x", "--hostname", "x"] + list(extra)
+            ["--distro", "debian", "--arch", "s390x", "--hostname", "x"]
+            + list(extra)
         )
 
     def _late(self, args):
         pre = DQ.build_preseed(args, "$6$x$y", [])
-        ligne = [l for l in pre.splitlines() if l.startswith("d-i preseed/late_")]
+        ligne = [
+            l for l in pre.splitlines() if l.startswith("d-i preseed/late_")
+        ]
         self.assertEqual(1, len(ligne))
         return ligne[0]
 
@@ -57,7 +60,9 @@ class TestPreseedCache(unittest.TestCase):
 
     def test_the_script_runs_the_cache_commands(self):
         args = self._args("--cache-ca", self.ca)
-        fichiers = dict((p, c) for p, _m, c, _o in DQ.installer_cache_files(args))
+        fichiers = dict(
+            (p, c) for p, _m, c, _o in DQ.installer_cache_files(args)
+        )
         script = fichiers[DQ.CACHE_INSTALLER_SCRIPT]
         for commande in DQ.cache_commands(args):
             self.assertIn(commande, script)
@@ -96,7 +101,8 @@ class TestInitrdShipsWhatLateCommandCopies(unittest.TestCase):
         pre = DQ.build_preseed(args, "$6$x$y", [])
         livres = {
             DQ.installer_guide_name(p)
-            for p, _m, _c, _o in DQ.guide_files(args) + DQ.installer_cache_files(args)
+            for p, _m, _c, _o in DQ.guide_files(args)
+            + DQ.installer_cache_files(args)
         }
         copies = {
             mot[1:]
@@ -107,8 +113,12 @@ class TestInitrdShipsWhatLateCommandCopies(unittest.TestCase):
         self.assertLessEqual(copies, livres)
 
     def test_the_call_site_passes_them(self):
-        source = (RACINE / "script/qemu/deploy_qemu.py").read_text(encoding="utf-8")
-        self.assertIn("guide=guide_files(args) + installer_cache_files(args)", source)
+        source = (RACINE / "script/qemu/deploy_qemu.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            "guide=guide_files(args) + installer_cache_files(args)", source
+        )
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ distribution autorise la lecture ET l'ecriture anonymes sur tous les sujets,
 sur toutes les interfaces. Une posture annoncee et non appliquee est pire que
 pas de script : on croit le serveur ferme.
 """
+
 import os
 import subprocess
 import sys
@@ -40,25 +41,34 @@ class TestConfigurationDejaEnPlace(unittest.TestCase):
                 with open(os.path.join(dossier, "server.yml"), "w") as flux:
                     flux.write(contenu_yml)
             enveloppe = (
-                "set -e\n"
-                "log() { echo \"$*\"; }\n"
-                "die() { echo \"ERREUR: $*\" >&2; exit 1; }\n"
-                # Le compte systeme et les droits ne sont pas ce qu'on
-                # eprouve ici, et les poser demanderait root.
-                "id() { return 1; }\n"
-                "chown() { :; }\n"
-                "CONFIG_DIR=%s\n"
-                "CACHE_DIR=%s/cache\n"
-                "DATA_DIR=%s/lib\n"
-                "AUTH_FILE=%s/lib/user.db\n"
-                "NTFY_PORT=8080\nNTFY_BASE_URL=http://localhost:8080\n"
-                "NTFY_PUBLIC=0\nNTFY_CERT_FILE=\nNTFY_KEY_FILE=\n"
-                % (dossier, dossier, dossier, dossier)
-            ) + extraire_fonction("configure_ntfy") + "\nconfigure_ntfy\n"
+                (
+                    "set -e\n"
+                    'log() { echo "$*"; }\n'
+                    'die() { echo "ERREUR: $*" >&2; exit 1; }\n'
+                    # Le compte systeme et les droits ne sont pas ce qu'on
+                    # eprouve ici, et les poser demanderait root.
+                    "id() { return 1; }\n"
+                    "chown() { :; }\n"
+                    "CONFIG_DIR=%s\n"
+                    "CACHE_DIR=%s/cache\n"
+                    "DATA_DIR=%s/lib\n"
+                    "AUTH_FILE=%s/lib/user.db\n"
+                    "NTFY_PORT=8080\nNTFY_BASE_URL=http://localhost:8080\n"
+                    "NTFY_PUBLIC=0\nNTFY_CERT_FILE=\nNTFY_KEY_FILE=\n"
+                    % (dossier, dossier, dossier, dossier)
+                )
+                + extraire_fonction("configure_ntfy")
+                + "\nconfigure_ntfy\n"
+            )
             env = dict(os.environ)
             env.update(environnement or {})
-            fait = subprocess.run(["bash", "-c", enveloppe], capture_output=True,
-                                  text=True, env=env, timeout=30)
+            fait = subprocess.run(
+                ["bash", "-c", enveloppe],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=30,
+            )
             yml = os.path.join(dossier, "server.yml")
             ecrit = open(yml).read() if os.path.exists(yml) else ""
             return fait, ecrit
@@ -81,8 +91,9 @@ class TestConfigurationDejaEnPlace(unittest.TestCase):
 
     def test_on_peut_garder_la_permissive_en_le_disant(self):
         """Un choix, pas un oubli : il faut le declarer."""
-        fait, _ = self._jouer('listen-http: ":8080"\n',
-                              {"NTFY_GARDER_CONFIG": "1"})
+        fait, _ = self._jouer(
+            'listen-http: ":8080"\n', {"NTFY_GARDER_CONFIG": "1"}
+        )
         self.assertEqual(fait.returncode, 0, fait.stderr)
 
     def test_sans_config_l_installateur_ecrit_la_sienne(self):

@@ -6,6 +6,7 @@
 Un menu se reorganise rarement, et c'est justement le moment ou une entree se
 perd : elle disparait de l'ecran sans que rien ne le signale.
 """
+
 import io
 import os
 import sys
@@ -19,16 +20,41 @@ from script.todo.modem import menu  # noqa: E402
 
 #: Tout ce que le menu doit rendre atteignable, premier ecran et sous-menus.
 ACTIONS = {
-    "_clavier", "_etat_detaille", "_diagnostic", "_appeler", "_raccrocher",
-    "_lister_appels", "_appel_voip", "_envoyer_sms", "_lister_sms",
-    "_passerelle", "_repondeur", "_sonder_audio", "_essai_combine",
-    "_basculer_uac", "_regle_audio", "_regle_udev", "_installer_voip",
-    "_etat_voip", "_declarer_softphone", "_service_etat", "_service_environnement", "_service_poser",
-    "_service_commander", "_service_journal", "_service_retirer",
+    "_clavier",
+    "_etat_detaille",
+    "_diagnostic",
+    "_appeler",
+    "_raccrocher",
+    "_lister_appels",
+    "_appel_voip",
+    "_envoyer_sms",
+    "_lister_sms",
+    "_passerelle",
+    "_repondeur",
+    "_sonder_audio",
+    "_essai_combine",
+    "_basculer_uac",
+    "_regle_audio",
+    "_regle_udev",
+    "_installer_voip",
+    "_etat_voip",
+    "_declarer_softphone",
+    "_service_etat",
+    "_service_environnement",
+    "_service_poser",
+    "_service_commander",
+    "_service_journal",
+    "_service_retirer",
 }
 
-SOUS_MENUS = ("_sous_menu_etat", "_sous_menu_appels", "_sous_menu_sms",
-              "_sous_menu_audio", "_sous_menu_voip", "_sous_menu_service")
+SOUS_MENUS = (
+    "_sous_menu_etat",
+    "_sous_menu_appels",
+    "_sous_menu_sms",
+    "_sous_menu_audio",
+    "_sous_menu_voip",
+    "_sous_menu_service",
+)
 
 
 def entrees_du_sous_menu(nom, todo=None):
@@ -56,8 +82,11 @@ class TestStructure(unittest.TestCase):
         debut = source.index("def prompt_execute_modem")
         fin = source.index("def _sous_menu(")
         corps = source[debut:fin]
-        numeros = {ligne.split("]")[0].strip("[")
-                   for ligne in corps.splitlines() if ligne.startswith("[")}
+        numeros = {
+            ligne.split("]")[0].strip("[")
+            for ligne in corps.splitlines()
+            if ligne.startswith("[")
+        }
         # L'entrée « [0] Retour » s'écrit par retour(), en bleu poudre.
         if any(ligne.startswith("{retour(") for ligne in corps.splitlines()):
             numeros.add("0")
@@ -89,18 +118,26 @@ class TestStructure(unittest.TestCase):
         """La numerotation se deduit de l'ordre : une entree ajoutee au milieu
         ne peut pas se brancher sur l'action d'une autre."""
         appels = []
-        entrees = (("un", lambda: appels.append("un")),
-                   ("deux", lambda: appels.append("deux")))
-        with mock.patch.object(menu.click, "prompt", side_effect=["2", "0"]), \
-                redirect_stdout(io.StringIO()):
+        entrees = (
+            ("un", lambda: appels.append("un")),
+            ("deux", lambda: appels.append("deux")),
+        )
+        with (
+            mock.patch.object(menu.click, "prompt", side_effect=["2", "0"]),
+            redirect_stdout(io.StringIO()),
+        ):
             menu._sous_menu("essai", entrees)
         self.assertEqual(appels, ["deux"])
 
     def test_un_choix_hors_liste_ne_fait_rien(self):
         appels = []
         entrees = (("un", lambda: appels.append("un")),)
-        with mock.patch.object(menu.click, "prompt", side_effect=["9", "x", "0"]), \
-                redirect_stdout(io.StringIO()):
+        with (
+            mock.patch.object(
+                menu.click, "prompt", side_effect=["9", "x", "0"]
+            ),
+            redirect_stdout(io.StringIO()),
+        ):
             menu._sous_menu("essai", entrees)
         self.assertEqual(appels, [])
 
@@ -108,13 +145,21 @@ class TestStructure(unittest.TestCase):
         """Ils vivaient a cote de leurs entrees, parties en sous-menu : savoir
         d'un coup d'oeil que le repondeur est eteint evite d'attendre en vain
         un message."""
-        with mock.patch.object(menu, "_etat_repondeur", return_value="eteint"), \
-                mock.patch.object(menu, "_etat_regle_audio", return_value="posee"), \
-                mock.patch.object(menu, "_etat_messagerie", return_value="📭"), \
-                mock.patch.object(menu.device_mod, "premier_modem", return_value=0), \
-                mock.patch.object(menu.device_mod, "etat", return_value={}), \
-                mock.patch.object(menu.calls_mod, "voix_disponible", return_value=(True, "")), \
-                mock.patch.object(menu.udev_mod, "port_reserve", return_value="/dev/x"):
+        with (
+            mock.patch.object(menu, "_etat_repondeur", return_value="eteint"),
+            mock.patch.object(menu, "_etat_regle_audio", return_value="posee"),
+            mock.patch.object(menu, "_etat_messagerie", return_value="📭"),
+            mock.patch.object(
+                menu.device_mod, "premier_modem", return_value=0
+            ),
+            mock.patch.object(menu.device_mod, "etat", return_value={}),
+            mock.patch.object(
+                menu.calls_mod, "voix_disponible", return_value=(True, "")
+            ),
+            mock.patch.object(
+                menu.udev_mod, "port_reserve", return_value="/dev/x"
+            ),
+        ):
             bandeau = menu._bandeau()
         self.assertIn("eteint", bandeau)
         self.assertIn("posee", bandeau)

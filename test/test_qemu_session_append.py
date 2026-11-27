@@ -241,8 +241,8 @@ class TestDeploieSpecSession(unittest.TestCase):
 
     def test_without_session_nothing_changes(self):
         suivi = []
-        self.todo._qemu_install_erplibre_monitored = (
-            lambda *a, **k: suivi.append(k.get("session"))
+        self.todo._qemu_install_erplibre_monitored = lambda *a, **k: (
+            suivi.append(k.get("session"))
         )
         self.todo._qemu_deploy_jobs_tui = lambda jobs, w: (
             self.jobs.extend(jobs) or [(n, 0, "", 1.0) for _, n, _ in jobs]

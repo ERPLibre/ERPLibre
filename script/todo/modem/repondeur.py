@@ -12,6 +12,7 @@ Les fichiers vivent sous `private/`, seul endroit du depot autorise a porter
 une donnee de client. Un message laisse sur un repondeur EST une donnee de
 client : une voix, un numero, et ce que la personne a dit.
 """
+
 from __future__ import annotations
 
 import json
@@ -320,7 +321,8 @@ def demarrer_enregistrement(chemin: str = "") -> tuple:
     try:
         proc = subprocess.Popen(
             [outil, "-f", FORMAT, "-r", TAUX, "-c", CANAUX, provisoire],
-            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
         )
     except OSError as exc:
         return None, str(exc)
@@ -395,7 +397,7 @@ def niveau_capte(provisoire: str) -> float:
         return 0.0
     crete = 0
     for index in range(0, len(brut) - 1, 2):
-        valeur = int.from_bytes(brut[index:index + 2], "little", signed=True)
+        valeur = int.from_bytes(brut[index : index + 2], "little", signed=True)
         crete = max(crete, abs(valeur))
     return min(1.0, crete / 32768.0)
 

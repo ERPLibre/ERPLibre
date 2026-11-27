@@ -13,6 +13,7 @@ dossier, y compris ceux que quelqu'un d'autre a marqués ailleurs. Le
 client ne l'appelle donc que lorsqu'il peut nommer ce qu'il retire, et le
 dit quand il ne peut pas.
 """
+
 import unittest
 
 try:

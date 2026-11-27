@@ -19,6 +19,7 @@ Le port est choisi par le système : deux serveurs peuvent tourner en même
 temps, et aucun test n'occupe un port fixe que la machine utilise peut-être
 déjà.
 """
+
 from __future__ import annotations
 
 import http.server

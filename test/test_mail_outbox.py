@@ -8,6 +8,7 @@ retour du réseau — sauf s'il est retenu. Ce fichier vérifie surtout ce qui
 ne doit PAS arriver : un message retenu qui part seul, un échec qui bloque
 la file, ou un envoi qui disparaît sans trace.
 """
+
 import tempfile
 import unittest
 from pathlib import Path

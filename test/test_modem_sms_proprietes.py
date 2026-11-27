@@ -7,6 +7,7 @@ Les regles viennent d'essais sur un vrai modem : sans guillemets, l'analyseur
 coupe a la premiere espace ; entre guillemets, l'espace, la virgule, le signe
 egal et les emoji passent ; aucun echappement n'existe.
 """
+
 import os
 import sys
 import unittest
@@ -20,9 +21,13 @@ from script.todo.modem import messaging  # noqa: E402
 class TestProprietes(unittest.TestCase):
     def test_un_texte_ordinaire_est_entre_guillemets(self):
         """Sans eux, « coucou bobo » echoue des la premiere espace."""
-        proprietes, raison = messaging.proprietes_sms("15145550142", "coucou bobo ⛔")
+        proprietes, raison = messaging.proprietes_sms(
+            "15145550142", "coucou bobo ⛔"
+        )
         self.assertEqual(raison, "")
-        self.assertEqual(proprietes, 'number=15145550142,text="coucou bobo ⛔"')
+        self.assertEqual(
+            proprietes, 'number=15145550142,text="coucou bobo ⛔"'
+        )
 
     def test_la_virgule_et_le_signe_egal_passent(self):
         """La virgule separe deux proprietes : entre guillemets, elle appartient
@@ -41,7 +46,9 @@ class TestProprietes(unittest.TestCase):
     def test_les_deux_sortes_se_refusent_en_le_disant(self):
         """ModemManager n'echappe rien : alterer le texte en silence serait
         pire que refuser."""
-        proprietes, raison = messaging.proprietes_sms("1", "il dit \"oui\", c'est ca")
+        proprietes, raison = messaging.proprietes_sms(
+            "1", 'il dit "oui", c\'est ca'
+        )
         self.assertEqual(proprietes, "")
         self.assertIn("Retirez", raison)
 
@@ -58,16 +65,20 @@ class TestEnvoi(unittest.TestCase):
             appels.append(args)
             return 0, "/org/freedesktop/ModemManager1/SMS/7"
 
-        with mock.patch.object(messaging, "mmcli_present", return_value=True), \
-                mock.patch.object(messaging, "_run", side_effect=faux_run):
+        with (
+            mock.patch.object(messaging, "mmcli_present", return_value=True),
+            mock.patch.object(messaging, "_run", side_effect=faux_run),
+        ):
             ok, _ = messaging.envoyer(0, "15145550142", "coucou bobo")
         self.assertTrue(ok)
         self.assertIn('text="coucou bobo"', appels[0][-1])
 
     def test_un_texte_impossible_n_atteint_jamais_le_modem(self):
-        with mock.patch.object(messaging, "mmcli_present", return_value=True), \
-                mock.patch.object(messaging, "_run") as run:
-            ok, raison = messaging.envoyer(0, "1", "il dit \"oui\", c'est ca")
+        with (
+            mock.patch.object(messaging, "mmcli_present", return_value=True),
+            mock.patch.object(messaging, "_run") as run,
+        ):
+            ok, raison = messaging.envoyer(0, "1", 'il dit "oui", c\'est ca')
         self.assertFalse(ok)
         run.assert_not_called()
         self.assertIn("ModemManager", raison)

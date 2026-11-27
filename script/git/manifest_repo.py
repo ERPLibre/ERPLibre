@@ -1002,9 +1002,10 @@ def plan_nettoyage(chemin, projet, remotes, client=None, fetch=False):
         return bases, forks, {"locales": {}, "distantes": {}}
     fusion_github = None
     if client is not None:
-        tetes, cibles = [], [
-            n for n, _b in cibles_pull_request(projet, remotes).values()
-        ]
+        tetes, cibles = (
+            [],
+            [n for n, _b in cibles_pull_request(projet, remotes).values()],
+        )
         for remote in forks:
             code, url = git(chemin, "remote", "get-url", remote)
             depot = github_fork.depot_github(url) if not code else None

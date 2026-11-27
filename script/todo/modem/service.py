@@ -14,6 +14,7 @@ groupe « dialout » et la carte son du modem au groupe « audio ». systemd don
 a l'unite TOUS les groupes configures du compte, ce qu'une session ouverte
 avant l'ajout n'a pas.
 """
+
 import getpass
 import os
 import re
@@ -41,16 +42,25 @@ UNITES = (VOIX, AGENT)
 #: pose : elle empeche le service de servir, ce qui n'est pas la meme panne et
 #: ne se repare pas au meme endroit.
 VARIABLES = {
-    VOIX: ("ERPLIBRE_ODOO_URL", "ERPLIBRE_SMS_DEVICE",
-           "ERPLIBRE_SMS_HMAC_SECRET", "VOIP_POSTES"),
-    AGENT: ("ERPLIBRE_SMS_URL", "ERPLIBRE_SMS_DEVICE",
-            "ERPLIBRE_SMS_HMAC_SECRET"),
+    VOIX: (
+        "ERPLIBRE_ODOO_URL",
+        "ERPLIBRE_SMS_DEVICE",
+        "ERPLIBRE_SMS_HMAC_SECRET",
+        "VOIP_POSTES",
+    ),
+    AGENT: (
+        "ERPLIBRE_SMS_URL",
+        "ERPLIBRE_SMS_DEVICE",
+        "ERPLIBRE_SMS_HMAC_SECRET",
+    ),
 }
 
 
 def _run(args, timeout=30):
     try:
-        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(
+            args, capture_output=True, text=True, timeout=timeout
+        )
         return r.returncode, (r.stdout or "") + (r.stderr or "")
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as exc:
         return 1, str(exc)
@@ -59,8 +69,13 @@ def _run(args, timeout=30):
 def gabarit(unite):
     """Chemin du gabarit dans le depot."""
     return os.path.realpath(
-        os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                     "..", "..", "config", unite)
+        os.path.join(
+            os.path.dirname(os.path.abspath(__file__)),
+            "..",
+            "..",
+            "config",
+            unite,
+        )
     )
 
 
@@ -91,7 +106,9 @@ def au_demarrage(unite):
 
 def racine_depot():
     return os.path.realpath(
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
+        os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."
+        )
     )
 
 
@@ -269,8 +286,13 @@ def poser_environnement(valeurs_a_poser=None):
         f"chown root:root {shlex.quote(CHEMIN_ENV)}"
     )
     try:
-        r = subprocess.run(["sudo", "-n", "sh", "-c", script], input=contenu,
-                           capture_output=True, text=True, timeout=60)
+        r = subprocess.run(
+            ["sudo", "-n", "sh", "-c", script],
+            input=contenu,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
     except (subprocess.TimeoutExpired, OSError) as exc:
         return False, str(exc)
     if r.returncode != 0:
@@ -295,12 +317,16 @@ def poser(unite, ecoute=ECOUTE_DEFAUT):
     # a trois niveaux dans un journal. Les valeurs disponibles ne suffisent pas
     # — c'est le FICHIER que systemd lira.
     if not environnement_pose():
-        return False, ("environnement absent de %s : le service demarrerait sans"
-                       " savoir ou joindre Odoo, ni sous quel compte faire"
-                       " sonner le softphone." % CHEMIN_ENV)
+        return False, (
+            "environnement absent de %s : le service demarrerait sans"
+            " savoir ou joindre Odoo, ni sous quel compte faire"
+            " sonner le softphone." % CHEMIN_ENV
+        )
     if unite == VOIX and not valeurs(unite)["@BINAIRE@"]:
-        return False, ("erplibre-sip-go n'est pas installe : l'unite pointerait"
-                       " vers un binaire absent.")
+        return False, (
+            "erplibre-sip-go n'est pas installe : l'unite pointerait"
+            " vers un binaire absent."
+        )
     try:
         subprocess.run(["sudo", "-v"], timeout=120)
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
@@ -315,8 +341,13 @@ def poser(unite, ecoute=ECOUTE_DEFAUT):
         f"systemctl enable --now {shlex.quote(unite)}"
     )
     try:
-        r = subprocess.run(["sudo", "-n", "sh", "-c", script], input=texte,
-                           capture_output=True, text=True, timeout=90)
+        r = subprocess.run(
+            ["sudo", "-n", "sh", "-c", script],
+            input=texte,
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
     except (subprocess.TimeoutExpired, OSError) as exc:
         return False, str(exc)
     if r.returncode != 0:
@@ -335,8 +366,12 @@ def retirer(unite):
         f"rm -f {shlex.quote(cible(unite))} && systemctl daemon-reload"
     )
     try:
-        r = subprocess.run(["sudo", "-n", "sh", "-c", script],
-                           capture_output=True, text=True, timeout=90)
+        r = subprocess.run(
+            ["sudo", "-n", "sh", "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
     except (subprocess.TimeoutExpired, OSError) as exc:
         return False, str(exc)
     if r.returncode != 0:
@@ -387,6 +422,13 @@ def etat():
         if not posee(unite):
             lignes.append((unite, "absente", False, False, []))
             continue
-        lignes.append((unite, "posee", active(unite), au_demarrage(unite),
-                       variables_manquantes(unite)))
+        lignes.append(
+            (
+                unite,
+                "posee",
+                active(unite),
+                au_demarrage(unite),
+                variables_manquantes(unite),
+            )
+        )
     return lignes

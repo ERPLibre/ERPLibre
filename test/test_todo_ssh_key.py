@@ -62,9 +62,11 @@ class TestLeMenu(unittest.TestCase):
             return reel(commande, *args, **kwargs)
 
         sortie = io.StringIO()
-        with patch("builtins.input", side_effect=list(reponses)), patch.object(
-            ssh_key_menu.subprocess, "run", sans_terminal
-        ), redirect_stdout(sortie):
+        with (
+            patch("builtins.input", side_effect=list(reponses)),
+            patch.object(ssh_key_menu.subprocess, "run", sans_terminal),
+            redirect_stdout(sortie),
+        ):
             _Menu().execute_generate_ssh_key()
         return sortie.getvalue()
 

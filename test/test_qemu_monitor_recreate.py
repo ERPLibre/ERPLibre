@@ -438,8 +438,9 @@ class TestLeSuivi(AsyncCase):
                 mock.patch.object(
                     todo_journal,
                     "lancer_au_terminal",
-                    lambda argv, **k: lances.append(argv)
-                    or mock.Mock(returncode=0),
+                    lambda argv, **k: (
+                        lances.append(argv) or mock.Mock(returncode=0)
+                    ),
                 ),
                 mock.patch.object(
                     todo_journal,
@@ -586,9 +587,12 @@ class TestLeSuivi(AsyncCase):
         app = self.app(todo=todo)
         async with app.run_test(size=(150, 30)) as pilot:
             await self.ouvre(app, pilot)
-            with mock.patch.object(
-                app, "_delete_for_recreate", return_value=True
-            ), mock.patch.object(mon, "local_uuid", lambda nom: "uuid-neuf"):
+            with (
+                mock.patch.object(
+                    app, "_delete_for_recreate", return_value=True
+                ),
+                mock.patch.object(mon, "local_uuid", lambda nom: "uuid-neuf"),
+            ):
                 await pilot.press("n")
                 await pilot.pause()
                 await pilot.click("#c_yes")
@@ -636,9 +640,12 @@ class TestLeSuivi(AsyncCase):
         app = self.app(todo=todo)
         async with app.run_test(size=(150, 30)) as pilot:
             await self.ouvre(app, pilot)
-            with mock.patch.object(
-                app, "_delete_for_recreate", return_value=True
-            ) as efface, mock.patch.object(app, "notify") as notify:
+            with (
+                mock.patch.object(
+                    app, "_delete_for_recreate", return_value=True
+                ) as efface,
+                mock.patch.object(app, "notify") as notify,
+            ):
                 await pilot.press("n")
                 await pilot.pause()
                 self.assertEqual("ConfirmScreen", type(app.screen).__name__)
@@ -825,9 +832,12 @@ class TestLeSuivi(AsyncCase):
         async with app.run_test(size=(150, 30)) as pilot:
             await self.ouvre(app, pilot)
             spec = dict(SPEC_PVE, recreate=True)
-            with mock.patch.object(
-                mon, "local_uuid", side_effect=AssertionError("uuid lu")
-            ), mock.patch.object(mon, "release_recreate") as libere:
+            with (
+                mock.patch.object(
+                    mon, "local_uuid", side_effect=AssertionError("uuid lu")
+                ),
+                mock.patch.object(mon, "release_recreate") as libere,
+            ):
                 res = app._settle_recreation(
                     spec, {"added": [], "failed": ["vm-a"], "no_ip": []}
                 )
@@ -1318,9 +1328,10 @@ class TestLaMarqueDeRecreation(unittest.TestCase):
     def test_une_relance_est_refusee_pendant_la_recreation(self):
         # Le même domaine : seule la marque peut refuser.
         mon.claim_recreate(self.session, "vm-a")
-        with mock.patch.object(
-            mon, "_launch_one", lambda *a, **k: None
-        ), mock.patch.object(mon, "local_uuid", lambda nom: "uuid-ancien"):
+        with (
+            mock.patch.object(mon, "_launch_one", lambda *a, **k: None),
+            mock.patch.object(mon, "local_uuid", lambda nom: "uuid-ancien"),
+        ):
             with self.assertRaises(mon.RelaunchRefused) as refus:
                 mon.relaunch_install(self.session, "vm-a")
             self.assertEqual(
@@ -1401,17 +1412,15 @@ class TestLEffacementAvantRecreation(AsyncCase):
             return mock.Mock(returncode=rc, stdout="", stderr="")
 
         async with app.run_test(size=(150, 30)):
-            with mock.patch.object(
-                app, "suspend", mock.MagicMock()
-            ), mock.patch.object(
-                mon.subprocess, "run", run
-            ), mock.patch.object(
-                mon.os, "geteuid", lambda: 1000
-            ), mock.patch(
-                "builtins.input", lambda *a: ""
-            ), mock.patch(
-                "script.todo.qemu_cache_menu.bypass_menage",
-                lambda e: menages.append(e) or 0,
+            with (
+                mock.patch.object(app, "suspend", mock.MagicMock()),
+                mock.patch.object(mon.subprocess, "run", run),
+                mock.patch.object(mon.os, "geteuid", lambda: 1000),
+                mock.patch("builtins.input", lambda *a: ""),
+                mock.patch(
+                    "script.todo.qemu_cache_menu.bypass_menage",
+                    lambda e: menages.append(e) or 0,
+                ),
             ):
                 ok = app._delete_for_recreate(vm or self.vm, spec)
         self.menages = menages
@@ -1427,9 +1436,12 @@ class TestLEffacementAvantRecreation(AsyncCase):
 
     async def test_une_vm_proxmox_est_effacee_sur_son_hote(self):
         vm = dict(self.vm, pve=dict(PVE))
-        with mock.patch.object(
-            mon, "read_pvestats_detail", lambda vms: ({}, True)
-        ), mock.patch.object(mon, "read_pvestats", lambda vms: {}):
+        with (
+            mock.patch.object(
+                mon, "read_pvestats_detail", lambda vms: ({}, True)
+            ),
+            mock.patch.object(mon, "read_pvestats", lambda vms: {}),
+        ):
             ok, cmds = await self.efface(vm=vm, spec=SPEC_PVE)
         self.assertTrue(ok)
         commande = cmds[1][2]
@@ -1444,9 +1456,12 @@ class TestLEffacementAvantRecreation(AsyncCase):
         """L'effacement se fait sur l'hôte : le sudo local n'y est pour rien,
         et son refus ne doit pas bloquer la recréation."""
         vm = dict(self.vm, pve=dict(PVE))
-        with mock.patch.object(
-            mon, "read_pvestats_detail", lambda vms: ({}, True)
-        ), mock.patch.object(mon, "read_pvestats", lambda vms: {}):
+        with (
+            mock.patch.object(
+                mon, "read_pvestats_detail", lambda vms: ({}, True)
+            ),
+            mock.patch.object(mon, "read_pvestats", lambda vms: {}),
+        ):
             ok, cmds = await self.efface(rc_sudo=1, vm=vm, spec=SPEC_PVE)
         self.assertTrue(ok)
         self.assertIn("qm destroy 101", cmds[1][2])

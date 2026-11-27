@@ -227,8 +227,9 @@ class TestLaRelanceSeProtege(Base):
         chemin = self.session([{"name": "vm-a", "ip": "10.0.0.1"}])
         vm = self.finit(chemin, "vm-a", 1)
         for autre in ("uuid-autre", ""):
-            with self.subTest(autre=autre), mock.patch.object(
-                mon, "local_uuid", lambda nom, a=autre: a
+            with (
+                self.subTest(autre=autre),
+                mock.patch.object(mon, "local_uuid", lambda nom, a=autre: a),
             ):
                 with self.assertRaises(mon.RelaunchRefused):
                     mon.relaunch_install(chemin, "vm-a")

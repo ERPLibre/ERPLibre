@@ -356,8 +356,9 @@ class TestHashFailure(unittest.TestCase):
         todo = _todo()
         todo._qemu_set_vm_secret(SECRET)
         mod = todo._qemu_import_module()
-        with mock.patch.dict(os.environ, {"PATH": tmp}), mock.patch.dict(
-            sys.modules, {"crypt": None}
+        with (
+            mock.patch.dict(os.environ, {"PATH": tmp}),
+            mock.patch.dict(sys.modules, {"crypt": None}),
         ):
             with self.assertRaises(RuntimeError) as pris:
                 mod_hash = todo._qemu_vm_password_hash

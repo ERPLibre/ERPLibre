@@ -12,6 +12,7 @@ messages construirait trente mille lignes à chaque ouverture. Le dossier
 arrive donc par pages, et c'est le curseur approchant du bas qui appelle la
 suivante.
 """
+
 import os
 import tempfile
 import unittest

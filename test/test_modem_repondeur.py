@@ -6,6 +6,7 @@
 Rien ici ne touche au materiel : le service `erplibre_sip_go` decroche et
 enregistre, la TUI ne fait que regler et consulter.
 """
+
 import json
 import os
 import sys
@@ -155,9 +156,10 @@ class TestAnnonce(unittest.TestCase):
         L'ecriture passe par un fichier temporaire renomme a la fin.
         """
         echec = mock.Mock(returncode=1, stderr="carte occupee")
-        with mock.patch.object(
-            rep, "_outil", return_value="arecord"
-        ), mock.patch.object(rep.subprocess, "run", return_value=echec):
+        with (
+            mock.patch.object(rep, "_outil", return_value="arecord"),
+            mock.patch.object(rep.subprocess, "run", return_value=echec),
+        ):
             succes, plainte = rep.enregistrer_annonce(3)
         self.assertFalse(succes)
         self.assertIn("carte occupee", plainte)
@@ -179,15 +181,25 @@ class TestEcouteOperateur(unittest.TestCase):
 
         from script.todo.modem import menu
 
-        message = {"fichier": "/tmp/m.wav", "recupere_le": "2026-09-18T01:48:00",
-                   "duree_secondes": 7.1, "enregistrement_complet": "/tmp/appel.wav"}
+        message = {
+            "fichier": "/tmp/m.wav",
+            "recupere_le": "2026-09-18T01:48:00",
+            "duree_secondes": 7.1,
+            "enregistrement_complet": "/tmp/appel.wav",
+        }
         effaces = []
         sortie = io.StringIO()
-        with mock.patch.object(menu.rep_mod, "jouer", return_value=(True, "")) as jouer, \
-                mock.patch("script.todo.modem.recuperation.effacer_message",
-                           side_effect=effaces.append), \
-                mock.patch("builtins.input", side_effect=["1", "o"]), \
-                redirect_stdout(sortie):
+        with (
+            mock.patch.object(
+                menu.rep_mod, "jouer", return_value=(True, "")
+            ) as jouer,
+            mock.patch(
+                "script.todo.modem.recuperation.effacer_message",
+                side_effect=effaces.append,
+            ),
+            mock.patch("builtins.input", side_effect=["1", "o"]),
+            redirect_stdout(sortie),
+        ):
             menu._repondeur_messages_recuperes([message])
         jouer.assert_called_once_with("/tmp/m.wav")
         self.assertEqual(effaces, [message])
@@ -200,11 +212,15 @@ class TestEcouteOperateur(unittest.TestCase):
         from script.todo.modem import menu
 
         effaces = []
-        with mock.patch.object(menu.rep_mod, "jouer", return_value=(True, "")), \
-                mock.patch("script.todo.modem.recuperation.effacer_message",
-                           side_effect=effaces.append), \
-                mock.patch("builtins.input", side_effect=["1", ""]), \
-                redirect_stdout(io.StringIO()):
+        with (
+            mock.patch.object(menu.rep_mod, "jouer", return_value=(True, "")),
+            mock.patch(
+                "script.todo.modem.recuperation.effacer_message",
+                side_effect=effaces.append,
+            ),
+            mock.patch("builtins.input", side_effect=["1", ""]),
+            redirect_stdout(io.StringIO()),
+        ):
             menu._repondeur_messages_recuperes([{"fichier": "/tmp/m.wav"}])
         self.assertEqual(effaces, [])
 
@@ -230,7 +246,9 @@ class TestLesCapturesOubliees(unittest.TestCase):
         """Il capte aussi, mais sur la carte du modem : le tuer couperait la
         conversation."""
         lister = self._lister("arecord\x00-D\x00hw:1,0\x00-t\x00raw\x00-\x00")
-        self.assertEqual(rep.captures_vivantes("/tmp/annonce.wav.partiel", lister), [])
+        self.assertEqual(
+            rep.captures_vivantes("/tmp/annonce.wav.partiel", lister), []
+        )
 
     def test_une_capture_neuve_termine_celles_d_avant(self):
         """Toutes ecrivent dans le MEME fichier provisoire : deux captures
@@ -241,7 +259,8 @@ class TestLesCapturesOubliees(unittest.TestCase):
             "arecord\x00/tmp/annonce.wav.partiel\x00",
         )
         retires = rep._retirer_les_survivants(
-            "/tmp/annonce.wav.partiel", lister, tues.append)
+            "/tmp/annonce.wav.partiel", lister, tues.append
+        )
         self.assertEqual(retires, 2)
         self.assertEqual(tues, [100, 101])
 
@@ -251,7 +270,11 @@ class TestLesCapturesOubliees(unittest.TestCase):
 
         lister = self._lister("arecord\x00/tmp/annonce.wav.partiel\x00")
         self.assertEqual(
-            rep._retirer_les_survivants("/tmp/annonce.wav.partiel", lister, tuer), 0)
+            rep._retirer_les_survivants(
+                "/tmp/annonce.wav.partiel", lister, tuer
+            ),
+            0,
+        )
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ Textual ne se vérifie qu'en montant une application, ce qui coûte des
 minutes de suite et masque les erreurs de calcul derrière des erreurs
 d'affichage.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field

@@ -8,6 +8,7 @@ une liste de vendeurs. Les deux moities vivent a deux endroits — le fichier
 de regle et `udev.VENDEURS` — et une divergence entre elles ne se voit sur
 aucun ecran : le lien manque, sans rien dire de plus.
 """
+
 import os
 import re
 import sys
@@ -53,9 +54,11 @@ class TestCauseAbsence(unittest.TestCase):
     """Un lien absent nomme sa cause : elles n'ont pas le meme remede."""
 
     def _cause(self, ports, posee=True):
-        with mock.patch.object(udev, "port_reserve", return_value=None), \
-                mock.patch.object(udev, "ports_at", return_value=ports), \
-                mock.patch.object(udev, "posee", return_value=posee):
+        with (
+            mock.patch.object(udev, "port_reserve", return_value=None),
+            mock.patch.object(udev, "ports_at", return_value=ports),
+            mock.patch.object(udev, "posee", return_value=posee),
+        ):
             return udev.cause_absence_lien()
 
     def test_lien_present_aucune_cause(self):
@@ -67,32 +70,61 @@ class TestCauseAbsence(unittest.TestCase):
 
     def test_carte_a_port_at_unique(self):
         """Poser la regle ne donnerait rien : il n'y a rien a lui prendre."""
-        cause = self._cause([
-            {"port": "/dev/ttyUSB0", "role": "primaire", "vendeur": "2c7c"},
-        ])
+        cause = self._cause(
+            [
+                {
+                    "port": "/dev/ttyUSB0",
+                    "role": "primaire",
+                    "vendeur": "2c7c",
+                },
+            ]
+        )
         self.assertIn("UN port AT", cause)
         self.assertIn("/dev/ttyUSB0", cause)
 
     def test_vendeur_hors_liste(self):
         """Le cas d'une carte neuve : tout est la sauf l'autorisation."""
-        cause = self._cause([
-            {"port": "/dev/ttyUSB3", "role": "secondaire", "vendeur": "1bc7"},
-        ])
+        cause = self._cause(
+            [
+                {
+                    "port": "/dev/ttyUSB3",
+                    "role": "secondaire",
+                    "vendeur": "1bc7",
+                },
+            ]
+        )
         self.assertIn("1bc7", cause)
         self.assertIn("idVendor", cause)
 
     def test_regle_absente(self):
-        cause = self._cause([
-            {"port": "/dev/ttyUSB3", "role": "secondaire", "vendeur": "2c7c"},
-        ], posee=False)
+        cause = self._cause(
+            [
+                {
+                    "port": "/dev/ttyUSB3",
+                    "role": "secondaire",
+                    "vendeur": "2c7c",
+                },
+            ],
+            posee=False,
+        )
         self.assertIn("n'est pas posee", cause)
 
     def test_un_second_modem_borne_ne_masque_pas_le_premier(self):
         """Un vendeur inconnu a cote d'un vendeur connu n'est pas la cause."""
-        cause = self._cause([
-            {"port": "/dev/ttyUSB3", "role": "secondaire", "vendeur": "1bc7"},
-            {"port": "/dev/ttyUSB7", "role": "secondaire", "vendeur": "2c7c"},
-        ])
+        cause = self._cause(
+            [
+                {
+                    "port": "/dev/ttyUSB3",
+                    "role": "secondaire",
+                    "vendeur": "1bc7",
+                },
+                {
+                    "port": "/dev/ttyUSB7",
+                    "role": "secondaire",
+                    "vendeur": "2c7c",
+                },
+            ]
+        )
         self.assertNotIn("1bc7", cause)
 
 
@@ -104,19 +136,33 @@ class TestPortsAt(unittest.TestCase):
             "DEVNAME=/dev/ttyUSB3\n"
         )
         faux = mock.Mock(returncode=0, stdout=sortie)
-        with mock.patch.object(udev.glob, "glob",
-                               side_effect=[["/dev/ttyUSB3"], []]), \
-                mock.patch.object(udev.subprocess, "run", return_value=faux):
-            self.assertEqual(udev.ports_at(), [
-                {"port": "/dev/ttyUSB3", "role": "secondaire",
-                 "vendeur": "2c7c"},
-            ])
+        with (
+            mock.patch.object(
+                udev.glob, "glob", side_effect=[["/dev/ttyUSB3"], []]
+            ),
+            mock.patch.object(udev.subprocess, "run", return_value=faux),
+        ):
+            self.assertEqual(
+                udev.ports_at(),
+                [
+                    {
+                        "port": "/dev/ttyUSB3",
+                        "role": "secondaire",
+                        "vendeur": "2c7c",
+                    },
+                ],
+            )
 
     def test_udevadm_absent_ne_leve_rien(self):
         """Le diagnostic tourne aussi sur un hote sans udev."""
-        with mock.patch.object(udev.glob, "glob", return_value=["/dev/ttyUSB3"]), \
-                mock.patch.object(udev.subprocess, "run",
-                                  side_effect=FileNotFoundError):
+        with (
+            mock.patch.object(
+                udev.glob, "glob", return_value=["/dev/ttyUSB3"]
+            ),
+            mock.patch.object(
+                udev.subprocess, "run", side_effect=FileNotFoundError
+            ),
+        ):
             self.assertEqual(udev.ports_at(), [])
 
 

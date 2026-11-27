@@ -4,6 +4,7 @@ Le binaire porte toute la logique ; ce module ne fait que l'installer,
 l'interroger et l'appeler. Dupliquer ici la validation ou la configuration
 produirait deux verites qui divergeraient.
 """
+
 import json
 import os
 import shlex
@@ -75,14 +76,22 @@ def config():
 
 def configure():
     c = config()
-    return bool(c.get("VOIP_TRUNK") and c.get("VOIP_USER")
-                and c.get("mot_de_passe_pose"))
+    return bool(
+        c.get("VOIP_TRUNK")
+        and c.get("VOIP_USER")
+        and c.get("mot_de_passe_pose")
+    )
 
 
 def chemin_script():
     return os.path.realpath(
-        os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                     "..", "..", "install", "install_sip_go.sh")
+        os.path.join(
+            os.path.dirname(os.path.abspath(__file__)),
+            "..",
+            "..",
+            "install",
+            "install_sip_go.sh",
+        )
     )
 
 
@@ -121,11 +130,17 @@ def appeler(numero, annonce=None, verbeux=True, transport="modem"):
     # Passe par commande_appel : c'est elle qui sait qu'un processus prive du
     # groupe du port doit etre relance par « sg ». La reconstruire ici
     # donnerait une commande AFFICHEE differente de la commande LANCEE.
-    args = commande_appel(numero, annonce, transport=transport,
-                          verbeux=verbeux)
+    args = commande_appel(
+        numero, annonce, transport=transport, verbeux=verbeux
+    )
     try:
-        r = subprocess.run(args, capture_output=True, text=True,
-                           env=environnement(), timeout=150)
+        r = subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            env=environnement(),
+            timeout=150,
+        )
         return r.returncode, r.stdout, r.stderr
     except subprocess.TimeoutExpired:
         return 1, "", "Delai depasse : aucune reponse en 150 s."
@@ -171,8 +186,13 @@ def sonder(numero, mode=None, annonce=None):
         return 2, "", "erplibre-sip-go n'est pas installe."
     args = commande_sonde(numero, mode, annonce)
     try:
-        r = subprocess.run(args, capture_output=True, text=True,
-                           env=environnement(), timeout=180)
+        r = subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            env=environnement(),
+            timeout=180,
+        )
         return r.returncode, r.stdout, r.stderr
     except subprocess.TimeoutExpired:
         return 1, "", "Delai depasse."
@@ -188,9 +208,16 @@ def commande_sonde(numero, mode=None, annonce=None):
     appel par mode.
     """
     exe = binaire() or NOM_BINAIRE
-    args = [exe, "-transport", "modem", "-numero", str(numero),
-            "-sonder-audio", "-pcm",
-            str(mode_pcm() if mode is None else mode)]
+    args = [
+        exe,
+        "-transport",
+        "modem",
+        "-numero",
+        str(numero),
+        "-sonder-audio",
+        "-pcm",
+        str(mode_pcm() if mode is None else mode),
+    ]
     if annonce:
         args += ["-annonce", annonce]
     args.append("-v")
@@ -233,19 +260,32 @@ def commande_essai_audio(micro=False, pilotage=False):
 def sons_fournis():
     """Annonces livrees avec le depot, prêtes au format du modem."""
     dossier = os.path.realpath(
-        os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                     "..", "..", "erplibre_sip_go", "sons")
+        os.path.join(
+            os.path.dirname(os.path.abspath(__file__)),
+            "..",
+            "..",
+            "erplibre_sip_go",
+            "sons",
+        )
     )
     if not os.path.isdir(dossier):
         return []
     return sorted(
-        os.path.join(dossier, f) for f in os.listdir(dossier)
+        os.path.join(dossier, f)
+        for f in os.listdir(dossier)
         if f.lower().endswith(".wav")
     )
 
 
-def commande_appel(numero, annonce=None, combine=False, transport="modem",
-                   verbeux=True, micro=False, pilotage=False):
+def commande_appel(
+    numero,
+    annonce=None,
+    combine=False,
+    transport="modem",
+    verbeux=True,
+    micro=False,
+    pilotage=False,
+):
     """Construit la ligne de commande, sans la lancer.
 
     Rendue a part pour que le menu puisse l'AFFICHER avant de la lancer : un
@@ -298,7 +338,7 @@ def _message(ligne):
         except ValueError:
             return reste.strip()
         if morceaux and morceaux[0].startswith("msg="):
-            morceaux[0] = morceaux[0][len("msg="):]
+            morceaux[0] = morceaux[0][len("msg=") :]
         return "  ".join(morceaux)
     return ligne
 
@@ -327,8 +367,12 @@ class PiloteAppel:
         """Lance le binaire. Rend True si le processus est parti."""
         try:
             self.proc = subprocess.Popen(
-                self.args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, text=True, bufsize=1,
+                self.args,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                bufsize=1,
                 env=environnement(),
             )
         except OSError:
@@ -449,7 +493,9 @@ class PiloteAppel:
         « 1 pour ecouter ». Les caracteres hors clavier telephonique sont
         ecartes ICI, avant de partir : le binaire les refuserait en bloc.
         """
-        propres = "".join(c for c in str(touches).upper() if c in "0123456789*#ABCD")
+        propres = "".join(
+            c for c in str(touches).upper() if c in "0123456789*#ABCD"
+        )
         if not propres:
             return False
         return self.commander("touches " + propres)

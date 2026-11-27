@@ -276,9 +276,13 @@ class _Isole(unittest.TestCase):
 class TestLeMenu(_Isole):
     def _lance(self, reponses, mots_de_passe=(MOT_DE_PASSE, MOT_DE_PASSE)):
         sortie = io.StringIO()
-        with patch("builtins.input", side_effect=list(reponses)), patch.object(
-            seal_menu.getpass, "getpass", side_effect=list(mots_de_passe)
-        ), redirect_stdout(sortie):
+        with (
+            patch("builtins.input", side_effect=list(reponses)),
+            patch.object(
+                seal_menu.getpass, "getpass", side_effect=list(mots_de_passe)
+            ),
+            redirect_stdout(sortie),
+        ):
             _Menu().execute_generate_seal()
         return sortie.getvalue()
 
@@ -555,9 +559,10 @@ class TestClesAPorteeDeGit(unittest.TestCase):
 class TestEtat(_Isole):
     def _etat(self, reponses=()):
         sortie = io.StringIO()
-        with patch(
-            "builtins.input", side_effect=list(reponses)
-        ), redirect_stdout(sortie):
+        with (
+            patch("builtins.input", side_effect=list(reponses)),
+            redirect_stdout(sortie),
+        ):
             _Menu().execute_seal_status()
         return sortie.getvalue()
 
@@ -607,8 +612,9 @@ class TestEtat(_Isole):
 class TestGuide(unittest.TestCase):
     def _guide(self, reponse):
         sortie = io.StringIO()
-        with patch("builtins.input", side_effect=[reponse]), redirect_stdout(
-            sortie
+        with (
+            patch("builtins.input", side_effect=[reponse]),
+            redirect_stdout(sortie),
         ):
             _Menu().execute_seal_guide()
         return sortie.getvalue()

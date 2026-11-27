@@ -19,6 +19,7 @@ Deux limites, et aucune n'est contournable :
   prochaine modification, donc l'application est ARRÊTÉE avant l'écriture.
   Elle est à rouvrir ensuite, et son service de passerelle avec elle.
 """
+
 from __future__ import annotations
 
 import base64
@@ -206,7 +207,9 @@ def ecrire_prefs(xml: str) -> None:
         timeout=60,
     )
     if code != 0:
-        raise AppairageError(sortie.strip()[:300] or t("sms_pair_write_failed"))
+        raise AppairageError(
+            sortie.strip()[:300] or t("sms_pair_write_failed")
+        )
 
 
 def arreter_application() -> None:

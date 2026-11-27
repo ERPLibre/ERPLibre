@@ -13,6 +13,7 @@ application demande `READ_SMS`, une permission restreinte qu'Android réserve
 à l'application de messagerie par défaut. La passerelle n'a aucune raison de
 la réclamer pour un besoin de diagnostic.
 """
+
 from __future__ import annotations
 
 import re

@@ -280,7 +280,7 @@ class TestLaRelectureSudo(unittest.TestCase):
     def lancer(
         self,
         retour=0,
-        sortie='{"processus": [], "sans_stats": [], ' '"illisibles": 0}',
+        sortie='{"processus": [], "sans_stats": [], "illisibles": 0}',
         exception=None,
     ):
         resultat = subprocess.CompletedProcess([], retour, sortie, None)
@@ -475,9 +475,9 @@ class TestLeRapportGpu(unittest.TestCase):
         """Le nom et la ligne de commande viennent d'autres comptes : une
         séquence d'échappement ou un saut de ligne n'en sort pas."""
         faits = self.faits()
-        faits["drm"]["processus"][0][
-            "commande"
-        ] = "\x1b]52;c;QUJD\x07\n  1 forge"
+        faits["drm"]["processus"][0]["commande"] = (
+            "\x1b]52;c;QUJD\x07\n  1 forge"
+        )
         faits["drm"]["sans_stats"] = [{"pid": 300, "nom": "X\x1b[2Jorg"}]
         texte = "\n".join(sm.lignes_gpu(faits))
         self.assertNotIn("\x1b", texte)

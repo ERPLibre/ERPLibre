@@ -10,6 +10,7 @@ fait avec le téléphone en main. Rien ne garantit que tout se joue dans la
 même session, et devoir tout reprendre depuis le début parce qu'on a fermé
 le terminal serait la meilleure façon de ne jamais s'en servir.
 """
+
 from __future__ import annotations
 
 import json
@@ -275,7 +276,9 @@ def _reprendre_etat_unique(materiel: str) -> None:
     raw["spec"] = spec_raw
     if deplace:
         # « vm » ne juge que le poste et son venv, qui ne bougent pas.
-        raw["done"] = [etape for etape in raw.get("done") or [] if etape == "vm"]
+        raw["done"] = [
+            etape for etape in raw.get("done") or [] if etape == "vm"
+        ]
         raw["errors"] = {}
         raw["last_uuid"] = ""
     _ensure_dossier(porteur)

@@ -183,9 +183,7 @@ class TestLesLangues(unittest.TestCase):
         self.assertIn("[FIX] …", problemes[0])
 
     def test_le_titre_traduit_porte_le_meme_tag(self):
-        corps = (
-            "Why.\n\n--- FR ---\n\n[ADD] portée : autre chose\n\nPourquoi."
-        )
+        corps = "Why.\n\n--- FR ---\n\n[ADD] portée : autre chose\n\nPourquoi."
         self.assertEqual(1, len(check(_message(corps))))
 
     @EN_FRANCAIS
@@ -194,7 +192,9 @@ class TestLesLangues(unittest.TestCase):
         corps = f"Why.\n\n--- FR ---\n\n{titre}\n\nPourquoi."
         problemes = check(_message(corps))
         self.assertEqual(1, len(problemes))
-        self.assertTrue(problemes[0].startswith("sujet français :"), problemes[0])
+        self.assertTrue(
+            problemes[0].startswith("sujet français :"), problemes[0]
+        )
 
     def test_le_titre_traduit_ne_compte_pas_dans_le_corps(self):
         moitie = "\n".join(f"ligne {n}" for n in range(MAX_BODY))

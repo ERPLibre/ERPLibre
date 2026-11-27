@@ -14,6 +14,7 @@ Ce que ces tests séparent : une SOCKET morte, qui se répare en ouvrant un
 autre lien, et un SERVEUR qui répond non, où rouvrir ne changerait rien et
 où insister ferait tourner le client sans fin.
 """
+
 import imaplib
 import tempfile
 import unittest

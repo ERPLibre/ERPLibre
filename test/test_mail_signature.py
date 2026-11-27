@@ -11,6 +11,7 @@ Le délimiteur est « -- » suivi d'une espace puis d'un saut de ligne. Cette
 espace n'est pas une coquille : c'est elle qui fait du délimiteur ce qu'il
 est, et les clients s'en servent pour replier ou griser ce qui suit.
 """
+
 import os
 import tempfile
 import unittest

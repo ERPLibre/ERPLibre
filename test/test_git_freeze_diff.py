@@ -812,31 +812,35 @@ class TestRapport(_Checkout):
     def test_l_historique_prefere_tig(self):
         rapport = self.build("HEAD", fd.CLONES)
         ligne = fd.select_rows(rapport, "1")[0]
-        with patch.object(
-            fd.shutil, "which", return_value="/bin/tig"
-        ), patch.object(fd.subprocess, "Popen") as popen:
+        with (
+            patch.object(fd.shutil, "which", return_value="/bin/tig"),
+            patch.object(fd.subprocess, "Popen") as popen,
+        ):
             popen.return_value.wait.return_value = 0
             fd.open_history(self.racine, ligne)
         self.assertEqual(popen.call_args[0][0][0], "tig")
         self.assertEqual(
             popen.call_args[1]["cwd"], os.path.join(self.racine, "c/alpha")
         )
-        with patch.object(fd.shutil, "which", return_value=None), patch.object(
-            fd.subprocess, "Popen"
-        ) as popen:
+        with (
+            patch.object(fd.shutil, "which", return_value=None),
+            patch.object(fd.subprocess, "Popen") as popen,
+        ):
             popen.return_value.wait.return_value = 0
             fd.open_history(self.racine, ligne)
         self.assertEqual(popen.call_args[0][0][:2], ["git", "log"])
 
     def test_une_plage_s_ouvre_dans_tig_ou_git_log(self):
-        with patch.object(
-            fd.shutil, "which", return_value="/bin/tig"
-        ), patch.object(fd, "_attendre", return_value=3) as lance:
+        with (
+            patch.object(fd.shutil, "which", return_value="/bin/tig"),
+            patch.object(fd, "_attendre", return_value=3) as lance,
+        ):
             self.assertEqual(fd.open_range("/x/clone", "b..g"), 3)
         lance.assert_called_once_with(["tig", "b..g"], "/x/clone")
-        with patch.object(fd.shutil, "which", return_value=None), patch.object(
-            fd, "_attendre", return_value=0
-        ) as lance:
+        with (
+            patch.object(fd.shutil, "which", return_value=None),
+            patch.object(fd, "_attendre", return_value=0) as lance,
+        ):
             fd.open_range("/x/clone", "b..g")
         lance.assert_called_once_with(
             ["git", "log", "--oneline", "--graph", "b..g"], "/x/clone"
@@ -1070,9 +1074,10 @@ class TestBranches(_Checkout):
     def test_graphe_avec_la_pointe(self):
         rapport = self.build("HEAD~2", "HEAD~1")
         ligne = self.par_chemin(rapport)["c/alpha"]
-        with patch.object(
-            fd.shutil, "which", return_value="/bin/tig"
-        ), patch.object(fd, "_attendre", return_value=0) as lance:
+        with (
+            patch.object(fd.shutil, "which", return_value="/bin/tig"),
+            patch.object(fd, "_attendre", return_value=0) as lance,
+        ):
             fd.open_graph(self.racine, ligne)
         commande, chemin = lance.call_args[0]
         self.assertEqual(chemin, self.clone_alpha)
@@ -1082,9 +1087,10 @@ class TestBranches(_Checkout):
         _git(self.clone_alpha, "branch", "-f", "18.0", self.alpha[1])
         rapport = self.build("HEAD~1", fd.CLONES)
         ligne = self.par_chemin(rapport)["c/alpha"]
-        with patch.object(fd.shutil, "which", return_value=None), patch.object(
-            fd, "_attendre", return_value=0
-        ) as lance:
+        with (
+            patch.object(fd.shutil, "which", return_value=None),
+            patch.object(fd, "_attendre", return_value=0) as lance,
+        ):
             fd.open_graph(self.racine, ligne)
         commande = lance.call_args[0][0]
         self.assertEqual(commande[:2], ["git", "log"])
@@ -1093,11 +1099,15 @@ class TestBranches(_Checkout):
 
 class TestLigneDeCommande(_Checkout):
     def main(self, *argv):
-        with patch.object(fd, "new_path", self.racine), patch.object(
-            fd,
-            "default_definitions",
-            side_effect=lambda r: fd.read_worktree(r),
-        ), patch("builtins.print") as sortie:
+        with (
+            patch.object(fd, "new_path", self.racine),
+            patch.object(
+                fd,
+                "default_definitions",
+                side_effect=lambda r: fd.read_worktree(r),
+            ),
+            patch("builtins.print") as sortie,
+        ):
             code = fd.main(list(argv))
         texte = "\n".join(
             " ".join(str(a) for a in appel.args) for appel in sortie.mock_calls

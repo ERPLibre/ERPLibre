@@ -70,11 +70,12 @@ def _lancer(
         snap_dir = Path(tmp, "snap", "bin")
         snap_dir.mkdir(parents=True)
         contenus = {Path(bin_dir, nom): "#!/bin/sh\n" for nom in binaires}
+        contenus.update({Path(snap_dir, nom): "#!/bin/sh\n" for nom in snap})
         contenus.update(
-            {Path(snap_dir, nom): "#!/bin/sh\n" for nom in snap}
-        )
-        contenus.update(
-            {Path(bin_dir, nom): texte for nom, texte in (scripts or {}).items()}
+            {
+                Path(bin_dir, nom): texte
+                for nom, texte in (scripts or {}).items()
+            }
         )
         for chemin, texte in contenus.items():
             chemin.write_text(texte, encoding="utf-8")

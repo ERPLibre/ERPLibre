@@ -427,7 +427,8 @@ class TestLeScriptDeConstruction(unittest.TestCase):
     def _source(self):
         chemin = (
             pathlib.Path(__file__).resolve().parents[1]
-            / "mobile" / "compile_and_run.sh"
+            / "mobile"
+            / "compile_and_run.sh"
         )
         return chemin.read_text(encoding="utf-8")
 
@@ -456,7 +457,9 @@ class TestLeScriptDeConstruction(unittest.TestCase):
         compilation depuis le menu."""
         todo = (
             pathlib.Path(__file__).resolve().parents[1]
-            / "script" / "todo" / "todo.py"
+            / "script"
+            / "todo"
+            / "todo.py"
         ).read_text(encoding="utf-8")
         self.assertIn("--lan-cleartext", todo)
         self.assertIn("mobile_lan_cleartext_ask", todo)
@@ -464,8 +467,10 @@ class TestLeScriptDeConstruction(unittest.TestCase):
     def test_la_question_du_menu_a_ses_deux_langues(self):
         from script.todo.todo_i18n import TRANSLATIONS
 
-        for cle in ("mobile_lan_cleartext_ask",
-                    "mobile_lan_cleartext_warning"):
+        for cle in (
+            "mobile_lan_cleartext_ask",
+            "mobile_lan_cleartext_warning",
+        ):
             self.assertIn(cle, TRANSLATIONS, cle)
             for langue in ("fr", "en"):
                 self.assertTrue(TRANSLATIONS[cle][langue].strip(), cle)

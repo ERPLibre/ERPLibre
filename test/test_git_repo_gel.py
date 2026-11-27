@@ -725,9 +725,11 @@ class _CheckoutFactice(unittest.TestCase):
                 **kw,
             )
 
-        with patch.object(gel, "new_path", self.dossier), patch.object(
-            gel, "plan_freeze", side_effect=plan_factice
-        ), patch("builtins.print") as imprime:
+        with (
+            patch.object(gel, "new_path", self.dossier),
+            patch.object(gel, "plan_freeze", side_effect=plan_factice),
+            patch("builtins.print") as imprime,
+        ):
             code = gel.main(list(argv))
         return code, "\n".join(
             " ".join(map(str, a.args)) for a in imprime.mock_calls
@@ -1047,9 +1049,10 @@ class TestDefaultInputPaths(_CheckoutFactice):
                     sortie,
                     "--freeze",
                 ]
-                with patch("sys.argv", argv), patch(
-                    "builtins.print"
-                ) as imprime:
+                with (
+                    patch("sys.argv", argv),
+                    patch("builtins.print") as imprime,
+                ):
                     fusion.main()
                 texte = " ".join(
                     " ".join(map(str, a.args)) for a in imprime.mock_calls

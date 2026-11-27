@@ -648,8 +648,7 @@ class SealMenuMixin:
             )
         else:
             print(
-                f"\t✅ {t('Validity:')} {periode},"
-                f" {t('%s days left') % reste}"
+                f"\t✅ {t('Validity:')} {periode}, {t('%s days left') % reste}"
             )
 
     def _seal_status_keys_in_git(self, empreintes=frozenset()):

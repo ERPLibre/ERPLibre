@@ -12,6 +12,7 @@ rien tout seul : le même nombre nomme un autre message dans chaque
 dossier. Un résultat qui perdrait le sien ferait lire le corps du voisin
 et ranger le mauvais message.
 """
+
 import os
 import tempfile
 import unittest

@@ -526,12 +526,10 @@ class TestBoutEnBout(unittest.TestCase):
 
     def lancer(self, *argv, environ=None):
         argv = ["--db", BASE, "--report_json", self.rapport] + list(argv)
-        with mock.patch.object(
-            rpt.Rpc, "authentifier", return_value=7
-        ), mock.patch.object(
-            rpt.Rpc, "appel", side_effect=self.faux.appel
-        ), mock.patch(
-            "builtins.print"
+        with (
+            mock.patch.object(rpt.Rpc, "authentifier", return_value=7),
+            mock.patch.object(rpt.Rpc, "appel", side_effect=self.faux.appel),
+            mock.patch("builtins.print"),
         ):
             code = rpt.main(
                 argv, environ=self.ENV if environ is None else environ

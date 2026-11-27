@@ -5,6 +5,7 @@ faire les SMS, gere l'encodage et le decoupage en segments, et il tient
 deja les ports. Lui prendre le modem pour refaire ce qu'il fait bien
 n'apporterait que des occasions de se tromper.
 """
+
 import re
 
 from .device import _run, mmcli_present
@@ -65,15 +66,17 @@ def lire(ident):
     if code != 0:
         return {}
     res = {}
-    for cle, motif in (("numero", r"number:\s*(\S+)"),
-                       ("texte", r"text:\s*(.+)"),
-                       ("etat", r"state:\s*(\S+)"),
-                       # Un message RECU porte « timestamp », un message
-                       # ENVOYE porte « discharge timestamp » : l'accuse de
-                       # remise. Les deux disent quand, et l'un des deux
-                       # manque toujours.
-                       ("horodatage", r"(?<!discharge )timestamp:\s*(\S+)"),
-                       ("remis_le", r"discharge timestamp:\s*(\S+)")):
+    for cle, motif in (
+        ("numero", r"number:\s*(\S+)"),
+        ("texte", r"text:\s*(.+)"),
+        ("etat", r"state:\s*(\S+)"),
+        # Un message RECU porte « timestamp », un message
+        # ENVOYE porte « discharge timestamp » : l'accuse de
+        # remise. Les deux disent quand, et l'un des deux
+        # manque toujours.
+        ("horodatage", r"(?<!discharge )timestamp:\s*(\S+)"),
+        ("remis_le", r"discharge timestamp:\s*(\S+)"),
+    ):
         m = re.search(motif, sortie)
         if m:
             res[cle] = m.group(1).strip()
@@ -90,5 +93,7 @@ def supprimer(index, ident):
     """
     if not mmcli_present():
         return False
-    code, _sortie = _run(["mmcli", "-m", str(index), f"--messaging-delete-sms={ident}"])
+    code, _sortie = _run(
+        ["mmcli", "-m", str(index), f"--messaging-delete-sms={ident}"]
+    )
     return code == 0
