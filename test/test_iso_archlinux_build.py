@@ -774,6 +774,26 @@ class TestProfilesDocument(unittest.TestCase):
         home = [l for l, c in by_lang["en"] if c.endswith("home.sh")][0]
         self.assertEqual(home, "ERPLibre Home (no Odoo)")
 
+    def test_profiles_read_from_any_working_directory(self):
+        # Le conteneur de construction ne tourne pas à la racine du dépôt :
+        # la table des versions Odoo se lit quand même, et le répertoire
+        # courant de l'appelant est rendu tel quel.
+        attendu = build_iso.qemu_profiles_by_lang()
+        saved = os.getcwd()
+        with tempfile.TemporaryDirectory() as ailleurs:
+            os.chdir(ailleurs)
+            try:
+                self.assertEqual(build_iso.qemu_profiles_by_lang(), attendu)
+                self.assertEqual(
+                    os.path.realpath(os.getcwd()), os.path.realpath(ailleurs)
+                )
+            finally:
+                os.chdir(saved)
+        self.assertIn(
+            "make install_os && make install_odoo_18",
+            [c for _l, c in attendu["fr"]],
+        )
+
     def test_network_source_and_unit(self):
         doc = _doc()
         self.assertEqual(

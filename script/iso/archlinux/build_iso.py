@@ -328,18 +328,28 @@ def _qemu_mixin():
 def qemu_profiles_by_lang(langs=("fr", "en")):
     """{lang: [(libellé, commande)]} de _qemu_install_profiles, une liste
     par langue. La langue de todo_i18n est forcée le temps de l'appel, puis
-    rétablie : rien n'est écrit dans env_var.sh."""
+    rétablie : rien n'est écrit dans env_var.sh.
+
+    La table lit le catalogue des versions Odoo par un chemin relatif au
+    répertoire courant (conf/supported_version_erplibre.json, comme tout le
+    TODO) : l'appel se fait depuis la racine du dépôt, puis le répertoire
+    courant est rétabli. Le conteneur de construction, lancé ailleurs que
+    dans /src, et offline_payload, lancé de n'importe où, rendent ainsi la
+    même table que le TODO."""
     mixin = _qemu_mixin()
     from script.todo import todo_i18n
 
     saved = todo_i18n._current_lang
+    saved_cwd = os.getcwd()
     out = {}
     try:
+        os.chdir(REPO_ROOT)
         for lang in langs:
             todo_i18n._current_lang = lang
             out[lang] = list(mixin()._qemu_install_profiles())
     finally:
         todo_i18n._current_lang = saved
+        os.chdir(saved_cwd)
     return out
 
 
