@@ -372,21 +372,35 @@ class TestCompareDatabaseApplication(unittest.TestCase):
                 self.assertIn("required", erreur)
                 self.assertEqual(sortie, "")
 
-    @unittest.expectedFailure
     def test_une_cle_absente_de_l_entete_est_refusee(self):
-        """DÉFAUT : une --compare_key absente de l'en-tête des deux CSV
-        donne None pour chaque ligne ; les deux fichiers se résument alors
-        à {None} et le rapport annonce « 1 same », 0 différence, comme si
-        les fichiers étaient identiques. Une faute de frappe dans la clé
-        passe pour un résultat."""
+        """Une --compare_key absente de l'en-tête donnerait None pour chaque
+        ligne : les deux fichiers se résumeraient à {None} et passeraient
+        pour identiques. main() refuse la clé, nomme le fichier fautif et
+        sort avec le code 1 sans rien comparer, que la clé manque aux deux
+        fichiers ou à un seul."""
         csv_1 = self._csv("a.csv", [{"name": "mod_a", "state": "installed"}])
         csv_2 = self._csv("b.csv", [{"name": "mod_b", "state": "installed"}])
-        sortie, _erreur, code = _lancer(
-            compare_database_application,
-            ["--csv_1", csv_1, "--csv_2", csv_2, "--compare_key", "nom"],
+        csv_3 = self._csv(
+            "c.csv", [{"nom": "mod_c", "state": "installed"}], ("nom", "state")
         )
-        self.assertNotIn("{None}", sortie)
-        self.assertNotIn(code, (None, 0))
+        for argv, fautif in (
+            (
+                ["--csv_1", csv_1, "--csv_2", csv_2, "--compare_key", "nom"],
+                csv_1,
+            ),
+            (
+                ["--csv_1", csv_3, "--csv_2", csv_2, "--compare_key", "nom"],
+                csv_2,
+            ),
+        ):
+            with self.subTest(argv=argv):
+                sortie, erreur, code = _lancer(
+                    compare_database_application, argv
+                )
+                self.assertEqual(code, 1)
+                self.assertEqual(sortie, "")
+                self.assertIn("Key nom not in the header of", erreur)
+                self.assertIn(fautif, erreur)
 
 
 class TestGetModuleListFromDatabase(unittest.TestCase):

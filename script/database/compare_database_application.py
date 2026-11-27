@@ -6,6 +6,7 @@ import argparse
 import csv
 import logging
 import os
+import sys
 
 _logger = logging.getLogger(__name__)
 
@@ -43,6 +44,20 @@ def main():
         with open(config.csv_2, mode="r") as csv_file_2:
             csv_reader_1 = csv.DictReader(csv_file_1)
             csv_reader_2 = csv.DictReader(csv_file_2)
+            # A key missing from a header reads as None on every row: both
+            # files would shrink to {None} and compare as identical.
+            for path, reader in (
+                (config.csv_1, csv_reader_1),
+                (config.csv_2, csv_reader_2),
+            ):
+                fieldnames = reader.fieldnames or []
+                if config.compare_key not in fieldnames:
+                    print(
+                        f"Key {config.compare_key} not in the header of"
+                        f" {path}: {', '.join(fieldnames)}",
+                        file=sys.stderr,
+                    )
+                    sys.exit(1)
             lst_csv_1 = [a.get(config.compare_key) for a in csv_reader_1]
             lst_csv_2 = [a.get(config.compare_key) for a in csv_reader_2]
     set_csv_1 = set(lst_csv_1)
