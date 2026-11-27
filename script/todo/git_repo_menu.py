@@ -50,6 +50,7 @@ from script.git import (  # noqa: E402
     manifest_freeze,
     repo_apply,
     repo_stats,
+    repo_sync_guard,
     repo_upgrade,
 )
 from script.todo.todo_couleur import bleu_poudre, retour  # noqa: E402
@@ -305,6 +306,9 @@ class GitRepoMenuMixin:
         """
         if not self._git_repo_synchro_sure(gel=False):
             return 1
+        # La reconfiguration avertit par son script, qui lance son propre
+        # « repo sync » : ici, le sync part directement.
+        repo_sync_guard.avertir(RACINE, sortie=sys.stdout)
         parallele = os.cpu_count() or 4
         cmd = f"{REPO_BIN} sync -c -j{parallele}"
         print(f"  {t('Will execute:')} {cmd}")

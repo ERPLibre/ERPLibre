@@ -56,6 +56,7 @@ from script.git import (  # noqa: E402
     github_fork,
     manifest_fork,
     manifest_freeze,
+    repo_sync_guard,
     repo_upgrade,
 )
 
@@ -1448,6 +1449,13 @@ def commandes_synchro(racine, chemin=None, gel=None, local=False):
     return [fusion, synchro]
 
 
+def synchroniser(racine, chemin=None, local=False):
+    """`commandes_synchro` lancées dans `racine`, après l'avertissement
+    des dépôts que le sync va détacher de leur branche datée."""
+    repo_sync_guard.avertir(racine, [chemin] if chemin else None)
+    return executer(commandes_synchro(racine, chemin, local=local), racine)
+
+
 def executer(commandes, racine):
     """Lance `commandes` dans `racine`, sortie au terminal ; s'arrête au
     premier échec. Rend le code de sortie."""
@@ -1712,7 +1720,7 @@ def main(argv=None):
                 )
                 return 0
             print(f"kept as {mettre_de_cote(plan['path'], racine)}")
-            return executer(commandes_synchro(racine, plan["path"]), racine)
+            return synchroniser(racine, plan["path"])
         if args.commande == "pulls":
             client = _client(racine)
             if not client:
@@ -1857,12 +1865,12 @@ def main(argv=None):
                 f"{' + remote ' + remote if remote else ''}"
             )
             if args.apply:
-                return executer(commandes_synchro(racine, local=True), racine)
+                return synchroniser(racine, local=True)
             return 0
         remotes, projet = trouver_projet(version, args.chemin)
         chemin = os.path.join(racine, projet["path"])
         if args.commande == "sync":
-            return executer(commandes_synchro(racine, projet["path"]), racine)
+            return synchroniser(racine, projet["path"])
         if args.commande == "refreeze":
             res = regeler(version, args.chemin, racine, args.commit)
             print(

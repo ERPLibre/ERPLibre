@@ -87,7 +87,7 @@ RUN cd $ODOO_PREFIX && \
     python -m venv .venv.erplibre && \
     source ./.venv.erplibre/bin/activate && \
     pip3 install -r requirement/erplibre_require-ments-docker.txt && \
-    { python -c "import script.version.update_env_version, script.git.git_merge_repo_manifest" || \
+    { python -c "import script.version.update_env_version, script.git.git_merge_repo_manifest, script.git.repo_sync_guard" || \
       { echo "Le python de l'image ($(python -V 2>&1)) ne fait pas tourner l'outillage : prendre une version Odoo plus recente." ; exit 1 ; } ; }
 
 RUN cd $ODOO_PREFIX && \

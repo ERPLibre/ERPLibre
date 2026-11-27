@@ -24516,6 +24516,14 @@ TRANSLATIONS = {
         "fr": "La branche du fork en entier, puis sa branche amont :",
         "en": "The whole fork branch, then its upstream branch:",
     },
+    "repo sync will detach HEAD from these dated upgrade branches:": {
+        "fr": "repo sync va détacher HEAD de ces branches datées de mise à niveau :",
+        "en": "repo sync will detach HEAD from these dated upgrade branches:",
+    },
+    "The branches keep their commits. To return to one after the sync:": {
+        "fr": "Les branches gardent leurs commits. Pour revenir sur l'une après le sync :",
+        "en": "The branches keep their commits. To return to one after the sync:",
+    },
     "Odoo core: about 4 GiB to download": {
         "fr": "cœur d'Odoo : environ 4 Gio à télécharger",
         "en": "Odoo core: about 4 GiB to download",
