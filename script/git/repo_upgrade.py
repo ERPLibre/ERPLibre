@@ -605,8 +605,9 @@ def commande_fetch_superficiel(chemin, remote, branche, profondeur=None):
 
 
 # Compléter un clone superficiel rapatrie l'historique entier de la branche
-# du fork puis de son amont : des centaines de mégaoctets pour un cœur Odoo.
-DELAI_APPROFONDIR = 3600
+# du fork puis de son amont : environ 4 Gio pour un cœur Odoo. Trois heures
+# couvrent ce volume jusqu'à environ 0,4 Mio/s.
+DELAI_APPROFONDIR = 3 * 3600
 
 
 def a_approfondir(constat, racine=REPO_ROOT):
