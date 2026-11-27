@@ -8296,6 +8296,34 @@ TRANSLATIONS = {
         "fr": "Ajouter chaque VM à ~/.ssh/config",
         "en": "Add each VM to ~/.ssh/config",
     },
+    "Stable IP address across reboots": {
+        "fr": "Adresse IP stable d'un démarrage à l'autre",
+        "en": "Stable IP address across reboots",
+    },
+    "Stable IP:": {
+        "fr": "Adresse IP stable :",
+        "en": "Stable IP:",
+    },
+    "DHCP reservation and kept lease": {
+        "fr": "Réservation DHCP et bail gardé",
+        "en": "DHCP reservation and kept lease",
+    },
+    "DHCP reservation only": {
+        "fr": "Réservation DHCP seulement",
+        "en": "DHCP reservation only",
+    },
+    "Kept lease only": {
+        "fr": "Bail gardé seulement",
+        "en": "Kept lease only",
+    },
+    "Neither: the address may change on reboot": {
+        "fr": "Aucun : l'adresse peut changer au redémarrage",
+        "en": "Neither: the address may change on reboot",
+    },
+    "Choice (Enter = default): ": {
+        "fr": "Choix (Entrée = défaut) : ",
+        "en": "Choice (Enter = default): ",
+    },
     "Parallelism": {
         "fr": "Parallélisme",
         "en": "Parallelism",

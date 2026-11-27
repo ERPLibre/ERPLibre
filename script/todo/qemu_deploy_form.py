@@ -44,6 +44,7 @@ from script.todo.deploy_form_lib import (  # noqa: F401
     RES_FIELDS,
     RES_FMT,
     SELECT_TO_FIELD,
+    STABLE_IP_CHOICES,
     apply_overrides,
     apply_profile,
     balloon_max,
@@ -72,6 +73,7 @@ from script.todo.deploy_form_lib import (  # noqa: F401
     res_row_widgets,
     res_value,
     run_deploy_progress,
+    stable_ip_choice,
     vm_name,
     vm_status,
 )
@@ -351,6 +353,19 @@ def run_deploy_form(ctx, run_app: bool = True):
                         t("Add each VM to ~/.ssh/config"),
                         value=defaults.get("add_ssh_config", True),
                         id="f_sshcfg",
+                    )
+                    # Rangée avec SSH : c'est l'adresse que l'entrée
+                    # ~/.ssh/config et known_hosts retiennent qui doit
+                    # survivre au redémarrage.
+                    yield Static(
+                        f"  {t('Stable IP address across reboots')}",
+                        classes="grouptitle",
+                    )
+                    yield Select(
+                        [(t(lbl), val) for val, lbl in STABLE_IP_CHOICES],
+                        value=stable_ip_choice(defaults.get("stable_ip")),
+                        allow_blank=False,
+                        id="f_stable_ip",
                     )
                     yield from self.compose_credentials()
                     yield from self.compose_python()
@@ -1289,6 +1304,9 @@ def run_deploy_form(ctx, run_app: bool = True):
                 **self.extras_values(),
                 "install": install,
                 "add_ssh_config": self.query_one("#f_sshcfg", Checkbox).value,
+                "stable_ip": stable_ip_choice(
+                    self.query_one("#f_stable_ip", Select).value
+                ),
                 # Une exécution par installation : le nombre de VM retenues
                 # fait foi. Le déploiement le borne ensuite à ce même nombre,
                 # donc une valeur haute ne crée jamais de travailleur inutile.

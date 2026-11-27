@@ -78,6 +78,7 @@ import urllib.error
 import urllib.request
 import warnings
 import zlib
+from collections.abc import Callable
 from pathlib import Path
 
 # --------------------------------------------------------------------------- #
@@ -1057,6 +1058,26 @@ def sudo_facts(disk_dir: Path | None = None, image_dir: Path | None = None):
     return faits
 
 
+def sudo_lignes_reservation() -> list[str]:
+    """Pourquoi root en mode --ip-reservation-only, en français.
+
+    Ce mode ne lance que virsh, sur qemu:///system, et n'écrit dans aucun
+    répertoire : le motif d'écriture que constate sudo_facts() y serait faux.
+    Quand qemu:///system répond déjà sans sudo — groupe libvirt actif dans
+    la session —, la dernière ligne dit que --no-sudo suffit.
+    """
+    lignes = [
+        "lire le bail et la MAC de la VM (virsh domifaddr, domiflist)",
+        "poser la réservation DHCP dans le réseau libvirt"
+        " (virsh net-dumpxml, net-update)",
+    ]
+    if libvirt_ready(False):
+        lignes.append(
+            "qemu:///system répond déjà sans sudo : --no-sudo suffit à ce mode"
+        )
+    return lignes
+
+
 def sudo_lignes(faits) -> list[str]:
     """Les faits mis en phrases, en français, pour ce script."""
     lignes = []
@@ -1392,26 +1413,35 @@ def run_watched(
 class Runner:
     """Exécute (ou affiche, en dry-run) les commandes, avec sudo au besoin."""
 
-    def __init__(self, use_sudo: bool, dry_run: bool) -> None:
+    def __init__(
+        self,
+        use_sudo: bool,
+        dry_run: bool,
+        raisons: Callable[[], list[str]] | None = None,
+    ) -> None:
         self.use_sudo = use_sudo
         self.dry_run = dry_run
         # L'explication n'est due qu'UNE fois : sudo garde sa réponse quelques
         # minutes, et la répéter à chaque étape noierait le journal.
         self._sudo_dit = False
+        # Les raisons de root, appelées au moment de l'annonce seulement :
+        # sudo_facts() interroge la machine. Un mode qui sait d'avance ce
+        # qu'il fait sous sudo passe les siennes.
+        self._raisons = raisons or (lambda: sudo_lignes(sudo_facts()))
 
     def _annoncer_sudo(self) -> None:
         """Dit pourquoi root, AVANT que sudo ne réclame le mot de passe.
 
         Avant et non après : sudo n'explique jamais ce qu'il sert à faire, et
         un mot de passe tapé sans savoir ce qu'il autorise est donné à
-        l'aveugle. Les raisons sont constatées sur la machine, pas affirmées —
-        voir sudo_facts().
+        l'aveugle. Par défaut, les raisons sont constatées sur la machine, pas
+        affirmées — voir sudo_facts().
         """
         if self._sudo_dit:
             return
         self._sudo_dit = True
         print("\n🔑 sudo va demander votre mot de passe, pour :")
-        for ligne in sudo_lignes(sudo_facts()):
+        for ligne in self._raisons():
             print(f"     {ligne}")
 
     def run(
@@ -5528,15 +5558,16 @@ def build_cloud_config(
     # dès le PREMIER boot. C'est le point : ils sont là avant l'installation
     # d'ERPLibre, et encore là si elle échoue — le moment où l'on se connecte
     # justement à la main.
-    # Trois sources pour un seul bloc « write_files » : le guide de
-    # connexion, le clavier là où cloud-init ne sait pas le poser, et les
-    # fichiers du cache. write_files_lines reçoit UNE liste et n'émet qu'une
-    # clé : les concaténer ne peut pas produire le doublon qui ferait perdre
-    # le premier bloc en silence.
+    # Quatre sources pour un seul bloc « write_files » : le guide de
+    # connexion, le clavier là où cloud-init ne sait pas le poser, les
+    # fichiers du cache et le script du bail gardé. write_files_lines
+    # reçoit UNE liste et n'émet qu'une clé : les concaténer ne peut pas
+    # produire le doublon qui ferait perdre le premier bloc en silence.
     lines += write_files_lines(
         guide_files(args)
         + keyboard_files(distro, args.keyboard_layout, args.keyboard_variant)
         + cache_files(args)
+        + keep_lease_files(args)
     )
     # apt update/upgrade désactivés par défaut : sur un réseau lent/instable
     # ils font pendre cloud-init au 1er boot (et retardent la dispo SSH). SSH
@@ -5566,6 +5597,7 @@ def build_cloud_config(
     # En TÊTE : ce qui suit peut télécharger, et sans magasin de confiance à
     # jour un invité rejette le certificat que le cache présente.
     lines += cache_runcmd(args)
+    lines += keep_lease_runcmd(args)
     lines += [
         "  - systemctl enable --now ssh 2>/dev/null"
         " || systemctl enable --now sshd 2>/dev/null || true",
@@ -7397,15 +7429,32 @@ def _ip_reachable(ip: str, port: int = 22, timeout: float = 3) -> bool:
         return False
 
 
+class DomaineDisparu(Exception):
+    """Le domaine dont on attend le bail n'existe plus."""
+
+
 def wait_for_ip(name: str, use_sudo: bool, timeout: int) -> str | None:
     """Interroge les baux DHCP libvirt jusqu'à obtenir l'IPv4 de la VM. Une VM
     peut avoir PLUSIEURS baux (l'image demande d'abord une IP avec le hostname
     par défaut « ubuntu », puis cloud-init fixe le vrai hostname -> 2e bail) :
     on renvoie une IP JOIGNABLE (sshd up), sinon la plus récente, jamais
     aveuglément la 1re (souvent le bail précoce périmé, « No route to host »).
+
+    Lève DomaineDisparu dès que le domaine n'existe plus : sans cela, la
+    boucle interroge virsh toutes les 3 s jusqu'au délai — 30 min pour le
+    processus détaché de ip_reserve_later —, et chaque appel sous sudo laisse
+    une entrée au journal. Un échec de « domifaddr » ne suffit pas à le
+    conclure : un domaine éteint, un libvirt momentanément injoignable le font
+    échouer aussi. Seul domaine_present rendant False l'établit ; None,
+    indéterminé, laisse la boucle continuer.
     """
+    # L'URI est imposée comme pour domaine_present : sans elle, un compte non
+    # root sous --no-sudo interroge qemu:///session, où le domaine n'existe
+    # pas, et les deux lectures se contrediraient.
     base = (["sudo"] if use_sudo else []) + [
         "virsh",
+        "-c",
+        LIBVIRT_URI,
         "domifaddr",
         name,
         "--source",
@@ -7415,12 +7464,396 @@ def wait_for_ip(name: str, use_sudo: bool, timeout: int) -> str | None:
     ips: list[str] = []
     while time.time() < deadline:
         res = subprocess.run(base, capture_output=True, text=True)
+        if res.returncode != 0 and domaine_present(name, use_sudo) is False:
+            raise DomaineDisparu(name)
         ips = re.findall(r"(\d+\.\d+\.\d+\.\d+)", res.stdout)
         for ip in ips:
             if _ip_reachable(ip):
                 return ip
         time.sleep(3)
     return ips[-1] if ips else None
+
+
+# --------------------------------------------------------------------------- #
+# Adresse stable : réservation DHCP sur l'hôte, bail gardé dans l'invité
+# --------------------------------------------------------------------------- #
+# Deux mécanismes indépendants, actifs par défaut tous les deux, qui ferment
+# la même porte par ses deux côtés.
+#
+# Côté HÔTE, une réservation MAC -> IP dans le réseau libvirt de la VM. Le
+# dnsmasq de libvirt ne rend alors à cette MAC que cette adresse, et ne la
+# donne à aucune autre, quel que soit l'identifiant de client que présente
+# l'invité — un initrd et le système installé n'envoient pas le même. Elle
+# est posée d'après le PREMIER bail joignable.
+#
+# Côté INVITÉ, le bail est gardé à l'arrêt. systemd-networkd envoie par défaut
+# un DHCPRELEASE en s'arrêtant : dnsmasq oublie alors le bail, et l'adresse
+# qu'il offre au démarrage suivant n'est plus garantie. NetworkManager, lui,
+# laisse ses connexions en place à l'arrêt et redemande la même adresse au
+# démarrage : il n'a besoin de rien. Le bail gardé suffit tant que personne ne
+# prend l'adresse pendant que la VM est éteinte ; la réservation tient même
+# alors, mais n'existe que sur l'hôte qui l'a posée.
+
+# Le script posé dans l'invité. Il cherche, pour chaque lien Ethernet que
+# systemd-networkd gère, le fichier .network qui s'y applique, et lui ajoute
+# un fichier complémentaire « SendRelease=no ». Le nom du fichier n'est pas
+# deviné : il dépend du générateur (netplan, le rendu networkd de cloud-init)
+# et, sur certaines images, du nom réel de l'interface. Sans systemd-networkd
+# — NetworkManager —, « networkctl list » ne rend rien et le script ne fait
+# rien. « networkctl reload » applique le complément à chaud : le client DHCP
+# est reconfiguré et redemande la même adresse, sans relâcher la sienne.
+KEEP_LEASE_SCRIPT = "/usr/local/sbin/erplibre-keep-lease"
+KEEP_LEASE_DROPIN = "50-erplibre-keep-lease.conf"
+KEEP_LEASE_BODY = f"""#!/bin/sh
+# Garde le bail DHCP à l'arrêt : un complément SendRelease=no pour chaque
+# fichier .network que systemd-networkd applique à un lien Ethernet.
+# Posé par cloud-init ; se relance sans effet de bord.
+command -v networkctl >/dev/null 2>&1 || exit 0
+for lien in $(networkctl list --no-legend 2>/dev/null \\
+    | awk '$3 == "ether" {{print $2}}'); do
+  fichier=$(networkctl status "$lien" 2>/dev/null \\
+    | sed -n 's/^ *Network File:[[:space:]]*//p')
+  case "$fichier" in /*.network) ;; *) continue ;; esac
+  dossier="/etc/systemd/network/${{fichier##*/}}.d"
+  mkdir -p "$dossier" || continue
+  printf '[DHCPv4]\\nSendRelease=no\\n' > "$dossier/{KEEP_LEASE_DROPIN}"
+done
+networkctl reload 2>/dev/null || true
+"""
+
+
+def keep_lease_files(
+    args: argparse.Namespace,
+) -> list[tuple[str, str, str, str]]:
+    """Le script du bail gardé, pour write_files ; vide sans --keep-lease.
+
+    L'attribut absent vaut « non » : un appelant qui bâtit ses arguments à la
+    main — la voie Proxmox — n'en reçoit pas sans l'avoir demandé. L'option
+    de la ligne de commande, elle, est active par défaut.
+    """
+    if not getattr(args, "keep_lease", False):
+        return []
+    return [(KEEP_LEASE_SCRIPT, "0755", KEEP_LEASE_BODY, "")]
+
+
+def keep_lease_runcmd(args: argparse.Namespace) -> list[str]:
+    """L'appel du script, en élément de runcmd ; vide avec --no-keep-lease.
+
+    « || true » : un invité sans systemd-networkd, ou dont /etc/systemd/network
+    n'est pas modifiable, garde son comportement sans faire échouer runcmd.
+    """
+    if not getattr(args, "keep_lease", False):
+        return []
+    return [f"  - {KEEP_LEASE_SCRIPT} || true"]
+
+
+def dhcp_hosts(xml: str) -> list[dict[str, str]]:
+    """Les réservations IPv4 d'un réseau libvirt : [{mac, name, ip}].
+
+    Lit les <host> sous <ip><dhcp> des seules adresses IPv4 : une réservation
+    IPv6 se désigne par « id », pas par MAC, et n'est jamais touchée ici.
+    Un XML illisible rend une liste vide.
+    """
+    import xml.etree.ElementTree as ET
+
+    try:
+        racine = ET.fromstring(xml)
+    except ET.ParseError:
+        return []
+    hotes = []
+    for ip in racine.findall("ip"):
+        if (ip.get("family") or "ipv4") != "ipv4":
+            continue
+        for hote in ip.findall("dhcp/host"):
+            hotes.append(
+                {
+                    "mac": (hote.get("mac") or "").lower(),
+                    "name": hote.get("name") or "",
+                    "ip": hote.get("ip") or "",
+                }
+            )
+    return hotes
+
+
+def dhcp_host_xml(mac: str, name: str = "", ip: str = "") -> str:
+    """L'élément <host> que prend « virsh net-update … ip-dhcp-host ».
+
+    Le nom et l'adresse sont facultatifs : une suppression se désigne par la
+    MAC seule. Les valeurs sont échappées pour un attribut XML.
+    """
+    from xml.sax.saxutils import quoteattr
+
+    attrs = f"mac={quoteattr(mac.lower())}"
+    if name:
+        attrs += f" name={quoteattr(name)}"
+    if ip:
+        attrs += f" ip={quoteattr(ip)}"
+    return f"<host {attrs}/>"
+
+
+def reservation_plan(
+    hosts: list[dict[str, str]],
+    mac: str,
+    name: str,
+    ip: str,
+    domain_macs: set[str],
+) -> tuple[list[dict[str, str]], bool, str]:
+    """Ce qu'il faut faire pour que `mac` -> `ip` soit réservée sous `name`.
+
+    Rend (à_retirer, à_ajouter, conflit). libvirt refuse d'ajouter une
+    réservation qui partage la MAC, le nom OU l'adresse d'une autre : chaque
+    réservation qui en partage un est examinée.
+
+      - déjà exacte (même MAC, même adresse, même nom) : rien à faire ;
+      - même MAC : c'est celle de cette VM — libvirt refuse deux domaines à la
+        même MAC —, périmée : retirée puis remplacée ;
+      - même nom ou même adresse, MAC qu'aucun domaine ne porte : restée
+        d'une VM disparue sans passer par le ménage : retirée ;
+      - même nom ou même adresse, MAC d'un AUTRE domaine existant : conflit.
+        Rien n'est retiré ni ajouté ; `conflit` le décrit.
+
+    `domain_macs` : les MAC de tous les domaines définis, en minuscules.
+    """
+    mac = mac.lower()
+    a_retirer: list[dict[str, str]] = []
+    for hote in hosts:
+        meme_mac = hote["mac"] == mac
+        meme_nom = bool(name) and hote["name"] == name
+        meme_ip = bool(ip) and hote["ip"] == ip
+        if not (meme_mac or meme_nom or meme_ip):
+            continue
+        if meme_mac and meme_ip and hote["name"] == name:
+            return [], False, ""
+        if meme_mac or hote["mac"] not in domain_macs:
+            a_retirer.append(hote)
+            continue
+        quoi = f"l'adresse {ip} est" if meme_ip else f"le nom {name} est"
+        return (
+            [],
+            False,
+            f"{quoi} déjà réservé pour {hote['mac']}"
+            f" ({hote['name'] or '?'} -> {hote['ip'] or '?'}),"
+            " que porte un autre domaine",
+        )
+    return a_retirer, True, ""
+
+
+def net_update_cmd(network: str, action: str, host_xml: str, active: bool) -> list[str]:
+    """La commande « virsh net-update » d'une réservation.
+
+    Sur un réseau actif, « --live --config » change dnsmasq tout de suite ET la
+    définition persistante. Sur un réseau arrêté, « --live » est refusé : la
+    définition seule est changée, et dnsmasq la lira à son démarrage.
+    """
+    portee = ["--live", "--config"] if active else ["--config"]
+    return [
+        "virsh",
+        "-c",
+        LIBVIRT_URI,
+        "net-update",
+        network,
+        action,
+        "ip-dhcp-host",
+        host_xml,
+        *portee,
+    ]
+
+
+def domain_macs(use_sudo: bool) -> set[str]:
+    """Les MAC de tous les domaines définis, en minuscules, sans rien afficher.
+
+    Même lecture que macs_deja_prises, mais muette : elle sert à départager
+    des réservations, pas à montrer les commandes au lecteur.
+    """
+    macs: set[str] = set()
+    for nom in virsh_out(["list", "--all", "--name"], use_sudo).split():
+        macs.update(
+            m.lower()
+            for m in re.findall(
+                r"\b([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})\b",
+                virsh_out(["domiflist", nom], use_sudo),
+            )
+        )
+    return macs
+
+
+def domain_mac_on(name: str, network: str, use_sudo: bool) -> str:
+    """La MAC de l'interface du domaine `name` branchée sur `network`, ou "".
+
+    Lue dans « virsh domiflist », dont les colonnes sont Interface, Type,
+    Source, Modèle, MAC ; l'en-tête, traduit selon la locale, ne porte pas
+    « network » en deuxième colonne et se trouve écarté par le filtre.
+    """
+    for ligne in virsh_out(["domiflist", name], use_sudo).splitlines():
+        champs = ligne.split()
+        if len(champs) >= 5 and champs[1] == "network" and champs[2] == network:
+            return champs[4].lower()
+    return ""
+
+
+def ip_reserve(network: str, name: str, mac: str, ip: str, runner: Runner) -> bool:
+    """Réserve `ip` pour `mac` dans `network`. Vrai si la réservation tient.
+
+    Idempotente : relancée sur une réservation déjà exacte, elle ne change
+    rien. Une réservation périmée de la même VM ou d'une VM disparue est
+    remplacée ; celle d'un autre domaine existant est laissée, et le conflit
+    est dit sans rien changer.
+    """
+    actif, _ = network_state(network, runner.use_sudo)
+    xml = virsh_out(["net-dumpxml", network], runner.use_sudo)
+    if not xml and not runner.dry_run:
+        print(f"  ⚠ réseau « {network} » illisible : aucune réservation.")
+        return False
+    hotes = dhcp_hosts(xml)
+    # Les MAC des domaines ne départagent que les réservations qui partagent
+    # le nom ou l'adresse sous une AUTRE MAC : les lire coûte un virsh par
+    # domaine, inutile dans le cas courant.
+    autres = [
+        h
+        for h in hotes
+        if h["mac"] != mac.lower()
+        and ((name and h["name"] == name) or (ip and h["ip"] == ip))
+    ]
+    a_retirer, a_ajouter, conflit = reservation_plan(
+        hotes, mac, name, ip, domain_macs(runner.use_sudo) if autres else set()
+    )
+    if conflit:
+        print(f"  ⚠ Réservation DHCP non posée : {conflit}.")
+        return False
+    for hote in a_retirer:
+        runner.run(
+            net_update_cmd(network, "delete", dhcp_host_xml(hote["mac"]), actif),
+            privileged=True,
+            check=False,
+            capture=True,
+        )
+    if a_ajouter:
+        code, _ = runner.run(
+            net_update_cmd(network, "add", dhcp_host_xml(mac, name, ip), actif),
+            privileged=True,
+            check=False,
+            capture=True,
+        )
+        if code:
+            print("  ⚠ Réservation DHCP refusée par libvirt.")
+            return False
+    print(f"  Réservation DHCP : {mac} -> {ip} (réseau {network})")
+    return True
+
+
+def ip_reserve_for(name: str, network: str | None, ip: str, runner: Runner) -> bool:
+    """Réserve l'adresse `ip`, déjà obtenue par bail, pour la VM `name`.
+
+    Sans réseau libvirt — un pont de l'hôte, où dnsmasq n'est pas celui de
+    libvirt —, il n'y a rien à réserver ici. L'adresse doit répondre sur le
+    port SSH : un bail précoce, pris par l'image avant que cloud-init ne lui
+    donne son nom, peut encore figurer dans la table et ne mène nulle part.
+    """
+    if not network:
+        print("  Réservation DHCP : sans objet hors d'un réseau libvirt.")
+        return False
+    if not _ip_reachable(ip):
+        print(f"  ⚠ {ip} ne répond pas : réservation DHCP non posée.")
+        return False
+    # Une MAC lue prouve que le domaine existait à cet instant ; sans elle,
+    # domaine_present départage la VM supprimée de la lecture ratée.
+    mac = domain_mac_on(name, network, runner.use_sudo)
+    if not mac and domaine_present(name, runner.use_sudo) is False:
+        print(f"  ⚠ {name} n'existe plus : réservation DHCP non posée.")
+        return False
+    if not mac:
+        print(f"  ⚠ MAC de {name} sur « {network} » illisible : rien posé.")
+        return False
+    return ip_reserve(network, name, mac, ip, runner)
+
+
+# Ce que le processus détaché attend le premier bail. Une VM dont l'image
+# démarre lentement — émulée, ou qui télécharge au premier démarrage — met
+# plusieurs minutes à répondre en SSH.
+IP_RESERVE_TIMEOUT = 1800
+
+
+def sudo_without_prompt() -> bool:
+    """Vrai si sudo accorde root sans mot de passe à un processus détaché.
+
+    Le processus détaché n'a pas de terminal : un sudo qui demande un mot de
+    passe y échoue à chaque appel. La sonde tourne dans une nouvelle session,
+    sans terminal elle non plus, et « -k » écarte le ticket en cache : un
+    ticket lié au terminal n'y est pas visible, et un ticket global peut
+    expirer pendant l'attente. Seul un sudoers sans mot de passe la rend
+    vraie. Joint à une commande, « -k » n'invalide pas le ticket existant.
+    """
+    try:
+        res = subprocess.run(
+            ["sudo", "-n", "-k", "true"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return res.returncode == 0
+
+
+def ip_reserve_later(args: argparse.Namespace) -> None:
+    """Pose la réservation en arrière-plan, quand la VM aura son bail.
+
+    Sert « --no-wait-ip » : le déploiement rend la main tout de suite, et un
+    processus détaché attend le premier bail joignable, puis réserve. C'est ce
+    même script, relancé en mode --ip-reservation-only, si bien que la règle
+    de réservation n'existe qu'une fois.
+
+    Hors root et sans --no-sudo, le processus n'est lancé que si sudo répond
+    sans mot de passe : sinon chacun de ses virsh échoue, il attend en vain
+    jusqu'au délai et ne réserve rien, sans que personne ne le voie. La
+    commande à lancer soi-même est affichée à la place.
+    """
+    if not args.no_sudo and os.geteuid() != 0 and not sudo_without_prompt():
+        manuel = [
+            str(Path(__file__).resolve()),
+            "--ip-reservation-only",
+            "--name",
+            args.name,
+            "--network",
+            args.network,
+        ]
+        print(
+            "  ⚠ Réservation DHCP non programmée : sudo demande un mot de"
+            " passe, qu'un processus détaché ne peut pas saisir.\n"
+            "    Une fois la VM démarrée, la poser par :\n"
+            f"      {shlex.join(manuel)}"
+        )
+        return
+    cmd = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "--ip-reservation-only",
+        "--name",
+        args.name,
+        "--network",
+        args.network,
+        "--ip-timeout",
+        str(IP_RESERVE_TIMEOUT),
+    ]
+    if args.no_sudo:
+        cmd.append("--no-sudo")
+    try:
+        subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"  ⚠ réservation DHCP non programmée ({exc}).")
+        return
+    print(
+        "  Réservation DHCP : posée en arrière-plan dès le premier bail"
+        f" (au plus {IP_RESERVE_TIMEOUT // 60} min)."
+    )
 
 
 def ssh_command(user: str, ip: str, has_key: bool) -> str:
@@ -7559,6 +7992,28 @@ def build_parser() -> argparse.ArgumentParser:
         "--network",
         default="network=default,model=virtio",
         help="Argument --network de virt-install.",
+    )
+    g_vm.add_argument(
+        "--ip-reservation",
+        dest="ip_reservation",
+        action="store_true",
+        default=True,
+        help="Réserve dans le réseau libvirt l'adresse du premier bail de la "
+        "VM (MAC -> IP), pour qu'elle la retrouve à chaque démarrage. C'est "
+        "le défaut. Sans objet hors d'un réseau libvirt.",
+    )
+    g_vm.add_argument(
+        "--no-ip-reservation",
+        dest="ip_reservation",
+        action="store_false",
+        help="Ne pose aucune réservation DHCP sur l'hôte.",
+    )
+    g_vm.add_argument(
+        "--ip-reservation-only",
+        action="store_true",
+        help="Pose seulement la réservation DHCP de la VM --name, déjà "
+        "définie, d'après son bail (attendu au plus --ip-timeout s), puis "
+        "quitte. Sert aussi aux VM déployées avant l'option.",
     )
     g_vm.add_argument(
         "--graphics",
@@ -7763,6 +8218,22 @@ def build_parser() -> argparse.ArgumentParser:
         "certificat inconnu.",
     )
     g_cloud.add_argument(
+        "--keep-lease",
+        dest="keep_lease",
+        action="store_true",
+        default=True,
+        help="L'invité garde son bail DHCP à l'arrêt : systemd-networkd "
+        "n'envoie plus de DHCPRELEASE, et le serveur offre la même adresse au "
+        "démarrage suivant. C'est le défaut. Sans effet sous NetworkManager, "
+        "qui ne relâche pas son bail à l'arrêt.",
+    )
+    g_cloud.add_argument(
+        "--no-keep-lease",
+        dest="keep_lease",
+        action="store_false",
+        help="Laisse l'invité relâcher son bail à l'arrêt, comme son image.",
+    )
+    g_cloud.add_argument(
         "--apt-update",
         action="store_true",
         help="Exécute « apt update » au 1er boot (package_update). Désactivé "
@@ -7919,6 +8390,31 @@ def main() -> None:
             args.force_reinstall,
         )
         return
+
+    # Réservation seule d'une VM existante : ni image ni distro, seulement le
+    # bail que libvirt connaît.
+    if args.ip_reservation_only:
+        if not args.name:
+            sys.exit("Erreur : --ip-reservation-only demande --name.")
+        runner = Runner(
+            use_sudo=not args.no_sudo and os.geteuid() != 0,
+            dry_run=args.dry_run,
+            raisons=sudo_lignes_reservation,
+        )
+        # wait_for_ip lance sudo hors de Runner.run : l'annonce le précède.
+        if runner.use_sudo:
+            runner._annoncer_sudo()
+        try:
+            ip = wait_for_ip(args.name, runner.use_sudo, args.ip_timeout)
+        except DomaineDisparu:
+            sys.exit(
+                f"Le domaine {args.name} n'existe plus : attente du bail"
+                " arrêtée, rien n'est réservé."
+            )
+        if not ip:
+            sys.exit(f"Aucun bail pour {args.name} : rien n'est réservé.")
+        ok = ip_reserve_for(args.name, network_name(args.network), ip, runner)
+        sys.exit(0 if ok else 1)
 
     versions, default_version = DISTROS[args.distro]
     if args.version is None:
@@ -8238,16 +8734,32 @@ def main() -> None:
     print("  virsh list --all")
     print(f"  virsh console {args.name}   # Ctrl+] pour quitter")
 
+    # La réservation suit l'adresse d'un BAIL : l'installateur Debian pose
+    # une adresse fixe et n'en prend aucun.
+    reserver = args.ip_reservation and not installer
     if args.dry_run:
         print("\n  Connexion SSH (IP attribuée au 1er boot) :")
         print(f"    {ssh_command(args.user, '<IP>', has_key)}")
+        if reserver and network_name(args.network):
+            print(
+                "  Réservation DHCP : posée au premier bail, dans le réseau"
+                f" « {network_name(args.network)} »."
+            )
         return
     if args.no_wait_ip:
         print(f"\n  Récupérer l'IP : virsh domifaddr {args.name} --source lease")
+        if reserver and network_name(args.network):
+            ip_reserve_later(args)
         return
 
     print(f"\n  Attente de l'IP (bail DHCP, max {args.ip_timeout} s)…")
-    ip = wait_for_ip(args.name, runner.use_sudo, args.ip_timeout)
+    try:
+        ip = wait_for_ip(args.name, runner.use_sudo, args.ip_timeout)
+    except DomaineDisparu:
+        print(f"  {args.name} n'existe plus : attente de l'IP arrêtée.")
+        return
+    if ip and reserver:
+        ip_reserve_for(args.name, network_name(args.network), ip, runner)
     if ip:
         print(f"  IP : {ip}")
         print("  Connexion SSH :")
