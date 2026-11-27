@@ -2412,6 +2412,9 @@ class QemuInstallMixin:
 
         Hyprland : _qemu_hyprland_setup_cmd.
 
+        Versions de _QEMU_X_NO_GLAMOR : Xorg sans glamor sur le virtio-gpu
+        (_qemu_x_no_glamor_cmd).
+
         NixOS : ce qui touche /etc est déclaré par le module de bureau
         (_QEMU_NIXOS_DESKTOP) ; seuls les fichiers du compte s'écrivent ici.
 
@@ -2454,6 +2457,8 @@ class QemuInstallMixin:
                 out += self._qemu_gnome_welcome_cmd()
             if self._qemu_desktop_value(de, "service", distro, version) == ("lightdm"):
                 out += self._qemu_greeter_background_cmd()
+            if (distro, version) in self._QEMU_X_NO_GLAMOR:
+                out += self._qemu_x_no_glamor_cmd()
             if flavour == "xfce" and distro == "opensuse":
                 ko = t("Xfce volume plugin not installed")
                 out += (
@@ -2743,6 +2748,51 @@ class QemuInstallMixin:
             "printf '[greeter]\\nbackground=%s\\n' \"$EL_WP\" "
             f"| sudo install -D -m 644 /dev/stdin {ovr} "
             f'|| echo "   ⚠ {ko}"; fi;; esac; fi; '
+        )
+
+    # Versions (distro, version) dont le serveur X perd la console QEMU
+    # quand glamor l'accélère sur le virtio-gpu 3D : de Xorg 21.1.7 et Mesa
+    # 22.3 (Debian 12) à Xorg 21.1.18 et Mesa 25.2 (Ubuntu 25.10). Xorg
+    # 21.1.22 et Mesa 26.0 (Ubuntu 26.04) affichent leur écran de connexion
+    # avec glamor.
+    _QEMU_X_NO_GLAMOR = (
+        ("ubuntu", "24.04"),
+        ("ubuntu", "25.10"),
+        ("debian", "12"),
+        ("debian", "13"),
+    )
+
+    def _qemu_x_no_glamor_cmd(self):
+        """Bloc shell : Xorg dessine sans glamor sur le virtio-gpu.
+
+        Avec glamor, le tampon que Xorg présente sur le virtio-gpu 3D
+        (virgl, affiché par egl-headless) n'atteint jamais la console : elle
+        reste noire, ou montre une texture périmée sans la fenêtre de
+        connexion. L'état reste acquis au processus QEMU : un redémarrage à
+        chaud de l'invité, même en mode texte, garde l'écran noir, que seul
+        un arrêt complet de la VM rétablit. Ce bloc agit donc avant le
+        premier démarrage du gestionnaire d'affichage.
+
+        La section OutputClass ne s'applique qu'au périphérique du pilote
+        noyau virtio_gpu : le serveur X d'une session xrdp, sur son propre
+        pilote, n'est pas touché. Elle nomme « modesetting », sans quoi Xorg
+        ne retient plus aucun pilote pour ce périphérique et ne démarre pas.
+        Les applications OpenGL passent alors par le rendu logiciel de Mesa.
+        Un fichier déjà présent n'est pas réécrit."""
+        conf = "/etc/X11/xorg.conf.d/20-erplibre-virtio-no-glamor.conf"
+        texte = (
+            'Section "OutputClass"\\n'
+            '  Identifier "erplibre-virtio-gpu"\\n'
+            '  MatchDriver "virtio_gpu"\\n'
+            '  Driver "modesetting"\\n'
+            '  Option "AccelMethod" "none"\\n'
+            "EndSection\\n"
+        )
+        ko = t("graphical console acceleration not disabled")
+        return (
+            f"[ -e {conf} ] || printf '{texte}' "
+            f"| sudo install -D -m 644 /dev/stdin {conf} "
+            f'|| echo "   ⚠ {ko}"; '
         )
 
     def _qemu_autologin_cmd(self, service, sessions):

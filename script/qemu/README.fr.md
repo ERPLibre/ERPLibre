@@ -259,7 +259,12 @@ Xfce reçoit `xubuntu-wallpapers`, qui livre le fond que son xfdesktop nomme
 par défaut. Le greeter GTK de LightDM, dont le fond par défaut d'Ubuntu
 vient avec les 65 Mo d'`ubuntu-wallpapers`, est dirigé vers un fond installé
 quand le fichier nommé manque ou qu'aucun n'est nommé, et vers une couleur
-unie quand la saveur n'installe aucun fond (i3). Cinnamon n'est pas proposé sur
+unie quand la saveur n'installe aucun fond (i3). Sur Ubuntu 24.04 et 25.10
+et Debian 12 et 13, Xorg dessine sans glamor sur le virtio-gpu de la VM
+(`/etc/X11/xorg.conf.d/20-erplibre-virtio-no-glamor.conf`) : avec glamor sur le
+GPU virgl, la console QEMU reste noire ou montre une image périmée sans la
+boîte de connexion, jusqu'à l'arrêt complet de la VM. Cinnamon n'est pas
+proposé sur
 Tumbleweed, dont les paquets le bloquent au démarrage. Le module NixOS coupe aussi NetworkManager, que GNOME, Cinnamon et COSMIC
 activeraient par-dessus la configuration réseau de l'image.
 

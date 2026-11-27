@@ -1797,6 +1797,71 @@ class TestNewFlavoursRun(unittest.TestCase):
         self.assertEqual(0, rc, out)
         self.assertEqual(texte, ovr.read_text())
 
+    def _x_conf(self):
+        """Le fichier de xorg.conf.d que le bloc écrit, et un « install »
+        qui écrit vraiment."""
+        self._xrdp_apt()
+        self.vm.stub("install", 'mkdir -p "$(dirname "${@: -1}")"; cat > "${@: -1}"')
+        return self.vm.etc("/etc/X11/xorg.conf.d") / "20-erplibre-virtio-no-glamor.conf"
+
+    def test_ubuntu_2404_x_draws_without_glamor(self):
+        """Avec glamor sur le virtio-gpu 3D, Xorg 21.1.12 laisse la console
+        QEMU noire, et l'état survit à un redémarrage à chaud : le fichier
+        est posé avant le premier démarrage du gestionnaire d'affichage."""
+        conf = self._x_conf()
+        rc, out, log = self.vm.run(_cmd("i3", distro="ubuntu", version="24.04"))
+        self.assertEqual(0, rc, out)
+        texte = conf.read_text()
+        self.assertIn('MatchDriver "virtio_gpu"', texte)
+        self.assertIn('Option "AccelMethod" "none"', texte)
+        # Sans pilote nommé, la classe ne laisse à Xorg aucun pilote.
+        self.assertIn('Driver "modesetting"', texte)
+        self.assertTrue(texte.startswith('Section "OutputClass"\n'))
+        self.assertTrue(texte.endswith("EndSection\n"))
+        self.assertLess(
+            _indice(log, f"install -D -m 644 /dev/stdin {conf}"),
+            _indice(log, "systemctl start display-manager.service"),
+        )
+
+    def test_every_flavour_of_these_releases_draws_without_glamor(self):
+        """Ubuntu 24.04 et 25.10, Debian 12 et 13 : toutes leurs saveurs
+        offertes."""
+        vus = 0
+        for flavour, distros in TODO._QEMU_DESKTOP_RELEASES.items():
+            for distro, version in (
+                ("ubuntu", "24.04"),
+                ("ubuntu", "25.10"),
+                ("debian", "12"),
+                ("debian", "13"),
+            ):
+                if version not in distros.get(distro, ()):
+                    continue
+                vus += 1
+                with self.subTest(f=flavour, d=distro, v=version):
+                    cmd = _cmd(flavour, distro=distro, version=version)
+                    self.assertIn('"AccelMethod" "none"', cmd)
+        self.assertGreater(vus, 0)
+
+    def test_other_releases_keep_glamor(self):
+        """Xorg 21.1.22 et Mesa 26.0 affichent leur écran avec glamor."""
+        for distro, version in (
+            ("ubuntu", "26.04"),
+            ("arch", "latest"),
+            ("", ""),
+        ):
+            with self.subTest(d=distro, v=version):
+                cmd = _cmd("xfce", distro=distro, version=version)
+                self.assertNotIn("AccelMethod", cmd)
+
+    def test_an_existing_x_conf_is_kept(self):
+        conf = self._x_conf()
+        conf.parent.mkdir(parents=True)
+        conf.write_text("# choisi\n")
+        rc, out, log = self.vm.run(_cmd("xfce", distro="ubuntu", version="24.04"))
+        self.assertEqual(0, rc, out)
+        self.assertEqual("# choisi\n", conf.read_text())
+        self.assertFalse(any(str(conf) in l for l in log), log)
+
     def test_xrdp_selinux_is_left_alone_when_present_or_without_selinux(self):
         self.vm.stub("dnf")
         self.vm.stub("systemctl", 'case "$*" in "cat xrdp.service") exit 0;; esac')

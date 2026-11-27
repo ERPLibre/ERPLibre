@@ -8793,6 +8793,10 @@ TRANSLATIONS = {
         "fr": "fond de l'écran de connexion non posé",
         "en": "login screen background not set",
     },
+    "graphical console acceleration not disabled": {
+        "fr": "accélération de la console graphique non coupée",
+        "en": "graphical console acceleration not disabled",
+    },
     "Xfce volume plugin not installed": {
         "fr": "greffon de volume de Xfce non installé",
         "en": "Xfce volume plugin not installed",
