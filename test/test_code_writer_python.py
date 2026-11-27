@@ -440,6 +440,18 @@ class TestDefautsConnus(CasTransformation):
         source = "x = (\n  1)\ny = 2\n"
         self.assertEqual(self.aller_retour(source), source)
 
+    def test_a_block_under_extra_spaces_adds_only_its_own(self):
+        """Un niveau ouvert sous une ligne qui porte des espaces en
+        surplus garde le retrait de la source : son bloc ne rajoute pas
+        le surplus de son parent."""
+        for source in (
+            "x = f(\n      a(\n          b))\n",
+            'def f():\n    """Résumé.\n\n      décalé\n'
+            '          plus_decale\n    """\n',
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self.aller_retour(source), source)
+
     def verifier_saut(self, arrivee):
         """Une ligne qui arrive de deux niveaux plus haut ouvre un seul
         `with cw.indent():` par niveau traversé, et le générateur compile.

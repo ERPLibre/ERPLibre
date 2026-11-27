@@ -212,7 +212,9 @@ def add_line(
             blocks.enter_context(cw.indent())
         entered = no_indent != init_no_intend and not deindent
         if entered or block_spaces.get(nb_indent, 0) != nb_space:
-            cw.emit(f"with cw.indent({4 + nb_space if nb_space else ''}):")
+            # The parent block already adds its own extra spaces
+            width = 4 + nb_space - block_spaces.get(nb_indent - 1, 0)
+            cw.emit(f"with cw.indent({width if width != 4 else ''}):")
             block_spaces[nb_indent] = nb_space
         with cw.indent():
             cw.emit(f'cw.emit("{line}")')
