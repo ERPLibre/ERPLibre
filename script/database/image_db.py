@@ -338,50 +338,58 @@ def main():
     cmd_drop_db = f"./odoo_bin.sh db drop --if-exists {bd_temp_name}"
     all_temp_bd.append(bd_temp_name)
     run_cmd(cmd_drop_db)
-    if not base_image_name or base_image_name == image_name_to_generate:
-        with_demo = dct_config_image.get("with_demo")
-        # Create a new one
-        cmd = f"./odoo_bin.sh db create {bd_temp_name}"
-        if with_demo:
-            cmd += " --demo"
-    else:
-        cmd = (
-            "./script/database/db_restore.py --database"
-            f" {bd_temp_name} --image {base_image_name}"
-        )
-    run_cmd(cmd)
-    for dct_value in dct_config_image.get("image_list"):
-        pkg_name = dct_value.get("pkg_name", "")
-        # Step 1, install addons
-        lst_module = ",".join(dct_value.get("module"))
-        cmd = f"./script/addons/install_addons.sh {bd_temp_name} {lst_module}"
-        run_cmd(cmd)
-        # Step 2, uninstall if need it
-        # Step 3, install theme
-        module_theme = dct_value.get("theme")
-        if module_theme:
+    # Un échec de run_cmd sort par SystemExit : le nettoyage tourne dans le
+    # finally pour que la base temporaire ne survive pas à une étape en
+    # échec. Il y garde alors le code de l'étape en échec plutôt que celui
+    # d'un drop qui échouerait à son tour.
+    fabrication_reussie = False
+    try:
+        if not base_image_name or base_image_name == image_name_to_generate:
+            with_demo = dct_config_image.get("with_demo")
+            # Create a new one
+            cmd = f"./odoo_bin.sh db create {bd_temp_name}"
+            if with_demo:
+                cmd += " --demo"
+        else:
             cmd = (
-                "./script/addons/install_addons_theme.sh"
-                f" {bd_temp_name} {module_theme}"
+                "./script/database/db_restore.py --database"
+                f" {bd_temp_name} --image {base_image_name}"
+            )
+        run_cmd(cmd)
+        for dct_value in dct_config_image.get("image_list"):
+            pkg_name = dct_value.get("pkg_name", "")
+            # Step 1, install addons
+            lst_module = ",".join(dct_value.get("module"))
+            cmd = f"./script/addons/install_addons.sh {bd_temp_name} {lst_module}"
+            run_cmd(cmd)
+            # Step 2, uninstall if need it
+            # Step 3, install theme
+            module_theme = dct_value.get("theme")
+            if module_theme:
+                cmd = (
+                    "./script/addons/install_addons_theme.sh"
+                    f" {bd_temp_name} {module_theme}"
+                )
+                run_cmd(cmd)
+            # Step 4, create image_db by backup
+            module_image_name = (
+                image_name_to_generate
+                if not pkg_name
+                else f"{image_name_to_generate}_{pkg_name}"
+            )
+            cmd = (
+                f"./odoo_bin.sh db dump {bd_temp_name}"
+                f" --image {module_image_name}"
             )
             run_cmd(cmd)
-        # Step 4, create image_db by backup
-        module_image_name = (
-            image_name_to_generate
-            if not pkg_name
-            else f"{image_name_to_generate}_{pkg_name}"
-        )
-        cmd = (
-            f"./odoo_bin.sh db dump {bd_temp_name} --image {module_image_name}"
-        )
-        run_cmd(cmd)
-        # Step 5, loop to 1 with same bd name for next package
-
-    # Step 6, clean if ask
-    if not config.keep_database:
-        for db_name in all_temp_bd:
-            cmd_drop_db = f"./odoo_bin.sh db drop {db_name}"
-            run_cmd(cmd_drop_db)
+            # Step 5, loop to 1 with same bd name for next package
+        fabrication_reussie = True
+    finally:
+        # Step 6, clean if ask
+        if not config.keep_database:
+            for db_name in all_temp_bd:
+                cmd_drop_db = f"./odoo_bin.sh db drop {db_name}"
+                run_cmd(cmd_drop_db, sys_exit=fabrication_reussie)
 
 
 def run_cmd(cmd, quiet=False, sys_exit=True):
