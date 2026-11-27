@@ -297,7 +297,9 @@ TODO › Exécuter › Production
                             odoo.conf (valider, précharger, réduire),
                             préchauffage d'une URL publique, cette instance
                             avec ses paquets d'assets
-[6] Audit de l'hôte         audit de ce poste, ses réglages, rapport JSON
+[6] Audit de l'hôte         audit de ce poste, ses réglages, rapport JSON,
+                            modes, réglages réversibles avec script
+                            d'annulation
 ── Configurer ──
 [7] Minuteries systemd      état et credentials, sauvegarde : installer ou
                             mettre à jour, retirer ; préchauffage après
@@ -578,8 +580,14 @@ préchauffage`.
 limite les performances de l'hôte — processeur, mémoire, disques, réseau,
 ZFS et, sous Proxmox VE, chaque invité — sur une durée choisie, et affiche
 un verdict par ressource, la réponse à « des disques SSD sont-ils
-justifiés ? » et les réglages à envisager sous forme de commandes, jamais
-exécutées. Il est dans `make todo` : `TODO › Exécuter › Production › Audit
+justifiés ? » et les réglages à envisager sous forme de commandes. Sans
+`--apply`, aucune n'est exécutée ; `--apply` (root) n'applique que les
+réversibles — `vm.swappiness`, le maximum de l'ARC et l'ordonnanceur
+d'E/S en valeurs en marche, `compression`, `atime`, `sync` et
+`recordsize` ZFS — après les avoir listés avec leur valeur actuelle et
+demandé une fois, et écrit un script d'annulation avant le premier
+changement ; jamais sur le disque d'un invité en marche. Il est dans
+`make todo` : `TODO › Exécuter › Production › Audit
 de l'hôte` pour ce poste, et le menu Proxmox VE pour l'hyperviseur retenu.
 La cible se choisit d'abord, puis son profil d'hôte
 (`private/production/host/local.json` ou `host/pve-<cible>.json`) donne la
@@ -589,7 +597,8 @@ Système › Audit de performance de ce poste` lance le même audit de ce
 poste, avec le même profil ; à côté, `TODO › Exécuter › Système ›
 Diagnostic du système` décrit le poste à un instant, et `TODO › Exécuter ›
 Système › Mémoire Swap` applique les réglages du swap et de
-`vm.swappiness` que l'audit ne fait qu'afficher. Détails :
+`vm.swappiness` avec leur fichier de démarrage, que l'audit ne fait
+qu'afficher. Détails :
 [script/proxmox/README.fr.md](../script/proxmox/README.fr.md).
 
 # Postgresql

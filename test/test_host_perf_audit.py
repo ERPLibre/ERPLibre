@@ -2629,7 +2629,10 @@ class TestSorties(unittest.TestCase):
             self.assertEqual(hpa.main(["--help"]), 0)
         self.assertIn("--duration", sortie.getvalue())
         self.assertNotIn("--root", sortie.getvalue())
-        self.assertNotIn("--apply", sortie.getvalue())
+        self.assertIn(
+            "Without --apply it changes no setting",
+            " ".join(sortie.getvalue().split()),
+        )
 
 
 # ----------------------------------------------------------------------- #
@@ -3133,17 +3136,59 @@ class TestFichierUnique(unittest.TestCase):
             self.assertIsInstance(noeud, permis, ast.dump(noeud)[:80])
         self.assertIsInstance(self.arbre.body[-1], ast.If)
 
+    def appelants(self, nom):
+        """Les fonctions et méthodes du module qui appellent `nom`."""
+        trouves = set()
+        for noeud in ast.walk(self.arbre):
+            if not isinstance(noeud, ast.FunctionDef):
+                continue
+            for appel in ast.walk(noeud):
+                if isinstance(appel, ast.Call) and (
+                    getattr(appel.func, "id", "") == nom
+                    or getattr(appel.func, "attr", "") == nom
+                ):
+                    trouves.add(noeud.name)
+        return trouves
+
     def test_lecture_seule(self):
-        """Aucune écriture hors du CSV demandé : pas d'--apply, aucun
-        open() en écriture ailleurs."""
-        self.assertNotIn("--apply", self.source)
+        """Sans --apply, aucun réglage n'est écrit : un seul open() en
+        écriture (le CSV demandé) ; les écritures de réglages
+        (`appliquer_reglage`, `ecrire_annulation`) ne partent que de
+        `_appliquer_main`, appelé une seule fois, sous `if args.apply`, et
+        `ecrire_parametre` ne sert ailleurs qu'à task_delayacct. Le
+        comportement le confirme : TestApplication.test_sans_apply_rien_
+        n_est_ecrit et test_apply_sans_confirmation_rien_n_est_ecrit."""
         ouvertures = re.findall(r"open\([^)]*\"w\"", self.source)
         self.assertEqual(len(ouvertures), 1)
+        self.assertEqual(self.appelants("appliquer_reglage"), {"_appliquer_main"})
+        self.assertEqual(self.appelants("ecrire_annulation"), {"_appliquer_main"})
+        self.assertEqual(
+            self.appelants("ecrire_parametre"),
+            {"appliquer_reglage", "demarrer", "restaurer"},
+        )
+        self.assertEqual(self.appelants("_appliquer_main"), {"_main"})
+        gardes = [
+            n
+            for n in ast.walk(self.arbre)
+            if isinstance(n, ast.If)
+            and isinstance(n.test, ast.Attribute)
+            and n.test.attr == "apply"
+            and getattr(n.test.value, "id", "") == "args"
+            and any(
+                isinstance(a, ast.Call)
+                and getattr(a.func, "id", "") == "_appliquer_main"
+                for a in ast.walk(n)
+            )
+        ]
+        self.assertEqual(len(gardes), 1)
+        self.assertEqual(self.source.count("_appliquer_main("), 2)
 
     def test_ecritures_nommees(self):
         """Les seules fonctions qui écrivent : le CSV demandé (_main), le
-        fichier d'état et son dossier, le paramètre task_delayacct, et
-        /dev/null mis à la place d'une sortie standard rompue. Une
+        fichier d'état et son dossier, un paramètre du noyau
+        (task_delayacct, ou un réglage de --apply), le script
+        d'annulation de --apply, et /dev/null mis à la place d'une sortie
+        standard rompue. Une
         écriture ajoutée ailleurs fait échouer ce test : elle doit être
         décidée, documentée dans l'en-tête, puis ajoutée ici."""
         gestes = {
@@ -3201,6 +3246,7 @@ class TestFichierUnique(unittest.TestCase):
                 "_dossier_etat_sur",
                 "retirer_etat",
                 "ecrire_parametre",
+                "ecrire_annulation",
             },
         )
 
@@ -7715,6 +7761,797 @@ class TestCollecte(unittest.TestCase):
         )
         self.assertIn("COLLECTED (read-only commands run for the suggestions)", sortie)
         self.assertIn("  $ zpool status -v tank   # pool_device_errors", sortie)
+
+
+# ----------------------------------------------------------------------- #
+# --apply : réglages réversibles, une confirmation, script d'annulation
+# ----------------------------------------------------------------------- #
+class FauxZfs(FauxSysteme):
+    """Un faux système dont `zfs get -H -p -o value,source`, `zfs get -H -r
+    -o name,source` et `zfs set` lisent et changent `proprietes`
+    ({(dataset, propriété): (valeur, source)}) ; `refus` liste les
+    (dataset, propriété) dont le set échoue, `sans_liste` les datasets
+    dont `zfs get -r` échoue, `pendant_set(numéro)` est appelé avant
+    chaque set."""
+
+    def __init__(self, proprietes, refus=(), sans_liste=(), pendant_set=None, **kw):
+        kw.setdefault("binaires", ("zfs",))
+        kw.setdefault("uid", 0)
+        super().__init__(**kw)
+        self.proprietes = dict(proprietes)
+        self.refus = set(refus)
+        self.sans_liste = set(sans_liste)
+        self.pendant_set = pendant_set
+        self.sets = 0
+
+    def lancer(self, argv, delai=20):
+        if argv[:6] == ["zfs", "get", "-H", "-p", "-o", "value,source"]:
+            self.appels.append(list(argv))
+            valeur = self.proprietes.get((argv[7], argv[6]))
+            if valeur is None:
+                return 1, "cannot open '%s': dataset does not exist\n" % argv[7]
+            return 0, "%s\t%s\n" % valeur
+        if argv[:4] == ["zfs", "get", "-H", "-r"]:
+            self.appels.append(list(argv))
+            propriete, cible = argv[-2], argv[-1]
+            lignes = [
+                "%s\t%s\n" % (nom, source)
+                for (nom, prop), (_v, source) in sorted(self.proprietes.items())
+                if prop == propriete and (nom == cible or nom.startswith(cible + "/"))
+            ]
+            if cible in self.sans_liste or not lignes:
+                return 1, "cannot open '%s': dataset does not exist\n" % cible
+            return 0, "".join(lignes)
+        if argv[:2] == ["zfs", "set"]:
+            self.appels.append(list(argv))
+            self.sets += 1
+            if self.pendant_set:
+                self.pendant_set(self.sets)
+            propriete, valeur = argv[2].split("=", 1)
+            if (argv[3], propriete) in self.refus:
+                return (
+                    1,
+                    "cannot set property for '%s': permission denied\n" % (argv[3]),
+                )
+            self.proprietes[(argv[3], propriete)] = (valeur, "local")
+            return 0, ""
+        return super().lancer(argv, delai)
+
+
+def hote_a_regler(test):
+    """hote_complet, plus un NVMe sous l'ordonnanceur bfq : le passage
+    conseille vm.swappiness=10 (swap utilisé, swappiness 60) et
+    l'ordonnanceur none, deux réglages réversibles."""
+    a = hote_complet(test)
+    a.ecrire("/sys/block/nvme0n1/queue/scheduler", "[bfq] mq-deadline none\n")
+    return a
+
+
+def photo(arbre):
+    """{chemin relatif: (mode, contenu)} de tout l'arbre : la moindre
+    écriture, création ou changement de droits s'y voit, d'un fichier
+    comme d'un dossier (clé finie par « / », contenu None) ; un lien
+    garde sa cible, sans être suivi."""
+    res = {}
+    for dossier, sous, fichiers in os.walk(arbre.racine):
+        relatif = os.path.relpath(dossier, arbre.racine)
+        res[relatif + "/"] = (os.lstat(dossier).st_mode, None)
+        for nom in sous + fichiers:
+            p = os.path.join(dossier, nom)
+            mode = os.lstat(p).st_mode
+            if os.path.islink(p):
+                res[os.path.relpath(p, arbre.racine)] = (mode, os.readlink(p))
+            elif nom in fichiers:
+                with open(p, "rb") as f:
+                    res[os.path.relpath(p, arbre.racine)] = (mode, f.read())
+    return res
+
+
+def contenu(chemin_fichier):
+    with open(chemin_fichier, encoding="utf-8") as f:
+        return f.read()
+
+
+class TestApplication(unittest.TestCase):
+    def lancer(self, arbre, args, reponses=(), systeme=None):
+        """main() sans compteurs qui bougent (l'arbre ne change que par
+        l'audit) ; rend (code, sortie, erreur, systeme, questions)."""
+        systeme = systeme or FauxSysteme(uid=0)
+        questions = []
+        restantes = list(reponses)
+
+        def demander(question):
+            questions.append(question)
+            return restantes.pop(0)
+
+        sortie, erreur = io.StringIO(), io.StringIO()
+        with mock.patch.object(hpa.os, "nice"):
+            code = hpa.main(
+                [
+                    "--root",
+                    arbre.racine,
+                    "--duration",
+                    "20",
+                    "--interval",
+                    "10",
+                ]
+                + args,
+                systeme=systeme,
+                sortie=sortie,
+                erreur=erreur,
+                demander=demander,
+            )
+        return code, sortie.getvalue(), erreur.getvalue(), systeme, questions
+
+    def scripts(self, arbre):
+        dossier = arbre.chemin(hpa.ETAT_DOSSIER)
+        try:
+            return sorted(n for n in os.listdir(dossier) if n.startswith("undo-"))
+        except FileNotFoundError:
+            return []
+
+    def test_sans_apply_rien_n_est_ecrit(self):
+        a = hote_a_regler(self)
+        avant = photo(a)
+        code, sortie, _e, systeme, questions = self.lancer(a, ["--no-state"])
+        self.assertEqual(code, 0)
+        self.assertEqual(photo(a), avant)
+        self.assertEqual(questions, [])
+        self.assertNotIn("REVERSIBLE TUNINGS", sortie)
+        self.assertIn("$ sysctl -w vm.swappiness=10", sortie)
+        self.assertFalse(any(x[:2] == ["zfs", "set"] for x in systeme.appels))
+
+    def test_apply_sans_confirmation_rien_n_est_ecrit(self):
+        """Une réponse négative, vide ou l'absence de terminal : la liste
+        est affichée, rien n'est écrit, pas même le script."""
+        for reponse, attendu in (("n", 0), ("", 0), ("non\n", 0), (None, 2)):
+            with self.subTest(reponse=reponse):
+                a = hote_a_regler(self)
+                avant = photo(a)
+                code, sortie, _e, _s, questions = self.lancer(
+                    a, ["--no-state", "--apply"], [reponse]
+                )
+                self.assertEqual(code, attendu)
+                self.assertEqual(photo(a), avant)
+                self.assertEqual(questions, ["Apply these 2 change(s)? [y/N] "])
+                self.assertIn(
+                    "  1. [swappiness] sysctl vm.swappiness: 60 -> 10", sortie
+                )
+                self.assertIn(
+                    "  2. [scheduler] I/O scheduler of nvme0n1: bfq -> none",
+                    sortie,
+                )
+                if reponse is None:
+                    self.assertIn("No terminal to confirm", sortie)
+                else:
+                    self.assertIn("Nothing was changed.", sortie)
+
+    def test_confirme_script_puis_changements_puis_annulation(self):
+        a = hote_a_regler(self)
+        code, sortie, _e, _s, questions = self.lancer(
+            a, ["--no-state", "--apply"], ["y\n"]
+        )
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(len(questions), 1)
+        self.assertEqual(contenu(a.chemin("/proc/sys/vm/swappiness")), "10\n")
+        self.assertEqual(
+            contenu(a.chemin("/sys/block/nvme0n1/queue/scheduler")),
+            "none\n",
+        )
+        (nom,) = self.scripts(a)
+        script = os.path.join(a.chemin(hpa.ETAT_DOSSIER), nom)
+        self.assertEqual(os.stat(script).st_mode & 0o777, 0o700)
+        self.assertRegex(nom, r"^undo-\d{8}-\d{6}\.sh$")
+        self.assertIn(
+            "Undo script, written before the first change: %s" % script, sortie
+        )
+        self.assertIn(
+            "2 change(s) applied. Restore the previous values with: %s" % script,
+            sortie,
+        )
+        texte = contenu(script)
+        self.assertTrue(texte.startswith("#!/bin/sh\n"))
+        # Dernier changement d'abord.
+        self.assertLess(texte.index("bfq"), texte.index("swappiness"))
+        # Le script remet les valeurs lues avant.
+        subprocess.run(["sh", script], check=True)
+        self.assertEqual(contenu(a.chemin("/proc/sys/vm/swappiness")), "60\n")
+        self.assertEqual(
+            contenu(a.chemin("/sys/block/nvme0n1/queue/scheduler")),
+            "bfq\n",
+        )
+
+    def test_yes_saute_la_question(self):
+        a = hote_a_regler(self)
+        code, sortie, _e, _s, questions = self.lancer(
+            a, ["--no-state", "--apply", "--yes"]
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(questions, [])
+        self.assertIn("Confirmed by --yes.", sortie)
+        self.assertEqual(len(self.scripts(a)), 1)
+
+    def test_json_garde_stdout_pour_le_document(self):
+        a = hote_a_regler(self)
+        code, sortie, erreur, _s, _q = self.lancer(
+            a, ["--no-state", "--json", "--apply", "--yes"]
+        )
+        self.assertEqual(code, 0)
+        json.loads(sortie)
+        self.assertNotIn("_tunings", sortie)
+        self.assertIn("REVERSIBLE TUNINGS (--apply)", erreur)
+
+    def test_refus_avant_la_mesure(self):
+        a = hote_a_regler(self)
+        for args, systeme, message in (
+            (["--apply"], FauxSysteme(uid=1000), "run it as root"),
+            (["--yes"], FauxSysteme(uid=0), "--yes goes with --apply"),
+            (
+                ["--apply", "--health"],
+                FauxSysteme(uid=0),
+                "--apply goes with a measurement, not --health",
+            ),
+        ):
+            with self.subTest(args=args):
+                avant = photo(a)
+                code, _o, erreur, systeme, _q = self.lancer(a, args, (), systeme)
+                self.assertEqual(code, 2)
+                self.assertIn(message, erreur)
+                self.assertEqual(systeme.dormis, [])
+                self.assertEqual(photo(a), avant)
+
+    def test_apply_refuse_sous_root_sur_le_systeme_reel(self):
+        """--root ne redirige que les fichiers : avec le vrai système, zfs
+        atteindrait l'hôte réel, jugé sur les invités d'un faux arbre.
+        Refusé avant de créer le système ou de lire quoi que ce soit."""
+        a = hote_a_regler(self)
+        avant = photo(a)
+        erreur = io.StringIO()
+        with mock.patch.object(
+            hpa, "Systeme", side_effect=AssertionError("vrai système")
+        ):
+            code = hpa.main(
+                ["--root", a.racine, "--apply", "--yes"],
+                sortie=io.StringIO(),
+                erreur=erreur,
+            )
+        self.assertEqual(code, 2)
+        self.assertIn(
+            "--apply changes the real host, not a --root tree",
+            erreur.getvalue(),
+        )
+        self.assertEqual(photo(a), avant)
+
+    def test_mesure_interrompue_rien_n_est_applique(self):
+        a = hote_a_regler(self)
+        avant = photo(a)
+        code, sortie, _e, _s, questions = self.lancer(
+            a,
+            ["--no-state", "--apply", "--yes"],
+            systeme=FauxSysteme(uid=0, interrompre_dormir=1),
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(questions, [])
+        self.assertIn("Measurement interrupted (Ctrl-C): nothing is applied.", sortie)
+        self.assertEqual(photo(a), avant)
+
+    def test_rien_a_appliquer(self):
+        a = hote_complet(self)
+        a.ecrire("/proc/sys/vm/swappiness", "10\n")
+        code, sortie, _e, _s, questions = self.lancer(a, ["--no-state", "--apply"])
+        self.assertEqual(code, 0)
+        self.assertEqual(questions, [])
+        self.assertIn("Nothing to apply", sortie)
+        self.assertEqual(self.scripts(a), [])
+
+    def test_valeur_changee_pendant_la_question(self):
+        a = hote_a_regler(self)
+
+        def reponse_tardive(question):
+            a.ecrire("/proc/sys/vm/swappiness", "30\n")
+            return "y"
+
+        sortie = io.StringIO()
+        with mock.patch.object(hpa.os, "nice"):
+            code = hpa.main(
+                [
+                    "--root",
+                    a.racine,
+                    "--duration",
+                    "20",
+                    "--interval",
+                    "10",
+                    "--no-state",
+                    "--apply",
+                ],
+                systeme=FauxSysteme(uid=0),
+                sortie=sortie,
+                erreur=io.StringIO(),
+                demander=reponse_tardive,
+            )
+        self.assertEqual(code, 2)
+        self.assertIn("changed while waiting", sortie.getvalue())
+        self.assertEqual(self.scripts(a), [])
+        self.assertEqual(contenu(a.chemin("/proc/sys/vm/swappiness")), "30\n")
+
+    def test_script_impossible_rien_n_est_change(self):
+        a = hote_a_regler(self)
+        cible = a.chemin("/ailleurs")
+        os.makedirs(cible)
+        a.lien(hpa.ETAT_DOSSIER, cible)
+        code, sortie, _e, _s, _q = self.lancer(a, ["--no-state", "--apply", "--yes"])
+        self.assertEqual(code, 2)
+        self.assertIn("Cannot write the undo script", sortie)
+        self.assertEqual(os.listdir(cible), [])
+        self.assertEqual(contenu(a.chemin("/proc/sys/vm/swappiness")), "60\n")
+
+    # -- Plan et changements, réglage par réglage ------------------------
+    def test_plan_des_quatre_genres(self):
+        a = Arbre(self)
+        a.ecrire("/proc/sys/vm/swappiness", "60\n")
+        a.ecrire("/sys/module/zfs/parameters/zfs_arc_max", "0\n")
+        a.ecrire(
+            "/proc/spl/kstat/zfs/arcstats",
+            "13 1 0x01 2 96 1 1\nname type data\nc_max 4 %d\n" % (16 * GIB),
+        )
+        a.ecrire("/sys/block/sda/queue/scheduler", "mq-deadline [bfq] none\n")
+        systeme = FauxZfs(
+            {
+                ("tank/data", "compression"): ("off", "local"),
+                ("tank/data/a", "atime"): ("on", "default"),
+                ("tank/data/b", "sync"): (
+                    "disabled",
+                    "inherited from tank/data",
+                ),
+                ("tank/recu", "recordsize"): ("131072", "received"),
+            }
+        )
+        reglages = [
+            dict(hpa.reglage_sysctl("vm.swappiness", 10), id="swappiness"),
+            dict(
+                hpa.reglage_module("zfs", "zfs_arc_max", 4 * GIB),
+                id="arc_max_lower",
+            ),
+            dict(hpa.reglage_ordonnanceur("sda", "none"), id="scheduler"),
+            dict(
+                hpa.reglage_zfs("tank/data", "compression", "lz4"),
+                id="zfs_compression",
+            ),
+            dict(hpa.reglage_zfs("tank/data/a", "atime", "off"), id="zfs_atime"),
+            dict(
+                hpa.reglage_zfs("tank/data/b", "sync", "standard"),
+                id="sync_disabled",
+            ),
+            dict(
+                hpa.reglage_zfs("tank/recu", "recordsize", 16384),
+                id="zfs_recordsize_postgresql",
+            ),
+            # Doublon d'un conseil précédent : une seule ligne.
+            dict(hpa.reglage_sysctl("vm.swappiness", 10), id="swappiness"),
+        ]
+        plan = hpa.plan_reglages(a.racine, systeme, reglages, set())
+        self.assertEqual([c["status"] for c in plan], ["apply"] * 7)
+        self.assertEqual(
+            [c["undo"] for c in plan],
+            [
+                "printf '%%s\\n' 60 > %s" % a.chemin("/proc/sys/vm/swappiness"),
+                # 0 laisserait la limite posée : le script remet c_max.
+                "printf '%%s\\n' %d > %s"
+                % (
+                    16 * GIB,
+                    a.chemin("/sys/module/zfs/parameters/zfs_arc_max"),
+                ),
+                "printf '%%s\\n' bfq > %s" % a.chemin("/sys/block/sda/queue/scheduler"),
+                "zfs set compression=off tank/data",
+                "zfs inherit atime tank/data/a",
+                "zfs inherit sync tank/data/b",
+                "zfs inherit -S recordsize tank/recu",
+            ],
+        )
+        self.assertFalse(any(x[:2] == ["zfs", "set"] for x in systeme.appels))
+        for c in plan:
+            with self.subTest(reglage=c["label"]):
+                self.assertEqual(hpa.appliquer_reglage(a.racine, systeme, c), "")
+        self.assertEqual(
+            contenu(a.chemin("/sys/module/zfs/parameters/zfs_arc_max")),
+            "%d\n" % (4 * GIB),
+        )
+        self.assertEqual(
+            systeme.proprietes[("tank/recu", "recordsize")], ("16384", "local")
+        )
+
+    def test_ecartes_et_leur_raison(self):
+        a = Arbre(self)
+        a.ecrire("/sys/block/sda/queue/scheduler", "[none] mq-deadline\n")
+        a.lien("/sys/block/sdb/queue/scheduler", "/nulle-part")
+        systeme = FauxZfs(
+            {
+                ("tank/subvol-101-disk-0", "atime"): ("on", "local"),
+                ("tank/vm-120-disk-0", "compression"): ("off", "local"),
+                ("tank/tmp", "atime"): ("on", "temporary"),
+            }
+        )
+        reglages = [
+            dict(hpa.reglage_ordonnanceur("sda", "none"), id="scheduler"),
+            dict(hpa.reglage_ordonnanceur("sdb", "none"), id="scheduler"),
+            dict(hpa.reglage_ordonnanceur("../sda", "none"), id="scheduler"),
+            dict(
+                hpa.reglage_zfs("tank/subvol-101-disk-0", "atime", "off"),
+                id="zfs_atime",
+            ),
+            dict(
+                hpa.reglage_zfs("tank/vm-120-disk-0", "compression", "lz4"),
+                id="zfs_compression",
+            ),
+            dict(hpa.reglage_zfs("tank/tmp", "atime", "off"), id="zfs_atime"),
+            dict(hpa.reglage_zfs("tank/data", "volsize", "1G"), id="x"),
+            dict(hpa.reglage_zfs("tank/data@instantane", "atime", "off"), id="x"),
+            {
+                "kind": "zpool",
+                "target": "tank",
+                "property": "",
+                "value": "x",
+                "id": "x",
+            },
+        ]
+        plan = hpa.plan_reglages(a.racine, systeme, reglages, {"101"})
+        raisons = [c["reason"] for c in plan]
+        self.assertEqual(
+            [c["status"] for c in plan],
+            ["skip"] * 4 + ["apply"] + ["skip"] * 4,
+        )
+        self.assertEqual(raisons[0], "already none")
+        self.assertIn("previous value unknown", raisons[1])
+        self.assertEqual(raisons[2], "name refused")
+        self.assertEqual(
+            raisons[3],
+            "disk of running guest 101: never changed while it runs",
+        )
+        # La VM 120 est arrêtée : son disque reste réglable.
+        self.assertEqual(plan[4]["undo"], "zfs set compression=off tank/vm-120-disk-0")
+        self.assertEqual(raisons[5], "source temporary cannot be put back")
+        self.assertIn("not among the reversible ones", raisons[6])
+        self.assertEqual(raisons[7], "name refused")
+        self.assertEqual(raisons[8], "not a reversible tuning")
+        self.assertFalse(any(x[:2] == ["zfs", "set"] for x in systeme.appels))
+        # Sans cgroup v2, l'état d'un invité est inconnu : son disque
+        # n'est jamais touché.
+        plan = hpa.plan_reglages(a.racine, systeme, reglages[4:5], None)
+        self.assertIn("whose state is unknown", plan[0]["reason"])
+
+    def test_invite_arrete_change_et_conteneur_nomme(self):
+        """Une VM arrêtée garde ses réglages possibles ; le dataset
+        PostgreSQL d'un conteneur en marche, nommé par le conseil, est
+        écarté même quand son nom ne le dit pas."""
+        a = Arbre(self)
+        systeme = FauxZfs(
+            {
+                ("tank/vm-120-disk-0", "compression"): ("off", "local"),
+                ("tank/pgdata", "recordsize"): ("131072", "default"),
+            }
+        )
+        reglages = [
+            dict(
+                hpa.reglage_zfs("tank/vm-120-disk-0", "compression", "lz4"),
+                id="zfs_compression",
+            ),
+            dict(
+                hpa.reglage_zfs("tank/pgdata", "recordsize", 16384, invite="101"),
+                id="zfs_recordsize_postgresql",
+            ),
+        ]
+        plan = hpa.plan_reglages(a.racine, systeme, reglages, {"101"})
+        self.assertEqual([c["status"] for c in plan], ["apply", "skip"])
+        self.assertIn("running guest 101", plan[1]["reason"])
+
+    def test_echec_au_milieu_arrete_et_redonne_l_annulation(self):
+        a = hote_a_regler(self)
+        ecrire = hpa.ecrire_parametre
+
+        def ecrire_sauf_ordonnanceur(racine, absolu, valeur):
+            # Le noyau refuse la valeur de l'ordonnanceur (EINVAL).
+            if absolu.endswith("/queue/scheduler"):
+                return False
+            return ecrire(racine, absolu, valeur)
+
+        with mock.patch.object(
+            hpa, "ecrire_parametre", side_effect=ecrire_sauf_ordonnanceur
+        ):
+            code, texte, _e, _s, _q = self.lancer(a, ["--no-state", "--apply"], ["y"])
+        (nom,) = self.scripts(a)
+        script = os.path.join(a.chemin(hpa.ETAT_DOSSIER), nom)
+        self.assertEqual(code, hpa.CODE_APPLICATION_ECHOUEE)
+        self.assertIn("Changed 1: sysctl vm.swappiness = 10", texte)
+        self.assertIn(
+            "Change 2 failed (%s refused the value): stopped there. Restore"
+            " the previous values with: %s"
+            % ("/sys/block/nvme0n1/queue/scheduler", script),
+            texte,
+        )
+        self.assertEqual(contenu(a.chemin("/proc/sys/vm/swappiness")), "10\n")
+
+    def test_echec_zfs_s_arrete_au_premier(self):
+        a = Arbre(self)
+        systeme = FauxZfs(
+            {
+                ("tank/a", "atime"): ("on", "local"),
+                ("tank/b", "atime"): ("on", "local"),
+                ("tank/c", "atime"): ("on", "local"),
+            },
+            refus={("tank/b", "atime")},
+        )
+        reglages = [
+            dict(hpa.reglage_zfs("tank/%s" % x, "atime", "off"), id="zfs_atime")
+            for x in "abc"
+        ]
+        args = hpa.lire_arguments(["--apply", "--yes"])
+        sortie = io.StringIO()
+        code = hpa._appliquer_main(
+            args,
+            a.racine,
+            systeme,
+            ({"cgroup_v2": True}, reglages, False),
+            sortie,
+            None,
+        )
+        self.assertEqual(code, hpa.CODE_APPLICATION_ECHOUEE)
+        self.assertIn("permission denied", sortie.getvalue())
+        self.assertEqual(systeme.proprietes[("tank/a", "atime")][0], "off")
+        self.assertEqual(systeme.proprietes[("tank/c", "atime")][0], "on")
+        poses = [x for x in systeme.appels if x[:2] == ["zfs", "set"]]
+        self.assertEqual(len(poses), 2)
+
+    def appliquer(self, systeme, reglages, args, demander=None, a=None):
+        """_appliquer_main sur l'arbre `a` (vide par défaut) ; rend (code,
+        sortie, arbre)."""
+        a = a or Arbre(self)
+        sortie = io.StringIO()
+        code = hpa._appliquer_main(
+            hpa.lire_arguments(args),
+            a.racine,
+            systeme,
+            ({"cgroup_v2": True}, reglages, False),
+            sortie,
+            demander,
+        )
+        return code, sortie.getvalue(), a
+
+    def test_zfs_jamais_pose_sans_oui(self):
+        """La liste porte le changement ZFS ; une réponse négative, vide ou
+        l'absence de terminal ne lance ni `zfs set` ni `zfs inherit`, et
+        n'écrit rien, pas même le dossier du script."""
+        reglages = [
+            dict(
+                hpa.reglage_zfs("tank/data", "compression", "lz4"),
+                id="zfs_compression",
+            )
+        ]
+        for reponse, attendu in (("n", 0), ("", 0), ("non\n", 0), (None, 2)):
+            with self.subTest(reponse=reponse):
+                a = Arbre(self)
+                avant = photo(a)
+                systeme = FauxZfs({("tank/data", "compression"): ("off", "local")})
+                questions = []
+
+                def demander(question, reponse=reponse):
+                    questions.append(question)
+                    return reponse
+
+                code, sortie, _a = self.appliquer(
+                    systeme, reglages, ["--apply"], demander, a
+                )
+                self.assertEqual(code, attendu)
+                self.assertEqual(questions, ["Apply these 1 change(s)? [y/N] "])
+                self.assertIn(
+                    "  1. [zfs_compression] ZFS compression of tank/data: off -> lz4",
+                    sortie,
+                )
+                self.assertFalse(
+                    any(
+                        x[:2] in (["zfs", "set"], ["zfs", "inherit"])
+                        for x in systeme.appels
+                    )
+                )
+                self.assertEqual(photo(a), avant)
+                self.assertEqual(
+                    systeme.proprietes[("tank/data", "compression")],
+                    ("off", "local"),
+                )
+
+    def test_parent_d_un_disque_en_marche_ecarte(self):
+        """Un dataset dont le disque d'un invité en marche hérite la
+        propriété est écarté ; un disque qui a sa propre valeur, ou qui
+        l'hérite d'un dataset intermédiaire, ne l'est pas, ni celui d'un
+        invité arrêté."""
+        systeme = FauxZfs(
+            {
+                ("tank/data", "sync"): ("disabled", "local"),
+                ("tank/data/vm-101-disk-0", "sync"): (
+                    "disabled",
+                    "inherited from tank/data",
+                ),
+                ("tank/data/subvol-120-disk-0", "sync"): (
+                    "disabled",
+                    "inherited from tank/data",
+                ),
+                ("tank/data/autre", "sync"): ("standard", "local"),
+                ("tank/data/autre/vm-130-disk-0", "sync"): (
+                    "standard",
+                    "inherited from tank/data/autre",
+                ),
+                ("tank/data/vm-140-disk-0", "sync"): ("standard", "local"),
+            }
+        )
+        reglage = dict(
+            hpa.reglage_zfs("tank/data", "sync", "standard"),
+            id="sync_disabled",
+        )
+        a = Arbre(self)
+        for en_marche, statut, raison in (
+            (
+                {"101"},
+                "skip",
+                "inherited by the disk of running guest 101: never changed"
+                " while it runs",
+            ),
+            (
+                {"120"},
+                "skip",
+                "inherited by the disk of running guest 120: never changed"
+                " while it runs",
+            ),
+            ({"130", "140"}, "apply", ""),
+            (set(), "apply", ""),
+        ):
+            with self.subTest(en_marche=en_marche):
+                (c,) = hpa.plan_reglages(a.racine, systeme, [reglage], en_marche)
+                self.assertEqual((c["status"], c["reason"]), (statut, raison))
+        (c,) = hpa.plan_reglages(a.racine, systeme, [reglage], None)
+        self.assertIn("inherited by the disk of guest 120", c["reason"])
+        self.assertIn("whose state is unknown", c["reason"])
+        # Un défaut au-dessus du parent atteint aussi le disque.
+        systeme.proprietes[("tank/data", "sync")] = ("disabled", "default")
+        systeme.proprietes[("tank/data/vm-101-disk-0", "sync")] = (
+            "disabled",
+            "default",
+        )
+        (c,) = hpa.plan_reglages(a.racine, systeme, [reglage], {"101"})
+        self.assertEqual(c["status"], "skip")
+        # Sans la liste des descendants, rien n'est changé.
+        systeme.sans_liste.add("tank/data")
+        (c,) = hpa.plan_reglages(a.racine, systeme, [reglage], set())
+        self.assertEqual(c["status"], "skip")
+        self.assertIn("datasets under it unknown", c["reason"])
+        self.assertFalse(any(x[:2] == ["zfs", "set"] for x in systeme.appels))
+
+    def test_arc_a_zero_l_annulation_remet_la_limite_en_vigueur(self):
+        """zfs_arc_max à 0 (défaut) : le script d'annulation écrit c_max,
+        car écrire 0 laisse en place la limite posée ; sans arcstats
+        lisible, le réglage est écarté."""
+        a = Arbre(self)
+        a.ecrire("/sys/module/zfs/parameters/zfs_arc_max", "0\n")
+        reglage = dict(hpa.reglage_arc(2 * GIB), id="arc_max_lower")
+        (c,) = hpa.plan_reglages(a.racine, FauxSysteme(), [reglage], set())
+        self.assertEqual(c["status"], "skip")
+        self.assertIn("ARC limit in force unknown", c["reason"])
+        a.ecrire(
+            "/proc/spl/kstat/zfs/arcstats",
+            "name type data\nc_max 4 %d\nsize 4 %d\n" % (32 * GIB, GIB),
+        )
+        (c,) = hpa.plan_reglages(a.racine, FauxSysteme(), [reglage], set())
+        self.assertEqual((c["status"], c["previous"]), ("apply", "0"))
+        self.assertEqual(c["restore"], str(32 * GIB))
+        self.assertEqual(
+            c["undo"],
+            "printf '%%s\\n' %d > %s"
+            % (32 * GIB, a.chemin("/sys/module/zfs/parameters/zfs_arc_max")),
+        )
+        self.assertIn(
+            "  1. [arc_max_lower] module zfs parameter zfs_arc_max: 0 (limit"
+            " in force %d) -> %d" % (32 * GIB, 2 * GIB),
+            hpa.texte_plan([c]),
+        )
+
+    def test_interruption_pendant_les_changements_redonne_l_annulation(self):
+        """Ctrl-C, ou SIGTERM changé en Ctrl-C le temps des changements,
+        pendant le deuxième `zfs set` : code 130 et le chemin du script,
+        qui existe en 0700 ; le gestionnaire d'avant revient ensuite."""
+        reglages = [
+            dict(hpa.reglage_zfs("tank/%s" % x, "atime", "off"), id="zfs_atime")
+            for x in "ab"
+        ]
+
+        def ctrl_c(numero):
+            if numero == 2:
+                raise KeyboardInterrupt
+
+        def sigterm(numero):
+            if numero == 2:
+                gestionnaire = signal.getsignal(signal.SIGTERM)
+                self.assertTrue(callable(gestionnaire))
+                gestionnaire(signal.SIGTERM, None)
+
+        avant = signal.getsignal(signal.SIGTERM)
+        for nom, pendant_set in (("ctrl_c", ctrl_c), ("sigterm", sigterm)):
+            with self.subTest(nom):
+                systeme = FauxZfs(
+                    {
+                        ("tank/a", "atime"): ("on", "local"),
+                        ("tank/b", "atime"): ("on", "local"),
+                    },
+                    pendant_set=pendant_set,
+                )
+                code, sortie, a = self.appliquer(
+                    systeme, reglages, ["--apply", "--yes"]
+                )
+                script = hpa.chemin_annulation(a.racine, systeme.maintenant())
+                self.assertEqual(code, 130)
+                self.assertIn(
+                    "Interrupted during change 2: restore the previous values"
+                    " with: %s" % script,
+                    sortie,
+                )
+                self.assertEqual(os.stat(script).st_mode & 0o777, 0o700)
+                self.assertIn("zfs set atime=on tank/a", contenu(script))
+                self.assertEqual(signal.getsignal(signal.SIGTERM), avant)
+
+    def test_conseils_porteurs_de_reglages(self):
+        """Le conseil sync=standard d'un pool rotatif sans SLOG n'a pas de
+        réglage : son conseil exige d'abord des disques."""
+        conseils = hpa.Conseils()
+        zfs = {
+            "pools": {"tank": {"media": ["HDD"], "log_disks": [], "has_log": False}},
+            "datasets": {
+                "tank/fast": {
+                    "type": ("filesystem", "-"),
+                    "sync": ("disabled", "local"),
+                    "compression": ("off", "local"),
+                }
+            },
+        }
+        hpa.analyser_datasets(zfs, conseils)
+        self.assertEqual(
+            [(r["id"], r["property"]) for r in conseils.reglages],
+            [("zfs_compression", "compression")],
+        )
+        zfs["pools"]["tank"]["has_log"] = True
+        conseils = hpa.Conseils()
+        hpa.analyser_datasets(zfs, conseils)
+        self.assertEqual(
+            [(r["id"], r["property"], r["value"]) for r in conseils.reglages],
+            [
+                ("zfs_compression", "compression", "lz4"),
+                ("sync_disabled", "sync", "standard"),
+            ],
+        )
+
+    def test_arc_porte_la_valeur_du_module_seule(self):
+        """Le réglage du conseil ARC est la valeur du module en marche ;
+        modprobe.d et initramfs restent des commandes affichées."""
+        c = hpa.Conseils()
+        echantillons = [arc_ech(20, 95)]
+        memoire, _v = hpa.analyser_memoire(echantillons, faits(), c)
+        c = hpa.Conseils()
+        hpa.analyser_arc(echantillons, memoire, "watch", c)
+        self.assertEqual(
+            c.reglages,
+            [
+                {
+                    "kind": "module",
+                    "target": "zfs",
+                    "property": "zfs_arc_max",
+                    "value": str(8 * GIB),
+                    "id": "arc_max_lower",
+                }
+            ],
+        )
+
+    def test_demander_sans_terminal(self):
+        with (
+            mock.patch.object(hpa.sys, "stdin", io.StringIO("y\n")),
+            mock.patch("builtins.open", side_effect=OSError("no tty")),
+        ):
+            self.assertIsNone(hpa.demander_au_terminal("?", io.StringIO()))
 
 
 if __name__ == "__main__":

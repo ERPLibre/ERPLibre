@@ -495,7 +495,8 @@ TODO › Execute › Production
                         odoo.conf (validate, preload, trim), deep warm-up
                         of a public URL, this instance with its asset
                         bundles
-[6] Host audit          audit of this machine, its settings, JSON report
+[6] Host audit          audit of this machine, its settings, JSON report,
+                        modes, reversible tunings with an undo script
 ── Configure ──
 [7] systemd timers      status and credentials, backup: install or update,
                         remove; warm-up after each start: install or
@@ -568,7 +569,9 @@ TODO › Exécuter › Production
                             odoo.conf (valider, précharger, réduire),
                             préchauffage d'une URL publique, cette instance
                             avec ses paquets d'assets
-[6] Audit de l'hôte         audit de ce poste, ses réglages, rapport JSON
+[6] Audit de l'hôte         audit de ce poste, ses réglages, rapport JSON,
+                            modes, réglages réversibles avec script
+                            d'annulation
 ── Configurer ──
 [7] Minuteries systemd      état et credentials, sauvegarde : installer ou
                             mettre à jour, retirer ; préchauffage après
@@ -1092,7 +1095,12 @@ préchauffage`.
 performance of the host — processor, memory, disks, network, ZFS and, on
 Proxmox VE, each guest — over a chosen duration, and prints a verdict per
 resource, the answer to "are SSD disks justified?" and the settings to
-consider as commands, never run. It is in `make todo`:
+consider as commands. Without `--apply` none is run; `--apply` (root)
+applies only the reversible ones — `vm.swappiness`, the ARC maximum and
+the I/O scheduler as running values, ZFS `compression`, `atime`, `sync`
+and `recordsize` — after listing each with its current value and asking
+once, and writes an undo script before the first change; never on the
+disk of a running guest. It is in `make todo`:
 `TODO › Execute › Production › Host audit` for this host, and the Proxmox
 VE menu for the remembered hypervisor. The target is chosen first, then
 its host profile (`private/production/host/local.json` or
@@ -1102,7 +1110,8 @@ validated options. `TODO › Execute › System › Performance audit of this
 machine` runs the same audit of this host, with the same profile; next to
 it, `TODO › Execute › System › System diagnostic` describes the machine at
 one instant, and `TODO › Execute › System › Swap memory` applies the swap
-and `vm.swappiness` settings that the audit only prints. Details:
+and `vm.swappiness` settings with their boot file, which the audit only
+prints. Details:
 [script/proxmox/README.md](../script/proxmox/README.md).
 
 <!-- [fr] -->
@@ -1112,8 +1121,14 @@ and `vm.swappiness` settings that the audit only prints. Details:
 limite les performances de l'hôte — processeur, mémoire, disques, réseau,
 ZFS et, sous Proxmox VE, chaque invité — sur une durée choisie, et affiche
 un verdict par ressource, la réponse à « des disques SSD sont-ils
-justifiés ? » et les réglages à envisager sous forme de commandes, jamais
-exécutées. Il est dans `make todo` : `TODO › Exécuter › Production › Audit
+justifiés ? » et les réglages à envisager sous forme de commandes. Sans
+`--apply`, aucune n'est exécutée ; `--apply` (root) n'applique que les
+réversibles — `vm.swappiness`, le maximum de l'ARC et l'ordonnanceur
+d'E/S en valeurs en marche, `compression`, `atime`, `sync` et
+`recordsize` ZFS — après les avoir listés avec leur valeur actuelle et
+demandé une fois, et écrit un script d'annulation avant le premier
+changement ; jamais sur le disque d'un invité en marche. Il est dans
+`make todo` : `TODO › Exécuter › Production › Audit
 de l'hôte` pour ce poste, et le menu Proxmox VE pour l'hyperviseur retenu.
 La cible se choisit d'abord, puis son profil d'hôte
 (`private/production/host/local.json` ou `host/pve-<cible>.json`) donne la
@@ -1123,7 +1138,8 @@ Système › Audit de performance de ce poste` lance le même audit de ce
 poste, avec le même profil ; à côté, `TODO › Exécuter › Système ›
 Diagnostic du système` décrit le poste à un instant, et `TODO › Exécuter ›
 Système › Mémoire Swap` applique les réglages du swap et de
-`vm.swappiness` que l'audit ne fait qu'afficher. Détails :
+`vm.swappiness` avec leur fichier de démarrage, que l'audit ne fait
+qu'afficher. Détails :
 [script/proxmox/README.fr.md](../script/proxmox/README.fr.md).
 
 <!-- [en] -->

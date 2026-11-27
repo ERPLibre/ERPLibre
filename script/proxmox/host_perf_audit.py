@@ -9,9 +9,9 @@ disques SSD sont-ils justifiés ? » et les réglages à envisager.
 
 Ce que l'outil écrit
 --------------------
-L'outil ne change aucun réglage : chaque réglage proposé est AFFICHÉ, avec
-la commande qui le ferait et la raison, et n'est jamais exécuté. Il
-n'écrit que trois choses, toutes nommées ici :
+Sans `--apply`, l'outil ne change aucun réglage : chaque réglage proposé
+est AFFICHÉ, avec la commande qui le ferait et la raison, et n'est jamais
+exécuté. Il n'écrit alors que trois choses, toutes nommées ici :
 
 - le CSV de `--csv`, à l'endroit demandé ;
 - en root, son fichier d'état `/var/lib/erplibre-host-audit/state.json`
@@ -23,6 +23,20 @@ n'écrit que trois choses, toutes nommées ici :
 - avec `--io-latency` seulement, `kernel.task_delayacct`, passé à 1 le
   temps de la mesure s'il valait 0, puis remis à 0 par un `finally`,
   même sur Ctrl-C, SIGTERM ou SIGHUP.
+
+`--apply` (root) y ajoute les réglages RÉVERSIBLES pris parmi les conseils
+de ce passage, et eux seuls : un sysctl, un paramètre de module, un
+ordonnanceur d'E/S (valeurs du noyau en marche, perdues au redémarrage)
+et une propriété ZFS de REGLAGES_ZFS, chacun avec sa valeur précédente lue
+d'abord. La liste complète est affichée, puis UNE confirmation au
+terminal (`--yes` la saute) ; le script d'annulation
+(`ETAT_DOSSIER/undo-AAAAMMJJ-HHMMSS.sh`, 0700) est écrit AVANT le premier
+changement et son chemin affiché. Un échec arrête la suite et redonne la
+commande d'annulation (code CODE_APPLICATION_ECHOUEE). Jamais de
+suppression, d'installation de paquet, d'unité systemd ni de fichier de
+démarrage (sysctl.d, modprobe.d, initramfs) ; un dataset qui porte le
+disque d'un invité en marche, ou dont l'état est inconnu, n'est pas
+touché, ni un dataset parent dont un tel disque hérite la propriété.
 
 Aucune
 commande de suppression n'est proposée pour les sauvegardes, et aucune
@@ -107,9 +121,11 @@ refusé.
 
 Codes de sortie : 0 audit mené à terme (y compris interrompu par Ctrl-C,
 même sans échantillon) ; 2 impossible (pas un `/proc` Linux, arguments,
-profil refusé, CSV non inscriptible, fichier d'état non retiré) ; 130
-Ctrl-C avant le début de la mesure ; avec `--health`, 1 à surveiller et 3
-problème.
+profil refusé, CSV non inscriptible, fichier d'état non retiré, `--apply`
+hors root, sans terminal pour confirmer ou sans script d'annulation) ;
+130 Ctrl-C avant le début de la mesure ou pendant `--apply` ; avec
+`--health`, 1 à surveiller et 3 problème ; 4 `--apply` arrêté par un
+échec après un premier changement.
 
 L'option cachée `--root DOSSIER` préfixe chaque chemin lu (`/proc`, `/sys`,
 `/etc/pve`, `/dev`, `/run`) : elle sert aux tests, qui bâtissent une
@@ -2918,13 +2934,16 @@ class Conseils:
 
     `lectures` garde à part les argv de LECTURE que le code attache à un
     conseil ([{"id", "argv"}]) : `--collect` les lance, aucun n'est tiré
-    du texte d'une commande affichée."""
+    du texte d'une commande affichée. `reglages` garde de même les
+    réglages réversibles d'un conseil (dictionnaires de `reglage_*`,
+    complétés de son "id") : `--apply` ne connaît qu'eux."""
 
     def __init__(self):
         self.liste = []
         self.lectures = []
+        self.reglages = []
 
-    def ajouter(self, priorite, ident, texte, commandes=(), lectures=()):
+    def ajouter(self, priorite, ident, texte, commandes=(), lectures=(), reglages=()):
         self.liste.append(
             {
                 "priority": priorite,
@@ -2935,6 +2954,8 @@ class Conseils:
         )
         for argv in lectures:
             self.lectures.append({"id": ident, "argv": list(argv)})
+        for reglage in reglages:
+            self.reglages.append(dict(reglage, id=ident))
 
     def tries(self):
         return sorted(self.liste, key=lambda c: PRIORITES.index(c["priority"]))
@@ -3186,7 +3207,14 @@ def conseil_swappiness(res, faits, conseils):
         "swappiness",
         texte,
         commandes_swappiness(cible, source, hors_demarrage),
+        reglages=[reglage_sysctl("vm.swappiness", cible)],
     )
+
+
+def reglage_arc(octets):
+    """Le réglage réversible de commandes_arc : la valeur du module en
+    marche seulement, sans modprobe.d ni initramfs."""
+    return reglage_module("zfs", "zfs_arc_max", octets)
 
 
 def commandes_arc(octets):
@@ -3234,6 +3262,7 @@ def analyser_arc(ech, memoire, niveau_memoire, conseils):
             " limit it to about %d GiB so the guests keep their memory. %s"
             % (cmax_gib, cible, plafond),
             commandes_arc(cible * 2**30),
+            reglages=[reglage_arc(cible * 2**30)],
         )
     elif (
         niveau_memoire == "ok"
@@ -3256,6 +3285,7 @@ def analyser_arc(ech, memoire, niveau_memoire, conseils):
                     plafond,
                 ),
                 commandes_arc(cible * 2**30),
+                reglages=[reglage_arc(cible * 2**30)],
             )
     return res
 
@@ -3344,6 +3374,7 @@ def analyser_disques(ech, faits, blocs, conseils, cumul=None):
                 " 'mq-deadline' suit flash storage better."
                 % (nom, info["kind"], info["scheduler"]),
                 ["echo none > /sys/block/%s/queue/scheduler" % nom],
+                reglages=[reglage_ordonnanceur(nom, "none")],
             )
     for tableau in faits.get("md_degraded") or []:
         conseils.ajouter(
@@ -3658,6 +3689,7 @@ def analyser_datasets(zfs, conseils):
                     " processor and reduces disk reads and writes (new data"
                     " only)." % nom,
                     ["zfs set compression=lz4 %s" % shlex.quote(nom)],
+                    reglages=[reglage_zfs(nom, "compression", "lz4")],
                 )
         if (
             genre == "filesystem"
@@ -3674,6 +3706,7 @@ def analyser_datasets(zfs, conseils):
                     " writes the access time, atime=off removes these"
                     " writes." % nom,
                     ["zfs set atime=off %s" % shlex.quote(nom)],
+                    reglages=[reglage_zfs(nom, "atime", "off")],
                 )
         if _signale(datasets, nom, "sync", "disabled"):
             signales.append({"dataset": nom, "property": "sync", "value": "disabled"})
@@ -3683,6 +3716,7 @@ def analyser_datasets(zfs, conseils):
                 " Use 'standard' unless this is deliberate." % nom
             )
             commandes = ["zfs set sync=standard %s" % shlex.quote(nom)]
+            reglages = [reglage_zfs(nom, "sync", "standard")]
             nom_pool = nom.split("/", 1)[0]
             p = pools.get(nom_pool)
             if (
@@ -3704,7 +3738,12 @@ def analyser_datasets(zfs, conseils):
                     0,
                     "zpool add %s log mirror <ssd-1> <ssd-2>" % shlex.quote(nom_pool),
                 )
-            conseils.ajouter("high", "sync_disabled", texte, commandes)
+                # Le SLOG passe d'abord : --apply ne pose pas seul un
+                # réglage dont le conseil exige un ajout de disques.
+                reglages = []
+            conseils.ajouter(
+                "high", "sync_disabled", texte, commandes, reglages=reglages
+            )
     zfs["datasets_flagged"] = signales
 
 
@@ -4718,6 +4757,9 @@ def conseils_postgresql(lignes, conseils):
                 _recordsize(x["recordsize"]),
             ),
             ["zfs set recordsize=16K %s" % shlex.quote(x["dataset"])],
+            reglages=[
+                reglage_zfs(x["dataset"], "recordsize", PG_RECORDSIZE, invite=x["vmid"])
+            ],
         )
 
 
@@ -5920,8 +5962,9 @@ def analyser(
     sante_smart) y ajoute ATTRIBUTS_SANTE et les erreurs de média NVMe,
     comme dans l'état que _main réécrit. `supplements(conseils)` ajoute ceux des
     options (`--inside`, `--io-latency`, `--parent-files`) avant le tri.
-    `_reads` porte les lectures attachées aux conseils, pour `--collect` ;
-    elle ne sort pas dans le JSON."""
+    `_reads` porte les lectures attachées aux conseils, pour `--collect`,
+    et `_tunings` leurs réglages réversibles, pour `--apply` ; ni l'une ni
+    l'autre ne sort dans le JSON."""
     if maintenant is None:
         maintenant = time.time()
     conseils = Conseils()
@@ -6014,6 +6057,7 @@ def analyser(
         "suggestions": conseils.tries(),
         "history": historique,
         "_reads": conseils.lectures,
+        "_tunings": conseils.reglages,
     }
 
 
@@ -8192,8 +8236,8 @@ def pg_apres(systeme, avant, interieur):
 # Latence des E/S (--io-latency)
 # ----------------------------------------------------------------------- #
 def ecrire_parametre(racine, absolu, valeur):
-    """Écrit `valeur` dans le paramètre noyau `absolu` (/proc/sys/…) ;
-    True si l'écriture passe. Jamais d'O_CREAT : un paramètre absent n'est
+    """Écrit `valeur` dans le paramètre noyau `absolu` (/proc/sys/…, ou
+    /sys/… pour --apply) ; True si l'écriture passe. Jamais d'O_CREAT : un paramètre absent n'est
     pas créé, et un lien n'est pas suivi."""
     try:
         fd = os.open(
@@ -8750,6 +8794,631 @@ def collecter(systeme, lectures, conseils_retenus=None):
 
 
 # ----------------------------------------------------------------------- #
+# Réglages réversibles (--apply)
+# ----------------------------------------------------------------------- #
+# Les seules propriétés ZFS que --apply change : chacune revient à sa
+# valeur précédente par « zfs set » ou à l'héritage par « zfs inherit », et
+# aucune ne réécrit les données déjà sur le disque.
+REGLAGES_ZFS = ("compression", "atime", "sync", "recordsize")
+GENRES_REGLAGE = ("sysctl", "module", "scheduler", "zfs")
+# Sources d'une propriété ZFS que le script d'annulation sait remettre.
+SOURCES_ZFS_REMISES = ("local", "default", "received")
+# Code de sortie d'un --apply arrêté par un échec après au moins un
+# changement : le script d'annulation remet les valeurs précédentes.
+CODE_APPLICATION_ECHOUEE = 4
+# Réponses qui confirment ; toute autre, la réponse vide comprise, refuse.
+REPONSES_OUI = ("y", "yes", "o", "oui")
+# Le disque d'un invité au nommage de Proxmox (vm-ID-disk-N,
+# subvol-ID-disk-N, base-ID-disk-N), ou un dataset sous lui.
+RE_DISQUE_INVITE = re.compile(r"(?:^|/)(?:vm|subvol|base)-(\d+)-disk-\d+(?:/|$)")
+RE_CLE_SYSCTL = re.compile(r"[a-z0-9_]+(?:\.[A-Za-z0-9_-]+)+")
+RE_NOM_NOYAU = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:-]*")
+RE_VALEUR_REGLAGE = re.compile(r"[A-Za-z0-9_.-]+")
+ANNULATION_MOTIF = "undo-%s.sh"
+
+
+def reglage_sysctl(cle, valeur):
+    """Un réglage réversible : la valeur EN MARCHE de la clé sysctl `cle`
+    (/proc/sys), sans fichier de démarrage."""
+    return {
+        "kind": "sysctl",
+        "target": cle,
+        "property": "",
+        "value": "%s" % valeur,
+    }
+
+
+def reglage_module(module, parametre, valeur):
+    """La valeur en marche du paramètre `parametre` du module `module`
+    (/sys/module/…/parameters), sans modprobe.d."""
+    return {
+        "kind": "module",
+        "target": module,
+        "property": parametre,
+        "value": "%s" % valeur,
+    }
+
+
+def reglage_ordonnanceur(disque, valeur):
+    """L'ordonnanceur d'E/S en marche du disque `disque`."""
+    return {
+        "kind": "scheduler",
+        "target": disque,
+        "property": "scheduler",
+        "value": valeur,
+    }
+
+
+def reglage_zfs(dataset, propriete, valeur, invite=None):
+    """La propriété `propriete` (REGLAGES_ZFS) du dataset `dataset` ;
+    `invite` nomme le conteneur qui l'utilise quand le nom du dataset ne le
+    dit pas (RE_DISQUE_INVITE)."""
+    reglage = {
+        "kind": "zfs",
+        "target": dataset,
+        "property": propriete,
+        "value": "%s" % valeur,
+    }
+    if invite:
+        reglage["guest"] = "%s" % invite
+    return reglage
+
+
+def fichier_reglage(r):
+    """Le fichier du noyau qui porte le réglage `r`, ou "" pour ZFS."""
+    if r["kind"] == "sysctl":
+        return "/proc/sys/" + r["target"].replace(".", "/")
+    if r["kind"] == "module":
+        return "/sys/module/%s/parameters/%s" % (r["target"], r["property"])
+    if r["kind"] == "scheduler":
+        return "/sys/block/%s/queue/scheduler" % r["target"]
+    return ""
+
+
+def libelle_reglage(r):
+    """Le nom lisible du réglage `r`, sur une ligne."""
+    genre, cible, propriete = r.get("kind"), r.get("target"), r.get("property")
+    if genre == "sysctl":
+        texte = "sysctl %s" % cible
+    elif genre == "module":
+        texte = "module %s parameter %s" % (cible, propriete)
+    elif genre == "scheduler":
+        texte = "I/O scheduler of %s" % cible
+    elif genre == "zfs":
+        texte = "ZFS %s of %s" % (propriete, cible)
+    else:
+        texte = "%s %s" % (genre, cible)
+    return _propre(texte)
+
+
+def refus_reglage(r):
+    """La raison qui écarte le réglage `r`, ou "" : un genre hors de
+    GENRES_REGLAGE, une propriété ZFS hors de REGLAGES_ZFS, un nom qui
+    sortirait de son dossier du noyau, une valeur qui n'est pas un seul
+    mot simple. Les réglages viennent du code ; ce contrôle garde que
+    rien d'autre n'atteigne une écriture."""
+    genre = r.get("kind")
+    cible = "%s" % (r.get("target") or "")
+    propriete = "%s" % (r.get("property") or "")
+    if genre not in GENRES_REGLAGE:
+        return "not a reversible tuning"
+    if not RE_VALEUR_REGLAGE.fullmatch("%s" % (r.get("value") or "")):
+        return "value refused"
+    if genre == "sysctl":
+        valide = bool(RE_CLE_SYSCTL.fullmatch(cible))
+    elif genre == "module":
+        valide = bool(
+            RE_NOM_NOYAU.fullmatch(cible) and RE_NOM_NOYAU.fullmatch(propriete)
+        )
+    elif genre == "scheduler":
+        valide = bool(RE_NOM_NOYAU.fullmatch(cible)) and ".." not in cible
+    else:
+        if propriete not in REGLAGES_ZFS:
+            return "ZFS property %s is not among the reversible ones" % propriete
+        valide = (
+            bool(cible)
+            and not cible.startswith(("-", "/"))
+            and "@" not in cible
+            and not RE_CONTROLE.search(cible)
+        )
+    return "" if valide else "name refused"
+
+
+def lire_valeur(racine, systeme, r):
+    """(valeur, source) du réglage `r` tel qu'il est maintenant, ou
+    (None, raison). La source ne vaut que pour ZFS (« local », « default »,
+    « inherited from … », « received ») ; l'ordonnanceur est le mot entre
+    crochets, ou le seul mot du fichier."""
+    if r["kind"] == "zfs":
+        code, sortie = systeme.lancer(
+            [
+                "zfs",
+                "get",
+                "-H",
+                "-p",
+                "-o",
+                "value,source",
+                r["property"],
+                r["target"],
+            ]
+        )
+        lignes = (sortie or "").splitlines() if code == 0 else []
+        champs = lignes[0].split("\t") if lignes else []
+        if len(champs) != 2 or not champs[0]:
+            return None, "zfs get gave no value"
+        return champs[0], champs[1]
+    absolu = fichier_reglage(r)
+    texte = lire(racine, absolu)
+    if texte is None:
+        return None, "%s is unreadable" % absolu
+    texte = texte.strip()
+    if r["kind"] == "scheduler":
+        m = re.search(r"\[(\S+)\]", texte)
+        if m:
+            return m.group(1), ""
+    if not texte or len(texte.split()) != 1:
+        return None, "%s does not hold a single value" % absolu
+    return texte, ""
+
+
+def invites_en_marche(racine, faits):
+    """Les vmid des invités en marche (cgroups_invites), ou None quand on
+    ne peut pas le savoir (pas de cgroup v2)."""
+    if not faits.get("cgroup_v2"):
+        return None
+    return set(cgroups_invites(racine))
+
+
+def heritiers_invites(systeme, r):
+    """Les vmid des disques d'invités SOUS le dataset du réglage ZFS `r`
+    qui héritent sa propriété : son changement les atteint aussi. None
+    quand la liste ne se lit pas (`zfs get -r` sans la ligne du dataset
+    lui-même). Un descendant est atteint quand sa valeur vient du défaut,
+    du dataset lui-même ou d'un dataset au-dessus de lui ; une valeur
+    locale, reçue ou temporaire, ou héritée d'un dataset intermédiaire,
+    l'en sépare."""
+    cible = r["target"]
+    code, sortie = systeme.lancer(
+        [
+            "zfs",
+            "get",
+            "-H",
+            "-r",
+            "-t",
+            "filesystem,volume",
+            "-o",
+            "name,source",
+            r["property"],
+            cible,
+        ]
+    )
+    if code != 0:
+        return None
+    vus, atteints = False, []
+    for ligne in (sortie or "").splitlines():
+        champs = ligne.split("\t")
+        if len(champs) != 2:
+            continue
+        nom, source = champs
+        if nom == cible:
+            vus = True
+            continue
+        if not nom.startswith(cible + "/"):
+            continue
+        if source.startswith("inherited from "):
+            origine = source[len("inherited from ") :]
+            if origine.startswith(cible + "/"):
+                continue
+        elif source != "default":
+            continue
+        m = RE_DISQUE_INVITE.search(nom)
+        if m and m.group(1) not in atteints:
+            atteints.append(m.group(1))
+    return atteints if vus else None
+
+
+def raison_heritiers(systeme, r, en_marche):
+    """La raison qui écarte le réglage ZFS `r` parce que son changement
+    atteint, par héritage, le disque d'un invité en marche — ou de tout
+    invité quand `en_marche` vaut None —, ou "" ."""
+    atteints = heritiers_invites(systeme, r)
+    if atteints is None:
+        return (
+            "datasets under it unknown (zfs get -r gave nothing): never"
+            " changed without knowing which guest disk inherits it"
+        )
+    for vmid in atteints:
+        if en_marche is None:
+            return (
+                "inherited by the disk of guest %s, whose state is unknown"
+                " without cgroup v2: never changed while it may run" % vmid
+            )
+        if vmid in en_marche:
+            return (
+                "inherited by the disk of running guest %s: never changed"
+                " while it runs" % vmid
+            )
+    return ""
+
+
+def _est_arc_max(r):
+    return (
+        r.get("kind") == "module"
+        and r.get("target") == "zfs"
+        and r.get("property") == "zfs_arc_max"
+    )
+
+
+def limite_arc_en_marche(racine):
+    """La limite de l'ARC EN VIGUEUR (c_max d'arcstats), en octets, en
+    texte, ou "" quand elle ne se lit pas. zfs_arc_max à 0 dit « défaut »
+    et le module garde alors la limite courante : écrire 0 ne remet pas
+    la limite d'avant, écrire c_max la remet."""
+    compteurs = analyser_arcstats(lire(racine, "/proc/spl/kstat/zfs/arcstats"))
+    c_max = (compteurs or {}).get("c_max")
+    return "%d" % c_max if c_max else ""
+
+
+def invite_du_reglage(r):
+    """Le vmid de l'invité dont le dataset du réglage porte un disque, ou
+    "" (réglage du noyau, dataset hors de tout invité)."""
+    if r.get("kind") != "zfs":
+        return ""
+    if r.get("guest"):
+        return r["guest"]
+    m = RE_DISQUE_INVITE.search(r.get("target") or "")
+    return m.group(1) if m else ""
+
+
+def ligne_annulation(racine, c):
+    """La ligne de shell qui remet la valeur précédente du changement `c`
+    (plan_reglages) : `zfs set` d'une valeur locale, `zfs inherit` d'une
+    valeur par défaut ou héritée, `zfs inherit -S` d'une valeur reçue ;
+    printf dans le fichier du noyau, sous `racine`, pour les autres, de
+    `restore` quand il est posé (la limite de l'ARC en vigueur), sinon de
+    la valeur précédente."""
+    if c["kind"] == "zfs":
+        source = c["source"]
+        if source == "local":
+            argv = [
+                "zfs",
+                "set",
+                "%s=%s" % (c["property"], c["previous"]),
+                c["target"],
+            ]
+        elif source.startswith("received"):
+            argv = ["zfs", "inherit", "-S", c["property"], c["target"]]
+        else:
+            argv = ["zfs", "inherit", c["property"], c["target"]]
+        return " ".join(shlex.quote(a) for a in argv)
+    return "printf '%%s\\n' %s > %s" % (
+        shlex.quote(c.get("restore") or c["previous"]),
+        shlex.quote(chemin(racine, fichier_reglage(c))),
+    )
+
+
+def _source_remise(source):
+    return source in SOURCES_ZFS_REMISES or source.startswith(
+        ("inherited from ", "received")
+    )
+
+
+def plan_reglages(racine, systeme, reglages, en_marche):
+    """Les changements que ferait --apply, un par réglage distinct (genre,
+    cible, propriété), dans l'ordre des conseils : chacun avec `label`,
+    `previous` et `source` lus maintenant, `restore` (la limite de l'ARC
+    en vigueur pour zfs_arc_max, "" sinon), `undo` (ligne_annulation),
+    `status` « apply » ou « skip » et la `reason` d'un écart. Écartés : un
+    réglage refusé (refus_reglage), le disque d'un invité en marche — ou
+    de tout invité quand `en_marche` vaut None —, un dataset dont un tel
+    disque hérite la propriété (raison_heritiers), une valeur précédente
+    illisible, une limite de l'ARC en vigueur illisible, une source ZFS
+    qu'on ne sait pas remettre, une valeur déjà en place. Ne lance que des
+    lectures."""
+    plan, vus = [], set()
+    for r in reglages:
+        cle = (r.get("kind"), r.get("target"), r.get("property"))
+        if cle in vus:
+            continue
+        vus.add(cle)
+        c = dict(
+            r,
+            label=libelle_reglage(r),
+            previous=None,
+            source="",
+            restore="",
+            undo="",
+            status="skip",
+            reason=refus_reglage(r),
+        )
+        invite = "" if c["reason"] else invite_du_reglage(r)
+        if invite and en_marche is None:
+            c["reason"] = (
+                "disk of guest %s, whose state is unknown without cgroup v2:"
+                " never changed while it may run" % invite
+            )
+        elif invite and invite in en_marche:
+            c["reason"] = (
+                "disk of running guest %s: never changed while it runs" % invite
+            )
+        if not c["reason"] and r["kind"] == "zfs":
+            c["reason"] = raison_heritiers(systeme, r, en_marche)
+        if not c["reason"]:
+            valeur, source = lire_valeur(racine, systeme, r)
+            limite = limite_arc_en_marche(racine) if _est_arc_max(r) else ""
+            if valeur is None:
+                c["reason"] = "previous value unknown (%s)" % source
+            elif valeur == r["value"]:
+                c["reason"] = "already %s" % valeur
+            elif r["kind"] == "zfs" and not _source_remise(source):
+                c["reason"] = "source %s cannot be put back" % (source or "-")
+            elif _est_arc_max(r) and not limite:
+                c["reason"] = (
+                    "ARC limit in force unknown (arcstats c_max): the undo"
+                    " could not put it back"
+                )
+            else:
+                c.update(
+                    previous=valeur,
+                    source=source,
+                    restore=limite,
+                    status="apply",
+                )
+                c["undo"] = ligne_annulation(racine, c)
+        plan.append(c)
+    return plan
+
+
+def _empreinte_plan(plan):
+    return [
+        (
+            c["kind"],
+            c["target"],
+            c["property"],
+            c["status"],
+            c["previous"],
+            c["source"],
+            c["restore"],
+        )
+        for c in plan
+    ]
+
+
+def texte_plan(plan):
+    """Les lignes de la liste : les changements numérotés (valeur
+    précédente -> nouvelle), puis les réglages écartés et leur raison."""
+    out = []
+    a_faire = [c for c in plan if c["status"] == "apply"]
+    for numero, c in enumerate(a_faire, 1):
+        avant = _propre(c["previous"])
+        if c.get("restore") and c["restore"] != c["previous"]:
+            avant += " (limit in force %s)" % c["restore"]
+        out.append(
+            "  %d. [%s] %s: %s -> %s"
+            % (numero, c.get("id", "?"), c["label"], avant, c["value"])
+        )
+    ecartes = [c for c in plan if c["status"] != "apply"]
+    if ecartes:
+        out.append("  Not changed:")
+        for c in ecartes:
+            out.append(
+                "  - [%s] %s: %s" % (c.get("id", "?"), c["label"], _propre(c["reason"]))
+            )
+    return out
+
+
+def script_annulation(a_faire, quand):
+    """Le texte du script d'annulation des changements `a_faire` : sh,
+    dernier changement d'abord, une ligne par valeur, remise qu'elle ait
+    changé ou non ; un échec est dit sur stderr et la ligne suivante
+    s'exécute quand même, le code de sortie le signale."""
+    lignes = [
+        "#!/bin/sh",
+        "# Undo of host_perf_audit.py --apply (%s): puts back the values" % quand,
+        "# read before the change, last change first. Run it as root.",
+        "PATH=/usr/sbin:/sbin:/usr/bin:/bin",
+        "status=0",
+    ]
+    for c in reversed(a_faire):
+        lignes.append(
+            "%s || { echo %s >&2; status=1; }"
+            % (c["undo"], shlex.quote("failed: " + c["label"]))
+        )
+    lignes.extend(['exit "$status"', ""])
+    return "\n".join(lignes)
+
+
+def chemin_annulation(racine, maintenant):
+    """Le chemin du script d'annulation d'un passage commencé à
+    `maintenant` (epoch), sous ETAT_DOSSIER."""
+    horodatage = time.strftime("%Y%m%d-%H%M%S", time.localtime(maintenant))
+    return chemin(racine, ETAT_DOSSIER + "/" + ANNULATION_MOTIF % horodatage)
+
+
+def ecrire_annulation(chemin_script, texte):
+    """Écrit le script d'annulation ; rend "" ou la raison de l'échec, sans
+    lever. Le dossier est celui de l'état (0700, ni lien ni autre
+    compte) ; le fichier est créé en 0700 (O_EXCL, O_NOFOLLOW : jamais
+    par-dessus un fichier existant), synchronisé, et retiré s'il n'a pas
+    pu être écrit en entier : un script tronqué ne remettrait qu'une
+    partie des valeurs."""
+    dossier = os.path.dirname(chemin_script)
+    try:
+        os.makedirs(dossier, mode=0o700, exist_ok=True)
+    except OSError as err:
+        return err.strerror or str(err)
+    refus = _dossier_etat_sur(dossier)
+    if refus:
+        return refus
+    try:
+        fd = os.open(
+            chemin_script,
+            os.O_WRONLY
+            | os.O_CREAT
+            | os.O_EXCL
+            | os.O_NOFOLLOW
+            | getattr(os, "O_CLOEXEC", 0),
+            0o700,
+        )
+    except OSError as err:
+        return err.strerror or str(err)
+    try:
+        try:
+            # Le masque de création ne retire rien : 0700, ni plus ni moins.
+            os.fchmod(fd, 0o700)
+            vue = memoryview(texte.encode("utf-8"))
+            while vue:
+                vue = vue[os.write(fd, vue) :]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError as err:
+        try:
+            os.unlink(chemin_script)
+        except OSError:
+            pass
+        return err.strerror or str(err)
+    return ""
+
+
+def appliquer_reglage(racine, systeme, c):
+    """Fait le changement `c` puis relit la valeur ; rend "" ou la raison
+    de l'échec. Une propriété ZFS passe par `zfs set`, un réglage du noyau
+    par ecrire_parametre (jamais de création de fichier)."""
+    if c["kind"] == "zfs":
+        code, sortie = systeme.lancer(
+            ["zfs", "set", "%s=%s" % (c["property"], c["value"]), c["target"]]
+        )
+        if code != 0:
+            derniere = [x for x in (sortie or "").splitlines() if x.strip()]
+            return _propre(derniere[-1]) if derniere else "zfs set failed"
+    elif not ecrire_parametre(racine, fichier_reglage(c), c["value"]):
+        return "%s refused the value" % fichier_reglage(c)
+    valeur, _source = lire_valeur(racine, systeme, c)
+    if valeur != c["value"]:
+        return "read back %s instead of %s" % (
+            _propre(valeur) if valeur is not None else "nothing",
+            c["value"],
+        )
+    return ""
+
+
+def demander_au_terminal(question, erreur):
+    """La ligne tapée en réponse à `question` (écrite sur `erreur`), ou
+    None sans terminal : stdin quand c'en est un, sinon /dev/tty, car par
+    ssh stdin porte le script lui-même."""
+    try:
+        if sys.stdin is not None and sys.stdin.isatty():
+            erreur.write(question)
+            erreur.flush()
+            return sys.stdin.readline()
+        with open("/dev/tty", encoding="utf-8", errors="replace") as tty:
+            erreur.write(question)
+            erreur.flush()
+            return tty.readline()
+    except (OSError, ValueError):
+        return None
+
+
+def _appliquer_main(args, racine, systeme, contexte, flux, demander):
+    """--apply, après le rapport : la liste des changements sur `flux`,
+    UNE confirmation par `demander(question)` (sautée par --yes), une
+    relecture qui refuse si une valeur a bougé pendant l'attente, le
+    script d'annulation écrit, puis les changements un par un. Rend 0
+    (fait, refusé ou rien à faire), 2 (sans terminal, valeur changée,
+    script impossible : rien n'est changé), 130 (Ctrl-C, SIGTERM ou
+    SIGHUP pendant les changements) ou CODE_APPLICATION_ECHOUEE ; les deux derniers
+    redonnent le chemin du script. `contexte` = (faits, réglages des
+    conseils, mesure interrompue)."""
+    faits, reglages, interrompu = contexte
+
+    def dire(texte=""):
+        flux.write(texte + "\n")
+        flux.flush()
+
+    dire()
+    dire("REVERSIBLE TUNINGS (--apply)")
+    if interrompu:
+        dire("  Measurement interrupted (Ctrl-C): nothing is applied.")
+        return 0
+    plan = plan_reglages(racine, systeme, reglages, invites_en_marche(racine, faits))
+    for ligne in texte_plan(plan):
+        dire(ligne)
+    a_faire = [c for c in plan if c["status"] == "apply"]
+    if not a_faire:
+        dire(
+            "  Nothing to apply: no reversible tuning among the suggestions"
+            " changes a value."
+        )
+        return 0
+    script = chemin_annulation(racine, systeme.maintenant())
+    dire("  Undo script, written before the first change: %s" % script)
+    dire(
+        "  Kernel values (sysctl, module parameter, I/O scheduler) last"
+        " until the next boot, ZFS properties stay; no boot file is"
+        " written."
+    )
+    if args.yes:
+        dire("  Confirmed by --yes.")
+    else:
+        reponse = demander("Apply these %d change(s)? [y/N] " % len(a_faire))
+        if reponse is None:
+            dire(
+                "  No terminal to confirm: nothing was changed. Read the list"
+                " above, then run again with --apply --yes."
+            )
+            return 2
+        if reponse.strip().lower() not in REPONSES_OUI:
+            dire("  Nothing was changed.")
+            return 0
+        relu = plan_reglages(
+            racine, systeme, reglages, invites_en_marche(racine, faits)
+        )
+        if _empreinte_plan(relu) != _empreinte_plan(plan):
+            dire(
+                "  A value or a guest changed while waiting for the answer:"
+                " nothing was changed; run the audit again."
+            )
+            return 2
+    raison = ecrire_annulation(
+        script, script_annulation(a_faire, _date_iso(systeme.maintenant()))
+    )
+    if raison:
+        dire(
+            "  Cannot write the undo script %s: %s; nothing was changed."
+            % (script, raison)
+        )
+        return 2
+    # SIGTERM et SIGHUP (délai du menu, session ssh perdue) arrêtent les
+    # changements comme Ctrl-C : le chemin du script d'annulation suit.
+    numero = 1
+    desarmer = armer_restauration(lambda: None)
+    try:
+        for numero, c in enumerate(a_faire, 1):
+            raison = appliquer_reglage(racine, systeme, c)
+            if raison:
+                dire(
+                    "  Change %d failed (%s): stopped there. Restore the"
+                    " previous values with: %s" % (numero, raison, script)
+                )
+                return CODE_APPLICATION_ECHOUEE
+            dire("  Changed %d: %s = %s" % (numero, c["label"], c["value"]))
+    except KeyboardInterrupt:
+        dire(
+            "  Interrupted during change %d: restore the previous values"
+            " with: %s" % (numero, script)
+        )
+        return 130
+    finally:
+        desarmer()
+    dire(
+        "  %d change(s) applied. Restore the previous values with: %s"
+        % (len(a_faire), script)
+    )
+    return 0
+
+
+# ----------------------------------------------------------------------- #
 # Rapport texte des options
 # ----------------------------------------------------------------------- #
 def _texte_historique(historique):
@@ -8954,7 +9623,8 @@ PROFIL_GROUPES = (
 )
 # Les champs du groupe, dans l'ordre du catalogue, et les options exclues
 # avec leur raison : une sortie ou un mode se choisit à chaque lancement,
-# l'état brut montre l'hôte et ses invités, `--root` ne sert qu'aux tests.
+# l'état brut montre l'hôte et ses invités, `--apply` et `--yes` changent
+# des réglages et ne sont jamais persistés, `--root` ne sert qu'aux tests.
 PROFIL_CHAMPS = (
     "duration",
     "interval",
@@ -8974,6 +9644,8 @@ PROFIL_EXCLUES = {
     "io_latency": "mode chosen at each run",
     "remove_state": "mode chosen at each run",
     "raw_state": "shows the host and its guests: asked at each run",
+    "apply": "changes settings: asked at each run, never persisted",
+    "yes": "skips the confirmation: never persisted",
     "help": "shows the help",
     "profile": "profile option",
 }
@@ -9236,18 +9908,22 @@ def construire_parseur():
             " any Linux server: processor, memory, disks, network, ZFS and"
             " guests, measured over a chosen duration, with a verdict per"
             " resource, the answer to 'are SSD disks justified?' and the"
-            " settings to consider, printed as commands and never run. It"
+            " settings to consider, printed as commands. Without --apply it"
             " changes no setting; it writes only its own state file, and"
             " kernel.task_delayacct for the measurement with --io-latency."
         ),
         epilog=(
             "Exit codes: 0 audit completed (also when stopped by Ctrl-C),"
             " 2 could not run, 130 interrupted before measuring; with"
-            " --health, 0 healthy, 1 something to watch, 3 a problem."
+            " --health, 0 healthy, 1 something to watch, 3 a problem; with"
+            " --apply, 4 stopped by a failure after a first change (run the"
+            " undo script printed)."
             " Written on the host: the CSV file asked for, and as root the"
             " state file %s/%s (0600) that compares a run with the previous"
-            " one. Remote use: ssh -T HOST python3 -I - --duration 10m <"
-            " host_perf_audit.py" % (ETAT_DOSSIER, ETAT_FICHIER)
+            " one; with --apply, the confirmed changes and their undo script"
+            " next to it. Remote use: ssh -T HOST python3 -I - --duration 10m"
+            " < host_perf_audit.py (no terminal there: --apply needs --yes)"
+            % (ETAT_DOSSIER, ETAT_FICHIER)
         ),
     )
     parseur.add_argument(
@@ -9357,6 +10033,24 @@ def construire_parseur():
         help="remove the state file of the audit and exit",
     )
     parseur.add_argument(
+        "--apply",
+        action="store_true",
+        help="after the report, apply the reversible tunings among the"
+        " suggestions: sysctl, module parameter and I/O scheduler (running"
+        " values, lost at reboot), ZFS compression, atime, sync and"
+        " recordsize; each previous value is read first, every change is"
+        " listed and confirmed once on the terminal, and an undo script"
+        " (%s/undo-*.sh, 0700) is written before the first change. Never a"
+        " deletion, a package, a systemd unit or a boot file, nor the disk"
+        " of a running guest or a dataset it inherits from; root only" % ETAT_DOSSIER,
+    )
+    parseur.add_argument(
+        "--yes",
+        action="store_true",
+        help="with --apply, skip the confirmation (read the list of a"
+        " previous run first)",
+    )
+    parseur.add_argument(
         "--profile",
         metavar="FILE",
         help="read the measurement settings (duration, interval, guests,"
@@ -9379,14 +10073,27 @@ def _silencer_sortie():
         pass
 
 
-def main(argv=None, systeme=None, sortie=None, erreur=None, priorite_basse=True):
-    """Code de sortie. `systeme`, `sortie` et `erreur` sont remplacés par
-    les tests ; `priorite_basse=False` évite de toucher à la priorité du
-    processus qui appelle."""
+def main(
+    argv=None,
+    systeme=None,
+    sortie=None,
+    erreur=None,
+    priorite_basse=True,
+    demander=None,
+):
+    """Code de sortie. `systeme`, `sortie`, `erreur` et `demander` (la
+    confirmation de --apply, demander_au_terminal par défaut) sont
+    remplacés par les tests ; `priorite_basse=False` évite de toucher à la
+    priorité du processus qui appelle."""
     sortie = sortie or sys.stdout
     erreur = erreur or sys.stderr
+    if demander is None:
+
+        def demander(question):
+            return demander_au_terminal(question, erreur)
+
     try:
-        return _main(argv, systeme, sortie, erreur, priorite_basse)
+        return _main(argv, systeme, sortie, erreur, priorite_basse, demander)
     except BrokenPipeError:
         if sortie is sys.stdout:
             _silencer_sortie()
@@ -9586,9 +10293,9 @@ def _publier(args, resultat, faits, sortie, csv_complet=True):
 
 def conflit_modes(args):
     """Le message qui refuse une combinaison d'options, ou "" : un seul
-    mode parmi --health, --raw-state et --remove-state ; --io-latency va
-    avec une mesure ; --inside ne va ni avec --raw-state ni avec
-    --remove-state. --parent-files et --collect, champs du profil, sont
+    mode parmi --health, --raw-state et --remove-state ; --io-latency et
+    --apply vont avec une mesure ; --yes va avec --apply ; --inside ne va
+    ni avec --raw-state ni avec --remove-state. --parent-files et --collect, champs du profil, sont
     ignorés sans mesure : un profil qui les pose ne refuse pas un mode."""
     modes = [
         option
@@ -9601,8 +10308,12 @@ def conflit_modes(args):
     ]
     if len(modes) > 1:
         return "%s cannot be combined" % " and ".join(modes)
+    if args.yes and not args.apply:
+        return "--yes goes with --apply"
     if not modes:
         return ""
+    if args.apply:
+        return "--apply goes with a measurement, not %s" % modes[0]
     if args.io_latency:
         return "--io-latency goes with a measurement, not %s" % modes[0]
     if args.inside and not args.health:
@@ -9676,7 +10387,7 @@ def _sante_main(args, racine, systeme, sortie, notes):
     return CODES_SANTE[statut]
 
 
-def _main(argv, systeme, sortie, erreur, priorite_basse):
+def _main(argv, systeme, sortie, erreur, priorite_basse, demander):
     try:
         args = lire_arguments(argv)
     except SystemExit as fin:
@@ -9690,7 +10401,23 @@ def _main(argv, systeme, sortie, erreur, priorite_basse):
         return 2
     if args.remove_state:
         return _retirer_etat(racine, erreur)
+    if args.apply and racine and systeme is None:
+        # --root ne redirige que les fichiers : `zfs get` et `zfs set`
+        # atteindraient l'hôte réel, jugés sur les invités d'un faux arbre.
+        print(
+            "Cannot run: --apply changes the real host, not a --root tree.",
+            file=erreur,
+        )
+        return 2
     systeme = systeme or Systeme(bavard=args.verbose, erreur=erreur)
+    if args.apply and systeme.euid() != 0:
+        # Refusé avant la mesure : une longue mesure ne finit pas sur un
+        # refus de droits.
+        print(
+            "Cannot run: --apply changes kernel and ZFS settings, run it as root.",
+            file=erreur,
+        )
+        return 2
     intervalle, note_intervalle = choisir_intervalle(args.duration, args.interval)
     if analyser_stat(lire(racine, "/proc/stat")) is None:
         print(
@@ -9876,6 +10603,15 @@ def _main(argv, systeme, sortie, erreur, priorite_basse):
         sortie,
         not panne_csv,
     )
+    if args.apply:
+        return _appliquer_main(
+            args,
+            racine,
+            systeme,
+            (faits, sections["_tunings"], interrompu),
+            erreur if args.json else sortie,
+            demander,
+        )
     return 0
 
 

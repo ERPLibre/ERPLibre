@@ -35978,6 +35978,22 @@ TRANSLATIONS = {
         "fr": "Empêche l'audit de lire et d'écrire son fichier d'état",
         "en": "Keeps the audit from reading and writing its state file",
     },
+    "Apply the reversible tunings of the audit - list, confirm, undo script, root": {
+        "fr": "Appliquer les réglages réversibles de l'audit - liste, confirmation, script d'annulation, root",
+        "en": "Apply the reversible tunings of the audit - list, confirm, undo script, root",
+    },
+    "The audit measures, prints its report and lists each reversible change with its current value, then asks once before changing anything; the undo script is written first.": {
+        "fr": "L'audit mesure, affiche son rapport et liste chaque changement réversible avec sa valeur actuelle, puis demande une seule fois avant de rien changer ; le script d'annulation est écrit d'abord.",
+        "en": "The audit measures, prints its report and lists each reversible change with its current value, then asks once before changing anything; the undo script is written first.",
+    },
+    "The tunings stopped after a failure: run the undo script shown above to restore the previous values.": {
+        "fr": "Les réglages se sont arrêtés sur un échec : lancer le script d'annulation affiché plus haut pour remettre les valeurs précédentes.",
+        "en": "The tunings stopped after a failure: run the undo script shown above to restore the previous values.",
+    },
+    "Changes may already have been made: the undo script {directory}/undo-*.sh shown above restores the previous values.": {
+        "fr": "Des changements ont peut-être déjà été faits : le script d'annulation {directory}/undo-*.sh affiché plus haut remet les valeurs précédentes.",
+        "en": "Changes may already have been made: the undo script {directory}/undo-*.sh shown above restores the previous values.",
+    },
 }
 
 

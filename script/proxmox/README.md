@@ -142,10 +142,10 @@ to 7 days), then gives a verdict per resource — `ok`, `watch` or
 `limiting` — for the processor, memory, disks and network, the answer to
 "are SSD disks justified?", and the settings worth considering (ZFS
 compression and atime, ARC maximum, `vm.swappiness`, VM disk options…),
-each **printed** with the command that would apply it. No setting is
-ever changed: as root, the audit writes only its own state file (see
-below), and with `--io-latency`, `kernel.task_delayacct` for the length of
-the measurement.
+each **printed** with the command that would apply it. Without `--apply`,
+no setting is ever changed: as root, the audit writes only its own state
+file (see below), and with `--io-latency`, `kernel.task_delayacct` for the
+length of the measurement.
 
 It covers pressure stall information (`/proc/pressure`), per-disk
 utilisation and wait (rotational disks are judged on utilisation and wait,
@@ -266,8 +266,9 @@ creates `/etc/sysctl.d/99-zz-swap.conf`, the file Swap memory writes.
 systemd-sysctl never reads `/etc/sysctl.conf` unless a `sysctl.d` link
 leads to it: on such a host that file only counts for `sysctl --system`,
 which applies it last, so the audit names it apart and edits it as well. The
-audit measures over time and changes nothing; Swap memory applies the
-settings on the machine where TODO runs, and `TODO › Execute › System ›
+audit measures over time and, without `--apply`, changes nothing (with
+it, only the running value); Swap memory applies the settings, boot file
+included, on the machine where TODO runs, and `TODO › Execute › System ›
 System diagnostic` describes that machine at one instant.
 
 It is a single file, standard library only, runnable by the `python3` of a
@@ -289,7 +290,8 @@ the progress staying on the terminal. Each one-time command (`zpool`, `zfs`, `sm
 abandoned after 20 s, even when stuck on a suspended pool (`pvesm list`
 after 60 s), as is the background `zpool iostat -y` 20 s after the
 measurement ends, and `smartctl` leaves a disk in standby asleep. Exit codes: 0 audit done, 2 could not run
-(arguments, refused profile), 130 interrupted before measuring.
+(arguments, refused profile), 130 interrupted before measuring, 4
+`--apply` stopped by a failure after a first change.
 
 **State between runs.** As root, each audit and each `--health` keeps the
 counters that announce a failure — SMART attributes, READ/WRITE/CKSUM
@@ -354,6 +356,37 @@ remote host or on this machine:
   their last 40 lines added to the report. They are argument lists built
   by the code, never a command text parsed to decide what runs.
 
+**Reversible tunings (`--apply`, root).** After the report, `--apply`
+applies the suggestions that can be put back exactly, and only those:
+`vm.swappiness` (sysctl), the ZFS module's `zfs_arc_max`, the I/O
+scheduler of a disk — running values, back to the boot value at the next
+reboot — and the ZFS `compression`, `atime`, `sync` and `recordsize` of a
+dataset, which stay. Each previous value is read first (`zfs get` gives
+its source too), and the list shows every change as `old -> new`, with
+the suggestions left aside and why: a value already in place, a previous
+value that cannot be read, the disk of a running guest — or of any guest
+when cgroup v2 cannot tell —, a parent dataset whose property such a disk
+inherits (`zfs get -r` lists them), `sync=standard` on a rotational pool still
+without a log device. ONE confirmation on the terminal follows, `--yes`
+skips it; a negative or empty answer, or no terminal, changes nothing and
+writes nothing. The values are read again after the answer and nothing is
+done if one moved meanwhile. The undo script,
+`/var/lib/erplibre-host-audit/undo-YYYYMMDD-HHMMSS.sh` (0700, in the
+directory of the state file), is written before the first change and its
+path printed: it puts back each value, last change first — `zfs set` of
+a local value, `zfs inherit` of an inherited or default one, `zfs inherit
+-S` of a received one, and for `zfs_arc_max` the ARC limit in force
+(`c_max`), since writing back 0 leaves the new limit in place. Each change
+is read back; the first failure stops
+the rest and prints the undo command (exit code 4). Never a deletion, a
+package installation, a systemd unit nor a boot file (`sysctl.d`,
+`modprobe.d`, initramfs: those commands stay printed). `TODO › Execute ›
+Production › Host audit › Apply the reversible tunings` runs it on this
+machine under sudo, without `--yes`: the list is the simulation, the
+question comes from the audit itself. Over `ssh -T` the host has no
+terminal: read the list of a first run, then run again with `--apply
+--yes`.
+
 **Host profile.** `--profile FILE` reads the measurement settings —
 `duration`, `interval`, `no_guests`, `top`, `verbose`, `no_state`,
 `parent_files`, `collect` — from a JSON
@@ -365,9 +398,9 @@ outside `[A-Za-z0-9_.@-]` become `_`; the prefix keeps a host alias named
 `{"version": 1, "host": "<local|target>", "host_perf_audit": {...}}`.
 Without `--profile`, no profile is looked for: a remote host does not have
 the file, and a run over ssh receives explicit arguments. The command line always wins over the
-profile; `--csv`, `--json`, `--root` and the modes (`--health`,
-`--raw-state`, `--inside`, `--io-latency`, `--remove-state`) are not
-profile settings. An unknown
+profile; `--csv`, `--json`, `--root`, the modes (`--health`,
+`--raw-state`, `--inside`, `--io-latency`, `--remove-state`), `--apply`
+and `--yes` are not profile settings. An unknown
 key is reported on stderr and ignored. A profile writable by every account,
 a symbolic link, a control character, a version newer than 1 or a value
 the option itself would refuse ends with code 2. The values taken from the

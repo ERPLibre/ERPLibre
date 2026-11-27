@@ -375,6 +375,10 @@ EXCLUSIONS = {
         # L'état brut porte les noms, les configurations et les journaux de
         # l'hôte : demandé à chaque fois.
         "raw_state": "vie_privee",
+        # Change des réglages du noyau et de ZFS : demandé à chaque
+        # lancement, jamais persisté, comme la confirmation qu'il saute.
+        "apply": "securite",
+        "yes": "securite",
     },
 }
 

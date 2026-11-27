@@ -31,6 +31,7 @@ sys.argv = ["todo.py"]
 from profil_isole import profil_isole  # noqa: E402
 
 from script.lib_ops import profil  # noqa: E402
+from script.proxmox import host_perf_audit  # noqa: E402
 from script.todo import ops_menu, ops_settings, todo_i18n  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
 
@@ -505,11 +506,12 @@ class TestRapportJson(unittest.TestCase):
 
 
 class TestModesDeLAudit(unittest.TestCase):
-    """Santé, état brut, intérieur des invités, latence des E/S et retrait
-    du fichier d'état, depuis Production (ce poste) et depuis le menu
-    Proxmox (hôte retenu) : options transmises, durée demandée ou non,
-    sudo proposé ou exigé hors root, état brut rangé en 0600 sous
-    `audit/`, bilan des codes de la santé."""
+    """Santé, état brut, intérieur des invités, latence des E/S, retrait
+    du fichier d'état et réglages réversibles, depuis Production (ce
+    poste) et depuis le menu Proxmox (hôte retenu) : options transmises,
+    durée demandée ou non, sudo proposé ou exigé hors root, état brut
+    rangé en 0600 sous `audit/`, bilan des codes de la santé et de
+    `--apply`."""
 
     def dossier(self):
         return os.path.join(profil.racine_profils(), "audit")
@@ -626,6 +628,91 @@ class TestModesDeLAudit(unittest.TestCase):
                 "--io-latency",
             ],
         )
+
+    def test_reglages_reversibles_sans_yes(self):
+        """`--apply` exige root : sudo refusé, rien n'est lancé ; accepté,
+        l'audit part sans `--yes` (il liste puis demande lui-même au
+        terminal), avec le temps de répondre en plus du délai."""
+        lanceur = FauxLanceur()
+        affiche, questions = self.local(
+            "_ops_perf_apply", lanceur, reponses=["90"], confirmations=[False]
+        )
+        self.assertEqual(lanceur.appels, [])
+        self.assertEqual(
+            questions, [todo_i18n.t("This mode needs root: run it with sudo?")]
+        )
+        self.assertIn(todo_i18n.t("Cancelled."), affiche)
+        lanceur = FauxLanceur()
+        affiche, _q = self.local(
+            "_ops_perf_apply", lanceur, reponses=["90"], confirmations=[True]
+        )
+        argv = lanceur.appels[0]["argv"]
+        self.assertEqual(
+            argv,
+            ["sudo", sys.executable, AUDIT, "--duration", "90", "--apply"],
+        )
+        self.assertNotIn("--yes", argv)
+        self.assertEqual(
+            lanceur.appels[0]["timeout"],
+            90 + ops_menu.DELAI_APPLICATION_S + ops_menu.MARGE_AUDIT_S,
+        )
+        self.assertIn(
+            todo_i18n.t(
+                "The audit measures, prints its report and lists each"
+                " reversible change with its current value, then asks"
+                " once before changing anything; the undo script is"
+                " written first."
+            ),
+            affiche,
+        )
+
+    def test_bilan_des_reglages(self):
+        affiche, _q = self.local(
+            "_ops_perf_apply", FauxLanceur(4), reponses=["90"], uid=0
+        )
+        self.assertIn(
+            todo_i18n.t(
+                "The tunings stopped after a failure: run the undo script"
+                " shown above to restore the previous values."
+            ),
+            affiche,
+        )
+        affiche, _q = self.local(
+            "_ops_perf_apply", FauxLanceur(2), reponses=["90"], uid=0
+        )
+        self.assertIn(
+            todo_i18n.t("The audit could not run (code 2): see the message above."),
+            affiche,
+        )
+
+    def test_reglages_arretes_redisent_l_annulation(self):
+        """Délai dépassé ou Ctrl-C en mode `--apply` : une partie des
+        changements a pu être faite, le chemin du script d'annulation est
+        redit ; un audit ordinaire arrêté ne le dit pas."""
+        rappel = todo_i18n.t(
+            "Changes may already have been made: the undo script"
+            " {directory}/undo-*.sh shown above restores the previous"
+            " values."
+        ).format(directory=host_perf_audit.ETAT_DOSSIER)
+        for erreur in (
+            subprocess.TimeoutExpired("sudo", 900),
+            KeyboardInterrupt(),
+        ):
+            with self.subTest(erreur=type(erreur).__name__):
+                affiche, _q = self.local(
+                    "_ops_perf_apply",
+                    FauxLanceur(erreur=erreur),
+                    reponses=["90"],
+                    uid=0,
+                )
+                self.assertIn(rappel, affiche)
+                affiche, _q = self.local(
+                    "_ops_perf_audit",
+                    FauxLanceur(erreur=erreur),
+                    reponses=["90"],
+                    uid=0,
+                )
+                self.assertNotIn(rappel, affiche)
 
     def test_retrait_confirme_d_abord(self):
         lanceur = FauxLanceur()

@@ -288,7 +288,8 @@ TODO › Execute › Production
                         odoo.conf (validate, preload, trim), deep warm-up
                         of a public URL, this instance with its asset
                         bundles
-[6] Host audit          audit of this machine, its settings, JSON report
+[6] Host audit          audit of this machine, its settings, JSON report,
+                        modes, reversible tunings with an undo script
 ── Configure ──
 [7] systemd timers      status and credentials, backup: install or update,
                         remove; warm-up after each start: install or
@@ -554,7 +555,12 @@ Execute › Production › Health and warm-up`.
 performance of the host — processor, memory, disks, network, ZFS and, on
 Proxmox VE, each guest — over a chosen duration, and prints a verdict per
 resource, the answer to "are SSD disks justified?" and the settings to
-consider as commands, never run. It is in `make todo`:
+consider as commands. Without `--apply` none is run; `--apply` (root)
+applies only the reversible ones — `vm.swappiness`, the ARC maximum and
+the I/O scheduler as running values, ZFS `compression`, `atime`, `sync`
+and `recordsize` — after listing each with its current value and asking
+once, and writes an undo script before the first change; never on the
+disk of a running guest. It is in `make todo`:
 `TODO › Execute › Production › Host audit` for this host, and the Proxmox
 VE menu for the remembered hypervisor. The target is chosen first, then
 its host profile (`private/production/host/local.json` or
@@ -564,7 +570,8 @@ validated options. `TODO › Execute › System › Performance audit of this
 machine` runs the same audit of this host, with the same profile; next to
 it, `TODO › Execute › System › System diagnostic` describes the machine at
 one instant, and `TODO › Execute › System › Swap memory` applies the swap
-and `vm.swappiness` settings that the audit only prints. Details:
+and `vm.swappiness` settings with their boot file, which the audit only
+prints. Details:
 [script/proxmox/README.md](../script/proxmox/README.md).
 
 # Postgresql

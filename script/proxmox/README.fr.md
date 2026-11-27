@@ -143,10 +143,10 @@ ressource — `ok`, `watch` ou `limiting` — pour le processeur, la mémoire,
 les disques et le réseau, la réponse à « des disques SSD sont-ils
 justifiés ? », et les réglages à envisager (compression et atime ZFS,
 maximum de l'ARC, `vm.swappiness`, options des disques de VM…), chacun
-**affiché** avec la commande qui l'appliquerait. Aucun réglage n'est
-jamais modifié : en root, l'audit n'écrit que son propre fichier d'état
-(voir plus bas), et avec `--io-latency`, `kernel.task_delayacct` le temps
-de la mesure.
+**affiché** avec la commande qui l'appliquerait. Sans `--apply`, aucun
+réglage n'est jamais modifié : en root, l'audit n'écrit que son propre
+fichier d'état (voir plus bas), et avec `--io-latency`,
+`kernel.task_delayacct` le temps de la mesure.
 
 Il couvre la pression (PSI, `/proc/pressure`), l'utilisation et l'attente
 de chaque disque (un disque rotatif est jugé sur son utilisation et son
@@ -275,8 +275,10 @@ il est sous `/etc`, sinon crée `/etc/sysctl.d/99-zz-swap.conf`, celui
 qu'écrit Mémoire Swap. systemd-sysctl ne lit jamais `/etc/sysctl.conf`
 sans lien de `sysctl.d` qui y mène : sur un tel hôte, ce fichier ne compte
 que pour `sysctl --system`, qui l'applique en dernier, et l'audit le nomme à
-part et le modifie aussi. L'audit mesure dans la durée et ne change rien ;
-Mémoire Swap applique les réglages sur le poste où tourne TODO, et
+part et le modifie aussi. L'audit mesure dans la durée et, sans
+`--apply`, ne change rien (avec, la valeur en marche seulement) ; Mémoire
+Swap applique les réglages, fichier de démarrage compris, sur le poste où
+tourne TODO, et
 `TODO › Exécuter › Système › Diagnostic du système` décrit ce poste à un
 instant.
 
@@ -302,7 +304,7 @@ sur un pool suspendu (`pvesm list` après 60 s), comme `zpool iostat -y` en
 arrière-plan 20 s après la fin de la mesure, et `smartctl` laisse dormir un disque en veille.
 Codes de sortie : 0 audit
 fait, 2 impossible (arguments, profil refusé), 130 interrompu avant la
-mesure.
+mesure, 4 `--apply` arrêté par un échec après un premier changement.
 
 **État entre deux passages.** En root, chaque audit et chaque `--health`
 gardent les compteurs qui annoncent une panne — attributs SMART, erreurs
@@ -372,6 +374,39 @@ lancent sur l'hôte distant ou sur ce poste :
   rapport. Ce sont des listes d'arguments construites par le code, jamais
   un texte de commande analysé pour décider de ce qui s'exécute.
 
+**Réglages réversibles (`--apply`, root).** Après le rapport, `--apply`
+applique les conseils qui se remettent exactement, et eux seuls :
+`vm.swappiness` (sysctl), le `zfs_arc_max` du module ZFS, l'ordonnanceur
+d'E/S d'un disque — valeurs en marche, rendues à celle du démarrage au
+redémarrage suivant — et les propriétés ZFS `compression`, `atime`,
+`sync` et `recordsize` d'un dataset, qui restent. Chaque valeur précédente
+est lue d'abord (`zfs get` en donne aussi la source), et la liste montre
+chaque changement en `ancienne -> nouvelle`, avec les conseils écartés et
+leur raison : une valeur déjà en place, une valeur précédente illisible,
+le disque d'un invité en marche — ou de tout invité quand le cgroup v2 ne
+permet pas de le savoir —, un dataset parent dont un tel disque hérite la
+propriété (`zfs get -r` les liste), `sync=standard` sur un pool rotatif encore
+sans périphérique de journal. UNE confirmation au terminal suit, `--yes`
+la saute ; une réponse négative ou vide, ou l'absence de terminal, ne
+change rien et n'écrit rien. Les valeurs sont relues après la réponse et
+rien n'est fait si l'une a bougé entre-temps. Le script d'annulation,
+`/var/lib/erplibre-host-audit/undo-AAAAMMJJ-HHMMSS.sh` (0700, dans le
+dossier du fichier d'état), est écrit avant le premier changement et son
+chemin affiché : il remet chaque valeur, dernier changement d'abord —
+`zfs set` d'une valeur locale, `zfs inherit` d'une valeur héritée ou par
+défaut, `zfs inherit -S` d'une valeur reçue, et pour `zfs_arc_max` la
+limite de l'ARC en vigueur (`c_max`), car réécrire 0 laisse la nouvelle
+limite en place. Chaque changement est relu ;
+le premier échec arrête la suite et redonne la commande d'annulation
+(code de sortie 4). Jamais de suppression, d'installation de paquet,
+d'unité systemd ni de fichier de démarrage (`sysctl.d`, `modprobe.d`,
+initramfs : ces commandes restent affichées). `TODO › Exécuter ›
+Production › Audit de l'hôte › Appliquer les réglages réversibles` le
+lance sur ce poste sous sudo, sans `--yes` : la liste tient lieu de
+simulation, la question vient de l'audit lui-même. Par `ssh -T`, l'hôte
+n'a pas de terminal : lire la liste d'un premier passage, puis relancer
+avec `--apply --yes`.
+
 **Profil d'hôte.** `--profile FICHIER` lit les réglages de la mesure —
 `duration`, `interval`, `no_guests`, `top`, `verbose`, `no_state`,
 `parent_files`, `collect` — dans un profil JSON,
@@ -383,9 +418,9 @@ alias d'hôte nommé `local`). Son contenu est
 `{"version": 1, "host": "<local|cible>", "host_perf_audit": {...}}`. Sans
 `--profile`, aucun profil n'est cherché : un hôte distant n'a pas le
 fichier, et un lancement par ssh reçoit des arguments explicites. La ligne de commande gagne toujours sur le
-profil ; `--csv`, `--json`, `--root` et les modes (`--health`,
-`--raw-state`, `--inside`, `--io-latency`, `--remove-state`) ne sont pas
-des réglages du profil.
+profil ; `--csv`, `--json`, `--root`, les modes (`--health`,
+`--raw-state`, `--inside`, `--io-latency`, `--remove-state`), `--apply`
+et `--yes` ne sont pas des réglages du profil.
 Une clé inconnue est signalée sur stderr puis ignorée. Un profil
 inscriptible par tous, un lien symbolique, un caractère de contrôle, une
 version plus récente que 1 ou une valeur que l'option refuserait elle-même

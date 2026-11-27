@@ -845,8 +845,10 @@ class TestOpsHealthMenuNumbering(MenuCoherence, unittest.TestCase):
 
 class TestOpsHostAuditMenuNumbering(MenuCoherence, unittest.TestCase):
     """Le rapport JSON suit les réglages, puis la santé, l'état brut,
-    l'intérieur des invités, la latence des E/S et le retrait du fichier
-    d'état, ajoutés en fin sans renuméroter."""
+    l'intérieur des invités, la latence des E/S, le retrait du fichier
+    d'état et les réglages réversibles, ajoutés en fin sans renuméroter.
+    Un décalage enverrait vers `--apply` celui qui voulait retirer le
+    fichier d'état : la table l'interdit."""
 
     SOURCE = TODO_DIR / "ops_menu.py"
     ENTRY = "def _ops_menu_host_audit(self):"
@@ -862,6 +864,7 @@ class TestOpsHostAuditMenuNumbering(MenuCoherence, unittest.TestCase):
         "Audit with the checks inside the guests": "_ops_perf_inside",
         "Audit with the I/O latency per process": "_ops_perf_io_latency",
         "Remove the audit state file of this machine": "_ops_perf_remove_state",
+        "Apply the reversible tunings of the audit": "_ops_perf_apply",
     }
 
 
@@ -930,7 +933,8 @@ class TestSystemMenuNumbering(MenuCoherence, unittest.TestCase):
 class TestOpsMenusCourts(unittest.TestCase):
     """Chaque écran du menu Production compte huit entrées au plus : les
     sections regroupent, elles ne consomment pas de numéro, et chaque
-    sous-menu laisse son étiquette dans le fil d'Ariane."""
+    sous-menu laisse son étiquette dans le fil d'Ariane. `EXCEPTIONS`
+    nomme le seul écran qui en compte plus, et pourquoi."""
 
     MENUS = (
         "prompt_execute_production",
@@ -942,6 +946,10 @@ class TestOpsMenusCourts(unittest.TestCase):
         "_ops_menu_timers",
         "_ops_menu_settings",
     )
+    # L'audit d'hôte : les réglages réversibles suivent ses huit premières
+    # entrées, ajoutés en fin sans renuméroter (une entrée ajoutée ailleurs
+    # déplacerait un numéro appris).
+    EXCEPTIONS = {"_ops_menu_host_audit": 9}
 
     def test_huit_entrees_au_plus(self):
         arbre = ast.parse((TODO_DIR / "ops_menu.py").read_text("utf-8"))
@@ -954,7 +962,7 @@ class TestOpsMenusCourts(unittest.TestCase):
                     if isinstance(c, ast.Constant) and c.value == "prompt_description"
                 ]
                 self.assertGreater(len(entrees), 0)
-                self.assertLessEqual(len(entrees), 8)
+                self.assertLessEqual(len(entrees), self.EXCEPTIONS.get(nom, 8))
 
     def test_chaque_sous_menu_a_son_etiquette(self):
         import sys

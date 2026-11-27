@@ -81,7 +81,10 @@ mesure propose sudo, l'intérieur des invités, la latence des E/S et le
 retrait du fichier d'état l'exigent (sur accord, sinon rien n'est lancé),
 et l'état brut, qui décrit l'hôte, est rangé comme le rapport JSON dans un
 fichier 0600 sous `private/production/audit/`, jamais ailleurs dans le
-dépôt.
+dépôt. Les réglages réversibles (`--apply`) exigent root aussi et partent
+sans `--yes` : l'audit affiche la liste des changements avec leurs valeurs
+actuelles — la simulation — puis pose lui-même l'unique question au
+terminal, avant d'écrire son script d'annulation.
 
 `log_check --since-last` retient sa position dans un dossier de root : le
 menu propose sudo d'avance quand ce dossier n'est pas inscriptible, sinon
@@ -144,6 +147,7 @@ MODES_AUDIT = {
     "inside": (("--inside",), True, None, "exige"),
     "io_latency": (("--io-latency",), True, None, "exige"),
     "remove_state": (("--remove-state",), False, None, "exige"),
+    "apply": (("--apply",), True, None, "exige"),
 }
 # Délai d'un mode sans mesure (santé, état brut) : smartctl de chaque
 # disque, journal du noyau, commandes de lecture bornées une à une.
@@ -151,6 +155,9 @@ DELAI_SANS_MESURE_S = 600
 # Ajouté au délai de `--inside` : le script de chaque invité et les
 # compteurs PostgreSQL, bornés par l'audit à 900 s.
 DELAI_INTERIEUR_S = 900
+# Ajouté au délai de `--apply` : le temps de lire la liste et de répondre
+# à la question de l'audit, que le délai ne doit pas couper.
+DELAI_APPLICATION_S = 900
 
 # Les `dest` dont la valeur venue du profil est rappelée dans la question
 # d'un geste qui écrit : elles décident de ce qui est supprimé, copié
@@ -560,6 +567,12 @@ class OpsMenuMixin:
                     "Remove the audit state file of this machine - root"
                 )
             },
+            {
+                "prompt_description": t(
+                    "Apply the reversible tunings of the audit - list,"
+                    " confirm, undo script, root"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -583,6 +596,8 @@ class OpsMenuMixin:
                 self._ops_perf_io_latency()
             elif status == "8":
                 self._ops_perf_remove_state()
+            elif status == "9":
+                self._ops_perf_apply()
             else:
                 print(t("Command not found !"))
 
@@ -1824,7 +1839,33 @@ class OpsMenuMixin:
             rapport = ops_settings.chemin_rapport_audit("local", extension=extension)
         if mode == "inside":
             secondes += DELAI_INTERIEUR_S
+        if mode == "apply":
+            secondes += DELAI_APPLICATION_S
+            print(
+                "  "
+                + t(
+                    "The audit measures, prints its report and lists each"
+                    " reversible change with its current value, then asks"
+                    " once before changing anything; the undo script is"
+                    " written first."
+                )
+            )
         self._ops_perf_lancer(argv, secondes, runner=runner, rapport=rapport, mode=mode)
+
+    @staticmethod
+    def _ops_perf_rappel_annulation(mode):
+        """En mode `apply`, un audit arrêté (délai, Ctrl-C) a pu faire une
+        partie des changements : redit où est le script d'annulation."""
+        if mode != "apply":
+            return
+        from script.proxmox import host_perf_audit
+
+        message = t(
+            "Changes may already have been made: the undo script"
+            " {directory}/undo-*.sh shown above restores the previous"
+            " values."
+        ).format(directory=host_perf_audit.ETAT_DOSSIER)
+        print(f"  ⚠ [ATTN] {message}")
 
     @staticmethod
     def _ops_perf_root(argv, root):
@@ -1874,6 +1915,12 @@ class OpsMenuMixin:
     def _ops_perf_remove_state(self, runner=None):
         """Retire le fichier d'état de l'audit de CE poste."""
         self._ops_perf_audit(runner=runner, mode="remove_state")
+
+    def _ops_perf_apply(self, runner=None):
+        """Les réglages réversibles conseillés par l'audit de CE poste :
+        simulation (la liste et les valeurs actuelles), une confirmation
+        au terminal, puis les changements après le script d'annulation."""
+        self._ops_perf_audit(runner=runner, mode="apply")
 
     def _ops_perf_lancer(
         self,
@@ -1928,6 +1975,7 @@ class OpsMenuMixin:
         except subprocess.TimeoutExpired:
             message = t("The audit did not finish in time and was stopped.")
             print(f"  ✗ {message}")
+            self._ops_perf_rappel_annulation(mode)
             return None
         except KeyboardInterrupt:
             if distant:
@@ -1942,6 +1990,7 @@ class OpsMenuMixin:
                     "Interrupted: the report above covers the samples already taken."
                 )
                 print(f"  {message}")
+            self._ops_perf_rappel_annulation(mode)
             return None
         except OSError as err:
             print(f"  ✗ {t('Could not start it:')} {err}")
@@ -1970,6 +2019,13 @@ class OpsMenuMixin:
                 print(f"  ✗ {t('A problem to fix: see the findings above.')}")
             return
         if code == 0:
+            return
+        if mode == "apply" and code == 4:
+            message = t(
+                "The tunings stopped after a failure: run the undo script"
+                " shown above to restore the previous values."
+            )
+            print(f"  ✗ {message}")
             return
         if distant and code == 127:
             print(f"  ✗ {t('python3 is missing on the Proxmox host.')}")

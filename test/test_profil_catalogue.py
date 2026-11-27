@@ -310,6 +310,7 @@ CAS = {
         (["--raw-state"], 0, 0),
         (["--io-latency", "--parent-files", "--collect"], 0, 0),
         (["--remove-state", "--no-state"], 0, 0),
+        (["--duration", "90", "--apply", "--yes"], 0, 0),
     ],
 }
 
