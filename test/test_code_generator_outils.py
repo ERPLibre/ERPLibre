@@ -1207,12 +1207,9 @@ class TestSearchAndReplaceHooks(unittest.TestCase):
             'x = """a\nb"""\nt = "m"\nz = 1\n',
         )
 
-    @unittest.expectedFailure
     def test_mot_sans_affectation(self):
-        """Défaut : la recherche du « = » passe par str.index, qui lève
-        ValueError au lieu de rendre -1 ; le message « Cannot find … = »
-        n'est jamais émis et l'appelant reçoit une exception au lieu du
-        code -1 prévu."""
+        """Un mot cherché présent sans « = » qui le suive est journalisé
+        (« Cannot find … = ») et rend -1, sans lever d'exception."""
         with self.assertLogs(scm._logger, "ERROR"):
             resultat = scm.search_and_replace(
                 "# template_model_name vide\n", "hooks.py", "m"

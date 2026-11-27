@@ -117,7 +117,7 @@ def search_and_replace(
     if t_index == -1:
         _logger.error(f"Cannot find {search_word} in file {hooks_file_path}")
         return -1
-    t_index_equation = f_lines.index("=", t_index + 1)
+    t_index_equation = f_lines.find("=", t_index + 1)
     if t_index_equation == -1:
         _logger.error(f"Cannot find {search_word} = in file {hooks_file_path}")
         return -1
@@ -134,13 +134,13 @@ def search_and_replace(
     else:
         second_char = first_char
     # t_index_first_quote = f_lines.index(first_char, t_index + 1)
-    t_index_second_quote = f_lines.index(first_char, t_index_equation + i)
+    t_index_second_quote = f_lines.find(first_char, t_index_equation + i)
     if t_index_second_quote == -1:
         _logger.error(
             f'Cannot find {search_word} = "##" in file {hooks_file_path}'
         )
         return -1
-    t_index_third_quote = f_lines.index(second_char, t_index_second_quote + 1)
+    t_index_third_quote = f_lines.find(second_char, t_index_second_quote + 1)
     if t_index_third_quote == -1:
         _logger.error(f"Cannot find third quote in file {hooks_file_path}")
         return -1
