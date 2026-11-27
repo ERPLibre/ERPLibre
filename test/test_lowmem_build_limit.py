@@ -19,20 +19,29 @@ from pathlib import Path
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(ROOT, "script", "install", "S390x", "lib_lowmem.sh")
 
+# Le PATH système atteint le vrai sudo : une doublure qui refuse passe
+# devant, la bibliothèque n'ayant aucune raison de l'appeler.
+DOUBLURES = {"sudo": 'echo "sudo refuse dans ce test" >&2; exit 1'}
+
+
+def poser_doublures(dossier, doublures):
+    """Écrit `doublures` en exécutables dans `dossier`, et le rend."""
+    for nom, corps in doublures.items():
+        fichier = Path(dossier) / nom
+        fichier.write_text(f"#!/bin/sh\n{corps}\n")
+        fichier.chmod(0o755)
+    return dossier
+
 
 def limiter(mem_mb, swap_mb, cpus, workers=None):
     """Rend {variable: valeur} après el_build_limit_jobs."""
-    # Le PATH système atteint le vrai sudo : une doublure qui refuse passe
-    # devant, el_build_limit_jobs n'ayant aucune raison de l'appeler.
-    doublures = {"sudo": 'echo "sudo refuse dans ce test" >&2; exit 1'}
     with tempfile.TemporaryDirectory() as tmp:
-        for nom, corps in doublures.items():
-            fichier = Path(tmp) / nom
-            fichier.write_text(f"#!/bin/sh\n{corps}\n")
-            fichier.chmod(0o755)
         env = {
-            "PATH": f"{tmp}:/usr/bin:/bin",
+            "PATH": f"{poser_doublures(tmp, DOUBLURES)}:/usr/bin:/bin",
             "HOME": os.environ.get("HOME", "/tmp"),
+            # Le répertoire temporaire n'est pas l'objet de ces tests : sans
+            # seuil, el_build_tmpdir ne crée rien dans le cache de l'hôte.
+            "EL_BUILD_TMP_MIN_GIB": "0",
         }
         if workers is not None:
             env["EL_POETRY_BUILD_WORKERS"] = str(workers)
@@ -106,6 +115,40 @@ class LeBudgetEstPartage(unittest.TestCase):
     def test_an_invalid_worker_count_falls_back_to_one(self):
         v = limiter(33000, 0, 12, workers="abc")
         self.assertEqual(v["W"], "1")
+
+
+def tmpdir_retenu(seuil_gib, tmpdir, cache):
+    """TMPDIR après el_build_tmpdir, sous un seuil et un cache donnés."""
+    script = f'. "{LIB}"; el_build_tmpdir > /dev/null; echo "$TMPDIR"'
+    with tempfile.TemporaryDirectory() as bin_:
+        env = {
+            "PATH": f"{poser_doublures(bin_, DOUBLURES)}:/usr/bin:/bin",
+            "HOME": cache,
+            "XDG_CACHE_HOME": cache,
+            "TMPDIR": tmpdir,
+            "EL_BUILD_TMP_MIN_GIB": str(seuil_gib),
+        }
+        return subprocess.run(
+            ["bash", "-c", script],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+
+
+class LeRepertoireTemporaireSuffit(unittest.TestCase):
+    def test_enough_free_space_keeps_tmpdir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with tempfile.TemporaryDirectory() as cache:
+                self.assertEqual(tmpdir_retenu(0, tmp, cache), tmp)
+
+    def test_a_replacement_with_no_more_space_is_refused(self):
+        # Même système de fichiers des deux côtés : remplacer n'apporterait
+        # rien, TMPDIR reste où il est malgré un seuil inatteignable.
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = os.path.join(tmp, "cache")
+            self.assertEqual(tmpdir_retenu(10**9, tmp, cache), tmp)
 
 
 if __name__ == "__main__":
