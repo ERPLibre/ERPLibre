@@ -109,7 +109,6 @@ tldextract==5.1.2
 dateparser==1.2.1
 
 # asyncio
-aioshutil<1.2
 tqdm
 uvloop
 

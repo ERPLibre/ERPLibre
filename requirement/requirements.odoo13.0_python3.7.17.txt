@@ -98,7 +98,6 @@ josepy==1.14.0
 
 # asyncio
 aiohttp==3.8.6
-aioshutil<1.2
 tqdm
 uvloop
 
