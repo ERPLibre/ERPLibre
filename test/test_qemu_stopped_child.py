@@ -395,6 +395,18 @@ class RunnerIntegration(_Garde):
         self.assertIn("  $ ", texte)
         self.assertLess(texte.index("  $ "), texte.index("hi"))
 
+    def test_capture_without_echo_returns_but_prints_nothing(self):
+        sortie = io.StringIO()
+        with redirect_stdout(sortie):
+            res = self._runner().run(
+                [sys.executable, "-c", "print('ligne' + '-temoin')"],
+                capture=True,
+                echo=False,
+            )
+        self.assertEqual((0, "ligne-temoin\n"), res)
+        self.assertIn("  $ ", sortie.getvalue())
+        self.assertNotIn("ligne-temoin", sortie.getvalue())
+
     def test_check_false_returns_none(self):
         with redirect_stdout(io.StringIO()):
             res = self._runner().run(

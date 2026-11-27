@@ -1485,6 +1485,7 @@ class Runner:
         privileged: bool = False,
         check: bool = True,
         capture: bool = False,
+        echo: bool = True,
     ):
         """Lance la commande. `capture` rend (code, sortie) au lieu de sortir.
 
@@ -1492,7 +1493,8 @@ class Runner:
         voulu partout où il n'y a rien à rattraper. Avec, l'appelant décide —
         seul l'appel qui SAIT réessayer autrement doit le demander. Un
         descendant arrêté par le noyau est signalé, jamais relancé : voir
-        run_watched().
+        run_watched(). `echo` à False tait la sortie capturée : l'appelant
+        la reçoit et décide de l'afficher.
         """
         cmd, stdin = detach_from_terminal(cmd)
         if privileged and self.use_sudo:
@@ -1507,7 +1509,7 @@ class Runner:
         if capture:
             # La sortie est réaffichée telle quelle : le journal garde tout,
             # et l'appelant peut lire ce que l'outil a dit.
-            if sortie:
+            if sortie and echo:
                 print(sortie, end="")
             return code, sortie
         if check and code != 0:
@@ -7167,21 +7169,34 @@ def sonde_firmware(
     virsh = ["virsh", "--connect", LIBVIRT_URI]
     defini = False
 
-    def lancer(cmd: list[str], delai: int = SONDE_DELAI, check: bool = True):
+    def lancer(
+        cmd: list[str],
+        delai: int = SONDE_DELAI,
+        check: bool = True,
+        echo: bool = True,
+    ):
         return runner.run(
-            sonde_borne(cmd, delai), privileged=True, check=check, capture=True
+            sonde_borne(cmd, delai),
+            privileged=True,
+            check=check,
+            capture=True,
+            echo=echo,
         )
 
     def depasse(code: int) -> str:
         return f"\n{SONDE_DEPASSEE}" if code in (124, 137) else ""
 
     try:
+        # Le XML du domaine jetable, une centaine de lignes, ne s'affiche
+        # que si virt-install échoue : c'est alors l'explication.
         with virtinst_env(runner) as env:
-            code, out = lancer(env + sonde_xml_cmd(nom, osinfo, amorcage))
+            code, out = lancer(env + sonde_xml_cmd(nom, osinfo, amorcage), echo=False)
         if runner.dry_run:
             return True, ""
         xml = xml_du_domaine(out)
         if code != 0 or not xml:
+            if out:
+                print(out, end="" if out.endswith("\n") else "\n")
             return False, out + depasse(code)
         with fichier_xml_temporaire(xml, prefixe=SONDE_PREFIXE) as chemin:
             code, out = lancer(virsh + ["define", chemin])

@@ -42,7 +42,7 @@ class FauxRunner:
         self.use_sudo = False
         self.appels = []
 
-    def run(self, cmd, *, privileged=False, check=True, capture=False):
+    def run(self, cmd, *, privileged=False, check=True, capture=False, echo=True):
         self.appels.append((list(cmd), privileged, check, capture))
         return (0, "") if capture else None
 
