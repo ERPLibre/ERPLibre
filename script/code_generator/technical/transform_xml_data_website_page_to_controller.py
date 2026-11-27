@@ -87,13 +87,19 @@ def main():
         xml_dict_data = xml_dict_odoo.get("data")
         if not xml_dict_data:
             raise ValueError(f"Missing <data> into {config.source}")
-        xml_dict_record = xml_dict_data.get("record")
-        if not xml_dict_record:
-            raise ValueError(f"Missing <record> into {config.source}")
-    if type(xml_dict_record) is not list:
-        lst_xml_record = [xml_dict_record]
-    else:
-        lst_xml_record = xml_dict_record
+    # xmltodict gives a list for repeated <data> blocks, None for an empty
+    # one, and likewise a list or a dict for <record>.
+    if type(xml_dict_data) is not list:
+        xml_dict_data = [xml_dict_data]
+    lst_xml_record = []
+    for data in xml_dict_data:
+        xml_dict_record = data.get("record") if data else None
+        if type(xml_dict_record) is list:
+            lst_xml_record.extend(xml_dict_record)
+        elif xml_dict_record:
+            lst_xml_record.append(xml_dict_record)
+    if not lst_xml_record:
+        raise ValueError(f"Missing <record> into {config.source}")
     lst_output = []
     for record in lst_xml_record:
         lst_field = record.get("field")

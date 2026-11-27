@@ -748,11 +748,10 @@ class TestMainPage(_AvecDossier):
                 with self.assertRaisesRegex(ValueError, balise):
                     self.lancer(corps)
 
-    @unittest.expectedFailure
     def test_plusieurs_blocs_data(self):
-        """DÉFAUT : deux blocs <data> (par exemple l'un en noupdate) font de
-        `odoo.data` une liste ; `.get("record")` lève AttributeError au
-        lieu de traiter les pages des deux blocs."""
+        """Deux blocs <data> (par exemple l'un en noupdate), qui font de
+        `odoo.data` une liste, sont lus tous les deux : chacun donne ses
+        pages."""
         _code, sortie = self.lancer(
             "<odoo><data>"
             + _page("demo_p1", "/un", "demo_vue_1")
@@ -761,6 +760,18 @@ class TestMainPage(_AvecDossier):
             + "</data></odoo>\n"
         )
         self.assertEqual(sorted(self.methodes(sortie)), ["get_deux", "get_un"])
+
+    def test_un_bloc_data_vide_parmi_d_autres(self):
+        """Un bloc <data/> vide à côté d'un autre est ignoré ; s'ils sont
+        tous vides, l'absence de <record> est signalée."""
+        _code, sortie = self.lancer(
+            "<odoo><data/><data>"
+            + _page("demo_p1", "/un", "demo_vue_1")
+            + "</data></odoo>\n"
+        )
+        self.assertEqual(list(self.methodes(sortie)), ["get_un"])
+        with self.assertRaisesRegex(ValueError, "<record>"):
+            self.lancer("<odoo><data/><data/></odoo>\n")
 
 
 if __name__ == "__main__":
