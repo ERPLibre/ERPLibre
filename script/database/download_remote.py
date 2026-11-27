@@ -73,7 +73,10 @@ def download_odoo_db():
                 "This is often due to an incorrect master password or an invalid request."
             )
             logger.error("Server Response (First 200 chars):")
-            logger.error(response.text[:200])
+            # first_chunk is already taken from the stream: response.content
+            # holds only what follows it.
+            page = first_chunk + response.content
+            logger.error(page[:200].decode("utf-8", errors="replace"))
             sys.exit(1)
 
         # --- DOWNLOAD ---

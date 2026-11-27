@@ -187,15 +187,18 @@ class TestTelechargementOdoo(unittest.TestCase):
         journal = self.refuser(reponse(PAGE_REFUS, "application/octet-stream"))
         self.assertIn("HTML page instead of a database file", journal)
 
-    @unittest.expectedFailure
     def test_le_journal_cite_le_debut_de_la_page_refusee(self):
-        """DÉFAUT : l'extrait « Server Response (First 200 chars) » est
-        response.text, lu APRÈS le premier morceau de 128 octets déjà tiré
-        du flux : il commence au 129e octet de la page, et une page plus
-        courte que 128 octets donne un extrait vide. Le message d'Odoo
-        n'apparaît pas dans le journal."""
+        """L'extrait « Server Response (First 200 chars) » part du premier
+        octet de la page, y compris le premier morceau de 128 octets déjà
+        tiré du flux : une page courte y paraît en entier, une page longue
+        y paraît par son début."""
         journal = self.refuser(reponse(PAGE_REFUS, "application/octet-stream"))
         self.assertIn("Access Denied", journal)
+        self.assertIn(PAGE_REFUS.decode(), journal)
+        longue = b"<html>" + b"x" * 400 + b"</html>"
+        journal = self.refuser(reponse(longue, "application/octet-stream"))
+        self.assertIn("<html>" + "x" * 194, journal)
+        self.assertNotIn("x" * 195, journal)
 
     def test_une_erreur_http_est_journalisee_sans_fichier(self):
         """Un code 500 lève dans raise_for_status : l'erreur est
