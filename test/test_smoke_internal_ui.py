@@ -363,6 +363,31 @@ class TestUneActionFormulaireNeLitAucunePage(unittest.TestCase):
         self.assertEqual(1, len(lectures))
 
 
+class TestLePortailInstalle(unittest.TestCase):
+    """/my n'existe que si portal (11+) ou website_portal (10-) est là."""
+
+    def test_un_module_de_portail_installe(self):
+        self.assertTrue(
+            ui.portal_installed("db", run_psql=lambda d, s: [["1"]])
+        )
+
+    def test_aucun_module_de_portail(self):
+        self.assertIs(
+            ui.portal_installed("db", run_psql=lambda d, s: [["0"]]), False
+        )
+
+    def test_une_base_qui_ne_repond_pas(self):
+        self.assertIsNone(ui.portal_installed("db", run_psql=lambda d, s: []))
+
+    def test_les_deux_noms_sont_cherches(self):
+        requetes = []
+        ui.portal_installed(
+            "db", run_psql=lambda d, s: requetes.append(s) or [["0"]]
+        )
+        self.assertIn("'portal'", requetes[0])
+        self.assertIn("'website_portal'", requetes[0])
+
+
 class TestTheThreeStatesOfTheTestUser(unittest.TestCase):
     """« je ne sais pas » n'est pas « il n'y en a pas ».
 

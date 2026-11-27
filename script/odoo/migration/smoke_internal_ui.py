@@ -101,6 +101,30 @@ def user_state(database, login=DEFAULT_LOGIN, run_psql=None):
         return "unknown"
 
 
+def portal_installed(database, run_psql=None):
+    """Vrai si un module servant /my est installé, None si l'on ne sait pas.
+
+    /my vient de `portal` depuis Odoo 11, de `website_portal` jusqu'à la
+    10, qui exige `website`. Odoo 10 a aussi un module `portal`, l'ancien,
+    qui ne sert pas /my : la version se lit donc dans celle de `base`. Une
+    base sans le bon module rend un 404 légitime sur /my : le compter en
+    échec accuserait la migration d'une page que la base n'a jamais eue.
+    """
+    if run_psql is None:
+        from smoke_public_url import run_psql
+    sql = (
+        "SELECT count(*) FROM ir_module_module WHERE state = 'installed'"
+        " AND (name = 'website_portal' OR (name = 'portal' AND"
+        " (SELECT split_part(latest_version, '.', 1)::int"
+        " FROM ir_module_module WHERE name = 'base') >= 11))"
+    )
+    try:
+        rows = run_psql(database, sql)
+        return bool(int(rows[0][0]))
+    except Exception:
+        return None
+
+
 def user_exists(database, login=DEFAULT_LOGIN, run_psql=None):
     """Raccourci : seul « present » vaut oui."""
     return user_state(database, login, run_psql=run_psql) == "present"
@@ -1039,6 +1063,17 @@ def main(argv=None):
         if not wait_ready(base_url, timeout=config.boot_timeout):
             print(f"❌ {t('The server never answered on')} {base_url}")
             return 2
+        lst_portal = [
+            path.strip()
+            for path in (config.portal or "").split(",")
+            if path.strip()
+        ]
+        # Le défaut seulement : un --portal donné se teste toujours.
+        if tuple(lst_portal) == DEFAULT_PORTAL_PATHS and (
+            portal_installed(config.database) is False
+        ):
+            print(f"ℹ {t('No portal module installed: /my is not tested.')}")
+            lst_portal = []
         lst_result, lst_failure = run(
             base_url,
             config.database,
@@ -1046,11 +1081,7 @@ def main(argv=None):
             config.password,
             config.limit,
             every_menu=config.all_menus,
-            lst_portal=[
-                path.strip()
-                for path in (config.portal or "").split(",")
-                if path.strip()
-            ],
+            lst_portal=lst_portal,
         )
     except RuntimeError as exc:
         print(f"❌ {exc}")

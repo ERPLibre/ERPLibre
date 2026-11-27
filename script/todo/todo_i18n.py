@@ -14110,6 +14110,10 @@ TRANSLATIONS = {
         "fr": "Ouverture du fichier",
         "en": "Open file",
     },
+    "No portal module installed: /my is not tested.": {
+        "fr": "Aucun module de portail installé : /my n'est pas testé.",
+        "en": "No portal module installed: /my is not tested.",
+    },
     "No backup file chosen, the migration stops.": {
         "fr": "Aucun fichier de sauvegarde choisi, la migration s'arrête.",
         "en": "No backup file chosen, the migration stops.",
