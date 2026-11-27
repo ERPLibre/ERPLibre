@@ -404,8 +404,8 @@ class TestMain(CasTransformation):
 
 
 class TestDefautsConnus(CasTransformation):
-    """Bords du transformateur. Chaque test dit le comportement attendu ;
-    ceux marqués expectedFailure échouent tant que le défaut reste."""
+    """Bords du transformateur : sous-indentation, saut de plusieurs
+    niveaux, fichier vide, chemin qui contient une espace."""
 
     def test_sub_indentation_on_the_same_level_is_kept(self):
         """Au niveau ≥ 1, une ligne garde ses espaces en surplus d'un
@@ -468,16 +468,16 @@ class TestDefautsConnus(CasTransformation):
         même un saut de ligne."""
         self.assertEqual(self.aller_retour(""), "")
 
-    @unittest.expectedFailure
     def test_a_path_with_a_space_reaches_tabnanny_as_one_argument(self):
-        """Défaut : la commande tabnanny est une chaîne passée au shell
-        sans citation du chemin. Un chemin qui contient une espace arrive
-        en deux arguments ; tabnanny se plaint d'un fichier introuvable et
-        main() s'arrête."""
+        """La commande tabnanny, passée au shell, cite le chemin : un
+        chemin qui contient une espace arrive en un seul argument. Elle
+        lance l'interpréteur courant, et non le `python` du PATH."""
         entree = self.ecrire("x = 1\n", nom="dossier demo.py")
         _, faux_subprocess = self.lancer_main(["-f", entree])
         commande = faux_subprocess.run.call_args.args[0]
-        self.assertEqual(shlex.split(commande)[-1], entree)
+        self.assertEqual(
+            shlex.split(commande), [sys.executable, "-m", "tabnanny", entree]
+        )
 
 
 if __name__ == "__main__":

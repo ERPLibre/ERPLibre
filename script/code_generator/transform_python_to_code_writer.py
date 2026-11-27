@@ -4,6 +4,7 @@
 
 import argparse
 import contextlib
+import shlex
 import subprocess
 import sys
 import uuid
@@ -75,9 +76,11 @@ def main():
     no_tab = 0
     block_spaces = {}
 
-    # Validate file format
+    # Validate file format, with the interpreter running this script; the
+    # quoted path reaches tabnanny as one argument, spaces included
     out = subprocess.run(
-        f"python -m tabnanny {config.file}",
+        f"{shlex.quote(sys.executable)} -m tabnanny"
+        f" {shlex.quote(config.file)}",
         shell=True,
         capture_output=True,
         text=True,
