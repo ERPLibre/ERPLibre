@@ -1148,8 +1148,19 @@ class QemuDeployMixin:
                 self.QEMU_DESKTOP_MIN_RAM_MB,
             )
             plafond = spec.get("max_ram") or 0
-            if isinstance(ram, int) and plafond > ram:
-                ram = f"{ram}Mo (max {plafond})"
+            a_chaud = spec.get("hotplug_ram") or 0
+            # virtio-mem ne va qu'à une VM x86_64 : une autre le perd, et sa
+            # ligne le dit plutôt que de l'annoncer.
+            vmem = bool(a_chaud) and vm.get("arch", "amd64") == "amd64"
+            if a_chaud and not vmem:
+                apart.append(t("virtio-mem: x86_64 VMs only"))
+            if isinstance(ram, int):
+                demarrage = max(ram, plafond)
+                vmem = vmem and a_chaud > demarrage
+                bits = [f"max {plafond}"] if plafond > ram else []
+                if vmem:
+                    bits.append(f"virtio-mem {a_chaud}")
+                ram = f"{ram}Mo" + (f" ({', '.join(bits)})" if bits else "")
             else:
                 ram = f"{ram}Mo"
             print(
@@ -1346,6 +1357,7 @@ class QemuDeployMixin:
         usb_hostdev=(),
         spice_usbredir=False,
         max_ram=0,
+        hotplug_ram=0,
     ):
         """Construit la commande deploy_qemu.py d'UNE VM (utilisée pour l'aperçu
         dry-run ET le déploiement réel).
@@ -1353,6 +1365,11 @@ class QemuDeployMixin:
         `max_ram` : plafond de RAM du ballon, en Mo. Passé en « --max-memory »
         seulement s'il dépasse la RAM retenue, plancher d'un bureau compris ;
         sinon la commande reste celle d'avant, sans l'option.
+
+        `hotplug_ram` : RAM la plus haute atteignable par virtio-mem, en Mo.
+        Passée en « --hotplug-memory » seulement pour une VM x86_64 et
+        au-dessus de sa RAM de démarrage (la RAM, ou le plafond retenu) ;
+        sinon la commande reste celle d'avant.
 
         `user` : compte créé par cloud-init ; vide, VM_USER_DEFAULT.
         `password_hash` : empreinte SHA-512 crypt de son mot de passe, passée
@@ -1391,6 +1408,14 @@ class QemuDeployMixin:
             plafond = 0
         if plafond:
             parts += ["--max-memory", str(plafond)]
+        try:
+            a_chaud = int(hotplug_ram or 0)
+            if a_chaud <= max(int(eram), plafond):
+                a_chaud = 0
+        except (TypeError, ValueError):
+            a_chaud = 0
+        if a_chaud and (not arch or arch == "amd64"):
+            parts += ["--hotplug-memory", str(a_chaud)]
         if password_hash:
             parts += ["--password-hash", password_hash]
         if not dry_run:
@@ -1561,6 +1586,9 @@ class QemuDeployMixin:
             # Au niveau du déploiement, comme la 3D : un plafond pour tout le
             # parc, ignoré pour une VM dont la RAM l'atteint déjà.
             max_ram=spec.get("max_ram") or 0,
+            # Même portée : une valeur pour tout le parc, ignorée là où elle
+            # ne dépasse pas la RAM de démarrage.
+            hotplug_ram=spec.get("hotplug_ram") or 0,
         )
         if sudo_n and parts[:1] == ["sudo"]:
             parts.insert(1, "-n")
@@ -2728,6 +2756,33 @@ class QemuDeployMixin:
                 return mib
             print(f"  ⚠ {erreur}")
 
+    def _qemu_ask_hotplug_ram(self, vms, desktop="", max_ram=0):
+        """Invite « RAM à chaud (virtio-mem) » de la CLI. Rend des Mo, 0 si
+        vide.
+
+        Même règle que le champ du formulaire : `hotplug_max`, au-dessus de
+        la RAM de démarrage de chaque VM, plafond du ballon `max_ram`
+        compris. Une valeur refusée affiche la raison et repose la
+        question."""
+        from script.todo.deploy_form_lib import hotplug_max
+
+        aide = t(
+            "The most RAM the VM can reach while it runs, plugged by"
+            " virtio-mem; nothing is reserved until it is added, and the"
+            " guest needs Linux 5.8 or later."
+        )
+        print(f"  {aide}")
+        while True:
+            raw = input(
+                t("RAM hotplug (virtio-mem), empty = none (e.g. 32G): ")
+            )
+            mib, erreur = hotplug_max(
+                raw, vms, self.QEMU_DESKTOP_MIN_RAM_MB, desktop, max_ram
+            )
+            if not erreur:
+                return mib
+            print(f"  ⚠ {erreur}")
+
     def _qemu_collect_options_cli(self, vms, res_label):
         """Invites en ligne : clé SSH, installation ERPLibre, ~/.ssh/config,
         parallélisme, puis récapitulatif et confirmation.
@@ -2904,6 +2959,7 @@ class QemuDeployMixin:
                 parallelism = default_par
 
         max_ram = self._qemu_ask_max_ram(pending, desktop)
+        hotplug_ram = self._qemu_ask_hotplug_ram(pending, desktop, max_ram)
 
         spec = {
             "res_label": res_label,
@@ -2935,6 +2991,8 @@ class QemuDeployMixin:
             "keep_login_in_vm": keep_login,
             # Plafond du ballon, en Mo ; 0 : la RAM est aussi le plafond.
             "max_ram": max_ram,
+            # RAM la plus haute atteignable par virtio-mem, en Mo ; 0 : aucun.
+            "hotplug_ram": hotplug_ram,
         }
 
         # 6) Récapitulatif final, puis confirmation. Toutes les réponses

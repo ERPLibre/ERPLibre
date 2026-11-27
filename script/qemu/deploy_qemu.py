@@ -7182,7 +7182,29 @@ def preflight_firmware(
     sys.exit("\n".join(lignes))
 
 
-def memory_args(memory: int, max_memory: int | None = None) -> list[str]:
+# Bloc virtio-mem, en KiB : la taille des pages énormes transparentes sur
+# x86_64, le plus petit bloc que libvirt accepte. La taille du périphérique
+# en est un multiple, arrondi vers le bas : libvirt arrondirait vers le haut,
+# au-delà de <maxMemory>.
+VIRTIO_MEM_BLOCK_KIB = 2048
+
+
+def virtio_mem_size(boot: int, hotplug: int | None) -> int:
+    """Taille du périphérique virtio-mem, en Mo : l'écart entre `hotplug`
+    et la RAM de démarrage `boot`, aligné au bloc inférieur ; 0 sans
+    `hotplug`, ou quand l'écart tient sous un bloc."""
+    if not hotplug or hotplug <= boot:
+        return 0
+    bloc = VIRTIO_MEM_BLOCK_KIB // 1024
+    return (hotplug - boot) // bloc * bloc
+
+
+def memory_args(
+    memory: int,
+    max_memory: int | None = None,
+    hotplug_memory: int | None = None,
+    vcpus: int = 1,
+) -> list[str]:
     """Arguments mémoire de virt-install.
 
     Sans plafond, ou un plafond qui ne dépasse pas la RAM : « --memory N »,
@@ -7193,14 +7215,40 @@ def memory_args(memory: int, max_memory: int | None = None) -> list[str]:
     déjà un par défaut sur les machines qu'il connaît ; l'écrire le garantit
     ailleurs, et le XML produit est le même élément, auquel libvirt ajoute
     lui-même freePageReporting.
+
+    `hotplug_memory` au-dessus de la RAM de démarrage (le plafond, ou
+    --memory sans lui) ajoute un périphérique virtio-mem, vide au
+    démarrage, que l'invité branche VM allumée. libvirt l'exige dans une
+    cellule NUMA — écrite ici, en Mio, avec tous les vCPU — et sous un
+    <maxMemory> à un emplacement. currentMemory reste explicite : sans lui,
+    virtinst y recopierait memory=.
     """
-    if not max_memory or max_memory <= memory:
-        return ["--memory", str(memory)]
-    return [
+    boot = max(memory, max_memory or 0)
+    size = virtio_mem_size(boot, hotplug_memory)
+    if not size:
+        if not max_memory or max_memory <= memory:
+            return ["--memory", str(memory)]
+        return [
+            "--memory",
+            f"memory={max_memory},currentMemory={memory}",
+            "--memballoon",
+            "model=virtio",
+        ]
+    cpus = "0" if vcpus <= 1 else f"0-{vcpus - 1}"
+    args = [
         "--memory",
-        f"memory={max_memory},currentMemory={memory}",
-        "--memballoon",
-        "model=virtio",
+        f"memory={boot},currentMemory={memory}"
+        f",maxMemory={boot + size},maxMemory.slots=1",
+    ]
+    if boot > memory:
+        args += ["--memballoon", "model=virtio"]
+    return args + [
+        "--cpu",
+        f"numa.cell0.id=0,numa.cell0.cpus={cpus}"
+        f",numa.cell0.memory={boot},numa.cell0.unit=MiB",
+        "--memdev",
+        f"virtio-mem,target.node=0,target.size={size}"
+        f",target.block={VIRTIO_MEM_BLOCK_KIB},target.requested=0",
     ]
 
 
@@ -7281,7 +7329,12 @@ def virt_install(
         LIBVIRT_URI,
         "--name",
         args.name,
-        *memory_args(args.memory, getattr(args, "max_memory", None)),
+        *memory_args(
+            args.memory,
+            getattr(args, "max_memory", None),
+            getattr(args, "hotplug_memory", None),
+            args.vcpus,
+        ),
         "--vcpus",
         str(args.vcpus),
     ]
@@ -7613,6 +7666,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--memory). Au-dessus de --memory, la VM démarre avec --memory et "
         "peut monter jusqu'à ce plafond sans redémarrer. Pas gratuit : "
         "l'invité réserve ~1,6 %% du plafond pour ses tables de pages.",
+    )
+    g_vm.add_argument(
+        "--hotplug-memory",
+        type=int,
+        default=None,
+        help="RAM la plus haute atteignable VM allumée, en Mo, par un "
+        "périphérique virtio-mem (défaut : aucun). Au-dessus de "
+        "--max-memory, ou de --memory sans lui, la VM y monte sans "
+        "redémarrer ; l'hôte ne réserve rien tant que la mémoire n'est pas "
+        "branchée. Invité Linux 5.8 ou plus ; x86_64 (amd64) seulement.",
     )
     g_vm.add_argument(
         "--vcpus", type=int, default=2, help="Nombre de vCPU (défaut : 2)."
@@ -8048,6 +8111,18 @@ def main() -> None:
             f"--max-memory ({args.max_memory}) doit être >= --memory"
             f" ({args.memory})."
         )
+    # Mêmes raisons, pour virtio-mem : x86_64 seulement (seule machine
+    # vérifiée), et au-dessus de la RAM de démarrage, sans quoi il n'ajoute
+    # rien.
+    if args.hotplug_memory is not None:
+        if args.arch not in ("amd64", "x86_64"):
+            parser.error("--hotplug-memory : x86_64 (amd64) seulement.")
+        boot = max(args.memory, args.max_memory or 0)
+        if args.hotplug_memory < boot:
+            parser.error(
+                f"--hotplug-memory ({args.hotplug_memory}) doit être >="
+                f" {boot} (--memory, ou --max-memory s'il est donné)."
+            )
     if args.disk_size is None:
         args.disk_size = min_disk
     # Un nombre nu (« 30 ») serait pris pour des OCTETS par qemu-img et ferait

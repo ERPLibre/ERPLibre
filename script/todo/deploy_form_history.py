@@ -85,6 +85,7 @@ FIELD_NAMES = {
     "f_vm_user": "VM user",
     "f_max_ram": "RAM max (balloon)",
     "f_balloon_min": "RAM min (balloon)",
+    "f_hotplug_ram": "RAM hotplug (virtio-mem)",
 }
 
 # Les champs d'une surcharge, tels que la liste les nomme.

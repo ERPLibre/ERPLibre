@@ -17,20 +17,33 @@ Ce que ces tests gardent :
   (cellule, maxMemory, périphérique), le redimensionne ou le retire, et
   modifie la cellule plutôt que <memory> dès qu'elle existe ;
 - une VM qu'il ne sait pas traiter reçoit une ligne « skip » expliquée, et
-  une VM sans cellule ni périphérique garde le plan d'avant.
+  une VM sans cellule ni périphérique garde le plan d'avant ;
+- deploy_qemu.py n'écrit cellule, maxMemory et périphérique qu'avec
+  --hotplug-memory au-dessus de la RAM de démarrage, et la commande sans
+  lui reste identique ;
+- le champ du formulaire de déploiement va jusqu'à --hotplug-memory, pour
+  une VM x86_64 seulement.
 
 Les noms et les valeurs sont inventés.
 """
 
+import asyncio
 import contextlib
+import importlib.util
 import io
+import subprocess
 import sys
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 sys.argv = ["todo.py"]
 from script.todo import qemu_hardware as hw  # noqa: E402
+from script.todo.deploy_form_lib import build_spec, hotplug_max  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
+
+RACINE = Path(__file__).resolve().parents[1]
 
 try:
     import textual  # noqa: F401
@@ -498,6 +511,343 @@ class LeFormulaire(unittest.IsolatedAsyncioTestCase):
             await pilot.press("ctrl+s")
             await pilot.pause()
         self.assertEqual(0, app.want[NOM]["hotplug_ram"])
+
+
+def _deploy_qemu():
+    path = RACINE / "script/qemu/deploy_qemu.py"
+    spec = importlib.util.spec_from_file_location("deploy_qemu", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+DQ = _deploy_qemu()
+
+
+class DeployQemu(unittest.TestCase):
+    def _args(self, **extra):
+        base = dict(
+            name="vm-a",
+            memory=4096,
+            vcpus=2,
+            arch="amd64",
+            network="network=default,model=virtio",
+            graphics="none",
+            desktop=False,
+            gpu="off",
+            gpu_node="",
+            attach_console=False,
+            bios=False,
+        )
+        base.update(extra)
+        return SimpleNamespace(**base)
+
+    def _cmd(self, args):
+        lances = []
+
+        class FauxRunner:
+            dry_run = False
+            use_sudo = False
+
+            def run(self, cmd, *, privileged=False, check=True, capture=False):
+                lances.append(list(cmd))
+                return (0, "") if capture else None
+
+        with (
+            mock.patch.object(DQ, "host_arch", return_value="amd64"),
+            mock.patch.object(DQ, "kvm_available", return_value=True),
+            mock.patch.object(DQ, "os") as faux_os,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            faux_os.getuid.return_value = 1000
+            DQ.virt_install(
+                args,
+                Path("/tmp/d.qcow2"),
+                Path("/tmp/s.iso"),
+                "ubuntu26.04",
+                FauxRunner(),
+            )
+        return lances[0]
+
+    def _val(self, cmd, opt):
+        return cmd[cmd.index(opt) + 1]
+
+    def test_without_hotplug_the_command_is_unchanged(self):
+        """Absent, None, égal à la RAM ou sous un bloc au-dessus : la même
+        commande, octet pour octet."""
+        base = self._cmd(self._args())
+        for h in (None, 4096, 4097):
+            with self.subTest(hotplug=h):
+                self.assertEqual(base, self._cmd(self._args(hotplug_memory=h)))
+        self.assertNotIn("--memdev", base)
+        self.assertNotIn("--cpu", base)
+
+    def test_with_hotplug_cell_max_memory_and_device(self):
+        cmd = self._cmd(self._args(hotplug_memory=16384, vcpus=4))
+        self.assertEqual(
+            "memory=4096,currentMemory=4096,maxMemory=16384,maxMemory.slots=1",
+            self._val(cmd, "--memory"),
+        )
+        self.assertEqual(
+            "numa.cell0.id=0,numa.cell0.cpus=0-3"
+            ",numa.cell0.memory=4096,numa.cell0.unit=MiB",
+            self._val(cmd, "--cpu"),
+        )
+        self.assertEqual(
+            "virtio-mem,target.node=0,target.size=12288"
+            ",target.block=2048,target.requested=0",
+            self._val(cmd, "--memdev"),
+        )
+        self.assertNotIn("--memballoon", cmd)
+        self.assertEqual(1, cmd.count("--memory"))
+
+    def test_with_the_balloon_max_too(self):
+        cmd = self._cmd(
+            self._args(max_memory=8192, hotplug_memory=24576, vcpus=1)
+        )
+        self.assertEqual(
+            "memory=8192,currentMemory=4096,maxMemory=24576,maxMemory.slots=1",
+            self._val(cmd, "--memory"),
+        )
+        self.assertEqual("model=virtio", self._val(cmd, "--memballoon"))
+        self.assertIn("numa.cell0.cpus=0,", self._val(cmd, "--cpu"))
+        self.assertIn("numa.cell0.memory=8192,", self._val(cmd, "--cpu"))
+        self.assertIn("target.size=16384,", self._val(cmd, "--memdev"))
+
+    def test_an_odd_gap_is_aligned_down(self):
+        self.assertEqual(1024, DQ.virtio_mem_size(4096, 4096 + 1025))
+        self.assertEqual(0, DQ.virtio_mem_size(4096, 4097))
+        self.assertEqual(0, DQ.virtio_mem_size(4096, None))
+        args = DQ.memory_args(4096, None, 4096 + 1025, 2)
+        self.assertIn("maxMemory=5120,", args[1])
+
+    def test_memory_args_keep_their_old_forms(self):
+        self.assertEqual(["--memory", "2048"], DQ.memory_args(2048))
+        self.assertEqual(["--memory", "2048"], DQ.memory_args(2048, 1024))
+        self.assertEqual(
+            ["--memory", "2048"], DQ.memory_args(2048, None, 2048, 4)
+        )
+
+    def test_the_option_is_parsed_and_documented(self):
+        p = DQ.build_parser()
+        lu = p.parse_args(["--hotplug-memory", "32768"])
+        self.assertEqual(32768, lu.hotplug_memory)
+        self.assertIsNone(p.parse_args([]).hotplug_memory)
+        aide = p.format_help()
+        self.assertIn("--hotplug-memory", aide)
+        self.assertIn("virtio-mem", aide)
+
+    def _refus(self, *extra):
+        res = subprocess.run(
+            [
+                sys.executable,
+                str(RACINE / "script/qemu/deploy_qemu.py"),
+                "--distro",
+                "ubuntu",
+                "--name",
+                "vm-a",
+                "--memory",
+                "4096",
+                *extra,
+                "--dry-run",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(2, res.returncode, res.stdout + res.stderr)
+        self.assertIn("--hotplug-memory", res.stderr)
+
+    def test_below_the_boot_ram_is_an_argparse_error(self):
+        self._refus("--hotplug-memory", "2048")
+        self._refus("--max-memory", "8192", "--hotplug-memory", "6144")
+
+    def test_a_non_x86_vm_is_an_argparse_error(self):
+        self._refus("--arch", "arm64", "--hotplug-memory", "16384")
+
+
+class LeChampDeDeploiement(unittest.TestCase):
+    def test_the_field_is_validated_against_the_boot_ram(self):
+        vms = [{"ram": 2048}, {"ram": 4096}]
+        self.assertEqual((0, ""), hotplug_max("", vms))
+        self.assertEqual((16384, ""), hotplug_max("16G", vms))
+        self.assertEqual((4096, ""), hotplug_max("4096", vms))
+        self.assertIn(
+            hw.t("RAM hotplug (virtio-mem) is below the RAM max of a VM"),
+            hotplug_max("2G", vms)[1],
+        )
+        self.assertEqual(
+            hw.t("RAM hotplug (virtio-mem): unreadable value"),
+            hotplug_max("beaucoup", vms)[1],
+        )
+
+    def test_the_desktop_floor_and_the_balloon_max_count(self):
+        vms = [{"ram": 1024, "desktop": "gnome"}]
+        self.assertTrue(hotplug_max("2G", vms, 4096)[1])
+        self.assertEqual((8192, ""), hotplug_max("8G", vms, 4096))
+        self.assertTrue(hotplug_max("6G", [{"ram": 1024}], 0, "", 8192)[1])
+        self.assertEqual(
+            (8192, ""), hotplug_max("8G", [{"ram": 1024}], 0, "", 8192)
+        )
+
+    def test_the_spec_carries_it(self):
+        form = {
+            "res_label": "x1",
+            "ssh_key": "",
+            "install": None,
+            "add_ssh_config": True,
+            "parallelism": 1,
+        }
+        self.assertEqual(0, build_spec([], [], form)["hotplug_ram"])
+        form["hotplug_ram"] = 32768
+        self.assertEqual(32768, build_spec([], [], form)["hotplug_ram"])
+
+    def test_the_cli_asks_until_the_value_is_valid(self):
+        todo = TODO.__new__(TODO)
+        vms = [{"ram": 4096, "desktop": ""}]
+        it = iter(["6G", "beaucoup", "32G"])
+        with (
+            mock.patch("builtins.input", lambda *a: next(it)),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+        ):
+            self.assertEqual(
+                32768, todo._qemu_ask_hotplug_ram(vms, "", max_ram=8192)
+            )
+        self.assertIn(
+            hw.t("RAM hotplug (virtio-mem) is below the RAM max of a VM"),
+            out.getvalue(),
+        )
+        self.assertIn(
+            hw.t("RAM hotplug (virtio-mem): unreadable value"),
+            out.getvalue(),
+        )
+
+    def test_the_cli_empty_answer_means_none(self):
+        todo = TODO.__new__(TODO)
+        with (
+            mock.patch("builtins.input", lambda *a: ""),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(0, todo._qemu_ask_hotplug_ram([{"ram": 4096}]))
+
+    def _parts(self, hotplug=None, max_ram=None, ram=4096, arch="amd64"):
+        todo = TODO.__new__(TODO)
+        # L'empreinte du mot de passe est salée, et le cache dépend de
+        # l'hôte : deux commandes ne se comparent qu'une fois les deux figés.
+        todo._qemu_vm_password_hash = lambda spec: ""
+        todo._qemu_cache_active = lambda: False
+        vm = {
+            "name": "vm-a",
+            "distro": "ubuntu",
+            "version": "24.04",
+            "arch": arch,
+            "ram": ram,
+            "vcpus": 2,
+            "disk": "20G",
+            "desktop": "",
+        }
+        spec = {"vms": [vm], "install": None, "ssh_key": "", "vm_tools": ()}
+        if hotplug is not None:
+            spec["hotplug_ram"] = hotplug
+        if max_ram is not None:
+            spec["max_ram"] = max_ram
+        return todo._qemu_deploy_parts_for(vm, spec, dry_run=True)
+
+    def test_it_reaches_hotplug_memory(self):
+        parts = self._parts(32768)
+        self.assertEqual("32768", parts[parts.index("--hotplug-memory") + 1])
+
+    def test_only_above_the_boot_ram(self):
+        base = self._parts()
+        self.assertNotIn("--hotplug-memory", base)
+        self.assertEqual(base, self._parts(0))
+        self.assertEqual(base, self._parts(4096))
+        self.assertNotIn("--hotplug-memory", self._parts(8192, max_ram=8192))
+        self.assertIn("--hotplug-memory", self._parts(16384, max_ram=8192))
+
+    def test_only_for_amd64(self):
+        self.assertNotIn("--hotplug-memory", self._parts(32768, arch="arm64"))
+
+    def test_the_recap_says_where_it_applies(self):
+        def vm(nom, arch):
+            return {
+                "name": nom,
+                "distro": "ubuntu",
+                "version": "24.04",
+                "arch": arch,
+                "ram": 4096,
+                "vcpus": 2,
+                "disk": "20G",
+                "desktop": "",
+            }
+
+        todo = TODO.__new__(TODO)
+        spec = {
+            "vms": [vm("vm-a", "amd64"), vm("vm-b", "arm64")],
+            "install": None,
+            "add_ssh_config": False,
+            "parallelism": 1,
+            "max_ram": 8192,
+            "hotplug_ram": 32768,
+        }
+        with contextlib.redirect_stdout(io.StringIO()) as sortie:
+            todo._qemu_print_recap(spec, [])
+        lignes = sortie.getvalue().splitlines()
+        a = next(ligne for ligne in lignes if "vm-a" in ligne)
+        b = next(ligne for ligne in lignes if "vm-b" in ligne)
+        self.assertIn("4096Mo (max 8192, virtio-mem 32768)", a)
+        self.assertIn("4096Mo (max 8192)", b)
+        self.assertIn(hw.t("virtio-mem: x86_64 VMs only"), b)
+
+
+@unittest.skipUnless(TEXTUAL, "Textual absent")
+class LeChampDuFormulaireDeDeploiement(unittest.TestCase):
+    def _monter(self, valeur, plafond=""):
+        from textual.widgets import Input, SelectionList
+
+        from script.todo.qemu_deploy_form import run_deploy_form
+
+        todo = TODO.__new__(TODO)
+        todo._qemu_list_domains = lambda: []
+        todo._qemu_branch_list = lambda: ["develop", "master"]
+        ctx = todo._qemu_form_context(todo._qemu_import_module())
+        vu = {}
+
+        async def scenario():
+            app = run_deploy_form(ctx, run_app=False)
+            async with app.run_test(size=(220, 70)) as pilote:
+                await pilote.pause()
+                liste = app.query_one(SelectionList)
+                liste.select(liste.get_option_at_index(0).value)
+                await pilote.pause()
+                app.query_one("#f_max_ram", Input).value = plafond
+                app.query_one("#f_hotplug_ram", Input).value = valeur
+                await pilote.pause()
+                vu["form"] = app._form_values()
+                notes = []
+                app.notify = lambda msg, **kw: notes.append(msg)
+                app.action_deploy()
+                vu["notes"] = notes
+                vu["spec"] = app._result["spec"]
+
+        asyncio.run(scenario())
+        return vu
+
+    def test_the_value_reaches_the_form_values(self):
+        vu = self._monter("64G")
+        self.assertEqual(65536, vu["form"]["hotplug_ram"])
+
+    def test_below_the_balloon_max_blocks_the_deploy(self):
+        vu = self._monter("16G", plafond="32G")
+        self.assertIsNone(vu["spec"])
+        self.assertTrue(
+            any(
+                hw.t("RAM hotplug (virtio-mem) is below the RAM max of a VM")
+                in n
+                for n in vu["notes"]
+            ),
+            vu["notes"],
+        )
 
 
 if __name__ == "__main__":

@@ -27456,6 +27456,31 @@ TRANSLATIONS = {
         "fr": "Cellule NUMA",
         "en": "NUMA cell",
     },
+    # virtio-mem : formulaire et invites de déploiement.
+    "RAM hotplug (virtio-mem): unreadable value": {
+        "fr": "RAM à chaud (virtio-mem) : valeur illisible",
+        "en": "RAM hotplug (virtio-mem): unreadable value",
+    },
+    "RAM hotplug (virtio-mem) is below the RAM max of a VM": {
+        "fr": "La RAM à chaud (virtio-mem) est sous la RAM max d'une VM",
+        "en": "RAM hotplug (virtio-mem) is below the RAM max of a VM",
+    },
+    "RAM hotplug (virtio-mem): empty = none": {
+        "fr": "RAM à chaud (virtio-mem) : vide = aucune",
+        "en": "RAM hotplug (virtio-mem): empty = none",
+    },
+    "RAM hotplug (virtio-mem), empty = none (e.g. 32G): ": {
+        "fr": "RAM à chaud (virtio-mem), vide = aucune (ex. 32G) : ",
+        "en": "RAM hotplug (virtio-mem), empty = none (e.g. 32G): ",
+    },
+    "The most RAM the VM can reach while it runs, plugged by virtio-mem; nothing is reserved until it is added, and the guest needs Linux 5.8 or later.": {
+        "fr": "Le plus de RAM que la VM peut atteindre en marche, branchée par virtio-mem ; rien n'est réservé avant l'ajout, et l'invité doit avoir Linux 5.8 ou plus.",
+        "en": "The most RAM the VM can reach while it runs, plugged by virtio-mem; nothing is reserved until it is added, and the guest needs Linux 5.8 or later.",
+    },
+    "virtio-mem: x86_64 VMs only": {
+        "fr": "virtio-mem : VM x86_64 seulement",
+        "en": "virtio-mem: x86_64 VMs only",
+    },
 }
 
 

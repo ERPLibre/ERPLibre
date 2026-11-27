@@ -225,6 +225,34 @@ def balloon_min(value, vms):
     return mib, ""
 
 
+def hotplug_max(value, vms, floor=0, desktop="", max_ram=0):
+    """Champ « RAM à chaud (virtio-mem) » -> (Mo, message d'erreur).
+
+    Vide : (0, "") — pas de virtio-mem. Lu par parse_ram, il doit couvrir
+    la RAM de démarrage de CHAQUE VM : la plus haute des RAM, plancher d'un
+    bureau compris comme pour balloon_max, et `max_ram`, le plafond du
+    ballon s'il est donné. Égal à elle, il ne donne aucun périphérique.
+    """
+    if not str(value or "").strip():
+        return 0, ""
+    mib = parse_ram(value)
+    if not mib:
+        return 0, t("RAM hotplug (virtio-mem): unreadable value")
+    rams = [
+        positive_int(
+            desktop_ram(vm.get("ram"), vm.get("desktop", desktop), floor), 0
+        )
+        for vm in vms or ()
+    ]
+    boot = max(rams + [positive_int(max_ram, 0)])
+    if mib < boot:
+        return 0, (
+            t("RAM hotplug (virtio-mem) is below the RAM max of a VM")
+            + f" ({mib} < {boot} Mo)"
+        )
+    return mib, ""
+
+
 def apply_profile(
     entries, profile, base_vcpus, host_cpu, custom=None, desktop=""
 ):
@@ -930,6 +958,10 @@ def build_spec(vms, domains, form):
         # Au niveau du déploiement : le plafond du ballon, en Mo, 0 sans
         # plafond. La commande d'une VM ne le reçoit que s'il dépasse sa RAM.
         "max_ram": form.get("max_ram", 0),
+        # La RAM la plus haute atteignable VM allumée par virtio-mem, en Mo,
+        # 0 sans. La commande d'une VM ne la reçoit que si elle dépasse sa
+        # RAM de démarrage.
+        "hotplug_ram": form.get("hotplug_ram", 0),
         # Au niveau du déploiement : l'agent choisi et l'identité git valent
         # pour tout le parc, comme le fuseau ou le magasin d'applications.
         "ai_agent": form.get("ai_agent", ""),
