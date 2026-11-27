@@ -642,18 +642,17 @@ class DetruireLesBases(unittest.TestCase):
         self.assertEqual("Database NOT deleted :\n", erreur)
         self.assertEqual("", sortie)
 
-    @unittest.expectedFailure
     def test_une_liste_en_echec_ne_detruit_rien(self):
-        """DÉFAUT : main ignore le code de retour de « odoo_bin.sh db
-        list ». Quand la liste échoue, chaque ligne du message d'erreur
-        devient un nom de base passé à « db drop », et la sortie annonce
-        « Database deleted » pour elles. Une liste qu'on n'a pas obtenue
-        devrait arrêter la destruction avec un code non nul."""
-        code, drops, sortie, _ = self.lancer(
+        """Une liste qu'on n'a pas obtenue arrête la destruction avec son
+        code : les lignes du message d'erreur ne deviennent pas des noms de
+        base passés à « db drop », et la cause part sur stderr."""
+        code, drops, sortie, erreur = self.lancer(
             [], "Error: could not connect to server", code_liste=1
         )
         self.assertEqual([], drops)
-        self.assertNotEqual(0, code)
+        self.assertEqual(1, code)
+        self.assertEqual("", sortie)
+        self.assertIn("could not connect", erreur)
 
     @unittest.expectedFailure
     def test_une_liste_vide_ne_detruit_rien(self):

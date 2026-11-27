@@ -47,6 +47,13 @@ def main():
     config = get_config()
 
     status, out_db = execute_shell("./odoo_bin.sh db list")
+    if status:
+        # La sortie d'une liste en échec est un message d'erreur : chacune
+        # de ses lignes passerait pour un nom de base à détruire.
+        print("Database list failed, nothing deleted :", file=sys.stderr)
+        if out_db:
+            print(out_db, file=sys.stderr)
+        return status
     lst_db = out_db.split("\n")
 
     lst_database_to_delete = []
