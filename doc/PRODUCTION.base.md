@@ -254,6 +254,19 @@ puts the code back and restores the database from the backup taken
 before; the database left by the update is kept aside. `--no-backup` is
 refused with them.
 
+Before stopping a running unit, for an update as for `--restart-only`,
+the tool waits for a quiet site, judged from PostgreSQL only: no session
+of the database running a query or holding a transaction open, and no
+transaction of the instance's role ended in the last 15 seconds. It reads
+`pg_stat_activity` every 10 seconds, `--wait-quiet` seconds at most (600
+by default, 0 reads once, field `wait_quiet` of the profile); a site still
+busy then refuses the update (code 2), the unit never stopped, unless
+`--force`. An activity that cannot be read counts as busy, and so does a
+session of another role whose state the instance's role cannot read.
+`--check-activity` reads it once and exits, read-only, without root when
+run under the unit's account: 0 quiet, 3 busy or unreadable. It is
+`TODO › Execute › Production › Update › Check site activity`.
+
 A requested module that the database has not installed is listed as a
 warning, since `-u` ignores it; the update is refused before the stop when
 none is installed. After the stop, an Odoo without `-d` whose configuration
@@ -312,6 +325,20 @@ dépôts de l'`addons_path`. Avec l'un ou l'autre, un échec de `-u` ou de la
 relance remet le code et restaure la base depuis la sauvegarde prise
 avant ; la base laissée par la mise à jour est gardée à part.
 `--no-backup` est refusé avec eux.
+
+Avant d'arrêter une unité qui tourne, pour une mise à jour comme pour
+`--restart-only`, l'outil attend un site calme, jugé par PostgreSQL
+seulement : aucune session de la base avec une requête en cours ou une
+transaction ouverte, et aucune transaction du rôle de l'instance finie
+dans les 15 dernières secondes. Il lit `pg_stat_activity` toutes les 10
+secondes, `--wait-quiet` secondes au plus (600 par défaut, 0 lit une seule
+fois, champ `wait_quiet` du profil) ; un site encore occupé ensuite refuse
+la mise à jour (code 2), l'unité jamais arrêtée, sauf `--force`. Une
+activité qui ne se lit pas compte comme occupée, tout comme une session
+d'un autre rôle dont le rôle de l'instance ne lit pas l'état.
+`--check-activity` la lit une fois et sort, en lecture seule, sans root
+sous le compte de l'unité : 0 calme, 3 occupé ou illisible. C'est
+`TODO › Exécuter › Production › Mise à jour › Lire l'activité du site`.
 
 Un module demandé que la base n'a pas installé est signalé, puisque `-u`
 l'ignore ; la mise à jour est refusée avant l'arrêt quand aucun ne l'est.

@@ -145,6 +145,43 @@ REQUETE_SESSIONS = (
     " = 'client backend'))"
 )
 
+# Fenêtre, en secondes, de l'activité récente de REQUETE_ACTIVITE : une
+# lecture voit toute transaction finie depuis ce délai. Relue à un
+# intervalle plus court, aucune transaction ne passe entre deux lectures.
+FENETRE_ACTIVITE = 15
+
+# L'activité des clients de la base, la session de la requête exclue, en
+# quatre clés. `role` : le rôle connecté. `active` : les sessions dont
+# l'état n'est pas `idle` — une requête en cours, une transaction ouverte
+# ([{pid, user, application, state}], sans le texte des requêtes).
+# `recent` : le nombre de sessions du rôle connecté — celui de l'instance —
+# revenues à `idle` depuis FENETRE_ACTIVITE secondes, soit une transaction
+# qui vient de finir : une requête HTTP d'Odoo, servie par une connexion de
+# son pool, n'y laisse que cette trace. `hidden` : les sessions dont l'état
+# ne se lit pas, celles d'un autre rôle pour un rôle qui n'est pas
+# superutilisateur.
+# `backend_type` écarte les processus de fond, comme REQUETE_SESSIONS.
+REQUETE_ACTIVITE = (
+    "SELECT json_build_object('role', current_user,"
+    "'active', (SELECT json_agg(json_build_object("
+    "'pid', a.pid, 'user', a.usename, 'application', a.application_name,"
+    " 'state', a.state) ORDER BY a.pid)"
+    " FROM pg_stat_activity a WHERE a.datname = current_database()"
+    " AND a.pid <> pg_backend_pid()"
+    " AND COALESCE(row_to_json(a)->>'backend_type', 'client backend')"
+    " = 'client backend' AND a.state IS NOT NULL AND a.state <> 'idle'),"
+    "'recent', (SELECT count(*) FROM pg_stat_activity a"
+    " WHERE a.datname = current_database() AND a.pid <> pg_backend_pid()"
+    " AND COALESCE(row_to_json(a)->>'backend_type', 'client backend')"
+    " = 'client backend' AND a.usename = current_user"
+    " AND a.state = 'idle' AND a.state_change"
+    f" > clock_timestamp() - interval '{int(FENETRE_ACTIVITE)} seconds'),"
+    "'hidden', (SELECT count(*) FROM pg_stat_activity a"
+    " WHERE a.datname = current_database() AND a.pid <> pg_backend_pid()"
+    " AND COALESCE(row_to_json(a)->>'backend_type', 'client backend')"
+    " = 'client backend' AND a.state IS NULL))"
+)
+
 REQUETE_BASES = "SELECT datname FROM pg_database"
 
 # Les modules dont Odoo charge le code, clé `modules` (liste de noms) :

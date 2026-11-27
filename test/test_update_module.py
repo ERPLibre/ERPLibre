@@ -91,6 +91,16 @@ FAITS = {
     "size": 1000,
     "stored_attachments": 1,
 }
+# Les réponses de `postgres.REQUETE_ACTIVITE` : un site calme, une
+# requête en cours, une transaction finie dans la fenêtre.
+ACTIVITE_CALME = {"role": "demo", "active": None, "recent": 0, "hidden": 0}
+ACTIVITE_REQUETE = {
+    "role": "demo",
+    "active": [{"pid": 4242, "user": "demo", "application": "", "state": "active"}],
+    "recent": 0,
+    "hidden": 0,
+}
+ACTIVITE_RECENTE = {"role": "demo", "active": None, "recent": 2, "hidden": 1}
 RE_SAUVEGARDE = re.compile(r"demo_db_\d{4}-\d{2}-\d{2}_\d{2}h\d{2}m\d{2}s\.zip")
 
 
@@ -150,6 +160,11 @@ class FauxSysteme(um.Systeme):
         self.sessions_lectures = []
         self.sessions_erreur = ""
         self.lectures_sessions = 0
+        # Les réponses servies à chaque lecture de l'activité de la base
+        # avant l'arrêt : un dict rendu en JSON, ou une chaîne, l'erreur
+        # d'un psql en échec. Épuisées, un site calme.
+        self.activite_lectures = []
+        self.lectures_activite = 0
         self.modules_erreur = ""
         self.dormi = []
         self.epoque_journal = None
@@ -360,6 +375,17 @@ class FauxSysteme(um.Systeme):
                 return 2, "", self.sessions_erreur
             sessions = self.sessions_lectures.pop(0) if self.sessions_lectures else []
             return 0, json.dumps({"sessions": sessions or None}) + "\n", ""
+        if psql and argv[-1] == postgres.REQUETE_ACTIVITE:
+            self.appels.append("activite")
+            self.lectures_activite += 1
+            reponse = (
+                self.activite_lectures.pop(0)
+                if self.activite_lectures
+                else ACTIVITE_CALME
+            )
+            if isinstance(reponse, str):
+                return 2, "", reponse
+            return 0, json.dumps(reponse) + "\n", ""
         if psql and argv[-1] == postgres.REQUETE_MODULES:
             self.appels.append("modules")
             if self.modules_erreur:
@@ -671,14 +697,16 @@ class TestOrdreEtReussite(Base):
 
     def test_sortie_lisible_numerotee(self):
         self.lancer()
-        for rang in range(1, 8):
-            self.assertIn(f"[{rang}/7]", self.sortie)
+        # L'attente d'un site calme, puis les sept étapes de la mise à
+        # jour.
+        for rang in range(1, 9):
+            self.assertIn(f"[{rang}/8]", self.sortie)
         self.assertNotIn("\x1b[", self.sortie)
 
     def test_sans_sauvegarde(self):
         self.assertEqual(self.lancer("--no-backup"), um.CODE_OK)
         self.assertFalse(self.a_appele("backup "))
-        self.assertIn("[6/6]", self.sortie)
+        self.assertIn("[7/7]", self.sortie)
 
     def test_un_compte_different_passe_par_runuser(self):
         self.systeme.proprietes["User"] = "svc"
@@ -1227,7 +1255,7 @@ class TestApresLaRelance(Base):
         self.assertLess(self.rang("journalctl"), self.rang("prechauffage"))
         self.assertLess(self.rang("prechauffage"), self.rang("sante"))
         self.assertIn("prechauffage 127.0.0.1:10000", self.systeme.appels)
-        self.assertIn("[8/8]", self.sortie)
+        self.assertIn("[9/9]", self.sortie)
         self.assertTrue(self.systeme.verrou_libre_apres)
         # La ligne finale reste la dernière.
         fin = um.t("Update finished: {modules}").format(
@@ -3241,7 +3269,8 @@ class TestValidationDesGestes(BaseGeste):
             (
                 [],
                 um.t(
-                    "--module is required, except with --restart-only or --update-list."
+                    "--module is required, except with --restart-only,"
+                    " --update-list or --check-activity."
                 ),
             ),
             (["--restart-only", "--module", "base"], "--restart-only"),
@@ -3302,9 +3331,10 @@ class TestRelanceSeule(BaseGeste):
         self.assertTrue(self.a_appele("sante "))
         self.assertTrue(self.sortie.rstrip().endswith(um.t("Restart finished.")))
         self.assertIn(um.t("restart only: no -u, no backup"), self.sortie)
-        # L'arrêt, puis les quatre étapes de la relance : rien de plus.
-        self.assertIn("▶ [5/5]", self.sortie)
-        self.assertNotIn("▶ [6/", self.sortie)
+        # L'attente d'un site calme, l'arrêt, puis les quatre étapes de
+        # la relance : rien de plus.
+        self.assertIn("▶ [6/6]", self.sortie)
+        self.assertNotIn("▶ [7/", self.sortie)
         # Aucun journal de mise à jour : rien n'est écrit, rien n'est purgé.
         self.assertFalse(os.path.exists(self.journaux))
 
@@ -3325,8 +3355,8 @@ class TestRelanceSeule(BaseGeste):
             self.lancer_geste("--restart-only", "--warmup-deep"), um.CODE_OK
         )
         self.assertLess(self.rang("prechauffage "), self.rang("sante "))
-        self.assertIn("▶ [6/6]", self.sortie)
-        self.assertNotIn("▶ [7/", self.sortie)
+        self.assertIn("▶ [7/7]", self.sortie)
+        self.assertNotIn("▶ [8/", self.sortie)
 
     def test_simulation(self):
         self.systeme.euid_valeur = 1000

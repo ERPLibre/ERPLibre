@@ -23,6 +23,8 @@ sudo ./script/odoo/update_module.py --remove-missing
 sudo ./script/odoo/update_module.py --restart-only --restart-postgresql
 sudo ./script/odoo/update_module.py --zip /var/tmp/modules.zip
 sudo ./script/odoo/update_module.py --module my_module_a --rollback git
+sudo ./script/odoo/update_module.py --module my_module_a --wait-quiet 1800
+./script/odoo/update_module.py --check-activity
 ```
 
 Aussi accessible depuis `make todo` : `TODO › Exécuter › Production › Mise
@@ -30,7 +32,8 @@ Aussi accessible depuis `make todo` : `TODO › Exécuter › Production › Mis
 réelle ; ses entrées 3 à 5 sont la relance seule, la mise à jour de la
 liste des applications et le retrait des modules sans code, 6 à 8 la
 relance d'Odoo avec PostgreSQL, la mise à jour depuis une archive zip et
-la mise à jour avec retour git.
+la mise à jour avec retour git, 9 la lecture de l'activité du site
+(`--check-activity`, lecture seule).
 
 Ce qu'il fait, dans l'ordre :
 
@@ -65,8 +68,25 @@ Ce qu'il fait, dans l'ordre :
 2. **Root et verrou.** Root est exigé (sauf `--dry-run`) ; un verrou par
    base, partagé avec l'outil de sauvegarde, code 75 quand une autre mise à
    jour ou une sauvegarde le détient.
-3. **Arrêt.** L'état d'avant se lit dans `ActiveState` ; sans réponse de
-   systemctl, rien n'est arrêté (code 2). Après `systemctl stop`, l'unité
+3. **Site calme, puis arrêt.** L'état d'avant se lit dans `ActiveState` ;
+   sans réponse de systemctl, rien n'est arrêté (code 2). Une unité qui
+   tourne ne s'arrête que sur un site calme, jugé par PostgreSQL seul, sous
+   le compte de l'unité, sa propre session exclue : aucune session de la
+   base dont l'état n'est pas `idle` (une requête en cours, une transaction
+   ouverte), et aucune session du rôle de l'instance revenue à `idle` dans
+   les 15 dernières secondes (une transaction qui vient de finir, seule
+   trace d'une requête HTTP servie par le pool de connexions d'Odoo).
+   Aucune requête HTTP n'est faite. `pg_stat_activity` est lu toutes les
+   10 s, `--wait-quiet` secondes au plus (600 par défaut, 0 lit une seule
+   fois) ; un site encore occupé ensuite est refusé en code 2, rien
+   d'arrêté, sauf `--force`, qui continue avec un ATTN. Une activité
+   illisible compte comme occupée, jamais comme calme, tout comme une
+   session d'un autre rôle dont le rôle ne lit pas l'état : elle peut
+   tenir une requête ou une transaction, et elle refuserait de toute façon
+   la mise à jour après l'arrêt. L'état de l'unité se relit après
+   l'attente : une unité arrêtée entre-temps, ou dont l'état ne se lit
+   plus, refuse en code 2, rien d'arrêté ni de relancé. Un Ctrl-C pendant l'attente n'arrête rien (code 130). Après
+   `systemctl stop`, l'unité
    doit être `inactive` ou `failed` (pas `deactivating`). Si le port répond
    encore, si un processus Odoo tourne sur la même base hors de l'unité —
    par son `-d`, ou, pour un serveur `odoo-bin` de root ou du compte de
@@ -118,8 +138,9 @@ Ce qu'il fait, dans l'ordre :
    erreur levée au premier rendu d'une vue mise à jour n'apparaît qu'alors.
    Leurs constats s'affichent en ATTN au plus et ne changent jamais le code
    de sortie ; un Ctrl-C n'y arrête que l'étape.
-8. **Fin du rapport** : la durée de chaque phase (arrêt, sauvegarde, mise
-   à jour, démarrage, première réponse, préchauffage, santé), puis le
+8. **Fin du rapport** : la durée de chaque phase (attente du calme, arrêt,
+   sauvegarde, mise à jour, démarrage, première réponse, préchauffage,
+   santé), puis le
    temps où le site est resté coupé, de l'arrêt à la première réponse HTTP
    sous 500, puis, après une réussite, le tableau des versions : les
    modules installés lus avant la mise à jour (par la détection, sinon
@@ -128,11 +149,19 @@ Ce qu'il fait, dans l'ordre :
    qui n'ont pas changé.
 
 **Relance seule.** `--restart-only` (sans `--module`) relance l'unité avec
-les garde-fous d'une mise à jour : verrou, arrêt vérifié, refus quand un
-Odoo tient encore la base ou le port hors de l'unité (sauf `--force`),
-démarrage vérifié, préchauffage, santé et journal. Ni `-u`, ni
-sauvegarde, ni journal de mise à jour ; les sessions PostgreSQL ne sont
-pas attendues, elles ne gênent qu'un `-u`. Une unité arrêtée est démarrée.
+les garde-fous d'une mise à jour : verrou, site calme, arrêt vérifié,
+refus quand un Odoo tient encore la base ou le port hors de l'unité (sauf
+`--force`), démarrage vérifié, préchauffage, santé et journal. Ni `-u`, ni
+sauvegarde, ni journal de mise à jour ; les sessions PostgreSQL restées
+après l'arrêt ne sont pas attendues, elles ne gênent qu'un `-u`. Une unité
+arrêtée est démarrée.
+
+**Activité du site.** `--check-activity` (sans `--module`) fait une fois la
+lecture de l'étape 3 et sort : ni root ni verrou sous le compte de
+l'unité, rien d'arrêté ni d'écrit. Code 0 pour un site calme, 3 pour un
+site occupé ou une activité qui ne se lit pas, 2 quand le compte courant
+ne peut pas lancer `psql` au nom de l'unité (`sudo` le peut). `--dry-run`
+montre aussi une lecture, sans attendre.
 
 **Liste des applications.** `--update-list` (sans `--module`) fait ce que
 fait Applications › Mettre à jour la liste des applications, Odoo laissé
@@ -234,7 +263,8 @@ une restauration décidée par une personne.
 |------|------|
 | 0 | réussi (ou simulation) |
 | 1 | mise à jour, relance ou liste en échec, service relancé |
-| 2 | refusé avant tout arrêt |
+| 2 | refusé avant tout arrêt (site encore occupé compris) |
+| 3 | `--check-activity` : site occupé, ou activité illisible |
 | 75 | une autre mise à jour ou sauvegarde de cette base est en cours |
 | 130 | interrompu, service relancé |
 
@@ -251,7 +281,7 @@ production : `--profile FICHIER`, sinon `private/production/<unité>.json`
 de ce checkout (l'unité de `--service`, sinon celle qui est détectée).
 L'outil lit son groupe `update_module` (`timeout`, `start_wait`,
 `ignore_error`, `log_dir`, `log_keep_days`, `warmup_deep`, `verbose`,
-`rollback`, `pg_service`), plus `instance.db`,
+`rollback`, `pg_service`, `wait_quiet`), plus `instance.db`,
 `backup.dest`, `backup.state_dir`, `warmup.login` et `warmup.api_key_file`
 (pour `--warmup-login` et `--warmup-key-file`). Les chemins doivent être absolus, et
 un motif `ignore_error` qui trouve n'importe quelle ligne d'erreur ou
@@ -262,11 +292,13 @@ que ce compte ne peut pas ouvrir est ignoré avec un ATTN ; donné par
 `--profile`, ou avec `--profile-required`, il est refusé. Les
 modules, l'unité, le compte, la configuration, les gestes
 (`--restart-only`, `--update-list`, `--remove-missing`,
-`--i18n-overwrite`, `--restart-postgresql`), l'archive et son dossier
+`--i18n-overwrite`, `--restart-postgresql`, `--check-activity`),
+l'archive et son dossier
 (`--zip`, `--addons-dir`), `--force`, `--no-backup`, `--yes` et
 `--dry-run` ne s'y lisent jamais : une telle clé est ignorée avec un ATTN.
 Un `rollback` du profil est écarté, avec un ATTN, sous `--restart-only`,
-`--update-list`, `--remove-missing`, `--zip` et `--no-backup`.
+`--update-list`, `--remove-missing`, `--check-activity`, `--zip` et
+`--no-backup`.
 Le plan liste chaque valeur venue du profil, un motif `--ignore-error` par
 ligne, avant toute commande simulée.
 

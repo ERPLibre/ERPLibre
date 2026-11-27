@@ -38,7 +38,8 @@ Le déroulé
    se chevauchent pas (code 75). Les dossiers de la sauvegarde qui manquent
    sont créés ici, au compte de l'unité : un échec refuse encore avant
    l'arrêt (code 2).
-3. Arrêt de l'unité. Si le port répond encore, si un processus Odoo
+3. Attente d'un site calme quand l'unité tourne (voir « Site calme »),
+   puis arrêt de l'unité. Si le port répond encore, si un processus Odoo
    tourne sur la même base hors de l'unité — par son `-d`, ou, pour un
    serveur de root ou du compte de l'unité, sans `-d` avec une
    configuration dont `db_name` est cette base, ou vide sans un autre
@@ -116,6 +117,27 @@ modules de la première passe encore non installés (`uninstalled`,
 `uninstallable`) et toujours sans code, avec leur `base.module_<nom>` de
 `ir.model.data`, puis valide.
 
+Site calme
+----------
+Avant d'arrêter une unité qui tourne — mise à jour comme relance seule —,
+l'activité de la base est lue dans `pg_stat_activity`, sous le compte de
+l'unité (`postgres.REQUETE_ACTIVITE`), sa propre session exclue : le site
+est occupé tant qu'une session de la base a une requête en cours ou une
+transaction ouverte, ou qu'une session du rôle de l'instance a fini une
+transaction depuis `postgres.FENETRE_ACTIVITE` secondes. Seuls ces signaux
+de PostgreSQL comptent : aucune requête HTTP n'est faite. Une lecture
+impossible compte comme occupée, jamais comme calme. La lecture se répète
+toutes les INTERVALLE_CALME secondes, plus court que la fenêtre, pendant
+`--wait-quiet` secondes au plus (DELAI_CALME par défaut ; 0 : une seule
+lecture) ; un site encore occupé ensuite refuse (code 2), l'unité jamais
+arrêtée, sauf `--force`, qui passe outre avec un ATTN. Les sessions dont
+l'état ne se lit pas (un autre rôle, vu par un rôle qui n'est pas
+superutilisateur) sont signalées sans compter : celles qui restent après
+l'arrêt refusent la mise à jour, comme toute session. `--check-activity`
+fait une seule lecture et s'arrête là, sans root ni verrou : 0 calme, 3
+occupé ou illisible, 2 quand le compte courant ne peut pas lire la base
+au nom de l'unité. `--dry-run` montre aussi une lecture.
+
 L'invariant
 -----------
 Aucun chemin après l'arrêt ne laisse arrêtée une unité qui tournait : un
@@ -192,8 +214,8 @@ git`. Sans ces options, rien n'est restauré : la sauvegarde est là pour
 une restauration décidée par une personne.
 
 Codes de sortie : 0 réussi ; 1 mise à jour, relance ou liste en échec,
-service relancé ; 2 refusé avant tout arrêt ; 75 verrou pris ; 130
-interrompu.
+service relancé ; 2 refusé avant tout arrêt ; 3 site occupé
+(`--check-activity` seulement) ; 75 verrou pris ; 130 interrompu.
 
 `--dry-run` fait toute la détection, affiche les commandes exactes, et
 n'arrête, n'écrit ni ne démarre rien ; il ne demande ni root ni verrou,
@@ -207,13 +229,13 @@ FICHIER`, sinon
 l'emporte sur chaque valeur, `--no-profile` l'ignore. Les modules, l'unité,
 le compte, la configuration, les gestes (`--restart-only`,
 `--update-list`, `--remove-missing`, `--i18n-overwrite`,
-`--restart-postgresql`), l'archive et son dossier (`--zip`,
-`--addons-dir`), `--force`, `--no-backup`, `--yes` et `--dry-run` ne s'y
-lisent jamais ; `rollback` et `pg_service` s'y lisent. Du groupe
-`warmup`, `--warmup-deep` ne lit que `login` et `api_key_file`
-(`--warmup-login`, `--warmup-key-file`) : la clé y est une référence
-KeePass que todo passe par un fichier 0600, ou le credential
-`warmup.api_key` de l'unité, jamais une valeur. Avec `--no-profile`,
+`--restart-postgresql`, `--check-activity`), l'archive et son dossier
+(`--zip`, `--addons-dir`), `--force`, `--no-backup`, `--yes` et
+`--dry-run` ne s'y lisent jamais ; `rollback`, `pg_service` et
+`wait_quiet` s'y lisent. Du groupe `warmup`, `--warmup-deep` ne lit que
+`login` et `api_key_file` (`--warmup-login`, `--warmup-key-file`) : la clé
+y est une référence KeePass que todo passe par un fichier 0600, ou le
+credential `warmup.api_key` de l'unité, jamais une valeur. Avec `--no-profile`,
 l'abréviation `--no` devient ambiguë et argparse la refuse.
 
 Bibliothèque standard seulement, sans syntaxe postérieure à Python 3.7 :
@@ -271,6 +293,8 @@ RACINE = os.path.normpath(
 CODE_OK = 0
 CODE_ECHEC = 1
 CODE_REFUS = 2
+# `--check-activity` : le site est occupé, ou son activité illisible.
+CODE_OCCUPE = 3
 CODE_VERROU = 75
 CODE_INTERROMPU = 130
 
@@ -293,6 +317,11 @@ DELAI_JOURNALD = 2
 # Après l'arrêt, le temps laissé aux sessions PostgreSQL du serveur arrêté
 # pour se fermer, relu chaque seconde.
 DELAI_SESSIONS = 10
+# Attente d'un site calme avant l'arrêt : durée maximale par défaut
+# (`--wait-quiet`), et intervalle entre deux lectures, plus court que
+# `postgres.FENETRE_ACTIVITE` pour qu'aucune transaction n'y échappe.
+DELAI_CALME = 600
+INTERVALLE_CALME = 10
 # Purge des journaux de mise à jour : les plus récents gardés quel que
 # soit leur âge, et l'âge par défaut au-delà duquel les autres partent.
 JOURNAUX_GARDES = 10
@@ -664,6 +693,9 @@ class Plan:
         self.liste = False
         self.retrait = False
         self.i18n_overwrite = False
+        # `--check-activity` : une lecture de l'activité de la base, rien
+        # d'autre.
+        self.controle_activite = False
         # La commande du shell d'Odoo de l'unité (`--update-list`).
         self.shell = []
         self.modules = []
@@ -1444,16 +1476,19 @@ def autres_bases_connectees(plan):
 
 def detecter(args, systeme, racine=RACINE):
     """Établit le Plan du geste demandé (mise à jour, `--restart-only`,
-    `--update-list`). Lève Refus sur tout ce qui manque, rien arrêté.
+    `--update-list`, `--check-activity`). Lève Refus sur tout ce qui
+    manque, rien arrêté.
 
-    La relance seule ne lit ni modules ni sauvegarde, et n'écrit aucun
-    journal de mise à jour. La liste ne prépare la sauvegarde qu'avec
-    `--remove-missing`, et le shell de l'unité dans tous les cas."""
+    La relance seule et la lecture de l'activité ne lisent ni modules ni
+    sauvegarde, et n'écrivent aucun journal de mise à jour. La liste ne
+    prépare la sauvegarde qu'avec `--remove-missing`, et le shell de
+    l'unité dans tous les cas."""
     plan = Plan(
         redemarrage_seul=args.restart_only,
         liste=args.update_list,
         retrait=args.remove_missing,
         i18n_overwrite=args.i18n_overwrite,
+        controle_activite=args.check_activity,
     )
     if args.warmup_deep and not plan.liste:
         plan.warmup_login = args.warmup_login or ""
@@ -1466,7 +1501,7 @@ def detecter(args, systeme, racine=RACINE):
         plan.sauvegarde = False
         if plan.retrait:
             _preparer_sauvegarde(args, systeme, plan, config)
-    elif plan.redemarrage_seul:
+    elif plan.redemarrage_seul or plan.controle_activite:
         plan.sauvegarde = False
     else:
         _detecter_archive(args, plan)
@@ -1477,7 +1512,7 @@ def detecter(args, systeme, racine=RACINE):
     )
     if args.restart_postgresql:
         _detecter_postgresql(args, systeme, plan)
-    if plan.redemarrage_seul:
+    if plan.redemarrage_seul or plan.controle_activite:
         return plan
     if not plan.liste:
         _verifier_installes(systeme, plan)
@@ -1670,7 +1705,12 @@ def afficher_plan(plan, rapport, args=None):
     origine_base = profil.origine_affichee(application, "db", plan.origine_base, t)
     rapport.champ(t("Database"), f"{plan.base} ({origine_base})")
     rapport.champ(t("Address"), f"{plan.hote}:{plan.port}")
-    if plan.redemarrage_seul:
+    if plan.controle_activite:
+        rapport.champ(
+            t("Action"),
+            t("site activity check: one read-only reading, nothing stopped"),
+        )
+    elif plan.redemarrage_seul:
         rapport.champ(t("Action"), t("restart only: no -u, no backup"))
     elif plan.liste:
         rapport.champ(
@@ -1686,11 +1726,19 @@ def afficher_plan(plan, rapport, args=None):
                 t("Translations"),
                 t("overwritten by the .po files (--i18n-overwrite)"),
             )
-    # La relance seule et la liste sans retrait ne sauvegardent jamais :
-    # aucune ligne de sauvegarde.
-    if not (plan.redemarrage_seul or (plan.liste and not plan.retrait)):
+    # La relance seule, la lecture de l'activité et la liste sans retrait
+    # ne sauvegardent jamais : aucune ligne de sauvegarde.
+    if not (
+        plan.redemarrage_seul
+        or plan.controle_activite
+        or (plan.liste and not plan.retrait)
+    ):
         _afficher_sauvegarde(plan, rapport)
-    if args is not None and args.warmup_deep and not plan.liste:
+    if (
+        args is not None
+        and args.warmup_deep
+        and not (plan.liste or plan.controle_activite)
+    ):
         rapport.champ(
             t("Warm-up"),
             t("deep, then read-only views as {login}").format(login=plan.warmup_login)
@@ -1870,6 +1918,13 @@ def simuler(plan, rapport, args):
                 " database has sessions"
             )
         )
+    rapport.sim(
+        t("wait for a quiet site on {database}, {seconds} s at most").format(
+            database=plan.base, seconds=args.wait_quiet
+        )
+        + "  # "
+        + t("only if it is active; still busy: refused without --force")
+    )
     rapport.sim(joindre(["systemctl", "stop", "--", plan.unite]))
     if plan.redemarrage_seul:
         controle = t(
@@ -2047,6 +2102,200 @@ def decrire_session(session):
         if valeur:
             morceaux.append(str(valeur))
     return ", ".join(morceaux)
+
+
+class Activite:
+    """Une lecture de l'activité de la base (`lire_activite`).
+
+    `raisons` : les phrases, traduites, qui la disent occupée — vide, le
+    site est calme. `lisible` est faux quand l'activité ne s'est pas lue :
+    une raison le dit, et le site compte comme occupé. `sessions` : les
+    sessions actives ([dict] de `postgres.REQUETE_ACTIVITE`) ; `cachees` :
+    le nombre de sessions dont l'état ne se lit pas, chacune comptée comme
+    occupée — une raison le dit."""
+
+    def __init__(self, raisons, lisible=True, sessions=(), cachees=0):
+        self.raisons = list(raisons)
+        self.lisible = lisible
+        self.sessions = list(sessions)
+        self.cachees = cachees
+
+    @property
+    def calme(self):
+        return self.lisible and not self.raisons
+
+
+def _compte(valeur):
+    """`valeur` quand c'est un entier ≥ 0 (un booléen n'en est pas un),
+    sinon None."""
+    if isinstance(valeur, bool) or not isinstance(valeur, int):
+        return None
+    return valeur if valeur >= 0 else None
+
+
+def _activite_illisible(plan, raison):
+    return Activite(
+        [
+            t(
+                "PostgreSQL activity of {database} unreadable ({reason}):"
+                " counted as busy."
+            ).format(database=plan.base, reason=raison)
+        ],
+        lisible=False,
+    )
+
+
+def lire_activite(plan, systeme):
+    """L'Activite de la base, d'une lecture en lecture seule de
+    `pg_stat_activity` sous le compte de l'unité
+    (`postgres.REQUETE_ACTIVITE`). Ne lève pas : un compte qui ne peut pas
+    lancer psql au nom de l'unité, un échec de psql ou une réponse d'une
+    autre forme rendent une Activite illisible, donc occupée."""
+    if not plan.cible_pg.interrogeable:
+        return _activite_illisible(plan, t("requires sudo"))
+    try:
+        faits = odoo_backup.interroger(
+            plan.cible_pg, systeme, sql=postgres.REQUETE_ACTIVITE
+        )
+    except odoo_backup.ErreurPg as err:
+        return _activite_illisible(plan, str(err))
+    sessions = faits.get("active") or []
+    recentes = _compte(faits.get("recent"))
+    cachees = _compte(faits.get("hidden"))
+    if (
+        not isinstance(sessions, list)
+        or not all(isinstance(s, dict) for s in sessions)
+        or recentes is None
+        or cachees is None
+    ):
+        return _activite_illisible(plan, t("unexpected answer"))
+    raisons = []
+    if sessions:
+        raisons.append(
+            t(
+                "{count} session(s) on {database} running a query or holding"
+                " a transaction open"
+            ).format(count=len(sessions), database=plan.base)
+        )
+    if recentes:
+        raisons.append(
+            t(
+                "{count} session(s) of the role {role} ended a transaction"
+                " in the last {seconds} s"
+            ).format(
+                count=recentes,
+                role=faits.get("role") or "?",
+                seconds=postgres.FENETRE_ACTIVITE,
+            )
+        )
+    # Un état illisible compte comme occupé : la session d'un autre rôle
+    # peut tenir une requête ou une transaction, et elle refuserait de
+    # toute façon la mise à jour après l'arrêt (`sessions_restantes`).
+    if cachees:
+        raisons.append(
+            t(
+                "{count} session(s) of other roles whose state this role"
+                " cannot read: counted as busy"
+            ).format(count=cachees)
+        )
+    return Activite(raisons, sessions=sessions, cachees=cachees)
+
+
+def afficher_activite(plan, activite, rapport):
+    """Une lecture dans le rapport : OK quand le site est calme, sinon un
+    ATTN par raison et une ligne par session active."""
+    if activite.calme:
+        rapport.ok(
+            t(
+                "Quiet site: no query, open transaction or recent transaction"
+                " on {database}."
+            ).format(database=plan.base)
+        )
+    for raison in activite.raisons:
+        rapport.attn(t("Busy site: {reason}").format(reason=raison))
+    for session in activite.sessions:
+        rapport.detail(decrire_session(session))
+
+
+def attendre_site_calme(plan, systeme, rapport, args):
+    """Avant l'arrêt d'une unité qui tourne : relit l'activité de la base
+    toutes les INTERVALLE_CALME secondes jusqu'à une lecture calme,
+    `args.wait_quiet` secondes au plus (0 : une seule lecture).
+
+    Rend CODE_OK quand le site est calme, ou quand `--force` passe outre
+    un site encore occupé à la fin de l'attente (ATTN) ; CODE_REFUS sinon,
+    FAIL écrit ; CODE_INTERROMPU sur Ctrl-C. Dans les deux derniers cas,
+    rien n'a été arrêté. Une lecture illisible compte comme occupée. Les
+    raisons ne s'écrivent que quand elles changent d'une lecture à
+    l'autre."""
+    rapport.etape(
+        t("Waiting for a quiet site on {database}").format(database=plan.base)
+    )
+    rapport.detail(
+        t(
+            "PostgreSQL signals only, read every {interval} s, {seconds} s at most."
+        ).format(interval=INTERVALLE_CALME, seconds=args.wait_quiet)
+    )
+    debut = systeme.maintenant()
+    limite = debut + args.wait_quiet
+    precedentes = None
+    try:
+        while True:
+            activite = lire_activite(plan, systeme)
+            if activite.calme:
+                _noter_duree(plan, systeme, service.N_("quiet wait {duration}"), debut)
+                afficher_activite(plan, activite, rapport)
+                return CODE_OK
+            if activite.raisons != precedentes:
+                precedentes = activite.raisons
+                rapport.detail(
+                    t("Busy after {elapsed}: {reasons}").format(
+                        elapsed=duree_lisible(systeme.maintenant() - debut),
+                        reasons="; ".join(activite.raisons),
+                    )
+                )
+            restant = limite - systeme.maintenant()
+            if restant <= 0:
+                break
+            systeme.dormir(min(INTERVALLE_CALME, restant))
+    except KeyboardInterrupt:
+        rapport.fail(t("Interrupted while waiting: nothing was stopped."))
+        return CODE_INTERROMPU
+    _noter_duree(plan, systeme, service.N_("quiet wait {duration}"), debut)
+    afficher_activite(plan, activite, rapport)
+    if args.force:
+        rapport.attn(
+            t("--force: the site is still busy after {seconds} s; going on.").format(
+                seconds=args.wait_quiet
+            )
+        )
+        return CODE_OK
+    rapport.fail(
+        t(
+            "The site is still busy after {seconds} s: nothing was stopped."
+            " Run again later, raise --wait-quiet, or --force."
+        ).format(seconds=args.wait_quiet)
+    )
+    return CODE_REFUS
+
+
+def controler_activite(plan, systeme, rapport):
+    """`--check-activity` : une lecture, rien d'arrêté ni d'écrit, sans
+    root ni verrou. Rend CODE_OK quand le site est calme, CODE_OCCUPE
+    quand il est occupé ou que l'activité ne se lit pas, CODE_REFUS
+    quand le compte courant ne peut pas lancer psql au nom de l'unité
+    (sudo le peut)."""
+    if not plan.cible_pg.interrogeable:
+        rapport.erreur(
+            t(
+                "Reading the activity of {database} needs the account {user}"
+                " or root (sudo)."
+            ).format(database=plan.base, user=plan.utilisateur)
+        )
+        return CODE_REFUS
+    activite = lire_activite(plan, systeme)
+    afficher_activite(plan, activite, rapport)
+    return CODE_OK if activite.calme else CODE_OCCUPE
 
 
 def lire_versions(plan, systeme):
@@ -2839,7 +3088,11 @@ def executer(plan, systeme, rapport, args):
     L'état d'avant se lit dans ActiveState. Tout état autre que `inactive`
     ou `failed` compte pour « tournait » (`activating`, `reloading`…) ;
     sans réponse de systemctl, rien n'est arrêté (code 2) : une unité
-    dont on ignore l'état ne serait pas relancée à coup sûr.
+    dont on ignore l'état ne serait pas relancée à coup sûr. Une unité qui
+    tourne attend d'abord un site calme (`attendre_site_calme`) : un site
+    encore occupé rend 2, une interruption 130, l'unité jamais arrêtée.
+    L'état se relit après l'attente : une unité arrêtée pendant celle-ci,
+    ou dont l'état ne se lit plus, rend 2 sans rien arrêter ni relancer.
     """
     etat = systemd.etat(plan.unite, systeme.lanceur)
     if not etat:
@@ -2852,11 +3105,31 @@ def executer(plan, systeme, rapport, args):
     etait_actif = not systemd.est_arrete(etat)
     a_relancer = etait_actif or plan.redemarrage_seul
     apres = 4 + int(args.warmup_deep) if a_relancer else 0
-    # Arrêt, mise à jour : la relance seule n'a que l'arrêt. PostgreSQL et
-    # le code de l'archive ont chacun leur étape.
+    # Arrêt, mise à jour : la relance seule n'a que l'arrêt. L'attente d'un
+    # site calme, PostgreSQL et le code de l'archive ont chacun leur étape.
     avant = 1 if plan.redemarrage_seul else 2
+    avant += int(etait_actif)
     avant += int(bool(plan.postgresql)) + int(plan.retour == "zip")
     rapport.total = avant + int(plan.sauvegarde) + apres
+    # Une unité qui tourne ne s'arrête que sur un site calme : un refus ou
+    # une interruption de l'attente sortent ici, rien d'arrêté.
+    if etait_actif:
+        code = attendre_site_calme(plan, systeme, rapport, args)
+        if code != CODE_OK:
+            return code
+        # L'attente peut durer : l'état se relit avant l'arrêt. Une unité
+        # arrêtée entre-temps l'a été par quelqu'un d'autre, et la relance
+        # du `finally` la redémarrerait ; un état illisible ne dit pas si
+        # elle tourne encore.
+        etat = systemd.etat(plan.unite, systeme.lanceur)
+        if not etat or systemd.est_arrete(etat):
+            rapport.erreur(
+                t(
+                    "{unit} changed state during the wait ({state}): nothing"
+                    " was stopped."
+                ).format(unit=plan.unite, state=etat or "?")
+            )
+            return CODE_REFUS
     code = CODE_ECHEC
     if etait_actif:
         plan.debut_coupure = systeme.maintenant()
@@ -3476,8 +3749,8 @@ def construire_parseur():
         type=_type_motifs,
         help=t(
             "Module(s) to update; repeatable, commas allowed, * and ?"
-            " patterns, or 'all'. Required, except with --restart-only or"
-            " --update-list."
+            " patterns, or 'all'. Required, except with --restart-only,"
+            " --update-list or --check-activity."
         ),
     )
     parser.add_argument(
@@ -3515,6 +3788,26 @@ def construire_parseur():
             " not installed whose code is missing, after a backup (unless"
             " --no-backup) and a confirmation on the terminal or --yes."
         ),
+    )
+    parser.add_argument(
+        "--check-activity",
+        action="store_true",
+        help=t(
+            "Read the PostgreSQL activity of the database once, then exit:"
+            " 0 quiet, 3 busy or unreadable; stops nothing; no --module."
+        ),
+    )
+    parser.add_argument(
+        "--wait-quiet",
+        type=TYPES.entier,
+        default=DELAI_CALME,
+        metavar="SECONDS",
+        help=t(
+            "Before stopping a running service, wait at most SECONDS for a"
+            " quiet site: no query, open transaction or recent transaction"
+            " on the database; still busy, refused without --force. 0 reads"
+            " once. Default: {seconds}."
+        ).format(seconds=DELAI_CALME),
     )
     parser.add_argument(
         "--yes",
@@ -3625,7 +3918,10 @@ def construire_parseur():
     parser.add_argument(
         "--force",
         action="store_true",
-        help=t("Go on even if Odoo still runs on this database or port."),
+        help=t(
+            "Go on even if the site is still busy after --wait-quiet, or if"
+            " Odoo still runs on this database or port."
+        ),
     )
     parser.add_argument(
         "--ignore-error",
@@ -3694,9 +3990,10 @@ def construire_parseur():
 def valider(parser, args):
     """Contrôles d'après analyse, profil déjà posé, refus par
     `parser.error` (code 2) : `--remove-missing` pose `--update-list` ;
-    `--restart-only` et `--update-list` s'excluent et ne prennent ni
-    `--module` ni `--zip`, dont l'un est sinon exigé ; `--i18n-overwrite`
-    et `--rollback git` ne vont qu'avec une mise à jour,
+    `--check-activity`, `--restart-only` et `--update-list` s'excluent et
+    ne prennent ni `--module` ni `--zip`, dont l'un est sinon exigé ;
+    `--check-activity` ne prend pas `--restart-postgresql` ;
+    `--i18n-overwrite` et `--rollback git` ne vont qu'avec une mise à jour,
     `--restart-postgresql` pas avec la liste, `--yes` qu'avec
     `--remove-missing` ou `--restart-postgresql`, `--addons-dir` qu'avec
     `--zip`, qu'exclut `--rollback git` ; `--no-backup` est refusé avec un
@@ -3706,6 +4003,8 @@ def valider(parser, args):
     if args.remove_missing:
         args.update_list = True
     gestes = []
+    if args.check_activity:
+        gestes.append("--check-activity")
     if args.restart_only:
         gestes.append("--restart-only")
     if args.update_list:
@@ -3723,10 +4022,15 @@ def valider(parser, args):
         parser.error(t("{option} takes no --zip.").format(option=gestes[0]))
     if not gestes and not groupes and not args.zip:
         parser.error(
-            t("--module is required, except with --restart-only or --update-list.")
+            t(
+                "--module is required, except with --restart-only,"
+                " --update-list or --check-activity."
+            )
         )
     if gestes and args.i18n_overwrite:
         parser.error(t("--i18n-overwrite goes with an update: give --module."))
+    if args.restart_postgresql and args.check_activity:
+        parser.error(t("--check-activity stops nothing: no --restart-postgresql."))
     if args.restart_postgresql and args.update_list:
         parser.error(
             t(
@@ -3942,8 +4246,23 @@ def main(argv=None, systeme=None, rapport=None):
     except KeyboardInterrupt:
         return CODE_INTERROMPU
     afficher_plan(plan, rapport, args)
+    if plan.controle_activite:
+        return controler_activite(plan, systeme, rapport)
     if args.dry_run:
         preparer_prechauffage(plan, args, rapport, reel=False)
+        # Odoo s'arrête après une attente du calme : la simulation en
+        # montre une lecture, sans attendre. La liste n'arrête rien.
+        # Sans psql au nom de l'unité, rien ne se lit : une ligne neutre,
+        # plutôt qu'un site dit occupé sans mesure.
+        if not plan.liste and plan.cible_pg.interrogeable:
+            afficher_activite(plan, lire_activite(plan, systeme), rapport)
+        elif not plan.liste:
+            rapport.detail(
+                t(
+                    "Site activity: not read in simulation (requires sudo);"
+                    " the real run waits for a quiet site."
+                )
+            )
         simuler(plan, rapport, args)
         return CODE_OK
     if systeme.euid() != 0:

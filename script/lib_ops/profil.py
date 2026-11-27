@@ -95,6 +95,7 @@ CHAMPS = collections.OrderedDict(
                 "verbose",
                 "rollback",
                 "pg_service",
+                "wait_quiet",
             ),
         ),
         (
@@ -283,6 +284,9 @@ EXCLUSIONS = {
         # L'archive et son dossier : le code apporté par cette exécution.
         "zip": "objet",
         "addons_dir": "objet",
+        # Une lecture de l'activité, sans rien arrêter : choisie par
+        # l'entrée du menu ou la ligne de commande.
+        "check_activity": "mode",
     },
     "backup": {
         "status": "mode",
@@ -517,6 +521,12 @@ CONFLITS = (
         "update_module",
         "rollback",
         ("remove_missing",),
+        N_("--rollback goes with an update"),
+    ),
+    Conflit(
+        "update_module",
+        "rollback",
+        ("check_activity",),
         N_("--rollback goes with an update"),
     ),
     Conflit(

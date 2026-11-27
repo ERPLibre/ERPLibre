@@ -1596,8 +1596,8 @@ class TestTables(unittest.TestCase):
     def champs_f(self):
         return {(g, c) for g, cles in profil.CHAMPS.items() for c in cles}
 
-    def test_soixante_seize_champs(self):
-        self.assertEqual(len(self.champs_f()), 76)
+    def test_soixante_dix_sept_champs(self):
+        self.assertEqual(len(self.champs_f()), 77)
 
     def test_alias_vers_un_champ(self):
         for groupe, alias in profil.ALIAS.items():

@@ -23,6 +23,8 @@ sudo ./script/odoo/update_module.py --remove-missing
 sudo ./script/odoo/update_module.py --restart-only --restart-postgresql
 sudo ./script/odoo/update_module.py --zip /var/tmp/modules.zip
 sudo ./script/odoo/update_module.py --module my_module_a --rollback git
+sudo ./script/odoo/update_module.py --module my_module_a --wait-quiet 1800
+./script/odoo/update_module.py --check-activity
 ```
 
 It is also reachable from `make todo`: `TODO › Execute › Production ›
@@ -30,7 +32,7 @@ Update`, which runs the simulation first and asks before the real run;
 its entries 3 to 5 are the restart only, the apps list update and the
 removal of the modules without code, 6 to 8 the restart of Odoo with
 PostgreSQL, the update from a zip archive and the update with git
-rollback.
+rollback, 9 the site activity check (`--check-activity`, read-only).
 
 What it does, in order:
 
@@ -65,8 +67,23 @@ What it does, in order:
 2. **Root and lock.** Root is required (except `--dry-run`); one lock per
    database, shared with the backup tool, code 75 when another update or
    backup holds it.
-3. **Stop.** The state before is read from `ActiveState`; without an
-   answer from systemctl nothing is stopped (code 2). After `systemctl
+3. **Quiet site, then stop.** The state before is read from
+   `ActiveState`; without an answer from systemctl nothing is stopped
+   (code 2). A running unit is stopped only on a quiet site, judged from
+   PostgreSQL alone, under the unit's account, its own session excluded:
+   no session of the database whose state is not `idle` (a query running,
+   a transaction open), and no session of the instance's role back to
+   `idle` within the last 15 s (a transaction just ended, which is all an
+   HTTP request served by Odoo's connection pool leaves behind). No HTTP
+   request is made. `pg_stat_activity` is read every 10 s, `--wait-quiet`
+   seconds at most (600 by default, 0 reads once); a site still busy then
+   is refused with code 2, nothing stopped, unless `--force`, which goes
+   on with an ATTN. An unreadable activity counts as busy, never as
+   quiet, and so does a session of another role whose state the role
+   cannot read: it may hold a query or a transaction, and it would refuse
+   the update after the stop anyway. The state of the unit is read again
+   after the wait: a unit stopped meanwhile, or whose state no longer
+   reads, refuses with code 2, nothing stopped nor restarted. Ctrl-C during the wait stops nothing (code 130). After `systemctl
    stop`, the unit must be `inactive` or `failed` (not `deactivating`).
    If the port still answers, if an Odoo process runs on the same database
    outside the unit — through its `-d`, or, for an `odoo-bin` server of
@@ -117,20 +134,29 @@ What it does, in order:
    rendering of an updated view shows only then. Their findings are
    printed as ATTN at most and never change the exit code; Ctrl-C there
    only stops that step.
-8. **End of the report**: the duration of each phase (stop, backup,
-   update, start, first answer, warm-up, health check), then how long the
-   site stayed down, from the stop to the first HTTP answer below 500,
+8. **End of the report**: the duration of each phase (quiet wait, stop,
+   backup, update, start, first answer, warm-up, health check), then how
+   long the site stayed down, from the stop to the first HTTP answer below
+   500,
    then, after a success, the version table: the installed modules read
    before the update (by the detection, else just before `-u`) and again
    after the restart, with one line per module updated, newly installed
    or no longer installed, and the count of unchanged ones.
 
 **Restart only.** `--restart-only` (no `--module`) restarts the unit with
-the guards of an update: lock, verified stop, refusal when an Odoo still
-holds the database or the port outside the unit (unless `--force`),
-verified start, warm-up, health check and journal. No `-u`, no backup, no
-update log; the PostgreSQL sessions are not waited for, they only matter
-to a `-u`. A unit that was stopped is started.
+the guards of an update: lock, quiet site, verified stop, refusal when an
+Odoo still holds the database or the port outside the unit (unless
+`--force`), verified start, warm-up, health check and journal. No `-u`, no
+backup, no update log; the PostgreSQL sessions left after the stop are not
+waited for, they only matter to a `-u`. A unit that was stopped is
+started.
+
+**Site activity.** `--check-activity` (no `--module`) makes the reading of
+step 3 once and exits: no root and no lock when run under the unit's
+account, nothing stopped or written. Code 0 for a quiet site, 3 for a busy
+one or an activity that cannot be read, 2 when the current account cannot
+run `psql` as the unit's account (`sudo` can). `--dry-run` shows one
+reading too, without waiting.
 
 **Apps list.** `--update-list` (no `--module`) does what Apps › Update Apps
 List does, Odoo left running: an `odoo shell` built from the unit's
@@ -229,7 +255,8 @@ there for a restore decided by a person.
 |------|---------|
 | 0 | success (or simulation) |
 | 1 | update, restart or apps list failed, service restarted |
-| 2 | refused before anything was stopped |
+| 2 | refused before anything was stopped (a site still busy included) |
+| 3 | `--check-activity`: site busy, or its activity unreadable |
 | 75 | another update or backup of this database is running |
 | 130 | interrupted, service restarted |
 
@@ -244,7 +271,7 @@ profile: `--profile FILE`, else `private/production/<unit>.json` of this
 checkout (the unit given by `--service`, else the detected one). The tool
 reads its group `update_module` (`timeout`, `start_wait`, `ignore_error`,
 `log_dir`, `log_keep_days`, `warmup_deep`, `verbose`, `rollback`,
-`pg_service`), plus `instance.db`, `backup.dest`,
+`pg_service`, `wait_quiet`), plus `instance.db`, `backup.dest`,
 `backup.state_dir`, `warmup.login` and `warmup.api_key_file` (for
 `--warmup-login` and `--warmup-key-file`). Paths must be absolute, and an `ignore_error` pattern
 that matches any error line or any traceback title (`ValueError: …`) is
@@ -254,14 +281,15 @@ profile found through the unit that this account cannot open is ignored
 with an ATTN; given by `--profile`, or with `--profile-required`, it is
 refused. The modules, the unit, the account, the configuration, the
 actions (`--restart-only`, `--update-list`, `--remove-missing`,
-`--i18n-overwrite`, `--restart-postgresql`), the archive and its folder
+`--i18n-overwrite`, `--restart-postgresql`, `--check-activity`), the
+archive and its folder
 (`--zip`, `--addons-dir`), `--force`, `--no-backup`, `--yes` and
 `--dry-run` are never read from it: such a key is ignored with an ATTN.
 A `rollback` from the profile is set aside, with an ATTN, under
-`--restart-only`, `--update-list`, `--remove-missing`, `--zip` and
-`--no-backup`. The plan lists each value taken from the
-profile, one line per `--ignore-error` pattern, before any simulated
-command.
+`--restart-only`, `--update-list`, `--remove-missing`,
+`--check-activity`, `--zip` and `--no-backup`. The plan lists each value
+taken from the profile, one line per `--ignore-error` pattern, before any
+simulated command.
 
 `--no-profile` makes the abbreviation `--no` ambiguous: argparse refuses
 it, so spell `--no-backup` in full.

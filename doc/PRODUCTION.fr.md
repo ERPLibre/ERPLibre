@@ -159,6 +159,20 @@ relance remet le code et restaure la base depuis la sauvegarde prise
 avant ; la base laissée par la mise à jour est gardée à part.
 `--no-backup` est refusé avec eux.
 
+Avant d'arrêter une unité qui tourne, pour une mise à jour comme pour
+`--restart-only`, l'outil attend un site calme, jugé par PostgreSQL
+seulement : aucune session de la base avec une requête en cours ou une
+transaction ouverte, et aucune transaction du rôle de l'instance finie
+dans les 15 dernières secondes. Il lit `pg_stat_activity` toutes les 10
+secondes, `--wait-quiet` secondes au plus (600 par défaut, 0 lit une seule
+fois, champ `wait_quiet` du profil) ; un site encore occupé ensuite refuse
+la mise à jour (code 2), l'unité jamais arrêtée, sauf `--force`. Une
+activité qui ne se lit pas compte comme occupée, tout comme une session
+d'un autre rôle dont le rôle de l'instance ne lit pas l'état.
+`--check-activity` la lit une fois et sort, en lecture seule, sans root
+sous le compte de l'unité : 0 calme, 3 occupé ou illisible. C'est
+`TODO › Exécuter › Production › Mise à jour › Lire l'activité du site`.
+
 Un module demandé que la base n'a pas installé est signalé, puisque `-u`
 l'ignore ; la mise à jour est refusée avant l'arrêt quand aucun ne l'est.
 Après l'arrêt, un Odoo sans `-d` dont la configuration sert cette base, ou

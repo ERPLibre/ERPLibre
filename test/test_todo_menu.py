@@ -772,8 +772,8 @@ class TestOpsUpdateMenuNumbering(MenuCoherence, unittest.TestCase):
     nom de leur méthode : un décalage du dispatch — la vraie mise à jour
     sous le libellé de la simulation — fait échouer la table. La relance
     avec PostgreSQL, la mise à jour depuis une archive et celle avec
-    retour git suivent le retrait des modules sans code, ajoutées en fin
-    sans renuméroter."""
+    retour git suivent le retrait des modules sans code, puis la lecture
+    de l'activité du site, ajoutées en fin sans renuméroter."""
 
     SOURCE = TODO_DIR / "ops_menu.py"
     ENTRY = "def _ops_menu_update(self):"
@@ -789,6 +789,7 @@ class TestOpsUpdateMenuNumbering(MenuCoherence, unittest.TestCase):
         "Restart Odoo and PostgreSQL": "_ops_restart_postgresql",
         "Update from a zip archive": "_ops_update_zip",
         "Update with git rollback": "_ops_update_git_rollback",
+        "Check site activity": "_ops_check_activity",
     }
 
 
@@ -941,7 +942,7 @@ class TestOpsMenusCourts(unittest.TestCase):
     """Chaque écran du menu Production compte huit entrées au plus : les
     sections regroupent, elles ne consomment pas de numéro, et chaque
     sous-menu laisse son étiquette dans le fil d'Ariane. `EXCEPTIONS`
-    nomme le seul écran qui en compte plus, et pourquoi."""
+    nomme les écrans qui en comptent plus, et pourquoi."""
 
     MENUS = (
         "prompt_execute_production",
@@ -956,7 +957,9 @@ class TestOpsMenusCourts(unittest.TestCase):
     # L'audit d'hôte : les réglages réversibles suivent ses huit premières
     # entrées, ajoutés en fin sans renuméroter (une entrée ajoutée ailleurs
     # déplacerait un numéro appris).
-    EXCEPTIONS = {"_ops_menu_host_audit": 9}
+    # La mise à jour : la lecture de l'activité du site suit ses huit
+    # gestes, ajoutée en fin pour la même raison.
+    EXCEPTIONS = {"_ops_menu_host_audit": 9, "_ops_menu_update": 9}
 
     def test_huit_entrees_au_plus(self):
         arbre = ast.parse((TODO_DIR / "ops_menu.py").read_text("utf-8"))

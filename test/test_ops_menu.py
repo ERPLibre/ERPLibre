@@ -396,6 +396,45 @@ class TestMiseAJour(Base):
         jeu = self.jouer("_ops_update_git_rollback", [""])
         self.assertFalse(jeu.terminal.called)
 
+    def test_activite_lue_sans_sudo_ni_simulation(self):
+        for code in (0, 3):
+            with self.subTest(code=code):
+                jeu = self.jouer("_ops_check_activity", [""], code=code)
+                (commande,) = jeu.todo.execute.commandes
+                self.assertIn("update_module.py", commande)
+                self.assertIn("--check-activity", commande)
+                self.assertIn(f"--service {SERVICE}", commande)
+                self.assertNotIn("--dry-run", commande)
+                self.assertNotIn("sudo", commande)
+                # Un site occupé (3) ne propose pas sudo : l'outil a lu.
+                self.assertFalse(jeu.confirm.called)
+                self.assertFalse(jeu.terminal.called)
+        jeu = self.jouer("_ops_check_activity", ["exemple_db"])
+        (commande,) = jeu.todo.execute.commandes
+        self.assertIn("--db exemple_db", commande)
+
+    def test_activite_illisible_propose_sudo(self):
+        jeu = self.jouer("_ops_check_activity", [""], code=2)
+        (commande,) = jeu.todo.execute.commandes
+        reelle = self.reelle(jeu)
+        self.assertEqual(reelle[0], "sudo")
+        self.assertEqual(ops_menu.joindre(reelle[1:]), commande)
+
+    def test_activite_ne_lit_aucun_secret(self):
+        ecrire_profil(
+            warmup={
+                "login": "warmup-bot",
+                "api_key_file": {"kdbx": "ERPLibre/Production/exemple"},
+            },
+            update_module={"warmup_deep": True},
+        )
+        todo = nouveau_todo(code=2)
+        todo._ops_coffre = mock.Mock(side_effect=AssertionError("coffre"))
+        jeu = self.jouer("_ops_check_activity", [""], todo=todo)
+        self.assertNotIn("--warmup-key-file", self.reelle(jeu))
+        (commande,) = jeu.todo.execute.commandes
+        self.assertNotIn("--warmup-key-file", commande)
+
 
 def t_(texte):
     return ops_menu.t(texte)
@@ -1798,6 +1837,7 @@ class TestLesMenusSontBranches(Base):
         (["2", "6"], "_ops_restart_postgresql"),
         (["2", "7"], "_ops_update_zip"),
         (["2", "8"], "_ops_update_git_rollback"),
+        (["2", "9"], "_ops_check_activity"),
         (["3", "1"], "_ops_backup_now"),
         (["3", "2"], "_ops_backup_status"),
         (["3", "3"], "_ops_test_restore"),

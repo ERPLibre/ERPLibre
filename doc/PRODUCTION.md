@@ -159,6 +159,19 @@ puts the code back and restores the database from the backup taken
 before; the database left by the update is kept aside. `--no-backup` is
 refused with them.
 
+Before stopping a running unit, for an update as for `--restart-only`,
+the tool waits for a quiet site, judged from PostgreSQL only: no session
+of the database running a query or holding a transaction open, and no
+transaction of the instance's role ended in the last 15 seconds. It reads
+`pg_stat_activity` every 10 seconds, `--wait-quiet` seconds at most (600
+by default, 0 reads once, field `wait_quiet` of the profile); a site still
+busy then refuses the update (code 2), the unit never stopped, unless
+`--force`. An activity that cannot be read counts as busy, and so does a
+session of another role whose state the instance's role cannot read.
+`--check-activity` reads it once and exits, read-only, without root when
+run under the unit's account: 0 quiet, 3 busy or unreadable. It is
+`TODO › Execute › Production › Update › Check site activity`.
+
 A requested module that the database has not installed is listed as a
 warning, since `-u` ignores it; the update is refused before the stop when
 none is installed. After the stop, an Odoo without `-d` whose configuration

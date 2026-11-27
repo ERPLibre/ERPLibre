@@ -61,6 +61,7 @@ EXEMPLES = {
         "verbose": True,
         "rollback": "git",
         "pg_service": "postgresql@16-main.service",
+        "wait_quiet": 300,
     },
     "backup": {
         "dest": "/var/backups/exemple",
@@ -176,6 +177,12 @@ CAS = {
         (["--update-list", "--restart-postgresql"], 2, 2),
         (["--module", "base", "--yes"], 2, 2),
         (["--module", "base", "--addons-dir", "custom"], 2, 2),
+        # `--check-activity` écarte le `rollback` du profil ; `wait_quiet`
+        # n'y change rien.
+        (["--check-activity"], 0, 0),
+        (["--check-activity", "--wait-quiet", "0"], 0, 0),
+        (["--check-activity", "--module", "base"], 2, 2),
+        (["--module", "base", "--wait-quiet", "-1"], 2, 2),
     ],
     "backup": [
         (["--dry-run"], 0, 0),

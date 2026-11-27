@@ -29900,9 +29900,9 @@ TRANSLATIONS = {
         "fr": "Interrompre la mise à jour ? Odoo sera arrêté, puis le service relancé. [o/N] ",
         "en": "Interrupt the update? Odoo will be stopped, then the service restarted. [y/N] ",
     },
-    "Go on even if Odoo still runs on this database or port.": {
-        "fr": "Continuer même si Odoo tourne encore sur cette base ou ce port.",
-        "en": "Go on even if Odoo still runs on this database or port.",
+    "Go on even if the site is still busy after --wait-quiet, or if Odoo still runs on this database or port.": {
+        "fr": "Continuer même si le site est encore occupé après --wait-quiet, ou si Odoo tourne encore sur cette base ou ce port.",
+        "en": "Go on even if the site is still busy after --wait-quiet, or if Odoo still runs on this database or port.",
     },
     "Errors in the Odoo log since the start": {
         "fr": "Erreurs du journal Odoo depuis le démarrage",
@@ -29976,9 +29976,9 @@ TRANSLATIONS = {
         "fr": "(détecté)",
         "en": "(detected)",
     },
-    "Module(s) to update; repeatable, commas allowed, * and ? patterns, or 'all'. Required, except with --restart-only or --update-list.": {
-        "fr": "Module(s) à mettre à jour ; répétable, virgules permises, motifs * et ?, ou 'all'. Exigé, sauf avec --restart-only ou --update-list.",
-        "en": "Module(s) to update; repeatable, commas allowed, * and ? patterns, or 'all'. Required, except with --restart-only or --update-list.",
+    "Module(s) to update; repeatable, commas allowed, * and ? patterns, or 'all'. Required, except with --restart-only, --update-list or --check-activity.": {
+        "fr": "Module(s) à mettre à jour ; répétable, virgules permises, motifs * et ?, ou 'all'. Exigé, sauf avec --restart-only, --update-list ou --check-activity.",
+        "en": "Module(s) to update; repeatable, commas allowed, * and ? patterns, or 'all'. Required, except with --restart-only, --update-list or --check-activity.",
     },
     "'all' cannot be combined with other modules.": {
         "fr": "'all' ne se combine pas avec d'autres modules.",
@@ -33222,9 +33222,9 @@ TRANSLATIONS = {
         "fr": "--i18n-overwrite va avec une mise à jour : donnez --module.",
         "en": "--i18n-overwrite goes with an update: give --module.",
     },
-    "--module is required, except with --restart-only or --update-list.": {
-        "fr": "--module est exigé, sauf avec --restart-only ou --update-list.",
-        "en": "--module is required, except with --restart-only or --update-list.",
+    "--module is required, except with --restart-only, --update-list or --check-activity.": {
+        "fr": "--module est exigé, sauf avec --restart-only, --update-list ou --check-activity.",
+        "en": "--module is required, except with --restart-only, --update-list or --check-activity.",
     },
     "--remove-missing removes them from the apps list.": {
         "fr": "--remove-missing les retire de la liste des applications.",
@@ -36375,6 +36375,103 @@ TRANSLATIONS = {
     "PGPASSWORD=*** stands for db_password of {path}.": {
         "fr": "PGPASSWORD=*** tient lieu du db_password de {path}.",
         "en": "PGPASSWORD=*** stands for db_password of {path}.",
+    },
+    # Production - site calme avant l'arrêt : attente, --check-activity (update_module, ops_menu)
+    "--check-activity stops nothing: no --restart-postgresql.": {
+        "fr": "--check-activity n'arrête rien : pas de --restart-postgresql.",
+        "en": "--check-activity stops nothing: no --restart-postgresql.",
+    },
+    "--force: the site is still busy after {seconds} s; going on.": {
+        "fr": "--force : le site est encore occupé après {seconds} s ; on continue.",
+        "en": "--force: the site is still busy after {seconds} s; going on.",
+    },
+    "Before stopping a running service, wait at most SECONDS for a quiet site: no query, open transaction or recent transaction on the database; still busy, refused without --force. 0 reads once. Default: {seconds}.": {
+        "fr": "Avant d'arrêter un service qui tourne, attendre au plus SECONDS secondes un site calme : aucune requête, transaction ouverte ni transaction récente sur la base ; encore occupé, refusé sans --force. 0 lit une seule fois. Défaut : {seconds}.",
+        "en": "Before stopping a running service, wait at most SECONDS for a quiet site: no query, open transaction or recent transaction on the database; still busy, refused without --force. 0 reads once. Default: {seconds}.",
+    },
+    "Busy after {elapsed}: {reasons}": {
+        "fr": "Occupé après {elapsed} : {reasons}",
+        "en": "Busy after {elapsed}: {reasons}",
+    },
+    "Busy site: {reason}": {
+        "fr": "Site occupé : {reason}",
+        "en": "Busy site: {reason}",
+    },
+    "Interrupted while waiting: nothing was stopped.": {
+        "fr": "Interrompu pendant l'attente : rien n'a été arrêté.",
+        "en": "Interrupted while waiting: nothing was stopped.",
+    },
+    "PostgreSQL activity of {database} unreadable ({reason}): counted as busy.": {
+        "fr": "Activité PostgreSQL de {database} illisible ({reason}) : comptée comme occupée.",
+        "en": "PostgreSQL activity of {database} unreadable ({reason}): counted as busy.",
+    },
+    "PostgreSQL signals only, read every {interval} s, {seconds} s at most.": {
+        "fr": "Signaux de PostgreSQL seulement, lus toutes les {interval} s, {seconds} s au plus.",
+        "en": "PostgreSQL signals only, read every {interval} s, {seconds} s at most.",
+    },
+    "Quiet site: no query, open transaction or recent transaction on {database}.": {
+        "fr": "Site calme : aucune requête, transaction ouverte ni transaction récente sur {database}.",
+        "en": "Quiet site: no query, open transaction or recent transaction on {database}.",
+    },
+    "Read the PostgreSQL activity of the database once, then exit: 0 quiet, 3 busy or unreadable; stops nothing; no --module.": {
+        "fr": "Lire une fois l'activité PostgreSQL de la base, puis sortir : 0 calme, 3 occupé ou illisible ; n'arrête rien ; sans --module.",
+        "en": "Read the PostgreSQL activity of the database once, then exit: 0 quiet, 3 busy or unreadable; stops nothing; no --module.",
+    },
+    "Reading the activity of {database} needs the account {user} or root (sudo).": {
+        "fr": "Lire l'activité de {database} demande le compte {user} ou root (sudo).",
+        "en": "Reading the activity of {database} needs the account {user} or root (sudo).",
+    },
+    "The site is still busy after {seconds} s: nothing was stopped. Run again later, raise --wait-quiet, or --force.": {
+        "fr": "Le site est encore occupé après {seconds} s : rien n'a été arrêté. Relancer plus tard, augmenter --wait-quiet, ou --force.",
+        "en": "The site is still busy after {seconds} s: nothing was stopped. Run again later, raise --wait-quiet, or --force.",
+    },
+    "Waiting for a quiet site on {database}": {
+        "fr": "Attente d'un site calme sur {database}",
+        "en": "Waiting for a quiet site on {database}",
+    },
+    "only if it is active; still busy: refused without --force": {
+        "fr": "seulement s'il est actif ; encore occupé : refusé sans --force",
+        "en": "only if it is active; still busy: refused without --force",
+    },
+    "quiet wait {duration}": {
+        "fr": "attente du calme {duration}",
+        "en": "quiet wait {duration}",
+    },
+    "site activity check: one read-only reading, nothing stopped": {
+        "fr": "lecture de l'activité du site : une lecture seule, rien d'arrêté",
+        "en": "site activity check: one read-only reading, nothing stopped",
+    },
+    "unexpected answer": {
+        "fr": "réponse inattendue",
+        "en": "unexpected answer",
+    },
+    "wait for a quiet site on {database}, {seconds} s at most": {
+        "fr": "attente d'un site calme sur {database}, {seconds} s au plus",
+        "en": "wait for a quiet site on {database}, {seconds} s at most",
+    },
+    "{count} session(s) of other roles whose state this role cannot read: counted as busy": {
+        "fr": "{count} session(s) d'autres rôles dont ce rôle ne lit pas l'état : comptée(s) comme occupée(s)",
+        "en": "{count} session(s) of other roles whose state this role cannot read: counted as busy",
+    },
+    "{count} session(s) of the role {role} ended a transaction in the last {seconds} s": {
+        "fr": "{count} session(s) du rôle {role} ont fini une transaction dans les {seconds} dernières secondes",
+        "en": "{count} session(s) of the role {role} ended a transaction in the last {seconds} s",
+    },
+    "{count} session(s) on {database} running a query or holding a transaction open": {
+        "fr": "{count} session(s) sur {database} avec une requête en cours ou une transaction ouverte",
+        "en": "{count} session(s) on {database} running a query or holding a transaction open",
+    },
+    "Check site activity - what an update waits for before stopping Odoo; read-only": {
+        "fr": "Lire l'activité du site - ce qu'une mise à jour attend avant d'arrêter Odoo ; lecture seule",
+        "en": "Check site activity - what an update waits for before stopping Odoo; read-only",
+    },
+    "Site activity: not read in simulation (requires sudo); the real run waits for a quiet site.": {
+        "fr": "Activité du site : non lue en simulation (demande sudo) ; le vrai passage attend un site calme.",
+        "en": "Site activity: not read in simulation (requires sudo); the real run waits for a quiet site.",
+    },
+    "{unit} changed state during the wait ({state}): nothing was stopped.": {
+        "fr": "{unit} a changé d'état pendant l'attente ({state}) : rien n'a été arrêté.",
+        "en": "{unit} changed state during the wait ({state}): nothing was stopped.",
     },
 }
 

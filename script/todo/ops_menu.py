@@ -41,7 +41,8 @@ Tout ce qui écrit passe par deux temps :
    simulation.
 
 La relance seule, la liste des applications et le retrait des modules
-sans code passent par `update_module.py` et ces deux temps aussi. Le
+sans code passent par `update_module.py` et ces deux temps aussi ; la
+lecture de l'activité de la base (`--check-activity`) ne fait que lire. Le
 retrait n'est jamais confirmé d'avance : l'exécution réelle, sans
 `--yes`, liste les modules puis demande au terminal. La relance avec
 PostgreSQL non plus : l'outil liste les bases qui ont des sessions et
@@ -322,6 +323,12 @@ class OpsMenuMixin:
                     " run with sudo"
                 )
             },
+            {
+                "prompt_description": t(
+                    "Check site activity - what an update waits for before"
+                    " stopping Odoo; read-only"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -345,6 +352,8 @@ class OpsMenuMixin:
                 self._ops_update_zip()
             elif status == "8":
                 self._ops_update_git_rollback()
+            elif status == "9":
+                self._ops_check_activity()
             else:
                 print(t("Command not found !"))
 
@@ -896,15 +905,22 @@ class OpsMenuMixin:
             default=False,
         )
 
-    def _ops_lire(self, groupe, args, sudo_d_avance=False):
+    def _ops_lire(self, groupe, args, sudo_d_avance=False, avec_secrets=True):
         """Lance un outil qui ne fait que lire, sans sudo, par
         `exec_command_live`. Code 2 (lecture refusée au compte courant) :
         la commande sous sudo est montrée, puis lancée sur accord par
         `lancer_au_terminal`. `sudo_d_avance` : lancer directement sous
-        sudo. Le bloc des secrets englobe les deux tentatives."""
+        sudo. Le bloc des secrets englobe les deux tentatives ;
+        `avec_secrets` faux n'en lit aucun, pour une lecture qui ne s'en
+        sert pas."""
         commande = self._ops_commande(groupe, args)
         self._ops_afficher_profil(groupe)
-        with self._ops_secrets(groupe, args) as fournis:
+        secrets = (
+            self._ops_secrets(groupe, args)
+            if avec_secrets
+            else contextlib.nullcontext(ops_settings.SecretsFournis())
+        )
+        with secrets as fournis:
             if fournis.abandon:
                 return
             commande = commande + fournis.argv
@@ -1174,6 +1190,18 @@ class OpsMenuMixin:
                 " put back."
             ),
             avec_secrets=self._ops_prechauffe(args),
+        )
+
+    def _ops_check_activity(self):
+        """L'activité de la base lue une fois (`--check-activity`) : ce
+        qu'une mise à jour ou une relance attend avant d'arrêter Odoo. Ne
+        lit aucun secret ; sans sudo d'abord, sudo proposé quand le compte
+        courant ne peut pas lire la base au nom de l'unité (code 2). Un
+        site occupé rend 3 : l'outil l'a déjà dit."""
+        self._ops_lire(
+            "update_module",
+            ["--check-activity"] + self._ops_base("update_module"),
+            avec_secrets=False,
         )
 
     # -- Sauvegardes -----------------------------------------------------
