@@ -56,6 +56,11 @@ courriels en échec, la santé de l'instance locale, le préchauffage et la
 validation d'odoo.conf, qui n'écrivent rien dans l'instance, se lancent
 directement, sans confirmation ni sudo ; quand le compte courant ne peut
 pas lire ce qu'il faut (code 2), la même commande sous sudo est proposée.
+Le préchargement des dossiers statiques et la réduction de l'addons_path
+(`odoo_conf_check.py --preload`, `--trim`) écrivent odoo.conf : la
+simulation, reprise sous sudo sur accord quand le compte courant ne lit
+pas le fichier ou la base, puis l'exécution réelle sous sudo sans
+`--yes` — l'outil copie le fichier et redemande au terminal.
 Le préchauffage d'une URL publique ne lit rien sur ce poste : sudo n'y est
 jamais proposé. Une adresse de connexion (`--connect-to`) se tape pour la
 santé et le préchauffage d'une URL ; celle du profil est proposée.
@@ -450,6 +455,20 @@ class OpsMenuMixin:
                     " address, workers behind it"
                 )
             },
+            {
+                "prompt_description": t(
+                    "Preload the static folders - adds"
+                    " erplibre_preload_statics to server_wide_modules;"
+                    " simulate, confirm, then write with sudo"
+                )
+            },
+            {
+                "prompt_description": t(
+                    "Trim addons_path - removes the directories without any"
+                    " installed module; simulate, confirm, then write with"
+                    " sudo"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -467,6 +486,10 @@ class OpsMenuMixin:
                 self._ops_odoo_conf_check()
             elif status == "5":
                 self._ops_warmup_url()
+            elif status == "6":
+                self._ops_odoo_conf_preload()
+            elif status == "7":
+                self._ops_odoo_conf_trim()
             else:
                 print(t("Command not found !"))
 
@@ -1579,6 +1602,62 @@ class OpsMenuMixin:
                 return
             args = ["--file", chemin]
         self._ops_lire("odoo_conf", args)
+
+    def _ops_odoo_conf_preload(self):
+        """`odoo_conf_check.py --preload` sur le fichier de l'instance."""
+        self._ops_odoo_conf_ecrire(
+            "--preload",
+            t(
+                "Write erplibre_preload_statics into server_wide_modules of"
+                " odoo.conf with sudo? The tool copies the file to .bak and"
+                " asks again on the terminal; restart the service afterwards."
+            ),
+        )
+
+    def _ops_odoo_conf_trim(self):
+        """`odoo_conf_check.py --trim` sur le fichier de l'instance."""
+        self._ops_odoo_conf_ecrire(
+            "--trim",
+            t(
+                "Remove these directories from addons_path of odoo.conf with"
+                " sudo? The tool copies the file to .bak and asks again on"
+                " the terminal; restart the service afterwards."
+            ),
+        )
+
+    def _ops_odoo_conf_ecrire(self, option, question):
+        """Écrire odoo.conf par `option` (`--preload`, `--trim`) : la
+        simulation (`--dry-run`) sous le compte courant ; quand il ne lit
+        pas le fichier ou la base (code 2), la même simulation sous sudo,
+        sur accord. Un refus d'écrire que sudo ne change pas (code 3 :
+        version d'Odoo, ligne de commande de l'unité, addons_path) arrête
+        là, sans proposer sudo. Puis, après accord, l'exécution réelle sous
+        sudo SANS `--yes`, avec `--profile-sha256` quand un profil est lu :
+        l'outil relit tout, liste les changements et demande au terminal
+        avant de copier puis d'écrire le fichier."""
+        commande = self._ops_commande("odoo_conf", [option])
+        empreinte = _empreinte(commande)
+        self._ops_afficher_profil("odoo_conf")
+        code = self._ops_simuler(commande)
+        if code == 2:
+            print(
+                f"  ✗ {t('Not readable by this account; with sudo:')}"
+                f" sudo {joindre(commande + ['--dry-run'])}"
+            )
+            if not click.confirm(t("Run it with sudo?")):
+                return
+            code = self._ops_au_terminal(["sudo"] + commande + ["--dry-run"])
+        if code != 0:
+            print(f"  ✗ {t('The simulation refused: nothing was done.')}")
+            return
+        if not click.confirm(self._ops_question("odoo_conf", question, [])):
+            return
+        reelle = ["sudo"] + commande
+        if empreinte:
+            reelle += ["--profile-sha256", empreinte]
+        code = self._ops_au_terminal(reelle)
+        if code not in (0, None):
+            print(f"  ✗ {t('The command ended with code')} {code}")
 
     # -- Audit de performance --------------------------------------------
 

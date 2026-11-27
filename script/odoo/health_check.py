@@ -68,6 +68,20 @@ Chacune rend OK, ATTN, FAIL ou SKIP, avec un conseil d'une ligne :
    `mail.session.batch.size` ; SKIP quand la base est inconnue ou que
    PostgreSQL ne se lit pas (ni root, ni le compte, ni `sudo -n`). Aucune
    adresse n'est affichée.
+12. `addons_path` (local, quand l'instance en déclare un, par
+   `--addons-path` de l'unité ou par la configuration) : chaque dossier
+   jugé contre les modules dont Odoo charge le code dans les bases de
+   l'instance (sa base, sinon — `dbfilter` posé, ou aucune base seule —
+   chaque base d'Odoo du serveur), lus en lecture seule comme
+   `mail_session_limit` — ATTN quand des dossiers ne portent aucun module
+   installé, ni `base`, ni `web`, ni module server-wide : Odoo lit leurs
+   manifestes au démarrage et, en 16+, dans chaque worker au premier
+   fichier statique. ATTN aussi pour un module installé qu'aucun dossier
+   ne porte ; SKIP quand une base ne se lit pas. Le conseil nomme
+   `odoo_conf_check.py --trim` et, sans le module server-wide
+   `erplibre_preload_statics`, `--preload`, ou l'ExecStart de l'unité
+   quand elle passe `--addons-path` ou `--load` ; `data` porte
+   l'analyse.
 
 La version d'Odoo vient de /web/webclient/version_info (JSON-RPC sans
 authentification) ; inconnue, les vérifications qui en dépendent sondent.
@@ -75,7 +89,7 @@ authentification) ; inconnue, les vérifications qui en dépendent sondent.
 Ce que la sonde ne fait pas
 ---------------------------
 Lecture seule : des GET, un POST JSON-RPC sans identifiant pour la
-version, et en local une requête psql en lecture seule (`PGOPTIONS`). Aucun cookie gardé ni envoyé, aucun en-tête Authorization ; les
+version, et en local des requêtes psql en lecture seule (`PGOPTIONS`). Aucun cookie gardé ni envoyé, aucun en-tête Authorization ; les
 variables de proxy de l'environnement sont ignorées ; les corps sont lus
 jusqu'à 1 Mio. Chaque requête, connexion TLS et recherche DNS a son délai
 (`--timeout`). Aucun service web tiers n'est contacté, rien n'est écrit.
@@ -130,9 +144,11 @@ sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "
 
 from script.database import odoo_backup  # noqa: E402
 from script.lib_ops import (  # noqa: E402
+    addons_path,
     connect_to,
     odoo_conf,
     odoo_instance,
+    postgres,
     profil,
     report,
     service,
@@ -1198,6 +1214,248 @@ def verifier_limite_session(cible, systeme, jours):
     return classer_limite_session(echecs, donnees.get("batch_size"), jours)
 
 
+# --- addons_path ---------------------------------------------------------
+
+# Les bases d'un serveur PostgreSQL qui ne sont jamais celles d'Odoo.
+BASES_SYSTEME = ("postgres", "template0", "template1")
+
+
+def lire_installes(plan, config, systeme):
+    """(modules installés, bases lues, raison) de l'instance, en lecture
+    seule sous le compte de l'unité (`mail_retry.preparer_lecture`) : la
+    base de l'instance (`-d`, `db_name`) quand elle est seule et qu'aucun
+    `dbfilter` n'est posé, sinon chaque base du serveur hors
+    BASES_SYSTEME, une base sans `ir_module_module` étant sautée (elle
+    n'est pas d'Odoo). Un `dbfilter` fait servir à Odoo toute base qui lui
+    répond, quel que soit `db_name`. Un module compte comme installé dès
+    qu'Odoo en charge le code (`postgres.REQUETE_MODULES_CHARGES`) : à
+    mettre à jour, à désinstaller ou à installer aussi.
+
+    Les modules sont None, et `raison` un (modèle, valeurs), dès qu'une
+    base de l'instance ne se lit pas : une liste partielle ferait juger
+    inutile le dossier d'un module installé."""
+    lecture = mail_retry.preparer_lecture(plan, config, systeme)
+    if lecture.mot_de_passe_sudo:
+        return (
+            None,
+            [],
+            (
+                N_(
+                    "the configuration has a database password, which sudo"
+                    " cannot pass without showing it: run as root or as"
+                    " {user}"
+                ),
+                {"user": plan.utilisateur},
+            ),
+        )
+    if not lecture.interrogeable:
+        return (
+            None,
+            [],
+            (
+                N_("reading the database requires sudo or the account {user}"),
+                {"user": plan.utilisateur},
+            ),
+        )
+    base, _origine = odoo_instance.trouver_base(None, plan.execstart, config)
+    filtre = odoo_instance.valeur_argv(plan.execstart, (), ("--db-filter",))
+    if filtre is None:
+        filtre = (config or {}).get("dbfilter")
+    filtre = str(filtre or "").strip().lower() not in odoo_instance.VIDES
+    if filtre or (base and "," in base):
+        base = None
+    try:
+        if base:
+            bases, connue = [base], True
+        else:
+            bases = sorted(
+                nom
+                for nom in odoo_backup.lister_bases(lecture, systeme)
+                if nom not in BASES_SYSTEME
+            )
+            connue = False
+    except odoo_backup.ErreurPg as err:
+        return None, [], (N_("PostgreSQL answered {error}"), {"error": err})
+    installes, lues = set(), []
+    for nom in bases:
+        if not postgres.nom_valide(nom):
+            continue
+        try:
+            faits = odoo_backup.interroger(
+                lecture, systeme, nom, postgres.REQUETE_MODULES_CHARGES
+            )
+        except odoo_backup.ErreurPg as err:
+            if not connue and "ir_module_module" in str(err):
+                continue
+            return (
+                None,
+                [],
+                (
+                    N_("{database}: PostgreSQL answered {error}"),
+                    {"database": nom, "error": err},
+                ),
+            )
+        installes.update(faits.get("modules") or [])
+        lues.append(nom)
+    if not lues:
+        return None, [], (N_("no Odoo database on the server"), {})
+    return installes, lues, None
+
+
+class ResultatRaison(Resultat):
+    """Un Resultat dont la valeur `reason` est un (modèle, valeurs) rendu
+    dans la langue du message par `message(t)`, en anglais dans
+    `json()`."""
+
+    def __init__(self, ident, statut, modele, valeurs, raison):
+        super().__init__(ident, statut, modele, valeurs)
+        self.raison = raison
+
+    def _former(self, modele, t):
+        gabarit, valeurs = self.raison
+        texte = t(gabarit) if t else gabarit
+        self.valeurs["reason"] = texte.format(**valeurs)
+        return super()._former(modele, t)
+
+
+def classer_addons_path(
+    analyse,
+    bases,
+    version=None,
+    origine_dossiers="config",
+    origine_sw="config",
+):
+    """Le verdict `addons_path` d'une `addons_path.Analyse` : ATTN quand
+    des dossiers ne portent aucun module installé — Odoo lit pourtant
+    chacun de leurs manifestes à son démarrage et, en 16+, dans chaque
+    worker au premier fichier statique ; ATTN aussi pour un module installé
+    qu'aucun dossier ne porte ; OK sinon. Le conseil nomme `--trim` et,
+    dès Odoo 16 sans le module de préchargement, `--preload`. `data` porte
+    l'analyse et les bases lues.
+
+    `origine_dossiers` et `origine_sw` sont celles de
+    `addons_path.addons_path_effectif` et `addons_path.server_wide` :
+    "argv" quand l'unité passe `--addons-path` ou `--load`, qui
+    l'emportent sur le fichier et que `--trim` et `--preload` refusent ;
+    le conseil vise alors l'ExecStart de l'unité."""
+    donnees = analyse.json()
+    donnees["databases"] = list(bases)
+    precharger = (
+        not analyse.prechargement_actif
+        and (version is None or version >= addons_path.VERSION_PRECHARGEMENT)
+        and analyse.dossier_prechargement is not None
+    )
+    load_de_l_unite = precharger and origine_sw == "argv"
+    precharger = precharger and not load_de_l_unite
+    if analyse.manquants:
+        return Resultat(
+            "addons_path",
+            ATTN,
+            N_(
+                "{count} installed module(s) found in no addons_path directory: {names}"
+            ),
+            {
+                "count": len(analyse.manquants),
+                "names": ", ".join(analyse.manquants[:10]),
+            },
+            N_(
+                "Add their directories to addons_path, or uninstall them;"
+                " nothing is trimmed meanwhile."
+            ),
+            donnees,
+        )
+    if analyse.inutiles:
+        conseil = N_(
+            "Remove them from addons_path: script/odoo/odoo_conf_check.py"
+            " --trim (copy .bak first, asks before writing)."
+        )
+        if precharger:
+            conseil = N_(
+                "Remove them from addons_path: script/odoo/odoo_conf_check.py"
+                " --trim; list the static folders once at start:"
+                " --preload (copy .bak first, asks before writing)."
+            )
+        if origine_dossiers == "argv":
+            conseil = N_(
+                "Remove them from the --addons-path of the unit's ExecStart,"
+                " which wins over the configuration file that"
+                " odoo_conf_check.py --trim edits."
+            )
+        return Resultat(
+            "addons_path",
+            ATTN,
+            N_(
+                "{count} of {paths} addons_path directories ({modules}"
+                " modules) hold no installed module: Odoo reads their"
+                " manifests at start, and in each worker for its static"
+                " files."
+            ),
+            {
+                "count": len(analyse.inutiles),
+                "paths": len(analyse.dossiers),
+                "modules": analyse.modules_inutiles,
+            },
+            conseil,
+            donnees,
+        )
+    modele = N_(
+        "Each of the {paths} addons_path directories holds an installed module."
+    )
+    if analyse.prechargement_actif:
+        modele = N_(
+            "Each of the {paths} addons_path directories holds an installed"
+            " module; static folders listed once at start (server-wide"
+            " {module})."
+        )
+    return Resultat(
+        "addons_path",
+        OK,
+        modele,
+        {"paths": len(analyse.dossiers), "module": addons_path.PRECHARGEMENT},
+        (
+            N_(
+                "List the static folders once at start:"
+                " script/odoo/odoo_conf_check.py --preload"
+            )
+            if precharger
+            else N_(
+                "List the static folders once at start: add {module} to the"
+                " --load of the unit's ExecStart."
+            )
+            if load_de_l_unite
+            else ""
+        ),
+        donnees,
+    )
+
+
+def verifier_addons_path(cible, systeme):
+    """`addons_path` d'une cible locale, ou None quand l'instance n'en
+    déclare aucun (ni `--addons-path`, ni la configuration) : rien à
+    juger. SKIP quand les modules installés ne se lisent pas. Rien n'est
+    écrit : `odoo_conf_check.py --trim` et `--preload` écrivent."""
+    plan, config = cible.plan, cible.config
+    valeur, origine_dossiers = addons_path.addons_path_effectif(plan.execstart, config)
+    if not addons_path.liste(valeur):
+        return None
+    installes, bases, raison = lire_installes(plan, config, systeme)
+    modules_sw, origine_sw = addons_path.server_wide(plan.execstart, config)
+    analyse = addons_path.analyser(valeur, plan.wd, installes, modules_sw)
+    if installes is None:
+        return ResultatRaison(
+            "addons_path",
+            SKIP,
+            N_(
+                "addons_path: {paths} directories, {modules} modules;"
+                " installed modules not read: {reason}."
+            ),
+            {"paths": len(analyse.dossiers), "modules": analyse.modules},
+            raison,
+        )
+    version = getattr(cible, "version_conf", None) or cible.version
+    return classer_addons_path(analyse, bases, version, origine_dossiers, origine_sw)
+
+
 # --- Bus, robots.txt ---------------------------------------------------------
 
 
@@ -1981,6 +2239,11 @@ def executer(args, systeme, flux):
             limite = verifier_limite_session(cible, systeme, args.mail_days)
             limite.cible = cible.url
             resultats.append(limite)
+        if getattr(cible, "plan", None) is not None:
+            dossiers = verifier_addons_path(cible, systeme)
+            if dossiers is not None:
+                dossiers.cible = cible.url
+                resultats.append(dossiers)
         sections.append(resultats)
     courriel = []
     if args.mail_domain:

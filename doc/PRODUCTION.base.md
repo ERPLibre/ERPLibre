@@ -937,6 +937,33 @@ error, 1 Odoo would refuse the file, 2 could not check. `health_check.py
 --local` reports the same as `odoo_conf`, and it is in `make todo`: `TODO ›
 Execute › Production › Health and warm-up › Validate odoo.conf`.
 
+**Static folders and addons_path.** From Odoo 16, each worker reads the
+manifest of every module of every `addons_path` directory the first time
+it serves a static file, in the order of ten seconds with a full ERPLibre
+`addons_path`, paid by a visitor or by the first PDF report of the worker.
+The server-wide module `erplibre_preload_statics` (in
+`ERPLibre_erplibre_addons`) builds that list once in the main Odoo
+process, before the workers start; every worker, recycled ones included,
+inherits it. It is never installed in a database: it goes in
+`server_wide_modules`, `base,web` kept. It does nothing before Odoo 16
+nor in the gevent process, and a failure is only logged.
+`health_check.py --local` reports `addons_path`: the directories that hold
+no installed module (read-only, in the databases of the instance), never
+the ones of `base`, `web` or a server-wide module. `odoo_conf_check.py
+--preload` adds the module to `server_wide_modules`, `--trim` removes
+those directories from `addons_path`; both write `odoo.conf` only after a
+copy `odoo.conf.bak-YYYYMMDD-HHMMSS`, list the changes first and ask on
+the terminal (`--yes` skips the question, `--dry-run` writes nothing,
+without a terminal nothing is written). `--trim` refuses when the
+installed modules cannot be read or one of them is in no directory; both
+refuse when the unit passes `--load` or `--addons-path`, which win over
+the file. Odoo reads the change at its next start (`update_module.py
+--restart-only`). `warmup_http.py` detects the module and then asks a
+single static file, as a control. `update_module.py` refuses (code 2,
+nothing stopped) a server-wide module given to `-m` that the database has
+not installed: `-u` does nothing for it. Both writes are in `TODO ›
+Execute › Production › Health and warm-up`.
+
 <!-- [fr] -->
 Un déploiement par défaut expose le gestionnaire de bases : Odoo garde
 `list_db = True` quand la configuration ne le pose pas, et les gabarits
@@ -997,6 +1024,35 @@ poste. Codes de sortie : 0 aucune erreur, 1 Odoo refuserait le fichier, 2
 vérification impossible. `health_check.py --local` rend le même constat
 sous `odoo_conf`, et l'outil est dans `make todo` : `TODO › Exécuter ›
 Production › Santé et préchauffage › Valider odoo.conf`.
+
+**Dossiers statiques et addons_path.** Dès Odoo 16, chaque worker lit le
+manifeste de chaque module de chaque dossier de l'`addons_path` au premier
+fichier statique qu'il sert, de l'ordre de dix secondes avec un
+`addons_path` ERPLibre complet, payées par un visiteur ou par le premier
+rapport PDF du worker. Le module server-wide `erplibre_preload_statics`
+(dans `ERPLibre_erplibre_addons`) bâtit cette liste une seule fois dans le
+processus maître d'Odoo, avant le démarrage des workers ; chaque worker,
+y compris ceux qui sont recyclés, en hérite. Il ne s'installe jamais dans
+une base : il va dans `server_wide_modules`, `base,web` gardés. Il ne fait
+rien avant Odoo 16 ni dans le processus gevent, et un échec est seulement
+journalisé. `health_check.py --local` rend `addons_path` : les dossiers
+qui ne portent aucun module installé (lus en lecture seule dans les bases
+de l'instance), jamais ceux de `base`, de `web` ou d'un module
+server-wide. `odoo_conf_check.py --preload` ajoute le module à
+`server_wide_modules`, `--trim` retire ces dossiers de l'`addons_path` ;
+les deux n'écrivent `odoo.conf` qu'après une copie
+`odoo.conf.bak-AAAAMMJJ-HHMMSS`, listent d'abord les changements et
+demandent au terminal (`--yes` saute la question, `--dry-run` n'écrit
+rien, sans terminal rien n'est écrit). `--trim` refuse quand les modules
+installés ne se lisent pas ou que l'un d'eux n'est dans aucun dossier ;
+les deux refusent quand l'unité passe `--load` ou `--addons-path`, qui
+l'emportent sur le fichier. Odoo lit le changement à son prochain
+démarrage (`update_module.py --restart-only`). `warmup_http.py` détecte le
+module et ne demande alors qu'un seul fichier statique, comme contrôle.
+`update_module.py` refuse (code 2, rien d'arrêté) un module server-wide
+passé à `-m` que la base n'a pas installé : `-u` n'en fait rien. Les deux
+écritures sont dans `TODO › Exécuter › Production › Santé et
+préchauffage`.
 
 <!-- [en] -->
 ### Host performance audit

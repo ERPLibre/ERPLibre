@@ -21,6 +21,7 @@ import optparse
 import os
 import sys
 import tempfile
+import types
 import unittest
 
 sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
@@ -684,6 +685,443 @@ class TestOutil(unittest.TestCase):
             (avant.st_mtime_ns, avant.st_size),
         )
         self.assertEqual(sorted(os.listdir(self.wd)), listing)
+
+
+class SystemeEcriture(FauxSysteme):
+    """L'unité de `FauxSysteme` (ExecStart remplaçable), lue sous root ;
+    psql de théâtre (`installes` : {base: noms}, None pour une base qui ne
+    se lit pas) ; terminal et réponses fixés ; horodatage figé."""
+
+    def __init__(self, wd, installes=None, interactif=False, reponses=()):
+        super().__init__(wd)
+        self.installes = installes or {}
+        self.interactif = interactif
+        self.reponses = list(reponses)
+        self.questions = []
+        self.requetes = []
+        self.execstart = f"/bin/bash {wd}/run.sh"
+
+    def lanceur(self, argv, timeout=60):
+        self.appels.append(list(argv))
+        if argv[:2] == ["systemctl", "show"]:
+            return 0, (
+                "LoadState=loaded\nActiveState=active\nUser=exemple\n"
+                f"WorkingDirectory={self.wd}\n"
+                f"ExecStart={{ path=/bin/bash ; argv[]={self.execstart} ;"
+                " ignore_errors=no }\nEnvironment=\n"
+            )
+        return 1, "commande inattendue"
+
+    def euid(self):
+        return 0
+
+    def requete(self, argv, env, delai=0):
+        self.requetes.append(list(argv))
+        base = argv[argv.index("-d") + 1]
+        if argv[-1] == odoo_conf_check_postgres().REQUETE_BASES:
+            return 0, "".join(f"{nom}\n" for nom in self.installes), ""
+        noms = self.installes.get(base)
+        if noms is None:
+            return 2, "", "connexion refusée"
+        modules = {nom: "18.0.1.0" for nom in noms}
+        return 0, json.dumps({"modules": modules}) + "\n", ""
+
+    def confirmer(self, question):
+        self.questions.append(question)
+        return self.reponses.pop(0) if self.reponses else False
+
+    def horodatage(self):
+        return "20990101-000000"
+
+
+def odoo_conf_check_postgres():
+    from script.lib_ops import postgres
+
+    return postgres
+
+
+class TestEcriture(unittest.TestCase):
+    """`--preload` et `--trim` : simulation par défaut, question au
+    terminal, `--yes`, copie `.bak` d'abord, refus sans rien écrire.
+    Arbre d'addons, bases et noms de modules inventés."""
+
+    PRECHARGEMENT = occ.addons_path.PRECHARGEMENT
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.wd = d.name
+        with open(os.path.join(self.wd, "run.sh"), "w") as f:
+            f.write("#!/bin/bash\n")
+        with open(os.path.join(self.wd, ".odoo-version"), "w") as f:
+            f.write("18.0\n")
+        self.chemins = {}
+        for dossier, modules in (
+            ("noyau", ("web",)),
+            ("depot_a", ("module_a1",)),
+            ("depot_b", ("module_b1",)),
+            ("erplibre_addons", (self.PRECHARGEMENT,)),
+        ):
+            chemin = os.path.join(self.wd, dossier)
+            for module in modules:
+                os.makedirs(os.path.join(chemin, module))
+                with open(os.path.join(chemin, module, "__manifest__.py"), "w") as f:
+                    f.write("{}")
+            self.chemins[dossier] = chemin
+        valeur = ",".join(
+            self.chemins[n] for n in ("noyau", "depot_a", "depot_b", "erplibre_addons")
+        )
+        self.texte = (
+            "[options]\n; commentaire gardé\nhttp_port = 8069\n"
+            f"addons_path = {valeur}\ndb_name = exemple_db\n"
+        )
+        self.conf = os.path.join(self.wd, "config.conf")
+        with open(self.conf, "w") as f:
+            f.write(self.texte)
+        os.chmod(self.conf, 0o640)
+        self.installes = {"exemple_db": ["base", "web", "module_a1"]}
+
+    def lancer(self, *argv, systeme=None):
+        self.systeme = systeme or SystemeEcriture(self.wd, self.installes)
+        if "--file" not in argv:
+            argv += ("--service", "erplibre_exemple")
+        sortie, erreurs = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stderr(erreurs):
+            code = occ.main(list(argv), self.systeme, sortie)
+        return code, sortie.getvalue(), erreurs.getvalue()
+
+    def lu(self):
+        with open(self.conf) as f:
+            return f.read()
+
+    def copies(self):
+        return sorted(n for n in os.listdir(self.wd) if ".bak-" in n)
+
+    def test_sans_terminal_rien_n_est_ecrit(self):
+        code, sortie, _ = self.lancer("--preload", "--trim")
+        self.assertEqual(code, occ.CODE_OK, sortie)
+        self.assertEqual(self.lu(), self.texte)
+        self.assertEqual(self.copies(), [])
+        self.assertIn(self.chemins["depot_b"], sortie)
+        self.assertIn(
+            occ.t("Not written: confirm on a terminal, or give --yes."),
+            sortie,
+        )
+
+    def test_simulation_au_terminal_sans_question(self):
+        systeme = SystemeEcriture(self.wd, self.installes, interactif=True)
+        code, sortie, _ = self.lancer("--trim", "--dry-run", systeme=systeme)
+        self.assertEqual(code, occ.CODE_OK)
+        self.assertEqual(systeme.questions, [])
+        self.assertEqual(self.lu(), self.texte)
+        self.assertIn(occ.t("Simulation: nothing was written."), sortie)
+
+    def test_yes_ecrit_apres_une_copie(self):
+        code, sortie, _ = self.lancer("--preload", "--trim", "--yes")
+        self.assertEqual(code, occ.CODE_OK, sortie)
+        (copie,) = self.copies()
+        self.assertEqual(copie, "config.conf.bak-20990101-000000")
+        with open(os.path.join(self.wd, copie)) as f:
+            self.assertEqual(f.read(), self.texte)
+        valeurs = options_strictes(self.lu())
+        self.assertEqual(
+            valeurs["addons_path"].split(","),
+            [self.chemins[n] for n in ("noyau", "depot_a", "erplibre_addons")],
+        )
+        self.assertEqual(
+            valeurs["server_wide_modules"], f"base,web,{self.PRECHARGEMENT}"
+        )
+        self.assertIn("; commentaire gardé\n", self.lu())
+        self.assertEqual(os.stat(self.conf).st_mode & 0o777, 0o640)
+        self.assertEqual(os.stat(os.path.join(self.wd, copie)).st_mode & 0o777, 0o640)
+        self.assertNotIn(".odoo_conf_check-", " ".join(os.listdir(self.wd)))
+        # Déjà à jour : rien de plus, aucune nouvelle copie.
+        code, sortie, _ = self.lancer("--preload", "--trim", "--yes")
+        self.assertEqual(code, occ.CODE_OK)
+        self.assertEqual(len(self.copies()), 1)
+        self.assertIn(
+            occ.t("{path} is already up to date: nothing to write.").format(
+                path=self.conf
+            ),
+            sortie,
+        )
+
+    def test_question_au_terminal(self):
+        for reponse, ecrit in ((False, False), (True, True)):
+            with self.subTest(reponse=reponse):
+                systeme = SystemeEcriture(self.wd, self.installes, True, [reponse])
+                code, _sortie, _ = self.lancer("--preload", systeme=systeme)
+                self.assertEqual(code, occ.CODE_OK)
+                self.assertEqual(len(systeme.questions), 1)
+                self.assertEqual(self.lu() != self.texte, ecrit)
+                self.assertEqual(bool(self.copies()), ecrit)
+                # --preload seul ne lit aucune base.
+                self.assertEqual(systeme.requetes, [])
+
+    def test_trim_ne_touche_ni_noyau_ni_server_wide_ni_absent(self):
+        absent = os.path.join(self.wd, "absent")
+        texte = self.texte.replace(
+            "addons_path = ",
+            f"server_wide_modules = base,web,module_b1\naddons_path = {absent},",
+        )
+        with open(self.conf, "w") as f:
+            f.write(texte)
+        self.installes = {"exemple_db": ["base"]}
+        code, sortie, _ = self.lancer("--trim", "--yes")
+        self.assertEqual(code, occ.CODE_OK, sortie)
+        self.assertEqual(
+            options_strictes(self.lu())["addons_path"].split(","),
+            [
+                absent,
+                self.chemins["noyau"],
+                self.chemins["depot_b"],
+                self.chemins["erplibre_addons"],
+            ],
+        )
+
+    def test_trim_refuse_a_l_aveugle(self):
+        # Une base illisible peut se lire sous sudo (code 2) ; un module
+        # installé hors de tout dossier, aucun compte n'y change rien.
+        for installes, attendu in (
+            ({"exemple_db": None}, occ.CODE_REFUS),
+            (
+                {"exemple_db": ["base", "web", "module_disparu"]},
+                occ.CODE_REFUS_ECRITURE,
+            ),
+        ):
+            with self.subTest(installes=installes):
+                self.installes = installes
+                code, _sortie, erreurs = self.lancer("--trim", "--yes")
+                self.assertEqual(code, attendu)
+                self.assertEqual(self.lu(), self.texte)
+                self.assertEqual(self.copies(), [])
+                self.assertIn(occ.t("Nothing was written.").rstrip("."), erreurs)
+
+    def test_refus_de_la_ligne_de_commande_de_l_unite(self):
+        for option, argv in (
+            ("--preload", "--load=base,web"),
+            ("--trim", f"--addons-path={self.chemins['noyau']}"),
+        ):
+            with self.subTest(option=option):
+                systeme = SystemeEcriture(self.wd, self.installes)
+                systeme.execstart += " " + argv
+                code, _sortie, erreurs = self.lancer(option, "--yes", systeme=systeme)
+                self.assertEqual(code, occ.CODE_REFUS_ECRITURE)
+                self.assertIn(argv.split("=")[0], erreurs)
+                self.assertEqual(self.lu(), self.texte)
+
+    def test_preload_refuse_avant_odoo_16_ou_sans_le_module(self):
+        code, _sortie, erreurs = self.lancer(
+            "--preload", "--yes", "--odoo-version", "15"
+        )
+        self.assertEqual(code, occ.CODE_REFUS_ECRITURE)
+        self.assertIn("15", erreurs)
+        texte = self.texte.replace("," + self.chemins["erplibre_addons"], "")
+        with open(self.conf, "w") as f:
+            f.write(texte)
+        code, _sortie, erreurs = self.lancer("--preload", "--yes")
+        self.assertEqual(code, occ.CODE_REFUS_ECRITURE)
+        self.assertIn(self.PRECHARGEMENT, erreurs)
+        self.assertEqual(self.lu(), texte)
+
+    def test_fichier_en_erreur_jamais_ecrit(self):
+        texte = self.texte + "workers = 2\nworkers = 3\n"
+        with open(self.conf, "w") as f:
+            f.write(texte)
+        code, sortie, _ = self.lancer("--preload", "--yes")
+        self.assertEqual(code, occ.CODE_ERREUR)
+        self.assertEqual(self.lu(), texte)
+        self.assertEqual(self.copies(), [])
+        self.assertIn(
+            occ.t(
+                "--preload and --trim write a file without error only: fix"
+                " it first. Nothing was written."
+            ),
+            sortie,
+        )
+
+    def test_fichier_modifie_depuis_la_lecture(self):
+        modification = occ.preparer_modification(
+            types.SimpleNamespace(preload=True, trim=False),
+            self.conf,
+            18,
+            None,
+            None,
+        )
+        with open(self.conf, "a") as f:
+            f.write("workers = 2\n")
+        with self.assertRaises(occ.Refus):
+            occ.ecrire(modification, 18, SystemeEcriture(self.wd))
+        self.assertEqual(self.copies(), [])
+        self.assertIn("workers = 2", self.lu())
+
+    def test_cles_indentees_gardees(self):
+        """Des clés indentées, que configparser lit comme des clés : la
+        clé ajoutée prend leur retrait, et chaque autre clé garde sa
+        valeur."""
+        texte = "".join(
+            "  " + ligne if ligne and not ligne.startswith(("[", ";")) else ligne
+            for ligne in self.texte.splitlines(True)
+        )
+        with open(self.conf, "w") as f:
+            f.write(texte)
+        code, sortie, _ = self.lancer("--preload", "--trim", "--yes")
+        self.assertEqual(code, occ.CODE_OK, sortie)
+        avant, apres = options_strictes(texte), options_strictes(self.lu())
+        self.assertEqual(
+            apres.pop("server_wide_modules"), f"base,web,{self.PRECHARGEMENT}"
+        )
+        self.assertEqual(
+            apres.pop("addons_path").split(","),
+            [self.chemins[n] for n in ("noyau", "depot_a", "erplibre_addons")],
+        )
+        avant.pop("addons_path")
+        self.assertEqual(apres, avant)
+
+    def test_texte_qui_changerait_une_autre_cle_refuse(self):
+        modification = occ.preparer_modification(
+            types.SimpleNamespace(preload=True, trim=False),
+            self.conf,
+            18,
+            None,
+            None,
+        )
+        for nouveau in (
+            modification.nouveau.replace("exemple_db", "autre_db"),
+            modification.nouveau + "workers = deux\n",
+        ):
+            with self.subTest(nouveau=nouveau):
+                modification.nouveau = nouveau
+                with self.assertRaises(occ.RefusEcriture):
+                    occ.ecrire(modification, 18, SystemeEcriture(self.wd))
+                self.assertEqual(self.lu(), self.texte)
+                self.assertEqual(self.copies(), [])
+
+    def test_fichier_hors_utf8_jamais_reecrit(self):
+        brut = self.texte.replace("commentaire gardé", "mot de passe é")
+        brut = brut.encode("latin-1")
+        with open(self.conf, "wb") as f:
+            f.write(brut)
+        code, _sortie, erreurs = self.lancer("--preload", "--yes")
+        self.assertEqual(code, occ.CODE_REFUS_ECRITURE)
+        with open(self.conf, "rb") as f:
+            self.assertEqual(f.read(), brut)
+        self.assertEqual(self.copies(), [])
+        self.assertIn(
+            occ.t(
+                "{path} is not valid UTF-8: rewriting it would change the"
+                " bytes that do not decode. Nothing was written."
+            ).format(path=self.conf),
+            erreurs,
+        )
+
+    def test_lien_au_nom_de_la_copie_jamais_suivi(self):
+        """Un lien posé d'avance au nom prévisible de la copie : refus,
+        la cible du lien et le fichier restent tels quels."""
+        cible = os.path.join(self.wd, "cible_exemple")
+        with open(cible, "w") as f:
+            f.write("intact\n")
+        os.chmod(cible, 0o600)
+        lien = self.conf + ".bak-20990101-000000"
+        os.symlink(cible, lien)
+        code, sortie, _ = self.lancer("--preload", "--yes")
+        self.assertEqual(code, occ.CODE_REFUS_ECRITURE)
+        with open(cible) as f:
+            self.assertEqual(f.read(), "intact\n")
+        self.assertEqual(os.stat(cible).st_mode & 0o777, 0o600)
+        self.assertTrue(os.path.islink(lien))
+        self.assertEqual(self.lu(), self.texte)
+        self.assertNotIn(".odoo_conf_check-", " ".join(os.listdir(self.wd)))
+        self.assertIn(
+            occ.t(
+                "{backup} already exists: the copy is never written over"
+                " an existing name. Nothing was written."
+            ).format(backup=lien),
+            sortie,
+        )
+
+    def test_fichier_en_lien_ecrit_a_sa_cible(self):
+        """Le fichier que lit l'unité est un lien : sa cible est écrite et
+        copiée à côté d'elle, le lien reste un lien."""
+        reel = os.path.join(self.wd, "reel")
+        os.makedirs(reel)
+        cible = os.path.join(reel, "config.conf")
+        os.replace(self.conf, cible)
+        os.symlink(cible, self.conf)
+        code, sortie, _ = self.lancer("--preload", "--yes")
+        self.assertEqual(code, occ.CODE_OK, sortie)
+        self.assertTrue(os.path.islink(self.conf))
+        self.assertEqual(
+            options_strictes(self.lu())["server_wide_modules"],
+            f"base,web,{self.PRECHARGEMENT}",
+        )
+        self.assertEqual(self.copies(), [])
+        self.assertEqual(
+            sorted(os.listdir(reel)),
+            ["config.conf", "config.conf.bak-20990101-000000"],
+        )
+        with open(cible + ".bak-20990101-000000") as f:
+            self.assertEqual(f.read(), self.texte)
+
+    def test_trim_qui_viderait_l_addons_path_refuse(self):
+        texte = self.texte.replace(
+            "addons_path = " + options_strictes(self.texte)["addons_path"],
+            "addons_path = " + self.chemins["depot_b"],
+        )
+        with open(self.conf, "w") as f:
+            f.write(texte)
+        self.installes = {"exemple_db": ["base"]}
+        code, _sortie, erreurs = self.lancer("--trim", "--yes")
+        self.assertEqual(code, occ.CODE_REFUS_ECRITURE)
+        self.assertEqual(self.lu(), texte)
+        self.assertEqual(self.copies(), [])
+        self.assertIn(
+            occ.t(
+                "--trim would leave addons_path empty in {path}. Nothing was written."
+            ).format(path=self.conf),
+            erreurs,
+        )
+
+    def test_file_avec_preload(self):
+        code, _sortie, _ = self.lancer("--file", self.conf, "--preload", "--yes")
+        self.assertEqual(code, occ.CODE_OK)
+        self.assertEqual(
+            options_strictes(self.lu())["server_wide_modules"],
+            f"base,web,{self.PRECHARGEMENT}",
+        )
+
+    def test_json_changes_en_anglais(self):
+        code, sortie, _ = self.lancer("--trim", "--json")
+        self.assertEqual(code, occ.CODE_OK)
+        changes = json.loads(sortie)["changes"]
+        self.assertEqual(changes["removed_paths"], [self.chemins["depot_b"]])
+        self.assertTrue(changes["changed"])
+        self.assertFalse(changes["written"])
+        self.assertEqual(changes["addons_path"]["databases"], ["exemple_db"])
+        self.assertEqual(self.lu(), self.texte)
+        code, sortie, _ = self.lancer("--trim", "--json", "--yes")
+        changes = json.loads(sortie)["changes"]
+        self.assertTrue(changes["written"])
+        self.assertTrue(changes["backup"].endswith(".bak-20990101-000000"))
+
+    def test_options_refusees_par_le_parseur(self):
+        for argv in (
+            ["--file", self.conf, "--trim"],
+            ["--yes"],
+        ):
+            with (
+                self.subTest(argv=argv),
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit) as fin,
+            ):
+                occ.analyser(argv)
+            self.assertEqual(fin.exception.code, 2)
+
+
+def options_strictes(texte):
+    parser = configparser.RawConfigParser()
+    parser.read_string(texte)
+    return dict(parser.items("options"))
 
 
 if __name__ == "__main__":

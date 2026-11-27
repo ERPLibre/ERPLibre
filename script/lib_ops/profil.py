@@ -336,6 +336,12 @@ EXCLUSIONS = {
         "service": "identite",
         "odoo_version": "identite",
         "json": "format",
+        # Écrivent odoo.conf : choisis à chaque lancement, jamais
+        # persistés.
+        "preload": "securite",
+        "trim": "securite",
+        "yes": "securite",
+        "dry_run": "mode",
     },
     GROUPE_HOTE: {"csv": "format", "json": "format", "root": "tests"},
 }

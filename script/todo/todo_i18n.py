@@ -35518,6 +35518,226 @@ TRANSLATIONS = {
         "fr": "{host} n'est pas une URL du profil (health_check.url) : lui envoyer le login, la clé d'API et la base de {service} ?",
         "en": "{host} is not a URL of the profile (health_check.url): send it the login, the API key and the database of {service}?",
     },
+    "Each of the {paths} addons_path directories holds an installed module.": {
+        "fr": "Chacun des {paths} dossiers de l'addons_path porte un module installé.",
+        "en": "Each of the {paths} addons_path directories holds an installed module.",
+    },
+    "Remove them from addons_path: script/odoo/odoo_conf_check.py --trim (copy .bak first, asks before writing).": {
+        "fr": "Les retirer de l'addons_path : script/odoo/odoo_conf_check.py --trim (copie .bak d'abord, demande avant d'écrire).",
+        "en": "Remove them from addons_path: script/odoo/odoo_conf_check.py --trim (copy .bak first, asks before writing).",
+    },
+    "Each of the {paths} addons_path directories holds an installed module; static folders listed once at start (server-wide {module}).": {
+        "fr": "Chacun des {paths} dossiers de l'addons_path porte un module installé ; dossiers statiques listés une fois au démarrage ({module} server-wide).",
+        "en": "Each of the {paths} addons_path directories holds an installed module; static folders listed once at start (server-wide {module}).",
+    },
+    "{count} installed module(s) found in no addons_path directory: {names}": {
+        "fr": "{count} module(s) installé(s) dans aucun dossier de l'addons_path : {names}",
+        "en": "{count} installed module(s) found in no addons_path directory: {names}",
+    },
+    "Add their directories to addons_path, or uninstall them; nothing is trimmed meanwhile.": {
+        "fr": "Ajouter leurs dossiers à l'addons_path, ou les désinstaller ; rien n'est retiré d'ici là.",
+        "en": "Add their directories to addons_path, or uninstall them; nothing is trimmed meanwhile.",
+    },
+    "Remove them from addons_path: script/odoo/odoo_conf_check.py --trim; list the static folders once at start: --preload (copy .bak first, asks before writing).": {
+        "fr": "Les retirer de l'addons_path : script/odoo/odoo_conf_check.py --trim ; lister les dossiers statiques une fois au démarrage : --preload (copie .bak d'abord, demande avant d'écrire).",
+        "en": "Remove them from addons_path: script/odoo/odoo_conf_check.py --trim; list the static folders once at start: --preload (copy .bak first, asks before writing).",
+    },
+    "{count} of {paths} addons_path directories ({modules} modules) hold no installed module: Odoo reads their manifests at start, and in each worker for its static files.": {
+        "fr": "{count} des {paths} dossiers de l'addons_path ({modules} modules) ne portent aucun module installé : Odoo lit leurs manifestes au démarrage, et dans chaque worker pour ses fichiers statiques.",
+        "en": "{count} of {paths} addons_path directories ({modules} modules) hold no installed module: Odoo reads their manifests at start, and in each worker for its static files.",
+    },
+    "List the static folders once at start: script/odoo/odoo_conf_check.py --preload": {
+        "fr": "Lister les dossiers statiques une fois au démarrage : script/odoo/odoo_conf_check.py --preload",
+        "en": "List the static folders once at start: script/odoo/odoo_conf_check.py --preload",
+    },
+    "addons_path: {paths} directories, {modules} modules; installed modules not read: {reason}.": {
+        "fr": "addons_path : {paths} dossiers, {modules} modules ; modules installés non lus : {reason}.",
+        "en": "addons_path: {paths} directories, {modules} modules; installed modules not read: {reason}.",
+    },
+    "the configuration has a database password, which sudo cannot pass without showing it: run as root or as {user}": {
+        "fr": "la configuration porte un mot de passe de base, que sudo ne peut passer sans le montrer : lancez en root ou sous {user}",
+        "en": "the configuration has a database password, which sudo cannot pass without showing it: run as root or as {user}",
+    },
+    "reading the database requires sudo or the account {user}": {
+        "fr": "lire la base exige sudo ou le compte {user}",
+        "en": "reading the database requires sudo or the account {user}",
+    },
+    "no Odoo database on the server": {
+        "fr": "aucune base d'Odoo sur le serveur",
+        "en": "no Odoo database on the server",
+    },
+    "PostgreSQL answered {error}": {
+        "fr": "PostgreSQL a répondu {error}",
+        "en": "PostgreSQL answered {error}",
+    },
+    "{database}: PostgreSQL answered {error}": {
+        "fr": "{database} : PostgreSQL a répondu {error}",
+        "en": "{database}: PostgreSQL answered {error}",
+    },
+    "addons_path": {
+        "fr": "addons_path",
+        "en": "addons_path",
+    },
+    "Installed module(s) found in no addons_path directory: {names}. addons_path is never trimmed blind. Nothing was written.": {
+        "fr": "Module(s) installé(s) dans aucun dossier de l'addons_path : {names}. L'addons_path n'est jamais réduit à l'aveugle. Rien n'a été écrit.",
+        "en": "Installed module(s) found in no addons_path directory: {names}. addons_path is never trimmed blind. Nothing was written.",
+    },
+    "{module} is in no addons_path directory of {path}: add the directory of ERPLibre_erplibre_addons first, or Odoo could not load it. Nothing was written.": {
+        "fr": "{module} n'est dans aucun dossier de l'addons_path de {path} : ajoutez d'abord le dossier d'ERPLibre_erplibre_addons, sans quoi Odoo ne pourrait pas le charger. Rien n'a été écrit.",
+        "en": "{module} is in no addons_path directory of {path}: add the directory of ERPLibre_erplibre_addons first, or Odoo could not load it. Nothing was written.",
+    },
+    "The new text of {path} would be refused by Odoo. Nothing was written.": {
+        "fr": "Le nouveau texte de {path} serait refusé par Odoo. Rien n'a été écrit.",
+        "en": "The new text of {path} would be refused by Odoo. Nothing was written.",
+    },
+    "Installed modules": {
+        "fr": "Modules installés",
+        "en": "Installed modules",
+    },
+    "Odoo reads it at its next start: script/odoo/update_module.py --restart-only": {
+        "fr": "Odoo le lit à son prochain démarrage : script/odoo/update_module.py --restart-only",
+        "en": "Odoo reads it at its next start: script/odoo/update_module.py --restart-only",
+    },
+    "Add erplibre_preload_statics to server_wide_modules: Odoo 16+ lists the static folders once, before its workers start. Writes the file (copy .bak first, asks on the terminal).": {
+        "fr": "Ajouter erplibre_preload_statics à server_wide_modules : Odoo 16+ liste les dossiers statiques une seule fois, avant de lancer ses workers. Écrit le fichier (copie .bak d'abord, demande au terminal).",
+        "en": "Add erplibre_preload_statics to server_wide_modules: Odoo 16+ lists the static folders once, before its workers start. Writes the file (copy .bak first, asks on the terminal).",
+    },
+    "Remove from addons_path the directories that hold no installed module, read in the databases of the unit. Writes the file (copy .bak first, asks on the terminal).": {
+        "fr": "Retirer de l'addons_path les dossiers qui ne portent aucun module installé, lus dans les bases de l'unité. Écrit le fichier (copie .bak d'abord, demande au terminal).",
+        "en": "Remove from addons_path the directories that hold no installed module, read in the databases of the unit. Writes the file (copy .bak first, asks on the terminal).",
+    },
+    "With --preload or --trim: list the changes, write nothing.": {
+        "fr": "Avec --preload ou --trim : lister les changements, ne rien écrire.",
+        "en": "With --preload or --trim: list the changes, write nothing.",
+    },
+    "With --preload or --trim: write without asking on the terminal.": {
+        "fr": "Avec --preload ou --trim : écrire sans demander au terminal.",
+        "en": "With --preload or --trim: write without asking on the terminal.",
+    },
+    "--trim reads the installed modules through the unit: not with --file.": {
+        "fr": "--trim lit les modules installés par l'unité : pas avec --file.",
+        "en": "--trim reads the installed modules through the unit: not with --file.",
+    },
+    "--yes goes with --preload or --trim.": {
+        "fr": "--yes va avec --preload ou --trim.",
+        "en": "--yes goes with --preload or --trim.",
+    },
+    "--preload and --trim write a file without error only: fix it first. Nothing was written.": {
+        "fr": "--preload et --trim n'écrivent qu'un fichier sans erreur : corrigez-le d'abord. Rien n'a été écrit.",
+        "en": "--preload and --trim write a file without error only: fix it first. Nothing was written.",
+    },
+    "The unit passes --load, which wins over server_wide_modules of {path}: add {module} to its --load instead. Nothing was written.": {
+        "fr": "L'unité passe --load, qui l'emporte sur server_wide_modules de {path} : ajoutez plutôt {module} à son --load. Rien n'a été écrit.",
+        "en": "The unit passes --load, which wins over server_wide_modules of {path}: add {module} to its --load instead. Nothing was written.",
+    },
+    "{module} lists the static folders of Odoo 16 and later; Odoo {version} has none to list. Nothing was written.": {
+        "fr": "{module} liste les dossiers statiques d'Odoo 16 et suivants ; Odoo {version} n'en a aucun à lister. Rien n'a été écrit.",
+        "en": "{module} lists the static folders of Odoo 16 and later; Odoo {version} has none to list. Nothing was written.",
+    },
+    "The unit passes --addons-path, which wins over addons_path of {path}: trim it in the unit instead. Nothing was written.": {
+        "fr": "L'unité passe --addons-path, qui l'emporte sur l'addons_path de {path} : réduisez-le plutôt dans l'unité. Rien n'a été écrit.",
+        "en": "The unit passes --addons-path, which wins over addons_path of {path}: trim it in the unit instead. Nothing was written.",
+    },
+    "No addons_path in {path}: nothing to trim.": {
+        "fr": "Aucun addons_path dans {path} : rien à réduire.",
+        "en": "No addons_path in {path}: nothing to trim.",
+    },
+    "Installed modules not read ({reason}): addons_path is never trimmed blind. Nothing was written.": {
+        "fr": "Modules installés non lus ({reason}) : l'addons_path n'est jamais réduit à l'aveugle. Rien n'a été écrit.",
+        "en": "Installed modules not read ({reason}): addons_path is never trimmed blind. Nothing was written.",
+    },
+    "--trim would leave addons_path empty in {path}. Nothing was written.": {
+        "fr": "--trim laisserait l'addons_path vide dans {path}. Rien n'a été écrit.",
+        "en": "--trim would leave addons_path empty in {path}. Nothing was written.",
+    },
+    "{path} changed since it was read. Nothing was written: run again.": {
+        "fr": "{path} a changé depuis sa lecture. Rien n'a été écrit : relancez.",
+        "en": "{path} changed since it was read. Nothing was written: run again.",
+    },
+    "Cannot write {path}: run with sudo.": {
+        "fr": "Impossible d'écrire {path} : lancez avec sudo.",
+        "en": "Cannot write {path}: run with sudo.",
+    },
+    "{paths} directories, {modules} modules": {
+        "fr": "{paths} dossiers, {modules} modules",
+        "en": "{paths} directories, {modules} modules",
+    },
+    "Simulation: nothing was written.": {
+        "fr": "Simulation : rien n'a été écrit.",
+        "en": "Simulation: nothing was written.",
+    },
+    "Write {path}? A copy {path}.bak-… is made first. [y/N] ": {
+        "fr": "Écrire {path} ? Une copie {path}.bak-… est faite d'abord. [o/N] ",
+        "en": "Write {path}? A copy {path}.bak-… is made first. [y/N] ",
+    },
+    "{count} (databases: {databases})": {
+        "fr": "{count} (bases : {databases})",
+        "en": "{count} (databases: {databases})",
+    },
+    "{path} is already up to date: nothing to write.": {
+        "fr": "{path} est déjà à jour : rien à écrire.",
+        "en": "{path} is already up to date: nothing to write.",
+    },
+    "Not written: confirm on a terminal, or give --yes.": {
+        "fr": "Non écrit : confirmez au terminal, ou donnez --yes.",
+        "en": "Not written: confirm on a terminal, or give --yes.",
+    },
+    "Written: {path} (copy: {backup}).": {
+        "fr": "Écrit : {path} (copie : {backup}).",
+        "en": "Written: {path} (copy: {backup}).",
+    },
+    "{path} ({count} module(s), none installed)": {
+        "fr": "{path} ({count} module(s), aucun installé)",
+        "en": "{path} ({count} module(s), none installed)",
+    },
+    "Static folders listed once by {module} before the workers start; control request: {code} in {seconds} s": {
+        "fr": "Dossiers statiques listés une fois par {module} avant le démarrage des workers ; requête de contrôle : {code} en {seconds} s",
+        "en": "Static folders listed once by {module} before the workers start; control request: {code} in {seconds} s",
+    },
+    "The static control request took {seconds} s: {module} did not list the static folders (see the Odoo log at its start).": {
+        "fr": "La requête statique de contrôle a pris {seconds} s : {module} n'a pas listé les dossiers statiques (voir le journal d'Odoo à son démarrage).",
+        "en": "The static control request took {seconds} s: {module} did not list the static folders (see the Odoo log at its start).",
+    },
+    "{names}: server-wide module(s), loaded by Odoo at its start and not installed in {database}: -u does nothing for them. Restart the service instead (--restart-only); nothing was stopped.": {
+        "fr": "{names} : module(s) server-wide, chargé(s) par Odoo à son démarrage et non installé(s) dans {database} : -u n'en fait rien. Relancez plutôt le service (--restart-only) ; rien n'a été arrêté.",
+        "en": "{names}: server-wide module(s), loaded by Odoo at its start and not installed in {database}: -u does nothing for them. Restart the service instead (--restart-only); nothing was stopped.",
+    },
+    "Write erplibre_preload_statics into server_wide_modules of odoo.conf with sudo? The tool copies the file to .bak and asks again on the terminal; restart the service afterwards.": {
+        "fr": "Écrire erplibre_preload_statics dans server_wide_modules d'odoo.conf avec sudo ? L'outil copie le fichier en .bak et redemande au terminal ; relancez ensuite le service.",
+        "en": "Write erplibre_preload_statics into server_wide_modules of odoo.conf with sudo? The tool copies the file to .bak and asks again on the terminal; restart the service afterwards.",
+    },
+    "Remove these directories from addons_path of odoo.conf with sudo? The tool copies the file to .bak and asks again on the terminal; restart the service afterwards.": {
+        "fr": "Retirer ces dossiers de l'addons_path d'odoo.conf avec sudo ? L'outil copie le fichier en .bak et redemande au terminal ; relancez ensuite le service.",
+        "en": "Remove these directories from addons_path of odoo.conf with sudo? The tool copies the file to .bak and asks again on the terminal; restart the service afterwards.",
+    },
+    "Preload the static folders - adds erplibre_preload_statics to server_wide_modules; simulate, confirm, then write with sudo": {
+        "fr": "Précharger les dossiers statiques - ajoute erplibre_preload_statics à server_wide_modules ; simuler, confirmer, puis écrire avec sudo",
+        "en": "Preload the static folders - adds erplibre_preload_statics to server_wide_modules; simulate, confirm, then write with sudo",
+    },
+    "Trim addons_path - removes the directories without any installed module; simulate, confirm, then write with sudo": {
+        "fr": "Réduire l'addons_path - retire les dossiers sans aucun module installé ; simuler, confirmer, puis écrire avec sudo",
+        "en": "Trim addons_path - removes the directories without any installed module; simulate, confirm, then write with sudo",
+    },
+    "{path} is not valid UTF-8: rewriting it would change the bytes that do not decode. Nothing was written.": {
+        "fr": "{path} n'est pas en UTF-8 valide : le réécrire changerait les octets qui ne se décodent pas. Rien n'a été écrit.",
+        "en": "{path} is not valid UTF-8: rewriting it would change the bytes that do not decode. Nothing was written.",
+    },
+    "The new text of {path} would change other keys than addons_path and server_wide_modules. Nothing was written.": {
+        "fr": "Le nouveau texte de {path} changerait d'autres clés qu'addons_path et server_wide_modules. Rien n'a été écrit.",
+        "en": "The new text of {path} would change other keys than addons_path and server_wide_modules. Nothing was written.",
+    },
+    "{backup} already exists: the copy is never written over an existing name. Nothing was written.": {
+        "fr": "{backup} existe déjà : la copie ne s'écrit jamais sur un nom existant. Rien n'a été écrit.",
+        "en": "{backup} already exists: the copy is never written over an existing name. Nothing was written.",
+    },
+    "Remove them from the --addons-path of the unit's ExecStart, which wins over the configuration file that odoo_conf_check.py --trim edits.": {
+        "fr": "Les retirer du --addons-path de l'ExecStart de l'unité, qui l'emporte sur le fichier de configuration que modifie odoo_conf_check.py --trim.",
+        "en": "Remove them from the --addons-path of the unit's ExecStart, which wins over the configuration file that odoo_conf_check.py --trim edits.",
+    },
+    "List the static folders once at start: add {module} to the --load of the unit's ExecStart.": {
+        "fr": "Lister les dossiers statiques une fois au démarrage : ajouter {module} au --load de l'ExecStart de l'unité.",
+        "en": "List the static folders once at start: add {module} to the --load of the unit's ExecStart.",
+    },
 }
 
 

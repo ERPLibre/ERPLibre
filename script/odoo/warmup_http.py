@@ -24,6 +24,10 @@ Trois règles, et elles tiennent au fait qu'elle tourne À CÔTÉ du serveur
    charge son propre registre. Chaque sonde demande ensuite un fichier
    statique (STATIQUE) : en Odoo 16+, un worker bâtit à son premier
    fichier statique la liste des dossiers `static/` de l'addons_path.
+   Quand le module server-wide `erplibre_preload_statics` est chargé
+   (`--load` de la ligne de commande, sinon `server_wide_modules`), le
+   processus maître l'a déjà bâtie pour tous : un seul fichier statique
+   est demandé, comme contrôle.
 3. Elle meurt au bout de deux minutes. Le réveil est un confort ; une
    sonde qui survit à son serveur en est un autre, mauvais.
 
@@ -49,7 +53,11 @@ une option inconnue (code 2).
    `--url`, qu'un cache peut servir) ; 502, 503 et 504, les réponses d'un
    proxy inverse tant qu'Odoo démarre, veulent dire « pas encore ». Le
    nombre de workers vient de `--workers`, sinon de l'unité ou de la
-   configuration ; il est inconnu derrière `--url`. Les requêtes partent
+   configuration ; il est inconnu derrière `--url`. Avec le module
+   server-wide `erplibre_preload_statics`, un seul fichier statique est
+   demandé, après les sondes : sa durée est donnée, et au-delà de
+   LENTEUR_STATIQUE secondes un ATTN dit que le module n'a pas bâti la
+   liste (voir le journal d'Odoo à son démarrage). Les requêtes partent
    ensuite par `--repeat` VOIES — par défaut la moitié des workers, au
    moins 2, au plus les workers, une seule en mode threadé ou sans nombre
    connu. Chaque voie a son client, donc ses cookies, et ouvre sa propre
@@ -165,6 +173,9 @@ CODES_PASSERELLE = (502, 503, 504)
 # Un fichier statique présent de 12 à 18, demandé par chaque sonde vers le
 # port d'Odoo (voir `sonder_tous`).
 STATIQUE = "/web/static/img/favicon.ico"
+# Au-delà, la requête statique de contrôle a bâti elle-même la liste des
+# dossiers `static/` : le préchargement n'a pas eu lieu.
+LENTEUR_STATIQUE = 2.0
 # Les paquets du client web (`paquets_backend`), à partir de cette version.
 VERSION_BACKEND = 17
 PAQUETS_BACKEND = ("web.assets_web.min.js", "web.assets_web.min.css")
@@ -289,6 +300,26 @@ def nombre_de_workers(argv=(), config_path=None):
             list(argv), lib_analyse.read_config(config_path)
         ),
     )
+
+
+def prechargement_actif(argv=(), config=None):
+    """Vrai quand Odoo charge le module server-wide de préchargement
+    (`lib_ops/addons_path.PRECHARGEMENT`) : `--load` de `argv`, sinon
+    `server_wide_modules` de `config` (dict de [options]). Le processus
+    maître a alors bâti la liste des dossiers `static/` avant le fork des
+    workers, et chacun en hérite."""
+    from script.lib_ops import addons_path
+
+    modules, _origine = addons_path.server_wide(list(argv), config or {})
+    return addons_path.PRECHARGEMENT in modules
+
+
+def controler_statique(cible, horloge=time.monotonic):
+    """(code, secondes) d'une seule requête vers le fichier statique
+    `cible` : le contrôle du préchargement. Ne lève pas."""
+    debut = horloge()
+    code = demander_statique(cible)
+    return code, horloge() - debut
 
 
 def base_a_reveiller(argv=(), config_path=None):
@@ -1141,6 +1172,32 @@ def afficher_bilan(bilan, login=None):
         print(f"  ✖ {quoi}: {detail}", flush=True)
 
 
+def afficher_controle(code, secondes):
+    """La ligne du contrôle statique du préchargement, et un ATTN quand il
+    a pris plus de LENTEUR_STATIQUE secondes ou n'a pas répondu."""
+    from script.lib_ops import addons_path
+
+    module = addons_path.PRECHARGEMENT
+    print(
+        "   "
+        + t(
+            "Static folders listed once by {module} before the workers"
+            " start; control request: {code} in {seconds} s"
+        ).format(module=module, code=code, seconds=f"{secondes:.1f}"),
+        flush=True,
+    )
+    if not code or secondes >= LENTEUR_STATIQUE:
+        print(
+            "⚠ [ATTN] "
+            + t(
+                "The static control request took {seconds} s: {module} did"
+                " not list the static folders (see the Odoo log at its"
+                " start)."
+            ).format(module=module, seconds=f"{secondes:.1f}"),
+            flush=True,
+        )
+
+
 def tracer(chemin, code, secondes):
     """Une ligne par requête du mode profond (`--verbose`) : code, durée,
     chemin. `print` d'une seule chaîne : les lignes de voies simultanées
@@ -1223,7 +1280,7 @@ def _cible_profonde(args, systeme=None):
     return base_url, base
 
 
-def cible_et_workers(args, systeme=None):
+def cible_et_workers(args, systeme=None, details=None):
     """(url de base, base, workers) du mode profond : `--url`, `--local`
     (l'unité systemd, détectée par `systeme` — un health_check.Systeme par
     défaut — comme health_check.py), sinon l'adresse du mode par défaut.
@@ -1235,7 +1292,13 @@ def cible_et_workers(args, systeme=None):
     Sans `--service`, l'unité que la lecture du profil a déjà devinée
     (`args.profil.unite_devinee`) est reprise comme unité nommée : la
     détection ne relance pas `systemctl` pour la deviner une seconde
-    fois."""
+    fois.
+
+    `details` (dict), quand il est donné, reçoit `prechargement` : vrai
+    quand l'unité ou la configuration charge le module server-wide de
+    préchargement (`prechargement_actif`), faux pour une URL."""
+    details = {} if details is None else details
+    details["prechargement"] = False
     from script.lib_ops import odoo_instance
     from script.odoo import health_check
 
@@ -1272,14 +1335,17 @@ def cible_et_workers(args, systeme=None):
             workers = odoo_instance.nombre_de_workers(
                 cible.plan.execstart, cible.config
             )
+        details["prechargement"] = prechargement_actif(
+            cible.plan.execstart, cible.config
+        )
         return cible.url, args.database or cible.base, workers
     hote, port = adresse(args.odoo_args, args.config, args.log)
     if ":" in hote:
         hote = f"[{hote}]"
+    config = lib_analyse.read_config(args.config)
     if workers is None:
-        workers = odoo_instance.nombre_de_workers(
-            list(args.odoo_args), lib_analyse.read_config(args.config)
-        )
+        workers = odoo_instance.nombre_de_workers(list(args.odoo_args), config)
+    details["prechargement"] = prechargement_actif(args.odoo_args, config)
     return (
         f"http://{hote}:{port}",
         args.database or base_a_reveiller(args.odoo_args, args.config),
@@ -1388,8 +1454,9 @@ def principal_profond(args, restes, systeme=None):
                 ),
                 flush=True,
             )
+    details = {}
     try:
-        base_url, base, workers = cible_et_workers(args, systeme)
+        base_url, base, workers = cible_et_workers(args, systeme, details)
     except ValueError as err:
         return _refus(str(err))
     if args.login and not base:
@@ -1439,20 +1506,24 @@ def principal_profond(args, restes, systeme=None):
 
     # Une sonde par worker, toutes à la fois : chacun charge son registre,
     # et, vers le port d'Odoo, sa liste des dossiers statiques. Jamais
-    # vers une URL publique, qu'un cache peut servir.
+    # vers une URL publique, qu'un cache peut servir. Préchargée par le
+    # processus maître, la liste n'a besoin que d'un contrôle.
     statique = None if args.url else base_url + STATIQUE
+    controle = statique if details["prechargement"] else None
     if not sonder_tous(
         sonde,
         max(1, workers or 1),
         delai_total=args.timeout,
         sonde=sonde_profonde,
-        statique=statique,
+        statique=None if controle else statique,
     ):
         print(
             "✖ " + t("No answer within {seconds} s.").format(seconds=int(args.timeout)),
             flush=True,
         )
         return CODE_STRICT if args.strict else 0
+    if controle:
+        afficher_controle(*controler_statique(controle))
     bilan = prechauffer_profond(
         base_url,
         base,
@@ -1702,7 +1773,19 @@ def main(argv=None, systeme=None):
             fois = f" ×{workers}" if workers > 1 else ""
             print(f"🔥 warmup: {cible}{fois}", flush=True)
         statique = cible.split("/web/login", 1)[0] + STATIQUE
-        sonder_tous(cible, workers, delai_total=args.timeout, statique=statique)
+        # Préchargée par le processus maître, la liste des dossiers
+        # statiques n'a besoin que d'une requête, après les sondes.
+        prechargee = prechargement_actif(
+            args.odoo_args, lib_analyse.read_config(args.config)
+        )
+        reponses = sonder_tous(
+            cible,
+            workers,
+            delai_total=args.timeout,
+            statique=None if prechargee else statique,
+        )
+        if prechargee and reponses:
+            demander_statique(statique)
     except Exception:  # noqa: BLE001 - le réveil est un confort, pas un dû
         pass
     return 0

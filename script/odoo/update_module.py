@@ -27,7 +27,12 @@ Le déroulé
    requête en lecture seule sans sauvegarde : `-u` ignore en silence un
    module que la base n'a pas installé, d'où un ATTN par module, et un
    refus (code 2) quand aucun ne l'est. Un état illisible est dit
-   inconnu et ne retire aucun module.
+   inconnu et ne retire aucun module. Un module server-wide nommé par
+   `-m` (`--load` de l'unité ou `server_wide_modules`, hors `base` et
+   `web`, et toujours `erplibre_preload_statics`) que la base n'a pas
+   installé refuse aussi, code 2 : Odoo le charge à son démarrage, `-u`
+   n'en fait rien, et `--restart-only` suffit à prendre son code. Le
+   module de préchargement refuse aussi quand l'état ne se lit pas.
 2. Root exigé, puis le verrou de la base, partagé avec
    `script/database/odoo_backup.py` : deux opérations sur la même base ne
    se chevauchent pas (code 75). Les dossiers de la sauvegarde qui manquent
@@ -237,6 +242,7 @@ sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "
 
 from script.database import odoo_backup  # noqa: E402
 from script.lib_ops import (  # noqa: E402
+    addons_path,
     journal,
     lock,
     odoo_conf,
@@ -666,6 +672,9 @@ class Plan:
         # ne se lit pas, `installes_inconnus` en porte la raison.
         self.non_installes = []
         self.installes_inconnus = ""
+        # Les modules server-wide nommés par `-m` (hors `base` et `web`) :
+        # `-u` n'en fait rien quand la base ne les a pas installés.
+        self.server_wide_demandes = []
         # {nom: version} des modules installés avant et après la mise à
         # jour (None : non lus) ; `erreur_versions` dit pourquoi la seconde
         # lecture a échoué.
@@ -837,6 +846,11 @@ def _detecter_modules(args, plan, config):
     if not modules:
         raise Refus(t("No module matches the requested patterns."))
     plan.modules, plan.motifs_vides = modules, vides
+    if args.modules:
+        server_wide, _origine = addons_path.server_wide(plan.execstart, config)
+        chargees = set(server_wide) - set(addons_path.NOYAU)
+        chargees.add(addons_path.PRECHARGEMENT)
+        plan.server_wide_demandes = [n for n in modules if n in chargees]
 
 
 def _preparer_sauvegarde(args, systeme, plan, config):
@@ -927,6 +941,7 @@ def _verifier_installes(systeme, plan):
             plan.versions_avant = versions_de(plan.estimation.faits)
         return
     installes, raison = _modules_installes(systeme, plan)
+    _refuser_server_wide(plan, installes)
     if installes is None:
         plan.installes_inconnus = raison
         return
@@ -941,6 +956,31 @@ def _verifier_installes(systeme, plan):
             names=", ".join(absents),
         )
     plan.non_installes = absents
+
+
+def _refuser_server_wide(plan, installes):
+    """Refus (rien n'est arrêté) quand `-m` nomme un module server-wide
+    que la base n'a pas installé : Odoo le charge au démarrage depuis
+    l'addons_path, et `-u` l'ignorerait. `installes` None (état
+    illisible) ne refuse que le module de préchargement, qui ne s'installe
+    jamais dans une base."""
+    if installes is None:
+        refuses = [
+            nom for nom in plan.server_wide_demandes if nom == addons_path.PRECHARGEMENT
+        ]
+    else:
+        refuses = [n for n in plan.server_wide_demandes if n not in installes]
+    if refuses:
+        raise Refus(
+            service.N_(
+                "{names}: server-wide module(s), loaded by Odoo at its start"
+                " and not installed in {database}: -u does nothing for them."
+                " Restart the service instead (--restart-only); nothing was"
+                " stopped."
+            ),
+            names=", ".join(refuses),
+            database=plan.base,
+        )
 
 
 def modules_mis_a_jour(plan):

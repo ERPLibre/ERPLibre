@@ -291,6 +291,11 @@ CAS = {
         (["--cpus", "2", "--memory-mb", "4096"], 0, 0),
         (["--odoo-version", "11"], 2, 2),
         (["--file", "/var/tmp/exemple.conf", "--service", "x"], 2, 2),
+        (["--preload", "--dry-run"], 0, 0),
+        (["--trim", "--preload", "--yes"], 0, 0),
+        (["--file", "/var/tmp/exemple.conf", "--preload"], 0, 0),
+        (["--file", "/var/tmp/exemple.conf", "--trim"], 2, 2),
+        (["--yes"], 2, 2),
     ],
     "host_perf_audit": [
         ([], 0, 0),

@@ -8,7 +8,7 @@
 | `mail_retry.py` | liste les courriels sortants en échec d'une instance (lecture seule), puis remet en file ceux qu'on choisit par le shell d'Odoo |
 | `health_check.py` | vérifie qu'une instance répond et n'expose rien de trop : page de connexion, `/web/health`, TLS, redirection HTTPS, HSTS, gestionnaire de bases, bus, robots.txt, DNS du courriel (lecture seule) |
 | `warmup_http.py` | réveille le registre dès que le serveur écoute ; lancé par `run.sh`. `--deep` préchauffe les pages publiques, les paquets d'assets et, avec une clé d'API, les vues |
-| `odoo_conf_check.py` | vérifie un fichier de configuration d'Odoo comme Odoo le lit à son prochain démarrage : clés répétées, commentaire après une valeur, types selon la version, limites de mémoire ; conseils de workers et de mémoire (lecture seule) |
+| `odoo_conf_check.py` | vérifie un fichier de configuration d'Odoo comme Odoo le lit à son prochain démarrage : clés répétées, commentaire après une valeur, types selon la version, limites de mémoire ; conseils de workers et de mémoire (lecture seule) ; `--preload` et `--trim` écrivent `server_wide_modules` et `addons_path` après une copie `.bak` |
 | `migration/` | outils de migration, voir [migration/README.fr.md](migration/README.fr.md) |
 
 ## update_module.py
@@ -57,7 +57,11 @@ Ce qu'il fait, dans l'ordre :
    ignore en silence un module que la base n'a pas installé, d'où un ATTN
    pour chacun, et un refus (code 2) quand aucun module demandé ne l'est.
    Un module à l'état `to upgrade` compte comme installé : `-u` le met à
-   jour. Un état illisible est dit inconnu et ne retire rien.
+   jour. Un état illisible est dit inconnu et ne retire rien. Un module
+   server-wide passé à `-m` (`--load` de l'unité ou `server_wide_modules`,
+   hors `base` et `web`, et toujours `erplibre_preload_statics`) que la
+   base n'a pas installé refuse aussi (code 2) : Odoo le charge à son
+   démarrage, `-u` n'en fait rien, et `--restart-only` prend son code.
 2. **Root et verrou.** Root est exigé (sauf `--dry-run`) ; un verrou par
    base, partagé avec l'outil de sauvegarde, code 75 quand une autre mise à
    jour ou une sauvegarde le détient.
@@ -598,6 +602,7 @@ retenu seulement avec une URL.
 | `mail_dmarc` | présent (politique affichée) | absent | | ni dig ni host, recherche en échec |
 | `mail_dkim` (`--dkim-selector`) | clé trouvée | | absente, clé vide | ni dig ni host, recherche en échec |
 | `mail_session_limit` (`--local`, `--mail-days`, 7, 0 désactive) | aucun courriel refusé par la limite par session du serveur SMTP | | des refus : nombre, plus grand groupe de destinataires (`≥N` quand coupé), `mail.session.batch.size` | base inconnue, PostgreSQL illisible (ni root, ni le compte de l'unité, ni `sudo -n`) |
+| `addons_path` (`--local`, quand l'unité ou sa configuration en déclare un) | chaque dossier porte un module installé, `base`, `web` ou un module server-wide | des dossiers sans aucun module installé (nombre, modules ; conseil `odoo_conf_check.py --trim`, et `--preload` dès Odoo 16 sans `erplibre_preload_statics`, ou l'ExecStart de l'unité quand elle passe `--addons-path` ou `--load`) ; un module installé dans aucun dossier | | une base de l'instance illisible |
 
 Le certificat n'est jugé que par `tls_certificate` : les autres requêtes
 HTTPS ne le vérifient pas, pour qu'un certificat refusé donne un seul FAIL
@@ -654,15 +659,17 @@ avertissements sur stderr.
 ./script/odoo/odoo_conf_check.py
 ./script/odoo/odoo_conf_check.py --file /etc/odoo/odoo.conf --odoo-version 16
 ./script/odoo/odoo_conf_check.py --service odoo-exemple --json
+./script/odoo/odoo_conf_check.py --trim --dry-run
+sudo ./script/odoo/odoo_conf_check.py --preload --trim
 ```
 
 Odoo n'a pas de commande qui vérifie seulement son fichier de
 configuration : une erreur se voit au démarrage, c'est-à-dire après un
 `systemctl stop`. Cet outil lit le fichier de `--file`, sinon celui que lit
 l'unité systemd (`--service`, sinon l'unité détectée, comme la trouve
-`update_module.py`), avec les règles d'Odoo lui-même, et ne change rien.
-Dans `make todo` : `TODO › Exécuter › Production › Santé et préchauffage ›
-Valider odoo.conf`.
+`update_module.py`), avec les règles d'Odoo lui-même, et ne change rien
+sans `--preload` ni `--trim`. Dans `make todo` : `TODO › Exécuter ›
+Production › Santé et préchauffage › Valider odoo.conf`.
 
 | Niveau | Constat |
 |--------|---------|
@@ -693,21 +700,55 @@ La même validation tourne dans `update_module.py` avant tout arrêt (une
 erreur refuse, code 2) et dans `health_check.py --local` (résultat
 `odoo_conf`).
 
+**Écrire `server_wide_modules` et l'`addons_path`.** Dès Odoo 16, chaque
+worker bâtit la liste des dossiers `static/` de l'`addons_path` au premier
+fichier statique qu'il sert. `--preload` ajoute `erplibre_preload_statics`
+(d'`ERPLibre_erplibre_addons`) à `server_wide_modules`, `base` et `web`
+gardés en tête : le processus maître bâtit la liste une seule fois, avant
+le démarrage des workers. Il refuse avant Odoo 16, quand le module n'est
+dans aucun dossier de l'`addons_path`, et quand l'unité passe `--load`.
+`--trim` retire de l'`addons_path` les dossiers qui ne portent aucun
+module installé, lus en lecture seule dans les bases de l'unité (sa base,
+sinon, avec un `dbfilter` ou sans base seule, chaque base d'Odoo du
+serveur) ; un module à mettre à jour, à désinstaller ou à installer compte
+comme installé, puisqu'Odoo en charge le code. Un dossier absent et ceux de
+`base`, de `web`, d'un module server-wide ou du module de préchargement
+sont toujours gardés. Il refuse avec `--file`, quand les modules installés
+ne se lisent pas, quand un module installé n'est dans aucun dossier, et
+quand l'unité passe `--addons-path`. Les deux veulent un fichier sans
+erreur, en UTF-8 strict. Les changements sont listés d'abord ; au
+terminal, une question décide (`--yes` la saute), `--dry-run` n'écrit
+jamais, et sans terminal rien n'est écrit sans `--yes`. Un fichier en lien
+symbolique s'écrit à sa cible. Le fichier est copié en
+`FICHIER.bak-AAAAMMJJ-HHMMSS` (mêmes droits, un nom neuf qui ne suit
+jamais un lien) avant que le nouveau texte le remplace d'un coup,
+propriétaire et droits gardés ; seules les lignes de ces clés changent
+(clés indentées comprises), toute autre clé doit garder sa valeur, et un
+fichier modifié depuis sa lecture n'est pas écrasé. Odoo le lit à son prochain démarrage (`update_module.py
+--restart-only`). Dans `make todo` : `TODO › Exécuter › Production › Santé
+et préchauffage › Précharger les dossiers statiques` et `› Réduire
+l'addons_path` (simulation, confirmation, puis l'outil sous sudo, qui
+redemande).
+
 **Profil.** Le groupe `odoo_conf` donne `--cpus`, `--memory-mb` et
-`--verbose`. `--file`, `--service`, `--odoo-version` et `--json` ne
-viennent jamais d'un profil. Avec `--file`, l'unité n'est pas devinée :
-seul `--profile` apporte un profil.
+`--verbose`. `--file`, `--service`, `--odoo-version`, `--json`,
+`--dry-run`, `--preload`, `--trim` et `--yes` ne viennent jamais d'un
+profil. Avec `--file`, l'unité n'est pas devinée : seul `--profile`
+apporte un profil.
 
 Clés de `--json` (anglais, stables) : `tool`, `service`, `path`,
 `odoo_version`, `findings` (`level`, `line`, `key`, `code`, `message`),
 `summary` (`error`, `warning`, `info`), `host` (`cpus`, `memory_mb`),
-`exit_code`.
+avec `--preload` ou `--trim` `changes` (analyse `addons_path`,
+`removed_paths`, `server_wide_before`, `server_wide_after`, `changed`,
+`written`, `backup`), `exit_code`.
 
 | Code | Sens |
 |------|------|
-| 0 | aucune erreur (les avertissements sont listés) |
-| 1 | au moins une erreur : Odoo refuse le fichier à son prochain démarrage, ou ne peut pas servir avec lui |
-| 2 | vérification impossible (usage, détection, fichier illisible : lancer avec sudo) |
+| 0 | aucune erreur (les avertissements sont listés) ; avec `--preload` ou `--trim`, écrit, déjà à jour, ou laissé tel quel faute d'accord |
+| 1 | au moins une erreur : Odoo refuse le fichier à son prochain démarrage, ou ne peut pas servir avec lui ; rien n'est écrit |
+| 2 | vérification ou écriture impossible (usage, détection, fichier ou base illisible, fichier non inscriptible : lancer avec sudo) |
+| 3 | écriture refusée pour une raison que sudo ne change pas (version d'Odoo, `--load` ou `--addons-path` de l'unité, `addons_path`, fichier modifié ou pas en UTF-8) ; rien n'est écrit |
 | 130 | interrompu |
 
 ## warmup_http.py --deep
@@ -725,7 +766,13 @@ appartient à Odoo. Chaque sonde du mode par défaut, une par worker
 prefork, demande aussi `/web/static/img/favicon.ico` dès qu'Odoo répond :
 dès Odoo 16, un worker bâtit à son premier fichier statique la liste des
 dossiers `static/` de tout l'addons_path, ce qui prend des secondes avec un
-addons_path chargé. Avec `--deep` : attente de la première réponse de
+addons_path chargé. Quand Odoo charge le module server-wide
+`erplibre_preload_statics` (`--load` de la ligne de commande, sinon
+`server_wide_modules`), le processus maître l'a déjà bâtie pour chaque
+worker : un seul fichier statique est demandé après les sondes, comme
+contrôle ; `--deep` donne sa durée, avec un ATTN dès 2 s (le module n'a
+pas listé les dossiers : voir le journal d'Odoo à son démarrage). Avec
+`--deep` : attente de la première réponse de
 chaque worker (`--timeout`, 120 s ; 502, 503 et 504, les réponses d'un
 proxy inverse tant qu'Odoo démarre, veulent dire « pas encore prêt », 500
 reste une réponse), avec la même requête statique vers le port d'Odoo
@@ -830,3 +877,4 @@ l'environnement (`http_proxy`).
 | Gestionnaire de bases avec `list_db = False` | 18 : 200 avec la page « disabled » (le corps est lu, pas seulement le statut) ; non vérifié de 12 à 17, un 403 est traité aussi |
 | Gabarits nginx d'ERPLibre | pas de HSTS de 12 à 15 ; HSTS dans `location /` dès 16 ; aucun ne bloque `/web/database` |
 | Options typées d'`odoo.conf` (`odoo_conf_check.py`) | communes de 12 à 18 : `http_port`, `db_port`, `smtp_port`, `workers`, `max_cron_threads`, `limit_memory_soft`/`hard`, `limit_time_*`, `limit_request`, `db_maxconn` ; `longpolling_port` de 12 à 16, ignoré dès 17 ; `gevent_port` dès 16 ; `osv_memory_age_limit` jusqu'à 17 ; `transient_age_limit` dès 14 ; les limites de mémoire `gevent`, `db_replica_port`, `db_maxconn_gevent` et `limit_time_worker_cron` en 18 |
+| Dossiers statiques (`erplibre_preload_statics`, `--preload`, requête de contrôle du préchauffage) | 16 à 18 : `Application.statics` est bâti paresseusement par chaque worker, le module le bâtit dans le processus maître (vérifié en 18) ; 12 à 15 : pas de liste paresseuse, le module ne fait rien et `--preload` refuse |

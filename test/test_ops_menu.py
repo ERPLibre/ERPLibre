@@ -1008,6 +1008,70 @@ class TestSante(Base):
         self.assertFalse(jeu.terminal.called)
         self.assertIn(t_("Cancelled: file not found: {path}").split("{")[0], jeu.sortie)
 
+    def test_prechargement_simule_puis_sudo_sans_yes(self):
+        for methode, option in (
+            ("_ops_odoo_conf_preload", "--preload"),
+            ("_ops_odoo_conf_trim", "--trim"),
+        ):
+            with self.subTest(option=option):
+                jeu = self.jouer(methode)
+                (simulation,) = jeu.todo.execute.commandes
+                self.assertIn("odoo_conf_check.py", simulation)
+                self.assertIn(f"--service {SERVICE}", simulation)
+                self.assertTrue(simulation.endswith(f"{option} --dry-run"), simulation)
+                reelle = self.reelle(jeu)
+                self.assertEqual(reelle[0], "sudo")
+                self.assertEqual(reelle[-1], option)
+                self.assertNotIn("--yes", reelle)
+                self.assertNotIn("--dry-run", reelle)
+
+    def test_prechargement_sudo_lie_au_profil_simule(self):
+        """L'exécution sous sudo relit le profil que la simulation a lu :
+        `--profile-sha256` l'y lie."""
+        ecrire_profil(odoo_conf={"cpus": 4})
+        empreinte = profil.empreinte_fichier(chemin_profil())
+        for methode, option in (
+            ("_ops_odoo_conf_preload", "--preload"),
+            ("_ops_odoo_conf_trim", "--trim"),
+        ):
+            with self.subTest(option=option):
+                jeu = self.jouer(methode)
+                (simulation,) = jeu.todo.execute.commandes
+                self.assertIn(f"--profile {chemin_profil()}", simulation)
+                reelle = self.reelle(jeu)
+                self.assertEqual(reelle[0], "sudo")
+                self.assertIn(option, reelle)
+                self.assertEqual(reelle[-2:], ["--profile-sha256", empreinte])
+                self.assertNotIn("--yes", reelle)
+                self.assertNotIn("--dry-run", reelle)
+
+    def test_refus_d_ecrire_sans_proposer_sudo(self):
+        """Code 3 : un refus d'écrire que sudo ne change pas (Odoo avant
+        16, `--load` de l'unité) ; ni sudo proposé, ni exécution."""
+        jeu = self.jouer("_ops_odoo_conf_preload", code=3)
+        self.assertFalse(jeu.confirm.called)
+        self.assertFalse(jeu.terminal.called)
+        self.assertNotIn(t_("Not readable by this account; with sudo:"), jeu.sortie)
+        self.assertIn(t_("The simulation refused: nothing was done."), jeu.sortie)
+
+    def test_prechargement_refuse_ou_abandonne_n_ecrit_rien(self):
+        jeu = self.jouer("_ops_odoo_conf_preload", code=1)
+        self.assertFalse(jeu.terminal.called)
+        self.assertFalse(jeu.confirm.called)
+        self.assertIn(t_("The simulation refused: nothing was done."), jeu.sortie)
+        jeu = self.jouer("_ops_odoo_conf_trim", confirme=False)
+        self.assertFalse(jeu.terminal.called)
+
+    def test_prechargement_illisible_simule_sous_sudo(self):
+        jeu = self.jouer("_ops_odoo_conf_trim", code=2)
+        premiere, seconde = [appel.args[0] for appel in jeu.terminal.call_args_list]
+        self.assertEqual(premiere[0], "sudo")
+        self.assertEqual(premiere[-2:], ["--trim", "--dry-run"])
+        self.assertEqual(seconde[-1], "--trim")
+        self.assertNotIn("--yes", seconde)
+        jeu = self.jouer("_ops_odoo_conf_trim", code=2, confirme=False)
+        self.assertFalse(jeu.terminal.called)
+
     def test_sante_d_une_url_tapee(self):
         for saisies, attendu in (
             (["example.org", "", ""], "--url https://example.org"),
@@ -1546,6 +1610,8 @@ class TestLesMenusSontBranches(Base):
         (["5", "3"], "_ops_warmup_deep"),
         (["5", "4"], "_ops_odoo_conf_check"),
         (["5", "5"], "_ops_warmup_url"),
+        (["5", "6"], "_ops_odoo_conf_preload"),
+        (["5", "7"], "_ops_odoo_conf_trim"),
         (["6", "1"], "_ops_perf_audit"),
         (["6", "2"], "_ops_settings_host_local"),
         (["7", "1"], "_ops_timers_status"),

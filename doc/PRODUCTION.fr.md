@@ -527,6 +527,35 @@ vérification impossible. `health_check.py --local` rend le même constat
 sous `odoo_conf`, et l'outil est dans `make todo` : `TODO › Exécuter ›
 Production › Santé et préchauffage › Valider odoo.conf`.
 
+**Dossiers statiques et addons_path.** Dès Odoo 16, chaque worker lit le
+manifeste de chaque module de chaque dossier de l'`addons_path` au premier
+fichier statique qu'il sert, de l'ordre de dix secondes avec un
+`addons_path` ERPLibre complet, payées par un visiteur ou par le premier
+rapport PDF du worker. Le module server-wide `erplibre_preload_statics`
+(dans `ERPLibre_erplibre_addons`) bâtit cette liste une seule fois dans le
+processus maître d'Odoo, avant le démarrage des workers ; chaque worker,
+y compris ceux qui sont recyclés, en hérite. Il ne s'installe jamais dans
+une base : il va dans `server_wide_modules`, `base,web` gardés. Il ne fait
+rien avant Odoo 16 ni dans le processus gevent, et un échec est seulement
+journalisé. `health_check.py --local` rend `addons_path` : les dossiers
+qui ne portent aucun module installé (lus en lecture seule dans les bases
+de l'instance), jamais ceux de `base`, de `web` ou d'un module
+server-wide. `odoo_conf_check.py --preload` ajoute le module à
+`server_wide_modules`, `--trim` retire ces dossiers de l'`addons_path` ;
+les deux n'écrivent `odoo.conf` qu'après une copie
+`odoo.conf.bak-AAAAMMJJ-HHMMSS`, listent d'abord les changements et
+demandent au terminal (`--yes` saute la question, `--dry-run` n'écrit
+rien, sans terminal rien n'est écrit). `--trim` refuse quand les modules
+installés ne se lisent pas ou que l'un d'eux n'est dans aucun dossier ;
+les deux refusent quand l'unité passe `--load` ou `--addons-path`, qui
+l'emportent sur le fichier. Odoo lit le changement à son prochain
+démarrage (`update_module.py --restart-only`). `warmup_http.py` détecte le
+module et ne demande alors qu'un seul fichier statique, comme contrôle.
+`update_module.py` refuse (code 2, rien d'arrêté) un module server-wide
+passé à `-m` que la base n'a pas installé : `-u` n'en fait rien. Les deux
+écritures sont dans `TODO › Exécuter › Production › Santé et
+préchauffage`.
+
 ### Audit de performance de l'hôte
 
 `script/proxmox/host_perf_audit.py` mesure, en lecture seule, ce qui

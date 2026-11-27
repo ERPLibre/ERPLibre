@@ -2555,6 +2555,111 @@ class TestModulesNonInstalles(Base):
         self.assertEqual(plan.installes_inconnus, "")
 
 
+class TestModulesServerWide(Base):
+    """Un module server-wide nommé par `-m` que la base n'a pas installé
+    refuse, code 2, avant tout arrêt : Odoo le charge au démarrage, `-u`
+    n'en ferait rien. Les noms de modules sont inventés."""
+
+    PRECHARGEMENT = um.addons_path.PRECHARGEMENT
+
+    def setUp(self):
+        super().setUp()
+        for nom in (self.PRECHARGEMENT, "file_exemple"):
+            ecrire(os.path.join(self.wd, "custom", nom, "__manifest__.py"), "{}")
+
+    def server_wide(self, valeur):
+        with open(self.conf, "a") as f:
+            f.write(f"server_wide_modules = {valeur}\n")
+
+    def test_module_de_prechargement_refuse_avant_l_arret(self):
+        code = self.lancer("--module", self.PRECHARGEMENT)
+        self.assertEqual(code, um.CODE_REFUS, self.sortie)
+        self.assertFalse(self.a_appele("systemctl stop"))
+        self.assertFalse(self.a_appele("backup "))
+        self.assertIn(self.PRECHARGEMENT, self.erreurs)
+        self.assertIn("--restart-only", self.erreurs)
+
+    def test_refus_aussi_en_simulation(self):
+        code = self.lancer("--dry-run", "--module", self.PRECHARGEMENT)
+        self.assertEqual(code, um.CODE_REFUS)
+
+    def test_module_server_wide_non_installe_refuse(self):
+        self.server_wide("base,web,file_exemple")
+        code = self.lancer("--no-backup", "--module", "file_exemple")
+        self.assertEqual(code, um.CODE_REFUS)
+        self.assertFalse(self.a_appele("systemctl stop"))
+        self.assertIn("file_exemple", self.erreurs)
+
+    def test_module_server_wide_installe_passe(self):
+        self.server_wide("base,web,file_exemple")
+        self.systeme.faits["modules"] = dict(FAITS["modules"], file_exemple="18.0.1.0")
+        code = self.lancer("--no-backup", "--module", "file_exemple")
+        self.assertEqual(code, um.CODE_OK, self.erreurs)
+        argv = self.systeme.vu["odoo"]["argv"]
+        self.assertIn("file_exemple", argv[argv.index("-u") + 1])
+
+    MODELE = (
+        "{names}: server-wide module(s), loaded by Odoo at its start"
+        " and not installed in {database}: -u does nothing for them."
+        " Restart the service instead (--restart-only); nothing was"
+        " stopped."
+    )
+
+    def load_de_l_unite(self, valeur):
+        self.systeme.proprietes["ExecStart"] = self.systeme.proprietes[
+            "ExecStart"
+        ].replace(" -d demo_db", f" -d demo_db --load={valeur}")
+
+    def test_load_de_l_unite_l_emporte_sur_la_configuration(self):
+        self.server_wide("base,web")
+        self.load_de_l_unite("base,web,file_exemple")
+        code = self.lancer("--no-backup", "--module", "file_exemple")
+        self.assertEqual(code, um.CODE_REFUS)
+        self.assertFalse(self.a_appele("systemctl stop"))
+        self.assertIn(
+            um.t(self.MODELE).format(names="file_exemple", database="demo_db"),
+            self.erreurs,
+        )
+
+    def test_load_de_l_unite_sans_le_module_de_la_configuration(self):
+        """La configuration nomme le module server-wide, mais `--load` de
+        l'unité l'emporte et ne le nomme pas : aucun refus server-wide,
+        seul l'avertissement d'un module que la base n'a pas installé."""
+        self.server_wide("base,web,file_exemple")
+        self.load_de_l_unite("base,web")
+        code = self.lancer("--no-backup", "--module", "file_exemple")
+        self.assertEqual(code, um.CODE_OK, self.erreurs)
+        self.assertNotIn("--restart-only", self.erreurs + self.sortie)
+        self.assertIn(
+            um.t("Not installed in {database}, ignored by -u: {names}").format(
+                database="demo_db", names="file_exemple"
+            ),
+            self.sortie,
+        )
+
+    def test_base_et_web_ne_sont_jamais_refuses(self):
+        ecrire(os.path.join(self.wd, "addons", "web", "__manifest__.py"), "{}")
+        self.systeme.faits["modules"] = dict(FAITS["modules"], web="18.0.1.0")
+        code = self.lancer("--no-backup", "--module", "web")
+        self.assertEqual(code, um.CODE_OK, self.erreurs)
+
+    def test_etat_illisible_ne_refuse_que_le_prechargement(self):
+        self.systeme.modules_erreur = "connexion refusee"
+        self.server_wide("base,web,file_exemple")
+        code = self.lancer("--no-backup", "--module", "file_exemple")
+        self.assertEqual(code, um.CODE_OK, self.erreurs)
+        code = self.lancer("--no-backup", "--module", self.PRECHARGEMENT)
+        self.assertEqual(code, um.CODE_REFUS)
+        self.assertIn(self.PRECHARGEMENT, self.erreurs)
+
+    def test_message_traduit(self):
+        self.lancer("--module", self.PRECHARGEMENT)
+        self.assertIn(
+            um.t(self.MODELE).format(names=self.PRECHARGEMENT, database="demo_db"),
+            self.erreurs,
+        )
+
+
 class TestGenesApresArret(Base):
     """Après l'arrêt : un Odoo sans `-d` qui vise la base, et les sessions
     qui restent dans pg_stat_activity."""

@@ -833,6 +833,8 @@ class TestOpsHealthMenuNumbering(MenuCoherence, unittest.TestCase):
         "Warm up the cache (deep)": "_ops_warmup_deep",
         "Validate odoo.conf": "_ops_odoo_conf_check",
         "Warm up a public URL (deep)": "_ops_warmup_url",
+        "Preload the static folders": "_ops_odoo_conf_preload",
+        "Trim addons_path": "_ops_odoo_conf_trim",
     }
 
 

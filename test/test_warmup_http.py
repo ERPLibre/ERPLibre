@@ -1381,6 +1381,20 @@ class TestDeepTargets(unittest.TestCase):
         self.assertEqual(systeme.appels[0][:2], ["systemctl", "show"])
         self.assertIn("erplibre_demo.service", systeme.appels[0])
 
+    def test_local_preloaded_one_control_request(self):
+        serveur = FauxOdoo(routes_publiques())
+        chemin = self.config(serveur.port)
+        with open(chemin, "a") as f:
+            f.write(
+                "workers = 2\nserver_wide_modules = base,web,erplibre_preload_statics\n"
+            )
+        systeme = FauxSystemeLocal(self.dossier)
+        argv = ["--deep", "--local", "--service", "erplibre_demo"]
+        code = self.jouer(argv + ["--repeat", "1"], None, systeme, serveur)
+        self.assertEqual(code, 0, self.erreurs)
+        self.assertEqual(self.chemins.count(warmup.STATIQUE), 1)
+        self.assertEqual(self.chemins.index(warmup.STATIQUE), 2)
+
     def test_without_url_the_default_address(self):
         serveur = FauxOdoo(routes_publiques())
         chemin = self.config(serveur.port)
@@ -2179,6 +2193,106 @@ class TestStaticRequestPerProbe(unittest.TestCase):
         self.assertEqual(chemins.count(warmup.STATIQUE), 2)
         # Les deux sondes et leur statique précèdent le préchauffage.
         self.assertEqual(chemins.index(warmup.STATIQUE) < 4, True)
+
+
+class TestPreloadedStatics(unittest.TestCase):
+    """Avec le module server-wide de préchargement, le processus maître a
+    déjà bâti la liste des dossiers statiques : une seule requête
+    statique, comme contrôle, après les sondes."""
+
+    MODULE = "erplibre_preload_statics"
+
+    def config(self, dossier, port, workers, server_wide):
+        chemin = os.path.join(dossier, "config.conf")
+        with open(chemin, "w") as f:
+            f.write(
+                f"[options]\nhttp_port = {port}\nworkers = {workers}\n"
+                f"db_name = base1\nserver_wide_modules = {server_wide}\n"
+            )
+        return chemin
+
+    def test_detection(self):
+        cas = (
+            ([], {}, False),
+            ([], {"server_wide_modules": f"base,web,{self.MODULE}"}, True),
+            ([f"--load=base,{self.MODULE}"], {}, True),
+            (
+                ["--load", "base,web"],
+                {"server_wide_modules": f"base,web,{self.MODULE}"},
+                False,
+            ),
+        )
+        for argv, config, attendu in cas:
+            with self.subTest(argv=argv, config=config):
+                self.assertIs(warmup.prechargement_actif(argv, config), attendu)
+
+    def test_default_mode_one_static_request(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            with FauxOdoo({"/web/login": (200, {}, "ok")}) as serveur:
+                chemin = self.config(
+                    dossier, serveur.port, 3, f"base,web,{self.MODULE}"
+                )
+                sortie = io.StringIO()
+                with contextlib.redirect_stdout(sortie):
+                    self.assertEqual(warmup.main(["-c", chemin]), 0)
+                chemins = serveur.chemins()
+        self.assertEqual(chemins.count("/web/login?db=base1"), 3)
+        self.assertEqual(chemins.count(warmup.STATIQUE), 1)
+        self.assertEqual(chemins[-1], warmup.STATIQUE)
+        # Le mode par défaut se tait : sa seule ligne reste l'adresse.
+        self.assertEqual(len(sortie.getvalue().splitlines()), 1)
+
+    def test_deep_mode_one_control_request(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            with FauxOdoo(routes_publiques()) as serveur:
+                chemin = self.config(
+                    dossier, serveur.port, 2, f"base,web,{self.MODULE}"
+                )
+                sortie = io.StringIO()
+                with (
+                    contextlib.redirect_stdout(sortie),
+                    contextlib.redirect_stderr(io.StringIO()),
+                ):
+                    code = warmup.main(["--deep", "-c", chemin])
+                chemins = serveur.chemins()
+        self.assertEqual(code, 0)
+        self.assertEqual(chemins.count(warmup.STATIQUE), 1)
+        self.assertEqual(chemins.index(warmup.STATIQUE), 2)
+        debut = warmup.t(
+            "Static folders listed once by {module} before the workers"
+            " start; control request: {code} in {seconds} s"
+        ).split("{code}")[0]
+        self.assertIn(debut.format(module=self.MODULE), sortie.getvalue())
+
+    def test_slow_control_request_attn(self):
+        modele = (
+            "The static control request took {seconds} s: {module} did"
+            " not list the static folders (see the Odoo log at its"
+            " start)."
+        )
+        for code, secondes, attn in (
+            (200, 0.3, False),
+            (200, warmup.LENTEUR_STATIQUE, True),
+            (0, 0.1, True),
+        ):
+            with self.subTest(code=code, secondes=secondes):
+                sortie = io.StringIO()
+                with contextlib.redirect_stdout(sortie):
+                    warmup.afficher_controle(code, secondes)
+                attendu = warmup.t(modele).format(
+                    module=self.MODULE, seconds=f"{secondes:.1f}"
+                )
+                self.assertEqual(attendu in sortie.getvalue(), attn)
+
+    def test_control_request_measured(self):
+        instants = iter([10.0, 12.5])
+        with mock.patch.object(warmup, "demander_statique", return_value=200):
+            self.assertEqual(
+                warmup.controler_statique(
+                    "http://x" + warmup.STATIQUE, lambda: next(instants)
+                ),
+                (200, 2.5),
+            )
 
 
 class TestExtraPagesAndVerbose(unittest.TestCase):

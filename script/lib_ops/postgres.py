@@ -147,6 +147,16 @@ REQUETE_SESSIONS = (
 
 REQUETE_BASES = "SELECT datname FROM pg_database"
 
+# Les modules dont Odoo charge le code, clé `modules` (liste de noms) :
+# installés, à mettre à jour, à désinstaller — chargés à chaque démarrage
+# tant que la désinstallation n'est pas appliquée — et à installer, que la
+# prochaine mise à jour charge.
+REQUETE_MODULES_CHARGES = (
+    "SELECT json_build_object('modules', (SELECT json_agg(name ORDER BY name)"
+    " FROM ir_module_module WHERE state IN"
+    " ('installed', 'to upgrade', 'to remove', 'to install')))"
+)
+
 # Le nombre de sessions de clients de chaque base du serveur, la sienne
 # exclue, sous la clé `databases` ({base: nombre}) : redémarrer le serveur
 # les coupe toutes. `datname` et `backend_type` se lisent pour les

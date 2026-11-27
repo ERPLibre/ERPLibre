@@ -506,6 +506,33 @@ error, 1 Odoo would refuse the file, 2 could not check. `health_check.py
 --local` reports the same as `odoo_conf`, and it is in `make todo`: `TODO ›
 Execute › Production › Health and warm-up › Validate odoo.conf`.
 
+**Static folders and addons_path.** From Odoo 16, each worker reads the
+manifest of every module of every `addons_path` directory the first time
+it serves a static file, in the order of ten seconds with a full ERPLibre
+`addons_path`, paid by a visitor or by the first PDF report of the worker.
+The server-wide module `erplibre_preload_statics` (in
+`ERPLibre_erplibre_addons`) builds that list once in the main Odoo
+process, before the workers start; every worker, recycled ones included,
+inherits it. It is never installed in a database: it goes in
+`server_wide_modules`, `base,web` kept. It does nothing before Odoo 16
+nor in the gevent process, and a failure is only logged.
+`health_check.py --local` reports `addons_path`: the directories that hold
+no installed module (read-only, in the databases of the instance), never
+the ones of `base`, `web` or a server-wide module. `odoo_conf_check.py
+--preload` adds the module to `server_wide_modules`, `--trim` removes
+those directories from `addons_path`; both write `odoo.conf` only after a
+copy `odoo.conf.bak-YYYYMMDD-HHMMSS`, list the changes first and ask on
+the terminal (`--yes` skips the question, `--dry-run` writes nothing,
+without a terminal nothing is written). `--trim` refuses when the
+installed modules cannot be read or one of them is in no directory; both
+refuse when the unit passes `--load` or `--addons-path`, which win over
+the file. Odoo reads the change at its next start (`update_module.py
+--restart-only`). `warmup_http.py` detects the module and then asks a
+single static file, as a control. `update_module.py` refuses (code 2,
+nothing stopped) a server-wide module given to `-m` that the database has
+not installed: `-u` does nothing for it. Both writes are in `TODO ›
+Execute › Production › Health and warm-up`.
+
 ### Host performance audit
 
 `script/proxmox/host_perf_audit.py` measures, read-only, what limits the

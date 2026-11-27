@@ -1720,5 +1720,286 @@ class TestConnectTo(unittest.TestCase):
         self.assertEqual(args.connect_to, "127.0.0.1")
 
 
+class SystemeBases(FauxSysteme):
+    """psql de théâtre par requête : la liste des bases, puis les modules
+    installés de chacune (`installes` : {base: noms}, None pour une base
+    sans `ir_module_module`)."""
+
+    def __init__(self, installes):
+        super().__init__()
+        self.installes = installes
+
+    def requete(self, argv, env, delai=0):
+        self.requetes.append({"argv": list(argv), "env": env})
+        sql = argv[-1]
+        base = argv[argv.index("-d") + 1]
+        if sql == hc.postgres.REQUETE_BASES:
+            return 0, "".join(f"{nom}\n" for nom in self.installes), ""
+        if sql == hc.postgres.REQUETE_MODULES_CHARGES:
+            noms = self.installes.get(base)
+            if noms is None:
+                return 1, "", 'ERROR: relation "ir_module_module" absente'
+            modules = {nom: "18.0.1.0" for nom in noms}
+            return 0, json.dumps({"modules": modules}) + "\n", ""
+        return 2, "", "requête inattendue"
+
+
+class TestAddonsPath(unittest.TestCase):
+    """`addons_path` en `--local` : dossiers sans module installé, lus en
+    lecture seule ; rien n'est écrit. Arbre et bases inventés."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.wd = d.name
+        with open(os.path.join(self.wd, "run.sh"), "w") as f:
+            f.write("#!/bin/bash\n")
+        self.chemins = {}
+        for dossier, modules in (
+            ("noyau", ("web",)),
+            ("depot_a", ("module_a1", "module_a2")),
+            ("depot_b", ("module_b1",)),
+            ("vide", ()),
+        ):
+            chemin = os.path.join(self.wd, dossier)
+            os.makedirs(chemin)
+            for module in modules:
+                os.makedirs(os.path.join(chemin, module))
+                with open(os.path.join(chemin, module, "__manifest__.py"), "w") as f:
+                    f.write("{}")
+            self.chemins[dossier] = chemin
+
+    def lancer(self, serveur, installes, extra="", db_name="exemple_db"):
+        valeur = ",".join(self.chemins[n] for n in sorted(self.chemins))
+        with open(os.path.join(self.wd, "config.conf"), "w") as f:
+            f.write(
+                f"[options]\nhttp_port = {serveur.port}\nlist_db = False\n"
+                f"addons_path = {valeur}\n" + extra
+            )
+            if db_name:
+                f.write(f"db_name = {db_name}\n")
+        systeme = SystemeBases(installes)
+        systeme.wd = self.wd
+        systeme.euid_valeur = 0
+        avant = sorted(os.listdir(self.wd))
+        sortie = io.StringIO()
+        code = hc.main(
+            ["--local", "--service", "erplibre_demo", "--json"],
+            systeme=systeme,
+            flux=sortie,
+        )
+        self.assertEqual(sorted(os.listdir(self.wd)), avant)
+        checks = {c["id"]: c for c in json.loads(sortie.getvalue())["checks"]}
+        return code, checks.get("addons_path"), systeme
+
+    def test_dossiers_sans_module_installe_attn(self):
+        with FauxOdoo(routes_saines()) as serveur:
+            code, verdict, systeme = self.lancer(
+                serveur, {"exemple_db": ["base", "web", "module_a1"]}
+            )
+        self.assertEqual(code, hc.CODE_OK)
+        self.assertEqual(verdict["status"], "ATTN")
+        self.assertEqual(
+            verdict["data"]["unused_paths"],
+            [self.chemins["depot_b"], self.chemins["vide"]],
+        )
+        self.assertEqual(verdict["data"]["unused_modules"], 1)
+        self.assertEqual(verdict["data"]["databases"], ["exemple_db"])
+        self.assertIn("--trim", verdict["hint"])
+        (requete,) = [
+            r
+            for r in systeme.requetes
+            if r["argv"][-1] == hc.postgres.REQUETE_MODULES_CHARGES
+        ]
+        self.assertIn("default_transaction_read_only=on", requete["env"]["PGOPTIONS"])
+
+    def test_chaque_dossier_porte_un_module_installe(self):
+        installes = ["base", "web", "module_a1", "module_b1"]
+        with FauxOdoo(routes_saines()) as serveur:
+            _code, verdict, _s = self.lancer(serveur, {"exemple_db": installes})
+            # Un dossier vide reste inutile : sans lui, OK.
+            os.rmdir(self.chemins.pop("vide"))
+            _code, verdict, _s = self.lancer(serveur, {"exemple_db": installes})
+        self.assertEqual(verdict["status"], "OK")
+        self.assertFalse(verdict["data"]["preload"])
+
+    def test_sans_db_name_chaque_base_d_odoo_du_serveur(self):
+        installes = {
+            "postgres": None,
+            "base_un": ["base", "module_a1"],
+            "autre_appli": None,
+            "base_deux": ["base", "module_b1"],
+        }
+        with FauxOdoo(routes_saines()) as serveur:
+            _code, verdict, systeme = self.lancer(serveur, installes, db_name="")
+        self.assertEqual(verdict["status"], "ATTN")
+        self.assertEqual(verdict["data"]["unused_paths"], [self.chemins["vide"]])
+        self.assertEqual(verdict["data"]["databases"], ["base_deux", "base_un"])
+        bases = [r["argv"][r["argv"].index("-d") + 1] for r in systeme.requetes]
+        self.assertNotIn("postgres", bases[1:])
+
+    def test_dbfilter_chaque_base_meme_avec_db_name(self):
+        """Avec `dbfilter`, Odoo sert toute base qui lui répond, quel que
+        soit `db_name` : chaque base d'Odoo du serveur est lue."""
+        installes = {
+            "exemple_db": ["base", "web", "module_a1"],
+            "exemple_db2": ["base", "module_b1"],
+        }
+        for extra in ("dbfilter = ^exemple_db.*$\n", "dbfilter = %d\n"):
+            with (
+                self.subTest(extra=extra),
+                FauxOdoo(routes_saines()) as serveur,
+            ):
+                _code, verdict, _s = self.lancer(serveur, installes, extra)
+                self.assertEqual(
+                    verdict["data"]["databases"], ["exemple_db", "exemple_db2"]
+                )
+                self.assertEqual(
+                    verdict["data"]["unused_paths"], [self.chemins["vide"]]
+                )
+        with FauxOdoo(routes_saines()) as serveur:
+            _code, verdict, _s = self.lancer(serveur, installes, "dbfilter = False\n")
+        self.assertEqual(verdict["data"]["databases"], ["exemple_db"])
+
+    def test_modules_charges_par_odoo_comptent_comme_installes(self):
+        """Odoo charge à chaque démarrage un module à désinstaller tant que
+        la désinstallation n'est pas appliquée, et la prochaine mise à jour
+        charge un module à installer : leur dossier reste."""
+        requete = hc.postgres.REQUETE_MODULES_CHARGES
+        for etat in ("installed", "to upgrade", "to remove", "to install"):
+            with self.subTest(etat=etat):
+                self.assertIn(f"'{etat}'", requete)
+
+    def test_module_installe_introuvable_attn(self):
+        with FauxOdoo(routes_saines()) as serveur:
+            _code, verdict, _s = self.lancer(
+                serveur, {"exemple_db": ["base", "web", "module_disparu"]}
+            )
+        self.assertEqual(verdict["status"], "ATTN")
+        self.assertEqual(verdict["data"]["installed_not_found"], ["module_disparu"])
+
+    def test_base_illisible_skip(self):
+        with FauxOdoo(routes_saines()) as serveur:
+            _code, verdict, _s = self.lancer(serveur, {"exemple_db": None})
+        self.assertEqual(verdict["status"], "SKIP")
+        self.assertIn("exemple_db", verdict["message"])
+
+    def test_sans_addons_path_rien_a_juger(self):
+        with FauxOdoo(routes_saines()) as serveur:
+            with open(os.path.join(self.wd, "config.conf"), "w") as f:
+                f.write(f"[options]\nhttp_port = {serveur.port}\n")
+            systeme = SystemeBases({})
+            systeme.wd = self.wd
+            sortie = io.StringIO()
+            hc.main(
+                ["--local", "--service", "erplibre_demo", "--json"],
+                systeme=systeme,
+                flux=sortie,
+            )
+        ids = [c["id"] for c in json.loads(sortie.getvalue())["checks"]]
+        self.assertNotIn("addons_path", ids)
+        self.assertEqual(systeme.requetes, [])
+
+    def test_prechargement_actif_et_message_traduit(self):
+        from script.todo import todo_i18n
+
+        prechargement = hc.addons_path.PRECHARGEMENT
+        os.makedirs(os.path.join(self.chemins["noyau"], prechargement))
+        with open(
+            os.path.join(self.chemins["noyau"], prechargement, "__manifest__.py"),
+            "w",
+        ) as f:
+            f.write("{}")
+        os.rmdir(self.chemins.pop("vide"))
+        with FauxOdoo(routes_saines()) as serveur:
+            _code, verdict, _s = self.lancer(
+                serveur,
+                {"exemple_db": ["base", "web", "module_a1", "module_b1"]},
+                extra=f"server_wide_modules = base,web,{prechargement}\n",
+            )
+        self.assertEqual(verdict["status"], "OK")
+        self.assertTrue(verdict["data"]["preload"])
+        analyse = hc.addons_path.analyser(
+            self.chemins["noyau"],
+            self.wd,
+            {"base"},
+            ["base", "web", prechargement],
+        )
+        resultat = hc.classer_addons_path(analyse, ["exemple_db"], 18)
+        modele = (
+            "Each of the {paths} addons_path directories holds an installed"
+            " module; static folders listed once at start (server-wide"
+            " {module})."
+        )
+        for langue in ("fr", "en"):
+            with (
+                self.subTest(langue=langue),
+                mock.patch.object(todo_i18n, "_current_lang", langue),
+            ):
+                self.assertEqual(
+                    resultat.message(hc.t),
+                    hc.t(modele).format(paths=1, module=prechargement),
+                )
+
+    def test_conseil_vise_l_unite_quand_elle_passe_les_options(self):
+        """`--addons-path` ou `--load` de l'unité l'emportent sur le
+        fichier, et `--trim` ou `--preload` les refusent : le conseil vise
+        alors l'ExecStart de l'unité."""
+        prechargement = hc.addons_path.PRECHARGEMENT
+        os.makedirs(os.path.join(self.chemins["noyau"], prechargement))
+        with open(
+            os.path.join(self.chemins["noyau"], prechargement, "__manifest__.py"),
+            "w",
+        ) as f:
+            f.write("{}")
+        inutiles = hc.addons_path.analyser(
+            ",".join(self.chemins.values()),
+            self.wd,
+            {"base", "web"},
+            ["base", "web"],
+        )
+        resultat = hc.classer_addons_path(inutiles, [], 18, "argv", "config")
+        self.assertEqual(
+            resultat.conseil(hc.t),
+            hc.t(
+                "Remove them from the --addons-path of the unit's ExecStart,"
+                " which wins over the configuration file that"
+                " odoo_conf_check.py --trim edits."
+            ),
+        )
+        resultat = hc.classer_addons_path(inutiles, [], 18, "config", "argv")
+        self.assertNotIn("--preload", resultat.conseil(hc.t))
+        utiles = hc.addons_path.analyser(
+            self.chemins["noyau"], self.wd, {"base"}, ["base", "web"]
+        )
+        resultat = hc.classer_addons_path(utiles, [], 18, "config", "argv")
+        self.assertEqual(resultat.statut, hc.OK)
+        self.assertEqual(
+            resultat.conseil(hc.t),
+            hc.t(
+                "List the static folders once at start: add {module} to the"
+                " --load of the unit's ExecStart."
+            ).format(module=prechargement),
+        )
+        self.assertIn("--preload", hc.classer_addons_path(utiles, [], 18).conseil(hc.t))
+
+    def test_conseil_du_prechargement_seulement_des_odoo_16(self):
+        prechargement = hc.addons_path.PRECHARGEMENT
+        os.makedirs(os.path.join(self.chemins["noyau"], prechargement))
+        with open(
+            os.path.join(self.chemins["noyau"], prechargement, "__manifest__.py"),
+            "w",
+        ) as f:
+            f.write("{}")
+        analyse = hc.addons_path.analyser(
+            ",".join(self.chemins.values()),
+            self.wd,
+            {"base", "web"},
+            ["base", "web"],
+        )
+        self.assertIn("--preload", hc.classer_addons_path(analyse, [], 16).conseil())
+        self.assertNotIn("--preload", hc.classer_addons_path(analyse, [], 15).conseil())
+
+
 if __name__ == "__main__":
     unittest.main()
