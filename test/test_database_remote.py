@@ -401,12 +401,10 @@ class TestListeBasesCli(unittest.TestCase):
         self.assertEqual("", resultat.stdout)
         self.assertIn("Connection Error: injoignable", resultat.stderr)
 
-    @unittest.expectedFailure
     def test_le_fichier_s_execute_avec_python(self):
-        """DÉFAUT : list_remote.py est exécutable mais sa ligne shebang est
-        « #!/usr/bin/env bash » ; lancé directement (./list_remote.py),
-        bash interprète du Python. L'appel du dépôt passe par python3 et
-        n'est pas touché."""
+        """list_remote.py est exécutable et sa ligne shebang nomme Python :
+        lancé directement (./list_remote.py), c'est Python qui l'interprète.
+        L'appel du dépôt passe par python3 et n'en dépend pas."""
         chemin = RACINE / "script/database/list_remote.py"
         self.assertTrue(os.access(chemin, os.X_OK))
         premiere = chemin.read_text(encoding="utf-8").splitlines()[0]
