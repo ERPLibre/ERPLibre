@@ -5180,6 +5180,12 @@ def cache_bypass_apply(args: argparse.Namespace, runner: Runner) -> str:
     nftables. Le fichier la fait survivre au redémarrage du service ;
     l'ensemble évite d'avoir à reposer les règles, ce qui couperait les
     téléchargements des autres VM en cours.
+
+    Une exception DEMANDÉE et refusée termine le programme, avant la
+    création de la VM : sans elle, la VM traverserait le cache. main()
+    l'appelle dans son bloc `Defaire` : cette sortie y retire ce que le
+    lancement a créé (disque, seed ou initrd) ; un fichier présent avant
+    (--force) reste.
     """
     if not getattr(args, "cache_bypass", False):
         return ""
@@ -5198,24 +5204,64 @@ def cache_bypass_apply(args: argparse.Namespace, runner: Runner) -> str:
     mac = mac_du_network(args.network) or mac_neuve(macs_deja_prises(runner))
     args.network = network_avec_mac(args.network, mac)
 
+    langue = langue_des_messages(args)
     geste = (
         f"{shlex.quote(CACHE_BIN)} --bypass-add {shlex.quote(mac)}"
         f" --bypass-name {shlex.quote(args.name)}"
         # La commande passe par sudo, qui retire EL_LANG : la langue du
         # message du binaire va donc en option.
-        f" --lang {shlex.quote(langue_des_messages(args))}"
+        f" --lang {shlex.quote(langue)}"
     )
-    if shutil.which("nft"):
-        # Le binaire écrit le fichier et rend sur sa sortie le geste à chaud.
-        runner.run(["sh", "-c", f"{geste} | nft -f -"], privileged=True)
-    else:
-        # Sans nft, les règles sont des « -A » iptables sans ensemble nommé :
-        # l'exception ne peut entrer qu'en reposant la chaîne entière, ce que
-        # fait le redémarrage du service.
-        runner.run(["sh", "-c", geste], privileged=True)
+    avec_nft = bool(shutil.which("nft"))
+    # Le binaire écrit le fichier et rend sur sa sortie le geste à chaud.
+    # Sans nft, les règles sont des « -A » iptables sans ensemble nommé :
+    # l'exception ne peut entrer qu'en reposant la chaîne entière, ce que
+    # fait le redémarrage du service.
+    code, _ = runner.run(
+        ["sh", "-c", shell_bypass(geste) if avec_nft else geste],
+        privileged=True,
+        check=False,
+        capture=True,
+    )
+    if code:
+        # Continuer ferait créer une VM qui traverse le cache alors que
+        # l'appelant a demandé le contraire, sans que rien ne le dise plus
+        # loin. Arrêter ici, avant virt-install, ne laisse aucun domaine : un
+        # SystemExit non nul, que `Defaire` traite comme tout échec. Le motif
+        # du refus vient d'être affiché par le binaire.
+        sys.exit(
+            _pick(
+                (
+                    f"Erreur : exception au cache non posée pour {args.name}"
+                    f" ({mac}), déploiement arrêté avant la création de la"
+                    " VM.",
+                    f"Error: cache exception not set for {args.name}"
+                    f" ({mac}), deployment stopped before the VM is"
+                    " created.",
+                ),
+                langue,
+            )
+        )
+    if not avec_nft:
         runner.run(["systemctl", "restart", CACHE_SERVICE], privileged=True)
     print(f"  VM soustraite au cache : {mac}")
     return mac
+
+
+def shell_bypass(geste: str, nft: str = "nft") -> str:
+    """Ligne sh qui lance `geste` et passe sa sortie à « nft -f - ».
+
+    Rend un code non nul si le BINAIRE échoue, et non seulement si nft
+    échoue. Un tube direct « geste | nft -f - » rend le code de son dernier
+    membre, et nft réussit sur une entrée vide : un refus du binaire y
+    passerait pour un succès. La sortie transite donc par une variable, dont
+    l'affectation rend le code de la substitution ; nft n'est pas lancé.
+
+    `nft` est la commande qui lance nft, privilège compris (« sudo nft »)
+    quand la ligne ne tourne pas déjà en root. Sert à chaque geste du
+    binaire sur la liste des exceptions : pose, retrait, ménage.
+    """
+    return f'regle=$({geste}) && printf "%s\\n" "$regle" | {nft} -f -'
 
 
 def langue_des_messages(args: argparse.Namespace) -> str:

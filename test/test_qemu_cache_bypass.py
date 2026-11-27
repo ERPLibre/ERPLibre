@@ -18,8 +18,11 @@ rencontrera jamais le cache.
 """
 
 import argparse
+import io
 import sys
+import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -164,6 +167,215 @@ class TestLExceptionEstPoseeAvant(unittest.TestCase):
             any("systemctl" in c and "restart" in c for c in dit),
             f"le service n'est pas reposé : {dit}",
         )
+
+
+class TestUnRefusArreteLeDeploiement(unittest.TestCase):
+    """Une exception demandée et non posée laisserait la VM traverser le
+    cache qu'on lui demandait d'éviter, sans que rien ne le dise ensuite."""
+
+    def poser(self, args, code, nft="/usr/bin/nft"):
+        runner = FauxRunner(
+            {
+                "is-active": (0, ""),
+                "--bypass-add": (code, "exception refusée : motif\n"),
+            }
+        )
+        with (
+            mock.patch.object(deploy_qemu.os.path, "isfile", return_value=True),
+            mock.patch.object(deploy_qemu.shutil, "which", return_value=nft),
+            mock.patch.object(deploy_qemu, "macs_deja_prises", return_value=set()),
+        ):
+            return runner, deploy_qemu.cache_bypass_apply(args, runner)
+
+    def test_un_refus_termine_le_programme(self):
+        args = args_neufs()
+        with self.assertRaises(SystemExit) as fin:
+            self.poser(args, 1)
+        message = str(fin.exception.code)
+        self.assertIn("vm-essai", message)
+        self.assertIn(deploy_qemu.mac_du_network(args.network), message)
+        self.assertEqual(message.count("\n"), 0, "une seule ligne")
+
+    def test_le_message_suit_la_langue(self):
+        args = args_neufs()
+        args.lang = "en"
+        with self.assertRaises(SystemExit) as fin:
+            self.poser(args, 1)
+        self.assertIn("deployment stopped", str(fin.exception.code))
+
+    def test_sans_nft_un_refus_ne_redemarre_pas_le_service(self):
+        """Redémarrer reposerait les règles pour rien : le fichier n'a pas
+        changé, et les téléchargements des autres VM seraient coupés."""
+        args = args_neufs()
+        runner = FauxRunner({"is-active": (0, ""), "--bypass-add": (1, "refus\n")})
+        with (
+            mock.patch.object(deploy_qemu.os.path, "isfile", return_value=True),
+            mock.patch.object(deploy_qemu.shutil, "which", return_value=None),
+            mock.patch.object(deploy_qemu, "macs_deja_prises", return_value=set()),
+            self.assertRaises(SystemExit),
+        ):
+            deploy_qemu.cache_bypass_apply(args, runner)
+        dit = [" ".join(c) for c in runner.commandes]
+        self.assertFalse(any("restart" in c for c in dit), dit)
+
+    def test_une_exception_posee_laisse_continuer(self):
+        args = args_neufs()
+        _, mac = self.poser(args, 0)
+        self.assertTrue(mac)
+
+    def test_la_pose_precede_la_creation(self):
+        """L'arrêt ne vaut que s'il survient AVANT virt-install."""
+        src = (RACINE / "script" / "qemu" / "deploy_qemu.py").read_text(
+            encoding="utf-8"
+        )
+        appel = src.index("    cache_bypass_apply(args, runner)\n")
+        self.assertLess(appel, src.index("    virt_install(args,"))
+
+
+class TestUnRefusDefaitLeDisque(unittest.TestCase):
+    """main() entier, chaque étape système remplacée par un faux, sauf la
+    pose de l'exception : un refus survient une fois le disque et le seed
+    écrits, et passe par l'annulation de `Defaire` comme tout échec."""
+
+    def lancer(self, dossier, code_pose):
+        """Rend (SystemExit levé ou None, commandes rm, faux virt_install)."""
+        runner = FauxRunner(
+            {
+                "is-active": (0, ""),
+                "--bypass-add": (code_pose, "exception refusée : motif\n"),
+            }
+        )
+        virt = mock.Mock()
+        isfile, which = deploy_qemu.os.path.isfile, deploy_qemu.shutil.which
+        argv = [
+            "deploy_qemu.py",
+            "--distro",
+            "debian",
+            "--name",
+            "vm-essai",
+            "--disk-dir",
+            str(dossier),
+            "--seed-dir",
+            str(dossier),
+            "--no-verify",
+            "--no-wait-ip",
+            "--cache-bypass",
+            str(dossier / "image.qcow2"),
+        ]
+        faux = {
+            "Runner": lambda **_kw: runner,
+            "ensure_tools": mock.Mock(),
+            "preflight_firmware": mock.Mock(),
+            "host_arch": lambda: "amd64",
+            "image_candidates": lambda *a, **k: ["https://x.invalid/i"],
+            "download_image": mock.Mock(),
+            "verify_pinned_sha256": mock.Mock(),
+            "image_en_cache": lambda _p: True,
+            "resolve_password": lambda _a: "$6$faux",
+            "load_ssh_keys": lambda _p: [],
+            "prepare_disk": lambda _i, disk, *_a: disk.touch(),
+            "build_cloud_config": lambda *a: "",
+            "build_seed": lambda _c, _h, seed, *_a: seed.touch(),
+            "osinfo_arg": lambda *a: "debian13",
+            "ensure_network": mock.Mock(),
+            "macs_deja_prises": lambda _r: set(),
+            "virt_install": virt,
+            "domaine_present": lambda *_a: False,
+        }
+        with (
+            mock.patch.object(sys, "argv", argv),
+            mock.patch.multiple(deploy_qemu, **faux),
+            # Seuls le binaire du cache et nft sont donnés présents.
+            mock.patch.object(
+                deploy_qemu.os.path,
+                "isfile",
+                side_effect=lambda p: p == deploy_qemu.CACHE_BIN or isfile(p),
+            ),
+            mock.patch.object(
+                deploy_qemu.shutil,
+                "which",
+                side_effect=lambda n, *a, **k: (
+                    "/usr/bin/nft" if n == "nft" else which(n, *a, **k)
+                ),
+            ),
+            redirect_stdout(io.StringIO()),
+            mock.patch("sys.stderr", io.StringIO()),
+        ):
+            try:
+                deploy_qemu.main()
+                fin = None
+            except SystemExit as exc:
+                fin = exc
+        rms = [c for c in runner.commandes if c[:1] == ["rm"]]
+        return fin, rms, virt
+
+    def test_un_refus_retire_le_disque_et_le_seed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dossier = Path(tmp)
+            fin, rms, virt = self.lancer(dossier, 1)
+        self.assertIsNotNone(fin)
+        self.assertIn("vm-essai", str(fin.code))
+        virt.assert_not_called()
+        self.assertEqual(
+            [
+                [
+                    "rm",
+                    "-f",
+                    "--",
+                    str(dossier / "vm-essai.qcow2"),
+                    str(dossier / "vm-essai-seed.iso"),
+                ]
+            ],
+            rms,
+        )
+
+    def test_une_exception_posee_ne_retire_rien(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fin, rms, virt = self.lancer(Path(tmp), 0)
+        self.assertIsNone(fin)
+        virt.assert_called_once()
+        self.assertEqual([], rms)
+
+
+class TestLaLigneShellRendLeCodeDuBinaire(unittest.TestCase):
+    """Lancée pour de vrai par sh, avec un faux nft en tête du PATH.
+
+    Un tube direct « binaire | nft -f - » rend le code de nft, qui réussit
+    sur une entrée vide : un refus du binaire y passe pour un succès.
+    """
+
+    def lancer(self, geste):
+        import subprocess
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as dossier:
+            recu = Path(dossier) / "recu"
+            # Le PATH remplacé perd la doublure du lanceur : un sudo qui
+            # refuse en tient lieu, et nft écrit ce qu'il reçoit.
+            doublures = {"nft": f'cat > "{recu}"', "sudo": "exit 1"}
+            for nom, corps in doublures.items():
+                outil = Path(dossier) / nom
+                outil.write_text(f"#!/bin/sh\n{corps}\n", encoding="utf-8")
+                outil.chmod(0o755)
+            fini = subprocess.run(
+                ["sh", "-c", deploy_qemu.shell_bypass(geste)],
+                env={"PATH": f"{dossier}:/usr/bin:/bin"},
+                capture_output=True,
+                text=True,
+            )
+            lu = recu.read_text(encoding="utf-8") if recu.exists() else None
+        return fini.returncode, lu
+
+    def test_un_refus_du_binaire_rend_un_echec(self):
+        code, lu = self.lancer("echo 'exception refusée' >&2; exit 1")
+        self.assertNotEqual(code, 0)
+        self.assertIsNone(lu, "nft lancé malgré le refus")
+
+    def test_le_geste_rendu_parvient_a_nft(self):
+        geste = "echo 'add element ip t bypass { 52:54:00:00:00:01 }'"
+        code, lu = self.lancer(geste)
+        self.assertEqual(code, 0)
+        self.assertEqual(lu, "add element ip t bypass { 52:54:00:00:00:01 }\n")
 
 
 class TestLExceptionLemporteSurLAutorite(unittest.TestCase):
