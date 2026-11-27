@@ -542,18 +542,16 @@ class TestGetRepoFromModuleMain(unittest.TestCase):
             ],
         )
 
-    @unittest.expectedFailure
     def test_sans_module_argparse_refuse_la_commande(self):
-        """DÉFAUT : --module n'est pas obligatoire, mais main() appelle
-        config.module.split(";") sans le vérifier. Sans --module, le script
-        meurt sur un AttributeError (None n'a pas de split) au lieu d'un
-        message d'usage d'argparse."""
+        """--module est obligatoire : sans lui, argparse refuse la commande
+        avec son message d'usage et le code 2, avant toute exécution."""
         faux = _FauxExecute()
         try:
             _sortie, erreur, code = self._lancer(faux, [])
         except AttributeError:
             self.fail("AttributeError au lieu d'un refus d'argparse")
         self.assertEqual(code, 2)
+        self.assertIn("--module", erreur)
         self.assertEqual(faux.appels, [])
 
 
