@@ -311,6 +311,24 @@ def default_target_index(lst_version, actuelle, declared=None):
     return nombres.index(atteinte) + 1
 
 
+def migration_file_problem(chemin):
+    """Ce qui empêche `chemin` de servir de sauvegarde, ou None s'il sert.
+
+    Le chemin vient d'une saisie, du navigateur de fichiers (None quand on
+    l'annule) ou d'une migration reprise. Vérifié AVANT d'être retenu : un
+    chemin enregistré dans la progression revient à chaque reprise, et un
+    fichier absent ou qui n'est pas une archive zip ferait tomber la
+    migration sur une trace Python au lieu d'un message.
+    """
+    if not chemin:
+        return t("No backup file chosen, the migration stops.")
+    if not os.path.isfile(chemin):
+        return f"{t('This backup file does not exist:')} {chemin}"
+    if not zipfile.is_zipfile(chemin):
+        return f"{t('This backup file is not a zip archive:')} {chemin}"
+    return None
+
+
 def database_name_from_file(chemin, defaut="test", limite=NOM_BASE_MAX):
     """Le nom de base que suggère le fichier de sauvegarde.
 
@@ -1490,6 +1508,10 @@ class TodoUpgrade:
                     )
                     return
 
+            probleme = migration_file_problem(self.file_path)
+            if probleme:
+                print(f"❌ {probleme}")
+                return
             self.dct_progression["migration_file"] = self.file_path
             self.write_config()
 
@@ -1500,6 +1522,11 @@ class TodoUpgrade:
                 self.file_path, default_database_name
             )
 
+        # Une reprise relit le chemin retenu : le fichier a pu partir depuis.
+        probleme = migration_file_problem(self.file_path)
+        if probleme:
+            print(f"❌ {probleme}")
+            return
         print(f"✅ {t('Open file')} {self.file_path}")
         with zipfile.ZipFile(self.file_path, "r") as zip_ref:
             manifest_file_1 = zip_ref.open("manifest.json")

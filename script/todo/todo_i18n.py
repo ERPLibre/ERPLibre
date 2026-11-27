@@ -14110,6 +14110,18 @@ TRANSLATIONS = {
         "fr": "Ouverture du fichier",
         "en": "Open file",
     },
+    "No backup file chosen, the migration stops.": {
+        "fr": "Aucun fichier de sauvegarde choisi, la migration s'arrête.",
+        "en": "No backup file chosen, the migration stops.",
+    },
+    "This backup file does not exist:": {
+        "fr": "Ce fichier de sauvegarde n'existe pas :",
+        "en": "This backup file does not exist:",
+    },
+    "This backup file is not a zip archive:": {
+        "fr": "Ce fichier de sauvegarde n'est pas une archive zip :",
+        "en": "This backup file is not a zip archive:",
+    },
     "Detected Odoo CE version": {
         "fr": "Version Odoo CE détectée",
         "en": "Detected Odoo CE version",
