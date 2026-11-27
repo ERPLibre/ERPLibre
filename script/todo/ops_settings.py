@@ -128,6 +128,11 @@ REINSTALLATIONS = (
         "_ops_warmup_unit_install",
         N_("Reinstall the warm-up after each start now?"),
     ),
+    (
+        "erplibre-health-",
+        "_ops_health_timer_install",
+        N_("Reinstall the scheduled health check now?"),
+    ),
 )
 
 # Champs dont l'outil détecte la valeur quand le profil n'en donne pas.
@@ -154,6 +159,7 @@ def nom_groupe(groupe):
         "log_check": t("Odoo journal"),
         "mail_retry": t("Outgoing mail"),
         "health_check": t("Health check"),
+        "health_timer": t("Scheduled health check"),
         "warmup": t("Deep warm-up"),
         "warmup_unit": t("Warm-up after each start"),
         "odoo_conf": t("Odoo configuration check"),

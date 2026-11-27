@@ -9,7 +9,8 @@ toute la logique : `script/odoo/update_module.py` (mise à jour),
 restauration dans une nouvelle base),
 `script/systemd/install_backup_timer.py` (sauvegarde planifiée),
 `script/systemd/install_warmup_unit.py` (préchauffage profond après chaque
-démarrage d'Odoo),
+démarrage d'Odoo), `script/systemd/install_health_timer.py` (santé
+périodique de l'instance, ou de l'hôte Proxmox VE),
 `script/odoo/log_check.py` (journal d'Odoo), `script/odoo/mail_retry.py`
 (courriels en échec d'envoi), `script/odoo/health_check.py` (santé de
 l'instance ou d'une URL publique), `script/odoo/warmup_http.py --deep`
@@ -49,6 +50,9 @@ la base.
 Le déployeur du préchauffage simule sans option : la simulation est
 l'outil seul, et l'exécution réelle porte `--apply --yes` (la question est
 posée par le menu) ; la clé d'API du profil lui arrive par `--credential`.
+Celui de la santé périodique suit les mêmes deux temps, sans secret ;
+sur un hôte Proxmox VE, le menu demande d'abord sa cible, et `--host` y
+vise l'hôte plutôt que l'instance.
 
 Une simulation qui refuse (code non nul) arrête là : il n'y a rien à
 confirmer. L'état des sauvegardes, le journal d'Odoo, la liste des
@@ -113,6 +117,9 @@ from script.todo import ops_settings, todo_journal
 from script.todo.system_menu import affichable, entier
 from script.todo.todo_i18n import t
 
+# Présent sur un hôte Proxmox VE seulement : la santé périodique y demande
+# alors sa cible (l'instance ou l'hôte).
+DOSSIER_PVE = "/etc/pve"
 # Le dossier d'état par défaut de log_check.py, quand le profil n'en donne
 # pas.
 ETAT_LOG_CHECK = "/var/lib/erplibre-logcheck"
@@ -626,6 +633,18 @@ class OpsMenuMixin:
                     "Remove the warm-up after each start - Odoo is not touched"
                 )
             },
+            {
+                "prompt_description": t(
+                    "Install or update the scheduled health check - of the"
+                    " instance, or of this Proxmox VE host; simulate,"
+                    " confirm, then run with sudo"
+                )
+            },
+            {
+                "prompt_description": t(
+                    "Remove the scheduled health check - Odoo is not touched"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -643,6 +662,10 @@ class OpsMenuMixin:
                 self._ops_warmup_unit_install()
             elif status == "5":
                 self._ops_warmup_unit_remove()
+            elif status == "6":
+                self._ops_health_timer_install()
+            elif status == "7":
+                self._ops_health_timer_remove()
             else:
                 print(t("Command not found !"))
 
@@ -1280,6 +1303,71 @@ class OpsMenuMixin:
             "warmup_unit",
             ["--remove"] + self._ops_base("warmup_unit"),
             t("Remove the warm-up after each start? Odoo is not touched."),
+            avec_secrets=False,
+        )
+
+    def _ops_sante_cible(self):
+        """`[]` pour l'instance, `["--host"]` pour l'hôte, None sur une
+        réponse inconnue. La question n'est posée que sur un hôte Proxmox
+        VE (`DOSSIER_PVE` est un dossier) : ailleurs, c'est l'instance."""
+        if not os.path.isdir(DOSSIER_PVE):
+            return []
+        reponse = input(
+            t("Health of: 1 = the Odoo instance, 2 = this Proxmox VE host (root) [1]: ")
+        ).strip()
+        if reponse in ("", "1"):
+            return []
+        if reponse == "2":
+            return ["--host"]
+        print(t("Cancelled: expected 1 or 2."))
+        return None
+
+    def _ops_health_timer_install(self):
+        """Installe ou met à jour la santé périodique de l'instance, ou de
+        l'hôte Proxmox VE (`--host`, lancée sous root). Le calendrier se
+        tape ici ; vide, l'outil prend celui du profil, sinon le sien. Le
+        reste vient du profil."""
+        cible = self._ops_sante_cible()
+        if cible is None:
+            return
+        calendrier = self._ops_valeur(
+            "health_timer", "on_calendar"
+        ) or self._ops_defaut("health_timer", "on_calendar")
+        tape = input(
+            t("When to check, OnCalendar (empty = {value}): ").format(
+                value=affichable(calendrier)
+            )
+        ).strip()
+        args = list(cible)
+        if tape:
+            args += ["--on-calendar", tape]
+            calendrier = tape
+        if cible:
+            question = t(
+                "Install or update the scheduled health of this host ({calendar})?"
+            ).format(calendar=affichable(calendrier))
+        else:
+            question = t(
+                "Install or update the scheduled health check of {service}"
+                " ({calendar})?"
+            ).format(
+                service=affichable(self._ops_service() or "—"),
+                calendar=affichable(calendrier),
+            )
+        self._ops_deployer("health_timer", args, question, avec_secrets=False)
+
+    def _ops_health_timer_remove(self):
+        cible = self._ops_sante_cible()
+        if cible is None:
+            return
+        if cible:
+            question = t("Remove the scheduled health of this host?")
+        else:
+            question = t("Remove the scheduled health check? Odoo is not touched.")
+        self._ops_deployer(
+            "health_timer",
+            cible + ["--remove"],
+            question,
             avec_secrets=False,
         )
 

@@ -122,6 +122,12 @@ EXEMPLES = {
     },
     "warmup_unit": {"delay": 60, "verbose": True},
     "odoo_conf": {"cpus": 4, "memory_mb": 8192, "verbose": True},
+    "health_timer": {
+        "on_calendar": "*-*-* *:20:00",
+        "randomized_delay": "2min",
+        "on_failure": "notification-exemple@%n.service",
+        "verbose": True,
+    },
     "host_perf_audit": {
         "duration": "5m",
         "interval": 10,
@@ -300,6 +306,23 @@ CAS = {
         (["--file", "/var/tmp/exemple.conf", "--preload"], 0, 0),
         (["--file", "/var/tmp/exemple.conf", "--trim"], 2, 2),
         (["--yes"], 2, 2),
+    ],
+    "health_timer": [
+        ([], 0, 0),
+        (["--apply", "--yes", "--on-calendar", "daily"], 0, 0),
+        (["--remove", "--service", "odoo-exemple"], 0, 0),
+        (["--url", "https://autre.example.org", "--assets"], 0, 0),
+        (["--host"], 0, 0),
+        (["--host", "--remove", "--apply", "--yes"], 0, 0),
+        (["--yes"], 2, 2),
+        (["--host", "--url", URL], 2, 2),
+        (["--host", "--service", "odoo-exemple"], 2, 2),
+        # Le profil plein porte le domaine et l'URL qui rendent ces options
+        # utiles.
+        (["--dkim-selector", "autre"], 2, 0),
+        (["--connect-to", "127.0.0.1"], 2, 0),
+        (["--on-calendar", "02:30 \x1b"], 2, 2),
+        (["--on-failure", "a b"], 2, 2),
     ],
     "host_perf_audit": [
         ([], 0, 0),
@@ -693,6 +716,11 @@ PARTIELS = (
     (
         "warmup_unit",
         {"warmup": {"api_key_file": "/srv/cle"}},
+        [],
+    ),
+    (
+        "health_timer",
+        {"health_check": {"connect_to": "127.0.0.1", "dkim_selector": "x"}},
         [],
     ),
     (

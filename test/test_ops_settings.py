@@ -487,6 +487,29 @@ class TestEnregistrer(Base):
         self.assertFalse(todo._ops_backup_timer_install.called)
         self.assertIn(unite, sortie)
 
+    def test_reinstallation_de_la_sante_periodique_proposee(self):
+        # Le calendrier est fixé à l'installation : l'éditer propose le
+        # déployeur de la santé, et lui seul.
+        ecrire_profil(instance={"db": "exemple_db"})
+        unite = "erplibre-health-odoo-exemple.service"
+        Path(self.unites, unite).write_text(
+            f"[Service]\nWorkingDirectory={ops_settings.RACINE}\n"
+            f"ExecStart=/usr/bin/python3 x.py --profile {chemin_profil()}\n",
+            encoding="utf-8",
+        )
+        brouillon = self.brouillon()
+        brouillon.definir(champ("health_timer", "on_calendar"), "daily")
+        todo = nouveau_todo()
+        todo._ops_health_timer_install = mock.Mock()
+        todo._ops_warmup_unit_install = mock.Mock()
+        ecrit, sortie, confirm = self.enregistrer(
+            brouillon, confirmations=[True], todo=todo
+        )
+        self.assertTrue(ecrit)
+        self.assertTrue(todo._ops_health_timer_install.called)
+        self.assertFalse(todo._ops_warmup_unit_install.called)
+        self.assertIn(unite, sortie)
+
     def test_champ_direct_ne_propose_rien(self):
         ecrire_profil()
         Path(self.unites, "erplibre-backup-exemple_db.service").write_text(

@@ -164,8 +164,10 @@ def compte_par_defaut(args, plan):
         plan.utilisateur = "root"
 
 
-def refuser_root(plan, systeme):
-    """Refus si le compte du préchauffage est root (uid 0) ou inconnu."""
+def refuser_root(plan, systeme, modele=None):
+    """Refus si le compte de l'unité est root (uid 0) ou inconnu. `modele`
+    (marqué par `N_`, paramètre `{user}`) remplace le message du refus
+    root, celui du préchauffage par défaut."""
     try:
         uid = systeme.uid(plan.utilisateur)
     except KeyError:
@@ -174,7 +176,8 @@ def refuser_root(plan, systeme):
         )
     if uid == 0:
         raise service.Refus(
-            service.N_(
+            modele
+            or service.N_(
                 "The warm-up never runs as root ({user}): give --user with"
                 " an unprivileged account, such as the Odoo account."
             ),
@@ -182,20 +185,26 @@ def refuser_root(plan, systeme):
         )
 
 
-def wanted_by(texte):
-    """La valeur de `WantedBy=` d'un texte d'unité, "" sans elle."""
+def directive(texte, nom):
+    """La valeur de la première directive `nom` d'un texte d'unité, "" sans
+    elle."""
     for ligne in texte.splitlines():
         cle, egal, valeur = ligne.strip().partition("=")
-        if egal and cle.strip() == "WantedBy":
+        if egal and cle.strip() == nom:
             return valeur.strip()
     return ""
 
 
-def refuser_autre_instance(chemin, unite_odoo):
-    """Refus si l'unité marquée `chemin` sert une autre unité Odoo que
-    `unite_odoo` : deux unités Odoo peuvent donner le même nom
-    (`nom_unite`)."""
-    autre = wanted_by(minuterie.texte_unite(chemin, MARQUE))
+def wanted_by(texte):
+    """La valeur de `WantedBy=` d'un texte d'unité, "" sans elle."""
+    return directive(texte, "WantedBy")
+
+
+def refuser_autre_instance(chemin, unite_odoo, marque=MARQUE, nom="WantedBy"):
+    """Refus si l'unité marquée `marque` en `chemin` sert une autre unité
+    Odoo que `unite_odoo`, lue dans sa directive `nom` : deux unités Odoo
+    peuvent donner le même nom (`nom_unite`)."""
+    autre = directive(minuterie.texte_unite(chemin, marque), nom)
     if autre and autre != unite_odoo:
         raise service.Refus(
             service.N_("{path} serves another Odoo unit, {unit}: nothing was changed."),
@@ -204,11 +213,12 @@ def refuser_autre_instance(chemin, unite_odoo):
         )
 
 
-def choisir_checkout(wd):
+def choisir_checkout(wd, outil=OUTIL, marque=MARQUE_OUTIL):
     """(checkout, interpréteur) : le dossier de travail de l'unité si son
-    outil porte `MARQUE_OUTIL`, sinon le checkout de ce script."""
-    outil = os.path.join(wd or "", OUTIL)
-    checkout = wd if wd and minuterie._contient(outil, MARQUE_OUTIL) else RACINE
+    `outil` (chemin relatif) porte `marque`, sinon le checkout de ce
+    script."""
+    chemin = os.path.join(wd or "", outil)
+    checkout = wd if wd and minuterie._contient(chemin, marque) else RACINE
     python = os.path.join(checkout, ".venv.erplibre", "bin", "python")
     if not os.path.isfile(python):
         python = PYTHON_SYSTEME
@@ -316,20 +326,35 @@ def contenu_service(
     )
 
 
-def verifier_acces(plan, checkout, python, systeme, rapport):
+def verifier_acces(
+    plan,
+    checkout,
+    python,
+    systeme,
+    rapport,
+    outil=OUTIL,
+    avertissement=None,
+    refus=None,
+):
     """Refus si le compte de l'unité ne peut pas exécuter `python` ou lire
-    l'outil (`runuser -u COMPTE -- test`). Hors root, rien n'est vérifié et
-    un avertissement le dit."""
+    `outil` (chemin relatif au checkout) par `runuser -u COMPTE -- test`.
+    Hors root, rien n'est vérifié et un avertissement le dit.
+    `avertissement` (déjà traduit, paramètre `{user}`) et `refus` (marqué
+    par `N_`, paramètres `{user}` et `{path}`) remplacent les messages du
+    préchauffage."""
     if systeme.euid() != 0:
         rapport.attn(
-            t(
-                "Access of {user} to the warm-up tool: not checked (requires sudo)."
+            (
+                avertissement
+                or t(
+                    "Access of {user} to the warm-up tool: not checked (requires sudo)."
+                )
             ).format(user=plan.utilisateur)
         )
         return
     for option, chemin in (
         ("-x", python),
-        ("-r", os.path.join(checkout, OUTIL)),
+        ("-r", os.path.join(checkout, outil)),
     ):
         code, _sortie = systeme.lanceur(
             ["runuser", "-u", plan.utilisateur, "--", "test", option, chemin],
@@ -337,7 +362,8 @@ def verifier_acces(plan, checkout, python, systeme, rapport):
         )
         if code != 0:
             raise service.Refus(
-                service.N_(
+                refus
+                or service.N_(
                     "{user} cannot use {path}: every warm-up would fail."
                     " Give it access, or install from a checkout it can"
                     " read."

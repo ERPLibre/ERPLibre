@@ -464,6 +464,9 @@ third-party service.
 ./script/odoo/warmup_http.py --deep --url https://odoo.example.org --connect-to 127.0.0.1 --workers 4
 ./script/systemd/install_warmup_unit.py
 sudo ./script/systemd/install_warmup_unit.py --apply --credential warmup.api_key=/root/warmup.key
+./script/systemd/install_health_timer.py --on-failure notify-admin@%n
+sudo ./script/systemd/install_health_timer.py --host --apply
+systemctl --failed 'erplibre-*'
 ```
 
 A default deployment exposes the database manager: Odoo keeps
@@ -506,6 +509,31 @@ skips it) and `--remove` takes it away. The API key reaches it only as the
 systemd credential `warmup.api_key` (`--credential` or the absolute path
 of the profile), never in the unit text. It is in `TODO › Execute ›
 Production › systemd timers`.
+
+`script/systemd/install_health_timer.py` schedules the health check: a
+service and a timer, `erplibre-health-<unit>.service` and `.timer`, run
+`health_check.py --local` as the account of the Odoo unit (never root),
+`hourly` by default (`--on-calendar`, `--randomized-delay`), without
+catching up a run missed while the machine was off. On a Proxmox VE host,
+`--host` schedules `host_perf_audit.py --health` as root instead
+(`erplibre-host-health.*`, run by `/usr/bin/python3 -I`); it is refused
+when the audit file or one of its folders can be changed by an account
+other than root, and its code 1 ("something to watch") is not a failure.
+The report goes to the journal (`journalctl -u <service>`). A failed check
+(a FAIL, a host problem, a check that could not run, or 30 minutes
+exceeded) leaves the service `failed`, listed by `systemctl --failed`
+until the next success; `--on-failure UNIT` adds `OnFailure=UNIT`, a
+service systemd starts at each failure, for instance one that mails the
+administrator (`%n` in its name becomes the failed unit); any other unit
+type, such as `poweroff.target`, is refused. The health
+settings come from the `health_check` group of the profile, read again at
+each run when the unit's account can read it; the calendar, the random
+delay and `--on-failure` are fixed at installation. Neither tool reads a
+secret, and a URL carrying credentials is refused, so the unit text holds
+none. Like the warm-up deployer it simulates by default; `--apply` writes
+(root, confirmation, `--yes` skips it) and `--remove` takes both units
+away. It is in `TODO › Execute › Production › systemd timers`, which asks
+for the target on a Proxmox VE host.
 
 **Validate odoo.conf.** Odoo has no command that only checks its
 configuration file, and configparser keeps a comment written after a value

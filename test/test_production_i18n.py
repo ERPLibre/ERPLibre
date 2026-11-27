@@ -26,6 +26,7 @@ FICHIERS = (
     "script/database/odoo_backup.py",
     "script/systemd/install_backup_timer.py",
     "script/systemd/install_warmup_unit.py",
+    "script/systemd/install_health_timer.py",
     "script/todo/ops_menu.py",
     "script/lib_ops/service.py",
     "script/odoo/log_check.py",

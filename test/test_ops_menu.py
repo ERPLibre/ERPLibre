@@ -1597,6 +1597,108 @@ class TestPrechauffageApresDemarrage(Base):
         self.assertEqual(os.listdir(self.tmpfs), [])
 
 
+class TestSantePeriodique(Base):
+    """Le déployeur de la santé périodique simule sans option, sans secret
+    ni base demandée. Sur un hôte Proxmox VE (`DOSSIER_PVE`), le menu
+    demande d'abord la cible ; `--host` vise l'hôte, sans `--service`."""
+
+    def setUp(self):
+        super().setUp()
+        ecrire_profil(health_timer={"on_calendar": "*-*-* *:20:00"})
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        # Absent : ce poste n'est pas un hôte Proxmox VE.
+        self.pve = os.path.join(d.name, "pve")
+        correctif = mock.patch.object(ops_menu, "DOSSIER_PVE", self.pve)
+        correctif.start()
+        self.addCleanup(correctif.stop)
+
+    def test_simulation_accord_puis_sudo(self):
+        for methode, saisies, pve, attendus, absents in (
+            ("_ops_health_timer_install", [""], False, [], ["--host"]),
+            (
+                "_ops_health_timer_install",
+                ["daily"],
+                False,
+                ["--on-calendar", "daily"],
+                ["--host"],
+            ),
+            ("_ops_health_timer_remove", [], False, ["--remove"], ["--host"]),
+            ("_ops_health_timer_install", ["1", ""], True, [], ["--host"]),
+            ("_ops_health_timer_install", ["2", ""], True, ["--host"], []),
+            (
+                "_ops_health_timer_remove",
+                ["2"],
+                True,
+                ["--host", "--remove"],
+                [],
+            ),
+        ):
+            with self.subTest(methode=methode, saisies=saisies):
+                if pve:
+                    os.makedirs(self.pve, exist_ok=True)
+                elif os.path.isdir(self.pve):
+                    os.rmdir(self.pve)
+                jeu = self.jouer(methode, saisies)
+                (simulation,) = jeu.todo.execute.commandes
+                self.assertIn("install_health_timer.py", simulation)
+                self.assertIn(f"--profile {chemin_profil()}", simulation)
+                self.assertNotIn("--apply", simulation)
+                self.assertNotIn("--db", simulation)
+                if "--host" in attendus:
+                    self.assertNotIn("--service", simulation)
+                else:
+                    self.assertIn(f"--service {SERVICE}", simulation)
+                argv = self.reelle(jeu)
+                self.assertEqual(argv[0], "sudo")
+                self.assertTrue(argv[2].endswith("install_health_timer.py"))
+                for option in ("--apply", "--yes", "--profile-sha256"):
+                    self.assertIn(option, argv)
+                for valeur in attendus:
+                    self.assertIn(valeur, argv)
+                for valeur in absents:
+                    self.assertNotIn(valeur, argv)
+                self.assertFalse(any(a.startswith("--credential") for a in argv))
+
+    def test_le_calendrier_du_profil_est_propose(self):
+        questions = []
+
+        def saisir(question=""):
+            questions.append(question)
+            return ""
+
+        todo = nouveau_todo()
+        with (
+            mock.patch("builtins.input", side_effect=saisir),
+            mock.patch(
+                "script.todo.ops_menu.click.confirm", return_value=False
+            ) as confirm,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            todo._ops_health_timer_install()
+        self.assertEqual(
+            questions,
+            [
+                t_("When to check, OnCalendar (empty = {value}): ").format(
+                    value="*-*-* *:20:00"
+                )
+            ],
+        )
+        self.assertIn("*-*-* *:20:00", confirm.call_args.args[0])
+        self.assertIn(SERVICE, confirm.call_args.args[0])
+
+    def test_refus_desaccord_ou_cible_inconnue(self):
+        jeu = self.jouer("_ops_health_timer_install", [""], code=2)
+        self.assertFalse(jeu.terminal.called)
+        self.assertIn(t_("The simulation refused: nothing was done."), jeu.sortie)
+        jeu = self.jouer("_ops_health_timer_install", [""], confirme=False)
+        self.assertFalse(jeu.terminal.called)
+        os.makedirs(self.pve)
+        jeu = self.jouer("_ops_health_timer_remove", ["3"])
+        self.assertEqual(jeu.todo.execute.commandes, [])
+        self.assertIn(t_("Cancelled: expected 1 or 2."), jeu.sortie)
+
+
 class TestLesMenusSontBranches(Base):
     """Chaque entrée de la racine et de chaque sous-menu, jouée au
     clavier, atteint sa méthode."""
@@ -1645,6 +1747,8 @@ class TestLesMenusSontBranches(Base):
         (["7", "3"], "_ops_backup_timer_remove"),
         (["7", "4"], "_ops_warmup_unit_install"),
         (["7", "5"], "_ops_warmup_unit_remove"),
+        (["7", "6"], "_ops_health_timer_install"),
+        (["7", "7"], "_ops_health_timer_remove"),
         (["8", "1"], "_ops_settings_edit"),
         (["8", "2"], "_ops_settings_show"),
         (["8", "3"], "_ops_settings_check"),

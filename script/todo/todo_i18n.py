@@ -35994,6 +35994,126 @@ TRANSLATIONS = {
         "fr": "Des changements ont peut-être déjà été faits : le script d'annulation {directory}/undo-*.sh affiché plus haut remet les valeurs précédentes.",
         "en": "Changes may already have been made: the undo script {directory}/undo-*.sh shown above restores the previous values.",
     },
+    "The health check never runs as root ({user}): give --user with an unprivileged account, such as the Odoo account.": {
+        "fr": "La santé ne tourne jamais sous root ({user}) : donner --user avec un compte sans privilège, comme le compte d'Odoo.",
+        "en": "The health check never runs as root ({user}): give --user with an unprivileged account, such as the Odoo account.",
+    },
+    "Access of {user} to the health check: not checked (requires sudo).": {
+        "fr": "Accès de {user} à la santé : non vérifié (exige sudo).",
+        "en": "Access of {user} to the health check: not checked (requires sudo).",
+    },
+    "{user} cannot use {path}: every scheduled health check would fail. Give it access, or install from a checkout it can read.": {
+        "fr": "{user} ne peut pas utiliser {path} : chaque santé planifiée échouerait. Lui en donner l'accès, ou installer depuis un checkout qu'il peut lire.",
+        "en": "{user} cannot use {path}: every scheduled health check would fail. Give it access, or install from a checkout it can read.",
+    },
+    "{path} is missing: this is not a Proxmox VE host, and --host schedules the health of one.": {
+        "fr": "{path} manque : ce poste n'est pas un hôte Proxmox VE, et --host planifie la santé d'un tel hôte.",
+        "en": "{path} is missing: this is not a Proxmox VE host, and --host schedules the health of one.",
+    },
+    "Install or remove the scheduled health check of an Odoo unit (health_check.py --local, as the unit's account) or, with --host, of this Proxmox VE host (host_perf_audit.py --health, as root): a systemd service and timer. Simulation unless --apply.": {
+        "fr": "Installer ou retirer la santé planifiée d'une unité Odoo (health_check.py --local, sous le compte de l'unité) ou, avec --host, de cet hôte Proxmox VE (host_perf_audit.py --health, sous root) : un service et une minuterie systemd. Simulation sans --apply.",
+        "en": "Install or remove the scheduled health check of an Odoo unit (health_check.py --local, as the unit's account) or, with --host, of this Proxmox VE host (host_perf_audit.py --health, as root): a systemd service and timer. Simulation unless --apply.",
+    },
+    "Write both units (requires sudo), after a confirmation.": {
+        "fr": "Écrire les deux unités (exige sudo), après confirmation.",
+        "en": "Write both units (requires sudo), after a confirmation.",
+    },
+    "Stop and remove the timer and its service.": {
+        "fr": "Arrêter et retirer la minuterie et son service.",
+        "en": "Stop and remove the timer and its service.",
+    },
+    "Schedule host_perf_audit.py --health on this Proxmox VE host, as root, instead of the health check of an Odoo unit.": {
+        "fr": "Planifier host_perf_audit.py --health sur cet hôte Proxmox VE, sous root, au lieu de la santé d'une unité Odoo.",
+        "en": "Schedule host_perf_audit.py --health on this Proxmox VE host, as root, instead of the health check of an Odoo unit.",
+    },
+    "Account running the health check; default: User= of the unit.": {
+        "fr": "Compte qui lance la santé ; par défaut : User= de l'unité.",
+        "en": "Account running the health check; default: User= of the unit.",
+    },
+    "Unit started by systemd at each failure (OnFailure=), such as a mail sender; its name may hold systemd specifiers.": {
+        "fr": "Unité que systemd démarre à chaque échec (OnFailure=), comme un envoi de courriel ; son nom peut porter des spécificateurs systemd.",
+        "en": "Unit started by systemd at each failure (OnFailure=), such as a mail sender; its name may hold systemd specifiers.",
+    },
+    "{path} can be changed by an account other than root, and root would run it: install from a checkout owned by root and writable by root only.": {
+        "fr": "{path} peut être changé par un autre compte que root, et root l'exécuterait : installer depuis un checkout qui appartient à root et où seul root écrit.",
+        "en": "{path} can be changed by an account other than root, and root would run it: install from a checkout owned by root and writable by root only.",
+    },
+    "Health check scheduled: {timer} ({calendar}).": {
+        "fr": "Santé planifiée : {timer} ({calendar}).",
+        "en": "Health check scheduled: {timer} ({calendar}).",
+    },
+    "A failed check leaves {unit} failed until the next success: systemctl --failed lists it.": {
+        "fr": "Une vérification en échec laisse {unit} en échec jusqu'au prochain succès : systemctl --failed la liste.",
+        "en": "A failed check leaves {unit} failed until the next success: systemctl --failed lists it.",
+    },
+    "{unit} is not loaded: OnFailure= would start nothing.": {
+        "fr": "{unit} n'est pas chargée : OnFailure= ne démarrerait rien.",
+        "en": "{unit} is not loaded: OnFailure= would start nothing.",
+    },
+    "Write {service} and {timer}, and start the timer?": {
+        "fr": "Écrire {service} et {timer}, et démarrer la minuterie ?",
+        "en": "Write {service} and {timer}, and start the timer?",
+    },
+    "Remove {timer} and {service}?": {
+        "fr": "Retirer {timer} et {service} ?",
+        "en": "Remove {timer} and {service}?",
+    },
+    "When the health check runs (OnCalendar); default: {value}.": {
+        "fr": "Quand la santé est vérifiée (OnCalendar) ; par défaut : {value}.",
+        "en": "When the health check runs (OnCalendar); default: {value}.",
+    },
+    "--host checks this host: {option} does not apply.": {
+        "fr": "--host vérifie cet hôte : {option} ne s'applique pas.",
+        "en": "--host checks this host: {option} does not apply.",
+    },
+    "Remove the scheduled health check? Odoo is not touched.": {
+        "fr": "Retirer la santé planifiée ? Odoo n'est pas touché.",
+        "en": "Remove the scheduled health check? Odoo is not touched.",
+    },
+    "Remove the scheduled health of this host?": {
+        "fr": "Retirer la santé planifiée de cet hôte ?",
+        "en": "Remove the scheduled health of this host?",
+    },
+    "Remove the scheduled health check - Odoo is not touched": {
+        "fr": "Retirer la santé planifiée - Odoo n'est pas touché",
+        "en": "Remove the scheduled health check - Odoo is not touched",
+    },
+    "Install or update the scheduled health check of {service} ({calendar})?": {
+        "fr": "Installer ou mettre à jour la santé planifiée de {service} ({calendar}) ?",
+        "en": "Install or update the scheduled health check of {service} ({calendar})?",
+    },
+    "Install or update the scheduled health of this host ({calendar})?": {
+        "fr": "Installer ou mettre à jour la santé planifiée de cet hôte ({calendar}) ?",
+        "en": "Install or update the scheduled health of this host ({calendar})?",
+    },
+    "When to check, OnCalendar (empty = {value}): ": {
+        "fr": "Quand vérifier, OnCalendar (vide = {value}) : ",
+        "en": "When to check, OnCalendar (empty = {value}): ",
+    },
+    "Reinstall the scheduled health check now?": {
+        "fr": "Réinstaller la santé planifiée maintenant ?",
+        "en": "Reinstall the scheduled health check now?",
+    },
+    "Scheduled health check": {
+        "fr": "Santé planifiée",
+        "en": "Scheduled health check",
+    },
+    "Install or update the scheduled health check - of the instance, or of this Proxmox VE host; simulate, confirm, then run with sudo": {
+        "fr": "Installer ou mettre à jour la santé planifiée - de l'instance, ou de cet hôte Proxmox VE ; simuler, confirmer, puis lancer avec sudo",
+        "en": "Install or update the scheduled health check - of the instance, or of this Proxmox VE host; simulate, confirm, then run with sudo",
+    },
+    "Health of: 1 = the Odoo instance, 2 = this Proxmox VE host (root) [1]: ": {
+        "fr": "Santé de : 1 = l'instance Odoo, 2 = cet hôte Proxmox VE (root) [1] : ",
+        "en": "Health of: 1 = the Odoo instance, 2 = this Proxmox VE host (root) [1]: ",
+    },
+    "Cancelled: expected 1 or 2.": {
+        "fr": "Annulé : 1 ou 2 attendu.",
+        "en": "Cancelled: expected 1 or 2.",
+    },
+    "--on-failure takes a .service unit, such as a mail sender: {name}": {
+        "fr": "--on-failure prend une unité .service, comme un envoi de courriel : {name}",
+        "en": "--on-failure takes a .service unit, such as a mail sender: {name}",
+    },
 }
 
 

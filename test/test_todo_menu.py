@@ -871,8 +871,8 @@ class TestOpsHostAuditMenuNumbering(MenuCoherence, unittest.TestCase):
 class TestOpsTimersMenuNumbering(MenuCoherence, unittest.TestCase):
     """L'installation et le retrait de la minuterie sont deux entrées :
     un décalage ne peut pas retirer ce qu'on voulait installer sans que la
-    table échoue. Le préchauffage après chaque démarrage suit, ajouté en
-    fin sans renuméroter."""
+    table échoue. Le préchauffage après chaque démarrage suit, puis la
+    santé périodique, ajoutés en fin sans renuméroter."""
 
     SOURCE = TODO_DIR / "ops_menu.py"
     ENTRY = "def _ops_menu_timers(self):"
@@ -885,6 +885,8 @@ class TestOpsTimersMenuNumbering(MenuCoherence, unittest.TestCase):
         "Remove the scheduled backup": "_ops_backup_timer_remove",
         "Install or update the warm-up after each start": ("_ops_warmup_unit_install"),
         "Remove the warm-up after each start": "_ops_warmup_unit_remove",
+        "Install or update the scheduled health check": ("_ops_health_timer_install"),
+        "Remove the scheduled health check": "_ops_health_timer_remove",
     }
 
 

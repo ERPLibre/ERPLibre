@@ -9619,6 +9619,7 @@ PROFIL_GROUPES = (
     "warmup",
     "warmup_unit",
     "odoo_conf",
+    "health_timer",
     PROFIL_GROUPE,
 )
 # Les champs du groupe, dans l'ordre du catalogue, et les options exclues

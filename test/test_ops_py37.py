@@ -41,6 +41,7 @@ PROGRAMMES = (
     "script/database/odoo_backup.py",
     "script/systemd/install_backup_timer.py",
     "script/systemd/install_warmup_unit.py",
+    "script/systemd/install_health_timer.py",
 )
 LIB_OPS = "script/lib_ops/*.py"
 
@@ -55,6 +56,7 @@ EXECUTABLES = (
     "script/database/odoo_backup.py",
     "script/systemd/install_backup_timer.py",
     "script/systemd/install_warmup_unit.py",
+    "script/systemd/install_health_timer.py",
 )
 
 # API absentes de Python 3.7, ou trop limitées : la syntaxe passe le garde,

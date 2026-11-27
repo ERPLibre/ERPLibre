@@ -161,6 +161,10 @@ CHAMPS = collections.OrderedDict(
         ("warmup_unit", ("delay", "verbose")),
         ("odoo_conf", ("cpus", "memory_mb", "verbose")),
         (
+            "health_timer",
+            ("on_calendar", "randomized_delay", "on_failure", "verbose"),
+        ),
+        (
             GROUPE_HOTE,
             (
                 "duration",
@@ -203,6 +207,17 @@ ALIAS = {
     "log_check": {"db": (GROUPE_INSTANCE, "db")},
     "mail_retry": {"db": (GROUPE_INSTANCE, "db")},
     "warmup": {"database": (GROUPE_INSTANCE, "db")},
+    # Le déployeur écrit dans l'unité les réglages de la santé, qu'il lit
+    # dans le groupe `health_check`.
+    "health_timer": {
+        "url": ("health_check", "url"),
+        "connect_to": ("health_check", "connect_to"),
+        "mail_domain": ("health_check", "mail_domain"),
+        "dkim_selector": ("health_check", "dkim_selector"),
+        "mail_days": ("health_check", "mail_days"),
+        "assets": ("health_check", "assets"),
+        "timeout": ("health_check", "timeout"),
+    },
     # Le déployeur écrit dans l'unité les réglages du préchauffage, qu'il
     # lit dans le groupe `warmup`.
     "warmup_unit": {
@@ -323,6 +338,17 @@ EXCLUSIONS = {
         # Refuser plutôt que sonder sans la configuration : choisi par
         # l'appelant (le menu TODO, qui propose alors sudo).
         "strict_config": "mode",
+    },
+    "health_timer": {
+        "service": "identite",
+        "user": "identite",
+        "root": "tests",
+        "apply": "mode",
+        "remove": "mode",
+        # La santé de l'hôte plutôt que celle d'une instance : choisi par
+        # l'entrée du menu ou la ligne de commande.
+        "host": "mode",
+        "yes": "securite",
     },
     "warmup": {
         "config": "defaut_runsh",
@@ -551,6 +577,9 @@ INSTALLATION = frozenset(
         ("backup_timer", "on_calendar"),
         ("backup_timer", "randomized_delay"),
         ("warmup_unit", "delay"),
+        ("health_timer", "on_calendar"),
+        ("health_timer", "randomized_delay"),
+        ("health_timer", "on_failure"),
     ]
 )
 
@@ -573,6 +602,10 @@ def _sans_file(presents):
 
 def _avec_local(presents):
     return "local" in presents
+
+
+def _sans_host(presents):
+    return "host" not in presents
 
 
 Outil = collections.namedtuple(
@@ -644,6 +677,13 @@ OUTILS = (
         "analyser",
         (),
         _sans_file,
+    ),
+    Outil(
+        "health_timer",
+        "script.systemd.install_health_timer",
+        "analyser",
+        (),
+        _sans_host,
     ),
     Outil(
         GROUPE_HOTE,
