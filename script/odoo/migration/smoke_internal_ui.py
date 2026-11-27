@@ -327,7 +327,11 @@ class Session:
             model,
             "fields_get",
             [],
-            {"allfields": [], "attributes": ["type"], "context": context or {}},
+            {
+                "allfields": [],
+                "attributes": ["type"],
+                "context": context or {},
+            },
         )
         if error:
             return None, error
@@ -430,19 +434,59 @@ def _is_missing_method(error):
     )
 
 
+def visible_menu_ids(menus):
+    """Les identifiants que rend `load_menus`, quelle que soit sa forme.
+
+    Jusqu'à la 16, un arbre dont la racine porte `all_menu_ids` et des
+    `children` imbriqués ; depuis la 17, un dict à plat indexé par
+    identifiant, plus la clé `root`. Rend un ensemble vide pour toute autre
+    forme : l'appelant ne filtre alors rien.
+    """
+    if not isinstance(menus, dict):
+        return set()
+    lst_id = set()
+    for cle in menus:
+        if str(cle).isdigit():
+            lst_id.add(int(cle))
+    pile = [menus.get("root", menus)]
+    while pile:
+        menu = pile.pop()
+        if not isinstance(menu, dict):
+            continue
+        lst_id.update(i for i in menu.get("all_menu_ids") or [] if i)
+        if menu.get("id"):
+            lst_id.add(menu["id"])
+        pile.extend(
+            e for e in menu.get("children") or [] if isinstance(e, dict)
+        )
+    return lst_id
+
+
 def menu_rows(session):
     """Les menus que CET utilisateur voit, dans l'ordre où il les voit.
 
-    Par RPC et non par SQL : `ir.ui.menu` filtre selon les droits et rend
-    les noms traduits. Lire la table donnerait des menus inaccessibles et,
-    depuis la 16, un nom en jsonb qu'il faudrait décoder à la main.
+    Par RPC et non par SQL : la lecture rend les noms traduits, là où la
+    table porte, depuis la 16, un nom en jsonb qu'il faudrait décoder à la
+    main. Depuis la 19, `search_read` d'`ir.ui.menu` ne filtre plus selon
+    les groupes : seul `load_menus`, ce que charge le client web, le fait.
+    Ses identifiants restreignent donc la lecture ; s'il manque (Odoo 8 et
+    9) ou échoue, la lecture reste telle quelle, filtrée jusqu'à la 18.
     """
-    return session.call_kw(
+    lst_menu, error = session.call_kw(
         "ir.ui.menu",
         "search_read",
         [[], ["id", "name", "parent_id", "sequence", "action"]],
         {"context": {"lang": "en_US"}},
     )
+    if error or not lst_menu:
+        return lst_menu, error
+    menus, erreur_visible = session.call_kw(
+        "ir.ui.menu", "load_menus", [False], {"context": {"lang": "en_US"}}
+    )
+    lst_visible = set() if erreur_visible else visible_menu_ids(menus)
+    if lst_visible:
+        lst_menu = [m for m in lst_menu if m.get("id") in lst_visible]
+    return lst_menu, error
 
 
 def apps(lst_menu):
