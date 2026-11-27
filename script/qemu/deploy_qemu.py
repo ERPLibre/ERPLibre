@@ -7033,17 +7033,26 @@ def sonde_xml_cmd(nom: str, osinfo: str, amorcage: list[str]) -> list[str]:
     ]
 
 
-def xml_du_domaine(sortie: str) -> str:
-    """Le XML « <domain …>…</domain> » contenu dans `sortie`, ou ''.
+# Le XML d'un domaine tel que l'écrit « virt-install --print-xml » : la
+# balise ouvrante en tête de ligne, jusqu'à la première balise fermante qui
+# termine une ligne. Ces deux ancrages écartent le XML qu'un message de
+# stderr cite : un « --- Logging error --- » de virtinst cite les capacités
+# du domaine (« <domainCapabilities>…<domain>kvm</domain>… ») en repr
+# Python, sur une seule ligne qui commence par « Arguments: » et dont les
+# fins de ligne sont échappées.
+XML_DOMAINE = re.compile(r"^<domain\b.*?</domain>$", re.M | re.S)
 
-    Runner, en capture, mêle stderr à stdout : un avertissement de
-    virt-install peut entourer le XML, et virsh refuserait le tout.
+
+def xml_du_domaine(sortie: str) -> str:
+    """Le premier XML « <domain …>…</domain> » de `sortie`, ou ''.
+
+    Runner, en capture, mêle stderr à stdout : un avertissement ou une trace
+    de virt-install peut entourer le XML, et virsh refuserait le tout
+    (« Extra content at the end of the document »). Seul le bloc décrit par
+    XML_DOMAINE est rendu.
     """
-    debut = sortie.find("<domain")
-    fin = sortie.rfind("</domain>")
-    if debut < 0 or fin < debut:
-        return ""
-    return sortie[debut : fin + len("</domain>")]
+    trouve = XML_DOMAINE.search(sortie)
+    return trouve.group(0) if trouve else ""
 
 
 def sonde_cause(sortie: str) -> str:
