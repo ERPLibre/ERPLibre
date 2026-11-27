@@ -578,8 +578,6 @@ def add_line(
             with cw.indent():
                 if nb_indent - 1 > init_no_intend:
                     cw.emit(f"with cw.indent():")
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
                 with cw.indent():
                     if nb_indent - 1 > init_no_intend:
                         cw.emit(f"with cw.indent():")
@@ -666,8 +664,6 @@ def add_line(
                         with cw.indent():
                             if nb_indent - 1 > init_no_intend:
                                 cw.emit(f"with cw.indent():")
-                                if nb_indent - 1 > init_no_intend:
-                                    cw.emit(f"with cw.indent():")
                             with cw.indent():
                                 if nb_indent - 1 > init_no_intend:
                                     cw.emit(f"with cw.indent():")
@@ -944,8 +940,6 @@ def add_line(
         elif nb_indent == 18:
             if nb_indent - 1 > init_no_intend:
                 cw.emit(f"with cw.indent():")
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
             with cw.indent():
                 if nb_indent - 1 > init_no_intend:
                     cw.emit(f"with cw.indent():")
@@ -1060,10 +1054,6 @@ def add_line(
         elif nb_indent == 19:
             if nb_indent - 1 > init_no_intend:
                 cw.emit(f"with cw.indent():")
-                if nb_indent - 1 > init_no_intend:
-                    cw.emit(f"with cw.indent():")
-                    if nb_indent - 1 > init_no_intend:
-                        cw.emit(f"with cw.indent():")
             with cw.indent():
                 if nb_indent - 1 > init_no_intend:
                     cw.emit(f"with cw.indent():")

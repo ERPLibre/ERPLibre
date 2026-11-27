@@ -404,8 +404,8 @@ class TestMain(CasTransformation):
 
 
 class TestDefautsConnus(CasTransformation):
-    """Défauts du transformateur, laissés tels quels : chaque
-    test dit le comportement attendu et échoue tant que le défaut reste."""
+    """Bords du transformateur. Chaque test dit le comportement attendu ;
+    ceux marqués expectedFailure échouent tant que le défaut reste."""
 
     @unittest.expectedFailure
     def test_sub_indentation_on_the_same_level_is_kept(self):
@@ -432,33 +432,26 @@ class TestDefautsConnus(CasTransformation):
         self.assertEqual(self.aller_retour(source), source)
 
     def verifier_saut(self, arrivee):
-        """Défaut : pour les profondeurs 14, 15, 18 et 19, add_line émet
-        deux `with cw.indent():` au même retrait quand la ligne arrive de
-        plus d'un niveau plus haut. Le générateur produit ne compile pas
-        (IndentationError). Une méthode par profondeur : sous
-        expectedFailure, le premier subTest en échec arrêterait les
-        suivants."""
+        """Une ligne qui arrive de deux niveaux plus haut ouvre un seul
+        `with cw.indent():` par niveau traversé, et le générateur compile.
+        Une méthode par profondeur : chacune nomme la sienne en échec."""
         source = saut(arrivee - 2, arrivee)
         self.assertEqual(self.aller_retour(source), source)
 
-    @unittest.expectedFailure
     def test_a_two_level_jump_to_depth_14_compiles(self):
-        """Défaut : voir verifier_saut."""
+        """Voir verifier_saut."""
         self.verifier_saut(14)
 
-    @unittest.expectedFailure
     def test_a_two_level_jump_to_depth_15_compiles(self):
-        """Défaut : voir verifier_saut."""
+        """Voir verifier_saut."""
         self.verifier_saut(15)
 
-    @unittest.expectedFailure
     def test_a_two_level_jump_to_depth_18_compiles(self):
-        """Défaut : voir verifier_saut."""
+        """Voir verifier_saut."""
         self.verifier_saut(18)
 
-    @unittest.expectedFailure
     def test_a_two_level_jump_to_depth_19_compiles(self):
-        """Défaut : voir verifier_saut."""
+        """Voir verifier_saut."""
         self.verifier_saut(19)
 
     @unittest.expectedFailure
