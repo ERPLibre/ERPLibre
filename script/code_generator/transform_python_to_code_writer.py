@@ -97,6 +97,7 @@ def main():
     unique_str = f"#{uuid.uuid4().hex}#"
 
     no_line = 1
+    line = ""
     with open(config.file, "r") as file:
         for line in file.readlines():
             nb_tab, nb_space = count_space_tab(line)
@@ -126,8 +127,8 @@ def main():
             last_nb_tab = nb_tab
             no_line += 1
     argument_print = ""
-    if line[-1] != "\n":
-        # Remove last endline if missing
+    if not line.endswith("\n"):
+        # Remove last endline if missing, or if the file is empty
         argument_print = ", end=''"
     # Ignore last character, it's an empty space
     # TODO find another technique to support """, instead of using uuid

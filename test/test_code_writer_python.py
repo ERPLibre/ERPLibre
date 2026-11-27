@@ -463,11 +463,9 @@ class TestDefautsConnus(CasTransformation):
         """Voir verifier_saut."""
         self.verifier_saut(19)
 
-    @unittest.expectedFailure
     def test_an_empty_file_gives_an_empty_generator_output(self):
-        """Défaut : main() lit `line` après la boucle sur les lignes ; un
-        fichier vide la laisse non définie et lève UnboundLocalError au
-        lieu de produire un générateur qui n'imprime rien."""
+        """Un fichier vide produit un générateur qui n'imprime rien, pas
+        même un saut de ligne."""
         self.assertEqual(self.aller_retour(""), "")
 
     @unittest.expectedFailure
