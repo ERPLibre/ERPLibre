@@ -467,6 +467,79 @@ readline/readline.h libreadline-dev readline-devel
 EOF
 }
 
+# Le module ssl de CPython 2.7 à 3.9 ne compile que contre OpenSSL 1.0.2
+# ou 1.1.1 — OpenSSL 3 n'est pris en charge qu'à partir de 3.10 : face à
+# OpenSSL 3 ou au-delà, configure le désactive en silence et python-build
+# échoue à la fin sur « The Python ssl extension was not compiled ». Les
+# recettes de pyenv pour ces versions ne bâtissent leur propre OpenSSL que
+# sous macOS. Pour les autres, OpenSSL 1.1.1w est compilé ici, en statique :
+# le module ssl l'embarque et le Python n'en dépend plus au chargement.
+# --openssldir pointe vers /etc/ssl, où Arch, Debian et Fedora rangent leurs
+# certificats : le Python obtenu vérifie HTTPS avec ceux du système.
+EL_PY2_OPENSSL_VERSION="1.1.1w"
+EL_PY2_OPENSSL_SHA256="cf3098950cb4d853ad95c0841f1f9c6d3dc102dccfcacd521d93925208b76ac8"
+EL_PY2_OPENSSL_URL="https://github.com/openssl/openssl/releases/download/OpenSSL_1_1_1w/openssl-1.1.1w.tar.gz"
+
+# Vrai pour une version de CPython antérieure à 3.10, « 2.7.18 » ou
+# « 3.8.20 » : celles qui ne compilent pas contre OpenSSL 3.
+el_python_exige_openssl_111() {
+  local version="$1" majeure mineure
+  majeure="${version%%.*}"
+  mineure="${version#*.}"
+  mineure="${mineure%%.*}"
+  [[ "${majeure}" == 2 ]] && return 0
+  [[ "${majeure}" == 3 && "${mineure}" =~ ^[0-9]+$ && "${mineure}" -lt 10 ]]
+}
+
+# Vrai quand l'OpenSSL du système est en version 3 ou au-delà.
+el_openssl_trop_recent_pour_py2() {
+  local version
+  version="$(pkg-config --modversion openssl 2> /dev/null \
+    || openssl version 2> /dev/null | awk '{print $2}')"
+  [[ "${version%%.*}" =~ ^[0-9]+$ ]] && [ "${version%%.*}" -ge 3 ]
+}
+
+# Imprime le préfixe d'un OpenSSL 1.1.1 statique sous la racine de pyenv,
+# compilé au premier appel. Rend non nul, en disant pourquoi, si le
+# téléchargement, la somme de contrôle ou la compilation échoue.
+el_py2_openssl_prefix() {
+  local prefix build
+  prefix="$(el_pyenv_root)/openssl-${EL_PY2_OPENSSL_VERSION}"
+  if [[ -f "${prefix}/lib/libssl.a" ]]; then
+    echo "${prefix}"
+    return 0
+  fi
+  build="$(mktemp -d)" || return 1
+  echo "---- OpenSSL ${EL_PY2_OPENSSL_VERSION} pour Python < 3.10 (compilation) ----" >&2
+  if ! curl -fsSL -o "${build}/openssl.tar.gz" "${EL_PY2_OPENSSL_URL}"; then
+    echo "Telechargement d'OpenSSL ${EL_PY2_OPENSSL_VERSION} impossible." >&2
+    rm -rf "${build}"
+    return 1
+  fi
+  if ! echo "${EL_PY2_OPENSSL_SHA256}  ${build}/openssl.tar.gz" \
+    | sha256sum -c --quiet - >&2; then
+    echo "Somme de controle d'OpenSSL ${EL_PY2_OPENSSL_VERSION} invalide." >&2
+    rm -rf "${build}"
+    return 1
+  fi
+  if ! (
+    cd "${build}" \
+      && tar -xzf openssl.tar.gz \
+      && cd "openssl-${EL_PY2_OPENSSL_VERSION}" \
+      && ./config --prefix="${prefix}" --openssldir=/etc/ssl \
+        no-shared -fPIC \
+      && make -j"$(nproc 2> /dev/null || echo 2)" \
+      && make install_sw
+  ) > "${build}.log" 2>&1; then
+    echo "Compilation d'OpenSSL ${EL_PY2_OPENSSL_VERSION} echouee :" \
+      "${build}.log" >&2
+    rm -rf "${build}"
+    return 1
+  fi
+  rm -rf "${build}" "${build}.log"
+  echo "${prefix}"
+}
+
 # Installe la version via pyenv, en posant pyenv lui-même au besoin.
 el_pyenv_install() {
   local version="$1" root exe installer
@@ -546,7 +619,23 @@ el_pyenv_install() {
     fi
     # Le contrôle d'erreur d'origine testait un $retVal jamais affecté ici :
     # un échec de compilation passait inaperçu jusqu'au test d'existence.
-    if ! yes n | PYTHON_CFLAGS="${cflags}" pyenv install "${version}" >&2; then
+    local cppflags="${CPPFLAGS:-}" ldflags="${LDFLAGS:-}" openssl_py2
+    local configure_opts="${PYTHON_CONFIGURE_OPTS:-}"
+    if el_python_exige_openssl_111 "${version}" \
+      && el_openssl_trop_recent_pour_py2; then
+      # 2.7 n'a pas --with-openssl : les -I et -L de CPPFLAGS et LDFLAGS
+      # passent devant ceux du système dans son setup.py. À partir de 3.7,
+      # configure prend --with-openssl. ssl et hashlib y trouvent 1.1.1.
+      openssl_py2="$(el_py2_openssl_prefix)" || return 1
+      cppflags="-I${openssl_py2}/include${cppflags:+ ${cppflags}}"
+      ldflags="-L${openssl_py2}/lib${ldflags:+ ${ldflags}}"
+      if [[ "${version}" != 2.* ]]; then
+        configure_opts="--with-openssl=${openssl_py2}${configure_opts:+ ${configure_opts}}"
+      fi
+    fi
+    if ! yes n | CPPFLAGS="${cppflags}" LDFLAGS="${ldflags}" \
+      PYTHON_CONFIGURE_OPTS="${configure_opts}" \
+      PYTHON_CFLAGS="${cflags}" pyenv install "${version}" >&2; then
       echo "pyenv install ${version} a echoue." >&2
       return 1
     fi
