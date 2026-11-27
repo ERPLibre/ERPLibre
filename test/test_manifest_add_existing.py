@@ -86,11 +86,21 @@ class Racine(unittest.TestCase):
             return fh.read()
 
     def clone(self, relatif, branche="main", pousser=True):
-        """Un clone ordinaire à `relatif`, son remote origin nu à côté."""
+        """Un clone ordinaire à `relatif`, son remote origin nu à côté.
+
+        Le remote se nomme d'après le dernier élément de `relatif` : un
+        second clone au même chemin retrouve donc un remote qui porte déjà
+        `branche`, et en est cloné. Y pousser une nouvelle histoire serait
+        refusé dès que son premier commit diffère de celui du remote, ce
+        qui dépend de la seconde d'horloge où chacun est créé."""
         nu = os.path.join(self.racine, "nus", os.path.basename(relatif) + ".git")
+        chemin = os.path.join(self.racine, relatif)
+        if os.path.isdir(nu):
+            os.makedirs(os.path.dirname(chemin), exist_ok=True)
+            git(self.racine, "clone", "-q", "-b", branche, nu, chemin)
+            return chemin
         os.makedirs(os.path.dirname(nu), exist_ok=True)
         subprocess.run(["git", "init", "-q", "--bare", nu], check=True)
-        chemin = os.path.join(self.racine, relatif)
         os.makedirs(chemin)
         git(chemin, "init", "-q", "-b", branche)
         git(
