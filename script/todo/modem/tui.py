@@ -227,8 +227,8 @@ def lancer(index_modem, numero_initial="", code_messagerie=""):
                 yield Input(password=True, id="coffre_mdp")
                 yield Static("", id="coffre_etat")
                 with Horizontal():
-                    yield Button(t("Ouvrir"), id="coffre_ok")
-                    yield Button(t("Annuler"), id="coffre_annuler")
+                    yield Button(t("Open"), id="coffre_ok")
+                    yield Button(t("Cancel"), id="coffre_annuler")
 
         def on_mount(self):
             self.query_one("#coffre_mdp", Input).focus()

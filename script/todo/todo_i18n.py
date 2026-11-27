@@ -9843,6 +9843,39 @@ TRANSLATIONS = {
         "fr": "Quel hôte Proxmox ?",
         "en": "Which Proxmox host?",
     },
+    "No Proxmox host.": {
+        "fr": "Aucun hôte Proxmox.",
+        "en": "No Proxmox host.",
+    },
+    "Open": {
+        "fr": "Ouvrir",
+        "en": "Open",
+    },
+    "SSH": {
+        "fr": "SSH",
+        "en": "SSH",
+    },
+    # État d'une instance (script/analyse/check_instance_state.py)
+    "State of": {
+        "fr": "État de",
+        "en": "State of",
+    },
+    "read as": {
+        "fr": "lue comme",
+        "en": "read as",
+    },
+    "a live instance": {
+        "fr": "une instance en service",
+        "en": "a live instance",
+    },
+    "a development copy": {
+        "fr": "une copie de développement",
+        "en": "a development copy",
+    },
+    "What state an instance is in, for its intended use.": {
+        "fr": "L'état d'une instance, selon l'usage qu'on en fait.",
+        "en": "What state an instance is in, for its intended use.",
+    },
     "From the local QEMU VMs": {
         "fr": "Depuis les VM QEMU locales",
         "en": "From the local QEMU VMs",
@@ -10435,6 +10468,10 @@ TRANSLATIONS = {
     "Step failed, stopping here.": {
         "fr": "Étape en échec, on s'arrête ici.",
         "en": "Step failed, stopping here.",
+    },
+    "Step failed": {
+        "fr": "Étape en échec",
+        "en": "Step failed",
     },
     "Waiting for the VM address…": {
         "fr": "Attente de l'adresse de la VM…",

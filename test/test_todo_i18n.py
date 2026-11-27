@@ -413,5 +413,58 @@ class TestChaqueCleDitSesDeuxLangues(unittest.TestCase):
         self.assertEqual(manques, [], "traductions incomplètes")
 
 
+class TestChaqueCleEstTraduite(unittest.TestCase):
+    """`t()` rend sa CLÉ quand la traduction manque : un libellé oublié
+    s'affiche alors en anglais, sans que rien ne signale l'oubli. Chaque
+    fichier de script/ qui importe `t` de todo_i18n est lu, et chaque appel
+    `t("…")` à texte littéral doit avoir sa traduction."""
+
+    @staticmethod
+    def appels():
+        import ast
+        import glob
+
+        racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        trouves = []
+        for chemin in glob.glob(
+            os.path.join(racine, "script", "**", "*.py"), recursive=True
+        ):
+            if "/OCA_" in chemin or "node_modules" in chemin:
+                continue
+            with open(chemin, encoding="utf-8") as fh:
+                arbre = ast.parse(fh.read())
+            importe_t = any(
+                isinstance(n, ast.ImportFrom)
+                and (n.module or "").endswith("todo_i18n")
+                and any(a.name == "t" for a in n.names)
+                for n in ast.walk(arbre)
+            )
+            if not importe_t:
+                continue
+            relatif = os.path.relpath(chemin, racine)
+            for n in ast.walk(arbre):
+                if (
+                    isinstance(n, ast.Call)
+                    and getattr(n.func, "id", "") == "t"
+                    and n.args
+                    and isinstance(n.args[0], ast.Constant)
+                    and isinstance(n.args[0].value, str)
+                ):
+                    trouves.append((relatif, n.lineno, n.args[0].value))
+        return trouves
+
+    def test_le_detecteur_voit_les_appels(self):
+        """Un détecteur aveugle passerait au vert sans rien vérifier."""
+        self.assertGreater(len(self.appels()), 1000)
+
+    def test_chaque_appel_a_sa_traduction(self):
+        manquants = [
+            f"{chemin}:{ligne}: {cle!r}"
+            for chemin, ligne, cle in self.appels()
+            if cle not in todo_i18n.TRANSLATIONS
+        ]
+        self.assertEqual(manquants, [])
+
+
 if __name__ == "__main__":
     unittest.main()
