@@ -533,8 +533,9 @@ GNOME Remote Desktop 47 and later read the password on their standard input.
   removal by the TODO QEMU cleanup.
 - `--force` — overwrite the existing working qcow2 disk. Refused while a
   libvirt domain of that name exists, as long as virsh can read it (cached
-  sudo ticket or `libvirt` group membership). A failed deployment removes the disk
-  and seed it created itself, never a disk that existed before the run.
+  sudo ticket or `libvirt` group membership). A failed deployment removes the disk,
+  the seed and, when it boots in UEFI, the NVRAM it created itself, never a
+  file that existed before the run.
 - `--gpu` — 3D acceleration by the host GPU: `auto` (default, on when the
   host has a render node), `on` (force), `off` (software rendering).
 - `--gpu-node` — which render node to use, on a multi-GPU host.
@@ -820,9 +821,9 @@ passe `grdctl --system`, journalise cette ligne de commande dans la VM.
   TODO.
 - `--force` — écrase le disque de travail qcow2 existant. Refusé tant qu'un
   domaine libvirt de ce nom existe, dès que virsh peut le lire (jeton sudo
-  en cache ou membre du groupe `libvirt`). Un déploiement raté retire le disque et
-  le seed qu'il a lui-même créés, jamais un disque présent avant le
-  lancement.
+  en cache ou membre du groupe `libvirt`). Un déploiement raté retire le disque,
+  le seed et, quand il amorce en UEFI, la NVRAM qu'il a lui-même créés,
+  jamais un fichier présent avant le lancement.
 - `--gpu` — accélération 3D par le GPU de l'hôte : `auto` (défaut, activée si
   l'hôte a un nœud de rendu), `on` (forcer), `off` (rendu logiciel).
 - `--gpu-node` — quel nœud de rendu utiliser, sur un hôte à plusieurs cartes.

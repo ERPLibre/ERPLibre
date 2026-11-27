@@ -380,6 +380,7 @@ class SondeFirmware(unittest.TestCase):
         rm = par_nom["rm"][1]
         self.assertIn(f"/var/log/libvirt/qemu/{nom}.log", rm)
         self.assertIn(f"/var/lib/libvirt/qemu/nvram/{nom}_VARS.fd", rm)
+        self.assertIn(f"/var/lib/libvirt/qemu/nvram/{nom}_VARS.qcow2", rm)
         for sc in ("destroy", "undefine", "rm"):
             self.assertFalse(par_nom[sc][3], sc)
             self.assertTrue(par_nom[sc][4], sc)

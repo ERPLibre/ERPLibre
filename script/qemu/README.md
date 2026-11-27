@@ -365,8 +365,9 @@ GNOME Remote Desktop 47 and later read the password on their standard input.
   removal by the TODO QEMU cleanup.
 - `--force` — overwrite the existing working qcow2 disk. Refused while a
   libvirt domain of that name exists, as long as virsh can read it (cached
-  sudo ticket or `libvirt` group membership). A failed deployment removes the disk
-  and seed it created itself, never a disk that existed before the run.
+  sudo ticket or `libvirt` group membership). A failed deployment removes the disk,
+  the seed and, when it boots in UEFI, the NVRAM it created itself, never a
+  file that existed before the run.
 - `--gpu` — 3D acceleration by the host GPU: `auto` (default, on when the
   host has a render node), `on` (force), `off` (software rendering).
 - `--gpu-node` — which render node to use, on a multi-GPU host.

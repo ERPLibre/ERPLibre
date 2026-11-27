@@ -3433,10 +3433,17 @@ SONDE_MEMOIRE = 512  # Mio
 # Plafond, en secondes, de CHAQUE appel virt-install/virsh de la sonde, posé
 # par « timeout » de coreutils.
 SONDE_DELAI = 60
-# libvirt garde le journal QEMU d'un domaine après « undefine » ; le nvram
-# créé par le démarrage UEFI suit le nom du domaine.
+# libvirt garde le journal QEMU d'un domaine après « undefine ». Le nvram
+# qu'un démarrage UEFI crée suit le nom du domaine, et reste aussi quand le
+# démarrage échoue : virt-install retire alors le domaine, pas son nvram.
 SONDE_JOURNAL = "/var/log/libvirt/qemu/{nom}.log"
-SONDE_NVRAM = "/var/lib/libvirt/qemu/nvram/{nom}_VARS.fd"
+# Son extension suit le format du descripteur de firmware que libvirt
+# retient : « .qcow2 » pour un descripteur au format qcow2, « .fd » sinon.
+# Elle ne se connaît qu'après le démarrage, d'où les deux noms candidats.
+NVRAM_DOMAINE = (
+    "/var/lib/libvirt/qemu/nvram/{nom}_VARS.fd",
+    "/var/lib/libvirt/qemu/nvram/{nom}_VARS.qcow2",
+)
 
 # Marque ajoutée à la sortie d'un appel de sonde tué par « timeout » (code
 # 124, ou 137 après SIGKILL) ; sonde_cause() la reconnaît.
@@ -7157,7 +7164,7 @@ def sonde_firmware(
                     "rm",
                     "-f",
                     SONDE_JOURNAL.format(nom=nom),
-                    SONDE_NVRAM.format(nom=nom),
+                    *(modele.format(nom=nom) for modele in NVRAM_DOMAINE),
                 ],
                 privileged=True,
                 check=False,
@@ -8930,6 +8937,11 @@ def main() -> None:
                 " la VM est soustraite au cache et téléchargera en direct."
             )
         cache_bypass_apply(args, runner)
+        # Un démarrage UEFI raté laisse le nvram sans domaine : il part avec
+        # le disque et le seed, s'il n'existait pas avant.
+        if "--boot" in amorcage_args(args.arch, args.bios, False):
+            for modele in NVRAM_DOMAINE:
+                defaire.noter(Path(modele.format(nom=args.name)))
         virt_install(args, disk, seed, resolved_osinfo, runner, installer)
     if installer:
         watch_and_restart(args.name, runner)

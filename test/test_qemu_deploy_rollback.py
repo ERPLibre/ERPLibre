@@ -11,6 +11,8 @@ Ce que ces tests gardent :
 
 - seul ce que CE lancement a créé part : un disque présent avant (--force)
   reste, quoi qu'il arrive ;
+- le nvram d'un amorçage UEFI part avec le disque et le seed : un
+  démarrage raté retire le domaine, pas son nvram ;
 - rien ne part quand un domaine porte ce nom, ni quand on ne sait pas
   l'établir ;
 - l'erreur d'origine remonte intacte, même quand l'annulation échoue ;
@@ -327,6 +329,10 @@ class LeBlocCouvreDuDisqueAVirtInstall(unittest.TestCase):
         self.assertEqual(2, src.count("defaire.noter(disk)"))
         self.assertEqual(1, src.count("defaire.noter(seed)"))
         self.assertEqual(1, src.count("defaire.noter(initrd)"))
+        # Le nvram se note juste avant virt-install, dans le bloc.
+        nvram = src.index("for modele in NVRAM_DOMAINE:")
+        self.assertLess(debut, nvram)
+        self.assertLess(nvram, src.index("virt_install(args, disk"))
         lignes = src.splitlines()
 
         def retrait(motif):
@@ -401,6 +407,10 @@ class BoutEnBout(unittest.TestCase):
             "cache_bypass_apply": mock.Mock(),
             "virt_install": virt or mock.Mock(side_effect=SystemExit("x")),
             "domaine_present": lambda *_a: domaine,
+            "NVRAM_DOMAINE": (
+                str(self.tmp / "{nom}_VARS.fd"),
+                str(self.tmp / "{nom}_VARS.qcow2"),
+            ),
         }
         with (
             mock.patch.object(sys, "argv", argv),
@@ -412,24 +422,55 @@ class BoutEnBout(unittest.TestCase):
             DQ.main()
         return cm.exception
 
-    def test_a_failed_virt_install_removes_disk_and_seed(self):
-        vue = self._lancer()
+    def _retires(self):
+        """Les chemins du seul « rm » de l'annulation, après « -- »."""
+        rms = self.runner.rms()
+        self.assertEqual(1, len(rms))
+        cmd, privileged, check = rms[0]
+        self.assertEqual(
+            (["rm", "-f", "--"], True, False), (cmd[:3], privileged, check)
+        )
+        return cmd[3:]
+
+    def test_a_failed_virt_install_removes_disk_seed_and_nvram(self):
+        # Le nvram suit le nom du domaine, jamais le nom d'hôte de l'invité.
+        vue = self._lancer("--hostname", "invite")
         self.assertEqual("x", vue.code)
         self.assertEqual(
             [
-                (
-                    [
-                        "rm",
-                        "-f",
-                        "--",
-                        str(self.tmp / "vm-t.qcow2"),
-                        str(self.tmp / "vm-t-seed.iso"),
-                    ],
-                    True,
-                    False,
-                )
+                str(self.tmp / "vm-t.qcow2"),
+                str(self.tmp / "vm-t-seed.iso"),
+                str(self.tmp / "vm-t_VARS.fd"),
+                str(self.tmp / "vm-t_VARS.qcow2"),
             ],
-            self.runner.rms(),
+            self._retires(),
+        )
+
+    def test_a_qcow2_nvram_created_by_virt_install_is_removed(self):
+        # Un descripteur de firmware au format qcow2 donne « _VARS.qcow2 ».
+        qcow2 = self.tmp / "vm-t_VARS.qcow2"
+
+        def virt(*_a, **_k):
+            qcow2.touch()
+            raise SystemExit("x")
+
+        self._lancer(virt=mock.Mock(side_effect=virt))
+        self.assertIn(str(qcow2), self._retires())
+
+    def test_an_nvram_that_existed_before_the_run_is_kept(self):
+        for nom in ("vm-t_VARS.fd", "vm-t_VARS.qcow2"):
+            with self.subTest(nom=nom):
+                self.runner = FauxRunner()
+                (self.tmp / nom).touch()
+                self._lancer()
+                self.assertNotIn(str(self.tmp / nom), self._retires())
+                (self.tmp / nom).unlink()
+
+    def test_a_bios_deploy_has_no_nvram_to_remove(self):
+        self._lancer("--bios")
+        self.assertEqual(
+            [str(self.tmp / "vm-t.qcow2"), str(self.tmp / "vm-t-seed.iso")],
+            self._retires(),
         )
 
     def test_an_existing_domain_is_refused_before_any_disk_write(self):
