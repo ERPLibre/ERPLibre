@@ -1714,3 +1714,199 @@ def parse_orphans(text: str, vmids) -> list:
                 taille = 0
             out.append((volid, taille))
     return out
+
+
+# --------------------------------------------------------------------------- #
+# Ballon virtio d'une VM allumée — commandes et lectures, fonctions pures
+# --------------------------------------------------------------------------- #
+# Proxmox compte en octets dans « status/current » ; la mémoire d'une VM se
+# règle en Mio.
+MIB = 1024 * 1024
+
+# Sépare les trois sections de la sonde du ballon, qui part en un seul ssh.
+BALLOON_MARK = "---ERPLIBRE-BALLOON---"
+
+
+def _vm_api_path(node, vmid, tail) -> str:
+    """Chemin d'API d'une VM ; un nœud vide vaut « localhost ».
+
+    pvesh accepte « localhost » pour le nœud qui l'exécute, et relaie de
+    lui-même vers le bon nœud d'une grappe.
+    """
+    return f"/nodes/{node or 'localhost'}/qemu/{int(vmid)}/{tail}"
+
+
+def balloon_status_cmd(node, vmid) -> str:
+    """État vivant de la VM en JSON, « ballooninfo » si le ballon répond."""
+    chemin = shlex.quote(_vm_api_path(node, vmid, "status/current"))
+    return f"pvesh get {chemin} --output-format json"
+
+
+def balloon_probe_cmd(node, vmid) -> str:
+    """Sonde du ballon en un aller-retour : état, config vivante, horloge et
+    MemAvailable du nœud, séparés par BALLOON_MARK.
+
+    « --current 1 » lit la config EN VIGUEUR, sans les changements en
+    attente. L'horloge est celle du NŒUD : « last_update » du pilote invité
+    est horodaté par lui, et un décalage avec la machine locale au-delà de
+    l'âge maximal d'un relevé ferait paraître chaque relevé périmé.
+    """
+    config = shlex.quote(_vm_api_path(node, vmid, "config"))
+    return (
+        f"{balloon_status_cmd(node, vmid)}; echo {BALLOON_MARK}; "
+        f"pvesh get {config} --current 1 --output-format json; "
+        f"echo {BALLOON_MARK}; date +%s; grep '^MemAvailable:' /proc/meminfo"
+    )
+
+
+def balloon_set_cmd(node, vmid, mib) -> str:
+    """Pose la cible du ballon à chaud, par le moniteur QEMU de la VM.
+
+    La commande HMP « balloon » compte en Mo. Elle exige Sys.Modify sur la
+    VM, que root@pam (sous sudo) détient. La cible n'est pas écrite dans la
+    config : elle se perd à l'arrêt de la VM.
+    """
+    chemin = shlex.quote(_vm_api_path(node, vmid, "monitor"))
+    commande = shlex.quote(f"balloon {int(mib)}")
+    return f"pvesh create {chemin} --command {commande}"
+
+
+def monitor_error(text) -> str:
+    """L'erreur que rend la sortie de « pvesh create …/monitor », ou ''.
+
+    L'API « monitor » attrape l'échec de la commande HMP et le rend comme
+    résultat, « ERROR: <message> », sans mourir : pvesh l'imprime en texte
+    et sort avec 0, une VM arrêtée comprise. Une commande HMP dit aussi ses
+    propres refus dans sa sortie, sur une ligne « Error: … ». Un argument
+    que HMP ne sait pas lire n'a pas de préfixe : son message est suivi de
+    « Try "help <commande>" for more information ». Rend la première ligne
+    de l'une ou l'autre forme — pour la dernière, le message qui précède
+    l'invitation à l'aide —, débarrassée de ses espaces.
+    """
+    precedente = ""
+    for ligne in (text or "").splitlines():
+        brut = ligne.strip()
+        if brut.startswith(("ERROR:", "Error:")):
+            return brut
+        if brut.startswith('Try "help'):
+            return precedente or brut
+        if brut:
+            precedente = brut
+    return ""
+
+
+def _json_dict(text) -> dict:
+    """Le dict JSON de `text`, ou {} ; tolère du bruit autour de l'objet."""
+    brut = (text or "").strip()
+    for essai in (brut, brut[brut.find("{") : brut.rfind("}") + 1]):
+        if not essai:
+            continue
+        try:
+            valeur = json.loads(essai)
+        except ValueError:
+            continue
+        if isinstance(valeur, dict):
+            return valeur
+    return {}
+
+
+def parse_balloon_probe(text) -> dict:
+    """Sortie de balloon_probe_cmd -> {status, config, now, meminfo}.
+
+    `status` et `config` sont des dicts, {} quand la section est absente ou
+    illisible ; `now` est l'horloge du nœud en secondes, 0 si absente ;
+    `meminfo` le reste de la dernière section. Ne lève jamais.
+    """
+    sections = (text or "").split(BALLOON_MARK)
+    sections += [""] * (3 - len(sections))
+    now, reste = 0, []
+    for ligne in sections[2].splitlines():
+        brut = ligne.strip()
+        if not now and brut.isdigit():
+            now = int(brut)
+        else:
+            reste.append(ligne)
+    return {
+        "status": _json_dict(sections[0]),
+        "config": _json_dict(sections[1]),
+        "now": now,
+        "meminfo": "\n".join(reste),
+    }
+
+
+def memory_mib(value) -> int:
+    """Option « memory » de la config -> Mio : 8192, « 8192 » ou
+    « current=8192 » ; 0 si illisible."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return max(value, 0)
+    for morceau in str(value or "").split(","):
+        cle, _sep, val = morceau.strip().rpartition("=")
+        if cle in ("", "current") and val.strip().isdigit():
+            return int(val.strip())
+    return 0
+
+
+def _entier(value) -> int:
+    """Entier positif de `value`, 0 si absent ou illisible."""
+    try:
+        return max(int(value), 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def balloon_view(status, config) -> dict:
+    """Vue du ballon d'une VM, tirée de « status/current » et de sa config.
+
+    Rend {running, device, min_mib, auto, max_mib, actual_mib, used_mib,
+    stats}. `running` exige « qmpstatus » à « running » : une VM en pause
+    ne rend pas de mémoire. `device` est faux seulement pour « balloon: 0 » :
+    sans l'option, Proxmox pose le périphérique. `auto` dit que pvestatd
+    gère la VM — un minimum, et « shares » non nul (1000 par défaut).
+
+    `stats` a la forme de parse_dommemstat (KiB, « last_update » en
+    secondes) pour que les bornes communes à libvirt s'appliquent telles
+    quelles : « usable » vaut actual - (total_mem - free_mem), et la mémoire
+    occupée qui s'en déduit est celle que Proxmox affiche lui-même. Sans
+    total_mem, free_mem et last_update, seul « actual » y figure.
+    """
+    status = status if isinstance(status, dict) else {}
+    config = config if isinstance(config, dict) else {}
+    info = status.get("ballooninfo")
+    info = info if isinstance(info, dict) else {}
+    etat = status.get("qmpstatus") or status.get("status")
+    minimum = _entier(config.get("balloon"))
+    try:
+        parts = int(config.get("shares", 1000))
+    except (TypeError, ValueError):
+        parts = 1000
+    max_octets = _entier(info.get("max_mem")) or _entier(status.get("maxmem"))
+    actual = _entier(info.get("actual")) or _entier(status.get("balloon"))
+    total = _entier(info.get("total_mem"))
+    occupe = max(0, total - _entier(info.get("free_mem"))) if total else 0
+    stats = {}
+    if actual:
+        stats["actual"] = actual // 1024
+        dernier = _entier(info.get("last_update"))
+        if total and "free_mem" in info and dernier:
+            stats["usable"] = max(0, actual - occupe) // 1024
+            stats["available"] = total // 1024
+            stats["last_update"] = dernier
+    return {
+        "running": etat == "running",
+        "device": str(config.get("balloon")) != "0",
+        "min_mib": minimum,
+        "auto": minimum > 0 and parts != 0,
+        "max_mib": max_octets // MIB or memory_mib(config.get("memory")),
+        "actual_mib": actual // MIB,
+        "used_mib": occupe // MIB,
+        "stats": stats,
+    }
+
+
+def balloon_actual_mib(json_text):
+    """Taille du ballon en Mio, lue dans « status/current » ; None sinon."""
+    status = _json_dict(json_text)
+    info = status.get("ballooninfo")
+    info = info if isinstance(info, dict) else {}
+    actual = _entier(info.get("actual")) or _entier(status.get("balloon"))
+    return actual // MIB if actual else None

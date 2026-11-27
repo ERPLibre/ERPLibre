@@ -488,7 +488,9 @@ class ProxmoxMenuMixin:
 
         « shutdown » et non « stop » : on demande à l'invité de s'arrêter, ce
         qui laisse Odoo fermer ses connexions PostgreSQL. « stop » coupe le
-        courant — il est offert en second, nommé pour ce qu'il est.
+        courant — il est offert en second, nommé pour ce qu'il est. [4]
+        change la RAM des VM choisies à chaud (_pve_balloon_live), sans la
+        double validation : chaque commande y est montrée et confirmée.
         """
         from script.proxmox import proxmox_deploy as pve
 
@@ -524,7 +526,11 @@ class ProxmoxMenuMixin:
             f"\n  [1] {t('start')}   [2] {t('shutdown (clean)')}"
             f"   [3] {t('stop (pulls the plug)')}"
         )
+        print(f"  [4] {t('Change RAM of a running VM (balloon)')}")
         geste = input(t("Choice: ")).strip()
+        if geste == "4":
+            self._pve_balloon_live(choisies)
+            return
         verbe = {"1": "start", "2": "shutdown", "3": "stop"}.get(geste)
         if not verbe:
             print(t("Cancelled."))
@@ -565,6 +571,144 @@ class ProxmoxMenuMixin:
         for vm in pve.parse_qm_list(out):
             if any(vm["vmid"] == c["vmid"] for c in choisies):
                 print(f"    {vm['name']:<34} {vm['status']}")
+
+    def _pve_run_shown(self, remote, timeout=120, failure=None):
+        """Affiche la commande ssh complète, demande o/N, puis la lance.
+
+        Le pendant Proxmox de _qemu_run_shown : la ligne montrée est celle
+        qui part, enrobage sudo compris. Rend True si la commande a été
+        lancée et a rendu 0 ; un refus, un hôte absent ou un code non nul
+        rendent False, et le code est affiché. `failure(sortie)`, s'il est
+        donné, rend le texte d'un échec qu'une commande dit dans sa sortie
+        avec un code 0, ou '' : un texte non vide rend False aussi.
+        """
+        from script.proxmox import proxmox_deploy as pve
+
+        host = self._pve_host()
+        if not host:
+            return False
+        self._pve_print_command(host, remote)
+        if not self._is_yes(input(t("Apply these changes? (y/N): "))):
+            print(t("Cancelled."))
+            return False
+        code, out = pve.run(host, remote, timeout)
+        if out.strip():
+            print(out.rstrip())
+        if code:
+            print(f"  ⚠ {t('exit code')} {code}")
+            return False
+        erreur = failure(out) if failure else ""
+        if erreur:
+            print(f"  ⚠ {t('Command failed.')} {erreur}")
+            return False
+        return True
+
+    def _pve_balloon_actual(self, node, vmid):
+        """Taille du ballon en Mio, None si illisible."""
+        from script.proxmox import proxmox_deploy as pve
+
+        code, out = self._pve_show(
+            pve.balloon_status_cmd(node, vmid), quiet=True
+        )
+        return pve.balloon_actual_mib(out) if code == 0 else None
+
+    def _pve_balloon_probe(self, node, vmid):
+        """Une sonde du ballon -> (vue, horloge, MemAvailable en Mio).
+
+        Un aller-retour ssh en lecture seule (balloon_probe_cmd) ; la vue
+        vient de balloon_view. L'horloge est celle du nœud, celle d'ici si
+        elle manque. Rend None quand l'état de la VM est illisible.
+        """
+        from script.proxmox import proxmox_deploy as pve
+        from script.todo import qemu_hardware as hw
+
+        code, out = self._pve_show(
+            pve.balloon_probe_cmd(node, vmid), quiet=True
+        )
+        sonde = pve.parse_balloon_probe(out) if code == 0 else {}
+        statut = sonde.get("status") or {}
+        if not statut:
+            return None
+        return (
+            pve.balloon_view(statut, sonde.get("config") or {}),
+            sonde.get("now") or time.time(),
+            hw.meminfo_available_mib(sonde.get("meminfo")),
+        )
+
+    def _pve_balloon_live(self, vms):
+        """Change la RAM de VM Proxmox ALLUMÉES par le ballon virtio.
+
+        Une sonde par VM (état, config en vigueur, horloge et MemAvailable du
+        nœud) ; une VM que pvestatd gère — un minimum « balloon » et des
+        « shares » non nuls — est refusée AVANT la question de la taille :
+        il réécrirait la cible toutes les 10 s. Après la taille, une seconde
+        sonde : les bornes, celles de libvirt (hw.pve_live_ram_plan), se
+        jugent sur elle. La commande est montrée, lancée après un oui, puis
+        le ballon est suivi jusqu'à sa cible ; une erreur que le moniteur
+        rend avec un code 0 (pve.monitor_error) n'est pas suivie.
+
+        La cible n'est pas écrite dans la config : au prochain démarrage, la
+        VM repart à son minimum s'il existe, à sa RAM max sinon.
+        """
+        from script.proxmox import proxmox_deploy as pve
+        from script.todo import qemu_hardware as hw
+
+        node = self._pve_node_name() or "localhost"
+        for vm in vms:
+            nom, vmid = vm["name"], vm["vmid"]
+            print(f"\n── {nom} ({vmid}) ──")
+            if vm.get("status") != "running":
+                print(f"  ⚠ {t('Not running, RAM left untouched:')} {nom}")
+                continue
+            lu = self._pve_balloon_probe(node, vmid)
+            if not lu:
+                print(f"  ⚠ {t('Unreadable VM definition.')}")
+                continue
+            view, now, _dispo = lu
+            ligne = (
+                f"  RAM {hw.fmt_mib(view['actual_mib'])}"
+                f" · {t('RAM max')} {hw.fmt_mib(view['max_mib'])}"
+                f" · {t('used by the guest, cache included')}"
+                f" {hw.fmt_mib(view['used_mib'])}"
+            )
+            if view["min_mib"]:
+                ligne += f" · {t('RAM min')} {hw.fmt_mib(view['min_mib'])}"
+            print(ligne)
+            refus = hw.pve_balloon_refusal(view, vmid, now)
+            if refus:
+                print(f"  ⚠ {refus}")
+                continue
+            want = hw.parse_ram(input(f"  {t('New RAM (e.g. 6G):')} "))
+            if not want:
+                print(t("Cancelled."))
+                continue
+            # La réponse peut venir des minutes après la sonde : le plan se
+            # juge sur une sonde RELUE, pour que la fraîcheur des compteurs
+            # de l'invité et la MemAvailable du nœud soient celles du moment
+            # où la commande part, comme le fait _qemu_balloon_live.
+            lu = self._pve_balloon_probe(node, vmid)
+            if not lu:
+                print(f"  ⚠ {t('Unreadable VM definition.')}")
+                continue
+            view, now, dispo = lu
+            plan = hw.pve_live_ram_plan(view, node, vmid, want, dispo, now)
+            for warning in plan["warnings"]:
+                print(f"  ⚠ {warning}")
+            if not plan["ok"]:
+                print(f"  ⚠ {plan['reason']}")
+                continue
+            print(f"  - {plan['what']}")
+            if not self._pve_run_shown(
+                plan["cmd"], 60, failure=pve.monitor_error
+            ):
+                continue
+            self._qemu_balloon_follow(
+                nom,
+                want,
+                read_actual=lambda n=node, v=vmid: self._pve_balloon_actual(
+                    n, v
+                ),
+            )
 
     def _pve_vm_ip(self):
         """Adresse d'une VM, par l'agent invité.

@@ -26792,6 +26792,26 @@ TRANSLATIONS = {
         "fr": "0 : la VM n'aura pas de périphérique ballon",
         "en": "0: the VM gets no balloon device",
     },
+    "Proxmox auto-ballooning manages this VM": {
+        "fr": "l'auto-ballooning de Proxmox gère cette VM",
+        "en": "Proxmox auto-ballooning manages this VM",
+    },
+    "pvestatd resets its target every 10 s; to set it by hand, drop the RAM min (the VM returns to its RAM max at once):": {
+        "fr": "pvestatd réécrit sa cible toutes les 10 s ; pour la fixer à la main, retirer la RAM min (la VM revient aussitôt à sa RAM max) :",
+        "en": "pvestatd resets its target every 10 s; to set it by hand, drop the RAM min (the VM returns to its RAM max at once):",
+    },
+    "change the RAM with the VM stopped (qm set --memory)": {
+        "fr": "changer la RAM VM arrêtée (qm set --memory)",
+        "en": "change the RAM with the VM stopped (qm set --memory)",
+    },
+    "Proxmox does not keep this target: the VM restarts at": {
+        "fr": "Proxmox ne garde pas cette cible : la VM redémarre à",
+        "en": "Proxmox does not keep this target: the VM restarts at",
+    },
+    "used by the guest, cache included": {
+        "fr": "occupée par l'invité, cache compris",
+        "en": "used by the guest, cache included",
+    },
 }
 
 

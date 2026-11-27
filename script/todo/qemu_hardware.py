@@ -876,6 +876,77 @@ def live_ram_plan(state, stats, want_mib, host_avail_mib, now=None) -> dict:
     return out
 
 
+def pve_balloon_refusal(view, vmid, now=None) -> str:
+    """Pourquoi la RAM de cette VM Proxmox ne se change pas à chaud, ou ''.
+
+    `view` vient de proxmox_deploy.balloon_view, `now` est l'horloge du
+    nœud. Refusé, dans cet ordre : une VM qui ne tourne pas ; sans
+    périphérique ballon (« balloon: 0 ») ; une VM que gère l'auto-ballooning
+    de pvestatd ; sans relevé récent du pilote invité.
+
+    pvestatd gère une VM qui a un minimum (« balloon » > 0) et des
+    « shares » non nuls : toutes les 10 s, il la déplace de 100 Mio au plus
+    vers son minimum plus sa part, et réécrit ainsi toute cible posée à la
+    main. La raison nomme la sortie, « qm set <vmid> --delete balloon »,
+    sans jamais la lancer : retirer le minimum ramène aussitôt la VM à sa
+    RAM max, et cette hausse doit tenir sur le nœud.
+    """
+    if not view.get("running"):
+        return t("Not running, RAM left untouched:") + f" {int(vmid)}"
+    if not view.get("device"):
+        return t("this VM has no balloon device") + " (balloon: 0)"
+    if view.get("auto"):
+        return (
+            t("Proxmox auto-ballooning manages this VM")
+            + f" (min {fmt_mib(view.get('min_mib'))}) — "
+            + t(
+                "pvestatd resets its target every 10 s; to set it by hand,"
+                " drop the RAM min (the VM returns to its RAM max at once):"
+            )
+            + f" qm set {int(vmid)} --delete balloon"
+        )
+    if not guest_reports(view.get("stats") or {}, now):
+        return t("the guest balloon driver reports no statistics")
+    return ""
+
+
+def pve_live_ram_plan(view, node, vmid, want_mib, host_avail_mib, now=None):
+    """Plan de la RAM d'une VM Proxmox ALLUMÉE, déplacée par le ballon.
+
+    Mêmes chiffres que live_ram_plan : plancher à la mémoire occupée de
+    l'invité plus LIVE_MARGIN_MIB, hausse couverte par la MemAvailable du
+    NŒUD avec la même marge, jamais au-delà de la RAM max — la relever
+    demande la VM arrêtée, le branchement à chaud de mémoire n'étant pas
+    géré. Rend {ok, reason, what, cmd, warnings} ; `cmd` (une commande
+    distante, pour pvesh) n'existe que si `ok`.
+
+    La cible n'est pas gardée par Proxmox : au prochain démarrage, la VM
+    repart à son minimum s'il existe, à sa RAM max sinon. Un avertissement
+    le dit.
+    """
+    refus = pve_balloon_refusal(view, vmid, now)
+    if refus:
+        return {"ok": False, "reason": refus, "what": "", "warnings": []}
+    out = _live_ram_bounds(
+        view.get("stats") or {},
+        want_mib,
+        view.get("max_mib"),
+        host_avail_mib,
+        t("change the RAM with the VM stopped (qm set --memory)"),
+        now,
+    )
+    if out["ok"]:
+        from script.proxmox import proxmox_deploy as pve
+
+        out["cmd"] = pve.balloon_set_cmd(node, vmid, positive_int(want_mib, 0))
+        out["warnings"].append(
+            t("Proxmox does not keep this target: the VM restarts at")
+            + " "
+            + fmt_mib(view.get("min_mib") or view.get("max_mib"))
+        )
+    return out
+
+
 def cpu_choices(states) -> list:
     """Modes CPU à proposer, le mode courant compris s'il sort de la liste.
 
