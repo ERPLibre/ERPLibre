@@ -740,6 +740,19 @@ class ReecrireLaSauvegarde(AvecDossier):
         self.assertIn(source, erreur.getvalue())
         self.assertFalse(os.path.exists(sortie))
 
+    def test_une_sortie_impossible_a_ecrire_se_nomme(self):
+        """Un dossier de sortie absent : l'erreur nomme la SORTIE, et non la
+        source, qui existe."""
+        source = self.zip_source([(zipfile.ZipInfo("dump.sql"), "a\n")])
+        sortie = os.path.join(self.tmp, "absent", "sortie.zip")
+        erreur = io.StringIO()
+        with contextlib.redirect_stderr(erreur):
+            with self.assertRaises(SystemExit) as sortie_code:
+                pbf.process_zip(source, sortie, "demo_cle", "dump.sql")
+        self.assertEqual(1, sortie_code.exception.code)
+        self.assertIn(sortie, erreur.getvalue())
+        self.assertNotIn("source introuvable", erreur.getvalue())
+
     def test_un_fichier_vise_non_utf8_sort_en_1(self):
         source = self.zip_source(
             [(zipfile.ZipInfo("dump.sql"), b"caf\xe9 demo\n")]

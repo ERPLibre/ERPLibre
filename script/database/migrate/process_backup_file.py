@@ -39,7 +39,18 @@ def process_zip(
                 ]
                 dct_new_data[index] = "".join(filtered_lines).encode("utf-8")
 
-            with zipfile.ZipFile(path_output_zip, "w") as zout:
+            # La sortie a sa propre erreur : un dossier de sortie absent ou
+            # non inscriptible ne se confond pas avec une source introuvable.
+            try:
+                zout = zipfile.ZipFile(path_output_zip, "w")
+            except OSError as exc:
+                print(
+                    f"Erreur : zip de sortie impossible à écrire :"
+                    f" {path_output_zip} ({exc.strerror})",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+            with zout:
                 for index, item in enumerate(zin.infolist()):
                     if index in dct_new_data:
                         # Écrire la version modifiée dans le nouveau zip
