@@ -32748,10 +32748,6 @@ TRANSLATIONS = {
         "fr": "Mise à jour - modules de l'instance",
         "en": "Update - modules of the instance",
     },
-    "Backups - now, status, restore": {
-        "fr": "Sauvegardes - maintenant, état, restauration",
-        "en": "Backups - now, status, restore",
-    },
     "Journal and mail - Odoo errors, failed outgoing mail": {
         "fr": "Journal et courriels - erreurs d'Odoo, courriels sortants en échec",
         "en": "Journal and mail - Odoo errors, failed outgoing mail",
@@ -36113,6 +36109,272 @@ TRANSLATIONS = {
     "--on-failure takes a .service unit, such as a mail sender: {name}": {
         "fr": "--on-failure prend une unité .service, comme un envoi de courriel : {name}",
         "en": "--on-failure takes a .service unit, such as a mail sender: {name}",
+    },
+    # Système : diagnostic - mises à jour de sécurité et redémarrage requis
+    "Security": {
+        "fr": "Sécurité",
+        "en": "Security",
+    },
+    "Security updates": {
+        "fr": "Mises à jour de sécurité",
+        "en": "Security updates",
+    },
+    "not checked (no apt-get, or its simulation failed)": {
+        "fr": "non vérifiées (pas d'apt-get, ou sa simulation a échoué)",
+        "en": "not checked (no apt-get, or its simulation failed)",
+    },
+    "{count} pending, applied by apt upgrade or unattended-upgrades": {
+        "fr": "{count} en attente, appliquées par apt upgrade ou unattended-upgrades",
+        "en": "{count} pending, applied by apt upgrade or unattended-upgrades",
+    },
+    "none pending": {
+        "fr": "aucune en attente",
+        "en": "none pending",
+    },
+    "Reboot": {
+        "fr": "Redémarrage",
+        "en": "Reboot",
+    },
+    "decided on the host: a container has no kernel of its own": {
+        "fr": "décidé sur l'hôte : un conteneur n'a pas de noyau à lui",
+        "en": "decided on the host: a container has no kernel of its own",
+    },
+    "not required": {
+        "fr": "non requis",
+        "en": "not required",
+    },
+    "required by {packages}": {
+        "fr": "requis par {packages}",
+        "en": "required by {packages}",
+    },
+    "required: kernel {newest} installed, {running} running": {
+        "fr": "requis : noyau {newest} installé, {running} en marche",
+        "en": "required: kernel {newest} installed, {running} running",
+    },
+    "required": {
+        "fr": "requis",
+        "en": "required",
+    },
+    "Backups - now, status, restore, orphan tables": {
+        "fr": "Sauvegardes - maintenant, état, restauration, tables orphelines",
+        "en": "Backups - now, status, restore, orphan tables",
+    },
+    # Production - tables orphelines : liste, export puis suppression (orphan_tables, ops_menu)
+    "Database maintenance": {
+        "fr": "Maintenance de la base",
+        "en": "Database maintenance",
+    },
+    "Orphan tables - tables no installed model owns, copied by every backup; read-only": {
+        "fr": "Tables orphelines - tables qu'aucun modèle installé ne réclame, recopiées par chaque sauvegarde ; lecture seule",
+        "en": "Orphan tables - tables no installed model owns, copied by every backup; read-only",
+    },
+    "Export then drop an orphan table - simulate, confirm, then type its name with sudo": {
+        "fr": "Exporter puis supprimer une table orpheline - simuler, confirmer, puis taper son nom avec sudo",
+        "en": "Export then drop an orphan table - simulate, confirm, then type its name with sudo",
+    },
+    "Orphan table to export then drop: ": {
+        "fr": "Table orpheline à exporter puis supprimer : ",
+        "en": "Orphan table to export then drop: ",
+    },
+    "Cancelled: no table given.": {
+        "fr": "Annulé : aucune table donnée.",
+        "en": "Cancelled: no table given.",
+    },
+    "Export then drop {table} with sudo? The tool reads the tables again and asks you to type the name on the terminal.": {
+        "fr": "Exporter puis supprimer {table} avec sudo ? L'outil relit les tables et vous fait taper le nom au terminal.",
+        "en": "Export then drop {table} with sudo? The tool reads the tables again and asks you to type the name on the terminal.",
+    },
+    "Orphan tables of an Odoo database run by systemd: list the tables no installed model owns, export one then drop it.": {
+        "fr": "Tables orphelines d'une base Odoo servie par systemd : lister les tables qu'aucun modèle installé ne réclame, en exporter une puis la supprimer.",
+        "en": "Orphan tables of an Odoo database run by systemd: list the tables no installed model owns, export one then drop it.",
+    },
+    "Export this orphan table, verify the export, then drop it; asks to type its name on the terminal.": {
+        "fr": "Exporter cette table orpheline, vérifier l'export, puis la supprimer ; demande de taper son nom au terminal.",
+        "en": "Export this orphan table, verify the export, then drop it; asks to type its name on the terminal.",
+    },
+    "Drop without asking on the terminal (with --drop).": {
+        "fr": "Supprimer sans demander au terminal (avec --drop).",
+        "en": "Drop without asking on the terminal (with --drop).",
+    },
+    "Show the plan of --drop; export and drop nothing.": {
+        "fr": "Montrer le plan de --drop ; n'exporter ni ne supprimer rien.",
+        "en": "Show the plan of --drop; export and drop nothing.",
+    },
+    "Directory of the exports, one subdirectory per database; default: {path}.": {
+        "fr": "Dossier des exports, un sous-dossier par base ; défaut : {path}.",
+        "en": "Directory of the exports, one subdirectory per database; default: {path}.",
+    },
+    "invalid table name: {name}": {
+        "fr": "nom de table invalide : {name}",
+        "en": "invalid table name: {name}",
+    },
+    "--yes is only used with --drop.": {
+        "fr": "--yes ne s'emploie qu'avec --drop.",
+        "en": "--yes is only used with --drop.",
+    },
+    "Run as root (sudo) or as {user}: the tables are read by connecting to the database.": {
+        "fr": "Lancer en root (sudo) ou en {user} : les tables se lisent en se connectant à la base.",
+        "en": "Run as root (sudo) or as {user}: the tables are read by connecting to the database.",
+    },
+    "Cannot read the database: {error}": {
+        "fr": "Impossible de lire la base : {error}",
+        "en": "Cannot read the database: {error}",
+    },
+    "{database} is not an Odoo database.": {
+        "fr": "{database} n'est pas une base Odoo.",
+        "en": "{database} is not an Odoo database.",
+    },
+    "Orphan tables of {database}": {
+        "fr": "Tables orphelines de {database}",
+        "en": "Orphan tables of {database}",
+    },
+    "No orphan table: every table belongs to Odoo.": {
+        "fr": "Aucune table orpheline : chaque table appartient à Odoo.",
+        "en": "No orphan table: every table belongs to Odoo.",
+    },
+    "{count} orphan table(s), {size} in all.": {
+        "fr": "{count} table(s) orpheline(s), {size} en tout.",
+        "en": "{count} orphan table(s), {size} in all.",
+    },
+    "Export then drop one: --drop TABLE (asks on the terminal).": {
+        "fr": "Pour en exporter puis supprimer une : --drop TABLE (demande au terminal).",
+        "en": "Export then drop one: --drop TABLE (asks on the terminal).",
+    },
+    "can be exported then dropped": {
+        "fr": "peut être exportée puis supprimée",
+        "en": "can be exported then dropped",
+    },
+    "namespace of the base module: never dropped": {
+        "fr": "espace de noms du module base : jamais supprimée",
+        "en": "namespace of the base module: never dropped",
+    },
+    "referenced by {tables}: never dropped": {
+        "fr": "référencée par {tables} : jamais supprimée",
+        "en": "referenced by {tables}: never dropped",
+    },
+    "referenced by the orphan table(s) {tables}: drop them first": {
+        "fr": "référencée par la ou les tables orphelines {tables} : les supprimer d'abord",
+        "en": "referenced by the orphan table(s) {tables}: drop them first",
+    },
+    "{table} is not a table of the public schema of {database}.": {
+        "fr": "{table} n'est pas une table du schéma public de {database}.",
+        "en": "{table} is not a table of the public schema of {database}.",
+    },
+    "{table} is the table of the installed model {model}.": {
+        "fr": "{table} est la table du modèle installé {model}.",
+        "en": "{table} is the table of the installed model {model}.",
+    },
+    "{table} is a many2many table of Odoo.": {
+        "fr": "{table} est une table many2many d'Odoo.",
+        "en": "{table} is a many2many table of Odoo.",
+    },
+    "{table} belongs to a PostgreSQL extension.": {
+        "fr": "{table} appartient à une extension PostgreSQL.",
+        "en": "{table} belongs to a PostgreSQL extension.",
+    },
+    "{table} carries a constraint registered by Odoo.": {
+        "fr": "{table} porte une contrainte enregistrée par Odoo.",
+        "en": "{table} carries a constraint registered by Odoo.",
+    },
+    "{table} is in the namespace of the base module (ir_, res_, base_): never dropped.": {
+        "fr": "{table} est dans l'espace de noms du module base (ir_, res_, base_) : jamais supprimée.",
+        "en": "{table} is in the namespace of the base module (ir_, res_, base_): never dropped.",
+    },
+    "{table} is referenced by {tables}: never dropped.": {
+        "fr": "{table} est référencée par {tables} : jamais supprimée.",
+        "en": "{table} is referenced by {tables}: never dropped.",
+    },
+    "{table} is referenced by the orphan table(s) {tables}: drop them first.": {
+        "fr": "{table} est référencée par la ou les tables orphelines {tables} : les supprimer d'abord.",
+        "en": "{table} is referenced by the orphan table(s) {tables}: drop them first.",
+    },
+    "Export then drop {table}": {
+        "fr": "Exporter puis supprimer {table}",
+        "en": "Export then drop {table}",
+    },
+    "Table": {
+        "fr": "Table",
+        "en": "Table",
+    },
+    "Export": {
+        "fr": "Export",
+        "en": "Export",
+    },
+    "{size}, {rows} row(s) estimated": {
+        "fr": "{size}, {rows} ligne(s) estimée(s)",
+        "en": "{size}, {rows} row(s) estimated",
+    },
+    "then, in one transaction: lock the table, check that no row was written since the export and that its row count matches it, DROP TABLE public.{table} (no CASCADE)": {
+        "fr": "puis, en une transaction : verrouiller la table, vérifier qu'aucune ligne n'a été écrite depuis l'export et que son nombre de lignes est celui de l'export, DROP TABLE public.{table} (sans CASCADE)",
+        "en": "then, in one transaction: lock the table, check that no row was written since the export and that its row count matches it, DROP TABLE public.{table} (no CASCADE)",
+    },
+    "Simulation finished: nothing was exported or dropped.": {
+        "fr": "Simulation terminée : rien n'a été exporté ni supprimé.",
+        "en": "Simulation finished: nothing was exported or dropped.",
+    },
+    "Type the table name to export then drop it ({table}): ": {
+        "fr": "Tapez le nom de la table pour l'exporter puis la supprimer ({table}) : ",
+        "en": "Type the table name to export then drop it ({table}): ",
+    },
+    "Not dropped: confirm on a terminal, or give --yes.": {
+        "fr": "Rien n'est supprimé : confirmer au terminal, ou donner --yes.",
+        "en": "Not dropped: confirm on a terminal, or give --yes.",
+    },
+    "Nothing was dropped.": {
+        "fr": "Rien n'a été supprimé.",
+        "en": "Nothing was dropped.",
+    },
+    "{path} belongs to another account: refused.": {
+        "fr": "{path} appartient à un autre compte : refusé.",
+        "en": "{path} belongs to another account: refused.",
+    },
+    "Unreadable export: {error}": {
+        "fr": "Export illisible : {error}",
+        "en": "Unreadable export: {error}",
+    },
+    "Incomplete export: no CREATE TABLE, COPY or end of dump.": {
+        "fr": "Export incomplet : CREATE TABLE, COPY ou fin du dump absent.",
+        "en": "Incomplete export: no CREATE TABLE, COPY or end of dump.",
+    },
+    "pg_dump exceeded {seconds} s.": {
+        "fr": "pg_dump a dépassé {seconds} s.",
+        "en": "pg_dump exceeded {seconds} s.",
+    },
+    "pg_dump failed: {error}": {
+        "fr": "pg_dump a échoué : {error}",
+        "en": "pg_dump failed: {error}",
+    },
+    "Export verified: {path} ({size}, {rows} row(s)).": {
+        "fr": "Export vérifié : {path} ({size}, {rows} ligne(s)).",
+        "en": "Export verified: {path} ({size}, {rows} row(s)).",
+    },
+    "The table changed since the export: nothing was dropped.": {
+        "fr": "La table a changé depuis l'export : rien n'a été supprimé.",
+        "en": "The table changed since the export: nothing was dropped.",
+    },
+    "DROP failed: {error}": {
+        "fr": "DROP a échoué : {error}",
+        "en": "DROP failed: {error}",
+    },
+    "The export is kept: {path}": {
+        "fr": "L'export est gardé : {path}",
+        "en": "The export is kept: {path}",
+    },
+    "Dropped {table} from {database}.": {
+        "fr": "{table} supprimée de {database}.",
+        "en": "Dropped {table} from {database}.",
+    },
+    "To restore it:": {
+        "fr": "Pour la restaurer :",
+        "en": "To restore it:",
+    },
+    "Export failed: {error}": {
+        "fr": "L'export a échoué : {error}",
+        "en": "Export failed: {error}",
+    },
+    "PGPASSWORD=*** stands for db_password of {path}.": {
+        "fr": "PGPASSWORD=*** tient lieu du db_password de {path}.",
+        "en": "PGPASSWORD=*** stands for db_password of {path}.",
     },
 }
 

@@ -188,6 +188,183 @@ class TestLesFichiersDuSysteme(unittest.TestCase):
         self.assertEqual([p["device"] for p in parts], ["/dev/sdc1"])
 
 
+class TestLaSecurite(unittest.TestCase):
+    """Mises à jour de sécurité en attente et redémarrage requis : deux
+    lectures, sans root ni écriture."""
+
+    APT = (
+        "Reading package lists...\n"
+        "Inst libexemple1 [1.0-1] (1.0-2 Debian-Security:12/stable-security"
+        " [amd64])\n"
+        "Inst outil-exemple [2.0] (2.1 Ubuntu:24.04/noble-security [all])\n"
+        "Inst autre-exemple [3.0] (3.1 Debian:12.9/stable [amd64])\n"
+        "Inst libexemple-mod-security2 [2.9-1] (2.9-2 Debian:12.9/stable"
+        " [amd64])\n"
+        "Conf libexemple1 (1.0-2 Debian-Security:12/stable-security)\n"
+    )
+
+    def dossier(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d)
+        return d
+
+    def test_compte_les_paquets_venus_d_une_archive_de_securite(self):
+        with mock.patch.object(sd, "commande", return_value=self.APT) as cmd:
+            self.assertEqual(sd.mises_a_jour_securite(), 2)
+        argv = cmd.call_args.args[0]
+        self.assertEqual(argv[:2], ["apt-get", "-s"])
+        self.assertIn("Debug::NoLocking=1", argv)
+
+    def test_sans_apt_rien_n_est_compte(self):
+        with mock.patch.object(sd, "commande", return_value=None):
+            self.assertIsNone(sd.mises_a_jour_securite())
+
+    def test_fichier_de_debian_et_ses_paquets(self):
+        d = self.dossier()
+        fichier = os.path.join(d, "reboot-required")
+        open(fichier, "w").close()
+        with open(fichier + ".pkgs", "w") as f:
+            f.write("linux-image-exemple\nlibexemple1\nlibexemple1\n")
+        reboot = sd.redemarrage(fichier, d, noyau="6.1.0-1-amd64")
+        self.assertTrue(reboot["required"])
+        self.assertEqual(reboot["packages"], ["libexemple1", "linux-image-exemple"])
+
+    def modules(self, *noyaux):
+        d = self.dossier()
+        for noyau in noyaux:
+            os.makedirs(os.path.join(d, noyau))
+        return d
+
+    def sans_conteneur(self):
+        return mock.patch.object(sd, "commande", return_value="none\n")
+
+    def test_noyau_plus_recent_installe(self):
+        d = self.modules("6.1.0-9-amd64", "6.1.0-10-amd64")
+        with self.sans_conteneur():
+            reboot = sd.redemarrage("/nulle/part", d, noyau="6.1.0-9-amd64")
+        self.assertTrue(reboot["required"])
+        self.assertEqual(reboot["newest"], "6.1.0-10-amd64")
+
+    def test_noyau_en_marche_le_plus_recent(self):
+        d = self.modules("6.1.0-9-amd64", "6.1.0-10-amd64")
+        with self.sans_conteneur():
+            reboot = sd.redemarrage("/nulle/part", d, noyau="6.1.0-10-amd64")
+        self.assertFalse(reboot["required"])
+
+    def test_autre_variante_n_est_pas_plus_recente(self):
+        """Deux variantes installées côte à côte : la seule autre que celle
+        qui tourne ne demande jamais de redémarrage."""
+        for en_marche, autre in (
+            ("6.6.31+rpt-rpi-2712", "6.6.31+rpt-rpi-v8"),
+            ("6.8.0-45-generic", "6.8.0-45-lowlatency"),
+            ("6.1.0-25-amd64", "6.1.0-25-rt-amd64"),
+        ):
+            with self.subTest(en_marche=en_marche):
+                d = self.modules(en_marche, autre)
+                with self.sans_conteneur():
+                    reboot = sd.redemarrage("/nulle/part", d, noyau=en_marche)
+                self.assertFalse(reboot["required"])
+                self.assertEqual(reboot["newest"], en_marche)
+
+    def test_plus_recent_de_la_meme_variante_parmi_d_autres(self):
+        d = self.modules("6.8.0-45-generic", "6.8.0-47-generic", "6.8.0-49-lowlatency")
+        with self.sans_conteneur():
+            reboot = sd.redemarrage("/nulle/part", d, noyau="6.8.0-45-generic")
+        self.assertTrue(reboot["required"])
+        self.assertEqual(reboot["newest"], "6.8.0-47-generic")
+
+    def test_modules_du_noyau_en_marche_retires(self):
+        d = self.modules("6.8.2-arch1-1")
+        with self.sans_conteneur():
+            reboot = sd.redemarrage("/nulle/part", d, noyau="6.8.1-arch1-1")
+        self.assertTrue(reboot["required"])
+
+    def test_conteneur_decide_sur_l_hote(self):
+        d = self.modules("6.1.0-10-amd64")
+        with mock.patch.object(sd, "commande", return_value="lxc\n"):
+            reboot = sd.redemarrage("/nulle/part", d, noyau="6.1.0-9-amd64")
+        self.assertTrue(reboot["container"])
+        self.assertIsNone(reboot["required"])
+
+    def test_modules_illisibles_inconnu(self):
+        with self.sans_conteneur():
+            reboot = sd.redemarrage("/nulle/part", "/nulle/part", noyau="6")
+        self.assertIsNone(reboot["required"])
+
+    def test_rendu(self):
+        t = todo_i18n.t
+        faits = faits_absents()
+        faits["security"] = {
+            "security_updates": 2,
+            "reboot": {
+                "required": True,
+                "packages": [],
+                "running": "6.1.0-9-amd64",
+                "newest": "6.1.0-10-amd64",
+                "container": False,
+            },
+        }
+        texte = "\n".join(sm.lignes_diagnostic(faits))
+        self.assertIn(t("Security"), texte)
+        self.assertIn(
+            t("{count} pending, applied by apt upgrade or unattended-upgrades").format(
+                count=2
+            ),
+            texte,
+        )
+        self.assertIn(
+            t("required: kernel {newest} installed, {running} running").format(
+                newest="6.1.0-10-amd64", running="6.1.0-9-amd64"
+            ),
+            texte,
+        )
+        faits["security"] = {"security_updates": None, "reboot": {}}
+        texte = "\n".join(sm.lignes_diagnostic(faits))
+        self.assertIn(t("not checked (no apt-get, or its simulation failed)"), texte)
+        self.assertIn(t("unknown"), texte)
+        self.assertNotIn("None", texte)
+
+    def test_rendu_de_chaque_etat(self):
+        t = todo_i18n.t
+        cas = (
+            (
+                {"required": None, "container": True},
+                t("decided on the host: a container has no kernel of its own"),
+            ),
+            (
+                {"required": True, "packages": ["libexemple1"]},
+                "⚠ " + t("required by {packages}").format(packages="libexemple1"),
+            ),
+            ({"required": False}, t("not required")),
+        )
+        for reboot, attendu in cas:
+            with self.subTest(reboot=reboot):
+                lignes = sm.lignes_securite({"security_updates": 0, "reboot": reboot})
+                self.assertIn(t("none pending"), lignes[0])
+                self.assertIn(attendu, lignes[1])
+                self.assertNotIn(t("unknown"), lignes[1])
+
+    def test_collecter_porte_la_securite(self):
+        attendu = {"security_updates": 0, "reboot": {"required": False}}
+        with (
+            mock.patch.object(sd, "commande", return_value=None),
+            mock.patch.object(sd, "lire", return_value=None),
+            mock.patch.object(sd, "securite", return_value=attendu),
+        ):
+            faits = sd.collecter()
+        self.assertEqual(faits["security"], attendu)
+
+    def test_securite_reunit_les_deux_controles(self):
+        with (
+            mock.patch.object(sd, "mises_a_jour_securite", return_value=3),
+            mock.patch.object(sd, "redemarrage", return_value={"required": False}),
+        ):
+            self.assertEqual(
+                sd.securite(),
+                {"security_updates": 3, "reboot": {"required": False}},
+            )
+
+
 class TestLeChoixEnLigne(unittest.TestCase):
     def candidats(self):
         return [

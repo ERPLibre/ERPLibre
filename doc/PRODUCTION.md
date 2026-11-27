@@ -231,6 +231,18 @@ timers`, which asks for the off-site copy and the calendar. Details,
 retention rules and exit codes:
 [script/database/README.md](../script/database/README.md).
 
+### Orphan tables
+
+`script/database/orphan_tables.py` lists the tables no installed model
+owns, which every backup copies, then exports one and drops it:
+simulation first, the table name typed on the terminal (`--yes` skips
+it), the lock of the database, and never a table of the `base` namespace
+or one that a non-orphan table references. The export is verified before
+the `DROP`, and the drop fails if a row was written since the export. In
+`make todo`: `TODO › Execute › Production › Backups › Database
+maintenance`. Details and exit codes:
+[script/database/README.md](../script/database/README.md).
+
 ### Per-instance settings (profile)
 
 Every production tool reads the lasting settings of an instance from one
@@ -597,7 +609,8 @@ settings; a remote host does not have the file, so its values are sent as
 validated options. `TODO › Execute › System › Performance audit of this
 machine` runs the same audit of this host, with the same profile; next to
 it, `TODO › Execute › System › System diagnostic` describes the machine at
-one instant, and `TODO › Execute › System › Swap memory` applies the swap
+one instant, pending security updates (apt simulation, without root) and
+a required reboot included, and `TODO › Execute › System › Swap memory` applies the swap
 and `vm.swappiness` settings with their boot file, which the audit only
 prints. Details:
 [script/proxmox/README.md](../script/proxmox/README.md).

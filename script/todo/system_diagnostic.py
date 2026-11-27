@@ -14,6 +14,12 @@ une phrase : la mise en forme et la langue appartiennent au menu.
 
 Les commandes sont lancées sous LC_ALL=C : lscpu et hostnamectl traduisent
 leurs libellés, et ce sont ces libellés qu'on lit.
+
+Deux contrôles de sécurité, en lecture seule eux aussi (`securite`) : les
+mises à jour de sécurité en attente, comptées par la SIMULATION d'apt
+(`apt-get -s`, sans verrou ni root), et le redémarrage requis, lu dans
+`/var/run/reboot-required` (Debian, Ubuntu) ou déduit des noyaux installés
+sous `/lib/modules`.
 """
 
 import json
@@ -393,6 +399,127 @@ def surveillance(lire_etat=None, lancer=subprocess.run):
     return avec_delai(lire)
 
 
+# Ce que Debian et Ubuntu posent quand un paquet installé demande un
+# redémarrage, avec la liste de ces paquets à côté.
+FICHIER_REDEMARRAGE = "/var/run/reboot-required"
+DOSSIER_MODULES = "/lib/modules"
+# `apt-get -s upgrade` lit les index sans rien télécharger ; sur un poste
+# lent, la résolution prend quelques secondes.
+DELAI_APT = 60
+
+
+def mises_a_jour_securite():
+    """Le nombre de paquets que `apt-get upgrade` installerait depuis une
+    archive de sécurité, ou None sans apt-get ou si la simulation échoue.
+
+    `-s` simule sans root ; `Debug::NoLocking` n'attend pas le verrou
+    d'une installation en cours. Une ligne `Inst` porte, entre
+    parenthèses après le nom du paquet, la version candidate et les
+    archives d'où elle vient (`Debian-Security`, `jammy-security`…) : on
+    compte celles dont cette partie nomme une archive de sécurité, jamais
+    le nom du paquet (`libapache2-mod-security2` d'une archive ordinaire
+    ne compte pas). Les index sont ceux de la dernière `apt update` : un
+    poste qui ne les rafraîchit plus sous-estime."""
+    sortie = commande(
+        ["apt-get", "-s", "-o", "Debug::NoLocking=1", "upgrade"],
+        timeout=DELAI_APT,
+    )
+    if sortie is None:
+        return None
+    return sum(
+        1
+        for ligne in sortie.splitlines()
+        if ligne.startswith("Inst ") and "security" in ligne.partition("(")[2].lower()
+    )
+
+
+def cle_version(texte):
+    """Clé de tri d'une version de noyau, comme `sort -V` : les nombres
+    comparés en nombres, le reste en texte."""
+    return [
+        (0, int(morceau)) if morceau.isdigit() else (1, morceau)
+        for morceau in re.findall(r"\d+|[^\d.+~-]+", texte)
+    ]
+
+
+# Le début numérique d'une version de noyau (`6.8.0-45`, `6.6.31`) ; ce
+# qui suit est sa variante (`-generic`, `-rt-amd64`, `+rpt-rpi-2712`).
+RE_VERSION_NOYAU = re.compile(r"\d+(?:\.\d+)*(?:-\d+)*")
+
+
+def variante_noyau(version):
+    """Ce qui suit le début numérique de `version` : `-generic` pour
+    `6.8.0-45-generic`, `+rpt-rpi-v8` pour `6.6.31+rpt-rpi-v8`, "" pour
+    `6.6.1`."""
+    debut = RE_VERSION_NOYAU.match(version)
+    return version[debut.end() :] if debut else version
+
+
+def redemarrage(
+    fichier=FICHIER_REDEMARRAGE, dossier_modules=DOSSIER_MODULES, noyau=None
+):
+    """Le redémarrage requis : {"required": True, False ou None,
+    "packages": [...], "running": noyau en marche, "newest": noyau le plus
+    récent installé, "container": bool}.
+
+    Le fichier de Debian et Ubuntu décide d'abord, avec ses paquets
+    (`<fichier>.pkgs`). Sans lui, un noyau installé plus récent que celui
+    qui tourne, ou les modules du noyau en marche retirés par une mise à
+    jour, le demandent aussi. Seuls se comparent les noyaux de la variante
+    de celui qui tourne : `-lowlatency` à côté de `-generic`, ou
+    `+rpt-rpi-v8` à côté de `+rpt-rpi-2712`, ne sont pas « plus récents ».
+    Un conteneur n'a pas de noyau à lui : son
+    redémarrage se décide sur l'hôte, et la réponse vaut None, comme
+    quand `/lib/modules` est illisible."""
+    noyau = noyau or platform.release()
+    resultat = {
+        "required": False,
+        "packages": [],
+        "running": noyau or None,
+        "newest": None,
+        "container": False,
+    }
+    if os.path.exists(fichier):
+        paquets = (lire(fichier + ".pkgs") or "").split()
+        resultat["required"] = True
+        resultat["packages"] = sorted(set(paquets))
+        return resultat
+    conteneur = commande(["systemd-detect-virt", "--container"], codes_ok=(0, 1))
+    if conteneur and conteneur.strip() not in ("", "none"):
+        resultat["container"] = True
+        resultat["required"] = None
+        return resultat
+    try:
+        installes = [
+            nom
+            for nom in os.listdir(dossier_modules)
+            if os.path.isdir(os.path.join(dossier_modules, nom))
+        ]
+    except OSError:
+        installes = []
+    if not installes or not noyau:
+        resultat["required"] = None
+        return resultat
+    variante = variante_noyau(noyau)
+    meme_variante = [nom for nom in installes if variante_noyau(nom) == variante]
+    if meme_variante:
+        resultat["newest"] = max(meme_variante, key=cle_version)
+    resultat["required"] = noyau not in installes or (
+        resultat["newest"] is not None
+        and cle_version(resultat["newest"]) > cle_version(noyau)
+    )
+    return resultat
+
+
+def securite():
+    """Les deux contrôles de sécurité : mises à jour en attente et
+    redémarrage requis."""
+    return {
+        "security_updates": mises_a_jour_securite(),
+        "reboot": redemarrage(),
+    }
+
+
 def collecter(racine=".", lecteurs=None):
     """Tout le diagnostic, section par section.
 
@@ -412,4 +539,5 @@ def collecter(racine=".", lecteurs=None):
         "crashes_7j": lecteurs.get("crashes_7j", plantages_7_jours)(),
         "journal_persistant": lecteurs.get("journal_persistant", journal_persistant)(),
         "surveillance": lecteurs.get("surveillance", surveillance)(),
+        "security": securite(),
     }

@@ -24,6 +24,7 @@ sys.path.insert(0, REPO)
 FICHIERS = (
     "script/odoo/update_module.py",
     "script/database/odoo_backup.py",
+    "script/database/orphan_tables.py",
     "script/systemd/install_backup_timer.py",
     "script/systemd/install_warmup_unit.py",
     "script/systemd/install_health_timer.py",

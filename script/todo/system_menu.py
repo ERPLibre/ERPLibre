@@ -188,6 +188,10 @@ def lignes_diagnostic(faits):
         f"  {t('Background watch service')} : "
         + _etat_surveillance(faits.get("surveillance"), absent)
     )
+    securite = faits.get("security")
+    if securite is not None:
+        lignes += ["", f"── {t('Security')} ──"]
+        lignes += lignes_securite(securite)
     return lignes
 
 
@@ -219,6 +223,41 @@ def lignes_aide():
         for commande, cle in commandes:
             lignes.append(f"  {commande}")
             lignes.append(f"      {t(cle)}")
+    return lignes
+
+
+def lignes_securite(securite):
+    """Les deux contrôles de sécurité du diagnostic, une ligne chacun,
+    « ⚠ » devant ce qui demande une action."""
+    nombre = securite.get("security_updates")
+    if nombre is None:
+        mises = t("not checked (no apt-get, or its simulation failed)")
+    elif nombre:
+        mises = "⚠ " + t(
+            "{count} pending, applied by apt upgrade or unattended-upgrades"
+        ).format(count=nombre)
+    else:
+        mises = t("none pending")
+    lignes = [f"  {t('Security updates')} : {mises}"]
+    reboot = securite.get("reboot") or {}
+    requis = reboot.get("required")
+    if reboot.get("container"):
+        etat = t("decided on the host: a container has no kernel of its own")
+    elif requis is None:
+        etat = t("unknown")
+    elif not requis:
+        etat = t("not required")
+    elif reboot.get("packages"):
+        etat = "⚠ " + t("required by {packages}").format(
+            packages=", ".join(reboot["packages"])
+        )
+    elif reboot.get("newest") and reboot.get("newest") != reboot.get("running"):
+        etat = "⚠ " + t(
+            "required: kernel {newest} installed, {running} running"
+        ).format(newest=reboot["newest"], running=reboot["running"])
+    else:
+        etat = "⚠ " + t("required")
+    lignes.append(f"  {t('Reboot')} : {etat}")
     return lignes
 
 

@@ -307,3 +307,69 @@ cites, `<unit>.<NAME>` for every secret of the tool, and the temporary
 leftovers of an interrupted write (`--root` prefixes them; `--dry-run`
 shows the `rm`, marked "(if present)" when, without root, the 0700
 directory cannot be checked).
+
+## Orphan tables: orphan_tables.py
+
+`orphan_tables.py` lists the tables of an Odoo database run by systemd
+that no installed model owns — leftovers of a module uninstalled without
+`DROP TABLE`, or copies made by hand — which every backup copies and every
+upgrade carries. It then exports one and drops it. The decision is the
+one of `script/analyse/analyse_schema_size.py` (`table_owners`,
+`table_origin`): the table of a model of `ir_model`, overridden `_table`
+included, a many2many table of `ir_model_relation` and an extension table
+are never orphans. Two more owners are recognised before dropping: a table
+named by `relation_table` of `ir_model_fields`, and a table that carries a
+constraint registered in `ir_model_constraint`. In `make todo`:
+`TODO › Execute › Production › Backups › Database maintenance`.
+
+```bash
+sudo ./script/database/orphan_tables.py
+sudo ./script/database/orphan_tables.py --drop x_old_report --dry-run
+sudo ./script/database/orphan_tables.py --drop x_old_report
+```
+
+**What is never dropped.** A table that is not an orphan; a table in the
+namespace of the models of the `base` module (`ir_`, `res_`, `base_`),
+even an orphan one; a table that a foreign key of a non-orphan table, or
+of another schema, references. A table referenced by orphans only can be
+dropped once they are: the list says which. `DROP TABLE` runs without
+`CASCADE`, so PostgreSQL itself refuses what still depends on the table.
+
+**Export, then drop.** `--drop TABLE` first shows the plan: the table, its
+size, the export file and the exact commands, password masked. On a
+terminal, the table name must then be TYPED to go on; `--yes` skips the
+question, `--dry-run` stops at the plan, and without a terminal nothing is
+dropped without `--yes`. pg_dump (`--table`, no owners nor privileges)
+writes the table, gzipped, to
+`<export-dir>/<database>/<database>_<table>_<date>.sql.gz` (0600, folder
+0700, default `--export-dir` `/var/backups/erplibre-tables`), first under
+`.partial`, read back in full (gzip intact, `CREATE TABLE` and `COPY` of
+the table, end mark of pg_dump), then renamed; the read-back goes through
+the folder's descriptor, never the path. The drop is one transaction:
+exclusive lock on the table (`lock_timeout` 10 s), then the row count must
+match the export and no row may have been written by a transaction newer
+than the snapshot read just before pg_dump — an INSERT, UPDATE or DELETE
+since the export makes the transaction fail and nothing is dropped — then
+`DROP TABLE`. The failure carries a marker of the tool, recognised
+whatever the language of the server messages. A failed export, full disk
+included, drops nothing; a failed drop keeps the export. The restore
+command is printed at the end with the PostgreSQL variables of the Odoo
+configuration (host, port, role, password masked). The exports are never
+deleted by the tool.
+
+**Accounts and lock.** psql and pg_dump run under the unit's account with
+the connection of its Odoo configuration, as for `odoo_backup.py`; any
+other account than root or that one is refused, even for the list. Reads
+run in read-only transactions. `--drop` takes the lock of the database,
+`erplibre-db-<database>`, shared with `update_module.py` and
+`odoo_backup.py`, AFTER the table name is typed, so a question left open
+does not block a scheduled backup; it then reads the tables again under
+the lock and refuses (code 3) a table that can no longer be dropped. The `orphan_tables`
+group of the profile gives `--export-dir`, `--timeout` and `--verbose`;
+`--drop`, `--yes` and `--dry-run` never come from it.
+
+Exit codes: 0 done, or nothing dropped for lack of a yes; 1 export or drop
+failed; 2 refused before starting (usage, detection, account, unreadable
+database, no terminal without `--yes`); 3 table refused (absent, not an
+orphan, `base` namespace, referenced): sudo changes nothing; 75 lock held;
+130 interrupted.

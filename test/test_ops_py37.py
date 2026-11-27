@@ -42,6 +42,10 @@ PROGRAMMES = (
     "script/systemd/install_backup_timer.py",
     "script/systemd/install_warmup_unit.py",
     "script/systemd/install_health_timer.py",
+    "script/database/orphan_tables.py",
+    # Importés par orphan_tables.py : le classement des tables y vit.
+    "script/analyse/analyse_schema_size.py",
+    "script/analyse/lib_analyse.py",
 )
 LIB_OPS = "script/lib_ops/*.py"
 
@@ -57,6 +61,7 @@ EXECUTABLES = (
     "script/systemd/install_backup_timer.py",
     "script/systemd/install_warmup_unit.py",
     "script/systemd/install_health_timer.py",
+    "script/database/orphan_tables.py",
 )
 
 # API absentes de Python 3.7, ou trop limitées : la syntaxe passe le garde,

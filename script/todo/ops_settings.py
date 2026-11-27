@@ -163,6 +163,7 @@ def nom_groupe(groupe):
         "warmup": t("Deep warm-up"),
         "warmup_unit": t("Warm-up after each start"),
         "odoo_conf": t("Odoo configuration check"),
+        "orphan_tables": t("Orphan tables"),
         GROUPE_HOTE: t("Host audit"),
     }
     return noms.get(groupe, groupe)

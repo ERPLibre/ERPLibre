@@ -610,6 +610,91 @@ class TestSauvegardes(Base):
         self.assertIn("sudo", jeu.sortie)
 
 
+class TestTablesOrphelines(Base):
+    """Sauvegardes › Maintenance de la base : la liste se lit sans sudo
+    (proposé sur le code 2) ; l'export puis la suppression simule, demande
+    l'accord, puis passe sous sudo SANS `--yes` — l'outil fait taper le
+    nom de la table au terminal."""
+
+    def test_liste_sans_sudo_puis_sudo_sur_le_code_2(self):
+        for code in (0, 2):
+            with self.subTest(code=code):
+                jeu = self.jouer("_ops_orphan_tables", [""], code=code)
+                (commande,) = jeu.todo.execute.commandes
+                self.assertIn("orphan_tables.py", commande)
+                self.assertIn(f"--service {SERVICE}", commande)
+                self.assertNotIn("--drop", commande)
+                self.assertNotIn("sudo", commande)
+                self.assertEqual(jeu.terminal.called, code == 2)
+                if code == 2:
+                    self.assertEqual(self.reelle(jeu)[0], "sudo")
+
+    def test_base_tapee_transmise(self):
+        jeu = self.jouer("_ops_orphan_tables", ["autre_db"])
+        (commande,) = jeu.todo.execute.commandes
+        self.assertIn("--db autre_db", commande)
+
+    def test_suppression_simulee_puis_sudo_sans_yes(self):
+        ecrire_profil(orphan_tables={"export_dir": "/var/backups/exemple"})
+        empreinte = profil.empreinte_fichier(chemin_profil())
+        jeu = self.jouer("_ops_orphan_drop", ["x_ancien_rapport", ""])
+        (simulation,) = jeu.todo.execute.commandes
+        self.assertIn("orphan_tables.py", simulation)
+        self.assertIn(f"--service {SERVICE}", simulation)
+        self.assertTrue(
+            simulation.endswith("--drop x_ancien_rapport --dry-run"),
+            simulation,
+        )
+        self.assertIn("x_ancien_rapport", jeu.confirm.call_args.args[0])
+        reelle = self.reelle(jeu)
+        self.assertEqual(reelle[0], "sudo")
+        self.assertIn("--drop", reelle)
+        self.assertNotIn("--yes", reelle)
+        self.assertNotIn("--dry-run", reelle)
+        self.assertEqual(reelle[-2:], ["--profile-sha256", empreinte])
+
+    def test_sans_table_rien_n_est_lance(self):
+        jeu = self.jouer("_ops_orphan_drop", [""])
+        self.assertEqual(jeu.todo.execute.commandes, [])
+        self.assertFalse(jeu.terminal.called)
+        self.assertIn(t_("Cancelled: no table given."), jeu.sortie)
+
+    def test_nom_invalide_refuse_avant_simulation_et_sudo(self):
+        """L'outil refuserait le nom par argparse (code 2, pris pour
+        « illisible ») : le menu le refuse avant de rien lancer."""
+        for nom in ("X_Majuscule", "public.x_table", "a;b"):
+            with self.subTest(nom=nom):
+                jeu = self.jouer("_ops_orphan_drop", [nom, ""], code=2)
+                self.assertEqual(jeu.todo.execute.commandes, [])
+                self.assertFalse(jeu.terminal.called)
+                self.assertFalse(jeu.confirm.called)
+                self.assertIn(
+                    t_("invalid table name: {name}").format(name=nom),
+                    jeu.sortie,
+                )
+
+    def test_table_refusee_sans_proposer_sudo(self):
+        """Code 3 : la table n'est pas supprimable, sudo n'y change
+        rien."""
+        jeu = self.jouer("_ops_orphan_drop", ["res_partner", ""], code=3)
+        self.assertFalse(jeu.confirm.called)
+        self.assertFalse(jeu.terminal.called)
+        self.assertIn(t_("The simulation refused: nothing was done."), jeu.sortie)
+
+    def test_simulation_illisible_reprise_sous_sudo(self):
+        jeu = self.jouer("_ops_orphan_drop", ["x_ancien_rapport", ""], code=2)
+        premiere, seconde = [c.args[0] for c in jeu.terminal.call_args_list]
+        self.assertEqual(premiere[0], "sudo")
+        self.assertEqual(premiere[-1], "--dry-run")
+        self.assertNotIn("--dry-run", seconde)
+        self.assertNotIn("--yes", seconde)
+
+    def test_refus_de_l_accord(self):
+        jeu = self.jouer("_ops_orphan_drop", ["x_ancien_rapport", ""], confirme=False)
+        self.assertEqual(len(jeu.todo.execute.commandes), 1)
+        self.assertFalse(jeu.terminal.called)
+
+
 class TestMinuteries(Base):
     def test_etat_et_credentials(self):
         Path(self.unites, "erplibre-backup-exemple.service").write_text(
@@ -1718,6 +1803,8 @@ class TestLesMenusSontBranches(Base):
         (["3", "3"], "_ops_test_restore"),
         (["3", "4"], "_ops_restore_new_database"),
         (["3", "5"], "_ops_test_restore_file"),
+        (["3", "6"], "_ops_orphan_tables"),
+        (["3", "7"], "_ops_orphan_drop"),
         (["4", "1"], "_ops_log_since_last"),
         (["4", "2"], "_ops_log_last_hours"),
         (["4", "3"], "_ops_log_hourly"),

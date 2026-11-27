@@ -128,6 +128,11 @@ EXEMPLES = {
         "on_failure": "notification-exemple@%n.service",
         "verbose": True,
     },
+    "orphan_tables": {
+        "export_dir": "/var/backups/exemple/tables",
+        "timeout": 1800,
+        "verbose": True,
+    },
     "host_perf_audit": {
         "duration": "5m",
         "interval": 10,
@@ -323,6 +328,15 @@ CAS = {
         (["--connect-to", "127.0.0.1"], 2, 0),
         (["--on-calendar", "02:30 \x1b"], 2, 2),
         (["--on-failure", "a b"], 2, 2),
+    ],
+    "orphan_tables": [
+        ([], 0, 0),
+        (["--db", "autre_db", "--timeout", "60"], 0, 0),
+        (["--drop", "x_ancien_rapport", "--dry-run"], 0, 0),
+        (["--drop", "x_ancien_rapport", "--yes"], 0, 0),
+        (["--drop", "X;y"], 2, 2),
+        (["--yes"], 2, 2),
+        (["--timeout", "0"], 2, 2),
     ],
     "host_perf_audit": [
         ([], 0, 0),

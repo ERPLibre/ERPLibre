@@ -53,6 +53,9 @@ extend-exclude = [
 "script/systemd/install_backup_timer.py" = "py37"
 "script/systemd/install_warmup_unit.py" = "py37"
 "script/systemd/install_health_timer.py" = "py37"
+"script/database/orphan_tables.py" = "py37"
+"script/analyse/analyse_schema_size.py" = "py37"
+"script/analyse/lib_analyse.py" = "py37"
 "script/lib_ops/*.py" = "py37"
 
 [lint]

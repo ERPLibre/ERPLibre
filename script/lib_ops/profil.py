@@ -164,6 +164,7 @@ CHAMPS = collections.OrderedDict(
             "health_timer",
             ("on_calendar", "randomized_delay", "on_failure", "verbose"),
         ),
+        ("orphan_tables", ("export_dir", "timeout", "verbose")),
         (
             GROUPE_HOTE,
             (
@@ -206,6 +207,7 @@ ALIAS = {
     },
     "log_check": {"db": (GROUPE_INSTANCE, "db")},
     "mail_retry": {"db": (GROUPE_INSTANCE, "db")},
+    "orphan_tables": {"db": (GROUPE_INSTANCE, "db")},
     "warmup": {"database": (GROUPE_INSTANCE, "db")},
     # Le déployeur écrit dans l'unité les réglages de la santé, qu'il lit
     # dans le groupe `health_check`.
@@ -349,6 +351,16 @@ EXCLUSIONS = {
         # l'entrée du menu ou la ligne de commande.
         "host": "mode",
         "yes": "securite",
+    },
+    "orphan_tables": {
+        "service": "identite",
+        "odoo_conf": "identite",
+        "user": "identite",
+        # Supprime une table : la table est tapée, et la confirmation
+        # demandée, à chaque lancement, jamais persistées.
+        "drop": "securite",
+        "yes": "securite",
+        "dry_run": "mode",
     },
     "warmup": {
         "config": "defaut_runsh",
@@ -531,6 +543,7 @@ CHEMINS = frozenset(
         ("backup", "state_dir"),
         ("log_check", "state_dir"),
         ("warmup", "api_key_file"),
+        ("orphan_tables", "export_dir"),
     ]
 )
 
@@ -684,6 +697,13 @@ OUTILS = (
         "analyser",
         (),
         _sans_host,
+    ),
+    Outil(
+        "orphan_tables",
+        "script.database.orphan_tables",
+        "analyser",
+        (),
+        _toujours,
     ),
     Outil(
         GROUPE_HOTE,

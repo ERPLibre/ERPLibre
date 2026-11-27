@@ -6,7 +6,9 @@
 Ce mixin ne fait que poser les questions et lancer les outils qui portent
 toute la logique : `script/odoo/update_module.py` (mise à jour),
 `script/database/odoo_backup.py` (sauvegarde, état, restauration d'essai,
-restauration dans une nouvelle base),
+restauration dans une nouvelle base), `script/database/orphan_tables.py`
+(tables qu'aucun modèle installé ne réclame : liste, export puis
+suppression),
 `script/systemd/install_backup_timer.py` (sauvegarde planifiée),
 `script/systemd/install_warmup_unit.py` (préchauffage profond après chaque
 démarrage d'Odoo), `script/systemd/install_health_timer.py` (santé
@@ -64,7 +66,9 @@ Le préchargement des dossiers statiques et la réduction de l'addons_path
 (`odoo_conf_check.py --preload`, `--trim`) écrivent odoo.conf : la
 simulation, reprise sous sudo sur accord quand le compte courant ne lit
 pas le fichier ou la base, puis l'exécution réelle sous sudo sans
-`--yes` — l'outil copie le fichier et redemande au terminal.
+`--yes` — l'outil copie le fichier et redemande au terminal. L'export puis
+la suppression d'une table orpheline suit les mêmes temps : l'outil y fait
+taper le nom de la table.
 Le préchauffage d'une URL publique ne lit rien sur ce poste : sudo n'y est
 jamais proposé. Une adresse de connexion (`--connect-to`) se tape pour la
 santé et le préchauffage d'une URL ; celle du profil est proposée.
@@ -233,7 +237,11 @@ class OpsMenuMixin:
                 },
                 {"section": t("Operate")},
                 {"prompt_description": t("Update - modules of the instance")},
-                {"prompt_description": t("Backups - now, status, restore")},
+                {
+                    "prompt_description": t(
+                        "Backups - now, status, restore, orphan tables"
+                    )
+                },
                 {
                     "prompt_description": t(
                         "Journal and mail - Odoo errors, failed outgoing mail"
@@ -371,6 +379,19 @@ class OpsMenuMixin:
                     "Test restore of a backup file - .zip, or .tar.xz of the older tool"
                 )
             },
+            {"section": t("Database maintenance")},
+            {
+                "prompt_description": t(
+                    "Orphan tables - tables no installed model owns, copied"
+                    " by every backup; read-only"
+                )
+            },
+            {
+                "prompt_description": t(
+                    "Export then drop an orphan table - simulate, confirm,"
+                    " then type its name with sudo"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -388,6 +409,10 @@ class OpsMenuMixin:
                 self._ops_restore_new_database()
             elif status == "5":
                 self._ops_test_restore_file()
+            elif status == "6":
+                self._ops_orphan_tables()
+            elif status == "7":
+                self._ops_orphan_drop()
             else:
                 print(t("Command not found !"))
 
@@ -1203,6 +1228,38 @@ class OpsMenuMixin:
             t("Restore into the new database {database}?").format(database=nouvelle),
         )
 
+    def _ops_orphan_tables(self):
+        """La liste des tables orphelines : lecture seule ; le compte
+        courant qui ne peut pas se connecter à la base (code 2) se voit
+        proposer sudo."""
+        self._ops_lire("orphan_tables", self._ops_base("orphan_tables"))
+
+    def _ops_orphan_drop(self):
+        """L'export puis la suppression d'une table orpheline tapée : un
+        nom que l'outil refuserait l'est ici, avant toute simulation ni
+        sudo (le code 2 d'argparse passerait pour « illisible ») ; puis
+        simulation, accord, puis sudo SANS `--yes` — l'outil relit le
+        classement sous le verrou de la base et demande de taper le nom de
+        la table au terminal (`_ops_simuler_puis_sudo`)."""
+        from script.database import orphan_tables
+
+        table = input(t("Orphan table to export then drop: ")).strip()
+        if not table:
+            print(t("Cancelled: no table given."))
+            return
+        if not orphan_tables.nom_table_valide(table):
+            print(t("invalid table name: {name}").format(name=affichable(table)))
+            return
+        args = ["--drop", table] + self._ops_base("orphan_tables")
+        self._ops_simuler_puis_sudo(
+            "orphan_tables",
+            args,
+            t(
+                "Export then drop {table} with sudo? The tool reads the"
+                " tables again and asks you to type the name on the terminal."
+            ).format(table=affichable(table)),
+        )
+
     # -- Minuteries ------------------------------------------------------
 
     def _ops_timers_status(self):
@@ -1809,18 +1866,24 @@ class OpsMenuMixin:
         )
 
     def _ops_odoo_conf_ecrire(self, option, question):
-        """Écrire odoo.conf par `option` (`--preload`, `--trim`) : la
-        simulation (`--dry-run`) sous le compte courant ; quand il ne lit
-        pas le fichier ou la base (code 2), la même simulation sous sudo,
-        sur accord. Un refus d'écrire que sudo ne change pas (code 3 :
-        version d'Odoo, ligne de commande de l'unité, addons_path) arrête
-        là, sans proposer sudo. Puis, après accord, l'exécution réelle sous
-        sudo SANS `--yes`, avec `--profile-sha256` quand un profil est lu :
-        l'outil relit tout, liste les changements et demande au terminal
-        avant de copier puis d'écrire le fichier."""
-        commande = self._ops_commande("odoo_conf", [option])
+        """Écrire odoo.conf par `option` (`--preload`, `--trim`) : voir
+        `_ops_simuler_puis_sudo`. Un refus d'écrire que sudo ne change pas
+        (code 3) tient à la version d'Odoo, à la ligne de commande de
+        l'unité ou à l'addons_path ; l'outil relit tout, liste les
+        changements et demande au terminal avant de copier puis d'écrire
+        le fichier."""
+        self._ops_simuler_puis_sudo("odoo_conf", [option], question)
+
+    def _ops_simuler_puis_sudo(self, groupe, args, question):
+        """Un geste dont l'outil redemande au terminal : la simulation
+        (`--dry-run`) sous le compte courant ; quand il ne lit pas le
+        fichier ou la base (code 2), la même simulation sous sudo, sur
+        accord. Un refus que sudo ne change pas (code 3) arrête là, sans
+        proposer sudo. Puis, après accord, l'exécution réelle sous sudo
+        SANS `--yes`, avec `--profile-sha256` quand un profil est lu."""
+        commande = self._ops_commande(groupe, args)
         empreinte = _empreinte(commande)
-        self._ops_afficher_profil("odoo_conf")
+        self._ops_afficher_profil(groupe)
         code = self._ops_simuler(commande)
         if code == 2:
             print(
@@ -1833,7 +1896,7 @@ class OpsMenuMixin:
         if code != 0:
             print(f"  ✗ {t('The simulation refused: nothing was done.')}")
             return
-        if not click.confirm(self._ops_question("odoo_conf", question, [])):
+        if not click.confirm(self._ops_question(groupe, question, args)):
             return
         reelle = ["sudo"] + commande
         if empreinte:

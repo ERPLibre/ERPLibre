@@ -438,6 +438,32 @@ le calendrier. Détails, règles de rétention et codes de sortie :
 [script/database/README.fr.md](../script/database/README.fr.md).
 
 <!-- [en] -->
+### Orphan tables
+
+`script/database/orphan_tables.py` lists the tables no installed model
+owns, which every backup copies, then exports one and drops it:
+simulation first, the table name typed on the terminal (`--yes` skips
+it), the lock of the database, and never a table of the `base` namespace
+or one that a non-orphan table references. The export is verified before
+the `DROP`, and the drop fails if a row was written since the export. In
+`make todo`: `TODO › Execute › Production › Backups › Database
+maintenance`. Details and exit codes:
+[script/database/README.md](../script/database/README.md).
+
+<!-- [fr] -->
+### Tables orphelines
+
+`script/database/orphan_tables.py` liste les tables qu'aucun modèle
+installé ne réclame, que chaque sauvegarde recopie, puis en exporte une
+et la supprime : simulation d'abord, nom de la table tapé au terminal
+(`--yes` le saute), verrou de la base, et jamais une table de l'espace de
+noms de `base` ni une table qu'une table non orpheline référence. L'export
+est vérifié avant le `DROP`, et la suppression échoue si une ligne a été
+écrite depuis l'export. Dans `make todo` : `TODO › Exécuter › Production ›
+Sauvegardes › Maintenance de la base`. Détails et codes de sortie :
+[script/database/README.fr.md](../script/database/README.fr.md).
+
+<!-- [en] -->
 ### Per-instance settings (profile)
 
 Every production tool reads the lasting settings of an instance from one
@@ -1164,7 +1190,8 @@ settings; a remote host does not have the file, so its values are sent as
 validated options. `TODO › Execute › System › Performance audit of this
 machine` runs the same audit of this host, with the same profile; next to
 it, `TODO › Execute › System › System diagnostic` describes the machine at
-one instant, and `TODO › Execute › System › Swap memory` applies the swap
+one instant, pending security updates (apt simulation, without root) and
+a required reboot included, and `TODO › Execute › System › Swap memory` applies the swap
 and `vm.swappiness` settings with their boot file, which the audit only
 prints. Details:
 [script/proxmox/README.md](../script/proxmox/README.md).
@@ -1191,7 +1218,9 @@ durée par défaut et les autres réglages ; un hôte distant n'a pas le
 fichier, ses valeurs partent donc en options validées. `TODO › Exécuter ›
 Système › Audit de performance de ce poste` lance le même audit de ce
 poste, avec le même profil ; à côté, `TODO › Exécuter › Système ›
-Diagnostic du système` décrit le poste à un instant, et `TODO › Exécuter ›
+Diagnostic du système` décrit le poste à un instant, mises à jour de
+sécurité en attente (simulation d'apt, sans root) et redémarrage requis
+compris, et `TODO › Exécuter ›
 Système › Mémoire Swap` applique les réglages du swap et de
 `vm.swappiness` avec leur fichier de démarrage, que l'audit ne fait
 qu'afficher. Détails :

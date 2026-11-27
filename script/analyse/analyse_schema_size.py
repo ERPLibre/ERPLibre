@@ -35,6 +35,8 @@ passer une table pleine pour une table vide. On affiche ``?``. Le compte exact
 est derrière ``--exact`` parce qu'il coûte un balayage complet par table.
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -104,6 +106,44 @@ def fmt_rows(value):
     if value is None or value < 0:
         return "?"
     return f"{value:,}".replace(",", " ")
+
+
+def table_owners(model_names, set_table):
+    """(table -> modèle, modèles sans table connue), pour ``model_names``.
+
+    Une table peut porter plusieurs modèles : les huit ir.actions.* partagent
+    ir_actions. Le premier de ``model_names`` est gardé : donnés dans un ordre
+    stable, deux exécutions disent la même chose. Un modèle dont
+    ``model_table()`` ne trouve pas la table parmi ``set_table`` va dans la
+    seconde liste — abstrait ou ``_table`` inconnu, un fait et non un constat.
+    """
+    dct_table_model = {}
+    lst_unresolved = []
+    for model in model_names:
+        table = model_table(model, known_tables=set_table)
+        if table is None:
+            lst_unresolved.append(model)
+            continue
+        dct_table_model.setdefault(table, model)
+    return dct_table_model, lst_unresolved
+
+
+def table_origin(name, dct_table_model, set_relation):
+    """« model », « m2m », « system » ou « orphan » pour la table ``name``.
+
+    Orpheline veut dire : aucun modèle installé ne la réclame
+    (``dct_table_model`` de ``table_owners``), ``ir_model_relation`` ne la
+    déclare pas (``set_relation``), et ce n'est pas une table d'extension
+    (``SYSTEM_TABLES``). C'est la seule définition du dépôt : l'outil de
+    production qui supprime une orpheline la reprend telle quelle.
+    """
+    if name in dct_table_model:
+        return "model"
+    if name in set_relation:
+        return "m2m"
+    if name in SYSTEM_TABLES:
+        return "system"
+    return "orphan"
 
 
 def _table_rows(database, **kwargs):
@@ -213,40 +253,29 @@ def collect(database, exact=False, config_path=None, timeout=120):
     set_relation, has_relation_table = _relation_tables(database, **kwargs)
     set_table = {row["table_name"] for row in lst_table}
 
-    # Table -> modèle. Une table peut porter plusieurs modèles : les huit
-    # ir.actions.* partagent ir_actions. On garde le premier par ordre
-    # alphabétique, pour que deux exécutions disent la même chose.
-    dct_table_model = {}
-    lst_without_table = []
-    for row in lst_model:
-        table = model_table(row["model"], known_tables=set_table)
-        if table is None:
-            lst_without_table.append(
-                {
-                    "model": row["model"],
-                    "description": row.get("description"),
-                    "state": row.get("state"),
-                    "transient": row.get("transient"),
-                }
-            )
-            continue
-        dct_table_model.setdefault(table, row["model"])
+    # lst_model vient trié par modèle : le premier modèle d'une table
+    # partagée est le premier par ordre alphabétique.
+    dct_table_model, lst_unresolved = table_owners(
+        [row["model"] for row in lst_model], set_table
+    )
+    set_unresolved = set(lst_unresolved)
+    lst_without_table = [
+        {
+            "model": row["model"],
+            "description": row.get("description"),
+            "state": row.get("state"),
+            "transient": row.get("transient"),
+        }
+        for row in lst_model
+        if row["model"] in set_unresolved
+    ]
 
     lst_orphan = []
     for row in lst_table:
         name = row["table_name"]
-        if name in dct_table_model:
-            row["model"] = dct_table_model[name]
-            row["origin"] = "model"
-        elif name in set_relation:
-            row["model"] = None
-            row["origin"] = "m2m"
-        elif name in SYSTEM_TABLES:
-            row["model"] = None
-            row["origin"] = "system"
-        else:
-            row["model"] = None
-            row["origin"] = "orphan"
+        row["origin"] = table_origin(name, dct_table_model, set_relation)
+        row["model"] = dct_table_model.get(name)
+        if row["origin"] == "orphan":
             lst_orphan.append(row)
         row["exact_rows"] = None
 
@@ -298,21 +327,20 @@ def collect_from_backup(zip_path):
     set_relation = {row.get("name") for row in dct_rows.get("ir_model_relation") or []}
     has_relation_table = "ir_model_relation" in dct_census
 
-    dct_table_model = {}
-    lst_without_table = []
-    for row in dct_rows["ir_model"]:
-        table = model_table(row.get("model") or "", known_tables=set_table)
-        if table is None:
-            lst_without_table.append(
-                {
-                    "model": row.get("model"),
-                    "description": normalise_arch(row.get("name")),
-                    "state": row.get("state"),
-                    "transient": row.get("transient") == "t",
-                }
-            )
-            continue
-        dct_table_model.setdefault(table, row.get("model"))
+    dct_table_model, lst_unresolved = table_owners(
+        [row.get("model") or "" for row in dct_rows["ir_model"]], set_table
+    )
+    set_unresolved = set(lst_unresolved)
+    lst_without_table = [
+        {
+            "model": row.get("model"),
+            "description": normalise_arch(row.get("name")),
+            "state": row.get("state"),
+            "transient": row.get("transient") == "t",
+        }
+        for row in dct_rows["ir_model"]
+        if (row.get("model") or "") in set_unresolved
+    ]
 
     lst_table, lst_orphan = [], []
     for name, census in sorted(dct_census.items(), key=lambda kv: -kv[1]["dump_bytes"]):
@@ -328,16 +356,9 @@ def collect_from_backup(zip_path):
             "est_rows": census["rows"],
             "exact_rows": census["rows"],
             "model": dct_table_model.get(name),
-            "origin": "model",
+            "origin": table_origin(name, dct_table_model, set_relation),
         }
-        if name in dct_table_model:
-            pass
-        elif name in set_relation:
-            row["origin"] = "m2m"
-        elif name in SYSTEM_TABLES:
-            row["origin"] = "system"
-        else:
-            row["origin"] = "orphan"
+        if row["origin"] == "orphan":
             lst_orphan.append(row)
         lst_table.append(row)
 

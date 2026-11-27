@@ -758,7 +758,7 @@ class TestOpsMenuNumbering(MenuCoherence, unittest.TestCase):
     EXPECTED = {
         "Choose the instance": "_ops_choisir_instance",
         "Update - modules of the instance": "_ops_menu_update",
-        "Backups - now, status, restore": "_ops_menu_backups",
+        "Backups - now, status, restore, orphan tables": ("_ops_menu_backups"),
         "Journal and mail": "_ops_menu_journal_mail",
         "Health and warm-up": "_ops_menu_health",
         "Host audit - performance": "_ops_menu_host_audit",
@@ -793,6 +793,9 @@ class TestOpsUpdateMenuNumbering(MenuCoherence, unittest.TestCase):
 
 
 class TestOpsBackupsMenuNumbering(MenuCoherence, unittest.TestCase):
+    """Les tables orphelines, dans la section « Maintenance de la base »,
+    suivent les restaurations, ajoutées en fin sans renuméroter."""
+
     SOURCE = TODO_DIR / "ops_menu.py"
     ENTRY = "def _ops_menu_backups(self):"
     END = "def _ops_menu_journal_mail(self):"
@@ -804,6 +807,8 @@ class TestOpsBackupsMenuNumbering(MenuCoherence, unittest.TestCase):
         "Test restore of the latest backup": "_ops_test_restore",
         "Restore a backup into a new database": "_ops_restore_new_database",
         "Test restore of a backup file": "_ops_test_restore_file",
+        "Orphan tables": "_ops_orphan_tables",
+        "Export then drop an orphan table": "_ops_orphan_drop",
     }
 
 

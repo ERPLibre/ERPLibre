@@ -234,6 +234,18 @@ Sauvegardes` et `› Minuteries systemd`, qui demande la copie hors site et
 le calendrier. Détails, règles de rétention et codes de sortie :
 [script/database/README.fr.md](../script/database/README.fr.md).
 
+### Tables orphelines
+
+`script/database/orphan_tables.py` liste les tables qu'aucun modèle
+installé ne réclame, que chaque sauvegarde recopie, puis en exporte une
+et la supprime : simulation d'abord, nom de la table tapé au terminal
+(`--yes` le saute), verrou de la base, et jamais une table de l'espace de
+noms de `base` ni une table qu'une table non orpheline référence. L'export
+est vérifié avant le `DROP`, et la suppression échoue si une ligne a été
+écrite depuis l'export. Dans `make todo` : `TODO › Exécuter › Production ›
+Sauvegardes › Maintenance de la base`. Détails et codes de sortie :
+[script/database/README.fr.md](../script/database/README.fr.md).
+
 ### Réglages par instance (profil)
 
 Chaque outil de production lit les réglages durables d'une instance dans
@@ -625,7 +637,9 @@ durée par défaut et les autres réglages ; un hôte distant n'a pas le
 fichier, ses valeurs partent donc en options validées. `TODO › Exécuter ›
 Système › Audit de performance de ce poste` lance le même audit de ce
 poste, avec le même profil ; à côté, `TODO › Exécuter › Système ›
-Diagnostic du système` décrit le poste à un instant, et `TODO › Exécuter ›
+Diagnostic du système` décrit le poste à un instant, mises à jour de
+sécurité en attente (simulation d'apt, sans root) et redémarrage requis
+compris, et `TODO › Exécuter ›
 Système › Mémoire Swap` applique les réglages du swap et de
 `vm.swappiness` avec leur fichier de démarrage, que l'audit ne fait
 qu'afficher. Détails :

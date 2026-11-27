@@ -34,6 +34,8 @@ propriétaire, elle renverrait un ensemble vide, et l'analyse concluerait
 « aucune colonne website, donc aucune vue COW » sans le moindre avertissement.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import re

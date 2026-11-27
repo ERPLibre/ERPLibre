@@ -324,3 +324,73 @@ nommés d'après l'unité : ceux que cite l'unité, `<unité>.<NOM>` pour
 chaque secret de l'outil, et les restes temporaires d'une écriture
 interrompue (`--root` les préfixe ; `--dry-run` montre les `rm`, marqués
 « (s'il existe) » quand, sans root, le dossier 0700 ne se vérifie pas).
+
+## Tables orphelines : orphan_tables.py
+
+`orphan_tables.py` liste les tables d'une base Odoo servie par systemd
+qu'aucun modèle installé ne réclame — restes d'un module désinstallé sans
+`DROP TABLE`, ou copies faites à la main —, que chaque sauvegarde recopie
+et chaque montée de version transporte. Il en exporte ensuite une et la
+supprime. La décision est celle de `script/analyse/analyse_schema_size.py`
+(`table_owners`, `table_origin`) : la table d'un modèle d'`ir_model`,
+`_table` surchargé compris, une table many2many d'`ir_model_relation` et
+une table d'extension ne sont jamais orphelines. Deux propriétaires de
+plus sont reconnus avant de supprimer : une table nommée par
+`relation_table` d'`ir_model_fields`, et une table qui porte une
+contrainte enregistrée dans `ir_model_constraint`. Dans `make todo` :
+`TODO › Exécuter › Production › Sauvegardes › Maintenance de la base`.
+
+```bash
+sudo ./script/database/orphan_tables.py
+sudo ./script/database/orphan_tables.py --drop x_old_report --dry-run
+sudo ./script/database/orphan_tables.py --drop x_old_report
+```
+
+**Ce qui n'est jamais supprimé.** Une table qui n'est pas orpheline ; une
+table de l'espace de noms des modèles du module `base` (`ir_`, `res_`,
+`base_`), même orpheline ; une table qu'une clé étrangère d'une table non
+orpheline, ou d'un autre schéma, référence. Une table référencée par des
+orphelines seulement se supprime une fois celles-ci supprimées : la liste
+dit lesquelles. `DROP TABLE` est lancé sans `CASCADE` : PostgreSQL refuse
+lui-même ce qui dépend encore de la table.
+
+**Exporter, puis supprimer.** `--drop TABLE` montre d'abord le plan : la
+table, son poids, le fichier d'export et les commandes exactes, mot de
+passe masqué. Au terminal, il faut ensuite TAPER le nom de la table pour
+continuer ; `--yes` saute la question, `--dry-run` s'arrête au plan, et
+sans terminal rien n'est supprimé sans `--yes`. pg_dump (`--table`, sans
+propriétaires ni droits) écrit la table, gzip, dans
+`<export-dir>/<base>/<base>_<table>_<date>.sql.gz` (0600, dossier 0700,
+`--export-dir` par défaut `/var/backups/erplibre-tables`), d'abord sous
+`.partial`, relu en entier (gzip intact, `CREATE TABLE` et `COPY` de la
+table, marque de fin de pg_dump), puis renommé ; la relecture passe par
+le descripteur du dossier, jamais par le chemin. La suppression tient en
+une transaction : verrou exclusif sur la table (`lock_timeout` de 10 s),
+puis le nombre de lignes doit être celui de l'export et aucune ligne ne
+doit avoir été écrite par une transaction plus récente que le cliché lu
+juste avant pg_dump — un INSERT, un UPDATE ou un DELETE depuis l'export
+fait échouer la transaction et rien n'est supprimé —, puis `DROP TABLE`.
+L'échec porte une marque de l'outil, reconnue quelle que soit la langue
+des messages du serveur. Un export qui échoue, disque plein compris, ne
+supprime rien ; une suppression qui échoue garde l'export. La commande de
+restauration s'affiche à la fin avec les variables PostgreSQL de la
+configuration Odoo (hôte, port, rôle, mot de passe masqué). L'outil ne
+supprime jamais les exports.
+
+**Comptes et verrou.** psql et pg_dump tournent sous le compte de l'unité
+avec la connexion de sa configuration Odoo, comme pour `odoo_backup.py` ;
+tout autre compte que root ou celui-là est refusé, même pour la liste.
+Les lectures passent en transaction en lecture seule. `--drop` prend le
+verrou de la base, `erplibre-db-<base>`, partagé avec `update_module.py`
+et `odoo_backup.py`, APRÈS que le nom de la table est tapé : une question
+laissée ouverte ne bloque pas une sauvegarde planifiée. Il relit ensuite
+les tables sous ce verrou et refuse (code 3) une table qui n'est plus
+supprimable. Le groupe
+`orphan_tables` du profil donne `--export-dir`, `--timeout` et
+`--verbose` ; `--drop`, `--yes` et `--dry-run` n'en viennent jamais.
+
+Codes de sortie : 0 réussi, ou rien supprimé faute d'accord ; 1 échec de
+l'export ou de la suppression ; 2 refusé avant de commencer (usage,
+détection, compte, base illisible, pas de terminal sans `--yes`) ; 3 table
+refusée (absente, non orpheline, espace de noms de `base`, référencée) :
+sudo n'y change rien ; 75 verrou pris ; 130 interrompu.
