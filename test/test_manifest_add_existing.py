@@ -26,15 +26,28 @@ from script.todo import git_fork_menu as gm  # noqa: E402
 from script.todo import todo_i18n  # noqa: E402
 from test.test_manifest_repo import GEL, IDENTITE, MANIFESTE  # noqa: E402
 
+# La date du commit racine de chaque clone. Fixe, elle rend ce commit
+# identique d'un clone à l'autre du même chemin : le second push vers le
+# même dépôt nu n'apporte rien et passe. Datés à l'horloge, deux clones
+# séparés par un changement de seconde portent deux racines, et le second
+# push est refusé comme non fast-forward.
+DATE_RACINE = "2000-01-01T00:00:00+0000"
 
-def git(chemin, *args):
-    return subprocess.run(
+
+def git(chemin, *args, env=None):
+    """Lance git dans `chemin` et rend stdout. Un échec lève avec ce que
+    git a écrit sur stderr : le code seul ne dit pas pourquoi."""
+    res = subprocess.run(
         ["git", "-C", chemin, *args],
-        check=True,
         capture_output=True,
         text=True,
-        env=dict(os.environ, **IDENTITE),
-    ).stdout.strip()
+        env=dict(os.environ, **IDENTITE, **(env or {})),
+    )
+    if res.returncode:
+        raise AssertionError(
+            f"git {' '.join(args)} → {res.returncode}\n{res.stderr}"
+        )
+    return res.stdout.strip()
 
 
 class Racine(unittest.TestCase):
@@ -88,7 +101,18 @@ class Racine(unittest.TestCase):
         chemin = os.path.join(self.racine, relatif)
         os.makedirs(chemin)
         git(chemin, "init", "-q", "-b", branche)
-        git(chemin, "commit", "-q", "--allow-empty", "-m", "un")
+        git(
+            chemin,
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "un",
+            env={
+                "GIT_AUTHOR_DATE": DATE_RACINE,
+                "GIT_COMMITTER_DATE": DATE_RACINE,
+            },
+        )
         git(chemin, "remote", "add", "origin", nu)
         if pousser:
             git(chemin, "push", "-q", "-u", "origin", branche)
