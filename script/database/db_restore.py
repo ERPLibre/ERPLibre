@@ -1351,7 +1351,10 @@ def main():
         config_parser = configparser.ConfigParser()
         config_parser.read(config_path)
 
-        has_admin_password = config_parser.get("options", "admin_passwd")
+        # Sans l'option, ou sans la section, Odoo prend « admin ».
+        has_admin_password = config_parser.get(
+            "options", "admin_passwd", fallback="admin"
+        )
         if has_admin_password and has_admin_password != "admin":
             master_password = ask_master_password(arg_base)
             if not master_password:
