@@ -92,7 +92,11 @@ class GenerateCode:
         return self._result
 
     def generate_code(self, lst_in):
-        if type(lst_in) is list:
+        if type(lst_in) is str:
+            # code_writer_deep_xml returns the text itself for an element
+            # whose only child is a text, the root element included.
+            self._result += repr(lst_in.strip())
+        elif type(lst_in) is list:
             i = 1
             max = len(lst_in)
             for tpl_in in lst_in:

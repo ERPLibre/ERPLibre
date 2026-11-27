@@ -449,6 +449,17 @@ class TestMainXml(_AvecDossier):
         )
         self.assertIn("<p>Bonjour <b>demo</b> fin</p>", imprime)
 
+    def test_une_racine_au_seul_texte_le_garde(self):
+        """Un élément racine dont l'unique enfant est un texte : le texte
+        revient dans l'élément, au lieu d'un élément vide."""
+        imprime = self.executer(
+            self.convertir(
+                '<odoo><template id="demo_t">Bonjour demo</template></odoo>\n'
+            )
+        )
+        racine = etree.fromstring(imprime.encode("utf-8"))
+        self.assertEqual(racine.find("template").text, "Bonjour demo")
+
     def test_un_espace_entre_deux_elements_en_ligne_est_garde(self):
         """Seule l'indentation, un blanc qui porte un retour à la ligne, est
         retirée : l'espace entre deux éléments en ligne et l'espace
