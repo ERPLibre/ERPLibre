@@ -23,6 +23,9 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "script/todo"))
 import qemu_install_monitor as m  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from historique_qemu_isole import setUpModule, tearDownModule  # noqa: E402,F401
+
 GB = 1 << 30
 
 
@@ -92,10 +95,10 @@ class TestMemSegment(unittest.TestCase):
 class TestLogSilence(unittest.TestCase):
     """Une installation morte et une qui travaille portent le même sablier.
 
-    Vécu : une session ssh emportée, l'installation morte sans marqueur de
-    sortie, et le tableau de bord a montré « ⏳ » pendant 54 minutes. Le
-    marqueur manque dans les deux cas — seule la date d'écriture du journal
-    les sépare.
+    Une session ssh emportée laisse l'installation morte sans marqueur de
+    sortie, et le tableau de bord montrerait « ⏳ » sans fin. Le marqueur
+    manque dans les deux cas — seule la date d'écriture du journal les
+    sépare.
     """
 
     def setUp(self):

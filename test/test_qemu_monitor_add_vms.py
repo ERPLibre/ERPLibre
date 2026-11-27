@@ -21,6 +21,7 @@ from script.todo import qemu_install_monitor as mon
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from async_case import AsyncCase  # noqa: E402
+from historique_qemu_isole import setUpModule, tearDownModule  # noqa: E402,F401
 
 NOMS = ("vm-un", "vm-deux")
 

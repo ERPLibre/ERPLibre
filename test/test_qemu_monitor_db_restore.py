@@ -38,6 +38,7 @@ sys.path.insert(0, str(RACINE))
 sys.path.insert(0, str(RACINE / "test"))
 
 from async_case import AsyncCase  # noqa: E402
+from historique_qemu_isole import setUpModule, tearDownModule  # noqa: E402,F401
 
 from script.todo import qemu_install_monitor as mon  # noqa: E402
 
