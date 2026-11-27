@@ -502,6 +502,100 @@ class TestDiagnostiquerParLeRemote(DepotsAvecManifeste):
         self.assertEqual(res["head"], _git(clone, "rev-parse", "HEAD"))
 
 
+class TestVerdictsSurDeVraisDepots(DepotsAvecManifeste):
+    """Les verdicts qui demandent un conflit, calculés par git lui-même,
+    et la promesse du diagnostic : il ne touche à rien de local."""
+
+    def ecrire(self, depot, contenus, message):
+        """Un commit qui pose `contenus` ({chemin relatif: texte})."""
+        for relatif, texte in contenus.items():
+            fichier = os.path.join(depot, relatif)
+            os.makedirs(os.path.dirname(fichier), exist_ok=True)
+            with open(fichier, "w") as fh:
+                fh.write(texte)
+            _git(depot, "add", relatif)
+        _git(depot, "commit", "-q", "-m", message)
+
+    def module(self, depot, auteur):
+        """Le module « m », écrit par `auteur` : deux auteurs distincts se
+        heurtent sur chacun de ses fichiers."""
+        self.ecrire(
+            depot,
+            {
+                "m/__manifest__.py": f"{{'name': 'm', 'author': '{auteur}'}}\n",
+                "m/README.rst": f"{auteur}\n",
+            },
+            f"m par {auteur}",
+        )
+
+    def publier_amont(self, nom):
+        _git(self.travail, "push", "-q", self.url(nom), "HEAD:principale")
+
+    def etat_local(self, clone):
+        """Tout ce qu'un diagnostic n'a pas le droit de changer."""
+        return {
+            "head": _git(clone, "rev-parse", "HEAD"),
+            "statut": _git(clone, "status", "--porcelain", "--ignored"),
+            "branches": _git(clone, "branch", "--list"),
+            "remise": _git(clone, "stash", "list"),
+            "rebase": os.path.isdir(
+                os.path.join(
+                    clone,
+                    _git(clone, "rev-parse", "--git-dir"),
+                    "rebase-merge",
+                )
+            ),
+        }
+
+    def diagnostiquer(self, nom, chemin):
+        return repo_upgrade.diagnostiquer(
+            {"chemin": chemin, "amont": self.amont_declare(nom)},
+            racine=self.racine,
+        )
+
+    def test_un_module_ajoute_des_deux_cotes_est_absorbe(self):
+        """Absent à la base, le module arrive chez nous PUIS chez l'amont :
+        le conflit qu'il fait est celui d'un commit devenu caduc."""
+        chemin, clone = self.forker("absorbe.git")
+        self.module(clone, "fork")
+        self.module(self.travail, "amont")
+        self.publier_amont("absorbe.git")
+        res = self.diagnostiquer("absorbe.git", chemin)
+        self.assertEqual(res["verdict"], "absorbe", res.get("motif"))
+        self.assertEqual(res["modules_repris"], ["m"])
+        self.assertIn("m/README.rst", res["conflits"])
+
+    def test_un_module_present_a_la_base_reste_en_conflit(self):
+        """Le même conflit sur un module qui existait déjà des deux côtés :
+        notre correctif garde sa raison d'être."""
+        self.module(self.travail, "base")
+        chemin, clone = self.forker("conflit.git")
+        self.module(clone, "fork")
+        self.module(self.travail, "amont")
+        self.publier_amont("conflit.git")
+        res = self.diagnostiquer("conflit.git", chemin)
+        self.assertEqual(res["verdict"], "en_conflit", res.get("motif"))
+        self.assertEqual(res["modules_repris"], [])
+
+    def test_le_diagnostic_d_un_conflit_ne_touche_rien_de_local(self):
+        """La fusion est calculée en mémoire : ni HEAD, ni l'arbre, ni les
+        branches locales ne bougent, et aucun rebase ne reste ouvert.
+        Seuls le remote amont et sa branche de suivi s'ajoutent."""
+        chemin, clone = self.forker("intact.git")
+        self.module(clone, "fork")
+        with open(os.path.join(clone, "a_moi.txt"), "w") as fh:
+            fh.write("non suivi\n")
+        self.module(self.travail, "amont")
+        self.publier_amont("intact.git")
+        avant = self.etat_local(clone)
+        res = self.diagnostiquer("intact.git", chemin)
+        self.assertEqual(res["verdict"], "absorbe", res.get("motif"))
+        self.assertEqual(self.etat_local(clone), avant)
+        self.assertEqual(
+            _git(clone, "remote"), "\n".join(sorted([REMOTE_FORK, "U"]))
+        )
+
+
 class TestCatalogue(unittest.TestCase):
     def test_les_cles_du_remote_amont_sont_traduites(self):
         from script.todo import todo_i18n
