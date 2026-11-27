@@ -575,6 +575,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `download_remote.py` writes the backup to a `.part` file renamed once complete, through a single stream iterator, so a chunked transfer is no longer truncated. It refuses an empty body and an unset URL or database, and logs a refused HTML page from its first byte
 - `db_drop_all` drops nothing when the database list fails or is empty, instead of passing error lines or an empty name to `db drop`. `get_module_list_from_database` exits with the shell's status, and `git_repo_update_group` stops instead of building a config from the error text
 - `process_backup_file` requires its paths and word, writes no output when the target file is not UTF-8, and names the output when it cannot write it. `compare_database_application` refuses a `--compare_key` missing from a CSV header, `get_repo_from_module` requires `--module`, and `list_remote.py` runs as Python when launched directly
+- The SMS demonstration finds its agent and its local server by a fingerprint in their PID file, the process number and its start time: a number reused by another program is no longer taken for them, nor sent SIGTERM with its whole process group. Stopping sends SIGTERM, then SIGKILL to what remains; a process that survives, or belongs to another account, keeps its PID file, and the local reset stops instead of dropping the database of a server still running
+- `repo_pull` stops its `repo sync` or `poetry install` on Ctrl+C instead of leaving it running, and on timeout sends SIGTERM before SIGKILL, so git can remove its `index.lock`. The database cleanup and the smoke test of a migrated database stop their Odoo server's whole process group, with no risk of signalling a process number already reused
 
 ## Removed
 
