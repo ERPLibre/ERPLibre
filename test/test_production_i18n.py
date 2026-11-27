@@ -9,8 +9,8 @@ en anglais sans que rien ne signale l'oubli. Le test lit les appels
 `t("…")` des outils et du menu, et les modèles `N_("…")` que
 `lib_ops/service.py`, `lib_ops/mail_diagnostic.py`, `lib_ops/profil.py`,
 `lib_ops/credentials.py`, `lib_ops/odoo_conf.py`,
-`lib_ops/retour_code.py` et `lib_ops/email_check.py` laissent traduire à
-l'outil qui les affiche.
+`lib_ops/retour_code.py`, `lib_ops/email_check.py` et
+`lib_ops/connect_to.py` laissent traduire à l'outil qui les affiche.
 """
 
 import ast
@@ -25,6 +25,7 @@ FICHIERS = (
     "script/odoo/update_module.py",
     "script/database/odoo_backup.py",
     "script/systemd/install_backup_timer.py",
+    "script/systemd/install_warmup_unit.py",
     "script/todo/ops_menu.py",
     "script/lib_ops/service.py",
     "script/odoo/log_check.py",
@@ -40,6 +41,7 @@ FICHIERS = (
     "script/odoo/odoo_conf_check.py",
     "script/lib_ops/retour_code.py",
     "script/lib_ops/email_check.py",
+    "script/lib_ops/connect_to.py",
 )
 
 

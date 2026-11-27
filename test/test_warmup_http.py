@@ -54,6 +54,10 @@ PROFILS = None
 def setUpModule():
     global PROFILS
     PROFILS = profil_isole()
+    # Les nouveaux essais sur 5xx, sans attendre entre deux.
+    rustine = mock.patch.object(warmup, "PAUSE_ESSAI", 0)
+    rustine.start()
+    unittest.addModuleCleanup(rustine.stop)
 
 
 class TestWhereItKnocks(unittest.TestCase):
@@ -195,7 +199,7 @@ class TestWhenItStops(unittest.TestCase):
         essais = []
         temps = [0.0]
 
-        def faux_urlopen(cible, timeout=None):
+        def faux_urlopen(cible, timeout=None, **_options):
             essais.append(cible)
             resultat = reponses.pop(0) if reponses else ConnectionRefusedError()
             if isinstance(resultat, Exception):
@@ -248,7 +252,7 @@ class TestWhenItStops(unittest.TestCase):
             (ConnectionRefusedError(), 0),
         ):
 
-            def faux_urlopen(cible, timeout=None, reponse=reponse):
+            def faux_urlopen(cible, timeout=None, reponse=reponse, **_options):
                 if isinstance(reponse, Exception):
                     raise reponse
                 return io.BytesIO(b"")
@@ -676,14 +680,14 @@ class TestDeepPublicPart(unittest.TestCase):
         compte = []
         verrou = threading.Lock()
 
-        def intermittente(_requete):
+        def seule_la_premiere(_requete):
             with verrou:
                 compte.append(1)
                 rang = len(compte)
-            return (200 if rang % 2 else 500), {}, "a"
+            return (200 if rang == 1 else 500), {}, "a"
 
         routes = routes_publiques()
-        routes["/page-a"] = intermittente
+        routes["/page-a"] = seule_la_premiere
         routes["/page-b"] = (200, {}, "b")
         bilan = self.prechauffer(routes=routes, repeat=2)
         self.assertEqual(bilan.echecs, [("/page-a", 500)])
@@ -767,8 +771,9 @@ class TestDeepPublicPart(unittest.TestCase):
         """Une page dont la première requête rend 5xx n'est pas redemandée
         aux autres voies : l'échec est noté une fois."""
         bilan = self.prechauffer(repeat=3)
-        self.assertEqual(self.chemins.count("/page-b"), 1)
+        self.assertEqual(self.chemins.count("/page-b"), warmup.ESSAIS_5XX)
         self.assertEqual(bilan.echecs, [("/page-b", 500)])
+        self.assertEqual(bilan.essais, warmup.ESSAIS_5XX - 1)
         self.assertEqual(self.chemins.count("/page-a"), 3)
 
     def ouvertures(self, codes):
@@ -796,8 +801,10 @@ class TestDeepPublicPart(unittest.TestCase):
         """Une première ouverture en 5xx n'ouvre aucune autre voie : la
         première poursuit seule, et l'échec est noté une fois."""
         premiere = "/web/login?db=base1"
-        bilan = self.prechauffer(routes=self.ouvertures([500]), repeat=3)
-        self.assertEqual(self.chemins.count(premiere), 1)
+        bilan = self.prechauffer(
+            routes=self.ouvertures([500] * warmup.ESSAIS_5XX), repeat=3
+        )
+        self.assertEqual(self.chemins.count(premiere), warmup.ESSAIS_5XX)
         self.assertEqual(self.chemins.count("/page-a"), 1)
         self.assertEqual(
             [e for e in bilan.echecs if e[0] == premiere], [(premiere, 500)]
@@ -1213,15 +1220,111 @@ class TestDeepCommandLine(unittest.TestCase):
             with self.subTest(url=url):
                 self.assertEqual(warmup.chiffree_ou_locale(url), permise)
 
+    def test_the_key_never_crosses_plain_http_through_a_detour(self):
+        # `--connect-to` décide où part la connexion : une URL http au nom
+        # local détournée vers un autre hôte enverrait la clé en clair.
+        with mock.patch.object(warmup, "sonder", side_effect=AssertionError) as sonde:
+            argv = self.avec_cle("http://localhost:8069")
+            code = self.jouer(argv + ["--connect-to", "198.51.100.7"])
+        self.assertEqual(code, 2)
+        sonde.assert_not_called()
+        self.assertNotIn("cle-secrete-1234", self.sortie + self.erreurs)
+        from script.lib_ops import connect_to
+
+        for url, hote, permise in (
+            ("http://localhost:8069", "198.51.100.7", False),
+            ("http://odoo.example.org", "127.0.0.1", True),
+            ("http://odoo.example.org", "::1", True),
+            ("https://odoo.example.org", "198.51.100.7", True),
+            ("http://127.0.0.1:8069", "odoo.example.org", False),
+        ):
+            with self.subTest(url=url, hote=hote):
+                detour = connect_to.Detour(hote, None, {"x": 80})
+                self.assertEqual(warmup.chiffree_ou_locale(url, detour), permise)
+
     def test_ctrl_c_returns_130(self):
         with mock.patch.object(warmup, "sonder", side_effect=KeyboardInterrupt):
             self.assertEqual(self.jouer(["--deep", "--url", "URL"]), 130)
+        with mock.patch.object(warmup, "sonder_tous", side_effect=KeyboardInterrupt):
+            argv = ["--deep", "--url", "URL", "--workers", "4"]
+            self.assertEqual(self.jouer(argv), 130)
 
     def test_no_answer(self):
         with mock.patch.object(warmup, "sonder", return_value=False):
             argv = ["--deep", "--url", "URL", "--timeout", "1"]
             self.assertEqual(self.jouer(argv), 0)
             self.assertEqual(self.jouer(argv + ["--strict"]), 1)
+
+    def passerelle(self, refus):
+        """Les routes publiques dont `/web/login?db=base1` répond d'abord
+        `refus` (une liste de codes de proxy inverse), puis normalement ;
+        `self.servis` note chaque code rendu."""
+        routes = routes_publiques()
+        connexion = routes["/web/login"]
+        self.servis = []
+
+        def login(requete):
+            if "db=base1" in requete.chemin and refus:
+                reponse = (refus.pop(0), {}, "proxy")
+            else:
+                reponse = connexion(requete)
+            self.servis.append(reponse[0])
+            return reponse
+
+        routes["/web/login"] = login
+        return routes
+
+    def sans_pause(self):
+        """`sonder` sans l'attente d'une seconde entre deux essais ; les
+        options que passe le mode profond sont gardées."""
+        sonder = warmup.sonder
+
+        def rapide(*args, **kwargs):
+            kwargs["entre_essais"] = 0.05
+            return sonder(*args, **kwargs)
+
+        return mock.patch.object(warmup, "sonder", rapide)
+
+    def test_deep_waits_past_the_gateway_codes(self):
+        # Un proxy inverse rend 502 tant qu'Odoo démarre : le
+        # préchauffage attend la réponse d'Odoo avant de commencer.
+        routes = self.passerelle([502, 502])
+        servis_au_depart = []
+        prechauffer = warmup.prechauffer_profond
+
+        def noter(*args, **kwargs):
+            servis_au_depart.extend(self.servis)
+            return prechauffer(*args, **kwargs)
+
+        argv = ["--deep", "--url", "URL", "-d", "base1", "--repeat", "1"]
+        with (
+            self.sans_pause(),
+            mock.patch.object(warmup, "PAUSE_ESSAI", 0),
+            mock.patch.object(warmup, "prechauffer_profond", noter),
+        ):
+            self.assertEqual(self.jouer(argv, routes), 0, self.erreurs)
+        self.assertEqual(servis_au_depart, [502, 502, 200])
+        self.assertIn("/page-a", self.chemins)
+
+    def test_only_gateway_codes_until_the_deadline(self):
+        routes = self.passerelle([503] * 1000)
+        argv = ["--deep", "--url", "URL", "-d", "base1", "--timeout", "1"]
+        with (
+            self.sans_pause(),
+            mock.patch.object(
+                warmup, "prechauffer_profond", side_effect=AssertionError
+            ) as prechauffer,
+        ):
+            code = self.jouer(argv + ["--strict"], routes)
+        self.assertEqual(code, warmup.CODE_STRICT)
+        prechauffer.assert_not_called()
+        self.assertIn(
+            warmup.t("No answer within {seconds} s.").format(seconds=1),
+            self.sortie,
+        )
+        self.assertNotIn("/page-a", self.chemins)
+        self.assertTrue(self.servis)
+        self.assertEqual(set(self.servis), {503})
 
 
 class FauxSystemeLocal(health_check.Systeme):
@@ -1269,7 +1372,11 @@ class TestDeepTargets(unittest.TestCase):
         argv = ["--deep", "--local", "--service", "erplibre_demo"]
         code = self.jouer(argv + ["--repeat", "1"], None, systeme, serveur)
         self.assertEqual(code, 0, self.erreurs)
-        self.assertEqual(self.chemins[:2], ["/web/login?db=base1"] * 2)
+        # La sonde, son fichier statique, puis le préchauffage.
+        self.assertEqual(
+            self.chemins[:3],
+            ["/web/login?db=base1", warmup.STATIQUE, "/web/login?db=base1"],
+        )
         self.assertIn("/page-a", self.chemins)
         self.assertEqual(systeme.appels[0][:2], ["systemctl", "show"])
         self.assertIn("erplibre_demo.service", systeme.appels[0])
@@ -1279,7 +1386,10 @@ class TestDeepTargets(unittest.TestCase):
         chemin = self.config(serveur.port)
         argv = ["--deep", "-c", chemin, "--repeat", "1"]
         self.assertEqual(self.jouer(argv, serveur=serveur), 0, self.erreurs)
-        self.assertEqual(self.chemins[:2], ["/web/login?db=base1"] * 2)
+        self.assertEqual(
+            self.chemins[:3],
+            ["/web/login?db=base1", warmup.STATIQUE, "/web/login?db=base1"],
+        )
         self.assertIn("/page-a", self.chemins)
 
 
@@ -1455,9 +1565,9 @@ class TestDeepProfile(unittest.TestCase):
         self.assertEqual(args.repeat, 1)
         args, _restes = self.analyser(base + ["--no-profile"])
         self.assertFalse(args.profil.actif)
-        self.assertEqual(args.repeat, warmup.REPETITIONS)
+        self.assertIsNone(args.repeat)
         args, _restes = self.analyser(base + ["--profile-unset", "repeat"])
-        self.assertEqual(args.repeat, warmup.REPETITIONS)
+        self.assertIsNone(args.repeat)
         self.assertEqual(args.profil.origine("repeat"), "defaut")
         # Aucun profil pour cette unité : rien, sans message ni erreur.
         args, _restes = self.analyser(["--deep", "--local", "--service", "odoo-autre"])
@@ -1787,6 +1897,440 @@ class TestDeepCredential(unittest.TestCase):
                 ["--deep", "--url", "https://www.example.org", "--login", "a"]
             )
         self.assertEqual(args.api_key_file, self.credential)
+
+
+class TestLanesFollowTheWorkers(unittest.TestCase):
+    """Le nombre de voies du mode profond suit les workers prefork : la
+    moitié, au moins 2, au plus les workers ; une seule en mode threadé ou
+    sans nombre connu."""
+
+    def test_default_lanes(self):
+        for workers, voies in (
+            (None, 1),
+            (0, 1),
+            (1, 1),
+            (2, 2),
+            (3, 2),
+            (8, 4),
+            (12, 6),
+            (100, warmup.REPETITIONS_MAX),
+        ):
+            with self.subTest(workers=workers):
+                self.assertEqual(warmup.voies_par_defaut(workers), voies)
+
+    def test_the_library_reads_the_workers(self):
+        from script.lib_ops import odoo_instance
+
+        lire = odoo_instance.nombre_de_workers
+        self.assertEqual(lire(["--workers", "3"], {"workers": "8"}), 3)
+        self.assertEqual(lire(["--workers=5"], {}), 5)
+        self.assertEqual(lire([], {"workers": "2"}), 2)
+        for valeur in ("0", "", "False", "deux", None):
+            self.assertEqual(lire([], {"workers": valeur}), 0, valeur)
+
+    def test_m10_readers_are_delegated(self):
+        """Port, interface et base passent par `odoo_instance` : l'ancien
+        `--xmlrpc-port`, `--http-interface` de la ligne de commande, et une
+        liste de bases qui n'en désigne aucune."""
+        vrai = warmup.lib_analyse.read_config
+        warmup.lib_analyse.read_config = lambda *a, **k: {
+            "db_name": "base_a,base_b",
+            "http_port": "8070",
+        }
+        self.addCleanup(setattr, warmup.lib_analyse, "read_config", vrai)
+        self.assertEqual(warmup.port_de_la_ligne(["--xmlrpc-port=8091"]), 8091)
+        self.assertEqual(
+            warmup.adresse(["--http-interface", "198.51.100.4"]),
+            ("198.51.100.4", 8070),
+        )
+        self.assertIsNone(warmup.base_a_reveiller([]))
+
+    def jouer_profond(self, workers):
+        """`--deep --url … --workers N` sur un faux Odoo : la sortie, et le
+        nombre de sessions ouvertes sur la base par le préchauffage."""
+        sortie = io.StringIO()
+        with FauxOdoo(routes_publiques()) as serveur:
+            argv = ["--deep", "--url", serveur.url, "-d", "base1"]
+            argv += ["--workers", str(workers)]
+            with (
+                contextlib.redirect_stdout(sortie),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                code = warmup.main(argv)
+            chemins = serveur.chemins()
+        self.assertEqual(code, 0)
+        return sortie.getvalue(), chemins
+
+    def test_zero_two_and_eight_workers(self):
+        """Une sonde par worker (au moins une), puis autant de sessions que
+        de voies ; ×N n'est affiché qu'avec plusieurs voies. Derrière une
+        URL, aucun fichier statique n'est demandé."""
+        for workers, voies in ((0, 1), (2, 2), (8, 4)):
+            with self.subTest(workers=workers):
+                texte, chemins = self.jouer_profond(workers)
+                ouvertures = chemins.count("/web/login?db=base1")
+                self.assertEqual(ouvertures, max(1, workers) + voies)
+                if voies > 1:
+                    self.assertIn(f"×{voies}", texte)
+                else:
+                    self.assertNotIn("×", texte)
+                self.assertNotIn(warmup.STATIQUE, chemins)
+
+
+class TestGatewayCodes(unittest.TestCase):
+    """En mode profond, 502, 503 et 504 veulent dire « pas encore » ; 500
+    reste une réponse. Le mode par défaut garde « toute réponse »."""
+
+    def sonder(self, reponses, delai=5.0):
+        import urllib.error
+
+        essais = []
+        temps = [0.0]
+
+        def faux(cible, timeout=None, **_options):
+            essais.append(cible)
+            code = reponses.pop(0) if reponses else 0
+            if not code:
+                raise ConnectionRefusedError()
+            if code >= 400:
+                raise urllib.error.HTTPError("u", code, "x", {}, None)
+            return io.BytesIO(b"")
+
+        avance = lambda s: temps.__setitem__(0, temps[0] + 1)  # noqa: E731
+        with mock.patch.object(warmup, "ouvrir_sans_proxy", faux):
+            venu = warmup.sonder(
+                "http://x",
+                delai_total=delai,
+                entre_essais=0,
+                horloge=lambda: temps[0],
+                dormir=avance,
+                pas_prets=warmup.CODES_PASSERELLE,
+            )
+        return venu, essais
+
+    def test_a_gateway_code_waits_for_odoo(self):
+        for code in warmup.CODES_PASSERELLE:
+            with self.subTest(code=code):
+                venu, essais = self.sonder([code, code, 200])
+                self.assertTrue(venu)
+                self.assertEqual(len(essais), 3)
+
+    def test_a_500_is_an_answer(self):
+        venu, essais = self.sonder([500])
+        self.assertTrue(venu)
+        self.assertEqual(len(essais), 1)
+
+    def test_only_gateway_codes_until_the_deadline(self):
+        venu, essais = self.sonder([502] * 10, delai=4.0)
+        self.assertFalse(venu)
+        self.assertEqual(len(essais), 4)
+
+    def test_the_last_gateway_code_is_returned(self):
+        import urllib.error
+
+        temps = [0.0]
+
+        def faux(cible, timeout=None, **_options):
+            raise urllib.error.HTTPError("u", 504, "x", {}, None)
+
+        with mock.patch.object(warmup, "ouvrir_sans_proxy", faux):
+            code = warmup.premier_code(
+                "http://x",
+                delai_total=2,
+                entre_essais=0,
+                horloge=lambda: temps[0],
+                dormir=lambda s: temps.__setitem__(0, temps[0] + 1),
+                pas_prets=warmup.CODES_PASSERELLE,
+            )
+        self.assertEqual(code, 504)
+
+    def test_the_default_mode_takes_any_answer(self):
+        import urllib.error
+
+        def faux(cible, timeout=None, **_options):
+            raise urllib.error.HTTPError("u", 502, "x", {}, None)
+
+        with mock.patch.object(warmup, "ouvrir_sans_proxy", faux):
+            self.assertTrue(warmup.sonder("http://x", delai_total=1))
+
+
+class TestRetryOn5xx(unittest.TestCase):
+    """Un 5xx est redemandé (ESSAIS_5XX fois au plus), jamais un 4xx."""
+
+    def prechauffer(self, routes, **options):
+        with FauxOdoo(routes) as serveur:
+            bilan = warmup.prechauffer_profond(
+                serveur.url, "base1", delai=10, **options
+            )
+            self.chemins = serveur.chemins()
+        return bilan
+
+    def test_a_5xx_then_a_200(self):
+        rangs = []
+        verrou = threading.Lock()
+
+        def puis_prete(_requete):
+            with verrou:
+                rangs.append(1)
+                rang = len(rangs)
+            return (503 if rang == 1 else 200), {}, "<html>a</html>"
+
+        routes = routes_publiques()
+        routes["/page-a"] = puis_prete
+        routes["/page-b"] = (200, {}, "b")
+        bilan = self.prechauffer(routes, repeat=2)
+        self.assertEqual(bilan.echecs, [])
+        self.assertEqual(bilan.essais, 1)
+        # Le premier essai, le second, puis l'autre voie.
+        self.assertEqual(self.chemins.count("/page-a"), 3)
+
+    def test_a_4xx_is_never_retried(self):
+        routes = routes_publiques()
+        routes["/page-a"] = (404, {}, "absent")
+        routes["/page-b"] = (200, {}, "b")
+        bilan = self.prechauffer(routes, repeat=1)
+        self.assertEqual(self.chemins.count("/page-a"), 1)
+        self.assertEqual(bilan.essais, 0)
+        self.assertIn(("/page-a", 404), bilan.non_publics)
+
+
+PAGE_MULTILINGUE = (
+    "<html><head>"
+    '<link rel="alternate" hreflang="fr" href="https://www.example.org/"/>'
+    '<link rel="alternate" hreflang="en" href="https://www.example.org/en"/>'
+    "<link rel='alternate' hreflang='es' href='/es'/>"
+    '<link rel="alternate" hreflang="de" href="https://autre.example.net/de"/>'
+    '<link rel="alternate" hreflang="x-default"'
+    ' href="https://www.example.org/"/>'
+    '<link rel="canonical" href="https://www.example.org/"/>'
+    f'</head><script src="{ASSET_JS}"></script></html>'
+)
+
+
+class TestLanguageVariants(unittest.TestCase):
+    """Les variantes de langue que les pages annoncent sont préchauffées,
+    du même site seulement, dans la limite de `--max-pages`."""
+
+    def test_variants_of_a_page(self):
+        self.assertEqual(
+            warmup.variantes_de(PAGE_MULTILINGUE, "127.0.0.1"), ["/en", "/es"]
+        )
+
+    def test_without_canonical_only_the_target_host(self):
+        page = PAGE_MULTILINGUE.replace('rel="canonical"', 'rel="other"')
+        self.assertEqual(warmup.variantes_de(page, "127.0.0.1"), ["/es"])
+        self.assertEqual(
+            warmup.variantes_de(page, "www.example.org"), ["/", "/en", "/es"]
+        )
+
+    def test_variants_are_warmed_up(self):
+        routes = routes_publiques()
+        routes["/"] = (200, {}, PAGE_MULTILINGUE)
+        routes["/en"] = (200, {}, "<html>en</html>")
+        routes["/es"] = (200, {}, "<html>es</html>")
+        with FauxOdoo(routes) as serveur:
+            bilan = warmup.prechauffer_profond(serveur.url, "base1", delai=10, repeat=1)
+            chemins = serveur.chemins()
+        self.assertEqual(bilan.variantes, 2)
+        self.assertIn("/en", chemins)
+        self.assertIn("/es", chemins)
+        self.assertNotIn("/de", chemins)
+        with FauxOdoo(routes) as serveur:
+            bilan = warmup.prechauffer_profond(
+                serveur.url, "base1", delai=10, repeat=1, max_pages=1
+            )
+            chemins = serveur.chemins()
+        self.assertEqual(bilan.variantes, 1)
+        self.assertNotIn("/es", chemins)
+
+
+class TestStaticRequestPerProbe(unittest.TestCase):
+    """Une requête statique par sonde, vers le port d'Odoo seulement."""
+
+    def config(self, dossier, port, workers):
+        chemin = os.path.join(dossier, "config.conf")
+        with open(chemin, "w") as f:
+            f.write(
+                f"[options]\nhttp_port = {port}\nworkers = {workers}\ndb_name = base1\n"
+            )
+        return chemin
+
+    def test_default_mode(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            with FauxOdoo({"/web/login": (200, {}, "ok")}) as serveur:
+                chemin = self.config(dossier, serveur.port, 3)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(warmup.main(["-c", chemin]), 0)
+                chemins = serveur.chemins()
+        self.assertEqual(chemins.count("/web/login?db=base1"), 3)
+        self.assertEqual(chemins.count(warmup.STATIQUE), 3)
+
+    def test_deep_mode_on_the_local_port(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            with FauxOdoo(routes_publiques()) as serveur:
+                chemin = self.config(dossier, serveur.port, 2)
+                with (
+                    contextlib.redirect_stdout(io.StringIO()),
+                    contextlib.redirect_stderr(io.StringIO()),
+                ):
+                    code = warmup.main(["--deep", "-c", chemin])
+                chemins = serveur.chemins()
+        self.assertEqual(code, 0)
+        self.assertEqual(chemins.count(warmup.STATIQUE), 2)
+        # Les deux sondes et leur statique précèdent le préchauffage.
+        self.assertEqual(chemins.index(warmup.STATIQUE) < 4, True)
+
+
+class TestExtraPagesAndVerbose(unittest.TestCase):
+    def jouer(self, argv, routes=None):
+        sortie, erreurs = io.StringIO(), io.StringIO()
+        with FauxOdoo(routes or routes_publiques()) as serveur:
+            argv = [a.replace("URL", serveur.url) for a in argv]
+            with (
+                contextlib.redirect_stdout(sortie),
+                contextlib.redirect_stderr(erreurs),
+            ):
+                code = warmup.main(argv)
+            self.chemins = serveur.chemins()
+        self.sortie, self.erreurs = sortie.getvalue(), erreurs.getvalue()
+        return code
+
+    def test_page_after_the_root_before_the_sitemap(self):
+        routes = routes_publiques()
+        routes["/lourde"] = (200, {}, "<html>l</html>")
+        argv = ["--deep", "--url", "URL", "-d", "base1", "--page", "/lourde"]
+        self.assertEqual(self.jouer(argv, routes), 0, self.erreurs)
+        racine = self.chemins.index("/")
+        self.assertLess(racine, self.chemins.index("/lourde"))
+        self.assertLess(self.chemins.index("/lourde"), self.chemins.index("/page-a"))
+
+    def test_a_page_must_be_a_local_path(self):
+        for page in ("lourde", "//autre.example.org/x", "https://x/y"):
+            with self.subTest(page=page):
+                argv = ["--deep", "--url", "URL", "--page", page]
+                self.assertEqual(self.jouer(argv), warmup.CODE_USAGE)
+
+    def test_verbose_lists_each_request_and_the_slowest(self):
+        argv = ["--deep", "--url", "URL", "-d", "base1", "--verbose"]
+        self.assertEqual(self.jouer(argv), 0, self.erreurs)
+        self.assertIn("  · 200", self.sortie)
+        self.assertIn(" /page-a", self.sortie)
+        lente = warmup.t("Slowest request: {what} ({seconds} s)").split("{")[0]
+        self.assertIn(lente, self.sortie)
+        self.assertEqual(self.jouer(argv[:-1]), 0)
+        self.assertNotIn("  · 200", self.sortie)
+
+
+class TestBackendBundles(unittest.TestCase):
+    """Dès Odoo 17, les paquets du client web par la route publique ;
+    avant, aucune route ne les construit sans session web."""
+
+    def test_bundles_by_version(self):
+        for version in range(12, 17):
+            self.assertIsNone(warmup.paquets_backend(version))
+        self.assertIsNone(warmup.paquets_backend(None))
+        for version in (17, 18):
+            self.assertEqual(
+                warmup.paquets_backend(version),
+                [
+                    "/web/assets/pxwrmup/web.assets_web.min.js",
+                    "/web/assets/pxwrmup/web.assets_web.min.css",
+                ],
+            )
+
+    def test_unique_matches_no_stored_bundle(self):
+        # `any`, `%`, `_` et `debug` servent un paquet déjà enregistré,
+        # même périmé, ou n'en construisent aucun ; un chiffre hexadécimal
+        # pourrait égaler la version d'un paquet.
+        unique = warmup.UNIQUE_BACKEND
+        self.assertEqual(len(unique), 7)
+        self.assertNotIn(unique, ("any", "debug"))
+        self.assertFalse(set(unique) & set("0123456789abcdefABCDEF_%"))
+        for paquet in warmup.paquets_backend(18):
+            self.assertEqual(paquet.split("/")[3], unique)
+
+    def prechauffer(self, version):
+        routes = routes_publiques()
+        routes["/web/webclient/version_info"] = (
+            200,
+            {"Content-Type": "application/json"},
+            json.dumps({"result": {"server_version_info": [version, 0, 0, "final"]}}),
+        )
+        for paquet in warmup.paquets_backend(18):
+            routes[paquet] = (200, {}, "paquet")
+        with FauxOdoo(routes) as serveur:
+            bilan = warmup.prechauffer_profond(serveur.url, "base1", delai=10, repeat=2)
+            chemins = serveur.chemins()
+        return bilan, chemins
+
+    def test_backend_bundles_from_17(self):
+        bilan, chemins = self.prechauffer(18)
+        self.assertEqual(bilan.version, 18)
+        self.assertEqual(bilan.backend, 2)
+        paquet = "/web/assets/pxwrmup/web.assets_web.min.js"
+        # Construit seul, puis par l'autre voie.
+        self.assertEqual(chemins.count(paquet), 2)
+
+    def test_no_backend_bundle_before_17(self):
+        bilan, chemins = self.prechauffer(16)
+        self.assertIsNone(bilan.backend)
+        self.assertFalse(any("assets_web" in c for c in chemins))
+        sortie = io.StringIO()
+        with contextlib.redirect_stdout(sortie):
+            warmup.afficher_bilan(bilan)
+        self.assertIn(
+            warmup.t(
+                "Backend bundles: not built before Odoo {version} (they need"
+                " a web session)."
+            ).format(version=warmup.VERSION_BACKEND),
+            sortie.getvalue(),
+        )
+
+
+class TestConnectTo(unittest.TestCase):
+    """`--connect-to` : la connexion part vers l'adresse donnée, l'en-tête
+    Host garde le nom de l'URL ; refusé sans `--url`."""
+
+    def jouer(self, argv):
+        erreurs = io.StringIO()
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(erreurs),
+        ):
+            return warmup.main(argv), erreurs.getvalue()
+
+    def test_requires_url_and_a_valid_value(self):
+        code, erreurs = self.jouer(["--deep", "--connect-to", "127.0.0.1"])
+        self.assertEqual(code, warmup.CODE_USAGE)
+        self.assertIn(warmup.t("--connect-to requires --url."), erreurs)
+        for valeur in ("hote invalide", "127.0.0.1:0", "[::1", "a:b"):
+            with self.subTest(valeur=valeur):
+                argv = ["--deep", "--url", "https://www.example.org"]
+                code, _ = self.jouer(argv + ["--connect-to", valeur])
+                self.assertEqual(code, warmup.CODE_USAGE)
+
+    def test_host_kept_connection_moved(self):
+        with FauxOdoo(routes_publiques()) as serveur:
+            url = f"http://odoo.example.org:{serveur.port}"
+            argv = ["--deep", "--url", url, "-d", "base1"]
+            code, erreurs = self.jouer(argv + ["--connect-to", "127.0.0.1"])
+            requetes = serveur.requetes
+        self.assertEqual(code, 0, erreurs)
+        self.assertTrue(requetes)
+        hotes = {r.entetes.get("host") for r in requetes}
+        self.assertEqual(hotes, {f"odoo.example.org:{serveur.port}"})
+        self.assertIn("/page-a", [r.chemin for r in requetes])
+
+    def test_the_port_replaces_the_url_port(self):
+        with FauxOdoo(routes_publiques()) as serveur:
+            argv = ["--deep", "--url", "http://odoo.example.org:9", "-d"]
+            argv += ["base1", "--connect-to", f"127.0.0.1:{serveur.port}"]
+            code, erreurs = self.jouer(argv)
+            requetes = serveur.requetes
+        self.assertEqual(code, 0, erreurs)
+        self.assertEqual(
+            {r.entetes.get("host") for r in requetes}, {"odoo.example.org:9"}
+        )
 
 
 if __name__ == "__main__":

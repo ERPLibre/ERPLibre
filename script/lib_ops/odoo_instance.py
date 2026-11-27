@@ -8,7 +8,8 @@ dossier de travail et de son fichier de configuration, ce module dit :
 
 - quel fichier de configuration Odoo lira (`trouver_config`) ;
 - quelle base viser (`trouver_base`) ;
-- sur quelle adresse le serveur écoute (`adresse_http`) ;
+- sur quelle adresse le serveur écoute (`adresse_http`), et par combien de
+  workers prefork (`nombre_de_workers`) ;
 - quels dossiers forment l'addons_path, et quels modules y répondent à
   des motifs (`chemins_addons`, `developper_modules`) ;
 - si une ligne de commande lance un serveur Odoo (`lance_odoo`) ;
@@ -302,6 +303,20 @@ def adresse_http(argv, config):
     if not hote or hote in ("0.0.0.0", "::"):
         hote = HOTE_LOCAL
     return hote, port
+
+
+def nombre_de_workers(argv, config):
+    """Le nombre de workers prefork de l'instance : `--workers` de la ligne
+    de commande, puis `workers` de la configuration ; 0 pour le mode
+    threadé, une valeur absente ou illisible comprise.
+
+    En prefork, chaque worker a son registre et ses caches : réveiller ou
+    préchauffer l'instance, c'est atteindre chacun d'eux."""
+    valeur = valeur_argv(argv, (), ("--workers",))
+    if valeur is None:
+        valeur = config.get("workers", "")
+    valeur = str(valeur if valeur is not None else "").strip()
+    return int(valeur) if valeur.isdigit() else 0
 
 
 def fichier_journal(argv, config, dossier):

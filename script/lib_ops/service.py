@@ -405,13 +405,15 @@ def detecter_namespace(plan, props, strict=True):
 
 
 def detecter_compte_et_dossier(explicite, systeme, plan, props):
-    """Compte (`utilisateur`, `courant`, `home`), namespace du journal
+    """Compte (`utilisateur`, `courant`, `home`, et `user_unite`, le
+    `User=` de l'unité, vide s'il manque), namespace du journal
     (`namespace`, voir `detecter_namespace`), ExecStart, Environment et
     dossier de travail (`wd`) dans `plan`. Le namespace ne sert qu'à lire
     le journal : un nom invalide est écarté sans refus, et la détection
     de l'unité aboutit quand même."""
     detecter_namespace(plan, props, strict=False)
     plan.courant = systeme.utilisateur_courant()
+    plan.user_unite = props["User"]
     plan.utilisateur = explicite or props["User"] or plan.courant
     plan.home = systeme.home(plan.utilisateur)
     plan.execstart = systemd.argv_execstart(props["ExecStart"])

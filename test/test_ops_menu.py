@@ -1010,10 +1010,14 @@ class TestSante(Base):
 
     def test_sante_d_une_url_tapee(self):
         for saisies, attendu in (
-            (["example.org", ""], "--url https://example.org"),
+            (["example.org", "", ""], "--url https://example.org"),
             (
-                ["https://www.example.org/web", "example.org"],
+                ["https://www.example.org/web", "example.org", ""],
                 "--url https://www.example.org --mail-domain example.org",
+            ),
+            (
+                ["example.org", "", "127.0.0.1:8443"],
+                "--url https://example.org --connect-to 127.0.0.1:8443",
             ),
         ):
             with self.subTest(saisies=saisies):
@@ -1023,20 +1027,127 @@ class TestSante(Base):
                 self.assertNotIn("--service", commande)
                 self.assertTrue(commande.endswith(attendu), commande)
                 self.assertFalse(jeu.terminal.called)
-        jeu = self.jouer("_ops_health_url", ["example.org", ""], code=2)
+        jeu = self.jouer("_ops_health_url", ["example.org", "", ""], code=2)
         self.assertFalse(jeu.terminal.called)
+        jeu = self.jouer("_ops_health_url", ["example.org", "", "a b"])
+        self.assertEqual(jeu.todo.execute.commandes, [])
 
     def test_sante_des_url_du_profil(self):
         ecrire_profil(health_check={"url": ["https://erp.example.org"]})
-        jeu = self.jouer("_ops_health_url")
+        jeu = self.jouer("_ops_health_url", [""])
         (commande,) = jeu.todo.execute.commandes
         self.assertNotIn("--url", commande)
         self.assertNotIn("--service", commande)
         self.assertTrue(commande.endswith(chemin_profil()), commande)
         self.assertIn("https://erp.example.org", jeu.confirm.call_args.args[0])
-        jeu = self.jouer("_ops_health_url", ["www.example.org", ""], confirme=False)
+        jeu = self.jouer("_ops_health_url", ["www.example.org", "", ""], confirme=False)
         (commande,) = jeu.todo.execute.commandes
         self.assertTrue(commande.endswith("--url https://www.example.org"), commande)
+
+    def test_sante_et_adresse_de_connexion_du_profil(self):
+        """L'adresse du profil s'applique d'elle-même : rien à passer sur
+        une réponse vide, `--profile-unset` sur « - », la saisie sinon."""
+        ecrire_profil(
+            health_check={
+                "url": ["https://erp.example.org"],
+                "connect_to": "127.0.0.1",
+            }
+        )
+        for saisie, fin in (
+            ("", chemin_profil()),
+            ("-", "--profile-unset connect_to"),
+            ("192.0.2.10:8443", "--connect-to 192.0.2.10:8443"),
+        ):
+            with self.subTest(saisie=saisie):
+                jeu = self.jouer("_ops_health_url", [saisie])
+                (commande,) = jeu.todo.execute.commandes
+                self.assertTrue(commande.endswith(fin), commande)
+
+    def test_prechauffage_d_une_url(self):
+        """URL validée, adresse de connexion et workers facultatifs ; ni
+        `--service` ni sudo."""
+        for saisies, fin in (
+            (["example.org", "", ""], "--deep --url https://example.org"),
+            (
+                ["https://www.example.org/x", "127.0.0.1", "4"],
+                "--deep --url https://www.example.org --connect-to 127.0.0.1"
+                " --workers 4",
+            ),
+        ):
+            with self.subTest(saisies=saisies):
+                jeu = self.jouer("_ops_warmup_url", saisies)
+                (commande,) = jeu.todo.execute.commandes
+                self.assertIn("warmup_http.py", commande)
+                self.assertNotIn("--service", commande)
+                self.assertTrue(commande.endswith(fin), commande)
+        jeu = self.jouer("_ops_warmup_url", ["example.org", "", ""], code=2)
+        self.assertFalse(jeu.terminal.called)
+        for saisies in (
+            ["ftp://example.org"],
+            ["example.org", "hote invalide"],
+            ["example.org", "", "-1"],
+            ["example.org", "", "quatre"],
+        ):
+            with self.subTest(saisies=saisies):
+                jeu = self.jouer("_ops_warmup_url", saisies)
+                self.assertEqual(jeu.todo.execute.commandes, [])
+
+    def test_prechauffage_d_une_url_et_adresse_du_profil(self):
+        """Le préchauffage n'a pas d'adresse de connexion dans son profil :
+        celle de la santé est proposée, et passée explicitement."""
+        ecrire_profil(health_check={"connect_to": "127.0.0.1"})
+        jeu = self.jouer("_ops_warmup_url", ["example.org", "", ""])
+        (commande,) = jeu.todo.execute.commandes
+        self.assertIn("--connect-to 127.0.0.1", commande)
+        jeu = self.jouer("_ops_warmup_url", ["example.org", "-", ""])
+        (commande,) = jeu.todo.execute.commandes
+        self.assertNotIn("--connect-to", commande)
+
+    def test_prechauffage_d_une_url_hors_du_profil(self):
+        """Le login et la base de l'instance ne partent vers un hôte qui
+        n'est pas une URL de santé du profil que sur accord ; sans accord,
+        `--profile-unset` les écarte et aucun secret n'est lu."""
+        ecrire_profil(
+            instance={"db": "exemple_db"},
+            warmup={"login": "bot"},
+            health_check={"url": ["https://erp.example.org"]},
+        )
+        ecartes = "--profile-unset login --profile-unset database"
+        question = todo_i18n.t(
+            "{host} is not a URL of the profile (health_check.url): send"
+            " it the login, the API key and the database of {service}?"
+        ).format(host="autre.example.org", service=SERVICE)
+        # L'hôte du profil : aucune question.
+        todo = nouveau_todo()
+        with mock.patch.object(
+            todo, "_ops_secrets", wraps=todo._ops_secrets
+        ) as secrets:
+            jeu = self.jouer("_ops_warmup_url", ["erp.example.org", "-", ""], todo=todo)
+        (commande,) = jeu.todo.execute.commandes
+        self.assertNotIn("--profile-unset login", commande)
+        jeu.confirm.assert_not_called()
+        secrets.assert_called_once()
+        # Un autre hôte, refusé : rien de l'instance ne part.
+        todo = nouveau_todo()
+        with mock.patch.object(
+            todo, "_ops_secrets", side_effect=AssertionError
+        ) as secrets:
+            jeu = self.jouer(
+                "_ops_warmup_url",
+                ["autre.example.org", "-", ""],
+                confirme=False,
+                todo=todo,
+            )
+        (commande,) = jeu.todo.execute.commandes
+        self.assertIn(ecartes, commande)
+        self.assertEqual(jeu.confirm.call_args.args[0], question)
+        secrets.assert_not_called()
+        # Accepté : le profil s'applique.
+        jeu = self.jouer(
+            "_ops_warmup_url", ["autre.example.org", "-", ""], confirme=True
+        )
+        (commande,) = jeu.todo.execute.commandes
+        self.assertNotIn("--profile-unset login", commande)
 
     def test_url_ou_domaine_invalide_ne_lance_rien(self):
         for saisies in (
@@ -1296,6 +1407,113 @@ class TestDossierInscriptible(unittest.TestCase):
         self.assertFalse(ops_menu._inscriptible(os.path.join(fermee, "etat")))
 
 
+class TestPrechauffageApresDemarrage(Base):
+    """Le déployeur du préchauffage simule sans option : la simulation est
+    l'outil seul ; après accord, l'exécution réelle sous sudo porte
+    `--apply --yes` et l'empreinte du profil."""
+
+    def setUp(self):
+        super().setUp()
+        ecrire_profil(warmup_unit={"delay": 45})
+
+    def test_simulation_accord_puis_sudo(self):
+        for methode, saisies, attendus in (
+            ("_ops_warmup_unit_install", ["", ""], []),
+            ("_ops_warmup_unit_install", ["", "30"], ["--delay", "30"]),
+            ("_ops_warmup_unit_remove", [""], ["--remove"]),
+        ):
+            with self.subTest(methode=methode, saisies=saisies):
+                jeu = self.jouer(methode, saisies)
+                (simulation,) = jeu.todo.execute.commandes
+                self.assertIn("install_warmup_unit.py", simulation)
+                self.assertIn(f"--service {SERVICE}", simulation)
+                self.assertIn(f"--profile {chemin_profil()}", simulation)
+                self.assertNotIn("--apply", simulation)
+                self.assertNotIn("--dry-run", simulation)
+                argv = self.reelle(jeu)
+                self.assertEqual(argv[0], "sudo")
+                self.assertTrue(argv[2].endswith("install_warmup_unit.py"))
+                for option in ("--apply", "--yes", "--profile-sha256"):
+                    self.assertIn(option, argv)
+                for valeur in attendus:
+                    self.assertIn(valeur, argv)
+
+    def test_l_attente_du_profil_est_proposee(self):
+        questions = []
+
+        def saisir(question=""):
+            questions.append(question)
+            return ""
+
+        todo = nouveau_todo()
+        with (
+            mock.patch("builtins.input", side_effect=saisir),
+            mock.patch(
+                "script.todo.ops_menu.click.confirm", return_value=False
+            ) as confirm,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            todo._ops_warmup_unit_install()
+        self.assertIn(
+            t_("Seconds to wait after the start of Odoo (empty = {value}): ").format(
+                value=45
+            ),
+            questions,
+        )
+        self.assertIn(SERVICE, confirm.call_args.args[0])
+
+    def test_refus_et_saisie_invalide(self):
+        jeu = self.jouer("_ops_warmup_unit_install", ["", ""], code=2)
+        self.assertFalse(jeu.terminal.called)
+        self.assertIn(t_("The simulation refused: nothing was done."), jeu.sortie)
+        jeu = self.jouer("_ops_warmup_unit_install", ["", "-5"])
+        self.assertEqual(jeu.todo.execute.commandes, [])
+        jeu = self.jouer("_ops_warmup_unit_install", ["", ""], confirme=False)
+        self.assertFalse(jeu.terminal.called)
+
+    def test_la_cle_du_profil_part_en_credential(self):
+        """La clé d'API rangée dans KeePass arrive à l'exécution réelle par
+        `--credential warmup.api_key=<fichier 0600>`, jamais à la
+        simulation ; sa valeur ne paraît pas."""
+        ecrire_profil(
+            warmup={"login": "warmup-bot", "api_key_file": {"kdbx": REFERENCE}}
+        )
+        vus = []
+
+        def terminal(argv):
+            option = next(a for a in argv if a.startswith("warmup.api_key="))
+            chemin = option.partition("=")[2]
+            vus.append(
+                (
+                    stat.S_IMODE(os.stat(chemin).st_mode),
+                    Path(chemin).read_text(),
+                )
+            )
+            return mock.Mock(returncode=0)
+
+        todo = nouveau_todo()
+        todo._ops_coffre = lambda: FauxCoffre({"kdbx:" + REFERENCE: SECRET})
+        sortie = io.StringIO()
+        with (
+            mock.patch("builtins.input", side_effect=["", ""]),
+            mock.patch("script.todo.ops_menu.click.confirm", return_value=True),
+            mock.patch(
+                "script.todo.ops_menu.todo_journal.lancer_au_terminal",
+                side_effect=terminal,
+            ),
+            mock.patch.object(
+                ops_menu.credentials, "detecter", return_value=(252, True)
+            ),
+            contextlib.redirect_stdout(sortie),
+        ):
+            todo._ops_warmup_unit_install()
+        self.assertEqual(vus, [(0o600, SECRET)])
+        (simulation,) = todo.execute.commandes
+        self.assertNotIn("--credential", simulation)
+        self.assertNotIn(SECRET, sortie.getvalue() + simulation)
+        self.assertEqual(os.listdir(self.tmpfs), [])
+
+
 class TestLesMenusSontBranches(Base):
     """Chaque entrée de la racine et de chaque sous-menu, jouée au
     clavier, atteint sa méthode."""
@@ -1327,11 +1545,14 @@ class TestLesMenusSontBranches(Base):
         (["5", "2"], "_ops_health_url"),
         (["5", "3"], "_ops_warmup_deep"),
         (["5", "4"], "_ops_odoo_conf_check"),
+        (["5", "5"], "_ops_warmup_url"),
         (["6", "1"], "_ops_perf_audit"),
         (["6", "2"], "_ops_settings_host_local"),
         (["7", "1"], "_ops_timers_status"),
         (["7", "2"], "_ops_backup_timer_install"),
         (["7", "3"], "_ops_backup_timer_remove"),
+        (["7", "4"], "_ops_warmup_unit_install"),
+        (["7", "5"], "_ops_warmup_unit_remove"),
         (["8", "1"], "_ops_settings_edit"),
         (["8", "2"], "_ops_settings_show"),
         (["8", "3"], "_ops_settings_check"),

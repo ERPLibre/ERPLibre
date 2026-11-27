@@ -14,7 +14,11 @@ Les cibles
 - `--url URL` (répétable) : la sonde passe par le proxy inverse, comme un
   navigateur. Un hôte nu devient `https://hote` ; seuls `http` et `https`
   sont admis, et une URL qui porte un identifiant (`compte:mdp@`) est
-  refusée — l'outil n'en envoie jamais.
+  refusée — l'outil n'en envoie jamais. Avec `--connect-to HOTE[:PORT]`,
+  les connexions vers le nom de chaque URL partent vers cette adresse
+  (le proxy local, quand le nom public ne se joint pas du serveur) ;
+  Host, SNI et certificat gardent le nom de l'URL
+  (`lib_ops/connect_to.py`).
 - `--local` : l'unité systemd détectée comme le fait `update_module.py`
   (ou `--service`), jointe là où Odoo écoute (`http://127.0.0.1:<port>`),
   avec `?db=` quand la base est connue. La configuration de l'unité donne
@@ -83,8 +87,8 @@ laisse les autres vérifications répondre.
 Le profil
 ---------
 Le groupe `health_check` du profil de l'instance (`lib_ops/profil`) donne
-`url` (liste), `mail_domain`, `dkim_selector`, `mail_days`, `timeout` et
-`verbose` ;
+`url` (liste), `mail_domain`, `dkim_selector`, `mail_days`, `timeout`,
+`verbose` et `connect_to` (retenu seulement avec une URL) ;
 la ligne de commande gagne toujours, et un `--url` tapé remplace toute la
 liste du profil. Il est trouvé par `--profile`, sinon par l'unité de
 `--local` (`--service` ou devinée). Avec `--profile` sans `--local`, ses
@@ -126,6 +130,7 @@ sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "
 
 from script.database import odoo_backup  # noqa: E402
 from script.lib_ops import (  # noqa: E402
+    connect_to,
     odoo_conf,
     odoo_instance,
     profil,
@@ -288,19 +293,23 @@ def _entetes(message):
     return {cle.lower(): valeur for cle, valeur in message.items()}
 
 
-def ouvrir_http(url, delai, donnees=None, entetes=None):
+def ouvrir_http(url, delai, donnees=None, entetes=None, detour=None):
     """Une requête (GET, ou POST quand `donnees` est donné) : Reponse.
 
     Ni proxy de l'environnement, ni cookie, ni redirection suivie, ni
-    vérification du certificat (voir l'en-tête). Ne lève pas.
+    vérification du certificat (voir l'en-tête). `detour`
+    (`connect_to.Detour`) choisit l'adresse de connexion ; Host et SNI
+    gardent le nom de l'URL. Ne lève pas.
     """
     contexte = ssl.create_default_context()
     contexte.check_hostname = False
     contexte.verify_mode = ssl.CERT_NONE
+    if detour is not None:
+        transport = detour.gestionnaires(contexte)
+    else:
+        transport = [urllib.request.HTTPSHandler(context=contexte)]
     ouvreur = urllib.request.build_opener(
-        urllib.request.ProxyHandler({}),
-        _SansRedirection(),
-        urllib.request.HTTPSHandler(context=contexte),
+        urllib.request.ProxyHandler({}), _SansRedirection(), *transport
     )
     tete = {"User-Agent": AGENT, "Accept-Encoding": "identity"}
     tete.update(entetes or {})
@@ -323,10 +332,19 @@ class Systeme(service.SystemeBase):
     """Les effets de bord : HTTP (`ouvrir`), TLS (`certificat`,
     `certificat_brut`), binaires (`quel`), commandes (`lanceur`, hérité :
     127 pour un binaire absent, 124 pour un délai), horloges. Un test en
-    dérive une classe et rien de réel n'est contacté."""
+    dérive une classe et rien de réel n'est contacté. `detour`
+    (`connect_to.Detour`, posé par `--connect-to`) détourne les connexions
+    HTTP et TLS vers les noms des URL."""
+
+    detour = None
 
     def ouvrir(self, url, delai, donnees=None, entetes=None):
-        return ouvrir_http(url, delai, donnees, entetes)
+        return ouvrir_http(url, delai, donnees, entetes, self.detour)
+
+    def _connexion(self, hote, port, delai):
+        if self.detour is not None:
+            return self.detour.connexion(hote, port, delai)
+        return socket.create_connection((hote, port), timeout=delai)
 
     def horloge(self):
         return time.monotonic()
@@ -346,9 +364,10 @@ class Systeme(service.SystemeBase):
     def certificat(self, hote, port, delai):
         """Le certificat présenté pour `hote` (SNI), chaîne et nom vérifiés :
         dict de `getpeercert()`. Lève ssl.SSLCertVerificationError sur un
-        refus, OSError sur une connexion impossible."""
+        refus, OSError sur une connexion impossible. Avec `detour`, le nom
+        jugé reste `hote`."""
         contexte = ssl.create_default_context()
-        with socket.create_connection((hote, port), timeout=delai) as brut:
+        with self._connexion(hote, port, delai) as brut:
             with contexte.wrap_socket(brut, server_hostname=hote) as tls:
                 return tls.getpeercert()
 
@@ -358,7 +377,7 @@ class Systeme(service.SystemeBase):
         contexte = ssl.create_default_context()
         contexte.check_hostname = False
         contexte.verify_mode = ssl.CERT_NONE
-        with socket.create_connection((hote, port), timeout=delai) as brut:
+        with self._connexion(hote, port, delai) as brut:
             with contexte.wrap_socket(brut, server_hostname=hote) as tls:
                 return tls.getpeercert(binary_form=True)
 
@@ -1748,6 +1767,18 @@ def _type_url(valeur):
         )
 
 
+def _type_connect_to(valeur):
+    try:
+        connect_to.analyser(valeur)
+    except ValueError as err:
+        raise argparse.ArgumentTypeError(
+            t("invalid --connect-to ({reason}): {value}").format(
+                reason=t(str(err)), value=valeur
+            )
+        )
+    return valeur.strip()
+
+
 def _type_domaine(valeur):
     if RE_DOMAINE.fullmatch(valeur or "") is None:
         raise argparse.ArgumentTypeError(
@@ -1800,6 +1831,16 @@ def construire_parseur():
         help=t(
             "Public URL to probe through the proxy; repeatable. A bare host"
             " means https://host."
+        ),
+    )
+    parser.add_argument(
+        "--connect-to",
+        type=_type_connect_to,
+        metavar="HOST[:PORT]",
+        help=t(
+            "With --url: open the connections to HOST[:PORT], for instance"
+            " the local proxy; the Host header, TLS SNI and certificate keep"
+            " the name of the URL."
         ),
     )
     parser.add_argument(
@@ -1870,6 +1911,8 @@ def valider(parser, args):
         parser.error(t("--service requires --local."))
     if args.dkim_selector and not args.mail_domain:
         parser.error(t("--dkim-selector requires --mail-domain."))
+    if args.connect_to and not args.url:
+        parser.error(t("--connect-to requires --url."))
 
 
 def analyser(argv=None, lanceur=None):
@@ -1908,6 +1951,17 @@ def executer(args, systeme, flux):
         rapport = report.Rapport(flux=flux)
         ecrire_entete(rapport, application)
     cibles = list(args.url)
+    if args.connect_to:
+        hote, port = connect_to.analyser(args.connect_to)
+        systeme.detour = connect_to.Detour(
+            hote, port, [(cible.hote, cible.port) for cible in cibles]
+        )
+        if rapport is not None:
+            rapport.texte(
+                t("Connected to {address}, name kept for Host and TLS").format(
+                    address=connect_to.joindre(hote, port)
+                )
+            )
     try:
         if args.local:
             cibles.append(

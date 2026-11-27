@@ -441,15 +441,19 @@ class Systeme(odoo_backup.Systeme):
         return warmup_http.premier_code(cible, delai_total=delai)
 
     def prechauffer(self, plan):
-        """Le préchauffage profond de l'instance relancée : un Bilan. Les
-        vues ne sont préchauffées qu'avec un login ET une clé lue
-        (`plan.warmup_login`, `plan.cle_warmup`)."""
+        """Le préchauffage profond de l'instance relancée : un Bilan, par
+        autant de voies que `warmup_http.voies_par_defaut` en donne pour
+        les workers de l'unité (`plan.workers`). Les vues ne sont
+        préchauffées qu'avec un login ET une clé lue (`plan.warmup_login`,
+        `plan.cle_warmup`)."""
         avec_vues = bool(plan.warmup_login and plan.cle_warmup)
         return warmup_http.prechauffer_profond(
             f"http://{plan.hote}:{plan.port}",
             plan.base,
             login=plan.warmup_login if avec_vues else None,
             cle=plan.cle_warmup if avec_vues else None,
+            workers=plan.workers,
+            repeat=warmup_http.voies_par_defaut(plan.workers),
         )
 
     def sante(self, plan):
@@ -672,6 +676,7 @@ class Plan:
         # avant tout arrêt. La clé n'est jamais affichée.
         self.warmup_login = ""
         self.cle_warmup = None
+        self.workers = 0
         self.sauvegarde = True
         # La Cible d'odoo_backup, et les dossiers qui manquent : l'exécution
         # réelle les crée avant l'arrêt. `cible_pg` sert aux requêtes de
@@ -798,6 +803,8 @@ def commande_mise_a_jour(plan):
 
 def _detecter_adresse(plan, config):
     plan.hote, plan.port = odoo_instance.adresse_http(plan.execstart, config)
+    # Les voies du préchauffage profond suivent les workers prefork.
+    plan.workers = odoo_instance.nombre_de_workers(plan.execstart, config)
     plan.logfile = odoo_instance.fichier_journal(plan.execstart, config, plan.wd)
     plan.list_db = config.get("list_db")
 

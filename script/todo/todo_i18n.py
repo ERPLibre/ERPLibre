@@ -31651,10 +31651,6 @@ TRANSLATIONS = {
         "fr": "Avec --deep : pages prises dans le sitemap ; par défaut : {n}.",
         "en": "With --deep: pages taken from the sitemap; default: {n}.",
     },
-    "With --deep: simultaneous requests per page, asset or call, to reach several workers; default: {n}.": {
-        "fr": "Avec --deep : requêtes simultanées par page, asset ou appel, pour atteindre plusieurs workers ; par défaut : {n}.",
-        "en": "With --deep: simultaneous requests per page, asset or call, to reach several workers; default: {n}.",
-    },
     "With --login: models whose views are loaded, commas; default: {models}.": {
         "fr": "Avec --login : modèles dont les vues sont chargées, séparés par des virgules ; par défaut : {models}.",
         "en": "With --login: models whose views are loaded, commas; default: {models}.",
@@ -35285,6 +35281,242 @@ TRANSLATIONS = {
     "Mails not read: the configuration has a database password, which sudo cannot pass without showing it: run as root or as {user}.": {
         "fr": "Courriels non lus : la configuration porte un mot de passe de base, que sudo ne peut passer sans le montrer : lancez en root ou sous {user}.",
         "en": "Mails not read: the configuration has a database password, which sudo cannot pass without showing it: run as root or as {user}.",
+    },
+    "With --deep: prefork workers of the instance; default: read from the unit or the configuration, unknown behind --url.": {
+        "fr": "Avec --deep : workers prefork de l'instance ; défaut : lus dans l'unité ou la configuration, inconnus derrière --url.",
+        "en": "With --deep: prefork workers of the instance; default: read from the unit or the configuration, unknown behind --url.",
+    },
+    "With --deep: extra page to warm up, after / and before the sitemap; repeatable.": {
+        "fr": "Avec --deep : page de plus à préchauffer, après / et avant le sitemap ; répétable.",
+        "en": "With --deep: extra page to warm up, after / and before the sitemap; repeatable.",
+    },
+    "With --url: open the connection to HOST[:PORT]; the Host header, TLS SNI and certificate keep the name of the URL.": {
+        "fr": "Avec --url : ouvrir la connexion vers HOTE[:PORT] ; l'en-tête Host, le SNI de TLS et le certificat gardent le nom de l'URL.",
+        "en": "With --url: open the connection to HOST[:PORT]; the Host header, TLS SNI and certificate keep the name of the URL.",
+    },
+    "With --deep: one line per request (code, duration, path).": {
+        "fr": "Avec --deep : une ligne par requête (code, durée, chemin).",
+        "en": "With --deep: one line per request (code, duration, path).",
+    },
+    "--connect-to requires --url.": {
+        "fr": "--connect-to exige --url.",
+        "en": "--connect-to requires --url.",
+    },
+    "Language variants: {count}": {
+        "fr": "Variantes de langue : {count}",
+        "en": "Language variants: {count}",
+    },
+    "Backend bundles: {count}": {
+        "fr": "Paquets du client web : {count}",
+        "en": "Backend bundles: {count}",
+    },
+    "Requests retried after a 5xx: {count}": {
+        "fr": "Requêtes redemandées après un 5xx : {count}",
+        "en": "Requests retried after a 5xx: {count}",
+    },
+    "Slowest request: {what} ({seconds} s)": {
+        "fr": "Requête la plus lente : {what} ({seconds} s)",
+        "en": "Slowest request: {what} ({seconds} s)",
+    },
+    "expected a path starting with /: {value}": {
+        "fr": "chemin commençant par / attendu : {value}",
+        "en": "expected a path starting with /: {value}",
+    },
+    "With --deep: parallel lanes, each with its own session, to reach several workers; default: half the workers, at least 2, at most the workers (1 when threaded or unknown), at most {n}.": {
+        "fr": "Avec --deep : voies parallèles, chacune avec sa session, pour atteindre plusieurs workers ; défaut : la moitié des workers, au moins 2, au plus les workers (1 en mode threadé ou inconnu), au plus {n}.",
+        "en": "With --deep: parallel lanes, each with its own session, to reach several workers; default: half the workers, at least 2, at most the workers (1 when threaded or unknown), at most {n}.",
+    },
+    "Backend bundles: not built before Odoo {version} (they need a web session).": {
+        "fr": "Paquets du client web : non construits avant Odoo {version} (ils exigent une session web).",
+        "en": "Backend bundles: not built before Odoo {version} (they need a web session).",
+    },
+    "invalid --connect-to ({reason}): {value}": {
+        "fr": "--connect-to invalide ({reason}) : {value}",
+        "en": "invalid --connect-to ({reason}): {value}",
+    },
+    "{workers} worker(s), {lanes} lane(s)": {
+        "fr": "{workers} worker(s), {lanes} voie(s)",
+        "en": "{workers} worker(s), {lanes} lane(s)",
+    },
+    "With --url: open the connections to HOST[:PORT], for instance the local proxy; the Host header, TLS SNI and certificate keep the name of the URL.": {
+        "fr": "Avec --url : ouvrir les connexions vers HOTE[:PORT], par exemple le proxy local ; l'en-tête Host, le SNI de TLS et le certificat gardent le nom de l'URL.",
+        "en": "With --url: open the connections to HOST[:PORT], for instance the local proxy; the Host header, TLS SNI and certificate keep the name of the URL.",
+    },
+    "Connected to {address}, name kept for Host and TLS": {
+        "fr": "Connexion vers {address}, nom gardé pour Host et TLS",
+        "en": "Connected to {address}, name kept for Host and TLS",
+    },
+    "Simulation finished: nothing was written. Add --apply to install.": {
+        "fr": "Simulation terminée : rien n'a été écrit. Ajoutez --apply pour installer.",
+        "en": "Simulation finished: nothing was written. Add --apply to install.",
+    },
+    "Not confirmed: nothing was written.": {
+        "fr": "Non confirmé : rien n'a été écrit.",
+        "en": "Not confirmed: nothing was written.",
+    },
+    "Simulation finished: nothing was written. Add --apply to remove.": {
+        "fr": "Simulation terminée : rien n'a été écrit. Ajoutez --apply pour retirer.",
+        "en": "Simulation finished: nothing was written. Add --apply to remove.",
+    },
+    "Install or remove the deep cache warm-up run after each start of an Odoo unit: a separate systemd unit run as the unit's account. Simulation unless --apply.": {
+        "fr": "Installer ou retirer le préchauffage profond lancé après chaque démarrage d'une unité Odoo : une unité systemd séparée, lancée sous le compte de l'unité. Simulation sans --apply.",
+        "en": "Install or remove the deep cache warm-up run after each start of an Odoo unit: a separate systemd unit run as the unit's account. Simulation unless --apply.",
+    },
+    "Write the unit (requires sudo), after a confirmation.": {
+        "fr": "Écrire l'unité (exige sudo), après confirmation.",
+        "en": "Write the unit (requires sudo), after a confirmation.",
+    },
+    "With --apply: do not ask for confirmation.": {
+        "fr": "Avec --apply : ne pas demander de confirmation.",
+        "en": "With --apply: do not ask for confirmation.",
+    },
+    "Stop and remove the warm-up unit and its credentials.": {
+        "fr": "Arrêter et retirer l'unité de préchauffage et ses credentials.",
+        "en": "Stop and remove the warm-up unit and its credentials.",
+    },
+    "Account running the warm-up; default: User= of the unit.": {
+        "fr": "Compte qui lance le préchauffage ; défaut : User= de l'unité.",
+        "en": "Account running the warm-up; default: User= of the unit.",
+    },
+    "Secret NAME of the warm-up, read by root from the file PATH and stored as a systemd credential of the unit, never on a command line; repeatable.": {
+        "fr": "Secret NOM du préchauffage, lu par root dans le fichier CHEMIN et rangé en credential systemd de l'unité, jamais sur une ligne de commande ; répétable.",
+        "en": "Secret NAME of the warm-up, read by root from the file PATH and stored as a systemd credential of the unit, never on a command line; repeatable.",
+    },
+    "--yes goes with --apply.": {
+        "fr": "--yes va avec --apply.",
+        "en": "--yes goes with --apply.",
+    },
+    "Root is required (sudo) with --apply.": {
+        "fr": "Root est requis (sudo) avec --apply.",
+        "en": "Root is required (sudo) with --apply.",
+    },
+    "{user} cannot use {path}: every warm-up would fail. Give it access, or install from a checkout it can read.": {
+        "fr": "{user} ne peut pas utiliser {path} : chaque préchauffage échouerait. Donnez-lui l'accès, ou installez depuis un checkout qu'il peut lire.",
+        "en": "{user} cannot use {path}: every warm-up would fail. Give it access, or install from a checkout it can read.",
+    },
+    "Warm-up installed: {unit} runs after each start of {service}.": {
+        "fr": "Préchauffage installé : {unit} part après chaque démarrage de {service}.",
+        "en": "Warm-up installed: {unit} runs after each start of {service}.",
+    },
+    "Access of {user} to the warm-up tool: not checked (requires sudo).": {
+        "fr": "Accès de {user} à l'outil de préchauffage : non vérifié (exige sudo).",
+        "en": "Access of {user} to the warm-up tool: not checked (requires sudo).",
+    },
+    "The unit's working directory has no {tool} that knows these options: this checkout is used, {path}.": {
+        "fr": "Le dossier de travail de l'unité n'a pas de {tool} qui connaisse ces options : ce checkout est utilisé, {path}.",
+        "en": "The unit's working directory has no {tool} that knows these options: this checkout is used, {path}.",
+    },
+    "--login {login} is not written: the unit receives no API key (give --credential {name}=PATH).": {
+        "fr": "--login {login} n'est pas écrit : l'unité ne reçoit aucune clé d'API (donnez --credential {name}=CHEMIN).",
+        "en": "--login {login} is not written: the unit receives no API key (give --credential {name}=PATH).",
+    },
+    "Write {unit} and enable it after each start of {service}?": {
+        "fr": "Écrire {unit} et l'activer après chaque démarrage de {service} ?",
+        "en": "Write {unit} and enable it after each start of {service}?",
+    },
+    "Nothing to remove for {unit}.": {
+        "fr": "Rien à retirer pour {unit}.",
+        "en": "Nothing to remove for {unit}.",
+    },
+    "Remove {unit} and its credentials?": {
+        "fr": "Retirer {unit} et ses credentials ?",
+        "en": "Remove {unit} and its credentials?",
+    },
+    "Seconds to wait after the start of Odoo before the warm-up; default: {value}, 0 for none.": {
+        "fr": "Secondes d'attente après le démarrage d'Odoo avant le préchauffage ; défaut : {value}, 0 pour aucune.",
+        "en": "Seconds to wait after the start of Odoo before the warm-up; default: {value}, 0 for none.",
+    },
+    "--credential {name}: not a secret of the warm-up (known: {names}).": {
+        "fr": "--credential {name} : pas un secret du préchauffage (connus : {names}).",
+        "en": "--credential {name}: not a secret of the warm-up (known: {names}).",
+    },
+    "Remove the warm-up after each start? Odoo is not touched.": {
+        "fr": "Retirer le préchauffage après chaque démarrage ? Odoo n'est pas touché.",
+        "en": "Remove the warm-up after each start? Odoo is not touched.",
+    },
+    "Connect to HOST[:PORT] instead of the public name (empty = none): ": {
+        "fr": "Se connecter à HOTE[:PORT] au lieu du nom public (vide = aucune) : ",
+        "en": "Connect to HOST[:PORT] instead of the public name (empty = none): ",
+    },
+    "Warm up a public URL (deep) - optional connection address, workers behind it": {
+        "fr": "Préchauffer une URL publique (profond) - adresse de connexion facultative, workers derrière elle",
+        "en": "Warm up a public URL (deep) - optional connection address, workers behind it",
+    },
+    "Install or update the warm-up after each start - simulate, confirm, then run with sudo": {
+        "fr": "Installer ou mettre à jour le préchauffage après chaque démarrage - simuler, confirmer, puis exécuter avec sudo",
+        "en": "Install or update the warm-up after each start - simulate, confirm, then run with sudo",
+    },
+    "Remove the warm-up after each start - Odoo is not touched": {
+        "fr": "Retirer le préchauffage après chaque démarrage - Odoo n'est pas touché",
+        "en": "Remove the warm-up after each start - Odoo is not touched",
+    },
+    "Cancelled: expected a whole number >= 0.": {
+        "fr": "Annulé : nombre entier >= 0 attendu.",
+        "en": "Cancelled: expected a whole number >= 0.",
+    },
+    "Install or update the warm-up after each start of {service}?": {
+        "fr": "Installer ou mettre à jour le préchauffage après chaque démarrage de {service} ?",
+        "en": "Install or update the warm-up after each start of {service}?",
+    },
+    "Connect to HOST[:PORT] instead of the public name (empty = {value} from the profile, - = none): ": {
+        "fr": "Se connecter à HOTE[:PORT] au lieu du nom public (vide = {value} du profil, - = aucune) : ",
+        "en": "Connect to HOST[:PORT] instead of the public name (empty = {value} from the profile, - = none): ",
+    },
+    "Prefork workers behind the URL (empty = unknown, one lane): ": {
+        "fr": "Workers prefork derrière l'URL (vide = inconnu, une seule voie) : ",
+        "en": "Prefork workers behind the URL (empty = unknown, one lane): ",
+    },
+    "Seconds to wait after the start of Odoo (empty = {value}): ": {
+        "fr": "Secondes d'attente après le démarrage d'Odoo (vide = {value}) : ",
+        "en": "Seconds to wait after the start of Odoo (empty = {value}): ",
+    },
+    "Cancelled: invalid --connect-to ({reason}).": {
+        "fr": "Annulé : --connect-to invalide ({reason}).",
+        "en": "Cancelled: invalid --connect-to ({reason}).",
+    },
+    "Reinstall the warm-up after each start now?": {
+        "fr": "Réinstaller le préchauffage après chaque démarrage maintenant ?",
+        "en": "Reinstall the warm-up after each start now?",
+    },
+    "Warm-up after each start": {
+        "fr": "Préchauffage après chaque démarrage",
+        "en": "Warm-up after each start",
+    },
+    "invalid port in --connect-to": {
+        "fr": "port invalide dans --connect-to",
+        "en": "invalid port in --connect-to",
+    },
+    "invalid host in --connect-to": {
+        "fr": "hôte invalide dans --connect-to",
+        "en": "invalid host in --connect-to",
+    },
+    "empty --connect-to value": {
+        "fr": "valeur --connect-to vide",
+        "en": "empty --connect-to value",
+    },
+    "unclosed [ in --connect-to": {
+        "fr": "[ non fermé dans --connect-to",
+        "en": "unclosed [ in --connect-to",
+    },
+    "invalid IPv6 address in --connect-to": {
+        "fr": "adresse IPv6 invalide dans --connect-to",
+        "en": "invalid IPv6 address in --connect-to",
+    },
+    "unexpected text after ] in --connect-to": {
+        "fr": "texte inattendu après ] dans --connect-to",
+        "en": "unexpected text after ] in --connect-to",
+    },
+    "The warm-up never runs as root ({user}): give --user with an unprivileged account, such as the Odoo account.": {
+        "fr": "Le préchauffage ne tourne jamais sous root ({user}) : donnez --user avec un compte sans privilège, comme le compte d'Odoo.",
+        "en": "The warm-up never runs as root ({user}): give --user with an unprivileged account, such as the Odoo account.",
+    },
+    "{path} serves another Odoo unit, {unit}: nothing was changed.": {
+        "fr": "{path} sert une autre unité Odoo, {unit} : rien n'a été changé.",
+        "en": "{path} serves another Odoo unit, {unit}: nothing was changed.",
+    },
+    "{host} is not a URL of the profile (health_check.url): send it the login, the API key and the database of {service}?": {
+        "fr": "{host} n'est pas une URL du profil (health_check.url) : lui envoyer le login, la clé d'API et la base de {service} ?",
+        "en": "{host} is not a URL of the profile (health_check.url): send it the login, the API key and the database of {service}?",
     },
 }
 

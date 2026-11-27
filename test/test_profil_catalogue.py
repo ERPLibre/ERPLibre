@@ -106,6 +106,7 @@ EXEMPLES = {
         "mail_days": 3,
         "timeout": 20,
         "verbose": True,
+        "connect_to": "127.0.0.1",
     },
     "warmup": {
         "timeout": 30,
@@ -115,7 +116,10 @@ EXEMPLES = {
         "api_key_file": "/var/lib/exemple/cle_api",
         "models": "res.partner,res.users",
         "strict": True,
+        "page": ["/exemple"],
+        "verbose": True,
     },
+    "warmup_unit": {"delay": 60, "verbose": True},
     "odoo_conf": {"cpus": 4, "memory_mb": 8192, "verbose": True},
     "host_perf_audit": {
         "duration": "5m",
@@ -249,6 +253,10 @@ CAS = {
         (["--url", URL, "--service", "odoo-exemple"], 2, 2),
         (["--local", "--mail-days", "0"], 0, 0),
         (["--local", "--mail-days", "-1"], 2, 2),
+        (["--url", URL, "--connect-to", "127.0.0.1:8443"], 0, 0),
+        # L'URL du profil plein rend l'adresse de connexion utile.
+        (["--local", "--connect-to", "127.0.0.1"], 2, 0),
+        (["--url", URL, "--connect-to", "hote invalide"], 2, 2),
     ],
     "warmup": [
         (["--deep", "--local"], 0, 0),
@@ -258,6 +266,23 @@ CAS = {
         (["--deep", "--local", "--profile-unset", "login"], 0, 0),
         (["--deep", "--local", "--profile-unset", "api-key-file"], 0, 0),
         (["--deep", "--service", "odoo-exemple"], 2, 2),
+        (["--deep", "--url", URL, "--connect-to", "127.0.0.1"], 0, 0),
+        (["--deep", "--local", "--connect-to", "127.0.0.1"], 2, 2),
+        (
+            ["--deep", "--local", "--workers", "4", "--page", "/x", "-v"],
+            0,
+            0,
+        ),
+        (["--deep", "--local", "--page", "x"], 2, 2),
+    ],
+    "warmup_unit": [
+        ([], 0, 0),
+        (["--apply", "--yes", "--delay", "0"], 0, 0),
+        (["--remove", "--service", "odoo-exemple"], 0, 0),
+        (["--login", "autre", "--repeat", "3", "--page", "/x"], 0, 0),
+        (["--yes"], 2, 2),
+        (["--delay", "-1"], 2, 2),
+        (["--credential", "autre.secret=/var/tmp/x"], 2, 2),
     ],
     "odoo_conf": [
         ([], 0, 0),
@@ -646,6 +671,16 @@ class TestProfilPlein(unittest.TestCase):
 # bornes respectées ; ces profils-ci n'en portent qu'une, ou des valeurs
 # que la ligne de commande remplace toutes.
 PARTIELS = (
+    (
+        "health_check",
+        {"health_check": {"connect_to": "127.0.0.1"}},
+        ["--local"],
+    ),
+    (
+        "warmup_unit",
+        {"warmup": {"api_key_file": "/srv/cle"}},
+        [],
+    ),
     (
         "warmup",
         {"warmup": {"api_key_file": "/srv/cle"}},

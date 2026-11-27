@@ -265,7 +265,8 @@ Of the profile group `warmup`, `--warmup-deep` reads only the login and
 the API key: the key is a KeePass reference that `TODO › Execute ›
 Production` hands over as a 0600 file, an absolute path, or the unit's
 `warmup.api_key` credential; a KeePass reference unreachable here drops
-the login with it. The pages and the other warm-up settings keep their
+the login with it. The lanes follow the prefork workers of the unit (half
+of them, at least 2), the pages and the other warm-up settings keep their
 defaults, and the health check does not read `health_check.timeout`.
 
 ## log_check.py
@@ -546,6 +547,13 @@ refused. Read-only: GET requests, plus one unauthenticated JSON-RPC call to
 `/web/webclient/version_info` for the version. No cookie, no
 `Authorization` header, no proxy from the environment, bodies read up to
 1 MiB, `--timeout` (10 s) on every request, TLS connection and DNS lookup.
+With `--url`, `--connect-to HOST[:PORT]` opens every connection to the
+URL's name at that address (the local reverse proxy, when the server
+cannot reach its own public name: no internal DNS, NAT without hairpin);
+the Host header, TLS SNI and certificate check keep the name of the URL.
+`PORT` replaces the port of the URL; `http://host/`, checked for the
+redirect, keeps port 80. It is the `connect_to` field of the profile,
+taken only with a URL.
 
 | Check | OK | ATTN | FAIL | SKIP |
 |-------|----|------|------|------|
@@ -675,24 +683,55 @@ never read from a profile. With `--file`, the unit is not guessed: only
 ./script/odoo/warmup_http.py --deep --local
 ./script/odoo/warmup_http.py --deep --url https://odoo.example.org -d DATABASE --max-pages 50
 ./script/odoo/warmup_http.py --deep --local --login admin --api-key-file ~/.odoo_key --models res.partner,sale.order
+./script/odoo/warmup_http.py --deep --url https://odoo.example.org --connect-to 127.0.0.1 --workers 8 --page /shop --verbose
 ```
 
 Without `--deep`, nothing changes: one line, silent with `--quiet`, always
 exit 0, unknown options passed to Odoo; `--deep` after `--` belongs to Odoo.
-With `--deep`: wait for the first answer (`--timeout`, 120 s), then work
-through `--repeat` (4, at most 16) lanes, each with its own cookies and its
+Each probe of the default mode, one per prefork worker, also asks
+`/web/static/img/favicon.ico` once Odoo answers: from Odoo 16, a worker
+builds at its first static file the list of the `static/` folders of the
+whole addons_path, which takes seconds with a large addons_path.
+With `--deep`: wait for the first answer of each worker (`--timeout`,
+120 s; 502, 503 and 504, the answers of a reverse proxy while Odoo starts,
+mean "not ready yet", while 500 is an answer), with the same static
+request towards the Odoo port only, never towards `--url`, which a cache
+may serve. The workers come from `--workers`, else from the unit
+(`--local`) or the configuration (default-mode address); they are unknown
+behind `--url`. Then work through `--repeat` lanes — by default half the
+workers, at least 2, at most the workers and 16, one when threaded or
+unknown; the banner shows `×N` —, each with its own cookies and its
 own session opened on `/web/login?db=BASE`: two requests of one session
 never run at once (Odoo 16+ keys an anonymous visitor on the IP, the
 User-Agent and the session, and simultaneous requests of one session would
 upsert the same `website_visitor` row, logged as ERROR). Fetch
-`/web/login`, `/` and up to `--max-pages` (20) HTML pages of
-`/sitemap.xml` (an index is followed one level; only the path of each
-`<loc>` is kept, the request goes to the target), then each asset bundle
-those pages reference (`/web/assets/…`, and `/web/content/…assets_…` in
-older versions). Each page or bundle is fetched once alone by the first
-lane — that first render compiles the templates or builds the bundle —,
-then once by each other lane, at the same time; what fails on the first
-request is not repeated. With `--login` and `--api-key-file`:
+`/web/login`, `/`, each `--page PATH` (repeatable), and up to
+`--max-pages` (20) HTML pages of `/sitemap.xml` (an index is followed one
+level; only the path of each `<loc>` is kept, the request goes to the
+target). Then the language variants those pages announce (`<link
+rel="alternate" hreflang>`, without `x-default` nor the page itself),
+relative or on the host of the target or of the page's canonical link,
+at most `--max-pages` more: the sitemap of Odoo lists the default language
+only. Then each asset bundle those pages reference (`/web/assets/…`, and
+`/web/content/…assets_…` in older versions), and from Odoo 17 (version
+read from `/web/webclient/version_info`) the web client bundles
+`web.assets_web.min.js` and `.min.css` through
+`/web/assets/pxwrmup/<file>`, an identifier no stored bundle carries
+(`any` would serve a bundle left outdated by a module update): the public
+route builds the current bundle and redirects to it;
+up to Odoo 16 these routes serve an existing bundle only, which a web
+session builds, and the summary says so. Each page or bundle is fetched
+once alone by the first lane — that first render compiles the templates or
+builds the bundle —, then once by each other lane, at the same time. A 5xx
+answer is asked again, up to 4 requests 1 s apart, the last answer
+counting (a worker building its template cache may fail its first
+render); a 4xx or no answer never is. What still fails on the first
+request is not repeated by the other lanes. `--verbose` prints one line
+per request (code, duration, path) and the summary names the slowest
+request, the language variants, the backend bundles and the retries.
+`--connect-to HOST[:PORT]`, with `--url` only, opens the connections at
+that address while Host, SNI and certificate keep the name of the URL, as
+in `health_check.py`. With `--login` and `--api-key-file`:
 `common.login` through `/jsonrpc` with the API key (Odoo accepts a key only
 outside an interactive login), then `execute_kw` of a closed list of
 read-only methods, each once per lane at the same time:
@@ -710,8 +749,10 @@ ignored: only its path is sent, to the target.
 (`private/production/<unit>.json`, or `--profile FILE`) gives the defaults
 of `--timeout`, `--max-pages`, `--repeat`, `--login`, `--api-key-file`
 (absolute path; a KeePass reference `{"kdbx": …}` is never read by the
-tool), `--models` (commas, as on the command line) and `--strict`; the
-database comes from `instance.db`. The profile of the unit is read with
+tool), `--models` (commas, as on the command line), `--strict`, `--page`
+(a list) and `--verbose`; the database comes from `instance.db`.
+`--workers` (read from the unit) and `--connect-to` (it goes with `--url`,
+asked each time) never come from it. The profile of the unit is read with
 `--local` only: named by `--service`, or the detected unit, guessed once
 for both the profile and the target. With an explicit `--profile` and
 `--local`, the unit is the profile's `service`; `--url` and the

@@ -8,6 +8,8 @@ toute la logique : `script/odoo/update_module.py` (mise à jour),
 `script/database/odoo_backup.py` (sauvegarde, état, restauration d'essai,
 restauration dans une nouvelle base),
 `script/systemd/install_backup_timer.py` (sauvegarde planifiée),
+`script/systemd/install_warmup_unit.py` (préchauffage profond après chaque
+démarrage d'Odoo),
 `script/odoo/log_check.py` (journal d'Odoo), `script/odoo/mail_retry.py`
 (courriels en échec d'envoi), `script/odoo/health_check.py` (santé de
 l'instance ou d'une URL publique), `script/odoo/warmup_http.py --deep`
@@ -44,12 +46,19 @@ demande au terminal. La mise à jour depuis une archive zip et celle avec
 retour git sauvegardent toujours : un échec y remet le code et restaure
 la base.
 
+Le déployeur du préchauffage simule sans option : la simulation est
+l'outil seul, et l'exécution réelle porte `--apply --yes` (la question est
+posée par le menu) ; la clé d'API du profil lui arrive par `--credential`.
+
 Une simulation qui refuse (code non nul) arrête là : il n'y a rien à
 confirmer. L'état des sauvegardes, le journal d'Odoo, la liste des
 courriels en échec, la santé de l'instance locale, le préchauffage et la
 validation d'odoo.conf, qui n'écrivent rien dans l'instance, se lancent
 directement, sans confirmation ni sudo ; quand le compte courant ne peut
 pas lire ce qu'il faut (code 2), la même commande sous sudo est proposée.
+Le préchauffage d'une URL publique ne lit rien sur ce poste : sudo n'y est
+jamais proposé. Une adresse de connexion (`--connect-to`) se tape pour la
+santé et le préchauffage d'une URL ; celle du profil est proposée.
 La validation d'un fichier tapé ne vise aucune unité. La santé d'une
 URL publique ne lit rien sur ce poste : son code 2 est une URL refusée, et
 sudo n'est jamais proposé.
@@ -435,6 +444,12 @@ class OpsMenuMixin:
                     "Validate odoo.conf - as Odoo reads it at its next start, read-only"
                 )
             },
+            {
+                "prompt_description": t(
+                    "Warm up a public URL (deep) - optional connection"
+                    " address, workers behind it"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -450,6 +465,8 @@ class OpsMenuMixin:
                 self._ops_warmup_deep()
             elif status == "4":
                 self._ops_odoo_conf_check()
+            elif status == "5":
+                self._ops_warmup_url()
             else:
                 print(t("Command not found !"))
 
@@ -493,6 +510,17 @@ class OpsMenuMixin:
                 )
             },
             {"prompt_description": t("Remove the scheduled backup - backups are kept")},
+            {
+                "prompt_description": t(
+                    "Install or update the warm-up after each start -"
+                    " simulate, confirm, then run with sudo"
+                )
+            },
+            {
+                "prompt_description": t(
+                    "Remove the warm-up after each start - Odoo is not touched"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -506,6 +534,10 @@ class OpsMenuMixin:
                 self._ops_backup_timer_install()
             elif status == "3":
                 self._ops_backup_timer_remove()
+            elif status == "4":
+                self._ops_warmup_unit_install()
+            elif status == "5":
+                self._ops_warmup_unit_remove()
             else:
                 print(t("Command not found !"))
 
@@ -1111,6 +1143,80 @@ class OpsMenuMixin:
             t("Remove the scheduled backup? Backups are kept."),
         )
 
+    def _ops_warmup_unit_install(self):
+        """Installe ou met à jour le préchauffage profond lancé après
+        chaque démarrage d'Odoo. L'attente se tape ici ; vide, l'outil
+        prend celle du profil, sinon la sienne."""
+        args = self._ops_base("warmup_unit")
+        delai = self._ops_valeur("warmup_unit", "delay")
+        if delai is None:
+            delai = self._ops_defaut("warmup_unit", "delay")
+        tape = input(
+            t("Seconds to wait after the start of Odoo (empty = {value}): ").format(
+                value=affichable(delai)
+            )
+        ).strip()
+        if tape:
+            nombre = entier(tape)
+            if nombre is None or nombre < 0:
+                print(t("Cancelled: expected a whole number >= 0."))
+                return
+            args += ["--delay", str(nombre)]
+        self._ops_deployer(
+            "warmup_unit",
+            args,
+            t("Install or update the warm-up after each start of {service}?").format(
+                service=affichable(self._ops_service() or "—")
+            ),
+        )
+
+    def _ops_warmup_unit_remove(self):
+        self._ops_deployer(
+            "warmup_unit",
+            ["--remove"] + self._ops_base("warmup_unit"),
+            t("Remove the warm-up after each start? Odoo is not touched."),
+            avec_secrets=False,
+        )
+
+    def _ops_deployer(self, groupe, args, question, avec_secrets=True):
+        """Le geste d'un déployeur qui simule par défaut (`--apply` pour
+        écrire) : l'outil seul, sous le compte courant, montre ce qu'il
+        ferait ; un refus (code non nul) arrête là. Après confirmation,
+        l'exécution réelle sous sudo porte `--apply --yes` (la question est
+        déjà posée ici) et `--profile-sha256`. La clé d'API du groupe
+        `warmup` rangée dans KeePass passe par `--credential`, depuis un
+        fichier 0600 d'un tmpfs ; `avec_secrets` faux n'en lit aucune.
+        Rend True si l'exécution réelle a été lancée."""
+        commande = self._ops_commande(groupe, args)
+        empreinte = _empreinte(commande)
+        self._ops_afficher_profil(groupe)
+        print(f"\n{t('Will execute:')} {joindre(commande)}")
+        code = self.execute.exec_command_live(
+            joindre(commande), source_erplibre=False, announce=False
+        )
+        if code != 0:
+            print(f"  ✗ {t('The simulation refused: nothing was done.')}")
+            return False
+        if avec_secrets and not self._ops_controle_credentials("warmup"):
+            return False
+        if not click.confirm(self._ops_question(groupe, question, args)):
+            return False
+        secrets = (
+            self._ops_fichiers_secrets("warmup", args, forme="credential")
+            if avec_secrets
+            else contextlib.nullcontext(ops_settings.SecretsFournis())
+        )
+        with secrets as fournis:
+            if fournis.abandon:
+                return False
+            reelle = ["sudo"] + commande + ["--apply", "--yes"] + fournis.argv
+            if empreinte:
+                reelle += ["--profile-sha256", empreinte]
+            code = self._ops_au_terminal(reelle)
+        if code not in (0, None):
+            print(f"  ✗ {t('The command ended with code')} {code}")
+        return True
+
     # -- Journal et courriels --------------------------------------------
 
     def _ops_log_since_last(self):
@@ -1311,6 +1417,16 @@ class OpsMenuMixin:
                     print(t("Cancelled: invalid domain."))
                     return
                 args += ["--mail-domain", domaine]
+        # L'adresse du profil s'applique d'elle-même avec une URL : seuls
+        # un autre choix ou « aucune » changent la commande.
+        du_profil = self._ops_valeur("health_check", "connect_to")
+        adresse = self._ops_saisir_connect_to(du_profil)
+        if adresse is None:
+            return
+        if adresse and adresse != du_profil:
+            args += ["--connect-to", adresse]
+        elif not adresse and du_profil:
+            args += ["--profile-unset", "connect_to"]
         commande = self._ops_commande("health_check", args)
         self._ops_afficher_profil("health_check")
         print(f"\n{t('Will execute:')} {joindre(commande)}")
@@ -1320,6 +1436,129 @@ class OpsMenuMixin:
 
     def _ops_warmup_deep(self):
         self._ops_lire("warmup", ["--deep", "--local"])
+
+    def _ops_saisir_connect_to(self, defaut):
+        """L'adresse de connexion `HOTE[:PORT]` saisie, validée par la règle
+        de `connect_to.analyser` : `defaut` (le `connect_to` du profil) sur
+        une réponse vide, "" pour aucune (« - », ou vide sans défaut) ;
+        None sur une saisie refusée (message affiché)."""
+        from script.lib_ops import connect_to
+
+        if defaut:
+            question = t(
+                "Connect to HOST[:PORT] instead of the public name (empty ="
+                " {value} from the profile, - = none): "
+            ).format(value=affichable(defaut))
+        else:
+            question = t(
+                "Connect to HOST[:PORT] instead of the public name (empty = none): "
+            )
+        texte = input(question).strip()
+        if texte == "-":
+            return ""
+        if not texte:
+            return defaut or ""
+        try:
+            connect_to.analyser(texte)
+        except ValueError as err:
+            print(
+                t("Cancelled: invalid --connect-to ({reason}).").format(
+                    reason=t(str(err))
+                )
+            )
+            return None
+        return texte
+
+    def _ops_warmup_url(self):
+        """Le préchauffage profond d'une URL publique, validée ici par la
+        règle de health_check.py. L'adresse de connexion du profil (groupe
+        health_check) est proposée ; le nombre de workers derrière l'URL,
+        inconnu d'ici, se tape (vide : une seule voie). Lecture seule,
+        sans `--service` ni sudo ; la clé d'API du profil passe par un
+        fichier 0600.
+
+        Le login, la clé d'API et la base de l'instance ne partent vers
+        l'URL tapée que si son hôte est celui d'une URL `health_check.url`
+        du profil, ou sur un accord qui nomme l'hôte destinataire ; sans
+        accord, `--profile-unset login` et `database` les écartent et
+        aucun secret n'est lu."""
+        from script.odoo import health_check
+
+        texte = input(t("Public URL (https://host): ")).strip()
+        try:
+            cible = health_check.normaliser_url(texte)
+        except ValueError as err:
+            print(t("Cancelled: invalid URL ({reason}).").format(reason=t(str(err))))
+            return
+        args = ["--deep", "--url", cible.url]
+        adresse = self._ops_saisir_connect_to(
+            self._ops_valeur("health_check", "connect_to")
+        )
+        if adresse is None:
+            return
+        if adresse:
+            args += ["--connect-to", adresse]
+        workers = input(
+            t("Prefork workers behind the URL (empty = unknown, one lane): ")
+        ).strip()
+        if workers:
+            nombre = entier(workers)
+            if nombre is None or nombre < 0:
+                print(t("Cancelled: expected a whole number >= 0."))
+                return
+            args += ["--workers", str(nombre)]
+        identite = self._ops_identite_vers(cible)
+        if not identite:
+            args += ["--profile-unset", "login", "--profile-unset", "database"]
+        commande = self._ops_commande("warmup", args)
+        self._ops_afficher_profil("warmup")
+        secrets = (
+            self._ops_secrets("warmup", args)
+            if identite
+            else contextlib.nullcontext(ops_settings.SecretsFournis())
+        )
+        with secrets as fournis:
+            if fournis.abandon:
+                return
+            commande = commande + fournis.argv
+            print(f"\n{t('Will execute:')} {joindre(commande)}")
+            self.execute.exec_command_live(
+                joindre(commande), source_erplibre=False, announce=False
+            )
+
+    def _ops_identite_vers(self, cible):
+        """Vrai quand le login, la clé d'API et la base du profil peuvent
+        partir vers `cible` (`health_check.normaliser_url`) : le profil
+        n'en donne aucun, l'hôte est celui d'une URL `health_check.url`
+        du profil, ou l'opérateur l'accepte à une question qui nomme
+        l'hôte (non par défaut)."""
+        from script.odoo import health_check
+
+        login = self._ops_valeur("warmup", "login")
+        base = self._ops_valeur("warmup", "database")
+        if not login and not base:
+            return True
+        urls = self._ops_valeur("health_check", "url") or []
+        if isinstance(urls, str):
+            urls = [urls]
+        hotes = set()
+        for url in urls:
+            try:
+                hotes.add(health_check.normaliser_url(url).hote.lower())
+            except (ValueError, AttributeError, TypeError):
+                continue
+        if cible.hote.lower() in hotes:
+            return True
+        return click.confirm(
+            t(
+                "{host} is not a URL of the profile (health_check.url): send"
+                " it the login, the API key and the database of {service}?"
+            ).format(
+                host=affichable(cible.hote),
+                service=affichable(self._ops_service() or "—"),
+            ),
+            default=False,
+        )
 
     def _ops_odoo_conf_check(self):
         """Le fichier de l'instance (réponse vide), ou un fichier tapé, qui

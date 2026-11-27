@@ -342,11 +342,11 @@ def contenu_minuterie(base, unite_service, calendrier, delai):
     )
 
 
-def porte_la_marque(chemin):
-    """True si le fichier commence par la ligne de marque."""
+def porte_la_marque(chemin, marque=MARQUE):
+    """True si le fichier commence par la ligne de marque `marque`."""
     try:
         with open(chemin, encoding="utf-8", errors="replace") as fichier:
-            return fichier.readline().rstrip("\n") == MARQUE
+            return fichier.readline().rstrip("\n") == marque
     except OSError:
         return False
 
@@ -676,33 +676,35 @@ def choisir_mode(args, plan, checkout, systeme, rapport):
     return chemin
 
 
-def secrets_outil():
+def secrets_outil(groupe_outil=GROUPE_OUTIL):
     """{nom du credential: clé} des secrets de l'outil lancé
-    (`profil.SECRETS`, groupe `GROUPE_OUTIL`)."""
+    (`profil.SECRETS`, groupe `groupe_outil`)."""
     return {
         nom: cle
         for (groupe, cle), nom in profil.SECRETS.items()
-        if groupe == GROUPE_OUTIL
+        if groupe == groupe_outil
     }
 
 
-def secrets_declares(args):
+def secrets_declares(args, groupe_outil=GROUPE_OUTIL):
     """Les noms des secrets de l'outil que le profil retenu déclare (clé
-    présente dans le groupe `GROUPE_OUTIL`, référence KeePass ou chemin),
+    présente dans le groupe `groupe_outil`, référence KeePass ou chemin),
     triés."""
     application = getattr(args, "profil", None)
     document = getattr(application, "document", None) or {}
-    groupe = document.get(GROUPE_OUTIL)
+    groupe = document.get(groupe_outil)
     if not isinstance(groupe, dict):
         return []
-    return sorted(nom for nom, cle in secrets_outil().items() if cle in groupe)
+    return sorted(
+        nom for nom, cle in secrets_outil(groupe_outil).items() if cle in groupe
+    )
 
 
-def texte_unite(chemin):
+def texte_unite(chemin, marque=MARQUE):
     """Le texte d'une unité marquée, "" si elle manque ou ne porte pas la
     marque : seules les lignes écrites ici désignent des fichiers à
     retirer."""
-    if not porte_la_marque(chemin):
+    if not porte_la_marque(chemin, marque):
         return ""
     try:
         with open(chemin, encoding="utf-8", errors="replace") as fichier:
@@ -711,7 +713,7 @@ def texte_unite(chemin):
         return ""
 
 
-def credentials_de_l_unite(unite, texte, systeme, garder=()):
+def credentials_de_l_unite(unite, texte, systeme, garder=(), groupe_outil=GROUPE_OUTIL):
     """[(chemin réel, certain)] des fichiers de credential de l'unité à
     retirer, hors des chemins (non préfixés) de `garder`.
 
@@ -722,7 +724,7 @@ def credentials_de_l_unite(unite, texte, systeme, garder=()):
     existence ne se vérifie pas (EACCES, hors root) : seul un chemin cité
     est alors rendu, la simulation le montre « s'il existe »."""
     cites = credentials.chemins_a_retirer(texte, unite)
-    connus = credentials.fichiers_de_l_unite(unite, sorted(secrets_outil()))
+    connus = credentials.fichiers_de_l_unite(unite, sorted(secrets_outil(groupe_outil)))
     trouves, vus = [], set()
     for final in cites + connus:
         if final in garder or final in vus:
@@ -739,7 +741,16 @@ def credentials_de_l_unite(unite, texte, systeme, garder=()):
     return trouves
 
 
-def preparer_credentials(args, unite, chemin_service, systeme, rapport):
+def preparer_credentials(
+    args,
+    unite,
+    chemin_service,
+    systeme,
+    rapport,
+    groupe_outil=GROUPE_OUTIL,
+    marque=MARQUE,
+    simulation=None,
+):
     """Les credentials de l'unité, vérifiés avant toute écriture :
     `(lignes, a_ranger, a_retirer)`.
 
@@ -751,11 +762,15 @@ def preparer_credentials(args, unite, chemin_service, systeme, rapport):
     aujourd'hui diffère (systemd mis à jour, `systemd-creds` installé
     depuis) ; sinon celui du stockage d'aujourd'hui.
     `a_retirer` : [(réel, certain)] de `credentials_de_l_unite`, les
-    fichiers de l'unité qu'une réinstallation retire. Lève
-    service.Refus."""
+    fichiers de l'unité qu'une réinstallation retire. `groupe_outil` est
+    le groupe du profil dont les secrets passent à l'unité, `marque` la
+    ligne de marque de ses fichiers, `simulation` (par défaut
+    `args.dry_run`) ne lit aucun secret. Lève service.Refus."""
+    if simulation is None:
+        simulation = args.dry_run
     fournis = dict(args.credential or ())
-    noms = sorted(set(secrets_declares(args)) | set(fournis))
-    texte = texte_unite(chemin_service)
+    noms = sorted(set(secrets_declares(args, groupe_outil)) | set(fournis))
+    texte = texte_unite(chemin_service, marque)
     a_moi = set(credentials.chemins_a_retirer(texte, unite))
     cites = {
         nom: (directive, cite)
@@ -784,12 +799,12 @@ def preparer_credentials(args, unite, chemin_service, systeme, rapport):
                     final = ancien[1]
             reel = systeme.chemin(final)
             donnees = None
-            if nom in fournis and not args.dry_run:
+            if nom in fournis and not simulation:
                 try:
                     donnees = credentials.lire_secret(fournis[nom])
                 except credentials.ErreurCredential as err:
                     raise service.Refus(err.modele, **err.valeurs)
-            elif nom not in fournis and not args.dry_run and not os.path.isfile(reel):
+            elif nom not in fournis and not simulation and not os.path.isfile(reel):
                 raise service.Refus(
                     service.N_(
                         "The profile declares the secret {name}, but no"
@@ -820,7 +835,7 @@ def preparer_credentials(args, unite, chemin_service, systeme, rapport):
                     " give --credential {name}=PATH to store it encrypted."
                 ).format(path=final, name=nom)
             )
-    a_retirer = credentials_de_l_unite(unite, texte, systeme, garder)
+    a_retirer = credentials_de_l_unite(unite, texte, systeme, garder, groupe_outil)
     return lignes, a_ranger, a_retirer
 
 
@@ -902,9 +917,9 @@ def _systemctl(systeme, rapport, *arguments):
     return True
 
 
-def _refuser_unites_etrangeres(chemins):
+def _refuser_unites_etrangeres(chemins, marque=MARQUE):
     for chemin in chemins:
-        if os.path.lexists(chemin) and not porte_la_marque(chemin):
+        if os.path.lexists(chemin) and not porte_la_marque(chemin, marque):
             raise service.Refus(
                 service.N_(
                     "{path} exists and was not written by this script:"

@@ -101,6 +101,22 @@ NOTES = {
     ),
 }
 
+# Les unités qu'un déployeur réinstalle quand le profil qu'elles citent
+# change un champ fixé à l'installation : (préfixe du nom, méthode du menu,
+# question).
+REINSTALLATIONS = (
+    (
+        "erplibre-backup-",
+        "_ops_backup_timer_install",
+        N_("Reinstall the scheduled backup now?"),
+    ),
+    (
+        "erplibre-warmup-",
+        "_ops_warmup_unit_install",
+        N_("Reinstall the warm-up after each start now?"),
+    ),
+)
+
 # Champs dont l'outil détecte la valeur quand le profil n'en donne pas.
 DETECTES = frozenset(
     [
@@ -126,6 +142,7 @@ def nom_groupe(groupe):
         "mail_retry": t("Outgoing mail"),
         "health_check": t("Health check"),
         "warmup": t("Deep warm-up"),
+        "warmup_unit": t("Warm-up after each start"),
         "odoo_conf": t("Odoo configuration check"),
         GROUPE_HOTE: t("Host audit"),
     }
@@ -1979,7 +1996,8 @@ class OpsSettingsMixin:
 
     def _ops_proposer_reinstallation(self, unites):
         """Une unité garde une copie prise à l'installation : propose de
-        réinstaller la sauvegarde planifiée."""
+        réinstaller, par son déployeur, chaque sorte d'unité de `unites`
+        (`REINSTALLATIONS`, par le préfixe du nom)."""
         print(
             "  ⚠ [ATTN] "
             + t(
@@ -1987,8 +2005,9 @@ class OpsSettingsMixin:
                 " apply the change."
             ).format(units=", ".join(unites))
         )
-        installer = getattr(self, "_ops_backup_timer_install", None)
-        if installer is None:
-            return
-        if click.confirm(t("Reinstall the scheduled backup now?"), default=True):
-            installer()
+        for prefixe, methode, question in REINSTALLATIONS:
+            if not any(unite.startswith(prefixe) for unite in unites):
+                continue
+            installer = getattr(self, methode, None)
+            if installer is not None and click.confirm(t(question), default=True):
+                installer()

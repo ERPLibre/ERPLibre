@@ -293,10 +293,13 @@ TODO › Exécuter › Production
                             (liste, renvoi), erreurs seules, diagnostic des
                             courriels avec la base, vue d'ensemble des
                             courriels
-[5] Santé et préchauffage   cette instance, URL publiques, préchauffage
+[5] Santé et préchauffage   cette instance, URL publiques, préchauffage,
+                            préchauffage d'une URL publique
 [6] Audit de l'hôte         audit de ce poste, ses réglages
 ── Configurer ──
-[7] Minuteries systemd      état et credentials, installer ou mettre à jour,
+[7] Minuteries systemd      état et credentials, sauvegarde : installer ou
+                            mettre à jour, retirer ; préchauffage après
+                            chaque démarrage : installer ou mettre à jour,
                             retirer
 [8] Réglages                modifier, afficher, vérifier, secrets KeePass,
                             supprimer, réglages de l'audit de l'hôte
@@ -459,6 +462,9 @@ cookie, aucun service tiers.
 ./script/odoo/health_check.py --url https://odoo.example.org --mail-domain example.org
 ./script/odoo/health_check.py --local --json
 ./script/odoo/warmup_http.py --deep --local
+./script/odoo/warmup_http.py --deep --url https://odoo.example.org --connect-to 127.0.0.1 --workers 4
+./script/systemd/install_warmup_unit.py
+sudo ./script/systemd/install_warmup_unit.py --apply --credential warmup.api_key=/root/warmup.key
 ```
 
 Un déploiement par défaut expose le gestionnaire de bases : Odoo garde
@@ -469,16 +475,41 @@ ou refuser `/web/database` dans nginx. Codes de sortie : 0 aucun FAIL (les
 ATTN sont listés), 1 au moins un FAIL, 2 vérification impossible (usage,
 détection, configuration illisible : lancer avec sudo).
 
-`script/odoo/warmup_http.py --deep` demande `/web/login`, `/` et au plus
-`--max-pages` (20) pages de `/sitemap.xml`, puis les paquets d'assets
-qu'elles citent, chacun `--repeat` (4) fois à la fois pour atteindre
-plusieurs workers. Avec `--login` et `--api-key-file` (une clé d'API Odoo
-lue dans un fichier, jamais sur la ligne de commande), il charge aussi
-menus et vues par des appels RPC en lecture seule. Il affiche un bilan et
-sort en 0, ou en 1 avec `--strict` quand une requête a échoué. Les trois
-gestes sont dans `make todo` : `TODO › Exécuter › Production › Santé et
-préchauffage`. Détails et matrice Odoo 12 à 18 :
-[script/odoo/README.fr.md](../script/odoo/README.fr.md).
+`script/odoo/warmup_http.py --deep` attend d'abord une réponse de chaque
+worker prefork (502, 503 et 504 d'un proxy inverse veulent dire « pas
+encore prêt »), chaque sonde demandant aussi un fichier statique au port
+d'Odoo. Il demande ensuite `/web/login`, `/`, les `--page CHEMIN` donnés,
+au plus `--max-pages` (20) pages de `/sitemap.xml` et les variantes de
+langue qu'elles annoncent (`hreflang`), les paquets d'assets qu'elles
+citent et, dès Odoo 17, les paquets du client web. Chaque élément est
+construit d'abord seul, puis par les autres voies à la fois : par défaut,
+la moitié des workers lus dans l'unité (au moins 2, au plus les workers,
+une seule en mode threadé ou derrière `--url`, où leur nombre est
+inconnu ; `--workers` ou `--repeat` les fixent). Une réponse 5xx est
+redemandée jusqu'à 4 fois, jamais un 4xx. Avec `--login` et
+`--api-key-file` (une clé d'API Odoo lue dans un fichier, jamais sur la
+ligne de commande), il charge aussi menus et vues par des appels RPC en
+lecture seule. `--verbose` écrit une ligne par requête et le bilan nomme la
+plus lente. Il sort en 0, ou en 1 avec `--strict` quand une requête a
+échoué. `update_module.py --warmup-deep` prend les mêmes voies. Avec
+`--url`, les deux outils acceptent `--connect-to HOTE[:PORT]` : les
+connexions partent vers cette adresse (le proxy local, quand le serveur ne
+joint pas son propre nom public), l'en-tête Host, le SNI de TLS et le
+certificat gardant le nom de l'URL. Tout est dans `make todo` : `TODO ›
+Exécuter › Production › Santé et préchauffage`. Détails et matrice Odoo 12
+à 18 : [script/odoo/README.fr.md](../script/odoo/README.fr.md).
+
+`script/systemd/install_warmup_unit.py` installe un préchauffage profond
+lancé après chaque démarrage de l'unité Odoo : une unité oneshot séparée,
+`erplibre-warmup-<unité>.service`, voulue par l'unité Odoo, ordonnée après
+elle, qui ne la démarre jamais, lancée sous son compte après `--delay`
+secondes (120). Elle ne tourne jamais sous root : une unité Odoo sans
+`User=` tourne sous root, et demande donc `--user` avec un compte sans
+privilège. Il simule par défaut ; `--apply` écrit (root, confirmation,
+que `--yes` saute) et `--remove` la retire. La clé d'API ne lui arrive que
+par le credential systemd `warmup.api_key` (`--credential` ou le chemin
+absolu du profil), jamais dans le texte de l'unité. Il est dans `TODO ›
+Exécuter › Production › Minuteries systemd`.
 
 **Valider odoo.conf.** Odoo n'a pas de commande qui vérifie seulement son
 fichier de configuration, et configparser garde dans la valeur un

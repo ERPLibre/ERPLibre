@@ -3737,13 +3737,38 @@ class TestPrechauffageDesVues(Base):
             um.warmup_http, "prechauffer_profond", return_value="bilan"
         ) as profond:
             self.assertEqual(um.Systeme().prechauffer(plan), "bilan")
-        self.assertEqual(profond.call_args.kwargs, {"login": "bot", "cle": "k"})
+        self.assertEqual(
+            profond.call_args.kwargs,
+            {"login": "bot", "cle": "k", "workers": 0, "repeat": 1},
+        )
         plan.cle_warmup = None
         with mock.patch.object(
             um.warmup_http, "prechauffer_profond", return_value="bilan"
         ) as profond:
             um.Systeme().prechauffer(plan)
-        self.assertEqual(profond.call_args.kwargs, {"login": None, "cle": None})
+        self.assertEqual(
+            profond.call_args.kwargs,
+            {"login": None, "cle": None, "workers": 0, "repeat": 1},
+        )
+
+    def test_les_voies_suivent_les_workers(self):
+        """0, 2 et 8 workers : 1, 2 et 4 voies ; les workers viennent de
+        l'ExecStart de l'unité, puis de sa configuration."""
+        for workers, voies in ((0, 1), (2, 2), (8, 4)):
+            plan = um.Plan(base="demo_db", workers=workers)
+            with mock.patch.object(
+                um.warmup_http, "prechauffer_profond", return_value="bilan"
+            ) as profond:
+                um.Systeme().prechauffer(plan)
+            with self.subTest(workers=workers):
+                self.assertEqual(profond.call_args.kwargs["repeat"], voies)
+                self.assertEqual(profond.call_args.kwargs["workers"], workers)
+        plan = um.Plan(execstart=["odoo-bin", "--workers=6"])
+        um._detecter_adresse(plan, {"workers": "2"})
+        self.assertEqual(plan.workers, 6)
+        plan = um.Plan(execstart=["odoo-bin"])
+        um._detecter_adresse(plan, {"workers": "2"})
+        self.assertEqual(plan.workers, 2)
 
 
 class TestProfilDuPrechauffage(Base):

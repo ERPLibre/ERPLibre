@@ -1626,5 +1626,99 @@ class TestMessages(unittest.TestCase):
         self.assertEqual(resultat.json()["message"], "Login page: HTTP 500.")
 
 
+class TestConnectTo(unittest.TestCase):
+    """`--connect-to HOTE[:PORT]` (HC-19) : les connexions vers le nom de
+    l'URL partent vers l'adresse donnée ; l'en-tête Host, le SNI et le
+    certificat gardent le nom public. Refusé sans URL."""
+
+    def lancer(self, *argv):
+        sortie, erreurs = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stderr(erreurs):
+            try:
+                code = hc.main(list(argv), systeme=FauxSysteme(), flux=sortie)
+            except SystemExit as fin:
+                code = fin.code
+        return code, sortie.getvalue(), erreurs.getvalue()
+
+    def test_refused_without_url(self):
+        code, _sortie, erreurs = self.lancer("--local", "--connect-to", "127.0.0.1")
+        self.assertEqual(code, hc.CODE_REFUS)
+        self.assertIn(hc.t("--connect-to requires --url."), erreurs)
+        code, _sortie, _erreurs = self.lancer(
+            "--url", "https://www.example.org", "--connect-to", "a b"
+        )
+        self.assertEqual(code, hc.CODE_REFUS)
+
+    def test_the_whole_run_goes_to_the_address(self):
+        with FauxOdoo(routes_saines()) as serveur:
+            url = f"http://odoo.example.org:{serveur.port}"
+            code, texte, _erreurs = self.lancer(
+                "--url", url, "--connect-to", "127.0.0.1"
+            )
+            requetes = serveur.requetes
+        self.assertEqual(code, hc.CODE_OK, texte)
+        self.assertTrue(requetes)
+        self.assertEqual(
+            {r.entetes.get("host") for r in requetes},
+            {f"odoo.example.org:{serveur.port}"},
+        )
+        self.assertIn(
+            hc.t("Connected to {address}, name kept for Host and TLS").format(
+                address="127.0.0.1"
+            ),
+            texte,
+        )
+
+    def test_tls_keeps_the_public_name(self):
+        """Le certificat est demandé à l'adresse donnée, avec le SNI et la
+        vérification sur le nom de l'URL."""
+        from script.lib_ops import connect_to
+
+        connexions, noms = [], []
+
+        class FausseConnexion:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        class FauxTls(FausseConnexion):
+            def getpeercert(self, binary_form=False):
+                return {"notAfter": "Jun  1 00:00:00 2030 GMT"}
+
+        def creer(adresse, timeout=None):
+            connexions.append(adresse)
+            return FausseConnexion()
+
+        def envelopper(contexte, brut, server_hostname=None):
+            noms.append((server_hostname, contexte.check_hostname))
+            return FauxTls()
+
+        systeme = hc.Systeme()
+        systeme.detour = connect_to.Detour(
+            "192.0.2.10", 8443, {"odoo.example.org": 443}
+        )
+        with (
+            mock.patch.object(hc.socket, "create_connection", creer),
+            mock.patch.object(ssl.SSLContext, "wrap_socket", envelopper),
+        ):
+            systeme.certificat("odoo.example.org", 443, 5)
+            systeme.certificat("autre.example.net", 443, 5)
+        self.assertEqual(connexions, [("192.0.2.10", 8443), ("autre.example.net", 443)])
+        self.assertEqual(
+            noms, [("odoo.example.org", True), ("autre.example.net", True)]
+        )
+
+    def test_profile_value_needs_an_url(self):
+        """`connect_to` du profil n'est retenu qu'avec une URL : seul, il
+        est écarté, et `--local` reste valide."""
+        chemin = ecrire_profil(self, {"connect_to": "127.0.0.1"})
+        args = analyser_muet(["--local", "--profile", chemin])
+        self.assertIsNone(args.connect_to)
+        args = analyser_muet(["--url", "https://www.example.org", "--profile", chemin])
+        self.assertEqual(args.connect_to, "127.0.0.1")
+
+
 if __name__ == "__main__":
     unittest.main()

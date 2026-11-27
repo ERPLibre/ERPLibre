@@ -464,6 +464,29 @@ class TestEnregistrer(Base):
         self.assertTrue(todo._ops_backup_timer_install.called)
         self.assertIn("erplibre-backup-exemple_db.service", sortie)
 
+    def test_reinstallation_du_prechauffage_proposee(self):
+        # Seule l'unité de préchauffage cite le profil : son déployeur est
+        # proposé, pas celui de la sauvegarde.
+        ecrire_profil(instance={"db": "exemple_db"})
+        unite = "erplibre-warmup-odoo-exemple.service"
+        Path(self.unites, unite).write_text(
+            f"[Service]\nWorkingDirectory={ops_settings.RACINE}\n"
+            f"ExecStart=/usr/bin/python3 x.py --profile {chemin_profil()}\n",
+            encoding="utf-8",
+        )
+        brouillon = self.brouillon()
+        brouillon.definir(champ("warmup_unit", "delay"), 30)
+        todo = nouveau_todo()
+        todo._ops_warmup_unit_install = mock.Mock()
+        todo._ops_backup_timer_install = mock.Mock()
+        ecrit, sortie, confirm = self.enregistrer(
+            brouillon, confirmations=[True], todo=todo
+        )
+        self.assertTrue(ecrit)
+        self.assertTrue(todo._ops_warmup_unit_install.called)
+        self.assertFalse(todo._ops_backup_timer_install.called)
+        self.assertIn(unite, sortie)
+
     def test_champ_direct_ne_propose_rien(self):
         ecrire_profil()
         Path(self.unites, "erplibre-backup-exemple_db.service").write_text(

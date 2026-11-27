@@ -3210,6 +3210,7 @@ PROFIL_GROUPES = (
     "mail_retry",
     "health_check",
     "warmup",
+    "warmup_unit",
     "odoo_conf",
     PROFIL_GROUPE,
 )

@@ -832,6 +832,7 @@ class TestOpsHealthMenuNumbering(MenuCoherence, unittest.TestCase):
         "Health check of a public URL": "_ops_health_url",
         "Warm up the cache (deep)": "_ops_warmup_deep",
         "Validate odoo.conf": "_ops_odoo_conf_check",
+        "Warm up a public URL (deep)": "_ops_warmup_url",
     }
 
 
@@ -850,7 +851,8 @@ class TestOpsHostAuditMenuNumbering(MenuCoherence, unittest.TestCase):
 class TestOpsTimersMenuNumbering(MenuCoherence, unittest.TestCase):
     """L'installation et le retrait de la minuterie sont deux entrées :
     un décalage ne peut pas retirer ce qu'on voulait installer sans que la
-    table échoue."""
+    table échoue. Le préchauffage après chaque démarrage suit, ajouté en
+    fin sans renuméroter."""
 
     SOURCE = TODO_DIR / "ops_menu.py"
     ENTRY = "def _ops_menu_timers(self):"
@@ -861,6 +863,8 @@ class TestOpsTimersMenuNumbering(MenuCoherence, unittest.TestCase):
         "Timers of this instance": "_ops_timers_status",
         "Install or update the scheduled backup": "_ops_backup_timer_install",
         "Remove the scheduled backup": "_ops_backup_timer_remove",
+        "Install or update the warm-up after each start": ("_ops_warmup_unit_install"),
+        "Remove the warm-up after each start": "_ops_warmup_unit_remove",
     }
 
 

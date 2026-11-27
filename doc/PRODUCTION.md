@@ -284,10 +284,13 @@ TODO › Execute › Production
 [4] Journal and mail    Odoo errors (since the last check, last hours, per hour),
                         failed outgoing mail (list, retry), errors only,
                         mail diagnosis with the database, mail overview
-[5] Health and warm-up  this instance, public URLs, deep warm-up
+[5] Health and warm-up  this instance, public URLs, deep warm-up,
+                        deep warm-up of a public URL
 [6] Host audit          audit of this machine, its settings
 ── Configure ──
-[7] systemd timers      status and credentials, install or update, remove
+[7] systemd timers      status and credentials, backup: install or update,
+                        remove; warm-up after each start: install or
+                        update, remove
 [8] Settings            edit, show, check, KeePass secrets, delete,
                         host audit settings
 ```
@@ -442,6 +445,9 @@ third-party service.
 ./script/odoo/health_check.py --url https://odoo.example.org --mail-domain example.org
 ./script/odoo/health_check.py --local --json
 ./script/odoo/warmup_http.py --deep --local
+./script/odoo/warmup_http.py --deep --url https://odoo.example.org --connect-to 127.0.0.1 --workers 4
+./script/systemd/install_warmup_unit.py
+sudo ./script/systemd/install_warmup_unit.py --apply --credential warmup.api_key=/root/warmup.key
 ```
 
 A default deployment exposes the database manager: Odoo keeps
@@ -452,15 +458,38 @@ templates do not block `/web/database`. The check rightly reports FAIL on
 least one FAIL, 2 could not check (usage, detection, unreadable
 configuration: run with sudo).
 
-`script/odoo/warmup_http.py --deep` fetches `/web/login`, `/` and up to
-`--max-pages` (20) pages of `/sitemap.xml`, then the asset bundles they
-reference, each `--repeat` (4) times at once to reach several workers. With
-`--login` and `--api-key-file` (an Odoo API key read from a file, never on
-the command line), it also loads menus and views through read-only RPC
-calls. It prints a summary and exits 0, or 1 with `--strict` when a request
-failed. All three are in `make todo`: `TODO › Execute › Production ›
-Health and warm-up`. Details and the Odoo 12 to 18 matrix:
-[script/odoo/README.md](../script/odoo/README.md).
+`script/odoo/warmup_http.py --deep` first waits for an answer from each
+prefork worker (502, 503 and 504 from a reverse proxy mean "not ready
+yet"), each probe also asking a static file on the Odoo port. It then
+fetches `/web/login`, `/`, the `--page PATH` given, up to `--max-pages`
+(20) pages of `/sitemap.xml` and the language variants they announce
+(`hreflang`), the asset bundles they reference and, from Odoo 17, the web
+client bundles. Each item is built once alone, then by the other lanes at
+the same time: the lanes default to half the workers read from the unit
+(at least 2, at most the workers, one when threaded or unknown behind
+`--url`; `--workers` or `--repeat` set them). A 5xx answer is asked again
+up to 4 times, never a 4xx. With `--login` and `--api-key-file` (an Odoo
+API key read from a file, never on the command line), it also loads menus
+and views through read-only RPC calls. `--verbose` prints one line per
+request and the summary names the slowest one. It exits 0, or 1 with
+`--strict` when a request failed. `update_module.py --warmup-deep` uses the
+same lanes. With `--url`, both tools accept `--connect-to HOST[:PORT]`:
+the connections go to that address (the local proxy, when the server
+cannot reach its own public name) while the Host header, TLS SNI and
+certificate keep the name of the URL. All of it is in `make todo`: `TODO ›
+Execute › Production › Health and warm-up`. Details and the Odoo 12 to 18
+matrix: [script/odoo/README.md](../script/odoo/README.md).
+
+`script/systemd/install_warmup_unit.py` installs a deep warm-up run after
+each start of the Odoo unit: a separate oneshot unit,
+`erplibre-warmup-<unit>.service`, wanted by the Odoo unit, ordered after
+it, never starting it, run as its account after `--delay` seconds (120).
+It never runs as root: an Odoo unit without `User=` runs as root, so it
+needs `--user` with an unprivileged account. It simulates by default; `--apply` writes (root, confirmation, `--yes`
+skips it) and `--remove` takes it away. The API key reaches it only as the
+systemd credential `warmup.api_key` (`--credential` or the absolute path
+of the profile), never in the unit text. It is in `TODO › Execute ›
+Production › systemd timers`.
 
 **Validate odoo.conf.** Odoo has no command that only checks its
 configuration file, and configparser keeps a comment written after a value

@@ -140,6 +140,7 @@ CHAMPS = collections.OrderedDict(
                 "mail_days",
                 "timeout",
                 "verbose",
+                "connect_to",
             ),
         ),
         (
@@ -152,8 +153,11 @@ CHAMPS = collections.OrderedDict(
                 "api_key_file",
                 "models",
                 "strict",
+                "page",
+                "verbose",
             ),
         ),
+        ("warmup_unit", ("delay", "verbose")),
         ("odoo_conf", ("cpus", "memory_mb", "verbose")),
         (
             GROUPE_HOTE,
@@ -189,6 +193,18 @@ ALIAS = {
     "log_check": {"db": (GROUPE_INSTANCE, "db")},
     "mail_retry": {"db": (GROUPE_INSTANCE, "db")},
     "warmup": {"database": (GROUPE_INSTANCE, "db")},
+    # Le déployeur écrit dans l'unité les réglages du préchauffage, qu'il
+    # lit dans le groupe `warmup`.
+    "warmup_unit": {
+        "db": (GROUPE_INSTANCE, "db"),
+        "timeout": ("warmup", "timeout"),
+        "max_pages": ("warmup", "max_pages"),
+        "repeat": ("warmup", "repeat"),
+        "login": ("warmup", "login"),
+        "models": ("warmup", "models"),
+        "strict": ("warmup", "strict"),
+        "page": ("warmup", "page"),
+    },
 }
 
 # Raisons d'exclusion, affichées par « Afficher le profil ».
@@ -299,7 +315,21 @@ EXCLUSIONS = {
         "deep": "mode",
         "local": "mode",
         "url": "objet",
+        # Va avec `--url`, demandée à chaque fois.
+        "connect_to": "objet",
         "service": "identite",
+        # Lu dans l'unité ou la configuration de l'instance.
+        "workers": "identite",
+    },
+    "warmup_unit": {
+        "service": "identite",
+        "odoo_conf": "identite",
+        "user": "identite",
+        "root": "tests",
+        "apply": "mode",
+        "remove": "mode",
+        "yes": "securite",
+        "credential": "secret_transmis",
     },
     "odoo_conf": {
         "file": "objet",
@@ -347,6 +377,8 @@ DEPENDANCES = {
     ("warmup", "login"): ("warmup", "api_key_file"),
     ("warmup", "api_key_file"): ("warmup", "login"),
     ("health_check", "dkim_selector"): ("health_check", "mail_domain"),
+    # L'adresse de connexion ne vaut que pour une URL.
+    ("health_check", "connect_to"): ("health_check", "url"),
 }
 
 Conflit = collections.namedtuple("Conflit", "groupe dest presents raison")
@@ -473,6 +505,7 @@ INSTALLATION = frozenset(
         ("backup", "copy_to"),
         ("backup_timer", "on_calendar"),
         ("backup_timer", "randomized_delay"),
+        ("warmup_unit", "delay"),
     ]
 )
 
@@ -552,6 +585,13 @@ OUTILS = (
         "analyser_profond",
         ("--deep", "--local"),
         _avec_local,
+    ),
+    Outil(
+        "warmup_unit",
+        "script.systemd.install_warmup_unit",
+        "analyser",
+        (),
+        _toujours,
     ),
     Outil(
         "odoo_conf",
