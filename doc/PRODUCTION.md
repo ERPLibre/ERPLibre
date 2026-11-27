@@ -282,7 +282,8 @@ TODO › Execute › Production
 [3] Backups             now, status, test restore, restore into a new database,
                         test restore of a file (.zip or older .tar.xz)
 [4] Journal and mail    Odoo errors (since the last check, last hours, per hour),
-                        failed outgoing mail (list, retry)
+                        failed outgoing mail (list, retry), errors only,
+                        mail diagnosis with the database
 [5] Health and warm-up  this instance, public URLs, deep warm-up
 [6] Host audit          audit of this machine, its settings
 ── Configure ──
@@ -348,13 +349,23 @@ needs a look: Python tracebacks grouped by their final exception, other
 classified as transient or PERMANENT with the Odoo setting to check. It
 reads the unit's `logfile` when its configuration sets one, otherwise
 `journalctl` for the unit; `--file` reads any Odoo log file. Known harmless
-messages are counted apart, and `--ignore REGEX` adds local ones.
+messages are counted apart, and `--ignore REGEX` adds local ones. A
+summary opens the report; each traceback carries a hint for its class of
+exception, and a group that ended before the last restart of the unit
+says so. Requests that a client sends straight to an Odoo port, bypassing
+the reverse proxy (TLS to the plain HTTP port, scanners), are grouped by
+source address: the HTTP and gevent ports must be reachable from the proxy
+only. ACL refusals logged at `INFO` are counted apart, never to review.
+`--with-db` adds, read-only and as the unit's account, the mails by state
+and the outgoing mail servers, without personal data unless `--details`.
 
 ```bash
 ./script/odoo/log_check.py --since-last
 ./script/odoo/log_check.py --last 6
 ./script/odoo/log_check.py --by-hour --days 7
 ./script/odoo/log_check.py --since-last --json
+./script/odoo/log_check.py --last 24 --errors-only
+sudo ./script/odoo/log_check.py --last 24 --with-db
 ```
 
 `--since-last` remembers where it stopped (journal cursor, or file inode

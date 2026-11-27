@@ -815,6 +815,8 @@ class TestOpsJournalMailMenuNumbering(MenuCoherence, unittest.TestCase):
         "Odoo journal: hourly report": "_ops_log_hourly",
         "Failed outgoing mail: list": "_ops_mail_list",
         "Failed outgoing mail: retry": "_ops_mail_retry",
+        "Odoo journal: errors only": "_ops_log_errors_only",
+        "Mail diagnosis: journal and database": "_ops_log_with_db",
     }
 
 

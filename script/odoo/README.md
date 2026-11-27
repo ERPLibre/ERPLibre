@@ -294,7 +294,17 @@ refuses (code 2, advising sudo) instead of reporting nothing to review.
 not shrink (otherwise it is read from the start, and the report says so);
 the first run reads the last 24 h. `--last HOURS`, `--since`/`--until`
 (local time) and `--by-hour --days N` (default 7, adds the hour × day
-matrix) never touch the state. Without a window option: the last 24 h.
+matrix) never touch the state. Without a window option: the last 24 h. A
+complete read of the history the journal keeps is `--since` with an old
+date, such as `--since 2000-01-01`, with a `--timeout` sized for it: the
+default 300 s stops a journal of several days at hundreds of thousands of
+lines per day, and the read is refused with code 2.
+
+**Read time.** `--timeout` (300 s) bounds the whole read. With `--by-hour`
+and no `--timeout` typed, the bound grows with the days read: 120 s per
+day, never below the default or the profile value; `TODO › Execute ›
+Production` passes that bound. On a terminal, the lines read and the
+elapsed seconds are written on stderr every 500,000 lines.
 
 **State.** `--state-dir/<unit>.json` (default `/var/lib/erplibre-logcheck`),
 `<unit>+<namespace>.json` for the journal of a namespace, so that two
@@ -304,32 +314,73 @@ and a rename; a state that is a symbolic link is neither read nor replaced.
 When the folder is not writable the report is still printed and says
 "position not saved".
 
-**Report.** (1) Python tracebacks grouped by their final exception line,
-with count, first and last time and one sample (`--full-trace` shows all of
-it); (2) other `ERROR`/`CRITICAL` records grouped by logger and normalised
-message; (3) refused SQL queries (`odoo.sql_db: bad query`) by table and
-PostgreSQL reason; (4) mail sending failures classified as transient or
-PERMANENT with the Odoo setting to check; (5) known noise counted apart:
-outdated asset source maps, serialization conflicts that Odoo retries,
-outdated VAPID push subscriptions, plus `--ignore REGEX` (searched in the
-header line and the final exception, never in traceback frames). Only
-`ERROR` and `CRITICAL` are "to review". Times are local. `--json` prints a
-summary with stable English keys; `update_module.py` uses the same parser.
+**Report.** A summary of one line per category, then: (1) Python
+tracebacks grouped by their final exception line, with count, first and
+last time, one sample (`--full-trace` shows all of it) and a hint for the
+class of exception (access, deleted record, validation, concurrency,
+PostgreSQL connection, memory, time limit, client request, programming
+error); (2) other `ERROR`/`CRITICAL` records grouped by logger and
+normalised message; (3) refused SQL queries (`odoo.sql_db: bad query`) by
+table and PostgreSQL reason; (4) mail sending failures classified as
+transient or PERMANENT with the Odoo setting to check, the databases, the
+From / envelope sender pair a refusing server quotes; (5)
+known noise counted apart: outdated asset source maps, serialization
+conflicts that Odoo retries, outdated VAPID push subscriptions, OAuth
+`invalid_request`, duplicate push subscriptions, the Odoo 18 `web_editor`
+`AccessDenied` on the websocket (Odoo 18 only), plus `--ignore REGEX`
+(searched in the header line and the final exception, never in traceback
+frames); known warnings (`dbfilter`, "called ignoring args", CSRF) are
+listed below it; (6) the `--by-hour` matrix; (7) requests outside the HTTP
+protocol that gevent (logger `longpolling`) or werkzeug refuse ("Invalid
+HTTP method", "code 400, message Bad request version"), grouped by source
+address whatever bytes were received, with the advice to reach the Odoo
+ports through the reverse proxy only (`health_check.py`,
+[doc/PRODUCTION.md](../../doc/PRODUCTION.md)); (8) ACL refusals, logged at
+`INFO`, by database, operation, uid and model, never to review; (9) the
+database state with `--with-db`. Only `ERROR` and `CRITICAL` are "to
+review", plus a PERMANENT mail failure logged at `WARNING`. A group whose
+last occurrence precedes the last start of the unit
+(`ActiveEnterTimestamp`) is marked "ended before the last restart".
+`--errors-only` keeps what counts in the verdict ((1) to (4), (6), (7))
+and (9). A raw line outside the Odoo format (`traceback.print_exc`
+output, a `print` to stderr) has no header: it joins the previous record
+and is never counted on its own. Every mail address of the report, text
+or JSON, is masked as `j***@example.org` unless `--details`: the From /
+envelope sender pair, and the titles and samples of tracebacks and errors.
+Times are local. `--json` prints a
+summary with stable English keys (`protocol`, `known_warnings`,
+`acl_denied`, `database`, a `hint` and a `before_restart` per group);
+`update_module.py` uses the same parser.
+
+**Database, opt-in.** `--with-db` also reads the database of the
+instance (`--db`, else the unit's) with psql as the unit's account, in a
+read-only transaction: mails by state, `mail.session.batch.size` and the
+outgoing mail servers (host, port, encryption, From filter, active). It
+needs root or that account. The name and login of a server, and the From
+filter in clear, need `--details`, which is never read from a profile.
+Odoo picks an outgoing server among the active ones only: with none
+active, it sends with the `smtp_*` options of its configuration file, and
+the report says so. The journal cannot tell: the failure Odoo logs names
+`SMTP server 'None'` even when a registered server was used.
+A database that cannot be read changes neither the verdict nor the exit
+code: the report says why.
 
 **Profile.** The `log_check` group of a production profile
 (`private/production/<unit>.json`, or `--profile FILE`) gives the defaults of
 `--namespace`, `--days`, `--ignore`, `--state-dir` (absolute path),
-`--full-trace`, `--top`, `--timeout` and `--verbose`. The profile of the
+`--full-trace`, `--top`, `--timeout`, `--verbose` and `--with-db`, and
+`--db` from the database of the instance. The profile of the
 unit named by `--service`, or of the detected unit, is read; `--file` reads
 no unit profile, and sets aside the `namespace` of an explicit one. The
 command line always wins: an `--ignore` typed replaces the profile patterns
 instead of adding to them. `--no-profile` ignores the profile,
-`--profile-unset top` drops one value. The window, `--file`, `--until` and
-`--json` are never read from a profile. The text report names the profile
+`--profile-unset top` drops one value. The window, `--file`, `--until`,
+`--json`, `--errors-only` and `--details` are never read from a profile. The text report names the profile
 and lists each value it took, marked "(profile)"; `--json` adds a `profile`
 key (`path`, `values`, `ignored`) and prints the warnings on stderr.
 
-It never writes anything but its state file and reads no database. Root is
+It never writes anything but its state file and reads no database
+without `--with-db`. Root is
 not required when the account belongs to `systemd-journal` (or `adm`);
 otherwise journalctl only shows the account's own messages, which is
 detected and reported with code 2 and the advice to use sudo.

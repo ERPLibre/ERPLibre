@@ -305,7 +305,18 @@ n'a pas raccourci (sinon il est relu depuis le début, et le rapport le dit) ;
 la première fois, les dernières 24 h. `--last HEURES`, `--since`/`--until`
 (heure locale) et `--by-hour --days N` (7 par défaut, ajoute la matrice
 heure × jour) ne touchent jamais l'état. Sans option de fenêtre : les
-dernières 24 h.
+dernières 24 h. Une lecture complète de l'historique que garde le journal
+est `--since` avec une date ancienne, par exemple `--since 2000-01-01`,
+avec un `--timeout` à sa mesure : les 300 s par défaut arrêtent un journal
+de plusieurs jours à des centaines de milliers de lignes par jour, et la
+lecture est refusée avec le code 2.
+
+**Durée de lecture.** `--timeout` (300 s) borne toute la lecture. Avec
+`--by-hour` et sans `--timeout` tapé, la borne grandit avec les jours lus :
+120 s par jour, jamais moins que le défaut ou la valeur du profil ;
+`TODO › Exécuter › Production` transmet cette borne. Sur un terminal, les
+lignes lues et les secondes écoulées s'écrivent sur stderr toutes les
+500 000 lignes.
 
 **État.** `--state-dir/<unité>.json` (par défaut
 `/var/lib/erplibre-logcheck`), `<unité>+<namespace>.json` pour le journal
@@ -317,36 +328,78 @@ lien symbolique n'est ni lu ni remplacé. Quand le dossier n'est pas
 inscriptible, le rapport s'affiche quand même et dit « position non
 retenue ».
 
-**Rapport.** (1) Traces Python groupées par leur ligne d'exception finale,
-avec nombre, première et dernière heure et un exemple (`--full-trace` le
-montre en entier) ; (2) autres enregistrements `ERROR`/`CRITICAL` groupés
-par logger et message normalisé ; (3) requêtes SQL refusées
-(`odoo.sql_db: bad query`) par table et raison PostgreSQL ; (4) échecs
-d'envoi de courriel classés passagers ou PERMANENTS, avec le réglage d'Odoo
-à vérifier ; (5) bruit connu compté à part : cartes source d'assets
-périmés, conflits de sérialisation qu'Odoo rejoue, abonnements push à clé
-VAPID périmée, plus `--ignore REGEX` (cherché dans la ligne d'en-tête et
-l'exception finale, jamais dans les cadres de la trace). Seuls `ERROR` et
-`CRITICAL` sont « à revoir ». Les heures sont locales. `--json` donne un
-résumé aux clés anglaises stables ; `update_module.py` emploie le même
+**Rapport.** Un sommaire d'une ligne par catégorie, puis : (1) traces
+Python groupées par leur ligne d'exception finale, avec nombre, première
+et dernière heure, un exemple (`--full-trace` le montre en entier) et une
+indication selon la classe d'exception (accès, enregistrement supprimé,
+validation, concurrence, connexion PostgreSQL, mémoire, délai, requête
+d'un client, erreur de programmation) ; (2) autres enregistrements
+`ERROR`/`CRITICAL` groupés par logger et message normalisé ; (3) requêtes
+SQL refusées (`odoo.sql_db: bad query`) par table et raison PostgreSQL ;
+(4) échecs d'envoi de courriel classés passagers ou PERMANENTS, avec le
+réglage d'Odoo à vérifier, les bases, la paire From / expéditeur
+d'enveloppe que cite un serveur qui refuse ; (5) bruit
+connu compté à part : cartes source d'assets périmés, conflits de
+sérialisation qu'Odoo rejoue, abonnements push à clé VAPID périmée,
+`invalid_request` d'OAuth, abonnements push en double, `AccessDenied` du
+`web_editor` d'Odoo 18 sur le websocket (Odoo 18 seulement), plus
+`--ignore REGEX` (cherché dans la ligne d'en-tête et l'exception finale,
+jamais dans les cadres de la trace) ; les avertissements connus
+(`dbfilter`, « called ignoring args », CSRF) sont listés dessous ; (6) la
+matrice de `--by-hour` ; (7) requêtes hors du protocole HTTP que gevent
+(logger `longpolling`) ou werkzeug refusent (« Invalid HTTP method »,
+« code 400, message Bad request version »), groupées par adresse source
+quels que soient les octets reçus, avec le conseil de ne joindre les ports
+d'Odoo que par le proxy inverse (`health_check.py`,
+[doc/PRODUCTION.fr.md](../../doc/PRODUCTION.fr.md)) ; (8) refus d'ACL,
+journalisés en `INFO`, par base, opération, uid et modèle, jamais à
+revoir ; (9) l'état de la base avec `--with-db`. Seuls `ERROR` et
+`CRITICAL` sont « à revoir », plus un échec d'envoi PERMANENT journalisé en
+`WARNING`. Un groupe dont la dernière occurrence précède le dernier
+démarrage de l'unité (`ActiveEnterTimestamp`) porte « fini avant le
+dernier démarrage ». `--errors-only` garde ce qui compte au verdict ((1) à
+(4), (6), (7)) et (9). Une ligne brute hors du format d'Odoo (sortie de
+`traceback.print_exc`, `print` sur stderr) n'a pas d'en-tête : elle
+rejoint l'enregistrement précédent et ne compte jamais seule. Toute
+adresse de courriel du rapport, en texte comme en JSON, est masquée en
+`j***@example.org` sans `--details` : la paire From / expéditeur
+d'enveloppe, et les titres et échantillons des traces et des erreurs. Les
+heures sont locales. `--json` donne un résumé aux clés anglaises stables
+(`protocol`, `known_warnings`, `acl_denied`, `database`, un `hint` et un
+`before_restart` par groupe) ; `update_module.py` emploie le même
 analyseur.
+
+**Base, sur demande.** `--with-db` lit aussi la base de l'instance
+(`--db`, sinon celle de l'unité) par psql sous le compte de l'unité, en
+transaction en lecture seule : courriels par état,
+`mail.session.batch.size` et serveurs de courriel sortant (hôte, port,
+chiffrement, filtre « De », actif). Il faut root ou ce compte. Le nom et
+l'identifiant d'un serveur, et le filtre « De » en clair, demandent
+`--details`, qui ne vient jamais d'un profil. Odoo ne choisit un serveur
+sortant que parmi les actifs : sans aucun actif, il envoie avec les
+options `smtp_*` de son fichier de configuration, et le rapport le dit. Le
+journal ne le prouve pas : l'échec qu'Odoo journalise cite
+`SMTP server 'None'` même quand un serveur enregistré a servi. Une base illisible ne change
+ni le verdict ni le code de sortie : le rapport dit pourquoi.
 
 **Profil.** Le groupe `log_check` d'un profil de production
 (`private/production/<unité>.json`, ou `--profile FICHIER`) donne les
 valeurs par défaut de `--namespace`, `--days`, `--ignore`, `--state-dir`
-(chemin absolu), `--full-trace`, `--top`, `--timeout` et `--verbose`. Le
+(chemin absolu), `--full-trace`, `--top`, `--timeout`, `--verbose` et
+`--with-db`, et de `--db` par la base de l'instance. Le
 profil lu est celui de l'unité nommée par `--service` ou de l'unité
 détectée ; `--file` ne lit aucun profil d'unité et écarte le `namespace`
 d'un profil explicite. La ligne de commande gagne toujours : un `--ignore`
 tapé remplace les motifs du profil au lieu de s'y ajouter. `--no-profile`
 ignore le profil, `--profile-unset top` en retire une valeur. La fenêtre,
-`--file`, `--until` et `--json` ne viennent jamais d'un profil. Le rapport
+`--file`, `--until`, `--json`, `--errors-only` et `--details` ne viennent
+jamais d'un profil. Le rapport
 texte nomme le profil et liste chaque valeur reprise, marquée « (profil) » ;
 `--json` ajoute une clé `profile` (`path`, `values`, `ignored`) et écrit les
 avertissements sur stderr.
 
-Il n'écrit rien d'autre que son fichier d'état et ne lit aucune base. Root
-n'est pas exigé quand le compte est membre de `systemd-journal` (ou `adm`) ;
+Il n'écrit rien d'autre que son fichier d'état et ne lit aucune base sans
+`--with-db`. Root n'est pas exigé quand le compte est membre de `systemd-journal` (ou `adm`) ;
 sinon journalctl ne montre que les messages du compte, ce qui est détecté et
 signalé en code 2 avec le conseil de passer par sudo.
 

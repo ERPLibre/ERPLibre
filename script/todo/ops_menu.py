@@ -65,7 +65,10 @@ méthodes pour l'envoyer à l'hôte retenu par ssh, le fichier sur stdin.
 
 `log_check --since-last` retient sa position dans un dossier de root : le
 menu propose sudo d'avance quand ce dossier n'est pas inscriptible, sinon
-chaque lecture repartirait des dernières 24 h. Le renvoi des courriels
+chaque lecture repartirait des dernières 24 h. Le diagnostic des
+courriels (`log_check --with-db`) lit la base sous le compte de l'unité :
+sudo y est aussi proposé d'avance, hors root. `--by-hour` reçoit un
+`--timeout` qui suit le nombre de jours lus. Le renvoi des courriels
 passe par sudo SANS capture : le menu de sélection de `mail_retry` a
 besoin du terminal.
 """
@@ -135,6 +138,13 @@ def _empreinte(commande):
     """Le sha256 du profil que `commande` passe par `--profile`, ou ""."""
     chemin = _option_valeur(commande, "--profile")
     return profil.empreinte_fichier(chemin) if chemin else ""
+
+
+def _entier_positif(valeur):
+    """`valeur` quand c'est un entier ≥ 1 (booléen exclu), sinon None."""
+    if isinstance(valeur, bool) or not isinstance(valeur, int):
+        return None
+    return valeur if valeur >= 1 else None
 
 
 def _a_des_secrets(groupe):
@@ -350,6 +360,19 @@ class OpsMenuMixin:
                     "Failed outgoing mail: retry - confirm, then choose with sudo"
                 )
             },
+            {"section": t("Diagnosis")},
+            {
+                "prompt_description": t(
+                    "Odoo journal: errors only, last N hours - no summary,"
+                    " noise nor ACL refusals"
+                )
+            },
+            {
+                "prompt_description": t(
+                    "Mail diagnosis: journal and database - outgoing servers,"
+                    " mails by state; read-only, with sudo"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -367,6 +390,10 @@ class OpsMenuMixin:
                 self._ops_mail_list()
             elif status == "5":
                 self._ops_mail_retry()
+            elif status == "6":
+                self._ops_log_errors_only()
+            elif status == "7":
+                self._ops_log_with_db()
             else:
                 print(t("Command not found !"))
 
@@ -1088,7 +1115,10 @@ class OpsMenuMixin:
 
     def _ops_log_hourly(self):
         """Le nombre de jours du profil sert de défaut : une réponse vide
-        le laisse à l'outil, qui le lit lui-même."""
+        le laisse à l'outil, qui le lit lui-même. `--timeout` suit le
+        nombre de jours lus (`log_check.delai_horaire`), jamais en deçà de
+        celui du profil : une lecture de plusieurs jours n'est pas coupée
+        au délai d'une lecture ordinaire."""
         du_profil = self._ops_valeur("log_check", "days")
         # 0 dit « réponse vide » : un nombre saisi vaut au moins 1.
         jours = self._ops_nombre(
@@ -1099,10 +1129,47 @@ class OpsMenuMixin:
             return
         if not jours and du_profil is None:
             jours = 7
-        args = ["--by-hour"]
+        from script.odoo import log_check
+
+        # Une valeur du profil qui n'est pas un entier ≥ 1 sera refusée
+        # par l'outil ; le délai se calcule alors sur les défauts.
+        delai = log_check.delai_horaire(
+            jours or _entier_positif(du_profil) or log_check.JOURS_PAR_DEFAUT,
+            _entier_positif(self._ops_valeur("log_check", "timeout"))
+            or log_check.DELAI_LECTURE,
+        )
+        args = ["--timeout", str(delai), "--by-hour"]
         if jours:
             args += ["--days", str(jours)]
         self._ops_lire("log_check", args)
+
+    def _ops_log_errors_only(self):
+        """Les sections à revoir seules (`--errors-only`) des N dernières
+        heures."""
+        heures = self._ops_nombre(t("Number of hours [24]: "), 24)
+        if heures is not None:
+            self._ops_lire("log_check", ["--last", str(heures), "--errors-only"])
+
+    def _ops_log_with_db(self):
+        """Le journal des N dernières heures et l'état des courriels lu
+        dans la base (`--with-db`), en lecture seule. psql tourne sous le
+        compte de l'unité, ce que seuls root et ce compte peuvent : sudo
+        est proposé d'avance hors root. Les données personnelles
+        (`--details`) ne sont jamais demandées d'ici."""
+        heures = self._ops_nombre(t("Number of hours [24]: "), 24)
+        if heures is None:
+            return
+        args = ["--last", str(heures)] + self._ops_base("log_check")
+        if self._ops_valeur("log_check", "with_db") is not True:
+            args.append("--with-db")
+        sudo = os.geteuid() != 0 and click.confirm(
+            t(
+                "Reading the database requires sudo or the account of the"
+                " unit: run with sudo?"
+            ),
+            default=True,
+        )
+        self._ops_lire("log_check", args, sudo_d_avance=sudo)
 
     def _ops_mail_list(self):
         self._ops_lire("mail_retry", ["--list"] + self._ops_base("mail_retry"))

@@ -290,7 +290,8 @@ TODO › Exécuter › Production
                             essai d'un fichier (.zip ou ancien .tar.xz)
 [4] Journal et courriels    erreurs d'Odoo (depuis la dernière lecture,
                             dernières heures, par heure), courriels en échec
-                            (liste, renvoi)
+                            (liste, renvoi), erreurs seules, diagnostic des
+                            courriels avec la base
 [5] Santé et préchauffage   cette instance, URL publiques, préchauffage
 [6] Audit de l'hôte         audit de ce poste, ses réglages
 ── Configurer ──
@@ -360,13 +361,24 @@ d'envoi de courriel classés passagers ou PERMANENTS avec le réglage d'Odoo
 à vérifier. Il lit le `logfile` de l'unité quand sa configuration en pose
 un, sinon `journalctl` pour l'unité ; `--file` lit n'importe quel fichier
 de journal d'Odoo. Les messages connus et sans gravité sont comptés à part,
-et `--ignore REGEX` en ajoute de locaux.
+et `--ignore REGEX` en ajoute de locaux. Un sommaire ouvre le rapport ;
+chaque trace porte une indication selon sa classe d'exception, et un groupe
+fini avant le dernier démarrage de l'unité le dit. Les requêtes qu'un
+client envoie directement à un port d'Odoo, sans passer par le proxy
+inverse (TLS vers le port HTTP simple, scanners), sont groupées par
+adresse source : les ports HTTP et gevent ne doivent être joignables que
+depuis le proxy. Les refus d'ACL journalisés en `INFO` sont comptés à
+part, jamais à revoir. `--with-db` ajoute, en lecture seule et sous le
+compte de l'unité, les courriels par état et les serveurs de courriel
+sortant, sans donnée personnelle sauf `--details`.
 
 ```bash
 ./script/odoo/log_check.py --since-last
 ./script/odoo/log_check.py --last 6
 ./script/odoo/log_check.py --by-hour --days 7
 ./script/odoo/log_check.py --since-last --json
+./script/odoo/log_check.py --last 24 --errors-only
+sudo ./script/odoo/log_check.py --last 24 --with-db
 ```
 
 `--since-last` retient où il s'est arrêté (curseur du journal, ou inode et

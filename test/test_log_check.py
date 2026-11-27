@@ -99,6 +99,9 @@ class FauxSysteme(lc.Systeme):
         self.unites = [(UNITE, True)]
         self.options_execstart = ""
         self.namespace = ""
+        self.actif_depuis = ""
+        self.etat_actif = "active"
+        self.delai = None
 
     def maintenant(self):
         return HORLOGE
@@ -112,18 +115,21 @@ class FauxSysteme(lc.Systeme):
             )
         if argv[:2] == ["systemctl", "show"]:
             return 0, (
-                "LoadState=loaded\nActiveState=active\nUser=demo\n"
+                "LoadState=loaded\n"
+                f"ActiveState={self.etat_actif}\nUser=demo\n"
                 f"WorkingDirectory={self.wd}\n"
                 "ExecStart={ path=/bin/bash ; argv[]=/bin/bash"
                 f" {self.wd}/run.sh{self.options_execstart} ;"
                 " ignore_errors=no }\n"
                 "Environment=\n"
                 f"LogNamespace={self.namespace}\n"
+                f"ActiveEnterTimestamp={self.actif_depuis}\n"
             )
         return 1, "commande inattendue"
 
     def lire_journal(self, argv, recevoir, delai):
         self.appels.append(list(argv))
+        self.delai = delai
         for ligne in self.sortie:
             recevoir(ligne)
         return self.code, self.stderr, self.tue
@@ -287,8 +293,12 @@ class TestRapport(Base):
                 "tracebacks",
                 "errors",
                 "sql",
+                "protocol",
                 "mail",
                 "ignored",
+                "known_warnings",
+                "acl_denied",
+                "database",
                 "by_hour",
                 "state",
                 "exit_code",
@@ -939,8 +949,9 @@ class TestAffichage(Base):
         )
         code, donnees = self.json()
         self.assertEqual(code, 1)
-        # CRITICAL et ERROR à revoir ; le WARNING de courriel, classé, non.
-        self.assertEqual(donnees["to_review"], 2)
+        # CRITICAL et ERROR à revoir, et le WARNING de courriel parce que
+        # sa classe (authentification) est PERMANENTE.
+        self.assertEqual(donnees["to_review"], 3)
         par_classe = {m["class"]: m for m in donnees["mail"]}
         self.assertIn("auth", par_classe)
         self.assertTrue(
@@ -1204,6 +1215,865 @@ class TestProfil(Base):
         parser = lc.construire_parseur()
         self.assertEqual(parser.parse_args([]).days, lc.JOURS_PAR_DEFAUT)
         self.assertNotIn("--profile", parser._option_string_actions)
+
+
+def trace(
+    titre,
+    logger="odoo.http",
+    message="Exception during request handling",
+    cadre="odoo/http.py",
+):
+    """Un ERROR suivi d'une trace dont la dernière ligne est `titre`."""
+    return [
+        entete("ERROR", message, logger),
+        "Traceback (most recent call last):",
+        f'  File "/srv/odoo/{cadre}", line 10, in dispatch',
+        "    raise",
+        titre,
+    ]
+
+
+def gevent(adresse, texte):
+    """Un refus de gevent tel qu'Odoo le journalise sous `longpolling`."""
+    return entete(
+        "ERROR",
+        "<gevent._socket3.socket object, fd=12, family=2, type=1, proto=6>:"
+        f" (from ('{adresse}', 51234)) {texte}",
+        "longpolling",
+    )
+
+
+def epoque_utc(heure):
+    """Les secondes Unix d'une heure d'en-tête d'Odoo (UTC) du 2026-03-01."""
+    return datetime.datetime(
+        2026, 3, 1, *map(int, heure.split(":")), tzinfo=datetime.timezone.utc
+    ).timestamp()
+
+
+def horodatage_systemctl(epoque):
+    """`epoque` comme `systemctl show` l'écrit : heure locale et zone."""
+    return time.strftime("%a %Y-%m-%d %H:%M:%S %Z", time.localtime(epoque))
+
+
+class TestDelaiHoraire(Base):
+    """`--by-hour` : délai total proportionnel à `--days`, sauf `--timeout`
+    tapé ; avancée sur un terminal seulement."""
+
+    def test_delai_proportionnel_aux_jours(self):
+        self.journal([INFO])
+        for jours, attendu in (
+            ("1", lc.DELAI_LECTURE),
+            ("3", max(lc.DELAI_LECTURE, 3 * lc.DELAI_PAR_JOUR)),
+            ("30", 30 * lc.DELAI_PAR_JOUR),
+            ("365", 365 * lc.DELAI_PAR_JOUR),
+        ):
+            with self.subTest(jours=jours):
+                self.lancer("--by-hour", "--days", jours)
+                self.assertEqual(self.systeme.delai, attendu)
+        self.assertEqual(lc.delai_horaire(30), 30 * lc.DELAI_PAR_JOUR)
+        self.assertEqual(lc.delai_horaire(1, 900), 900)
+
+    def test_timeout_tape_gagne(self):
+        self.journal([INFO])
+        self.lancer("--by-hour", "--days", "30", "--timeout", "100")
+        self.assertEqual(self.systeme.delai, 100)
+        self.lancer("--last", "2")
+        self.assertEqual(self.systeme.delai, lc.DELAI_LECTURE)
+        _code, donnees = self.json("--by-hour", "--days", "10")
+        self.assertEqual(donnees["window"]["timeout"], 10 * lc.DELAI_PAR_JOUR)
+
+    def test_timeout_du_profil_est_un_plancher(self):
+        chemin = os.path.join(self.bac, UNITE + ".json")
+        with open(chemin, "w", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "version": 1,
+                    "service": UNITE,
+                    "log_check": {"timeout": 5000},
+                },
+                f,
+            )
+        self.journal([INFO])
+        self.lancer("--profile", chemin, "--by-hour", "--days", "3")
+        self.assertEqual(self.systeme.delai, 5000)
+        self.lancer("--profile", chemin, "--by-hour", "--days", "60")
+        self.assertEqual(self.systeme.delai, 60 * lc.DELAI_PAR_JOUR)
+
+    def test_lecture_tuee_nomme_le_delai_applique(self):
+        self.journal([INFO])
+        self.systeme.tue = True
+        self.assertEqual(self.lancer("--by-hour", "--days", "30"), 2)
+        self.assertIn(
+            lc.t("The journal read exceeded {seconds} s (--timeout).").format(
+                seconds=30 * lc.DELAI_PAR_JOUR
+            ),
+            self.sortie + self.erreurs,
+        )
+
+    def test_progression(self):
+        flux = io.StringIO()
+        horloge = iter([100.0, 103.0, 107.0, 109.0])
+        with mock.patch.object(lc, "PAS_PROGRESSION", 2):
+            avancee = lc.Progression(flux, lambda: next(horloge))
+            for _ in range(5):
+                avancee.ligne()
+            avancee.finir()
+        self.assertEqual(avancee.lignes, 5)
+        texte = flux.getvalue()
+        self.assertIn(
+            lc.t("{count} lines read, {seconds} s").format(count=2, seconds=3),
+            texte,
+        )
+        self.assertTrue(
+            texte.endswith(
+                lc.t("{count} lines read in {seconds} s.").format(count=5, seconds=9)
+                + "\n"
+            ),
+            texte,
+        )
+        muette = lc.Progression(None, lambda: 0.0)
+        muette.ligne()
+        muette.finir()
+        self.assertEqual(muette.lignes, 1)
+
+    def test_progression_par_main(self):
+        """Sur un terminal, la lecture du journal comme celle d'un fichier
+        compte chaque ligne et finit par son total."""
+        flux = io.StringIO()
+        self.systeme.flux_progression = lambda: flux
+        self.journal([INFO] * 3)
+        lignes = len(self.systeme.sortie)
+        with mock.patch.object(lc, "PAS_PROGRESSION", 1):
+            self.lancer("--by-hour", "--days", "1")
+        # FauxSysteme.maintenant est constant : 0 s écoulée.
+        total = lc.t("{count} lines read in {seconds} s.").format(
+            count=lignes, seconds=0
+        )
+        self.assertIn(
+            lc.t("{count} lines read, {seconds} s").format(count=1, seconds=0),
+            flux.getvalue(),
+        )
+        self.assertTrue(flux.getvalue().endswith(total + "\n"))
+        journal_odoo = os.path.join(self.bac, "odoo.log")
+        with open(journal_odoo, "w") as f:
+            f.write("".join(INFO + "\n" for _ in range(5)))
+        flux.seek(0)
+        flux.truncate()
+        with mock.patch.object(lc, "PAS_PROGRESSION", 1):
+            self.lancer("--file", journal_odoo, service=False)
+        self.assertTrue(
+            flux.getvalue().endswith(
+                lc.t("{count} lines read in {seconds} s.").format(count=5, seconds=0)
+                + "\n"
+            ),
+            flux.getvalue(),
+        )
+
+    def test_rien_sur_stderr_hors_terminal(self):
+        self.journal([INFO] * 3)
+        with mock.patch.object(lc, "PAS_PROGRESSION", 1):
+            self.lancer("--by-hour", "--days", "1")
+        self.assertNotIn(
+            lc.t("{count} lines read, {seconds} s").format(count=1, seconds=0),
+            self.erreurs,
+        )
+
+
+class TestBruitEtIndices(Base):
+    """Bruit connu reconnu par logger et titre, jamais par les cadres ;
+    indication par classe d'exception."""
+
+    def test_oauth_invalid_request(self):
+        self.journal(
+            trace(
+                "Exception: invalid_request",
+                "odoo.addons.auth_oauth.controllers.main",
+            )
+        )
+        self.assertEqual(self.lancer(), lc.CODE_RIEN)
+        self.assertIn(lc.t(lc.LIBELLES_BRUIT["oauth_invalid_request"]), self.sortie)
+        _code, donnees = self.json()
+        self.assertEqual(
+            donnees["ignored"],
+            [{"label": "oauth_invalid_request", "count": 1}],
+        )
+
+    def test_cadre_ne_cache_rien(self):
+        # Le motif dans un cadre, ou le bon titre sous un autre logger :
+        # l'erreur reste à revoir.
+        self.journal(
+            trace(
+                "KeyError: 'x'",
+                "odoo.addons.auth_oauth.controllers.main",
+                cadre="invalid_request/mail_push_device_endpoint_unique.py",
+            )
+            + trace("Exception: invalid_request", "odoo.http")
+        )
+        _code, donnees = self.json()
+        self.assertEqual(donnees["to_review"], 2)
+        self.assertEqual(donnees["ignored"], [])
+
+    def test_web_editor_selon_la_version(self):
+        lignes = trace(
+            "odoo.exceptions.AccessDenied: Access Denied",
+            "odoo.addons.bus.websocket",
+            "Exception occurred during websocket request handling",
+        )
+        self.journal(lignes)
+        with open(os.path.join(self.wd, ".odoo-version"), "w") as f:
+            f.write("18.0\n")
+        self.assertEqual(self.lancer(), lc.CODE_RIEN)
+        self.assertIn(lc.t(lc.LIBELLES_BRUIT["web_editor_access"]), self.sortie)
+        with open(os.path.join(self.wd, ".odoo-version"), "w") as f:
+            f.write("17.0\n")
+        self.assertEqual(self.lancer(), lc.CODE_A_REVOIR)
+        recs = list(lc.journal.enregistrements(lignes))
+        for version, ignore in ((18, 1), (16, 0), (None, 1)):
+            with self.subTest(version=version):
+                analyse = lc.journal.Analyse(version=version)
+                for rec in recs:
+                    analyse.ajouter(rec)
+                self.assertEqual(sum(analyse.ignores.values()), ignore)
+
+    def test_abonnement_push_en_double(self):
+        self.journal(
+            [
+                entete(
+                    "ERROR",
+                    'bad query: INSERT INTO "mail_push_device" (endpoint)'
+                    " VALUES ('x')",
+                    "odoo.sql_db",
+                ),
+                "ERROR: duplicate key value violates unique constraint"
+                ' "mail_push_device_endpoint_unique"',
+            ]
+        )
+        self.assertEqual(self.lancer(), lc.CODE_RIEN)
+        self.assertIn(lc.t(lc.LIBELLES_BRUIT["push_device_duplicate"]), self.sortie)
+
+    def test_avertissements_connus(self):
+        self.journal(
+            [
+                entete(
+                    "WARNING",
+                    "Logged into database 'copie', but dbfilter rejects it;"
+                    " logging session out.",
+                ),
+                entete(
+                    "WARNING",
+                    "<function web.controllers.home.Home.web_client> called"
+                    " ignoring args {'debug'}",
+                ),
+                entete(
+                    "WARNING",
+                    "No CSRF validation token provided for path '/web/login'",
+                ),
+                entete(
+                    "WARNING",
+                    "CSRF validation failed on path '/website/form'",
+                ),
+            ]
+        )
+        self.assertEqual(self.lancer(), lc.CODE_RIEN)
+        self.assertIn(lc.t("Known warnings, not to review:"), self.sortie)
+        for etiquette in ("dbfilter", "ignored_args", "csrf"):
+            self.assertIn(lc.t(lc.LIBELLES_BRUIT[etiquette]), self.sortie)
+        _code, donnees = self.json()
+        self.assertEqual(
+            {e["label"]: e["count"] for e in donnees["known_warnings"]},
+            {"csrf": 2, "dbfilter": 1, "ignored_args": 1},
+        )
+        self.assertEqual(donnees["ignored"], [])
+
+    def test_indications_par_titre(self):
+        for titre, attendu in (
+            ("odoo.exceptions.AccessError: refusé", "access"),
+            ("odoo.exceptions.MissingError: absent", "missing_record"),
+            ("odoo.exceptions.ValidationError: x", "validation"),
+            ("odoo.exceptions.UserError: x", "validation"),
+            (
+                "psycopg2.errors.SerializationFailure: could not serialize",
+                "concurrency",
+            ),
+            (
+                "psycopg2.OperationalError: too many clients",
+                "database_connection",
+            ),
+            (
+                "psycopg2.InterfaceError: connection already closed",
+                "database_connection",
+            ),
+            ("MemoryError", "memory"),
+            (
+                "psycopg2.errors.QueryCanceled: canceling statement",
+                "time_limit",
+            ),
+            ("werkzeug.exceptions.NotFound: 404 Not Found", "http_client"),
+            ("KeyError: 'x'", "programming"),
+            ("AttributeError: 'NoneType' object", "programming"),
+            ("odoo.exceptions.UserError: KeyError cité", "validation"),
+            ("Exception: invalid_request", None),
+            ("", None),
+        ):
+            with self.subTest(titre=titre):
+                self.assertEqual(lc.journal.indice_trace(titre), attendu)
+                if attendu:
+                    self.assertIn(attendu, lc.INDICES)
+        self.assertEqual({i for i, _motif in lc.journal.INDICES_TRACE}, set(lc.INDICES))
+
+    def test_indication_dans_le_rapport(self):
+        self.journal(TRACE)
+        self.lancer()
+        self.assertIn(
+            lc.t("Hint: {hint}").format(hint=lc.t(lc.INDICES["programming"])),
+            self.sortie,
+        )
+        _code, donnees = self.json()
+        self.assertEqual(donnees["tracebacks"][0]["hint"], "programming")
+
+    def test_chaque_bruit_a_un_libelle(self):
+        self.assertEqual(
+            {i for i, _test in lc.journal.BRUIT_CONNU}, set(lc.LIBELLES_BRUIT)
+        )
+
+
+class TestProtocole(Base):
+    """Requêtes hors protocole HTTP : groupées par adresse source, jamais
+    par les octets reçus. Adresses RFC 5737."""
+
+    def lignes(self):
+        return [
+            gevent("192.0.2.10", "Invalid HTTP method: '\\x16\\x03\\x01\\x02'"),
+            gevent("192.0.2.10", "Invalid HTTP method: '\\x16\\x03\\x01\\xfe'"),
+            gevent("192.0.2.10", "Invalid HTTP method: 'GXT /a HTTP/1.1'"),
+            entete(
+                "ERROR",
+                "<gevent._socket3.socket object, fd=9>: Invalid request"
+                " (from ('198.51.100.7', 40000)): Invalid http version: 'x'",
+                "longpolling",
+            ),
+            entete(
+                "ERROR",
+                "203.0.113.5 - - [01/Mar/2026 11:00:00] code 400, message Bad"
+                " request version ('\\x16\\x03\\x01')",
+                "werkzeug",
+            ),
+        ]
+
+    def test_un_groupe_par_adresse(self):
+        self.journal(self.lignes())
+        code, donnees = self.json()
+        self.assertEqual(code, lc.CODE_A_REVOIR)
+        self.assertEqual(donnees["to_review"], 5)
+        self.assertEqual(donnees["errors"], [])
+        par_adresse = {g["address"]: g for g in donnees["protocol"]}
+        self.assertEqual(
+            {a: g["count"] for a, g in par_adresse.items()},
+            {"192.0.2.10": 3, "198.51.100.7": 1, "203.0.113.5": 1},
+        )
+        self.assertEqual(par_adresse["192.0.2.10"]["kinds"], ["invalid http method"])
+        self.assertEqual(par_adresse["198.51.100.7"]["kinds"], ["invalid request"])
+        self.assertEqual(par_adresse["203.0.113.5"]["kinds"], ["bad request version"])
+        self.assertEqual(par_adresse["203.0.113.5"]["logger"], "werkzeug")
+
+    def test_section_et_conseil(self):
+        self.journal(self.lignes())
+        self.lancer()
+        self.assertIn(
+            lc.t(
+                "[7] Requests outside the HTTP protocol: {count} from {groups}"
+                " address(es)"
+            ).format(count=5, groups=3),
+            self.sortie,
+        )
+        self.assertIn("[3x] 192.0.2.10: invalid http method", self.sortie)
+        self.assertIn("script/odoo/health_check.py", self.sortie)
+
+    def test_autre_erreur_du_logger_reste_une_erreur(self):
+        self.journal([entete("ERROR", "Bus overloaded", "longpolling")])
+        _code, donnees = self.json()
+        self.assertEqual(donnees["protocol"], [])
+        self.assertEqual(len(donnees["errors"]), 1)
+
+
+class TestAcl(Base):
+    """Refus d'ACL au niveau INFO : comptés à part, jamais à revoir, sans
+    lecture de la base."""
+
+    def test_refus_comptes_par_cle(self):
+        refus = "Access Denied by ACLs for operation: write, uid: 7, model:"
+        self.journal(
+            [
+                entete(
+                    "INFO",
+                    f"{refus} res.partner",
+                    "odoo.addons.base.models.ir_model",
+                ),
+                entete(
+                    "INFO",
+                    f"{refus} res.partner",
+                    "odoo.addons.base.models.ir_model",
+                ),
+                entete("INFO", f"{refus} sale.order, fields: name", "odoo.models"),
+                entete("INFO", "Access Denied by ACLs, sans détail"),
+            ]
+        )
+        self.assertEqual(self.lancer(), lc.CODE_RIEN)
+        self.assertIn(
+            lc.t("[8] Access refused by ACLs (INFO, not to review): {count}").format(
+                count=3
+            ),
+            self.sortie,
+        )
+        self.assertIn("[2x] base_essai · write · uid 7 · res.partner", self.sortie)
+        _code, donnees = self.json()
+        self.assertEqual(
+            donnees["acl_denied"],
+            [
+                {
+                    "db": "base_essai",
+                    "operation": "write",
+                    "uid": 7,
+                    "model": "res.partner",
+                    "count": 2,
+                },
+                {
+                    "db": "base_essai",
+                    "operation": "write",
+                    "uid": 7,
+                    "model": "sale.order",
+                    "count": 1,
+                },
+            ],
+        )
+
+
+class TestCourrielsDetail(Base):
+    """Bases, paire From / expéditeur d'enveloppe masquée, « SMTP server
+    'None' » qui ne prouve aucune absence de serveur, et l'échec PERMANENT
+    en WARNING au verdict."""
+
+    def refus_expediteur(self, mid=7413):
+        return courriel(
+            mid,
+            "SMTPDataError",
+            "(550, b'You are not allowed to send emails as"
+            ' \\"jean@example.org\\" (header From) while using'
+            ' \\"envoi@example.org\\" as envelope sender\')',
+        )
+
+    def test_paire_masquee_et_bases(self):
+        self.journal(self.refus_expediteur() + self.refus_expediteur(7414))
+        self.lancer()
+        self.assertIn(
+            lc.t("Seen: From {sender}, envelope sender {envelope} ({count}x)").format(
+                sender="j***@example.org", envelope="e***@example.org", count=2
+            ),
+            self.sortie,
+        )
+        self.assertIn(
+            lc.t("Databases: {names}").format(names="base_essai (2)"),
+            self.sortie,
+        )
+        # La file de mail.mail cite « SMTP server 'None' » même quand un
+        # serveur enregistré a servi : seule la base le prouve (--with-db).
+        self.assertNotIn(lc.t(lc.mail_diagnostic.REGLAGE_SANS_SERVEUR), self.sortie)
+        _code, donnees = self.json()
+        (classe,) = donnees["mail"]
+        self.assertEqual(classe["class"], "sender")
+        self.assertEqual(classe["databases"], {"base_essai": 2})
+        self.assertEqual(
+            classe["senders"],
+            [
+                {
+                    "from": "j***@example.org",
+                    "envelope": "e***@example.org",
+                    "count": 2,
+                }
+            ],
+        )
+        self.assertNotIn("no_mail_server", classe)
+
+    def test_details_en_clair(self):
+        self.journal(self.refus_expediteur())
+        self.lancer("--details")
+        self.assertIn(
+            lc.t("Seen: From {sender}, envelope sender {envelope} ({count}x)").format(
+                sender="jean@example.org",
+                envelope="envoi@example.org",
+                count=1,
+            ),
+            self.sortie,
+        )
+        _code, donnees = self.json("--details")
+        self.assertEqual(donnees["mail"][0]["senders"][0]["from"], "jean@example.org")
+
+    def test_aucune_adresse_en_clair_sans_details(self):
+        """Sans --details, aucune adresse ne passe en clair : ni dans [4],
+        ni dans les titres et échantillons des traces et des erreurs, en
+        texte comme en JSON ; --details les rend toutes."""
+        erreur = entete(
+            "ERROR",
+            "Recipient refused: jean@example.org",
+            "odoo.addons.base.models.ir_mail_server",
+        )
+        self.journal(self.refus_expediteur() + [erreur])
+        for options in ((), ("--full-trace",)):
+            with self.subTest(options=options):
+                self.lancer(*options)
+                self.assertIn("j***@example.org", self.sortie)
+                self.assertNotIn("jean@example.org", self.sortie)
+                self.assertNotIn("envoi@example.org", self.sortie)
+        _code, donnees = self.json()
+        brut = json.dumps(donnees, ensure_ascii=False)
+        self.assertNotIn("jean@example.org", brut)
+        self.assertNotIn("envoi@example.org", brut)
+        self.assertIn("j***@example.org", donnees["errors"][0]["key"])
+        self.lancer("--details")
+        self.assertIn("Recipient refused: jean@example.org", self.sortie)
+        _code, donnees = self.json("--details")
+        self.assertIn("jean@example.org", "\n".join(donnees["tracebacks"][0]["sample"]))
+        self.assertIn("jean@example.org", donnees["errors"][0]["key"])
+
+    def test_permanent_en_warning_compte_au_verdict(self):
+        avertissement = entete(
+            "WARNING",
+            "Mail delivery failed via SMTP server 'smtp.example.org'."
+            " SMTPAuthenticationError: (535, b'5.7.8 refused')",
+            "odoo.addons.base.models.ir_mail_server",
+        )
+        self.journal([avertissement])
+        code, donnees = self.json()
+        self.assertEqual((code, donnees["to_review"]), (lc.CODE_A_REVOIR, 1))
+        self.assertTrue(donnees["mail"][0]["permanent"])
+        # update_module lit `a_revoir` pour juger une mise à jour : un
+        # WARNING n'y compte jamais, seul le verdict de log_check le voit.
+        analyse = self.analyse_de([avertissement])
+        self.assertEqual(
+            (
+                analyse.a_revoir,
+                analyse.courriels_avertis,
+                analyse.total_a_revoir(),
+            ),
+            (0, 1, 1),
+        )
+        self.assertEqual(self.lancer(), lc.CODE_A_REVOIR)
+        self.assertIn(lc.t("{count} record(s) to review.").format(count=1), self.sortie)
+        # Une cause passagère en WARNING reste listée sans verdict.
+        passagere = entete(
+            "WARNING",
+            "Mail delivery failed via SMTP server 'smtp.example.org'."
+            " SMTPDataError: (421, b'4.7.0 Try again later')",
+            "odoo.addons.base.models.ir_mail_server",
+        )
+        self.journal([passagere])
+        code, donnees = self.json()
+        self.assertEqual((code, donnees["to_review"]), (lc.CODE_RIEN, 0))
+        self.assertEqual(len(donnees["mail"]), 1)
+        analyse = self.analyse_de([passagere])
+        self.assertEqual(
+            (
+                analyse.a_revoir,
+                analyse.courriels_avertis,
+                analyse.total_a_revoir(),
+            ),
+            (0, 0, 0),
+        )
+
+    @staticmethod
+    def analyse_de(lignes):
+        """L'analyse de `lignes` au format du fichier d'Odoo."""
+        analyse = lc.journal.Analyse()
+        for rec in lc.journal.enregistrements(lignes):
+            analyse.ajouter(rec)
+        return analyse
+
+    def test_fonctions_de_mail_diagnostic(self):
+        md = lc.mail_diagnostic
+        self.assertEqual(md.masquer_adresse("jean@example.org"), "j***@example.org")
+        self.assertEqual(md.masquer_adresse("example.org"), "example.org")
+        self.assertEqual(
+            md.masquer_adresse("a@example.org, b@example.net"),
+            "a***@example.org, b***@example.net",
+        )
+        self.assertEqual(
+            md.expediteurs(
+                '"a@example.org" (header From) while using "b@example.org"'
+                " as envelope sender"
+            ),
+            ("a@example.org", "b@example.org"),
+        )
+        self.assertIsNone(md.expediteurs("rien"))
+
+
+class TestRedemarrage(Base):
+    """Un groupe dont la dernière occurrence précède le dernier démarrage de
+    l'unité le dit, en texte et en JSON."""
+
+    def test_avant_et_apres_le_redemarrage(self):
+        self.systeme.actif_depuis = horodatage_systemctl(epoque_utc("11:30:00"))
+        # L'heure d'un enregistrement lu dans le journal est celle de
+        # journald, en tête de la ligne.
+        self.systeme.sortie = [
+            ligne_journal(ERREUR),
+            ligne_journal(
+                entete("ERROR", "Cron job failed", "odoo.addons.base", "11:45:00"),
+                "2026-03-01T11:45:00+0000",
+            ),
+            f"-- cursor: {CURSEUR}",
+        ]
+        self.lancer()
+        self.assertIn(lc.t("Service active since"), self.sortie)
+        self.assertEqual(self.sortie.count(lc.t("ended before the last restart")), 1)
+        _code, donnees = self.json()
+        avant = {e["key"]: e["before_restart"] for e in donnees["errors"]}
+        self.assertEqual(
+            avant,
+            {
+                "odoo.modules.loading: Failed to load module x_demo": True,
+                "odoo.addons.base: Cron job failed": False,
+            },
+        )
+        self.assertTrue(donnees["source"]["active_since"])
+
+    def test_unite_arretee_sans_demarrage_annonce(self):
+        """systemd garde ActiveEnterTimestamp après un arrêt ou un échec :
+        une unité arrêtée n'annonce aucun « actif depuis »."""
+        self.systeme.actif_depuis = horodatage_systemctl(epoque_utc("11:30:00"))
+        for etat in lc.systemd.ETATS_ARRETES:
+            with self.subTest(etat=etat):
+                self.systeme.etat_actif = etat
+                self.journal([ERREUR])
+                self.lancer()
+                self.assertNotIn(lc.t("Service active since"), self.sortie)
+                self.assertNotIn(lc.t("ended before the last restart"), self.sortie)
+                _code, donnees = self.json()
+                self.assertEqual(donnees["source"]["active_since"], "")
+                self.assertIsNone(donnees["errors"][0]["before_restart"])
+
+    def test_sans_horodatage(self):
+        self.journal([ERREUR])
+        _code, donnees = self.json()
+        self.assertIsNone(donnees["errors"][0]["before_restart"])
+        self.assertEqual(donnees["source"]["active_since"], "")
+
+    def test_lecture_de_l_horodatage(self):
+        systemd = lc.systemd
+        self.assertEqual(systemd.epoque_systemctl("@1700000000"), 1700000000.0)
+        for valeur in ("", "n/a", "@x", "jamais"):
+            with self.subTest(valeur=valeur):
+                self.assertIsNone(systemd.epoque_systemctl(valeur))
+        epoque = float(int(HORLOGE))
+        self.assertEqual(systemd.epoque_systemctl(horodatage_systemctl(epoque)), epoque)
+        self.assertIsNone(
+            systemd.actif_depuis(UNITE, lambda argv, delai: (1, "absent"))
+        )
+
+
+class TestErreursSeules(Base):
+    """`--errors-only` : ni résumé, ni bruit, ni refus d'ACL."""
+
+    def lignes(self):
+        return TRACE + [
+            entete(
+                "INFO",
+                "Access Denied by ACLs for operation: read, uid: 4, model: res.users",
+            ),
+            entete(
+                "WARNING",
+                "No CSRF validation token provided for path '/web/login'",
+            ),
+            gevent("192.0.2.10", "Invalid HTTP method: 'x'"),
+        ]
+
+    def test_resume_par_defaut(self):
+        self.journal(self.lignes())
+        self.lancer()
+        self.assertIn(lc.t("Summary"), self.sortie)
+        self.assertLess(self.sortie.index(lc.t("Summary")), self.sortie.index("[1] "))
+        self.assertIn("[5] ", self.sortie)
+        self.assertIn("[8] ", self.sortie)
+
+    def test_errors_only(self):
+        self.journal(self.lignes())
+        self.assertEqual(self.lancer("--errors-only"), lc.CODE_A_REVOIR)
+        self.assertNotIn(lc.t("Summary"), self.sortie)
+        self.assertIn("[1] ", self.sortie)
+        self.assertNotIn("[5] ", self.sortie)
+        self.assertNotIn("[8] ", self.sortie)
+        # [7] compte au verdict et [9] dit l'état de la base : les deux
+        # restent.
+        self.assertIn(
+            lc.t(
+                "[7] Requests outside the HTTP protocol: {count} from"
+                " {groups} address(es)"
+            ).format(count=1, groups=1),
+            self.sortie,
+        )
+        self.systeme = SystemeAvecBase(self.wd)
+        self.systeme.reponse = (0, json.dumps(TestAvecBase.DONNEES), "")
+        self.journal(self.lignes())
+        self.lancer("--errors-only", "--with-db")
+        self.assertIn(
+            lc.t("[9] Mail state in the database {database} (read-only)").format(
+                database="base_essai"
+            ),
+            self.sortie,
+        )
+
+
+class SystemeAvecBase(FauxSysteme):
+    """Root, et un psql qui rend `self.reponse` ; retient argv et env."""
+
+    def __init__(self, wd):
+        super().__init__(wd)
+        self.reponse = (0, "{}", "")
+        self.requetes = []
+        self.racine = True
+
+    def euid(self):
+        return 0 if self.racine else 1000
+
+    def utilisateur_courant(self):
+        return "root" if self.racine else "autre"
+
+    def requete(self, argv, env, delai=None):
+        self.requetes.append((list(argv), dict(env)))
+        return self.reponse
+
+
+class TestAvecBase(Base):
+    """`--with-db` : psql en lecture seule sous le compte de l'unité, sans
+    donnée personnelle sans `--details` ; une lecture impossible ne change
+    pas le verdict."""
+
+    DONNEES = {
+        "version": "18.0.1.3",
+        "batch_size": "10",
+        "states": {"exception": 2, "sent": 40},
+        "servers": [
+            {
+                "id": 1,
+                "host": "smtp.example.org",
+                "port": 587,
+                "encryption": "starttls",
+                "from_filter": "envoi@example.org",
+                "active": True,
+                "sequence": 10,
+            },
+            {
+                "id": 2,
+                "host": "smtp2.example.org",
+                "port": 465,
+                "encryption": "ssl",
+                "from_filter": None,
+                "active": False,
+                "sequence": 20,
+            },
+        ],
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.systeme = SystemeAvecBase(self.wd)
+        self.systeme.reponse = (0, json.dumps(self.DONNEES), "")
+
+    def test_requete_en_lecture_seule(self):
+        self.journal([INFO])
+        self.assertEqual(self.lancer("--with-db"), lc.CODE_RIEN)
+        ((argv, env),) = self.systeme.requetes
+        self.assertEqual(argv[:4], ["runuser", "-u", "demo", "--"])
+        self.assertIn("psql", argv[4])
+        self.assertEqual(argv[argv.index("-d") + 1], "base_essai")
+        sql = argv[argv.index("-c") + 1]
+        self.assertNotIn("smtp_user", sql)
+        self.assertNotIn("smtp_pass", sql)
+        self.assertNotIn("s.name", sql)
+        self.assertIn("default_transaction_read_only=on", env["PGOPTIONS"])
+        self.assertIn(
+            lc.t("[9] Mail state in the database {database} (read-only)").format(
+                database="base_essai"
+            ),
+            self.sortie,
+        )
+        self.assertIn("exception 2 · sent 40", self.sortie)
+        self.assertIn("#1 smtp.example.org:587 · starttls", self.sortie)
+        self.assertIn("e***@example.org", self.sortie)
+        self.assertNotIn("envoi@example.org", self.sortie)
+        self.assertIn(lc.t("inactive"), self.sortie)
+
+    def test_json_et_details(self):
+        self.journal([INFO])
+        _code, donnees = self.json("--with-db")
+        base = donnees["database"]
+        self.assertEqual(base["name"], "base_essai")
+        self.assertEqual(base["error"], "")
+        self.assertEqual(base["mail_states"], {"exception": 2, "sent": 40})
+        self.assertEqual(base["servers"][0]["from_filter"], "e***@example.org")
+        self.systeme.requetes = []
+        _code, donnees = self.json("--with-db", "--details", "--db", "autre_base")
+        argv, _env = self.systeme.requetes[0]
+        self.assertIn("smtp_user", argv[argv.index("-c") + 1])
+        self.assertEqual(argv[argv.index("-d") + 1], "autre_base")
+        self.assertEqual(
+            donnees["database"]["servers"][0]["from_filter"],
+            "envoi@example.org",
+        )
+        _code, donnees = self.json()
+        self.assertIsNone(donnees["database"])
+
+    def test_lecture_impossible_sans_effet_sur_le_verdict(self):
+        self.journal([INFO])
+        self.systeme.reponse = (2, "", "psql: connexion refusée")
+        code, donnees = self.json("--with-db")
+        self.assertEqual(code, lc.CODE_RIEN)
+        self.assertIn("connexion refusée", donnees["database"]["error"])
+        self.systeme.racine = False
+        self.systeme.requetes = []
+        self.assertEqual(self.lancer("--with-db"), lc.CODE_RIEN)
+        self.assertEqual(self.systeme.requetes, [])
+        self.assertIn(
+            lc.t("Reading the database requires sudo or the account {user}.").format(
+                user="demo"
+            ),
+            self.sortie,
+        )
+
+    def test_aucun_serveur_sortant(self):
+        self.systeme.reponse = (
+            0,
+            json.dumps({"states": {}, "servers": None}),
+            "",
+        )
+        self.journal([INFO])
+        self.lancer("--with-db")
+        self.assertIn(lc.t(lc.mail_diagnostic.REGLAGE_SANS_SERVEUR), self.sortie)
+
+    def test_serveurs_tous_archives(self):
+        """Odoo ne cherche que parmi les serveurs actifs : des serveurs
+        tous archivés valent l'absence de serveur, et le rapport le dit
+        tout en les listant."""
+        donnees = dict(self.DONNEES)
+        donnees["servers"] = [dict(s, active=False) for s in self.DONNEES["servers"]]
+        self.systeme.reponse = (0, json.dumps(donnees), "")
+        self.journal([INFO])
+        self.lancer("--with-db")
+        self.assertIn(lc.t(lc.mail_diagnostic.REGLAGE_SANS_SERVEUR), self.sortie)
+        self.assertIn("smtp.example.org:587", self.sortie)
+        self.systeme.reponse = (0, json.dumps(self.DONNEES), "")
+        self.lancer("--with-db")
+        self.assertNotIn(lc.t(lc.mail_diagnostic.REGLAGE_SANS_SERVEUR), self.sortie)
+
+    def test_avec_file_refuse(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as fin:
+                self.lancer(
+                    "--with-db",
+                    "--file",
+                    os.path.join(self.bac, "x.log"),
+                    service=False,
+                )
+        self.assertEqual(fin.exception.code, 2)
 
 
 if __name__ == "__main__":

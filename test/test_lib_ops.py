@@ -1276,8 +1276,12 @@ class TestJournalHeuresEtJson(unittest.TestCase):
                 "tracebacks",
                 "errors",
                 "sql",
+                "protocol",
                 "mail",
                 "ignored",
+                "known_warnings",
+                "acl_denied",
+                "database",
                 "by_hour",
                 "state",
                 "exit_code",
@@ -1295,6 +1299,8 @@ class TestJournalHeuresEtJson(unittest.TestCase):
                 "last",
                 "sample",
                 "sql",
+                "hint",
+                "before_restart",
             ],
         )
         json.dumps(resume)

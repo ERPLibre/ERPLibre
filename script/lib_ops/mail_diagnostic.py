@@ -318,6 +318,44 @@ def reglage(identifiant, version_majeure=None):
     return REGLAGE_EXPEDITEUR_17
 
 
+# Ce qu'un serveur SMTP cite quand il refuse l'adresse From d'un message
+# envoyé par un autre compte : `"x@…" (header From) while using "y@…" as
+# envelope sender`. Les guillemets arrivent parfois échappés (`\"`), dans
+# la représentation d'une chaîne d'octets.
+RE_EXPEDITEURS = re.compile(
+    r'\\?"([^"\\\s]+)\\?" \(header From\) while using'
+    r' \\?"([^"\\\s]+)\\?" as envelope sender'
+)
+
+# Ce qu'annonce la lecture de la base (`log_check.py --with-db`) quand
+# aucun serveur sortant ACTIF n'y est enregistré. Le journal ne le prouve
+# pas : la file de `mail.mail` appelle `send_email` sans `smtp_server`, et
+# sa phrase d'échec cite « SMTP server 'None' » même quand un serveur
+# enregistré a servi.
+REGLAGE_SANS_SERVEUR = N_(
+    "No active outgoing mail server is registered in the database: Odoo"
+    " sends with the smtp_* options of its configuration file. Register or"
+    " unarchive the server in Settings > Technical > Outgoing Mail Servers,"
+    " with its From Filter."
+)
+
+RE_ADRESSE = re.compile(r"([^<>@\s,;\"']+)@([^<>\s,;\"']+)")
+
+
+def expediteurs(texte):
+    """(From, expéditeur d'enveloppe) que cite un refus d'expéditeur dans
+    `texte`, ou None."""
+    trouve = RE_EXPEDITEURS.search(texte or "")
+    return (trouve.group(1), trouve.group(2)) if trouve else None
+
+
+def masquer_adresse(texte):
+    """Chaque adresse de `texte` réduite à son initiale et à son domaine
+    (`j***@example.org`). Un domaine seul, comme ceux d'un filtre « De »
+    (`example.org`), ne désigne personne et reste tel quel."""
+    return RE_ADRESSE.sub(lambda m: f"{m.group(1)[:1]}***@{m.group(2)}", texte or "")
+
+
 def version_majeure(texte):
     """Le numéro majeur d'une version d'Odoo (« 18.0.1.3 » → 18, « 16.0 »
     → 16), ou None."""

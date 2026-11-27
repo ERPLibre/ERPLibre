@@ -489,7 +489,8 @@ TODO › Execute › Production
 [3] Backups             now, status, test restore, restore into a new database,
                         test restore of a file (.zip or older .tar.xz)
 [4] Journal and mail    Odoo errors (since the last check, last hours, per hour),
-                        failed outgoing mail (list, retry)
+                        failed outgoing mail (list, retry), errors only,
+                        mail diagnosis with the database
 [5] Health and warm-up  this instance, public URLs, deep warm-up
 [6] Host audit          audit of this machine, its settings
 ── Configure ──
@@ -555,7 +556,8 @@ TODO › Exécuter › Production
                             essai d'un fichier (.zip ou ancien .tar.xz)
 [4] Journal et courriels    erreurs d'Odoo (depuis la dernière lecture,
                             dernières heures, par heure), courriels en échec
-                            (liste, renvoi)
+                            (liste, renvoi), erreurs seules, diagnostic des
+                            courriels avec la base
 [5] Santé et préchauffage   cette instance, URL publiques, préchauffage
 [6] Audit de l'hôte         audit de ce poste, ses réglages
 ── Configurer ──
@@ -676,7 +678,15 @@ needs a look: Python tracebacks grouped by their final exception, other
 classified as transient or PERMANENT with the Odoo setting to check. It
 reads the unit's `logfile` when its configuration sets one, otherwise
 `journalctl` for the unit; `--file` reads any Odoo log file. Known harmless
-messages are counted apart, and `--ignore REGEX` adds local ones.
+messages are counted apart, and `--ignore REGEX` adds local ones. A
+summary opens the report; each traceback carries a hint for its class of
+exception, and a group that ended before the last restart of the unit
+says so. Requests that a client sends straight to an Odoo port, bypassing
+the reverse proxy (TLS to the plain HTTP port, scanners), are grouped by
+source address: the HTTP and gevent ports must be reachable from the proxy
+only. ACL refusals logged at `INFO` are counted apart, never to review.
+`--with-db` adds, read-only and as the unit's account, the mails by state
+and the outgoing mail servers, without personal data unless `--details`.
 
 <!-- [fr] -->
 ### Journal d'Odoo
@@ -688,7 +698,16 @@ d'envoi de courriel classés passagers ou PERMANENTS avec le réglage d'Odoo
 à vérifier. Il lit le `logfile` de l'unité quand sa configuration en pose
 un, sinon `journalctl` pour l'unité ; `--file` lit n'importe quel fichier
 de journal d'Odoo. Les messages connus et sans gravité sont comptés à part,
-et `--ignore REGEX` en ajoute de locaux.
+et `--ignore REGEX` en ajoute de locaux. Un sommaire ouvre le rapport ;
+chaque trace porte une indication selon sa classe d'exception, et un groupe
+fini avant le dernier démarrage de l'unité le dit. Les requêtes qu'un
+client envoie directement à un port d'Odoo, sans passer par le proxy
+inverse (TLS vers le port HTTP simple, scanners), sont groupées par
+adresse source : les ports HTTP et gevent ne doivent être joignables que
+depuis le proxy. Les refus d'ACL journalisés en `INFO` sont comptés à
+part, jamais à revoir. `--with-db` ajoute, en lecture seule et sous le
+compte de l'unité, les courriels par état et les serveurs de courriel
+sortant, sans donnée personnelle sauf `--details`.
 
 <!-- [common] -->
 ```bash
@@ -696,6 +715,8 @@ et `--ignore REGEX` en ajoute de locaux.
 ./script/odoo/log_check.py --last 6
 ./script/odoo/log_check.py --by-hour --days 7
 ./script/odoo/log_check.py --since-last --json
+./script/odoo/log_check.py --last 24 --errors-only
+sudo ./script/odoo/log_check.py --last 24 --with-db
 ```
 
 <!-- [en] -->

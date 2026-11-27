@@ -775,6 +775,64 @@ class TestJournalEtCourriels(Base):
         jeu, _ = self.jouer_lecture("_ops_log_hourly", ["3"])
         self.assertTrue(jeu.todo.execute.commandes[0].endswith("--days 3"))
 
+    def test_horaire_passe_un_delai_proportionnel(self):
+        from script.odoo import log_check
+
+        for saisies, profil_lc, attendu in (
+            ([""], None, log_check.delai_horaire(7)),
+            (["30"], None, 30 * log_check.DELAI_PAR_JOUR),
+            ([""], {"days": 20}, 20 * log_check.DELAI_PAR_JOUR),
+            (["1"], {"timeout": 900}, 900),
+            (["30"], {"timeout": "x"}, 30 * log_check.DELAI_PAR_JOUR),
+        ):
+            with self.subTest(saisies=saisies, profil=profil_lc):
+                if profil_lc is None:
+                    if os.path.lexists(chemin_profil()):
+                        os.unlink(chemin_profil())
+                else:
+                    ecrire_profil(log_check=profil_lc)
+                jeu, _ = self.jouer_lecture("_ops_log_hourly", saisies)
+                (commande,) = jeu.todo.execute.commandes
+                self.assertIn(f"--timeout {attendu} --by-hour", commande)
+
+    def test_erreurs_seules(self):
+        jeu, _ = self.jouer_lecture("_ops_log_errors_only", ["6"])
+        (commande,) = jeu.todo.execute.commandes
+        self.assertIn("--last 6 --errors-only", commande)
+        self.assertNotIn("sudo", commande)
+        jeu, _ = self.jouer_lecture("_ops_log_errors_only", ["x"])
+        self.assertEqual(jeu.todo.execute.commandes, [])
+
+    def test_diagnostic_des_courriels_avec_la_base(self):
+        with mock.patch.object(ops_menu.os, "geteuid", return_value=1000):
+            jeu, _ = self.jouer_lecture("_ops_log_with_db", ["", "base_essai"])
+        self.assertEqual(jeu.todo.execute.commandes, [])
+        argv = self.reelle(jeu)
+        self.assertEqual(argv[0], "sudo")
+        self.assertIn("--with-db", argv)
+        self.assertEqual(
+            argv[argv.index("--last") + 1 : argv.index("--last") + 4],
+            ["24", "--db", "base_essai"],
+        )
+        # Les données personnelles ne sont jamais demandées d'ici.
+        self.assertNotIn("--details", argv)
+        # Refus de sudo : la lecture part sans sudo.
+        with mock.patch.object(ops_menu.os, "geteuid", return_value=1000):
+            jeu, _ = self.jouer_lecture("_ops_log_with_db", ["2", ""], confirme=False)
+        (commande,) = jeu.todo.execute.commandes
+        self.assertIn("--last 2 --with-db", commande)
+        self.assertFalse(jeu.terminal.called)
+
+    def test_diagnostic_des_courriels_profil_avec_la_base(self):
+        ecrire_profil(log_check={"with_db": True})
+        with mock.patch.object(ops_menu.os, "geteuid", return_value=0):
+            jeu, _ = self.jouer_lecture("_ops_log_with_db", ["", ""])
+        (commande,) = jeu.todo.execute.commandes
+        # Root : aucune question, et le profil porte déjà --with-db.
+        self.assertFalse(jeu.confirm.called)
+        self.assertNotIn("--with-db", commande)
+        self.assertIn("--last 24", commande)
+
     def test_invite_des_jours_montre_le_profil(self):
         ecrire_profil(log_check={"days": 14})
         with mock.patch("builtins.input", return_value="") as saisie:
@@ -1182,6 +1240,8 @@ class TestLesMenusSontBranches(Base):
         (["4", "3"], "_ops_log_hourly"),
         (["4", "4"], "_ops_mail_list"),
         (["4", "5"], "_ops_mail_retry"),
+        (["4", "6"], "_ops_log_errors_only"),
+        (["4", "7"], "_ops_log_with_db"),
         (["5", "1"], "_ops_health_local"),
         (["5", "2"], "_ops_health_url"),
         (["5", "3"], "_ops_warmup_deep"),

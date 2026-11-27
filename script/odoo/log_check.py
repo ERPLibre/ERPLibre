@@ -33,9 +33,17 @@ La fenêtre
   depuis le début (rotation) et le rapport le dit. La première fois :
   les dernières 24 h.
 - `--last HEURES` ; `--since "AAAA-MM-JJ[ hh:mm[:ss]]"` avec `--until`
-  facultatif, en heure locale ; `--by-hour [--days N]` (7 par défaut),
-  qui ajoute la matrice des erreurs par heure.
+  facultatif, en heure locale (une date ancienne lit tout l'historique
+  que garde le journal) ; `--by-hour [--days N]` (7 par défaut), qui
+  ajoute la matrice des erreurs par heure.
 - Sans option de fenêtre : les dernières 24 h.
+
+Le délai total de la lecture est `--timeout` (DELAI_LECTURE). Pour
+`--by-hour`, la lecture grandit avec le nombre de jours : sauf `--timeout`
+tapé sur la ligne de commande, le délai vaut DELAI_PAR_JOUR secondes par
+jour, jamais moins que celui du profil ou du défaut. Sur un terminal,
+l'avancée (lignes lues, secondes) s'écrit sur stderr toutes les
+PAS_PROGRESSION lignes.
 
 Les bornes passent à journalctl en secondes Unix (`--since @E`) ; pour un
 fichier, elles filtrent les enregistrements par leur heure. Seul
@@ -57,19 +65,51 @@ rapport : la position n'est pas retenue et le rapport le dit.
 
 Le rapport
 ----------
-Traces Python groupées par leur dernière ligne d'exception, autres
-erreurs, requêtes SQL refusées, échecs d'envoi de courriel classés
+Un résumé d'une ligne par catégorie, puis les sections : [1] traces
+Python groupées par leur dernière ligne d'exception, avec l'indication
+de leur classe d'exception ; [2] autres erreurs ; [3] requêtes SQL
+refusées ; [4] échecs d'envoi de courriel classés
 (`lib_ops.mail_diagnostic`, cause passagère ou PERMANENTE, réglage à
-regarder), bruit connu et motifs `--ignore` comptés à part. Seuls ERROR
-et CRITICAL sont « à revoir ». `--json` rend le résumé de
-`lib_ops.journal.resume_json`, aux clés anglaises jamais traduites.
+regarder, bases, paire From / expéditeur d'enveloppe que cite le
+serveur) ; [5] bruit connu et motifs `--ignore` comptés à part, puis les
+avertissements connus ; [6] la matrice horaire de `--by-hour` ; [7]
+requêtes hors protocole HTTP refusées par gevent ou werkzeug, groupées
+par adresse source ; [8] refus d'ACL (INFO, jamais à revoir) ; [9] l'état
+des courriels lu dans la base (`--with-db`). Seuls ERROR et CRITICAL
+sont « à revoir », plus un échec d'envoi PERMANENT journalisé en WARNING.
+Un groupe dont la dernière occurrence précède le dernier démarrage de
+l'unité (`ActiveEnterTimestamp`) le dit : sa cause a pu cesser.
+`--errors-only` ne garde que ce qui compte au verdict ([1] à [4], [6],
+[7]) et [9] : ni résumé, ni bruit, ni refus d'ACL. `--json` rend le
+résumé de `lib_ops.journal.resume_json`, aux clés anglaises jamais
+traduites.
+
+Les adresses de courriel du rapport, en texte comme en JSON (paire From
+/ expéditeur, filtre « De » d'un serveur, titres et échantillons des
+traces et des erreurs), restent masquées (`j***@example.org`) ; seul
+`--details` les montre, et il ne vient jamais d'un profil.
+
+Une ligne brute hors du format d'Odoo (sortie de `traceback.print_exc`,
+`print` sur stderr) n'a pas d'en-tête : elle s'ajoute à l'enregistrement
+précédent et ne compte jamais seule (`lib_ops.journal`).
+
+La base, en option
+------------------
+`--with-db` lit la base de l'instance (`--db`, sinon celle de l'unité)
+par psql, sous le compte de l'unité, en transaction en lecture seule :
+les courriels par état, `mail.session.batch.size` et les serveurs
+sortants (hôte, port, chiffrement, filtre « De », actif). Le nom et le
+compte d'un serveur ne sont lus qu'avec `--details`. Une lecture
+impossible (compte, droits, psql) ne change pas le verdict : le rapport
+le dit, et la clé JSON `database` porte l'erreur.
 
 Le profil
 ---------
 Les réglages du groupe `log_check` d'un profil de production
 (`lib_ops.profil`) servent de valeurs par défaut : `--namespace`,
 `--days`, `--ignore`, `--state-dir`, `--full-trace`, `--top`,
-`--timeout`, `--verbose`. Le profil est `--profile FICHIER`, sinon celui
+`--timeout`, `--verbose`, `--with-db`, et `--db` par la base de
+l'instance. Le profil est `--profile FICHIER`, sinon celui
 de l'unité (`--service` ou unité devinée) ; `--file` ne cherche aucun
 profil d'unité et écarte le `namespace` du profil. La ligne de commande
 gagne toujours, `--no-profile` coupe le profil. Le rapport texte nomme
@@ -80,10 +120,10 @@ Codes de sortie : 0 rien à revoir ; 1 quelque chose à revoir ; 2 lecture
 impossible (droits, unité, fichier, options) ; 130 interrompu.
 
 Lecture seule : rien n'est écrit hors du fichier d'état, aucune base
-n'est lue. Root n'est pas exigé : un compte du groupe `systemd-journal`
-(ou `adm`) lit le journal de l'unité ; sans ce droit, journalctl ne
-montre que les messages du compte, et le programme le détecte et
-conseille sudo au lieu de dire « rien à revoir ».
+n'est lue sans `--with-db`. Root n'est pas exigé : un compte du groupe
+`systemd-journal` (ou `adm`) lit le journal de l'unité ; sans ce droit,
+journalctl ne montre que les messages du compte, et le programme le
+détecte et conseille sudo au lieu de dire « rien à revoir ».
 
 Bibliothèque standard seulement, sans syntaxe postérieure à Python 3.7 :
 le programme se lance aussi par le python3 d'un serveur de production.
@@ -140,6 +180,11 @@ FENETRE_PAR_DEFAUT = 24
 JOURS_PAR_DEFAUT = 7
 JOURS_MAX = 3650
 DELAI_LECTURE = 300
+# Délai d'une lecture `--by-hour`, par jour lu : de quoi lire le journal
+# d'une journée chargée, plusieurs centaines de milliers de lignes.
+DELAI_PAR_JOUR = 120
+# Lignes lues entre deux lignes d'avancée sur un terminal.
+PAS_PROGRESSION = 500000
 TOP_PAR_DEFAUT = 15
 LIGNES_ECHANTILLON = 15
 IDS_MONTRES = 10
@@ -165,6 +210,67 @@ LIBELLES_BRUIT = {
         "Concurrent update conflict, retried by Odoo (bad query)"
     ),
     "vapid": N_("Push subscription with an outdated VAPID key"),
+    "oauth_invalid_request": N_(
+        "OAuth sign-in refused: missing, expired or forged token (invalid_request)"
+    ),
+    "web_editor_access": N_(
+        "Editor channel subscription refused on the websocket (Odoo 18"
+        " web_editor: update the Odoo 18 sources)"
+    ),
+    "push_device_duplicate": N_(
+        "Push subscription already registered (unique endpoint)"
+    ),
+    "dbfilter": N_("Session of a database that dbfilter rejects, closed"),
+    "ignored_args": N_(
+        "Request argument this Odoo version ignores (web client kept in the"
+        " browser cache)"
+    ),
+    "csrf": N_(
+        "Form posted without a valid CSRF token (robot, or a page left open too long)"
+    ),
+}
+
+# Indication par classe d'exception, par identifiant de
+# `journal.INDICES_TRACE`.
+INDICES = {
+    "access": N_(
+        "A user lacks a right on a record (group or record rule); usual"
+        " when a visitor follows an outdated link."
+    ),
+    "missing_record": N_(
+        "The record was deleted while a page, link, mail or scheduled"
+        " action still points to it."
+    ),
+    "validation": N_(
+        "A check of a module refused the data entered: a message for the"
+        " user rather than a bug."
+    ),
+    "concurrency": N_(
+        "Concurrent updates of the same rows: Odoo retries; repeated final"
+        " failures point to a scheduled action and users writing the same"
+        " records."
+    ),
+    "database_connection": N_(
+        "PostgreSQL connection lost or refused: the server, its"
+        " max_connections and db_maxconn of the Odoo configuration."
+    ),
+    "memory": N_(
+        "A worker ran out of memory: limit_memory_soft and"
+        " limit_memory_hard of the Odoo configuration, or a heavy report or"
+        " export."
+    ),
+    "time_limit": N_(
+        "A request or query ran past its time limit: find the slow page;"
+        " raise limit_time_real only for a page that is long by nature."
+    ),
+    "http_client": N_(
+        "A client asked for a page that does not exist or is not allowed:"
+        " nothing to fix unless the address is a page of the site."
+    ),
+    "programming": N_(
+        "A programming error in a module: update the module of the last"
+        " frame, or report the bug to its author with the traceback."
+    ),
 }
 
 
@@ -185,6 +291,55 @@ class Systeme(odoo_backup.Systeme):
             return 127, str(err), False
         decoupe.finir()
         return code, erreurs, tue
+
+    def flux_progression(self):
+        """Le flux où écrire l'avancée d'une lecture : stderr quand c'est
+        un terminal, sinon None (minuterie, redirection, test)."""
+        try:
+            return sys.stderr if sys.stderr.isatty() else None
+        except (AttributeError, ValueError):
+            return None
+
+
+class Progression:
+    """Compte les lignes lues ; sur `flux`, écrit toutes les
+    PAS_PROGRESSION lignes `N lines read, S s` en réécrivant la même
+    ligne, puis le total à `finir()`. Sans `flux`, ne fait que compter."""
+
+    def __init__(self, flux, horloge):
+        self.flux = flux
+        self.horloge = horloge
+        self.debut = horloge()
+        self.lignes = 0
+        self.montree = False
+
+    def _secondes(self):
+        return int(self.horloge() - self.debut)
+
+    def ligne(self):
+        self.lignes += 1
+        if self.flux is None or self.lignes % PAS_PROGRESSION:
+            return
+        self.flux.write(
+            "\r"
+            + t("{count} lines read, {seconds} s").format(
+                count=self.lignes, seconds=self._secondes()
+            )
+        )
+        self.flux.flush()
+        self.montree = True
+
+    def finir(self):
+        if not self.montree:
+            return
+        self.flux.write(
+            "\r"
+            + t("{count} lines read in {seconds} s.").format(
+                count=self.lignes, seconds=self._secondes()
+            )
+            + "\n"
+        )
+        self.flux.flush()
 
 
 class Morceleur:
@@ -334,7 +489,10 @@ def determiner_source(args, systeme):
     """La source à lire : `kind` (journal ou file), `unite`, `namespace`
     (`--namespace`, sinon LogNamespace= de l'unité), `chemin`, `version`,
     `notes` (lignes à afficher), `config_illisible` (le message du refus
-    de lire la configuration, "" sinon). Refus sur ce qui manque."""
+    de lire la configuration, "" sinon), `actif_depuis` (secondes Unix du
+    dernier démarrage de l'unité, ou None), `plan` et `config` (l'unité
+    détectée et sa configuration lue, None sans elles). Refus sur ce qui
+    manque."""
     source = types.SimpleNamespace(
         kind="journal",
         unite="",
@@ -344,6 +502,9 @@ def determiner_source(args, systeme):
         notes=[],
         meme_compte=False,
         config_illisible="",
+        actif_depuis=None,
+        plan=None,
+        config=None,
     )
     if args.file:
         source.kind = "file"
@@ -358,6 +519,7 @@ def determiner_source(args, systeme):
         devinee=getattr(_application(args), "unite_devinee", None),
     )
     source.unite = plan.unite
+    source.actif_depuis = systemd.actif_depuis(plan.unite, systeme.lanceur)
     if args.namespace:
         source.namespace = args.namespace
     else:
@@ -391,6 +553,7 @@ def determiner_source(args, systeme):
         )
         return source
     source.version = version_odoo(plan, config)
+    source.plan, source.config = plan, config
     logfile = odoo_instance.fichier_journal(plan.execstart, config, plan.wd)
     if logfile:
         source.kind = "file"
@@ -502,6 +665,37 @@ def _reprise_du_journal(systeme, source, fenetre, etat, lecture):
     return None
 
 
+def delai_horaire(jours, delai=DELAI_LECTURE):
+    """Le délai total (secondes) d'une lecture `--by-hour` de `jours`
+    jours : DELAI_PAR_JOUR par jour, jamais moins que `delai`."""
+    return max(int(delai), DELAI_PAR_JOUR * int(jours))
+
+
+def delai_lecture(args):
+    """Le délai total de la lecture : `--timeout`, sauf pour `--by-hour`
+    sans `--timeout` tapé, où il grandit avec `--days`
+    (`delai_horaire`)."""
+    if not args.by_hour:
+        return args.timeout
+    application = _application(args)
+    if application is not None and application.origine("timeout") == "cli":
+        return args.timeout
+    return delai_horaire(args.days, args.timeout)
+
+
+def _recepteur(decoupeur, analyse, progression):
+    """La fonction qui reçoit chaque ligne lue : compte, découpe, analyse
+    l'enregistrement que la ligne clôt."""
+
+    def recevoir(ligne):
+        progression.ligne()
+        fini = decoupeur.ajouter(ligne)
+        if fini is not None:
+            analyse.ajouter(fini)
+
+    return recevoir
+
+
 def lire_le_journal(args, systeme, source, fenetre, etat, analyse):
     lecture = Lecture(analyse)
     curseur = _reprise_du_journal(systeme, source, fenetre, etat, lecture)
@@ -515,14 +709,13 @@ def lire_le_journal(args, systeme, source, fenetre, etat, analyse):
     if args.verbose:
         print(f"+ {service.joindre(argv)}", file=sys.stderr, flush=True)
     decoupeur = journal.Decoupeur()
-
-    def recevoir(ligne):
-        fini = decoupeur.ajouter(ligne)
-        if fini is not None:
-            analyse.ajouter(fini)
-
     debut = systeme.maintenant()
-    code, erreurs, tue = systeme.lire_journal(argv, recevoir, args.timeout)
+    progression = Progression(systeme.flux_progression(), systeme.maintenant)
+    delai = delai_lecture(args)
+    code, erreurs, tue = systeme.lire_journal(
+        argv, _recepteur(decoupeur, analyse, progression), delai
+    )
+    progression.finir()
     fini = decoupeur.finir()
     if fini is not None:
         analyse.ajouter(fini)
@@ -532,7 +725,7 @@ def lire_le_journal(args, systeme, source, fenetre, etat, analyse):
         )
     elif tue:
         lecture.erreur = t("The journal read exceeded {seconds} s (--timeout).").format(
-            seconds=args.timeout
+            seconds=delai
         )
     elif any(indice in erreurs for indice in INDICES_DROITS):
         # Un compte ordinaire voit, malgré l'avertissement, les messages de
@@ -604,23 +797,23 @@ def lire_le_fichier(args, systeme, source, fenetre, etat, analyse):
     else:
         analyse.depuis, analyse.jusqu = fenetre.depuis, fenetre.jusqu
     decoupeur = journal.Decoupeur()
-
-    def recevoir(ligne):
-        fini = decoupeur.ajouter(ligne)
-        if fini is not None:
-            analyse.ajouter(fini)
-
+    progression = Progression(systeme.flux_progression(), systeme.maintenant)
     try:
         inode, fin = lire_fichier(
-            source.chemin, depart, recevoir, not fenetre.incremental
+            source.chemin,
+            depart,
+            _recepteur(decoupeur, analyse, progression),
+            not fenetre.incremental,
         )
     except OSError as err:
+        progression.finir()
         lecture.erreur = t("Cannot read {path}: {error}").format(
             path=source.chemin, error=err.strerror or err
         )
         if isinstance(err, PermissionError):
             lecture.erreur += " " + t("Run with sudo.")
         return lecture
+    progression.finir()
     fini = decoupeur.finir()
     if fini is not None:
         analyse.ajouter(fini)
@@ -634,6 +827,95 @@ def lire_le_fichier(args, systeme, source, fenetre, etat, analyse):
     return lecture
 
 
+# --- Base, en option -------------------------------------------------------
+
+
+def requete_courriels(details=False):
+    """La requête en lecture seule de `--with-db`, en un seul objet JSON :
+    `version`, `batch_size` (`mail.session.batch.size`), `states`
+    ({état: nombre} des mail.mail) et `servers` (serveurs sortants). Aucune
+    valeur n'y est insérée. `to_jsonb(s)->>'from_filter'` rend NULL où la
+    colonne manque (avant 15). Le nom et le compte d'un serveur ne sont
+    lus qu'avec `details` ; le mot de passe jamais."""
+    colonnes = (
+        "'id', s.id, 'host', s.smtp_host, 'port', s.smtp_port,"
+        " 'encryption', s.smtp_encryption,"
+        " 'from_filter', to_jsonb(s)->>'from_filter',"
+        " 'active', s.active, 'sequence', s.sequence"
+    )
+    if details:
+        colonnes += ", 'name', s.name, 'user', s.smtp_user"
+    return (
+        "SELECT json_build_object("
+        "'version', (SELECT latest_version FROM ir_module_module"
+        " WHERE name = 'base'),"
+        "'batch_size', (SELECT value FROM ir_config_parameter"
+        " WHERE key = 'mail.session.batch.size'),"
+        "'states', (SELECT json_object_agg(c.state, c.n) FROM"
+        " (SELECT m.state, count(*) AS n FROM mail_mail m"
+        " GROUP BY m.state) c),"
+        f"'servers', (SELECT json_agg(json_build_object({colonnes})"
+        " ORDER BY s.sequence, s.id) FROM ir_mail_server s))"
+    )
+
+
+def lire_base(args, systeme, source):
+    """L'état des courriels de la base (`--with-db`) : `base` (son nom, ""
+    s'il n'est pas connu), `donnees` (le JSON de `requete_courriels`, ou
+    None) et `erreur` ("" sans erreur). psql tourne sous le compte de
+    l'unité (`odoo_backup.interroger`) : root ou ce compte seulement. Ne
+    lève pas : une lecture impossible est une `erreur`."""
+    lu = types.SimpleNamespace(base="", donnees=None, erreur="")
+    if source.plan is None or source.config is None:
+        lu.erreur = t(
+            "the configuration of the instance is not read: the database is unknown."
+        )
+        return lu
+    plan = source.plan
+    try:
+        service.detecter_base(args.db, plan, source.config)
+    except Refus as err:
+        lu.erreur = err.message(t)
+        return lu
+    lu.base = plan.base
+    cible = odoo_backup.preparer_cible(plan, source.config, None, None, systeme)
+    if not cible.interrogeable:
+        lu.erreur = t(
+            "Reading the database requires sudo or the account {user}."
+        ).format(user=plan.utilisateur)
+        return lu
+    try:
+        lu.donnees = odoo_backup.interroger(
+            cible, systeme, plan.base, requete_courriels(args.details)
+        )
+    except odoo_backup.ErreurPg as err:
+        lu.erreur = str(err)
+    return lu
+
+
+def _serveur_json(serveur, details):
+    """Un serveur sortant pour le JSON : filtre « De » masqué sans
+    `details`."""
+    entree = dict(serveur or {})
+    if not details and entree.get("from_filter"):
+        entree["from_filter"] = mail_diagnostic.masquer_adresse(entree["from_filter"])
+    return entree
+
+
+def base_json(lu, details):
+    """La clé `database` du JSON, ou None sans `--with-db`."""
+    if lu is None:
+        return None
+    donnees = lu.donnees or {}
+    return {
+        "name": lu.base,
+        "error": lu.erreur,
+        "mail_states": donnees.get("states") or {},
+        "batch_size": donnees.get("batch_size"),
+        "servers": [_serveur_json(s, details) for s in donnees.get("servers") or []],
+    }
+
+
 # --- Rapport texte ---------------------------------------------------------
 
 
@@ -641,10 +923,12 @@ def _heure(moment):
     return moment.strftime("%Y-%m-%d %H:%M:%S") if moment else ""
 
 
-def _groupes(rapport, modele, groupes, top, detail):
+def _groupes(rapport, modele, groupes, top, detail, details=False):
     """Une section de groupes : titre (`modele` avec le nombre
     d'enregistrements et de groupes), puis au plus `top` groupes, chacun
-    `[Nx] titre` suivi des lignes que rend `detail(groupe)`."""
+    `[Nx] titre` suivi des lignes que rend `detail(groupe)`. Le titre d'un
+    groupe garde ses adresses de courriel en clair avec `details`, sinon
+    elles sont masquées (`_adresse`)."""
     if not groupes:
         return
     rapport.texte("")
@@ -652,7 +936,7 @@ def _groupes(rapport, modele, groupes, top, detail):
         t(modele).format(count=sum(g.nombre for g in groupes), groups=len(groupes))
     )
     for g in groupes[:top]:
-        rapport.texte(f"  [{g.nombre}x] {g.titre}")
+        rapport.texte(f"  [{g.nombre}x] {_adresse(g.titre, details)}")
         for ligne in detail(g):
             rapport.texte("        " + ligne)
     if len(groupes) > top:
@@ -661,7 +945,16 @@ def _groupes(rapport, modele, groupes, top, detail):
         )
 
 
-def _section_courriels(rapport, courriels, version):
+def _adresse(texte, details):
+    """Une adresse de courriel à afficher : en clair avec `--details`,
+    sinon masquée."""
+    return texte if details else mail_diagnostic.masquer_adresse(texte)
+
+
+def _section_courriels(rapport, courriels, version, details=False):
+    """[4] : une entrée par classe de cause, avec ses heures, les ids des
+    courriels, les bases, la paire From / expéditeur d'enveloppe que cite
+    un refus d'expéditeur, et le réglage à regarder."""
     if not courriels:
         return
     rapport.texte("")
@@ -676,6 +969,25 @@ def _section_courriels(rapport, courriels, version):
             if len(ids) > IDS_MONTRES:
                 texte += f" +{len(ids) - IDS_MONTRES}"
             rapport.texte("        " + t("Mails: {ids}").format(ids=texte))
+        if g.bases:
+            bases = ", ".join(
+                f"{base} ({nombre})"
+                for base, nombre in sorted(g.bases.items(), key=lambda e: (-e[1], e[0]))
+            )
+            rapport.texte("        " + t("Databases: {names}").format(names=bases))
+        for (de, enveloppe), nombre in sorted(
+            g.expediteurs.items(), key=lambda e: (-e[1], e[0])
+        ):
+            rapport.texte(
+                "        "
+                + t(
+                    "Seen: From {sender}, envelope sender {envelope} ({count}x)"
+                ).format(
+                    sender=_adresse(de, details),
+                    envelope=_adresse(enveloppe, details),
+                    count=nombre,
+                )
+            )
         reglage = t(mail_diagnostic.reglage(g.classe.id, version))
         rapport.texte("        " + t("Check: {setting}").format(setting=reglage))
     rapport.texte(
@@ -686,14 +998,26 @@ def _section_courriels(rapport, courriels, version):
     )
 
 
-def _section_bruit(rapport, ignores):
-    if not ignores:
+def _libelle_bruit(etiquette):
+    libelle = LIBELLES_BRUIT.get(etiquette)
+    return t(libelle) if libelle else etiquette
+
+
+def _section_bruit(rapport, ignores, avertissements):
+    """[5] : les ERROR ignorés, bruit connu ou `--ignore`, puis les
+    WARNING du bruit connu, jamais à revoir."""
+    if not ignores and not avertissements:
         return
     rapport.texte("")
     rapport.texte(t("[5] Ignored as known noise"))
     for etiquette, nombre in sorted(ignores.items(), key=lambda e: (-e[1], e[0])):
-        libelle = LIBELLES_BRUIT.get(etiquette)
-        rapport.texte(f"  [{nombre}x] {t(libelle) if libelle else etiquette}")
+        rapport.texte(f"  [{nombre}x] {_libelle_bruit(etiquette)}")
+    if avertissements:
+        rapport.texte("  " + t("Known warnings, not to review:"))
+        for etiquette, nombre in sorted(
+            avertissements.items(), key=lambda e: (-e[1], e[0])
+        ):
+            rapport.texte(f"    [{nombre}x] {_libelle_bruit(etiquette)}")
 
 
 def _section_horaire(rapport, analyse, fenetre):
@@ -716,6 +1040,151 @@ def _section_horaire(rapport, analyse, fenetre):
         )
 
 
+def _section_acl(rapport, analyse, top):
+    """[8] : les refus d'ACL (INFO) par base, opération, uid et modèle."""
+    refus = analyse.refus_acl()
+    if not refus:
+        return
+    rapport.texte("")
+    rapport.texte(
+        t("[8] Access refused by ACLs (INFO, not to review): {count}").format(
+            count=sum(nombre for _cle, nombre in refus)
+        )
+    )
+    for (base, operation, uid, modele), nombre in refus[:top]:
+        rapport.texte(f"  [{nombre}x] {base} · {operation} · uid {uid} · {modele}")
+    if len(refus) > top:
+        rapport.texte(
+            "  " + t("+{count} more group(s) (--top).").format(count=len(refus) - top)
+        )
+    rapport.texte(
+        "  "
+        + t(
+            "Usually a page that checks whether the user may edit it, then"
+            " served normally: look only when a user should hold this right."
+        )
+    )
+
+
+def _ligne_serveur(serveur, details):
+    """Un serveur sortant en une ligne : `#id hôte:port · chiffrement ·
+    filtre « De » · inactif`, nom et compte en tête avec `details`."""
+    parties = [
+        "#{} {}:{}".format(serveur.get("id"), serveur.get("host"), serveur.get("port")),
+        str(serveur.get("encryption") or "none"),
+    ]
+    filtre = serveur.get("from_filter")
+    if filtre:
+        parties.append(
+            t("From filter: {value}").format(
+                value=filtre if details else mail_diagnostic.masquer_adresse(filtre)
+            )
+        )
+    else:
+        parties.append(t("no From filter"))
+    if not serveur.get("active", True):
+        parties.append(t("inactive"))
+    if details:
+        parties.insert(1, str(serveur.get("name") or ""))
+        if serveur.get("user"):
+            parties.insert(2, str(serveur["user"]))
+    return " · ".join(parties)
+
+
+def _section_base(rapport, lu, courriels, details):
+    """[9] : l'état des courriels lu dans la base par `--with-db`."""
+    rapport.texte("")
+    rapport.texte(
+        t("[9] Mail state in the database {database} (read-only)").format(
+            database=lu.base or "?"
+        )
+    )
+    if lu.erreur:
+        rapport.attn(t("Database not read: {error}").format(error=lu.erreur))
+        return
+    donnees = lu.donnees or {}
+    etats = donnees.get("states") or {}
+    rapport.champ(
+        t("Mails by state"),
+        " · ".join(f"{etat} {nombre}" for etat, nombre in sorted(etats.items()))
+        or t("none"),
+    )
+    rapport.champ(
+        "mail.session.batch.size",
+        str(donnees.get("batch_size") or t("unset")),
+    )
+    serveurs = donnees.get("servers") or []
+    rapport.champ(t("Outgoing mail servers"), str(len(serveurs)))
+    for serveur in serveurs:
+        rapport.texte("    " + _ligne_serveur(serveur, details))
+    # Odoo ne cherche un serveur que parmi les actifs : des serveurs tous
+    # archivés le laissent aux options smtp_* du fichier de configuration.
+    actifs = [s for s in serveurs if s.get("active", True)]
+    if not actifs:
+        rapport.attn(t(mail_diagnostic.REGLAGE_SANS_SERVEUR))
+    elif any(g.classe.id == "sender" for g in courriels) and any(
+        not s.get("from_filter") for s in actifs
+    ):
+        rapport.attn(
+            t(
+                "An active outgoing server without From filter takes every"
+                " From address: set its From filter to the domain or the"
+                " address the SMTP account may send as."
+            )
+        )
+    if etats.get("exception"):
+        rapport.texte(
+            "  "
+            + t("List and resend the failed mails: {command}").format(
+                command="script/odoo/mail_retry.py"
+            )
+        )
+
+
+def _section_resume(rapport, analyse):
+    """Le résumé en tête : une ligne par catégorie, `[!]` à revoir,
+    `[ok]` rien, `[i]` information, avec la section qui détaille."""
+    entrees = []
+
+    def revue(libelle, groupes, renvoi):
+        nombre = sum(g.nombre for g in groupes)
+        if nombre:
+            texte = t("{count} in {groups} group(s)").format(
+                count=nombre, groups=len(groupes)
+            )
+            entrees.append(("[!]", libelle, f"{texte} → {renvoi}"))
+        else:
+            entrees.append(("[ok]", libelle, t("none")))
+
+    revue(t("Tracebacks"), analyse.groupes_tracebacks(), "[1]")
+    revue(t("Errors"), analyse.groupes_erreurs(), "[2]")
+    revue(t("Refused SQL queries"), analyse.groupes_sql(), "[3]")
+    courriels = analyse.groupes_courriels()
+    echecs = sum(g.nombre for g in courriels)
+    if echecs:
+        ids = set()
+        for g in courriels:
+            ids |= g.ids
+        texte = t("{count} failure(s), {mails} mail(s) named").format(
+            count=echecs, mails=len(ids)
+        )
+        entrees.append(("[!]", t("Mail sending"), f"{texte} → [4]"))
+    else:
+        entrees.append(("[ok]", t("Mail sending"), t("none")))
+    revue(t("Outside HTTP"), analyse.groupes_protocole(), "[7]")
+    bruit = sum(analyse.ignores.values()) + sum(analyse.avertissements_connus.values())
+    if bruit:
+        entrees.append(("[i]", t("Known noise"), f"{bruit} → [5]"))
+    acl = sum(analyse.acl.values())
+    if acl:
+        entrees.append(("[i]", t("ACL refusals"), f"{acl} → [8]"))
+    largeur = max(len(libelle) for _marque, libelle, _texte in entrees)
+    rapport.texte("")
+    rapport.texte(t("Summary"))
+    for marque, libelle, texte in entrees:
+        rapport.texte(f"  {marque:<4} {libelle:<{largeur}}  {texte}")
+
+
 def _entete(rapport, args, source, fenetre, lecture):
     origine = source.unite or source.chemin
     if source.kind == "file" and source.unite:
@@ -726,6 +1195,8 @@ def _entete(rapport, args, source, fenetre, lecture):
         profil.afficher(application, rapport, t)
     if source.kind == "journal" and source.namespace:
         rapport.champ(t("Journal namespace"), source.namespace)
+    if source.actif_depuis is not None:
+        rapport.champ(t("Service active since"), _iso_epoque(source.actif_depuis))
     if fenetre.mode == "since-last":
         texte = t("since the last check")
     elif fenetre.mode == "by-hour":
@@ -743,26 +1214,49 @@ def _entete(rapport, args, source, fenetre, lecture):
     rapport.champ(t("Records"), str(lecture.analyse.enregistrements))
 
 
-def ecrire_texte(rapport, args, source, fenetre, lecture, etat_ecrit):
-    """Le rapport lisible : fenêtre, sections non vides, verdict."""
+def ecrire_texte(rapport, args, source, fenetre, lecture, etat_ecrit, base=None):
+    """Le rapport lisible : en-tête, résumé, sections non vides dans
+    l'ordre de leur numéro, verdict. `--errors-only` ne garde que les
+    sections à revoir ([1] à [4], [6] et [7]) et [9] ; `base` est l'état
+    lu par `lire_base`, None sans `--with-db`."""
     analyse = lecture.analyse
+    complet = not args.errors_only
     _entete(rapport, args, source, fenetre, lecture)
+    if complet:
+        _section_resume(rapport, analyse)
+
+    def temps(g):
+        """`premier – dernier`, et la mention d'un groupe fini avant le
+        dernier démarrage de l'unité."""
+        texte = f"{_heure(g.premier)} – {_heure(g.dernier)}"
+        if (
+            source.actif_depuis is not None
+            and g.dernier.timestamp() < source.actif_depuis
+        ):
+            texte += " · " + t("ended before the last restart")
+        return texte
 
     def trace(g):
-        lignes = [f"{_heure(g.premier)} – {_heure(g.dernier)} · {g.logger} · {g.base}"]
+        lignes = [f"{temps(g)} · {g.logger} · {g.base}"]
+        indice = journal.indice_trace(g.titre)
+        if indice in INDICES:
+            lignes.append(t("Hint: {hint}").format(hint=t(INDICES[indice])))
         echantillon = g.echantillon
         if not args.full_trace:
             echantillon = echantillon[: LIGNES_ECHANTILLON + 1]
-        return lignes + [f"| {ligne}" for ligne in echantillon]
+        return lignes + [f"| {_adresse(ligne, args.details)}" for ligne in echantillon]
 
     def erreur(g):
         return [
-            f"{_heure(g.premier)} – {_heure(g.dernier)} · {g.base}",
-            f"| {g.echantillon[0]}",
+            f"{temps(g)} · {g.base}",
+            f"| {_adresse(g.echantillon[0], args.details)}",
         ]
 
     def requete(g):
-        return [f"{_heure(g.premier)} – {_heure(g.dernier)} · {g.base}"]
+        return [f"{temps(g)} · {g.base}"]
+
+    def hors_protocole(g):
+        return [f"{temps(g)} · {g.logger}"]
 
     _groupes(
         rapport,
@@ -770,6 +1264,7 @@ def ecrire_texte(rapport, args, source, fenetre, lecture, etat_ecrit):
         analyse.groupes_tracebacks(),
         args.top,
         trace,
+        args.details,
     )
     _groupes(
         rapport,
@@ -777,6 +1272,7 @@ def ecrire_texte(rapport, args, source, fenetre, lecture, etat_ecrit):
         analyse.groupes_erreurs(),
         args.top,
         erreur,
+        args.details,
     )
     _groupes(
         rapport,
@@ -785,13 +1281,40 @@ def ecrire_texte(rapport, args, source, fenetre, lecture, etat_ecrit):
         args.top,
         requete,
     )
-    _section_courriels(rapport, analyse.groupes_courriels(), source.version)
-    _section_bruit(rapport, analyse.ignores)
+    _section_courriels(
+        rapport, analyse.groupes_courriels(), source.version, args.details
+    )
+    if complet:
+        _section_bruit(rapport, analyse.ignores, analyse.avertissements_connus)
     if fenetre.mode == "by-hour":
         _section_horaire(rapport, analyse, fenetre)
+    protocole = analyse.groupes_protocole()
+    _groupes(
+        rapport,
+        N_("[7] Requests outside the HTTP protocol: {count} from {groups} address(es)"),
+        protocole,
+        args.top,
+        hors_protocole,
+    )
+    if protocole:
+        rapport.texte(
+            "  "
+            + t(
+                "A client talks to an Odoo port directly instead of through"
+                " the reverse proxy (TLS sent to a plain HTTP port, scanner):"
+                " the HTTP and gevent ports must be reachable from the proxy"
+                " only. See script/odoo/health_check.py and"
+                " doc/PRODUCTION.md."
+            )
+        )
+    if complet:
+        _section_acl(rapport, analyse, args.top)
+    if base is not None:
+        _section_base(rapport, base, analyse.groupes_courriels(), args.details)
     rapport.texte("")
-    if analyse.a_revoir:
-        rapport.attn(t("{count} record(s) to review.").format(count=analyse.a_revoir))
+    total = analyse.total_a_revoir()
+    if total:
+        rapport.attn(t("{count} record(s) to review.").format(count=total))
     else:
         rapport.ok(t("Nothing to review."))
     if fenetre.incremental and etat_ecrit:
@@ -947,8 +1470,42 @@ def construire_parseur():
         "--timeout",
         type=TYPES.secondes,
         default=DELAI_LECTURE,
-        help=t("Maximum seconds for the journal read; default: {seconds}.").format(
-            seconds=DELAI_LECTURE
+        help=t(
+            "Maximum seconds for the journal read; default: {seconds}. With"
+            " --by-hour and no --timeout typed: {per_day} s per day, never"
+            " less."
+        ).format(seconds=DELAI_LECTURE, per_day=DELAI_PAR_JOUR),
+    )
+    parser.add_argument(
+        "--errors-only",
+        action="store_true",
+        help=t(
+            "Only the sections to review: no summary, known noise nor ACL refusals."
+        ),
+    )
+    parser.add_argument(
+        "--with-db",
+        action="store_true",
+        help=t(
+            "Also read the database, read-only, under the account of the"
+            " unit: mails by state and outgoing mail servers, without"
+            " personal data."
+        ),
+    )
+    parser.add_argument(
+        "--db",
+        type=TYPES.base,
+        help=t(
+            "Database read by --with-db; default: that of the unit or of"
+            " its configuration."
+        ),
+    )
+    parser.add_argument(
+        "--details",
+        action="store_true",
+        help=t(
+            "Show personal data: mail addresses in clear, name and login of"
+            " the outgoing servers with --with-db."
         ),
     )
     parser.add_argument(
@@ -967,6 +1524,8 @@ def valider(parser, args):
         parser.error(t("--until requires --since."))
     if args.namespace and args.file:
         parser.error(t("--namespace cannot be combined with --file."))
+    if args.with_db and args.file:
+        parser.error(t("--with-db reads the database of a service, not --file."))
 
 
 def analyser(argv=None, lanceur=None):
@@ -1029,7 +1588,7 @@ def executer(args, systeme, flux):
         return _refuser(args, flux, err.message(t))
     except ValueError as err:
         return _refuser(args, flux, t("Invalid date: {value}").format(value=err))
-    analyse = journal.Analyse(args.ignore, True)
+    analyse = journal.Analyse(args.ignore, True, version=source.version)
     chemin_etat = os.path.join(os.path.abspath(args.state_dir), nom_etat(source))
     etat, raison_etat = {}, ""
     if fenetre.incremental:
@@ -1041,7 +1600,8 @@ def executer(args, systeme, flux):
     etat_ecrit = None
     if lecture.etat is not None:
         etat_ecrit = raison_etat or ecrire_etat(chemin_etat, lecture.etat)
-    code = CODE_A_REVOIR if analyse.a_revoir else CODE_RIEN
+    base = lire_base(args, systeme, source) if args.with_db else None
+    code = CODE_A_REVOIR if analyse.total_a_revoir() else CODE_RIEN
     if args.json:
         resume = journal.resume_json(
             analyse,
@@ -1051,11 +1611,13 @@ def executer(args, systeme, flux):
                 "namespace": source.namespace,
                 "path": source.chemin,
                 "notes": source.notes + lecture.notes,
+                "active_since": _iso_epoque(source.actif_depuis),
             },
             fenetre={
                 "mode": fenetre.mode,
                 "since": _iso_epoque(fenetre.depuis),
                 "until": _iso_epoque(fenetre.jusqu),
+                "timeout": delai_lecture(args),
             },
             etat={
                 "saved": etat_ecrit == "",
@@ -1064,13 +1626,16 @@ def executer(args, systeme, flux):
             },
             code=code,
             version=source.version,
+            redemarrage=source.actif_depuis,
+            details=args.details,
+            base=base_json(base, args.details),
         )
         profil_json = _profil_json(args)
         if profil_json is not None:
             resume["profile"] = profil_json
         print(json.dumps(resume, ensure_ascii=False, indent=2), file=flux)
         return code
-    ecrire_texte(rapport, args, source, fenetre, lecture, etat_ecrit)
+    ecrire_texte(rapport, args, source, fenetre, lecture, etat_ecrit, base)
     return code
 
 

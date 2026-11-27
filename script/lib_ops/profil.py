@@ -127,6 +127,7 @@ CHAMPS = collections.OrderedDict(
                 "top",
                 "timeout",
                 "verbose",
+                "with_db",
             ),
         ),
         ("mail_retry", ("days", "timeout", "verbose")),
@@ -178,6 +179,7 @@ ALIAS = {
         "copy_prune": ("backup", "copy_prune"),
         "copy_prune_max": ("backup", "copy_prune_max"),
     },
+    "log_check": {"db": (GROUPE_INSTANCE, "db")},
     "mail_retry": {"db": (GROUPE_INSTANCE, "db")},
     "warmup": {"database": (GROUPE_INSTANCE, "db")},
 }
@@ -262,6 +264,8 @@ EXCLUSIONS = {
         "by_hour": "mode",
         "until": "objet",
         "json": "format",
+        "errors_only": "format",
+        "details": "vie_privee",
     },
     "mail_retry": {
         "service": "identite",
@@ -318,6 +322,9 @@ ANODINS = {
     ("backup", "max_restore_age"): N_(
         "Sets when --status warns about an old test restore; restores nothing"
     ),
+    ("log_check", "with_db"): N_(
+        "Read-only query under the unit's account, without personal data"
+    ),
 }
 
 # Le dépendant (clé) n'est retenu que si sa dépendance (valeur) a une valeur
@@ -341,6 +348,12 @@ CONFLITS = (
         "namespace",
         ("file",),
         N_("--namespace cannot be combined with --file"),
+    ),
+    Conflit(
+        "log_check",
+        "with_db",
+        ("file",),
+        N_("--with-db reads the database of a service, not --file"),
     ),
     Conflit("backup", "db", ("status",), N_("--status lists every database")),
     # `--resend` renvoie ce que liste `--days` : une fenêtre persistée

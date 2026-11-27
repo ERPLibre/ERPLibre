@@ -21,6 +21,7 @@ import os
 import re
 import shlex
 import subprocess
+import time
 
 from script.lib_ops import odoo_instance
 
@@ -60,6 +61,9 @@ RE_NAMESPACE = re.compile(r"[A-Za-z0-9@_.:\\-]+")
 
 # Les ActiveState d'une unité dont plus aucun processus ne tourne.
 ETATS_ARRETES = ("inactive", "failed")
+
+# La date et l'heure locales d'un horodatage de `systemctl show`.
+RE_HORODATAGE = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)")
 
 
 class ErreurUnite(Exception):
@@ -375,6 +379,45 @@ def unite_postgresql(lanceur=lancer):
     if (UNITE_POSTGRESQL, True) in unites:
         return UNITE_POSTGRESQL
     raise ErreurUnite("none active", [nom for nom, _actif in unites])
+
+
+def epoque_systemctl(valeur):
+    """Les secondes Unix d'un horodatage de `systemctl show`, ou None.
+
+    systemctl écrit `Www AAAA-MM-JJ hh:mm:ss ZONE` en heure locale (la
+    zone n'est qu'une abréviation, qui ne se lit pas de façon sûre), ou
+    `@E` avec `--timestamp=unix` ; vide ou `n/a` quand l'unité n'a jamais
+    atteint cet état."""
+    valeur = (valeur or "").strip()
+    if valeur.startswith("@"):
+        try:
+            return float(valeur[1:])
+        except ValueError:
+            return None
+    trouve = RE_HORODATAGE.search(valeur)
+    if trouve is None:
+        return None
+    try:
+        return time.mktime(time.strptime(trouve.group(1), "%Y-%m-%d %H:%M:%S"))
+    except (ValueError, OverflowError):
+        return None
+
+
+def actif_depuis(unite, lanceur=lancer):
+    """L'heure (secondes Unix) où l'unité est devenue active pour la
+    dernière fois (`ActiveEnterTimestamp`), ou None : unité jamais
+    démarrée, arrêtée ou en échec (`ETATS_ARRETES`), valeur illisible ou
+    systemctl muet. systemd garde l'horodatage après l'arrêt : seul
+    `ActiveState`, lu dans le même appel, dit qu'elle tourne encore."""
+    try:
+        valeurs = lire_proprietes(
+            unite, ("ActiveState", "ActiveEnterTimestamp"), lanceur
+        )
+    except ErreurUnite:
+        return None
+    if valeurs["ActiveState"] in ETATS_ARRETES:
+        return None
+    return epoque_systemctl(valeurs["ActiveEnterTimestamp"])
 
 
 def namespace_valide(nom):

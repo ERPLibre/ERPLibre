@@ -30811,10 +30811,6 @@ TRANSLATIONS = {
         "fr": "Groupes montrés par section ; par défaut : {count}.",
         "en": "Groups shown per section; default: {count}.",
     },
-    "Maximum seconds for the journal read; default: {seconds}.": {
-        "fr": "Durée maximale de la lecture du journal, en secondes ; par défaut : {seconds}.",
-        "en": "Maximum seconds for the journal read; default: {seconds}.",
-    },
     "Odoo configuration not read ({error}): the journal is read.": {
         "fr": "Configuration d'Odoo non lue ({error}) : le journal est lu.",
         "en": "Odoo configuration not read ({error}): the journal is read.",
@@ -34302,6 +34298,483 @@ TRANSLATIONS = {
         "en": (
             "then delete there the backups this retention does not keep,"
             " except those kept locally, at most {count} per run"
+        ),
+    },
+    # Production - journal : bruit connu, indications, requêtes hors protocole, refus d'ACL, base en lecture seule (log_check, journal, mail_diagnostic, profil, ops_menu)
+    ("OAuth sign-in refused: missing, expired or forged token (invalid_request)"): {
+        "fr": (
+            "Connexion OAuth refusée : jeton absent, expiré ou forgé (invalid_request)"
+        ),
+        "en": (
+            "OAuth sign-in refused: missing, expired or forged token (invalid_request)"
+        ),
+    },
+    (
+        "Editor channel subscription refused on the websocket (Odoo 18"
+        " web_editor: update the Odoo 18 sources)"
+    ): {
+        "fr": (
+            "Abonnement au canal de l'éditeur refusé sur le websocket"
+            " (web_editor d'Odoo 18 : mettre à jour les sources d'Odoo 18)"
+        ),
+        "en": (
+            "Editor channel subscription refused on the websocket (Odoo 18"
+            " web_editor: update the Odoo 18 sources)"
+        ),
+    },
+    "Push subscription already registered (unique endpoint)": {
+        "fr": "Abonnement push déjà enregistré (point de terminaison unique)",
+        "en": "Push subscription already registered (unique endpoint)",
+    },
+    "Session of a database that dbfilter rejects, closed": {
+        "fr": "Session d'une base que dbfilter écarte, fermée",
+        "en": "Session of a database that dbfilter rejects, closed",
+    },
+    (
+        "Request argument this Odoo version ignores (web client kept in the"
+        " browser cache)"
+    ): {
+        "fr": (
+            "Argument de requête que cette version d'Odoo ignore (client web"
+            " gardé dans le cache du navigateur)"
+        ),
+        "en": (
+            "Request argument this Odoo version ignores (web client kept in"
+            " the browser cache)"
+        ),
+    },
+    ("Form posted without a valid CSRF token (robot, or a page left open too long)"): {
+        "fr": (
+            "Formulaire envoyé sans jeton CSRF valide (robot, ou page restée"
+            " ouverte trop longtemps)"
+        ),
+        "en": (
+            "Form posted without a valid CSRF token (robot, or a page left"
+            " open too long)"
+        ),
+    },
+    (
+        "A user lacks a right on a record (group or record rule); usual when"
+        " a visitor follows an outdated link."
+    ): {
+        "fr": (
+            "Un utilisateur n'a pas un droit sur un enregistrement (groupe ou"
+            " règle d'enregistrement) ; courant quand un visiteur suit un"
+            " lien périmé."
+        ),
+        "en": (
+            "A user lacks a right on a record (group or record rule); usual"
+            " when a visitor follows an outdated link."
+        ),
+    },
+    (
+        "The record was deleted while a page, link, mail or scheduled action"
+        " still points to it."
+    ): {
+        "fr": (
+            "L'enregistrement a été supprimé alors qu'une page, un lien, un"
+            " courriel ou une action planifiée le désigne encore."
+        ),
+        "en": (
+            "The record was deleted while a page, link, mail or scheduled"
+            " action still points to it."
+        ),
+    },
+    (
+        "A check of a module refused the data entered: a message for the user"
+        " rather than a bug."
+    ): {
+        "fr": (
+            "Une vérification d'un module a refusé les données saisies : un"
+            " message pour l'utilisateur plutôt qu'un bogue."
+        ),
+        "en": (
+            "A check of a module refused the data entered: a message for the"
+            " user rather than a bug."
+        ),
+    },
+    (
+        "Concurrent updates of the same rows: Odoo retries; repeated final"
+        " failures point to a scheduled action and users writing the same"
+        " records."
+    ): {
+        "fr": (
+            "Mises à jour concurrentes des mêmes lignes : Odoo réessaie ; des"
+            " échecs finaux répétés désignent une action planifiée et des"
+            " utilisateurs qui écrivent les mêmes enregistrements."
+        ),
+        "en": (
+            "Concurrent updates of the same rows: Odoo retries; repeated"
+            " final failures point to a scheduled action and users writing"
+            " the same records."
+        ),
+    },
+    (
+        "PostgreSQL connection lost or refused: the server, its"
+        " max_connections and db_maxconn of the Odoo configuration."
+    ): {
+        "fr": (
+            "Connexion à PostgreSQL perdue ou refusée : le serveur, son"
+            " max_connections et db_maxconn de la configuration d'Odoo."
+        ),
+        "en": (
+            "PostgreSQL connection lost or refused: the server, its"
+            " max_connections and db_maxconn of the Odoo configuration."
+        ),
+    },
+    (
+        "A worker ran out of memory: limit_memory_soft and limit_memory_hard"
+        " of the Odoo configuration, or a heavy report or export."
+    ): {
+        "fr": (
+            "Un worker a manqué de mémoire : limit_memory_soft et"
+            " limit_memory_hard de la configuration d'Odoo, ou un rapport ou"
+            " un export lourd."
+        ),
+        "en": (
+            "A worker ran out of memory: limit_memory_soft and"
+            " limit_memory_hard of the Odoo configuration, or a heavy report"
+            " or export."
+        ),
+    },
+    (
+        "A request or query ran past its time limit: find the slow page;"
+        " raise limit_time_real only for a page that is long by nature."
+    ): {
+        "fr": (
+            "Une requête a dépassé son délai : trouver la page lente ; ne"
+            " relever limit_time_real que pour une page longue par nature."
+        ),
+        "en": (
+            "A request or query ran past its time limit: find the slow page;"
+            " raise limit_time_real only for a page that is long by nature."
+        ),
+    },
+    (
+        "A client asked for a page that does not exist or is not allowed:"
+        " nothing to fix unless the address is a page of the site."
+    ): {
+        "fr": (
+            "Un client a demandé une page qui n'existe pas ou qui lui est"
+            " interdite : rien à corriger sauf si l'adresse est une page du"
+            " site."
+        ),
+        "en": (
+            "A client asked for a page that does not exist or is not allowed:"
+            " nothing to fix unless the address is a page of the site."
+        ),
+    },
+    (
+        "A programming error in a module: update the module of the last"
+        " frame, or report the bug to its author with the traceback."
+    ): {
+        "fr": (
+            "Une erreur de programmation dans un module : mettre à jour le"
+            " module du dernier cadre, ou signaler le bogue à son auteur avec"
+            " la trace."
+        ),
+        "en": (
+            "A programming error in a module: update the module of the last"
+            " frame, or report the bug to its author with the traceback."
+        ),
+    },
+    ("the configuration of the instance is not read: the database is unknown."): {
+        "fr": ("la configuration de l'instance n'est pas lue : la base est inconnue."),
+        "en": (
+            "the configuration of the instance is not read: the database is unknown."
+        ),
+    },
+    "Mails by state": {
+        "fr": "Courriels par état",
+        "en": "Mails by state",
+    },
+    "Outgoing mail servers": {
+        "fr": "Serveurs de courriel sortant",
+        "en": "Outgoing mail servers",
+    },
+    "Tracebacks": {
+        "fr": "Traces",
+        "en": "Tracebacks",
+    },
+    "Errors": {
+        "fr": "Erreurs",
+        "en": "Errors",
+    },
+    "Refused SQL queries": {
+        "fr": "Requêtes SQL refusées",
+        "en": "Refused SQL queries",
+    },
+    "Outside HTTP": {
+        "fr": "Hors HTTP",
+        "en": "Outside HTTP",
+    },
+    ("[7] Requests outside the HTTP protocol: {count} from {groups} address(es)"): {
+        "fr": ("[7] Requêtes hors du protocole HTTP : {count} de {groups} adresse(s)"),
+        "en": (
+            "[7] Requests outside the HTTP protocol: {count} from {groups} address(es)"
+        ),
+    },
+    (
+        "Usually a page that checks whether the user may edit it, then served"
+        " normally: look only when a user should hold this right."
+    ): {
+        "fr": (
+            "Le plus souvent une page qui vérifie si l'utilisateur peut la"
+            " modifier, puis servie normalement : n'y regarder que si un"
+            " utilisateur devrait avoir ce droit."
+        ),
+        "en": (
+            "Usually a page that checks whether the user may edit it, then"
+            " served normally: look only when a user should hold this right."
+        ),
+    },
+    "no From filter": {
+        "fr": "sans filtre « De »",
+        "en": "no From filter",
+    },
+    "inactive": {
+        "fr": "inactif",
+        "en": "inactive",
+    },
+    "Service active since": {
+        "fr": "Service actif depuis",
+        "en": "Service active since",
+    },
+    "Only the sections to review: no summary, known noise nor ACL refusals.": {
+        "fr": (
+            "Seulement les sections à revoir : ni résumé, ni bruit connu, ni"
+            " refus d'ACL."
+        ),
+        "en": (
+            "Only the sections to review: no summary, known noise nor ACL refusals."
+        ),
+    },
+    (
+        "Also read the database, read-only, under the account of the unit:"
+        " mails by state and outgoing mail servers, without personal data."
+    ): {
+        "fr": (
+            "Lire aussi la base, en lecture seule, sous le compte de l'unité"
+            " : courriels par état et serveurs de courriel sortant, sans"
+            " données personnelles."
+        ),
+        "en": (
+            "Also read the database, read-only, under the account of the"
+            " unit: mails by state and outgoing mail servers, without"
+            " personal data."
+        ),
+    },
+    (
+        "Database read by --with-db; default: that of the unit or of its configuration."
+    ): {
+        "fr": (
+            "Base lue par --with-db ; par défaut : celle de l'unité ou de sa"
+            " configuration."
+        ),
+        "en": (
+            "Database read by --with-db; default: that of the unit or of its"
+            " configuration."
+        ),
+    },
+    (
+        "Show personal data: mail addresses in clear, name and login of the"
+        " outgoing servers with --with-db."
+    ): {
+        "fr": (
+            "Montrer les données personnelles : adresses de courriel en"
+            " clair, nom et identifiant des serveurs sortants avec --with-db."
+        ),
+        "en": (
+            "Show personal data: mail addresses in clear, name and login of"
+            " the outgoing servers with --with-db."
+        ),
+    },
+    "--with-db reads the database of a service, not --file.": {
+        "fr": "--with-db lit la base d'un service, pas --file.",
+        "en": "--with-db reads the database of a service, not --file.",
+    },
+    "Reading the database requires sudo or the account {user}.": {
+        "fr": "Lire la base exige sudo ou le compte {user}.",
+        "en": "Reading the database requires sudo or the account {user}.",
+    },
+    "Known warnings, not to review:": {
+        "fr": "Avertissements connus, pas à revoir :",
+        "en": "Known warnings, not to review:",
+    },
+    "[8] Access refused by ACLs (INFO, not to review): {count}": {
+        "fr": "[8] Accès refusés par les ACL (INFO, pas à revoir) : {count}",
+        "en": "[8] Access refused by ACLs (INFO, not to review): {count}",
+    },
+    "[9] Mail state in the database {database} (read-only)": {
+        "fr": "[9] État des courriels dans la base {database} (lecture seule)",
+        "en": "[9] Mail state in the database {database} (read-only)",
+    },
+    (
+        "An active outgoing server without From filter takes every From"
+        " address: set its From filter to the domain or the address the SMTP"
+        " account may send as."
+    ): {
+        "fr": (
+            "Un serveur sortant actif sans filtre « De » prend toute adresse"
+            " From : poser son filtre « De » sur le domaine ou l'adresse au"
+            " nom duquel le compte SMTP peut envoyer."
+        ),
+        "en": (
+            "An active outgoing server without From filter takes every From"
+            " address: set its From filter to the domain or the address the"
+            " SMTP account may send as."
+        ),
+    },
+    "{count} failure(s), {mails} mail(s) named": {
+        "fr": "{count} échec(s), {mails} courriel(s) nommé(s)",
+        "en": "{count} failure(s), {mails} mail(s) named",
+    },
+    "Mail sending": {
+        "fr": "Envoi de courriel",
+        "en": "Mail sending",
+    },
+    "Known noise": {
+        "fr": "Bruit connu",
+        "en": "Known noise",
+    },
+    "ACL refusals": {
+        "fr": "Refus d'ACL",
+        "en": "ACL refusals",
+    },
+    "ended before the last restart": {
+        "fr": "fini avant le dernier démarrage",
+        "en": "ended before the last restart",
+    },
+    (
+        "A client talks to an Odoo port directly instead of through the"
+        " reverse proxy (TLS sent to a plain HTTP port, scanner): the HTTP"
+        " and gevent ports must be reachable from the proxy only. See"
+        " script/odoo/health_check.py and doc/PRODUCTION.md."
+    ): {
+        "fr": (
+            "Un client parle directement à un port d'Odoo au lieu de passer"
+            " par le proxy inverse (TLS envoyé à un port HTTP simple,"
+            " scanner) : les ports HTTP et gevent ne doivent être joignables"
+            " que depuis le proxy. Voir script/odoo/health_check.py et"
+            " doc/PRODUCTION.fr.md."
+        ),
+        "en": (
+            "A client talks to an Odoo port directly instead of through the"
+            " reverse proxy (TLS sent to a plain HTTP port, scanner): the"
+            " HTTP and gevent ports must be reachable from the proxy only."
+            " See script/odoo/health_check.py and doc/PRODUCTION.md."
+        ),
+    },
+    "From filter: {value}": {
+        "fr": "filtre « De » : {value}",
+        "en": "From filter: {value}",
+    },
+    "Database not read: {error}": {
+        "fr": "Base non lue : {error}",
+        "en": "Database not read: {error}",
+    },
+    "{count} in {groups} group(s)": {
+        "fr": "{count} en {groups} groupe(s)",
+        "en": "{count} in {groups} group(s)",
+    },
+    (
+        "Maximum seconds for the journal read; default: {seconds}. With"
+        " --by-hour and no --timeout typed: {per_day} s per day, never less."
+    ): {
+        "fr": (
+            "Secondes au plus pour la lecture du journal ; par défaut :"
+            " {seconds}. Avec --by-hour et sans --timeout tapé : {per_day} s"
+            " par jour, jamais moins."
+        ),
+        "en": (
+            "Maximum seconds for the journal read; default: {seconds}. With"
+            " --by-hour and no --timeout typed: {per_day} s per day, never"
+            " less."
+        ),
+    },
+    "{count} lines read, {seconds} s": {
+        "fr": "{count} lignes lues, {seconds} s",
+        "en": "{count} lines read, {seconds} s",
+    },
+    "Hint: {hint}": {
+        "fr": "Indication : {hint}",
+        "en": "Hint: {hint}",
+    },
+    "{count} lines read in {seconds} s.": {
+        "fr": "{count} lignes lues en {seconds} s.",
+        "en": "{count} lines read in {seconds} s.",
+    },
+    "Databases: {names}": {
+        "fr": "Bases : {names}",
+        "en": "Databases: {names}",
+    },
+    "Seen: From {sender}, envelope sender {envelope} ({count}x)": {
+        "fr": ("Vu : From {sender}, expéditeur d'enveloppe {envelope} ({count}x)"),
+        "en": "Seen: From {sender}, envelope sender {envelope} ({count}x)",
+    },
+    (
+        "No active outgoing mail server is registered in the database: Odoo"
+        " sends with the smtp_* options of its configuration file. Register or"
+        " unarchive the server in Settings > Technical > Outgoing Mail"
+        " Servers, with its From Filter."
+    ): {
+        "fr": (
+            "Aucun serveur de courriel sortant actif n'est enregistré dans la"
+            " base : Odoo envoie avec les options smtp_* de son fichier de"
+            " configuration. Enregistrer ou désarchiver le serveur dans"
+            " Paramètres > Technique > Serveurs de courriel sortant, avec son"
+            " filtre « De »."
+        ),
+        "en": (
+            "No active outgoing mail server is registered in the database:"
+            " Odoo sends with the smtp_* options of its configuration file."
+            " Register or unarchive the server in Settings > Technical >"
+            " Outgoing Mail Servers, with its From Filter."
+        ),
+    },
+    "Read-only query under the unit's account, without personal data": {
+        "fr": (
+            "Requête en lecture seule sous le compte de l'unité, sans données"
+            " personnelles"
+        ),
+        "en": ("Read-only query under the unit's account, without personal data"),
+    },
+    "--with-db reads the database of a service, not --file": {
+        "fr": "--with-db lit la base d'un service, pas --file",
+        "en": "--with-db reads the database of a service, not --file",
+    },
+    "Diagnosis": {
+        "fr": "Diagnostic",
+        "en": "Diagnosis",
+    },
+    ("Odoo journal: errors only, last N hours - no summary, noise nor ACL refusals"): {
+        "fr": (
+            "Journal d'Odoo : erreurs seules, N dernières heures - ni résumé,"
+            " ni bruit, ni refus d'ACL"
+        ),
+        "en": (
+            "Odoo journal: errors only, last N hours - no summary, noise nor"
+            " ACL refusals"
+        ),
+    },
+    (
+        "Mail diagnosis: journal and database - outgoing servers, mails by"
+        " state; read-only, with sudo"
+    ): {
+        "fr": (
+            "Diagnostic des courriels : journal et base - serveurs sortants,"
+            " courriels par état ; lecture seule, avec sudo"
+        ),
+        "en": (
+            "Mail diagnosis: journal and database - outgoing servers, mails"
+            " by state; read-only, with sudo"
+        ),
+    },
+    ("Reading the database requires sudo or the account of the unit: run with sudo?"): {
+        "fr": ("Lire la base exige sudo ou le compte de l'unité : lancer avec sudo ?"),
+        "en": (
+            "Reading the database requires sudo or the account of the unit:"
+            " run with sudo?"
         ),
     },
 }

@@ -33,21 +33,31 @@ codes de couleur ANSI (`ODOO_PY_COLORS`, sortie vers un terminal) sont
 retirés. Une ligne est coupée à `LIGNE_MAX` avant toute expression
 régulière.
 
-Limite connue : journald attribue une ligne au processus qui tient le
-flux, si bien que les lignes de plusieurs workers peuvent s'entrelacer
-quand l'un écrit plus que `PIPE_BUF` d'un coup. Un nouvel en-tête clôt
-toujours l'enregistrement précédent, et une ligne de continuation va au
-dernier en-tête lu.
+Limites connues :
+
+- journald attribue une ligne au processus qui tient le flux, si bien que
+  les lignes de plusieurs workers peuvent s'entrelacer quand l'un écrit
+  plus que `PIPE_BUF` d'un coup. Un nouvel en-tête clôt toujours
+  l'enregistrement précédent, et une ligne de continuation va au dernier
+  en-tête lu ;
+- une ligne brute hors du format d'Odoo écrite par le même processus
+  (`traceback.print_exc` de gevent pour une erreur de client qui n'est pas
+  une ValueError, un `print` sur stderr) n'a pas d'en-tête : elle s'ajoute
+  à l'enregistrement précédent, dont elle prend le niveau, et ne forme
+  jamais un enregistrement à elle seule.
 
 `Analyse` range les enregistrements : traces groupées par leur dernière
 ligne d'exception, autres erreurs par logger et message normalisés,
-requêtes SQL refusées par table et raison, échecs d'envoi de courriel par
-classe (`mail_diagnostic`), bruit connu et motifs `ignorer` à part, et le
-nombre d'erreurs par heure. Seuls ERROR et CRITICAL sont « à revoir ».
+requêtes SQL refusées par table et raison, requêtes hors protocole HTTP
+(gevent, werkzeug) par adresse source, échecs d'envoi de courriel par
+classe (`mail_diagnostic`), bruit connu et motifs `ignorer` à part, refus
+d'ACL (niveau INFO) par base, opération, uid et modèle, et le nombre
+d'erreurs par heure. Seuls ERROR et CRITICAL sont « à revoir », et un
+échec d'envoi PERMANENT journalisé en WARNING (`courriels_avertis`).
 `resume_json` en donne la forme JSON stable, aux clés anglaises jamais
 traduites, que rend `log_check.py --json`. `update_module.py` partage le
 découpage et le regroupement (`enregistrements`, `analyser`), pas le
-JSON.
+JSON : son compte `a_revoir` ne porte que des ERROR et des CRITICAL.
 
 Ce module ne lit ni n'écrit aucun fichier, ne lance rien et ne traduit
 rien. Bibliothèque standard seulement, sans syntaxe postérieure à
@@ -127,6 +137,37 @@ RE_ID_COURRIEL = re.compile(
 )
 
 RAISON_ABSENTE = "reason missing"
+
+# Requête que gevent refuse avant tout traitement (octets d'une poignée de
+# main TLS, scanner) : `log_error` la passe au logger `longpolling` qu'Odoo
+# donne à son serveur gevent, au niveau ERROR, sous la forme
+# `<socket>: (from ('ADRESSE', PORT)) Invalid HTTP method: '<octets>'` ou
+# `<socket>: Invalid request (from ('ADRESSE', PORT)): <raison>`. Les
+# octets reçus varient d'une requête à l'autre : seuls le genre et
+# l'adresse servent de clé.
+LOGGERS_GEVENT = ("longpolling",)
+RE_GENRE_GEVENT = re.compile(
+    r"Invalid HTTP method|Invalid http version|Expected GET method"
+    r"|Invalid headers status|Invalid Content-Length|Invalid request",
+    re.I,
+)
+RE_ADRESSE_GEVENT = re.compile(r"\(from \('([^']*)'")
+# La même requête sur le port HTTP : `send_error` de `http.server`, journalisé
+# par werkzeug au niveau ERROR, `ADRESSE - - [date] code 400, message Bad
+# request version ('<octets>')`.
+RE_PROTOCOLE_WERKZEUG = re.compile(
+    r"^(\S+) - - \[[^\]]*\] code 400, message (Bad request version|Bad"
+    r" request syntax|Bad HTTP/0\.9 request type|Bad request)"
+)
+
+# Refus d'un droit d'accès par les ACL, journalisé au niveau INFO par
+# `ir.model.access` (`check`) et par `models` (`check_field_access_rights`,
+# suivi de `, fields: …`) : le plus souvent une page qui vérifie si
+# l'utilisateur peut la modifier, servie normalement ensuite.
+RE_ACL = re.compile(
+    r"^Access Denied by ACLs for operation: (\w+), uid: (\d+),"
+    r" model: ([\w.]+)"
+)
 
 
 def _date_odoo(jour, heure, millis):
@@ -276,6 +317,39 @@ def est_requete_refusee(enregistrement):
     )
 
 
+def protocole(enregistrement):
+    """(adresse, genre) d'une requête qu'un serveur d'Odoo refuse avant de
+    la traiter, lue dans l'en-tête seul, ou None. `genre` est la raison en
+    minuscules (`invalid http method`, `bad request version`…) ;
+    `adresse` vaut "?" quand le message n'en porte pas."""
+    message = enregistrement.message
+    if enregistrement.logger in LOGGERS_GEVENT:
+        genre = RE_GENRE_GEVENT.search(message)
+        if genre is None:
+            return None
+        adresse = RE_ADRESSE_GEVENT.search(message)
+        return (
+            (adresse.group(1) if adresse else "") or "?",
+            genre.group(0).lower(),
+        )
+    if enregistrement.logger == "werkzeug":
+        trouve = RE_PROTOCOLE_WERKZEUG.match(message)
+        if trouve:
+            return trouve.group(1), trouve.group(2).lower()
+    return None
+
+
+def refus_acl(enregistrement):
+    """(opération, uid, modèle) d'un refus d'ACL lu dans l'en-tête, ou
+    None."""
+    if not enregistrement.message.startswith("Access Denied by ACLs"):
+        return None
+    trouve = RE_ACL.match(enregistrement.message)
+    if trouve is None:
+        return None
+    return trouve.group(1), int(trouve.group(2)), trouve.group(3)
+
+
 class Decoupeur:
     """Découpe des lignes en enregistrements, une ligne à la fois.
 
@@ -362,17 +436,27 @@ def enregistrements(lignes, decoupeur=None):
 
 # --- Bruit connu -----------------------------------------------------------
 #
-# Chaque entrée : (identifiant stable, test sur un enregistrement ERROR ou
-# CRITICAL). Un test lit l'en-tête (logger et message) ou le titre de la
-# trace, jamais les cadres : un chemin de module dans un cadre ne doit pas
-# cacher une erreur sans rapport. La liste reste courte ; `ignorer` ajoute
-# les motifs propres à une installation.
+# Chaque entrée : (identifiant stable, test sur un enregistrement WARNING,
+# ERROR ou CRITICAL). Un test lit l'en-tête (logger et message) ou le titre
+# de la trace, jamais les cadres : un chemin de module dans un cadre ne
+# doit pas cacher une erreur sans rapport. Un ERROR reconnu sort des
+# erreurs à revoir et compte dans `Analyse.ignores` ; un WARNING reconnu
+# compte dans `Analyse.avertissements_connus`. La liste reste courte ;
+# `ignorer` ajoute les motifs propres à une installation.
 
 RE_CARTE_SOURCE = re.compile(r"\.map should have been generated through debug")
 RE_REPRISE = re.compile(
     r"could not serialize access due to concurrent update|deadlock detected"
 )
 RE_VAPID = re.compile(r"InvalidVapidError")
+RE_OAUTH_REQUETE = re.compile(r"\binvalid_request\b")
+RE_ACCES_REFUSE = re.compile(r"\bAccessDenied\b")
+RE_ABONNEMENT_PUSH = re.compile(r"mail_push_device_endpoint_unique")
+RE_DBFILTER = re.compile(r"but dbfilter rejects it")
+RE_ARGUMENTS_IGNORES = re.compile(r" called ignoring args ")
+RE_CSRF = re.compile(
+    r"^No CSRF validation token provided|^CSRF validation failed on path"
+)
 
 
 def _carte_source(rec):
@@ -401,11 +485,133 @@ def _vapid(rec):
     )
 
 
+def _oauth_requete_invalide(rec):
+    """Le fournisseur OAuth refuse un jeton absent, expiré ou forgé (URL de
+    retour rechargée, robot sur `/auth_oauth/signin`) : `auth_oauth`
+    journalise l'exception au niveau ERROR et renvoie à la page de
+    connexion."""
+    return rec.logger == "odoo.addons.auth_oauth.controllers.main" and bool(
+        rec.titre and RE_OAUTH_REQUETE.search(rec.titre)
+    )
+
+
+def _acces_editeur(rec):
+    """En 18, `web_editor` lève AccessDenied quand un visiteur public
+    s'abonne par le websocket au canal de collaboration d'un
+    enregistrement, au lieu d'ignorer ce canal : le navigateur ne reçoit
+    alors plus aucune notification en temps réel jusqu'au rechargement de
+    la page. Le correctif vit dans les sources d'Odoo 18 ; l'entrée ne
+    vaut que pour cette version (`BRUIT_VERSIONS`)."""
+    return rec.logger == "odoo.addons.bus.websocket" and bool(
+        rec.titre and RE_ACCES_REFUSE.search(rec.titre)
+    )
+
+
+def _abonnement_push_double(rec):
+    """Un navigateur se réabonne aux notifications push avec un point de
+    terminaison qu'Odoo connaît déjà : la contrainte d'unicité refuse la
+    copie, l'abonnement existant reste valide. Lu dans la raison de la
+    requête refusée ou dans le titre de la trace."""
+    if est_requete_refusee(rec):
+        return bool(RE_ABONNEMENT_PUSH.search(raison_sql(rec)))
+    return bool(rec.titre and RE_ABONNEMENT_PUSH.search(rec.titre))
+
+
+def _dbfilter(rec):
+    """Un navigateur revient avec la session d'une base que `dbfilter`
+    écarte (copie, base d'essai) : Odoo ferme cette session."""
+    return rec.logger == "odoo.http" and bool(RE_DBFILTER.search(rec.message))
+
+
+def _arguments_ignores(rec):
+    """Un client web resté en cache envoie un argument que la route de
+    cette version n'attend plus ; Odoo l'ignore et sert la requête."""
+    return rec.logger == "odoo.http" and bool(RE_ARGUMENTS_IGNORES.search(rec.message))
+
+
+def _csrf(rec):
+    """Un formulaire arrive sans jeton CSRF valide : un robot qui poste
+    sur le site, ou une page restée ouverte au-delà de la vie du jeton.
+    Odoo refuse la requête."""
+    return rec.logger == "odoo.http" and bool(RE_CSRF.search(rec.message))
+
+
 BRUIT_CONNU = (
     ("sourcemap", _carte_source),
     ("serialization_retry", _reprise_serialisation),
     ("vapid", _vapid),
+    ("oauth_invalid_request", _oauth_requete_invalide),
+    ("web_editor_access", _acces_editeur),
+    ("push_device_duplicate", _abonnement_push_double),
+    ("dbfilter", _dbfilter),
+    ("ignored_args", _arguments_ignores),
+    ("csrf", _csrf),
 )
+
+# Versions majeures d'Odoo où une entrée de BRUIT_CONNU s'applique ; une
+# entrée absente vaut pour toutes. Une version inconnue les applique
+# toutes.
+BRUIT_VERSIONS = {"web_editor_access": (18,)}
+
+
+# --- Indications par exception ---------------------------------------------
+#
+# (identifiant stable, motif cherché dans le titre d'une trace, jamais
+# dans les cadres). La première qui répond l'emporte : les exceptions
+# propres à Odoo et à psycopg2 passent avant les exceptions génériques de
+# Python, qu'un titre d'Odoo peut citer dans son message. Le texte de
+# chaque indication vit dans `log_check.INDICES`.
+
+INDICES_TRACE = (
+    ("access", re.compile(r"\b(?:AccessError|AccessDenied)\b")),
+    ("missing_record", re.compile(r"\bMissingError\b")),
+    (
+        "validation",
+        re.compile(r"\b(?:ValidationError|UserError|RedirectWarning)\b"),
+    ),
+    (
+        "concurrency",
+        re.compile(
+            r"SerializationFailure|LockNotAvailable|could not serialize"
+            r"|deadlock detected"
+        ),
+    ),
+    (
+        "database_connection",
+        re.compile(
+            r"psycopg2\.(?:errors\.)?(?:OperationalError|InterfaceError)"
+            r"|connection already closed|too many clients|\bPoolError\b"
+        ),
+    ),
+    ("memory", re.compile(r"\bMemoryError\b")),
+    (
+        "time_limit",
+        re.compile(r"\bTimeoutError\b|\bQueryCanceled\b|limit_time"),
+    ),
+    (
+        "http_client",
+        re.compile(
+            r"werkzeug\.exceptions\.(?:NotFound|BadRequest|Forbidden"
+            r"|MethodNotAllowed)\b"
+        ),
+    ),
+    (
+        "programming",
+        re.compile(
+            r"^(?:[\w]+\.)*(?:KeyError|AttributeError|TypeError|IndexError"
+            r"|ValueError|NameError)\b"
+        ),
+    ),
+)
+
+
+def indice_trace(titre):
+    """L'identifiant de l'indication qui répond au titre d'une trace, ou
+    None."""
+    for identifiant, motif in INDICES_TRACE:
+        if titre and motif.search(titre):
+            return identifiant
+    return None
 
 
 # --- Analyse ---------------------------------------------------------------
@@ -451,11 +657,33 @@ class Groupe:
             self.dernier = rec.quand
 
 
+class GroupeProtocole(Groupe):
+    """Les requêtes hors protocole d'une même adresse source : `adresse`
+    et les `genres` vus (`protocole`)."""
+
+    __slots__ = ("adresse", "genres")
+
+    def __init__(self, adresse, rec):
+        super().__init__(f"protocol: {adresse}", adresse, rec)
+        self.adresse = adresse
+        self.genres = set()
+
+
 class GroupeCourriel:
     """Les échecs d'envoi d'une même classe : nombre, heures, ids des
-    courriels nommés par le journal."""
+    courriels nommés par le journal, `bases` ({base: nombre})
+    et `expediteurs` ({(From, expéditeur d'enveloppe): nombre}, tels que le
+    serveur SMTP les cite)."""
 
-    __slots__ = ("classe", "nombre", "premier", "dernier", "ids")
+    __slots__ = (
+        "classe",
+        "nombre",
+        "premier",
+        "dernier",
+        "ids",
+        "bases",
+        "expediteurs",
+    )
 
     def __init__(self, classe, rec):
         self.classe = classe
@@ -463,13 +691,20 @@ class GroupeCourriel:
         self.premier = rec.quand
         self.dernier = rec.quand
         self.ids = set()
+        self.bases = collections.Counter()
+        self.expediteurs = collections.Counter()
 
     def compter(self, rec):
         self.nombre += 1
         self.premier = min(self.premier, rec.quand)
         self.dernier = max(self.dernier, rec.quand)
-        for trouve in RE_ID_COURRIEL.finditer(rec.texte()):
+        texte = rec.texte()
+        for trouve in RE_ID_COURRIEL.finditer(texte):
             self.ids.add(int(trouve.group(1) or trouve.group(2)))
+        self.bases[rec.base] += 1
+        paire = mail_diagnostic.expediteurs(texte)
+        if paire:
+            self.expediteurs[paire] += 1
 
 
 def _trier(groupes):
@@ -484,29 +719,52 @@ class Analyse:
     de la trace, jamais dans les cadres. `builtin` : appliquer aussi
     `BRUIT_CONNU`. `depuis` / `jusqu` : bornes en secondes Unix ; un
     enregistrement hors de la fenêtre n'est pas compté du tout.
+    `version` : version majeure d'Odoo, qui écarte les entrées de bruit
+    d'une autre version (`BRUIT_VERSIONS`) ; None les garde toutes.
+
+    `a_revoir` ne compte que des ERROR et des CRITICAL ;
+    `courriels_avertis` compte les WARNING qui portent un échec d'envoi
+    PERMANENT, et `total_a_revoir()` les deux.
     """
 
-    def __init__(self, ignorer=(), builtin=True, depuis=None, jusqu=None):
+    def __init__(self, ignorer=(), builtin=True, depuis=None, jusqu=None, version=None):
         self.ignorer = list(ignorer)
         self.builtin = builtin
         self.depuis = depuis
         self.jusqu = jusqu
+        self.version = version
         self.enregistrements = 0
         self.a_revoir = 0
+        self.courriels_avertis = 0
         self.premier = None
         self.dernier = None
         self.tracebacks = {}
         self.erreurs = {}
         self.sql = {}
+        self.protocole = {}
         self.courriels = {}
         self.ignores = collections.OrderedDict()
+        self.avertissements_connus = collections.Counter()
+        self.acl = collections.Counter()
         self.par_heure = collections.Counter()
+
+    def total_a_revoir(self):
+        """Les ERROR et CRITICAL à revoir, plus les échecs d'envoi
+        PERMANENTS journalisés en WARNING."""
+        return self.a_revoir + self.courriels_avertis
 
     def _ignore(self, rec):
         """L'étiquette qui fait ignorer `rec`, ou None : identifiant du
         bruit connu, ou `--ignore MOTIF`."""
         if self.builtin:
             for identifiant, test in BRUIT_CONNU:
+                versions = BRUIT_VERSIONS.get(identifiant)
+                if (
+                    versions
+                    and self.version is not None
+                    and self.version not in versions
+                ):
+                    continue
                 if test(rec):
                     return identifiant
         for motif in self.ignorer:
@@ -528,12 +786,19 @@ class Analyse:
             self.premier = rec.quand
         if self.dernier is None or rec.quand > self.dernier:
             self.dernier = rec.quand
+        if rec.niveau == "INFO":
+            refus = refus_acl(rec)
+            if refus:
+                self.acl[(rec.base,) + refus] += 1
+            return
         if rec.niveau not in NIVEAUX_COURRIEL:
             return
         etiquette = self._ignore(rec)
         if etiquette:
             if rec.niveau in NIVEAUX_REVUS:
                 self.ignores[etiquette] = self.ignores.get(etiquette, 0) + 1
+            elif not etiquette.startswith("--ignore "):
+                self.avertissements_connus[etiquette] += 1
             return
         classe = mail_diagnostic.classer(rec.texte())
         if classe is not None:
@@ -541,6 +806,11 @@ class Analyse:
             if groupe is None:
                 groupe = self.courriels[classe.id] = GroupeCourriel(classe, rec)
             groupe.compter(rec)
+            if classe.permanent and rec.niveau not in NIVEAUX_REVUS:
+                # Un renvoi échoue de nouveau tant que le réglage n'est pas
+                # corrigé : l'échec compte au verdict de log_check, à part
+                # des ERROR que lit update_module.
+                self.courriels_avertis += 1
         if rec.niveau in NIVEAUX_REVUS:
             self.a_revoir += 1
             jour = rec.quand.strftime("%Y-%m-%d")
@@ -548,9 +818,19 @@ class Analyse:
             self._grouper(rec).compter(rec)
 
     def _grouper(self, rec):
-        """Le groupe d'un enregistrement à revoir, créé au besoin : trace
-        par exception finale, requête refusée par table et raison, autre
-        erreur par logger et message."""
+        """Le groupe d'un enregistrement à revoir, créé au besoin : requête
+        hors protocole par adresse source, trace par exception finale,
+        requête refusée par table et raison, autre erreur par logger et
+        message."""
+        refus = protocole(rec)
+        if refus:
+            adresse, genre = refus
+            groupe = self.protocole.get(adresse)
+            if groupe is None:
+                groupe = self.protocole[adresse] = GroupeProtocole(adresse, rec)
+            groupe.genres.add(genre)
+            groupe.titre = f"{adresse}: {', '.join(sorted(groupe.genres))}"
+            return groupe
         if rec.trace:
             cle = cle_message(rec.titre)
             groupe = self.tracebacks.get(cle)
@@ -587,16 +867,26 @@ class Analyse:
     def groupes_sql(self):
         return _trier(self.sql.values())
 
+    def groupes_protocole(self):
+        return _trier(self.protocole.values())
+
     def groupes_a_revoir(self):
-        """Traces, erreurs et requêtes refusées, ensemble, par nombre."""
+        """Traces, erreurs, requêtes refusées et requêtes hors protocole,
+        ensemble, par nombre."""
         return _trier(
             list(self.tracebacks.values())
             + list(self.erreurs.values())
             + list(self.sql.values())
+            + list(self.protocole.values())
         )
 
     def groupes_courriels(self):
         return sorted(self.courriels.values(), key=lambda g: (-g.nombre, g.classe.id))
+
+    def refus_acl(self):
+        """[((base, opération, uid, modèle), nombre)], par nombre
+        décroissant puis par clé."""
+        return sorted(self.acl.items(), key=lambda e: (-e[1], e[0]))
 
 
 def analyser(recs, ignorer=(), builtin=True, depuis=None, jusqu=None):
@@ -607,13 +897,39 @@ def analyser(recs, ignorer=(), builtin=True, depuis=None, jusqu=None):
     return analyse
 
 
-def resume_json(analyse, source=None, fenetre=None, etat=None, code=0, version=None):
+def _compter(compteur):
+    """Un Counter en liste `[{"label", "count"}]`, par nombre décroissant
+    puis par étiquette."""
+    return [
+        {"label": etiquette, "count": nombre}
+        for etiquette, nombre in sorted(compteur.items(), key=lambda e: (-e[1], e[0]))
+    ]
+
+
+def resume_json(
+    analyse,
+    source=None,
+    fenetre=None,
+    etat=None,
+    code=0,
+    version=None,
+    redemarrage=None,
+    details=False,
+    base=None,
+):
     """Le bilan en dict sérialisable, aux clés stables et anglaises.
 
     `source` : {"kind", "unit", "path"} ; `fenetre` : {"mode", "since",
     "until"} ; `etat` : {"saved", "path", "reason"} ; `version` : version
     majeure d'Odoo, qui choisit le réglage conseillé pour un échec
-    d'envoi. Les textes de réglage restent en anglais.
+    d'envoi. Les textes de réglage restent en anglais. `redemarrage` :
+    l'heure (secondes Unix) du dernier démarrage de l'unité ; chaque
+    groupe à revoir porte alors `before_restart`, vrai quand sa dernière
+    occurrence le précède, et None sans cette heure. `details` : les
+    adresses de courriel en clair (expéditeurs des échecs d'envoi, clés,
+    titres et échantillons des traces et des erreurs), sinon masquées
+    (`mail_diagnostic.masquer_adresse`). `base` : la clé `database`,
+    l'état lu dans la base par `log_check.py --with-db`, None sans lui.
     """
 
     def commun(groupe):
@@ -623,59 +939,99 @@ def resume_json(analyse, source=None, fenetre=None, etat=None, code=0, version=N
             "last": iso(groupe.dernier),
         }
 
+    def avant(groupe):
+        if redemarrage is None:
+            return None
+        return groupe.dernier.timestamp() < redemarrage
+
+    def adresse(texte):
+        return texte if details else mail_diagnostic.masquer_adresse(texte)
+
     tracebacks = []
     for g in analyse.groupes_tracebacks():
         entree = {
-            "key": g.cle,
-            "headline": g.titre,
+            "key": adresse(g.cle),
+            "headline": adresse(g.titre),
             "logger": g.logger,
             "db": g.base,
         }
         entree.update(commun(g))
-        entree["sample"] = g.echantillon[:ECHANTILLON_JSON]
+        entree["sample"] = [
+            adresse(ligne) for ligne in g.echantillon[:ECHANTILLON_JSON]
+        ]
         entree["sql"] = g.sql
+        entree["hint"] = indice_trace(g.titre)
+        entree["before_restart"] = avant(g)
         tracebacks.append(entree)
     erreurs = []
     for g in analyse.groupes_erreurs():
-        entree = {"key": g.cle, "logger": g.logger, "db": g.base}
+        entree = {"key": adresse(g.cle), "logger": g.logger, "db": g.base}
         entree.update(commun(g))
-        entree["sample"] = g.echantillon[:ECHANTILLON_JSON]
+        entree["sample"] = [
+            adresse(ligne) for ligne in g.echantillon[:ECHANTILLON_JSON]
+        ]
+        entree["before_restart"] = avant(g)
         erreurs.append(entree)
     sql = []
     for g in analyse.groupes_sql():
         entree = {"table": g.table, "reason": g.raison or RAISON_ABSENTE}
         entree.update(commun(g))
+        entree["before_restart"] = avant(g)
         sql.append(entree)
+    protocole_ = []
+    for g in analyse.groupes_protocole():
+        entree = {"address": g.adresse, "kinds": sorted(g.genres)}
+        entree.update(commun(g))
+        entree["logger"] = g.logger
+        entree["before_restart"] = avant(g)
+        protocole_.append(entree)
     courriels = []
     for g in analyse.groupes_courriels():
         entree = {"class": g.classe.id, "permanent": g.classe.permanent}
         entree.update(commun(g))
         entree["mail_ids"] = sorted(g.ids)
         entree["setting"] = mail_diagnostic.reglage(g.classe.id, version)
+        entree["databases"] = dict(sorted(g.bases.items()))
+        entree["senders"] = [
+            {
+                "from": adresse(de),
+                "envelope": adresse(enveloppe),
+                "count": nombre,
+            }
+            for (de, enveloppe), nombre in sorted(
+                g.expediteurs.items(), key=lambda e: (-e[1], e[0])
+            )
+        ]
         courriels.append(entree)
     par_heure = {}
     for (jour, heure), nombre in sorted(analyse.par_heure.items()):
         par_heure.setdefault(jour, {})[f"{heure:02d}"] = nombre
+    acl = [
+        {
+            "db": base,
+            "operation": operation,
+            "uid": uid,
+            "model": modele,
+            "count": nombre,
+        }
+        for (base, operation, uid, modele), nombre in analyse.refus_acl()
+    ]
     return collections.OrderedDict(
         (
             ("version", 1),
             ("source", source or {}),
             ("window", fenetre or {}),
             ("records", analyse.enregistrements),
-            ("to_review", analyse.a_revoir),
+            ("to_review", analyse.total_a_revoir()),
             ("tracebacks", tracebacks),
             ("errors", erreurs),
             ("sql", sql),
+            ("protocol", protocole_),
             ("mail", courriels),
-            (
-                "ignored",
-                [
-                    {"label": etiquette, "count": nombre}
-                    for etiquette, nombre in sorted(
-                        analyse.ignores.items(), key=lambda e: (-e[1], e[0])
-                    )
-                ],
-            ),
+            ("ignored", _compter(analyse.ignores)),
+            ("known_warnings", _compter(analyse.avertissements_connus)),
+            ("acl_denied", acl),
+            ("database", base),
             ("by_hour", par_heure),
             ("state", etat or {}),
             ("exit_code", code),

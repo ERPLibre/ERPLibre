@@ -91,6 +91,7 @@ EXEMPLES = {
         "top": 5,
         "timeout": 60,
         "verbose": True,
+        "with_db": True,
     },
     "mail_retry": {"days": 14, "timeout": 120, "verbose": True},
     "health_check": {
@@ -196,6 +197,13 @@ CAS = {
         (["--file", "/var/tmp/exemple.log", "--since-last"], 0, 0),
         (["--since", "2026-01-01", "--until", "2026-01-02"], 0, 0),
         (["--since-last", "--until", "2026-01-02"], 2, 2),
+        (["--by-hour", "--days", "30", "--errors-only"], 0, 0),
+        (
+            ["--last", "2", "--with-db", "--details", "--db", "exemple_db"],
+            0,
+            0,
+        ),
+        (["--with-db", "--file", "/var/tmp/exemple.log"], 2, 2),
         (
             [
                 "--namespace",
