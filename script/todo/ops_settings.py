@@ -91,6 +91,18 @@ AIDES_AUDIT = {
     "no_guests": N_("Do not measure each container and VM."),
     "top": N_("Number of guests shown in the text report, busiest on the disks first."),
     "verbose": N_("Show each external command run."),
+    "no_state": N_(
+        "Neither read nor write the state file of the host, which compares"
+        " the failure counters of a run with the previous one."
+    ),
+    "parent_files": N_(
+        "Look for files stored directly on parent ZFS datasets, outside any"
+        " guest disk, by a bounded walk."
+    ),
+    "collect": N_(
+        "Run the read-only commands attached to the suggestions and add"
+        " their output to the report."
+    ),
 }
 
 # Notes ajoutées à l'aide d'un champ dont l'effet diffère de ce que son nom
@@ -953,15 +965,16 @@ def chemin_hote(slug):
     return os.path.join(profil.racine_profils(RACINE), "host", f"{slug}.json")
 
 
-def chemin_rapport_audit(slug, quand=None):
-    """`<racine des profils>/audit/<slug>-AAAAMMJJ-HHMMSS.json` : le rapport
-    JSON d'un audit d'hôte, rangé à part des profils de `host/` qu'il ne
-    doit pas imiter ; `quand` (datetime, maintenant par défaut) le date."""
+def chemin_rapport_audit(slug, quand=None, extension="json"):
+    """`<racine des profils>/audit/<slug>-AAAAMMJJ-HHMMSS.<extension>` : le
+    rapport JSON (ou l'état brut, `md`) d'un audit d'hôte, rangé à part des
+    profils de `host/` qu'il ne doit pas imiter ; `quand` (datetime,
+    maintenant par défaut) le date."""
     quand = quand or datetime.datetime.now()
     return os.path.join(
         profil.racine_profils(RACINE),
         "audit",
-        f"{slug}-{quand:%Y%m%d-%H%M%S}.json",
+        f"{slug}-{quand:%Y%m%d-%H%M%S}.{extension}",
     )
 
 

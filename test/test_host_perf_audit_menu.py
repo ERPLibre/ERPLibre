@@ -504,5 +504,223 @@ class TestRapportJson(unittest.TestCase):
         popen.assert_called_once_with(["x"], stdin=None, stdout="f")
 
 
+class TestModesDeLAudit(unittest.TestCase):
+    """Santé, état brut, intérieur des invités, latence des E/S et retrait
+    du fichier d'état, depuis Production (ce poste) et depuis le menu
+    Proxmox (hôte retenu) : options transmises, durée demandée ou non,
+    sudo proposé ou exigé hors root, état brut rangé en 0600 sous
+    `audit/`, bilan des codes de la santé."""
+
+    def dossier(self):
+        return os.path.join(profil.racine_profils(), "audit")
+
+    def fichiers(self):
+        try:
+            return sorted(os.listdir(self.dossier()))
+        except FileNotFoundError:
+            return []
+
+    def setUp(self):
+        for nom in self.fichiers():
+            os.unlink(os.path.join(self.dossier(), nom))
+
+    def local(self, methode, lanceur, reponses=(), confirmations=(), uid=1000):
+        """Joue une entrée de Production ; rend ce qui a été affiché et la
+        liste des questions de confirmation posées."""
+        sortie = io.StringIO()
+        todo = TODO.__new__(TODO)
+        questions = []
+
+        def confirmer(question, default=False):
+            questions.append(question)
+            return reponses_confirm.pop(0)
+
+        reponses_confirm = list(confirmations)
+        with (
+            mock.patch("builtins.input", side_effect=list(reponses)),
+            mock.patch("sys.stdout", sortie),
+            mock.patch.object(ops_menu, "lancer_en_direct", lanceur),
+            mock.patch.object(ops_menu.os, "geteuid", return_value=uid),
+            mock.patch.object(ops_menu.click, "confirm", side_effect=confirmer),
+        ):
+            getattr(todo, methode)()
+        return sortie.getvalue(), questions
+
+    def distant(self, reponses, lanceur, confirmations=()):
+        sortie = io.StringIO()
+        with (
+            mock.patch("builtins.input", side_effect=list(reponses)),
+            mock.patch("sys.stdout", sortie),
+            mock.patch(
+                "script.todo.proxmox_menu.click.confirm",
+                side_effect=list(confirmations),
+            ),
+        ):
+            todo_avec_hote()._pve_perf_modes(runner=lanceur)
+        return sortie.getvalue()
+
+    def test_sante_sans_duree_sudo_propose(self):
+        lanceur = FauxLanceur()
+        _affiche, questions = self.local(
+            "_ops_perf_health", lanceur, confirmations=[False]
+        )
+        self.assertEqual(lanceur.appels[0]["argv"], [sys.executable, AUDIT, "--health"])
+        self.assertEqual(
+            lanceur.appels[0]["timeout"],
+            ops_menu.DELAI_SANS_MESURE_S + ops_menu.MARGE_AUDIT_S,
+        )
+        self.assertEqual(
+            questions,
+            [todo_i18n.t("SMART and the kernel journal need root: run it with sudo?")],
+        )
+        lanceur = FauxLanceur()
+        self.local("_ops_perf_health", lanceur, confirmations=[True])
+        self.assertEqual(
+            lanceur.appels[0]["argv"],
+            ["sudo", sys.executable, AUDIT, "--health"],
+        )
+
+    def test_en_root_aucune_question(self):
+        lanceur = FauxLanceur()
+        _affiche, questions = self.local(
+            "_ops_perf_inside", lanceur, reponses=["90"], uid=0
+        )
+        self.assertEqual(questions, [])
+        self.assertEqual(
+            lanceur.appels[0]["argv"],
+            [sys.executable, AUDIT, "--duration", "90", "--inside"],
+        )
+        self.assertEqual(
+            lanceur.appels[0]["timeout"],
+            90 + ops_menu.DELAI_INTERIEUR_S + ops_menu.MARGE_AUDIT_S,
+        )
+
+    def test_root_exige_refus_rien_n_est_lance(self):
+        for methode in ("_ops_perf_inside", "_ops_perf_io_latency"):
+            with self.subTest(methode=methode):
+                lanceur = FauxLanceur()
+                affiche, questions = self.local(
+                    methode, lanceur, reponses=["90"], confirmations=[False]
+                )
+                self.assertEqual(lanceur.appels, [])
+                self.assertEqual(
+                    questions,
+                    [todo_i18n.t("This mode needs root: run it with sudo?")],
+                )
+                self.assertIn(todo_i18n.t("Cancelled."), affiche)
+        lanceur = FauxLanceur()
+        self.local(
+            "_ops_perf_io_latency",
+            lanceur,
+            reponses=["90"],
+            confirmations=[True],
+        )
+        self.assertEqual(
+            lanceur.appels[0]["argv"],
+            [
+                "sudo",
+                sys.executable,
+                AUDIT,
+                "--duration",
+                "90",
+                "--io-latency",
+            ],
+        )
+
+    def test_retrait_confirme_d_abord(self):
+        lanceur = FauxLanceur()
+        affiche, _q = self.local(
+            "_ops_perf_remove_state", lanceur, confirmations=[False]
+        )
+        self.assertEqual(lanceur.appels, [])
+        self.assertIn(todo_i18n.t("Cancelled."), affiche)
+        lanceur = FauxLanceur()
+        self.local("_ops_perf_remove_state", lanceur, confirmations=[True, True])
+        self.assertEqual(
+            lanceur.appels[0]["argv"],
+            ["sudo", sys.executable, AUDIT, "--remove-state"],
+        )
+
+    def test_etat_brut_local_range_en_0600(self):
+        lanceur = FauxLanceur(json=b"# Raw state of exemple\n")
+        affiche, _q = self.local("_ops_perf_raw_state", lanceur)
+        self.assertEqual(
+            lanceur.appels[0]["argv"], [sys.executable, AUDIT, "--raw-state"]
+        )
+        noms = self.fichiers()
+        self.assertEqual(len(noms), 1)
+        self.assertTrue(noms[0].startswith("local-"))
+        self.assertTrue(noms[0].endswith(".md"))
+        chemin = os.path.join(self.dossier(), noms[0])
+        self.assertEqual(os.stat(chemin).st_mode & 0o777, 0o600)
+        self.assertEqual(lanceur.appels[0]["stdout"], chemin)
+        self.assertIn(todo_i18n.t("Raw state saved (private):") + " " + chemin, affiche)
+        # Rangé sous la racine des profils, jamais ailleurs dans le dépôt.
+        self.assertTrue(chemin.startswith(profil.racine_profils()))
+
+    def test_distant(self):
+        for reponses, attendu, extension in (
+            (["1", "1"], "python3 -I - --health", None),
+            (["2", "1"], "python3 -I - --raw-state", ".md"),
+            (["3", "1", "10m"], "python3 -I - --duration 600 --inside", None),
+            (
+                ["4", "1", "10m"],
+                "python3 -I - --duration 600 --io-latency",
+                None,
+            ),
+        ):
+            with self.subTest(attendu=attendu):
+                self.setUp()
+                lanceur = FauxLanceur(json=b"x\n")
+                self.distant(reponses, lanceur)
+                appel = lanceur.appels[0]
+                self.assertEqual(appel["argv"][-1], attendu)
+                self.assertEqual(appel["stdin"], AUDIT)
+                if extension:
+                    self.assertTrue(appel["stdout"].endswith(extension))
+                    nom = os.path.basename(appel["stdout"])
+                    self.assertTrue(nom.startswith("pve-root@pve.example.org-"))
+                else:
+                    self.assertIsNone(appel["stdout"])
+        lanceur = FauxLanceur()
+        self.distant(["3", "1", "10m"], lanceur)
+        self.assertEqual(
+            lanceur.appels[0]["timeout"],
+            600 + ops_menu.DELAI_INTERIEUR_S + ops_menu.MARGE_AUDIT_S,
+        )
+
+    def test_distant_retrait_et_choix_inconnu(self):
+        lanceur = FauxLanceur()
+        self.distant(["5", "1"], lanceur, confirmations=[False])
+        self.assertEqual(lanceur.appels, [])
+        self.distant(["5", "1"], lanceur, confirmations=[True])
+        self.assertEqual(lanceur.appels[0]["argv"][-1], "python3 -I - --remove-state")
+        lanceur = FauxLanceur()
+        affiche = self.distant(["9"], lanceur)
+        self.assertEqual(lanceur.appels, [])
+        self.assertIn(todo_i18n.t("Cancelled."), affiche)
+
+    def test_distant_vers_ce_poste(self):
+        lanceur = FauxLanceur()
+        with mock.patch.object(ops_menu.os, "geteuid", return_value=0):
+            self.distant(["1", "2"], lanceur)
+        self.assertEqual(lanceur.appels[0]["argv"], [sys.executable, AUDIT, "--health"])
+
+    def test_bilan_de_la_sante(self):
+        for code, attendu in (
+            (0, "Healthy: nothing to watch."),
+            (1, "Something to watch: see the findings above."),
+            (3, "A problem to fix: see the findings above."),
+        ):
+            with self.subTest(code=code):
+                affiche = self.distant(["1", "1"], FauxLanceur(code))
+                self.assertIn(todo_i18n.t(attendu), affiche)
+        affiche = self.distant(["1", "1"], FauxLanceur(2))
+        self.assertIn(
+            todo_i18n.t("The audit could not run (code 2): see the message above."),
+            affiche,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

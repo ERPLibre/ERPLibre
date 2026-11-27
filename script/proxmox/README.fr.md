@@ -82,6 +82,7 @@ atteignent les invités Proxmox par les entrées `~/.ssh/config` que l'entrée 1
 [5] Lister (qm list)       [12] Statistiques               [19] Changer d'hôte
 [6] Adresse IP d'une VM    [13] Configuration SSH          [20] Audit de performance
 [7] Console d'une VM       [14] Tunnel bureau distant *   [21] Rapport JSON de l'audit
+                                                           [22] Modes de l'audit
                                         * code partagé avec le menu QEMU/KVM
 ```
 
@@ -142,7 +143,10 @@ ressource — `ok`, `watch` ou `limiting` — pour le processeur, la mémoire,
 les disques et le réseau, la réponse à « des disques SSD sont-ils
 justifiés ? », et les réglages à envisager (compression et atime ZFS,
 maximum de l'ARC, `vm.swappiness`, options des disques de VM…), chacun
-**affiché** avec la commande qui l'appliquerait. Rien n'est jamais modifié.
+**affiché** avec la commande qui l'appliquerait. Aucun réglage n'est
+jamais modifié : en root, l'audit n'écrit que son propre fichier d'état
+(voir plus bas), et avec `--io-latency`, `kernel.task_delayacct` le temps
+de la mesure.
 
 Il couvre la pression (PSI, `/proc/pressure`), l'utilisation et l'attente
 de chaque disque (un disque rotatif est jugé sur son utilisation et son
@@ -300,8 +304,77 @@ Codes de sortie : 0 audit
 fait, 2 impossible (arguments, profil refusé), 130 interrompu avant la
 mesure.
 
+**État entre deux passages.** En root, chaque audit et chaque `--health`
+gardent les compteurs qui annoncent une panne — attributs SMART, erreurs
+READ/WRITE/CKSUM des pools — dans `/var/lib/erplibre-host-audit/state.json`
+(dossier 0700, fichier 0600, remplacé d'un seul renommage), et le passage
+suivant signale tout compteur qui a augmenté, pour le même modèle de
+disque ; aucune mesure de performance n'y est gardée. `--no-state` ne le
+lit ni ne l'écrit, `--remove-state` le retire et s'arrête (`TODO ›
+Exécuter › Production › Audit de l'hôte › Retirer le fichier d'état`, ou
+l'entrée `[22]` de ce menu pour l'hôte distant).
+
+**Autres modes.** L'entrée `[22]` de ce menu, et les entrées qui suivent
+le rapport JSON dans `TODO › Exécuter › Production › Audit de l'hôte`, les
+lancent sur l'hôte distant ou sur ce poste :
+
+- `--health` : l'état de l'hôte en quelques secondes, sans mesure :
+  verdict et compteurs de panne SMART (5, 187, 197, 198 dès qu'ils
+  quittent 0 ; 188 et 199 seulement quand ils augmentent), usure et
+  réserve NVMe, température des disques, état des pools, erreurs,
+  fichiers endommagés, âge du scrub et remplissage, RAID logiciel dégradé,
+  messages du noyau des dernières 24 h sur un disque ou une tâche bloquée,
+  racine presque pleine, disques de conteneurs presque pleins, sauvegardes
+  en échec sur 3 jours ou aucune en 2 jours alors qu'un job est actif, et
+  `smartmontools` ou `zfs-zed` inactif. Code de sortie 0 sain, 1 à
+  surveiller, 3 problème (2 reste « impossible ») ; le menu propose sudo.
+- `--raw-state` : l'état brut de l'hôte en Markdown sur stdout — la sortie
+  de commandes de lecture (`zpool`, `zfs`, `df`, `lsblk`, `pvesm`,
+  `pct`/`qm list`, minuteries, journal du noyau de 3 jours, processus,
+  `smartctl -a` en root), `/proc/mdstat`, PSI, ARC, paramètres du module
+  ZFS, `storage.cfg`, `jobs.cfg`, `vzdump.conf`, tâches Proxmox de 7
+  jours, la configuration de chaque invité et le fichier d'état —, toute
+  valeur qui ressemble à un mot de passe, un jeton ou une clé masquée
+  (`***`). Rien n'est mesuré. Les menus ne la gardent que sur ce poste,
+  dans `private/production/audit/<local|pve-cible>-AAAAMMJJ-HHMMSS.md`
+  (0600) : elle décrit l'hôte et ses invités.
+- `--inside` (root sur l'hôte Proxmox, sudo exigé depuis le menu) : un
+  script `sh` de lecture, constante du fichier, tourne dans chaque invité
+  en marche — `pct exec` pour un conteneur, `qm guest exec` seulement
+  quand la VM active l'agent — et signale un conteneur Docker qui
+  redémarre en boucle ou vient d'échouer, les services en échec (sans les
+  échecs normaux dans un conteneur), une unité qui écrit 300 lignes de
+  journal en 10 minutes, un journal de 2 Gio, un système de fichiers plein
+  à 90 % et les processus qui écrivent le plus ; 30 invités au plus, 900 s
+  en tout. Dans chaque conteneur qui fait tourner PostgreSQL, les
+  compteurs de `pg_statio_user_tables`, et `pg_stat_statements` quand il
+  est chargé, sont lus au début et à la fin de la mesure sous `postgres`,
+  dans des transactions en lecture seule, et le rapport nomme les tables et
+  les requêtes normalisées qui ont lu le disque ; le SQL qui activerait
+  `track_io_timing` ou `pg_stat_statements` est seulement affiché.
+- `--io-latency` (root) : l'attente des E/S bloc de chaque processus et de
+  chaque invité pendant la mesure, par la comptabilité des délais du noyau
+  — `kernel.task_delayacct` passe à 1 le temps de la mesure s'il valait 0,
+  et revient par un `finally`, même sur Ctrl-C, SIGTERM ou SIGHUP — et,
+  quand ils sont installés, les outils eBPF `biolatency` (libbpf-tools
+  d'abord, puis bcc ; un disque dont 1 % des opérations prennent 128 ms ou
+  plus est à surveiller) et `zfsslower`. Un outil absent est sauté avec
+  une note ; un bcc qui ne compile pas sa sonde pour le noyau en marche
+  est expliqué.
+- `--parent-files` (réglage du profil) : les fichiers posés à même un
+  dataset ZFS parent, hors de tout disque d'invité, situés par un parcours
+  borné (60 000 entrées ou 12 s, même système de fichiers, liens non
+  suivis).
+- `--collect` (réglage du profil) : les commandes de lecture que le code
+  attache à certains conseils (`zpool status -v`, `smartctl -a`, `mdadm
+  --detail`, `zfs list -o space`) sont lancées une fois chacune, 60 s
+  chacune et 240 s en tout, et leurs 40 dernières lignes ajoutées au
+  rapport. Ce sont des listes d'arguments construites par le code, jamais
+  un texte de commande analysé pour décider de ce qui s'exécute.
+
 **Profil d'hôte.** `--profile FICHIER` lit les réglages de la mesure —
-`duration`, `interval`, `no_guests`, `top`, `verbose` — dans un profil JSON,
+`duration`, `interval`, `no_guests`, `top`, `verbose`, `no_state`,
+`parent_files`, `collect` — dans un profil JSON,
 un par hôte, distinct des profils d'instance :
 `private/production/host/local.json` pour ce poste,
 `private/production/host/pve-<cible>.json` pour un hôte distant (les
@@ -310,7 +383,9 @@ alias d'hôte nommé `local`). Son contenu est
 `{"version": 1, "host": "<local|cible>", "host_perf_audit": {...}}`. Sans
 `--profile`, aucun profil n'est cherché : un hôte distant n'a pas le
 fichier, et un lancement par ssh reçoit des arguments explicites. La ligne de commande gagne toujours sur le
-profil ; `--csv`, `--json` et `--root` ne sont pas des réglages du profil.
+profil ; `--csv`, `--json`, `--root` et les modes (`--health`,
+`--raw-state`, `--inside`, `--io-latency`, `--remove-state`) ne sont pas
+des réglages du profil.
 Une clé inconnue est signalée sur stderr puis ignorée. Un profil
 inscriptible par tous, un lien symbolique, un caractère de contrôle, une
 version plus récente que 1 ou une valeur que l'option refuserait elle-même
@@ -322,6 +397,8 @@ sans l'importer.
 ```bash
 ./script/proxmox/host_perf_audit.py --duration 10m
 sudo ./script/proxmox/host_perf_audit.py --duration 24h --csv /var/tmp/perf.csv
+sudo ./script/proxmox/host_perf_audit.py --health
+sudo ./script/proxmox/host_perf_audit.py --duration 30m --inside --io-latency
 ./script/proxmox/host_perf_audit.py --profile private/production/host/local.json --top 3
 ssh -T root@pve.example.org python3 -I - --duration 2h < script/proxmox/host_perf_audit.py
 ```

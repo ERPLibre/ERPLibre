@@ -76,6 +76,12 @@ sudo comprise, et retire le fichier à sa sortie.
 L'audit de performance se lance sans sudo ni capture, avec un délai égal
 à la durée demandée plus une marge ; le menu Proxmox réutilise les mêmes
 méthodes pour l'envoyer à l'hôte retenu par ssh, le fichier sur stdin.
+Ses modes (`MODES_AUDIT`) passent par les mêmes méthodes : la santé sans
+mesure propose sudo, l'intérieur des invités, la latence des E/S et le
+retrait du fichier d'état l'exigent (sur accord, sinon rien n'est lancé),
+et l'état brut, qui décrit l'hôte, est rangé comme le rapport JSON dans un
+fichier 0600 sous `private/production/audit/`, jamais ailleurs dans le
+dépôt.
 
 `log_check --since-last` retient sa position dans un dossier de root : le
 menu propose sudo d'avance quand ce dossier n'est pas inscriptible, sinon
@@ -126,6 +132,25 @@ DUREE_AUDIT_S = 60
 MARGE_AUDIT_S = 300
 # Après un Ctrl-C, le temps laissé à l'audit local pour écrire son rapport.
 ATTENTE_RAPPORT_S = 60
+# Les modes de l'audit lancés depuis les menus : (options de l'audit, durée
+# demandée, extension du fichier qui reçoit la sortie standard ou None,
+# root : "exige" refuse sans sudo, "propose" le demande, None n'en dit
+# rien que le conseil).
+MODES_AUDIT = {
+    "audit": ((), True, None, None),
+    "json": (("--json",), True, "json", None),
+    "health": (("--health",), False, None, "propose"),
+    "raw": (("--raw-state",), False, "md", None),
+    "inside": (("--inside",), True, None, "exige"),
+    "io_latency": (("--io-latency",), True, None, "exige"),
+    "remove_state": (("--remove-state",), False, None, "exige"),
+}
+# Délai d'un mode sans mesure (santé, état brut) : smartctl de chaque
+# disque, journal du noyau, commandes de lecture bornées une à une.
+DELAI_SANS_MESURE_S = 600
+# Ajouté au délai de `--inside` : le script de chaque invité et les
+# compteurs PostgreSQL, bornés par l'audit à 900 s.
+DELAI_INTERIEUR_S = 900
 
 # Les `dest` dont la valeur venue du profil est rappelée dans la question
 # d'un geste qui écrit : elles décident de ce qui est supprimé, copié
@@ -518,6 +543,23 @@ class OpsMenuMixin:
                     "JSON report of the host audit of this machine - saved to a file"
                 )
             },
+            {
+                "prompt_description": t(
+                    "Quick health check of this machine - no measurement"
+                )
+            },
+            {
+                "prompt_description": t(
+                    "Raw state of this machine - saved to a private file"
+                )
+            },
+            {"prompt_description": t("Audit with the checks inside the guests - root")},
+            {"prompt_description": t("Audit with the I/O latency per process - root")},
+            {
+                "prompt_description": t(
+                    "Remove the audit state file of this machine - root"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -531,6 +573,16 @@ class OpsMenuMixin:
                 self._ops_settings_host_local()
             elif status == "3":
                 self._ops_perf_audit_json()
+            elif status == "4":
+                self._ops_perf_health()
+            elif status == "5":
+                self._ops_perf_raw_state()
+            elif status == "6":
+                self._ops_perf_inside()
+            elif status == "7":
+                self._ops_perf_io_latency()
+            elif status == "8":
+                self._ops_perf_remove_state()
             else:
                 print(t("Command not found !"))
 
@@ -1731,48 +1783,116 @@ class OpsMenuMixin:
             )
             return {}
 
-    def _ops_perf_audit(self, runner=None, rapport_json=False):
+    def _ops_perf_audit(self, runner=None, rapport_json=False, mode=None):
         """L'audit de performance de CE poste, avec son profil d'hôte
         `local` : la durée du profil sert de défaut, et une durée tapée
-        l'emporte sur lui. `rapport_json` ajoute `--json` et range la
-        sortie dans un fichier (`ops_settings.chemin_rapport_audit`)."""
+        l'emporte sur lui. `mode` (clé de MODES_AUDIT, "audit" par défaut,
+        "json" avec `rapport_json`) ajoute ses options ; un mode sans
+        mesure ne demande pas de durée. Un mode qui exige root passe par
+        sudo, sur accord, quand le compte courant ne l'est pas ; la santé
+        le propose. La sortie d'un mode à fichier (JSON, état brut) est
+        rangée dans `ops_settings.chemin_rapport_audit`. Le retrait du
+        fichier d'état est confirmé d'abord."""
+        mode = mode or ("json" if rapport_json else "audit")
+        options, avec_duree, extension, root = MODES_AUDIT[mode]
+        if mode == "remove_state" and not click.confirm(
+            t(
+                "Remove the audit state file of this machine? The next run"
+                " has no previous run to compare with."
+            )
+        ):
+            print(t("Cancelled."))
+            return
         doc = self._ops_profil_hote("local")
         defaut = (doc.get(ops_settings.GROUPE_HOTE) or {}).get("duration")
-        secondes, saisie = self._ops_perf_duree(defaut)
-        if secondes is None:
-            return
-        args = []
-        if saisie or defaut is None:
-            args = ["--duration", str(secondes)]
-        if rapport_json:
-            args.append("--json")
-        conseil = t(
-            "SMART health and some ZFS details need root; for a complete report:"
-        )
-        print(f"  {conseil} sudo {joindre([sys.executable, HOST_PERF_AUDIT])}")
+        args, secondes = [], DELAI_SANS_MESURE_S
+        if avec_duree:
+            secondes, saisie = self._ops_perf_duree(defaut)
+            if secondes is None:
+                return
+            if saisie or defaut is None:
+                args = ["--duration", str(secondes)]
+        args += list(options)
         argv = self._ops_commande(ops_settings.GROUPE_HOTE, args)
         argv[1] = HOST_PERF_AUDIT
+        argv = self._ops_perf_root(argv, root)
+        if argv is None:
+            return
         self._ops_afficher_profil(ops_settings.GROUPE_HOTE)
         rapport = None
-        if rapport_json:
-            rapport = ops_settings.chemin_rapport_audit("local")
-        self._ops_perf_lancer(argv, secondes, runner=runner, rapport=rapport)
+        if extension:
+            rapport = ops_settings.chemin_rapport_audit("local", extension=extension)
+        if mode == "inside":
+            secondes += DELAI_INTERIEUR_S
+        self._ops_perf_lancer(argv, secondes, runner=runner, rapport=rapport, mode=mode)
+
+    @staticmethod
+    def _ops_perf_root(argv, root):
+        """`argv`, précédé de sudo quand le mode le demande et que le
+        compte courant n'est pas root, ou None (annulé). "exige" : sudo
+        sur accord, sinon rien n'est lancé ; "propose" : sudo sur accord,
+        sinon tel quel ; None : tel quel, avec le conseil de sudo."""
+        if root is None:
+            conseil = t(
+                "SMART health and some ZFS details need root; for a complete report:"
+            )
+            print(f"  {conseil} sudo {joindre(argv[:2])}")
+            return argv
+        if os.geteuid() == 0:
+            return argv
+        if root == "exige":
+            question = t("This mode needs root: run it with sudo?")
+        else:
+            question = t("SMART and the kernel journal need root: run it with sudo?")
+        if click.confirm(question, default=True):
+            return ["sudo"] + argv
+        if root == "exige":
+            print(t("Cancelled."))
+            return None
+        return argv
 
     def _ops_perf_audit_json(self, runner=None):
         """L'audit de CE poste en rapport JSON, rangé dans un fichier."""
         self._ops_perf_audit(runner=runner, rapport_json=True)
 
+    def _ops_perf_health(self, runner=None):
+        """La santé de CE poste en quelques secondes, sans mesure."""
+        self._ops_perf_audit(runner=runner, mode="health")
+
+    def _ops_perf_raw_state(self, runner=None):
+        """L'état brut de CE poste, rangé dans un fichier 0600 privé."""
+        self._ops_perf_audit(runner=runner, mode="raw")
+
+    def _ops_perf_inside(self, runner=None):
+        """L'audit de CE poste avec le script lancé dans chaque invité."""
+        self._ops_perf_audit(runner=runner, mode="inside")
+
+    def _ops_perf_io_latency(self, runner=None):
+        """L'audit de CE poste avec l'attente des E/S par processus."""
+        self._ops_perf_audit(runner=runner, mode="io_latency")
+
+    def _ops_perf_remove_state(self, runner=None):
+        """Retire le fichier d'état de l'audit de CE poste."""
+        self._ops_perf_audit(runner=runner, mode="remove_state")
+
     def _ops_perf_lancer(
-        self, argv, secondes, runner=None, distant=False, rapport=None
+        self,
+        argv,
+        secondes,
+        runner=None,
+        distant=False,
+        rapport=None,
+        mode="audit",
     ):
         """Affiche puis lance `argv` sans capture, avec un délai de
         `secondes` + MARGE_AUDIT_S ; `distant` envoie le fichier de l'audit
         sur son stdin. `rapport` (chemin) reçoit la sortie standard, le
-        JSON de `--json` : créé en 0600 (ouvrir_rapport), retiré s'il reste
-        vide ; la progression reste sur le terminal. La commande puis son
-        code vont au journal de session. Rend le code de sortie, ou None
-        (délai, Ctrl-C, lancement impossible). `runner(argv, stdin=,
-        timeout=[, stdout=])` est remplacé par les tests."""
+        JSON de `--json` ou l'état brut de `--raw-state` : créé en 0600
+        (ouvrir_rapport), retiré s'il reste vide ; la progression reste sur
+        le terminal. La commande puis son code vont au journal de session.
+        `mode` choisit le bilan du code de sortie. Rend le code de sortie,
+        ou None (délai, Ctrl-C, lancement impossible). `runner(argv,
+        stdin=, timeout=[, stdout=])` est remplacé par les tests."""
         runner = runner or lancer_en_direct
         affichee = joindre(argv)
         if distant:
@@ -1791,7 +1911,10 @@ class OpsMenuMixin:
             try:
                 options["stdout"] = ouvrir_rapport(rapport)
             except OSError as err:
-                message = t("The JSON report could not be created:")
+                if mode == "raw":
+                    message = t("The raw state file could not be created:")
+                else:
+                    message = t("The JSON report could not be created:")
                 print(f"  ✗ {message} {err}")
                 execution._journaliser("[code —]\n")
                 return None
@@ -1827,13 +1950,25 @@ class OpsMenuMixin:
             execution._journaliser(f"[code {'—' if code is None else code}]\n")
             if rapport:
                 options["stdout"].close()
-                bilan_rapport(rapport)
-        self._ops_perf_bilan(code, distant)
+                if mode == "raw":
+                    bilan_rapport(rapport, t("Raw state saved (private):"))
+                else:
+                    bilan_rapport(rapport)
+        self._ops_perf_bilan(code, distant, mode)
         return code
 
     @staticmethod
-    def _ops_perf_bilan(code, distant):
-        """Le message d'un code de sortie de l'audit ; rien pour 0."""
+    def _ops_perf_bilan(code, distant, mode="audit"):
+        """Le message d'un code de sortie de l'audit ; rien pour 0, sauf
+        la santé, dont 0, 1 et 3 disent sain, à surveiller et problème."""
+        if mode == "health" and code in (0, 1, 3):
+            if code == 0:
+                print(f"  ✓ {t('Healthy: nothing to watch.')}")
+            elif code == 1:
+                print(f"  ⚠ {t('Something to watch: see the findings above.')}")
+            else:
+                print(f"  ✗ {t('A problem to fix: see the findings above.')}")
+            return
         if code == 0:
             return
         if distant and code == 127:
@@ -1882,8 +2017,9 @@ def ouvrir_rapport(chemin):
     return open(chemin, "xb", opener=ouvreur)
 
 
-def bilan_rapport(chemin):
-    """Annonce le rapport `chemin` s'il a un contenu, sinon le retire : un
+def bilan_rapport(chemin, annonce=None):
+    """Annonce le rapport `chemin` s'il a un contenu, par `annonce`
+    (traduite, « JSON report saved: » par défaut), sinon le retire : un
     audit qui n'a rien écrit (refusé, interrompu) ne laisse pas de fichier
     vide."""
     try:
@@ -1891,7 +2027,7 @@ def bilan_rapport(chemin):
     except OSError:
         return
     if taille:
-        print(f"  ✓ {t('JSON report saved:')} {chemin}")
+        print(f"  ✓ {annonce or t('JSON report saved:')} {chemin}")
         return
     try:
         os.unlink(chemin)

@@ -162,7 +162,16 @@ CHAMPS = collections.OrderedDict(
         ("odoo_conf", ("cpus", "memory_mb", "verbose")),
         (
             GROUPE_HOTE,
-            ("duration", "interval", "no_guests", "top", "verbose"),
+            (
+                "duration",
+                "interval",
+                "no_guests",
+                "top",
+                "verbose",
+                "no_state",
+                "parent_files",
+                "collect",
+            ),
         ),
     ]
 )
@@ -351,7 +360,22 @@ EXCLUSIONS = {
         "yes": "securite",
         "dry_run": "mode",
     },
-    GROUPE_HOTE: {"csv": "format", "json": "format", "root": "tests"},
+    GROUPE_HOTE: {
+        "csv": "format",
+        "json": "format",
+        "root": "tests",
+        # Modes de l'audit : un lancement les choisit, le menu a une entrée
+        # pour chacun.
+        "health": "mode",
+        "inside": "mode",
+        # Active task_delayacct le temps de la mesure : choisi à chaque
+        # lancement, jamais persisté.
+        "io_latency": "mode",
+        "remove_state": "mode",
+        # L'état brut porte les noms, les configurations et les journaux de
+        # l'hôte : demandé à chaque fois.
+        "raw_state": "vie_privee",
+    },
 }
 
 # Champs secrets : {(groupe, clé): nom du credential et de l'entrée
@@ -375,6 +399,9 @@ GARDE_DANGER = re.compile(
 
 ANODINS = {
     (GROUPE_HOTE, "no_guests"): N_("Narrows a read-only measurement"),
+    (GROUPE_HOTE, "no_state"): N_(
+        "Keeps the audit from reading and writing its state file"
+    ),
     ("backup", "max_restore_age"): N_(
         "Sets when --status warns about an old test restore; restores nothing"
     ),

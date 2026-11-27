@@ -10193,6 +10193,38 @@ TRANSLATIONS = {
         "fr": "🧾  Rapport JSON de l'audit de l'hôte (lecture seule, enregistré ici)",
         "en": "🧾  JSON report of the host audit (read-only, saved here)",
     },
+    "Host audit modes - health, raw state, inside guests, latency": {
+        "fr": "🩺  Modes de l'audit d'hôte - santé, état brut, intérieur des invités, latence",
+        "en": "🩺  Host audit modes - health, raw state, inside guests, latency",
+    },
+    "Quick health check - no measurement": {
+        "fr": "Vérification rapide de la santé - sans mesure",
+        "en": "Quick health check - no measurement",
+    },
+    "Raw state - saved here in a private file": {
+        "fr": "État brut - enregistré ici dans un fichier privé",
+        "en": "Raw state - saved here in a private file",
+    },
+    "Audit with the checks inside the guests": {
+        "fr": "Audit avec les contrôles à l'intérieur des invités",
+        "en": "Audit with the checks inside the guests",
+    },
+    "Audit with the I/O latency per process": {
+        "fr": "Audit avec la latence des E/S par processus",
+        "en": "Audit with the I/O latency per process",
+    },
+    "Remove the audit state file of the host": {
+        "fr": "Retirer le fichier d'état de l'audit de l'hôte",
+        "en": "Remove the audit state file of the host",
+    },
+    "Which host audit?": {
+        "fr": "Quel audit d'hôte ?",
+        "en": "Which host audit?",
+    },
+    "Remove the audit state file of the Proxmox host? The next run has no previous run to compare with.": {
+        "fr": "Retirer le fichier d'état de l'audit de l'hôte Proxmox ? Le prochain passage n'aura aucun passage précédent auquel se comparer.",
+        "en": "Remove the audit state file of the Proxmox host? The next run has no previous run to compare with.",
+    },
     "Where should the audit run?": {
         "fr": "Où lancer l'audit ?",
         "en": "Where should the audit run?",
@@ -35877,6 +35909,74 @@ TRANSLATIONS = {
     "JSON report saved:": {
         "fr": "Rapport JSON enregistré :",
         "en": "JSON report saved:",
+    },
+    "Quick health check of this machine - no measurement": {
+        "fr": "Vérification rapide de la santé de ce poste - sans mesure",
+        "en": "Quick health check of this machine - no measurement",
+    },
+    "Raw state of this machine - saved to a private file": {
+        "fr": "État brut de ce poste - enregistré dans un fichier privé",
+        "en": "Raw state of this machine - saved to a private file",
+    },
+    "Audit with the checks inside the guests - root": {
+        "fr": "Audit avec les contrôles à l'intérieur des invités - root",
+        "en": "Audit with the checks inside the guests - root",
+    },
+    "Audit with the I/O latency per process - root": {
+        "fr": "Audit avec la latence des E/S par processus - root",
+        "en": "Audit with the I/O latency per process - root",
+    },
+    "Remove the audit state file of this machine - root": {
+        "fr": "Retirer le fichier d'état de l'audit de ce poste - root",
+        "en": "Remove the audit state file of this machine - root",
+    },
+    "Remove the audit state file of this machine? The next run has no previous run to compare with.": {
+        "fr": "Retirer le fichier d'état de l'audit de ce poste ? Le prochain passage n'aura aucun passage précédent auquel se comparer.",
+        "en": "Remove the audit state file of this machine? The next run has no previous run to compare with.",
+    },
+    "This mode needs root: run it with sudo?": {
+        "fr": "Ce mode exige root : le lancer avec sudo ?",
+        "en": "This mode needs root: run it with sudo?",
+    },
+    "SMART and the kernel journal need root: run it with sudo?": {
+        "fr": "SMART et le journal du noyau exigent root : le lancer avec sudo ?",
+        "en": "SMART and the kernel journal need root: run it with sudo?",
+    },
+    "The raw state file could not be created:": {
+        "fr": "Le fichier de l'état brut n'a pas pu être créé :",
+        "en": "The raw state file could not be created:",
+    },
+    "Raw state saved (private):": {
+        "fr": "État brut enregistré (privé) :",
+        "en": "Raw state saved (private):",
+    },
+    "Healthy: nothing to watch.": {
+        "fr": "En bonne santé : rien à surveiller.",
+        "en": "Healthy: nothing to watch.",
+    },
+    "Something to watch: see the findings above.": {
+        "fr": "Un point à surveiller : voir les constats ci-dessus.",
+        "en": "Something to watch: see the findings above.",
+    },
+    "A problem to fix: see the findings above.": {
+        "fr": "Un problème à corriger : voir les constats ci-dessus.",
+        "en": "A problem to fix: see the findings above.",
+    },
+    "Neither read nor write the state file of the host, which compares the failure counters of a run with the previous one.": {
+        "fr": "Ne pas lire ni écrire le fichier d'état de l'hôte, qui compare les compteurs de panne d'un passage avec le précédent.",
+        "en": "Neither read nor write the state file of the host, which compares the failure counters of a run with the previous one.",
+    },
+    "Look for files stored directly on parent ZFS datasets, outside any guest disk, by a bounded walk.": {
+        "fr": "Chercher les fichiers posés à même les datasets ZFS parents, hors de tout disque d'invité, par un parcours borné.",
+        "en": "Look for files stored directly on parent ZFS datasets, outside any guest disk, by a bounded walk.",
+    },
+    "Run the read-only commands attached to the suggestions and add their output to the report.": {
+        "fr": "Lancer les commandes de lecture attachées aux conseils et ajouter leur sortie au rapport.",
+        "en": "Run the read-only commands attached to the suggestions and add their output to the report.",
+    },
+    "Keeps the audit from reading and writing its state file": {
+        "fr": "Empêche l'audit de lire et d'écrire son fichier d'état",
+        "en": "Keeps the audit from reading and writing its state file",
     },
 }
 

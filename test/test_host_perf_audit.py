@@ -17,12 +17,14 @@ comprises. La priorité du lanceur de tests n'est jamais touchée.
 """
 
 import ast
+import base64
 import datetime
 import io
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -260,6 +262,7 @@ class FauxSysteme:
         self.recoltes = []
         self.delais_recolte = []
         self.arretes = []
+        self.continus = []
         self.dormis = []
         self.priorite = 0
 
@@ -277,10 +280,13 @@ class FauxSysteme:
             return None, ""
         return self.sorties.get(tuple(argv), (0, ""))
 
-    def demarrer(self, argv):
+    def demarrer(self, argv, continu=False):
         """Une commande d'arrière-plan : comptée avec les autres, sa sortie
-        rendue par `recolter`."""
+        rendue par `recolter`. `continu` (lecture au fil de l'eau) est
+        noté dans `continus`."""
         self.appels.append(list(argv))
+        if continu:
+            self.continus.append(tuple(argv))
         if argv[0] not in self.binaires:
             return None
         return ("arriere-plan", tuple(argv))
@@ -2419,8 +2425,18 @@ class TestSorties(unittest.TestCase):
                 "verdicts",
                 "ssd",
                 "suggestions",
+                "history",
+                "inside",
+                "io_latency",
+                "parent_files",
+                "collected",
             },
         )
+        for cle in ("inside", "io_latency", "parent_files", "collected"):
+            self.assertIsNone(donnees[cle], cle)
+        self.assertEqual(donnees["history"]["changes"], [])
+        self.assertIsNone(donnees["history"]["previous"])
+        self.assertIs(donnees["history"]["saved"], False)
         self.assertEqual(donnees["schema"], 1)
         self.assertEqual(donnees["tool"], "host_perf_audit")
         self.assertEqual(donnees["samples"], 3)
@@ -2900,6 +2916,58 @@ class TestCommandeBornee(unittest.TestCase):
             self.assertIsNone(hpa.Systeme(popen=rien).demarrer(["zpool", "iostat"]))
         self.assertFalse(hasattr(rien, "argv"))
 
+    def test_terminer_envoie_sigint_puis_lit(self):
+        faux = FauxPopen(sortie="bilan\n")
+        signaux = []
+        faux.send_signal = signaux.append
+        systeme = hpa.Systeme(popen=faux)
+        argv = [sys.executable, "traceur"]
+        proc = systeme.demarrer(argv)
+        self.assertEqual(systeme.terminer(proc, argv, 7), (0, "bilan\n"))
+        self.assertEqual(signaux, [signal.SIGINT])
+        self.assertEqual(faux.attentes, [("communicate", 7)])
+        muet = FauxPopen()
+        muet.send_signal = signaux.append
+        systeme.popen = muet
+        proc = systeme.demarrer(argv)
+        self.assertEqual(systeme.terminer(proc, argv), (None, ""))
+        self.assertTrue(muet.tue)
+        self.assertEqual(muet.attentes[0], ("communicate", hpa.ATTENTE_ARRET_S))
+
+    def test_lecture_continue_ne_bloque_pas_la_commande(self):
+        """Une commande qui écrit plus qu'un tube n'en contient finit sans
+        être lue par `recolter` : sa Vidange vide le tube pendant qu'elle
+        tourne. Au-delà de `maxi`, les lignes sont comptées."""
+        systeme = hpa.Systeme()
+        code = (
+            "import sys\n"
+            "for i in range(4000):\n"
+            "    sys.stdout.write('%05d ' % i + 'x' * 60 + '\\n')\n"
+        )
+        argv = [sys.executable, "-I", "-c", code]
+        with mock.patch.object(hpa, "VIDANGE_LIGNES_MAX", 3000):
+            proc = systeme.demarrer(argv, continu=True)
+        self.addCleanup(hpa.abandonner, proc)
+        # Sans lecture en continu, 260 Kio bloqueraient l'enfant ici.
+        self.assertEqual(proc.wait(timeout=30), 0)
+        code_sortie, sortie = systeme.recolter(proc, argv, 5)
+        self.assertEqual(code_sortie, 0)
+        lignes = sortie.splitlines()
+        self.assertEqual(len(lignes), 3000)
+        self.assertTrue(lignes[0].startswith("00000 "))
+        self.assertEqual(proc.vidange.coupees, 1000)
+
+    def test_lecture_continue_sans_reponse_abandonnee(self):
+        faux = FauxPopen()
+        systeme = hpa.Systeme(popen=faux)
+        argv = [sys.executable, "traceur"]
+        proc = systeme.demarrer(argv, continu=True)
+        self.assertIsInstance(proc.vidange, hpa.Vidange)
+        self.assertEqual(systeme.recolter(proc, argv, 3), (None, ""))
+        self.assertTrue(faux.tue)
+        self.assertEqual(faux.attentes[0], ("wait", 3))
+        self.assertEqual(systeme.sans_reponse, [(argv, 3)])
+
     def test_note_du_rapport(self):
         a = hote_complet(self)
         systeme = FauxSysteme(
@@ -3012,6 +3080,7 @@ class TestMemoireBornee(unittest.TestCase):
 STDLIB_37 = {
     "__future__",
     "argparse",
+    "base64",
     "csv",
     "datetime",
     "glob",
@@ -3021,10 +3090,12 @@ STDLIB_37 = {
     "re",
     "shlex",
     "shutil",
+    "signal",
     "socket",
     "stat",
     "subprocess",
     "sys",
+    "threading",
     "time",
 }
 
@@ -3068,6 +3139,70 @@ class TestFichierUnique(unittest.TestCase):
         self.assertNotIn("--apply", self.source)
         ouvertures = re.findall(r"open\([^)]*\"w\"", self.source)
         self.assertEqual(len(ouvertures), 1)
+
+    def test_ecritures_nommees(self):
+        """Les seules fonctions qui écrivent : le CSV demandé (_main), le
+        fichier d'état et son dossier, le paramètre task_delayacct, et
+        /dev/null mis à la place d'une sortie standard rompue. Une
+        écriture ajoutée ailleurs fait échouer ce test : elle doit être
+        décidée, documentée dans l'en-tête, puis ajoutée ici."""
+        gestes = {
+            "O_WRONLY",
+            "O_RDWR",
+            "O_CREAT",
+            "replace",
+            "rename",
+            "unlink",
+            "remove",
+            "rmdir",
+            "chmod",
+            "chown",
+            "makedirs",
+            "mkdir",
+            "rmtree",
+            "symlink",
+            "truncate",
+        }
+        ecrivains = set()
+        for fonction in self.arbre.body:
+            if isinstance(fonction, ast.ClassDef):
+                corps = [n for n in fonction.body if isinstance(n, ast.FunctionDef)]
+            elif isinstance(fonction, ast.FunctionDef):
+                corps = [fonction]
+            else:
+                continue
+            for f in corps:
+                for noeud in ast.walk(f):
+                    ecrit = (
+                        isinstance(noeud, ast.Attribute)
+                        and noeud.attr in gestes
+                        and getattr(noeud.value, "id", "") in ("os", "shutil")
+                    )
+                    if (
+                        isinstance(noeud, ast.Call)
+                        and getattr(noeud.func, "id", "") == "open"
+                    ):
+                        modes = [
+                            a.value
+                            for a in noeud.args[1:]
+                            if isinstance(a, ast.Constant)
+                        ]
+                        ecrit = ecrit or any(
+                            isinstance(m, str) and set(m) & set("wax+") for m in modes
+                        )
+                    if ecrit:
+                        ecrivains.add(f.name)
+        self.assertEqual(
+            ecrivains,
+            {
+                "_main",
+                "_silencer_sortie",
+                "ecrire_etat",
+                "_dossier_etat_sur",
+                "retirer_etat",
+                "ecrire_parametre",
+            },
+        )
 
     def test_entete_et_executable(self):
         self.assertTrue(self.source.startswith("#!/usr/bin/env python3\n"))
@@ -6088,6 +6223,1498 @@ class TestConfigInvites(unittest.TestCase):
         )
         graves = hpa.conseils_config_vm(hpa.noms_invites(self.a.racine), hpa.Conseils())
         self.assertEqual(graves, {"122"})
+
+
+# ----------------------------------------------------------------------- #
+# État entre deux passages : fichier 0600 de root, comparaison, retrait
+# ----------------------------------------------------------------------- #
+def cmd_smart(nom):
+    return ("smartctl", "-n", "standby", "-H", "-A", "/dev/" + nom)
+
+
+def smart_ata(verdict="PASSED", **valeurs):
+    """Une sortie de « smartctl -H -A » d'un disque ATA inventé : la table
+    porte un attribut par `a<ID>=valeur brute`."""
+    lignes = [
+        "SMART overall-health self-assessment test result: %s" % verdict,
+        "",
+        "ID# ATTRIBUTE_NAME          FLAG     VALUE WORST THRESH TYPE"
+        "      UPDATED  WHEN_FAILED RAW_VALUE",
+    ]
+    for cle, brute in sorted(valeurs.items(), key=lambda x: int(x[0][1:])):
+        lignes.append(
+            "%3d Exemple_Attribut        0x0032   100   100   000    Old_age"
+            "   Always       -       %d" % (int(cle[1:]), brute)
+        )
+    return "\n".join(lignes) + "\n"
+
+
+def systeme_root(sorties=None, binaires=("smartctl",), **kw):
+    base = {cmd_smart("sda"): (0, smart_ata(a5=0, a187=0, a197=0, a198=0))}
+    base.update(sorties or {})
+    return FauxSysteme(base, binaires=binaires, uid=0, **kw)
+
+
+def lire_json_etat(arbre):
+    with open(hpa.chemin_etat(arbre.racine), encoding="utf-8") as f:
+        return json.load(f)
+
+
+class TestEtatEntrePassages(unittest.TestCase):
+    def doc(self, **disques):
+        return {
+            "version": hpa.ETAT_VERSION,
+            "tool": hpa.OUTIL,
+            "saved": 1790000000,
+            "disks": disques,
+            "pools": {},
+        }
+
+    def test_ecrire_puis_lire_en_0600_sous_un_dossier_0700(self):
+        a = Arbre(self)
+        doc = self.doc(sda={"model": "EXAMPLE-HDD-4T", "counters": {"5": 0}})
+        self.assertEqual(hpa.ecrire_etat(a.racine, doc), "")
+        fichier = hpa.chemin_etat(a.racine)
+        self.assertTrue(fichier.startswith(a.racine + hpa.ETAT_DOSSIER))
+        self.assertEqual(os.stat(fichier).st_mode & 0o777, 0o600)
+        dossier = os.path.dirname(fichier)
+        self.assertEqual(os.stat(dossier).st_mode & 0o777, 0o700)
+        self.assertEqual(hpa.lire_etat(a.racine), doc)
+        # Le fichier temporaire est renommé, jamais laissé.
+        self.assertEqual(os.listdir(dossier), [hpa.ETAT_FICHIER])
+        doc["saved"] += 1
+        self.assertEqual(hpa.ecrire_etat(a.racine, doc), "")
+        self.assertEqual(hpa.lire_etat(a.racine)["saved"], 1790000001)
+
+    def test_dossier_trop_ouvert_refermé(self):
+        a = Arbre(self)
+        a.dossier(hpa.ETAT_DOSSIER)
+        os.chmod(a.chemin(hpa.ETAT_DOSSIER), 0o755)
+        self.assertEqual(hpa.ecrire_etat(a.racine, self.doc()), "")
+        self.assertEqual(os.stat(a.chemin(hpa.ETAT_DOSSIER)).st_mode & 0o777, 0o700)
+
+    def test_dossier_lien_symbolique_refuse(self):
+        a = Arbre(self)
+        cible = a.chemin("/ailleurs")
+        os.makedirs(cible)
+        a.lien(hpa.ETAT_DOSSIER, cible)
+        raison = hpa.ecrire_etat(a.racine, self.doc())
+        self.assertIn("is not a directory", raison)
+        self.assertEqual(os.listdir(cible), [])
+
+    def test_dossier_d_un_autre_compte_refuse(self):
+        a = Arbre(self)
+        a.dossier(hpa.ETAT_DOSSIER)
+        dossier = a.chemin(hpa.ETAT_DOSSIER)
+        os.chmod(dossier, 0o700)
+        autre = os.stat(dossier).st_uid + 1
+        with mock.patch.object(hpa.os, "geteuid", return_value=autre):
+            raison = hpa.ecrire_etat(a.racine, self.doc())
+        self.assertIn("belongs to another account", raison)
+        self.assertEqual(os.listdir(dossier), [])
+
+    def test_lecture_refuse_sans_lever(self):
+        a = Arbre(self)
+        self.assertEqual(hpa.lire_etat(a.racine), {})
+        fichier = hpa.chemin_etat(a.racine)
+        for contenu in ("{pas du json", "[1]", '{"version": 99}', "NaN"):
+            with self.subTest(contenu=contenu):
+                a.ecrire(fichier[len(a.racine) :], contenu)
+                self.assertEqual(hpa.lire_etat(a.racine), {})
+        a.ecrire(fichier[len(a.racine) :], json.dumps(self.doc()))
+        with mock.patch.object(hpa, "ETAT_TAILLE_MAX", 10):
+            self.assertEqual(hpa.lire_etat(a.racine), {})
+        os.unlink(fichier)
+        cible = a.chemin("/autre.json")
+        with open(cible, "w") as f:
+            json.dump(self.doc(), f)
+        os.symlink(cible, fichier)
+        self.assertEqual(hpa.lire_etat(a.racine), {})
+
+    def test_retirer(self):
+        a = Arbre(self)
+        self.assertEqual(hpa.retirer_etat(a.racine), (False, ""))
+        hpa.ecrire_etat(a.racine, self.doc())
+        self.assertEqual(hpa.retirer_etat(a.racine), (True, ""))
+        self.assertFalse(os.path.exists(a.chemin(hpa.ETAT_DOSSIER)))
+
+    def test_comparer(self):
+        avant = self.doc(
+            sda={"model": "M1", "counters": {"5": 0, "197": 2}},
+            sdb={"model": "M2", "counters": {"5": 0}},
+            sdc={"model": "M3", "counters": {"5": 9}},
+        )
+        avant["pools"] = {"tank": {"read": 0, "write": 0, "cksum": 3}}
+        apres = self.doc(
+            sda={"model": "M1", "counters": {"5": 8, "197": 2, "188": 4}},
+            sdb={"model": "AUTRE", "counters": {"5": 50}},
+            sdc={"model": "M3", "counters": {"5": 1}},
+        )
+        apres["pools"] = {"tank": {"read": 0, "write": 0, "cksum": 15}}
+        self.assertEqual(
+            hpa.comparer_etats(avant, apres),
+            [
+                {
+                    "kind": "smart",
+                    "name": "sda",
+                    "counter": "5",
+                    "before": 0,
+                    "after": 8,
+                },
+                {
+                    "kind": "pool",
+                    "name": "tank",
+                    "counter": "cksum",
+                    "before": 3,
+                    "after": 15,
+                },
+            ],
+        )
+        for abime in ({"disks": []}, {"disks": {"sda": "x"}}, {}):
+            with self.subTest(abime=abime):
+                self.assertEqual(hpa.comparer_etats(abime, apres), [])
+
+    def test_fusion_garde_les_disques_non_lus(self):
+        avant = self.doc(sdz={"model": "M", "counters": {"5": 1}})
+        courant = self.doc(sda={"model": "M", "counters": {"5": 0}})
+        fusion = hpa.fusionner_etats(avant, courant)
+        self.assertEqual(sorted(fusion["disks"]), ["sda", "sdz"])
+
+    def test_compteurs_des_pools_sommes(self):
+        z = {
+            "pools": {
+                "tank": {
+                    "device_errors": [
+                        {"read": "0", "write": "0", "cksum": "12"},
+                        {"read": "1.5K", "write": "0", "cksum": "0"},
+                    ]
+                }
+            }
+        }
+        etat = hpa.etat_courant(faits(), z, 1790000000.5)
+        self.assertEqual(etat["pools"]["tank"], {"read": 1500, "write": 0, "cksum": 12})
+        self.assertEqual(etat["saved"], 1790000000)
+
+    def test_l_audit_root_ecrit_puis_compare(self):
+        a = hote_complet(self)
+        argv = ["--duration", "20", "--interval", "10", "--json"]
+        code, sortie, erreur, _s = lancer_main(self, a, argv, systeme_root())
+        self.assertEqual(code, 0, erreur)
+        premier = json.loads(sortie)["history"]
+        self.assertIsNone(premier["previous"])
+        self.assertIs(premier["saved"], True)
+        self.assertEqual(premier["path"], hpa.chemin_etat(a.racine))
+        etat = lire_json_etat(a)
+        self.assertEqual(
+            etat["disks"]["sda"],
+            {
+                "model": "EXAMPLE-HDD-4T",
+                "counters": {"5": 0, "187": 0, "197": 0, "198": 0},
+            },
+        )
+        ecrire_compteurs(a, 0)
+        systeme = systeme_root(
+            {cmd_smart("sda"): (0, smart_ata(a5=8, a187=0, a197=0, a198=0))}
+        )
+        code, sortie, _e, _s = lancer_main(self, a, argv, systeme)
+        donnees = json.loads(sortie)
+        self.assertEqual(
+            donnees["history"]["changes"],
+            [
+                {
+                    "kind": "smart",
+                    "name": "sda",
+                    "counter": "5",
+                    "before": 0,
+                    "after": 8,
+                }
+            ],
+        )
+        self.assertIsNotNone(donnees["history"]["previous"])
+        grew = [c for c in donnees["suggestions"] if c["id"] == "smart_counter_grew"]
+        self.assertEqual(len(grew), 1)
+        self.assertEqual(grew[0]["priority"], "high")
+        self.assertIn("reallocated sectors (attribute 5) 0 -> 8", grew[0]["text"])
+        self.assertEqual(lire_json_etat(a)["disks"]["sda"]["counters"]["5"], 8)
+
+    def test_hausse_nvme_et_188_dans_l_audit_mesure(self):
+        """L'audit mesuré compare aussi les compteurs des détails SMART :
+        erreurs de média d'un NVMe (sans table ATA) et attribut 188."""
+        a = hote_complet(self)
+        argv = ["--duration", "20", "--interval", "10", "--json"]
+
+        def nvme(media):
+            return (
+                0,
+                "SMART overall-health self-assessment test result: PASSED\n"
+                "Media and Data Integrity Errors:    %d\n" % media,
+            )
+
+        code, _o, erreur, _s = lancer_main(
+            self,
+            a,
+            argv,
+            systeme_root(
+                {
+                    cmd_smart("nvme0n1"): nvme(0),
+                    cmd_smart("sda"): (0, smart_ata(a5=0, a188=0)),
+                }
+            ),
+        )
+        self.assertEqual(code, 0, erreur)
+        self.assertEqual(
+            lire_json_etat(a)["disks"]["nvme0n1"]["counters"],
+            {"nvme_media": 0},
+        )
+        ecrire_compteurs(a, 0)
+        code, sortie, erreur, _s = lancer_main(
+            self,
+            a,
+            argv,
+            systeme_root(
+                {
+                    cmd_smart("nvme0n1"): nvme(5),
+                    cmd_smart("sda"): (0, smart_ata(a5=0, a188=3)),
+                }
+            ),
+        )
+        self.assertEqual(code, 0, erreur)
+        donnees = json.loads(sortie)
+        self.assertEqual(
+            sorted(
+                (c["name"], c["counter"], c["before"], c["after"])
+                for c in donnees["history"]["changes"]
+            ),
+            [("nvme0n1", "nvme_media", 0, 5), ("sda", "188", 0, 3)],
+        )
+        grew = {
+            c["text"].split(":", 1)[0]
+            for c in donnees["suggestions"]
+            if c["id"] == "smart_counter_grew"
+        }
+        self.assertEqual(grew, {"nvme0n1", "sda"})
+
+    def test_texte_de_l_historique(self):
+        a = hote_complet(self)
+        code, sortie, _e, _s = lancer_main(
+            self, a, ["--duration", "20", "--interval", "10"], systeme_root()
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("HISTORY (state file of the host)", sortie)
+        self.assertIn("first run with a state file", sortie)
+
+    def test_sans_root_rien_n_est_ecrit(self):
+        a = hote_complet(self)
+        code, sortie, _e, _s = lancer_main(
+            self, a, ["--duration", "20", "--interval", "10", "--json"]
+        )
+        donnees = json.loads(sortie)
+        self.assertIs(donnees["history"]["saved"], False)
+        self.assertTrue(
+            any("state file not written (not root)" in n for n in donnees["notes"])
+        )
+        self.assertFalse(os.path.exists(a.chemin(hpa.ETAT_DOSSIER)))
+
+    def test_no_state_ni_lu_ni_ecrit(self):
+        a = hote_complet(self)
+        hpa.ecrire_etat(a.racine, self.doc())
+        avant = lire_json_etat(a)
+        code, sortie, _e, _s = lancer_main(
+            self,
+            a,
+            ["--duration", "20", "--interval", "10", "--json", "--no-state"],
+            systeme_root(),
+        )
+        self.assertEqual(code, 0)
+        self.assertIsNone(json.loads(sortie)["history"])
+        self.assertEqual(lire_json_etat(a), avant)
+
+    def test_remove_state(self):
+        a = hote_complet(self)
+        hpa.ecrire_etat(a.racine, self.doc())
+        code, sortie, erreur, systeme = lancer_main(
+            self, a, ["--remove-state"], compteurs=False
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(sortie, "")
+        self.assertIn("removed", erreur)
+        self.assertFalse(os.path.exists(hpa.chemin_etat(a.racine)))
+        self.assertEqual(systeme.appels, [])
+        code, _o, erreur, _s = lancer_main(self, a, ["--remove-state"], compteurs=False)
+        self.assertEqual(code, 0)
+        self.assertIn("absent: nothing to do", erreur)
+
+    @unittest.skipIf(os.geteuid() == 0, "root passe outre les droits")
+    def test_remove_state_refuse_code_2(self):
+        a = hote_complet(self)
+        hpa.ecrire_etat(a.racine, self.doc())
+        dossier = a.chemin(hpa.ETAT_DOSSIER)
+        os.chmod(dossier, 0o500)
+        self.addCleanup(os.chmod, dossier, 0o700)
+        code, _o, erreur, _s = lancer_main(self, a, ["--remove-state"], compteurs=False)
+        self.assertEqual(code, 2)
+        self.assertIn("Cannot remove the state file", erreur)
+
+
+# ----------------------------------------------------------------------- #
+# Santé sans mesure (--health)
+# ----------------------------------------------------------------------- #
+class FauxSystemeEspace(FauxSysteme):
+    def __init__(self, *args, espace=None, **kw):
+        super().__init__(*args, **kw)
+        self._espace = espace
+
+    def espace(self, _chemin):
+        return self._espace
+
+
+CMD_JOURNAL = (
+    "journalctl",
+    "-k",
+    "--since",
+    "-24h",
+    "-p",
+    "warning",
+    "-o",
+    "short-iso",
+    "--no-pager",
+)
+
+
+def ligne_tache(debut, fin, genre, vmid, statut):
+    return "UPID:pve-exemple:0000ABCD:00000000:%08X:%s:%s:root@pam: %08X %s\n" % (
+        debut,
+        genre,
+        vmid,
+        fin,
+        statut,
+    )
+
+
+class TestDetailsSmart(unittest.TestCase):
+    def test_ata(self):
+        texte = smart_ata(a5=0, a9=26280, a188=4, a194=41, a199=2)
+        self.assertEqual(
+            hpa.analyser_details_smart(texte),
+            {
+                "counters": {"5": 0, "188": 4, "199": 2},
+                "hours": 26280,
+                "temp": 41,
+                "nvme": {},
+            },
+        )
+
+    def test_nvme(self):
+        texte = (
+            "SMART overall-health self-assessment test result: PASSED\n"
+            "Critical Warning:                   0x04\n"
+            "Temperature:                        48 Celsius\n"
+            "Available Spare:                    7%\n"
+            "Percentage Used:                    93%\n"
+            "Power On Hours:                     12,345\n"
+            "Media and Data Integrity Errors:    3\n"
+        )
+        d = hpa.analyser_details_smart(texte)
+        self.assertEqual(d["hours"], 12345)
+        self.assertEqual(d["temp"], 48)
+        self.assertEqual(d["nvme"], {"critical": 4, "media": 3, "used": 93, "spare": 7})
+
+
+class TestSante(unittest.TestCase):
+    def sante(self, systeme, args=("--json",), arbre=None):
+        a = arbre or hote_complet(self)
+        code, sortie, erreur, systeme = lancer_main(
+            self, a, ["--health"] + list(args), systeme, compteurs=False
+        )
+        self.assertEqual(systeme.dormis, [])
+        return code, sortie, erreur, a
+
+    def constats(self, sortie):
+        return {c["id"]: c for c in json.loads(sortie)["findings"]}
+
+    def test_sain_code_0(self):
+        code, sortie, _e, a = self.sante(systeme_root(), args=())
+        self.assertEqual(code, 0)
+        self.assertIn("HOST HEALTH - pve-example", sortie)
+        self.assertIn("[OK] sda: SMART passed, no failure counter", sortie)
+        self.assertIn("[INFO] nvme0n1: smartctl gave no health verdict.", sortie)
+        self.assertIn("Status: ok (exit code 0)", sortie)
+        # L'état est écrit comme par l'audit.
+        self.assertIn("sda", lire_json_etat(a)["disks"])
+
+    def test_json(self):
+        code, sortie, _e, _a = self.sante(systeme_root())
+        donnees = json.loads(sortie)
+        self.assertEqual(
+            set(donnees),
+            {
+                "schema",
+                "tool",
+                "mode",
+                "host",
+                "checked",
+                "status",
+                "findings",
+                "history",
+                "inside",
+                "notes",
+            },
+        )
+        self.assertEqual(donnees["mode"], "health")
+        self.assertEqual(donnees["status"], "ok")
+
+    def test_secteurs_illisibles_code_3(self):
+        systeme = systeme_root({cmd_smart("sda"): (0, smart_ata(a5=0, a197=3, a198=0))})
+        code, sortie, _e, _a = self.sante(systeme)
+        self.assertEqual(code, 3)
+        c = self.constats(sortie)["smart_signs:sda"]
+        self.assertEqual(c["level"], "problem")
+        self.assertIn("sectors pending reallocation 3 (attribute 197)", c["text"])
+
+    def test_crc_compte_seulement_en_hausse(self):
+        systeme = systeme_root({cmd_smart("sda"): (0, smart_ata(a5=0, a199=4))})
+        code, sortie, _e, a = self.sante(systeme)
+        self.assertEqual(code, 0)
+        self.assertNotIn("smart_signs:sda", self.constats(sortie))
+        etat = lire_json_etat(a)
+        etat["disks"]["sda"]["counters"]["199"] = 1
+        hpa.ecrire_etat(a.racine, etat)
+        systeme = systeme_root({cmd_smart("sda"): (0, smart_ata(a5=0, a199=4))})
+        code, sortie, _e, _a = self.sante(systeme, arbre=a)
+        self.assertEqual(code, 1)
+        c = self.constats(sortie)["smart_signs:sda"]
+        self.assertEqual(c["level"], "watch")
+        self.assertIn("interface CRC errors (cable) 4 (was 1)", c["text"])
+
+    def test_hausse_de_5_grave(self):
+        a = hote_complet(self)
+        hpa.ecrire_etat(
+            a.racine,
+            {
+                "version": hpa.ETAT_VERSION,
+                "saved": 1789990000,
+                "disks": {"sda": {"model": "EXAMPLE-HDD-4T", "counters": {"5": 2}}},
+                "pools": {},
+            },
+        )
+        systeme = systeme_root({cmd_smart("sda"): (0, smart_ata(a5=6))})
+        code, sortie, _e, _a = self.sante(systeme, arbre=a)
+        self.assertEqual(code, 3)
+        donnees = json.loads(sortie)
+        self.assertEqual(donnees["history"]["changes"][0]["after"], 6)
+        self.assertIn("(was 2)", self.constats(sortie)["smart_signs:sda"]["text"])
+
+    def test_smart_failed(self):
+        systeme = systeme_root({cmd_smart("sda"): (0, smart_ata("FAILED!"))})
+        code, sortie, _e, _a = self.sante(systeme)
+        self.assertEqual(code, 3)
+        self.assertEqual(self.constats(sortie)["smart_failed:sda"]["level"], "problem")
+
+    def test_nvme_use(self):
+        texte = (
+            "SMART overall-health self-assessment test result: PASSED\n"
+            "Percentage Used:                    95%\n"
+        )
+        systeme = systeme_root({cmd_smart("nvme0n1"): (0, texte)})
+        code, sortie, _e, _a = self.sante(systeme)
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "NVMe wear 95 %",
+            self.constats(sortie)["smart_signs:nvme0n1"]["text"],
+        )
+
+    def test_sans_smartctl_en_root(self):
+        code, sortie, _e, _a = self.sante(FauxSysteme(uid=0))
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            self.constats(sortie)["smart_missing"]["commands"],
+            ["apt install smartmontools"],
+        )
+
+    def test_pools(self):
+        sorties = sorties_zfs()
+        systeme = systeme_root(sorties, binaires=("smartctl", "zpool", "zfs"))
+        code, sortie, _e, _a = self.sante(systeme)
+        self.assertEqual(code, 3)
+        c = self.constats(sortie)
+        self.assertEqual(c["pool_health:tank"]["level"], "problem")
+        self.assertEqual(c["pool_scrub_old:rpool"]["level"], "watch")
+        self.assertEqual(c["pool_capacity:tank"]["level"], "watch")
+
+    def test_journal_du_noyau(self):
+        systeme = systeme_root(
+            {
+                CMD_JOURNAL: (
+                    0,
+                    "2026-11-20T10:00:00 pve-exemple kernel: blk_update_request:"
+                    " I/O error, dev sda, sector 1234\n"
+                    "2026-11-20T10:00:01 pve-exemple kernel: autre chose\n",
+                )
+            },
+            binaires=("smartctl", "journalctl"),
+        )
+        code, sortie, _e, _a = self.sante(systeme)
+        self.assertEqual(code, 3)
+        c = self.constats(sortie)["kernel_disk"]
+        self.assertIn("1 disk or blocked-task message(s)", c["text"])
+        self.assertIn("I/O error, dev sda", c["text"])
+
+    def test_racine_presque_pleine(self):
+        base = systeme_root()
+        systeme = FauxSystemeEspace(
+            base.sorties,
+            binaires=("smartctl",),
+            uid=0,
+            espace=(5 * GIB, 100 * GIB),
+        )
+        code, sortie, _e, _a = self.sante(systeme)
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "5.0 GiB free of 100.0 GiB",
+            self.constats(sortie)["root_full"]["text"],
+        )
+        systeme._espace = (4 * GIB, 100 * GIB)
+        code, sortie, _e, _a = self.sante(systeme)
+        self.assertEqual(self.constats(sortie)["root_full"]["level"], "problem")
+
+    def test_sauvegardes(self):
+        a = hote_complet(self)
+        mur = 1790000000
+        a.ecrire(
+            "/var/log/pve/tasks/index",
+            ligne_tache(mur - 9 * 86400, mur - 9 * 86400 + 60, "vzdump", "101", "OK")
+            + ligne_tache(mur - 3600, mur - 3500, "vzdump", "101", "job errors"),
+        )
+        a.ecrire(
+            "/etc/pve/jobs.cfg",
+            "vzdump: sauvegarde-exemple\n\tall 1\n\tschedule 02:00\n",
+        )
+        code, sortie, _e, _a = self.sante(systeme_root(), arbre=a)
+        self.assertEqual(code, 1)
+        c = self.constats(sortie)
+        self.assertIn("1 failed in 3 days", c["backups_failed"]["text"])
+        self.assertIn("job errors", c["backups_failed"]["text"])
+        self.assertIn("backups_none_recent", c)
+
+    def test_service_inactif(self):
+        systeme = systeme_root(
+            {("systemctl", "is-active", "smartmontools"): (3, "inactive\n")},
+            binaires=("smartctl", "systemctl"),
+        )
+        code, sortie, _e, _a = self.sante(systeme)
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            self.constats(sortie)["service_inactive:smartmontools"]["commands"],
+            ["systemctl enable --now smartmontools"],
+        )
+
+    def test_modes_incompatibles(self):
+        a = hote_complet(self)
+        for argv in (
+            ["--health", "--raw-state"],
+            ["--health", "--remove-state"],
+            ["--io-latency", "--health"],
+            ["--inside", "--raw-state"],
+            ["--inside", "--remove-state"],
+        ):
+            with self.subTest(argv=argv):
+                code, sortie, erreur, systeme = lancer_main(
+                    self, a, argv, compteurs=False
+                )
+                self.assertEqual(code, 2)
+                self.assertIn("Cannot run:", erreur)
+                self.assertEqual(systeme.appels, [])
+
+    def test_options_du_profil_ignorees_sans_mesure(self):
+        code, _o, _e, _a = self.sante(
+            systeme_root(), args=("--json", "--parent-files", "--collect")
+        )
+        self.assertEqual(code, 0)
+
+
+# ----------------------------------------------------------------------- #
+# État brut (--raw-state)
+# ----------------------------------------------------------------------- #
+class TestEtatBrut(unittest.TestCase):
+    def test_masquer(self):
+        for texte, attendu in (
+            ("\tpassword s3cr3t-exemple", "\tpassword ***"),
+            ("cipassword: $5$exemple", "cipassword: ***"),
+            ("token=abc123 reste", "token=***"),
+            (
+                "#Admin password: cheval correct pile agrafe",
+                "#Admin password: ***",
+            ),
+            ('password = "deux mots" ; suite', "password = *** ; suite"),
+            ("secret: 'trois mots ici'", "secret: ***"),
+            ('psk "non fermé reste', "psk ***"),
+            ("api_key: cle-exemple", "api_key: ***"),
+            (
+                "url https://compte:mot@example.org/x",
+                "url https://***@example.org/x",
+            ),
+            ("keyboard: fr", "keyboard: fr"),
+            ("password\nsuite visible", "password\nsuite visible"),
+        ):
+            with self.subTest(texte=texte):
+                self.assertEqual(hpa.masquer(texte), attendu)
+
+    def test_bloc_borne_et_propre(self):
+        texte = "\n".join("ligne %d" % i for i in range(350))
+        bloc = hpa.bloc_brut("titre", texte)
+        self.assertEqual(bloc[:4], ["", "## titre", "", "```text"])
+        self.assertEqual(bloc[-2], "... 50 more line(s)")
+        self.assertEqual(bloc[-1], "```")
+        self.assertEqual(len(bloc), 4 + hpa.BRUT_LIGNES_MAX + 2)
+        dernieres = hpa.bloc_brut("journal", texte, dernieres=True)
+        self.assertEqual(dernieres[4], "... 50 earlier line(s)")
+        self.assertEqual(dernieres[-2], "ligne 349")
+        bloc = hpa.bloc_brut("x", "a\x1b[2Jb\tc ```")
+        self.assertEqual(bloc[4], "a?[2Jb\tc '''")
+
+    def test_main(self):
+        a = hote_complet(self)
+        a.ecrire(
+            "/etc/pve/storage.cfg",
+            "cifs: partage-exemple\n\tserver 192.0.2.10\n"
+            "\tusername lecteur\n\tpassword s3cr3t-exemple\n",
+        )
+        a.ecrire("/proc/mdstat", "Personalities : [raid1]\n")
+        a.ecrire("/sys/module/zfs/parameters/zfs_arc_max", "0\n")
+        mur = 1790000000
+        a.ecrire(
+            "/var/log/pve/tasks/index",
+            ligne_tache(mur - 30 * 86400, mur - 30 * 86400, "vzdump", "101", "OK")
+            + ligne_tache(mur - 3600, mur - 3500, "vzdump", "120", "OK"),
+        )
+        # En root, avec un fichier d'état d'un passage précédent : il est
+        # montré (masqué), jamais réécrit.
+        hpa.ecrire_etat(
+            a.racine,
+            {
+                "version": hpa.ETAT_VERSION,
+                "tool": hpa.OUTIL,
+                "saved": mur - 86400,
+                "disks": {"sda": {"model": "EXAMPLE-HDD-4T", "counters": {"5": 0}}},
+                "pools": {},
+            },
+        )
+        fichier_etat = hpa.chemin_etat(a.racine)
+        with open(fichier_etat, "rb") as f:
+            contenu_etat = f.read()
+        os.utime(fichier_etat, (mur - 86400, mur - 86400))
+        systeme = FauxSysteme(
+            {("df", "-h"): (0, "Filesystem Size\n/dev/exemple 10G\n")},
+            binaires=("df",),
+            uid=0,
+        )
+        code, sortie, erreur, systeme = lancer_main(
+            self, a, ["--raw-state"], systeme, compteurs=False
+        )
+        self.assertEqual(code, 0, erreur)
+        self.assertEqual(systeme.dormis, [])
+        self.assertTrue(sortie.startswith("# Raw state of pve-example\n"))
+        self.assertIn("keep it private", sortie)
+        self.assertIn("## df - df -h", sortie)
+        self.assertIn("/dev/exemple 10G", sortie)
+        self.assertIn("(not available: zpool missing", sortie)
+        self.assertIn("\tpassword ***", sortie)
+        self.assertNotIn("s3cr3t-exemple", sortie)
+        self.assertIn("## /proc/mdstat", sortie)
+        self.assertIn("zfs_arc_max=0", sortie)
+        self.assertIn(":vzdump:120:", sortie)
+        self.assertNotIn(":vzdump:101:", sortie)
+        self.assertIn("## Container 101 (ct-web)", sortie)
+        self.assertIn("## VM 120 (vm-demo)", sortie)
+        self.assertIn("## State file %s" % fichier_etat, sortie)
+        self.assertIn('"EXAMPLE-HDD-4T"', sortie)
+        with open(fichier_etat, "rb") as f:
+            self.assertEqual(f.read(), contenu_etat)
+        self.assertEqual(os.stat(fichier_etat).st_mtime, mur - 86400)
+        self.assertEqual(os.listdir(a.chemin(hpa.ETAT_DOSSIER)), [hpa.ETAT_FICHIER])
+
+
+# ----------------------------------------------------------------------- #
+# À l'intérieur des invités (--inside), PostgreSQL des conteneurs
+# ----------------------------------------------------------------------- #
+SORTIE_INTERIEUR = (
+    "@@io1\n10 1000 worker\n11 0 postgres\n"
+    "@@docker\nweb-exemple|Restarting (1) 5 seconds ago\n"
+    "ancien|Exited (1) 2 minutes ago\nsain|Up 3 hours\n"
+    "@@failed\n"
+    "● nginx.service loaded failed failed Serveur web\n"
+    "● sys-kernel-debug.mount loaded failed failed Kernel Debug\n"
+    "● systemd-timesyncd.service loaded failed failed Heure\n"
+    "@@journal\n    450 dockerd\n     20 cron\n"
+    "@@jsize\nArchived and active journals take up 2.5G in the file system.\n"
+    "@@df\n/dev/loop0 1000000 950000 49152 95% /\n"
+    "/dev/loop1 1000000 100000 900000 10% /srv\n"
+    "@@pg\nrunning\npsql\n"
+    "@@io2\n10 1048576000 worker\n11 0 postgres\n"
+)
+CMD_PCT_101 = ("pct", "exec", "101", "--", "sh", "-c", hpa.SCRIPT_INTERIEUR)
+
+
+def cmd_pg(sql, base="postgres"):
+    return ("pct", "exec", "101", "--", "sh", "-c", hpa.commande_pg(sql, base))
+
+
+class TestInterieur(unittest.TestCase):
+    def test_constats(self):
+        parts = hpa.sections_interieur(SORTIE_INTERIEUR)
+        constats = {
+            c["id"]: c for c in hpa.analyser_interieur("101", "lxc", "ct-web", parts)
+        }
+        self.assertEqual(
+            sorted(constats),
+            sorted(
+                x + ":101"
+                for x in (
+                    "inside_docker_restarting",
+                    "inside_docker_exited",
+                    "inside_failed_services",
+                    "inside_clock_services",
+                    "inside_journal_flood",
+                    "inside_journal_size",
+                    "inside_disk_full",
+                    "inside_writers",
+                )
+            ),
+        )
+        self.assertEqual(constats["inside_docker_restarting:101"]["level"], "problem")
+        self.assertEqual(
+            constats["inside_docker_restarting:101"]["commands"],
+            ["pct exec 101 -- docker logs --tail 30 web-exemple"],
+        )
+        echecs = constats["inside_failed_services:101"]["text"]
+        self.assertIn("nginx.service", echecs)
+        self.assertNotIn("sys-kernel-debug", echecs)
+        self.assertIn("1 failure(s) normal in a container left out", echecs)
+        self.assertIn(
+            "systemd-timesyncd.service",
+            constats["inside_clock_services:101"]["text"],
+        )
+        self.assertIn(
+            "dockerd wrote 450 lines",
+            constats["inside_journal_flood:101"]["text"],
+        )
+        self.assertIn("2.5 GiB", constats["inside_journal_size:101"]["text"])
+        self.assertIn(
+            "/ is 95 % full (48 MiB free)",
+            constats["inside_disk_full:101"]["text"],
+        )
+        self.assertIn("worker 204800 KiB/s", constats["inside_writers:101"]["text"])
+
+    def test_noms_venus_de_l_invite_neutralises(self):
+        parts = {"docker": ["web \x1b[31mrouge|Restarting (1) 1 second ago"]}
+        c = hpa.analyser_interieur("120", "vm", "vm-demo", parts)[0]
+        self.assertNotIn("\x1b", c["text"])
+        self.assertIn("web ?[31mrouge", c["text"])
+        self.assertEqual(
+            c["commands"],
+            [
+                "qm guest exec 120 --timeout 50 -- docker logs --tail 30"
+                " 'web ?[31mrouge'"
+            ],
+        )
+
+    def systeme_pg(self, avant=True):
+        lus, appels, octets, ms = (100, 10, 50, 12.5) if avant else (400, 15, 80, 20.0)
+        return {
+            CMD_PCT_101: (0, SORTIE_INTERIEUR),
+            cmd_pg(hpa.PG_SQL_REGLAGES): (
+                0,
+                "160004\x1foff\x1fpg_stat_statements\x1f1\n",
+            ),
+            cmd_pg(hpa.PG_SQL_BASES): (0, "exemple_db\nbase invalide;\n"),
+            cmd_pg(hpa.PG_SQL_TABLES, "exemple_db"): (
+                0,
+                "exemple_db\x1fpublic.exemple_table\x1f%d\x1f1000\n" % lus,
+            ),
+            cmd_pg(hpa.sql_requetes(160004)): (
+                0,
+                "exemple_db\x1f42\x1f%d\x1f%d\x1f%s\x1fSELECT * FROM"
+                " exemple_table WHERE id = $1\n" % (appels, octets, ms),
+            ),
+        }
+
+    def test_main_inside(self):
+        a = hote_complet(self)
+        systeme = FauxSysteme(self.systeme_pg(), binaires=("pct", "qm"), uid=0)
+
+        def apres(k):
+            ecrire_compteurs(a, k)
+            systeme.sorties.update(self.systeme_pg(avant=False))
+
+        systeme.apres_dormir = apres
+        code, sortie, erreur, _s = lancer_main(
+            self,
+            a,
+            ["--duration", "20", "--interval", "10", "--json", "--inside"],
+            systeme,
+        )
+        self.assertEqual(code, 0, erreur)
+        donnees = json.loads(sortie)
+        interieur = donnees["inside"]
+        self.assertEqual(
+            interieur["guests"],
+            [
+                {
+                    "vmid": "101",
+                    "kind": "lxc",
+                    "name": "ct-web",
+                    "answered": True,
+                    "postgresql": True,
+                },
+                {
+                    "vmid": "120",
+                    "kind": "vm",
+                    "name": "vm-demo",
+                    "answered": False,
+                    "postgresql": False,
+                },
+            ],
+        )
+        pg = interieur["postgresql"]["101"]
+        self.assertEqual(
+            pg["tables"],
+            [
+                {
+                    "db": "exemple_db",
+                    "table": "public.exemple_table",
+                    "read_blocks": 300,
+                    "hit_blocks": 0,
+                }
+            ],
+        )
+        self.assertEqual(pg["statements"][0]["calls"], 5)
+        self.assertEqual(pg["statements"][0]["read_blocks"], 30)
+        self.assertEqual(pg["statements"][0]["read_ms"], 7.5)
+        ids = {c["id"]: c for c in donnees["suggestions"]}
+        self.assertEqual(ids["inside_docker_restarting"]["priority"], "high")
+        self.assertEqual(ids["inside_no_agent"]["priority"], "low")
+        activer = ids["inside_postgresql_io"]["commands"]
+        self.assertTrue(any("track_io_timing = on" in c for c in activer))
+        # Le SQL d'activation est affiché, jamais lancé ; aucune base au nom
+        # suspect n'est interrogée.
+        lances = " ".join(" ".join(x) for x in systeme.appels)
+        self.assertNotIn("ALTER", base64_decode_all(systeme.appels))
+        self.assertNotIn("invalide", lances)
+        # L'agent n'est pas appelé pour une VM qui ne l'active pas.
+        self.assertFalse(any(x[:2] == ["qm", "guest"] for x in systeme.appels))
+
+    def test_vm_avec_agent(self):
+        a = hote_complet(self)
+        a.ecrire(
+            "/etc/pve/qemu-server/120.conf",
+            "name: vm-demo\nagent: 1\nscsi0: local-zfs:vm-120-disk-0\n",
+        )
+        argv = (
+            "qm",
+            "guest",
+            "exec",
+            "120",
+            "--timeout",
+            "50",
+            "--",
+            "sh",
+            "-c",
+            hpa.SCRIPT_INTERIEUR,
+        )
+        reponse = json.dumps({"exitcode": 0, "out-data": SORTIE_INTERIEUR})
+        systeme = FauxSysteme({argv: (0, reponse)}, binaires=("qm",), uid=0)
+        code, sortie, _e, _s = lancer_main(
+            self,
+            a,
+            ["--health", "--inside", "--json"],
+            systeme,
+            compteurs=False,
+        )
+        donnees = json.loads(sortie)
+        vm = [g for g in donnees["inside"]["guests"] if g["vmid"] == "120"][0]
+        self.assertTrue(vm["answered"])
+        self.assertFalse(vm["postgresql"])
+        ids = {c["id"] for c in donnees["findings"]}
+        self.assertIn("inside_docker_restarting:120", ids)
+        self.assertEqual(code, 3)
+
+    def test_commande_pg_lecture_seule(self):
+        commande = hpa.commande_pg("SELECT 1", "exemple_db")
+        # Partir de / : psql ne revient pas dans un dossier fermé au
+        # compte postgres (le /root de l'appelant de pct exec).
+        self.assertTrue(commande.startswith("cd / && echo "))
+        code64 = commande.split()[4]
+        self.assertEqual(base64.b64decode(code64).decode(), "SELECT 1")
+        self.assertIn("default_transaction_read_only=on", commande)
+        self.assertIn("su postgres -s /bin/sh -c", commande)
+        self.assertIn("-d exemple_db", commande)
+
+    def test_reglages_apres_un_avertissement(self):
+        """Un avertissement de psql mêlé à la sortie précède la ligne de
+        résultat ; la liste des bibliothèques à précharger garde un
+        littéral par bibliothèque (liste citée de PostgreSQL)."""
+        sortie = (
+            'could not change directory to "/exemple": Permission denied\n'
+            '150004\x1foff\x1fauto_explain, "lib exemple"\x1f0\n'
+        )
+        systeme = FauxSysteme(
+            {cmd_pg(hpa.PG_SQL_REGLAGES): (0, sortie)},
+            binaires=("pct",),
+            uid=0,
+        )
+        res = hpa.reglages_pg(systeme, "101")
+        self.assertEqual(res["version"], 150004)
+        self.assertFalse(res["preloaded"])
+        self.assertIn(
+            "ALTER SYSTEM SET shared_preload_libraries = 'auto_explain',"
+            " 'lib exemple', 'pg_stat_statements'",
+            res["enable"],
+        )
+        vide = "150004\x1fon\x1f\x1f1\n"
+        systeme.sorties[cmd_pg(hpa.PG_SQL_REGLAGES)] = (0, vide)
+        self.assertEqual(
+            hpa.reglages_pg(systeme, "101")["enable"],
+            ["ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements'"],
+        )
+        systeme.sorties[cmd_pg(hpa.PG_SQL_REGLAGES)] = (0, "avertissement\n")
+        self.assertIsNone(hpa.reglages_pg(systeme, "101"))
+
+    def test_sans_invite_en_marche(self):
+        a = Arbre(self)
+        notes = []
+        res = hpa.examiner_interieurs(a.racine, FauxSysteme(uid=0), {}, notes)
+        self.assertEqual(res["guests"], [])
+        self.assertIn("no running guest found", notes[0])
+
+
+def base64_decode_all(appels):
+    """Le SQL décodé de chaque commande psql lancée : la requête y voyage en
+    base64."""
+    textes = []
+    for argv in appels:
+        for mot in " ".join(argv).split():
+            if len(mot) > 8 and re.fullmatch(r"[A-Za-z0-9+/=]+", mot):
+                try:
+                    textes.append(base64.b64decode(mot).decode("utf-8"))
+                except (ValueError, UnicodeDecodeError):
+                    pass
+    return " ".join(textes)
+
+
+# ----------------------------------------------------------------------- #
+# Latence des E/S (--io-latency) : task_delayacct remis dans tous les cas
+# ----------------------------------------------------------------------- #
+def ecrire_thread(arbre, pid, tid, ticks, comm="exemple"):
+    champs = ["S"] + ["0"] * 38 + [str(ticks)] + ["0"] * 5
+    arbre.ecrire(
+        "/proc/%s/task/%s/stat" % (pid, tid),
+        "%s (%s) %s\n" % (tid, comm, " ".join(champs)),
+    )
+
+
+BIOLATENCY = (
+    "Tracing block device I/O... Hit Ctrl-C to end.\n\n"
+    "disk = 'sda'\n"
+    "     msecs               : count     distribution\n"
+    "         0 -> 1          : 900      |*****|\n"
+    "         2 -> 3          : 50       |*|\n"
+    "       128 -> 255        : 30       |*|\n"
+    "       512 -> 1023       : 20       |*|\n"
+    "disk = 'nvme0n1'\n"
+    "         0 -> 1          : 1000     |*****|\n"
+)
+CMD_BIOLATENCY = ("biolatency-bpfcc", "-D", "-m", "20", "1")
+
+
+ZFSSLOWER = (
+    "TIME     COMM           PID    T BYTES   OFF_KB   LAT(ms) FILENAME\n"
+    "10:00:01 postgres       4242   W 8192    16       25.50 0000000100\n"
+    "10:00:02 postgres       4242   W 8192    24       30.00 0000000100\n"
+    "10:00:03 rsync          5151   R 131072  0        80.00 exemple.iso\n"
+)
+CMD_ZFSSLOWER = ("zfsslower-bpfcc", str(hpa.ES_SEUIL_MS))
+
+
+class FauxSystemeTraceurs(FauxSysteme):
+    """FauxSysteme avec `terminer` (SIGINT puis lecture), noté dans
+    `termines`."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.termines = []
+
+    def terminer(self, proc, argv, delai=10):
+        self.termines.append(tuple(argv))
+        return self.sorties.get(proc[1], (0, ""))
+
+
+class TestLatence(unittest.TestCase):
+    def arbre(self, valeur="0"):
+        a = hote_complet(self)
+        a.ecrire(hpa.DELAYACCT, valeur + "\n")
+        ecrire_thread(a, 321, 321, 100, "pg-exemple")
+        ecrire_thread(a, 321, 322, 0, "fil")
+        a.ecrire("/proc/321/cgroup", "0::/lxc/101/ns/system.slice\n")
+        return a
+
+    def valeur(self, a):
+        with open(a.chemin(hpa.DELAYACCT)) as f:
+            return f.read().strip()
+
+    def test_ticks_par_processus(self):
+        a = self.arbre()
+        ecrire_thread(a, 321, 322, 7, "fil")
+        self.assertEqual(hpa.ticks_blkio(a.racine), {"321": ("pg-exemple", 107)})
+        self.assertEqual(hpa.invite_du_processus(a.racine, "321"), "lxc 101")
+        self.assertIsNone(hpa.invite_du_processus(a.racine, "999"))
+
+    def test_active_puis_remet_une_seule_fois(self):
+        a = self.arbre()
+        notes = []
+        latence = hpa.LatenceEs(a.racine, FauxSysteme(uid=0), 20, notes)
+        latence.demarrer()
+        self.assertEqual(self.valeur(a), "1")
+        self.assertEqual(latence.delayacct, "enabled")
+        latence.restaurer()
+        self.assertEqual(self.valeur(a), "0")
+        a.ecrire(hpa.DELAYACCT, "1\n")
+        latence.restaurer()
+        self.assertEqual(self.valeur(a), "1")
+
+    def test_deja_actif_jamais_touche(self):
+        a = self.arbre("1")
+        latence = hpa.LatenceEs(a.racine, FauxSysteme(uid=0), 20, [])
+        latence.demarrer()
+        latence.restaurer()
+        self.assertEqual(latence.delayacct, "on")
+        self.assertEqual(self.valeur(a), "1")
+
+    def test_sans_root_rien(self):
+        a = self.arbre()
+        code, sortie, _e, _s = lancer_main(
+            self,
+            a,
+            ["--duration", "20", "--interval", "10", "--json", "--io-latency"],
+        )
+        donnees = json.loads(sortie)
+        self.assertEqual(donnees["io_latency"]["delayacct"], "not_root")
+        self.assertEqual(self.valeur(a), "0")
+        self.assertTrue(any("--io-latency needs root" in n for n in donnees["notes"]))
+
+    def test_main_mesure_et_remet(self):
+        a = self.arbre()
+        systeme = FauxSysteme(
+            {CMD_BIOLATENCY: (0, BIOLATENCY)},
+            binaires=("biolatency-bpfcc",),
+            uid=0,
+        )
+
+        def apres(k):
+            ecrire_compteurs(a, k)
+            ecrire_thread(a, 321, 321, 100 + 500 * k, "pg-exemple")
+            # Pendant la mesure, le paramètre vaut 1.
+            self.assertEqual(self.valeur(a), "1")
+
+        systeme.apres_dormir = apres
+        code, sortie, erreur, _s = lancer_main(
+            self,
+            a,
+            ["--duration", "20", "--interval", "10", "--json", "--io-latency"],
+            systeme,
+        )
+        self.assertEqual(code, 0, erreur)
+        self.assertEqual(self.valeur(a), "0")
+        latence = json.loads(sortie)["io_latency"]
+        self.assertEqual(latence["delayacct"], "enabled")
+        self.assertEqual(
+            latence["processes"],
+            [
+                {
+                    "pid": "321",
+                    "comm": "pg-exemple",
+                    "guest": "lxc 101",
+                    "wait_s": 10.0,
+                }
+            ],
+        )
+        self.assertEqual(latence["guests"], [{"guest": "lxc 101", "wait_s": 10.0}])
+        sda = latence["biolatency"]["disks"]["sda"]
+        self.assertEqual(
+            (sda["ops"], sda["level"], sda["worst"]),
+            (1000, "watch", "512-1023"),
+        )
+        self.assertEqual(sda["pct_128ms"], 5.0)
+        self.assertEqual(latence["biolatency"]["disks"]["nvme0n1"]["level"], "ok")
+        ids = {c["id"]: c for c in json.loads(sortie)["suggestions"]}
+        self.assertEqual(ids["io_latency_disk"]["priority"], "medium")
+        self.assertIn(CMD_BIOLATENCY, systeme.recoltes)
+
+    def test_remis_sur_une_exception(self):
+        a = self.arbre()
+        with mock.patch.object(hpa, "_mesurer", side_effect=RuntimeError("panne")):
+            with self.assertRaises(RuntimeError):
+                lancer_main(
+                    self,
+                    a,
+                    ["--duration", "20", "--io-latency"],
+                    FauxSysteme(uid=0),
+                )
+        self.assertEqual(self.valeur(a), "0")
+
+    def test_remis_sur_sigterm(self):
+        a = self.arbre()
+        avant = signal.getsignal(signal.SIGTERM)
+
+        def signal_pendant_la_mesure(*_a, **_k):
+            self.assertEqual(self.valeur(a), "1")
+            try:
+                signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+            except KeyboardInterrupt:
+                # Remis par le gestionnaire lui-même, avant tout finally.
+                self.assertEqual(self.valeur(a), "0")
+                raise
+
+        with mock.patch.object(hpa, "_mesurer", side_effect=signal_pendant_la_mesure):
+            code, _o, _e, _s = lancer_main(
+                self,
+                a,
+                ["--duration", "20", "--io-latency"],
+                FauxSysteme(uid=0),
+            )
+        self.assertEqual(code, 130)
+        self.assertEqual(self.valeur(a), "0")
+        self.assertEqual(signal.getsignal(signal.SIGTERM), avant)
+
+    def test_remise_armee_avant_l_ecriture(self):
+        """Un signal juste après l'écriture de 1 trouve la remise armée ;
+        une écriture refusée ne laisse rien à remettre."""
+        a = self.arbre()
+        latence = hpa.LatenceEs(a.racine, FauxSysteme(uid=0), 20, [])
+        vu = []
+        vraie = hpa.ecrire_parametre
+
+        def ecrire(racine, absolu, valeur):
+            if valeur == "1":
+                vu.append(latence.a_remettre)
+            return vraie(racine, absolu, valeur)
+
+        with mock.patch.object(hpa, "ecrire_parametre", side_effect=ecrire):
+            latence.demarrer()
+        self.assertEqual(vu, ["0"])
+        latence.restaurer()
+        self.assertEqual(self.valeur(a), "0")
+        refus = hpa.LatenceEs(a.racine, FauxSysteme(uid=0), 20, [])
+        with mock.patch.object(hpa, "ecrire_parametre", return_value=False):
+            refus.demarrer()
+        self.assertIsNone(refus.a_remettre)
+        self.assertEqual(refus.delayacct, "unavailable")
+
+    def test_parametre_absent_ou_lien_jamais_ecrit(self):
+        a = self.arbre()
+        os.unlink(a.chemin(hpa.DELAYACCT))
+        latence = hpa.LatenceEs(a.racine, FauxSysteme(uid=0), 20, [])
+        latence.demarrer()
+        self.assertEqual(latence.delayacct, "unavailable")
+        self.assertFalse(os.path.exists(a.chemin(hpa.DELAYACCT)))
+        self.assertFalse(hpa.ecrire_parametre(a.racine, hpa.DELAYACCT, "1"))
+        self.assertFalse(os.path.exists(a.chemin(hpa.DELAYACCT)))
+        a.ecrire("/ailleurs/cible", "0\n")
+        a.lien(hpa.DELAYACCT, a.chemin("/ailleurs/cible"))
+        self.assertFalse(hpa.ecrire_parametre(a.racine, hpa.DELAYACCT, "1"))
+        with open(a.chemin("/ailleurs/cible")) as f:
+            self.assertEqual(f.read(), "0\n")
+
+    def systeme_traceurs(self, a, **kw):
+        """Un hôte ZFS avec biolatency et zfsslower ; `terminer` (SIGINT)
+        est noté dans `termines`."""
+        a.dossier("/sys/module/zfs")
+        systeme = FauxSystemeTraceurs(
+            {
+                CMD_BIOLATENCY: (0, BIOLATENCY),
+                CMD_ZFSSLOWER: (0, ZFSSLOWER),
+            },
+            binaires=("biolatency-bpfcc", "zfsslower-bpfcc"),
+            uid=0,
+            **kw,
+        )
+        return systeme
+
+    def test_zfsslower_arrete_par_sigint_et_lu_en_continu(self):
+        a = self.arbre()
+        systeme = self.systeme_traceurs(a)
+        systeme.apres_dormir = lambda k: ecrire_compteurs(a, k)
+        code, sortie, erreur, _s = lancer_main(
+            self,
+            a,
+            ["--duration", "20", "--interval", "10", "--json", "--io-latency"],
+            systeme,
+        )
+        self.assertEqual(code, 0, erreur)
+        self.assertEqual(systeme.termines, [CMD_ZFSSLOWER])
+        self.assertEqual(systeme.recoltes, [CMD_BIOLATENCY])
+        self.assertEqual(systeme.continus, [CMD_ZFSSLOWER])
+        self.assertEqual(systeme.arretes, [])
+        lent = json.loads(sortie)["io_latency"]["zfsslower"]
+        self.assertEqual(lent["count"], 3)
+        self.assertEqual(lent["files"][0]["file"], "exemple.iso")
+        self.assertEqual(lent["dropped_lines"], 0)
+
+    def test_biolatency_interrompu_arrete_par_sigint(self):
+        a = self.arbre()
+        systeme = self.systeme_traceurs(a, interrompre_dormir=1)
+        code, sortie, erreur, _s = lancer_main(
+            self,
+            a,
+            ["--duration", "20", "--interval", "10", "--json", "--io-latency"],
+            systeme,
+        )
+        self.assertEqual(code, 0, erreur)
+        self.assertEqual(sorted(systeme.termines), [CMD_BIOLATENCY, CMD_ZFSSLOWER])
+        self.assertEqual(systeme.recoltes, [])
+        self.assertEqual(self.valeur(a), "0")
+
+    def test_traceurs_tues_sur_un_tube_rompu(self):
+        a = self.arbre()
+        systeme = self.systeme_traceurs(a)
+        with mock.patch.object(hpa, "_mesurer", side_effect=BrokenPipeError()):
+            code, _o, _e, _s = lancer_main(
+                self, a, ["--duration", "20", "--io-latency"], systeme
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(sorted(systeme.arretes), [CMD_BIOLATENCY, CMD_ZFSSLOWER])
+        self.assertEqual(systeme.termines + systeme.recoltes, [])
+        self.assertEqual(self.valeur(a), "0")
+
+    def test_traceurs_tues_sur_un_signal_apres_la_mesure(self):
+        a = self.arbre()
+        systeme = self.systeme_traceurs(a)
+        systeme.apres_dormir = lambda k: ecrire_compteurs(a, k)
+        with mock.patch.object(hpa.LatenceEs, "relever", side_effect=KeyboardInterrupt):
+            code, _o, _e, _s = lancer_main(
+                self,
+                a,
+                ["--duration", "20", "--interval", "10", "--io-latency"],
+                systeme,
+            )
+        self.assertEqual(code, 130)
+        self.assertEqual(sorted(systeme.arretes), [CMD_BIOLATENCY, CMD_ZFSSLOWER])
+        self.assertEqual(self.valeur(a), "0")
+
+    def test_gestionnaire(self):
+        appels = []
+        avant = signal.getsignal(signal.SIGTERM)
+        desarmer = hpa.armer_restauration(lambda: appels.append(1))
+        try:
+            with self.assertRaises(KeyboardInterrupt):
+                signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+        finally:
+            desarmer()
+        self.assertEqual(appels, [1])
+        self.assertEqual(signal.getsignal(signal.SIGTERM), avant)
+
+    def test_outils_absents_ou_bcc_qui_ne_compile_pas(self):
+        a = self.arbre()
+        notes = []
+        latence = hpa.LatenceEs(a.racine, FauxSysteme(uid=0), 20, notes)
+        latence.demarrer()
+        latence.relever()
+        latence.restaurer()
+        res = latence.recolter(False)
+        self.assertEqual(res["biolatency"], {"tool": None, "error": "not found"})
+        self.assertTrue(any("eBPF tools not found (biolatency" in n for n in notes))
+        systeme = FauxSysteme(
+            {
+                CMD_BIOLATENCY: (
+                    1,
+                    "In file included from include/linux/fs.h:1\n"
+                    "static assertion failed\n",
+                )
+            },
+            binaires=("biolatency-bpfcc",),
+            uid=0,
+        )
+        latence = hpa.LatenceEs(a.racine, systeme, 20, [])
+        latence.demarrer()
+        latence.restaurer()
+        res = latence.recolter(False)
+        self.assertIn("libbpf-tools", res["biolatency"]["error"])
+
+    def test_zfsslower(self):
+        texte = (
+            "TIME     COMM           PID    T BYTES   OFF_KB   LAT(ms) FILENAME\n"
+            "10:00:01 postgres       4242   W 8192    16       25.50 0000000100\n"
+            "10:00:02 postgres       4242   W 8192    24       30.00 0000000100\n"
+            "10:00:03 rsync          5151   R 131072  0        80.00 exemple.iso\n"
+        )
+        nombre, fichiers = hpa.analyser_zfsslower(texte)
+        self.assertEqual(nombre, 3)
+        self.assertEqual(fichiers[0]["file"], "exemple.iso")
+        self.assertEqual(fichiers[1]["count"], 2)
+        self.assertEqual(fichiers[1]["max_ms"], 30.0)
+        self.assertEqual(fichiers[1]["op"], "write")
+
+
+# ----------------------------------------------------------------------- #
+# Fichiers posés sur un dataset parent (--parent-files)
+# ----------------------------------------------------------------------- #
+def zfs_parents():
+    def props(point, propre, enfants):
+        return {
+            "type": ("filesystem", "-"),
+            "mountpoint": (point, "local"),
+            "usedbydataset": (str(propre), "-"),
+            "usedbychildren": (str(enfants), "-"),
+        }
+
+    return {
+        "pools": {},
+        "datasets": {
+            "tank/exemple": props("/srv/exemple", 3 * GIB, 1000),
+            "tank/exemple/enfant": props("/srv/exemple/enfant", 5 * GIB, 0),
+            "tank/subvol-101-disk-0": props("/tank/subvol-101-disk-0", 9 * GIB, 1),
+            "tank/petit": props("/srv/petit", 1000, 1000),
+        },
+    }
+
+
+class TestFichiersParents(unittest.TestCase):
+    def arbre(self):
+        a = Arbre(self)
+        a.ecrire("/srv/exemple/iso/a.img", "x" * 65536)
+        a.ecrire("/srv/exemple/iso/sous/b.img", "x" * 8192)
+        a.ecrire("/srv/exemple/copie.tar", "x" * 32768)
+        a.ecrire("/srv/exemple/enfant/dans-l-enfant.img", "x" * 65536)
+        # Le lien vise un gros fichier inventé, hors du dataset mais dans
+        # l'arborescence de test : le suivre se verrait sans rien lire de
+        # l'hôte.
+        a.ecrire("/ailleurs/gros.img", "x" * 131072)
+        a.lien("/srv/exemple/lien", a.chemin("/ailleurs"))
+        return a
+
+    def test_parcours(self):
+        a = self.arbre()
+        res = hpa.fichiers_parents(a.racine, zfs_parents(), lambda: 0.0)
+        self.assertEqual(len(res), 1)
+        ligne = res[0]
+        self.assertEqual(ligne["dataset"], "tank/exemple")
+        self.assertEqual(ligne["bytes"], 3 * GIB)
+        self.assertFalse(ligne["partial"])
+        self.assertEqual({n for n, _o in ligne["top"]}, {"iso", "copie.tar"})
+        c = hpa.Conseils()
+        hpa.conseils_fichiers_parents(res, c)
+        self.assertIn("Dataset tank/exemple holds 3.0 GiB directly", c.liste[0]["text"])
+        self.assertEqual(
+            c.liste[0]["commands"],
+            ["du -xsh /srv/exemple/* 2>/dev/null | sort -h | tail -15"],
+        )
+
+    def test_borne(self):
+        a = self.arbre()
+        with mock.patch.object(hpa, "FICHIERS_PARENT_ENTREES_MAX", 2):
+            res = hpa.fichiers_parents(a.racine, zfs_parents(), lambda: 0.0)
+        self.assertTrue(res[0]["partial"])
+        horloge = iter([0.0] + [100.0] * 50)
+        res = hpa.fichiers_parents(a.racine, zfs_parents(), lambda: next(horloge))
+        self.assertTrue(res[0]["partial"])
+
+    def test_texte(self):
+        a = self.arbre()
+        texte = "\n".join(
+            hpa._texte_fichiers_parents(
+                hpa.fichiers_parents(a.racine, zfs_parents(), lambda: 0.0)
+            )
+        )
+        self.assertIn("tank/exemple (/srv/exemple): 3.0 GiB outside any guest", texte)
+
+
+# ----------------------------------------------------------------------- #
+# Collecte des lectures attachées aux conseils (--collect)
+# ----------------------------------------------------------------------- #
+class FauxSystemeLent(FauxSysteme):
+    def horloge(self):
+        self.t += 200.0
+        return self.t
+
+
+class TestCollecte(unittest.TestCase):
+    def test_lectures_hors_du_json(self):
+        c = hpa.Conseils()
+        c.ajouter(
+            "high",
+            "x",
+            "texte",
+            ["zpool status -v tank"],
+            [["zpool", "status", "-v", "tank"]],
+        )
+        self.assertEqual(set(c.liste[0]), {"priority", "id", "text", "commands"})
+        self.assertEqual(
+            c.lectures,
+            [{"id": "x", "argv": ["zpool", "status", "-v", "tank"]}],
+        )
+
+    def test_doublons_lignes_et_conseils_retenus(self):
+        argv = ["zpool", "status", "-v", "tank"]
+        systeme = FauxSysteme(
+            {tuple(argv): (0, "\n".join("l%d" % i for i in range(50)))},
+            binaires=("zpool", "smartctl"),
+        )
+        res = hpa.collecter(
+            systeme,
+            [
+                {"id": "a", "argv": argv},
+                {"id": "b", "argv": list(argv)},
+                {"id": "c", "argv": ["smartctl", "-a", "/dev/sda"]},
+            ],
+            {"a", "b"},
+        )
+        self.assertEqual(len(res), 1)
+        self.assertEqual(res[0]["for"], ["a", "b"])
+        self.assertEqual(res[0]["command"], "zpool status -v tank")
+        self.assertEqual(len(res[0]["output"]), hpa.COLLECTE_LIGNES)
+        self.assertEqual(res[0]["output"][-1], "l49")
+        self.assertEqual(systeme.appels, [argv])
+
+    def test_budget_total(self):
+        systeme = FauxSystemeLent(binaires=("zpool",))
+        res = hpa.collecter(
+            systeme,
+            [
+                {"id": "a", "argv": ["zpool", "status", "-v", "a"]},
+                {"id": "b", "argv": ["zpool", "status", "-v", "b"]},
+            ],
+        )
+        self.assertEqual(res[0]["code"], 0)
+        self.assertIsNone(res[1]["code"])
+        self.assertIn("skipped", res[1]["output"][0])
+
+    def test_main_collect(self):
+        a = hote_complet(self)
+        sorties = {
+            CMD_LIST: (0, "tank\t4000\t100\t3900\t5\t10\tONLINE\n"),
+            CMD_STATUS: (0, STATUS_ERREURS),
+            ("zpool", "status", "-v", "tank"): (0, "pool: tank\nerrors: 2\n"),
+        }
+        systeme = FauxSysteme(sorties, binaires=("zpool",))
+        code, sortie, _e, _s = lancer_main(
+            self,
+            a,
+            ["--duration", "20", "--interval", "10", "--json", "--collect"],
+            systeme,
+        )
+        self.assertEqual(code, 0)
+        collecte = json.loads(sortie)["collected"]
+        self.assertEqual(collecte[0]["command"], "zpool status -v tank")
+        self.assertIn("pool_device_errors", collecte[0]["for"])
+        self.assertEqual(collecte[0]["output"], ["pool: tank", "errors: 2"])
+        ecrire_compteurs(a, 0)
+        code, sortie, _e, _s = lancer_main(
+            self,
+            a,
+            ["--duration", "20", "--interval", "10", "--collect"],
+            FauxSysteme(sorties, binaires=("zpool",)),
+        )
+        self.assertIn("COLLECTED (read-only commands run for the suggestions)", sortie)
+        self.assertIn("  $ zpool status -v tank   # pool_device_errors", sortie)
 
 
 if __name__ == "__main__":

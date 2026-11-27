@@ -128,6 +128,9 @@ EXEMPLES = {
         "no_guests": True,
         "top": 4,
         "verbose": True,
+        "no_state": True,
+        "parent_files": True,
+        "collect": True,
     },
 }
 
@@ -303,6 +306,10 @@ CAS = {
         (["--duration", "90", "--json"], 0, 0),
         (["--no-guests", "--top", "2", "--csv", "/var/tmp/e.csv"], 0, 0),
         (["--duration", "0"], 2, 2),
+        (["--health", "--inside", "--json"], 0, 0),
+        (["--raw-state"], 0, 0),
+        (["--io-latency", "--parent-files", "--collect"], 0, 0),
+        (["--remove-state", "--no-state"], 0, 0),
     ],
 }
 

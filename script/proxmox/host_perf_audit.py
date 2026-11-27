@@ -7,10 +7,24 @@ Linux : processeur, mémoire, disques, réseau, ZFS et invités, mesurés sur
 une durée choisie, puis un verdict par ressource, la réponse à « des
 disques SSD sont-ils justifiés ? » et les réglages à envisager.
 
-Lecture seule
--------------
-L'outil ne change rien : chaque réglage proposé est AFFICHÉ, avec la
-commande qui le ferait et la raison, et n'est jamais exécuté ; aucune
+Ce que l'outil écrit
+--------------------
+L'outil ne change aucun réglage : chaque réglage proposé est AFFICHÉ, avec
+la commande qui le ferait et la raison, et n'est jamais exécuté. Il
+n'écrit que trois choses, toutes nommées ici :
+
+- le CSV de `--csv`, à l'endroit demandé ;
+- en root, son fichier d'état `/var/lib/erplibre-host-audit/state.json`
+  (ETAT_DOSSIER, dossier 0700, fichier 0600, remplacé d'un bloc par un
+  renommage) : les compteurs qui annoncent une panne — attributs SMART,
+  erreurs des pools — gardés d'un passage à l'autre pour en voir la
+  hausse. `--no-state` ne le lit ni ne l'écrit, `--remove-state` le
+  retire ;
+- avec `--io-latency` seulement, `kernel.task_delayacct`, passé à 1 le
+  temps de la mesure s'il valait 0, puis remis à 0 par un `finally`,
+  même sur Ctrl-C, SIGTERM ou SIGHUP.
+
+Aucune
 commande de suppression n'est proposée pour les sauvegardes, et aucune
 destruction ZFS, même simulée, n'est lancée. Il lit `/proc` et `/sys` à
 chaque échantillon (quelques petits fichiers, dont un par dataset ZFS
@@ -24,6 +38,30 @@ tâches de Proxmox et, par un parcours borné, les dossiers de sauvegardes ;
 `pvesm list` n'est lancé que pour un stockage qui garde des sauvegardes
 dans un sous-dossier, et `stat -f` (DELAI_SONDE_S) que pour un stockage
 en réseau, avant de parcourir son dossier.
+
+Modes et options qui élargissent la lecture
+-------------------------------------------
+- `--health` : la santé en quelques secondes, sans mesure (disques et
+  hausse de leurs compteurs depuis le passage précédent, pools, RAID,
+  messages du noyau, espace, sauvegardes, services d'alerte) ; codes de
+  sortie 0 sain, 1 à surveiller, 3 problème (2 reste « impossible »).
+- `--raw-state` : l'état brut de l'hôte sur stdout (sorties de commandes
+  de lecture, fichiers de configuration, configurations des invités), les
+  valeurs d'allure secrète masquées ; rien n'est mesuré.
+- `--inside` : un script de lecture lancé dans chaque invité en marche
+  (`pct exec`, ou `qm guest exec` quand l'agent est activé), puis les
+  compteurs PostgreSQL des conteneurs qui le font tourner, lus au début et
+  à la fin de la mesure dans des transactions en lecture seule.
+- `--io-latency` : l'attente des E/S bloc par processus et par invité
+  (comptabilité des délais du noyau), et les outils eBPF `biolatency` et
+  `zfsslower` quand ils sont installés ; sautés proprement sinon.
+- `--parent-files` : les fichiers posés à même un dataset parent, hors de
+  tout invité, par un parcours borné (FICHIERS_PARENT_ENTREES_MAX entrées
+  ou FICHIERS_PARENT_DELAI_S secondes, même système de fichiers, liens non
+  suivis).
+- `--collect` : les commandes de lecture que le code attache aux conseils
+  (des argv construits ici, jamais une chaîne analysée), lancées une fois
+  chacune avec un délai, et leur sortie ajoutée au rapport.
 
 Un seul fichier
 ---------------
@@ -69,8 +107,9 @@ refusé.
 
 Codes de sortie : 0 audit mené à terme (y compris interrompu par Ctrl-C,
 même sans échantillon) ; 2 impossible (pas un `/proc` Linux, arguments,
-profil refusé, CSV non inscriptible) ; 130 Ctrl-C avant le début de la
-mesure.
+profil refusé, CSV non inscriptible, fichier d'état non retiré) ; 130
+Ctrl-C avant le début de la mesure ; avec `--health`, 1 à surveiller et 3
+problème.
 
 L'option cachée `--root DOSSIER` préfixe chaque chemin lu (`/proc`, `/sys`,
 `/etc/pve`, `/dev`, `/run`) : elle sert aux tests, qui bâtissent une
@@ -80,6 +119,7 @@ arborescence inventée.
 from __future__ import annotations
 
 import argparse
+import base64
 import csv
 import datetime
 import glob
@@ -89,10 +129,12 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import socket
 import stat
 import subprocess
 import sys
+import threading
 import time
 
 OUTIL = "host_perf_audit"
@@ -116,6 +158,9 @@ DELAI_SMART_S = 15
 DELAI_IONICE_S = 5
 # Attente d'une commande tuée à son délai : au-delà, elle est abandonnée.
 ATTENTE_KILL_S = 1
+# Lignes gardées de la sortie d'un traceur lu en continu (Vidange) ; les
+# suivantes sont comptées, pas gardées.
+VIDANGE_LIGNES_MAX = 100000
 # Ajoutés au PATH hérité pour trouver une commande : Debian et Proxmox
 # installent zpool, zfs et smartctl dans /usr/sbin ou /sbin, absents du
 # PATH d'un compte non root et de celui que sshd donne par défaut.
@@ -402,6 +447,307 @@ VM_GROSSE_MEMOIRE_MIO = 16384
 # Cartes réseau émulées : virtio coûte moins de processeur à l'hôte.
 CARTES_EMULEES = ("e1000", "e1000e", "rtl8139")
 
+# --- État entre deux passages -------------------------------------------
+# Le fichier d'état de l'hôte audité, écrit par root seul : dossier 0700,
+# fichier 0600. Il garde les compteurs qui annoncent une panne (attributs
+# SMART, erreurs READ/WRITE/CKSUM des pools) pour que le passage suivant en
+# voie la hausse ; aucune mesure de performance n'y est gardée.
+ETAT_DOSSIER = "/var/lib/erplibre-host-audit"
+ETAT_FICHIER = "state.json"
+ETAT_VERSION = 1
+ETAT_TAILLE_MAX = 1024 * 1024
+# Attributs SMART suivis par --health et par l'état : ceux d'ATTRIBUTS_SMART,
+# plus deux qui ne disent une panne que lorsqu'ils AUGMENTENT (un vieux
+# câble a pu laisser des erreurs CRC une fois pour toutes).
+ATTRIBUTS_SANTE = {
+    5: "reallocated sectors",
+    187: "reported uncorrectable errors",
+    188: "command timeouts",
+    197: "sectors pending reallocation",
+    198: "offline uncorrectable sectors",
+    199: "interface CRC errors (cable)",
+}
+ATTRIBUTS_HAUSSE_SEULE = (188, 199)
+# Lignes « SMART/Health Information » d'un NVMe : (libellé de smartctl, clé).
+CHAMPS_NVME = (
+    ("Critical Warning", "critical"),
+    ("Media and Data Integrity Errors", "media"),
+    ("Percentage Used", "used"),
+    ("Available Spare", "spare"),
+    ("Power On Hours", "hours"),
+    ("Temperature", "temp"),
+)
+NVME_USURE_PCT = 90
+NVME_RESERVE_PCT = 10
+DISQUE_CHAUD_C = 55
+# Âge d'un disque (heures sous tension) à partir duquel un HDD entre dans
+# les années où les pannes deviennent fréquentes : un disque de rechange
+# est conseillé.
+DISQUE_VIEUX_H = 5 * 8766
+
+# --- Santé (--health) ---------------------------------------------------
+NIVEAUX_SANTE = ("ok", "info", "watch", "problem")
+CODES_SANTE = {"ok": 0, "info": 0, "watch": 1, "problem": 3}
+# Messages du noyau des dernières 24 h qui disent un disque en difficulté
+# ou une tâche bloquée sur une E/S.
+RE_NOYAU_DISQUE = re.compile(
+    r"I/O error|[Mm]edium [Ee]rror|critical (?:target|medium) error"
+    r"|ata\d+(?:\.\d+)?: (?:failed command|exception|hard resetting)"
+    r"|blocked for more than \d+ seconds|nvme\d+: .*timeout"
+    r"|zio pool=.* error=|EXT4-fs error|XFS .*corrupt"
+)
+RE_NOYAU_GRAVE = re.compile(r"I/O error|[Mm]edium [Ee]rror|critical")
+DELAI_JOURNAL_S = 30
+RACINE_PART_LIBRE = 0.10
+RACINE_PART_LIBRE_GRAVE = 0.05
+# Sauvegardes : échecs comptés sur ce nombre de jours, et délai au-delà
+# duquel un job actif sans sauvegarde réussie est signalé.
+SANTE_ECHECS_J = 3
+SANTE_SAUVEGARDE_J = 2
+# Services qui surveillent l'hôte entre deux passages : (unité, raison).
+SERVICES_ALERTE = (
+    (
+        "smartmontools",
+        "the disks are not watched between two runs of this audit",
+    ),
+    ("zfs-zed", "ZFS errors are not reported when they happen"),
+)
+
+# --- État brut (--raw-state) ----------------------------------------------
+# Commandes de lecture : (titre, argv). smartctl s'ajoute par disque en root.
+COMMANDES_BRUTES = (
+    ("zpool list", ("zpool", "list", "-v")),
+    ("zpool status", ("zpool", "status", "-v")),
+    ("zpool iostat", ("zpool", "iostat", "-v")),
+    ("zfs space", ("zfs", "list", "-o", "space")),
+    (
+        "zfs snapshots",
+        ("zfs", "list", "-t", "snapshot", "-o", "name,used,creation"),
+    ),
+    ("zfs local properties", ("zfs", "get", "-s", "local", "all")),
+    ("df", ("df", "-h")),
+    (
+        "lsblk",
+        ("lsblk", "-o", "NAME,SIZE,TYPE,ROTA,MODEL,FSTYPE,MOUNTPOINT"),
+    ),
+    ("free", ("free", "-m")),
+    ("pvesm status", ("pvesm", "status")),
+    ("pct list", ("pct", "list")),
+    ("qm list", ("qm", "list")),
+    ("timers", ("systemctl", "list-timers", "--all", "--no-pager")),
+    (
+        "kernel journal, 3 days",
+        (
+            "journalctl",
+            "-k",
+            "--since",
+            "-3d",
+            "-p",
+            "warning",
+            "-o",
+            "short-iso",
+            "--no-pager",
+        ),
+    ),
+    (
+        "processes",
+        (
+            "ps",
+            "-eo",
+            "pid,ppid,stat,ni,pcpu,pmem,rss,etime,comm",
+            "--sort=-pcpu",
+        ),
+    ),
+)
+FICHIERS_BRUTS = (
+    "/proc/mdstat",
+    "/proc/pressure/cpu",
+    "/proc/pressure/io",
+    "/proc/pressure/memory",
+    "/proc/spl/kstat/zfs/arcstats",
+    "/etc/pve/storage.cfg",
+    "/etc/pve/jobs.cfg",
+    "/etc/vzdump.conf",
+)
+# Lignes gardées par section (les dernières pour un journal), et jours de
+# tâches Proxmox recopiés.
+BRUT_LIGNES_MAX = 300
+BRUT_TACHES_J = 7
+# Une valeur d'allure secrète : le nom d'un mot de passe, d'un jeton ou
+# d'une clé, suivi de « = », « : » ou d'espaces, puis la valeur, masquée :
+# entre guillemets jusqu'au guillemet fermant, sinon jusqu'à la fin de la
+# ligne, une phrase de passe pouvant contenir des espaces. Les
+# identifiants d'une URL (« //compte:mot@ ») le sont aussi.
+RE_SECRET = re.compile(
+    r"(?i)\b([\w.-]*(?:pass(?:word|wd|phrase)?|secret|token|api[_-]?key"
+    r"|private[_-]?key|community|psk|credentials?)[\w.-]*)"
+    r"([ \t]*[:=][ \t]*|[ \t]+)(\"[^\"\n]*\"|'[^'\n]*'|\S[^\n]*)"
+)
+RE_SECRET_URL = re.compile(r"(//)[^/\s:@]+:[^/\s@]+@")
+MASQUE = "***"
+
+# --- À l'intérieur des invités (--inside) -------------------------------
+# Unités qui échouent dans tout conteneur non privilégié (pas de montage
+# noyau, pas d'udev) : écartées des services en échec.
+ECHECS_NORMAUX_LXC = (
+    "run-rpc_pipefs.mount",
+    "sys-kernel-config.mount",
+    "sys-kernel-debug.mount",
+    "sys-kernel-tracing.mount",
+    "sys-fs-fuse-connections.mount",
+    "dev-hugepages.mount",
+    "dev-mqueue.mount",
+    "proc-sys-fs-binfmt_misc.mount",
+    "systemd-udev-load-credentials.service",
+    "systemd-udev-trigger.service",
+    "systemd-udevd.service",
+    "systemd-modules-load.service",
+    "systemd-sysctl.service",
+    "systemd-remount-fs.service",
+    "systemd-binfmt.service",
+    "systemd-journald-audit.socket",
+    "apparmor.service",
+    "systemd-networkd-wait-online.service",
+)
+# Un conteneur ne peut pas régler l'horloge : l'hôte la tient, l'échec de
+# ces services y est attendu.
+SERVICES_HORLOGE = (
+    "chrony.service",
+    "chronyd.service",
+    "ntp.service",
+    "ntpsec.service",
+    "systemd-timesyncd.service",
+    "openntpd.service",
+)
+# Pause entre les deux relevés des octets écrits par processus.
+INTERIEUR_PAUSE_S = 5
+# Le script de lecture lancé dans chaque invité, en sh POSIX : sections
+# « @@nom ». HOME est posé pour les outils qui le lisent, absent sous
+# `pct exec` ; werkzeug, qui journalise chaque requête HTTP d'Odoo, est
+# écarté du compte des lignes de journal.
+SCRIPT_INTERIEUR = (
+    "HOME=${HOME:-/root}; export HOME\n"
+    "w() { for f in /proc/[0-9]*/io; do p=${f%/io};"
+    " b=$(sed -n 's/^write_bytes: //p' \"$f\" 2>/dev/null);"
+    ' [ -n "$b" ] && echo "${p#/proc/} $b $(cat "$p/comm" 2>/dev/null)";'
+    " done; }\n"
+    'echo "@@io1"; w\n'
+    'echo "@@docker"; command -v docker >/dev/null 2>&1 &&'
+    " docker ps -a --format '{{.Names}}|{{.Status}}' 2>/dev/null\n"
+    'echo "@@failed"; systemctl --failed --no-legend --plain 2>/dev/null'
+    " | head -10\n"
+    'echo "@@journal"; journalctl --since -10min -o short 2>/dev/null'
+    " | grep -v ' werkzeug: ' | awk '{print $5}' | sed 's/\\[.*//;s/:$//'"
+    " | sort | uniq -c | sort -rn | head -5\n"
+    'echo "@@jsize"; journalctl --disk-usage 2>/dev/null\n'
+    'echo "@@df"; df -P -x tmpfs -x devtmpfs -x overlay -x squashfs'
+    " 2>/dev/null | tail -n +2\n"
+    'echo "@@pg"; for c in /proc/[0-9]*/comm; do'
+    ' [ "$(cat "$c" 2>/dev/null)" = postgres ] && { echo running; break; };'
+    " done; command -v psql >/dev/null 2>&1 && echo psql\n"
+    "sleep " + str(INTERIEUR_PAUSE_S) + '\necho "@@io2"; w\n'
+)
+DELAI_INTERIEUR_LXC_S = 60
+# `qm guest exec --timeout` borne la commande dans la VM ; le délai local
+# laisse à l'agent le temps de répondre.
+DELAI_AGENT_S = 50
+DELAI_INTERIEUR_VM_S = 70
+INTERIEUR_INVITES_MAX = 30
+INTERIEUR_BUDGET_S = 900
+JOURNAL_LIGNES_10MIN = 300
+JOURNAL_TAILLE_GIB = 2.0
+DF_PLEIN_PCT = 90
+DF_PLEIN_GRAVE_PCT = 97
+ECRITURE_KIB_S_MIN = 20.0
+# PostgreSQL dans les conteneurs : requêtes en lecture seule (transaction
+# read-only imposée par PGOPTIONS), envoyées en base64 sur stdin de psql
+# sous le compte postgres. Un nom de base hors de RE_NOM_BASE est sauté.
+PG_SQL_BASES = (
+    "SELECT datname FROM pg_database WHERE datallowconn AND NOT"
+    " datistemplate ORDER BY 1"
+)
+PG_SQL_REGLAGES = (
+    "SELECT current_setting('server_version_num'),"
+    " current_setting('track_io_timing'),"
+    " current_setting('shared_preload_libraries'),"
+    " (SELECT count(*) FROM pg_extension"
+    " WHERE extname = 'pg_stat_statements')"
+)
+PG_SQL_TABLES = (
+    "SELECT current_database(), schemaname || '.' || relname,"
+    " coalesce(heap_blks_read, 0) + coalesce(idx_blks_read, 0)"
+    " + coalesce(toast_blks_read, 0),"
+    " coalesce(heap_blks_hit, 0) + coalesce(idx_blks_hit, 0)"
+    " + coalesce(toast_blks_hit, 0) FROM pg_statio_user_tables"
+)
+RE_NOM_BASE = re.compile(r"^[A-Za-z0-9_.-]+$")
+PG_BASES_MAX = 20
+PG_HAUT = 10
+PG_REQUETE_CAR = 120
+DELAI_PG_S = 30
+
+# --- Latence des E/S (--io-latency) ---------------------------------------
+DELAYACCT = "/proc/sys/kernel/task_delayacct"
+# Threads lus au plus pour la comptabilité des délais : un hôte en a
+# quelques milliers, la borne garde le balayage court.
+ES_THREADS_MAX = 50000
+ES_HAUT = 10
+# libbpf-tools d'abord : compilés une fois, ils lisent les types du noyau
+# dans son BTF, là où bcc compile sa sonde contre les en-têtes du noyau et
+# échoue sur un noyau plus récent que lui.
+OUTILS_BIOLATENCY = (
+    "biolatency-libbpf",
+    "biolatency-bpfcc",
+    "/usr/share/bcc/tools/biolatency",
+    "biolatency",
+)
+OUTILS_ZFSSLOWER = (
+    "zfsslower-bpfcc",
+    "/usr/share/bcc/tools/zfsslower",
+    "zfsslower",
+)
+# Seuil de zfsslower, et part des opérations d'un disque à 128 ms ou plus
+# au-delà de laquelle biolatency le met « à surveiller ».
+ES_SEUIL_MS = 20
+ES_LENTE_BAS_MS = 128
+ES_LENTES_PCT = 1.0
+ATTENTE_ARRET_S = 10
+RE_ZFSSLOWER = re.compile(
+    r"^\d\d:\d\d:\d\d\s+(\S.{0,15}?)\s+(\d+)\s+([RWOS])\s+(\d+)\s+(\d+)"
+    r"\s+([\d.]+)\s+(.*)$"
+)
+OPERATIONS_ZFS = {"R": "read", "W": "write", "O": "open", "S": "fsync"}
+RE_BIO_DISQUE = re.compile(r"^\s*disk\s*=\s*'?(\S+?)'?\s*$")
+RE_BIO_LIGNE = re.compile(r"^\s*(\d+)\s*->\s*(\d+)\s*:\s*(\d+)")
+MOTS_ERREUR = (
+    "error",
+    "cannot",
+    "failed",
+    "failure",
+    "not found",
+    "permission denied",
+)
+MOTS_COMPILATION_BCC = (
+    "static assertion",
+    "include/linux/",
+    ".h:",
+    "failed to compile",
+    "bpf: Failed",
+)
+RE_CGROUP_LXC = re.compile(r"/lxc(?:\.payload)?[./](\d+)(?:/|$)")
+RE_CGROUP_VM = re.compile(r"/qemu\.slice/(\d+)\.scope")
+
+# --- Fichiers posés sur un dataset parent (--parent-files) ---------------
+FICHIERS_PARENT_ENTREES_MAX = 60000
+FICHIERS_PARENT_DELAI_S = 12
+FICHIERS_PARENT_MIN_OCTETS = 2**30
+FICHIERS_PARENT_HAUT = 5
+
+# --- Collecte (--collect) -------------------------------------------------
+DELAI_COLLECTE_S = 60
+COLLECTE_TOTAL_S = 240
+COLLECTE_LIGNES = 40
+
 NIVEAUX = ("ok", "watch", "limiting")
 PRIORITES = ("high", "medium", "low")
 CHAMPS_CPU = (
@@ -485,6 +831,11 @@ CLES_JSON = (
     "verdicts",
     "ssd",
     "suggestions",
+    "history",
+    "inside",
+    "io_latency",
+    "parent_files",
+    "collected",
 )
 
 
@@ -817,6 +1168,48 @@ def analyser_attributs_smart(texte):
     return res
 
 
+def analyser_details_smart(texte):
+    """{"counters": {"id": brute}, "hours", "temp", "nvme": {...}} de
+    « smartctl -A » : les ATTRIBUTS_SANTE de la table ATA, l'âge (attribut
+    9, heures) et la température (194), puis pour un NVMe les lignes de
+    CHAMPS_NVME (valeur décimale, avec ses séparateurs de milliers, ou
+    hexadécimale). hours et temp valent None quand rien ne les donne."""
+    res = {"counters": {}, "hours": None, "temp": None, "nvme": {}}
+    for ligne in (texte or "").splitlines():
+        c = ligne.split()
+        if len(c) < 10 or not c[0].isdigit() or not c[9].isdigit():
+            continue
+        ident, brute = int(c[0]), int(c[9])
+        if ident in ATTRIBUTS_SANTE:
+            res["counters"][str(ident)] = brute
+        elif ident == 9:
+            res["hours"] = brute
+        elif ident == 194:
+            res["temp"] = brute
+    for libelle, cle in CHAMPS_NVME:
+        m = re.search(
+            r"^%s:\s+(0x[0-9a-fA-F]+|[\d,.]+)" % re.escape(libelle),
+            texte or "",
+            re.M,
+        )
+        if not m:
+            continue
+        brut = m.group(1)
+        try:
+            if brut.startswith("0x"):
+                valeur = int(brut, 16)
+            else:
+                valeur = int(brut.replace(",", "").replace(".", ""))
+        except ValueError:
+            continue
+        if cle in ("hours", "temp"):
+            if res[cle] is None:
+                res[cle] = valeur
+        else:
+            res["nvme"][cle] = valeur
+    return res
+
+
 def analyser_taches_pve(texte):
     """[(début, fin, type, id, statut)] des lignes terminées d'un index de
     tâches Proxmox (/var/log/pve/tasks/index*) : « UPID:nœud:pid:pstart:
@@ -1015,7 +1408,9 @@ def baisser_priorite(nice=None, which=None, run=None, pid=None):
 def abandonner(proc):
     """KILL, puis une attente bornée à ATTENTE_KILL_S : un enfant en
     sommeil non interruptible survit au KILL et serait attendu sans fin.
-    Le tube est fermé de notre côté dans tous les cas."""
+    Le tube est fermé de notre côté dans tous les cas, sauf celui qu'une
+    Vidange lit : son fil le ferme à la fin de la sortie, et le fermer
+    sous une lecture en cours bloquerait ici."""
     try:
         proc.kill()
     except OSError:
@@ -1024,12 +1419,52 @@ def abandonner(proc):
         proc.wait(timeout=ATTENTE_KILL_S)
     except (subprocess.TimeoutExpired, OSError):
         pass
+    lu = getattr(proc, "vidange", None) is not None
     for tube in (proc.stdout, proc.stderr):
-        if tube is not None:
+        if tube is not None and not (lu and tube is proc.stdout):
             try:
                 tube.close()
             except OSError:
                 pass
+
+
+class Vidange:
+    """Lit la sortie d'une commande d'arrière-plan au fil de l'eau, dans un
+    fil à part : le tube ne se remplit jamais, et la commande, qui écrit
+    une ligne par événement (zfsslower), ne bloque jamais sur son écriture
+    au point de perdre les événements suivants. `maxi` lignes sont
+    gardées (VIDANGE_LIGNES_MAX par défaut), les suivantes comptées dans
+    `coupees`."""
+
+    def __init__(self, tube, maxi=None):
+        self.lignes = []
+        self.coupees = 0
+        self.maxi = VIDANGE_LIGNES_MAX if maxi is None else maxi
+        self.fil = threading.Thread(target=self._lire, args=(tube,))
+        self.fil.daemon = True
+        self.fil.start()
+
+    def _lire(self, tube):
+        try:
+            for ligne in tube:
+                if len(self.lignes) < self.maxi:
+                    self.lignes.append(ligne)
+                else:
+                    self.coupees += 1
+        except (OSError, ValueError):
+            pass
+        finally:
+            try:
+                tube.close()
+            except OSError:
+                pass
+
+    def texte(self, delai):
+        """La sortie lue, après une attente de la fin du fil bornée à
+        `delai` : un petit-enfant qui garde le tube ouvert ne retient pas
+        l'audit."""
+        self.fil.join(delai)
+        return "".join(list(self.lignes))
 
 
 class Systeme:
@@ -1093,10 +1528,12 @@ class Systeme:
             return None, ""
         return proc.returncode, sortie or ""
 
-    def demarrer(self, argv):
+    def demarrer(self, argv, continu=False):
         """La commande `argv` lancée en arrière-plan, sortie captée, ou
         None si son binaire manque ou ne démarre pas. `recolter` la lit,
-        `arreter` l'abandonne."""
+        `arreter` l'abandonne. `continu` lit sa sortie au fil de l'eau
+        (Vidange, attachée au processus) pour une commande dont la sortie
+        dépasse la contenance d'un tube."""
         binaire = self.which(argv[0])
         if not binaire:
             return None
@@ -1107,7 +1544,7 @@ class Systeme:
                 file=self.erreur,
             )
         try:
-            return self.popen(
+            proc = self.popen(
                 absolu,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -1117,13 +1554,22 @@ class Systeme:
             )
         except (OSError, ValueError, subprocess.SubprocessError):
             return None
+        if continu:
+            proc.vidange = Vidange(proc.stdout)
+        return proc
 
     def recolter(self, proc, argv, delai=DELAI_COMMANDE_S):
         """(code, sortie) d'une commande de `demarrer`, attendue au plus
         `delai` secondes ; (None, "") au-delà, la commande abandonnée et
-        notée dans `sans_reponse` sous `argv`."""
+        notée dans `sans_reponse` sous `argv`. La sortie d'une commande
+        lue en continu vient de sa Vidange."""
+        vidange = getattr(proc, "vidange", None)
         try:
-            sortie, _rien = proc.communicate(timeout=delai)
+            if vidange is None:
+                sortie, _rien = proc.communicate(timeout=delai)
+            else:
+                proc.wait(timeout=delai)
+                sortie = vidange.texte(ATTENTE_KILL_S)
         except subprocess.TimeoutExpired:
             abandonner(proc)
             self.sans_reponse.append((list(argv), delai))
@@ -1135,6 +1581,31 @@ class Systeme:
 
     def arreter(self, proc):
         abandonner(proc)
+
+    def terminer(self, proc, argv, delai=ATTENTE_ARRET_S):
+        """(code, sortie) d'une commande de `demarrer` qui tourne jusqu'à
+        ce qu'on l'arrête (traceur eBPF) : SIGINT, sur lequel elle écrit
+        son bilan, puis `recolter` borné à `delai`."""
+        try:
+            proc.send_signal(signal.SIGINT)
+        except OSError:
+            pass
+        return self.recolter(proc, argv, delai)
+
+    def espace(self, chemin_fs):
+        """(octets libres pour un compte, octets en tout) du système de
+        fichiers de `chemin_fs`, ou None."""
+        try:
+            st = os.statvfs(chemin_fs)
+        except OSError:
+            return None
+        return st.f_bavail * st.f_frsize, st.f_blocks * st.f_frsize
+
+    def ticks_par_s(self):
+        try:
+            return os.sysconf("SC_CLK_TCK")
+        except (ValueError, OSError, AttributeError):
+            return 100
 
     def euid(self):
         return os.geteuid()
@@ -1335,14 +1806,16 @@ def faits_hote(racine, systeme, blocs):
     }
 
 
-def sante_smart(systeme, disques):
+def sante_smart(systeme, disques, details=None):
     """`smartctl -n standby -H -A` de chaque disque physique, seulement en
     root et si smartctl existe : sans root, chaque appel échoue après une
     attente. `-n standby` laisse dormir un disque en veille : sans lui,
     la question réveille un HDD arrêté. Écrit PASSED, FAILED, OK,
     STANDBY (disque en veille, non interrogé) ou "" dans
     disques[nom]["smart"], et les ATTRIBUTS_SMART lus dans
-    disques[nom]["smart_attributes"] ({"5": valeur brute, …})."""
+    disques[nom]["smart_attributes"] ({"5": valeur brute, …}). Un dict
+    `details` reçoit en plus, par disque, analyser_details_smart de la
+    même sortie : aucune seconde question au disque."""
     if systeme.euid() != 0 or not systeme.which("smartctl"):
         return
     for nom, info in sorted(disques.items()):
@@ -1352,6 +1825,8 @@ def sante_smart(systeme, disques):
             ["smartctl", "-n", "standby", "-H", "-A", "/dev/" + nom],
             DELAI_SMART_S,
         )
+        if details is not None:
+            details[nom] = analyser_details_smart(sortie)
         info["smart_attributes"] = {
             str(ident): brute
             for ident, brute in sorted(analyser_attributs_smart(sortie).items())
@@ -2439,12 +2914,17 @@ def echantillonner(
 # ----------------------------------------------------------------------- #
 class Conseils:
     """Réglages suggérés : priorité, identifiant stable, texte, et les
-    commandes qui les feraient — affichées, jamais exécutées."""
+    commandes qui les feraient — affichées, jamais exécutées.
+
+    `lectures` garde à part les argv de LECTURE que le code attache à un
+    conseil ([{"id", "argv"}]) : `--collect` les lance, aucun n'est tiré
+    du texte d'une commande affichée."""
 
     def __init__(self):
         self.liste = []
+        self.lectures = []
 
-    def ajouter(self, priorite, ident, texte, commandes=()):
+    def ajouter(self, priorite, ident, texte, commandes=(), lectures=()):
         self.liste.append(
             {
                 "priority": priorite,
@@ -2453,6 +2933,8 @@ class Conseils:
                 "commands": list(commandes),
             }
         )
+        for argv in lectures:
+            self.lectures.append({"id": ident, "argv": list(argv)})
 
     def tries(self):
         return sorted(self.liste, key=lambda c: PRIORITES.index(c["priority"]))
@@ -2847,6 +3329,7 @@ def analyser_disques(ech, faits, blocs, conseils, cumul=None):
                 "%s: SMART health FAILED; replace this disk before anything"
                 " else (a failing disk retries and slows its whole pool)." % nom,
                 ["smartctl -a /dev/%s" % nom],
+                [["smartctl", "-n", "standby", "-a", "/dev/" + nom]],
             )
         else:
             conseil_attributs_smart(nom, info.get("smart_attributes") or {}, conseils)
@@ -2870,6 +3353,7 @@ def analyser_disques(ech, faits, blocs, conseils, cumul=None):
             " its redundancy is reduced; replace the missing one."
             % (tableau["name"], tableau["status"]),
             ["cat /proc/mdstat", "mdadm --detail /dev/%s" % tableau["name"]],
+            [["mdadm", "--detail", "/dev/" + tableau["name"]]],
         )
     return res
 
@@ -2905,6 +3389,7 @@ def conseil_attributs_smart(nom, attributs, conseils):
             "smartctl -a /dev/%s" % nom,
             "smartctl -t long /dev/%s" % nom,
         ],
+        [["smartctl", "-n", "standby", "-a", "/dev/" + nom]],
     )
 
 
@@ -3010,6 +3495,7 @@ def analyser_zfs(zfs, io_psi, conseils):
                 "Pool %s is %s: find and replace the faulty device first."
                 % (nom, p["health"]),
                 ["zpool status -v %s" % shlex.quote(nom)],
+                [["zpool", "status", "-v", nom]],
             )
         conseils_sante_pool(nom, p, conseils)
         cap = p["cap_pct"]
@@ -3021,6 +3507,7 @@ def analyser_zfs(zfs, io_psi, conseils):
                 " (block allocation); free space or add disks."
                 % (nom, cap, POOL_PLEIN_ATTN),
                 ["zfs list -o space -r %s" % shlex.quote(nom)],
+                [["zfs", "list", "-o", "space", "-r", nom]],
             )
         frag = p["frag_pct"]
         if frag is not None and frag >= POOL_FRAG_CONSEIL:
@@ -3104,6 +3591,7 @@ def conseils_sante_pool(nom, p, conseils):
                 "zpool events -v %s | tail -40" % cite,
                 "zpool clear %s   # once the cause is fixed" % cite,
             ],
+            [["zpool", "status", "-v", nom]],
         )
     if p.get("data_errors"):
         conseils.ajouter(
@@ -3112,6 +3600,7 @@ def conseils_sante_pool(nom, p, conseils):
             "Pool %s: %s; files are damaged, restore them from a backup"
             " (the list comes with -v)." % (nom, p["data_errors"]),
             ["zpool status -v %s" % cite],
+            [["zpool", "status", "-v", nom]],
         )
     etat, age = p.get("scrub_state"), p.get("scrub_age_days")
     if etat == "done" and age is not None and age > SCRUB_AGE_MAX_J:
@@ -3909,6 +4398,7 @@ def _conseils_disques_pleins(datasets, noms, conseils):
             " Odoo: free space inside the guest, or enlarge the disk."
             % (qui, taille(libre), taille(quota)),
             commandes,
+            [["zfs", "list", "-o", "space", nom]],
         )
     for pool, disques in sorted(par_pool.items()):
         conseils.ajouter(
@@ -5412,6 +5902,9 @@ def analyser(
     maintenant=None,
     taches_vues=None,
     systeme=None,
+    etat_avant=None,
+    supplements=None,
+    details=None,
 ):
     """Toutes les sections du rapport, au format du JSON (sans l'en-tête).
     `maintenant` (epoch, l'horloge murale par défaut) date la fin de la
@@ -5419,7 +5912,16 @@ def analyser(
     disque au début ou à la fin (taches_hote). Les tâches Proxmox
     (taches_pve) sont lues ici, une fois, pour la réponse SSD et les
     sauvegardes. `systeme` lance `pvesm list` (lecture) quand un stockage
-    garde des sauvegardes dans un sous-dossier ; None l'évite."""
+    garde des sauvegardes dans un sous-dossier ; None l'évite.
+
+    `etat_avant` (document de lire_etat, None sans état) donne la section
+    `history` : les compteurs de panne qui ont augmenté depuis le passage
+    précédent, chacun en conseil ; `details` (détails SMART par disque,
+    sante_smart) y ajoute ATTRIBUTS_SANTE et les erreurs de média NVMe,
+    comme dans l'état que _main réécrit. `supplements(conseils)` ajoute ceux des
+    options (`--inside`, `--io-latency`, `--parent-files`) avant le tri.
+    `_reads` porte les lectures attachées aux conseils, pour `--collect` ;
+    elle ne sort pas dans le JSON."""
     if maintenant is None:
         maintenant = time.time()
     conseils = Conseils()
@@ -5467,6 +5969,18 @@ def analyser(
             "old_snapshots": anciens,
             "postgresql": postgresql,
         }
+    historique = None
+    if etat_avant is not None:
+        changements = comparer_etats(
+            etat_avant, etat_courant(faits, zfs, maintenant, details)
+        )
+        conseils_hausses(changements, conseils)
+        historique = {
+            "previous": _date_iso(etat_avant.get("saved")),
+            "changes": changements,
+        }
+    if supplements is not None:
+        supplements(conseils)
     ssd = reponse_ssd(faits, disques, zfs, io_psi, invites or [], ech, taches)
     verdicts = {
         "cpu": v_cpu,
@@ -5498,6 +6012,8 @@ def analyser(
         "verdicts": verdicts,
         "ssd": ssd,
         "suggestions": conseils.tries(),
+        "history": historique,
+        "_reads": conseils.lectures,
     }
 
 
@@ -6266,9 +6782,2131 @@ def rapport_texte(r, faits, rendu, top=8):
         + _texte_invites(r["guests"], r["guests_skipped"], top)
         + _texte_config_invites(r.get("guest_config"), rendu)
         + _texte_sauvegardes(r.get("backups"), rendu)
+        + _texte_interieur(r.get("inside"))
+        + _texte_latence(r.get("io_latency"))
+        + _texte_fichiers_parents(r.get("parent_files"))
+        + _texte_historique(r.get("history"))
         + _texte_verdict_ssd(r, rendu)
         + _texte_conseils(r)
+        + _texte_collecte(r.get("collected"))
     )
+
+
+# ----------------------------------------------------------------------- #
+# État entre deux passages
+# ----------------------------------------------------------------------- #
+RE_CONTROLE_SAUF_TAB = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
+
+
+def _propre(texte):
+    """`texte` sur une ligne, chaque caractère de contrôle sauf la
+    tabulation remplacé par « ? » : une sortie venue d'un invité ou d'une
+    commande ne pilote pas le terminal qui lit le rapport."""
+    return RE_CONTROLE_SAUF_TAB.sub("?", texte or "")
+
+
+def _dict(valeur):
+    """`valeur` si c'est un dict, sinon {} : un état écrit à la main ou
+    abîmé ne fait pas lever la comparaison."""
+    return valeur if isinstance(valeur, dict) else {}
+
+
+def _entier(valeur):
+    """Vrai pour un entier JSON, booléen exclu."""
+    return isinstance(valeur, int) and not isinstance(valeur, bool)
+
+
+def _date_iso(epoch):
+    """L'epoch en date ISO locale à la seconde, ou None."""
+    if not isinstance(epoch, (int, float)) or isinstance(epoch, bool):
+        return None
+    try:
+        return (
+            datetime.datetime.fromtimestamp(epoch)
+            .astimezone()
+            .isoformat(timespec="seconds")
+        )
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def chemin_etat(racine):
+    """Le fichier d'état sous `racine`."""
+    return chemin(racine, ETAT_DOSSIER + "/" + ETAT_FICHIER)
+
+
+def lire_etat(racine):
+    """Le document d'état du passage précédent, ou {} : absent, illisible,
+    lien symbolique (O_NOFOLLOW), fichier non régulier, plus de
+    ETAT_TAILLE_MAX octets, JSON invalide ou d'une autre ETAT_VERSION. Ne
+    lève jamais : un état perdu prive seulement de comparaison."""
+    try:
+        fd = os.open(
+            chemin_etat(racine),
+            os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+        )
+    except OSError:
+        return {}
+    morceaux, lus = [], 0
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return {}
+        while lus <= ETAT_TAILLE_MAX:
+            bloc = os.read(fd, 65536)
+            if not bloc:
+                break
+            morceaux.append(bloc)
+            lus += len(bloc)
+    except OSError:
+        return {}
+    finally:
+        os.close(fd)
+    if lus > ETAT_TAILLE_MAX:
+        return {}
+    try:
+        doc = json.loads(
+            b"".join(morceaux).decode("utf-8"),
+            parse_constant=_refuser_constante,
+        )
+    except ValueError:
+        return {}
+    if not isinstance(doc, dict) or doc.get("version") != ETAT_VERSION:
+        return {}
+    return doc
+
+
+def _dossier_etat_sur(dossier):
+    """ "" quand `dossier` est un vrai dossier (pas un lien) de ce compte,
+    fermé aux autres (remis en 0700 au besoin), sinon la raison du
+    refus."""
+    try:
+        info = os.lstat(dossier)
+    except OSError as err:
+        return err.strerror or str(err)
+    if not stat.S_ISDIR(info.st_mode):
+        return "%s is not a directory" % dossier
+    if info.st_uid != os.geteuid():
+        return "%s belongs to another account" % dossier
+    if info.st_mode & 0o077:
+        try:
+            os.chmod(dossier, 0o700)
+        except OSError as err:
+            return err.strerror or str(err)
+    return ""
+
+
+def ecrire_etat(racine, doc):
+    """Écrit `doc` dans le fichier d'état ; rend "" ou la raison de
+    l'échec, sans lever.
+
+    Le dossier est créé en 0700 ; un dossier qui est un lien symbolique ou
+    qui appartient à un autre compte est refusé. Le texte part dans un
+    fichier temporaire 0600 du même dossier (O_EXCL, O_NOFOLLOW),
+    synchronisé, puis renommé par-dessus l'ancien : un passage interrompu
+    laisse l'état précédent entier."""
+    dossier = chemin(racine, ETAT_DOSSIER)
+    try:
+        os.makedirs(dossier, mode=0o700, exist_ok=True)
+    except OSError as err:
+        return err.strerror or str(err)
+    refus = _dossier_etat_sur(dossier)
+    if refus:
+        return refus
+    temporaire = os.path.join(dossier, ".%s.%d" % (ETAT_FICHIER, os.getpid()))
+    donnees = (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode("utf-8")
+    try:
+        os.unlink(temporaire)
+    except FileNotFoundError:
+        pass
+    except OSError as err:
+        return err.strerror or str(err)
+    try:
+        fd = os.open(
+            temporaire,
+            os.O_WRONLY
+            | os.O_CREAT
+            | os.O_EXCL
+            | os.O_NOFOLLOW
+            | getattr(os, "O_CLOEXEC", 0),
+            0o600,
+        )
+    except OSError as err:
+        return err.strerror or str(err)
+    try:
+        try:
+            vue = memoryview(donnees)
+            while vue:
+                vue = vue[os.write(fd, vue) :]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(temporaire, os.path.join(dossier, ETAT_FICHIER))
+    except OSError as err:
+        try:
+            os.unlink(temporaire)
+        except OSError:
+            pass
+        return err.strerror or str(err)
+    return ""
+
+
+def retirer_etat(racine):
+    """(retiré, raison) : retire le fichier d'état, sans suivre un lien
+    qui serait à sa place, puis son dossier s'il est vide ; (False, "")
+    quand il n'y avait rien."""
+    try:
+        os.unlink(chemin_etat(racine))
+    except FileNotFoundError:
+        return False, ""
+    except OSError as err:
+        return False, err.strerror or str(err)
+    try:
+        os.rmdir(chemin(racine, ETAT_DOSSIER))
+    except OSError:
+        pass
+    return True, ""
+
+
+def _compteur_zpool(texte):
+    """Un compteur de « zpool status » en entier (12 ; 1.5K → 1500), 0
+    pour un texte illisible."""
+    m = re.match(r"^(\d+(?:\.\d+)?)([KMGTPE]?)$", texte or "")
+    if not m:
+        return 0
+    facteur = 1000 ** ("KMGTPE".index(m.group(2)) + 1) if m.group(2) else 1
+    return int(float(m.group(1)) * facteur)
+
+
+def etat_courant(faits, zfs, maintenant, details=None):
+    """Le document d'état de ce passage : par disque interrogé, son modèle
+    et ses compteurs de panne (ATTRIBUTS_SMART de `smart_attributes`, plus
+    ATTRIBUTS_SANTE et les erreurs de média NVMe de `details`) ; par pool,
+    la somme de ses compteurs READ, WRITE et CKSUM. Un disque sans
+    compteur lu n'y figure pas."""
+    disques = {}
+    for nom, info in sorted((faits.get("disks") or {}).items()):
+        compteurs = {
+            str(k): v
+            for k, v in (info.get("smart_attributes") or {}).items()
+            if _entier(v)
+        }
+        d = _dict((details or {}).get(nom))
+        compteurs.update(_dict(d.get("counters")))
+        media = _dict(d.get("nvme")).get("media")
+        if _entier(media):
+            compteurs["nvme_media"] = media
+        if compteurs:
+            disques[nom] = {
+                "model": info.get("model", ""),
+                "counters": compteurs,
+            }
+    pools = {}
+    for nom, p in sorted(((zfs or {}).get("pools") or {}).items()):
+        totaux = {"read": 0, "write": 0, "cksum": 0}
+        for erreur in p.get("device_errors") or []:
+            for cle in totaux:
+                totaux[cle] += _compteur_zpool(erreur.get(cle))
+        pools[nom] = totaux
+    return {
+        "version": ETAT_VERSION,
+        "tool": OUTIL,
+        "saved": int(maintenant),
+        "disks": disques,
+        "pools": pools,
+    }
+
+
+def fusionner_etats(avant, courant):
+    """`courant`, complété des disques et des pools du passage précédent
+    que celui-ci n'a pas lus (disque en veille, compte non root) : leur
+    référence n'est pas perdue."""
+    res = dict(courant)
+    for cle in ("disks", "pools"):
+        fusion = dict(_dict(_dict(avant).get(cle)))
+        fusion.update(courant.get(cle) or {})
+        res[cle] = fusion
+    return res
+
+
+def comparer_etats(avant, apres):
+    """[{"kind": "smart" | "pool", "name", "counter", "before", "after"}]
+    des compteurs qui ont augmenté depuis `avant`. Un disque dont le modèle
+    a changé (nom donné à un autre disque) n'est pas comparé, ni un
+    compteur absent de l'un des deux passages ; une baisse (zpool clear,
+    disque remplacé) ne dit rien."""
+    res = []
+    anciens = _dict(_dict(avant).get("disks"))
+    for nom, d in sorted((apres.get("disks") or {}).items()):
+        a = _dict(anciens.get(nom))
+        if not a or a.get("model") != d.get("model"):
+            continue
+        precedents = _dict(a.get("counters"))
+        for cle, valeur in sorted(d["counters"].items()):
+            ancien = precedents.get(cle)
+            if _entier(ancien) and _entier(valeur) and valeur > ancien:
+                res.append(
+                    {
+                        "kind": "smart",
+                        "name": nom,
+                        "counter": cle,
+                        "before": ancien,
+                        "after": valeur,
+                    }
+                )
+    anciens = _dict(_dict(avant).get("pools"))
+    for nom, p in sorted((apres.get("pools") or {}).items()):
+        a = _dict(anciens.get(nom))
+        for cle in ("read", "write", "cksum"):
+            ancien = a.get(cle)
+            if _entier(ancien) and p.get(cle, 0) > ancien:
+                res.append(
+                    {
+                        "kind": "pool",
+                        "name": nom,
+                        "counter": cle,
+                        "before": ancien,
+                        "after": p[cle],
+                    }
+                )
+    return res
+
+
+def libelle_compteur(changement):
+    """Le nom lisible d'un compteur de comparer_etats."""
+    cle = changement["counter"]
+    if changement["kind"] == "pool":
+        return {"read": "read errors", "write": "write errors"}.get(
+            cle, "checksum errors"
+        )
+    if cle == "nvme_media":
+        return "NVMe media errors"
+    if cle.isdigit() and int(cle) in ATTRIBUTS_SANTE:
+        return "%s (attribute %s)" % (ATTRIBUTS_SANTE[int(cle)], cle)
+    return cle
+
+
+def conseils_hausses(changements, conseils):
+    """Un conseil high par disque ou pool dont un compteur de panne a
+    augmenté depuis le passage précédent : une hausse est une panne qui
+    progresse, quel que soit le seuil."""
+    groupes = {}
+    for c in changements:
+        groupes.setdefault((c["kind"], c["name"]), []).append(c)
+    for (genre, nom), liste in sorted(groupes.items()):
+        detail = ", ".join(
+            "%s %d -> %d" % (libelle_compteur(c), c["before"], c["after"])
+            for c in liste
+        )
+        if genre == "smart":
+            conseils.ajouter(
+                "high",
+                "smart_counter_grew",
+                "%s: failure counters grew since the previous run (%s); the"
+                " disk is failing now, plan its replacement." % (nom, detail),
+                ["smartctl -a /dev/%s" % nom],
+                [["smartctl", "-n", "standby", "-a", "/dev/" + nom]],
+            )
+        else:
+            conseils.ajouter(
+                "high",
+                "pool_errors_grew",
+                "Pool %s: error counters grew since the previous run (%s);"
+                " a disk, its cable or its controller is failing." % (nom, detail),
+                ["zpool status -v %s" % shlex.quote(nom)],
+                [["zpool", "status", "-v", nom]],
+            )
+
+
+def suivre_etat(racine, systeme, avant, courant, notes):
+    """Écrit l'état fusionné (fusionner_etats) quand le compte est root,
+    et rend {"path", "saved"} ; une note dit pourquoi il n'est pas écrit."""
+    chemin_fichier = chemin_etat(racine)
+    if systeme.euid() != 0:
+        notes.append(
+            "state file not written (not root): the next run cannot compare"
+            " the failure counters with this one"
+        )
+        return {"path": chemin_fichier, "saved": False}
+    erreur = ecrire_etat(racine, fusionner_etats(avant, courant))
+    if erreur:
+        notes.append("state file %s not written: %s" % (chemin_fichier, erreur))
+    return {"path": chemin_fichier, "saved": not erreur}
+
+
+# ----------------------------------------------------------------------- #
+# Santé sans mesure (--health)
+# ----------------------------------------------------------------------- #
+class Sante:
+    """Les constats de --health : niveau (NIVEAUX_SANTE), identifiant,
+    texte et commandes AFFICHÉES."""
+
+    def __init__(self):
+        self.constats = []
+
+    def ajouter(self, niveau, ident, texte, commandes=()):
+        self.constats.append(
+            {
+                "level": niveau,
+                "id": ident,
+                "text": texte,
+                "commands": list(commandes),
+            }
+        )
+
+    def depuis_conseils(self, conseils, suffixe=""):
+        """Reprend les conseils de l'audit : high devient problem, les
+        autres watch ; `suffixe` distingue l'identifiant (« :rpool »)."""
+        for c in conseils.tries():
+            self.ajouter(
+                "problem" if c["priority"] == "high" else "watch",
+                c["id"] + suffixe,
+                c["text"],
+                c["commands"],
+            )
+
+    def statut(self):
+        """Le pire niveau : ok, watch ou problem (info compte pour ok)."""
+        pire = "ok"
+        for c in self.constats:
+            if NIVEAUX_SANTE.index(c["level"]) > NIVEAUX_SANTE.index(pire):
+                pire = c["level"]
+        return "ok" if pire == "info" else pire
+
+    def tries(self):
+        """Les constats, le plus grave d'abord, dans l'ordre d'ajout à
+        égalité."""
+        return sorted(self.constats, key=lambda c: -NIVEAUX_SANTE.index(c["level"]))
+
+
+def sante_disques(sante, faits, details, avant):
+    """Un constat par disque interrogé par smartctl : FAILED ; compteurs de
+    panne (5 et 187 dès qu'ils quittent 0, 197 et 198 graves, 188 et 199
+    seulement quand ils augmentent) ; signes NVMe (avertissement critique,
+    erreurs de média, usure, réserve) ; température ; sinon l'âge. La
+    hausse se lit contre `avant` (lire_etat) pour le même modèle."""
+    anciens = _dict(_dict(avant).get("disks"))
+    for nom, info in sorted(faits["disks"].items()):
+        if nom not in details:
+            continue
+        d = details[nom]
+        lecture = ["smartctl -a /dev/%s" % nom]
+        if info.get("smart") == "STANDBY":
+            sante.ajouter(
+                "info",
+                "smart_standby:" + nom,
+                "%s: in standby, left asleep (SMART not read)." % nom,
+            )
+            continue
+        if info.get("smart") == "FAILED":
+            sante.ajouter(
+                "problem",
+                "smart_failed:" + nom,
+                "%s: SMART health FAILED; the disk announces its own failure,"
+                " replace it now." % nom,
+                lecture,
+            )
+            continue
+        if not info.get("smart") and not d["counters"] and not d["nvme"]:
+            sante.ajouter(
+                "info",
+                "smart_unread:" + nom,
+                "%s: smartctl gave no health verdict." % nom,
+                lecture,
+            )
+            continue
+        ancien = _dict(anciens.get(nom))
+        precedents = {}
+        if ancien.get("model") == info.get("model", ""):
+            precedents = _dict(ancien.get("counters"))
+        signes, grave = [], False
+        for ident, libelle in sorted(ATTRIBUTS_SANTE.items()):
+            brute = d["counters"].get(str(ident))
+            if not brute:
+                continue
+            avant_v = precedents.get(str(ident))
+            hausse = _entier(avant_v) and brute > avant_v
+            if ident in ATTRIBUTS_HAUSSE_SEULE and not hausse:
+                continue
+            signes.append(
+                "%s %d%s (attribute %d)"
+                % (
+                    libelle,
+                    brute,
+                    " (was %d)" % avant_v if hausse else "",
+                    ident,
+                )
+            )
+            if ident in ATTRIBUTS_SMART_GRAVES or (hausse and ident in (5, 187)):
+                grave = True
+        nvme = d.get("nvme") or {}
+        if nvme.get("critical"):
+            signes.append("NVMe critical warning 0x%02x" % nvme["critical"])
+            grave = True
+        if nvme.get("media"):
+            signes.append("NVMe media errors %d" % nvme["media"])
+            grave = True
+        if (nvme.get("used") or 0) >= NVME_USURE_PCT:
+            signes.append("NVMe wear %d %% of its rated life" % nvme["used"])
+        if nvme.get("spare") is not None and nvme["spare"] <= NVME_RESERVE_PCT:
+            signes.append("NVMe spare blocks %d %% left" % nvme["spare"])
+        if signes:
+            sante.ajouter(
+                "problem" if grave else "watch",
+                "smart_signs:" + nom,
+                "%s: %s; %s."
+                % (
+                    nom,
+                    "; ".join(signes),
+                    "plan its replacement now"
+                    if grave
+                    else "a count that grows means a replacement",
+                ),
+                lecture + ["smartctl -t long /dev/%s" % nom],
+            )
+        elif d.get("temp") is not None and d["temp"] >= DISQUE_CHAUD_C:
+            sante.ajouter(
+                "watch",
+                "smart_temperature:" + nom,
+                "%s: %d C, too hot for a disk (cooling, dust)." % (nom, d["temp"]),
+                lecture,
+            )
+        else:
+            texte = "%s: SMART passed, no failure counter" % nom
+            if d.get("hours"):
+                texte += ", %d h powered on (%.1f years)" % (
+                    d["hours"],
+                    d["hours"] / 8766.0,
+                )
+                if info.get("kind") == "HDD" and d["hours"] >= DISQUE_VIEUX_H:
+                    texte += "; past the age when HDD start to fail, keep a spare"
+            sante.ajouter("ok", "smart:" + nom, texte + ".")
+
+
+def sante_pools(sante, zfs):
+    """Par pool : état, compteurs d'erreurs, fichiers endommagés, âge du
+    scrub (conseils_sante_pool) et remplissage ; une ligne ok sans
+    constat."""
+    for nom, p in sorted(((zfs or {}).get("pools") or {}).items()):
+        conseils = Conseils()
+        if p.get("health") and p["health"] != "ONLINE":
+            conseils.ajouter(
+                "high",
+                "pool_health",
+                "Pool %s is %s: a device is missing or faulted, its"
+                " redundancy is reduced." % (nom, p["health"]),
+                ["zpool status -v %s" % shlex.quote(nom)],
+            )
+        conseils_sante_pool(nom, p, conseils)
+        cap = p.get("cap_pct")
+        if cap is not None and cap >= POOL_PLEIN_ATTN:
+            conseils.ajouter(
+                "high" if cap >= POOL_PLEIN_HAUT else "medium",
+                "pool_capacity",
+                "Pool %s is %d %% full: ZFS slows down strongly beyond %d %%,"
+                " and a full pool stops every guest." % (nom, cap, POOL_PLEIN_ATTN),
+                ["zfs list -o space -r %s" % shlex.quote(nom)],
+            )
+        if conseils.liste:
+            sante.depuis_conseils(conseils, ":" + nom)
+        else:
+            sante.ajouter(
+                "ok",
+                "pool:" + nom,
+                "Pool %s: %s, no error%s."
+                % (
+                    nom,
+                    p.get("health") or "?",
+                    ", %d %% used" % cap if cap is not None else "",
+                ),
+            )
+
+
+def sante_noyau(sante, systeme):
+    """Les messages du noyau des dernières 24 h qui disent un disque en
+    difficulté ou une tâche bloquée (RE_NOYAU_DISQUE) ; problem pour une
+    erreur d'E/S ou de média."""
+    code, sortie = systeme.lancer(
+        [
+            "journalctl",
+            "-k",
+            "--since",
+            "-24h",
+            "-p",
+            "warning",
+            "-o",
+            "short-iso",
+            "--no-pager",
+        ],
+        DELAI_JOURNAL_S,
+    )
+    if code is None:
+        return
+    lignes = [x for x in sortie.splitlines() if RE_NOYAU_DISQUE.search(x)]
+    if not lignes:
+        return
+    sante.ajouter(
+        "problem" if any(RE_NOYAU_GRAVE.search(x) for x in lignes) else "watch",
+        "kernel_disk",
+        "Kernel: %d disk or blocked-task message(s) in 24 hours; the last"
+        " one: %s" % (len(lignes), _propre(lignes[-1])[:160]),
+        ["journalctl -k --since -24h -p warning --no-pager | tail -40"],
+    )
+
+
+def sante_racine(sante, racine, systeme):
+    """La racine de l'hôte presque pleine : un / plein arrête Proxmox."""
+    espace = getattr(systeme, "espace", None)
+    mesure = espace(chemin(racine, "/")) if espace else None
+    if not mesure or not mesure[1]:
+        return
+    libre, total = mesure
+    if libre >= total * RACINE_PART_LIBRE:
+        return
+    sante.ajouter(
+        "problem" if libre < total * RACINE_PART_LIBRE_GRAVE else "watch",
+        "root_full",
+        "The root file system of the host has %s free of %s: a full root"
+        " stops Proxmox and its services." % (taille(libre), taille(total)),
+        ["df -h /", "du -xh --max-depth=2 / 2>/dev/null | sort -h | tail -20"],
+    )
+
+
+def sante_sauvegardes(sante, racine, taches, maintenant):
+    """Sauvegardes vzdump : échecs des SANTE_ECHECS_J derniers jours, et
+    aucune réussite depuis SANTE_SAUVEGARDE_J jours alors qu'un job est
+    actif. Une fin « WARNINGS » a produit sa sauvegarde : elle compte comme
+    réussie. Rien sans index de tâches lisible."""
+    if taches is None:
+        return
+    vzdump = [t for t in taches if t[2] == "vzdump"]
+    echecs = [
+        t
+        for t in vzdump
+        if t[1] >= maintenant - SANTE_ECHECS_J * 86400
+        and not t[4].startswith(("OK", "WARNINGS"))
+    ]
+    if echecs:
+        dernier = echecs[-1]
+        sante.ajouter(
+            "watch",
+            "backups_failed",
+            "Backups: %d failed in %d days; the last one: guest %s on %s, %s."
+            % (
+                len(echecs),
+                SANTE_ECHECS_J,
+                dernier[3] or "all",
+                _date(dernier[0]),
+                _propre(dernier[4]),
+            ),
+            ["tail -n 20 /var/log/pve/tasks/index"],
+        )
+    reussies = [
+        t
+        for t in vzdump
+        if t[4].startswith(("OK", "WARNINGS"))
+        and maintenant - t[1] < SANTE_SAUVEGARDE_J * 86400
+    ]
+    if jobs_sauvegarde(racine) and not reussies:
+        sante.ajouter(
+            "watch",
+            "backups_none_recent",
+            "Backups: a backup job is active but no backup succeeded in the"
+            " last %d days." % SANTE_SAUVEGARDE_J,
+            [
+                "tail -n 20 /var/log/pve/tasks/index",
+                "systemctl status pvescheduler --no-pager | head -15",
+            ],
+        )
+
+
+def sante_services(sante, systeme, faits, zfs):
+    """Les services qui surveillent l'hôte entre deux passages
+    (SERVICES_ALERTE) : inactifs, ils laissent une panne sans alerte.
+    smartmontools ne compte qu'avec un disque physique, zfs-zed qu'avec un
+    pool."""
+    disques = any(
+        i["physical"] and i["kind"] != "virtual" for i in faits["disks"].values()
+    )
+    for unite, raison in SERVICES_ALERTE:
+        if (unite == "zfs-zed" and not zfs) or (
+            unite == "smartmontools" and not disques
+        ):
+            continue
+        code, sortie = systeme.lancer(["systemctl", "is-active", unite], DELAI_SMART_S)
+        lignes = (sortie or "").strip().splitlines()
+        etat = lignes[-1].strip() if lignes else ""
+        if code is not None and etat in ("inactive", "failed", "dead"):
+            sante.ajouter(
+                "watch",
+                "service_inactive:" + unite,
+                "Service %s is %s: %s." % (unite, etat, raison),
+                ["systemctl enable --now %s" % unite],
+            )
+
+
+def verifier_sante(args, racine, systeme, contexte, notes):
+    """(Sante, historique, intérieur) de --health ; `contexte` porte (faits,
+    zfs, noms, details SMART). L'état est lu puis réécrit comme par
+    l'audit ; --inside ajoute les constats de l'intérieur des invités."""
+    faits, zfs, noms, details = contexte
+    sante = Sante()
+    maintenant = systeme.maintenant()
+    avant = None if args.no_state else lire_etat(racine)
+    if faits["root"] and not systeme.which("smartctl"):
+        if any(
+            i["physical"] and i["kind"] != "virtual" for i in faits["disks"].values()
+        ):
+            sante.ajouter(
+                "watch",
+                "smart_missing",
+                "smartctl not found: the health of the disks is not checked.",
+                ["apt install smartmontools"],
+            )
+    sante_disques(sante, faits, details, avant)
+    for tableau in faits.get("md_degraded") or []:
+        sante.ajouter(
+            "problem",
+            "md_degraded:" + tableau["name"],
+            "Software RAID %s is degraded %s: a member left the array."
+            % (tableau["name"], tableau["status"]),
+            ["cat /proc/mdstat", "mdadm --detail /dev/%s" % tableau["name"]],
+        )
+    sante_pools(sante, zfs)
+    sante_noyau(sante, systeme)
+    sante_racine(sante, racine, systeme)
+    if zfs and zfs.get("datasets"):
+        conseils = Conseils()
+        _conseils_disques_pleins(zfs["datasets"], noms, conseils)
+        sante.depuis_conseils(conseils)
+    if noms:
+        sante_sauvegardes(sante, racine, taches_pve(racine), maintenant)
+    sante_services(sante, systeme, faits, zfs)
+    historique = None
+    if avant is not None:
+        courant = etat_courant(faits, zfs, maintenant, details)
+        changements = comparer_etats(avant, courant)
+        for c in changements:
+            if c["kind"] == "pool":
+                sante.ajouter(
+                    "problem",
+                    "pool_errors_grew:" + c["name"],
+                    "Pool %s: %s grew since the previous run (%d -> %d)."
+                    % (
+                        c["name"],
+                        libelle_compteur(c),
+                        c["before"],
+                        c["after"],
+                    ),
+                    ["zpool status -v %s" % shlex.quote(c["name"])],
+                )
+        historique = {
+            "previous": _date_iso(avant.get("saved")),
+            "changes": changements,
+        }
+        historique.update(suivre_etat(racine, systeme, avant, courant, notes))
+    interieur = None
+    if args.inside:
+        interieur = examiner_interieurs(racine, systeme, noms, notes)
+        for c in interieur["findings"]:
+            sante.ajouter(c["level"], c["id"], c["text"], c["commands"])
+    return sante, historique, interieur
+
+
+def rapport_sante(r):
+    """Les lignes du rapport texte de --health."""
+    out = [
+        "HOST HEALTH - %s - %s (no measurement)" % (r["host"], r["checked"]),
+        "",
+    ]
+    for c in r["findings"]:
+        out.append("  [%s] %s" % (c["level"].upper(), c["text"]))
+        out.extend("       $ " + commande for commande in c["commands"])
+    if not r["findings"]:
+        out.append(
+            "  no finding: no disk, pool or service could be checked (see the notes)."
+        )
+    historique = r.get("history")
+    if historique:
+        out.append("")
+        out.append(
+            "  Previous run: %s; state file %s%s."
+            % (
+                historique.get("previous") or "none",
+                historique.get("path"),
+                "" if historique.get("saved") else " (not written)",
+            )
+        )
+    if r["notes"]:
+        out.append("")
+        out.append("Notes:")
+        out.extend("  - " + n for n in r["notes"])
+    out.append("")
+    out.append("Status: %s (exit code %d)" % (r["status"], CODES_SANTE[r["status"]]))
+    return out
+
+
+# ----------------------------------------------------------------------- #
+# État brut (--raw-state)
+# ----------------------------------------------------------------------- #
+def masquer(texte):
+    """`texte` dont les valeurs d'allure secrète sont remplacées par
+    MASQUE : la valeur qui suit un nom de mot de passe, de jeton ou de clé
+    (RE_SECRET), et les identifiants d'une URL (RE_SECRET_URL)."""
+    texte = RE_SECRET_URL.sub(r"\1" + MASQUE + "@", texte or "")
+    return RE_SECRET.sub(lambda m: m.group(1) + m.group(2) + MASQUE, texte)
+
+
+def bloc_brut(titre, texte, dernieres=False):
+    """Une section Markdown de l'état brut : le titre, puis `texte` masqué
+    et sans caractère de contrôle dans un bloc ```text, borné à
+    BRUT_LIGNES_MAX lignes (les dernières avec `dernieres`)."""
+    lignes = masquer(texte).splitlines()
+    coupees = len(lignes) - BRUT_LIGNES_MAX
+    if coupees > 0:
+        if dernieres:
+            lignes = ["... %d earlier line(s)" % coupees] + lignes[-BRUT_LIGNES_MAX:]
+        else:
+            lignes = lignes[:BRUT_LIGNES_MAX] + ["... %d more line(s)" % coupees]
+    lignes = [_propre(x).replace("```", "'''") for x in lignes]
+    return ["", "## " + titre, "", "```text"] + (lignes or ["(empty)"]) + ["```"]
+
+
+def taches_recentes(racine, maintenant, jours=BRUT_TACHES_J):
+    """Les lignes des index de tâches Proxmox commencées depuis `jours`
+    jours (début de l'UPID, hexadécimal)."""
+    lignes = []
+    for trouve in sorted(glob.glob(chemin(racine, "/var/log/pve/tasks/index*"))):
+        for ligne in (lire("", trouve) or "").splitlines():
+            u = (ligne.split() or [""])[0].split(":")
+            try:
+                debut = int(u[4], 16) if len(u) >= 8 else None
+            except ValueError:
+                debut = None
+            if debut is not None and debut >= maintenant - jours * 86400:
+                lignes.append((debut, ligne))
+    return [ligne for _d, ligne in sorted(lignes)]
+
+
+def etat_brut(racine, systeme, faits, noms, maintenant):
+    """Les lignes Markdown de --raw-state : chaque commande de
+    COMMANDES_BRUTES (une commande absente ou trop lente le dit), smartctl
+    de chaque disque physique en root, les FICHIERS_BRUTS, les paramètres
+    du module ZFS, les tâches Proxmox de BRUT_TACHES_J jours, la
+    configuration de chaque invité et le fichier d'état. Tout passe par
+    masquer() ; rien n'est écrit."""
+    out = [
+        "# Raw state of %s" % _propre(systeme.nom_hote()),
+        "",
+        "Collected %s by host_perf_audit.py --raw-state: read-only commands"
+        " and files, values that look like secrets masked (%s). It"
+        " describes the host, its guests and their configuration: keep it"
+        " private." % (_date_iso(maintenant) or "-", MASQUE),
+    ]
+    for titre, argv in COMMANDES_BRUTES:
+        code, sortie = systeme.lancer(list(argv))
+        if code is None and not sortie:
+            sortie = "(not available: %s missing, refused or too slow)" % argv[0]
+        out += bloc_brut(
+            "%s - %s" % (titre, " ".join(argv)),
+            sortie,
+            dernieres=argv[0] == "journalctl",
+        )
+    if faits["root"] and systeme.which("smartctl"):
+        for nom, info in sorted(faits["disks"].items()):
+            if not info["physical"] or info["kind"] == "virtual":
+                continue
+            argv = ["smartctl", "-n", "standby", "-a", "/dev/" + nom]
+            _code, sortie = systeme.lancer(argv, DELAI_SMART_S)
+            out += bloc_brut(" ".join(argv), sortie)
+    for absolu in FICHIERS_BRUTS:
+        texte = lire(racine, absolu)
+        if texte is not None:
+            out += bloc_brut(absolu, texte)
+    parametres = sorted(glob.glob(chemin(racine, "/sys/module/zfs/parameters/*")))
+    if parametres:
+        out += bloc_brut(
+            "ZFS module parameters",
+            "\n".join(
+                "%s=%s" % (os.path.basename(p), (lire("", p) or "").strip())
+                for p in parametres
+            ),
+        )
+    taches = taches_recentes(racine, maintenant)
+    if taches:
+        out += bloc_brut(
+            "Proxmox tasks, %d days" % BRUT_TACHES_J,
+            "\n".join(taches),
+            dernieres=True,
+        )
+    for vmid, (genre, nom, texte) in sorted(noms.items(), key=_cle_vmid):
+        out += bloc_brut(_qui(vmid, genre, nom), texte)
+    precedent = lire_etat(racine)
+    if precedent:
+        out += bloc_brut(
+            "State file %s" % chemin_etat(racine),
+            json.dumps(precedent, indent=1, sort_keys=True),
+        )
+    return out
+
+
+# ----------------------------------------------------------------------- #
+# À l'intérieur des invités (--inside)
+# ----------------------------------------------------------------------- #
+def lancer_interieur(systeme, vmid, genre):
+    """La sortie de SCRIPT_INTERIEUR lancé dans l'invité, ou "" : `pct
+    exec` pour un conteneur, l'agent QEMU (`qm guest exec`, réponse JSON
+    dont `out-data` porte la sortie) pour une VM. Le script est une
+    constante de ce fichier : rien de ce qu'un invité répond n'est
+    exécuté."""
+    if genre == "lxc":
+        _code, sortie = systeme.lancer(
+            ["pct", "exec", vmid, "--", "sh", "-c", SCRIPT_INTERIEUR],
+            DELAI_INTERIEUR_LXC_S,
+        )
+        return sortie if "@@io1" in (sortie or "") else ""
+    code, sortie = systeme.lancer(
+        [
+            "qm",
+            "guest",
+            "exec",
+            vmid,
+            "--timeout",
+            str(DELAI_AGENT_S),
+            "--",
+            "sh",
+            "-c",
+            SCRIPT_INTERIEUR,
+        ],
+        DELAI_INTERIEUR_VM_S,
+    )
+    if code != 0:
+        return ""
+    try:
+        doc = json.loads(sortie)
+    except ValueError:
+        return ""
+    texte = doc.get("out-data", "") if isinstance(doc, dict) else ""
+    return texte if isinstance(texte, str) and "@@io1" in texte else ""
+
+
+def sections_interieur(texte):
+    """{nom: [lignes non vides]} des sections « @@nom » d'une sortie de
+    SCRIPT_INTERIEUR."""
+    parts = {}
+    for bloc in (texte or "").split("@@")[1:]:
+        titre, _nl, corps = bloc.partition("\n")
+        parts[titre.strip()] = [x for x in corps.splitlines() if x.strip()]
+    return parts
+
+
+def _ecritures(parts):
+    """{commande: Kio/s} des processus qui écrivent au moins
+    ECRITURE_KIB_S_MIN entre les relevés io1 et io2."""
+    avant = {}
+    for ligne in parts.get("io1", []):
+        c = ligne.split(None, 2)
+        if len(c) >= 2 and c[1].isdigit():
+            avant[c[0]] = int(c[1])
+    res = {}
+    for ligne in parts.get("io2", []):
+        c = ligne.split(None, 2)
+        if len(c) < 2 or not c[1].isdigit() or c[0] not in avant:
+            continue
+        debit = (int(c[1]) - avant[c[0]]) / float(INTERIEUR_PAUSE_S) / 1024
+        if debit >= ECRITURE_KIB_S_MIN:
+            nom = _propre(c[2] if len(c) > 2 else c[0])
+            res[nom] = res.get(nom, 0.0) + debit
+    return res
+
+
+def analyser_interieur(vmid, genre, nom, parts):
+    """[{"level", "id", "text", "commands"}] de ce que l'hôte ne voit pas
+    de l'extérieur : conteneur Docker qui redémarre en boucle ou vient
+    d'échouer, services en échec (sans ECHECS_NORMAUX_LXC ni
+    SERVICES_HORLOGE dans un conteneur), unité qui écrit
+    JOURNAL_LIGNES_10MIN lignes de journal en 10 minutes, journal de
+    JOURNAL_TAILLE_GIB Gio, système de fichiers plein, processus qui
+    écrivent le plus. Chaque nom venu de l'invité passe par _propre, et
+    par shlex.quote dans une commande."""
+    qui = _qui(vmid, genre, nom)
+    if genre == "lxc":
+        prefixe = "pct exec %s --" % vmid
+    else:
+        prefixe = "qm guest exec %s --timeout %d --" % (vmid, DELAI_AGENT_S)
+    res = []
+
+    def ajouter(niveau, ident, texte, commandes=()):
+        res.append(
+            {
+                "level": niveau,
+                "id": "%s:%s" % (ident, vmid),
+                "text": texte,
+                "commands": list(commandes),
+            }
+        )
+
+    for ligne in parts.get("docker", []):
+        conteneur, _sep, etat = ligne.partition("|")
+        conteneur, etat = _propre(conteneur), _propre(etat)
+        cite = shlex.quote(conteneur)
+        if etat.startswith("Restarting"):
+            ajouter(
+                "problem",
+                "inside_docker_restarting",
+                "%s: Docker container %s restarts in a loop (%s); it fails at"
+                " each start, and each start reads and writes its data again."
+                % (qui, conteneur, etat),
+                ["%s docker logs --tail 30 %s" % (prefixe, cite)],
+            )
+        elif (
+            etat.startswith("Exited")
+            and not etat.startswith("Exited (0)")
+            and re.search(r"(second|minute)s? ago", etat)
+        ):
+            ajouter(
+                "watch",
+                "inside_docker_exited",
+                "%s: Docker container %s just stopped on an error (%s)."
+                % (qui, conteneur, etat),
+                ["%s docker logs --tail 30 %s" % (prefixe, cite)],
+            )
+    echecs = []
+    for ligne in parts.get("failed", []):
+        # La puce « ● » (ou « * ») de systemctl est parfois suivie d'une
+        # espace : elle ne doit pas prendre la place du nom de l'unité.
+        jetons = ligne.lstrip(" \t●*").split()
+        if jetons:
+            echecs.append(_propre(jetons[0]))
+    normaux = [u for u in echecs if genre == "lxc" and u in ECHECS_NORMAUX_LXC]
+    horloge = [u for u in echecs if genre == "lxc" and u in SERVICES_HORLOGE]
+    reels = [u for u in echecs if u not in normaux and u not in horloge]
+    if reels:
+        ajouter(
+            "watch",
+            "inside_failed_services",
+            "%s: failed services: %s%s."
+            % (
+                qui,
+                ", ".join(reels[:6]),
+                " (%d failure(s) normal in a container left out)" % len(normaux)
+                if normaux
+                else "",
+            ),
+            [
+                "%s systemctl status %s --no-pager -n 15" % (prefixe, shlex.quote(u))
+                for u in reels[:3]
+            ],
+        )
+    if horloge:
+        ajouter(
+            "info",
+            "inside_clock_services",
+            "%s: %s failed, as expected in a container: the host keeps the"
+            " time; disable it." % (qui, ", ".join(horloge)),
+            [
+                "%s systemctl disable --now %s"
+                % (prefixe, " ".join(shlex.quote(u) for u in horloge))
+            ],
+        )
+    for ligne in parts.get("journal", [])[:2]:
+        c = ligne.split()
+        if len(c) >= 2 and c[0].isdigit() and int(c[0]) >= JOURNAL_LIGNES_10MIN:
+            unite = _propre(c[1])
+            ajouter(
+                "watch",
+                "inside_journal_flood",
+                "%s: %s wrote %s lines to the journal in 10 minutes (%.1f per"
+                " second), usually the same error repeated; each line is a"
+                " write on the disks of the host."
+                % (qui, unite, c[0], int(c[0]) / 600.0),
+                [
+                    "%s journalctl --since -2min -t %s --no-pager -o cat"
+                    " | tail -15" % (prefixe, shlex.quote(unite))
+                ],
+            )
+    m = re.search(r"take up ([\d.]+)([KMGT])", " ".join(parts.get("jsize", [])))
+    if m:
+        gib = (
+            float(m.group(1))
+            * {
+                "K": 1.0 / 2**20,
+                "M": 1.0 / 1024,
+                "G": 1.0,
+                "T": 1024.0,
+            }[m.group(2)]
+        )
+        if gib >= JOURNAL_TAILLE_GIB:
+            ajouter(
+                "watch",
+                "inside_journal_size",
+                "%s: the journal takes %.1f GiB; cap it with SystemMaxUse=500M"
+                " in /etc/systemd/journald.conf." % (qui, gib),
+                ["%s journalctl --vacuum-size=500M" % prefixe],
+            )
+    for ligne in parts.get("df", []):
+        c = ligne.split()
+        if len(c) < 6 or not c[4].rstrip("%").isdigit():
+            continue
+        plein = int(c[4].rstrip("%"))
+        if plein < DF_PLEIN_PCT:
+            continue
+        point = _propre(" ".join(c[5:]))
+        libre = int(c[3]) // 1024 if c[3].isdigit() else 0
+        ajouter(
+            "problem" if plein >= DF_PLEIN_GRAVE_PCT else "watch",
+            "inside_disk_full",
+            "%s: %s is %d %% full (%d MiB free)." % (qui, point, plein, libre),
+            [
+                "%s sh -c %s"
+                % (
+                    prefixe,
+                    shlex.quote(
+                        "du -xh --max-depth=2 %s 2>/dev/null | sort -h"
+                        " | tail -15" % shlex.quote(point)
+                    ),
+                )
+            ],
+        )
+    ecrivains = _ecritures(parts)
+    if ecrivains:
+        haut = sorted(ecrivains.items(), key=lambda x: -x[1])[:4]
+        ajouter(
+            "info",
+            "inside_writers",
+            "%s: processes that write the most: %s."
+            % (qui, ", ".join("%s %.0f KiB/s" % (n, d) for n, d in haut)),
+        )
+    return res
+
+
+def examiner_interieurs(racine, systeme, noms, notes):
+    """{"guests": [{"vmid", "kind", "name", "answered", "postgresql"}],
+    "findings": [...]} : SCRIPT_INTERIEUR dans chaque invité en marche
+    (cgroups_invites), INTERIEUR_INVITES_MAX au plus, dans un budget de
+    INTERIEUR_BUDGET_S secondes. Une VM sans agent activé n'est pas
+    appelée ; `postgresql` dit qu'un conteneur fait tourner postgres et a
+    psql."""
+    res = {"guests": [], "findings": [], "postgresql": {}}
+    en_marche = cgroups_invites(racine)
+    if not en_marche:
+        notes.append(
+            "--inside: no running guest found (cgroup v2), nothing checked inside"
+        )
+        return res
+    ordre = sorted(en_marche.items(), key=_cle_vmid)
+    if len(ordre) > INTERIEUR_INVITES_MAX:
+        notes.append(
+            "--inside: only the first %d running guests are checked inside"
+            % INTERIEUR_INVITES_MAX
+        )
+    debut = systeme.horloge()
+    for vmid, (genre, _dossier) in ordre[:INTERIEUR_INVITES_MAX]:
+        if systeme.horloge() - debut > INTERIEUR_BUDGET_S:
+            notes.append(
+                "--inside: stopped after %d s, the remaining guests are not"
+                " checked inside" % INTERIEUR_BUDGET_S
+            )
+            break
+        _g, nom, conf = noms.get(vmid, (genre, "", ""))
+        qui = _qui(vmid, genre, nom)
+        entree = {
+            "vmid": vmid,
+            "kind": genre,
+            "name": nom,
+            "answered": False,
+            "postgresql": False,
+        }
+        res["guests"].append(entree)
+        if genre == "vm" and not _agent_actif(conf):
+            res["findings"].append(
+                {
+                    "level": "info",
+                    "id": "inside_no_agent:%s" % vmid,
+                    "text": "%s: the QEMU guest agent is not enabled; the"
+                    " inside of this VM is not visible from the host." % qui,
+                    "commands": [
+                        "qm set %s --agent enabled=1   # on the host" % vmid,
+                        "apt install qemu-guest-agent   # inside the VM",
+                    ],
+                }
+            )
+            continue
+        sortie = lancer_interieur(systeme, vmid, genre)
+        if not sortie:
+            res["findings"].append(
+                {
+                    "level": "info",
+                    "id": "inside_no_answer:%s" % vmid,
+                    "text": "%s: no answer from inside%s."
+                    % (
+                        qui,
+                        " (is qemu-guest-agent running in the VM?)"
+                        if genre == "vm"
+                        else "",
+                    ),
+                    "commands": [],
+                }
+            )
+            continue
+        entree["answered"] = True
+        parts = sections_interieur(sortie)
+        res["findings"].extend(analyser_interieur(vmid, genre, nom, parts))
+        pg = parts.get("pg", [])
+        entree["postgresql"] = genre == "lxc" and "running" in pg and "psql" in pg
+    return res
+
+
+def conseils_interieur(interieur, conseils):
+    """Les constats de --inside en conseils : problem → high, watch →
+    medium, info → low ; puis, par conteneur PostgreSQL, les réglages qui
+    manquent à la lecture des E/S (affichés, jamais appliqués)."""
+    priorites = {"problem": "high", "watch": "medium", "info": "low"}
+    for c in interieur.get("findings") or []:
+        conseils.ajouter(
+            priorites.get(c["level"], "low"),
+            c["id"].split(":", 1)[0],
+            c["text"],
+            c["commands"],
+        )
+    for vmid, pg in sorted((interieur.get("postgresql") or {}).items()):
+        if pg.get("enable"):
+            conseils.ajouter(
+                "low",
+                "inside_postgresql_io",
+                "Container %s: PostgreSQL does not time its reads or keep"
+                " statement statistics (track_io_timing,"
+                " pg_stat_statements): the tables and queries that read the"
+                " disk cannot be named. shared_preload_libraries needs a"
+                " restart of PostgreSQL." % vmid,
+                [
+                    "pct exec %s -- su postgres -s /bin/sh -c %s"
+                    % (vmid, shlex.quote("psql -c " + shlex.quote(sql)))
+                    for sql in pg["enable"]
+                ],
+            )
+
+
+def commande_pg(sql, base="postgres"):
+    """La commande sh, lancée DANS le conteneur, qui envoie `sql` à psql
+    sous le compte postgres : la requête passe en base64 sur l'entrée
+    standard (aucune citation à risquer), PGOPTIONS impose une transaction
+    en lecture seule, la sortie est sans alignement, champs séparés par
+    \\x1f.
+
+    `pct exec` garde le dossier courant de l'appelant (/root pour un audit
+    lancé en root par ssh) : psql jusqu'à PostgreSQL 15 y revient et, sans
+    droit d'y entrer sous postgres, écrit un avertissement avant les
+    lignes. La commande part donc de /."""
+    code64 = base64.b64encode(sql.encode("utf-8")).decode("ascii")
+    psql = (
+        "PGOPTIONS='-c default_transaction_read_only=on' psql -X -A -t -q"
+        " -v ON_ERROR_STOP=1 -F \"$(printf '\\037')\" -d " + shlex.quote(base)
+    )
+    return "cd / && echo %s | base64 -d | su postgres -s /bin/sh -c %s" % (
+        code64,
+        shlex.quote(psql),
+    )
+
+
+def lancer_pg(systeme, vmid, sql, base="postgres"):
+    """Les lignes (champs séparés) de `sql` dans le conteneur `vmid`, ou
+    None si psql refuse ou ne répond pas."""
+    code, sortie = systeme.lancer(
+        ["pct", "exec", vmid, "--", "sh", "-c", commande_pg(sql, base)],
+        DELAI_PG_S,
+    )
+    if code != 0:
+        return None
+    return [x.split("\x1f") for x in (sortie or "").splitlines() if x.strip()]
+
+
+def sql_requetes(version):
+    """La requête de pg_stat_statements : blocs lus depuis le disque et
+    temps passé à les lire (renommé en PostgreSQL 17), le texte normalisé
+    (constantes en $1) tronqué à PG_REQUETE_CAR caractères."""
+    lecture = "shared_blk_read_time" if version >= 170000 else "blk_read_time"
+    return (
+        "SELECT d.datname, s.queryid, s.calls, s.shared_blks_read, s."
+        + lecture
+        + ", regexp_replace(left(s.query, %d), '\\s+', ' ', 'g')"
+        " FROM pg_stat_statements s JOIN pg_database d ON d.oid = s.dbid"
+        " WHERE s.shared_blks_read > 0" % PG_REQUETE_CAR
+    )
+
+
+def reglages_pg(systeme, vmid):
+    """{"version", "track_io_timing", "preloaded", "extension", "enable"}
+    du PostgreSQL du conteneur, ou None s'il ne répond pas. `enable` liste
+    le SQL qui activerait ce qui manque, à afficher seulement. La ligne
+    de résultat est la première à quatre champs : un avertissement de psql
+    ou de su, mêlé à la sortie, n'en a qu'un.
+
+    shared_preload_libraries est une liste citée (GUC_LIST_QUOTE) : chaque
+    bibliothèque y est un littéral distinct, sinon « 'a,b' » devient UNE
+    bibliothèque nommée « a,b » et PostgreSQL ne redémarre plus."""
+    lignes = [x for x in lancer_pg(systeme, vmid, PG_SQL_REGLAGES) or [] if len(x) >= 4]
+    if not lignes:
+        return None
+    version, tio, prechargees, extension = lignes[0][:4]
+    try:
+        version = int(version)
+    except ValueError:
+        return None
+    res = {
+        "version": version,
+        "track_io_timing": tio.strip() == "on",
+        "preloaded": "pg_stat_statements" in prechargees,
+        "extension": extension.strip() not in ("", "0"),
+        "enable": [],
+    }
+    if not res["track_io_timing"]:
+        res["enable"] += [
+            "ALTER SYSTEM SET track_io_timing = on",
+            "SELECT pg_reload_conf()",
+        ]
+    if not res["preloaded"]:
+        libs = [x.strip().strip('"') for x in prechargees.split(",")]
+        res["enable"].append(
+            "ALTER SYSTEM SET shared_preload_libraries = "
+            + ", ".join(
+                "'%s'" % x.replace("'", "''")
+                for x in [x for x in libs if x] + ["pg_stat_statements"]
+            )
+        )
+    if not res["extension"]:
+        res["enable"].append("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
+    return res
+
+
+def instantane_pg(systeme, vmid, reglages):
+    """{"tables": {(base, table): (lus, en cache)}, "statements":
+    {(base, queryid): (appels, lus, ms de lecture, texte)}} : les
+    compteurs de pg_statio_user_tables de chaque base (PG_BASES_MAX au
+    plus, nom conforme à RE_NOM_BASE), puis pg_stat_statements quand
+    l'extension est chargée et créée."""
+    res = {"tables": {}, "statements": {}}
+    bases = [
+        r[0].strip()
+        for r in lancer_pg(systeme, vmid, PG_SQL_BASES) or []
+        if r and RE_NOM_BASE.match(r[0].strip())
+    ][:PG_BASES_MAX]
+    for base in bases:
+        for r in lancer_pg(systeme, vmid, PG_SQL_TABLES, base) or []:
+            if len(r) >= 4 and r[2].isdigit() and r[3].isdigit():
+                res["tables"][(r[0], r[1])] = (int(r[2]), int(r[3]))
+    if reglages["preloaded"] and reglages["extension"]:
+        for r in lancer_pg(systeme, vmid, sql_requetes(reglages["version"])) or []:
+            if len(r) < 6:
+                continue
+            try:
+                res["statements"][(r[0], r[1])] = (
+                    int(r[2]),
+                    int(r[3]),
+                    float(r[4] or 0),
+                    r[5],
+                )
+            except ValueError:
+                continue
+    return res
+
+
+def difference_pg(avant, apres):
+    """(tables, requêtes) qui ont le plus lu le disque ENTRE les deux
+    instantanés (blocs de 8 Kio), PG_HAUT de chaque au plus."""
+    tables = []
+    for (base, table), (lus, cache) in apres["tables"].items():
+        l0, c0 = avant["tables"].get((base, table), (0, 0))
+        if lus - l0 > 0:
+            tables.append(
+                {
+                    "db": _propre(base),
+                    "table": _propre(table),
+                    "read_blocks": lus - l0,
+                    "hit_blocks": max(0, cache - c0),
+                }
+            )
+    tables.sort(key=lambda x: -x["read_blocks"])
+    requetes = []
+    for (base, _ident), (appels, lus, ms, texte) in apres["statements"].items():
+        a0, l0, m0, _t = avant["statements"].get((base, _ident), (0, 0, 0.0, ""))
+        if lus - l0 > 0:
+            requetes.append(
+                {
+                    "db": _propre(base),
+                    "calls": appels - a0,
+                    "read_blocks": lus - l0,
+                    "read_ms": ms - m0,
+                    "query": _propre(texte),
+                }
+            )
+    requetes.sort(key=lambda x: (-x["read_ms"], -x["read_blocks"]))
+    return tables[:PG_HAUT], requetes[:PG_HAUT]
+
+
+def pg_avant(systeme, interieur):
+    """{vmid: (réglages, instantané)} des conteneurs PostgreSQL vus par
+    --inside, lus avant la mesure ; un PostgreSQL muet est noté."""
+    res = {}
+    for g in interieur.get("guests") or []:
+        if not g.get("postgresql"):
+            continue
+        reglages = reglages_pg(systeme, g["vmid"])
+        if reglages is None:
+            interieur["findings"].append(
+                {
+                    "level": "info",
+                    "id": "inside_postgresql_silent:%s" % g["vmid"],
+                    "text": "Container %s: PostgreSQL did not answer a"
+                    " read-only query as postgres; its I/O counters are not"
+                    " read." % g["vmid"],
+                    "commands": [],
+                }
+            )
+            continue
+        res[g["vmid"]] = (
+            reglages,
+            instantane_pg(systeme, g["vmid"], reglages),
+        )
+    return res
+
+
+def pg_apres(systeme, avant, interieur):
+    """Relit chaque conteneur de `avant` et range dans
+    interieur["postgresql"] ses tables et requêtes qui ont lu le disque
+    pendant la mesure."""
+    for vmid, (reglages, instantane) in sorted(avant.items()):
+        tables, requetes = difference_pg(
+            instantane, instantane_pg(systeme, vmid, reglages)
+        )
+        interieur["postgresql"][vmid] = {
+            "version": reglages["version"],
+            "track_io_timing": reglages["track_io_timing"],
+            "statements_available": reglages["preloaded"] and reglages["extension"],
+            "tables": tables,
+            "statements": requetes,
+            "enable": reglages["enable"],
+        }
+
+
+# ----------------------------------------------------------------------- #
+# Latence des E/S (--io-latency)
+# ----------------------------------------------------------------------- #
+def ecrire_parametre(racine, absolu, valeur):
+    """Écrit `valeur` dans le paramètre noyau `absolu` (/proc/sys/…) ;
+    True si l'écriture passe. Jamais d'O_CREAT : un paramètre absent n'est
+    pas créé, et un lien n'est pas suivi."""
+    try:
+        fd = os.open(
+            chemin(racine, absolu),
+            os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+        )
+    except OSError:
+        return False
+    try:
+        os.write(fd, (valeur + "\n").encode("ascii"))
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def invite_du_processus(racine, pid):
+    """« lxc 105 », « vm 120 » ou « host » d'après /proc/PID/cgroup ;
+    None quand le processus a disparu."""
+    texte = lire(racine, "/proc/%s/cgroup" % pid)
+    if texte is None:
+        return None
+    m = RE_CGROUP_LXC.search(texte)
+    if m:
+        return "lxc " + m.group(1)
+    m = RE_CGROUP_VM.search(texte)
+    if m:
+        return "vm " + m.group(1)
+    return "host"
+
+
+def ticks_blkio(racine, maxi=ES_THREADS_MAX):
+    """{pid: (comm, ticks)} : l'attente des E/S bloc de chaque thread
+    (champ 42 de /proc/PID/task/TID/stat, delayacct_blkio_ticks), sommée
+    par processus ; `maxi` threads lus au plus. Le nom vient du thread
+    principal."""
+    res = {}
+    base = chemin(racine, "/proc/")
+    motif = chemin(racine, "/proc/[0-9]*/task/[0-9]*/stat")
+    for rang, trouve in enumerate(glob.iglob(motif)):
+        if rang >= maxi:
+            break
+        texte = lire("", trouve)
+        if not texte:
+            continue
+        gauche, droite = texte.find("("), texte.rfind(")")
+        if gauche < 0 or droite < 0:
+            continue
+        champs = texte[droite + 2 :].split()
+        if len(champs) < 40 or not champs[39].isdigit():
+            continue
+        pid = trouve[len(base) :].split("/", 1)[0]
+        comm, total = res.get(pid, (None, 0))
+        if comm is None or trouve.endswith("/task/%s/stat" % pid):
+            comm = texte[gauche + 1 : droite]
+        res[pid] = (comm, total + int(champs[39]))
+    return res
+
+
+def analyser_biolatency(texte):
+    """{disque: [(bas ms, haut ms, nombre)]} de « biolatency -D -m », un
+    histogramme par disque."""
+    res, disque = {}, None
+    for ligne in (texte or "").splitlines():
+        m = RE_BIO_DISQUE.match(ligne)
+        if m:
+            disque = m.group(1)
+            res.setdefault(disque, [])
+            continue
+        m = RE_BIO_LIGNE.match(ligne)
+        if m and disque:
+            res[disque].append((int(m.group(1)), int(m.group(2)), int(m.group(3))))
+    return res
+
+
+def resume_latence(lignes):
+    """{"ops", "pct_16ms", "pct_128ms", "worst", "level"} d'un histogramme
+    de biolatency (paliers en puissances de 2) : watch quand ES_LENTES_PCT
+    % des opérations ou plus prennent ES_LENTE_BAS_MS ou plus."""
+    total = sum(n for _b, _h, n in lignes)
+    if not total:
+        return {
+            "ops": 0,
+            "pct_16ms": 0.0,
+            "pct_128ms": 0.0,
+            "worst": "",
+            "level": "ok",
+        }
+    lentes = sum(n for bas, _h, n in lignes if bas >= ES_LENTE_BAS_MS)
+    pire = max(((b, h) for b, h, n in lignes if n), default=(0, 0))
+    pct_lentes = lentes * 100.0 / total
+    return {
+        "ops": total,
+        "pct_16ms": sum(n for b, _h, n in lignes if b >= 16) * 100.0 / total,
+        "pct_128ms": pct_lentes,
+        "worst": "%d-%d" % pire,
+        "level": "watch" if pct_lentes >= ES_LENTES_PCT else "ok",
+    }
+
+
+def analyser_zfsslower(texte):
+    """(nombre, [{"comm", "op", "file", "count", "total_ms", "max_ms"}]) :
+    les opérations ZFS plus lentes que le seuil, regroupées par
+    processus, opération et fichier, les plus coûteuses d'abord."""
+    groupes, nombre = {}, 0
+    for ligne in (texte or "").splitlines():
+        m = RE_ZFSSLOWER.match(ligne.rstrip("\n"))
+        if not m:
+            continue
+        nombre += 1
+        cle = (
+            _propre(m.group(1).strip()),
+            OPERATIONS_ZFS.get(m.group(3), m.group(3)),
+            _propre(m.group(7).strip()),
+        )
+        lat = float(m.group(6))
+        g = groupes.setdefault(cle, [0, 0.0, 0.0])
+        g[0] += 1
+        g[1] += lat
+        g[2] = max(g[2], lat)
+    fichiers = [
+        {
+            "comm": c,
+            "op": op,
+            "file": f,
+            "count": g[0],
+            "total_ms": g[1],
+            "max_ms": g[2],
+        }
+        for (c, op, f), g in groupes.items()
+    ]
+    fichiers.sort(key=lambda x: -x["total_ms"])
+    return nombre, fichiers[:ES_HAUT]
+
+
+def erreur_traceur(texte):
+    """La raison d'un traceur qui n'a rien rendu : l'échec de compilation
+    de bcc contre le noyau en marche est expliqué, sinon la première ligne
+    d'erreur ; "" sans erreur reconnue."""
+    texte = texte or ""
+    if any(mot in texte for mot in MOTS_COMPILATION_BCC):
+        return (
+            "bcc cannot compile its probe for this kernel; libbpf-tools"
+            " (biolatency-libbpf) reads the running kernel's types instead"
+        )
+    for ligne in texte.splitlines():
+        if any(mot in ligne.lower() for mot in MOTS_ERREUR):
+            return _propre(ligne.strip())[:160]
+    return ""
+
+
+class LatenceEs:
+    """--io-latency : comptabilité des délais du noyau et traceurs eBPF le
+    temps de la mesure.
+
+    `demarrer` passe kernel.task_delayacct à 1 s'il valait 0 (root
+    seulement) et relève l'attente de chaque processus, puis lance les
+    traceurs trouvés (biolatency, zfsslower avec ZFS) ; `relever` relit
+    l'attente À LA FIN de la mesure, avant toute remise ; `restaurer`
+    remet le paramètre à sa valeur d'avant et peut être appelée plusieurs
+    fois (finally, gestionnaire de signal) ; `recolter` lit les traceurs
+    et rend la section du rapport ; `abandonner` tue ceux que `recolter`
+    n'a pas lus (mesure sortie sur une exception) : zfsslower tourne
+    jusqu'à ce qu'on l'arrête et survivrait à l'audit."""
+
+    def __init__(self, racine, systeme, duree, notes):
+        self.racine = racine
+        self.systeme = systeme
+        self.duree = max(1, int(duree))
+        self.notes = notes
+        self.delayacct = "unavailable"
+        self.a_remettre = None
+        self.avant = {}
+        self.apres = {}
+        self.traceurs = {}
+        self.recoltes = set()
+
+    def demarrer(self):
+        if self.systeme.euid() != 0:
+            self.delayacct = "not_root"
+            self.notes.append(
+                "--io-latency needs root: the per-process I/O wait and the"
+                " eBPF tools are skipped"
+            )
+            return
+        valeur = (lire(self.racine, DELAYACCT) or "").strip()
+        if valeur == "1":
+            self.delayacct = "on"
+        elif valeur == "0":
+            # La remise est armée AVANT l'écriture : un signal qui tombe
+            # juste après la trouve. Remettre 0 sur 0 est sans effet.
+            self.a_remettre = "0"
+            if ecrire_parametre(self.racine, DELAYACCT, "1"):
+                self.delayacct = "enabled"
+            else:
+                self.a_remettre = None
+        if self.delayacct in ("on", "enabled"):
+            self.avant = ticks_blkio(self.racine)
+        else:
+            self.notes.append(
+                "kernel.task_delayacct is unavailable: the per-process I/O"
+                " wait is not measured"
+            )
+        self._demarrer_traceurs()
+
+    def _demarrer_traceurs(self):
+        demarrer = getattr(self.systeme, "demarrer", None)
+        absents = []
+        for nom, outils, suite in (
+            (
+                "biolatency",
+                OUTILS_BIOLATENCY,
+                ["-D", "-m", str(self.duree), "1"],
+            ),
+            ("zfsslower", OUTILS_ZFSSLOWER, [str(ES_SEUIL_MS)]),
+        ):
+            if nom == "zfsslower" and not zfs_charge(self.racine):
+                continue
+            outil = next((o for o in outils if self.systeme.which(o)), None)
+            if outil is None or demarrer is None:
+                absents.append(nom)
+                self.traceurs[nom] = None
+                continue
+            argv = [outil] + suite
+            # zfsslower écrit une ligne par opération lente : sa sortie est
+            # lue au fil de l'eau pour que le tube ne la bloque pas.
+            proc = (
+                demarrer(argv, continu=True) if nom == "zfsslower" else demarrer(argv)
+            )
+            self.traceurs[nom] = (proc, argv) if proc is not None else None
+        if absents:
+            self.notes.append(
+                "eBPF tools not found (%s): skipped; they come with"
+                " libbpf-tools or bpfcc-tools (apt install libbpf-tools)"
+                % ", ".join(absents)
+            )
+
+    def relever(self):
+        if self.delayacct in ("on", "enabled"):
+            self.apres = ticks_blkio(self.racine)
+
+    def abandonner(self):
+        arreter = getattr(self.systeme, "arreter", None)
+        for nom, entree in sorted(self.traceurs.items()):
+            if entree is None or nom in self.recoltes or arreter is None:
+                continue
+            self.recoltes.add(nom)
+            arreter(entree[0])
+
+    def restaurer(self):
+        if self.a_remettre is None:
+            return
+        valeur, self.a_remettre = self.a_remettre, None
+        if not ecrire_parametre(self.racine, DELAYACCT, valeur):
+            self.notes.append(
+                "kernel.task_delayacct could not be set back to %s: run"
+                " sysctl -w kernel.task_delayacct=%s" % (valeur, valeur)
+            )
+
+    def _attentes(self):
+        """(processus, invités) : l'attente de chaque processus présent au
+        début et à la fin de la mesure, en secondes, ES_HAUT au plus, puis
+        sa somme par invité."""
+        ticks = float(getattr(self.systeme, "ticks_par_s", lambda: 100)())
+        processus = []
+        for pid, (comm, fin) in self.apres.items():
+            debut = self.avant.get(pid)
+            if debut is None or fin <= debut[1]:
+                continue
+            processus.append(
+                {
+                    "pid": pid,
+                    "comm": _propre(comm),
+                    "guest": invite_du_processus(self.racine, pid) or "?",
+                    "wait_s": (fin - debut[1]) / ticks,
+                }
+            )
+        par_invite = {}
+        for p in processus:
+            par_invite[p["guest"]] = par_invite.get(p["guest"], 0.0) + p["wait_s"]
+        processus.sort(key=lambda p: -p["wait_s"])
+        invites = [
+            {"guest": g, "wait_s": s}
+            for g, s in sorted(par_invite.items(), key=lambda x: -x[1])
+        ]
+        return processus[:ES_HAUT], invites[:ES_HAUT]
+
+    def recolter(self, interrompu):
+        """La section `io_latency` du rapport. Un biolatency interrompu
+        avec la mesure, et zfsslower qui tourne jusqu'à l'arrêt, reçoivent
+        SIGINT (`terminer`) : ils écrivent leur bilan en sortant."""
+        processus, invites = self._attentes()
+        res = {
+            "delayacct": self.delayacct,
+            "processes": processus,
+            "guests": invites,
+            "biolatency": None,
+            "zfsslower": None,
+        }
+        terminer = getattr(self.systeme, "terminer", None)
+        for nom, entree in sorted(self.traceurs.items()):
+            if entree is None:
+                res[nom] = {"tool": None, "error": "not found"}
+                continue
+            proc, argv = entree
+            self.recoltes.add(nom)
+            if (nom == "biolatency" and not interrompu) or terminer is None:
+                _code, sortie = self.systeme.recolter(proc, argv)
+            else:
+                _code, sortie = terminer(proc, argv)
+            vidange = getattr(proc, "vidange", None)
+            coupees = vidange.coupees if vidange is not None else 0
+            if coupees:
+                self.notes.append(
+                    "%s printed more than %d lines: %d later line(s) are"
+                    " not analysed, its counts are a lower bound"
+                    % (nom, vidange.maxi, coupees)
+                )
+            if nom == "biolatency":
+                disques = {
+                    d: resume_latence(lignes)
+                    for d, lignes in sorted(analyser_biolatency(sortie).items())
+                }
+                res[nom] = {
+                    "tool": argv[0],
+                    "disks": disques,
+                    "error": "" if disques else erreur_traceur(sortie),
+                }
+            else:
+                nombre, fichiers = analyser_zfsslower(sortie)
+                res[nom] = {
+                    "tool": argv[0],
+                    "threshold_ms": ES_SEUIL_MS,
+                    "count": nombre,
+                    "files": fichiers,
+                    "dropped_lines": coupees,
+                    "error": "" if nombre else erreur_traceur(sortie),
+                }
+        return res
+
+
+def armer_restauration(restaurer):
+    """Installe pour SIGTERM et SIGHUP un gestionnaire qui appelle
+    `restaurer()` tout de suite puis lève KeyboardInterrupt : la mesure
+    s'arrête comme sur Ctrl-C et les `finally` remettent le reste. Rend la
+    fonction qui remet les gestionnaires d'avant ; hors du fil principal,
+    rien n'est installé."""
+    precedents = {}
+
+    def gestionnaire(_numero, _cadre):
+        restaurer()
+        raise KeyboardInterrupt
+
+    for numero in (signal.SIGTERM, getattr(signal, "SIGHUP", None)):
+        if numero is None:
+            continue
+        try:
+            precedents[numero] = signal.signal(numero, gestionnaire)
+        except (ValueError, OSError):
+            pass
+
+    def desarmer():
+        for numero, ancien in precedents.items():
+            try:
+                signal.signal(numero, ancien)
+            except (ValueError, OSError, TypeError):
+                pass
+
+    return desarmer
+
+
+def conseils_latence(latence, conseils):
+    """Un conseil medium par disque que biolatency met « à surveiller »."""
+    bio = (latence or {}).get("biolatency") or {}
+    for disque, r in sorted((bio.get("disks") or {}).items()):
+        if r["level"] != "watch":
+            continue
+        conseils.ajouter(
+            "medium",
+            "io_latency_disk",
+            "%s: %.1f %% of its operations took %d ms or more during the"
+            " measurement (worst bucket %s ms); the disk or its queue makes"
+            " every guest on it wait."
+            % (_propre(disque), r["pct_128ms"], ES_LENTE_BAS_MS, r["worst"]),
+            ["smartctl -a /dev/%s" % shlex.quote(disque)],
+        )
+
+
+# ----------------------------------------------------------------------- #
+# Fichiers posés sur un dataset parent (--parent-files)
+# ----------------------------------------------------------------------- #
+def _parcourir_parent(dossier, exclus, vus, debut, horloge):
+    """({premier composant: octets alloués}, entrées vues au total,
+    partiel) des fichiers réguliers sous `dossier` : même système de
+    fichiers, liens non suivis, dossiers de `exclus` (points de montage
+    d'autres datasets) sautés. S'arrête, partiel, au-delà de
+    FICHIERS_PARENT_ENTREES_MAX entrées ou FICHIERS_PARENT_DELAI_S
+    secondes depuis `debut`, `vus` compris."""
+    try:
+        appareil = os.lstat(dossier).st_dev
+    except OSError:
+        return {}, vus, False
+    tailles = {}
+    pile = [(dossier, None)]
+    while pile:
+        courant, tete = pile.pop()
+        try:
+            entrees = os.scandir(courant)
+        except OSError:
+            continue
+        with entrees:
+            for e in entrees:
+                vus += 1
+                if (
+                    vus > FICHIERS_PARENT_ENTREES_MAX
+                    or horloge() - debut > FICHIERS_PARENT_DELAI_S
+                ):
+                    return tailles, vus, True
+                try:
+                    info = e.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                if info.st_dev != appareil:
+                    continue
+                nom = tete or e.name
+                if stat.S_ISDIR(info.st_mode):
+                    if e.path not in exclus:
+                        pile.append((e.path, nom))
+                elif stat.S_ISREG(info.st_mode):
+                    tailles[nom] = tailles.get(nom, 0) + info.st_blocks * 512
+    return tailles, vus, False
+
+
+def fichiers_parents(racine, zfs, horloge):
+    """[{"dataset", "mountpoint", "bytes", "top": [[nom, octets]],
+    "partial"}] des datasets parents (qui ont des enfants) hors invités
+    dont la place propre (`usedbydataset`) atteint
+    FICHIERS_PARENT_MIN_OCTETS : des fichiers y sont posés à même le
+    dataset. Le parcours borné (_parcourir_parent, budget commun) dit où ;
+    les plus gros d'abord."""
+    datasets = (zfs or {}).get("datasets") or {}
+    montages = {}
+    for nom, props in datasets.items():
+        point = (props.get("mountpoint") or ("", ""))[0]
+        if point.startswith("/"):
+            montages[nom] = point
+    candidats = []
+    for nom in sorted(datasets):
+        if RE_DATASET_INVITE.search(nom) or nom not in montages:
+            continue
+        if (datasets[nom].get("type") or ("", ""))[0] != "filesystem":
+            continue
+        propre = _octets(datasets, nom, "usedbydataset")
+        if not _octets(datasets, nom, "usedbychildren"):
+            continue
+        if propre >= FICHIERS_PARENT_MIN_OCTETS:
+            candidats.append((propre, nom))
+    res, vus, debut = [], 0, horloge()
+    for propre, nom in sorted(candidats, reverse=True):
+        exclus = {
+            chemin(racine, point) for autre, point in montages.items() if autre != nom
+        }
+        tailles, vus, partiel = _parcourir_parent(
+            chemin(racine, montages[nom]), exclus, vus, debut, horloge
+        )
+        haut = sorted(tailles.items(), key=lambda x: -x[1])
+        res.append(
+            {
+                "dataset": nom,
+                "mountpoint": montages[nom],
+                "bytes": propre,
+                "top": [[_propre(n), o] for n, o in haut[:FICHIERS_PARENT_HAUT]],
+                "partial": partiel,
+            }
+        )
+        if partiel:
+            break
+    return res
+
+
+def conseils_fichiers_parents(lignes, conseils):
+    """Un conseil low par dataset parent qui porte des fichiers hors des
+    disques d'invités."""
+    for ligne in lignes:
+        haut = ", ".join("%s %s" % (n, taille(o)) for n, o in ligne["top"])
+        conseils.ajouter(
+            "low",
+            "dataset_parent_files",
+            "Dataset %s holds %s directly, outside any guest disk%s%s:"
+            " files left there (ISO images, copies, old backups) take room"
+            " from the guests."
+            % (
+                ligne["dataset"],
+                taille(ligne["bytes"]),
+                " (largest: %s)" % haut if haut else "",
+                " (partial walk)" if ligne["partial"] else "",
+            ),
+            [
+                "du -xsh %s/* 2>/dev/null | sort -h | tail -15"
+                % shlex.quote(ligne["mountpoint"])
+            ],
+        )
+
+
+# ----------------------------------------------------------------------- #
+# Collecte des lectures attachées aux conseils (--collect)
+# ----------------------------------------------------------------------- #
+def collecter(systeme, lectures, conseils_retenus=None):
+    """[{"command", "for", "code", "output"}] : chaque argv de `lectures`
+    (Conseils.lectures) lancé une fois, doublons retirés, DELAI_COLLECTE_S
+    chacun et COLLECTE_TOTAL_S en tout, les COLLECTE_LIGNES dernières
+    lignes gardées. `conseils_retenus` (identifiants) écarte les lectures
+    d'un conseil absent. Ces argv sont construits par le code : aucune
+    chaîne n'est analysée pour décider de ce qui s'exécute."""
+    uniques = []
+    index = {}
+    for lecture in lectures:
+        if conseils_retenus is not None and lecture["id"] not in conseils_retenus:
+            continue
+        cle = tuple(lecture["argv"])
+        if cle not in index:
+            index[cle] = len(uniques)
+            uniques.append((cle, []))
+        ids = uniques[index[cle]][1]
+        if lecture["id"] not in ids:
+            ids.append(lecture["id"])
+    res, debut = [], systeme.horloge()
+    for argv, ids in uniques:
+        commande = " ".join(shlex.quote(a) for a in argv)
+        if systeme.horloge() - debut > COLLECTE_TOTAL_S:
+            res.append(
+                {
+                    "command": commande,
+                    "for": ids,
+                    "code": None,
+                    "output": [
+                        "skipped: the collection already took %d s" % COLLECTE_TOTAL_S
+                    ],
+                }
+            )
+            continue
+        code, sortie = systeme.lancer(list(argv), DELAI_COLLECTE_S)
+        lignes = [_propre(x) for x in (sortie or "").splitlines()]
+        res.append(
+            {
+                "command": commande,
+                "for": ids,
+                "code": code,
+                "output": lignes[-COLLECTE_LIGNES:],
+            }
+        )
+    return res
+
+
+# ----------------------------------------------------------------------- #
+# Rapport texte des options
+# ----------------------------------------------------------------------- #
+def _texte_historique(historique):
+    if not historique:
+        return []
+    out = ["HISTORY (state file of the host)"]
+    if historique.get("previous"):
+        out.append("  previous run: %s" % historique["previous"])
+    else:
+        out.append("  first run with a state file: nothing to compare yet")
+    for c in historique.get("changes") or []:
+        out.append(
+            "  %s %s: %s %d -> %d"
+            % (
+                "disk" if c["kind"] == "smart" else "pool",
+                c["name"],
+                libelle_compteur(c),
+                c["before"],
+                c["after"],
+            )
+        )
+    if historique.get("previous") and not historique.get("changes"):
+        out.append("  no failure counter grew")
+    out.append(
+        "  state file: %s%s"
+        % (
+            historique.get("path"),
+            "" if historique.get("saved") else " (not written)",
+        )
+    )
+    return out + [""]
+
+
+def _texte_interieur(interieur):
+    if not interieur:
+        return []
+    out = ["INSIDE THE GUESTS (read-only script, --inside)"]
+    for g in interieur.get("guests") or []:
+        out.append(
+            "  %s: %s%s"
+            % (
+                _qui(g["vmid"], g["kind"], g["name"]),
+                "answered" if g["answered"] else "no answer",
+                ", PostgreSQL" if g.get("postgresql") else "",
+            )
+        )
+    for vmid, pg in sorted((interieur.get("postgresql") or {}).items()):
+        out.append("  PostgreSQL in container %s, read during the measurement:" % vmid)
+        for t in pg["tables"]:
+            out.append(
+                "    table %s.%s: %d blocks read from the disk, %d from the cache"
+                % (t["db"], t["table"], t["read_blocks"], t["hit_blocks"])
+            )
+        for q in pg["statements"]:
+            out.append(
+                "    query in %s: %d call(s), %d blocks read, %.0f ms reading: %s"
+                % (
+                    q["db"],
+                    q["calls"],
+                    q["read_blocks"],
+                    q["read_ms"],
+                    q["query"],
+                )
+            )
+        if not pg["tables"] and not pg["statements"]:
+            out.append("    nothing read from the disk")
+    if not interieur.get("guests"):
+        out.append("  no running guest checked")
+    return out + [""]
+
+
+def _texte_latence(latence):
+    if not latence:
+        return []
+    out = [
+        "I/O LATENCY (--io-latency, kernel.task_delayacct: %s)" % latence["delayacct"]
+    ]
+    for p in latence.get("processes") or []:
+        out.append(
+            "  %-16s pid %-7s %-9s waited %.1f s for the disks"
+            % (p["comm"], p["pid"], p["guest"], p["wait_s"])
+        )
+    for g in latence.get("guests") or []:
+        out.append("  %s: %.1f s waited in all" % (g["guest"], g["wait_s"]))
+    bio = latence.get("biolatency") or {}
+    for disque, r in sorted((bio.get("disks") or {}).items()):
+        out.append(
+            "  %s: %d op(s), %.1f %% at 16 ms or more, %.1f %% at %d ms or"
+            " more, worst %s ms [%s]"
+            % (
+                disque,
+                r["ops"],
+                r["pct_16ms"],
+                r["pct_128ms"],
+                ES_LENTE_BAS_MS,
+                r["worst"],
+                r["level"],
+            )
+        )
+    lent = latence.get("zfsslower") or {}
+    for f in lent.get("files") or []:
+        out.append(
+            "  slow ZFS %s by %s on %s: %d over %d ms, %.0f ms in all, max"
+            " %.0f ms"
+            % (
+                f["op"],
+                f["comm"],
+                f["file"],
+                f["count"],
+                lent.get("threshold_ms", ES_SEUIL_MS),
+                f["total_ms"],
+                f["max_ms"],
+            )
+        )
+    for nom in ("biolatency", "zfsslower"):
+        erreur = (latence.get(nom) or {}).get("error")
+        if erreur and erreur != "not found":
+            out.append("  %s: %s" % (nom, erreur))
+    return out + [""]
+
+
+def _texte_fichiers_parents(lignes):
+    if lignes is None:
+        return []
+    out = ["FILES ON PARENT DATASETS (--parent-files)"]
+    for ligne in lignes:
+        out.append(
+            "  %s (%s): %s outside any guest%s"
+            % (
+                ligne["dataset"],
+                ligne["mountpoint"],
+                taille(ligne["bytes"]),
+                ", partial walk" if ligne["partial"] else "",
+            )
+        )
+        for nom, octets in ligne["top"]:
+            out.append("    %s %s" % (taille(octets), nom))
+    if not lignes:
+        out.append("  none above %s" % taille(FICHIERS_PARENT_MIN_OCTETS))
+    return out + [""]
+
+
+def _texte_collecte(collecte):
+    if not collecte:
+        return []
+    out = ["", "COLLECTED (read-only commands run for the suggestions)"]
+    for c in collecte:
+        out.append(
+            "  $ %s   # %s, code %s"
+            % (
+                c["command"],
+                ", ".join(c["for"]),
+                "-" if c["code"] is None else c["code"],
+            )
+        )
+        out.extend("    " + ligne for ligne in c["output"])
+    return out
 
 
 # ----------------------------------------------------------------------- #
@@ -6315,13 +8953,27 @@ PROFIL_GROUPES = (
     PROFIL_GROUPE,
 )
 # Les champs du groupe, dans l'ordre du catalogue, et les options exclues
-# avec leur raison : une sortie se choisit à chaque lancement, `--root` ne
-# sert qu'aux tests.
-PROFIL_CHAMPS = ("duration", "interval", "no_guests", "top", "verbose")
+# avec leur raison : une sortie ou un mode se choisit à chaque lancement,
+# l'état brut montre l'hôte et ses invités, `--root` ne sert qu'aux tests.
+PROFIL_CHAMPS = (
+    "duration",
+    "interval",
+    "no_guests",
+    "top",
+    "verbose",
+    "no_state",
+    "parent_files",
+    "collect",
+)
 PROFIL_EXCLUES = {
     "csv": "output format set by the caller",
     "json": "output format set by the caller",
     "root": "test option",
+    "health": "mode chosen at each run",
+    "inside": "mode chosen at each run",
+    "io_latency": "mode chosen at each run",
+    "remove_state": "mode chosen at each run",
+    "raw_state": "shows the host and its guests: asked at each run",
     "help": "shows the help",
     "profile": "profile option",
 }
@@ -6580,18 +9232,22 @@ def construire_parseur():
     parseur = argparse.ArgumentParser(
         prog="host_perf_audit.py",
         description=(
-            "Read-only audit of what limits the performance of a Proxmox VE"
-            " host or any Linux server: processor, memory, disks, network,"
-            " ZFS and guests, measured over a chosen duration, with a"
-            " verdict per resource, the answer to 'are SSD disks"
-            " justified?' and the settings to consider, printed as"
-            " commands and never run."
+            "Audit of what limits the performance of a Proxmox VE host or"
+            " any Linux server: processor, memory, disks, network, ZFS and"
+            " guests, measured over a chosen duration, with a verdict per"
+            " resource, the answer to 'are SSD disks justified?' and the"
+            " settings to consider, printed as commands and never run. It"
+            " changes no setting; it writes only its own state file, and"
+            " kernel.task_delayacct for the measurement with --io-latency."
         ),
         epilog=(
             "Exit codes: 0 audit completed (also when stopped by Ctrl-C),"
-            " 2 could not run, 130 interrupted before measuring. Remote"
-            " use: ssh -T HOST python3 -I - --duration 10m <"
-            " host_perf_audit.py"
+            " 2 could not run, 130 interrupted before measuring; with"
+            " --health, 0 healthy, 1 something to watch, 3 a problem."
+            " Written on the host: the CSV file asked for, and as root the"
+            " state file %s/%s (0600) that compares a run with the previous"
+            " one. Remote use: ssh -T HOST python3 -I - --duration 10m <"
+            " host_perf_audit.py" % (ETAT_DOSSIER, ETAT_FICHIER)
         ),
     )
     parseur.add_argument(
@@ -6641,12 +9297,73 @@ def construire_parseur():
         help="show each external command run",
     )
     parseur.add_argument(
+        "--no-state",
+        action="store_true",
+        help="neither read nor write the state file (%s/%s) that compares"
+        " the failure counters of this run with the previous one"
+        % (ETAT_DOSSIER, ETAT_FICHIER),
+    )
+    parseur.add_argument(
+        "--parent-files",
+        action="store_true",
+        help="look for files stored directly on parent ZFS datasets,"
+        " outside any guest disk, by a bounded walk (%d entries or %d s,"
+        " same file system, links not followed)"
+        % (FICHIERS_PARENT_ENTREES_MAX, FICHIERS_PARENT_DELAI_S),
+    )
+    parseur.add_argument(
+        "--collect",
+        action="store_true",
+        help="run the read-only commands attached to the suggestions"
+        " (zpool status, smartctl, zfs list...) and add their output to"
+        " the report (%d s each, %d s in all)" % (DELAI_COLLECTE_S, COLLECTE_TOTAL_S),
+    )
+    parseur.add_argument(
+        "--inside",
+        action="store_true",
+        help="also run a read-only script inside each running guest (pct"
+        " exec, or qm guest exec when the agent is enabled), and read the"
+        " PostgreSQL I/O counters of containers in read-only transactions"
+        " at the start and the end of the measurement; root on a Proxmox"
+        " host",
+    )
+    parseur.add_argument(
+        "--io-latency",
+        action="store_true",
+        help="also measure who waits for the disks: the block I/O wait of"
+        " each process and guest (kernel.task_delayacct is set to 1 for the"
+        " measurement, then back to 0), and the eBPF tools biolatency and"
+        " zfsslower when installed; root only",
+    )
+    parseur.add_argument(
+        "--health",
+        action="store_true",
+        help="quick health check without measurement: disks (SMART counters"
+        " compared with the previous run), pools, software RAID, kernel"
+        " messages of 24 h, space, backups, alert services; exit code 0"
+        " healthy, 1 something to watch, 3 a problem",
+    )
+    parseur.add_argument(
+        "--raw-state",
+        action="store_true",
+        help="print the raw state of the host on stdout (read-only command"
+        " outputs, configuration files, guest configurations, Markdown),"
+        " values that look like secrets masked; nothing is measured. It"
+        " describes the host: keep it private",
+    )
+    parseur.add_argument(
+        "--remove-state",
+        action="store_true",
+        help="remove the state file of the audit and exit",
+    )
+    parseur.add_argument(
         "--profile",
         metavar="FILE",
         help="read the measurement settings (duration, interval, guests,"
-        " top, verbose) from this host profile (JSON), for example"
-        " private/production/host/local.json; the command line wins over"
-        " it. No profile is read without this option",
+        " top, verbose, state, parent files, collect) from this host"
+        " profile (JSON), for example private/production/host/local.json;"
+        " the command line wins over it. No profile is read without this"
+        " option",
     )
     parseur.add_argument("--root", default="", help=argparse.SUPPRESS)
     return parseur
@@ -6681,11 +9398,12 @@ def main(argv=None, systeme=None, sortie=None, erreur=None, priorite_basse=True)
         return 130
 
 
-def _collecter_faits(racine, systeme, blocs, notes):
-    """(faits, zfs, noms des invités) : tout ce qui se lit une fois."""
+def _collecter_faits(racine, systeme, blocs, notes, details=None):
+    """(faits, zfs, noms des invités) : tout ce qui se lit une fois ;
+    `details` reçoit les détails SMART de chaque disque (sante_smart)."""
     faits = faits_hote(racine, systeme, blocs)
     zfs = faits_zfs(racine, systeme, blocs, notes)
-    sante_smart(systeme, faits["disks"])
+    sante_smart(systeme, faits["disks"], details)
     noms = {}
     if os.path.isdir(chemin(racine, "/etc/pve")):
         noms = noms_invites(racine)
@@ -6866,6 +9584,98 @@ def _publier(args, resultat, faits, sortie, csv_complet=True):
     sortie.flush()
 
 
+def conflit_modes(args):
+    """Le message qui refuse une combinaison d'options, ou "" : un seul
+    mode parmi --health, --raw-state et --remove-state ; --io-latency va
+    avec une mesure ; --inside ne va ni avec --raw-state ni avec
+    --remove-state. --parent-files et --collect, champs du profil, sont
+    ignorés sans mesure : un profil qui les pose ne refuse pas un mode."""
+    modes = [
+        option
+        for option, actif in (
+            ("--health", args.health),
+            ("--raw-state", args.raw_state),
+            ("--remove-state", args.remove_state),
+        )
+        if actif
+    ]
+    if len(modes) > 1:
+        return "%s cannot be combined" % " and ".join(modes)
+    if not modes:
+        return ""
+    if args.io_latency:
+        return "--io-latency goes with a measurement, not %s" % modes[0]
+    if args.inside and not args.health:
+        return "--inside cannot be combined with %s" % modes[0]
+    return ""
+
+
+def _retirer_etat(racine, erreur):
+    """--remove-state : 0 fichier retiré ou absent, 2 refus (droits)."""
+    retire, raison = retirer_etat(racine)
+    if raison:
+        print(
+            "Cannot remove the state file %s: %s (root?)"
+            % (chemin_etat(racine), raison),
+            file=erreur,
+        )
+        return 2
+    print(
+        "State file %s %s."
+        % (
+            chemin_etat(racine),
+            "removed" if retire else "absent: nothing to do",
+        ),
+        file=erreur,
+    )
+    return 0
+
+
+def _etat_brut_main(args, racine, systeme, sortie):
+    """--raw-state : l'état brut sur `sortie`, code 0."""
+    blocs = Blocs(racine)
+    faits = faits_hote(racine, systeme, blocs)
+    noms = {}
+    if os.path.isdir(chemin(racine, "/etc/pve")):
+        noms = noms_invites(racine)
+    for ligne in etat_brut(racine, systeme, faits, noms, systeme.maintenant()):
+        sortie.write(ligne + "\n")
+    sortie.flush()
+    return 0
+
+
+def _sante_main(args, racine, systeme, sortie, notes):
+    """--health : les constats sur `sortie` (texte ou JSON) ; le code de
+    sortie suit le pire niveau (CODES_SANTE)."""
+    blocs = Blocs(racine)
+    details = {}
+    faits, zfs, noms = _collecter_faits(racine, systeme, blocs, notes, details)
+    _noter(args, racine, faits, notes, systeme)
+    sante, historique, interieur = verifier_sante(
+        args, racine, systeme, (faits, zfs, noms, details), notes
+    )
+    statut = sante.statut()
+    resultat = {
+        "schema": SCHEMA,
+        "tool": OUTIL,
+        "mode": "health",
+        "host": systeme.nom_hote(),
+        "checked": _date_iso(systeme.maintenant()),
+        "status": statut,
+        "findings": sante.tries(),
+        "history": historique,
+        "inside": interieur,
+        "notes": notes,
+    }
+    if args.json:
+        sortie.write(json.dumps(arrondir(resultat), indent=2) + "\n")
+    else:
+        for ligne in rapport_sante(resultat):
+            sortie.write(ligne + "\n")
+    sortie.flush()
+    return CODES_SANTE[statut]
+
+
 def _main(argv, systeme, sortie, erreur, priorite_basse):
     try:
         args = lire_arguments(argv)
@@ -6874,6 +9684,12 @@ def _main(argv, systeme, sortie, erreur, priorite_basse):
     for ligne in lignes_profil(args.profil):
         print(ligne, file=erreur)
     racine = args.root
+    message = conflit_modes(args)
+    if message:
+        print("Cannot run: %s." % message, file=erreur)
+        return 2
+    if args.remove_state:
+        return _retirer_etat(racine, erreur)
     systeme = systeme or Systeme(bavard=args.verbose, erreur=erreur)
     intervalle, note_intervalle = choisir_intervalle(args.duration, args.interval)
     if analyser_stat(lire(racine, "/proc/stat")) is None:
@@ -6883,7 +9699,17 @@ def _main(argv, systeme, sortie, erreur, priorite_basse):
             file=erreur,
         )
         return 2
+    if (args.raw_state or args.health) and priorite_basse:
+        systeme.baisser_priorite()
+    if args.raw_state:
+        return _etat_brut_main(args, racine, systeme, sortie)
     notes = []
+    if args.health:
+        try:
+            return _sante_main(args, racine, systeme, sortie, notes)
+        except KeyboardInterrupt:
+            print("\nInterrupted (Ctrl-C).", file=erreur)
+            return 130
     if args.profil:
         # Le rapport garde la trace des réglages qui ne viennent pas de la
         # ligne de commande.
@@ -6908,11 +9734,17 @@ def _main(argv, systeme, sortie, erreur, priorite_basse):
             )
             return 2
     blocs = Blocs(racine)
+    details = {}
     try:
         if priorite_basse:
             systeme.baisser_priorite()
         debut_cpu = systeme.temps_cpu()
-        faits, zfs, noms = _collecter_faits(racine, systeme, blocs, notes)
+        faits, zfs, noms = _collecter_faits(racine, systeme, blocs, notes, details)
+        etat_avant = None if args.no_state else lire_etat(racine)
+        interieur, pg_debut = None, {}
+        if args.inside:
+            interieur = examiner_interieurs(racine, systeme, noms, notes)
+            pg_debut = pg_avant(systeme, interieur)
     except KeyboardInterrupt:
         if fichier_csv is not None:
             fichier_csv.close()
@@ -6924,17 +9756,54 @@ def _main(argv, systeme, sortie, erreur, priorite_basse):
     invites_ignores = _noter(args, racine, faits, notes, systeme)
     cumul = CumulVirtuels(blocs)
     taches_vues = set(taches_hote(racine))
-    echantillons, interrompu, debut_mur, panne_csv = _mesurer(
-        args,
-        racine,
-        systeme,
-        blocs,
-        (faits, zfs, invites_ignores, intervalle, cumul, notes),
-        fichier_csv,
-        erreur,
-    )
+    latence = None
+    if args.io_latency:
+        latence = LatenceEs(racine, systeme, args.duration, notes)
+    desarmer = armer_restauration(latence.restaurer) if latence else None
+    section_latence = None
+    try:
+        try:
+            if latence is not None:
+                latence.demarrer()
+            echantillons, interrompu, debut_mur, panne_csv = _mesurer(
+                args,
+                racine,
+                systeme,
+                blocs,
+                (faits, zfs, invites_ignores, intervalle, cumul, notes),
+                fichier_csv,
+                erreur,
+            )
+            if latence is not None:
+                latence.relever()
+        finally:
+            # task_delayacct revient à sa valeur avant tout le reste, même
+            # sur une exception ou un signal.
+            if latence is not None:
+                latence.restaurer()
+        if latence is not None:
+            section_latence = latence.recolter(interrompu)
+    finally:
+        # Les traceurs que `recolter` n'a pas lus (exception, tube rompu,
+        # signal) sont tués : aucun ne survit à l'audit.
+        if latence is not None:
+            latence.abandonner()
+        if desarmer is not None:
+            desarmer()
+    if pg_debut:
+        pg_apres(systeme, pg_debut, interieur)
     cout = systeme.temps_cpu() - debut_cpu
     _noter_fin(args, notes, interrompu, len(echantillons), panne_csv)
+    parents = None
+    if args.parent_files:
+        parents = fichiers_parents(racine, zfs, systeme.horloge)
+
+    def supplements(conseils):
+        if interieur is not None:
+            conseils_interieur(interieur, conseils)
+        conseils_latence(section_latence, conseils)
+        conseils_fichiers_parents(parents or [], conseils)
+
     try:
         taches_vues.update(taches_hote(racine))
         sections = analyser(
@@ -6949,10 +9818,38 @@ def _main(argv, systeme, sortie, erreur, priorite_basse):
             maintenant=systeme.maintenant(),
             taches_vues=sorted(taches_vues),
             systeme=systeme,
+            etat_avant=etat_avant,
+            supplements=supplements,
+            details=details,
         )
+        collecte = None
+        if args.collect:
+            collecte = collecter(
+                systeme,
+                sections["_reads"],
+                {c["id"] for c in sections["suggestions"]},
+            )
     except KeyboardInterrupt:
         print("\nInterrupted (Ctrl-C) while analysing.", file=erreur)
         return 130
+    if sections["history"] is not None:
+        sections["history"].update(
+            suivre_etat(
+                racine,
+                systeme,
+                etat_avant,
+                etat_courant(faits, zfs, systeme.maintenant(), details),
+                notes,
+            )
+        )
+    sections.update(
+        {
+            "inside": interieur,
+            "io_latency": section_latence,
+            "parent_files": parents,
+            "collected": collecte,
+        }
+    )
     resultat = {
         "schema": SCHEMA,
         "tool": OUTIL,

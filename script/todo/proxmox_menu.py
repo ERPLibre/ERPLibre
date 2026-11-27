@@ -3670,6 +3670,11 @@ class ProxmoxMenuMixin:
                     "JSON report of the host audit (read-only, saved here)"
                 )
             },
+            {
+                "prompt_description": t(
+                    "Host audit modes - health, raw state, inside guests, latency"
+                )
+            },
         ]
         # Même extension que le menu QEMU/KVM : ce que todo.json ajoute
         # s'affiche à la suite et se lance par son numéro.
@@ -3729,6 +3734,8 @@ class ProxmoxMenuMixin:
                 self._pve_perf_audit()
             elif status == "21":
                 self._pve_perf_audit_json()
+            elif status == "22":
+                self._pve_perf_modes()
             else:
                 introuvable = True
                 try:
@@ -3744,12 +3751,37 @@ class ProxmoxMenuMixin:
                     print(t("Command not found !"))
 
     # -- Audit de performance (lecture seule) ------------------------- #
-    def _pve_perf_audit(self, runner=None, rapport_json=False):
+    def _pve_perf_modes(self, runner=None):
+        """Les autres modes de l'audit d'hôte : santé sans mesure, état
+        brut rangé sur ce poste, script dans les invités, latence des E/S,
+        retrait du fichier d'état ; la cible se choisit ensuite comme pour
+        l'audit."""
+        modes = (
+            ("health", t("Quick health check - no measurement")),
+            ("raw", t("Raw state - saved here in a private file")),
+            ("inside", t("Audit with the checks inside the guests")),
+            ("io_latency", t("Audit with the I/O latency per process")),
+            ("remove_state", t("Remove the audit state file of the host")),
+        )
+        print(f"\n{t('Which host audit?')}")
+        for numero, (_mode, libelle) in enumerate(modes, 1):
+            print(f"  [{numero}] {libelle}")
+        choix = input(t("Choice: ")).strip()
+        retenus = {str(n): m for n, (m, _l) in enumerate(modes, 1)}
+        if choix not in retenus:
+            print(t("Cancelled."))
+            return
+        self._pve_perf_audit(runner=runner, mode=retenus[choix])
+
+    def _pve_perf_audit(self, runner=None, rapport_json=False, mode=None):
         """Audit de performance en lecture seule, sur l'hôte retenu ou sur
         ce poste. `rapport_json` ajoute `--json` : la sortie de l'audit,
         distant compris, est rangée dans un fichier de ce poste
         (`ops_settings.chemin_rapport_audit`), la progression reste sur le
-        terminal.
+        terminal. `mode` (clé de `ops_menu.MODES_AUDIT`) ajoute ses
+        options ; l'état brut est rangé de même, en 0600, et un mode sans
+        mesure ne demande pas de durée. À distance, aucun sudo local n'est
+        proposé : le compte et le sudo de l'hôte retenu s'appliquent.
 
         La cible se choisit d'abord : son profil d'hôte
         (`private/production/host/pve-<cible>.json`, ou `local.json` pour
@@ -3763,41 +3795,58 @@ class ProxmoxMenuMixin:
         lancement et les messages sont ceux du menu Production
         (`_ops_perf_*`)."""
         from script.lib_ops import profil
-        from script.todo import ops_settings
+        from script.todo import ops_menu, ops_settings
 
+        mode = mode or ("json" if rapport_json else "audit")
+        options, avec_duree, extension, _root = ops_menu.MODES_AUDIT[mode]
         hote = self._pve_host(ask=False)
         print(f"\n{t('Where should the audit run?')}")
         print(f"  [1] {t('On the Proxmox host')} : {self._pve_label(hote) or '-'}")
         print(f"  [2] {t('On this machine')}")
         choix = input(t("Choice: ")).strip()
         if choix == "2":
-            self._ops_perf_audit(runner=runner, rapport_json=rapport_json)
+            self._ops_perf_audit(runner=runner, mode=mode)
             return
         if choix != "1" or not hote:
             print(t("Cancelled."))
             return
+        if mode == "remove_state" and not click.confirm(
+            t(
+                "Remove the audit state file of the Proxmox host? The next"
+                " run has no previous run to compare with."
+            )
+        ):
+            print(t("Cancelled."))
+            return
         doc = self._ops_profil_hote(ops_settings.slug_hote(hote["target"]))
         defaut = (doc.get(ops_settings.GROUPE_HOTE) or {}).get("duration")
-        secondes, _saisie = self._ops_perf_duree(defaut)
-        if secondes is None:
-            return
+        secondes = ops_menu.DELAI_SANS_MESURE_S
+        if avec_duree:
+            secondes, _saisie = self._ops_perf_duree(defaut)
+            if secondes is None:
+                return
         try:
-            argv_audit = ops_settings.argv_audit(doc, duree=secondes)
+            argv_audit = ops_settings.argv_audit(
+                doc, duree=secondes if avec_duree else None
+            )
         except profil.ErreurProfil as err:
             print(f"  ✗ {err.message(t)}")
             return
+        argv_audit += list(options)
         rapport = None
-        if rapport_json:
-            argv_audit.append("--json")
+        if extension:
             rapport = ops_settings.chemin_rapport_audit(
-                ops_settings.slug_hote(hote["target"])
+                ops_settings.slug_hote(hote["target"]), extension=extension
             )
+        if mode == "inside":
+            secondes += ops_menu.DELAI_INTERIEUR_S
         self._ops_perf_lancer(
             self._pve_perf_argv(hote, argv_audit),
             secondes,
             runner=runner,
             distant=True,
             rapport=rapport,
+            mode=mode,
         )
 
     def _pve_perf_audit_json(self, runner=None):

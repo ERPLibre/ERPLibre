@@ -331,6 +331,7 @@ class TestLesIconesDuMenuProxmox(unittest.TestCase):
         "Change the Proxmox host": "🔀",
         "Host performance audit (read-only)": "⏱",
         "JSON report of the host audit (read-only, saved here)": "🧾",
+        "Host audit modes - health, raw state, inside guests, latency": "🩺",
         "Host": "🏠",
     }
 
@@ -741,6 +742,7 @@ class TestProxmoxMenuNumbering(MenuCoherence, unittest.TestCase):
         "Change the Proxmox host": "_pve_forget_host",
         "Host performance audit": "_pve_perf_audit",
         "JSON report of the host audit": "_pve_perf_audit_json",
+        "Host audit modes": "_pve_perf_modes",
     }
 
 
@@ -842,8 +844,9 @@ class TestOpsHealthMenuNumbering(MenuCoherence, unittest.TestCase):
 
 
 class TestOpsHostAuditMenuNumbering(MenuCoherence, unittest.TestCase):
-    """Le rapport JSON suit les réglages, ajouté en fin sans
-    renuméroter."""
+    """Le rapport JSON suit les réglages, puis la santé, l'état brut,
+    l'intérieur des invités, la latence des E/S et le retrait du fichier
+    d'état, ajoutés en fin sans renuméroter."""
 
     SOURCE = TODO_DIR / "ops_menu.py"
     ENTRY = "def _ops_menu_host_audit(self):"
@@ -854,6 +857,11 @@ class TestOpsHostAuditMenuNumbering(MenuCoherence, unittest.TestCase):
         "Host performance audit of this machine": "_ops_perf_audit",
         "Audit settings of this machine": "_ops_settings_host_local",
         "JSON report of the host audit of this machine": "_ops_perf_audit_json",
+        "Quick health check of this machine": "_ops_perf_health",
+        "Raw state of this machine": "_ops_perf_raw_state",
+        "Audit with the checks inside the guests": "_ops_perf_inside",
+        "Audit with the I/O latency per process": "_ops_perf_io_latency",
+        "Remove the audit state file of this machine": "_ops_perf_remove_state",
     }
 
 

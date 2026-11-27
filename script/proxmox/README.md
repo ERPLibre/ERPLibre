@@ -82,6 +82,7 @@ with the Proxmox host as ProxyJump.
 [5] Lister (qm list)       [12] Statistiques               [19] Changer d'hôte
 [6] Adresse IP d'une VM    [13] Configuration SSH          [20] Audit de performance
 [7] Console d'une VM       [14] Tunnel bureau distant *   [21] Rapport JSON de l'audit
+                                                           [22] Modes de l'audit
                                         * code partagé avec le menu QEMU/KVM
 ```
 
@@ -141,8 +142,10 @@ to 7 days), then gives a verdict per resource — `ok`, `watch` or
 `limiting` — for the processor, memory, disks and network, the answer to
 "are SSD disks justified?", and the settings worth considering (ZFS
 compression and atime, ARC maximum, `vm.swappiness`, VM disk options…),
-each **printed** with the command that would apply it. Nothing is ever
-changed.
+each **printed** with the command that would apply it. No setting is
+ever changed: as root, the audit writes only its own state file (see
+below), and with `--io-latency`, `kernel.task_delayacct` for the length of
+the measurement.
 
 It covers pressure stall information (`/proc/pressure`), per-disk
 utilisation and wait (rotational disks are judged on utilisation and wait,
@@ -288,8 +291,72 @@ after 60 s), as is the background `zpool iostat -y` 20 s after the
 measurement ends, and `smartctl` leaves a disk in standby asleep. Exit codes: 0 audit done, 2 could not run
 (arguments, refused profile), 130 interrupted before measuring.
 
+**State between runs.** As root, each audit and each `--health` keeps the
+counters that announce a failure — SMART attributes, READ/WRITE/CKSUM
+errors of the pools — in `/var/lib/erplibre-host-audit/state.json`
+(directory 0700, file 0600, replaced in one rename), and the next run
+reports any counter that grew, for the same disk model; no performance
+measurement is kept there. `--no-state` neither reads nor writes it,
+`--remove-state` removes it and exits (`TODO › Execute › Production ›
+Host audit › Remove the audit state file`, or entry `[22]` of this menu
+for the remote host).
+
+**More modes.** Entry `[22]` of this menu, and the entries after the JSON
+report in `TODO › Execute › Production › Host audit`, run them on the
+remote host or on this machine:
+
+- `--health`: the state of the host in a few seconds, without measuring:
+  SMART verdict and failure counters (5, 187, 197, 198 as soon as they
+  leave 0; 188 and 199 only when they grow), NVMe wear and spare, disk
+  temperature, pool state, errors, damaged files, scrub age and fill,
+  degraded software RAID, kernel disk or blocked-task messages of the last
+  24 h, an almost full root, container disks almost full, failed backups
+  over 3 days or none in 2 days while a job is active, and an inactive
+  `smartmontools` or `zfs-zed`. Exit code 0 healthy, 1 something to watch,
+  3 a problem (2 stays "could not run"); the menu offers sudo.
+- `--raw-state`: the raw state of the host as Markdown on stdout — the
+  output of read-only commands (`zpool`, `zfs`, `df`, `lsblk`, `pvesm`,
+  `pct`/`qm list`, timers, kernel journal of 3 days, processes, `smartctl
+  -a` as root), `/proc/mdstat`, PSI, ARC, ZFS module parameters,
+  `storage.cfg`, `jobs.cfg`, `vzdump.conf`, Proxmox tasks of 7 days, each
+  guest configuration and the state file — with every value that looks
+  like a password, token or key masked (`***`). Nothing is measured. The
+  menus keep it on this machine only, in
+  `private/production/audit/<local|pve-target>-YYYYMMDD-HHMMSS.md` (0600):
+  it describes the host and its guests.
+- `--inside` (root on the Proxmox host, sudo required from the menu): a
+  read-only `sh` script, a constant of the file, runs in each running
+  guest — `pct exec` for a container, `qm guest exec` only when the VM
+  enables the agent — and reports a Docker container restarting in a loop
+  or just failed, failed services (the failures normal in a container left
+  out), a unit writing 300 journal lines in 10 minutes, a journal of 2 GiB,
+  a file system 90 % full and the processes writing the most; 30 guests at
+  most, 900 s in all. In each container running PostgreSQL, the
+  `pg_statio_user_tables` counters, and `pg_stat_statements` when it is
+  loaded, are read at the start and the end of the measurement as
+  `postgres`, in read-only transactions, and the report names the tables
+  and normalized queries that read the disk; the SQL that would enable
+  `track_io_timing` or `pg_stat_statements` is only printed.
+- `--io-latency` (root): the block I/O wait of each process and guest over
+  the measurement, from the kernel's delay accounting —
+  `kernel.task_delayacct` is set to 1 for the measurement when it is 0,
+  and set back by a `finally`, also on Ctrl-C, SIGTERM or SIGHUP — and,
+  when they are installed, the eBPF tools `biolatency` (libbpf-tools
+  first, then bcc; a disk with 1 % of its operations at 128 ms or more is
+  to watch) and `zfsslower`. Missing tools are skipped with a note; a bcc
+  that cannot compile its probe for the running kernel is explained.
+- `--parent-files` (profile setting): files stored directly on a parent
+  ZFS dataset, outside any guest disk, located by a bounded walk (60,000
+  entries or 12 s, same file system, links not followed).
+- `--collect` (profile setting): the read-only commands the code attaches
+  to some suggestions (`zpool status -v`, `smartctl -a`, `mdadm --detail`,
+  `zfs list -o space`) are run once each, 60 s each and 240 s in all, and
+  their last 40 lines added to the report. They are argument lists built
+  by the code, never a command text parsed to decide what runs.
+
 **Host profile.** `--profile FILE` reads the measurement settings —
-`duration`, `interval`, `no_guests`, `top`, `verbose` — from a JSON
+`duration`, `interval`, `no_guests`, `top`, `verbose`, `no_state`,
+`parent_files`, `collect` — from a JSON
 profile, one per host, distinct from the instance profiles:
 `private/production/host/local.json` for this machine,
 `private/production/host/pve-<target>.json` for a remote host (characters
@@ -298,7 +365,9 @@ outside `[A-Za-z0-9_.@-]` become `_`; the prefix keeps a host alias named
 `{"version": 1, "host": "<local|target>", "host_perf_audit": {...}}`.
 Without `--profile`, no profile is looked for: a remote host does not have
 the file, and a run over ssh receives explicit arguments. The command line always wins over the
-profile; `--csv`, `--json` and `--root` are not profile settings. An unknown
+profile; `--csv`, `--json`, `--root` and the modes (`--health`,
+`--raw-state`, `--inside`, `--io-latency`, `--remove-state`) are not
+profile settings. An unknown
 key is reported on stderr and ignored. A profile writable by every account,
 a symbolic link, a control character, a version newer than 1 or a value
 the option itself would refuse ends with code 2. The values taken from the
@@ -310,6 +379,8 @@ importing it.
 ```bash
 ./script/proxmox/host_perf_audit.py --duration 10m
 sudo ./script/proxmox/host_perf_audit.py --duration 24h --csv /var/tmp/perf.csv
+sudo ./script/proxmox/host_perf_audit.py --health
+sudo ./script/proxmox/host_perf_audit.py --duration 30m --inside --io-latency
 ./script/proxmox/host_perf_audit.py --profile private/production/host/local.json --top 3
 ssh -T root@pve.example.org python3 -I - --duration 2h < script/proxmox/host_perf_audit.py
 ```
