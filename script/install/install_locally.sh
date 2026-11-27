@@ -54,6 +54,13 @@ fi
 POETRY_INTERACTION=""
 el_non_interactive && POETRY_INTERACTION="--no-interaction"
 
+# Les dépendances prises d'un dépôt git (black, entre autres, pour Odoo 11 à
+# 20) se clonent par le client git intégré de Poetry, dulwich, en pur Python :
+# un quart d'heure et plus à 100 % d'un cœur pour le dépôt de black, que le
+# git du système clone en une seconde. Poetry lit ce réglage depuis 1.2 ; les
+# versions plus anciennes l'ignorent. git est un prérequis de l'installation.
+export POETRY_EXPERIMENTAL_SYSTEM_GIT_CLIENT=true
+
 # EL_PHASE controls which steps to execute.  Used by install_locally_dev.sh
 # for parallel installation — do not set manually unless you know what you do.
 #   all    (default) – full install: setup + poetry phases
