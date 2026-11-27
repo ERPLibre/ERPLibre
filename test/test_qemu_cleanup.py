@@ -17,6 +17,7 @@ ouverts) vaut le coup.
 
 import os
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -462,8 +463,20 @@ class TestLesFichiersOuverts(unittest.TestCase):
 class TestLesDomainesDeSonde(unittest.TestCase):
     """Un domaine de sonde firmware resté défini est proposé au retrait."""
 
-    def _nettoyer(self, reponse):
-        todo = todo_avec({"vm-a": "", "erplibre-fwprobe-0a1b2c3d": ""})
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patch = mock.patch.object(TODO, "_QEMU_LOG_DIR", self.tmp.name)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def _journal(self, nom):
+        open(os.path.join(self.tmp.name, nom), "w").close()
+
+    def _nettoyer(self, reponse, domaines=None):
+        todo = todo_avec(
+            domaines or {"vm-a": "", "erplibre-fwprobe-0a1b2c3d": ""}
+        )
         todo.execute = mock.Mock()
         with (
             mock.patch("builtins.input", return_value=reponse),
@@ -487,6 +500,38 @@ class TestLesDomainesDeSonde(unittest.TestCase):
 
     def test_refusal_runs_nothing(self):
         self.assertEqual([], self._nettoyer("n"))
+
+    def test_logs_of_removed_probes_are_offered(self):
+        self._journal("erplibre-fwprobe-11111111.log")
+        self._journal("erplibre-fwprobe-0a1b2c3d.log")
+        self._journal("vm-a.log")
+        cmds = self._nettoyer("y", {"vm-a": ""})
+        self.assertEqual(1, len(cmds))
+        self.assertIn("rm -f -- ", cmds[0])
+        self.assertIn("erplibre-fwprobe-11111111.log", cmds[0])
+        self.assertIn("erplibre-fwprobe-0a1b2c3d.log", cmds[0])
+        self.assertNotIn("vm-a.log", cmds[0])
+
+    def test_log_of_a_defined_probe_waits_for_its_domain(self):
+        self._journal("erplibre-fwprobe-0a1b2c3d.log")
+        cmds = self._nettoyer("y")
+        self.assertEqual(1, len(cmds))
+        self.assertIn("destroy erplibre-fwprobe-0a1b2c3d", cmds[0])
+
+    def test_log_removal_uses_sudo_even_with_libvirt_group_access(self):
+        self._journal("erplibre-fwprobe-11111111.log")
+        with (
+            mock.patch("script.todo.qemu_manage.sudo_prefix", return_value=""),
+            mock.patch(
+                "script.todo.qemu_privilege.os.geteuid", return_value=1000
+            ),
+        ):
+            cmds = self._nettoyer("y", {"vm-a": ""})
+        self.assertTrue(cmds[0].startswith("sudo rm -f -- "), cmds[0])
+
+    def test_unreadable_log_dir_offers_nothing(self):
+        with mock.patch.object(TODO, "_QEMU_LOG_DIR", "/n-existe-pas-du-tout"):
+            self.assertEqual([], self._nettoyer("y", {"vm-a": ""}))
 
 
 if __name__ == "__main__":

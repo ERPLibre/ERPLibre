@@ -95,6 +95,14 @@ def _sudo() -> list:
     return ["sudo", "-n"] if _SUDO_NON_INTERACTIF else ["sudo"]
 
 
+def root_prefix() -> str:
+    """« sudo » et son espace, sauf pour root. À coller devant une commande
+    qui touche un fichier de root, comme un journal de /var/log/libvirt :
+    l'accès à libvirt par le groupe n'y donne aucun droit, au contraire de
+    sudo_prefix()."""
+    return "" if os.geteuid() == 0 else " ".join(_sudo()) + " "
+
+
 def sudo_prefix() -> str:
     """« sudo » et son espace, ou la chaîne vide. À coller devant virsh."""
     return " ".join(_sudo()) + " " if needs_sudo() else ""

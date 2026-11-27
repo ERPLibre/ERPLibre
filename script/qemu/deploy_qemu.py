@@ -3493,10 +3493,8 @@ SONDE_MEMOIRE = 512  # Mio
 # Plafond, en secondes, de CHAQUE appel virt-install/virsh de la sonde, posé
 # par « timeout » de coreutils.
 SONDE_DELAI = 60
-# libvirt garde le journal QEMU d'un domaine après « undefine » ; le nvram
-# créé par le démarrage UEFI suit le nom du domaine.
+# libvirt garde le journal QEMU d'un domaine après « undefine ».
 SONDE_JOURNAL = "/var/log/libvirt/qemu/{nom}.log"
-SONDE_NVRAM = "/var/lib/libvirt/qemu/nvram/{nom}_VARS.fd"
 
 # Marque ajoutée à la sortie d'un appel de sonde tué par « timeout » (code
 # 124, ou 137 après SIGKILL) ; sonde_cause() la reconnaît.
@@ -6437,6 +6435,43 @@ class _SortieTolerante:
         return getattr(self._flux, nom)
 
 
+def ignorer_signaux(anciens: dict) -> None:
+    """Passe à SIG_IGN les signaux de `anciens` (clé = numéro)."""
+    for num in anciens:
+        try:
+            signal.signal(num, signal.SIG_IGN)
+        except (ValueError, OSError):
+            pass
+
+
+def noter_signaux(anciens: dict) -> list:
+    """Remplace les gestionnaires des signaux de `anciens` par un relevé.
+
+    Rend la liste, d'abord vide, où chaque signal reçu ajoute son numéro ;
+    rien n'est levé. rendre_signaux(anciens) remet ensuite ceux d'avant.
+    """
+    recus: list[int] = []
+
+    def noter(signum, _frame):
+        recus.append(signum)
+
+    for num in anciens:
+        try:
+            signal.signal(num, noter)
+        except (ValueError, OSError):
+            pass
+    return recus
+
+
+def rendre_signaux(anciens: dict) -> None:
+    """Remet les gestionnaires de `anciens` ; None redevient SIG_DFL."""
+    for num, ancien in anciens.items():
+        try:
+            signal.signal(num, signal.SIG_DFL if ancien is None else ancien)
+        except (ValueError, OSError):
+            pass
+
+
 class Defaire:
     """Défait ce que CE lancement a créé s'il s'arrête avant le domaine.
 
@@ -6536,21 +6571,11 @@ class Defaire:
 
     def _ignorer_signaux(self) -> None:
         """Passe à SIG_IGN les signaux que __enter__ a pris en charge."""
-        for num in self._signaux:
-            try:
-                signal.signal(num, signal.SIG_IGN)
-            except (ValueError, OSError):
-                pass
+        ignorer_signaux(self._signaux)
 
     def _rendre_signaux(self) -> None:
         """Remet les gestionnaires d'avant ; None redevient SIG_DFL."""
-        for num, ancien in self._signaux.items():
-            try:
-                signal.signal(
-                    num, signal.SIG_DFL if ancien is None else ancien
-                )
-            except (ValueError, OSError):
-                pass
+        rendre_signaux(self._signaux)
         self._signaux = {}
 
     def _annuler(self) -> None:
@@ -7099,6 +7124,17 @@ def sonde_cause(sortie: str) -> str:
     return ""
 
 
+def derniere_ligne(sortie: str) -> str:
+    """La dernière ligne non vide de `sortie`, sans ses blancs ; '' sinon.
+
+    En capture, Runner mêle stderr à stdout : un avertissement de sudo
+    (« unable to resolve host », « setrlimit ») précède alors la réponse de
+    la commande, qui reste la dernière ligne.
+    """
+    lignes = [ligne.strip() for ligne in sortie.splitlines() if ligne.strip()]
+    return lignes[-1] if lignes else ""
+
+
 def sonde_firmware(
     osinfo: str, amorcage: list[str], runner: Runner
 ) -> tuple[bool, str]:
@@ -7107,17 +7143,26 @@ def sonde_firmware(
     Rend (True, '') quand libvirt le met en marche, (False, sortie) sinon,
     `sortie` étant ce que l'outil fautif a répondu. Trois étapes :
     « virt-install --print-xml », « virsh define », « virsh start », puis
-    « virsh domstate » sous locale C, qui doit répondre running ou paused.
+    « virsh domstate » sous locale C, dont la dernière ligne doit être
+    running ou paused.
 
-    Le retrait — destroy, « undefine --nvram », rm du journal QEMU et du
-    nvram — n'a lieu que si « define » a réussi : un domaine homonyme
-    préexistant n'est jamais touché. Il tourne dans un « finally », donc
-    après un échec comme après Ctrl+C. En dry-run, seule la première
-    commande est affichée, et rien n'est retiré.
+    Le retrait — destroy, « undefine --nvram », rm du journal QEMU — a lieu
+    si « define » a réussi, ou s'il a été interrompu ou borné par le délai
+    et que « virsh domstate » trouve ensuite le domaine : libvirt a pu
+    l'enregistrer. Un « define » refusé (domaine homonyme) ne retire rien.
+    Le retrait tourne dans un « finally », donc après un échec, Ctrl+C,
+    SIGTERM ou SIGHUP : ces deux signaux deviennent SystemExit(128 + n)
+    pendant la sonde ; reçus pendant le retrait, ils sont notés et relevés
+    à sa fin. Sans sudo ni root,
+    le journal QEMU, à root, n'est pas supprimable : il reste, et le menu de
+    nettoyage QEMU le propose. En dry-run, seule la première commande est
+    affichée, et rien n'est retiré.
     """
     nom = sonde_nom()
     virsh = ["virsh", "--connect", LIBVIRT_URI]
     defini = False
+    # Vrai pendant un « define » dont l'issue reste à constater.
+    define_incertain = False
 
     def lancer(
         cmd: list[str],
@@ -7136,6 +7181,10 @@ def sonde_firmware(
     def depasse(code: int) -> str:
         return f"\n{SONDE_DEPASSEE}" if code in (124, 137) else ""
 
+    signaux = Defaire._poser_signaux()
+    # Vrai quand une exception sort du corps : un signal noté pendant le
+    # retrait ne la remplace pas.
+    en_route = False
     try:
         # Le XML du domaine jetable, une centaine de lignes, ne s'affiche
         # que si virt-install échoue : c'est alors l'explication.
@@ -7150,10 +7199,15 @@ def sonde_firmware(
                 print(out, end="" if out.endswith("\n") else "\n")
             return False, out + depasse(code)
         with fichier_xml_temporaire(xml, prefixe=SONDE_PREFIXE) as chemin:
+            define_incertain = True
             code, out = lancer(virsh + ["define", chemin])
+        # Un refus net de libvirt n'a rien enregistré ; un délai dépassé,
+        # peut-être. « defini » se pose AVANT que « define_incertain » tombe :
+        # à tout instant, l'un des deux couvre un domaine enregistré.
+        defini = code == 0
+        define_incertain = code in (124, 137)
         if code != 0:
             return False, out + depasse(code)
-        defini = True
         code, out = lancer(virsh + ["start", nom])
         if code != 0:
             return False, out + depasse(code)
@@ -7161,24 +7215,67 @@ def sonde_firmware(
         code, etat = lancer(
             ["env", "LC_ALL=C", "LANG=C"] + virsh + ["domstate", nom]
         )
-        if code != 0 or etat.strip() not in ("running", "paused"):
+        if code != 0 or derniere_ligne(etat) not in ("running", "paused"):
             return False, etat + depasse(code)
         return True, ""
+    except BaseException:
+        en_route = True
+        raise
     finally:
-        if defini:
-            lancer(virsh + ["destroy", nom], 20, check=False)
-            lancer(virsh + ["undefine", nom, "--nvram"], 20, check=False)
+        # Un signal reçu pendant le retrait ne le coupe pas : il est noté,
+        # puis relevé une fois le retrait fini, si aucune exception n'est
+        # déjà en route. Un terminal fermé ne fait pas échouer le retrait
+        # sur un « $ cmd » affiché.
+        recus = noter_signaux(signaux)
+        stdout = sys.stdout
+        if stdout is not None:
+            sys.stdout = _SortieTolerante(stdout)
+        try:
+            sonde_retirer(nom, defini, define_incertain, runner, lancer)
+        finally:
+            sys.stdout = stdout
+            rendre_signaux(signaux)
+        if recus and not en_route:
+            raise SystemExit(128 + recus[0])
+
+
+def sonde_retirer(nom, defini, define_incertain, runner, lancer) -> None:
+    """Le retrait du domaine de sonde `nom`, sans jamais lever.
+
+    `define_incertain` : « define » interrompu ou borné ; le domaine n'est
+    retiré que si « virsh domstate » le trouve. Une erreur pendant le
+    retrait l'abandonne en silence : l'issue de la sonde prime, et le menu
+    de nettoyage QEMU retrouve les domaines de sonde restés définis. Un
+    Ctrl+C, lui, remonte : l'utilisateur veut s'arrêter.
+    """
+    virsh = ["virsh", "--connect", LIBVIRT_URI]
+    try:
+        if not defini and define_incertain and not runner.dry_run:
+            code, _ = lancer(
+                virsh + ["domstate", nom], 20, check=False, echo=False
+            )
+            defini = code == 0
+        if not defini:
+            return
+        lancer(virsh + ["destroy", nom], 20, check=False)
+        # --nvram retire le fichier de variables UEFI, quel que soit son
+        # format (_VARS.fd, _VARS.qcow2) : aucun chemin n'est deviné.
+        lancer(virsh + ["undefine", nom, "--nvram"], 20, check=False)
+        journal = SONDE_JOURNAL.format(nom=nom)
+        if runner.use_sudo or os.geteuid() == 0:
             runner.run(
-                [
-                    "rm",
-                    "-f",
-                    SONDE_JOURNAL.format(nom=nom),
-                    SONDE_NVRAM.format(nom=nom),
-                ],
+                ["rm", "-f", journal],
                 privileged=True,
                 check=False,
                 capture=True,
             )
+        elif os.path.exists(journal):
+            print(
+                f"  Journal de sonde laissé (root requis) : {journal}"
+                " — le menu de nettoyage QEMU le propose."
+            )
+    except Exception:
+        pass
 
 
 def preflight_firmware(

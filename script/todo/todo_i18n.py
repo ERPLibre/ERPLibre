@@ -11046,6 +11046,14 @@ TRANSLATIONS = {
         "fr": "Domaines de sonde firmware laissés par un déploiement interrompu :",
         "en": "Firmware probe domains left by an interrupted deploy:",
     },
+    "Firmware probe logs left by a deploy without sudo:": {
+        "fr": "Journaux de sonde firmware laissés par un déploiement sans sudo :",
+        "en": "Firmware probe logs left by a deploy without sudo:",
+    },
+    "Remove these probe logs? (y/N): ": {
+        "fr": "Retirer ces journaux de sonde ? (o/N, défaut : non) : ",
+        "en": "Remove these probe logs? (y/N, default: no): ",
+    },
     "Remove these probe domains? (y/N): ": {
         "fr": "Retirer ces domaines de sonde ? (o/N, défaut : non) : ",
         "en": "Remove these probe domains? (y/N, default: no): ",

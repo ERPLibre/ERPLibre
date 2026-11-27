@@ -21,6 +21,7 @@ from script.todo.qemu_privilege import (
     LIBVIRT_URI as URI,
 )
 from script.todo.qemu_privilege import (
+    root_prefix,
     sudo_prefix,
     system_path,
     virsh_argv,
@@ -3244,9 +3245,9 @@ class QemuManageMixin:
             prefixe = self._qemu_import_module().SONDE_PREFIXE
         except Exception:
             prefixe = "erplibre-fwprobe-"
-        probes = [
-            n for n in self._qemu_list_domains() if n.startswith(prefixe)
-        ]
+        domaines = self._qemu_list_domains()
+        probes = [n for n in domaines if n.startswith(prefixe)]
+        self._cleanup_probe_logs(prefixe, domaines)
         if not probes:
             return
         print(
@@ -3264,12 +3265,48 @@ class QemuManageMixin:
                 f"{sudo_prefix()}virsh --connect {URI} "
                 f"undefine {q} --nvram 2>/dev/null "
                 f"|| {sudo_prefix()}virsh --connect {URI} undefine {q}; "
-                f"{sudo_prefix()}rm -f "
+                f"{root_prefix()}rm -f "
                 f"{shlex.quote(f'/var/log/libvirt/qemu/{name}.log')}"
             )
             print(f"{t('Will execute:')} {cmd}")
             self.execute.exec_command_live(cmd, source_erplibre=False)
         print(f"✅ {t('Cleanup done.')}")
+
+    _QEMU_LOG_DIR = "/var/log/libvirt/qemu"
+
+    def _cleanup_probe_logs(self, prefixe, domaines):
+        """Journaux QEMU de sondes firmware déjà retirées -> les propose.
+
+        Une sonde lancée sans sudo (--no-sudo) retire son domaine mais pas
+        son journal, qui appartient à root. Le journal d'une sonde encore
+        définie est laissé à _cleanup_probe_domains, qui le retire avec elle.
+        Un répertoire illisible ne propose rien.
+        """
+        try:
+            noms = os.listdir(self._QEMU_LOG_DIR)
+        except OSError:
+            return
+        definis = set(domaines)
+        journaux = sorted(
+            os.path.join(self._QEMU_LOG_DIR, n)
+            for n in noms
+            if n.startswith(prefixe)
+            and n.endswith(".log")
+            and n[: -len(".log")] not in definis
+        )
+        if not journaux:
+            return
+        print(f"\n{t('Firmware probe logs left by a deploy without sudo:')}")
+        for chemin in journaux:
+            print(f"   {chemin}")
+        if not self._is_yes(input(t("Remove these probe logs? (y/N): "))):
+            print(t("Cancelled."))
+            return
+        cmd = f"{root_prefix()}rm -f -- " + " ".join(
+            shlex.quote(c) for c in journaux
+        )
+        print(f"{t('Will execute:')} {cmd}")
+        self.execute.exec_command_live(cmd, source_erplibre=False)
 
     def _ssh_entry_alive(self, content, nom, domains, adresses, distantes):
         """Cette entrée mène-t-elle encore quelque part ? (raison, ou '')
