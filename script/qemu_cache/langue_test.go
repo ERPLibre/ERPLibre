@@ -4,9 +4,11 @@
 package main
 
 import (
+	"embed"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,22 +27,39 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// sourcesCompilees : les fichiers du paquet tels que ce binaire de test les a
+// compilés.
+//
+// Le catalogue « anglais » est figé à la compilation. Relire la source sur le
+// disque au moment du test comparerait ce catalogue à un AUTRE état de
+// l'arbre : une clé T() réécrite pendant que la suite tourne — la compilation
+// précède ces tests de plusieurs secondes — fait échouer un arbre cohérent,
+// et la relance suivante passe. Embarquées, la source lue et le catalogue
+// viennent de la même compilation.
+//
+//go:embed *.go
+var sourcesCompilees embed.FS
+
 // clesT rend le texte de chaque appel T("…") des fichiers du paquet, tests
 // exclus, avec sa position. Un argument qui n'est pas un littéral est une
 // erreur : le catalogue ne pourrait pas le traduire.
 func clesT(t *testing.T) map[string]string {
 	t.Helper()
-	fichiers, err := filepath.Glob("*.go")
+	fichiers, err := fs.Glob(sourcesCompilees, "*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	fs := token.NewFileSet()
+	fset := token.NewFileSet()
 	cles := map[string]string{}
 	for _, f := range fichiers {
 		if strings.HasSuffix(f, "_test.go") {
 			continue
 		}
-		af, err := parser.ParseFile(fs, f, nil, 0)
+		source, err := sourcesCompilees.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		af, err := parser.ParseFile(fset, f, source, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -54,7 +73,7 @@ func clesT(t *testing.T) map[string]string {
 				return true
 			}
 			texte, ok := litteralT(c.Args[0])
-			pos := fs.Position(c.Pos()).String()
+			pos := fset.Position(c.Pos()).String()
 			if !ok {
 				// Une conversion de valeur connue — T(string(gran)) — se
 				// vérifie par son propre test ; tout autre argument non
