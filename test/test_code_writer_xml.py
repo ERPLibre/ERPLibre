@@ -424,17 +424,18 @@ class TestMainXml(_AvecDossier):
         self.assertEqual(type(erreur.exception).__name__, "ExpatError")
         self.assertFalse(os.path.exists(sortie))
 
-    @unittest.expectedFailure
     def test_apostrophe_dans_un_texte(self):
-        """DÉFAUT : un texte est mis entre apostrophes sans échappement.
-        « L'exemple » devient le littéral 'L'exemple', et le programme
-        produit n'est pas du Python valide. Le français en porte
-        partout."""
-        programme = self.convertir(
-            '<odoo><record id="demo_a" model="demo.modele">'
-            '<field name="nom">L\'exemple</field></record></odoo>\n'
+        """Un texte est rendu en littéral Python échappé : « L'exemple »
+        donne un programme valide, qui réimprime le texte intact. Le
+        français porte des apostrophes partout."""
+        imprime = self.executer(
+            self.convertir(
+                '<odoo><record id="demo_a" model="demo.modele">'
+                '<field name="nom">L\'exemple</field></record></odoo>\n'
+            )
         )
-        compile(programme, "<produit>", "exec")
+        racine = etree.fromstring(imprime.encode("utf-8"))
+        self.assertEqual(racine.find("record/field").text, "L'exemple")
 
     @unittest.expectedFailure
     def test_texte_mele_aux_elements(self):

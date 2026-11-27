@@ -99,7 +99,7 @@ class GenerateCode:
             if lst_in[1]:
                 self._result += f"{lst_in[0][:-1]}, "
                 if type(lst_in[1]) is str:
-                    self._result += f"'{lst_in[1].strip()}'"
+                    self._result += repr(lst_in[1].strip())
                 else:
                     self.generate_code(lst_in[1])
                 self._result += ")"
