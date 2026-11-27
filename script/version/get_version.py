@@ -14,7 +14,15 @@ logging.basicConfig(level=os.environ.get("LOGLEVEL", "INFO"))
 
 _logger = logging.getLogger(__name__)
 
-VERSION_DATA_FILE = os.path.join("conf", "supported_version_erplibre.json")
+# Le catalogue se lit depuis la racine du dépôt, deux niveaux au-dessus de
+# script/version/, et non depuis le répertoire courant : le script rend le
+# même triplet quel que soit le dossier d'où on le lance.
+REPO_ROOT = os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
+VERSION_DATA_FILE = os.path.join(
+    REPO_ROOT, "conf", "supported_version_erplibre.json"
+)
 
 
 def get_config():
@@ -62,8 +70,7 @@ def get_config():
 def main():
     die(
         not os.path.isfile(VERSION_DATA_FILE),
-        f"Missing {VERSION_DATA_FILE} path, are you sure you run this"
-        " script at root of the project?",
+        f"Missing {VERSION_DATA_FILE} path.",
     )
 
     config = get_config()

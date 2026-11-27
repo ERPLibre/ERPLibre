@@ -296,9 +296,10 @@ class TestConstants(unittest.TestCase):
         self.assertEqual(ERROR_LOG_PATH, ".erplibre.error.txt")
 
     def test_version_data_file(self):
+        racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.assertEqual(
             VERSION_DATA_FILE,
-            os.path.join("conf", "supported_version_erplibre.json"),
+            os.path.join(racine, "conf", "supported_version_erplibre.json"),
         )
 
     def test_mobile_paths(self):

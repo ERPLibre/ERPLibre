@@ -28,12 +28,12 @@ sys.path.insert(0, str(RACINE))
 sys.argv = ["todo.py"]
 from script.poetry import poetry_venv_drift as drift  # noqa: E402
 from script.todo import todo_i18n  # noqa: E402
+from script.todo import version_manager as vm  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
 from script.todo.version_manager import (  # noqa: E402
     diagnostiquer_version,
     get_odoo_version,
 )
-from script.todo import version_manager as vm  # noqa: E402
 
 VERSION = "odoo18.0_python3.12.16"
 # Un checkout resté sur un patch de Python que le json ne connaît plus.
@@ -318,6 +318,21 @@ class BancMenu(unittest.TestCase):
         Path("conf", "supported_version_erplibre.json").write_text(
             json.dumps(SUPPORTEES), encoding="utf-8"
         )
+        # version_manager situe ses fichiers depuis la racine du VRAI dépôt :
+        # ils sont redirigés vers le dépôt jetable, qui tient lieu de racine.
+        for nom, relatif in (
+            ("VERSION_DATA_FILE", "conf/supported_version_erplibre.json"),
+            (
+                "INSTALLED_ODOO_VERSION_FILE",
+                ".repo/installed_odoo_version.txt",
+            ),
+            ("ODOO_VERSION_FILE", ".odoo-version"),
+        ):
+            redirection = patch.object(
+                vm, nom, os.path.join(self.tmp, relatif)
+            )
+            redirection.start()
+            self.addCleanup(redirection.stop)
         self.cache = tempfile.mkdtemp(prefix="el_drift_rapports_")
         self.addCleanup(shutil.rmtree, self.cache, True)
         environ = patch.dict(os.environ, {"XDG_CACHE_HOME": self.cache})
@@ -664,15 +679,10 @@ class TestDiagnostiquerVersion(unittest.TestCase):
         tmp = tempfile.mkdtemp(prefix="el_drift_json_")
         self.addCleanup(shutil.rmtree, tmp, True)
         Path(tmp, "conf").mkdir()
-        Path(tmp, "conf", "supported_version_erplibre.json").write_text(
-            json.dumps(SUPPORTEES), encoding="utf-8"
-        )
-        ancien = os.getcwd()
-        os.chdir(tmp)
-        try:
+        catalogue = Path(tmp, "conf", "supported_version_erplibre.json")
+        catalogue.write_text(json.dumps(SUPPORTEES), encoding="utf-8")
+        with patch.object(vm, "VERSION_DATA_FILE", str(catalogue)):
             return get_odoo_version()[0]
-        finally:
-            os.chdir(ancien)
 
     def test_une_version_supportee(self):
         diag = diagnostiquer_version(VERSION, self.versions())

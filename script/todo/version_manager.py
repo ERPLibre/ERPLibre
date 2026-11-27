@@ -5,11 +5,20 @@
 import json
 import os
 
-VERSION_DATA_FILE = os.path.join("conf", "supported_version_erplibre.json")
-INSTALLED_ODOO_VERSION_FILE = os.path.join(
-    ".repo", "installed_odoo_version.txt"
+# Racine du dépôt, deux niveaux au-dessus de script/todo/. Les fichiers
+# lus ici en partent, et non du répertoire courant : un appelant lancé
+# ailleurs (le conteneur de construction de l'ISO, un script d'un autre
+# dossier) lit le même catalogue et le même état que le TODO à la racine.
+REPO_ROOT = os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 )
-ODOO_VERSION_FILE = ".odoo-version"
+VERSION_DATA_FILE = os.path.join(
+    REPO_ROOT, "conf", "supported_version_erplibre.json"
+)
+INSTALLED_ODOO_VERSION_FILE = os.path.join(
+    REPO_ROOT, ".repo", "installed_odoo_version.txt"
+)
+ODOO_VERSION_FILE = os.path.join(REPO_ROOT, ".odoo-version")
 
 
 def get_odoo_version() -> tuple[list[dict], list[str], str | None]:
