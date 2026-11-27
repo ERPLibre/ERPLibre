@@ -37,8 +37,13 @@ el_swap_ensure
 #           nulle part
 # libcups   pycups, qu'Odoo importe dans odoo/addons/hw_drivers
 # krb5      les extensions Kerberos ; libjpeg-turbo et zlib, pillow
+# gcc-fortran, openblas
+#           scipy, qui n'a pas de roue s390x : meson s'arrête sur « Unknown
+#           compiler(s) » sans Fortran, puis sur le BLAS/LAPACK absent ;
+#           scikit-learn tombe avec lui. openblas pose openblas.pc, que
+#           meson cherche en premier.
 ${PAC} rust cmake ninja pkgconf krb5 libjpeg-turbo zlib \
-  geos proj libtiff onetbb libsodium libcups qpdf
+  geos proj libtiff onetbb libsodium libcups qpdf gcc-fortran openblas
 retVal=$?
 if [[ $retVal -ne 0 ]]; then
   echo "pacman s390x build dependencies installation error."
