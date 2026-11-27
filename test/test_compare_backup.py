@@ -463,17 +463,17 @@ class TestGetModuleListFromDatabase(unittest.TestCase):
         self.assertIn("--database", erreur)
         self.assertEqual(faux.appels, [])
 
-    @unittest.expectedFailure
-    def test_un_shell_odoo_en_echec_rend_un_code_non_nul(self):
-        """DÉFAUT : le statut du shell Odoo est ignoré. Une base absente ou
-        un shell qui échoue donne une sortie vide et un code 0, que
-        l'appelant (git_repo_update_group.py) ne distingue pas d'une base
-        sans module : il enchaîne avec une liste de modules vide."""
+    def test_un_shell_odoo_en_echec_rend_son_code(self):
+        """Une base absente ou un shell qui échoue n'imprime aucun module :
+        seul le statut la distingue d'une base sans module. main() le rend
+        comme code de sortie et nomme la base sur stderr."""
         faux = _FauxExecute(statut=1, sortie=["FATAL: database missing"])
-        _sortie, _erreur, code = self._lancer(
+        sortie, erreur, code = self._lancer(
             faux, ["--database", "demo_absente"]
         )
-        self.assertNotIn(code, (None, 0))
+        self.assertEqual(code, 1)
+        self.assertEqual(sortie, "")
+        self.assertIn("demo_absente", erreur)
 
 
 class TestGetRepoFromModuleMain(unittest.TestCase):

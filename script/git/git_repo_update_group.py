@@ -128,6 +128,16 @@ def main():
             single_source_erplibre=True,
             return_status_and_output=True,
         )
+        # Une base absente ou un shell Odoo en échec sort en erreur, et sa
+        # sortie est le message d'erreur : la passer pour une liste de
+        # modules générerait une configuration sur une liste fausse.
+        if status:
+            print(
+                f"Cannot list the modules of database {config.database}"
+                f" (exit {status}): config not generated. Details: {cmd}",
+                file=sys.stderr,
+            )
+            sys.exit(1)
         str_module = ";".join(output)
         cmd = f'./script/database/get_repo_from_module.py --module "{str_module}"'
         status, output = execute_cmd.exec_command_live(
