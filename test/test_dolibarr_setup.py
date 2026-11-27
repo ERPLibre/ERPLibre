@@ -36,6 +36,7 @@ garde :
 import contextlib
 import io
 import json
+import shlex
 import sys
 import tempfile
 import unittest
@@ -622,6 +623,77 @@ class TestShow(Banc):
         self.assertIn("PHP Fatal error", sortie)
 
 
+# Les lignes de generate-proposal.php (24.0) que initdata_generator touche.
+SOURCE_PROPOSITION = """<?php
+$path = dirname(__FILE__).'/';
+require __DIR__. '/../../htdocs/master.inc.php';
+$user->loadRights();
+$user->rights->propal->creer=1;
+$user->rights->propal->propal_advance->validate=1;
+$fuser = new User($db);
+$fuser->fetch(mt_rand(1, 2));
+echo $path;
+"""
+
+
+class TestGenerateurPhp8(unittest.TestCase):
+    def test_each_missing_rights_object_is_created_first(self):
+        source = setup.initdata_generator(SOURCE_PROPOSITION, "/x/initdata")
+        lignes = source.splitlines()
+        avance = "$user->rights->propal->propal_advance"
+        garde = (
+            "if (!isset(%s) || !is_object(%s)) { %s = new stdClass(); }"
+            % (avance, avance, avance)
+        )
+        self.assertLess(
+            lignes.index(garde),
+            lignes.index(avance + "->validate = 1;"),
+        )
+        propal = "$user->rights->propal"
+        self.assertLess(
+            lignes.index(
+                "if (!isset(%s) || !is_object(%s)) { %s = new stdClass(); }"
+                % (propal, propal, propal)
+            ),
+            lignes.index(propal + "->creer = 1;"),
+        )
+
+    def test_the_script_folder_becomes_the_initdata_folder(self):
+        source = setup.initdata_generator(SOURCE_PROPOSITION, "/x/l'init")
+        self.assertIn("$path = '/x/l\\'init'.'/';", source)
+        self.assertIn("require '/x/l\\'init'. '/../../htdocs", source)
+        self.assertNotIn("__DIR__", source)
+        self.assertNotIn("__FILE__", source)
+
+    def test_each_document_author_is_the_admin_of_the_script(self):
+        # Les ids tirés n'existent que dans la base de démonstration.
+        for appel in (
+            "$fuser->fetch(mt_rand(1, 2));",
+            "$fuser->fetch($listofuserid[mt_rand(0, 2)]);",
+        ):
+            with self.subTest(appel=appel):
+                source = setup.initdata_generator(
+                    "<?php\n\t%s\n\t$fuser->loadRights();\n" % appel, "/x"
+                )
+                self.assertIn("\t$fuser->fetch($user->id);\n", source)
+                self.assertNotIn("mt_rand", source)
+
+    def test_the_order_date_also_feeds_its_numbering(self):
+        source = setup.initdata_generator(
+            "<?php\n\t$object->date_commande  = $dates[1];\n", "/x"
+        )
+        self.assertIn(
+            "\t$object->date_commande  = $dates[1];\n"
+            "\t$object->date = $object->date_commande;\n",
+            source,
+        )
+
+    def test_a_script_without_rights_assignment_is_left_alone(self):
+        self.assertIsNone(
+            setup.initdata_generator("<?php\nrequire __DIR__.'/x';\n", "/x")
+        )
+
+
 class TestEntite(unittest.TestCase):
     def test_constants_are_read_at_entity_0_and_the_instance_one(self):
         # Dolibarr pose MAIN_MODULE_API (core_enabled) à l'entité 0 ; la
@@ -847,6 +919,39 @@ class TestModulesApiDemo(Banc):
             json.loads(marque[1]),
             {"name": "ERPLIBRE_SETUP_DEMO", "value": "generated"},
         )
+
+    def test_a_generator_for_the_demo_database_runs_as_an_adapted_copy(self):
+        # generate-proposal.php (24.0) affecte un droit *_advance que
+        # loadRights ne charge pas sans MAIN_USE_ADVANCED_PERMS.
+        initdata = self.demo_possible()
+        (initdata / "generate-proposal.php").write_text(SOURCE_PROPOSITION)
+        (initdata / "generate-order.php").write_text("<?php\necho 1;\n")
+        copies = []
+
+        def run(argv, env=None, stdin_path=None):
+            texte = " ".join(argv)
+            if "generate-proposal" in texte:
+                copie = shlex.split(argv[-1].split("&& exec php ", 1)[1])[0]
+                copies.append(copie)
+                copies.append(Path(copie).read_text())
+            return Systeme.run(self.sys, argv, env, stdin_path)
+
+        self.sys.run = run
+        code, sortie = self.lancer(
+            "--instance", "erp", "--config", self.config({"demo": "generated"})
+        )
+        self.assertEqual(code, 0, sortie)
+        copie, source = copies
+        self.assertEqual(Path(copie).name, "generate-proposal.php")
+        self.assertNotEqual(Path(copie).parent, initdata)
+        self.assertFalse(Path(copie).exists())
+        self.assertIn("require '%s'. '/../../htdocs" % initdata, source)
+        generations = self.sys.generations()
+        self.assertIn(
+            "cd %s && exec php generate-order.php 10" % initdata,
+            generations[3],
+        )
+        self.assertIn("exec php generate-thirdparty.php 20", generations[0])
 
     def test_generated_demo_is_not_repeated(self):
         self.demo_possible()

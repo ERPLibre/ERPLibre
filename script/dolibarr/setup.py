@@ -51,6 +51,7 @@ import os
 import re
 import shlex
 import sys
+import tempfile
 
 new_path = os.path.normpath(
     os.path.join(os.path.dirname(__file__), "..", "..")
@@ -720,6 +721,91 @@ _DEMO_FAILURE = re.compile(
 _DEMO_TABLES = {"thirdparty": "societe", "invoice": "facture"}
 
 
+def _guard_rights(m):
+    """L'affectation « $user->rights->… = v » de `m`, précédée de la
+    création de chaque objet intermédiaire absent."""
+    indent, path, value = m.groups()
+    parts = path.split("->")
+    lines = []
+    for i in range(1, len(parts)):
+        obj = "$user->rights->" + "->".join(parts[:i])
+        lines.append(
+            "%sif (!isset(%s) || !is_object(%s)) { %s = new stdClass(); }"
+            % (indent, obj, obj, obj)
+        )
+    lines.append("%s$user->rights->%s = %s;" % (indent, path, value))
+    return "\n".join(lines)
+
+
+# Ce que les scripts de dev/initdata supposent de la base de démonstration
+# officielle ou d'une version passée, et que initdata_generator corrige
+# pour une instance neuve : (motif, remplacement).
+_INITDATA_FIXES = (
+    # User::loadRights ne charge aucun droit *_advance sans
+    # MAIN_USE_ADVANCED_PERMS : l'objet intermédiaire reste null, et PHP 8
+    # arrête le script sur « Attempt to assign property … on null ».
+    (
+        re.compile(
+            r"^([ \t]*)\$user->rights->(\w+(?:->\w+)+)\s*=\s*([^;\n]+);",
+            re.M,
+        ),
+        _guard_rights,
+    ),
+    # L'auteur de chaque document est tiré parmi des ids de la base de
+    # démonstration (1 ou 2, 12, 13 ou 16) : sur une instance neuve, ils
+    # n'existent pas ou désignent l'utilisateur de l'API, en lecture seule,
+    # et la validation rend ErrorPermissionDenied. $user est le login
+    # « admin », chargé avec ses droits.
+    (re.compile(r"\$fuser->fetch\([^;\n]*\);"), "$fuser->fetch($user->id);"),
+    # La numérotation des commandes lit $object->date ; le script ne pose
+    # que date_commande, la référence perd son année-mois et la suivante
+    # reprend le même numéro (Duplicate entry … uk_commande_ref).
+    (
+        re.compile(r"^([ \t]*)(\$object->date_commande\s*=\s*[^;\n]+;)", re.M),
+        r"\1\2\n\1$object->date = $object->date_commande;",
+    ),
+)
+# Le dossier du script, tel que les scripts de dev/initdata l'écrivent.
+_SCRIPT_DIR = re.compile(r"__DIR__|dirname\(__FILE__\)")
+
+
+def initdata_generator(source, folder):
+    """Le source d'un generate-*.php adapté à une instance neuve par
+    _INITDATA_FIXES, ou None s'il n'y a rien à adapter.
+
+    La copie tourne hors de `folder` : __DIR__ et dirname(__FILE__) y
+    deviennent `folder`, d'où le script charge master.inc.php."""
+    patched = source
+    for pattern, replacement in _INITDATA_FIXES:
+        patched = pattern.sub(replacement, patched)
+    if patched == source:
+        return None
+    return _SCRIPT_DIR.sub(lambda _m: _php_str(folder), patched)
+
+
+def _php_str(text):
+    """`text` en chaîne PHP entre apostrophes."""
+    return "'%s'" % text.replace("\\", "\\\\").replace("'", "\\'")
+
+
+def _generator_path(folder, script, workdir):
+    """Le chemin du generate-*.php à lancer : l'original, ou sa copie
+    initdata_generator écrite dans `workdir` sous le même nom."""
+    original = os.path.join(folder, script)
+    try:
+        with open(original, encoding="utf-8") as fh:
+            source = fh.read()
+    except OSError:
+        return script
+    patched = initdata_generator(source, folder)
+    if patched is None:
+        return script
+    copy = os.path.join(workdir, script)
+    with open(copy, "w", encoding="utf-8") as fh:
+        fh.write(patched)
+    return copy
+
+
 def apply_demo_generated(name, entry, root, system, counts=DEMO_COUNTS):
     """Chaque generate-<genre>.php de `counts`, dans l'ordre, lancé depuis
     dev/initdata ; puis la marque ERPLIBRE_SETUP_DEMO = generated.
@@ -731,17 +817,24 @@ def apply_demo_generated(name, entry, root, system, counts=DEMO_COUNTS):
     before = read_state(entry, system)
     if before is None:
         return False
-    folder = shlex.quote(_initdata(entry))
-    for kind, count in counts.items():
-        script = "generate-%s.php" % kind
-        print("php %s %d" % (script, count), flush=True)
-        rc, out = system.run(
-            ["sh", "-c", "cd %s && exec php %s %d" % (folder, script, count)]
-        )
-        if rc or _DEMO_FAILURE.search(out):
-            print(t("Demo script failed: %s") % script)
-            print(out.strip()[-1000:])
-            return False
+    folder = _initdata(entry)
+    with tempfile.TemporaryDirectory(prefix="erplibre-initdata-") as work:
+        for kind, count in counts.items():
+            script = "generate-%s.php" % kind
+            path = _generator_path(folder, script, work)
+            print("php %s %d" % (script, count), flush=True)
+            rc, out = system.run(
+                [
+                    "sh",
+                    "-c",
+                    "cd %s && exec php %s %d"
+                    % (shlex.quote(folder), shlex.quote(path), count),
+                ]
+            )
+            if rc or _DEMO_FAILURE.search(out):
+                print(t("Demo script failed: %s") % script)
+                print(out.strip()[-1000:])
+                return False
     after = read_state(entry, system)
     if after is None:
         return False
