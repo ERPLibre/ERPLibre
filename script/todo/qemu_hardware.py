@@ -755,32 +755,25 @@ def balloon_wait_state(want_mib, actual_mib, idle_s, elapsed_s) -> str:
     return "moving"
 
 
-def live_ram_plan(state, stats, want_mib, host_avail_mib, now=None) -> dict:
-    """Plan de la RAM d'une VM ALLUMÉE, déplacée par le ballon.
+def _live_ram_bounds(
+    stats, want_mib, max_mib, host_avail_mib, max_hint, now=None
+) -> dict:
+    """Bornes d'une RAM à chaud, communes à libvirt et à Proxmox.
 
-    `state` vient de hw_state (le plafond <memory> et le ballon), `stats` de
-    parse_dommemstat, `want_mib` est la cible, `host_avail_mib` la
-    MemAvailable de l'hôte. Rend {ok, reason, what, cmd, warnings} ; `cmd`
-    n'existe que si `ok`.
+    `stats` a la forme de parse_dommemstat (KiB, « last_update » en
+    secondes), `max_mib` est le plafond que le ballon ne passe pas (0 : non
+    borné), `host_avail_mib` la MemAvailable de l'hôte, `max_hint` la fin de
+    la raison d'un refus au-dessus du plafond : la façon de le relever
+    propre à chaque hyperviseur. Rend {ok, reason, what, warnings}, sans
+    commande : l'appelant pose la sienne quand `ok`.
 
-    Le ballon déplace la RAM entre ~0 et le plafond fixé au démarrage,
-    jamais au-delà. Refusé : sans ballon ; sans compteurs du pilote invité ;
-    au-dessus du plafond ; sous la mémoire occupée de l'invité
-    (actual - usable) plus LIVE_MARGIN_MIB ; une hausse que la MemAvailable
-    de l'hôte ne couvre pas avec la même marge.
-
-    « setmem » reçoit la taille suffixée « M » — des mébioctets pour virsh,
-    sans suffixe il compterait en KiB — et « --live --config » : la cible
-    vaut tout de suite et survit au prochain démarrage.
+    Refusé, dans cet ordre : sans compteurs du pilote invité ; une cible
+    illisible ; au-dessus du plafond ; sous la mémoire occupée de l'invité
+    (actual - usable) plus LIVE_MARGIN_MIB ; la taille actuelle ; une hausse
+    que la MemAvailable de l'hôte ne couvre pas avec la même marge. Une
+    baisse ne regarde pas l'hôte et porte un avertissement.
     """
-    name = state.get("name") or ""
     out = {"ok": False, "reason": "", "what": "", "warnings": []}
-    if not name:
-        out["reason"] = t("Unreadable VM definition.")
-        return out
-    if not state.get("balloon"):
-        out["reason"] = t("this VM has no balloon device")
-        return out
     if not guest_reports(stats, now):
         out["reason"] = t("the guest balloon driver reports no statistics")
         return out
@@ -794,12 +787,12 @@ def live_ram_plan(state, stats, want_mib, host_avail_mib, now=None) -> dict:
     if not want:
         out["reason"] = t("unreadable RAM value")
         return out
-    plafond = positive_int(state.get("max_mem_mib"), 0)
+    plafond = positive_int(max_mib, 0)
     if plafond and want > plafond:
         out["reason"] = (
             t("above the RAM max of the VM")
             + f" ({fmt_mib(plafond)}) — "
-            + t("raise the max with the VM shut off (hardware form)")
+            + max_hint
         )
         return out
     actual = positive_int(stats.get("actual"), 0) // 1024
@@ -826,20 +819,60 @@ def live_ram_plan(state, stats, want_mib, host_avail_mib, now=None) -> dict:
         out["warnings"].append(
             t("the guest gives memory back gradually: the screen follows it")
         )
-    out.update(
-        ok=True,
-        what=f"RAM {fmt_mib(actual)} → {fmt_mib(want)}",
-        cmd=[
+    out.update(ok=True, what=f"RAM {fmt_mib(actual)} → {fmt_mib(want)}")
+    return out
+
+
+def live_ram_plan(state, stats, want_mib, host_avail_mib, now=None) -> dict:
+    """Plan de la RAM d'une VM ALLUMÉE, déplacée par le ballon.
+
+    `state` vient de hw_state (le plafond <memory> et le ballon), `stats` de
+    parse_dommemstat, `want_mib` est la cible, `host_avail_mib` la
+    MemAvailable de l'hôte. Rend {ok, reason, what, cmd, warnings} ; `cmd`
+    n'existe que si `ok`.
+
+    Le ballon déplace la RAM entre ~0 et le plafond fixé au démarrage,
+    jamais au-delà. Refusé : sans nom ; sans ballon ; puis tout ce que
+    refuse _live_ram_bounds.
+
+    « setmem » reçoit la taille suffixée « M » — des mébioctets pour virsh,
+    sans suffixe il compterait en KiB — et « --live --config » : la cible
+    vaut tout de suite et survit au prochain démarrage.
+    """
+    name = state.get("name") or ""
+    if not name:
+        return {
+            "ok": False,
+            "reason": t("Unreadable VM definition."),
+            "what": "",
+            "warnings": [],
+        }
+    if not state.get("balloon"):
+        return {
+            "ok": False,
+            "reason": t("this VM has no balloon device"),
+            "what": "",
+            "warnings": [],
+        }
+    out = _live_ram_bounds(
+        stats,
+        want_mib,
+        state.get("max_mem_mib"),
+        host_avail_mib,
+        t("raise the max with the VM shut off (hardware form)"),
+        now,
+    )
+    if out["ok"]:
+        out["cmd"] = [
             "virsh",
             "--connect",
             CONNECT,
             "setmem",
             name,
-            f"{want}M",
+            f"{positive_int(want_mib, 0)}M",
             "--live",
             "--config",
-        ],
-    )
+        ]
     return out
 
 

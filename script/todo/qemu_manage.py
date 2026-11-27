@@ -1671,25 +1671,37 @@ class QemuManageMixin:
                 continue
             self._qemu_balloon_follow(name, want)
 
-    def _qemu_balloon_follow(self, name, want):
-        """Suit « actual » jusqu'à `want` (Mio), puis dit où le ballon est.
-
-        Relit « virsh dommemstat » toutes les BALLOON_POLL_S secondes ; le
-        temps se compte en relevés, pas à l'horloge. Sur un terminal, la
-        valeur se réécrit sur place ; ailleurs, seule la dernière s'imprime.
-        S'arrête sur hw.balloon_wait_state ou sur Ctrl+C, qui ne fait que
-        quitter l'écran : le ballon continue vers la cible."""
+    def _qemu_balloon_actual(self, name):
+        """« actual » de dommemstat en Mio, None si illisible."""
         from script.todo import qemu_hardware as hw
 
+        stats = hw.parse_dommemstat(self._qemu_dommemstat_raw(name))
+        if "actual" not in stats:
+            return None
+        return stats["actual"] // 1024
+
+    def _qemu_balloon_follow(self, name, want, read_actual=None):
+        """Suit « actual » jusqu'à `want` (Mio), puis dit où le ballon est.
+
+        `read_actual` rend la taille du ballon en Mio, ou None quand elle
+        est illisible ; par défaut, « virsh dommemstat » de `name`. Elle est
+        relue toutes les BALLOON_POLL_S secondes ; le temps se compte en
+        relevés, pas à l'horloge. Sur un terminal, la valeur se réécrit sur
+        place ; ailleurs, seule la dernière s'imprime. S'arrête sur
+        hw.balloon_wait_state ou sur Ctrl+C, qui ne fait que quitter
+        l'écran : le ballon continue vers la cible."""
+        from script.todo import qemu_hardware as hw
+
+        lire = read_actual or (lambda: self._qemu_balloon_actual(name))
         tty = sys.stdout.isatty()
         actual, last, idle, elapsed, state = 0, None, 0, 0, "moving"
         try:
             while True:
-                stats = hw.parse_dommemstat(self._qemu_dommemstat_raw(name))
-                if "actual" not in stats:
+                lu = lire()
+                if lu is None:
                     state = "unreadable"
                     break
-                actual = stats["actual"] // 1024
+                actual = lu
                 idle = 0 if actual != last else idle
                 last = actual
                 state = hw.balloon_wait_state(want, actual, idle, elapsed)
