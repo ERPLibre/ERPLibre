@@ -1605,20 +1605,26 @@ class TodoUpgrade:
         ):
             # La cible comprise : la dernière étape bascule sur elle par
             # « make switch_odoo_<cible> », qui suppose son installation.
-            lst_diff_version = sorted(
-                set(
-                    f"odoo{a}.0" for a in range(start_version, end_version + 1)
-                ).difference(set(lst_version_installed))
-            )
+            # Dans l'ordre des sauts : trié comme du texte, « odoo10.0 »
+            # passerait avant « odoo9.0 ».
+            lst_diff_version = [
+                f"odoo{a}.0"
+                for a in range(start_version, end_version + 1)
+                if f"odoo{a}.0" not in lst_version_installed
+            ]
             for odoo_version_to_install in lst_diff_version:
                 iter_range_version = odoo_version_to_install.replace(
                     "odoo", ""
                 ).replace(".0", "")
+                # Oui par défaut : sans cette version la migration ne peut
+                # que s'arrêter, et l'auto-exécution, qui prend le défaut,
+                # doit pouvoir aller au bout.
                 want_continue = self.ask(
                     f"💬 {t('Would you like to install')}"
-                    f" '{odoo_version_to_install}' (y/Y) : "
+                    f" '{odoo_version_to_install}' (Y/n) : ",
+                    default="y",
                 )
-                if want_continue.strip().lower() != "y":
+                if want_continue.strip().lower() not in ("", "y"):
                     return
                 self.todo_upgrade_execute(f"make install_odoo_{iter_range_version}")
 
