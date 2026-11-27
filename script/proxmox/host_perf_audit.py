@@ -11,9 +11,12 @@ Lecture seule
 -------------
 L'outil ne change rien : chaque réglage proposé est AFFICHÉ, avec la
 commande qui le ferait et la raison, et n'est jamais exécuté. Il lit
-`/proc` et `/sys` à chaque échantillon (quelques petits fichiers), et ne
-lance qu'UNE fois chacune des commandes `pveversion`, `zpool`, `zfs` et
-`smartctl` (celle-ci seulement en root), avec un délai.
+`/proc` et `/sys` à chaque échantillon (quelques petits fichiers, dont un
+par dataset ZFS d'invité), et ne lance qu'UNE fois chacune des commandes
+`pveversion`, `zpool`, `zfs` et `smartctl` (celle-ci seulement en root),
+avec un délai ; `zpool iostat -y` tourne en arrière-plan le temps de la
+mesure. Il lit aussi, sans les modifier, la configuration des invités, les
+jobs de sauvegarde et l'index des tâches de Proxmox.
 
 Un seul fichier
 ---------------
@@ -29,8 +32,9 @@ Déroulement
 1. L'outil baisse sa propre priorité (`os.nice(10)`, classe d'E/S idle par
    `ionice` s'il existe) ; rien de cela n'est fatal.
 2. Les faits lus une fois : noyau, processeur, mémoire, disques (type,
-   modèle, ordonnanceur), pools ZFS et leurs disques, santé SMART, noms
-   des invités dans `/etc/pve`.
+   modèle, ordonnanceur), RAID logiciel, pools ZFS (disques, erreurs,
+   âge du scrub), santé et attributs SMART, noms des invités dans
+   `/etc/pve`, tâches de l'hôte qui chargent le disque (relues à la fin).
 3. Un échantillon toutes les `--interval` secondes pendant `--duration` :
    deux instantanés successifs donnent des taux. Ctrl-C arrête la mesure
    et le rapport porte sur les échantillons pris.
@@ -192,6 +196,127 @@ RESEAU_ATTN_PCT = 70.0
 RESEAU_LIMITE_PCT = 90.0
 # Au plus ce nombre de conseils de dataset (compression, atime).
 CONSEILS_DATASETS_MAX = 6
+# Âge maximal du dernier scrub d'un pool, en jours : au-delà, la
+# vérification mensuelle n'a pas tourné et une erreur cachée dans un bloc
+# rarement lu n'est trouvée qu'au moment où il faut le relire.
+SCRUB_AGE_MAX_J = 40
+# Attributs SMART dont la valeur brute annonce une panne dès qu'elle quitte
+# 0, avant que le verdict global ne passe à FAILED. 197 et 198 comptent des
+# secteurs déjà illisibles : leurs données sont peut-être perdues.
+ATTRIBUTS_SMART = {
+    5: "reallocated sectors",
+    187: "reported uncorrectable errors",
+    197: "sectors pending reallocation",
+    198: "offline uncorrectable sectors",
+}
+ATTRIBUTS_SMART_GRAVES = (197, 198)
+# Attente minimale, en % de son temps, pour nommer « l'invité qui a le plus
+# attendu le disque » : en dessous, l'arrondi afficherait 0.0 %.
+ATTENTE_INVITE_MIN_PCT = 0.05
+# « Pas toute la journée » : une heure compte avec au moins
+# HEURE_ECHANTILLONS_MIN échantillons dont les intervalles couvrent
+# HEURE_COUVERTURE_MIN de l'heure (une première ou dernière heure entamée
+# ne dit rien, et une rafale de quelques secondes y pèserait autant qu'une
+# heure entière), il en faut HEURES_MIN, et le pire quart des heures doit
+# porter PART_HEURES_CONCENTREES de l'attente pendant que les autres
+# restent sous IO_PSI_ATTN.
+HEURE_ECHANTILLONS_MIN = 5
+HEURE_COUVERTURE_MIN = 0.8
+HEURES_MIN = 3
+PART_HEURES_CONCENTREES = 0.6
+# Sans sauvegarde réussie depuis ce nombre de jours, aucun invité n'a de
+# copie récente à restaurer.
+SAUVEGARDE_AGE_MAX_J = 7
+# Valeurs de « lock: » qu'une tâche interrompue laisse derrière elle. Les
+# autres sont des états voulus et durables : « suspended » garde la mémoire
+# d'une VM hibernée (le retirer fait démarrer à froid et perd cette
+# mémoire), « mounted » suit un `pct mount` jusqu'au `pct unmount`.
+VERROUS_DE_TACHE = (
+    "backup",
+    "snapshot",
+    "snapshot-delete",
+    "rollback",
+    "clone",
+    "create",
+    "migrate",
+    "disk",
+    "copy",
+    "fstrim",
+)
+# Tâches de clonage : leur UPID porte l'invité SOURCE, le verrou est posé
+# sur la configuration de l'invité cible.
+TYPES_TACHES_CLONE = ("qmclone", "vzclone")
+# Tâches Proxmox (type de l'UPID) qui lisent ou écrivent des disques entiers.
+TYPES_TACHES_DISQUE = (
+    "vzdump",
+    "vzsnapshot",
+    "qmsnapshot",
+    "vzdelsnapshot",
+    "qmdelsnapshot",
+    "vzrestore",
+    "qmrestore",
+    "qmclone",
+    "vzclone",
+    "imgcopy",
+)
+# Processus de l'hôte qui lisent ou écrivent beaucoup quand ils tournent :
+# sauvegarde, copie, compression. zfs et zpool ne comptent qu'avec un
+# sous-commande qui parcourt des données (send, receive, scrub, destroy).
+TACHES_HOTE_CONNUES = (
+    "vzdump",
+    "rsync",
+    "zstd",
+    "lzop",
+    "pigz",
+    "gzip",
+    "tar",
+    "dd",
+    "fstrim",
+    "proxmox-backup-client",
+    "vma",
+    "borg",
+    "restic",
+    "rclone",
+)
+# Le noyau tronque /proc/PID/comm à 15 caractères (TASK_COMM_LEN 16) :
+# « proxmox-backup-client » s'y lit « proxmox-backup- ». Le nom tronqué
+# mène au nom complet.
+TACHES_HOTE_PAR_COMM = {n[:15]: n for n in TACHES_HOTE_CONNUES}
+RE_ZFS_PARCOURT = re.compile(r"\b(send|receive|recv|scrub|destroy)\b")
+RE_VZDUMP_TACHE = re.compile(r":vzdump:(\d*):")
+# Les cgroups de premier niveau dont l'attente d'E/S départage les invités
+# (lxc, qemu.slice) des services de l'hôte (system.slice, sauvegardes
+# comprises) et des sessions (user.slice).
+GROUPES_CGROUP = ("lxc", "qemu.slice", "system.slice", "user.slice")
+# Un dataset ou un zvol d'invité Proxmox : vm-ID-disk-N, subvol-ID-disk-N,
+# base-ID-disk-N (modèle), vm-ID-state-… (état de RAM), vm-ID-cloudinit.
+RE_DATASET_INVITE = re.compile(
+    r"(?:^|/)(?:vm|subvol|base)-(\d+)-(?:disk|state|cloudinit)"
+)
+# Les compteurs d'un objset ZFS, dans l'ordre gardé par invité.
+CLES_OBJSET = ("reads", "nread", "writes", "nwritten")
+# Un compteur de « zpool status » : 0, 12, 1.5K…
+RE_COMPTEUR_ZPOOL = re.compile(r"^\d+(?:\.\d+)?[KMGTPE]?$")
+# La date de fin d'un scrub, écrite par ctime() : jamais traduite.
+RE_SCRUB_FINI = re.compile(
+    r"scrub repaired .* on \w{3} (\w{3}) +(\d+) (\d\d):(\d\d):(\d\d) (\d{4})"
+)
+MOIS = {
+    "Jan": 1,
+    "Feb": 2,
+    "Mar": 3,
+    "Apr": 4,
+    "May": 5,
+    "Jun": 6,
+    "Jul": 7,
+    "Aug": 8,
+    "Sep": 9,
+    "Oct": 10,
+    "Nov": 11,
+    "Dec": 12,
+}
+# iothread=1 ne donne un fil d'E/S par disque SCSI qu'avec ce contrôleur.
+SCSIHW_FIL_PAR_DISQUE = "virtio-scsi-single"
 
 NIVEAUX = ("ok", "watch", "limiting")
 PRIORITES = ("high", "medium", "low")
@@ -512,7 +637,11 @@ def analyser_cgroup(textes):
     """Compteurs d'un cgroup v2 d'invité à partir de ses fichiers
     {nom: texte} : cpu_usec, mem, mem_max (None pour « max »), octets lus
     et écrits sommés sur tous les périphériques, et « some total » des
-    pressions io, cpu et memory."""
+    pressions io, cpu et memory.
+
+    io.stat ne compte que la couche bloc : ZFS n'y passe pas, et un
+    invité dont les disques sont sur ZFS y reste à zéro. Son débit vient
+    alors des compteurs objset de ses datasets (`compteurs_objset`)."""
     res = {}
     m = re.search(r"usage_usec (\d+)", textes.get("cpu.stat") or "")
     res["cpu_usec"] = int(m.group(1)) if m else None
@@ -535,6 +664,115 @@ def analyser_cgroup(textes):
         )
         res[genre + "_some_us"] = int(m.group(1)) if m else None
     return res
+
+
+def analyser_objset(texte):
+    """(dataset, [reads, nread, writes, nwritten]) d'un fichier
+    /proc/spl/kstat/zfs/<pool>/objset-0x…, ou None sans dataset_name. Un
+    compteur absent vaut 0. Ces compteurs sont LOGIQUES : une lecture
+    servie par l'ARC y compte, une écriture y compte avant compression."""
+    m = re.search(r"^dataset_name\s+\d+\s+(\S.*?)\s*$", texte or "", re.M)
+    if not m:
+        return None
+    valeurs = []
+    for cle in CLES_OBJSET:
+        v = re.search(r"^%s\s+\d+\s+(\d+)\s*$" % cle, texte, re.M)
+        valeurs.append(int(v.group(1)) if v else 0)
+    return m.group(1), valeurs
+
+
+def analyser_mdstat(texte):
+    """[{"name", "status"}] des RAID logiciels dégradés de /proc/mdstat :
+    une ligne d'état « [U_] » où un « _ » marque un membre absent."""
+    res = []
+    tableau = ""
+    for ligne in (texte or "").splitlines():
+        m = re.match(r"^(md\w+)\s*:", ligne)
+        if m:
+            tableau = m.group(1)
+            continue
+        etat = re.search(r"\[([U_]*_[U_]*)\]", ligne)
+        if tableau and etat:
+            res.append({"name": tableau, "status": "[%s]" % etat.group(1)})
+            tableau = ""
+    return res
+
+
+def analyser_attributs_smart(texte):
+    """{id: valeur brute} des ATTRIBUTS_SMART de la table de « smartctl -A »
+    (ID# ATTRIBUTE_NAME FLAG VALUE WORST THRESH TYPE UPDATED WHEN_FAILED
+    RAW_VALUE) ; un NVMe, sans cette table, rend {}."""
+    res = {}
+    for ligne in (texte or "").splitlines():
+        c = ligne.split()
+        if len(c) < 10 or not c[0].isdigit() or not c[9].isdigit():
+            continue
+        if int(c[0]) in ATTRIBUTS_SMART:
+            res[int(c[0])] = int(c[9])
+    return res
+
+
+def analyser_taches_pve(texte):
+    """[(début, fin, type, id, statut)] des lignes terminées d'un index de
+    tâches Proxmox (/var/log/pve/tasks/index*) : « UPID:nœud:pid:pstart:
+    début:type:id:compte: fin statut », temps en hexadécimal."""
+    res = []
+    for ligne in (texte or "").splitlines():
+        parties = ligne.split()
+        u = parties[0].split(":") if parties else []
+        if len(u) < 8 or u[0] != "UPID" or len(parties) < 3:
+            continue
+        try:
+            debut, fin = int(u[4], 16), int(parties[1], 16)
+        except ValueError:
+            continue
+        res.append((debut, fin, u[5], u[6], " ".join(parties[2:])[:60]))
+    return res
+
+
+def analyser_sections_pve(texte):
+    """[(type, nom, {clé: valeur})] d'un fichier de sections Proxmox
+    (jobs.cfg, storage.cfg) : « type: nom » puis des lignes indentées
+    « clé valeur »."""
+    sections = []
+    for ligne in (texte or "").splitlines():
+        m = re.match(r"^(\w[\w-]*):\s*(\S+)\s*$", ligne)
+        if m:
+            sections.append((m.group(1), m.group(2), {}))
+        elif sections and ligne[:1] in (" ", "\t") and ligne.strip():
+            parties = ligne.split(None, 1)
+            sections[-1][2][parties[0]] = parties[1].strip() if len(parties) > 1 else ""
+    return sections
+
+
+def age_scrub(scan, maintenant):
+    """(état, âge en jours ou None) de la ligne « scan: » d'un pool :
+    running (scrub ou resilver en cours), done (dernier scrub fini, avec
+    son âge), resilver (le dernier parcours est une reconstruction : l'âge
+    du scrub est inconnu), never (aucun scrub mené à terme : ligne absente,
+    « none requested » ou scrub annulé). La date de ctime() est lue mois
+    par mois, sans dépendre de la locale."""
+    if re.search(r"(scrub|resilver) (in progress|paused)", scan or ""):
+        return "running", None
+    m = RE_SCRUB_FINI.search(scan or "")
+    if m and m.group(1) in MOIS:
+        fin = time.mktime(
+            (
+                int(m.group(6)),
+                MOIS[m.group(1)],
+                int(m.group(2)),
+                int(m.group(3)),
+                int(m.group(4)),
+                int(m.group(5)),
+                0,
+                0,
+                -1,
+            )
+        )
+        return "done", max(0.0, (maintenant - fin) / 86400.0)
+    if re.search(r"\bresilver", scan or ""):
+        return "resilver", None
+    return "never", None
 
 
 # ----------------------------------------------------------------------- #
@@ -750,6 +988,49 @@ class Systeme:
             return None, ""
         return proc.returncode, sortie or ""
 
+    def demarrer(self, argv):
+        """La commande `argv` lancée en arrière-plan, sortie captée, ou
+        None si son binaire manque ou ne démarre pas. `recolter` la lit,
+        `arreter` l'abandonne."""
+        binaire = self.which(argv[0])
+        if not binaire:
+            return None
+        absolu = [binaire] + list(argv[1:])
+        if self.bavard:
+            print(
+                "+ " + " ".join(shlex.quote(a) for a in absolu) + " &",
+                file=self.erreur,
+            )
+        try:
+            return self.popen(
+                absolu,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                universal_newlines=True,
+                errors="replace",
+            )
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+
+    def recolter(self, proc, argv, delai=DELAI_COMMANDE_S):
+        """(code, sortie) d'une commande de `demarrer`, attendue au plus
+        `delai` secondes ; (None, "") au-delà, la commande abandonnée et
+        notée dans `sans_reponse` sous `argv`."""
+        try:
+            sortie, _rien = proc.communicate(timeout=delai)
+        except subprocess.TimeoutExpired:
+            abandonner(proc)
+            self.sans_reponse.append((list(argv), delai))
+            return None, ""
+        except (OSError, ValueError, subprocess.SubprocessError):
+            abandonner(proc)
+            return None, ""
+        return proc.returncode, sortie or ""
+
+    def arreter(self, proc):
+        abandonner(proc)
+
     def euid(self):
         return os.geteuid()
 
@@ -914,6 +1195,7 @@ def faits_hote(racine, systeme, blocs):
             "scheduler": ordo.group(1) if ordo else "",
             "size_bytes": int(taille) * 512 if taille.isdigit() else None,
             "smart": "",
+            "smart_attributes": {},
             "physical": info["physical"],
         }
     arc_max = (lire(racine, "/sys/module/zfs/parameters/zfs_arc_max") or "").strip()
@@ -942,25 +1224,32 @@ def faits_hote(racine, systeme, blocs):
             chemin(racine, "/sys/fs/cgroup/cgroup.controllers")
         ),
         "root": systeme.euid() == 0,
+        "md_degraded": analyser_mdstat(lire(racine, "/proc/mdstat")),
         "disks": disques,
     }
 
 
 def sante_smart(systeme, disques):
-    """`smartctl -n standby -H` de chaque disque physique, seulement en
+    """`smartctl -n standby -H -A` de chaque disque physique, seulement en
     root et si smartctl existe : sans root, chaque appel échoue après une
     attente. `-n standby` laisse dormir un disque en veille : sans lui,
     la question réveille un HDD arrêté. Écrit PASSED, FAILED, OK,
     STANDBY (disque en veille, non interrogé) ou "" dans
-    disques[nom]["smart"]."""
+    disques[nom]["smart"], et les ATTRIBUTS_SMART lus dans
+    disques[nom]["smart_attributes"] ({"5": valeur brute, …})."""
     if systeme.euid() != 0 or not systeme.which("smartctl"):
         return
     for nom, info in sorted(disques.items()):
         if not info["physical"] or info["kind"] == "virtual":
             continue
         code, sortie = systeme.lancer(
-            ["smartctl", "-n", "standby", "-H", "/dev/" + nom], DELAI_SMART_S
+            ["smartctl", "-n", "standby", "-H", "-A", "/dev/" + nom],
+            DELAI_SMART_S,
         )
+        info["smart_attributes"] = {
+            str(ident): brute
+            for ident, brute in sorted(analyser_attributs_smart(sortie).items())
+        }
         m = RE_SMART.search(sortie)
         if m:
             info["smart"] = m.group(1).upper()
@@ -992,16 +1281,21 @@ def analyser_zpool_list(texte):
 
 
 def analyser_zpool_status(texte):
-    """Par pool : la ligne de scrub ou de resilver en cours, les types de
-    vdev de données, et les feuilles (chemins ou noms) de chaque section :
-    data (vdev de données, miroir, raidz, draid ou disque seul), log,
-    cache, special (dedup compris) et spare.
+    """Par pool : la ligne de scrub ou de resilver en cours, la ligne
+    « scan: », les types de vdev de données, les feuilles (chemins ou
+    noms) de chaque section — data (vdev de données, miroir, raidz, draid
+    ou disque seul), log, cache, special (dedup compris) et spare —, les
+    lignes de la configuration dont un compteur READ, WRITE ou CKSUM n'est
+    pas nul (pool, vdev ou feuille), et le texte de la ligne « errors: »
+    quand il n'est pas « No known data errors ».
 
     La configuration commence après la ligne « NAME STATE ». La première
     ligne est le pool, jamais une section : un pool peut s'appeler
     « cache » ou « logs ». Une ligne suivante à SA hauteur ouvre une
     section (logs, cache…) ; plus bas, un nom comme mirror-0 est un vdev
-    intérieur, tout le reste une feuille."""
+    intérieur, tout le reste une feuille. Un compteur abrégé (1.5K) reste
+    du texte ; une ligne sans trois compteurs (spare AVAIL ou INUSE) n'en
+    a pas."""
     pools = {}
     courant = None
     nom_pool = ""
@@ -1014,6 +1308,9 @@ def analyser_zpool_status(texte):
             nom_pool = m.group(1)
             courant = {
                 "scrub": "",
+                "scan": "",
+                "device_errors": [],
+                "data_errors": "",
                 "vdev_types": [],
                 "feuilles": {
                     "data": [],
@@ -1029,11 +1326,17 @@ def analyser_zpool_status(texte):
             continue
         if courant is None:
             continue
+        m = re.match(r"^\s*scan:\s*(.*)$", ligne)
+        if m:
+            courant["scan"] = m.group(1).strip()
         if re.search(r"(scrub|resilver) in progress", ligne):
             courant["scrub"] = ligne.strip()
             continue
-        if re.match(r"^\s*errors:", ligne):
+        m = re.match(r"^\s*errors:\s*(.*)$", ligne)
+        if m:
             dans_config = False
+            if m.group(1).strip() and not m.group(1).startswith("No known data errors"):
+                courant["data_errors"] = m.group(1).strip()
             continue
         if re.match(r"^\s*NAME\s+STATE", ligne):
             dans_config = True
@@ -1042,7 +1345,23 @@ def analyser_zpool_status(texte):
             continue
         etendue = ligne.expandtabs(8)
         marge = len(etendue) - len(etendue.lstrip())
-        jeton = etendue.split()[0]
+        jetons = etendue.split()
+        jeton = jetons[0]
+        compteurs = jetons[2:5]
+        if (
+            len(compteurs) == 3
+            and all(RE_COMPTEUR_ZPOOL.match(x) for x in compteurs)
+            and any(x != "0" for x in compteurs)
+        ):
+            courant["device_errors"].append(
+                {
+                    "device": jeton,
+                    "state": jetons[1],
+                    "read": compteurs[0],
+                    "write": compteurs[1],
+                    "cksum": compteurs[2],
+                }
+            )
         if marge_pool is None:
             marge_pool, section = marge, "data"
             continue
@@ -1066,8 +1385,10 @@ def analyser_zpool_status(texte):
 
 
 def analyser_iostat(texte):
-    """Attentes moyennes depuis l'import, en ms, de « zpool iostat -l -H -p »
-    (ns) : colonnes 7 à 14, au moins 15 colonnes (0.8 ajoute trim)."""
+    """Attentes moyennes en ms de « zpool iostat -l -H -p » (ns) : colonnes
+    7 à 14, au moins 15 colonnes (0.8 ajoute trim). Avec « -y N 1 », la
+    moyenne porte sur les N secondes de la fenêtre, sans la ligne des
+    moyennes depuis l'import."""
     res = {}
 
     def ms(x):
@@ -1108,12 +1429,16 @@ def zfs_charge(racine):
 
 
 def faits_zfs(racine, systeme, blocs, notes):
-    """Pools (taille, remplissage, fragmentation, santé, ashift, attentes)
-    et leurs disques, dérivés des chemins de vdev de « zpool status -P
-    -L » : un disque de l'hôte n'est un disque du pool que s'il y figure.
-    Chaque commande tourne une fois. None sans zpool, avec une note si
-    le module ZFS est chargé ; une note aussi si zpool existe mais refuse
-    (droits)."""
+    """Pools (taille, remplissage, fragmentation, santé, ashift, erreurs,
+    âge du scrub) et leurs disques, dérivés des chemins de vdev de
+    « zpool status -P -L » : un disque de l'hôte n'est un disque du pool
+    que s'il y figure. Chaque commande tourne une fois. None sans zpool,
+    avec une note si le module ZFS est chargé ; une note aussi si zpool
+    existe mais refuse (droits).
+
+    `latency_ms` reste vide ici : les attentes des pools viennent de
+    « zpool iostat -y » lancé pendant la mesure (`_mesurer`), jamais des
+    moyennes depuis l'import du pool."""
     if not systeme.which("zpool"):
         if zfs_charge(racine):
             notes.append(
@@ -1144,7 +1469,6 @@ def faits_zfs(racine, systeme, blocs, notes):
     _code, ashifts = systeme.lancer(
         ["zpool", "get", "-H", "-p", "-o", "name,value", "ashift"]
     )
-    _code, iostat = systeme.lancer(["zpool", "iostat", "-l", "-H", "-p"])
     zget = ""
     if systeme.which("zfs"):
         _code, zget = systeme.lancer(
@@ -1161,19 +1485,30 @@ def faits_zfs(racine, systeme, blocs, notes):
             ]
         )
     etats = analyser_zpool_status(status)
-    attentes = analyser_iostat(iostat)
     valeurs_ashift = {}
     for ligne in (ashifts or "").splitlines():
         c = ligne.split("\t")
         if len(c) == 2:
             valeurs_ashift[c[0]] = "auto" if c[1] == "0" else c[1]
+    maintenant = systeme.maintenant()
     for nom, pool in pools.items():
-        etat = etats.get(nom) or {
-            "scrub": "",
-            "vdev_types": [],
-            "feuilles": {},
-            "sections": [],
-        }
+        etat = etats.get(nom)
+        if etat is None:
+            # Pool absent de « zpool status » (sortie vide ou refusée) :
+            # rien n'est su de son scrub, il n'est pas dit « jamais ».
+            etat = {
+                "scrub": "",
+                "scan": None,
+                "device_errors": [],
+                "data_errors": "",
+                "vdev_types": [],
+                "feuilles": {},
+                "sections": [],
+            }
+        if etat["scan"] is None:
+            etat_scrub, age = "unknown", None
+        else:
+            etat_scrub, age = age_scrub(etat["scan"], maintenant)
         disques = {
             "data": set(),
             "log": set(),
@@ -1197,6 +1532,10 @@ def faits_zfs(racine, systeme, blocs, notes):
             {
                 "ashift": valeurs_ashift.get(nom, ""),
                 "scrub": etat["scrub"],
+                "scrub_state": etat_scrub,
+                "scrub_age_days": age,
+                "device_errors": etat["device_errors"],
+                "data_errors": etat["data_errors"],
                 "vdev_types": sorted(set(etat["vdev_types"])),
                 "data_disks": sorted(disques["data"]),
                 "log_disks": sorted(disques["log"]),
@@ -1207,7 +1546,7 @@ def faits_zfs(racine, systeme, blocs, notes):
                 "has_special": "special" in etat["sections"],
                 "unresolved_vdevs": non_resolus,
                 "media": sorted(medias),
-                "latency_ms": attentes.get(nom, {}),
+                "latency_ms": {},
             }
         )
     lignes = [x for x in (resume or "").splitlines() if x.strip()]
@@ -1274,12 +1613,135 @@ def compteurs_cgroup(dossier):
     return analyser_cgroup(textes)
 
 
+def _objsets_invites(racine):
+    """[(pool, vmid, compteurs)] des objsets ZFS qui portent un dataset ou
+    un zvol d'invité (RE_DATASET_INVITE), un petit fichier par dataset ;
+    le pool est le premier composant du nom du dataset."""
+    res = []
+    motif = chemin(racine, "/proc/spl/kstat/zfs/*/objset-0x*")
+    for trouve in glob.glob(motif):
+        lu = analyser_objset(lire("", trouve))
+        if lu is None:
+            continue
+        m = RE_DATASET_INVITE.search(lu[0])
+        if m:
+            res.append((lu[0].split("/", 1)[0], m.group(1), lu[1]))
+    return res
+
+
+def compteurs_objset(racine):
+    """{vmid: [reads, nread, writes, nwritten]} sommés sur les datasets et
+    zvols de chaque invité : quatre entiers par invité, quel que soit son
+    nombre de disques. {} sans ZFS."""
+    res = {}
+    for _pool, vmid, valeurs in _objsets_invites(racine):
+        somme = res.setdefault(vmid, [0, 0, 0, 0])
+        for i, valeur in enumerate(valeurs):
+            somme[i] += valeur
+    return res
+
+
+def pools_invites(racine):
+    """{vmid: [pools]} : les pools qui portent les disques de chaque
+    invité, triés."""
+    res = {}
+    for pool, vmid, _valeurs in _objsets_invites(racine):
+        res.setdefault(vmid, set()).add(pool)
+    return {vmid: sorted(pools) for vmid, pools in res.items()}
+
+
+def pression_groupes(racine):
+    """{groupe: « some total » en µs} de io.pressure pour chaque cgroup de
+    GROUPES_CGROUP présent : un entier par groupe."""
+    res = {}
+    for groupe in GROUPES_CGROUP:
+        texte = lire(racine, "/sys/fs/cgroup/%s/io.pressure" % groupe)
+        m = re.search(r"^some .*total=(\d+)", texte or "", re.M)
+        if m:
+            res[groupe] = int(m.group(1))
+    return res
+
+
+def taches_hote(racine):
+    """Les processus de l'hôte qui lisent ou écrivent beaucoup quand ils
+    tournent, en descriptions courtes triées : « vzdump 101 » pour la
+    sauvegarde d'un invité (la tâche Proxmox, que son nom de commande
+    tronque en « task UPID:… »), la sous-commande de zfs ou zpool qui
+    parcourt des données (tronquée à 50 caractères), sinon le nom de
+    TACHES_HOTE_CONNUES, reconnu sur son « comm » tronqué à 15 caractères.
+    La ligne de commande n'est lue que pour ces processus-là."""
+    res = set()
+    for dossier in glob.glob(chemin(racine, "/proc/[0-9]*")):
+        comm = (lire("", os.path.join(dossier, "comm")) or "").strip()
+        tache = comm.startswith("task UPID")
+        if not (tache or comm in ("zfs", "zpool") or comm in TACHES_HOTE_PAR_COMM):
+            continue
+        brute = lire("", os.path.join(dossier, "cmdline")) or ""
+        commande = " ".join(brute.replace("\0", " ").split())
+        m = RE_VZDUMP_TACHE.search(commande)
+        if m or comm == "vzdump":
+            res.add("vzdump" + (" " + m.group(1) if m and m.group(1) else ""))
+        elif comm in ("zfs", "zpool"):
+            if RE_ZFS_PARCOURT.search(commande):
+                res.add(commande[:50])
+        elif not tache:
+            res.add(TACHES_HOTE_PAR_COMM[comm])
+    return sorted(res)
+
+
+def taches_pve(racine):
+    """[(début, fin, type, id, statut)] des tâches Proxmox terminées, lues
+    dans /var/log/pve/tasks/index* et triées par début ; None si aucun
+    index n'est lisible (pas root, pas un hôte Proxmox) : l'absence d'une
+    sauvegarde ne peut alors pas être affirmée."""
+    textes = [
+        lire("", trouve)
+        for trouve in sorted(glob.glob(chemin(racine, "/var/log/pve/tasks/index*")))
+    ]
+    textes = [t for t in textes if t is not None]
+    if not textes:
+        return None
+    res = []
+    for texte in textes:
+        res.extend(analyser_taches_pve(texte))
+    return sorted(res)
+
+
+def taches_actives(racine):
+    """{vmid: [types]} des tâches Proxmox en cours (/var/log/pve/tasks/
+    active : l'UPID seul ou suivi du drapeau 0|1 d'enregistrement, sans
+    heure de fin, dont le processus vit encore) ; None si le fichier est
+    illisible : un verrou ne peut alors pas être dit « laissé par une tâche
+    interrompue ». Une tâche sans invité dans son UPID (vzdump de plusieurs
+    invités, par exemple) est rangée sous la clé ""."""
+    texte = lire(racine, "/var/log/pve/tasks/active")
+    if texte is None:
+        return None
+    res = {}
+    for ligne in texte.splitlines():
+        parties = ligne.split()
+        u = parties[0].split(":") if parties else []
+        en_cours = len(parties) == 1 or (len(parties) == 2 and parties[1] in ("0", "1"))
+        if not en_cours or len(u) < 8 or u[0] != "UPID":
+            continue
+        try:
+            pid = int(u[2], 16)
+        except ValueError:
+            continue
+        if os.path.exists(chemin(racine, "/proc/%d" % pid)):
+            res.setdefault(u[6], []).append(u[5])
+    return res
+
+
 # ----------------------------------------------------------------------- #
 # Instantanés et taux
 # ----------------------------------------------------------------------- #
 def instantane(racine, systeme, blocs, avec_invites):
     """Tous les compteurs à cet instant. Les disques gardés sont ceux que
-    `blocs` classe (disques entiers, physiques ou virtuels)."""
+    `blocs` classe (disques entiers, physiques ou virtuels). Chaque invité
+    en marche porte, sous "zfs", les quatre compteurs objset sommés de ses
+    datasets (None s'il n'en a aucun) ; "cg_io" garde l'attente d'E/S
+    cumulée des cgroups de premier niveau."""
     pressions = {}
     for genre in ("cpu", "io", "memory"):
         valeur = analyser_pression(lire(racine, "/proc/pressure/" + genre))
@@ -1293,9 +1755,12 @@ def instantane(racine, systeme, blocs, avec_invites):
     vm = analyser_vmstat(lire(racine, "/proc/vmstat"))
     invites = {}
     if avec_invites:
-        for vmid, (genre, dossier) in cgroups_invites(racine).items():
+        en_marche = cgroups_invites(racine)
+        objsets = compteurs_objset(racine) if en_marche else {}
+        for vmid, (genre, dossier) in en_marche.items():
             compteurs = compteurs_cgroup(dossier)
             compteurs["kind"] = genre
+            compteurs["zfs"] = objsets.get(vmid)
             invites[vmid] = compteurs
     return {
         "t": systeme.horloge(),
@@ -1308,6 +1773,7 @@ def instantane(racine, systeme, blocs, avec_invites):
         "net": analyser_net_dev(lire(racine, "/proc/net/dev")),
         "arc": analyser_arcstats(lire(racine, "/proc/spl/kstat/zfs/arcstats")),
         "load": analyser_loadavg(lire(racine, "/proc/loadavg")),
+        "cg_io": pression_groupes(racine),
         "guests": invites,
     }
 
@@ -1435,9 +1901,23 @@ def _taux_arc(aa, ab):
     }
 
 
+def _taux_objset(za, zb, dt):
+    """(lectures/s, octets lus/s, écritures/s, octets écrits/s) entre deux
+    jeux de compteurs objset, ou None si l'un manque ou si un compteur
+    recule (disque retiré de l'invité entre les deux)."""
+    if not za or not zb:
+        return None
+    deltas = [b - a for a, b in zip(za, zb)]
+    if min(deltas) < 0:
+        return None
+    return tuple(d / dt for d in deltas)
+
+
 def _taux_invites(ia, ib, dt):
-    """Par invité : processeur (100 % = un cœur), débit disque, attente
-    du disque (PSI de son cgroup) ; mémoire lue au second instantané."""
+    """Par invité : processeur (100 % = un cœur), débit disque du cgroup
+    (io.stat), opérations et débit LOGIQUES de ses datasets ZFS (None
+    sans dataset), attente du disque (PSI de son cgroup) ; mémoire lue au
+    second instantané."""
     res = {}
     for vmid, gb in ib.items():
         ga = ia.get(vmid)
@@ -1456,6 +1936,7 @@ def _taux_invites(ia, ib, dt):
         ):
             delta = gb["io_some_us"] - ga["io_some_us"]
             attente = borner(delta / 1e6 / dt * 100.0)
+        zfs = _taux_objset(ga.get("zfs"), gb.get("zfs"), dt)
         res[vmid] = {
             "kind": gb.get("kind", "?"),
             "cpu": dcpu / 1e6 / dt * 100.0,
@@ -1463,7 +1944,22 @@ def _taux_invites(ia, ib, dt):
             "mem_max": gb.get("mem_max"),
             "io": (dlu + decrit) / dt,
             "io_some": attente,
+            "zfs_r_s": zfs[0] if zfs else None,
+            "zfs_w_s": zfs[2] if zfs else None,
+            "zfs_bytes_s": zfs[1] + zfs[3] if zfs else None,
         }
+    return res
+
+
+def _taux_groupes(ga, gb, dt):
+    """{groupe: % du temps où une tâche du cgroup attendait le disque} sur
+    l'intervalle, par le delta de « some total » ; un groupe dont le
+    compteur recule est sauté."""
+    res = {}
+    for groupe, vb in gb.items():
+        va = ga.get(groupe)
+        if va is not None and vb >= va:
+            res[groupe] = borner((vb - va) / 1e6 / dt * 100.0)
     return res
 
 
@@ -1488,6 +1984,7 @@ def taux(a, b, page_kib=4.0):
         "load": b.get("load"),
         "swap_in": None,
         "swap_out": None,
+        "cg_io": _taux_groupes(a.get("cg_io") or {}, b.get("cg_io") or {}, dt),
         "guests": _taux_invites(a.get("guests") or {}, b.get("guests") or {}, dt),
     }
     sa, sb = a.get("swap") or {}, b.get("swap") or {}
@@ -1512,8 +2009,10 @@ class CumulVirtuels:
     un taux par échantillon. Un hyperviseur en porte un par disque
     d'invité, des centaines parfois : gardés échantillon par échantillon,
     ils feraient grossir l'outil sur l'hôte même dont il mesure la
-    mémoire. Leurs E/S sont déjà comptées sur les disques physiques et
-    par invité, et ils ne sont jamais jugés.
+    mémoire. Leurs E/S sont déjà comptées sur les disques physiques, et
+    ils ne sont jamais jugés. Par invité, un zvol (zd) est compté par les
+    compteurs objset de son dataset, jamais par l'io.stat du cgroup, que
+    ZFS ne traverse pas ; un volume dm- ou md l'est par io.stat.
 
     `retirer(r)` les enlève de r["disks"] et les cumule. Un centile
     demande toutes les valeurs : leurs colonnes de 95e centile (util,
@@ -2151,6 +2650,8 @@ def analyser_disques(ech, faits, blocs, conseils, cumul=None):
                 " else (a failing disk retries and slows its whole pool)." % nom,
                 ["smartctl -a /dev/%s" % nom],
             )
+        else:
+            conseil_attributs_smart(nom, info.get("smart_attributes") or {}, conseils)
         if info.get("scheduler") in ("cfq", "bfq") and info["kind"] in (
             "SSD",
             "NVMe",
@@ -2163,17 +2664,71 @@ def analyser_disques(ech, faits, blocs, conseils, cumul=None):
                 % (nom, info["kind"], info["scheduler"]),
                 ["echo none > /sys/block/%s/queue/scheduler" % nom],
             )
+    for tableau in faits.get("md_degraded") or []:
+        conseils.ajouter(
+            "high",
+            "md_degraded",
+            "Software RAID %s is degraded %s: a member left the array and"
+            " its redundancy is reduced; replace the missing one."
+            % (tableau["name"], tableau["status"]),
+            ["cat /proc/mdstat", "mdadm --detail /dev/%s" % tableau["name"]],
+        )
     return res
 
 
-def analyser_io_psi(ech):
+def conseil_attributs_smart(nom, attributs, conseils):
+    """Un conseil pour le disque `nom` dont un des ATTRIBUTS_SMART
+    ({"5": valeur brute, …}) n'est pas nul : high si des secteurs sont
+    déjà illisibles (ATTRIBUTS_SMART_GRAVES), medium sinon. Rien quand
+    tous valent 0."""
+    signes = [
+        (int(ident), brute)
+        for ident, brute in sorted(attributs.items(), key=lambda x: int(x[0]))
+        if brute
+    ]
+    if not signes:
+        return
+    grave = any(ident in ATTRIBUTS_SMART_GRAVES for ident, _b in signes)
+    conseils.ajouter(
+        "high" if grave else "medium",
+        "smart_attributes",
+        "%s: SMART %s; a failure announced before the overall health turns"
+        " FAILED, %s."
+        % (
+            nom,
+            ", ".join(
+                "%s %d (attribute %d)" % (ATTRIBUTS_SMART[i], b, i) for i, b in signes
+            ),
+            "plan its replacement now"
+            if grave
+            else "a count that grows means a replacement",
+        ),
+        [
+            "smartctl -a /dev/%s" % nom,
+            "smartctl -t long /dev/%s" % nom,
+        ],
+    )
+
+
+def analyser_io_psi(ech, taches=None):
+    """Attente d'E/S de l'hôte (PSI io), puis par cgroup de premier niveau
+    (moyenne sur la mesure, du delta de « some total ») et les tâches de
+    l'hôte qui chargent le disque, vues au début ou à la fin de la mesure
+    (`taches`)."""
     some = [s["psi"].get("io", {}).get("some") for s in ech]
     full = [s["psi"].get("io", {}).get("full") for s in ech]
+    groupes = {}
+    for groupe in GROUPES_CGROUP:
+        valeurs = [s["cg_io"][groupe] for s in ech if groupe in (s.get("cg_io") or {})]
+        if valeurs:
+            groupes[groupe] = avg(valeurs)
     return {
         "some_avg": avg(some),
         "some_p95": pct(some, 95),
         "some_max": maxi(some),
         "full_avg": avg(full),
+        "groups": groupes,
+        "host_tasks": list(taches or []),
     }
 
 
@@ -2245,6 +2800,7 @@ def analyser_zfs(zfs, io_psi, conseils):
                 % (nom, p["health"]),
                 ["zpool status -v %s" % shlex.quote(nom)],
             )
+        conseils_sante_pool(nom, p, conseils)
         cap = p["cap_pct"]
         if cap is not None and cap >= POOL_PLEIN_ATTN:
             conseils.ajouter(
@@ -2311,6 +2867,61 @@ def analyser_zfs(zfs, io_psi, conseils):
     analyser_datasets(zfs, conseils)
 
 
+def conseils_sante_pool(nom, p, conseils):
+    """Les alertes de « zpool status » d'un pool, quel que soit son état :
+    compteurs READ, WRITE ou CKSUM non nuls, fichiers endommagés (ligne
+    « errors: »), dernier scrub de plus de SCRUB_AGE_MAX_J jours ou aucun
+    scrub mené à terme. Un pool ONLINE peut porter les deux premières."""
+    cite = shlex.quote(nom)
+    erreurs = p.get("device_errors") or []
+    if erreurs:
+        conseils.ajouter(
+            "high",
+            "pool_device_errors",
+            "Pool %s: errors on %s; the disk, its cable or its controller is"
+            " failing, and ZFS repairs only while redundancy remains."
+            % (
+                nom,
+                ", ".join(
+                    "%s (read %s, write %s, checksum %s)"
+                    % (e["device"], e["read"], e["write"], e["cksum"])
+                    for e in erreurs[:4]
+                ),
+            ),
+            [
+                "zpool status -v %s" % cite,
+                "zpool events -v %s | tail -40" % cite,
+                "zpool clear %s   # once the cause is fixed" % cite,
+            ],
+        )
+    if p.get("data_errors"):
+        conseils.ajouter(
+            "high",
+            "pool_data_errors",
+            "Pool %s: %s; files are damaged, restore them from a backup"
+            " (the list comes with -v)." % (nom, p["data_errors"]),
+            ["zpool status -v %s" % cite],
+        )
+    etat, age = p.get("scrub_state"), p.get("scrub_age_days")
+    if etat == "done" and age is not None and age > SCRUB_AGE_MAX_J:
+        conseils.ajouter(
+            "medium",
+            "pool_scrub_old",
+            "Pool %s: last scrub %.0f days ago; the monthly check did not"
+            " run, and an error in a block rarely read is found only when"
+            " that block is needed." % (nom, age),
+            ["zpool scrub %s" % cite],
+        )
+    elif etat == "never":
+        conseils.ajouter(
+            "medium",
+            "pool_scrub_old",
+            "Pool %s: no completed scrub; an error in a block rarely read is"
+            " found only when that block is needed." % nom,
+            ["zpool scrub %s" % cite],
+        )
+
+
 def _signale(datasets, nom, propriete, mauvaise):
     """True si `nom` porte `mauvaise` pour `propriete` et en est la source :
     valeur locale, ou plus haut dataset d'une chaîne (son parent n'a pas
@@ -2328,7 +2939,10 @@ def _signale(datasets, nom, propriete, mauvaise):
 
 
 def analyser_datasets(zfs, conseils):
+    """Conseils par dataset (compression, atime, sync) ; le conseil de
+    sync=standard garde la réserve SLOG d'un pool rotatif sans log."""
     datasets = zfs.get("datasets") or {}
+    pools = zfs.get("pools") or {}
     signales = []
     nombre = 0
     for nom in sorted(datasets):
@@ -2363,14 +2977,34 @@ def analyser_datasets(zfs, conseils):
                 )
         if _signale(datasets, nom, "sync", "disabled"):
             signales.append({"dataset": nom, "property": "sync", "value": "disabled"})
-            conseils.ajouter(
-                "high",
-                "sync_disabled",
+            texte = (
                 "Dataset %s: sync=disabled; fast, but an outage can lose"
                 " the last seconds of committed transactions (PostgreSQL)."
-                " Use 'standard' unless this is deliberate." % nom,
-                ["zfs set sync=standard %s" % shlex.quote(nom)],
+                " Use 'standard' unless this is deliberate." % nom
             )
+            commandes = ["zfs set sync=standard %s" % shlex.quote(nom)]
+            nom_pool = nom.split("/", 1)[0]
+            p = pools.get(nom_pool)
+            if (
+                p
+                and "HDD" in (p.get("media") or [])
+                and not p.get("log_disks")
+                and not p.get("has_log")
+            ):
+                # Sans SLOG, chaque commit attend l'écriture sur les
+                # disques rotatifs : le conseil seul ferait chuter la
+                # latence des commits.
+                texte += (
+                    " Pool %s stores its data on rotational disks without a"
+                    " log device: with 'standard' every commit waits for"
+                    " them, so add a mirrored SSD log device (SLOG) first."
+                    " Replace the placeholders with the SSD devices." % nom_pool
+                )
+                commandes.insert(
+                    0,
+                    "zpool add %s log mirror <ssd-1> <ssd-2>" % shlex.quote(nom_pool),
+                )
+            conseils.ajouter("high", "sync_disabled", texte, commandes)
     zfs["datasets_flagged"] = signales
 
 
@@ -2481,9 +3115,19 @@ def analyser_reseau(ech, racine):
     return res, {"level": niveau, "reason": raison}
 
 
-def analyser_invites(ech, noms):
+def analyser_invites(ech, noms, pools=None):
     """Une ligne par invité mesuré : processeur (100 % = un cœur),
-    mémoire, débit disque et attente du disque vue DE L'INTÉRIEUR."""
+    mémoire, débit disque, opérations disque et attente du disque vue DE
+    L'INTÉRIEUR, et les pools qui portent ses disques (`pools`, {vmid:
+    [pools]}).
+
+    Un invité aux datasets ZFS prend son débit et ses opérations de leurs
+    compteurs objset (io_source « zfs ») : logiques, succès de l'ARC
+    compris et avant compression, ce que l'invité demande au pool. Les
+    autres gardent l'io.stat de leur cgroup (io_source « cgroup »), sans
+    opérations. Tri : opérations décroissantes quand un invité en a, les
+    invités sans opérations ensuite, par débit décroissant."""
+    pools = pools or {}
     lignes = []
     for vmid in sorted(
         {g for s in ech for g in s.get("guests", {})},
@@ -2493,6 +3137,16 @@ def analyser_invites(ech, noms):
         genre, nom, _texte = noms.get(vmid, (valeurs[-1].get("kind", "?"), "", ""))
         cpu = [v["cpu"] for v in valeurs]
         attente = [v["io_some"] for v in valeurs]
+        avec_zfs = [v for v in valeurs if v.get("zfs_bytes_s") is not None]
+        if avec_zfs:
+            source = "zfs"
+            debit = avg([v["zfs_bytes_s"] for v in avec_zfs])
+            lectures = avg([v["zfs_r_s"] for v in avec_zfs])
+            ecritures = avg([v["zfs_w_s"] for v in avec_zfs])
+        else:
+            source = "cgroup"
+            debit = avg([v["io"] for v in valeurs])
+            lectures = ecritures = None
         lignes.append(
             {
                 "vmid": vmid,
@@ -2502,13 +3156,28 @@ def analyser_invites(ech, noms):
                 "cpu_max": maxi(cpu),
                 "mem_bytes": valeurs[-1].get("mem"),
                 "mem_max_bytes": valeurs[-1].get("mem_max"),
-                "io_bytes_s_avg": avg([v["io"] for v in valeurs]),
+                "io_bytes_s_avg": debit,
+                "io_source": source,
+                "reads_s_avg": lectures,
+                "writes_s_avg": ecritures,
                 "io_psi_some_avg": avg(attente),
                 "io_psi_some_max": maxi(attente),
+                "pools": pools.get(vmid, []),
             }
         )
-    lignes.sort(key=lambda g: -(g["io_bytes_s_avg"] or 0))
+    lignes.sort(
+        key=lambda g: (
+            -_operations(g),
+            -(g["io_bytes_s_avg"] or 0),
+        )
+    )
     return lignes
+
+
+def _operations(g):
+    """Opérations disque par seconde d'une ligne d'invité, 0 sans
+    compteurs ZFS."""
+    return (g.get("reads_s_avg") or 0) + (g.get("writes_s_avg") or 0)
 
 
 def conseils_config_vm(noms, conseils):
@@ -2520,6 +3189,10 @@ def conseils_config_vm(noms, conseils):
         if genre != "vm":
             continue
         qui = "VM %s (%s)" % (vmid, nom or "?")
+        controleur = re.search(r"^scsihw:\s*(\S+)", texte, re.M)
+        # Sans scsihw, Proxmox prend le contrôleur LSI : un seul fil d'E/S.
+        controleur = controleur.group(1) if controleur else "lsi"
+        sans_fil = []
         for m in re.finditer(r"^((scsi|virtio|sata|ide)\d+):\s*(\S+)\s*$", texte, re.M):
             disque, bus, options = m.group(1), m.group(2), m.group(3)
             if "media=cdrom" in options:
@@ -2533,35 +3206,35 @@ def conseils_config_vm(noms, conseils):
                     " guest needs the driver)." % (qui, disque, bus.upper()),
                 )
             if bus == "scsi" and "iothread=1" not in options:
-                conseils.ajouter(
-                    "low",
-                    "vm_iothread",
-                    "%s: SCSI disk %s without iothread=1; with the 'VirtIO"
-                    " SCSI single' controller each disk gets its own I/O"
-                    " thread. Takes effect after a VM restart." % (qui, disque),
-                    [
-                        "qm set %s --%s %s"
-                        % (vmid, disque, shlex.quote(options + ",iothread=1"))
-                    ],
-                )
+                sans_fil.append((disque, options))
             cache = re.search(r"cache=(\w+)", options)
             if cache and cache.group(1) in ("writeback", "unsafe"):
-                conseils.ajouter(
-                    "low",
-                    "vm_cache",
-                    "%s: disk %s uses cache '%s'; on ZFS it doubles the"
-                    " ARC, 'none' is the usual choice." % (qui, disque, cache.group(1)),
-                    [
-                        "qm set %s --%s %s"
-                        % (
-                            vmid,
-                            disque,
-                            shlex.quote(
-                                options.replace("cache=" + cache.group(1), "cache=none")
-                            ),
-                        )
-                    ],
+                sure = options.replace("cache=" + cache.group(1), "cache=none")
+                commande = "qm set %s --%s %s" % (
+                    vmid,
+                    disque,
+                    shlex.quote(sure),
                 )
+                if cache.group(1) == "unsafe":
+                    conseils.ajouter(
+                        "high",
+                        "vm_cache_unsafe",
+                        "%s: disk %s uses cache 'unsafe'; the writes the VM"
+                        " believes done are lost at a crash or a power cut"
+                        " of the host, its file systems and databases with"
+                        " them. 'none' is the usual choice on ZFS; takes"
+                        " effect after a VM restart." % (qui, disque),
+                        [commande],
+                    )
+                else:
+                    conseils.ajouter(
+                        "low",
+                        "vm_cache",
+                        "%s: disk %s uses cache 'writeback'; on ZFS it"
+                        " doubles the ARC, 'none' is the usual choice." % (qui, disque),
+                        [commande],
+                    )
+        _conseil_iothread(vmid, qui, controleur, sans_fil, conseils)
         if re.search(r"^cpu:\s*kvm64\b", texte, re.M):
             conseils.ajouter(
                 "low",
@@ -2573,7 +3246,391 @@ def conseils_config_vm(noms, conseils):
             )
 
 
-def reponse_ssd(faits, disques, zfs, io_psi, invites):
+def _conseil_iothread(vmid, qui, controleur, sans_fil, conseils):
+    """iothread=1 pour les disques SCSI `sans_fil` [(disque, options)]
+    d'une VM. Il ne donne un fil d'E/S par disque qu'avec le contrôleur
+    SCSIHW_FIL_PAR_DISQUE : avec un autre (`controleur`, lu dans scsihw),
+    un seul conseil par VM change d'abord le contrôleur, puis pose
+    iothread=1 sur chaque disque."""
+    if not sans_fil:
+        return
+    commandes = [
+        "qm set %s --%s %s" % (vmid, disque, shlex.quote(options + ",iothread=1"))
+        for disque, options in sans_fil
+    ]
+    if controleur == SCSIHW_FIL_PAR_DISQUE:
+        for (disque, _options), commande in zip(sans_fil, commandes):
+            conseils.ajouter(
+                "low",
+                "vm_iothread",
+                "%s: SCSI disk %s without iothread=1; with the 'VirtIO"
+                " SCSI single' controller each disk gets its own I/O"
+                " thread. Takes effect after a VM restart." % (qui, disque),
+                [commande],
+            )
+        return
+    conseils.ajouter(
+        "low",
+        "vm_scsihw",
+        "%s: SCSI controller '%s' (scsihw) and disk(s) %s without"
+        " iothread=1; iothread=1 gives each disk its own I/O thread only"
+        " with the 'VirtIO SCSI single' controller, so change the"
+        " controller first (the guest needs the virtio-scsi driver). Takes"
+        " effect after a VM restart."
+        % (qui, controleur, ", ".join(d for d, _o in sans_fil)),
+        ["qm set %s --scsihw %s" % (vmid, SCSIHW_FIL_PAR_DISQUE)] + commandes,
+    )
+
+
+def _ids(texte):
+    """L'ensemble des identifiants d'une liste « 101,102 » ou « 101 102 »."""
+    return set(re.split(r"[,; ]+", texte or "")) - {""}
+
+
+def jobs_sauvegarde(racine):
+    """Les jobs vzdump actifs, [{"all", "vmid", "exclude", "pool", "node"}] :
+    /etc/pve/jobs.cfg (Proxmox 7 et plus, « enabled 0 » écarté) et
+    /etc/pve/vzdump.cron (plus ancien : les identifiants avant la première
+    option, puis --all, --exclude, --pool, --node). "node" vide : le job
+    tourne sur tous les nœuds."""
+    jobs = []
+    for genre, _nom, o in analyser_sections_pve(lire(racine, "/etc/pve/jobs.cfg")):
+        if genre != "vzdump" or o.get("enabled") == "0":
+            continue
+        jobs.append(
+            {
+                "all": o.get("all") == "1",
+                "vmid": _ids(o.get("vmid")),
+                "exclude": _ids(o.get("exclude")),
+                "pool": o.get("pool", ""),
+                "node": o.get("node", ""),
+            }
+        )
+    for ligne in (lire(racine, "/etc/pve/vzdump.cron") or "").splitlines():
+        mots = ligne.split()
+        if not mots or mots[0].startswith("#") or "vzdump" not in mots:
+            continue
+        reste = mots[mots.index("vzdump") + 1 :]
+        ids, options, cle = set(), {}, None
+        for mot in reste:
+            if mot.startswith("--"):
+                cle = mot[2:]
+                options[cle] = ""
+            elif cle is None:
+                ids.add(mot)
+            else:
+                options[cle] = mot
+                cle = None
+        jobs.append(
+            {
+                "all": options.get("all") in ("1", ""),
+                "vmid": ids,
+                "exclude": _ids(options.get("exclude")),
+                "pool": options.get("pool", ""),
+                "node": options.get("node", ""),
+            }
+        )
+    return jobs
+
+
+def nom_noeud(racine):
+    """Le nom du nœud Proxmox (nom d'hôte court) : /etc/hostname, sinon,
+    hors d'une racine de test, le nom du noyau ; "" s'il est inconnu."""
+    texte = lire(racine, "/etc/hostname")
+    if texte and texte.split():
+        return texte.split()[0].split(".")[0]
+    return "" if racine else os.uname().nodename.split(".")[0]
+
+
+def dans_un_job(vmid, jobs, noeud=""):
+    """Vrai si un job vzdump couvre l'invité : nommé, « all » sans
+    l'exclure, ou un job par pool de ressources, dont les membres ne se
+    lisent pas ici et qui est supposé le couvrir. Un job réservé à un
+    autre nœud que `noeud` (option node) ne couvre rien ici ; `noeud` vide
+    (inconnu) ne l'écarte pas."""
+    for job in jobs:
+        if noeud and job.get("node") and job["node"] != noeud:
+            continue
+        if job["pool"] or vmid in job["vmid"]:
+            return True
+        if job["all"] and vmid not in job["exclude"]:
+            return True
+    return False
+
+
+def _cle_config(texte, cle, defaut=""):
+    m = re.search(r"^%s:\s*(.+?)\s*$" % cle, texte, re.M)
+    return m.group(1) if m else defaut
+
+
+def _conseils_disques_hors_sauvegarde(vmid, qui, genre, texte, conseils):
+    """Les disques d'un invité que ses sauvegardes ne contiennent pas : un
+    point de montage mpN de conteneur sans backup=1 (seul rootfs est
+    sauvegardé par défaut ; un dossier de l'hôte, monté par chemin, n'est
+    jamais sauvegardé par Proxmox et n'est pas jugé ici), un disque de VM
+    en backup=0."""
+    if genre == "lxc":
+        for m in re.finditer(r"^(mp\d+):\s*([^,\s]+)(?:,(\S*))?\s*$", texte, re.M):
+            cle, volume, options = m.group(1), m.group(2), m.group(3) or ""
+            if volume.startswith("/") or re.search(r"(?:^|,)backup=1(?:,|$)", options):
+                continue
+            ou = re.search(r"(?:^|,)mp=([^,]+)", options)
+            garde = [o for o in options.split(",") if o and o != "backup=0"]
+            conseils.ajouter(
+                "high",
+                "guest_mountpoint_no_backup",
+                "%s: mount point %s (%s) is NOT in the backups (backup=1"
+                " missing); a restore brings back the system without the"
+                " data of this mount point." % (qui, cle, ou.group(1) if ou else "?"),
+                [
+                    "pct set %s --%s %s"
+                    % (
+                        vmid,
+                        cle,
+                        shlex.quote(",".join([volume] + garde + ["backup=1"])),
+                    )
+                ],
+            )
+        return
+    for m in re.finditer(r"^((?:scsi|virtio|sata|ide)\d+):\s*(\S+)\s*$", texte, re.M):
+        disque, options = m.group(1), m.group(2)
+        if "media=cdrom" in options or options.startswith("none"):
+            continue
+        if not re.search(r"(?:^|,)backup=0(?:,|$)", options):
+            continue
+        conseils.ajouter(
+            "high",
+            "vm_disk_no_backup",
+            "%s: disk %s is excluded from the backups (backup=0); a restore"
+            " brings the VM back without it." % (qui, disque),
+            [
+                "qm set %s --%s %s"
+                % (
+                    vmid,
+                    disque,
+                    shlex.quote(
+                        ",".join(o for o in options.split(",") if o != "backup=0")
+                    ),
+                )
+            ],
+        )
+
+
+def _conseil_verrou(vmid, qui, genre, texte, actives, conseils):
+    """Un invité verrouillé (lock:) sans tâche en cours : sauvegarde ou
+    instantané interrompu, `pct|qm unlock` proposé. Seuls les verrous de
+    VERROUS_DE_TACHE sont jugés. Rien n'est proposé quand les tâches en
+    cours sont illisibles (`actives` à None), pendant une tâche de cet
+    invité, pendant une tâche disque sans invité dans son UPID (un vzdump
+    de plusieurs invités verrouille chacun à son tour) ni pendant un
+    clonage, dont le verrou est sur l'invité cible."""
+    verrou = _cle_config(texte, "lock")
+    if verrou not in VERROUS_DE_TACHE or actives is None or actives.get(vmid):
+        return
+    if any(t in TYPES_TACHES_DISQUE for t in actives.get("", ())) or any(
+        t in TYPES_TACHES_CLONE for types in actives.values() for t in types
+    ):
+        return
+    outil = "pct" if genre == "lxc" else "qm"
+    conseils.ajouter(
+        "low",
+        "guest_locked",
+        "%s: locked (%s) and no task of it is running; a backup or a"
+        " snapshot was interrupted, and backups and changes are refused"
+        " while the lock stays." % (qui, verrou),
+        [
+            "%s unlock %s   # only when no backup or snapshot of it is running"
+            % (outil, vmid)
+        ],
+    )
+
+
+def _sauvegarde_recente(taches, maintenant):
+    """Vrai si une tâche vzdump a réussi (OK ou WARNINGS) dans les
+    SAUVEGARDE_AGE_MAX_J derniers jours."""
+    depuis = maintenant - SAUVEGARDE_AGE_MAX_J * 86400
+    return any(
+        t[2] == "vzdump"
+        and t[1] >= depuis
+        and (t[4].startswith("OK") or t[4].startswith("WARNINGS"))
+        for t in taches
+    )
+
+
+def conseils_perte_donnees(racine, noms, faits, conseils, maintenant, taches):
+    """Ce qui, dans la configuration des invités de /etc/pve, perd des
+    données à la première panne, chaque correction AFFICHÉE et jamais
+    lancée : disques hors des sauvegardes, invité en marche hors de tout
+    job vzdump, aucune sauvegarde réussie depuis SAUVEGARDE_AGE_MAX_J
+    jours, mémoire promise aux invités en marche au-delà de la RAM, et
+    verrou laissé par une tâche interrompue. Les modèles (template: 1) sont
+    ignorés. `taches` (taches_pve) à None : l'absence de sauvegarde n'est
+    pas affirmée. Les invités en marche viennent des cgroups v2 ; sans
+    eux, les contrôles qui en dépendent sont sautés."""
+    en_marche = set(cgroups_invites(racine)) if faits.get("cgroup_v2") else None
+    jobs = jobs_sauvegarde(racine)
+    noeud = nom_noeud(racine)
+    actives = taches_actives(racine)
+    promis_mio = 0
+    invites = 0
+    for vmid, (genre, nom, texte) in sorted(
+        noms.items(), key=lambda x: int(x[0]) if x[0].isdigit() else 0
+    ):
+        if re.search(r"^template:\s*1\b", texte, re.M):
+            continue
+        invites += 1
+        qui = "%s %s (%s)" % (
+            "Container" if genre == "lxc" else "VM",
+            vmid,
+            nom or "?",
+        )
+        _conseils_disques_hors_sauvegarde(vmid, qui, genre, texte, conseils)
+        _conseil_verrou(vmid, qui, genre, texte, actives, conseils)
+        if en_marche is None or vmid not in en_marche:
+            continue
+        memoire = re.search(r"^memory:\s*(?:current=)?(\d+)", texte, re.M)
+        promis_mio += int(memoire.group(1)) if memoire else 512
+        if jobs and not dans_un_job(vmid, jobs, noeud):
+            conseils.ajouter(
+                "high",
+                "guest_no_backup_job",
+                "%s: running and in no scheduled backup job; nothing to"
+                " restore if its disk is lost." % qui,
+                ["cat /etc/pve/jobs.cfg"],
+            )
+    if not invites or (en_marche is not None and not en_marche):
+        return
+    commandes = [
+        "cat /etc/pve/jobs.cfg",
+        "tail -n 20 /var/log/pve/tasks/index",
+    ]
+    if taches is None:
+        if not jobs:
+            conseils.ajouter(
+                "high",
+                "backups_none_recent",
+                "Host: no scheduled backup job; whether a backup ran"
+                " recently is unknown, the task index"
+                " (/var/log/pve/tasks/index) could not be read.",
+                commandes,
+            )
+    elif not _sauvegarde_recente(taches, maintenant):
+        conseils.ajouter(
+            "high",
+            "backups_none_recent",
+            "Host: %s and no successful backup in the last %d days; nothing"
+            " recent to restore for any guest."
+            % (
+                "backup jobs are scheduled" if jobs else "no scheduled backup job",
+                SAUVEGARDE_AGE_MAX_J,
+            ),
+            commandes,
+        )
+    total_mio = (faits.get("mem_total_kib") or 0) // 1024
+    if total_mio and promis_mio > total_mio:
+        conseils.ajouter(
+            "high",
+            "guests_memory_overcommit",
+            "Host: the running guests are promised %.1f GiB of memory for"
+            " %.1f GiB in the machine (%d %%); when they use it, the host"
+            " kills processes (OOM) or swaps."
+            % (
+                promis_mio / 1024.0,
+                total_mio / 1024.0,
+                promis_mio * 100 // total_mio,
+            ),
+        )
+
+
+def heures_attente(ech):
+    """[(début de l'heure, « AAAA-MM-JJ HHh », moyenne de PSI io some)] des
+    heures de l'horloge locale de la mesure, attente décroissante. Une
+    heure de moins de HEURE_ECHANTILLONS_MIN échantillons, ou dont les
+    intervalles (« dt » de chaque échantillon, qui finit à « wall ») couvrent
+    moins de HEURE_COUVERTURE_MIN de ses 3600 s, est écartée."""
+    heures = {}
+    for s in ech:
+        valeur = s.get("psi", {}).get("io", {}).get("some")
+        if valeur is None or not s.get("wall"):
+            continue
+        debut = datetime.datetime.fromtimestamp(s["wall"]).replace(
+            minute=0, second=0, microsecond=0
+        )
+        heures.setdefault(debut, []).append((valeur, s.get("dt") or 0))
+    res = [
+        (
+            time.mktime(debut.timetuple()),
+            debut.strftime("%Y-%m-%d %Hh"),
+            sum(x[0] for x in v) / len(v),
+        )
+        for debut, v in heures.items()
+        if len(v) >= HEURE_ECHANTILLONS_MIN
+        and sum(x[1] for x in v) >= HEURE_COUVERTURE_MIN * 3600
+    ]
+    return sorted(res, key=lambda x: (-x[2], x[0]))
+
+
+def attente_concentree(ech):
+    """(pire quart des heures, part de l'attente qu'il porte, moyenne des
+    autres heures), ou None : moins de HEURES_MIN heures complètes, ou
+    aucune attente. Le pire quart compte au moins une heure."""
+    heures = heures_attente(ech)
+    if len(heures) < HEURES_MIN:
+        return None
+    total = sum(h[2] for h in heures)
+    if total <= 0:
+        return None
+    k = max(1, len(heures) // 4)
+    pires, autres = heures[:k], heures[k:]
+    return (
+        pires,
+        sum(h[2] for h in pires) / total,
+        sum(h[2] for h in autres) / len(autres),
+    )
+
+
+def invite_le_plus_charge(invites, pools_rotatifs, pools_rapides=()):
+    """Le vmid de l'invité qui demande le plus aux disques, ou None quand
+    aucun n'a d'activité mesurée. `invites` est déjà trié (opérations,
+    puis débit). Un invité dont tous les pools sont dans `pools_rapides`
+    (SSD ou NVMe seulement) est écarté : il ne profiterait pas d'un SSD.
+    Un invité sur un pool rotatif (`pools_rotatifs`) reste candidat, comme
+    un invité sans pool ZFS, qui peut vivre sur des disques rotatifs hors
+    ZFS (LVM, dossier) ; le tri par opérations place d'abord les invités
+    ZFS mesurés."""
+    rapides = set(pools_rapides) - set(pools_rotatifs)
+    actifs = [
+        g
+        for g in invites
+        if (_operations(g) > 0 or (g["io_bytes_s_avg"] or 0) > 0)
+        and not (g.get("pools") and set(g["pools"]) <= rapides)
+    ]
+    return actifs[0]["vmid"] if actifs else None
+
+
+def _taches_dans(heures, taches):
+    """« type id HH:MM-HH:MM » des tâches Proxmox de TYPES_TACHES_DISQUE
+    qui recouvrent une des `heures` [(début, libellé, moyenne)], triées et
+    sans doublon."""
+    res = set()
+    for debut, _libelle, _moyenne in heures:
+        for a, b, genre, ident, _statut in taches or ():
+            if genre not in TYPES_TACHES_DISQUE:
+                continue
+            if a < debut + 3600 and b > debut:
+                res.add(
+                    "%s%s %s-%s"
+                    % (
+                        genre,
+                        " " + ident if ident else "",
+                        datetime.datetime.fromtimestamp(a).strftime("%H:%M"),
+                        datetime.datetime.fromtimestamp(b).strftime("%H:%M"),
+                    )
+                )
+    return sorted(res)
+
+
+def reponse_ssd(faits, disques, zfs, io_psi, invites, ech=None, taches=None):
     """« Des disques SSD sont-ils justifiés ? »
 
     Candidats : les disques physiques rotatifs qui PORTENT de la charge
@@ -2584,9 +3641,17 @@ def reponse_ssd(faits, disques, zfs, io_psi, invites):
     ne vise donc pas un disque rotatif oisif. not_yet : un candidat à
     « watch », ou une pression modérée imputable aux rotatifs. no sinon.
 
-    `zfs` à None alors que faits["zfs_loaded"] est vrai : les pools n'ont
-    pas pu être lus, l'appartenance d'un disque à un pool est inconnue et
-    la raison le dit au lieu d'affirmer qu'il n'en a aucun.
+    not_whole_day remplace yes quand, sur une mesure d'au moins HEURES_MIN
+    heures (`ech`), le pire quart des heures porte
+    PART_HEURES_CONCENTREES de l'attente et que les autres heures restent
+    sous IO_PSI_ATTN : sauvegardes ou vérifications nocturnes, que des SSD
+    ne changeraient pas pour les heures d'usage. "hours" liste ces heures,
+    "tasks" les tâches Proxmox (`taches`, taches_pve) qui y ont tourné.
+
+    "guest" nomme l'invité qui demande le plus aux pools rotatifs, ou
+    None. `zfs` à None alors que faits["zfs_loaded"] est vrai : les pools
+    n'ont pas pu être lus, l'appartenance d'un disque à un pool est
+    inconnue et la raison le dit au lieu d'affirmer qu'il n'en a aucun.
     """
     rotatifs = sorted(
         nom
@@ -2607,6 +3672,9 @@ def reponse_ssd(faits, disques, zfs, io_psi, invites):
         "rotational_disks": actifs,
         "reason": "",
         "steps": [],
+        "guest": None,
+        "hours": [],
+        "tasks": [],
     }
     if not rotatifs:
         res["reason"] = "no rotational (HDD) disk on this host"
@@ -2643,7 +3711,51 @@ def reponse_ssd(faits, disques, zfs, io_psi, invites):
     full = io_psi.get("full_avg") or 0
     limites = [d for d in actifs if (disques.get(d) or {}).get("level") == "limiting"]
     surveilles = [d for d in actifs if (disques.get(d) or {}).get("level") == "watch"]
-    if limites or (majorite and (some >= IO_PSI_LIMITE or full >= IO_FULL_LIMITE)):
+    pools_rotatifs = {
+        nom
+        for nom, p in ((zfs or {}).get("pools") or {}).items()
+        if "HDD" in (p.get("media") or [])
+    }
+    pools_rapides = {
+        nom
+        for nom, p in ((zfs or {}).get("pools") or {}).items()
+        if p.get("media") and set(p["media"]) <= {"SSD", "NVMe"}
+    }
+    res["guest"] = invite_le_plus_charge(invites, pools_rotatifs, pools_rapides)
+    goulot = limites or (majorite and (some >= IO_PSI_LIMITE or full >= IO_FULL_LIMITE))
+    concentree = attente_concentree(ech or []) if goulot else None
+    if (
+        concentree
+        and concentree[1] >= PART_HEURES_CONCENTREES
+        and concentree[2] < IO_PSI_ATTN
+    ):
+        pires, part_pires, autres = concentree
+        res["answer"] = "not_whole_day"
+        res["hours"] = [
+            {"hour": libelle, "io_some_avg": moyenne}
+            for _debut, libelle, moyenne in pires
+        ]
+        res["tasks"] = _taches_dans(pires, taches)
+        res["reason"] = (
+            "the waits for the rotational disks (%s) are concentrated in a"
+            " few hours: %.0f %% of the wait in %s; the other hours %.1f %%"
+            " on average (all tasks over the whole measurement %.1f %%)."
+            " Move or lighten the work of those hours (backups to another"
+            " disk or a Proxmox Backup Server, dumps at other times) instead"
+            " of buying SSD, and measure the busy hours of the day before"
+            " deciding"
+            % (
+                ", ".join(actifs),
+                part_pires * 100,
+                ", ".join(
+                    "%s (%.1f %%)" % (libelle, moyenne)
+                    for _debut, libelle, moyenne in pires
+                ),
+                autres,
+                full,
+            )
+        )
+    elif goulot:
         res["answer"] = "yes"
         res["reason"] = (
             "the rotational disks (%s) are a measured bottleneck: tasks"
@@ -2670,7 +3782,7 @@ def reponse_ssd(faits, disques, zfs, io_psi, invites):
                 etapes.append("a mirrored SSD log device (SLOG) for synchronous writes")
         etapes.append(
             "then SSD storage for the busiest guest%s"
-            % (" (%s)" % invites[0]["vmid"] if invites else "")
+            % (" (%s)" % res["guest"] if res["guest"] else "")
         )
         res["steps"] = etapes
     elif surveilles or (majorite and some >= IO_PSI_ATTN):
@@ -2690,19 +3802,42 @@ def reponse_ssd(faits, disques, zfs, io_psi, invites):
     return res
 
 
-def analyser(ech, faits, zfs, blocs, noms, racine, invites_ignores, cumul=None):
-    """Toutes les sections du rapport, au format du JSON (sans l'en-tête)."""
+def analyser(
+    ech,
+    faits,
+    zfs,
+    blocs,
+    noms,
+    racine,
+    invites_ignores,
+    cumul=None,
+    maintenant=None,
+    taches_vues=None,
+):
+    """Toutes les sections du rapport, au format du JSON (sans l'en-tête).
+    `maintenant` (epoch, l'horloge murale par défaut) date la fin de la
+    mesure ; `taches_vues` liste les tâches de l'hôte qui chargeaient le
+    disque au début ou à la fin (taches_hote). Les tâches Proxmox
+    (taches_pve) sont lues ici, une fois, pour la réponse SSD et les
+    sauvegardes."""
+    if maintenant is None:
+        maintenant = time.time()
     conseils = Conseils()
     cpu, v_cpu = analyser_cpu(ech, faits, conseils)
     memoire, v_mem = analyser_memoire(ech, faits, conseils)
     arc = analyser_arc(ech, memoire, v_mem["level"], conseils)
     disques = analyser_disques(ech, faits, blocs, conseils, cumul)
-    io_psi = analyser_io_psi(ech)
+    io_psi = analyser_io_psi(ech, taches_vues)
     v_disques = verdict_disques(disques, io_psi)
     reseau, v_reseau = analyser_reseau(ech, racine)
     analyser_zfs(zfs, io_psi, conseils)
-    invites = None if invites_ignores else analyser_invites(ech, noms)
+    taches = taches_pve(racine) if noms else None
+    invites = None
+    if not invites_ignores:
+        invites = analyser_invites(ech, noms, pools_invites(racine))
     conseils_config_vm(noms, conseils)
+    if noms:
+        conseils_perte_donnees(racine, noms, faits, conseils, maintenant, taches)
     section_zfs = None
     if zfs is not None or arc is not None:
         section_zfs = {
@@ -2711,7 +3846,7 @@ def analyser(ech, faits, zfs, blocs, noms, racine, invites_ignores, cumul=None):
             "summary": (zfs or {}).get("summary", ""),
             "datasets_flagged": (zfs or {}).get("datasets_flagged") or [],
         }
-    ssd = reponse_ssd(faits, disques, zfs, io_psi, invites or [])
+    ssd = reponse_ssd(faits, disques, zfs, io_psi, invites or [], ech, taches)
     verdicts = {
         "cpu": v_cpu,
         "memory": v_mem,
@@ -2725,6 +3860,9 @@ def analyser(ech, faits, zfs, blocs, noms, racine, invites_ignores, cumul=None):
             "rotational_disks": [],
             "reason": "no sample taken",
             "steps": [],
+            "guest": None,
+            "hours": [],
+            "tasks": [],
         }
     return {
         "cpu": cpu,
@@ -2935,6 +4073,30 @@ def _texte_disques(disques, io_psi, faits, rendu):
             out.append(
                 "  %s %s: SMART health FAILED" % (rendu.etiquette("limiting"), dev)
             )
+        signes = {
+            int(i): b for i, b in (info.get("smart_attributes") or {}).items() if b
+        }
+        if signes:
+            out.append(
+                "  %s %s: SMART %s"
+                % (
+                    rendu.etiquette(
+                        "limiting"
+                        if set(signes) & set(ATTRIBUTS_SMART_GRAVES)
+                        else "watch"
+                    ),
+                    dev,
+                    ", ".join(
+                        "%s %d" % (ATTRIBUTS_SMART[i], b)
+                        for i, b in sorted(signes.items())
+                    ),
+                )
+            )
+    for tableau in faits.get("md_degraded") or []:
+        out.append(
+            "  %s software RAID %s degraded %s"
+            % (rendu.etiquette("limiting"), tableau["name"], tableau["status"])
+        )
     out.append(
         "  (wait = 95th percentile of the samples with activity; utilisation"
         " is judged on rotational disks only, flash serves requests in"
@@ -2950,6 +4112,21 @@ def _texte_disques(disques, io_psi, faits, rendu):
                 fmt(io_psi["some_max"], "{:.0f}"),
                 fmt(io_psi["full_avg"]),
             )
+        )
+    groupes = io_psi.get("groups") or {}
+    if groupes:
+        out.append(
+            "  disk wait by group (cgroup io.pressure): "
+            + ", ".join(
+                "%s %.1f %%" % (g, groupes[g]) for g in GROUPES_CGROUP if g in groupes
+            )
+            + " (lxc, qemu.slice: the guests; system.slice: services of the"
+            " host, backups included; user.slice: sessions)"
+        )
+    if io_psi.get("host_tasks"):
+        out.append(
+            "  host tasks loading the disks, seen at the start or the end of"
+            " the measurement: " + ", ".join(io_psi["host_tasks"])
         )
     out.append("")
     return out
@@ -3000,10 +4177,38 @@ def _texte_pool(nom, pool, rendu):
     ]
     if parties:
         out.append(
-            "    average waits since the pool was imported: " + ", ".join(parties)
+            "    average waits during the measurement (zpool iostat -y): "
+            + ", ".join(parties)
         )
     if pool["scrub"]:
         out.append("    %s %s" % (rendu.etiquette("watch"), pool["scrub"]))
+    for e in pool.get("device_errors") or []:
+        out.append(
+            "    %s errors on %s (%s): read %s, write %s, checksum %s"
+            % (
+                rendu.etiquette("limiting"),
+                e["device"],
+                e["state"],
+                e["read"],
+                e["write"],
+                e["cksum"],
+            )
+        )
+    if pool.get("data_errors"):
+        out.append(
+            "    %s errors: %s" % (rendu.etiquette("limiting"), pool["data_errors"])
+        )
+    etat, age = pool.get("scrub_state"), pool.get("scrub_age_days")
+    if etat == "done" and age is not None:
+        out.append(
+            "    %slast scrub %.0f days ago"
+            % (
+                rendu.etiquette("watch") + " " if age > SCRUB_AGE_MAX_J else "",
+                age,
+            )
+        )
+    elif etat == "never":
+        out.append("    %s no completed scrub" % rendu.etiquette("watch"))
     return out
 
 
@@ -3056,10 +4261,15 @@ def _texte_invites(invites, ignores, top):
         ]
     if not invites:
         return []
-    gabarit = "  %5s %-4s %-22s %8s %6s  %10s  %9s  %9s %6s"
+    avec_zfs = any(g.get("io_source") == "zfs" for g in invites)
+    gabarit = "  %5s %-4s %-22s %8s %6s  %10s  %9s  %8s %7s  %9s %6s"
     out = [
         "GUESTS - the %d busiest on the disks (cgroup of each running"
-        " container or VM)" % min(top, len(invites)),
+        " container or VM%s)"
+        % (
+            min(top, len(invites)),
+            ", ZFS counters of its datasets" if avec_zfs else "",
+        ),
         gabarit
         % (
             "id",
@@ -3069,6 +4279,8 @@ def _texte_invites(invites, ignores, top):
             "peak",
             "memory",
             "disk MB/s",
+            "writes/s",
+            "reads/s",
             "disk wait",
             "peak",
         ),
@@ -3085,6 +4297,8 @@ def _texte_invites(invites, ignores, top):
                 fmt(g["cpu_max"], "{:.0f}%"),
                 go(g["mem_bytes"]),
                 fmt(None if debit is None else debit / 1048576.0, "{:.2f}"),
+                fmt(g.get("writes_s_avg")),
+                fmt(g.get("reads_s_avg")),
                 fmt(g["io_psi_some_avg"], "{:.1f}%"),
                 fmt(g["io_psi_some_max"], "{:.0f}%"),
             )
@@ -3093,12 +4307,19 @@ def _texte_invites(invites, ignores, top):
         "  (CPU: 100 % = one full core; disk wait: % of the time the"
         " guest's tasks waited for the disk, the latency felt inside it)"
     )
+    if avec_zfs:
+        out.append(
+            "  (MB/s, writes/s, reads/s: logical operations on the guest's"
+            " ZFS datasets, ARC hits included and before compression, what"
+            " it asks of the pool; '-': not on ZFS, MB/s from its cgroup)"
+        )
     out.append("")
     return out
 
 
 TITRES_SSD = {
     "yes": ("1;31", "YES"),
+    "not_whole_day": ("1;33", "NOT FOR THE WHOLE DAY"),
     "not_yet": ("1;33", "NOT YET"),
     "no": ("1;32", "NO"),
     "not_applicable": ("0", "NOT APPLICABLE"),
@@ -3127,15 +4348,36 @@ def _texte_verdict_ssd(r, rendu):
     out.append("  %s: %s." % (rendu.colorer(code, titre), s["reason"]))
     if s.get("steps"):
         out.append("  Cheaper steps first, in order: " + "; ".join(s["steps"]) + ".")
-    attentes = [g for g in (r["guests"] or []) if g["io_psi_some_avg"]]
-    if attentes:
-        g = max(attentes, key=lambda x: x["io_psi_some_avg"])
-        out.append(
-            "  Guest that waited most for the disk: %s %s (%.1f %% of its"
-            " time)." % (g["vmid"], g["name"], g["io_psi_some_avg"])
-        )
+    if s.get("tasks"):
+        out.append("  Proxmox tasks in those hours: " + ", ".join(s["tasks"]) + ".")
+    out.extend(_texte_invite_en_attente(r))
     out.append("")
     return out
+
+
+def _texte_invite_en_attente(r):
+    """L'invité qui a le plus attendu le disque, à partir de
+    ATTENTE_INVITE_MIN_PCT ; sinon, quand l'hôte attend (IO_PSI_ATTN)
+    alors que des invités sont mesurés, la phrase qui place l'attente dans
+    les tâches de l'hôte, nommées si elles ont été vues."""
+    invites = r["guests"] or []
+    attentes = [
+        g for g in invites if (g["io_psi_some_avg"] or 0) >= ATTENTE_INVITE_MIN_PCT
+    ]
+    if attentes:
+        g = max(attentes, key=lambda x: x["io_psi_some_avg"])
+        return [
+            "  Guest that waited most for the disk: %s %s (%.1f %% of its"
+            " time)." % (g["vmid"], g["name"], g["io_psi_some_avg"])
+        ]
+    if invites and (r["io_psi"].get("some_avg") or 0) >= IO_PSI_ATTN:
+        taches = r["io_psi"].get("host_tasks") or []
+        return [
+            "  No guest waited for the disk during this measurement: the"
+            " wait is in the tasks of the host itself (backup, copy, scrub,"
+            " ZFS)%s." % (" - seen running: " + ", ".join(taches) if taches else "")
+        ]
+    return []
 
 
 def _texte_conseils(r):
@@ -3531,7 +4773,8 @@ def construire_parseur():
         default=8,
         metavar="N",
         help="number of guests shown in the text report, busiest on the"
-        " disks first (default: 8)",
+        " disks first: operations on their ZFS datasets, else throughput"
+        " (default: 8)",
     )
     parseur.add_argument(
         "-v",
@@ -3605,6 +4848,13 @@ def _noter(args, racine, faits, notes, systeme):
             "not root: SMART health and some ZFS details are unavailable"
             " (sudo for a complete report)"
         )
+    elif not systeme.which("smartctl") and any(
+        d["physical"] and d["kind"] != "virtual" for d in faits["disks"].values()
+    ):
+        notes.append(
+            "smartctl not found: the SMART health of the disks is not"
+            " checked (install it with: apt install smartmontools)"
+        )
     if not faits["pve"]:
         notes.append("not a Proxmox VE host (pveversion not found)")
     if faits["in_container"]:
@@ -3644,17 +4894,65 @@ def _noter_fin(args, notes, interrompu, nombre, panne_csv):
         notes.append("no sample: nothing measured")
 
 
+def commande_iostat(duree):
+    """« zpool iostat -y -l -H -p DURÉE 1 » : une seule ligne par pool,
+    imprimée après DURÉE secondes, avec les attentes moyennes de cette
+    fenêtre ; -y omet la ligne des moyennes depuis l'import du pool."""
+    return [
+        "zpool",
+        "iostat",
+        "-y",
+        "-l",
+        "-H",
+        "-p",
+        str(max(1, int(duree))),
+        "1",
+    ]
+
+
+def _iostat_demarrer(args, systeme, zfs):
+    """(processus, argv) de commande_iostat lancée en arrière-plan pour la
+    durée de la mesure, ou (None, None) sans pool ou sans `demarrer`."""
+    demarrer = getattr(systeme, "demarrer", None)
+    if not (zfs or {}).get("pools") or demarrer is None:
+        return None, None
+    argv = commande_iostat(args.duration)
+    return demarrer(argv), argv
+
+
+def _iostat_recolter(systeme, proc, argv, zfs, notes):
+    """Les attentes de la fenêtre dans pool["latency_ms"] ; une commande
+    sans réponse ni ligne lisible laisse une note. Une mesure interrompue
+    a déjà abandonné la commande, dont la fenêtre n'est pas finie."""
+    if proc is None:
+        return
+    _code, sortie = systeme.recolter(proc, argv, DELAI_COMMANDE_S)
+    attentes = analyser_iostat(sortie)
+    for nom, pool in zfs["pools"].items():
+        pool["latency_ms"] = attentes.get(nom, {})
+    if not attentes:
+        notes.append(
+            "zpool iostat gave no reading over the measurement: the pool"
+            " waits are missing"
+        )
+
+
 def _mesurer(args, racine, systeme, blocs, contexte, fichier_csv, erreur):
     """(échantillons, interrompu, début mur, panne du CSV ou None) ; le
     CSV est fermé à la fin, quelle qu'elle soit, sans que son erreur
-    n'empêche le rapport."""
-    faits, zfs, invites_ignores, intervalle, cumul = contexte
+    n'empêche le rapport. « zpool iostat -y » tourne en arrière-plan
+    pendant la mesure (commande_iostat) : ses attentes portent sur la
+    même fenêtre que les échantillons."""
+    faits, zfs, invites_ignores, intervalle, cumul, notes = contexte
     disques_csv = sorted(n for n, i in faits["disks"].items() if i["physical"])
     pools = sorted((zfs or {}).get("pools") or {})
     ecrivain = None
     if fichier_csv is not None:
         ecrivain = EcrivainCsv(fichier_csv, disques_csv, erreur)
+    iostat, argv_iostat = None, None
+    interrompu = True
     try:
+        iostat, argv_iostat = _iostat_demarrer(args, systeme, zfs)
         print(
             "Measuring for %s, one sample every %g s (%d disk(s)%s) - Ctrl-C"
             " stops early and still gives the report."
@@ -3681,6 +4979,10 @@ def _mesurer(args, racine, systeme, blocs, contexte, fichier_csv, erreur):
     finally:
         if ecrivain is not None:
             ecrivain.fermer()
+        if iostat is not None and interrompu:
+            systeme.arreter(iostat)
+            iostat = None
+    _iostat_recolter(systeme, iostat, argv_iostat, zfs, notes)
     return ech, interrompu, debut_mur, ecrivain and ecrivain.panne
 
 
@@ -3758,18 +5060,20 @@ def _main(argv, systeme, sortie, erreur, priorite_basse):
         return 130
     invites_ignores = _noter(args, racine, faits, notes, systeme)
     cumul = CumulVirtuels(blocs)
+    taches_vues = set(taches_hote(racine))
     echantillons, interrompu, debut_mur, panne_csv = _mesurer(
         args,
         racine,
         systeme,
         blocs,
-        (faits, zfs, invites_ignores, intervalle, cumul),
+        (faits, zfs, invites_ignores, intervalle, cumul, notes),
         fichier_csv,
         erreur,
     )
     cout = systeme.temps_cpu() - debut_cpu
     _noter_fin(args, notes, interrompu, len(echantillons), panne_csv)
     try:
+        taches_vues.update(taches_hote(racine))
         sections = analyser(
             echantillons,
             faits,
@@ -3779,6 +5083,8 @@ def _main(argv, systeme, sortie, erreur, priorite_basse):
             racine,
             invites_ignores,
             cumul,
+            maintenant=systeme.maintenant(),
+            taches_vues=sorted(taches_vues),
         )
     except KeyboardInterrupt:
         print("\nInterrupted (Ctrl-C) while analysing.", file=erreur)

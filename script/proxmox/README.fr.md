@@ -153,6 +153,57 @@ marche, nommés d'après `/etc/pve`. Les disques d'un pool sont lus dans ses
 propres vdev (`zpool status -P -L`) : un HDD de sauvegarde oisif, hors de
 tout pool, ne fait jamais répondre « oui, des SSD ».
 
+**Invités sur ZFS.** ZFS ne passe pas par la couche bloc : l'`io.stat` du
+cgroup d'un invité y reste à zéro. Le débit, les lectures et les écritures
+par seconde d'un invité viennent donc des compteurs `objset` de ses
+datasets et zvols (`/proc/spl/kstat/zfs/<pool>/objset-*`), quatre nombres
+par invité quel que soit son nombre de disques. Ces compteurs sont
+logiques — succès de l'ARC compris, écritures avant compression — : ils
+montrent ce que l'invité demande au pool. Les invités sont triés par
+opérations, ceux hors de ZFS ensuite par débit, et la réponse SSD ne nomme
+un invité que s'il a une activité mesurée sur un pool rotatif. Les
+attentes des pools viennent de `zpool iostat -y`, lancé en arrière-plan
+sur la mesure elle-même, jamais des moyennes depuis l'import du pool.
+
+**Fiabilité et perte de données.** Sans aucun état entre deux passages,
+l'audit juge aussi : des compteurs READ, WRITE ou CKSUM non nuls et une
+ligne `errors:` autre que « No known data errors » dans `zpool status`,
+même sur un pool ONLINE ; un dernier scrub de plus de 40 jours ou aucun
+scrub mené à terme ; un RAID logiciel dégradé dans `/proc/mdstat` ; les
+attributs SMART bruts 5, 187, 197 et 198 (`smartctl -n standby -H -A`, un
+disque en veille laissé endormi). En root sans `smartctl`, il note que la
+santé des disques n'est pas vérifiée et affiche
+`apt install smartmontools`. Dans `/etc/pve`, il signale ce qui perd des
+données à la première panne : un point de montage `mpN` de conteneur sans
+`backup=1`, un disque de VM en `backup=0` ou en `cache=unsafe` (relevé en
+high), un invité en marche hors de tout job vzdump (`jobs.cfg`, ou
+`vzdump.cron` sur un hôte plus ancien ; un job réservé à un autre nœud ne
+compte pas), aucune sauvegarde réussie depuis
+7 jours (index des tâches), et plus de mémoire promise aux invités en
+marche que l'hôte n'en a. Les modèles sont ignorés. Un invité resté
+verrouillé par une tâche interrompue ne se voit proposer `pct unlock` ou
+`qm unlock` que si `/var/log/pve/tasks/active` ne montre aucune tâche de
+lui en cours, aucune sauvegarde de plusieurs invités et aucun clonage ;
+`suspended` (VM hibernée) et `mounted` ne reçoivent jamais d'unlock.
+`iothread=1` est conseillé avec le changement de contrôleur quand `scsihw`
+n'est pas `virtio-scsi-single`, et `sync=standard` sur un pool rotatif sans
+périphérique de log s'accompagne du conseil d'ajouter d'abord un log SSD en
+miroir.
+
+**Quand les disques font attendre.** L'attente est répartie par cgroup de
+premier niveau (`lxc`, `qemu.slice`, `system.slice`, `user.slice`, d'après
+le delta d'`io.pressure`) et les tâches de l'hôte qui chargent les disques
+— vzdump, zfs send ou scrub, rsync, compression — sont nommées, vues au
+début ou à la fin de la mesure. Un invité n'est nommé comme celui qui a le
+plus attendu qu'à partir de 0,05 % de son temps ; en dessous, pendant que
+l'hôte attend, le rapport place l'attente dans les tâches de l'hôte
+lui-même. Sur trois heures complètes ou plus (une heure entamée ou finie
+pendant la mesure ne compte pas), quand le pire quart des heures porte
+60 % de l'attente et que les autres heures restent sous 5 %, la réponse SSD
+devient « pas toute la journée » (`not_whole_day` en JSON), avec ces heures
+et les tâches Proxmox qui y ont tourné : une sauvegarde nocturne ne
+justifie pas des SSD pour la journée.
+
 **Swappiness.** Le conseil suit le swap en service, lu dans `/proc/swaps`.
 Avec une zram, il recommande 100 quand la valeur est sous 60, comme
 `TODO › Exécuter › Système › Mémoire Swap` ; avec un swap sur disque seul,
@@ -181,7 +232,8 @@ et le rapport est perdu. `--json` produit un document aux clés stables,
 `--csv FICHIER` garde les échantillons bruts ; une erreur d'écriture
 (disque plein) coupe le fichier, pas l'audit. Chaque commande lancée une
 fois (`zpool`, `zfs`, `smartctl`) est abandonnée après 20 s, même bloquée
-sur un pool suspendu, et `smartctl` laisse dormir un disque en veille.
+sur un pool suspendu, comme `zpool iostat -y` en arrière-plan 20 s après la
+fin de la mesure, et `smartctl` laisse dormir un disque en veille.
 Codes de sortie : 0 audit
 fait, 2 impossible (arguments, profil refusé), 130 interrompu avant la
 mesure.

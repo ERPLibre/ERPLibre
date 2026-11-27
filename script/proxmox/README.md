@@ -152,6 +152,53 @@ running container and VM, named from `/etc/pve`. A pool's disks are read
 from its own vdevs (`zpool status -P -L`): an idle backup HDD outside any
 pool never makes the answer "yes, buy SSD".
 
+**Guests on ZFS.** ZFS bypasses the block layer, so a guest's cgroup
+`io.stat` stays at zero there: the throughput, reads/s and writes/s of a
+guest come from the `objset` counters of its datasets and zvols
+(`/proc/spl/kstat/zfs/<pool>/objset-*`), four numbers per guest whatever
+its number of disks. These counters are logical — ARC hits included,
+writes before compression — so they show what the guest asks of the pool.
+Guests are sorted by operations, those off ZFS after them by throughput,
+and the SSD answer names a guest only when it has measured activity on a
+rotational pool. The pool waits come from `zpool iostat -y`, run in the
+background over the measurement itself, never from averages since the pool
+was imported.
+
+**Reliability and data loss.** Without any state between runs, the audit
+also judges: non-zero READ, WRITE or CKSUM counters and an `errors:` line
+other than "No known data errors" in `zpool status`, even on an ONLINE
+pool; a last scrub older than 40 days or no completed scrub; a degraded
+software RAID in `/proc/mdstat`; the raw SMART attributes 5, 187, 197 and
+198 (`smartctl -n standby -H -A`, a disk in standby left asleep). Run as
+root without `smartctl`, it notes that disk health is not checked and shows
+`apt install smartmontools`. From `/etc/pve` it reports what loses data at
+the first failure: a container mount point `mpN` without `backup=1`, a VM
+disk in `backup=0` or `cache=unsafe` (raised to high), a running guest in no
+vzdump job (`jobs.cfg`, or `vzdump.cron` on older hosts; a job restricted
+to another node does not count), no successful
+backup in the last 7 days (task index), and more memory promised to the
+running guests than the host has. Templates are skipped. A guest left
+locked by an interrupted task is offered `pct unlock` or `qm unlock` only
+when `/var/log/pve/tasks/active` shows no task of it running, no backup of
+several guests and no clone; `suspended` (a hibernated VM) and `mounted`
+are never offered an unlock. `iothread=1` is
+advised with the controller change when `scsihw` is not `virtio-scsi-single`,
+and `sync=standard` on a rotational pool without a log device comes with
+the advice to add a mirrored SSD log first.
+
+**When the disks wait.** Waiting is split by top-level cgroup (`lxc`,
+`qemu.slice`, `system.slice`, `user.slice`, from the delta of
+`io.pressure`) and the host tasks that load the disks — vzdump, zfs send or
+scrub, rsync, compression — are named, seen at the start or the end of the
+measurement. A guest is named as the one that waited most only from 0.05 %
+of its time; under that, while the host waits, the report places the wait
+in the host's own tasks. Over three full hours or more (an hour started or
+ended during the measurement does not count), when the worst quarter
+of the hours carries 60 % of the wait and the other hours stay under 5 %,
+the SSD answer becomes "not for the whole day" (`not_whole_day` in JSON)
+with those hours and the Proxmox tasks that ran in them: a nightly backup
+does not justify SSD for the day.
+
 **Swappiness.** The advice follows the swap in use, read from
 `/proc/swaps`. With a zram swap it recommends 100 when the value is under
 60, as `TODO › Execute › System › Swap memory` does; with a disk swap
@@ -178,7 +225,8 @@ the host itself; over ssh, a local Ctrl-C closes the connection and the
 report is lost. `--json` prints a document with stable keys, `--csv FILE`
 keeps the raw samples; a write error on it (full disk) disables the file,
 not the audit. Each one-time command (`zpool`, `zfs`, `smartctl`) is
-abandoned after 20 s, even when stuck on a suspended pool, and `smartctl`
+abandoned after 20 s, even when stuck on a suspended pool, as is the
+background `zpool iostat -y` 20 s after the measurement ends, and `smartctl`
 leaves a disk in standby asleep. Exit codes: 0 audit done, 2 could not run
 (arguments, refused profile), 130 interrupted before measuring.
 

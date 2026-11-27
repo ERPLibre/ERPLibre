@@ -3,18 +3,21 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 
 """L'audit de performance d'un hôte : lecteurs de /proc et /sys, taux,
-verdicts, réponse « SSD ? », disques des pools ZFS, invités, durée, boucle,
-sorties texte, JSON et CSV, et les gardes du fichier unique Python 3.7.
+verdicts, réponse « SSD ? », disques et santé des pools ZFS, RAID logiciel,
+attributs SMART, invités (compteurs objset, configuration qui perd des
+données), durée, boucle, sorties texte, JSON et CSV, et les gardes du
+fichier unique Python 3.7.
 
 Rien n'est mesuré sur la machine de test, hormis un essai de fumée d'une
 seconde dans un processus enfant : chaque arborescence /proc, /sys,
-/etc/pve et /dev est inventée sous un dossier temporaire passé en racine,
-et les commandes (zpool, zfs, pveversion, smartctl) passent par un faux
-système qui compte ses appels. La priorité du lanceur de tests n'est
-jamais touchée.
+/etc/pve, /var/log/pve et /dev est inventée sous un dossier temporaire
+passé en racine, et les commandes (zpool, zfs, pveversion, smartctl)
+passent par un faux système qui compte ses appels, celles d'arrière-plan
+comprises. La priorité du lanceur de tests n'est jamais touchée.
 """
 
 import ast
+import datetime
 import io
 import json
 import os
@@ -23,6 +26,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -253,6 +257,9 @@ class FauxSysteme:
         self.t = 1000.0
         self.mur = 1790000000.0
         self.appels = []
+        self.recoltes = []
+        self.delais_recolte = []
+        self.arretes = []
         self.dormis = []
         self.priorite = 0
 
@@ -269,6 +276,22 @@ class FauxSysteme:
             self.sans_reponse.append((list(argv), delai))
             return None, ""
         return self.sorties.get(tuple(argv), (0, ""))
+
+    def demarrer(self, argv):
+        """Une commande d'arrière-plan : comptée avec les autres, sa sortie
+        rendue par `recolter`."""
+        self.appels.append(list(argv))
+        if argv[0] not in self.binaires:
+            return None
+        return ("arriere-plan", tuple(argv))
+
+    def recolter(self, proc, argv, delai=20):
+        self.recoltes.append(tuple(argv))
+        self.delais_recolte.append(delai)
+        return self.sorties.get(proc[1], (0, ""))
+
+    def arreter(self, proc):
+        self.arretes.append(proc[1])
 
     def euid(self):
         return self.uid
@@ -1482,7 +1505,7 @@ CMD_LIST = (
 )
 CMD_STATUS = ("zpool", "status", "-P", "-L")
 CMD_ASHIFT = ("zpool", "get", "-H", "-p", "-o", "name,value", "ashift")
-CMD_IOSTAT = ("zpool", "iostat", "-l", "-H", "-p")
+CMD_IOSTAT = ("zpool", "iostat", "-y", "-l", "-H", "-p", "30", "1")
 CMD_STATUS_X = ("zpool", "status", "-x")
 CMD_ZFS_GET = (
     "zfs",
@@ -1525,6 +1548,16 @@ def sorties_zfs(status=STATUS):
     }
 
 
+def latences(z, sortie=IOSTAT):
+    """Les attentes de « zpool iostat -y » posées sur les pools de `z`,
+    comme à la fin d'une mesure de 30 s."""
+    systeme = FauxSysteme({CMD_IOSTAT: (0, sortie)}, binaires=("zpool",))
+    notes = []
+    proc = systeme.demarrer(list(CMD_IOSTAT))
+    hpa._iostat_recolter(systeme, proc, list(CMD_IOSTAT), z, notes)
+    return notes
+
+
 class TestZfs(unittest.TestCase):
     def faits_zfs(self, arbre, systeme=None):
         systeme = systeme or FauxSysteme(sorties_zfs(), binaires=("zpool", "zfs"))
@@ -1557,6 +1590,8 @@ class TestZfs(unittest.TestCase):
 
     def test_regles_des_pools(self):
         z, _notes, _s = self.faits_zfs(arbre_zfs(self))
+        self.assertEqual(z["pools"]["rpool"]["latency_ms"], {})
+        self.assertEqual(latences(z), [])
         self.assertEqual(z["pools"]["rpool"]["ashift"], "auto")
         self.assertIsNone(z["pools"]["rpool"]["frag_pct"])
         self.assertAlmostEqual(z["pools"]["rpool"]["latency_ms"]["syncq_w"], 40.0)
@@ -1693,12 +1728,14 @@ class TestZfs(unittest.TestCase):
             ("pveversion",),
         ):
             self.assertEqual(vus.count(commande), 1, commande)
+        self.assertEqual(systeme.recoltes, [CMD_IOSTAT])
+        self.assertEqual(systeme.delais_recolte, [hpa.DELAI_COMMANDE_S])
         smart = [x for x in vus if x[0] == "smartctl"]
         self.assertEqual(
             sorted(smart),
             [
-                ("smartctl", "-n", "standby", "-H", "/dev/nvme0n1"),
-                ("smartctl", "-n", "standby", "-H", "/dev/sda"),
+                ("smartctl", "-n", "standby", "-H", "-A", "/dev/nvme0n1"),
+                ("smartctl", "-n", "standby", "-H", "-A", "/dev/sda"),
             ],
         )
 
@@ -1852,11 +1889,11 @@ class TestZfs(unittest.TestCase):
         a = hote_complet(self)
         sorties = {
             ("pveversion",): (0, "pve-manager/8.2.2 (running kernel)\n"),
-            ("smartctl", "-n", "standby", "-H", "/dev/sda"): (
+            ("smartctl", "-n", "standby", "-H", "-A", "/dev/sda"): (
                 8,
                 "SMART overall-health self-assessment test result: FAILED!\n",
             ),
-            ("smartctl", "-n", "standby", "-H", "/dev/nvme0n1"): (
+            ("smartctl", "-n", "standby", "-H", "-A", "/dev/nvme0n1"): (
                 0,
                 "SMART Health Status: OK\n",
             ),
@@ -1896,7 +1933,7 @@ class TestZfs(unittest.TestCase):
         }
 
         def cmd(nom):
-            return ("smartctl", "-n", "standby", "-H", "/dev/" + nom)
+            return ("smartctl", "-n", "standby", "-H", "-A", "/dev/" + nom)
 
         systeme = FauxSysteme(
             {
@@ -2040,6 +2077,7 @@ class TestInvites(unittest.TestCase):
                 "vm",
                 "vm-demo",
                 "name: vm-demo\nsata1: local:vm-120-disk-1,size=8G\n"
+                "scsihw: virtio-scsi-single\n"
                 "scsi0: local-zfs:vm-120-disk-0,cache=writeback,size=32G\n"
                 "ide2: local:iso/example.iso,media=cdrom\ncpu: kvm64\n",
             ),
@@ -2050,8 +2088,60 @@ class TestInvites(unittest.TestCase):
         ids = sorted(x["id"] for x in c.liste)
         self.assertEqual(ids, ["vm_bus", "vm_cache", "vm_cpu_type", "vm_iothread"])
         cache = [x for x in c.liste if x["id"] == "vm_cache"][0]
+        self.assertEqual(cache["priority"], "low")
         self.assertIn("cache=none", cache["commands"][0])
         self.assertTrue(all("ide2" not in x["text"] for x in c.liste))
+
+    def test_iothread_seulement_avec_le_controleur_a_un_fil_par_disque(self):
+        """iothread=1 sans « VirtIO SCSI single » n'a pas l'effet annoncé :
+        un seul conseil par VM change d'abord le contrôleur (lu dans
+        scsihw, LSI sans la clé), puis pose iothread=1 sur chaque disque."""
+        for scsihw, nom in (("scsihw: lsi\n", "lsi"), ("", "lsi")):
+            with self.subTest(scsihw=scsihw):
+                noms = {
+                    "130": (
+                        "vm",
+                        "vm-essai",
+                        "name: vm-essai\n"
+                        + scsihw
+                        + "scsi0: tank:vm-130-disk-0,size=8G\n"
+                        "scsi1: tank:vm-130-disk-1,iothread=1,size=8G\n"
+                        "scsi2: tank:vm-130-disk-2,size=8G\n",
+                    )
+                }
+                c = hpa.Conseils()
+                hpa.conseils_config_vm(noms, c)
+                self.assertEqual([x["id"] for x in c.liste], ["vm_scsihw"])
+                conseil = c.liste[0]
+                self.assertIn("'%s'" % nom, conseil["text"])
+                self.assertIn("scsi0, scsi2", conseil["text"])
+                self.assertEqual(
+                    conseil["commands"],
+                    [
+                        "qm set 130 --scsihw virtio-scsi-single",
+                        "qm set 130 --scsi0 tank:vm-130-disk-0,size=8G,iothread=1",
+                        "qm set 130 --scsi2 tank:vm-130-disk-2,size=8G,iothread=1",
+                    ],
+                )
+
+    def test_cache_unsafe_releve_en_high(self):
+        noms = {
+            "131": (
+                "vm",
+                "vm-essai",
+                "name: vm-essai\nscsihw: virtio-scsi-single\n"
+                "scsi0: tank:vm-131-disk-0,cache=unsafe,iothread=1,size=8G\n",
+            )
+        }
+        c = hpa.Conseils()
+        hpa.conseils_config_vm(noms, c)
+        self.assertEqual([x["id"] for x in c.liste], ["vm_cache_unsafe"])
+        self.assertEqual(c.liste[0]["priority"], "high")
+        self.assertIn("lost", c.liste[0]["text"])
+        self.assertEqual(
+            c.liste[0]["commands"],
+            ["qm set 131 --scsi0 tank:vm-131-disk-0,cache=none,iothread=1,size=8G"],
+        )
 
 
 # ----------------------------------------------------------------------- #
@@ -2742,6 +2832,51 @@ class TestCommandeBornee(unittest.TestCase):
         self.assertEqual(faux.options["stdin"], subprocess.DEVNULL)
         self.assertEqual(systeme.sans_reponse, [])
 
+    def test_arriere_plan_sans_reponse_abandonne_et_note(self):
+        faux = FauxPopen()
+        systeme = hpa.Systeme(popen=faux)
+        argv = [sys.executable, "iostat"]
+        proc = systeme.demarrer(argv)
+        self.assertIs(proc, faux)
+        self.assertEqual(faux.argv[1:], ["iostat"])
+        self.assertEqual(faux.options["stdin"], subprocess.DEVNULL)
+        self.assertEqual(systeme.recolter(proc, argv, 20), (None, ""))
+        self.assertTrue(faux.tue)
+        self.assertEqual(
+            faux.attentes,
+            [("communicate", 20), ("wait", hpa.ATTENTE_KILL_S)],
+        )
+        self.assertEqual(systeme.sans_reponse, [(argv, 20)])
+
+    def test_arriere_plan_reponse_dans_le_delai(self):
+        faux = FauxPopen(sortie="tank 1 2\n")
+        systeme = hpa.Systeme(popen=faux)
+        argv = [sys.executable, "iostat"]
+        proc = systeme.demarrer(argv)
+        self.assertEqual(systeme.recolter(proc, argv), (0, "tank 1 2\n"))
+        self.assertEqual(faux.attentes, [("communicate", hpa.DELAI_COMMANDE_S)])
+        self.assertFalse(faux.tue)
+        self.assertEqual(systeme.sans_reponse, [])
+
+    def test_arriere_plan_arrete_ou_absent(self):
+        faux = FauxPopen(immortel=False)
+        systeme = hpa.Systeme(popen=faux)
+        systeme.arreter(systeme.demarrer([sys.executable, "iostat"]))
+        self.assertTrue(faux.tue)
+        self.assertEqual(faux.attentes, [("wait", hpa.ATTENTE_KILL_S)])
+        self.assertTrue(faux.stdout.closed)
+
+        def refuse(argv, **options):
+            raise OSError("exec format error")
+
+        self.assertIsNone(
+            hpa.Systeme(popen=refuse).demarrer([sys.executable, "iostat"])
+        )
+        rien = FauxPopen()
+        with mock.patch.object(hpa, "trouver_binaire", return_value=None):
+            self.assertIsNone(hpa.Systeme(popen=rien).demarrer(["zpool", "iostat"]))
+        self.assertFalse(hasattr(rien, "argv"))
+
     def test_note_du_rapport(self):
         a = hote_complet(self)
         systeme = FauxSysteme(
@@ -3349,6 +3484,1200 @@ class TestParite(ProfilCase):
         self.assertLessEqual(
             set(hpa.PROFIL_EXCLUES), {a.dest for a in parseur._actions}
         )
+
+
+# ----------------------------------------------------------------------- #
+# Invités sur ZFS : compteurs objset, tri, invité nommé pour le SSD
+# ----------------------------------------------------------------------- #
+def ecrire_objset(arbre, pool_, numero, dataset, compteurs=(0, 0, 0, 0)):
+    """Un fichier objset-0x… inventé : `compteurs` = (reads, nread, writes,
+    nwritten), écrits dans l'ordre du noyau (writes d'abord)."""
+    reads, nread, writes, nwritten = compteurs
+    arbre.ecrire(
+        "/proc/spl/kstat/zfs/%s/objset-0x%x" % (pool_, numero),
+        "38 1 0x01 7 2160 5278429380 7461316066\n"
+        "name                            type data\n"
+        "dataset_name                    7    %s\n"
+        "writes                          4    %d\n"
+        "nwritten                        4    %d\n"
+        "reads                           4    %d\n"
+        "nread                           4    %d\n"
+        "nunlinks                        4    0\n"
+        "nunlinked                       4    0\n"
+        % (dataset, writes, nwritten, reads, nread),
+    )
+
+
+def compteurs_invite(cpu_usec, zfs=None, octets=0):
+    return {
+        "kind": "lxc",
+        "cpu_usec": cpu_usec,
+        "mem": GIB,
+        "mem_max": None,
+        "io_rbytes": octets,
+        "io_wbytes": 0,
+        "io_some_us": 0,
+        "zfs": zfs,
+    }
+
+
+class TestObjsetInvites(unittest.TestCase):
+    """io.stat ne voit rien de ZFS : le débit et les opérations d'un invité
+    viennent des compteurs objset de ses datasets."""
+
+    def test_lecteur_objset(self):
+        a = Arbre(self)
+        ecrire_objset(a, "tank", 0x36, "tank/vm-120-disk-0", (1, 2, 3, 4))
+        with open(a.chemin("/proc/spl/kstat/zfs/tank/objset-0x36")) as f:
+            texte = f.read()
+        self.assertEqual(
+            hpa.analyser_objset(texte), ("tank/vm-120-disk-0", [1, 2, 3, 4])
+        )
+        self.assertIsNone(hpa.analyser_objset("name type data\n"))
+
+    def test_sommes_par_invite_et_pools(self):
+        a = Arbre(self)
+        ecrire_objset(a, "tank", 0x36, "tank/vm-120-disk-0", (10, 100, 20, 200))
+        ecrire_objset(a, "tank", 0x37, "tank/vm-120-disk-1", (1, 10, 2, 20))
+        ecrire_objset(a, "rpool", 0x40, "rpool/data/subvol-101-disk-0", (5, 50, 6, 60))
+        ecrire_objset(
+            a, "rpool", 0x41, "rpool/data/vm-120-state-avant", (0, 0, 1, 1000)
+        )
+        ecrire_objset(a, "rpool", 0x42, "rpool/ROOT/pve-1", (9, 9, 9, 9))
+        ecrire_objset(a, "rpool", 0x43, "rpool/data/vm-1200", (9, 9, 9, 9))
+        self.assertEqual(
+            hpa.compteurs_objset(a.racine),
+            {"120": [11, 110, 23, 1220], "101": [5, 50, 6, 60]},
+        )
+        self.assertEqual(
+            hpa.pools_invites(a.racine),
+            {"120": ["rpool", "tank"], "101": ["rpool"]},
+        )
+
+    def test_quatre_entiers_par_invite_quel_que_soit_le_nombre_de_disques(
+        self,
+    ):
+        a = hote_complet(self)
+        for i in range(30):
+            ecrire_objset(a, "tank", 0x100 + i, "tank/vm-120-disk-%d" % i, (1, 1, 1, 1))
+        r = hpa.instantane(a.racine, FauxSysteme(), hpa.Blocs(a.racine), True)
+        self.assertEqual(r["guests"]["120"]["zfs"], [30, 30, 30, 30])
+        self.assertIsNone(r["guests"]["101"]["zfs"])
+        sans = hpa.instantane(a.racine, FauxSysteme(), hpa.Blocs(a.racine), False)
+        self.assertEqual(sans["guests"], {})
+
+    def test_taux_tri_et_colonnes(self):
+        avant = {
+            "101": compteurs_invite(0),
+            "120": compteurs_invite(0, [0, 0, 0, 0]),
+            "130": compteurs_invite(0, [0, 0, 0, 0]),
+        }
+        apres = {
+            "101": compteurs_invite(10**6, octets=50 * 2**20),
+            "120": compteurs_invite(10**6, [100, 10 * 2**20, 300, 30 * 2**20]),
+            "130": compteurs_invite(10**6, [10, 2**20, 10, 2**20]),
+        }
+        r = hpa._taux_invites(avant, apres, 10.0)
+        self.assertAlmostEqual(r["120"]["zfs_r_s"], 10.0)
+        self.assertAlmostEqual(r["120"]["zfs_w_s"], 30.0)
+        self.assertAlmostEqual(r["120"]["zfs_bytes_s"], 4 * 2**20)
+        self.assertIsNone(r["101"]["zfs_bytes_s"])
+        lignes = hpa.analyser_invites([ech(guests=r)], {}, {"120": ["tank"]})
+        # 101 a le plus gros débit, mais sans opérations il passe après.
+        self.assertEqual([x["vmid"] for x in lignes], ["120", "130", "101"])
+        par = {x["vmid"]: x for x in lignes}
+        self.assertEqual(par["120"]["io_source"], "zfs")
+        self.assertAlmostEqual(par["120"]["writes_s_avg"], 30.0)
+        self.assertEqual(par["120"]["pools"], ["tank"])
+        self.assertEqual(par["101"]["io_source"], "cgroup")
+        self.assertIsNone(par["101"]["writes_s_avg"])
+        self.assertAlmostEqual(par["101"]["io_bytes_s_avg"], 5 * 2**20)
+        self.assertEqual(par["101"]["pools"], [])
+        texte = "\n".join(hpa._texte_invites(lignes, None, 8))
+        self.assertIn("writes/s", texte)
+        self.assertIn("ZFS counters of its datasets", texte)
+        self.assertIn("ARC hits included", texte)
+
+    def test_compteur_objset_qui_recule_garde_l_invite(self):
+        r = hpa._taux_invites(
+            {"120": compteurs_invite(0, [10, 10, 10, 10])},
+            {"120": compteurs_invite(10**6, [5, 10, 10, 10])},
+            10.0,
+        )
+        self.assertAlmostEqual(r["120"]["cpu"], 10.0)
+        self.assertIsNone(r["120"]["zfs_bytes_s"])
+
+    def test_reponse_ssd_nomme_l_invite_du_pool_rotatif(self):
+        disques_faits = {
+            "sda": info_disque("HDD"),
+            "nvme0n1": info_disque("NVMe"),
+        }
+        zfs = {
+            "pools": {
+                "tank": pool(["sda"], ["HDD"]),
+                "rpool": pool(["nvme0n1"], ["NVMe"]),
+            }
+        }
+
+        def invite(vmid, ops, pools, octets=None):
+            return {
+                "vmid": vmid,
+                "reads_s_avg": ops,
+                "writes_s_avg": None if ops is None else 0.0,
+                "io_bytes_s_avg": (ops or 0) * 4096 if octets is None else octets,
+                "pools": pools,
+            }
+
+        for invites, attendu in (
+            (
+                [
+                    invite("130", 500.0, ["rpool"]),
+                    invite("120", 50.0, ["tank"]),
+                ],
+                "120",
+            ),
+            (
+                [invite("130", 0.0, ["tank"]), invite("120", 0.0, ["tank"])],
+                None,
+            ),
+            ([invite("140", None, [], octets=1e6)], "140"),
+            (
+                [
+                    invite("130", 500.0, ["rpool"]),
+                    invite("140", None, [], octets=1e6),
+                ],
+                "140",
+            ),
+            ([], None),
+        ):
+            with self.subTest(attendu=attendu, n=len(invites)):
+                r = hpa.reponse_ssd(
+                    faits(disks=disques_faits),
+                    {"sda": ligne("HDD", 92, "limiting")},
+                    zfs,
+                    {"some_avg": 20, "full_avg": 6},
+                    invites,
+                )
+                self.assertEqual(r["answer"], "yes")
+                self.assertEqual(r["guest"], attendu)
+                if attendu:
+                    self.assertIn("(%s)" % attendu, r["steps"][-1])
+                else:
+                    self.assertNotIn("(", r["steps"][-1])
+
+    def test_hdd_hors_zfs_et_pool_nvme(self):
+        """Disques rotatifs hors ZFS (LVM) et un pool ZFS NVMe : l'invité
+        du pool NVMe, bien que le plus actif, n'est pas nommé."""
+        invites = [
+            {
+                "vmid": "201",
+                "reads_s_avg": 60.0,
+                "writes_s_avg": 0.0,
+                "io_bytes_s_avg": 1e5,
+                "pools": ["rapide"],
+            },
+            {
+                "vmid": "202",
+                "reads_s_avg": None,
+                "writes_s_avg": None,
+                "io_bytes_s_avg": 5e7,
+                "pools": [],
+            },
+        ]
+        self.assertEqual(hpa.invite_le_plus_charge(invites, set(), {"rapide"}), "202")
+        r = hpa.reponse_ssd(
+            faits(
+                disks={
+                    "sda": info_disque("HDD"),
+                    "nvme0n1": info_disque("NVMe"),
+                }
+            ),
+            {"sda": ligne("HDD", 92, "limiting")},
+            {"pools": {"rapide": pool(["nvme0n1"], ["NVMe"])}},
+            {"some_avg": 20, "full_avg": 6},
+            invites,
+        )
+        self.assertEqual(r["answer"], "yes")
+        self.assertEqual(r["guest"], "202")
+
+    def test_mesure_complete_lit_les_datasets(self):
+        a = hote_complet(self)
+
+        def apres(k):
+            ecrire_compteurs(a, k)
+            ecrire_objset(
+                a,
+                "tank",
+                0x36,
+                "tank/vm-120-disk-0",
+                (100 * k, 1048576 * k, 300 * k, 2097152 * k),
+            )
+
+        apres(0)
+        code, sortie, _e, _s = lancer_main(
+            self,
+            a,
+            ["--duration", "20", "--interval", "10", "--json"],
+            FauxSysteme(apres_dormir=apres),
+        )
+        self.assertEqual(code, 0)
+        par = {g["vmid"]: g for g in json.loads(sortie)["guests"]}
+        self.assertEqual(par["120"]["io_source"], "zfs")
+        self.assertAlmostEqual(par["120"]["reads_s_avg"], 10.0)
+        self.assertAlmostEqual(par["120"]["writes_s_avg"], 30.0)
+        self.assertAlmostEqual(par["120"]["io_bytes_s_avg"], 3 * 104857.6)
+        self.assertEqual(par["120"]["pools"], ["tank"])
+        self.assertEqual(par["101"]["io_source"], "cgroup")
+        self.assertEqual(list(par)[0], "120")
+
+
+# ----------------------------------------------------------------------- #
+# Santé : zpool status, scrub, RAID logiciel, attributs SMART
+# ----------------------------------------------------------------------- #
+STATUS_ERREURS = """  pool: tank
+ state: ONLINE
+status: One or more devices has experienced an error resulting in data
+\tcorruption.  Applications may be affected.
+  scan: scrub repaired 0B in 01:02:03 with 2 errors on Sun Jul  5 00:24:01 2026
+config:
+
+\tNAME                STATE     READ WRITE CKSUM
+\ttank                ONLINE       0     0     0
+\t  mirror-0          ONLINE       0     0     0
+\t    /dev/sda3       ONLINE       0     0    12
+\t    /dev/sdb3       ONLINE    1.5K     0     0
+\tspares
+\t  /dev/sdd          AVAIL
+\t  draid2-0-0        INUSE     currently in use
+
+errors: 2 data errors, use '-v' for a list
+"""
+
+
+def date_ctime(epoch):
+    """La date comme ctime() l'écrit, en anglais quelle que soit la
+    locale : « Sun Jul  5 00:24:01 2026 »."""
+    t = time.localtime(epoch)
+    return "%s %s %2d %02d:%02d:%02d %d" % (
+        ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[t.tm_wday],
+        list(hpa.MOIS)[t.tm_mon - 1],
+        t.tm_mday,
+        t.tm_hour,
+        t.tm_min,
+        t.tm_sec,
+        t.tm_year,
+    )
+
+
+class TestSantePools(unittest.TestCase):
+    def test_compteurs_et_ligne_errors_lus(self):
+        p = hpa.analyser_zpool_status(STATUS_ERREURS)["tank"]
+        self.assertEqual(
+            p["device_errors"],
+            [
+                {
+                    "device": "/dev/sda3",
+                    "state": "ONLINE",
+                    "read": "0",
+                    "write": "0",
+                    "cksum": "12",
+                },
+                {
+                    "device": "/dev/sdb3",
+                    "state": "ONLINE",
+                    "read": "1.5K",
+                    "write": "0",
+                    "cksum": "0",
+                },
+            ],
+        )
+        self.assertEqual(p["data_errors"], "2 data errors, use '-v' for a list")
+        self.assertTrue(p["scan"].startswith("scrub repaired"))
+        sain = hpa.analyser_zpool_status(STATUS)["rpool"]
+        self.assertEqual(sain["device_errors"], [])
+        self.assertEqual(sain["data_errors"], "")
+
+    def test_pool_online_avec_erreurs_donne_des_constats(self):
+        systeme = FauxSysteme(
+            {
+                CMD_LIST: (0, "tank\t4000\t100\t3900\t5\t10\tONLINE\n"),
+                CMD_STATUS: (0, STATUS_ERREURS),
+            },
+            binaires=("zpool",),
+        )
+        z, _notes, _s = TestZfs.faits_zfs(self, arbre_zfs(self), systeme)
+        tank = z["pools"]["tank"]
+        self.assertEqual(tank["scrub_state"], "done")
+        fin = time.mktime((2026, 7, 5, 0, 24, 1, 0, 0, -1))
+        self.assertAlmostEqual(tank["scrub_age_days"], (systeme.mur - fin) / 86400.0)
+        c = hpa.Conseils()
+        hpa.analyser_zfs(z, {"some_avg": 0}, c)
+        par_id = {x["id"]: x for x in c.liste}
+        self.assertNotIn("pool_health", par_id)
+        erreurs = par_id["pool_device_errors"]
+        self.assertEqual(erreurs["priority"], "high")
+        self.assertIn("/dev/sda3 (read 0, write 0, checksum 12)", erreurs["text"])
+        self.assertIn("/dev/sdb3 (read 1.5K", erreurs["text"])
+        self.assertNotIn("draid2-0-0", erreurs["text"])
+        self.assertIn("zpool status -v tank", erreurs["commands"])
+        self.assertEqual(par_id["pool_data_errors"]["priority"], "high")
+        self.assertIn("2 data errors", par_id["pool_data_errors"]["text"])
+        vieux = par_id["pool_scrub_old"]
+        self.assertEqual(vieux["priority"], "medium")
+        self.assertIn("%.0f days" % tank["scrub_age_days"], vieux["text"])
+        self.assertEqual(vieux["commands"], ["zpool scrub tank"])
+        texte = "\n".join(hpa._texte_pool("tank", tank, hpa.Rendu(False)))
+        self.assertIn("[LIMITING] errors on /dev/sda3 (ONLINE)", texte)
+        self.assertIn("[LIMITING] errors: 2 data errors", texte)
+        self.assertIn("[WATCH] last scrub", texte)
+
+    def test_age_du_scrub(self):
+        maintenant = time.mktime((2026, 9, 20, 12, 0, 0, 0, 0, -1))
+        fini = "scrub repaired 0B in 00:10:12 with 0 errors on %s"
+        for scan, etat, age in (
+            (fini % date_ctime(maintenant - 7 * 86400), "done", 7.0),
+            (fini % date_ctime(maintenant - 79 * 86400), "done", 79.0),
+            (
+                "scrub in progress since Sun Sep 20 01:00:00 2026",
+                "running",
+                None,
+            ),
+            ("scrub paused since Sun Sep 20 01:00:00 2026", "running", None),
+            (
+                "resilvered 1.2G in 00:05:00 with 0 errors on Sun Sep 13 12:00:00 2026",
+                "resilver",
+                None,
+            ),
+            ("none requested", "never", None),
+            ("", "never", None),
+            ("scrub canceled on Sun Sep 13 12:00:00 2026", "never", None),
+        ):
+            with self.subTest(scan=scan):
+                lu = hpa.age_scrub(scan, maintenant)
+                self.assertEqual(lu[0], etat)
+                if age is None:
+                    self.assertIsNone(lu[1])
+                else:
+                    self.assertAlmostEqual(lu[1], age, delta=0.05)
+
+    def test_scrub_jamais_fait_ou_inconnu(self):
+        """Un pool sans ligne « scan: » n'a jamais fini de scrub ; un pool
+        absent de « zpool status » reste inconnu, sans conseil ; un scrub
+        en cours n'en donne pas non plus."""
+        z, _notes, _s = TestZfs.faits_zfs(self, arbre_zfs(self))
+        self.assertEqual(z["pools"]["rpool"]["scrub_state"], "never")
+        self.assertEqual(z["pools"]["tank"]["scrub_state"], "running")
+        c = hpa.Conseils()
+        hpa.analyser_zfs(z, {"some_avg": 0}, c)
+        vieux = [x for x in c.liste if x["id"] == "pool_scrub_old"]
+        self.assertEqual(len(vieux), 1)
+        self.assertIn("rpool: no completed scrub", vieux[0]["text"])
+        seul_tank = STATUS[STATUS.index("  pool: tank") :]
+        sorties = sorties_zfs(seul_tank)
+        z, _notes, _s = TestZfs.faits_zfs(
+            self,
+            arbre_zfs(self),
+            FauxSysteme(sorties, binaires=("zpool", "zfs")),
+        )
+        self.assertEqual(z["pools"]["rpool"]["scrub_state"], "unknown")
+        c = hpa.Conseils()
+        hpa.analyser_zfs(z, {"some_avg": 0}, c)
+        self.assertNotIn("pool_scrub_old", [x["id"] for x in c.liste])
+
+    def test_seuil_d_age_du_scrub(self):
+        """Un scrub fini depuis moins de SCRUB_AGE_MAX_J jours ne donne
+        aucun conseil ; au-delà, un conseil moyen."""
+        for age, conseil in (
+            (hpa.SCRUB_AGE_MAX_J - 1, False),
+            (hpa.SCRUB_AGE_MAX_J + 1, True),
+        ):
+            with self.subTest(age=age):
+                z, _notes, _s = TestZfs.faits_zfs(self, arbre_zfs(self))
+                for p in z["pools"].values():
+                    p["scrub_state"] = "done"
+                    p["scrub_age_days"] = float(age)
+                c = hpa.Conseils()
+                hpa.analyser_zfs(z, {"some_avg": 0}, c)
+                vieux = [x for x in c.liste if x["id"] == "pool_scrub_old"]
+                self.assertEqual(bool(vieux), conseil)
+                for x in vieux:
+                    self.assertEqual(x["priority"], "medium")
+
+    def test_latences_sur_la_fenetre_de_mesure(self):
+        z, _notes, _s = TestZfs.faits_zfs(self, arbre_zfs(self))
+        self.assertEqual(latences(z), [])
+        self.assertAlmostEqual(z["pools"]["rpool"]["latency_ms"]["syncq_w"], 40.0)
+        texte = "\n".join(
+            hpa._texte_pool("rpool", z["pools"]["rpool"], hpa.Rendu(False))
+        )
+        self.assertIn("average waits during the measurement", texte)
+        self.assertNotIn("since the pool was imported", texte)
+        z, _notes, _s = TestZfs.faits_zfs(self, arbre_zfs(self))
+        notes = latences(z, sortie="")
+        self.assertEqual(z["pools"]["rpool"]["latency_ms"], {})
+        self.assertTrue(any("zpool iostat" in n for n in notes), notes)
+
+    def test_iostat_abandonne_quand_la_mesure_est_interrompue(self):
+        a = hote_complet(self)
+        systeme = FauxSysteme(
+            sorties_zfs(), binaires=("zpool", "zfs"), interrompre_dormir=2
+        )
+        code, sortie, _e, systeme = lancer_main(
+            self,
+            a,
+            ["--duration", "30", "--interval", "10", "--json"],
+            systeme,
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(systeme.arretes, [CMD_IOSTAT])
+        self.assertEqual(systeme.recoltes, [])
+        pools = json.loads(sortie)["zfs"]["pools"]
+        self.assertEqual(pools["rpool"]["latency_ms"], {})
+
+    def test_raid_logiciel_degrade(self):
+        mdstat = (
+            "Personalities : [raid1]\n"
+            "md0 : active raid1 sdb1[1] sda1[0]\n"
+            "      976630464 blocks super 1.2 [2/2] [UU]\n\n"
+            "md1 : active raid1 sdc1[0]\n"
+            "      976630464 blocks super 1.2 [2/1] [U_]\n"
+            "      bitmap: 3/8 pages [12KB], 65536KB chunk\n\n"
+            "unused devices: <none>\n"
+        )
+        self.assertEqual(
+            hpa.analyser_mdstat(mdstat), [{"name": "md1", "status": "[U_]"}]
+        )
+        self.assertEqual(hpa.analyser_mdstat(None), [])
+        a = hote_complet(self)
+        a.ecrire("/proc/mdstat", mdstat)
+        code, sortie, _e, _s = lancer_main(
+            self, a, ["--duration", "10", "--interval", "10", "--json"]
+        )
+        self.assertEqual(code, 0)
+        donnees = json.loads(sortie)
+        self.assertEqual(
+            donnees["facts"]["md_degraded"],
+            [{"name": "md1", "status": "[U_]"}],
+        )
+        md = [x for x in donnees["suggestions"] if x["id"] == "md_degraded"]
+        self.assertEqual(md[0]["priority"], "high")
+        self.assertIn("mdadm --detail /dev/md1", md[0]["commands"])
+        _c, texte, _e, _s = lancer_main(
+            self, a, ["--duration", "10", "--interval", "10"]
+        )
+        self.assertIn("software RAID md1 degraded [U_]", texte)
+
+
+SMART_A = (
+    "SMART overall-health self-assessment test result: PASSED\n\n"
+    "ID# ATTRIBUTE_NAME          FLAG     VALUE WORST THRESH TYPE"
+    "      UPDATED  WHEN_FAILED RAW_VALUE\n"
+    "  5 Reallocated_Sector_Ct   0x0033   100   100   010    Pre-fail"
+    "  Always       -       %d\n"
+    "  9 Power_On_Hours          0x0032   070   070   000    Old_age"
+    "   Always       -       26280\n"
+    "187 Reported_Uncorrect      0x0032   100   100   000    Old_age"
+    "   Always       -       0\n"
+    "194 Temperature_Celsius     0x0022   064   052   000    Old_age"
+    "   Always       -       36 (Min/Max 18/48)\n"
+    "197 Current_Pending_Sector  0x0012   100   100   000    Old_age"
+    "   Always       -       %d\n"
+    "198 Offline_Uncorrectable   0x0010   100   100   000    Old_age"
+    "   Offline      -       0\n"
+)
+
+
+class TestAttributsSmart(unittest.TestCase):
+    def test_lecteur(self):
+        self.assertEqual(
+            hpa.analyser_attributs_smart(SMART_A % (8, 0)),
+            {5: 8, 187: 0, 197: 0, 198: 0},
+        )
+        self.assertEqual(hpa.analyser_attributs_smart("SMART Health Status: OK\n"), {})
+
+    def test_conseils_selon_la_gravite(self):
+        def cmd(nom):
+            return ("smartctl", "-n", "standby", "-H", "-A", "/dev/" + nom)
+
+        disques = {
+            "sda": info_disque("HDD"),
+            "sdb": info_disque("HDD"),
+            "sdc": info_disque("HDD"),
+        }
+        systeme = FauxSysteme(
+            {
+                cmd("sda"): (0, SMART_A % (8, 0)),
+                cmd("sdb"): (0, SMART_A % (0, 3)),
+                cmd("sdc"): (0, SMART_A % (0, 0)),
+            },
+            binaires=("smartctl",),
+            uid=0,
+        )
+        hpa.sante_smart(systeme, disques)
+        self.assertEqual(disques["sda"]["smart"], "PASSED")
+        self.assertEqual(
+            disques["sda"]["smart_attributes"],
+            {"5": 8, "187": 0, "197": 0, "198": 0},
+        )
+        c = hpa.Conseils()
+        hpa.analyser_disques([], faits(disks=disques), FauxBlocs({}), c)
+        par_disque = {
+            x["text"].split(":")[0]: x for x in c.liste if x["id"] == "smart_attributes"
+        }
+        self.assertEqual(sorted(par_disque), ["sda", "sdb"])
+        self.assertEqual(par_disque["sda"]["priority"], "medium")
+        self.assertIn("reallocated sectors 8 (attribute 5)", par_disque["sda"]["text"])
+        self.assertEqual(par_disque["sdb"]["priority"], "high")
+        self.assertIn("smartctl -a /dev/sdb", par_disque["sdb"]["commands"])
+        texte = "\n".join(
+            hpa._texte_disques(
+                {"sda": ligne("HDD", 5, "ok"), "sdb": ligne("HDD", 5, "ok")},
+                {"some_avg": None},
+                faits(disks=disques),
+                hpa.Rendu(False),
+            )
+        )
+        self.assertIn("[WATCH] sda: SMART reallocated sectors 8", texte)
+        self.assertIn("[LIMITING] sdb: SMART sectors pending reallocation 3", texte)
+
+    def test_un_disque_failed_ne_double_pas_le_conseil(self):
+        info = dict(info_disque("HDD"), smart="FAILED")
+        info["smart_attributes"] = {"5": 8}
+        c = hpa.Conseils()
+        hpa.analyser_disques([], faits(disks={"sda": info}), FauxBlocs({}), c)
+        self.assertEqual([x["id"] for x in c.liste], ["smart_failed"])
+
+
+# ----------------------------------------------------------------------- #
+# Verdict SSD : seuil d'attente d'un invité, « pas toute la journée »
+# ----------------------------------------------------------------------- #
+def rapport_ssd(invites, some=0.0, taches=()):
+    return {
+        "verdicts": {},
+        "ssd": {
+            "answer": "yes",
+            "rotational_disks": ["sda"],
+            "reason": "r",
+            "steps": [],
+            "guest": None,
+            "hours": [],
+            "tasks": [],
+        },
+        "guests": invites,
+        "io_psi": {"some_avg": some, "host_tasks": list(taches)},
+    }
+
+
+def invite_attente(vmid, attente):
+    return {"vmid": vmid, "name": "ct-%s" % vmid, "io_psi_some_avg": attente}
+
+
+class TestVerdictSsdTexte(unittest.TestCase):
+    def test_invite_qui_a_le_plus_attendu_a_partir_du_seuil(self):
+        texte = "\n".join(
+            hpa._texte_verdict_ssd(
+                rapport_ssd([invite_attente("101", 0.2)]), hpa.Rendu(False)
+            )
+        )
+        self.assertIn("Guest that waited most for the disk: 101 ct-101 (0.2 %", texte)
+
+    def test_sous_le_seuil_l_attente_est_dans_l_hote(self):
+        """Sous 0,05 %, « 0.0 % of its time » contredirait un verdict
+        LIMITING : l'attente est placée dans les tâches de l'hôte."""
+        rendu = hpa.Rendu(False)
+        sous = [invite_attente("101", 0.01), invite_attente("120", None)]
+        texte = "\n".join(
+            hpa._texte_verdict_ssd(
+                rapport_ssd(sous, some=20.0, taches=["vzdump 120"]), rendu
+            )
+        )
+        self.assertNotIn("Guest that waited most", texte)
+        self.assertNotIn("0.0 %", texte)
+        self.assertIn("No guest waited for the disk", texte)
+        self.assertIn("seen running: vzdump 120", texte)
+        calme = "\n".join(hpa._texte_verdict_ssd(rapport_ssd(sous, some=1.0), rendu))
+        self.assertNotIn("No guest waited", calme)
+        self.assertNotIn("Guest that waited most", calme)
+
+
+def echantillons_par_heure(debut, attentes, par_heure=12):
+    """`par_heure` échantillons par heure à partir de `debut` (epoch), PSI
+    io some = attentes[h] pendant l'heure h."""
+    res = []
+    for h, valeur in enumerate(attentes):
+        for i in range(par_heure):
+            s = ech(psi={"io": {"some": valeur, "full": 0.0}})
+            s["dt"] = 3600.0 / par_heure
+            s["wall"] = debut + h * 3600 + i * 3600.0 / par_heure
+            res.append(s)
+    return res
+
+
+class TestPasTouteLaJournee(unittest.TestCase):
+    """Une attente concentrée sur quelques heures (sauvegarde nocturne)
+    donne « pas toute la journée » au lieu de « oui »."""
+
+    def setUp(self):
+        self.debut = time.mktime((2026, 9, 20, 1, 0, 0, 0, 0, -1))
+        self.zfs = {"pools": {"tank": pool(["sda"], ["HDD"])}}
+        self.faits = faits(disks={"sda": info_disque("HDD")})
+        self.disques = {"sda": ligne("HDD", 92, "limiting")}
+
+    def repondre(self, attentes, taches=None, par_heure=12):
+        ech_ = echantillons_par_heure(self.debut, attentes, par_heure)
+        io_psi = hpa.analyser_io_psi(ech_)
+        return hpa.reponse_ssd(
+            self.faits, self.disques, self.zfs, io_psi, [], ech_, taches
+        )
+
+    def heure(self, h, minute=0):
+        return datetime.datetime.fromtimestamp(
+            self.debut + h * 3600 + minute * 60
+        ).strftime("%H:%M")
+
+    def test_attente_concentree_la_nuit(self):
+        taches = [
+            (self.debut + 600, self.debut + 3000, "vzdump", "120", "OK"),
+            (self.debut + 7800, self.debut + 8400, "vzdump", "101", "OK"),
+            (self.debut + 900, self.debut + 960, "qmstart", "130", "OK"),
+        ]
+        r = self.repondre([30.0, 1.0, 1.0, 1.0], taches)
+        self.assertEqual(r["answer"], "not_whole_day")
+        self.assertEqual(len(r["hours"]), 1)
+        self.assertEqual(
+            r["hours"][0]["hour"],
+            datetime.datetime.fromtimestamp(self.debut).strftime("%Y-%m-%d %Hh"),
+        )
+        self.assertAlmostEqual(r["hours"][0]["io_some_avg"], 30.0)
+        self.assertEqual(
+            r["tasks"],
+            ["vzdump 120 %s-%s" % (self.heure(0, 10), self.heure(0, 50))],
+        )
+        self.assertIn("91 % of the wait", r["reason"])
+        self.assertEqual(r["steps"], [])
+        rapport = rapport_ssd([])
+        rapport["ssd"] = r
+        texte = "\n".join(hpa._texte_verdict_ssd(rapport, hpa.Rendu(False)))
+        self.assertIn("NOT FOR THE WHOLE DAY:", texte)
+        self.assertIn("Proxmox tasks in those hours: vzdump 120", texte)
+
+    def test_attente_etalee_ou_mesure_courte_reste_oui(self):
+        for attentes, par_heure in (
+            ([30.0, 6.0, 6.0, 6.0], 12),
+            ([10.0, 4.0, 4.0, 4.0], 12),
+            ([30.0, 1.0], 12),
+            ([30.0, 1.0, 1.0, 1.0], 4),
+        ):
+            with self.subTest(attentes=attentes, par_heure=par_heure):
+                r = self.repondre(attentes, par_heure=par_heure)
+                self.assertEqual(r["answer"], "yes")
+                self.assertEqual(r["hours"], [])
+
+    def test_heures_entamees_ecartees(self):
+        """Une mesure de 2 h à pas de 5 s qui déborde de 30 s sur deux
+        heures voisines : ces heures entamées, même chargées, ne comptent
+        pas, et la réponse reste oui."""
+        ech_ = []
+        debut = self.debut - 30
+        for i in range(int((2 * 3600 + 60) / 5)):
+            wall = debut + 5 * (i + 1)
+            fin_proche = wall > self.debut + 2 * 3600
+            s = ech(psi={"io": {"some": 60.0 if fin_proche else 0.5}})
+            s["dt"] = 5.0
+            s["wall"] = wall
+            ech_.append(s)
+        self.assertEqual(len(hpa.heures_attente(ech_)), 2)
+        self.assertIsNone(hpa.attente_concentree(ech_))
+        r = hpa.reponse_ssd(
+            self.faits,
+            self.disques,
+            self.zfs,
+            hpa.analyser_io_psi(ech_),
+            [],
+            ech_,
+        )
+        self.assertEqual(r["answer"], "yes")
+
+    def test_titre_et_json(self):
+        self.assertIn("not_whole_day", hpa.TITRES_SSD)
+        self.assertEqual(hpa.TITRES_SSD["not_whole_day"][1], "NOT FOR THE WHOLE DAY")
+
+    def test_taches_lues_dans_l_index_de_proxmox(self):
+        a = Arbre(self)
+        debut = int(self.debut)
+        a.ecrire(
+            "/var/log/pve/tasks/index",
+            "UPID:pve-exemple:00001005:0001F00D:%X:vzdump:120:root@pam: %X OK\n"
+            "ligne illisible\n" % (debut + 600, debut + 3000),
+        )
+        a.ecrire(
+            "/var/log/pve/tasks/index.1",
+            "UPID:pve-exemple:00001006:0001F00E:%X:qmsnapshot:130:root@pam: %X"
+            " snapshot failed\n" % (debut - 600, debut - 300),
+        )
+        self.assertEqual(
+            hpa.taches_pve(a.racine),
+            [
+                (
+                    debut - 600,
+                    debut - 300,
+                    "qmsnapshot",
+                    "130",
+                    "snapshot failed",
+                ),
+                (debut + 600, debut + 3000, "vzdump", "120", "OK"),
+            ],
+        )
+        self.assertIsNone(hpa.taches_pve(Arbre(self).racine))
+
+
+# ----------------------------------------------------------------------- #
+# Tâches de l'hôte et attente par cgroup de premier niveau
+# ----------------------------------------------------------------------- #
+class TestTachesEtGroupes(unittest.TestCase):
+    def processus(self, arbre, pid, comm, *argv):
+        arbre.ecrire("/proc/%d/comm" % pid, comm + "\n")
+        arbre.ecrire("/proc/%d/cmdline" % pid, "\0".join(argv) + "\0")
+
+    def test_taches_de_l_hote(self):
+        a = Arbre(self)
+        self.processus(
+            a,
+            4101,
+            "task UPID:pve-e",
+            "task UPID:pve-exemple:00001005:0001F00D:6543210F:vzdump:120:root@pam:",
+        )
+        self.processus(a, 4102, "zfs", "zfs", "send", "-R", "tank/vm-120-disk-0@s1")
+        self.processus(a, 4103, "zfs", "zfs", "list")
+        self.processus(a, 4104, "rsync", "rsync", "-a", "/srv/", "/sauvegarde/")
+        self.processus(a, 4105, "bash", "bash", "-c", "valeur-inventee")
+        self.processus(
+            a,
+            4107,
+            "proxmox-backup-",
+            "proxmox-backup-client",
+            "backup",
+            "racine.pxar:/",
+        )
+        self.processus(
+            a,
+            4106,
+            "task UPID:pve-e",
+            "task UPID:pve-exemple:1:2:3:qmstart:130:root@pam:",
+        )
+        self.assertEqual(
+            hpa.taches_hote(a.racine),
+            [
+                "proxmox-backup-client",
+                "rsync",
+                "vzdump 120",
+                "zfs send -R tank/vm-120-disk-0@s1",
+            ],
+        )
+
+    def test_attente_par_groupe_sur_le_delta(self):
+        def instantane_groupes(k):
+            i = instant(10 * k)
+            i["cg_io"] = {
+                "lxc": 1000000 * k,
+                "system.slice": 3000000 * k,
+                "user.slice": 0,
+            }
+            if k == 2:
+                del i["cg_io"]["user.slice"]
+            return i
+
+        echantillons = [
+            hpa.taux(instantane_groupes(k - 1), instantane_groupes(k)) for k in (1, 2)
+        ]
+        self.assertAlmostEqual(echantillons[0]["cg_io"]["system.slice"], 30.0)
+        io_psi = hpa.analyser_io_psi(echantillons, ["vzdump 120"])
+        self.assertAlmostEqual(io_psi["groups"]["lxc"], 10.0)
+        self.assertAlmostEqual(io_psi["groups"]["system.slice"], 30.0)
+        self.assertAlmostEqual(io_psi["groups"]["user.slice"], 0.0)
+        self.assertNotIn("qemu.slice", io_psi["groups"])
+        self.assertEqual(io_psi["host_tasks"], ["vzdump 120"])
+        io_psi.update(some_avg=20.0, some_p95=20.0, some_max=20.0, full_avg=1.0)
+        texte = "\n".join(hpa._texte_disques({}, io_psi, faits(), hpa.Rendu(False)))
+        self.assertIn(
+            "disk wait by group (cgroup io.pressure): lxc 10.0 %,"
+            " system.slice 30.0 %, user.slice 0.0 %",
+            texte,
+        )
+        self.assertIn(
+            "seen at the start or the end of the measurement: vzdump 120",
+            texte,
+        )
+
+    def test_mesure_complete(self):
+        a = hote_complet(self)
+
+        def apres(k):
+            ecrire_compteurs(a, k)
+            a.ecrire(
+                "/sys/fs/cgroup/system.slice/io.pressure",
+                "some avg10=0.00 avg60=0.00 avg300=0.00 total=%d\n"
+                "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n" % (500000 * k),
+            )
+
+        apres(0)
+        self.processus(a, 4102, "zfs", "zfs", "scrub", "tank")
+        code, sortie, _e, _s = lancer_main(
+            self,
+            a,
+            ["--duration", "20", "--interval", "10", "--json"],
+            FauxSysteme(apres_dormir=apres),
+        )
+        self.assertEqual(code, 0)
+        io_psi = json.loads(sortie)["io_psi"]
+        self.assertEqual(io_psi["groups"], {"system.slice": 5.0})
+        self.assertEqual(io_psi["host_tasks"], ["zfs scrub tank"])
+
+
+# ----------------------------------------------------------------------- #
+# Réserve SLOG du conseil sync=standard, smartctl absent en root
+# ----------------------------------------------------------------------- #
+class TestReservesDesConseils(unittest.TestCase):
+    def conseil_sync(self, pool_):
+        z = {
+            "datasets": hpa.analyser_zfs_get(
+                "tank/pg\ttype\tfilesystem\t-\ntank/pg\tsync\tdisabled\tlocal\n"
+            ),
+            "pools": {"tank": pool_},
+        }
+        c = hpa.Conseils()
+        hpa.analyser_datasets(z, c)
+        return [x for x in c.liste if x["id"] == "sync_disabled"][0]
+
+    def test_sync_standard_sur_hdd_sans_slog(self):
+        sans_log = self.conseil_sync(pool(["sda"], ["HDD"]))
+        self.assertEqual(sans_log["priority"], "high")
+        self.assertIn("add a mirrored SSD log device (SLOG) first", sans_log["text"])
+        self.assertEqual(
+            sans_log["commands"],
+            [
+                "zpool add tank log mirror <ssd-1> <ssd-2>",
+                "zfs set sync=standard tank/pg",
+            ],
+        )
+        for pool_ in (
+            dict(pool(["sda"], ["HDD"]), log_disks=["nvme0n1"], has_log=True),
+            pool(["nvme0n1"], ["NVMe"]),
+        ):
+            with self.subTest(media=pool_["media"]):
+                c = self.conseil_sync(pool_)
+                self.assertNotIn("SLOG", c["text"])
+                self.assertEqual(c["commands"], ["zfs set sync=standard tank/pg"])
+
+    def test_smartctl_absent_en_root_donne_une_note(self):
+        a = hote_complet(self)
+        for systeme, attendue in (
+            (FauxSysteme(binaires=(), uid=0), True),
+            (FauxSysteme(binaires=(), uid=1000), False),
+            (FauxSysteme(binaires=("smartctl",), uid=0), False),
+        ):
+            with self.subTest(uid=systeme.uid, binaires=systeme.binaires):
+                _c, sortie, _e, _s = lancer_main(
+                    self,
+                    a,
+                    ["--duration", "10", "--interval", "10", "--json"],
+                    systeme,
+                )
+                notes = json.loads(sortie)["notes"]
+                vue = [n for n in notes if "smartctl not found" in n]
+                self.assertEqual(bool(vue), attendue, notes)
+                if attendue:
+                    self.assertIn("apt install smartmontools", vue[0])
+
+
+# ----------------------------------------------------------------------- #
+# Configuration des invités : ce qui perd des données
+# ----------------------------------------------------------------------- #
+JOBS = (
+    "vzdump: backup-exemple-1\n"
+    "\tschedule 02:00\n"
+    "\tvmid 101,120\n"
+    "\tstorage sauvegardes\n"
+    "\tmode snapshot\n\n"
+    "vzdump: backup-exemple-2\n"
+    "\tschedule sat 03:00\n"
+    "\tall 1\n"
+    "\tenabled 0\n"
+)
+
+
+class TestPerteDeDonnees(unittest.TestCase):
+    def setUp(self):
+        self.a = Arbre(self)
+        self.maintenant = 1790000000.0
+        a = self.a
+        a.ecrire(
+            "/etc/pve/lxc/101.conf",
+            "hostname: ct-web\nmemory: 2048\n"
+            "rootfs: tank:subvol-101-disk-0,size=8G\n"
+            "mp0: tank:subvol-101-disk-1,mp=/srv/donnees,size=32G\n"
+            "mp1: tank:subvol-101-disk-2,mp=/srv/cache,backup=1,size=4G\n"
+            "mp2: /srv/partage,mp=/mnt/partage\n",
+        )
+        a.ecrire(
+            "/etc/pve/qemu-server/120.conf",
+            "name: vm-demo\nmemory: 4096\n"
+            "scsi0: tank:vm-120-disk-0,size=32G\n"
+            "scsi1: tank:vm-120-disk-1,backup=0,size=64G\n"
+            "ide2: none,media=cdrom\n",
+        )
+        a.ecrire(
+            "/etc/pve/qemu-server/9000.conf",
+            "name: modele\ntemplate: 1\nscsi0: tank:base-9000-disk-0,backup=0\n",
+        )
+        a.ecrire(
+            "/etc/pve/lxc/102.conf",
+            "hostname: ct-essai\nmemory: 1024\nlock: backup\n"
+            "rootfs: tank:subvol-102-disk-0,size=8G\n",
+        )
+        a.ecrire(
+            "/etc/pve/qemu-server/121.conf",
+            "name: vm-arretee\nlock: snapshot\nscsi0: tank:vm-121-disk-0\n",
+        )
+        for chemin_cg in ("lxc/101", "lxc/102", "qemu.slice/120.scope"):
+            a.dossier("/sys/fs/cgroup/" + chemin_cg)
+        a.ecrire("/etc/pve/jobs.cfg", JOBS)
+        a.ecrire(
+            "/var/log/pve/tasks/active",
+            "UPID:pve-exemple:00001005:0001F00D:6543210F:vzdump:102:root@pam:\n",
+        )
+        a.dossier("/proc/%d" % 0x1005)
+        self.index(self.maintenant - 86400)
+
+    def index(self, fin, statut="OK"):
+        self.a.ecrire(
+            "/var/log/pve/tasks/index",
+            "UPID:pve-exemple:00000F00:0001F000:%X:vzdump::root@pam: %X %s\n"
+            % (int(fin) - 3600, int(fin), statut),
+        )
+
+    def conseils(self, mem_gib=32, cgroup_v2=True):
+        c = hpa.Conseils()
+        hpa.conseils_perte_donnees(
+            self.a.racine,
+            hpa.noms_invites(self.a.racine),
+            faits(mem_total_kib=mem_gib * 1048576, cgroup_v2=cgroup_v2),
+            c,
+            self.maintenant,
+            hpa.taches_pve(self.a.racine),
+        )
+        return c.liste
+
+    def par_id(self, liste):
+        res = {}
+        for x in liste:
+            res.setdefault(x["id"], []).append(x)
+        return res
+
+    def test_disques_hors_sauvegarde_job_et_verrous(self):
+        par = self.par_id(self.conseils())
+        self.assertEqual(
+            sorted(par),
+            [
+                "guest_locked",
+                "guest_mountpoint_no_backup",
+                "guest_no_backup_job",
+                "vm_disk_no_backup",
+            ],
+        )
+        mp = par["guest_mountpoint_no_backup"]
+        self.assertEqual(len(mp), 1)
+        self.assertEqual(mp[0]["priority"], "high")
+        self.assertIn("mount point mp0 (/srv/donnees)", mp[0]["text"])
+        self.assertEqual(
+            mp[0]["commands"],
+            [
+                "pct set 101 --mp0"
+                " tank:subvol-101-disk-1,mp=/srv/donnees,size=32G,backup=1"
+            ],
+        )
+        disque = par["vm_disk_no_backup"]
+        self.assertEqual(len(disque), 1)
+        self.assertIn("VM 120 (vm-demo): disk scsi1", disque[0]["text"])
+        self.assertEqual(
+            disque[0]["commands"],
+            ["qm set 120 --scsi1 tank:vm-120-disk-1,size=64G"],
+        )
+        hors_job = par["guest_no_backup_job"]
+        self.assertEqual(len(hors_job), 1)
+        self.assertIn("Container 102", hors_job[0]["text"])
+        verrou = par["guest_locked"]
+        self.assertEqual(len(verrou), 1)
+        self.assertEqual(verrou[0]["priority"], "low")
+        self.assertIn("VM 121", verrou[0]["text"])
+        self.assertTrue(verrou[0]["commands"][0].startswith("qm unlock 121"))
+        self.assertTrue(all("9000" not in x["text"] for x in self.conseils()))
+
+    def test_jamais_d_unlock_pendant_une_tache_ni_sans_les_taches(self):
+        textes = [x["text"] for x in self.conseils()]
+        self.assertFalse(any("Container 102" in t and "locked" in t for t in textes))
+        # Fichier des tâches en cours absent : rien n'est affirmé.
+        os.remove(self.a.chemin("/var/log/pve/tasks/active"))
+        self.assertNotIn("guest_locked", self.par_id(self.conseils()))
+        # La tâche de 102 reste dans le fichier, son processus est mort :
+        # elle ne protège plus le verrou.
+        self.a.ecrire(
+            "/var/log/pve/tasks/active",
+            "UPID:pve-exemple:00002002:0001F00D:6543210F:vzdump:102:root@pam: 0\n",
+        )
+        self.assertFalse(os.path.exists(self.a.chemin("/proc/%d" % 0x2002)))
+        locked = self.par_id(self.conseils())["guest_locked"]
+        self.assertIn(
+            "Container 102 (ct-essai)",
+            [x["text"].split(":")[0] for x in locked],
+        )
+        # Aucune tâche en cours.
+        self.a.ecrire("/var/log/pve/tasks/active", "")
+        locked = self.par_id(self.conseils())["guest_locked"]
+        self.assertEqual(
+            sorted(x["text"].split(":")[0] for x in locked),
+            ["Container 102 (ct-essai)", "VM 121 (vm-arretee)"],
+        )
+        commande = [x for x in locked if "102" in x["text"]][0]["commands"][0]
+        self.assertTrue(commande.startswith("pct unlock 102   # only when"))
+
+    def test_jamais_d_unlock_pendant_un_vzdump_de_plusieurs_invites(self):
+        """Un vzdump de plusieurs invités n'a pas d'invité dans son UPID ;
+        tant que son processus vit, aucun verrou n'est dit interrompu.
+        L'UPID suivi du drapeau 0 compte aussi comme en cours."""
+        for ligne_active in (
+            "UPID:pve-exemple:00001005:0001F00D:6543210F:vzdump::root@pam:",
+            "UPID:pve-exemple:00001005:0001F00D:6543210F:vzdump::root@pam: 0",
+        ):
+            with self.subTest(ligne=ligne_active):
+                self.a.ecrire("/var/log/pve/tasks/active", ligne_active + "\n")
+                self.assertEqual(hpa.taches_actives(self.a.racine), {"": ["vzdump"]})
+                self.assertNotIn("guest_locked", self.par_id(self.conseils()))
+        self.a.ecrire(
+            "/var/log/pve/tasks/active",
+            "UPID:pve-exemple:00001005:0001F00D:6543210F:qmclone:120:root@pam:"
+            "\nUPID:pve-exemple:00001006:0001F00E:6543210F:vzdump::root@pam:"
+            " 1 65432200 OK\n",
+        )
+        self.assertEqual(hpa.taches_actives(self.a.racine), {"120": ["qmclone"]})
+        self.assertNotIn("guest_locked", self.par_id(self.conseils()))
+
+    def test_verrous_d_etat_voulu_sans_unlock(self):
+        """« suspended » (VM hibernée) et « mounted » (pct mount) ne sont
+        pas laissés par une tâche interrompue : aucun unlock proposé."""
+        self.a.ecrire("/var/log/pve/tasks/active", "")
+        self.a.ecrire(
+            "/etc/pve/qemu-server/121.conf",
+            "name: vm-arretee\nlock: suspended\nvmstate: tank:vm-121-state\n"
+            "scsi0: tank:vm-121-disk-0\n",
+        )
+        self.a.ecrire(
+            "/etc/pve/lxc/102.conf",
+            "hostname: ct-essai\nmemory: 1024\nlock: mounted\n"
+            "rootfs: tank:subvol-102-disk-0,size=8G\n",
+        )
+        self.assertNotIn("guest_locked", self.par_id(self.conseils()))
+
+    def test_job_reserve_a_un_autre_noeud(self):
+        self.a.ecrire("/etc/hostname", "pve-a\n")
+        self.a.ecrire(
+            "/etc/pve/jobs.cfg",
+            "vzdump: backup-exemple-4\n\tall 1\n\tnode pve-b\n",
+        )
+        hors = self.par_id(self.conseils())["guest_no_backup_job"]
+        self.assertEqual(
+            sorted(x["text"].split(":")[0] for x in hors),
+            [
+                "Container 101 (ct-web)",
+                "Container 102 (ct-essai)",
+                "VM 120 (vm-demo)",
+            ],
+        )
+        self.a.ecrire(
+            "/etc/pve/jobs.cfg",
+            "vzdump: backup-exemple-4\n\tall 1\n\tnode pve-a\n",
+        )
+        self.assertNotIn("guest_no_backup_job", self.par_id(self.conseils()))
+        os.remove(self.a.chemin("/etc/pve/jobs.cfg"))
+        self.a.ecrire(
+            "/etc/pve/vzdump.cron",
+            "0 2 * * * root vzdump --all 1 --node pve-b --quiet 1\n",
+        )
+        self.assertEqual(len(self.par_id(self.conseils())["guest_no_backup_job"]), 3)
+
+    def test_job_par_pool_et_sauvegarde_avec_avertissements(self):
+        self.a.ecrire("/etc/pve/jobs.cfg", "vzdump: backup-exemple-3\n\tpool exemple\n")
+        self.assertNotIn("guest_no_backup_job", self.par_id(self.conseils()))
+        self.index(self.maintenant - 86400, statut="WARNINGS: 1")
+        self.assertNotIn("backups_none_recent", self.par_id(self.conseils()))
+
+    def test_sauvegardes_recentes(self):
+        self.assertNotIn("backups_none_recent", self.par_id(self.conseils()))
+        self.index(self.maintenant - 8 * 86400)
+        vieux = self.par_id(self.conseils())["backups_none_recent"][0]
+        self.assertEqual(vieux["priority"], "high")
+        self.assertIn("backup jobs are scheduled", vieux["text"])
+        self.index(self.maintenant - 86400, statut="job errors")
+        self.assertIn("backups_none_recent", self.par_id(self.conseils()))
+        os.remove(self.a.chemin("/etc/pve/jobs.cfg"))
+        self.index(self.maintenant - 8 * 86400)
+        sans_job = self.par_id(self.conseils())
+        self.assertIn(
+            "no scheduled backup job",
+            sans_job["backups_none_recent"][0]["text"],
+        )
+        self.assertNotIn("guest_no_backup_job", sans_job)
+        os.remove(self.a.chemin("/var/log/pve/tasks/index"))
+        inconnu = self.par_id(self.conseils())["backups_none_recent"][0]
+        self.assertIn("unknown", inconnu["text"])
+
+    def test_ancien_format_vzdump_cron(self):
+        os.remove(self.a.chemin("/etc/pve/jobs.cfg"))
+        self.a.ecrire(
+            "/etc/pve/vzdump.cron",
+            "# commentaire\n"
+            'PATH="/usr/sbin:/usr/bin"\n'
+            "0 2 * * 6 root vzdump --all 1 --exclude 102 --mode snapshot"
+            " --quiet 1\n",
+        )
+        hors = self.par_id(self.conseils())["guest_no_backup_job"]
+        self.assertEqual(
+            [x["text"].split(":")[0] for x in hors],
+            ["Container 102 (ct-essai)"],
+        )
+        self.a.ecrire(
+            "/etc/pve/vzdump.cron",
+            "0 2 * * * root vzdump 101 102 120 --quiet 1\n",
+        )
+        self.assertNotIn("guest_no_backup_job", self.par_id(self.conseils()))
+
+    def test_memoire_promise_au_dela_de_la_ram(self):
+        self.assertNotIn("guests_memory_overcommit", self.par_id(self.conseils()))
+        trop = self.par_id(self.conseils(mem_gib=6))["guests_memory_overcommit"][0]
+        self.assertEqual(trop["priority"], "high")
+        self.assertIn("promised 7.0 GiB of memory for 6.0 GiB", trop["text"])
+        self.assertIn("(116 %)", trop["text"])
+
+    def test_sans_cgroup_v2_les_controles_des_invites_en_marche_sautent(self):
+        par = self.par_id(self.conseils(mem_gib=1, cgroup_v2=False))
+        self.assertNotIn("guest_no_backup_job", par)
+        self.assertNotIn("guests_memory_overcommit", par)
+        self.assertIn("guest_mountpoint_no_backup", par)
+
+    def test_dans_le_rapport(self):
+        a = hote_complet(self)
+        a.ecrire(
+            "/etc/pve/lxc/101.conf",
+            "hostname: ct-web\nmemory: 2048\n"
+            "mp0: local-zfs:subvol-101-disk-1,mp=/srv/donnees\n",
+        )
+        code, sortie, _e, _s = lancer_main(
+            self, a, ["--duration", "10", "--interval", "10", "--json"]
+        )
+        self.assertEqual(code, 0)
+        ids = [x["id"] for x in json.loads(sortie)["suggestions"]]
+        self.assertIn("guest_mountpoint_no_backup", ids)
+        self.assertEqual(ids[0], "guest_mountpoint_no_backup")
 
 
 if __name__ == "__main__":
