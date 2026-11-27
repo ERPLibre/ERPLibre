@@ -11093,6 +11093,38 @@ TRANSLATIONS = {
         "fr": "🧹 Nettoyer QEMU (fichiers orphelins)",
         "en": "🧹 Clean up QEMU (orphan files)",
     },
+    "Remove orphan DHCP reservations (VM deleted by hand)": {
+        "fr": "🧹 Retirer les réservations DHCP orphelines (VM effacée à la main)",
+        "en": "🧹 Remove orphan DHCP reservations (VM deleted by hand)",
+    },
+    "VM list unreadable: nothing is removed.": {
+        "fr": "Liste des VM illisible : rien n'est retiré.",
+        "en": "VM list unreadable: nothing is removed.",
+    },
+    "Network unreadable, skipped:": {
+        "fr": "Réseau illisible, sauté :",
+        "en": "Network unreadable, skipped:",
+    },
+    "No orphan DHCP reservation.": {
+        "fr": "Aucune réservation DHCP orpheline.",
+        "en": "No orphan DHCP reservation.",
+    },
+    "Orphan DHCP reservations (no VM has their MAC or name):": {
+        "fr": "Réservations DHCP orphelines (aucune VM n'a leur MAC ni leur nom) :",
+        "en": "Orphan DHCP reservations (no VM has their MAC or name):",
+    },
+    "Remove these DHCP reservations? (y/N): ": {
+        "fr": "Retirer ces réservations DHCP ? (o/N) : ",
+        "en": "Remove these DHCP reservations? (y/N): ",
+    },
+    "Reservations unreadable after removal.": {
+        "fr": "Réservations illisibles après le retrait.",
+        "en": "Reservations unreadable after removal.",
+    },
+    "Still reserved:": {
+        "fr": "Toujours réservées :",
+        "en": "Still reserved:",
+    },
     "Scanning for orphan QEMU files...": {
         "fr": "Recherche des fichiers QEMU orphelins...",
         "en": "Scanning for orphan QEMU files...",

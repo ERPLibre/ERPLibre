@@ -3590,6 +3590,118 @@ class QemuManageMixin:
             pass
         print(f"✅ {t('Cleanup done.')}")
 
+    @staticmethod
+    def _qemu_virsh_read(*args):
+        """La sortie d'une lecture virsh, ou None quand virsh échoue.
+
+        Contrairement aux lectures « au mieux » de ce fichier, un échec n'y
+        devient pas une sortie vide : un appelant qui en déduit une absence
+        doit pouvoir distinguer « rien » de « illisible ».
+        """
+        try:
+            res = subprocess.run(
+                virsh_argv(*args),
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return res.stdout if res.returncode == 0 else None
+
+    def _qemu_reservation_orphans(self):
+        """[(réseau, actif, réservation)] orphelines de tous les réseaux
+        libvirt, ou None quand les domaines ne se lisent pas entièrement.
+
+        La règle est orphan_reservations (deploy_qemu.py). Une liste de
+        domaines incomplète rendrait orphelines les réservations des VM
+        manquées : une seule lecture de domaine en échec rend None. Un réseau
+        illisible est signalé et sauté, sans effet sur les autres.
+        """
+        from script.qemu.deploy_qemu import orphan_reservations
+
+        noms = self._qemu_virsh_read("list", "--all", "--name")
+        tous = self._qemu_virsh_read("net-list", "--all", "--name")
+        actifs = self._qemu_virsh_read("net-list", "--name")
+        if noms is None or tous is None or actifs is None:
+            return None
+        noms = set(noms.split())
+        macs = set()
+        for nom in noms:
+            sortie = self._qemu_virsh_read("domiflist", nom)
+            if sortie is None:
+                return None
+            macs.update(
+                m.lower()
+                for m in re.findall(r"\b[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5}\b", sortie)
+            )
+        actifs = set(actifs.split())
+        orphelines = []
+        for reseau in tous.split():
+            xml = self._qemu_virsh_read("net-dumpxml", reseau)
+            if xml is None:
+                print(f"  ⚠ {t('Network unreadable, skipped:')} {reseau}")
+                continue
+            orphelines.extend(
+                (reseau, reseau in actifs, h)
+                for h in orphan_reservations(xml, noms, macs)
+            )
+        return orphelines
+
+    def _qemu_ip_reservation_cleanup(self):
+        """Liste les réservations DHCP orphelines et retire celles choisies.
+
+        Orpheline : ni sa MAC ni son nom ne sont ceux d'un domaine défini.
+        Le retrait vaut à chaud et dans la définition du réseau, après
+        confirmation ; une relecture dit ensuite ce qui subsiste.
+        """
+        from script.qemu.deploy_qemu import reservation_delete_shell
+
+        orphelines = self._qemu_reservation_orphans()
+        if orphelines is None:
+            print(f"⚠ {t('VM list unreadable: nothing is removed.')}")
+            return
+        if not orphelines:
+            print(f"✅ {t('No orphan DHCP reservation.')}")
+            return
+        print(f"\n{t('Orphan DHCP reservations (no VM has their MAC or name):')}")
+        for i, (reseau, _actif, h) in enumerate(orphelines, 1):
+            print(
+                f"  [{i}] {h['ip'] or '?':<16} {h['mac']}  "
+                f"{h['name'] or '-'}  ({reseau})"
+            )
+        print(f"  [all] {t('select all')}")
+        raw = input(t("Selection (numbers, or 'all'): ")).strip().lower()
+        if raw in ("all", "*"):
+            choisies = list(orphelines)
+        else:
+            choisies = self._parse_index_selection(raw, orphelines)
+        if not choisies:
+            print(t("Nothing selected."))
+            return
+        if not self._is_yes(input(t("Remove these DHCP reservations? (y/N): "))):
+            print(t("Cancelled."))
+            return
+        virsh = f"{sudo_prefix()}virsh --connect {URI}"
+        cmd = "; ".join(
+            reservation_delete_shell(reseau, h["mac"], actif, virsh)
+            for reseau, actif, h in choisies
+        )
+        print(f"{t('Will execute:')} {cmd}")
+        self.execute.exec_command_live(cmd, source_erplibre=False)
+        apres = self._qemu_reservation_orphans()
+        if apres is None:
+            print(f"⚠ {t('Reservations unreadable after removal.')}")
+            return
+        restees = {(r, h["mac"]) for r, _a, h in apres}
+        encore = [(r, h) for r, _a, h in choisies if (r, h["mac"]) in restees]
+        if encore:
+            print(f"⚠ {t('Still reserved:')}")
+            for reseau, h in encore:
+                print(f"  {h['mac']}  ({reseau})")
+            return
+        print(f"✅ {t('Cleanup done.')}")
+
     def _qemu_import_module(self):
         """Importe deploy_qemu.py comme module (source de vérité des specs).
 

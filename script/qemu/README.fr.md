@@ -546,8 +546,13 @@ suppression du dépôt — **Effacer une ou plusieurs VM**, ménage des domaines
 fantômes, suppression ou recréation depuis le suivi d'installation, remise à
 zéro SMS, et les démontages de `long_test/` — *avant* `undefine`, dernier
 moment où la MAC de la VM est connue. Une VM retirée à la main par
-`virsh undefine` laisse sa réservation derrière elle. À la main, une
-réservation :
+`virsh undefine` laisse sa réservation derrière elle. **TODO › Execute ›
+Deploy › QEMU/KVM › Dépanner › Retirer les réservations DHCP orphelines**
+liste, sur chaque réseau libvirt, les réservations dont ni la MAC ni le nom
+n'appartiennent à une VM définie, puis retire celles qu'on choisit — ou
+toutes — après confirmation, à chaud et dans la définition du réseau (la
+définition seule pour un réseau arrêté). Rien n'est retiré automatiquement.
+À la main, une réservation :
 
 ```bash
 virsh -c qemu:///system net-update default delete ip-dhcp-host \

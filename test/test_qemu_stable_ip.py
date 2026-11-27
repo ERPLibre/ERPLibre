@@ -996,6 +996,246 @@ class LeRetraitALaSuppression(unittest.TestCase):
         self.avant_undefine(appels)
 
 
+ORPHELINE = "52:54:00:ee:ee:21"
+ORPHELINE_ARRETEE = "52:54:00:ee:ee:22"
+
+PARC_XML = """<network>
+  <name>default</name>
+  <ip address='10.99.7.1' netmask='255.255.255.0'>
+    <dhcp>
+      <host mac='{orpheline}' name='vm-partie' ip='10.99.7.50'/>
+      <host mac='{mac}' name='vm-a' ip='10.99.7.40'/>
+      <host mac='52:54:00:ee:ee:23' name='vm-a' ip='10.99.7.41'/>
+      <host mac='{autre}' ip='10.99.7.42'/>
+      <host name='sans-mac' ip='10.99.7.43'/>
+    </dhcp>
+  </ip>
+  <ip family='ipv6' address='fd00:99::1' prefix='64'>
+    <dhcp>
+      <host id='0:1:0:1:aa' name='v6' ip='fd00:99::5'/>
+    </dhcp>
+  </ip>
+</network>
+"""
+
+
+def parc_xml():
+    return PARC_XML.format(orpheline=ORPHELINE, mac=MAC, autre=AUTRE_MAC)
+
+
+class LesReservationsOrphelines(unittest.TestCase):
+    """La règle : orpheline quand ni la MAC ni le nom ne sont à un domaine."""
+
+    def orphelines(self, noms=frozenset({"vm-a"}), macs=frozenset({MAC})):
+        return DQ.orphan_reservations(parc_xml(), set(noms), set(macs))
+
+    def test_only_what_no_domain_carries_is_an_orphan(self):
+        self.assertEqual(
+            [
+                {"mac": ORPHELINE, "name": "vm-partie", "ip": "10.99.7.50"},
+                {"mac": AUTRE_MAC, "name": "", "ip": "10.99.7.42"},
+            ],
+            self.orphelines(),
+        )
+
+    def test_the_mac_of_a_domain_keeps_its_reservation(self):
+        macs = {o["mac"] for o in self.orphelines(macs={MAC, AUTRE_MAC})}
+        self.assertNotIn(AUTRE_MAC, macs)
+
+    def test_the_name_of_a_domain_keeps_its_reservation(self):
+        """Même nom, autre MAC : c'est au prochain déploiement de la
+        remplacer, pas à ce ménage de l'effacer."""
+        macs = {o["mac"] for o in self.orphelines()}
+        self.assertNotIn("52:54:00:ee:ee:23", macs)
+
+    def test_without_any_domain_every_ipv4_reservation_with_a_mac(self):
+        self.assertEqual(
+            [ORPHELINE, MAC, "52:54:00:ee:ee:23", AUTRE_MAC],
+            [o["mac"] for o in self.orphelines(noms=(), macs=())],
+        )
+
+    def test_the_mac_compares_without_case(self):
+        xml = parc_xml().replace(ORPHELINE, ORPHELINE.upper())
+        self.assertNotIn(
+            ORPHELINE,
+            [o["mac"] for o in DQ.orphan_reservations(xml, set(), {ORPHELINE})],
+        )
+
+    def test_an_unreadable_xml_gives_none(self):
+        self.assertEqual([], DQ.orphan_reservations("<", set(), set()))
+
+
+class LeRetraitDUneReservation(unittest.TestCase):
+    """La commande de retrait, exécutée sous sh, virsh remplacé."""
+
+    lance = LeRetraitALaSuppression.lance
+
+    def retraits(self, cmd, **env_faux):
+        res, appels = self.lance(cmd, **env_faux)
+        return res, [a for a in appels if " net-update " in a]
+
+    def test_an_active_network_is_changed_live_and_persistent(self):
+        res, appels = self.retraits(
+            DQ.reservation_delete_shell("default", ORPHELINE, True, "virsh")
+        )
+        self.assertEqual(0, res.returncode)
+        self.assertEqual(
+            [
+                "virsh net-update default delete ip-dhcp-host"
+                f' <host mac="{ORPHELINE}"/> --live --config'
+            ],
+            appels,
+        )
+
+    def test_a_live_refusal_falls_back_to_the_definition(self):
+        res, appels = self.retraits(
+            DQ.reservation_delete_shell("default", ORPHELINE, True, "virsh"),
+            FAUX_LIVE_RC=1,
+        )
+        self.assertEqual(0, res.returncode)
+        self.assertEqual(2, len(appels))
+        self.assertTrue(appels[-1].endswith(f'"/> --config'))
+
+    def test_a_stopped_network_gets_the_definition_only(self):
+        res, appels = self.retraits(
+            DQ.reservation_delete_shell("isole", ORPHELINE, False, "virsh")
+        )
+        self.assertEqual(0, res.returncode)
+        self.assertEqual(1, len(appels))
+        self.assertNotIn("--live", appels[0])
+        self.assertTrue(appels[0].endswith(" --config"))
+
+    def test_the_network_is_quoted(self):
+        cmd = DQ.reservation_delete_shell("a b;c", ORPHELINE, False, "v")
+        self.assertIn("net-update 'a b;c' delete", cmd)
+
+
+class LeMenuDesOrphelines(unittest.TestCase):
+    """L'entrée du menu, virsh remplacé par un état en mémoire."""
+
+    def setUp(self):
+        self.etat = {
+            ("list", "--all", "--name"): "vm-a\n",
+            ("domiflist", "vm-a"): (
+                " Interface  Type     Source   Model   MAC\n"
+                f" vnet1      network  default  virtio  {MAC.upper()}\n"
+            ),
+            ("net-list", "--all", "--name"): "default\nisole\n",
+            ("net-list", "--name"): "default\n",
+            ("net-dumpxml", "default"): parc_xml(),
+            ("net-dumpxml", "isole"): (
+                "<network><ip address='10.99.8.1'><dhcp>"
+                f"<host mac='{ORPHELINE_ARRETEE}' name='vm-b'"
+                " ip='10.99.8.9'/></dhcp></ip></network>"
+            ),
+        }
+        self.todo = TODO.__new__(TODO)
+        self.todo.execute = mock.MagicMock()
+        self.todo._qemu_virsh_read = lambda *a: self.etat.get(a)
+        self.sorties = []
+
+    def lance(self, entrees, retire=True):
+        """Lance l'entrée ; `retire` : le retrait vide-t-il les réseaux ?"""
+
+        def execute(cmd, **_kw):
+            if retire:
+                self.etat[("net-dumpxml", "default")] = "<network/>"
+                self.etat[("net-dumpxml", "isole")] = "<network/>"
+
+        self.todo.execute.exec_command_live.side_effect = execute
+        with (
+            mock.patch("builtins.input", side_effect=entrees),
+            mock.patch(
+                "builtins.print",
+                side_effect=lambda *a, **_k: self.sorties.append(
+                    " ".join(str(x) for x in a)
+                ),
+            ),
+            mock.patch("script.todo.qemu_manage.sudo_prefix", lambda: ""),
+        ):
+            self.todo._qemu_ip_reservation_cleanup()
+        appels = self.todo.execute.exec_command_live.call_args_list
+        return appels[0].args[0] if appels else None
+
+    def test_all_removes_every_orphan_and_nothing_else(self):
+        cmd = self.lance(["all", "y"])
+        self.assertIn(ORPHELINE, cmd)
+        self.assertIn(AUTRE_MAC, cmd)
+        self.assertIn(ORPHELINE_ARRETEE, cmd)
+        self.assertNotIn(MAC, cmd)
+        self.assertNotIn("52:54:00:ee:ee:23", cmd)
+
+    def test_each_network_gets_its_own_scope(self):
+        """Actif : à chaud et définition ; arrêté : la définition seule."""
+        cmd = self.lance(["all", "y"])
+        virsh = f"virsh --connect {qemu_privilege.LIBVIRT_URI}"
+        self.assertEqual(
+            [
+                DQ.reservation_delete_shell("default", ORPHELINE, True, virsh),
+                DQ.reservation_delete_shell("default", AUTRE_MAC, True, virsh),
+                DQ.reservation_delete_shell("isole", ORPHELINE_ARRETEE, False, virsh),
+            ],
+            cmd.split("; "),
+        )
+
+    def test_a_domain_mac_keeps_a_reservation_under_another_name(self):
+        """Une VM renommée garde sa réservation par sa MAC, que virsh
+        domiflist peut écrire en majuscules."""
+        self.etat[("domiflist", "vm-a")] += (
+            f" vnet2      network  default  virtio  {AUTRE_MAC.upper()}\n"
+        )
+        cmd = self.lance(["all", "y"])
+        self.assertIn(ORPHELINE, cmd)
+        self.assertNotIn(AUTRE_MAC, cmd)
+
+    def test_a_number_picks_one(self):
+        cmd = self.lance(["2", "y"], retire=False)
+        self.assertIn(AUTRE_MAC, cmd)
+        self.assertNotIn(ORPHELINE, cmd)
+        self.assertNotIn(ORPHELINE_ARRETEE, cmd)
+
+    def test_a_refused_confirmation_runs_nothing(self):
+        self.assertIsNone(self.lance(["all", "n"]))
+
+    def test_an_empty_selection_runs_nothing(self):
+        self.assertIsNone(self.lance([""]))
+
+    def test_an_unreadable_vm_list_runs_nothing(self):
+        """Une liste de domaines illisible rendrait tout orphelin."""
+        del self.etat[("list", "--all", "--name")]
+        self.assertIsNone(self.lance([]))
+
+    def test_an_unreadable_domain_runs_nothing(self):
+        del self.etat[("domiflist", "vm-a")]
+        self.assertIsNone(self.lance([]))
+
+    def test_no_orphan_asks_nothing(self):
+        self.etat[("net-dumpxml", "default")] = "<network/>"
+        self.etat[("net-dumpxml", "isole")] = "<network/>"
+        self.assertIsNone(self.lance([]))
+
+    def test_what_survives_the_removal_is_reported(self):
+        self.lance(["all", "y"], retire=False)
+        cle = t_cle("Still reserved:")
+        self.assertIn(cle, self.sorties[-4])
+        self.assertEqual(
+            [f"  {ORPHELINE}  (default)", f"  {AUTRE_MAC}  (default)"],
+            self.sorties[-3:-1],
+        )
+        self.assertNotIn(t_cle("Cleanup done."), "\n".join(self.sorties))
+
+    def test_a_clean_removal_says_so(self):
+        self.lance(["all", "y"])
+        self.assertIn(t_cle("Cleanup done."), self.sorties[-1])
+        self.assertNotIn(t_cle("Still reserved:"), "\n".join(self.sorties))
+
+
+def t_cle(cle):
+    from script.todo.todo_i18n import t
+
+    return t(cle)
+
+
 class LaQuestion(unittest.TestCase):
     def test_four_answers_both_first(self):
         self.assertEqual(

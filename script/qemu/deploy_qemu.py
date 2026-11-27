@@ -7882,6 +7882,49 @@ def ip_release_shell(name: str, virsh: str) -> str:
     )
 
 
+def orphan_reservations(
+    xml: str, domain_names: set[str], domain_macs: set[str]
+) -> list[dict[str, str]]:
+    """Les réservations IPv4 de `xml` qu'aucun domaine défini ne porte.
+
+    `xml` : la sortie de « virsh net-dumpxml » d'un réseau. `domain_names` :
+    les noms de tous les domaines définis ; `domain_macs` : leurs MAC, en
+    minuscules. Une réservation est orpheline quand NI sa MAC NI son nom
+    n'appartiennent à un domaine : c'est ce que laisse une VM retirée par
+    « virsh undefine » hors des chemins de suppression du dépôt. Une
+    réservation au nom d'une VM existante sous une autre MAC n'en est pas :
+    le prochain déploiement ou --ip-reservation-only la remplace.
+
+    Une réservation sans MAC n'est pas rendue : ce dépôt n'en pose pas, et
+    son retrait se désigne par la MAC.
+    """
+    return [
+        h
+        for h in dhcp_hosts(xml)
+        if h["mac"]
+        and h["mac"] not in domain_macs
+        and not (h["name"] and h["name"] in domain_names)
+    ]
+
+
+def reservation_delete_shell(network: str, mac: str, active: bool, virsh: str) -> str:
+    """La commande shell qui retire la réservation de `mac` dans `network`.
+
+    `virsh` : le préfixe de la commande, sudo et URI compris. Sur un réseau
+    actif, le retrait vaut à chaud et dans la définition, avec repli sur la
+    définition seule quand le dnsmasq courant ne porte pas la réservation.
+    Sur un réseau arrêté, « --live » est refusé : la définition seule. Le
+    code rendu est celui de la dernière tentative.
+    """
+    base = (
+        f"{virsh} net-update {shlex.quote(network)} delete ip-dhcp-host"
+        f" {shlex.quote(dhcp_host_xml(mac))}"
+    )
+    if not active:
+        return f"{base} --config"
+    return f"{base} --live --config || {base} --config"
+
+
 def ssh_command(user: str, ip: str, has_key: bool) -> str:
     """Commande SSH adaptée : clé -> connexion simple ; mot de passe seul ->
     force le mot de passe pour éviter « Too many authentication failures »."""
