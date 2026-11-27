@@ -20,6 +20,7 @@ sys.path.insert(0, str(RACINE))
 
 from script.todo.todo_upgrade import (  # noqa: E402
     TodoUpgrade,
+    default_target_index,
     http_off_option,
     odoo_tree_layout,
     openupgrade_declared,
@@ -355,6 +356,47 @@ class TestUnModuleRetireEstOublie(unittest.TestCase):
     def test_un_shell_muet_rend_none(self):
         rendu, _ = self.oublier(["module_auto"], erreur="pas de rapport")
         self.assertIsNone(rendu)
+
+
+class TestCibleParDefaut(unittest.TestCase):
+    """Le défaut est la plus haute version atteinte de saut en saut."""
+
+    VERSIONS = ["9.0", "10.0", "11.0", "12.0", "19.0", "20.0"]
+
+    @staticmethod
+    def jusqu_a(derniere):
+        return lambda version: version <= derniere
+
+    def test_la_derniere_version_avec_openupgrade(self):
+        versions = [f"{v}.0" for v in range(9, 21)]
+        rang = default_target_index(versions, "8.0", self.jusqu_a(19))
+        self.assertEqual("19.0", versions[rang - 1])
+
+    def test_le_premier_saut_manquant_arrete_la_montee(self):
+        versions = [f"{v}.0" for v in range(9, 21)]
+        rang = default_target_index(versions, "8.0", lambda v: v != 12)
+        self.assertEqual("11.0", versions[rang - 1])
+
+    def test_un_trou_dans_la_liste_arrete_la_montee(self):
+        rang = default_target_index(self.VERSIONS, "8.0", self.jusqu_a(19))
+        self.assertEqual("12.0", self.VERSIONS[rang - 1])
+
+    def test_sans_aucun_saut_la_plus_haute_reste(self):
+        rang = default_target_index(["20.0"], "19.0", self.jusqu_a(19))
+        self.assertEqual(1, rang)
+
+    def test_l_ordre_d_affichage_ne_compte_pas(self):
+        versions = ["18.0", "9.0", "19.0", "20.0"]
+        rang = default_target_index(versions, "17.0", self.jusqu_a(19))
+        self.assertEqual("19.0", versions[rang - 1])
+
+    def test_une_liste_vide(self):
+        self.assertIsNone(default_target_index([], "8.0"))
+
+    def test_les_manifestes_du_depot_visent_19(self):
+        versions = [f"{v}.0" for v in range(9, 21)]
+        rang = default_target_index(versions, "8.0")
+        self.assertEqual("19.0", versions[rang - 1])
 
 
 if __name__ == "__main__":
