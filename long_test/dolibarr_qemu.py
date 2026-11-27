@@ -126,6 +126,8 @@ CONTROLES_OFFICIELS = (
 
 # Le checkout de la VM, celui que le profil suppose et que deposer_code pose.
 DEPOT = "~/git/erplibre"
+# La branche locale qui porte HEAD dans ce checkout : voir commande_branche.
+BRANCHE_VM = "long-test-dolibarr"
 # « Nothing to change. » passe par t(), et env_var.sh de la VM l'emporte
 # sur EL_LANG : chaque traduction est acceptée.
 RIEN_A_CHANGER = tuple(TRANSLATIONS["Nothing to change."].values())
@@ -171,6 +173,16 @@ def commande_installation(head):
         python_provider=FOURNISSEUR_PYTHON,
         distro=DISTRO,
     )
+
+
+def commande_branche():
+    """HEAD du checkout de la VM sous une branche locale.
+
+    deposer_code y laisse HEAD détaché, et la source de Dolibarr passe par
+    « repo init -b <branche> » contre le démon git du checkout :
+    manifest_revision refuse un HEAD qu'aucune branche ne contient. Le
+    clone du menu, lui, extrait toujours une branche."""
+    return f"git -C {DEPOT} checkout -q -B {BRANCHE_VM}"
 
 
 def commande_preparation():
@@ -756,6 +768,11 @@ def mener_un(course, verdict):
     if lancer(ssh_base(nom) + [preparation], log, DELAI_PREPARATION, "") != 0:
         return verdict.etape("prepare")
     if not deposer_code(nom, FAMILLE, course.bundle, course.head, log):
+        return verdict.etape("code")
+    if (
+        lancer(ssh_base(nom) + [commande_branche()], log, DELAI_CONTROLE, "")
+        != 0
+    ):
         return verdict.etape("code")
     dire(
         "    installation : la commande du menu, profil Dolibarr",

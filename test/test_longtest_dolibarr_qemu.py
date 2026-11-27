@@ -167,6 +167,12 @@ class LaCommandeDeLaVM(unittest.TestCase):
         self.assertIn("if [ ! -d ~/git/erplibre/.git ]", remote)
         self.assertIn("cd ~/git/erplibre && ", remote)
 
+    def test_head_is_put_on_a_local_branch(self):
+        # repo init -b refuse un HEAD qu'aucune branche ne contient.
+        cmd = dq.commande_branche()
+        self.assertIn("git -C ~/git/erplibre checkout -q -B ", cmd)
+        self.assertTrue(cmd.endswith(" " + dq.BRANCHE_VM))
+
     def test_creation_argv_has_no_desktop(self):
         argv = dq.argv_creation("long-dlb-x", "", [])
         self.assertNotIn("--desktop", argv)
@@ -447,6 +453,12 @@ class UneCourseSimulee(unittest.TestCase):
         self.detruites = []
 
     def _courir(self, vm, *args, installe=0):
+        self.lances = []
+
+        def lancer(argv, *a, **k):
+            self.lances.append(argv[-1])
+            return installe if "install_native" in argv[-1] else 0
+
         with (
             mock.patch.object(
                 dq,
@@ -455,13 +467,7 @@ class UneCourseSimulee(unittest.TestCase):
             ),
             mock.patch.object(dq, "adresse_de", lambda nom, j: "192.0.2.10"),
             mock.patch.object(dq, "attendre_ssh", lambda nom, j: True),
-            mock.patch.object(
-                dq,
-                "lancer",
-                lambda argv, *a, **k: (
-                    installe if "install_native" in argv[-1] else 0
-                ),
-            ),
+            mock.patch.object(dq, "lancer", lancer),
             mock.patch.object(dq, "deposer_code", lambda *a: True),
             mock.patch.object(dq, "arbre_propre", lambda r: True),
             mock.patch.object(dq, "plan_tient", lambda j: True),
@@ -504,6 +510,12 @@ class UneCourseSimulee(unittest.TestCase):
         self.assertEqual(len(self.detruites), 1)
         self.assertEqual(self.detruites[0][1], "uuid-0001")
         self.assertEqual(rapport["etages"], [])
+        # La branche locale est posée avant la commande du menu.
+        branche = self.lances.index(dq.commande_branche())
+        install = next(
+            i for i, c in enumerate(self.lances) if "install_native" in c
+        )
+        self.assertLess(branche, install)
 
     def test_each_check_is_a_named_line_of_the_system_log(self):
         self._courir(VMSimulee())
