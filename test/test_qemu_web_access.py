@@ -14,6 +14,7 @@ syntaxe vérifiée par « bash -n ».
 import asyncio
 import base64
 import contextlib
+import copy
 import importlib.util
 import io
 import os
@@ -168,17 +169,19 @@ class TestLesRefus(unittest.TestCase):
 
     def test_lets_encrypt_needs_a_domain_and_an_email(self):
         refus = erp.install_refusals(spec(access.LETSENCRYPT))
-        self.assertIn(t("Let's Encrypt needs a domain."), refus)
-        self.assertIn(t("Let's Encrypt needs an admin email."), refus)
+        domaine = t("Let's Encrypt needs a domain.")
+        courriel = t("Let's Encrypt needs an admin email.")
+        self.assertIn(f"vm-0: {domaine}", refus)
+        self.assertIn(f"vm-0: {courriel}", refus)
 
     def test_lets_encrypt_refuses_malformed_values(self):
         refus = erp.install_refusals(
             spec(access.LETSENCRYPT, domain="erp", email="admin")
         )
-        self.assertIn(t("Let's Encrypt: invalid domain: %s") % "erp", refus)
-        self.assertIn(
-            t("Let's Encrypt: invalid admin email: %s") % "admin", refus
-        )
+        domaine = t("Let's Encrypt: invalid domain: %s") % "erp"
+        courriel = t("Let's Encrypt: invalid admin email: %s") % "admin"
+        self.assertIn(f"vm-0: {domaine}", refus)
+        self.assertIn(f"vm-0: {courriel}", refus)
 
     def test_an_email_with_shell_metacharacters_is_refused(self):
         # Le courriel finit sur la ligne de commande de certbot, en root.
@@ -334,6 +337,7 @@ class TestLaCommandeDistante(unittest.TestCase):
         )
 
     def test_the_generated_site_line_runs_against_the_kit(self):
+        vu = {}
         for mode, attendu in (
             (access.SELF_SIGNED, "listen 443 ssl default_server;"),
             (access.HTTP, "listen 80 default_server;"),
@@ -359,7 +363,20 @@ class TestLaCommandeDistante(unittest.TestCase):
                     text=True,
                 )
                 self.assertEqual(0, r.returncode, r.stderr)
-                self.assertIn(attendu, Path(conf).read_text())
+                texte = Path(conf).read_text()
+                self.assertIn(attendu, texte)
+                vu[mode] = texte
+        # HTTP : le X-Forwarded-Proto de l'amont passe, le port reste.
+        self.assertIn(ngx.FORWARDED_PROTO_MAP, vu[access.HTTP])
+        self.assertNotIn("X-Forwarded-Proto $scheme", vu[access.HTTP])
+        self.assertNotIn("X-Forwarded-Host $host;", vu[access.HTTP])
+        # Auto-signé : le port 80 redirige tout nom, l'adresse comprise.
+        self.assertIn(
+            "return 301 https://$host$request_uri;", vu[access.SELF_SIGNED]
+        )
+        self.assertNotIn("return 404", vu[access.SELF_SIGNED])
+        # Let's Encrypt garde le gabarit tel quel : certbot le réécrit.
+        self.assertIn("X-Forwarded-Proto $scheme;", vu[access.LETSENCRYPT])
 
     def test_websocket_follows_the_workers(self):
         cmd = todo()._qemu_nginx_cmd(access.HTTP)
@@ -377,7 +394,7 @@ class TestLesFamilles(unittest.TestCase):
             with self.subTest(mgr):
                 self.assertIn(
                     f"command -v {mgr} >/dev/null 2>&1; then "
-                    f"{TODO._QEMU_NGINX_INSTALL[mgr]} {base}; ",
+                    f"if ! {TODO._QEMU_NGINX_INSTALL[mgr]} {base}; then ",
                     cmd,
                 )
         # certbot n'est posé que pour Let's Encrypt.
@@ -776,6 +793,416 @@ class TestLesFormulaires(unittest.TestCase):
                 vu = scenario(nom, ["ubuntu", "nixos"], gestes)
                 self.assertIn(f"✗ {t(access.NIXOS_REFUSAL)}", vu["avant"])
                 self.assertNotIn("✗", vu["apres"])
+
+
+class TestLeScriptNginxEnPlus(unittest.TestCase):
+    """--behind_tls_proxy, --redirect_any_host et le lien sites-enabled :
+    les appelants qui ne les passent pas reçoivent le site d'avant."""
+
+    GABARIT = REPO / "script" / "nginx" / "template_nginx_odoo_18.0.txt"
+    GABARIT_SSL = (
+        REPO / "script" / "nginx" / "template_nginx_ssl_odoo_18.0.txt"
+    )
+
+    def test_behind_tls_proxy_forwards_the_upstream_proto_and_port(self):
+        brut = self.GABARIT.read_text()
+        self.assertEqual(brut, ngx.adapt_template(brut))
+        fait = ngx.adapt_template(brut, behind_tls_proxy=True)
+        self.assertTrue(fait.startswith(ngx.FORWARDED_PROTO_MAP))
+        self.assertIn("default $http_x_forwarded_proto;", fait)
+        self.assertIn("''      $scheme;", fait)
+        self.assertEqual(
+            brut.count("X-Forwarded-Proto $scheme;"),
+            fait.count("X-Forwarded-Proto $erplibre_forwarded_proto;"),
+        )
+        self.assertEqual(
+            brut.count("X-Forwarded-Host $host;"),
+            fait.count("X-Forwarded-Host $http_host;"),
+        )
+        self.assertNotIn("X-Forwarded-Proto $scheme;", fait)
+
+    def test_redirect_any_host_only_on_request(self):
+        brut = self.GABARIT_SSL.read_text()
+        self.assertIn("return 404; # managed by Certbot", brut)
+        self.assertEqual(brut, ngx.adapt_template(brut))
+        fait = ngx.adapt_template(brut, redirect_any_host=True)
+        self.assertNotIn("return 404", fait)
+        self.assertIn("return 301 https://$host$request_uri;", fait)
+
+    def test_link_site_creates_the_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site = os.path.join(tmp, "sites-available", "erplibre")
+            os.makedirs(os.path.dirname(site))
+            Path(site).write_text("x")
+            lien = os.path.join(tmp, "sites-enabled", "erplibre")
+            ngx.link_site(site, lien)
+            self.assertEqual(site, os.readlink(lien))
+
+    def test_link_site_replaces_a_dangling_link_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site = os.path.join(tmp, "site")
+            Path(site).write_text("x")
+            lien = os.path.join(tmp, "lien")
+            os.symlink(os.path.join(tmp, "absent"), lien)
+            ngx.link_site(site, lien)
+            self.assertEqual(site, os.readlink(lien))
+            autre = os.path.join(tmp, "autre")
+            Path(autre).write_text("y")
+            ngx.link_site(autre, lien)
+            self.assertEqual(site, os.readlink(lien))
+
+    def test_the_script_writes_the_site_when_sites_enabled_is_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dispo = os.path.join(tmp, "sites-available")
+            os.makedirs(dispo)
+            conf = os.path.join(dispo, "erplibre")
+            r = subprocess.run(
+                [
+                    sys.executable,
+                    NGX_PY,
+                    "--generate_nginx",
+                    "--nginx_conf",
+                    conf,
+                    "--domain",
+                    "vm-test",
+                ],
+                cwd=REPO,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(0, r.returncode, r.stderr)
+            lien = os.path.join(tmp, "sites-enabled", "erplibre")
+            self.assertEqual(conf, os.readlink(lien))
+
+
+class TestLeBlocNginxEnPlus(unittest.TestCase):
+    def test_proxy_mode_survives_a_regenerated_config(self):
+        # generate_config.sh réécrit config.conf : --proxy-mode passe aussi
+        # par un complément de l'unité, qui reprend sa commande.
+        cmd = todo()._qemu_nginx_cmd(access.SELF_SIGNED)
+        self.assertIn(TODO._QEMU_SVC_DROPIN, cmd)
+        self.assertIn("ExecStart=\\nExecStart=%s --proxy-mode", cmd)
+        self.assertIn(f'"{TODO._QEMU_SVC_EXEC}"', cmd)
+        self.assertLess(
+            cmd.index("daemon-reload"),
+            cmd.index("sudo systemctl restart erplibre.service"),
+        )
+        self.assertIn(
+            f"ExecStart={TODO._QEMU_SVC_EXEC}\n",
+            todo()._qemu_odoo_service_cmd(True),
+        )
+        # EL_INSTALL_NGINX n'est pas posé : il lierait Odoo à 127.0.0.1.
+        self.assertNotIn("EL_INSTALL_NGINX", cmd)
+
+    def test_the_dropin_is_a_valid_unit_fragment(self):
+        cmd = todo()._qemu_nginx_cmd(access.HTTP)
+        debut = cmd.index("printf '[Service]")
+        printf = cmd[debut : cmd.index(" | sudo tee", debut)]
+        r = subprocess.run(
+            ["bash", "-c", f"SVC_DIR=/opt/erplibre; {printf}"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(
+            "[Service]\nExecStart=\n"
+            "ExecStart=/bin/bash /opt/erplibre/run.sh --proxy-mode\n",
+            r.stdout,
+        )
+
+    def test_each_mode_passes_its_site_options(self):
+        auto = todo()._qemu_nginx_cmd(access.SELF_SIGNED)
+        http = todo()._qemu_nginx_cmd(access.HTTP)
+        le = todo()._qemu_nginx_cmd(access.LETSENCRYPT, DOMAINE, COURRIEL)
+        self.assertIn("--redirect_any_host", auto)
+        self.assertNotIn("--behind_tls_proxy", auto)
+        self.assertIn("--behind_tls_proxy", http)
+        self.assertNotIn("--redirect_any_host", http)
+        for option in ("--behind_tls_proxy", "--redirect_any_host"):
+            self.assertNotIn(option, le)
+
+    def test_a_failed_package_install_stops_with_its_names(self):
+        cmd = todo()._qemu_nginx_cmd(access.LETSENCRYPT, DOMAINE, COURRIEL)
+        for mgr, (base, certbot) in TODO._QEMU_NGINX_PKGS.items():
+            with self.subTest(mgr):
+                self.assertIn(
+                    t("nginx: packages not installed: %s")
+                    % f"{base} {certbot}",
+                    cmd,
+                )
+
+    def test_opensuse_names_its_default_python_flavour(self):
+        self.assertEqual(
+            "python3-certbot-nginx", TODO._QEMU_NGINX_PKGS["zypper"][1]
+        )
+
+    def test_one_firewalld_helper_for_rdp_and_nginx(self):
+        nginx = todo()._qemu_nginx_cmd(access.HTTP)
+        self.assertIn(
+            TODO._qemu_firewall_cmd(
+                ("http", "https"),
+                t("firewalld: http and https opened"),
+                t("firewalld: http and https not opened"),
+            ),
+            nginx,
+        )
+        rdp = TODO._qemu_firewall_rdp_cmd()
+        self.assertIn("firewall-offline-cmd --add-service=rdp ", rdp)
+        ok, err = bash_ok(rdp)
+        self.assertTrue(ok, err)
+
+
+class TestLInviteNixos(unittest.TestCase):
+    def _ask(self, distros, reponses):
+        sortie = io.StringIO()
+        with mock.patch("builtins.input", side_effect=list(reponses)) as lu:
+            with contextlib.redirect_stdout(sortie):
+                choix = todo()._qemu_ask_access(ODOO_18, distros)
+        return choix, lu.call_count, sortie.getvalue()
+
+    def test_only_nixos_gets_direct_without_a_question(self):
+        choix, questions, _ = self._ask(["nixos", "nixos"], [])
+        self.assertEqual(access.DIRECT, choix["access"])
+        self.assertEqual(0, questions)
+
+    def test_a_mixed_fleet_defaults_to_direct(self):
+        choix, questions, _ = self._ask(["ubuntu", "nixos"], [""])
+        self.assertEqual(access.DIRECT, choix["access"])
+        self.assertEqual(1, questions)
+
+    def test_a_mixed_fleet_refuses_nginx_at_once(self):
+        cles = [m.key for m in access.MODES]
+        rang_auto = str(1 + cles.index(access.SELF_SIGNED))
+        rang_direct = str(1 + cles.index(access.DIRECT))
+        choix, questions, sortie = self._ask(
+            ["ubuntu", "nixos"], [rang_auto, rang_direct]
+        )
+        self.assertEqual(access.DIRECT, choix["access"])
+        self.assertEqual(2, questions)
+        self.assertIn(t(access.NIXOS_REFUSAL), sortie)
+
+    def test_no_nixos_keeps_the_default(self):
+        choix, _q, _s = self._ask(["ubuntu"], [""])
+        self.assertEqual(access.SELF_SIGNED, choix["access"])
+
+
+class TestLAccesParVm(unittest.TestCase):
+    """Chaque VM peut porter son propre accès web (VM_ACCESS_KEYS)."""
+
+    AUTRE = "shop.example.org"
+
+    def _spec(self, *vms, **install):
+        bloc = {"branch": "develop", "prod": True, "cmd": ODOO_18, **install}
+        return {
+            "install": bloc,
+            "vms": [
+                {"name": f"vm-{i}", "distro": "ubuntu", **vm}
+                for i, vm in enumerate(vms)
+            ],
+        }
+
+    def test_a_vm_overrides_the_mode_and_follows_the_rest(self):
+        s = self._spec(
+            {"access": access.LETSENCRYPT, "access_domain": DOMAINE},
+            {},
+            access=access.SELF_SIGNED,
+            email=COURRIEL,
+        )
+        install = s["install"]
+        # Le courriel, que la VM ne porte pas, vient du bloc.
+        self.assertEqual(
+            {
+                "access": access.LETSENCRYPT,
+                "domain": DOMAINE,
+                "email": COURRIEL,
+            },
+            erp.vm_access_fields(s["vms"][0], install),
+        )
+        self.assertEqual(
+            access.SELF_SIGNED, erp.vm_access(s["vms"][1], install)
+        )
+        self.assertEqual(["vm-0"], list(erp.vm_access_map(s["vms"], install)))
+
+    def test_an_override_does_not_beat_development_or_dolibarr(self):
+        vm = {"name": "vm-0", "access": access.HTTP}
+        self.assertEqual(
+            access.DIRECT, erp.vm_access(vm, {"prod": False, "cmd": ODOO_18})
+        )
+        self.assertEqual(
+            access.DIRECT,
+            erp.vm_access(
+                dict(vm, install_cmd=qd.INSTALL_CMD),
+                {"prod": True, "cmd": ODOO_18},
+            ),
+        )
+
+    def test_lets_encrypt_on_several_vms_with_their_own_domains(self):
+        s = self._spec(
+            {"access_domain": DOMAINE},
+            {"access_domain": self.AUTRE},
+            access=access.LETSENCRYPT,
+            email=COURRIEL,
+        )
+        self.assertEqual([], erp.install_refusals(s))
+
+    def test_the_same_domain_on_two_vms_is_refused(self):
+        s = self._spec(
+            {"access": access.LETSENCRYPT, "access_domain": DOMAINE},
+            {"access": access.LETSENCRYPT, "access_domain": DOMAINE.upper()},
+            access=access.SELF_SIGNED,
+            email=COURRIEL,
+        )
+        refus = erp.install_refusals(s)
+        self.assertEqual(1, len(refus))
+        self.assertIn(DOMAINE, refus[0])
+        self.assertIn("vm-0, vm-1", refus[0])
+
+    def test_each_vm_is_judged_on_its_own_fields(self):
+        s = self._spec(
+            {},
+            {"access": access.LETSENCRYPT},
+            access=access.SELF_SIGNED,
+        )
+        refus = erp.install_refusals(s)
+        domaine = t("Let's Encrypt needs a domain.")
+        courriel = t("Let's Encrypt needs an admin email.")
+        self.assertEqual([f"vm-1: {domaine}", f"vm-1: {courriel}"], refus)
+
+    def test_a_nixos_vm_may_stay_direct_beside_an_nginx_one(self):
+        s = self._spec(
+            {}, {"access": access.DIRECT}, access=access.SELF_SIGNED
+        )
+        s["vms"][1]["distro"] = "nixos"
+        self.assertEqual([], erp.install_refusals(s))
+
+    def test_each_vm_gets_its_own_remote_command_and_entry(self):
+        vu = {}
+        t_ = todo()
+        t_._qemu_import_module = lambda: object()
+        t_._qemu_vm_meta = lambda nom, mod: ("ubuntu", "24.04", "amd64")
+
+        def capture(vms, branche, remote):
+            vu["vms"] = vms
+            raise SystemExit
+
+        install = {"prod": True, "cmd": ODOO_18, "access": access.SELF_SIGNED}
+        web_map = {
+            "vm-b": {"access": access.LETSENCRYPT, **LE},
+        }
+        with mock.patch.object(mon, "launch_installs", capture):
+            with contextlib.suppress(SystemExit):
+                t_._qemu_install_erplibre_monitored(
+                    ["vm-a", "vm-b"],
+                    "develop",
+                    {"vm-a": "192.0.2.8", "vm-b": "192.0.2.9"},
+                    ODOO_18,
+                    True,
+                    web_access=install,
+                    web_map=web_map,
+                )
+        a, b = vu["vms"]
+        self.assertEqual(access.SELF_SIGNED, a["access"])
+        self.assertNotIn("domain", a)
+        self.assertEqual(access.LETSENCRYPT, b["access"])
+        self.assertEqual(DOMAINE, b["domain"])
+        self.assertNotIn("--run_certbot", a["remote_cmd"])
+        self.assertIn("--run_certbot", b["remote_cmd"])
+
+    def test_the_guide_gets_the_vm_domain(self):
+        vm = {
+            "name": "vm-0",
+            "access": access.LETSENCRYPT,
+            "access_domain": self.AUTRE,
+        }
+        install = {"prod": True, "cmd": ODOO_18, **LE}
+        self.assertEqual(
+            self.AUTRE, erp.vm_access_fields(vm, install)["domain"]
+        )
+
+
+@unittest.skipUnless(TEXTUAL, "Textual absent")
+class TestLesRangees(unittest.TestCase):
+    """L'accès web propre à une rangée, sur les deux écrans."""
+
+    def test_a_row_takes_lets_encrypt_with_its_domain(self):
+        for nom in FORMES:
+            with self.subTest(nom):
+
+                async def gestes(app, pilote, vu):
+                    from textual.widgets import Checkbox, Input, Select
+
+                    vu["avant"] = app.query_one("#va0").display
+                    app.query_one("#f_prod", Checkbox).value = True
+                    await pilote.pause()
+                    await pilote.pause()
+                    vu["prod"] = app.query_one("#va0").display
+                    vu["dom_avant"] = app.query_one("#v0_adom").display
+                    app.query_one("#v0_access", Select).value = (
+                        access.LETSENCRYPT
+                    )
+                    await pilote.pause()
+                    await pilote.pause()
+                    vu["dom"] = app.query_one("#v0_adom").display
+                    app.query_one("#v0_adom", Input).value = DOMAINE
+                    app.query_one("#v0_amail", Input).value = COURRIEL
+                    await pilote.pause()
+                    await pilote.pause()
+                    vu["spec"] = build_spec_of(nom, app)
+                    with mock.patch.object(type(app), "notify") as dit:
+                        app.action_deploy()
+                        await pilote.pause()
+                    vu["dit"] = [str(c.args[0]) for c in dit.call_args_list]
+                    vu["rendue"] = spec_rendue(nom, app)
+
+                vu = scenario(nom, ["ubuntu"], gestes)
+                self.assertFalse(vu["avant"])
+                self.assertTrue(vu["prod"])
+                self.assertFalse(vu["dom_avant"])
+                self.assertTrue(vu["dom"])
+                vm = vu["spec"]["vms"][0]
+                self.assertEqual(
+                    (access.LETSENCRYPT, DOMAINE, COURRIEL),
+                    (vm["access"], vm["access_domain"], vm["access_email"]),
+                )
+                self.assertEqual(
+                    access.SELF_SIGNED, vu["spec"]["install"]["access"]
+                )
+                self.assertIsNotNone(vu["rendue"], vu["dit"])
+
+    def test_the_common_choice_takes_the_rows_back(self):
+        for nom in FORMES:
+            with self.subTest(nom):
+
+                async def gestes(app, pilote, vu):
+                    from textual.widgets import Checkbox, Select
+
+                    app.query_one("#f_prod", Checkbox).value = True
+                    await pilote.pause()
+                    await pilote.pause()
+                    app.query_one("#v0_access", Select).value = access.HTTP
+                    await pilote.pause()
+                    await pilote.pause()
+                    vu["surcharge"] = copy.deepcopy(app.overrides)
+                    app.query_one("#f_access", Select).value = access.DIRECT
+                    await pilote.pause()
+                    await pilote.pause()
+                    vu["apres"] = app.rows[0]["vm"]["access"]
+                    vu["montre"] = app.query_one("#v0_access", Select).value
+
+                vu = scenario(nom, ["ubuntu"], gestes)
+                (surcharge,) = vu["surcharge"].values()
+                self.assertEqual(access.HTTP, surcharge["access"])
+                self.assertEqual("", vu["apres"])
+                self.assertEqual(access.DIRECT, vu["montre"])
+
+
+def build_spec_of(nom, app):
+    """La spec que l'écran `nom` bâtit de ses valeurs, sans déployer."""
+    if nom == "qemu":
+        from script.todo.deploy_form_lib import build_spec
+    else:
+        from script.todo.proxmox_deploy_form import build_spec
+    return build_spec(app.vms, (), app._form_values())
 
 
 if __name__ == "__main__":

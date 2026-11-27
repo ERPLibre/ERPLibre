@@ -27549,9 +27549,9 @@ TRANSLATIONS = {
         "fr": "%s n'offre pas cet accès web : %s",
         "en": "%s does not offer this web access: %s",
     },
-    "Let's Encrypt: one domain names one VM, %d VMs would share it (%s); deploy them one at a time.": {
-        "fr": "Let's Encrypt : un domaine désigne une seule VM, %d VM le partageraient (%s) ; déployez-les une à la fois.",
-        "en": "Let's Encrypt: one domain names one VM, %d VMs would share it (%s); deploy them one at a time.",
+    "Let's Encrypt: the domain %s names one VM, %d VMs would share it (%s); give each VM its own domain.": {
+        "fr": "Let's Encrypt : le domaine %s désigne une seule VM, %d VM le partageraient (%s) ; donnez à chaque VM son propre domaine.",
+        "en": "Let's Encrypt: the domain %s names one VM, %d VMs would share it (%s); give each VM its own domain.",
     },
     "Web access?": {
         "fr": "Accès web ?",
@@ -27624,6 +27624,26 @@ TRANSLATIONS = {
     "Odoo may still be starting": {
         "fr": "Odoo démarre peut-être encore",
         "en": "Odoo may still be starting",
+    },
+    "firewalld: http and https opened": {
+        "fr": "firewalld : http et https ouverts",
+        "en": "firewalld: http and https opened",
+    },
+    "nginx: packages not installed: %s": {
+        "fr": "nginx : paquets non installés : %s",
+        "en": "nginx: packages not installed: %s",
+    },
+    "proxy_mode only in config.conf: lost if it is regenerated": {
+        "fr": "proxy_mode dans config.conf seulement : perdu s'il est régénéré",
+        "en": "proxy_mode only in config.conf: lost if it is regenerated",
+    },
+    "no odoo_version entry": {
+        "fr": "aucune entrée odoo_version",
+        "en": "no odoo_version entry",
+    },
+    "%s unreadable (%s): only Odoo %s is offered.": {
+        "fr": "%s illisible (%s) : seul Odoo %s est offert.",
+        "en": "%s unreadable (%s): only Odoo %s is offered.",
     },
 }
 

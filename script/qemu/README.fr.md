@@ -407,10 +407,10 @@ ces clés se juge sur sa commande : elle se rejoue comme avant.
 ### Profil Dolibarr
 
 L'ERP **Dolibarr**, profil **Dolibarr (développement, MariaDB)**, met
-Dolibarr dans la VM à la place d'Odoo. La VM clone ERPLibre dans `~/git/erplibre`,
-lance `script/dolibarr/install_native.py --mode dev` sur MariaDB, puis
-démarre l'instance par `script/dolibarr/run.py start` : ni Odoo, ni
-`erplibre.service`, ni redémarrage. L'instance n'écoute que sur la boucle
+Dolibarr dans la VM à la place d'Odoo. La VM clone ERPLibre dans
+`~/git/erplibre`, lance `script/dolibarr/install_native.py --mode dev` sur
+MariaDB, puis démarre l'instance par `script/dolibarr/run.py start` : ni
+Odoo, ni `erplibre.service`, ni redémarrage. L'instance n'écoute que sur la boucle
 locale de la VM, sur le port 8080. Le mot de passe admin est généré dans la
 VM et y reste, dans `~/.local/share/ERPLibre/dolibarr/dolibarr/secrets.env`.
 
@@ -437,32 +437,49 @@ toujours sur 8069, quel que soit le mode, et le suivi l'y sonde encore.
 - **HTTPS auto-signé** (défaut) : nginx devant Odoo, avec un certificat
   généré par openssl dans la VM, dans `/etc/ssl/erplibre` (clé en mode
   0600, CN le nom d'hôte de la VM, son adresse en subjectAltName). Le
-  navigateur avertit sur le certificat.
+  navigateur avertit sur le certificat. Le port 80 redirige vers https
+  tout nom d'hôte, l'adresse de la VM comprise.
 - **HTTP (TLS terminé ailleurs)** : nginx sur le port 80, pour un
-  mandataire ou un répartiteur qui tient le certificat.
+  mandataire ou un répartiteur qui tient le certificat. Le
+  `X-Forwarded-Proto` qu'il envoie atteint Odoo, `$scheme` à défaut, de
+  même que le port de l'en-tête `Host`, celui d'un tunnel compris.
 - **Let's Encrypt** : nginx, puis `certbot --nginx` pour le domaine, avec le
   courriel d'administration ; les deux champs sont vérifiés avant F5. Le
-  domaine doit désigner la VM, port 80 joignable depuis Internet ; un
-  domaine désigne une seule VM, un plan de plusieurs VM est donc refusé.
-- **Direct :8069, sans nginx** : le comportement d'avant ce choix.
+  domaine doit désigner la VM, port 80 joignable depuis Internet. Un
+  domaine désigne une seule VM : plusieurs VM prennent chacune le leur, et
+  un même domaine sur deux VM est refusé.
+- **Direct :8069, sans nginx** : rien n'est posé devant Odoo, et le
+  navigateur le joint sur le port 8069.
+
+Le choix commun est le défaut de chaque VM, et chaque rangée du plan peut
+prendre son propre accès web, avec son propre domaine et son propre
+courriel Let's Encrypt ; une rangée sans domaine ou sans courriel propre
+prend ceux du choix commun. Changer le choix commun y ramène les rangées
+non figées. Les invites en ligne posent un seul choix pour toutes les VM :
+avec des VM NixOS seulement, Direct est pris sans question ; avec quelques
+VM NixOS, Direct est le défaut et un mode nginx est refusé sur-le-champ.
 
 Le site est écrit par `script/nginx/deploy_nginx_and_certbot.py` et ses
 gabarits, pour la version d'Odoo de la VM, dans `sites-available` sur Debian
 et Ubuntu, dans `conf.d` ailleurs. La VM exécute la copie de l'hôte du
 script et des gabarits, envoyée avec la commande d'installation, et non
 celle de son clone : la branche clonée peut ne pas porter les options que
-l'installation passe. `proxy_mode = True` est posé dans
-`config.conf`, SELinux reçoit `httpd_can_network_connect`, et firewalld
-ouvre http et https quand il est là. NixOS est refusé pour les trois modes
-nginx : son `/etc` est en lecture seule. Dolibarr reste en développement
-seulement et n'a pas de choix.
+l'installation passe. `proxy_mode = True` est posé dans `config.conf`, et
+`--proxy-mode` dans un complément systemd de `erplibre.service` : un
+`config.conf` régénéré par `make install_odoo_<version>` garde le mode
+proxy. SELinux reçoit `httpd_can_network_connect`, et firewalld ouvre http
+et https quand il est là. Un paquet qui ne s'installe pas arrête
+l'installation en le nommant. NixOS est refusé pour les trois modes nginx :
+son `/etc` est en lecture seule. Dolibarr reste en développement seulement
+et n'a pas de choix.
 
 La spec porte `access`, et `domain` et `email` pour Let's Encrypt, dans le
-bloc `install` ; une spec de production sans `access` se rejoue en Direct.
-`w` dans le suivi ouvre `https://<ip>/`, `http://<ip>/` ou
-`https://<domaine>/` ; derrière un hôte Proxmox, le tunnel va vers 443
-(local 18443) ou 80 (local 18480) au lieu de 8069. Le guide de connexion
-donne la même URL.
+bloc `install` ; une VM qui a le sien porte `access`, `access_domain` et
+`access_email`, vides quand elle suit le bloc. Une spec de production sans
+`access` se rejoue en Direct. `w` dans le suivi ouvre `https://<ip>/`,
+`http://<ip>/` ou `https://<domaine>/` ; derrière un hôte Proxmox, le
+tunnel va vers 443 (local 18443) ou 80 (local 18480) au lieu de 8069. Le
+guide de connexion donne la même URL.
 
 ## Principales options
 

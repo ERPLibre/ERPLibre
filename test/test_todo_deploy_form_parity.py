@@ -205,7 +205,7 @@ class TestLesDeuxEcrans(unittest.TestCase):
         L'écran Proxmox n'en offrait aucun, alors qu'on y déploie le plus
         souvent un parc MIXTE — un hyperviseur imbriqué à côté de VM
         ERPLibre — c'est-à-dire le cas où ils servent le plus."""
-        for ident in ("v0_branch", "v0_erp", "v0_ver", "v0_type"):
+        for ident in ("v0_branch", "v0_erp", "v0_ver", "v0_type", "v0_access"):
             with self.subTest(reglage=ident):
                 self.assertIn(ident, self.qemu["rangee"], "QEMU/KVM")
                 self.assertIn(ident, self.pve["rangee"], "Proxmox")

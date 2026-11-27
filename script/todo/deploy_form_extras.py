@@ -30,6 +30,8 @@ l'écran par le rappel `vm_secret_sink` du contexte, qui le pose en mémoire
 du processus todo.
 """
 
+import re
+
 from script.todo import qemu_erp as erp
 from script.todo.deploy_form_lib import (
     FREE,
@@ -940,6 +942,7 @@ class ExtrasMixin:
             widget = self._widget(sel)
             if widget is not None:
                 widget.display = bool(m and m.needs_domain)
+        self._sync_row_access()
 
     def access_values(self) -> dict:
         """{"access", "domain", "email"} que le bloc d'installation reçoit.
@@ -988,12 +991,213 @@ class ExtrasMixin:
         raison = erp.app_for_cmd(cmd).distro_refusal(vm.get("distro", ""))
         if raison:
             return raison
-        # L'accès web de la production, jugé sur la commande de la rangée :
-        # nginx refusé sur NixOS, mode que son ERP ne sert pas.
-        return erp.vm_access_refusal(
-            {"install_cmd": cmd, "distro": vm.get("distro", "")},
-            {"prod": self._prod_value(), **self.access_values()},
+        # L'accès web de la production, jugé sur la commande et le mode de la
+        # rangée : nginx refusé sur NixOS, mode que son ERP ne sert pas.
+        return erp.vm_access_refusal(*self._row_access_spec(i))
+
+    # ------------------------------------------------------------------ #
+    # L'accès web d'UNE rangée
+    # ------------------------------------------------------------------ #
+    def _row_access_spec(self, i):
+        """(vm, install) qui décrivent l'accès web de la rangée `i` comme la
+        spec le portera : sa commande effective, son système et ses
+        VM_ACCESS_KEYS, face au bloc commun de production."""
+        vm = self.rows[i]["vm"] if i < len(getattr(self, "rows", ())) else {}
+        vue = {"install_cmd": self._row_cmd(i), "distro": vm.get("distro", "")}
+        for cle in erp.VM_ACCESS_KEYS:
+            vue[cle] = vm.get(cle) or ""
+        return vue, {
+            "prod": self._prod_value(),
+            "cmd": self._profile_cmd(),
+            **self.access_values(),
+        }
+
+    def _row_access_modes(self, i):
+        """Les AccessMode que sert l'ERP de la rangée `i` ; () pour un
+        profil sans ERP ou un ERP qui n'en déclare aucun."""
+        cmd = self._row_cmd(i)
+        if erp.choice_for_cmd(cmd)[0] == erp.APP_NONE:
+            return ()
+        return erp.access.modes_for(erp.app_for_cmd(cmd).access_modes)
+
+    def _row_access_shown(self, i) -> bool:
+        """Vrai quand la rangée `i` a un choix d'accès web à offrir : une
+        installation, en production, d'un ERP qui déclare des modes."""
+        return (
+            self._install_state()[0]
+            and self._prod_value()
+            and bool(self._row_access_modes(i))
         )
+
+    def _row_access(self, i) -> str:
+        """Le mode que la liste de la rangée `i` montre : le sien, sinon le
+        choix commun, ramené au défaut quand son ERP ne le sert pas."""
+        cles = [m.key for m in self._row_access_modes(i)]
+        vm = self.rows[i]["vm"] if i < len(getattr(self, "rows", ())) else {}
+        mode = vm.get("access") or self.access_values()["access"]
+        if mode in cles or not cles:
+            return mode
+        return erp.access.DEFAULT if erp.access.DEFAULT in cles else cles[0]
+
+    def _row_access_lock(self, i) -> dict:
+        """Les VM_ACCESS_KEYS que fige un verrou sur la rangée `i` : son
+        mode et, pour Let's Encrypt, son domaine et son courriel résolus.
+        Sans choix à offrir, ses surcharges telles quelles."""
+        vm = self.rows[i]["vm"] if i < len(getattr(self, "rows", ())) else {}
+        if not self._row_access_shown(i):
+            return {c: vm.get(c) or "" for c in erp.VM_ACCESS_KEYS}
+        champs = erp.vm_access_fields(*self._row_access_spec(i))
+        return {
+            "access": self._row_access(i),
+            "access_domain": champs["domain"],
+            "access_email": champs["email"],
+        }
+
+    def access_row(self, i):
+        """La seconde ligne d'une rangée, #va<i> : l'accès web propre à la
+        VM (access_row_widgets), montrée quand _row_access_shown le dit ;
+        _sync_row_access la tient ensuite à jour."""
+        from textual.containers import Horizontal
+
+        ligne = Horizontal(
+            *self.access_row_widgets(i),
+            classes="vmrow vmaccessrow",
+            id=f"va{i}",
+        )
+        ligne.display = self._row_access_shown(i)
+        return ligne
+
+    def access_row_widgets(self, i):
+        """Les widgets de l'accès web propre à la rangée `i` : un titre, la
+        liste des modes de son ERP (#v<i>_access), le domaine et le courriel
+        de Let's Encrypt (#v<i>_adom, #v<i>_amail), vides quand la rangée
+        suit le choix commun, dont ils montrent la valeur en indication.
+        Les deux champs ne paraissent que pour un mode needs_domain."""
+        from textual.widgets import Input, Select, Static
+
+        vm = self.rows[i]["vm"] if i < len(self.rows) else {}
+        vu = self._row_access_shown(i)
+        modes = self._row_access_modes(i) or erp.access.MODES
+        mode = self._row_access(i)
+        if mode not in [m.key for m in modes]:
+            mode = modes[0].key
+        m = erp.access.get(mode)
+        commun = self.access_values()
+        titre = Static(f"{t('Web access:')}", classes="vmaccesstitle")
+        champ = Select(
+            [(t(x.label), x.key) for x in modes],
+            value=mode,
+            allow_blank=False,
+            classes="vmaccess",
+            id=f"v{i}_access",
+        )
+        champ._el_keys = [x.key for x in modes]
+        domaine = Input(
+            value=vm.get("access_domain") or "",
+            placeholder=commun["domain"] or t("Domain (Let's Encrypt)"),
+            classes="vmadom",
+            id=f"v{i}_adom",
+        )
+        courriel = Input(
+            value=vm.get("access_email") or "",
+            placeholder=commun["email"] or t("Admin email (Let's Encrypt)"),
+            classes="vmadom",
+            id=f"v{i}_amail",
+        )
+        domaine.display = courriel.display = bool(vu and m and m.needs_domain)
+        return [titre, champ, domaine, courriel]
+
+    def _row_widget(self, selector):
+        """Le widget de rangée `selector` du jeu de rangées ACTUEL, ou None.
+
+        Le retrait des anciennes rangées est asynchrone : pendant un
+        remontage, l'ancien widget et le nouveau portent le même id, et
+        seul le second (_is_current) désigne encore la bonne VM."""
+        try:
+            trouves = self.query(selector)
+        except Exception:
+            return None
+        return next((w for w in trouves if self._is_current(w)), None)
+
+    def _sync_row_access(self) -> None:
+        """Remet chaque rangée sur son accès web du moment : la liste reçoit
+        les modes de son ERP et le mode montré, les champs Let's Encrypt
+        paraissent pour un mode needs_domain. Sous prevent() : le Changed
+        délivré après coup serait pris pour une saisie. Une liste pas encore
+        prête à recevoir une valeur est laissée telle quelle : elle a été
+        construite sur ce même mode."""
+        from textual.widgets import Select
+
+        for i in range(len(getattr(self, "rows", ()))):
+            champ = self._row_widget(f"#v{i}_access")
+            if champ is None:
+                continue
+            vu = self._row_access_shown(i)
+            modes = self._row_access_modes(i)
+            cles = [m.key for m in modes]
+            mode = self._row_access(i)
+            try:
+                with self.prevent(Select.Changed):
+                    if cles and cles != getattr(champ, "_el_keys", None):
+                        champ.set_options([(t(m.label), m.key) for m in modes])
+                        champ._el_keys = cles
+                    if mode in cles and champ.value != mode:
+                        champ.value = mode
+            except Exception:
+                pass
+            ligne = self._row_widget(f"#va{i}")
+            if ligne is not None:
+                ligne.display = vu
+            m = erp.access.get(mode) if vu else None
+            for sel in (f"#v{i}_adom", f"#v{i}_amail"):
+                widget = self._row_widget(sel)
+                if widget is not None:
+                    widget.display = bool(m and m.needs_domain)
+
+    def extras_on_row_access(self, index, value) -> bool:
+        """Le mode `value` choisi sur la rangée `index`. True quand le
+        modèle change : l'appelant recalcule son plan.
+
+        Le mode que la liste montre déjà est l'écho du montage, pas une
+        saisie. Le choix commun retire la surcharge, la rangée le suit
+        alors ; un mode sans domaine retire aussi le domaine et le courriel
+        propres à la rangée."""
+        if not isinstance(value, str) or value == self._row_access(index):
+            return False
+        commun = self.access_values()["access"]
+        self._set_override(index, "access", "" if value == commun else value)
+        m = erp.access.get(value)
+        if not (m and m.needs_domain):
+            self._set_override(index, "access_domain", "")
+            self._set_override(index, "access_email", "")
+        return True
+
+    def extras_on_row_input(self, event):
+        """Traite le domaine et le courriel Let's Encrypt d'UNE rangée
+        (#v<i>_adom, #v<i>_amail). Rend None pour un autre champ, sinon
+        True quand le modèle change — l'appelant recalcule alors — et False
+        quand la valeur, sans espaces autour, est déjà la surcharge de la
+        rangée : l'écho du montage.
+
+        Un widget d'une génération périmée, ou qui a quitté le DOM, ne
+        change rien : son rang peut désigner une autre VM."""
+        ident = getattr(event.input, "id", "") or ""
+        trouve = re.match(r"v(\d+)_(adom|amail)$", ident)
+        if not trouve:
+            return None
+        index = int(trouve.group(1))
+        if (
+            not self._is_current(event.input)
+            or not event.input.is_attached
+            or index >= len(self.rows)
+        ):
+            return False
+        cle = "access_domain" if trouve.group(2) == "adom" else "access_email"
+        valeur = (event.value or "").strip()
+        if valeur == (self.rows[index]["vm"].get(cle) or ""):
+            return False
+        self._set_override(index, cle, valeur)
+        return True
 
     def _row_cmd(self, i) -> str:
         """Commande effective de la rangée `i` : la sienne, sinon son
@@ -1010,8 +1214,8 @@ class ExtrasMixin:
 
     def _row_install_fields(self, i) -> dict:
         """Le choix d'installation de la rangée `i`, résolu : sa commande
-        effective, son libellé, son ERP et sa version. Ce que fige un
-        verrou."""
+        effective, son libellé, son ERP, sa version et ses options. Ce que
+        fige un verrou."""
         cmd = self._row_cmd(i)
         vm = self.rows[i]["vm"] if i < len(self.rows) else {}
         champs = erp.choice_fields(cmd)
@@ -1023,12 +1227,13 @@ class ExtrasMixin:
             ),
             "app": champs["app"],
             "app_version": champs["version"],
+            "app_options": champs["options"],
         }
 
     def _set_row_install(self, index, cmd) -> None:
         """Écrit la commande `cmd` en surcharge de la rangée, avec son
-        libellé, son ERP et sa version ; la retire quand `cmd` est le
-        défaut de la rangée, qui suit alors le choix commun."""
+        libellé, son ERP, sa version et ses options ; la retire quand `cmd`
+        est le défaut de la rangée, qui suit alors le choix commun."""
         meme = cmd == self._row_default_cmd(index)
         champs = erp.choice_fields(cmd)
         for field, value in (
@@ -1036,6 +1241,7 @@ class ExtrasMixin:
             ("install_label", self._extras["choices"].label_of_cmd(cmd)),
             ("app", champs["app"]),
             ("app_version", champs["version"]),
+            ("app_options", champs["options"]),
         ):
             self._set_override(index, field, "" if meme else value)
 
@@ -1057,10 +1263,9 @@ class ExtrasMixin:
         """Les choix qu'une VM peut prendre à elle seule : branche, ERP,
         version (ou profil sans ERP), type.
 
-        Ici et non dans un formulaire : ce sont les mêmes des deux
-        côtés, et ils manquaient à l'écran Proxmox — où l'on déploie pourtant
-        le plus souvent un parc MIXTE, un hyperviseur imbriqué à côté de VM
-        ERPLibre."""
+        Ici et non dans un formulaire : ce sont les mêmes des deux côtés,
+        écran Proxmox compris, où se déploie le plus souvent un parc MIXTE
+        — un hyperviseur imbriqué à côté de VM ERPLibre."""
         from textual.widgets import Select, Static
 
         tab = self._extras
@@ -1073,9 +1278,9 @@ class ExtrasMixin:
                 classes="vmbranch",
                 # Repli sur la branche du FORMULAIRE, jamais sur branches[0] :
                 # les rangées sont remontées dès que le jeu de VM change (une
-                # entrée cochée, une copie ajoutée, un renommage), et elles
-                # retombaient alors toutes sur « develop » quel que soit le
-                # choix commun.
+                # entrée cochée, une copie ajoutée, un renommage), et
+                # branches[0] les ramènerait toutes à « develop » quel que
+                # soit le choix commun.
                 value=vm.get("branch") or self._branch(),
                 allow_blank=False,
                 id=f"v{i}_branch",
@@ -1118,22 +1323,28 @@ class ExtrasMixin:
         return widgets
 
     def extras_on_row_select(self, event, index, field, null=None) -> bool:
-        """Traite branche / ERP / version / type d'UNE rangée. True quand
-        c'est fait.
+        """Traite branche / ERP / version / type / accès web d'UNE rangée.
+        True quand c'est fait.
 
         Ce que ces choix partagent, et qui n'est pas évident : poser
         « value= » au montage fait émettre un Changed que Textual délivre
-        APRÈS coup, et un verrou temporel ne l'attrape pas — mesuré, les
-        champs de chaque VM se retrouvaient surchargés dès l'affichage et le
-        profil x1..x4 devenait inopérant. On compare donc à ce que le modèle
-        dit DÉJÀ : une valeur identique n'est pas une saisie, c'est l'écho.
+        APRÈS coup, et un verrou temporel ne l'attrape pas. Pris pour une
+        saisie, cet écho surchargerait les champs de chaque VM dès
+        l'affichage et rendrait le profil x1..x4 inopérant. On compare donc
+        à ce que le modèle dit DÉJÀ : une valeur identique n'est pas une
+        saisie, c'est l'écho.
 
         Cas limite assumé : choisir explicitement la valeur que le profil
         donne déjà n'enregistre pas de surcharge. La VM suivra donc le profil
         s'il change — ce qui est aussi le plus attendu quand on n'a rien
         changé de visible."""
-        if field not in ("branch", "erp", "ver", "type"):
+        if field not in ("branch", "erp", "ver", "type", "access"):
             return False
+        if field == "access":
+            if self.extras_on_row_access(index, event.value):
+                self._recompute()
+                self._sync_row_access()
+            return True
         vm_now = self.rows[index]["vm"]
         if field in ("erp", "ver"):
             # L'écho se reconnaît à ceci : la valeur est CELLE QU'ON VIENT
@@ -1421,8 +1632,9 @@ class ExtrasMixin:
         l'ancien profil unique."""
         ident = getattr(event.select, "id", "")
         if ident == "f_access":
-            # Le mode d'accès web change le refus d'une rangée NixOS :
-            # l'appelant recalcule, sans toucher aux surcharges.
+            # Le choix commun reprend la main sur l'accès web des rangées
+            # non figées ; il change aussi le refus d'une rangée NixOS.
+            self._clear_overrides(("access",))
             self._sync_access()
             return True
         if ident not in ("f_erp", "f_version"):

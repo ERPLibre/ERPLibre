@@ -433,6 +433,7 @@ class QemuDeployMixin:
         keep_login=False,
         vm_password=None,
         web_access=None,
+        web_map=None,
     ):
         """Lance l'install ERPLibre en parallèle DÉTACHÉE sur les VM et ouvre
         le dashboard Textual. Quitter le dashboard n'arrête pas les installs.
@@ -474,7 +475,10 @@ class QemuDeployMixin:
         besoin (_qemu_vm_login_file_needed).
         `web_access` : voir _qemu_erplibre_remote_cmd ; l'entrée d'une VM
         qui reçoit nginx porte son mode (« access »), et son domaine pour
-        Let's Encrypt, que le suivi lit pour ouvrir la page."""
+        Let's Encrypt, que le suivi lit pour ouvrir la page. `web_map` :
+        {nom: {"access", "domain", "email"}} des VM qui ont leur propre
+        accès web (qemu_erp.vm_access_map) ; elles reçoivent alors leur
+        propre commande distante, les autres suivent `web_access`."""
         from script.todo.qemu_install_monitor import (
             launch_installs,
             run_monitor,
@@ -504,7 +508,7 @@ class QemuDeployMixin:
             keep_login=keep_login,
             web_access=web_access,
         )
-        champs_web = erp.access.fields({**(web_access or {}), "prod": prod})
+        web_map = web_map or {}
         try:
             mod = self._qemu_import_module()
         except Exception:
@@ -570,6 +574,10 @@ class QemuDeployMixin:
                 # Le mode d'accès web que la commande distante pose, calculé
                 # sur la même commande, défaut compris : le suivi ouvre la
                 # page là où nginx l'attend.
+                web_vm = web_map.get(name, web_access)
+                champs_web = erp.access.fields(
+                    {**(web_vm or {}), "prod": prod}
+                )
                 mode_web = erp.effective_access(
                     prod,
                     cmd_map.get(name, cmd_def)
@@ -587,7 +595,14 @@ class QemuDeployMixin:
                 # machine et de sa saveur de bureau, que seule cette boucle
                 # connaît. Le bureau aussi : son bloc dépend du système de la
                 # VM, que la commande commune ignore.
-                if desk_map or branch_map or cmd_map or vm_tools or desktop:
+                if (
+                    desk_map
+                    or branch_map
+                    or cmd_map
+                    or web_map
+                    or vm_tools
+                    or desktop
+                ):
                     entry["remote_cmd"] = self._qemu_erplibre_remote_cmd(
                         branch_map.get(name, branch_def),
                         cmd_map.get(name, cmd_def),
@@ -599,7 +614,7 @@ class QemuDeployMixin:
                         ai_agent,
                         distro=d or "",
                         keep_login=vm_keep,
-                        web_access=web_access,
+                        web_access=web_vm,
                     )
                 vms.append(entry)
             else:
@@ -1181,6 +1196,19 @@ class QemuDeployMixin:
                         "label", vm["desktop"]
                     )
                 )
+            # Un accès web propre à la VM, tel qu'elle le recevra.
+            if install and erp.vm_access_map([vm], install):
+                champs_web = erp.vm_access_fields(vm, install)
+                mode_vm = erp.access.get(champs_web["access"])
+                if mode_vm is not None:
+                    apart.append(
+                        t(mode_vm.label)
+                        + (
+                            f" ({champs_web['domain']})"
+                            if champs_web["domain"]
+                            else ""
+                        )
+                    )
             # La RAM que recevra la VM, plancher d'un bureau compris : c'est
             # ce que _qemu_build_deploy_parts passera en « --memory ».
             ram = desktop_ram(
@@ -1610,7 +1638,7 @@ class QemuDeployMixin:
             # L'URL que le guide annonce : celle du nginx que CETTE VM
             # reçoit, jugée sur sa commande.
             web_access=erp.vm_access(vm, install),
-            web_domain=erp.access.fields(install)["domain"],
+            web_domain=erp.vm_access_fields(vm, install)["domain"],
         )
         if sudo_n and parts[:1] == ["sudo"]:
             parts.insert(1, "-n")
@@ -2835,11 +2863,9 @@ class QemuDeployMixin:
             # dev (~/git, SELinux relâché) vs prod (/opt, confiné)
             prod = self._qemu_ask_prod()
             label, cmd = self._qemu_pick_install_profile(
-                (
-                    "proxmox"
-                    if any(v.get("distro") == "proxmox" for v in vms)
-                    else ""
-                ),
+                "proxmox"
+                if any(v.get("distro") == "proxmox" for v in vms)
+                else "",
                 systems=[v.get("distro") or "" for v in vms],
             )
             if self._qemu_effective_prod(prod, cmd) != prod:
@@ -2848,7 +2874,11 @@ class QemuDeployMixin:
             # L'accès web n'a de sens qu'en production : nginx devant l'ERP,
             # ou son port directement.
             acces = (
-                self._qemu_ask_access(cmd) if prod else erp.access.fields({})
+                self._qemu_ask_access(
+                    cmd, [v.get("distro") or "" for v in vms]
+                )
+                if prod
+                else erp.access.fields({})
             )
             monitor = self._is_yes_default_yes(
                 input(t("Interactive monitoring dashboard? (y/N): "))
@@ -3691,6 +3721,8 @@ class QemuDeployMixin:
         for _n in deployed:
             cmd_map.setdefault(_n, base_cmd)
         cmd_multi = self._qemu_per_vm(cmd_map, base_cmd)
+        # L'accès web des VM qui ont le leur ; une VM existante suit le bloc.
+        web_map = erp.vm_access_map(pending, install) if install else {}
         # La spec de chaque VM, réduite à elle seule : le suivi la garde pour
         # la recréer avec les mêmes paramètres.
         specs = {vm["name"]: self._qemu_spec_vm(spec, vm) for vm in pending}
@@ -3829,6 +3861,7 @@ class QemuDeployMixin:
                     keep_login=keep_login,
                     vm_password=vm_password,
                     web_access=install,
+                    web_map=web_map,
                 )
             elif install:
                 print(
@@ -3851,7 +3884,7 @@ class QemuDeployMixin:
                         user=users.get(name) or VM_USER_DEFAULT,
                         keep_login=keep_login or name not in created,
                         vm_password=vm_password if name in created else None,
-                        web_access=install,
+                        web_access=web_map.get(name, install),
                     )
 
         if session:

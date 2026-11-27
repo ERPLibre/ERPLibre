@@ -16,7 +16,7 @@ APP_ODOO, APP_DOLIBARR sont réexportées ici : elles se lisent aussi sous
 ce module.
 """
 
-import json
+import functools
 import shlex
 from pathlib import Path
 
@@ -32,6 +32,8 @@ from script.todo.qemu_erp import (  # noqa: F401 - réexportés
     t,
 )
 
+# La racine du dépôt, quel que soit le répertoire courant.
+RACINE = Path(__file__).resolve().parents[3]
 INSTANCE = "dolibarr"
 # Port de l'instance de dev dans l'invité, sur 127.0.0.1 seulement ; le
 # suivi l'atteint par un tunnel SSH ouvert sur TUNNEL_PORT de l'hôte.
@@ -77,13 +79,15 @@ DISTRO_FAMILY = {
 }
 
 
+@functools.lru_cache(maxsize=1)
 def pinned_version():
-    """La version épinglée de conf/supported_version_dolibarr.json, ou ""
-    quand le fichier est illisible."""
-    chemin = Path(__file__).resolve().parents[3] / lib_dolibarr.PIN_JSON
+    """La version épinglée, lue une fois par lib_dolibarr.read_pin depuis
+    la racine du dépôt, ou "" quand l'épinglage est illisible ou contredit
+    le manifeste : une version que l'installation n'obtiendrait pas n'est
+    pas affichée."""
     try:
-        return str(json.loads(chemin.read_text(encoding="utf-8"))["version"])
-    except (OSError, ValueError, KeyError, TypeError):
+        return lib_dolibarr.read_pin(str(RACINE))["version"]
+    except lib_dolibarr.PinError:
         return ""
 
 

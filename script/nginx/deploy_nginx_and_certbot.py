@@ -69,6 +69,20 @@ def get_config():
         " without certbot.",
     )
     parser.add_argument(
+        "--behind_tls_proxy",
+        action="store_true",
+        help="The site sits behind a proxy that terminates TLS: forward the"
+        " X-Forwarded-Proto it sends, $scheme without it, and the Host header"
+        " with its port as X-Forwarded-Host.",
+    )
+    parser.add_argument(
+        "--redirect_any_host",
+        action="store_true",
+        help="With --ssl_exist, the port 80 server redirects every host name"
+        " to https, the address of the machine included, instead of answering"
+        " 404 to any name but the domain.",
+    )
+    parser.add_argument(
         "--domain",
         required=True,
         help="Separate by ; for multiple domains. Main domain is first on the list.",
@@ -109,14 +123,65 @@ def enabled_link(site_path):
     return os.path.join(os.path.dirname(dossier), "sites-enabled", nom)
 
 
-def adapt_template(content, default_server=False, no_certbot_options=False):
-    """Le gabarit `content` déjà rempli, ajusté par deux options.
+# Variable du site --behind_tls_proxy : le X-Forwarded-Proto reçu de l'amont,
+# $scheme quand la requête n'en porte pas. Le nom est préfixé « erplibre_ » :
+# deux « map » d'une même variable font échouer nginx -t.
+FORWARDED_PROTO_MAP = (
+    "map $http_x_forwarded_proto $erplibre_forwarded_proto {\n"
+    "    default $http_x_forwarded_proto;\n"
+    "    ''      $scheme;\n"
+    "}\n\n"
+)
+
+
+def link_site(site_path, link_path):
+    """Pose le lien `link_path` vers le site `site_path`.
+
+    Le répertoire du lien est créé s'il manque. Un lien qui ne mène plus
+    nulle part est remplacé ; un lien valide ou un fichier en place est
+    laissé tel quel. Sans ces deux gardes, os.symlink lève sur un
+    répertoire absent comme sur un lien mort, le site déjà écrit."""
+    os.makedirs(os.path.dirname(link_path) or ".", exist_ok=True)
+    if os.path.islink(link_path) and not os.path.exists(link_path):
+        os.remove(link_path)
+    if not os.path.lexists(link_path):
+        os.symlink(site_path, link_path)
+
+
+def adapt_template(
+    content,
+    default_server=False,
+    no_certbot_options=False,
+    behind_tls_proxy=False,
+    redirect_any_host=False,
+):
+    """Le gabarit `content` déjà rempli, ajusté par quatre options.
 
     `default_server` ajoute « default_server » aux directives « listen 80 »
     et « listen 443 ssl » : le site répond alors à tout nom d'hôte.
     `no_certbot_options` retire les lignes qui lisent les fichiers de
     certbot (options-ssl-nginx.conf, ssl-dhparams.pem), absents d'un hôte
-    où certbot n'est pas installé : nginx -t échouerait sur elles."""
+    où certbot n'est pas installé : nginx -t échouerait sur elles.
+    `behind_tls_proxy` transmet le X-Forwarded-Proto de l'amont
+    (FORWARDED_PROTO_MAP) au lieu de l'écraser par $scheme, qui vaut http
+    derrière un proxy TLS, et passe $http_host en X-Forwarded-Host : $host
+    perd le port, et Odoo redirigerait vers le port 80 un navigateur venu
+    par un tunnel. `redirect_any_host` fait rediriger vers https tout nom
+    reçu sur le port 80 du gabarit ssl, qui ne redirige sinon que le
+    domaine et répond 404 à l'adresse de la machine."""
+    if behind_tls_proxy:
+        content = FORWARDED_PROTO_MAP + content.replace(
+            "proxy_set_header X-Forwarded-Proto $scheme;",
+            "proxy_set_header X-Forwarded-Proto $erplibre_forwarded_proto;",
+        ).replace(
+            "proxy_set_header X-Forwarded-Host $host;",
+            "proxy_set_header X-Forwarded-Host $http_host;",
+        )
+    if redirect_any_host:
+        content = content.replace(
+            "return 404; # managed by Certbot",
+            "return 301 https://$host$request_uri;",
+        )
     if default_server:
         content = content.replace(
             "listen 80;", "listen 80 default_server;"
@@ -177,12 +242,16 @@ def main():
             .replace("8072", str(config.default_port_websocket))
         )
         content = adapt_template(
-            content, config.default_server, config.no_certbot_options
+            content,
+            config.default_server,
+            config.no_certbot_options,
+            config.behind_tls_proxy,
+            config.redirect_any_host,
         )
         with open(site_available_path, "w") as template:
             template.write(content)
-        if site_enabled_path and not os.path.exists(site_enabled_path):
-            os.symlink(site_available_path, site_enabled_path)
+        if site_enabled_path:
+            link_site(site_available_path, site_enabled_path)
 
     # TODO support both ssl_exist and run_certbot
     if config.ssl_exist and config.run_certbot:

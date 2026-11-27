@@ -100,6 +100,9 @@ OVERRIDE_NAMES = {
     "desktop": "VM type (default):",
     "branch": "ERPLibre branch",
     "install_cmd": "Install profile",
+    "access": "Web access:",
+    "access_domain": "Domain (Let's Encrypt)",
+    "access_email": "Admin email (Let's Encrypt)",
 }
 
 

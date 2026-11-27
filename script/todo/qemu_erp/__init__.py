@@ -20,10 +20,10 @@ désigne les profils qui n'installent aucun ERP du registre (ERPLibre seul,
 Home, hyperviseur…) : ses valeurs sont les commandes elles-mêmes.
 
 En production, le bloc d'installation porte aussi l'accès web (« access »,
-et « domain », « email » pour Let's Encrypt) ; les modes sont ceux de
-access.py, et chaque ErpApp déclare ceux qu'il sert (access_modes).
-vm_access dit le mode qu'une VM reçoit vraiment, access_refusals ce qui en
-est refusé.
+et « domain », « email » pour Let's Encrypt), qu'une VM surcharge par ses
+propres VM_ACCESS_KEYS ; les modes sont ceux de access.py, et chaque ErpApp
+déclare ceux qu'il sert (access_modes). vm_access et vm_access_fields
+disent ce qu'une VM reçoit vraiment, access_refusals ce qui en est refusé.
 """
 
 from dataclasses import dataclass
@@ -102,9 +102,11 @@ class ErpApp:
     # Libellé du bouton de relance du suivi, et titre de son terminal.
     restart_button: str
     restart_title: str
-    # Commande du profil, reconnue par égalité après strip(), et le libellé
-    # de ce profil dans la liste. None pour Odoo, dont les profils sont
-    # bâtis par version dans _qemu_install_profiles.
+    # Une commande reconnue en plus de celles de versions(), par égalité
+    # après strip(), et la clé i18n qui la nomme ; None pour Odoo, dont
+    # chaque commande est celle d'une version. La liste des profils et le
+    # sélecteur se bâtissent sur versions() : ces deux champs ne servent
+    # qu'à reconnaître et à nommer cette commande.
     install_cmd: Optional[str] = None
     label: Optional[str] = None
     # Vrai quand le profil s'installe en développement quelle que soit la
@@ -143,11 +145,13 @@ class ErpApp:
     access_modes: tuple = ()
 
     def matches(self, cmd):
-        """Vrai si `cmd` est la commande du profil de cet ERP."""
-        return (
-            self.install_cmd is not None
-            and (cmd or "").strip() == self.install_cmd
-        )
+        """Vrai si `cmd`, comparée après strip(), est install_cmd ou la
+        commande de l'une des versions() de cet ERP : un ERP à plusieurs
+        versions est reconnu sur chacune."""
+        cmd = (cmd or "").strip()
+        if self.install_cmd is not None and cmd == self.install_cmd:
+            return True
+        return self.version_for_cmd(cmd) is not None
 
     def default_version(self):
         """La clé de la version marquée « default », sinon la première ; ""
@@ -181,7 +185,8 @@ def get(key):
 
 
 def app_for_cmd(cmd):
-    """Le descripteur dont `cmd` est la commande de profil, sinon Odoo."""
+    """Le premier descripteur du registre qui reconnaît `cmd` (matches),
+    sinon Odoo."""
     return next((a for a in REGISTRY if a.matches(cmd)), DEFAULT)
 
 
@@ -336,14 +341,22 @@ class Choices:
         return self.first()
 
 
+# Clés d'une VM de la spec qui surchargent l'accès web du bloc
+# d'installation : le mode, puis le domaine et le courriel de Let's Encrypt.
+# Vides, la VM suit le bloc. Les deux derniers sont préfixés : pour libvirt,
+# le « domaine » d'une VM est la VM elle-même.
+VM_ACCESS_KEYS = ("access", "access_domain", "access_email")
+
+
 def vm_access(vm, install=None):
     """La clé du mode d'accès web que reçoit la VM `vm` d'une spec.
 
     access.DIRECT sans production, pour un profil hors registre (APP_NONE)
     et pour un ERP dev_only, qui s'installe en développement quelle que
-    soit la case. Sinon le mode du bloc `install`, DIRECT quand il n'en
-    porte pas : une spec écrite avant ce choix se rejoue à l'identique. Le
-    mode rendu n'est pas jugé ici : vm_access_refusal le fait.
+    soit la case. Sinon la clé « access » de la VM quand elle en porte une,
+    puis le mode du bloc `install`, DIRECT quand il n'en porte pas : une
+    spec écrite avant ce choix se rejoue à l'identique. Le mode rendu n'est
+    pas jugé ici : vm_access_refusal le fait.
     """
     vm, install = vm or {}, install or {}
     if not install.get("prod"):
@@ -351,7 +364,44 @@ def vm_access(vm, install=None):
     cmd = vm.get("install_cmd") or install.get("cmd")
     if choice_for_cmd(cmd)[0] == APP_NONE or vm_app(vm, install).dev_only:
         return access.DIRECT
-    return access.fields(install)["access"]
+    return vm.get("access") or access.fields(install)["access"]
+
+
+def vm_access_fields(vm, install=None):
+    """{"access", "domain", "email"} que reçoit la VM `vm` d'une spec.
+
+    Le mode est vm_access ; le domaine et le courriel, sans espaces autour,
+    ne valent que pour un mode needs_domain : « access_domain » et
+    « access_email » de la VM, sinon ceux du bloc `install`. La forme est
+    celle d'access.fields, que la commande distante et le suivi lisent.
+    """
+    vm, install = vm or {}, install or {}
+    mode = vm_access(vm, install)
+    m = access.get(mode)
+    besoin = bool(m and m.needs_domain)
+
+    def valeur(cle):
+        if not besoin:
+            return ""
+        propre = (vm.get(f"access_{cle}") or "").strip()
+        return propre or (install.get(cle) or "").strip()
+
+    return {
+        "access": mode,
+        "domain": valeur("domain"),
+        "email": valeur("email"),
+    }
+
+
+def vm_access_map(vms, install=None):
+    """{nom: vm_access_fields} des VM de `vms` qui surchargent l'accès web
+    du bloc `install` (VM_ACCESS_KEYS) ; les autres le suivent et n'y
+    figurent pas."""
+    return {
+        vm["name"]: vm_access_fields(vm, install)
+        for vm in vms or ()
+        if any((vm.get(k) or "") for k in VM_ACCESS_KEYS)
+    }
 
 
 def effective_access(prod, cmd, mode):
@@ -390,39 +440,42 @@ def vm_access_refusal(vm, install=None):
 def access_refusals(spec):
     """Les raisons de refuser l'accès web de `spec`, dans l'ordre des VM.
 
-    Chaque VM refusée donne « <nom>: <raison> » (vm_access_refusal). Les
-    VM en mode needs_domain (Let's Encrypt) ajoutent ensuite, une fois, le
-    domaine ou le courriel manquant ou invalide, et le refus de plusieurs
-    VM : un domaine désigne une seule machine.
+    Chaque VM refusée donne « <nom>: <raison> » (vm_access_refusal). Une VM
+    en mode needs_domain (Let's Encrypt) donne de même son domaine ou son
+    courriel manquant ou invalide (vm_access_fields). Suit, par domaine
+    porté par plusieurs VM, un refus qui les nomme : un domaine désigne une
+    seule machine, et chaque VM reçoit le sien en propre.
     """
     install = spec.get("install") or {}
     refus = []
-    par_domaine = []
+    par_domaine = {}
     for vm in spec.get("vms") or []:
         raison = vm_access_refusal(vm, install)
         if raison:
             refus.append(f"{vm['name']}: {raison}")
             continue
-        m = access.get(vm_access(vm, install))
-        if m is not None and m.needs_domain:
-            par_domaine.append(vm["name"])
-    if par_domaine:
-        champs = access.fields(install)
-        refus += [
-            r
-            for r in (
-                access.domain_error(champs["domain"]),
-                access.email_error(champs["email"]),
+        champs = vm_access_fields(vm, install)
+        m = access.get(champs["access"])
+        if m is None or not m.needs_domain:
+            continue
+        for erreur in (
+            access.domain_error(champs["domain"]),
+            access.email_error(champs["email"]),
+        ):
+            if erreur:
+                refus.append(f"{vm['name']}: {erreur}")
+        if champs["domain"]:
+            par_domaine.setdefault(champs["domain"].lower(), []).append(
+                vm["name"]
             )
-            if r
-        ]
-        if len(par_domaine) > 1:
+    for domaine, noms in par_domaine.items():
+        if len(noms) > 1:
             refus.append(
                 t(
-                    "Let's Encrypt: one domain names one VM, %d VMs would"
-                    " share it (%s); deploy them one at a time."
+                    "Let's Encrypt: the domain %s names one VM, %d VMs would"
+                    " share it (%s); give each VM its own domain."
                 )
-                % (len(par_domaine), ", ".join(par_domaine))
+                % (domaine, len(noms), ", ".join(noms))
             )
     return refus
 

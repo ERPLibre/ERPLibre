@@ -2672,7 +2672,7 @@ class ProxmoxMenuMixin:
             app=erp.profile_app(cmd_install),
             # L'URL du nginx que cette VM reçoit, comme la voie libvirt.
             web_access=erp.vm_access(vm, install),
-            web_domain=erp.access.fields(install)["domain"],
+            web_domain=erp.vm_access_fields(vm, install)["domain"],
         )
         try:
             fichiers = mod.guide_files(args)
@@ -3091,8 +3091,10 @@ class ProxmoxMenuMixin:
                 keep_login=garder,
                 vm_password=secret,
                 # nginx devant Odoo en production, et l'URL que le suivi
-                # ouvre : le choix d'accès web du bloc d'installation.
+                # ouvre : le choix d'accès web du bloc d'installation, ou
+                # celui d'une VM qui a le sien.
                 web_access=spec.get("install"),
+                web_map=erp.vm_access_map(joignables, spec.get("install")),
             )
             if entrees is not None and session:
                 entrees.extend(lancees or [])
@@ -3116,7 +3118,9 @@ class ProxmoxMenuMixin:
                 user=compte,
                 keep_login=garder,
                 vm_password=secret,
-                web_access=spec.get("install"),
+                web_access=erp.vm_access_map([vm], spec.get("install")).get(
+                    vm["name"], spec.get("install")
+                ),
             )
         return resultat
 

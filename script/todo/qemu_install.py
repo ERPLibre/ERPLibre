@@ -93,16 +93,20 @@ class QemuInstallMixin:
         sel = input(t("Choice (1-2, default 1): ")).strip()
         return sel == "2"
 
-    def _qemu_ask_access(self, install_cmd):
-        """{"access", "domain", "email"} d'une VM de production installée
-        par `install_cmd`.
+    def _qemu_ask_access(self, install_cmd, distros=()):
+        """{"access", "domain", "email"} des VM de production installées
+        par `install_cmd`, sur les systèmes `distros` (un par VM).
 
         Les modes offerts sont les access_modes de son ERP, le défaut
         access.DEFAULT quand il en est. Un profil hors registre, ou un ERP
-        qui n'en déclare aucun, rend access.DIRECT sans rien demander. Pour
-        un mode needs_domain (Let's Encrypt), le domaine puis le courriel
-        sont redemandés tant qu'access.domain_error ou email_error les
-        refuse."""
+        qui n'en déclare aucun, rend access.DIRECT sans rien demander. Les
+        modes nginx sont retirés quand toutes les VM sont sous NixOS : il ne
+        reste alors que DIRECT, rendu sans question. Quand une partie
+        seulement l'est, le défaut est DIRECT et un mode nginx choisi est
+        refusé sur-le-champ (access.NIXOS_REFUSAL), puis redemandé : le mode
+        vaut pour toutes les VM. Pour un mode needs_domain (Let's Encrypt),
+        le domaine puis le courriel sont redemandés tant
+        qu'access.domain_error ou email_error les refuse."""
         cle = erp.choice_for_cmd(install_cmd)[0]
         modes = (
             ()
@@ -110,13 +114,28 @@ class QemuInstallMixin:
             else erp.access.modes_for(erp.get(cle).access_modes)
         )
         choix = erp.access.fields({})
+        nixos = [d == "nixos" for d in distros or ()]
+        if modes and nixos and all(nixos):
+            modes = tuple(m for m in modes if not m.nginx)
         if not modes:
             return choix
         cles = [m.key for m in modes]
-        defaut = erp.access.DEFAULT if erp.access.DEFAULT in cles else cles[0]
-        mode = self._qemu_ask_pick(
-            t("Web access?"), [(t(m.label), m.key) for m in modes], defaut
-        )
+        if any(nixos) and erp.access.DIRECT in cles:
+            defaut = erp.access.DIRECT
+        else:
+            defaut = (
+                erp.access.DEFAULT if erp.access.DEFAULT in cles else cles[0]
+            )
+        # Sans mode hors nginx à offrir, redemander ne mènerait nulle part :
+        # install_refusals refuse alors la spec.
+        redemande = any(nixos) and any(not m.nginx for m in modes)
+        while True:
+            mode = self._qemu_ask_pick(
+                t("Web access?"), [(t(m.label), m.key) for m in modes], defaut
+            )
+            if not (redemande and erp.access.get(mode).nginx):
+                break
+            print(f"  ✗ {t(erp.access.NIXOS_REFUSAL)}")
         choix["access"] = mode
         if erp.access.get(mode).needs_domain:
             choix["domain"] = self._qemu_ask_valid(
@@ -349,6 +368,13 @@ class QemuInstallMixin:
         found = re.findall(r"make\s+(install_odoo\S*)", install_cmd or "")
         return found[-1] if found else ""
 
+    # Commande de l'unité erplibre.service, $SVC_DIR étant développé par le
+    # shell de l'invité qui l'écrit. Le complément du bloc nginx la reprend
+    # avec --proxy-mode : config.conf, que « make install_odoo_<v> »
+    # régénère, n'est alors plus seul à porter le mode proxy.
+    _QEMU_SVC_EXEC = "/bin/bash $SVC_DIR/run.sh"
+    _QEMU_SVC_DROPIN = "/etc/systemd/system/erplibre.service.d/proxy-mode.conf"
+
     def _qemu_odoo_service_cmd(self, prod=False):
         """Snippet shell (exécuté dans la VM) qui installe ERPLibre/Odoo comme
         service systemd puis l'active. N'est ajouté QUE pour les profils Odoo.
@@ -417,7 +443,7 @@ class QemuInstallMixin:
             "Group=$SVC_GROUP\n"
             "Restart=always\n"
             "RestartSec=5\n"
-            "ExecStart=/bin/bash $SVC_DIR/run.sh\n"
+            f"ExecStart={self._QEMU_SVC_EXEC}\n"
             "WorkingDirectory=$SVC_DIR\n"
             "StandardOutput=journal+console\n"
             "$SELINUX_LINE\n"
@@ -538,12 +564,15 @@ class QemuInstallMixin:
     # Paquets de l'accès web par nginx, par gestionnaire de l'invité :
     # (nginx et openssl, puis certbot et son greffon nginx, posés pour
     # Let's Encrypt seulement), et la commande qui les installe. Sur la
-    # famille RHEL, certbot vient d'EPEL (_qemu_epel_cmd).
+    # famille RHEL, certbot vient d'EPEL (_qemu_epel_cmd). openSUSE construit
+    # certbot par saveur de Python (python313-certbot-nginx…) ; le nom
+    # « python3-certbot-nginx » désigne celle du Python par défaut, et
+    # entraîne certbot par ses dépendances.
     _QEMU_NGINX_PKGS = {
         "apt-get": ("nginx openssl", "certbot python3-certbot-nginx"),
         "dnf": ("nginx openssl", "certbot python3-certbot-nginx"),
         "pacman": ("nginx openssl", "certbot certbot-nginx"),
-        "zypper": ("nginx openssl", "python3-certbot python3-certbot-nginx"),
+        "zypper": ("nginx openssl", "python3-certbot-nginx"),
     }
     _QEMU_NGINX_INSTALL = {
         "apt-get": "sudo apt-get -o DPkg::Lock::Timeout=600 install -y",
@@ -565,26 +594,33 @@ class QemuInstallMixin:
         ses gabarits, ceux de l'HÔTE (nginx_kit_b64), dépaquetés dans un
         répertoire temporaire de l'invité et retirés une fois le site en
         place ; la version d'Odoo est celle de $SVC_DIR/.odoo-version. Le
-        site va dans
-        sites-available (lié depuis sites-enabled, site « default » retiré)
-        quand ce répertoire existe, sinon dans conf.d, que nginx.conf
-        inclut alors. Le site est default_server : il répond à l'adresse de
-        la VM comme à un tunnel ; les « default_server » de nginx.conf sont
-        retirés, deux sur un même port faisant échouer nginx -t.
+        site va dans sites-available (lié depuis sites-enabled, site
+        « default » retiré) quand ce répertoire existe, sinon dans conf.d,
+        que nginx.conf inclut alors. Le site est default_server : il répond
+        à l'adresse de la VM comme à un tunnel ; les « default_server » de
+        nginx.conf sont retirés, deux sur un même port faisant échouer
+        nginx -t.
 
         - self-signed : certificat openssl de 825 jours dans
           _QEMU_SELF_SIGNED_DIR, clé en 0600, CN le nom d'hôte de l'invité
           et son adresse en subjectAltName ; gabarit ssl sans les fichiers
-          de certbot ;
-        - http : gabarit simple, sur 80 ;
+          de certbot, dont le port 80 redirige tout nom vers https ;
+        - http : gabarit simple, sur 80, qui transmet le X-Forwarded-Proto
+          du proxy TLS d'amont et le port reçu (--behind_tls_proxy) ;
         - letsencrypt : gabarit simple pour `domain`, puis certbot --nginx
           avec `email` ; l'absence du certificat ensuite fait échouer.
 
         /websocket et /longpolling vont au port 8072 quand config.conf
         porte des workers, à 8069 sinon : en mode threadé, Odoo les sert
-        sur son port HTTP. proxy_mode = True est posé dans config.conf et le
-        service relancé : Odoo lit alors les en-têtes X-Forwarded-*. Odoo
-        écoute toujours sur 8069, que la sonde du suivi garde. SELinux
+        sur son port HTTP. generate_config.sh, qui régénère config.conf,
+        y écrit « workers = 0 » tant qu'EL_INSTALL_NGINX garde son défaut
+        False : le port choisi ici reste juste. proxy_mode = True est
+        posé dans config.conf, et --proxy-mode dans un complément de
+        l'unité (_QEMU_SVC_DROPIN) qui survit à cette régénération ; le
+        service est relancé : Odoo lit alors les en-têtes X-Forwarded-*.
+        EL_INSTALL_NGINX n'est pas posé : sa branche de generate_config.sh
+        lie Odoo à 127.0.0.1 et passe à deux workers. Odoo écoute toujours
+        sur 8069, que la sonde du suivi garde. SELinux
         reçoit httpd_can_network_connect, sans quoi nginx ne joint pas
         127.0.0.1:8069 ; firewalld ouvre http et https quand il est là.
 
@@ -612,7 +648,9 @@ class QemuInstallMixin:
             paquets += (
                 f"{'if' if i == 0 else 'elif'} command -v {mgr} "
                 f">/dev/null 2>&1; then {epel}"
-                f"{self._QEMU_NGINX_INSTALL[mgr]} {liste}; "
+                f"if ! {self._QEMU_NGINX_INSTALL[mgr]} {liste}; then "
+                + ko(t("nginx: packages not installed: %s") % liste)
+                + "fi; "
             )
         paquets += "else " + ko(t("nginx: no known package manager.")) + "fi; "
         kit = (
@@ -652,7 +690,10 @@ class QemuInstallMixin:
             )
             options = (
                 f" --ssl_exist --force_ssl_dir {ssl_dir} --no_certbot_options"
+                " --redirect_any_host"
             )
+        elif mode == erp.access.HTTP:
+            options = " --behind_tls_proxy"
         site = (
             'EL_V=$(cat "$SVC_DIR/.odoo-version"); '
             "EL_W=$(sed -n 's/^workers *= *//p' \"$SVC_DIR/config.conf\" "
@@ -696,22 +737,24 @@ class QemuInstallMixin:
             + ko(t("nginx: the service does not start."))
             + "fi; "
         )
-        pare_feu = (
-            "if command -v firewall-cmd >/dev/null 2>&1; then "
-            "sudo firewall-offline-cmd --add-service=http "
-            "--add-service=https >/dev/null 2>&1 || true; "
-            "if systemctl is-active --quiet firewalld 2>/dev/null; then "
-            "sudo firewall-cmd --permanent --add-service=http "
-            "--add-service=https >/dev/null 2>&1 && "
-            "sudo firewall-cmd --reload >/dev/null 2>&1 || "
-            f'echo "   ⚠ {t("firewalld: http and https not opened")}"; '
-            "fi; fi; "
+        pare_feu = self._qemu_firewall_cmd(
+            ("http", "https"),
+            t("firewalld: http and https opened"),
+            t("firewalld: http and https not opened"),
         )
+        unite = self._QEMU_SVC_DROPIN
+        avis = t("proxy_mode only in config.conf: lost if it is regenerated")
         proxy_mode = (
             'EL_CONF="$SVC_DIR/config.conf"; '
             "if grep -q '^proxy_mode' \"$EL_CONF\"; then "
             "sed -i 's/^proxy_mode.*/proxy_mode = True/' \"$EL_CONF\"; "
             "else printf 'proxy_mode = True\\n' >> \"$EL_CONF\"; fi; "
+            f"if ! {{ sudo mkdir -p {os.path.dirname(unite)} && "
+            "printf '[Service]\\nExecStart=\\nExecStart=%s --proxy-mode\\n' "
+            f'"{self._QEMU_SVC_EXEC}" | sudo tee {unite} >/dev/null; }}; then '
+            f'echo "   ⚠ {avis}"; '
+            "fi; "
+            "sudo systemctl daemon-reload; "
             "sudo systemctl restart erplibre.service; "
         )
         certbot = ""
@@ -1592,31 +1635,43 @@ class QemuInstallMixin:
         )
 
     @staticmethod
-    def _qemu_firewall_rdp_cmd():
-        """Bloc shell : ouvre le service « rdp » dans firewalld, s'il existe.
-
-        Une image cloud n'a pas de pare-feu, mais un environnement graphique
-        peut en apporter un, activé au prochain démarrage par les presets :
-        3389 répond alors jusqu'au premier redémarrage, puis plus du tout.
+    def _qemu_firewall_cmd(services, ok, ko):
+        """Bloc shell : ouvre les services firewalld `services` (noms de
+        service, « rdp », « http »…), si firewalld existe.
 
         « firewall-offline-cmd » écrit la configuration permanente, démon
         arrêté ou non ; « firewall-cmd », qui exige le démon, n'est appelé
-        que s'il tourne, pour ouvrir le port tout de suite. Rien ici ne fait
-        échouer l'installation."""
-        ok = t("firewalld: rdp service opened")
-        ko = t("firewalld: rdp service not opened, 3389 may be blocked")
+        que s'il tourne, pour ouvrir les ports tout de suite. Le message
+        traduit `ok` suit la réussite, `ko` l'échec, en avertissement : rien
+        ici ne fait échouer l'installation."""
+        ajout = " ".join(f"--add-service={s}" for s in services)
         return (
             "if command -v firewall-cmd >/dev/null 2>&1; then "
             "EL_FW=0; "
-            "if sudo firewall-offline-cmd --add-service=rdp "
+            f"if sudo firewall-offline-cmd {ajout} "
             ">/dev/null 2>&1; then EL_FW=1; fi; "
             "if systemctl is-active --quiet firewalld 2>/dev/null; then "
-            "if sudo firewall-cmd --permanent --add-service=rdp "
+            f"if sudo firewall-cmd --permanent {ajout} "
             ">/dev/null 2>&1 && sudo firewall-cmd --reload >/dev/null 2>&1; "
             "then EL_FW=1; else EL_FW=0; fi; fi; "
             f'if [ "$EL_FW" = 1 ]; then echo "   {ok}"; '
             f'else echo "   ⚠ {ko}"; fi; '
             "fi; "
+        )
+
+    @classmethod
+    def _qemu_firewall_rdp_cmd(cls):
+        """Bloc shell : ouvre le service « rdp » dans firewalld, s'il existe
+        (_qemu_firewall_cmd).
+
+        Une image cloud n'a pas de pare-feu, mais un environnement graphique
+        peut en apporter un, activé au prochain démarrage par les presets :
+        3389 répond alors jusqu'au premier redémarrage, puis plus du tout ;
+        firewall-offline-cmd couvre ce démarrage-là."""
+        return cls._qemu_firewall_cmd(
+            ("rdp",),
+            t("firewalld: rdp service opened"),
+            t("firewalld: rdp service not opened, 3389 may be blocked"),
         )
 
     @staticmethod

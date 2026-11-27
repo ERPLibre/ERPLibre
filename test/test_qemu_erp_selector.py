@@ -486,5 +486,97 @@ class TestLesEcrans(unittest.TestCase):
                 self.assertEqual(("dolibarr", qd.INSTALL_CMD), vu["refait"])
 
 
+class TestLesSourcesDesVersions(unittest.TestCase):
+    """Un catalogue illisible et l'épinglage de Dolibarr, lus une fois."""
+
+    def tearDown(self):
+        odoo._catalogue.cache_clear()
+        qd.pinned_version.cache_clear()
+
+    def _sans_catalogue(self, chemin):
+        odoo._catalogue.cache_clear()
+        erreur = io.StringIO()
+        with (
+            mock.patch.object(odoo, "CATALOGUE", chemin),
+            contextlib.redirect_stderr(erreur),
+        ):
+            cles = [v.key for v in odoo.APP.versions()]
+            defaut = odoo.APP.default_version()
+            odoo.APP.versions()
+        return cles, defaut, erreur.getvalue()
+
+    def test_an_unreadable_catalogue_offers_the_fallback_version(self):
+        cles, defaut, dit = self._sans_catalogue(
+            RACINE / "conf" / "absent_supported_version.json"
+        )
+        self.assertEqual([odoo.FALLBACK_VERSION, odoo.ALL_VERSIONS], cles)
+        self.assertEqual(odoo.FALLBACK_VERSION, defaut)
+        self.assertEqual(ODOO_18, odoo.APP.install_cmd_for(""))
+        # Dit une seule fois, malgré trois lectures.
+        self.assertEqual(1, dit.count("Odoo 18.0"))
+
+    def test_a_catalogue_without_odoo_entry_falls_back_too(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            vide = Path(tmp) / "catalogue.json"
+            vide.write_text('{"x": {"python_version": "3.12"}}')
+            cles, defaut, dit = self._sans_catalogue(vide)
+        self.assertEqual([odoo.FALLBACK_VERSION, odoo.ALL_VERSIONS], cles)
+        self.assertEqual(odoo.FALLBACK_VERSION, defaut)
+        self.assertIn(t("no odoo_version entry"), dit)
+
+    def test_the_dolibarr_pin_is_read_once_by_read_pin(self):
+        qd.pinned_version.cache_clear()
+        with mock.patch.object(
+            qd.lib_dolibarr, "read_pin", return_value={"version": "9.9.9"}
+        ) as lu:
+            self.assertEqual("9.9.9", qd.pinned_version())
+            self.assertEqual("9.9.9", qd.APP.versions()[0].key)
+        self.assertEqual(1, lu.call_count)
+
+    def test_an_inconsistent_pin_shows_no_version(self):
+        qd.pinned_version.cache_clear()
+        with mock.patch.object(
+            qd.lib_dolibarr,
+            "read_pin",
+            side_effect=qd.lib_dolibarr.PinError("incohérent"),
+        ):
+            self.assertEqual("", qd.pinned_version())
+            self.assertEqual("pinned", qd.APP.versions()[0].key)
+
+
+class TestLesCompagnons(unittest.TestCase):
+    def test_the_install_command_carries_its_options(self):
+        from script.todo.deploy_form_plan import COMPANIONS
+
+        self.assertEqual(
+            ("install_label", "app", "app_version", "app_options"),
+            COMPANIONS["install_cmd"],
+        )
+
+
+@unittest.skipUnless(TEXTUAL, "Textual absent")
+class TestLesOptionsDUneRangee(unittest.TestCase):
+    def test_a_row_override_and_its_lock_carry_the_options(self):
+        for nom in FORMES:
+            with self.subTest(nom):
+
+                async def gestes(app, pilote, vu):
+                    from textual.widgets import Select
+
+                    app.query_one("#v0_ver", Select).value = "16.0"
+                    await calme(pilote)
+                    (vu["surcharge"],) = [
+                        dict(v) for v in app.overrides.values()
+                    ]
+                    vu["figee"] = app._row_install_fields(0)
+
+                vu = scenario(nom, gestes)
+                self.assertEqual({}, vu["surcharge"]["app_options"])
+                self.assertEqual("16.0", vu["surcharge"]["app_version"])
+                self.assertIn("app_options", vu["figee"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

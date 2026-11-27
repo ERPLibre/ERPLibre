@@ -15,6 +15,7 @@ d'accès web : nginx devant 8069, ou 8069 directement.
 
 import functools
 import json
+import sys
 from pathlib import Path
 
 from script.todo.qemu_erp import APP_ODOO, ErpApp, ErpVersion, access, t
@@ -28,14 +29,44 @@ ALL_VERSIONS = "all"
 ALL_VERSIONS_CMD = "make install_os && make install_odoo_all_version"
 
 
+# La version offerte seule, et par défaut, quand le catalogue est illisible :
+# celle que la cible ERPLIBRE_ODOO_TARGET (install_odoo_18) installe.
+FALLBACK_VERSION = "18.0"
+
+
 @functools.lru_cache(maxsize=1)
 def _catalogue():
-    """Les entrées du catalogue, lues une fois ; () s'il est illisible."""
+    """Les entrées du catalogue, lues une fois.
+
+    Un catalogue illisible, ou sans aucune entrée « odoo_version », rend
+    la seule FALLBACK_VERSION marquée « default », et le dit une fois sur
+    stderr : sans elle, aucune version n'est le défaut et le sélecteur
+    retomberait sur « toutes les versions »."""
     try:
         data = json.loads(CATALOGUE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return ()
-    return tuple(e for e in data.values() if (e or {}).get("odoo_version"))
+        entrees = tuple(
+            e
+            for e in data.values()
+            if isinstance(e, dict) and e.get("odoo_version")
+        )
+    except (OSError, ValueError, AttributeError) as e:
+        raison = str(e) or type(e).__name__
+        entrees = ()
+    else:
+        raison = t("no odoo_version entry")
+    if entrees:
+        return entrees
+    nom = (
+        CATALOGUE.relative_to(RACINE)
+        if CATALOGUE.is_relative_to(RACINE)
+        else CATALOGUE
+    )
+    print(
+        t("%s unreadable (%s): only Odoo %s is offered.")
+        % (nom, raison, FALLBACK_VERSION),
+        file=sys.stderr,
+    )
+    return ({"odoo_version": FALLBACK_VERSION, "default": True},)
 
 
 def _rang(version):

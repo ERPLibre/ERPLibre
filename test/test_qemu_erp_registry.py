@@ -11,6 +11,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.argv = ["todo.py"]
 RACINE = Path(__file__).resolve().parents[1]
@@ -285,6 +286,58 @@ class TestPlusDeComparaisonHorsDuRegistre(unittest.TestCase):
                 if motif.search(ligne):
                     trouves.append(f"{chemin.name}:{n}: {ligne.strip()}")
         self.assertEqual([], trouves)
+
+
+class TestUnErpAPlusieursVersions(unittest.TestCase):
+    """Un ERP reconnu sur chacune de ses versions, et non sur une seule
+    commande : refus, production, dev_only et clé du suivi le voient."""
+
+    CMD_1 = "make install_os && ./script/fake/install.sh --version 1"
+    CMD_2 = "make install_os && ./script/fake/install.sh --version 2"
+
+    def setUp(self):
+        def versions():
+            return (
+                erp.ErpVersion("1", "1", self.CMD_1, "Fake 1", default=True),
+                erp.ErpVersion("2", "2", self.CMD_2, "Fake 2"),
+            )
+
+        self.faux = erp.ErpApp(
+            key="fake",
+            name="Fake",
+            port=8000,
+            tunnel_port=18000,
+            restart_button="Restart Odoo",
+            restart_title="Restarting Odoo",
+            dev_only=True,
+            distro_refusal=lambda d: "refus" if d == "nixos" else "",
+            versions=versions,
+        )
+        patch = mock.patch.object(erp, "REGISTRY", (odoo.APP, self.faux))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_every_version_command_names_the_erp(self):
+        for cmd in (self.CMD_1, f"  {self.CMD_2}\n"):
+            with self.subTest(cmd):
+                self.assertTrue(self.faux.matches(cmd))
+                self.assertIs(self.faux, erp.app_for_cmd(cmd))
+                self.assertEqual("fake", erp.profile_app(cmd))
+                self.assertEqual(
+                    ("fake", cmd.strip()[-1]), erp.choice_for_cmd(cmd)
+                )
+
+    def test_unknown_commands_stay_odoo(self):
+        for cmd in ("", "make whatever", self.CMD_1 + " && true"):
+            with self.subTest(cmd):
+                self.assertIs(odoo.APP, erp.app_for_cmd(cmd))
+        self.assertIs(odoo.APP, erp.app_for_cmd(ODOO_18))
+
+    def test_the_second_version_is_judged_as_the_erp(self):
+        refus = erp.install_refusals(spec(("vm-f", "nixos", self.CMD_2)))
+        self.assertEqual(["vm-f: refus"], refus)
+        todo = TODO.__new__(TODO)
+        self.assertFalse(todo._qemu_effective_prod(True, self.CMD_2))
 
 
 if __name__ == "__main__":

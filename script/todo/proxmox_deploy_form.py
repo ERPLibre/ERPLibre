@@ -897,6 +897,8 @@ def run_proxmox_form(ctx, run_app: bool = True):
                     Vertical(
                         Static(self._row_head(i, r), id=f"h{i}"),
                         rangee,
+                        # L'accès web propre à la VM, sur sa propre ligne.
+                        self.access_row(i),
                         classes=(
                             "vmcard locked" if cle in self.locked else "vmcard"
                         ),
@@ -922,6 +924,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
 
         def _after_mount_rows(self) -> None:
             self._sync_free_inputs()
+            self._sync_row_access()
             self._syncing = False
 
         def _render_plan(self) -> None:
@@ -958,6 +961,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
                 self._mount_rows()
             else:
                 self._sync_free_inputs()
+                self._sync_row_access()
 
         # ---------------------------------------------------------------- #
         # Les messages
@@ -1011,6 +1015,12 @@ def run_proxmox_form(ctx, run_app: bool = True):
                 self._refresh_after()
 
         def on_input_changed(self, event) -> None:
+            # Le domaine et le courriel Let's Encrypt d'une rangée.
+            change = self.extras_on_row_input(event)
+            if change is not None:
+                if change:
+                    self._refresh_after()
+                return
             if event.input.id == "f_vmid":
                 self._refresh_after()
 

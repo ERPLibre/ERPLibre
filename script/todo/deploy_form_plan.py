@@ -39,9 +39,14 @@ from script.todo.deploy_form_lib import (
 )
 
 # Champs qui ne veulent rien dire l'un sans l'autre : retirer la commande
-# d'installation doit emporter son libellé, son ERP et sa version, sinon le
-# plan afficherait « Odoo 18 » à côté d'une VM qui n'installe plus rien.
-COMPANIONS = {"install_cmd": ("install_label", "app", "app_version")}
+# d'installation doit emporter son libellé, son ERP, sa version et ses
+# options, sinon le plan afficherait « Odoo 18 » à côté d'une VM qui
+# n'installe plus rien. Retirer le mode d'accès web emporte de même le
+# domaine et le courriel de Let's Encrypt propres à la VM.
+COMPANIONS = {
+    "install_cmd": ("install_label", "app", "app_version", "app_options"),
+    "access": ("access_domain", "access_email"),
+}
 
 # Les écrans sont construits à l'APPEL, pas à l'import : ce module se lit sans
 # Textual installé (le CLI TODO l'importe pour ses fonctions pures).

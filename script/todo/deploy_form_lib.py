@@ -212,6 +212,12 @@ def apply_profile(
                 "app": "",
                 "app_version": "",
                 "app_options": {},
+                # L'accès web de production propre à la VM : son mode, et le
+                # domaine et le courriel de Let's Encrypt. « » = celui du
+                # bloc d'installation (qemu_erp.vm_access_fields).
+                "access": "",
+                "access_domain": "",
+                "access_email": "",
             }
         )
     return out
@@ -981,6 +987,11 @@ que le panneau est COUPÉE au lieu d'être atteignable. */
 .vmrow { height: 3; width: auto; align-vertical: middle; }
 .vmrow Select { width: 15; }
 .vmrow Input { width: 11; }
+/* La seconde ligne d'une rangée : l'accès web propre à la VM. Ses règles
+portent « .vmrow » pour l'emporter sur les deux précédentes. */
+.vmrow .vmaccesstitle { width: auto; padding: 1 1 0 16; }
+.vmrow Select.vmaccess { width: 36; }
+.vmrow Input.vmadom { width: 30; }
 #reslabel { color: $text-muted; }
 PreviewScreen { align: center middle; }
 #prevbox {

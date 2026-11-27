@@ -639,6 +639,7 @@ def run_deploy_form(ctx, run_app: bool = True):
                 "desktop": vm.get("desktop") or "",
                 "branch": vm.get("branch") or self._branch(),
                 **self._row_install_fields(index),
+                **self._row_access_lock(index),
             }
 
         def _recompute(self):
@@ -851,6 +852,8 @@ def run_deploy_form(ctx, run_app: bool = True):
                     Vertical(
                         Static(self._row_head(i, r), id=f"h{i}"),
                         row,
+                        # L'accès web propre à la VM, sur sa propre ligne.
+                        self.access_row(i),
                         # Pas d'id sur la carte : « remove_children() » est
                         # ASYNCHRONE, les anciennes sont encore là au montage
                         # et Textual refuse deux frères de même id. Les ids
@@ -956,6 +959,7 @@ def run_deploy_form(ctx, run_app: bool = True):
                     except Exception:
                         pass
             self._sync_free_inputs()
+            self._sync_row_access()
             if en_attente:
                 self.call_after_refresh(self._refresh_row_widgets)
 
@@ -1067,7 +1071,7 @@ def run_deploy_form(ctx, run_app: bool = True):
                 return
             wid = event.select.id or ""
             row = re.match(
-                r"v(\d+)_(vcpus|ram|disk|type|branch|erp|ver)$", wid
+                r"v(\d+)_(vcpus|ram|disk|type|branch|erp|ver|access)$", wid
             )
             if row and not self._is_current(event.select):
                 # Widget d'une génération périmée : son rang ne désigne plus
@@ -1136,6 +1140,12 @@ def run_deploy_form(ctx, run_app: bool = True):
 
         def on_input_changed(self, event) -> None:
             if self._syncing:
+                return
+            # Le domaine et le courriel Let's Encrypt d'une rangée.
+            change = self.extras_on_row_input(event)
+            if change is not None:
+                if change:
+                    self._recompute()
                 return
             wid = event.input.id or ""
             row = re.match(r"c(\d+)_(vcpus|ram|disk)$", wid)
