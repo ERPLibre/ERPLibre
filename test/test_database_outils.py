@@ -757,13 +757,11 @@ class ReecrireLaSauvegarde(AvecDossier):
         self.assertIn("dump.sql", erreur.getvalue())
         self.assertIn("UTF-8", erreur.getvalue())
 
-    @unittest.expectedFailure
     def test_une_reecriture_interrompue_ne_laisse_pas_de_sortie(self):
-        """DÉFAUT : la sortie est ouverte en écriture avant la lecture du
-        fichier visé ; quand celui-ci n'est pas en UTF-8, sys.exit(1) part
-        de l'intérieur du « with » et laisse sur disque un zip valide d'où
-        manque le dump.sql — les entrées qui le précèdent y sont. Une
-        sauvegarde tronquée qui s'ouvre sans erreur se prend pour bonne."""
+        """Le fichier visé se décode avant que la sortie soit ouverte :
+        quand il n'est pas en UTF-8, aucun zip n'est écrit. Un zip valide
+        d'où manquerait le dump.sql, avec les entrées qui le précèdent, se
+        prendrait pour une sauvegarde bonne."""
         source = self.zip_source(
             [
                 (zipfile.ZipInfo("manifest.json"), "{}"),
