@@ -328,6 +328,52 @@ class EndToEnd(_Garde):
         self.assertEqual((0, "x" * n), res)
 
 
+class ArreterEnfant(unittest.TestCase):
+    def test_terminate_then_wait(self):
+        proc = mock.Mock(pid=424242)
+        with mock.patch.object(DQ.os, "kill") as tuer:
+            DQ.arreter_enfant(proc, delai=1)
+        proc.terminate.assert_called_once_with()
+        tuer.assert_called_once_with(424242, DQ.signal.SIGCONT)
+        proc.wait.assert_called_once_with(timeout=1)
+        proc.kill.assert_not_called()
+
+    def test_second_interrupt_kills_at_once_and_reraises(self):
+        proc = mock.Mock(pid=424242)
+        proc.wait.side_effect = KeyboardInterrupt
+        with (
+            mock.patch.object(DQ.os, "kill"),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            DQ.arreter_enfant(proc, delai=1)
+        proc.kill.assert_called_once_with()
+
+    @unittest.skipUnless(LINUX, "/proc de Linux requis")
+    def test_a_stopped_child_stops_without_waiting_for_the_delay(self):
+        proc = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        os.kill(proc.pid, DQ.signal.SIGSTOP)
+        debut = time.monotonic()
+        DQ.arreter_enfant(proc, delai=10)
+        self.assertLess(time.monotonic() - debut, 5)
+        self.assertIsNotNone(proc.poll())
+
+    def test_kill_after_the_delay(self):
+        proc = mock.Mock(pid=424242)
+        proc.wait.side_effect = [subprocess.TimeoutExpired("x", 1), 0]
+        with mock.patch.object(DQ.os, "kill"):
+            DQ.arreter_enfant(proc, delai=1)
+        proc.kill.assert_called_once_with()
+
+    def test_permission_error_is_swallowed(self):
+        proc = mock.Mock(pid=424242)
+        proc.terminate.side_effect = PermissionError(
+            1, "Operation not permitted"
+        )
+        DQ.arreter_enfant(proc)
+        proc.kill.assert_not_called()
+
+
 class RunnerIntegration(_Garde):
     def _runner(self, dry_run=False):
         return DQ.Runner(False, dry_run)

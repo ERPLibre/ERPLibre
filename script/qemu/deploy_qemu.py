@@ -1404,9 +1404,42 @@ def run_watched(
                 except subprocess.TimeoutExpired:
                     watch.check()
         except:  # noqa: E722 — KeyboardInterrupt compris, comme subprocess.run
-            proc.kill()
+            arreter_enfant(proc)
             raise
     return proc.returncode, sortie or ""
+
+
+def arreter_enfant(proc: subprocess.Popen, delai: float = 10) -> None:
+    """Arrête `proc` : SIGTERM, puis SIGKILL après `delai` secondes.
+
+    SIGTERM d'abord, parce que « timeout » et sudo le relaient à leur enfant
+    et le laissent sortir : un SIGKILL direct tuerait sudo ou timeout seuls,
+    et la commande qu'ils lancent (virsh, virt-install) continuerait sans
+    parent. SIGCONT suit SIGTERM : un processus arrêté par le noyau (état T)
+    ne recevrait le SIGTERM qu'une fois relancé. Une seconde interruption
+    pendant l'attente envoie SIGKILL tout de suite, puis remonte. Un
+    processus qu'on n'a pas le droit de signaler, ou déjà parti, est laissé
+    tel quel : l'exception en cours prime.
+    """
+    try:
+        proc.terminate()
+        try:
+            os.kill(proc.pid, signal.SIGCONT)
+        except (OSError, AttributeError):
+            pass
+        try:
+            proc.wait(timeout=delai)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        except BaseException:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            raise
+    except OSError:
+        pass
 
 
 # --------------------------------------------------------------------------- #
