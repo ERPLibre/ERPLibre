@@ -55,6 +55,7 @@ class FauxRunner:
         self.reponses = {"print-xml": (0, XML), **(reponses or {})}
         self.leve = leve or {}
         self.appels = []
+        self.echos = {}
 
     @staticmethod
     def sous_commande(cmd):
@@ -67,14 +68,21 @@ class FauxRunner:
                 return mot
         return "?"
 
-    def run(self, cmd, *, privileged=False, check=True, capture=False):
+    def run(
+        self, cmd, *, privileged=False, check=True, capture=False, echo=True
+    ):
         sc = self.sous_commande(cmd)
         self.appels.append((sc, list(cmd), privileged, check, capture))
+        self.echos[sc] = echo
         if sc in self.leve:
             raise self.leve[sc]()
         if self.dry_run:
             return (0, "") if capture else None
-        return self.reponses.get(sc, (0, ""))
+        code, sortie = self.reponses.get(sc, (0, ""))
+        # Comme Runner : la sortie capturée s'affiche sauf avec echo=False.
+        if sortie and echo:
+            print(sortie)
+        return code, sortie
 
     def faits(self):
         return [a[0] for a in self.appels]
@@ -176,7 +184,15 @@ class SondeCmd(unittest.TestCase):
             dry_run = False
             use_sudo = False
 
-            def run(self, cmd, *, privileged=False, check=True, capture=False):
+            def run(
+                self,
+                cmd,
+                *,
+                privileged=False,
+                check=True,
+                capture=False,
+                echo=True,
+            ):
                 lances.append(list(cmd))
                 return (0, "") if capture else None
 
@@ -356,6 +372,46 @@ class SondeFirmware(unittest.TestCase):
     def test_without_timeout_binary_the_command_is_bare(self):
         with mock.patch.object(DQ.shutil, "which", return_value=None):
             self.assertEqual(["virsh", "x"], DQ.sonde_borne(["virsh", "x"]))
+
+
+class SondeSilencieuse(unittest.TestCase):
+    """Le XML du domaine jetable ne s'affiche qu'en cas d'échec."""
+
+    def _sonder_et_lire(self, runner):
+        tampon = io.StringIO()
+        with (
+            mock.patch.object(DQ.shutil, "which", return_value="/bin/timeout"),
+            mock.patch.object(DQ, "virtinst_env", return_value=["env"]),
+            mock.patch.object(
+                DQ, "sonde_nom", return_value="erplibre-fwprobe-x"
+            ),
+            redirect_stdout(tampon),
+        ):
+            ok, sortie = DQ.sonde_firmware(
+                "ubuntu24.04", ["--boot", "u"], runner
+            )
+        return ok, sortie, tampon.getvalue()
+
+    def test_success_keeps_the_xml_off_screen(self):
+        runner = FauxRunner({"domstate": (0, "running\n")})
+        ok, _, ecran = self._sonder_et_lire(runner)
+        self.assertTrue(ok)
+        self.assertNotIn("<domain", ecran)
+        self.assertIs(False, runner.echos["print-xml"])
+        self.assertIs(True, runner.echos["start"])
+
+    def test_print_xml_failure_shows_what_virt_install_said(self):
+        runner = FauxRunner({"print-xml": (1, "ERROR  osinfo inconnu\n")})
+        ok, sortie, ecran = self._sonder_et_lire(runner)
+        self.assertFalse(ok)
+        self.assertIn("osinfo inconnu", sortie)
+        self.assertEqual(1, ecran.count("osinfo inconnu"))
+
+    def test_output_without_domain_is_shown(self):
+        runner = FauxRunner({"print-xml": (0, "avertissement seul")})
+        ok, _, ecran = self._sonder_et_lire(runner)
+        self.assertFalse(ok)
+        self.assertIn("avertissement seul\n", ecran)
 
 
 class Preflight(unittest.TestCase):
