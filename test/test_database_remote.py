@@ -239,17 +239,33 @@ class TestTelechargementOdoo(unittest.TestCase):
         self.assertIn("Connection broken", journal)
         self.assertNotIn("Download successful", journal)
 
-    @unittest.expectedFailure
     def test_un_transfert_coupe_ne_laisse_pas_d_archive(self):
-        """DÉFAUT : le fichier est ouvert sous son nom final et rempli au
-        fil du flux ; une coupure laisse sous ce nom une archive tronquée,
-        que rien ne distingue d'une sauvegarde complète. Le script shell
-        voisin écrit dans un fichier temporaire et ne renomme qu'au
-        succès."""
+        """Le corps est écrit dans un fichier provisoire voisin, renommé
+        sous le nom final au seul succès : une coupure ne laisse ni archive
+        tronquée sous ce nom, ni fichier provisoire, comme le script shell
+        voisin."""
         rendu = reponse(b"")
         rendu.raw = FluxCoupe(ZIP[:300])
         self.telecharger(rendu)
         self.assertFalse(self.sortie.exists())
+        self.assertEqual([], list(self.dossier.iterdir()))
+
+    def test_un_transfert_coupe_garde_la_sauvegarde_deja_la(self):
+        self.sortie.write_bytes(b"ancienne sauvegarde")
+        rendu = reponse(b"")
+        rendu.raw = FluxCoupe(ZIP[:300])
+        self.telecharger(rendu)
+        self.assertEqual(b"ancienne sauvegarde", self.sortie.read_bytes())
+        self.assertEqual([self.sortie], list(self.dossier.iterdir()))
+
+    def test_l_archive_prend_le_mode_du_umask_sans_reste(self):
+        """Le fichier provisoire naît 0600 ; l'archive finale reçoit le
+        mode que le umask donne à tout nouveau fichier."""
+        ancien = os.umask(0o022)
+        self.addCleanup(os.umask, ancien)
+        self.telecharger(reponse(ZIP))
+        self.assertEqual(0o644, self.sortie.stat().st_mode & 0o777)
+        self.assertEqual([self.sortie], list(self.dossier.iterdir()))
 
     @unittest.expectedFailure
     def test_un_corps_vide_n_est_pas_une_sauvegarde(self):

@@ -7,7 +7,9 @@ print(
 )
 
 import logging
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 import requests
@@ -83,12 +85,29 @@ def download_odoo_db():
         logger.info(f"Download started, saving to '{OUTPUT_FILE_NAME}'...")
 
         output_path = Path(OUTPUT_FILE_NAME)
-        with open(output_path, "wb") as f:
-            # Write the content from the first chunk to the file
-            f.write(first_chunk)
-            # Continue writing the rest of the stream in chunks
-            for chunk in response.iter_content(chunk_size=8192):
-                f.write(chunk)
+        # The body goes to a temporary file beside the destination, renamed
+        # only once the stream is complete: an interrupted transfer leaves
+        # neither a truncated archive under the final name nor a leftover,
+        # and a file already there stays intact.
+        descripteur, provisoire = tempfile.mkstemp(
+            prefix=f"{output_path.name}.part.", dir=output_path.parent
+        )
+        try:
+            with os.fdopen(descripteur, "wb") as f:
+                # Write the content from the first chunk to the file
+                f.write(first_chunk)
+                # Continue writing the rest of the stream in chunks
+                for chunk in response.iter_content(chunk_size=8192):
+                    f.write(chunk)
+            # mkstemp creates its file 0600: the backup gets the mode the
+            # umask gives any new file, as open() did.
+            umask = os.umask(0)
+            os.umask(umask)
+            os.chmod(provisoire, 0o666 & ~umask)
+            os.replace(provisoire, output_path)
+        except BaseException:
+            Path(provisoire).unlink(missing_ok=True)
+            raise
 
         logger.info(
             f"Download successful! File saved at: {output_path.resolve()}"
