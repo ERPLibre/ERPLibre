@@ -24516,6 +24516,10 @@ TRANSLATIONS = {
         "fr": "La branche du fork en entier, puis sa branche amont :",
         "en": "The whole fork branch, then its upstream branch:",
     },
+    "Odoo core: about 4 GiB to download": {
+        "fr": "cœur d'Odoo : environ 4 Gio à télécharger",
+        "en": "Odoo core: about 4 GiB to download",
+    },
     "Not deepened: these forks stay out of it.": {
         "fr": "Non approfondis : ces forks restent hors de la mise à niveau.",
         "en": "Not deepened: these forks stay out of it.",

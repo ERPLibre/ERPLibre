@@ -49,6 +49,7 @@ from script.git import (  # noqa: E402
     git_freeze_manifest,
     manifest_freeze,
     repo_apply,
+    repo_stats,
     repo_upgrade,
 )
 from script.todo.todo_couleur import bleu_poudre, retour  # noqa: E402
@@ -633,9 +634,18 @@ class GitRepoMenuMixin:
         print(f"   {t('The whole fork branch, then its upstream branch:')}")
         for x in candidats:
             amont = x["amont"]
+            # L'historique d'une seule branche du cœur d'Odoo pèse environ
+            # 4 Gio (un pack de 300 Mio en profondeur 10 y passe à 4,3 Gio) :
+            # sans ce chiffre, le long silence du fetch passe pour un blocage.
+            poids = (
+                f" — {t('Odoo core: about 4 GiB to download')}"
+                if repo_upgrade.prefixes_module(x)
+                == repo_stats.PREFIXES_ODOO_CORE
+                else ""
+            )
             print(
                 f"     {x['chemin']} ({x['revision']} ·"
-                f" {amont['remote']}/{amont['branche']})"
+                f" {amont['remote']}/{amont['branche']}){poids}"
             )
         reponse = input(
             f"💬 {t('Deepen the shallow clones (network)? (y/N): ')}"

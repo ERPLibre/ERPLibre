@@ -1136,6 +1136,38 @@ class TestGitRepoApprofondir(unittest.TestCase):
         diagnostic.assert_called_once()
         self.assertIs(rendu, refait)
 
+    def test_le_poids_du_coeur_odoo_est_annonce(self):
+        """Le cœur d'Odoo, et lui seul, annonce ses Gio avant la question."""
+        import io
+        from contextlib import redirect_stdout
+        from unittest import mock
+
+        from script.todo import git_repo_menu
+        from script.todo.todo_i18n import t
+
+        class Menu(git_repo_menu.GitRepoMenuMixin):
+            pass
+
+        module = dict(
+            self.CANDIDAT,
+            chemin="odooX.0/addons/R_web",
+            amont={"remote": "U", "branche": "X.0"},
+        )
+        sortie = io.StringIO()
+        with mock.patch.object(
+            git_repo_menu.repo_upgrade, "a_approfondir", return_value=True
+        ), mock.patch("builtins.input", return_value=""), redirect_stdout(
+            sortie
+        ):
+            Menu()._git_repo_approfondir([self.CANDIDAT, module], "X.0")
+        lignes = sortie.getvalue().splitlines()
+        poids = t("Odoo core: about 4 GiB to download")
+        coeur = [x for x in lignes if "odooX.0/odoo " in x]
+        autre = [x for x in lignes if "R_web" in x]
+        self.assertEqual(len(coeur), 1, lignes)
+        self.assertIn(poids, coeur[0])
+        self.assertNotIn(poids, autre[0])
+
     def test_un_echec_ne_refait_pas_le_diagnostic(self):
         lst, rendu, approfondir, diagnostic, _r = self._lancer(
             "y", issue="fork_echoue"
