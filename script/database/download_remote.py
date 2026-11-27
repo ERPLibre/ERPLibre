@@ -67,6 +67,11 @@ def download_odoo_db():
 
         # Check if the content is an HTML page (to handle incorrect passwords)
         first_chunk = next(response.iter_content(chunk_size=128), b"")
+        if not first_chunk:
+            logger.error(
+                "ERROR: The server returned an empty response instead of a database file."
+            )
+            sys.exit(1)
         if first_chunk.startswith(b"<"):
             logger.error(
                 "ERROR: It seems the server returned an HTML page instead of a database file."

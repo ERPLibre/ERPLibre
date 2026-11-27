@@ -5,9 +5,10 @@
 
 `script/database/download_remote.py` demande une sauvegarde à
 /web/database/backup et l'écrit sous OUTPUT_FILE_NAME. Il refuse une
-réponse dont le type n'est pas celui d'une archive, ou dont le corps
-commence par « < » (la page HTML qu'Odoo rend avec un code 200 quand il
-refuse la sauvegarde), et quitte alors en code 1 sans écrire de fichier.
+réponse dont le type n'est pas celui d'une archive, dont le corps est
+vide, ou dont le corps commence par « < » (la page HTML qu'Odoo rend avec
+un code 200 quand il refuse la sauvegarde), et quitte alors en code 1 sans
+écrire de fichier.
 Une erreur de requête est journalisée, sans exception qui remonte.
 `test/test_download_remote.py` vise le script shell voisin, d'où l'absence
 de mesure de ce module-ci sans le présent fichier.
@@ -267,14 +268,13 @@ class TestTelechargementOdoo(unittest.TestCase):
         self.assertEqual(0o644, self.sortie.stat().st_mode & 0o777)
         self.assertEqual([self.sortie], list(self.dossier.iterdir()))
 
-    @unittest.expectedFailure
     def test_un_corps_vide_n_est_pas_une_sauvegarde(self):
-        """DÉFAUT : un code 200 typé application/zip au corps vide passe les
-        deux contrôles (b"" ne commence pas par « < ») ; un fichier de
-        0 octet est écrit et le journal annonce « Download successful »."""
-        with self.assertRaises(SystemExit):
-            self.telecharger(reponse(b""))
-        self.assertFalse(self.sortie.exists())
+        """Un code 200 typé application/zip au corps vide quitte en code 1,
+        sans fichier de 0 octet ni « Download successful »."""
+        journal = self.refuser(reponse(b""))
+        self.assertIn("empty response", journal)
+        self.assertNotIn("Download successful", journal)
+        self.assertEqual([], list(self.dossier.iterdir()))
 
 
 class TestDownloadRemoteCommeScript(unittest.TestCase):
