@@ -74,6 +74,12 @@ def code_writer_deep_xml(nodes):
         elif node.nodeType == Node.TEXT_NODE:
             if size_nodes == 1:
                 return node.data
+            # Mixed content: a text beside elements is kept as a plain
+            # string. Only indentation is dropped: blank text holding a line
+            # break. A space between two inline elements, or a no-break
+            # space, which str.strip() would also take for blank, is text.
+            if node.data.strip(" \t\r\n") or "\n" not in node.data:
+                lst_result.append(node.data)
     return lst_result
 
 
@@ -90,8 +96,12 @@ class GenerateCode:
             i = 1
             max = len(lst_in)
             for tpl_in in lst_in:
-                self._result += f"\n{tpl_in[0]}\n"
-                self.generate_code(tpl_in[1])
+                if type(tpl_in) is str:
+                    # lxml.builder.E takes a string child as text or tail
+                    self._result += f"\n{tpl_in!r}"
+                else:
+                    self._result += f"\n{tpl_in[0]}\n"
+                    self.generate_code(tpl_in[1])
                 if i != max:
                     self._result += ","
                 i += 1

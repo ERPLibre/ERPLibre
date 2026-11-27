@@ -437,19 +437,33 @@ class TestMainXml(_AvecDossier):
         racine = etree.fromstring(imprime.encode("utf-8"))
         self.assertEqual(racine.find("record/field").text, "L'exemple")
 
-    @unittest.expectedFailure
     def test_texte_mele_aux_elements(self):
-        """DÉFAUT : dans un élément qui a aussi des enfants, le texte est
-        perdu (`code_writer_deep_xml` ne garde un texte que s'il est seul).
-        Un gabarit QWeb comme « <p>Bonjour <b>demo</b></p> » revient sans
-        « Bonjour »."""
+        """Dans un élément qui a aussi des enfants, le texte est gardé à sa
+        place, blancs compris : un gabarit QWeb comme
+        « <p>Bonjour <b>demo</b> fin</p> » revient identique."""
         imprime = self.executer(
             self.convertir(
-                '<odoo><template id="demo_t"><p>Bonjour <b>demo</b></p>'
+                '<odoo><template id="demo_t"><p>Bonjour <b>demo</b> fin</p>'
                 "</template></odoo>\n"
             )
         )
-        self.assertIn("Bonjour", imprime)
+        self.assertIn("<p>Bonjour <b>demo</b> fin</p>", imprime)
+
+    def test_un_espace_entre_deux_elements_en_ligne_est_garde(self):
+        """Seule l'indentation, un blanc qui porte un retour à la ligne, est
+        retirée : l'espace entre deux éléments en ligne et l'espace
+        insécable sont du texte."""
+        imprime = self.executer(
+            self.convertir(
+                '<odoo><template id="demo_t">'
+                "<p><b>un</b> <i>deux</i>\u00a0<u>trois</u></p>"
+                "</template></odoo>\n"
+            )
+        )
+        racine = etree.fromstring(imprime.encode("utf-8"))
+        p = racine.find(".//p")
+        self.assertEqual(p.find("b").tail, " ")
+        self.assertEqual(p.find("i").tail, "\u00a0")
 
 
 class TestAddLine(unittest.TestCase):
