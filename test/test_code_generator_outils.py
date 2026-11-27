@@ -142,12 +142,10 @@ class TestNewProjectImport(_AvecDossier):
             "TechnoLibre_odoo-code-generator-template/",
         )
 
-    @unittest.expectedFailure
     def test_version_suivie_d_un_saut_de_ligne(self):
-        """Défaut : la version est lue par readline() sans strip(). Un
-        `.odoo-version` terminé par un saut de ligne, comme l'écrivent la
-        plupart des éditeurs, glisse ce saut de ligne dans tous les chemins
-        composés, et code_generator_demo devient introuvable."""
+        """Un `.odoo-version` terminé par un saut de ligne, comme l'écrivent
+        la plupart des éditeurs, donne une version sans ce saut de ligne :
+        il n'entre dans aucun des chemins composés."""
         self.ecrire(".odoo-version", VERSION_ODOO + "\n")
         module = _charger("cg_outils_np_saut", "new_project.py", self.tmp)
         self.assertNotIn("\n", module.CODE_GENERATOR_DIRECTORY)

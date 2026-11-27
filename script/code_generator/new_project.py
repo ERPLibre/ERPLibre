@@ -29,7 +29,7 @@ if not os.path.isfile(filename_odoo_version):
     _logger.error(f"Missing file {filename_odoo_version}")
     sys.exit(1)
 with open(filename_odoo_version, "r") as f:
-    odoo_version = f.readline()
+    odoo_version = f.readline().strip()
 
 CODE_GENERATOR_DIRECTORY = (
     f"./odoo{odoo_version}/addons/TechnoLibre_odoo-code-generator-template/"
