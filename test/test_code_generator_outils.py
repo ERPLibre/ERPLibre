@@ -362,10 +362,11 @@ class TestUpdateConfig(_AvecDossier):
         )
         mkstemp = tempfile.mkstemp
         dossier = self.tmp
+        self.descripteurs = []
 
         def _mkstemp():
             fd, chemin = mkstemp(dir=dossier)
-            self.addCleanup(os.close, fd)
+            self.descripteurs.append(fd)
             return fd, chemin
 
         patcher = mock.patch.object(
@@ -407,6 +408,17 @@ class TestUpdateConfig(_AvecDossier):
         )
         _, chemins = self.chemins(projet.update_config())
         self.assertEqual(chemins, ["/invalid/addons", self.depot])
+
+    def test_descripteur_de_la_copie_ferme(self):
+        """Le descripteur rendu par mkstemp est fermé une fois la copie
+        écrite : update_config() ne laisse aucun fichier ouvert."""
+        projet = np_mod.ProjectManagement(
+            "demo_article", self.depot, odoo_config=self.config
+        )
+        projet.update_config()
+        self.assertEqual(len(self.descripteurs), 1)
+        with self.assertRaises(OSError):
+            os.fstat(self.descripteurs[0])
 
 
 DEMO_HOOKS = """\
@@ -478,13 +490,15 @@ class TestGenerateModule(_AvecDossier):
             self.CG: (self.chemin_module, None),
         }
         self.commandes = []
+        self.configs_lues = []
 
         mkstemp = tempfile.mkstemp
         dossier = self.tmp
+        self.descripteurs = []
 
         def _mkstemp():
             fd, chemin = mkstemp(dir=dossier)
-            self.addCleanup(os.close, fd)
+            self.descripteurs.append(fd)
             return fd, chemin
 
         self.statuts = {}
@@ -514,6 +528,7 @@ class TestGenerateModule(_AvecDossier):
         self.commandes.append(commande)
         morceaux = commande.split()
         if morceaux[0].endswith("install_addons_dev.sh"):
+            self.configs_lues.append(self.lire(morceaux[-1]))
             produit = self.produits.get(morceaux[2])
             if produit:
                 chemin, hooks = produit
@@ -571,7 +586,9 @@ class TestGenerateModule(_AvecDossier):
             )
         config_copiee = self.commandes[1].split()[-1]
         self.assertEqual(os.path.dirname(config_copiee), self.tmp)
-        self.assertIn(self.depot, self.lire(config_copiee))
+        self.assertEqual(len(self.configs_lues), 3)
+        for contenu in self.configs_lues:
+            self.assertIn(self.depot, contenu)
         self.repo.return_value.git.restore.assert_called_once_with(
             "code_generator_demo/hooks.py"
         )
@@ -602,9 +619,25 @@ class TestGenerateModule(_AvecDossier):
         )
 
     def test_garder_les_bases(self):
-        """keep_bd_alive ne supprime aucune base."""
+        """keep_bd_alive ne supprime aucune base, ni la configuration
+        temporaire qui situe leurs modules."""
         self.assertTrue(self.generer(self.projet(keep_bd_alive=True)))
         self.assertFalse([c for c in self.commandes if "db drop" in c])
+        self.assertTrue(os.path.exists(self.commandes[1].split()[-1]))
+
+    def test_configuration_temporaire_supprimee(self):
+        """La configuration temporaire disparaît au retour d'une génération
+        réussie."""
+        self.assertTrue(self.generer(self.projet()))
+        self.assertFalse(os.path.exists(self.commandes[1].split()[-1]))
+
+    def test_configuration_temporaire_supprimee_sur_echec(self):
+        """Une génération qui échoue après avoir écrit la configuration
+        temporaire la supprime aussi."""
+        del self.produits[self.CG]
+        with self.assertLogs(np_mod._logger, "ERROR"):
+            self.assertFalse(self.projet().generate_module())
+        self.assertFalse(os.path.exists(self.commandes[1].split()[-1]))
 
     def test_module_existant_installe_avant_le_gabarit(self):
         """Un module déjà présent voit ses modèles relevés dans le gabarit,
