@@ -54,7 +54,9 @@ def main():
         if out_db:
             print(out_db, file=sys.stderr)
         return status
-    lst_db = out_db.split("\n")
+    # Une ligne blanche n'est pas une base : sans ce filtre, une liste vide
+    # lance « db drop » sans nom.
+    lst_db = [a.strip() for a in out_db.splitlines() if a.strip()]
 
     lst_database_to_delete = []
     if config.database:

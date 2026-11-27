@@ -654,13 +654,17 @@ class DetruireLesBases(unittest.TestCase):
         self.assertEqual("", sortie)
         self.assertIn("could not connect", erreur)
 
-    @unittest.expectedFailure
     def test_une_liste_vide_ne_detruit_rien(self):
-        """DÉFAUT : une liste vide se découpe en [""] ; sans filtre, main
-        lance « ./odoo_bin.sh db drop » avec un nom vide et annonce une
-        base détruite sans nom. Aucune base ne devrait être visée."""
-        _, drops, _, _ = self.lancer([], "")
+        """Une liste vide ne vise aucune base : main ne lance pas
+        « ./odoo_bin.sh db drop » avec un nom vide."""
+        code, drops, sortie, erreur = self.lancer([], "")
+        self.assertEqual(0, code)
         self.assertEqual([], drops)
+        self.assertEqual("", sortie + erreur)
+
+    def test_les_lignes_blanches_ne_sont_pas_des_bases(self):
+        _, drops, _, _ = self.lancer([], "\ndemo_a\n  \ndemo_b\n")
+        self.assertEqual(["demo_a", "demo_b"], self.detruites(drops))
 
 
 # ---------------------------------------------------- process_backup_file
