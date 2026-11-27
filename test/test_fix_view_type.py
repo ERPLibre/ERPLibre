@@ -8,7 +8,6 @@ Deux propriétés portent l'outil. La première : il travaille en SQL, sans
 l'ORM — le registre ne charge plus, et c'est justement ce qu'on répare.
 La seconde : il ne corrige QUE ce qu'Odoo lui-même déclare faux — une
 vue héritée prend le type de son ancêtre, règle citée dans `create`.
-Vérifié sur une installation neuve et quatre bases migrées : zéro écart.
 """
 
 import ast
@@ -19,6 +18,9 @@ import unittest
 from contextlib import redirect_stdout
 
 sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import base_pg_jetable  # noqa: E402
 
 from script.odoo.migration import fix_view_type as fvt  # noqa: E402
 from script.todo import todo_i18n  # noqa: E402
@@ -254,7 +256,11 @@ class TestTheSqlAgainstARealPostgres(unittest.TestCase):
     qui ne se montre qu'à certains.
     """
 
-    BASE = "tmp_fix_view_type_test"
+    # Une base par processus : deux passages simultanés de ce fichier — deux
+    # lanceurs sur le même serveur PostgreSQL, ou --repeat — se
+    # supprimeraient la base, ou la table, l'un sous l'autre.
+    PREFIXE = "tmp_fix_view_type_test"
+    BASE = base_pg_jetable.nom_de_base(PREFIXE)
 
     @classmethod
     def setUpClass(cls):
@@ -263,6 +269,7 @@ class TestTheSqlAgainstARealPostgres(unittest.TestCase):
 
         if not _shutil.which("psql") or not _shutil.which("createdb"):
             raise unittest.SkipTest("PostgreSQL absent")
+        base_pg_jetable.nettoyer_les_restes(cls.PREFIXE)
         _sub.run(["dropdb", "--if-exists", cls.BASE], capture_output=True)
         fait = _sub.run(["createdb", cls.BASE], capture_output=True)
         if fait.returncode:
@@ -495,7 +502,7 @@ class TestTheToolIsCalledWithTheRightContract(unittest.TestCase):
     `todo_upgrade_execute` ouvre SON menu d'erreur sur tout statut non
     nul. Sans `wait_at_error=False`, ce menu se superpose au nôtre : la
     question « Les corriger ? » n'est jamais posée, et l'on tourne en
-    rond. C'est arrivé en vrai, sur une migration bloquée.
+    rond.
     """
 
     def setUp(self):
