@@ -6325,10 +6325,18 @@ def build_installer_initrd(
             check=True,
             capture_output=True,
         )
-        out.parent.mkdir(parents=True, exist_ok=True)
-        with open(plain, "rb") as src, gzip.open(out, "wb") as dst:
+        # Bâti dans le répertoire temporaire, puis posé par sudo : le
+        # répertoire des images appartient à root, comme pour le seed.iso
+        # (build_seed). 0644 parce que qemu le lit sous son propre compte.
+        local = work / "initrd.gz"
+        with open(plain, "rb") as src, gzip.open(local, "wb") as dst:
             shutil.copyfileobj(src, dst)
-    print(f"  preseed embarqué dans {out} ({out.stat().st_size} octets)")
+        runner.run(["mkdir", "-p", str(out.parent)], privileged=True)
+        runner.run(
+            ["install", "-m", "0644", str(local), str(out)], privileged=True
+        )
+        taille = local.stat().st_size
+    print(f"  preseed embarqué dans {out} ({taille} octets)")
 
 
 def create_blank_disk(
