@@ -1259,14 +1259,19 @@ class TestFillSearchFieldCas(unittest.TestCase):
             "lambda s: (s, 1)",
         )
 
-    @unittest.expectedFailure
     def test_attribut_d_un_appel(self):
-        """Défaut : la branche prévue pour `default=uuid.uuid4().hex`
-        (avertir et rendre None) n'est jamais atteinte, car un ast.Attribute
-        a toujours `attr`. La remontée s'arrête sur l'ast.Call, dont `.id`
-        lève AttributeError et interrompt l'analyse du module."""
-        with self.assertLogs(scm._logger, "WARNING"):
-            self.assertIsNone(scm.fill_search_field(_expr("uuid.uuid4().hex")))
+        """Une chaîne d'attributs qui part d'un appel, comme
+        `default=uuid.uuid4().hex`, ou d'une constante, n'est pas
+        reconstituée : un avertissement nomme le nœud de départ et la
+        valeur est None."""
+        for source, noeud in (
+            ("uuid.uuid4().hex", "ast.Call"),
+            ('"a".upper', "ast.Constant"),
+        ):
+            with self.subTest(source=source):
+                with self.assertLogs(scm._logger, "WARNING") as journal:
+                    self.assertIsNone(scm.fill_search_field(_expr(source)))
+                self.assertIn(noeud, journal.output[0])
 
 
 if __name__ == "__main__":
