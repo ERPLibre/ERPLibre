@@ -81,7 +81,7 @@ atteignent les invités Proxmox par les entrées `~/.ssh/config` que l'entrée 1
 [4] Rouvrir le suivi *     [11] Tester une VM (Odoo)       [18] Exemple (dry-run)
 [5] Lister (qm list)       [12] Statistiques               [19] Changer d'hôte
 [6] Adresse IP d'une VM    [13] Configuration SSH          [20] Audit de performance
-[7] Console d'une VM       [14] Tunnel bureau distant *
+[7] Console d'une VM       [14] Tunnel bureau distant *   [21] Rapport JSON de l'audit
                                         * code partagé avec le menu QEMU/KVM
 ```
 
@@ -204,6 +204,62 @@ devient « pas toute la journée » (`not_whole_day` en JSON), avec ces heures
 et les tâches Proxmox qui y ont tourné : une sauvegarde nocturne ne
 justifie pas des SSD pour la journée.
 
+**Espace, instantanés et sauvegardes.** Chaque pool reçoit son espace
+libre et utilisé (dataset racine), la place des instantanés avec leur
+nombre et le plus ancien, et ses plus gros datasets. Un dataset à
+`refquota` dont moins de 10 % est libre (ou moins de 2 Gio et de 30 %) est
+signalé, en high sous 5 % : sur un disque de conteneur, le conseil nomme le
+point de montage et affiche `pct resize ID rootfs|mpN +NG`. La place
+laissée par le quota vaut `refquota - referenced` : les disques à court de
+place seulement parce que leur pool est presque plein reçoivent un conseil
+par pool, sans `pct resize`, qui ne libérerait rien. Les instantanés
+d'invités de plus de 60 jours — hors réplication (`__…`) et `vzdump` — sont
+listés par invité avec les commandes `pct delsnapshot` ou `qm delsnapshot`
+(aucune tant que l'invité est verrouillé) et `zpool list` à comparer avec
+le FREE d'avant ; la place libérée est donnée comme un minimum, la somme de
+leurs `used`, car aucune destruction ZFS, même simulée, n'est lancée. Seuls
+les instantanés que la configuration de l'invité liste en section
+`[nom]` reçoivent ces commandes ; les autres, faits hors de Proxmox (à la
+main, par un outil d'instantanés automatiques), reçoivent un conseil à
+part, avec `zfs list` seulement. Le dossier PostgreSQL de chaque conteneur
+(`/var/lib/postgresql`) est vérifié pour `recordsize=16K`, `[OK]` ou la
+commande `zfs set` : sur chaque `mpN` monté dessous (un dossier de données
+comme `16/main`), sinon sur le plus long point de montage `rootfs` ou
+`mpN` qui le contient ; le dossier est lu sans suivre aucun lien que
+l'invité y aurait posé. La section BACKUPS lit `storage.cfg`, `jobs.cfg`
+et `/etc/vzdump.conf`, parcourt chaque dossier dump (3 niveaux, 20000
+entrées au plus, aucun lien suivi) et donne les sauvegardes par invité
+(les protégées comptées à part), la rétention en vigueur, les autres gros
+fichiers et les dossiers laissés par une sauvegarde interrompue, les jobs
+et les sauvegardes des 3 derniers jours. La rétention en vigueur suit
+l'ordre de vzdump : celle du job, puis celle du stockage, puis celle de
+`/etc/vzdump.conf` ; un job à `keep-all=1` garde tout. Un stockage
+désactivé n'est pas parcouru, ni un stockage en réseau (NFS, CIFS,
+GlusterFS, CephFS, ou un dossier sur un tel montage) dont le `stat -f` ne
+répond pas en 10 s. Les sauvegardes gardées dans un sous-dossier que
+`pvesm list` ne voit pas — où la rétention ne s'applique jamais — sont
+signalées avec leurs chemins, comme celles au-delà d'une rétention
+`keep-last` (jamais une protégée, ni quand plusieurs jobs aux rétentions
+différentes écrivent sur le stockage) et celles d'invités qu'aucun nœud
+du cluster ne connaît (`/etc/pve/nodes/*`) ; aucun fichier n'est écrit et
+aucune commande de suppression n'est proposée. Des sauvegardes sans
+rétention, qui remplissent un pool plein ou partagent le pool des invités
+(lu dans `/proc/mounts` : un partage NFS sous une racine ZFS n'est sur
+aucun pool) donnent aussi un conseil. Les attentes des pools viennent d'une ligne de
+`zpool iostat -y` par intervalle d'échantillon : moyennes pondérées par les
+opérations, 95e centile et pic de l'attente en lecture, `watch` quand 5 %
+des intervalles ont attendu 25 ms ou plus. Un invité qui fait le quart des
+écritures des invités sur un pool rotatif pendant que l'hôte attend reçoit
+la commande qui trouve l'écrivain à l'intérieur. Chaque `zdN` du tableau
+des disques est nommé par son dataset et son invité (`/dev/zvol`). Au-delà
+de la perte de données, la configuration des invités est vérifiée pour
+`onboot`, un conteneur privilégié ou non confiné, l'agent QEMU,
+`discard=on` sur un disque d'un stockage `zfspool`, une carte réseau émulée et une mémoire promise
+au-delà de 80 % de la RAM sur ZFS ; la section GUEST CONFIGURATIONS donne
+une ligne `[OK]` par invité sain et des notes (dossier de l'hôte monté,
+disques inutilisés, aucune limite de cœurs, petit conteneur sans swap,
+grosse VM sans ballooning, verrou tenu par une tâche en cours).
+
 **Swappiness.** Le conseil suit le swap en service, lu dans `/proc/swaps`.
 Avec une zram, il recommande 100 quand la valeur est sous 60, comme
 `TODO › Exécuter › Système › Mémoire Swap` ; avec un swap sur disque seul,
@@ -229,11 +285,17 @@ local, avec le profil d'hôte `local`. Ctrl-C
 arrête la mesure plus tôt et donne quand même le rapport quand le script
 tourne sur l'hôte lui-même ; par ssh, un Ctrl-C local ferme la connexion
 et le rapport est perdu. `--json` produit un document aux clés stables,
-`--csv FICHIER` garde les échantillons bruts ; une erreur d'écriture
-(disque plein) coupe le fichier, pas l'audit. Chaque commande lancée une
+`--csv FICHIER` garde les échantillons bruts (sur l'hôte mesuré) ; une
+erreur d'écriture (disque plein) coupe ce fichier, pas l'audit. L'entrée
+`[21]` de ce menu et `TODO › Exécuter › Production › Audit de l'hôte ›
+Rapport JSON` lancent l'audit avec `--json` et gardent sa sortie sur ce
+poste, dans
+`private/production/audit/<local|pve-cible>-AAAAMMJJ-HHMMSS.json` (mode
+0600, jamais par-dessus un fichier existant ; retiré quand l'audit n'a rien
+écrit), la progression restant sur le terminal. Chaque commande lancée une
 fois (`zpool`, `zfs`, `smartctl`) est abandonnée après 20 s, même bloquée
-sur un pool suspendu, comme `zpool iostat -y` en arrière-plan 20 s après la
-fin de la mesure, et `smartctl` laisse dormir un disque en veille.
+sur un pool suspendu (`pvesm list` après 60 s), comme `zpool iostat -y` en
+arrière-plan 20 s après la fin de la mesure, et `smartctl` laisse dormir un disque en veille.
 Codes de sortie : 0 audit
 fait, 2 impossible (arguments, profil refusé), 130 interrompu avant la
 mesure.

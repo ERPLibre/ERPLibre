@@ -330,6 +330,7 @@ class TestLesIconesDuMenuProxmox(unittest.TestCase):
         "Proxmox - example sequence (dry-run)": "🎬",
         "Change the Proxmox host": "🔀",
         "Host performance audit (read-only)": "⏱",
+        "JSON report of the host audit (read-only, saved here)": "🧾",
         "Host": "🏠",
     }
 
@@ -739,6 +740,7 @@ class TestProxmoxMenuNumbering(MenuCoherence, unittest.TestCase):
         "Proxmox - example sequence": "_pve_example",
         "Change the Proxmox host": "_pve_forget_host",
         "Host performance audit": "_pve_perf_audit",
+        "JSON report of the host audit": "_pve_perf_audit_json",
     }
 
 
@@ -840,6 +842,9 @@ class TestOpsHealthMenuNumbering(MenuCoherence, unittest.TestCase):
 
 
 class TestOpsHostAuditMenuNumbering(MenuCoherence, unittest.TestCase):
+    """Le rapport JSON suit les réglages, ajouté en fin sans
+    renuméroter."""
+
     SOURCE = TODO_DIR / "ops_menu.py"
     ENTRY = "def _ops_menu_host_audit(self):"
     END = "def _ops_menu_timers(self):"
@@ -848,6 +853,7 @@ class TestOpsHostAuditMenuNumbering(MenuCoherence, unittest.TestCase):
     EXPECTED = {
         "Host performance audit of this machine": "_ops_perf_audit",
         "Audit settings of this machine": "_ops_settings_host_local",
+        "JSON report of the host audit of this machine": "_ops_perf_audit_json",
     }
 
 

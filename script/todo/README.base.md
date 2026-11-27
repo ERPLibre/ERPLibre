@@ -95,7 +95,7 @@ and its profile, then eight entries at most per screen:
 [3] Backups                      now, status / test restore, restore
 [4] Journal and mail             Odoo journal / failed outgoing mail
 [5] Health and warm-up           this instance, public URLs, deep warm-up
-[6] Host audit                   audit of this machine, its settings
+[6] Host audit                   audit of this machine, its settings, JSON report
 ── Configure ──
 [7] systemd timers               status and credentials, install or update, remove
 [8] Settings                     edit, show, check, KeePass secrets, delete /
@@ -202,7 +202,7 @@ et son profil, puis huit entrées au plus par écran :
 [3] Sauvegardes                  maintenant, état / essai, restauration
 [4] Journal et courriels         journal d'Odoo / courriels sortants en échec
 [5] Santé et préchauffage        cette instance, URL publiques, préchauffage
-[6] Audit de l'hôte              audit de ce poste, ses réglages
+[6] Audit de l'hôte              audit de ce poste, ses réglages, rapport JSON
 ── Configurer ──
 [7] Minuteries systemd           état et credentials, installer ou mettre à
                                  jour, retirer

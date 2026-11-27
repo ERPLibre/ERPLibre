@@ -10,13 +10,20 @@ disques SSD sont-ils justifiés ? » et les réglages à envisager.
 Lecture seule
 -------------
 L'outil ne change rien : chaque réglage proposé est AFFICHÉ, avec la
-commande qui le ferait et la raison, et n'est jamais exécuté. Il lit
-`/proc` et `/sys` à chaque échantillon (quelques petits fichiers, dont un
-par dataset ZFS d'invité), et ne lance qu'UNE fois chacune des commandes
-`pveversion`, `zpool`, `zfs` et `smartctl` (celle-ci seulement en root),
-avec un délai ; `zpool iostat -y` tourne en arrière-plan le temps de la
-mesure. Il lit aussi, sans les modifier, la configuration des invités, les
-jobs de sauvegarde et l'index des tâches de Proxmox.
+commande qui le ferait et la raison, et n'est jamais exécuté ; aucune
+commande de suppression n'est proposée pour les sauvegardes, et aucune
+destruction ZFS, même simulée, n'est lancée. Il lit `/proc` et `/sys` à
+chaque échantillon (quelques petits fichiers, dont un par dataset ZFS
+d'invité), et ne lance qu'UNE fois chacune des commandes `pveversion`,
+`zpool`, `zfs` (propriétés, puis liste des instantanés) et `smartctl`
+(celle-ci seulement en root), avec un délai ; `zpool iostat -y` tourne en
+arrière-plan le temps de la mesure, au pas des échantillons. Il lit aussi,
+sans les modifier, la configuration des invités, les stockages et les jobs
+de sauvegarde, `/etc/vzdump.conf`, les liens de `/dev/zvol`, l'index des
+tâches de Proxmox et, par un parcours borné, les dossiers de sauvegardes ;
+`pvesm list` n'est lancé que pour un stockage qui garde des sauvegardes
+dans un sous-dossier, et `stat -f` (DELAI_SONDE_S) que pour un stockage
+en réseau, avant de parcourir son dossier.
 
 Un seul fichier
 ---------------
@@ -38,7 +45,9 @@ Déroulement
 3. Un échantillon toutes les `--interval` secondes pendant `--duration` :
    deux instantanés successifs donnent des taux. Ctrl-C arrête la mesure
    et le rapport porte sur les échantillons pris.
-4. Le rapport (texte, ou `--json` aux clés stables) ; `--csv FICHIER`
+4. L'analyse : verdicts, espace des pools et instantanés anciens,
+   datasets PostgreSQL, configuration des invités, sauvegardes vzdump.
+5. Le rapport (texte, ou `--json` aux clés stables) ; `--csv FICHIER`
    garde aussi les échantillons bruts.
 
 La progression part sur stderr au moins chaque minute, même sans
@@ -317,6 +326,81 @@ MOIS = {
 }
 # iothread=1 ne donne un fil d'E/S par disque SCSI qu'avec ce contrôleur.
 SCSIHW_FIL_PAR_DISQUE = "virtio-scsi-single"
+# Un lien de partition d'un zvol dans /dev/zvol : vm-120-disk-0-part1.
+RE_PARTITION_ZVOL = re.compile(r"-part\d+$")
+# Disque de conteneur presque plein : moins de DISQUE_PART_LIBRE de son
+# refquota libre (HIGH sous DISQUE_PART_LIBRE_GRAVE), ou moins de
+# DISQUE_LIBRE_MIN_OCTETS et moins de DISQUE_PART_LIBRE_PETIT : un petit
+# disque n'a pas besoin d'atteindre 10 % pour arrêter PostgreSQL.
+DISQUE_PART_LIBRE = 0.10
+DISQUE_PART_LIBRE_GRAVE = 0.05
+DISQUE_LIBRE_MIN_OCTETS = 2 * 2**30
+DISQUE_PART_LIBRE_PETIT = 0.30
+# Agrandissement proposé : un quart du refquota, au moins AGRANDIR_MIN_GIB.
+AGRANDIR_PART = 0.25
+AGRANDIR_MIN_GIB = 5
+# Plus gros datasets montrés par pool, et taille propre minimale.
+DATASETS_ESPACE_MAX = 6
+DATASET_ESPACE_MIN_OCTETS = 2**30
+# Un instantané d'invité plus vieux que ce nombre de jours n'est plus un
+# retour en arrière utile, seulement de la place gardée. Les instantanés de
+# réplication (« __… ») et « vzdump » appartiennent à leur outil.
+INSTANTANE_VIEUX_J = 60
+INSTANTANES_COMMANDES_MAX = 10
+# PostgreSQL lit et écrit des pages de 8 Kio : un recordsize de 16K évite
+# de relire et de réécrire un bloc de 128K pour chaque page modifiée.
+PG_RECORDSIZE = 16384
+PG_DOSSIER = "/var/lib/postgresql"
+# Un fichier de sauvegarde vzdump : type, invité, date locale.
+RE_SAUVEGARDE = re.compile(
+    r"^vzdump-(lxc|qemu)-(\d+)-(\d{4})_(\d\d)_(\d\d)-(\d\d)_(\d\d)_(\d\d)"
+    r"\.(?:tar|vma|tgz)(?:\.\w+)?$"
+)
+# Parcours d'un dossier de sauvegardes : sous-dossiers jusqu'à cette
+# profondeur, au plus ce nombre d'entrées, pour qu'un arbre énorme ne
+# charge jamais les disques mesurés.
+SAUVEGARDES_PROFONDEUR = 3
+SAUVEGARDES_ENTREES_MAX = 20000
+# Un autre fichier du dossier de sauvegardes est signalé à partir de cette
+# taille (image ISO, copie manuelle).
+AUTRE_GROS_FICHIER_OCTETS = 100 * 2**20
+# Sans rétention, une sauvegarde par invité au moins à partir de ce nombre
+# dans le dossier, ou un pool rempli, donne un conseil.
+SAUVEGARDES_SANS_RETENTION_MIN = 4
+# Part du pool au-delà de laquelle les sauvegardes « remplissent » un pool
+# plein.
+SAUVEGARDES_PART_POOL = 0.3
+# Sauvegardes au-delà de la rétention : HIGH à partir de cette place.
+SAUVEGARDES_EN_TROP_OCTETS = 100 * 2**30
+# Un dossier « vzdumptmp… » plus vieux que ce délai vient d'une sauvegarde
+# interrompue.
+RESTE_ABANDONNE_S = 86400
+# Sauvegardes récentes montrées : ce nombre de jours, au plus ce nombre.
+TACHES_RECENTES_J = 3
+TACHES_RECENTES_MAX = 12
+# Chemins montrés par liste (sauvegardes cachées, en trop).
+CHEMINS_MONTRES_MAX = 10
+# Stockages Proxmox et systèmes de fichiers en réseau (ou FUSE, préfixe
+# « fuse. ») : un serveur arrêté sous un montage « hard » bloque sans fin
+# toute lecture du dossier, dans un sommeil que rien n'interrompt. Leur
+# dossier n'est parcouru qu'après une sonde `stat -f` lancée dans un
+# processus enfant et abandonnée après DELAI_SONDE_S.
+STOCKAGES_RESEAU = ("nfs", "cifs", "glusterfs", "cephfs")
+FS_RESEAU = ("nfs", "nfs4", "cifs", "smb3", "smbfs", "glusterfs", "ceph")
+DELAI_SONDE_S = 10
+# `pvesm list` interroge chaque stockage : plus lent qu'une commande zpool.
+DELAI_PVESM_S = 60
+# Invité qui écrit beaucoup sur un pool rotatif : au moins cette part des
+# écritures des invités et ce nombre d'écritures par seconde.
+ECRIVAIN_PART_MIN = 0.25
+ECRIVAIN_OPS_MIN = 5.0
+# Mémoire promise aux invités en marche sur un hôte ZFS : au-delà de cette
+# part, il reste peu de RAM pour l'ARC, qui rend des HDD supportables.
+MEMOIRE_PROMISE_ZFS_PART = 0.8
+CT_PETITE_MEMOIRE_MIO = 1024
+VM_GROSSE_MEMOIRE_MIO = 16384
+# Cartes réseau émulées : virtio coûte moins de processeur à l'hôte.
+CARTES_EMULEES = ("e1000", "e1000e", "rtl8139")
 
 NIVEAUX = ("ok", "watch", "limiting")
 PRIORITES = ("high", "medium", "low")
@@ -396,9 +480,30 @@ CLES_JSON = (
     "zfs",
     "guests",
     "guests_skipped",
+    "guest_config",
+    "backups",
     "verdicts",
     "ssd",
     "suggestions",
+)
+
+
+# Propriétés lues une fois par « zfs get » pour chaque dataset et zvol :
+# réglages jugés, puis espace (octets avec -p) et point de montage.
+PROPRIETES_ZFS = (
+    "type,compression,atime,relatime,sync,recordsize,mountpoint,used,"
+    "available,referenced,refquota,usedbydataset,usedbysnapshots,"
+    "usedbychildren"
+)
+COMMANDE_INSTANTANES = (
+    "zfs",
+    "list",
+    "-H",
+    "-p",
+    "-t",
+    "snapshot",
+    "-o",
+    "name,used,creation",
 )
 
 
@@ -1226,6 +1331,7 @@ def faits_hote(racine, systeme, blocs):
         "root": systeme.euid() == 0,
         "md_degraded": analyser_mdstat(lire(racine, "/proc/mdstat")),
         "disks": disques,
+        "zvols": noms_zvol(racine),
     }
 
 
@@ -1263,7 +1369,8 @@ def sante_smart(systeme, disques):
 
 def analyser_zpool_list(texte):
     """Pools de « zpool list -H -p -o name,size,alloc,free,frag,cap,health ».
-    frag vaut None pour « - »."""
+    frag vaut None pour « - » ; free_bytes est la colonne FREE, celle que
+    « zpool list » montre après un nettoyage."""
     pools = {}
     for ligne in (texte or "").splitlines():
         c = ligne.split("\t")
@@ -1273,6 +1380,8 @@ def analyser_zpool_list(texte):
         cap = c[5].rstrip("%")
         pools[c[0]] = {
             "size_bytes": int(c[1]) if c[1].isdigit() else None,
+            "alloc_bytes": int(c[2]) if c[2].isdigit() else None,
+            "free_bytes": int(c[3]) if c[3].isdigit() else None,
             "cap_pct": int(cap) if cap.isdigit() else None,
             "frag_pct": int(frag) if frag.isdigit() else None,
             "health": c[6].strip(),
@@ -1384,28 +1493,77 @@ def analyser_zpool_status(texte):
     return pools
 
 
+def _ponderee(paires):
+    """Moyenne de [(valeur, poids)] pondérée, valeurs None écartées ; la
+    moyenne simple quand tous les poids sont nuls ; None sans valeur."""
+    retenues = [(v, p) for v, p in paires if v is not None]
+    if not retenues:
+        return None
+    total = sum(p for _v, p in retenues)
+    if total <= 0:
+        return avg([v for v, _p in retenues])
+    return sum(v * p for v, p in retenues) / total
+
+
 def analyser_iostat(texte):
-    """Attentes moyennes en ms de « zpool iostat -l -H -p » (ns) : colonnes
-    7 à 14, au moins 15 colonnes (0.8 ajoute trim). Avec « -y N 1 », la
-    moyenne porte sur les N secondes de la fenêtre, sans la ligne des
-    moyennes depuis l'import."""
-    res = {}
+    """Attentes en ms de « zpool iostat -y -l -H -p PAS NOMBRE » (ns),
+    une ligne par pool et par intervalle, au moins 15 colonnes (0.8 ajoute
+    trim) : name alloc free rops wops rbytes wbytes total_r total_w disk_r
+    disk_w syncq_r syncq_w asyncq_r asyncq_w.
+
+    Par pool : la moyenne de chaque attente sur la mesure, pondérée par
+    les opérations de l'intervalle (lectures pour total_r et disk_r,
+    écritures pour les autres), soit l'attente moyenne d'une opération ;
+    `intervals`, le nombre d'intervalles lus ; `read_p95` et `read_max`,
+    centile et pic de total_r parmi les intervalles qui ont lu ;
+    `write_max`, pic de total_w."""
+    lus = {}
 
     def ms(x):
         return int(x) / 1e6 if x.isdigit() else None
+
+    def ops(x):
+        try:
+            return float(x)
+        except ValueError:
+            return 0.0
 
     for ligne in (texte or "").splitlines():
         c = ligne.split("\t")
         if len(c) < 15:
             continue
-        res[c[0]] = {
-            "total_r": ms(c[7]),
-            "total_w": ms(c[8]),
-            "disk_r": ms(c[9]),
-            "disk_w": ms(c[10]),
-            "syncq_w": ms(c[12]),
-            "asyncq_w": ms(c[14]),
-        }
+        lus.setdefault(c[0], []).append(
+            {
+                "rops": ops(c[3]),
+                "wops": ops(c[4]),
+                "total_r": ms(c[7]),
+                "total_w": ms(c[8]),
+                "disk_r": ms(c[9]),
+                "disk_w": ms(c[10]),
+                "syncq_w": ms(c[12]),
+                "asyncq_w": ms(c[14]),
+            }
+        )
+    res = {}
+    for nom, lignes in lus.items():
+        attentes = {}
+        for cle in ("total_r", "disk_r"):
+            attentes[cle] = _ponderee([(x[cle], x["rops"]) for x in lignes])
+        for cle in ("total_w", "disk_w", "syncq_w", "asyncq_w"):
+            attentes[cle] = _ponderee([(x[cle], x["wops"]) for x in lignes])
+        lectures = [
+            x["total_r"] for x in lignes if x["total_r"] is not None and x["rops"] > 0
+        ]
+        ecritures = [x["total_w"] for x in lignes if x["total_w"] is not None]
+        attentes.update(
+            {
+                "intervals": len(lignes),
+                "read_p95": pct(lectures, 95),
+                "read_max": maxi(lectures),
+                "write_max": maxi(ecritures),
+            }
+        )
+        res[nom] = attentes
     return res
 
 
@@ -1420,12 +1578,41 @@ def analyser_zfs_get(texte):
     return res
 
 
+def analyser_instantanes(texte):
+    """[(nom, used en octets, création en epoch)] de « zfs list -H -p -t
+    snapshot -o name,used,creation » ; une ligne illisible est sautée."""
+    res = []
+    for ligne in (texte or "").splitlines():
+        c = ligne.split("\t")
+        if len(c) == 3 and "@" in c[0] and c[1].isdigit() and c[2].isdigit():
+            res.append((c[0], int(c[1]), int(c[2])))
+    return res
+
+
 def zfs_charge(racine):
     """Vrai si le module noyau ZFS est chargé : /sys/module/zfs ou les
     compteurs de l'ARC existent, que zpool soit utilisable ou non."""
     return os.path.isdir(chemin(racine, "/sys/module/zfs")) or os.path.exists(
         chemin(racine, "/proc/spl/kstat/zfs/arcstats")
     )
+
+
+def noms_zvol(racine):
+    """{zdN: dataset} des liens de /dev/zvol (tank/vm-120-disk-0 → zd16) :
+    le tableau des disques nomme ainsi le volume et son invité. Les liens
+    de partition (-partN) et ce qui n'est pas un lien sont écartés."""
+    res = {}
+    base = chemin(racine, "/dev/zvol")
+    for lien in glob.glob(os.path.join(base, "**", "*"), recursive=True):
+        if RE_PARTITION_ZVOL.search(lien) or not os.path.islink(lien):
+            continue
+        try:
+            cible = os.path.basename(os.readlink(lien))
+        except OSError:
+            continue
+        if re.match(r"^zd\d+$", cible):
+            res[cible] = os.path.relpath(lien, base)
+    return res
 
 
 def faits_zfs(racine, systeme, blocs, notes):
@@ -1438,7 +1625,11 @@ def faits_zfs(racine, systeme, blocs, notes):
 
     `latency_ms` reste vide ici : les attentes des pools viennent de
     « zpool iostat -y » lancé pendant la mesure (`_mesurer`), jamais des
-    moyennes depuis l'import du pool."""
+    moyennes depuis l'import du pool.
+
+    `datasets` porte aussi les colonnes d'espace, recordsize et mountpoint ;
+    `snapshots` liste (nom, used, création) des instantanés, ou None si
+    `zfs list` manque ou refuse : leur absence n'est alors pas affirmée."""
     if not systeme.which("zpool"):
         if zfs_charge(racine):
             notes.append(
@@ -1481,9 +1672,14 @@ def faits_zfs(racine, systeme, blocs, notes):
                 "name,property,value,source",
                 "-t",
                 "filesystem,volume",
-                "type,compression,atime,relatime,sync",
+                PROPRIETES_ZFS,
             ]
         )
+    instantanes = None
+    if systeme.which("zfs"):
+        code_snap, sortie_snap = systeme.lancer(list(COMMANDE_INSTANTANES))
+        if code_snap == 0:
+            instantanes = analyser_instantanes(sortie_snap)
     etats = analyser_zpool_status(status)
     valeurs_ashift = {}
     for ligne in (ashifts or "").splitlines():
@@ -1554,19 +1750,21 @@ def faits_zfs(racine, systeme, blocs, notes):
         "pools": pools,
         "summary": lignes[0].strip() if lignes else "",
         "datasets": analyser_zfs_get(zget),
+        "snapshots": instantanes,
     }
 
 
-def noms_invites(racine):
-    """{vmid: (genre « lxc » | « vm », nom, texte principal)} de /etc/pve.
-    Seule la partie avant la première section « [instantané] » est lue :
-    un instantané garde l'ancien nom."""
+def noms_invites(racine, base="/etc/pve"):
+    """{vmid: (genre « lxc » | « vm », nom, texte principal)} des
+    configurations sous `base` (base/lxc, base/qemu-server ; un motif glob
+    est admis). Seule la partie avant la première section « [instantané] »
+    est lue : un instantané garde l'ancien nom."""
     res = {}
     for genre, dossier, cle in (
         ("lxc", "lxc", "hostname"),
         ("vm", "qemu-server", "name"),
     ):
-        motif = chemin(racine, "/etc/pve/%s/*.conf" % dossier)
+        motif = chemin(racine, "%s/%s/*.conf" % (base, dossier))
         for trouve in sorted(glob.glob(motif)):
             vmid = os.path.basename(trouve)[: -len(".conf")]
             try:
@@ -2732,7 +2930,10 @@ def analyser_io_psi(ech, taches=None):
     }
 
 
-def verdict_disques(disques, io_psi):
+def verdict_disques(disques, io_psi, zfs=None):
+    """Le verdict des disques : PSI io, disques saturés ou lents, et les
+    pools de `zfs` dont 5 % des intervalles de « zpool iostat -y » ont fait
+    attendre une lecture ATTENTE_HDD_LENTE_MS ou plus (watch)."""
     some = io_psi["some_avg"]
     full = io_psi["full_avg"]
     candidats = [("ok", "disks are not a limit")]
@@ -2767,6 +2968,16 @@ def verdict_disques(disques, io_psi):
                         if ligne["level"] == "limiting"
                         else "busy or slow at times",
                     ),
+                )
+            )
+    for nom, p in sorted(((zfs or {}).get("pools") or {}).items()):
+        p95 = (p.get("latency_ms") or {}).get("read_p95")
+        if p95 is not None and p95 >= ATTENTE_HDD_LENTE_MS:
+            candidats.append(
+                (
+                    "watch",
+                    "pool %s: reads waited %.0f ms or more in 5 %% of the"
+                    " intervals" % (nom, p95),
                 )
             )
     niveau, raison = choisir(candidats)
@@ -3182,7 +3393,9 @@ def _operations(g):
 
 def conseils_config_vm(noms, conseils):
     """Conseils tirés des configurations de VM de /etc/pve, jamais
-    appliqués (un redémarrage de la VM est nécessaire)."""
+    appliqués (un redémarrage de la VM est nécessaire). Rend l'ensemble
+    des VM dont un disque est en cache=unsafe (perte de données)."""
+    graves = set()
     for vmid, (genre, nom, texte) in sorted(
         noms.items(), key=lambda x: int(x[0]) if x[0].isdigit() else 0
     ):
@@ -3216,6 +3429,7 @@ def conseils_config_vm(noms, conseils):
                     shlex.quote(sure),
                 )
                 if cache.group(1) == "unsafe":
+                    graves.add(vmid)
                     conseils.ajouter(
                         "high",
                         "vm_cache_unsafe",
@@ -3244,6 +3458,7 @@ def conseils_config_vm(noms, conseils):
                 " different processor is not needed." % qui,
                 ["qm set %s --cpu host" % vmid],
             )
+    return graves
 
 
 def _conseil_iothread(vmid, qui, controleur, sans_fil, conseils):
@@ -3368,7 +3583,8 @@ def _conseils_disques_hors_sauvegarde(vmid, qui, genre, texte, conseils):
     point de montage mpN de conteneur sans backup=1 (seul rootfs est
     sauvegardé par défaut ; un dossier de l'hôte, monté par chemin, n'est
     jamais sauvegardé par Proxmox et n'est pas jugé ici), un disque de VM
-    en backup=0."""
+    en backup=0. Rend True si l'invité a un tel disque."""
+    trouve = False
     if genre == "lxc":
         for m in re.finditer(r"^(mp\d+):\s*([^,\s]+)(?:,(\S*))?\s*$", texte, re.M):
             cle, volume, options = m.group(1), m.group(2), m.group(3) or ""
@@ -3376,6 +3592,7 @@ def _conseils_disques_hors_sauvegarde(vmid, qui, genre, texte, conseils):
                 continue
             ou = re.search(r"(?:^|,)mp=([^,]+)", options)
             garde = [o for o in options.split(",") if o and o != "backup=0"]
+            trouve = True
             conseils.ajouter(
                 "high",
                 "guest_mountpoint_no_backup",
@@ -3391,13 +3608,14 @@ def _conseils_disques_hors_sauvegarde(vmid, qui, genre, texte, conseils):
                     )
                 ],
             )
-        return
+        return trouve
     for m in re.finditer(r"^((?:scsi|virtio|sata|ide)\d+):\s*(\S+)\s*$", texte, re.M):
         disque, options = m.group(1), m.group(2)
         if "media=cdrom" in options or options.startswith("none"):
             continue
         if not re.search(r"(?:^|,)backup=0(?:,|$)", options):
             continue
+        trouve = True
         conseils.ajouter(
             "high",
             "vm_disk_no_backup",
@@ -3414,6 +3632,7 @@ def _conseils_disques_hors_sauvegarde(vmid, qui, genre, texte, conseils):
                 )
             ],
         )
+    return trouve
 
 
 def _conseil_verrou(vmid, qui, genre, texte, actives, conseils):
@@ -3466,13 +3685,15 @@ def conseils_perte_donnees(racine, noms, faits, conseils, maintenant, taches):
     verrou laissé par une tâche interrompue. Les modèles (template: 1) sont
     ignorés. `taches` (taches_pve) à None : l'absence de sauvegarde n'est
     pas affirmée. Les invités en marche viennent des cgroups v2 ; sans
-    eux, les contrôles qui en dépendent sont sautés."""
+    eux, les contrôles qui en dépendent sont sautés. Rend l'ensemble des
+    invités dont un disque ou l'absence de job perd des données."""
     en_marche = set(cgroups_invites(racine)) if faits.get("cgroup_v2") else None
     jobs = jobs_sauvegarde(racine)
     noeud = nom_noeud(racine)
     actives = taches_actives(racine)
     promis_mio = 0
     invites = 0
+    graves = set()
     for vmid, (genre, nom, texte) in sorted(
         noms.items(), key=lambda x: int(x[0]) if x[0].isdigit() else 0
     ):
@@ -3484,13 +3705,15 @@ def conseils_perte_donnees(racine, noms, faits, conseils, maintenant, taches):
             vmid,
             nom or "?",
         )
-        _conseils_disques_hors_sauvegarde(vmid, qui, genre, texte, conseils)
+        if _conseils_disques_hors_sauvegarde(vmid, qui, genre, texte, conseils):
+            graves.add(vmid)
         _conseil_verrou(vmid, qui, genre, texte, actives, conseils)
         if en_marche is None or vmid not in en_marche:
             continue
         memoire = re.search(r"^memory:\s*(?:current=)?(\d+)", texte, re.M)
         promis_mio += int(memoire.group(1)) if memoire else 512
         if jobs and not dans_un_job(vmid, jobs, noeud):
+            graves.add(vmid)
             conseils.ajouter(
                 "high",
                 "guest_no_backup_job",
@@ -3499,7 +3722,7 @@ def conseils_perte_donnees(racine, noms, faits, conseils, maintenant, taches):
                 ["cat /etc/pve/jobs.cfg"],
             )
     if not invites or (en_marche is not None and not en_marche):
-        return
+        return graves
     commandes = [
         "cat /etc/pve/jobs.cfg",
         "tail -n 20 /var/log/pve/tasks/index",
@@ -3540,6 +3763,1381 @@ def conseils_perte_donnees(racine, noms, faits, conseils, maintenant, taches):
                 promis_mio * 100 // total_mio,
             ),
         )
+    return graves
+
+
+def _cle_vmid(paire):
+    """Clé de tri numérique d'une paire (vmid, …) ; 0 pour un vmid non
+    numérique."""
+    return int(paire[0]) if paire[0].isdigit() else 0
+
+
+def _modele(texte):
+    """Vrai pour la configuration d'un modèle (template: 1)."""
+    return bool(re.search(r"^template:\s*1\b", texte, re.M))
+
+
+def _octets(datasets, nom, cle):
+    """La propriété `cle` du dataset `nom` en entier (octets avec -p), 0
+    si elle manque ou n'est pas un nombre (« - », « none »)."""
+    valeur = (datasets.get(nom) or {}).get(cle, ("", ""))[0]
+    return int(valeur) if valeur.isdigit() else 0
+
+
+def _qui(vmid, genre, nom):
+    return "%s %s (%s)" % (
+        "Container" if genre == "lxc" else "VM",
+        vmid,
+        nom or "?",
+    )
+
+
+def espace_zfs(zfs, noms, conseils):
+    """{pool: espace} : libre et utilisé (dataset racine), place des
+    instantanés (somme des usedbysnapshots, nombre, le plus ancien) et les
+    plus gros datasets par place propre (usedbydataset, au moins
+    DATASET_ESPACE_MIN_OCTETS). `snapshots` vaut None quand la liste des
+    instantanés n'a pas pu être lue. Ajoute le conseil des disques de
+    conteneur presque pleins (_conseils_disques_pleins)."""
+    datasets = zfs.get("datasets") or {}
+    instantanes = zfs.get("snapshots")
+    res = {}
+    for pool in sorted(zfs.get("pools") or {}):
+        membres = {n for n in datasets if n == pool or n.startswith(pool + "/")}
+        if not membres or not _octets(datasets, pool, "used"):
+            continue
+        siens = [x for x in instantanes or [] if x[0].split("@", 1)[0] in membres]
+        ancien = min(siens, key=lambda x: (x[2], x[0])) if siens else None
+        gros = []
+        for nom in sorted(
+            membres, key=lambda n: (-_octets(datasets, n, "usedbydataset"), n)
+        )[:DATASETS_ESPACE_MAX]:
+            propre = _octets(datasets, nom, "usedbydataset")
+            if propre < DATASET_ESPACE_MIN_OCTETS:
+                break
+            gros.append(
+                {
+                    "dataset": nom,
+                    "used_bytes": propre,
+                    "snapshots_bytes": _octets(datasets, nom, "usedbysnapshots"),
+                    "refquota_bytes": _octets(datasets, nom, "refquota") or None,
+                    "available_bytes": _octets(datasets, nom, "available"),
+                }
+            )
+        res[pool] = {
+            "available_bytes": _octets(datasets, pool, "available"),
+            "used_bytes": _octets(datasets, pool, "used"),
+            "snapshots_bytes": sum(
+                _octets(datasets, n, "usedbysnapshots") for n in membres
+            ),
+            "snapshots": None if instantanes is None else len(siens),
+            "oldest_snapshot": (
+                {"name": ancien[0], "created": ancien[2]} if ancien else None
+            ),
+            "largest_datasets": gros,
+        }
+    _conseils_disques_pleins(datasets, noms, conseils)
+    return res
+
+
+def _disque_conteneur(texte, base):
+    """(clé rootfs|mpN, point de montage) du volume `base` dans la
+    configuration d'un conteneur, ou ("", "")."""
+    for m in re.finditer(r"^(rootfs|mp\d+):\s*([^,\s]+)(?:,(\S*))?\s*$", texte, re.M):
+        if m.group(2).split(":", 1)[-1] != base:
+            continue
+        if m.group(1) == "rootfs":
+            return "rootfs", "/"
+        point = re.search(r"(?:^|,)mp=([^,]+)", m.group(3) or "")
+        return m.group(1), point.group(1) if point else "?"
+    return "", ""
+
+
+def _peu_libre(libre, quota):
+    """Vrai quand `libre` octets sur un refquota de `quota` font un disque
+    presque plein : moins de DISQUE_PART_LIBRE, ou moins de
+    DISQUE_LIBRE_MIN_OCTETS et de DISQUE_PART_LIBRE_PETIT."""
+    return libre < quota * DISQUE_PART_LIBRE or (
+        libre < DISQUE_LIBRE_MIN_OCTETS and libre < quota * DISQUE_PART_LIBRE_PETIT
+    )
+
+
+def _conseils_disques_pleins(datasets, noms, conseils):
+    """Un dataset à refquota presque plein (_peu_libre) : un disque de
+    conteneur plein arrête PostgreSQL et Odoo. ZFS donne pour `available`
+    le plus petit de (refquota - referenced) et de l'espace libre du pool :
+    la place laissée par le quota se calcule donc depuis `referenced`.
+
+    Quand le quota est en cause, le disque d'un conteneur connu reçoit la
+    commande `pct resize ID CLÉ +NG`, affichée ; un autre dataset, la
+    commande qui montre son espace. Quand seul le pool manque de place
+    (son quota en laisse assez), agrandir le disque ne libère rien : ces
+    disques sont regroupés en un conseil par pool, qui renvoie à l'espace
+    du pool. Sans `referenced`, `available` sert pour les deux."""
+    par_pool = {}
+    for nom in sorted(datasets):
+        quota = _octets(datasets, nom, "refquota")
+        libre = _octets(datasets, nom, "available")
+        if not quota or not _peu_libre(libre, quota):
+            continue
+        brut = (datasets.get(nom) or {}).get("referenced", ("", ""))[0]
+        laisse = max(0, quota - int(brut)) if brut.isdigit() else libre
+        if not _peu_libre(laisse, quota):
+            par_pool.setdefault(nom.split("/", 1)[0], []).append((nom, libre, quota))
+            continue
+        base = nom.rsplit("/", 1)[-1]
+        m = re.match(r"^subvol-(\d+)-disk-\d+$", base)
+        vmid = m.group(1) if m else ""
+        genre, nom_invite, texte = noms.get(vmid, ("", "", ""))
+        cle, point = _disque_conteneur(texte, base) if genre == "lxc" else ("", "")
+        if cle:
+            qui = "%s: disk %s mounted on %s (%s)" % (
+                _qui(vmid, genre, nom_invite),
+                base,
+                point,
+                cle,
+            )
+            plus = max(AGRANDIR_MIN_GIB, int(round(quota / 2.0**30 * AGRANDIR_PART)))
+            commandes = ["pct resize %s %s +%dG" % (vmid, cle, plus)]
+        else:
+            qui = "Dataset %s" % nom
+            commandes = ["zfs list -o space %s" % shlex.quote(nom)]
+        conseils.ajouter(
+            "high" if libre < quota * DISQUE_PART_LIBRE_GRAVE else "medium",
+            "guest_disk_full",
+            "%s has only %s free of %s; a full disk stops PostgreSQL and"
+            " Odoo: free space inside the guest, or enlarge the disk."
+            % (qui, taille(libre), taille(quota)),
+            commandes,
+        )
+    for pool, disques in sorted(par_pool.items()):
+        conseils.ajouter(
+            "high"
+            if any(x[1] < x[2] * DISQUE_PART_LIBRE_GRAVE for x in disques)
+            else "medium",
+            "guest_disk_full",
+            "Pool %s: %d disk(s) with a quota have little room only because"
+            " the pool itself is nearly full (%s); enlarging a disk frees"
+            " nothing: free space in the pool (old snapshots, backups,"
+            " unused disks)."
+            % (
+                pool,
+                len(disques),
+                ", ".join(
+                    "%s %s free of %s" % (x[0], taille(x[1]), taille(x[2]))
+                    for x in disques[:4]
+                )
+                + (" and %d more" % (len(disques) - 4) if len(disques) > 4 else ""),
+            ),
+            [
+                "zpool list -o name,size,alloc,free,cap %s" % shlex.quote(pool),
+                "zfs list -o space -S used -r %s | head -15" % shlex.quote(pool),
+            ],
+        )
+
+
+def sections_instantanes(racine, noms):
+    """{vmid: {noms des sections « [instantané] »}} des configurations de
+    `noms` (/etc/pve/lxc ou /etc/pve/qemu-server) : les seuls instantanés
+    que Proxmox connaît, et donc les seuls que `pct|qm delsnapshot`
+    accepte. Une configuration illisible donne un ensemble vide."""
+    res = {}
+    for vmid, (genre, _nom, _texte) in noms.items():
+        texte = lire(
+            racine,
+            "/etc/pve/%s/%s.conf" % ("lxc" if genre == "lxc" else "qemu-server", vmid),
+        )
+        res[vmid] = set(re.findall(r"^\[([^\]\n]+)\]\s*$", texte or "", re.M))
+    return res
+
+
+def instantanes_anciens(zfs, noms, maintenant, sections):
+    """{vmid: {"pool", "snapshots": [{"name", "created"}],
+    "reclaim_min_bytes", "other_snapshots": [{"name", "created", "used"}]}}
+    des instantanés d'invités (non modèles) plus vieux que
+    INSTANTANE_VIEUX_J jours, ceux de réplication (« __ ») et « vzdump »
+    exclus. `snapshots` ne garde que ceux que la configuration de l'invité
+    connaît (`sections`, sections_instantanes) ; les autres, faits hors de
+    Proxmox (zfs snapshot à la main, outil d'instantanés automatiques),
+    vont dans `other_snapshots`, nom complet dataset@nom : Proxmox refuse
+    de les supprimer et un autre outil peut s'en servir comme base
+    incrémentale. La place libérée est la somme des « used » de
+    `snapshots`, plus l'image mémoire vm-ID-state-NOM d'un instantané de
+    VM en marche : un MINIMUM, car le « used » d'un instantané ne compte
+    que ce qu'il est seul à garder, et en supprimer plusieurs libère aussi
+    ce qu'ils partagent. Rien n'est demandé à ZFS : aucune commande de
+    destruction, même en simulation, ne part de l'audit."""
+    limite = maintenant - INSTANTANE_VIEUX_J * 86400
+    datasets = zfs.get("datasets") or {}
+    res = {}
+    for nom, used, cree in zfs.get("snapshots") or []:
+        dataset, _a, instant = nom.partition("@")
+        m = RE_DATASET_INVITE.search(dataset)
+        if (
+            not m
+            or cree >= limite
+            or instant.startswith("__")
+            or instant == "vzdump"
+            or m.group(1) not in noms
+            or _modele(noms[m.group(1)][2])
+        ):
+            continue
+        g = res.setdefault(
+            m.group(1),
+            {
+                "pool": dataset.split("/", 1)[0],
+                "snapshots": {},
+                "reclaim_min_bytes": 0,
+                "other_snapshots": [],
+            },
+        )
+        if instant not in sections.get(m.group(1), ()):
+            g["other_snapshots"].append({"name": nom, "created": cree, "used": used})
+            continue
+        g["snapshots"][instant] = min(cree, g["snapshots"].get(instant, cree))
+        g["reclaim_min_bytes"] += used
+    for vmid, g in res.items():
+        for dataset in datasets:
+            m = re.search(r"(?:^|/)vm-%s-state-(.+)$" % vmid, dataset)
+            if m and m.group(1) in g["snapshots"]:
+                g["reclaim_min_bytes"] += _octets(datasets, dataset, "used")
+        g["snapshots"] = [
+            {"name": n, "created": c}
+            for n, c in sorted(g["snapshots"].items(), key=lambda x: (x[1], x[0]))
+        ]
+        g["other_snapshots"].sort(key=lambda x: (x["created"], x["name"]))
+    return res
+
+
+def conseils_instantanes(anciens, noms, zfs, conseils):
+    """Un conseil par invité aux instantanés Proxmox anciens : noms et
+    dates, place libérée donnée comme minimum, une commande
+    `pct|qm delsnapshot` par instantané (INSTANTANES_COMMANDES_MAX au plus,
+    aucune pour un invité verrouillé), puis `zpool list` à comparer avec la
+    colonne FREE d'avant. Les instantanés faits hors de Proxmox reçoivent
+    un conseil à part, sans commande de suppression : `zfs list` de leurs
+    datasets seulement. Les commandes sont affichées, jamais lancées."""
+    pools = zfs.get("pools") or {}
+    for vmid, g in sorted(anciens.items(), key=_cle_vmid):
+        genre, nom, texte = noms[vmid]
+        if g["snapshots"]:
+            _conseil_instantanes_proxmox(vmid, g, genre, nom, texte, pools, conseils)
+        autres = g.get("other_snapshots") or []
+        if not autres:
+            continue
+        datasets = sorted({x["name"].split("@", 1)[0] for x in autres})
+        conseils.ajouter(
+            "low",
+            "guest_old_snapshots",
+            "%s: %d ZFS snapshot(s) older than %d days that the guest"
+            " configuration does not list: %s; `%s delsnapshot` refuses"
+            " them, and another tool (replication, automatic snapshots) may"
+            " have made them and use them as an incremental base: check with"
+            " that tool before removing any. They hold at least %s."
+            % (
+                _qui(vmid, genre, nom),
+                len(autres),
+                INSTANTANE_VIEUX_J,
+                ", ".join(x["name"] for x in autres[:4])
+                + (" and %d more" % (len(autres) - 4) if len(autres) > 4 else ""),
+                "pct" if genre == "lxc" else "qm",
+                taille(sum(x["used"] for x in autres)),
+            ),
+            [
+                "zfs list -t snapshot -o name,used,creation %s" % shlex.quote(d)
+                for d in datasets[:3]
+            ],
+        )
+
+
+def _conseil_instantanes_proxmox(vmid, g, genre, nom, texte, pools, conseils):
+    """Le conseil des instantanés Proxmox anciens d'un invité
+    (conseils_instantanes)."""
+    outil = "pct" if genre == "lxc" else "qm"
+    verrou = _cle_config(texte, "lock")
+    liste = ", ".join(
+        "%s (%s)"
+        % (
+            x["name"],
+            datetime.date.fromtimestamp(x["created"]).isoformat(),
+        )
+        for x in g["snapshots"][:6]
+    )
+    reste = len(g["snapshots"]) - 6
+    if reste > 0:
+        liste += " and %d more" % reste
+    texte_conseil = (
+        "%s: %d snapshot(s) older than %d days: %s; deleting them frees at"
+        " least %s in pool %s (the sum of their 'used', each counting only"
+        " what it alone holds), and a rollback to one of them would erase"
+        " everything done since."
+        % (
+            _qui(vmid, genre, nom),
+            len(g["snapshots"]),
+            INSTANTANE_VIEUX_J,
+            liste,
+            taille(g["reclaim_min_bytes"]),
+            g["pool"],
+        )
+    )
+    commandes = []
+    if verrou:
+        texte_conseil += (
+            " The guest is locked (%s): run the audit again once it is"
+            " unlocked to get the commands." % verrou
+        )
+    else:
+        commandes = [
+            "%s delsnapshot %s %s" % (outil, vmid, shlex.quote(x["name"]))
+            for x in g["snapshots"][:INSTANTANES_COMMANDES_MAX]
+        ]
+        if len(g["snapshots"]) > INSTANTANES_COMMANDES_MAX:
+            commandes.append(
+                "%s listsnapshot %s   # %d more"
+                % (
+                    outil,
+                    vmid,
+                    len(g["snapshots"]) - INSTANTANES_COMMANDES_MAX,
+                )
+            )
+    libre = (pools.get(g["pool"]) or {}).get("free_bytes")
+    commandes.append(
+        "zpool list -o name,alloc,free,cap %s   # after: compare%s"
+        % (
+            shlex.quote(g["pool"]),
+            " with %s free before" % taille(libre) if libre else "",
+        )
+    )
+    conseils.ajouter("medium", "guest_old_snapshots", texte_conseil, commandes)
+
+
+def _dossier_reel(base, relatif):
+    """Vrai si `relatif` (« /var/lib/postgresql ») est, sous le dossier
+    `base`, un vrai dossier dont aucune partie n'est un lien. `base` est le
+    point de montage d'un dataset, fixé par l'hôte ; ce qui est dessous
+    appartient à l'invité, qui peut y poser un lien absolu : suivi par
+    l'audit, il serait résolu depuis la racine de l'HÔTE. Chaque partie
+    est donc lue par lstat, sans jamais suivre de lien."""
+    if not os.path.isdir(base):
+        return False
+    courant = base
+    for partie in [x for x in relatif.split("/") if x]:
+        courant = os.path.join(courant, partie)
+        try:
+            info = os.lstat(courant)
+        except OSError:
+            return False
+        if not stat.S_ISDIR(info.st_mode):
+            return False
+    return True
+
+
+def datasets_postgresql(racine, zfs, noms):
+    """[{"vmid", "name", "dataset", "mountpoint", "recordsize", "ok"}] des
+    conteneurs LXC (non modèles) dont le dossier PostgreSQL (PG_DOSSIER)
+    est sur un dataset ZFS. Les mpN montés SOUS ce dossier (le dossier de
+    données d'une version, « /var/lib/postgresql/16/main ») portent les
+    données : chacun donne sa ligne. Sans eux, le point de montage le plus
+    long parmi rootfs et mpN qui contient ce dossier donne la seule ligne.
+    Le dossier vu de l'hôte (lu sous `racine`) doit exister, sans lien
+    (_dossier_reel). `ok` : recordsize vaut PG_RECORDSIZE."""
+    datasets = zfs.get("datasets") or {}
+    res = []
+    for vmid, (genre, nom, texte) in sorted(noms.items(), key=_cle_vmid):
+        if genre != "lxc" or _modele(texte):
+            continue
+        montages = {}
+        for m in re.finditer(r"^(rootfs|mp\d+):\s*([^,\s]+)(\S*)\s*$", texte, re.M):
+            volume = m.group(2).split(":", 1)[-1]
+            if m.group(1) == "rootfs":
+                montages["/"] = volume
+                continue
+            point = re.search(r"(?:^|,)mp=([^,\s]+)", m.group(3))
+            if point:
+                montages[point.group(1).rstrip("/") or "/"] = volume
+        dessous = sorted(p for p in montages if p.startswith(PG_DOSSIER + "/"))
+        porteurs = [
+            p
+            for p in montages
+            if p in ("/", PG_DOSSIER) or PG_DOSSIER.startswith(p + "/")
+        ]
+        if dessous:
+            choisis = [(p, "") for p in dessous]
+        elif porteurs:
+            point = max(porteurs, key=len)
+            choisis = [
+                (
+                    point,
+                    PG_DOSSIER if point == "/" else PG_DOSSIER[len(point) :],
+                )
+            ]
+        else:
+            continue
+        for point, dedans in choisis:
+            volume = montages[point]
+            dataset = next(
+                (
+                    d
+                    for d in sorted(datasets)
+                    if d == volume or d.endswith("/" + volume)
+                ),
+                None,
+            )
+            if not dataset:
+                continue
+            monte = datasets[dataset].get("mountpoint", ("", ""))[0]
+            if not monte.startswith("/") or not _dossier_reel(
+                chemin(racine, monte.rstrip("/") or "/"), dedans
+            ):
+                continue
+            brut = datasets[dataset].get("recordsize", ("", ""))[0]
+            res.append(
+                {
+                    "vmid": vmid,
+                    "name": nom,
+                    "dataset": dataset,
+                    "mountpoint": point,
+                    "recordsize": int(brut) if brut.isdigit() else None,
+                    "ok": brut == str(PG_RECORDSIZE),
+                }
+            )
+    return res
+
+
+def conseils_postgresql(lignes, conseils):
+    """recordsize=16K pour chaque dataset PostgreSQL de `lignes`
+    (datasets_postgresql) qui n'y est pas ; il ne vaut que pour les
+    fichiers écrits ensuite."""
+    for x in lignes:
+        if x["ok"]:
+            continue
+        conseils.ajouter(
+            "medium",
+            "zfs_recordsize_postgresql",
+            "Container %s (%s): PostgreSQL (%s) is on dataset %s with"
+            " recordsize %s; 16K matches its 8 KiB pages and avoids rewriting"
+            " a large block for each page. It applies to files written"
+            " afterwards only (a dump and restore rewrites them)."
+            % (
+                x["vmid"],
+                x["name"] or "?",
+                x["mountpoint"]
+                if x["mountpoint"].startswith(PG_DOSSIER + "/")
+                else PG_DOSSIER,
+                x["dataset"],
+                _recordsize(x["recordsize"]),
+            ),
+            ["zfs set recordsize=16K %s" % shlex.quote(x["dataset"])],
+        )
+
+
+def _recordsize(octets):
+    """128K, 16K… ; « ? » inconnu."""
+    if not octets:
+        return "?"
+    if octets % 1024 == 0:
+        return "%dK" % (octets // 1024)
+    return str(octets)
+
+
+def nommer_zvols(disques, zvols, noms):
+    """Pose sur chaque ligne zdN de `disques` son dataset (`zvol`), son
+    invité (`guest`, vmid ou None) et le nom de celui-ci (`guest_name`),
+    d'après les liens de /dev/zvol (noms_zvol)."""
+    for dev, ligne in disques.items():
+        dataset = (zvols or {}).get(dev)
+        if not dataset:
+            continue
+        m = RE_DATASET_INVITE.search(dataset)
+        vmid = m.group(1) if m else None
+        ligne["zvol"] = dataset
+        ligne["guest"] = vmid
+        ligne["guest_name"] = noms.get(vmid, ("", "", ""))[1] if vmid else ""
+
+
+# ----------------------------------------------------------------------- #
+# Sauvegardes vzdump
+# ----------------------------------------------------------------------- #
+def lire_vzdump_conf(racine):
+    """{clé: valeur} de /etc/vzdump.conf (« clé: valeur »)."""
+    return dict(
+        re.findall(
+            r"^\s*([\w-]+):\s*(\S.*?)\s*$",
+            lire(racine, "/etc/vzdump.conf") or "",
+            re.M,
+        )
+    )
+
+
+def retention(options):
+    """La rétention lue dans les options d'un stockage, d'un job ou de
+    vzdump.conf : « keep-last=3,keep-daily=7 », « maxfiles=2 », ou "" sans
+    rétention (tout est gardé : keep-all=1, ou rien)."""
+    gardes = [
+        k.strip()
+        for k in options.get("prune-backups", "").split(",")
+        if k.strip()
+        and k.strip() != "keep-all=1"
+        and not re.match(r"^keep-[\w-]+=0$", k.strip())
+    ]
+    if gardes:
+        return ",".join(gardes)
+    maximum = options.get("maxfiles", "0")
+    return "maxfiles=%s" % maximum if maximum not in ("0", "") else ""
+
+
+def _retention_fixee(options):
+    """retention(options) quand ces options en fixent une (prune-backups ou
+    maxfiles), "" compris pour keep-all=1 ou maxfiles=0 ; None quand elles
+    n'en disent rien et laissent la place à la suivante."""
+    if options.get("prune-backups", "").strip() or "maxfiles" in options:
+        return retention(options)
+    return None
+
+
+def _cible_du_job(options, general):
+    """Où écrit un job vzdump, dans l'ordre de vzdump : ("storage", nom) ou
+    ("dumpdir", dossier) du job, sinon ceux de vzdump.conf (`general`),
+    sinon le stockage « local »."""
+    for source in (options, general):
+        if source.get("storage"):
+            return ("storage", source["storage"])
+        if source.get("dumpdir"):
+            return ("dumpdir", source["dumpdir"].rstrip("/"))
+    return ("storage", "local")
+
+
+def retention_en_vigueur(cible, options_stockage, general, jobs):
+    """La rétention appliquée aux sauvegardes de `cible` (_cible_du_job),
+    dans l'ordre de vzdump : celle du job, sinon celle du stockage, sinon
+    celle de vzdump.conf ; "" quand tout est gardé. Un job à keep-all=1
+    garde tout, quoi que dise le stockage. Les jobs désactivés ne comptent
+    pas ; sans job actif vers `cible` (sauvegarde à la main, Prune du
+    stockage), le stockage puis vzdump.conf décident. Plusieurs jobs actifs
+    aux rétentions différentes : leurs rétentions jointes par « | », que
+    derniers_gardes ne lit pas (aucune liste « au-delà de la rétention »)."""
+    repli = _retention_fixee(options_stockage)
+    if repli is None:
+        repli = _retention_fixee(general)
+    if repli is None:
+        repli = ""
+    valeurs = set()
+    for o in jobs:
+        if o.get("enabled") == "0" or _cible_du_job(o, general) != cible:
+            continue
+        propre = _retention_fixee(o)
+        valeurs.add(repli if propre is None else propre)
+    if not valeurs:
+        return repli
+    if len(valeurs) == 1:
+        return valeurs.pop()
+    return " | ".join(sorted(v or "keep-all=1" for v in valeurs))
+
+
+def derniers_gardes(texte):
+    """Le nombre de sauvegardes gardées par invité quand la rétention est
+    « keep-last=N » ou « maxfiles=N » seul ; None pour toute autre."""
+    m = re.match(r"^(?:keep-last|maxfiles)=(\d+)$", (texte or "").strip())
+    return int(m.group(1)) if m else None
+
+
+def noms_du_cluster(racine, noms):
+    """`noms` complété des invités des autres nœuds du cluster
+    (/etc/pve/nodes/*/lxc et qemu-server) : /etc/pve/lxc et
+    /etc/pve/qemu-server ne montrent que ceux du nœud local, alors qu'un
+    stockage partagé garde les sauvegardes de tout le cluster. Une entrée
+    de `noms` l'emporte sur celle d'un nœud."""
+    res = noms_invites(racine, "/etc/pve/nodes/*")
+    res.update(noms)
+    return res
+
+
+def lire_montages(racine):
+    """[(point de montage, type, source)] de /proc/mounts, les caractères
+    échappés en octal (« \\040 » pour une espace) décodés ; [] s'il est
+    illisible. Lire cette table ne touche aucun système de fichiers."""
+
+    def decoder(texte):
+        return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), texte)
+
+    res = []
+    for ligne in (lire(racine, "/proc/mounts") or "").splitlines():
+        c = ligne.split()
+        if len(c) >= 3:
+            res.append((decoder(c[1]), c[2], decoder(c[0])))
+    return res
+
+
+def montage_du_dossier(dossier, montages):
+    """(type, source) du montage qui porte `dossier` : le plus long point
+    de montage qui le contient, le dernier listé à longueur égale (un
+    montage posé par-dessus cache le précédent) ; ("", "") sans table."""
+    meilleur = None
+    for point, genre, source in montages:
+        if (dossier.rstrip("/") + "/").startswith(point.rstrip("/") + "/") and (
+            meilleur is None or len(point) >= len(meilleur[0])
+        ):
+            meilleur = (point, genre, source)
+    return meilleur[1:] if meilleur else ("", "")
+
+
+def parcourir_sauvegardes(racine, dossier):
+    """(sauvegardes [(vmid, octets, epoch, chemin, protégée)], autres gros
+    fichiers [(octets, chemin)], dossiers restés d'une sauvegarde
+    interrompue [(mtime, chemin)], complet) sous `dossier`, sous-dossiers
+    compris jusqu'à SAUVEGARDES_PROFONDEUR, au plus SAUVEGARDES_ENTREES_MAX
+    entrées (complet faux au-delà). Une sauvegarde est protégée quand un
+    fichier « NOM.protected » l'accompagne : Proxmox ne l'élague jamais et
+    ne la compte pas dans keep-last. Aucun lien n'est suivi. Les chemins
+    rendus sont ceux de l'hôte, sans `racine`."""
+    base = chemin(racine, dossier)
+    sauvegardes, autres, restes = [], [], []
+    pile = [(base, 0)]
+    vues = 0
+    while pile:
+        courant, niveau = pile.pop()
+        try:
+            entrees = sorted(os.scandir(courant), key=lambda e: e.name)
+        except OSError:
+            continue
+        presents = {e.name for e in entrees}
+        for entree in entrees:
+            vues += 1
+            if vues > SAUVEGARDES_ENTREES_MAX:
+                return sauvegardes, autres, restes, False
+            try:
+                info = entree.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            hote = dossier + entree.path[len(base) :]
+            if entree.is_dir(follow_symlinks=False):
+                if entree.name.startswith("vzdumptmp") or entree.name.endswith(".tmp"):
+                    restes.append((info.st_mtime, hote))
+                elif niveau < SAUVEGARDES_PROFONDEUR:
+                    pile.append((entree.path, niveau + 1))
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            m = RE_SAUVEGARDE.match(entree.name)
+            if m:
+                g = [int(x) for x in m.groups()[2:8]]
+                quand = time.mktime((g[0], g[1], g[2], g[3], g[4], g[5], 0, 0, -1))
+                sauvegardes.append(
+                    (
+                        m.group(2),
+                        info.st_size,
+                        quand,
+                        hote,
+                        entree.name + ".protected" in presents,
+                    )
+                )
+            elif info.st_size >= AUTRE_GROS_FICHIER_OCTETS and not (
+                entree.name.endswith((".log", ".notes"))
+            ):
+                autres.append((info.st_size, hote))
+    return sauvegardes, autres, restes, True
+
+
+def _pool_du_dossier(dossier, montages):
+    """Le pool qui porte `dossier` : celui du dataset monté là
+    (montage_du_dossier, type zfs) ; "" pour tout autre système de
+    fichiers, un NFS sous la racine ZFS d'un hôte compris, ou sans table
+    des montages."""
+    genre, source = montage_du_dossier(dossier, montages)
+    return source.split("/", 1)[0] if genre == "zfs" else ""
+
+
+def _raison_de_sauter(systeme, genre, options, sonde, dossier, montages):
+    """ "" quand `dossier` peut être parcouru ; sinon pourquoi il ne l'est
+    pas, pour la ligne du rapport. Un stockage désactivé est sauté. Un
+    stockage en réseau (STOCKAGES_RESEAU, ou `dossier` sur un montage
+    FS_RESEAU ou FUSE) n'est parcouru qu'après une sonde `stat -f` de
+    `sonde` qui répond en DELAI_SONDE_S : la sonde bloquée reste dans un
+    processus enfant laissé derrière, jamais dans l'audit. Sans `systeme`
+    ni `stat`, rien ne sonde et le dossier n'est pas parcouru."""
+    if options.get("disable", "0") in ("", "1"):
+        return "storage disabled"
+    fs, _source = montage_du_dossier(dossier, montages)
+    if (
+        genre not in STOCKAGES_RESEAU
+        and fs not in FS_RESEAU
+        and not fs.startswith("fuse.")
+    ):
+        return ""
+    if systeme is None or not systeme.which("stat"):
+        return "network storage, not probed"
+    code, _sortie = systeme.lancer(["stat", "-f", "-c", "%T", sonde], DELAI_SONDE_S)
+    if code is None:
+        return "network storage that did not answer within %d s" % (DELAI_SONDE_S)
+    if code != 0:
+        return "network storage not readable"
+    return ""
+
+
+def _vus_par_proxmox(systeme, stockage):
+    """Le nombre de sauvegardes que `pvesm list` voit dans `stockage`, ou
+    None (pas de système, commande absente ou refusée)."""
+    if systeme is None:
+        return None
+    code, sortie = systeme.lancer(
+        ["pvesm", "list", stockage, "--content", "backup"], DELAI_PVESM_S
+    )
+    if code != 0:
+        return None
+    return max(0, len([x for x in sortie.splitlines() if x.strip()]) - 1)
+
+
+def _par_invite(sauvegardes):
+    """{vmid: [(epoch, octets, chemin, protégée)]} triées de la plus
+    récente à la plus ancienne."""
+    res = {}
+    for vmid, octets, quand, chemin_s, protegee in sauvegardes:
+        res.setdefault(vmid, []).append((quand, octets, chemin_s, protegee))
+    for liste in res.values():
+        liste.sort(reverse=True)
+    return res
+
+
+def _dossier_de_sauvegardes(
+    racine, systeme, nom, dossier, garde, noms, datasets, montages, saut=""
+):
+    """La ligne d'un dossier de sauvegardes : comptes par invité (dont les
+    protégées), autres gros fichiers, dossiers restés, rétention ; et, pour
+    un stockage Proxmox, les sauvegardes cachées dans un sous-dossier (que
+    `pvesm list` ne voit pas et où la rétention ne s'applique jamais),
+    celles au-delà d'une rétention keep-last (les protégées jamais), celles
+    d'invités inconnus du cluster (`noms`, noms_du_cluster). `saut`
+    (_raison_de_sauter) non vide : le dossier n'est pas lu, la ligne le
+    dit dans `skipped`."""
+    if saut:
+        sauvegardes, autres, restes, complet = [], [], [], False
+    else:
+        sauvegardes, autres, restes, complet = parcourir_sauvegardes(racine, dossier)
+    par = _par_invite(sauvegardes)
+    pool = _pool_du_dossier(dossier, montages)
+    caches = [x[3] for x in sauvegardes if os.path.dirname(x[3]) != dossier]
+    ligne = {
+        "storage": nom,
+        "path": dossier,
+        "skipped": saut or None,
+        "backups": len(sauvegardes),
+        "bytes": sum(x[1] for x in sauvegardes) + sum(x[0] for x in autres),
+        "oldest": min([x[2] for x in sauvegardes] or [None]),
+        "newest": max([x[2] for x in sauvegardes] or [None]),
+        "retention": garde,
+        "complete": complet,
+        "pool": pool,
+        "pool_has_guests": bool(pool)
+        and any(
+            RE_DATASET_INVITE.search(n) for n in datasets if n.startswith(pool + "/")
+        ),
+        "per_guest": [
+            {
+                "vmid": vmid,
+                "name": noms.get(vmid, ("", "", ""))[1],
+                "count": len(liste),
+                "protected": len([x for x in liste if x[3]]),
+                "bytes": sum(x[1] for x in liste),
+                "last": liste[0][0],
+            }
+            for vmid, liste in sorted(
+                par.items(), key=lambda x: -sum(y[1] for y in x[1])
+            )
+        ],
+        "other_files": [
+            {"path": p, "bytes": b} for b, p in sorted(autres, reverse=True)
+        ],
+        "leftovers": [{"path": p, "mtime": t} for t, p in sorted(restes)],
+        "hidden": None,
+        "beyond_retention": [],
+        "gone": [],
+    }
+    if nom == "dumpdir" or not sauvegardes:
+        return ligne
+    if caches:
+        vus = _vus_par_proxmox(systeme, nom)
+        if vus is None or vus < len(sauvegardes):
+            ligne["hidden"] = {
+                "count": len(caches),
+                "seen_by_proxmox": vus,
+                "folders": sorted(
+                    {os.path.relpath(os.path.dirname(p), dossier) for p in caches}
+                ),
+                "paths": sorted(caches)[:CHEMINS_MONTRES_MAX],
+            }
+    n_garde = derniers_gardes(garde)
+    for vmid, liste in sorted(par.items(), key=_cle_vmid):
+        libres = [x for x in liste if not x[3]]
+        if vmid not in noms:
+            ligne["gone"].append(
+                {
+                    "vmid": vmid,
+                    "count": len(liste),
+                    "bytes": sum(x[1] for x in liste),
+                }
+            )
+        elif n_garde is not None and len(libres) > n_garde:
+            trop = libres[n_garde:]
+            ligne["beyond_retention"].append(
+                {
+                    "vmid": vmid,
+                    "name": noms[vmid][1],
+                    "count": len(trop),
+                    "bytes": sum(x[1] for x in trop),
+                    "paths": [x[2] for x in trop][:CHEMINS_MONTRES_MAX],
+                }
+            )
+    return ligne
+
+
+def sauvegardes(racine, systeme, noms, zfs, taches, maintenant):
+    """La section des sauvegardes vzdump, lue sans rien changer : les
+    stockages de /etc/pve/storage.cfg qui portent des sauvegardes (dossier
+    « dump » de leur chemin), les dumpdir des jobs et de /etc/vzdump.conf,
+    les jobs de /etc/pve/jobs.cfg et les sauvegardes des TACHES_RECENTES_J
+    derniers jours (`taches`, taches_pve). None quand rien de cela
+    n'existe. `systeme` lance `pvesm list` (lecture) pour un stockage qui
+    a des sauvegardes dans un sous-dossier, et la sonde `stat -f` d'un
+    stockage en réseau (_raison_de_sauter) ; None évite les deux, et le
+    stockage en réseau n'est alors pas parcouru."""
+    general = lire_vzdump_conf(racine)
+    stockages = [
+        (genre, nom, o)
+        for genre, nom, o in analyser_sections_pve(lire(racine, "/etc/pve/storage.cfg"))
+        if o.get("path") and "backup" in o.get("content", "")
+    ]
+    jobs = [
+        (nom, o)
+        for genre, nom, o in analyser_sections_pve(lire(racine, "/etc/pve/jobs.cfg"))
+        if genre == "vzdump"
+    ]
+    depuis = maintenant - TACHES_RECENTES_J * 86400
+    recentes = [x for x in taches or [] if x[2] == "vzdump" and x[0] >= depuis]
+    if not stockages and not jobs and not recentes:
+        return None
+    datasets = (zfs or {}).get("datasets") or {}
+    montages = lire_montages(racine)
+    dossiers = [
+        (nom, os.path.join(o["path"], "dump"), o, genre, o["path"])
+        for genre, nom, o in stockages
+    ]
+    connus = {x[1] for x in dossiers}
+    for autre in sorted(
+        {o.get("dumpdir", "") for _n, o in jobs} | {general.get("dumpdir", "")}
+    ):
+        if autre and autre.rstrip("/") not in connus:
+            dossiers.append(
+                ("dumpdir", autre.rstrip("/"), {}, "dir", autre.rstrip("/"))
+            )
+            connus.add(autre.rstrip("/"))
+    tous = noms_du_cluster(racine, noms)
+    options_jobs = [o for _n, o in jobs]
+    lignes = []
+    for nom, dossier, options, genre, sonde in dossiers:
+        cible = ("dumpdir", dossier) if nom == "dumpdir" else ("storage", nom)
+        lignes.append(
+            _dossier_de_sauvegardes(
+                racine,
+                systeme,
+                nom,
+                dossier,
+                retention_en_vigueur(cible, options, general, options_jobs),
+                tous,
+                datasets,
+                montages,
+                _raison_de_sauter(systeme, genre, options, sonde, dossier, montages),
+            )
+        )
+    return {
+        "storages": lignes,
+        "jobs": [
+            {
+                "id": nom,
+                "schedule": o.get("schedule", ""),
+                "storage": o.get("storage") or o.get("dumpdir") or "",
+                "guests": "all" if o.get("all") == "1" else o.get("vmid", ""),
+                "mode": o.get("mode", "snapshot"),
+                "compress": o.get("compress", ""),
+                "retention": retention(o),
+                "enabled": o.get("enabled") != "0",
+            }
+            for nom, o in jobs
+        ],
+        "recent": [
+            {"start": x[0], "end": x[1], "vmid": x[3], "status": x[4]}
+            for x in recentes[-TACHES_RECENTES_MAX:]
+        ],
+    }
+
+
+def conseils_sauvegardes(section, noms, zfs, conseils, maintenant):
+    """Les conseils de la section des sauvegardes. Chaque commande est une
+    lecture (liste, recherche de ce qui déplace les fichiers) : aucune
+    suppression, ni groupée ni une à une, n'est proposée ; la rétention se
+    règle dans Proxmox (Datacenter > Backup > Retention, puis Prune)."""
+    if not section:
+        return
+    pools = (zfs or {}).get("pools") or {}
+    for s in section["storages"]:
+        nom, dossier = s["storage"], s["path"]
+        cite = shlex.quote(dossier)
+        garde = s["retention"] or "none"
+        cache = s["hidden"]
+        if cache:
+            premier = os.path.join(dossier, cache["folders"][0])
+            conseils.ajouter(
+                "high",
+                "backup_retention_hidden",
+                "Storage %s: %d backup(s) under %s but Proxmox sees %s; %d are"
+                " in sub-folder(s) (%s) where the retention (%s) never"
+                " applies, so they are kept for ever."
+                % (
+                    nom,
+                    s["backups"],
+                    dossier,
+                    "?"
+                    if cache["seen_by_proxmox"] is None
+                    else cache["seen_by_proxmox"],
+                    cache["count"],
+                    ", ".join(cache["folders"][:3]),
+                    garde,
+                ),
+                [
+                    "pvesm list %s --content backup | head -5" % shlex.quote(nom),
+                    "ls -l -a %s" % cite,
+                    "ls -1t %s | head -12" % shlex.quote(premier),
+                    "grep -n -i -e dumpdir -e script -e hook /etc/vzdump.conf"
+                    " /etc/pve/jobs.cfg 2>/dev/null",
+                    "crontab -l 2>/dev/null | grep -v '^#'",
+                    "systemctl list-timers --all --no-pager | head -25",
+                ],
+            )
+        trop = s["beyond_retention"]
+        if trop:
+            total = sum(x["bytes"] for x in trop)
+            conseils.ajouter(
+                "high" if total >= SAUVEGARDES_EN_TROP_OCTETS else "medium",
+                "backup_beyond_retention",
+                "Storage %s: %d backup(s) beyond the retention (%s, the %d"
+                " newest of each guest kept); deleting them frees %s: %s. The"
+                " paths are in the BACKUPS section; remove them from Proxmox"
+                " (Prune) or one by one after checking each."
+                % (
+                    nom,
+                    sum(x["count"] for x in trop),
+                    garde,
+                    derniers_gardes(s["retention"]) or 0,
+                    taille(total),
+                    ", ".join(
+                        "%s (%s): %d (%s)"
+                        % (
+                            x["vmid"],
+                            x["name"] or "?",
+                            x["count"],
+                            taille(x["bytes"]),
+                        )
+                        for x in sorted(trop, key=lambda y: -y["bytes"])[:6]
+                    ),
+                ),
+                ["pvesm list %s --content backup" % shlex.quote(nom)],
+            )
+        if s["gone"]:
+            conseils.ajouter(
+                "low",
+                "backup_guest_gone",
+                "Storage %s: backups of guests that no longer exist are kept:"
+                " %s; delete them by hand once they are no longer needed."
+                % (
+                    nom,
+                    ", ".join(
+                        "%s: %d (%s)" % (x["vmid"], x["count"], taille(x["bytes"]))
+                        for x in s["gone"]
+                    ),
+                ),
+                [
+                    "ls -lh %s/vzdump-*-%s-* 2>/dev/null | head" % (cite, x["vmid"])
+                    for x in s["gone"][:3]
+                ],
+            )
+        pool = pools.get(s["pool"]) or {}
+        cap = pool.get("cap_pct")
+        plein = cap is not None and cap >= POOL_PLEIN_ATTN
+        plus = max([x["count"] for x in s["per_guest"]] or [0])
+        if (
+            s["bytes"]
+            and not s["retention"]
+            and (plus >= SAUVEGARDES_SANS_RETENTION_MIN or plein)
+        ):
+            conseils.ajouter(
+                "high" if plein else "medium",
+                "backup_no_retention",
+                "Storage %s: %d backup file(s) (%s) and no retention%s; set a"
+                " retention on the backup job (Datacenter > Backup >"
+                " Retention, e.g. keep-last=2, keep-daily=7, keep-weekly=4),"
+                " then remove the old ones with Prune."
+                % (
+                    nom,
+                    s["backups"] + len(s["other_files"]),
+                    taille(s["bytes"]),
+                    " and they fill pool %s (used %d %%)" % (s["pool"], cap)
+                    if plein
+                    else "",
+                ),
+                [
+                    "ls -lhS %s | head -40" % cite,
+                    "grep -A8 vzdump /etc/pve/jobs.cfg",
+                ],
+            )
+        elif (
+            s["bytes"]
+            and plein
+            and pool.get("size_bytes")
+            and s["bytes"] >= pool["size_bytes"] * SAUVEGARDES_PART_POOL
+        ):
+            conseils.ajouter(
+                "high",
+                "backup_fill_pool",
+                "Storage %s: the backups (%s) are the largest part of pool %s"
+                " (used %d %%) with retention %s; keep fewer of them, or move"
+                " them to another disk."
+                % (nom, taille(s["bytes"]), s["pool"], cap, garde),
+            )
+        if s["bytes"] and s["pool_has_guests"]:
+            conseils.ajouter(
+                "medium",
+                "backup_same_pool",
+                "Storage %s: the backups are on pool %s, with the disks of the"
+                " guests; a failure of the pool loses the guests AND their"
+                " backups, and each backup competes with the guests for the"
+                " same disks: another disk, a NAS or Proxmox Backup Server."
+                % (nom, s["pool"]),
+            )
+        for reste in s["leftovers"]:
+            if maintenant - reste["mtime"] > RESTE_ABANDONNE_S:
+                conseils.ajouter(
+                    "low",
+                    "backup_leftover",
+                    "%s: folder left by an interrupted backup (%s); remove it"
+                    " when no backup is running."
+                    % (
+                        reste["path"],
+                        datetime.date.fromtimestamp(reste["mtime"]).isoformat(),
+                    ),
+                    ["ls -l -a %s" % shlex.quote(reste["path"])],
+                )
+
+
+# ----------------------------------------------------------------------- #
+# Invités : écrivains, configuration au-delà de la perte de données
+# ----------------------------------------------------------------------- #
+def _agent_actif(texte):
+    return bool(re.search(r"^agent:\s*(?:enabled=)?1\b", texte, re.M))
+
+
+def conseils_ecrivains(invites, zfs, io_psi, noms, conseils):
+    """Un invité qui fait au moins ECRIVAIN_PART_MIN des écritures des
+    invités (et ECRIVAIN_OPS_MIN par seconde, compteurs objset), sur un
+    pool dont les disques de données sont rotatifs, pendant que l'hôte
+    attend le disque (IO_PSI_ATTN) : les lectures des autres invités
+    attendent derrière. La commande qui trouve l'écrivain à l'intérieur
+    est affichée (pct exec, qm guest exec avec l'agent, sinon à lancer
+    dans la VM)."""
+    some = io_psi.get("some_avg") or 0
+    lignes = [g for g in invites or [] if g.get("io_source") == "zfs"]
+    total = sum(g.get("writes_s_avg") or 0 for g in lignes)
+    if some < IO_PSI_ATTN or total < ECRIVAIN_OPS_MIN:
+        return
+    rotatifs = {
+        nom
+        for nom, p in ((zfs or {}).get("pools") or {}).items()
+        if "HDD" in (p.get("media") or [])
+    }
+    regarde = (
+        "pidstat -d 10 3 2>/dev/null || iotop -boPa -n 3 -d 10; journalctl --disk-usage"
+    )
+    for g in sorted(lignes, key=lambda x: -(x.get("writes_s_avg") or 0)):
+        ecritures = g.get("writes_s_avg") or 0
+        part = ecritures / total
+        if part < ECRIVAIN_PART_MIN or ecritures < ECRIVAIN_OPS_MIN:
+            break
+        sur = sorted(set(g.get("pools") or []) & rotatifs)
+        if not sur:
+            continue
+        vmid = g["vmid"]
+        texte = noms.get(vmid, ("", "", ""))[2]
+        if g["kind"] == "lxc":
+            commande = "pct exec %s -- sh -c %s" % (vmid, shlex.quote(regarde))
+        elif _agent_actif(texte):
+            commande = "qm guest exec %s --timeout 60 -- sh -c %s" % (
+                vmid,
+                shlex.quote(regarde),
+            )
+        else:
+            commande = regarde + "   # inside the VM"
+        conseils.ajouter(
+            "medium",
+            "guest_heavy_writer",
+            "%s makes %.0f %% of the writes of the guests (%.0f per second) on"
+            " the rotational pool %s while the tasks wait for the disk %.1f %%"
+            " of the time; the reads of the other guests wait behind these"
+            " writes. Find the writer inside it; monitoring and logs are the"
+            " usual cause (journald: SystemMaxUse=)."
+            % (
+                _qui(vmid, g["kind"], g.get("name")),
+                part * 100,
+                ecritures,
+                ", ".join(sur),
+                some,
+            ),
+            [commande],
+        )
+
+
+def _carte_virtio(options):
+    """Les options d'une carte réseau émulée avec le modèle remplacé par
+    virtio et l'adresse MAC gardée : « e1000=AA:…,bridge=vmbr0 » →
+    « virtio=AA:…,bridge=vmbr0 »."""
+    modele, _egal, reste = options.partition("=")
+    return "virtio=" + reste if modele in CARTES_EMULEES else options
+
+
+def _config_conteneur(vmid, qui, texte, memoire, conseils, notes, bons):
+    """Les constats d'un conteneur hors perte de données."""
+    if _cle_config(texte, "unprivileged", "0") != "1":
+        conseils.ajouter(
+            "low",
+            "ct_privileged",
+            "%s: privileged container (unprivileged: 1 missing); root inside"
+            " it is root on the host if it escapes. The conversion goes"
+            " through a backup and a restore with --unprivileged." % qui,
+        )
+    else:
+        bons.append("unprivileged")
+    for m in re.finditer(r"^(lxc\.[\w.]+):\s*(.+?)\s*$", texte, re.M):
+        if "apparmor" in m.group(1) and "unconfined" in m.group(2):
+            conseils.ajouter(
+                "medium",
+                "ct_apparmor_unconfined",
+                "%s: AppArmor disabled (%s: %s); the container is no longer"
+                " confined by the host." % (qui, m.group(1), m.group(2)),
+                ["grep -n apparmor /etc/pve/lxc/%s.conf" % vmid],
+            )
+    for m in re.finditer(r"^(mp\d+):\s*(/[^,\s]*)(?:,(\S*))?\s*$", texte, re.M):
+        point = re.search(r"(?:^|,)mp=([^,]+)", m.group(3) or "")
+        notes.append(
+            "%s: %s (%s) is a folder of the host (%s), never in the backups"
+            " of the container: back it up on the host."
+            % (qui, m.group(1), point.group(1) if point else "?", m.group(2))
+        )
+    if not _cle_config(texte, "cores") and not _cle_config(texte, "cpulimit"):
+        notes.append(
+            "%s: no processor limit (cores); it can use every core of the host." % qui
+        )
+    if _cle_config(texte, "swap", "512") == "0" and memoire < CT_PETITE_MEMOIRE_MIO:
+        notes.append(
+            "%s: %d MiB of memory and no swap; a peak kills its processes"
+            " (OOM)." % (qui, memoire)
+        )
+
+
+def _config_vm(vmid, qui, texte, memoire, sur_zfs, conseils, notes, bons):
+    """Les constats d'une VM hors perte de données. `sur_zfs(volume)` dit
+    si un volume « stockage:image » est sur un pool ZFS local : seul un tel
+    disque rend au pool la place libérée par discard."""
+    if _agent_actif(texte):
+        bons.append("guest agent enabled")
+    else:
+        conseils.ajouter(
+            "low",
+            "vm_no_agent",
+            "%s: QEMU guest agent not enabled; backups cannot freeze its"
+            " file systems, so they are less consistent." % qui,
+            [
+                "qm set %s --agent enabled=1" % vmid,
+                "apt install -y qemu-guest-agent   # inside the VM, then stop"
+                " and start the VM",
+            ],
+        )
+    sans_discard = []
+    for m in re.finditer(
+        r"^((scsi|virtio)\d+):\s*([^,\s]+)(?:,(\S*))?\s*$", texte, re.M
+    ):
+        disque, volume, options = m.group(1), m.group(3), m.group(4) or ""
+        if (
+            "media=cdrom" in options
+            or volume == "none"
+            or "cloudinit" in volume
+            or re.search(r"(?:^|,)discard=on(?:,|$)", options)
+            or not sur_zfs(volume)
+        ):
+            continue
+        # Une option discard déjà présente (discard=ignore) est retirée :
+        # qm set refuse une clé répétée.
+        sans_discard.append(
+            (
+                disque,
+                ",".join(
+                    [volume]
+                    + [
+                        o
+                        for o in options.split(",")
+                        if o and not o.startswith("discard=")
+                    ]
+                ),
+            )
+        )
+    if sans_discard:
+        conseils.ajouter(
+            "low",
+            "vm_disk_no_discard",
+            "%s: disk(s) %s without discard=on; the room freed inside the VM"
+            " is never given back to the pool."
+            % (qui, ", ".join(d for d, _o in sans_discard)),
+            [
+                "qm set %s --%s %s   # applied at the next stop and start of"
+                " the VM" % (vmid, disque, shlex.quote(options + ",discard=on"))
+                for disque, options in sans_discard
+            ]
+            + [
+                (
+                    "qm guest exec %s -- fstrim -av" % vmid
+                    if _agent_actif(texte)
+                    else "fstrim -av   # inside the VM"
+                )
+                + "   # after that start: gives back the room already freed"
+            ],
+        )
+    for m in re.finditer(r"^(net\d+):\s*(\S+)\s*$", texte, re.M):
+        modele = m.group(2).split("=", 1)[0]
+        if modele in CARTES_EMULEES:
+            conseils.ajouter(
+                "low",
+                "vm_nic_emulated",
+                "%s: network card %s emulated (%s); virtio is faster and costs"
+                " the host less processor (the guest needs the driver). Takes"
+                " effect after a VM restart." % (qui, m.group(1), modele),
+                [
+                    "qm set %s --%s %s"
+                    % (
+                        vmid,
+                        m.group(1),
+                        shlex.quote(_carte_virtio(m.group(2))),
+                    )
+                ],
+            )
+    if _cle_config(texte, "balloon") == "0" and memoire >= VM_GROSSE_MEMOIRE_MIO:
+        notes.append(
+            "%s: %d GiB of memory without ballooning; all of it stays taken"
+            " from the host once the VM touched it." % (qui, memoire // 1024)
+        )
+
+
+def config_invites(racine, noms, faits, zfs, conseils, graves, anciens):
+    """La configuration des invités au-delà de la perte de données
+    (conseils_perte_donnees), lue dans /etc/pve sans rien changer : invité
+    en marche sans onboot, conteneur privilégié ou hors AppArmor, VM sans
+    agent QEMU, disque de VM sans discard=on sur ZFS, carte réseau émulée,
+    plus de MEMOIRE_PROMISE_ZFS_PART de la RAM promise sur un hôte ZFS. Les
+    constats sans réglage clair restent des notes : dossier de l'hôte
+    monté, disques inutilisés, aucune limite de cœurs, petit conteneur
+    sans swap, grosse VM sans ballooning, verrou tenu par une tâche en
+    cours. Les modèles sont ignorés.
+
+    Rend {"checked", "notes": [texte], "ok": [texte]} : une ligne « ok »
+    par invité sain, qui dit ce qui a été vérifié, sauf pour les invités de
+    `graves` (perte de données déjà signalée). `anciens`
+    (instantanes_anciens) ou la liste des instantanés illisible : « no old
+    snapshot » n'est pas affirmé."""
+    en_marche = set(cgroups_invites(racine)) if faits.get("cgroup_v2") else None
+    jobs = jobs_sauvegarde(racine)
+    noeud = nom_noeud(racine)
+    actives = taches_actives(racine) or {}
+    instantanes_lus = (zfs or {}).get("snapshots") is not None
+    stockages_zfs = {
+        nom
+        for genre, nom, _o in analyser_sections_pve(
+            lire(racine, "/etc/pve/storage.cfg")
+        )
+        if genre == "zfspool"
+    }
+    datasets = (zfs or {}).get("datasets") or {}
+
+    def sur_zfs(volume):
+        """Vrai pour un volume d'un stockage zfspool, ou dont l'image est
+        un dataset connu ; jamais sans ZFS."""
+        stockage, _deux, image = volume.partition(":")
+        return bool(zfs) and (
+            stockage in stockages_zfs
+            or any(d == image or d.endswith("/" + image) for d in datasets)
+        )
+
+    notes, bons_invites = [], []
+    promis_mio = 0
+    verifies = 0
+    for vmid, (genre, nom, texte) in sorted(noms.items(), key=_cle_vmid):
+        if _modele(texte):
+            continue
+        verifies += 1
+        qui = _qui(vmid, genre, nom)
+        outil = "pct" if genre == "lxc" else "qm"
+        brut = _cle_config(texte, "memory", "512")
+        memoire = int(brut) if brut.isdigit() else 512
+        bons = []
+        marche = en_marche is not None and vmid in en_marche
+        if marche:
+            promis_mio += memoire
+            if _cle_config(texte, "onboot", "0") == "1":
+                bons.append("starts with the host")
+            else:
+                conseils.ajouter(
+                    "medium",
+                    "guest_no_onboot",
+                    "%s: running but does not start with the host (onboot"
+                    " missing); after a restart or a power cut of the host it"
+                    " stays stopped." % qui,
+                    ["%s set %s --onboot 1" % (outil, vmid)],
+                )
+            if jobs and dans_un_job(vmid, jobs, noeud):
+                bons.append("in a backup job")
+        verrou = _cle_config(texte, "lock")
+        if verrou and actives.get(vmid):
+            notes.append(
+                "%s: locked (%s) by a task running now (%s); normal, its"
+                " snapshots and changes wait for the end of the task."
+                % (qui, verrou, ", ".join(sorted(set(actives[vmid]))))
+            )
+        inutiles = re.findall(r"^(unused\d+):\s*(\S+)", texte, re.M)
+        if inutiles:
+            notes.append(
+                "%s: %d unused disk(s) kept (%s); they still take room in the"
+                " pool." % (qui, len(inutiles), ", ".join(v for _k, v in inutiles[:3]))
+            )
+        if genre == "lxc":
+            _config_conteneur(vmid, qui, texte, memoire, conseils, notes, bons)
+        else:
+            _config_vm(vmid, qui, texte, memoire, sur_zfs, conseils, notes, bons)
+        if vmid not in graves:
+            bons.append(
+                "every disk in the backups"
+                + ("" if genre == "lxc" else ", none with an unsafe cache")
+            )
+        if instantanes_lus and vmid not in anciens:
+            bons.append("no old snapshot")
+        if bons and vmid not in graves:
+            bons_invites.append("%s: %s" % (qui, ", ".join(bons)))
+    total_mio = (faits.get("mem_total_kib") or 0) // 1024
+    if zfs and total_mio and promis_mio:
+        part = promis_mio / float(total_mio)
+        if MEMOIRE_PROMISE_ZFS_PART < part <= 1:
+            conseils.ajouter(
+                "low",
+                "guests_memory_high_zfs",
+                "Host: the running guests are promised %d %% of the memory"
+                " (%.1f of %.1f GiB); little is left for the ZFS cache (ARC),"
+                " which is what keeps rotational disks bearable."
+                % (part * 100, promis_mio / 1024.0, total_mio / 1024.0),
+            )
+    return {"checked": verifies, "notes": notes, "ok": bons_invites}
 
 
 def heures_attente(ech):
@@ -3813,13 +5411,15 @@ def analyser(
     cumul=None,
     maintenant=None,
     taches_vues=None,
+    systeme=None,
 ):
     """Toutes les sections du rapport, au format du JSON (sans l'en-tête).
     `maintenant` (epoch, l'horloge murale par défaut) date la fin de la
     mesure ; `taches_vues` liste les tâches de l'hôte qui chargeaient le
     disque au début ou à la fin (taches_hote). Les tâches Proxmox
     (taches_pve) sont lues ici, une fois, pour la réponse SSD et les
-    sauvegardes."""
+    sauvegardes. `systeme` lance `pvesm list` (lecture) quand un stockage
+    garde des sauvegardes dans un sous-dossier ; None l'évite."""
     if maintenant is None:
         maintenant = time.time()
     conseils = Conseils()
@@ -3827,17 +5427,35 @@ def analyser(
     memoire, v_mem = analyser_memoire(ech, faits, conseils)
     arc = analyser_arc(ech, memoire, v_mem["level"], conseils)
     disques = analyser_disques(ech, faits, blocs, conseils, cumul)
+    nommer_zvols(disques, faits.get("zvols"), noms)
     io_psi = analyser_io_psi(ech, taches_vues)
-    v_disques = verdict_disques(disques, io_psi)
+    v_disques = verdict_disques(disques, io_psi, zfs)
     reseau, v_reseau = analyser_reseau(ech, racine)
     analyser_zfs(zfs, io_psi, conseils)
     taches = taches_pve(racine) if noms else None
     invites = None
     if not invites_ignores:
         invites = analyser_invites(ech, noms, pools_invites(racine))
-    conseils_config_vm(noms, conseils)
+    graves = conseils_config_vm(noms, conseils)
     if noms:
-        conseils_perte_donnees(racine, noms, faits, conseils, maintenant, taches)
+        graves |= conseils_perte_donnees(
+            racine, noms, faits, conseils, maintenant, taches
+        )
+    anciens, postgresql, espace = {}, [], {}
+    if zfs:
+        espace = espace_zfs(zfs, noms, conseils)
+        anciens = instantanes_anciens(
+            zfs, noms, maintenant, sections_instantanes(racine, noms)
+        )
+        conseils_instantanes(anciens, noms, zfs, conseils)
+        postgresql = datasets_postgresql(racine, zfs, noms)
+        conseils_postgresql(postgresql, conseils)
+    conseils_ecrivains(invites, zfs, io_psi, noms, conseils)
+    config = None
+    if noms:
+        config = config_invites(racine, noms, faits, zfs, conseils, graves, anciens)
+    section_sauvegardes = sauvegardes(racine, systeme, noms, zfs, taches, maintenant)
+    conseils_sauvegardes(section_sauvegardes, noms, zfs, conseils, maintenant)
     section_zfs = None
     if zfs is not None or arc is not None:
         section_zfs = {
@@ -3845,6 +5463,9 @@ def analyser(
             "pools": (zfs or {}).get("pools") or {},
             "summary": (zfs or {}).get("summary", ""),
             "datasets_flagged": (zfs or {}).get("datasets_flagged") or [],
+            "space": espace,
+            "old_snapshots": anciens,
+            "postgresql": postgresql,
         }
     ssd = reponse_ssd(faits, disques, zfs, io_psi, invites or [], ech, taches)
     verdicts = {
@@ -3872,6 +5493,8 @@ def analyser(
         "network": reseau,
         "zfs": section_zfs,
         "guests": invites,
+        "guest_config": config,
+        "backups": section_sauvegardes,
         "verdicts": verdicts,
         "ssd": ssd,
         "suggestions": conseils.tries(),
@@ -3911,6 +5534,17 @@ class Rendu:
 
 def go(octets):
     return "-" if octets is None else "%.1f GiB" % (octets / float(2**30))
+
+
+def taille(octets):
+    """Des octets dans la plus grande unité binaire : 1.5 TiB, 12.0 GiB,
+    640 MiB ; « - » pour None."""
+    if octets is None:
+        return "-"
+    for unite, valeur in (("TiB", 2**40), ("GiB", 2**30)):
+        if octets >= valeur:
+            return "%.1f %s" % (octets / float(valeur), unite)
+    return "%.0f MiB" % (octets / float(2**20))
 
 
 def _texte_entete(r, faits):
@@ -4051,6 +5685,13 @@ def _texte_disques(disques, io_psi, faits, rendu):
     ]
     for dev, d in sorted(disques.items()):
         info = faits["disks"].get(dev) or {}
+        modele = info.get("model", "")
+        if d.get("zvol"):
+            modele = d["zvol"]
+            if d.get("guest"):
+                modele += ", guest %s" % d["guest"]
+                if d.get("guest_name"):
+                    modele += " (%s)" % d["guest_name"]
         out.append(
             gabarit
             % (
@@ -4066,7 +5707,7 @@ def _texte_disques(disques, io_psi, faits, rendu):
                 fmt(d["r_await_p95"]),
                 fmt(d["w_await_p95"]),
                 rendu.etiquette(d["level"]),
-                info.get("model", ""),
+                modele,
             )
         )
         if info.get("smart") == "FAILED":
@@ -4176,10 +5817,26 @@ def _texte_pool(nom, pool, rendu):
         if attentes.get(cle) is not None
     ]
     if parties:
-        out.append(
-            "    average waits during the measurement (zpool iostat -y): "
-            + ", ".join(parties)
-        )
+        ligne = "    average waits during the measurement (zpool iostat -y%s): " % (
+            ", %d interval(s)" % attentes["intervals"]
+            if attentes.get("intervals")
+            else ""
+        ) + ", ".join(parties)
+        if attentes.get("read_p95") is not None:
+            ligne += (
+                "; reads: 95 %% of the intervals under %.1f ms, peak"
+                % (attentes["read_p95"])
+                + " %.1f ms" % attentes["read_max"]
+            )
+        out.append(ligne)
+        if (
+            attentes.get("read_p95") is not None
+            and attentes["read_p95"] >= ATTENTE_HDD_LENTE_MS
+        ):
+            out.append(
+                "    %s reads waited %.0f ms or more in 5 %% of the intervals"
+                % (rendu.etiquette("watch"), attentes["read_p95"])
+            )
     if pool["scrub"]:
         out.append("    %s %s" % (rendu.etiquette("watch"), pool["scrub"]))
     for e in pool.get("device_errors") or []:
@@ -4212,16 +5869,215 @@ def _texte_pool(nom, pool, rendu):
     return out
 
 
+def _texte_espace(espace):
+    """Les lignes d'espace d'un pool (espace_zfs), ou []."""
+    if not espace:
+        return []
+    ligne = "    space - %s free, %s used, snapshots %s" % (
+        taille(espace["available_bytes"]),
+        taille(espace["used_bytes"]),
+        taille(espace["snapshots_bytes"]),
+    )
+    ancien = espace.get("oldest_snapshot")
+    if espace.get("snapshots"):
+        ligne += " (%d snapshot(s)" % espace["snapshots"]
+        if ancien:
+            ligne += ", the oldest of %s: %s" % (
+                datetime.date.fromtimestamp(ancien["created"]).isoformat(),
+                ancien["name"],
+            )
+        ligne += ")"
+    out = [ligne]
+    for d in espace["largest_datasets"]:
+        texte = "      %-38s %10s" % (d["dataset"], taille(d["used_bytes"]))
+        if d["snapshots_bytes"] >= 2**20:
+            texte += " + %s of snapshots" % taille(d["snapshots_bytes"])
+        if d["refquota_bytes"]:
+            texte += ", %s free of %s" % (
+                taille(d["available_bytes"]),
+                taille(d["refquota_bytes"]),
+            )
+        out.append(texte)
+    return out
+
+
 def _texte_zfs(z, rendu):
     if z is None:
         return []
     out = ["ZFS" + (" - " + z["summary"] if z.get("summary") else "")]
+    espaces = z.get("space") or {}
     for nom, pool in sorted(z["pools"].items()):
         out.extend(_texte_pool(nom, pool, rendu))
-    out.append(
-        "  (a PostgreSQL dataset suits recordsize=16K for its 8 KiB pages;"
-        " it applies to new files only, so set it before a restore)"
-    )
+        out.extend(_texte_espace(espaces.get(nom)))
+    anciens = z.get("old_snapshots") or {}
+    if anciens:
+        out.append(
+            "  guest snapshots older than %d days: %d, at least %s to free"
+            " (see the suggestions)"
+            % (
+                INSTANTANE_VIEUX_J,
+                sum(len(g["snapshots"]) for g in anciens.values()),
+                taille(sum(g["reclaim_min_bytes"] for g in anciens.values())),
+            )
+        )
+        autres = sum(len(g.get("other_snapshots") or []) for g in anciens.values())
+        if autres:
+            out.append(
+                "  and %d made outside Proxmox, unknown to the guest"
+                " configurations (no delete command)" % autres
+            )
+    postgresql = z.get("postgresql") or []
+    for x in postgresql:
+        out.append(
+            "  PostgreSQL of container %s (%s): dataset %s, recordsize %s %s"
+            % (
+                x["vmid"],
+                x["name"] or "?",
+                x["dataset"],
+                _recordsize(x["recordsize"]),
+                rendu.etiquette("ok" if x["ok"] else "watch"),
+            )
+        )
+    if not postgresql:
+        out.append(
+            "  (a PostgreSQL dataset suits recordsize=16K for its 8 KiB"
+            " pages; it applies to new files only, so set it before a"
+            " restore)"
+        )
+    out.append("")
+    return out
+
+
+def _texte_config_invites(config, rendu):
+    """La section des configurations d'invités : les invités sains, puis
+    les notes ; les réglages à faire sont dans les conseils."""
+    if not config:
+        return []
+    out = [
+        "GUEST CONFIGURATIONS - %d container(s) and VM(s) checked in"
+        " /etc/pve; the settings to change are in the suggestions" % config["checked"]
+    ]
+    out.extend("  %s %s" % (rendu.etiquette("ok"), x) for x in config["ok"])
+    out.extend("  note: " + x for x in config["notes"])
+    out.append("")
+    return out
+
+
+def _date(epoch):
+    return "-" if epoch is None else datetime.date.fromtimestamp(epoch).isoformat()
+
+
+def _texte_sauvegardes(section, rendu):
+    """La section des sauvegardes vzdump (sauvegardes)."""
+    if not section:
+        return []
+    out = ["BACKUPS (vzdump)"]
+    for s in section["storages"]:
+        if s.get("skipped"):
+            out.append(
+                "  storage %s (%s) - not walked: %s"
+                % (s["storage"], s["path"], s["skipped"])
+            )
+            continue
+        ligne = "  storage %s (%s) - %d backup(s), %s" % (
+            s["storage"],
+            s["path"],
+            s["backups"],
+            taille(s["bytes"]),
+        )
+        if s["backups"]:
+            ligne += ", the oldest of %s, the newest of %s" % (
+                _date(s["oldest"]),
+                _date(s["newest"]),
+            )
+        ligne += " - retention: %s" % (s["retention"] or "none (everything is kept)")
+        if not s["complete"]:
+            ligne += " (partial: more than %d entries)" % SAUVEGARDES_ENTREES_MAX
+        out.append(ligne)
+        for x in s["per_guest"][:8]:
+            out.append(
+                "    %5s %-22s %3d backup(s) %10s, the last of %s%s"
+                % (
+                    x["vmid"],
+                    (x["name"] or "")[:22],
+                    x["count"],
+                    taille(x["bytes"]),
+                    _date(x["last"]),
+                    ", %d protected" % x["protected"] if x.get("protected") else "",
+                )
+            )
+        if s["other_files"]:
+            out.append(
+                "    other big files: %d, %s; the largest: %s"
+                % (
+                    len(s["other_files"]),
+                    taille(sum(x["bytes"] for x in s["other_files"])),
+                    ", ".join(
+                        "%s (%s)"
+                        % (
+                            os.path.relpath(x["path"], s["path"]),
+                            taille(x["bytes"]),
+                        )
+                        for x in s["other_files"][:3]
+                    ),
+                )
+            )
+        cache = s["hidden"]
+        if cache:
+            out.append(
+                "    %s %d backup(s) in sub-folder(s) that Proxmox does not see"
+                " (%s): the retention never applies there"
+                % (
+                    rendu.etiquette("limiting"),
+                    cache["count"],
+                    ", ".join(cache["folders"]),
+                )
+            )
+            out.extend("      " + p for p in cache["paths"])
+        for x in s["beyond_retention"]:
+            out.append(
+                "    beyond the retention: %s (%s), %d backup(s), %s"
+                % (x["vmid"], x["name"] or "?", x["count"], taille(x["bytes"]))
+            )
+            out.extend("      " + p for p in x["paths"])
+        for x in s["leftovers"]:
+            out.append(
+                "    folder left by an interrupted backup: %s (%s)"
+                % (x["path"], _date(x["mtime"]))
+            )
+    for j in section["jobs"]:
+        out.append(
+            "  job %s: schedule %s, storage %s, guests %s, mode %s,"
+            " compression %s, retention %s%s"
+            % (
+                j["id"],
+                j["schedule"] or "?",
+                j["storage"] or "?",
+                "all of them" if j["guests"] == "all" else j["guests"] or "?",
+                j["mode"],
+                j["compress"] or "none",
+                j["retention"] or "none (everything is kept)",
+                "" if j["enabled"] else " (disabled)",
+            )
+        )
+    if section["recent"]:
+        out.append(
+            "  backups of the last %d days (compare these hours with the slow"
+            " hours of the sites):" % TACHES_RECENTES_J
+        )
+        for x in section["recent"]:
+            out.append(
+                "    %s -> %s (%s) guest %s - %s"
+                % (
+                    datetime.datetime.fromtimestamp(x["start"]).strftime(
+                        "%Y-%m-%d %H:%M"
+                    ),
+                    datetime.datetime.fromtimestamp(x["end"]).strftime("%H:%M"),
+                    duree_humaine(max(0, x["end"] - x["start"])),
+                    x["vmid"] or "all of them",
+                    x["status"],
+                )
+            )
     out.append("")
     return out
 
@@ -4408,6 +6264,8 @@ def rapport_texte(r, faits, rendu, top=8):
         + _texte_zfs(r["zfs"], rendu)
         + _texte_reseau(r["network"], rendu)
         + _texte_invites(r["guests"], r["guests_skipped"], top)
+        + _texte_config_invites(r.get("guest_config"), rendu)
+        + _texte_sauvegardes(r.get("backups"), rendu)
         + _texte_verdict_ssd(r, rendu)
         + _texte_conseils(r)
     )
@@ -4894,10 +6752,15 @@ def _noter_fin(args, notes, interrompu, nombre, panne_csv):
         notes.append("no sample: nothing measured")
 
 
-def commande_iostat(duree):
-    """« zpool iostat -y -l -H -p DURÉE 1 » : une seule ligne par pool,
-    imprimée après DURÉE secondes, avec les attentes moyennes de cette
-    fenêtre ; -y omet la ligne des moyennes depuis l'import du pool."""
+def commande_iostat(duree, intervalle=None):
+    """« zpool iostat -y -l -H -p PAS NOMBRE » : une ligne par pool toutes
+    les PAS secondes (l'intervalle des échantillons, entier, au moins 1),
+    NOMBRE fois dans la durée de la mesure, avec les attentes de chaque
+    intervalle ; -y omet la ligne des moyennes depuis l'import du pool.
+    Sans `intervalle`, une seule fenêtre couvre toute la durée."""
+    duree = max(1, int(duree))
+    pas = duree if intervalle is None else int(round(float(intervalle)))
+    pas = max(1, min(pas, duree))
     return [
         "zpool",
         "iostat",
@@ -4905,18 +6768,18 @@ def commande_iostat(duree):
         "-l",
         "-H",
         "-p",
-        str(max(1, int(duree))),
-        "1",
+        str(pas),
+        str(max(1, duree // pas)),
     ]
 
 
-def _iostat_demarrer(args, systeme, zfs):
+def _iostat_demarrer(args, systeme, zfs, intervalle=None):
     """(processus, argv) de commande_iostat lancée en arrière-plan pour la
     durée de la mesure, ou (None, None) sans pool ou sans `demarrer`."""
     demarrer = getattr(systeme, "demarrer", None)
     if not (zfs or {}).get("pools") or demarrer is None:
         return None, None
-    argv = commande_iostat(args.duration)
+    argv = commande_iostat(args.duration, intervalle)
     return demarrer(argv), argv
 
 
@@ -4941,8 +6804,8 @@ def _mesurer(args, racine, systeme, blocs, contexte, fichier_csv, erreur):
     """(échantillons, interrompu, début mur, panne du CSV ou None) ; le
     CSV est fermé à la fin, quelle qu'elle soit, sans que son erreur
     n'empêche le rapport. « zpool iostat -y » tourne en arrière-plan
-    pendant la mesure (commande_iostat) : ses attentes portent sur la
-    même fenêtre que les échantillons."""
+    pendant la mesure (commande_iostat), au pas des échantillons : ses
+    attentes portent sur la même fenêtre."""
     faits, zfs, invites_ignores, intervalle, cumul, notes = contexte
     disques_csv = sorted(n for n, i in faits["disks"].items() if i["physical"])
     pools = sorted((zfs or {}).get("pools") or {})
@@ -4952,7 +6815,7 @@ def _mesurer(args, racine, systeme, blocs, contexte, fichier_csv, erreur):
     iostat, argv_iostat = None, None
     interrompu = True
     try:
-        iostat, argv_iostat = _iostat_demarrer(args, systeme, zfs)
+        iostat, argv_iostat = _iostat_demarrer(args, systeme, zfs, intervalle)
         print(
             "Measuring for %s, one sample every %g s (%d disk(s)%s) - Ctrl-C"
             " stops early and still gives the report."
@@ -5085,6 +6948,7 @@ def _main(argv, systeme, sortie, erreur, priorite_basse):
             cumul,
             maintenant=systeme.maintenant(),
             taches_vues=sorted(taches_vues),
+            systeme=systeme,
         )
     except KeyboardInterrupt:
         print("\nInterrupted (Ctrl-C) while analysing.", file=erreur)

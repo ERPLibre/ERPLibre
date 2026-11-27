@@ -513,6 +513,11 @@ class OpsMenuMixin:
                     "Audit settings of this machine - duration, interval, guests"
                 )
             },
+            {
+                "prompt_description": t(
+                    "JSON report of the host audit of this machine - saved to a file"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -524,6 +529,8 @@ class OpsMenuMixin:
                 self._ops_perf_audit()
             elif status == "2":
                 self._ops_settings_host_local()
+            elif status == "3":
+                self._ops_perf_audit_json()
             else:
                 print(t("Command not found !"))
 
@@ -1724,10 +1731,11 @@ class OpsMenuMixin:
             )
             return {}
 
-    def _ops_perf_audit(self, runner=None):
+    def _ops_perf_audit(self, runner=None, rapport_json=False):
         """L'audit de performance de CE poste, avec son profil d'hôte
         `local` : la durée du profil sert de défaut, et une durée tapée
-        l'emporte sur lui."""
+        l'emporte sur lui. `rapport_json` ajoute `--json` et range la
+        sortie dans un fichier (`ops_settings.chemin_rapport_audit`)."""
         doc = self._ops_profil_hote("local")
         defaut = (doc.get(ops_settings.GROUPE_HOTE) or {}).get("duration")
         secondes, saisie = self._ops_perf_duree(defaut)
@@ -1736,6 +1744,8 @@ class OpsMenuMixin:
         args = []
         if saisie or defaut is None:
             args = ["--duration", str(secondes)]
+        if rapport_json:
+            args.append("--json")
         conseil = t(
             "SMART health and some ZFS details need root; for a complete report:"
         )
@@ -1743,19 +1753,32 @@ class OpsMenuMixin:
         argv = self._ops_commande(ops_settings.GROUPE_HOTE, args)
         argv[1] = HOST_PERF_AUDIT
         self._ops_afficher_profil(ops_settings.GROUPE_HOTE)
-        self._ops_perf_lancer(argv, secondes, runner=runner)
+        rapport = None
+        if rapport_json:
+            rapport = ops_settings.chemin_rapport_audit("local")
+        self._ops_perf_lancer(argv, secondes, runner=runner, rapport=rapport)
 
-    def _ops_perf_lancer(self, argv, secondes, runner=None, distant=False):
+    def _ops_perf_audit_json(self, runner=None):
+        """L'audit de CE poste en rapport JSON, rangé dans un fichier."""
+        self._ops_perf_audit(runner=runner, rapport_json=True)
+
+    def _ops_perf_lancer(
+        self, argv, secondes, runner=None, distant=False, rapport=None
+    ):
         """Affiche puis lance `argv` sans capture, avec un délai de
         `secondes` + MARGE_AUDIT_S ; `distant` envoie le fichier de l'audit
-        sur son stdin. La commande puis son code vont au journal de
-        session. Rend le code de sortie, ou None (délai, Ctrl-C,
-        lancement impossible). `runner(argv, stdin=, timeout=)` est
-        remplacé par les tests."""
+        sur son stdin. `rapport` (chemin) reçoit la sortie standard, le
+        JSON de `--json` : créé en 0600 (ouvrir_rapport), retiré s'il reste
+        vide ; la progression reste sur le terminal. La commande puis son
+        code vont au journal de session. Rend le code de sortie, ou None
+        (délai, Ctrl-C, lancement impossible). `runner(argv, stdin=,
+        timeout=[, stdout=])` est remplacé par les tests."""
         runner = runner or lancer_en_direct
         affichee = joindre(argv)
         if distant:
             affichee += " < " + HOST_PERF_AUDIT_RELATIF
+        if rapport:
+            affichee += " > " + shlex.quote(rapport)
         print(f"\n{t('Will execute:')} {affichee}")
         heure = f"{datetime.datetime.now():%H:%M:%S}"
         execution._journaliser(
@@ -1763,13 +1786,22 @@ class OpsMenuMixin:
             f"  ({t('output on the terminal')})\n"
         )
         delai = secondes + MARGE_AUDIT_S
+        options = {"timeout": delai}
+        if rapport:
+            try:
+                options["stdout"] = ouvrir_rapport(rapport)
+            except OSError as err:
+                message = t("The JSON report could not be created:")
+                print(f"  ✗ {message} {err}")
+                execution._journaliser("[code —]\n")
+                return None
         code = None
         try:
             if distant:
                 with open(HOST_PERF_AUDIT, "rb") as fichier:
-                    code = runner(argv, stdin=fichier, timeout=delai)
+                    code = runner(argv, stdin=fichier, **options)
             else:
-                code = runner(argv, stdin=None, timeout=delai)
+                code = runner(argv, stdin=None, **options)
         except subprocess.TimeoutExpired:
             message = t("The audit did not finish in time and was stopped.")
             print(f"  ✗ {message}")
@@ -1793,6 +1825,9 @@ class OpsMenuMixin:
             return None
         finally:
             execution._journaliser(f"[code {'—' if code is None else code}]\n")
+            if rapport:
+                options["stdout"].close()
+                bilan_rapport(rapport)
         self._ops_perf_bilan(code, distant)
         return code
 
@@ -1835,9 +1870,39 @@ def _credentials_des_unites(dossier=None):
     return trouvees
 
 
-def lancer_en_direct(argv, stdin=None, timeout=None):
+def ouvrir_rapport(chemin):
+    """Le fichier `chemin` créé en 0600, son dossier en 0700, ouvert en
+    écriture binaire : jamais un fichier existant ni un lien (O_EXCL,
+    O_NOFOLLOW). Lève OSError."""
+    os.makedirs(os.path.dirname(chemin), mode=0o700, exist_ok=True)
+
+    def ouvreur(nom, drapeaux):
+        return os.open(nom, drapeaux | getattr(os, "O_NOFOLLOW", 0), 0o600)
+
+    return open(chemin, "xb", opener=ouvreur)
+
+
+def bilan_rapport(chemin):
+    """Annonce le rapport `chemin` s'il a un contenu, sinon le retire : un
+    audit qui n'a rien écrit (refusé, interrompu) ne laisse pas de fichier
+    vide."""
+    try:
+        taille = os.path.getsize(chemin)
+    except OSError:
+        return
+    if taille:
+        print(f"  ✓ {t('JSON report saved:')} {chemin}")
+        return
+    try:
+        os.unlink(chemin)
+    except OSError:
+        pass
+
+
+def lancer_en_direct(argv, stdin=None, timeout=None, stdout=None):
     """Lance `argv` SANS capture (la sortie s'affiche au fil de l'eau) et
-    rend son code.
+    rend son code ; `stdout` (fichier ouvert) reçoit la sortie standard à
+    la place du terminal.
 
     Délai dépassé : TERM, puis KILL, et TimeoutExpired remonte. Ctrl-C :
     un programme local reçoit le même SIGINT (même groupe de processus) ;
@@ -1845,7 +1910,7 @@ def lancer_en_direct(argv, stdin=None, timeout=None):
     KeyboardInterrupt remonte. Un second Ctrl-C l'arrête net.
     `subprocess.run` ne convient pas : sur Ctrl-C, il tue l'enfant après
     un quart de seconde, au milieu du rapport."""
-    proc = subprocess.Popen(argv, stdin=stdin)
+    proc = subprocess.Popen(argv, stdin=stdin, stdout=stdout)
     try:
         return proc.wait(timeout=timeout)
     except subprocess.TimeoutExpired:

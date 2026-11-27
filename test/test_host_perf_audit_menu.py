@@ -51,22 +51,28 @@ def tearDownModule():
 
 
 class FauxLanceur:
-    """Retient argv et options ; rend `code` ou lève `erreur`."""
+    """Retient argv et options ; écrit `json` dans le `stdout` reçu (le
+    fichier du rapport) ; rend `code` ou lève `erreur`."""
 
-    def __init__(self, code=0, erreur=None):
+    def __init__(self, code=0, erreur=None, json=b""):
         self.code = code
         self.erreur = erreur
+        self.json = json
         self.appels = []
 
-    def __call__(self, argv, stdin=None, timeout=None):
+    def __call__(self, argv, stdin=None, timeout=None, **options):
+        sortie = options.get("stdout")
         self.appels.append(
             {
                 "argv": list(argv),
                 "stdin": getattr(stdin, "name", stdin),
                 "ouvert": stdin is not None and not stdin.closed,
                 "timeout": timeout,
+                "stdout": getattr(sortie, "name", None),
             }
         )
+        if sortie is not None:
+            sortie.write(self.json)
         if self.erreur is not None:
             raise self.erreur
         return self.code
@@ -385,6 +391,117 @@ class TestLancerEnDirect(unittest.TestCase):
         self.assertIsInstance(err, subprocess.TimeoutExpired)
         self.assertTrue(proc.termine)
         self.assertEqual(proc.delais, [5, 10])
+
+
+class TestRapportJson(unittest.TestCase):
+    """--json depuis les deux menus : la sortie de l'audit, distant
+    compris, va dans un fichier 0600 de ce poste, rangé sous `audit/` à
+    côté des profils d'hôte ; un fichier resté vide est retiré."""
+
+    RAPPORT = b'{"tool": "host_perf_audit"}\n'
+
+    def dossier(self):
+        return os.path.join(profil.racine_profils(), "audit")
+
+    def fichiers(self):
+        try:
+            return sorted(os.listdir(self.dossier()))
+        except FileNotFoundError:
+            return []
+
+    def setUp(self):
+        for nom in self.fichiers():
+            os.unlink(os.path.join(self.dossier(), nom))
+
+    def jouer_json(self, reponses, lanceur, todo=None):
+        sortie = io.StringIO()
+        with (
+            mock.patch("builtins.input", side_effect=reponses),
+            mock.patch("sys.stdout", sortie),
+        ):
+            (todo or todo_avec_hote())._pve_perf_audit_json(runner=lanceur)
+        return sortie.getvalue()
+
+    def test_audit_distant(self):
+        lanceur = FauxLanceur(json=self.RAPPORT)
+        affiche = self.jouer_json(["1", "10m"], lanceur)
+        appel = lanceur.appels[0]
+        self.assertEqual(appel["argv"][-1], "python3 -I - --duration 600 --json")
+        self.assertEqual(appel["stdin"], AUDIT)
+        noms = self.fichiers()
+        self.assertEqual(len(noms), 1)
+        self.assertTrue(noms[0].startswith("pve-root@pve.example.org-"))
+        chemin = os.path.join(self.dossier(), noms[0])
+        self.assertEqual(appel["stdout"], chemin)
+        self.assertEqual(os.stat(chemin).st_mode & 0o777, 0o600)
+        with open(chemin, "rb") as f:
+            self.assertEqual(f.read(), self.RAPPORT)
+        self.assertIn("> " + chemin, affiche)
+        self.assertIn(todo_i18n.t("JSON report saved:") + " " + chemin, affiche)
+
+    def test_audit_local_depuis_le_menu_production(self):
+        lanceur = FauxLanceur(json=self.RAPPORT)
+        sortie = io.StringIO()
+        with (
+            mock.patch("builtins.input", side_effect=["2h"]),
+            mock.patch("sys.stdout", sortie),
+            mock.patch.object(ops_menu, "lancer_en_direct", lanceur),
+        ):
+            TODO.__new__(TODO)._ops_perf_audit_json()
+        self.assertEqual(
+            lanceur.appels[0]["argv"],
+            [sys.executable, AUDIT, "--duration", "7200", "--json"],
+        )
+        noms = self.fichiers()
+        self.assertEqual(len(noms), 1)
+        self.assertTrue(noms[0].startswith("local-"))
+
+    def test_audit_local_depuis_le_menu_proxmox(self):
+        lanceur = FauxLanceur(json=self.RAPPORT)
+        self.jouer_json(["2", ""], lanceur)
+        self.assertEqual(lanceur.appels[0]["argv"][-1], "--json")
+        self.assertTrue(self.fichiers()[0].startswith("local-"))
+
+    def test_rapport_vide_retire(self):
+        lanceur = FauxLanceur(code=2)
+        affiche = self.jouer_json(["1", "10m"], lanceur)
+        self.assertEqual(len(lanceur.appels), 1)
+        self.assertEqual(self.fichiers(), [])
+        self.assertNotIn(todo_i18n.t("JSON report saved:"), affiche)
+
+    def test_fichier_impossible_rien_n_est_lance(self):
+        lanceur = FauxLanceur(json=self.RAPPORT)
+        with mock.patch.object(
+            ops_menu, "ouvrir_rapport", side_effect=PermissionError("refusé")
+        ):
+            affiche = self.jouer_json(["1", "10m"], lanceur)
+        self.assertEqual(lanceur.appels, [])
+        self.assertIn(todo_i18n.t("The JSON report could not be created:"), affiche)
+
+    def test_jamais_un_fichier_existant(self):
+        chemin = os.path.join(self.dossier(), "existant.json")
+        os.makedirs(self.dossier(), exist_ok=True)
+        with open(chemin, "w") as f:
+            f.write("garde")
+        with self.assertRaises(FileExistsError):
+            ops_menu.ouvrir_rapport(chemin)
+        with open(chemin) as f:
+            self.assertEqual(f.read(), "garde")
+
+    def test_sans_json_rien_n_est_redirige(self):
+        lanceur = FauxLanceur()
+        jouer(todo_avec_hote(), ["1", "10m"], lanceur)
+        self.assertIsNone(lanceur.appels[0]["stdout"])
+        self.assertNotIn("--json", lanceur.appels[0]["argv"][-1])
+        self.assertEqual(self.fichiers(), [])
+
+    def test_lancer_en_direct_transmet_stdout(self):
+        proc = FauxProcessus([0])
+        with mock.patch.object(
+            ops_menu.subprocess, "Popen", return_value=proc
+        ) as popen:
+            ops_menu.lancer_en_direct(["x"], timeout=5, stdout="f")
+        popen.assert_called_once_with(["x"], stdin=None, stdout="f")
 
 
 if __name__ == "__main__":

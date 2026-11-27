@@ -3665,6 +3665,11 @@ class ProxmoxMenuMixin:
             {"section": t("Host")},
             {"prompt_description": t("Change the Proxmox host")},
             {"prompt_description": t("Host performance audit (read-only)")},
+            {
+                "prompt_description": t(
+                    "JSON report of the host audit (read-only, saved here)"
+                )
+            },
         ]
         # Même extension que le menu QEMU/KVM : ce que todo.json ajoute
         # s'affiche à la suite et se lance par son numéro.
@@ -3722,6 +3727,8 @@ class ProxmoxMenuMixin:
                 self._pve_pick_host()
             elif status == "20":
                 self._pve_perf_audit()
+            elif status == "21":
+                self._pve_perf_audit_json()
             else:
                 introuvable = True
                 try:
@@ -3737,9 +3744,12 @@ class ProxmoxMenuMixin:
                     print(t("Command not found !"))
 
     # -- Audit de performance (lecture seule) ------------------------- #
-    def _pve_perf_audit(self, runner=None):
+    def _pve_perf_audit(self, runner=None, rapport_json=False):
         """Audit de performance en lecture seule, sur l'hôte retenu ou sur
-        ce poste.
+        ce poste. `rapport_json` ajoute `--json` : la sortie de l'audit,
+        distant compris, est rangée dans un fichier de ce poste
+        (`ops_settings.chemin_rapport_audit`), la progression reste sur le
+        terminal.
 
         La cible se choisit d'abord : son profil d'hôte
         (`private/production/host/pve-<cible>.json`, ou `local.json` pour
@@ -3761,7 +3771,7 @@ class ProxmoxMenuMixin:
         print(f"  [2] {t('On this machine')}")
         choix = input(t("Choice: ")).strip()
         if choix == "2":
-            self._ops_perf_audit(runner=runner)
+            self._ops_perf_audit(runner=runner, rapport_json=rapport_json)
             return
         if choix != "1" or not hote:
             print(t("Cancelled."))
@@ -3776,12 +3786,24 @@ class ProxmoxMenuMixin:
         except profil.ErreurProfil as err:
             print(f"  ✗ {err.message(t)}")
             return
+        rapport = None
+        if rapport_json:
+            argv_audit.append("--json")
+            rapport = ops_settings.chemin_rapport_audit(
+                ops_settings.slug_hote(hote["target"])
+            )
         self._ops_perf_lancer(
             self._pve_perf_argv(hote, argv_audit),
             secondes,
             runner=runner,
             distant=True,
+            rapport=rapport,
         )
+
+    def _pve_perf_audit_json(self, runner=None):
+        """L'audit d'hôte en rapport JSON, rangé dans un fichier de ce
+        poste."""
+        self._pve_perf_audit(runner=runner, rapport_json=True)
 
     @staticmethod
     def _pve_perf_argv(host, argv_audit):

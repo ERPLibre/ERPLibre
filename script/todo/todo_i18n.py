@@ -10189,6 +10189,10 @@ TRANSLATIONS = {
         "fr": "⏱  Audit de performance de l'hôte (lecture seule)",
         "en": "⏱  Host performance audit (read-only)",
     },
+    "JSON report of the host audit (read-only, saved here)": {
+        "fr": "🧾  Rapport JSON de l'audit de l'hôte (lecture seule, enregistré ici)",
+        "en": "🧾  JSON report of the host audit (read-only, saved here)",
+    },
     "Where should the audit run?": {
         "fr": "Où lancer l'audit ?",
         "en": "Where should the audit run?",
@@ -35861,6 +35865,18 @@ TRANSLATIONS = {
     "certbot is installed and nothing renews the certificates ({names} inactive, {cron} inert under systemd).": {
         "fr": "certbot est installé et rien ne renouvelle les certificats ({names} inactives, {cron} inerte sous systemd).",
         "en": "certbot is installed and nothing renews the certificates ({names} inactive, {cron} inert under systemd).",
+    },
+    "JSON report of the host audit of this machine - saved to a file": {
+        "fr": "Rapport JSON de l'audit d'hôte de ce poste - enregistré dans un fichier",
+        "en": "JSON report of the host audit of this machine - saved to a file",
+    },
+    "The JSON report could not be created:": {
+        "fr": "Le rapport JSON n'a pas pu être créé :",
+        "en": "The JSON report could not be created:",
+    },
+    "JSON report saved:": {
+        "fr": "Rapport JSON enregistré :",
+        "en": "JSON report saved:",
     },
 }
 

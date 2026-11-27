@@ -495,7 +495,7 @@ TODO › Execute › Production
                         odoo.conf (validate, preload, trim), deep warm-up
                         of a public URL, this instance with its asset
                         bundles
-[6] Host audit          audit of this machine, its settings
+[6] Host audit          audit of this machine, its settings, JSON report
 ── Configure ──
 [7] systemd timers      status and credentials, backup: install or update,
                         remove; warm-up after each start: install or
@@ -568,7 +568,7 @@ TODO › Exécuter › Production
                             odoo.conf (valider, précharger, réduire),
                             préchauffage d'une URL publique, cette instance
                             avec ses paquets d'assets
-[6] Audit de l'hôte         audit de ce poste, ses réglages
+[6] Audit de l'hôte         audit de ce poste, ses réglages, rapport JSON
 ── Configurer ──
 [7] Minuteries systemd      état et credentials, sauvegarde : installer ou
                             mettre à jour, retirer ; préchauffage après

@@ -1634,6 +1634,7 @@ class TestLesMenusSontBranches(Base):
         (["5", "8"], "_ops_health_assets"),
         (["6", "1"], "_ops_perf_audit"),
         (["6", "2"], "_ops_settings_host_local"),
+        (["6", "3"], "_ops_perf_audit_json"),
         (["7", "1"], "_ops_timers_status"),
         (["7", "2"], "_ops_backup_timer_install"),
         (["7", "3"], "_ops_backup_timer_remove"),

@@ -92,7 +92,7 @@ et son profil, puis huit entrées au plus par écran :
 [3] Sauvegardes                  maintenant, état / essai, restauration
 [4] Journal et courriels         journal d'Odoo / courriels sortants en échec
 [5] Santé et préchauffage        cette instance, URL publiques, préchauffage
-[6] Audit de l'hôte              audit de ce poste, ses réglages
+[6] Audit de l'hôte              audit de ce poste, ses réglages, rapport JSON
 ── Configurer ──
 [7] Minuteries systemd           état et credentials, installer ou mettre à
                                  jour, retirer

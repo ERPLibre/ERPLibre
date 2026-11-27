@@ -90,7 +90,7 @@ and its profile, then eight entries at most per screen:
 [3] Backups                      now, status / test restore, restore
 [4] Journal and mail             Odoo journal / failed outgoing mail
 [5] Health and warm-up           this instance, public URLs, deep warm-up
-[6] Host audit                   audit of this machine, its settings
+[6] Host audit                   audit of this machine, its settings, JSON report
 ── Configure ──
 [7] systemd timers               status and credentials, install or update, remove
 [8] Settings                     edit, show, check, KeePass secrets, delete /

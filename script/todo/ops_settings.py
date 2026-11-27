@@ -34,6 +34,7 @@ import atexit
 import collections
 import contextlib
 import copy
+import datetime
 import functools
 import getpass
 import importlib
@@ -950,6 +951,18 @@ def slug_hote(cible):
 def chemin_hote(slug):
     """`<racine des profils>/host/<slug>.json`."""
     return os.path.join(profil.racine_profils(RACINE), "host", f"{slug}.json")
+
+
+def chemin_rapport_audit(slug, quand=None):
+    """`<racine des profils>/audit/<slug>-AAAAMMJJ-HHMMSS.json` : le rapport
+    JSON d'un audit d'hôte, rangé à part des profils de `host/` qu'il ne
+    doit pas imiter ; `quand` (datetime, maintenant par défaut) le date."""
+    quand = quand or datetime.datetime.now()
+    return os.path.join(
+        profil.racine_profils(RACINE),
+        "audit",
+        f"{slug}-{quand:%Y%m%d-%H%M%S}.json",
+    )
 
 
 def lire_hote(slug):

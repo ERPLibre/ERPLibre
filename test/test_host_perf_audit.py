@@ -1505,7 +1505,8 @@ CMD_LIST = (
 )
 CMD_STATUS = ("zpool", "status", "-P", "-L")
 CMD_ASHIFT = ("zpool", "get", "-H", "-p", "-o", "name,value", "ashift")
-CMD_IOSTAT = ("zpool", "iostat", "-y", "-l", "-H", "-p", "30", "1")
+# Mesure de 30 s, un échantillon toutes les 10 s : trois intervalles.
+CMD_IOSTAT = ("zpool", "iostat", "-y", "-l", "-H", "-p", "10", "3")
 CMD_STATUS_X = ("zpool", "status", "-x")
 CMD_ZFS_GET = (
     "zfs",
@@ -1516,8 +1517,9 @@ CMD_ZFS_GET = (
     "name,property,value,source",
     "-t",
     "filesystem,volume",
-    "type,compression,atime,relatime,sync",
+    hpa.PROPRIETES_ZFS,
 )
+CMD_SNAPSHOTS = hpa.COMMANDE_INSTANTANES
 
 
 def arbre_zfs(test):
@@ -1725,9 +1727,12 @@ class TestZfs(unittest.TestCase):
             CMD_ASHIFT,
             CMD_IOSTAT,
             CMD_ZFS_GET,
+            CMD_SNAPSHOTS,
             ("pveversion",),
         ):
             self.assertEqual(vus.count(commande), 1, commande)
+        # Aucun stockage de sauvegardes : pvesm n'est jamais lancé.
+        self.assertFalse(any(x[0] == "pvesm" for x in vus))
         self.assertEqual(systeme.recoltes, [CMD_IOSTAT])
         self.assertEqual(systeme.delais_recolte, [hpa.DELAI_COMMANDE_S])
         smart = [x for x in vus if x[0] == "smartctl"]
@@ -1737,6 +1742,22 @@ class TestZfs(unittest.TestCase):
                 ("smartctl", "-n", "standby", "-H", "-A", "/dev/nvme0n1"),
                 ("smartctl", "-n", "standby", "-H", "-A", "/dev/sda"),
             ],
+        )
+        # L'audit ne lance que des lectures : l'ensemble exact des
+        # commandes, aucune autre (ni destroy, ni snapshot, ni prune).
+        self.assertEqual(
+            set(vus),
+            {
+                CMD_LIST,
+                CMD_STATUS,
+                CMD_STATUS_X,
+                CMD_ASHIFT,
+                CMD_IOSTAT,
+                CMD_ZFS_GET,
+                CMD_SNAPSHOTS,
+                ("pveversion",),
+            }
+            | set(smart),
         )
 
     def test_pool_nomme_comme_une_section(self):
@@ -2393,6 +2414,8 @@ class TestSorties(unittest.TestCase):
                 "zfs",
                 "guests",
                 "guests_skipped",
+                "guest_config",
+                "backups",
                 "verdicts",
                 "ssd",
                 "suggestions",
@@ -4678,6 +4701,1393 @@ class TestPerteDeDonnees(unittest.TestCase):
         ids = [x["id"] for x in json.loads(sortie)["suggestions"]]
         self.assertIn("guest_mountpoint_no_backup", ids)
         self.assertEqual(ids[0], "guest_mountpoint_no_backup")
+
+
+# ----------------------------------------------------------------------- #
+# Espace des pools, instantanés anciens, PostgreSQL, zvols nommés
+# ----------------------------------------------------------------------- #
+MAINTENANT = 1790000000.0
+JOUR = 86400
+
+
+def zget(lignes):
+    """La sortie de « zfs get » pour {dataset: {propriété: valeur}}, la
+    source « local » partout."""
+    return {
+        nom: {cle: (str(v), "local") for cle, v in props.items()}
+        for nom, props in lignes.items()
+    }
+
+
+def zfs_espace(datasets, instantanes=(), pools=None):
+    return {
+        "pools": pools
+        or {
+            "tank": {
+                "size_bytes": 4000 * GIB,
+                "free_bytes": 600 * GIB,
+                "cap_pct": 85,
+                "media": ["HDD"],
+            }
+        },
+        "datasets": zget(datasets),
+        "snapshots": None if instantanes is None else list(instantanes),
+    }
+
+
+NOMS_ESPACE = {
+    "101": (
+        "lxc",
+        "ct-web",
+        "hostname: ct-web\nrootfs: tank:subvol-101-disk-0,size=8G\n"
+        "mp0: tank:subvol-101-disk-1,mp=/var/lib/postgresql,size=40G\n",
+    ),
+    "120": ("vm", "vm-demo", "name: vm-demo\nscsi0: tank:vm-120-disk-0\n"),
+    "9000": ("vm", "modele", "name: modele\ntemplate: 1\n"),
+}
+
+
+class TestEspaceZfs(unittest.TestCase):
+    DATASETS = {
+        "tank": {
+            "used": 3400 * GIB,
+            "available": 500 * GIB,
+            "usedbysnapshots": 0,
+            "usedbydataset": 1 * 2**20,
+        },
+        "tank/subvol-101-disk-0": {
+            "used": 7 * GIB,
+            "available": GIB // 4,
+            "refquota": 8 * GIB,
+            "usedbydataset": 7 * GIB,
+            "usedbysnapshots": 0,
+        },
+        "tank/subvol-101-disk-1": {
+            "used": 30 * GIB,
+            "available": 10 * GIB,
+            "refquota": 40 * GIB,
+            "usedbydataset": 25 * GIB,
+            "usedbysnapshots": 5 * GIB,
+        },
+        "tank/vm-120-disk-0": {
+            "used": 200 * GIB,
+            "usedbydataset": 180 * GIB,
+            "usedbysnapshots": 20 * GIB,
+            "refquota": "-",
+        },
+        "tank/divers": {
+            "used": GIB,
+            "available": 100 * 2**20,
+            "refquota": GIB,
+            "usedbydataset": GIB // 2,
+            "usedbysnapshots": 0,
+        },
+    }
+    INSTANTANES = (
+        (
+            "tank/vm-120-disk-0@avant-maj",
+            20 * GIB,
+            int(MAINTENANT) - 90 * JOUR,
+        ),
+        ("tank/subvol-101-disk-1@hier", 5 * GIB, int(MAINTENANT) - JOUR),
+    )
+
+    def test_espace_par_pool(self):
+        conseils = hpa.Conseils()
+        z = zfs_espace(self.DATASETS, self.INSTANTANES)
+        espace = hpa.espace_zfs(z, NOMS_ESPACE, conseils)["tank"]
+        self.assertEqual(espace["available_bytes"], 500 * GIB)
+        self.assertEqual(espace["used_bytes"], 3400 * GIB)
+        self.assertEqual(espace["snapshots_bytes"], 25 * GIB)
+        self.assertEqual(espace["snapshots"], 2)
+        self.assertEqual(
+            espace["oldest_snapshot"]["name"], "tank/vm-120-disk-0@avant-maj"
+        )
+        self.assertEqual(
+            [d["dataset"] for d in espace["largest_datasets"]],
+            [
+                "tank/vm-120-disk-0",
+                "tank/subvol-101-disk-1",
+                "tank/subvol-101-disk-0",
+            ],
+        )
+        texte = "\n".join(hpa._texte_espace(espace))
+        self.assertIn("500.0 GiB free, 3.3 TiB used, snapshots 25.0 GiB", texte)
+        self.assertIn("+ 20.0 GiB of snapshots", texte)
+        self.assertIn("10.0 GiB free of 40.0 GiB", texte)
+
+    def test_liste_des_instantanes_illisible(self):
+        z = zfs_espace(self.DATASETS, None)
+        espace = hpa.espace_zfs(z, NOMS_ESPACE, hpa.Conseils())["tank"]
+        self.assertIsNone(espace["snapshots"])
+        self.assertIsNone(espace["oldest_snapshot"])
+
+    def test_disque_de_conteneur_presque_plein(self):
+        conseils = hpa.Conseils()
+        hpa.espace_zfs(zfs_espace(self.DATASETS), NOMS_ESPACE, conseils)
+        pleins = [c for c in conseils.liste if c["id"] == "guest_disk_full"]
+        self.assertEqual(len(pleins), 2)
+        divers, racine_ct = pleins
+        self.assertEqual(divers["priority"], "medium")
+        self.assertIn("Dataset tank/divers has only 100 MiB free", divers["text"])
+        self.assertEqual(divers["commands"], ["zfs list -o space tank/divers"])
+        self.assertEqual(racine_ct["priority"], "high")
+        self.assertIn(
+            "Container 101 (ct-web): disk subvol-101-disk-0 mounted on /"
+            " (rootfs) has only 256 MiB free of 8.0 GiB",
+            racine_ct["text"],
+        )
+        self.assertEqual(racine_ct["commands"], ["pct resize 101 rootfs +5G"])
+        # 10 Gio libres sur 40 : 25 %, rien.
+        self.assertFalse(any("subvol-101-disk-1" in c["text"] for c in pleins))
+
+    def test_agrandissement_d_un_point_de_montage(self):
+        datasets = dict(self.DATASETS)
+        datasets["tank/subvol-101-disk-1"] = {
+            "refquota": 40 * GIB,
+            "available": 3 * GIB,
+            "used": 37 * GIB,
+        }
+        conseils = hpa.Conseils()
+        hpa.espace_zfs(zfs_espace(datasets), NOMS_ESPACE, conseils)
+        mp = [c for c in conseils.liste if "subvol-101-disk-1" in c["text"]][0]
+        self.assertIn("mounted on /var/lib/postgresql (mp0)", mp["text"])
+        self.assertEqual(mp["commands"], ["pct resize 101 mp0 +10G"])
+
+    def test_petit_disque_et_pool_plein(self):
+        """Un petit disque à 25 % libre mais sous 2 Gio est signalé. Un
+        disque dont le quota laisse de la place (refquota - referenced)
+        mais que le pool plein limite n'a pas de `pct resize`, qui ne
+        libérerait rien : un seul conseil pour le pool."""
+        datasets = {
+            "tank/petit": {
+                "refquota": 6 * GIB,
+                "available": 3 * GIB // 2,
+                "referenced": 9 * GIB // 2,
+            },
+            "tank/subvol-101-disk-0": {
+                "refquota": 100 * GIB,
+                "available": GIB,
+                "referenced": 10 * GIB,
+            },
+            "tank/subvol-101-disk-1": {
+                "refquota": 40 * GIB,
+                "available": GIB,
+                "referenced": 20 * GIB,
+            },
+        }
+        conseils = hpa.Conseils()
+        hpa.espace_zfs(zfs_espace(datasets), NOMS_ESPACE, conseils)
+        pleins = [c for c in conseils.liste if c["id"] == "guest_disk_full"]
+        self.assertEqual(len(pleins), 2)
+        petit, pool = pleins
+        self.assertEqual(petit["priority"], "medium")
+        self.assertIn(
+            "Dataset tank/petit has only 1.5 GiB free of 6.0 GiB",
+            petit["text"],
+        )
+        self.assertIn("Pool tank: 2 disk(s)", pool["text"])
+        self.assertIn("enlarging a disk frees nothing", pool["text"])
+        self.assertEqual(pool["priority"], "high")
+        self.assertFalse(any("pct resize" in x for c in pleins for x in c["commands"]))
+
+
+class TestInstantanesAnciens(unittest.TestCase):
+    INSTANTANES = (
+        (
+            "tank/vm-120-disk-0@avant-maj",
+            20 * GIB,
+            int(MAINTENANT) - 90 * JOUR,
+        ),
+        ("tank/vm-120-disk-1@avant-maj", 2 * GIB, int(MAINTENANT) - 90 * JOUR),
+        ("tank/vm-120-disk-0@essai", GIB, int(MAINTENANT) - 70 * JOUR),
+        ("tank/vm-120-disk-0@recent", GIB, int(MAINTENANT) - 10 * JOUR),
+        (
+            "tank/vm-120-disk-0@__replicate_120-0_1700000000__",
+            GIB,
+            int(MAINTENANT) - 100 * JOUR,
+        ),
+        ("tank/vm-120-disk-0@vzdump", GIB, int(MAINTENANT) - 100 * JOUR),
+        ("tank/subvol-101-disk-0@ancien", GIB, int(MAINTENANT) - 80 * JOUR),
+        ("tank/base-9000-disk-0@modele", GIB, int(MAINTENANT) - 300 * JOUR),
+        ("tank/vm-777-disk-0@disparu", GIB, int(MAINTENANT) - 300 * JOUR),
+        ("tank/donnees@manuel", GIB, int(MAINTENANT) - 300 * JOUR),
+        (
+            "tank/vm-120-disk-0@auto-mensuel-01",
+            3 * GIB,
+            int(MAINTENANT) - 95 * JOUR,
+        ),
+    )
+    # Les sections « [nom] » des configurations : auto-mensuel-01 n'y est
+    # pas, il vient d'un outil hors de Proxmox.
+    SECTIONS = {"120": {"avant-maj", "essai", "recent"}, "101": {"ancien"}}
+
+    def zfs(self):
+        return zfs_espace(
+            {"tank/vm-120-state-avant-maj": {"used": 4 * GIB}},
+            self.INSTANTANES,
+        )
+
+    def test_selection_et_minimum(self):
+        noms = dict(NOMS_ESPACE)
+        anciens = hpa.instantanes_anciens(self.zfs(), noms, MAINTENANT, self.SECTIONS)
+        self.assertEqual(sorted(anciens), ["101", "120"])
+        vm = anciens["120"]
+        self.assertEqual([x["name"] for x in vm["snapshots"]], ["avant-maj", "essai"])
+        # 20 + 2 + 1 Gio d'instantanés, plus l'image mémoire de 4 Gio.
+        self.assertEqual(vm["reclaim_min_bytes"], 27 * GIB)
+        self.assertEqual(vm["pool"], "tank")
+
+    def test_commandes_affichees_jamais_de_destruction(self):
+        z = self.zfs()
+        anciens = hpa.instantanes_anciens(z, NOMS_ESPACE, MAINTENANT, self.SECTIONS)
+        conseils = hpa.Conseils()
+        hpa.conseils_instantanes(anciens, NOMS_ESPACE, z, conseils)
+        par = {
+            c["text"].split(":")[0]: c
+            for c in conseils.liste
+            if c["priority"] == "medium"
+        }
+        vm = par["VM 120 (vm-demo)"]
+        self.assertEqual(vm["id"], "guest_old_snapshots")
+        self.assertIn("2 snapshot(s) older than 60 days", vm["text"])
+        self.assertIn("frees at least 27.0 GiB in pool tank", vm["text"])
+        self.assertEqual(
+            vm["commands"],
+            [
+                "qm delsnapshot 120 avant-maj",
+                "qm delsnapshot 120 essai",
+                "zpool list -o name,alloc,free,cap tank   # after: compare"
+                " with 600.0 GiB free before",
+            ],
+        )
+        self.assertEqual(
+            par["Container 101 (ct-web)"]["commands"][0],
+            "pct delsnapshot 101 ancien",
+        )
+        for c in conseils.liste:
+            for commande in c["commands"]:
+                self.assertNotIn("destroy", commande)
+
+    def test_invite_verrouille_sans_commande_de_suppression(self):
+        noms = dict(NOMS_ESPACE)
+        noms["120"] = ("vm", "vm-demo", "name: vm-demo\nlock: backup\n")
+        z = self.zfs()
+        anciens = hpa.instantanes_anciens(z, noms, MAINTENANT, self.SECTIONS)
+        conseils = hpa.Conseils()
+        hpa.conseils_instantanes(anciens, noms, z, conseils)
+        vm = [c for c in conseils.liste if "VM 120" in c["text"]][0]
+        self.assertIn("locked (backup)", vm["text"])
+        self.assertEqual(len(vm["commands"]), 1)
+        self.assertTrue(vm["commands"][0].startswith("zpool list"))
+
+    def test_au_plus_dix_commandes(self):
+        instantanes = [
+            ("tank/vm-120-disk-0@s%02d" % i, GIB, int(MAINTENANT) - 90 * JOUR)
+            for i in range(13)
+        ]
+        z = zfs_espace({}, instantanes)
+        sections = {"120": {"s%02d" % i for i in range(13)}}
+        anciens = hpa.instantanes_anciens(z, NOMS_ESPACE, MAINTENANT, sections)
+        conseils = hpa.Conseils()
+        hpa.conseils_instantanes(anciens, NOMS_ESPACE, z, conseils)
+        commandes = conseils.liste[0]["commands"]
+        self.assertEqual(len(commandes), hpa.INSTANTANES_COMMANDES_MAX + 2)
+        self.assertEqual(commandes[-2], "qm listsnapshot 120   # 3 more")
+        self.assertIn("and 7 more", conseils.liste[0]["text"])
+
+    def test_instantane_hors_proxmox_sans_delsnapshot(self):
+        """Un instantané absent des sections de la configuration n'a pas
+        de commande delsnapshot, que Proxmox refuserait."""
+        z = self.zfs()
+        anciens = hpa.instantanes_anciens(z, NOMS_ESPACE, MAINTENANT, self.SECTIONS)
+        self.assertEqual(
+            [x["name"] for x in anciens["120"]["other_snapshots"]],
+            ["tank/vm-120-disk-0@auto-mensuel-01"],
+        )
+        # Sa place n'entre pas dans le minimum libéré par delsnapshot.
+        self.assertEqual(anciens["120"]["reclaim_min_bytes"], 27 * GIB)
+        conseils = hpa.Conseils()
+        hpa.conseils_instantanes(anciens, NOMS_ESPACE, z, conseils)
+        autres = [c for c in conseils.liste if c["priority"] == "low"]
+        self.assertEqual(len(autres), 1)
+        self.assertIn("auto-mensuel-01", autres[0]["text"])
+        self.assertEqual(
+            autres[0]["commands"],
+            ["zfs list -t snapshot -o name,used,creation tank/vm-120-disk-0"],
+        )
+        for c in conseils.liste:
+            for commande in c["commands"]:
+                self.assertNotIn("auto-mensuel-01", commande)
+
+    def test_sections_lues_dans_la_configuration(self):
+        a = Arbre(self)
+        a.ecrire(
+            "/etc/pve/qemu-server/120.conf",
+            "name: vm-demo\n\n[avant-maj]\nname: vm-demo\n\n[essai]\n",
+        )
+        sections = hpa.sections_instantanes(
+            a.racine, {"120": NOMS_ESPACE["120"], "101": NOMS_ESPACE["101"]}
+        )
+        self.assertEqual(sections, {"120": {"avant-maj", "essai"}, "101": set()})
+
+
+class TestPostgresqlRecordsize(unittest.TestCase):
+    def setUp(self):
+        self.a = Arbre(self)
+        self.a.dossier("/tank/subvol-101-disk-1")
+        self.a.dossier("/tank/subvol-102-disk-0/var/lib/postgresql")
+        self.noms = {
+            "101": NOMS_ESPACE["101"],
+            "102": (
+                "lxc",
+                "ct-base",
+                "hostname: ct-base\nrootfs: tank:subvol-102-disk-0,size=8G\n",
+            ),
+            "103": (
+                "lxc",
+                "ct-vide",
+                "hostname: ct-vide\nrootfs: tank:subvol-103-disk-0,size=8G\n",
+            ),
+            "120": NOMS_ESPACE["120"],
+        }
+        self.z = zfs_espace(
+            {
+                "tank/subvol-101-disk-0": {
+                    "mountpoint": "/tank/subvol-101-disk-0",
+                    "recordsize": 131072,
+                },
+                "tank/subvol-101-disk-1": {
+                    "mountpoint": "/tank/subvol-101-disk-1",
+                    "recordsize": 131072,
+                },
+                "tank/subvol-102-disk-0": {
+                    "mountpoint": "/tank/subvol-102-disk-0",
+                    "recordsize": 16384,
+                },
+                "tank/subvol-103-disk-0": {
+                    "mountpoint": "/tank/subvol-103-disk-0",
+                    "recordsize": 131072,
+                },
+            }
+        )
+
+    def test_point_de_montage_le_plus_long(self):
+        lignes = hpa.datasets_postgresql(self.a.racine, self.z, self.noms)
+        self.assertEqual(
+            [(x["vmid"], x["dataset"], x["mountpoint"], x["ok"]) for x in lignes],
+            [
+                (
+                    "101",
+                    "tank/subvol-101-disk-1",
+                    "/var/lib/postgresql",
+                    False,
+                ),
+                ("102", "tank/subvol-102-disk-0", "/", True),
+            ],
+        )
+
+    def test_conseil_et_texte(self):
+        lignes = hpa.datasets_postgresql(self.a.racine, self.z, self.noms)
+        conseils = hpa.Conseils()
+        hpa.conseils_postgresql(lignes, conseils)
+        self.assertEqual(len(conseils.liste), 1)
+        c = conseils.liste[0]
+        self.assertEqual(c["id"], "zfs_recordsize_postgresql")
+        self.assertIn("recordsize 128K", c["text"])
+        self.assertEqual(
+            c["commands"], ["zfs set recordsize=16K tank/subvol-101-disk-1"]
+        )
+        z = {"pools": {}, "postgresql": lignes, "summary": ""}
+        texte = "\n".join(hpa._texte_zfs(z, hpa.Rendu(False)))
+        self.assertIn("recordsize 16K [OK]", texte)
+        self.assertIn("recordsize 128K [WATCH]", texte)
+        self.assertNotIn("suits recordsize=16K", texte)
+        z["postgresql"] = []
+        texte = "\n".join(hpa._texte_zfs(z, hpa.Rendu(False)))
+        self.assertIn("suits recordsize=16K", texte)
+
+    def test_dossier_de_donnees_monte_plus_bas(self):
+        """Un mpN monté sous /var/lib/postgresql porte les données : c'est
+        lui qui est jugé, pas le rootfs qui contient son point de
+        montage."""
+        a = Arbre(self)
+        a.dossier("/tank/subvol-104-disk-0/var/lib/postgresql/16")
+        a.dossier("/tank/subvol-104-disk-1")
+        noms = {
+            "104": (
+                "lxc",
+                "ct-pg",
+                "hostname: ct-pg\nrootfs: tank:subvol-104-disk-0,size=8G\n"
+                "mp0: tank:subvol-104-disk-1,mp=/var/lib/postgresql/16/main,"
+                "size=40G\n",
+            )
+        }
+        z = zfs_espace(
+            {
+                "tank/subvol-104-disk-0": {
+                    "mountpoint": "/tank/subvol-104-disk-0",
+                    "recordsize": 131072,
+                },
+                "tank/subvol-104-disk-1": {
+                    "mountpoint": "/tank/subvol-104-disk-1",
+                    "recordsize": 16384,
+                },
+            }
+        )
+        lignes = hpa.datasets_postgresql(a.racine, z, noms)
+        self.assertEqual(
+            [(x["dataset"], x["mountpoint"], x["ok"]) for x in lignes],
+            [("tank/subvol-104-disk-1", "/var/lib/postgresql/16/main", True)],
+        )
+        conseils = hpa.Conseils()
+        hpa.conseils_postgresql(lignes, conseils)
+        self.assertEqual(conseils.liste, [])
+
+    def test_lien_pose_par_l_invite_jamais_suivi(self):
+        """/var/lib/postgresql remplacé par un lien dans le conteneur :
+        l'audit ne le suit pas, aucune ligne ni conseil."""
+        a = Arbre(self)
+        a.dossier("/tank/subvol-103-disk-0/var/lib")
+        a.dossier("/ailleurs")
+        a.lien("/tank/subvol-103-disk-0/var/lib/postgresql", a.chemin("/ailleurs"))
+        lignes = hpa.datasets_postgresql(a.racine, self.z, {"103": self.noms["103"]})
+        self.assertEqual(lignes, [])
+        a2 = Arbre(self)
+        a2.dossier("/tank/subvol-103-disk-0/vrai/lib/postgresql")
+        a2.lien("/tank/subvol-103-disk-0/var", "vrai")
+        self.assertEqual(
+            hpa.datasets_postgresql(a2.racine, self.z, {"103": self.noms["103"]}),
+            [],
+        )
+
+
+class TestZvolsNommes(unittest.TestCase):
+    def test_liens_de_dev_zvol(self):
+        a = Arbre(self)
+        a.lien("/dev/zvol/tank/vm-120-disk-0", "../../zd16")
+        a.lien("/dev/zvol/tank/vm-120-disk-0-part1", "../../zd16p1")
+        a.lien("/dev/zvol/tank/data/vm-130-disk-1", "../../../zd32")
+        a.ecrire("/dev/zvol/tank/pas-un-lien", "")
+        self.assertEqual(
+            hpa.noms_zvol(a.racine),
+            {"zd16": "tank/vm-120-disk-0", "zd32": "tank/data/vm-130-disk-1"},
+        )
+
+    def test_tableau_des_disques(self):
+        disques = {
+            "zd16": {
+                "kind": "virtual",
+                "util_avg": 3.0,
+                "util_p95": None,
+                "util_max": 9.0,
+                "r_s_avg": 1.0,
+                "w_s_avg": 2.0,
+                "rkb_s_avg": 10.0,
+                "wkb_s_avg": 20.0,
+                "r_await_p95": None,
+                "w_await_p95": None,
+                "level": None,
+            }
+        }
+        hpa.nommer_zvols(disques, {"zd16": "tank/vm-120-disk-0"}, NOMS_ESPACE)
+        self.assertEqual(disques["zd16"]["guest"], "120")
+        texte = "\n".join(
+            hpa._texte_disques(
+                disques,
+                {"some_avg": None},
+                faits(md_degraded=[]),
+                hpa.Rendu(False),
+            )
+        )
+        self.assertIn("tank/vm-120-disk-0, guest 120 (vm-demo)", texte)
+
+
+class TestZfsDansLeRapport(unittest.TestCase):
+    """main --json sur un hôte ZFS inventé : l'espace, les instantanés
+    anciens, PostgreSQL et les zvols nommés arrivent jusqu'au rapport."""
+
+    def test_rapport_json(self):
+        a = hote_complet(self)
+        a.ecrire(
+            "/etc/pve/lxc/101.conf",
+            "hostname: ct-web\nmemory: 2048\nrootfs: tank:subvol-101-disk-0,size=8G\n",
+        )
+        a.ecrire(
+            "/etc/pve/qemu-server/120.conf",
+            "name: vm-demo\nscsi0: tank:vm-120-disk-0,size=32G\n"
+            "\n[avant-maj]\nname: vm-demo\n",
+        )
+        a.dossier("/tank/subvol-101-disk-0/var/lib/postgresql")
+        a.disque("zd16", physique=False)
+        a.lien("/dev/zvol/tank/vm-120-disk-0", "../../zd16")
+
+        def compteurs(k):
+            ecrire_compteurs(a, k)
+            with open(a.chemin("/proc/diskstats"), "a") as f:
+                f.write(
+                    ligne_disque(
+                        "zd16", [100 * k, 0, 800 * k, 0] * 2 + [0, 5000 * k, 0]
+                    )
+                )
+
+        compteurs(0)
+        cree = int(MAINTENANT) - 90 * JOUR
+        zget = "".join(
+            "%s\t%s\t%s\tlocal\n" % (nom, cle, valeur)
+            for nom, cle, valeur in (
+                ("tank", "type", "filesystem"),
+                ("tank", "mountpoint", "/tank"),
+                ("tank", "used", 3000 * GIB),
+                ("tank", "available", 500 * GIB),
+                ("tank/subvol-101-disk-0", "type", "filesystem"),
+                (
+                    "tank/subvol-101-disk-0",
+                    "mountpoint",
+                    "/tank/subvol-101-disk-0",
+                ),
+                ("tank/subvol-101-disk-0", "recordsize", 131072),
+                ("tank/subvol-101-disk-0", "refquota", 8 * GIB),
+                ("tank/subvol-101-disk-0", "available", GIB // 4),
+                ("tank/subvol-101-disk-0", "referenced", 8 * GIB - GIB // 4),
+                ("tank/subvol-101-disk-0", "usedbydataset", 7 * GIB),
+                ("tank/vm-120-disk-0", "type", "volume"),
+                ("tank/vm-120-disk-0", "usedbysnapshots", 20 * GIB),
+            )
+        )
+        sorties = sorties_zfs()
+        sorties[CMD_ZFS_GET] = (0, zget)
+        sorties[CMD_SNAPSHOTS] = (
+            0,
+            "tank/vm-120-disk-0@avant-maj\t%d\t%d\n" % (20 * GIB, cree),
+        )
+        systeme = FauxSysteme(
+            sorties, binaires=("zpool", "zfs"), apres_dormir=compteurs
+        )
+        code, sortie, _e, systeme = lancer_main(
+            self,
+            a,
+            ["--duration", "10", "--interval", "10", "--json"],
+            systeme,
+        )
+        self.assertEqual(code, 0)
+        donnees = json.loads(sortie)
+        zfs = donnees["zfs"]
+        self.assertEqual(zfs["space"]["tank"]["available_bytes"], 500 * GIB)
+        self.assertEqual(
+            [x["name"] for x in zfs["old_snapshots"]["120"]["snapshots"]],
+            ["avant-maj"],
+        )
+        self.assertEqual(
+            [(x["vmid"], x["ok"]) for x in zfs["postgresql"]], [("101", False)]
+        )
+        ids = {x["id"] for x in donnees["suggestions"]}
+        for attendu in (
+            "guest_disk_full",
+            "guest_old_snapshots",
+            "zfs_recordsize_postgresql",
+        ):
+            self.assertIn(attendu, ids)
+        self.assertEqual(donnees["disks"]["zd16"]["guest"], "120")
+        self.assertEqual(donnees["disks"]["zd16"]["zvol"], "tank/vm-120-disk-0")
+
+
+# ----------------------------------------------------------------------- #
+# Attentes des pools par intervalle (zpool iostat -y)
+# ----------------------------------------------------------------------- #
+def ligne_iostat(pool_, rops, wops, total_r, total_w, syncq_w=0):
+    ns = lambda ms: str(int(ms * 1e6)) if ms is not None else "-"  # noqa: E731
+    return (
+        "\t".join(
+            [
+                pool_,
+                "1",
+                "2",
+                str(rops),
+                str(wops),
+                "0",
+                "0",
+                ns(total_r),
+                ns(total_w),
+                ns(total_r),
+                ns(total_w),
+                "-",
+                ns(syncq_w),
+                "-",
+                "0",
+            ]
+        )
+        + "\n"
+    )
+
+
+class TestIostatParIntervalle(unittest.TestCase):
+    def test_commande(self):
+        self.assertEqual(hpa.commande_iostat(30, 10)[-2:], ["10", "3"])
+        self.assertEqual(hpa.commande_iostat(600, 2.5)[-2:], ["2", "300"])
+        self.assertEqual(hpa.commande_iostat(1, 5)[-2:], ["1", "1"])
+        self.assertEqual(hpa.commande_iostat(45)[-2:], ["45", "1"])
+
+    def test_moyenne_ponderee_centile_et_pic(self):
+        sortie = "".join(
+            [ligne_iostat("tank", 10, 1, 2.0, 1.0)] * 18
+            + [
+                ligne_iostat("tank", 30, 3, 60.0, 9.0),
+                ligne_iostat("tank", 0, 1, None, 3.0),
+                ligne_iostat("rpool", 5, 5, 0.5, 0.5),
+            ]
+        )
+        res = hpa.analyser_iostat(sortie)
+        tank = res["tank"]
+        self.assertEqual(tank["intervals"], 20)
+        # (18 × 10 × 2 + 30 × 60) / (180 + 30)
+        self.assertAlmostEqual(tank["total_r"], 2160 / 210.0)
+        self.assertAlmostEqual(tank["read_max"], 60.0)
+        self.assertAlmostEqual(tank["read_p95"], 60.0)
+        self.assertAlmostEqual(tank["write_max"], 9.0)
+        self.assertEqual(res["rpool"]["intervals"], 1)
+
+    def test_verdict_watch_et_texte(self):
+        sortie = "".join(
+            [ligne_iostat("tank", 10, 1, 2.0, 1.0)] * 3
+            + [ligne_iostat("tank", 10, 1, 40.0, 1.0)]
+        )
+        z = {"pools": {"tank": {"latency_ms": hpa.analyser_iostat(sortie)["tank"]}}}
+        verdict = hpa.verdict_disques({}, {"some_avg": 0.0, "full_avg": 0.0}, z)
+        self.assertEqual(verdict["level"], "watch")
+        self.assertIn("pool tank: reads waited", verdict["reason"])
+        pool_ = {
+            "size_bytes": None,
+            "cap_pct": None,
+            "frag_pct": None,
+            "health": "ONLINE",
+            "ashift": "12",
+            "vdev_types": [],
+            "data_disks": [],
+            "media": [],
+            "log_disks": [],
+            "cache_disks": [],
+            "special_disks": [],
+            "unresolved_vdevs": [],
+            "scrub": "",
+            "latency_ms": z["pools"]["tank"]["latency_ms"],
+        }
+        texte = "\n".join(hpa._texte_pool("tank", pool_, hpa.Rendu(False)))
+        self.assertIn("(zpool iostat -y, 4 interval(s))", texte)
+        self.assertIn("[WATCH] reads waited", texte)
+        z["pools"]["tank"]["latency_ms"] = hpa.analyser_iostat(
+            ligne_iostat("tank", 10, 1, 2.0, 1.0)
+        )["tank"]
+        verdict = hpa.verdict_disques({}, {"some_avg": 0.0, "full_avg": 0.0}, z)
+        self.assertEqual(verdict["level"], "ok")
+
+
+# ----------------------------------------------------------------------- #
+# Sauvegardes vzdump : section, rétention qui ne s'applique pas
+# ----------------------------------------------------------------------- #
+STORAGE_CFG = (
+    "dir: local\n\tpath /var/lib/vz\n\tcontent iso,vztmpl\n\n"
+    "dir: sauvegardes\n\tpath /tank/sauvegardes\n\tcontent backup\n"
+    "\tprune-backups keep-last=2\n\n"
+    "zfspool: tank\n\tpool tank\n\tcontent images,rootdir\n"
+)
+JOBS_SAUVEGARDE = (
+    "vzdump: backup-exemple-1\n\tschedule 02:00\n\tall 1\n"
+    "\tstorage sauvegardes\n\tmode snapshot\n\tcompress zstd\n"
+)
+
+# Table des montages : racine ZFS, pool tank, un NFS (adresse RFC 5737).
+MONTAGES = (
+    "rpool/ROOT/pve-1 / zfs rw,relatime,xattr,noacl 0 0\n"
+    "proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0\n"
+    "tank /tank zfs rw,xattr,noacl 0 0\n"
+    "192.0.2.10:/export/sauvegardes /mnt/pve/nas nfs4 rw,hard 0 0\n"
+    "/dev/sdz1 /mnt/disque\\040usb ext4 rw,relatime 0 0\n"
+)
+
+
+def nom_sauvegarde(genre, vmid, jours):
+    """Le nom vzdump d'une sauvegarde faite `jours` avant MAINTENANT, et
+    son epoch (heure locale, comme Proxmox l'écrit)."""
+    t = time.localtime(MAINTENANT - jours * JOUR)
+    nom = "vzdump-%s-%s-%04d_%02d_%02d-%02d_%02d_%02d.tar.zst" % (
+        genre,
+        vmid,
+        t.tm_year,
+        t.tm_mon,
+        t.tm_mday,
+        t.tm_hour,
+        t.tm_min,
+        t.tm_sec,
+    )
+    return nom, time.mktime(t)
+
+
+class FauxPvesm(FauxSysteme):
+    def __init__(self, vus):
+        super().__init__(
+            {
+                ("pvesm", "list", "sauvegardes", "--content", "backup"): (
+                    0,
+                    "Volid Format Type Size VMID\n"
+                    + "".join("ligne %d\n" % i for i in range(vus)),
+                )
+            },
+            binaires=("pvesm",),
+        )
+
+
+class TestSauvegardes(unittest.TestCase):
+    def setUp(self):
+        a = self.a = Arbre(self)
+        a.ecrire("/etc/pve/storage.cfg", STORAGE_CFG)
+        a.ecrire("/etc/pve/jobs.cfg", JOBS_SAUVEGARDE)
+        a.ecrire("/etc/vzdump.conf", "# defaults\nbwlimit: 0\n")
+        a.ecrire("/proc/mounts", MONTAGES)
+        dump = "/tank/sauvegardes/dump"
+        for genre, vmid, jours, ou in (
+            ("lxc", "101", 1, ""),
+            ("lxc", "101", 2, ""),
+            ("lxc", "101", 3, "/latest"),
+            ("lxc", "101", 4, "/latest"),
+            ("qemu", "120", 1, ""),
+            ("qemu", "555", 30, "/latest"),
+        ):
+            nom, _t = nom_sauvegarde(genre, vmid, jours)
+            a.ecrire(dump + ou + "/" + nom, "x" * 1000)
+        a.ecrire(dump + "/notes.log", "journal")
+        a.dossier(dump + "/vzdumptmp1234_101")
+        os.utime(
+            a.chemin(dump + "/vzdumptmp1234_101"),
+            (MAINTENANT - 3 * JOUR, MAINTENANT - 3 * JOUR),
+        )
+        self.noms = {
+            "101": ("lxc", "ct-web", "hostname: ct-web\n"),
+            "120": ("vm", "vm-demo", "name: vm-demo\n"),
+        }
+        self.taches = [
+            (
+                int(MAINTENANT) - JOUR - 600,
+                int(MAINTENANT) - JOUR,
+                "vzdump",
+                "",
+                "OK",
+            ),
+            (
+                int(MAINTENANT) - 9 * JOUR,
+                int(MAINTENANT) - 9 * JOUR + 60,
+                "vzdump",
+                "101",
+                "OK",
+            ),
+            (
+                int(MAINTENANT) - JOUR,
+                int(MAINTENANT) - JOUR + 5,
+                "qmstart",
+                "120",
+                "OK",
+            ),
+        ]
+        self.z = zfs_espace(
+            {
+                "tank": {"mountpoint": "/tank", "used": 3000 * GIB},
+                "tank/subvol-101-disk-0": {"mountpoint": "/tank/subvol-101-disk-0"},
+            }
+        )
+
+    def section(self, vus=3, systeme=True):
+        return hpa.sauvegardes(
+            self.a.racine,
+            FauxPvesm(vus) if systeme else None,
+            self.noms,
+            self.z,
+            self.taches,
+            MAINTENANT,
+        )
+
+    def test_section(self):
+        section = self.section()
+        self.assertEqual(len(section["storages"]), 1)
+        s = section["storages"][0]
+        self.assertEqual(s["storage"], "sauvegardes")
+        self.assertEqual(s["path"], "/tank/sauvegardes/dump")
+        self.assertEqual(s["backups"], 6)
+        self.assertEqual(s["retention"], "keep-last=2")
+        self.assertEqual(s["pool"], "tank")
+        self.assertTrue(s["pool_has_guests"])
+        self.assertTrue(s["complete"])
+        compte = {x["vmid"]: x["count"] for x in s["per_guest"]}
+        self.assertEqual(compte, {"101": 4, "120": 1, "555": 1})
+        self.assertEqual(
+            [x["path"] for x in s["leftovers"]],
+            ["/tank/sauvegardes/dump/vzdumptmp1234_101"],
+        )
+        self.assertEqual(
+            section["jobs"][0],
+            {
+                "id": "backup-exemple-1",
+                "schedule": "02:00",
+                "storage": "sauvegardes",
+                "guests": "all",
+                "mode": "snapshot",
+                "compress": "zstd",
+                "retention": "",
+                "enabled": True,
+            },
+        )
+        self.assertEqual(
+            [(x["vmid"], x["status"]) for x in section["recent"]], [("", "OK")]
+        )
+
+    def test_retention_qui_ne_s_applique_pas(self):
+        s = self.section(vus=3)["storages"][0]
+        self.assertEqual(s["hidden"]["count"], 3)
+        self.assertEqual(s["hidden"]["seen_by_proxmox"], 3)
+        self.assertEqual(s["hidden"]["folders"], ["latest"])
+        self.assertTrue(
+            all(
+                p.startswith("/tank/sauvegardes/dump/latest/vzdump-")
+                for p in s["hidden"]["paths"]
+            )
+        )
+        trop = s["beyond_retention"]
+        self.assertEqual([(x["vmid"], x["count"]) for x in trop], [("101", 2)])
+        self.assertTrue(all("/latest/" in p for p in trop[0]["paths"]))
+        self.assertEqual([x["vmid"] for x in s["gone"]], ["555"])
+
+    def test_tout_vu_par_proxmox_ou_sans_sous_dossier(self):
+        s = self.section(vus=6)["storages"][0]
+        self.assertIsNone(s["hidden"])
+        shutil.rmtree(self.a.chemin("/tank/sauvegardes/dump/latest"))
+        systeme = FauxPvesm(0)
+        hpa.sauvegardes(self.a.racine, systeme, self.noms, self.z, [], MAINTENANT)
+        self.assertEqual(systeme.appels, [])
+
+    def test_conseils_en_lecture_seule(self):
+        section = self.section()
+        conseils = hpa.Conseils()
+        hpa.conseils_sauvegardes(section, self.noms, self.z, conseils, MAINTENANT)
+        par = {c["id"]: c for c in conseils.liste}
+        self.assertEqual(
+            sorted(par),
+            [
+                "backup_beyond_retention",
+                "backup_guest_gone",
+                "backup_leftover",
+                "backup_retention_hidden",
+                "backup_same_pool",
+            ],
+        )
+        cache = par["backup_retention_hidden"]
+        self.assertEqual(cache["priority"], "high")
+        self.assertIn(
+            "6 backup(s) under /tank/sauvegardes/dump but Proxmox sees 3",
+            cache["text"],
+        )
+        self.assertIn("sub-folder(s) (latest)", cache["text"])
+        self.assertIn(
+            "ls -1t /tank/sauvegardes/dump/latest | head -12",
+            cache["commands"],
+        )
+        self.assertIn("101 (ct-web): 2", par["backup_beyond_retention"]["text"])
+        for c in conseils.liste:
+            for commande in c["commands"]:
+                self.assertIsNone(
+                    re.search(r"(^|[\s;|&])(rm|xargs|unlink)\s", commande),
+                    commande,
+                )
+                self.assertNotIn("prune-backups", commande)
+
+    def test_sans_retention(self):
+        self.a.ecrire(
+            "/etc/pve/storage.cfg",
+            STORAGE_CFG.replace("\tprune-backups keep-last=2\n", ""),
+        )
+        for jours in (5, 6):
+            nom, _t = nom_sauvegarde("lxc", "101", jours)
+            self.a.ecrire("/tank/sauvegardes/dump/" + nom, "x")
+        section = self.section(vus=8)
+        s = section["storages"][0]
+        self.assertEqual(s["retention"], "")
+        self.assertEqual(s["beyond_retention"], [])
+        conseils = hpa.Conseils()
+        hpa.conseils_sauvegardes(section, self.noms, self.z, conseils, MAINTENANT)
+        sans = [c for c in conseils.liste if c["id"] == "backup_no_retention"]
+        self.assertEqual(sans[0]["priority"], "high")
+        self.assertIn("fill pool tank (used 85 %)", sans[0]["text"])
+
+    def test_retentions(self):
+        self.assertEqual(hpa.retention({"prune-backups": "keep-all=1"}), "")
+        self.assertEqual(
+            hpa.retention({"prune-backups": "keep-daily=7, keep-weekly=0"}),
+            "keep-daily=7",
+        )
+        self.assertEqual(hpa.retention({"maxfiles": "3"}), "maxfiles=3")
+        self.assertEqual(hpa.derniers_gardes("maxfiles=3"), 3)
+        self.assertIsNone(hpa.derniers_gardes("keep-last=2,keep-daily=7"))
+
+    def test_dumpdir_d_un_job_et_texte(self):
+        self.a.ecrire("/etc/vzdump.conf", "dumpdir: /mnt/externe/\n")
+        nom, _t = nom_sauvegarde("qemu", "120", 1)
+        self.a.ecrire("/mnt/externe/" + nom, "x")
+        section = self.section()
+        externe = section["storages"][1]
+        self.assertEqual(
+            (externe["storage"], externe["path"], externe["backups"]),
+            ("dumpdir", "/mnt/externe", 1),
+        )
+        self.assertIsNone(externe["hidden"])
+        texte = "\n".join(hpa._texte_sauvegardes(section, hpa.Rendu(False)))
+        self.assertIn("BACKUPS (vzdump)", texte)
+        self.assertIn(
+            "storage sauvegardes (/tank/sauvegardes/dump) - 6 backup(s)",
+            texte,
+        )
+        self.assertIn("retention: keep-last=2", texte)
+        self.assertIn(
+            "[LIMITING] 3 backup(s) in sub-folder(s) that Proxmox does not"
+            " see (latest)",
+            texte,
+        )
+        self.assertIn("beyond the retention: 101 (ct-web), 2 backup(s)", texte)
+        self.assertIn(
+            "job backup-exemple-1: schedule 02:00, storage sauvegardes,"
+            " guests all of them",
+            texte,
+        )
+        self.assertIn("backups of the last 3 days", texte)
+
+    def test_rien_a_dire_sans_stockage_ni_job(self):
+        a = Arbre(self)
+        self.assertIsNone(hpa.sauvegardes(a.racine, None, {}, None, None, MAINTENANT))
+
+    def test_parcours_borne(self):
+        with mock.patch.object(hpa, "SAUVEGARDES_ENTREES_MAX", 3):
+            s = self.section()["storages"][0]
+        self.assertFalse(s["complete"])
+
+    def test_profondeur_et_liens_jamais_suivis(self):
+        dump = "/tank/sauvegardes/dump"
+        nom3, _t = nom_sauvegarde("qemu", "120", 5)
+        nom4, _t = nom_sauvegarde("qemu", "120", 6)
+        self.a.ecrire(dump + "/a/b/c/" + nom3, "x")
+        self.a.ecrire(dump + "/a/b/c/d/" + nom4, "x")
+        self.a.lien(dump + "/boucle", "..")
+        self.a.lien(dump + "/autre", self.a.chemin("/tank"))
+        s = self.section(vus=3)["storages"][0]
+        self.assertEqual(s["backups"], 7)
+        chemins = s["hidden"]["paths"] + [
+            p for x in s["beyond_retention"] for p in x["paths"]
+        ]
+        self.assertIn(dump + "/a/b/c/" + nom3, chemins)
+        self.assertFalse(
+            any("/d/" in p or "boucle" in p or "autre" in p for p in chemins)
+        )
+
+    def test_retention_du_job_avant_celle_du_stockage(self):
+        """Ordre de vzdump : le job, puis le stockage, puis vzdump.conf.
+        Un job à keep-all=1 garde tout ; deux jobs aux rétentions
+        différentes ne donnent aucune liste au-delà de la rétention."""
+        job = JOBS_SAUVEGARDE + "\tprune-backups %s\n"
+        cas = (
+            (job % "keep-last=5", "keep-last=5", 0),
+            (job % "keep-all=1", "", 0),
+            (
+                job
+                % "keep-last=1"
+                + "\nvzdump: backup-exemple-2\n\tschedule sun 03:00\n"
+                "\tvmid 101\n\tstorage sauvegardes\n"
+                "\tprune-backups keep-last=5\n",
+                "keep-last=1 | keep-last=5",
+                0,
+            ),
+            # Un job désactivé n'élague rien : le stockage décide.
+            (job % "keep-last=5" + "\tenabled 0\n", "keep-last=2", 2),
+        )
+        for jobs, attendu, en_trop in cas:
+            with self.subTest(attendu=attendu):
+                self.a.ecrire("/etc/pve/jobs.cfg", jobs)
+                s = self.section()["storages"][0]
+                self.assertEqual(s["retention"], attendu)
+                self.assertEqual(
+                    sum(x["count"] for x in s["beyond_retention"]), en_trop
+                )
+        self.a.ecrire("/etc/pve/jobs.cfg", JOBS_SAUVEGARDE)
+        self.a.ecrire("/etc/vzdump.conf", "prune-backups: keep-last=1\n")
+        self.assertEqual(self.section()["storages"][0]["retention"], "keep-last=2")
+
+    def test_invite_d_un_autre_noeud_pas_disparu(self):
+        self.a.ecrire(
+            "/etc/pve/nodes/autre/qemu-server/555.conf", "name: vm-ailleurs\n"
+        )
+        s = self.section()["storages"][0]
+        self.assertEqual(s["gone"], [])
+        noms = {x["vmid"]: x["name"] for x in s["per_guest"]}
+        self.assertEqual(noms["555"], "vm-ailleurs")
+
+    def test_sauvegarde_protegee_jamais_au_dela(self):
+        recente, _t = nom_sauvegarde("lxc", "101", 1)
+        ancienne, _t = nom_sauvegarde("lxc", "101", 4)
+        self.a.ecrire("/tank/sauvegardes/dump/%s.protected" % recente, "")
+        section = self.section()
+        s = section["storages"][0]
+        trop = s["beyond_retention"]
+        self.assertEqual([(x["vmid"], x["count"]) for x in trop], [("101", 1)])
+        self.assertTrue(trop[0]["paths"][0].endswith("/" + ancienne))
+        par = {x["vmid"]: x for x in s["per_guest"]}
+        self.assertEqual(par["101"]["protected"], 1)
+        texte = "\n".join(hpa._texte_sauvegardes(section, hpa.Rendu(False)))
+        self.assertIn("1 protected", texte)
+
+    def test_pool_lu_dans_la_table_des_montages(self):
+        montages = hpa.lire_montages(self.a.racine)
+        self.assertEqual(
+            hpa._pool_du_dossier("/tank/sauvegardes/dump", montages), "tank"
+        )
+        # Sous la racine ZFS d'un hôte, un NFS ou un disque ext4 n'est sur
+        # aucun pool.
+        self.assertEqual(hpa._pool_du_dossier("/mnt/pve/nas/dump", montages), "")
+        self.assertEqual(hpa._pool_du_dossier("/mnt/disque usb/dump", montages), "")
+        self.assertEqual(hpa._pool_du_dossier("/var/lib/vz/dump", montages), "rpool")
+        self.assertEqual(hpa._pool_du_dossier("/tank/x", []), "")
+
+    def test_stockage_en_reseau_ou_desactive_non_parcouru(self):
+        self.a.ecrire(
+            "/etc/pve/storage.cfg",
+            STORAGE_CFG + "\nnfs: nas\n\tpath /mnt/pve/nas\n\tserver 192.0.2.10\n"
+            "\texport /export/sauvegardes\n\tcontent backup\n"
+            "\ndir: ancien\n\tpath /srv/ancien\n\tcontent backup\n\tdisable\n",
+        )
+        nom, _t = nom_sauvegarde("lxc", "101", 1)
+        self.a.ecrire("/mnt/pve/nas/dump/" + nom, "x")
+        self.a.ecrire("/srv/ancien/dump/" + nom, "x")
+        sonde = ("stat", "-f", "-c", "%T", "/mnt/pve/nas")
+        cas = (
+            (FauxSysteme(binaires=("pvesm",)), "network storage, not probed"),
+            (
+                FauxSysteme(binaires=("pvesm", "stat"), muettes=(sonde,)),
+                "network storage that did not answer within 10 s",
+            ),
+            (
+                FauxSysteme({sonde: (1, "")}, binaires=("pvesm", "stat")),
+                "network storage not readable",
+            ),
+            (
+                FauxSysteme({sonde: (0, "nfs\n")}, binaires=("pvesm", "stat")),
+                None,
+            ),
+        )
+        for systeme, raison in cas:
+            with self.subTest(raison=raison):
+                section = hpa.sauvegardes(
+                    self.a.racine, systeme, self.noms, self.z, [], MAINTENANT
+                )
+                par = {s["storage"]: s for s in section["storages"]}
+                self.assertEqual(par["nas"]["skipped"], raison)
+                self.assertEqual(par["nas"]["backups"], 0 if raison else 1)
+                self.assertEqual(par["ancien"]["skipped"], "storage disabled")
+                self.assertEqual(par["ancien"]["backups"], 0)
+                if systeme.which("stat"):
+                    self.assertIn(list(sonde), systeme.appels)
+                texte = "\n".join(hpa._texte_sauvegardes(section, hpa.Rendu(False)))
+                self.assertIn(
+                    "storage ancien (/srv/ancien/dump) - not walked: storage disabled",
+                    texte,
+                )
+
+    def test_pool_rempli_et_reste_recent(self):
+        os.utime(
+            self.a.chemin("/tank/sauvegardes/dump/vzdumptmp1234_101"),
+            (MAINTENANT - 3600, MAINTENANT - 3600),
+        )
+        section = self.section()
+        z = zfs_espace(
+            {"tank/subvol-101-disk-0": {"mountpoint": "/tank/x"}},
+            pools={"tank": {"size_bytes": 10000, "cap_pct": 90}},
+        )
+        conseils = hpa.Conseils()
+        hpa.conseils_sauvegardes(section, self.noms, z, conseils, MAINTENANT)
+        ids = [c["id"] for c in conseils.liste]
+        self.assertIn("backup_fill_pool", ids)
+        self.assertNotIn("backup_no_retention", ids)
+        # Un vzdumptmp d'une heure appartient à une sauvegarde en cours.
+        self.assertNotIn("backup_leftover", ids)
+
+    def test_dans_le_rapport_json(self):
+        a = hote_complet(self)
+        a.ecrire("/etc/pve/storage.cfg", STORAGE_CFG)
+        a.ecrire("/etc/pve/jobs.cfg", JOBS_SAUVEGARDE)
+        nom, _t = nom_sauvegarde("lxc", "101", 1)
+        a.ecrire("/tank/sauvegardes/dump/latest/" + nom, "x")
+        systeme = FauxPvesm(0)
+        code, sortie, _e, systeme = lancer_main(
+            self,
+            a,
+            ["--duration", "10", "--interval", "10", "--json"],
+            systeme,
+        )
+        self.assertEqual(code, 0)
+        donnees = json.loads(sortie)
+        s = donnees["backups"]["storages"][0]
+        self.assertEqual(s["hidden"]["seen_by_proxmox"], 0)
+        self.assertEqual(
+            [x for x in systeme.appels if x[0] == "pvesm"],
+            [["pvesm", "list", "sauvegardes", "--content", "backup"]],
+        )
+        ids = [x["id"] for x in donnees["suggestions"]]
+        self.assertIn("backup_retention_hidden", ids)
+        self.assertEqual(donnees["guest_config"]["checked"], 2)
+
+
+# ----------------------------------------------------------------------- #
+# Invité qui écrit beaucoup sur un pool rotatif
+# ----------------------------------------------------------------------- #
+def ligne_invite(vmid, genre, ecritures, pools_):
+    return {
+        "vmid": vmid,
+        "kind": genre,
+        "name": "invite-%s" % vmid,
+        "io_source": "zfs",
+        "writes_s_avg": ecritures,
+        "reads_s_avg": 1.0,
+        "pools": pools_,
+    }
+
+
+class TestEcrivains(unittest.TestCase):
+    ZFS = {
+        "pools": {
+            "tank": {"media": ["HDD"]},
+            "rapide": {"media": ["NVMe"]},
+        }
+    }
+
+    def conseils(self, invites, some=8.0, noms=None):
+        conseils = hpa.Conseils()
+        hpa.conseils_ecrivains(
+            invites, self.ZFS, {"some_avg": some}, noms or {}, conseils
+        )
+        return conseils.liste
+
+    def test_ecrivain_sur_pool_rotatif(self):
+        liste = self.conseils(
+            [
+                ligne_invite("101", "lxc", 30.0, ["tank"]),
+                ligne_invite("120", "vm", 15.0, ["tank"]),
+                ligne_invite("130", "vm", 5.0, ["rapide"]),
+            ],
+            noms={"120": ("vm", "vm-demo", "name: vm-demo\nagent: 1\n")},
+        )
+        self.assertEqual([c["id"] for c in liste], ["guest_heavy_writer"] * 2)
+        ct, vm = liste
+        self.assertIn("Container 101 (invite-101) makes 60 %", ct["text"])
+        self.assertIn("rotational pool tank", ct["text"])
+        self.assertTrue(ct["commands"][0].startswith("pct exec 101 -- sh -c "))
+        self.assertTrue(
+            vm["commands"][0].startswith("qm guest exec 120 --timeout 60 --")
+        )
+
+    def test_pool_rapide_attente_basse_ou_peu_d_ecritures(self):
+        rapide = [ligne_invite("130", "vm", 50.0, ["rapide"])]
+        self.assertEqual(self.conseils(rapide), [])
+        tank = [ligne_invite("101", "vm", 50.0, ["tank"])]
+        self.assertEqual(self.conseils(tank, some=1.0), [])
+        self.assertEqual(self.conseils([ligne_invite("101", "vm", 3.0, ["tank"])]), [])
+        sans_agent = self.conseils(tank)
+        self.assertTrue(sans_agent[0]["commands"][0].endswith("# inside the VM"))
+
+    def test_part_minimale_des_ecritures(self):
+        """Sous ECRIVAIN_PART_MIN des écritures des invités, aucun conseil,
+        même au-dessus de ECRIVAIN_OPS_MIN par seconde sur un pool
+        rotatif."""
+        liste = self.conseils(
+            [
+                ligne_invite("101", "lxc", 40.0, ["tank"]),
+                ligne_invite("120", "vm", 14.0, ["tank"]),
+                ligne_invite("140", "vm", 6.0, ["tank"]),
+            ]
+        )
+        self.assertEqual(len(liste), 1)
+        self.assertIn("Container 101", liste[0]["text"])
+
+
+# ----------------------------------------------------------------------- #
+# Configuration des invités au-delà de la perte de données
+# ----------------------------------------------------------------------- #
+class TestConfigInvites(unittest.TestCase):
+    def setUp(self):
+        a = self.a = Arbre(self)
+        a.ecrire(
+            "/etc/pve/lxc/101.conf",
+            "hostname: ct-web\nmemory: 2048\nonboot: 1\nunprivileged: 1\n"
+            "cores: 2\nrootfs: tank:subvol-101-disk-0,size=8G\n",
+        )
+        a.ecrire(
+            "/etc/pve/lxc/102.conf",
+            "hostname: ct-essai\nmemory: 512\nswap: 0\n"
+            "rootfs: tank:subvol-102-disk-0,size=8G\n"
+            "mp0: /srv/partage,mp=/mnt/partage\n"
+            "lxc.apparmor.profile: unconfined\nlock: backup\n"
+            "unused0: tank:subvol-102-disk-9\n",
+        )
+        a.ecrire(
+            "/etc/pve/qemu-server/120.conf",
+            "name: vm-demo\nmemory: 16384\nballoon: 0\nonboot: 1\n"
+            "scsi0: tank:vm-120-disk-0,size=32G\n"
+            "scsi1: tank:vm-120-disk-1,discard=on,size=8G\n"
+            "ide2: tank:vm-120-cloudinit,media=cdrom\n"
+            "net0: e1000=BC:24:11:00:00:01,bridge=vmbr0\n",
+        )
+        a.ecrire(
+            "/etc/pve/qemu-server/121.conf",
+            "name: vm-saine\nmemory: 2048\nonboot: 1\nagent: 1\n"
+            "scsi0: tank:vm-121-disk-0,discard=on,size=32G\n"
+            "net0: virtio=BC:24:11:00:00:02,bridge=vmbr0\n",
+        )
+        a.ecrire(
+            "/etc/pve/qemu-server/9000.conf",
+            "name: modele\ntemplate: 1\nscsi0: tank:base-9000-disk-0\n",
+        )
+        for chemin_cg in (
+            "lxc/101",
+            "lxc/102",
+            "qemu.slice/120.scope",
+            "qemu.slice/121.scope",
+        ):
+            a.dossier("/sys/fs/cgroup/" + chemin_cg)
+        a.ecrire("/etc/pve/jobs.cfg", JOBS_SAUVEGARDE)
+        a.ecrire("/etc/pve/storage.cfg", STORAGE_CFG)
+        a.ecrire(
+            "/var/log/pve/tasks/active",
+            "UPID:pve-exemple:00001005:0001F00D:6543210F:vzdump:102:root@pam:\n",
+        )
+        a.dossier("/proc/%d" % 0x1005)
+
+    def config(self, mem_gib=64, graves=(), zfs=None, anciens=None):
+        conseils = hpa.Conseils()
+        res = hpa.config_invites(
+            self.a.racine,
+            hpa.noms_invites(self.a.racine),
+            faits(mem_total_kib=mem_gib * 1048576),
+            {"pools": {}, "snapshots": []} if zfs is None else zfs,
+            conseils,
+            set(graves),
+            anciens or {},
+        )
+        return res, {c["id"]: c for c in conseils.liste}, conseils.liste
+
+    def test_constats(self):
+        res, par, _liste = self.config()
+        self.assertEqual(res["checked"], 4)
+        self.assertEqual(
+            sorted(par),
+            [
+                "ct_apparmor_unconfined",
+                "ct_privileged",
+                "guest_no_onboot",
+                "vm_disk_no_discard",
+                "vm_nic_emulated",
+                "vm_no_agent",
+            ],
+        )
+        self.assertEqual(par["guest_no_onboot"]["commands"], ["pct set 102 --onboot 1"])
+        self.assertEqual(
+            par["vm_nic_emulated"]["commands"],
+            ["qm set 120 --net0 virtio=BC:24:11:00:00:01,bridge=vmbr0"],
+        )
+        discard = par["vm_disk_no_discard"]
+        self.assertIn("disk(s) scsi0 without discard=on", discard["text"])
+        self.assertEqual(
+            discard["commands"][0],
+            "qm set 120 --scsi0 tank:vm-120-disk-0,size=32G,discard=on"
+            "   # applied at the next stop and start of the VM",
+        )
+        # Sans agent, fstrim se lance dans la VM, pas par qm guest exec.
+        self.assertTrue(
+            discard["commands"][-1].startswith("fstrim -av   # inside the VM")
+        )
+        self.assertTrue(all("9000" not in c["text"] for c in par.values()))
+
+    def test_notes_et_lignes_ok(self):
+        res, _par, _liste = self.config()
+        notes = "\n".join(res["notes"])
+        for attendu in (
+            "Container 102 (ct-essai): locked (backup) by a task running now (vzdump)",
+            "1 unused disk(s) kept (tank:subvol-102-disk-9)",
+            "mp0 (/mnt/partage) is a folder of the host (/srv/partage)",
+            "Container 102 (ct-essai): no processor limit",
+            "512 MiB of memory and no swap",
+            "VM 120 (vm-demo): 16 GiB of memory without ballooning",
+        ):
+            self.assertIn(attendu, notes)
+        ok = {x.split(":")[0]: x for x in res["ok"]}
+        self.assertIn(
+            "starts with the host, in a backup job, guest agent enabled,"
+            " every disk in the backups, none with an unsafe cache, no old"
+            " snapshot",
+            ok["VM 121 (vm-saine)"],
+        )
+        self.assertIn("unprivileged", ok["Container 101 (ct-web)"])
+
+    def test_invite_avec_perte_de_donnees_sans_ligne_ok(self):
+        res, _par, _l = self.config(graves={"121"}, anciens={"101": {}})
+        ok = {x.split(":")[0]: x for x in res["ok"]}
+        self.assertNotIn("VM 121 (vm-saine)", ok)
+        self.assertNotIn("no old snapshot", ok["Container 101 (ct-web)"])
+        res, _par, _l = self.config(zfs={"pools": {}, "snapshots": None})
+        self.assertFalse(any("no old snapshot" in x for x in res["ok"]))
+
+    def test_sans_zfs_pas_de_discard(self):
+        _res, par, _l = self.config(zfs={})
+        self.assertNotIn("vm_disk_no_discard", par)
+
+    def test_discard_ignore_remplace_et_stockage_hors_zfs(self):
+        """discard=ignore est remplacé, jamais doublé (qm set refuse une
+        clé répétée) ; un disque d'un stockage hors ZFS n'est pas
+        signalé, même sur un hôte qui a un pool."""
+        self.a.ecrire(
+            "/etc/pve/qemu-server/120.conf",
+            "name: vm-demo\nmemory: 2048\nonboot: 1\nagent: 1\n"
+            "scsi0: tank:vm-120-disk-0,discard=ignore,size=32G\n"
+            "scsi1: local-lvm:vm-120-disk-1,size=8G\n",
+        )
+        _res, par, _l = self.config()
+        discard = par["vm_disk_no_discard"]
+        self.assertIn("disk(s) scsi0 without discard=on", discard["text"])
+        self.assertEqual(
+            discard["commands"][0],
+            "qm set 120 --scsi0 tank:vm-120-disk-0,size=32G,discard=on"
+            "   # applied at the next stop and start of the VM",
+        )
+        self.assertFalse(any("scsi1" in c for c in discard["commands"]))
+
+    def test_memoire_promise_sur_zfs(self):
+        # 2 + 0.5 + 16 + 2 Gio promis pour 24 Gio : 85 %.
+        _res, par, _l = self.config(mem_gib=24)
+        self.assertIn(
+            "promised 85 % of the memory",
+            par["guests_memory_high_zfs"]["text"],
+        )
+        _res, par, _l = self.config(mem_gib=64)
+        self.assertNotIn("guests_memory_high_zfs", par)
+        # Au-delà de la RAM : conseils_perte_donnees le dit déjà.
+        _res, par, _l = self.config(mem_gib=16)
+        self.assertNotIn("guests_memory_high_zfs", par)
+
+    def test_texte_de_la_section(self):
+        res, _par, _l = self.config()
+        texte = "\n".join(hpa._texte_config_invites(res, hpa.Rendu(False)))
+        self.assertIn("GUEST CONFIGURATIONS - 4 container(s) and VM(s)", texte)
+        self.assertIn("[OK] VM 121 (vm-saine)", texte)
+        self.assertIn("note: VM 120 (vm-demo): 16 GiB", texte)
+
+    def test_ensemble_des_invites_graves(self):
+        self.a.ecrire(
+            "/etc/pve/qemu-server/122.conf",
+            "name: vm-risquee\nscsi0: tank:vm-122-disk-0,cache=unsafe\n",
+        )
+        graves = hpa.conseils_config_vm(hpa.noms_invites(self.a.racine), hpa.Conseils())
+        self.assertEqual(graves, {"122"})
 
 
 if __name__ == "__main__":

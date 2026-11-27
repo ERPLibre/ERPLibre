@@ -297,7 +297,7 @@ TODO › Exécuter › Production
                             odoo.conf (valider, précharger, réduire),
                             préchauffage d'une URL publique, cette instance
                             avec ses paquets d'assets
-[6] Audit de l'hôte         audit de ce poste, ses réglages
+[6] Audit de l'hôte         audit de ce poste, ses réglages, rapport JSON
 ── Configurer ──
 [7] Minuteries systemd      état et credentials, sauvegarde : installer ou
                             mettre à jour, retirer ; préchauffage après
