@@ -6879,6 +6879,10 @@ TRANSLATIONS = {
         "fr": "Exceptions du cache retirées :",
         "en": "Cache exceptions removed:",
     },
+    "Cache exception not removed:": {
+        "fr": "Exception du cache non retirée :",
+        "en": "Cache exception not removed:",
+    },
     "Exceptions:": {"fr": "Exceptions :", "en": "Exceptions:"},
     "with no VM left": {
         "fr": "sans VM",

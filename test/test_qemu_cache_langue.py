@@ -46,7 +46,7 @@ class TestLOptionDeLangue(unittest.TestCase):
         with mock.patch.object(menu, "get_lang", return_value="en"):
             cmd = menu.bypass_retrait_cmd("52:54:00:00:00:04")
         self.assertIn("--lang en", cmd)
-        self.assertTrue(cmd.endswith("| sudo nft -f -"))
+        self.assertIn("| sudo nft -f -", cmd)
 
 
 class TestCeQueLeMenuLit(unittest.TestCase):

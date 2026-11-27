@@ -2541,21 +2541,31 @@ class ProxmoxMenuMixin:
         )
         # Le binaire écrit le fichier d'exceptions et rend sur sa sortie le
         # geste à chaud ; sans nft, seul le redémarrage du service repose la
-        # chaîne entière.
+        # chaîne entière. shell_bypass rend le code du BINAIRE : un tube
+        # direct vers nft rendrait 0 sur un refus, et l'hôte serait dit
+        # soustrait au cache alors que ses invités y passent encore.
         # « sudo -n » dans un bloc sudo_non_interactif : derrière le suivi,
         # une invite de mot de passe attendrait sans que personne la voie.
         sudo = qemu_privilege._sudo()
         if shutil.which("nft"):
-            cmd = [*sudo, "sh", "-c", f"{geste} | nft -f -"]
+            cmd = [*sudo, "sh", "-c", mod.shell_bypass(geste)]
         else:
             cmd = [*sudo, "sh", "-c", geste]
+        # Un refus va aussi au journal de la VM : l'invité, sans exception
+        # ni autorité, échoue plus tard sur le certificat du cache, et c'est
+        # ce journal qu'on rouvre alors.
         try:
             fini = subprocess.run(cmd, capture_output=True, text=True)
         except (OSError, subprocess.SubprocessError) as souci:
-            print(f"  ⚠ {t('download cache bypass not set')} ({souci})")
+            self._pve_note(vm, f"  ⚠ {t('download cache bypass not set')} ({souci})")
             return False
         if fini.returncode:
-            print(f"  ⚠ {t('download cache bypass not set')} ({fini.returncode})")
+            motif = (fini.stderr or "").strip().splitlines()
+            self._pve_note(
+                vm,
+                f"  ⚠ {t('download cache bypass not set')} ({fini.returncode})"
+                + (f" : {motif[-1]}" if motif else ""),
+            )
             return False
         self._pve_note(vm, f"  ✓ {t('host taken out of the download cache')} : {nom}")
         self._pve_note(vm, f"    {t('its own downloads stop being cached too.')}")

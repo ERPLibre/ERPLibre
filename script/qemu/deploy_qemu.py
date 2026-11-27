@@ -5090,6 +5090,9 @@ def cache_family(distro: str) -> str:
 # laisserait la fenêtre où cloud-init télécharge déjà.
 CACHE_BIN = "/usr/local/bin/erplibre_go_qemu_cache"
 CACHE_SERVICE = "erplibre-go-qemu-cache.service"
+# La table nft que le service pose au démarrage et retire à l'arrêt : sa
+# présence dit que l'ensemble des exceptions s'applique en ce moment.
+CACHE_TABLE = "erplibre_qemu_cache"
 
 # Le préfixe que QEMU/KVM se voit attribuer. S'en écarter ferait passer la VM
 # pour une machine d'un autre constructeur auprès de ce qui lit les OUI.
@@ -5258,10 +5261,46 @@ def shell_bypass(geste: str, nft: str = "nft") -> str:
     l'affectation rend le code de la substitution ; nft n'est pas lancé.
 
     `nft` est la commande qui lance nft, privilège compris (« sudo nft »)
-    quand la ligne ne tourne pas déjà en root. Sert à chaque geste du
-    binaire sur la liste des exceptions : pose, retrait, ménage.
+    quand la ligne ne tourne pas déjà en root. Sert à la pose d'une
+    exception, et au retrait quand la table du cache est posée
+    (shell_bypass_retrait).
     """
     return f'regle=$({geste}) && printf "%s\\n" "$regle" | {nft} -f -'
+
+
+def shell_bypass_retrait(geste: str, sudo: str = "sudo") -> str:
+    """Ligne sh qui retire une exception par `geste` (« … --bypass-del »),
+    du fichier ET des règles qui s'appliquent, selon ce que l'hôte a posé.
+
+    Rend un code non nul seulement si l'exception reste active quelque part,
+    et rend 0 si elle ne l'est plus nulle part. Un retrait réussi ne passe
+    donc pas pour un échec sur un hôte dont le service est arrêté, ni sur un
+    hôte sans nft.
+
+    - Table nft du cache présente : le geste rendu va à « nft -f - » par
+      shell_bypass. L'ensemble garde l'exception tant que nft ne l'a pas
+      retirée : un échec de nft est un échec du retrait.
+    - Pas de table, service actif : règles iptables, sans ensemble nommé. Le
+      service s'arrête AVANT le geste, son arrêt ne défaisant que les règles
+      des MAC encore dans le fichier ; il repart quel que soit le sort du
+      geste, et la ligne rend le code du geste.
+    - Service arrêté : aucune règle ne s'applique et le fichier suffit. nft
+      n'est pas lancé : faute de table, il échouerait sur une exception bel
+      et bien retirée.
+
+    `sudo` préfixe chaque commande privilégiée (« sudo », « sudo -n ») ;
+    `geste` porte déjà le sien. La sortie du geste n'est lue que par nft, et
+    va à /dev/null dans les deux autres cas ; son message reste sur stderr.
+    """
+    return (
+        f"if {sudo} nft list table ip {CACHE_TABLE} >/dev/null 2>&1; then"
+        f" {shell_bypass(geste, nft=f'{sudo} nft')};"
+        f" elif systemctl is-active --quiet {CACHE_SERVICE}; then"
+        f" {sudo} systemctl stop {CACHE_SERVICE}"
+        f" && {{ {geste} >/dev/null; code=$?;"
+        f" {sudo} systemctl start {CACHE_SERVICE}; [ $code -eq 0 ]; }};"
+        f" else {geste} >/dev/null; fi"
+    )
 
 
 def langue_des_messages(args: argparse.Namespace) -> str:
