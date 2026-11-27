@@ -26,7 +26,7 @@ import re
 import sys
 import tempfile
 import unittest
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -134,7 +134,7 @@ class FauxRunner:
 def _sonder(runner):
     with (
         mock.patch.object(DQ.shutil, "which", return_value="/bin/timeout"),
-        mock.patch.object(DQ, "virtinst_env", return_value=["env"]),
+        mock.patch.object(DQ, "virtinst_env", lambda _r: nullcontext(["env"])),
         mock.patch.object(DQ, "sonde_nom", return_value="erplibre-fwprobe-x"),
         redirect_stdout(io.StringIO()),
     ):

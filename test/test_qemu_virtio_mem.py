@@ -540,6 +540,14 @@ class DeployQemu(unittest.TestCase):
             mock.patch.object(DQ, "host_arch", return_value="amd64"),
             mock.patch.object(DQ, "kvm_available", return_value=True),
             mock.patch.object(DQ, "os") as faux_os,
+            # Un préfixe fixe : le vrai crée un répertoire au nom tiré au
+            # hasard à chaque appel, et deux commandes ne se compareraient
+            # plus octet pour octet.
+            mock.patch.object(
+                DQ,
+                "virtinst_env",
+                lambda _runner: contextlib.nullcontext(["env"]),
+            ),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             faux_os.getuid.return_value = 1000
