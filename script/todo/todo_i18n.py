@@ -864,6 +864,19 @@ TRANSLATIONS = {
         "fr": "🧩 Extension - Recharger ou préférences",
         "en": "🧩 Extension - Reload or preferences",
     },
+    "Suggested GNOME extensions - Install the developer set": {
+        "fr": "🧰 Extensions GNOME suggérées - Installer le lot du développeur",
+        "en": "🧰 Suggested GNOME extensions - Install the developer set",
+    },
+    "No known package manager: site extensions only.": {
+        "fr": "Aucun gestionnaire de paquets connu : extensions du site seulement.",
+        "en": "No known package manager: site extensions only.",
+    },
+    "Packages": {"fr": "Paquets", "en": "Packages"},
+    "sudo asks for its password before installing.": {
+        "fr": "sudo demande son mot de passe avant d'installer.",
+        "en": "sudo asks for its password before installing.",
+    },
     "The Stream Deck service is not installed:"
     " make erplibre_home_streamdeck_install": {
         "fr": "Le service Stream Deck n'est pas installé :"
