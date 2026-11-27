@@ -2051,11 +2051,11 @@ class TodoUpgrade:
         database_name_upgrade = None
         lst_module_missing_next_version = []
         lst_module_to_delete = []
-        lst_module_to_delete_last_version = []
         for index, next_version in enumerate(lst_next_version):
             # Reinit the list
-            lst_module_missing_last_version = lst_module_missing_next_version[:]
-            lst_module_to_delete_last_version.extend(lst_module_to_delete)
+            lst_module_missing_last_version = lst_module_missing_next_version[
+                :
+            ]
             lst_module_to_delete = []
 
             msg = f"4.{index} - Ready to work with version {next_version}"
@@ -2234,12 +2234,12 @@ class TodoUpgrade:
                         continue
                     lst_module_to_analyse_updated.append(bd_module)
 
-                # TODO remove from list past module deleted
-                lst_module_to_check = [
-                    a
-                    for a in lst_module_to_analyse_updated
-                    if a not in lst_module_to_delete_last_version
-                ]
+                # Pas de filtre sur les modules retirés aux paliers
+                # précédents : la liste vient de la base, qui ne porte plus
+                # ceux-là. Un module auto_install retiré à un palier y
+                # revient quand un palier plus haut a de nouveau son code,
+                # et doit être revu au suivant qui ne l'a plus.
+                lst_module_to_check = lst_module_to_analyse_updated
                 (
                     lst_module_missing_next_version,
                     lst_module_duplicate_next_version,
