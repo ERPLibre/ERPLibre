@@ -191,11 +191,19 @@ class TestUniteSystemd(unittest.TestCase):
             f'UNIT="{unit}"\n'
             "ecrire_unite\n"
         )
+        # EL_PURGE_AGE et EL_MAX_SIZE définis, même vides, empêchent le
+        # script de relire le fichier env d'un cache installé sur l'hôte.
+        env = dict(
+            os.environ,
+            PATH=os.pathsep.join(chemins),
+            EL_PURGE_AGE="",
+            EL_MAX_SIZE="",
+        )
         r = subprocess.run(
             [shutil.which("bash"), "-c", prelude],
             capture_output=True,
             text=True,
-            env=dict(os.environ, PATH=os.pathsep.join(chemins)),
+            env=env,
         )
         if r.returncode != 0 or not unit.is_file():
             raise AssertionError(
