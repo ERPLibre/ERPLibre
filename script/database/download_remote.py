@@ -131,11 +131,9 @@ if __name__ == "__main__":
     # La journalisation se règle ici et non à l'import : un module qui
     # l'importe garde la sienne.
     logging.basicConfig(level=logging.INFO)
-    # Add a simple check to ensure the user has configured the variables
-    if (
-        ODOO_URL == "http://localhost:8069"
-        and DATABASE_NAME == "your_database_name"
-    ):
+    # The variables ship empty: an unset URL or database name stops the
+    # script before any request.
+    if not ODOO_URL or not DATABASE_NAME:
         logger.error(
             "Please configure the ODOO_URL, DATABASE_NAME, and MASTER_PASSWORD variables at the start of the script."
         )

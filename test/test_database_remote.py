@@ -280,13 +280,10 @@ class TestTelechargementOdoo(unittest.TestCase):
 class TestDownloadRemoteCommeScript(unittest.TestCase):
     """Le bloc __main__ de download_remote.py."""
 
-    @unittest.expectedFailure
     def test_un_script_non_regle_s_arrete_avant_toute_requete(self):
-        """DÉFAUT : le garde compare ODOO_URL à « http://localhost:8069 » et
-        DATABASE_NAME à « your_database_name », alors que les deux valent
-        "" dans le fichier : il ne se déclenche jamais. Le script non réglé
-        envoie sa requête à l'URL relative « /web/database/backup »,
-        journalise l'échec et sort en code 0."""
+        """ODOO_URL et DATABASE_NAME valent "" dans le fichier : le garde
+        les trouve vides et quitte en code 1, sans envoyer de requête à
+        l'URL relative « /web/database/backup »."""
         chemin = RACINE / "script/database/download_remote.py"
         with (
             mock.patch.object(logging, "basicConfig"),
@@ -303,7 +300,7 @@ class TestDownloadRemoteCommeScript(unittest.TestCase):
                 code = 0
             except SystemExit as sortie:
                 code = sortie.code
-        self.assertNotEqual(0, code)
+        self.assertEqual(1, code)
         post.assert_not_called()
 
 
