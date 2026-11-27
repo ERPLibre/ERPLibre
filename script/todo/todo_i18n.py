@@ -30935,10 +30935,6 @@ TRANSLATIONS = {
         "fr": "{count} courriel(s) en échec dans les {days} dernier(s) jour(s) :",
         "en": "{count} failed mail(s) in the last {days} day(s):",
     },
-    "The scheduled action 'Mail: Email Queue Manager' sends them at its next run.": {
-        "fr": "L'action planifiée « Mail: Email Queue Manager » les envoie à son prochain passage.",
-        "en": "The scheduled action 'Mail: Email Queue Manager' sends them at its next run.",
-    },
     "Would resend {count} mail(s): {ids}": {
         "fr": "Renverrait {count} courriel(s) : {ids}",
         "en": "Would resend {count} mail(s): {ids}",
@@ -30983,10 +30979,6 @@ TRANSLATIONS = {
         "fr": "Courriels en échec des DAYS derniers jours ; par défaut : {days}.",
         "en": "Failed mails of the last DAYS days; default: {days}.",
     },
-    "Maximum seconds for the Odoo shell; default: {seconds}.": {
-        "fr": "Durée maximale du shell d'Odoo, en secondes ; par défaut : {seconds}.",
-        "en": "Maximum seconds for the Odoo shell; default: {seconds}.",
-    },
     "{path} is missing: the Odoo shell cannot be run.": {
         "fr": "{path} manque : le shell d'Odoo ne peut pas être lancé.",
         "en": "{path} is missing: the Odoo shell cannot be run.",
@@ -31026,10 +31018,6 @@ TRANSLATIONS = {
     "How many of the oldest? [{count}]: ": {
         "fr": "Combien des plus anciens ? [{count}] : ",
         "en": "How many of the oldest? [{count}]: ",
-    },
-    "Resend: [a]ll ({count})  [o]ldest batch  [i]ds  [n]one [n]: ": {
-        "fr": "Renvoyer : [a] tous ({count})  [o] les plus anciens  [i] des ids  [n] aucun [n] : ",
-        "en": "Resend: [a]ll ({count})  [o]ldest batch  [i]ds  [n]one [n]: ",
     },
     "ERROR/CRITICAL records whose header line or final exception matches REGEX do not fail; repeatable.": {
         "fr": "Les enregistrements ERROR/CRITICAL dont la ligne d'en-tête ou l'exception finale correspond à REGEX ne font pas échouer ; répétable.",
@@ -34776,6 +34764,527 @@ TRANSLATIONS = {
             "Reading the database requires sudo or the account of the unit:"
             " run with sudo?"
         ),
+    },
+    # Production - courriels : envoi espacé ou immédiat, trace, adresses,
+    # serveurs, toutes les bases, limite par session (mail_retry,
+    # email_check, health_check, ops_menu)
+    "No database: give --db to resend.": {
+        "fr": "Aucune base : donnez --db pour renvoyer.",
+        "en": "No database: give --db to resend.",
+    },
+    "{count} mail(s) sent ({ids}).": {
+        "fr": "{count} courriel(s) envoyé(s) ({ids}).",
+        "en": "{count} mail(s) sent ({ids}).",
+    },
+    (
+        "{count} mail(s) handled then deleted by Odoo (auto_delete: sent, or"
+        " dropped for an invalid address) ({ids})."
+    ): {
+        "fr": (
+            "{count} courriel(s) traité(s) puis supprimé(s) par Odoo"
+            " (auto_delete : envoyé(s), ou écarté(s) pour une adresse"
+            " invalide) ({ids})."
+        ),
+        "en": (
+            "{count} mail(s) handled then deleted by Odoo (auto_delete: sent,"
+            " or dropped for an invalid address) ({ids})."
+        ),
+    },
+    "{count} mail(s) failed again ({ids}): list them again.": {
+        "fr": ("{count} courriel(s) de nouveau en échec ({ids}) : relancez la liste."),
+        "en": "{count} mail(s) failed again ({ids}): list them again.",
+    },
+    "{count} mail(s) still queued ({ids}).": {
+        "fr": "{count} courriel(s) encore en file ({ids}).",
+        "en": "{count} mail(s) still queued ({ids}).",
+    },
+    "{count} mail(s) cancelled ({ids}).": {
+        "fr": "{count} courriel(s) annulé(s) ({ids}).",
+        "en": "{count} mail(s) cancelled ({ids}).",
+    },
+    ("{count} mail(s) raised an error in the Odoo shell and stay failed ({ids})."): {
+        "fr": (
+            "{count} courriel(s) ont levé une erreur dans le shell d'Odoo et"
+            " restent en échec ({ids})."
+        ),
+        "en": (
+            "{count} mail(s) raised an error in the Odoo shell and stay failed ({ids})."
+        ),
+    },
+    (
+        "Send the chosen mails one by one, each in its own SMTP session,"
+        " SECONDS apart; 0 (default) requeues them for the scheduled action."
+        " Setting mail.session.batch.size in Odoo is the native way to split"
+        " the sending."
+    ): {
+        "fr": (
+            "Envoyer les courriels choisis un par un, chacun dans sa propre"
+            " session SMTP, à SECONDS secondes d'intervalle ; 0 (défaut) les"
+            " remet en file pour l'action planifiée. Régler"
+            " mail.session.batch.size dans Odoo est la façon native de"
+            " découper l'envoi."
+        ),
+        "en": (
+            "Send the chosen mails one by one, each in its own SMTP session,"
+            " SECONDS apart; 0 (default) requeues them for the scheduled"
+            " action. Setting mail.session.batch.size in Odoo is the native"
+            " way to split the sending."
+        ),
+    },
+    (
+        "After the requeue, send the chosen mails right away"
+        " (process_email_queue) and report each one, instead of waiting for"
+        " the scheduled action."
+    ): {
+        "fr": (
+            "Après la remise en file, envoyer tout de suite les courriels"
+            " choisis (process_email_queue) et rapporter chacun, au lieu"
+            " d'attendre l'action planifiée."
+        ),
+        "en": (
+            "After the requeue, send the chosen mails right away"
+            " (process_email_queue) and report each one, instead of waiting"
+            " for the scheduled action."
+        ),
+    },
+    (
+        "Also list the N latest sent mails, read-only; mails deleted once"
+        " sent (auto_delete) do not appear."
+    ): {
+        "fr": (
+            "Lister aussi les N derniers courriels envoyés, en lecture seule"
+            " ; les courriels supprimés une fois envoyés (auto_delete) n'y"
+            " figurent pas."
+        ),
+        "en": (
+            "Also list the N latest sent mails, read-only; mails deleted once"
+            " sent (auto_delete) do not appear."
+        ),
+    },
+    (
+        "Also count, read-only, the failed and queued mails of every database"
+        " of the server that has a mail_mail table; no resend."
+    ): {
+        "fr": (
+            "Compter aussi, en lecture seule, les courriels en échec et en"
+            " file de chaque base du serveur qui a une table mail_mail ;"
+            " aucun renvoi."
+        ),
+        "en": (
+            "Also count, read-only, the failed and queued mails of every"
+            " database of the server that has a mail_mail table; no resend."
+        ),
+    },
+    "--all-databases is read-only: it cannot be combined with --resend.": {
+        "fr": (
+            "--all-databases ne fait que lire : il ne se combine pas avec --resend."
+        ),
+        "en": ("--all-databases is read-only: it cannot be combined with --resend."),
+    },
+    "--send-now goes with a resend, not with --list or --all-databases.": {
+        "fr": ("--send-now accompagne un renvoi, pas --list ni --all-databases."),
+        "en": ("--send-now goes with a resend, not with --list or --all-databases."),
+    },
+    "none found: every database only": {
+        "fr": "introuvable : toutes les bases seulement",
+        "en": "none found: every database only",
+    },
+    "Through": {
+        "fr": "Par",
+        "en": "Through",
+    },
+    "Suspicious address: {address} — {reason}": {
+        "fr": "Adresse suspecte : {address} — {reason}",
+        "en": "Suspicious address: {address} — {reason}",
+    },
+    (
+        "Last {count} sent mail(s), most recent first (mails deleted once"
+        " sent, auto_delete, do not appear):"
+    ): {
+        "fr": (
+            "{count} dernier(s) courriel(s) envoyé(s), du plus récent au plus"
+            " ancien (les courriels supprimés une fois envoyés, auto_delete,"
+            " n'y figurent pas) :"
+        ),
+        "en": (
+            "Last {count} sent mail(s), most recent first (mails deleted once"
+            " sent, auto_delete, do not appear):"
+        ),
+    },
+    "{count} mail(s) in state {state} ({ids}).": {
+        "fr": "{count} courriel(s) à l'état {state} ({ids}).",
+        "en": "{count} mail(s) in state {state} ({ids}).",
+    },
+    (
+        "The scheduled action 'Mail: Email Queue Manager' sends them at its"
+        " next run, every hour by default in Odoo 18. To send now:"
+        " --send-now, or in Odoo, Settings > Technical > Scheduled Actions >"
+        " Mail: Email Queue Manager > Run Manually. Run this tool again to"
+        " see what failed again."
+    ): {
+        "fr": (
+            "L'action planifiée « Mail: Email Queue Manager » les envoie à"
+            " son prochain passage, toutes les heures par défaut en Odoo 18."
+            " Pour envoyer tout de suite : --send-now, ou dans Odoo,"
+            " Paramètres > Technique > Actions planifiées > Mail: Email Queue"
+            " Manager > Exécuter manuellement. Relancez cet outil pour voir"
+            " ce qui a de nouveau échoué."
+        ),
+        "en": (
+            "The scheduled action 'Mail: Email Queue Manager' sends them at"
+            " its next run, every hour by default in Odoo 18. To send now:"
+            " --send-now, or in Odoo, Settings > Technical > Scheduled"
+            " Actions > Mail: Email Queue Manager > Run Manually. Run this"
+            " tool again to see what failed again."
+        ),
+    },
+    "Odoo shell time limit: {seconds} s": {
+        "fr": "Délai du shell d'Odoo : {seconds} s",
+        "en": "Odoo shell time limit: {seconds} s",
+    },
+    "Failed (last {days} day(s)) and queued mails per database, read-only:": {
+        "fr": (
+            "Courriels en échec ({days} dernier(s) jour(s)) et en file par"
+            " base, en lecture seule :"
+        ),
+        "en": ("Failed (last {days} day(s)) and queued mails per database, read-only:"),
+    },
+    "Resend in one database at a time: --db DATABASE.": {
+        "fr": "Renvoyez une base à la fois : --db BASE.",
+        "en": "Resend in one database at a time: --db DATABASE.",
+    },
+    ("Send {count} mail(s) one by one through the Odoo shell, {seconds} s apart…"): {
+        "fr": (
+            "Envoi de {count} courriel(s) un par un par le shell d'Odoo, à"
+            " {seconds} s d'intervalle…"
+        ),
+        "en": (
+            "Send {count} mail(s) one by one through the Odoo shell, {seconds} s apart…"
+        ),
+    },
+    (
+        "{count} mail(s) have a recipient address that is invalid or probably"
+        " misspelled: correct it in Odoo, on the linked document or the"
+        " contact, then resend."
+    ): {
+        "fr": (
+            "{count} courriel(s) ont une adresse de destinataire invalide ou"
+            " probablement mal tapée : corrigez-la dans Odoo, sur le document"
+            " lié ou le contact, puis renvoyez."
+        ),
+        "en": (
+            "{count} mail(s) have a recipient address that is invalid or"
+            " probably misspelled: correct it in Odoo, on the linked document"
+            " or the contact, then resend."
+        ),
+    },
+    (
+        "The resend trace could not be written: logger failed and {path} is"
+        " not writable; note the resend yourself."
+    ): {
+        "fr": (
+            "La trace du renvoi n'a pas pu s'écrire : logger a échoué et"
+            " {path} n'est pas inscriptible ; notez le renvoi vous-même."
+        ),
+        "en": (
+            "The resend trace could not be written: logger failed and {path}"
+            " is not writable; note the resend yourself."
+        ),
+    },
+    "expected seconds from 0 (no spacing) to {maximum}: {value}": {
+        "fr": ("secondes attendues de 0 (sans espacement) à {maximum} : {value}"),
+        "en": "expected seconds from 0 (no spacing) to {maximum}: {value}",
+    },
+    "expected a number of mails from 1 to {maximum}: {value}": {
+        "fr": "nombre de courriels attendu de 1 à {maximum} : {value}",
+        "en": "expected a number of mails from 1 to {maximum}: {value}",
+    },
+    (
+        "Maximum seconds for the Odoo shell; default: {seconds}. Sending"
+        " mails adds the interval and 60 s per mail."
+    ): {
+        "fr": (
+            "Secondes au plus pour le shell d'Odoo ; défaut : {seconds}."
+            " L'envoi des courriels ajoute l'intervalle et 60 s par courriel."
+        ),
+        "en": (
+            "Maximum seconds for the Odoo shell; default: {seconds}. Sending"
+            " mails adds the interval and 60 s per mail."
+        ),
+    },
+    "{database}: not read ({error})": {
+        "fr": "{database} : non lue ({error})",
+        "en": "{database}: not read ({error})",
+    },
+    "{database}: {failed} failed, {queued} queued": {
+        "fr": "{database} : {failed} en échec, {queued} en file",
+        "en": "{database}: {failed} failed, {queued} queued",
+    },
+    "Only the first {count} databases are read.": {
+        "fr": "Seules les {count} premières bases sont lues.",
+        "en": "Only the first {count} databases are read.",
+    },
+    "No resend offered: {reason}": {
+        "fr": "Aucun renvoi proposé : {reason}",
+        "en": "No resend offered: {reason}",
+    },
+    "Requeue and send {count} mail(s) through the Odoo shell…": {
+        "fr": ("Remise en file et envoi de {count} courriel(s) par le shell d'Odoo…"),
+        "en": "Requeue and send {count} mail(s) through the Odoo shell…",
+    },
+    "suggestion: {address}": {
+        "fr": "suggestion : {address}",
+        "en": "suggestion: {address}",
+    },
+    (
+        "Linked document: {document} — correct the address there or on its"
+        " contact, then resend."
+    ): {
+        "fr": (
+            "Document lié : {document} — corrigez l'adresse là ou sur son"
+            " contact, puis renvoyez."
+        ),
+        "en": (
+            "Linked document: {document} — correct the address there or on"
+            " its contact, then resend."
+        ),
+    },
+    "Resend traced in the system journal ({tag}).": {
+        "fr": "Renvoi tracé dans le journal système ({tag}).",
+        "en": "Resend traced in the system journal ({tag}).",
+    },
+    "Resend traced in {path}.": {
+        "fr": "Renvoi tracé dans {path}.",
+        "en": "Resend traced in {path}.",
+    },
+    (
+        "The configuration has a database password, which sudo cannot pass"
+        " without showing it: run as root (sudo) or as {user}."
+    ): {
+        "fr": (
+            "La configuration porte un mot de passe de base, que sudo ne peut"
+            " transmettre sans le montrer : lancez en root (sudo) ou sous"
+            " {user}."
+        ),
+        "en": (
+            "The configuration has a database password, which sudo cannot"
+            " pass without showing it: run as root (sudo) or as {user}."
+        ),
+    },
+    "Cannot list the databases: {error}": {
+        "fr": "Impossible de lister les bases : {error}",
+        "en": "Cannot list the databases: {error}",
+    },
+    (
+        "Resend: [a]ll ({count})  [o]ldest batch  [i]ds  [c]hoose one by one "
+        " [n]one [n]: "
+    ): {
+        "fr": (
+            "Renvoyer : [a] tous ({count})  [o] les plus anciens  [i] des ids"
+            "  [c] un par un  [n] aucun [n] : "
+        ),
+        "en": (
+            "Resend: [a]ll ({count})  [o]ldest batch  [i]ds  [c]hoose one by"
+            " one  [n]one [n]: "
+        ),
+    },
+    "{mail} — resend? [y/N/q] ": {
+        "fr": "{mail} — renvoyer ? [o/N/q] ",
+        "en": "{mail} — resend? [y/N/q] ",
+    },
+    (
+        "{count} mail(s) refused by the per-session limit of the SMTP server"
+        " in the last {days} day(s); largest recipient group: {recipients};"
+        " mail.session.batch.size: {value}."
+    ): {
+        "fr": (
+            "{count} courriel(s) refusé(s) par la limite par session du"
+            " serveur SMTP dans les {days} dernier(s) jour(s) ; plus grand"
+            " groupe de destinataires : {recipients} ;"
+            " mail.session.batch.size : {value}."
+        ),
+        "en": (
+            "{count} mail(s) refused by the per-session limit of the SMTP"
+            " server in the last {days} day(s); largest recipient group:"
+            " {recipients}; mail.session.batch.size: {value}."
+        ),
+    },
+    (
+        "Lower mail.session.batch.size so that it times the largest group"
+        " stays under the server limit, or raise that limit, then resend:"
+        " script/odoo/mail_retry.py --list"
+    ): {
+        "fr": (
+            "Baissez mail.session.batch.size pour que, multiplié par le plus"
+            " grand groupe, il reste sous la limite du serveur, ou relevez"
+            " cette limite, puis renvoyez : script/odoo/mail_retry.py --list"
+        ),
+        "en": (
+            "Lower mail.session.batch.size so that it times the largest group"
+            " stays under the server limit, or raise that limit, then resend:"
+            " script/odoo/mail_retry.py --list"
+        ),
+    },
+    (
+        "No mail refused by the per-session limit of the SMTP server in the"
+        " last {days} day(s); mail.session.batch.size: {value}."
+    ): {
+        "fr": (
+            "Aucun courriel refusé par la limite par session du serveur SMTP"
+            " dans les {days} dernier(s) jour(s) ; mail.session.batch.size :"
+            " {value}."
+        ),
+        "en": (
+            "No mail refused by the per-session limit of the SMTP server in"
+            " the last {days} day(s); mail.session.batch.size: {value}."
+        ),
+    },
+    ("Mails not read: reading the database requires sudo or the account {user}."): {
+        "fr": ("Courriels non lus : lire la base exige sudo ou le compte {user}."),
+        "en": (
+            "Mails not read: reading the database requires sudo or the account {user}."
+        ),
+    },
+    "Mails not read: the database is unknown (no db_name, no -d).": {
+        "fr": "Courriels non lus : la base est inconnue (ni db_name, ni -d).",
+        "en": "Mails not read: the database is unknown (no db_name, no -d).",
+    },
+    "Mails not read: PostgreSQL answered {error}": {
+        "fr": "Courriels non lus : PostgreSQL a répondu {error}",
+        "en": "Mails not read: PostgreSQL answered {error}",
+    },
+    "expected a number of days from 0 to {maximum}: {value}": {
+        "fr": "nombre de jours attendu de 0 à {maximum} : {value}",
+        "en": "expected a number of days from 0 to {maximum}: {value}",
+    },
+    (
+        "With --local: look for mails refused by the per-session limit of the"
+        " SMTP server over the last DAYS days, read-only; default: {days}, 0"
+        " disables."
+    ): {
+        "fr": (
+            "Avec --local : chercher les courriels refusés par la limite par"
+            " session du serveur SMTP sur les DAYS derniers jours, en lecture"
+            " seule ; défaut : {days}, 0 désactive."
+        ),
+        "en": (
+            "With --local: look for mails refused by the per-session limit of"
+            " the SMTP server over the last DAYS days, read-only; default:"
+            " {days}, 0 disables."
+        ),
+    },
+    "Space the resend: each mail in its own SMTP session, N seconds apart?": {
+        "fr": (
+            "Espacer le renvoi : chaque courriel dans sa propre session SMTP,"
+            " à N secondes d'intervalle ?"
+        ),
+        "en": ("Space the resend: each mail in its own SMTP session, N seconds apart?"),
+    },
+    (
+        "Send them right away instead of waiting for the scheduled action"
+        " (hourly by default)?"
+    ): {
+        "fr": (
+            "Les envoyer tout de suite au lieu d'attendre l'action planifiée"
+            " (toutes les heures par défaut) ?"
+        ),
+        "en": (
+            "Send them right away instead of waiting for the scheduled action"
+            " (hourly by default)?"
+        ),
+    },
+    (
+        "Outgoing mail overview: every database and recently sent -"
+        " read-only, addresses masked"
+    ): {
+        "fr": (
+            "Vue d'ensemble des courriels : toutes les bases et envois"
+            " récents - lecture seule, adresses masquées"
+        ),
+        "en": (
+            "Outgoing mail overview: every database and recently sent -"
+            " read-only, addresses masked"
+        ),
+    },
+    "Number of recently sent mails to list [{count}]: ": {
+        "fr": "Nombre de courriels envoyés récents à lister [{count}] : ",
+        "en": "Number of recently sent mails to list [{count}]: ",
+    },
+    "Seconds between two mails [{seconds}]: ": {
+        "fr": "Secondes entre deux courriels [{seconds}] : ",
+        "en": "Seconds between two mails [{seconds}]: ",
+    },
+    "empty address": {
+        "fr": "adresse vide",
+        "en": "empty address",
+    },
+    "space in the address": {
+        "fr": "espace dans l'adresse",
+        "en": "space in the address",
+    },
+    "no @ sign": {
+        "fr": "pas de @",
+        "en": "no @ sign",
+    },
+    "several @ signs": {
+        "fr": "plusieurs @",
+        "en": "several @ signs",
+    },
+    "nothing before the @ sign": {
+        "fr": "rien avant le @",
+        "en": "nothing before the @ sign",
+    },
+    "part before the @ sign longer than 64 characters": {
+        "fr": "partie avant le @ de plus de 64 caractères",
+        "en": "part before the @ sign longer than 64 characters",
+    },
+    "invalid character or dot before the @ sign": {
+        "fr": "caractère ou point invalide avant le @",
+        "en": "invalid character or dot before the @ sign",
+    },
+    "nothing after the @ sign": {
+        "fr": "rien après le @",
+        "en": "nothing after the @ sign",
+    },
+    "invalid domain name": {
+        "fr": "nom de domaine invalide",
+        "en": "invalid domain name",
+    },
+    "domain without a dot": {
+        "fr": "domaine sans point",
+        "en": "domain without a dot",
+    },
+    "invalid top-level domain": {
+        "fr": "domaine de premier niveau invalide",
+        "en": "invalid top-level domain",
+    },
+    "probable typo in the domain": {
+        "fr": "faute de frappe probable dans le domaine",
+        "en": "probable typo in the domain",
+    },
+    "no sent mail found": {
+        "fr": "aucun courriel envoyé trouvé",
+        "en": "no sent mail found",
+    },
+    "--send-now sends in one batch: it cannot be combined with --interval greater than 0.": {
+        "fr": "--send-now envoie en un lot : il ne se combine pas avec un --interval supérieur à 0.",
+        "en": "--send-now sends in one batch: it cannot be combined with --interval greater than 0.",
+    },
+    "--send-now sends in one batch, without spacing": {
+        "fr": "--send-now envoie en un lot, sans espacement",
+        "en": "--send-now sends in one batch, without spacing",
+    },
+    "{path} cannot be reached by the current account: run as root (sudo) to resend.": {
+        "fr": "{path} n'est pas accessible au compte courant : lancez en root (sudo) pour renvoyer.",
+        "en": "{path} cannot be reached by the current account: run as root (sudo) to resend.",
+    },
+    "Cancelled: expected a whole number from 1 to {maximum}.": {
+        "fr": "Annulé : nombre entier de 1 à {maximum} attendu.",
+        "en": "Cancelled: expected a whole number from 1 to {maximum}.",
+    },
+    "Mails not read: the configuration has a database password, which sudo cannot pass without showing it: run as root or as {user}.": {
+        "fr": "Courriels non lus : la configuration porte un mot de passe de base, que sudo ne peut passer sans le montrer : lancez en root ou sous {user}.",
+        "en": "Mails not read: the configuration has a database password, which sudo cannot pass without showing it: run as root or as {user}.",
     },
 }
 

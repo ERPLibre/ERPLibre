@@ -417,6 +417,8 @@ signalé en code 2 avec le conseil de passer par sudo.
 sudo ./script/odoo/mail_retry.py
 sudo ./script/odoo/mail_retry.py --resend oldest 10 --yes
 sudo ./script/odoo/mail_retry.py --resend ids 7404,7405 --yes --json
+sudo ./script/odoo/mail_retry.py --resend all --yes --interval 30
+./script/odoo/mail_retry.py --list --all-databases --sent 20
 ```
 
 **Liste, en lecture seule.** Une requête `psql` sous le compte de l'unité,
@@ -439,33 +441,77 @@ serveur en compte la somme. Baisser `mail.session.batch.size` pour que,
 multiplié par le plus grand groupe, il reste sous la limite, ou relever la
 limite du serveur quand le groupe d'un seul courriel la dépasse ; un renvoi
 fait avant échoue de nouveau et peut envoyer deux fois aux premiers
-destinataires. Plus de 10 courriels avec `mail.session.batch.size` absent
-ou au-dessus de 20 risquent la même limite.
+destinataires. Plus de 10 courriels choisis pour le renvoi avec
+`mail.session.batch.size` absent ou au-dessus de 20 risquent la même limite
+(toute la liste quand aucun renvoi n'est possible ; après le choix au menu).
+
+La liste montre aussi les serveurs de courriel sortant (hôte, port,
+chiffrement, filtre « De », inactif ; nom et compte seulement avec
+`--details`, jamais le mot de passe) et avertit quand aucun n'est actif :
+Odoo envoie alors par les options `smtp_*` de son fichier de configuration.
+Chaque adresse de destinataire est contrôlée hors ligne
+(`script/lib_ops/email_check.py`) : une syntaxe cassée, ou un domaine à une
+ou deux lettres d'un grand fournisseur de boîtes aux lettres, fait passer la
+cause à « adresse invalide » avec la correction proposée, masquée comme
+l'adresse (`c***@gmial.com` → `c***@gmail.com`), et le document lié
+(`event.registration #42`) où corriger l'adresse dans Odoo. Une liste de
+destinataires coupée à 300 caractères n'accuse jamais sa dernière adresse.
+`--sent N` ajoute les N derniers courriels envoyés encore en base (les
+courriels supprimés une fois envoyés, `auto_delete`, n'y figurent jamais) ;
+sujets seulement avec `--details`. `--all-databases` ajoute, en lecture
+seule, les courriels en échec et en file de chaque base du serveur qui a
+une table `mail_mail`, et fonctionne quand aucune base n'est trouvée pour
+l'instance ; il ne renvoie jamais rien.
 
 **Renvoi, par l'ORM.** `--resend all | oldest N | ids LISTE` avec `--yes`
 (sans terminal, rien n'est renvoyé sans lui) ; sur un terminal sans
 `--resend`, un menu : `[a]` tous, `[o]` les plus anciens, `[i]` des ids,
-`[n]` aucun (par défaut). `--list` ne fait que lister. Le shell d'Odoo de
+`[c]` un par un (id, date, destinataires masqués et cause, `o/N/q`), `[n]`
+aucun (par défaut). `[c]` demande un dernier accord avant tout renvoi ;
+Ctrl-C ou la fin de l'entrée y annulent tout le choix. Le menu n'est offert que si le shell se construit et
+que son programme existe ; sinon la liste dit pourquoi. `--list` ne fait
+que lister. Le shell d'Odoo de
 l'unité, construit à partir de son `ExecStart` comme le construit
 `update_module.py --update-list` (ses options, `--addons-path` compris,
 gardées), tourne sous son compte dans son dossier de travail, avec un court script sur son entrée standard : il relit les
 courriels encore en `exception`, appelle `action_retry()` quand la méthode
 existe, sinon `write({'state': 'outgoing'})`, valide, et rend son bilan en
 JSON. L'action planifiée « Mail: Email Queue Manager » envoie ensuite la
-file. Aucune écriture SQL n'est jamais faite. `--dry-run` montre la
+file à son prochain passage, toutes les heures par défaut en Odoo 18 ; le
+rapport dit comment la lancer à la main. `--send-now` appelle
+`process_email_queue(ids=…)` sur les courriels remis en file, dans le même
+shell. `--interval S` (0 à 3600) envoie les courriels un par un :
+`mark_outgoing()` sans validation, puis `send(auto_commit=True)`, qui ouvre
+sa propre session SMTP et valide chaque courriel, puis S secondes avant le
+suivant ; l'action planifiée ne les voit jamais en file, et l'espacement ne
+dépend pas de sa période. Le shell termine sa transaction avant chaque
+attente et relit le courriel suivant après elle : un courriel renvoyé
+depuis Odoo entre-temps est ignoré. `--send-now` avec un `--interval`
+supérieur à 0 est refusé. Avec l'un ou l'autre, chaque courriel est rapporté
+envoyé, traité puis supprimé par Odoo (`auto_delete`), de nouveau en échec,
+ou encore en file, et le délai du shell grandit de l'intervalle plus 60 s
+par courriel. Aucune écriture SQL n'est jamais faite. `--dry-run` montre la
 sélection, la commande et le script exacts. Au-delà de `--timeout`, tout le
 groupe de processus du shell est arrêté ; une validation a pu précéder
 l'arrêt, l'outil dit donc que l'issue est inconnue et qu'il faut relister.
 
-**Profil.** `--days`, `--timeout`, `--verbose` et la base peuvent venir du
+**Trace.** Chaque renvoi lancé est noté par `logger -t erplibre-mail-retry`
+(qui, compte, unité, base, mode, méthode, ids et issue de chaque courriel,
+code de sortie ; jamais d'adresse, de sujet ni de corps), sinon dans
+`/var/lib/erplibre-mail-retry/resend.log` ; quand ni l'un ni l'autre ne
+s'écrit, un ATTN le dit.
+
+**Profil.** `--days`, `--timeout`, `--interval`, `--verbose` et la base peuvent venir du
 profil JSON de l'instance, `private/production/<service>.json` (groupe
 `mail_retry`, base dans `instance.db`), ou de `--profile FICHIER` ; la ligne
 de commande gagne toujours, `--profile-unset days` retire une valeur et
 `--no-profile` ignore le fichier. `--details`, `--resend`, `--yes`,
-`--list`, `--dry-run` et `--json` n'y sont jamais lus : une clé du profil
+`--list`, `--send-now`, `--sent`, `--all-databases`, `--dry-run` et
+`--json` n'y sont jamais lus : une clé du profil
 qui en nomme un est ignorée avec un ATTN. Avec `--resend`, le `days` du
 profil est écarté : un renvoi choisit dans la liste de la fenêtre par
-défaut ou d'un `--days` tapé sur la ligne de commande. La sortie texte liste chaque
+défaut ou d'un `--days` tapé sur la ligne de commande. Avec `--send-now`,
+l'`interval` du profil est écarté. La sortie texte liste chaque
 valeur tirée du profil (`--days 14 (profile)`) avant toute commande ;
 `--json` ajoute une clé `"profile"` (chemin, valeurs brutes, clés ignorées)
 et écrit les avertissements sur stderr.
@@ -475,12 +521,20 @@ et écrit les avertissements sur stderr.
  "instance": {"db": "exemple_db"}, "mail_retry": {"days": 14}}
 ```
 
-Root n'est nécessaire que pour devenir le compte de l'unité.
+Root n'est nécessaire que pour devenir le compte de l'unité. Un compte
+d'opérateur qu'une règle sudoers `NOPASSWD` laisse lancer des commandes
+sous ce compte convient aussi (`sudo -n -u COMPTE --`, jamais de mot de
+passe demandé) : le shell passe par lui, et psql seulement quand la
+configuration ne porte pas de mot de passe de base, qui se verrait sinon
+sur la ligne de commande. La règle est sondée sans terminal, comme tourne
+le shell : un ticket sudo en cache ne suffit pas. Le dossier de travail de
+l'unité doit être accessible à ce compte d'opérateur, sinon le renvoi
+demande root.
 
 | Code | Sens |
 |------|------|
-| 0 | aucun courriel en échec, ou tous les courriels choisis remis en file |
-| 1 | des échecs listés et non renvoyés, ou une partie de la sélection ignorée |
+| 0 | aucun courriel en échec, ou tous les courriels choisis remis en file (ou envoyés) |
+| 1 | des échecs listés et non renvoyés, une partie de la sélection ignorée, ou un courriel de nouveau en échec |
 | 2 | refusé ou impossible (détection, droits, psql, shell sans réponse) |
 | 130 | interrompu |
 
@@ -491,6 +545,7 @@ Root n'est nécessaire que pour devenir le compte de l'unité.
 | Ligne de journal | `date heure,ms pid NIVEAU base logger: message`, suivie de `perf_info` depuis 13 ; base `?` hors requête ; heure de l'en-tête en UTC |
 | `mail.mail.failure_type` | présent en 18 ; non vérifié de 12 à 17 ; lu sans branchement (`to_jsonb(m)->>'failure_type'`), le texte décide quand il manque |
 | `mail.mail.action_retry()` | vérifié en 18 seulement ; repli `write({'state': 'outgoing'})` |
+| `process_email_queue(ids=…)`, `send(auto_commit=True)`, `mark_outgoing()` | vérifiés en 18 seulement (l'action de la file y tourne toutes les heures par défaut) ; `mark_outgoing` se replie sur `write` |
 | Filtre « De » (`from_filter`) | 15+ ; nommé dans le conseil sur l'expéditeur à partir de 15 |
 | Domaines d'alias (expéditeur par défaut, catchall) | 17+ ; paramètres système `mail.default.from` et `mail.catchall.domain` jusqu'à 16 |
 | `mail.session.batch.size` | présent en 18 ; non vérifié de 12 à 14 |
@@ -534,6 +589,7 @@ requête, connexion TLS et recherche DNS.
 | `mail_spf` | un enregistrement fini par `-all`/`~all` | autre fin | aucun, plusieurs, `+all` | ni dig ni host, recherche en échec |
 | `mail_dmarc` | présent (politique affichée) | absent | | ni dig ni host, recherche en échec |
 | `mail_dkim` (`--dkim-selector`) | clé trouvée | | absente, clé vide | ni dig ni host, recherche en échec |
+| `mail_session_limit` (`--local`, `--mail-days`, 7, 0 désactive) | aucun courriel refusé par la limite par session du serveur SMTP | | des refus : nombre, plus grand groupe de destinataires (`≥N` quand coupé), `mail.session.batch.size` | base inconnue, PostgreSQL illisible (ni root, ni le compte de l'unité, ni `sudo -n`) |
 
 Le certificat n'est jugé que par `tls_certificate` : les autres requêtes
 HTTPS ne le vérifient pas, pour qu'un certificat refusé donne un seul FAIL
@@ -559,9 +615,13 @@ Clés de `--json` (anglais, stables) : `tool`, `odoo_version`, `targets`
 `message`, `hint`, `data`), `summary` (`ok`, `attn`, `fail`, `skip`),
 `exit_code`.
 
+`mail_session_limit` lit les courriels en échec par la requête en lecture
+seule de `mail_retry.py`, sous le compte de l'unité ; il n'affiche jamais
+d'adresse.
+
 **Profil.** Le groupe `health_check` d'un profil de production donne
-`--url` (une liste), `--mail-domain`, `--dkim-selector`, `--timeout` et
-`--verbose`. Avec `--local`, le profil lu est celui de l'unité que nomme
+`--url` (une liste), `--mail-domain`, `--dkim-selector`, `--mail-days`,
+`--timeout` et `--verbose`. Avec `--local`, le profil lu est celui de l'unité que nomme
 `--service`, ou de l'unité détectée ; sans `--local`, seul `--profile
 FICHIER` en apporte un, dont les URL sont sondées sans nommer de service.
 Un `dkim_selector` sans `mail_domain` effectif est écarté avec un ATTN. La

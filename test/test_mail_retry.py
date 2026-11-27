@@ -23,6 +23,7 @@ import tempfile
 import time
 import types
 import unittest
+import unittest.mock
 
 sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
@@ -113,9 +114,26 @@ ECHECS = [
 ]
 
 
+SERVEUR = {
+    "id": 1,
+    "host": "smtp.example.org",
+    "port": 587,
+    "encryption": "starttls",
+    "from_filter": "example.org",
+    "active": True,
+    "sequence": 10,
+}
+
+
 class FauxSysteme(mr.Systeme):
     def __init__(self, wd):
-        super().__init__(interactif=False, demander=self._demander)
+        # La trace de repli va sous le dossier temporaire du test, jamais
+        # dans /var/lib.
+        super().__init__(
+            interactif=False,
+            demander=self._demander,
+            dossier_trace=os.path.join(wd, ".trace"),
+        )
         self.wd = wd
         self.appels = []
         self.requetes = []
@@ -126,6 +144,7 @@ class FauxSysteme(mr.Systeme):
             "version": "18.0.1.3",
             "batch_size": None,
             "counts": {"sent": 120, "exception": 5},
+            "servers": [dict(SERVEUR)],
             "failures": [dict(e) for e in ECHECS],
         }
         self.psql = None
@@ -134,6 +153,17 @@ class FauxSysteme(mr.Systeme):
         self.reponses = []
         self.questions = []
         self.odoo_bin = True
+        self.dossier_accessible = True
+        # `logger` réussit par défaut ; `code_sudo` répond à la sonde
+        # `setsid -w sudo -n -u COMPTE -- true`.
+        self.code_logger = 0
+        self.code_sudo = 1
+        self.traces = []
+        # `--all-databases` : les bases du serveur, celles qui ont la
+        # table mail_mail, et leurs comptes.
+        self.bases = ["base_essai", "postgres"]
+        self.bases_odoo = ["base_essai"]
+        self.comptes = {"base_essai": {"failed": 5, "queued": 0}}
         # L'argv[] de l'ExecStart de l'unité ; `{wd}` est le dossier de
         # travail.
         self.execstart = "/bin/bash {wd}/run.sh"
@@ -164,12 +194,28 @@ class FauxSysteme(mr.Systeme):
                 + " ; ignore_errors=no }\n"
                 "Environment=LANG=C.UTF-8\n"
             )
+        if argv[:1] == ["logger"]:
+            self.traces.append(argv[-1])
+            return self.code_logger, ""
+        if argv[:4] == ["setsid", "-w", "sudo", "-n"]:
+            return self.code_sudo, ""
         return 1, "commande inattendue"
 
     def requete(self, argv, env, delai=0):
         self.requetes.append({"argv": list(argv), "env": env})
         if self.psql is not None:
             return self.psql
+        sql = argv[-1]
+        base = argv[argv.index("-d") + 1]
+        if sql == mr.REQUETE_BASES:
+            return 0, json.dumps({"databases": self.bases}) + "\n", ""
+        if sql == mr.REQUETE_ODOO:
+            return 0, json.dumps({"odoo": base in self.bases_odoo}), ""
+        if "'queued'" in sql:
+            compte = self.comptes.get(base)
+            if compte is None:
+                return 2, "", f'permission denied for database "{base}"'
+            return 0, json.dumps(compte) + "\n", ""
         return 0, json.dumps(self.donnees) + "\n", ""
 
     def shell_odoo(self, argv, cwd, source, delai):
@@ -192,6 +238,9 @@ class FauxSysteme(mr.Systeme):
 
     def existe(self, chemin):
         return self.odoo_bin
+
+    def accessible(self, dossier):
+        return self.dossier_accessible
 
 
 class Base(unittest.TestCase):
@@ -442,6 +491,7 @@ class TestListe(Base):
                 "failures",
                 "counts",
                 "batch_size",
+                "servers",
                 "resend",
                 "exit_code",
             ],
@@ -459,6 +509,8 @@ class TestListe(Base):
                 "cause",
                 "class",
                 "permanent",
+                "document",
+                "suspicious_addresses",
             ],
         )
         _code, donnees = self.json("--details")
@@ -702,7 +754,11 @@ class TestRenvoi(Base):
                 "skipped": [],
                 "not_listed": [99999],
                 "method": "action_retry",
+                "interval": 0,
+                "send_now": False,
+                "outcomes": {},
                 "dry_run": False,
+                "trace": "journal",
             },
         )
         self.systeme.shells = []
@@ -1078,6 +1134,72 @@ class TestProfil(Base):
         self.assertEqual(self.lancer("--resend", "ids", "7404", "--yes"), mr.CODE_OK)
         self.assertEqual(self.systeme.shells[-1]["delai"], 120)
 
+    def test_intervalle_du_profil_jusqu_au_shell(self):
+        """`mail_retry.interval` du profil fait le script espacé ;
+        `--interval 0` l'écarte, et le renvoi se fait en file."""
+        self.ecrire_profil(groupe={"interval": 12})
+        nombre = len(ECHECS)
+        self.assertEqual(self.lancer("--resend", "all", "--yes"), mr.CODE_OK)
+        shell = self.systeme.shells[-1]
+        self.assertIn("INTERVAL = 12\n", shell["source"])
+        self.assertIn("SEND_NOW = False\n", shell["source"])
+        self.assertEqual(shell["delai"], 120 + nombre * (12 + mr.DELAI_SMTP))
+        self.lancer("--resend", "all", "--yes", "--interval", "0")
+        shell = self.systeme.shells[-1]
+        self.assertIn("INTERVAL = 0\n", shell["source"])
+        self.assertIn("SEND_NOW = False\n", shell["source"])
+        self.assertEqual(shell["delai"], 120)
+
+    def test_send_now_ecarte_l_intervalle_du_profil(self):
+        self.ecrire_profil(groupe={"interval": 12})
+        nombre = len(ECHECS)
+        self.assertEqual(
+            self.lancer("--resend", "all", "--yes", "--send-now"), mr.CODE_OK
+        )
+        shell = self.systeme.shells[-1]
+        self.assertIn("INTERVAL = 0\n", shell["source"])
+        self.assertIn("SEND_NOW = True\n", shell["source"])
+        self.assertEqual(shell["delai"], 120 + nombre * mr.DELAI_SMTP)
+        self.assertIn(
+            mr.t("{option} from the profile ignored: {reason}").format(
+                option="--interval",
+                reason=mr.t("--send-now sends in one batch, without spacing"),
+            ),
+            self.sortie,
+        )
+
+    def test_send_now_et_intervalle_tapes_refuses(self):
+        for profil_ in (None, {"interval": 12}):
+            with self.subTest(profil=profil_):
+                if profil_ is not None:
+                    self.ecrire_profil(groupe=profil_)
+                with contextlib.redirect_stderr(io.StringIO()) as erreurs:
+                    with self.assertRaises(SystemExit) as fin:
+                        mr.analyser(
+                            [
+                                "--service",
+                                UNITE,
+                                "--resend",
+                                "all",
+                                "--yes",
+                                "--interval",
+                                "5",
+                                "--send-now",
+                            ]
+                        )
+                self.assertEqual(fin.exception.code, 2)
+                self.assertIn(
+                    mr.t(
+                        "--send-now sends in one batch: it cannot be combined"
+                        " with --interval greater than 0."
+                    ),
+                    erreurs.getvalue(),
+                )
+        args = mr.analyser(
+            ["--service", UNITE, "--resend", "all", "--interval", "0"] + ["--send-now"]
+        )
+        self.assertTrue(args.send_now)
+
     def test_la_ligne_de_commande_gagne(self):
         self.ecrire_profil()
         args = mr.analyser(["--service", UNITE, "--days", "7"])
@@ -1204,12 +1326,957 @@ class TestProfil(Base):
         self.assertNotIn("profile", json.loads(self.sortie))
 
 
+class FauxCurseur:
+    """Le curseur d'un faux `env` : `commit`, `rollback`, et la lecture
+    des états par SQL que fait `etats()` dans le script du shell."""
+
+    def __init__(self, etats):
+        self.etats = etats
+        self.valides = 0
+        self.annules = 0
+        self.lus = []
+
+    def commit(self):
+        self.valides += 1
+
+    def rollback(self):
+        self.annules += 1
+
+    def execute(self, sql, parametres):
+        assert sql.startswith("SELECT id, state FROM mail_mail"), sql
+        self.lus = [(i, self.etats[i]) for i in parametres[0] if i in self.etats]
+
+    def fetchall(self):
+        return list(self.lus)
+
+
+class FauxCourrielsEnvoi(FauxCourriels):
+    """Des `mail.mail` qui s'envoient : `issues` dit ce que devient
+    chaque id à l'envoi — `sent`, `deleted` (ligne supprimée, comme
+    `auto_delete`), `exception`, ou `raise` (le shell lève)."""
+
+    issues = {}
+    envois = []
+
+    def browse(self, ids):
+        return self._avec([ids] if isinstance(ids, int) else ids)
+
+    def __len__(self):
+        return len(self.ids)
+
+    @property
+    def state(self):
+        (i,) = self.ids
+        return self.etats[i]
+
+    def mark_outgoing(self):
+        self.write({"state": "outgoing"})
+
+    def _envoyer(self, ids):
+        for i in ids:
+            if self.etats.get(i) != "outgoing":
+                continue
+            issue = self.issues.get(i, "sent")
+            if issue == "raise":
+                raise RuntimeError("panne inventée")
+            if issue == "deleted":
+                del self.etats[i]
+            else:
+                self.etats[i] = issue
+
+    def send(self, auto_commit=False):
+        assert auto_commit is True
+        type(self).envois.append(list(self.ids))
+        self._envoyer(self.ids)
+
+    def process_email_queue(self, ids=None):
+        type(self).envois.append(sorted(ids))
+        self._envoyer(ids)
+
+    def action_retry(self):
+        for i in self.ids:
+            self.etats[i] = "outgoing"
+
+
+class TestScriptEnvoi(unittest.TestCase):
+    """Les scripts `--send-now` et `--interval`, exécutés sur un faux
+    `env` : chaque courriel est rapporté envoyé, supprimé, en échec ou en
+    erreur ; un courriel déjà renvoyé est ignoré ; l'attente sépare deux
+    envois et jamais un courriel ignoré."""
+
+    def executer(self, intervalle, envoyer, issues, etats=None, pendant_attente=None):
+        etats = etats or {
+            1: "exception",
+            2: "exception",
+            3: "exception",
+            4: "sent",
+            5: "exception",
+        }
+        curseur = FauxCurseur(etats)
+
+        class Courriels(FauxCourrielsEnvoi):
+            pass
+
+        Courriels.issues = issues
+        Courriels.envois = []
+
+        class Env(dict):
+            cr = curseur
+
+        attentes = []
+
+        def attendre(secondes):
+            attentes.append(secondes)
+            if pendant_attente is not None:
+                pendant_attente(curseur, etats)
+
+        sortie = io.StringIO()
+        with (
+            contextlib.redirect_stdout(sortie),
+            unittest.mock.patch("time.sleep", attendre),
+        ):
+            exec(
+                mr.script_renvoi([1, 2, 3, 4, 5, 99], intervalle, envoyer),
+                {"env": Env({"mail.mail": Courriels(etats)})},
+            )
+        return mr.lire_bilan(sortie.getvalue()), Courriels.envois, attentes
+
+    def test_espace_un_par_un(self):
+        bilan, envois, attentes = self.executer(
+            7, False, {2: "deleted", 3: "exception", 5: "raise"}
+        )
+        self.assertEqual(bilan["method"], "send")
+        self.assertEqual(envois, [[1], [2], [3], [5]])
+        self.assertEqual(attentes, [7, 7, 7])
+        self.assertEqual(bilan["requeued"], [1, 2, 3, 5])
+        self.assertEqual(bilan["skipped"], [4, 99])
+        self.assertEqual(
+            bilan["outcomes"],
+            {"1": "sent", "2": "deleted", "3": "exception", "5": "error"},
+        )
+        self.assertEqual(bilan["errors"], {"5": "RuntimeError"})
+
+    def test_espace_attend_hors_transaction_et_relit_apres(self):
+        """Chaque attente suit la fin de la transaction, et le courriel
+        suivant est relu après elle : renvoyé depuis Odoo pendant
+        l'attente, il est ignoré, sans erreur."""
+        annules = []
+
+        def pendant(curseur, etats):
+            annules.append(curseur.annules)
+            if len(annules) == 1:
+                etats[2] = "sent"
+
+        bilan, envois, attentes = self.executer(7, False, {}, pendant_attente=pendant)
+        self.assertEqual(annules, [1, 2, 3])
+        self.assertEqual(envois, [[1], [3], [5]])
+        self.assertEqual(bilan["requeued"], [1, 3, 5])
+        self.assertEqual(bilan["skipped"], [2, 4, 99])
+        self.assertEqual(bilan["errors"], {})
+        self.assertNotIn("2", bilan["outcomes"])
+
+    def test_envoi_immediat_apres_la_file(self):
+        bilan, envois, attentes = self.executer(0, True, {1: "deleted", 3: "exception"})
+        self.assertEqual(bilan["method"], "action_retry+process_email_queue")
+        self.assertEqual(envois, [[1, 2, 3, 5]])
+        self.assertEqual(attentes, [])
+        self.assertEqual(
+            bilan["outcomes"],
+            {"1": "deleted", "2": "sent", "3": "exception", "5": "sent"},
+        )
+
+    def test_sans_envoi_aucune_issue(self):
+        bilan, envois, _attentes = self.executer(0, False, {})
+        self.assertEqual(envois, [])
+        self.assertEqual(bilan["outcomes"], {})
+        self.assertEqual(bilan["requeued"], [1, 2, 3, 5])
+
+
+class TestEnvoiParLeShell(Base):
+    """Le renvoi qui envoie (`--send-now`, `--interval`) : script, délai
+    proportionnel au nombre de courriels, issues rapportées et code."""
+
+    def bilan(self, issues, ignores=()):
+        demandes = sorted(int(i) for i in issues)
+        donnees = {
+            "requested": demandes + list(ignores),
+            "requeued": demandes,
+            "skipped": list(ignores),
+            "method": "send",
+            "outcomes": {str(k): v for k, v in issues.items()},
+            "errors": {},
+        }
+        sortie = "\n".join([mr.DEBUT_JSON, json.dumps(donnees), mr.FIN_JSON])
+        self.systeme.reponse_shell = (0, sortie, "")
+
+    def test_intervalle_et_delai(self):
+        self.bilan({7171: "sent", 7404: "deleted", 7405: "sent"})
+        code = self.lancer("--resend", "oldest", "3", "--yes", "--interval", "5")
+        self.assertEqual(code, mr.CODE_OK)
+        (shell,) = self.systeme.shells
+        self.assertIn("INTERVAL = 5\n", shell["source"])
+        self.assertIn("mail.send(auto_commit=True)", shell["source"])
+        self.assertEqual(shell["delai"], mr.DELAI_SHELL + 3 * (5 + 60))
+        self.assertIn(
+            mr.t("{count} mail(s) sent ({ids}).").format(count=2, ids="#7171, #7405"),
+            self.sortie,
+        )
+        self.assertNotIn("--send-now", self.sortie)
+
+    def test_envoi_immediat_et_nouvel_echec(self):
+        self.bilan({7404: "sent", 7405: "exception"})
+        code = self.lancer("--resend", "ids", "7404,7405", "--yes", "--send-now")
+        self.assertEqual(code, mr.CODE_RESTE)
+        (shell,) = self.systeme.shells
+        self.assertIn("SEND_NOW = True", shell["source"])
+        self.assertIn("process_email_queue(ids=requeued)", shell["source"])
+        self.assertEqual(shell["delai"], mr.DELAI_SHELL + 2 * 60)
+        self.assertIn(
+            mr.t("{count} mail(s) failed again ({ids}): list them again.").format(
+                count=1, ids="#7405"
+            ),
+            self.sortie,
+        )
+
+    def test_file_seule_explique_l_envoi_immediat(self):
+        self.assertEqual(self.lancer("--resend", "all", "--yes"), mr.CODE_OK)
+        (shell,) = self.systeme.shells
+        self.assertEqual(shell["delai"], mr.DELAI_SHELL)
+        self.assertIn("SEND_NOW = False", shell["source"])
+        self.assertIn(
+            mr.t(
+                "The scheduled action 'Mail: Email Queue Manager' sends them"
+                " at its next run, every hour by default in Odoo 18. To send"
+                " now: --send-now, or in Odoo, Settings > Technical >"
+                " Scheduled Actions > Mail: Email Queue Manager > Run"
+                " Manually. Run this tool again to see what failed again."
+            ),
+            self.sortie,
+        )
+
+    def test_simulation_montre_le_delai(self):
+        self.lancer("--dry-run", "--resend", "all", "--yes", "--interval", "2")
+        self.assertEqual(self.systeme.shells, [])
+        self.assertIn(
+            mr.t("Odoo shell time limit: {seconds} s").format(
+                seconds=mr.DELAI_SHELL + 5 * 62
+            ),
+            self.sortie,
+        )
+
+    def test_valeurs_refusees(self):
+        for options in (
+            ["--interval", "-1"],
+            ["--interval", "3601"],
+            ["--interval", "x"],
+            ["--sent", "0"],
+            ["--list", "--send-now"],
+            ["--all-databases", "--resend", "all"],
+            ["--all-databases", "--send-now"],
+        ):
+            with self.subTest(options=options):
+                with self.assertRaises(SystemExit) as fin:
+                    self.lancer(*options)
+                self.assertEqual(fin.exception.code, 2)
+
+
+class TestTrace(Base):
+    """Chaque renvoi lancé laisse une trace : `logger`, sinon le fichier
+    de repli, sinon un avertissement. Jamais d'adresse ni de sujet."""
+
+    def test_trace_par_logger(self):
+        with unittest.mock.patch.dict(os.environ, {"SUDO_USER": "operateur"}):
+            self.lancer("--resend", "ids", "7404,7405", "--yes")
+        (trace,) = self.systeme.traces
+        for morceau in (
+            "user=operateur",
+            "account=demo",
+            f"unit={UNITE}",
+            "database=base_essai",
+            "mode=queue",
+            "requested=7404,7405",
+            "method=action_retry",
+            "requeued=7404,7405",
+            "exit=0",
+        ):
+            self.assertIn(morceau, trace)
+        self.assertNotIn("@", trace)
+        self.assertNotIn("Bienvenue", trace)
+        self.assertIn(
+            mr.t("Resend traced in the system journal ({tag}).").format(
+                tag=mr.ETIQUETTE_TRACE
+            ),
+            self.sortie,
+        )
+        self.assertFalse(os.path.exists(self.systeme.dossier_trace))
+
+    def test_repli_sur_le_fichier(self):
+        self.systeme.code_logger = 127
+        self.lancer("--resend", "ids", "7404", "--yes", "--interval", "3")
+        chemin = os.path.join(self.systeme.dossier_trace, mr.FICHIER_TRACE)
+        with open(chemin, encoding="utf-8") as fichier:
+            contenu = fichier.read()
+        self.assertIn("mode=interval=3", contenu)
+        self.assertIn("requested=7404", contenu)
+        self.assertNotIn("@", contenu)
+        self.assertIn(mr.t("Resend traced in {path}.").format(path=chemin), self.sortie)
+
+    def test_trace_impossible_avertit(self):
+        self.systeme.code_logger = 1
+        # Un fichier ordinaire à la place du dossier : rien ne s'y crée.
+        with open(self.systeme.dossier_trace, "w") as fichier:
+            fichier.write("")
+        self.lancer("--resend", "all", "--yes")
+        self.assertIn(
+            mr.t(
+                "The resend trace could not be written: logger failed and"
+                " {path} is not writable; note the resend yourself."
+            ).format(path=os.path.join(self.systeme.dossier_trace, mr.FICHIER_TRACE)),
+            self.sortie,
+        )
+
+    def test_shell_sans_reponse_trace_l_inconnu(self):
+        self.systeme.reponse_shell = (124, "", "timeout")
+        self.assertEqual(self.lancer("--resend", "all", "--yes"), mr.CODE_REFUS)
+        (trace,) = self.systeme.traces
+        self.assertIn("result=unknown", trace)
+        self.assertIn("exit=2", trace)
+
+    def test_simulation_ne_trace_rien(self):
+        self.lancer("--dry-run", "--resend", "all", "--yes")
+        self.assertEqual(self.systeme.traces, [])
+
+
+class TestMenuEtShell(Base):
+    """Le menu n'est offert que si le shell se lance (défaut : un
+    `odoo_bin.sh` absent rendait le code 127 après la sélection) ; [c]
+    choisit un par un ; l'avertissement de lot suit la sélection."""
+
+    def test_menu_retire_sans_odoo_bin(self):
+        self.systeme.interactif = True
+        self.systeme.odoo_bin = False
+        self.systeme.reponses = ["a"]
+        self.assertEqual(self.lancer(), mr.CODE_RESTE)
+        self.assertEqual(self.systeme.questions, [])
+        self.assertEqual(self.systeme.shells, [])
+        self.assertIn("odoo_bin.sh", self.sortie)
+        programme = os.path.join(self.wd, "odoo_bin.sh")
+        self.assertIn(
+            mr.t("No resend offered: {reason}").format(
+                reason=mr.t("{path} is missing: the Odoo shell cannot be run.").format(
+                    path=programme
+                )
+            ),
+            self.sortie,
+        )
+
+    def test_menu_retire_sans_lanceur(self):
+        self.systeme.interactif = True
+        self.systeme.execstart = "/bin/sh -c 'cd /srv/exemple && ./run.sh'"
+        conf = os.path.join(self.wd, "config.conf")
+        self.systeme.reponses = ["a"]
+        self.assertEqual(self.lancer("--odoo-conf", conf), mr.CODE_RESTE)
+        self.assertEqual(self.systeme.questions, [])
+        self.assertIn("ExecStart", self.sortie)
+
+    def test_choisir_un_par_un(self):
+        self.systeme.interactif = True
+        self.systeme.reponses = ["c", "y", "n", "oui", "", "q", "y"]
+        self.lancer()
+        self.assertEqual(self.ids_envoyes(), [7171, 7405])
+        questions = self.systeme.questions[1:]
+        self.assertEqual(len(questions), 6)
+        self.assertTrue(questions[0].startswith("#7171 "))
+        # Masqué, et sans sujet sans --details.
+        self.assertIn("j***@example.org", questions[1])
+        self.assertNotIn("Bienvenue", questions[1])
+        # `q` garde la sélection, sous réserve d'un dernier accord.
+        self.assertEqual(
+            questions[-1],
+            mr.t("Resend {count} mail(s)? [y/N] ").format(count=2),
+        )
+
+    def test_choisir_un_par_un_ctrl_c_annule_tout(self):
+        """Ctrl-C ou la fin de l'entrée après un « y » n'envoie rien : ce
+        sont les touches de l'abandon, comme au menu."""
+        self.systeme.interactif = True
+        for fin in (KeyboardInterrupt(), EOFError()):
+            with self.subTest(fin=type(fin).__name__):
+                self.systeme.shells, self.systeme.questions = [], []
+                self.systeme.traces = []
+                self.systeme.reponses = ["c", "y", fin]
+                self.assertEqual(self.lancer(), mr.CODE_RESTE)
+                self.assertEqual(self.systeme.shells, [])
+                self.assertEqual(self.systeme.traces, [])
+
+    def test_choisir_un_par_un_refus_final(self):
+        self.systeme.interactif = True
+        for reponses in (
+            ["c", "y", "y", "y", "y", "y", "n"],
+            ["c", "y", "q", ""],
+            ["c", "y", "q", KeyboardInterrupt()],
+        ):
+            with self.subTest(reponses=reponses):
+                self.systeme.shells, self.systeme.questions = [], []
+                self.systeme.reponses = list(reponses)
+                self.assertEqual(self.lancer(), mr.CODE_RESTE)
+                self.assertEqual(self.systeme.shells, [])
+
+    def test_choisir_un_par_un_rien_choisi(self):
+        self.systeme.interactif = True
+        for reponses in (["c", "n", "n", "n", "n", "n"], ["c", "q"], ["c"]):
+            with self.subTest(reponses=reponses):
+                self.systeme.shells, self.systeme.questions = [], []
+                self.systeme.reponses = list(reponses)
+                self.assertEqual(self.lancer(), mr.CODE_RESTE)
+                self.assertEqual(self.systeme.shells, [])
+
+    def test_avec_details_le_sujet_est_montre(self):
+        self.systeme.interactif = True
+        self.systeme.reponses = ["c", "q"]
+        self.lancer("--details")
+        self.assertIn("Invitation", self.systeme.questions[1])
+        self.assertIn("x@example.net", self.systeme.questions[1])
+
+    def douze_echecs(self):
+        self.systeme.donnees["failures"] = [
+            echec(8000 + i, i * 60, "Rappel", f"p{i}@example.org", R421)
+            for i in range(12)
+        ]
+
+    def avertissement_lot(self, nombre):
+        return mr.t(AVERTISSEMENT_LOT).format(count=nombre, value=mr.t("unset"))
+
+    def test_lot_compte_la_selection(self):
+        self.douze_echecs()
+        self.lancer("--resend", "oldest", "5", "--yes")
+        self.assertNotIn(
+            self.avertissement_lot(5),
+            self.sortie,
+        )
+        self.assertNotIn(
+            self.avertissement_lot(12),
+            self.sortie,
+        )
+        self.systeme.shells = []
+        self.lancer("--resend", "oldest", "11", "--yes")
+        self.assertIn(
+            self.avertissement_lot(11),
+            self.sortie,
+        )
+        # Liste seule : tous les courriels comptent.
+        self.lancer("--list")
+        self.assertIn(
+            self.avertissement_lot(12),
+            self.sortie,
+        )
+        # Envoi espacé : une session par courriel, aucun avertissement.
+        self.systeme.shells = []
+        self.lancer("--resend", "all", "--yes", "--interval", "1")
+        self.assertNotIn(
+            self.avertissement_lot(12),
+            self.sortie,
+        )
+
+    def test_lot_suit_le_choix_du_menu(self):
+        self.douze_echecs()
+        self.systeme.interactif = True
+        self.systeme.reponses = ["o", "3"]
+        self.lancer()
+        self.assertNotIn(
+            self.avertissement_lot(12),
+            self.sortie,
+        )
+        self.assertNotIn(
+            self.avertissement_lot(3),
+            self.sortie,
+        )
+        self.systeme.shells = []
+        self.systeme.reponses = ["a"]
+        self.lancer()
+        self.assertEqual(
+            self.sortie.count(self.avertissement_lot(12)),
+            1,
+        )
+
+
+class TestServeursEtAdresses(Base):
+    """Serveurs sortants (lecture seule), adresses invalides ou mal
+    tapées et document lié, envoyés récents."""
+
+    def test_serveurs_listes(self):
+        self.systeme.donnees["servers"].append(
+            dict(
+                SERVEUR,
+                id=2,
+                host="relais.example.net",
+                from_filter="envoi@example.net",
+                active=False,
+            )
+        )
+        self.lancer("--list")
+        self.assertIn("#1 smtp.example.org:587 · starttls", self.sortie)
+        self.assertIn("e***@example.net", self.sortie)
+        self.assertNotIn("envoi@example.net", self.sortie)
+        self.assertNotIn(mr.t(mr.mail_diagnostic.REGLAGE_SANS_SERVEUR), self.sortie)
+        sql = self.systeme.requetes[0]["argv"][-1]
+        self.assertIn("FROM ir_mail_server s", sql)
+        self.assertNotIn("smtp_pass", sql)
+        self.assertNotIn("smtp_user", sql)
+        self.lancer("--list", "--details")
+        self.assertIn("envoi@example.net", self.sortie)
+        self.assertIn("smtp_user", self.systeme.requetes[-1]["argv"][-1])
+
+    def test_aucun_serveur_actif(self):
+        self.systeme.donnees["servers"] = None
+        self.lancer("--list")
+        self.assertIn(mr.t(mr.mail_diagnostic.REGLAGE_SANS_SERVEUR), self.sortie)
+        self.systeme.donnees["servers"] = [dict(SERVEUR, active=False)]
+        self.lancer("--list")
+        self.assertIn(mr.t(mr.mail_diagnostic.REGLAGE_SANS_SERVEUR), self.sortie)
+
+    def test_adresse_mal_tapee(self):
+        refus = (
+            "Mail Delivery Failed\nSMTPRecipientsRefused:"
+            " {'exemple.inexistant@gmial.com': (550, b'5.1.1 unknown user')}"
+        )
+        self.systeme.donnees["failures"] = [
+            dict(
+                echec(9001, 0, "Rappel", "exemple.inexistant@gmial.com", refus),
+                model="event.registration",
+                res_id=42,
+            ),
+            echec(9002, 60, "Rappel", "alex@example.org, dom@example", ""),
+            # La limite de session reste la cause : une adresse suspecte
+            # ne la remplace pas.
+            echec(9003, 120, "Rappel", "autre.inexistant@gmial.com", R452),
+        ]
+        code, donnees = self.json()
+        un, deux, trois = donnees["failures"]
+        self.assertEqual(un["class"], "invalid_address")
+        self.assertEqual(un["document"], {"model": "event.registration", "res_id": 42})
+        self.assertEqual(
+            un["suspicious_addresses"],
+            [
+                {
+                    "address": "e***@gmial.com",
+                    "reason": "probable typo in the domain",
+                    "suggestion": "e***@gmail.com",
+                }
+            ],
+        )
+        self.assertEqual(deux["class"], "invalid_address")
+        self.assertEqual(
+            deux["suspicious_addresses"][0]["reason"], "domain without a dot"
+        )
+        self.assertIsNone(deux["suspicious_addresses"][0]["suggestion"])
+        self.assertEqual(trois["class"], "session_limit")
+        self.assertEqual(len(trois["suspicious_addresses"]), 1)
+        self.assertNotIn("exemple.inexistant", self.sortie)
+        self.lancer("--list")
+        self.assertIn(
+            mr.t(
+                "Linked document: {document} — correct the address there"
+                " or on its contact, then resend."
+            ).format(document="event.registration #42"),
+            self.sortie,
+        )
+        self.assertIn(
+            mr.t("Suspicious address: {address} — {reason}").format(
+                address="e***@gmial.com",
+                reason=mr.t("probable typo in the domain"),
+            ),
+            self.sortie,
+        )
+        self.assertNotIn("exemple.inexistant", self.sortie)
+        self.lancer("--list", "--details")
+        self.assertIn(
+            mr.t("suggestion: {address}").format(
+                address="exemple.inexistant@gmail.com"
+            ),
+            self.sortie,
+        )
+
+    def test_nom_cite_avec_virgule(self):
+        """Un nom affiché cité qui contient une virgule, comme le produit
+        `formataddr`, ne coupe pas l'adresse en deux."""
+        destinataires = (
+            '"Exemple, Inc." <ventes@example.org>; "Doe, Jo" <jo@example.net>'
+        )
+        self.assertEqual(
+            mr.adresses_de(destinataires),
+            ["ventes@example.org", "jo@example.net"],
+        )
+        self.assertEqual(
+            mr.masquer(destinataires),
+            "E*** <v***@example.org>, D*** <j***@example.net>",
+        )
+        for raison in ("", R550):
+            with self.subTest(raison=raison):
+                echec_ = mr.Echec(
+                    {"id": 1, "recipients": destinataires, "reason": raison}
+                )
+                self.assertEqual(echec_.suspectes, [])
+                self.assertNotEqual(echec_.classe, mr.mail_diagnostic.ADRESSE_INVALIDE)
+        self.assertEqual(
+            mr.decouper('"a \\" b, c" <x@example.org>, y@example.org'),
+            ['"a \\" b, c" <x@example.org>', "y@example.org"],
+        )
+
+    def test_liste_coupee_n_accuse_pas_sa_derniere_adresse(self):
+        adresses = ", ".join(f"pers{i}@example.org" for i in range(40))
+        coupee = adresses[: mr.LONGUEUR_DESTINATAIRES]
+        self.systeme.donnees["failures"] = [echec(9100, 0, "Lot", coupee, R452)]
+        _code, donnees = self.json()
+        self.assertEqual(donnees["failures"][0]["suspicious_addresses"], [])
+
+    def test_envoyes_recents(self):
+        self.systeme.donnees["sent"] = [
+            {
+                "id": 9300,
+                "date": T0,
+                "subject": "Confirmation",
+                "recipients": "lou@example.org",
+            }
+        ]
+        self.lancer("--list", "--sent", "2")
+        sql = self.systeme.requetes[0]["argv"][-1]
+        self.assertIn("WHERE m.state = 'sent'", sql)
+        self.assertIn("LIMIT 2", sql)
+        self.assertIn("#9300", self.sortie)
+        self.assertIn("l***@example.org", self.sortie)
+        self.assertNotIn("Confirmation", self.sortie)
+        self.assertNotIn("lou@", self.sortie)
+        _code, donnees = self.json("--sent", "2")
+        self.assertEqual(list(donnees["sent"][0]), ["id", "date", "recipients"])
+        _code, donnees = self.json("--sent", "2", "--details")
+        self.assertEqual(donnees["sent"][0]["subject"], "Confirmation")
+        self.lancer("--list")
+        self.assertNotIn("LIMIT", self.systeme.requetes[-1]["argv"][-1])
+
+    def json(self, *options):
+        code = self.lancer("--json", *options)
+        return code, json.loads(self.sortie)
+
+
+class TestToutesLesBases(Base):
+    """`--all-databases` : le compte par base, en lecture seule, sans
+    renvoi ; une base introuvable n'arrête que le détail."""
+
+    def test_compte_par_base(self):
+        self.systeme.bases = [
+            "autre_db",
+            "base_essai",
+            "interdite",
+            "postgres",
+        ]
+        self.systeme.bases_odoo = ["autre_db", "base_essai", "interdite"]
+        self.systeme.comptes["autre_db"] = {"failed": 2, "queued": 7}
+        self.assertEqual(self.lancer("--all-databases"), mr.CODE_RESTE)
+        self.assertEqual(self.systeme.shells, [])
+        self.assertIn(
+            mr.t("{database}: {failed} failed, {queued} queued").format(
+                database="autre_db", failed=2, queued=7
+            ),
+            self.sortie,
+        )
+        self.assertIn(
+            mr.t("{database}: {failed} failed, {queued} queued").format(
+                database="base_essai", failed=5, queued=0
+            )
+            + " "
+            + mr.t("(this instance)"),
+            self.sortie,
+        )
+        self.assertIn("interdite", self.sortie)
+        self.assertNotIn("postgres:", self.sortie)
+        for requete in self.systeme.requetes:
+            self.assertIn(
+                "default_transaction_read_only=on",
+                requete["env"].get("PGOPTIONS", ""),
+            )
+        code = self.lancer("--all-databases", "--json")
+        bases = json.loads(self.sortie)["databases"]
+        self.assertEqual(
+            [b["name"] for b in bases], ["autre_db", "base_essai", "interdite"]
+        )
+        self.assertTrue(bases[1]["current"])
+        self.assertIn("permission denied", bases[2]["error"])
+
+    def test_sans_base_connue(self):
+        with open(os.path.join(self.wd, "config.conf"), "w") as f:
+            f.write("[options]\ndb_password = secret-demo\n")
+        self.systeme.interactif = True
+        self.assertEqual(self.lancer("--all-databases"), mr.CODE_RESTE)
+        self.assertEqual(self.systeme.questions, [])
+        self.assertIn("base_essai", self.sortie)
+        self.assertIn(mr.t("none found: every database only"), self.sortie)
+        self.assertEqual(self.systeme.shells, [])
+        self.assertEqual(self.lancer("--list"), mr.CODE_REFUS)
+
+    def test_bases_bornees(self):
+        self.systeme.bases = [f"b{i:03}" for i in range(mr.BASES_MAX + 5)]
+        self.systeme.bases_odoo = list(self.systeme.bases)
+        for base in self.systeme.bases:
+            self.systeme.comptes[base] = {"failed": 0, "queued": 0}
+        self.lancer("--all-databases", "--json")
+        bases = json.loads(self.sortie)["databases"]
+        self.assertEqual([b["name"] for b in bases], self.systeme.bases[: mr.BASES_MAX])
+        self.lancer("--all-databases")
+        self.assertIn(
+            mr.t("Only the first {count} databases are read.").format(
+                count=mr.BASES_MAX
+            ),
+            self.sortie,
+        )
+
+    def test_liste_des_bases_illisible_est_un_refus(self):
+        """La liste des bases qui ne se lit pas sort en 2, même quand la
+        base de l'instance a des échecs."""
+        requete = self.systeme.requete
+
+        def refuser_bases(argv, env, delai=0):
+            if argv[-1] == mr.REQUETE_BASES:
+                return 2, "", "connexion refusée"
+            return requete(argv, env, delai)
+
+        self.systeme.requete = refuser_bases
+        self.assertEqual(self.lancer("--all-databases"), mr.CODE_REFUS)
+        self.assertEqual(self.lancer("--all-databases", "--json"), mr.CODE_REFUS)
+        self.assertEqual(json.loads(self.sortie)["exit_code"], mr.CODE_REFUS)
+
+    def test_aucune_base_en_echec(self):
+        self.systeme.comptes["base_essai"] = {"failed": 0, "queued": 0}
+        self.systeme.donnees["failures"] = None
+        self.assertEqual(self.lancer("--all-databases"), mr.CODE_OK)
+
+
+class TestSudo(Base):
+    """Hors root, sous un autre compte : `sudo -n -u COMPTE --` quand une
+    règle NOPASSWD le permet, jamais avec le mot de passe de la base sur
+    la ligne de commande."""
+
+    def setUp(self):
+        super().setUp()
+        self.systeme.euid_valeur = 1000
+        self.systeme.courant = "operateur"
+
+    def sans_mot_de_passe(self):
+        with open(os.path.join(self.wd, "config.conf"), "w") as f:
+            f.write("[options]\ndb_name = base_essai\ndb_user = demo\n")
+
+    def test_sudo_refuse_reste_un_refus(self):
+        self.sans_mot_de_passe()
+        self.assertEqual(self.lancer(), mr.CODE_REFUS)
+        self.assertEqual(self.systeme.requetes, [])
+
+    def test_sudo_sans_mot_de_passe(self):
+        self.sans_mot_de_passe()
+        self.systeme.code_sudo = 0
+        self.assertEqual(self.lancer("--resend", "all", "--yes"), mr.CODE_OK)
+        argv = self.systeme.requetes[0]["argv"]
+        self.assertEqual(argv[:6], ["sudo", "-n", "-u", "demo", "--", "env"])
+        self.assertTrue(
+            any(
+                a.startswith("PGOPTIONS=-c default_transaction_read_only=on")
+                for a in argv
+            )
+        )
+        self.assertIn("PGUSER=demo", argv)
+        (shell,) = self.systeme.shells
+        self.assertEqual(shell["argv"][:6], ["sudo", "-n", "-u", "demo", "--", "env"])
+        self.assertIn("sudo -n -u demo", self.sortie)
+        # La sonde tourne sans terminal, comme le shell.
+        self.assertIn(
+            ["setsid", "-w", "sudo", "-n", "-u", "demo", "--", "true"],
+            self.systeme.appels,
+        )
+
+    def test_dossier_de_travail_inaccessible(self):
+        self.sans_mot_de_passe()
+        self.systeme.code_sudo = 0
+        self.systeme.dossier_accessible = False
+        raison = mr.t(
+            "{path} cannot be reached by the current account: run as root"
+            " (sudo) to resend."
+        ).format(path=self.wd)
+        self.assertEqual(self.lancer("--resend", "all", "--yes"), mr.CODE_REFUS)
+        self.assertIn(raison, self.erreurs + self.sortie)
+        self.assertEqual(self.systeme.shells, [])
+        self.systeme.interactif = True
+        self.systeme.reponses = ["a"]
+        self.assertEqual(self.lancer(), mr.CODE_RESTE)
+        self.assertEqual(self.systeme.questions, [])
+        self.assertIn(
+            mr.t("No resend offered: {reason}").format(reason=raison),
+            self.sortie,
+        )
+
+    def test_trace_ne_croit_pas_sudo_user_hors_root(self):
+        self.sans_mot_de_passe()
+        self.systeme.code_sudo = 0
+        with unittest.mock.patch.dict(os.environ, {"SUDO_USER": "autre"}):
+            self.lancer("--resend", "ids", "7404", "--yes")
+        (trace,) = self.systeme.traces
+        self.assertIn("user=operateur", trace)
+        self.assertNotIn("user=autre", trace)
+
+    def test_mot_de_passe_jamais_sur_la_ligne(self):
+        self.systeme.code_sudo = 0
+        self.assertEqual(self.lancer(), mr.CODE_REFUS)
+        self.assertEqual(self.systeme.requetes, [])
+        self.assertIn(
+            mr.t(
+                "The configuration has a database password, which sudo"
+                " cannot pass without showing it: run as root (sudo) or"
+                " as {user}."
+            ).format(user="demo"),
+            self.erreurs,
+        )
+        self.assertNotIn("secret-demo", self.sortie + self.erreurs)
+
+
+class TestEmailCheck(unittest.TestCase):
+    """`lib_ops.email_check` : syntaxe, fautes de domaine, redirections ;
+    adresses inventées."""
+
+    def test_valides(self):
+        from script.lib_ops import email_check
+
+        for adresse in (
+            "jean.exemple@example.org",
+            "a+b@sous.example.net",
+            "exemple.inexistant@gmail.com",
+            "exemple.inexistant@duck.com",
+            "z@exemple.xn--p1ai",
+        ):
+            with self.subTest(adresse=adresse):
+                self.assertEqual(email_check.verifier(adresse), (None, None))
+
+    def test_invalides_et_suggestions(self):
+        from script.lib_ops import email_check
+
+        for adresse, raison, suggestion in (
+            ("", email_check.VIDE, None),
+            (
+                "jean exemple@example.org",
+                email_check.ESPACE,
+                "jeanexemple@example.org",
+            ),
+            ("jean.example.org", email_check.SANS_AROBASE, None),
+            ("a@b@example.org", email_check.PLUSIEURS_AROBASES, None),
+            ("@example.org", email_check.LOCALE_VIDE, None),
+            ("a..b@example.org", email_check.LOCALE_INVALIDE, None),
+            ("jean@", email_check.DOMAINE_VIDE, None),
+            ("jean@exemple", email_check.DOMAINE_SANS_POINT, None),
+            ("jean@exemple.1", email_check.TLD_INVALIDE, None),
+            ("jean@-exemple.org", email_check.DOMAINE_INVALIDE, None),
+            (
+                "exemple.inexistant@gmail'com",
+                email_check.DOMAINE_SANS_POINT,
+                "exemple.inexistant@gmail.com",
+            ),
+            (
+                "exemple.inexistant@gmail,com",
+                email_check.DOMAINE_SANS_POINT,
+                "exemple.inexistant@gmail.com",
+            ),
+            (
+                "exemple.inexistant@gmial.com",
+                email_check.FAUTE_DOMAINE,
+                "exemple.inexistant@gmail.com",
+            ),
+            (
+                "exemple.inexistant@gmail.con",
+                email_check.FAUTE_DOMAINE,
+                "exemple.inexistant@gmail.com",
+            ),
+            (
+                "exemple.inexistant@hotmial.com",
+                email_check.FAUTE_DOMAINE,
+                "exemple.inexistant@hotmail.com",
+            ),
+            (
+                "exemple.inexistant@outlok.com",
+                email_check.FAUTE_DOMAINE,
+                "exemple.inexistant@outlook.com",
+            ),
+        ):
+            with self.subTest(adresse=adresse):
+                self.assertEqual(email_check.verifier(adresse), (raison, suggestion))
+
+    def test_domaine_court_proche_pas_corrige(self):
+        from script.lib_ops import email_check
+
+        # `msm.co` est à deux lettres de `msn.com`, mais d'une autre
+        # extension ; `aon.com` et `ge.com`, à une lettre d'`aol.com` et de
+        # `me.com`, ont un nom trop court pour une correction.
+        self.assertEqual(email_check.distance("msm.co", "msn.com"), 2)
+        for domaine in ("msm.co", "aon.com", "ge.com"):
+            with self.subTest(domaine=domaine):
+                self.assertEqual(
+                    email_check.verifier("exemple.inexistant@" + domaine),
+                    (None, None),
+                )
+        self.assertEqual(email_check.distance("gmial.com", "gmail.com"), 1)
+        self.assertEqual(email_check.distance("abc", "abcdef"), 3)
+
+    def test_domaines_de_pays_et_voisins_reels_jamais_corriges(self):
+        """Un domaine de pays d'un fournisseur ne devient pas `.com`, et un
+        vrai domaine à une lettre d'un fournisseur reste tel quel."""
+        from script.lib_ops import email_check
+
+        for domaine in (
+            "hotmail.ca",
+            "hotmail.cl",
+            "outlook.ca",
+            "protonmail.ch",
+            "live.ca",
+            "gmail.co.uk",
+            "mail.com",
+            "email.com",
+            "ymail.com",
+        ):
+            with self.subTest(domaine=domaine):
+                self.assertEqual(
+                    email_check.verifier("exemple.inexistant@" + domaine),
+                    (None, None),
+                )
+
+    def test_nom_mal_tape_sous_la_meme_extension(self):
+        from script.lib_ops import email_check
+
+        self.assertEqual(
+            email_check.verifier("exemple.inexistant@prtonmail.com"),
+            (email_check.FAUTE_DOMAINE, "exemple.inexistant@protonmail.com"),
+        )
+        # Une extension de pays n'a pas de correction par distance.
+        self.assertEqual(
+            email_check.verifier("exemple.inexistant@hotmial.ca"),
+            (None, None),
+        )
+
+    def test_chaque_raison_a_sa_traduction(self):
+        from script.lib_ops import email_check
+        from script.todo.todo_i18n import TRANSLATIONS
+
+        for nom in dir(email_check):
+            valeur = getattr(email_check, nom)
+            if nom.isupper() and isinstance(valeur, str) and " " in valeur:
+                with self.subTest(nom=nom):
+                    self.assertTrue(valeur in TRANSLATIONS, valeur)
+
+
 class TestPython36(unittest.TestCase):
     def test_r14_script_du_shell(self):
         """Le script envoyé au shell d'Odoo se lit en 3.6, sans rien qui
         dépende de l'interpréteur de l'instance. Le fichier lui-même est
         couvert par test/test_ops_py37.py."""
-        ast.parse(mr.script_renvoi([1, 2]), feature_version=(3, 6))
+        for intervalle, envoyer in ((0, False), (0, True), (5, False)):
+            ast.parse(
+                mr.script_renvoi([1, 2], intervalle, envoyer),
+                feature_version=(3, 6),
+            )
 
 
 if __name__ == "__main__":

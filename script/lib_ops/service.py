@@ -504,15 +504,49 @@ def env_supplementaire(plan):
     return supp
 
 
+def prefixe_sudo(utilisateur):
+    """Le préfixe qui lance une commande sous `utilisateur` par sudo, sans
+    jamais demander de mot de passe (`-n`). sudo remet l'environnement à
+    zéro : les variables passent par `env K=V…` après lui."""
+    return ["sudo", "-n", "-u", utilisateur, "--"]
+
+
+def essayer_sudo(plan, systeme):
+    """True quand le compte courant, qui n'est ni root ni le compte de
+    l'unité, peut lancer une commande sous ce compte par `sudo -n` (une
+    règle NOPASSWD) : `setsid -w sudo -n -u COMPTE -- true` réussit. Rien
+    n'est demandé au terminal ; root et le compte lui-même rendent False,
+    car `runuser` ou l'appel direct leur suffisent.
+
+    La sonde tourne dans sa propre session, sans terminal de contrôle,
+    comme le shell d'Odoo (`start_new_session`) : un ticket sudo mis en
+    cache, lié au terminal par défaut (`timestamp_type=tty`), ne la fait
+    pas réussir, alors qu'il ne servirait pas au shell. `setsid` absent
+    rend 127, donc False."""
+    if systeme.euid() == 0 or not plan.utilisateur:
+        return False
+    if plan.utilisateur == plan.courant:
+        return False
+    code, _sortie = systeme.lanceur(
+        ["setsid", "-w"] + prefixe_sudo(plan.utilisateur) + ["true"],
+        timeout=15,
+    )
+    return code == 0
+
+
 def envelopper(argv, plan, extra=None):
-    """`argv` précédé de `env K=V…`, et de `runuser -u COMPTE --` quand le
-    compte de l'unité n'est pas le compte courant. Les valeurs sont
+    """`argv` précédé de `env K=V…`, et, quand le compte de l'unité n'est
+    pas le compte courant, de `runuser -u COMPTE --` ou, si `plan.par_sudo`
+    est vrai (`essayer_sudo`), de `sudo -n -u COMPTE --`. Les valeurs sont
     visibles dans la ligne de commande : jamais de secret ici."""
     supp = env_supplementaire(plan)
     supp.update(extra or {})
     prefixe = []
     if plan.utilisateur and plan.utilisateur != plan.courant:
-        prefixe = ["runuser", "-u", plan.utilisateur, "--"]
+        if getattr(plan, "par_sudo", False):
+            prefixe = prefixe_sudo(plan.utilisateur)
+        else:
+            prefixe = ["runuser", "-u", plan.utilisateur, "--"]
     return (
         prefixe
         + ["env"]

@@ -291,7 +291,8 @@ TODO › Exécuter › Production
 [4] Journal et courriels    erreurs d'Odoo (depuis la dernière lecture,
                             dernières heures, par heure), courriels en échec
                             (liste, renvoi), erreurs seules, diagnostic des
-                            courriels avec la base
+                            courriels avec la base, vue d'ensemble des
+                            courriels
 [5] Santé et préchauffage   cette instance, URL publiques, préchauffage
 [6] Audit de l'hôte         audit de ce poste, ses réglages
 ── Configurer ──
@@ -404,16 +405,30 @@ expéditeur, relais, TLS, adresse invalide) échoue de nouveau au renvoi tant
 que le réglage nommé n'est pas corrigé. Le renvoi remet les courriels
 choisis en file par le shell d'Odoo de l'unité et l'ORM (`action_retry`, ou
 `state = outgoing` là où la méthode n'existe pas) ; l'action planifiée
-« Mail: Email Queue Manager » les envoie à son prochain passage.
+« Mail: Email Queue Manager » les envoie à son prochain passage, toutes les
+heures par défaut en Odoo 18. `--send-now` les envoie tout de suite dans le
+même shell ; `--interval S` les envoie un par un, chacun dans sa propre
+session SMTP, à S secondes d'intervalle, pour un serveur qui limite les
+messages par connexion. Les deux rapportent chaque courriel : envoyé,
+supprimé par Odoo après traitement, de nouveau en échec ou encore en file.
+Chaque renvoi est tracé par `logger -t erplibre-mail-retry` (ids et issue,
+jamais d'adresse), sinon dans `/var/lib/erplibre-mail-retry/`. La liste
+montre aussi les serveurs de courriel sortant, signale une adresse invalide
+ou probablement mal tapée avec une correction masquée et son document lié,
+`--sent N` ajoute les derniers envoyés et `--all-databases` compte les
+courriels en échec et en file de chaque base du serveur, en lecture seule.
 
 ```bash
 ./script/odoo/mail_retry.py --dry-run
 sudo ./script/odoo/mail_retry.py
 sudo ./script/odoo/mail_retry.py --resend oldest 10 --yes
+sudo ./script/odoo/mail_retry.py --resend all --yes --interval 30
+./script/odoo/mail_retry.py --list --all-databases --sent 20
 ```
 
 Sur un terminal, sans `--resend`, un menu demande lesquels renvoyer (tous,
-les plus anciens, des ids choisis, aucun — le défaut). Sans terminal,
+les plus anciens, des ids choisis, un par un, aucun — le défaut) ; il n'est
+offert que si le shell d'Odoo de l'unité peut se lancer. Sans terminal,
 `--resend all | oldest N | ids LISTE` exige `--yes`. Codes de sortie : 0
 aucun échec ou tous les courriels choisis remis en file, 1 des échecs
 restent ou une partie de la sélection est ignorée, 2 refusé ou impossible.
@@ -433,7 +448,12 @@ FAIL sous 7), redirection HTTP vers HTTPS, HSTS, gestionnaire et sélecteur
 de bases, chemin du bus derrière le proxy (`/websocket` dès Odoo 16,
 `/longpolling/poll` avant), robots.txt, et avec `--mail-domain` les
 enregistrements SPF, DMARC (et DKIM avec `--dkim-selector`), lus par `dig`
-ou `host`. Aucun identifiant, aucun cookie, aucun service tiers.
+ou `host`. Avec `--local`, `mail_session_limit` lit les courriels en échec
+des `--mail-days` derniers jours (7, 0 désactive) en lecture seule sous le
+compte de l'unité et échoue quand la limite par session du serveur SMTP en
+a refusé, avec le plus grand groupe de destinataires et
+`mail.session.batch.size` ; jamais d'adresse. Aucun identifiant, aucun
+cookie, aucun service tiers.
 
 ```bash
 ./script/odoo/health_check.py --url https://odoo.example.org --mail-domain example.org

@@ -56,13 +56,22 @@ Chacune rend OK, ATTN, FAIL ou SKIP, avec un conseil d'une ligne :
    mémoire de ce poste, vont dans `data`. La version vient du
    `.odoo-version` du dossier de l'unité, sinon de version_info.
 
+11. `mail_session_limit` (local, `--mail-days`, 7 par défaut, 0
+   désactive) : les courriels en échec de la fenêtre, lus par la requête
+   en lecture seule de `mail_retry.py` sous le compte de l'unité — FAIL
+   quand la limite de messages par session du serveur SMTP en a refusé,
+   avec leur nombre, le plus grand groupe de destinataires et
+   `mail.session.batch.size` ; SKIP quand la base est inconnue ou que
+   PostgreSQL ne se lit pas (ni root, ni le compte, ni `sudo -n`). Aucune
+   adresse n'est affichée.
+
 La version d'Odoo vient de /web/webclient/version_info (JSON-RPC sans
 authentification) ; inconnue, les vérifications qui en dépendent sondent.
 
 Ce que la sonde ne fait pas
 ---------------------------
-Lecture seule : des GET, et un POST JSON-RPC sans identifiant pour la
-version. Aucun cookie gardé ni envoyé, aucun en-tête Authorization ; les
+Lecture seule : des GET, un POST JSON-RPC sans identifiant pour la
+version, et en local une requête psql en lecture seule (`PGOPTIONS`). Aucun cookie gardé ni envoyé, aucun en-tête Authorization ; les
 variables de proxy de l'environnement sont ignorées ; les corps sont lus
 jusqu'à 1 Mio. Chaque requête, connexion TLS et recherche DNS a son délai
 (`--timeout`). Aucun service web tiers n'est contacté, rien n'est écrit.
@@ -74,7 +83,8 @@ laisse les autres vérifications répondre.
 Le profil
 ---------
 Le groupe `health_check` du profil de l'instance (`lib_ops/profil`) donne
-`url` (liste), `mail_domain`, `dkim_selector`, `timeout` et `verbose` ;
+`url` (liste), `mail_domain`, `dkim_selector`, `mail_days`, `timeout` et
+`verbose` ;
 la ligne de commande gagne toujours, et un `--url` tapé remplace toute la
 liste du profil. Il est trouvé par `--profile`, sinon par l'unité de
 `--local` (`--service` ou devinée). Avec `--profile` sans `--local`, ses
@@ -114,6 +124,7 @@ import urllib.request
 
 sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
+from script.database import odoo_backup  # noqa: E402
 from script.lib_ops import (  # noqa: E402
     odoo_conf,
     odoo_instance,
@@ -122,6 +133,7 @@ from script.lib_ops import (  # noqa: E402
     service,
     systemd,
 )
+from script.odoo import mail_retry  # noqa: E402
 
 try:
     from script.todo.todo_i18n import t
@@ -147,6 +159,11 @@ SKIP = "SKIP"
 STATUTS = (OK, ATTN, FAIL, SKIP)
 
 DELAI_PAR_DEFAUT = 10.0
+# `--mail-days` : la fenêtre, en jours, où `mail_session_limit` cherche
+# les courriels refusés par la limite de messages par session ; 0
+# désactive la vérification.
+JOURS_COURRIELS = 7
+JOURS_COURRIELS_MAX = 3650
 CORPS_MAX = 1024 * 1024
 REDIRECTIONS_MAX = 3
 # Au-delà, /web/login est « lent » : une première requête après un
@@ -321,6 +338,11 @@ class Systeme(service.SystemeBase):
         """(processeurs, mémoire en Mo) de ce poste, None si illisible."""
         return odoo_conf.ressources_hote()
 
+    def requete(self, argv, env, delai=odoo_backup.DELAI_REQUETE):
+        """Une commande psql (`odoo_backup.interroger`) : (code, stdout,
+        stderr), comme `odoo_backup.Systeme.requete`."""
+        return odoo_backup.Systeme.requete(self, argv, env, delai)
+
     def certificat(self, hote, port, delai):
         """Le certificat présenté pour `hote` (SNI), chaîne et nom vérifiés :
         dict de `getpeercert()`. Lève ssl.SSLCertVerificationError sur un
@@ -428,7 +450,7 @@ def detecter_locale(explicite, systeme, devinee=None):
     config = service.detecter_config(None, plan)
     hote, port = odoo_instance.adresse_http(plan.execstart, config)
     base, _origine = odoo_instance.trouver_base(None, plan.execstart, config)
-    return cible_locale(
+    cible = cible_locale(
         hote,
         port,
         base,
@@ -437,6 +459,10 @@ def detecter_locale(explicite, systeme, devinee=None):
         plan.config_path,
         odoo_conf.version_instance(plan.wd, plan.execstart),
     )
+    # La détection et la configuration servent à lire la base
+    # (`verifier_limite_session`).
+    cible.plan, cible.config = plan, config
+    return cible
 
 
 def version_odoo(cible, systeme, delai):
@@ -1015,6 +1041,142 @@ def verifier_odoo_conf(cible, systeme):
             {"path": cible.config_path, "error": err},
         )
     return classer_odoo_conf(verification)
+
+
+# --- Courriels : limite de messages par session ----------------------------
+
+
+class ResultatLot(Resultat):
+    """Un Resultat dont la valeur `value` est `mail.session.batch.size`
+    (`lot`) : sa valeur lue, ou « unset » quand le paramètre manque,
+    rendu dans la langue du message par `message(t)`, en anglais dans
+    `json()`."""
+
+    def __init__(
+        self,
+        ident,
+        statut,
+        modele,
+        valeurs,
+        conseil="",
+        donnees=None,
+        lot=None,
+    ):
+        super().__init__(ident, statut, modele, valeurs, conseil, donnees)
+        self.lot = lot
+
+    def _former(self, modele, t):
+        if self.lot:
+            self.valeurs["value"] = self.lot
+        else:
+            self.valeurs["value"] = t("unset") if t else "unset"
+        return super()._former(modele, t)
+
+
+def classer_limite_session(echecs, lot, jours):
+    """Le verdict `mail_session_limit` des courriels en échec lus sur
+    `jours` jours (`mail_retry.Echec`) : FAIL quand des courriels ont été
+    refusés par la limite de messages par session du serveur SMTP, avec
+    leur nombre et le plus grand groupe de destinataires (`≥N` quand une
+    liste a été coupée par la requête) ; OK sinon. Aucune adresse ni
+    aucun sujet n'en sort ; `data` porte les nombres bruts."""
+    limites = mail_retry.limites_de_session(echecs)
+    donnees = {
+        "days": jours,
+        "failed": len(echecs),
+        "session_limit": len(limites),
+        "batch_size": lot,
+    }
+    if not limites:
+        return ResultatLot(
+            "mail_session_limit",
+            OK,
+            N_(
+                "No mail refused by the per-session limit of the SMTP server"
+                " in the last {days} day(s); mail.session.batch.size:"
+                " {value}."
+            ),
+            {"days": jours},
+            donnees=donnees,
+            lot=lot,
+        )
+    nombre, au_moins = mail_retry.plus_grand_groupe(limites)
+    donnees.update(largest_group=nombre, at_least=au_moins)
+    if au_moins:
+        groupe = f"≥{nombre}"
+    else:
+        groupe = str(nombre) if nombre else "?"
+    return ResultatLot(
+        "mail_session_limit",
+        FAIL,
+        N_(
+            "{count} mail(s) refused by the per-session limit of the SMTP"
+            " server in the last {days} day(s); largest recipient group:"
+            " {recipients}; mail.session.batch.size: {value}."
+        ),
+        {"count": len(limites), "days": jours, "recipients": groupe},
+        N_(
+            "Lower mail.session.batch.size so that it times the largest"
+            " group stays under the server limit, or raise that limit, then"
+            " resend: script/odoo/mail_retry.py --list"
+        ),
+        donnees,
+        lot=lot,
+    )
+
+
+def verifier_limite_session(cible, systeme, jours):
+    """`mail_session_limit` d'une cible locale : les courriels en échec
+    des `jours` derniers jours, lus par la requête en lecture seule de
+    `mail_retry` sous le compte de l'unité (root, ce compte, ou `sudo -n`
+    quand une règle le permet). SKIP quand la base est inconnue, que
+    PostgreSQL ne se lit pas, ou que sudo seul est possible alors que la
+    configuration porte un mot de passe de base, qui se verrait sur sa
+    ligne de commande : le message nomme alors cette cause."""
+    plan, config = cible.plan, cible.config
+    try:
+        service.detecter_base(None, plan, config)
+    except Refus:
+        return Resultat(
+            "mail_session_limit",
+            SKIP,
+            N_("Mails not read: the database is unknown (no db_name, no -d)."),
+        )
+    lecture = mail_retry.preparer_lecture(plan, config, systeme)
+    if lecture.mot_de_passe_sudo:
+        return Resultat(
+            "mail_session_limit",
+            SKIP,
+            N_(
+                "Mails not read: the configuration has a database password,"
+                " which sudo cannot pass without showing it: run as root or"
+                " as {user}."
+            ),
+            {"user": plan.utilisateur},
+        )
+    if not lecture.interrogeable:
+        return Resultat(
+            "mail_session_limit",
+            SKIP,
+            N_(
+                "Mails not read: reading the database requires sudo or the"
+                " account {user}."
+            ),
+            {"user": plan.utilisateur},
+        )
+    try:
+        donnees = odoo_backup.interroger(
+            lecture, systeme, plan.base, mail_retry.requete_liste(jours)
+        )
+    except odoo_backup.ErreurPg as err:
+        return Resultat(
+            "mail_session_limit",
+            SKIP,
+            N_("Mails not read: PostgreSQL answered {error}"),
+            {"error": str(err)},
+        )
+    echecs = [mail_retry.Echec(d) for d in donnees.get("failures") or []]
+    return classer_limite_session(echecs, donnees.get("batch_size"), jours)
 
 
 # --- Bus, robots.txt ---------------------------------------------------------
@@ -1606,6 +1768,20 @@ def _type_delai(valeur):
     return nombre
 
 
+def _type_jours_courriels(valeur):
+    try:
+        nombre = int(valeur)
+    except (TypeError, ValueError):
+        nombre = -1
+    if not 0 <= nombre <= JOURS_COURRIELS_MAX:
+        raise argparse.ArgumentTypeError(
+            t("expected a number of days from 0 to {maximum}: {value}").format(
+                maximum=JOURS_COURRIELS_MAX, value=valeur
+            )
+        )
+    return nombre
+
+
 def construire_parseur():
     """Le parser seul, aides dans la langue courante : ni analyse, ni
     effet de bord."""
@@ -1650,6 +1826,17 @@ def construire_parseur():
         type=_type_domaine,
         metavar="SELECTOR",
         help=t("With --mail-domain: also check this DKIM selector."),
+    )
+    parser.add_argument(
+        "--mail-days",
+        type=_type_jours_courriels,
+        default=JOURS_COURRIELS,
+        metavar="DAYS",
+        help=t(
+            "With --local: look for mails refused by the per-session limit"
+            " of the SMTP server over the last DAYS days, read-only;"
+            " default: {days}, 0 disables."
+        ).format(days=JOURS_COURRIELS),
     )
     parser.add_argument(
         "--timeout",
@@ -1735,7 +1922,12 @@ def executer(args, systeme, flux):
     sections = []
     for cible in cibles:
         cible.version = version_odoo(cible, systeme, args.timeout)
-        sections.append(verifier_cible(cible, systeme, args.timeout))
+        resultats = verifier_cible(cible, systeme, args.timeout)
+        if getattr(cible, "plan", None) is not None and args.mail_days:
+            limite = verifier_limite_session(cible, systeme, args.mail_days)
+            limite.cible = cible.url
+            resultats.append(limite)
+        sections.append(resultats)
     courriel = []
     if args.mail_domain:
         courriel = verifier_courriel(

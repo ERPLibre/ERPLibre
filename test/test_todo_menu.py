@@ -817,6 +817,7 @@ class TestOpsJournalMailMenuNumbering(MenuCoherence, unittest.TestCase):
         "Failed outgoing mail: retry": "_ops_mail_retry",
         "Odoo journal: errors only": "_ops_log_errors_only",
         "Mail diagnosis: journal and database": "_ops_log_with_db",
+        "Outgoing mail overview": "_ops_mail_overview",
     }
 
 

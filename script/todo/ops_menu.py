@@ -70,7 +70,9 @@ courriels (`log_check --with-db`) lit la base sous le compte de l'unité :
 sudo y est aussi proposé d'avance, hors root. `--by-hour` reçoit un
 `--timeout` qui suit le nombre de jours lus. Le renvoi des courriels
 passe par sudo SANS capture : le menu de sélection de `mail_retry` a
-besoin du terminal.
+besoin du terminal ; l'envoi espacé (`--interval`) ou immédiat
+(`--send-now`) se choisit avant. La vue d'ensemble des courriels
+(`--all-databases`, `--sent`) ne fait que lire.
 """
 
 import contextlib
@@ -98,6 +100,11 @@ HOST_PERF_AUDIT = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
     HOST_PERF_AUDIT_RELATIF,
 )
+# Le nombre de courriels envoyés que liste la vue d'ensemble par défaut,
+# et l'intervalle proposé pour un renvoi espacé quand le profil n'en donne
+# pas.
+ENVOYES_MENU = 20
+INTERVALLE_MENU = 30
 # Durée de l'audit sans profil ni saisie, celle de host_perf_audit.py.
 DUREE_AUDIT_S = 60
 # Au-delà de la durée mesurée : les commandes lancées une fois (zpool, zfs,
@@ -373,6 +380,12 @@ class OpsMenuMixin:
                     " mails by state; read-only, with sudo"
                 )
             },
+            {
+                "prompt_description": t(
+                    "Outgoing mail overview: every database and recently sent"
+                    " - read-only, addresses masked"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -394,6 +407,8 @@ class OpsMenuMixin:
                 self._ops_log_errors_only()
             elif status == "7":
                 self._ops_log_with_db()
+            elif status == "8":
+                self._ops_mail_overview()
             else:
                 print(t("Command not found !"))
 
@@ -726,15 +741,22 @@ class OpsMenuMixin:
             if click.confirm(t("Run it with sudo?")):
                 self._ops_au_terminal(["sudo"] + commande)
 
-    def _ops_nombre(self, question, defaut):
+    def _ops_nombre(self, question, defaut, maximum=None):
         """Un entier ≥ 1 saisi en chiffres ASCII, `defaut` sur une réponse
-        vide ; None sur une réponse invalide (message affiché)."""
+        vide ; None sur une réponse invalide (message affiché). `maximum`
+        borne la saisie comme le fait l'outil : un nombre au-delà, défaut
+        compris, est refusé ici plutôt que par l'outil après sudo."""
         texte = input(question).strip()
-        if not texte:
-            return defaut
-        nombre = entier(texte)
-        if nombre is None or nombre < 1:
+        nombre = entier(texte) if texte else defaut
+        if texte and (nombre is None or nombre < 1):
             print(t("Cancelled: expected a whole number >= 1."))
+            return None
+        if maximum is not None and nombre is not None and nombre > maximum:
+            print(
+                t("Cancelled: expected a whole number from 1 to {maximum}.").format(
+                    maximum=maximum
+                )
+            )
             return None
         return nombre
 
@@ -1174,14 +1196,74 @@ class OpsMenuMixin:
     def _ops_mail_list(self):
         self._ops_lire("mail_retry", ["--list"] + self._ops_base("mail_retry"))
 
+    def _ops_mail_overview(self):
+        """La vue d'ensemble en lecture seule : la liste de la base, le
+        compte par base du serveur (`--all-databases`) et les N derniers
+        envoyés (`--sent`). Les données personnelles (`--details`) ne sont
+        jamais demandées d'ici."""
+        from script.odoo import mail_retry
+
+        args = self._ops_base("mail_retry")
+        envoyes = self._ops_nombre(
+            t("Number of recently sent mails to list [{count}]: ").format(
+                count=ENVOYES_MENU
+            ),
+            ENVOYES_MENU,
+            mail_retry.ENVOYES_MAX,
+        )
+        if envoyes is None:
+            return
+        self._ops_lire(
+            "mail_retry",
+            ["--list", "--all-databases", "--sent", str(envoyes)] + args,
+        )
+
+    def _ops_options_envoi(self):
+        """Les options du renvoi : l'envoi espacé (`--interval`, valeur
+        du profil comme défaut, `--interval 0` pour écarter celle du
+        profil), sinon l'envoi immédiat (`--send-now`). Rend la liste
+        d'arguments, ou None sur un nombre refusé."""
+        du_profil = _entier_positif(self._ops_valeur("mail_retry", "interval"))
+        if click.confirm(
+            t("Space the resend: each mail in its own SMTP session, N seconds apart?"),
+            default=bool(du_profil),
+        ):
+            from script.odoo import mail_retry
+
+            defaut = du_profil or INTERVALLE_MENU
+            secondes = self._ops_nombre(
+                t("Seconds between two mails [{seconds}]: ").format(seconds=defaut),
+                defaut,
+                mail_retry.INTERVALLE_MAX,
+            )
+            if secondes is None:
+                return None
+            return ["--interval", str(secondes)]
+        args = ["--interval", "0"] if du_profil else []
+        if click.confirm(
+            t(
+                "Send them right away instead of waiting for the scheduled"
+                " action (hourly by default)?"
+            ),
+            default=False,
+        ):
+            args.append("--send-now")
+        return args
+
     def _ops_mail_retry(self):
         """Le renvoi : sudo sans capture, après accord ; la sélection se
-        fait dans le menu de mail_retry.py, qui a le terminal."""
+        fait dans le menu de mail_retry.py, qui a le terminal et n'est
+        offert que si le shell d'Odoo se lance. L'envoi espacé ou immédiat
+        se choisit ici."""
         args = self._ops_base("mail_retry")
         if not click.confirm(
             t("Open the failed mail list with sudo to choose which ones to resend?")
         ):
             return
+        options = self._ops_options_envoi()
+        if options is None:
+            return
+        args += options
         commande = self._ops_commande("mail_retry", args)
         self._ops_afficher_profil("mail_retry")
         code = self._ops_au_terminal(["sudo"] + commande)

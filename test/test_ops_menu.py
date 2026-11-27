@@ -866,21 +866,101 @@ class TestJournalEtCourriels(Base):
         self.assertEqual(len(jeu.todo.execute.commandes), 1)
 
     def test_renvoi_sous_sudo_apres_accord(self):
-        jeu = self.jouer("_ops_mail_retry", ["base_essai"])
+        # Accord, renvoi en file (ni espacé ni immédiat).
+        jeu = self.jouer(
+            "_ops_mail_retry", ["base_essai"], confirme=[True, False, False]
+        )
         self.assertTrue(jeu.confirm.called)
         argv = self.reelle(jeu)
         self.assertEqual(argv[0], "sudo")
         self.assertTrue(argv[2].endswith("mail_retry.py"))
         self.assertEqual(argv[-2:], ["--db", "base_essai"])
         self.assertNotIn("--yes", argv)
+        self.assertNotIn("--interval", argv)
+        self.assertNotIn("--send-now", argv)
         jeu = self.jouer("_ops_mail_retry", [""], confirme=False)
         self.assertFalse(jeu.terminal.called)
+        self.assertEqual(jeu.todo.execute.commandes, [])
+
+    def test_renvoi_espace_ou_immediat(self):
+        jeu = self.jouer("_ops_mail_retry", ["", "45"], confirme=[True, True])
+        self.assertEqual(self.reelle(jeu)[-2:], ["--interval", "45"])
+        jeu = self.jouer("_ops_mail_retry", ["", ""], confirme=[True, True])
+        self.assertEqual(
+            self.reelle(jeu)[-2:],
+            ["--interval", str(ops_menu.INTERVALLE_MENU)],
+        )
+        jeu = self.jouer("_ops_mail_retry", [""], confirme=[True, False, True])
+        self.assertEqual(self.reelle(jeu)[-1], "--send-now")
+        self.assertNotIn("--interval", self.reelle(jeu))
+        # Un nombre refusé n'ouvre rien.
+        jeu = self.jouer("_ops_mail_retry", ["", "x"], confirme=[True, True])
+        self.assertFalse(jeu.terminal.called)
+        # Au-delà de la borne de l'outil : refusé ici, avant sudo.
+        from script.odoo import mail_retry
+
+        maximum = str(mail_retry.INTERVALLE_MAX)
+        jeu = self.jouer(
+            "_ops_mail_retry",
+            ["", str(mail_retry.INTERVALLE_MAX + 1)],
+            confirme=[True, True],
+        )
+        self.assertFalse(jeu.terminal.called)
+        jeu = self.jouer("_ops_mail_retry", ["", maximum], confirme=[True, True])
+        self.assertEqual(self.reelle(jeu)[-2:], ["--interval", maximum])
+
+    def test_renvoi_et_intervalle_du_profil(self):
+        ecrire_profil(mail_retry={"interval": 12})
+        with mock.patch("builtins.input", side_effect=["", ""]):
+            todo = nouveau_todo()
+            with (
+                mock.patch(
+                    "script.todo.ops_menu.click.confirm",
+                    side_effect=[True, True],
+                ) as confirm,
+                mock.patch(
+                    "script.todo.ops_menu.todo_journal.lancer_au_terminal",
+                    return_value=mock.Mock(returncode=0),
+                ) as terminal,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                todo._ops_mail_retry()
+        # La question de l'envoi espacé vaut oui par défaut avec le profil.
+        self.assertIs(confirm.call_args_list[1].kwargs["default"], True)
+        self.assertEqual(terminal.call_args.args[0][-2:], ["--interval", "12"])
+        # Refusé : `--interval 0` écarte la valeur du profil.
+        jeu = self.jouer("_ops_mail_retry", [""], confirme=[True, False, False])
+        self.assertEqual(self.reelle(jeu)[-2:], ["--interval", "0"])
+
+    def test_vue_d_ensemble_des_courriels(self):
+        jeu, _ = self.jouer_lecture("_ops_mail_overview", ["", ""])
+        (commande,) = jeu.todo.execute.commandes
+        self.assertIn(
+            f"--list --all-databases --sent {ops_menu.ENVOYES_MENU}", commande
+        )
+        self.assertNotIn("--details", commande)
+        self.assertNotIn("sudo", commande)
+        jeu, _ = self.jouer_lecture("_ops_mail_overview", ["base_essai", "5"])
+        (commande,) = jeu.todo.execute.commandes
+        self.assertIn("--sent 5 --db base_essai", commande)
+        jeu, _ = self.jouer_lecture("_ops_mail_overview", ["", "x"])
+        self.assertEqual(jeu.todo.execute.commandes, [])
+        from script.odoo import mail_retry
+
+        jeu, _ = self.jouer_lecture(
+            "_ops_mail_overview", ["", str(mail_retry.ENVOYES_MAX + 1)]
+        )
         self.assertEqual(jeu.todo.execute.commandes, [])
 
     def test_code_sous_sudo_affiche(self):
         for code, montre in ((0, False), (1, False), (2, True)):
             with self.subTest(code=code):
-                jeu = self.jouer("_ops_mail_retry", [""], code_reel=code)
+                jeu = self.jouer(
+                    "_ops_mail_retry",
+                    [""],
+                    confirme=[True, False, False],
+                    code_reel=code,
+                )
                 attendu = f"{t_('The command ended with code')} {code}"
                 self.assertEqual(attendu in jeu.sortie, montre)
 
@@ -1242,6 +1322,7 @@ class TestLesMenusSontBranches(Base):
         (["4", "5"], "_ops_mail_retry"),
         (["4", "6"], "_ops_log_errors_only"),
         (["4", "7"], "_ops_log_with_db"),
+        (["4", "8"], "_ops_mail_overview"),
         (["5", "1"], "_ops_health_local"),
         (["5", "2"], "_ops_health_url"),
         (["5", "3"], "_ops_warmup_deep"),

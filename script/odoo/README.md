@@ -399,6 +399,8 @@ detected and reported with code 2 and the advice to use sudo.
 sudo ./script/odoo/mail_retry.py
 sudo ./script/odoo/mail_retry.py --resend oldest 10 --yes
 sudo ./script/odoo/mail_retry.py --resend ids 7404,7405 --yes --json
+sudo ./script/odoo/mail_retry.py --resend all --yes --interval 30
+./script/odoo/mail_retry.py --list --all-databases --sent 20
 ```
 
 **List, read-only.** One `psql` query as the unit's account, with the
@@ -418,33 +420,73 @@ mails (1000 when unset) and one message per recipient of each, so the server
 counts the sum. Lower `mail.session.batch.size` so that it times the largest
 group stays under the limit, or raise the server limit when one mail's group
 alone exceeds it; a resend before that fails again and may deliver twice to
-the first recipients. More than 10 mails with `mail.session.batch.size`
-unset or above 20 may hit the same limit.
+the first recipients. More than 10 mails selected for the resend with
+`mail.session.batch.size` unset or above 20 may hit the same limit (the
+whole list when no resend is possible; after the choice in the menu).
+
+The list also shows the outgoing mail servers (host, port, encryption, From
+filter, inactive; name and account only with `--details`, never the
+password) and warns when none is active: Odoo then sends with the `smtp_*`
+options of its configuration file. Each recipient address is checked
+offline (`script/lib_ops/email_check.py`): a broken syntax, or a domain one
+or two letters away from a large mailbox provider, turns the cause into
+"invalid address" with the suggested correction, masked like the address
+(`c***@gmial.com` → `c***@gmail.com`), and the linked document
+(`event.registration #42`) where the address is corrected in Odoo. A
+recipient list cut at 300 characters never accuses its last address.
+`--sent N` adds the N latest sent mails still in the database (mails
+deleted once sent, `auto_delete`, never appear); subjects only with
+`--details`. `--all-databases` adds, read-only, the failed and queued mails
+of every database of the server that has a `mail_mail` table, and works
+when no database is found for the instance; it never resends.
 
 **Resend, through the ORM.** `--resend all | oldest N | ids LIST` with
 `--yes` (without a terminal, nothing is resent without it); on a terminal
-without `--resend`, a menu: `[a]ll`, `[o]ldest batch`, `[i]ds`, `[n]one`
-(default). `--list` only lists. The unit's Odoo shell, built from its
+without `--resend`, a menu: `[a]ll`, `[o]ldest batch`, `[i]ds`, `[c]hoose
+one by one` (id, date, masked recipients and cause, `y/N/q`), `[n]one`
+(default). `[c]` asks a last confirmation before anything is resent;
+Ctrl-C or the end of input there cancels the whole choice. The menu is only offered when the shell can be built and its
+program exists; otherwise the list says why. `--list` only lists. The unit's Odoo shell, built from its
 `ExecStart` as `update_module.py --update-list` builds it (its options,
 `--addons-path` included, kept), runs as its account in its working
 directory with a short script on its standard input:
 it re-reads the mails still in `exception`, calls `action_retry()` when the
 method exists, else `write({'state': 'outgoing'})`, commits, and prints its
 result as JSON. The scheduled action "Mail: Email Queue Manager" then sends
-the queue. No SQL write is ever made. `--dry-run` shows the selection and
+the queue at its next run, every hour by default in Odoo 18; the report says
+how to run it by hand. `--send-now` calls `process_email_queue(ids=…)` on
+the requeued mails in the same shell. `--interval S` (0 to 3600) sends the
+mails one by one: `mark_outgoing()` without a commit, then
+`send(auto_commit=True)`, which opens its own SMTP session and commits each
+mail, then S seconds before the next one; the scheduled action never sees
+them queued, and the spacing does not depend on its period. The shell ends
+its transaction before each wait and reads the next mail again after it:
+a mail resent from Odoo meanwhile is skipped. `--send-now` with
+`--interval` above 0 is refused. With either,
+each mail is reported sent, handled then deleted by Odoo (`auto_delete`),
+failed again, or still queued, and the shell's time limit grows by the
+interval plus 60 s per mail. No SQL write is ever made. `--dry-run` shows the selection and
 the exact command and script. Beyond `--timeout`, the shell's whole process
 group is stopped; a commit may have happened just before, so the tool says
 the outcome is unknown and the list must be read again.
 
-**Profile.** `--days`, `--timeout`, `--verbose` and the database can come
+**Trace.** Each resend started is noted through `logger -t
+erplibre-mail-retry` (who, account, unit, database, mode, method, ids and
+outcome per mail, exit code; never an address, a subject or a body), else
+in `/var/lib/erplibre-mail-retry/resend.log`; when neither can be written,
+an ATTN says so.
+
+**Profile.** `--days`, `--timeout`, `--interval`, `--verbose` and the database can come
 from the instance's JSON profile, `private/production/<service>.json`
 (group `mail_retry`, database in `instance.db`), or from `--profile FILE`;
 the command line always wins, `--profile-unset days` drops one value and
 `--no-profile` ignores the file. `--details`, `--resend`, `--yes`,
-`--list`, `--dry-run` and `--json` are never read from it: a profile key
+`--list`, `--send-now`, `--sent`, `--all-databases`, `--dry-run` and
+`--json` are never read from it: a profile key
 naming one of them is ignored with an ATTN. With `--resend`, the profile's
 `days` is set aside: a resend selects from the list of the default window
-or of a `--days` typed on the command line. The text output lists each value
+or of a `--days` typed on the command line. With `--send-now`, the
+profile's `interval` is set aside. The text output lists each value
 taken from the profile (`--days 14 (profile)`) before any command; `--json`
 adds a `"profile"` key (path, raw values, ignored keys) and prints the
 warnings on stderr.
@@ -454,12 +496,19 @@ warnings on stderr.
  "instance": {"db": "exemple_db"}, "mail_retry": {"days": 14}}
 ```
 
-Root is only needed to become the unit's account.
+Root is only needed to become the unit's account. An operator account that
+a sudoers `NOPASSWD` rule lets run commands as that account works too
+(`sudo -n -u ACCOUNT --`, never a password prompt): the shell goes through
+it, and psql only when the configuration has no database password, which
+would otherwise show on the command line. The rule is probed without a
+terminal, as the shell runs: a cached sudo ticket is not enough. The
+unit's working directory must be reachable by that operator account,
+otherwise the resend asks for root.
 
 | Code | Meaning |
 |------|---------|
-| 0 | no failed mail, or every chosen mail requeued |
-| 1 | failed mails listed and not resent, or part of the selection skipped |
+| 0 | no failed mail, or every chosen mail requeued (or sent) |
+| 1 | failed mails listed and not resent, part of the selection skipped, or a mail failed again |
 | 2 | refused or impossible (detection, rights, psql, no answer from the shell) |
 | 130 | interrupted |
 
@@ -470,6 +519,7 @@ Root is only needed to become the unit's account.
 | Log line | `date time,ms pid LEVEL db logger: message`, with a trailing `perf_info` from 13; db `?` outside a request; header time in UTC |
 | `mail.mail.failure_type` | present in 18; not checked in 12 to 17; read without branching (`to_jsonb(m)->>'failure_type'`), the text decides when it is missing |
 | `mail.mail.action_retry()` | checked in 18 only; fallback `write({'state': 'outgoing'})` |
+| `process_email_queue(ids=…)`, `send(auto_commit=True)`, `mark_outgoing()` | checked in 18 only (the queue action runs hourly by default there); `mark_outgoing` falls back to `write` |
 | From filter (`from_filter`) | 15+; named in the sender advice from 15 |
 | Alias domains (default from, catchall) | 17+; `mail.default.from` and `mail.catchall.domain` system parameters up to 16 |
 | `mail.session.batch.size` | present in 18; not checked in 12 to 14 |
@@ -512,6 +562,7 @@ refused. Read-only: GET requests, plus one unauthenticated JSON-RPC call to
 | `mail_spf` | one record ending in `-all`/`~all` | other ending | none, several, `+all` | no dig/host, lookup failed |
 | `mail_dmarc` | present (policy shown) | absent | | no dig/host, lookup failed |
 | `mail_dkim` (`--dkim-selector`) | key found | | absent, empty key | no dig/host, lookup failed |
+| `mail_session_limit` (`--local`, `--mail-days`, 7, 0 disables) | no mail refused by the per-session limit of the SMTP server | | some refused: count, largest recipient group (`≥N` when cut), `mail.session.batch.size` | unknown database, PostgreSQL not readable (neither root, nor the unit's account, nor `sudo -n`) |
 
 The certificate is judged by `tls_certificate` only: the other HTTPS
 requests do not verify it, so that a refused certificate gives one FAIL and
@@ -535,9 +586,12 @@ header.
 `url`, `odoo_version`), `checks` (`id`, `target`, `status`, `message`,
 `hint`, `data`), `summary` (`ok`, `attn`, `fail`, `skip`), `exit_code`.
 
+`mail_session_limit` reads the failed mails with the read-only query of
+`mail_retry.py`, as the unit's account; it never prints an address.
+
 **Profile.** The `health_check` group of a production profile gives
-`--url` (a list), `--mail-domain`, `--dkim-selector`, `--timeout` and
-`--verbose`. With `--local`, the profile of the unit named by `--service`,
+`--url` (a list), `--mail-domain`, `--dkim-selector`, `--mail-days`,
+`--timeout` and `--verbose`. With `--local`, the profile of the unit named by `--service`,
 or of the detected unit, is read; without `--local`, only `--profile FILE`
 brings one, whose URLs are probed without naming a service. A
 `dkim_selector` without an effective `mail_domain` is set aside with an

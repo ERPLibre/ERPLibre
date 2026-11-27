@@ -833,18 +833,9 @@ def lire_le_fichier(args, systeme, source, fenetre, etat, analyse):
 def requete_courriels(details=False):
     """La requête en lecture seule de `--with-db`, en un seul objet JSON :
     `version`, `batch_size` (`mail.session.batch.size`), `states`
-    ({état: nombre} des mail.mail) et `servers` (serveurs sortants). Aucune
-    valeur n'y est insérée. `to_jsonb(s)->>'from_filter'` rend NULL où la
-    colonne manque (avant 15). Le nom et le compte d'un serveur ne sont
-    lus qu'avec `details` ; le mot de passe jamais."""
-    colonnes = (
-        "'id', s.id, 'host', s.smtp_host, 'port', s.smtp_port,"
-        " 'encryption', s.smtp_encryption,"
-        " 'from_filter', to_jsonb(s)->>'from_filter',"
-        " 'active', s.active, 'sequence', s.sequence"
-    )
-    if details:
-        colonnes += ", 'name', s.name, 'user', s.smtp_user"
+    ({état: nombre} des mail.mail) et `servers` (serveurs sortants,
+    `mail_diagnostic.sql_serveurs` : nom et compte seulement avec
+    `details`, mot de passe jamais). Aucune valeur n'y est insérée."""
     return (
         "SELECT json_build_object("
         "'version', (SELECT latest_version FROM ir_module_module"
@@ -854,8 +845,7 @@ def requete_courriels(details=False):
         "'states', (SELECT json_object_agg(c.state, c.n) FROM"
         " (SELECT m.state, count(*) AS n FROM mail_mail m"
         " GROUP BY m.state) c),"
-        f"'servers', (SELECT json_agg(json_build_object({colonnes})"
-        " ORDER BY s.sequence, s.id) FROM ir_mail_server s))"
+        f"{mail_diagnostic.sql_serveurs(details)})"
     )
 
 
@@ -893,15 +883,6 @@ def lire_base(args, systeme, source):
     return lu
 
 
-def _serveur_json(serveur, details):
-    """Un serveur sortant pour le JSON : filtre « De » masqué sans
-    `details`."""
-    entree = dict(serveur or {})
-    if not details and entree.get("from_filter"):
-        entree["from_filter"] = mail_diagnostic.masquer_adresse(entree["from_filter"])
-    return entree
-
-
 def base_json(lu, details):
     """La clé `database` du JSON, ou None sans `--with-db`."""
     if lu is None:
@@ -912,7 +893,10 @@ def base_json(lu, details):
         "error": lu.erreur,
         "mail_states": donnees.get("states") or {},
         "batch_size": donnees.get("batch_size"),
-        "servers": [_serveur_json(s, details) for s in donnees.get("servers") or []],
+        "servers": [
+            mail_diagnostic.serveur_json(s, details)
+            for s in donnees.get("servers") or []
+        ],
     }
 
 
@@ -1066,31 +1050,6 @@ def _section_acl(rapport, analyse, top):
     )
 
 
-def _ligne_serveur(serveur, details):
-    """Un serveur sortant en une ligne : `#id hôte:port · chiffrement ·
-    filtre « De » · inactif`, nom et compte en tête avec `details`."""
-    parties = [
-        "#{} {}:{}".format(serveur.get("id"), serveur.get("host"), serveur.get("port")),
-        str(serveur.get("encryption") or "none"),
-    ]
-    filtre = serveur.get("from_filter")
-    if filtre:
-        parties.append(
-            t("From filter: {value}").format(
-                value=filtre if details else mail_diagnostic.masquer_adresse(filtre)
-            )
-        )
-    else:
-        parties.append(t("no From filter"))
-    if not serveur.get("active", True):
-        parties.append(t("inactive"))
-    if details:
-        parties.insert(1, str(serveur.get("name") or ""))
-        if serveur.get("user"):
-            parties.insert(2, str(serveur["user"]))
-    return " · ".join(parties)
-
-
 def _section_base(rapport, lu, courriels, details):
     """[9] : l'état des courriels lu dans la base par `--with-db`."""
     rapport.texte("")
@@ -1116,11 +1075,9 @@ def _section_base(rapport, lu, courriels, details):
     serveurs = donnees.get("servers") or []
     rapport.champ(t("Outgoing mail servers"), str(len(serveurs)))
     for serveur in serveurs:
-        rapport.texte("    " + _ligne_serveur(serveur, details))
-    # Odoo ne cherche un serveur que parmi les actifs : des serveurs tous
-    # archivés le laissent aux options smtp_* du fichier de configuration.
+        rapport.texte("    " + mail_diagnostic.ligne_serveur(serveur, details, t))
     actifs = [s for s in serveurs if s.get("active", True)]
-    if not actifs:
+    if mail_diagnostic.sans_serveur_actif(serveurs):
         rapport.attn(t(mail_diagnostic.REGLAGE_SANS_SERVEUR))
     elif any(g.classe.id == "sender" for g in courriels) and any(
         not s.get("from_filter") for s in actifs

@@ -93,11 +93,17 @@ EXEMPLES = {
         "verbose": True,
         "with_db": True,
     },
-    "mail_retry": {"days": 14, "timeout": 120, "verbose": True},
+    "mail_retry": {
+        "days": 14,
+        "timeout": 120,
+        "interval": 15,
+        "verbose": True,
+    },
     "health_check": {
         "url": [URL],
         "mail_domain": "example.org",
         "dkim_selector": "exemple",
+        "mail_days": 3,
         "timeout": 20,
         "verbose": True,
     },
@@ -223,6 +229,15 @@ CAS = {
         (["--resend", "ids", "4,5", "--dry-run"], 0, 0),
         (["--resend", "jamais"], 2, 2),
         (["--list", "--resend", "all"], 2, 2),
+        (["--list", "--sent", "5", "--all-databases"], 0, 0),
+        (["--resend", "all", "--yes", "--interval", "0", "--send-now"], 0, 0),
+        # L'intervalle du profil plein est écarté par `--send-now` ; tapé
+        # avec lui, il est refusé.
+        (["--resend", "all", "--yes", "--send-now"], 0, 0),
+        (["--resend", "all", "--yes", "--interval", "5", "--send-now"], 2, 2),
+        (["--list", "--send-now"], 2, 2),
+        (["--all-databases", "--resend", "all"], 2, 2),
+        (["--list", "--interval", "3601"], 2, 2),
     ],
     "health_check": [
         (["--local"], 0, 0),
@@ -232,6 +247,8 @@ CAS = {
         ([], 2, 0),
         (["--local", "--dkim-selector", "autre"], 2, 0),
         (["--url", URL, "--service", "odoo-exemple"], 2, 2),
+        (["--local", "--mail-days", "0"], 0, 0),
+        (["--local", "--mail-days", "-1"], 2, 2),
     ],
     "warmup": [
         (["--deep", "--local"], 0, 0),

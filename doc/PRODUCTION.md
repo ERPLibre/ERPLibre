@@ -283,7 +283,7 @@ TODO › Execute › Production
                         test restore of a file (.zip or older .tar.xz)
 [4] Journal and mail    Odoo errors (since the last check, last hours, per hour),
                         failed outgoing mail (list, retry), errors only,
-                        mail diagnosis with the database
+                        mail diagnosis with the database, mail overview
 [5] Health and warm-up  this instance, public URLs, deep warm-up
 [6] Host audit          audit of this machine, its settings
 ── Configure ──
@@ -390,16 +390,29 @@ again on resend until the named setting is fixed. Resending puts the chosen
 mails back in the queue through the unit's Odoo shell and the ORM
 (`action_retry`, or `state = outgoing` where that method does not exist);
 the scheduled action "Mail: Email Queue Manager" sends them at its next
-run.
+run, every hour by default in Odoo 18. `--send-now` sends them right away
+in the same shell; `--interval S` sends them one by one, each in its own
+SMTP session, S seconds apart, for a server that limits messages per
+connection. Both report each mail: sent, deleted by Odoo after handling,
+failed again or still queued. Each resend is traced by `logger -t
+erplibre-mail-retry` (ids and outcome, never an address), else in
+`/var/lib/erplibre-mail-retry/`. The list also shows the outgoing mail
+servers, flags an address that is invalid or probably misspelled with a
+masked correction and its linked document, `--sent N` adds the latest sent
+mails and `--all-databases` counts failed and queued mails in every
+database of the server, read-only.
 
 ```bash
 ./script/odoo/mail_retry.py --dry-run
 sudo ./script/odoo/mail_retry.py
 sudo ./script/odoo/mail_retry.py --resend oldest 10 --yes
+sudo ./script/odoo/mail_retry.py --resend all --yes --interval 30
+./script/odoo/mail_retry.py --list --all-databases --sent 20
 ```
 
 On a terminal, without `--resend`, a menu asks which ones to resend (all,
-the oldest batch, chosen ids, none — the default). Without a terminal,
+the oldest batch, chosen ids, one by one, none — the default); it is only
+offered when the unit's Odoo shell can be run. Without a terminal,
 `--resend all | oldest N | ids LIST` needs `--yes`. Exit codes: 0 nothing
 failed or every chosen mail requeued, 1 failures left or part of the
 selection skipped, 2 refused or impossible. Both tools are in `make todo`:
@@ -418,7 +431,11 @@ does not exist), TLS certificate (ATTN under 21 days, FAIL under 7),
 HTTP to HTTPS redirect, HSTS, database manager and selector, bus path
 behind the proxy (`/websocket` from Odoo 16, `/longpolling/poll` before),
 robots.txt, and with `--mail-domain` the SPF, DMARC (and `--dkim-selector`
-DKIM) records, read by `dig` or `host`. No credential, no cookie, no
+DKIM) records, read by `dig` or `host`. With `--local`, `mail_session_limit`
+reads the failed mails of the last `--mail-days` (7, 0 disables) read-only
+as the unit's account and fails when the SMTP server's per-session limit
+refused some, with the largest recipient group and
+`mail.session.batch.size`; never an address. No credential, no cookie, no
 third-party service.
 
 ```bash

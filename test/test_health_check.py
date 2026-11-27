@@ -102,6 +102,19 @@ class FauxSysteme(hc.Systeme):
         self.reponses = None
         self.wd = ""
         self.unite = "erplibre_demo.service"
+        # psql de théâtre : aucune requête réelle, même sous root.
+        self.psql = (2, "", "psql inventé indisponible")
+        self.requetes = []
+        self.euid_valeur = None
+
+    def requete(self, argv, env, delai=0):
+        self.requetes.append({"argv": list(argv), "env": env})
+        return self.psql
+
+    def euid(self):
+        if self.euid_valeur is None:
+            return super().euid()
+        return self.euid_valeur
 
     def quel(self, nom):
         return f"/usr/bin/{nom}" if nom in self.binaires else None
@@ -1346,6 +1359,209 @@ class TestProfil(unittest.TestCase):
         )
         self.assertIn("[ATTN]", erreurs.getvalue())
         self.assertIn("health_check.json", erreurs.getvalue())
+
+
+R452 = (
+    "Mail delivery failed via SMTP server 'None'.\n"
+    "SMTPDataError: (452, b'4.4.5 Maximum number of messages per session"
+    " exceeded')"
+)
+
+
+def echec_courriel(mid, destinataires, raison):
+    return {
+        "id": mid,
+        "date": 1772366400,
+        "subject": "Rappel",
+        "recipients": destinataires,
+        "reason": raison,
+        "failure_type": None,
+        "model": None,
+        "res_id": None,
+    }
+
+
+class TestLimiteDeSession(unittest.TestCase):
+    """`mail_session_limit` en `--local` : la requête en lecture seule de
+    mail_retry, un FAIL sans adresse, SKIP quand PostgreSQL ne se lit pas,
+    rien avec `--mail-days 0`."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.wd = d.name
+        with open(os.path.join(self.wd, "run.sh"), "w") as f:
+            f.write("#!/bin/bash\n")
+
+    def lancer(self, serveur, *options, root=True, psql=None, systeme=None, extra=""):
+        with open(os.path.join(self.wd, "config.conf"), "w") as f:
+            f.write(
+                f"[options]\nhttp_port = {serveur.port}\n"
+                "db_name = exemple_db\nlist_db = False\n" + extra
+            )
+        systeme = systeme or FauxSysteme()
+        systeme.wd = self.wd
+        systeme.euid_valeur = 0 if root else 1000
+        if psql is not None:
+            systeme.psql = psql
+        sortie = io.StringIO()
+        code = hc.main(
+            ["--local", "--service", "erplibre_demo", "--json"] + list(options),
+            systeme=systeme,
+            flux=sortie,
+        )
+        resume = json.loads(sortie.getvalue())
+        checks = {c["id"]: c for c in resume["checks"]}
+        return code, checks, systeme, sortie.getvalue()
+
+    def reponse(self, echecs, lot=None):
+        donnees = {"batch_size": lot, "failures": echecs, "servers": None}
+        return 0, json.dumps(donnees) + "\n", ""
+
+    def test_limite_atteinte_est_un_fail_sans_adresse(self):
+        echecs = [
+            echec_courriel(1, "a@example.org, b@example.org, c@example.org", R452),
+            echec_courriel(2, "d@example.org", "SMTPDataError: (421, b'x')"),
+        ]
+        with FauxOdoo(routes_saines()) as serveur:
+            code, checks, systeme, texte = self.lancer(
+                serveur, "--mail-days", "3", psql=self.reponse(echecs, "50")
+            )
+        self.assertEqual(code, hc.CODE_FAIL)
+        limite = checks["mail_session_limit"]
+        self.assertEqual(limite["status"], "FAIL")
+        self.assertEqual(
+            limite["data"],
+            {
+                "days": 3,
+                "failed": 2,
+                "session_limit": 1,
+                "batch_size": "50",
+                "largest_group": 3,
+                "at_least": False,
+            },
+        )
+        self.assertNotIn("@", texte)
+        (requete,) = systeme.requetes
+        sql = requete["argv"][-1]
+        self.assertIn("interval '3 days'", sql)
+        self.assertIn("default_transaction_read_only=on", requete["env"]["PGOPTIONS"])
+        self.assertIn("exemple_db", requete["argv"])
+
+    def test_sans_refus_ok(self):
+        with FauxOdoo(routes_saines()) as serveur:
+            code, checks, _s, _t = self.lancer(serveur, psql=self.reponse([]))
+        self.assertEqual(code, hc.CODE_OK)
+        self.assertEqual(checks["mail_session_limit"]["status"], "OK")
+        self.assertEqual(checks["mail_session_limit"]["data"]["days"], 7)
+
+    def test_skip_quand_la_base_ne_se_lit_pas(self):
+        with FauxOdoo(routes_saines()) as serveur:
+            code, checks, _s, _t = self.lancer(serveur)
+            self.assertEqual(code, hc.CODE_OK)
+            self.assertEqual(checks["mail_session_limit"]["status"], "SKIP")
+            # Ni root ni le compte de l'unité, sudo refusé : rien n'est lu.
+            code, checks, systeme, _t = self.lancer(
+                serveur, root=False, psql=self.reponse([])
+            )
+        self.assertEqual(checks["mail_session_limit"]["status"], "SKIP")
+        self.assertEqual(systeme.requetes, [])
+        self.assertIn("demo", checks["mail_session_limit"]["message"])
+
+    def test_zero_desactive(self):
+        with FauxOdoo(routes_saines()) as serveur:
+            _code, checks, systeme, _t = self.lancer(
+                serveur, "--mail-days", "0", psql=self.reponse([])
+            )
+        self.assertNotIn("mail_session_limit", checks)
+        self.assertEqual(systeme.requetes, [])
+
+    def test_message_traduit_groupe_coupe(self):
+        echec = hc.mail_retry.Echec(echec_courriel(1, "x" * 290 + "@example.org", R452))
+        from script.todo import todo_i18n
+
+        resultat = hc.classer_limite_session([echec], None, 7)
+        self.assertEqual(resultat.statut, hc.FAIL)
+        self.assertEqual(resultat.valeurs["recipients"], "≥1")
+        modele = (
+            "{count} mail(s) refused by the per-session limit of the SMTP"
+            " server in the last {days} day(s); largest recipient group:"
+            " {recipients}; mail.session.batch.size: {value}."
+        )
+        for langue in ("fr", "en"):
+            with (
+                self.subTest(langue=langue),
+                mock.patch.object(todo_i18n, "_current_lang", langue),
+            ):
+                self.assertEqual(
+                    resultat.message(hc.t),
+                    hc.t(modele).format(
+                        count=1, days=7, recipients="≥1", value=hc.t("unset")
+                    ),
+                )
+                # JSON reste en anglais, lot brut dans `data`.
+                self.assertIn("unset", resultat.json()["message"])
+                self.assertIsNone(resultat.json()["data"]["batch_size"])
+        with mock.patch.object(todo_i18n, "_current_lang", "fr"):
+            self.assertNotIn("unset", resultat.message(hc.t))
+        lu = hc.classer_limite_session([], "50", 7)
+        self.assertIn("50", lu.message(hc.t))
+        self.assertIn("50", lu.json()["message"])
+
+    def test_mot_de_passe_de_base_avec_sudo_seul(self):
+        """sudo possible, mot de passe de base dans la configuration : le
+        SKIP nomme le mot de passe, pas un sudo manquant."""
+
+        class AvecSudo(FauxSysteme):
+            def lanceur(self, argv, timeout=60):
+                if argv[:4] == ["setsid", "-w", "sudo", "-n"]:
+                    self.appels.append(list(argv))
+                    return 0, ""
+                return super().lanceur(argv, timeout)
+
+        with FauxOdoo(routes_saines()) as serveur:
+            _code, checks, systeme, _t = self.lancer(
+                serveur,
+                root=False,
+                psql=self.reponse([]),
+                systeme=AvecSudo(),
+                extra="db_password = mdp-invente\n",
+            )
+        limite = checks["mail_session_limit"]
+        self.assertEqual(limite["status"], "SKIP")
+        self.assertIn(["setsid", "-w", "sudo", "-n"], [a[:4] for a in systeme.appels])
+        self.assertEqual(
+            limite["message"],
+            # `--json` garde le modèle anglais, quelle que soit la langue.
+            (
+                "Mails not read: the configuration has a database password,"
+                " which sudo cannot pass without showing it: run as root or"
+                " as {user}."
+            ).format(user="demo"),
+        )
+        self.assertNotIn("mdp-invente", json.dumps(checks))
+        self.assertEqual(systeme.requetes, [])
+
+    def lancer_avec_profil(self, jours):
+        ecrire_profil(self, {"mail_days": jours}, service="erplibre_demo.service")
+        with FauxOdoo(routes_saines()) as serveur:
+            _code, checks, systeme, _t = self.lancer(serveur, psql=self.reponse([]))
+        return checks, systeme
+
+    def test_fenetre_du_profil(self):
+        """`health_check.mail_days` du profil fixe la fenêtre de la
+        requête."""
+        checks, systeme = self.lancer_avec_profil(3)
+        (requete,) = systeme.requetes
+        self.assertIn("interval '3 days'", requete["argv"][-1])
+        self.assertEqual(checks["mail_session_limit"]["data"]["days"], 3)
+
+    def test_fenetre_du_profil_a_zero(self):
+        """`health_check.mail_days` à 0 dans le profil retire la
+        vérification."""
+        checks, systeme = self.lancer_avec_profil(0)
+        self.assertNotIn("mail_session_limit", checks)
+        self.assertEqual(systeme.requetes, [])
 
 
 class TestProfilDevine(unittest.TestCase):

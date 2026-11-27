@@ -22,6 +22,12 @@ répond l'emporte : la limite de messages par session (452 4.4.5, puis
 « 503 Multiple MAIL ») passe avant une limite d'envoi, une limite d'envoi
 (5.4.5) avant un refus d'expéditeur.
 
+Les deux lecteurs de la base (`mail_retry.py` et `log_check.py
+--with-db`) partagent aussi la lecture des serveurs sortants
+(`sql_serveurs`), leur ligne de rapport (`ligne_serveur`, traduite par la
+fonction `t` de l'appelant), leur forme JSON (`serveur_json`) et le
+constat « aucun serveur actif » (`sans_serveur_actif`).
+
 Ce module ne traduit rien. Libellés et réglages sont des modèles anglais
 marqués par `N_()` ; l'outil qui les affiche les traduit par sa fonction
 `t()`, comme `service.Refus`. Les identifiants de classe (`rate_limit`,
@@ -340,6 +346,71 @@ REGLAGE_SANS_SERVEUR = N_(
 )
 
 RE_ADRESSE = re.compile(r"([^<>@\s,;\"']+)@([^<>\s,;\"']+)")
+
+
+def sql_serveurs(details=False):
+    """Le morceau de `json_build_object` qui lit les serveurs sortants
+    (`ir_mail_server`), clé `servers`, du premier par séquence au dernier :
+    id, hôte, port, chiffrement, filtre « De », actif, séquence. Aucune
+    valeur n'y est insérée. `to_jsonb(s)->>'from_filter'` rend NULL où la
+    colonne manque (avant 15). Le nom et le compte d'un serveur ne sont
+    lus qu'avec `details` ; le mot de passe jamais."""
+    colonnes = (
+        "'id', s.id, 'host', s.smtp_host, 'port', s.smtp_port,"
+        " 'encryption', s.smtp_encryption,"
+        " 'from_filter', to_jsonb(s)->>'from_filter',"
+        " 'active', s.active, 'sequence', s.sequence"
+    )
+    if details:
+        colonnes += ", 'name', s.name, 'user', s.smtp_user"
+    return (
+        f"'servers', (SELECT json_agg(json_build_object({colonnes})"
+        " ORDER BY s.sequence, s.id) FROM ir_mail_server s)"
+    )
+
+
+def ligne_serveur(serveur, details, t):
+    """Un serveur sortant (une entrée de `sql_serveurs`) en une ligne,
+    traduite par `t` : `#id hôte:port · chiffrement · filtre « De » ·
+    inactif`, nom et compte en tête avec `details`. Sans `details`, une
+    adresse du filtre « De » est masquée ; un domaine seul reste."""
+    parties = [
+        "#{} {}:{}".format(serveur.get("id"), serveur.get("host"), serveur.get("port")),
+        str(serveur.get("encryption") or "none"),
+    ]
+    filtre = serveur.get("from_filter")
+    if filtre:
+        parties.append(
+            t("From filter: {value}").format(
+                value=filtre if details else masquer_adresse(filtre)
+            )
+        )
+    else:
+        parties.append(t("no From filter"))
+    if not serveur.get("active", True):
+        parties.append(t("inactive"))
+    if details:
+        parties.insert(1, str(serveur.get("name") or ""))
+        if serveur.get("user"):
+            parties.insert(2, str(serveur["user"]))
+    return " · ".join(parties)
+
+
+def serveur_json(serveur, details):
+    """Un serveur sortant pour un JSON : filtre « De » masqué sans
+    `details`."""
+    entree = dict(serveur or {})
+    if not details and entree.get("from_filter"):
+        entree["from_filter"] = masquer_adresse(entree["from_filter"])
+    return entree
+
+
+def sans_serveur_actif(serveurs):
+    """True quand aucun serveur sortant de `serveurs` n'est actif : Odoo
+    ne cherche un serveur que parmi les actifs, et des serveurs tous
+    archivés le laissent aux options smtp_* de son fichier de
+    configuration."""
+    return not [s for s in serveurs or [] if s.get("active", True)]
 
 
 def expediteurs(texte):

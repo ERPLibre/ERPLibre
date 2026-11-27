@@ -130,10 +130,17 @@ CHAMPS = collections.OrderedDict(
                 "with_db",
             ),
         ),
-        ("mail_retry", ("days", "timeout", "verbose")),
+        ("mail_retry", ("days", "timeout", "interval", "verbose")),
         (
             "health_check",
-            ("url", "mail_domain", "dkim_selector", "timeout", "verbose"),
+            (
+                "url",
+                "mail_domain",
+                "dkim_selector",
+                "mail_days",
+                "timeout",
+                "verbose",
+            ),
         ),
         (
             "warmup",
@@ -275,6 +282,11 @@ EXCLUSIONS = {
         "resend": "objet",
         "yes": "securite",
         "list": "mode",
+        # Envoyer tout de suite plutôt qu'au passage de l'action planifiée :
+        # choisi à chaque renvoi.
+        "send_now": "mode",
+        "sent": "mode",
+        "all_databases": "mode",
         "dry_run": "mode",
         "json": "format",
     },
@@ -363,6 +375,14 @@ CONFLITS = (
         "days",
         ("resend",),
         N_("--resend selects from the list: give --days explicitly"),
+    ),
+    # `--send-now` envoie en un lot : un intervalle persisté le changerait
+    # en silence en envoi espacé, que l'outil refuse s'il est tapé.
+    Conflit(
+        "mail_retry",
+        "interval",
+        ("send_now",),
+        N_("--send-now sends in one batch, without spacing"),
     ),
     # Le retour git ne suit qu'une mise à jour avec sauvegarde ; l'archive
     # apporte sa propre copie.
