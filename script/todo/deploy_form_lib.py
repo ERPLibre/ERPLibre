@@ -197,6 +197,34 @@ def balloon_max(value, vms, floor=0, desktop=""):
     return mib, ""
 
 
+def balloon_min(value, vms):
+    """Champ « RAM min (ballon) » de Proxmox -> (Mo ou None, erreur).
+
+    Vide : (None, "") — aucun « --balloon », le défaut de Proxmox. « 0 » :
+    (0, "") — la VM n'a pas de périphérique ballon. Sinon lu par parse_ram,
+    il ne doit dépasser la RAM d'AUCUNE VM : Proxmox refuse balloon >
+    memory, et accepte l'égalité. La RAM comparée est `vm["ram"]` tel quel :
+    les rangées de Proxmox portent déjà le plancher d'un bureau, posé par
+    apply_profile avec min_ram.
+    """
+    brut = str(value or "").strip()
+    if not brut:
+        return None, ""
+    if brut == "0":
+        return 0, ""
+    mib = parse_ram(brut)
+    if not mib:
+        return None, t("RAM min (balloon): unreadable value")
+    rams = [positive_int(vm.get("ram"), 0) for vm in vms or ()]
+    plus_basse = min((r for r in rams if r), default=0)
+    if plus_basse and mib > plus_basse:
+        return None, (
+            t("RAM min (balloon) is above the RAM of a VM")
+            + f" ({mib} > {plus_basse} Mo)"
+        )
+    return mib, ""
+
+
 def apply_profile(
     entries, profile, base_vcpus, host_cpu, custom=None, desktop=""
 ):

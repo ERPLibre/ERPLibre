@@ -31,6 +31,7 @@ from script.todo.deploy_form_lib import (
     RES_FIELDS,
     SELECT_TO_FIELD,
     VM_USER_DEFAULT,
+    balloon_min,
     branch_default,
     branch_order,
     build_vms,
@@ -125,6 +126,9 @@ def build_spec(vms, existants, form):
         "offline": bool(form.get("offline")),
         # L'écran accéléré, posé à la création de chaque VM.
         "gpu3d": bool(form.get("gpu3d")),
+        # La RAM min du ballon, pour tout le parc : None (aucun drapeau),
+        # 0 (pas de ballon) ou des Mio ; create_cmds la passe telle quelle.
+        "balloon": form.get("balloon"),
         # Les Stream Deck du nœud : True (« ceux qui sont branchés », lus par
         # pvesh à la création) ou des sélecteurs ; même clé que la spec
         # libvirt (deploy_form_lib.build_spec). Jamais de SPICE ici.
@@ -355,6 +359,26 @@ def run_proxmox_form(ctx, run_app: bool = True):
                         value=str(ctx.get("next_vmid") or 100),
                         placeholder="100",
                         id="f_vmid",
+                    )
+                    # La RAM min du ballon, pour tout le parc : vide, aucun
+                    # « --balloon », le défaut de Proxmox.
+                    yield Static(f"  {t('RAM min (balloon)')}")
+                    yield Input(
+                        value="",
+                        placeholder=t(
+                            "RAM min (balloon): empty = none, 0 = no balloon"
+                            " device"
+                        ),
+                        id="f_balloon_min",
+                    )
+                    yield Static(
+                        "  "
+                        + t(
+                            "Proxmox starts the VM at this minimum and grows"
+                            " it toward the RAM, 100 MiB every 10 s, while"
+                            " the node stays under its ballooning target"
+                            " (80% by default)."
+                        )
                     )
                     # L'écran de la VM se choisit à la CRÉATION : « qm » pose
                     # « --vga virtio-gl » au lieu de la console série, et le
@@ -1179,6 +1203,21 @@ def run_proxmox_form(ctx, run_app: bool = True):
                 "cmd": cmd,
             }
 
+        def _balloon(self):
+            """Champ RAM min -> (Mo ou None, erreur), par balloon_min.
+
+            Jugé contre les seules VM À CRÉER, la liste même que build_spec
+            retient : une rangée dont le nom existe déjà sur le nœud ne
+            reçoit aucun « qm create », sa RAM ne borne donc rien. La valeur
+            de la spec et le refus de F5 sortent de ce seul calcul ; deux
+            listes différentes laisseraient passer un refus muet, la valeur
+            tombant à None sans erreur.
+            """
+            neuves = [vm for vm in self.vms if vm["name"] not in noms_pris]
+            return balloon_min(
+                self.query_one("#f_balloon_min", Input).value, neuves
+            )
+
         def _form_values(self):
             cle = self.query_one("#f_key", Input).value.strip()
             # La case n'existe que là où le cache tourne : la chercher sans
@@ -1208,6 +1247,9 @@ def run_proxmox_form(ctx, run_app: bool = True):
                 # ERPLibre se suit aussi (cloud-init, puis relevé système).
                 "offline": offline,
                 "gpu3d": gpu3d,
+                # Illisible ou trop haute, elle vaut None ici ; F5 la refuse
+                # en le disant, par le même _balloon.
+                "balloon": self._balloon()[0],
                 # Hors ligne, le suivi est d'office : seule sa voie confie la
                 # levée de la coupure au guet, qui la tient jusqu'à la fin de
                 # la dernière installation.
@@ -1230,6 +1272,10 @@ def run_proxmox_form(ctx, run_app: bool = True):
             spec = build_spec(self.vms, noms_pris, self._form_values())
             if not spec["vms"]:
                 self.notify(t("Nothing to deploy."), severity="warning")
+                return
+            _min, erreur = self._balloon()
+            if erreur:
+                self.notify(erreur, severity="error", markup=False)
                 return
             if not self.credentials_check():
                 return

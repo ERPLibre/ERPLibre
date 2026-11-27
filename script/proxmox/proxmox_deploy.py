@@ -1074,15 +1074,23 @@ def create_cmds(vmid: int, spec: dict) -> list:
     # déjà côté qemu : un chargeur non signé par les clés Microsoft est refusé,
     # et l'image ne démarre pas du tout.
     uefi = bool(spec.get("uefi"))
+    # La RAM min du ballon virtio (« spec['balloon'] », en Mio). Absente ou
+    # None : aucun drapeau, le défaut de Proxmox — un périphérique ballon,
+    # sans minimum, donc sans auto-ballooning. Un entier pose « --balloon N »
+    # juste après « --memory » ; 0 passe aussi, explicitement : il retire le
+    # périphérique ballon. La valider (0 <= N <= memory) revient à
+    # l'appelant, qui peut nommer le champ fautif.
+    ballon = spec.get("balloon")
     cmds = [
         # 1. La coquille : processeur, mémoire, réseau, contrôleur, agent.
-        "qm create {id} --name {nom} --memory {mem} --cores {cpu}"
+        "qm create {id} --name {nom} --memory {mem}{ballon} --cores {cpu}"
         " --cpu host --ostype l26 --scsihw virtio-scsi-single"
         " --net0 virtio,bridge={pont} --agent enabled=1"
         " --serial0 socket --vga {vga}{bios}".format(
             id=vmid,
             nom=shlex.quote(nom),
             mem=int(spec["memory"]),
+            ballon="" if ballon is None else f" --balloon {int(ballon)}",
             cpu=int(spec["vcpus"]),
             pont=spec["bridge"],
             vga=vga,

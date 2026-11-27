@@ -1948,6 +1948,9 @@ class ProxmoxMenuMixin:
         detail = {
             "name": vm["name"],
             "memory": vm["ram"],
+            # La RAM min du ballon : None (le défaut de Proxmox), 0 (pas de
+            # ballon) ou des Mio, validée contre la RAM avant d'arriver ici.
+            "balloon": spec.get("balloon"),
             "vcpus": vm["vcpus"],
             # La MARGE d'ERPLibre entre dans la taille réellement créée : le
             # plan l'annonçait (« 25G » pour un catalogue à 20 G) et « qm
@@ -2775,10 +2778,17 @@ class ProxmoxMenuMixin:
             f"  {t('storage')} {spec['storage']}   "
             f"{t('bridge')} {spec['bridge']}   [{spec['res_label']}]"
         )
+        ballon = spec.get("balloon")
+        if ballon is None:
+            min_ram = ""
+        elif ballon:
+            min_ram = f" ({t('RAM min')} {ballon} Mo)"
+        else:
+            min_ram = f" ({t('no balloon')})"
         for vm in spec["vms"]:
             print(
                 f"    {vm['name']:32} {t('VMID')} {vm['vmid']}   "
-                f"{vm['vcpus']} vCPU  {vm['ram']} Mo  {vm['disk']}   "
+                f"{vm['vcpus']} vCPU  {vm['ram']} Mo{min_ram}  {vm['disk']}   "
                 f"{(vm.get('ipconfig') or '').replace('ip=', '')}"
             )
         print(f"  {self._qemu_login_line(spec)}")
@@ -3143,6 +3153,36 @@ class ProxmoxMenuMixin:
                 remplace=bool(spec.get("recreate")),
             )
 
+    def _pve_ask_balloon(self, rams):
+        """Invite « RAM min (ballon) » ; rend des Mo, 0, ou None si vide.
+
+        Même règle que le champ du formulaire : `balloon_min`, contre la RAM
+        de chaque VM de `rams` (en Mo). Une valeur refusée affiche la raison
+        et repose la question ; 0 retire le périphérique ballon, et le dit.
+        """
+        from script.todo.deploy_form_lib import balloon_min
+
+        aide = t(
+            "Proxmox starts the VM at this minimum and grows it toward the"
+            " RAM, 100 MiB every 10 s, while the node stays under its"
+            " ballooning target (80% by default)."
+        )
+        print(f"  {aide}")
+        while True:
+            raw = input(
+                t(
+                    "RAM min (balloon), empty = none, 0 = no balloon device"
+                    " (e.g. 2G): "
+                )
+            )
+            mib, erreur = balloon_min(raw, [{"ram": r} for r in rams])
+            if erreur:
+                print(f"  ⚠ {erreur}")
+                continue
+            if mib == 0:
+                print(f"  {t('0: the VM gets no balloon device')}")
+            return mib
+
     def _pve_deploy_prompts(self, dry_run=False):
         """Déploie une VM SUR l'hôte Proxmox choisi, par questions.
 
@@ -3171,6 +3211,7 @@ class ProxmoxMenuMixin:
             self._qemu_ask_cpu(t("vCPU, blank = 2"), 2, os.cpu_count() or 2)
             or 2
         )
+        ballon = self._pve_ask_balloon([memoire])
         disque = input(t("Disk size (default 32G): ")).strip() or "32G"
 
         code, _v = mod.DISTROS[distro][0][version][:2]
@@ -3233,6 +3274,7 @@ class ProxmoxMenuMixin:
         spec = {
             "name": nom,
             "memory": memoire,
+            "balloon": ballon,
             "vcpus": vcpus,
             "disk": disque,
             "storage": stockage,
