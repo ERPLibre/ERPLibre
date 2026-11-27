@@ -119,6 +119,20 @@ else
       && sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
       || { echo "Ajout du dépôt PGDG en erreur."; exit 1; }
   fi
+  # PGDG ne publie que pour certaines architectures (amd64, arm64, ppc64el) :
+  # ailleurs, s390x en tête, aucune version n'y existe et l'installation
+  # s'arrêtait sur « Unable to locate package ». Sans version imposée, la
+  # version de la distribution est retenue et l'écart est dit ; une version
+  # imposée par PG_VERSION reste exigée telle quelle.
+  if [[ -z "${PG_VERSION:-}" && -n "${DISTRO_PG}" ]] \
+    && ! LC_ALL=C apt-cache policy "postgresql-${PG_WANT}" 2>/dev/null \
+      | grep -q 'Candidate: [0-9]'; then
+    echo "AVERTISSEMENT : postgresql-${PG_WANT} introuvable pour $(dpkg --print-architecture),"
+    echo "  ni dans la distribution ni dans PGDG. PostgreSQL ${DISTRO_PG} de la"
+    echo "  distribution est installé : il sert Odoo 18 et les versions antérieures,"
+    echo "  pas Odoo 20, qui exige ${PG_MIN}."
+    PG_WANT="${DISTRO_PG}"
+  fi
   ${APT_GET} install "postgresql-${PG_WANT}" libpq-dev -y
 fi
 retVal=$?
