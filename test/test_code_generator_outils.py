@@ -1182,22 +1182,26 @@ class TestSearchClassModelMain(_AvecDossier):
         self.assertEqual(self.lire(hooks), contenu)
         self.systeme.assert_not_called()
 
-    @unittest.expectedFailure
     def test_appel_de_fonction_dans_la_classe(self):
-        """Défaut : toute affectation de classe dont la valeur est un appel
-        est prise pour un champ, et `node.value.func.value.id` est lu sans
-        vérifier la forme de l'appel. Un appel nu comme `_("…")` lève
-        AttributeError et interrompt toute l'analyse du module."""
+        """Seul un appel `fields.Xxx(...)` est pris pour un champ. Un appel
+        nu comme `_("…")`, ou un appel sur une expression comme
+        `a.b.c()`, est ignoré et l'analyse du module continue."""
         self.ecrire(
             "demo_module/models/traduit.py",
             "class DemoTraduit(models.Model):\n"
             '    _name = "demo.traduit"\n'
-            '    _description = _("Traduit")\n',
+            '    _description = _("Traduit")\n'
+            "    _order = demo.ordre.calcul()\n"
+            '    titre = fields.Char("Titre")\n',
         )
         with self.assertLogs(scm._logger, "WARNING"):
             code, sortie = self.lancer(self.module)
         self.assertEqual(code, 0)
         self.assertIn("demo.traduit", sortie)
+        with self.assertLogs(scm._logger, "WARNING"):
+            _, sortie = self.lancer(self.module, "--json")
+        champs = json.loads(sortie)["model"]["demo.traduit"]["fields"]
+        self.assertEqual(list(champs), ["titre"])
 
 
 def _expr(source):

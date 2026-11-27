@@ -334,9 +334,15 @@ def main():
                                 for sequence, node in enumerate(
                                     find_children.body
                                 ):
+                                    # Only fields.Xxx(...) is a field; a bare
+                                    # call such as _("...") is skipped
                                     if (
                                         type(node) is ast.Assign
                                         and type(node.value) is ast.Call
+                                        and type(node.value.func)
+                                        is ast.Attribute
+                                        and type(node.value.func.value)
+                                        is ast.Name
                                         and node.value.func.value.id
                                         == "fields"
                                     ):
