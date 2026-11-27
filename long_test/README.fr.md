@@ -552,8 +552,8 @@ s'additionnent sur le disque, et le plan le dit aussi.
 le mot de passe est demandé une fois au départ, les déploiements partent
 ensuite en `sudo -n` et un fil entretient le ticket. L'autorité du cache de
 téléchargement sert quand l'hôte en a une, une exception par VM sinon. Le
-test refuse de partir quand une autre course tourne ou qu'un nom de VM du
-plan existe déjà, et dit quoi faire.
+test refuse de partir quand un autre test long tourne ou qu'un nom de VM
+du plan existe déjà, et dit quoi faire.
 
 ### Résultats
 
@@ -573,9 +573,11 @@ Le code de sortie ne vaut 0 que si chaque VM du plan est OK.
 avant que rien ne soit effacé — et **tout** domaine nommé `PREFIXE-*`
 (`ldesk` par défaut, `--prefixe` pour le changer), qu'un rapport le nomme ou
 non : ce sont les restes d'une course tuée avant d'écrire son rapport. Il
-les liste tous, demande `OUI`, et ne fait rien tant qu'une course tourne ;
-`--prefixe` refuse un préfixe de moins de trois caractères. L'entrée
-`Défaire` du menu le lance avec les autres tests longs, liste à blanc
-d'abord. Une course des bureaux est dans le verrou que partagent les tests
-longs (`descente.SCRIPTS`) : tant qu'elle tourne, le `--detruire` des
-autres tests longs refuse aussi.
+les liste tous, demande `OUI`, et ne fait rien tant qu'un test long
+tourne ; `--prefixe` refuse un préfixe de moins de trois caractères.
+L'entrée `Défaire` du menu le lance avec les autres tests longs, liste à
+blanc d'abord. La course des bureaux tient le verrou que partagent les tests
+longs (`descente.SCRIPTS`) dans les deux sens : ses préalables et son
+`--detruire` refusent tant qu'un autre tourne, et tant qu'elle tourne, ceux
+des autres refusent aussi. Le shell ou le `timeout` qui l'a lancée n'est pas
+une autre course.

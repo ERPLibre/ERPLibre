@@ -81,7 +81,13 @@ sys.path.insert(0, RACINE)
 sys.path.insert(0, os.path.join(RACINE, "long_test"))
 
 import qemu_desktops_image as image  # noqa: E402
-from descente import CACHE_CA, capacite_hote, cle_publique, dire  # noqa: E402
+from descente import (  # noqa: E402
+    CACHE_CA,
+    autre_descente,
+    capacite_hote,
+    cle_publique,
+    dire,
+)
 
 OUTIL = "qemu_desktops"
 SCRIPT = "qemu_desktops.py"
@@ -1270,26 +1276,6 @@ class Essai:
 # --------------------------------------------------------------------------
 
 
-def autres_courses():
-    """PID des AUTRES processus qui exécutent ce script.
-
-    Par le nom de fichier d'un argument, lu dans /proc : un « pgrep -f »
-    trouverait aussi le shell qui le lance, et un fichier de tests dont le
-    nom finit comme celui-ci n'est pas une course."""
-    moi, vivants = os.getpid(), []
-    for entree in os.listdir("/proc"):
-        if not entree.isdigit() or int(entree) == moi:
-            continue
-        try:
-            with open(f"/proc/{entree}/cmdline", "rb") as fh:
-                args = fh.read().split(b"\0")
-        except OSError:
-            continue
-        if any(os.path.basename(a) == SCRIPT.encode() for a in args):
-            vivants.append(int(entree))
-    return vivants
-
-
 def horodatage():
     return time.strftime("%Y%m%d-%H%M%S")
 
@@ -1409,9 +1395,9 @@ def prealables(fiches, prefixe, args, journal):
     Chaque manque est dit avec son remède : découvrir au bout d'une heure
     qu'une commande manquait coûte la matrice entière."""
     manques = []
-    autres = autres_courses()
+    autres = autre_descente()
     if autres:
-        manques.append(f"une course tourne déjà ({autres})")
+        manques.append(f"un autre test long tourne ({', '.join(map(str, autres))})")
     for outil in ("virsh", "podman", "openssl", "ssh", "sudo"):
         if lancer(["which", outil], 10)[0]:
             manques.append(f"{outil} introuvable")
@@ -1558,12 +1544,14 @@ def detruire(prefixe, journal, dry_run=False):
     le préfixe ramasse TOUT domaine « <prefixe>-* », qu'un rapport le nomme
     ou non : ce sont les restes d'une course tuée avant d'avoir écrit le
     sien. D'où la liste affichée d'abord, et la règle de --prefixe qui en
-    écarte les préfixes courts. Rien ne part tant qu'une course tourne, ni
-    sans « OUI » tapé."""
-    autres = autres_courses()
+    écarte les préfixes courts. Rien ne part tant qu'un test long de
+    descente.SCRIPTS tourne, celui-ci compris, ni sans « OUI » tapé : le
+    verrou commun exclut ce processus et ses ancêtres."""
+    autres = autre_descente()
     if autres:
         dire(
-            f"  ⛔ une course tourne ({autres}) : rien ne sera détruit.",
+            f"  ⛔ un test long tourne ({', '.join(map(str, autres))}) :"
+            " rien ne sera détruit.",
             journal,
         )
         return 1

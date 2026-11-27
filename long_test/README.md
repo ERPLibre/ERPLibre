@@ -525,8 +525,8 @@ warns about that too.
 password is asked once at start, the deployments then run with `sudo -n` and
 a thread keeps the ticket alive. The download cache's authority is used when
 the host has one, an exception per VM otherwise. The test refuses to start
-when another run is alive or when a VM name of the plan already exists, and
-says what to do.
+when another long test is alive or when a VM name of the plan already
+exists, and says what to do.
 
 ### Results
 
@@ -546,8 +546,10 @@ The exit code is 0 only when every VM of the plan is OK.
 anything is erased — and **every** domain named `PREFIX-*` (`ldesk` by
 default, `--prefixe` to change it), named by a report or not: those are what
 a run killed before writing its report leaves behind. It lists them all,
-asks for `OUI`, and does nothing while a run is alive; `--prefixe` refuses
-prefixes shorter than three characters. The menu's `Undo` entry runs it
-with the other long tests, a dry list first. A desktop run is in the lock
-the long tests share (`descente.SCRIPTS`): while it runs, the other long
-tests' `--detruire` refuses too.
+asks for `OUI`, and does nothing while a long test is alive; `--prefixe`
+refuses prefixes shorter than three characters. The menu's `Undo` entry runs
+it with the other long tests, a dry list first. The desktop run keeps the
+lock the long tests share (`descente.SCRIPTS`) both ways: its preflight and
+its `--detruire` refuse while another one runs, and while it runs, theirs
+refuse too. The shell or the `timeout` that launched it is not another
+run.

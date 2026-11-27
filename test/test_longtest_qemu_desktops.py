@@ -14,11 +14,14 @@ tiennent en quelques secondes ce qui le rend juste :
 - le verdict échoue sur chaque défaut connu, et n'excuse que ce qui est
   nommé : mcelog, le rc 4 de nixos-rebuild, l'écran sans barre d'i3 sur
   Leap 16 ;
-- l'image se juge à ses teintes, et le client RFB lit un vrai serveur.
+- l'image se juge à ses teintes, et le client RFB lit un vrai serveur ;
+- la matrice se garde par le verrou commun des tests longs : un autre script
+  de descente.SCRIPTS la bloque, son propre lanceur ne la bloque pas.
 """
 
 import contextlib
 import os
+import shutil
 import socket
 import struct
 import sys
@@ -1002,16 +1005,86 @@ class Cli(unittest.TestCase):
     @mock.patch("builtins.input", return_value="non")
     @mock.patch.object(q, "detruire_vm")
     @mock.patch.object(q, "domaines", return_value=["ldesk-a"])
-    @mock.patch.object(q, "autres_courses", return_value=[])
+    @mock.patch.object(q, "autre_descente", return_value=[])
     def test_destroy_asks_first(self, _autres, _domaines, detruire_vm, _in):
         self.assertEqual(q.detruire("ldesk", None), 1)
         detruire_vm.assert_not_called()
 
     @mock.patch.object(q, "detruire_vm")
-    @mock.patch.object(q, "autres_courses", return_value=[4242])
+    @mock.patch.object(q, "autre_descente", return_value=[4242])
     def test_destroy_refused_while_a_run_is_alive(self, _autres, detruire_vm):
         self.assertEqual(q.detruire("ldesk", None), 1)
         detruire_vm.assert_not_called()
+
+
+class LeVerrouCommun(unittest.TestCase):
+    """La matrice se garde par le verrou des tests longs, pas par le sien.
+
+    Un faux /proc porte la chaîne de lancement « timeout → python3
+    qemu_desktops.py » : ce processus et son ancêtre, qui nomment tous deux
+    le script, ne bloquent rien. Un AUTRE script de descente.SCRIPTS qui
+    tourne, sans lien de parenté, bloque les préalables comme
+    « --detruire »."""
+
+    def setUp(self):
+        import descente
+
+        self.proc = tempfile.mkdtemp(prefix="longtest-proc-")
+        self.addCleanup(shutil.rmtree, self.proc, ignore_errors=True)
+        script = f"long_test/{q.SCRIPT}"
+        self._processus(300, 1, ["timeout", "3600", "python3", script])
+        self.moi = self._processus(400, 300, ["python3", script, "--detruire"])
+        self.dits = []
+        for patch in (
+            mock.patch.object(
+                q,
+                "autre_descente",
+                lambda: descente.autre_descente(proc=self.proc, moi=self.moi),
+            ),
+            mock.patch.object(q, "dire", lambda m, *_a: self.dits.append(m)),
+            mock.patch.object(q, "domaines", return_value=[]),
+            mock.patch.object(q, "machines_nommees", return_value={}),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def _processus(self, pid, ppid, argv):
+        """Un faux /proc/<pid> : cmdline à arguments séparés par NUL, et un
+        stat dont le 4e champ est le parent."""
+        dossier = os.path.join(self.proc, str(pid))
+        os.makedirs(dossier)
+        with open(os.path.join(dossier, "cmdline"), "wb") as fh:
+            fh.write(b"\0".join(a.encode() for a in argv) + b"\0")
+        with open(os.path.join(dossier, "stat"), "w") as fh:
+            fh.write(f"{pid} (x) S {ppid} {pid} {pid} 0 -1 4194560\n")
+        return pid
+
+    def _autre_test_long(self):
+        import descente
+
+        autre = next(s for s in descente.SCRIPTS if s != q.SCRIPT)
+        self._processus(600, 1, ["python3", f"long_test/{autre}"])
+
+    def test_its_own_launcher_is_not_another_run(self):
+        self.assertEqual(q.detruire("ldesk", None), 0)
+        self.assertIn("  rien à défaire.", self.dits)
+
+    def test_another_long_test_blocks_destroy(self):
+        self._autre_test_long()
+        self.assertEqual(q.detruire("ldesk", None), 1)
+        self.assertIn("un test long tourne (600)", "".join(self.dits))
+        q.domaines.assert_not_called()
+
+    @mock.patch.object(q, "preparer_client", return_value=False)
+    @mock.patch.object(q, "cle_publique", return_value="ssh-ed25519 AAAA")
+    @mock.patch.object(q, "lancer", return_value=(0, ""))
+    def test_another_long_test_blocks_the_preflight(self, _l, _c, client):
+        self.assertFalse(q.prealables([], "ldesk", mock.Mock(), None))
+        client.assert_called_once()
+        self._autre_test_long()
+        self.assertFalse(q.prealables([], "ldesk", mock.Mock(), None))
+        client.assert_called_once()
+        self.assertIn("un autre test long tourne (600)", "".join(self.dits))
 
 
 if __name__ == "__main__":
