@@ -42,6 +42,7 @@ COMMANDES = {
     "odoo_bin.sh": NOTER,
     "script/code_generator/install_and_test_code_generator.sh": NOTER
     + 'grep -h "path_module_generate =" "$3"/cg_exemple/hooks.py\n'
+    + 'echo "NODE_PATH=$NODE_PATH"\n'
     + '[ -n "$FAUX_CG_SUPPRIME" ] && rm -f "$FAUX_CG_SUPPRIME"\n'
     + 'if [ -n "$FAUX_CG_DORT" ]; then\n'
     + "    sleep 60 &\n"
@@ -252,6 +253,17 @@ class TestVerdict(RacineFactice):
 
 
 class TestDeroule(RacineFactice):
+    def test_une_etape_recoit_le_node_modules_de_la_racine(self):
+        """Une étape reçoit NODE_PATH vers le node_modules de la racine, en
+        tête du NODE_PATH hérité : un bac vit hors du dépôt, et Prettier y
+        résout les greffons de sa configuration sans remonter à la racine."""
+        rc, sortie = self.lancer("scn_exec", NODE_PATH="/fictif/node_herite")
+        self.assertEqual(rc, 0, sortie)
+        attendu = os.pathsep.join(
+            [os.path.join(self.racine, "node_modules"), "/fictif/node_herite"]
+        )
+        self.assertIn(f"NODE_PATH={attendu}\n", sortie)
+
     def test_the_full_chain_in_a_sandbox(self):
         rc, sortie = self.lancer("scn_exec")
         self.assertEqual(rc, 0, sortie)
