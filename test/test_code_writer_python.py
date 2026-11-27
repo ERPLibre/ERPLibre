@@ -423,11 +423,9 @@ class TestDefautsConnus(CasTransformation):
         )
         self.assertEqual(self.aller_retour(source), source)
 
-    @unittest.expectedFailure
     def test_extra_spaces_at_top_level_are_kept(self):
-        """Défaut : au niveau 0, la branche `nb_indent == 0` d'add_line
-        ignore nb_space ; une continuation indentée de moins de 4 espaces
-        revient collée à la marge."""
+        """Au niveau 0, une continuation indentée de moins de 4 espaces
+        garde ses espaces, et la ligne suivante revient à la marge."""
         source = "x = (\n  1)\ny = 2\n"
         self.assertEqual(self.aller_retour(source), source)
 

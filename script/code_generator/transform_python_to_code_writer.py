@@ -174,7 +174,12 @@ def add_line(
         deindent = no_indent > nb_indent
         no_indent = nb_indent
     if nb_indent == 0:
-        cw.emit(f'cw.emit("{line}")')
+        if nb_space:
+            cw.emit(f"with cw.indent({nb_space}):")
+            with cw.indent():
+                cw.emit(f'cw.emit("{line}")')
+        else:
+            cw.emit(f'cw.emit("{line}")')
         return 0
     # The generator code of level n sits under n - 1 blocks of this cw. A
     # jump of more than one level reopens every block from the margin; the
