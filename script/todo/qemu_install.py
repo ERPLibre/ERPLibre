@@ -555,9 +555,17 @@ class QemuInstallMixin:
             # Ubuntu et Debian gardent une session X11, que xrdp ouvre :
             # leur KRdp est trop ancien (Debian) ou sans mode exclusif. Elle
             # n'est installée que nommée.
+            # sddm recommande « sddm-theme-debian-breeze | sddm-theme ».
+            # Ubuntu n'a pas le premier, et apt satisfait alors le paquet
+            # virtuel par le premier fournisseur venu, budgie-sddm-theme :
+            # son /etc/sddm.conf.d impose le thème clair de Budgie à l'écran
+            # de connexion de Plasma. Nommer sddm-theme-breeze satisfait la
+            # recommandation, et l'alternative sddm-ubuntu-theme, le thème
+            # par défaut du SDDM d'Ubuntu, désigne alors Breeze.
             "apt": {
                 "*": "kde-plasma-desktop sddm",
-                "ubuntu": "kde-plasma-desktop sddm plasma-session-x11 kwin-x11",
+                "ubuntu": "kde-plasma-desktop sddm sddm-theme-breeze "
+                "plasma-session-x11 kwin-x11",
                 "debian": "kde-plasma-desktop sddm kwin-x11",
             },
             "dnf": "@kde-desktop-environment krdp openssl",

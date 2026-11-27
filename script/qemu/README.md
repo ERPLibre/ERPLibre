@@ -232,8 +232,10 @@ flavour installs none (i3). On Ubuntu 24.04 and 25.10 and Debian 12 and 13,
 Xorg draws without glamor on the VM's virtio-gpu
 (`/etc/X11/xorg.conf.d/20-erplibre-virtio-no-glamor.conf`):
 with glamor on the virgl GPU, the QEMU console stays black or shows a stale
-image without the login box, until the VM is powered off. Cinnamon is not
-offered on Tumbleweed, whose
+image without the login box, until the VM is powered off. On Ubuntu, Plasma
+gets `sddm-theme-breeze`: without it, apt satisfies SDDM's theme
+recommendation with Budgie's, whose light theme then becomes the Plasma login
+screen. Cinnamon is not offered on Tumbleweed, whose
 packages hang it at start. The NixOS module also
 turns NetworkManager off, which GNOME, Cinnamon and COSMIC would enable over
 the image's network configuration.

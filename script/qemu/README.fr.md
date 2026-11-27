@@ -263,8 +263,10 @@ unie quand la saveur n'installe aucun fond (i3). Sur Ubuntu 24.04 et 25.10
 et Debian 12 et 13, Xorg dessine sans glamor sur le virtio-gpu de la VM
 (`/etc/X11/xorg.conf.d/20-erplibre-virtio-no-glamor.conf`) : avec glamor sur le
 GPU virgl, la console QEMU reste noire ou montre une image périmée sans la
-boîte de connexion, jusqu'à l'arrêt complet de la VM. Cinnamon n'est pas
-proposé sur
+boîte de connexion, jusqu'à l'arrêt complet de la VM. Sur Ubuntu, Plasma
+reçoit `sddm-theme-breeze` : sans lui, apt satisfait la recommandation de
+thème de SDDM par celui de Budgie, dont le thème clair devient alors l'écran
+de connexion de Plasma. Cinnamon n'est pas proposé sur
 Tumbleweed, dont les paquets le bloquent au démarrage. Le module NixOS coupe aussi NetworkManager, que GNOME, Cinnamon et COSMIC
 activeraient par-dessus la configuration réseau de l'image.
 

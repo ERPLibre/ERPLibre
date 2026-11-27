@@ -379,6 +379,15 @@ class TestPackagesPerFamily(unittest.TestCase):
             _branche(_cmd("gnome"), "pacman"),
         )
 
+    def test_ubuntu_plasma_names_the_breeze_login_theme(self):
+        """Sans lui, apt satisfait « sddm-theme » par budgie-sddm-theme, et
+        l'écran de connexion de Plasma prend le thème de Budgie. Debian a
+        sddm-theme-debian-breeze, la recommandation de sddm."""
+        ubuntu = _branche(_cmd("plasma", distro="ubuntu"), "apt").split()
+        self.assertIn("sddm-theme-breeze", ubuntu)
+        debian = _branche(_cmd("plasma", distro="debian"), "apt").split()
+        self.assertNotIn("sddm-theme-breeze", debian)
+
     def test_fedora_and_rhel_likes_are_told_apart(self):
         dnf = _branche(_cmd("gnome"), "dnf")
         self.assertIn("/etc/os-release", dnf)
