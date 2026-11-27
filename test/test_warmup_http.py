@@ -24,6 +24,7 @@ Aucun accès au réseau extérieur ; les URL du sitemap nomment un domaine
 inventé, qui ne doit jamais être contacté.
 """
 
+import argparse
 import contextlib
 import io
 import json
@@ -1331,10 +1332,19 @@ class FauxSystemeLocal(health_check.Systeme):
     """Une unité systemd de théâtre, dont le dossier de travail porte
     `config.conf` : seule `systemctl show` répond."""
 
-    def __init__(self, wd):
+    def __init__(self, wd, argv_unite="", euid=None):
         super().__init__()
         self.wd = wd
         self.appels = []
+        # Arguments ajoutés après run.sh dans l'ExecStart ; `euid` remplace
+        # celui du compte qui lance les tests.
+        self.argv_unite = argv_unite
+        self.euid_valeur = euid
+
+    def euid(self):
+        if self.euid_valeur is None:
+            return super().euid()
+        return self.euid_valeur
 
     def lanceur(self, argv, timeout=60):
         self.appels.append(list(argv))
@@ -1343,7 +1353,7 @@ class FauxSystemeLocal(health_check.Systeme):
                 "LoadState=loaded\nActiveState=active\nUser=demo\n"
                 f"WorkingDirectory={self.wd}\n"
                 "ExecStart={ path=/bin/bash ; argv[]=/bin/bash"
-                f" {self.wd}/run.sh ; ignore_errors=no }}\n"
+                f" {self.wd}/run.sh {self.argv_unite} ; ignore_errors=no }}\n"
                 "Environment=\n"
             )
         return 1, "commande inattendue"
@@ -1394,6 +1404,30 @@ class TestDeepTargets(unittest.TestCase):
         self.assertEqual(code, 0, self.erreurs)
         self.assertEqual(self.chemins.count(warmup.STATIQUE), 1)
         self.assertEqual(self.chemins.index(warmup.STATIQUE), 2)
+
+    def test_local_unreadable_configuration_refuses(self):
+        """Hors root, une configuration illisible refuse le préchauffage,
+        même quand l'ExecStart nomme le port : le nombre de workers et le
+        préchargement se lisent dans le fichier."""
+        self.config(1)
+        systeme = FauxSystemeLocal(
+            self.dossier, argv_unite="--http-port 8070 -d base1", euid=1000
+        )
+        args = argparse.Namespace(
+            url=None,
+            local=True,
+            service="erplibre_demo",
+            workers=None,
+            profil=None,
+        )
+        with mock.patch.object(
+            health_check.odoo_instance,
+            "lire_config",
+            side_effect=PermissionError(13, "Permission denied"),
+        ):
+            with self.assertRaises(ValueError) as contexte:
+                warmup.cible_et_workers(args, systeme)
+        self.assertIn("sudo", str(contexte.exception))
 
     def test_without_url_the_default_address(self):
         serveur = FauxOdoo(routes_publiques())

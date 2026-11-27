@@ -969,13 +969,32 @@ class TestSante(Base):
     def test_sante_locale_sans_les_url_du_profil(self):
         jeu = self.jouer("_ops_health_local")
         (commande,) = jeu.todo.execute.commandes
-        self.assertTrue(commande.endswith("--local --profile-unset url"), commande)
+        self.assertTrue(
+            commande.endswith("--local --strict-config --profile-unset url"),
+            commande,
+        )
         self.assertIn(f"--service {SERVICE}", commande)
         self.assertFalse(jeu.confirm.called)
         jeu = self.jouer("_ops_health_local", code=2)
         self.assertTrue(jeu.confirm.called)
         self.assertEqual(self.reelle(jeu)[0], "sudo")
         self.assertEqual(self.reelle(jeu)[-1], "url")
+
+    def test_sante_avec_les_paquets_d_assets(self):
+        jeu = self.jouer("_ops_health_assets")
+        (commande,) = jeu.todo.execute.commandes
+        self.assertTrue(
+            commande.endswith("--local --strict-config --assets --profile-unset url"),
+            commande,
+        )
+        self.assertIn(f"--service {SERVICE}", commande)
+        self.assertFalse(jeu.confirm.called)
+        # Configuration illisible par ce compte : code 2, puis l'offre
+        # de sudo, comme l'entrée de la santé locale.
+        jeu = self.jouer("_ops_health_assets", code=2)
+        self.assertTrue(jeu.confirm.called)
+        self.assertEqual(self.reelle(jeu)[0], "sudo")
+        self.assertIn("--strict-config", self.reelle(jeu))
 
     def test_prechauffage(self):
         jeu = self.jouer("_ops_warmup_deep")
@@ -1612,6 +1631,7 @@ class TestLesMenusSontBranches(Base):
         (["5", "5"], "_ops_warmup_url"),
         (["5", "6"], "_ops_odoo_conf_preload"),
         (["5", "7"], "_ops_odoo_conf_trim"),
+        (["5", "8"], "_ops_health_assets"),
         (["6", "1"], "_ops_perf_audit"),
         (["6", "2"], "_ops_settings_host_local"),
         (["7", "1"], "_ops_timers_status"),

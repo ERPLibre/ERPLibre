@@ -31473,10 +31473,6 @@ TRANSLATIONS = {
         "fr": "Vérification de santé d'Odoo",
         "en": "Odoo health check",
     },
-    "Check that an Odoo instance answers and exposes nothing it should not: login page, /web/health, TLS, HTTPS redirect, HSTS, database manager, bus, robots.txt, mail DNS.": {
-        "fr": "Vérifier qu'une instance Odoo répond et n'expose rien de trop : page de connexion, /web/health, TLS, redirection HTTPS, HSTS, gestionnaire de bases, bus, robots.txt, DNS du courriel.",
-        "en": "Check that an Odoo instance answers and exposes nothing it should not: login page, /web/health, TLS, HTTPS redirect, HSTS, database manager, bus, robots.txt, mail DNS.",
-    },
     "Public URL to probe through the proxy; repeatable. A bare host means https://host.": {
         "fr": "URL publique à sonder à travers le proxy ; répétable. Un hôte nu veut dire https://hote.",
         "en": "Public URL to probe through the proxy; repeatable. A bare host means https://host.",
@@ -31488,10 +31484,6 @@ TRANSLATIONS = {
     "With --local: systemd unit; default: the unit whose WorkingDirectory is this checkout, else the only active one.": {
         "fr": "Avec --local : unité systemd ; par défaut, celle dont WorkingDirectory est ce checkout, sinon la seule active.",
         "en": "With --local: systemd unit; default: the unit whose WorkingDirectory is this checkout, else the only active one.",
-    },
-    "Check the SPF and DMARC records of this sending domain.": {
-        "fr": "Vérifier les enregistrements SPF et DMARC de ce domaine d'envoi.",
-        "en": "Check the SPF and DMARC records of this sending domain.",
     },
     "With --mail-domain: also check this DKIM selector.": {
         "fr": "Avec --mail-domain : vérifier aussi ce sélecteur DKIM.",
@@ -35737,6 +35729,138 @@ TRANSLATIONS = {
     "List the static folders once at start: add {module} to the --load of the unit's ExecStart.": {
         "fr": "Lister les dossiers statiques une fois au démarrage : ajouter {module} au --load de l'ExecStart de l'unité.",
         "en": "List the static folders once at start: add {module} to the --load of the unit's ExecStart.",
+    },
+    "Framing headers: judged through the proxy only (use --url).": {
+        "fr": "En-têtes de cadre : jugés à travers le proxy seulement (utiliser --url).",
+        "en": "Framing headers: judged through the proxy only (use --url).",
+    },
+    "Framing headers: no HTTP 200 on /web/login to read them on.": {
+        "fr": "En-têtes de cadre : aucun HTTP 200 sur /web/login où les lire.",
+        "en": "Framing headers: no HTTP 200 on /web/login to read them on.",
+    },
+    "Login page: framing restricted ({value}).": {
+        "fr": "Page de connexion : mise en cadre restreinte ({value}).",
+        "en": "Login page: framing restricted ({value}).",
+    },
+    "Login page: neither X-Frame-Options nor CSP frame-ancestors; the proxy strips what Odoo sends.": {
+        "fr": "Page de connexion : ni X-Frame-Options ni frame-ancestors de CSP ; le proxy retire ce qu'Odoo envoie.",
+        "en": "Login page: neither X-Frame-Options nor CSP frame-ancestors; the proxy strips what Odoo sends.",
+    },
+    "Remove the proxy_hide_header of these headers from nginx, or add_header X-Frame-Options SAMEORIGIN always; in the server block.": {
+        "fr": "Retirer de nginx le proxy_hide_header de ces en-têtes, ou mettre add_header X-Frame-Options SAMEORIGIN always; dans le bloc server.",
+        "en": "Remove the proxy_hide_header of these headers from nginx, or add_header X-Frame-Options SAMEORIGIN always; in the server block.",
+    },
+    "OAuth link: redirect_uri {expected} ({count} provider(s)).": {
+        "fr": "Lien OAuth : redirect_uri {expected} ({count} fournisseur(s)).",
+        "en": "OAuth link: redirect_uri {expected} ({count} provider(s)).",
+    },
+    "OAuth link: redirect_uri {uri} instead of {expected}.": {
+        "fr": "Lien OAuth : redirect_uri {uri} au lieu de {expected}.",
+        "en": "OAuth link: redirect_uri {uri} instead of {expected}.",
+    },
+    "Odoo builds it from the request it receives: set proxy_mode = True and send X-Forwarded-Host and X-Forwarded-Proto from the proxy.": {
+        "fr": "Odoo le bâtit d'après la requête qu'il reçoit : poser proxy_mode = True et envoyer X-Forwarded-Host et X-Forwarded-Proto depuis le proxy.",
+        "en": "Odoo builds it from the request it receives: set proxy_mode = True and send X-Forwarded-Host and X-Forwarded-Proto from the proxy.",
+    },
+    "Asset bundles: no HTTP 200 on /web/login to read them from.": {
+        "fr": "Paquets d'assets : aucun HTTP 200 sur /web/login où les lire.",
+        "en": "Asset bundles: no HTTP 200 on /web/login to read them from.",
+    },
+    "Asset bundles: /web/login cites none.": {
+        "fr": "Paquets d'assets : /web/login n'en cite aucun.",
+        "en": "Asset bundles: /web/login cites none.",
+    },
+    "Asset bundles: the database selector answers, several databases and no filter.": {
+        "fr": "Paquets d'assets : le sélecteur de bases répond, plusieurs bases et aucun filtre.",
+        "en": "Asset bundles: the database selector answers, several databases and no filter.",
+    },
+    "{count} of {total} asset bundle(s) cited by /web/login fail; first: {path} (HTTP {status} {error}).": {
+        "fr": "{count} paquet(s) d'assets sur {total} cités par /web/login en échec ; premier : {path} (HTTP {status} {error}).",
+        "en": "{count} of {total} asset bundle(s) cited by /web/login fail; first: {path} (HTTP {status} {error}).",
+    },
+    "A failing bundle leaves a blank page: read the asset error in the Odoo log (log_check.py).": {
+        "fr": "Un paquet en échec laisse une page blanche : lire l'erreur d'asset dans le journal d'Odoo (log_check.py).",
+        "en": "A failing bundle leaves a blank page: read the asset error in the Odoo log (log_check.py).",
+    },
+    "{count} asset bundle(s) cited by /web/login answer HTTP 200.": {
+        "fr": "{count} paquet(s) d'assets cités par /web/login répondent HTTP 200.",
+        "en": "{count} asset bundle(s) cited by /web/login answer HTTP 200.",
+    },
+    "Certificate renewal scheduled by {name}.": {
+        "fr": "Renouvellement du certificat planifié par {name}.",
+        "en": "Certificate renewal scheduled by {name}.",
+    },
+    "certbot is installed and nothing renews the certificates ({names} inactive, no {cron}).": {
+        "fr": "certbot est installé et rien ne renouvelle les certificats ({names} inactives, aucun {cron}).",
+        "en": "certbot is installed and nothing renews the certificates ({names} inactive, no {cron}).",
+    },
+    "systemctl enable --now certbot.timer (snap: snap.certbot.renew.timer), then certbot renew --dry-run.": {
+        "fr": "systemctl enable --now certbot.timer (snap : snap.certbot.renew.timer), puis certbot renew --dry-run.",
+        "en": "systemctl enable --now certbot.timer (snap: snap.certbot.renew.timer), then certbot renew --dry-run.",
+    },
+    "certbot is not installed: certificate renewal not checked.": {
+        "fr": "certbot n'est pas installé : renouvellement du certificat non vérifié.",
+        "en": "certbot is not installed: certificate renewal not checked.",
+    },
+    "{check}: not read, {path} is unreadable without root.": {
+        "fr": "{check} : non lu, {path} est illisible sans root.",
+        "en": "{check}: not read, {path} is unreadable without root.",
+    },
+    "odoo_conf: {path} is unreadable without root; port {port} and database come from the unit's ExecStart.": {
+        "fr": "odoo_conf : {path} est illisible sans root ; le port {port} et la base viennent de l'ExecStart de l'unité.",
+        "en": "odoo_conf: {path} is unreadable without root; port {port} and database come from the unit's ExecStart.",
+    },
+    "Run with sudo to read the configuration.": {
+        "fr": "Lancer avec sudo pour lire la configuration.",
+        "en": "Run with sudo to read the configuration.",
+    },
+    "MX of {domain}: {hosts}.": {
+        "fr": "MX de {domain} : {hosts}.",
+        "en": "MX of {domain}: {hosts}.",
+    },
+    "No MX record for {domain}: replies and bounces sent to it may be lost.": {
+        "fr": "Aucun enregistrement MX pour {domain} : les réponses et les rebonds qui lui sont adressés peuvent se perdre.",
+        "en": "No MX record for {domain}: replies and bounces sent to it may be lost.",
+    },
+    "Publish an MX record naming the server that receives mail for {domain}.": {
+        "fr": "Publier un enregistrement MX qui nomme le serveur qui reçoit le courriel de {domain}.",
+        "en": "Publish an MX record naming the server that receives mail for {domain}.",
+    },
+    "{domain} refuses all mail (null MX): replies and bounces sent to it are lost.": {
+        "fr": "{domain} refuse tout courriel (MX nul) : les réponses et les rebonds qui lui sont adressés se perdent.",
+        "en": "{domain} refuses all mail (null MX): replies and bounces sent to it are lost.",
+    },
+    "Name the server that receives mail for {domain} in its MX, or send from a domain that receives mail.": {
+        "fr": "Nommer dans son MX le serveur qui reçoit le courriel de {domain}, ou envoyer depuis un domaine qui reçoit du courriel.",
+        "en": "Name the server that receives mail for {domain} in its MX, or send from a domain that receives mail.",
+    },
+    "Check that an Odoo instance answers and exposes nothing it should not: login page, /web/health, TLS, HTTPS redirect, HSTS, framing headers, OAuth links, database manager, bus, robots.txt, mail DNS.": {
+        "fr": "Vérifier qu'une instance Odoo répond et n'expose rien de trop : page de connexion, /web/health, TLS, redirection HTTPS, HSTS, en-têtes de cadre, liens OAuth, gestionnaire de bases, bus, robots.txt, DNS du courriel.",
+        "en": "Check that an Odoo instance answers and exposes nothing it should not: login page, /web/health, TLS, HTTPS redirect, HSTS, framing headers, OAuth links, database manager, bus, robots.txt, mail DNS.",
+    },
+    "Check the SPF, DMARC and MX records of this sending domain.": {
+        "fr": "Vérifier les enregistrements SPF, DMARC et MX de ce domaine d'envoi.",
+        "en": "Check the SPF, DMARC and MX records of this sending domain.",
+    },
+    "Also fetch each asset bundle cited by /web/login, up to {count}: a failing bundle leaves a blank page.": {
+        "fr": "Demander aussi chaque paquet d'assets cité par /web/login, {count} au plus : un paquet en échec laisse une page blanche.",
+        "en": "Also fetch each asset bundle cited by /web/login, up to {count}: a failing bundle leaves a blank page.",
+    },
+    "Health check with the asset bundles (local) - each bundle cited by the login page must answer": {
+        "fr": "Santé avec les paquets d'assets (locale) - chaque paquet cité par la page de connexion doit répondre",
+        "en": "Health check with the asset bundles (local) - each bundle cited by the login page must answer",
+    },
+    "With --local: refuse (code 2) a configuration unreadable by this account, rather than probing the port of the ExecStart without it.": {
+        "fr": "Avec --local : refuser (code 2) une configuration illisible par ce compte, plutôt que sonder sans elle le port de l'ExecStart.",
+        "en": "With --local: refuse (code 2) a configuration unreadable by this account, rather than probing the port of the ExecStart without it.",
+    },
+    "--strict-config requires --local.": {
+        "fr": "--strict-config exige --local.",
+        "en": "--strict-config requires --local.",
+    },
+    "certbot is installed and nothing renews the certificates ({names} inactive, {cron} inert under systemd).": {
+        "fr": "certbot est installé et rien ne renouvelle les certificats ({names} inactives, {cron} inerte sous systemd).",
+        "en": "certbot is installed and nothing renews the certificates ({names} inactive, {cron} inert under systemd).",
     },
 }
 

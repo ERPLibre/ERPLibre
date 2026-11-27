@@ -835,6 +835,7 @@ class TestOpsHealthMenuNumbering(MenuCoherence, unittest.TestCase):
         "Warm up a public URL (deep)": "_ops_warmup_url",
         "Preload the static folders": "_ops_odoo_conf_preload",
         "Trim addons_path": "_ops_odoo_conf_trim",
+        "Health check with the asset bundles": "_ops_health_assets",
     }
 
 

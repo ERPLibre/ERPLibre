@@ -17,13 +17,59 @@ Authorization, ni requête vers un autre hôte.
 Le serveur sert chaque requête dans son fil (ThreadingHTTPServer) : un
 outil qui envoie plusieurs requêtes à la fois les voit arriver ensemble.
 Aucun accès au réseau extérieur.
+
+`connexion_oauth()` rend une route /web/login comme celle du module
+auth_oauth : un lien par fournisseur, dont le `redirect_uri` suit l'en-tête
+Host de la requête reçue.
 """
 
+import html
 import http.server
 import threading
 import types
+import urllib.parse
 
 HOTE = "127.0.0.1"
+
+
+# Les en-têtes qu'Odoo 18 pose sur la réponse de /web/login.
+ENTETES_CONNEXION = {
+    "X-Frame-Options": "SAMEORIGIN",
+    "Content-Security-Policy": "frame-ancestors 'self'",
+}
+
+
+def connexion_oauth(racine=None, fournisseur=None):
+    """Une route /web/login portant un lien `auth_oauth`.
+
+    Odoo bâtit le `redirect_uri` de chaque lien sur
+    `request.httprequest.url_root` : sans `racine`, la route le bâtit sur
+    l'en-tête Host reçu, en http, comme un Odoo sans `proxy_mode` ;
+    `racine` (`schéma://hôte[:port]/`) le fixe. Le lien est échappé en
+    HTML (`&amp;`), comme le rend le gabarit. Le fournisseur est
+    inventé."""
+    fournisseur = fournisseur or "https://accounts.example.org/o/oauth2/auth"
+
+    def route(requete):
+        base = racine or "http://{}/".format(requete.entetes.get("host", HOTE))
+        params = urllib.parse.urlencode(
+            {
+                "response_type": "token",
+                "client_id": "exemple",
+                "redirect_uri": base + "auth_oauth/signin",
+                "scope": "openid",
+                "state": '{"d": "exemple_db", "p": 1}',
+            }
+        )
+        lien = html.escape(f"{fournisseur}?{params}")
+        corps = (
+            '<html><div class="o_auth_oauth_providers">'
+            f'<a class="list-group-item" href="{lien}">Fournisseur</a>'
+            "</div></html>"
+        )
+        return 200, dict(ENTETES_CONNEXION), corps
+
+    return route
 
 
 class _Gestionnaire(http.server.BaseHTTPRequestHandler):

@@ -138,6 +138,7 @@ CHAMPS = collections.OrderedDict(
                 "mail_domain",
                 "dkim_selector",
                 "mail_days",
+                "assets",
                 "timeout",
                 "verbose",
                 "connect_to",
@@ -306,7 +307,14 @@ EXCLUSIONS = {
         "dry_run": "mode",
         "json": "format",
     },
-    "health_check": {"local": "mode", "service": "identite", "json": "format"},
+    "health_check": {
+        "local": "mode",
+        "service": "identite",
+        "json": "format",
+        # Refuser plutôt que sonder sans la configuration : choisi par
+        # l'appelant (le menu TODO, qui propose alors sudo).
+        "strict_config": "mode",
+    },
     "warmup": {
         "config": "defaut_runsh",
         "log": "defaut_runsh",

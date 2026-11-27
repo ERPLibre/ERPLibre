@@ -435,6 +435,27 @@ class TestConfigEtBase(unittest.TestCase):
             {"db_name": "demo_db", "http_port": "8070"},
         )
         self.assertEqual(odoo_instance.lire_config(os.path.join(self.wd, "x")), {})
+        self.assertEqual(odoo_instance.lire_config(self.wd), {})
+
+    @unittest.skipIf(os.geteuid() == 0, "root traverse tout dossier")
+    def test_dossier_non_traversable_cache_sans_effacer(self):
+        """Un fichier qu'un dossier non traversable cache n'est pas
+        absent : `trouver_config` le retient (run.sh ne passe pas à
+        /etc/odoo/odoo.conf) et `lire_config` lève PermissionError."""
+        cache = os.path.join(self.wd, "cache")
+        os.mkdir(cache)
+        conf = ecrire(os.path.join(cache, "config.conf"), "[options]\n")
+        os.chmod(cache, 0)
+        self.addCleanup(os.chmod, cache, 0o700)
+        self.assertTrue(odoo_instance.present_ou_cache(conf))
+        self.assertFalse(
+            odoo_instance.present_ou_cache(os.path.join(self.wd, "absent"))
+        )
+        self.assertFalse(odoo_instance.present_ou_cache(self.wd))
+        argv = ["/bin/bash", os.path.join(cache, "run.sh")]
+        self.assertEqual(odoo_instance.trouver_config(argv, cache), (conf, "run.sh"))
+        with self.assertRaises(PermissionError):
+            odoo_instance.lire_config(conf)
 
     def test_base_ordre(self):
         argv = ["run.sh", "-d", "base_argv"]

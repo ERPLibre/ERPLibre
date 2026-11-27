@@ -294,7 +294,9 @@ TODO › Exécuter › Production
                             courriels avec la base, vue d'ensemble des
                             courriels
 [5] Santé et préchauffage   cette instance, URL publiques, préchauffage,
-                            préchauffage d'une URL publique
+                            odoo.conf (valider, précharger, réduire),
+                            préchauffage d'une URL publique, cette instance
+                            avec ses paquets d'assets
 [6] Audit de l'hôte         audit de ce poste, ses réglages
 ── Configurer ──
 [7] Minuteries systemd      état et credentials, sauvegarde : installer ou
@@ -451,11 +453,25 @@ FAIL sous 7), redirection HTTP vers HTTPS, HSTS, gestionnaire et sélecteur
 de bases, chemin du bus derrière le proxy (`/websocket` dès Odoo 16,
 `/longpolling/poll` avant), robots.txt, et avec `--mail-domain` les
 enregistrements SPF, DMARC (et DKIM avec `--dkim-selector`), lus par `dig`
-ou `host`. Avec `--local`, `mail_session_limit` lit les courriels en échec
-des `--mail-days` derniers jours (7, 0 désactive) en lecture seule sous le
+ou `host`, ainsi que le MX (ATTN sans MX ou avec un MX nul). La page de
+connexion donne aussi ses en-têtes de cadre (ATTN quand le proxy retire à
+la fois X-Frame-Options et `frame-ancestors` de CSP) et le `redirect_uri`
+de chaque lien OAuth (FAIL quand son schéma, son hôte ou son port n'est
+pas celui de l'URL : `proxy_mode` ou `X-Forwarded-*` manquent). Avec
+`--local`, `mail_session_limit` lit les courriels en échec des
+`--mail-days` derniers jours (7, 0 désactive) en lecture seule sous le
 compte de l'unité et échoue quand la limite par session du serveur SMTP en
 a refusé, avec le plus grand groupe de destinataires et
-`mail.session.batch.size` ; jamais d'adresse. Aucun identifiant, aucun
+`mail.session.batch.size` ; jamais d'adresse. `certbot_renewal` vérifie que
+`certbot.timer`, `snap.certbot.renew.timer` ou `/etc/cron.d/certbot`
+renouvelle les certificats (ATTN quand certbot est installé sans aucun ;
+le cron du paquet Debian ne tourne pas sous systemd). Sans root, une
+configuration illisible n'arrête plus `--local` quand l'ExecStart de
+l'unité nomme le port : port et base viennent de lui, et les vérifications
+qui lisent le fichier rendent un SKIP qui le nomme ; le menu TODO passe
+plutôt `--strict-config`, et propose sudo. `--assets` demande chaque paquet
+d'assets que cite la page de connexion et échoue sur celui qui ne répond
+pas 200 (une page blanche après une mise à jour). Aucun identifiant, aucun
 cookie, aucun service tiers.
 
 ```bash
@@ -473,7 +489,7 @@ nginx ne bloquent pas `/web/database`. La vérification rend à juste titre
 un FAIL sur `--url` ; poser `list_db = False` dans la configuration d'Odoo,
 ou refuser `/web/database` dans nginx. Codes de sortie : 0 aucun FAIL (les
 ATTN sont listés), 1 au moins un FAIL, 2 vérification impossible (usage,
-détection, configuration illisible : lancer avec sudo).
+détection, configuration introuvable, ou illisible et non contournée).
 
 `script/odoo/warmup_http.py --deep` attend d'abord une réponse de chaque
 worker prefork (502, 503 et 504 d'un proxy inverse veulent dire « pas

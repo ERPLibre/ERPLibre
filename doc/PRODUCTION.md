@@ -285,7 +285,9 @@ TODO › Execute › Production
                         failed outgoing mail (list, retry), errors only,
                         mail diagnosis with the database, mail overview
 [5] Health and warm-up  this instance, public URLs, deep warm-up,
-                        deep warm-up of a public URL
+                        odoo.conf (validate, preload, trim), deep warm-up
+                        of a public URL, this instance with its asset
+                        bundles
 [6] Host audit          audit of this machine, its settings
 ── Configure ──
 [7] systemd timers      status and credentials, backup: install or update,
@@ -433,12 +435,25 @@ SKIP with a one-line hint: login page, `/web/health` (SKIP where the route
 does not exist), TLS certificate (ATTN under 21 days, FAIL under 7),
 HTTP to HTTPS redirect, HSTS, database manager and selector, bus path
 behind the proxy (`/websocket` from Odoo 16, `/longpolling/poll` before),
-robots.txt, and with `--mail-domain` the SPF, DMARC (and `--dkim-selector`
-DKIM) records, read by `dig` or `host`. With `--local`, `mail_session_limit`
-reads the failed mails of the last `--mail-days` (7, 0 disables) read-only
-as the unit's account and fails when the SMTP server's per-session limit
-refused some, with the largest recipient group and
-`mail.session.batch.size`; never an address. No credential, no cookie, no
+robots.txt, the framing headers of the login page (ATTN when the proxy
+strips both X-Frame-Options and CSP `frame-ancestors`), the
+`redirect_uri` of each OAuth link of the login page (FAIL when its scheme,
+host or port is not the URL's: `proxy_mode` or `X-Forwarded-*` missing),
+and with `--mail-domain` the SPF, DMARC (and `--dkim-selector` DKIM) and
+MX records, read by `dig` or `host` (ATTN without MX or with a null MX).
+With `--local`, `mail_session_limit` reads the failed mails of the last
+`--mail-days` (7, 0 disables) read-only as the unit's account and fails
+when the SMTP server's per-session limit refused some, with the largest
+recipient group and `mail.session.batch.size`; never an address.
+`certbot_renewal` checks that `certbot.timer`, `snap.certbot.renew.timer`
+or `/etc/cron.d/certbot` renews the certificates (ATTN when certbot is
+installed without any; the Debian package's cron does not run under
+systemd). Without root, an unreadable configuration no longer stops
+`--local` when the unit's ExecStart names the port: port and database come
+from it and the checks that read the file give a SKIP naming it; the TODO
+menu passes `--strict-config` instead, and offers sudo. `--assets` fetches each
+asset bundle the login page cites and fails on one that does not answer
+200 (a blank page after an update). No credential, no cookie, no
 third-party service.
 
 ```bash
@@ -455,8 +470,8 @@ A default deployment exposes the database manager: Odoo keeps
 templates do not block `/web/database`. The check rightly reports FAIL on
 `--url`; set `list_db = False` in the Odoo configuration, or deny
 `/web/database` in nginx. Exit codes: 0 no FAIL (ATTN are listed), 1 at
-least one FAIL, 2 could not check (usage, detection, unreadable
-configuration: run with sudo).
+least one FAIL, 2 could not check (usage, detection, configuration not
+found, or unreadable and not worked around).
 
 `script/odoo/warmup_http.py --deep` first waits for an answer from each
 prefork worker (502, 503 and 504 from a reverse proxy mean "not ready

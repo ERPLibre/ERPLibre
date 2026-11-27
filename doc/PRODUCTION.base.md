@@ -492,7 +492,9 @@ TODO › Execute › Production
                         failed outgoing mail (list, retry), errors only,
                         mail diagnosis with the database, mail overview
 [5] Health and warm-up  this instance, public URLs, deep warm-up,
-                        deep warm-up of a public URL
+                        odoo.conf (validate, preload, trim), deep warm-up
+                        of a public URL, this instance with its asset
+                        bundles
 [6] Host audit          audit of this machine, its settings
 ── Configure ──
 [7] systemd timers      status and credentials, backup: install or update,
@@ -563,7 +565,9 @@ TODO › Exécuter › Production
                             courriels avec la base, vue d'ensemble des
                             courriels
 [5] Santé et préchauffage   cette instance, URL publiques, préchauffage,
-                            préchauffage d'une URL publique
+                            odoo.conf (valider, précharger, réduire),
+                            préchauffage d'une URL publique, cette instance
+                            avec ses paquets d'assets
 [6] Audit de l'hôte         audit de ce poste, ses réglages
 ── Configurer ──
 [7] Minuteries systemd      état et credentials, sauvegarde : installer ou
@@ -842,12 +846,25 @@ SKIP with a one-line hint: login page, `/web/health` (SKIP where the route
 does not exist), TLS certificate (ATTN under 21 days, FAIL under 7),
 HTTP to HTTPS redirect, HSTS, database manager and selector, bus path
 behind the proxy (`/websocket` from Odoo 16, `/longpolling/poll` before),
-robots.txt, and with `--mail-domain` the SPF, DMARC (and `--dkim-selector`
-DKIM) records, read by `dig` or `host`. With `--local`, `mail_session_limit`
-reads the failed mails of the last `--mail-days` (7, 0 disables) read-only
-as the unit's account and fails when the SMTP server's per-session limit
-refused some, with the largest recipient group and
-`mail.session.batch.size`; never an address. No credential, no cookie, no
+robots.txt, the framing headers of the login page (ATTN when the proxy
+strips both X-Frame-Options and CSP `frame-ancestors`), the
+`redirect_uri` of each OAuth link of the login page (FAIL when its scheme,
+host or port is not the URL's: `proxy_mode` or `X-Forwarded-*` missing),
+and with `--mail-domain` the SPF, DMARC (and `--dkim-selector` DKIM) and
+MX records, read by `dig` or `host` (ATTN without MX or with a null MX).
+With `--local`, `mail_session_limit` reads the failed mails of the last
+`--mail-days` (7, 0 disables) read-only as the unit's account and fails
+when the SMTP server's per-session limit refused some, with the largest
+recipient group and `mail.session.batch.size`; never an address.
+`certbot_renewal` checks that `certbot.timer`, `snap.certbot.renew.timer`
+or `/etc/cron.d/certbot` renews the certificates (ATTN when certbot is
+installed without any; the Debian package's cron does not run under
+systemd). Without root, an unreadable configuration no longer stops
+`--local` when the unit's ExecStart names the port: port and database come
+from it and the checks that read the file give a SKIP naming it; the TODO
+menu passes `--strict-config` instead, and offers sudo. `--assets` fetches each
+asset bundle the login page cites and fails on one that does not answer
+200 (a blank page after an update). No credential, no cookie, no
 third-party service.
 
 <!-- [fr] -->
@@ -863,11 +880,25 @@ FAIL sous 7), redirection HTTP vers HTTPS, HSTS, gestionnaire et sélecteur
 de bases, chemin du bus derrière le proxy (`/websocket` dès Odoo 16,
 `/longpolling/poll` avant), robots.txt, et avec `--mail-domain` les
 enregistrements SPF, DMARC (et DKIM avec `--dkim-selector`), lus par `dig`
-ou `host`. Avec `--local`, `mail_session_limit` lit les courriels en échec
-des `--mail-days` derniers jours (7, 0 désactive) en lecture seule sous le
+ou `host`, ainsi que le MX (ATTN sans MX ou avec un MX nul). La page de
+connexion donne aussi ses en-têtes de cadre (ATTN quand le proxy retire à
+la fois X-Frame-Options et `frame-ancestors` de CSP) et le `redirect_uri`
+de chaque lien OAuth (FAIL quand son schéma, son hôte ou son port n'est
+pas celui de l'URL : `proxy_mode` ou `X-Forwarded-*` manquent). Avec
+`--local`, `mail_session_limit` lit les courriels en échec des
+`--mail-days` derniers jours (7, 0 désactive) en lecture seule sous le
 compte de l'unité et échoue quand la limite par session du serveur SMTP en
 a refusé, avec le plus grand groupe de destinataires et
-`mail.session.batch.size` ; jamais d'adresse. Aucun identifiant, aucun
+`mail.session.batch.size` ; jamais d'adresse. `certbot_renewal` vérifie que
+`certbot.timer`, `snap.certbot.renew.timer` ou `/etc/cron.d/certbot`
+renouvelle les certificats (ATTN quand certbot est installé sans aucun ;
+le cron du paquet Debian ne tourne pas sous systemd). Sans root, une
+configuration illisible n'arrête plus `--local` quand l'ExecStart de
+l'unité nomme le port : port et base viennent de lui, et les vérifications
+qui lisent le fichier rendent un SKIP qui le nomme ; le menu TODO passe
+plutôt `--strict-config`, et propose sudo. `--assets` demande chaque paquet
+d'assets que cite la page de connexion et échoue sur celui qui ne répond
+pas 200 (une page blanche après une mise à jour). Aucun identifiant, aucun
 cookie, aucun service tiers.
 
 <!-- [common] -->
@@ -886,8 +917,8 @@ A default deployment exposes the database manager: Odoo keeps
 templates do not block `/web/database`. The check rightly reports FAIL on
 `--url`; set `list_db = False` in the Odoo configuration, or deny
 `/web/database` in nginx. Exit codes: 0 no FAIL (ATTN are listed), 1 at
-least one FAIL, 2 could not check (usage, detection, unreadable
-configuration: run with sudo).
+least one FAIL, 2 could not check (usage, detection, configuration not
+found, or unreadable and not worked around).
 
 `script/odoo/warmup_http.py --deep` first waits for an answer from each
 prefork worker (502, 503 and 504 from a reverse proxy mean "not ready
@@ -971,7 +1002,7 @@ nginx ne bloquent pas `/web/database`. La vérification rend à juste titre
 un FAIL sur `--url` ; poser `list_db = False` dans la configuration d'Odoo,
 ou refuser `/web/database` dans nginx. Codes de sortie : 0 aucun FAIL (les
 ATTN sont listés), 1 au moins un FAIL, 2 vérification impossible (usage,
-détection, configuration illisible : lancer avec sudo).
+détection, configuration introuvable, ou illisible et non contournée).
 
 `script/odoo/warmup_http.py --deep` attend d'abord une réponse de chaque
 worker prefork (502, 503 et 504 d'un proxy inverse veulent dire « pas

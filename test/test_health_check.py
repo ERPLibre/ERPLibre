@@ -29,7 +29,11 @@ RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, RACINE)
 sys.path.insert(0, os.path.join(RACINE, "test"))
 
-from fake_odoo_http import FauxOdoo  # noqa: E402
+from fake_odoo_http import (  # noqa: E402
+    ENTETES_CONNEXION,
+    FauxOdoo,
+    connexion_oauth,
+)
 from profil_isole import profil_isole  # noqa: E402
 
 from script.odoo import health_check as hc  # noqa: E402
@@ -61,9 +65,10 @@ FORMULAIRE = (
 )
 
 
-def dig(*enregistrements, statut="NOERROR", nom="example.org."):
-    """La sortie de `dig +noall +comments +answer TXT nom` : l'en-tête
-    porte le statut, la section réponse un TXT par donnée."""
+def dig(*enregistrements, statut="NOERROR", nom="example.org.", type_="TXT"):
+    """La sortie de `dig +noall +comments +answer TYPE nom` : l'en-tête
+    porte le statut, la section réponse un enregistrement `type_` par
+    donnée."""
     lignes = [
         ";; Got answer:",
         f";; ->>HEADER<<- opcode: QUERY, status: {statut}, id: 4242",
@@ -73,7 +78,7 @@ def dig(*enregistrements, statut="NOERROR", nom="example.org."):
     ]
     if enregistrements:
         lignes.append(";; ANSWER SECTION:")
-        lignes += [f"{nom}\t\t300\tIN\tTXT\t{e}" for e in enregistrements]
+        lignes += [f"{nom}\t\t300\tIN\t{type_}\t{e}" for e in enregistrements]
     return 0, "\n".join(lignes) + "\n\n"
 
 
@@ -106,6 +111,13 @@ class FauxSysteme(hc.Systeme):
         self.psql = (2, "", "psql inventé indisponible")
         self.requetes = []
         self.euid_valeur = None
+        # Arguments ajoutés après run.sh dans l'ExecStart de l'unité.
+        self.argv_unite = ""
+        # Fichiers que `existe` voit : jamais le vrai /etc du poste.
+        self.fichiers = set()
+        self.actives = set()
+        # Contenus que `lire_texte` rend, par chemin ; None ailleurs.
+        self.textes = {}
 
     def requete(self, argv, env, delai=0):
         self.requetes.append({"argv": list(argv), "env": env})
@@ -119,18 +131,30 @@ class FauxSysteme(hc.Systeme):
     def quel(self, nom):
         return f"/usr/bin/{nom}" if nom in self.binaires else None
 
+    def existe(self, chemin):
+        return chemin in self.fichiers
+
+    def lire_texte(self, chemin, limite=hc.CRON_MAX):
+        return self.textes.get(chemin)
+
     def lanceur(self, argv, timeout=60):
+        """dig et host lisent `dns`, par (type, nom) puis par nom seul ;
+        `systemctl is-active` répond « active » pour une unité de
+        `actives`."""
         self.appels.append(list(argv))
-        if argv[0] == "dig":
-            return self.dns.get(argv[-1], dig())
-        if argv[0] == "host":
-            return self.dns.get(argv[-1], (0, ""))
+        if argv[0] in ("dig", "host"):
+            defaut = dig() if argv[0] == "dig" else (0, "")
+            return self.dns.get((argv[-2], argv[-1]), self.dns.get(argv[-1], defaut))
+        if argv[:2] == ["systemctl", "is-active"]:
+            if argv[2] in self.actives:
+                return 0, "active\n"
+            return 3, "inactive\n"
         if argv[:2] == ["systemctl", "show"]:
             return 0, (
                 "LoadState=loaded\nActiveState=active\nUser=demo\n"
                 f"WorkingDirectory={self.wd}\n"
                 "ExecStart={ path=/bin/bash ; argv[]=/bin/bash"
-                f" {self.wd}/run.sh ; ignore_errors=no }}\n"
+                f" {self.wd}/run.sh {self.argv_unite} ; ignore_errors=no }}\n"
                 "Environment=\n"
             )
         return 1, "commande inattendue"
@@ -702,7 +726,7 @@ class TestDns(unittest.TestCase):
                     nom: dig(statut=statut),
                 }
                 r, systeme = self.verifier(zone, "s1")
-                self.assertEqual([x.statut for x in r.values()], [hc.SKIP] * 3)
+                self.assertEqual([x.statut for x in r.values()], [hc.SKIP] * 4)
                 self.assertIsNone(hc.lire_txt("dig", 0, zone[nom][1]))
         commande = systeme.appels[0]
         self.assertNotIn("+short", commande)
@@ -735,7 +759,8 @@ class TestDns(unittest.TestCase):
 
     def test_ni_dig_ni_host(self):
         r, systeme = self.verifier({}, "s1", binaires=())
-        self.assertEqual([x.statut for x in r.values()], [hc.SKIP, hc.SKIP, hc.SKIP])
+        self.assertEqual([x.statut for x in r.values()], [hc.SKIP] * 4)
+        self.assertIn("mail_mx", r)
         self.assertEqual(systeme.appels, [])
 
     def test_sortie_de_host(self):
@@ -752,6 +777,73 @@ class TestDns(unittest.TestCase):
         r, systeme = self.verifier({"example.org": (0, sortie)}, binaires=("host",))
         self.assertEqual(r["mail_spf"].statut, hc.OK)
         self.assertEqual(systeme.appels[0][:4], ["host", "-W", "3", "-t"])
+
+    def test_mx(self):
+        """Le MX du domaine d'envoi : ATTN sans MX ou avec le MX nul,
+        jamais FAIL ; une recherche en échec est un SKIP."""
+        mx = ("MX", "example.org")
+        for sortie, attendu in (
+            (
+                dig("10 mx1.example.org.", "20 mx2.example.org.", type_="MX"),
+                hc.OK,
+            ),
+            (dig(type_="MX"), hc.ATTN),
+            (dig(statut="NXDOMAIN", type_="MX"), hc.ATTN),
+            (dig("0 .", type_="MX"), hc.ATTN),
+            (dig(statut="SERVFAIL", type_="MX"), hc.SKIP),
+        ):
+            with self.subTest(sortie=sortie):
+                r, systeme = self.verifier({mx: sortie})
+                self.assertEqual(r["mail_mx"].statut, attendu)
+                self.assertEqual(r["mail_mx"].cible, "example.org")
+        self.assertEqual(systeme.appels[-1][-2:], ["MX", "example.org"])
+        r, _ = self.verifier(
+            {mx: dig("20 mx2.example.org.", "10 mx1.example.org.", type_="MX")}
+        )
+        self.assertEqual(
+            r["mail_mx"].message(),
+            "MX of example.org: 10 mx1.example.org, 20 mx2.example.org.",
+        )
+        r, _ = self.verifier({mx: dig("0 .", type_="MX")})
+        self.assertIn("null MX", r["mail_mx"].message())
+        self.assertEqual(r["mail_mx"].donnees["records"], ["0 ."])
+
+    def test_sortie_mx_de_host(self):
+        sortie = (
+            "example.org mail is handled by 20 mx2.example.org.\n"
+            "example.org mail is handled by 10 mx1.example.org.\n"
+        )
+        self.assertEqual(
+            hc.lire_mx("host", 0, sortie),
+            [(20, "mx2.example.org"), (10, "mx1.example.org")],
+        )
+        self.assertEqual(hc.lire_mx("host", 0, "example.org has no MX record\n"), [])
+        self.assertEqual(
+            hc.lire_mx("host", 1, "Host x.example.org not found: 3(NXDOMAIN)"),
+            [],
+        )
+        self.assertIsNone(hc.lire_mx("host", 1, ";; connection timed out\n"))
+        r, systeme = self.verifier(
+            {("MX", "example.org"): (0, sortie)}, binaires=("host",)
+        )
+        self.assertEqual(r["mail_mx"].statut, hc.OK)
+        self.assertEqual(
+            systeme.appels[-1], ["host", "-W", "3", "-t", "MX", "example.org"]
+        )
+
+    def test_message_mx_traduit(self):
+        from script.todo import todo_i18n
+
+        r, _ = self.verifier({("MX", "example.org"): dig(type_="MX")})
+        for langue in ("fr", "en"):
+            with self.subTest(langue=langue):
+                with mock.patch.object(todo_i18n, "_current_lang", langue):
+                    attendu = hc.t(
+                        "No MX record for {domain}: replies and bounces sent"
+                        " to it may be lost."
+                    ).format(domain="example.org")
+                    self.assertEqual(r["mail_mx"].message(hc.t), attendu)
+        self.assertIn("No MX record", r["mail_mx"].json()["message"])
 
     def test_noms_refuses_avant_tout_appel(self):
         systeme = FauxSysteme()
@@ -827,7 +919,7 @@ def routes_saines():
         "/web/webclient/version_info": VERSION_18,
         "/web/login": (
             200,
-            {"Set-Cookie": "session_id=abc; Path=/"},
+            dict(ENTETES_CONNEXION, **{"Set-Cookie": "session_id=abc; Path=/"}),
             "<html>login</html>",
         ),
         "/web/health": (200, {}, '{"status": "pass"}'),
@@ -987,7 +1079,10 @@ class TestParcoursComplet(unittest.TestCase):
 
     def test_mail_avec_le_parcours(self):
         systeme = FauxSysteme()
-        systeme.dns = {"example.org": dig('"v=spf1 mx -all"')}
+        systeme.dns = {
+            "example.org": dig('"v=spf1 mx -all"'),
+            ("MX", "example.org"): dig("10 mx.example.org.", type_="MX"),
+        }
         sortie = io.StringIO()
         with FauxOdoo(routes_saines()) as serveur:
             code = hc.main(
@@ -1003,7 +1098,10 @@ class TestParcoursComplet(unittest.TestCase):
             )
         resume = json.loads(sortie.getvalue())
         mails = [c for c in resume["checks"] if c["id"].startswith("mail_")]
-        self.assertEqual([c["status"] for c in mails], ["OK", "ATTN"])
+        self.assertEqual(
+            [(c["id"], c["status"]) for c in mails],
+            [("mail_spf", "OK"), ("mail_dmarc", "ATTN"), ("mail_mx", "OK")],
+        )
         self.assertEqual(mails[0]["target"], "example.org")
         self.assertEqual(code, hc.CODE_OK)
 
@@ -1062,21 +1160,192 @@ class TestModeLocal(unittest.TestCase):
         self.assertEqual(idents["list_db"], hc.ATTN)
         self.assertNotIn(hc.FAIL, idents.values())
 
-    def test_configuration_illisible_rend_2_avec_sudo(self):
-        if os.geteuid() == 0:
-            self.skipTest("root lit tout")
-        chemin = self.config(8069)
-        os.chmod(chemin, 0)
-        self.addCleanup(os.chmod, chemin, 0o600)
-        erreurs = io.StringIO()
-        with contextlib.redirect_stderr(erreurs):
+    def lancer_illisible(self, euid, argv_unite):
+        """Un passage `--local --json` dont la configuration existe mais
+        ne se lit pas (PermissionError, comme un fichier 0600 d'un autre
+        compte), sous `euid` : (code, checks, stderr)."""
+        systeme = self.systeme()
+        systeme.euid_valeur = euid
+        systeme.argv_unite = argv_unite
+        sortie, erreurs = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.object(
+                hc.odoo_instance,
+                "lire_config",
+                side_effect=PermissionError(13, "Permission denied"),
+            ),
+            contextlib.redirect_stderr(erreurs),
+        ):
             code = hc.main(
-                ["--local", "--service", "erplibre_demo"],
-                systeme=self.systeme(),
+                ["--local", "--service", "erplibre_demo", "--json"],
+                systeme=systeme,
+                flux=sortie,
+            )
+        resume = json.loads(sortie.getvalue())
+        checks = {c["id"]: c for c in resume.get("checks", [])}
+        return code, checks, erreurs.getvalue()
+
+    def test_configuration_illisible_sans_root_sonde_l_execstart(self):
+        """Hors root, port et base viennent de l'ExecStart ; ce qui lit la
+        configuration rend un SKIP qui nomme le fichier."""
+        with FauxOdoo(routes_saines()) as serveur:
+            chemin = self.config(1)
+            code, checks, _err = self.lancer_illisible(
+                1000, f"--http-port {serveur.port} -d base_exec"
+            )
+            chemins = serveur.chemins()
+        self.assertEqual(code, hc.CODE_OK)
+        self.assertIn("/web/login?db=base_exec", chemins)
+        self.assertEqual(checks["http_login"]["status"], "OK")
+        for ident in ("list_db", "odoo_conf", "mail_session_limit"):
+            with self.subTest(ident=ident):
+                self.assertEqual(checks[ident]["status"], "SKIP")
+                self.assertIn(chemin, checks[ident]["message"])
+                self.assertIn("sudo", checks[ident]["hint"])
+        self.assertEqual(checks["addons_path"]["status"], "SKIP")
+        self.assertIn(str(serveur.port), checks["odoo_conf"]["message"])
+
+    def test_configuration_illisible_message_traduit(self):
+        from script.todo import todo_i18n
+
+        cible = hc.cible_locale("127.0.0.1", 8069)
+        cible.config_illisible = "/srv/exemple/odoo.conf"
+        resultat = hc.saut_sans_config("list_db", cible)
+        for langue in ("fr", "en"):
+            with self.subTest(langue=langue):
+                with mock.patch.object(todo_i18n, "_current_lang", langue):
+                    attendu = hc.t(
+                        "{check}: not read, {path} is unreadable without root."
+                    ).format(check="list_db", path="/srv/exemple/odoo.conf")
+                    self.assertEqual(resultat.message(hc.t), attendu)
+
+    def test_configuration_illisible_sous_root_rend_2_avec_sudo(self):
+        self.config(1)
+        code, checks, erreurs = self.lancer_illisible(0, "--http-port 8070")
+        self.assertEqual(code, hc.CODE_REFUS)
+        self.assertEqual(checks, {})
+        self.assertIn("sudo", erreurs)
+
+    def test_configuration_illisible_sans_port_dans_l_execstart_rend_2(self):
+        """Le port réel est dans le fichier illisible : 8069 n'est pas
+        sondé, l'instance qui y écoute peut être une autre."""
+        self.config(1)
+        systeme = self.systeme()
+        systeme.reponses = {}
+        systeme.euid_valeur = 1000
+        systeme.argv_unite = "-d base_exec"
+        erreurs = io.StringIO()
+        with (
+            mock.patch.object(
+                hc.odoo_instance,
+                "lire_config",
+                side_effect=PermissionError(13, "Permission denied"),
+            ),
+            contextlib.redirect_stderr(erreurs),
+        ):
+            code = hc.main(
+                ["--local", "--service", "erplibre_demo", "--json"],
+                systeme=systeme,
                 flux=io.StringIO(),
             )
         self.assertEqual(code, hc.CODE_REFUS)
         self.assertIn("sudo", erreurs.getvalue())
+        self.assertEqual(
+            [a for a in systeme.appels if a[0] == "http"], [], systeme.appels
+        )
+
+    def test_strict_config_refuse_hors_root(self):
+        """`--strict-config` (le menu TODO) garde le code 2, auquel le
+        menu répond par l'offre de sudo."""
+        self.config(1)
+        systeme = self.systeme()
+        systeme.reponses = {}
+        systeme.euid_valeur = 1000
+        systeme.argv_unite = "--http-port 8070 -d base_exec"
+        with (
+            mock.patch.object(
+                hc.odoo_instance,
+                "lire_config",
+                side_effect=PermissionError(13, "Permission denied"),
+            ),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            code = hc.main(
+                [
+                    "--local",
+                    "--strict-config",
+                    "--service",
+                    "erplibre_demo",
+                    "--json",
+                ],
+                systeme=systeme,
+                flux=io.StringIO(),
+            )
+        self.assertEqual(code, hc.CODE_REFUS)
+        self.assertEqual([a for a in systeme.appels if a[0] == "http"], [])
+
+    def test_strict_config_sans_local_refuse(self):
+        with (
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit),
+        ):
+            hc.analyser(["--url", "example.org", "--strict-config"])
+
+    @unittest.skipIf(os.geteuid() == 0, "root traverse tout dossier")
+    def test_dossier_non_traversable_sans_root_sonde_l_execstart(self):
+        """Un fichier qu'un dossier non traversable cache est illisible,
+        pas absent : SKIP qui nomme le fichier, jamais un `list_db` jugé
+        sur une configuration vide."""
+        cache = os.path.join(self.wd, "cache")
+        os.mkdir(cache)
+        chemin = os.path.join(cache, "odoo.conf")
+        with open(chemin, "w") as f:
+            f.write("[options]\nlist_db = False\n")
+        os.chmod(cache, 0)
+        self.addCleanup(os.chmod, cache, 0o700)
+        with FauxOdoo(routes_saines()) as serveur:
+            systeme = self.systeme()
+            systeme.euid_valeur = 1000
+            systeme.argv_unite = f"-c {chemin} --http-port {serveur.port} -d base_exec"
+            sortie = io.StringIO()
+            code = hc.main(
+                ["--local", "--service", "erplibre_demo", "--json"],
+                systeme=systeme,
+                flux=sortie,
+            )
+        checks = {c["id"]: c for c in json.loads(sortie.getvalue())["checks"]}
+        self.assertEqual(code, hc.CODE_OK, sortie.getvalue())
+        for ident in ("list_db", "odoo_conf"):
+            with self.subTest(ident=ident):
+                self.assertEqual(checks[ident]["status"], "SKIP")
+                self.assertIn(chemin, checks[ident]["message"])
+
+    def test_config_absente_n_est_pas_illisible(self):
+        """Un `-c` vers un fichier absent se lit comme Odoo le lit : des
+        valeurs par défaut, sans SKIP « illisible » ni refus."""
+        absent = os.path.join(self.wd, "absent.conf")
+        systeme = self.systeme()
+        systeme.euid_valeur = 1000
+        systeme.argv_unite = f"-c {absent} --http-port 8070"
+        cible = hc.detecter_locale("erplibre_demo.service", systeme, sans_config=True)
+        self.assertEqual(cible.config_illisible, "")
+        self.assertEqual(cible.config, {})
+        self.assertEqual(cible.config_path, absent)
+
+    def test_detecter_locale_refuse_par_defaut(self):
+        """Sans `sans_config`, une configuration illisible refuse, même
+        hors root et avec un port dans l'ExecStart."""
+        self.config(1)
+        systeme = self.systeme()
+        systeme.euid_valeur = 1000
+        systeme.argv_unite = "--http-port 8070"
+        with mock.patch.object(
+            hc.odoo_instance,
+            "lire_config",
+            side_effect=PermissionError(13, "Permission denied"),
+        ):
+            with self.assertRaises(hc.Refus):
+                hc.detecter_locale("erplibre_demo.service", systeme)
 
     def test_service_sans_local_refuse(self):
         with (
@@ -1999,6 +2268,414 @@ class TestAddonsPath(unittest.TestCase):
         )
         self.assertIn("--preload", hc.classer_addons_path(analyse, [], 16).conseil())
         self.assertNotIn("--preload", hc.classer_addons_path(analyse, [], 15).conseil())
+
+
+class TestCadreEtOauth(unittest.TestCase):
+    """`frame_headers` et `oauth_redirect`, jugés sur ce que le proxy
+    laisse passer de /web/login. Hôtes et fournisseur inventés."""
+
+    def lancer(self, routes, *options, url=None):
+        sortie = io.StringIO()
+        with FauxOdoo(routes) as serveur:
+            with contextlib.redirect_stderr(io.StringIO()):
+                code = hc.main(
+                    ["--url", url or serveur.url, "--json"] + list(options),
+                    systeme=FauxSysteme(),
+                    flux=sortie,
+                )
+        resume = json.loads(sortie.getvalue())
+        return code, {c["id"]: c for c in resume["checks"]}
+
+    def test_entetes_de_cadre(self):
+        for entetes, attendu in (
+            ({"x_frame_options": "SAMEORIGIN"}, hc.OK),
+            ({"content_security_policy": "frame-ancestors 'self'"}, hc.OK),
+            (
+                {
+                    "content_security_policy": (
+                        "default-src 'self'; frame-ancestors 'none'"
+                    )
+                },
+                hc.OK,
+            ),
+            ({"content_security_policy": "default-src 'self'"}, hc.ATTN),
+            ({}, hc.ATTN),
+        ):
+            with self.subTest(entetes=entetes):
+                resultat = hc.classer_cadre(rep(200, **entetes))
+                self.assertEqual(resultat.statut, attendu)
+        resultat = hc.classer_cadre(
+            rep(200, content_security_policy="frame-ancestors 'self'")
+        )
+        self.assertEqual(
+            resultat.message(),
+            "Login page: framing restricted (frame-ancestors 'self').",
+        )
+        self.assertIn("proxy_hide_header", hc.classer_cadre(rep(200)).conseil())
+
+    def test_proxy_qui_retire_les_entetes(self):
+        routes = routes_saines()
+        routes["/web/login"] = (200, {}, "<html>login</html>")
+        code, checks = self.lancer(routes)
+        self.assertEqual(checks["frame_headers"]["status"], "ATTN")
+        self.assertEqual(code, hc.CODE_OK)
+        _code, checks = self.lancer(routes_saines())
+        self.assertEqual(checks["frame_headers"]["status"], "OK")
+        self.assertNotIn("oauth_redirect", checks)
+
+    def test_skip_en_local_et_sans_200(self):
+        cible = hc.cible_locale("127.0.0.1", 8069)
+        (resultat,) = hc.verifier_cadre_et_oauth(cible, rep(200))
+        self.assertEqual(resultat.statut, hc.SKIP)
+        cible = hc.normaliser_url("https://erp.example.org")
+        (resultat,) = hc.verifier_cadre_et_oauth(cible, rep(502))
+        self.assertEqual(resultat.statut, hc.SKIP)
+
+    def test_liens_oauth(self):
+        corps = (
+            '<a href="https://accounts.example.org/auth?client_id=x&amp;'
+            "redirect_uri=https%3A%2F%2Ferp.example.org%2Fauth_oauth%2Fsignin"
+            '&amp;scope=openid">A</a>'
+            "<a href='/web/reset_password'>R</a>"
+            '<a href="https://id.example.net/?redirect_uri=https%3A%2F%2Ferp'
+            '.example.org%2Fautre">B</a>'
+        )
+        self.assertEqual(
+            hc.liens_oauth(corps),
+            ["https://erp.example.org/auth_oauth/signin"],
+        )
+        self.assertEqual(hc.liens_oauth("<html>login</html>"), [])
+
+    def test_verdict_oauth(self):
+        cible = hc.normaliser_url("https://erp.example.org")
+        self.assertIsNone(hc.classer_oauth([], cible))
+        for uri, attendu in (
+            ("https://erp.example.org/auth_oauth/signin", hc.OK),
+            ("https://ERP.example.org:443/auth_oauth/signin", hc.OK),
+            ("http://erp.example.org/auth_oauth/signin", hc.FAIL),
+            ("http://127.0.0.1:8069/auth_oauth/signin", hc.FAIL),
+            ("https://erp.example.org:8443/auth_oauth/signin", hc.FAIL),
+            ("https://autre.example.org/auth_oauth/signin", hc.FAIL),
+            ("https://erp.example.org:x/auth_oauth/signin", hc.FAIL),
+        ):
+            with self.subTest(uri=uri):
+                self.assertEqual(hc.classer_oauth([uri], cible).statut, attendu)
+        resultat = hc.classer_oauth(["http://127.0.0.1:8069/auth_oauth/signin"], cible)
+        self.assertIn("proxy_mode", resultat.conseil())
+        self.assertEqual(
+            resultat.donnees["expected"],
+            "https://erp.example.org/auth_oauth/signin",
+        )
+
+    def test_verdict_oauth_d_apres_l_url_finale(self):
+        """Une --url en http que le proxy fait passer en https : la page
+        vient de https, le redirect_uri d'Odoo aussi."""
+        cible = hc.normaliser_url("http://erp.example.org")
+        uri = "https://erp.example.org/auth_oauth/signin"
+        finale = "https://erp.example.org/web/login"
+        self.assertEqual(hc.classer_oauth([uri], cible).statut, hc.FAIL)
+        resultat = hc.classer_oauth([uri], cible, finale)
+        self.assertEqual(resultat.statut, hc.OK)
+        self.assertEqual(resultat.donnees["expected"], uri)
+        self.assertEqual(
+            hc.classer_oauth(
+                ["http://erp.example.org/auth_oauth/signin"], cible, finale
+            ).statut,
+            hc.FAIL,
+        )
+
+    def test_parcours_http_redirige_vers_https(self):
+        cible = hc.normaliser_url("http://erp.example.org")
+        corps = (
+            '<a href="https://accounts.example.org/auth?client_id=x&amp;'
+            "redirect_uri=https%3A%2F%2Ferp.example.org%2Fauth_oauth%2Fsignin"
+            '&amp;scope=openid">A</a>'
+        )
+        systeme = FauxSysteme()
+        systeme.reponses = {
+            "http://erp.example.org/web/login": rep(
+                301, location="https://erp.example.org/web/login"
+            ),
+            "https://erp.example.org/web/login": rep(
+                200, corps, x_frame_options="DENY"
+            ),
+        }
+        resultats = hc.verifier_cible(cible, systeme, 5)
+        oauth = {r.ident: r for r in resultats}["oauth_redirect"]
+        self.assertEqual(oauth.statut, hc.OK, oauth.message())
+
+    def test_parcours_avec_le_faux_odoo(self):
+        """Le faux Odoo bâtit le redirect_uri sur l'en-tête Host reçu :
+        juste pour l'URL sondée, faux quand la racine est fixée ailleurs
+        (proxy_mode absent derrière un proxy)."""
+        routes = routes_saines()
+        routes["/web/login"] = connexion_oauth()
+        code, checks = self.lancer(routes)
+        self.assertEqual(checks["oauth_redirect"]["status"], "OK")
+        self.assertEqual(code, hc.CODE_OK)
+        routes["/web/login"] = connexion_oauth("http://192.0.2.10:8069/")
+        code, checks = self.lancer(routes)
+        self.assertEqual(checks["oauth_redirect"]["status"], "FAIL")
+        self.assertIn("192.0.2.10", checks["oauth_redirect"]["message"])
+        self.assertEqual(code, hc.CODE_FAIL)
+
+    def test_la_cible_locale_ne_juge_pas_l_oauth(self):
+        routes = routes_saines()
+        routes["/web/login"] = connexion_oauth("https://erp.example.org/")
+        with FauxOdoo(routes) as serveur:
+            _version, resultats = hc.verifier_local(
+                "127.0.0.1", serveur.port, systeme=FauxSysteme()
+            )
+        idents = {r.ident: r.statut for r in resultats}
+        self.assertNotIn("oauth_redirect", idents)
+        self.assertEqual(idents["frame_headers"], hc.SKIP)
+
+    def test_messages_traduits(self):
+        from script.todo import todo_i18n
+
+        cible = hc.normaliser_url("https://erp.example.org")
+        resultat = hc.classer_oauth(["http://192.0.2.10/auth_oauth/signin"], cible)
+        for langue in ("fr", "en"):
+            with self.subTest(langue=langue):
+                with mock.patch.object(todo_i18n, "_current_lang", langue):
+                    attendu = hc.t(
+                        "OAuth link: redirect_uri {uri} instead of {expected}."
+                    ).format(
+                        uri="http://192.0.2.10/auth_oauth/signin",
+                        expected="https://erp.example.org/auth_oauth/signin",
+                    )
+                    self.assertEqual(resultat.message(hc.t), attendu)
+        self.assertIn("instead of", resultat.json()["message"])
+
+
+PAGE_ASSETS = (
+    '<html><link rel="stylesheet"'
+    ' href="/web/assets/1a2b/web.assets_frontend.min.css"/>'
+    '<script src="/web/assets/1a2b/web.assets_frontend_lazy.min.js"></script>'
+    '<img src="/web/content/42/photo.png"/></html>'
+)
+
+
+class TestAssets(unittest.TestCase):
+    """`assets` (`--assets`) : chaque paquet cité par /web/login."""
+
+    def lancer(self, routes, *options):
+        sortie = io.StringIO()
+        with FauxOdoo(routes) as serveur:
+            with contextlib.redirect_stderr(io.StringIO()):
+                code = hc.main(
+                    ["--url", serveur.url, "--json"] + list(options),
+                    systeme=FauxSysteme(),
+                    flux=sortie,
+                )
+            chemins = serveur.chemins()
+        resume = json.loads(sortie.getvalue())
+        return code, {c["id"]: c for c in resume["checks"]}, chemins
+
+    def routes(self, css=(200, {}, "a{}"), js=(200, {}, "1;")):
+        routes = routes_saines()
+        routes["/web/login"] = (200, dict(ENTETES_CONNEXION), PAGE_ASSETS)
+        routes["/web/assets/1a2b/web.assets_frontend.min.css"] = css
+        routes["/web/assets/1a2b/web.assets_frontend_lazy.min.js"] = js
+        return routes
+
+    def test_facultatif(self):
+        _code, checks, chemins = self.lancer(self.routes())
+        self.assertNotIn("assets", checks)
+        self.assertFalse([c for c in chemins if c.startswith("/web/assets")])
+
+    def test_paquets_sains(self):
+        code, checks, chemins = self.lancer(self.routes(), "--assets")
+        self.assertEqual(code, hc.CODE_OK)
+        self.assertEqual(checks["assets"]["status"], "OK")
+        self.assertEqual(checks["assets"]["data"]["cited"], 2)
+        # Une pièce jointe de /web/content n'est pas un paquet.
+        self.assertNotIn("/web/content/42/photo.png", chemins)
+
+    def test_paquet_en_echec(self):
+        for css in ((500, {}, "erreur"), (404, {}, "absent")):
+            with self.subTest(statut=css[0]):
+                code, checks, _ = self.lancer(self.routes(css=css), "--assets")
+                self.assertEqual(code, hc.CODE_FAIL)
+                verdict = checks["assets"]
+                self.assertEqual(verdict["status"], "FAIL")
+                self.assertIn("web.assets_frontend.min.css", verdict["message"])
+                self.assertIn(str(css[0]), verdict["message"])
+
+    def test_redirection_suivie_sur_le_meme_hote(self):
+        routes = self.routes(
+            css=(
+                301,
+                {"Location": "/web/assets/3c4d/web.assets_frontend.min.css"},
+                "",
+            )
+        )
+        routes["/web/assets/3c4d/web.assets_frontend.min.css"] = (
+            200,
+            {},
+            "a{}",
+        )
+        _code, checks, _ = self.lancer(routes, "--assets")
+        self.assertEqual(checks["assets"]["status"], "OK")
+
+    def test_skip(self):
+        routes = routes_saines()
+        _code, checks, _ = self.lancer(routes, "--assets")
+        self.assertEqual(checks["assets"]["status"], "SKIP")
+        routes["/web/login"] = (502, {}, "")
+        _code, checks, _ = self.lancer(routes, "--assets")
+        self.assertEqual(checks["assets"]["status"], "SKIP")
+        routes = self.routes(css=(303, {"Location": "/web/database/selector"}, ""))
+        _code, checks, _ = self.lancer(routes, "--assets")
+        self.assertEqual(checks["assets"]["status"], "SKIP")
+
+    def test_le_nombre_de_paquets_est_borne(self):
+        page = "".join(
+            f'<script src="/web/assets/{i}/web.assets_x.min.js"></script>'
+            for i in range(hc.ASSETS_MAX + 5)
+        )
+        systeme = FauxSysteme()
+        systeme.reponses = {}
+        cible = hc.normaliser_url("https://erp.example.org")
+        resultat = hc.verifier_assets(cible, systeme, 5, rep(200, page))
+        self.assertEqual(len(systeme.appels), hc.ASSETS_MAX)
+        self.assertEqual(resultat.donnees["cited"], hc.ASSETS_MAX + 5)
+
+    def test_profil(self):
+        chemin = ecrire_profil(
+            self, {"assets": True, "url": ["https://erp.example.org"]}
+        )
+        args = analyser_muet(["--profile", chemin])
+        self.assertTrue(args.assets)
+
+    def test_message_traduit(self):
+        from script.todo import todo_i18n
+
+        resultat = hc.Resultat(
+            "assets",
+            hc.OK,
+            "{count} asset bundle(s) cited by /web/login answer HTTP 200.",
+            {"count": 2},
+        )
+        with mock.patch.object(todo_i18n, "_current_lang", "fr"):
+            self.assertEqual(
+                resultat.message(hc.t),
+                hc.t(
+                    "{count} asset bundle(s) cited by /web/login answer HTTP 200."
+                ).format(count=2),
+            )
+            self.assertNotEqual(resultat.message(hc.t), resultat.message())
+
+
+class TestRenouvellementCertbot(unittest.TestCase):
+    """`certbot_renewal` en `--local` : systemctl is-active et fichiers de
+    théâtre, rien du poste n'est lu."""
+
+    def verifier(self, actives=(), fichiers=(), binaires=()):
+        systeme = FauxSysteme()
+        systeme.actives = set(actives)
+        systeme.fichiers = set(fichiers)
+        systeme.binaires = set(binaires)
+        return hc.verifier_renouvellement(systeme, 5), systeme
+
+    def test_verdicts(self):
+        for actives, fichiers, binaires, attendu in (
+            (("certbot.timer",), (), ("certbot",), hc.OK),
+            (("snap.certbot.renew.timer",), (), (), hc.OK),
+            ((), (hc.CERTBOT_CRON,), ("certbot",), hc.OK),
+            ((), (), ("certbot",), hc.ATTN),
+            ((), (hc.CERTBOT_RENOUVELLEMENT,), (), hc.ATTN),
+            ((), (), (), hc.SKIP),
+        ):
+            with self.subTest(actives=actives, fichiers=fichiers):
+                resultat, _ = self.verifier(actives, fichiers, binaires)
+                self.assertEqual(resultat.statut, attendu)
+
+    def test_cron_du_paquet_inerte_sous_systemd(self):
+        """Le cron du paquet Debian se garde de tourner sous systemd : la
+        minuterie inactive, rien ne renouvelle."""
+        garde = (
+            "# commentaire qui cite certbot renew\n"
+            "SHELL=/bin/sh\n"
+            "0 */12 * * * root test -x /usr/bin/certbot -a \\! -d"
+            " /run/systemd/system && certbot -q renew\n"
+        )
+        libre = "0 3 * * * root certbot -q renew\n"
+        for fichiers, texte, attendu in (
+            ((hc.CERTBOT_CRON, hc.SYSTEMD_ACTIF), garde, hc.ATTN),
+            ((hc.CERTBOT_CRON,), garde, hc.OK),
+            ((hc.CERTBOT_CRON, hc.SYSTEMD_ACTIF), libre, hc.OK),
+            ((hc.CERTBOT_CRON, hc.SYSTEMD_ACTIF), "# vide\n", hc.ATTN),
+        ):
+            with self.subTest(fichiers=fichiers, texte=texte):
+                systeme = FauxSysteme()
+                systeme.fichiers = set(fichiers)
+                systeme.binaires = {"certbot"}
+                systeme.textes = {hc.CERTBOT_CRON: texte}
+                resultat = hc.verifier_renouvellement(systeme, 5)
+                self.assertEqual(resultat.statut, attendu)
+                if attendu == hc.ATTN:
+                    self.assertEqual(
+                        resultat.message(hc.t),
+                        hc.t(
+                            "certbot is installed and nothing renews the"
+                            " certificates ({names} inactive, {cron} inert"
+                            " under systemd)."
+                        ).format(
+                            names=", ".join(hc.CERTBOT_MINUTERIES),
+                            cron=hc.CERTBOT_CRON,
+                        ),
+                    )
+
+    def test_lecture_seule(self):
+        _resultat, systeme = self.verifier()
+        for appel in systeme.appels:
+            self.assertEqual(appel[:2], ["systemctl", "is-active"])
+        resultat, _ = self.verifier(binaires=("certbot",))
+        self.assertIn("certbot.timer", resultat.conseil())
+
+    def test_message_traduit(self):
+        from script.todo import todo_i18n
+
+        resultat, _ = self.verifier(actives=("certbot.timer",))
+        for langue in ("fr", "en"):
+            with self.subTest(langue=langue):
+                with mock.patch.object(todo_i18n, "_current_lang", langue):
+                    attendu = hc.t("Certificate renewal scheduled by {name}.").format(
+                        name="certbot.timer"
+                    )
+                    self.assertEqual(resultat.message(hc.t), attendu)
+
+    def test_en_local_avec_le_parcours(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        with open(os.path.join(d.name, "run.sh"), "w") as f:
+            f.write("#!/bin/bash\n")
+        with FauxOdoo(routes_saines()) as serveur:
+            with open(os.path.join(d.name, "config.conf"), "w") as f:
+                f.write(f"[options]\nhttp_port = {serveur.port}\nlist_db = False\n")
+            systeme = FauxSysteme()
+            systeme.wd = d.name
+            systeme.binaires = {"certbot"}
+            sortie = io.StringIO()
+            hc.main(
+                ["--local", "--service", "erplibre_demo", "--json"],
+                systeme=systeme,
+                flux=sortie,
+            )
+        checks = {c["id"]: c for c in json.loads(sortie.getvalue())["checks"]}
+        self.assertEqual(checks["certbot_renewal"]["status"], "ATTN")
+        self.assertEqual(checks["frame_headers"]["status"], "SKIP")
+        # Une URL seule ne juge pas le renouvellement de ce poste.
+        with FauxOdoo(routes_saines()) as serveur:
+            sortie = io.StringIO()
+            hc.main(
+                ["--url", serveur.url, "--json"],
+                systeme=FauxSysteme(),
+                flux=sortie,
+            )
+        ids = [c["id"] for c in json.loads(sortie.getvalue())["checks"]]
+        self.assertNotIn("certbot_renewal", ids)
 
 
 if __name__ == "__main__":

@@ -104,6 +104,7 @@ EXEMPLES = {
         "mail_domain": "example.org",
         "dkim_selector": "exemple",
         "mail_days": 3,
+        "assets": True,
         "timeout": 20,
         "verbose": True,
         "connect_to": "127.0.0.1",

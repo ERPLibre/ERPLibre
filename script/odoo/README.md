@@ -536,18 +536,27 @@ otherwise the resend asks for root.
 ./script/odoo/health_check.py --url https://odoo.example.org
 ./script/odoo/health_check.py --url odoo.example.org --mail-domain example.org --dkim-selector s1
 ./script/odoo/health_check.py --local --json
+./script/odoo/health_check.py --local --assets
 ```
 
 It checks one Odoo instance, served by systemd or published at a URL. It
 is not the TODO **Healthcheck** (its own main-menu entry, `TODO ›
 Healthcheck`), which checks the ERPLibre checkout — repositories, venvs, hooks — and touches no
 instance. In `make todo`: `TODO › Execute › Production › Health and
-warm-up`.
+warm-up`, whose entry [8] adds `--assets` to the check of this instance.
 
 `--url` (repeatable; a bare host means `https://host`) probes through the
 reverse proxy; `--local` (with `--service`, else the detected unit) probes
 the address the unit's configuration gives, with `?db=` when the database is
-known. A URL with credentials (`user:pw@`) or a scheme other than http(s) is
+known. Without root, a configuration that is found but cannot be read
+(file refused, or hidden by a directory this account cannot enter) no
+longer stops `--local` when the unit's ExecStart names the port: it comes
+from `--http-port`, the database from `-d`, and `odoo_conf`, `list_db`,
+`mail_session_limit` and `addons_path` give a SKIP that names the file.
+Without a port in the ExecStart (8069 could be another instance), as root,
+or with `--strict-config` (what the TODO menu passes, then offering sudo),
+it still refuses (code 2). A URL with
+credentials (`user:pw@`) or a scheme other than http(s) is
 refused. Read-only: GET requests, plus one unauthenticated JSON-RPC call to
 `/web/webclient/version_info` for the version. No cookie, no
 `Authorization` header, no proxy from the environment, bodies read up to
@@ -567,6 +576,8 @@ taken only with a URL.
 | `tls_certificate` | 21 days or more | under 21 days | under 7 days, expired, refused (name, chain, self-signed) | http URL, `--local` |
 | `http_redirect` | `http://host/` redirects to https on the same host | other host, port 80 closed, other status | served in clear text | http URL, `--local` |
 | `hsts` | `max-age` ≥ 1 day | missing, shorter | | no 200 on `/web/login`, http URL, `--local` |
+| `frame_headers` | X-Frame-Options or CSP `frame-ancestors` on the 200 of `/web/login` | neither: Odoo sends them, the proxy strips them | | no 200 on `/web/login`, `--local` |
+| `oauth_redirect` (`--url`, when `/web/login` has an `auth_oauth` link) | each `redirect_uri` on the scheme, host and port of the URL that served the page (after a same-host http to https redirect) | | another one: `proxy_mode` or `X-Forwarded-Host`/`-Proto` missing behind the proxy | |
 | `db_manager`, `db_selector` | blocked (401/403/404/3xx), disabled page (`list_db = False`) | undetermined (5xx); exposed on `--local`; selector listing databases | manager reachable, or master password not set, on `--url` | |
 | `list_db` (`--local`) | `False` | absent or true | | |
 | `odoo_conf` (`--local`) | read without error | a warning (comment after a text value, soft above hard limit, old name) | Odoo refuses the file at its next start, or cannot serve with it | |
@@ -575,14 +586,17 @@ taken only with a URL.
 | `mail_spf` | one record ending in `-all`/`~all` | other ending | none, several, `+all` | no dig/host, lookup failed |
 | `mail_dmarc` | present (policy shown) | absent | | no dig/host, lookup failed |
 | `mail_dkim` (`--dkim-selector`) | key found | | absent, empty key | no dig/host, lookup failed |
+| `mail_mx` | MX listed by preference | none, or null MX (RFC 7505): replies and bounces lost | | no dig/host, lookup failed |
 | `mail_session_limit` (`--local`, `--mail-days`, 7, 0 disables) | no mail refused by the per-session limit of the SMTP server | | some refused: count, largest recipient group (`≥N` when cut), `mail.session.batch.size` | unknown database, PostgreSQL not readable (neither root, nor the unit's account, nor `sudo -n`) |
 | `addons_path` (`--local`, when the unit or its configuration declares one) | each directory holds an installed module, `base`, `web` or a server-wide module | directories without any installed module (count, modules; hint `odoo_conf_check.py --trim`, and `--preload` from Odoo 16 without `erplibre_preload_statics`, or the unit's ExecStart when it passes `--addons-path` or `--load`); an installed module in no directory | | a database of the instance not readable |
+| `certbot_renewal` (`--local`) | `certbot.timer` or `snap.certbot.renew.timer` active (`systemctl is-active`), or `/etc/cron.d/certbot` when it runs (the Debian package's line skips itself under systemd) | certbot installed (binary, or `/etc/letsencrypt/renewal`) without any of them | | certbot absent |
+| `assets` (`--assets`) | each bundle cited by `/web/login` (10 at most, redirects followed on the same host) answers 200 | | one does not answer 200: blank page | no 200 on `/web/login`, no bundle cited, database selector |
 
 The certificate is judged by `tls_certificate` only: the other HTTPS
 requests do not verify it, so that a refused certificate gives one FAIL and
 the other checks still answer. A plain-HTTP `--url` adds an `https` ATTN.
-DNS goes through `dig` or `host`, the domain and selector validated first
-(no leading `-`); a failed lookup is a SKIP, never "record absent". dig
+DNS goes through `dig` or `host` (the standard library has no MX or TXT
+lookup), the domain and selector validated first (no leading `-`); a failed lookup is a SKIP, never "record absent". dig
 exits 0 on any answer, SERVFAIL and REFUSED included: the status of its
 answer header decides, and only NOERROR and NXDOMAIN are definite. No
 third-party web service is contacted.
@@ -605,14 +619,14 @@ header.
 
 **Profile.** The `health_check` group of a production profile gives
 `--url` (a list), `--mail-domain`, `--dkim-selector`, `--mail-days`,
-`--timeout` and `--verbose`. With `--local`, the profile of the unit named by `--service`,
+`--assets`, `--timeout`, `--verbose` and `--connect-to`. With `--local`, the profile of the unit named by `--service`,
 or of the detected unit, is read; without `--local`, only `--profile FILE`
 brings one, whose URLs are probed without naming a service. A
 `dkim_selector` without an effective `mail_domain` is set aside with an
 ATTN. The command line always wins: a `--url` typed replaces the whole list
 of the profile. `--no-profile` ignores the profile, `--profile-unset url`
-drops one value. `--local`, `--service` and `--json` are never read from a
-profile. The text report names the profile and lists each value it took,
+drops one value. `--local`, `--service`, `--strict-config` and `--json` are
+never read from a profile. The text report names the profile and lists each value it took,
 marked "(profile)", before the first probe; `--json` adds a `profile` key
 (`path`, `values`, `ignored`) and prints the warnings on stderr.
 
@@ -620,7 +634,7 @@ marked "(profile)", before the first probe; `--json` adds a `profile` key
 |------|---------|
 | 0 | no FAIL (ATTN are listed) |
 | 1 | at least one FAIL |
-| 2 | could not check (usage, detection, unreadable configuration: run with sudo) |
+| 2 | could not check (usage, detection, configuration not found, or unreadable and not worked around) |
 | 130 | interrupted |
 
 ## odoo_conf_check.py
@@ -837,6 +851,8 @@ included, goes through the proxy of the environment (`http_proxy`).
 | API key with `common.login` | 14+ (non-interactive only); none in 12 and 13 |
 | `/robots.txt` | without website, 18: `Disallow: /` plus `Allow:` lines, 404 up to 17 (not checked); with website: a `Sitemap:` line, and `Disallow: /` when the URL is not the website domain (checked in 18) |
 | Database manager with `list_db = False` | 18: 200 with the "disabled" page (read, not just the status); not checked in 12 to 17, a 403 is handled too |
+| Framing headers of `/web/login` | 18: `X-Frame-Options: SAMEORIGIN` and CSP `frame-ancestors 'self'` (checked in 18); earlier versions send `X-Frame-Options` (not checked) |
+| `auth_oauth` link on `/web/login` | `redirect_uri` built from the root URL of the request received, `proxy_mode` deciding whether `X-Forwarded-*` count (checked in 18) |
 | ERPLibre nginx templates | no HSTS for 12 to 15; HSTS in `location /` from 16; none blocks `/web/database` |
 | Typed options of `odoo.conf` (`odoo_conf_check.py`) | common to 12 to 18: `http_port`, `db_port`, `smtp_port`, `workers`, `max_cron_threads`, `limit_memory_soft`/`hard`, `limit_time_*`, `limit_request`, `db_maxconn`; `longpolling_port` 12 to 16, ignored from 17; `gevent_port` from 16; `osv_memory_age_limit` up to 17; `transient_age_limit` from 14; the `gevent` memory limits, `db_replica_port`, `db_maxconn_gevent` and `limit_time_worker_cron` in 18 |
 | Static folders (`erplibre_preload_statics`, `--preload`, warm-up control request) | 16 to 18: `Application.statics` is built lazily by each worker, the module builds it in the main process (checked in 18); 12 to 15: no lazy list, the module does nothing and `--preload` refuses |

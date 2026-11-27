@@ -469,6 +469,12 @@ class OpsMenuMixin:
                     " sudo"
                 )
             },
+            {
+                "prompt_description": t(
+                    "Health check with the asset bundles (local) - each"
+                    " bundle cited by the login page must answer"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -490,6 +496,8 @@ class OpsMenuMixin:
                 self._ops_odoo_conf_preload()
             elif status == "7":
                 self._ops_odoo_conf_trim()
+            elif status == "8":
+                self._ops_health_assets()
             else:
                 print(t("Command not found !"))
 
@@ -1401,9 +1409,22 @@ class OpsMenuMixin:
 
     # -- Santé et préchauffage -------------------------------------------
 
+    # `--strict-config` : une configuration illisible par ce compte rend
+    # le code 2, auquel `_ops_lire` répond par l'offre de sudo, plutôt
+    # qu'un passage qui saute les vérifications qui la lisent.
+    SANTE_LOCALE = ["--local", "--strict-config"]
+
     def _ops_health_local(self):
         """L'instance seule : les URL publiques du profil sont écartées."""
-        self._ops_lire("health_check", ["--local", "--profile-unset", "url"])
+        self._ops_lire("health_check", self.SANTE_LOCALE + ["--profile-unset", "url"])
+
+    def _ops_health_assets(self):
+        """La santé de l'instance seule, comme `_ops_health_local`, avec
+        les paquets d'assets que cite sa page de connexion (`--assets`)."""
+        self._ops_lire(
+            "health_check",
+            self.SANTE_LOCALE + ["--assets", "--profile-unset", "url"],
+        )
 
     def _ops_health_url(self):
         """Les URL du profil, sur accord, sinon une URL validée ici par la

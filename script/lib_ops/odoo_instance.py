@@ -148,12 +148,24 @@ def _absolu(chemin, dossier):
     return os.path.normpath(os.path.join(dossier, chemin))
 
 
+def present_ou_cache(chemin):
+    """Vrai quand `chemin` est un fichier ordinaire, ou quand un dossier
+    parent que le compte courant ne traverse pas le cache (stat refusé) :
+    le fichier y est peut-être, et seul un compte qui le lit tranche."""
+    try:
+        return stat.S_ISREG(os.stat(chemin).st_mode)
+    except PermissionError:
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 def trouver_config(
     argv,
     dossier,
     env_unite=None,
     explicite=None,
-    existe=os.path.isfile,
+    existe=present_ou_cache,
 ):
     """Le fichier de configuration que l'instance lit : (chemin, origine).
 
@@ -161,7 +173,9 @@ def trouver_config(
     commande ; si elle passe par run.sh, `dossier/config.conf` puis
     /etc/odoo/odoo.conf — l'ordre de run.sh lui-même ; sinon ODOO_RC de
     l'environnement de l'unité, `dossier/config.conf`, /etc/odoo/odoo.conf.
-    Un chemin relatif se lit depuis `dossier`.
+    Un chemin relatif se lit depuis `dossier`. Un candidat qu'un dossier
+    non traversable cache est retenu (`present_ou_cache`) : sa lecture
+    échoue alors pour sa vraie cause, au lieu de passer au suivant.
 
     `origine` nomme la source retenue ("--odoo-conf", "argv", "run.sh",
     "ODOO_RC", "workdir", "system"). ErreurDetection si rien n'existe.
@@ -195,14 +209,22 @@ def lire_config(chemin):
 
     {} si le fichier n'existe pas ou n'a pas de section [options].
     PermissionError remonte : un fichier présent mais illisible n'est pas
-    un fichier vide, et l'appelant doit le dire.
+    un fichier vide, et l'appelant doit le dire. Il en va de même d'un
+    fichier qu'un dossier parent non traversable cache : stat refusé n'est
+    pas un fichier absent.
 
     Lecture tolérante, pour la détection : une clé répétée garde sa
     dernière valeur, et un fichier que configparser refuse rend {}. Odoo,
     lui, refuse ces fichiers ; un geste qui arrête l'instance les valide
     d'abord par `odoo_conf.verifier`.
     """
-    if not chemin or not os.path.isfile(chemin):
+    if not chemin:
+        return {}
+    try:
+        etat = os.stat(chemin)
+    except (FileNotFoundError, NotADirectoryError):
+        return {}
+    if not stat.S_ISREG(etat.st_mode):
         return {}
     with open(chemin, encoding="utf-8", errors="replace") as fichier:
         return _options(fichier.read())

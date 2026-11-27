@@ -22,7 +22,14 @@ Les cibles
 - `--local` : l'unité systemd détectée comme le fait `update_module.py`
   (ou `--service`), jointe là où Odoo écoute (`http://127.0.0.1:<port>`),
   avec `?db=` quand la base est connue. La configuration de l'unité donne
-  aussi `list_db`.
+  aussi `list_db`. Hors root, une configuration trouvée mais illisible
+  (fichier refusé, ou dossier non traversable) ne refuse pas quand
+  l'ExecStart de l'unité nomme le port (`--http-port`) : port et base
+  viennent de lui (`-d`), et `odoo_conf`, `list_db`,
+  `mail_session_limit` et `addons_path` rendent un SKIP qui nomme le
+  fichier. Sans port dans l'ExecStart, sous root, ou avec
+  `--strict-config` (le menu TODO, qui propose alors sudo), elle refuse
+  (code 2).
 
 Les vérifications
 -----------------
@@ -47,11 +54,13 @@ Chacune rend OK, ATTN, FAIL ou SKIP, avec un conseil d'une ligne :
    502/503/504. Pas de poignée de main : un GET simple suffit.
 8. `robots` (URL) : ATTN au plus, quand robots.txt interdit tout alors
    qu'il nomme un sitemap (site web public).
-9. `mail_spf`, `mail_dmarc`, `mail_dkim`, avec `--mail-domain` (et
-   `--dkim-selector`) : les enregistrements TXT, lus par `dig` ou `host` —
-   la bibliothèque standard n'a pas de résolveur. Sans l'un ni l'autre,
+9. `mail_spf`, `mail_dmarc`, `mail_dkim`, `mail_mx`, avec
+   `--mail-domain` (et `--dkim-selector`) : les enregistrements TXT, puis
+   MX, lus par `dig` ou `host` — la bibliothèque standard n'a pas de
+   résolveur, `socket` ne résout que des adresses. Sans l'un ni l'autre,
    SKIP. Une recherche en échec est un SKIP, jamais « enregistrement
-   absent ».
+   absent ». `mail_mx` est un ATTN sans MX ou avec un MX nul (RFC 7505) :
+   les réponses et les rebonds adressés au domaine se perdent.
 10. `odoo_conf` (local) : le fichier de configuration de l'unité relu
    comme Odoo le lira au prochain démarrage (`lib_ops/odoo_conf.py`) —
    FAIL quand Odoo le refuserait ou ne pourrait pas servir avec lui, ATTN
@@ -82,6 +91,27 @@ Chacune rend OK, ATTN, FAIL ou SKIP, avec un conseil d'une ligne :
    `erplibre_preload_statics`, `--preload`, ou l'ExecStart de l'unité
    quand elle passe `--addons-path` ou `--load` ; `data` porte
    l'analyse.
+13. `oauth_redirect` (URL, quand /web/login porte un lien `auth_oauth`) :
+   le `redirect_uri` de chaque lien doit avoir le schéma, l'hôte et le
+   port de l'URL — FAIL sinon. Odoo le bâtit d'après la requête qu'il
+   reçoit : une autre valeur dit que `proxy_mode` ou les en-têtes
+   X-Forwarded-* manquent derrière le proxy. Sans lien, aucun résultat.
+14. `frame_headers` (URL) : ATTN quand la réponse 200 de /web/login ne
+   porte ni X-Frame-Options ni `frame-ancestors` dans
+   Content-Security-Policy. Odoo 12 à 18 pose X-Frame-Options sur cette
+   page (Odoo 18 y ajoute `frame-ancestors`) : leur absence vient du proxy
+   qui les retire.
+15. `certbot_renewal` (local) : `certbot.timer` ou
+   `snap.certbot.renew.timer` actif (`systemctl is-active`), ou
+   `/etc/cron.d/certbot` quand il s'exécute — celui du paquet Debian se
+   garde de tourner sous systemd et n'y compte pas. ATTN quand certbot
+   est là (binaire, ou `/etc/letsencrypt/renewal`) sans aucun des trois ;
+   SKIP sans certbot.
+16. `assets` (`--assets`) : chaque paquet d'assets que cite /web/login
+   (`warmup_http.assets_de`, ASSETS_MAX au plus) est demandé, ses
+   redirections suivies sur le même hôte — FAIL dès qu'un paquet ne
+   répond pas 200 : la page reste blanche. SKIP sans 200 sur /web/login,
+   sans paquet cité, ou devant le sélecteur de bases.
 
 La version d'Odoo vient de /web/webclient/version_info (JSON-RPC sans
 authentification) ; inconnue, les vérifications qui en dépendent sondent.
@@ -89,10 +119,12 @@ authentification) ; inconnue, les vérifications qui en dépendent sondent.
 Ce que la sonde ne fait pas
 ---------------------------
 Lecture seule : des GET, un POST JSON-RPC sans identifiant pour la
-version, et en local des requêtes psql en lecture seule (`PGOPTIONS`). Aucun cookie gardé ni envoyé, aucun en-tête Authorization ; les
-variables de proxy de l'environnement sont ignorées ; les corps sont lus
-jusqu'à 1 Mio. Chaque requête, connexion TLS et recherche DNS a son délai
-(`--timeout`). Aucun service web tiers n'est contacté, rien n'est écrit.
+version, et en local des requêtes psql en lecture seule (`PGOPTIONS`) et
+`systemctl is-active`. Aucun cookie gardé ni envoyé, aucun en-tête
+Authorization ; les variables de proxy de l'environnement sont ignorées ;
+les corps sont lus jusqu'à 1 Mio. Chaque requête, connexion TLS et
+recherche DNS a son délai (`--timeout`). Aucun service web tiers n'est
+contacté, rien n'est écrit.
 
 Le certificat n'est jugé que par `tls_certificate` : les autres requêtes
 HTTPS ne le vérifient pas, pour qu'un certificat refusé donne un FAIL et
@@ -101,13 +133,13 @@ laisse les autres vérifications répondre.
 Le profil
 ---------
 Le groupe `health_check` du profil de l'instance (`lib_ops/profil`) donne
-`url` (liste), `mail_domain`, `dkim_selector`, `mail_days`, `timeout`,
-`verbose` et `connect_to` (retenu seulement avec une URL) ;
+`url` (liste), `mail_domain`, `dkim_selector`, `mail_days`, `assets`,
+`timeout`, `verbose` et `connect_to` (retenu seulement avec une URL) ;
 la ligne de commande gagne toujours, et un `--url` tapé remplace toute la
 liste du profil. Il est trouvé par `--profile`, sinon par l'unité de
 `--local` (`--service` ou devinée). Avec `--profile` sans `--local`, ses
-URL sont sondées et aucun service n'est posé. `local`, `service` et
-`json` n'en viennent jamais. Le profil lu s'affiche sous le titre ; en
+URL sont sondées et aucun service n'est posé. `local`, `service`,
+`strict_config` et `json` n'en viennent jamais. Le profil lu s'affiche sous le titre ; en
 `--json`, la clé `profile` le porte et ses ATTN vont sur stderr.
 
 Sortie : une ligne par vérification, puis `OK n · ATTN n · FAIL n · SKIP
@@ -115,7 +147,8 @@ n`. `--json` rend des clés stables, en anglais, jamais traduites.
 
 Codes de sortie : 0 aucun FAIL (les ATTN sont listés) ; 1 au moins un
 FAIL ; 2 la vérification n'a pas pu se faire (usage, détection,
-configuration illisible : conseil sudo) ; 130 interrompu.
+configuration introuvable, ou illisible et non contournée) ; 130
+interrompu.
 
 Bibliothèque standard seulement, sans syntaxe postérieure à Python 3.7 :
 le programme se lance aussi par le python3 d'un serveur de production.
@@ -126,6 +159,7 @@ from __future__ import annotations
 import argparse
 import calendar
 import datetime
+import html
 import http.client
 import json
 import os
@@ -154,7 +188,7 @@ from script.lib_ops import (  # noqa: E402
     service,
     systemd,
 )
-from script.odoo import mail_retry  # noqa: E402
+from script.odoo import mail_retry, warmup_http  # noqa: E402
 
 try:
     from script.todo.todo_i18n import t
@@ -206,6 +240,30 @@ RE_GUILLEMETS = re.compile(r'"((?:[^"\\]|\\.)*)"')
 # enregistrement.
 RE_DIG_STATUT = re.compile(r"->>HEADER<<-.*?\bstatus:\s*([A-Z]+)")
 DIG_DEFINITIFS = ("NOERROR", "NXDOMAIN")
+# La donnée d'un MX dans la sortie de host : « préférence hôte ».
+RE_HOST_MX = re.compile(r"mail is handled by (\d+\s+\S+)$")
+# Un attribut href d'une page HTML, guillemets simples ou doubles.
+RE_HREF = re.compile(r"""\bhref\s*=\s*["']([^"']+)["']""", re.I)
+# Le chemin de retour d'un fournisseur OAuth, que le module auth_oauth met
+# dans le `redirect_uri` de chacun de ses liens.
+CHEMIN_OAUTH = "/auth_oauth/signin"
+# `assets` : les paquets demandés au plus, dans l'ordre de la page.
+ASSETS_MAX = 10
+# Le renouvellement automatique de certbot : minuterie du paquet Debian,
+# puis celle du snap, puis le cron que pose le paquet. Un certificat obtenu
+# laisse sa configuration de renouvellement dans le dossier, lisible sans
+# root.
+CERTBOT_MINUTERIES = ("certbot.timer", "snap.certbot.renew.timer")
+CERTBOT_CRON = "/etc/cron.d/certbot"
+CERTBOT_RENOUVELLEMENT = "/etc/letsencrypt/renewal"
+# Présent quand systemd est le système d'init. La ligne du cron que pose
+# le paquet Debian s'en garde (`test ... -a \! -d /run/systemd/system`) :
+# sur un tel hôte, seule la minuterie renouvelle.
+SYSTEMD_ACTIF = "/run/systemd/system"
+RE_GARDE_SYSTEMD = re.compile(r"!\s*-d\s+/run/systemd/system\b")
+# Le cron se lit au plus jusqu'ici (un fichier de cron tient en
+# quelques lignes).
+CRON_MAX = 64 * 1024
 # Les dates d'un certificat DER : UTCTime (0x17, 13 octets) ou
 # GeneralizedTime (0x18, 15 octets).
 RE_TEMPS_DER = re.compile(rb"\x17\x0d(\d{12}Z)|\x18\x0f(\d{14}Z)")
@@ -368,6 +426,18 @@ class Systeme(service.SystemeBase):
     def quel(self, nom):
         return shutil.which(nom)
 
+    def existe(self, chemin):
+        return os.path.exists(chemin)
+
+    def lire_texte(self, chemin, limite=CRON_MAX):
+        """Les `limite` premiers octets de `chemin` en texte, ou None
+        quand il ne se lit pas."""
+        try:
+            with open(chemin, "rb") as fichier:
+                return fichier.read(limite).decode("utf-8", "replace")
+        except OSError:
+            return None
+
     def ressources(self):
         """(processeurs, mémoire en Mo) de ce poste, None si illisible."""
         return odoo_conf.ressources_hote()
@@ -473,16 +543,40 @@ def cible_locale(
     )
 
 
-def detecter_locale(explicite, systeme, devinee=None):
+def detecter_locale(explicite, systeme, devinee=None, sans_config=False):
     """La cible de l'unité `explicite` ou détectée : adresse, base et
     `list_db` lus dans sa configuration. `devinee` est l'unité `(nom,
     raison)` que la lecture du profil a déjà devinée : systemctl n'est pas
     interrogé une seconde fois. Refus sur ce qui manque, dont une
-    configuration illisible (conseil sudo)."""
+    configuration illisible (conseil sudo).
+
+    Avec `sans_config`, hors root, une configuration trouvée mais
+    illisible (fichier refusé, ou caché par un dossier non traversable) ne
+    refuse pas quand l'ExecStart nomme le port (`-p`, `--http-port`) : la
+    cible est bâtie d'après lui seul (base de `-d`) et
+    `cible.config_illisible` porte le chemin ("" sinon). Sans port dans
+    l'ExecStart, le refus demeure : le port réel est dans le fichier, et
+    sonder 8069 jugerait l'instance qui y écoute, peut-être une autre.
+    L'unité se lit sans root (systemctl show), le fichier non : root qui
+    ne le lit pas refuse toujours."""
     plan = types.SimpleNamespace()
     props = service.detecter_unite(explicite, systeme, RACINE, plan, devinee=devinee)
     service.detecter_compte_et_dossier(None, systeme, plan, props)
-    config = service.detecter_config(None, plan)
+    illisible = ""
+    try:
+        config = service.detecter_config(None, plan)
+    except Refus:
+        # Un chemin posé dans `plan` : le fichier est trouvé, c'est sa
+        # lecture qui échoue.
+        chemin = getattr(plan, "config_path", "")
+        port = odoo_instance.valeur_argv(
+            plan.execstart, ("-p",), ("--http-port", "--xmlrpc-port")
+        )
+        if not (
+            sans_config and chemin and port and port.isdigit() and systeme.euid() != 0
+        ):
+            raise
+        config, illisible = {}, chemin
     hote, port = odoo_instance.adresse_http(plan.execstart, config)
     base, _origine = odoo_instance.trouver_base(None, plan.execstart, config)
     cible = cible_locale(
@@ -497,6 +591,7 @@ def detecter_locale(explicite, systeme, devinee=None):
     # La détection et la configuration servent à lire la base
     # (`verifier_limite_session`).
     cible.plan, cible.config = plan, config
+    cible.config_illisible = illisible
     return cible
 
 
@@ -1580,10 +1675,11 @@ def outil_dns(systeme):
     return None
 
 
-def commande_txt(outil, nom):
-    """La commande de recherche TXT. dig garde l'en-tête de la réponse
-    (`+comments`) : son statut distingue « aucun enregistrement » d'une
-    recherche en échec, que `+short` confondrait en une sortie vide."""
+def commande_dns(outil, nom, type_="TXT"):
+    """La commande de recherche d'un enregistrement `type_` (TXT, MX). dig
+    garde l'en-tête de la réponse (`+comments`) : son statut distingue
+    « aucun enregistrement » d'une recherche en échec, que `+short`
+    confondrait en une sortie vide."""
     if outil == "dig":
         return [
             "dig",
@@ -1592,10 +1688,10 @@ def commande_txt(outil, nom):
             "+noall",
             "+comments",
             "+answer",
-            "TXT",
+            type_,
             nom,
         ]
-    return ["host", "-W", "3", "-t", "TXT", nom]
+    return ["host", "-W", "3", "-t", type_, nom]
 
 
 def joindre_txt(ligne):
@@ -1604,10 +1700,10 @@ def joindre_txt(ligne):
     return "".join(morceaux) if morceaux else ligne
 
 
-def lire_txt(outil, code, sortie):
-    """Les enregistrements TXT de la sortie de `outil` : une liste (vide :
-    aucun), ou None quand la recherche a échoué (délai, aucun serveur,
-    SERVFAIL, REFUSED…).
+def lire_dns(outil, code, sortie, type_):
+    """Les données brutes des enregistrements `type_` (TXT, MX) de la
+    sortie de `outil` : une liste (vide : aucun), ou None quand la
+    recherche a échoué (délai, aucun serveur, SERVFAIL, REFUSED…).
 
     dig rend 0 pour toute réponse reçue, quel qu'en soit le statut : seul
     le statut de l'en-tête (le dernier, si dig a dû réessayer) tranche.
@@ -1620,12 +1716,12 @@ def lire_txt(outil, code, sortie):
     if outil == "host":
         if code != 0:
             return [] if "NXDOMAIN" in sortie else None
-        lignes = [
+        motif = RE_HOST_TXT if type_ == "TXT" else RE_HOST_MX
+        return [
             trouve.group(1)
-            for trouve in (RE_HOST_TXT.search(ligne) for ligne in lignes)
+            for trouve in (motif.search(ligne) for ligne in lignes)
             if trouve
         ]
-        return [joindre_txt(ligne) for ligne in lignes]
     statuts = RE_DIG_STATUT.findall(sortie)
     if code != 0 or not statuts or statuts[-1] not in DIG_DEFINITIFS:
         return None
@@ -1636,9 +1732,34 @@ def lire_txt(outil, code, sortie):
         if ligne.startswith(";"):
             continue
         champs = ligne.split(None, 4)
-        if len(champs) == 5 and champs[3].upper() == "TXT":
-            enregistrements.append(joindre_txt(champs[4]))
+        if len(champs) == 5 and champs[3].upper() == type_:
+            enregistrements.append(champs[4])
     return enregistrements
+
+
+def lire_txt(outil, code, sortie):
+    """Les enregistrements TXT de la sortie de `outil`, chacun en une
+    chaîne (`joindre_txt`) ; None quand la recherche a échoué
+    (`lire_dns`)."""
+    bruts = lire_dns(outil, code, sortie, "TXT")
+    if bruts is None:
+        return None
+    return [joindre_txt(brut) for brut in bruts]
+
+
+def lire_mx(outil, code, sortie):
+    """Les MX de la sortie de `outil` : liste de (préférence, hôte), l'hôte
+    sans point final — "" pour le MX nul (« 0 . », RFC 7505) ; None quand
+    la recherche a échoué (`lire_dns`). Une donnée illisible est sautée."""
+    bruts = lire_dns(outil, code, sortie, "MX")
+    if bruts is None:
+        return None
+    mx = []
+    for brut in bruts:
+        champs = brut.split()
+        if len(champs) == 2 and champs[0].isdigit():
+            mx.append((int(champs[0]), champs[1].rstrip(".").lower()))
+    return mx
 
 
 def classer_spf(enregistrements, domaine):
@@ -1755,15 +1876,62 @@ def classer_dkim(enregistrements, domaine, selecteur):
     )
 
 
+def classer_mx(mx, domaine):
+    """Le verdict MX du domaine d'envoi : `mail_mx`. ATTN sans MX, ou avec
+    le seul MX nul (RFC 7505) : les réponses et les rebonds adressés au
+    domaine se perdent."""
+    valeurs = {"domain": domaine}
+    donnees = {"records": [f"{p} {h or '.'}" for p, h in sorted(mx)]}
+    if not mx:
+        return Resultat(
+            "mail_mx",
+            ATTN,
+            N_(
+                "No MX record for {domain}: replies and bounces sent to it may be lost."
+            ),
+            valeurs,
+            N_(
+                "Publish an MX record naming the server that receives mail"
+                " for {domain}."
+            ),
+            donnees,
+        )
+    hotes = [f"{p} {h}" for p, h in sorted(mx) if h]
+    if not hotes:
+        return Resultat(
+            "mail_mx",
+            ATTN,
+            N_(
+                "{domain} refuses all mail (null MX): replies and bounces"
+                " sent to it are lost."
+            ),
+            valeurs,
+            N_(
+                "Name the server that receives mail for {domain} in its MX,"
+                " or send from a domain that receives mail."
+            ),
+            donnees,
+        )
+    valeurs["hosts"] = ", ".join(hotes)
+    return Resultat(
+        "mail_mx", OK, N_("MX of {domain}: {hosts}."), valeurs, donnees=donnees
+    )
+
+
 def verifier_courriel(domaine, selecteur, systeme, delai):
-    """`mail_spf`, `mail_dmarc` et `mail_dkim` (avec un sélecteur). Les
-    noms sont validés par l'analyse des options, avant tout appel."""
-    noms = [("mail_spf", domaine), ("mail_dmarc", "_dmarc." + domaine)]
+    """`mail_spf`, `mail_dmarc`, `mail_dkim` (avec un sélecteur), puis
+    `mail_mx`. Les noms sont validés par l'analyse des options, avant tout
+    appel."""
+    noms = [
+        ("mail_spf", domaine, "TXT"),
+        ("mail_dmarc", "_dmarc." + domaine, "TXT"),
+    ]
     if selecteur:
-        noms.append(("mail_dkim", f"{selecteur}._domainkey.{domaine}"))
+        noms.append(("mail_dkim", f"{selecteur}._domainkey.{domaine}", "TXT"))
+    noms.append(("mail_mx", domaine, "MX"))
     outil = outil_dns(systeme)
     resultats = []
-    for ident, nom in noms:
+    for ident, nom, type_ in noms:
         if outil is None:
             resultat = Resultat(
                 ident,
@@ -1772,8 +1940,11 @@ def verifier_courriel(domaine, selecteur, systeme, delai):
                 conseil=N_("Install dnsutils (dig) or bind9-host (host)."),
             )
         else:
-            code, sortie = systeme.lanceur(commande_txt(outil, nom), delai)
-            enregistrements = lire_txt(outil, code, sortie)
+            code, sortie = systeme.lanceur(commande_dns(outil, nom, type_), delai)
+            if type_ == "MX":
+                enregistrements = lire_mx(outil, code, sortie)
+            else:
+                enregistrements = lire_txt(outil, code, sortie)
             if enregistrements is None:
                 resultat = Resultat(
                     ident,
@@ -1782,6 +1953,8 @@ def verifier_courriel(domaine, selecteur, systeme, delai):
                     {"name": nom, "code": code},
                     N_("Check the DNS resolver of this host."),
                 )
+            elif ident == "mail_mx":
+                resultat = classer_mx(enregistrements, domaine)
             elif ident == "mail_spf":
                 resultat = classer_spf(enregistrements, domaine)
             elif ident == "mail_dmarc":
@@ -1791,6 +1964,300 @@ def verifier_courriel(domaine, selecteur, systeme, delai):
         resultat.cible = domaine
         resultats.append(resultat)
     return resultats
+
+
+# --- Page de connexion : OAuth, cadres, assets ---------------------------
+
+
+def liens_oauth(corps):
+    """Les `redirect_uri` des liens `auth_oauth` d'une page, sans doublon,
+    dans l'ordre : chaque href dont la requête porte un `redirect_uri` qui
+    finit par CHEMIN_OAUTH. Les entités HTML (`&amp;`) sont décodées
+    avant l'analyse de l'URL."""
+    trouves = []
+    for brut in RE_HREF.findall(corps or ""):
+        requete = urllib.parse.urlsplit(html.unescape(brut)).query
+        if "redirect_uri" not in requete:
+            continue
+        for valeur in urllib.parse.parse_qs(requete).get("redirect_uri", []):
+            chemin = urllib.parse.urlsplit(valeur).path
+            if chemin.endswith(CHEMIN_OAUTH) and valeur not in trouves:
+                trouves.append(valeur)
+    return trouves
+
+
+def _meme_origine(url, cible):
+    """Vrai quand `url` a le schéma, l'hôte et le port de `cible` (le port
+    du schéma quand l'URL n'en donne pas)."""
+    morceaux = urllib.parse.urlsplit(url)
+    schema = morceaux.scheme.lower()
+    try:
+        port = morceaux.port or (443 if schema == "https" else 80)
+    except ValueError:
+        return False
+    return (
+        schema == cible.schema
+        and (morceaux.hostname or "").lower() == cible.hote.lower()
+        and port == cible.port
+    )
+
+
+def _origine_finale(cible, finale):
+    """Le schéma, l'hôte et le port (`schema`, `hote`, `port`, `url`) de
+    l'URL `finale` qui a servi /web/login, sinon ceux de `cible`. `suivre`
+    ne quitte pas l'hôte mais suit le passage de http à https : Odoo bâtit
+    le `redirect_uri` d'après la requête qui sert la page, celle de
+    `finale`."""
+    if not finale:
+        return cible
+    morceaux = urllib.parse.urlsplit(finale)
+    schema = morceaux.scheme.lower()
+    try:
+        port = morceaux.port or (443 if schema == "https" else 80)
+    except ValueError:
+        return cible
+    hote = morceaux.hostname or cible.hote
+    return types.SimpleNamespace(
+        schema=schema,
+        hote=hote,
+        port=port,
+        url=f"{schema}://{_netloc(hote, port, schema)}",
+    )
+
+
+def classer_oauth(redirections, cible, finale=None):
+    """Le verdict `oauth_redirect` des `redirect_uri` lus sur /web/login
+    d'une cible --url, ou None sans lien : FAIL dès qu'un lien renvoie
+    ailleurs que sur le schéma, l'hôte et le port de l'URL qui a servi la
+    page (`finale`, sinon celle de `cible`) — le fournisseur y renverrait
+    l'utilisateur après sa connexion."""
+    if not redirections:
+        return None
+    cible = _origine_finale(cible, finale)
+    attendu = cible.url + CHEMIN_OAUTH
+    donnees = {"redirect_uris": list(redirections), "expected": attendu}
+    fautives = [r for r in redirections if not _meme_origine(r, cible)]
+    if fautives:
+        return Resultat(
+            "oauth_redirect",
+            FAIL,
+            N_("OAuth link: redirect_uri {uri} instead of {expected}."),
+            {"uri": fautives[0], "expected": attendu},
+            N_(
+                "Odoo builds it from the request it receives: set proxy_mode"
+                " = True and send X-Forwarded-Host and X-Forwarded-Proto from"
+                " the proxy."
+            ),
+            donnees,
+        )
+    return Resultat(
+        "oauth_redirect",
+        OK,
+        N_("OAuth link: redirect_uri {expected} ({count} provider(s))."),
+        {"expected": attendu, "count": len(redirections)},
+        donnees=donnees,
+    )
+
+
+def classer_cadre(rep):
+    """Le verdict `frame_headers` de la réponse 200 de /web/login lue par
+    le proxy : X-Frame-Options, ou `frame-ancestors` dans
+    Content-Security-Policy. Odoo pose le premier sur cette page ; ATTN
+    quand aucun n'arrive, le proxy les retire."""
+    xfo = rep.entete("x-frame-options").strip()
+    trouve = re.search(
+        r"frame-ancestors[^;]*", rep.entete("content-security-policy"), re.I
+    )
+    ancetres = trouve.group(0).strip() if trouve else ""
+    donnees = {"x_frame_options": xfo or None, "frame_ancestors": ancetres}
+    if xfo or ancetres:
+        valeur = f"X-Frame-Options: {xfo}" if xfo else ancetres
+        return Resultat(
+            "frame_headers",
+            OK,
+            N_("Login page: framing restricted ({value})."),
+            {"value": valeur},
+            donnees=donnees,
+        )
+    return Resultat(
+        "frame_headers",
+        ATTN,
+        N_(
+            "Login page: neither X-Frame-Options nor CSP frame-ancestors;"
+            " the proxy strips what Odoo sends."
+        ),
+        {},
+        N_(
+            "Remove the proxy_hide_header of these headers from nginx, or"
+            " add_header X-Frame-Options SAMEORIGIN always; in the server"
+            " block."
+        ),
+        donnees,
+    )
+
+
+def verifier_assets(cible, systeme, delai, rep_login):
+    """`assets` : les paquets que cite la réponse de /web/login
+    (`warmup_http.assets_de`, ASSETS_MAX au plus), demandés un à un et
+    leurs redirections suivies sur le même hôte. FAIL dès qu'un paquet ne
+    répond pas 200 ; SKIP sans 200 sur /web/login, sans paquet cité, ou
+    devant le sélecteur de bases (plusieurs bases, aucun filtre)."""
+    if rep_login.statut != 200:
+        return _saute(
+            "assets",
+            N_("Asset bundles: no HTTP 200 on /web/login to read them from."),
+        )
+    chemins = warmup_http.assets_de(rep_login.corps)
+    if not chemins:
+        return _saute("assets", N_("Asset bundles: /web/login cites none."))
+    lus, echecs = [], []
+    for chemin in chemins[:ASSETS_MAX]:
+        rep, _finale, raison = suivre(cible.url + chemin, cible, systeme, delai)
+        if raison == "selector":
+            return _saute(
+                "assets",
+                N_(
+                    "Asset bundles: the database selector answers, several"
+                    " databases and no filter."
+                ),
+            )
+        lus.append({"path": chemin, "status": rep.statut})
+        if rep.statut != 200:
+            echecs.append((chemin, rep))
+    donnees = {"cited": len(chemins), "checked": lus}
+    if echecs:
+        chemin, rep = echecs[0]
+        return Resultat(
+            "assets",
+            FAIL,
+            N_(
+                "{count} of {total} asset bundle(s) cited by /web/login"
+                " fail; first: {path} (HTTP {status} {error})."
+            ),
+            {
+                "count": len(echecs),
+                "total": len(lus),
+                "path": chemin,
+                "status": rep.statut,
+                "error": rep.erreur,
+            },
+            N_(
+                "A failing bundle leaves a blank page: read the asset error"
+                " in the Odoo log (log_check.py)."
+            ),
+            donnees,
+        )
+    return Resultat(
+        "assets",
+        OK,
+        N_("{count} asset bundle(s) cited by /web/login answer HTTP 200."),
+        {"count": len(lus)},
+        donnees=donnees,
+    )
+
+
+# --- Instance locale : renouvellement, configuration illisible -----------
+
+
+def cron_renouvelle(systeme):
+    """Vrai quand CERTBOT_CRON porte une ligne active qui lance `certbot
+    renew`. Sur un hôte systemd (SYSTEMD_ACTIF), une ligne gardée par
+    RE_GARDE_SYSTEMD ne s'exécute pas et ne compte pas. Un fichier qui ne
+    se lit pas compte : rien ne prouve qu'il est inerte."""
+    if not systeme.existe(CERTBOT_CRON):
+        return False
+    texte = systeme.lire_texte(CERTBOT_CRON)
+    if texte is None:
+        return True
+    systemd = systeme.existe(SYSTEMD_ACTIF)
+    for ligne in texte.splitlines():
+        ligne = ligne.strip()
+        if ligne.startswith("#") or not re.search(r"\bcertbot\b", ligne):
+            continue
+        if "renew" not in ligne:
+            continue
+        if systemd and RE_GARDE_SYSTEMD.search(ligne):
+            continue
+        return True
+    return False
+
+
+def verifier_renouvellement(systeme, delai):
+    """`certbot_renewal` d'une cible locale : une minuterie de
+    CERTBOT_MINUTERIES active (`systemctl is-active`, lecture seule), sinon
+    CERTBOT_CRON quand il s'exécute (`cron_renouvelle`). ATTN quand
+    certbot est là (binaire, ou CERTBOT_RENOUVELLEMENT) sans aucun des
+    deux ; SKIP sans certbot : le certificat est alors servi ailleurs, ou
+    pas du tout."""
+    for unite in CERTBOT_MINUTERIES:
+        code, sortie = systeme.lanceur(["systemctl", "is-active", unite], delai)
+        if code == 0 and sortie.strip() == "active":
+            return Resultat(
+                "certbot_renewal",
+                OK,
+                N_("Certificate renewal scheduled by {name}."),
+                {"name": unite},
+                donnees={"by": unite},
+            )
+    if cron_renouvelle(systeme):
+        return Resultat(
+            "certbot_renewal",
+            OK,
+            N_("Certificate renewal scheduled by {name}."),
+            {"name": CERTBOT_CRON},
+            donnees={"by": CERTBOT_CRON},
+        )
+    if systeme.quel("certbot") or systeme.existe(CERTBOT_RENOUVELLEMENT):
+        if systeme.existe(CERTBOT_CRON):
+            message = N_(
+                "certbot is installed and nothing renews the certificates"
+                " ({names} inactive, {cron} inert under systemd)."
+            )
+        else:
+            message = N_(
+                "certbot is installed and nothing renews the certificates"
+                " ({names} inactive, no {cron})."
+            )
+        return Resultat(
+            "certbot_renewal",
+            ATTN,
+            message,
+            {"names": ", ".join(CERTBOT_MINUTERIES), "cron": CERTBOT_CRON},
+            N_(
+                "systemctl enable --now certbot.timer (snap:"
+                " snap.certbot.renew.timer), then certbot renew --dry-run."
+            ),
+            {"by": None},
+        )
+    return _saute(
+        "certbot_renewal",
+        N_("certbot is not installed: certificate renewal not checked."),
+    )
+
+
+def saut_sans_config(ident, cible):
+    """Le SKIP d'une vérification `ident` qui lit la configuration d'une
+    cible locale restée illisible hors root (`detecter_locale`)."""
+    if ident == "odoo_conf":
+        return Resultat(
+            ident,
+            SKIP,
+            N_(
+                "odoo_conf: {path} is unreadable without root; port {port}"
+                " and database come from the unit's ExecStart."
+            ),
+            {"path": cible.config_illisible, "port": cible.port},
+            N_("Run with sudo to read the configuration."),
+            {"path": cible.config_illisible},
+        )
+    return Resultat(
+        ident,
+        SKIP,
+        N_("{check}: not read, {path} is unreadable without root."),
+        {"check": ident, "path": cible.config_illisible},
+        N_("Run with sudo to read the configuration."),
+        {"path": cible.config_illisible},
+    )
 
 
 # --- Une cible entière ------------------------------------------------------
@@ -1808,6 +2275,7 @@ SAUTS_LOCAL = {
     "hsts": N_("HSTS: not checked on the local address (use --url)."),
     "websocket": N_("Bus path: not checked on the local address (use --url)."),
     "robots": N_("robots.txt: judged on the public URL only (use --url)."),
+    "frame_headers": N_("Framing headers: judged through the proxy only (use --url)."),
 }
 SAUTS_CLAIR = {
     "tls_certificate": N_("TLS certificate: not an HTTPS URL."),
@@ -1859,9 +2327,32 @@ def verifier_bus(cible, systeme, delai):
     return classer_bus(rep, chemin)
 
 
-def verifier_cible(cible, systeme, delai):
+def verifier_cadre_et_oauth(cible, rep_login, finale=None):
+    """`frame_headers`, puis `oauth_redirect` quand /web/login porte un
+    lien `auth_oauth`, d'une cible --url ; le SKIP de `frame_headers` pour
+    une cible locale ou sans réponse 200. Les deux se jugent sur ce que le
+    proxy laisse passer, la cible locale ne les dit pas. `finale` est
+    l'URL qui a servi `rep_login` (`suivre`)."""
+    if cible.kind == "local":
+        return [_saute("frame_headers", SAUTS_LOCAL["frame_headers"])]
+    if rep_login.statut != 200:
+        return [
+            _saute(
+                "frame_headers",
+                N_("Framing headers: no HTTP 200 on /web/login to read them on."),
+            )
+        ]
+    resultats = [classer_cadre(rep_login)]
+    oauth = classer_oauth(liens_oauth(rep_login.corps), cible, finale)
+    if oauth is not None:
+        resultats.append(oauth)
+    return resultats
+
+
+def verifier_cible(cible, systeme, delai, assets=False):
     """Toutes les vérifications HTTP d'une cible, dans l'ordre de
-    l'en-tête ; chaque Resultat porte `cible.url`."""
+    l'en-tête ; chaque Resultat porte `cible.url`. `assets` ajoute la
+    vérification des paquets d'assets (`--assets`)."""
     debut = systeme.horloge()
     rep_login, finale, raison = suivre(url_connexion(cible), cible, systeme, delai)
     duree = systeme.horloge() - debut
@@ -1872,13 +2363,20 @@ def verifier_cible(cible, systeme, delai):
         )
     )
     resultats.extend(verifier_https(cible, systeme, delai, rep_login))
+    resultats.extend(verifier_cadre_et_oauth(cible, rep_login, finale))
     publique = cible.kind == "url"
     for page in ("manager", "selector"):
         rep = systeme.ouvrir(cible.url + "/web/database/" + page, delai)
         resultats.append(classer_gestionnaire(rep, page, publique))
+    illisible = getattr(cible, "config_illisible", "")
     if cible.kind == "local":
-        resultats.append(classer_list_db(cible.list_db))
-    if getattr(cible, "config_path", ""):
+        if illisible:
+            resultats.append(saut_sans_config("list_db", cible))
+        else:
+            resultats.append(classer_list_db(cible.list_db))
+    if illisible:
+        resultats.append(saut_sans_config("odoo_conf", cible))
+    elif getattr(cible, "config_path", ""):
         resultats.append(verifier_odoo_conf(cible, systeme))
     resultats.append(verifier_bus(cible, systeme, delai))
     if publique:
@@ -1886,6 +2384,33 @@ def verifier_cible(cible, systeme, delai):
         resultats.append(classer_robots(robots))
     else:
         resultats.append(_saute("robots", SAUTS_LOCAL["robots"]))
+    if assets:
+        resultats.append(verifier_assets(cible, systeme, delai, rep_login))
+    for resultat in resultats:
+        resultat.cible = cible.url
+    return resultats
+
+
+def verifier_instance_locale(cible, systeme, delai, jours):
+    """Les vérifications propres à une cible `detecter_locale` :
+    `mail_session_limit` (`jours` > 0), `addons_path` (quand l'instance en
+    déclare un), puis `certbot_renewal`. Une configuration illisible hors
+    root rend un SKIP pour les deux premières ; chaque Resultat porte
+    `cible.url`."""
+    resultats = []
+    illisible = getattr(cible, "config_illisible", "")
+    if jours:
+        if illisible:
+            resultats.append(saut_sans_config("mail_session_limit", cible))
+        else:
+            resultats.append(verifier_limite_session(cible, systeme, jours))
+    if illisible:
+        resultats.append(saut_sans_config("addons_path", cible))
+    else:
+        dossiers = verifier_addons_path(cible, systeme)
+        if dossiers is not None:
+            resultats.append(dossiers)
+    resultats.append(verifier_renouvellement(systeme, delai))
     for resultat in resultats:
         resultat.cible = cible.url
     return resultats
@@ -2078,7 +2603,8 @@ def construire_parseur():
         description=t(
             "Check that an Odoo instance answers and exposes nothing it"
             " should not: login page, /web/health, TLS, HTTPS redirect,"
-            " HSTS, database manager, bus, robots.txt, mail DNS."
+            " HSTS, framing headers, OAuth links, database manager, bus,"
+            " robots.txt, mail DNS."
         )
     )
     parser.add_argument(
@@ -2115,10 +2641,19 @@ def construire_parseur():
         ),
     )
     parser.add_argument(
+        "--strict-config",
+        action="store_true",
+        help=t(
+            "With --local: refuse (code 2) a configuration unreadable by"
+            " this account, rather than probing the port of the ExecStart"
+            " without it."
+        ),
+    )
+    parser.add_argument(
         "--mail-domain",
         type=_type_domaine,
         metavar="DOMAIN",
-        help=t("Check the SPF and DMARC records of this sending domain."),
+        help=t("Check the SPF, DMARC and MX records of this sending domain."),
     )
     parser.add_argument(
         "--dkim-selector",
@@ -2136,6 +2671,14 @@ def construire_parseur():
             " of the SMTP server over the last DAYS days, read-only;"
             " default: {days}, 0 disables."
         ).format(days=JOURS_COURRIELS),
+    )
+    parser.add_argument(
+        "--assets",
+        action="store_true",
+        help=t(
+            "Also fetch each asset bundle cited by /web/login, up to"
+            " {count}: a failing bundle leaves a blank page."
+        ).format(count=ASSETS_MAX),
     )
     parser.add_argument(
         "--timeout",
@@ -2167,6 +2710,8 @@ def valider(parser, args):
         parser.error(t("Give --url URL, --local, or both."))
     if args.service and not args.local:
         parser.error(t("--service requires --local."))
+    if args.strict_config and not args.local:
+        parser.error(t("--strict-config requires --local."))
     if args.dkim_selector and not args.mail_domain:
         parser.error(t("--dkim-selector requires --mail-domain."))
     if args.connect_to and not args.url:
@@ -2227,6 +2772,7 @@ def executer(args, systeme, flux):
                     args.service,
                     systeme,
                     devinee=getattr(application, "unite_devinee", None),
+                    sans_config=not getattr(args, "strict_config", False),
                 )
             )
     except Refus as err:
@@ -2234,16 +2780,13 @@ def executer(args, systeme, flux):
     sections = []
     for cible in cibles:
         cible.version = version_odoo(cible, systeme, args.timeout)
-        resultats = verifier_cible(cible, systeme, args.timeout)
-        if getattr(cible, "plan", None) is not None and args.mail_days:
-            limite = verifier_limite_session(cible, systeme, args.mail_days)
-            limite.cible = cible.url
-            resultats.append(limite)
+        resultats = verifier_cible(
+            cible, systeme, args.timeout, getattr(args, "assets", False)
+        )
         if getattr(cible, "plan", None) is not None:
-            dossiers = verifier_addons_path(cible, systeme)
-            if dossiers is not None:
-                dossiers.cible = cible.url
-                resultats.append(dossiers)
+            resultats.extend(
+                verifier_instance_locale(cible, systeme, args.timeout, args.mail_days)
+            )
         sections.append(resultats)
     courriel = []
     if args.mail_domain:
