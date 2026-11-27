@@ -276,6 +276,53 @@ class TestLesVuesDOdoo8Et9(unittest.TestCase):
         self.assertEqual("fields_view_get", session._views_method)
 
 
+class TestLesMenusVisibles(unittest.TestCase):
+    """Depuis Odoo 19, search_read d'ir.ui.menu rend aussi les menus que
+    les groupes de l'utilisateur cachent ; load_menus, non."""
+
+    LIGNES = [
+        {"id": 1, "name": "App", "parent_id": False, "action": False},
+        {"id": 2, "name": "Page", "parent_id": [1, "App"], "action": "a,1"},
+        {"id": 3, "name": "Cachée", "parent_id": False, "action": "a,2"},
+    ]
+
+    def session(self, menus, erreur=None):
+        session = ui.Session.__new__(ui.Session)
+
+        def call_kw(model, method, args, kwargs=None):
+            if method == "search_read":
+                return list(self.LIGNES), None
+            return menus, erreur
+
+        session.call_kw = call_kw
+        return session
+
+    def ids(self, session):
+        lst_menu, erreur = ui.menu_rows(session)
+        self.assertIsNone(erreur)
+        return [m["id"] for m in lst_menu]
+
+    def test_la_forme_a_plat_de_la_17_filtre(self):
+        menus = {"root": {"id": False, "children": [1]}, "1": {}, "2": {}}
+        self.assertEqual([1, 2], self.ids(self.session(menus)))
+
+    def test_l_arbre_jusqu_a_la_16_filtre(self):
+        menus = {
+            "id": False,
+            "all_menu_ids": [1, 2],
+            "children": [{"id": 1, "children": [{"id": 2, "children": []}]}],
+        }
+        self.assertEqual({1, 2}, ui.visible_menu_ids(menus))
+        self.assertEqual([1, 2], self.ids(self.session(menus)))
+
+    def test_sans_load_menus_rien_n_est_filtre(self):
+        erreur = {"name": "AttributeError", "message": "load_menus"}
+        self.assertEqual([1, 2, 3], self.ids(self.session(None, erreur)))
+
+    def test_une_forme_inconnue_ne_filtre_rien(self):
+        self.assertEqual([1, 2, 3], self.ids(self.session(["?"])))
+
+
 class TestUneActionFormulaireNeLitAucunePage(unittest.TestCase):
     """Un tableau de bord s'ouvre sur un formulaire vierge : le client ne lit
     aucune page. En lire une faisait échouer board.board d'Odoo 8, modèle
