@@ -12,6 +12,7 @@ n'est lancée hors bash, sur des fichiers temporaires.
 """
 
 import base64
+import contextlib
 import io
 import ipaddress
 import json
@@ -88,6 +89,31 @@ def bash(script, env=None):
     if res.returncode != 0:
         raise AssertionError(res.stderr)
     return res.stdout
+
+
+# La signature inventée que make_db pose en %PGPSIG%, décodée.
+FAUSSE_SIGNATURE = "signature inventée".encode()
+KEYRING_FILE = "archlinux-keyring-20010203-1-any.pkg.tar.zst"
+
+
+def make_keyring_repo(
+    repo, pgpsig=True, sig_file=False, package_file=True, name=None
+):
+    """Un dépôt inventé sous `repo` dont core.db nomme le paquet du
+    trousseau (ou `name`) ; rend `repo` en texte."""
+    dossier = Path(repo, "core", "os", "x86_64")
+    dossier.mkdir(parents=True)
+    nom = name or om.KEYRING_PACKAGE
+    make_db(
+        dossier / "core.db",
+        {nom: (KEYRING_FILE, [], [])},
+        signed=(nom,) if pgpsig else (),
+    )
+    if package_file:
+        (dossier / KEYRING_FILE).write_bytes(b"paquet invente")
+    if sig_file:
+        (dossier / f"{KEYRING_FILE}.sig").write_bytes(b"sig inventee")
+    return str(repo)
 
 
 def make_db(path, paquets, signed=()):
@@ -561,6 +587,13 @@ class TestPlan(unittest.TestCase):
         ):
             self.assertLess(ids.index(avant), ids.index(apres))
         self.assertEqual(ids[-2:], ["selftest", "keyring-update"])
+        # Le trousseau se vérifie sur le dépôt du paquet monté ; sa
+        # signature passe par /run, la partition étant en lecture seule.
+        self.assertEqual(plan[-1]["repo"], os.path.join(paths["data"], "repo"))
+        self.assertEqual(
+            plan[-1]["sig"],
+            os.path.join("/run/essai", om.KEYRING_SIG_NAME),
+        )
         # Le trousseau d'abord : sans réseau, pacman-init attend l'heure ;
         # l'heure est avancée avant lui et avant toute vérification.
         self.assertLess(ids.index("time-wait"), ids.index("keyring"))
@@ -594,7 +627,29 @@ class TestPlan(unittest.TestCase):
         paths["mirrorlist"] = os.path.join(tmp, "mirrorlist")
         paths["resolved"] = os.path.join(tmp, "resolved.conf.d", "x.conf")
         Path(paths["mirrorlist"]).write_text("#Server = rien\n")
+        # L'horloge du live : absente tant qu'un test ne l'écrit pas
+        # (boot_files), jamais celle de l'hôte.
+        for cle in ("clock_epoch", "rtc", "uptime", "timesync"):
+            paths[cle] = os.path.join(tmp, "horloge", cle)
         return paths
+
+    def boot_files(self, paths, epoch, rtc_now, uptime, synchronized=False):
+        """Écrit l'horloge du live que read_boot_clock lit : `epoch` en
+        date de modification, l'horloge matérielle, le temps écoulé."""
+        os.makedirs(os.path.dirname(paths["clock_epoch"]), exist_ok=True)
+        Path(paths["clock_epoch"]).write_text("")
+        os.utime(paths["clock_epoch"], (epoch, epoch))
+        Path(paths["rtc"]).write_text(f"{rtc_now}\n")
+        Path(paths["uptime"]).write_text(f"{uptime:.2f} 1.00\n")
+        if synchronized:
+            Path(paths["timesync"]).write_text("")
+        elif os.path.exists(paths["timesync"]):
+            os.unlink(paths["timesync"])
+
+    def boot_step(self, paths, not_before):
+        etape = om.start_plan(paths, manifest())[1]
+        self.assertEqual(etape["kind"], "clock")
+        return dict(etape, not_before=not_before)
 
     def test_execute_records_undo_and_stop_reverses(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -717,18 +772,31 @@ class TestPlan(unittest.TestCase):
         self.assertIsNone(om.clock_argv(981173106, 981173106.5))
         self.assertIsNone(om.clock_argv(None, 1000.0))
 
+    def _keyring_step(self, tmp, paths, **repo):
+        return {
+            "id": "keyring-update",
+            "kind": "keyring_update",
+            "repo": make_keyring_repo(Path(tmp, "repo"), **repo),
+            "sig": os.path.join(paths["run"], om.KEYRING_SIG_NAME),
+        }
+
     def test_execute_clock_and_keyring(self):
         with tempfile.TemporaryDirectory() as tmp:
             paths = self._paths(tmp)
             plan = [
                 {"id": "clock", "kind": "clock", "not_before": 2000},
-                {"id": "keyring-update", "kind": "keyring_update"},
+                self._keyring_step(tmp, paths),
             ]
             for heure, plus_recent, attendu in (
-                (1000.0, True, ["date", "pacman", "pacman", "pacman"]),
+                (
+                    1000.0,
+                    True,
+                    ["date", "pacman", "pacman", "pacman-key", "pacman"],
+                ),
                 (3000.0, False, ["pacman", "pacman"]),
             ):
                 appels = []
+                etat = {"undo": []}
 
                 def run(argv, _r=plus_recent, _a=appels, **_kw):
                     _a.append(list(argv))
@@ -740,20 +808,398 @@ class TestPlan(unittest.TestCase):
                 with unittest.mock.patch.object(
                     om.time, "time", return_value=heure
                 ):
-                    om.execute_plan(
-                        paths, plan, {"undo": []}, run, lambda _m: None
-                    )
+                    om.execute_plan(paths, plan, etat, run, lambda _m: None)
                 self.assertEqual([a[0] for a in appels], attendu)
                 if plus_recent:
                     self.assertEqual(
                         appels[-1],
                         ["pacman", "-S", "--noconfirm", "archlinux-keyring"],
                     )
+                    # L'horloge avancée est notée, et relue par le cœur.
+                    self.assertEqual(
+                        om.clock_moved(etat),
+                        {"from": 1000, "to": 2000, "source": "payload"},
+                    )
+                    self.assertEqual(
+                        om.clock_moved(om.load_state(paths)),
+                        {"from": 1000, "to": 2000, "source": "payload"},
+                    )
+                else:
+                    self.assertIsNone(om.clock_moved(etat))
+
+    def test_clock_move_outlives_stop(self):
+        """Une seconde mise en service du même live, l'horloge déjà
+        avancée et donc plus en retard, garde le déplacement : stop()
+        efface l'état, pas la marque, et start() la reporte."""
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            os.makedirs(paths["data"])
+            Path(paths["data"], om.MANIFEST_NAME).write_text(
+                json.dumps(manifest())
+            )
+            plan = [{"id": "clock", "kind": "clock", "not_before": 2000}]
+            etats = []
+            for heure in (1000.0, 3000.0):
+                run = FakeRun()
+                with (
+                    unittest.mock.patch.object(
+                        om, "_mounted", return_value=True
+                    ),
+                    unittest.mock.patch.object(
+                        om, "plan_for", return_value=plan
+                    ),
+                    unittest.mock.patch.object(
+                        om.time, "time", return_value=heure
+                    ),
+                ):
+                    etats.append(
+                        om.start("odoo18", paths, run, log=lambda _m: None)
+                    )
+                    om.stop(paths, run, log=lambda _m: None)
+                self.assertIsNone(om.load_state(paths))
+            # La seconde n'a rien déplacé : l'horloge n'était plus en
+            # retard.
+            self.assertEqual([c[0] for c in run.calls if c[0] == "date"], [])
+            for etat in etats:
+                self.assertEqual(
+                    om.clock_moved(etat),
+                    {"from": 1000, "to": 2000, "source": "payload"},
+                )
+                self.assertEqual(
+                    ei.offline_notices(etat),
+                    [{"code": ei.NOTICE_CLOCK, "time": "1970-01-01 00:33"}],
+                )
+
+    # Heure de construction de l'ISO inventée, un milliard de secondes ;
+    # l'horloge matérielle des essais retarde de 60 jours.
+    EPOCH = 1_000_000_000
+    JOUR = 86400
+
+    def test_execute_clock_notes_boot_raise(self):
+        """systemd a porté l'horloge à l'ISO, le paquet est plus ancien :
+        la montée est notée (état et marque), rien n'est déplacé. Un
+        paquet plus récent que l'ISO déplace ensuite l'horloge, et sa note
+        remplace celle de l'ISO."""
+        retard = self.EPOCH - 60 * self.JOUR
+        maintenant = self.EPOCH - 30 + 900
+        for not_before, attendu, appels in (
+            (
+                self.EPOCH - 10 * self.JOUR,
+                {"from": retard, "to": self.EPOCH, "source": "iso"},
+                [],
+            ),
+            (
+                self.EPOCH + self.JOUR,
+                {
+                    "from": maintenant,
+                    "to": self.EPOCH + self.JOUR,
+                    "source": "payload",
+                },
+                ["date"],
+            ),
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                paths = self._paths(tmp)
+                self.boot_files(paths, self.EPOCH, retard + 900, 900.0)
+                etat = {"undo": []}
+                run = FakeRun()
+                with unittest.mock.patch.object(
+                    om.time, "time", return_value=float(maintenant)
+                ):
+                    om.execute_plan(
+                        paths,
+                        [self.boot_step(paths, not_before)],
+                        etat,
+                        run,
+                        lambda _m: None,
+                    )
+                self.assertEqual([c[0] for c in run.calls], appels)
+                self.assertEqual(om.clock_moved(etat), attendu)
+                self.assertEqual(om._load_clock(paths), attendu)
+                self.assertEqual(om.clock_moved(om.load_state(paths)), attendu)
+
+    def test_boot_raise_outlives_stop_until_synchronized(self):
+        """La première installation réécrit l'horloge matérielle (hwclock
+        --systohc) : la seconde mise en service du même live ne voit plus
+        la montée, et la tient de la marque. Une heure synchronisée depuis
+        l'efface de l'état."""
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            os.makedirs(paths["data"])
+            Path(paths["data"], om.MANIFEST_NAME).write_text(
+                json.dumps(manifest())
+            )
+            plan = [self.boot_step(paths, self.EPOCH - 10 * self.JOUR)]
+            maintenant = self.EPOCH - 30 + 900
+            etats = []
+            for rtc, synchro in (
+                (self.EPOCH - 60 * self.JOUR + 900, False),
+                (maintenant, False),
+                (maintenant, True),
+            ):
+                self.boot_files(paths, self.EPOCH, rtc, 900.0, synchro)
+                with (
+                    unittest.mock.patch.object(
+                        om, "_mounted", return_value=True
+                    ),
+                    unittest.mock.patch.object(
+                        om, "plan_for", return_value=plan
+                    ),
+                    unittest.mock.patch.object(
+                        om.time, "time", return_value=float(maintenant)
+                    ),
+                ):
+                    etats.append(
+                        om.start(
+                            "odoo18", paths, FakeRun(), log=lambda _m: None
+                        )
+                    )
+                    om.stop(paths, FakeRun(), log=lambda _m: None)
+            avis = [{"code": ei.NOTICE_CLOCK_ISO, "time": "2001-09-09 01:46"}]
+            self.assertEqual(ei.offline_notices(etats[0]), avis)
+            self.assertEqual(ei.offline_notices(etats[1]), avis)
+            self.assertEqual(ei.offline_notices(etats[2]), [])
+
+    def _start_at(self, paths, plan, heure, **patches):
+        """start() du profil odoo18 sur `plan`, l'heure du live figée à
+        `heure` ; les autres attributs de om à remplacer en `patches`."""
+        with contextlib.ExitStack() as pile:
+            for nom, valeur in dict(
+                _mounted=lambda *_a: True, plan_for=lambda *_a: plan, **patches
+            ).items():
+                pile.enter_context(unittest.mock.patch.object(om, nom, valeur))
+            pile.enter_context(
+                unittest.mock.patch.object(
+                    om.time, "time", return_value=float(heure)
+                )
+            )
+            return om.start("odoo18", paths, FakeRun(), log=lambda _m: None)
+
+    def _payload_dir(self, paths):
+        os.makedirs(paths["data"])
+        Path(paths["data"], om.MANIFEST_NAME).write_text(
+            json.dumps(manifest())
+        )
+
+    def test_failed_start_keeps_no_clock_once_synchronized(self):
+        """Un échec après l'étape « clock » garde l'état (stop(keep_mount=
+        True)) avec sa note : une nouvelle tentative, l'heure synchronisée
+        depuis, ne la reprend pas."""
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            self._payload_dir(paths)
+            horloge = self.boot_step(paths, self.EPOCH - 10 * self.JOUR)
+            maintenant = self.EPOCH - 30 + 900
+            self.boot_files(
+                paths, self.EPOCH, self.EPOCH - 60 * self.JOUR + 900, 900.0
+            )
+            with self.assertRaises(om.OfflineError):
+                self._start_at(
+                    paths,
+                    [horloge, {"id": "selftest", "kind": "selftest"}],
+                    maintenant,
+                    _selftest=lambda: (False, "essai"),
+                )
+            self.assertIsNotNone(om.clock_moved(om.load_state(paths)))
+            reelle = self.EPOCH + 200 * self.JOUR
+            self.boot_files(paths, self.EPOCH, reelle, 5000.0, True)
+            etat = self._start_at(paths, [horloge], reelle)
+            self.assertIsNone(om.clock_moved(etat))
+            self.assertEqual(ei.offline_notices(etat), [])
+
+    def test_clock_set_by_hand_drops_the_mark(self):
+        """L'heure du live réglée à la main entre deux installations, sans
+        réseau (date -s puis hwclock --systohc, comme le dit l'avis) : la
+        seconde ne donne plus d'avis. Le temps qui passe seul, lui, garde
+        la marque."""
+        avis = [{"code": ei.NOTICE_CLOCK_ISO, "time": "2001-09-09 01:46"}]
+        maintenant = self.EPOCH - 30 + 900
+        reelle = self.EPOCH + 200 * self.JOUR
+        for plus_tard, ecoule, attendu in (
+            (maintenant + 600, 1500.0, avis),
+            (reelle, 1500.0, []),
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                paths = self._paths(tmp)
+                self._payload_dir(paths)
+                plan = [self.boot_step(paths, self.EPOCH - 10 * self.JOUR)]
+                self.boot_files(
+                    paths,
+                    self.EPOCH,
+                    self.EPOCH - 60 * self.JOUR + 900,
+                    900.0,
+                )
+                premier = self._start_at(paths, plan, maintenant)
+                om.stop(paths, FakeRun(), log=lambda _m: None)
+                self.assertEqual(ei.offline_notices(premier), avis)
+                # hwclock --systohc a recopié l'heure du live.
+                self.boot_files(paths, self.EPOCH, plus_tard, ecoule)
+                second = self._start_at(paths, plan, plus_tard)
+                om.stop(paths, FakeRun(), log=lambda _m: None)
+                self.assertEqual(
+                    ei.offline_notices(second), attendu, plus_tard
+                )
+
+    def test_clock_mark_holds(self):
+        marque = {"from": 1, "to": 2, "boot_at": 5000}
+        self.assertTrue(om.clock_mark_holds(marque, 5900.0, 900.0))
+        self.assertTrue(
+            om.clock_mark_holds(marque, 5900.0 + om.CLOCK_MARK_SLACK, 900.0)
+        )
+        self.assertFalse(
+            om.clock_mark_holds(marque, 5901.0 + om.CLOCK_MARK_SLACK, 900.0)
+        )
+        self.assertFalse(om.clock_mark_holds(marque, 5900.0, 900.0, True))
+        # Rien à comparer : la marque compte.
+        self.assertTrue(om.clock_mark_holds(marque, 9e9, None))
+        for debut in (None, True, "5000"):
+            self.assertTrue(
+                om.clock_mark_holds(dict(marque, boot_at=debut), 9e9, 1.0)
+            )
+
+    def test_read_boot_clock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            fichiers = self.boot_step(paths, None)["boot"]
+            self.assertEqual(
+                om.read_boot_clock(fichiers),
+                {
+                    "epoch": None,
+                    "rtc_now": None,
+                    "uptime": None,
+                    "synchronized": False,
+                },
+            )
+            self.boot_files(paths, self.EPOCH, 123, 456.78, True)
+            self.assertEqual(
+                om.read_boot_clock(fichiers),
+                {
+                    "epoch": self.EPOCH,
+                    "rtc_now": 123,
+                    "uptime": 456.78,
+                    "synchronized": True,
+                },
+            )
+            Path(paths["rtc"]).write_text("illisible\n")
+            Path(paths["uptime"]).write_text("")
+            lu = om.read_boot_clock(fichiers)
+            self.assertIsNone(lu["rtc_now"])
+            self.assertIsNone(lu["uptime"])
+
+    def test_clock_mark_unreadable_is_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = om.paths_for(os.path.join(tmp, "run"))
+            self.assertIsNone(om._load_clock(paths))
+            os.makedirs(paths["run"])
+            for texte in ("{", '"hier"', '{"from": 1}'):
+                Path(paths["clock"]).write_text(texte)
+                self.assertIsNone(om._load_clock(paths), texte)
+            Path(paths["clock"]).write_text('{"from": 1, "to": 2}')
+            self.assertEqual(
+                om._load_clock(paths),
+                {"from": 1, "to": 2, "source": "payload"},
+            )
+
+    def test_keyring_verified_before_install(self):
+        """La signature de la base est écrite, contrôlée par pacman-key
+        sur le fichier du dépôt, puis effacée ; pacman -S ne vient
+        qu'ensuite."""
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            step = self._keyring_step(tmp, paths)
+            appels, signatures = [], []
+
+            def run(argv, **_kw):
+                appels.append(list(argv))
+                if argv[0] == "pacman-key":
+                    signatures.append(Path(argv[2]).read_bytes())
+                return subprocess.CompletedProcess(argv, 0, b"", b"")
+
+            om.execute_plan(paths, [step], {"undo": []}, run, lambda _m: None)
+            verif = next(a for a in appels if a[0] == "pacman-key")
+            paquet = os.path.join(
+                step["repo"], "core", "os", "x86_64", KEYRING_FILE
+            )
+            self.assertEqual(
+                verif, om.keyring_verify_argv(step["sig"], paquet)
+            )
+            self.assertEqual(signatures, [FAUSSE_SIGNATURE])
+            self.assertFalse(os.path.exists(step["sig"]))
+            self.assertLess(
+                appels.index(verif),
+                appels.index(
+                    ["pacman", "-S", "--noconfirm", "archlinux-keyring"]
+                ),
+            )
+
+    def test_keyring_refused_without_install_when_verify_fails(self):
+        """Clé de l'empaqueteur absente du trousseau du live : refus
+        aussitôt, pacman -S (et sa recherche de clé distante) n'est pas
+        lancé, la signature temporaire est effacée."""
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            step = self._keyring_step(tmp, paths)
+            appels = []
+
+            def run(argv, **_kw):
+                appels.append(list(argv))
+                rc = 1 if argv[0] == "pacman-key" else 0
+                return subprocess.CompletedProcess(argv, rc, b"", b"")
+
+            with self.assertRaises(om.OfflineError) as ctx:
+                om.execute_plan(
+                    paths, [step], {"undo": []}, run, lambda _m: None
+                )
+            self.assertEqual(ctx.exception.code, "keyring-update-failed")
+            self.assertEqual(
+                ctx.exception.details,
+                {"step": "verify", "package": KEYRING_FILE},
+            )
+            self.assertNotIn(["pacman", "-S"], [a[:2] for a in appels])
+            self.assertFalse(os.path.exists(step["sig"]))
+
+    def test_keyring_detached_sig_and_refusals(self):
+        """Sans %PGPSIG%, le .sig voisin sert tel quel ; sans aucune
+        signature, ou sans le fichier du paquet, refus sans lancer
+        pacman-key."""
+        cas = (
+            ({"pgpsig": False, "sig_file": True}, None),
+            ({"pgpsig": False, "sig_file": False}, "unsigned"),
+            ({"package_file": False}, "package-missing"),
+            ({"name": "autre-paquet"}, "package-missing"),
+        )
+        for repo, cause in cas:
+            with self.subTest(repo=repo):
+                with tempfile.TemporaryDirectory() as tmp:
+                    paths = self._paths(tmp)
+                    step = self._keyring_step(tmp, paths, **repo)
+                    run = FakeRun()
+                    if cause is None:
+                        om.execute_plan(
+                            paths, [step], {"undo": []}, run, lambda _m: None
+                        )
+                        verif = next(
+                            a for a in run.calls if a[0] == "pacman-key"
+                        )
+                        self.assertTrue(verif[2].endswith(".sig"))
+                        self.assertEqual(verif[2], verif[3] + ".sig")
+                        continue
+                    with self.assertRaises(om.OfflineError) as ctx:
+                        om.execute_plan(
+                            paths, [step], {"undo": []}, run, lambda _m: None
+                        )
+                    self.assertEqual(
+                        ctx.exception.details,
+                        {"step": "verify", "cause": cause},
+                    )
+                    self.assertEqual(
+                        [a[0] for a in run.calls], ["pacman", "pacman"]
+                    )
 
     def test_keyring_refusal_before_erase(self):
         with tempfile.TemporaryDirectory() as tmp:
             paths = self._paths(tmp)
-            plan = [{"id": "keyring-update", "kind": "keyring_update"}]
+            plan = [self._keyring_step(tmp, paths)]
 
             def run(argv, **_kw):
                 rc = 1 if argv[:2] == ["pacman", "-S"] else 0
@@ -765,6 +1211,101 @@ class TestPlan(unittest.TestCase):
                 )
             self.assertEqual(ctx.exception.code, "keyring-update-failed")
             self.assertEqual(ctx.exception.details, {"step": "install"})
+
+    def test_keyring_verify_argv(self):
+        self.assertEqual(
+            om.keyring_verify_argv("/run/s.sig", "/d/p.pkg.tar.zst"),
+            ["pacman-key", "--verify", "/run/s.sig", "/d/p.pkg.tar.zst"],
+        )
+
+    def test_repo_package_order_and_epoch(self):
+        """core passe avant extra ; un nom de fichier à époque garde son
+        « : »."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            for depot, fichier in (
+                ("core", "outil-2:1.0-1-any.pkg.tar.zst"),
+                ("extra", "outil-3:1.0-1-any.pkg.tar.zst"),
+            ):
+                dossier = repo / depot / "os" / "x86_64"
+                dossier.mkdir(parents=True)
+                make_db(
+                    dossier / f"{depot}.db",
+                    {"outil": (fichier, [], [])},
+                    signed=("outil",),
+                )
+            trouve = om.repo_package(str(repo), "outil")
+            self.assertEqual(trouve["repo"], "core")
+            self.assertEqual(
+                trouve["package"],
+                str(repo / "core/os/x86_64/outil-2:1.0-1-any.pkg.tar.zst"),
+            )
+            self.assertEqual(trouve["sig"], trouve["package"] + ".sig")
+            self.assertEqual(trouve["pgpsig"], FAUSSE_SIGNATURE)
+            self.assertIsNone(om.repo_package(str(repo), "absent"))
+            self.assertIsNone(om.repo_package(str(repo / "vide"), "outil"))
+
+    def test_clock_moved(self):
+        self.assertEqual(
+            om.clock_moved({"clock": {"from": 1, "to": 2}}),
+            {"from": 1, "to": 2, "source": "payload"},
+        )
+        for source in ("payload", "iso"):
+            self.assertEqual(
+                om.clock_moved(
+                    {"clock": {"from": 1, "to": 2, "source": source}}
+                ),
+                {"from": 1, "to": 2, "source": source},
+            )
+        for etat in (
+            None,
+            {},
+            [],
+            {"clock": "hier"},
+            {"clock": {"from": 1}},
+            {"clock": {"from": True, "to": 2}},
+            {"clock": {"from": 1, "to": "2"}},
+            {"clock": {"from": 1, "to": 2, "source": "ailleurs"}},
+        ):
+            self.assertIsNone(om.clock_moved(etat), etat)
+
+    def test_boot_raise(self):
+        """La montée de systemd se reconnaît à l'horloge matérielle en
+        retard sur l'ISO et à l'heure du live au départ du noyau égale à
+        l'ISO ; heures inventées."""
+        epoch, jour, heure = 1_000_000_000, 86400, 3600
+        ecoule = 900.0
+
+        def monte(retard, depart=-30, synchro=False, **autre):
+            entrees = {
+                "epoch": epoch,
+                "rtc_now": epoch - retard + ecoule,
+                "now": epoch + depart + ecoule,
+                "uptime": ecoule,
+                "synchronized": synchro,
+            }
+            entrees.update(autre)
+            return om.boot_raise(**entrees)
+
+        self.assertEqual(
+            monte(60 * jour),
+            {"from": epoch - 60 * jour, "to": epoch, "source": "iso"},
+        )
+        # Horloge matérielle juste : systemd n'a rien monté, l'heure du
+        # live est la sienne.
+        self.assertIsNone(monte(-10 * jour, depart=10 * jour))
+        # Juste mais à l'heure locale, jusqu'à 14 h de retard sur une ISO
+        # toute fraîche : un fuseau, pas un avis.
+        for retard in (5 * heure, 12 * heure, 14 * heure):
+            self.assertIsNone(monte(retard), retard)
+        self.assertEqual(monte(14 * heure + 1)["to"], epoch)
+        # Heure synchronisée par NTP, ou réglée depuis le démarrage.
+        self.assertIsNone(monte(60 * jour, synchro=True))
+        self.assertIsNone(monte(60 * jour, depart=30 * jour))
+        # Un démarrage lent (initramfs) reste une montée.
+        self.assertIsNotNone(monte(60 * jour, depart=-20 * 60))
+        for cle in ("epoch", "rtc_now", "uptime"):
+            self.assertIsNone(monte(60 * jour, **{cle: None}), cle)
 
     def test_start_undoes_on_any_exception(self):
         """Une exception hors OfflineError/OSError (réponse HTTP mal
@@ -1036,7 +1577,13 @@ class TestCore(unittest.TestCase):
         self.assertNotIn("--offline", ei.archinstall_argv(ei.DEFAULT_PATHS))
 
     def _patch(
-        self, sonde=None, manquants=(), start_exc=None, restes=(), encore=()
+        self,
+        sonde=None,
+        manquants=(),
+        start_exc=None,
+        restes=(),
+        encore=(),
+        etat=None,
     ):
         sonde = sonde or {
             "found": True,
@@ -1063,7 +1610,9 @@ class TestCore(unittest.TestCase):
                 om, "stop", side_effect=lambda *a, **k: ordre.append("stop")
             ),
             "state": unittest.mock.patch.object(
-                om, "load_state", return_value={"manifest": manifest()}
+                om,
+                "load_state",
+                return_value=etat or {"manifest": manifest()},
             ),
             "pem": unittest.mock.patch.object(
                 om, "ca_pem", return_value=FAUX_PEM
@@ -1160,6 +1709,73 @@ class TestCore(unittest.TestCase):
         rc, _system = self.base.install(doc=self.doc())
         self.assertEqual(rc, 0, self.base.logs())
         self.assertIn("residues removed", self.base.logs())
+
+    def notices_file(self):
+        return Path(self.base.paths["run"], ei.NOTICES_NAME)
+
+    def test_clock_moved_leaves_a_notice(self):
+        """L'heure avancée par le service hors ligne est dite en fin
+        d'installation réussie : journal et fichier d'avis."""
+        etat = {"manifest": manifest(), "clock": {"from": 5, "to": 981173106}}
+        self._patch(etat=etat)
+        rc, _system = self.base.install(doc=self.doc())
+        self.assertEqual(rc, 0, self.base.logs())
+        attendu = [{"code": ei.NOTICE_CLOCK, "time": "2001-02-03 04:05"}]
+        doc = json.loads(self.notices_file().read_text())
+        self.assertEqual(doc, {"schema": 1, "notices": attendu})
+        self.assertIn("notice: clock-from-payload", self.base.logs())
+        # Le journal recopié dans la cible porte l'avis lui aussi.
+        copie = Path(
+            self.base.paths["target"], "var/log/erplibre-install/installer.log"
+        )
+        self.assertIn("notice: clock-from-payload", copie.read_text())
+        self.assertEqual(os.stat(self.notices_file()).st_mode & 0o777, 0o600)
+
+    def test_no_notice_without_clock_or_on_failure(self):
+        self._patch()
+        rc, _system = self.base.install(doc=self.doc())
+        self.assertEqual(rc, 0, self.base.logs())
+        self.assertFalse(self.notices_file().exists())
+        unittest.mock.patch.stopall()
+        # Un avis d'une installation précédente est effacé au départ ; un
+        # échec n'en écrit pas.
+        self.notices_file().write_text("{}")
+        etat = {"manifest": manifest(), "clock": {"from": 5, "to": 6}}
+        self._patch(restes=["bundle"], encore=["bundle"], etat=etat)
+        rc, _system = self.base.install(doc=self.doc())
+        self.assertEqual(rc, ei.EXIT_OFFLINE_RESIDUE)
+        self.assertFalse(self.notices_file().exists())
+
+    def test_offline_notices(self):
+        self.assertEqual(ei.offline_notices(None), [])
+        self.assertEqual(ei.offline_notices({"clock": "hier"}), [])
+        self.assertEqual(
+            ei.offline_notices({"clock": {"from": 0, "to": 86400}}),
+            [{"code": ei.NOTICE_CLOCK, "time": "1970-01-02 00:00"}],
+        )
+        self.assertEqual(
+            ei.offline_notices(
+                {"clock": {"from": 0, "to": 86400, "source": "iso"}}
+            ),
+            [{"code": ei.NOTICE_CLOCK_ISO, "time": "1970-01-02 00:00"}],
+        )
+
+    def test_boot_raise_leaves_the_iso_notice(self):
+        etat = {
+            "manifest": manifest(),
+            "clock": {"from": 5, "to": 1_000_000_000, "source": "iso"},
+        }
+        self._patch(etat=etat)
+        rc, _system = self.base.install(doc=self.doc())
+        self.assertEqual(rc, 0, self.base.logs())
+        doc = json.loads(self.notices_file().read_text())
+        self.assertEqual(
+            doc["notices"],
+            [{"code": ei.NOTICE_CLOCK_ISO, "time": "2001-09-09 01:46"}],
+        )
+        self.assertIn("notice: clock-from-iso", self.base.logs())
+        self.assertIn("got the ISO build time", self.base.logs())
+        self.assertNotIn("payload creation time", self.base.logs())
 
     def test_profile_command_mismatch_erases_nothing(self):
         autre = manifest()
@@ -1290,6 +1906,46 @@ class TestFlow(unittest.TestCase):
                 network_s=2,
             )
         )
+
+    def test_notices_read_once_on_success(self):
+        tr = i18n.Translator("en")
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx, _ut = self.ctx(tmp, self.sonde())
+            os.makedirs(ctx["paths"]["run"])
+            chemin = Path(ei.notices_path(ctx["paths"]))
+            avis = [
+                {"code": ei.NOTICE_CLOCK, "time": "2001-02-03 04:05"},
+                {"code": "avis-inconnu"},
+            ]
+
+            def ecrire():
+                chemin.write_text(json.dumps({"schema": 1, "notices": avis}))
+
+            for rc, essai in ((1, False), (0, True)):
+                ecrire()
+                self.assertEqual(flow.take_notices(ctx, rc, essai), [])
+                self.assertFalse(chemin.exists())
+            ecrire()
+            lus = flow.take_notices(ctx, 0)
+            self.assertEqual(lus, avis)
+            self.assertFalse(chemin.exists())
+            self.assertEqual(flow.take_notices(ctx, 0), [])
+            phrases = flow.notice_messages(tr, lus)
+            self.assertEqual(len(phrases), 1)
+            self.assertIn("(2001-02-03 04:05 UTC)", phrases[0])
+            self.assertIn("first network connection", phrases[0])
+            self.assertIn("offline payload", phrases[0])
+            # L'heure de l'ISO a sa propre phrase, au même remède ; sa
+            # traduction est contrôlée avec celles de toute l'interface.
+            (iso,) = flow.notice_messages(
+                tr, [{"code": ei.NOTICE_CLOCK_ISO, "time": "2001-09-09 01:46"}]
+            )
+            self.assertIn("(2001-09-09 01:46 UTC)", iso)
+            self.assertIn("build of this installation image", iso)
+            self.assertNotIn("offline payload", iso)
+            self.assertIn("hwclock --systohc", iso)
+            chemin.write_text(json.dumps({"schema": 9, "notices": avis}))
+            self.assertEqual(flow.take_notices(ctx, 0), [])
 
     def test_offline_context_not_root(self):
         with unittest.mock.patch.object(os, "geteuid", return_value=1000):
@@ -1486,7 +2142,11 @@ class TestRecordMode(unittest.TestCase):
             make_db(
                 base, {"a": ("a-1-1-any.pkg.tar.zst", [], [])}, signed=("a",)
             )
-            self.assertEqual(om.read_db(base)["signed"], {"a"})
+            index = om.read_db(base)
+            self.assertEqual(index["signed"], {"a"})
+            self.assertEqual(
+                base64.b64decode(index["pgpsig"]["a"]), FAUSSE_SIGNATURE
+            )
 
 
 def load_payload_tool():

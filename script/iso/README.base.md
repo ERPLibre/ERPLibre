@@ -629,7 +629,26 @@ starts `erplibre-offline start --profile <key>`:
 
 - the clock is moved forward to the payload creation date when it is
   behind (a hardware clock kept in local time): the authority and the
-  snapshot signatures would otherwise be « not yet valid »;
+  snapshot signatures would otherwise be « not yet valid ». The installed
+  system inherits that time (`hwclock --systohc` copies it to its hardware
+  clock): a successful install then ends with a notice, on the screen and
+  in the log (`notice: clock-from-payload`), that the time comes from the
+  payload and is corrected at the first network connection
+  (systemd-timesyncd), or by hand with `date -s` then `hwclock --systohc`.
+  When systemd already raised a hardware clock that was behind to the ISO
+  build time at boot (the mtime of `/usr/lib/clock-epoch`, payload older
+  than the ISO), the installed system gets the ISO build time: the
+  install ends with the same notice, giving that time
+  (`notice: clock-from-iso`). The raise is recognised without the journal:
+  the hardware clock at boot (`/sys/class/rtc/rtc0/since_epoch` minus the
+  uptime) is more than 14 hours behind the ISO, a margin that keeps a
+  correct hardware clock kept in local time out, and the live clock at
+  kernel start is the ISO build time. A clock synchronised by NTP
+  (`/run/systemd/timesync/synchronized`) gives no notice. Either notice
+  also ends every later offline install of the same live session, whose
+  clock keeps that time (mark `/run/erplibre-offline/clock.json`), unless
+  that clock was set since, by NTP or by hand: the live time at kernel
+  start, noted with the mark, then no longer matches;
 
 - the pacman keyring is initialised: without network, releng's
   `pacman-init` waits forever for a synchronised clock, so the wait is
@@ -656,9 +675,14 @@ starts `erplibre-offline start --profile <key>`:
 - a self-test fetches `core.db` through the whole path;
 - the live keyring is updated from the payload repository when the
   snapshot's `archlinux-keyring` is newer (`pacman -Sy`, `pacman -Qu`,
-  `pacman -S`, signature checked by the current keyring): it replaces the
-  WKD sync that `--skip-wkd` skips, so that a packager key added or
-  extended after the ISO was built refuses before the erase, not after.
+  `pacman -S`): it replaces the WKD sync that `--skip-wkd` skips, so that a
+  packager key added or extended after the ISO was built refuses before
+  the erase, not after. Before `pacman -S`, the package signature (the one
+  of the database, else the `.sig` next to the package) is checked by
+  `pacman-key --verify` against the live keyring alone: a signing key
+  missing from it refuses at once (code `28`), where `pacman -S` would first
+  look the key up remotely (WKD, keyserver) and only fail after its
+  timeouts.
 
 archinstall runs with `--offline --skip-ntp --skip-wkd`. The archinstall
 chroot shares the live network, so the ERPLibre stage reaches the proxy as
@@ -817,7 +841,28 @@ sinon). Il lance ensuite `erplibre-offline start --profile <clé>` :
 
 - l'horloge est avancée à la date de création du paquet si elle est en
   retard (horloge matérielle tenue à l'heure locale) : l'autorité et les
-  signatures de l'instantané seraient sinon « pas encore valides » ;
+  signatures de l'instantané seraient sinon « pas encore valides ». Le
+  système installé hérite de cette heure (`hwclock --systohc` la recopie
+  dans son horloge matérielle) : une installation réussie se termine alors
+  par un avis, à l'écran et au journal (`notice: clock-from-payload`), qui
+  dit que l'heure vient du paquet et se corrige à la première connexion au
+  réseau (systemd-timesyncd), ou à la main par `date -s` puis
+  `hwclock --systohc`. Quand systemd a déjà avancé au démarrage une
+  horloge matérielle en retard jusqu'à l'heure de construction de l'ISO
+  (date de modification de `/usr/lib/clock-epoch`, paquet plus ancien que
+  l'ISO), le système installé reçoit l'heure de l'ISO : l'installation se
+  termine par le même avis, qui donne cette heure
+  (`notice: clock-from-iso`). La montée se reconnaît sans le journal :
+  l'horloge matérielle au démarrage (`/sys/class/rtc/rtc0/since_epoch`
+  moins le temps écoulé) retarde de plus de 14 heures sur l'ISO, marge qui
+  écarte une horloge matérielle juste tenue à l'heure locale, et l'heure
+  du live au départ du noyau est celle de l'ISO. Une heure synchronisée
+  par NTP (`/run/systemd/timesync/synchronized`) ne donne aucun avis.
+  L'un ou l'autre avis clôt aussi toute installation hors ligne suivante
+  de la même session du live, dont l'horloge garde cette heure (marque
+  `/run/erplibre-offline/clock.json`), sauf si cette horloge a été réglée
+  depuis, par NTP ou à la main : l'heure du live au départ du noyau, notée
+  avec la marque, ne concorde alors plus ;
 
 - le trousseau pacman est initialisé : sans réseau, le `pacman-init` de
   releng attend sans fin une heure synchronisée ; l'attente est donc levée
@@ -846,10 +891,14 @@ sinon). Il lance ensuite `erplibre-offline start --profile <clé>` :
 - un essai demande `core.db` au travers de tout le chemin ;
 - le trousseau du live est mis à jour depuis le dépôt du paquet quand
   l'`archlinux-keyring` de l'instantané est plus récent (`pacman -Sy`,
-  `pacman -Qu`, `pacman -S`, signature vérifiée par le trousseau actuel) :
-  il remplace la synchronisation WKD que `--skip-wkd` saute, pour qu'une
-  clé d'empaqueteur ajoutée ou prolongée après la construction de l'ISO
-  refuse avant l'effacement, et non après.
+  `pacman -Qu`, `pacman -S`) : il remplace la synchronisation WKD que
+  `--skip-wkd` saute, pour qu'une clé d'empaqueteur ajoutée ou prolongée
+  après la construction de l'ISO refuse avant l'effacement, et non après.
+  Avant `pacman -S`, la signature du paquet (celle de la base, sinon le
+  `.sig` voisin du paquet) est vérifiée par `pacman-key --verify` contre le
+  seul trousseau du live : une clé de signature qui en est absente refuse
+  aussitôt (code `28`), là où `pacman -S` chercherait d'abord la clé à
+  distance (WKD, serveur de clés) et n'échouerait qu'au bout de ses délais.
 
 archinstall tourne avec `--offline --skip-ntp --skip-wkd`. Le chroot
 d'archinstall partage le réseau du live : l'étape ERPLibre joint donc aussi

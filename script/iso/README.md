@@ -324,7 +324,26 @@ starts `erplibre-offline start --profile <key>`:
 
 - the clock is moved forward to the payload creation date when it is
   behind (a hardware clock kept in local time): the authority and the
-  snapshot signatures would otherwise be « not yet valid »;
+  snapshot signatures would otherwise be « not yet valid ». The installed
+  system inherits that time (`hwclock --systohc` copies it to its hardware
+  clock): a successful install then ends with a notice, on the screen and
+  in the log (`notice: clock-from-payload`), that the time comes from the
+  payload and is corrected at the first network connection
+  (systemd-timesyncd), or by hand with `date -s` then `hwclock --systohc`.
+  When systemd already raised a hardware clock that was behind to the ISO
+  build time at boot (the mtime of `/usr/lib/clock-epoch`, payload older
+  than the ISO), the installed system gets the ISO build time: the
+  install ends with the same notice, giving that time
+  (`notice: clock-from-iso`). The raise is recognised without the journal:
+  the hardware clock at boot (`/sys/class/rtc/rtc0/since_epoch` minus the
+  uptime) is more than 14 hours behind the ISO, a margin that keeps a
+  correct hardware clock kept in local time out, and the live clock at
+  kernel start is the ISO build time. A clock synchronised by NTP
+  (`/run/systemd/timesync/synchronized`) gives no notice. Either notice
+  also ends every later offline install of the same live session, whose
+  clock keeps that time (mark `/run/erplibre-offline/clock.json`), unless
+  that clock was set since, by NTP or by hand: the live time at kernel
+  start, noted with the mark, then no longer matches;
 
 - the pacman keyring is initialised: without network, releng's
   `pacman-init` waits forever for a synchronised clock, so the wait is
@@ -351,9 +370,14 @@ starts `erplibre-offline start --profile <key>`:
 - a self-test fetches `core.db` through the whole path;
 - the live keyring is updated from the payload repository when the
   snapshot's `archlinux-keyring` is newer (`pacman -Sy`, `pacman -Qu`,
-  `pacman -S`, signature checked by the current keyring): it replaces the
-  WKD sync that `--skip-wkd` skips, so that a packager key added or
-  extended after the ISO was built refuses before the erase, not after.
+  `pacman -S`): it replaces the WKD sync that `--skip-wkd` skips, so that a
+  packager key added or extended after the ISO was built refuses before
+  the erase, not after. Before `pacman -S`, the package signature (the one
+  of the database, else the `.sig` next to the package) is checked by
+  `pacman-key --verify` against the live keyring alone: a signing key
+  missing from it refuses at once (code `28`), where `pacman -S` would first
+  look the key up remotely (WKD, keyserver) and only fail after its
+  timeouts.
 
 archinstall runs with `--offline --skip-ntp --skip-wkd`. The archinstall
 chroot shares the live network, so the ERPLibre stage reaches the proxy as

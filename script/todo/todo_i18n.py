@@ -27612,6 +27612,14 @@ TRANSLATIONS = {
         "fr": "Le paquet hors ligne de cette clé est inutilisable ({reason}) : l'installation demande le réseau.",
         "en": "The offline payload of this key is unusable ({reason}): the install needs the network.",
     },
+    "The clock of the installed system comes from the offline payload ({time} UTC), not from a time server: this computer's clock was behind it. It is corrected at the first network connection; without network, set it as root with « date -s 'YYYY-MM-DD HH:MM' » then « hwclock --systohc ».": {
+        "fr": "L'horloge du système installé vient du paquet hors ligne ({time} UTC), et non d'un serveur de temps : celle de cet ordinateur était en retard sur lui. Elle se corrige à la première connexion au réseau ; sans réseau, la régler en root par « date -s 'AAAA-MM-JJ HH:MM' » puis « hwclock --systohc ».",
+        "en": "The clock of the installed system comes from the offline payload ({time} UTC), not from a time server: this computer's clock was behind it. It is corrected at the first network connection; without network, set it as root with « date -s 'YYYY-MM-DD HH:MM' » then « hwclock --systohc ».",
+    },
+    "The clock of the installed system comes from the build of this installation image ({time} UTC), not from a time server: this computer's clock was behind it. It is corrected at the first network connection; without network, set it as root with « date -s 'YYYY-MM-DD HH:MM' » then « hwclock --systohc ».": {
+        "fr": "L'horloge du système installé vient de la construction de cette image d'installation ({time} UTC), et non d'un serveur de temps : celle de cet ordinateur était en retard sur elle. Elle se corrige à la première connexion au réseau ; sans réseau, la régler en root par « date -s 'AAAA-MM-JJ HH:MM' » puis « hwclock --systohc ».",
+        "en": "The clock of the installed system comes from the build of this installation image ({time} UTC), not from a time server: this computer's clock was behind it. It is corrected at the first network connection; without network, set it as root with « date -s 'YYYY-MM-DD HH:MM' » then « hwclock --systohc ».",
+    },
     "offline install (payload {profile}, {date})": {
         "fr": "installation hors ligne (paquet {profile}, {date})",
         "en": "offline install (payload {profile}, {date})",

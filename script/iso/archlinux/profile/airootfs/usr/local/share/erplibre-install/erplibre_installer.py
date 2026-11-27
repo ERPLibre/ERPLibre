@@ -54,6 +54,13 @@ approuvée) avant d'être démontée. Un paquet d'enregistrement (installation
 de référence de la fabrique) suit le même chemin, sans le contrôle des
 paquets : c'est lui qui remplit le dépôt.
 
+Une installation réussie peut laisser des AVIS (NOTICES_NAME sous
+RUN_DIR, [{"code", ...}]) : ce que l'utilisateur doit savoir du système
+installé sans que ce soit un échec. L'interface les lit et les affiche
+sous le verdict ; le journal les porte aussi (« notice: »). Avis :
+NOTICE_CLOCK et NOTICE_CLOCK_ISO, l'heure du système installé venue de la
+création du paquet hors ligne ou de la construction de l'ISO.
+
 Codes de sortie : 0 réussi ; 2 usage ; ceux de l'étape ERPLibre (3,
 10 à 15, voir erplibre-stage.sh) ; EXIT_* ci-dessous pour le reste. En
 mode automatique, la dernière ligne sur la console série est
@@ -67,6 +74,7 @@ effacé, commandes) que l'écran de récapitulatif affiche avant toute
 import argparse
 import base64
 import binascii
+import datetime
 import importlib.machinery
 import importlib.util
 import json
@@ -112,6 +120,23 @@ EXIT_OFFLINE_RESIDUE = 29
 EXIT_INTERRUPTED = 130
 # L'étape ERPLibre attendue n'a laissé aucun fichier d'état.
 EXIT_STAGE_MISSING = 1
+
+# Les avis de fin, sous RUN_DIR (voir notices()).
+NOTICES_NAME = "notices.json"
+NOTICES_SCHEMA = 1
+# L'horloge du live a été avancée à la création du paquet hors ligne, et
+# le système installé l'a reçue : « time » est cette heure (UTC).
+NOTICE_CLOCK = "clock-from-payload"
+# Même chose avec la construction de l'ISO, où systemd a porté au
+# démarrage une horloge matérielle en retard.
+NOTICE_CLOCK_ISO = "clock-from-iso"
+NOTICE_TIME_FORMAT = "%Y-%m-%d %H:%M"
+# L'avis d'heure qui correspond à chaque origine de
+# erplibre_offline.clock_moved, et ce que le journal en dit.
+CLOCK_NOTICES = {
+    offline_mod.CLOCK_FROM_PAYLOAD: (NOTICE_CLOCK, "payload creation time"),
+    offline_mod.CLOCK_FROM_ISO: (NOTICE_CLOCK_ISO, "ISO build time"),
+}
 
 DEFAULT_PATHS = {
     "share": SHARE_DIR,
@@ -616,6 +641,7 @@ def run_install(
     plan affiché, rien d'écrit."""
     paths = dict(DEFAULT_PATHS, **(paths or {}))
     log = Logger(os.path.join(paths["log"], "installer.log"), serial, echo)
+    clear_notices(paths)
     trouvee = (
         version if version is not None else plugin_mod.archinstall_version()
     )
@@ -684,6 +710,62 @@ def run_install(
 
 def _offline_paths(paths):
     return offline_mod.paths_for(paths.get("offline_run", offline_mod.RUN_DIR))
+
+
+def offline_notices(state):
+    """Les avis de fin d'une installation hors ligne réussie, tirés de
+    l'état du service hors ligne `state` : [{"code", ...}], [] sans avis.
+
+    Un seul avis d'heure (erplibre_offline.clock_moved) : NOTICE_CLOCK
+    quand l'étape « clock » a avancé l'horloge du live à la création du
+    paquet, NOTICE_CLOCK_ISO quand systemd l'avait portée au démarrage à
+    la construction de l'ISO et que l'étape n'est pas allée plus loin.
+    « time » est l'heure posée, au format NOTICE_TIME_FORMAT en UTC."""
+    deplace = offline_mod.clock_moved(state)
+    if deplace is None:
+        return []
+    heure = datetime.datetime.fromtimestamp(
+        deplace["to"], datetime.timezone.utc
+    ).strftime(NOTICE_TIME_FORMAT)
+    return [{"code": CLOCK_NOTICES[deplace["source"]][0], "time": heure}]
+
+
+def notices_path(paths):
+    return os.path.join(paths["run"], NOTICES_NAME)
+
+
+def clear_notices(paths):
+    """Efface les avis d'une installation précédente : seuls ceux de
+    l'installation en cours doivent s'afficher à sa fin."""
+    try:
+        os.unlink(notices_path(paths))
+    except OSError:
+        pass
+
+
+def write_notices(paths, avis, log):
+    """Journalise chaque avis (« notice: <code> <champs> ») et les écrit
+    dans notices_path(paths) pour l'interface ; rien n'est écrit sans
+    avis."""
+    if not avis:
+        return
+    for un in avis:
+        champs = {k: v for k, v in un.items() if k != "code"}
+        log(f"notice: {un['code']} {json.dumps(champs, ensure_ascii=False)}")
+    for code, origine in CLOCK_NOTICES.values():
+        if any(un.get("code") == code for un in avis):
+            log(
+                f"notice: the installed system got the {origine}; "
+                "systemd-timesyncd corrects it at the first network "
+                "connection"
+            )
+    try:
+        ai.write_private_json(
+            notices_path(paths),
+            {"schema": NOTICES_SCHEMA, "notices": avis},
+        )
+    except OSError as exc:
+        log(f"cannot write the notices: {exc}")
 
 
 def offline_gate(contexte, version, run, log):
@@ -910,6 +992,14 @@ def _archinstall_phase(paths, doc, prep, lay, contexte, run, log):
         return EXIT_ARCHINSTALL
     code = stage_rc(paths["target"], a_etape)
     log(f"ERPLibre stage: exit code {code}")
+    if code == EXIT_OK and offline:
+        # Avant _copy_logs, pour que le journal recopié dans la cible
+        # porte l'avis, et avant stop(), qui efface l'état du service.
+        write_notices(
+            paths,
+            offline_notices(offline_mod.load_state(_offline_paths(paths))),
+            log,
+        )
     return code
 
 

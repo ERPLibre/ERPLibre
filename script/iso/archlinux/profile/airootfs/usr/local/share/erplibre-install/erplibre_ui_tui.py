@@ -609,7 +609,8 @@ class ProgressScreen(Screen):
         # Le document porte les secrets : il ne survit pas à l'installation.
         self.doc = None
         self.app.busy = False
-        self.app.push_screen(FinalScreen(rc))
+        avis = flow.take_notices(self.app.ctx, rc, self.app.dry_run)
+        self.app.push_screen(FinalScreen(rc, avis))
 
 
 class FinalScreen(Screen):
@@ -619,9 +620,11 @@ class FinalScreen(Screen):
         Binding("h", "home", show=False),
     ]
 
-    def __init__(self, rc):
+    def __init__(self, rc, notices=()):
         super().__init__()
         self.rc = rc
+        # Les avis du cœur (flow.take_notices), traduits à l'affichage.
+        self.notices = list(notices)
 
     def compose(self):
         tr = self.app.tr
@@ -636,6 +639,9 @@ class FinalScreen(Screen):
             classes="info" if self.rc == 0 else "danger",
             id="verdict",
         )
+        phrases = flow.notice_messages(tr, self.notices)
+        if phrases:
+            yield Text("\n\n".join(phrases), id="notices", classes="box warn")
         yield Text(
             tr("Exit code: {rc}", rc=self.rc)
             + "\n"

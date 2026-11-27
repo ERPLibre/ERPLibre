@@ -24,7 +24,8 @@ Un champ est un dict {"key", "kind", "label", "choices", "default",
 
 Pures, sauf ce qui touche le live et le dit : load_context (matériel et
 support), offline_context, apply_keymap, live_status, wait_ready,
-run_core, archinstall_commands. Chacune prend son `run` ou son `popen`.
+run_core, take_notices, archinstall_commands. Chacune prend son `run` ou
+son `popen`, ou lit sous le RUN_DIR du contexte.
 
 Installation hors ligne : quand la clé porte un paquet hors ligne valide
 (erplibre_offline), son profil ERPLibre est proposé par défaut avec la
@@ -33,6 +34,7 @@ choisir rend le document « offline », et l'installation ne demande pas
 de réseau. Un autre profil reste possible, en ligne, réseau requis.
 """
 
+import json
 import os
 import re
 import subprocess
@@ -173,6 +175,25 @@ EXIT_MESSAGES = {
     ),
     core.EXIT_INTERRUPTED: N_(
         "The installation was interrupted; the disk was released."
+    ),
+}
+# Les avis de fin du cœur (erplibre_installer.NOTICES_NAME), affichés
+# sous le verdict d'une installation réussie ; leurs champs remplissent
+# la phrase.
+NOTICE_MESSAGES = {
+    core.NOTICE_CLOCK: N_(
+        "The clock of the installed system comes from the offline payload "
+        "({time} UTC), not from a time server: this computer's clock was "
+        "behind it. It is corrected at the first network connection; "
+        "without network, set it as root with "
+        "« date -s 'YYYY-MM-DD HH:MM' » then « hwclock --systohc »."
+    ),
+    core.NOTICE_CLOCK_ISO: N_(
+        "The clock of the installed system comes from the build of this "
+        "installation image ({time} UTC), not from a time server: this "
+        "computer's clock was behind it. It is corrected at the first "
+        "network connection; without network, set it as root with "
+        "« date -s 'YYYY-MM-DD HH:MM' » then « hwclock --systohc »."
     ),
 }
 SECRET_LABELS = {
@@ -974,6 +995,41 @@ def exit_message(tr, rc, dry_run=False):
     return tr(phrase)
 
 
+def take_notices(ctx, rc, dry_run=False):
+    """Les avis de fin que le cœur a laissés (erplibre_installer.
+    write_notices), [] s'il n'y en a pas, si l'installation a échoué ou
+    n'était qu'un essai à blanc. Le fichier est effacé une fois lu : un
+    avis ne s'affiche qu'à la fin de l'installation qui l'a produit."""
+    chemin = core.notices_path(ctx["paths"])
+    try:
+        with open(chemin, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        doc = None
+    core.clear_notices(ctx["paths"])
+    if rc != 0 or dry_run or not isinstance(doc, dict):
+        return []
+    if doc.get("schema") != core.NOTICES_SCHEMA:
+        return []
+    avis = doc.get("notices")
+    if not isinstance(avis, list):
+        return []
+    return [a for a in avis if isinstance(a, dict) and "code" in a]
+
+
+def notice_messages(tr, avis):
+    """Les phrases des avis `avis` (take_notices) ; un code inconnu de
+    cette interface est tu."""
+    phrases = []
+    for un in avis:
+        phrase = NOTICE_MESSAGES.get(un.get("code"))
+        if phrase is None:
+            continue
+        champs = {k: v for k, v in un.items() if k != "code"}
+        phrases.append(tr(phrase, **champs))
+    return phrases
+
+
 # Le live (impur)
 
 
@@ -1091,6 +1147,7 @@ def run_core(
     l'étape recopie sa sortie comme en 1b."""
     paths = ctx["paths"]
     os.makedirs(paths["run"], mode=0o700, exist_ok=True)
+    core.clear_notices(paths)
     chemin = os.path.join(paths["run"], ANSWERS_FILE)
     try:
         ai.write_private_json(chemin, doc)

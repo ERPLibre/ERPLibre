@@ -43,7 +43,20 @@ Mise en service (start) :
 - un essai demande la base « core » par tout le chemin, puis le
   trousseau du live est mis à jour depuis le dépôt du paquet s'il y est
   plus récent (keyring_argvs) : il remplace la synchronisation WKD
-  qu'archinstall --skip-wkd saute.
+  qu'archinstall --skip-wkd saute. La signature du paquet du trousseau
+  est d'abord contrôlée par le seul trousseau du live
+  (keyring_verify_argv), sans recherche de clé distante.
+
+L'étape « clock » note dans l'état (« clock ») l'heure que le live ne
+tient pas d'une horloge juste : celle de la construction de l'ISO quand
+systemd y a porté au démarrage une horloge matérielle en retard
+(boot_raise), puis celle de la création du paquet quand l'étape avance
+elle-même l'horloge. Une marque (CLOCK_NAME), que stop() laisse en
+place, porte la même note : l'horloge du live garde cette heure jusqu'à
+son arrêt, et chaque start() suivant reporte la marque dans son état,
+sauf une fois l'heure synchronisée par NTP ou réglée à la main
+(clock_mark_holds). Le cœur en tire, après archinstall, l'avis de fin
+qui dit d'où vient l'heure du système installé (clock_moved).
 
 Le chroot d'archinstall partage le réseau du live : nft, le DNS et le
 mandataire le servent aussi. La confiance DANS la cible est l'affaire de
@@ -101,6 +114,35 @@ MODE_RECORD = "record"
 
 RUN_DIR = "/run/erplibre-offline"
 STATE_NAME = "state.json"
+# Le déplacement de l'horloge du live, {"from", "to"} : hors de l'état,
+# que stop() efface, et hors des inverses.
+CLOCK_NAME = "clock.json"
+# Origine de l'heure notée par l'étape « clock » (clock_moved) : la
+# création du paquet, ou la construction de l'ISO.
+CLOCK_FROM_PAYLOAD = "payload"
+CLOCK_FROM_ISO = "iso"
+# Ce que boot_raise() lit sur le live : l'heure plancher de systemd (la
+# date de modification de CLOCK_EPOCH_FILE, posée à la construction de
+# l'ISO), l'horloge matérielle (secondes epoch, lue comme de l'UTC), le
+# temps écoulé depuis le départ du noyau (suspension comprise) et la
+# marque que systemd-timesyncd pose une fois l'heure synchronisée.
+CLOCK_EPOCH_FILE = "/usr/lib/clock-epoch"
+RTC_FILE = "/sys/class/rtc/rtc0/since_epoch"
+UPTIME_FILE = "/proc/uptime"
+TIMESYNC_FILE = "/run/systemd/timesync/synchronized"
+# Écart d'une horloge matérielle juste mais tenue à l'heure locale (de
+# UTC−12 à UTC+14) : un retard qui n'excède pas ce seuil ne se distingue
+# pas d'un fuseau, et ne fait pas d'avis.
+LOCAL_RTC_SLACK = 14 * 3600
+# Temps toléré entre le départ du noyau et la montée de l'horloge par
+# systemd (PID 1 démarre après l'initramfs, qui peut copier l'image en
+# mémoire).
+BOOT_RAISE_SLACK = 3600
+# Écart toléré entre l'heure du live au départ du noyau notée avec la
+# marque CLOCK_NAME (« boot_at ») et celle relue plus tard : sans NTP,
+# rien ne fait glisser l'heure du live par rapport au temps écoulé, et
+# un écart plus grand est une heure réglée depuis (date -s).
+CLOCK_MARK_SLACK = 60
 DATA_DIRNAME = "data"
 PROXY_NAME = "erplibre_go_qemu_cache"
 
@@ -214,6 +256,12 @@ MOUNT_OPTIONS = "ro,noload,nodev,nosuid,noexec"
 # Le paquet du trousseau d'Arch : le live le met à jour depuis le dépôt du
 # paquet hors ligne avant pacstrap.
 KEYRING_PACKAGE = "archlinux-keyring"
+# La signature du paquet du trousseau, tirée de la base, écrite le temps
+# du contrôle : la partition du paquet est en lecture seule.
+KEYRING_SIG_NAME = "keyring.sig"
+# Les dépôts du paquet, dans l'ordre de pacman.conf : le premier qui
+# nomme un paquet est celui que pacman installe.
+REPOS = ("core", "extra", "multilib")
 CREATED_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -658,11 +706,18 @@ def _bare(nom):
 
 def read_db(path):
     """{"packages": {nom: fichier}, "provides": {nom: [paquets]},
-    "groups": {groupe: [paquets]}, "signed": {noms}} d'une base pacman
-    (tar, toute compression que tarfile lit). « signed » : les paquets
-    dont la base porte la signature (%PGPSIG%) ; pour les autres, pacman
-    télécharge « <fichier>.sig » à côté du paquet."""
-    index = {"packages": {}, "provides": {}, "groups": {}, "signed": set()}
+    "groups": {groupe: [paquets]}, "signed": {noms}, "pgpsig": {nom:
+    base64}} d'une base pacman (tar, toute compression que tarfile lit).
+    « signed » : les paquets dont la base porte la signature (%PGPSIG%),
+    que « pgpsig » donne ; pour les autres, pacman télécharge
+    « <fichier>.sig » à côté du paquet."""
+    index = {
+        "packages": {},
+        "provides": {},
+        "groups": {},
+        "signed": set(),
+        "pgpsig": {},
+    }
     with tarfile.open(path, "r:*") as tar:
         for membre in tar:
             if not membre.isfile() or not membre.name.endswith("/desc"):
@@ -677,6 +732,7 @@ def read_db(path):
             index["packages"][nom] = fichier
             if champs.get("PGPSIG"):
                 index["signed"].add(nom)
+                index["pgpsig"][nom] = "".join(champs["PGPSIG"])
             for p in champs.get("PROVIDES") or []:
                 index["provides"].setdefault(_bare(p), []).append(nom)
             for g in champs.get("GROUPS") or []:
@@ -727,6 +783,44 @@ def missing_packages(names, index, exists):
         if not any(present(c) for c in candidats):
             manquants.append((nom, "file-missing"))
     return manquants
+
+
+def repo_package(repo, name, repos=REPOS):
+    """{"repo", "package", "pgpsig", "sig"} du paquet `name` dans le
+    dépôt pacman de racine `repo` (<dépôt>/os/<arch>/<dépôt>.db), ou None
+    si aucune base ne le nomme. Les bases sont lues dans l'ordre de
+    `repos` : la première qui nomme `name` est celle que pacman suit.
+
+    « package » est le chemin du fichier que la base nomme (FILENAME tel
+    quel : une version à époque garde son « : ») ; « pgpsig », la
+    signature que la base porte (octets), None sans %PGPSIG% ou si elle
+    ne se décode pas ; « sig », le chemin du « <fichier>.sig » voisin, que
+    le fichier existe ou non. pacman contrôle la signature de la base
+    quand elle existe, le .sig sinon."""
+    for depot in repos:
+        dossier = os.path.join(repo, depot, "os", ARCH)
+        base = os.path.join(dossier, f"{depot}.db")
+        if not os.path.exists(base):
+            continue
+        index = read_db(base)
+        fichier = index["packages"].get(name)
+        if not fichier:
+            continue
+        signature = None
+        texte = index["pgpsig"].get(name)
+        if texte:
+            try:
+                signature = base64.b64decode(texte, validate=True)
+            except (binascii.Error, ValueError):
+                signature = None
+        chemin = os.path.join(dossier, fichier)
+        return {
+            "repo": depot,
+            "package": chemin,
+            "pgpsig": signature,
+            "sig": chemin + ".sig",
+        }
+    return None
 
 
 # Cible (pur)
@@ -842,6 +936,11 @@ def paths_for(run_dir=RUN_DIR):
     return {
         "run": run_dir,
         "state": os.path.join(run_dir, STATE_NAME),
+        "clock": os.path.join(run_dir, CLOCK_NAME),
+        "clock_epoch": CLOCK_EPOCH_FILE,
+        "rtc": RTC_FILE,
+        "uptime": UPTIME_FILE,
+        "timesync": TIMESYNC_FILE,
         "data": os.path.join(run_dir, DATA_DIRNAME),
         "bin": os.path.join(run_dir, "bin"),
         "ca": os.path.join(run_dir, "ca"),
@@ -901,10 +1000,14 @@ def start_plan(paths, manifest, lang="fr"):
     "src", "dest", "mode", "uid"} (copie) ; {"id", "kind": "write",
     "path", "text"} ; {"id", "kind": "mirrorlist"} ; {"id", "kind":
     "wait_ports"} ; {"id", "kind": "selftest"} ; {"id", "kind": "clock",
-    "not_before"} ; {"id", "kind": "keyring_update"}. Un inverse est {"kind":
-    "run", "argv"}, {"kind": "remove", "path"} ou {"kind": "restore",
-    "path", "backup"} ; son « after », un argv, se lance une fois
-    l'inverse fait.
+    "not_before", "boot"} (« boot » : les fichiers que lit
+    read_boot_clock, absent pour ne pas chercher la montée de systemd) ;
+    {"id", "kind": "keyring_update", "repo", "sig"} (le dépôt du paquet,
+    le fichier temporaire de la signature).
+
+    Un inverse est {"kind": "run", "argv"}, {"kind": "remove", "path"}
+    ou {"kind": "restore", "path", "backup"} ; son « after », un argv,
+    se lance une fois l'inverse fait.
 
     Un fichier et la commande qui le lit ne font qu'un inverse : effacer
     l'ancre PUIS régénérer le faisceau, effacer le fragment de
@@ -926,6 +1029,12 @@ def start_plan(paths, manifest, lang="fr"):
             "id": "clock",
             "kind": "clock",
             "not_before": clock_floor(manifest),
+            "boot": {
+                "epoch": paths["clock_epoch"],
+                "rtc": paths["rtc"],
+                "uptime": paths["uptime"],
+                "synchronized": paths["timesync"],
+            },
             "undo": None,
         },
         {
@@ -1075,7 +1184,13 @@ def start_plan(paths, manifest, lang="fr"):
             "undo": {"kind": "run", "argv": nft_delete_argv()},
         },
         {"id": "selftest", "kind": "selftest", "undo": None},
-        {"id": "keyring-update", "kind": "keyring_update", "undo": None},
+        {
+            "id": "keyring-update",
+            "kind": "keyring_update",
+            "repo": os.path.join(data, parts["repo"]["path"]),
+            "sig": os.path.join(paths["run"], KEYRING_SIG_NAME),
+            "undo": None,
+        },
     ]
 
 
@@ -1112,6 +1227,104 @@ def clock_argv(floor, now):
     return ["date", "-u", "-s", f"@{int(floor)}"]
 
 
+def boot_raise(epoch, rtc_now, now, uptime, synchronized=False):
+    """{"from", "to", "source": CLOCK_FROM_ISO} (secondes epoch, UTC)
+    quand systemd a avancé l'horloge du live au démarrage jusqu'à
+    `epoch`, la date de CLOCK_EPOCH_FILE ; None sinon, ou si une entrée
+    manque (None).
+
+    `rtc_now` est l'horloge matérielle lue maintenant, `now` l'heure du
+    live, `uptime` le temps écoulé depuis le départ du noyau. PID 1 porte
+    l'horloge à `epoch` quand celle que le noyau a tirée de l'horloge
+    matérielle lui est antérieure : la montée se reconnaît à ces deux
+    traces, qui ne dépendent ni du journal ni de sa langue.
+
+    - l'horloge matérielle au démarrage (`rtc_now` − `uptime`) précède
+      `epoch` de plus de LOCAL_RTC_SLACK : en deçà, c'est aussi bien une
+      horloge juste tenue à l'heure locale ;
+    - l'heure du live au départ du noyau (`now` − `uptime`) est `epoch`,
+      à BOOT_RAISE_SLACK près : une heure réglée depuis, à la main ou par
+      l'étape « clock », n'est plus celle de l'ISO.
+
+    Une heure synchronisée (`synchronized`, TIMESYNC_FILE présent) est
+    juste : aucune montée n'est rendue. « from » est l'horloge matérielle
+    au démarrage, « to » l'heure de l'ISO.
+
+    L'horloge matérielle ne garde cette trace que jusqu'à la première
+    installation : le greffon y recopie l'heure du live (hwclock
+    --systohc). L'étape « clock » note donc la montée avant archinstall,
+    et la marque CLOCK_NAME la reporte aux installations suivantes."""
+    if synchronized or None in (epoch, rtc_now, now, uptime):
+        return None
+    materielle = rtc_now - uptime
+    if materielle + LOCAL_RTC_SLACK >= epoch:
+        return None
+    if abs((now - uptime) - epoch) > BOOT_RAISE_SLACK:
+        return None
+    return {
+        "from": int(materielle),
+        "to": int(epoch),
+        "source": CLOCK_FROM_ISO,
+    }
+
+
+def clock_mark_holds(mark, now, uptime, synchronized=False):
+    """Vrai quand la marque CLOCK_NAME `mark` (le dict lu) décrit encore
+    l'heure du live à `now` (secondes epoch), `uptime` étant le temps
+    écoulé depuis le départ du noyau (None s'il ne se lit pas).
+
+    « boot_at », l'heure du live au départ du noyau au moment de la note
+    (_note_clock), ne bouge que si l'horloge du live est réglée : une
+    heure synchronisée depuis (`synchronized`, TIMESYNC_FILE présent) ou
+    réglée à la main (date -s, que l'avis de fin conseille) à plus de
+    CLOCK_MARK_SLACK de la note est juste, et la marque ne compte plus.
+    Sans « boot_at » ou sans `uptime`, rien ne se compare : la marque
+    compte."""
+    if synchronized:
+        return False
+    debut = mark.get("boot_at") if isinstance(mark, dict) else None
+    if (
+        not isinstance(debut, (int, float))
+        or isinstance(debut, bool)
+        or uptime is None
+    ):
+        return True
+    return abs((now - uptime) - debut) <= CLOCK_MARK_SLACK
+
+
+def clock_moved(state):
+    """{"from", "to", "source"} (secondes epoch, UTC) quand l'heure du
+    live ne vient pas d'une horloge juste, pendant la mise en service
+    décrite par `state` ou une précédente du même live (report de
+    CLOCK_NAME par start(), tant que clock_mark_holds() la tient) ; None
+    sinon ou pour un état illisible. Les autres clés de la note
+    (« boot_at ») ne sont pas rendues.
+
+    « source » dit d'où vient « to » : CLOCK_FROM_ISO, la construction de
+    l'ISO où systemd a porté l'horloge au démarrage (boot_raise) ;
+    CLOCK_FROM_PAYLOAD, la création du paquet où l'étape « clock » l'a
+    avancée elle-même. Une note sans « source » est du paquet.
+
+    Le système installé hérite de cette heure : le greffon la recopie
+    dans l'horloge matérielle de la cible (hwclock --systohc), et elle y
+    reste en retard sur l'heure réelle jusqu'à la première
+    synchronisation par le réseau (systemd-timesyncd, « ntp » de la
+    configuration archinstall)."""
+    deplace = (state or {}).get("clock") if isinstance(state, dict) else None
+    if not isinstance(deplace, dict):
+        return None
+    depart, arrivee = deplace.get("from"), deplace.get("to")
+    if not all(
+        isinstance(v, int) and not isinstance(v, bool)
+        for v in (depart, arrivee)
+    ):
+        return None
+    source = deplace.get("source", CLOCK_FROM_PAYLOAD)
+    if source not in (CLOCK_FROM_PAYLOAD, CLOCK_FROM_ISO):
+        return None
+    return {"from": depart, "to": arrivee, "source": source}
+
+
 def keyring_argvs():
     """(synchronisation, contrôle, mise à jour) du trousseau du live
     depuis le dépôt du paquet, au travers du mandataire.
@@ -1125,12 +1338,34 @@ def keyring_argvs():
     actuel, le remplace (son script d'installation relance pacman-key
     --populate). Le contrôle (pacman -Qu) rend 0 seulement s'il est plus
     récent que celui du live : un trousseau plus ancien n'est jamais
-    installé à la place."""
+    installé à la place.
+
+    Entre le contrôle et la mise à jour, keyring_verify_argv vérifie la
+    signature du paquet : pacman -S, devant une clé absente du
+    trousseau, la cherche à distance (WKD, serveur de clés), recherche
+    qui n'aboutit pas hors ligne et ne rend la main qu'au bout de ses
+    délais."""
     return (
         ["pacman", "-Sy", "--noconfirm"],
         ["pacman", "-Qu", KEYRING_PACKAGE],
         ["pacman", "-S", "--noconfirm", KEYRING_PACKAGE],
     )
+
+
+def keyring_verify_argv(sig, package):
+    """pacman-key --verify : la signature détachée `sig` du fichier
+    `package`, contrôlée par le trousseau du live seul.
+
+    pacman-key lance gpg --verify sur son répertoire (/etc/pacman.d/
+    gnupg), dont le gpg.conf qu'écrit pacman-key --init ne porte pas
+    auto-key-retrieve : une clé absente fait échouer gpg aussitôt, sans
+    recherche distante. Seul le code de gpg compte : le contrôle de
+    validité (TRUST_FULLY, TRUST_ULTIMATE) que pacman-key 7.1 écrit
+    après lui lit ${PIPESTATUS[1]} une fois PIPESTATUS remis à zéro par
+    le test précédent, et ne refuse jamais. Une bonne signature d'une
+    clé présente mais de validité insuffisante passe donc ; pacman -S
+    la refuse ensuite sans recherche distante (étape « install »)."""
+    return ["pacman-key", "--verify", sig, package]
 
 
 def record_plan(paths, manifest):
@@ -1228,22 +1463,92 @@ def sha256_file(path):
     return h.hexdigest()
 
 
-def load_state(paths=None):
-    paths = paths or paths_for()
+def _load_json(path):
+    """Le document JSON de `path`, ou None s'il ne se lit pas."""
     try:
-        with open(paths["state"], encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             return json.load(fh)
     except (OSError, ValueError):
         return None
 
 
-def _save_state(paths, state):
-    os.makedirs(paths["run"], mode=0o755, exist_ok=True)
-    tmp = paths["state"] + ".tmp"
+def load_state(paths=None):
+    paths = paths or paths_for()
+    return _load_json(paths["state"])
+
+
+def _save_json(path, doc):
+    os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
+    tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(state, fh, indent=2, ensure_ascii=False)
+        json.dump(doc, fh, indent=2, ensure_ascii=False)
         fh.write("\n")
-    os.replace(tmp, paths["state"])
+    os.replace(tmp, path)
+
+
+def _save_state(paths, state):
+    _save_json(paths["state"], state)
+
+
+def _load_clock(paths):
+    """La marque de l'horloge déplacée (CLOCK_NAME), ou None ; sa forme
+    est contrôlée par clock_moved()."""
+    return clock_moved({"clock": _load_json(paths["clock"])})
+
+
+def _carried_clock(paths):
+    """La marque CLOCK_NAME que start() reporte dans son état : celle de
+    _load_clock() tant que clock_mark_holds() la tient pour l'heure du
+    live, None sinon."""
+    marque = _load_json(paths["clock"])
+    deplace = clock_moved({"clock": marque})
+    if deplace is None or not clock_mark_holds(
+        marque,
+        time.time(),
+        _read_number(paths["uptime"], float),
+        os.path.exists(paths["timesync"]),
+    ):
+        return None
+    return deplace
+
+
+def _note_clock(paths, state, deplace):
+    """Note `deplace` (forme de clock_moved) dans l'état et dans la marque
+    CLOCK_NAME, que stop() n'efface pas. La note prend « boot_at »,
+    l'heure du live au départ du noyau lue au moment de la note, donc
+    après un déplacement : ce que clock_mark_holds() compare plus tard ;
+    absente sans temps écoulé lisible."""
+    ecoule = _read_number(paths["uptime"], float)
+    if ecoule is not None:
+        deplace = dict(deplace, boot_at=int(round(time.time() - ecoule)))
+    state["clock"] = deplace
+    _save_json(paths["clock"], deplace)
+    _save_state(paths, state)
+
+
+def _read_number(path, conv):
+    """Le premier mot de `path` converti par `conv`, ou None."""
+    try:
+        return conv(_read_text(path).split()[0])
+    except (IndexError, ValueError):
+        return None
+
+
+def read_boot_clock(files):
+    """Les entrées de boot_raise() lues sur le live, depuis `files`
+    (« boot » de l'étape « clock ») : {"epoch", "rtc_now", "uptime",
+    "synchronized"}, None pour une valeur illisible (pas d'horloge
+    matérielle, pas de CLOCK_EPOCH_FILE)."""
+    try:
+        epoch = int(os.stat(files["epoch"]).st_mtime)
+    except OSError:
+        epoch = None
+    return {
+        "epoch": epoch,
+        "rtc_now": _read_number(files["rtc"], int),
+        "uptime": _read_number(files["uptime"], float),
+        "synchronized": os.path.exists(files["synchronized"]),
+    }
 
 
 def _run_ok(run, argv, log):
@@ -1430,15 +1735,73 @@ def _selftest(sleep=time.sleep):
     return False, derniere
 
 
-def _keyring_update(run, log):
+def _keyring_verify(step, run, log):
+    """Vérifie, par le seul trousseau du live, la signature du paquet du
+    trousseau que le dépôt du paquet (step["repo"]) sert ; OfflineError
+    (étape « verify ») si la base ne le nomme pas, si son fichier ou sa
+    signature manque, ou si pacman-key la refuse.
+
+    La signature de la base est écrite dans step["sig"] (la partition est
+    en lecture seule), puis effacée ; sans elle, le .sig voisin du paquet
+    sert tel quel."""
+    try:
+        trouve = repo_package(step["repo"], KEYRING_PACKAGE)
+    except (OSError, tarfile.TarError) as exc:
+        raise OfflineError(
+            "keyring-update-failed", step="verify", cause=repr(exc)
+        ) from exc
+    if trouve is None or not os.path.isfile(trouve["package"]):
+        raise OfflineError(
+            "keyring-update-failed", step="verify", cause="package-missing"
+        )
+    ecrite = None
+    if trouve["pgpsig"]:
+        ecrite = step["sig"]
+        os.makedirs(os.path.dirname(ecrite), mode=0o755, exist_ok=True)
+        with open(ecrite, "wb") as fh:
+            fh.write(trouve["pgpsig"])
+        signature = ecrite
+    elif os.path.isfile(trouve["sig"]):
+        signature = trouve["sig"]
+    else:
+        raise OfflineError(
+            "keyring-update-failed", step="verify", cause="unsigned"
+        )
+    try:
+        ok = _run_ok(
+            run, keyring_verify_argv(signature, trouve["package"]), log
+        )
+    finally:
+        if ecrite:
+            try:
+                os.unlink(ecrite)
+            except OSError:
+                pass
+    if not ok:
+        raise OfflineError(
+            "keyring-update-failed",
+            step="verify",
+            package=os.path.basename(trouve["package"]),
+        )
+
+
+def _keyring_update(step, run, log):
     """Met le trousseau du live à jour depuis le paquet (keyring_argvs) ;
-    OfflineError avant tout effacement si pacman refuse."""
+    OfflineError avant tout effacement si pacman refuse, ou si la
+    signature du nouveau trousseau ne se vérifie pas par l'actuel
+    (_keyring_verify), auquel cas pacman -S n'est pas lancé.
+
+    Le contrôle ne couvre que ce que gpg refuse : une clé présente mais
+    expirée, ou de validité insuffisante (keyring_verify_argv), passe
+    pacman-key et reste refusée par pacman -S, qui rend alors la même
+    erreur, étape « install »."""
     sync, controle, maj = keyring_argvs()
     if not _run_ok(run, sync, log):
         raise OfflineError("keyring-update-failed", step="sync")
     if not _run_ok(run, controle, log):
         log(f"offline: {KEYRING_PACKAGE} of the live is up to date")
         return
+    _keyring_verify(step, run, log)
     if not _run_ok(run, maj, log):
         raise OfflineError("keyring-update-failed", step="install")
 
@@ -1498,13 +1861,37 @@ def execute_plan(paths, plan, state, run=subprocess.run, log=print):
             if not ok:
                 raise OfflineError("selftest-failed", cause=cause)
         elif sorte == "clock":
-            argv = clock_argv(step["not_before"], time.time())
+            maintenant = time.time()
+            # Lu par clock_moved() une fois archinstall fini ; la marque
+            # le garde pour les start() suivants (start()). La montée de
+            # systemd se lit avant que l'étape ne déplace l'horloge, et
+            # avant que le greffon ne réécrive l'horloge matérielle.
+            if step.get("boot") and not clock_moved(state):
+                monte = boot_raise(
+                    now=maintenant, **read_boot_clock(step["boot"])
+                )
+                if monte:
+                    log(
+                        "offline: clock raised at boot to the ISO build "
+                        f"time {json.dumps(monte)}"
+                    )
+                    _note_clock(paths, state, monte)
+            argv = clock_argv(step["not_before"], maintenant)
             if argv:
                 log("offline: clock is behind the payload, moved forward")
                 if not _run_ok(run, argv, log):
                     raise OfflineError("step-failed", step=step["id"])
+                _note_clock(
+                    paths,
+                    state,
+                    {
+                        "from": int(maintenant),
+                        "to": int(step["not_before"]),
+                        "source": CLOCK_FROM_PAYLOAD,
+                    },
+                )
         elif sorte == "keyring_update":
-            _keyring_update(run, log)
+            _keyring_update(step, run, log)
         if step.get("undo"):
             state["undo"].append(step["undo"])
             _save_state(paths, state)
@@ -1532,6 +1919,17 @@ def start(profile, paths=None, run=subprocess.run, log=print, lang="fr"):
         return etat
     etat.setdefault("undo", [])
     etat.update(manifest=manifeste, profile=profile, warnings=alertes)
+    # L'horloge déjà avancée par une mise en service précédente du même
+    # live n'est plus en retard, et l'horloge matérielle a reçu l'heure
+    # du live : l'étape « clock » ne voit plus rien, mais l'heure vient
+    # toujours du paquet ou de l'ISO. Seule la marque fait foi, et sous
+    # clock_mark_holds() : la note d'un état gardé par un échec
+    # (stop(keep_mount=True)) en est la copie, sans ce contrôle, et une
+    # heure synchronisée ou réglée depuis est juste.
+    etat.pop("clock", None)
+    deplace = _carried_clock(paths)
+    if deplace:
+        etat["clock"] = deplace
     _save_state(paths, etat)
     try:
         execute_plan(paths, plan_for(paths, manifeste, lang), etat, run, log)
@@ -1601,7 +1999,7 @@ def repo_index(data, manifest):
     """L'index fusionné des bases du dépôt du paquet monté en `data`."""
     repo = os.path.join(data, manifest["parts"]["repo"]["path"])
     indexes = []
-    for depot in ("core", "extra", "multilib"):
+    for depot in REPOS:
         base = os.path.join(repo, depot, "os", ARCH, f"{depot}.db")
         if os.path.exists(base):
             indexes.append((depot, read_db(base)))

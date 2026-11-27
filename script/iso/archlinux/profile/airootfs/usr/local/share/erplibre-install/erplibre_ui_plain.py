@@ -354,6 +354,10 @@ class PlainUI:
         tr = self.tr
         self.write("")
         self.write(flow.exit_message(tr, rc, self.dry_run))
+        avis = flow.take_notices(self.ctx, rc, self.dry_run)
+        for phrase in flow.notice_messages(tr, avis):
+            self.write("")
+            self.write(phrase)
         self.write(tr("Logs: {path}", path="/var/log/erplibre-install"))
         choix = [
             ("reboot", tr("Reboot")),

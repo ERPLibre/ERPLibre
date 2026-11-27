@@ -167,6 +167,29 @@ class FakePopen:
         return proc
 
 
+class NoticePopen(FakePopen):
+    """FakePopen dont le cœur laisse un avis de fin (l'horloge venue du
+    paquet hors ligne) sous `run_dir`, comme write_notices."""
+
+    def __init__(self, run_dir, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.run_dir = run_dir
+
+    def __call__(self, argv, **kwargs):
+        proc = super().__call__(argv, **kwargs)
+        with open(os.path.join(self.run_dir, ei.NOTICES_NAME), "w") as fh:
+            json.dump(
+                {
+                    "schema": ei.NOTICES_SCHEMA,
+                    "notices": [
+                        {"code": ei.NOTICE_CLOCK, "time": "2001-02-03 04:05"}
+                    ],
+                },
+                fh,
+            )
+        return proc
+
+
 class TestFields(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -706,6 +729,23 @@ class TestPlainMode(unittest.TestCase):
         )
         self.assertTrue(self.popen.doc["confirm"]["nvme_format"])
 
+    def test_end_notice_after_success(self):
+        popen = NoticePopen(self.ctx["paths"]["run"], ["ok"], rc=0)
+        action, _d, _tr = self.session(self.LIGNES, self.SECRETS, popen)
+        self.assertEqual(action, "reboot")
+        sortie = "\n".join(self.out)
+        succes = sortie.index("The installation succeeded.")
+        avis = sortie.index("The clock of the installed system comes from")
+        self.assertLess(succes, avis)
+        self.assertIn("(2001-02-03 04:05 UTC)", sortie)
+        self.assertEqual(os.listdir(self.ctx["paths"]["run"]), [])
+
+    def test_no_end_notice_after_failure(self):
+        popen = NoticePopen(self.ctx["paths"]["run"], ["ko"], rc=26)
+        self.session(self.LIGNES, self.SECRETS, popen)
+        self.assertNotIn("The clock of the installed", "\n".join(self.out))
+        self.assertEqual(os.listdir(self.ctx["paths"]["run"]), [])
+
     def test_secrets_read_from_stdin_when_it_is_not_a_terminal(self):
         # Sans terminal, getpass lirait /dev/tty : les phrases viennent de
         # la même entrée que les autres réponses.
@@ -922,6 +962,21 @@ class TestTextual(AsyncCase):
             )
             self.assertEqual(self.popen.doc["answers"]["live.keymap"], "cf")
             self.assertEqual(os.listdir(self.ctx["paths"]["run"]), [])
+            await pilot.press("r")
+        self.assertEqual(app.return_value[:2], ("reboot", None))
+
+    async def test_final_screen_shows_the_notices(self):
+        app = self.app()
+        async with app.run_test(size=(100, 40)) as pilot:
+            await self.settle(app, pilot)
+            avis = [{"code": ei.NOTICE_CLOCK, "time": "2001-02-03 04:05"}]
+            app.push_screen(tui.FinalScreen(0, avis))
+            await self.settle(app, pilot)
+            texte = str(app.screen.query_one("#notices").render())
+            self.assertIn("(2001-02-03 04:05 UTC)", texte)
+            app.push_screen(tui.FinalScreen(0))
+            await self.settle(app, pilot)
+            self.assertEqual(len(app.screen.query("#notices")), 0)
             await pilot.press("r")
         self.assertEqual(app.return_value[:2], ("reboot", None))
 
