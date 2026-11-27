@@ -4,9 +4,12 @@
 package main
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -182,5 +185,138 @@ func TestGestesAChaud(t *testing.T) {
 	}
 	if !strings.HasPrefix(retrait, "delete element") {
 		t.Errorf("retrait : %q", retrait)
+	}
+}
+
+// macDe rend une adresse QEMU distincte pour chaque i < 65536.
+func macDe(i int) string {
+	return fmt.Sprintf("52:54:00:00:%02x:%02x", i>>8, i&0xff)
+}
+
+// Plusieurs déploiements en parallèle posent chacun leur exception en même
+// temps. Chaque ajout relit, modifie et réécrit le fichier entier : sans
+// exclusion, deux écrivains partent de la même liste et le dernier à publier
+// efface l'ajout de l'autre ; avec un fichier temporaire commun, l'un
+// renomme le fichier que l'autre s'apprête à renommer, et le second échoue.
+func TestDesAjoutsSimultanesNePerdentRien(t *testing.T) {
+	b := fichierNeuf(t)
+	const n = 64
+	var wg sync.WaitGroup
+	erreurs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			if _, err := b.Add(macDe(i), fmt.Sprintf("vm-%d", i)); err != nil {
+				erreurs <- err
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(erreurs)
+	for err := range erreurs {
+		t.Errorf("ajout refusé : %v", err)
+	}
+	entries, err := b.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != n {
+		t.Fatalf("%d exceptions sur %d ajoutées", len(entries), n)
+	}
+	restes, _ := filepath.Glob(filepath.Join(filepath.Dir(b.Path), "*.part*"))
+	if len(restes) != 0 {
+		t.Errorf("fichiers temporaires laissés : %v", restes)
+	}
+}
+
+// Ajouts et retraits mêlés : un retrait qui part d'une liste périmée
+// ressusciterait ce qu'un autre vient de retirer, ou effacerait ce qu'un
+// autre vient d'ajouter.
+func TestAjoutsEtRetraitsSimultanes(t *testing.T) {
+	b := fichierNeuf(t)
+	const n = 32
+	for i := 0; i < n; i++ {
+		if _, err := b.Add(macDe(i), "ancienne"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wg sync.WaitGroup
+	erreurs := make(chan error, 2*n)
+	for i := 0; i < n; i++ {
+		wg.Add(2)
+		go func(i int) {
+			defer wg.Done()
+			if _, _, err := b.Del(macDe(i)); err != nil {
+				erreurs <- err
+			}
+		}(i)
+		go func(i int) {
+			defer wg.Done()
+			if _, err := b.Add(macDe(n+i), "neuve"); err != nil {
+				erreurs <- err
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(erreurs)
+	for err := range erreurs {
+		t.Errorf("geste refusé : %v", err)
+	}
+	entries, err := b.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != n {
+		t.Fatalf("%d exceptions, %d attendues : %+v", len(entries), n, entries)
+	}
+	for _, e := range entries {
+		if e.Name != "neuve" {
+			t.Errorf("exception retirée encore présente : %+v", e)
+		}
+	}
+}
+
+// Le cas réel : des PROCESSUS distincts, un par déploiement, lancés par
+// sudo sur le même fichier. Un verrou tenu en mémoire ne les exclurait pas
+// entre eux ; le binaire est donc construit et lancé pour de vrai.
+func TestDesBinairesSimultanesNePerdentRien(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go absent du PATH")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "cache")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("construction : %v\n%s", err, out)
+	}
+	fichier := filepath.Join(dir, "etc", "bypass")
+	const n = 24
+	var wg sync.WaitGroup
+	erreurs := make(chan string, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			cmd := exec.Command(bin, "--lang", "fr",
+				"--bypass-file", fichier,
+				"--bypass-add", macDe(i),
+				"--bypass-name", fmt.Sprintf("vm-%d", i))
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				erreurs <- fmt.Sprintf("%s : %v\n%s", macDe(i), err, out)
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(erreurs)
+	for e := range erreurs {
+		t.Errorf("ajout refusé : %s", e)
+	}
+	entries, err := BypassFile{Path: fichier}.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != n {
+		t.Fatalf("%d exceptions sur %d ajoutées", len(entries), n)
 	}
 }

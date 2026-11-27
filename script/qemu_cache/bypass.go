@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 )
 
 // Le détournement est TRANSPARENT : il vaut pour tout ce qui sort du pont, et
@@ -143,10 +144,52 @@ func (b BypassFile) Load() ([]BypassEntry, error) {
 	return out, nil
 }
 
-// Save réécrit le fichier en entier, par un remplacement atomique : une
-// écriture coupée en deux laisserait une liste tronquée que le prochain
-// démarrage prendrait pour la vérité.
-func (b BypassFile) Save(entries []BypassEntry) error {
+// verrouiller prend le verrou EXCLUSIF de la liste et rend de quoi le lâcher.
+//
+// Chaque geste relit, modifie et réécrit le fichier entier. Sans exclusion,
+// deux déploiements lancés ensemble partent de la même liste, et le dernier
+// à publier efface l'ajout de l'autre sans que rien ne le dise : la VM
+// traverse alors le cache qu'on lui demandait d'éviter.
+//
+// Le verrou porte sur un fichier compagnon « <liste>.lock » et non sur la
+// liste : celle-ci est REMPLACÉE par renommage à chaque écriture, et un
+// verrou pris sur l'ancien inode n'exclurait pas qui ouvre le nouveau.
+// flock(2) exclut aussi bien deux processus que deux descripteurs d'un même
+// processus, et le noyau le lâche à la mort du détenteur : un geste
+// interrompu ne bloque pas les suivants. Le verrou n'est pas réentrant :
+// le reprendre depuis une fonction qui le tient bloquerait pour toujours.
+func (b BypassFile) verrouiller() (func(), error) {
+	if err := os.MkdirAll(filepath.Dir(b.Path), 0o755); err != nil {
+		return nil, err
+	}
+	fh, err := os.OpenFile(b.Path+".lock", os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		err = syscall.Flock(int(fh.Fd()), syscall.LOCK_EX)
+		if err != syscall.EINTR {
+			break
+		}
+	}
+	if err != nil {
+		fh.Close()
+		return nil, fmt.Errorf(T("verrou de %s : %v"), b.Path, err)
+	}
+	return func() {
+		syscall.Flock(int(fh.Fd()), syscall.LOCK_UN)
+		fh.Close()
+	}, nil
+}
+
+// publier écrit la liste par un remplacement atomique ; l'appelant tient le
+// verrou. Une écriture coupée en deux laisserait une liste tronquée que le
+// prochain démarrage prendrait pour la vérité : le contenu va donc dans un
+// fichier temporaire du même répertoire, synchronisé, puis renommé sur la
+// liste. Le temporaire porte un nom PROPRE à chaque écrivain — un nom fixe
+// partagé ferait renommer à l'un le fichier que l'autre s'apprête à
+// renommer, et le second échouerait sur un fichier disparu.
+func (b BypassFile) publier(entries []BypassEntry) error {
 	if err := os.MkdirAll(filepath.Dir(b.Path), 0o755); err != nil {
 		return err
 	}
@@ -162,11 +205,31 @@ func (b BypassFile) Save(entries []BypassEntry) error {
 		}
 		fmt.Fprintf(&sb, "%s %s\n", e.MAC, e.Name)
 	}
-	tmp := b.Path + ".part"
-	if err := os.WriteFile(tmp, []byte(sb.String()), 0o644); err != nil {
+	tmp, err := os.CreateTemp(filepath.Dir(b.Path), filepath.Base(b.Path)+".part-*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, b.Path)
+	// Retiré sur tout chemin d'échec ; après le renommage, le nom n'existe
+	// plus et le retrait ne touche à rien.
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.WriteString(sb.String()); err != nil {
+		tmp.Close()
+		return err
+	}
+	// CreateTemp crée en 0600 : la liste reste lisible de qui la consulte
+	// sans privilège, comme avant.
+	if err := tmp.Chmod(0o644); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), b.Path)
 }
 
 // Add pose une exception et rend la MAC canonique. Reposer une MAC déjà
@@ -178,6 +241,11 @@ func (b BypassFile) Add(mac, nom string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	deverrouiller, err := b.verrouiller()
+	if err != nil {
+		return "", err
+	}
+	defer deverrouiller()
 	entries, err := b.Load()
 	if err != nil {
 		return "", err
@@ -196,7 +264,7 @@ func (b BypassFile) Add(mac, nom string) (string, error) {
 			return entries[i].MAC < entries[j].MAC
 		})
 	}
-	return canon, b.Save(entries)
+	return canon, b.publier(entries)
 }
 
 // Del retire une exception. Rend faux si elle n'y était pas — retirer deux
@@ -206,6 +274,11 @@ func (b BypassFile) Del(mac string) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
+	deverrouiller, err := b.verrouiller()
+	if err != nil {
+		return "", false, err
+	}
+	defer deverrouiller()
 	entries, err := b.Load()
 	if err != nil {
 		return "", false, err
@@ -222,7 +295,7 @@ func (b BypassFile) Del(mac string) (string, bool, error) {
 	if !trouvee {
 		return canon, false, nil
 	}
-	return canon, true, b.Save(reste)
+	return canon, true, b.publier(reste)
 }
 
 // MACs rend les seules adresses, dans l'ordre du fichier.
