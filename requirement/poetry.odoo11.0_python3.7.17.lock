@@ -3685,13 +3685,13 @@ XlsxWriter = ">=0.5.7"
 
 [[package]]
 name = "python-stdnum"
-version = "1.20"
+version = "1.14"
 description = "Python module to handle standardized numbers and codes"
 optional = false
 python-versions = "*"
 files = [
-    {file = "python-stdnum-1.20.tar.gz", hash = "sha256:ad2a2cf2eb025de408210235f36b4ae31252de3186240ccaa8126e117cb82690"},
-    {file = "python_stdnum-1.20-py2.py3-none-any.whl", hash = "sha256:111008e10391d54fb2afad2a10df70d5cb0c6c0a7ec82fec6f022cb8712961d3"},
+    {file = "python-stdnum-1.14.tar.gz", hash = "sha256:fd3a92b8ec82a159c41dbaa3c5397934d090090c92b04e346412e0fd7e6a1b1c"},
+    {file = "python_stdnum-1.14-py2.py3-none-any.whl", hash = "sha256:6389a1e7658e39c37e4f10b42d7a51ce620e031bdeae05158519c218e14ff3b5"},
 ]
 
 [package.extras]
@@ -5495,4 +5495,4 @@ graphics = ["pillow"]
 [metadata]
 lock-version = "2.0"
 python-versions = ">=3.7.16,<3.8"
-content-hash = "f5b0c5ae2cecbd9f24dc30d777bc4654402f445bddc2b0d5e073016f7a8303d6"
+content-hash = "3814bec88bf1c1daea788ab4d2ae721dd354fdb208b25da8ef5c2d91b99ff8b0"
