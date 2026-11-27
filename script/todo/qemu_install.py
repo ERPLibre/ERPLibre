@@ -907,10 +907,17 @@ class QemuInstallMixin:
         # « $el_reflector » vaut « reflector » sur x86_64 et rien ailleurs :
         # le paquet n'existe que là, et une cible introuvable ferait échouer
         # la mise à niveau entière.
+        #
+        # Le trousseau n'est posé que si les dépôts le publient : un portage
+        # communautaire (Arch s390x) signe avec sa propre clé et n'a pas
+        # d'« archlinux-keyring », et le demander arrêtait l'installation sur
+        # « target not found ». Rafraîchir, interroger, poser, puis mettre à
+        # niveau : la séquence qu'Arch documente, en deux transactions.
         up = (
-            "if ! {{ sudo pacman {sync} --needed --noconfirm "
-            "archlinux-keyring && sudo pacman -Su --needed --noconfirm "
-            "$el_reflector; }}; then "
+            "if ! {{ sudo pacman {sync} && {{ "
+            "! pacman -Si archlinux-keyring >/dev/null 2>&1 "
+            "|| sudo pacman -S --needed --noconfirm archlinux-keyring; }} "
+            "&& sudo pacman -Su --needed --noconfirm $el_reflector; }}; then "
         )
         retry = t(
             "pacman full upgrade failed, retrying after a forced refresh"

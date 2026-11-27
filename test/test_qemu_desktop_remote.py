@@ -427,7 +427,9 @@ class TestArchUpgrade(unittest.TestCase):
 
     def test_keyring_then_full_upgrade_with_reflector(self):
         self.assertIn(
-            "pacman -Sy --needed --noconfirm archlinux-keyring "
+            "sudo pacman -Sy && { "
+            "! pacman -Si archlinux-keyring >/dev/null 2>&1 "
+            "|| sudo pacman -S --needed --noconfirm archlinux-keyring; } "
             "&& sudo pacman -Su --needed --noconfirm $el_reflector",
             self.prep,
         )
@@ -860,7 +862,7 @@ class TestItRuns(unittest.TestCase):
         rc, out, log = self.vm.run(_cmd("gnome", distro="arch"))
         self.assertEqual(0, rc, out)
         self.assertLess(
-            _indice(log, "pacman -Sy --needed --noconfirm archlinux-keyring"),
+            _indice(log, "pacman -S --needed --noconfirm archlinux-keyring"),
             _indice(log, "pacman -Su --needed --noconfirm"),
         )
         self.assertLess(
@@ -891,13 +893,43 @@ class TestItRuns(unittest.TestCase):
         self.vm.grdctl()
         rc, out, log = self.vm.run(_cmd("gnome", distro="arch"))
         self.assertEqual(0, rc, out)
-        self.assertIn(
-            "pacman -Syy --needed --noconfirm archlinux-keyring", log
+        self.assertIn("pacman -Syy", log)
+        self.assertGreater(
+            sum(
+                ligne == "pacman -S --needed --noconfirm archlinux-keyring"
+                for ligne in log
+            ),
+            1,
+            log,
         )
         self.assertIn(
             "pacman -S --needed --noconfirm gnome gdm "
             "gnome-remote-desktop openssl",
             log,
+        )
+
+    def test_a_repository_without_keyring_still_upgrades(self):
+        # Portage communautaire (Arch s390x) : sa propre clé, aucun
+        # archlinux-keyring à poser.
+        self.vm.stub(
+            "pacman",
+            '[ "$1" = -Si ] && [ "$2" = archlinux-keyring ] && exit 1; '
+            "exit 0",
+        )
+        self.vm.grdctl()
+        rc, out, log = self.vm.run(_cmd("gnome", distro="arch"))
+        self.assertEqual(0, rc, out)
+        self.assertFalse(
+            any(
+                ligne.startswith("pacman -S --needed")
+                and "archlinux-keyring" in ligne
+                for ligne in log
+            ),
+            log,
+        )
+        self.assertLess(
+            _indice(log, "pacman -Su --needed --noconfirm"),
+            _indice(log, "pacman -S --needed --noconfirm gnome gdm"),
         )
 
     def test_a_failed_upgrade_stops_everything(self):
