@@ -1584,19 +1584,34 @@ class QemuManageMixin:
         """Affiche une commande sudo/virsh, demande o/N, puis la lance.
 
         Rend True si elle a été lancée et a rendu 0 ; un refus ou un code
-        non nul rend False, et le code est affiché. PATH assaini comme pour
-        virt-xml : une commande système ne doit pas s'amorcer sur le venv."""
-        cmd = sudo_prefix() + " ".join(shlex.quote(c) for c in argv)
-        print(f"\n{t('Will execute:')} {cmd}")
+        non nul rend False, et le code est affiché."""
+        return self._qemu_run_all_shown([argv])
+
+    def _qemu_run_all_shown(self, argvs):
+        """Affiche TOUTES les commandes, demande un seul o/N, les lance.
+
+        Elles partent dans l'ordre, et la première qui rend un code non nul
+        arrête la suite : la suivante supposait son effet. Rend True si
+        toutes ont rendu 0. PATH assaini comme pour virt-xml : une commande
+        système ne doit pas s'amorcer sur le venv."""
+        cmds = [
+            sudo_prefix() + " ".join(shlex.quote(c) for c in argv)
+            for argv in argvs
+        ]
+        if not cmds:
+            return False
+        for cmd in cmds:
+            print(f"\n{t('Will execute:')} {cmd}")
         if not self._is_yes(input(t("Apply these changes? (y/N): "))):
             print(t("Cancelled."))
             return False
-        rc = self.execute.exec_command_live(
-            cmd, source_erplibre=False, new_env={"PATH": system_path()}
-        )
-        if rc != 0:
-            print(f"  ⚠ {t('Command failed.')} {t('exit code:')} {rc}")
-            return False
+        for cmd in cmds:
+            rc = self.execute.exec_command_live(
+                cmd, source_erplibre=False, new_env={"PATH": system_path()}
+            )
+            if rc != 0:
+                print(f"  ⚠ {t('Command failed.')} {t('exit code:')} {rc}")
+                return False
         return True
 
     def _qemu_balloon_live(self, names):
@@ -1632,6 +1647,17 @@ class QemuManageMixin:
             ]
             if plafonds:
                 state["max_mem_mib"] = min(plafonds)
+            # virtio-mem : la vue vivante porte ce qui est branché, la
+            # définition borne ce que « --config » peut y écrire. Un
+            # périphérique absent de l'une ou de l'autre n'est pas proposé.
+            vivant, defini = state.get("vmem"), persistant.get("vmem")
+            if vivant and defini:
+                state["vmem"] = dict(
+                    vivant,
+                    size_mib=min(vivant["size_mib"], defini["size_mib"]),
+                )
+            else:
+                state["vmem"] = None
             if not state.get("balloon"):
                 print(f"  ⚠ {t('this VM has no balloon device')}")
                 continue
@@ -1651,26 +1677,36 @@ class QemuManageMixin:
                         f" {t('RAM left untouched')}"
                     )
                     continue
-            if hw.stats_lag(stats):
+            vmem = state.get("vmem") or {}
+            branche = vmem.get("current_mib") or 0
+            boot = state.get("max_mem_mib")
+            total = hw.guest_ram_mib(
+                (stats.get("actual") or 0) // 1024, boot, branche
+            )
+            if hw.stats_lag(stats, total * 1024):
                 # Le rapport décrit la RAM d'avant un changement récent : le
                 # suivant arrive à la période de collecte, 5 s quand ce menu
                 # l'a armée. Encore en retard, le plan refuse.
                 time.sleep(6)
                 stats = hw.parse_dommemstat(self._qemu_dommemstat_raw(name))
             actual = (stats.get("actual") or 0) // 1024
-            used = (
-                max(0, stats.get("actual", 0) - stats.get("usable", 0)) // 1024
-            )
-            print(
-                f"  RAM {hw.fmt_mib(actual)}"
+            total = hw.guest_ram_mib(actual, boot, branche)
+            used = max(0, total - (stats.get("usable") or 0) // 1024)
+            ligne = (
+                f"  RAM {hw.fmt_mib(total)}"
                 f" · {t('RAM max')} {hw.fmt_mib(state.get('max_mem_mib'))}"
-                f" · {t('used by the guest')} {hw.fmt_mib(used)}"
             )
+            if vmem:
+                ligne += (
+                    f" · virtio-mem {hw.fmt_mib_or_zero(branche)}"
+                    f"/{hw.fmt_mib(vmem.get('size_mib'))}"
+                )
+            print(f"{ligne} · {t('used by the guest')} {hw.fmt_mib(used)}")
             want = hw.parse_ram(input(f"  {t('New RAM (e.g. 6G):')} "))
             if not want:
                 print(t("Cancelled."))
                 continue
-            plan = hw.live_ram_plan(
+            plan = hw.live_memory_plan(
                 state,
                 stats,
                 want,
@@ -1683,9 +1719,12 @@ class QemuManageMixin:
                 print(f"  ⚠ {plan['reason']}")
                 continue
             print(f"  - {plan['what']}")
-            if not self._qemu_run_shown(plan["cmd"]):
+            if not self._qemu_run_all_shown(plan["cmds"]):
                 continue
-            self._qemu_balloon_follow(name, want)
+            if plan["follow"] == "vmem":
+                self._qemu_vmem_follow(name, plan["target_mib"], branche)
+            else:
+                self._qemu_balloon_follow(name, plan["target_mib"])
 
     def _qemu_balloon_actual(self, name):
         """« actual » de dommemstat en Mio, None si illisible."""
@@ -1696,24 +1735,24 @@ class QemuManageMixin:
             return None
         return stats["actual"] // 1024
 
-    def _qemu_balloon_follow(self, name, want, read_actual=None):
-        """Suit « actual » jusqu'à `want` (Mio), puis dit où le ballon est.
+    def _qemu_mem_follow(self, read_mib, want, label, fmt=None):
+        """Suit une taille lue par `read_mib()` jusqu'à `want` (Mio).
 
-        `read_actual` rend la taille du ballon en Mio, ou None quand elle
-        est illisible ; par défaut, « virsh dommemstat » de `name`. Elle est
-        relue toutes les BALLOON_POLL_S secondes ; le temps se compte en
+        `read_mib` rend des Mio, ou None quand la valeur est illisible. La
+        relit toutes les BALLOON_POLL_S secondes ; le temps se compte en
         relevés, pas à l'horloge. Sur un terminal, la valeur se réécrit sur
-        place ; ailleurs, seule la dernière s'imprime. S'arrête sur
-        hw.balloon_wait_state ou sur Ctrl+C, qui ne fait que quitter
-        l'écran : le ballon continue vers la cible."""
+        place, précédée de `label` ; ailleurs, seule la dernière s'imprime.
+        S'arrête sur hw.balloon_wait_state ou sur Ctrl+C, qui ne fait que
+        quitter l'écran : la mémoire continue vers la cible. Rend (état,
+        dernière valeur), l'état valant aussi « unreadable »."""
         from script.todo import qemu_hardware as hw
 
-        lire = read_actual or (lambda: self._qemu_balloon_actual(name))
+        fmt = fmt or hw.fmt_mib
         tty = sys.stdout.isatty()
         actual, last, idle, elapsed, state = 0, None, 0, 0, "moving"
         try:
             while True:
-                lu = lire()
+                lu = read_mib()
                 if lu is None:
                     state = "unreadable"
                     break
@@ -1725,8 +1764,7 @@ class QemuManageMixin:
                     break
                 if tty:
                     print(
-                        f"\r  {t('Balloon now at:')} {hw.fmt_mib(actual)}"
-                        f" → {hw.fmt_mib(want)}   ",
+                        f"\r  {label} {fmt(actual)} → {fmt(want)}   ",
                         end="",
                         flush=True,
                     )
@@ -1737,7 +1775,58 @@ class QemuManageMixin:
             state = "timeout"
         if tty:
             print("\r", end="")
-        print(f"  {t('Balloon now at:')} {hw.fmt_mib(actual)}" + " " * 12)
+        print(f"  {label} {fmt(actual)}" + " " * 12)
+        return state, actual
+
+    def _qemu_vmem_follow(self, name, req, start_mib):
+        """Suit le <current> du virtio-mem jusqu'à `req` Mio branchés.
+
+        <current> n'existe que dans le XML vivant, relu à chaque tour.
+        `start_mib` est la valeur d'avant la commande : un invité arrêté
+        là sans avoir rien branché n'a probablement pas de pilote
+        virtio_mem, et un invité qui débranche s'arrête sur les blocs qu'il
+        ne peut pas libérer — chacun le dit à sa façon."""
+        from script.todo import qemu_hardware as hw
+
+        def lire():
+            vmem = hw.hw_state(self._qemu_dumpxml(name, inactive=False))
+            return (vmem.get("vmem") or {}).get("current_mib")
+
+        state, last = self._qemu_mem_follow(
+            lire, req, t("virtio-mem now at:"), fmt=hw.fmt_mib_or_zero
+        )
+        if state == "stalled":
+            if req > start_mib and last == start_mib:
+                print(
+                    "  ⚠ "
+                    + t(
+                        "the guest plugged nothing: is its virtio_mem driver"
+                        " loaded (Linux 5.8 or later)?"
+                    )
+                )
+            elif req < last:
+                print(
+                    "  ⚠ "
+                    + t(
+                        "the guest stopped short: memory blocks still in"
+                        " use cannot be unplugged"
+                    )
+                )
+            else:
+                print(f"  ⚠ {t('virtio-mem stopped short of the target')}")
+        elif state == "timeout":
+            print(f"  {t('virtio-mem keeps moving toward the target')}")
+        elif state == "unreadable":
+            print(f"  ⚠ {t('virtio-mem size unreadable.')}")
+
+    def _qemu_balloon_follow(self, name, want, read_actual=None):
+        """Suit « actual » jusqu'à `want` (Mio), puis dit où le ballon est.
+
+        `read_actual` rend la taille du ballon en Mio, ou None quand elle
+        est illisible ; par défaut, « virsh dommemstat » de `name`. Le suivi
+        lui-même est _qemu_mem_follow."""
+        lire = read_actual or (lambda: self._qemu_balloon_actual(name))
+        state, _last = self._qemu_mem_follow(lire, want, t("Balloon now at:"))
         if state == "stalled":
             print(f"  ⚠ {t('the balloon stopped short of the target')}")
         elif state == "timeout":

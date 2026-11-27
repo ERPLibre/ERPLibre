@@ -850,5 +850,347 @@ class LeChampDuFormulaireDeDeploiement(unittest.TestCase):
         )
 
 
+def stats_txt(actual=8192, usable=6144, available=6500, last=10**10):
+    """Sortie de « virsh dommemstat », tailles en Mio converties en KiB."""
+    return (
+        f"actual {actual * 1024}\n"
+        f"unused {usable * 1024}\n"
+        f"available {available * 1024}\n"
+        f"usable {usable * 1024}\n"
+        f"last_update {last}\n"
+    )
+
+
+def virsh(*args):
+    return ["virsh", "--connect", "qemu:///system", *args]
+
+
+class LaRamAChaudParVirtioMem(unittest.TestCase):
+    """live_memory_plan : RAM de démarrage 8 Go, virtio-mem de 8 Go."""
+
+    def _plan(self, want, doc=None, host=32768, **stats):
+        st = hw.hw_state(doc or xml_vmem(current=0))
+        releve = hw.parse_dommemstat(stats_txt(**stats))
+        return hw.live_memory_plan(st, releve, want, host, now=10**10)
+
+    def test_without_a_device_it_is_the_balloon_plan(self):
+        plan = self._plan(
+            6144, doc=xml_plat(16384, 4096), actual=4096, usable=3000
+        )
+        self.assertTrue(plan["ok"], plan["reason"])
+        self.assertEqual(
+            [virsh("setmem", NOM, "6144M", "--live", "--config")],
+            plan["cmds"],
+        )
+        self.assertEqual(
+            ("balloon", 6144), (plan["follow"], plan["target_mib"])
+        )
+
+    def test_below_the_boot_ram_with_nothing_plugged_is_the_balloon(self):
+        plan = self._plan(6144, actual=4096, usable=3000)
+        self.assertTrue(plan["ok"], plan["reason"])
+        self.assertEqual("balloon", plan["follow"])
+        self.assertIn("setmem", plan["cmds"][0])
+
+    def test_a_target_is_aligned_up_to_the_block(self):
+        plan = self._plan(10001)
+        self.assertTrue(plan["ok"], plan["reason"])
+        # Deux appels : réunis, libvirt compare l'adresse du périphérique
+        # en marche à celle, absente, de la définition, et refuse.
+        self.assertEqual(
+            [
+                virsh(
+                    "update-memory-device",
+                    NOM,
+                    "--requested-size",
+                    "1810M",
+                    portee,
+                )
+                for portee in ("--live", "--config")
+            ],
+            plan["cmds"],
+        )
+        self.assertEqual(("vmem", 1810), (plan["follow"], plan["target_mib"]))
+        self.assertIn("→ 9,8 Go", plan["what"])
+        self.assertIn("(virtio-mem 0 → 1,8 Go)", plan["what"])
+
+    def test_an_inflated_balloon_is_deflated_first(self):
+        plan = self._plan(10001, actual=4096, usable=3000)
+        self.assertTrue(plan["ok"], plan["reason"])
+        self.assertEqual(
+            virsh("setmem", NOM, "8192M", "--live", "--config"),
+            plan["cmds"][0],
+        )
+        self.assertEqual("update-memory-device", plan["cmds"][1][3])
+        self.assertEqual("update-memory-device", plan["cmds"][2][3])
+        self.assertEqual(3, len(plan["cmds"]))
+
+    def test_above_the_device_is_refused_with_the_ceiling(self):
+        plan = self._plan(20480)
+        self.assertFalse(plan["ok"])
+        self.assertFalse(plan["cmds"])
+        self.assertIn(
+            hw.t("above the virtio-mem ceiling of the VM") + " (16 Go)",
+            plan["reason"],
+        )
+
+    def test_below_the_boot_ram_while_plugged_is_refused(self):
+        doc = xml_vmem(requested=2048, current=2048)
+        plan = self._plan(6144, doc=doc, actual=10240, usable=8000)
+        self.assertFalse(plan["ok"])
+        self.assertIn(
+            hw.t("below the boot RAM while virtio-mem memory is plugged")
+            + " (8 Go)",
+            plan["reason"],
+        )
+
+    def test_a_block_the_guest_keeps_counts_as_unplugged(self):
+        # Rien de demandé, un bloc de 2 Mio que l'invité ne libère pas : le
+        # suivi s'arrête là, à la tolérance près, et le ballon prend le relais.
+        doc = xml_vmem(requested=0, current=2)
+        plan = self._plan(6144, doc=doc, actual=8192, usable=6144)
+        self.assertTrue(plan["ok"], plan["reason"])
+        self.assertEqual("balloon", plan["follow"])
+        self.assertEqual(
+            [virsh("setmem", NOM, "6144M", "--live", "--config")],
+            plan["cmds"],
+        )
+
+    def test_a_larger_remainder_is_named_rather_than_blamed_on_the_ram(self):
+        doc = xml_vmem(requested=0, current=64)
+        plan = self._plan(6144, doc=doc, actual=8192, usable=6144)
+        self.assertFalse(plan["ok"])
+        self.assertFalse(plan["cmds"])
+        self.assertIn(
+            hw.t("the guest still holds virtio-mem memory it cannot unplug")
+            + " (64 Mo)",
+            plan["reason"],
+        )
+        self.assertNotIn(hw.t("first bring the RAM to it"), plan["reason"])
+
+    def test_below_the_used_memory_plus_margin_is_refused(self):
+        """actual 10240 (branché compris) - usable 1024 = 9216 occupés."""
+        doc = xml_vmem(requested=2048, current=2048)
+        plan = self._plan(9600, doc=doc, actual=10240, usable=1024)
+        self.assertFalse(plan["ok"])
+        self.assertIn(
+            hw.t("below the memory the guest uses, plus a margin"),
+            plan["reason"],
+        )
+        self.assertTrue(
+            self._plan(9728, doc=doc, actual=10240, usable=1024)["ok"]
+        )
+
+    def test_an_increase_the_host_cannot_cover_is_refused(self):
+        """+8192 demandés, marge 512 : il faut 8704 disponibles."""
+        self.assertFalse(self._plan(16384, host=8703)["ok"])
+        self.assertTrue(self._plan(16384, host=8704)["ok"])
+
+    def test_the_same_size_launches_nothing(self):
+        doc = xml_vmem(requested=2048, current=2048)
+        plan = self._plan(10240, doc=doc, actual=10240)
+        self.assertFalse(plan["ok"])
+        self.assertEqual(hw.t("Nothing to change."), plan["reason"])
+
+    def test_a_decrease_warns_that_it_may_stop_short(self):
+        doc = xml_vmem(requested=4096, current=4096)
+        plan = self._plan(10240, doc=doc, actual=12288, usable=8000, host=0)
+        self.assertTrue(plan["ok"], plan["reason"])
+        self.assertIn(
+            hw.t(
+                "the guest unplugs only the memory blocks it can free:"
+                " it may stop short"
+            ),
+            plan["warnings"],
+        )
+        self.assertEqual(2, len(plan["cmds"]))
+        self.assertEqual("2048M", plan["cmds"][0][6])
+
+    def test_a_lagging_report_is_measured_against_the_guest_total(self):
+        """2 Go branchés sur 8 Go de démarrage : l'invité a 10 Go. Un
+        « usable » de 9000 dépasse « actual » sans retard ; 12000 dépasse
+        tout ce que l'invité a, le rapport précède le dernier changement."""
+        doc = xml_vmem(requested=2048, current=2048)
+        self.assertTrue(
+            self._plan(9216, doc=doc, actual=8192, usable=9000)["ok"]
+        )
+        plan = self._plan(9216, doc=doc, actual=8192, usable=12000)
+        self.assertFalse(plan["ok"])
+        self.assertIn(
+            hw.t(
+                "the guest statistics predate the last change:"
+                " try again in a few seconds"
+            ),
+            plan["reason"],
+        )
+
+    def test_plugged_memory_is_not_a_balloon_to_deflate(self):
+        """2 Go branchés, ballon plein (actual = 8 Go de démarrage) : QEMU ne
+        compte pas la part virtio-mem dans « actual ». Une baisse ne débranche
+        que le périphérique, sans « setmem », que libvirt refuserait au-dessus
+        de la RAM de démarrage."""
+        doc = xml_vmem(requested=2048, current=2048)
+        plan = self._plan(9216, doc=doc, actual=8192, usable=7000)
+        self.assertTrue(plan["ok"], plan["reason"])
+        self.assertEqual(
+            ["update-memory-device"] * 2, [c[3] for c in plan["cmds"]]
+        )
+        self.assertNotIn(
+            hw.t("the balloon is deflated first"), plan["warnings"]
+        )
+        self.assertIn("RAM 10 Go → 9 Go", plan["what"])
+
+    def test_a_decrease_deflates_an_inflated_balloon_first(self):
+        """4 Go branchés, ballon de 3 Go (actual 5120 sur 8 Go de démarrage) :
+        sans le dégonfler, l'invité finirait vers 5,5 Go pour 8 Go occupés.
+        « setmem » vise la RAM de démarrage, pas la cible : le ballon ne
+        couvre qu'elle, et libvirt refuse plus haut."""
+        doc = xml_vmem(requested=4096, current=4096)
+        plan = self._plan(8704, doc=doc, actual=5120, usable=1024)
+        self.assertTrue(plan["ok"], plan["reason"])
+        self.assertEqual(
+            [
+                virsh("setmem", NOM, "8192M", "--live", "--config"),
+                virsh(
+                    "update-memory-device",
+                    NOM,
+                    "--requested-size",
+                    "512M",
+                    "--live",
+                ),
+                virsh(
+                    "update-memory-device",
+                    NOM,
+                    "--requested-size",
+                    "512M",
+                    "--config",
+                ),
+            ],
+            plan["cmds"],
+        )
+        self.assertIn(hw.t("the balloon is deflated first"), plan["warnings"])
+        self.assertIn("RAM 9 Go → 8,5 Go", plan["what"])
+
+    def test_deflating_before_a_decrease_needs_the_host(self):
+        """Le pic à 12 Go part de 9 Go vus : 3 Go plus la marge."""
+        doc = xml_vmem(requested=4096, current=4096)
+        lance = lambda host: self._plan(  # noqa: E731
+            8704, doc=doc, actual=5120, usable=1024, host=host
+        )
+        self.assertFalse(lance(3583)["ok"])
+        self.assertIn(
+            hw.t("the host lacks available memory"), lance(3583)["reason"]
+        )
+        self.assertTrue(lance(3584)["ok"])
+
+    def test_guest_ram_counts_plugged_memory_once(self):
+        self.assertEqual(10240, hw.guest_ram_mib(10240, 8192, 2048))
+        self.assertEqual(10240, hw.guest_ram_mib(8192, 8192, 2048))
+        self.assertEqual(4096, hw.guest_ram_mib(4096, 8192, 0))
+
+
+class LeMenuAChaudVirtioMem(unittest.TestCase):
+    """_qemu_balloon_live sur une VM à virtio-mem : ce qui se lance, et le
+    suivi du <current> lu dans le XML vivant."""
+
+    def _todo(self, courants, actual=4096, rc=0):
+        todo = TODO.__new__(TODO)
+        todo._qemu_domstate = lambda name: "running"
+        suite = iter(courants)
+        dernier = {"v": courants[0]}
+
+        def dump(name, inactive=True):
+            if inactive:
+                return xml_vmem()
+            dernier["v"] = next(suite, dernier["v"])
+            return xml_vmem(current=dernier["v"])
+
+        todo._qemu_dumpxml = dump
+        todo._qemu_dommemstat_raw = lambda name: stats_txt(
+            actual=actual, usable=3000
+        )
+        todo._qemu_host_mem_available = lambda: 32768
+        todo.launched = []
+        todo.execute = mock.Mock()
+
+        def lance(cmd, **kw):
+            todo.launched.append(cmd)
+            return rc
+
+        todo.execute.exec_command_live = lance
+        return todo
+
+    def _run(self, todo, answers):
+        it = iter(answers)
+        out = io.StringIO()
+        with (
+            mock.patch("builtins.input", lambda *a: next(it, "")),
+            mock.patch("script.todo.qemu_manage.time.sleep"),
+            mock.patch(
+                "script.todo.qemu_manage.time.time", return_value=10**10
+            ),
+            contextlib.redirect_stdout(out),
+        ):
+            todo._qemu_balloon_live([NOM])
+        return out.getvalue()
+
+    def test_both_commands_are_shown_then_run_on_one_yes(self):
+        todo = self._todo([0, 0, 1024, 2048])
+        out = self._run(todo, ["10G", "o"])
+        self.assertEqual(3, out.count(hw.t("Will execute:")))
+        self.assertEqual(3, len(todo.launched))
+        self.assertIn("setmem", todo.launched[0])
+        self.assertIn("8192M --live --config", todo.launched[0])
+        self.assertIn("--requested-size 2048M --live", todo.launched[1])
+        self.assertIn("--requested-size 2048M --config", todo.launched[2])
+        self.assertIn(hw.t("virtio-mem now at:") + " 2 Go", out)
+        self.assertIn("virtio-mem 0/8 Go", out)
+        self.assertEqual(1, out.count("⚠"))
+        self.assertIn(hw.t("the balloon is deflated first"), out)
+
+    def test_a_failed_first_command_stops_the_second(self):
+        todo = self._todo([0], rc=1)
+        out = self._run(todo, ["10G", "o"])
+        self.assertEqual(1, len(todo.launched))
+        self.assertIn(hw.t("Command failed."), out)
+        self.assertNotIn(hw.t("virtio-mem now at:"), out)
+
+    def test_no_means_nothing_runs(self):
+        todo = self._todo([0])
+        self._run(todo, ["10G", "n"])
+        self.assertEqual([], todo.launched)
+
+    def test_a_guest_that_plugs_nothing_gets_the_driver_hint(self):
+        todo = self._todo([0], actual=8192)
+        out = self._run(todo, ["10G", "o"])
+        self.assertEqual(2, len(todo.launched))
+        self.assertIn(
+            hw.t(
+                "the guest plugged nothing: is its virtio_mem driver loaded"
+                " (Linux 5.8 or later)?"
+            ),
+            out,
+        )
+
+    def test_a_shrink_that_stops_short_says_why(self):
+        todo = TODO.__new__(TODO)
+        todo._qemu_dumpxml = lambda name, inactive=True: xml_vmem(
+            requested=1024, current=3072
+        )
+        out = io.StringIO()
+        with (
+            mock.patch("script.todo.qemu_manage.time.sleep"),
+            contextlib.redirect_stdout(out),
+        ):
+            todo._qemu_vmem_follow(NOM, 1024, 4096)
+        self.assertIn(
+            hw.t(
+                "the guest stopped short: memory blocks still in use cannot"
+                " be unplugged"
+            ),
+            out.getvalue(),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

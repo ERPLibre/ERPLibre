@@ -27481,6 +27481,63 @@ TRANSLATIONS = {
         "fr": "virtio-mem : VM x86_64 seulement",
         "en": "virtio-mem: x86_64 VMs only",
     },
+    # virtio-mem : RAM d'une VM allumée.
+    "above the virtio-mem ceiling of the VM": {
+        "fr": "au-dessus du plafond virtio-mem de la VM",
+        "en": "above the virtio-mem ceiling of the VM",
+    },
+    "raise it with the VM shut off (hardware form)": {
+        "fr": "le relever VM éteinte (formulaire matériel)",
+        "en": "raise it with the VM shut off (hardware form)",
+    },
+    "below the boot RAM while virtio-mem memory is plugged": {
+        "fr": "sous la RAM de démarrage alors que de la mémoire virtio-mem est branchée",
+        "en": "below the boot RAM while virtio-mem memory is plugged",
+    },
+    "the guest still holds virtio-mem memory it cannot unplug": {
+        "fr": "l'invité garde de la mémoire virtio-mem qu'il ne peut pas débrancher",
+        "en": "the guest still holds virtio-mem memory it cannot unplug",
+    },
+    "wait for it, or restart the VM": {
+        "fr": "attendre qu'il la libère, ou redémarrer la VM",
+        "en": "wait for it, or restart the VM",
+    },
+    "first bring the RAM to it": {
+        "fr": "y ramener d'abord la RAM",
+        "en": "first bring the RAM to it",
+    },
+    "the balloon is deflated first": {
+        "fr": "le ballon est d'abord dégonflé",
+        "en": "the balloon is deflated first",
+    },
+    "the guest unplugs only the memory blocks it can free: it may stop short": {
+        "fr": "l'invité ne débranche que les blocs qu'il peut libérer : il peut s'arrêter avant",
+        "en": "the guest unplugs only the memory blocks it can free: it may stop short",
+    },
+    "virtio-mem now at:": {
+        "fr": "virtio-mem maintenant à :",
+        "en": "virtio-mem now at:",
+    },
+    "the guest plugged nothing: is its virtio_mem driver loaded (Linux 5.8 or later)?": {
+        "fr": "l'invité n'a rien branché : son pilote virtio_mem est-il chargé (Linux 5.8 ou plus) ?",
+        "en": "the guest plugged nothing: is its virtio_mem driver loaded (Linux 5.8 or later)?",
+    },
+    "the guest stopped short: memory blocks still in use cannot be unplugged": {
+        "fr": "l'invité s'est arrêté avant : des blocs mémoire encore utilisés ne se débranchent pas",
+        "en": "the guest stopped short: memory blocks still in use cannot be unplugged",
+    },
+    "virtio-mem stopped short of the target": {
+        "fr": "virtio-mem s'est arrêté avant la cible",
+        "en": "virtio-mem stopped short of the target",
+    },
+    "virtio-mem keeps moving toward the target": {
+        "fr": "virtio-mem continue vers la cible",
+        "en": "virtio-mem keeps moving toward the target",
+    },
+    "virtio-mem size unreadable.": {
+        "fr": "Taille virtio-mem illisible.",
+        "en": "virtio-mem size unreadable.",
+    },
 }
 
 

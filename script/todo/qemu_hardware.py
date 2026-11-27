@@ -16,7 +16,8 @@ module tient la logique pure de ce moment-là.
 - parse_dommemstat(...) / live_ram_plan(...) : la RAM d'une VM ALLUMÉE,
   déplacée par le ballon virtio entre ~0 et son <memory>, jamais au-delà.
 - virtio-mem : un périphérique mémoire branché par blocs au-delà de la RAM
-  de démarrage, posé, redimensionné ou retiré VM éteinte par hw_plan.
+  de démarrage, posé, redimensionné ou retiré VM éteinte par hw_plan, et
+  dont live_memory_plan règle la taille demandée VM allumée.
 
 Aucune commande n'est lancée ici : `todo.py` les exécute, sous sudo, et les
 affiche avant. Le plan reste donc vérifiable sans hyperviseur.
@@ -1200,6 +1201,25 @@ def balloon_wait_state(want_mib, actual_mib, idle_s, elapsed_s) -> str:
     return "moving"
 
 
+def _live_guards(state, stats, want_mib, now=None) -> str:
+    """Refus communs aux plans à chaud de libvirt ; '' sans opposition.
+
+    Une VM sans nom lisible, sans ballon, dont le pilote invité ne publie
+    pas de compteurs récents, ou une cible illisible : sans les compteurs,
+    la mémoire occupée de l'invité n'est pas connue, et rien ne borne une
+    baisse.
+    """
+    if not (state.get("name") or ""):
+        return t("Unreadable VM definition.")
+    if not state.get("balloon"):
+        return t("this VM has no balloon device")
+    if not guest_reports(stats, now):
+        return t("the guest balloon driver reports no statistics")
+    if not positive_int(want_mib, 0):
+        return t("unreadable RAM value")
+    return ""
+
+
 def _live_ram_bounds(
     stats, want_mib, max_mib, host_avail_mib, max_hint, now=None
 ) -> dict:
@@ -1277,28 +1297,17 @@ def live_ram_plan(state, stats, want_mib, host_avail_mib, now=None) -> dict:
     n'existe que si `ok`.
 
     Le ballon déplace la RAM entre ~0 et le plafond fixé au démarrage,
-    jamais au-delà. Refusé : sans nom ; sans ballon ; puis tout ce que
+    jamais au-delà. Refusé : ce que refuse _live_guards, puis tout ce que
     refuse _live_ram_bounds.
 
     « setmem » reçoit la taille suffixée « M » — des mébioctets pour virsh,
     sans suffixe il compterait en KiB — et « --live --config » : la cible
     vaut tout de suite et survit au prochain démarrage.
     """
-    name = state.get("name") or ""
-    if not name:
-        return {
-            "ok": False,
-            "reason": t("Unreadable VM definition."),
-            "what": "",
-            "warnings": [],
-        }
-    if not state.get("balloon"):
-        return {
-            "ok": False,
-            "reason": t("this VM has no balloon device"),
-            "what": "",
-            "warnings": [],
-        }
+    refus = _live_guards(state, stats, want_mib, now)
+    if refus:
+        return {"ok": False, "reason": refus, "what": "", "warnings": []}
+    name = state["name"]
     out = _live_ram_bounds(
         stats,
         want_mib,
@@ -1389,6 +1398,198 @@ def pve_live_ram_plan(view, node, vmid, want_mib, host_avail_mib, now=None):
             + " "
             + fmt_mib(view.get("min_mib") or view.get("max_mib"))
         )
+    return out
+
+
+def guest_ram_mib(actual_mib, boot_mib, vmem_current_mib) -> int:
+    """RAM de l'invité, en Mio : le ballon et ce que virtio-mem a branché.
+
+    « actual » au-dessus de la RAM de démarrage (à la tolérance près) prouve
+    que QEMU y compte déjà la mémoire virtio-mem branchée : elle est alors
+    le total. En dessous, rien ne le prouve, et la part branchée
+    `vmem_current_mib` s'y ajoute.
+    """
+    actual = positive_int(actual_mib, 0)
+    boot = positive_int(boot_mib, 0)
+    if actual > boot + BALLOON_TOLERANCE_MIB:
+        return actual
+    return actual + positive_int(vmem_current_mib, 0)
+
+
+def fmt_mib_or_zero(mib) -> str:
+    """fmt_mib, mais « 0 » pour rien : un virtio-mem vide n'est pas « ? »."""
+    return fmt_mib(mib) if positive_int(mib, 0) else "0"
+
+
+def live_memory_plan(state, stats, want_mib, host_avail_mib, now=None):
+    """Plan de la RAM d'une VM ALLUMÉE, par le ballon puis par virtio-mem.
+
+    Rend {ok, reason, what, cmds, warnings, follow, target_mib} : `cmds`
+    est la liste des commandes, dans l'ordre, `follow` dit quoi suivre
+    ensuite — « balloon » (« actual » vers `target_mib` Mio) ou « vmem »
+    (le <current> du périphérique vers `target_mib`, la taille demandée).
+
+    Sans virtio-mem, ou sous la RAM de démarrage quand rien n'y est ni
+    demandé ni branché : le plan du ballon, live_ram_plan, tel quel.
+
+    Au-delà, la RAM de démarrage B (le plafond du ballon) plus la taille
+    demandée au périphérique fait la cible. La taille demandée s'aligne au
+    bloc SUPÉRIEUR — libvirt refuse une taille hors bloc, virsh ne l'aligne
+    pas — et ne dépasse jamais la taille du périphérique, elle-même
+    alignée. Mêmes refus que le ballon (mémoire occupée de l'invité plus
+    LIVE_MARGIN_MIB, MemAvailable de l'hôte), plus : au-dessus de B plus la
+    taille du périphérique, et sous B tant que de la mémoire virtio-mem est
+    demandée ou branchée — une cible à B la débranche d'abord, le ballon
+    descend ensuite. Rien de demandé, un reste branché d'au plus
+    BALLOON_TOLERANCE_MIB compte pour débranché : l'invité garde parfois un
+    bloc qu'il ne peut pas libérer, et le suivi s'arrête déjà là. Au-delà,
+    le refus nomme ce reste, qu'un redémarrage ne rebranche pas.
+
+    Un ballon gonflé garde ses pages quoi que devienne le périphérique : en
+    hausse, il retiendrait la mémoire branchée ; en baisse, l'invité
+    finirait sous la cible de tout ce qu'il retient, sous sa mémoire
+    occupée peut-être. Le plan le dégonfle donc d'abord, hausse comme
+    baisse, par « setmem » à la RAM de démarrage : le ballon ne couvre
+    qu'elle — « actual » n'y compte pas la part virtio-mem, et libvirt
+    refuse un « setmem » au-dessus. La MemAvailable de l'hôte doit couvrir
+    le pic, RAM de démarrage plus la plus grande des parts branchée et
+    demandée. « --config » garde <currentMemory> à la RAM de démarrage,
+    qu'un démarrage suivant ne regonfle pas.
+
+    « update-memory-device » ne nomme pas d'alias : avec « --config »,
+    virsh lit la définition, qui n'en a pas, et le plan ne pose jamais plus
+    d'un virtio-mem. Il part en deux appels, « --live » puis « --config » :
+    réunis, virsh compare le périphérique de la définition, sans adresse, à
+    celui de la VM, dont QEMU a fixé l'adresse au démarrage, et libvirt
+    refuse (« cannot modify memory address »).
+    """
+    vmem = state.get("vmem") or {}
+    boot = positive_int(state.get("max_mem_mib"), 0)
+    want = positive_int(want_mib, 0)
+    demande = positive_int(vmem.get("requested_mib"), 0)
+    branche = positive_int(vmem.get("current_mib"), 0)
+    debranche = not demande and branche <= BALLOON_TOLERANCE_MIB
+    if not vmem or (want <= boot and debranche):
+        plan = live_ram_plan(state, stats, want_mib, host_avail_mib, now)
+        return {
+            "ok": plan["ok"],
+            "reason": plan["reason"],
+            "what": plan["what"],
+            "warnings": plan["warnings"],
+            "cmds": [plan["cmd"]] if plan.get("cmd") else [],
+            "follow": "balloon",
+            "target_mib": want,
+        }
+    name = state.get("name") or ""
+    out = {
+        "ok": False,
+        "reason": "",
+        "what": "",
+        "warnings": [],
+        "cmds": [],
+        "follow": "vmem",
+        "target_mib": 0,
+    }
+    out["reason"] = _live_guards(state, stats, want_mib, now)
+    if out["reason"]:
+        return out
+    taille = positive_int(vmem.get("size_mib"), 0)
+    bloc = vmem.get("block_kib") or VIRTIO_MEM_BLOCK_KIB
+    if want > boot + taille:
+        out["reason"] = (
+            t("above the virtio-mem ceiling of the VM")
+            + f" ({fmt_mib(boot + taille)}) — "
+            + t("raise it with the VM shut off (hardware form)")
+        )
+        return out
+    if want < boot and not demande:
+        out["reason"] = (
+            t("the guest still holds virtio-mem memory it cannot unplug")
+            + f" ({fmt_mib(branche)}) — "
+            + t("wait for it, or restart the VM")
+        )
+        return out
+    if want < boot:
+        out["reason"] = (
+            t("below the boot RAM while virtio-mem memory is plugged")
+            + f" ({fmt_mib(boot)}) — "
+            + t("first bring the RAM to it")
+        )
+        return out
+    req = min(vmem_align_up(want - boot, bloc), vmem_align_down(taille, bloc))
+    cible = boot + req
+    actual = positive_int(stats.get("actual"), 0) // 1024
+    total = guest_ram_mib(actual, boot, branche)
+    if stats_lag(stats, total * 1024):
+        out["reason"] = t(
+            "the guest statistics predate the last change:"
+            " try again in a few seconds"
+        )
+        return out
+    used = max(0, total - positive_int(stats.get("usable"), 0) // 1024)
+    if want < used + LIVE_MARGIN_MIB:
+        out["reason"] = (
+            t("below the memory the guest uses, plus a margin")
+            + f" ({fmt_mib(used)} + {LIVE_MARGIN_MIB} Mo)"
+        )
+        return out
+    if req == demande and abs(total - cible) <= BALLOON_TOLERANCE_MIB:
+        out["reason"] = t("Nothing to change.")
+        return out
+    # « actual » sous la RAM de démarrage : le ballon retient des pages. Le
+    # dégonfler mène l'invité à `pic` avant que le périphérique ne bouge.
+    degonfle = actual + BALLOON_TOLERANCE_MIB < boot
+    pic = boot + max(req, branche) if degonfle else cible
+    if pic > total:
+        besoin = pic - total + LIVE_MARGIN_MIB
+        if positive_int(host_avail_mib, 0) < besoin:
+            out["reason"] = (
+                t("the host lacks available memory")
+                + f" ({fmt_mib(host_avail_mib)} < {fmt_mib(besoin)})"
+            )
+            return out
+    if req < branche:
+        out["warnings"].append(
+            t(
+                "the guest unplugs only the memory blocks it can free:"
+                " it may stop short"
+            )
+        )
+    if degonfle:
+        # « setmem » vise la RAM de démarrage, pas la cible : l'avertissement
+        # dit pourquoi la commande montrée porte une autre taille.
+        out["warnings"].append(t("the balloon is deflated first"))
+        out["cmds"].append(
+            [
+                "virsh",
+                "--connect",
+                CONNECT,
+                "setmem",
+                name,
+                f"{boot}M",
+                "--live",
+                "--config",
+            ]
+        )
+    for portee in ("--live", "--config"):
+        out["cmds"].append(
+            [
+                "virsh",
+                "--connect",
+                CONNECT,
+                "update-memory-device",
+                name,
+                "--requested-size",
+                f"{req}M",
+                portee,
+            ]
+        )
+    out.update(
+        ok=True,
+        what=f"RAM {fmt_mib(total)} → {fmt_mib(cible)}"
+        f" (virtio-mem {fmt_mib_or_zero(demande)} → {fmt_mib_or_zero(req)})",
+        target_mib=req,
+    )
     return out
 
 
