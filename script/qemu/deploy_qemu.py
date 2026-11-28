@@ -6983,9 +6983,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--app",
         choices=tuple(ERP_GUIDE),
         default=APP_DEFAULT,
-        help="Application installée dans la VM, une clé d'ERP_GUIDE : odoo "
-        "(défaut) ou un autre ERP, dont le bloc remplace celui du service "
-        "ERPLibre dans le guide.",
+        help="Application installée dans la VM, parmi "
+        + ", ".join(ERP_GUIDE)
+        + f" (défaut : {APP_DEFAULT}) ; le bloc d'un autre ERP qu'Odoo "
+        "remplace celui du service ERPLibre dans le guide.",
     )
     g_cloud.add_argument(
         "--web-access",
