@@ -382,6 +382,11 @@ admin login and password, read in the VM, and restart the instance with
 `run.py start`; the Odoo database restore and the update of Odoo's Python
 dependencies are refused with a message.
 
+**Test a VM**, in the QEMU/KVM and Proxmox VE menus, opens the page that
+`w` opens, from what the monitor noted for the VM: its ERP's port and
+tunnel, its web access; a VM the monitor never noted opens on 8069. Behind
+a Proxmox host, the tunnel goes through that host.
+
 ### Production web access
 
 With **Production** ticked, an Odoo VM also gets a **Web access** choice;

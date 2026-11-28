@@ -730,6 +730,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## Corrigé
 <!-- [en] -->
 
+- **Test a VM**, in the QEMU/KVM and Proxmox VE menus, no longer opens port 8069 whatever the VM: it opens the page the install monitor's `w` opens, from the VM's ERP and web access — a Dolibarr VM through its SSH tunnel, a production VM through nginx — and, behind a Proxmox host, through a tunnel across that host instead of refusing an unreachable address. A VM the monitor never noted still opens on 8069. The Odoo hint shown when the browser fails is translated
 - `script/nginx/deploy_nginx_and_certbot.py --generate_nginx` no longer fails after writing the site when `sites-enabled` is missing or holds a dangling link to it: the directory is created and the dead link replaced
 - `script/selenium/web_login.py` started without a terminal — the auto-login of the ERPLibre Home GNOME extension — no longer blocks on its final `input()` nor exits on an `EOFError` traceback that closed the browser: it keeps the browser open until its last window is closed, then exits 0; `--headless` does not wait. With a terminal it still waits for Enter, and Ctrl+C or an end of input exit cleanly
 - The install launcher warns « libvirt unreachable » only when libvirt really refuses: a VM not yet started no longer triggers it, and a session opened before joining the libvirt group reaches libvirt through `sg libvirt`, or `newgrp` where sg is missing (Arch), so the VM's moving address is followed again
@@ -897,6 +898,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- [fr] -->
 
+- **Tester une VM**, dans les menus QEMU/KVM et Proxmox VE, n'ouvre plus le port 8069 quelle que soit la VM : elle ouvre la page qu'ouvre `w` dans le suivi d'installation, d'après l'ERP et l'accès web de la VM — une VM Dolibarr par son tunnel SSH, une VM de production par nginx — et, derrière un hôte Proxmox, par un tunnel à travers cet hôte au lieu de refuser une adresse injoignable. Une VM que le suivi n'a jamais notée s'ouvre toujours sur 8069. L'aide Odoo affichée quand le navigateur échoue est traduite
 - `script/nginx/deploy_nginx_and_certbot.py --generate_nginx` n'échoue plus après avoir écrit le site quand `sites-enabled` manque ou porte un lien mort vers lui : le répertoire est créé et le lien mort remplacé
 - `script/selenium/web_login.py` lancé sans terminal — l'auto-connexion de l'extension GNOME ERPLibre Home — ne bloque plus sur son `input()` final ni ne sort sur une trace d'appel `EOFError` en fermant le navigateur : il garde le navigateur ouvert jusqu'à la fermeture de sa dernière fenêtre, puis sort à 0 ; `--headless` n'attend pas. Avec un terminal, il attend toujours Entrée, et Ctrl+C comme une fin d'entrée sortent proprement
 - Le lanceur d'installation n'avertit « libvirt injoignable » que si libvirt refuse vraiment : une VM pas encore démarrée ne le déclenche plus, et une session ouverte avant l'ajout au groupe libvirt joint libvirt par `sg libvirt`, ou `newgrp` là où sg manque (Arch), si bien que l'adresse mouvante de la VM est de nouveau suivie

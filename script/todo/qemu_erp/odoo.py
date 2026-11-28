@@ -119,12 +119,14 @@ def versions():
 
 
 def web_hint(_ssh, _el_dir):
-    """La ligne affichée quand le navigateur sort en erreur sur une VM
-    Odoo."""
+    """La ligne traduite affichée quand le navigateur sort en erreur sur
+    une VM Odoo."""
     return [
-        "La page ne s'est peut-être pas affichée : Odoo n'est "
-        "pas démarré sur :8069, ou réseau/pare-feu. Vérifie que "
-        "le service Odoo tourne dans la VM (make run / systemd)."
+        t(
+            "Page may not have loaded: Odoo not started on :8069, or"
+            " network/firewall. Check that the Odoo service runs in the VM"
+            " (make run / systemd)."
+        )
     ]
 
 

@@ -9154,9 +9154,9 @@ TRANSLATIONS = {
         "fr": "Aucune erreur détectée.",
         "en": "No error detected.",
     },
-    "Test a VM (open Odoo in a CLI browser)": {
-        "fr": "🧪 Tester une VM (ouvrir Odoo dans un navigateur CLI)",
-        "en": "🧪 Test a VM (open Odoo in a CLI browser)",
+    "Test a VM (open its web page in a CLI browser)": {
+        "fr": "🧪 Tester une VM (ouvrir sa page web dans un navigateur CLI)",
+        "en": "🧪 Test a VM (open its web page in a CLI browser)",
     },
     "Reopen install monitoring (last run / history)": {
         "fr": "📈 Rouvrir le suivi d'installation (dernier run / historique)",
@@ -9218,12 +9218,15 @@ TRANSLATIONS = {
         "fr": "Choix (numéro, vide = le premier) : ",
         "en": "Choice (number, blank = first): ",
     },
-    "Page may not have loaded: Odoo not started on :8069, "
-    "or network/firewall.": {
+    "Page may not have loaded: Odoo not started on :8069, or"
+    " network/firewall. Check that the Odoo service runs in the VM"
+    " (make run / systemd).": {
         "fr": "La page ne s'est peut-être pas affichée : Odoo n'est pas "
-        "démarré sur :8069, ou réseau/pare-feu.",
-        "en": "Page may not have loaded: Odoo not started on :8069, "
-        "or network/firewall.",
+        "démarré sur :8069, ou réseau/pare-feu. Vérifie que le service "
+        "Odoo tourne dans la VM (make run / systemd).",
+        "en": "Page may not have loaded: Odoo not started on :8069, or"
+        " network/firewall. Check that the Odoo service runs in the VM"
+        " (make run / systemd).",
     },
     "errors": {
         "fr": "erreurs",
@@ -10063,14 +10066,6 @@ TRANSLATIONS = {
     "no address, skipped": {
         "fr": "pas d'adresse, ignorée",
         "en": "no address, skipped",
-    },
-    "unreachable from here.": {
-        "fr": "injoignable d'ici.",
-        "en": "unreachable from here.",
-    },
-    "Use [13] to add a ProxyJump entry, then a tunnel.": {
-        "fr": "Utiliser [13] pour l'entrée ProxyJump, puis un tunnel.",
-        "en": "Use [13] to add a ProxyJump entry, then a tunnel.",
     },
     "Example: demo-vm, Debian 13, on a Proxmox host": {
         "fr": "Exemple : demo-vm, Debian 13, sur un hôte Proxmox",

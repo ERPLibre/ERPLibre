@@ -17,6 +17,7 @@ import contextlib
 import copy
 import importlib.util
 import io
+import json
 import os
 import shlex
 import subprocess
@@ -569,6 +570,154 @@ class TestLeSuivi(unittest.TestCase):
             with self.subTest(nom):
                 entree = self._entrees(web, prod=prod)[0]
                 self.assertNotIn("access", entree)
+
+
+class TestLeTestDUneVm(unittest.TestCase):
+    """L'entrée « Tester une VM » des menus QEMU et Proxmox ouvre la page
+    que « w » ouvre dans le suivi : browse_web sur l'entrée que le suivi a
+    notée pour la VM, l'adresse relue au moment du test."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        patch = mock.patch.dict(os.environ, {"HOME": str(self.home)})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.tunnels, self.lances, self.arretes = [], [], []
+
+        class Proc:
+            def terminate(proc):
+                self.arretes.append(proc)
+
+        def ouvre(argv):
+            self.tunnels.append(argv)
+            return Proc(), ""
+
+        for cible, valeur in (
+            ("open_tunnel", ouvre),
+            ("system", lambda cmd: self.lances.append(cmd) or self.code),
+        ):
+            objet = mon.os if cible == "system" else mon
+            patch = mock.patch.object(objet, cible, valeur)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.code = 0
+
+    def note(self, **entree):
+        """Écrit une session du suivi qui porte `entree` pour vm-t."""
+        dossier = self.home / ".erplibre" / "qemu-install" / "run-1"
+        dossier.mkdir(parents=True)
+        vm = {"name": "vm-t", "ip": "192.0.2.99", "user": "u1", **entree}
+        (dossier / "session.json").write_text(json.dumps({"vms": [vm]}))
+
+    def qemu(self):
+        t_ = todo()
+        t_._qemu_list_vms = lambda: None
+        t_._qemu_domname = lambda nom: nom
+        t_._qemu_domain_exists = lambda nom: True
+        t_._qemu_vm_ip = lambda nom, timeout=0: "192.0.2.8"
+        t_._qemu_choose_cli_browser = lambda: "w3m"
+        sortie = io.StringIO()
+        with (
+            mock.patch("builtins.input", lambda _q: "vm-t"),
+            contextlib.redirect_stdout(sortie),
+        ):
+            t_._qemu_test_vm()
+        return sortie.getvalue()
+
+    def pve(self):
+        t_ = todo()
+        t_._pve_pick_vm = lambda: {"vmid": 101, "name": "vm-t"}
+        t_._pve_guest_ip = lambda vmid, attente=0: "198.51.100.5"
+        t_._pve_host = lambda ask=True: {
+            "target": "root@pve.example",
+            "jump": "",
+        }
+        t_._qemu_choose_cli_browser = lambda: "w3m"
+        sortie = io.StringIO()
+        with contextlib.redirect_stdout(sortie):
+            t_._pve_test_vm()
+        return sortie.getvalue()
+
+    def test_the_session_entry_is_returned_whole(self):
+        self.note(app="dolibarr", identity="/k/id")
+        entree = TODO._qemu_session_entry("vm-t")
+        self.assertEqual(
+            ("dolibarr", "/k/id"), (entree["app"], entree["identity"])
+        )
+        self.assertEqual("u1", TODO._qemu_session_user("vm-t"))
+        self.assertEqual({}, TODO._qemu_session_entry("vm-absente"))
+        self.assertEqual("", TODO._qemu_session_user("vm-absente"))
+
+    def test_an_odoo_vm_without_entry_opens_8069_as_before(self):
+        self.qemu()
+        self.assertEqual([], self.tunnels)
+        self.assertEqual(["w3m http://192.0.2.8:8069"], self.lances)
+
+    def test_a_dolibarr_vm_goes_through_its_tunnel(self):
+        self.note(app="dolibarr", identity="/k/id")
+        self.qemu()
+        (argv,) = self.tunnels
+        self.assertIn(f"{qd.TUNNEL_PORT}:127.0.0.1:{qd.PORT}", argv)
+        # L'adresse relue au moment du test, pas celle du déploiement.
+        self.assertIn("u1@192.0.2.8", argv)
+        self.assertEqual("/k/id", argv[argv.index("-i") + 1])
+        self.assertEqual(
+            [f"w3m http://127.0.0.1:{qd.TUNNEL_PORT}/"], self.lances
+        )
+        self.assertEqual(1, len(self.arretes))
+
+    def test_an_nginx_vm_opens_nginx(self):
+        self.note(access=access.SELF_SIGNED)
+        self.qemu()
+        self.assertEqual(["w3m https://192.0.2.8/"], self.lances)
+
+    def test_a_failed_browser_prints_the_erp_hint(self):
+        self.note(app="dolibarr")
+        self.code = 256
+        sortie = self.qemu()
+        self.assertIn(
+            t("Dolibarr does not answer in the VM. Check it there:"), sortie
+        )
+
+    def test_a_failed_tunnel_opens_no_page(self):
+        self.note(app="dolibarr")
+        with mock.patch.object(mon, "open_tunnel", lambda argv: (None, "x")):
+            sortie = self.qemu()
+        self.assertEqual([], self.lances)
+        self.assertIn("⚠  x", sortie)
+
+    def test_a_proxmox_odoo_vm_goes_through_the_host(self):
+        self.pve()
+        (argv,) = self.tunnels
+        self.assertIn("18069:198.51.100.5:8069", argv)
+        self.assertEqual("root@pve.example", argv[-1])
+        self.assertEqual(["w3m http://127.0.0.1:18069"], self.lances)
+
+    def test_a_proxmox_dolibarr_vm_jumps_through_the_host(self):
+        self.note(
+            app="dolibarr",
+            pve={"target": "root@pve.example", "vmid": 101, "addr": "x"},
+        )
+        self.pve()
+        (argv,) = self.tunnels
+        self.assertIn(f"{qd.TUNNEL_PORT}:127.0.0.1:{qd.PORT}", argv)
+        self.assertIn("root@pve.example", argv)
+        # L'adresse relue de l'hôte, pas celle de l'entrée.
+        self.assertIn("u1@198.51.100.5", argv)
+        self.assertEqual(
+            [f"w3m http://127.0.0.1:{qd.TUNNEL_PORT}/"], self.lances
+        )
+
+    def test_a_proxmox_entry_of_another_vmid_is_ignored(self):
+        self.note(
+            app="dolibarr",
+            pve={"target": "root@pve.example", "vmid": 999},
+        )
+        self.pve()
+        (argv,) = self.tunnels
+        self.assertIn("18069:198.51.100.5:8069", argv)
 
 
 class TestLeGuide(unittest.TestCase):

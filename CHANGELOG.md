@@ -354,6 +354,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Fixed
 
+- **Test a VM**, in the QEMU/KVM and Proxmox VE menus, no longer opens port 8069 whatever the VM: it opens the page the install monitor's `w` opens, from the VM's ERP and web access — a Dolibarr VM through its SSH tunnel, a production VM through nginx — and, behind a Proxmox host, through a tunnel across that host instead of refusing an unreachable address. A VM the monitor never noted still opens on 8069. The Odoo hint shown when the browser fails is translated
 - `script/nginx/deploy_nginx_and_certbot.py --generate_nginx` no longer fails after writing the site when `sites-enabled` is missing or holds a dangling link to it: the directory is created and the dead link replaced
 - `script/selenium/web_login.py` started without a terminal — the auto-login of the ERPLibre Home GNOME extension — no longer blocks on its final `input()` nor exits on an `EOFError` traceback that closed the browser: it keeps the browser open until its last window is closed, then exits 0; `--headless` does not wait. With a terminal it still waits for Enter, and Ctrl+C or an end of input exit cleanly
 - The install launcher warns « libvirt unreachable » only when libvirt really refuses: a VM not yet started no longer triggers it, and a session opened before joining the libvirt group reaches libvirt through `sg libvirt`, or `newgrp` where sg is missing (Arch), so the VM's moving address is followed again

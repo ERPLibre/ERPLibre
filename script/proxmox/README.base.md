@@ -161,7 +161,7 @@ atteignent les invités Proxmox par les entrées `~/.ssh/config` que l'entrée 1
 [1] Déployer une VM        [8]  Redimensionner un disque   [15] Émulateur Android *
 [2] Prévisualiser          [9]  Effacer des VM             [16] Périphériques USB
 [3] Télécharger une image  [10] Nettoyer (orphelins)       [17] Catalogue d'images *
-[4] Rouvrir le suivi *     [11] Tester une VM (Odoo)       [18] Exemple (dry-run)
+[4] Rouvrir le suivi *     [11] Tester une VM (web)        [18] Exemple (dry-run)
 [5] Lister (qm list)       [12] Statistiques               [19] Changer d'hôte
 [6] Adresse IP d'une VM    [13] Configuration SSH
 [7] Console d'une VM       [14] Tunnel bureau distant *

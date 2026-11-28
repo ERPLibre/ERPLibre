@@ -428,6 +428,11 @@ VM, et relancent l'instance par `run.py start` ; la restauration d'une base
 Odoo et la mise à jour des dépendances Python d'Odoo sont refusées avec un
 message.
 
+**Tester une VM**, dans les menus QEMU/KVM et Proxmox VE, ouvre la page
+qu'ouvre `w`, d'après ce que le suivi a noté pour la VM : le port et le
+tunnel de son ERP, son accès web ; une VM que le suivi n'a jamais notée
+s'ouvre sur 8069. Derrière un hôte Proxmox, le tunnel passe par cet hôte.
+
 ### Accès web de la production
 
 Quand **Production** est cochée, une VM Odoo reçoit aussi un choix **Accès

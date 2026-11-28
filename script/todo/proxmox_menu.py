@@ -3449,11 +3449,15 @@ class ProxmoxMenuMixin:
             )
 
     def _pve_test_vm(self):
-        """Ouvre Odoo (:8069) d'une VM Proxmox dans un navigateur en ligne.
+        """Ouvre la page web d'une VM Proxmox dans un navigateur en ligne.
 
-        Même chose que pour QEMU, à ceci près que l'adresse vient de l'hôte
-        Proxmox et non de libvirt — et qu'elle n'est joignable d'ici que si son
-        réseau l'est. On le dit plutôt que d'ouvrir une page vide.
+        La page est celle que la touche « w » du suivi ouvre
+        (qemu_install_monitor.browse_web), lue dans l'entrée que le suivi a
+        notée pour la VM (_qemu_session_entry) : le port de son ERP, son
+        accès web, ou un tunnel ssh vers sa boucle locale ; sans entrée, la
+        VM est jugée Odoo en accès direct. L'adresse vient de l'hôte
+        Proxmox, et n'est routable que depuis lui : le tunnel passe par
+        l'hôte retenu, à travers son rebond.
         """
         vm = self._pve_pick_vm()
         if not vm:
@@ -3462,18 +3466,35 @@ class ProxmoxMenuMixin:
         if not ip:
             print(f"\n  ⚠ {t('No address for this VM.')}")
             return
-        if not self._qemu_ip_reachable(ip, port=8069, timeout=3):
-            print(f"\n  ⚠ {ip}:8069 {t('unreachable from here.')}")
-            print(
-                f"  → {t('Use [13] to add a ProxyJump entry, then a tunnel.')}"
-            )
-            return
         navigateur = self._qemu_choose_cli_browser()
         if not navigateur:
             return
-        url = f"http://{ip}:8069"
-        print(f"→ {navigateur} {url}")
-        os.system(f"{navigateur} {shlex.quote(url)}")
+        from script.todo import qemu_install_monitor as mon
+
+        hote = self._pve_host(ask=False) or {}
+        cle = {"target": hote.get("target"), "vmid": vm.get("vmid")}
+        cible = dict(
+            self._qemu_session_entry(vm["name"], cle),
+            name=vm["name"],
+            ip=ip,
+            user=self._qemu_vm_user(vm["name"], cle),
+            # La même forme que les entrées du suivi (« addr » : l'adresse
+            # interne, routable depuis l'hôte), relue de l'hôte retenu :
+            # celle notée au déploiement a pu changer depuis.
+            pve={
+                "target": hote.get("target") or "",
+                "sudo": hote.get("sudo") or "",
+                "jump": hote.get("jump") or "",
+                "vmid": vm.get("vmid"),
+                "addr": ip,
+            },
+        )
+        rc, erreur = mon.browse_web(cible, navigateur)
+        if erreur:
+            print(f"\n  ⚠ {erreur}")
+        elif rc != 0:
+            for ligne in mon.web_hint_lines(cible):
+                print(f"  ⚠ {ligne}")
 
     def _pve_example(self):
         """Exemple de séquence, sans rien exécuter : de quoi voir ce que
@@ -3543,7 +3564,7 @@ class ProxmoxMenuMixin:
             {"prompt_description": t("Clean up (orphan disks)")},
             {
                 "prompt_description": t(
-                    "Test a VM (open Odoo in a CLI browser)"
+                    "Test a VM (open its web page in a CLI browser)"
                 )
             },
             {"prompt_description": t("Statistics (host and VMs)")},

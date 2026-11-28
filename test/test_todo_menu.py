@@ -328,7 +328,7 @@ class TestLesIconesDuMenuProxmox(unittest.TestCase):
         "Resize a VM disk": "📐",
         "Delete VM(s)": "🗑",
         "Clean up (orphan disks)": "🧹",
-        "Test a VM (open Odoo in a CLI browser)": "🧪",
+        "Test a VM (open its web page in a CLI browser)": "🧪",
         "Statistics (host and VMs)": "📊",
         "SSH configuration (~/.ssh/config, ProxyJump)": "🔑",
         "Remote desktop tunnel (VNC/RDP over SSH)": "🖥",

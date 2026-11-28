@@ -416,7 +416,7 @@ class QemuMenuMixin:
             },
             {
                 "prompt_description": t(
-                    "Test a VM (open Odoo in a CLI browser)"
+                    "Test a VM (open its web page in a CLI browser)"
                 )
             },
             {"prompt_description": t("Diagnostics (report to share)")},

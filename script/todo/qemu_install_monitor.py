@@ -2250,6 +2250,38 @@ def web_target(vm) -> tuple:
     return None, f"http://{(vm or {}).get('ip')}:{app.port}"
 
 
+def browse_web(vm, browser, system=None, tunnel=None) -> tuple:
+    """Ouvre la page web de `vm` dans le navigateur en ligne `browser`.
+
+    La cible et le tunnel sont ceux de web_target ; le tunnel, ouvert par
+    `tunnel` (open_tunnel), se referme quand le navigateur sort. Écrit sur
+    la sortie standard la commande du tunnel puis celle du navigateur, que
+    lance `system` (os.system) : un navigateur texte a besoin du VRAI
+    terminal. Rend (code de sortie du navigateur, "") ou (None, raison)
+    quand le tunnel ne s'établit pas, sans avoir lancé le navigateur.
+    """
+    argv, url = web_target(vm)
+    proc = None
+    if argv:
+        print("→ " + " ".join(shlex.quote(a) for a in argv))
+        proc, erreur = (tunnel or open_tunnel)(argv)
+        if erreur:
+            return None, erreur
+    print(f"→ {browser} {url}")
+    try:
+        return (system or os.system)(f"{browser} {shlex.quote(url)}"), ""
+    finally:
+        if proc:
+            proc.terminate()
+
+
+def web_hint_lines(vm) -> list:
+    """Les lignes qui disent où chercher quand le navigateur sort en erreur
+    sur `vm` : le web_hint du descripteur de son ERP, pour le préfixe ssh
+    de la VM et le clone EL_DIR de l'invité."""
+    return erp.app_for_entry(vm).web_hint(vm_ssh_prefix(vm), EL_DIR)
+
+
 def parse_pvestats(text: str) -> dict:
     """Sortie de PVE_STATS_CMD -> {VMID: relevé}, même forme que domstats.
 
@@ -3901,7 +3933,8 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
             if vm:
                 bar.update(
                     f"  {vm['ssh']}    (s = SSH · v = console · "
-                    "w = web :8069 · c = copier le log · "
+                    f"w = web {web_target(vm)[1]} · "
+                    "c = copier le log · "
                     "d = détails erreurs · Maj+glisser = sélectionner)\n"
                     f"  Log : {vm['log']}"
                 )
@@ -4457,9 +4490,9 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
         def action_web(self) -> None:
             """Ouvre l'UI web de la VM dans un navigateur CLI
             (browsh/carbonyl/w3m/links/elinks/lynx). Surtout utile une fois
-            l'installation TERMINÉE. web_target choisit la cible : Odoo sur
-            :8069 ou par le nginx de son accès web, Dolibarr toujours par un
-            tunnel SSH vers 127.0.0.1:8080 dans la VM."""
+            l'installation TERMINÉE. browse_web ouvre la cible que choisit
+            web_target : le port de l'ERP, le nginx de son accès web, ou un
+            tunnel SSH vers la boucle locale de la VM."""
             vm = self._vm_by_name(self._selected)
             if not vm or not vm.get("ip"):
                 self.notify(t("No IP for this VM."), title="Web")
@@ -4467,32 +4500,20 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
             browser = self._choose_browser()
             if not browser:
                 return
-            argv_tunnel, url = web_target(vm)
             with self.suspend():
-                proc = None
-                if argv_tunnel:
-                    print("→ " + " ".join(shlex.quote(a) for a in argv_tunnel))
-                    proc, erreur = open_tunnel(argv_tunnel)
-                    if erreur:
-                        print(f"   ⚠ {erreur}")
-                        try:
-                            input(
-                                f"{t('Press Enter to return to the monitor')}… "
-                            )
-                        except EOFError:
-                            pass
-                        return
-                print(f"→ {browser} {url}")
-                rc = os.system(f"{browser} {shlex.quote(url)}")
-                if proc:
-                    proc.terminate()
+                rc, erreur = browse_web(vm, browser)
+                if erreur:
+                    print(f"   ⚠ {erreur}")
+                    try:
+                        input(f"{t('Press Enter to return to the monitor')}… ")
+                    except EOFError:
+                        pass
+                    return
                 # Diagnostic : sinon le navigateur « clignote » et revient au
                 # TUI sans qu'on voie l'erreur (souvent Odoo pas démarré).
                 print(f"\n[{browser}] terminé (code {rc}).")
                 if rc != 0:
-                    for ligne in erp.app_for_entry(vm).web_hint(
-                        vm_ssh_prefix(vm), EL_DIR
-                    ):
+                    for ligne in web_hint_lines(vm):
                         print(ligne)
                 try:
                     input("Entrée pour revenir au suivi… ")

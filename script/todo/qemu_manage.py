@@ -1328,8 +1328,14 @@ class QemuManageMixin:
         self.execute.exec_command_live(cmd, source_erplibre=False)
 
     def _qemu_test_vm(self):
-        """Teste une VM : résout son IP puis ouvre Odoo (:8069) dans un
-        navigateur web EN LIGNE DE COMMANDE choisi par l'utilisateur."""
+        """Teste une VM : résout son IP puis ouvre sa page web dans un
+        navigateur EN LIGNE DE COMMANDE choisi par l'utilisateur.
+
+        La page est celle que la touche « w » du suivi ouvre
+        (qemu_install_monitor.browse_web), lue dans l'entrée que le suivi
+        a notée pour la VM (_qemu_session_entry) : le port de son ERP, son
+        accès web, ou un tunnel ssh vers sa boucle locale. Sans entrée, la
+        VM est jugée Odoo en accès direct."""
         self._qemu_list_vms()
         print()
         name = input(t("VM name or ID: ")).strip()
@@ -1348,18 +1354,23 @@ class QemuManageMixin:
         browser = self._qemu_choose_cli_browser()
         if not browser:
             return
-        url = f"http://{ip}:8069"
-        print(f"→ {browser} {url}")
-        # os.system (et NON exec_command_live) : un navigateur texte a besoin
-        # du VRAI TTY interactif. exec_command_live redirige la sortie dans un
-        # tube -> le navigateur ne fait qu'imprimer sans réagir au clavier.
-        rc = os.system(f"{browser} {shlex.quote(url)}")
-        if rc != 0:
-            msg = t(
-                "Page may not have loaded: Odoo not started on :8069, "
-                "or network/firewall."
-            )
-            print(f"⚠  {msg}")
+        from script.todo import qemu_install_monitor as mon
+
+        vm = dict(
+            self._qemu_session_entry(real),
+            name=real,
+            ip=ip,
+            user=self._qemu_vm_user(real),
+        )
+        # browse_web lance le navigateur par os.system (et NON
+        # exec_command_live) : un navigateur texte a besoin du VRAI TTY
+        # interactif, qu'un tube lui retirerait.
+        rc, erreur = mon.browse_web(vm, browser)
+        if erreur:
+            print(f"⚠  {erreur}")
+        elif rc != 0:
+            for ligne in mon.web_hint_lines(vm):
+                print(f"⚠  {ligne}")
 
     def _qemu_reopen_monitor(self):
         """Rouvre le suivi d'installation (dashboard) sur un run PASSÉ : le

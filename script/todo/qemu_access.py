@@ -171,7 +171,14 @@ class QemuAccessMixin:
     @staticmethod
     def _qemu_session_user(name, pve=None):
         """Compte que le suivi d'installation a noté pour la VM `name` (clé
-        « user » de son entrée dans session.json), ou "".
+        « user » de son entrée, _qemu_session_entry), ou ""."""
+        return QemuAccessMixin._qemu_session_entry(name, pve).get("user") or ""
+
+    @staticmethod
+    def _qemu_session_entry(name, pve=None):
+        """L'entrée que le suivi d'installation a notée pour la VM `name`
+        dans un session.json, ou {} : son compte, son ERP (« app »), son
+        accès web, sa clé d'installation.
 
         `pve` : None pour un domaine libvirt local, sinon {target?, vmid?}
         de la VM Proxmox. Une entrée de l'autre sorte ne compte pas : un même
@@ -185,13 +192,13 @@ class QemuAccessMixin:
         (« started » de l'entrée, l'heure du fichier à défaut) : un nom repris
         par un déploiement plus récent désigne la nouvelle VM, quel que soit
         le session.json réécrit en dernier. Une entrée écrite avant la clé
-        « user » ne dit rien. Lecture seule : aucun dossier n'est créé."""
+        « user » ne compte pas. Lecture seule : aucun dossier n'est créé."""
         base = os.path.expanduser("~/.erplibre/qemu-install")
         candidats = []
         try:
             runs = os.listdir(base)
         except OSError:
-            return ""
+            return {}
         for run in runs:
             chemin = os.path.join(base, run, "session.json")
             try:
@@ -230,8 +237,8 @@ class QemuAccessMixin:
                     if not vm.get("uuid") or vm["uuid"] == actuel
                 ]
         if not candidats:
-            return ""
-        return max(candidats, key=lambda c: c[0])[1]["user"]
+            return {}
+        return max(candidats, key=lambda c: c[0])[1]
 
     @staticmethod
     def _qemu_ssh_config_host_user(host):
