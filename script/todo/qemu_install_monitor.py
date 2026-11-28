@@ -2057,28 +2057,27 @@ ODOO_RECHECK = 30.0
 
 
 def odoo_reading(vm, releve, deja_vert, dernier, maintenant, sonde):
-    """Odoo répond-il sur cette VM ? (état ou None, sondé ?)
+    """L'ERP de cette VM répond-il sur son port ? (état ou None, sondé ?)
 
-    None veut dire « pas de réponse ce tour-ci », et NON « Odoo est tombé » :
-    l'appelant garde alors le dernier état connu. C'est toute la différence
-    entre un hôte muet et une VM qui ne sert plus rien.
+    Le port est celui du descripteur de l'ERP de la VM
+    (erp.app_for_entry). None veut dire « pas de réponse ce tour-ci », et
+    NON « l'ERP est tombé » : l'appelant garde alors le dernier état connu.
+    C'est toute la différence entre un hôte muet et une VM qui ne sert plus
+    rien.
 
     Deux voies, parce que la sonde n'a pas le même prix. Sur une VM Proxmox
-    le port a été testé DEPUIS L'HÔTE, dans l'appel des statistiques — d'ici,
+    le port est testé DEPUIS L'HÔTE, dans l'appel des statistiques — d'ici,
     une adresse de pont interne ne répond jamais — donc c'est gratuit et relu
     à chaque tour. Sur une VM locale c'est un connect() TCP par VM : on la
-    refait tant qu'elle est rouge, puis seulement toutes les ODOO_RECHECK
-    secondes.
-
-    Ce qu'on ne fait plus, c'est ne jamais la refaire. « Odoo ne redescend pas
-    en cours d'install » était faux : le service redémarre au moins une fois,
-    et il lui arrive de mourir. Le 🟢 restait alors acquis pour toujours.
+    refait tant qu'elle est rouge, puis toutes les ODOO_RECHECK secondes
+    encore une fois verte, parce que le service redémarre au moins une fois
+    pendant l'installation et peut mourir ensuite.
     """
     if vm.get("pve"):
         return (bool(releve.get("odoo")) if releve else None), False
     if deja_vert and maintenant - dernier < ODOO_RECHECK:
         return None, False
-    return bool(sonde(vm.get("ip"), 8069)), True
+    return bool(sonde(vm.get("ip"), erp.app_for_entry(vm).port)), True
 
 
 # Proxmox dit « running » / « stopped » ; le suivi raisonne en états libvirt.
@@ -2087,22 +2086,23 @@ PVE_ETATS = {"running": "running", "stopped": "shut off", "paused": "paused"}
 _PVE_CACHE = {"at": 0.0, "stats": {}, "ok": False}
 
 
-def pve_stats_cmd(adresses=()) -> str:
-    """PVE_STATS_CMD, plus un test du port 8069 pour les adresses données.
+def pve_stats_cmd(cibles=()) -> str:
+    """PVE_STATS_CMD, plus un test de port pour chaque (adresse, port).
 
-    Dans le MÊME appel : la colonne Odoo teste ce port depuis le poste, et une
-    VM sur pont interne n'y répond jamais — elle restait « — » quel que soit
-    l'état d'Odoo. Depuis l'hôte, elle répond. Un aller-retour ssh de plus par
-    tour aurait coûté une seconde ; celui-ci est déjà payé.
+    Le port est celui de l'ERP de la VM. Le test se fait DEPUIS L'HÔTE et
+    dans le MÊME appel : depuis le poste, une VM sur pont interne ne répond
+    jamais, et un aller-retour ssh de plus par tour coûte une seconde. Chaque
+    adresse qui répond sort en « ODOO <adresse> » (parse_odoo_probe).
     """
-    if not adresses:
+    if not cibles:
         return PVE_STATS_CMD
-    liste = " ".join(shlex.quote(a) for a in adresses)
+    liste = " ".join(shlex.quote(f"{a}:{p}") for a, p in cibles)
     return (
         PVE_STATS_CMD
-        + "; echo '---ERPLIBRE-ODOO---'; for a in "
+        + "; echo '---ERPLIBRE-ODOO---'; for c in "
         + liste
-        + '; do timeout 2 bash -c "echo > /dev/tcp/$a/8069" 2>/dev/null'
+        + '; do a="${c%:*}"; p="${c##*:}"'
+        + '; timeout 2 bash -c "echo > /dev/tcp/$a/$p" 2>/dev/null'
         + ' && echo "ODOO $a"; done'
     )
 
@@ -2121,7 +2121,7 @@ def _resources_parsable(text: str) -> bool:
 
 
 def parse_odoo_probe(text: str) -> set:
-    """Adresses dont le port 8069 a répondu, d'après pve_stats_cmd."""
+    """Adresses dont le port de l'ERP a répondu, d'après pve_stats_cmd."""
     _, _, bloc = (text or "").partition("---ERPLIBRE-ODOO---")
     return {
         ligne.split()[1]
@@ -2130,11 +2130,11 @@ def parse_odoo_probe(text: str) -> set:
     }
 
 
-# Une VM Dolibarr se sonde par ssh, dans la VM, sur sa boucle locale : son
-# instance de dev n'écoute que sur 127.0.0.1. Une poignée de main ssh coûte
-# autant que la lecture d'un hôte Proxmox, d'où la même période tant que la
-# VM est rouge.
-DOLIBARR_PROBE_INTERVAL = PVE_STATS_INTERVAL
+# Une VM dont l'ERP est guest_probe se sonde par ssh, dans la VM, sur sa
+# boucle locale : son instance n'écoute que sur 127.0.0.1. Une poignée de
+# main ssh coûte autant que la lecture d'un hôte Proxmox, d'où la même
+# période tant que la VM est rouge.
+GUEST_PROBE_INTERVAL = PVE_STATS_INTERVAL
 
 
 def vm_ssh_argv(vm, *options) -> list:
@@ -2148,7 +2148,7 @@ def vm_ssh_argv(vm, *options) -> list:
     return argv + shlex.split(vm_ssh_prefix(vm))[1:]
 
 
-def dolibarr_probe_argv(vm) -> list:
+def guest_probe_argv(vm) -> list:
     """argv qui demande, DANS la VM, si l'ERP de `vm` répond sur le port
     de son descripteur, sur la boucle locale de l'invité."""
     port = erp.app_for_entry(vm).port
@@ -2157,14 +2157,14 @@ def dolibarr_probe_argv(vm) -> list:
     ) + [f"curl -fs -o /dev/null -m 5 http://127.0.0.1:{port}/"]
 
 
-def dolibarr_alive(vm, run=subprocess.run) -> bool:
-    """Vrai si Dolibarr répond dans `vm`. Une VM injoignable, ou qui tarde
-    plus de dix secondes, compte comme non : la sonde tourne dans le fil du
-    tableau et ne doit pas le figer."""
+def guest_alive(vm, run=subprocess.run) -> bool:
+    """Vrai si l'ERP de `vm` répond dans la VM (guest_probe_argv). Une VM
+    injoignable, ou qui tarde plus de dix secondes, compte comme non : la
+    sonde tourne dans le fil du tableau et ne doit pas le figer."""
     try:
         return (
             run(
-                dolibarr_probe_argv(vm), capture_output=True, timeout=10
+                guest_probe_argv(vm), capture_output=True, timeout=10
             ).returncode
             == 0
         )
@@ -2172,8 +2172,9 @@ def dolibarr_alive(vm, run=subprocess.run) -> bool:
         return False
 
 
-def dolibarr_reading(vm, deja_vert, dernier, maintenant, sonde, installe):
-    """(vivant, sondé) de la colonne web d'une VM Dolibarr.
+def guest_reading(vm, deja_vert, dernier, maintenant, sonde, installe):
+    """(vivant, sondé) de la colonne web d'une VM dont l'ERP est
+    guest_probe.
 
     Rien avant la fin de l'installation : l'instance n'existe pas encore.
     Ensuite, une sonde par période — celle d'Odoo une fois verte, celle des
@@ -2181,13 +2182,13 @@ def dolibarr_reading(vm, deja_vert, dernier, maintenant, sonde, installe):
     """
     if not installe:
         return None, False
-    periode = ODOO_RECHECK if deja_vert else DOLIBARR_PROBE_INTERVAL
+    periode = ODOO_RECHECK if deja_vert else GUEST_PROBE_INTERVAL
     if maintenant - dernier < periode:
         return None, False
     return bool(sonde(vm)), True
 
 
-def dolibarr_tunnel_argv(vm) -> list:
+def guest_tunnel_argv(vm) -> list:
     """argv du tunnel local vers l'instance de `vm`, qui n'écoute que sur
     la boucle locale de la VM : tunnel_port de l'hôte vers port de
     l'invité, lus dans le descripteur de son ERP. Le port local pris, ssh
@@ -2224,16 +2225,16 @@ def open_tunnel(argv, popen=subprocess.Popen, sleep=time.sleep, wait=2.0):
 def web_target(vm) -> tuple:
     """(argv du tunnel ou None, URL) de la page web de `vm`.
 
-    Une VM dont l'ERP est guest_probe (Dolibarr) passe toujours par un
-    tunnel ssh vers sa boucle locale. Une VM dont l'entrée porte un accès
-    web par nginx (« access ») s'ouvre sur le port de nginx, 443 ou 80, ou
-    par https://<domain>/ pour Let's Encrypt (access.web_target). Sinon la
+    Une VM dont l'ERP est guest_probe passe toujours par un tunnel ssh
+    vers sa boucle locale. Une VM dont l'entrée porte un accès web par
+    nginx (« access ») s'ouvre sur le port de nginx, 443 ou 80, ou par
+    https://<domain>/ pour Let's Encrypt (access.web_target). Sinon la
     VM se joint directement sur le port de son ERP. Derrière un hôte
     Proxmox, un tunnel à travers lui mène au port visé.
     """
     app = erp.app_for_entry(vm)
     if app.guest_probe:
-        return dolibarr_tunnel_argv(vm), f"http://127.0.0.1:{app.tunnel_port}/"
+        return guest_tunnel_argv(vm), f"http://127.0.0.1:{app.tunnel_port}/"
     pve = (vm or {}).get("pve")
     par_nginx = erp.access.web_target(
         (vm or {}).get("access"),
@@ -2376,16 +2377,17 @@ def _read_pvestats(vms, now=None):
         from script.proxmox import proxmox_deploy as pve
     except ImportError:  # pragma: no cover - le module est dans le dépôt
         return {}, False
-    # {nom: adresse interne} — ce qui permet de tester Odoo depuis l'hôte.
+    # {nom: adresse interne} — ce qui permet de tester l'ERP depuis l'hôte.
     adresses = {
         vm["name"]: (vm.get("pve") or {}).get("addr")
         for vm in vms or ()
         if (vm.get("pve") or {}).get("addr")
     }
+    ports = {vm["name"]: erp.app_for_entry(vm).port for vm in vms or ()}
     stats, ok = {}, False
     for (target, sudo), info in hotes.items():
         siennes = [
-            a
+            (a, ports[nom])
             for nom, a in adresses.items()
             if (
                 (
@@ -3517,7 +3519,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                     yield Static(app.name, classes="actgroup")
                     yield Button(
                         t(app.credentials_button),
-                        id="a_doli_creds",
+                        id="a_creds",
                     )
                 yield Static(t("Service"), classes="actgroup")
                 yield Button(t(app.restart_button), id="a_restart")
@@ -3568,7 +3570,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 self.dismiss(("update", parts))
             elif event.button.id == "a_restart":
                 self.dismiss(("restart", []))
-            elif event.button.id == "a_doli_creds":
+            elif event.button.id == "a_creds":
                 self.dismiss(("credentials", []))
             elif event.button.id == "a_dbrestore":
                 nom = self.query_one("#d_name", Input).value.strip()
@@ -3791,7 +3793,7 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
             table.add_column(
                 "État", key="state", width=COL_DEFAULT_WIDTHS["state"]
             )
-            # « Odoo » : l'UI web répond-elle sur :8069 ? (🟢 up / — down)
+            # « Odoo » : l'ERP répond-il sur son port ? (🟢 up / — down)
             table.add_column(
                 "Odoo", key="odoo", width=COL_DEFAULT_WIDTHS["odoo"]
             )
@@ -3994,21 +3996,22 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                 # Odoo up ? La réponse est RENDUE À CHAQUE TOUR pour les
                 # VM sondées, pas accumulée : la colonne doit pouvoir
                 # redescendre à « — ».
-                # Une VM Dolibarr se sonde par ssh, dans la VM, une fois
-                # l'installation finie : son instance n'écoute que sur sa
-                # boucle locale, le port 8069 ne dirait rien d'elle.
+                # Une VM dont l'ERP est guest_probe se sonde par ssh, dans
+                # la VM, une fois l'installation finie : son instance
+                # n'écoute que sur sa boucle locale, son port sondé du dehors
+                # ne dirait rien d'elle.
                 if self._domstate.get(name) != "gone":
                     if erp.app_for_entry(vm).guest_probe:
                         # Une VM en pause ou éteinte ne se sonde pas : sa
                         # poignée de main ssh attendrait son délai entier et
                         # retarderait le tableau de toutes les autres.
                         fin = status.get(name) or self._final.get(name)
-                        etat, sonde = dolibarr_reading(
+                        etat, sonde = guest_reading(
                             vm,
                             name in self._odoo_up,
                             self._odoo_revu.get(name, 0.0),
                             maintenant,
-                            dolibarr_alive,
+                            guest_alive,
                             (fin or ("",))[0] == "done"
                             and self._domstate.get(name, "running")
                             == "running",
@@ -4063,7 +4066,8 @@ def run_monitor(manifest_path: str, run_app: bool = True, todo=None):
                     self._set_cell(table, name, "disk", disks.get(name, "-"))
                     self._set_cell(table, name, "wr", wr.get(name, "-"))
                     self._set_cell(table, name, "ram", ram.get(name, "-"))
-                    # Colonne Odoo : 🟢 dès que :8069 répond, sinon « — ».
+                    # Colonne Odoo : 🟢 dès que le port de l'ERP répond,
+                    # sinon « — ».
                     self._set_cell(
                         table,
                         name,

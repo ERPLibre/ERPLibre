@@ -77,6 +77,7 @@ import urllib.request
 import warnings
 import zlib
 from pathlib import Path
+from typing import Callable, NamedTuple
 
 # --------------------------------------------------------------------------- #
 # Registre des distributions : version -> (code, --osinfo, RAM min Mo, disque).
@@ -3931,7 +3932,7 @@ DESKTOP_GUIDE: tuple[tuple[str, str, str], ...] = (
 # le domaine Let's Encrypt. Les mêmes clés, schémas et ports que les modes
 # nginx de script/todo/qemu_erp/access.py, que vérifie un test de parité :
 # ce script reste autonome et ne l'importe pas. Le mode « direct », absent
-# ici, garde la ligne :8069.
+# ici, garde la ligne du port d'Odoo (ERP_GUIDE).
 WEB_ACCESS_DIRECT = "direct"
 WEB_ACCESS_GUIDE = {
     "selfsigned": (
@@ -3958,11 +3959,13 @@ def web_access_rows(
     """Lignes du guide qui donnent la page web de la VM.
 
     `access` : mode d'accès web de la VM, une clé de WEB_ACCESS_GUIDE ou
-    « direct » ; une clé inconnue vaut « direct », la ligne :8069. Avec
-    nginx, l'URL de nginx et la commande qui le recharge.
+    « direct » ; une clé inconnue vaut « direct », la ligne du port d'Odoo
+    lu dans ERP_GUIDE. Avec nginx, l'URL de nginx et la commande qui le
+    recharge.
     """
     if access not in WEB_ACCESS_GUIDE:
-        return (("http://<ip>:8069", "interface web", "web interface"),)
+        port = ERP_GUIDE[APP_DEFAULT].port
+        return ((f"http://<ip>:{port}", "interface web", "web interface"),)
     url, glose_fr, glose_en = WEB_ACCESS_GUIDE[access]
     return (
         (url.replace("{domain}", domain or "<domaine>"), glose_fr, glose_en),
@@ -4043,21 +4046,25 @@ def erplibre_guide(
     return tuple(rows)
 
 
-# Instance Dolibarr que pose le profil « Dolibarr » de todo.py, et son port
-# dans la VM ; les mêmes valeurs que script/todo/qemu_erp/dolibarr.py.
+# Instance Dolibarr que pose le profil « Dolibarr » de todo.py ; la même
+# valeur que script/todo/qemu_erp/dolibarr.py.
 DOLIBARR_INSTANCE = "dolibarr"
-DOLIBARR_PORT = 8080
 
 
-def dolibarr_guide(el_dir: str) -> tuple[tuple[str, str, str], ...]:
+def dolibarr_guide(
+    el_dir: str, *_options: str
+) -> tuple[tuple[str, str, str], ...]:
     """Commandes de l'instance Dolibarr de développement de la VM.
 
     `el_dir` : clone ERPLibre de la VM, d'où l'installateur a posé
-    l'instance. Le mot de passe admin, généré dans la VM, n'est jamais
-    écrit dans le guide : il donne la commande qui le lit dans son fichier.
-    L'instance écoute sur 127.0.0.1 : on l'ouvre depuis l'hôte par le
-    tunnel du suivi.
+    l'instance. Les autres arguments de la signature commune d'ErpGuide.rows
+    (cible make, éditeur, accès web, domaine) ne la concernent pas : elle
+    s'installe en développement, sans nginx. Le mot de passe admin, généré
+    dans la VM, n'est jamais écrit dans le guide : il donne la commande qui
+    le lit dans son fichier. L'instance écoute sur 127.0.0.1, au port
+    d'ERP_GUIDE : on l'ouvre depuis l'hôte par le tunnel du suivi.
     """
+    port = ERP_GUIDE[APP_DOLIBARR].port
     return (
         (f"cd {el_dir}", "aller au dépôt", "go to the checkout"),
         (
@@ -4078,11 +4085,48 @@ def dolibarr_guide(el_dir: str) -> tuple[tuple[str, str, str], ...]:
             "the password of the admin login",
         ),
         (
-            f"http://127.0.0.1:{DOLIBARR_PORT}",
+            f"http://127.0.0.1:{port}",
             "écoute dans la VM seulement : touche w du suivi",
             "listens in the VM only: monitor key w",
         ),
     )
+
+
+class ErpGuide(NamedTuple):
+    """Ce que le guide sait d'un ERP installé dans la VM.
+
+    `title` titre son bloc du guide, `name` est le nom de l'ERP. `port` est
+    celui de l'instance dans l'invité, `tunnel_port` le port local du
+    tunnel qu'ouvre le suivi. `rows(el_dir, el_make, editor, access,
+    domain)` rend les lignes (commande, glose fr, glose en) du bloc.
+
+    Un NamedTuple et non une dataclass : todo.py et les tests chargent ce
+    fichier par son chemin, sans l'inscrire dans sys.modules, et une
+    dataclass dont les annotations sont des chaînes (`from __future__
+    import annotations`) y lit sys.modules[__module__] et lève
+    AttributeError avant Python 3.15.
+    """
+
+    title: str
+    name: str
+    port: int
+    tunnel_port: int
+    rows: Callable[..., tuple[tuple[str, str, str], ...]]
+
+
+# Les ERP que le guide connaît, par la clé que todo.py passe à --app : la
+# clé « key » d'un descripteur de script/todo/qemu_erp. Les mêmes noms et
+# ports que ce registre, que vérifie un test de parité : ce script reste
+# autonome et ne l'importe pas. Un ERP de plus est une rangée de plus ; une
+# clé absente vaut APP_DEFAULT, Odoo, servi par le bloc ERPLibre.
+APP_DEFAULT = "odoo"
+APP_DOLIBARR = "dolibarr"
+ERP_GUIDE: dict[str, ErpGuide] = {
+    APP_DEFAULT: ErpGuide("ERPLibre", "Odoo", 8069, 18069, erplibre_guide),
+    APP_DOLIBARR: ErpGuide(
+        "Dolibarr", "Dolibarr", 8080, 18080, dolibarr_guide
+    ),
+}
 
 
 # Plancher de largeur de l'encadré. Au-dessus, il SUIT le contenu : un cadre
@@ -4171,7 +4215,7 @@ def build_motd(
     editor: str = "",
     desktop: bool = False,
     tools: tuple = (),
-    app: str = "odoo",
+    app: str = APP_DEFAULT,
     access: str = WEB_ACCESS_DIRECT,
     domain: str = "",
 ) -> str:
@@ -4179,8 +4223,8 @@ def build_motd(
 
     La section ERPLibre n'apparaît qu'avec `el_dir` : une VM déployée sans
     installation ne doit pas annoncer un dépôt et un service qui n'existent pas.
-    Avec `app` « dolibarr », le bloc Dolibarr prend sa place : la VM n'a ni
-    Odoo ni service erplibre. `access` et `domain` donnent la ligne de la
+    Son bloc est celui de l'ERP `app` dans ERP_GUIDE, ERPLibre pour Odoo
+    et pour une clé inconnue ; `access` et `domain` donnent la ligne de la
     page web du bloc ERPLibre (web_access_rows).
     Le bloc « Bureau » suit la même règle avec `desktop` : sur un serveur, ces
     deux commandes ne mèneraient à aucune unité.
@@ -4206,14 +4250,11 @@ def build_motd(
     if mgr == "pacman" and el_dir:
         body.append("")
         body += motd_block("AUR — yay", AUR_GUIDE, lang, narrow)
-    if el_dir and app == "dolibarr":
+    if el_dir:
         body.append("")
-        doli_rows = dolibarr_guide(el_dir)
-        body += motd_block("Dolibarr", doli_rows, lang, gloss_col(doli_rows))
-    elif el_dir:
-        body.append("")
-        el_rows = erplibre_guide(el_dir, el_make, editor, access, domain)
-        body += motd_block("ERPLibre", el_rows, lang, gloss_col(el_rows))
+        guide = ERP_GUIDE.get(app) or ERP_GUIDE[APP_DEFAULT]
+        el_rows = guide.rows(el_dir, el_make, editor, access, domain)
+        body += motd_block(guide.title, el_rows, lang, gloss_col(el_rows))
     # UN BLOC PAR OUTIL POSÉ, titré de son libellé. La liste vient de
     # l'appelant, filtrée par la machine : annoncer un outil que l'
     # architecture ou l'absence de bureau écarte enverrait chercher une
@@ -5135,7 +5176,7 @@ def guide_files(args: argparse.Namespace) -> list[tuple[str, str, str, str]]:
             for c in getattr(args, "vm_tools", "").split(",")
             if c.strip()
         ),
-        getattr(args, "app", "odoo"),
+        getattr(args, "app", APP_DEFAULT),
         getattr(args, "web_access", WEB_ACCESS_DIRECT),
         getattr(args, "web_domain", ""),
     )
@@ -6940,10 +6981,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     g_cloud.add_argument(
         "--app",
-        choices=("odoo", "dolibarr"),
-        default="odoo",
-        help="Application installée dans la VM : odoo (défaut) ou dolibarr, "
-        "dont le bloc remplace celui du service ERPLibre dans le guide.",
+        choices=tuple(ERP_GUIDE),
+        default=APP_DEFAULT,
+        help="Application installée dans la VM, une clé d'ERP_GUIDE : odoo "
+        "(défaut) ou un autre ERP, dont le bloc remplace celui du service "
+        "ERPLibre dans le guide.",
     )
     g_cloud.add_argument(
         "--web-access",

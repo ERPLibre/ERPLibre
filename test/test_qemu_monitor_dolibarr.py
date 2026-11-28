@@ -35,7 +35,7 @@ PVE = {"target": "root@pve.example", "addr": "198.51.100.5"}
 
 class TestLaSonde(unittest.TestCase):
     def test_it_enters_the_vm_and_asks_its_loopback(self):
-        argv = mon.dolibarr_probe_argv(DOLI)
+        argv = mon.guest_probe_argv(DOLI)
         self.assertEqual("ssh", argv[0])
         self.assertIn("erplibre@192.0.2.7", argv)
         self.assertIn("BatchMode=yes", argv)
@@ -46,31 +46,31 @@ class TestLaSonde(unittest.TestCase):
 
     def test_a_short_connect_timeout_wins(self):
         # ssh garde la PREMIÈRE valeur d'une option.
-        argv = mon.dolibarr_probe_argv(DOLI)
+        argv = mon.guest_probe_argv(DOLI)
         self.assertLess(
             argv.index("ConnectTimeout=4"), argv.index("ConnectTimeout=8")
         )
 
     def test_a_proxmox_vm_goes_through_its_host(self):
-        argv = mon.dolibarr_probe_argv(dict(DOLI, pve=PVE))
+        argv = mon.guest_probe_argv(dict(DOLI, pve=PVE))
         self.assertIn("root@pve.example", argv)
         self.assertIn("erplibre@198.51.100.5", argv)
 
     def test_the_install_key_is_presented(self):
-        argv = mon.dolibarr_probe_argv(dict(DOLI, identity="/k/id"))
+        argv = mon.guest_probe_argv(dict(DOLI, identity="/k/id"))
         self.assertEqual("/k/id", argv[argv.index("-i") + 1])
 
     def test_alive_is_the_exit_code(self):
         oui = lambda *a, **k: SimpleNamespace(returncode=0)  # noqa: E731
         non = lambda *a, **k: SimpleNamespace(returncode=7)  # noqa: E731
-        self.assertTrue(mon.dolibarr_alive(DOLI, run=oui))
-        self.assertFalse(mon.dolibarr_alive(DOLI, run=non))
+        self.assertTrue(mon.guest_alive(DOLI, run=oui))
+        self.assertFalse(mon.guest_alive(DOLI, run=non))
 
     def test_a_timeout_is_a_no(self):
         def lent(*_a, **_k):
             raise subprocess.TimeoutExpired("ssh", 10)
 
-        self.assertFalse(mon.dolibarr_alive(DOLI, run=lent))
+        self.assertFalse(mon.guest_alive(DOLI, run=lent))
 
 
 class TestLeRythme(unittest.TestCase):
@@ -79,13 +79,13 @@ class TestLeRythme(unittest.TestCase):
         self.sonde = lambda vm: self.vus.append(vm) or True
 
     def test_not_probed_before_the_install_is_done(self):
-        lu = mon.dolibarr_reading(DOLI, False, 0.0, 100.0, self.sonde, False)
+        lu = mon.guest_reading(DOLI, False, 0.0, 100.0, self.sonde, False)
         self.assertEqual((None, False), lu)
         self.assertEqual([], self.vus)
 
     def test_red_is_probed_at_the_slow_period(self):
-        p = mon.DOLIBARR_PROBE_INTERVAL
-        lire = mon.dolibarr_reading
+        p = mon.GUEST_PROBE_INTERVAL
+        lire = mon.guest_reading
         self.assertEqual(
             (True, True), lire(DOLI, False, 0.0, 100.0, self.sonde, True)
         )
@@ -98,7 +98,7 @@ class TestLeRythme(unittest.TestCase):
         )
 
     def test_green_is_rechecked_like_odoo(self):
-        lu = mon.dolibarr_reading(
+        lu = mon.guest_reading(
             DOLI, True, 100.0 - mon.ODOO_RECHECK + 1, 100.0, self.sonde, True
         )
         self.assertEqual((None, False), lu)
@@ -272,7 +272,7 @@ class TestLeSuivi(AsyncCase):
                 ),
             ),
             (
-                "dolibarr_alive",
+                "guest_alive",
                 lambda vm: self.sondes.append(vm["name"]) or True,
             ),
         ):
@@ -386,7 +386,7 @@ class TestLeSuivi(AsyncCase):
         self.app = self.monte()
         with mock.patch.object(type(self.app), "_run_in_vm") as lance:
             async with self.app.run_test(size=(150, 60)) as pilote:
-                await self.actions(pilote, "#a_doli_creds")
+                await self.actions(pilote, "#a_creds")
         vm, cmd, _titre = lance.call_args[0]
         self.assertEqual("vm-d", vm["name"])
         self.assertEqual(qd.credentials_cmd(), cmd)
@@ -399,7 +399,7 @@ class TestLeSuivi(AsyncCase):
             await pilote.press("a")
             await pilote.pause()
             vm = self.app.screen._vm["name"]
-            boutons = list(self.app.screen.query("#a_doli_creds"))
+            boutons = list(self.app.screen.query("#a_creds"))
         self.assertEqual("vm-o", vm)
         self.assertEqual([], boutons)
 

@@ -683,6 +683,21 @@ class TestQuandLeVertRedescend(unittest.TestCase):
         self.assertIsNone(etat, "rien de neuf ne doit être affirmé")
         self.assertFalse(sonde)
 
+    def test_the_probe_targets_the_erp_port(self):
+        # Le port vient du descripteur de l'ERP de la VM, pas d'un 8069 en
+        # dur : un ERP de plus n'a qu'à déclarer le sien.
+        vus = []
+        vm = {"ip": "10.0.0.1"}
+        mon.odoo_reading(
+            vm,
+            {},
+            deja_vert=False,
+            dernier=0.0,
+            maintenant=1.0,
+            sonde=lambda ip, port: vus.append((ip, port)),
+        )
+        self.assertEqual(vus, [("10.0.0.1", mon.erp.app_for_entry(vm).port)])
+
     def test_a_red_local_vm_is_probed_every_tick(self):
         _etat, sonde = mon.odoo_reading(
             {"ip": "10.0.0.1"},
@@ -724,14 +739,12 @@ class TestQuandLeVertRedescend(unittest.TestCase):
 
 
 class TestLaBonneMachine(unittest.TestCase):
-    """Le pire défaut de la série : l'installation partie AILLEURS.
+    """Le lanceur installe sur la VM visée, jamais sur une homonyme.
 
-    Vécu le 24 août 2026. Une VM déployée sur Proxmox sous le nom
-    « erplibre-ubuntu-2604 » — nom déjà porté par un domaine LOCAL. Le
-    lanceur détaché ré-résout l'adresse de la VM à chaque tour par virsh, qui
-    a répondu avec le domaine local : ERPLibre + Odoo se sont installés sur la
-    MAUVAISE machine, et le journal l'affichait sans que rien n'alerte
-    (« → 192.168.123.118 »).
+    Une VM Proxmox peut porter le nom d'un domaine LOCAL. Un lanceur
+    détaché qui ré-résout l'adresse par virsh à chaque tour reçoit alors
+    celle du domaine local, et l'installation part sur la mauvaise machine
+    sans que le journal n'alerte.
 
     Pour une VM distante, l'alias ~/.ssh/config est la seule vérité : il
     porte le rebond par l'hôte Proxmox.
@@ -870,10 +883,13 @@ class TestLaColonneOdoo(unittest.TestCase):
     """
 
     def test_the_probe_rides_along_the_stats_call(self):
-        cmd = mon.pve_stats_cmd(["10.10.10.150", "10.10.10.151"])
+        cmd = mon.pve_stats_cmd(
+            [("10.10.10.150", 8069), ("10.10.10.151", 8000)]
+        )
         self.assertIn("pvesh get /cluster/resources", cmd)
-        self.assertIn("/dev/tcp/$a/8069", cmd)
-        self.assertIn("10.10.10.151", cmd)
+        self.assertIn("/dev/tcp/$a/$p", cmd)
+        self.assertIn("10.10.10.150:8069", cmd)
+        self.assertIn("10.10.10.151:8000", cmd)
 
     def test_without_addresses_nothing_is_added(self):
         self.assertEqual(mon.pve_stats_cmd([]), mon.PVE_STATS_CMD)

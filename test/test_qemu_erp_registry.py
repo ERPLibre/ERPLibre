@@ -76,6 +76,25 @@ class TestLeRegistre(unittest.TestCase):
         cles = [a.key for a in erp.REGISTRY]
         self.assertEqual(len(cles), len(set(cles)))
 
+    def test_tunnel_ports_are_unique(self):
+        # Le port local d'un tunnel désigne UN ERP : deux ERP au même port
+        # ouvriraient la page de l'un en croyant ouvrir l'autre, et celui
+        # d'un accès nginx (access.MODES) le partagerait de même. Il évite
+        # aussi le port d'une instance, que l'hôte peut servir lui-même.
+        tunnels = [a.tunnel_port for a in erp.REGISTRY]
+        self.assertEqual(len(tunnels), len(set(tunnels)), tunnels)
+        nginx = {m.tunnel_port for m in erp.access.MODES if m.tunnel_port}
+        self.assertEqual(set(), set(tunnels) & nginx)
+        instances = {a.port for a in erp.REGISTRY}
+        self.assertEqual(set(), set(tunnels) & instances)
+
+    def test_instance_ports_leave_nginx_its_own(self):
+        # nginx écoute dans l'invité devant l'instance : celle-ci ne prend
+        # pas son port.
+        nginx = {m.port for m in erp.access.MODES if m.port}
+        for a in erp.REGISTRY:
+            self.assertNotIn(a.port, nginx, a.key)
+
     def test_get_falls_back_to_odoo(self):
         self.assertIs(qd.APP, erp.get("dolibarr"))
         for cle in ("odoo", "", None, "inconnu"):
@@ -223,7 +242,7 @@ class TestLesDescripteurs(unittest.TestCase):
     def test_the_monitor_reads_the_descriptor(self):
         self.assertIn(
             f"http://127.0.0.1:{qd.APP.port}/",
-            mon.dolibarr_probe_argv(DOLI_VM)[-1],
+            mon.guest_probe_argv(DOLI_VM)[-1],
         )
         argv, url = mon.web_target(DOLI_VM)
         self.assertIn(f"{qd.APP.tunnel_port}:127.0.0.1:{qd.APP.port}", argv)

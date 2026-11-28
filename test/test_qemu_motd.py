@@ -931,7 +931,8 @@ class TestMotdDolibarrSection(unittest.TestCase):
         from script.todo.qemu_erp import dolibarr as qd
 
         self.assertEqual(
-            (qd.INSTANCE, qd.PORT), (dq.DOLIBARR_INSTANCE, dq.DOLIBARR_PORT)
+            (qd.INSTANCE, qd.PORT),
+            (dq.DOLIBARR_INSTANCE, dq.ERP_GUIDE[dq.APP_DOLIBARR].port),
         )
 
     def test_never_wider_than_a_standard_terminal(self):
@@ -956,6 +957,95 @@ class TestMotdDolibarrSection(unittest.TestCase):
 
     def test_no_install_dir_no_section(self):
         self.assertNotIn("Dolibarr", self._motd(el_dir="", app="dolibarr"))
+
+
+class TestLoadsByPathOutsideSysModules(unittest.TestCase):
+    """todo.py et network_qemu.py chargent deploy_qemu.py par son chemin,
+    sans l'inscrire dans sys.modules. Une dataclass y lit
+    sys.modules[__module__] quand ses annotations sont des chaînes, et le
+    chargement lève AttributeError sous Python < 3.15."""
+
+    def test_exec_module_without_registering(self):
+        import sys
+
+        name = "deploy_qemu_hors_sys_modules"
+        spec = importlib.util.spec_from_file_location(name, DEPLOY_QEMU)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertNotIn(name, sys.modules)
+        self.assertIn(module.APP_DEFAULT, module.ERP_GUIDE)
+
+    def test_no_dataclass(self):
+        """Le chargement ci-dessus ne casse pas sous 3.15 : ce garde-fou
+        signale la dataclass sur tout interpréteur."""
+        import ast
+
+        with open(DEPLOY_QEMU, encoding="utf-8") as fichier:
+            arbre = ast.parse(fichier.read())
+        modules = {
+            noeud.module
+            for noeud in ast.walk(arbre)
+            if isinstance(noeud, ast.ImportFrom)
+        } | {
+            alias.name
+            for noeud in ast.walk(arbre)
+            if isinstance(noeud, ast.Import)
+            for alias in noeud.names
+        }
+        self.assertNotIn("dataclasses", modules)
+
+
+class TestErpGuideMatchesTheRegistry(unittest.TestCase):
+    """deploy_qemu.py reste autonome : sa table ERP_GUIDE recopie les clés,
+    noms et ports du registre script/todo/qemu_erp, que ce test confronte.
+    Un ERP ajouté au registre sans sa rangée ici, ou l'inverse, échoue."""
+
+    @classmethod
+    def setUpClass(cls):
+        from script.todo import qemu_erp
+
+        cls.erp = qemu_erp
+
+    def test_the_same_keys(self):
+        self.assertEqual(
+            [a.key for a in self.erp.REGISTRY], list(dq.ERP_GUIDE)
+        )
+        self.assertEqual(self.erp.DEFAULT.key, dq.APP_DEFAULT)
+        self.assertEqual(self.erp.APP_DOLIBARR, dq.APP_DOLIBARR)
+
+    def test_the_same_name_and_ports(self):
+        for app in self.erp.REGISTRY:
+            with self.subTest(app.key):
+                guide = dq.ERP_GUIDE[app.key]
+                self.assertEqual(
+                    (app.name, app.port, app.tunnel_port),
+                    (guide.name, guide.port, guide.tunnel_port),
+                )
+
+    def test_the_cli_offers_every_erp(self):
+        action = next(a for a in dq.build_parser()._actions if a.dest == "app")
+        self.assertEqual(tuple(dq.ERP_GUIDE), tuple(action.choices))
+        self.assertEqual(dq.APP_DEFAULT, action.default)
+
+    def test_each_erp_gets_its_own_block(self):
+        for key, guide in dq.ERP_GUIDE.items():
+            with self.subTest(key):
+                txt = dq.build_motd(
+                    "ubuntu",
+                    "24.04",
+                    "amd64",
+                    "en",
+                    "~/git/erplibre",
+                    app=key,
+                )
+                self.assertIn(f"\n  {guide.title}\n", txt)
+                self.assertIn(f":{guide.port}", txt)
+
+    def test_an_unknown_key_falls_back_to_odoo(self):
+        motd = lambda app: dq.build_motd(  # noqa: E731
+            "ubuntu", "24.04", "amd64", "en", "~/git/erplibre", app=app
+        )
+        self.assertEqual(motd(dq.APP_DEFAULT), motd("inconnu"))
 
 
 if __name__ == "__main__":
