@@ -388,6 +388,66 @@ when the host already carries what it would remove or what would skew the
 verdict: an installed auto-reattach, a non-empty mapping, a real deck, the
 `dummy_hcd` UDC held by another gadget, a running deck service.
 
+## qemu_web_access.py — does the production web access hold, end to end?
+
+Two Ubuntu 24.04 VMs, Odoo 18.0, Production ticked: one in **HTTPS
+self-signed**, one in **HTTP (TLS terminated elsewhere)**, in parallel when
+the host holds both (RAM, disk, one core per vCPU), one after the other
+otherwise. Let's Encrypt needs a public domain: it is tested only by its
+refusals — missing or invalid domain or email, one domain on two VMs — and
+those go through `_qemu_run_spec` without creating anything.
+
+Each VM takes the menu's path: the spec has the shape the CLI and the form
+write, the creation is the line of `_qemu_deploy_parts_for` under
+`sudo -n`, and the install is the command of `_qemu_erplibre_remote_cmd`,
+sent as one ssh argument. Only the orchestration belongs to the test.
+
+**What is under test is the host's code.** The guest clones `--branche`
+from the public repository: the current branch when origin has it,
+`develop` otherwise, and the plan names the published commit. The
+generated command and the nginx kit it carries come from this checkout,
+pushed or not; `run.sh`, `generate_config.sh` and the Makefile come from
+the published branch.
+
+The verdict is what nginx and Odoo answer, seen from the host. Self-signed:
+`https://<ip>/web/login` gives 200, `http://<ip>/` redirects to https, the
+served certificate has the host name as CN and the address as
+subjectAltName, the key is 0600 and root's, `config.conf` has
+`proxy_mode`, the unit and the Odoo process have `--proxy-mode`, Odoo
+still answers on :8069, and `/websocket` reaches the port `config.conf`
+implies and answers a handshake with 101: any other status, a 400 or a
+426 included, is a failure. HTTP: `http://<ip>/web/login` gives 200, and the
+`X-Forwarded-Proto` of an upstream TLS proxy reaches Odoo.
+
+The proxy mode is proven by `web.base.url` of a probe database: Odoo writes
+it at each admin login, from the URL it believes it serves. Reset to a
+wrong value before each login (a reset that does not answer `UPDATE 1`
+fails the check), it then reads `https://<ip>` behind the
+certificate, `http://<ip>` in HTTP without a header, and
+`https://<ip>:18480` with `X-Forwarded-Proto: https` and a Host with a
+port. Redirects prove nothing here: Odoo 18 makes them relative.
+
+The self-signed VM then runs the update line its login guide gives
+(`git pull && make install_odoo_18` in `/opt/erplibre`), then
+`script/generate_config.sh`, which rewrites `config.conf` without
+`proxy_mode`; after a service restart, the process keeps `--proxy-mode`
+and `web.base.url` comes back as https.
+
+```
+./long_test/qemu_web_access.py                        # two VMs
+./long_test/qemu_web_access.py --dry-run              # the plan, nothing created
+./long_test/qemu_web_access.py --modes http           # one VM
+./long_test/qemu_web_access.py --mise-a-jour config   # no make, config only
+./long_test/qemu_web_access.py --garder               # keep the VMs
+./long_test/qemu_web_access.py --detruire             # undo the last run
+```
+
+It needs `sudo` without a password for the whole run (the VMs advance in
+threads, without a terminal), `/dev/kvm`, `openssl`, `virsh` and an ssh
+key. A failed VM stays up for inspection, and the run says how to
+`--detruire` it; a successful run removes its VMs unless `--garder`. Each
+VM has its log, every command with its reply, in the run's directory.
+
 ## Starting from a host you already have
 
 The three scripts take `--hote`. Creating a head VM to host a hypervisor you
@@ -818,6 +878,68 @@ refuse de partir quand l'hôte porte déjà ce qu'elle retirerait ou ce qui
 fausserait le verdict : un rattachement automatique posé, une
 correspondance non vide, un deck réel, l'UDC de `dummy_hcd` pris par un
 autre gadget, un service deck qui tourne.
+
+## qemu_web_access.py — l'accès web de production tient-il de bout en bout ?
+
+Deux VM Ubuntu 24.04, Odoo 18.0, case Production cochée : l'une en
+**HTTPS auto-signé**, l'autre en **HTTP (TLS terminé ailleurs)**, en
+parallèle quand l'hôte les tient ensemble (RAM, disque, un cœur par vCPU),
+l'une après l'autre sinon. Let's Encrypt exige un domaine public : il n'est
+éprouvé que par ses refus — domaine ou courriel manquant ou invalide, un
+domaine sur deux VM —, qui passent par `_qemu_run_spec` sans rien créer.
+
+Chaque VM prend le chemin du menu : la spec a la forme qu'écrivent la CLI
+et le formulaire, la création est la ligne de `_qemu_deploy_parts_for` sous
+`sudo -n`, et l'installation est la commande de
+`_qemu_erplibre_remote_cmd`, envoyée en un argument ssh. Seule
+l'orchestration est au test.
+
+**Ce qui est éprouvé est le code de l'hôte.** L'invité clone `--branche`
+depuis le dépôt public : la branche courante quand origin la porte,
+`develop` sinon, et le plan nomme le commit publié. La commande générée et
+le kit nginx qu'elle porte viennent de ce checkout, poussé ou non ;
+`run.sh`, `generate_config.sh` et le Makefile viennent de la branche
+publiée.
+
+Le verdict est ce que nginx et Odoo répondent, vu de l'hôte. Auto-signé :
+`https://<ip>/web/login` rend 200, `http://<ip>/` redirige vers https, le
+certificat servi porte le nom d'hôte en CN et l'adresse en
+subjectAltName, la clé est 0600 et à root, `config.conf` porte
+`proxy_mode`, l'unité et le processus Odoo portent `--proxy-mode`, Odoo
+répond toujours sur :8069, et `/websocket` mène au port qu'implique
+`config.conf` et répond 101 à une poignée de main : tout autre statut, un
+400 ou un 426 compris, est un échec. HTTP : `http://<ip>/web/login` rend 200, et le
+`X-Forwarded-Proto` d'un proxy TLS d'amont atteint Odoo.
+
+Le mode proxy se prouve par `web.base.url` d'une base sonde : Odoo l'écrit
+à chaque connexion d'un administrateur, d'après l'URL qu'il croit servir.
+Remise à une valeur fausse avant chaque connexion (une remise qui ne
+répond pas `UPDATE 1` fait échouer le contrôle), elle vaut ensuite
+`https://<ip>` derrière le certificat, `http://<ip>` en HTTP sans en-tête,
+et `https://<ip>:18480` avec `X-Forwarded-Proto: https` et un Host à port.
+Les redirections ne prouvent rien ici : Odoo 18 les rend relatives.
+
+La VM auto-signée passe ensuite la ligne de mise à jour de son guide de
+connexion (`git pull && make install_odoo_18` dans `/opt/erplibre`), puis
+`script/generate_config.sh`, qui réécrit `config.conf` sans `proxy_mode` ;
+après un redémarrage du service, le processus garde `--proxy-mode` et
+`web.base.url` revient en https.
+
+```
+./long_test/qemu_web_access.py                        # deux VM
+./long_test/qemu_web_access.py --dry-run              # le plan, rien de créé
+./long_test/qemu_web_access.py --modes http           # une VM
+./long_test/qemu_web_access.py --mise-a-jour config   # sans le make, config seule
+./long_test/qemu_web_access.py --garder               # garder les VM
+./long_test/qemu_web_access.py --detruire             # défaire la dernière course
+```
+
+Il demande `sudo` sans mot de passe pour toute la course (les VM avancent
+dans des fils, sans terminal), `/dev/kvm`, `openssl`, `virsh` et une clé
+ssh. Une VM en échec reste debout pour être inspectée, et la course dit
+comment la `--detruire` ; une course réussie retire ses VM, sauf
+`--garder`. Chaque VM a son journal, chaque commande avec sa réponse, dans
+le dossier de la course.
 
 ## Partir d'un hôte qu'on possède déjà
 

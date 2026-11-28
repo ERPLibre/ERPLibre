@@ -25685,6 +25685,14 @@ TRANSLATIONS = {
         "fr": "Passage USB, deck simulé : le lancer",
         "en": "USB passthrough, emulated deck: run it",
     },
+    "Production web access: plan only (dry-run)": {
+        "fr": "Accès web de production : le plan seulement (à blanc)",
+        "en": "Production web access: plan only (dry-run)",
+    },
+    "Production web access: run it": {
+        "fr": "Accès web de production : le lancer",
+        "en": "Production web access: run it",
+    },
     # Dolibarr (script/todo/dolibarr_menu.py, script/dolibarr/)
     "Dolibarr pin unreadable: %s": {
         "fr": "Épinglage de Dolibarr illisible : %s",

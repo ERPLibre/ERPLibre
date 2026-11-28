@@ -20,6 +20,8 @@ millisecondes. Ce qu'ils tiennent :
 """
 
 import ast
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -28,6 +30,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.argv = ["todo.py"]
 
@@ -199,28 +202,31 @@ class LeDefaire(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.maison, ignore_errors=True)
 
     def _defaire(self, rapport):
-        """Le script, à blanc, sur un HOME qui ne contient que ce rapport."""
+        """Le script, à blanc, sur un HOME qui ne contient que ce rapport.
+
+        Mené dans ce processus, autre_descente remplacée : un autre test
+        long vivant — l'essai à blanc d'un test voisin que le lanceur
+        unitaire passe en parallèle — ferait refuser le défaire, et le
+        verrou entre descentes n'est pas le sujet de ces tests."""
         with open(
             os.path.join(self.dossier, "long-nixos-19990101-000000.json"),
             "w",
             encoding="utf-8",
         ) as fh:
             json.dump(rapport, fh)
-        env = dict(os.environ, HOME=self.maison)
-        fini = subprocess.run(
-            [
-                str(RACINE / ".venv.erplibre/bin/python"),
-                str(SCRIPT),
-                "--detruire",
-                "--dry-run",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=180,
-            cwd=RACINE,
-            env=env,
-        )
-        return fini.stdout
+        if str(RACINE / "long_test") not in sys.path:
+            sys.path.insert(0, str(RACINE / "long_test"))
+        import descente
+        import install_nixos
+
+        sortie = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"HOME": self.maison}),
+            mock.patch.object(descente, "autre_descente", lambda: []),
+            contextlib.redirect_stdout(sortie),
+        ):
+            install_nixos.mener(["--detruire", "--dry-run"])
+        return sortie.getvalue()
 
     def test_the_machine_named_is_the_one_the_report_carries(self):
         """Et non un nom recalculé : le script nomme ses VM avec l'heure, là

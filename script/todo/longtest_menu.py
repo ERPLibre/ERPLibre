@@ -33,6 +33,7 @@ SCRIPTS_DEFAISABLES = (
     "install_nixos.py",
     "install_erplibre_home.py",
     "usb_passthrough.py",
+    "qemu_web_access.py",
 )
 
 # Le répertoire des tests longs, à la racine du dépôt.
@@ -150,6 +151,12 @@ class LongTestMenuMixin:
                     "USB passthrough, emulated deck: run it"
                 )
             },
+            {
+                "prompt_description": t(
+                    "Production web access: plan only (dry-run)"
+                )
+            },
+            {"prompt_description": t("Production web access: run it")},
         ]
         # Le cache n'est pas une descente : ni profondeur, ni hôte de départ.
         # Ses entrées sont donc traitées à part plutôt que pliées dans la
@@ -171,6 +178,12 @@ class LongTestMenuMixin:
         usb = {
             "13": "--dry-run",
             "14": "",
+        }
+        # L'accès web de production : deux VM Odoo derrière nginx, sans
+        # profondeur ni hôte de départ. 15 et 16, à la suite.
+        acces_web = {
+            "15": "--dry-run",
+            "16": "",
         }
         # Chaque choix : le script, et s'il faut demander d'où l'on part.
         scripts = {
@@ -200,6 +213,9 @@ class LongTestMenuMixin:
                 continue
             if status in usb:
                 self._longtest_run("usb_passthrough.py", usb[status])
+                continue
+            if status in acces_web:
+                self._longtest_run("qemu_web_access.py", acces_web[status])
                 continue
             if status in scripts:
                 script, demander = scripts[status]
