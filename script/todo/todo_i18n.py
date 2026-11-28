@@ -27648,6 +27648,248 @@ TRANSLATIONS = {
         "fr": "%s illisible (%s) : seul Odoo %s est offert.",
         "en": "%s unreadable (%s): only Odoo %s is offered.",
     },
+    # Tryton : installateur natif, run.py et pin.py (script/tryton/)
+    "%s is not ignored by git: add it to private/.gitignore before installing.": {
+        "fr": "%s n'est pas ignoré par git : ajoutez-le à private/.gitignore avant d'installer.",
+        "en": "%s is not ignored by git: add it to private/.gitignore before installing.",
+    },
+    "%s is unreadable.": {
+        "fr": "%s est illisible.",
+        "en": "%s is unreadable.",
+    },
+    "Already pinned on trytond %s, sao %s.": {
+        "fr": "Déjà épinglé sur trytond %s, sao %s.",
+        "en": "Already pinned on trytond %s, sao %s.",
+    },
+    "Cannot create the virtualenv.": {
+        "fr": "Impossible de créer l'environnement virtuel.",
+        "en": "Cannot create the virtualenv.",
+    },
+    "Cannot download %s.": {
+        "fr": "Impossible de télécharger %s.",
+        "en": "Cannot download %s.",
+    },
+    "Cannot download sao %s.": {
+        "fr": "Impossible de télécharger sao %s.",
+        "en": "Cannot download sao %s.",
+    },
+    "Cannot enable linger for %s.": {
+        "fr": "Impossible d'activer linger pour %s.",
+        "en": "Cannot enable linger for %s.",
+    },
+    "Cannot install the Tryton packages.": {
+        "fr": "Impossible d'installer les paquets de Tryton.",
+        "en": "Cannot install the Tryton packages.",
+    },
+    "Cannot read the latest versions of series %s.": {
+        "fr": "Impossible de lire les dernières versions de la série %s.",
+        "en": "Cannot read the latest versions of series %s.",
+    },
+    "Cannot unpack %s.": {
+        "fr": "Impossible de déballer %s.",
+        "en": "Cannot unpack %s.",
+    },
+    "Check": {
+        "fr": "Vérification",
+        "en": "Check",
+    },
+    "Checksum mismatch for %s: expected %s, got %s.": {
+        "fr": "Somme de contrôle fausse pour %s : attendue %s, obtenue %s.",
+        "en": "Checksum mismatch for %s: expected %s, got %s.",
+    },
+    "Database initialization": {
+        "fr": "Initialisation de la base",
+        "en": "Database initialization",
+    },
+    "Demo data": {
+        "fr": "Données de démonstration",
+        "en": "Demo data",
+    },
+    "Demo data failed.": {
+        "fr": "Les données de démonstration ont échoué.",
+        "en": "Demo data failed.",
+    },
+    "Instance %s already exists on port %s.": {
+        "fr": "L'instance %s existe déjà sur le port %s.",
+        "en": "Instance %s already exists on port %s.",
+    },
+    "Invalid email address: %s": {
+        "fr": "Adresse courriel invalide : %s",
+        "en": "Invalid email address: %s",
+    },
+    "Latest sao %s upstream: %s": {
+        "fr": "Dernière sao %s en amont : %s",
+        "en": "Latest sao %s upstream: %s",
+    },
+    "Latest trytond %s upstream: %s": {
+        "fr": "Dernier trytond %s en amont : %s",
+        "en": "Latest trytond %s upstream: %s",
+    },
+    "No %s release for: %s": {
+        "fr": "Aucune version %s pour : %s",
+        "en": "No %s release for: %s",
+    },
+    "No development Tryton instance.": {
+        "fr": "Aucune instance Tryton de développement.",
+        "en": "No development Tryton instance.",
+    },
+    "No log yet: %s": {
+        "fr": "Pas encore de journal : %s",
+        "en": "No log yet: %s",
+    },
+    "No sao in %s.": {
+        "fr": "Pas de sao dans %s.",
+        "en": "No sao in %s.",
+    },
+    "No uv binary in %s.": {
+        "fr": "Pas de binaire uv dans %s.",
+        "en": "No uv binary in %s.",
+    },
+    "Node through nvm": {
+        "fr": "Node par nvm",
+        "en": "Node through nvm",
+    },
+    "Pin written.": {
+        "fr": "Épinglage écrit.",
+        "en": "Pin written.",
+    },
+    "Pinned: Tryton %s, trytond %s, sao %s, Python %s, Node %s": {
+        "fr": "Épinglé : Tryton %s, trytond %s, sao %s, Python %s, Node %s",
+        "en": "Pinned: Tryton %s, trytond %s, sao %s, Python %s, Node %s",
+    },
+    "Python": {
+        "fr": "Python",
+        "en": "Python",
+    },
+    "See: %s": {
+        "fr": "Voir : %s",
+        "en": "See: %s",
+    },
+    "Start it: %s": {
+        "fr": "Pour la lancer : %s",
+        "en": "Start it: %s",
+    },
+    "The admin password must be a single non-empty line.": {
+        "fr": "Le mot de passe admin doit tenir en une seule ligne non vide.",
+        "en": "The admin password must be a single non-empty line.",
+    },
+    "The unit does not start:": {
+        "fr": "L'unité ne démarre pas :",
+        "en": "The unit does not start:",
+    },
+    "The unit runs, but %s does not answer.": {
+        "fr": "L'unité tourne, mais %s ne répond pas.",
+        "en": "The unit runs, but %s does not answer.",
+    },
+    "Tryton %s installed: %s": {
+        "fr": "Tryton %s installé : %s",
+        "en": "Tryton %s installed: %s",
+    },
+    "Tryton %s serves %s": {
+        "fr": "Tryton %s sert %s",
+        "en": "Tryton %s serves %s",
+    },
+    "Tryton configuration": {
+        "fr": "Configuration de Tryton",
+        "en": "Tryton configuration",
+    },
+    "Tryton installs on Debian 13 or Ubuntu 24.04 and later only, not on %s.": {
+        "fr": "Tryton s'installe sur Debian 13 ou Ubuntu 24.04 et suivantes seulement, pas sur %s.",
+        "en": "Tryton installs on Debian 13 or Ubuntu 24.04 and later only, not on %s.",
+    },
+    "Tryton installs on amd64 (x86_64) only, not on %s.": {
+        "fr": "Tryton s'installe sur amd64 (x86_64) seulement, pas sur %s.",
+        "en": "Tryton installs on amd64 (x86_64) only, not on %s.",
+    },
+    "Tryton needs systemd: its server runs as a user unit.": {
+        "fr": "Tryton exige systemd : son serveur tourne dans une unité utilisateur.",
+        "en": "Tryton needs systemd: its server runs as a user unit.",
+    },
+    "Tryton packages": {
+        "fr": "Paquets de Tryton",
+        "en": "Tryton packages",
+    },
+    "Tryton pin unreadable: %s": {
+        "fr": "Épinglage Tryton illisible : %s",
+        "en": "Tryton pin unreadable: %s",
+    },
+    "Tryton registry unreadable: %s": {
+        "fr": "Registre Tryton illisible : %s",
+        "en": "Tryton registry unreadable: %s",
+    },
+    "Virtualenv": {
+        "fr": "Environnement virtuel",
+        "en": "Virtualenv",
+    },
+    "npm cannot install the sao dependencies.": {
+        "fr": "npm ne peut pas installer les dépendances de sao.",
+        "en": "npm cannot install the sao dependencies.",
+    },
+    "npm finished, but sao has no %s.": {
+        "fr": "npm a fini, mais sao n'a pas de %s.",
+        "en": "npm finished, but sao has no %s.",
+    },
+    "nvm cannot install Node %s.": {
+        "fr": "nvm ne peut pas installer Node %s.",
+        "en": "nvm cannot install Node %s.",
+    },
+    "sao is missing from %s.": {
+        "fr": "sao manque dans %s.",
+        "en": "sao is missing from %s.",
+    },
+    "sao web client": {
+        "fr": "Client web sao",
+        "en": "sao web client",
+    },
+    "started, the page does not answer yet": {
+        "fr": "démarrée, la page ne répond pas encore",
+        "en": "started, the page does not answer yet",
+    },
+    "systemctl --user does not answer: %s": {
+        "fr": "systemctl --user ne répond pas : %s",
+        "en": "systemctl --user does not answer: %s",
+    },
+    "systemd user unit": {
+        "fr": "Unité systemd utilisateur",
+        "en": "systemd user unit",
+    },
+    "trytond %s -> %s, sao %s -> %s": {
+        "fr": "trytond %s -> %s, sao %s -> %s",
+        "en": "trytond %s -> %s, sao %s -> %s",
+    },
+    "trytond answers %s, the pin is %s.": {
+        "fr": "trytond répond %s, l'épinglage est %s.",
+        "en": "trytond answers %s, the pin is %s.",
+    },
+    "trytond-admin failed.": {
+        "fr": "trytond-admin a échoué.",
+        "en": "trytond-admin failed.",
+    },
+    "uv": {
+        "fr": "uv",
+        "en": "uv",
+    },
+    "uv cannot install Python %s.": {
+        "fr": "uv ne peut pas installer Python %s.",
+        "en": "uv cannot install Python %s.",
+    },
+    "Port %s is already used by instance %s.": {
+        "fr": "Le port %s sert déjà à l'instance %s.",
+        "en": "Port %s is already used by instance %s.",
+    },
+    "admin password set": {
+        "fr": "mot de passe de l'administrateur posé",
+        "en": "admin password set",
+    },
+    "database updated": {
+        "fr": "base mise à jour",
+        "en": "database updated",
+    },
+    "The systemd manager of %s does not start: no socket in %s.": {
+        "fr": "Le gestionnaire systemd de %s ne démarre pas : aucune socket"
+        " dans %s.",
+        "en": "The systemd manager of %s does not start: no socket in %s.",
+    },
 }
 
 

@@ -1,0 +1,109 @@
+
+# Tryton
+
+ERPLibre installs and runs [Tryton](https://www.tryton.org/), the Python ERP,
+next to Odoo. The supported series is **8.0 LTS**. Everything is pinned in
+`conf/supported_version_tryton.json`: the exact `trytond` release, the `sao`
+web client archive with its sha256, the Python and Node versions, the module
+list, and the `uv` and `nvm` tools with their sha256. Adding a series later
+is one more entry under `series`.
+
+## Scripts
+
+| Script | Role |
+|--------|------|
+| `install_native.py` | Installs a development instance: PostgreSQL, Python by uv, trytond and modules, Node by nvm, sao, demo data, systemd user unit |
+| `run.py` | `start`, `stop`, `status`, `logs` of a development instance |
+| `pin.py` | `show` the pin, `update` trytond and sao to the latest release of the series (dry run unless `--apply`) |
+| `demo_data.py` | Demo data through proteus, run by the instance's own Python |
+| `lib_tryton.py` | Pure decisions: pin, accepted systems, rendered configuration |
+| `units.py` | Pure rendering of the systemd user unit |
+
+## Install
+
+```bash
+python3 script/tryton/install_native.py --instance tryton --yes
+python3 script/tryton/run.py start --instance tryton
+```
+
+The installer only needs the system's `python3`: it is a light bootstrap,
+without `make install_os` nor ERPLibre's virtualenv. Accepted systems are
+**Debian 13** and **Ubuntu 24.04 and later**, on amd64; any other system is
+refused before anything is written, with the reason.
+
+Steps, each checked before it acts (running again resumes where an install
+stopped, and does nothing on a finished one):
+
+1. checks: system, systemd, instance registry;
+2. apt packages: `postgresql`, `libpq5`, `curl`, `ca-certificates`, `xz-utils`;
+3. PostgreSQL role and database `tryton_<instance>`;
+4. `uv`, downloaded from its GitHub release and checked by sha256;
+5. Python of the series by `uv python install`, then the instance's
+   virtualenv;
+6. `trytond[postgresql]`, `proteus` and the modules, wheels only; each
+   one is brought to the latest patch of the series, so a pin move updates
+   them all together;
+7. `nvm.sh` checked by sha256, then Node by `nvm install`;
+8. `sao`, archive checked by sha256, then
+   `npm install --production --legacy-peer-deps`;
+9. `trytond.conf`, then `trytond-admin --all -u <modules>
+   --activate-dependencies`, the admin password read from a one-line file
+   given by `TRYTONPASSFILE` and removed right after;
+10. demo data: a demo company in CAD, the universal chart of accounts in
+    French, the fiscal year of the current calendar year with its monthly
+    periods, and the TPS 5 % and TVQ 9.975 % taxes (`--no-demo` skips it);
+11. a systemd user unit, enabled, and linger, so the server starts with the
+    machine; a running server restarts when this run changed its packages,
+    sao, its configuration, the database schema or the unit.
+
+Base modules: party, company, country, currency, product, account,
+account_invoice, account_product, sale, purchase, stock,
+account_invoice_stock, plus their dependencies.
+
+Options: `--instance`, `--port` (8000), `--series`, `--lang` (`fr` or
+`en`), `--admin-email`, `--no-demo`, `--yes`, `--dry-run`.
+
+The admin login is `admin`. Its password comes from
+`EL_TRYTON_ADMIN_PASSWORD`, or is generated; it stays in
+`~/.local/share/ERPLibre/tryton/<instance>/secrets.env` (0600) with the
+database password.
+
+## Where things live
+
+| Path | Content |
+|------|---------|
+| `~/.local/share/ERPLibre/tryton/<instance>/` | `venv/`, `sao/`, `data/`, `trytond.conf`, `secrets.env`, `trytond.log` |
+| `~/.local/share/ERPLibre/tryton/.tools/` | `uv`, `nvm` and Node, downloaded archives |
+| `~/.config/systemd/user/erplibre-tryton-<instance>.service` | the server unit |
+| `private/tryton/instances.json` | the instance registry, which git must ignore |
+
+The server listens on `127.0.0.1` only and serves sao itself, at
+`http://127.0.0.1:8000/`.
+
+## Offline
+
+Every download goes over HTTPS to its public address (PyPI, GitHub releases,
+`raw.githubusercontent.com`, `downloads.tryton.org`, `nodejs.org`, the npm
+registry), and ERPLibre's download cache stores it and serves it again when
+the network is cut. The uv, `nvm.sh` and sao archives are checked by their
+pinned sum, trytond, proteus and the modules by their pinned version. The
+other Python dependencies, sao's npm packages (sao ships no lock file) and
+Node's patch release resolve from the indexes of PyPI, the npm registry and
+`nodejs.org`: offline, the cache replays the indexes it stored, so an offline
+install needs one earlier online install through the same cache. The installer
+makes uv (`UV_SYSTEM_CERTS`) and Node (`NODE_EXTRA_CA_CERTS`) trust the
+system certificate store, where a deployment puts the cache's authority;
+npm's audit, which no cache can replay, is turned off.
+
+## Pin
+
+```bash
+python3 script/tryton/pin.py show
+python3 script/tryton/pin.py update           # shows the change, exit 3
+python3 script/tryton/pin.py update --apply   # writes it
+```
+
+`update` reads the latest `trytond` of the series on PyPI and the latest
+`sao` on `downloads.tryton.org`, checks that proteus and every module have a
+release in the series, and computes the sha256 of the new sao archive. `uv`
+and `nvm` are changed by hand, version and sha256 together.

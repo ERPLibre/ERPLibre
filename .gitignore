@@ -59,6 +59,10 @@ private/todo/todo_override_private.json
 # Sceau PAdES : un .p12 porte une clé privée. private/ est versionné, ce
 # dossier-ci ne l'est pas ; TODO › Execute › Security y écrit par défaut.
 /private/sceau/
+# Tryton : registre des instances de CETTE machine (chemins, ports), et ce
+# que les outils d'exploitation y déposeront. install_native.py refuse
+# d'installer tant que git pourrait commiter le registre.
+/private/tryton/
 .erplibre.error.txt
 /mobile/erplibre_home_mobile/
 /dolibarr/

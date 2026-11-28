@@ -1,0 +1,38 @@
+{
+    "default": "8.0",
+    "series": {
+        "8.0": {
+            "trytond": "8.0.15",
+            "sao": {
+                "version": "8.0.14",
+                "sha256": "81de5bb86a29557f73910c5ed26e84fb6cf2d95dff67397d5bd95aaf1a639428"
+            },
+            "python": "3.14",
+            "node": "24",
+            "modules": [
+                "party",
+                "company",
+                "country",
+                "currency",
+                "product",
+                "account",
+                "account_invoice",
+                "account_product",
+                "sale",
+                "purchase",
+                "stock",
+                "account_invoice_stock"
+            ]
+        }
+    },
+    "tools": {
+        "uv": {
+            "version": "0.13.8",
+            "sha256": "5acfd9177cfecf0bf87578f059728215ccc884388988f55f7a65041b57387d91"
+        },
+        "nvm": {
+            "version": "v0.41.0",
+            "sha256": "e7ffd3d192735da61e5eb04e68f1aca4a293af4cd0000864568d6de7aa8f6fc4"
+        }
+    }
+}
