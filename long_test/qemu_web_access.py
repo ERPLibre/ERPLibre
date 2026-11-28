@@ -994,9 +994,7 @@ class VmEprouvee:
         # dégrade la session quand l'origine ne répète pas l'hôte et le
         # schéma de la requête. Seul 101 prouve la montée en websocket à
         # travers nginx : un 400, un 404 ou un 426 sortent d'une poignée de
-        # main qui n'a pas eu lieu, et nginx ne relaie la montée que si son
-        # bloc /websocket parle HTTP/1.1 à l'upstream
-        # (« proxy_http_version 1.1 »). 502 à 504 : nginx ne joint pas
+        # main qui n'a pas eu lieu. 502 à 504 : nginx ne joint pas
         # l'upstream ; 0 : rien ne répond.
         return self.noter(
             "websocket-repond",
