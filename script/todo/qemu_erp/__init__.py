@@ -4,9 +4,10 @@
 """Registre des ERP que les formulaires QEMU et Proxmox installent en VM.
 
 Chaque ERP est un descripteur ErpApp, déclaré dans son propre module
-(odoo.py, dolibarr.py) ; REGISTRY les range dans l'ordre d'affichage, Odoo
-en tête. Les appelants lisent le descripteur au lieu de comparer une clé :
-un ERP de plus est un module de plus, pas une branche de plus chez eux.
+(odoo.py, dolibarr.py, tryton.py) ; REGISTRY les range dans l'ordre
+d'affichage, Odoo en tête. Les appelants lisent le descripteur au lieu de
+comparer une clé : un ERP de plus est un module de plus, pas une branche de
+plus chez eux.
 
 Une VM est identifiée par la commande d'installation EXACTE de son profil,
 et une entrée de manifeste par sa clé « app ». Une commande qu'aucun
@@ -41,6 +42,7 @@ except Exception:  # pragma: no cover - i18n absent hors du TUI
 
 APP_ODOO = "odoo"
 APP_DOLIBARR = "dolibarr"
+APP_TRYTON = "tryton"
 # Clé du choix « aucun ERP » : un profil hors registre. get() la ramène au
 # défaut, comme toute clé inconnue, ce que valait déjà une telle commande
 # pour app_for_cmd.
@@ -59,6 +61,12 @@ def no_hint(_ssh, _el_dir):
 
 def no_versions():
     """Aucune version installable : l'ERP n'est pas offert au sélecteur."""
+    return ()
+
+
+def no_files():
+    """Aucun fichier que le cache doive détenir pour un déploiement hors
+    ligne."""
     return ()
 
 
@@ -115,8 +123,15 @@ class ErpApp:
     prod_note: Optional[str] = None
     # Raison du refus d'une spec hors ligne ; None quand l'ERP s'y déploie.
     offline_refusal: Optional[str] = None
-    # distro -> raison traduite du refus de ce système, ou "".
-    distro_refusal: Callable[[str], str] = no_refusal
+    # () -> fragments d'URL que le journal du cache doit montrer en réserve
+    # pour qu'une VM hors ligne installe l'ERP ; le pré-vol hors ligne
+    # nomme ceux qui manquent (deploy_form_lib.motifs_hors_ligne).
+    offline_files: Callable[[], tuple] = no_files
+    # (distro, version, arch) -> raison traduite du refus de ce système, ou
+    # "". distro et version sont des clés du catalogue DISTROS, arch
+    # l'architecture générique (amd64, arm64, s390x) ; version et arch
+    # peuvent manquer, vides, à un appelant qui ne les connaît pas.
+    distro_refusal: Callable[..., str] = no_refusal
     # Vrai quand l'instance n'écoute que sur la boucle locale de l'invité :
     # le suivi la sonde par ssh + curl DANS la VM, et l'ouvre toujours par
     # un tunnel ssh de tunnel_port vers port. Faux : la sonde est celle
@@ -498,7 +513,9 @@ def install_refusals(spec):
         app = vm_app(vm, install)
         if app.offline_refusal and app.offline_refusal not in hors_ligne:
             hors_ligne.append(app.offline_refusal)
-        raison = app.distro_refusal(vm.get("distro", ""))
+        raison = app.distro_refusal(
+            vm.get("distro", ""), vm.get("version", ""), vm.get("arch", "")
+        )
         if raison:
             refus.append(f"{vm['name']}: {raison}")
     refus += access_refusals(spec)
@@ -510,7 +527,7 @@ def install_refusals(spec):
 # Les descripteurs importent ErpApp, les clés et les aides ci-dessus, qui ne
 # lisent REGISTRY qu'à l'appel : le registre se bâtit en dernier, quel que
 # soit le module importé en premier.
-from script.todo.qemu_erp import dolibarr, odoo  # noqa: E402
+from script.todo.qemu_erp import dolibarr, odoo, tryton  # noqa: E402
 
-REGISTRY = (odoo.APP, dolibarr.APP)
+REGISTRY = (odoo.APP, dolibarr.APP, tryton.APP)
 DEFAULT = REGISTRY[0]

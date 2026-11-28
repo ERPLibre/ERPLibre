@@ -3335,7 +3335,7 @@ class ProxmoxMenuMixin:
         ):
             branch = self._qemu_pick_branch()
             label, cmd = self._qemu_pick_install_profile(
-                distro, systems=(distro,)
+                distro, systems=((distro, version, arch),)
             )
             print(f"  {label}")
             install = {

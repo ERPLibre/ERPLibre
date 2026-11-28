@@ -381,12 +381,13 @@ passe `grdctl --system`, journalise cette ligne de commande dans la VM.
 ### ERP et version
 
 Les formulaires de déploiement QEMU/KVM et Proxmox VE demandent quoi
-installer en deux listes : **ERP** — Odoo, Dolibarr ou Aucun —, puis
+installer en deux listes : **ERP** — Odoo, Dolibarr, Tryton ou Aucun —, puis
 **Version**. Les versions d'Odoo sont lues dans
 `conf/supported_version_erplibre.json`, la plus récente d'abord, les
 dépréciées marquées, celle marquée `default` (18.0) présélectionnée, suivies
 de *Toutes les versions*. Dolibarr offre sa seule version épinglée, celle de
-`conf/supported_version_dolibarr.json`. *Aucun* remplace la liste des
+`conf/supported_version_dolibarr.json`, et Tryton une version par série de
+`conf/supported_version_tryton.json` (8.0 LTS). *Aucun* remplace la liste des
 versions par les profils qui n'installent aucun ERP : ERPLibre seul,
 ERPLibre mobile, ERPLibre Home, ERPLibre Déploiement et l'hyperviseur
 Proxmox VE. Un système qui impose son profil, comme Proxmox VE, l'impose
@@ -433,6 +434,38 @@ qu'ouvre `w`, d'après ce que le suivi a noté pour la VM : le port et le
 tunnel de son ERP, son accès web ; une VM que le suivi n'a jamais notée
 s'ouvre sur 8069. Derrière un hôte Proxmox, le tunnel passe par cet hôte.
 
+### Profil Tryton
+
+L'ERP **Tryton**, profil **Tryton 8.0 (développement, PostgreSQL)**, met
+Tryton dans la VM à la place d'Odoo. La VM clone ERPLibre dans
+`~/git/erplibre` et lance `script/tryton/install_native.py` par le
+`python3` du système, sans `make install_os` : l'installateur apporte
+PostgreSQL, uv et son Python, le serveur et ses modules, nvm et Node pour le
+client web sao, aux versions épinglées par
+`conf/supported_version_tryton.json`, puis charge la société de
+démonstration. `script/tryton/run.py start` démarre ensuite le serveur, dans
+une unité systemd `--user` que linger relance au démarrage : ni Odoo, ni
+`erplibre.service`, ni redémarrage. Le serveur n'écoute que sur la boucle
+locale de la VM, sur le port 8000. Le mot de passe admin est généré dans la
+VM et y reste, dans `~/.local/share/ERPLibre/tryton/tryton/secrets.env`.
+
+Seules Debian 13 et Ubuntu 24.04 et suivantes, sur amd64, sont acceptées ;
+tout autre système, Debian 12 et Ubuntu 22.04 compris, est refusé avant que
+rien ne soit créé, nommé avec sa version. Le profil n'installe pour l'instant
+que le développement : la production ne s'y applique pas et il n'a pas de
+choix d'accès web. Un déploiement hors ligne est accepté : chaque
+téléchargement de l'installateur est un GET HTTPS que le cache de
+téléchargement garde et rejoue. Le pré-vol hors ligne nomme les archives
+épinglées (sao, uv, `nvm.sh`, la roue de `trytond`) que le cache n'a jamais
+servies : une première VM Tryton déployée en ligne le remplit.
+
+Le suivi d'installation interroge une telle VM par SSH, sur la boucle locale
+de la VM. `w` ouvre sao par un tunnel SSH du port local 18000 vers le 8000
+de la VM. Les actions de la VM montrent l'identifiant et le mot de passe
+admin, lus dans la VM, et relancent l'instance par `run.py start` ; la
+restauration d'une base Odoo et la mise à jour des dépendances Python d'Odoo
+sont refusées avec un message.
+
 ### Accès web de la production
 
 Quand **Production** est cochée, une VM Odoo reçoit aussi un choix **Accès
@@ -475,8 +508,8 @@ l'installation passe. `proxy_mode = True` est posé dans `config.conf`, et
 proxy. SELinux reçoit `httpd_can_network_connect`, et firewalld ouvre http
 et https quand il est là. Un paquet qui ne s'installe pas arrête
 l'installation en le nommant. NixOS est refusé pour les trois modes nginx :
-son `/etc` est en lecture seule. Dolibarr reste en développement seulement
-et n'a pas de choix.
+son `/etc` est en lecture seule. Dolibarr et Tryton restent en développement
+seulement et n'ont pas de choix.
 
 La spec porte `access`, et `domain` et `email` pour Let's Encrypt, dans le
 bloc `install` ; une VM qui a le sien porte `access`, `access_domain` et
@@ -544,7 +577,9 @@ Sur une VM du profil Dolibarr (`--app dolibarr`), un bloc Dolibarr prend la
 place des commandes ERPLibre : l'état de l'instance, comment la relancer
 après un redémarrage, la commande qui lit le mot de passe admin dans
 `secrets.env` — jamais le mot de passe lui-même — et l'adresse où elle
-écoute.
+écoute. Une VM du profil Tryton (`--app tryton`) reçoit un bloc Tryton du
+même genre : `run.py status`, `start` et `logs`, la commande qui lit son
+`secrets.env`, et son adresse sur le port 8000.
 
 `--dry-run` affiche le guide généré avec le reste du user-data. Il ne
 s'affiche PAS pour un `ssh hôte 'commande'` : les journaux d'installation

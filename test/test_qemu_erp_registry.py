@@ -22,6 +22,7 @@ from script.todo import qemu_install_monitor as mon  # noqa: E402
 from script.todo import todo_i18n  # noqa: E402
 from script.todo.qemu_erp import dolibarr as qd  # noqa: E402
 from script.todo.qemu_erp import odoo  # noqa: E402
+from script.todo.qemu_erp import tryton as tq  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
 from script.todo.todo_i18n import t  # noqa: E402
 
@@ -65,12 +66,14 @@ def refus_avant_registre(s):
 
 
 class TestLeRegistre(unittest.TestCase):
-    def test_odoo_first_then_dolibarr(self):
+    def test_odoo_first_then_dolibarr_then_tryton(self):
         self.assertEqual(
-            [erp.APP_ODOO, erp.APP_DOLIBARR], [a.key for a in erp.REGISTRY]
+            [erp.APP_ODOO, erp.APP_DOLIBARR, erp.APP_TRYTON],
+            [a.key for a in erp.REGISTRY],
         )
         self.assertIs(odoo.APP, erp.DEFAULT)
         self.assertIs(qd.APP, erp.REGISTRY[1])
+        self.assertIs(tq.APP, erp.REGISTRY[2])
 
     def test_keys_are_unique(self):
         cles = [a.key for a in erp.REGISTRY]
@@ -110,6 +113,7 @@ class TestLeRegistre(unittest.TestCase):
         for module in (
             "script.todo.qemu_erp.dolibarr",
             "script.todo.qemu_erp.odoo",
+            "script.todo.qemu_erp.tryton",
             "script.todo.qemu_erp",
         ):
             code = (
@@ -123,16 +127,20 @@ class TestLeRegistre(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(0, r.returncode, r.stderr)
-            self.assertEqual("odoo,dolibarr", r.stdout.strip())
+            self.assertEqual("odoo,dolibarr,tryton", r.stdout.strip())
 
 
 class TestLaReconnaissance(unittest.TestCase):
     def test_every_listed_profile_maps_to_its_erp(self):
         profils = TODO.__new__(TODO)._qemu_install_profiles()
         self.assertTrue(profils)
+        tryton = {v.cmd for v in tq.APP.versions()}
+        self.assertTrue(tryton)
         for _label, cmd in profils:
             attendu = (
-                erp.APP_DOLIBARR if cmd == qd.INSTALL_CMD else erp.APP_ODOO
+                erp.APP_DOLIBARR
+                if cmd == qd.INSTALL_CMD
+                else erp.APP_TRYTON if cmd in tryton else erp.APP_ODOO
             )
             self.assertEqual(attendu, erp.profile_app(cmd), cmd)
             self.assertEqual(attendu, erp.app_for_cmd(cmd).key, cmd)
@@ -293,9 +301,10 @@ class TestPlusDeComparaisonHorsDuRegistre(unittest.TestCase):
     """Un ERP de plus est un descripteur de plus : les appelants lisent ses
     champs, aucun ne compare une clé d'ERP autre qu'Odoo."""
 
-    def test_no_dolibarr_key_outside_the_registry(self):
+    def test_no_dolibarr_or_tryton_key_outside_the_registry(self):
         motif = re.compile(
-            r"APP_DOLIBARR|qemu_dolibarr|[=!]=\s*[\"']dolibarr[\"']"
+            r"APP_DOLIBARR|APP_TRYTON|qemu_dolibarr"
+            r"|[=!]=\s*[\"'](dolibarr|tryton)[\"']"
         )
         trouves = []
         for chemin in sorted((RACINE / "script" / "todo").glob("*.py")):
@@ -329,7 +338,7 @@ class TestUnErpAPlusieursVersions(unittest.TestCase):
             restart_button="Restart Odoo",
             restart_title="Restarting Odoo",
             dev_only=True,
-            distro_refusal=lambda d: "refus" if d == "nixos" else "",
+            distro_refusal=lambda d, *_: "refus" if d == "nixos" else "",
             versions=versions,
         )
         patch = mock.patch.object(erp, "REGISTRY", (odoo.APP, self.faux))

@@ -39,6 +39,7 @@ from script.todo import qemu_erp as erp  # noqa: E402
 from script.todo.deploy_form_lib import build_spec  # noqa: E402
 from script.todo.qemu_erp import dolibarr as qd  # noqa: E402
 from script.todo.qemu_erp import odoo  # noqa: E402
+from script.todo.qemu_erp import tryton as tq  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
 from script.todo.todo_i18n import t  # noqa: E402
 
@@ -83,6 +84,16 @@ class TestLesVersions(unittest.TestCase):
         self.assertEqual([pin], [v.key for v in versions])
         self.assertEqual(qd.INSTALL_CMD, qd.APP.install_cmd_for(pin))
 
+    def test_tryton_offers_the_series_of_its_pin(self):
+        pin = json_conf("supported_version_tryton.json")
+        versions = tq.APP.versions()
+        self.assertEqual(list(pin["series"]), [v.key for v in versions])
+        self.assertEqual(pin["default"], tq.APP.default_version())
+        self.assertEqual(["8.0"], [v.label for v in versions])
+        self.assertEqual(
+            tq.install_cmd(pin["default"]), tq.APP.install_cmd_for("")
+        )
+
     def test_a_version_gives_the_command_it_always_had(self):
         self.assertEqual(ODOO_17, odoo.APP.install_cmd_for("17.0"))
         self.assertEqual(ODOO_18, odoo.APP.install_cmd_for(""))
@@ -103,6 +114,7 @@ class TestLesVersions(unittest.TestCase):
             TOUTES,
             "make install_os && ./script/install/install_erplibre.sh",
             qd.INSTALL_CMD,
+            tq.install_cmd("8.0"),
             "make install_os && ./mobile/install_and_run.sh",
             todo._QEMU_ERPLIBRE_VENV_CMD
             + " && ./script/install/install_erplibre_home.sh",
@@ -121,7 +133,7 @@ class TestLeSelecteur(unittest.TestCase):
 
     def test_the_erp_list_is_the_registry_then_none(self):
         self.assertEqual(
-            [erp.APP_ODOO, erp.APP_DOLIBARR, erp.APP_NONE],
+            [erp.APP_ODOO, erp.APP_DOLIBARR, erp.APP_TRYTON, erp.APP_NONE],
             [k for _n, k in self.choix.apps],
         )
         self.assertEqual(t("No ERP"), self.choix.apps[-1][0])
@@ -266,13 +278,31 @@ class TestLInvite(unittest.TestCase):
         rang = next(
             i for i, (_l, c) in enumerate(autres, 1) if c.endswith("home.sh")
         )
-        (label, cmd), _s = self.joue(["3", str(rang)])
+        aucun = str(len(erp.REGISTRY) + 1)
+        (label, cmd), _s = self.joue([aucun, str(rang)])
         self.assertEqual(autres[rang - 1], (label, cmd))
 
     def test_a_system_that_imposes_its_profile_is_the_default(self):
         (_l, cmd), sortie = self.joue([], distro="proxmox")
         self.assertEqual(PVE, cmd)
         self.assertIn(f"{t('No ERP')} *", sortie)
+
+    def test_tryton_8_0_is_offered_by_the_prompt(self):
+        rang = str(1 + [a.key for a in erp.REGISTRY].index(erp.APP_TRYTON))
+        (label, cmd), sortie = self.joue(
+            [rang], systems=(("debian", "13", "amd64"),)
+        )
+        self.assertEqual(tq.install_cmd("8.0"), cmd)
+        self.assertEqual(t(tq.PROFILE_LABEL) % "8.0", label)
+        self.assertIn("Tryton", sortie)
+
+    def test_tryton_on_debian_12_says_why_and_asks_again(self):
+        rang = str(1 + [a.key for a in erp.REGISTRY].index(erp.APP_TRYTON))
+        (_l, cmd), sortie = self.joue(
+            [rang, "1", ""], systems=(("debian", "12", "amd64"),)
+        )
+        self.assertEqual(ODOO_18, cmd)
+        self.assertIn("✗ debian 12: ", sortie)
 
     def test_dolibarr_asks_no_version(self):
         (_l, cmd), sortie = self.joue(["2"], systems=("ubuntu",))

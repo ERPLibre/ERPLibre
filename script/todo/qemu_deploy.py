@@ -2866,7 +2866,14 @@ class QemuDeployMixin:
                 "proxmox"
                 if any(v.get("distro") == "proxmox" for v in vms)
                 else "",
-                systems=[v.get("distro") or "" for v in vms],
+                systems=[
+                    (
+                        v.get("distro") or "",
+                        v.get("version") or "",
+                        v.get("arch") or "",
+                    )
+                    for v in vms
+                ],
             )
             if self._qemu_effective_prod(prod, cmd) != prod:
                 print(f"  {t(erp.app_for_cmd(cmd).prod_note)}")

@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+# © 2026 TechnoLibre (http://www.technolibre.ca)
+# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
+"""Une VM Tryton dans le suivi, par la voie générique des ERP guest_probe :
+sondée par SSH sur sa boucle locale, ouverte par un tunnel, redémarrée par
+run.py, ses identifiants lus dans la VM, et les actions propres à Odoo
+refusées avec un message."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import nullcontext
+from pathlib import Path
+from unittest import mock
+
+RACINE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(RACINE))
+sys.path.insert(0, str(RACINE / "test"))
+
+from async_case import AsyncCase  # noqa: E402
+
+from script.todo import qemu_install_monitor as mon  # noqa: E402
+from script.todo.qemu_erp import tryton as tq  # noqa: E402
+from script.todo.todo_i18n import t  # noqa: E402
+
+TRYTON = {"name": "vm-t", "ip": "192.0.2.9", "app": "tryton"}
+ODOO = {"name": "vm-o", "ip": "192.0.2.8"}
+PVE = {"target": "root@pve.example", "addr": "198.51.100.6"}
+
+
+class TestLaSonde(unittest.TestCase):
+    def test_it_asks_trytond_on_the_vm_loopback(self):
+        argv = mon.guest_probe_argv(TRYTON)
+        self.assertEqual("ssh", argv[0])
+        self.assertIn("erplibre@192.0.2.9", argv)
+        self.assertEqual(
+            f"curl -fs -o /dev/null -m 5 http://127.0.0.1:{tq.PORT}/",
+            argv[-1],
+        )
+
+    def test_a_proxmox_vm_goes_through_its_host(self):
+        argv = mon.guest_probe_argv(dict(TRYTON, pve=PVE))
+        self.assertIn("root@pve.example", argv)
+        self.assertIn("erplibre@198.51.100.6", argv)
+
+
+class TestLaPageWeb(unittest.TestCase):
+    def test_tryton_always_goes_through_its_tunnel(self):
+        argv, url = mon.web_target(TRYTON)
+        self.assertIn(f"{tq.TUNNEL_PORT}:127.0.0.1:{tq.PORT}", argv)
+        self.assertIn("ExitOnForwardFailure=yes", argv)
+        self.assertEqual(f"http://127.0.0.1:{tq.TUNNEL_PORT}/", url)
+
+    def test_the_hint_names_run_py_status(self):
+        lignes = mon.web_hint_lines(TRYTON)
+        self.assertEqual(
+            t("Tryton does not answer in the VM. Check it there:"), lignes[0]
+        )
+        self.assertIn("script/tryton/run.py status", lignes[1])
+
+
+class TestLesActions(unittest.TestCase):
+    def test_db_restore_is_refused(self):
+        self.assertEqual(
+            t("Tryton VM: no Odoo database to restore."),
+            mon.vm_action_refusal(TRYTON, "dbrestore", ["neutralize"]),
+        )
+
+    def test_the_python_update_is_refused(self):
+        self.assertTrue(
+            mon.vm_action_refusal(TRYTON, "update", ["system", "python"])
+        )
+
+    def test_system_and_git_updates_pass(self):
+        self.assertEqual(
+            "", mon.vm_action_refusal(TRYTON, "update", ["system", "git"])
+        )
+
+    def test_the_restart_follows_the_app(self):
+        self.assertEqual(
+            tq.restart_cmd(mon.EL_DIR), mon.restart_cmd_for(TRYTON)
+        )
+
+
+class TestLeRedemarrage(unittest.TestCase):
+    """La commande tourne pour de vrai sous bash, avec un faux python3 en
+    tête du PATH qui note ses appels."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(os.path.realpath(tmp.name))
+        self.log = self.home / "appels.log"
+        bin_ = self.home / "bin"
+        bin_.mkdir()
+        faux = bin_ / "python3"
+        faux.write_text('#!/bin/sh\necho "$PWD $*" >> "$LOG"\n')
+        faux.chmod(0o755)
+        self.env = dict(
+            os.environ,
+            HOME=str(self.home),
+            LOG=str(self.log),
+            PATH=f"{bin_}:{os.environ.get('PATH', '')}",
+        )
+
+    def lance(self):
+        return subprocess.run(
+            ["bash", "-c", tq.restart_cmd("~/git/erplibre")],
+            env=self.env,
+            capture_output=True,
+        ).returncode
+
+    def test_it_starts_the_instance_from_the_checkout(self):
+        (self.home / "git/erplibre").mkdir(parents=True)
+        self.assertEqual(0, self.lance())
+        self.assertIn(
+            f"{self.home}/git/erplibre script/tryton/run.py start"
+            f" --instance {tq.INSTANCE}",
+            self.log.read_text(),
+        )
+
+    def test_without_a_checkout_it_fails_and_runs_nothing(self):
+        self.assertNotEqual(0, self.lance())
+        self.assertFalse(self.log.exists())
+
+
+class TestLesIdentifiants(unittest.TestCase):
+    """La commande lit l'identifiant et le mot de passe DANS la VM ; elle
+    tourne ici sous bash, avec un faux foyer."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(os.path.realpath(tmp.name))
+
+    def lance(self):
+        return subprocess.run(
+            ["bash", "-c", tq.credentials_cmd()],
+            env=dict(os.environ, HOME=str(self.home)),
+            capture_output=True,
+            text=True,
+        )
+
+    def test_it_shows_the_login_and_the_password(self):
+        secrets = self.home / ".local/share/ERPLibre/tryton/tryton"
+        secrets.mkdir(parents=True)
+        # Valeurs inventées.
+        (secrets / "secrets.env").write_text(
+            "ADMIN_PASSWORD=Inv3ntE9q\nDB_PASSWORD=baseInventee7\n"
+        )
+        r = self.lance()
+        self.assertEqual(0, r.returncode)
+        self.assertIn(tq.ADMIN_LOGIN, r.stdout)
+        self.assertIn("Inv3ntE9q", r.stdout)
+        self.assertNotIn("baseInventee7", r.stdout)
+
+    def test_without_the_file_it_says_so(self):
+        r = self.lance()
+        self.assertNotEqual(0, r.returncode)
+        self.assertIn("secrets.env", r.stdout + r.stderr)
+
+    def test_the_file_is_the_one_the_installer_writes(self):
+        with mock.patch.dict(os.environ, {"HOME": "/h"}, clear=False):
+            os.environ.pop("XDG_DATA_HOME", None)
+            from script.tryton import install_native
+
+            attendu = os.path.join(
+                install_native.state_dir(tq.INSTANCE), "secrets.env"
+            )
+        self.assertEqual(attendu, tq.SECRETS_FILE.replace("$HOME", "/h"))
+
+
+class TestLeSuivi(AsyncCase):
+    def monte(self, fini=True):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        self.ports, self.sondes = [], []
+        for cible, valeur in (
+            ("read_domstats", lambda: ""),
+            ("arm_balloon", lambda names: None),
+            ("virsh_domstates", lambda: {}),
+            ("virsh_ip", lambda nom: ""),
+            (
+                "_port_open",
+                lambda ip, port=8069, timeout=0.5: (
+                    self.ports.append(ip) or False
+                ),
+            ),
+            (
+                "guest_alive",
+                lambda vm: self.sondes.append(vm["name"]) or True,
+            ),
+        ):
+            patch = mock.patch.object(mon, cible, valeur)
+            patch.start()
+            self.addCleanup(patch.stop)
+        vms = []
+        for vm in (TRYTON, ODOO):
+            log = base / f"{vm['name']}.log"
+            log.write_text("x\n" + (f"{mon.EXIT_MARKER} 0\n" if fini else ""))
+            vms.append(dict(vm, log=str(log), ssh=f"ssh erplibre@{vm['ip']}"))
+        manifeste = base / "session.json"
+        manifeste.write_text(
+            json.dumps(
+                {"branch": "develop", "started": time.time(), "vms": vms}
+            )
+        )
+        return mon.run_monitor(str(manifeste), run_app=False)
+
+    async def actions(self, pilote, bouton):
+        await pilote.pause()
+        await pilote.press("a")
+        await pilote.pause()
+        self.app.screen.query_one(bouton).press()
+        await pilote.pause()
+        await pilote.pause()
+
+    async def test_the_web_column_asks_tryton_over_ssh(self):
+        app = self.monte()
+        async with app.run_test(size=(150, 40)) as pilote:
+            await pilote.pause()
+            web = app._collect_table()[4]
+        self.assertTrue(web["vm-t"])
+        self.assertIn("vm-t", self.sondes)
+        self.assertNotIn(TRYTON["ip"], self.ports)
+
+    async def test_tryton_offers_no_database_restore(self):
+        from textual.widgets import Checkbox
+
+        self.app = self.monte()
+        async with self.app.run_test(size=(150, 60)) as pilote:
+            await pilote.pause()
+            self.app._selected = "vm-t"
+            await pilote.press("a")
+            await pilote.pause()
+            ecran = self.app.screen
+            ids = {w.id for w in ecran.query("*") if w.id}
+            python = ecran.query_one("#u_python", Checkbox)
+            python = (python.value, python.disabled)
+        self.assertIn("a_update", ids)
+        self.assertIn("a_creds", ids)
+        self.assertNotIn("a_dbrestore", ids)
+        self.assertEqual((False, True), python)
+
+    async def test_the_credentials_button_reads_them_in_the_vm(self):
+        self.app = self.monte()
+        with mock.patch.object(type(self.app), "_run_in_vm") as lance:
+            async with self.app.run_test(size=(150, 60)) as pilote:
+                await pilote.pause()
+                await pilote.press("a")
+                await pilote.pause()
+                libelle = str(self.app.screen.query_one("#a_creds").label)
+                self.app.screen.query_one("#a_creds").press()
+                await pilote.pause()
+                await pilote.pause()
+        self.assertEqual(t("Show the Tryton login and password"), libelle)
+        vm, cmd, titre = lance.call_args[0]
+        self.assertEqual("vm-t", vm["name"])
+        self.assertEqual(tq.credentials_cmd(), cmd)
+        self.assertEqual(t("Tryton login"), titre)
+
+    async def test_restart_runs_the_tryton_start(self):
+        self.app = self.monte()
+        with mock.patch.object(type(self.app), "_run_in_vm") as lance:
+            async with self.app.run_test(size=(150, 40)) as pilote:
+                await pilote.pause()
+                await pilote.press("a")
+                await pilote.pause()
+                libelle = str(self.app.screen.query_one("#a_restart").label)
+                self.app.screen.query_one("#a_restart").press()
+                await pilote.pause()
+                await pilote.pause()
+        self.assertEqual(t("Restart Tryton"), libelle)
+        vm, cmd, titre = lance.call_args[0]
+        self.assertEqual("vm-t", vm["name"])
+        self.assertEqual(tq.restart_cmd(mon.EL_DIR), cmd)
+        self.assertEqual(t("Restarting Tryton"), titre)
+
+    async def test_the_web_key_opens_the_tunnel_to_tryton(self):
+        self.app = self.monte()
+        app = type(self.app)
+        tunnels = []
+        with (
+            mock.patch.object(app, "_choose_browser", lambda _a: "w3m"),
+            mock.patch.object(
+                mon,
+                "open_tunnel",
+                lambda argv: tunnels.append(argv) or (None, "x"),
+            ),
+            mock.patch.object(app, "suspend", lambda _a: nullcontext()),
+            mock.patch("builtins.input", lambda *_a: ""),
+            mock.patch("builtins.print"),
+            mock.patch.object(mon.os, "system") as navigateur,
+        ):
+            async with self.app.run_test(size=(150, 40)) as pilote:
+                await pilote.pause()
+                self.app._selected = "vm-t"
+                self.app.action_web()
+        navigateur.assert_not_called()
+        (argv,) = tunnels
+        self.assertIn(f"{tq.TUNNEL_PORT}:127.0.0.1:{tq.PORT}", argv)
+        self.assertIn("erplibre@192.0.2.9", argv)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

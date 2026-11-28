@@ -1258,7 +1258,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
             if spec.get("offline") and not getattr(
                 self, "_offline_ack", False
             ):
-                motifs = motifs_hors_ligne(spec["vms"])
+                motifs = motifs_hors_ligne(spec["vms"], spec.get("install"))
                 if motifs:
                     self._offline_ack = True
                     self.notify(

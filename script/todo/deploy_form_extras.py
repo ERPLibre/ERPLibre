@@ -988,7 +988,9 @@ class ExtrasMixin:
             return ""
         vm = self.rows[i]["vm"]
         cmd = vm.get("install_cmd") or self._row_default_cmd(i)
-        raison = erp.app_for_cmd(cmd).distro_refusal(vm.get("distro", ""))
+        raison = erp.app_for_cmd(cmd).distro_refusal(
+            vm.get("distro", ""), vm.get("version", ""), vm.get("arch", "")
+        )
         if raison:
             return raison
         # L'accès web de la production, jugé sur la commande et le mode de la

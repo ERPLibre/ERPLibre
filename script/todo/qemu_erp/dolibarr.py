@@ -106,8 +106,9 @@ def versions():
     )
 
 
-def distro_refusal(distro):
-    """La raison traduite du refus de `distro`, ou une chaîne vide."""
+def distro_refusal(distro, _version="", _arch=""):
+    """La raison traduite du refus de `distro`, ou une chaîne vide. La
+    version et l'architecture n'entrent pas dans le jugement."""
     ok, reason = lib_dolibarr.native_support(
         "Linux", DISTRO_FAMILY.get(distro, ""), distro == "nixos", True, "dev"
     )

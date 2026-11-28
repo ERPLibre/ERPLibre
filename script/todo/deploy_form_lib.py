@@ -652,8 +652,13 @@ def _depots_declares(version=""):
         return []
 
 
-def motifs_hors_ligne(vms):
+def motifs_hors_ligne(vms, install=None):
     """Ce qu'une coupure fera échouer, en phrases, ou [] si rien ne manque.
+
+    `install` est le bloc d'installation de la spec : l'ERP que chaque VM
+    reçoit (qemu_erp.vm_app) déclare par offline_files les archives que le
+    cache doit déjà détenir, et celles qu'il n'a jamais servies sont nommées
+    par ERP. None, ou sans installation, aucun ERP n'est jugé.
 
     Les deux formulaires la partagent : une VM privée de réseau échoue de la
     même façon quel que soit l'hyperviseur qui la porte, et deux copies de ce
@@ -679,7 +684,10 @@ def motifs_hors_ligne(vms):
     # Les dépôts git déclarés qui n'ont pas de miroir. Une négociation git ne
     # se garde pas : sans miroir, le clone échoue une fois le réseau coupé.
     depots = cache_offline.miroirs_absents(_depots_declares())
-    if not (absentes or composants or manques or paquets or depots):
+    archives = _archives_absentes(vms, install)
+    if not (
+        absentes or composants or manques or paquets or depots or archives
+    ):
         return []
 
     motifs = []
@@ -721,6 +729,13 @@ def motifs_hors_ligne(vms):
             + t("an offline VM cannot clone them")
         )
         motifs.append(t("fill them from Cache › Git mirrors"))
+    for nom, fichiers in archives:
+        motifs.append(
+            t("the cache has never served")
+            + f" {', '.join(fichiers)} — "
+            + t("an offline VM will not install %s: deploy one online first")
+            % nom
+        )
     for b in manques:
         heures = int(b["age"] // 3600)
         if heures < 1:
@@ -775,6 +790,34 @@ def motifs_hors_ligne(vms):
             t("fill them from Cache › Fill what offline runs lacked")
         )
     return motifs
+
+
+def _archives_absentes(vms, install):
+    """[(nom de l'ERP, fragments absents)] des ERP que reçoivent les `vms`
+    sous le bloc `install`, dans l'ordre de première apparition.
+
+    Les fragments sont ceux d'ErpApp.offline_files, jugés par
+    cache_offline.paquets_absents sur le journal du cache, comme un paquet :
+    une URL en réserve qui porte le fragment suffit. Muet sans
+    installation."""
+    if not install:
+        return []
+    from script.qemu import cache_offline
+    from script.todo import qemu_erp as erp
+
+    vus, sortie = set(), []
+    for vm in vms or ():
+        app = erp.vm_app(vm, install)
+        if app.key in vus:
+            continue
+        vus.add(app.key)
+        fichiers = tuple(app.offline_files())
+        if not fichiers:
+            continue
+        absents = cache_offline.paquets_absents([vm], fichiers)
+        if absents:
+            sortie.append((app.name, absents))
+    return sortie
 
 
 def plan_totals(rows):

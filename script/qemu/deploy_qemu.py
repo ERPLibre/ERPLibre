@@ -4092,6 +4092,57 @@ def dolibarr_guide(
     )
 
 
+# Instance Tryton que pose le profil « Tryton » de todo.py ; la même valeur
+# que script/todo/qemu_erp/tryton.py.
+TRYTON_INSTANCE = "tryton"
+
+
+def tryton_guide(
+    el_dir: str, *_options: str
+) -> tuple[tuple[str, str, str], ...]:
+    """Commandes de l'instance Tryton de développement de la VM.
+
+    `el_dir` : clone ERPLibre de la VM, d'où l'installateur a posé
+    l'instance. Les autres arguments de la signature commune d'ErpGuide.rows
+    ne la concernent pas : elle s'installe en développement, sans nginx. Le
+    serveur tourne dans une unité systemd --user que linger relance au
+    démarrage ; run.py la pilote. Le mot de passe admin, généré dans la VM,
+    n'est jamais écrit dans le guide : il donne la commande qui le lit.
+    L'instance écoute sur 127.0.0.1, au port d'ERP_GUIDE : on l'ouvre
+    depuis l'hôte par le tunnel du suivi.
+    """
+    port = ERP_GUIDE[APP_TRYTON].port
+    return (
+        (f"cd {el_dir}", "aller au dépôt", "go to the checkout"),
+        (
+            "python3 script/tryton/run.py status",
+            "état de l'instance Tryton",
+            "Tryton instance state",
+        ),
+        (
+            "python3 script/tryton/run.py start --instance " + TRYTON_INSTANCE,
+            "la démarrer (relancée seule au démarrage)",
+            "start it (restarted at boot by itself)",
+        ),
+        (
+            "python3 script/tryton/run.py logs --instance " + TRYTON_INSTANCE,
+            "la fin de son journal",
+            "the end of its log",
+        ),
+        (
+            "grep ADMIN_PASS ~/.local/share/ERPLibre/tryton/"
+            f"{TRYTON_INSTANCE}/secrets.env",
+            "le mot de passe de l'identifiant admin",
+            "the password of the admin login",
+        ),
+        (
+            f"http://127.0.0.1:{port}",
+            "écoute dans la VM seulement : touche w du suivi",
+            "listens in the VM only: monitor key w",
+        ),
+    )
+
+
 class ErpGuide(NamedTuple):
     """Ce que le guide sait d'un ERP installé dans la VM.
 
@@ -4121,11 +4172,13 @@ class ErpGuide(NamedTuple):
 # clé absente vaut APP_DEFAULT, Odoo, servi par le bloc ERPLibre.
 APP_DEFAULT = "odoo"
 APP_DOLIBARR = "dolibarr"
+APP_TRYTON = "tryton"
 ERP_GUIDE: dict[str, ErpGuide] = {
     APP_DEFAULT: ErpGuide("ERPLibre", "Odoo", 8069, 18069, erplibre_guide),
     APP_DOLIBARR: ErpGuide(
         "Dolibarr", "Dolibarr", 8080, 18080, dolibarr_guide
     ),
+    APP_TRYTON: ErpGuide("Tryton", "Tryton", 8000, 18000, tryton_guide),
 }
 
 

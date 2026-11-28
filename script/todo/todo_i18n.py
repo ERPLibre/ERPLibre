@@ -27890,6 +27890,62 @@ TRANSLATIONS = {
         " dans %s.",
         "en": "The systemd manager of %s does not start: no socket in %s.",
     },
+    "Tryton %s (development, PostgreSQL)": {
+        "fr": "Tryton %s (développement, PostgreSQL)",
+        "en": "Tryton %s (development, PostgreSQL)",
+    },
+    "Tryton installs in development only: production is not offered yet.": {
+        "fr": "Tryton s'installe en développement seulement : la production n'est pas encore offerte.",
+        "en": "Tryton installs in development only: production is not offered yet.",
+    },
+    "%s unreadable (%s): Tryton is not offered.": {
+        "fr": "%s illisible (%s) : Tryton n'est pas offert.",
+        "en": "%s unreadable (%s): Tryton is not offered.",
+    },
+    "Tryton series not offered: %s": {
+        "fr": "Série Tryton non offerte : %s",
+        "en": "Tryton series not offered: %s",
+    },
+    "No %s: the Tryton install has not finished.": {
+        "fr": "Pas de %s : l'installation de Tryton n'est pas terminée.",
+        "en": "No %s: the Tryton install has not finished.",
+    },
+    "Tryton VM: no Odoo database to restore.": {
+        "fr": "VM Tryton : aucune base Odoo à restaurer.",
+        "en": "Tryton VM: no Odoo database to restore.",
+    },
+    "Tryton VM: the Python dependencies update is Odoo's; untick it.": {
+        "fr": "VM Tryton : la mise à jour des dépendances Python est celle d'Odoo ; décochez-la.",
+        "en": "Tryton VM: the Python dependencies update is Odoo's; untick it.",
+    },
+    "Tryton does not answer in the VM. Check it there:": {
+        "fr": "Tryton ne répond pas dans la VM. Vérifiez-le sur place :",
+        "en": "Tryton does not answer in the VM. Check it there:",
+    },
+    "Restart Tryton": {
+        "fr": "Redémarrer Tryton",
+        "en": "Restart Tryton",
+    },
+    "Restarting Tryton": {
+        "fr": "Redémarrage de Tryton",
+        "en": "Restarting Tryton",
+    },
+    "Show the Tryton login and password": {
+        "fr": "Afficher l'identifiant et le mot de passe Tryton",
+        "en": "Show the Tryton login and password",
+    },
+    "Tryton login": {
+        "fr": "Connexion Tryton",
+        "en": "Tryton login",
+    },
+    "the cache has never served": {
+        "fr": "le cache n'a jamais servi",
+        "en": "the cache has never served",
+    },
+    "an offline VM will not install %s: deploy one online first": {
+        "fr": "une VM hors ligne n'installera pas %s : en déployer une en ligne d'abord",
+        "en": "an offline VM will not install %s: deploy one online first",
+    },
 }
 
 

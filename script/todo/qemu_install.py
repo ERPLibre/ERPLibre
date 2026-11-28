@@ -277,7 +277,9 @@ class QemuInstallMixin:
         n'est pas posée. La réponse vide vaut le défaut marqué « * » : Odoo
         et sa version « default », ou le profil qu'un système impose. Un
         ERP qui refuse un des `systems` (son distro_refusal) affiche la
-        raison par système et repose les deux questions.
+        raison par système et repose les deux questions. Un système est un
+        nom de distribution, ou un tuple (distro, version, arch) quand
+        l'appelant connaît sa version et son architecture.
         """
         choix = erp.Choices(self._qemu_install_profiles())
         impose = self._qemu_distro_profile(distro)
@@ -297,10 +299,13 @@ class QemuInstallMixin:
             valeur = self._qemu_ask_pick(titre, options, valeur_defaut)
             cmd = choix.cmd(app, valeur)
             label = choix.label_of_cmd(cmd)
-            refus = [
-                (s, erp.app_for_cmd(cmd).distro_refusal(s)) for s in systems
-            ]
-            refus = [(s, r) for s, r in refus if r]
+            juge = erp.app_for_cmd(cmd).distro_refusal
+            refus = []
+            for s in systems:
+                parts = (s,) if isinstance(s, str) else tuple(s)
+                raison = juge(*parts)
+                if raison:
+                    refus.append((" ".join(p for p in parts[:2] if p), raison))
             if not refus:
                 return label, cmd
             for s, raison in refus:

@@ -959,6 +959,63 @@ class TestMotdDolibarrSection(unittest.TestCase):
         self.assertNotIn("Dolibarr", self._motd(el_dir="", app="dolibarr"))
 
 
+class TestMotdTrytonSection(unittest.TestCase):
+    def _motd(self, el_dir="~/git/erplibre", lang="en"):
+        return dq.build_motd(
+            "debian",
+            "13",
+            "amd64",
+            lang,
+            el_dir,
+            "",
+            "",
+            False,
+            (),
+            app="tryton",
+        )
+
+    def test_tryton_replaces_the_erplibre_service_lines(self):
+        txt = self._motd()
+        self.assertIn("\n  Tryton\n", txt)
+        self.assertNotIn("systemctl restart erplibre", txt)
+        self.assertIn("python3 script/tryton/run.py status", txt)
+        self.assertIn("run.py start --instance tryton", txt)
+        self.assertIn("run.py logs --instance tryton", txt)
+        self.assertIn("http://127.0.0.1:8000", txt)
+
+    def test_it_gives_the_command_that_reads_the_password(self):
+        self.assertIn(
+            "grep ADMIN_PASS"
+            " ~/.local/share/ERPLibre/tryton/tryton/secrets.env",
+            self._motd(),
+        )
+
+    def test_the_values_match_the_deploy_side(self):
+        from script.todo.qemu_erp import tryton as tq
+
+        self.assertEqual(
+            (tq.INSTANCE, tq.PORT, tq.TUNNEL_PORT),
+            (
+                dq.TRYTON_INSTANCE,
+                dq.ERP_GUIDE[dq.APP_TRYTON].port,
+                dq.ERP_GUIDE[dq.APP_TRYTON].tunnel_port,
+            ),
+        )
+        self.assertTrue(
+            tq.SECRETS_FILE.endswith(
+                f"/ERPLibre/tryton/{dq.TRYTON_INSTANCE}/secrets.env"
+            )
+        )
+
+    def test_never_wider_than_a_standard_terminal(self):
+        for lang in ("fr", "en"):
+            for line in self._motd(lang=lang).splitlines():
+                self.assertLessEqual(len(line), TERM_WIDTH, line)
+
+    def test_no_install_dir_no_section(self):
+        self.assertNotIn("Tryton", self._motd(el_dir=""))
+
+
 class TestLoadsByPathOutsideSysModules(unittest.TestCase):
     """todo.py et network_qemu.py chargent deploy_qemu.py par son chemin,
     sans l'inscrire dans sys.modules. Une dataclass y lit
@@ -1012,6 +1069,7 @@ class TestErpGuideMatchesTheRegistry(unittest.TestCase):
         )
         self.assertEqual(self.erp.DEFAULT.key, dq.APP_DEFAULT)
         self.assertEqual(self.erp.APP_DOLIBARR, dq.APP_DOLIBARR)
+        self.assertEqual(self.erp.APP_TRYTON, dq.APP_TRYTON)
 
     def test_the_same_name_and_ports(self):
         for app in self.erp.REGISTRY:
