@@ -43,6 +43,7 @@
         "odoo_version": "18.0",
         "python_version": "3.12.16",
         "poetry_version": "2.5.1",
+        "postgresql_version": "18",
         "default": true,
         "note": "Official support ERPLibre 1.8.0"
     }
