@@ -25873,6 +25873,294 @@ TRANSLATIONS = {
         "fr": "Confirmer une seconde fois, en connaissant ce risque ? (o/N) : ",
         "en": "Confirm a second time, knowing this risk? (y/N): ",
     },
+    "Process resources": {
+        "fr": "Ressources des processus",
+        "en": "Process resources",
+    },
+    "File descriptors": {
+        "fr": "📂 Descripteurs de fichiers",
+        "en": "📂 File descriptors",
+    },
+    "Processes closest to their limit": {
+        "fr": "🔝 Processus les plus proches de leur limite",
+        "en": "🔝 Processes closest to their limit",
+    },
+    "Descriptors of one process": {
+        "fr": "🔎 Détail d'un processus",
+        "en": "🔎 Descriptors of one process",
+    },
+    "Watch a process": {
+        "fr": "⏱ Surveiller un processus",
+        "en": "⏱ Watch a process",
+    },
+    "Limit of a process": {
+        "fr": "🔧 Limite d'un processus",
+        "en": "🔧 Limit of a process",
+    },
+    "Default limit of the session": {
+        "fr": "🖥 Limite par défaut de la session",
+        "en": "🖥 Default limit of the session",
+    },
+    "See the whole machine (sudo)? v shows the program. (y/N/v): ": {
+        "fr": "Voir toute la machine (sudo) ? v montre le programme. (o/N/v) : ",
+        "en": "See the whole machine (sudo)? v shows the program. (y/N/v): ",
+    },
+    "Program passed on stdin: {n} lines, sha256 {sha}": {
+        "fr": "Programme passé sur l'entrée standard : {n} lignes, sha256 {sha}",
+        "en": "Program passed on stdin: {n} lines, sha256 {sha}",
+    },
+    "{n} seconds": {
+        "fr": "{n} secondes",
+        "en": "{n} seconds",
+    },
+    "No user manager (systemd --user) runs for this account: a default limit of the session would apply to nothing.": {
+        "fr": "Aucun gestionnaire utilisateur (systemd --user) ne tourne pour ce compte : une limite par défaut de la session ne s'appliquerait à rien.",
+        "en": "No user manager (systemd --user) runs for this account: a default limit of the session would apply to nothing.",
+    },
+    "read-only reading of /proc/*/fd and /proc/*/limits": {
+        "fr": "lecture seule de /proc/*/fd et /proc/*/limits",
+        "en": "read-only reading of /proc/*/fd and /proc/*/limits",
+    },
+    "The program run as root failed:": {
+        "fr": "Le programme lancé en root a échoué :",
+        "en": "The program run as root failed:",
+    },
+    "Process number, Enter to cancel: ": {
+        "fr": "Numéro du processus, Entrée pour annuler : ",
+        "en": "Process number, Enter to cancel: ",
+    },
+    "open/soft": {
+        "fr": "ouverts/soft",
+        "en": "open/soft",
+    },
+    "main type": {
+        "fr": "type dominant",
+        "en": "main type",
+    },
+    "No process to show.": {
+        "fr": "Aucun processus à montrer.",
+        "en": "No process to show.",
+    },
+    "{n} processes cannot be read (other accounts, or not dumpable): see the whole machine (sudo) to count them.": {
+        "fr": "{n} processus illisibles (autres comptes, ou non « dumpables ») : voir toute la machine (sudo) pour les compter.",
+        "en": "{n} processes cannot be read (other accounts, or not dumpable): see the whole machine (sudo) to count them.",
+    },
+    "/proc is mounted with hidepid: the processes of other accounts are invisible, not only unreadable.": {
+        "fr": "/proc est monté avec hidepid : les processus des autres comptes y sont invisibles, pas seulement fermés à la lecture.",
+        "en": "/proc is mounted with hidepid: the processes of other accounts are invisible, not only unreadable.",
+    },
+    "Whole system: {alloues} descriptors allocated out of {max} (fs.file-nr), at most {nr_open} per process (fs.nr_open).": {
+        "fr": "Tout le système : {alloues} descripteurs alloués sur {max} (fs.file-nr), au plus {nr_open} par processus (fs.nr_open).",
+        "en": "Whole system: {alloues} descriptors allocated out of {max} (fs.file-nr), at most {nr_open} per process (fs.nr_open).",
+    },
+    "Equivalent:": {
+        "fr": "Équivalent :",
+        "en": "Equivalent:",
+    },
+    "The process is gone.": {
+        "fr": "Le processus a disparu.",
+        "en": "The process is gone.",
+    },
+    "{nom} ({pid}): {ouverts} open, soft limit {soft}, hard {hard}.": {
+        "fr": "{nom} ({pid}) : {ouverts} ouverts, limite soft {soft}, hard {hard}.",
+        "en": "{nom} ({pid}): {ouverts} open, soft limit {soft}, hard {hard}.",
+    },
+    "Its descriptors cannot be read from this account.": {
+        "fr": "Ses descripteurs ne se lisent pas depuis ce compte.",
+        "en": "Its descriptors cannot be read from this account.",
+    },
+    "Interval in seconds, Enter for {value}: ": {
+        "fr": "Intervalle en secondes, Entrée pour {value} : ",
+        "en": "Interval in seconds, Enter for {value}: ",
+    },
+    "Duration in minutes, Enter for {value}: ": {
+        "fr": "Durée en minutes, Entrée pour {value} : ",
+        "en": "Duration in minutes, Enter for {value}: ",
+    },
+    "Watching {nom} ({pid}), Ctrl-C to stop.": {
+        "fr": "Surveillance de {nom} ({pid}), Ctrl-C pour arrêter.",
+        "en": "Watching {nom} ({pid}), Ctrl-C to stop.",
+    },
+    "The process ended, changed, or cannot be read: watch stopped.": {
+        "fr": "Le processus s'est terminé, a changé ou ne se lit plus : surveillance arrêtée.",
+        "en": "The process ended, changed, or cannot be read: watch stopped.",
+    },
+    "Summary:": {
+        "fr": "Bilan :",
+        "en": "Summary:",
+    },
+    "Not enough samples for a trend.": {
+        "fr": "Trop peu d'échantillons pour une tendance.",
+        "en": "Not enough samples for a trend.",
+    },
+    "Trend: {pente} descriptors per minute.": {
+        "fr": "Tendance : {pente} descripteurs par minute.",
+        "en": "Trend: {pente} descriptors per minute.",
+    },
+    "At this rate, the soft limit is reached in {duree}.": {
+        "fr": "À ce rythme, la limite soft est atteinte dans {duree}.",
+        "en": "At this rate, the soft limit is reached in {duree}.",
+    },
+    "No growth: the limit is not getting closer.": {
+        "fr": "Aucune hausse : la limite ne se rapproche pas.",
+        "en": "No growth: the limit is not getting closer.",
+    },
+    "Current limit: soft {soft}, hard {hard}.": {
+        "fr": "Limite actuelle : soft {soft}, hard {hard}.",
+        "en": "Current limit: soft {soft}, hard {hard}.",
+    },
+    "New soft limit, Enter to cancel: ": {
+        "fr": "Nouvelle limite soft, Entrée pour annuler : ",
+        "en": "New soft limit, Enter to cancel: ",
+    },
+    "New hard limit, Enter to keep {hard}: ": {
+        "fr": "Nouvelle limite hard, Entrée pour garder {hard} : ",
+        "en": "New hard limit, Enter to keep {hard}: ",
+    },
+    "Limit now: soft {soft}, hard {hard}.": {
+        "fr": "Limite désormais : soft {soft}, hard {hard}.",
+        "en": "Limit now: soft {soft}, hard {hard}.",
+    },
+    "Current default of the session: soft {soft}, hard {hard}.": {
+        "fr": "Défaut actuel de la session : soft {soft}, hard {hard}.",
+        "en": "Current default of the session: soft {soft}, hard {hard}.",
+    },
+    "Set by, in order of application (the last one wins):": {
+        "fr": "Fixé par, dans l'ordre d'application (le dernier l'emporte) :",
+        "en": "Set by, in order of application (the last one wins):",
+    },
+    "No file sets it: the systemd default applies.": {
+        "fr": "Aucun fichier ne le fixe : le défaut de systemd s'applique.",
+        "en": "No file sets it: the systemd default applies.",
+    },
+    "Open sessions of this account: {n}": {
+        "fr": "Sessions ouvertes de ce compte : {n}",
+        "en": "Open sessions of this account: {n}",
+    },
+    "Linger is on: the user manager outlives the sessions and keeps the old limit until it restarts.": {
+        "fr": "linger actif : le gestionnaire utilisateur survit aux sessions et garde l'ancienne limite jusqu'à son redémarrage.",
+        "en": "Linger is on: the user manager outlives the sessions and keeps the old limit until it restarts.",
+    },
+    "Linger is off.": {
+        "fr": "linger inactif.",
+        "en": "Linger is off.",
+    },
+    "A narrower change is safer: the limit of a single process [4] touches nothing else.": {
+        "fr": "Un changement plus étroit est plus sûr : la limite d'un seul processus [4] ne touche à rien d'autre.",
+        "en": "A narrower change is safer: the limit of a single process [4] touches nothing else.",
+    },
+    "New soft limit of the session, Enter to cancel: ": {
+        "fr": "Nouvelle limite soft de la session, Entrée pour annuler : ",
+        "en": "New soft limit of the session, Enter to cancel: ",
+    },
+    "New hard limit of the session, Enter for {hard}: ": {
+        "fr": "Nouvelle limite hard de la session, Entrée pour {hard} : ",
+        "en": "New hard limit of the session, Enter for {hard}: ",
+    },
+    "New hard limit of the session, Enter to cancel: ": {
+        "fr": "Nouvelle limite hard de la session, Entrée pour annuler : ",
+        "en": "New hard limit of the session, Enter to cancel: ",
+    },
+    "To undo it, from a text console (Ctrl+Alt+F3) if the desktop no longer starts:": {
+        "fr": "Pour défaire, depuis une console texte (Ctrl+Alt+F3) si le bureau ne démarre plus :",
+        "en": "To undo it, from a text console (Ctrl+Alt+F3) if the desktop no longer starts:",
+    },
+    "Revert command saved:": {
+        "fr": "Commande de retour enregistrée :",
+        "en": "Revert command saved:",
+    },
+    "Reload the user manager now? (y/N): ": {
+        "fr": "Recharger le gestionnaire utilisateur maintenant ? (o/N) : ",
+        "en": "Reload the user manager now? (y/N): ",
+    },
+    "The new limit is in effect.": {
+        "fr": "La nouvelle limite est en vigueur.",
+        "en": "The new limit is in effect.",
+    },
+    "The new limit is not yet in effect: restart the graphical session.": {
+        "fr": "La nouvelle limite n'est pas encore en vigueur : redémarrez la session graphique.",
+        "en": "The new limit is not yet in effect: restart the graphical session.",
+    },
+    "PID 1 is the init of the system: its limit is not changed from here.": {
+        "fr": "Le PID 1 est l'init du système : sa limite ne se change pas d'ici.",
+        "en": "PID 1 is the init of the system: its limit is not changed from here.",
+    },
+    "{nom} ({pid}) is a kernel thread: it has no descriptor limit to change.": {
+        "fr": "{nom} ({pid}) est un thread du noyau : il n'a pas de limite de descripteurs à changer.",
+        "en": "{nom} ({pid}) is a kernel thread: it has no descriptor limit to change.",
+    },
+    "The open descriptors of {nom} ({pid}) cannot be counted from this account, so the margin cannot be checked: see the whole machine (sudo).": {
+        "fr": "Les descripteurs ouverts de {nom} ({pid}) ne se comptent pas depuis ce compte, la marge ne peut donc pas se vérifier : voir toute la machine (sudo).",
+        "en": "The open descriptors of {nom} ({pid}) cannot be counted from this account, so the margin cannot be checked: see the whole machine (sudo).",
+    },
+    "The soft limit {soft} cannot exceed the hard limit.": {
+        "fr": "La limite soft {soft} ne peut pas dépasser la limite hard.",
+        "en": "The soft limit {soft} cannot exceed the hard limit.",
+    },
+    "The limit asked exceeds fs.nr_open, the kernel maximum of {max} descriptors per process.": {
+        "fr": "La limite demandée dépasse fs.nr_open, le maximum du noyau de {max} descripteurs par processus.",
+        "en": "The limit asked exceeds fs.nr_open, the kernel maximum of {max} descriptors per process.",
+    },
+    "{nom} ({pid}) needs a soft limit of at least {min}: its open descriptors plus a margin of 25 %, 64 at least.": {
+        "fr": "{nom} ({pid}) exige une limite soft d'au moins {min} : ses descripteurs ouverts plus une marge de 25 %, 64 au moins.",
+        "en": "{nom} ({pid}) needs a soft limit of at least {min}: its open descriptors plus a margin of 25 %, 64 at least.",
+    },
+    "{nom} ({pid}) belongs to another account: its limit is never lowered from here.": {
+        "fr": "{nom} ({pid}) appartient à un autre compte : sa limite ne se baisse jamais d'ici.",
+        "en": "{nom} ({pid}) belongs to another account: its limit is never lowered from here.",
+    },
+    "A session needs a soft limit of at least 1024 and a hard limit of at least 4096.": {
+        "fr": "Une session exige une limite soft d'au moins 1024 et une hard d'au moins 4096.",
+        "en": "A session needs a soft limit of at least 1024 and a hard limit of at least 4096.",
+    },
+    "The hard limit {hard} exceeds that of the user manager (systemd --user), {max}: it would be cut down without a word.": {
+        "fr": "La limite hard {hard} dépasse celle du gestionnaire utilisateur (systemd --user), {max} : elle serait rabattue sans un mot.",
+        "en": "The hard limit {hard} exceeds that of the user manager (systemd --user), {max}: it would be cut down without a word.",
+    },
+    "Process {pid} is no longer {nom}: its number was reused or it started another program. Nothing was run.": {
+        "fr": "Le processus {pid} n'est plus {nom} : son numéro a été réutilisé ou il a lancé un autre programme. Rien n'a été lancé.",
+        "en": "Process {pid} is no longer {nom}: its number was reused or it started another program. Nothing was run.",
+    },
+    "Lowering the hard limit cannot be undone without root: {nom} ({pid}) can never raise it again.": {
+        "fr": "Baisser la limite hard est sans retour sans root : {nom} ({pid}) ne pourra jamais la relever.",
+        "en": "Lowering the hard limit cannot be undone without root: {nom} ({pid}) can never raise it again.",
+    },
+    "Above 1048576, some programs loop over close() up to the limit and slow down.": {
+        "fr": "Au-delà de 1048576, certains programmes bouclent sur close() jusqu'à la limite et ralentissent.",
+        "en": "Above 1048576, some programs loop over close() up to the limit and slow down.",
+    },
+    "The change is lost when {nom} restarts.": {
+        "fr": "Le changement est perdu au redémarrage de {nom}.",
+        "en": "The change is lost when {nom} restarts.",
+    },
+    "This lowers the default limit of the session: too low a value can keep the desktop from starting. Repair it from a text console (Ctrl+Alt+F3) with the revert command.": {
+        "fr": "Cela baisse la limite par défaut de la session : une valeur trop basse peut empêcher le bureau de démarrer. Réparez depuis une console texte (Ctrl+Alt+F3) avec la commande de retour.",
+        "en": "This lowers the default limit of the session: too low a value can keep the desktop from starting. Repair it from a text console (Ctrl+Alt+F3) with the revert command.",
+    },
+    "The current limit of the session cannot be read: this may lower it, and too low a value can keep the desktop from starting. Repair it from a text console (Ctrl+Alt+F3) with the revert command.": {
+        "fr": "La limite actuelle de la session ne se lit pas : cela peut la baisser, et une valeur trop basse peut empêcher le bureau de démarrer. Réparez depuis une console texte (Ctrl+Alt+F3) avec la commande de retour.",
+        "en": "The current limit of the session cannot be read: this may lower it, and too low a value can keep the desktop from starting. Repair it from a text console (Ctrl+Alt+F3) with the revert command.",
+    },
+    "A soft limit above 1024 breaks the programs that still use select() (FD_SETSIZE): this is why systemd keeps 1024.": {
+        "fr": "Une limite soft au-delà de 1024 casse les programmes qui utilisent encore select() (FD_SETSIZE) : c'est pourquoi systemd garde 1024.",
+        "en": "A soft limit above 1024 breaks the programs that still use select() (FD_SETSIZE): this is why systemd keeps 1024.",
+    },
+    "A soft limit above 65536 is rarely needed: the limit of a single process is a narrower change.": {
+        "fr": "Une limite soft au-delà de 65536 sert rarement : la limite d'un seul processus est un changement plus étroit.",
+        "en": "A soft limit above 65536 is rarely needed: the limit of a single process is a narrower change.",
+    },
+    "{path} applies after this file and overrides it: the new value has no effect while it sets the limit.": {
+        "fr": "{path} s'applique après ce fichier et l'emporte : la nouvelle valeur reste sans effet tant qu'il fixe la limite.",
+        "en": "{path} applies after this file and overrides it: the new value has no effect while it sets the limit.",
+    },
+    "Other sessions of this account are open (ssh, tmux): the new value waits until they are all closed.": {
+        "fr": "D'autres sessions de ce compte sont ouvertes (ssh, tmux) : la nouvelle valeur attend qu'elles soient toutes fermées.",
+        "en": "Other sessions of this account are open (ssh, tmux): the new value waits until they are all closed.",
+    },
+    "Only the processes started afterwards get the new limit.": {
+        "fr": "Seuls les processus lancés ensuite reçoivent la nouvelle limite.",
+        "en": "Only the processes started afterwards get the new limit.",
+    },
     # Menu QEMU — USB : plans de qemu_usb.py (passage d'un périphérique
     # USB à une VM, redirection SPICE).
     "Attach {device} to {domain}": {
