@@ -3,6 +3,7 @@
     <remote name="odoo" fetch="https://github.com/odoo/" />
     <remote name="OCA" fetch="https://github.com/OCA/" />
     <remote name="ERPLibre_origin_MathBenTech" fetch="https://github.com/ERPLibre/" />
+    <remote name="MathBenTech" fetch="https://github.com/MathBenTech/" />
     <project
         name="odoo.git"
         path="odoo8.0/odoo"
@@ -618,6 +619,7 @@
         freeze-revision="4a7707e64038113a8e89b06109b2a5ee7ba5acad"
         path="odoo8.0/addons/MathBenTech_development"
         remote="ERPLibre_origin_MathBenTech"
+        fork-upstream-remote="MathBenTech"
         groups="addons,base,odoo8.0"
     />
 </manifest>
