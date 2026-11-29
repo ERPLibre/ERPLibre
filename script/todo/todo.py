@@ -198,6 +198,7 @@ from script.todo.security_lynis import LynisMenuMixin
 from script.todo.security_odoo_config import OdooConfigMenuMixin
 from script.todo.security_osv import OsvMenuMixin
 from script.todo.security_ssh_audit import SshAuditMenuMixin
+from script.todo.security_updates import SecurityUpdatesMenuMixin
 from script.todo.ssh_key_menu import SshKeyMenuMixin
 from script.todo import erplibre_home_status
 from script.todo.streamdeck_menu import RACINE as ERPLIBRE_HOME_RACINE
@@ -301,6 +302,7 @@ class TODO(
     OsvMenuMixin,
     GitleaksMenuMixin,
     OdooConfigMenuMixin,
+    SecurityUpdatesMenuMixin,
     SshKeyMenuMixin,
     StreamDeckMenuMixin,
     SystemMenuMixin,
@@ -1397,6 +1399,7 @@ class TODO(
         "prompt_execute_osv": "OSV-Scanner",
         "prompt_execute_gitleaks": "Gitleaks",
         "prompt_execute_odoo_config": "Odoo config",
+        "prompt_execute_security_updates": "Security updates",
         "prompt_execute_python": "Python",
         "prompt_execute_container": "Docker / Podman",
         "prompt_execute_system": "System",
@@ -7270,6 +7273,11 @@ class TODO(
                     "Odoo and PostgreSQL configuration audit"
                 )
             },
+            {
+                "prompt_description": t(
+                    "Security updates of the operating system"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
 
@@ -7294,6 +7302,8 @@ class TODO(
                 self.prompt_execute_gitleaks()
             elif status == "8":
                 self.prompt_execute_odoo_config()
+            elif status == "9":
+                self.prompt_execute_security_updates()
             else:
                 print(t("Command not found !"))
 

@@ -619,6 +619,9 @@ class TestSecurityMenuNumbering(MenuCoherence, unittest.TestCase):
         "Odoo and PostgreSQL configuration audit": (
             "prompt_execute_odoo_config"
         ),
+        "Security updates of the operating system": (
+            "prompt_execute_security_updates"
+        ),
     }
 
 
@@ -744,6 +747,25 @@ class TestOdooConfigMenuNumbering(MenuCoherence, unittest.TestCase):
         "Compare two audits": "execute_odoocfg_compare",
         "Export a report to Markdown": "execute_odoocfg_export",
         "Explanation of every check": "execute_odoocfg_checks",
+    }
+
+
+class TestSecurityUpdatesMenuNumbering(MenuCoherence, unittest.TestCase):
+    """Le sous-menu mises à jour de sécurité du système, dans script/todo/security_updates.py."""
+
+    SOURCE = TODO_DIR / "security_updates.py"
+    ENTRY = "def prompt_execute_security_updates(self):"
+    END = "def execute_majsecu_status(self):"
+    MINIMUM = 5
+
+    EXPECTED = {
+        "Method used on this machine and runs kept": "execute_majsecu_status",
+        "List the pending security updates": "execute_majsecu_list",
+        "Summary of a report": "execute_majsecu_summary",
+        "Details of a package or advisory": "execute_majsecu_details",
+        "Apply the security updates": "execute_majsecu_apply",
+        "Compare two scans": "execute_majsecu_compare",
+        "Export a report to Markdown": "execute_majsecu_export",
     }
 
 

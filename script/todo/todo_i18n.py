@@ -3546,9 +3546,242 @@ TRANSLATIONS = {
         "fr": "Les lire par sudo ? (o/N) : ",
         "en": "Read them with sudo? (y/N): ",
     },
+    # Security › mises à jour de sécurité (script/todo/security_updates.py)
+    "Security updates": {
+        "fr": "Mises à jour de sécurité",
+        "en": "Security updates",
+    },
+    "The apt simulation gives no advisory or CVE identifier.": {
+        "fr": "La simulation apt ne donne aucun identifiant d'avis ni de CVE.",
+        "en": "The apt simulation gives no advisory or CVE identifier.",
+    },
+    "A repository could not be refreshed and was skipped: the listing may be incomplete.": {
+        "fr": "Un dépôt n'a pas pu être rafraîchi et a été écarté : l'analyse peut être incomplète.",
+        "en": "A repository could not be refreshed and was skipped: the listing may be incomplete.",
+    },
+    "Pending updates": {
+        "fr": "Mises à jour en attente",
+        "en": "Pending updates",
+    },
+    "Known vulnerabilities without fix": {
+        "fr": "Vulnérabilités connues sans correctif",
+        "en": "Known vulnerabilities without fix",
+    },
+    "No pending security update.": {
+        "fr": "Aucune mise à jour de sécurité en attente.",
+        "en": "No pending security update.",
+    },
+    "fix available": {
+        "fr": "correctif disponible",
+        "en": "fix available",
+    },
+    "no fix available": {
+        "fr": "aucun correctif disponible",
+        "en": "no fix available",
+    },
+    "apt simulation": {
+        "fr": "simulation apt",
+        "en": "apt simulation",
+    },
+    "Pending updates:": {
+        "fr": "Mises à jour en attente :",
+        "en": "Pending updates:",
+    },
+    "package(s)": {
+        "fr": "paquet(s)",
+        "en": "package(s)",
+    },
+    "Known vulnerabilities without fix:": {
+        "fr": "Vulnérabilités connues sans correctif :",
+        "en": "Known vulnerabilities without fix:",
+    },
+    "%s package(s) with a pending security update": {
+        "fr": "%s paquet(s) avec une mise à jour de sécurité en attente",
+        "en": "%s package(s) with a pending security update",
+    },
+    "Security updates: method": {
+        "fr": "🧭 Mises à jour de sécurité : méthode",
+        "en": "🧭 Security updates: method",
+    },
+    "Method used on this machine and runs kept": {
+        "fr": "📊 Méthode utilisée sur cette machine et analyses conservées",
+        "en": "📊 Method used on this machine and runs kept",
+    },
+    "Security updates: listing": {
+        "fr": "🔎 Mises à jour de sécurité : analyse",
+        "en": "🔎 Security updates: listing",
+    },
+    "List the pending security updates": {
+        "fr": "📋 Lister les mises à jour de sécurité en attente",
+        "en": "📋 List the pending security updates",
+    },
+    "Details of a package or advisory": {
+        "fr": "🔍 Détails d'un paquet ou d'un avis",
+        "en": "🔍 Details of a package or advisory",
+    },
+    "Security updates: action": {
+        "fr": "🔧 Mises à jour de sécurité : action",
+        "en": "🔧 Security updates: action",
+    },
+    "Apply the security updates": {
+        "fr": "🩹 Appliquer les mises à jour de sécurité",
+        "en": "🩹 Apply the security updates",
+    },
+    "Security updates: history": {
+        "fr": "📚 Mises à jour de sécurité : historique",
+        "en": "📚 Security updates: history",
+    },
+    "arch-audit downloads the Arch Linux security tracker data (https://security.archlinux.org/all.json); the list of installed packages stays on this machine.": {
+        "fr": "arch-audit télécharge les données du traqueur de sécurité d'Arch Linux (https://security.archlinux.org/all.json) ; la liste des paquets installés reste sur cette machine.",
+        "en": "arch-audit downloads the Arch Linux security tracker data (https://security.archlinux.org/all.json); the list of installed packages stays on this machine.",
+    },
+    "debsecan downloads the Debian security tracker data of this release from security-tracker.debian.org; the list of installed packages stays on this machine.": {
+        "fr": "debsecan télécharge les données du traqueur de sécurité de Debian pour cette version depuis security-tracker.debian.org ; la liste des paquets installés reste sur cette machine.",
+        "en": "debsecan downloads the Debian security tracker data of this release from security-tracker.debian.org; the list of installed packages stays on this machine.",
+    },
+    "The apt simulation then reads the local package indexes and sends nothing.": {
+        "fr": "La simulation apt lit ensuite les index de paquets locaux et n'envoie rien.",
+        "en": "The apt simulation then reads the local package indexes and sends nothing.",
+    },
+    "The apt simulation reads the local package indexes and sends nothing; refreshing them first contacts the configured mirrors.": {
+        "fr": "La simulation apt lit les index de paquets locaux et n'envoie rien ; les rafraîchir d'abord contacte les miroirs configurés.",
+        "en": "The apt simulation reads the local package indexes and sends nothing; refreshing them first contacts the configured mirrors.",
+    },
+    "dnf may refresh the repository metadata from the configured mirrors, as any dnf command does; the list of installed packages stays on this machine.": {
+        "fr": "dnf peut rafraîchir les métadonnées des dépôts depuis les miroirs configurés, comme toute commande dnf ; la liste des paquets installés reste sur cette machine.",
+        "en": "dnf may refresh the repository metadata from the configured mirrors, as any dnf command does; the list of installed packages stays on this machine.",
+    },
+    "zypper reads its repository metadata and may contact the configured repositories; the list of installed packages stays on this machine.": {
+        "fr": "zypper lit les métadonnées de ses dépôts et peut contacter les dépôts configurés ; la liste des paquets installés reste sur cette machine.",
+        "en": "zypper reads its repository metadata and may contact the configured repositories; the list of installed packages stays on this machine.",
+    },
+    "New pending updates": {
+        "fr": "Nouvelles mises à jour en attente",
+        "en": "New pending updates",
+    },
+    "Updates no longer pending": {
+        "fr": "Mises à jour qui ne sont plus en attente",
+        "en": "Updates no longer pending",
+    },
+    "Installed version": {
+        "fr": "Version installée",
+        "en": "Installed version",
+    },
+    "Advisories": {
+        "fr": "Avis",
+        "en": "Advisories",
+    },
+    "apt has no security filter: the packages pending in the scan %s are upgraded, and only them.": {
+        "fr": "apt n'a pas de filtre de sécurité : les paquets en attente dans l'analyse %s sont mis à jour, et eux seuls.",
+        "en": "apt has no security filter: the packages pending in the scan %s are upgraded, and only them.",
+    },
+    "with a pending security update": {
+        "fr": "avec une mise à jour de sécurité en attente",
+        "en": "with a pending security update",
+    },
+    "macOS is not covered: softwareupdate lists no advisory or CVE, and no data is made up.": {
+        "fr": "macOS n'est pas couvert : softwareupdate ne liste aucun avis ni CVE, et aucune donnée n'est inventée.",
+        "en": "macOS is not covered: softwareupdate lists no advisory or CVE, and no data is made up.",
+    },
+    "package manager": {
+        "fr": "gestionnaire de paquets",
+        "en": "package manager",
+    },
+    "This system is not covered: no known package manager here.": {
+        "fr": "Ce système n'est pas couvert : aucun gestionnaire de paquets connu ici.",
+        "en": "This system is not covered: no known package manager here.",
+    },
+    "Without debsecan, the apt simulation lists the updates from the security pockets.": {
+        "fr": "Sans debsecan, la simulation apt liste les mises à jour des poches de sécurité.",
+        "en": "Without debsecan, the apt simulation lists the updates from the security pockets.",
+    },
+    "No Debian codename in /etc/os-release: debsecan cannot tell which vulnerabilities have a fix for this release.": {
+        "fr": "Aucun nom de code Debian dans /etc/os-release : debsecan ne peut pas dire quelles vulnérabilités ont un correctif pour cette version.",
+        "en": "No Debian codename in /etc/os-release: debsecan cannot tell which vulnerabilities have a fix for this release.",
+    },
+    "Tumbleweed is updated as a whole by zypper dist-upgrade; its list of patches may be empty.": {
+        "fr": "Tumbleweed se met à jour en bloc par zypper dist-upgrade ; sa liste de correctifs peut être vide.",
+        "en": "Tumbleweed is updated as a whole by zypper dist-upgrade; its list of patches may be empty.",
+    },
+    "The listing failed, exit code": {
+        "fr": "L'analyse a échoué, code de sortie",
+        "en": "The listing failed, exit code",
+    },
+    "Refresh the package indexes first (sudo)? (y/N): ": {
+        "fr": "Rafraîchir d'abord les index de paquets (sudo) ? (o/N) : ",
+        "en": "Refresh the package indexes first (sudo)? (y/N): ",
+    },
+    "Raw output lines": {
+        "fr": "Lignes de la sortie brute",
+        "en": "Raw output lines",
+    },
+    "Done; « %s » shows what is left.": {
+        "fr": "Terminé ; « %s » montre ce qui reste.",
+        "en": "Done; « %s » shows what is left.",
+    },
+    "The two scans do not come from the same source.": {
+        "fr": "Les deux analyses ne viennent pas de la même source.",
+        "en": "The two scans do not come from the same source.",
+    },
+    "Output not understood:": {
+        "fr": "Sortie non comprise :",
+        "en": "Output not understood:",
+    },
+    "Refreshing the package indexes failed; the listing reads the indexes as they are.": {
+        "fr": "Le rafraîchissement des index de paquets a échoué ; l'analyse lit les index tels quels.",
+        "en": "Refreshing the package indexes failed; the listing reads the indexes as they are.",
+    },
+    "Package, advisory or CVE, e.g. openssl: ": {
+        "fr": "Paquet, avis ou CVE, p. ex. openssl : ",
+        "en": "Package, advisory or CVE, e.g. openssl: ",
+    },
+    "Arch Linux does not support partial upgrades: the security fixes come with a full system upgrade.": {
+        "fr": "Arch Linux ne prend pas en charge la mise à jour partielle : les correctifs de sécurité viennent avec une mise à jour complète du système.",
+        "en": "Arch Linux does not support partial upgrades: the security fixes come with a full system upgrade.",
+    },
+    "Run these commands now? (y/N): ": {
+        "fr": "Lancer ces commandes maintenant ? (o/N) : ",
+        "en": "Run these commands now? (y/N): ",
+    },
+    "A reboot is suggested to complete the update.": {
+        "fr": "Un redémarrage est conseillé pour terminer la mise à jour.",
+        "en": "A reboot is suggested to complete the update.",
+    },
+    "The package manager updated itself: run « %s » again to install the remaining patches.": {
+        "fr": "Le gestionnaire de paquets s'est mis à jour lui-même : relancer « %s » pour installer les correctifs restants.",
+        "en": "The package manager updated itself: run « %s » again to install the remaining patches.",
+    },
+    "Command failed, exit code": {
+        "fr": "La commande a échoué, code de sortie",
+        "en": "Command failed, exit code",
+    },
+    "blocked by a package manager update": {
+        "fr": "bloqué par une mise à jour du gestionnaire de paquets",
+        "en": "blocked by a package manager update",
+    },
+    "high": {
+        "fr": "élevée",
+        "en": "high",
+    },
+    "medium": {
+        "fr": "moyenne",
+        "en": "medium",
+    },
+    "low": {
+        "fr": "faible",
+        "en": "low",
+    },
     "critical": {
         "fr": "critique",
         "en": "critical",
+    },
+    "unknown": {
+        "fr": "inconnu",
+        "en": "unknown",
+    },
+    "ok": {
+        "fr": "ok",
+        "en": "ok",
     },
     # Security › menu (script/todo/todo.py prompt_execute_security)
     "ssh-audit - Configuration audit of an SSH server": {
@@ -3574,6 +3807,10 @@ TRANSLATIONS = {
     "Odoo and PostgreSQL configuration audit": {
         "fr": "🧾 Audit de la configuration Odoo et PostgreSQL",
         "en": "🧾 Odoo and PostgreSQL configuration audit",
+    },
+    "Security updates of the operating system": {
+        "fr": "🩹 Mises à jour de sécurité du système",
+        "en": "🩹 Security updates of the operating system",
     },
     # Security › clé SSH (script/todo/ssh_key_menu.py)
     "Cannot create the folder of the key:": {
