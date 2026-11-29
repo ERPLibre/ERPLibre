@@ -565,5 +565,28 @@ class TestLesCachesSudoEchouent(unittest.TestCase):
         self.assertFalse(any("✓ pacman" in v for v in vus))
 
 
+class TestLeMenuEnSections(unittest.TestCase):
+    def test_system_menu_shows_sections_and_keeps_numbers(self):
+        from script.todo.todo import TODO
+
+        todo = TODO.__new__(TODO)
+        with (
+            mock.patch("click.prompt", side_effect=["0"]) as invite,
+            mock.patch("builtins.print"),
+        ):
+            todo.prompt_execute_system()
+        texte = invite.call_args.args[0]
+        for attendu in (
+            "── Vue d'ensemble ──",
+            "── Disque ──",
+            "── Mémoire ──",
+            "[1] 🩺 Diagnostic du système",
+            "[9] 💾 Mémoire Swap",
+        ):
+            self.assertIn(attendu, texte)
+        self.assertLess(texte.index("── Disque ──"), texte.index("[2] "))
+        self.assertLess(texte.index("── Mémoire ──"), texte.index("[7] "))
+
+
 if __name__ == "__main__":
     unittest.main()

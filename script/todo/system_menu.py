@@ -913,7 +913,9 @@ class SystemMenuMixin:
     def prompt_execute_system(self):
         print(f"🤖 {t('System and disk space!')}")
         choices = [
+            {"section": t("Overview")},
             {"prompt_description": t("System diagnostic")},
+            {"section": t("Disk")},
             {"prompt_description": t("Space to reclaim")},
             {
                 "prompt_description": t(
@@ -927,6 +929,7 @@ class SystemMenuMixin:
                 )
             },
             {"prompt_description": t("Containers - size and cleanup")},
+            {"section": t("Memory")},
             {"prompt_description": t("CPU memory per process")},
             {"prompt_description": t("GPU memory per process")},
             {"prompt_description": t("Swap memory")},

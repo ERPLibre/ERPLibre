@@ -9172,6 +9172,7 @@ TRANSLATIONS = {
     "cores": {"fr": "cœurs", "en": "cores"},
     "Memory": {"fr": "Mémoire", "en": "Memory"},
     "Disk": {"fr": "Disque", "en": "Disk"},
+    "Overview": {"fr": "Vue d'ensemble", "en": "Overview"},
     "Network": {"fr": "Réseau", "en": "Network"},
     "Battery": {"fr": "Batterie", "en": "Battery"},
     "Temperature": {"fr": "Température", "en": "Temperature"},
