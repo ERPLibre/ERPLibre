@@ -226,34 +226,36 @@ def publication(racine, depot, noter=None):
 
 def fichiers_manifeste(racine):
     """Les fichiers où un gel se met à jour, chemins sous `racine` : chaque
-    `manifest/*.xml`, puis le manifeste privé de la version d'Odoo active
-    quand il existe. Celui d'une autre version n'en fait pas partie : la
-    fusion n'applique pas son gel."""
+    `manifest/*.xml`, puis le manifeste privé de chaque version d'Odoo
+    honorée (`git_freeze_manifest.honored_versions`) quand il existe. Celui
+    d'une autre version n'en fait pas partie : la fusion n'applique pas son
+    gel."""
     fichiers = sorted(glob.glob(os.path.join(racine, "manifest", "*.xml")))
-    prive = git_freeze_manifest.private_source(racine=racine)
-    if prive:
-        fichiers.append(os.path.join(racine, prive))
+    for version in git_freeze_manifest.honored_versions(racine=racine):
+        prive = git_freeze_manifest.private_source(version, racine=racine)
+        if prive:
+            fichiers.append(os.path.join(racine, prive))
     return fichiers
 
 
 def sources_de_version(racine):
-    """Les fichiers où le gel de la version d'Odoo active s'écrit, chemins
-    sous `racine` : `git_manifest_odoo<V>.xml`, son `_dev` et son `extra`
-    dans `manifest/`, puis le manifeste privé de la version, ceux qui
-    existent ; aucun sans version active."""
-    version = git_freeze_manifest.active_version(racine)
-    if not version:
-        return []
-    noms = (
-        f"git_manifest_odoo{version}.xml",
-        f"git_manifest_odoo{version}_dev.xml",
-        f"git_manifest_extra_odoo{version}.xml",
-    )
-    fichiers = [os.path.join(racine, "manifest", nom) for nom in noms]
-    fichiers = [f for f in fichiers if os.path.isfile(f)]
-    prive = git_freeze_manifest.private_source(version, racine=racine)
-    if prive:
-        fichiers.append(os.path.join(racine, prive))
+    """Les fichiers où le gel des versions d'Odoo honorées s'écrit
+    (`git_freeze_manifest.honored_versions` : l'active, puis les
+    installées), chemins sous `racine` : `git_manifest_odoo<V>.xml`, son
+    `_dev` et son `extra` dans `manifest/`, puis le manifeste privé de la
+    version, ceux qui existent ; aucun sans version."""
+    fichiers = []
+    for version in git_freeze_manifest.honored_versions(racine=racine):
+        noms = (
+            f"git_manifest_odoo{version}.xml",
+            f"git_manifest_odoo{version}_dev.xml",
+            f"git_manifest_extra_odoo{version}.xml",
+        )
+        chemins = [os.path.join(racine, "manifest", nom) for nom in noms]
+        fichiers += [f for f in chemins if os.path.isfile(f)]
+        prive = git_freeze_manifest.private_source(version, racine=racine)
+        if prive:
+            fichiers.append(os.path.join(racine, prive))
     return fichiers
 
 
@@ -264,9 +266,9 @@ def mettre_a_jour_gel(racine, depots, ecrire=True):
 
     Seul l'élément `<project>` dont le gel vaut l'ancien commit change : un
     même projet gelé ailleurs sur un autre commit n'est pas touché. Un
-    dépôt sans ancien gel ne reçoit le sien que dans les fichiers de la
-    version d'Odoo active (`sources_de_version`) : le même projet sans gel
-    dans le manifeste d'une autre version reste tel quel. Changer le gel
+    dépôt sans ancien gel ne reçoit le sien que dans les fichiers des
+    versions d'Odoo honorées (`sources_de_version`) : le même projet sans
+    gel dans le manifeste d'une autre version reste tel quel. Changer le gel
     retire « fork-upstream-freeze-revision », qui ne vaut que pour le
     commit à côté de lui."""
     anciens = {

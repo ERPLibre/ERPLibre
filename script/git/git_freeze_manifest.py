@@ -215,6 +215,41 @@ def active_version(racine=""):
         return ""
 
 
+# Les versions d'Odoo installées à côté de l'active, une par ligne
+# (« odoo17.0 ») : la fusion lit leurs manifestes.
+INSTALLED_VERSIONS = os.path.join(".repo", "installed_odoo_version.txt")
+
+
+def installed_versions(racine=""):
+    """Les versions (« 17.0 ») de `.repo/installed_odoo_version.txt` sous
+    `racine`, dans l'ordre du fichier, sans doublon ; [] sans fichier
+    lisible."""
+    try:
+        with open(os.path.join(racine, INSTALLED_VERSIONS)) as fh:
+            lignes = [ligne.strip() for ligne in fh]
+    except OSError:
+        return []
+    versions = [
+        ligne[len("odoo") :] if ligne.startswith("odoo") else ligne
+        for ligne in lignes
+        if ligne
+    ]
+    return list(dict.fromkeys(versions))
+
+
+def honored_versions(odoo_version=None, racine=""):
+    """Les versions d'Odoo dont la fusion applique le gel : `odoo_version`
+    (par défaut l'active), puis les versions installées, sans doublon.
+
+    Chaque version a ses propres chemins (`odoo<V>/…`) : le gel de l'une ne
+    porte jamais sur un projet de l'autre, et tous valent ensemble.
+    """
+    if odoo_version is None:
+        odoo_version = active_version(racine)
+    versions = [odoo_version] if odoo_version else []
+    return list(dict.fromkeys(versions + installed_versions(racine)))
+
+
 def private_source(odoo_version=None, racine=""):
     """Le manifeste privé de `odoo_version`, relatif à `racine`, ou None.
 
@@ -281,15 +316,18 @@ def common_sources(racine=""):
 def honored_sources(odoo_version=None):
     """Les fichiers dont la fusion applique les freeze-revision.
 
-    Ceux que le gel écrit (`freeze_sources`), manifeste privé de la
-    version active compris, puis les fragments communs à toutes les
-    versions d'Odoo, ceux que listent les CSV de conf/ : un projet commun,
-    image_db ou un outil, n'a pas d'autre fichier où être gelé, et son
-    commit vaut pour chaque version. Le gel d'une autre version installée,
-    manifeste privé compris, et celui de tout autre fichier privé restent
-    ignorés.
+    Ceux que le gel écrit (`freeze_sources`) pour chaque version de
+    `honored_versions` — l'active puis les installées —, manifeste privé de
+    chacune compris, puis les fragments communs à toutes les versions
+    d'Odoo, ceux que listent les CSV de conf/ : un projet commun, image_db
+    ou un outil, n'a pas d'autre fichier où être gelé, et son commit vaut
+    pour chaque version. Le gel de tout autre fichier, privé compris, reste
+    ignoré.
     """
-    return list(dict.fromkeys(freeze_sources(odoo_version) + common_sources()))
+    fichiers = []
+    for version in honored_versions(odoo_version):
+        fichiers += freeze_sources(version)
+    return list(dict.fromkeys(fichiers + common_sources()))
 
 
 def unfreeze_sources():

@@ -980,6 +980,52 @@ class TestDefaultInputPaths(unittest.TestCase):
                 self.assertNotIn(sha, local)
                 self.assertIn("are ignored", texte)
 
+    def test_la_fusion_applique_le_gel_des_versions_installees(self):
+        """Le gel d'une version listée dans .repo/installed_odoo_version.txt
+        s'applique avec celui de la version active : leurs projets ont des
+        chemins distincts, et tous sont épinglés."""
+        with open(gel.INSTALLED_VERSIONS, "w") as fh:
+            fh.write("odooY.0\nodooX.0\n")
+        self.ecrire("git_manifest_odooY.0.xml", ("deux", SHA_B))
+        self.ecrire("git_manifest_odooX.0.xml", ("un", SHA_A))
+        sortie = os.path.join(self.dossier, "local.xml")
+        argv = [
+            "git_merge_repo_manifest.py",
+            "--input",
+            "manifest/git_manifest_odooY.0.xml;manifest/git_manifest_odooX.0.xml",
+            "--output",
+            sortie,
+            "--freeze",
+        ]
+        with patch("sys.argv", argv), patch("builtins.print") as imprime:
+            fusion.main()
+        texte = " ".join(
+            " ".join(map(str, a.args)) for a in imprime.mock_calls
+        )
+        with open(sortie) as fh:
+            local = fh.read()
+        self.assertIn(f'revision="{SHA_A}"', local)
+        self.assertIn(f'revision="{SHA_B}"', local)
+        self.assertNotIn("are ignored", texte)
+
+    def test_versions_honorees_l_active_puis_les_installees(self):
+        self.assertEqual(gel.honored_versions(), ["X.0"])
+        with open(gel.INSTALLED_VERSIONS, "w") as fh:
+            fh.write("odooY.0\n\nodooX.0\nodooY.0\n")
+        self.assertEqual(gel.installed_versions(), ["Y.0", "X.0"])
+        self.assertEqual(gel.honored_versions(), ["X.0", "Y.0"])
+        open(os.path.join("manifest", "git_manifest_odooY.0.xml"), "w").close()
+        self.assertIn(
+            "manifest/git_manifest_odooY.0.xml", gel.honored_sources()
+        )
+        self.assertEqual(
+            gel.freeze_sources(),
+            [
+                "manifest/git_manifest_odooX.0.xml",
+                "manifest/git_manifest_odooX.0_dev.xml",
+            ],
+        )
+
     def test_strict_refuse_un_projet_sans_gel(self):
         """--strict arrête la fusion sans rien écrire et nomme le projet
         resté sur sa branche ; sans --freeze, il ne change rien."""
