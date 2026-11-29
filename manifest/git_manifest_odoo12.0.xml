@@ -52,7 +52,9 @@
         remote="ERPLibre_origin_kinjal-sorathiya"
         fork-upstream-remote="kinjal-sorathiya"
         fork-upstream="master"
+        fork-upstream-freeze-revision="922f6878ac560829d2ebe951b93f858c1e7d256d"
         revision="master"
+        freeze-revision="922f6878ac560829d2ebe951b93f858c1e7d256d"
         groups="addons,odoo12.0"
     />
     <project
@@ -61,6 +63,7 @@
         remote="ERPLibre_origin_MathBenTech"
         fork-upstream-remote="MathBenTech"
         revision="12.0"
+        freeze-revision="701438f9c59bd657de516d9ef4de1ba6167bf30b"
         groups="addons,odoo12.0"
     />
     <project
@@ -69,7 +72,9 @@
         remote="ERPLibre_origin_itpp-labs"
         fork-upstream-remote="itpp-labs"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="30e54d2670aff2822534ca8c29c6ce5bef07e28c"
         revision="12.0_dev"
+        freeze-revision="e5c89b1032a2bbe37db9a6cf32a3205d9656cc98"
         groups="addons,odoo12.0"
     />
     <project
@@ -78,7 +83,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="02aba4162b1e3d75ed7673b84302e28c7b6d070f"
         revision="12.0_dev"
+        freeze-revision="8e5cf39a479d5d60dcb1c729ed53258d4eb17bda"
         groups="addons,odoo12.0"
     />
     <project
@@ -87,7 +94,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="a692eac196349291cad2326fa2f2c06523839423"
         revision="12.0"
+        freeze-revision="a692eac196349291cad2326fa2f2c06523839423"
         groups="addons,odoo12.0"
     />
     <project
@@ -96,7 +105,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="3db6422656a9299cfccc7fa0806c5435ef032d76"
         revision="12.0"
+        freeze-revision="3db6422656a9299cfccc7fa0806c5435ef032d76"
         groups="addons,odoo12.0"
     />
     <project
@@ -105,7 +116,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="655a388688c4392019c8c8cdb209bdef591ea2f1"
         revision="12.0"
+        freeze-revision="655a388688c4392019c8c8cdb209bdef591ea2f1"
         groups="addons,odoo12.0"
     />
     <project
@@ -114,7 +127,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="90a3718f7caf51923c17838fe20ffcf0e4324454"
         revision="12.0"
+        freeze-revision="90a3718f7caf51923c17838fe20ffcf0e4324454"
         groups="addons,odoo12.0"
     />
     <project
@@ -123,7 +138,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="d9ab986d35c061b6a60ded78cb271fca1c8dbaca"
         revision="12.0_dev"
+        freeze-revision="e2d8103ddf91cd73818dfc5d71469ebe4a4375e8"
         groups="addons,odoo12.0"
     />
     <project
@@ -132,7 +149,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="ed508d83b5b641b3f3e6026d44bea2485f94980d"
         revision="12.0"
+        freeze-revision="ed508d83b5b641b3f3e6026d44bea2485f94980d"
         groups="addons,odoo12.0"
     />
     <project
@@ -141,7 +160,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="e780372706f752c669c95d7364d9557465d0a87d"
         revision="12.0"
+        freeze-revision="e780372706f752c669c95d7364d9557465d0a87d"
         groups="addons,odoo12.0"
     />
     <project
@@ -150,7 +171,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="e6b60d9e16884c6ee2fb514bc4fc9f4e8d775c83"
         revision="12.0"
+        freeze-revision="e6b60d9e16884c6ee2fb514bc4fc9f4e8d775c83"
         groups="addons,odoo12.0"
     />
     <project
@@ -159,7 +182,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="6d451d41427070f7efa1328c7dcf635a6f6cdf0c"
         revision="12.0"
+        freeze-revision="6d451d41427070f7efa1328c7dcf635a6f6cdf0c"
         groups="addons,odoo12.0"
     />
     <project
@@ -168,7 +193,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="77a5841accf5d0a334cbf08b21aa7c115c47e540"
         revision="12.0"
+        freeze-revision="77a5841accf5d0a334cbf08b21aa7c115c47e540"
         groups="addons,odoo12.0"
     />
     <project
@@ -177,7 +204,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="b5378c9b7d8405aacb1f122e7dad6b3fc1cb296a"
         revision="12.0"
+        freeze-revision="b5378c9b7d8405aacb1f122e7dad6b3fc1cb296a"
         groups="addons,odoo12.0"
     />
     <project
@@ -186,7 +215,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="44bf47e55ed468d5f8028796ddb2fccc768cd821"
         revision="12.0"
+        freeze-revision="44bf47e55ed468d5f8028796ddb2fccc768cd821"
         groups="addons,odoo12.0"
     />
     <project
@@ -195,7 +226,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="88193f394cf2d4d1aab5638068e7a4b8e0007d52"
         revision="12.0"
+        freeze-revision="88193f394cf2d4d1aab5638068e7a4b8e0007d52"
         groups="addons,odoo12.0"
     />
     <project
@@ -204,7 +237,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="72292b7bda14eb17669b3073d643365ca79f3ddc"
         revision="12.0"
+        freeze-revision="72292b7bda14eb17669b3073d643365ca79f3ddc"
         groups="addons,odoo12.0"
     />
     <project
@@ -213,7 +248,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="dcdd77c75a15d6c88e3b19ae9990958a1eea2230"
         revision="12.0"
+        freeze-revision="dcdd77c75a15d6c88e3b19ae9990958a1eea2230"
         groups="addons,odoo12.0"
     />
     <project
@@ -222,7 +259,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="49afbf7dc3282ef065cd521af6672a68d76bc96d"
         revision="12.0"
+        freeze-revision="49afbf7dc3282ef065cd521af6672a68d76bc96d"
         groups="addons,odoo12.0"
     />
     <project
@@ -231,7 +270,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="38a2ffdbd770e16bf22ad1a6bc241c3162e6bcd5"
         revision="12.0"
+        freeze-revision="38a2ffdbd770e16bf22ad1a6bc241c3162e6bcd5"
         groups="addons,odoo12.0"
     />
     <project
@@ -240,7 +281,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="060ad840f42817daf9f1377c0adb16f57e8831b4"
         revision="12.0"
+        freeze-revision="060ad840f42817daf9f1377c0adb16f57e8831b4"
         groups="addons,odoo12.0"
     />
     <project
@@ -249,7 +292,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="8d1e9c6a2dd8a328c8a467ef1681c2842bc764c9"
         revision="12.0"
+        freeze-revision="8d1e9c6a2dd8a328c8a467ef1681c2842bc764c9"
         groups="addons,odoo12.0"
     />
     <project
@@ -258,7 +303,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="3a655749695e8c013fda6260ce2a3896b4a74585"
         revision="12.0"
+        freeze-revision="3a655749695e8c013fda6260ce2a3896b4a74585"
         groups="addons,odoo12.0"
     />
     <project
@@ -267,7 +314,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="8fae4b6d03e69b92abc3e7a93e36038860efa97b"
         revision="12.0"
+        freeze-revision="8fae4b6d03e69b92abc3e7a93e36038860efa97b"
         groups="addons,odoo12.0"
     />
     <project
@@ -276,7 +325,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="2c6ecdef282f562a563d361f152f4afb01deb247"
         revision="12.0"
+        freeze-revision="2c6ecdef282f562a563d361f152f4afb01deb247"
         groups="addons,odoo12.0"
     />
     <project
@@ -285,7 +336,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="a2aa26caff2301ebdeca7212ae74b06be367ea59"
         revision="12.0"
+        freeze-revision="a2aa26caff2301ebdeca7212ae74b06be367ea59"
         groups="addons,odoo12.0,code_generator,image_db"
     />
     <project
@@ -294,7 +347,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="04664c974060d728d37ff0c31c2549d4fb0656e6"
         revision="12.0"
+        freeze-revision="04664c974060d728d37ff0c31c2549d4fb0656e6"
         groups="addons,odoo12.0"
     />
     <project
@@ -303,7 +358,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="8023db438982922607b6f0dd3ac3870d6ce754e9"
         revision="12.0"
+        freeze-revision="8023db438982922607b6f0dd3ac3870d6ce754e9"
         groups="addons,odoo12.0"
     />
     <project
@@ -312,7 +369,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="3193f2b21e0b6cfae7d3e0d4369f8d13999ae18c"
         revision="12.0"
+        freeze-revision="3193f2b21e0b6cfae7d3e0d4369f8d13999ae18c"
         groups="addons,odoo12.0"
     />
     <project
@@ -321,7 +380,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="8e2859c9092291776ba5fcb71ef970f08c287875"
         revision="12.0"
+        freeze-revision="8e2859c9092291776ba5fcb71ef970f08c287875"
         groups="addons,odoo12.0"
     />
     <project
@@ -330,17 +391,21 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="f4f2f920c091caef4bf0b55c6e1a98ed333afa25"
         revision="12.0"
+        freeze-revision="f4f2f920c091caef4bf0b55c6e1a98ed333afa25"
         groups="addons,odoo12.0"
     />
-    <project name="dms.git" path="odoo12.0/addons/OCA_dms" remote="OCA" revision="12.0" groups="addons,odoo12.0" />
+    <project name="dms.git" path="odoo12.0/addons/OCA_dms" remote="OCA" revision="12.0" freeze-revision="d611579f6ff681f92edeb490bbe80b3296eeab3b" groups="addons,odoo12.0" />
     <project
         name="delivery-carrier.git"
         path="odoo12.0/addons/OCA_delivery-carrier"
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="5142d2b8aa03e8e4b17b823b9e0e6b6e4d63b75e"
         revision="12.0"
+        freeze-revision="5142d2b8aa03e8e4b17b823b9e0e6b6e4d63b75e"
         groups="addons,odoo12.0"
     />
     <project
@@ -349,7 +414,9 @@
         remote="ERPLibre_origin_dhongu"
         fork-upstream-remote="dhongu"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="c999e090c4d59d8dec7a78202562c8d3bb30a22c"
         revision="12.0"
+        freeze-revision="c999e090c4d59d8dec7a78202562c8d3bb30a22c"
         groups="addons,odoo12.0"
     />
     <project
@@ -358,7 +425,9 @@
         remote="ERPLibre_origin_odoo"
         fork-upstream-remote="odoo"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="f4a5affcd6592f3decda95dcce20afca517270a2"
         revision="12.0"
+        freeze-revision="f4a5affcd6592f3decda95dcce20afca517270a2"
         groups="addons,odoo12.0,code_generator,image_db"
     />
     <project
@@ -367,6 +436,7 @@
         remote="ERPLibre_origin_MathBenTech"
         fork-upstream-remote="MathBenTech"
         revision="12.0"
+        freeze-revision="20f55b866b84a887cbd60b5120f76bc1b4839691"
         groups="addons,odoo12.0,base"
     />
     <project
@@ -375,7 +445,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="90f6255a0a441f4cd3097453b27e097d6274379d"
         revision="12.0_module_donation_website"
+        freeze-revision="007781a382f1c17035fb9cbec0096524eb2684b8"
         groups="addons,odoo12.0"
     />
     <project
@@ -384,7 +456,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="d049af51695c7ebb1bf7f86ce125949a41f7f9ec"
         revision="12.0"
+        freeze-revision="d049af51695c7ebb1bf7f86ce125949a41f7f9ec"
         groups="addons,odoo12.0"
     />
     <project
@@ -393,7 +467,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="c48610e2b8339366cf6f11c6338404e8e5409b7f"
         revision="12.0"
+        freeze-revision="c48610e2b8339366cf6f11c6338404e8e5409b7f"
         groups="addons,odoo12.0"
     />
     <project
@@ -401,6 +477,7 @@
         path="odoo12.0/addons/ERPLibre_erplibre-3D-printing-addons"
         remote="ERPLibre"
         revision="12.0"
+        freeze-revision="f216505aa683b582fa643e18cf7086c599e50548"
         groups="addons,odoo12.0"
     />
     <project
@@ -409,6 +486,7 @@
         remote="ERPLibre_origin_MathBenTech"
         fork-upstream-remote="MathBenTech"
         revision="12.0"
+        freeze-revision="22dd8c74be0b655a3c54029b80d9efa2e757947a"
         groups="addons,odoo12.0,code_generator"
     />
     <project
@@ -416,6 +494,7 @@
         path="odoo12.0/addons/ERPLibre_erplibre_addons"
         remote="ERPLibre"
         revision="12.0"
+        freeze-revision="6bb1325b6b9bbba7dafb8d88612727544d2e311a"
         groups="addons,odoo12.0,base"
     />
     <project
@@ -423,6 +502,7 @@
         path="odoo12.0/addons/ERPLibre_erplibre_theme_addons"
         remote="ERPLibre"
         revision="12.0"
+        freeze-revision="dc9c809ac20f9a9e3fb7b575378dc821d184091b"
         groups="addons,odoo12.0,code_generator,image_db"
     />
     <project
@@ -431,7 +511,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="8908342db342a39c03add2b3e65084c1180b8ec1"
         revision="12.0"
+        freeze-revision="8908342db342a39c03add2b3e65084c1180b8ec1"
         groups="addons,odoo12.0"
     />
     <project
@@ -440,7 +522,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="968c69918e081e626ca16265a2318376f8a145e1"
         revision="12.0"
+        freeze-revision="968c69918e081e626ca16265a2318376f8a145e1"
         groups="addons,odoo12.0"
     />
     <project
@@ -449,7 +533,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="e2e1a78bfe05199c8d1c0b761b460057b218c7a8"
         revision="12.0"
+        freeze-revision="e2e1a78bfe05199c8d1c0b761b460057b218c7a8"
         groups="addons,odoo12.0"
     />
     <project
@@ -458,7 +544,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="e1ada0cffe31d9323ca236bdd824b84409a322b9"
         revision="12.0"
+        freeze-revision="46bcf4c4dfe6e36cd3449dcd15d2759dc6535bba"
         groups="addons,odoo12.0,code_generator,image_db"
     />
     <project
@@ -467,7 +555,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="67429070c282e1565b750f1d4807c39660a20813"
         revision="12.0_dev"
+        freeze-revision="96a8b187a5c25d2af1009e6808e3ea4568e49b0f"
         groups="addons,odoo12.0,code_generator,image_db"
     />
     <project
@@ -476,7 +566,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="84510d897bb6f7012c732095602cc7dfef3d8924"
         revision="12.0"
+        freeze-revision="84510d897bb6f7012c732095602cc7dfef3d8924"
         groups="addons,odoo12.0"
     />
     <project
@@ -485,7 +577,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="637f358808a7daf443dcc1a92f9b777ace292369"
         revision="12.0"
+        freeze-revision="637f358808a7daf443dcc1a92f9b777ace292369"
         groups="addons,odoo12.0"
     />
     <project
@@ -494,7 +588,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="f8e64206351ff06f4d1f50052eb4657f0b2d018d"
         revision="12.0"
+        freeze-revision="f8e64206351ff06f4d1f50052eb4657f0b2d018d"
         groups="addons,odoo12.0"
     />
     <project
@@ -503,7 +599,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="5680b485cdfa0b6f1c2f4e32356b5938a9752c00"
         revision="12.0"
+        freeze-revision="5680b485cdfa0b6f1c2f4e32356b5938a9752c00"
         groups="addons,odoo12.0"
     />
     <project
@@ -512,7 +610,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="448b2fb111a71c46d2d01d5173d352c9e5ce4e13"
         revision="12.0"
+        freeze-revision="448b2fb111a71c46d2d01d5173d352c9e5ce4e13"
         groups="addons,odoo12.0"
     />
     <project
@@ -521,7 +621,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="fcd22857efd4ff47089b43666688a61c92b51cb5"
         revision="12.0"
+        freeze-revision="fcd22857efd4ff47089b43666688a61c92b51cb5"
         groups="addons,odoo12.0"
     />
     <project
@@ -530,7 +632,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="63b0c3150fe4860d3160b285b1d6ca28f85ecba0"
         revision="12.0"
+        freeze-revision="63b0c3150fe4860d3160b285b1d6ca28f85ecba0"
         groups="addons,odoo12.0"
     />
     <project
@@ -539,7 +643,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="549a5bcdaa09e8f1cb08fb4d27105a6db585a32f"
         revision="12.0_sale_margin_editor"
+        freeze-revision="e0bb1c7eaf371a98e45f72fc3ad7d6001b61a85d"
         groups="addons,odoo12.0"
     />
     <project
@@ -548,7 +654,9 @@
         remote="ERPLibre_origin_tegin"
         fork-upstream-remote="tegin"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="ca874892c32ee94b5afbdcf37cb939a34096600f"
         revision="12.0"
+        freeze-revision="ca874892c32ee94b5afbdcf37cb939a34096600f"
         groups="addons,odoo12.0"
     />
     <project
@@ -557,7 +665,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="e94226de1ff083d633dcdddb37450a22c878c204"
         revision="12.0"
+        freeze-revision="e94226de1ff083d633dcdddb37450a22c878c204"
         groups="addons,odoo12.0"
     />
     <project
@@ -566,7 +676,9 @@
         remote="ERPLibre_origin_muk-it"
         fork-upstream-remote="muk-it"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="bc1ef77871b8fd41ed023ee6fe4bc448222604ee"
         revision="12.0_dev"
+        freeze-revision="e6b0eec9a18296d5da85cbc924d6a745b7100198"
         groups="addons,odoo12.0,base"
     />
     <project
@@ -575,7 +687,9 @@
         remote="ERPLibre_origin_muk-it"
         fork-upstream-remote="muk-it"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="1f030b481b6b140df93f65923b6e6e58de0ce1a1"
         revision="12.0"
+        freeze-revision="a84adaf8c99e7c9dd731dc6cffad1576e84439af"
         groups="addons,odoo12.0"
     />
     <project
@@ -584,7 +698,9 @@
         remote="ERPLibre_origin_muk-it"
         fork-upstream-remote="muk-it"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="35b8890524e15a2a8d0411c678d3d91cea44face"
         revision="12.0"
+        freeze-revision="35b8890524e15a2a8d0411c678d3d91cea44face"
         groups="addons,odoo12.0"
     />
     <project
@@ -593,7 +709,9 @@
         remote="ERPLibre_origin_muk-it"
         fork-upstream-remote="muk-it"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="37c97320f45853c8fe0a4d4883d8d43f49ba5f86"
         revision="12.0_dev"
+        freeze-revision="8751c07da76532b4e4966e0c1aa5833191042f4e"
         groups="addons,odoo12.0,base"
     />
     <project
@@ -602,7 +720,9 @@
         remote="ERPLibre_origin_muk-it"
         fork-upstream-remote="muk-it"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="1a4c6f25c5e4fe0029d406d6283555bd23a44d27"
         revision="12.0"
+        freeze-revision="1a4c6f25c5e4fe0029d406d6283555bd23a44d27"
         groups="addons,odoo12.0"
     />
     <project
@@ -611,7 +731,9 @@
         remote="ERPLibre_origin_muk-it"
         fork-upstream-remote="muk-it"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="f951defccf19b8c7679e47893c0750166d4a2919"
         revision="12.0_dev"
+        freeze-revision="aa76962a9a0acbb55592aaede0a905532205bcf4"
         groups="addons,odoo12.0,base,code_generator"
     />
     <project
@@ -620,7 +742,9 @@
         remote="ERPLibre_origin_muk-it"
         fork-upstream-remote="muk-it"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="3b27086f5035236624eb9485d521edef9e68cd1a"
         revision="12.0_remove_autoinstall"
+        freeze-revision="abcc32e7ff0a553b3d1284c372dea9d3a6eb98d5"
         groups="addons,odoo12.0,base"
     />
     <project
@@ -629,7 +753,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="acf27ca5d8f590089efdecd35a204af91ddf32eb"
         revision="12.0"
+        freeze-revision="acf27ca5d8f590089efdecd35a204af91ddf32eb"
         groups="addons,odoo12.0"
     />
     <project
@@ -638,6 +764,7 @@
         remote="ERPLibre_origin_ajepe"
         fork-upstream-remote="ajepe"
         revision="12.0_dev"
+        freeze-revision="74f4f28e93f735fa2f1a91e6cc737d47dff00379"
         groups="addons,odoo12.0,base"
     />
     <project
@@ -646,7 +773,9 @@
         remote="ERPLibre_origin_Numigi"
         fork-upstream-remote="Numigi"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="b01a005caa90d913c6bace57f1548bab6ee782d5"
         revision="12.0_dev"
+        freeze-revision="7d813e8b85599aae6afdccd9fd4a372d1034c5b3"
         groups="addons,odoo12.0"
     />
     <project
@@ -655,6 +784,7 @@
         remote="ERPLibre_origin_MathBenTech"
         fork-upstream-remote="MathBenTech"
         revision="12.0"
+        freeze-revision="46780feb2c2e6b7cc3275c73dc6e1e607e910b53"
         groups="addons,odoo12.0,base"
     />
     <project
@@ -663,7 +793,9 @@
         remote="ERPLibre_origin_camptocamp"
         fork-upstream-remote="camptocamp"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="6dd6d718070b2e4f0429ab3bbd23450f543b8ec3"
         revision="12.0_dev"
+        freeze-revision="32bc926d7ed912e951cff4ba129aff1bc8d61b19"
         groups="addons,odoo12.0"
     />
     <project
@@ -672,6 +804,7 @@
         remote="ERPLibre_origin_TechnoLibre"
         fork-upstream-remote="TechnoLibre"
         revision="12.0"
+        freeze-revision="55caed72f6eeccbb5138302cf07c1facb7d525e4"
         groups="addons,odoo12.0,code_generator,image_db"
     />
     <project
@@ -680,6 +813,7 @@
         remote="ERPLibre_origin_TechnoLibre"
         fork-upstream-remote="TechnoLibre"
         revision="12.0"
+        freeze-revision="33cade3e1379642516386b138f77df5415061e87"
         groups="addons,odoo12.0,code_generator,image_db"
     />
     <!--    <project-->
@@ -695,7 +829,9 @@
         remote="ERPLibre_origin_Numigi"
         fork-upstream-remote="Numigi"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="a874d55e4a40f88bcc8ccc22adae964d1296ab47"
         revision="12.0_dev"
+        freeze-revision="2d564c7c60d69e568ee76815d373de07d3fa4adc"
         groups="addons,odoo12.0"
     />
     <project
@@ -704,7 +840,9 @@
         remote="ERPLibre_origin_Numigi"
         fork-upstream-remote="Numigi"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="96db417669a631877c1439f617ac8c0cc6edfff9"
         revision="12.0"
+        freeze-revision="96db417669a631877c1439f617ac8c0cc6edfff9"
         groups="addons,odoo12.0"
     />
     <!-- L'amont novacode-nl/odoo-formio n'est plus publié : le fork
@@ -715,6 +853,7 @@
         remote="ERPLibre_origin_novacode-nl"
         fork-upstream-remote="ERPLibre_origin_novacode-nl"
         revision="12.0"
+        freeze-revision="511ddae96c4aa590cd433a1740ef8dd10e4b7c5d"
         groups="addons,odoo12.0"
     />
     <project
@@ -723,7 +862,9 @@
         remote="ERPLibre_origin_Numigi"
         fork-upstream-remote="Numigi"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="fb2626f9d7d0981331bf075f95c558c912c78c66"
         revision="12.0_dev"
+        freeze-revision="3f6587fd88f4ec2d9ef62e4fcaea01d2bd3bdaec"
         groups="addons,odoo12.0"
     />
     <project
@@ -732,7 +873,9 @@
         remote="ERPLibre_origin_Numigi"
         fork-upstream-remote="Numigi"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="25545ed7cd7658feb06a5b43521932074c0be3f9"
         revision="12.0_dev"
+        freeze-revision="88c2a5c5ff326d51020c2cfcb82d36bec69b707b"
         groups="addons,odoo12.0,base,image_db"
     />
     <project
@@ -741,7 +884,9 @@
         remote="ERPLibre_origin_Numigi"
         fork-upstream-remote="Numigi"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="074c9ac899ecb84cc19542c4f7cd6b77e3d34660"
         revision="12.0_dev"
+        freeze-revision="c4c4e8a98e3d2c1d7a9c75e8027ec6357787c1ed"
         groups="addons,odoo12.0"
     />
     <project
@@ -750,7 +895,9 @@
         remote="ERPLibre_origin_pledra"
         fork-upstream-remote="pledra"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="785923c83266097f53569769c26c8f2a859d1d6f"
         revision="12.0_dev"
+        freeze-revision="eedabaeff4a4f4e29bbe86a92ac3726d5117bdb0"
         groups="addons,odoo12.0"
     />
     <project
@@ -759,7 +906,9 @@
         remote="ERPLibre_origin_Numigi"
         fork-upstream-remote="Numigi"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="860a236e1e4f37ae8af442dce1c06b259f8ed4ef"
         revision="12.0_dev"
+        freeze-revision="b732443faaa09f6a00697b00372918194fa8edd1"
         groups="addons,odoo12.0"
     />
     <project
@@ -768,7 +917,9 @@
         remote="ERPLibre_origin_Numigi"
         fork-upstream-remote="Numigi"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="714a5d150984e879fb023f3a07a02e75fb3d9750"
         revision="12.0_dev"
+        freeze-revision="330bcd21467fe47a1cf99c5a51e7df16cba9a9a2"
         groups="addons,odoo12.0"
     />
     <project
@@ -777,7 +928,9 @@
         remote="ERPLibre_origin_Numigi"
         fork-upstream-remote="Numigi"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="fde6a46e3fd538cabccf8fc0731993b8b04071ec"
         revision="12.0_dev"
+        freeze-revision="5f69b48dae35ffbcac63e7fd6477ff8693834425"
         groups="addons,odoo12.0"
     />
     <project
@@ -786,7 +939,9 @@
         remote="ERPLibre_origin_Numigi"
         fork-upstream-remote="Numigi"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="4a04cfed19cff32cafccf49a9d5598ef8a47da6c"
         revision="12.0"
+        freeze-revision="4a04cfed19cff32cafccf49a9d5598ef8a47da6c"
         groups="addons,odoo12.0"
     />
     <project
@@ -795,7 +950,9 @@
         remote="ERPLibre_origin_Numigi"
         fork-upstream-remote="Numigi"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="4a162d626bd30b3442a97873e7ee47ca7ffdb19a"
         revision="12.0_dev"
+        freeze-revision="da0cb02fd3a4723b9f5d55159ea01261f829fd01"
         groups="addons,odoo12.0"
     />
     <project
@@ -804,7 +961,9 @@
         remote="ERPLibre_origin_Numigi"
         fork-upstream-remote="Numigi"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="126c90438bef1d207f8ba23fc0525ea598c7e4dc"
         revision="12.0"
+        freeze-revision="126c90438bef1d207f8ba23fc0525ea598c7e4dc"
         groups="addons,odoo12.0,base"
     />
     <project
@@ -814,7 +973,9 @@
         fork-upstream-remote="OCA"
         fork-upstream-name="OCB.git"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="e7803b22754df85714b91e0d25e5d3b299ef4445"
         revision="ERPLibre/12.0"
+        freeze-revision="095e0aaff17206804ad76589b22ebb1cdb068b76"
         clone-depth="20"
         groups="odoo"
     />
@@ -824,7 +985,9 @@
         remote="ERPLibre_origin_Smile-SA"
         fork-upstream-remote="Smile-SA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="6a00f21d05c65cc45ee0f25136dce38d31f15007"
         revision="12.0_remote_autoinstall"
+        freeze-revision="18a0b25b18eb04223edab8466f5353dd7456007b"
         groups="addons,odoo12.0"
     />
     <project
@@ -833,7 +996,9 @@
         remote="ERPLibre_origin_obayit"
         fork-upstream-remote="obayit"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="292db4a8dc68027b41252b76d0dea329c88dc207"
         revision="12.0"
+        freeze-revision="292db4a8dc68027b41252b76d0dea329c88dc207"
         groups="addons,odoo12.0"
     />
     <project
@@ -842,7 +1007,9 @@
         remote="ERPLibre_origin_odoomates"
         fork-upstream-remote="odoomates"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="ca6ebeef9b88048a05e839a9b6d97c809ffd56f9"
         revision="12.0"
+        freeze-revision="ca6ebeef9b88048a05e839a9b6d97c809ffd56f9"
         groups="addons,odoo12.0"
     />
     <project
@@ -851,7 +1018,9 @@
         remote="ERPLibre_origin_OmniaGit"
         fork-upstream-remote="OmniaGit"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="bc70986b97f33d825aea8884c769c06c549b4d99"
         revision="12.0"
+        freeze-revision="bc70986b97f33d825aea8884c769c06c549b4d99"
         groups="addons,odoo12.0"
     />
     <project
@@ -860,7 +1029,9 @@
         remote="ERPLibre_origin_openeducat"
         fork-upstream-remote="openeducat"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="6e9cf24948baacb6785ce5dcdfcd81042a5ea93e"
         revision="12.0"
+        freeze-revision="6e9cf24948baacb6785ce5dcdfcd81042a5ea93e"
         groups="addons,odoo12.0"
     />
     <project
@@ -869,7 +1040,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="a1b4637b68c8ffe237acb589f306bfd10a9a6996"
         revision="12.0"
+        freeze-revision="a1b4637b68c8ffe237acb589f306bfd10a9a6996"
         groups="addons,odoo12.0"
     />
     <project
@@ -878,7 +1051,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="ae4dc8163aa4d6373cb8ad39a091d7d164aff4b5"
         revision="12.0"
+        freeze-revision="ae4dc8163aa4d6373cb8ad39a091d7d164aff4b5"
         groups="addons,odoo12.0"
     />
     <project
@@ -886,6 +1061,7 @@
         path="odoo12.0/addons/itpp-labs_pos-addons"
         remote="itpp-labs"
         revision="12.0"
+        freeze-revision="5925e71888da9e8e3a40194f677f80adfd9dfc79"
         groups="addons,odoo12.0"
     />
     <project
@@ -894,7 +1070,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="eb6ba5628199d778f485d67cf88e349d638502a3"
         revision="12.0"
+        freeze-revision="eb6ba5628199d778f485d67cf88e349d638502a3"
         groups="addons,odoo12.0"
     />
     <project
@@ -903,7 +1081,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="60aff2f92cc829c521b4453aefb624393061dabb"
         revision="12.0"
+        freeze-revision="60aff2f92cc829c521b4453aefb624393061dabb"
         groups="addons,odoo12.0"
     />
     <project
@@ -912,7 +1092,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="3aea18133503df1a9090f39eba452c3ef0cefda2"
         revision="12.0"
+        freeze-revision="3aea18133503df1a9090f39eba452c3ef0cefda2"
         groups="addons,odoo12.0"
     />
     <project
@@ -921,7 +1103,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="630036c4f898356ae488a7c15451b865f26a8351"
         revision="12.0"
+        freeze-revision="630036c4f898356ae488a7c15451b865f26a8351"
         groups="addons,odoo12.0"
     />
     <project
@@ -930,7 +1114,9 @@
         remote="ERPLibre_origin_odooaktiv"
         fork-upstream-remote="odooaktiv"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="5174b118c9a186bcef17a9296cc303111a06f427"
         revision="12.0"
+        freeze-revision="5174b118c9a186bcef17a9296cc303111a06f427"
         groups="addons,odoo12.0"
     />
     <project
@@ -939,7 +1125,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="fcdff29fc2b48e65d7bccc04a6d52c701d99a34e"
         revision="12.0"
+        freeze-revision="fcdff29fc2b48e65d7bccc04a6d52c701d99a34e"
         groups="addons,odoo12.0"
     />
     <project
@@ -948,7 +1136,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="b700a63037e45932ce55ee56566495a7d5fc2a37"
         revision="12.0_fix_conflict_project_key"
+        freeze-revision="e5f9f0b816f9f9c45a44def3b26fca1339c1946d"
         groups="addons,odoo12.0"
     />
     <project
@@ -957,7 +1147,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="8a9be060bd4a1014123d48209b077daf13248549"
         revision="12.0"
+        freeze-revision="8a9be060bd4a1014123d48209b077daf13248549"
         groups="addons,odoo12.0"
     />
     <project
@@ -966,7 +1158,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="1f41399a60a1dfe84101da03879be2e11c5f9ce9"
         revision="erplibre/12.0"
+        freeze-revision="9f798dca1c1315e57849c4100aacc8c23d05ea81"
         groups="addons,odoo12.0"
     />
     <project
@@ -975,7 +1169,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="80087e8f1da4ba2feccf39dfc13f27dca15730d7"
         revision="12.0"
+        freeze-revision="80087e8f1da4ba2feccf39dfc13f27dca15730d7"
         groups="addons,odoo12.0"
     />
     <project
@@ -984,7 +1180,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="ad24b173b5721108f15c17a096bb8657db2548eb"
         revision="12.0"
+        freeze-revision="ad24b173b5721108f15c17a096bb8657db2548eb"
         groups="addons,odoo12.0"
     />
     <project
@@ -993,7 +1191,9 @@
         remote="ERPLibre_origin_it-projects-llc"
         fork-upstream-remote="it-projects-llc"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="0b19b4ac449749ebfe927d514726f672b32c5ac9"
         revision="12.0"
+        freeze-revision="0b19b4ac449749ebfe927d514726f672b32c5ac9"
         groups="addons,odoo12.0"
     />
     <project
@@ -1002,7 +1202,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="f5cd872691dea48a038b852dff5f7db0360fb48a"
         revision="12.0"
+        freeze-revision="f5cd872691dea48a038b852dff5f7db0360fb48a"
         groups="addons,odoo12.0"
     />
     <project
@@ -1011,7 +1213,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="a8ecdc9d74202053b1e6e0c57bbc130e136d9011"
         revision="12.0_modules_sale_order_line"
+        freeze-revision="313931c627362a80e4d0671163ef538af75c0f1b"
         groups="addons,odoo12.0"
     />
     <project
@@ -1020,6 +1224,7 @@
         remote="ERPLibre_origin_MathBenTech"
         fork-upstream-remote="MathBenTech"
         revision="12.0_dev"
+        freeze-revision="8709480c083e7727c91166516b96a331b6823978"
         groups="addons,odoo12.0,base"
     />
     <project
@@ -1028,7 +1233,9 @@
         remote="ERPLibre_origin_JayVora-SerpentCS"
         fork-upstream-remote="JayVora-SerpentCS"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="06e24fe71c40773ddb98a681f0d313820e62856b"
         revision="12.0"
+        freeze-revision="06e24fe71c40773ddb98a681f0d313820e62856b"
         groups="addons,odoo12.0,code_generator,base"
     />
     <project
@@ -1037,7 +1244,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="24564dc66f029c38e464d1a79539d5691f445b86"
         revision="12.0"
+        freeze-revision="24564dc66f029c38e464d1a79539d5691f445b86"
         groups="addons,odoo12.0,base,image_db"
     />
     <project
@@ -1046,7 +1255,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="0d4bf844dbe5bf549ce0e29119e96ef90dcbbfb3"
         revision="12.0_dev"
+        freeze-revision="25a67f722526b4790bc9e82a143bc89dc7e44ad6"
         groups="addons,odoo12.0"
     />
     <project
@@ -1055,7 +1266,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="2ea549a1717d31ea097a1da646bcc964fb02b419"
         revision="12.0"
+        freeze-revision="2ea549a1717d31ea097a1da646bcc964fb02b419"
         groups="addons,odoo12.0,base"
     />
     <project
@@ -1064,7 +1277,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="ad9bf443da4ae546c0747268570aa654b18d3b45"
         revision="12.0"
+        freeze-revision="ad9bf443da4ae546c0747268570aa654b18d3b45"
         groups="addons,odoo12.0"
     />
     <project
@@ -1073,7 +1288,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="29ba589f6f02fe68a0d3264284c797a483780d49"
         revision="12.0_dev"
+        freeze-revision="e3d26cc623356e096143762d53efa002d978be55"
         groups="addons,odoo12.0,base"
     />
     <project
@@ -1082,7 +1299,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="609ad1d571c00f44d0b65386f7f50511375d2bf2"
         revision="12.0"
+        freeze-revision="609ad1d571c00f44d0b65386f7f50511375d2bf2"
         groups="addons,odoo12.0,base"
     />
     <project
@@ -1091,7 +1310,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="0ae90883155556c9bdf4e0661cde16c7dbe35f40"
         revision="12.0"
+        freeze-revision="0ae90883155556c9bdf4e0661cde16c7dbe35f40"
         groups="addons,odoo12.0,base"
     />
     <project
@@ -1100,7 +1321,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="61502a6e66c6543d257735a0a8415bee3f383626"
         revision="12.0_dev"
+        freeze-revision="49adf0dce917cad8a4cf26c19d5bd88f5aa54544"
         groups="addons,odoo12.0"
     />
     <project
@@ -1109,7 +1332,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="867af59e33dd010305016100fb4ebdab78ac21b5"
         revision="12.0"
+        freeze-revision="867af59e33dd010305016100fb4ebdab78ac21b5"
         groups="addons,odoo12.0"
     />
     <project
@@ -1118,7 +1343,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="1d32482f1946a7067478beed4ae3f1e613503044"
         revision="12.0_support_project_agile_timesheet"
+        freeze-revision="efce43143ae7d07af6727d6247c95d2b60a50729"
         groups="addons,odoo12.0"
     />
     <project
@@ -1127,7 +1354,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="58cfecbd2fefec271fcbb915b72e224d92f32b0e"
         revision="12.0"
+        freeze-revision="58cfecbd2fefec271fcbb915b72e224d92f32b0e"
         groups="addons,odoo12.0"
     />
     <project
@@ -1136,7 +1365,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="a8c3d1958bbea31c600af50887b5a5399c6da3fc"
         revision="12.0"
+        freeze-revision="a8c3d1958bbea31c600af50887b5a5399c6da3fc"
         groups="addons,odoo12.0"
     />
     <project
@@ -1145,7 +1376,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="3bacd08f42889947a84648e7ffefb133d9fbd3bc"
         revision="12.0"
+        freeze-revision="3bacd08f42889947a84648e7ffefb133d9fbd3bc"
         groups="addons,odoo12.0"
     />
     <project
@@ -1154,7 +1387,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="3572c0689eb67a757681070ac913c72cea50645f"
         revision="12.0"
+        freeze-revision="3572c0689eb67a757681070ac913c72cea50645f"
         groups="addons,odoo12.0"
     />
     <project
@@ -1163,7 +1398,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="79513ac20bb27c97c07d2de09bd1bfcea1f3987c"
         revision="12.0_dev"
+        freeze-revision="339fbbbc0e338f7422d0210f4e460055e74115ca"
         groups="addons,odoo12.0,base"
     />
     <project
@@ -1172,7 +1409,9 @@
         remote="ERPLibre_origin_itpp-labs"
         fork-upstream-remote="itpp-labs"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="efe81cd6f88329d0b343aac3358c2da1c43a7164"
         revision="12.0_dev"
+        freeze-revision="9cda9658ab6fb25e7276441706f6cc82edf4482f"
         groups="addons,odoo12.0"
     />
     <project
@@ -1181,7 +1420,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="e67368d15de06e795247bd54874181bfd7324a44"
         revision="12.0"
+        freeze-revision="e67368d15de06e795247bd54874181bfd7324a44"
         groups="addons,odoo12.0"
     />
     <project
@@ -1190,7 +1431,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="ded9c87ca717a803ccbaa35ac6a038e846c944ef"
         revision="12.0_dev"
+        freeze-revision="bf6802eb0c4335807bc801c241ab66935a664a64"
         groups="addons,odoo12.0,code_generator,image_db"
     />
     <project
@@ -1199,7 +1442,9 @@
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="12.0"
+        fork-upstream-freeze-revision="5170f92b656c7c3d8462f881c40a053d86fa7d67"
         revision="12.0"
+        freeze-revision="5170f92b656c7c3d8462f881c40a053d86fa7d67"
         groups="addons,odoo12.0"
     />
 </manifest>
