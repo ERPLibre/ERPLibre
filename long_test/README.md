@@ -383,6 +383,60 @@ when the host already carries what it would remove or what would skew the
 verdict: an installed auto-reattach, a non-empty mapping, a real deck, the
 `dummy_hcd` UDC held by another gadget, a running deck service.
 
+## qemu_memory.py — does a running VM's RAM move, by the balloon then virtio-mem?
+
+A real Debian 13 (the `generic` image, standard kernel) is deployed by
+`deploy_qemu.py` with a balloon and a virtio-mem device: 2 GiB at boot,
+3 GiB of boot RAM (the balloon's ceiling), 6 GiB reachable while it runs.
+Every stage goes through what the menu runs — `live_memory_state`,
+`live_memory_plan`, `hw_plan`, `build_want` in `qemu_hardware.py` — and
+not a copy of their logic; only the confirmation is skipped:
+
+1. **deploy**: the VM is created, named in the report with its UUID, and
+   answers over ssh;
+2. **xml**: `maxMemory` 6 GiB with one slot, one NUMA cell of 3 GiB, the
+   3 GiB virtio-mem device (2 MiB block, nothing requested), the virtio
+   balloon;
+3. **guest**: the guest's `virtio_mem` driver holds the device, and
+   `auto_online_blocks` puts hot-added memory online;
+4. **stats**: the balloon's collection period, armed, publishes the
+   guest's counters; `MemTotal` sets the kernel's reserve;
+5. **plug**: 2 → 5 GiB, the balloon deflated first, then 2 GiB plugged;
+   `<current>` is followed until the requested size, the definition keeps
+   it, and the guest's `MemTotal` follows;
+6. **unplug-partial**: 5 → 4 GiB;
+7. **unplug-full**: 4 → 3 GiB, one leftover block tolerated;
+8. **balloon**: 3 → 2 GiB, by the balloon alone;
+9. **refusals**: 7 GiB (above the device), 256 MiB (below the memory the
+   guest uses), then 2 GiB once 1 GiB is plugged (4 GiB in all) — each
+   refused with its reason, compared in the language TODO speaks;
+10. **reboot**: `virsh reboot` keeps the requested size, and the guest
+    plugs it again;
+11. **form**: the VM shut off, the hardware form raises the ceiling to
+    8 GiB, removes the device (`maxMemory` and the cell stay), then adds
+    it back at 4 GiB; the VM starts again and plugs 1 GiB.
+
+A failed stage stops those that depend on it (the live stages follow one
+another; `form` needs only `xml` and `stats`), and the verdict names the
+first check that fell: `FAILED(plug-current)`. The balloon's collection
+period is armed again after every start and reboot: libvirt sets it live
+only. Cleanup runs anyway, and is a verdict too.
+
+```
+./long_test/qemu_memory.py               # the eleven stages
+./long_test/qemu_memory.py --dry-run     # the plan and the commands
+./long_test/qemu_memory.py --garder      # keep the VM after the run
+./long_test/qemu_memory.py --detruire    # undo the last run
+```
+
+It needs passwordless `sudo`, `/dev/kvm`, an x86_64 host, `virt-xml`
+reachable with the system `PATH`, a `virsh` that knows
+`update-memory-device`, an ssh public key, and enough `MemAvailable` on the
+host for the highest plug, the plan's margin, and 1 GiB for the host
+itself. The report names the VM before creating it, then its UUID:
+`--detruire` destroys that domain only while it still carries that UUID,
+and drops its `~/.ssh/config` entry.
+
 ## Starting from a host you already have
 
 The three scripts take `--hote`. Creating a head VM to host a hypervisor you

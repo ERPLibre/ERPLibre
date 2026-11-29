@@ -27205,6 +27205,15 @@ TRANSLATIONS = {
         "fr": "Passage USB, deck simulé : le lancer",
         "en": "USB passthrough, emulated deck: run it",
     },
+    # Tests longs — mémoire à chaud, ballon et virtio-mem d'une vraie VM
+    "Live memory, balloon and virtio-mem: plan only (dry-run)": {
+        "fr": "Mémoire à chaud, ballon et virtio-mem : le plan seulement (à blanc)",
+        "en": "Live memory, balloon and virtio-mem: plan only (dry-run)",
+    },
+    "Live memory, balloon and virtio-mem: run it": {
+        "fr": "Mémoire à chaud, ballon et virtio-mem : le lancer",
+        "en": "Live memory, balloon and virtio-mem: run it",
+    },
     # Ballon mémoire virtio : RAM max, et RAM d'une VM allumée.
     "RAM max": {
         "fr": "RAM max",

@@ -403,6 +403,63 @@ fausserait le verdict : un rattachement automatique posé, une
 correspondance non vide, un deck réel, l'UDC de `dummy_hcd` pris par un
 autre gadget, un service deck qui tourne.
 
+## qemu_memory.py — la RAM d'une VM allumée bouge-t-elle, par le ballon puis par virtio-mem ?
+
+Une vraie Debian 13 (l'image `generic`, noyau standard) est déployée par
+`deploy_qemu.py` avec un ballon et un périphérique virtio-mem : 2 Gio au
+démarrage, 3 Gio de RAM de démarrage (le plafond du ballon), 6 Gio
+atteignables VM allumée. Chaque étape passe par ce que le menu lance —
+`live_memory_state`, `live_memory_plan`, `hw_plan`, `build_want` dans
+`qemu_hardware.py` — et non par une copie de leur logique ; seule la
+confirmation est sautée :
+
+1. **deploy** : la VM est créée, nommée au rapport avec son UUID, et
+   répond en ssh ;
+2. **xml** : `maxMemory` 6 Gio à un emplacement, une cellule NUMA de
+   3 Gio, le virtio-mem de 3 Gio (bloc 2 Mio, rien de demandé), le ballon
+   virtio ;
+3. **guest** : le pilote `virtio_mem` de l'invité tient le périphérique,
+   et `auto_online_blocks` met en ligne la mémoire ajoutée ;
+4. **stats** : la période de collecte du ballon, armée, publie les
+   compteurs de l'invité ; `MemTotal` fixe la réserve du noyau ;
+5. **plug** : 2 → 5 Gio, le ballon dégonflé d'abord, puis 2 Gio
+   branchés ; `<current>` est suivi jusqu'à la taille demandée, la
+   définition la garde, et le `MemTotal` de l'invité suit ;
+6. **unplug-partial** : 5 → 4 Gio ;
+7. **unplug-full** : 4 → 3 Gio, un bloc restant toléré ;
+8. **balloon** : 3 → 2 Gio, par le ballon seul ;
+9. **refusals** : 7 Gio (au-dessus du périphérique), 256 Mio (sous la
+   mémoire occupée de l'invité), puis 2 Gio quand 1 Gio est branché (4 Gio
+   en tout) — chacun refusé avec sa raison, comparée dans la langue de
+   TODO ;
+10. **reboot** : `virsh reboot` garde la taille demandée, et l'invité la
+    rebranche ;
+11. **form** : la VM éteinte, le formulaire matériel relève le plafond à
+    8 Gio, retire le périphérique (`maxMemory` et la cellule restent), puis
+    le repose à 4 Gio ; la VM redémarre et branche 1 Gio.
+
+Une étape qui échoue arrête celles qui en dépendent (les étapes à chaud
+se suivent ; `form` ne demande que `xml` et `stats`), et le verdict nomme
+le premier contrôle tombé : `FAILED(plug-current)`. La période de collecte
+du ballon est réarmée après chaque démarrage et chaque redémarrage :
+libvirt ne la pose qu'à chaud. Le nettoyage passe quand même, et il a lui
+aussi son verdict.
+
+```
+./long_test/qemu_memory.py               # les onze étapes
+./long_test/qemu_memory.py --dry-run     # le plan et les commandes
+./long_test/qemu_memory.py --garder      # garder la VM après la course
+./long_test/qemu_memory.py --detruire    # défaire la dernière course
+```
+
+Il demande `sudo` sans mot de passe, `/dev/kvm`, un hôte x86_64, `virt-xml`
+joignable avec le `PATH` du système, un `virsh` qui connaît
+`update-memory-device`, une clé ssh publique, et assez de `MemAvailable`
+sur l'hôte pour le plus haut branchement, la marge du plan, et 1 Gio pour
+l'hôte lui-même. Le rapport nomme la VM avant de la créer, puis son
+UUID : `--detruire` ne détruit ce domaine que s'il porte encore cet UUID,
+et retire son entrée `~/.ssh/config`.
+
 ## Partir d'un hôte qu'on possède déjà
 
 Les trois scripts acceptent `--hote`. Créer une VM de tête pour héberger un
