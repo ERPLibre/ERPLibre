@@ -383,11 +383,12 @@ class ExternalToolsMenuMixin:
             return self._is_yes_default_yes(reponse)
         return self._is_yes(reponse)
 
-    def _ext_lancer(self, cmd, env=None, cwd=None, stdin=None):
+    def _ext_lancer(self, cmd, env=None, cwd=None, stdin=None, sortie=None):
         """Affiche `cmd`, la lance sortie au terminal et au journal ; rend
         son code.
 
-        `env` ne porte que les variables à AJOUTER à l'environnement.
+        `env` ne porte que les variables à AJOUTER à l'environnement ;
+        `sortie`, une liste, reçoit les lignes de la commande.
         """
         print(f"  {t('Will execute:')} {shlex.join(cmd)}")
         sys.stdout.flush()
@@ -398,6 +399,8 @@ class ExternalToolsMenuMixin:
             options["cwd"] = cwd
         if stdin is not None:
             options["stdin"] = stdin
+        if sortie is not None:
+            options["sortie"] = sortie
         return todo_journal.lancer_journalise(cmd, **options)
 
     def _ext_fiche_silencieuse(self, cle=None):
@@ -513,10 +516,40 @@ class ExternalToolsMenuMixin:
             return None
         return fiche
 
-    def _ext_compose(self, fiche, cle, args, stdin=None):
+    def _ext_compose(self, fiche, cle, args, stdin=None, sortie=None):
+        """compose sur le projet de l'outil ; `sortie` (une liste) reçoit
+        ses lignes, pour lire la cause d'un échec."""
         return self._ext_lancer(
-            et.commande_compose(fiche, cle, args), stdin=stdin
+            et.commande_compose(fiche, cle, args), stdin=stdin, sortie=sortie
         )
+
+    def _ext_up(self, fiche, cle):
+        """« up -d » ; True s'il a réussi, l'échec dit sinon."""
+        sortie = []
+        if self._ext_compose(fiche, cle, ["up", "-d"], sortie=sortie) == 0:
+            return True
+        self._ext_echec_demarrage(sortie)
+        return False
+
+    def _ext_noyau_pret(self):
+        """True si le réseau compose peut se créer, ou si l'opérateur
+        continue malgré l'avertissement.
+
+        Posé AVANT pull et up : sur un noyau qui ne charge plus veth, le
+        téléchargement puis chaque démarrage échoueraient l'un après
+        l'autre, et la cause ne se dirait qu'à la fin.
+        """
+        if not et.reseau_pont_impossible():
+            return True
+        print(
+            "⚠ "
+            + t(
+                "The running kernel lost its module tree and veth is not"
+                " loaded: the compose network cannot be created. Reboot"
+                " first."
+            )
+        )
+        return self._ext_oui(t("Continue anyway? (y/N): "), False)
 
     def _ext_conteneurs(self, fiche, cle):
         """Les conteneurs du projet compose de l'outil, arrêtés compris."""
@@ -588,6 +621,9 @@ class ExternalToolsMenuMixin:
         fiche = self._ext_fiche_compose(cle if deja else None)
         if fiche is None:
             return False
+        if not self._ext_noyau_pret():
+            print(t("Nothing to do."))
+            return False
         if cle == "asqatasun" and not self._ext_avertir_asqatasun():
             print(t("Nothing to do."))
             return False
@@ -627,22 +663,24 @@ class ExternalToolsMenuMixin:
         if self._ext_compose(fiche, cle, ["pull"]) != 0:
             print(f"❌ {t('Pulling the images failed.')}")
             return False
-        if self._ext_compose(fiche, cle, ["up", "-d"]) != 0:
-            self._ext_echec_demarrage()
+        if not self._ext_up(fiche, cle):
             return False
         return self._ext_apres_demarrage(fiche, cle, valeurs)
 
-    def _ext_echec_demarrage(self):
+    def _ext_echec_demarrage(self, sortie=()):
         """Dit l'échec d'un « up -d », et la cause qu'on ne devine pas.
 
         compose crée un réseau en pont, dont la paire veth exige un module
         du noyau : un noyau mis à jour sans redémarrage ne peut plus en
         charger aucun, et le moteur ne le dit que par une erreur Netlink.
-        Le renvoi vaut pour chaque service : le sous-menu du collecteur a
-        lui aussi son entrée « État et journaux ».
+        L'indice du redémarrage ne s'affiche que si `sortie`, les lignes du
+        « up », montre cet échec ET que l'arbre de modules manque : une
+        autre cause garde son propre message. Le renvoi vaut pour chaque
+        service : le sous-menu du collecteur a lui aussi son entrée « État
+        et journaux ».
         """
         print(f"❌ {t('Starting the service failed: see Status and logs.')}")
-        if container_runtime.noyau_sans_modules():
+        if et.echec_veth(sortie) and container_runtime.noyau_sans_modules():
             print(
                 "  "
                 + t(
@@ -1081,8 +1119,10 @@ class ExternalToolsMenuMixin:
         fiche = self._ext_fiche_compose(cle)
         if fiche is None:
             return False
-        if self._ext_compose(fiche, cle, ["up", "-d"]) != 0:
-            self._ext_echec_demarrage()
+        if not self._ext_noyau_pret():
+            print(t("Nothing to do."))
+            return False
+        if not self._ext_up(fiche, cle):
             return False
         return self._ext_apres_demarrage(
             fiche, cle, et.lire_env(et.chemin_env(cle))

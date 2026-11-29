@@ -898,3 +898,132 @@ class TestArbreDesMenus(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestNoyauSansVeth(unittest.TestCase):
+    """Un noyau qui ne charge plus veth se dit AVANT pull et up, et
+    l'indice du redémarrage ne suit que l'échec de la paire veth."""
+
+    def setUp(self):
+        self.dossier = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dossier)
+        self.modules = os.path.join(self.dossier, "modules")
+        self.sys_module = os.path.join(self.dossier, "sys_module")
+        os.makedirs(self.modules)
+        os.makedirs(self.sys_module)
+
+    def _impossible(self):
+        return et.reseau_pont_impossible(
+            release="9.9.9-essai",
+            modules=self.modules,
+            sys_module=self.sys_module,
+        )
+
+    def test_un_arbre_de_modules_present_suffit(self):
+        os.makedirs(os.path.join(self.modules, "9.9.9-essai"))
+        self.assertFalse(self._impossible())
+
+    def test_sans_arbre_un_veth_deja_charge_suffit(self):
+        os.makedirs(os.path.join(self.sys_module, "veth"))
+        self.assertFalse(self._impossible())
+
+    def test_sans_arbre_ni_veth_le_reseau_est_impossible(self):
+        self.assertTrue(self._impossible())
+
+    def test_l_echec_veth_se_reconnait_sous_les_deux_moteurs(self):
+        podman = (
+            "Error response from daemon: netavark (exit code 1): create"
+            " veth pair: Netlink error: Operation not supported (os error 95)\n"
+        )
+        docker = (
+            "failed to add the host (veth1a2b3c) <=> sandbox (veth4d5e6f)"
+            " pair interfaces: operation not supported\n"
+        )
+        self.assertTrue(et.echec_veth(["ok\n", podman]))
+        self.assertTrue(et.echec_veth([docker]))
+
+    def test_une_autre_cause_n_est_pas_un_echec_veth(self):
+        self.assertFalse(
+            et.echec_veth(
+                [
+                    'Container x not started: condition "service_healthy"'
+                    ' of service "db" not reached\n',
+                    "Bind for 127.0.0.1:3000 failed: port is already"
+                    " allocated\n",
+                ]
+            )
+        )
+        self.assertFalse(et.echec_veth([]))
+
+    def _todo(self):
+        from script.todo.todo import TODO
+
+        return TODO, TODO.__new__(TODO)
+
+    def test_l_indice_du_redemarrage_suit_seulement_l_echec_veth(self):
+        from script.todo import external_tools_menu as menu
+
+        TODO, todo = self._todo()
+        indice = menu.t(
+            "The running kernel lost its module tree: reboot to load any"
+            " module, the compose network needs one."
+        )
+        with (
+            mock.patch.object(
+                menu.container_runtime, "noyau_sans_modules", return_value=True
+            ),
+            mock.patch("builtins.print") as imprime,
+        ):
+            todo._ext_echec_demarrage(["unhealthy dependency\n"])
+            autre = " ".join(
+                str(a) for c in imprime.call_args_list for a in c[0]
+            )
+            imprime.reset_mock()
+            todo._ext_echec_demarrage(["create veth pair: failed\n"])
+            veth = " ".join(
+                str(a) for c in imprime.call_args_list for a in c[0]
+            )
+        self.assertNotIn(indice, autre)
+        self.assertIn(indice, veth)
+
+    def test_demarrer_s_arrete_avant_up_quand_l_operateur_refuse(self):
+        from script.todo import external_tools_menu as menu
+
+        TODO, todo = self._todo()
+        with (
+            mock.patch.object(menu.et, "deploye", return_value=True),
+            mock.patch.object(
+                TODO, "_ext_fiche_compose", return_value={"moteur": "podman"}
+            ),
+            mock.patch.object(
+                menu.et, "reseau_pont_impossible", return_value=True
+            ),
+            mock.patch.object(TODO, "_ext_oui", return_value=False),
+            mock.patch.object(TODO, "_ext_compose") as compose,
+            mock.patch("builtins.print"),
+        ):
+            self.assertFalse(todo._ext_demarrer("web_check"))
+        compose.assert_not_called()
+
+    def test_deployer_s_arrete_avant_les_questions_quand_l_operateur_refuse(
+        self,
+    ):
+        from script.todo import external_tools_menu as menu
+
+        TODO, todo = self._todo()
+        with (
+            mock.patch.object(menu.et, "deploye", return_value=False),
+            mock.patch.object(
+                TODO, "_ext_fiche_compose", return_value={"moteur": "podman"}
+            ),
+            mock.patch.object(
+                menu.et, "reseau_pont_impossible", return_value=True
+            ),
+            mock.patch.object(TODO, "_ext_oui", return_value=False),
+            mock.patch.object(TODO, "_ext_demander_interface") as interface,
+            mock.patch.object(TODO, "_ext_compose") as compose,
+            mock.patch("builtins.print"),
+        ):
+            self.assertFalse(todo._ext_deployer("web_check"))
+        interface.assert_not_called()
+        compose.assert_not_called()

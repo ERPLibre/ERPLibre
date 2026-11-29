@@ -343,6 +343,16 @@ class TestJournalComplet(unittest.TestCase):
         self.assertNotIn("echo script-long-61", texte)
         self.assertIn("script-long-61\n", texte)
 
+    def test_sortie_recoit_les_lignes_caviardees(self):
+        lignes = []
+        todo_journal.lancer_journalise(
+            ["sh", "-c", "echo ligne-63; echo --password invente-64"],
+            sortie=lignes,
+        )
+        self.assertEqual(lignes[0], "ligne-63\n")
+        self.assertEqual(len(lignes), 2)
+        self.assertNotIn("invente-64", "".join(lignes))
+
     def test_lancer_au_terminal_garde_commande_et_code(self):
         fini = todo_journal.lancer_au_terminal(
             ["sh", "-c", "exit 3"], check=False

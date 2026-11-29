@@ -976,6 +976,41 @@ def socket_repond(chemin, delai=1.0):
         client.close()
 
 
+def reseau_pont_impossible(
+    release=None, modules="/lib/modules", sys_module="/sys/module"
+):
+    """True si le noyau en cours ne peut pas créer le réseau d'un compose.
+
+    Un réseau compose en pont relie chaque conteneur par une paire veth.
+    Un noyau mis à jour sans redémarrage a perdu son arbre
+    `/lib/modules/<release>` et ne charge plus aucun module : sans veth
+    déjà chargé (`/sys/module/veth`), le premier conteneur échoue sur une
+    erreur Netlink et compose interrompt les autres. Un veth compilé dans
+    le noyau sans paramètre n'apparaît pas sous /sys/module : ce cas rend
+    un faux positif, que l'appelant présente comme un avertissement et non
+    comme un refus.
+    """
+    release = release or os.uname().release
+    if os.path.isdir(os.path.join(modules, release)):
+        return False
+    return not os.path.isdir(os.path.join(sys_module, "veth"))
+
+
+# Ce que netavark (Podman) et le démon Docker écrivent quand la paire veth
+# ne peut pas se créer.
+_ECHEC_VETH = re.compile(
+    r"veth pair|veth.*operation not supported|failed to add the host .*veth",
+    re.IGNORECASE,
+)
+
+
+def echec_veth(lignes):
+    """True si la sortie `lignes` d'un « up » montre l'échec de la paire
+    veth, et non une autre cause : une dépendance malsaine, un port pris
+    ou une image absente gardent leur propre message."""
+    return any(_ECHEC_VETH.search(ligne) for ligne in lignes)
+
+
 _INTERPOLATION = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)")
 
 

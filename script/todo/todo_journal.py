@@ -324,7 +324,7 @@ def session_en_cours():
     }
 
 
-def lancer_journalise(cmd, libelle=None, **kwargs):
+def lancer_journalise(cmd, libelle=None, sortie=None, **kwargs):
     """Lance `cmd` sortie au terminal ET au journal ; rend son code.
 
     Pour un sous-processus qui ne passe pas par exec_command_live : lancé
@@ -334,7 +334,9 @@ def lancer_journalise(cmd, libelle=None, **kwargs):
     demande une saisie ou dessine l'écran se lance sans cette aide.
 
     `libelle` remplace la commande au journal quand elle porte un script
-    entier, illisible sur une ligne.
+    entier, illisible sur une ligne. `sortie`, une liste, reçoit en plus
+    chaque ligne caviardée : l'appelant lit la cause d'un échec dans ce
+    que la commande a dit, sans la relancer.
     """
     affichee = execute.redact_secrets(libelle or " ".join(map(str, cmd)))
     heure = f"{datetime.datetime.now():%H:%M:%S}"
@@ -358,6 +360,8 @@ def lancer_journalise(cmd, libelle=None, **kwargs):
         ecran.write(propre)
         ecran.flush()
         execute._journaliser(propre)
+        if sortie is not None:
+            sortie.append(propre)
     code = processus.wait()
     execute._journaliser(f"[code {code}]\n")
     return code

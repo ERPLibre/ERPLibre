@@ -27381,6 +27381,10 @@ TRANSLATIONS = {
         "fr": "Le noyau en cours a perdu son arbre de modules : redémarrer pour charger un module, le réseau compose en exige un.",
         "en": "The running kernel lost its module tree: reboot to load any module, the compose network needs one.",
     },
+    "The running kernel lost its module tree and veth is not loaded: the compose network cannot be created. Reboot first.": {
+        "fr": "Le noyau en cours a perdu son arbre de modules et veth n'est pas chargé : le réseau compose ne pourra pas se créer. Redémarrer d'abord.",
+        "en": "The running kernel lost its module tree and veth is not loaded: the compose network cannot be created. Reboot first.",
+    },
     "Information": {
         "fr": "Information",
         "en": "Information",
