@@ -1500,6 +1500,37 @@ def guest_ram_mib(actual_mib, boot_mib, vmem_current_mib) -> int:
     return actual + positive_int(vmem_current_mib, 0)
 
 
+def live_memory_state(live: dict, defined: dict) -> dict:
+    """L'état qu'attend live_memory_plan, pour une VM ALLUMÉE.
+
+    `live` et `defined` viennent de hw_state, sur le XML vivant et sur la
+    définition (« --inactive »). Rend une copie de `live` où :
+
+    - « max_mem_mib », la RAM de démarrage, plafond du ballon, est la plus
+      basse des deux vues non nulles : une définition modifiée VM allumée ne
+      vaut qu'au prochain démarrage, et « --config » y écrit aussi la cible ;
+    - « vmem » garde ce que la vue vivante a branché et demandé, avec la
+      plus petite des deux tailles : la définition borne ce que « --config »
+      peut y écrire. Un périphérique absent de l'une ou de l'autre vue vaut
+      None, et le plan n'y touche pas.
+
+    Ni `live` ni `defined` ne sont modifiés.
+    """
+    state = dict(live or {})
+    defined = defined or {}
+    plafonds = [m for m in (state.get("max_mem_mib"), defined.get("max_mem_mib")) if m]
+    if plafonds:
+        state["max_mem_mib"] = min(plafonds)
+    vivant, defini = state.get("vmem"), defined.get("vmem")
+    if vivant and defini:
+        state["vmem"] = dict(
+            vivant, size_mib=min(vivant["size_mib"], defini["size_mib"])
+        )
+    else:
+        state["vmem"] = None
+    return state
+
+
 def fmt_mib_or_zero(mib) -> str:
     """fmt_mib, mais « 0 » pour rien : un virtio-mem vide n'est pas « ? »."""
     return fmt_mib(mib) if positive_int(mib, 0) else "0"

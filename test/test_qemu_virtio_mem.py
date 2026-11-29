@@ -22,7 +22,9 @@ Ce que ces tests gardent :
   --hotplug-memory au-dessus de la RAM de démarrage, et la commande sans
   lui reste identique ;
 - le champ du formulaire de déploiement va jusqu'à --hotplug-memory, pour
-  une VM x86_64 seulement.
+  une VM x86_64 seulement ;
+- l'état d'une VM allumée, live_memory_state, borne la vue vivante par la
+  définition, RAM de démarrage comme taille du périphérique.
 
 Les noms et les valeurs sont inventés.
 """
@@ -1054,6 +1056,58 @@ class LaRamAChaudParVirtioMem(unittest.TestCase):
         self.assertEqual(10240, hw.guest_ram_mib(10240, 8192, 2048))
         self.assertEqual(10240, hw.guest_ram_mib(8192, 8192, 2048))
         self.assertEqual(4096, hw.guest_ram_mib(4096, 8192, 0))
+
+
+class LEtatVivant(unittest.TestCase):
+    """live_memory_state : la vue vivante bornée par la définition."""
+
+    def test_the_lower_boot_ram_and_device_size_win(self):
+        vivant = hw.hw_state(xml_vmem(size=8192, requested=1024, current=1024))
+        defini = hw.hw_state(xml_vmem(cells_mib=6144, size=4096))
+        etat = hw.live_memory_state(vivant, defini)
+        self.assertEqual(6144, etat["max_mem_mib"])
+        self.assertEqual(4096, etat["vmem"]["size_mib"])
+        self.assertEqual(1024, etat["vmem"]["requested_mib"])
+        self.assertEqual(1024, etat["vmem"]["current_mib"])
+        self.assertEqual(NOM, etat["name"])
+
+    def test_a_definition_that_grew_does_not_raise_the_live_view(self):
+        vivant = hw.hw_state(xml_vmem(cells_mib=4096, size=2048, current=0))
+        defini = hw.hw_state(xml_vmem(cells_mib=8192, size=8192))
+        etat = hw.live_memory_state(vivant, defini)
+        self.assertEqual(4096, etat["max_mem_mib"])
+        self.assertEqual(2048, etat["vmem"]["size_mib"])
+
+    def test_a_device_missing_from_either_view_is_none(self):
+        avec = hw.hw_state(xml_vmem(current=0))
+        sans = hw.hw_state(xml_plat(8192))
+        self.assertIsNone(hw.live_memory_state(avec, sans)["vmem"])
+        self.assertIsNone(hw.live_memory_state(sans, avec)["vmem"])
+
+    def test_an_unreadable_definition_keeps_the_live_ceiling(self):
+        vivant = hw.hw_state(xml_vmem(cells_mib=4096, current=0))
+        etat = hw.live_memory_state(vivant, hw.hw_state(""))
+        self.assertEqual(4096, etat["max_mem_mib"])
+        self.assertIsNone(etat["vmem"])
+
+    def test_the_inputs_are_left_untouched(self):
+        vivant = hw.hw_state(xml_vmem(size=8192, current=0))
+        defini = hw.hw_state(xml_vmem(cells_mib=4096, size=2048))
+        avant = (dict(vivant), dict(vivant["vmem"]), dict(defini))
+        hw.live_memory_state(vivant, defini)
+        self.assertEqual(avant, (vivant, vivant["vmem"], defini))
+
+    def test_it_feeds_the_live_plan(self):
+        """La définition réduite borne le plafond que le plan refuse."""
+        vivant = hw.hw_state(xml_vmem(size=8192, current=0))
+        defini = hw.hw_state(xml_vmem(size=2048))
+        etat = hw.live_memory_state(vivant, defini)
+        releve = hw.parse_dommemstat(stats_txt(actual=8192, usable=6144))
+        plan = hw.live_memory_plan(etat, releve, 12288, 32768, now=10**10)
+        self.assertFalse(plan["ok"])
+        self.assertTrue(
+            plan["reason"].startswith(hw.t("above the virtio-mem ceiling of the VM"))
+        )
 
 
 class LeMenuAChaudVirtioMem(unittest.TestCase):
