@@ -27415,6 +27415,142 @@ TRANSLATIONS = {
         "fr": "L'espace libre de /var/log est sous quatre fois ce plafond.",
         "en": "The free space of /var/log is under four times this cap.",
     },
+    # virtio-mem : formulaire matériel d'une VM éteinte.
+    "RAM hotplug": {
+        "fr": "RAM à chaud",
+        "en": "RAM hotplug",
+    },
+    "RAM hotplug (virtio-mem)": {
+        "fr": "RAM à chaud (virtio-mem)",
+        "en": "RAM hotplug (virtio-mem)",
+    },
+    "virtio-mem: the most RAM reachable live; empty keeps the device, 0 removes it": {
+        "fr": "virtio-mem : le plus de RAM atteignable en marche ; vide garde le périphérique, 0 le retire",
+        "en": "virtio-mem: the most RAM reachable live; empty keeps the device, 0 removes it",
+    },
+    "not above the RAM max of the VM": {
+        "fr": "pas au-dessus de la RAM max de la VM",
+        "en": "not above the RAM max of the VM",
+    },
+    "this VM has several NUMA cells": {
+        "fr": "cette VM a plusieurs cellules NUMA",
+        "en": "this VM has several NUMA cells",
+    },
+    "this VM has other memory devices": {
+        "fr": "cette VM a d'autres périphériques mémoire",
+        "en": "this VM has other memory devices",
+    },
+    "virtio-mem is offered for x86_64 VMs only": {
+        "fr": "virtio-mem n'est proposé qu'aux VM x86_64",
+        "en": "virtio-mem is offered for x86_64 VMs only",
+    },
+    "this VM has no NUMA cell": {
+        "fr": "cette VM n'a pas de cellule NUMA",
+        "en": "this VM has no NUMA cell",
+    },
+    "virtio-mem: removed": {
+        "fr": "virtio-mem : retiré",
+        "en": "virtio-mem: removed",
+    },
+    "NUMA cell": {
+        "fr": "Cellule NUMA",
+        "en": "NUMA cell",
+    },
+    # virtio-mem : formulaire et invites de déploiement.
+    "RAM hotplug (virtio-mem): unreadable value": {
+        "fr": "RAM à chaud (virtio-mem) : valeur illisible",
+        "en": "RAM hotplug (virtio-mem): unreadable value",
+    },
+    "RAM hotplug (virtio-mem) is below the RAM max of a VM": {
+        "fr": "La RAM à chaud (virtio-mem) est sous la RAM max d'une VM",
+        "en": "RAM hotplug (virtio-mem) is below the RAM max of a VM",
+    },
+    "RAM hotplug (virtio-mem): empty = none": {
+        "fr": "RAM à chaud (virtio-mem) : vide = aucune",
+        "en": "RAM hotplug (virtio-mem): empty = none",
+    },
+    "RAM hotplug (virtio-mem), empty = none (e.g. 32G): ": {
+        "fr": "RAM à chaud (virtio-mem), vide = aucune (ex. 32G) : ",
+        "en": "RAM hotplug (virtio-mem), empty = none (e.g. 32G): ",
+    },
+    "The most RAM the VM can reach while it runs, plugged by virtio-mem; nothing is reserved until it is added, and the guest needs Linux 5.8 or later.": {
+        "fr": "Le plus de RAM que la VM peut atteindre en marche, branchée par virtio-mem ; rien n'est réservé avant l'ajout, et l'invité doit avoir Linux 5.8 ou plus.",
+        "en": "The most RAM the VM can reach while it runs, plugged by virtio-mem; nothing is reserved until it is added, and the guest needs Linux 5.8 or later.",
+    },
+    "virtio-mem: x86_64 VMs only": {
+        "fr": "virtio-mem : VM x86_64 seulement",
+        "en": "virtio-mem: x86_64 VMs only",
+    },
+    # virtio-mem : RAM d'une VM allumée.
+    "above the virtio-mem ceiling of the VM": {
+        "fr": "au-dessus du plafond virtio-mem de la VM",
+        "en": "above the virtio-mem ceiling of the VM",
+    },
+    "raise it with the VM shut off (hardware form)": {
+        "fr": "le relever VM éteinte (formulaire matériel)",
+        "en": "raise it with the VM shut off (hardware form)",
+    },
+    "below the boot RAM while virtio-mem memory is plugged": {
+        "fr": "sous la RAM de démarrage alors que de la mémoire virtio-mem est branchée",
+        "en": "below the boot RAM while virtio-mem memory is plugged",
+    },
+    "the guest still holds virtio-mem memory it cannot unplug": {
+        "fr": "l'invité garde de la mémoire virtio-mem qu'il ne peut pas débrancher",
+        "en": "the guest still holds virtio-mem memory it cannot unplug",
+    },
+    "wait for it, or restart the VM": {
+        "fr": "attendre qu'il la libère, ou redémarrer la VM",
+        "en": "wait for it, or restart the VM",
+    },
+    "first bring the RAM to it": {
+        "fr": "y ramener d'abord la RAM",
+        "en": "first bring the RAM to it",
+    },
+    "the balloon is deflated first": {
+        "fr": "le ballon est d'abord dégonflé",
+        "en": "the balloon is deflated first",
+    },
+    "the guest unplugs only the memory blocks it can free: it may stop short": {
+        "fr": "l'invité ne débranche que les blocs qu'il peut libérer : il peut s'arrêter avant",
+        "en": "the guest unplugs only the memory blocks it can free: it may stop short",
+    },
+    "virtio-mem now at:": {
+        "fr": "virtio-mem maintenant à :",
+        "en": "virtio-mem now at:",
+    },
+    "the guest plugged nothing: is its virtio_mem driver loaded (Linux 5.8 or later)?": {
+        "fr": "l'invité n'a rien branché : son pilote virtio_mem est-il chargé (Linux 5.8 ou plus) ?",
+        "en": "the guest plugged nothing: is its virtio_mem driver loaded (Linux 5.8 or later)?",
+    },
+    "the guest stopped short: memory blocks still in use cannot be unplugged": {
+        "fr": "l'invité s'est arrêté avant : des blocs mémoire encore utilisés ne se débranchent pas",
+        "en": "the guest stopped short: memory blocks still in use cannot be unplugged",
+    },
+    "virtio-mem stopped short of the target": {
+        "fr": "virtio-mem s'est arrêté avant la cible",
+        "en": "virtio-mem stopped short of the target",
+    },
+    "virtio-mem keeps moving toward the target": {
+        "fr": "virtio-mem continue vers la cible",
+        "en": "virtio-mem keeps moving toward the target",
+    },
+    "virtio-mem size unreadable.": {
+        "fr": "Taille virtio-mem illisible.",
+        "en": "virtio-mem size unreadable.",
+    },
+    # Mémoire Swap : virtio-mem dans l'invité.
+    "The virtio_mem driver drives a device: the host can also add RAM to this VM while it runs, beyond the balloon's maximum and up to the virtio-mem size set while it is shut off, from the same Change RAM of a running VM (balloon) entry.": {
+        "fr": "Le pilote virtio_mem tient un périphérique : l'hôte peut aussi ajouter de la RAM à cette VM pendant qu'elle tourne, au-delà du maximum du ballon et jusqu'à la taille virtio-mem fixée VM éteinte, depuis la même entrée Changer la RAM d'une VM allumée (ballon).",
+        "en": "The virtio_mem driver drives a device: the host can also add RAM to this VM while it runs, beyond the balloon's maximum and up to the virtio-mem size set while it is shut off, from the same Change RAM of a running VM (balloon) entry.",
+    },
+    "The virtio_mem driver drives a device, but the host's Change RAM of a running VM (balloon) entry also needs the virtio_balloon driver: its statistics give the memory the guest uses.": {
+        "fr": "Le pilote virtio_mem tient un périphérique, mais l'entrée Changer la RAM d'une VM allumée (ballon) de l'hôte demande aussi le pilote virtio_balloon : ses compteurs donnent la mémoire qu'occupe l'invité.",
+        "en": "The virtio_mem driver drives a device, but the host's Change RAM of a running VM (balloon) entry also needs the virtio_balloon driver: its statistics give the memory the guest uses.",
+    },
+    "Memory added while the VM runs stays offline here (auto_online_blocks = offline): add memhp_default_state=online_movable to the kernel command line.": {
+        "fr": "La mémoire ajoutée pendant que la VM tourne reste hors ligne ici (auto_online_blocks = offline) : ajouter memhp_default_state=online_movable à la ligne de commande du noyau.",
+        "en": "Memory added while the VM runs stays offline here (auto_online_blocks = offline): add memhp_default_state=online_movable to the kernel command line.",
+    },
 }
 
 

@@ -15,6 +15,9 @@ module tient la logique pure de ce moment-là.
 - build_want(...) / run_hardware_form(...) : le formulaire Textual.
 - parse_dommemstat(...) / live_ram_plan(...) : la RAM d'une VM ALLUMÉE,
   déplacée par le ballon virtio entre ~0 et son <memory>, jamais au-delà.
+- virtio-mem : un périphérique mémoire branché par blocs au-delà de la RAM
+  de démarrage, posé, redimensionné ou retiré VM éteinte par hw_plan, et
+  dont live_memory_plan règle la taille demandée VM allumée.
 
 Aucune commande n'est lancée ici : `todo.py` les exécute, sous sudo, et les
 affiche avant. Le plan reste donc vérifiable sans hyperviseur.
@@ -78,6 +81,20 @@ EGL = "egl-headless"
 # lui-même freePageReporting à la définition.
 BALLOON_MODEL = "virtio"
 
+# virtio-mem : un périphérique mémoire que l'invité branche et débranche par
+# blocs, VM allumée, au-delà de la RAM de démarrage. libvirt l'exige dans une
+# cellule NUMA et sous un <maxMemory slots='N'>, et compte sa taille DANS
+# <memory> : dès qu'une cellule existe, la RAM de démarrage est la somme des
+# cellules, et <memory> n'est plus qu'un total recalculé à la définition.
+VIRTIO_MEM_MODEL = "virtio-mem"
+# Bloc en KiB : la taille des pages énormes transparentes sur x86_64, le plus
+# petit bloc que libvirt accepte (une puissance de deux, au moins elle). La
+# taille du périphérique et la taille demandée en sont des multiples.
+VIRTIO_MEM_BLOCK_KIB = 2048
+# Architectures où le périphérique est proposé ; ailleurs, la machine QEMU
+# n'est pas vérifiée et le plan refuse plutôt que de l'essayer.
+VIRTIO_MEM_ARCHES = ("x86_64",)
+
 # Marge, en Mio, que le plan à chaud garde de part et d'autre : au-dessus de
 # la mémoire occupée de l'invité quand le ballon se gonfle, au-dessus de la
 # MemAvailable de l'hôte quand il se dégonfle. Sous elle, l'invité tue des
@@ -123,15 +140,20 @@ _UNIT_BYTES = {
 }
 
 
+def _bytes(value, unit) -> int:
+    """Taille libvirt (texte, unité) -> octets ; KiB sans unité, 0 illisible."""
+    factor = _UNIT_BYTES.get((unit or "KiB").lower(), 1024)
+    try:
+        return int(float(str(value or "0").strip()) * factor)
+    except ValueError:
+        return 0
+
+
 def _mib(node) -> int:
     """Valeur d'un élément mémoire libvirt, en mébioctets."""
     if node is None:
         return 0
-    factor = _UNIT_BYTES.get((node.get("unit") or "KiB").lower(), 1024)
-    try:
-        return int(float((node.text or "0").strip()) * factor) // (1024 * 1024)
-    except ValueError:
-        return 0
+    return _bytes(node.text, node.get("unit")) // (1024 * 1024)
 
 
 def ram_field(mib) -> str:
@@ -165,17 +187,102 @@ def fmt_mib(mib) -> str:
     return f"{mib} Mo"
 
 
+def vmem_align_down(mib, block_kib=VIRTIO_MEM_BLOCK_KIB) -> int:
+    """Mio arrondis au bloc virtio-mem INFÉRIEUR ; 0 sous un bloc.
+
+    libvirt arrondit au-dessus une taille hors bloc, ce qui peut dépasser
+    <maxMemory> : une taille de périphérique s'aligne donc vers le bas.
+    """
+    bloc = max(1, positive_int(block_kib, VIRTIO_MEM_BLOCK_KIB) // 1024)
+    try:
+        mib = int(mib)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, mib) // bloc * bloc
+
+
+def vmem_align_up(mib, block_kib=VIRTIO_MEM_BLOCK_KIB) -> int:
+    """Mio arrondis au bloc virtio-mem SUPÉRIEUR ; 0 pour 0 ou moins.
+
+    libvirt refuse une taille demandée hors bloc, et virsh ne l'aligne pas :
+    une cible à chaud monte au bloc suivant, jamais sous la demande.
+    """
+    bloc = max(1, positive_int(block_kib, VIRTIO_MEM_BLOCK_KIB) // 1024)
+    try:
+        mib = int(mib)
+    except (TypeError, ValueError):
+        return 0
+    return -(-max(0, mib) // bloc) * bloc
+
+
+def _cell_cpus(vcpus) -> str:
+    """Liste des vCPU d'une cellule NUMA unique : 1 -> « 0 », 4 -> « 0-3 »."""
+    vcpus = positive_int(vcpus, 1)
+    return "0" if vcpus <= 1 else f"0-{vcpus - 1}"
+
+
+def _read_vmem(dev) -> dict:
+    """Valeurs d'un <memory model='virtio-mem'> : tailles en Mio, bloc en KiB.
+
+    <current> n'existe que dans le XML VIVANT : c'est ce que l'invité a
+    réellement branché. Absent de la définition, il vaut None, pas 0.
+    """
+    target = dev.find("target")
+    if target is None:
+        target = ET.Element("target")
+    block = target.find("block")
+    block_kib = VIRTIO_MEM_BLOCK_KIB
+    if block is not None:
+        block_kib = (
+            _bytes(block.text, block.get("unit")) // 1024
+        ) or VIRTIO_MEM_BLOCK_KIB
+    current = target.find("current")
+    alias = dev.find("alias")
+    try:
+        node = int((target.findtext("node") or "0").strip())
+    except ValueError:
+        node = 0
+    return {
+        "size_mib": _mib(target.find("size")),
+        "requested_mib": _mib(target.find("requested")),
+        "current_mib": _mib(current) if current is not None else None,
+        "block_kib": block_kib,
+        "node": node,
+        "alias": (alias.get("name") or "") if alias is not None else "",
+    }
+
+
 def hw_state(xml: str, autostart=None) -> dict:
     """État matériel lu dans le XML du domaine.
 
     `autostart` n'est pas dans le XML — il vit dans un lien symbolique côté
     libvirt — donc l'appelant le passe (via « virsh dominfo »).
+
+    `max_mem_mib` est la RAM de DÉMARRAGE, plafond du ballon : la somme des
+    cellules NUMA quand il y en a, sinon <memory> moins la taille des
+    périphériques mémoire. libvirt compte ces derniers dans <memory> et,
+    avec une cellule, ignore la valeur écrite pour la recalculer. Sans
+    cellule ni périphérique, c'est <memory>, comme avant.
     """
     state = {
         "name": "",
         "vcpus": 0,
         "mem_mib": 0,
         "max_mem_mib": 0,
+        # <memory> brut, périphériques mémoire compris.
+        "total_mem_mib": 0,
+        # <currentMemory> brut : une hausse à chaud par virtio-mem l'écrit
+        # au-dessus de la RAM de démarrage, que `mem_mib` ne dépasse pas.
+        "cur_mem_mib": 0,
+        # <maxMemory> et son nombre d'emplacements ; 0 sans l'élément.
+        "max_memory_mib": 0,
+        "max_memory_slots": 0,
+        "numa_cells": 0,
+        "numa_mib": 0,
+        "arch": "",
+        # Périphériques mémoire autres que LE virtio-mem lu dans `vmem`.
+        "other_memdevs": 0,
+        "vmem": None,
         "video": "",
         "accel3d": False,
         # Device QEMU figé par libvirt (attribut « device » du <model>,
@@ -207,8 +314,35 @@ def hw_state(xml: str, autostart=None) -> dict:
         state["vcpus"] = int((root.findtext("vcpu") or "0").strip())
     except ValueError:
         state["vcpus"] = 0
-    state["max_mem_mib"] = _mib(root.find("memory"))
-    state["mem_mib"] = _mib(root.find("currentMemory")) or state["max_mem_mib"]
+    total = _mib(root.find("memory"))
+    state["total_mem_mib"] = total
+    maxmem = root.find("maxMemory")
+    if maxmem is not None:
+        state["max_memory_mib"] = _mib(maxmem)
+        state["max_memory_slots"] = positive_int(maxmem.get("slots"), 0)
+    ostype = root.find("./os/type")
+    if ostype is not None:
+        state["arch"] = ostype.get("arch") or ""
+    cells = root.findall("./cpu/numa/cell")
+    state["numa_cells"] = len(cells)
+    state["numa_mib"] = sum(
+        _bytes(c.get("memory"), c.get("unit")) // (1024 * 1024) for c in cells
+    )
+    devices_mib = 0
+    for dev in root.findall("./devices/memory"):
+        devices_mib += _mib(dev.find("./target/size"))
+        if dev.get("model") == VIRTIO_MEM_MODEL and state["vmem"] is None:
+            state["vmem"] = _read_vmem(dev)
+        else:
+            state["other_memdevs"] += 1
+    if cells:
+        boot = state["numa_mib"]
+    else:
+        boot = total - devices_mib if total > devices_mib else total
+    state["max_mem_mib"] = boot
+    cur = _mib(root.find("currentMemory")) or boot
+    state["cur_mem_mib"] = cur
+    state["mem_mib"] = min(cur, boot) if boot else cur
     cpu = root.find("cpu")
     if cpu is not None:
         state["cpu"] = cpu.get("mode") or ""
@@ -349,6 +483,21 @@ def hw_plan(state: dict, want: dict, node: str = "") -> list:
 
     vcpus = positive_int(want.get("vcpus"), 0)
     if vcpus and vcpus != state.get("vcpus"):
+        # libvirt refuse une cellule NUMA qui nomme plus de vCPU que <vcpu> :
+        # une baisse resserre d'abord la cellule. Une hausse passe telle
+        # quelle, libvirt donnant les vCPU en plus au nœud 0.
+        if state.get("numa_cells") == 1 and vcpus < (state.get("vcpus") or 0):
+            plan.append(
+                {
+                    "what": f"{t('NUMA cell')} 0 : vCPU {_cell_cpus(vcpus)}",
+                    "cmd": _virt_xml(
+                        name,
+                        "--edit",
+                        "--cpu",
+                        f"numa.cell0.cpus={_cell_cpus(vcpus)}",
+                    ),
+                }
+            )
         plan.append(
             {
                 "what": f"vCPU {state.get('vcpus')} → {vcpus}",
@@ -425,38 +574,157 @@ def hw_plan(state: dict, want: dict, node: str = "") -> list:
     return plan
 
 
-def _memory_plan(name: str, state: dict, want: dict) -> list:
-    """Volet mémoire du plan : RAM, plafond, et ballon qui sépare les deux.
+def _ram_targets(state: dict, want: dict):
+    """RAM et plafond voulus : (actuelle, ancien plafond, RAM, plafond, skip).
 
-    `want["ram"]` est <currentMemory>, `want["max_ram"]` est <memory>. Un
-    plafond absent, ou égal à l'actuel, vaut « n'y touche pas » : changer la
-    RAM seule garde alors le plafond, et le relève à la RAM quand elle le
-    dépasse. Un plafond CHOISI sous la RAM n'a pas de sens — libvirt refuse
-    currentMemory > memory — et devient une ligne « skip ».
-
-    Une seule commande écrit les deux valeurs : « --memory N » seul ne
-    toucherait que <currentMemory>. Quand le plafond dépasse la RAM, c'est
-    le ballon qui retient l'invité sous la RAM : sans lui, l'invité démarre
-    avec tout le plafond. Le plan en pose un s'il manque.
+    `want["ram"]` est <currentMemory>, `want["max_ram"]` la RAM de
+    démarrage. Un plafond absent, ou égal à l'actuel, vaut « n'y touche
+    pas » : changer la RAM seule garde alors le plafond, et le relève à la
+    RAM quand elle le dépasse. Un plafond CHOISI sous la RAM n'a pas de sens
+    — libvirt refuse currentMemory > memory — et rend une ligne « skip ».
+    Rend None quand la VM n'a aucune RAM lisible.
     """
     cur = positive_int(state.get("mem_mib"), 0)
     old_max = positive_int(state.get("max_mem_mib"), 0) or cur
     ram = positive_int(want.get("ram"), 0) or cur
     wanted_max = positive_int(want.get("max_ram"), 0)
     if not ram:
-        return []
+        return None
     if wanted_max and wanted_max != old_max:
         if wanted_max < ram:
-            return [
+            return (
+                cur,
+                old_max,
+                ram,
+                old_max,
                 {
                     "what": f"{t('RAM max')} {fmt_mib(wanted_max)}",
                     "skip": t("below the RAM of the VM")
                     + f" ({fmt_mib(ram)})",
-                }
-            ]
-        new_max = wanted_max
-    else:
-        new_max = max(old_max, ram)
+                },
+            )
+        return cur, old_max, ram, wanted_max, None
+    return cur, old_max, ram, max(old_max, ram), None
+
+
+def _vmem_target(state: dict, want: dict, new_max: int):
+    """Action virtio-mem : (« keep »|« add »|« resize »|« remove », Mio, skip).
+
+    `want["hotplug_ram"]` est la RAM la plus haute atteignable VM allumée :
+    None n'y touche pas, 0 retire le périphérique. Au-dessus de la RAM de
+    démarrage `new_max`, l'écart aligné au bloc inférieur devient la taille
+    du périphérique. Le plan ne sait poser qu'UN virtio-mem, dans UNE
+    cellule, sur x86_64 : le reste est une ligne « skip » expliquée.
+
+    Un virtio-mem sans cellule NUMA n'est ni redimensionné ni retiré : le
+    plan ne sait le toucher qu'à travers la cellule 0, et _numa_memory_plan
+    poserait sinon un SECOND périphérique au lieu d'enlever le premier.
+    """
+    wanted = want.get("hotplug_ram")
+    vmem = state.get("vmem")
+    if wanted is None:
+        return "keep", 0, None
+    wanted = positive_int(wanted, 0)
+    quoi = f"virtio-mem {fmt_mib(wanted)}"
+    if vmem and not state.get("numa_cells"):
+        return "keep", 0, {"what": quoi, "skip": t("this VM has no NUMA cell")}
+    if not wanted or wanted <= new_max:
+        if vmem:
+            return "remove", 0, None
+        if wanted:
+            return (
+                "keep",
+                0,
+                {
+                    "what": quoi,
+                    "skip": t("not above the RAM max of the VM")
+                    + f" ({fmt_mib(new_max)})",
+                },
+            )
+        return "keep", 0, None
+    raison = ""
+    if (state.get("numa_cells") or 0) > 1:
+        raison = t("this VM has several NUMA cells")
+    elif state.get("other_memdevs"):
+        raison = t("this VM has other memory devices")
+    elif state.get("arch") not in VIRTIO_MEM_ARCHES:
+        raison = t("virtio-mem is offered for x86_64 VMs only")
+    if raison:
+        return "keep", 0, {"what": quoi, "skip": raison}
+    bloc = (vmem or {}).get("block_kib") or VIRTIO_MEM_BLOCK_KIB
+    size = vmem_align_down(wanted - new_max, bloc)
+    if not size:
+        return (
+            "keep",
+            0,
+            {
+                "what": quoi,
+                "skip": t("not above the RAM max of the VM")
+                + f" ({fmt_mib(new_max)})",
+            },
+        )
+    if not vmem:
+        return "add", size, None
+    if size == vmem.get("size_mib"):
+        return "keep", size, None
+    return "resize", size, None
+
+
+def _balloon_entry(name: str, state: dict, ram: int, new_max: int) -> list:
+    """Le ballon qui retient l'invité sous sa RAM quand le plafond la dépasse.
+
+    Sans lui, l'invité démarre avec tout le plafond. model='none' est un
+    élément existant : en ajouter un second serait refusé, on le modifie en
+    place.
+    """
+    if new_max <= ram or state.get("balloon"):
+        return []
+    action = "--edit" if state.get("balloon_elem") else "--add-device"
+    return [
+        {
+            "what": f"{t('Balloon')} : {BALLOON_MODEL}",
+            "cmd": _virt_xml(
+                name, action, "--memballoon", f"model={BALLOON_MODEL}"
+            ),
+        }
+    ]
+
+
+def _memory_plan(name: str, state: dict, want: dict) -> list:
+    """Volet mémoire du plan : RAM, plafond, ballon et virtio-mem.
+
+    Sans cellule NUMA ni changement virtio-mem, une seule commande écrit
+    les deux valeurs : « --memory N » seul ne toucherait que
+    <currentMemory>. Quand le plafond dépasse la RAM, c'est le ballon qui
+    retient l'invité sous la RAM : le plan en pose un s'il manque.
+
+    Avec une cellule, ou pour poser virtio-mem, le plan passe par
+    _numa_memory_plan : libvirt n'y lit plus <memory>.
+    """
+    cibles = _ram_targets(state, want)
+    if cibles is None:
+        return []
+    cur, old_max, ram, new_max, skip = cibles
+    if skip:
+        return [skip]
+    action, size, vskip = _vmem_target(state, want, new_max)
+    extra = [vskip] if vskip else []
+    if not state.get("numa_cells") and action == "keep":
+        plan = _flat_memory_entry(name, cur, old_max, ram, new_max)
+        if plan:
+            plan += _balloon_entry(name, state, ram, new_max)
+        return plan + extra
+    return (
+        _numa_memory_plan(
+            name, state, want, (cur, old_max, ram, new_max), action, size
+        )
+        + extra
+    )
+
+
+def _flat_memory_entry(name, cur, old_max, ram, new_max) -> list:
+    """RAM et plafond d'une VM sans cellule NUMA : un seul « --memory »,
+    ou rien quand les deux sont inchangés."""
     if ram == cur and new_max == old_max:
         return []
     quoi = []
@@ -464,10 +732,9 @@ def _memory_plan(name: str, state: dict, want: dict) -> list:
         quoi.append(f"RAM {fmt_mib(cur)} → {fmt_mib(ram)}")
     if new_max != old_max:
         quoi.append(f"{t('RAM max')} {fmt_mib(old_max)} → {fmt_mib(new_max)}")
-    what = ", ".join(quoi)
-    plan = [
+    return [
         {
-            "what": what,
+            "what": ", ".join(quoi),
             "cmd": _virt_xml(
                 name,
                 "--edit",
@@ -476,19 +743,159 @@ def _memory_plan(name: str, state: dict, want: dict) -> list:
             ),
         }
     ]
-    if new_max > ram and not state.get("balloon"):
-        # model='none' est un élément existant : en ajouter un second serait
-        # refusé, on le modifie en place.
-        action = "--edit" if state.get("balloon_elem") else "--add-device"
+
+
+def _vmem_add_entry(name: str, new_max: int, size: int) -> dict:
+    """Pose du périphérique : tout débranché, l'invité démarre sans lui."""
+    return {
+        "what": f"virtio-mem : — → {fmt_mib(new_max + size)}",
+        "cmd": _virt_xml(
+            name,
+            "--add-device",
+            "--memdev",
+            f"{VIRTIO_MEM_MODEL},target.node=0,target.size={size}"
+            f",target.block={VIRTIO_MEM_BLOCK_KIB},target.requested=0",
+        ),
+    }
+
+
+def _numa_memory_plan(name, state, want, cibles, action, size) -> list:
+    """Volet mémoire d'une VM à cellule NUMA, ou qui en reçoit une.
+
+    virt-xml n'accepte qu'UNE modification par appel, et chaque définition
+    intermédiaire doit rester valide pour libvirt :
+
+    - sans cellule, l'ajout passe par la cellule 0 (la RAM de démarrage),
+      puis <maxMemory>, puis le périphérique — un périphérique plus grand
+      que <memory> sans cellule est refusé ;
+    - avec une cellule, <maxMemory> monte AVANT la cellule (une cellule
+      au-dessus de lui est refusée), et <currentMemory> s'écrit APRÈS elle,
+      sans quoi libvirt le ramène en silence au total d'alors.
+
+    « --memory memory= » n'y sert plus : libvirt recalcule <memory> comme
+    la somme des cellules et des périphériques.
+    """
+    cur, old_max, ram, new_max = cibles
+    vmem = state.get("vmem") or {}
+    plan = []
+    if not state.get("numa_cells"):
+        # Seul « add » arrive ici sans cellule : la VM est encore plate.
+        plan += _flat_memory_entry(name, cur, old_max, ram, new_max)
+        vcpus = positive_int(want.get("vcpus"), 0) or state.get("vcpus") or 1
         plan.append(
             {
-                "what": f"{t('Balloon')} : {BALLOON_MODEL}",
+                "what": f"{t('NUMA cell')} 0 : {fmt_mib(new_max)}",
                 "cmd": _virt_xml(
-                    name, action, "--memballoon", f"model={BALLOON_MODEL}"
+                    name,
+                    "--edit",
+                    "--cpu",
+                    f"numa.cell0.id=0,numa.cell0.cpus={_cell_cpus(vcpus)}"
+                    f",numa.cell0.memory={new_max},numa.cell0.unit=MiB",
                 ),
             }
         )
-    return plan
+        plan.append(
+            {
+                "what": f"maxMemory — → {fmt_mib(new_max + size)}",
+                "cmd": _virt_xml(
+                    name,
+                    "--edit",
+                    "--memory",
+                    f"maxMemory={new_max + size},maxMemory.slots=1",
+                ),
+            }
+        )
+        plan.append(_vmem_add_entry(name, new_max, size))
+        return plan + _balloon_entry(name, state, ram, new_max)
+
+    old_size = positive_int(vmem.get("size_mib"), 0)
+    new_size = {"keep": old_size, "remove": 0}.get(action, size)
+    besoin = new_max + max(old_size, new_size)
+    maxmem = positive_int(state.get("max_memory_mib"), 0)
+    if (maxmem and besoin > maxmem) or (
+        not maxmem and max(old_size, new_size)
+    ):
+        arg = f"maxMemory={besoin}"
+        if not state.get("max_memory_slots"):
+            arg += ",maxMemory.slots=1"
+        plan.append(
+            {
+                "what": "maxMemory "
+                + (fmt_mib(maxmem) if maxmem else "—")
+                + f" → {fmt_mib(besoin)}",
+                "cmd": _virt_xml(name, "--edit", "--memory", arg),
+            }
+        )
+    if new_max != old_max:
+        if (state.get("numa_cells") or 0) > 1:
+            plan.append(
+                {
+                    "what": f"{t('RAM max')} {fmt_mib(new_max)}",
+                    "skip": t("this VM has several NUMA cells"),
+                }
+            )
+        else:
+            plan.append(
+                {
+                    "what": f"{t('RAM max')} {fmt_mib(old_max)}"
+                    f" → {fmt_mib(new_max)}",
+                    "cmd": _virt_xml(
+                        name,
+                        "--edit",
+                        "--cpu",
+                        f"numa.cell0.memory={new_max},numa.cell0.unit=MiB",
+                    ),
+                }
+            )
+    if ram != cur:
+        plan.append(
+            {
+                "what": f"RAM {fmt_mib(cur)} → {fmt_mib(ram)}",
+                "cmd": _virt_xml(
+                    name, "--edit", "--memory", f"currentMemory={ram}"
+                ),
+            }
+        )
+    if action == "add":
+        plan.append(_vmem_add_entry(name, new_max, size))
+    elif action == "resize":
+        arg = f"target.size={size}"
+        demande = positive_int(vmem.get("requested_mib"), 0)
+        if demande > size:
+            # libvirt refuse une taille demandée au-dessus de la taille ;
+            # elle s'écrit en KiB bruts, alignée au bloc.
+            bloc = vmem.get("block_kib") or VIRTIO_MEM_BLOCK_KIB
+            arg += f",target.requested={vmem_align_down(size, bloc) * 1024}"
+        # La portée (RAM max plus périphérique) ET la taille : avec une RAM
+        # max qui change, une portée égale peut cacher un périphérique
+        # rétréci.
+        plan.append(
+            {
+                "what": f"virtio-mem {fmt_mib(old_max + old_size)}"
+                f" → {fmt_mib(new_max + size)}"
+                f" (+{fmt_mib(old_size)} → +{fmt_mib(size)})",
+                "cmd": _virt_xml(
+                    name,
+                    "--edit",
+                    f"model={VIRTIO_MEM_MODEL}",
+                    "--memdev",
+                    arg,
+                ),
+            }
+        )
+    elif action == "remove":
+        plan.append(
+            {
+                "what": t("virtio-mem: removed"),
+                "cmd": _virt_xml(
+                    name,
+                    "--remove-device",
+                    "--memdev",
+                    f"model={VIRTIO_MEM_MODEL}",
+                ),
+            }
+        )
+    return plan + _balloon_entry(name, state, ram, new_max)
 
 
 def _gpu_plan(name: str, state: dict, gpu: bool, node: str) -> list:
@@ -587,6 +994,7 @@ def build_want(
     heads="",
     net="",
     max_ram="",
+    hotplug_ram="",
 ) -> dict:
     """Valeurs de widgets -> intention, en retombant sur l'état actuel.
 
@@ -597,7 +1005,18 @@ def build_want(
     `max_ram` (le plafond <memory>) retombe sur le plafond actuel : hw_plan
     lit cette égalité comme « inchangé », et relève alors le plafond à la
     RAM au besoin plutôt que de refuser.
+
+    `hotplug_ram` (la RAM la plus haute atteignable par virtio-mem) vide ou
+    illisible vaut None, « n'y touche pas » ; « 0 » vaut 0, qui retire le
+    périphérique.
     """
+    hotplug = str(hotplug_ram or "").strip()
+    if not hotplug:
+        hotplug = None
+    elif hotplug == "0":
+        hotplug = 0
+    else:
+        hotplug = parse_ram(hotplug) or None
     return {
         "name": state.get("name") or "",
         "vcpus": positive_int(vcpus, state.get("vcpus") or 0),
@@ -608,7 +1027,25 @@ def build_want(
         "cpu": (cpu or state.get("cpu") or "").strip(),
         "heads": positive_int(heads, state.get("heads") or 1),
         "net": (net or state.get("net") or "").strip(),
+        "hotplug_ram": hotplug,
     }
+
+
+def hotplug_reach(state: dict, max_ram="") -> int:
+    """RAM la plus haute atteignable que garde un champ « RAM à chaud » vide.
+
+    Vide veut dire « garde la TAILLE du périphérique » : la portée suit donc
+    la RAM max, celle saisie dans `max_ram` ou, à défaut, l'actuelle. C'est
+    la valeur que l'invite affiche entre crochets et que le formulaire
+    affiche en indication, pour que les deux disent ce qu'un champ vide
+    applique. 0 sans virtio-mem.
+    """
+    vmem = state.get("vmem") or {}
+    size = positive_int(vmem.get("size_mib"), 0)
+    if not size:
+        return 0
+    plafond = parse_ram(max_ram or "") or state.get("max_mem_mib") or 0
+    return positive_int(plafond, 0) + size
 
 
 def gpu_allowed(state: dict, node: str) -> str:
@@ -625,13 +1062,22 @@ def hw_summary(state: dict) -> str:
 
     La RAM porte son plafond quand il la dépasse — « 4 Go (max 16 Go) » —
     et le ballon est toujours nommé : c'est lui qui rend ce plafond
-    atteignable à chaud.
+    atteignable à chaud. Un virtio-mem ajoute la RAM la plus haute qu'il
+    rend atteignable au-delà.
     """
     ram = fmt_mib(state.get("mem_mib"))
     plafond = positive_int(state.get("max_mem_mib"), 0)
     if plafond > positive_int(state.get("mem_mib"), 0):
         ram += f" (max {fmt_mib(plafond)})"
     bits = [f"{state.get('vcpus') or '?'} vCPU", ram]
+    vmem = state.get("vmem")
+    if vmem and vmem.get("size_mib"):
+        # La RAM la plus haute atteignable à chaud, et ce qui est demandé à
+        # l'invité au-delà de la RAM de démarrage.
+        marque = f"virtio-mem → {fmt_mib(plafond + vmem['size_mib'])}"
+        if vmem.get("requested_mib"):
+            marque += f" (+{fmt_mib(vmem['requested_mib'])})"
+        bits.append(marque)
     if state.get("balloon"):
         bits.append(f"{t('balloon')} {state['balloon']}")
     else:
@@ -755,6 +1201,25 @@ def balloon_wait_state(want_mib, actual_mib, idle_s, elapsed_s) -> str:
     return "moving"
 
 
+def _live_guards(state, stats, want_mib, now=None) -> str:
+    """Refus communs aux plans à chaud de libvirt ; '' sans opposition.
+
+    Une VM sans nom lisible, sans ballon, dont le pilote invité ne publie
+    pas de compteurs récents, ou une cible illisible : sans les compteurs,
+    la mémoire occupée de l'invité n'est pas connue, et rien ne borne une
+    baisse.
+    """
+    if not (state.get("name") or ""):
+        return t("Unreadable VM definition.")
+    if not state.get("balloon"):
+        return t("this VM has no balloon device")
+    if not guest_reports(stats, now):
+        return t("the guest balloon driver reports no statistics")
+    if not positive_int(want_mib, 0):
+        return t("unreadable RAM value")
+    return ""
+
+
 def _live_ram_bounds(
     stats, want_mib, max_mib, host_avail_mib, max_hint, now=None
 ) -> dict:
@@ -832,28 +1297,17 @@ def live_ram_plan(state, stats, want_mib, host_avail_mib, now=None) -> dict:
     n'existe que si `ok`.
 
     Le ballon déplace la RAM entre ~0 et le plafond fixé au démarrage,
-    jamais au-delà. Refusé : sans nom ; sans ballon ; puis tout ce que
+    jamais au-delà. Refusé : ce que refuse _live_guards, puis tout ce que
     refuse _live_ram_bounds.
 
     « setmem » reçoit la taille suffixée « M » — des mébioctets pour virsh,
     sans suffixe il compterait en KiB — et « --live --config » : la cible
     vaut tout de suite et survit au prochain démarrage.
     """
-    name = state.get("name") or ""
-    if not name:
-        return {
-            "ok": False,
-            "reason": t("Unreadable VM definition."),
-            "what": "",
-            "warnings": [],
-        }
-    if not state.get("balloon"):
-        return {
-            "ok": False,
-            "reason": t("this VM has no balloon device"),
-            "what": "",
-            "warnings": [],
-        }
+    refus = _live_guards(state, stats, want_mib, now)
+    if refus:
+        return {"ok": False, "reason": refus, "what": "", "warnings": []}
+    name = state["name"]
     out = _live_ram_bounds(
         stats,
         want_mib,
@@ -947,6 +1401,198 @@ def pve_live_ram_plan(view, node, vmid, want_mib, host_avail_mib, now=None):
     return out
 
 
+def guest_ram_mib(actual_mib, boot_mib, vmem_current_mib) -> int:
+    """RAM de l'invité, en Mio : le ballon et ce que virtio-mem a branché.
+
+    « actual » au-dessus de la RAM de démarrage (à la tolérance près) prouve
+    que QEMU y compte déjà la mémoire virtio-mem branchée : elle est alors
+    le total. En dessous, rien ne le prouve, et la part branchée
+    `vmem_current_mib` s'y ajoute.
+    """
+    actual = positive_int(actual_mib, 0)
+    boot = positive_int(boot_mib, 0)
+    if actual > boot + BALLOON_TOLERANCE_MIB:
+        return actual
+    return actual + positive_int(vmem_current_mib, 0)
+
+
+def fmt_mib_or_zero(mib) -> str:
+    """fmt_mib, mais « 0 » pour rien : un virtio-mem vide n'est pas « ? »."""
+    return fmt_mib(mib) if positive_int(mib, 0) else "0"
+
+
+def live_memory_plan(state, stats, want_mib, host_avail_mib, now=None):
+    """Plan de la RAM d'une VM ALLUMÉE, par le ballon puis par virtio-mem.
+
+    Rend {ok, reason, what, cmds, warnings, follow, target_mib} : `cmds`
+    est la liste des commandes, dans l'ordre, `follow` dit quoi suivre
+    ensuite — « balloon » (« actual » vers `target_mib` Mio) ou « vmem »
+    (le <current> du périphérique vers `target_mib`, la taille demandée).
+
+    Sans virtio-mem, ou sous la RAM de démarrage quand rien n'y est ni
+    demandé ni branché : le plan du ballon, live_ram_plan, tel quel.
+
+    Au-delà, la RAM de démarrage B (le plafond du ballon) plus la taille
+    demandée au périphérique fait la cible. La taille demandée s'aligne au
+    bloc SUPÉRIEUR — libvirt refuse une taille hors bloc, virsh ne l'aligne
+    pas — et ne dépasse jamais la taille du périphérique, elle-même
+    alignée. Mêmes refus que le ballon (mémoire occupée de l'invité plus
+    LIVE_MARGIN_MIB, MemAvailable de l'hôte), plus : au-dessus de B plus la
+    taille du périphérique, et sous B tant que de la mémoire virtio-mem est
+    demandée ou branchée — une cible à B la débranche d'abord, le ballon
+    descend ensuite. Rien de demandé, un reste branché d'au plus
+    BALLOON_TOLERANCE_MIB compte pour débranché : l'invité garde parfois un
+    bloc qu'il ne peut pas libérer, et le suivi s'arrête déjà là. Au-delà,
+    le refus nomme ce reste, qu'un redémarrage ne rebranche pas.
+
+    Un ballon gonflé garde ses pages quoi que devienne le périphérique : en
+    hausse, il retiendrait la mémoire branchée ; en baisse, l'invité
+    finirait sous la cible de tout ce qu'il retient, sous sa mémoire
+    occupée peut-être. Le plan le dégonfle donc d'abord, hausse comme
+    baisse, par « setmem » à la RAM de démarrage : le ballon ne couvre
+    qu'elle — « actual » n'y compte pas la part virtio-mem, et libvirt
+    refuse un « setmem » au-dessus. La MemAvailable de l'hôte doit couvrir
+    le pic, RAM de démarrage plus la plus grande des parts branchée et
+    demandée. « --config » garde <currentMemory> à la RAM de démarrage,
+    qu'un démarrage suivant ne regonfle pas.
+
+    « update-memory-device » ne nomme pas d'alias : avec « --config »,
+    virsh lit la définition, qui n'en a pas, et le plan ne pose jamais plus
+    d'un virtio-mem. Il part en deux appels, « --live » puis « --config » :
+    réunis, virsh compare le périphérique de la définition, sans adresse, à
+    celui de la VM, dont QEMU a fixé l'adresse au démarrage, et libvirt
+    refuse (« cannot modify memory address »).
+    """
+    vmem = state.get("vmem") or {}
+    boot = positive_int(state.get("max_mem_mib"), 0)
+    want = positive_int(want_mib, 0)
+    demande = positive_int(vmem.get("requested_mib"), 0)
+    branche = positive_int(vmem.get("current_mib"), 0)
+    debranche = not demande and branche <= BALLOON_TOLERANCE_MIB
+    if not vmem or (want <= boot and debranche):
+        plan = live_ram_plan(state, stats, want_mib, host_avail_mib, now)
+        return {
+            "ok": plan["ok"],
+            "reason": plan["reason"],
+            "what": plan["what"],
+            "warnings": plan["warnings"],
+            "cmds": [plan["cmd"]] if plan.get("cmd") else [],
+            "follow": "balloon",
+            "target_mib": want,
+        }
+    name = state.get("name") or ""
+    out = {
+        "ok": False,
+        "reason": "",
+        "what": "",
+        "warnings": [],
+        "cmds": [],
+        "follow": "vmem",
+        "target_mib": 0,
+    }
+    out["reason"] = _live_guards(state, stats, want_mib, now)
+    if out["reason"]:
+        return out
+    taille = positive_int(vmem.get("size_mib"), 0)
+    bloc = vmem.get("block_kib") or VIRTIO_MEM_BLOCK_KIB
+    if want > boot + taille:
+        out["reason"] = (
+            t("above the virtio-mem ceiling of the VM")
+            + f" ({fmt_mib(boot + taille)}) — "
+            + t("raise it with the VM shut off (hardware form)")
+        )
+        return out
+    if want < boot and not demande:
+        out["reason"] = (
+            t("the guest still holds virtio-mem memory it cannot unplug")
+            + f" ({fmt_mib(branche)}) — "
+            + t("wait for it, or restart the VM")
+        )
+        return out
+    if want < boot:
+        out["reason"] = (
+            t("below the boot RAM while virtio-mem memory is plugged")
+            + f" ({fmt_mib(boot)}) — "
+            + t("first bring the RAM to it")
+        )
+        return out
+    req = min(vmem_align_up(want - boot, bloc), vmem_align_down(taille, bloc))
+    cible = boot + req
+    actual = positive_int(stats.get("actual"), 0) // 1024
+    total = guest_ram_mib(actual, boot, branche)
+    if stats_lag(stats, total * 1024):
+        out["reason"] = t(
+            "the guest statistics predate the last change:"
+            " try again in a few seconds"
+        )
+        return out
+    used = max(0, total - positive_int(stats.get("usable"), 0) // 1024)
+    if want < used + LIVE_MARGIN_MIB:
+        out["reason"] = (
+            t("below the memory the guest uses, plus a margin")
+            + f" ({fmt_mib(used)} + {LIVE_MARGIN_MIB} Mo)"
+        )
+        return out
+    if req == demande and abs(total - cible) <= BALLOON_TOLERANCE_MIB:
+        out["reason"] = t("Nothing to change.")
+        return out
+    # « actual » sous la RAM de démarrage : le ballon retient des pages. Le
+    # dégonfler mène l'invité à `pic` avant que le périphérique ne bouge.
+    degonfle = actual + BALLOON_TOLERANCE_MIB < boot
+    pic = boot + max(req, branche) if degonfle else cible
+    if pic > total:
+        besoin = pic - total + LIVE_MARGIN_MIB
+        if positive_int(host_avail_mib, 0) < besoin:
+            out["reason"] = (
+                t("the host lacks available memory")
+                + f" ({fmt_mib(host_avail_mib)} < {fmt_mib(besoin)})"
+            )
+            return out
+    if req < branche:
+        out["warnings"].append(
+            t(
+                "the guest unplugs only the memory blocks it can free:"
+                " it may stop short"
+            )
+        )
+    if degonfle:
+        # « setmem » vise la RAM de démarrage, pas la cible : l'avertissement
+        # dit pourquoi la commande montrée porte une autre taille.
+        out["warnings"].append(t("the balloon is deflated first"))
+        out["cmds"].append(
+            [
+                "virsh",
+                "--connect",
+                CONNECT,
+                "setmem",
+                name,
+                f"{boot}M",
+                "--live",
+                "--config",
+            ]
+        )
+    for portee in ("--live", "--config"):
+        out["cmds"].append(
+            [
+                "virsh",
+                "--connect",
+                CONNECT,
+                "update-memory-device",
+                name,
+                "--requested-size",
+                f"{req}M",
+                portee,
+            ]
+        )
+    out.update(
+        ok=True,
+        what=f"RAM {fmt_mib(total)} → {fmt_mib(cible)}"
+        f" (virtio-mem {fmt_mib_or_zero(demande)} → {fmt_mib_or_zero(req)})",
+        target_mib=req,
+    )
+    return out
+
+
 def cpu_choices(states) -> list:
     """Modes CPU à proposer, le mode courant compris s'il sort de la liste.
 
@@ -1027,6 +1673,8 @@ def run_hardware_form(rows, node: str = "", nets=None, run_app: bool = True):
         .heads { width: 8; }
         /* « RAM max » tient en neuf colonnes dans les deux langues. */
         .lbl3 { width: 9; height: 3; content-align: right middle; }
+        /* « RAM à chaud » : douze colonnes. */
+        .lbl4 { width: 12; height: 3; content-align: right middle; }
         .hint { width: 1fr; height: 3; content-align: left middle; }
         #bar { height: auto; padding: 1; }
         """
@@ -1115,6 +1763,26 @@ def run_hardware_form(rows, node: str = "", nets=None, run_app: bool = True):
                             t("balloon: the guest reserves ~1.6% of the max"),
                             classes="hint",
                         )
+                    # La RAM la plus haute atteignable VM allumée, par
+                    # virtio-mem. Le champ part VIDE — vide garde la taille
+                    # du périphérique, comme l'invite console — et son
+                    # indication dit la portée que ce vide garde.
+                    with Horizontal(classes="row"):
+                        yield Static(t("RAM hotplug"), classes="lbl4")
+                        yield Input(
+                            value="",
+                            id=f"hotram{i}",
+                            classes="num",
+                            placeholder=ram_field(hotplug_reach(st))
+                            or "Mo ou G",
+                        )
+                        yield Static(
+                            t(
+                                "virtio-mem: the most RAM reachable live;"
+                                " empty keeps the device, 0 removes it"
+                            ),
+                            classes="hint",
+                        )
                     if reason:
                         yield Static(f"⚠ {reason}", classes="warn")
             with Horizontal(id="bar"):
@@ -1138,9 +1806,21 @@ def run_hardware_form(rows, node: str = "", nets=None, run_app: bool = True):
                     heads=self.query_one(f"#heads{i}", Input).value,
                     net=net,
                     max_ram=self.query_one(f"#maxram{i}", Input).value,
+                    hotplug_ram=self.query_one(f"#hotram{i}", Input).value,
                 )
             self.want = want
             self.exit()
+
+        def on_input_changed(self, event) -> None:
+            # La RAM max déplace la portée qu'un champ « RAM à chaud » vide
+            # garde : son indication suit la saisie.
+            ident = event.input.id or ""
+            if not ident.startswith("maxram"):
+                return
+            i = int(ident[len("maxram") :])
+            portee = ram_field(hotplug_reach(states[i], event.value))
+            if portee:
+                self.query_one(f"#hotram{i}", Input).placeholder = portee
 
         def on_button_pressed(self, event) -> None:
             if event.button.id == "apply":

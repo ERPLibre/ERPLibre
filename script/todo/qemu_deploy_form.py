@@ -60,6 +60,7 @@ from script.todo.deploy_form_lib import (  # noqa: F401
     expand_copies,
     fmt_dur,
     gib,
+    hotplug_max,
     motifs_hors_ligne,
     parse_disk,
     parse_ram,
@@ -400,6 +401,25 @@ def run_deploy_form(ctx, run_app: bool = True):
                         + t(
                             "Above the RAM, the VM can grow up to it without"
                             " a reboot; the guest reserves ~1.6% of it."
+                        )
+                    )
+                    # virtio-mem, pour tout le parc : vide, aucune VM n'en
+                    # reçoit ; x86_64 seulement, le récapitulatif le dit.
+                    yield Static(f"  {t('RAM hotplug (virtio-mem)')}")
+                    yield Input(
+                        value=str(defaults.get("hotplug_ram") or ""),
+                        placeholder=t(
+                            "RAM hotplug (virtio-mem): empty = none"
+                        ),
+                        id="f_hotplug_ram",
+                    )
+                    yield Static(
+                        "  "
+                        + t(
+                            "The most RAM the VM can reach while it runs,"
+                            " plugged by virtio-mem; nothing is reserved"
+                            " until it is added, and the guest needs Linux"
+                            " 5.8 or later."
                         )
                     )
                     # Offerte seulement là où elle a un effet : sans cache
@@ -1286,6 +1306,9 @@ def run_deploy_form(ctx, run_app: bool = True):
                 "max_ram": parse_ram(
                     self.query_one("#f_max_ram", Input).value
                 ),
+                "hotplug_ram": parse_ram(
+                    self.query_one("#f_hotplug_ram", Input).value
+                ),
                 # La case n'existe que si le cache tourne : la chercher
                 # toujours ferait lever le formulaire là où il n'y a pas de
                 # cache, c'est-à-dire sur la plupart des hôtes.
@@ -1421,6 +1444,16 @@ def run_deploy_form(ctx, run_app: bool = True):
                 spec["vms"],
                 self._extras["desktop_min_ram"],
                 spec.get("desktop", ""),
+            )
+            if erreur:
+                self.notify(erreur, severity="error", markup=False)
+                return
+            _a_chaud, erreur = hotplug_max(
+                self.query_one("#f_hotplug_ram", Input).value,
+                spec["vms"],
+                self._extras["desktop_min_ram"],
+                spec.get("desktop", ""),
+                parse_ram(self.query_one("#f_max_ram", Input).value),
             )
             if erreur:
                 self.notify(erreur, severity="error", markup=False)

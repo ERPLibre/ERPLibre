@@ -519,6 +519,35 @@ class TestLesLignes(unittest.TestCase):
         texte = self.verdict(verdict="unknown")
         self.assertNotIn("virtio_balloon", texte)
 
+    def test_vm_virtio_mem_sentences(self):
+        texte = self.verdict(
+            verdict="vm",
+            virtualization="kvm",
+            balloon=True,
+            virtio_mem=True,
+            auto_online="online",
+        )
+        self.assertIn("Le pilote virtio_mem tient un périphérique", texte)
+        self.assertNotIn("auto_online_blocks", texte)
+        texte = self.verdict(
+            verdict="vm",
+            virtualization="kvm",
+            balloon=False,
+            virtio_mem=True,
+            auto_online="offline",
+        )
+        self.assertIn("reste hors ligne ici (auto_online_blocks", texte)
+        self.assertIn("memhp_default_state=online_movable", texte)
+        # Sans ballon, l'entrée de l'hôte refuse même avec virtio-mem : la
+        # RAM ne change que VM éteinte, et la phrase virtio_mem le dit.
+        self.assertIn("que pendant qu'elle est éteinte", texte)
+        self.assertIn("demande aussi le pilote virtio_balloon", texte)
+        self.assertNotIn("l'hôte peut aussi ajouter de la RAM", texte)
+        texte = self.verdict(
+            verdict="vm", virtualization="kvm", balloon=True, virtio_mem=False
+        )
+        self.assertNotIn("virtio_mem", texte)
+
     def test_container_reads_no_balloon_sentence(self):
         """Un conteneur n'est pas une VM : sa limite est un cgroup, aucune
         phrase sur le ballon ne s'y applique. Une VM VMware n'a pas de
