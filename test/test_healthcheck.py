@@ -520,6 +520,16 @@ class TestManifeste(unittest.TestCase):
             [d["path"] for d in remettre.depots], ["A/retard", "A/introuvable"]
         )
         self.assertIn("2", remettre.libelle)
+        # Son icône n'est pas celle de « Passer en production » (📌), qu'elle
+        # côtoie dans le même menu, et la première ligne dit que le
+        # manifeste local reste tel quel.
+        self.assertTrue(remettre.libelle.startswith("📍 "))
+        self.assertIn(
+            t(
+                "Moves these clones only: the local manifest is not updated, so the next sync puts them back on what it targets; Switch to production updates it."
+            ),
+            remettre.lignes[0],
+        )
         self.assertEqual(
             [d["path"] for d in par_cle[h.freeze_resolution.MAJ_GEL].depots],
             ["A/avance"],

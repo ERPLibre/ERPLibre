@@ -4309,6 +4309,10 @@ TRANSLATIONS = {
         "fr": "Remettre au gel :",
         "en": "Put back on the freeze:",
     },
+    "Moves these clones only: the local manifest is not updated, so the next sync puts them back on what it targets; Switch to production updates it.": {
+        "fr": "Ne déplace que ces clones : le manifeste local n'est pas mis à jour, donc la prochaine synchro les remet sur ce qu'il vise ; Passer en production le met à jour.",
+        "en": "Moves these clones only: the local manifest is not updated, so the next sync puts them back on what it targets; Switch to production updates it.",
+    },
     "Behind their freeze, or missing the frozen commit: HEAD is detached on the frozen commit, fetched first from the manifest URL when the clone lacks it.": {
         "fr": "En retard sur leur gel, ou sans le commit gelé : HEAD est détaché sur le commit gelé, rapatrié d'abord depuis l'URL du manifeste quand le clone ne l'a pas.",
         "en": "Behind their freeze, or missing the frozen commit: HEAD is detached on the frozen commit, fetched first from the manifest URL when the clone lacks it.",

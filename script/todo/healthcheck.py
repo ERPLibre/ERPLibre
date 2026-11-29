@@ -1283,8 +1283,11 @@ def resolutions_gel(ctx, depots, gele):
     if remettre:
         lignes = [
             t(
+                "Moves these clones only: the local manifest is not updated, so the next sync puts them back on what it targets; Switch to production updates it."
+            ),
+            t(
                 "Behind their freeze, or missing the frozen commit: HEAD is detached on the frozen commit, fetched first from the manifest URL when the clone lacks it."
-            )
+            ),
         ]
         if en_avance:
             lignes.append(
@@ -1295,7 +1298,7 @@ def resolutions_gel(ctx, depots, gele):
         resolutions.append(
             Resolution(
                 freeze_resolution.REMETTRE,
-                f"📌 {t('Put back on the freeze:')} {len(remettre)}"
+                f"📍 {t('Put back on the freeze:')} {len(remettre)}"
                 f" {t('repositories')}",
                 lignes + [_ligne_gel(d) for d in remettre],
                 remettre,
