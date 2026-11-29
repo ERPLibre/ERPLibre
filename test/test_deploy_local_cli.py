@@ -1,0 +1,455 @@
+#!/usr/bin/env python3
+# © 2026 TechnoLibre (http://www.technolibre.ca)
+# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
+"""Ligne de commande `python3 -m script.deploy_local`.
+
+`main()` reçoit un exécuteur factice (aucune commande lancée), un
+environnement en dict (les secrets doivent en être RETIRÉS) et des flux
+en mémoire. La découverte des workspaces est remplacée par des mocks.
+"""
+
+import contextlib
+import io
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from unittest import mock
+
+from script.deploy_local import __main__ as cli
+from script.deploy_local import common, dockerhub, workspace
+from script.deploy_local import plan as P
+from script.deploy_local import runner as R
+from script.deploy_local.common import Secret
+
+TOKEN = "jeton-invente-0123456789"
+PASSWD = "mot-de-passe-invente-42"
+WS = "/home/exemple/erplibre_demo"
+IMAGE = "docker.io/technolibre/erplibre:1.8.0_odoo_18.0_abc1234"
+
+
+def make_facts():
+    facts = common.HostFacts(
+        user="exemple",
+        home="/home/exemple",
+        cpu_count=4,
+        ram_mb=8192,
+        commands={"nginx": True, "certbot": True, "systemctl": True},
+        listening=[22],
+        compose_cmd=["docker", "compose"],
+        docker_without_sudo=True,
+        nginx_layout="confd",
+        certbot_plugins=["nginx", "dns-cloudflare"],
+    )
+    for key, value in {
+        "container_runtime": "docker",
+        "container_cmd": ["docker"],
+        "certbot_timer": "certbot.timer",
+        "arch": "amd64",
+        "postgresql_unit": True,
+    }.items():
+        setattr(facts, key, value)
+    return facts
+
+
+class FakeRunner(R.LocalRunner):
+    """Un exécuteur local qui n'exécute rien : `apply` enregistre."""
+
+    def __init__(self, rc=0, ready=True):
+        super().__init__(sudo_mode="cached")
+        self._facts = make_facts()
+        self.applied = []
+        self.rc = rc
+        self.ready = ready
+
+    def _spawn(self, *a, **kw):
+        raise AssertionError("no command may run in CLI tests")
+
+    def sudo_ready(self):
+        return self.ready
+
+    def apply(self, plan, *, secrets=None, on_event=None):
+        self.applied.append((plan, dict(secrets or {})))
+        results = []
+        for step in plan.steps:
+            if on_event:
+                on_event(
+                    {
+                        "type": "start",
+                        "step": step.id,
+                        "display": step.display(),
+                    }
+                )
+            results.append(R.StepResult(step.id, self.rc, "", 0.0))
+            if self.rc and step.check:
+                break
+        return results
+
+
+class Tty(io.StringIO):
+    def isatty(self):
+        return True
+
+
+def a_record(**kw):
+    values = dict(
+        path=WS,
+        mode="docker",
+        odoo_version="18.0",
+        image=IMAGE,
+        config_method="compose",
+        compose_project="erplibre_demo",
+        compose_managed=True,
+        ports={"http": 8069, "longpolling": 8072, "xmlrpcs": None},
+    )
+    values.update(kw)
+    return workspace.WorkspaceRecord(**values)
+
+
+class CliCase(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.runner = FakeRunner()
+        self.environ = {"HOME": "/home/exemple"}
+        self.calls = []
+        patches = [
+            mock.patch.object(
+                workspace.Probe, "from_runner", return_value=mock.Mock()
+            ),
+            mock.patch.object(workspace, "discover", return_value=[]),
+            mock.patch.object(workspace, "index_nginx", return_value=[]),
+            mock.patch.object(cli, "_inspect_existing", return_value=None),
+        ]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def config(self, **data):
+        data.setdefault("workspace", WS)
+        path = os.path.join(self.dir, "config.json")
+        with open(path, "w") as handle:
+            json.dump(data, handle)
+        return path
+
+    def main(self, *argv, stdin=None):
+        out, err = io.StringIO(), io.StringIO()
+        rc = cli.main(
+            list(argv),
+            environ=self.environ,
+            stdin=stdin or io.StringIO(),
+            stdout=out,
+            stderr=err,
+            runner_factory=lambda args: self.runner,
+            call=self.calls.append,
+        )
+        return rc, out.getvalue(), err.getvalue()
+
+
+class TestReadCommands(CliCase):
+    def test_facts_json(self):
+        rc, out, _ = self.main("--json", "facts")
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)["user"], "exemple")
+
+    def test_tune_worked_example(self):
+        rc, out, _ = self.main(
+            "--json", "tune", "--users", "60", "--cpu", "4", "--ram-mb", "8192"
+        )
+        self.assertEqual(rc, 0)
+        data = json.loads(out)
+        self.assertEqual(data["workers"], 7)
+        self.assertEqual(data["queue_job"]["channels"], "root:4")
+
+    def test_global_flags_after_the_command(self):
+        rc, out, _ = self.main(
+            "tune", "--users", "60", "--cpu", "4", "--ram-mb", "8192", "--json"
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)["workers"], 7)
+        # Donné avant la commande, le drapeau n'est pas effacé par elle.
+        args = cli.build_parser().parse_args(["--json", "--dry-run", "facts"])
+        self.assertTrue(args.json)
+        self.assertTrue(args.dry_run)
+
+    def test_tune_prefills_from_facts_text(self):
+        rc, out, _ = self.main("tune", "--users", "5")
+        self.assertEqual(rc, 0)
+        self.assertIn("workers = ", out)
+
+    def test_tags_offline_exit_4(self):
+        err = dockerhub.DockerHubError(
+            "Docker Hub unreachable: {reason}", reason="offline"
+        )
+        with mock.patch.object(dockerhub, "list_tags", side_effect=err):
+            rc, out, _ = self.main("--json", "tags")
+        self.assertEqual(rc, 4)
+        self.assertEqual(
+            json.loads(out)["key"], "Docker Hub unreachable: {reason}"
+        )
+
+    def test_tags_listing(self):
+        tags = [
+            dockerhub.Tag(
+                "1.8.0_odoo_18.0_abc1234",
+                "2026-01-01T00:00:00Z",
+                300 * 1024 * 1024,
+                ["arm64"],
+            )
+        ]
+        with mock.patch.object(dockerhub, "list_tags", return_value=tags):
+            rc, out, _ = self.main("tags", "--odoo", "18.0")
+        self.assertEqual(rc, 0)
+        self.assertIn("1.8.0_odoo_18.0_abc1234", out)
+        self.assertIn("(other arch)", out)
+
+    def test_workspaces_and_workspace(self):
+        with mock.patch.object(
+            workspace, "discover", return_value=[a_record()]
+        ):
+            rc, out, _ = self.main("workspaces", "--root", "/home/exemple")
+        self.assertEqual(rc, 0)
+        self.assertIn(WS, out)
+        with mock.patch.object(
+            workspace, "inspect", return_value=a_record()
+        ) as m:
+            rc, out, _ = self.main("--json", "workspace", "~/erplibre_demo")
+        self.assertEqual(json.loads(out)["path"], WS)
+        self.assertEqual(m.call_args[0][0], WS)
+
+    def test_default_runner(self):
+        args = cli.build_parser().parse_args(
+            [
+                "--ssh-host",
+                "exemple@203.0.113.10",
+                "--ssh-port",
+                "2222",
+                "facts",
+            ]
+        )
+        runner = cli.default_runner(args)
+        # close() lancerait « ssh -O exit » : un faux processus le remplace.
+        runner._popen = mock.Mock(
+            return_value=mock.Mock(wait=lambda timeout=None: 0)
+        )
+        self.addCleanup(runner.close)
+        self.assertIsInstance(runner, R.SshRunner)
+        self.assertEqual(
+            (runner.user, runner.host, runner.port),
+            ("exemple", "203.0.113.10", 2222),
+        )
+        self.assertIsNone(runner.sudo_mode)
+        local = cli.default_runner(cli.build_parser().parse_args(["facts"]))
+        self.assertIsInstance(local, R.LocalRunner)
+        self.assertEqual(local.sudo_mode, "cached")
+
+    def test_usage_error_is_2(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx:
+                self.main()
+        self.assertEqual(ctx.exception.code, 2)
+
+
+class TestPlanAndApply(CliCase):
+    def test_plan_pops_admin_password_and_hides_it(self):
+        self.environ["EL_DEPLOY_ADMIN_PASSWD"] = PASSWD
+        path = self.config(
+            image=IMAGE, config_method="conf", list_db=True, bind="127.0.0.1"
+        )
+        rc, out, err = self.main("plan", "deploy", "--config", path)
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("EL_DEPLOY_ADMIN_PASSWD", self.environ)
+        self.assertNotIn(PASSWD, out)
+        self.assertIn(
+            "conf-edit",
+            json.dumps(
+                self.main("--json", "plan", "deploy", "--config", path)[1]
+            ),
+        )
+        self.assertIn("[1] Create the workspace", out)
+        self.assertEqual(self.runner.applied, [])
+
+    def test_validation_error_text_and_json(self):
+        path = self.config(image=IMAGE, list_db=True)
+        rc, _out, err = self.main("plan", "deploy", "--config", path)
+        self.assertEqual(rc, 2)
+        self.assertIn("Error: The database manager would be reachable", err)
+        rc, out, _ = self.main("--json", "plan", "deploy", "--config", path)
+        self.assertEqual(json.loads(out)["error"], "ValidationError")
+
+    def test_apply_refuses_without_terminal_or_yes(self):
+        path = self.config(image=IMAGE, list_db=False)
+        rc, _out, err = self.main("apply", "deploy", "--config", path)
+        self.assertEqual(rc, 2)
+        self.assertIn("--yes", err)
+        self.assertEqual(self.runner.applied, [])
+
+    def test_apply_yes_and_failure_code(self):
+        path = self.config(image=IMAGE, list_db=False)
+        rc, out, _ = self.main("--yes", "apply", "deploy", "--config", path)
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(self.runner.applied), 1)
+        self.assertIn("-> $ mkdir -p", out)
+        self.runner = FakeRunner(rc=1)
+        rc, _out, _ = self.main("--yes", "apply", "deploy", "--config", path)
+        self.assertEqual(rc, 1)
+
+    def test_tty_confirmation(self):
+        path = self.config(image=IMAGE, list_db=False)
+        rc, out, _ = self.main(
+            "apply", "deploy", "--config", path, stdin=Tty("n\n")
+        )
+        self.assertEqual((rc, self.runner.applied), (0, []))
+        self.assertIn("Run this plan? [y/N]", out)
+        rc, _out, _ = self.main(
+            "apply", "deploy", "--config", path, stdin=Tty("y\n")
+        )
+        self.assertEqual(len(self.runner.applied), 1)
+
+    def test_sudo_validated_on_terminal_first(self):
+        self.runner = FakeRunner(ready=False)
+        path = self.config(
+            image=IMAGE, list_db=False, nginx=True, domains=["example.test"]
+        )
+        self.main("apply", "nginx", "--config", path, stdin=Tty("y\n"))
+        self.assertEqual(self.calls, [["sudo", "-v"]])
+        self.assertEqual(len(self.runner.applied), 1)
+
+    def test_apply_plan_file_pops_secrets(self):
+        built = P.Plan(
+            title="t",
+            target="local",
+            steps=[
+                P.Step(
+                    id="a", description="d", argv=["tool"], stdin=Secret(TOKEN)
+                )
+            ],
+        )
+        text, values = built.to_json()
+        path = os.path.join(self.dir, "plan.json")
+        with open(path, "w") as handle:
+            handle.write(text)
+        self.environ.update(values)
+        rc, out, _ = self.main("--yes", "apply", "--plan", path)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("EL_DEPLOY_SECRET_1", self.environ)
+        applied = self.runner.applied[0][0]
+        self.assertEqual(applied.steps[0].stdin.reveal(), TOKEN)
+        self.assertNotIn(TOKEN, out)
+
+    def test_apply_plan_file_target_mismatch(self):
+        built = P.Plan(
+            title="t",
+            target="ssh:exemple@203.0.113.10",
+            steps=[P.Step(id="a", description="d", argv=["x"])],
+        )
+        path = os.path.join(self.dir, "plan.json")
+        with open(path, "w") as handle:
+            handle.write(built.to_json()[0])
+        rc, _out, err = self.main("--yes", "apply", "--plan", path)
+        self.assertEqual(rc, 2)
+        self.assertIn("targets", err)
+
+    def test_dns_token_from_environment(self):
+        self.environ["EL_DEPLOY_CF_TOKEN"] = TOKEN
+        path = self.config(
+            domains=["example.test"],
+            dns_ipv4="203.0.113.10",
+            cloudflare={"source": "ini"},
+        )
+        rc, out, err = self.main("--yes", "apply", "dns", "--config", path)
+        self.assertEqual(rc, 0, err)
+        plan, secrets = self.runner.applied[0]
+        self.assertEqual(secrets["cloudflare"].reveal(), TOKEN)
+        self.assertNotIn("EL_DEPLOY_CF_TOKEN", self.environ)
+        self.assertNotIn(TOKEN, out)
+
+    def test_env_source_pops_named_variable(self):
+        self.environ["MON_JETON_CF"] = TOKEN
+        path = self.config(
+            image=IMAGE,
+            list_db=False,
+            nginx=True,
+            domains=["*.example.test"],
+            ssl_mode="certbot_dns",
+            cloudflare={"source": "env", "env_var": "MON_JETON_CF"},
+        )
+        rc, out, err = self.main("--yes", "apply", "ssl", "--config", path)
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("MON_JETON_CF", self.environ)
+        plan = self.runner.applied[0][0]
+        self.assertIn("cf-ini-write", [s.id for s in plan.steps])
+        self.assertNotIn(TOKEN, out)
+
+    def test_dry_run_needs_no_confirmation(self):
+        path = self.config(image=IMAGE, list_db=False)
+        self.runner.dry_run = True
+        rc, _out, _ = self.main(
+            "--dry-run", "apply", "deploy", "--config", path
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(self.runner.applied), 1)
+
+    def test_apply_needs_kind_or_plan(self):
+        rc, _out, err = self.main("--yes", "apply")
+        self.assertEqual(rc, 2)
+
+
+class TestShortcuts(CliCase):
+    def test_service_status_runs_without_confirmation(self):
+        with mock.patch.object(workspace, "inspect", return_value=a_record()):
+            rc, out, err = self.main("service", "status", WS)
+        self.assertEqual(rc, 0, err)
+        plan = self.runner.applied[0][0]
+        self.assertEqual(plan.steps[0].argv[-2:], ["ps", "--all"])
+
+    def test_service_stop_needs_confirmation(self):
+        with mock.patch.object(workspace, "inspect", return_value=a_record()):
+            rc, _out, _ = self.main("service", "stop", WS)
+        self.assertEqual(rc, 2)
+
+    def test_ports(self):
+        with mock.patch.object(workspace, "inspect", return_value=a_record()):
+            rc, _out, err = self.main(
+                "--yes", "ports", WS, "--http", "8169", "--longpolling", "8172"
+            )
+        self.assertEqual(rc, 0, err)
+        plan = self.runner.applied[0][0]
+        self.assertEqual(
+            [s.id for s in plan.steps], ["env-update", "compose-up"]
+        )
+
+    def test_shortcut_refuses_a_foreign_directory(self):
+        foreign = a_record(mode="unknown")
+        for argv in (
+            ("--yes", "ports", WS, "--http", "8169", "--longpolling", "8172"),
+            ("--yes", "service", "stop", WS),
+        ):
+            with mock.patch.object(workspace, "inspect", return_value=foreign):
+                rc, _out, err = self.main(*argv)
+            self.assertEqual(rc, 2)
+            self.assertIn("Not an ERPLibre workspace", err)
+        self.assertEqual(self.runner.applied, [])
+
+    def test_renew(self):
+        rc, _out, err = self.main(
+            "--yes", "renew", "--cert-name", "example.test", "--dry-run-cert"
+        )
+        self.assertEqual(rc, 0, err)
+        argv = self.runner.applied[0][0].steps[0].argv
+        self.assertIn("--dry-run", argv)
+
+    def test_configure_only_changes_given_keys(self):
+        path = self.config(dbfilter="^%d$")
+        with mock.patch.object(
+            cli, "_inspect_existing", return_value=a_record()
+        ):
+            rc, out, err = self.main("plan", "configure", "--config", path)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("env.update", out)
+        self.assertNotIn("ERPLIBRE_HTTP_PORT", out)
+
+
+if __name__ == "__main__":
+    unittest.main()
