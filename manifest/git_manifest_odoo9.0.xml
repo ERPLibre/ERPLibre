@@ -9,11 +9,13 @@
         remote="odoo"
         clone-depth="10"
         revision="9.0"
+        freeze-revision="7132a15c38a3b5e5ec232404d21aacfa2ac5874e"
         groups="odoo,odoo9.0"
     />
     <project
         name="account-analytic.git"
         revision="9.0"
+        freeze-revision="ef78986a514e5d170cd41c4b87b35e996934a9e3"
         path="odoo9.0/addons/OCA_account-analytic"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -21,6 +23,7 @@
     <project
         name="account-budgeting.git"
         revision="9.0"
+        freeze-revision="81fbcd734ab6d525099e90a53f0aac8fa56c92fa"
         path="odoo9.0/addons/OCA_account-budgeting"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -28,6 +31,7 @@
     <project
         name="account-closing.git"
         revision="9.0"
+        freeze-revision="7014e2d7898db2d152373d12f8d86086d27bdf57"
         path="odoo9.0/addons/OCA_account-closing"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -35,6 +39,7 @@
     <project
         name="account-consolidation.git"
         revision="9.0"
+        freeze-revision="6b81ab506919d316f2842237eec54e33788c3001"
         path="odoo9.0/addons/OCA_account-consolidation"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -42,6 +47,7 @@
     <project
         name="account-financial-reporting.git"
         revision="9.0"
+        freeze-revision="b7c6c749d268792ce1c643cba8c2977018c20cbb"
         path="odoo9.0/addons/OCA_account-financial-reporting"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -49,6 +55,7 @@
     <project
         name="account-financial-tools.git"
         revision="9.0"
+        freeze-revision="40a03ff4d1dda72923617138e76d01274052f3de"
         path="odoo9.0/addons/OCA_account-financial-tools"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -56,6 +63,7 @@
     <project
         name="account-fiscal-rule.git"
         revision="9.0"
+        freeze-revision="25983b6b1575f15f9b9386760f7ba36337c2cb4b"
         path="odoo9.0/addons/OCA_account-fiscal-rule"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -63,6 +71,7 @@
     <project
         name="account-invoice-reporting.git"
         revision="9.0"
+        freeze-revision="c43e0ee4b10783afed92941301ccf7db5a09ec7f"
         path="odoo9.0/addons/OCA_account-invoice-reporting"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -70,6 +79,7 @@
     <project
         name="account-invoicing.git"
         revision="9.0"
+        freeze-revision="b6a5e12a1bcb2fe3c4c6eb927e1a452f509ef8d5"
         path="odoo9.0/addons/OCA_account-invoicing"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -77,6 +87,7 @@
     <project
         name="account-payment.git"
         revision="9.0"
+        freeze-revision="750ebd1f984fb3e7378b11ac95aaba8de54cc07a"
         path="odoo9.0/addons/OCA_account-payment"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -84,6 +95,7 @@
     <project
         name="account-reconcile.git"
         revision="9.0"
+        freeze-revision="4f607768237f007c00bd99141f232618c74313ca"
         path="odoo9.0/addons/OCA_account-reconcile"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -91,6 +103,7 @@
     <project
         name="bank-payment.git"
         revision="9.0"
+        freeze-revision="3477f4dd7a8e719ae455abc098484913a5271d41"
         path="odoo9.0/addons/OCA_bank-payment"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -98,6 +111,7 @@
     <project
         name="bank-statement-import.git"
         revision="9.0"
+        freeze-revision="1996920d7843930a4c856589a2c6f6b759da9c74"
         path="odoo9.0/addons/OCA_bank-statement-import"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -105,6 +119,7 @@
     <project
         name="business-requirement.git"
         revision="9.0"
+        freeze-revision="89709d22bdadaf4927ca31ded6541711c465a164"
         path="odoo9.0/addons/OCA_business-requirement"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -112,6 +127,7 @@
     <project
         name="calendar.git"
         revision="9.0"
+        freeze-revision="c2582b1569000dcd2fff61c5577e5e4881ccbdb7"
         path="odoo9.0/addons/OCA_calendar"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -119,6 +135,7 @@
     <project
         name="commission.git"
         revision="9.0"
+        freeze-revision="aaae3b2901e43efc43150f1e5538e82c743bc816"
         path="odoo9.0/addons/OCA_commission"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -126,6 +143,7 @@
     <project
         name="community-data-files.git"
         revision="9.0"
+        freeze-revision="5c89619a764ccc1b89f77b084efa1fdf64c7c922"
         path="odoo9.0/addons/OCA_community-data-files"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -133,6 +151,7 @@
     <project
         name="connector-ecommerce.git"
         revision="9.0"
+        freeze-revision="fea5ef8930a1988f1836ce934df41e9549f94fc0"
         path="odoo9.0/addons/OCA_connector-ecommerce"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -140,6 +159,7 @@
     <project
         name="connector-interfaces.git"
         revision="9.0"
+        freeze-revision="771e06cf0bd32d8393b498d1911c4d1fef7e5117"
         path="odoo9.0/addons/OCA_connector-interfaces"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -147,6 +167,7 @@
     <project
         name="connector-telephony.git"
         revision="9.0"
+        freeze-revision="d8e88f1b1e9c1b96c2202827404feaeb71041c8e"
         path="odoo9.0/addons/OCA_connector-telephony"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -154,6 +175,7 @@
     <project
         name="connector.git"
         revision="9.0"
+        freeze-revision="b486756591a7daaea0b725770eb65c2014cb710b"
         path="odoo9.0/addons/OCA_connector"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -161,6 +183,7 @@
     <project
         name="contract.git"
         revision="9.0"
+        freeze-revision="970b41bab55699f86d5d902703885587db6d1ec1"
         path="odoo9.0/addons/OCA_contract"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -168,6 +191,7 @@
     <project
         name="crm.git"
         revision="9.0"
+        freeze-revision="2867152f5bca950a84e8fdc0068bbba8ceb6c647"
         path="odoo9.0/addons/OCA_crm"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -175,6 +199,7 @@
     <project
         name="data-protection.git"
         revision="9.0"
+        freeze-revision="ffe78ed8d94386f0b141dcbbe77721b6e7ea28c8"
         path="odoo9.0/addons/OCA_data-protection"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -182,6 +207,7 @@
     <project
         name="delivery-carrier.git"
         revision="9.0"
+        freeze-revision="af5ae5ec5428b3f9187d5b5ddf6b6b4735e507f9"
         path="odoo9.0/addons/OCA_delivery-carrier"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -189,6 +215,7 @@
     <project
         name="donation.git"
         revision="9.0"
+        freeze-revision="850cebdd3ffc1e0f3a3e9ca3866881fa215f1562"
         path="odoo9.0/addons/OCA_donation"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -196,6 +223,7 @@
     <project
         name="e-commerce.git"
         revision="9.0"
+        freeze-revision="5f04fbb2f94276605b1d9aad5fb05f4d95c5fd74"
         path="odoo9.0/addons/OCA_e-commerce"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -203,6 +231,7 @@
     <project
         name="edi.git"
         revision="9.0"
+        freeze-revision="4325f70fef29ca267f8d39962df8a0e454559ab4"
         path="odoo9.0/addons/OCA_edi"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -210,6 +239,7 @@
     <project
         name="event.git"
         revision="9.0"
+        freeze-revision="fcc8fcdc91190166e9f82fa6214de58a3b4e571b"
         path="odoo9.0/addons/OCA_event"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -217,6 +247,7 @@
     <project
         name="geospatial.git"
         revision="9.0"
+        freeze-revision="9f9cea3724c25b827c4dd8b567851f25da56cb8b"
         path="odoo9.0/addons/OCA_geospatial"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -224,6 +255,7 @@
     <project
         name="hr.git"
         revision="9.0"
+        freeze-revision="f76b75f1af431591b083b74e829e4a3d74facfbc"
         path="odoo9.0/addons/OCA_hr"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -231,6 +263,7 @@
     <project
         name="infrastructure.git"
         revision="9.0"
+        freeze-revision="e9f8994a6f93894cd7cb29a9141482032ffea649"
         path="odoo9.0/addons/OCA_infrastructure"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -238,6 +271,7 @@
     <project
         name="intrastat-extrastat.git"
         revision="9.0"
+        freeze-revision="f329b0c198d4faa923ad10070678ed5590e39852"
         path="odoo9.0/addons/OCA_intrastat-extrastat"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -245,6 +279,7 @@
     <project
         name="knowledge.git"
         revision="9.0"
+        freeze-revision="aa24f69bcf5fb28804496d1c8e70925516607b32"
         path="odoo9.0/addons/OCA_knowledge"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -252,6 +287,7 @@
     <project
         name="l10n-canada.git"
         revision="9.0"
+        freeze-revision="e55c0bd9dfe2ef4f9600319e681eee130c2d25fb"
         path="odoo9.0/addons/OCA_l10n-canada"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -259,6 +295,7 @@
     <project
         name="management-system.git"
         revision="9.0"
+        freeze-revision="9ff8574dfb0f4321d40cdde20814508e0ebd82fd"
         path="odoo9.0/addons/OCA_management-system"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -266,6 +303,7 @@
     <project
         name="manufacture-reporting.git"
         revision="9.0"
+        freeze-revision="7d58a21c0e2c458cd8fc7ce32e2d771ee46a1052"
         path="odoo9.0/addons/OCA_manufacture-reporting"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -273,6 +311,7 @@
     <project
         name="manufacture.git"
         revision="9.0"
+        freeze-revision="3ec4e20fa323dbc87fd2d9dcda17bd70103fda8b"
         path="odoo9.0/addons/OCA_manufacture"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -280,6 +319,7 @@
     <project
         name="margin-analysis.git"
         revision="9.0"
+        freeze-revision="a7bff06f91966ab270531f6afd29fe7ac9523f59"
         path="odoo9.0/addons/OCA_margin-analysis"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -287,6 +327,7 @@
     <project
         name="mis-builder-contrib.git"
         revision="9.0"
+        freeze-revision="66248fd79852c766a1215dabf0de4fd23fc8060c"
         path="odoo9.0/addons/OCA_mis-builder-contrib"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -294,6 +335,7 @@
     <project
         name="mis-builder.git"
         revision="9.0"
+        freeze-revision="712e48344c66651a00f19928549e36fe30480cc6"
         path="odoo9.0/addons/OCA_mis-builder"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -301,6 +343,7 @@
     <project
         name="multi-company.git"
         revision="9.0"
+        freeze-revision="380b97e4c24986b37aeb75ae52d2060233b7f90f"
         path="odoo9.0/addons/OCA_multi-company"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -308,6 +351,7 @@
     <project
         name="operating-unit.git"
         revision="9.0"
+        freeze-revision="8ed6ce1b863dc50a3b2a6ed6274ea8f19f7edaab"
         path="odoo9.0/addons/OCA_operating-unit"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -315,6 +359,7 @@
     <project
         name="partner-contact.git"
         revision="9.0"
+        freeze-revision="383e2378f504398f44fc5b216229fb864e344022"
         path="odoo9.0/addons/OCA_partner-contact"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -322,6 +367,7 @@
     <project
         name="pos.git"
         revision="9.0"
+        freeze-revision="2d03f87a9c324420b7499b5e76f74f73978e0184"
         path="odoo9.0/addons/OCA_pos"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -329,6 +375,7 @@
     <project
         name="product-attribute.git"
         revision="9.0"
+        freeze-revision="80b3d1487f6199479a2aaf40294d7f5a6c67c35e"
         path="odoo9.0/addons/OCA_product-attribute"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -336,6 +383,7 @@
     <project
         name="product-variant.git"
         revision="9.0"
+        freeze-revision="fde32cabcfeb0b38c43cdfb4371523f30fc84e2d"
         path="odoo9.0/addons/OCA_product-variant"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -343,6 +391,7 @@
     <project
         name="project-reporting.git"
         revision="9.0"
+        freeze-revision="d068e399893f35a208d4e023cf5d2cac3aa33183"
         path="odoo9.0/addons/OCA_project-reporting"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -350,6 +399,7 @@
     <project
         name="project.git"
         revision="9.0"
+        freeze-revision="6a84d028707d598ffe414870ccab6c20aeae0a30"
         path="odoo9.0/addons/OCA_project"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -357,6 +407,7 @@
     <project
         name="purchase-reporting.git"
         revision="9.0"
+        freeze-revision="9c24af089ee8d12c8e0021556dc9eee71939b23a"
         path="odoo9.0/addons/OCA_purchase-reporting"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -364,6 +415,7 @@
     <project
         name="purchase-workflow.git"
         revision="9.0"
+        freeze-revision="e5a6d94c898a1215bef666a7068f151b06b731a9"
         path="odoo9.0/addons/OCA_purchase-workflow"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -371,6 +423,7 @@
     <project
         name="report-print-send.git"
         revision="9.0"
+        freeze-revision="556623c974b166ec029a164d7943dbcb78e91223"
         path="odoo9.0/addons/OCA_report-print-send"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -378,6 +431,7 @@
     <project
         name="reporting-engine.git"
         revision="9.0"
+        freeze-revision="03aba374cf48bc9d7c76b5cc21f7354818a594f5"
         path="odoo9.0/addons/OCA_reporting-engine"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -385,6 +439,7 @@
     <project
         name="rma.git"
         revision="9.0"
+        freeze-revision="e2033f2fcf09d0a7dd5dd9d57b6ff1d98e728afb"
         path="odoo9.0/addons/OCA_rma"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -392,6 +447,7 @@
     <project
         name="sale-reporting.git"
         revision="9.0"
+        freeze-revision="76105ff8a7461814ec0bc7a0d46712d104b47a2c"
         path="odoo9.0/addons/OCA_sale-reporting"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -399,6 +455,7 @@
     <project
         name="sale-workflow.git"
         revision="9.0"
+        freeze-revision="f7b284a6bd1a5b9d220c95c03b5d912ffbdb07ca"
         path="odoo9.0/addons/OCA_sale-workflow"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -406,6 +463,7 @@
     <project
         name="server-auth.git"
         revision="9.0"
+        freeze-revision="4063c390eb8afc3ff2b81242d4751d23910b71ea"
         path="odoo9.0/addons/OCA_server-auth"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -413,6 +471,7 @@
     <project
         name="server-tools.git"
         revision="9.0"
+        freeze-revision="46a61088ae48fd62453c032e6785fca8ae2d85a7"
         path="odoo9.0/addons/OCA_server-tools"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -420,6 +479,7 @@
     <project
         name="social.git"
         revision="9.0"
+        freeze-revision="6ef7556cb54e7e27f93f5e296650ed8ecff12b29"
         path="odoo9.0/addons/OCA_social"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -427,6 +487,7 @@
     <project
         name="stock-logistics-barcode.git"
         revision="9.0"
+        freeze-revision="9d20a896a1b97f1695b1a4c79bb3dfa53dd1168c"
         path="odoo9.0/addons/OCA_stock-logistics-barcode"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -434,6 +495,7 @@
     <project
         name="stock-logistics-reporting.git"
         revision="9.0"
+        freeze-revision="953667f7d3b2e040ff78451d92888bf76c8a3a2a"
         path="odoo9.0/addons/OCA_stock-logistics-reporting"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -441,6 +503,7 @@
     <project
         name="stock-logistics-tracking.git"
         revision="9.0"
+        freeze-revision="74aa421d866bb7f1bc9098baa18748212f4a07ee"
         path="odoo9.0/addons/OCA_stock-logistics-tracking"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -448,6 +511,7 @@
     <project
         name="stock-logistics-transport.git"
         revision="9.0"
+        freeze-revision="6fc0437d27caf397a41862acc646b6426117355a"
         path="odoo9.0/addons/OCA_stock-logistics-transport"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -455,6 +519,7 @@
     <project
         name="stock-logistics-warehouse.git"
         revision="9.0"
+        freeze-revision="40ea89018f63b6a47cddf232e4f45021ba28cf8a"
         path="odoo9.0/addons/OCA_stock-logistics-warehouse"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -462,6 +527,7 @@
     <project
         name="stock-logistics-workflow.git"
         revision="9.0"
+        freeze-revision="d7d5c9f20842312befb154bddac09823f19b0dcb"
         path="odoo9.0/addons/OCA_stock-logistics-workflow"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -469,6 +535,7 @@
     <project
         name="survey.git"
         revision="9.0"
+        freeze-revision="98599c33cfbf522d69a3817731e802d387eda6e0"
         path="odoo9.0/addons/OCA_survey"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -476,6 +543,7 @@
     <project
         name="timesheet.git"
         revision="9.0"
+        freeze-revision="f7b8fbfc173ac27f31c6f9c0f946e24b470ddd62"
         path="odoo9.0/addons/OCA_timesheet"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -483,6 +551,7 @@
     <project
         name="vertical-abbey.git"
         revision="9.0"
+        freeze-revision="a9ab6b62253f1f93cededc8ae792b21e79f65086"
         path="odoo9.0/addons/OCA_vertical-abbey"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -490,6 +559,7 @@
     <project
         name="vertical-association.git"
         revision="9.0"
+        freeze-revision="0f4d1dfe6b10ee808a683560200d60daf4294a91"
         path="odoo9.0/addons/OCA_vertical-association"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -497,6 +567,7 @@
     <project
         name="vertical-hotel.git"
         revision="9.0"
+        freeze-revision="5ae4ecea7e76c1802e44afc731793bbe6e41d48f"
         path="odoo9.0/addons/OCA_vertical-hotel"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -504,6 +575,7 @@
     <project
         name="vertical-isp.git"
         revision="9.0"
+        freeze-revision="bf42b6a62cc9ff1d1c6c5d6b659e912b666faed4"
         path="odoo9.0/addons/OCA_vertical-isp"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -511,6 +583,7 @@
     <project
         name="vertical-travel.git"
         revision="9.0"
+        freeze-revision="8cbb1014690e3c22d56913f299a0775c7710ae15"
         path="odoo9.0/addons/OCA_vertical-travel"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -518,6 +591,7 @@
     <project
         name="web.git"
         revision="9.0"
+        freeze-revision="9edf18de73b9cc5702f054224eef3431cddfe244"
         path="odoo9.0/addons/OCA_web"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -525,6 +599,7 @@
     <project
         name="website-cms.git"
         revision="9.0"
+        freeze-revision="a2404f3e0f896345ffe273a9724a8b17b9958b49"
         path="odoo9.0/addons/OCA_website-cms"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -532,6 +607,7 @@
     <project
         name="website.git"
         revision="9.0"
+        freeze-revision="2e5d26c42c42c02c66735f100f6bc4dcd846e42e"
         path="odoo9.0/addons/OCA_website"
         remote="OCA"
         groups="addons,odoo9.0"
@@ -539,6 +615,7 @@
     <project
         name="development.git"
         revision="9.0"
+        freeze-revision="0eccb66d506b801d0683dad702a3bc8c5eaf6486"
         path="odoo9.0/addons/MathBenTech_development"
         remote="ERPLibre_origin_MathBenTech"
         groups="addons,base,odoo9.0"
