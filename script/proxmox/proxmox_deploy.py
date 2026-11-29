@@ -1405,18 +1405,40 @@ def usb_del_cmd(vmid: int, slot: int) -> str:
     return f"qm set {int(vmid)} -delete usb{int(slot)}"
 
 
+# Ce que Proxmox branche à chaud sans option « hotplug », et ce que vaut « 1 ».
+HOTPLUG_DEFAULT = ("network", "disk", "usb")
+
+
+def hotplug_features(value) -> list:
+    """Option « hotplug » d'une config -> liste de ses fonctions, dans l'ordre.
+
+    Absente ou vide : le défaut de Proxmox, HOTPLUG_DEFAULT. « 1 » vaut ce
+    même défaut, « 0 » désactive tout et rend [] ; sinon, une liste séparée
+    par des virgules, espaces et doublons retirés. Accepte la chaîne de la
+    config ou l'entier que rend le JSON de pvesh."""
+    if value is None or isinstance(value, bool):
+        brut = "1" if value is None or value else "0"
+    else:
+        brut = str(value).strip()
+    if brut in ("", "1"):
+        return list(HOTPLUG_DEFAULT)
+    if brut == "0":
+        return []
+    out = []
+    for morceau in brut.split(","):
+        morceau = morceau.strip()
+        if morceau and morceau not in out:
+            out.append(morceau)
+    return out
+
+
 def usb_hotplug(config_text: str) -> bool:
     """Vrai quand la VM de « qm config » branche l'USB à chaud.
 
-    Ligne « hotplug: » absente : le défaut de Proxmox (network,disk,usb).
-    « 1 » vaut ce même défaut, « 0 » désactive tout ; sinon, une liste."""
+    Lit la ligne « hotplug: » du texte et la juge par hotplug_features : sans
+    elle, le défaut de Proxmox branche l'USB."""
     m = re.search(r"^hotplug:\s*(\S+)", config_text or "", re.M)
-    if not m:
-        return True
-    valeur = m.group(1).strip()
-    if valeur in ("0", "1"):
-        return valeur == "1"
-    return "usb" in valeur.split(",")
+    return "usb" in hotplug_features(m.group(1) if m else None)
 
 
 def usb_hostdevs(valeur) -> list:
@@ -1850,16 +1872,22 @@ def balloon_view(status, config) -> dict:
     """Vue du ballon d'une VM, tirée de « status/current » et de sa config.
 
     Rend {running, device, min_mib, auto, max_mib, actual_mib, used_mib,
-    stats}. `running` exige « qmpstatus » à « running » : une VM en pause
-    ne rend pas de mémoire. `device` est faux seulement pour « balloon: 0 » :
-    sans l'option, Proxmox pose le périphérique. `auto` dit que pvestatd
-    gère la VM — un minimum, et « shares » non nul (1000 par défaut).
+    stats, conf_mib, features, hotplug, hotplug_block}. `running` exige
+    « qmpstatus » à « running » : une VM en pause ne rend pas de mémoire.
+    `device` est faux seulement pour « balloon: 0 » : sans l'option, Proxmox
+    pose le périphérique. `auto` dit que pvestatd gère la VM — un minimum,
+    et « shares » non nul (1000 par défaut).
 
     `stats` a la forme de parse_dommemstat (KiB, « last_update » en
     secondes) pour que les bornes communes à libvirt s'appliquent telles
     quelles : « usable » vaut actual - (total_mem - free_mem), et la mémoire
     occupée qui s'en déduit est celle que Proxmox affiche lui-même. Sans
     total_mem, free_mem et last_update, seul « actual » y figure.
+
+    `conf_mib` est le « memory » de la config en vigueur, `features` ses
+    fonctions à chaud (hotplug_features), `hotplug` dit si un module de
+    mémoire s'y branche (memory_hotplug_on) et `hotplug_block` ce qui
+    l'interdirait (memory_hotplug_blocker).
     """
     status = status if isinstance(status, dict) else {}
     config = config if isinstance(config, dict) else {}
@@ -1892,6 +1920,10 @@ def balloon_view(status, config) -> dict:
         "actual_mib": actual // MIB,
         "used_mib": occupe // MIB,
         "stats": stats,
+        "conf_mib": memory_mib(config.get("memory")),
+        "features": hotplug_features(config.get("hotplug")),
+        "hotplug": memory_hotplug_on(config),
+        "hotplug_block": memory_hotplug_blocker(config),
     }
 
 
@@ -1902,3 +1934,143 @@ def balloon_actual_mib(json_text):
     info = info if isinstance(info, dict) else {}
     actual = _entier(info.get("actual")) or _entier(status.get("balloon"))
     return actual // MIB if actual else None
+
+
+# --------------------------------------------------------------------------- #
+# Mémoire branchée à chaud (modules pc-dimm) — fonctions pures
+# --------------------------------------------------------------------------- #
+# Avec « numa: 1 » et « memory » dans « hotplug », Proxmox démarre la VM sur
+# DIMM_STATIC_MIB de RAM fixe et pose le reste en modules pc-dimm :
+# DIMM_ROUNDS tours de DIMM_PER_ROUND modules, de DIMM_FIRST_MIB au premier
+# tour, la taille doublant à chaque tour (foreach_dimm de qemu-server). Les
+# seules RAM possibles sont donc ces totaux : 1024 + k × 512 jusqu'à 17408,
+# puis par pas de 1024 jusqu'à 50176, puis de 2048, et ainsi de suite.
+DIMM_STATIC_MIB = 1024
+DIMM_FIRST_MIB = 512
+DIMM_PER_ROUND = 32
+DIMM_ROUNDS = 8
+
+
+def memory_hotplug_on(config) -> bool:
+    """Vrai quand la config EN VIGUEUR permet de brancher de la mémoire.
+
+    `config` est le JSON de « config --current 1 » : il faut « numa » à 1,
+    entier ou chaîne, et « memory » parmi les fonctions de « hotplug ». Une
+    config en attente ne compte pas : Proxmox ne l'applique qu'au prochain
+    démarrage, et d'ici là un changement de « memory » reste en attente sans
+    rien dire."""
+    config = config if isinstance(config, dict) else {}
+    return _entier(config.get("numa")) == 1 and "memory" in hotplug_features(
+        config.get("hotplug")
+    )
+
+
+def memory_hotplug_blocker(config) -> str:
+    """L'entrée de config qui interdit la mémoire à chaud, « clé: valeur »,
+    ou ''.
+
+    qemu-server refuse de démarrer une VM qui a la mémoire à chaud et une
+    topologie NUMA à la main (« numaN »), ou virtio-fs (« virtiofsN »). Les
+    pages énormes (« hugepages ») changent la taille des modules et la RAM
+    fixe ; elles sont refusées ici plutôt que modélisées."""
+    config = config if isinstance(config, dict) else {}
+    for cle in sorted(config):
+        if re.fullmatch(r"(numa|virtiofs)\d+", str(cle)):
+            return f"{cle}: {config[cle]}"
+    if str(config.get("hugepages") or "").strip():
+        return f"hugepages: {config['hugepages']}"
+    return ""
+
+
+def dimm_total(mib, up=True) -> int:
+    """Le total de modules le plus proche de `mib` (Mio) : le premier qui
+    l'atteint si `up`, le dernier qui ne le dépasse pas sinon.
+
+    Jamais sous DIMM_STATIC_MIB, ni au-delà du dernier module du dernier
+    tour. Proxmox arrondit de même une VM allumée — vers le haut en
+    branchant, vers le bas en débranchant —, mais écrit tel quel le
+    « memory » d'une VM arrêtée : une valeur hors de ces totaux l'empêche
+    alors de démarrer (« memory size must be aligned »)."""
+    want = _entier(mib)
+    total = DIMM_STATIC_MIB
+    taille = DIMM_FIRST_MIB
+    for _tour in range(DIMM_ROUNDS):
+        for _module in range(DIMM_PER_ROUND):
+            if total >= want:
+                return total
+            if total + taille > want and not up:
+                return total
+            total += taille
+        taille *= 2
+    return total
+
+
+def memory_set_cmd(node, vmid, mib) -> str:
+    """Change « memory » d'une VM, par l'appel SYNCHRONE de l'API (PUT).
+
+    « pvesh set » rend la main quand le changement est fait, avec un code
+    non nul et le message de Proxmox en cas d'échec. « pvesh create » (POST)
+    lance une tâche et sort avec 0 même quand elle échoue : il ne convient
+    pas ici. Sur une VM allumée sans mémoire à chaud, le PUT réussit aussi,
+    mais la valeur reste EN ATTENTE : relire la config en vigueur après."""
+    chemin = shlex.quote(_vm_api_path(node, vmid, "config"))
+    return f"pvesh set {chemin} --memory {int(mib)}"
+
+
+def memory_revert_cmd(node, vmid) -> str:
+    """Efface la valeur de « memory » en attente, sans toucher à celle en
+    vigueur. Sans cela, Proxmox l'applique au prochain démarrage."""
+    chemin = shlex.quote(_vm_api_path(node, vmid, "config"))
+    return f"pvesh create {chemin} --revert memory"
+
+
+def pending_cmd(node, vmid) -> str:
+    """Valeurs en vigueur et en attente de la config, en JSON."""
+    chemin = shlex.quote(_vm_api_path(node, vmid, "pending"))
+    return f"pvesh get {chemin} --output-format json"
+
+
+def pending_memory_mib(text) -> int:
+    """La valeur de « memory » en attente dans la sortie de pending_cmd, en
+    Mio ; 0 sans valeur en attente ou pour une sortie illisible.
+
+    La sortie est une liste d'entrées {key, value, pending, delete} : seule
+    une entrée « memory » qui porte « pending » compte."""
+    brut = (text or "").strip()
+    entrees = None
+    for essai in (brut, brut[brut.find("[") : brut.rfind("]") + 1]):
+        try:
+            entrees = json.loads(essai)
+        except ValueError:
+            continue
+        break
+    if not isinstance(entrees, list):
+        return 0
+    for entree in entrees:
+        if isinstance(entree, dict) and entree.get("key") == "memory":
+            if "pending" in entree:
+                return memory_mib(entree["pending"])
+    return 0
+
+
+def memory_hotplug_enable_cmds(vmid, features, memory_mib=0) -> list:
+    """Les deux commandes qui ouvrent la mémoire à chaud à une VM.
+
+    `features` est la liste de hotplug_features de sa config : elle est
+    gardée, « memory » ajouté à la fin, et une VM à « hotplug: 0 » ne reçoit
+    que « memory ». « qm set » laisse « numa » et « hotplug » en attente sur
+    une VM allumée ; « qm reboot » les applique en recréant le processus
+    QEMU, ce qu'un redémarrage lancé depuis l'invité ne fait pas.
+
+    `memory_mib` est son « memory » actuel. Avec la mémoire à chaud,
+    qemu-server refuse de démarrer une VM sous DIMM_STATIC_MIB ou hors des
+    totaux de modules : un « memory » qui n'en est pas un monte alors au
+    total suivant (dimm_total) dans le même « qm set », sans quoi
+    « qm reboot » arrêterait la VM sans pouvoir la relancer. 0 n'y touche
+    pas."""
+    liste = [f for f in (features or []) if f != "memory"] + ["memory"]
+    pose = f"qm set {int(vmid)} --numa 1 --hotplug {','.join(liste)}"
+    actuelle = _entier(memory_mib)
+    if actuelle and dimm_total(actuelle, up=True) != actuelle:
+        pose += f" --memory {dimm_total(actuelle, up=True)}"
+    return [pose, f"qm reboot {int(vmid)}"]

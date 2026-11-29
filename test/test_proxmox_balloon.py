@@ -552,11 +552,16 @@ class LePlanProxmox(unittest.TestCase):
             plan["reason"],
         )
 
-    def test_above_the_max_points_to_a_stopped_vm(self):
+    def test_above_the_max_the_balloon_hands_over_to_memory_hotplug(self):
+        # Le ballon seul ne passe pas la RAM max ; au-delà, pve_memory_plan
+        # branche des modules (test_proxmox_memory_hotplug).
         plan = self._plan(9216)
         self.assertFalse(plan["ok"])
         self.assertIn(t("above the RAM max of the VM"), plan["reason"])
-        self.assertIn("qm set --memory", plan["reason"])
+        self.assertIn(
+            t("the balloon stops there; above it, memory hotplug takes over"),
+            plan["reason"],
+        )
 
     def test_below_the_used_memory_plus_margin_is_refused(self):
         # Occupée : 3968 - 1024 = 2944 Mio ; plancher 3456.

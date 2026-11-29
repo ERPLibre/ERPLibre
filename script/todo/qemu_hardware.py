@@ -1369,10 +1369,10 @@ def pve_live_ram_plan(view, node, vmid, want_mib, host_avail_mib, now=None):
 
     Mêmes chiffres que live_ram_plan : plancher à la mémoire occupée de
     l'invité plus LIVE_MARGIN_MIB, hausse couverte par la MemAvailable du
-    NŒUD avec la même marge, jamais au-delà de la RAM max — la relever
-    demande la VM arrêtée, le branchement à chaud de mémoire n'étant pas
-    géré. Rend {ok, reason, what, cmd, warnings} ; `cmd` (une commande
-    distante, pour pvesh) n'existe que si `ok`.
+    NŒUD avec la même marge, jamais au-delà de la RAM max, que le ballon ne
+    passe pas : au-dessus, pve_memory_plan branche des modules de mémoire.
+    Rend {ok, reason, what, cmd, warnings} ; `cmd` (une commande distante,
+    pour pvesh) n'existe que si `ok`.
 
     La cible n'est pas gardée par Proxmox : au prochain démarrage, la VM
     repart à son minimum s'il existe, à sa RAM max sinon. Un avertissement
@@ -1386,7 +1386,7 @@ def pve_live_ram_plan(view, node, vmid, want_mib, host_avail_mib, now=None):
         want_mib,
         view.get("max_mib"),
         host_avail_mib,
-        t("change the RAM with the VM stopped (qm set --memory)"),
+        t("the balloon stops there; above it, memory hotplug takes over"),
         now,
     )
     if out["ok"]:
@@ -1398,6 +1398,128 @@ def pve_live_ram_plan(view, node, vmid, want_mib, host_avail_mib, now=None):
             + " "
             + fmt_mib(view.get("min_mib") or view.get("max_mib"))
         )
+    return out
+
+
+def pve_hotplug_refusal(view, vmid, now=None) -> str:
+    """Pourquoi la RAM de cette VM Proxmox ne monte pas par des modules à
+    chaud, ou '' : les refus de pve_balloon_refusal qui valent aussi pour
+    eux.
+
+    Un module se branche sans ballon ni relevé du pilote invité : seuls
+    restent une VM qui ne tourne pas et l'auto-ballooning de pvestatd, qui
+    réécrit toute cible du ballon posée après les modules."""
+    if not view.get("running") or view.get("auto"):
+        return pve_balloon_refusal(view, vmid, now)
+    return ""
+
+
+def pve_memory_plan(view, node, vmid, want_mib, host_avail_mib, now=None):
+    """Plan de la RAM d'une VM Proxmox ALLUMÉE, ballon ou modules à chaud.
+
+    Rend {ok, reason, what, cmds, warnings, target_mib, memory_mib} : `cmds`
+    (commandes distantes, à lancer dans l'ordre) n'est rempli que si `ok`,
+    `target_mib` est la RAM que le ballon doit atteindre, 0 sans ballon à
+    suivre, et `memory_mib` le « memory » posé, 0 quand il ne change pas.
+
+    Jusqu'à la RAM max, le plan est celui du ballon, pve_live_ram_plan, avec
+    tous les refus de pve_balloon_refusal. Au-dessus, la RAM ne monte que
+    par des modules pc-dimm, et seulement vers le HAUT : débrancher les
+    modules posés au démarrage échoue et laisse la baisse en attente. Refusé
+    alors : ce que refuse pve_hotplug_refusal, une entrée de config qui
+    l'interdit (hotplug_block), une VM sans mémoire à chaud (la raison nomme
+    les deux commandes qui l'ouvrent, sans les lancer), un nœud dont la
+    MemAvailable ne couvre pas le total des modules moins la RAM actuelle,
+    plus LIVE_MARGIN_MIB.
+
+    « memory » reçoit le total de modules qui atteint la demande (dimm_total)
+    — Proxmox arrondit de même —, et il reste après un redémarrage. Le ballon
+    garde ses pages après un ajout de modules : la cible est reposée à la
+    demande quand le total la dépasse ou que le ballon est gonflé, faute de
+    quoi l'invité ne verrait pas la mémoire ajoutée. Sans ballon — pas de
+    périphérique, ou une taille que QEMU ne rend pas faute de pilote dans
+    l'invité —, l'invité a toute sa RAM max, et reçoit le total des modules.
+    """
+    from script.proxmox import proxmox_deploy as pve
+
+    out = {
+        "ok": False,
+        "reason": "",
+        "what": "",
+        "cmds": [],
+        "warnings": [],
+        "target_mib": 0,
+        "memory_mib": 0,
+    }
+    want = positive_int(want_mib, 0)
+    plafond = positive_int(view.get("max_mib"), 0)
+    if not want or not plafond or want <= plafond:
+        plan = pve_live_ram_plan(
+            view, node, vmid, want_mib, host_avail_mib, now
+        )
+        out.update(plan)
+        out["cmds"] = [out.pop("cmd")] if plan["ok"] else []
+        out["target_mib"] = want if plan["ok"] else 0
+        return out
+    refus = pve_hotplug_refusal(view, vmid, now)
+    if refus:
+        out["reason"] = refus
+        return out
+    if view.get("hotplug_block"):
+        out["reason"] = (
+            t("Proxmox refuses memory hotplug on this VM because of")
+            + f" « {view['hotplug_block']} »"
+        )
+        return out
+    if not view.get("hotplug"):
+        out["reason"] = (
+            t("above the RAM max of the VM")
+            + f" ({fmt_mib(plafond)}) — "
+            + t(
+                "memory hotplug is off for this VM; these commands turn it"
+                " on, applied at the next restart:"
+            )
+            + " "
+            + " ; ".join(
+                pve.memory_hotplug_enable_cmds(
+                    vmid, view.get("features"), view.get("conf_mib")
+                )
+            )
+        )
+        return out
+    modules = pve.dimm_total(want, up=True)
+    lu = positive_int(view.get("actual_mib"), 0)
+    ballon = bool(view.get("device") and lu)
+    actual = lu if ballon else plafond
+    besoin = modules - actual + LIVE_MARGIN_MIB
+    if positive_int(host_avail_mib, 0) < besoin:
+        out["reason"] = (
+            t("the host lacks available memory")
+            + f" ({fmt_mib(host_avail_mib)} < {fmt_mib(besoin)})"
+        )
+        return out
+    out["cmds"].append(pve.memory_set_cmd(node, vmid, modules))
+    gonfle = actual + BALLOON_TOLERANCE_MIB < plafond
+    if ballon and (modules != want or gonfle):
+        out["cmds"].append(pve.balloon_set_cmd(node, vmid, want))
+    vise = want if ballon else modules
+    what = f"RAM {fmt_mib(actual)} → {fmt_mib(vise)}"
+    what += f" ({t('RAM max')} {fmt_mib(plafond)} → {fmt_mib(modules)}"
+    if modules != want:
+        what += ", " + t("rounded up to the memory modules")
+    out["what"] = what + ")"
+    out["warnings"].append(
+        t("the RAM max stays at this size after a restart:")
+        + " "
+        + fmt_mib(modules)
+    )
+    if len(out["cmds"]) > 1:
+        out["warnings"].append(
+            t("Proxmox does not keep this target: the VM restarts at")
+            + " "
+            + fmt_mib(view.get("min_mib") or modules)
+        )
+    out.update(ok=True, target_mib=want if ballon else 0, memory_mib=modules)
     return out
 
 

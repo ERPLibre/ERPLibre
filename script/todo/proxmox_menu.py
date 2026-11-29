@@ -14,6 +14,7 @@ qu'elles réutilisent volontairement plutôt que de les redire."""
 
 import atexit
 import contextlib
+import functools
 import json
 import os
 import re
@@ -572,35 +573,40 @@ class ProxmoxMenuMixin:
             if any(vm["vmid"] == c["vmid"] for c in choisies):
                 print(f"    {vm['name']:<34} {vm['status']}")
 
-    def _pve_run_shown(self, remote, timeout=120, failure=None):
-        """Affiche la commande ssh complète, demande o/N, puis la lance.
+    def _pve_run_all_shown(self, remotes, timeout=120, check=None):
+        """Affiche TOUTES les commandes, demande un seul o/N, les lance.
 
-        Le pendant Proxmox de _qemu_run_shown : la ligne montrée est celle
-        qui part, enrobage sudo compris. Rend True si la commande a été
-        lancée et a rendu 0 ; un refus, un hôte absent ou un code non nul
-        rendent False, et le code est affiché. `failure(sortie)`, s'il est
-        donné, rend le texte d'un échec qu'une commande dit dans sa sortie
-        avec un code 0, ou '' : un texte non vide rend False aussi.
+        Le pendant Proxmox de _qemu_run_all_shown : chaque ligne montrée est
+        celle qui part, enrobage sudo compris. Elles partent dans l'ordre, et
+        la première qui échoue arrête la suite : la suivante supposait son
+        effet. Échoue une commande qui rend un code non nul — il est affiché
+        — ou dont `check(remote, code, sortie)` rend un texte non vide,
+        affiché après « Command failed. ». `check` est appelé même après un
+        code non nul : il peut y relire l'état que l'échec a laissé. Rend
+        True si toutes ont réussi ; un refus ou un hôte absent rendent False
+        sans rien lancer.
         """
         from script.proxmox import proxmox_deploy as pve
 
         host = self._pve_host()
-        if not host:
+        if not host or not remotes:
             return False
-        self._pve_print_command(host, remote)
+        for remote in remotes:
+            self._pve_print_command(host, remote)
         if not self._is_yes(input(t("Apply these changes? (y/N): "))):
             print(t("Cancelled."))
             return False
-        code, out = pve.run(host, remote, timeout)
-        if out.strip():
-            print(out.rstrip())
-        if code:
-            print(f"  ⚠ {t('exit code')} {code}")
-            return False
-        erreur = failure(out) if failure else ""
-        if erreur:
-            print(f"  ⚠ {t('Command failed.')} {erreur}")
-            return False
+        for remote in remotes:
+            code, out = pve.run(host, remote, timeout)
+            if out.strip():
+                print(out.rstrip())
+            if code:
+                print(f"  ⚠ {t('exit code')} {code}")
+            erreur = check(remote, code, out) if check else ""
+            if erreur:
+                print(f"  ⚠ {t('Command failed.')} {erreur}")
+            if code or erreur:
+                return False
         return True
 
     def _pve_balloon_actual(self, node, vmid):
@@ -635,20 +641,99 @@ class ProxmoxMenuMixin:
             hw.meminfo_available_mib(sonde.get("meminfo")),
         )
 
+    def _pve_memory_check(self, node, vmid, memory_mib, code):
+        """Relit « memory » en vigueur après memory_set_cmd ; '' s'il vaut
+        `memory_mib` et que la commande a rendu 0, le texte de l'échec sinon.
+
+        Une relecture illisible est dite telle quelle, jamais comparée. Avec
+        un code 0, l'appel synchrone — que le plan n'envoie qu'à une VM dont
+        la mémoire à chaud est en vigueur — a branché les modules, et ''
+        laisse partir la suite : la cible du ballon, sans laquelle l'invité
+        ne les verrait pas.
+
+        Proxmox laisse EN ATTENTE la valeur qu'il n'a pas pu brancher — un
+        refus, un module qui ne s'ajoute pas —, et la pose au prochain
+        démarrage. Sur un échec, la valeur en attente est donc lue, montrée,
+        et son annulation (memory_revert_cmd) proposée : o/N, jamais lancée
+        sans un oui, et nommée sinon. Une relecture suit l'annulation.
+        """
+        from script.proxmox import proxmox_deploy as pve
+        from script.todo import qemu_hardware as hw
+
+        lu = self._pve_balloon_probe(node, vmid)
+        en_vigueur = lu[0]["conf_mib"] if lu else 0
+        if not en_vigueur:
+            print(f"  ⚠ {t('the RAM max in effect could not be read again')}")
+            if not code:
+                return ""
+        elif not code and en_vigueur == memory_mib:
+            return ""
+        else:
+            print(
+                f"  ⚠ {t('RAM max in effect:')} {hw.fmt_mib(en_vigueur)}"
+                f" ({t('requested')} {hw.fmt_mib(memory_mib)})"
+            )
+        attente = self._pve_pending_memory(node, vmid)
+        if attente:
+            texte = t(
+                "Proxmox keeps this memory value pending, for the next start:"
+            )
+            print(f"  ⚠ {texte} {hw.fmt_mib(attente)}")
+            annuler = pve.memory_revert_cmd(node, vmid)
+            if self._is_yes(
+                input(f"  {t('Revert the pending memory value? (y/N): ')}")
+            ):
+                self._pve_show(annuler, 60)
+                if self._pve_pending_memory(node, vmid):
+                    print(
+                        f"  ⚠ {t('still pending at this reading; check with:')}"
+                        f" qm pending {int(vmid)}"
+                    )
+            else:
+                print(f"  {t('It stays pending; to drop it:')} {annuler}")
+        return t("the RAM max did not reach the requested size")
+
+    def _pve_plan_check(self, node, vmid, memory_mib, remote, code, out):
+        """Le `check` de _pve_run_all_shown pour un plan de pve_memory_plan.
+
+        Après memory_set_cmd de `memory_mib`, _pve_memory_check relit la
+        config, code non nul compris. Après la cible du ballon, le texte
+        d'erreur que le moniteur rend avec un code 0 (pve.monitor_error).
+        """
+        from script.proxmox import proxmox_deploy as pve
+
+        if memory_mib and remote == pve.memory_set_cmd(node, vmid, memory_mib):
+            return self._pve_memory_check(node, vmid, memory_mib, code)
+        return "" if code else pve.monitor_error(out)
+
+    def _pve_pending_memory(self, node, vmid):
+        """« memory » en attente dans la config, en Mio ; 0 sans attente."""
+        from script.proxmox import proxmox_deploy as pve
+
+        code, out = self._pve_show(pve.pending_cmd(node, vmid), quiet=True)
+        return pve.pending_memory_mib(out) if code == 0 else 0
+
     def _pve_balloon_live(self, vms):
-        """Change la RAM de VM Proxmox ALLUMÉES par le ballon virtio.
+        """Change la RAM de VM Proxmox ALLUMÉES : ballon virtio, et modules
+        de mémoire branchés à chaud au-delà de la RAM max.
 
         Une sonde par VM (état, config en vigueur, horloge et MemAvailable du
-        nœud) ; une VM que pvestatd gère — un minimum « balloon » et des
-        « shares » non nuls — est refusée AVANT la question de la taille :
-        il réécrirait la cible toutes les 10 s. Après la taille, une seconde
-        sonde : les bornes, celles de libvirt (hw.pve_live_ram_plan), se
-        jugent sur elle. La commande est montrée, lancée après un oui, puis
-        le ballon est suivi jusqu'à sa cible ; une erreur que le moniteur
-        rend avec un code 0 (pve.monitor_error) n'est pas suivie.
+        nœud) ; une VM que refuse pve_balloon_refusal — pvestatd qui la gère
+        et réécrirait la cible toutes les 10 s, pas de ballon, pas de relevé
+        de l'invité — est refusée AVANT la question de la taille, sauf si des
+        modules s'y branchent et que pve_hotplug_refusal ne la refuse pas :
+        la question est alors posée, et seule une hausse au-delà de la RAM
+        max passe le plan. Après la taille, une seconde
+        sonde : le plan (hw.pve_memory_plan) se juge sur elle. Ses commandes
+        sont montrées ensemble, lancées dans l'ordre après un seul oui, et la
+        première qui échoue arrête la suite ; une erreur que le moniteur rend
+        avec un code 0 (pve.monitor_error) en est une. Après le changement de
+        « memory », _pve_memory_check relit la config. Le ballon est enfin
+        suivi jusqu'à la RAM visée, quand le plan en nomme une.
 
-        La cible n'est pas écrite dans la config : au prochain démarrage, la
-        VM repart à son minimum s'il existe, à sa RAM max sinon.
+        La cible du ballon n'est pas écrite dans la config : au prochain
+        démarrage, la VM repart à son minimum s'il existe, à sa RAM max
+        sinon. Un « memory » changé, lui, reste.
         """
         from script.proxmox import proxmox_deploy as pve
         from script.todo import qemu_hardware as hw
@@ -673,11 +758,21 @@ class ProxmoxMenuMixin:
             )
             if view["min_mib"]:
                 ligne += f" · {t('RAM min')} {hw.fmt_mib(view['min_mib'])}"
+            if view["hotplug"]:
+                ligne += f" · {t('memory hotplug')}"
             print(ligne)
             refus = hw.pve_balloon_refusal(view, vmid, now)
             if refus:
                 print(f"  ⚠ {refus}")
-                continue
+                if not view["hotplug"] or hw.pve_hotplug_refusal(
+                    view, vmid, now
+                ):
+                    continue
+                texte = t(
+                    "only a raise above the RAM max goes through, by memory"
+                    " hotplug"
+                )
+                print(f"  ⚠ {texte}")
             want = hw.parse_ram(input(f"  {t('New RAM (e.g. 6G):')} "))
             if not want:
                 print(t("Cancelled."))
@@ -691,20 +786,23 @@ class ProxmoxMenuMixin:
                 print(f"  ⚠ {t('Unreadable VM definition.')}")
                 continue
             view, now, dispo = lu
-            plan = hw.pve_live_ram_plan(view, node, vmid, want, dispo, now)
+            plan = hw.pve_memory_plan(view, node, vmid, want, dispo, now)
             for warning in plan["warnings"]:
                 print(f"  ⚠ {warning}")
             if not plan["ok"]:
                 print(f"  ⚠ {plan['reason']}")
                 continue
             print(f"  - {plan['what']}")
-            if not self._pve_run_shown(
-                plan["cmd"], 60, failure=pve.monitor_error
-            ):
+            verifier = functools.partial(
+                self._pve_plan_check, node, vmid, plan["memory_mib"]
+            )
+            if not self._pve_run_all_shown(plan["cmds"], 120, verifier):
+                continue
+            if not plan["target_mib"]:
                 continue
             self._qemu_balloon_follow(
                 nom,
-                want,
+                plan["target_mib"],
                 read_actual=lambda n=node, v=vmid: self._pve_balloon_actual(
                     n, v
                 ),
