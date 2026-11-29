@@ -3197,6 +3197,359 @@ TRANSLATIONS = {
         "fr": "Analyse interrompue : %s cible(s) gardée(s) dans %s",
         "en": "Scan interrupted: %s target(s) kept in %s",
     },
+    # Security › configuration Odoo et PostgreSQL (script/todo/security_odoo_config.py)
+    "Set a long random admin_passwd in the [options] section (in ERPLibre, EL_SUPERADMIN in env_var.sh before generating config.conf), then restart Odoo.": {
+        "fr": "Poser un admin_passwd long et aléatoire dans la section [options] (dans ERPLibre, EL_SUPERADMIN dans env_var.sh avant de générer config.conf), puis redémarrer Odoo.",
+        "en": "Set a long random admin_passwd in the [options] section (in ERPLibre, EL_SUPERADMIN in env_var.sh before generating config.conf), then restart Odoo.",
+    },
+    "Run chmod 600 on the file (or 640 with a dedicated group), owned by the account that runs Odoo.": {
+        "fr": "Appliquer chmod 600 au fichier (ou 640 avec un groupe dédié), propriété du compte qui exécute Odoo.",
+        "en": "Run chmod 600 on the file (or 640 with a dedicated group), owned by the account that runs Odoo.",
+    },
+    "Set listen_addresses = 'localhost' when Odoo runs on the same host; otherwise list only the needed address and filter the port with a firewall.": {
+        "fr": "Poser listen_addresses = 'localhost' quand Odoo tourne sur le même hôte ; sinon, n'y mettre que l'adresse nécessaire et filtrer le port par un pare-feu.",
+        "en": "Set listen_addresses = 'localhost' when Odoo runs on the same host; otherwise list only the needed address and filter the port with a firewall.",
+    },
+    "Set workers (about 2 x CPU + 1) with limit_time_real and limit_memory_hard, and route /websocket (/longpolling before Odoo 16) to the gevent port.": {
+        "fr": "Poser workers (environ 2 x CPU + 1) avec limit_time_real et limit_memory_hard, et diriger /websocket (/longpolling avant Odoo 16) vers le port gevent.",
+        "en": "Set workers (about 2 x CPU + 1) with limit_time_real and limit_memory_hard, and route /websocket (/longpolling before Odoo 16) to the gevent port.",
+    },
+    "Odoo and PostgreSQL configuration": {
+        "fr": "Configuration Odoo et PostgreSQL",
+        "en": "Odoo and PostgreSQL configuration",
+    },
+    "%s critical, %s warning(s), %s info": {
+        "fr": "%s critique(s), %s attention, %s info",
+        "en": "%s critical, %s warning(s), %s info",
+    },
+    "Master password (admin_passwd) missing": {
+        "fr": "Mot de passe maître (admin_passwd) absent",
+        "en": "Master password (admin_passwd) missing",
+    },
+    "Without admin_passwd, Odoo uses its built-in default « admin »: anyone who reaches the database manager can create, copy, drop or restore every database.": {
+        "fr": "Sans admin_passwd, Odoo prend sa valeur par défaut « admin » : quiconque atteint le gestionnaire de bases peut créer, copier, supprimer ou restaurer toutes les bases.",
+        "en": "Without admin_passwd, Odoo uses its built-in default « admin »: anyone who reaches the database manager can create, copy, drop or restore every database.",
+    },
+    "Master password (admin_passwd) trivial": {
+        "fr": "Mot de passe maître (admin_passwd) trivial",
+        "en": "Master password (admin_passwd) trivial",
+    },
+    "The master password is a well-known value, or equals the database user: it is the first one tried against the database manager, which can drop or download every database.": {
+        "fr": "Le mot de passe maître est une valeur connue, ou égale l'utilisateur de la base : c'est le premier essayé contre le gestionnaire de bases, qui peut supprimer ou télécharger toutes les bases.",
+        "en": "The master password is a well-known value, or equals the database user: it is the first one tried against the database manager, which can drop or download every database.",
+    },
+    "Master password (admin_passwd) shorter than 12 characters": {
+        "fr": "Mot de passe maître (admin_passwd) de moins de 12 caractères",
+        "en": "Master password (admin_passwd) shorter than 12 characters",
+    },
+    "A short master password is within reach of brute force against the database manager.": {
+        "fr": "Un mot de passe maître court est à la portée d'une attaque par force brute contre le gestionnaire de bases.",
+        "en": "A short master password is within reach of brute force against the database manager.",
+    },
+    "Use at least 12 random characters, ideally 20 or more, then restart Odoo.": {
+        "fr": "Prendre au moins 12 caractères aléatoires, idéalement 20 ou plus, puis redémarrer Odoo.",
+        "en": "Use at least 12 random characters, ideally 20 or more, then restart Odoo.",
+    },
+    "Master password (admin_passwd) empty": {
+        "fr": "Mot de passe maître (admin_passwd) vide",
+        "en": "Master password (admin_passwd) empty",
+    },
+    "An empty master password makes Odoo refuse every database manager operation: creating, copying, dropping and restoring databases through the web are disabled.": {
+        "fr": "Un mot de passe maître vide fait refuser par Odoo toute opération du gestionnaire de bases : créer, copier, supprimer et restaurer une base par le web sont désactivés.",
+        "en": "An empty master password makes Odoo refuse every database manager operation: creating, copying, dropping and restoring databases through the web are disabled.",
+    },
+    "Keep it so if nobody manages databases through the web; otherwise set a long random value.": {
+        "fr": "Le garder ainsi si personne ne gère les bases par le web ; sinon, poser une valeur longue et aléatoire.",
+        "en": "Keep it so if nobody manages databases through the web; otherwise set a long random value.",
+    },
+    "Master password (admin_passwd) stored hashed": {
+        "fr": "Mot de passe maître (admin_passwd) rangé haché",
+        "en": "Master password (admin_passwd) stored hashed",
+    },
+    "Odoo stores the master password as a PBKDF2 hash once it is changed from the database manager: its strength cannot be judged from the file.": {
+        "fr": "Odoo range le mot de passe maître en hachage PBKDF2 dès qu'on le change depuis le gestionnaire de bases : sa force ne se juge pas depuis le fichier.",
+        "en": "Odoo stores the master password as a PBKDF2 hash once it is changed from the database manager: its strength cannot be judged from the file.",
+    },
+    "Nothing to change if it was chosen long and random.": {
+        "fr": "Rien à changer s'il a été choisi long et aléatoire.",
+        "en": "Nothing to change if it was chosen long and random.",
+    },
+    "Database manager and database list enabled (list_db)": {
+        "fr": "Gestionnaire et liste des bases actifs (list_db)",
+        "en": "Database manager and database list enabled (list_db)",
+    },
+    "With list_db not False, /web/database/manager and /web/database/selector answer: they list the database names and offer backup, restore and drop, guarded only by the master password.": {
+        "fr": "Avec list_db différent de False, /web/database/manager et /web/database/selector répondent : ils listent le nom des bases et offrent sauvegarde, restauration et suppression, gardées par le seul mot de passe maître.",
+        "en": "With list_db not False, /web/database/manager and /web/database/selector answer: they list the database names and offer backup, restore and drop, guarded only by the master password.",
+    },
+    "Set list_db = False in production and manage the databases from the command line.": {
+        "fr": "Poser list_db = False en production et gérer les bases en ligne de commande.",
+        "en": "Set list_db = False in production and manage the databases from the command line.",
+    },
+    "No database filter (dbfilter)": {
+        "fr": "Aucun filtre de bases (dbfilter)",
+        "en": "No database filter (dbfilter)",
+    },
+    "Without dbfilter, every database of the PostgreSQL server is reachable from every hostname, through the selector or the db parameter.": {
+        "fr": "Sans dbfilter, toute base du serveur PostgreSQL est atteignable depuis tout nom d'hôte, par le sélecteur ou le paramètre db.",
+        "en": "Without dbfilter, every database of the PostgreSQL server is reachable from every hostname, through the selector or the db parameter.",
+    },
+    "Set dbfilter to a regular expression that matches only the databases this server serves.": {
+        "fr": "Poser dbfilter à une expression régulière qui ne retient que les bases que ce serveur sert.",
+        "en": "Set dbfilter to a regular expression that matches only the databases this server serves.",
+    },
+    "proxy_mode enabled while Odoo listens on all interfaces": {
+        "fr": "proxy_mode actif alors qu'Odoo écoute sur toutes les interfaces",
+        "en": "proxy_mode enabled while Odoo listens on all interfaces",
+    },
+    "With proxy_mode, Odoo trusts the X-Forwarded-For, X-Forwarded-Host and X-Forwarded-Proto headers: a client that reaches Odoo directly forges its address and the host name Odoo uses.": {
+        "fr": "Avec proxy_mode, Odoo croit les en-têtes X-Forwarded-For, X-Forwarded-Host et X-Forwarded-Proto : un client qui atteint Odoo directement falsifie son adresse et le nom d'hôte qu'Odoo utilise.",
+        "en": "With proxy_mode, Odoo trusts the X-Forwarded-For, X-Forwarded-Host and X-Forwarded-Proto headers: a client that reaches Odoo directly forges its address and the host name Odoo uses.",
+    },
+    "Bind Odoo to 127.0.0.1 (http_interface) so only the reverse proxy reaches it, or disable proxy_mode without a proxy.": {
+        "fr": "Lier Odoo à 127.0.0.1 (http_interface) pour que seul le proxy inverse l'atteigne, ou couper proxy_mode sans proxy.",
+        "en": "Bind Odoo to 127.0.0.1 (http_interface) so only the reverse proxy reaches it, or disable proxy_mode without a proxy.",
+    },
+    "Reverse proxy detected but proxy_mode disabled": {
+        "fr": "Proxy inverse détecté mais proxy_mode coupé",
+        "en": "Reverse proxy detected but proxy_mode disabled",
+    },
+    "nginx forwards requests to Odoo while proxy_mode is False: Odoo sees every client as the proxy itself, and builds http:// links behind an HTTPS proxy.": {
+        "fr": "nginx transmet les requêtes à Odoo alors que proxy_mode vaut False : Odoo voit chaque client comme le proxy lui-même, et construit des liens http:// derrière un proxy HTTPS.",
+        "en": "nginx forwards requests to Odoo while proxy_mode is False: Odoo sees every client as the proxy itself, and builds http:// links behind an HTTPS proxy.",
+    },
+    "Set proxy_mode = True and have nginx send the X-Forwarded-* headers.": {
+        "fr": "Poser proxy_mode = True et faire envoyer par nginx les en-têtes X-Forwarded-*.",
+        "en": "Set proxy_mode = True and have nginx send the X-Forwarded-* headers.",
+    },
+    "Odoo HTTP bound to all interfaces (http_interface)": {
+        "fr": "HTTP d'Odoo lié à toutes les interfaces (http_interface)",
+        "en": "Odoo HTTP bound to all interfaces (http_interface)",
+    },
+    "An empty http_interface (or xmlrpc_interface) or a wildcard address makes Odoo answer on every network interface, in clear HTTP, around any reverse proxy.": {
+        "fr": "Un http_interface (ou xmlrpc_interface) vide ou une adresse joker fait répondre Odoo sur chaque interface réseau, en HTTP clair, en contournant tout proxy inverse.",
+        "en": "An empty http_interface (or xmlrpc_interface) or a wildcard address makes Odoo answer on every network interface, in clear HTTP, around any reverse proxy.",
+    },
+    "Behind a reverse proxy, set http_interface = 127.0.0.1; otherwise filter the port with a firewall.": {
+        "fr": "Derrière un proxy inverse, poser http_interface = 127.0.0.1 ; sinon, filtrer le port par un pare-feu.",
+        "en": "Behind a reverse proxy, set http_interface = 127.0.0.1; otherwise filter the port with a firewall.",
+    },
+    "Odoo connects as the PostgreSQL superuser (db_user = postgres)": {
+        "fr": "Odoo se connecte en superutilisateur PostgreSQL (db_user = postgres)",
+        "en": "Odoo connects as the PostgreSQL superuser (db_user = postgres)",
+    },
+    "A superuser reads files and runs programs on the database server: a flaw in any module grants all of it. Odoo itself refuses to start with this user.": {
+        "fr": "Un superutilisateur lit des fichiers et lance des programmes sur le serveur de bases : une faille dans n'importe quel module livre tout cela. Odoo lui-même refuse de démarrer avec cet utilisateur.",
+        "en": "A superuser reads files and runs programs on the database server: a flaw in any module grants all of it. Odoo itself refuses to start with this user.",
+    },
+    "Create a dedicated role without superuser rights (createuser --createdb <role>) and set it in db_user.": {
+        "fr": "Créer un rôle dédié sans droits de superutilisateur (createuser --createdb <role>) et le poser dans db_user.",
+        "en": "Create a dedicated role without superuser rights (createuser --createdb <role>) and set it in db_user.",
+    },
+    "Configuration file with secrets readable by every account": {
+        "fr": "Fichier de configuration à secrets lisible par tous les comptes",
+        "en": "Configuration file with secrets readable by every account",
+    },
+    "The file holds the master password or the database password, and its mode lets any local account read it.": {
+        "fr": "Le fichier porte le mot de passe maître ou celui de la base, et ses droits permettent à tout compte local de le lire.",
+        "en": "The file holds the master password or the database password, and its mode lets any local account read it.",
+    },
+    "Configuration file with secrets readable by its group": {
+        "fr": "Fichier de configuration à secrets lisible par son groupe",
+        "en": "Configuration file with secrets readable by its group",
+    },
+    "The file holds the master password or the database password, and every member of its group can read it.": {
+        "fr": "Le fichier porte le mot de passe maître ou celui de la base, et tout membre de son groupe peut le lire.",
+        "en": "The file holds the master password or the database password, and every member of its group can read it.",
+    },
+    "Debug log level (log_level)": {
+        "fr": "Niveau de journal de débogage (log_level)",
+        "en": "Debug log level (log_level)",
+    },
+    "The debug levels write SQL queries, RPC requests and their answers to the log, personal data and tokens included.": {
+        "fr": "Les niveaux de débogage écrivent au journal les requêtes SQL, les requêtes RPC et leurs réponses, données personnelles et jetons compris.",
+        "en": "The debug levels write SQL queries, RPC requests and their answers to the log, personal data and tokens included.",
+    },
+    "Use log_level = info (or warn) in production.": {
+        "fr": "Prendre log_level = info (ou warn) en production.",
+        "en": "Use log_level = info (or warn) in production.",
+    },
+    "Threaded mode (workers = 0)": {
+        "fr": "Mode à fils d'exécution (workers = 0)",
+        "en": "Threaded mode (workers = 0)",
+    },
+    "A single process serves every request: no time or memory limit stops a runaway request. Fine for development, not for a production server.": {
+        "fr": "Un seul processus sert toutes les requêtes : aucune limite de temps ni de mémoire n'arrête une requête qui s'emballe. Bien pour le développement, pas pour un serveur de production.",
+        "en": "A single process serves every request: no time or memory limit stops a runaway request. Fine for development, not for a production server.",
+    },
+    "Demo data allowed (without_demo)": {
+        "fr": "Données de démonstration permises (without_demo)",
+        "en": "Demo data allowed (without_demo)",
+    },
+    "Without without_demo, Odoo loads demonstration data into the modules installed on a new database: fake users, partners and records.": {
+        "fr": "Sans without_demo, Odoo charge des données de démonstration dans les modules installés sur une nouvelle base : faux utilisateurs, partenaires et enregistrements.",
+        "en": "Without without_demo, Odoo loads demonstration data into the modules installed on a new database: fake users, partners and records.",
+    },
+    "Set without_demo = all.": {
+        "fr": "Poser without_demo = all.",
+        "en": "Set without_demo = all.",
+    },
+    "Odoo port listening on all interfaces": {
+        "fr": "Port d'Odoo en écoute sur toutes les interfaces",
+        "en": "Odoo port listening on all interfaces",
+    },
+    "A socket listens on this port on every interface (/proc/net/tcp and tcp6): Odoo is reachable from the network unless a firewall stops it.": {
+        "fr": "Une socket écoute sur ce port sur chaque interface (/proc/net/tcp et tcp6) : Odoo est atteignable depuis le réseau, sauf si un pare-feu l'arrête.",
+        "en": "A socket listens on this port on every interface (/proc/net/tcp and tcp6): Odoo is reachable from the network unless a firewall stops it.",
+    },
+    "Bind Odoo to 127.0.0.1 behind a reverse proxy, or filter the port with a firewall.": {
+        "fr": "Lier Odoo à 127.0.0.1 derrière un proxy inverse, ou filtrer le port par un pare-feu.",
+        "en": "Bind Odoo to 127.0.0.1 behind a reverse proxy, or filter the port with a firewall.",
+    },
+    "PostgreSQL port 5432 listening on all interfaces": {
+        "fr": "Port 5432 de PostgreSQL en écoute sur toutes les interfaces",
+        "en": "PostgreSQL port 5432 listening on all interfaces",
+    },
+    "PostgreSQL accepts connections from the network: only pg_hba.conf and the passwords protect the databases.": {
+        "fr": "PostgreSQL accepte des connexions du réseau : seuls pg_hba.conf et les mots de passe protègent les bases.",
+        "en": "PostgreSQL accepts connections from the network: only pg_hba.conf and the passwords protect the databases.",
+    },
+    "PostgreSQL listen_addresses covers all interfaces": {
+        "fr": "listen_addresses de PostgreSQL couvre toutes les interfaces",
+        "en": "PostgreSQL listen_addresses covers all interfaces",
+    },
+    "listen_addresses is '*' or a wildcard address: PostgreSQL listens on every interface.": {
+        "fr": "listen_addresses vaut '*' ou une adresse joker : PostgreSQL écoute sur chaque interface.",
+        "en": "listen_addresses is '*' or a wildcard address: PostgreSQL listens on every interface.",
+    },
+    "pg_hba.conf: trust authentication over the network": {
+        "fr": "pg_hba.conf : authentification trust par le réseau",
+        "en": "pg_hba.conf: trust authentication over the network",
+    },
+    "A host line with the trust method lets anyone who reaches the port connect as any role, superuser included, without a password.": {
+        "fr": "Une ligne host en méthode trust laisse quiconque atteint le port se connecter sous n'importe quel rôle, superutilisateur compris, sans mot de passe.",
+        "en": "A host line with the trust method lets anyone who reaches the port connect as any role, superuser included, without a password.",
+    },
+    "Replace trust with scram-sha-256, restrict the address to the Odoo host, then reload PostgreSQL.": {
+        "fr": "Remplacer trust par scram-sha-256, restreindre l'adresse à l'hôte d'Odoo, puis recharger PostgreSQL.",
+        "en": "Replace trust with scram-sha-256, restrict the address to the Odoo host, then reload PostgreSQL.",
+    },
+    "pg_hba.conf: trust authentication for local connections": {
+        "fr": "pg_hba.conf : authentification trust pour les connexions locales",
+        "en": "pg_hba.conf: trust authentication for local connections",
+    },
+    "Every local account can connect as any role, superuser included, without a password.": {
+        "fr": "Tout compte local peut se connecter sous n'importe quel rôle, superutilisateur compris, sans mot de passe.",
+        "en": "Every local account can connect as any role, superuser included, without a password.",
+    },
+    "Use peer for local connections and scram-sha-256 for host lines, then reload PostgreSQL.": {
+        "fr": "Prendre peer pour les connexions locales et scram-sha-256 pour les lignes host, puis recharger PostgreSQL.",
+        "en": "Use peer for local connections and scram-sha-256 for host lines, then reload PostgreSQL.",
+    },
+    "pg_hba.conf: line open to every address": {
+        "fr": "pg_hba.conf : ligne ouverte à toutes les adresses",
+        "en": "pg_hba.conf: line open to every address",
+    },
+    "The address is all, 0.0.0.0/0 or ::/0: any host may try to authenticate.": {
+        "fr": "L'adresse vaut all, 0.0.0.0/0 ou ::/0 : tout hôte peut tenter de s'authentifier.",
+        "en": "The address is all, 0.0.0.0/0 or ::/0: any host may try to authenticate.",
+    },
+    "Restrict the address to the Odoo host, then reload PostgreSQL.": {
+        "fr": "Restreindre l'adresse à l'hôte d'Odoo, puis recharger PostgreSQL.",
+        "en": "Restrict the address to the Odoo host, then reload PostgreSQL.",
+    },
+    "PostgreSQL configuration files not found": {
+        "fr": "Fichiers de configuration de PostgreSQL introuvables",
+        "en": "PostgreSQL configuration files not found",
+    },
+    "No postgresql.conf or pg_hba.conf in the usual places of this distribution: PostgreSQL runs elsewhere (db_host, a container) or in another data directory.": {
+        "fr": "Aucun postgresql.conf ni pg_hba.conf aux emplacements usuels de cette distribution : PostgreSQL tourne ailleurs (db_host, un conteneur) ou dans un autre dossier de données.",
+        "en": "No postgresql.conf or pg_hba.conf in the usual places of this distribution: PostgreSQL runs elsewhere (db_host, a container) or in another data directory.",
+    },
+    "Audit them where PostgreSQL runs; SHOW config_file; and SHOW hba_file; in psql give their paths.": {
+        "fr": "Les auditer là où PostgreSQL tourne ; SHOW config_file; et SHOW hba_file; dans psql donnent leurs chemins.",
+        "en": "Audit them where PostgreSQL runs; SHOW config_file; and SHOW hba_file; in psql give their paths.",
+    },
+    "PostgreSQL file not checked": {
+        "fr": "Fichier PostgreSQL non vérifié",
+        "en": "PostgreSQL file not checked",
+    },
+    "The file is not readable by this account, and reading it with sudo was declined or failed.": {
+        "fr": "Le fichier n'est pas lisible par ce compte, et sa lecture par sudo a été refusée ou a échoué.",
+        "en": "The file is not readable by this account, and reading it with sudo was declined or failed.",
+    },
+    "Run the audit again and accept « sudo cat », or check the file by hand.": {
+        "fr": "Relancer l'audit et accepter « sudo cat », ou vérifier le fichier à la main.",
+        "en": "Run the audit again and accept « sudo cat », or check the file by hand.",
+    },
+    "The audit reads local files only; nothing leaves this machine. The sockets and the PostgreSQL files are those of this machine.": {
+        "fr": "L'audit ne lit que des fichiers locaux ; rien ne quitte cette machine. Les sockets et les fichiers PostgreSQL sont ceux de cette machine.",
+        "en": "The audit reads local files only; nothing leaves this machine. The sockets and the PostgreSQL files are those of this machine.",
+    },
+    "PostgreSQL files read:": {
+        "fr": "Fichiers PostgreSQL lus :",
+        "en": "PostgreSQL files read:",
+    },
+    "Explanation": {
+        "fr": "Explication",
+        "en": "Explanation",
+    },
+    "Odoo config: audit": {
+        "fr": "🔎 Config Odoo : audit",
+        "en": "🔎 Odoo config: audit",
+    },
+    "Status of the configuration audits": {
+        "fr": "📋 État des audits de configuration",
+        "en": "📋 Status of the configuration audits",
+    },
+    "Audit the ERPLibre config.conf": {
+        "fr": "🧾 Auditer le config.conf d'ERPLibre",
+        "en": "🧾 Audit the ERPLibre config.conf",
+    },
+    "Audit a configuration file by path": {
+        "fr": "📂 Auditer un fichier de configuration par son chemin",
+        "en": "📂 Audit a configuration file by path",
+    },
+    "Odoo config: analysis": {
+        "fr": "📊 Config Odoo : analyse",
+        "en": "📊 Odoo config: analysis",
+    },
+    "Findings of a report, by severity": {
+        "fr": "🚨 Constats d'un rapport, par sévérité",
+        "en": "🚨 Findings of a report, by severity",
+    },
+    "Explanation of every check": {
+        "fr": "📖 Explication de chaque contrôle",
+        "en": "📖 Explanation of every check",
+    },
+    "These PostgreSQL files are not readable by this account:": {
+        "fr": "Ces fichiers PostgreSQL ne sont pas lisibles par ce compte :",
+        "en": "These PostgreSQL files are not readable by this account:",
+    },
+    "Minimum severity: critical, warning, info (Enter: all): ": {
+        "fr": "Sévérité minimale : critical, warning, info (Entrée : toutes) : ",
+        "en": "Minimum severity: critical, warning, info (Enter: all): ",
+    },
+    "Configuration file to audit: ": {
+        "fr": "Fichier de configuration à auditer : ",
+        "en": "Configuration file to audit: ",
+    },
+    "The two audits do not cover the same file.": {
+        "fr": "Les deux audits ne portent pas sur le même fichier.",
+        "en": "The two audits do not cover the same file.",
+    },
+    "Configuration file not readable:": {
+        "fr": "Fichier de configuration illisible :",
+        "en": "Configuration file not readable:",
+    },
+    "Read them with sudo? (y/N): ": {
+        "fr": "Les lire par sudo ? (o/N) : ",
+        "en": "Read them with sudo? (y/N): ",
+    },
+    "critical": {
+        "fr": "critique",
+        "en": "critical",
+    },
     # Security › menu (script/todo/todo.py prompt_execute_security)
     "ssh-audit - Configuration audit of an SSH server": {
         "fr": "🔐 ssh-audit - Audit de la configuration d'un serveur SSH",
@@ -3213,6 +3566,14 @@ TRANSLATIONS = {
     "Gitleaks - Secrets committed in the repositories": {
         "fr": "🕵️ Gitleaks - Secrets commités dans les dépôts",
         "en": "🕵️ Gitleaks - Secrets committed in the repositories",
+    },
+    "Configuration and host": {
+        "fr": "🏠 Configuration et hôte",
+        "en": "🏠 Configuration and host",
+    },
+    "Odoo and PostgreSQL configuration audit": {
+        "fr": "🧾 Audit de la configuration Odoo et PostgreSQL",
+        "en": "🧾 Odoo and PostgreSQL configuration audit",
     },
     # Security › clé SSH (script/todo/ssh_key_menu.py)
     "Cannot create the folder of the key:": {

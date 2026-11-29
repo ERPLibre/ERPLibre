@@ -195,6 +195,7 @@ from script.todo.qemu_usb_menu import QemuUsbMixin
 from script.todo.seal_menu import SealMenuMixin
 from script.todo.security_gitleaks import GitleaksMenuMixin
 from script.todo.security_lynis import LynisMenuMixin
+from script.todo.security_odoo_config import OdooConfigMenuMixin
 from script.todo.security_osv import OsvMenuMixin
 from script.todo.security_ssh_audit import SshAuditMenuMixin
 from script.todo.ssh_key_menu import SshKeyMenuMixin
@@ -299,6 +300,7 @@ class TODO(
     SshAuditMenuMixin,
     OsvMenuMixin,
     GitleaksMenuMixin,
+    OdooConfigMenuMixin,
     SshKeyMenuMixin,
     StreamDeckMenuMixin,
     SystemMenuMixin,
@@ -1394,6 +1396,7 @@ class TODO(
         "prompt_execute_ssh_audit": "ssh-audit",
         "prompt_execute_osv": "OSV-Scanner",
         "prompt_execute_gitleaks": "Gitleaks",
+        "prompt_execute_odoo_config": "Odoo config",
         "prompt_execute_python": "Python",
         "prompt_execute_container": "Docker / Podman",
         "prompt_execute_system": "System",
@@ -7261,6 +7264,12 @@ class TODO(
                     "Gitleaks - Secrets committed in the repositories"
                 )
             },
+            {"section": t("Configuration and host")},
+            {
+                "prompt_description": t(
+                    "Odoo and PostgreSQL configuration audit"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
 
@@ -7283,6 +7292,8 @@ class TODO(
                 self.prompt_execute_osv()
             elif status == "7":
                 self.prompt_execute_gitleaks()
+            elif status == "8":
+                self.prompt_execute_odoo_config()
             else:
                 print(t("Command not found !"))
 

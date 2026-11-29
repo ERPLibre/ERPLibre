@@ -616,6 +616,9 @@ class TestSecurityMenuNumbering(MenuCoherence, unittest.TestCase):
         "ssh-audit": "prompt_execute_ssh_audit",
         "OSV-Scanner": "prompt_execute_osv",
         "Gitleaks": "prompt_execute_gitleaks",
+        "Odoo and PostgreSQL configuration audit": (
+            "prompt_execute_odoo_config"
+        ),
     }
 
 
@@ -721,6 +724,26 @@ class TestGitleaksMenuNumbering(MenuCoherence, unittest.TestCase):
         "Compare two scans": "execute_gitleaks_compare",
         "Mark a finding as a false positive": "execute_gitleaks_ignore",
         "Export a scan to Markdown": "execute_gitleaks_export",
+    }
+
+
+class TestOdooConfigMenuNumbering(MenuCoherence, unittest.TestCase):
+    """Le sous-menu configuration Odoo et PostgreSQL, dans script/todo/security_odoo_config.py."""
+
+    SOURCE = TODO_DIR / "security_odoo_config.py"
+    ENTRY = "def prompt_execute_odoo_config(self):"
+    END = "def execute_odoocfg_status(self):"
+    MINIMUM = 6
+
+    EXPECTED = {
+        "Status of the configuration audits": "execute_odoocfg_status",
+        "Audit the ERPLibre config.conf": "execute_odoocfg_audit",
+        "Audit a configuration file by path": "execute_odoocfg_audit",
+        "Summary of a report": "execute_odoocfg_summary",
+        "Findings of a report, by severity": "execute_odoocfg_findings",
+        "Compare two audits": "execute_odoocfg_compare",
+        "Export a report to Markdown": "execute_odoocfg_export",
+        "Explanation of every check": "execute_odoocfg_checks",
     }
 
 
