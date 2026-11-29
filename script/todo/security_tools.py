@@ -149,6 +149,68 @@ def lire_json(chemin):
         return json.load(fichier)
 
 
+# --- Tableau de bord --------------------------------------------------------
+#
+# Chaque module d'outil expose `resume_tableau_de_bord(base=None)`, qui rend un
+# dict de `resume()` — ou une liste de ces dicts quand le module porte
+# plusieurs outils. La fonction lit SEULEMENT les rapports déjà rangés : elle
+# ne lance aucun outil, n'ouvre pas le réseau, répond vite, et ne lève jamais
+# (une lecture ratée rend ETAT_INCONNU avec la raison dans `titre`).
+
+ETAT_OK = "ok"
+ETAT_ATTENTION = "attention"
+ETAT_CRITIQUE = "critique"
+ETAT_INCONNU = "inconnu"
+ETAT_JAMAIS = "jamais"
+# Du plus grave au moins grave : l'ordre de tri du tableau de bord.
+ORDRE_ETATS = (
+    ETAT_CRITIQUE,
+    ETAT_ATTENTION,
+    ETAT_INCONNU,
+    ETAT_JAMAIS,
+    ETAT_OK,
+)
+_HORODATAGE_DOSSIER = re.compile(r"^(\d{8}-\d{6})_")
+
+
+def date_du_dossier(chemin):
+    """`AAAA-MM-JJ HH:MM` lu dans le nom d'un dossier d'exécution, ou ""."""
+    trouve = _HORODATAGE_DOSSIER.match(os.path.basename(chemin or ""))
+    if not trouve:
+        return ""
+    try:
+        moment = datetime.datetime.strptime(trouve.group(1), FORMAT_HORODATAGE)
+    except ValueError:
+        return ""
+    return moment.strftime("%Y-%m-%d %H:%M")
+
+
+def resume(outil, etat, titre, dossier="", details=(), cle=""):
+    """Une ligne du tableau de bord.
+
+    `outil` : nom affiché ; `etat` : une des constantes ETAT_* ; `titre` :
+    une phrase déjà traduite, sans secret ; `dossier` : l'exécution lue, dont
+    la date se déduit ; `details` : quelques lignes traduites ; `cle` : le
+    nom du dossier de rapports, `private/security/<cle>/`.
+    """
+    if etat not in ORDRE_ETATS:
+        etat = ETAT_INCONNU
+    return {
+        "outil": outil,
+        "cle": cle,
+        "etat": etat,
+        "titre": titre,
+        "date": date_du_dossier(dossier),
+        "dossier": dossier or "",
+        "details": [str(d) for d in details],
+    }
+
+
+def resume_jamais(outil, cle=""):
+    """La ligne d'un outil qui n'a encore aucune exécution rangée."""
+    return resume(outil, ETAT_JAMAIS, t("No run yet."), cle=cle)
+
+
 # --- Lancement -------------------------------------------------------------
 
 

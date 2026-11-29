@@ -2222,6 +2222,10 @@ TRANSLATIONS = {
         "fr": "L'installer dans un environnement dédié? (O/n) : ",
         "en": "Install it in a dedicated environment? (Y/n): ",
     },
+    "No run yet.": {
+        "fr": "Aucune exécution encore.",
+        "en": "No run yet.",
+    },
     # Security › ssh-audit (script/todo/security_ssh_audit.py)
     "usage error or crash of ssh-audit": {
         "fr": "erreur d'usage ou plantage de ssh-audit",
