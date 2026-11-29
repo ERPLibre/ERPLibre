@@ -4445,6 +4445,207 @@ TRANSLATIONS = {
         "fr": "L'export de l'image a échoué.",
         "en": "The image export failed.",
     },
+    # Security › testssl.sh (script/todo/security_testssl.py)
+    "On localhost, grade M is expected: the certificate names the domain, not localhost. Audit a server_name of the local nginx for the real grade.": {
+        "fr": "Sur localhost, la note M est attendue : le certificat nomme le domaine, pas localhost. Auditer un server_name du nginx local pour obtenir la vraie note.",
+        "en": "On localhost, grade M is expected: the certificate names the domain, not localhost. Audit a server_name of the local nginx for the real grade.",
+    },
+    "finished without error nor ambiguous result": {
+        "fr": "terminé sans erreur ni résultat ambigu",
+        "en": "finished without error nor ambiguous result",
+    },
+    "testssl.sh could not be started": {
+        "fr": "testssl.sh n'a pas pu être lancé",
+        "en": "testssl.sh could not be started",
+    },
+    "code reserved for a vulnerability scoring": {
+        "fr": "code réservé à une notation des vulnérabilités",
+        "en": "code reserved for a vulnerability scoring",
+    },
+    "%s day(s) left": {
+        "fr": "%s jour(s) restant(s)",
+        "en": "%s day(s) left",
+    },
+    "Quick audit: protocols, ciphers, certificate and vulnerabilities, no grade": {
+        "fr": "Audit rapide : protocoles, chiffrements, certificat et vulnérabilités, sans note",
+        "en": "Quick audit: protocols, ciphers, certificate and vulnerabilities, no grade",
+    },
+    "%s ambiguous result(s) or error(s) during the run": {
+        "fr": "%s résultat(s) ambigu(s) ou erreur(s) pendant l'exécution",
+        "en": "%s ambiguous result(s) or error(s) during the run",
+    },
+    "expired %s day(s) ago": {
+        "fr": "échu depuis %s jour(s)",
+        "en": "expired %s day(s) ago",
+    },
+    "no grade": {
+        "fr": "sans note",
+        "en": "no grade",
+    },
+    "Kind of audit:": {
+        "fr": "Type d'audit :",
+        "en": "Kind of audit:",
+    },
+    "Kind number (default: %s): ": {
+        "fr": "Numéro du type (défaut : %s) : ",
+        "en": "Kind number (default: %s): ",
+    },
+    "Minimum severity:": {
+        "fr": "Sévérité minimale :",
+        "en": "Minimum severity:",
+    },
+    "Severity number (default: %s): ": {
+        "fr": "Numéro de la sévérité (défaut : %s) : ",
+        "en": "Severity number (default: %s): ",
+    },
+    "Grade:": {
+        "fr": "Note :",
+        "en": "Grade:",
+    },
+    "Quick audit: no grade is computed.": {
+        "fr": "Audit rapide : aucune note n'est calculée.",
+        "en": "Quick audit: no grade is computed.",
+    },
+    "Addresses:": {
+        "fr": "Adresses :",
+        "en": "Addresses:",
+    },
+    "Score:": {
+        "fr": "Score :",
+        "en": "Score:",
+    },
+    "Findings by severity": {
+        "fr": "Constats par sévérité",
+        "en": "Findings by severity",
+    },
+    "testssl.sh: installation": {
+        "fr": "📦 testssl.sh : installation",
+        "en": "📦 testssl.sh: installation",
+    },
+    "Status of testssl.sh and its reports": {
+        "fr": "📋 État de testssl.sh et de ses rapports",
+        "en": "📋 Status of testssl.sh and its reports",
+    },
+    "Install or update testssl.sh": {
+        "fr": "📥 Installer ou mettre à jour testssl.sh",
+        "en": "📥 Install or update testssl.sh",
+    },
+    "testssl.sh: audit": {
+        "fr": "🔐 testssl.sh : audit",
+        "en": "🔐 testssl.sh: audit",
+    },
+    "Audit this machine (localhost:443)": {
+        "fr": "💻 Auditer cette machine (localhost:443)",
+        "en": "💻 Audit this machine (localhost:443)",
+    },
+    "Audit a server_name of the local nginx": {
+        "fr": "🌍 Auditer un server_name du nginx local",
+        "en": "🌍 Audit a server_name of the local nginx",
+    },
+    "testssl.sh: analysis": {
+        "fr": "📊 testssl.sh : analyse",
+        "en": "📊 testssl.sh: analysis",
+    },
+    "Findings of an audit by severity": {
+        "fr": "🚦 Constats d'un audit par sévérité",
+        "en": "🚦 Findings of an audit by severity",
+    },
+    "On this system, testssl.sh comes from EPEL.": {
+        "fr": "Sur ce système, testssl.sh vient d'EPEL.",
+        "en": "On this system, testssl.sh comes from EPEL.",
+    },
+    "No server_name listening with TLS found in the readable nginx site files:": {
+        "fr": "Aucun server_name à l'écoute en TLS dans les fichiers de sites nginx lisibles :",
+        "en": "No server_name listening with TLS found in the readable nginx site files:",
+    },
+    "testssl.sh connects to %s: TLS handshakes and the HTTP requests of the header checks. It asks the DNS resolver for the addresses, the reverse names and the CAA record. No other party is contacted: revocation checks (--phone-out) stay off.": {
+        "fr": "testssl.sh se connecte à %s : poignées de main TLS et requêtes HTTP des vérifications d'en-têtes. Il interroge le résolveur DNS pour les adresses, les noms inverses et l'enregistrement CAA. Aucun autre tiers n'est contacté : la vérification de révocation (--phone-out) reste désactivée.",
+        "en": "testssl.sh connects to %s: TLS handshakes and the HTTP requests of the header checks. It asks the DNS resolver for the addresses, the reverse names and the CAA record. No other party is contacted: revocation checks (--phone-out) stay off.",
+    },
+    "IPv6 addresses are tested too (-6).": {
+        "fr": "Les adresses IPv6 sont testées aussi (-6).",
+        "en": "IPv6 addresses are tested too (-6).",
+    },
+    "A full audit takes several minutes per address; the report is written at the end.": {
+        "fr": "Un audit complet prend plusieurs minutes par adresse ; le rapport s'écrit à la fin.",
+        "en": "A full audit takes several minutes per address; the report is written at the end.",
+    },
+    "problems of the scan itself": {
+        "fr": "problèmes de l'analyse elle-même",
+        "en": "problems of the scan itself",
+    },
+    "No finding at this severity.": {
+        "fr": "Aucun constat à cette sévérité.",
+        "en": "No finding at this severity.",
+    },
+    "Certificates": {
+        "fr": "Certificats",
+        "en": "Certificates",
+    },
+    "Expires": {
+        "fr": "Expire le",
+        "en": "Expires",
+    },
+    "Days left": {
+        "fr": "Jours restants",
+        "en": "Days left",
+    },
+    "Scan problems": {
+        "fr": "Problèmes de l'analyse",
+        "en": "Scan problems",
+    },
+    "Full audit, with the grade": {
+        "fr": "Audit complet, avec la note",
+        "en": "Full audit, with the grade",
+    },
+    "Exit code of testssl.sh:": {
+        "fr": "Code de sortie de testssl.sh :",
+        "en": "Exit code of testssl.sh:",
+    },
+    "testssl.sh did not complete the audit.": {
+        "fr": "testssl.sh n'a pas terminé l'audit.",
+        "en": "testssl.sh did not complete the audit.",
+    },
+    "testssl.sh report": {
+        "fr": "Rapport testssl.sh",
+        "en": "testssl.sh report",
+    },
+    "No grade: the scan was partial, or testssl.sh is too old to rate.": {
+        "fr": "Pas de note : l'analyse était partielle, ou testssl.sh est trop ancien pour noter.",
+        "en": "No grade: the scan was partial, or testssl.sh is too old to rate.",
+    },
+    "error that prevents the scan": {
+        "fr": "erreur qui empêche l'analyse",
+        "en": "error that prevents the scan",
+    },
+    "Certificate expires:": {
+        "fr": "Expiration du certificat :",
+        "en": "Certificate expires:",
+    },
+    "The scan was interrupted.": {
+        "fr": "L'analyse a été interrompue.",
+        "en": "The scan was interrupted.",
+    },
+    "testssl.sh installed:": {
+        "fr": "testssl.sh installé :",
+        "en": "testssl.sh installed:",
+    },
+    "testssl.sh version:": {
+        "fr": "Version de testssl.sh :",
+        "en": "testssl.sh version:",
+    },
+    "and more severe": {
+        "fr": "et plus grave",
+        "en": "and more severe",
+    },
+    "Also test the IPv6 addresses of %s? (y/N): ": {
+        "fr": "Tester aussi les adresses IPv6 de %s ? (o/N) : ",
+        "en": "Also test the IPv6 addresses of %s? (y/N): ",
+    },
+    "TLS port (default: %s): ": {
+        "fr": "Port TLS (défaut : %s) : ",
+        "en": "TLS port (default: %s): ",
+    },
     "high": {
         "fr": "élevée",
         "en": "high",
@@ -4513,6 +4714,10 @@ TRANSLATIONS = {
     "Trivy - Docker images and container files": {
         "fr": "🐳 Trivy - Images Docker et fichiers de conteneurs",
         "en": "🐳 Trivy - Docker images and container files",
+    },
+    "testssl.sh - TLS configuration of a server": {
+        "fr": "🪪 testssl.sh - Configuration TLS d'un serveur",
+        "en": "🪪 testssl.sh - TLS configuration of a server",
     },
     # Security › clé SSH (script/todo/ssh_key_menu.py)
     "Cannot create the folder of the key:": {

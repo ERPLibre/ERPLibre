@@ -199,6 +199,7 @@ from script.todo.security_lynis import LynisMenuMixin
 from script.todo.security_odoo_config import OdooConfigMenuMixin
 from script.todo.security_osv import OsvMenuMixin
 from script.todo.security_ssh_audit import SshAuditMenuMixin
+from script.todo.security_testssl import TestsslMenuMixin
 from script.todo.security_trivy import TrivyMenuMixin
 from script.todo.security_updates import SecurityUpdatesMenuMixin
 from script.todo.ssh_key_menu import SshKeyMenuMixin
@@ -307,6 +308,7 @@ class TODO(
     SecurityUpdatesMenuMixin,
     HygieneMenuMixin,
     TrivyMenuMixin,
+    TestsslMenuMixin,
     SshKeyMenuMixin,
     StreamDeckMenuMixin,
     SystemMenuMixin,
@@ -1406,6 +1408,7 @@ class TODO(
         "prompt_execute_security_updates": "Security updates",
         "prompt_execute_hygiene": "Host hygiene",
         "prompt_execute_trivy": "Trivy",
+        "prompt_execute_testssl": "testssl.sh",
         "prompt_execute_python": "Python",
         "prompt_execute_container": "Docker / Podman",
         "prompt_execute_system": "System",
@@ -7295,6 +7298,11 @@ class TODO(
                     "Trivy - Docker images and container files"
                 )
             },
+            {
+                "prompt_description": t(
+                    "testssl.sh - TLS configuration of a server"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
 
@@ -7325,6 +7333,8 @@ class TODO(
                 self.prompt_execute_hygiene()
             elif status == "11":
                 self.prompt_execute_trivy()
+            elif status == "12":
+                self.prompt_execute_testssl()
             else:
                 print(t("Command not found !"))
 

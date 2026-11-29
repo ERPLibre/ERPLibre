@@ -624,6 +624,7 @@ class TestSecurityMenuNumbering(MenuCoherence, unittest.TestCase):
         ),
         "Host hygiene": "prompt_execute_hygiene",
         "Trivy": "prompt_execute_trivy",
+        "testssl.sh": "prompt_execute_testssl",
     }
 
 
@@ -819,6 +820,27 @@ class TestTrivyMenuNumbering(MenuCoherence, unittest.TestCase):
         "Details of a finding": "execute_trivy_details",
         "Compare two scans": "execute_trivy_compare",
         "Export a report to Markdown": "execute_trivy_export",
+    }
+
+
+class TestTestsslMenuNumbering(MenuCoherence, unittest.TestCase):
+    """Le sous-menu testssl.sh, dans script/todo/security_testssl.py."""
+
+    SOURCE = TODO_DIR / "security_testssl.py"
+    ENTRY = "def prompt_execute_testssl(self):"
+    END = "def execute_testssl_status(self):"
+    MINIMUM = 7
+
+    EXPECTED = {
+        "Status of testssl.sh and its reports": "execute_testssl_status",
+        "Install or update testssl.sh": "execute_testssl_install",
+        "Audit this machine (localhost:443)": "execute_testssl_audit",
+        "Audit a server_name of the local nginx": "execute_testssl_audit",
+        "Audit a host typed by hand": "execute_testssl_audit",
+        "Summary of an audit": "execute_testssl_summary",
+        "Findings of an audit by severity": "execute_testssl_findings",
+        "Compare two audits": "execute_testssl_compare",
+        "Export an audit to Markdown": "execute_testssl_export",
     }
 
 
