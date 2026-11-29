@@ -34,6 +34,7 @@
         path="odoo17.0/addons/OCA_account-analytic"
         remote="OCA"
         revision="17.0"
+        freeze-revision="0968223a334306b8b98f5dd6a556b7b5b4291e35"
         groups="addons,odoo17.0"
     />
     <project
@@ -41,6 +42,7 @@
         path="odoo17.0/addons/OCA_account-budgeting"
         remote="OCA"
         revision="17.0"
+        freeze-revision="a61e0ece2b6cd91ea13ae904e92f1a05a161fc03"
         groups="addons,odoo17.0"
     />
     <project
@@ -48,6 +50,7 @@
         path="odoo17.0/addons/OCA_account-closing"
         remote="OCA"
         revision="17.0"
+        freeze-revision="e3cb59fa78a005760799e91d5e32f8b6bff2c33a"
         groups="addons,odoo17.0"
     />
     <project
@@ -55,6 +58,7 @@
         path="odoo17.0/addons/OCA_account-consolidation"
         remote="OCA"
         revision="17.0"
+        freeze-revision="dc101603a9a15fe4d151530dd7e5d772bc7066ac"
         groups="addons,odoo17.0"
     />
     <project
@@ -62,6 +66,7 @@
         path="odoo17.0/addons/OCA_account-financial-reporting"
         remote="OCA"
         revision="17.0"
+        freeze-revision="dc42bad0741f8daf5a034a94c914482fbc6a4a5b"
         groups="addons,odoo17.0"
     />
     <project
@@ -69,6 +74,7 @@
         path="odoo17.0/addons/OCA_account-financial-tools"
         remote="OCA"
         revision="17.0"
+        freeze-revision="8a83b97d6180b72dd41249e016d3e171aed47e3a"
         groups="addons,odoo17.0"
     />
     <project
@@ -76,6 +82,7 @@
         path="odoo17.0/addons/OCA_account-fiscal-rule"
         remote="OCA"
         revision="17.0"
+        freeze-revision="fdda244d64bb2a3dcd1bb0fa7db828ede10d5e2d"
         groups="addons,odoo17.0"
     />
     <project
@@ -83,6 +90,7 @@
         path="odoo17.0/addons/OCA_account-invoice-reporting"
         remote="OCA"
         revision="17.0"
+        freeze-revision="fe61f32fc0489322ffdfc0a2f03054a8432c8857"
         groups="addons,odoo17.0"
     />
     <project
@@ -90,6 +98,7 @@
         path="odoo17.0/addons/OCA_account-invoicing"
         remote="OCA"
         revision="17.0"
+        freeze-revision="593b1704865dfc19107b375dca2ba86ea64b41b6"
         groups="addons,odoo17.0"
     />
     <project
@@ -97,6 +106,7 @@
         path="odoo17.0/addons/OCA_account-payment"
         remote="OCA"
         revision="17.0"
+        freeze-revision="b124bbf62753dad2c3f22a1a5eff495ec129dd63"
         groups="addons,odoo17.0"
     />
     <project
@@ -104,6 +114,7 @@
         path="odoo17.0/addons/OCA_account-reconcile"
         remote="OCA"
         revision="17.0"
+        freeze-revision="a1a5155c10d2eefd08f7e6a833e3ddada0f009e5"
         groups="addons,odoo17.0"
     />
     <project
@@ -111,6 +122,7 @@
         path="odoo17.0/addons/OCA_apps-store"
         remote="OCA"
         revision="17.0"
+        freeze-revision="05bd1a57e492cce60633ed18974203b3a918a72e"
         groups="addons,odoo17.0"
     />
     <project
@@ -118,6 +130,7 @@
         path="odoo17.0/addons/OCA_bank-payment"
         remote="OCA"
         revision="17.0"
+        freeze-revision="cea05f5819513aeb383d2e2f3fa496f4cb5ff0ef"
         groups="addons,odoo17.0"
     />
     <project
@@ -125,14 +138,16 @@
         path="odoo17.0/addons/OCA_bank-statement-import"
         remote="OCA"
         revision="17.0"
+        freeze-revision="347d8850fd08606f7fb39bb92d864488f2cc8d20"
         groups="addons,odoo17.0"
     />
-    <project name="brand.git" path="odoo17.0/addons/OCA_brand" remote="OCA" revision="17.0" groups="addons,odoo17.0" />
+    <project name="brand.git" path="odoo17.0/addons/OCA_brand" remote="OCA" revision="17.0" freeze-revision="0e10a3e98a8cc4703b14d1725abdfe2166f3b46a" groups="addons,odoo17.0" />
     <project
         name="business-requirement.git"
         path="odoo17.0/addons/OCA_business-requirement"
         remote="OCA"
         revision="17.0"
+        freeze-revision="f5288cefe13a4d16640b67c291211cf8fbb0c12e"
         groups="addons,odoo17.0"
     />
     <project
@@ -140,6 +155,7 @@
         path="odoo17.0/addons/OCA_commission"
         remote="OCA"
         revision="17.0"
+        freeze-revision="c45fcd59df04306845d398f31b4c6f9140c21774"
         groups="addons,odoo17.0"
     />
     <project
@@ -147,6 +163,7 @@
         path="odoo17.0/addons/OCA_calendar"
         remote="OCA"
         revision="17.0"
+        freeze-revision="2fd9fb3560ae19742c86906aac7f492e03d3be1b"
         groups="addons,odoo17.0"
     />
     <project
@@ -154,6 +171,7 @@
         path="odoo17.0/addons/cetmix_cetmix-tower"
         remote="cetmix"
         revision="17.0"
+        freeze-revision="4df2c26b8c052faa173f5ae0812d93ff6dabc187"
         groups="addons,odoo17.0"
     />
     <project
@@ -161,6 +179,7 @@
         path="odoo17.0/addons/OCA_community-data-files"
         remote="OCA"
         revision="17.0"
+        freeze-revision="0f3e999755c8870f63608f04faa1a26dcfc9b808"
         groups="addons,odoo17.0"
     />
     <project
@@ -168,6 +187,7 @@
         path="odoo17.0/addons/OCA_connector-ecommerce"
         remote="OCA"
         revision="17.0"
+        freeze-revision="e4f3d06e9121162e550603eb22d2e343aaab99c8"
         groups="addons,odoo17.0"
     />
     <project
@@ -175,6 +195,7 @@
         path="odoo17.0/addons/OCA_connector-interfaces"
         remote="OCA"
         revision="17.0"
+        freeze-revision="5d3c85c6114b20954d6ed8d8c62353d21860491b"
         groups="addons,odoo17.0"
     />
     <project
@@ -182,6 +203,7 @@
         path="odoo17.0/addons/OCA_connector-jira"
         remote="OCA"
         revision="17.0"
+        freeze-revision="7785d966c494daa28603053148a9dd9c85d82bdc"
         groups="addons,odoo17.0"
     />
     <project
@@ -189,6 +211,7 @@
         path="odoo17.0/addons/OCA_connector-telephony"
         remote="OCA"
         revision="17.0"
+        freeze-revision="56b60f41359848a8065711497672c45bc90e9d1e"
         groups="addons,odoo17.0"
     />
     <project
@@ -196,6 +219,7 @@
         path="odoo17.0/addons/OCA_connector"
         remote="OCA"
         revision="17.0"
+        freeze-revision="d14307d8021c506bc70ef7f0b271f7addbabe248"
         groups="addons,odoo17.0"
     />
     <project
@@ -203,6 +227,7 @@
         path="odoo17.0/addons/OCA_contract"
         remote="OCA"
         revision="17.0"
+        freeze-revision="4174acf54d17a19051d21415a4d69fa5892f522b"
         groups="addons,odoo17.0"
     />
     <project
@@ -210,14 +235,16 @@
         path="odoo17.0/addons/OCA_credit-control"
         remote="OCA"
         revision="17.0"
+        freeze-revision="8c8b529299292c47ec4c2ecf7d4bdd896ded4342"
         groups="addons,odoo17.0"
     />
-    <project name="crm.git" path="odoo17.0/addons/OCA_crm" remote="OCA" revision="17.0" groups="addons,odoo17.0" />
+    <project name="crm.git" path="odoo17.0/addons/OCA_crm" remote="OCA" revision="17.0" freeze-revision="5f7b4484fbd7346d6bc941ad9309d565a5092712" groups="addons,odoo17.0" />
     <project
         name="currency.git"
         path="odoo17.0/addons/OCA_currency"
         remote="OCA"
         revision="17.0"
+        freeze-revision="a59b2fb8c7cea780c760a567c430769ba1d69796"
         groups="addons,odoo17.0"
     />
     <project
@@ -225,15 +252,17 @@
         path="odoo17.0/addons/OCA_data-protection"
         remote="OCA"
         revision="17.0"
+        freeze-revision="20bb4c2d8c8c54d07c0da00f0aff12911231fe88"
         groups="addons,odoo17.0"
     />
-    <project name="ddmrp.git" path="odoo17.0/addons/OCA_ddmrp" remote="OCA" revision="17.0" groups="addons,odoo17.0" />
-    <project name="dms.git" path="odoo17.0/addons/OCA_dms" remote="OCA" revision="17.0" groups="addons,odoo17.0" />
+    <project name="ddmrp.git" path="odoo17.0/addons/OCA_ddmrp" remote="OCA" revision="17.0" freeze-revision="80a7d8999fed75f79ece158e959a06aa2505326c" groups="addons,odoo17.0" />
+    <project name="dms.git" path="odoo17.0/addons/OCA_dms" remote="OCA" revision="17.0" freeze-revision="ea28e80ae4c5ba663a7e5231fa1697624eb6d696" groups="addons,odoo17.0" />
     <project
         name="delivery-carrier.git"
         path="odoo17.0/addons/OCA_delivery-carrier"
         remote="OCA"
         revision="17.0"
+        freeze-revision="a048a90abdb40ac47597347aee804499897e8ce6"
         groups="addons,odoo17.0"
     />
     <project
@@ -241,11 +270,13 @@
         path="odoo17.0/addons/dhongu_deltatech"
         remote="dhongu"
         revision="17.0"
+        freeze-revision="e97ac5b68133bc0f3160d9c57170bd181806092a"
         groups="addons,odoo17.0"
     />
     <project
         name="development.git"
         revision="17.0"
+        freeze-revision="d49fa4782ec3cc3bae80a1a218b9954883bf0c2d"
         path="odoo17.0/addons/MathBenTech_development"
         remote="ERPLibre_origin_MathBenTech"
         fork-upstream-remote="MathBenTech"
@@ -257,7 +288,9 @@
         remote="ERPLibre_origin_odoo"
         fork-upstream-remote="odoo"
         fork-upstream="17.0"
+        fork-upstream-freeze-revision="0f218a00cdbec5040040f6d0618b614ce97f79a5"
         revision="17.0"
+        freeze-revision="0f218a00cdbec5040040f6d0618b614ce97f79a5"
         groups="addons,odoo17.0"
     />
     <project
@@ -265,6 +298,7 @@
         path="odoo17.0/addons/OCA_donation"
         remote="OCA"
         revision="17.0"
+        freeze-revision="bcb34ec2e2003c699f64f5ccbb382b80fa98a6d5"
         groups="addons,odoo17.0"
     />
     <project
@@ -272,30 +306,34 @@
         path="odoo17.0/addons/OCA_e-commerce"
         remote="OCA"
         revision="17.0"
+        freeze-revision="b16c76db8142d53b3aaf0eb40747c2544fbd478d"
         groups="addons,odoo17.0"
     />
-    <project name="edi.git" path="odoo17.0/addons/OCA_edi" remote="OCA" revision="17.0" groups="addons,odoo17.0" />
+    <project name="edi.git" path="odoo17.0/addons/OCA_edi" remote="OCA" revision="17.0" freeze-revision="edaf6b978a09cc1a6dcea5e097b43f5cad8b7151" groups="addons,odoo17.0" />
     <project
         name="erplibre_addons.git"
         path="odoo17.0/addons/ERPLibre_erplibre_addons"
         remote="ERPLibre"
         revision="17.0"
+        freeze-revision="3c29832ca1958af468d3d2fb13761e19ca81b5b1"
         groups="addons,base,odoo17.0"
     />
-    <project name="event.git" path="odoo17.0/addons/OCA_event" remote="OCA" revision="17.0" groups="addons,odoo17.0" />
+    <project name="event.git" path="odoo17.0/addons/OCA_event" remote="OCA" revision="17.0" freeze-revision="1eb0bc88d989b699e7b824120dd0febc2ba2ba9c" groups="addons,odoo17.0" />
     <project
         name="field-service.git"
         path="odoo17.0/addons/OCA_field-service"
         remote="OCA"
         revision="17.0"
+        freeze-revision="99bd29e008dd1fc4219fa2743a951bfadc57d8eb"
         groups="addons,odoo17.0"
     />
-    <project name="fleet.git" path="odoo17.0/addons/OCA_fleet" remote="OCA" revision="17.0" groups="addons,odoo17.0" />
+    <project name="fleet.git" path="odoo17.0/addons/OCA_fleet" remote="OCA" revision="17.0" freeze-revision="c656251eccd978384a6a5a4e92f59219f4066c03" groups="addons,odoo17.0" />
     <project
         name="geospatial.git"
         path="odoo17.0/addons/OCA_geospatial"
         remote="OCA"
         revision="17.0"
+        freeze-revision="f9dbe39a9d2b7372c1e377be6044b038e64be2c0"
         groups="addons,odoo17.0"
     />
     <project
@@ -303,14 +341,16 @@
         path="odoo17.0/addons/OCA_helpdesk"
         remote="OCA"
         revision="17.0"
+        freeze-revision="8fa2ed33bfbed952317430480746091093056005"
         groups="addons,odoo17.0"
     />
-    <project name="hr.git" path="odoo17.0/addons/OCA_hr" remote="OCA" revision="17.0" groups="addons,odoo17.0" />
+    <project name="hr.git" path="odoo17.0/addons/OCA_hr" remote="OCA" revision="17.0" freeze-revision="f4e0c5e141ddfaca9ba909aa39f90bbaf3f1145f" groups="addons,odoo17.0" />
     <project
         name="hr-holidays.git"
         path="odoo17.0/addons/OCA_hr-holidays"
         remote="OCA"
         revision="17.0"
+        freeze-revision="9e6b436c768e70a3be3c955feb9ba2d04e30bfc0"
         groups="addons,odoo17.0"
     />
     <project
@@ -318,6 +358,7 @@
         path="odoo17.0/addons/OCA_interface-github"
         remote="OCA"
         revision="17.0"
+        freeze-revision="896245e977ff63d4bf837ce06c74b7638b0bfd3d"
         groups="addons,odoo17.0"
     />
     <project
@@ -325,6 +366,7 @@
         path="odoo17.0/addons/OCA_knowledge"
         remote="OCA"
         revision="17.0"
+        freeze-revision="9f762d7a140eea834191dbfb34fd59bdd0615da7"
         groups="addons,odoo17.0"
     />
     <project
@@ -332,6 +374,7 @@
         path="odoo17.0/addons/OCA_l10n-canada"
         remote="OCA"
         revision="17.0"
+        freeze-revision="79091fb555e923df2de4ac80de3ae03bc9a3e23c"
         groups="addons,odoo17.0"
     />
     <project
@@ -339,6 +382,7 @@
         path="odoo17.0/addons/OCA_maintenance"
         remote="OCA"
         revision="17.0"
+        freeze-revision="6a4b7b99b404c1d79a7010c12ca4bc582d3b03d9"
         groups="addons,odoo17.0"
     />
     <project
@@ -346,6 +390,7 @@
         path="odoo17.0/addons/OCA_management-system"
         remote="OCA"
         revision="17.0"
+        freeze-revision="7bd2f4125adf910bfb633fb6b5a7f3587da1854f"
         groups="addons,odoo17.0"
     />
     <project
@@ -353,6 +398,7 @@
         path="odoo17.0/addons/OCA_manufacture"
         remote="OCA"
         revision="17.0"
+        freeze-revision="6bb798c12b0a9cf863914f1d8d1a249275e99523"
         groups="addons,odoo17.0"
     />
     <project
@@ -360,6 +406,7 @@
         path="odoo17.0/addons/OCA_margin-analysis"
         remote="OCA"
         revision="17.0"
+        freeze-revision="3a655bac1791d669a8db0a3cc6c24b2f0b751f58"
         groups="addons,odoo17.0"
     />
     <!--    <project-->
@@ -374,6 +421,7 @@
         path="odoo17.0/addons/OCA_mis-builder"
         remote="OCA"
         revision="17.0"
+        freeze-revision="f988072ad9c58089650274041dc38d3e6cea54d6"
         groups="addons,odoo17.0"
     />
     <project
@@ -381,6 +429,7 @@
         path="odoo17.0/addons/OCA_multi-company"
         remote="OCA"
         revision="17.0"
+        freeze-revision="51ab5fe83465de93c307ba2cfdce1f7c6661e4f6"
         groups="addons,odoo17.0"
     />
     <!--    <project-->
@@ -402,6 +451,7 @@
         path="odoo17.0/addons/camptocamp_odoo-cloud-platform"
         remote="camptocamp"
         revision="17.0"
+        freeze-revision="5108bfe728ffe0281863deb59ac149ca9e367a83"
         groups="addons,odoo17.0"
     />
     <project
@@ -410,6 +460,7 @@
         remote="ERPLibre_origin_TechnoLibre"
         fork-upstream-remote="TechnoLibre"
         revision="17.0"
+        freeze-revision="ddfeb685b68f114d62613408ab3b0cfb2d9d9796"
         groups="addons,odoo17.0,code_generator,image_db"
     />
     <project
@@ -418,6 +469,7 @@
         remote="ERPLibre_origin_TechnoLibre"
         fork-upstream-remote="TechnoLibre"
         revision="17.0"
+        freeze-revision="0627a182d4a6e2bf70cb8a82b0827cb14c1cadda"
         groups="addons,odoo17.0,code_generator,image_db"
     />
     <!-- L'amont novacode-nl/odoo-formio n'est plus publié : le fork
@@ -428,6 +480,7 @@
         remote="ERPLibre_origin_novacode-nl"
         fork-upstream-remote="ERPLibre_origin_novacode-nl"
         revision="17.0"
+        freeze-revision="fb7e14a38292535d0d1e855c1965f450978c9a9d"
         groups="addons,odoo17.0"
     />
     <project
@@ -435,6 +488,7 @@
         path="odoo17.0/addons/muk-it_odoo-modules"
         remote="muk-it"
         revision="17.0"
+        freeze-revision="b56ae0f49ec281c7b021dd42f383d9fa61e4f3e2"
         groups="addons,odoo17.0"
     />
     <project
@@ -447,6 +501,7 @@
         fork-upstream-freeze-revision="b64d74a6d330650901fa6f198574bc10eb73d3f8"
         clone-depth="10"
         revision="ERPLibre/17.0"
+        freeze-revision="4dfab1ddf79a3bb5d90621722d39c5d37379caa3"
         groups="odoo,odoo17.0"
     />
     <project
@@ -454,6 +509,7 @@
         path="odoo17.0/addons/odoomates_odooapps"
         remote="odoomates"
         revision="17.0"
+        freeze-revision="3aff15011e2cf8091a36b1aec70b49aa7f6463c7"
         groups="addons,odoo17.0"
     />
     <project
@@ -461,6 +517,7 @@
         path="odoo17.0/addons/OmniaGit_odooplm"
         remote="OmniaGit"
         revision="17.0"
+        freeze-revision="5cd553ab0045f6c30e254cdc51de51270437b916"
         groups="addons,odoo17.0"
     />
     <project
@@ -468,6 +525,7 @@
         path="odoo17.0/addons/openeducat_openeducat_erp"
         remote="openeducat"
         revision="17.0"
+        freeze-revision="27c27c8eeda1f455b026fad8b4fdf2523daf2ab8"
         groups="addons,odoo17.0"
     />
     <project
@@ -475,6 +533,7 @@
         path="odoo17.0/addons/OCA_operating-unit"
         remote="OCA"
         revision="17.0"
+        freeze-revision="31b46363027273f7a0cd02133098680b427d9ce2"
         groups="addons,odoo17.0"
     />
     <project
@@ -482,14 +541,16 @@
         path="odoo17.0/addons/OCA_partner-contact"
         remote="OCA"
         revision="17.0"
+        freeze-revision="d06e23bdd3ef8867a223b055cd2fa597c0836952"
         groups="addons,odoo17.0"
     />
-    <project name="pos.git" path="odoo17.0/addons/OCA_pos" remote="OCA" revision="17.0" groups="addons,odoo17.0" />
+    <project name="pos.git" path="odoo17.0/addons/OCA_pos" remote="OCA" revision="17.0" freeze-revision="f4f93f2acfeab277278dd081054f37d407e141c3" groups="addons,odoo17.0" />
     <project
         name="product-attribute.git"
         path="odoo17.0/addons/OCA_product-attribute"
         remote="OCA"
         revision="17.0"
+        freeze-revision="2ccea60359e8b0eff535f74299c7fd0d03b3f833"
         groups="addons,odoo17.0"
     />
     <project
@@ -497,6 +558,7 @@
         path="odoo17.0/addons/OCA_product-configurator"
         remote="OCA"
         revision="17.0"
+        freeze-revision="96104b04d8c141d2628ed17adac3e648482adef4"
         groups="addons,odoo17.0"
     />
     <project
@@ -504,6 +566,7 @@
         path="odoo17.0/addons/OCA_product-pack"
         remote="OCA"
         revision="17.0"
+        freeze-revision="af89522cfee070edfe87bfa6513f13676067cbf1"
         groups="addons,odoo17.0"
     />
     <project
@@ -511,6 +574,7 @@
         path="odoo17.0/addons/OCA_product-variant"
         remote="OCA"
         revision="17.0"
+        freeze-revision="682dbf3b9e1ba718f44df04b4329cd0eb5f4377c"
         groups="addons,odoo17.0"
     />
     <project
@@ -518,6 +582,7 @@
         path="odoo17.0/addons/OCA_project-reporting"
         remote="OCA"
         revision="17.0"
+        freeze-revision="f35cd76ce1972a19fec1f75dfca8e2d5d5447746"
         groups="addons,odoo17.0"
     />
     <project
@@ -525,6 +590,7 @@
         path="odoo17.0/addons/OCA_project-agile"
         remote="OCA"
         revision="17.0"
+        freeze-revision="d30c57d999230e2de6ff7c633da69b350e638af3"
         groups="addons,odoo17.0"
     />
     <project
@@ -532,6 +598,7 @@
         path="odoo17.0/addons/OCA_project"
         remote="OCA"
         revision="17.0"
+        freeze-revision="5dd0fcabe8b544ffa88423a72a4c8f20f387d552"
         groups="addons,odoo17.0"
     />
     <project
@@ -539,17 +606,19 @@
         path="odoo17.0/addons/OCA_purchase-workflow"
         remote="OCA"
         revision="17.0"
+        freeze-revision="25e2a29cd96ff388eecbfa1623dc32f27649a1f7"
         groups="addons,odoo17.0"
     />
-    <project name="queue.git" path="odoo17.0/addons/OCA_queue" remote="OCA" revision="17.0" groups="addons,odoo17.0" />
+    <project name="queue.git" path="odoo17.0/addons/OCA_queue" remote="OCA" revision="17.0" freeze-revision="983b6adc1aa780c3d69247cd2d5cadc91bcffe82" groups="addons,odoo17.0" />
     <project
         name="reporting-engine.git"
         path="odoo17.0/addons/OCA_reporting-engine"
         remote="OCA"
         revision="17.0"
+        freeze-revision="3d20e3dab0e7c9a53cb96897ac33098562434612"
         groups="addons,odoo17.0"
     />
-    <project name="rma.git" path="odoo17.0/addons/OCA_rma" remote="OCA" revision="17.0" groups="addons,odoo17.0" />
+    <project name="rma.git" path="odoo17.0/addons/OCA_rma" remote="OCA" revision="17.0" freeze-revision="e657acab48f0084dc499c27d46ca0a7c47a33445" groups="addons,odoo17.0" />
     <!--    <project-->
     <!--        name="saas-addons.git"-->
     <!--        path="odoo17.0/addons/it-projects-llc_saas-addons"-->
@@ -562,6 +631,7 @@
         path="odoo17.0/addons/OCA_sale-reporting"
         remote="OCA"
         revision="17.0"
+        freeze-revision="423168e324a1afb50199ac575ba2fb18e52edbfa"
         groups="addons,odoo17.0"
     />
     <project
@@ -569,6 +639,7 @@
         path="odoo17.0/addons/OCA_sale-workflow"
         remote="OCA"
         revision="17.0"
+        freeze-revision="21e91275c6bf6864e51fe7d8d7a5c3005c7f15cc"
         groups="addons,odoo17.0"
     />
     <project
@@ -576,6 +647,7 @@
         path="odoo17.0/addons/OCA_server-auth"
         remote="OCA"
         revision="17.0"
+        freeze-revision="d13768ac5608e1709cf965b36dd94ed1f404043e"
         groups="addons,odoo17.0"
     />
     <project
@@ -583,6 +655,7 @@
         path="odoo17.0/addons/OCA_server-backend"
         remote="OCA"
         revision="17.0"
+        freeze-revision="65783b78c2fc7720b5a1d7e4199ed30853517b1f"
         groups="addons,odoo17.0"
     />
     <project
@@ -590,6 +663,7 @@
         path="odoo17.0/addons/OCA_server-brand"
         remote="OCA"
         revision="17.0"
+        freeze-revision="220e8244e8ffefadfb40799e5551a908f26b776c"
         groups="addons,odoo17.0"
     />
     <project
@@ -597,6 +671,7 @@
         path="odoo17.0/addons/OCA_server-env"
         remote="OCA"
         revision="17.0"
+        freeze-revision="924a96b564a9e09f9249f2a6954108625a150a03"
         groups="addons,odoo17.0"
     />
     <project
@@ -604,6 +679,7 @@
         path="odoo17.0/addons/OCA_server-tools"
         remote="OCA"
         revision="17.0"
+        freeze-revision="ecb2422e2b0bee9412c676f159f661fc8316c6e4"
         groups="addons,odoo17.0"
     />
     <project
@@ -611,14 +687,16 @@
         path="odoo17.0/addons/OCA_server-ux"
         remote="OCA"
         revision="17.0"
+        freeze-revision="d3db411c948e021a2f81539e97d0ace8cc47c68b"
         groups="addons,odoo17.0"
     />
-    <project name="sign.git" revision="17.0" path="odoo17.0/addons/OCA_sign" remote="OCA" groups="addons,odoo17.0" />
+    <project name="sign.git" revision="17.0" freeze-revision="72e2ca22312ecb36a84cf92cdfc2a019c0efe656" path="odoo17.0/addons/OCA_sign" remote="OCA" groups="addons,odoo17.0" />
     <project
         name="shift-planning.git"
         path="odoo17.0/addons/OCA_shift-planning"
         remote="OCA"
         revision="17.0"
+        freeze-revision="6763afe82ef83b420c9e37c77ad6d024eb0894b1"
         groups="addons,odoo17.0"
     />
     <project
@@ -626,6 +704,7 @@
         path="odoo17.0/addons/OCA_social"
         remote="OCA"
         revision="17.0"
+        freeze-revision="a50ae051891389b4b60950e34f4abd490125dbc0"
         groups="addons,odoo17.0"
     />
     <project
@@ -633,6 +712,7 @@
         path="odoo17.0/addons/OCA_survey"
         remote="OCA"
         revision="17.0"
+        freeze-revision="48f62522b1835f8a03d891bc848aa09bf04fd4ab"
         groups="addons,odoo17.0"
     />
     <project
@@ -640,6 +720,7 @@
         path="odoo17.0/addons/OCA_stock-logistics-warehouse"
         remote="OCA"
         revision="17.0"
+        freeze-revision="9dea8eb7f457d5d2910457d5f27672992e76f2f9"
         groups="addons,odoo17.0"
     />
     <project
@@ -647,6 +728,7 @@
         path="odoo17.0/addons/OCA_storage"
         remote="OCA"
         revision="17.0"
+        freeze-revision="ca0c6736133e6c1e165e2aa639b76f977eefbe17"
         groups="addons,odoo17.0"
     />
     <project
@@ -654,6 +736,7 @@
         path="odoo17.0/addons/OCA_timesheet"
         remote="OCA"
         revision="17.0"
+        freeze-revision="2ae097e8dd6efa5b9d59e51a2b3f7afb6d8e8693"
         groups="addons,odoo17.0"
     />
     <project
@@ -661,6 +744,7 @@
         path="odoo17.0/addons/OCA_vertical-association"
         remote="OCA"
         revision="17.0"
+        freeze-revision="c26fa147cbacccd52d5790520a0c5c3e280a5a4d"
         groups="addons,odoo17.0"
     />
     <project
@@ -668,6 +752,7 @@
         path="odoo17.0/addons/OCA_vertical-hotel"
         remote="OCA"
         revision="17.0"
+        freeze-revision="4c9e4e5ad553c0af1275dd29e55f56b3f72ba2b8"
         groups="addons,odoo17.0"
     />
     <project
@@ -675,6 +760,7 @@
         path="odoo17.0/addons/OCA_vertical-isp"
         remote="OCA"
         revision="17.0"
+        freeze-revision="eb5ce770e5f654937ca2b6fee8c37a13a786d326"
         groups="addons,odoo17.0"
     />
     <project
@@ -682,14 +768,16 @@
         path="odoo17.0/addons/OCA_vertical-travel"
         remote="OCA"
         revision="17.0"
+        freeze-revision="26b01175d26c71422de6105c71f73ce944f159d7"
         groups="addons,odoo17.0"
     />
-    <project name="web.git" path="odoo17.0/addons/OCA_web" remote="OCA" revision="17.0" groups="addons,odoo17.0" />
+    <project name="web.git" path="odoo17.0/addons/OCA_web" remote="OCA" revision="17.0" freeze-revision="fca94d54d40fdff8a5a902e438154f4e5a60b094" groups="addons,odoo17.0" />
     <project
         name="website-cms.git"
         path="odoo17.0/addons/OCA_website-cms"
         remote="OCA"
         revision="17.0"
+        freeze-revision="6145bb9cc0bca2d1ca16257682cb7e2d90b927fb"
         groups="addons,odoo17.0"
     />
     <project
@@ -697,7 +785,8 @@
         path="odoo17.0/addons/OCA_website"
         remote="OCA"
         revision="17.0"
+        freeze-revision="c61ce07a60eec9fd45d61b813b6de72bb465e1f9"
         groups="addons,odoo17.0"
     />
-    <project name="wms.git" path="odoo17.0/addons/OCA_wms" remote="OCA" revision="17.0" groups="addons,odoo17.0" />
+    <project name="wms.git" path="odoo17.0/addons/OCA_wms" remote="OCA" revision="17.0" freeze-revision="10d119626adc7518cd272d43dab3a1a2081ead10" groups="addons,odoo17.0" />
 </manifest>
