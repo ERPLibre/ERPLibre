@@ -2173,6 +2173,55 @@ TRANSLATIONS = {
         "fr": "Solution",
         "en": "Solution",
     },
+    # Security › socle des outils (script/todo/security_tools.py)
+    "No installation path known here, see:": {
+        "fr": "Aucune voie d'installation connue ici, voir :",
+        "en": "No installation path known here, see:",
+    },
+    "Install %s through the package manager? (Y/n): ": {
+        "fr": "Installer %s par le gestionnaire de paquets? (O/n) : ",
+        "en": "Install %s through the package manager? (Y/n): ",
+    },
+    "No checksum published for %s": {
+        "fr": "Aucune somme de contrôle publiée pour %s",
+        "en": "No checksum published for %s",
+    },
+    "Download the latest release of %s from GitHub, check its SHA-256 sum, and install it in %s.": {
+        "fr": "Télécharger la dernière release de %s depuis GitHub, vérifier sa somme SHA-256, et l'installer dans %s.",
+        "en": "Download the latest release of %s from GitHub, check its SHA-256 sum, and install it in %s.",
+    },
+    "Checksum mismatch for %s": {
+        "fr": "Somme de contrôle différente pour %s",
+        "en": "Checksum mismatch for %s",
+    },
+    "The package manager did not install %s; trying another way.": {
+        "fr": "Le gestionnaire de paquets n'a pas installé %s ; essai d'une autre voie.",
+        "en": "The package manager did not install %s; trying another way.",
+    },
+    "Installed:": {
+        "fr": "Installé :",
+        "en": "Installed:",
+    },
+    "%s is not in the PATH; TODO finds the tool anyway.": {
+        "fr": "%s n'est pas dans le PATH ; TODO trouve l'outil quand même.",
+        "en": "%s is not in the PATH; TODO finds the tool anyway.",
+    },
+    "Download too large: %s": {
+        "fr": "Téléchargement trop volumineux : %s",
+        "en": "Download too large: %s",
+    },
+    "%s is not installed.": {
+        "fr": "%s n'est pas installé.",
+        "en": "%s is not installed.",
+    },
+    "Download and install it? (Y/n): ": {
+        "fr": "Le télécharger et l'installer? (O/n) : ",
+        "en": "Download and install it? (Y/n): ",
+    },
+    "Install it in a dedicated environment? (Y/n): ": {
+        "fr": "L'installer dans un environnement dédié? (O/n) : ",
+        "en": "Install it in a dedicated environment? (Y/n): ",
+    },
     # Security › clé SSH (script/todo/ssh_key_menu.py)
     "Cannot create the folder of the key:": {
         "fr": "Impossible de créer le dossier de la clé :",
