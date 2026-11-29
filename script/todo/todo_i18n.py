@@ -4250,6 +4250,29 @@ TRANSLATIONS = {
             " without being overwritten."
         ),
     },
+    "repositories are not on their freeze in the local manifest.": {
+        "fr": "dépôts ne sont pas sur leur gel dans le manifeste local.",
+        "en": "repositories are not on their freeze in the local manifest.",
+    },
+    "In a frozen checkout, the local manifest lets repositories frozen in manifest/ follow their branch, and they are off their freeze: it was generated without that freeze. Git repository › Repo › Switch to production writes it again from manifest/ and puts them back on their frozen commit, without changing the freeze; a repository with modified files makes the sync fail without being overwritten.": {
+        "fr": (
+            "En checkout gelé, le manifeste local laisse des dépôts gelés dans"
+            " manifest/ suivre leur branche, et ils ne sont pas sur leur gel :"
+            " il a été généré sans ce gel. Répertoire git › Repo › Passer en"
+            " production le réécrit depuis manifest/ et les remet sur leur"
+            " commit gelé, sans changer le gel ; un dépôt aux fichiers"
+            " modifiés fait échouer la synchronisation sans être écrasé."
+        ),
+        "en": (
+            "In a frozen checkout, the local manifest lets repositories frozen"
+            " in manifest/ follow their branch, and they are off their"
+            " freeze: it was generated without that freeze. Git repository ›"
+            " Repo › Switch to production writes it again from manifest/ and"
+            " puts them back on their frozen commit, without changing the"
+            " freeze; a repository with modified files makes the sync fail"
+            " without being overwritten."
+        ),
+    },
     "Switch to production: regenerate the local manifest and sync? (y/N): ": {
         "fr": (
             "Passer en production : régénérer le manifeste local et"

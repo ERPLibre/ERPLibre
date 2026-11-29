@@ -1157,20 +1157,33 @@ def verifier_manifeste(ctx):
     resolutions = resolutions_gel(
         ctx, depots, donnees.get("mode") == "frozen"
     )
-    if perimes:
+    # Régénérer passe avant « Mettre à jour le gel avec HEAD », que
+    # `resolutions_gel` propose aussi pour un dépôt en avance : en checkout
+    # gelé, c'est le dépôt qui revient au gel, pas le gel qui avance.
+    a_epingler = non_epingles(donnees)
+    if perimes or a_epingler:
+        lignes = []
+        if perimes:
+            lignes.append(
+                t(
+                    "In a frozen checkout, the local manifest still targets an older freeze than manifest/: it was generated before the last freeze. The same command as Git repository › Repo › Switch to production writes it again from manifest/, then repo sync puts each repository of the checkout on its frozen commit, not only those below; a repository with modified files makes the sync fail without being overwritten."
+                )
+            )
+        if a_epingler:
+            lignes.append(
+                t(
+                    "In a frozen checkout, the local manifest lets repositories frozen in manifest/ follow their branch, and they are off their freeze: it was generated without that freeze. Git repository › Repo › Switch to production writes it again from manifest/ and puts them back on their frozen commit, without changing the freeze; a repository with modified files makes the sync fail without being overwritten."
+                )
+            )
+        vises = perimes + a_epingler
         resolutions.insert(
             0,
             Resolution(
                 REGENERER,
                 f"{t('📌 Switch to production: each repository on its frozen commit')}"
                 f" ({COMMANDE_REGENERER})",
-                [
-                    t(
-                        "In a frozen checkout, the local manifest still targets an older freeze than manifest/: it was generated before the last freeze. The same command as Git repository › Repo › Switch to production writes it again from manifest/, then repo sync puts each repository of the checkout on its frozen commit, not only those below; a repository with modified files makes the sync fail without being overwritten."
-                    )
-                ]
-                + [f"   {d.get('path')}" for d in perimes],
-                perimes,
+                lignes + [f"   {d.get('path')}" for d in vises],
+                vises,
             ),
         )
     if details:
@@ -1201,6 +1214,25 @@ def manifeste_perime(donnees):
         if d.get("freeze_revision")
         and manifest_freeze.is_sha((d.get("revision") or "").lower())
         and d["revision"].lower() != d["freeze_revision"].lower()
+    ]
+
+
+def non_epingles(donnees):
+    """Les dépôts gelés dans `manifest/` que le manifeste local, en checkout
+    gelé, laisse suivre leur branche (sa cible n'est pas un commit) et qui
+    ne sont pas sur leur gel. Le manifeste local a été généré sans ce gel :
+    le régénérer les y pose. Hors d'un checkout gelé, suivre sa branche est
+    la règle : aucun n'est rendu."""
+    from script.git import manifest_freeze
+
+    if donnees.get("mode") != "frozen":
+        return []
+    return [
+        d
+        for d in donnees.get("repos") or []
+        if d.get("freeze_revision")
+        and not manifest_freeze.is_sha((d.get("revision") or "").lower())
+        and freeze_resolution.hors_gel(d)
     ]
 
 
@@ -2509,7 +2541,7 @@ def _regenerer_manifeste(ctx, depots, demander, sortie, lancer=None):
     rend le code de sortie, `subprocess.run` dans le terminal par
     défaut."""
     sortie(
-        f"{len(depots)} {t('repositories target an older freeze in the local manifest.')}"
+        f"{len(depots)} {t('repositories are not on their freeze in the local manifest.')}"
     )
     try:
         reponse = demander(
