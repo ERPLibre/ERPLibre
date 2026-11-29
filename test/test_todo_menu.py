@@ -625,6 +625,7 @@ class TestSecurityMenuNumbering(MenuCoherence, unittest.TestCase):
         "Host hygiene": "prompt_execute_hygiene",
         "Trivy": "prompt_execute_trivy",
         "testssl.sh": "prompt_execute_testssl",
+        "Bandit": "prompt_execute_bandit",
     }
 
 
@@ -841,6 +842,29 @@ class TestTestsslMenuNumbering(MenuCoherence, unittest.TestCase):
         "Findings of an audit by severity": "execute_testssl_findings",
         "Compare two audits": "execute_testssl_compare",
         "Export an audit to Markdown": "execute_testssl_export",
+    }
+
+
+class TestBanditMenuNumbering(MenuCoherence, unittest.TestCase):
+    """Le sous-menu Bandit, dans script/todo/security_bandit.py."""
+
+    SOURCE = TODO_DIR / "security_bandit.py"
+    ENTRY = "def prompt_execute_bandit(self):"
+    END = "def execute_bandit_status(self):"
+    MINIMUM = 9
+
+    EXPECTED = {
+        "Status of Bandit and its scans": "execute_bandit_status",
+        "Install or update Bandit": "execute_bandit_install",
+        "Scan one Odoo module": "execute_bandit_scan_module",
+        "Scan one addons repository": "execute_bandit_scan_repository",
+        "Scan the ERPLibre script/ folder": "execute_bandit_scan_scripts",
+        "Scan a path of your choice": "execute_bandit_scan_path",
+        "Summary of a scan": "execute_bandit_summary",
+        "Findings of a scan, filtered": "execute_bandit_findings",
+        "Details of a finding, with its code": "execute_bandit_details",
+        "Compare two scans": "execute_bandit_compare",
+        "Export a scan to Markdown": "execute_bandit_export",
     }
 
 

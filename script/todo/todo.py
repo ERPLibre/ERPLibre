@@ -193,6 +193,7 @@ from script.todo.qemu_network import QemuNetworkMixin
 from script.todo.qemu_recover import QemuRecoverMixin
 from script.todo.qemu_usb_menu import QemuUsbMixin
 from script.todo.seal_menu import SealMenuMixin
+from script.todo.security_bandit import BanditMenuMixin
 from script.todo.security_gitleaks import GitleaksMenuMixin
 from script.todo.security_hygiene import HygieneMenuMixin
 from script.todo.security_lynis import LynisMenuMixin
@@ -309,6 +310,7 @@ class TODO(
     HygieneMenuMixin,
     TrivyMenuMixin,
     TestsslMenuMixin,
+    BanditMenuMixin,
     SshKeyMenuMixin,
     StreamDeckMenuMixin,
     SystemMenuMixin,
@@ -1409,6 +1411,7 @@ class TODO(
         "prompt_execute_hygiene": "Host hygiene",
         "prompt_execute_trivy": "Trivy",
         "prompt_execute_testssl": "testssl.sh",
+        "prompt_execute_bandit": "Bandit",
         "prompt_execute_python": "Python",
         "prompt_execute_container": "Docker / Podman",
         "prompt_execute_system": "System",
@@ -7303,6 +7306,11 @@ class TODO(
                     "testssl.sh - TLS configuration of a server"
                 )
             },
+            {
+                "prompt_description": t(
+                    "Bandit - Security analysis of the Python code"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
 
@@ -7335,6 +7343,8 @@ class TODO(
                 self.prompt_execute_trivy()
             elif status == "12":
                 self.prompt_execute_testssl()
+            elif status == "13":
+                self.prompt_execute_bandit()
             else:
                 print(t("Command not found !"))
 

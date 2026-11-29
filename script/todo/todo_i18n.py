@@ -4646,6 +4646,63 @@ TRANSLATIONS = {
         "fr": "Port TLS (défaut : %s) : ",
         "en": "TLS port (default: %s): ",
     },
+    # Security › Bandit (script/todo/security_bandit.py)
+    "undefined": {
+        "fr": "indéfinie",
+        "en": "undefined",
+    },
+    "Use it? (Y/n): ": {
+        "fr": "L'utiliser ? (O/n) : ",
+        "en": "Use it? (Y/n): ",
+    },
+    "The two scans do not cover the same target: their findings do not compare.": {
+        "fr": "Les deux analyses ne portent pas sur la même cible : leurs constats ne se comparent pas.",
+        "en": "The two scans do not cover the same target: their findings do not compare.",
+    },
+    "The two scans ran different Bandit versions: a test added or changed shows as new or resolved findings.": {
+        "fr": "Les deux analyses viennent de versions de Bandit différentes : un test ajouté ou modifié apparaît en constats nouveaux ou résolus.",
+        "en": "The two scans ran different Bandit versions: a test added or changed shows as new or resolved findings.",
+    },
+    "The two scans use different tests, exclusions or configuration files.": {
+        "fr": "Les deux analyses n'utilisent pas les mêmes tests, exclusions ou fichiers de configuration.",
+        "en": "The two scans use different tests, exclusions or configuration files.",
+    },
+    "At least one scan could not read some files: their findings show as new or resolved.": {
+        "fr": "Au moins une analyse n'a pas pu lire certains fichiers : leurs constats apparaissent nouveaux ou résolus.",
+        "en": "At least one scan could not read some files: their findings show as new or resolved.",
+    },
+    "Project file:": {
+        "fr": "Fichier de projet :",
+        "en": "Project file:",
+    },
+    "Configuration file:": {
+        "fr": "Fichier de configuration :",
+        "en": "Configuration file:",
+    },
+    "Bandit reads the code on this machine and sends nothing over the network.": {
+        "fr": "Bandit lit le code sur cette machine et n'envoie rien sur le réseau.",
+        "en": "Bandit reads the code on this machine and sends nothing over the network.",
+    },
+    "Module number (default: %s): ": {
+        "fr": "Numéro du module (défaut : %s) : ",
+        "en": "Module number (default: %s): ",
+    },
+    "Repository number (default: %s): ": {
+        "fr": "Numéro du dépôt (défaut : %s) : ",
+        "en": "Repository number (default: %s): ",
+    },
+    "A .bandit file can skip tests and hide findings by level or baseline.": {
+        "fr": "Un fichier .bandit peut écarter des tests et taire des constats par niveau ou par référence.",
+        "en": "A .bandit file can skip tests and hide findings by level or baseline.",
+    },
+    "Finding number (default: %s): ": {
+        "fr": "Numéro du constat (défaut : %s) : ",
+        "en": "Finding number (default: %s): ",
+    },
+    "By test:": {
+        "fr": "Par test :",
+        "en": "By test:",
+    },
     "high": {
         "fr": "élevée",
         "en": "high",
@@ -4658,9 +4715,181 @@ TRANSLATIONS = {
         "fr": "faible",
         "en": "low",
     },
+    "Bandit version:": {
+        "fr": "Version de Bandit :",
+        "en": "Bandit version:",
+    },
+    "Severity by confidence": {
+        "fr": "Sévérité par confiance",
+        "en": "Severity by confidence",
+    },
+    "Findings by test": {
+        "fr": "Constats par test",
+        "en": "Findings by test",
+    },
+    "Confidence": {
+        "fr": "Confiance",
+        "en": "Confidence",
+    },
     "Description": {
         "fr": "Description",
         "en": "Description",
+    },
+    "Last scan of %s failed": {
+        "fr": "La dernière analyse de %s a échoué",
+        "en": "Last scan of %s failed",
+    },
+    "%s: %s high, %s medium, %s low finding(s)": {
+        "fr": "%s : %s constat(s) élevé(s), %s moyen(s), %s faible(s)",
+        "en": "%s: %s high, %s medium, %s low finding(s)",
+    },
+    "Bandit: installation": {
+        "fr": "📦 Bandit : installation",
+        "en": "📦 Bandit: installation",
+    },
+    "Status of Bandit and its scans": {
+        "fr": "📋 État de Bandit et de ses analyses",
+        "en": "📋 Status of Bandit and its scans",
+    },
+    "Install or update Bandit": {
+        "fr": "📦 Installer ou mettre à jour Bandit",
+        "en": "📦 Install or update Bandit",
+    },
+    "Bandit: scan": {
+        "fr": "🔍 Bandit : analyse",
+        "en": "🔍 Bandit: scan",
+    },
+    "Scan one Odoo module": {
+        "fr": "🧩 Analyser un module Odoo",
+        "en": "🧩 Scan one Odoo module",
+    },
+    "Scan one addons repository": {
+        "fr": "📚 Analyser un dépôt d'addons",
+        "en": "📚 Scan one addons repository",
+    },
+    "Scan the ERPLibre script/ folder": {
+        "fr": "📜 Analyser le dossier script/ d'ERPLibre",
+        "en": "📜 Scan the ERPLibre script/ folder",
+    },
+    "Bandit: analysis": {
+        "fr": "📊 Bandit : lecture des rapports",
+        "en": "📊 Bandit: analysis",
+    },
+    "Details of a finding, with its code": {
+        "fr": "🔎 Détail d'un constat, avec son code",
+        "en": "🔎 Details of a finding, with its code",
+    },
+    "The package manager offers no %s package here.": {
+        "fr": "Le gestionnaire de paquets ne propose ici aucun paquet %s.",
+        "en": "The package manager offers no %s package here.",
+    },
+    "Nothing matches.": {
+        "fr": "Rien ne correspond.",
+        "en": "Nothing matches.",
+    },
+    "Bandit refuses to start with several .bandit files: choose the one it reads.": {
+        "fr": "Bandit refuse de démarrer avec plusieurs fichiers .bandit : choisissez celui qu'il lit.",
+        "en": "Bandit refuses to start with several .bandit files: choose the one it reads.",
+    },
+    "Project file number (default: %s): ": {
+        "fr": "Numéro du fichier de projet (défaut : %s) : ",
+        "en": "Project file number (default: %s): ",
+    },
+    "Options of %s: %s": {
+        "fr": "Options de %s : %s",
+        "en": "Options of %s: %s",
+    },
+    "%s has a [tool.bandit] section: it can skip tests or exclude paths.": {
+        "fr": "%s porte une section [tool.bandit] : elle peut écarter des tests ou des chemins.",
+        "en": "%s has a [tool.bandit] section: it can skip tests or exclude paths.",
+    },
+    "Lines of code read:": {
+        "fr": "Lignes de code lues :",
+        "en": "Lines of code read:",
+    },
+    "Tests skipped:": {
+        "fr": "Tests écartés :",
+        "en": "Tests skipped:",
+    },
+    "Findings silenced by # nosec:": {
+        "fr": "Constats tus par # nosec :",
+        "en": "Findings silenced by # nosec:",
+    },
+    "Files not read": {
+        "fr": "Fichiers non lus",
+        "en": "Files not read",
+    },
+    "Filter repositories (Enter: all): ": {
+        "fr": "Filtrer les dépôts (Entrée : tous) : ",
+        "en": "Filter repositories (Enter: all): ",
+    },
+    "Too many matches (%s): be more precise.": {
+        "fr": "Trop de résultats (%s) : précisez.",
+        "en": "Too many matches (%s): be more precise.",
+    },
+    "Tests to skip, comma-separated, e.g. B101 (Enter: none): ": {
+        "fr": "Tests à écarter, séparés par des virgules, ex. B101 (Entrée : aucun) : ",
+        "en": "Tests to skip, comma-separated, e.g. B101 (Enter: none): ",
+    },
+    "%s sets no option: ignored.": {
+        "fr": "%s ne pose aucune option : ignoré.",
+        "en": "%s sets no option: ignored.",
+    },
+    "%s has a [tool.bandit] section, ignored: this Bandit reads it from 1.7.4 on.": {
+        "fr": "%s porte une section [tool.bandit], ignorée : Bandit ne la lit qu'à partir de 1.7.4.",
+        "en": "%s has a [tool.bandit] section, ignored: this Bandit reads it from 1.7.4 on.",
+    },
+    "Test ID or name, e.g. B602 (Enter: all): ": {
+        "fr": "Identifiant ou nom de test, ex. B602 (Entrée : tous) : ",
+        "en": "Test ID or name, e.g. B602 (Enter: all): ",
+    },
+    "Part of the file path (Enter: all): ": {
+        "fr": "Partie du chemin du fichier (Entrée : tous) : ",
+        "en": "Part of the file path (Enter: all): ",
+    },
+    "Bandit scan": {
+        "fr": "Analyse Bandit",
+        "en": "Bandit scan",
+    },
+    "String literals are masked: they may hold a secret.": {
+        "fr": "Les chaînes littérales sont masquées : elles peuvent porter un secret.",
+        "en": "String literals are masked: they may hold a secret.",
+    },
+    "Bandit installed:": {
+        "fr": "Bandit installé :",
+        "en": "Bandit installed:",
+    },
+    "Update Bandit from where it was installed.": {
+        "fr": "Mettez Bandit à jour par la voie qui l'a installé.",
+        "en": "Update Bandit from where it was installed.",
+    },
+    "No addons repository found.": {
+        "fr": "Aucun dépôt d'addons trouvé.",
+        "en": "No addons repository found.",
+    },
+    "Bandit failed, exit code": {
+        "fr": "Bandit a échoué, code de sortie",
+        "en": "Bandit failed, exit code",
+    },
+    "More information:": {
+        "fr": "Plus d'information :",
+        "en": "More information:",
+    },
+    "Odoo module, technical name or part of it: ": {
+        "fr": "Module Odoo, nom technique ou partie du nom : ",
+        "en": "Odoo module, technical name or part of it: ",
+    },
+    "Minimum severity, h/m/l (Enter: all): ": {
+        "fr": "Sévérité minimale, h/m/l (Entrée : toutes) : ",
+        "en": "Minimum severity, h/m/l (Enter: all): ",
+    },
+    "Minimum confidence, h/m/l (Enter: all): ": {
+        "fr": "Confiance minimale, h/m/l (Entrée : toutes) : ",
+        "en": "Minimum confidence, h/m/l (Enter: all): ",
+    },
+    "Update Bandit through the package manager? (y/N): ": {
+        "fr": "Mettre Bandit à jour par le gestionnaire de paquets ? (o/N) : ",
+        "en": "Update Bandit through the package manager? (y/N): ",
     },
     "critical": {
         "fr": "critique",
@@ -4718,6 +4947,10 @@ TRANSLATIONS = {
     "testssl.sh - TLS configuration of a server": {
         "fr": "🪪 testssl.sh - Configuration TLS d'un serveur",
         "en": "🪪 testssl.sh - TLS configuration of a server",
+    },
+    "Bandit - Security analysis of the Python code": {
+        "fr": "🐍 Bandit - Analyse de sécurité du code Python",
+        "en": "🐍 Bandit - Security analysis of the Python code",
     },
     # Security › clé SSH (script/todo/ssh_key_menu.py)
     "Cannot create the folder of the key:": {
