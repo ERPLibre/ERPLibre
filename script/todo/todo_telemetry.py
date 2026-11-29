@@ -149,10 +149,43 @@ def _choice_entries(func) -> list:
     return []
 
 
-def _dispatch(func) -> dict:
+def _delegation(func):
+    """(méthode, {nom: littéral}) quand le corps de `func` se réduit à
+    « return self.m(nom=littéral, ...) », docstring à part ; sinon None.
+
+    Un menu commun à plusieurs outils s'ouvre par une méthode par outil qui
+    ne fait que l'appeler : ses entrées sont celles du menu commun, et ses
+    arguments nommés littéraux lient les variables que ce dernier passe à
+    ses commandes."""
+    corps = [
+        n
+        for n in func.body
+        if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))
+    ]
+    if len(corps) != 1 or not isinstance(corps[0], ast.Return):
+        return None
+    appel = corps[0].value
+    if not (
+        isinstance(appel, ast.Call)
+        and isinstance(appel.func, ast.Attribute)
+        and isinstance(appel.func.value, ast.Name)
+        and appel.func.value.id == "self"
+        and not appel.args
+        and all(
+            kw.arg and isinstance(kw.value, ast.Constant)
+            for kw in appel.keywords
+        )
+    ):
+        return None
+    return appel.func.attr, {kw.arg: kw.value.value for kw in appel.keywords}
+
+
+def _dispatch(func, liens=None) -> dict:
     """{numéro: (nom_de_méthode, kwargs)} depuis « status == "N": self.X(...) ».
     Les kwargs LITTÉRAUX (ex. dry_run=True) sont capturés pour pouvoir rejouer
-    la commande à l'identique depuis la télémétrie."""
+    la commande à l'identique depuis la télémétrie ; un kwarg dont la valeur
+    est une variable de `liens` (voir _delegation) prend la valeur liée."""
+    liens = liens or {}
     out = {}
     for node in ast.walk(func):
         if not isinstance(node, ast.If):
@@ -184,6 +217,15 @@ def _dispatch(func) -> dict:
                             for kw in n.keywords
                             if kw.arg and isinstance(kw.value, ast.Constant)
                         }
+                        kwargs.update(
+                            {
+                                kw.arg: liens[kw.value.id]
+                                for kw in n.keywords
+                                if kw.arg
+                                and isinstance(kw.value, ast.Name)
+                                and kw.value.id in liens
+                            }
+                        )
                         found = (n.func.attr, kwargs)
                         break
                 if found:
@@ -460,7 +502,11 @@ def build_code_tree(todo_path=None) -> dict | None:
             return node
         seen.add(method)
         func = methods[method]
-        disp = _dispatch(func)
+        liens = {}
+        delegue = _delegation(func)
+        if delegue and delegue[0] in methods and not _dispatch(func):
+            func, liens = methods[delegue[0]], delegue[1]
+        disp = _dispatch(func, liens)
         centries = _choice_entries(func)
         for num in sorted(disp):
             target, kwargs = disp[num]

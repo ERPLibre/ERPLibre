@@ -60,6 +60,10 @@ private/todo/todo_override_private.json
 # Sceau PAdES : un .p12 porte une clé privée. private/ est versionné, ce
 # dossier-ci ne l'est pas ; TODO › Execute › Security y écrit par défaut.
 /private/sceau/
+# Outils externes : le .env porte des secrets et les rapports, des données de
+# sites tiers. TODO › Execute › External tools y écrit, gabarits dans
+# conf/external_tools/.
+/private/external_tools/
 .erplibre.error.txt
 /mobile/erplibre_home_mobile/
 

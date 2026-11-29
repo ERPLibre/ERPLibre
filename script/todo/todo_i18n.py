@@ -26632,6 +26632,815 @@ TRANSLATIONS = {
         "fr": "Passage USB, deck simulé : le lancer",
         "en": "USB passthrough, emulated deck: run it",
     },
+    # External tools (script/todo/external_tools_menu.py)
+    "External tools": {
+        "fr": "🧰 Outils externes",
+        "en": "🧰 External tools",
+    },
+    "Tools - External tool collection": {
+        "fr": "🧰 Outils - Ensemble d'outils externes",
+        "en": "🧰 Tools - External tool collection",
+    },
+    "Website analysis": {
+        "fr": "Analyse de sites web",
+        "en": "Website analysis",
+    },
+    "web-check - Domain overview (DNS, TLS, headers, ports...)": {
+        "fr": "🔎 web-check - Bilan d'un domaine (DNS, TLS, en-têtes, ports…)",
+        "en": "🔎 web-check - Domain overview (DNS, TLS, headers, ports...)",
+    },
+    "testssl.sh - TLS/SSL configuration of a server": {
+        "fr": "🔐 testssl.sh - Configuration TLS/SSL d'un serveur",
+        "en": "🔐 testssl.sh - TLS/SSL configuration of a server",
+    },
+    "Asqatasun - RGAA accessibility": {
+        "fr": "♿ Asqatasun - Accessibilité RGAA",
+        "en": "♿ Asqatasun - RGAA accessibility",
+    },
+    "Website Evidence Collector - Cookies, trackers, third parties (GDPR)": {
+        "fr": "🍪 Website Evidence Collector - Cookies, traceurs, tiers (RGPD)",
+        "en": "🍪 Website Evidence Collector - Cookies, trackers, third parties (GDPR)",
+    },
+    "Clean up - Data of every external tool": {
+        "fr": "🧹 Nettoyer - Données de tous les outils externes",
+        "en": "🧹 Clean up - Data of every external tool",
+    },
+    "Deploy / redeploy - interface, ports, then start": {
+        "fr": "🚀 Déployer / redéployer - interface, ports, puis démarrage",
+        "en": "🚀 Deploy / redeploy - interface, ports, then start",
+    },
+    "Status and logs": {
+        "fr": "📋 État et journaux",
+        "en": "📋 Status and logs",
+    },
+    "Open in the browser": {
+        "fr": "🌐 Ouvrir dans le navigateur",
+        "en": "🌐 Open in the browser",
+    },
+    "Analysis": {
+        "fr": "Analyse",
+        "en": "Analysis",
+    },
+    "Analyse a URL - report in reports/": {
+        "fr": "🔍 Analyser une URL - rapport dans reports/",
+        "en": "🔍 Analyse a URL - report in reports/",
+    },
+    "Removal": {
+        "fr": "Retrait",
+        "en": "Removal",
+    },
+    "Remove - stop and delete the containers, keep the data": {
+        "fr": "🛑 Retirer - arrêter et supprimer les conteneurs, garder les données",
+        "en": "🛑 Remove - stop and delete the containers, keep the data",
+    },
+    "Delete data - volumes, images, configuration, reports": {
+        "fr": "🗑 Supprimer les données - volumes, images, configuration, rapports",
+        "en": "🗑 Delete data - volumes, images, configuration, reports",
+    },
+    "Install / choose the mode - package, sources or container": {
+        "fr": "📦 Installer / choisir le mode - paquet, sources ou conteneur",
+        "en": "📦 Install / choose the mode - package, sources or container",
+    },
+    "Version and current mode": {
+        "fr": "ℹ Version et mode actuel",
+        "en": "ℹ Version and current mode",
+    },
+    "Analyse a host - JSON and HTML report in reports/": {
+        "fr": "🔍 Analyser un hôte - rapport JSON et HTML dans reports/",
+        "en": "🔍 Analyse a host - JSON and HTML report in reports/",
+    },
+    "Delete data - image, sources, reports": {
+        "fr": "🗑 Supprimer les données - image, sources, rapports",
+        "en": "🗑 Delete data - image, sources, reports",
+    },
+    "Install / choose the mode - local npm or container": {
+        "fr": "📦 Installer / choisir le mode - npm local ou conteneur",
+        "en": "📦 Install / choose the mode - local npm or container",
+    },
+    "Collection": {
+        "fr": "Collecte",
+        "en": "Collection",
+    },
+    "Collect a URL - evidence in reports/": {
+        "fr": "🔍 Collecter une URL - preuves dans reports/",
+        "en": "🔍 Collect a URL - evidence in reports/",
+    },
+    "Web interface": {
+        "fr": "Interface web",
+        "en": "Web interface",
+    },
+    "Web interface - deploy / redeploy (serve, container)": {
+        "fr": "🚀 Interface web - déployer / redéployer (serve, conteneur)",
+        "en": "🚀 Web interface - deploy / redeploy (serve, container)",
+    },
+    "Web interface - open in the browser": {
+        "fr": "🌐 Interface web - ouvrir dans le navigateur",
+        "en": "🌐 Web interface - open in the browser",
+    },
+    "Web interface - stop": {
+        "fr": "🔴 Interface web - arrêter",
+        "en": "🔴 Web interface - stop",
+    },
+    "Delete data - image, npm project, configuration, reports": {
+        "fr": "🗑 Supprimer les données - image, projet npm, configuration, rapports",
+        "en": "🗑 Delete data - image, npm project, configuration, reports",
+    },
+    "Delete data": {
+        "fr": "Supprimer les données",
+        "en": "Delete data",
+    },
+    "Clean up": {
+        "fr": "Nettoyer",
+        "en": "Clean up",
+    },
+    "answers": {
+        "fr": "répond",
+        "en": "answers",
+    },
+    "does not answer": {
+        "fr": "ne répond pas",
+        "en": "does not answer",
+    },
+    "not deployed": {
+        "fr": "non déployé",
+        "en": "not deployed",
+    },
+    "Interface the service listens on:": {
+        "fr": "Interface où le service écoute :",
+        "en": "Interface the service listens on:",
+    },
+    "this machine only (recommended)": {
+        "fr": "cette machine seulement (recommandé)",
+        "en": "this machine only (recommended)",
+    },
+    "every network of this machine": {
+        "fr": "tous les réseaux de cette machine",
+        "en": "every network of this machine",
+    },
+    "or the IPv4 address of one interface of this machine": {
+        "fr": "ou l'adresse IPv4 d'une interface de cette machine",
+        "en": "or the IPv4 address of one interface of this machine",
+    },
+    "Interface (0 to cancel)": {
+        "fr": "Interface (0 pour annuler)",
+        "en": "Interface (0 to cancel)",
+    },
+    "Not an IPv4 address:": {
+        "fr": "Ce n'est pas une adresse IPv4 :",
+        "en": "Not an IPv4 address:",
+    },
+    "{interface} is not an address of this machine.": {
+        "fr": "{interface} n'est pas une adresse de cette machine.",
+        "en": "{interface} is not an address of this machine.",
+    },
+    "The service will be reachable from other machines.": {
+        "fr": "Le service sera joignable depuis d'autres machines.",
+        "en": "The service will be reachable from other machines.",
+    },
+    "Port {port} is recorded for {outil} ({variable}).": {
+        "fr": "Le port {port} est inscrit pour {outil} ({variable}).",
+        "en": "Port {port} is recorded for {outil} ({variable}).",
+    },
+    "Port {port} is already chosen above.": {
+        "fr": "Le port {port} est déjà choisi plus haut.",
+        "en": "Port {port} is already chosen above.",
+    },
+    "Port {port} is already in use on {interface}.": {
+        "fr": "Le port {port} est déjà occupé sur {interface}.",
+        "en": "Port {port} is already in use on {interface}.",
+    },
+    "Port {port} needs root privileges: choose 1024 or above.": {
+        "fr": "Le port {port} exige les droits de root : choisir 1024 ou plus.",
+        "en": "Port {port} needs root privileges: choose 1024 or above.",
+    },
+    "Port {port} cannot be bound on {interface}.": {
+        "fr": "Le port {port} ne peut pas être lié sur {interface}.",
+        "en": "Port {port} cannot be bound on {interface}.",
+    },
+    "Not a port (1 to 65535):": {
+        "fr": "Ce n'est pas un port (1 à 65535) :",
+        "en": "Not a port (1 to 65535):",
+    },
+    "Next free port: {port}": {
+        "fr": "Prochain port libre : {port}",
+        "en": "Next free port: {port}",
+    },
+    "Host port of the web interface": {
+        "fr": "Port hôte de l'interface web",
+        "en": "Host port of the web interface",
+    },
+    "Host port of the REST API": {
+        "fr": "Port hôte de l'API REST",
+        "en": "Host port of the REST API",
+    },
+    "Redeployment: the current values are proposed.": {
+        "fr": "Redéploiement : les valeurs actuelles sont proposées.",
+        "en": "Redeployment: the current values are proposed.",
+    },
+    "Configure API keys? (y/N): ": {
+        "fr": "Configurer des clés d'API ? (o/N) : ",
+        "en": "Configure API keys? (y/N): ",
+    },
+    "Each key unlocks one check. Enter keeps the current value or skips, - clears it; nothing is shown as you type.": {
+        "fr": "Chaque clé ouvre un contrôle. Entrée garde la valeur actuelle ou passe, - l'efface ; rien ne s'affiche à la saisie.",
+        "en": "Each key unlocks one check. Enter keeps the current value or skips, - clears it; nothing is shown as you type.",
+    },
+    "set": {
+        "fr": "posée",
+        "en": "set",
+    },
+    "not set": {
+        "fr": "absente",
+        "en": "not set",
+    },
+    "Unsupported character: key left as it was.": {
+        "fr": "Caractère non pris en charge : clé laissée telle quelle.",
+        "en": "Unsupported character: key left as it was.",
+    },
+    "quality (PageSpeed, Lighthouse) and Google Safe Browsing in threats": {
+        "fr": "quality (PageSpeed, Lighthouse) et Google Safe Browsing dans threats",
+        "en": "quality (PageSpeed, Lighthouse) and Google Safe Browsing in threats",
+    },
+    "threats: URL reputation by Cloudmersive": {
+        "fr": "threats : réputation de l'URL par Cloudmersive",
+        "en": "threats: URL reputation by Cloudmersive",
+    },
+    "shodan: ports and services seen by Shodan": {
+        "fr": "shodan : ports et services vus par Shodan",
+        "en": "shodan: ports and services seen by Shodan",
+    },
+    "rank: authenticated Tranco calls": {
+        "fr": "rank : appels Tranco authentifiés",
+        "en": "rank: authenticated Tranco calls",
+    },
+    "subdomains: higher CertSpotter quota": {
+        "fr": "subdomains : quota CertSpotter plus élevé",
+        "en": "subdomains: higher CertSpotter quota",
+    },
+    "social-presence: higher GitHub rate limit": {
+        "fr": "social-presence : limite de débit GitHub plus haute",
+        "en": "social-presence: higher GitHub rate limit",
+    },
+    "API_BLOCKED_HOSTS refuses the private networks:": {
+        "fr": "API_BLOCKED_HOSTS refuse les réseaux privés :",
+        "en": "API_BLOCKED_HOSTS refuses the private networks:",
+    },
+    "web-check compares the NAME typed, not the address it resolves to, and ignores IPv6 ranges: the guard is partial.": {
+        "fr": "web-check compare le NOM saisi, pas l'adresse qu'il résout, et ignore les plages IPv6 : la protection est partielle.",
+        "en": "web-check compares the NAME typed, not the address it resolves to, and ignores IPv6 ranges: the guard is partial.",
+    },
+    "Asqatasun 6 is a release candidate (6.0.0-rc.10 pinned).": {
+        "fr": "Asqatasun 6 est une version candidate (6.0.0-rc.10 épinglée).",
+        "en": "Asqatasun 6 is a release candidate (6.0.0-rc.10 pinned).",
+    },
+    "Its images exist for amd64 only, which this machine is.": {
+        "fr": "Ses images n'existent que pour amd64, ce qu'est cette machine.",
+        "en": "Its images exist for amd64 only, which this machine is.",
+    },
+    "Its images exist for amd64 only; this machine would run them under emulation, if at all.": {
+        "fr": "Ses images n'existent que pour amd64 ; cette machine les ferait tourner sous émulation, si elle y arrive.",
+        "en": "Its images exist for amd64 only; this machine would run them under emulation, if at all.",
+    },
+    "Available memory unknown; about {besoin} is needed.": {
+        "fr": "Mémoire disponible inconnue ; il faut environ {besoin}.",
+        "en": "Available memory unknown; about {besoin} is needed.",
+    },
+    "Available memory: {dispo}, for about {besoin} needed.": {
+        "fr": "Mémoire disponible : {dispo}, pour environ {besoin} nécessaires.",
+        "en": "Available memory: {dispo}, for about {besoin} needed.",
+    },
+    "Download: about 1.7 GB compressed, 3.3 GB on disk.": {
+        "fr": "Téléchargement : environ 1,7 Go compressés, 3,3 Go sur disque.",
+        "en": "Download: about 1.7 GB compressed, 3.3 GB on disk.",
+    },
+    "Deploy Asqatasun anyway? (y/N): ": {
+        "fr": "Déployer Asqatasun malgré tout ? (o/N) : ",
+        "en": "Deploy Asqatasun anyway? (y/N): ",
+    },
+    "A database volume of an earlier deployment exists, and its password left with the configuration:": {
+        "fr": "Un volume de base d'un déploiement précédent existe, et son mot de passe est parti avec la configuration :",
+        "en": "A database volume of an earlier deployment exists, and its password left with the configuration:",
+    },
+    "Delete the volumes first (Delete data), or the server will not connect.": {
+        "fr": "Supprimer d'abord les volumes (Supprimer les données), sinon le serveur ne se connectera pas.",
+        "en": "Delete the volumes first (Delete data), or the server will not connect.",
+    },
+    "Deploy anyway? (y/N): ": {
+        "fr": "Déployer malgré tout ? (o/N) : ",
+        "en": "Deploy anyway? (y/N): ",
+    },
+    "Configuration written:": {
+        "fr": "Configuration écrite :",
+        "en": "Configuration written:",
+    },
+    "Pulling the images failed.": {
+        "fr": "Le téléchargement des images a échoué.",
+        "en": "Pulling the images failed.",
+    },
+    "Starting the service failed: see Status and logs.": {
+        "fr": "Le démarrage du service a échoué : voir État et journaux.",
+        "en": "Starting the service failed: see Status and logs.",
+    },
+    "Waiting for {outil} to answer (up to {n} s, Ctrl+C stops waiting)": {
+        "fr": "Attente de la réponse de {outil} (jusqu'à {n} s, Ctrl+C arrête l'attente)",
+        "en": "Waiting for {outil} to answer (up to {n} s, Ctrl+C stops waiting)",
+    },
+    "Ready after {n} s.": {
+        "fr": "Prêt après {n} s.",
+        "en": "Ready after {n} s.",
+    },
+    "No longer waiting; the service keeps starting.": {
+        "fr": "Attente abandonnée ; le service continue de démarrer.",
+        "en": "No longer waiting; the service keeps starting.",
+    },
+    "No answer within the delay: see Status and logs.": {
+        "fr": "Aucune réponse dans le délai : voir État et journaux.",
+        "en": "No answer within the delay: see Status and logs.",
+    },
+    "Account:": {
+        "fr": "Compte :",
+        "en": "Account:",
+    },
+    "password: ASQATASUN_ADMIN_PASSWORD in": {
+        "fr": "mot de passe : ASQATASUN_ADMIN_PASSWORD dans",
+        "en": "password: ASQATASUN_ADMIN_PASSWORD in",
+    },
+    "The admin account accepts neither the generated nor the default password: left as it is.": {
+        "fr": "Le compte administrateur n'accepte ni le mot de passe tiré ni celui par défaut : laissé tel quel.",
+        "en": "The admin account accepts neither the generated nor the default password: left as it is.",
+    },
+    "Replacing the publicly documented admin password by the generated one...": {
+        "fr": "Remplacement du mot de passe administrateur publiquement documenté par celui tiré…",
+        "en": "Replacing the publicly documented admin password by the generated one...",
+    },
+    "Admin password replaced.": {
+        "fr": "Mot de passe administrateur remplacé.",
+        "en": "Admin password replaced.",
+    },
+    "The admin password could not be replaced.": {
+        "fr": "Le mot de passe administrateur n'a pas pu être remplacé.",
+        "en": "The admin password could not be replaced.",
+    },
+    "{outil} is not deployed: choose Deploy first.": {
+        "fr": "{outil} n'est pas déployé : choisir d'abord Déployer.",
+        "en": "{outil} is not deployed: choose Deploy first.",
+    },
+    "Configuration:": {
+        "fr": "Configuration :",
+        "en": "Configuration:",
+    },
+    "{outil} does not answer.": {
+        "fr": "{outil} ne répond pas.",
+        "en": "{outil} does not answer.",
+    },
+    "Start it now? (Y/n): ": {
+        "fr": "Le démarrer maintenant ? (O/n) : ",
+        "en": "Start it now? (Y/n): ",
+    },
+    "No graphical browser here: open the address above by hand.": {
+        "fr": "Pas de navigateur graphique ici : ouvrir l'adresse ci-dessus à la main.",
+        "en": "No graphical browser here: open the address above by hand.",
+    },
+    "URL to analyse (https://..., 0 to cancel)": {
+        "fr": "URL à analyser (https://…, 0 pour annuler)",
+        "en": "URL to analyse (https://..., 0 to cancel)",
+    },
+    "Not an http or https URL:": {
+        "fr": "Ce n'est pas une URL http ou https :",
+        "en": "Not an http or https URL:",
+    },
+    "Too small:": {
+        "fr": "Trop petit :",
+        "en": "Too small:",
+    },
+    "Running every web-check check on {url}; this can take a few minutes.": {
+        "fr": "Lancement de tous les contrôles de web-check sur {url} ; cela peut prendre quelques minutes.",
+        "en": "Running every web-check check on {url}; this can take a few minutes.",
+    },
+    "web-check answered with code": {
+        "fr": "web-check a répondu par le code",
+        "en": "web-check answered with code",
+    },
+    "{n} checks, {s} skipped, {e} in error.": {
+        "fr": "{n} contrôles, {s} sautés, {e} en erreur.",
+        "en": "{n} checks, {s} skipped, {e} in error.",
+    },
+    "Report:": {
+        "fr": "Rapport :",
+        "en": "Report:",
+    },
+    "Referential:": {
+        "fr": "Référentiel :",
+        "en": "Referential:",
+    },
+    "Level:": {
+        "fr": "Niveau :",
+        "en": "Level:",
+    },
+    "Asqatasun answered with code": {
+        "fr": "Asqatasun a répondu par le code",
+        "en": "Asqatasun answered with code",
+    },
+    "A private or local address needs ASQATASUN_ALLOW_PRIVATE_IPS=true in the .env, then Start.": {
+        "fr": "Une adresse privée ou locale demande ASQATASUN_ALLOW_PRIVATE_IPS=true dans le .env, puis Démarrer.",
+        "en": "A private or local address needs ASQATASUN_ALLOW_PRIVATE_IPS=true in the .env, then Start.",
+    },
+    "Audit {id} launched; following it (Ctrl+C stops following, not the audit).": {
+        "fr": "Audit {id} lancé ; suivi en cours (Ctrl+C arrête le suivi, pas l'audit).",
+        "en": "Audit {id} launched; following it (Ctrl+C stops following, not the audit).",
+    },
+    "No longer following. Audit {id} keeps running in Asqatasun.": {
+        "fr": "Suivi abandonné. L'audit {id} continue dans Asqatasun.",
+        "en": "No longer following. Audit {id} keeps running in Asqatasun.",
+    },
+    "The audit did not finish within the delay.": {
+        "fr": "L'audit n'a pas fini dans le délai.",
+        "en": "The audit did not finish within the delay.",
+    },
+    "Grade:": {
+        "fr": "Note :",
+        "en": "Grade:",
+    },
+    "Stops and deletes the containers; volumes, images, configuration and reports are kept.": {
+        "fr": "Arrête et supprime les conteneurs ; volumes, images, configuration et rapports sont gardés.",
+        "en": "Stops and deletes the containers; volumes, images, configuration and reports are kept.",
+    },
+    "compose down failed.": {
+        "fr": "compose down a échoué.",
+        "en": "compose down failed.",
+    },
+    "Containers removed.": {
+        "fr": "Conteneurs retirés.",
+        "en": "Containers removed.",
+    },
+    "Delete data too (volumes, images, configuration, reports)? (y/N): ": {
+        "fr": "Supprimer aussi les données (volumes, images, configuration, rapports) ? (o/N) : ",
+        "en": "Delete data too (volumes, images, configuration, reports)? (y/N): ",
+    },
+    "local installation": {
+        "fr": "installation locale",
+        "en": "local installation",
+    },
+    "private configuration": {
+        "fr": "configuration privée",
+        "en": "private configuration",
+    },
+    "reports": {
+        "fr": "rapports",
+        "en": "reports",
+    },
+    "No container engine answers: volumes and images are not listed.": {
+        "fr": "Aucun moteur de conteneurs ne répond : volumes et images ne sont pas listés.",
+        "en": "No container engine answers: volumes and images are not listed.",
+    },
+    "Delete the {n} checked item(s)? (y/N): ": {
+        "fr": "Effacer les {n} élément(s) coché(s) ? (o/N) : ",
+        "en": "Delete the {n} checked item(s)? (y/N): ",
+    },
+    "No data to delete.": {
+        "fr": "Aucune donnée à effacer.",
+        "en": "No data to delete.",
+    },
+    "Containers of {outil} exist.": {
+        "fr": "Des conteneurs de {outil} existent.",
+        "en": "Containers of {outil} exist.",
+    },
+    "Remove them first (compose down)? (Y/n): ": {
+        "fr": "Les retirer d'abord (compose down) ? (O/n) : ",
+        "en": "Remove them first (compose down)? (Y/n): ",
+    },
+    "Volumes, images and configuration of {outil} kept.": {
+        "fr": "Volumes, images et configuration de {outil} gardés.",
+        "en": "Volumes, images and configuration of {outil} kept.",
+    },
+    "The database volume keeps a password that only the configuration knows: without it, the next deployment will not connect.": {
+        "fr": "Le volume de la base garde un mot de passe que seule la configuration connaît : sans elle, le prochain déploiement ne se connectera pas.",
+        "en": "The database volume keeps a password that only the configuration knows: without it, the next deployment will not connect.",
+    },
+    "Delete the configuration anyway? (y/N): ": {
+        "fr": "Effacer la configuration malgré tout ? (o/N) : ",
+        "en": "Delete the configuration anyway? (y/N): ",
+    },
+    "Delete the reports older than a number of days? (y/N): ": {
+        "fr": "Effacer les rapports plus vieux qu'un nombre de jours ? (o/N) : ",
+        "en": "Delete the reports older than a number of days? (y/N): ",
+    },
+    "Days": {
+        "fr": "Jours",
+        "en": "Days",
+    },
+    "No report older than {n} days.": {
+        "fr": "Aucun rapport plus vieux que {n} jours.",
+        "en": "No report older than {n} days.",
+    },
+    "Delete these {n} report(s), {taille}? (y/N): ": {
+        "fr": "Effacer ces {n} rapport(s), {taille} ? (o/N) : ",
+        "en": "Delete these {n} report(s), {taille}? (y/N): ",
+    },
+    "Reports deleted.": {
+        "fr": "Rapports effacés.",
+        "en": "Reports deleted.",
+    },
+    "system package": {
+        "fr": "paquet système",
+        "en": "system package",
+    },
+    "sources (git clone)": {
+        "fr": "sources (clone git)",
+        "en": "sources (git clone)",
+    },
+    "container": {
+        "fr": "conteneur",
+        "en": "container",
+    },
+    "local npm": {
+        "fr": "npm local",
+        "en": "local npm",
+    },
+    "3.2 or later is needed": {
+        "fr": "il faut la 3.2 ou plus",
+        "en": "3.2 or later is needed",
+    },
+    "no container engine answers": {
+        "fr": "aucun moteur de conteneurs ne répond",
+        "en": "no container engine answers",
+    },
+    "image pulled on first use": {
+        "fr": "image tirée au premier usage",
+        "en": "image pulled on first use",
+    },
+    "system package: sudo, the distribution's version; sources: a shallow clone of branch 3.2 in private/external_tools/testssl/, no sudo; container: the published image.": {
+        "fr": "paquet système : sudo, la version de la distribution ; sources : un clone léger de la branche 3.2 dans private/external_tools/testssl/, sans sudo ; conteneur : l'image publiée.",
+        "en": "system package: sudo, the distribution's version; sources: a shallow clone of branch 3.2 in private/external_tools/testssl/, no sudo; container: the published image.",
+    },
+    "Mode:": {
+        "fr": "Mode :",
+        "en": "Mode:",
+    },
+    "Mode remembered:": {
+        "fr": "Mode retenu :",
+        "en": "Mode remembered:",
+    },
+    "3.2 or later is needed; the package of this distribution may be too old: sources or container then.": {
+        "fr": "il faut la 3.2 ou plus ; le paquet de cette distribution est peut-être trop vieux : sources ou conteneur alors.",
+        "en": "3.2 or later is needed; the package of this distribution may be too old: sources or container then.",
+    },
+    "macOS: brew install testssl": {
+        "fr": "macOS : brew install testssl",
+        "en": "macOS: brew install testssl",
+    },
+    "On RHEL and its derivatives, the package comes from EPEL.": {
+        "fr": "Sous RHEL et ses dérivées, le paquet vient d'EPEL.",
+        "en": "On RHEL and its derivatives, the package comes from EPEL.",
+    },
+    "Install the testssl.sh package? (y/N): ": {
+        "fr": "Installer le paquet testssl.sh ? (o/N) : ",
+        "en": "Install the testssl.sh package? (y/N): ",
+    },
+    "Sources or container work without a package manager.": {
+        "fr": "Les sources ou le conteneur marchent sans gestionnaire de paquets.",
+        "en": "Sources or container work without a package manager.",
+    },
+    "testssl is still not on the PATH.": {
+        "fr": "testssl n'est toujours pas dans le PATH.",
+        "en": "testssl is still not on the PATH.",
+    },
+    "3.2 or later is needed: choose sources or container.": {
+        "fr": "il faut la 3.2 ou plus : choisir les sources ou le conteneur.",
+        "en": "3.2 or later is needed: choose sources or container.",
+    },
+    "git is missing.": {
+        "fr": "git manque.",
+        "en": "git is missing.",
+    },
+    "The clone failed.": {
+        "fr": "Le clone a échoué.",
+        "en": "The clone failed.",
+    },
+    "No mode chosen yet.": {
+        "fr": "Aucun mode choisi pour l'instant.",
+        "en": "No mode chosen yet.",
+    },
+    "Choose it now? (Y/n): ": {
+        "fr": "Le choisir maintenant ? (O/n) : ",
+        "en": "Choose it now? (Y/n): ",
+    },
+    "Host to analyse (host, host:port or https URL; 0 to cancel)": {
+        "fr": "Hôte à analyser (hôte, hôte:port ou URL https ; 0 pour annuler)",
+        "en": "Host to analyse (host, host:port or https URL; 0 to cancel)",
+    },
+    "Not a host:": {
+        "fr": "Ce n'est pas un hôte :",
+        "en": "Not a host:",
+    },
+    "Minimum severity in the JSON (LOW, MEDIUM, HIGH, CRITICAL; Enter for all)": {
+        "fr": "Sévérité minimale dans le JSON (LOW, MEDIUM, HIGH, CRITICAL ; Entrée pour toutes)",
+        "en": "Minimum severity in the JSON (LOW, MEDIUM, HIGH, CRITICAL; Enter for all)",
+    },
+    "Unknown severity:": {
+        "fr": "Sévérité inconnue :",
+        "en": "Unknown severity:",
+    },
+    "testssl.sh of the remembered mode is missing: choose Install.": {
+        "fr": "Le testssl.sh du mode retenu manque : choisir Installer.",
+        "en": "testssl.sh of the remembered mode is missing: choose Install.",
+    },
+    "The analysis takes one to a few minutes.": {
+        "fr": "L'analyse prend d'une à quelques minutes.",
+        "en": "The analysis takes one to a few minutes.",
+    },
+    "No report written (code {code}).": {
+        "fr": "Aucun rapport écrit (code {code}).",
+        "en": "No report written (code {code}).",
+    },
+    "Current mode:": {
+        "fr": "Mode actuel :",
+        "en": "Current mode:",
+    },
+    "none chosen": {
+        "fr": "aucun choisi",
+        "en": "none chosen",
+    },
+    "installs into private/external_tools/wec/npm: nothing in ~/.npmrc, nothing global": {
+        "fr": "s'installe dans private/external_tools/wec/npm : rien dans ~/.npmrc, rien de global",
+        "en": "installs into private/external_tools/wec/npm: nothing in ~/.npmrc, nothing global",
+    },
+    "about 165 MB of packages, then Chrome (about 400 MB) in the same project": {
+        "fr": "environ 165 Mo de paquets, puis Chrome (environ 400 Mo) dans le même projet",
+        "en": "about 165 MB of packages, then Chrome (about 400 MB) in the same project",
+    },
+    "Node {min} or later is missing: mise exec node@24 will install Node 24 under your account (~/.local/share/mise).": {
+        "fr": "Node {min} ou plus manque : mise exec node@24 installera Node 24 sous votre compte (~/.local/share/mise).",
+        "en": "Node {min} or later is missing: mise exec node@24 will install Node 24 under your account (~/.local/share/mise).",
+    },
+    "Node {min} or later is missing, and mise too: install one of them first.": {
+        "fr": "Node {min} ou plus manque, et mise aussi : installer l'un des deux d'abord.",
+        "en": "Node {min} or later is missing, and mise too: install one of them first.",
+    },
+    "npm project installed": {
+        "fr": "projet npm installé",
+        "en": "npm project installed",
+    },
+    "npm project not installed": {
+        "fr": "projet npm non installé",
+        "en": "npm project not installed",
+    },
+    "an image of about 530 MB compressed, 1.35 GB on disk, testssl.sh included": {
+        "fr": "une image d'environ 530 Mo compressés, 1,35 Go sur disque, testssl.sh compris",
+        "en": "an image of about 530 MB compressed, 1.35 GB on disk, testssl.sh included",
+    },
+    "image present": {
+        "fr": "image présente",
+        "en": "image present",
+    },
+    "image not pulled yet": {
+        "fr": "image pas encore tirée",
+        "en": "image not pulled yet",
+    },
+    "mise exec node@24 will provide Node: it installs Node 24 under your account on first use.": {
+        "fr": "mise exec node@24 fournira Node : il installe Node 24 sous votre compte au premier usage.",
+        "en": "mise exec node@24 will provide Node: it installs Node 24 under your account on first use.",
+    },
+    "Use mise? (Y/n): ": {
+        "fr": "Employer mise ? (O/n) : ",
+        "en": "Use mise? (Y/n): ",
+    },
+    "Node is too old and mise is missing: choose the container mode, an engine answers here.": {
+        "fr": "Node est trop vieux et mise manque : choisir le mode conteneur, un moteur répond ici.",
+        "en": "Node is too old and mise is missing: choose the container mode, an engine answers here.",
+    },
+    "Install Node.js {min} or later (with npm), or mise, or Docker or Podman.": {
+        "fr": "Installer Node.js {min} ou plus (avec npm), ou mise, ou Docker ou Podman.",
+        "en": "Install Node.js {min} or later (with npm), or mise, or Docker or Podman.",
+    },
+    "npm install failed.": {
+        "fr": "npm install a échoué.",
+        "en": "npm install failed.",
+    },
+    "Downloading the browser failed.": {
+        "fr": "Le téléchargement du navigateur a échoué.",
+        "en": "Downloading the browser failed.",
+    },
+    "Additional pages to visit (0 for the landing page only)": {
+        "fr": "Pages supplémentaires à visiter (0 pour la page d'accueil seule)",
+        "en": "Additional pages to visit (0 for the landing page only)",
+    },
+    "Link depth (-1 for no limit, Enter to leave it unset)": {
+        "fr": "Profondeur de liens (-1 sans limite, Entrée pour ne pas la fixer)",
+        "en": "Link depth (-1 for no limit, Enter to leave it unset)",
+    },
+    "The npm installation is missing: choose Install.": {
+        "fr": "L'installation npm manque : choisir Installer.",
+        "en": "The npm installation is missing: choose Install.",
+    },
+    "No evidence written (code {code}).": {
+        "fr": "Aucune preuve écrite (code {code}).",
+        "en": "No evidence written (code {code}).",
+    },
+    "The collector reports an error:": {
+        "fr": "Le collecteur signale une erreur :",
+        "en": "The collector reports an error:",
+    },
+    "Evidence:": {
+        "fr": "Preuves :",
+        "en": "Evidence:",
+    },
+    "Engines are set up in TODO › Execute › Docker / Podman.": {
+        "fr": "Les moteurs se règlent dans TODO › Exécution › Docker / Podman.",
+        "en": "Engines are set up in TODO › Execute › Docker / Podman.",
+    },
+    "{moteur} has no compose command: install docker compose or podman-compose.": {
+        "fr": "{moteur} n'a pas de commande compose : installer docker compose ou podman-compose.",
+        "en": "{moteur} has no compose command: install docker compose or podman-compose.",
+    },
+    "podman compose needs the Podman API socket, which is not running:": {
+        "fr": "podman compose a besoin de la socket de l'API Podman, qui ne tourne pas :",
+        "en": "podman compose needs the Podman API socket, which is not running:",
+    },
+    "Start the socket now? (Y/n): ": {
+        "fr": "Démarrer la socket maintenant ? (O/n) : ",
+        "en": "Start the socket now? (Y/n): ",
+    },
+    "The Podman API socket is still missing.": {
+        "fr": "La socket de l'API Podman manque toujours.",
+        "en": "The Podman API socket is still missing.",
+    },
+    "testssl.sh needs dig, host, drill or nslookup, and none is on the PATH.": {
+        "fr": "testssl.sh a besoin de dig, host, drill ou nslookup, et aucun n'est dans le PATH.",
+        "en": "testssl.sh needs dig, host, drill or nslookup, and none is on the PATH.",
+    },
+    "Install the DNS tools package? (y/N): ": {
+        "fr": "Installer le paquet des outils DNS ? (o/N) : ",
+        "en": "Install the DNS tools package? (y/N): ",
+    },
+    "testssl.sh ended with code {code}: the report may be incomplete.": {
+        "fr": "testssl.sh a fini sur le code {code} : le rapport est peut-être incomplet.",
+        "en": "testssl.sh ended with code {code}: the report may be incomplete.",
+    },
+    "The running kernel lost its module tree: reboot to load any module, the compose network needs one.": {
+        "fr": "Le noyau en cours a perdu son arbre de modules : redémarrer pour charger un module, le réseau compose en exige un.",
+        "en": "The running kernel lost its module tree: reboot to load any module, the compose network needs one.",
+    },
+    "Information": {
+        "fr": "Information",
+        "en": "Information",
+    },
+    "Web interface - status and logs": {
+        "fr": "📋 Interface web - état et journaux",
+        "en": "📋 Web interface - status and logs",
+    },
+    "Expose it anyway? (y/N): ": {
+        "fr": "L'exposer quand même ? (o/N) : ",
+        "en": "Expose it anyway? (y/N): ",
+    },
+    "The collector web interface has no account and no guard:": {
+        "fr": "L'interface web du collecteur n'a ni compte ni garde :",
+        "en": "The collector web interface has no account and no guard:",
+    },
+    "anyone who reaches it drives a browser from this machine, private networks and other services included.": {
+        "fr": "quiconque la joint pilote un navigateur depuis cette machine, réseaux privés et autres services compris.",
+        "en": "anyone who reaches it drives a browser from this machine, private networks and other services included.",
+    },
+    "Prefer 127.0.0.1, behind a reverse proxy that authenticates.": {
+        "fr": "Préférer 127.0.0.1, derrière un mandataire inverse qui authentifie.",
+        "en": "Prefer 127.0.0.1, behind a reverse proxy that authenticates.",
+    },
+    "The admin account may still accept the public default password ({compte} / {mdp}): choose Start or Analyse once the service answers, to replace it.": {
+        "fr": "Le compte administrateur accepte peut-être encore le mot de passe public par défaut ({compte} / {mdp}) : choisir Démarrer ou Analyser une fois que le service répond, pour le remplacer.",
+        "en": "The admin account may still accept the public default password ({compte} / {mdp}): choose Start or Analyse once the service answers, to replace it.",
+    },
+    "{outil} was deployed with {moteur}, which does not answer: start that engine, or delete the configuration (Delete data) to choose another.": {
+        "fr": "{outil} a été déployé avec {moteur}, qui ne répond pas : démarrer ce moteur, ou effacer la configuration (Supprimer les données) pour en choisir un autre.",
+        "en": "{outil} was deployed with {moteur}, which does not answer: start that engine, or delete the configuration (Delete data) to choose another.",
+    },
+    "the public default admin password is active": {
+        "fr": "le mot de passe administrateur public par défaut est actif",
+        "en": "the public default admin password is active",
+    },
+    "Without systemd, start it by hand: podman system service --time=0 &": {
+        "fr": "Sans systemd, la démarrer à la main : podman system service --time=0 &",
+        "en": "Without systemd, start it by hand: podman system service --time=0 &",
+    },
+    "{outil} was deployed with {moteur}, which does not answer: its volumes and images are not listed.": {
+        "fr": "{outil} a été déployé avec {moteur}, qui ne répond pas : ses volumes et images ne sont pas listés.",
+        "en": "{outil} was deployed with {moteur}, which does not answer: its volumes and images are not listed.",
+    },
+    "No engine answers without a password: whether containers of {outil} still run cannot be checked. Without its configuration, Stop and Remove would no longer reach them.": {
+        "fr": "Aucun moteur ne répond sans mot de passe : impossible de vérifier si des conteneurs de {outil} tournent encore. Sans sa configuration, Arrêter et Retirer ne les atteindraient plus.",
+        "en": "No engine answers without a password: whether containers of {outil} still run cannot be checked. Without its configuration, Stop and Remove would no longer reach them.",
+    },
+    "Port {port} is below 1024: the engine publishes it as root, and whether it is free is not checked.": {
+        "fr": "Le port {port} est sous 1024 : le moteur le publie en root, et sa disponibilité n'est pas vérifiée.",
+        "en": "Port {port} is below 1024: the engine publishes it as root, and whether it is free is not checked.",
+    },
+    "from the PATH": {
+        "fr": "du PATH",
+        "en": "from the PATH",
+    },
+    "through mise exec node@24": {
+        "fr": "par mise exec node@24",
+        "en": "through mise exec node@24",
+    },
 }
 
 

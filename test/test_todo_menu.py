@@ -115,6 +115,7 @@ class TestExecuteMenuNumbering(unittest.TestCase):
         "Network": "prompt_execute_network",
         "Security": "prompt_execute_security",
         "Docker / Podman": "prompt_execute_container",
+        "Tools": "prompt_execute_external_tools",
         "System": "prompt_execute_system",
         "ERPLibre Home": "prompt_execute_streamdeck",
     }
@@ -507,6 +508,80 @@ class TestContainerMenuNumbering(MenuCoherence, unittest.TestCase):
         "Disk space": "_container_espace_disque",
         "Restore a .zip backup": "_container_restaurer_base",
         "Delete a database": "_container_supprimer_base",
+    }
+
+
+class TestExternalToolsMenuNumbering(MenuCoherence, unittest.TestCase):
+    """Le menu des outils externes : un outil par entrée, puis le
+    nettoyage de tous."""
+
+    SOURCE = TODO_DIR / "external_tools_menu.py"
+    ENTRY = "def prompt_execute_external_tools(self):"
+    END = "def _ext_menu_web_check(self):"
+    MINIMUM = 4
+
+    EXPECTED = {
+        "web-check": "_ext_menu_web_check",
+        "testssl.sh": "_ext_menu_testssl",
+        "Asqatasun": "_ext_menu_asqatasun",
+        "Website Evidence Collector": "_ext_menu_wec",
+        "Clean up": "_ext_nettoyer",
+    }
+
+
+class TestExternalToolsComposeMenuNumbering(MenuCoherence, unittest.TestCase):
+    """Le menu commun des services compose, web-check et Asqatasun."""
+
+    SOURCE = TODO_DIR / "external_tools_menu.py"
+    ENTRY = "def _ext_compose_menu(self, cle):"
+    END = "def _ext_menu_testssl(self):"
+    MINIMUM = 7
+
+    EXPECTED = {
+        "Deploy / redeploy": "_ext_deployer",
+        "Start": "_ext_demarrer",
+        "Stop": "_ext_arreter",
+        "Status and logs": "_ext_etat",
+        "Open in the browser": "_ext_ouvrir",
+        "Analyse a URL": "_ext_analyser",
+        "Remove": "_ext_retirer",
+        "Delete data": "_ext_supprimer_donnees",
+    }
+
+
+class TestExternalToolsTestsslMenuNumbering(MenuCoherence, unittest.TestCase):
+    """Le menu de testssl.sh."""
+
+    SOURCE = TODO_DIR / "external_tools_menu.py"
+    ENTRY = "def _ext_menu_testssl(self):"
+    END = "def _ext_menu_wec(self):"
+    MINIMUM = 3
+
+    EXPECTED = {
+        "Install / choose the mode": "_ext_testssl_installer",
+        "Version and current mode": "_ext_testssl_version",
+        "Analyse a host": "_ext_testssl_analyser",
+        "Delete data": "_ext_supprimer_donnees",
+    }
+
+
+class TestExternalToolsWecMenuNumbering(MenuCoherence, unittest.TestCase):
+    """Le menu du Website Evidence Collector : collecte et interface web."""
+
+    SOURCE = TODO_DIR / "external_tools_menu.py"
+    ENTRY = "def _ext_menu_wec(self):"
+    END = "def _ext_libelle(cle):"
+    MINIMUM = 6
+
+    EXPECTED = {
+        "Install / choose the mode": "_ext_wec_installer",
+        "Version and current mode": "_ext_wec_version",
+        "Collect a URL": "_ext_wec_collecter",
+        "Web interface - deploy": "_ext_deployer",
+        "Web interface - open": "_ext_ouvrir",
+        "Web interface - stop": "_ext_arreter",
+        "Web interface - status": "_ext_etat",
+        "Delete data": "_ext_supprimer_donnees",
     }
 
 

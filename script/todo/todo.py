@@ -175,6 +175,7 @@ from script.todo import erplibre_home_service as service
 from script.todo.assistant_menu import AssistantMenuMixin
 from script.todo.container_menu import ContainerMenuMixin
 from script.todo.database_manager import DatabaseManager
+from script.todo.external_tools_menu import ExternalToolsMenuMixin
 from script.todo.git_fork_menu import GitForkMenuMixin
 from script.todo.git_worktree_menu import GitWorktreeMenuMixin
 from script.todo.git_repo_menu import GitRepoMenuMixin, gel_des_sources
@@ -289,6 +290,7 @@ class TODO(
     PythonMenuMixin,
     AssistantMenuMixin,
     ContainerMenuMixin,
+    ExternalToolsMenuMixin,
     GitRepoMenuMixin,
     GitForkMenuMixin,
     GitWorktreeMenuMixin,
@@ -453,11 +455,14 @@ class TODO(
 [21] {t("Security - Dependency audit and key generation")}
 [22] {t("Docker / Podman - Container engines")}
 
+── {t("External tools")} ──
+[23] {t("Tools - External tool collection")}
+
 ── {t("System")} ──
-[23] {t("System - Diagnostic and disk space")}
+[24] {t("System - Diagnostic and disk space")}
 
 ── {t("🏠 ERPLibre Home")} ──
-[24] {t("ERPLibre Home - GNOME extension and Stream Deck")}
+[25] {t("ERPLibre Home - GNOME extension and Stream Deck")}
 {retour(t("Back"))}
 """
         while True:
@@ -554,10 +559,14 @@ class TODO(
                 if status is not False:
                     return
             elif status == "23":
-                status = self.prompt_execute_system()
+                status = self.prompt_execute_external_tools()
                 if status is not False:
                     return
             elif status == "24":
+                status = self.prompt_execute_system()
+                if status is not False:
+                    return
+            elif status == "25":
                 status = self.prompt_execute_streamdeck()
                 if status is not False:
                     return
@@ -1394,6 +1403,12 @@ class TODO(
         "prompt_execute_seal": "PAdES seal",
         "prompt_execute_python": "Python",
         "prompt_execute_container": "Docker / Podman",
+        "prompt_execute_external_tools": "External tools",
+        "_ext_menu_web_check": "web-check",
+        "_ext_menu_asqatasun": "Asqatasun",
+        "_ext_compose_menu": "Service",
+        "_ext_menu_testssl": "testssl.sh",
+        "_ext_menu_wec": "Website Evidence Collector",
         "prompt_execute_system": "System",
         "_system_conteneurs": "Containers",
         "_system_swap": "Swap memory",

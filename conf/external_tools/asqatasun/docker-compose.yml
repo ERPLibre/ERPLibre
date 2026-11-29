@@ -1,0 +1,110 @@
+# Asqatasun 6 (RGAA accessibility): web interface, REST API, Selenium grid
+# with Firefox, MariaDB.
+# Template without any secret. TODO › Execute › External tools copies it to
+# private/external_tools/asqatasun/ and writes the .env beside it, with a
+# generated ASQATASUN_DB_PASSWORD. Images are amd64 only, version 6 is a
+# release candidate, and the stack wants about 4 GB of RAM.
+# Only the web interface and the API are published; MariaDB, Selenium and
+# the Actuator (port 8090) stay on the compose network.
+services:
+  db:
+    image: docker.io/library/mariadb:10.6
+    restart: unless-stopped
+    environment:
+      MARIADB_RANDOM_ROOT_PASSWORD: "yes"
+      MARIADB_DATABASE: asqatasun
+      MARIADB_USER: asqatasun
+      MARIADB_PASSWORD: "${ASQATASUN_DB_PASSWORD:?ASQATASUN_DB_PASSWORD is required}"
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      - --max-allowed-packet=64M
+      # A fixed offset needs no timezone table, which is loaded after the
+      # first start only.
+      - --default-time-zone=+00:00
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  selenium:
+    # The tag matches the Selenium client Asqatasun is built with.
+    image: docker.io/selenium/standalone-firefox:4.54.0-20261124
+    restart: unless-stopped
+    shm_size: 2gb
+    environment:
+      SE_START_VNC: "false"
+      SE_START_NO_VNC: "false"
+    healthcheck:
+      test: ["CMD", "/opt/bin/check-grid.sh", "--host", "127.0.0.1", "--port", "4444"]
+      interval: 15s
+      timeout: 10s
+      retries: 8
+      start_period: 20s
+
+  server:
+    image: docker.io/asqatasun/asqatasun-server:6.0.0-rc.10
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+      selenium: {condition: service_healthy}
+    environment:
+      JDBC_URL: "jdbc:mariadb://db:3306/asqatasun"
+      JDBC_USER: asqatasun
+      JDBC_PASSWORD: "${ASQATASUN_DB_PASSWORD:?ASQATASUN_DB_PASSWORD is required}"
+      APP_ENGINE_LOADER_SELENIUM_HUBURL: "http://selenium:4444"
+      SERVER_PORT: "8080"
+      # The JVM takes a quarter of the host RAM without a cap. A 1 GB heap
+      # runs out of memory during the analysis of even a small page, and the
+      # audit then stays PROCESSING for good: 2 GB is the floor. Each JVM
+      # has its own variable, so the webapp is tuned without the server.
+      JAVA_OPTS: "${ASQATASUN_SERVER_JAVA_OPTS:--Xmx2g}"
+      # true lets an audit reach private and loopback addresses (intranet).
+      APP_SECURITY_SSRF_ALLOWPRIVATEIPS: "${ASQATASUN_ALLOW_PRIVATE_IPS:-false}"
+    ports:
+      - "${ASQATASUN_BIND:-127.0.0.1}:${ASQATASUN_API_PORT:-8081}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 120s
+
+  webapp:
+    image: docker.io/asqatasun/asqatasun-webapp:6.0.0-rc.10
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      # The server runs the database migrations first: waiting for it
+      # avoids two concurrent migrations.
+      server: {condition: service_healthy}
+    environment:
+      JDBC_URL: "jdbc:mariadb://db:3306/asqatasun"
+      JDBC_USER: asqatasun
+      JDBC_PASSWORD: "${ASQATASUN_DB_PASSWORD:?ASQATASUN_DB_PASSWORD is required}"
+      APP_ENGINE_LOADER_SELENIUM_HUBURL: "http://selenium:4444"
+      SERVER_PORT: "8080"
+      # Without it the webapp serves its Actuator, unauthenticated, on the
+      # published web port.
+      MANAGEMENT_SERVER_PORT: "8090"
+      JAVA_OPTS: "${ASQATASUN_WEBAPP_JAVA_OPTS:--Xmx1g}"
+      APP_SECURITY_SSRF_ALLOWPRIVATEIPS: "${ASQATASUN_ALLOW_PRIVATE_IPS:-false}"
+      APP_WEBAPP_UI_CONFIG_WEBAPPURL: "${ASQATASUN_WEB_URL:-http://localhost:8080/}"
+      # Crash reports are otherwise mailed to the upstream project.
+      APP_WEBAPP_UI_CONFIG_ORCHESTRATOR_ENABLEKRASHREPORT: "false"
+    ports:
+      - "${ASQATASUN_BIND:-127.0.0.1}:${ASQATASUN_WEB_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 120s
+
+volumes:
+  db_data:

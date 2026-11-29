@@ -1,0 +1,14 @@
+# Website Evidence Collector, web interface (`serve`).
+# Template without any secret. TODO › Execute › External tools copies it to
+# private/external_tools/wec/ and writes the .env beside it.
+services:
+  wec:
+    image: code.europa.eu:4567/edps/website-evidence-collector/website-evidence-collector:v5.0.0
+    restart: unless-stopped
+    # `serve` listens on localhost INSIDE the container unless told
+    # otherwise, which no port mapping reaches. --expose-on-network opens
+    # it inside the container only: what the host exposes is decided by
+    # WEC_BIND below.
+    command: ["serve", "--expose-on-network"]
+    ports:
+      - "${WEC_BIND:-127.0.0.1}:${WEC_PORT:-8080}:8080"
