@@ -6,10 +6,12 @@
     <project
         name="OpenUpgrade.git"
         revision="16.0_dev"
+        freeze-revision="5b39d65f9ed6ba23e4c1684184cbaee8e0f99fda"
         path="odoo16.0/OCA_OpenUpgrade"
         remote="ERPLibre_origin_OCA"
         fork-upstream-remote="OCA"
         fork-upstream="16.0"
+        fork-upstream-freeze-revision="4af8572c7f3e313773db558ba382b5ffd19a157c"
         clone-depth="10"
         groups="migration,odoo16.0"
     />
@@ -17,6 +19,7 @@
         name="documentation-user.git"
         path="odoo16.0/odoo_documentation-user"
         revision="16.0"
+        freeze-revision="f61c6f0d8df0a849b3e15cb24eaf9c10c52332d7"
         remote="odoo"
         clone-depth="1"
         groups="odoo,odoo16.0"
