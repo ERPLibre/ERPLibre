@@ -724,9 +724,9 @@ TRANSLATIONS = {
         "fr": "pour régénérer config.conf :",
         "en": "to regenerate config.conf:",
     },
-    "Security - Dependency audit and key generation": {
-        "fr": "🔒 Sécurité - Audit des dépendances et génération de clés",
-        "en": "🔒 Security - Dependency audit and key generation",
+    "Security - Dependency audit, keys and system audit": {
+        "fr": "🔒 Sécurité - Audit des dépendances, clés et audit du système",
+        "en": "🔒 Security - Dependency audit, keys and system audit",
     },
     "RTK - CLI proxy to reduce LLM token consumption": {
         "fr": "🪙 RTK - Proxy CLI pour réduire la consommation de tokens LLM",
@@ -1876,9 +1876,9 @@ TRANSLATIONS = {
         "fr": "Outil réseautique!",
         "en": "Network tools!",
     },
-    "Dependency audit and key generation!": {
-        "fr": "Audit des dépendances et génération de clés!",
-        "en": "Dependency audit and key generation!",
+    "Dependency audit, key generation and system audit!": {
+        "fr": "Audit des dépendances, génération de clés et audit du système!",
+        "en": "Dependency audit, key generation and system audit!",
     },
     "The Bash script failed with return code": {
         "fr": "Le script Bash a échoué avec le code de retour",
@@ -1923,6 +1923,255 @@ TRANSLATIONS = {
     "pip-audit - Check vulnerabilities on Python environments": {
         "fr": "🛡️ pip-audit - Vérifier les vulnérabilités des environnements Python",
         "en": "🛡️ pip-audit - Check vulnerabilities on Python environments",
+    },
+    # Security › Lynis (script/todo/security_lynis.py)
+    "System audit": {
+        "fr": "Audit du système",
+        "en": "System audit",
+    },
+    "Lynis - System hardening audit": {
+        "fr": "🔎 Lynis - Audit de durcissement du système",
+        "en": "🔎 Lynis - System hardening audit",
+    },
+    "Lynis: installation": {
+        "fr": "Lynis : installation",
+        "en": "Lynis: installation",
+    },
+    "Lynis: audit": {
+        "fr": "Lynis : audit",
+        "en": "Lynis: audit",
+    },
+    "Lynis: analysis": {
+        "fr": "Lynis : analyse",
+        "en": "Lynis: analysis",
+    },
+    "Status of Lynis and its reports": {
+        "fr": "État de Lynis et de ses rapports",
+        "en": "Status of Lynis and its reports",
+    },
+    "Install or update Lynis": {
+        "fr": "Installer ou mettre à jour Lynis",
+        "en": "Install or update Lynis",
+    },
+    "Full audit (sudo)": {
+        "fr": "Audit complet (sudo)",
+        "en": "Full audit (sudo)",
+    },
+    "Audit without privileges": {
+        "fr": "Audit sans privilèges",
+        "en": "Audit without privileges",
+    },
+    "Audit one group of tests (sudo)": {
+        "fr": "Auditer un groupe de tests (sudo)",
+        "en": "Audit one group of tests (sudo)",
+    },
+    "Summary of a report": {
+        "fr": "Résumé d'un rapport",
+        "en": "Summary of a report",
+    },
+    "Warnings and suggestions of a report": {
+        "fr": "Avertissements et suggestions d'un rapport",
+        "en": "Warnings and suggestions of a report",
+    },
+    "Details of a test": {
+        "fr": "Détail d'un test",
+        "en": "Details of a test",
+    },
+    "Compare two audits": {
+        "fr": "Comparer deux audits",
+        "en": "Compare two audits",
+    },
+    "Export a report to Markdown": {
+        "fr": "Exporter un rapport en Markdown",
+        "en": "Export a report to Markdown",
+    },
+    "Lynis installed:": {
+        "fr": "Lynis installé :",
+        "en": "Lynis installed:",
+    },
+    "Lynis is not installed.": {
+        "fr": "Lynis n'est pas installé.",
+        "en": "Lynis is not installed.",
+    },
+    "Lynis version:": {
+        "fr": "Version de Lynis :",
+        "en": "Lynis version:",
+    },
+    "Reports folder:": {
+        "fr": "Dossier des rapports :",
+        "en": "Reports folder:",
+    },
+    "Audits kept:": {
+        "fr": "Audits conservés :",
+        "en": "Audits kept:",
+    },
+    "Install Lynis now? (Y/n): ": {
+        "fr": "Installer Lynis maintenant? (O/n) : ",
+        "en": "Install Lynis now? (Y/n): ",
+    },
+    "Update Lynis through the package manager? (y/N): ": {
+        "fr": "Mettre à jour Lynis par le gestionnaire de paquets? (o/N) : ",
+        "en": "Update Lynis through the package manager? (y/N): ",
+    },
+    "Update Lynis from where it was installed.": {
+        "fr": "Mettre à jour Lynis par la voie qui l'a installé.",
+        "en": "Update Lynis from where it was installed.",
+    },
+    "No package known here; Lynis runs from its sources: %s": {
+        "fr": "Aucun paquet connu ici ; Lynis s'exécute depuis ses sources : %s",
+        "en": "No package known here; Lynis runs from its sources: %s",
+    },
+    "Cannot create the reports folder:": {
+        "fr": "Impossible de créer le dossier des rapports :",
+        "en": "Cannot create the reports folder:",
+    },
+    "Without privileges, Lynis skips the tests that need root: the hardening index is not comparable to a full audit.": {
+        "fr": "Sans privilèges, Lynis saute les tests qui exigent root : l'indice de durcissement ne se compare pas à celui d'un audit complet.",
+        "en": "Without privileges, Lynis skips the tests that need root: the hardening index is not comparable to a full audit.",
+    },
+    "Lynis wrote no report, exit code": {
+        "fr": "Lynis n'a écrit aucun rapport, code de sortie",
+        "en": "Lynis wrote no report, exit code",
+    },
+    "Audit kept in:": {
+        "fr": "Audit conservé dans :",
+        "en": "Audit kept in:",
+    },
+    "Lynis listed no group of tests.": {
+        "fr": "Lynis n'a listé aucun groupe de tests.",
+        "en": "Lynis listed no group of tests.",
+    },
+    "Group of tests (number or name): ": {
+        "fr": "Groupe de tests (numéro ou nom) : ",
+        "en": "Group of tests (number or name): ",
+    },
+    "Filter by category or test ID, e.g. SSH (Enter: all): ": {
+        "fr": "Filtrer par catégorie ou identifiant de test, ex. SSH (Entrée : tout) : ",
+        "en": "Filter by category or test ID, e.g. SSH (Enter: all): ",
+    },
+    "No finding matches.": {
+        "fr": "Aucun constat ne correspond.",
+        "en": "No finding matches.",
+    },
+    "%s finding(s); entry « Details of a test » shows what Lynis logged for one of them.": {
+        "fr": "%s constat(s) ; l'entrée « Détail d'un test » montre ce que Lynis a journalisé pour l'un d'eux.",
+        "en": "%s finding(s); entry « Details of a test » shows what Lynis logged for one of them.",
+    },
+    "Test ID, e.g. SSH-7408: ": {
+        "fr": "Identifiant du test, ex. SSH-7408 : ",
+        "en": "Test ID, e.g. SSH-7408: ",
+    },
+    "Log not readable:": {
+        "fr": "Journal illisible :",
+        "en": "Log not readable:",
+    },
+    "Log of the test": {
+        "fr": "Journal du test",
+        "en": "Log of the test",
+    },
+    "This test does not appear in the log of this audit.": {
+        "fr": "Ce test n'apparaît pas dans le journal de cet audit.",
+        "en": "This test does not appear in the log of this audit.",
+    },
+    "Description of the control:": {
+        "fr": "Description du contrôle :",
+        "en": "Description of the control:",
+    },
+    "Two audits are needed to compare.": {
+        "fr": "Il faut deux audits pour comparer.",
+        "en": "Two audits are needed to compare.",
+    },
+    "Older audit:": {
+        "fr": "Audit le plus ancien :",
+        "en": "Older audit:",
+    },
+    "Newer audit:": {
+        "fr": "Audit le plus récent :",
+        "en": "Newer audit:",
+    },
+    "New findings": {
+        "fr": "Nouveaux constats",
+        "en": "New findings",
+    },
+    "Resolved findings": {
+        "fr": "Constats résolus",
+        "en": "Resolved findings",
+    },
+    "Markdown written:": {
+        "fr": "Markdown écrit :",
+        "en": "Markdown written:",
+    },
+    "No audit yet: run « %s » first.": {
+        "fr": "Aucun audit encore : lancer d'abord « %s ».",
+        "en": "No audit yet: run « %s » first.",
+    },
+    "Audit number (default: %s): ": {
+        "fr": "Numéro de l'audit (défaut : %s) : ",
+        "en": "Audit number (default: %s): ",
+    },
+    "Report not readable:": {
+        "fr": "Rapport illisible :",
+        "en": "Report not readable:",
+    },
+    "index": {
+        "fr": "indice",
+        "en": "index",
+    },
+    "warning(s)": {
+        "fr": "avertissement(s)",
+        "en": "warning(s)",
+    },
+    "suggestion(s)": {
+        "fr": "suggestion(s)",
+        "en": "suggestion(s)",
+    },
+    "Lynis report": {
+        "fr": "Rapport Lynis",
+        "en": "Lynis report",
+    },
+    "Hardening index:": {
+        "fr": "Indice de durcissement :",
+        "en": "Hardening index:",
+    },
+    "Date:": {
+        "fr": "Date :",
+        "en": "Date:",
+    },
+    "System:": {
+        "fr": "Système :",
+        "en": "System:",
+    },
+    "Tests performed:": {
+        "fr": "Tests exécutés :",
+        "en": "Tests performed:",
+    },
+    "Warnings": {
+        "fr": "Avertissements",
+        "en": "Warnings",
+    },
+    "Suggestions": {
+        "fr": "Suggestions",
+        "en": "Suggestions",
+    },
+    "Findings by category:": {
+        "fr": "Constats par catégorie :",
+        "en": "Findings by category:",
+    },
+    "None.": {
+        "fr": "Aucun.",
+        "en": "None.",
+    },
+    "Test": {
+        "fr": "Test",
+        "en": "Test",
+    },
+    "Finding": {
+        "fr": "Constat",
+        "en": "Finding",
+    },
+    "Solution": {
+        "fr": "Solution",
+        "en": "Solution",
     },
     # Security › clé SSH (script/todo/ssh_key_menu.py)
     "Cannot create the folder of the key:": {

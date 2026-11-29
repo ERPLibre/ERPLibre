@@ -598,8 +598,9 @@ class TestPythonMenuNumbering(MenuCoherence, unittest.TestCase):
 
 
 class TestSecurityMenuNumbering(MenuCoherence, unittest.TestCase):
-    """Le menu Security : l'audit des dépendances, puis la génération de
-    clé, sceau PAdES (sous-menu) et clé SSH."""
+    """Le menu Security : l'audit des dépendances, la génération de clé,
+    sceau PAdES (sous-menu) et clé SSH, puis l'audit du système par Lynis
+    (sous-menu)."""
 
     SOURCE = TODO_PY
     ENTRY = "def prompt_execute_security(self):"
@@ -610,6 +611,29 @@ class TestSecurityMenuNumbering(MenuCoherence, unittest.TestCase):
         "pip-audit": "execute_pip_audit",
         "Seal for PAdES signature": "prompt_execute_seal",
         "SSH key": "execute_generate_ssh_key",
+        "Lynis - System hardening audit": "prompt_execute_lynis",
+    }
+
+
+class TestLynisMenuNumbering(MenuCoherence, unittest.TestCase):
+    """Le sous-menu Lynis, dans script/todo/security_lynis.py."""
+
+    SOURCE = TODO_DIR / "security_lynis.py"
+    ENTRY = "def prompt_execute_lynis(self):"
+    END = "def execute_lynis_status(self):"
+    MINIMUM = 5
+
+    EXPECTED = {
+        "Status of Lynis and its reports": "execute_lynis_status",
+        "Install or update Lynis": "execute_lynis_install",
+        "Full audit (sudo)": "execute_lynis_audit",
+        "Audit without privileges": "execute_lynis_audit",
+        "Audit one group of tests (sudo)": "execute_lynis_audit_group",
+        "Summary of a report": "execute_lynis_summary",
+        "Warnings and suggestions of a report": "execute_lynis_findings",
+        "Details of a test": "execute_lynis_details",
+        "Compare two audits": "execute_lynis_compare",
+        "Export a report to Markdown": "execute_lynis_export",
     }
 
 

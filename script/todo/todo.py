@@ -193,6 +193,7 @@ from script.todo.qemu_network import QemuNetworkMixin
 from script.todo.qemu_recover import QemuRecoverMixin
 from script.todo.qemu_usb_menu import QemuUsbMixin
 from script.todo.seal_menu import SealMenuMixin
+from script.todo.security_lynis import LynisMenuMixin
 from script.todo.ssh_key_menu import SshKeyMenuMixin
 from script.todo import erplibre_home_status
 from script.todo.streamdeck_menu import RACINE as ERPLIBRE_HOME_RACINE
@@ -291,6 +292,7 @@ class TODO(
     InstallUpdateMenuMixin,
     ModuleMenuMixin,
     SealMenuMixin,
+    LynisMenuMixin,
     SshKeyMenuMixin,
     StreamDeckMenuMixin,
     SystemMenuMixin,
@@ -445,7 +447,7 @@ class TODO(
 ── {t("Deployment, network & security")} ──
 [18] {t("Deploy - Deploy ERPLibre locally")}
 [19] {t("Network - Network tools")}
-[20] {t("Security - Dependency audit and key generation")}
+[20] {t("Security - Dependency audit, keys and system audit")}
 [21] {t("Docker / Podman - Container engines")}
 
 ── {t("System")} ──
@@ -1382,6 +1384,7 @@ class TODO(
         "prompt_execute_network": "Network",
         "prompt_execute_security": "Security",
         "prompt_execute_seal": "PAdES seal",
+        "prompt_execute_lynis": "Lynis",
         "prompt_execute_python": "Python",
         "prompt_execute_container": "Docker / Podman",
         "prompt_execute_system": "System",
@@ -7219,7 +7222,7 @@ class TODO(
         )
 
     def prompt_execute_security(self):
-        print(f"🤖 {t('Dependency audit and key generation!')}")
+        print(f"🤖 {t('Dependency audit, key generation and system audit!')}")
         choices = [
             {"section": t("Dependencies")},
             {
@@ -7230,6 +7233,8 @@ class TODO(
             {"section": t("Key generation")},
             {"prompt_description": t("Seal for PAdES signature")},
             {"prompt_description": t("SSH key")},
+            {"section": t("System audit")},
+            {"prompt_description": t("Lynis - System hardening audit")},
         ]
         help_info = self.fill_help_info(choices)
 
@@ -7244,6 +7249,8 @@ class TODO(
                 self.prompt_execute_seal()
             elif status == "3":
                 self.execute_generate_ssh_key()
+            elif status == "4":
+                self.prompt_execute_lynis()
             else:
                 print(t("Command not found !"))
 
