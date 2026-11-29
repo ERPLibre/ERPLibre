@@ -1270,16 +1270,25 @@ def resolutions_gel(ctx, depots, gele):
 
     classes = freeze_resolution.classer(candidats, est_sale)
     resolutions = []
-    # En checkout gelé, un dépôt en avance revient d'abord à son gel, comme
-    # en production ; avancer le gel reste proposé ensuite. Une HEAD
-    # détachée dont rien d'autre ne tient les commits est refusée au moment
-    # d'agir (`freeze_resolution.remettre_au_gel`), dépôt par dépôt.
+    # En checkout gelé, un dépôt en avance sur son gel ou divergé revient
+    # d'abord à son gel, comme en production ; avancer le gel reste proposé
+    # ensuite au dépôt en avance, et le divergé garde sa commande de
+    # comparaison. Une HEAD détachée dont rien d'autre ne tient les commits
+    # est refusée au moment d'agir (`freeze_resolution.remettre_au_gel`),
+    # dépôt par dépôt.
     en_avance = [
         d
         for d in classes[freeze_resolution.MAJ_GEL]
         if gele and d.get("freeze_revision")
     ]
-    remettre = classes[freeze_resolution.REMETTRE] + en_avance
+    decales = [
+        d
+        for d in classes[freeze_resolution.MANUELS]
+        if gele
+        and d.get("freeze_revision")
+        and freeze_resolution.hors_gel(d) == "decale"
+    ]
+    remettre = classes[freeze_resolution.REMETTRE] + en_avance + decales
     if remettre:
         lignes = [
             t(
@@ -1289,10 +1298,10 @@ def resolutions_gel(ctx, depots, gele):
                 "Behind their freeze, or missing the frozen commit: HEAD is detached on the frozen commit, fetched first from the manifest URL when the clone lacks it."
             ),
         ]
-        if en_avance:
+        if en_avance or decales:
             lignes.append(
                 t(
-                    "In a frozen checkout, a repository ahead of its freeze comes back to it the same way, as in production; its branch keeps its commits, and a detached HEAD whose commits nothing else holds is refused."
+                    "In a frozen checkout, a repository ahead of or diverged from its freeze comes back to it the same way, as in production; its branch keeps its commits, and a detached HEAD whose commits nothing else holds is refused."
                 )
             )
         resolutions.append(
@@ -1333,7 +1342,31 @@ def resolutions_gel(ctx, depots, gele):
                 + [_ligne_gel(d) for d in classes[freeze_resolution.SALES]],
             )
         )
-    if classes[freeze_resolution.MANUELS]:
+
+    def comparer(depots):
+        return [
+            f"   git -C {d['path']} log --oneline --left-right"
+            f" HEAD...{(d.get('freeze_revision') or '')[:10]}"
+            for d in depots
+        ]
+
+    if decales:
+        resolutions.append(
+            Resolution(
+                None,
+                "",
+                [
+                    t(
+                        "Diverged from their freeze, also offered in Put back on the freeze: HEAD and the freeze both carry commits, or the shallow clone hides the gap. Compare first with:"
+                    )
+                ]
+                + comparer(decales),
+            )
+        )
+    a_la_main = [
+        d for d in classes[freeze_resolution.MANUELS] if d not in decales
+    ]
+    if a_la_main:
         resolutions.append(
             Resolution(
                 None,
@@ -1343,11 +1376,7 @@ def resolutions_gel(ctx, depots, gele):
                         "To settle by hand: HEAD and the freeze both carry commits, or the shallow clone hides the gap. Compare with:"
                     )
                 ]
-                + [
-                    f"   git -C {d['path']} log --oneline --left-right"
-                    f" HEAD...{(d.get('freeze_revision') or '')[:10]}"
-                    for d in classes[freeze_resolution.MANUELS]
-                ],
+                + comparer(a_la_main),
             )
         )
     return resolutions

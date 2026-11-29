@@ -4250,18 +4250,18 @@ TRANSLATIONS = {
             " without being overwritten."
         ),
     },
-    "In a frozen checkout, a repository ahead of its freeze comes back to it the same way, as in production; its branch keeps its commits, and a detached HEAD whose commits nothing else holds is refused.": {
+    "In a frozen checkout, a repository ahead of or diverged from its freeze comes back to it the same way, as in production; its branch keeps its commits, and a detached HEAD whose commits nothing else holds is refused.": {
         "fr": (
-            "En checkout gelé, un dépôt en avance sur son gel y revient de la"
-            " même façon, comme en production ; sa branche garde ses commits,"
-            " et une HEAD détachée dont rien d'autre ne tient les commits est"
-            " refusée."
+            "En checkout gelé, un dépôt en avance sur son gel ou divergé y"
+            " revient de la même façon, comme en production ; sa branche garde"
+            " ses commits, et une HEAD détachée dont rien d'autre ne tient les"
+            " commits est refusée."
         ),
         "en": (
-            "In a frozen checkout, a repository ahead of its freeze comes back"
-            " to it the same way, as in production; its branch keeps its"
-            " commits, and a detached HEAD whose commits nothing else holds is"
-            " refused."
+            "In a frozen checkout, a repository ahead of or diverged from its"
+            " freeze comes back to it the same way, as in production; its"
+            " branch keeps its commits, and a detached HEAD whose commits"
+            " nothing else holds is refused."
         ),
     },
     "repositories are not on their freeze in the local manifest.": {
@@ -4328,6 +4328,10 @@ TRANSLATIONS = {
     "Skipped, modified files: commit or stash them, then run the check again.": {
         "fr": "Sautés, fichiers modifiés : commitez-les ou mettez-les de côté, puis relancez la vérification.",
         "en": "Skipped, modified files: commit or stash them, then run the check again.",
+    },
+    "Diverged from their freeze, also offered in Put back on the freeze: HEAD and the freeze both carry commits, or the shallow clone hides the gap. Compare first with:": {
+        "fr": "Divergés de leur gel, aussi proposés dans Remettre au gel : HEAD et le gel portent chacun des commits, ou le clone tronqué cache l'écart. Comparez d'abord avec :",
+        "en": "Diverged from their freeze, also offered in Put back on the freeze: HEAD and the freeze both carry commits, or the shallow clone hides the gap. Compare first with:",
     },
     "To settle by hand: HEAD and the freeze both carry commits, or the shallow clone hides the gap. Compare with:": {
         "fr": "À trancher à la main : HEAD et le gel portent chacun des commits, ou le clone tronqué cache l'écart. Comparez avec :",

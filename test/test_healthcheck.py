@@ -913,6 +913,66 @@ class TestManifeste(unittest.TestCase):
         )
         self.assertEqual(resultat.resolutions[0].depots, [depot])
 
+    def depot_decale(self, alignement="decale"):
+        # Épinglé sur son gel, puis une branche de travail qui a divergé.
+        depot = self.depot(
+            "odoo18.0/addons/R_decale",
+            "a" * 40,
+            {"ahead": 2, "behind": 3, "alignment": alignement},
+        )
+        depot.update(revision="a" * 40, head="b" * 40)
+        return depot
+
+    def test_a_frozen_repository_diverged_is_offered_put_back(self):
+        """En checkout gelé, un dépôt divergé de son gel se voit proposer
+        d'y revenir, et garde la commande qui compare les deux côtés."""
+        depot = self.depot_decale()
+        resultat = h.verifier_manifeste(self.ctx_gele([depot]))
+        remettre, comparer = resultat.resolutions
+        self.assertEqual(remettre.cle, h.freeze_resolution.REMETTRE)
+        self.assertEqual(remettre.depots, [depot])
+        self.assertFalse(comparer.actionnable)
+        self.assertEqual(
+            comparer.lignes[0],
+            t(
+                "Diverged from their freeze, also offered in Put back on the freeze: HEAD and the freeze both carry commits, or the shallow clone hides the gap. Compare first with:"
+            ),
+        )
+        texte = "\n".join(comparer.lignes)
+        self.assertIn(
+            "git -C odoo18.0/addons/R_decale log --oneline --left-right"
+            " HEAD...aaaaaaaaaa",
+            texte,
+        )
+
+    def test_a_branch_checkout_diverged_is_left_to_a_human(self):
+        resultat = h.verifier_manifeste(
+            self.ctx_gele([self.depot_decale()], mode="branches")
+        )
+        (comparer,) = resultat.resolutions
+        self.assertFalse(comparer.actionnable)
+        self.assertEqual(
+            comparer.lignes[0],
+            t(
+                "To settle by hand: HEAD and the freeze both carry commits, or the shallow clone hides the gap. Compare with:"
+            ),
+        )
+
+    def test_a_frozen_repository_undetermined_is_left_to_a_human(self):
+        """Seul l'écart « decale » rejoint la remise au gel : un écart que
+        le snapshot n'a pas su mesurer reste à trancher à la main."""
+        resultat = h.verifier_manifeste(
+            self.ctx_gele([self.depot_decale("indetermine")])
+        )
+        (comparer,) = resultat.resolutions
+        self.assertFalse(comparer.actionnable)
+        self.assertEqual(
+            comparer.lignes[0],
+            t(
+                "To settle by hand: HEAD and the freeze both carry commits, or the shallow clone hides the gap. Compare with:"
+            ),
+        )
+
     def test_a_branch_checkout_ahead_only_updates_the_freeze(self):
         resultat = h.verifier_manifeste(
             self.ctx_gele([self.depot_branche_extraite()], mode="branches")
