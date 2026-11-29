@@ -622,6 +622,7 @@ class TestSecurityMenuNumbering(MenuCoherence, unittest.TestCase):
         "Security updates of the operating system": (
             "prompt_execute_security_updates"
         ),
+        "Host hygiene": "prompt_execute_hygiene",
     }
 
 
@@ -766,6 +767,34 @@ class TestSecurityUpdatesMenuNumbering(MenuCoherence, unittest.TestCase):
         "Apply the security updates": "execute_majsecu_apply",
         "Compare two scans": "execute_majsecu_compare",
         "Export a report to Markdown": "execute_majsecu_export",
+    }
+
+
+class TestHygieneMenuNumbering(MenuCoherence, unittest.TestCase):
+    """Le sous-menu hygiène de l'hôte : rkhunter, AIDE, ClamAV, dans script/todo/security_hygiene.py."""
+
+    SOURCE = TODO_DIR / "security_hygiene.py"
+    ENTRY = "def prompt_execute_hygiene(self):"
+    END = "def execute_hygiene_status(self):"
+    MINIMUM = 14
+
+    EXPECTED = {
+        "Status of rkhunter, AIDE and ClamAV": "execute_hygiene_status",
+        "Install or update rkhunter": "execute_hygiene_install",
+        "Install or update AIDE": "execute_hygiene_install",
+        "Install or update ClamAV": "execute_hygiene_install",
+        "rkhunter: check the system (sudo)": "execute_hygiene_rkhunter_check",
+        "rkhunter: record the baseline of file": "execute_hygiene_rkhunter_baseline",
+        "rkhunter: update its data files (network,": "execute_hygiene_rkhunter_update",
+        "AIDE: initialise the database (sudo)": "execute_hygiene_aide_init",
+        "AIDE: check the files against the database": "execute_hygiene_aide_check",
+        "AIDE: accept the changes as the new baseline": "execute_hygiene_aide_accept",
+        "ClamAV: update the signatures (network,": "execute_hygiene_clamav_update",
+        "ClamAV: scan the Odoo filestore": "execute_hygiene_clamav_scan_filestore",
+        "ClamAV: scan a path of your choice": "execute_hygiene_clamav_scan_path",
+        "Summary of the latest runs": "execute_hygiene_summary",
+        "Compare two runs of a tool": "execute_hygiene_compare",
+        "Export a run to Markdown": "execute_hygiene_export",
     }
 
 

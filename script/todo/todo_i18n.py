@@ -3759,6 +3759,463 @@ TRANSLATIONS = {
         "fr": "bloqué par une mise à jour du gestionnaire de paquets",
         "en": "blocked by a package manager update",
     },
+    # Security › hygiène de l'hôte (script/todo/security_hygiene.py)
+    "unknown exit code": {
+        "fr": "code de sortie inconnu",
+        "en": "unknown exit code",
+    },
+    "no update was available": {
+        "fr": "aucune mise à jour disponible",
+        "en": "no update was available",
+    },
+    "updates were available and have been installed": {
+        "fr": "des mises à jour étaient disponibles et ont été installées",
+        "en": "updates were available and have been installed",
+    },
+    "a download error occurred": {
+        "fr": "une erreur de téléchargement est survenue",
+        "en": "a download error occurred",
+    },
+    "rkhunter could not be started": {
+        "fr": "rkhunter n'a pas pu être lancé",
+        "en": "rkhunter could not be started",
+    },
+    "no difference": {
+        "fr": "aucune différence",
+        "en": "no difference",
+    },
+    "writing error": {
+        "fr": "erreur d'écriture",
+        "en": "writing error",
+    },
+    "invalid argument": {
+        "fr": "argument invalide",
+        "en": "invalid argument",
+    },
+    "unimplemented function": {
+        "fr": "fonction non implémentée",
+        "en": "unimplemented function",
+    },
+    "configuration error": {
+        "fr": "erreur de configuration",
+        "en": "configuration error",
+    },
+    "input/output error": {
+        "fr": "erreur d'entrée/sortie",
+        "en": "input/output error",
+    },
+    "version mismatch": {
+        "fr": "version incompatible",
+        "en": "version mismatch",
+    },
+    "exec error": {
+        "fr": "erreur d'exécution",
+        "en": "exec error",
+    },
+    "file lock error": {
+        "fr": "erreur de verrou de fichier",
+        "en": "file lock error",
+    },
+    "memory allocation error": {
+        "fr": "erreur d'allocation mémoire",
+        "en": "memory allocation error",
+    },
+    "thread error": {
+        "fr": "erreur de fil d'exécution",
+        "en": "thread error",
+    },
+    "database error": {
+        "fr": "erreur de base de données",
+        "en": "database error",
+    },
+    "interrupted by a signal": {
+        "fr": "interrompu par un signal",
+        "en": "interrupted by a signal",
+    },
+    "AIDE could not be started": {
+        "fr": "AIDE n'a pas pu être lancé",
+        "en": "AIDE could not be started",
+    },
+    "WEB_CMD is set to /bin/false in the rkhunter configuration: --update downloads nothing. The package manager keeps the data files up to date instead.": {
+        "fr": "WEB_CMD vaut /bin/false dans la configuration de rkhunter : --update ne télécharge rien. Le gestionnaire de paquets tient alors les fichiers de données à jour.",
+        "en": "WEB_CMD is set to /bin/false in the rkhunter configuration: --update downloads nothing. The package manager keeps the data files up to date instead.",
+    },
+    "%s possible rootkit(s), %s warning(s)": {
+        "fr": "%s rootkit(s) possible(s), %s avertissement(s)",
+        "en": "%s possible rootkit(s), %s warning(s)",
+    },
+    "No change since the baseline": {
+        "fr": "Aucun changement depuis la référence",
+        "en": "No change since the baseline",
+    },
+    "Exit code %s without an AIDE report": {
+        "fr": "Code de sortie %s sans rapport d'AIDE",
+        "en": "Exit code %s without an AIDE report",
+    },
+    "AIDE error: %s": {
+        "fr": "Erreur d'AIDE : %s",
+        "en": "AIDE error: %s",
+    },
+    "Scan error, exit code %s": {
+        "fr": "Erreur d'analyse, code de sortie %s",
+        "en": "Scan error, exit code %s",
+    },
+    "Baseline:": {
+        "fr": "Référence :",
+        "en": "Baseline:",
+    },
+    "rkhunter warns when a system command differs from the properties it stored. Record them right after the installation, and again after a system update you made yourself from the package manager: the updated commands then become the new reference. Recording them on a compromised system would hide the compromise.": {
+        "fr": "rkhunter avertit quand une commande système diffère des propriétés qu'il a enregistrées. Enregistrez-les juste après l'installation, puis après une mise à jour du système que vous avez faite vous-même par le gestionnaire de paquets : les commandes mises à jour deviennent alors la nouvelle référence. Les enregistrer sur un système compromis cacherait la compromission.",
+        "en": "rkhunter warns when a system command differs from the properties it stored. Record them right after the installation, and again after a system update you made yourself from the package manager: the updated commands then become the new reference. Recording them on a compromised system would hide the compromise.",
+    },
+    "Network: rkhunter downloads its data files (mirror list, known rootkit and file data, language files) from the mirrors of its mirrors.dat file. It sends only the requests for those files.": {
+        "fr": "Réseau : rkhunter télécharge ses fichiers de données (liste des miroirs, données sur les rootkits et les fichiers connus, fichiers de langue) depuis les miroirs de son fichier mirrors.dat. Il n'envoie que les requêtes de ces fichiers.",
+        "en": "Network: rkhunter downloads its data files (mirror list, known rootkit and file data, language files) from the mirrors of its mirrors.dat file. It sends only the requests for those files.",
+    },
+    "AIDE reads every file it watches: it may take minutes.": {
+        "fr": "AIDE lit chaque fichier qu'il surveille : cela peut prendre des minutes.",
+        "en": "AIDE reads every file it watches: it may take minutes.",
+    },
+    "Network: freshclam downloads the signature databases from the ClamAV mirrors set in freshclam.conf. Its requests carry the ClamAV version, the system and the versions of the databases already present.": {
+        "fr": "Réseau : freshclam télécharge les bases de signatures depuis les miroirs de ClamAV réglés dans freshclam.conf. Ses requêtes portent la version de ClamAV, le système et les versions des bases déjà présentes.",
+        "en": "Network: freshclam downloads the signature databases from the ClamAV mirrors set in freshclam.conf. Its requests carry the ClamAV version, the system and the versions of the databases already present.",
+    },
+    "ClamAV only reports: no file is deleted or moved.": {
+        "fr": "ClamAV ne fait que rapporter : aucun fichier n'est supprimé ni déplacé.",
+        "en": "ClamAV only reports: no file is deleted or moved.",
+    },
+    "Older run:": {
+        "fr": "Exécution la plus ancienne :",
+        "en": "Older run:",
+    },
+    "Newer run:": {
+        "fr": "Exécution la plus récente :",
+        "en": "Newer run:",
+    },
+    "Tool number (default: %s): ": {
+        "fr": "Numéro de l'outil (défaut : %s) : ",
+        "en": "Tool number (default: %s): ",
+    },
+    "Run number (default: %s): ": {
+        "fr": "Numéro de l'exécution (défaut : %s) : ",
+        "en": "Run number (default: %s): ",
+    },
+    "unknown (folder readable by root only)": {
+        "fr": "inconnu (dossier lisible par root seulement)",
+        "en": "unknown (folder readable by root only)",
+    },
+    "added": {
+        "fr": "ajoutée(s)",
+        "en": "added",
+    },
+    "changed": {
+        "fr": "modifiée(s)",
+        "en": "changed",
+    },
+    "Unknown manifest": {
+        "fr": "Manifeste inconnu",
+        "en": "Unknown manifest",
+    },
+    "Suspect files:": {
+        "fr": "Fichiers suspects :",
+        "en": "Suspect files:",
+    },
+    "Possible rootkits:": {
+        "fr": "Rootkits possibles :",
+        "en": "Possible rootkits:",
+    },
+    "%s warning(s)": {
+        "fr": "%s avertissement(s)",
+        "en": "%s warning(s)",
+    },
+    "Exit code:": {
+        "fr": "Code de sortie :",
+        "en": "Exit code:",
+    },
+    "Added: %s, removed: %s, changed: %s": {
+        "fr": "Ajoutées : %s, retirées : %s, modifiées : %s",
+        "en": "Added: %s, removed: %s, changed: %s",
+    },
+    "Files differ from the baseline: %s": {
+        "fr": "Des fichiers diffèrent de la référence : %s",
+        "en": "Files differ from the baseline: %s",
+    },
+    "%s infected file(s) in %s": {
+        "fr": "%s fichier(s) infecté(s) dans %s",
+        "en": "%s infected file(s) in %s",
+    },
+    "No infected file in %s": {
+        "fr": "Aucun fichier infecté dans %s",
+        "en": "No infected file in %s",
+    },
+    "Version:": {
+        "fr": "Version :",
+        "en": "Version:",
+    },
+    "Verdict:": {
+        "fr": "Verdict :",
+        "en": "Verdict:",
+    },
+    "Host hygiene: installation": {
+        "fr": "📦 Hygiène de l'hôte : installation",
+        "en": "📦 Host hygiene: installation",
+    },
+    "Status of rkhunter, AIDE and ClamAV": {
+        "fr": "📋 État de rkhunter, AIDE et ClamAV",
+        "en": "📋 Status of rkhunter, AIDE and ClamAV",
+    },
+    "Install or update rkhunter": {
+        "fr": "📥 Installer ou mettre à jour rkhunter",
+        "en": "📥 Install or update rkhunter",
+    },
+    "Install or update AIDE": {
+        "fr": "📥 Installer ou mettre à jour AIDE",
+        "en": "📥 Install or update AIDE",
+    },
+    "Install or update ClamAV": {
+        "fr": "📥 Installer ou mettre à jour ClamAV",
+        "en": "📥 Install or update ClamAV",
+    },
+    "Host hygiene: rkhunter": {
+        "fr": "🕵️ Hygiène de l'hôte : rkhunter",
+        "en": "🕵️ Host hygiene: rkhunter",
+    },
+    "rkhunter: check the system (sudo)": {
+        "fr": "🔍 rkhunter : vérifier le système (sudo)",
+        "en": "🔍 rkhunter: check the system (sudo)",
+    },
+    "rkhunter: record the baseline of file properties (sudo)": {
+        "fr": "📌 rkhunter : enregistrer la référence des propriétés des fichiers (sudo)",
+        "en": "📌 rkhunter: record the baseline of file properties (sudo)",
+    },
+    "rkhunter: update its data files (network, sudo)": {
+        "fr": "🔄 rkhunter : mettre à jour ses fichiers de données (réseau, sudo)",
+        "en": "🔄 rkhunter: update its data files (network, sudo)",
+    },
+    "Host hygiene: AIDE": {
+        "fr": "🧾 Hygiène de l'hôte : AIDE",
+        "en": "🧾 Host hygiene: AIDE",
+    },
+    "AIDE: initialise the database (sudo)": {
+        "fr": "🗄️ AIDE : initialiser la base (sudo)",
+        "en": "🗄️ AIDE: initialise the database (sudo)",
+    },
+    "AIDE: check the files against the database (sudo)": {
+        "fr": "🔍 AIDE : comparer les fichiers à la base (sudo)",
+        "en": "🔍 AIDE: check the files against the database (sudo)",
+    },
+    "AIDE: accept the changes as the new baseline (sudo)": {
+        "fr": "✅ AIDE : accepter les changements comme nouvelle référence (sudo)",
+        "en": "✅ AIDE: accept the changes as the new baseline (sudo)",
+    },
+    "Host hygiene: ClamAV": {
+        "fr": "🦠 Hygiène de l'hôte : ClamAV",
+        "en": "🦠 Host hygiene: ClamAV",
+    },
+    "ClamAV: update the signatures (network, sudo)": {
+        "fr": "🔄 ClamAV : mettre à jour les signatures (réseau, sudo)",
+        "en": "🔄 ClamAV: update the signatures (network, sudo)",
+    },
+    "ClamAV: scan the Odoo filestore": {
+        "fr": "🔍 ClamAV : analyser le filestore d'Odoo",
+        "en": "🔍 ClamAV: scan the Odoo filestore",
+    },
+    "ClamAV: scan a path of your choice": {
+        "fr": "📂 ClamAV : analyser un chemin au choix",
+        "en": "📂 ClamAV: scan a path of your choice",
+    },
+    "Host hygiene: analysis": {
+        "fr": "📊 Hygiène de l'hôte : analyse",
+        "en": "📊 Host hygiene: analysis",
+    },
+    "Summary of the latest runs": {
+        "fr": "📝 Résumé des dernières exécutions",
+        "en": "📝 Summary of the latest runs",
+    },
+    "Compare two runs of a tool": {
+        "fr": "🆚 Comparer deux exécutions d'un outil",
+        "en": "🆚 Compare two runs of a tool",
+    },
+    "Export a run to Markdown": {
+        "fr": "📤 Exporter une exécution en Markdown",
+        "en": "📤 Export a run to Markdown",
+    },
+    "rkhunter compares the system to a baseline: record it now, while the system is known to be clean? (Y/n): ": {
+        "fr": "rkhunter compare le système à une référence : l'enregistrer maintenant, tant que le système est réputé sain ? (O/n) : ",
+        "en": "rkhunter compares the system to a baseline: record it now, while the system is known to be clean? (Y/n): ",
+    },
+    "AIDE needs its database before any check; initialise it now (it may take several minutes)? (y/N): ": {
+        "fr": "AIDE a besoin de sa base avant toute vérification ; l'initialiser maintenant (cela peut prendre plusieurs minutes) ? (o/N) : ",
+        "en": "AIDE needs its database before any check; initialise it now (it may take several minutes)? (y/N): ",
+    },
+    "ClamAV needs signatures; download them now? (Y/n): ": {
+        "fr": "ClamAV a besoin de signatures ; les télécharger maintenant ? (O/n) : ",
+        "en": "ClamAV needs signatures; download them now? (Y/n): ",
+    },
+    "rkhunter cannot write its log to a path with a space or a quote:": {
+        "fr": "rkhunter ne peut pas écrire son journal dans un chemin qui porte une espace ou un guillemet :",
+        "en": "rkhunter cannot write its log to a path with a space or a quote:",
+    },
+    "Every difference of the last check becomes the new reference: accept only the changes you have reviewed and can explain.": {
+        "fr": "Chaque différence de la dernière vérification devient la nouvelle référence : n'acceptez que les changements que vous avez relus et savez expliquer.",
+        "en": "Every difference of the last check becomes the new reference: accept only the changes you have reviewed and can explain.",
+    },
+    "AIDE writes its report to %s; it may take minutes.": {
+        "fr": "AIDE écrit son rapport dans %s ; cela peut prendre des minutes.",
+        "en": "AIDE writes its report to %s; it may take minutes.",
+    },
+    "freshclam refuses to run while its configuration keeps the « Example » line:": {
+        "fr": "freshclam refuse de tourner tant que sa configuration garde la ligne « Example » :",
+        "en": "freshclam refuses to run while its configuration keeps the « Example » line:",
+    },
+    "Two runs are needed to compare.": {
+        "fr": "Il faut deux exécutions pour comparer.",
+        "en": "Two runs are needed to compare.",
+    },
+    "present": {
+        "fr": "présent",
+        "en": "present",
+    },
+    "Exit code %s and no warning in the log: rkhunter failed": {
+        "fr": "Code de sortie %s et aucun avertissement au journal : rkhunter a échoué",
+        "en": "Exit code %s and no warning in the log: rkhunter failed",
+    },
+    "The rkhunter log has no summary": {
+        "fr": "Le journal de rkhunter n'a pas de bilan",
+        "en": "The rkhunter log has no summary",
+    },
+    "Scanned files:": {
+        "fr": "Fichiers analysés :",
+        "en": "Scanned files:",
+    },
+    "Configuration:": {
+        "fr": "Configuration :",
+        "en": "Configuration:",
+    },
+    "On this system, %s comes from EPEL.": {
+        "fr": "Sur ce système, %s vient d'EPEL.",
+        "en": "On this system, %s comes from EPEL.",
+    },
+    "Use « %s » first.": {
+        "fr": "Utilisez d'abord « %s ».",
+        "en": "Use « %s » first.",
+    },
+    "Database in place:": {
+        "fr": "Base en place :",
+        "en": "Database in place:",
+    },
+    "No AIDE database yet: run « %s » first.": {
+        "fr": "Pas encore de base AIDE : lancez d'abord « %s ».",
+        "en": "No AIDE database yet: run « %s » first.",
+    },
+    "Latest check:": {
+        "fr": "Dernière vérification :",
+        "en": "Latest check:",
+    },
+    "%s already updates the signatures; a second freshclam would fight it for the database lock. Nothing to do.": {
+        "fr": "%s met déjà les signatures à jour ; un second freshclam lui disputerait le verrou de la base. Rien à faire.",
+        "en": "%s already updates the signatures; a second freshclam would fight it for the database lock. Nothing to do.",
+    },
+    "Run kept in:": {
+        "fr": "Exécution gardée dans :",
+        "en": "Run kept in:",
+    },
+    "No warning": {
+        "fr": "Aucun avertissement",
+        "en": "No warning",
+    },
+    "Warning": {
+        "fr": "Avertissement",
+        "en": "Warning",
+    },
+    "Entries": {
+        "fr": "Entrées",
+        "en": "Entries",
+    },
+    "Infected files": {
+        "fr": "Fichiers infectés",
+        "en": "Infected files",
+    },
+    "Latest run:": {
+        "fr": "Dernière exécution :",
+        "en": "Latest run:",
+    },
+    "Signatures:": {
+        "fr": "Signatures :",
+        "en": "Signatures:",
+    },
+    "Signatures kept up to date by:": {
+        "fr": "Signatures tenues à jour par :",
+        "en": "Signatures kept up to date by:",
+    },
+    "No freshclam service is running.": {
+        "fr": "Aucun service freshclam ne tourne.",
+        "en": "No freshclam service is running.",
+    },
+    "No baseline yet: every file property check will warn.": {
+        "fr": "Pas encore de référence : chaque contrôle des propriétés de fichier avertira.",
+        "en": "No baseline yet: every file property check will warn.",
+    },
+    "rkhunter wrote no log, exit code": {
+        "fr": "rkhunter n'a écrit aucun journal, code de sortie",
+        "en": "rkhunter wrote no log, exit code",
+    },
+    "rkhunter ended with exit code": {
+        "fr": "rkhunter s'est terminé avec le code de sortie",
+        "en": "rkhunter ended with exit code",
+    },
+    "Baseline recorded.": {
+        "fr": "Référence enregistrée.",
+        "en": "Baseline recorded.",
+    },
+    "freshclam ended with exit code": {
+        "fr": "freshclam s'est terminé avec le code de sortie",
+        "en": "freshclam ended with exit code",
+    },
+    "Signatures up to date.": {
+        "fr": "Signatures à jour.",
+        "en": "Signatures up to date.",
+    },
+    "Odoo filestore not found:": {
+        "fr": "Filestore d'Odoo introuvable :",
+        "en": "Odoo filestore not found:",
+    },
+    "Change": {
+        "fr": "Changement",
+        "en": "Change",
+    },
+    "Path": {
+        "fr": "Chemin",
+        "en": "Path",
+    },
+    "Signature": {
+        "fr": "Signature",
+        "en": "Signature",
+    },
+    "date unknown": {
+        "fr": "date inconnue",
+        "en": "date unknown",
+    },
+    "Record the baseline now? (y/N): ": {
+        "fr": "Enregistrer la référence maintenant ? (o/N) : ",
+        "en": "Record the baseline now? (y/N): ",
+    },
+    "Download them now? (y/N): ": {
+        "fr": "Les télécharger maintenant ? (o/N) : ",
+        "en": "Download them now? (y/N): ",
+    },
+    "A database may already exist; it will be replaced:": {
+        "fr": "Une base existe peut-être déjà ; elle sera remplacée :",
+        "en": "A database may already exist; it will be replaced:",
+    },
+    "Create the new database now? (y/N): ": {
+        "fr": "Créer la nouvelle base maintenant ? (o/N) : ",
+        "en": "Create the new database now? (y/N): ",
+    },
+    "Download the signatures now? (Y/n): ": {
+        "fr": "Télécharger les signatures maintenant ? (O/n) : ",
+        "en": "Download the signatures now? (Y/n): ",
+    },
     "high": {
         "fr": "élevée",
         "en": "high",
@@ -3811,6 +4268,10 @@ TRANSLATIONS = {
     "Security updates of the operating system": {
         "fr": "🩹 Mises à jour de sécurité du système",
         "en": "🩹 Security updates of the operating system",
+    },
+    "Host hygiene - rkhunter, AIDE, ClamAV": {
+        "fr": "🧹 Hygiène de l'hôte - rkhunter, AIDE, ClamAV",
+        "en": "🧹 Host hygiene - rkhunter, AIDE, ClamAV",
     },
     # Security › clé SSH (script/todo/ssh_key_menu.py)
     "Cannot create the folder of the key:": {

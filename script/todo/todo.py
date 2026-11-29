@@ -194,6 +194,7 @@ from script.todo.qemu_recover import QemuRecoverMixin
 from script.todo.qemu_usb_menu import QemuUsbMixin
 from script.todo.seal_menu import SealMenuMixin
 from script.todo.security_gitleaks import GitleaksMenuMixin
+from script.todo.security_hygiene import HygieneMenuMixin
 from script.todo.security_lynis import LynisMenuMixin
 from script.todo.security_odoo_config import OdooConfigMenuMixin
 from script.todo.security_osv import OsvMenuMixin
@@ -303,6 +304,7 @@ class TODO(
     GitleaksMenuMixin,
     OdooConfigMenuMixin,
     SecurityUpdatesMenuMixin,
+    HygieneMenuMixin,
     SshKeyMenuMixin,
     StreamDeckMenuMixin,
     SystemMenuMixin,
@@ -1400,6 +1402,7 @@ class TODO(
         "prompt_execute_gitleaks": "Gitleaks",
         "prompt_execute_odoo_config": "Odoo config",
         "prompt_execute_security_updates": "Security updates",
+        "prompt_execute_hygiene": "Host hygiene",
         "prompt_execute_python": "Python",
         "prompt_execute_container": "Docker / Podman",
         "prompt_execute_system": "System",
@@ -7278,6 +7281,11 @@ class TODO(
                     "Security updates of the operating system"
                 )
             },
+            {
+                "prompt_description": t(
+                    "Host hygiene - rkhunter, AIDE, ClamAV"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
 
@@ -7304,6 +7312,8 @@ class TODO(
                 self.prompt_execute_odoo_config()
             elif status == "9":
                 self.prompt_execute_security_updates()
+            elif status == "10":
+                self.prompt_execute_hygiene()
             else:
                 print(t("Command not found !"))
 
