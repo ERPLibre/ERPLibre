@@ -5,6 +5,7 @@
     <project
         name="OpenUpgrade.git"
         revision="11.0"
+        freeze-revision="dc0353a70bba2255fbf1a1750f5fe3cb5e4499ae"
         path="odoo11.0/OCA_OpenUpgrade"
         remote="OCA"
         clone-depth="10"
