@@ -202,7 +202,8 @@ One limit the counter-proof exposes: with upstream cut, the repository
 database SIGNATURES are missing from the cache, the mirror answering 404 for
 them, so the cache returns its named 504. pacman treats them as optional and
 carries on. A distribution that required them would stop there.
-## install_nixos.py — ERPLibre s'installe-t-il sur NixOS ?
+
+## install_nixos.py — does ERPLibre install on NixOS?
 
 Not a depth: one machine, one binary question. The other two measure how far
 nesting goes; this one asks whether the path the menu takes reaches the end on
