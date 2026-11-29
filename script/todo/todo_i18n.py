@@ -2579,10 +2579,331 @@ TRANSLATIONS = {
         "fr": "Auditer %s ? (O/n) : ",
         "en": "Audit %s? (Y/n): ",
     },
+    # Security › OSV-Scanner (script/todo/security_osv.py)
+    "Partial scan: OSV-Scanner could not read some files; their errors were shown during the scan.": {
+        "fr": "Analyse partielle : OSV-Scanner n'a pas pu lire certains fichiers ; leurs erreurs ont été affichées pendant l'analyse.",
+        "en": "Partial scan: OSV-Scanner could not read some files; their errors were shown during the scan.",
+    },
+    "offline": {
+        "fr": "hors ligne",
+        "en": "offline",
+    },
+    "online": {
+        "fr": "en ligne",
+        "en": "online",
+    },
+    "Online, OSV-Scanner sends the name and version of every package it finds to the osv.dev API; no source code leaves this machine.": {
+        "fr": "En ligne, OSV-Scanner envoie à l'API d'osv.dev le nom et la version de chaque paquet trouvé ; aucun code source ne quitte ce poste.",
+        "en": "Online, OSV-Scanner sends the name and version of every package it finds to the osv.dev API; no source code leaves this machine.",
+    },
+    "A manifest without lockfile (pom.xml, requirements.txt without pins) may also be resolved through deps.dev or the package registry.": {
+        "fr": "Un manifeste sans fichier de verrouillage (pom.xml, requirements.txt sans versions figées) peut aussi être résolu par deps.dev ou le registre de paquets.",
+        "en": "A manifest without lockfile (pom.xml, requirements.txt without pins) may also be resolved through deps.dev or the package registry.",
+    },
+    "A folder scan may also send the MD5 hash and relative path of C/C++ files under vendored folders (vendor, third_party, deps, libs…) and the commit hashes of git submodules.": {
+        "fr": "L'analyse d'un dossier peut aussi envoyer l'empreinte MD5 et le chemin relatif des fichiers C/C++ des dossiers embarqués (vendor, third_party, deps, libs…) ainsi que les commits des sous-modules git.",
+        "en": "A folder scan may also send the MD5 hash and relative path of C/C++ files under vendored folders (vendor, third_party, deps, libs…) and the commit hashes of git submodules.",
+    },
+    "Offline, it first downloads the vulnerability databases of the ecosystems it meets, then compares locally.": {
+        "fr": "Hors ligne, il télécharge d'abord les bases de vulnérabilités des écosystèmes rencontrés, puis compare sur place.",
+        "en": "Offline, it first downloads the vulnerability databases of the ecosystems it meets, then compares locally.",
+    },
+    "Older scan:": {
+        "fr": "Analyse la plus ancienne :",
+        "en": "Older scan:",
+    },
+    "Newer scan:": {
+        "fr": "Analyse la plus récente :",
+        "en": "Newer scan:",
+    },
+    "Scan number (default: %s): ": {
+        "fr": "Numéro de l'analyse (défaut : %s) : ",
+        "en": "Scan number (default: %s): ",
+    },
+    "OSV-Scanner version:": {
+        "fr": "Version d'OSV-Scanner :",
+        "en": "OSV-Scanner version:",
+    },
+    "Mode:": {
+        "fr": "Mode :",
+        "en": "Mode:",
+    },
+    "Sources scanned:": {
+        "fr": "Sources analysées :",
+        "en": "Sources scanned:",
+    },
+    "Packages:": {
+        "fr": "Paquets :",
+        "en": "Packages:",
+    },
+    "Vulnerable packages:": {
+        "fr": "Paquets vulnérables :",
+        "en": "Vulnerable packages:",
+    },
+    "Vulnerabilities:": {
+        "fr": "Vulnérabilités :",
+        "en": "Vulnerabilities:",
+    },
+    "By severity": {
+        "fr": "Par sévérité",
+        "en": "By severity",
+    },
+    "Vulnerable packages": {
+        "fr": "Paquets vulnérables",
+        "en": "Vulnerable packages",
+    },
+    "Package": {
+        "fr": "Paquet",
+        "en": "Package",
+    },
+    "Ecosystem": {
+        "fr": "Écosystème",
+        "en": "Ecosystem",
+    },
+    "Severity": {
+        "fr": "Sévérité",
+        "en": "Severity",
+    },
+    "IDs": {
+        "fr": "Identifiants",
+        "en": "IDs",
+    },
+    "Fixed in": {
+        "fr": "Corrigé en",
+        "en": "Fixed in",
+    },
+    "OSV-Scanner: installation": {
+        "fr": "📦 OSV-Scanner : installation",
+        "en": "📦 OSV-Scanner: installation",
+    },
+    "Status of OSV-Scanner and its reports": {
+        "fr": "📋 État d'OSV-Scanner et de ses rapports",
+        "en": "📋 Status of OSV-Scanner and its reports",
+    },
+    "Install or update OSV-Scanner": {
+        "fr": "📥 Installer ou mettre à jour OSV-Scanner",
+        "en": "📥 Install or update OSV-Scanner",
+    },
+    "Online or offline scanning mode": {
+        "fr": "🌐 Mode d'analyse en ligne ou hors ligne",
+        "en": "🌐 Online or offline scanning mode",
+    },
+    "OSV-Scanner: scan": {
+        "fr": "🧬 OSV-Scanner : analyse",
+        "en": "🧬 OSV-Scanner: scan",
+    },
+    "Scan the ERPLibre root lockfiles": {
+        "fr": "🏠 Analyser les fichiers de verrouillage de la racine ERPLibre",
+        "en": "🏠 Scan the ERPLibre root lockfiles",
+    },
+    "Scan the mobile application": {
+        "fr": "📱 Analyser l'application mobile",
+        "en": "📱 Scan the mobile application",
+    },
+    "Scan the addons tree (large)": {
+        "fr": "🧩 Analyser l'arbre des addons (volumineux)",
+        "en": "🧩 Scan the addons tree (large)",
+    },
+    "Scan a folder or a lockfile": {
+        "fr": "📁 Analyser un dossier ou un fichier de verrouillage",
+        "en": "📁 Scan a folder or a lockfile",
+    },
+    "OSV-Scanner: analysis": {
+        "fr": "📊 OSV-Scanner : lecture des rapports",
+        "en": "📊 OSV-Scanner: analysis",
+    },
+    "Vulnerable packages of a report": {
+        "fr": "🚨 Paquets vulnérables d'un rapport",
+        "en": "🚨 Vulnerable packages of a report",
+    },
+    "Details of a vulnerability": {
+        "fr": "🔍 Détail d'une vulnérabilité",
+        "en": "🔍 Details of a vulnerability",
+    },
+    "Compare two scans": {
+        "fr": "🆚 Comparer deux analyses",
+        "en": "🆚 Compare two scans",
+    },
+    "This vulnerability does not appear in this report.": {
+        "fr": "Cette vulnérabilité ne figure pas dans ce rapport.",
+        "en": "This vulnerability does not appear in this report.",
+    },
+    "Two scans are needed to compare.": {
+        "fr": "Il faut deux analyses pour comparer.",
+        "en": "Two scans are needed to compare.",
+    },
+    "New vulnerabilities": {
+        "fr": "Nouvelles vulnérabilités",
+        "en": "New vulnerabilities",
+    },
+    "Resolved vulnerabilities": {
+        "fr": "Vulnérabilités résolues",
+        "en": "Resolved vulnerabilities",
+    },
+    "Published:": {
+        "fr": "Publiée :",
+        "en": "Published:",
+    },
+    "Modified:": {
+        "fr": "Modifiée :",
+        "en": "Modified:",
+    },
+    "No fixed version published.": {
+        "fr": "Aucune version corrigée publiée.",
+        "en": "No fixed version published.",
+    },
+    "not chosen yet, asked before the first scan": {
+        "fr": "pas encore choisi, demandé avant la première analyse",
+        "en": "not chosen yet, asked before the first scan",
+    },
+    "Scans kept:": {
+        "fr": "Analyses conservées :",
+        "en": "Scans kept:",
+    },
+    "OSV-Scanner installed:": {
+        "fr": "OSV-Scanner installé :",
+        "en": "OSV-Scanner installed:",
+    },
+    "Files excluded by .gitignore were skipped; scanning them too may find packages.": {
+        "fr": "Les fichiers exclus par .gitignore ont été sautés ; les analyser aussi peut trouver des paquets.",
+        "en": "Files excluded by .gitignore were skipped; scanning them too may find packages.",
+    },
+    "Scan kept in:": {
+        "fr": "Analyse conservée dans :",
+        "en": "Scan kept in:",
+    },
+    "The addons tree is large: the scan reads every lockfile and requirements file under %s and can take several minutes.": {
+        "fr": "L'arbre des addons est volumineux : l'analyse lit chaque fichier de verrouillage et de dépendances sous %s et peut prendre plusieurs minutes.",
+        "en": "The addons tree is large: the scan reads every lockfile and requirements file under %s and can take several minutes.",
+    },
+    "Path not found:": {
+        "fr": "Chemin introuvable :",
+        "en": "Path not found:",
+    },
+    "Ecosystem, e.g. PyPI or npm (Enter: all): ": {
+        "fr": "Écosystème, p. ex. PyPI ou npm (Entrée : tous) : ",
+        "en": "Ecosystem, e.g. PyPI or npm (Enter: all): ",
+    },
+    "Package name contains (Enter: all): ": {
+        "fr": "Le nom du paquet contient (Entrée : tous) : ",
+        "en": "Package name contains (Enter: all): ",
+    },
+    "Vulnerability ID or CVE contains (Enter: all): ": {
+        "fr": "L'identifiant ou la CVE contient (Entrée : toutes) : ",
+        "en": "Vulnerability ID or CVE contains (Enter: all): ",
+    },
+    "Minimum severity: critical, high, medium, low (Enter: all): ": {
+        "fr": "Sévérité minimale : critical, high, medium, low (Entrée : toutes) : ",
+        "en": "Minimum severity: critical, high, medium, low (Enter: all): ",
+    },
+    "%s vulnerability(ies); entry « Details of a vulnerability » shows the full record of one of them.": {
+        "fr": "%s vulnérabilité(s) ; l'entrée « Détail d'une vulnérabilité » affiche la fiche complète de l'une d'elles.",
+        "en": "%s vulnerability(ies); entry « Details of a vulnerability » shows the full record of one of them.",
+    },
+    "No scan yet: run « %s » first.": {
+        "fr": "Aucune analyse encore : lancer d'abord « %s ».",
+        "en": "No scan yet: run « %s » first.",
+    },
+    "vulnerable package(s)": {
+        "fr": "paquet(s) vulnérable(s)",
+        "en": "vulnerable package(s)",
+    },
+    "vulnerability(ies)": {
+        "fr": "vulnérabilité(s)",
+        "en": "vulnerability(ies)",
+    },
+    "OSV-Scanner report": {
+        "fr": "Rapport OSV-Scanner",
+        "en": "OSV-Scanner report",
+    },
+    "By ecosystem:": {
+        "fr": "Par écosystème :",
+        "en": "By ecosystem:",
+    },
+    "Public record:": {
+        "fr": "Fiche publique :",
+        "en": "Public record:",
+    },
+    "OSV-Scanner found no package to scan here.": {
+        "fr": "OSV-Scanner n'a trouvé aucun paquet à analyser ici.",
+        "en": "OSV-Scanner found no package to scan here.",
+    },
+    "The two scans do not cover the same target.": {
+        "fr": "Les deux analyses ne portent pas sur la même cible.",
+        "en": "The two scans do not cover the same target.",
+    },
+    "Fixed in:": {
+        "fr": "Corrigé en :",
+        "en": "Fixed in:",
+    },
+    "Source:": {
+        "fr": "Source :",
+        "en": "Source:",
+    },
+    "Aliases:": {
+        "fr": "Alias :",
+        "en": "Aliases:",
+    },
+    "command line": {
+        "fr": "ligne de commande",
+        "en": "command line",
+    },
+    "Scan offline, downloading the databases? (y/N): ": {
+        "fr": "Analyser hors ligne en téléchargeant les bases ? (o/N) : ",
+        "en": "Scan offline, downloading the databases? (y/N): ",
+    },
+    "Path not usable by OSV-Scanner:": {
+        "fr": "Chemin inutilisable par OSV-Scanner :",
+        "en": "Path not usable by OSV-Scanner:",
+    },
+    "OSV-Scanner failed, exit code": {
+        "fr": "Échec d'OSV-Scanner, code de sortie",
+        "en": "OSV-Scanner failed, exit code",
+    },
+    "No mobile folder in this checkout.": {
+        "fr": "Aucun dossier mobile dans ce checkout.",
+        "en": "No mobile folder in this checkout.",
+    },
+    "No addons tree in this checkout.": {
+        "fr": "Aucun arbre d'addons dans ce checkout.",
+        "en": "No addons tree in this checkout.",
+    },
+    "No lockfile found in %s.": {
+        "fr": "Aucun fichier de verrouillage trouvé dans %s.",
+        "en": "No lockfile found in %s.",
+    },
+    "Folder or lockfile to scan: ": {
+        "fr": "Dossier ou fichier de verrouillage à analyser : ",
+        "en": "Folder or lockfile to scan: ",
+    },
+    "Include the subfolders? (y/N): ": {
+        "fr": "Inclure les sous-dossiers ? (o/N) : ",
+        "en": "Include the subfolders? (y/N): ",
+    },
+    "Also scan the files excluded by .gitignore? (Y/n): ": {
+        "fr": "Analyser aussi les fichiers exclus par .gitignore ? (O/n) : ",
+        "en": "Also scan the files excluded by .gitignore? (Y/n): ",
+    },
+    "Vulnerability ID or CVE, e.g. GHSA-xxxx-xxxx-xxxx: ": {
+        "fr": "Identifiant ou CVE, p. ex. GHSA-xxxx-xxxx-xxxx : ",
+        "en": "Vulnerability ID or CVE, e.g. GHSA-xxxx-xxxx-xxxx: ",
+    },
+    "Continue? (Y/n): ": {
+        "fr": "Continuer ? (O/n) : ",
+        "en": "Continue? (Y/n): ",
+    },
     # Security › menu (script/todo/todo.py prompt_execute_security)
     "ssh-audit - Configuration audit of an SSH server": {
         "fr": "🔐 ssh-audit - Audit de la configuration d'un serveur SSH",
         "en": "🔐 ssh-audit - Configuration audit of an SSH server",
+    },
+    "Code: dependencies and secrets": {
+        "fr": "📂 Code : dépendances et secrets",
+        "en": "📂 Code: dependencies and secrets",
+    },
+    "OSV-Scanner - Known vulnerabilities of the dependencies": {
+        "fr": "🧬 OSV-Scanner - Vulnérabilités connues des dépendances",
+        "en": "🧬 OSV-Scanner - Known vulnerabilities of the dependencies",
     },
     # Security › clé SSH (script/todo/ssh_key_menu.py)
     "Cannot create the folder of the key:": {

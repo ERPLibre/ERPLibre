@@ -194,6 +194,7 @@ from script.todo.qemu_recover import QemuRecoverMixin
 from script.todo.qemu_usb_menu import QemuUsbMixin
 from script.todo.seal_menu import SealMenuMixin
 from script.todo.security_lynis import LynisMenuMixin
+from script.todo.security_osv import OsvMenuMixin
 from script.todo.security_ssh_audit import SshAuditMenuMixin
 from script.todo.ssh_key_menu import SshKeyMenuMixin
 from script.todo import erplibre_home_status
@@ -295,6 +296,7 @@ class TODO(
     SealMenuMixin,
     LynisMenuMixin,
     SshAuditMenuMixin,
+    OsvMenuMixin,
     SshKeyMenuMixin,
     StreamDeckMenuMixin,
     SystemMenuMixin,
@@ -1388,6 +1390,7 @@ class TODO(
         "prompt_execute_seal": "PAdES seal",
         "prompt_execute_lynis": "Lynis",
         "prompt_execute_ssh_audit": "ssh-audit",
+        "prompt_execute_osv": "OSV-Scanner",
         "prompt_execute_python": "Python",
         "prompt_execute_container": "Docker / Podman",
         "prompt_execute_system": "System",
@@ -7243,6 +7246,12 @@ class TODO(
                     "ssh-audit - Configuration audit of an SSH server"
                 )
             },
+            {"section": t("Code: dependencies and secrets")},
+            {
+                "prompt_description": t(
+                    "OSV-Scanner - Known vulnerabilities of the dependencies"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
 
@@ -7261,6 +7270,8 @@ class TODO(
                 self.prompt_execute_lynis()
             elif status == "5":
                 self.prompt_execute_ssh_audit()
+            elif status == "6":
+                self.prompt_execute_osv()
             else:
                 print(t("Command not found !"))
 

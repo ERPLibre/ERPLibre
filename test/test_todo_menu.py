@@ -613,6 +613,7 @@ class TestSecurityMenuNumbering(MenuCoherence, unittest.TestCase):
         "SSH key": "execute_generate_ssh_key",
         "Lynis - System hardening audit": "prompt_execute_lynis",
         "ssh-audit": "prompt_execute_ssh_audit",
+        "OSV-Scanner": "prompt_execute_osv",
     }
 
 
@@ -663,6 +664,30 @@ class TestSshAuditMenuNumbering(MenuCoherence, unittest.TestCase):
     def test_self_dispatched_entries_name_a_real_method(self):
         """Aucune entrée ne porte « method » : rien à résoudre dans TODO."""
         self.assertEqual(self.self_dispatch, {})
+
+
+class TestOsvMenuNumbering(MenuCoherence, unittest.TestCase):
+    """Le sous-menu OSV-Scanner, dans script/todo/security_osv.py."""
+
+    SOURCE = TODO_DIR / "security_osv.py"
+    ENTRY = "def prompt_execute_osv(self):"
+    END = "def execute_osv_status(self):"
+    MINIMUM = 10
+
+    EXPECTED = {
+        "Status of OSV-Scanner and its reports": "execute_osv_status",
+        "Install or update OSV-Scanner": "execute_osv_install",
+        "Online or offline scanning mode": "execute_osv_mode",
+        "Scan the ERPLibre root lockfiles": "execute_osv_scan",
+        "Scan the mobile application": "execute_osv_scan",
+        "Scan the addons tree (large)": "execute_osv_scan",
+        "Scan a folder or a lockfile": "execute_osv_scan",
+        "Summary of a report": "execute_osv_summary",
+        "Vulnerable packages of a report": "execute_osv_list",
+        "Details of a vulnerability": "execute_osv_details",
+        "Compare two scans": "execute_osv_compare",
+        "Export a report to Markdown": "execute_osv_export",
+    }
 
 
 class TestSealMenuNumbering(MenuCoherence, unittest.TestCase):
