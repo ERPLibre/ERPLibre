@@ -132,6 +132,28 @@ class TestSocketSansPrivilege(unittest.TestCase):
 
 
 class TestEtat(unittest.TestCase):
+    def test_un_moteur_joint_par_sudo_porte_sa_composition(self):
+        """« compose version » ne parle pas au démon : la commande se
+        détecte même quand le moteur ne répond que par sudo."""
+        lanceur = _lanceur(
+            {
+                "sudo -n docker info": (0, "ok"),
+                "docker --version": (0, "Docker version 29"),
+                "docker compose version": (0, "v2"),
+                "docker info": (1, "permission denied"),
+                "systemctl": (0, "active"),
+            }
+        )
+        with mock.patch.object(cr, "binaire", return_value="/usr/bin/docker"):
+            with mock.patch.object(cr.shutil, "which", return_value="/x"):
+                with mock.patch.object(
+                    cr, "socket_rootless", return_value=None
+                ):
+                    fiche = cr.etat("docker", lanceur=lanceur)
+        self.assertFalse(fiche["sans_sudo"])
+        self.assertTrue(fiche["avec_sudo"])
+        self.assertEqual(["docker", "compose"], fiche["compose"])
+
     def test_un_binaire_absent_ne_lance_rien(self):
         with mock.patch.object(cr, "binaire", return_value=None):
             fiche = cr.etat("podman", lanceur=_lanceur({}))
@@ -185,6 +207,27 @@ class TestModeSansPrivilege(unittest.TestCase):
 
     def test_un_moteur_muet_ne_tranche_pas(self):
         self.assertIsNone(cr.rootless("docker", lanceur=_lanceur({})))
+
+    def test_le_demon_de_session_est_celui_qu_on_interroge(self):
+        """Sans DOCKER_HOST, « info » interrogerait le démon de root, muet :
+        le mode se demande au démon que la fiche a trouvé."""
+        lanceur = _lanceur(
+            {
+                "env DOCKER_HOST=unix:///x/docker.sock docker info": (
+                    0,
+                    " Security Options:\n  rootless",
+                ),
+                "docker info": (1, "Cannot connect to the Docker daemon"),
+            }
+        )
+        self.assertIsNone(cr.rootless("docker", lanceur=lanceur))
+        self.assertTrue(
+            cr.rootless(
+                "docker",
+                docker_host="unix:///x/docker.sock",
+                lanceur=lanceur,
+            )
+        )
 
 
 class TestChoixDuMoteur(unittest.TestCase):

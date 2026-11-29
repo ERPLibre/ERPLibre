@@ -203,14 +203,16 @@ def service_actif(unite, lanceur=lancer):
     return code == 0
 
 
-def rootless(moteur, lanceur=lancer):
+def rootless(moteur, docker_host=None, lanceur=lancer):
     """Le moteur tourne-t-il sans privilège ? None si indéterminable.
 
     Podman sans root est le cas ordinaire ; Docker ne l'est qu'installé
     exprès. « info » nomme lui-même le mode, c'est donc lui qu'on interroge
-    plutôt que de déduire du compte courant.
+    plutôt que de déduire du compte courant. `docker_host` vise le démon
+    que la fiche a trouvé : sans lui, « info » interrogerait celui de root.
     """
-    code, sortie = lanceur([moteur, "info"])
+    cmd = ["env", f"DOCKER_HOST={docker_host}"] if docker_host else []
+    code, sortie = lanceur(cmd + [moteur, "info"])
     if code != 0:
         return None
     for ligne in sortie.lower().splitlines():
@@ -312,11 +314,17 @@ def etat(moteur, lanceur=lancer):
 
     fiche["sans_sudo"] = ok
     if ok:
-        fiche["rootless"] = rootless(moteur, lanceur=lanceur)
+        fiche["rootless"] = rootless(
+            moteur, docker_host=fiche["docker_host"], lanceur=lanceur
+        )
         fiche["compose"] = compose(moteur, lanceur=lanceur)
         return fiche
     fiche["raison"] = _raison(moteur, plainte, lanceur=lanceur)
     fiche["avec_sudo"] = repond(moteur, sudo=True, lanceur=lanceur)[0]
+    if fiche["avec_sudo"]:
+        # « compose version » ne parle pas au démon : la commande se détecte
+        # sous le compte, même quand le moteur ne répond que par sudo.
+        fiche["compose"] = compose(moteur, lanceur=lanceur)
     return fiche
 
 
