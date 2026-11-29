@@ -199,6 +199,7 @@ from script.todo.security_lynis import LynisMenuMixin
 from script.todo.security_odoo_config import OdooConfigMenuMixin
 from script.todo.security_osv import OsvMenuMixin
 from script.todo.security_ssh_audit import SshAuditMenuMixin
+from script.todo.security_trivy import TrivyMenuMixin
 from script.todo.security_updates import SecurityUpdatesMenuMixin
 from script.todo.ssh_key_menu import SshKeyMenuMixin
 from script.todo import erplibre_home_status
@@ -305,6 +306,7 @@ class TODO(
     OdooConfigMenuMixin,
     SecurityUpdatesMenuMixin,
     HygieneMenuMixin,
+    TrivyMenuMixin,
     SshKeyMenuMixin,
     StreamDeckMenuMixin,
     SystemMenuMixin,
@@ -1403,6 +1405,7 @@ class TODO(
         "prompt_execute_odoo_config": "Odoo config",
         "prompt_execute_security_updates": "Security updates",
         "prompt_execute_hygiene": "Host hygiene",
+        "prompt_execute_trivy": "Trivy",
         "prompt_execute_python": "Python",
         "prompt_execute_container": "Docker / Podman",
         "prompt_execute_system": "System",
@@ -7286,6 +7289,12 @@ class TODO(
                     "Host hygiene - rkhunter, AIDE, ClamAV"
                 )
             },
+            {"section": t("Containers, network and code")},
+            {
+                "prompt_description": t(
+                    "Trivy - Docker images and container files"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
 
@@ -7314,6 +7323,8 @@ class TODO(
                 self.prompt_execute_security_updates()
             elif status == "10":
                 self.prompt_execute_hygiene()
+            elif status == "11":
+                self.prompt_execute_trivy()
             else:
                 print(t("Command not found !"))
 

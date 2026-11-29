@@ -4216,6 +4216,235 @@ TRANSLATIONS = {
         "fr": "Télécharger les signatures maintenant ? (O/n) : ",
         "en": "Download the signatures now? (Y/n): ",
     },
+    # Security › Trivy (script/todo/security_trivy.py)
+    "Partial scan: Trivy ended with an error after writing its report; its messages were shown during the scan.": {
+        "fr": "Analyse partielle : Trivy a fini en erreur après avoir écrit son rapport ; ses messages ont été affichés pendant l'analyse.",
+        "en": "Partial scan: Trivy ended with an error after writing its report; its messages were shown during the scan.",
+    },
+    "The package manager offers no trivy package here.": {
+        "fr": "Le gestionnaire de paquets ne propose pas de paquet trivy ici.",
+        "en": "The package manager offers no trivy package here.",
+    },
+    "Trivy never sends the scanned files, images or results; TODO turns off its usage telemetry and version check (check.trivy.dev).": {
+        "fr": "Trivy n'envoie jamais les fichiers, images ou résultats analysés ; TODO coupe sa télémétrie d'usage et sa vérification de version (check.trivy.dev).",
+        "en": "Trivy never sends the scanned files, images or results; TODO turns off its usage telemetry and version check (check.trivy.dev).",
+    },
+    "Java packages missing from the Trivy index are not looked up on Maven Central (--offline-scan).": {
+        "fr": "Les paquets Java absents de l'index de Trivy ne sont pas cherchés sur Maven Central (--offline-scan).",
+        "en": "Java packages missing from the Trivy index are not looked up on Maven Central (--offline-scan).",
+    },
+    "The vulnerability database is out of date: Trivy downloads the update from mirror.gcr.io before scanning.": {
+        "fr": "La base des vulnérabilités est périmée : Trivy télécharge sa mise à jour depuis mirror.gcr.io avant l'analyse.",
+        "en": "The vulnerability database is out of date: Trivy downloads the update from mirror.gcr.io before scanning.",
+    },
+    "The scan uses the cached database.": {
+        "fr": "L'analyse utilise la base en cache.",
+        "en": "The scan uses the cached database.",
+    },
+    "Image number (default: %s): ": {
+        "fr": "Numéro de l'image (défaut : %s) : ",
+        "en": "Image number (default: %s): ",
+    },
+    "Misconfigurations:": {
+        "fr": "Erreurs de configuration :",
+        "en": "Misconfigurations:",
+    },
+    "Secrets:": {
+        "fr": "Secrets :",
+        "en": "Secrets:",
+    },
+    "Scan type:": {
+        "fr": "Type d'analyse :",
+        "en": "Scan type:",
+    },
+    "Trivy version:": {
+        "fr": "Version de Trivy :",
+        "en": "Trivy version:",
+    },
+    "Type": {
+        "fr": "Type",
+        "en": "Type",
+    },
+    "Trivy: installation": {
+        "fr": "📦 Trivy : installation",
+        "en": "📦 Trivy: installation",
+    },
+    "Status of Trivy and its reports": {
+        "fr": "📋 État de Trivy et de ses rapports",
+        "en": "📋 Status of Trivy and its reports",
+    },
+    "Install or update Trivy": {
+        "fr": "📥 Installer ou mettre à jour Trivy",
+        "en": "📥 Install or update Trivy",
+    },
+    "Trivy: scan": {
+        "fr": "🐳 Trivy : analyse",
+        "en": "🐳 Trivy: scan",
+    },
+    "Scan a local container image": {
+        "fr": "🖼️ Analyser une image de conteneur locale",
+        "en": "🖼️ Scan a local container image",
+    },
+    "Scan the ERPLibre Docker files": {
+        "fr": "🐋 Analyser les fichiers Docker d'ERPLibre",
+        "en": "🐋 Scan the ERPLibre Docker files",
+    },
+    "Scan a folder (trivy fs)": {
+        "fr": "📁 Analyser un dossier (trivy fs)",
+        "en": "📁 Scan a folder (trivy fs)",
+    },
+    "SBOM of a local image (CycloneDX)": {
+        "fr": "🧾 SBOM d'une image locale (CycloneDX)",
+        "en": "🧾 SBOM of a local image (CycloneDX)",
+    },
+    "Trivy: analysis": {
+        "fr": "📊 Trivy : lecture des rapports",
+        "en": "📊 Trivy: analysis",
+    },
+    "Findings of a report": {
+        "fr": "🔎 Constats d'un rapport",
+        "en": "🔎 Findings of a report",
+    },
+    "Details of a finding": {
+        "fr": "🔬 Détail d'un constat",
+        "en": "🔬 Details of a finding",
+    },
+    "The misconfiguration checks bundle is downloaded from mirror.gcr.io; the checks embedded in Trivy are the fallback.": {
+        "fr": "Le paquet de règles de configuration est téléchargé depuis mirror.gcr.io ; les règles embarquées dans Trivy servent de repli.",
+        "en": "The misconfiguration checks bundle is downloaded from mirror.gcr.io; the checks embedded in Trivy are the fallback.",
+    },
+    "The Java database (about 1 GB) is downloaded or refreshed from mirror.gcr.io only when the scan meets Java archives (JAR, WAR).": {
+        "fr": "La base Java (environ 1 Go) n'est téléchargée ou rafraîchie depuis mirror.gcr.io que si l'analyse rencontre des archives Java (JAR, WAR).",
+        "en": "The Java database (about 1 GB) is downloaded or refreshed from mirror.gcr.io only when the scan meets Java archives (JAR, WAR).",
+    },
+    "No local image.": {
+        "fr": "Aucune image locale.",
+        "en": "No local image.",
+    },
+    "This ID does not appear in this report.": {
+        "fr": "Cet identifiant n'apparaît pas dans ce rapport.",
+        "en": "This ID does not appear in this report.",
+    },
+    "Message": {
+        "fr": "Message",
+        "en": "Message",
+    },
+    "Trivy cache:": {
+        "fr": "Cache de Trivy :",
+        "en": "Trivy cache:",
+    },
+    "Vulnerability database updated:": {
+        "fr": "Base des vulnérabilités mise à jour :",
+        "en": "Vulnerability database updated:",
+    },
+    "next update:": {
+        "fr": "prochaine mise à jour :",
+        "en": "next update:",
+    },
+    "First scan: Trivy downloads its vulnerability database (over 100 MB compressed) from mirror.gcr.io, or ghcr.io as a fallback, into %s.": {
+        "fr": "Première analyse : Trivy télécharge sa base des vulnérabilités (plus de 100 Mo compressés) depuis mirror.gcr.io, ou ghcr.io en repli, dans %s.",
+        "en": "First scan: Trivy downloads its vulnerability database (over 100 MB compressed) from mirror.gcr.io, or ghcr.io as a fallback, into %s.",
+    },
+    "Trivy has no check for compose files; the images they name are scanned with « %s »:": {
+        "fr": "Trivy n'a aucune règle pour les fichiers compose ; les images qu'ils nomment s'analysent par « %s » :",
+        "en": "Trivy has no check for compose files; the images they name are scanned with « %s »:",
+    },
+    "%s answers only through sudo.": {
+        "fr": "%s ne répond que par sudo.",
+        "en": "%s answers only through sudo.",
+    },
+    "Images of": {
+        "fr": "Images de",
+        "en": "Images of",
+    },
+    "Type: vulnerability, misconfiguration, secret (Enter: all): ": {
+        "fr": "Genre : vulnerability, misconfiguration, secret (Entrée : tous) : ",
+        "en": "Type: vulnerability, misconfiguration, secret (Enter: all): ",
+    },
+    "Package or target contains (Enter: all): ": {
+        "fr": "Le paquet ou la cible contient (Entrée : tous) : ",
+        "en": "Package or target contains (Enter: all): ",
+    },
+    "ID contains (Enter: all): ": {
+        "fr": "L'identifiant contient (Entrée : tous) : ",
+        "en": "ID contains (Enter: all): ",
+    },
+    "%s finding(s); entry « Details of a finding » shows the full record of one of them.": {
+        "fr": "%s constat(s) ; l'entrée « Détail d'un constat » montre la fiche complète de l'un d'eux.",
+        "en": "%s finding(s); entry « Details of a finding » shows the full record of one of them.",
+    },
+    "Trivy report": {
+        "fr": "Rapport Trivy",
+        "en": "Trivy report",
+    },
+    "By class:": {
+        "fr": "Par classe :",
+        "en": "By class:",
+    },
+    "Trivy installed:": {
+        "fr": "Trivy installé :",
+        "en": "Trivy installed:",
+    },
+    "reachable with sudo": {
+        "fr": "joignable par sudo",
+        "en": "reachable with sudo",
+    },
+    "not reachable": {
+        "fr": "injoignable",
+        "en": "not reachable",
+    },
+    "Update Trivy from where it was installed.": {
+        "fr": "Mettez Trivy à jour par la voie qui l'a installé.",
+        "en": "Update Trivy from where it was installed.",
+    },
+    "Vulnerability database: not downloaded yet": {
+        "fr": "Base des vulnérabilités : pas encore téléchargée",
+        "en": "Vulnerability database: not downloaded yet",
+    },
+    "Update the vulnerability database? (Y/n): ": {
+        "fr": "Mettre à jour la base des vulnérabilités ? (O/n) : ",
+        "en": "Update the vulnerability database? (Y/n): ",
+    },
+    "The image (%s) is first exported to a temporary archive, deleted after the scan.": {
+        "fr": "L'image (%s) est d'abord exportée dans une archive temporaire, effacée après l'analyse.",
+        "en": "The image (%s) is first exported to a temporary archive, deleted after the scan.",
+    },
+    "SBOM written:": {
+        "fr": "SBOM écrit :",
+        "en": "SBOM written:",
+    },
+    "No container engine answers (docker, podman).": {
+        "fr": "Aucun moteur de conteneurs ne répond (docker, podman).",
+        "en": "No container engine answers (docker, podman).",
+    },
+    "Update Trivy through the package manager? (y/N): ": {
+        "fr": "Mettre Trivy à jour par le gestionnaire de paquets ? (o/N) : ",
+        "en": "Update Trivy through the package manager? (y/N): ",
+    },
+    "Folder or file to scan: ": {
+        "fr": "Dossier ou fichier à analyser : ",
+        "en": "Folder or file to scan: ",
+    },
+    "Image name not usable:": {
+        "fr": "Nom d'image inutilisable :",
+        "en": "Image name not usable:",
+    },
+    "Trivy failed, exit code": {
+        "fr": "Trivy a échoué, code de sortie",
+        "en": "Trivy failed, exit code",
+    },
+    "Finding ID (CVE-…, GHSA-…, DS…): ": {
+        "fr": "Identifiant du constat (CVE-…, GHSA-…, DS…) : ",
+        "en": "Finding ID (CVE-…, GHSA-…, DS…): ",
+    },
+    "Operating system:": {
+        "fr": "Système d'exploitation :",
+        "en": "Operating system:",
+    },
+    "The image export failed.": {
+        "fr": "L'export de l'image a échoué.",
+        "en": "The image export failed.",
+    },
     "high": {
         "fr": "élevée",
         "en": "high",
@@ -4227,6 +4456,10 @@ TRANSLATIONS = {
     "low": {
         "fr": "faible",
         "en": "low",
+    },
+    "Description": {
+        "fr": "Description",
+        "en": "Description",
     },
     "critical": {
         "fr": "critique",
@@ -4272,6 +4505,14 @@ TRANSLATIONS = {
     "Host hygiene - rkhunter, AIDE, ClamAV": {
         "fr": "🧹 Hygiène de l'hôte - rkhunter, AIDE, ClamAV",
         "en": "🧹 Host hygiene - rkhunter, AIDE, ClamAV",
+    },
+    "Containers, network and code": {
+        "fr": "🐳 Conteneurs, réseau et code",
+        "en": "🐳 Containers, network and code",
+    },
+    "Trivy - Docker images and container files": {
+        "fr": "🐳 Trivy - Images Docker et fichiers de conteneurs",
+        "en": "🐳 Trivy - Docker images and container files",
     },
     # Security › clé SSH (script/todo/ssh_key_menu.py)
     "Cannot create the folder of the key:": {

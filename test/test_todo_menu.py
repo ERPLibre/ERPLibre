@@ -623,6 +623,7 @@ class TestSecurityMenuNumbering(MenuCoherence, unittest.TestCase):
             "prompt_execute_security_updates"
         ),
         "Host hygiene": "prompt_execute_hygiene",
+        "Trivy": "prompt_execute_trivy",
     }
 
 
@@ -795,6 +796,29 @@ class TestHygieneMenuNumbering(MenuCoherence, unittest.TestCase):
         "Summary of the latest runs": "execute_hygiene_summary",
         "Compare two runs of a tool": "execute_hygiene_compare",
         "Export a run to Markdown": "execute_hygiene_export",
+    }
+
+
+class TestTrivyMenuNumbering(MenuCoherence, unittest.TestCase):
+    """Le sous-menu Trivy, dans script/todo/security_trivy.py."""
+
+    SOURCE = TODO_DIR / "security_trivy.py"
+    ENTRY = "def prompt_execute_trivy(self):"
+    END = "def execute_trivy_status(self):"
+    MINIMUM = 9
+
+    EXPECTED = {
+        "Status of Trivy and its reports": "execute_trivy_status",
+        "Install or update Trivy": "execute_trivy_install",
+        "Scan a local container image": "execute_trivy_scan_image",
+        "Scan the ERPLibre Docker files": "execute_trivy_scan_config",
+        "Scan a folder (trivy fs)": "execute_trivy_scan_fs",
+        "SBOM of a local image (CycloneDX)": "execute_trivy_sbom",
+        "Summary of a report": "execute_trivy_summary",
+        "Findings of a report": "execute_trivy_list",
+        "Details of a finding": "execute_trivy_details",
+        "Compare two scans": "execute_trivy_compare",
+        "Export a report to Markdown": "execute_trivy_export",
     }
 
 
