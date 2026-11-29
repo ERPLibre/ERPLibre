@@ -193,6 +193,7 @@ from script.todo.qemu_network import QemuNetworkMixin
 from script.todo.qemu_recover import QemuRecoverMixin
 from script.todo.qemu_usb_menu import QemuUsbMixin
 from script.todo.seal_menu import SealMenuMixin
+from script.todo.security_gitleaks import GitleaksMenuMixin
 from script.todo.security_lynis import LynisMenuMixin
 from script.todo.security_osv import OsvMenuMixin
 from script.todo.security_ssh_audit import SshAuditMenuMixin
@@ -297,6 +298,7 @@ class TODO(
     LynisMenuMixin,
     SshAuditMenuMixin,
     OsvMenuMixin,
+    GitleaksMenuMixin,
     SshKeyMenuMixin,
     StreamDeckMenuMixin,
     SystemMenuMixin,
@@ -451,7 +453,7 @@ class TODO(
 ── {t("Deployment, network & security")} ──
 [18] {t("Deploy - Deploy ERPLibre locally")}
 [19] {t("Network - Network tools")}
-[20] {t("Security - Dependency audit, keys and system audit")}
+[20] {t("Security - Dependency and secret audit, keys, system audit")}
 [21] {t("Docker / Podman - Container engines")}
 
 ── {t("System")} ──
@@ -1391,6 +1393,7 @@ class TODO(
         "prompt_execute_lynis": "Lynis",
         "prompt_execute_ssh_audit": "ssh-audit",
         "prompt_execute_osv": "OSV-Scanner",
+        "prompt_execute_gitleaks": "Gitleaks",
         "prompt_execute_python": "Python",
         "prompt_execute_container": "Docker / Podman",
         "prompt_execute_system": "System",
@@ -7228,7 +7231,8 @@ class TODO(
         )
 
     def prompt_execute_security(self):
-        print(f"🤖 {t('Dependency audit, key generation and system audit!')}")
+        titre = t("Dependency and secret audit, key generation, system audit!")
+        print(f"🤖 {titre}")
         choices = [
             {"section": t("Dependencies")},
             {
@@ -7252,6 +7256,11 @@ class TODO(
                     "OSV-Scanner - Known vulnerabilities of the dependencies"
                 )
             },
+            {
+                "prompt_description": t(
+                    "Gitleaks - Secrets committed in the repositories"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
 
@@ -7272,6 +7281,8 @@ class TODO(
                 self.prompt_execute_ssh_audit()
             elif status == "6":
                 self.prompt_execute_osv()
+            elif status == "7":
+                self.prompt_execute_gitleaks()
             else:
                 print(t("Command not found !"))
 

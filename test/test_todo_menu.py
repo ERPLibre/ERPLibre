@@ -599,8 +599,9 @@ class TestPythonMenuNumbering(MenuCoherence, unittest.TestCase):
 
 class TestSecurityMenuNumbering(MenuCoherence, unittest.TestCase):
     """Le menu Security : l'audit des dépendances, la génération de clé,
-    sceau PAdES (sous-menu) et clé SSH, puis l'audit du système par Lynis
-    (sous-menu)."""
+    sceau PAdES (sous-menu) et clé SSH, l'audit du système par Lynis et
+    ssh-audit, puis les dépendances et secrets du code par OSV-Scanner et
+    Gitleaks (sous-menus)."""
 
     SOURCE = TODO_PY
     ENTRY = "def prompt_execute_security(self):"
@@ -614,6 +615,7 @@ class TestSecurityMenuNumbering(MenuCoherence, unittest.TestCase):
         "Lynis - System hardening audit": "prompt_execute_lynis",
         "ssh-audit": "prompt_execute_ssh_audit",
         "OSV-Scanner": "prompt_execute_osv",
+        "Gitleaks": "prompt_execute_gitleaks",
     }
 
 
@@ -687,6 +689,38 @@ class TestOsvMenuNumbering(MenuCoherence, unittest.TestCase):
         "Details of a vulnerability": "execute_osv_details",
         "Compare two scans": "execute_osv_compare",
         "Export a report to Markdown": "execute_osv_export",
+    }
+
+
+class TestGitleaksMenuNumbering(MenuCoherence, unittest.TestCase):
+    """Le sous-menu Gitleaks, dans script/todo/security_gitleaks.py."""
+
+    SOURCE = TODO_DIR / "security_gitleaks.py"
+    ENTRY = "def prompt_execute_gitleaks(self):"
+    END = "def execute_gitleaks_status(self):"
+    MINIMUM = 10
+
+    EXPECTED = {
+        "Status of Gitleaks and its scans": "execute_gitleaks_status",
+        "Install or update Gitleaks": "execute_gitleaks_install",
+        "Scan the git history of the ERPLibre repository": (
+            "execute_gitleaks_scan_erplibre"
+        ),
+        "Scan the files of the ERPLibre folder, without git": (
+            "execute_gitleaks_scan_erplibre"
+        ),
+        "Scan what is staged for the next commit": (
+            "execute_gitleaks_scan_staged"
+        ),
+        "Scan every repository of .repo/project.list": (
+            "execute_gitleaks_scan_all"
+        ),
+        "Scan a path of your choice": "execute_gitleaks_scan_path",
+        "Summary of a scan": "execute_gitleaks_summary",
+        "Findings of a scan, filtered": "execute_gitleaks_findings",
+        "Compare two scans": "execute_gitleaks_compare",
+        "Mark a finding as a false positive": "execute_gitleaks_ignore",
+        "Export a scan to Markdown": "execute_gitleaks_export",
     }
 
 

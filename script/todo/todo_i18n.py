@@ -724,9 +724,9 @@ TRANSLATIONS = {
         "fr": "pour régénérer config.conf :",
         "en": "to regenerate config.conf:",
     },
-    "Security - Dependency audit, keys and system audit": {
-        "fr": "🔒 Sécurité - Audit des dépendances, clés et audit du système",
-        "en": "🔒 Security - Dependency audit, keys and system audit",
+    "Security - Dependency and secret audit, keys, system audit": {
+        "fr": "🔒 Sécurité - Audit des dépendances et secrets, clés, audit du système",
+        "en": "🔒 Security - Dependency and secret audit, keys, system audit",
     },
     "RTK - CLI proxy to reduce LLM token consumption": {
         "fr": "🪙 RTK - Proxy CLI pour réduire la consommation de tokens LLM",
@@ -1876,9 +1876,9 @@ TRANSLATIONS = {
         "fr": "Outil réseautique!",
         "en": "Network tools!",
     },
-    "Dependency audit, key generation and system audit!": {
-        "fr": "Audit des dépendances, génération de clés et audit du système!",
-        "en": "Dependency audit, key generation and system audit!",
+    "Dependency and secret audit, key generation, system audit!": {
+        "fr": "Audit des dépendances et des secrets, génération de clés, audit du système!",
+        "en": "Dependency and secret audit, key generation, system audit!",
     },
     "The Bash script failed with return code": {
         "fr": "Le script Bash a échoué avec le code de retour",
@@ -2892,6 +2892,307 @@ TRANSLATIONS = {
         "fr": "Continuer ? (O/n) : ",
         "en": "Continue? (Y/n): ",
     },
+    # Security › Gitleaks (script/todo/security_gitleaks.py)
+    "The two scans use different modes: their fingerprints do not match.": {
+        "fr": "Les deux analyses n'ont pas le même mode : leurs empreintes ne se correspondent pas.",
+        "en": "The two scans use different modes: their fingerprints do not match.",
+    },
+    "At least one scan reads only the last commits: a finding whose commit left that window shows as resolved, yet stays in the history.": {
+        "fr": "Au moins une analyse ne lit que les derniers commits : un constat dont le commit est sorti de cette fenêtre paraît résolu, mais reste dans l'historique.",
+        "en": "At least one scan reads only the last commits: a finding whose commit left that window shows as resolved, yet stays in the history.",
+    },
+    "The two scans do not cover the same targets: the findings of a target scanned only once show as new or resolved.": {
+        "fr": "Les deux analyses ne couvrent pas les mêmes cibles : les constats d'une cible analysée une seule fois paraissent nouveaux ou résolus.",
+        "en": "The two scans do not cover the same targets: the findings of a target scanned only once show as new or resolved.",
+    },
+    "At least one scan was interrupted before its last target.": {
+        "fr": "Au moins une analyse a été interrompue avant sa dernière cible.",
+        "en": "At least one scan was interrupted before its last target.",
+    },
+    "%s is a symbolic link: it is left untouched.": {
+        "fr": "%s est un lien symbolique : il n'est pas modifié.",
+        "en": "%s is a symbolic link: it is left untouched.",
+    },
+    "%s is not a regular file: it is left untouched.": {
+        "fr": "%s n'est pas un fichier ordinaire : il n'est pas modifié.",
+        "en": "%s is not a regular file: it is left untouched.",
+    },
+    "The package manager offers no gitleaks package here.": {
+        "fr": "Le gestionnaire de paquets ne propose pas de paquet gitleaks ici.",
+        "en": "The package manager offers no gitleaks package here.",
+    },
+    "Each repository is scanned in turn and keeps its own JSON in the same folder: this may take a long while.": {
+        "fr": "Chaque dépôt est analysé à son tour et garde son propre JSON dans le même dossier : cela peut prendre longtemps.",
+        "en": "Each repository is scanned in turn and keeps its own JSON in the same folder: this may take a long while.",
+    },
+    "Finding to mark as a false positive (default: %s): ": {
+        "fr": "Constat à marquer comme faux positif (défaut : %s) : ",
+        "en": "Finding to mark as a false positive (default: %s): ",
+    },
+    "Gitleaks then skips this finding; commit the file so that every scan of the repository does the same.": {
+        "fr": "Gitleaks ignore ensuite ce constat ; commiter le fichier pour que chaque analyse du dépôt fasse de même.",
+        "en": "Gitleaks then skips this finding; commit the file so that every scan of the repository does the same.",
+    },
+    "Gitleaks version:": {
+        "fr": "Version de Gitleaks :",
+        "en": "Gitleaks version:",
+    },
+    "Scan mode:": {
+        "fr": "Mode de l'analyse :",
+        "en": "Scan mode:",
+    },
+    "Targets scanned:": {
+        "fr": "Cibles analysées :",
+        "en": "Targets scanned:",
+    },
+    "Findings:": {
+        "fr": "Constats :",
+        "en": "Findings:",
+    },
+    "Findings by rule": {
+        "fr": "Constats par règle",
+        "en": "Findings by rule",
+    },
+    "Rule": {
+        "fr": "Règle",
+        "en": "Rule",
+    },
+    "Count": {
+        "fr": "Nombre",
+        "en": "Count",
+    },
+    "Findings": {
+        "fr": "Constats",
+        "en": "Findings",
+    },
+    "Line": {
+        "fr": "Ligne",
+        "en": "Line",
+    },
+    "Commit": {
+        "fr": "Commit",
+        "en": "Commit",
+    },
+    "Date": {
+        "fr": "Date",
+        "en": "Date",
+    },
+    "Fingerprint": {
+        "fr": "Empreinte",
+        "en": "Fingerprint",
+    },
+    "Gitleaks: installation": {
+        "fr": "📦 Gitleaks : installation",
+        "en": "📦 Gitleaks: installation",
+    },
+    "Status of Gitleaks and its scans": {
+        "fr": "📋 État de Gitleaks et de ses analyses",
+        "en": "📋 Status of Gitleaks and its scans",
+    },
+    "Install or update Gitleaks": {
+        "fr": "📥 Installer ou mettre à jour Gitleaks",
+        "en": "📥 Install or update Gitleaks",
+    },
+    "Gitleaks: scan": {
+        "fr": "🔦 Gitleaks : analyse",
+        "en": "🔦 Gitleaks: scan",
+    },
+    "Scan the git history of the ERPLibre repository": {
+        "fr": "📜 Analyser l'historique git du dépôt ERPLibre",
+        "en": "📜 Scan the git history of the ERPLibre repository",
+    },
+    "Scan the files of the ERPLibre folder, without git": {
+        "fr": "📁 Analyser les fichiers du dossier ERPLibre, sans git",
+        "en": "📁 Scan the files of the ERPLibre folder, without git",
+    },
+    "Scan what is staged for the next commit": {
+        "fr": "📌 Analyser ce qui est indexé pour le prochain commit",
+        "en": "📌 Scan what is staged for the next commit",
+    },
+    "Scan every repository of .repo/project.list (long)": {
+        "fr": "📚 Analyser chaque dépôt de .repo/project.list (long)",
+        "en": "📚 Scan every repository of .repo/project.list (long)",
+    },
+    "Scan a path of your choice": {
+        "fr": "🎯 Analyser un chemin au choix",
+        "en": "🎯 Scan a path of your choice",
+    },
+    "Gitleaks: analysis": {
+        "fr": "📊 Gitleaks : lecture des analyses",
+        "en": "📊 Gitleaks: analysis",
+    },
+    "Summary of a scan": {
+        "fr": "📝 Résumé d'une analyse",
+        "en": "📝 Summary of a scan",
+    },
+    "Findings of a scan, filtered": {
+        "fr": "🚨 Constats d'une analyse, filtrés",
+        "en": "🚨 Findings of a scan, filtered",
+    },
+    "Mark a finding as a false positive (.gitleaksignore)": {
+        "fr": "🙈 Marquer un constat comme faux positif (.gitleaksignore)",
+        "en": "🙈 Mark a finding as a false positive (.gitleaksignore)",
+    },
+    "Export a scan to Markdown": {
+        "fr": "📤 Exporter une analyse en Markdown",
+        "en": "📤 Export a scan to Markdown",
+    },
+    "Without git, Gitleaks reads every file of the folder, ignored ones included (virtual environments, addons, private/): it may take a while and report the secrets kept in private/.": {
+        "fr": "Sans git, Gitleaks lit chaque fichier du dossier, y compris les fichiers ignorés (environnements virtuels, addons, private/) : cela peut prendre du temps et signaler les secrets gardés dans private/.",
+        "en": "Without git, Gitleaks reads every file of the folder, ignored ones included (virtual environments, addons, private/): it may take a while and report the secrets kept in private/.",
+    },
+    "%s repositories to scan, %s listed but missing.": {
+        "fr": "%s dépôts à analyser, %s listés mais absents.",
+        "en": "%s repositories to scan, %s listed but missing.",
+    },
+    "This Gitleaks scans the whole history: update it to 8.16 or later to limit it.": {
+        "fr": "Ce Gitleaks analyse tout l'historique : le mettre à jour en 8.16 ou plus pour le borner.",
+        "en": "This Gitleaks scans the whole history: update it to 8.16 or later to limit it.",
+    },
+    "finding(s)": {
+        "fr": "constat(s)",
+        "en": "finding(s)",
+    },
+    "By rule:": {
+        "fr": "Par règle :",
+        "en": "By rule:",
+    },
+    "By repository:": {
+        "fr": "Par dépôt :",
+        "en": "By repository:",
+    },
+    "By file:": {
+        "fr": "Par fichier :",
+        "en": "By file:",
+    },
+    "History limited by:": {
+        "fr": "Historique borné par :",
+        "en": "History limited by:",
+    },
+    "Scan interrupted: only the targets listed here were scanned.": {
+        "fr": "Analyse interrompue : seules les cibles listées ici ont été analysées.",
+        "en": "Scan interrupted: only the targets listed here were scanned.",
+    },
+    "Rules set by the environment:": {
+        "fr": "Règles imposées par l'environnement :",
+        "en": "Rules set by the environment:",
+    },
+    "Targets with their own .gitleaks.toml": {
+        "fr": "Cibles avec leur propre .gitleaks.toml",
+        "en": "Targets with their own .gitleaks.toml",
+    },
+    "Failed targets": {
+        "fr": "Cibles en échec",
+        "en": "Failed targets",
+    },
+    "Commands:": {
+        "fr": "Commandes :",
+        "en": "Commands:",
+    },
+    "The output of Gitleaks is shown once the scan ends.": {
+        "fr": "La sortie de Gitleaks s'affiche une fois l'analyse terminée.",
+        "en": "The output of Gitleaks is shown once the scan ends.",
+    },
+    "Line to add:": {
+        "fr": "Ligne à ajouter :",
+        "en": "Line to add:",
+    },
+    "File:": {
+        "fr": "Fichier :",
+        "en": "File:",
+    },
+    "Added to": {
+        "fr": "Ajouté à",
+        "en": "Added to",
+    },
+    "Filter by rule ID or path (Enter: all): ": {
+        "fr": "Filtrer par ID de règle ou chemin (Entrée : tout) : ",
+        "en": "Filter by rule ID or path (Enter: all): ",
+    },
+    "target(s)": {
+        "fr": "cible(s)",
+        "en": "target(s)",
+    },
+    "partial scan, exit code": {
+        "fr": "analyse partielle, code de sortie",
+        "en": "partial scan, exit code",
+    },
+    "Gitleaks scan": {
+        "fr": "Analyse Gitleaks",
+        "en": "Gitleaks scan",
+    },
+    "Gitleaks installed:": {
+        "fr": "Gitleaks installé :",
+        "en": "Gitleaks installed:",
+    },
+    "Update Gitleaks from where it was installed.": {
+        "fr": "Mettez Gitleaks à jour par la voie qui l'a installé.",
+        "en": "Update Gitleaks from where it was installed.",
+    },
+    "Gitleaks before 8.0 is not supported: update it.": {
+        "fr": "Gitleaks avant 8.0 n'est pas pris en charge : mettez-le à jour.",
+        "en": "Gitleaks before 8.0 is not supported: update it.",
+    },
+    "Before 8.18.2, a scan error may not change the exit code: TODO reads the log of the scan.": {
+        "fr": "Avant 8.18.2, une erreur d'analyse peut ne pas changer le code de sortie : TODO lit le journal de l'analyse.",
+        "en": "Before 8.18.2, a scan error may not change the exit code: TODO reads the log of the scan.",
+    },
+    "Not a git repository:": {
+        "fr": "Pas un dépôt git :",
+        "en": "Not a git repository:",
+    },
+    "%s finding(s).": {
+        "fr": "%s constat(s).",
+        "en": "%s finding(s).",
+    },
+    "The scan does not say where this repository is.": {
+        "fr": "L'analyse ne dit pas où se trouve ce dépôt.",
+        "en": "The scan does not say where this repository is.",
+    },
+    "Already in": {
+        "fr": "Déjà dans",
+        "en": "Already in",
+    },
+    "failed, exit code": {
+        "fr": "échec, code de sortie",
+        "en": "failed, exit code",
+    },
+    "Update Gitleaks through the package manager? (y/N): ": {
+        "fr": "Mettre Gitleaks à jour par le gestionnaire de paquets ? (o/N) : ",
+        "en": "Update Gitleaks through the package manager? (y/N): ",
+    },
+    "Repository to check (Enter: ERPLibre): ": {
+        "fr": "Dépôt à vérifier (Entrée : ERPLibre) : ",
+        "en": "Repository to check (Enter: ERPLibre): ",
+    },
+    "Cannot read the repository list:": {
+        "fr": "Impossible de lire la liste des dépôts :",
+        "en": "Cannot read the repository list:",
+    },
+    "Start? (Y/n): ": {
+        "fr": "Démarrer ? (O/n) : ",
+        "en": "Start? (Y/n): ",
+    },
+    "1. git history, 2. files without git (default: 1): ": {
+        "fr": "1. historique git, 2. fichiers sans git (défaut : 1) : ",
+        "en": "1. git history, 2. files without git (default: 1): ",
+    },
+    "Last commits per repository (Enter: whole history): ": {
+        "fr": "Derniers commits par dépôt (Entrée : tout l'historique) : ",
+        "en": "Last commits per repository (Enter: whole history): ",
+    },
+    "Path to scan: ": {
+        "fr": "Chemin à analyser : ",
+        "en": "Path to scan: ",
+    },
+    "This fingerprint cannot go in .gitleaksignore.": {
+        "fr": "Cette empreinte ne peut pas aller dans .gitleaksignore.",
+        "en": "This fingerprint cannot go in .gitleaksignore.",
+    },
+    "Scan interrupted: %s target(s) kept in %s": {
+        "fr": "Analyse interrompue : %s cible(s) gardée(s) dans %s",
+        "en": "Scan interrupted: %s target(s) kept in %s",
+    },
     # Security › menu (script/todo/todo.py prompt_execute_security)
     "ssh-audit - Configuration audit of an SSH server": {
         "fr": "🔐 ssh-audit - Audit de la configuration d'un serveur SSH",
@@ -2904,6 +3205,10 @@ TRANSLATIONS = {
     "OSV-Scanner - Known vulnerabilities of the dependencies": {
         "fr": "🧬 OSV-Scanner - Vulnérabilités connues des dépendances",
         "en": "🧬 OSV-Scanner - Known vulnerabilities of the dependencies",
+    },
+    "Gitleaks - Secrets committed in the repositories": {
+        "fr": "🕵️ Gitleaks - Secrets commités dans les dépôts",
+        "en": "🕵️ Gitleaks - Secrets committed in the repositories",
     },
     # Security › clé SSH (script/todo/ssh_key_menu.py)
     "Cannot create the folder of the key:": {
