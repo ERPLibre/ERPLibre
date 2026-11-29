@@ -1074,16 +1074,28 @@ def create_cmds(vmid: int, spec: dict) -> list:
     # périphérique ballon. La valider (0 <= N <= memory) revient à
     # l'appelant, qui peut nommer le champ fautif.
     ballon = spec.get("balloon")
+    # La mémoire à chaud (« spec['memory_hotplug'] ») : « --numa 1 », et
+    # « memory » ajouté aux fonctions à chaud par défaut de Proxmox, qui
+    # restent. La RAM monte alors au total de modules qui la couvre
+    # (dimm_total) : hors de ces totaux, la VM ne démarre pas. Le minimum du
+    # ballon, borné par la RAM demandée, le reste par celle-ci.
+    memoire = int(spec["memory"])
+    a_chaud = ""
+    if spec.get("memory_hotplug"):
+        memoire = dimm_total(memoire, up=True)
+        fonctions = ",".join(HOTPLUG_DEFAULT + ("memory",))
+        a_chaud = f" --numa 1 --hotplug {fonctions}"
     cmds = [
         # 1. La coquille : processeur, mémoire, réseau, contrôleur, agent.
-        "qm create {id} --name {nom} --memory {mem}{ballon} --cores {cpu}"
-        " --cpu host --ostype l26 --scsihw virtio-scsi-single"
+        "qm create {id} --name {nom} --memory {mem}{ballon}{a_chaud}"
+        " --cores {cpu} --cpu host --ostype l26 --scsihw virtio-scsi-single"
         " --net0 virtio,bridge={pont} --agent enabled=1"
         " --serial0 socket --vga {vga}{bios}".format(
             id=vmid,
             nom=shlex.quote(nom),
-            mem=int(spec["memory"]),
+            mem=memoire,
             ballon="" if ballon is None else f" --balloon {int(ballon)}",
+            a_chaud=a_chaud,
             cpu=int(spec["vcpus"]),
             pont=spec["bridge"],
             vga=vga,

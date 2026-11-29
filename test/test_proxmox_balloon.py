@@ -206,8 +206,8 @@ class LaVoieConsole(unittest.TestCase):
         todo._qemu_default_ssh_key = lambda: ""
         todo._qemu_vm_password_hash = lambda spec: ""
         todo._pve_user_data = lambda *a, **k: ""
-        # Nom, RAM min, disque : dans l'ordre des questions.
-        pile, sortie, reste = saisir(["vm-essai", "2G", ""])
+        # Nom, RAM min, mémoire à chaud, disque : dans l'ordre des questions.
+        pile, sortie, reste = saisir(["vm-essai", "2G", "", ""])
         with pile:
             pile.enter_context(
                 mock.patch.object(pve, "pick_storage", return_value="local")

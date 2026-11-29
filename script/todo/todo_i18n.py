@@ -27701,6 +27701,19 @@ TRANSLATIONS = {
         "fr": "seule une hausse au-delà de la RAM max passe, par la mémoire à chaud",
         "en": "only a raise above the RAM max goes through, by memory hotplug",
     },
+    # Proxmox : mémoire à chaud posée à la création.
+    "Memory hotplug (raise the RAM while the VM runs)": {
+        "fr": "Mémoire à chaud (monter la RAM pendant que la VM tourne)",
+        "en": "Memory hotplug (raise the RAM while the VM runs)",
+    },
+    "Adds numa 1 and memory to hotplug; the RAM is rounded up to the memory modules (1 GiB, then 512 MiB steps).": {
+        "fr": "Ajoute numa 1, et memory à hotplug ; la RAM est arrondie aux modules de mémoire (1 Gio, puis par pas de 512 Mio).",
+        "en": "Adds numa 1 and memory to hotplug; the RAM is rounded up to the memory modules (1 GiB, then 512 MiB steps).",
+    },
+    "Memory hotplug, to raise the RAM while the VM runs? (y/N): ": {
+        "fr": "Mémoire à chaud, pour monter la RAM pendant que la VM tourne ? (o/N) : ",
+        "en": "Memory hotplug, to raise the RAM while the VM runs? (y/N): ",
+    },
 }
 
 

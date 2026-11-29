@@ -13,12 +13,15 @@ valeur EN ATTENTE sans rien dire. Ces tests gardent :
 - le plan : le ballon jusqu'à la RAM max, des modules au-delà, un refus qui
   nomme les commandes d'ouverture quand la VM n'en a pas ;
 - le menu : toutes les commandes montrées, un seul oui, l'ordre, l'arrêt au
-  premier échec, la valeur en attente relue et son annulation proposée.
+  premier échec, la valeur en attente relue et son annulation proposée ;
+- la création : la case du formulaire, l'invite en console et la spec
+  portent l'option jusqu'à « qm create », RAM arrondie aux modules.
 
 Aucun nœud n'est joint : nœud, VMID et hôte sont ceux, inventés, de
 test_proxmox_balloon.
 """
 
+import asyncio
 import json
 import os
 import sys
@@ -27,17 +30,25 @@ from unittest import mock
 
 sys.argv = ["todo.py"]
 from script.proxmox import proxmox_deploy as pve  # noqa: E402
+from script.todo import proxmox_deploy_form as pform  # noqa: E402
 from script.todo import qemu_hardware as hw  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
 from script.todo.todo_i18n import t  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proxmox_form_context import (  # noqa: E402,F401
+    contexte,
+    setUpModule,
+    tearDownModule,
+)
 from test_proxmox_balloon import (  # noqa: E402
     HOTE,
     MAINTENANT,
     NOEUD,
+    TEXTUAL,
     VMID,
     saisir,
+    spec_creation,
     statut,
 )
 
@@ -634,6 +645,177 @@ class LeMenuDesModules(unittest.TestCase):
         )
         self.assertIn(t("It stays pending; to drop it:"), vu["texte"])
         self.assertEqual([pve.memory_set_cmd(NOEUD, VMID, 6144)], vu["lances"])
+
+
+class LaCreationAChaud(unittest.TestCase):
+    FLAGS = " --numa 1 --hotplug network,disk,usb,memory --cores"
+
+    def test_without_the_option_qm_create_is_unchanged(self):
+        cmds = pve.create_cmds(VMID, spec_creation(memory=3000))
+        self.assertIn("--memory 3000 --cores", cmds[0])
+        self.assertNotIn("--numa", cmds[0])
+        self.assertEqual(
+            cmds,
+            pve.create_cmds(
+                VMID, spec_creation(memory=3000, memory_hotplug=False)
+            ),
+        )
+
+    def test_the_option_adds_numa_and_memory_hotplug(self):
+        cmds = pve.create_cmds(
+            VMID, spec_creation(memory=8192, memory_hotplug=True)
+        )
+        self.assertIn("--memory 8192" + self.FLAGS, cmds[0])
+
+    def test_an_unaligned_ram_is_rounded_up_and_keeps_its_min(self):
+        cmds = pve.create_cmds(
+            VMID,
+            spec_creation(memory=3000, balloon=2048, memory_hotplug=True),
+        )
+        self.assertIn("--memory 3072 --balloon 2048" + self.FLAGS, cmds[0])
+
+    def test_the_spec_carries_the_option(self):
+        form = {
+            "host": HOTE,
+            "storage": "local",
+            "bridge": "vmbr0",
+            "res_label": "x1",
+            "ssh_key": "",
+            "start": True,
+            "add_ssh_config": False,
+            "install": None,
+            "monitor": False,
+            "parallelism": 1,
+        }
+        self.assertFalse(pform.build_spec([], [], form)["memory_hotplug"])
+        form["memory_hotplug"] = True
+        self.assertTrue(pform.build_spec([], [], form)["memory_hotplug"])
+
+    def test_the_vm_commands_pass_it_to_qm_create(self):
+        todo = TODO.__new__(TODO)
+        todo._pve_disk_with_margin = lambda vm, spec: "32G"
+        todo._qemu_vm_password_hash = lambda spec: ""
+        todo._pve_usb_hostdev = lambda valeur: []
+        todo._pve_spec_usb_hostdev = lambda spec, vm: []
+        todo._qemu_default_ssh_key = lambda: ""
+        vm = {
+            "name": "vm-essai",
+            "distro": "debian",
+            "version": "13",
+            "arch": "amd64",
+            "ram": 2500,
+            "vcpus": 2,
+            "vmid": VMID,
+        }
+        spec = {"storage": "local", "bridge": "vmbr0", "memory_hotplug": True}
+        cmds = todo._pve_vm_commands(todo._qemu_import_module(), vm, spec)
+        self.assertIn("--memory 2560" + self.FLAGS, "\n".join(cmds))
+
+
+class LaCreationAChaudEnConsole(unittest.TestCase):
+    def _invites(self, reponse_a_chaud):
+        todo = TODO.__new__(TODO)
+        todo._pve_host = lambda ask=True: HOTE
+        todo._qemu_prompt_distro = lambda: "debian"
+        todo._qemu_prompt_version = lambda distro: "13"
+        todo._qemu_ask_ram = lambda *a: 3000
+        todo._qemu_ask_cpu = lambda *a: 2
+        todo._pve_show = lambda *a, **k: (0, "")
+        todo._pve_vms = lambda: []
+        todo._qemu_default_ssh_key = lambda: ""
+        todo._qemu_vm_password_hash = lambda spec: ""
+        todo._pve_user_data = lambda *a, **k: ""
+        # Nom, RAM min, mémoire à chaud, disque.
+        pile, sortie, reste = saisir(["vm-essai", "", reponse_a_chaud, ""])
+        with pile:
+            pile.enter_context(
+                mock.patch.object(pve, "pick_storage", return_value="local")
+            )
+            pile.enter_context(
+                mock.patch.object(pve, "pick_bridge", return_value="vmbr0")
+            )
+            todo._pve_deploy_prompts(dry_run=True)
+        self.assertEqual([], reste)
+        return sortie.getvalue()
+
+    def test_yes_reaches_qm_create_with_the_rounded_ram(self):
+        texte = self._invites("y")
+        self.assertIn("--memory 3072" + LaCreationAChaud.FLAGS, texte)
+        self.assertIn(f"[{t('memory hotplug')} → 3072 Mo]", texte)
+
+    def test_the_default_is_no(self):
+        texte = self._invites("")
+        self.assertIn("--memory 3000 --cores", texte)
+
+    def test_the_recap_names_it(self):
+        todo = TODO.__new__(TODO)
+        todo._pve_label = lambda host: "pve"
+        todo._qemu_login_line = lambda spec: ""
+        vm = {
+            "name": "vm-essai",
+            "vmid": VMID,
+            "vcpus": 2,
+            "ram": 3000,
+            "disk": "32G",
+        }
+        for a_chaud, attendu in (
+            (False, "3000 Mo  32G"),
+            (True, f"3000 Mo [{t('memory hotplug')} → 3072 Mo]  32G"),
+        ):
+            spec = {
+                "storage": "local",
+                "bridge": "vmbr0",
+                "res_label": "x1",
+                "memory_hotplug": a_chaud,
+                "vms": [dict(vm)],
+            }
+            pile, sortie, _reste = saisir(["n"])
+            with pile:
+                todo._pve_confirm_spec(HOTE, spec)
+            self.assertIn(attendu, sortie.getvalue())
+        aligne = dict(vm, ram=4096)
+        spec["vms"] = [aligne]
+        pile, sortie, _reste = saisir(["n"])
+        with pile:
+            todo._pve_confirm_spec(HOTE, spec)
+        self.assertIn(
+            f"4096 Mo [{t('memory hotplug')}]  32G", sortie.getvalue()
+        )
+
+
+@unittest.skipUnless(TEXTUAL, "Textual absent")
+class LaCaseDuFormulaire(unittest.TestCase):
+    def _monter(self, cocher):
+        from textual.widgets import Checkbox, SelectionList
+
+        vu = {}
+
+        async def scenario():
+            app = pform.run_proxmox_form(contexte(), run_app=False)
+            async with app.run_test(size=(200, 50)) as pilote:
+                await pilote.pause()
+                liste = app.query_one(SelectionList)
+                liste.select(liste.get_option_at_index(0).value)
+                case = app.query_one("#f_memory_hotplug", Checkbox)
+                vu["libelle"] = str(case.label)
+                case.value = cocher
+                await pilote.pause()
+                vu["form"] = app._form_values()
+                vu["noms"] = app._hist_info()["names"]
+
+        asyncio.run(scenario())
+        return vu
+
+    def test_the_box_reaches_the_form_values(self):
+        self.assertFalse(self._monter(False)["form"]["memory_hotplug"])
+        self.assertTrue(self._monter(True)["form"]["memory_hotplug"])
+
+    def test_the_history_names_the_box_by_its_label(self):
+        vu = self._monter(False)
+        self.assertEqual(
+            t("Memory hotplug (raise the RAM while the VM runs)"),
+            vu["noms"]["f_memory_hotplug"],
+        )
 
 
 if __name__ == "__main__":

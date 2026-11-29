@@ -2193,6 +2193,7 @@ class ProxmoxMenuMixin:
             # La RAM min du ballon : None (le défaut de Proxmox), 0 (pas de
             # ballon) ou des Mio, validée contre la RAM avant d'arriver ici.
             "balloon": spec.get("balloon"),
+            "memory_hotplug": bool(spec.get("memory_hotplug")),
             "vcpus": vm["vcpus"],
             # La MARGE d'ERPLibre entre dans la taille réellement créée : le
             # plan l'annonçait (« 25G » pour un catalogue à 20 G) et « qm
@@ -3030,7 +3031,8 @@ class ProxmoxMenuMixin:
         for vm in spec["vms"]:
             print(
                 f"    {vm['name']:32} {t('VMID')} {vm['vmid']}   "
-                f"{vm['vcpus']} vCPU  {vm['ram']} Mo{min_ram}  {vm['disk']}   "
+                f"{vm['vcpus']} vCPU  {vm['ram']} Mo{min_ram}"
+                f"{self._pve_hotplug_note(spec, vm['ram'])}  {vm['disk']}   "
                 f"{(vm.get('ipconfig') or '').replace('ip=', '')}"
             )
         print(f"  {self._qemu_login_line(spec)}")
@@ -3395,6 +3397,20 @@ class ProxmoxMenuMixin:
                 remplace=bool(spec.get("recreate")),
             )
 
+    @staticmethod
+    def _pve_hotplug_note(spec, ram):
+        """« [mémoire à chaud] » pour le récapitulatif, et la RAM que
+        create_cmds posera quand l'arrondi aux modules la change ; '' sans
+        mémoire à chaud."""
+        from script.proxmox import proxmox_deploy as pve
+
+        if not spec.get("memory_hotplug"):
+            return ""
+        modules = pve.dimm_total(ram, up=True)
+        if modules == ram:
+            return f" [{t('memory hotplug')}]"
+        return f" [{t('memory hotplug')} → {modules} Mo]"
+
     def _pve_ask_balloon(self, rams):
         """Invite « RAM min (ballon) » ; rend des Mo, 0, ou None si vide.
 
@@ -3454,6 +3470,17 @@ class ProxmoxMenuMixin:
             or 2
         )
         ballon = self._pve_ask_balloon([memoire])
+        a_chaud = self._is_yes(
+            input(
+                t(
+                    "Memory hotplug, to raise the RAM while the VM runs?"
+                    " (y/N): "
+                )
+            )
+        )
+        if a_chaud:
+            note = self._pve_hotplug_note({"memory_hotplug": True}, memoire)
+            print(f"  {note.strip()}")
         disque = input(t("Disk size (default 32G): ")).strip() or "32G"
 
         code, _v = mod.DISTROS[distro][0][version][:2]
@@ -3517,6 +3544,7 @@ class ProxmoxMenuMixin:
             "name": nom,
             "memory": memoire,
             "balloon": ballon,
+            "memory_hotplug": a_chaud,
             "vcpus": vcpus,
             "disk": disque,
             "storage": stockage,

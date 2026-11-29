@@ -51,8 +51,8 @@ from script.todo.deploy_form_plan import PlanMixin, preview_screen
 PAS_D_ORPHELIN = None
 
 # Dernier choix du sélecteur de pont : il ne désigne pas un pont, il en crée
-# un. Rapporté — l'écran refusait de déployer « aucun pont sur l'hôte » sans
-# offrir le moindre moyen d'en avoir un.
+# un. Sans lui, un hôte sans pont ferait refuser le déploiement sans offrir
+# le moindre moyen d'en avoir un.
 CREER_PONT = "__creer_pont__"
 
 
@@ -129,6 +129,9 @@ def build_spec(vms, existants, form):
         # La RAM min du ballon, pour tout le parc : None (aucun drapeau),
         # 0 (pas de ballon) ou des Mio ; create_cmds la passe telle quelle.
         "balloon": form.get("balloon"),
+        # La mémoire à chaud, pour tout le parc : create_cmds pose « --numa 1
+        # --hotplug …,memory » et arrondit la RAM aux modules.
+        "memory_hotplug": bool(form.get("memory_hotplug")),
         # Les Stream Deck du nœud : True (« ceux qui sont branchés », lus par
         # pvesh à la création) ou des sélecteurs ; même clé que la spec
         # libvirt (deploy_form_lib.build_spec). Jamais de SPICE ici.
@@ -237,7 +240,9 @@ def run_proxmox_form(ctx, run_app: bool = True):
         ]
         # Le socle porte la mise en page et les modales ; ne reste ici que ce
         # qui nomme les widgets propres à Proxmox.
-        CSS = CSS_BASE + """
+        CSS = (
+            CSS_BASE
+            + """
         SelectionList { height: 10; border: solid $panel; }
         RadioSet { height: auto; layout: horizontal; }
         /* Ces deux règles portent « .vmrow Select » EN PLUS de leur
@@ -250,6 +255,7 @@ def run_proxmox_form(ctx, run_app: bool = True):
         .vmrow Select.vmprof { width: 40; }
         #hostline { height: 1; color: $accent; padding: 0 1; }
         """
+        )
 
         def __init__(self):
             super().__init__()
@@ -378,6 +384,22 @@ def run_proxmox_form(ctx, run_app: bool = True):
                             " it toward the RAM, 100 MiB every 10 s, while"
                             " the node stays under its ballooning target"
                             " (80% by default)."
+                        )
+                    )
+                    # La mémoire à chaud se décide à la CRÉATION : l'ouvrir
+                    # ensuite demande un « qm reboot ». Sans elle, la RAM
+                    # d'une VM allumée ne passe pas sa RAM max.
+                    yield Checkbox(
+                        t("Memory hotplug (raise the RAM while the VM runs)"),
+                        value=False,
+                        id="f_memory_hotplug",
+                    )
+                    yield Static(
+                        "  "
+                        + t(
+                            "Adds numa 1 and memory to hotplug; the RAM is"
+                            " rounded up to the memory modules (1 GiB, then"
+                            " 512 MiB steps)."
                         )
                     )
                     # L'écran de la VM se choisit à la CRÉATION : « qm » pose
@@ -1004,9 +1026,9 @@ def run_proxmox_form(ctx, run_app: bool = True):
                 self.profile = choix
                 sur_mesure = choix == "custom"
                 for champ in RES_FIELDS:
-                    self.query_one(RES_FIELDS[champ][0], Select).disabled = (
-                        not sur_mesure
-                    )
+                    self.query_one(
+                        RES_FIELDS[champ][0], Select
+                    ).disabled = not sur_mesure
                     if not sur_mesure:
                         self._show_free(champ, False)
                 # Un réglage commun reprend la main sur les VM non figées :
@@ -1250,6 +1272,9 @@ def run_proxmox_form(ctx, run_app: bool = True):
                 # Illisible ou trop haute, elle vaut None ici ; F5 la refuse
                 # en le disant, par le même _balloon.
                 "balloon": self._balloon()[0],
+                "memory_hotplug": self.query_one(
+                    "#f_memory_hotplug", Checkbox
+                ).value,
                 # Hors ligne, le suivi est d'office : seule sa voie confie la
                 # levée de la coupure au guet, qui la tient jusqu'à la fin de
                 # la dernière installation.
