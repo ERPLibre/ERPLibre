@@ -755,32 +755,25 @@ def balloon_wait_state(want_mib, actual_mib, idle_s, elapsed_s) -> str:
     return "moving"
 
 
-def live_ram_plan(state, stats, want_mib, host_avail_mib, now=None) -> dict:
-    """Plan de la RAM d'une VM ALLUMÉE, déplacée par le ballon.
+def _live_ram_bounds(
+    stats, want_mib, max_mib, host_avail_mib, max_hint, now=None
+) -> dict:
+    """Bornes d'une RAM à chaud, communes à libvirt et à Proxmox.
 
-    `state` vient de hw_state (le plafond <memory> et le ballon), `stats` de
-    parse_dommemstat, `want_mib` est la cible, `host_avail_mib` la
-    MemAvailable de l'hôte. Rend {ok, reason, what, cmd, warnings} ; `cmd`
-    n'existe que si `ok`.
+    `stats` a la forme de parse_dommemstat (KiB, « last_update » en
+    secondes), `max_mib` est le plafond que le ballon ne passe pas (0 : non
+    borné), `host_avail_mib` la MemAvailable de l'hôte, `max_hint` la fin de
+    la raison d'un refus au-dessus du plafond : la façon de le relever
+    propre à chaque hyperviseur. Rend {ok, reason, what, warnings}, sans
+    commande : l'appelant pose la sienne quand `ok`.
 
-    Le ballon déplace la RAM entre ~0 et le plafond fixé au démarrage,
-    jamais au-delà. Refusé : sans ballon ; sans compteurs du pilote invité ;
-    au-dessus du plafond ; sous la mémoire occupée de l'invité
-    (actual - usable) plus LIVE_MARGIN_MIB ; une hausse que la MemAvailable
-    de l'hôte ne couvre pas avec la même marge.
-
-    « setmem » reçoit la taille suffixée « M » — des mébioctets pour virsh,
-    sans suffixe il compterait en KiB — et « --live --config » : la cible
-    vaut tout de suite et survit au prochain démarrage.
+    Refusé, dans cet ordre : sans compteurs du pilote invité ; une cible
+    illisible ; au-dessus du plafond ; sous la mémoire occupée de l'invité
+    (actual - usable) plus LIVE_MARGIN_MIB ; la taille actuelle ; une hausse
+    que la MemAvailable de l'hôte ne couvre pas avec la même marge. Une
+    baisse ne regarde pas l'hôte et porte un avertissement.
     """
-    name = state.get("name") or ""
     out = {"ok": False, "reason": "", "what": "", "warnings": []}
-    if not name:
-        out["reason"] = t("Unreadable VM definition.")
-        return out
-    if not state.get("balloon"):
-        out["reason"] = t("this VM has no balloon device")
-        return out
     if not guest_reports(stats, now):
         out["reason"] = t("the guest balloon driver reports no statistics")
         return out
@@ -794,12 +787,12 @@ def live_ram_plan(state, stats, want_mib, host_avail_mib, now=None) -> dict:
     if not want:
         out["reason"] = t("unreadable RAM value")
         return out
-    plafond = positive_int(state.get("max_mem_mib"), 0)
+    plafond = positive_int(max_mib, 0)
     if plafond and want > plafond:
         out["reason"] = (
             t("above the RAM max of the VM")
             + f" ({fmt_mib(plafond)}) — "
-            + t("raise the max with the VM shut off (hardware form)")
+            + max_hint
         )
         return out
     actual = positive_int(stats.get("actual"), 0) // 1024
@@ -826,20 +819,131 @@ def live_ram_plan(state, stats, want_mib, host_avail_mib, now=None) -> dict:
         out["warnings"].append(
             t("the guest gives memory back gradually: the screen follows it")
         )
-    out.update(
-        ok=True,
-        what=f"RAM {fmt_mib(actual)} → {fmt_mib(want)}",
-        cmd=[
+    out.update(ok=True, what=f"RAM {fmt_mib(actual)} → {fmt_mib(want)}")
+    return out
+
+
+def live_ram_plan(state, stats, want_mib, host_avail_mib, now=None) -> dict:
+    """Plan de la RAM d'une VM ALLUMÉE, déplacée par le ballon.
+
+    `state` vient de hw_state (le plafond <memory> et le ballon), `stats` de
+    parse_dommemstat, `want_mib` est la cible, `host_avail_mib` la
+    MemAvailable de l'hôte. Rend {ok, reason, what, cmd, warnings} ; `cmd`
+    n'existe que si `ok`.
+
+    Le ballon déplace la RAM entre ~0 et le plafond fixé au démarrage,
+    jamais au-delà. Refusé : sans nom ; sans ballon ; puis tout ce que
+    refuse _live_ram_bounds.
+
+    « setmem » reçoit la taille suffixée « M » — des mébioctets pour virsh,
+    sans suffixe il compterait en KiB — et « --live --config » : la cible
+    vaut tout de suite et survit au prochain démarrage.
+    """
+    name = state.get("name") or ""
+    if not name:
+        return {
+            "ok": False,
+            "reason": t("Unreadable VM definition."),
+            "what": "",
+            "warnings": [],
+        }
+    if not state.get("balloon"):
+        return {
+            "ok": False,
+            "reason": t("this VM has no balloon device"),
+            "what": "",
+            "warnings": [],
+        }
+    out = _live_ram_bounds(
+        stats,
+        want_mib,
+        state.get("max_mem_mib"),
+        host_avail_mib,
+        t("raise the max with the VM shut off (hardware form)"),
+        now,
+    )
+    if out["ok"]:
+        out["cmd"] = [
             "virsh",
             "--connect",
             CONNECT,
             "setmem",
             name,
-            f"{want}M",
+            f"{positive_int(want_mib, 0)}M",
             "--live",
             "--config",
-        ],
+        ]
+    return out
+
+
+def pve_balloon_refusal(view, vmid, now=None) -> str:
+    """Pourquoi la RAM de cette VM Proxmox ne se change pas à chaud, ou ''.
+
+    `view` vient de proxmox_deploy.balloon_view, `now` est l'horloge du
+    nœud. Refusé, dans cet ordre : une VM qui ne tourne pas ; sans
+    périphérique ballon (« balloon: 0 ») ; une VM que gère l'auto-ballooning
+    de pvestatd ; sans relevé récent du pilote invité.
+
+    pvestatd gère une VM qui a un minimum (« balloon » > 0) et des
+    « shares » non nuls : toutes les 10 s, il la déplace de 100 Mio au plus
+    vers son minimum plus sa part, et réécrit ainsi toute cible posée à la
+    main. La raison nomme la sortie, « qm set <vmid> --delete balloon »,
+    sans jamais la lancer : retirer le minimum ramène aussitôt la VM à sa
+    RAM max, et cette hausse doit tenir sur le nœud.
+    """
+    if not view.get("running"):
+        return t("Not running, RAM left untouched:") + f" {int(vmid)}"
+    if not view.get("device"):
+        return t("this VM has no balloon device") + " (balloon: 0)"
+    if view.get("auto"):
+        return (
+            t("Proxmox auto-ballooning manages this VM")
+            + f" (min {fmt_mib(view.get('min_mib'))}) — "
+            + t(
+                "pvestatd resets its target every 10 s; to set it by hand,"
+                " drop the RAM min (the VM returns to its RAM max at once):"
+            )
+            + f" qm set {int(vmid)} --delete balloon"
+        )
+    if not guest_reports(view.get("stats") or {}, now):
+        return t("the guest balloon driver reports no statistics")
+    return ""
+
+
+def pve_live_ram_plan(view, node, vmid, want_mib, host_avail_mib, now=None):
+    """Plan de la RAM d'une VM Proxmox ALLUMÉE, déplacée par le ballon.
+
+    Mêmes chiffres que live_ram_plan : plancher à la mémoire occupée de
+    l'invité plus LIVE_MARGIN_MIB, hausse couverte par la MemAvailable du
+    NŒUD avec la même marge, jamais au-delà de la RAM max — la relever
+    demande la VM arrêtée, le branchement à chaud de mémoire n'étant pas
+    géré. Rend {ok, reason, what, cmd, warnings} ; `cmd` (une commande
+    distante, pour pvesh) n'existe que si `ok`.
+
+    La cible n'est pas gardée par Proxmox : au prochain démarrage, la VM
+    repart à son minimum s'il existe, à sa RAM max sinon. Un avertissement
+    le dit.
+    """
+    refus = pve_balloon_refusal(view, vmid, now)
+    if refus:
+        return {"ok": False, "reason": refus, "what": "", "warnings": []}
+    out = _live_ram_bounds(
+        view.get("stats") or {},
+        want_mib,
+        view.get("max_mib"),
+        host_avail_mib,
+        t("change the RAM with the VM stopped (qm set --memory)"),
+        now,
     )
+    if out["ok"]:
+        from script.proxmox import proxmox_deploy as pve
+
+        out["cmd"] = pve.balloon_set_cmd(node, vmid, positive_int(want_mib, 0))
+        out["warnings"].append(
+            t("Proxmox does not keep this target: the VM restarts at")
+            + " "
+            + fmt_mib(view.get("min_mib") or view.get("max_mib"))
+        )
     return out
 
 

@@ -84,6 +84,7 @@ FIELD_NAMES = {
     "f_git_email": "Email for git",
     "f_vm_user": "VM user",
     "f_max_ram": "RAM max (balloon)",
+    "f_balloon_min": "RAM min (balloon)",
 }
 
 # Les champs d'une surcharge, tels que la liste les nomme.

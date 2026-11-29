@@ -26760,6 +26760,58 @@ TRANSLATIONS = {
         "fr": "RAM max (ballon), vide = RAM (ex. 8G) : ",
         "en": "RAM max (balloon), empty = RAM (e.g. 8G): ",
     },
+    "RAM min (balloon)": {
+        "fr": "RAM min (ballon)",
+        "en": "RAM min (balloon)",
+    },
+    "RAM min": {
+        "fr": "RAM min",
+        "en": "RAM min",
+    },
+    "RAM min (balloon): empty = none, 0 = no balloon device": {
+        "fr": "RAM min (ballon) : vide = aucune, 0 = pas de ballon",
+        "en": "RAM min (balloon): empty = none, 0 = no balloon device",
+    },
+    "RAM min (balloon), empty = none, 0 = no balloon device (e.g. 2G): ": {
+        "fr": "RAM min (ballon), vide = aucune, 0 = pas de ballon (ex. 2G) : ",
+        "en": "RAM min (balloon), empty = none, 0 = no balloon device (e.g. 2G): ",
+    },
+    "Proxmox starts the VM at this minimum and grows it toward the RAM, 100 MiB every 10 s, while the node stays under its ballooning target (80% by default).": {
+        "fr": "Proxmox démarre la VM à ce minimum et la fait grandir vers la RAM, 100 Mio toutes les 10 s, tant que le nœud reste sous sa cible de ballooning (80 % par défaut).",
+        "en": "Proxmox starts the VM at this minimum and grows it toward the RAM, 100 MiB every 10 s, while the node stays under its ballooning target (80% by default).",
+    },
+    "RAM min (balloon): unreadable value": {
+        "fr": "RAM min (ballon) : valeur illisible",
+        "en": "RAM min (balloon): unreadable value",
+    },
+    "RAM min (balloon) is above the RAM of a VM": {
+        "fr": "La RAM min (ballon) dépasse la RAM d'une VM",
+        "en": "RAM min (balloon) is above the RAM of a VM",
+    },
+    "0: the VM gets no balloon device": {
+        "fr": "0 : la VM n'aura pas de périphérique ballon",
+        "en": "0: the VM gets no balloon device",
+    },
+    "Proxmox auto-ballooning manages this VM": {
+        "fr": "l'auto-ballooning de Proxmox gère cette VM",
+        "en": "Proxmox auto-ballooning manages this VM",
+    },
+    "pvestatd resets its target every 10 s; to set it by hand, drop the RAM min (the VM returns to its RAM max at once):": {
+        "fr": "pvestatd réécrit sa cible toutes les 10 s ; pour la fixer à la main, retirer la RAM min (la VM revient aussitôt à sa RAM max) :",
+        "en": "pvestatd resets its target every 10 s; to set it by hand, drop the RAM min (the VM returns to its RAM max at once):",
+    },
+    "change the RAM with the VM stopped (qm set --memory)": {
+        "fr": "changer la RAM VM arrêtée (qm set --memory)",
+        "en": "change the RAM with the VM stopped (qm set --memory)",
+    },
+    "Proxmox does not keep this target: the VM restarts at": {
+        "fr": "Proxmox ne garde pas cette cible : la VM redémarre à",
+        "en": "Proxmox does not keep this target: the VM restarts at",
+    },
+    "used by the guest, cache included": {
+        "fr": "occupée par l'invité, cache compris",
+        "en": "used by the guest, cache included",
+    },
 }
 
 
