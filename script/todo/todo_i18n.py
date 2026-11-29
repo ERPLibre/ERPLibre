@@ -25868,6 +25868,11 @@ TRANSLATIONS = {
             "data_dir is not consulted."
         ),
     },
+    # Système : descripteurs de fichiers
+    "Confirm a second time, knowing this risk? (y/N): ": {
+        "fr": "Confirmer une seconde fois, en connaissant ce risque ? (o/N) : ",
+        "en": "Confirm a second time, knowing this risk? (y/N): ",
+    },
     # Menu QEMU — USB : plans de qemu_usb.py (passage d'un périphérique
     # USB à une VM, redirection SPICE).
     "Attach {device} to {domain}": {
