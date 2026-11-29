@@ -27,6 +27,8 @@ import os
 import subprocess
 import sys
 
+from script.todo import system_conf, system_cpu, system_swap
+
 TYPES = (
     "socket",
     "pipe",
@@ -530,3 +532,228 @@ def plan_prlimit(cible, soft, hard, nr_open, uid_courant):
         "warnings": warnings,
         "nix": None,
     }
+
+
+DROPIN_SESSION = "/etc/systemd/user.conf.d/99-erplibre-nofile.conf"
+PLANCHER_SOFT = 1024
+PLANCHER_HARD = 4096
+
+
+def _sonde(lancer, cmd):
+    """Sortie standard de `cmd` (LC_ALL=C, 5 s), ou None si la commande est
+    absente, trop lente ou rend un code non nul."""
+    env = dict(os.environ, LC_ALL="C")
+    try:
+        res = lancer(cmd, capture_output=True, text=True, env=env, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode != 0:
+        return None
+    return res.stdout or ""
+
+
+def _limite_systemctl(texte):
+    """{clé: valeur} des lignes « Clé=valeur » de systemctl show ;
+    « infinity » vaut None."""
+    res = {}
+    for ligne in (texte or "").splitlines():
+        cle, sep, valeur = ligne.partition("=")
+        if not sep:
+            continue
+        valeur = valeur.strip()
+        try:
+            res[cle] = int(valeur)
+        except ValueError:
+            res[cle] = None
+    return res
+
+
+def _manager_hard(proc, uid):
+    """La limite hard du « systemd --user » de l'uid, d'après
+    <proc>/<pid>/limits ; None s'il n'y en a pas ou si elle est illimitée."""
+    try:
+        noms = sorted(os.listdir(proc))
+    except OSError:
+        return None
+    for nom in noms:
+        if not nom.isdigit():
+            continue
+        base = os.path.join(proc, nom)
+        if _uid(_lire(os.path.join(base, "status"))) != uid:
+            continue
+        if (_lire(os.path.join(base, "comm")) or "").strip() != "systemd":
+            continue
+        args = (_lire(os.path.join(base, "cmdline")) or "").split("\0")
+        if "--user" not in args:
+            continue
+        texte = _lire(os.path.join(base, "limits"))
+        return lire_limites(texte)["hard"] if texte else None
+    return None
+
+
+def etat_session(racine="/", proc="/proc", lancer=subprocess.run, home=None):
+    """L'état de la limite par défaut des services de la session :
+    soft/hard (DefaultLimitNOFILE du gestionnaire utilisateur), manager_hard
+    (la hard du processus « systemd --user », plafond de ce qu'un drop-in
+    peut accorder), setters (les fichiers qui fixent la clé, dans l'ordre
+    d'application), sessions (les sessions de l'uid, hors « manager »),
+    lecture_ok (systemctl a répondu ; sinon soft/hard sont inconnus), linger, nix, racine et home.
+    Une sonde qui échoue laisse son champ à None, sans exception."""
+    import pwd
+
+    home = os.path.expanduser("~") if home is None else home
+    uid = os.getuid()
+    lues = _limite_systemctl(
+        _sonde(
+            lancer,
+            [
+                "systemctl",
+                "--user",
+                "show",
+                "-p",
+                "DefaultLimitNOFILESoft",
+                "-p",
+                "DefaultLimitNOFILE",
+            ],
+        )
+    )
+    sessions = _sonde(lancer, ["loginctl", "list-sessions", "--no-legend"])
+    nombre = 0  # logind liste aussi une session « manager » par gestionnaire
+    for ligne in (sessions or "").splitlines():
+        champs = ligne.split()
+        if len(champs) > 1 and champs[1] == str(uid):
+            if not {"manager", "manager-early"} & set(champs):
+                nombre += 1
+    try:
+        nom = pwd.getpwuid(uid).pw_name
+    except KeyError:
+        nom = None
+    linger = nom is not None and os.path.exists(
+        os.path.join(racine, "var/lib/systemd/linger", nom)
+    )
+    return {
+        "lecture_ok": "DefaultLimitNOFILESoft" in lues
+        and "DefaultLimitNOFILE" in lues,
+        "soft": lues.get("DefaultLimitNOFILESoft"),
+        "hard": lues.get("DefaultLimitNOFILE"),
+        "manager_hard": _manager_hard(proc, uid),
+        "setters": system_conf.setters(
+            racine,
+            "systemd/user.conf",
+            "Manager",
+            "DefaultLimitNOFILE",
+            utilisateur=home,
+        ),
+        "sessions": nombre,
+        "linger": linger,
+        "nix": system_cpu.gestionnaire() == "nix",
+        "racine": racine,
+        "home": home,
+    }
+
+
+def en_vigueur(etat, soft, hard):
+    """Vrai si etat (lu à neuf) porte exactement soft et hard."""
+    return etat["soft"] == soft and etat["hard"] == hard
+
+
+def plan_recharger():
+    "Les commandes qui font relire sa configuration au gestionnaire."
+    return [["systemctl", "--user", "daemon-reload"]]
+
+
+def _chemin_posterieur(etat):
+    """Le premier setter qui s'applique après DROPIN_SESSION, comme si le
+    drop-in existait déjà : un drop-in système dont le nom de fichier trie
+    après le sien, ou un fichier du répertoire personnel ; None sinon."""
+    nom = os.path.basename(DROPIN_SESSION)
+    home = (etat.get("home") or "").rstrip("/")
+    for setter in etat.get("setters", []):
+        chemin = setter["path"]
+        dossier, fichier = os.path.split(chemin)
+        if dossier.endswith("/user.conf.d") and fichier > nom:
+            return chemin
+        if home and chemin.startswith(home + "/"):
+            return chemin
+    return None
+
+
+def sans_gestionnaire(etat):
+    """Vrai quand aucun gestionnaire utilisateur ne tourne : systemctl
+    --user ne répond pas ET aucun processus « systemd --user » n'est
+    trouvé. Un drop-in de user.conf.d n'y serait lu par personne."""
+    return etat.get("lecture_ok") is False and etat.get("manager_hard") is None
+
+
+def plan_session(etat, soft, hard, dossier_tmp, stamp):
+    """Plan d'un drop-in systemd --user qui fixe DefaultLimitNOFILE=soft:hard,
+    au format de system_swap. Il ne vaut que pour les sessions ouvertes
+    après coup.
+
+    Refus, dans l'ordre : no-user-manager (sans_gestionnaire), below-floor
+    (soft < 1024 ou hard < 4096), soft-above-hard, above-manager-hard
+    (details.max). Avertissements : lower-session, select-soft (soft >
+    1024 : select() casse), big-soft (soft > 65536), overridden (details
+    path : un fichier postérieur l'emporte), open-sessions, puis relogin.
+    details.revert défait le drop-in. Sous NixOS, reason vaut « nixos » et nix porte l'extrait."""
+    details = {"soft": soft, "hard": hard}
+
+    def resultat(ok, reason=None, **kw):
+        return {
+            "ok": ok,
+            "reason": reason,
+            "details": details,
+            "plan": kw.get("plan", []),
+            "files": kw.get("files", {}),
+            "warnings": kw.get("warnings", []),
+            "nix": None,
+        }
+
+    if sans_gestionnaire(etat):
+        return resultat(False, "no-user-manager")
+    if soft < PLANCHER_SOFT or hard < PLANCHER_HARD:
+        return resultat(False, "below-floor")
+    if soft > hard:
+        return resultat(False, "soft-above-hard")
+    plafond = etat.get("manager_hard")
+    if plafond is not None and hard > plafond:
+        details["max"] = plafond
+        return resultat(False, "above-manager-hard")
+    alertes = []
+    if etat.get("lecture_ok") is False:
+        alertes.append({"code": "unknown-current"})
+    elif _plus_grand(etat.get("soft"), soft) or _plus_grand(
+        etat.get("hard"), hard
+    ):
+        alertes.append({"code": "lower-session"})
+    if soft > 1024:
+        alertes.append({"code": "select-soft"})
+    if soft > 65536:
+        alertes.append({"code": "big-soft"})
+    posterieur = _chemin_posterieur(etat)
+    if posterieur:
+        alertes.append({"code": "overridden", "path": posterieur})
+    if etat.get("sessions", 0) > 1:
+        alertes.append({"code": "open-sessions"})
+    alertes.append({"code": "relogin"})
+    contenu = f"[Manager]\nDefaultLimitNOFILE={soft}:{hard}\n"
+    if etat.get("nix"):
+        res = resultat(True, "nixos", warnings=alertes)
+        res["nix"] = (
+            f'systemd.user.extraConfig = "DefaultLimitNOFILE={soft}:{hard}";'
+        )
+        return res
+    plan, files = system_swap._installer_fichier(
+        etat,
+        dossier_tmp,
+        os.path.basename(DROPIN_SESSION),
+        DROPIN_SESSION,
+        contenu,
+        stamp,
+    )
+    details["revert"] = [["sudo", "rm", "-f", DROPIN_SESSION]]
+    if system_swap._existe(etat, DROPIN_SESSION):
+        details["revert"].append(
+            ["sudo", "mv", f"{DROPIN_SESSION}.bak-{stamp}", DROPIN_SESSION]
+        )
+    return resultat(True, plan=plan, files=files, warnings=alertes)

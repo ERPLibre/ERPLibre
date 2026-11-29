@@ -559,5 +559,262 @@ class TestPrlimit(unittest.TestCase):
         self.assertFalse(sf.meme_processus(cible(pid=99), tmp))
 
 
+def etat_s(**kw):
+    e = {
+        "soft": 1024,
+        "hard": 524288,
+        "manager_hard": 524288,
+        "setters": [],
+        "sessions": 1,
+        "linger": False,
+        "nix": False,
+        "racine": "/nonexistent-racine",
+        "home": "/home/exemple",
+    }
+    e.update(kw)
+    return e
+
+
+class TestSession(unittest.TestCase):
+    def plan(self, s=65536, h=524288, **kw):
+        return sf.plan_session(etat_s(**kw), s, h, "/tmp/t", "S1")
+
+    def codes(self, p):
+        return [w["code"] for w in p["warnings"]]
+
+    def test_session_plan_writes_dropin(self):
+        p = self.plan(2048, 1048576, manager_hard=None)
+        self.assertTrue(p["ok"])
+        tmp = "/tmp/t/99-erplibre-nofile.conf"
+        self.assertEqual(
+            p["files"], {tmp: "[Manager]\nDefaultLimitNOFILE=2048:1048576\n"}
+        )
+        self.assertEqual(
+            p["plan"][-1],
+            ["sudo", "install", "-D", "-m", "0644", tmp, sf.DROPIN_SESSION],
+        )
+        self.assertEqual(
+            p["details"]["revert"], [["sudo", "rm", "-f", sf.DROPIN_SESSION]]
+        )
+        self.assertEqual(self.codes(p)[-1], "relogin")
+        self.assertEqual(
+            sf.plan_recharger(), [["systemctl", "--user", "daemon-reload"]]
+        )
+
+    def test_session_revert_restores_backup(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp))
+        os.makedirs(os.path.dirname(tmp + sf.DROPIN_SESSION))
+        open(tmp + sf.DROPIN_SESSION, "w").close()
+        p = self.plan(racine=tmp)
+        self.assertEqual(p["plan"][0][:3], ["sudo", "cp", "-a"])
+        self.assertEqual(
+            p["details"]["revert"][1],
+            ["sudo", "mv", sf.DROPIN_SESSION + ".bak-S1", sf.DROPIN_SESSION],
+        )
+
+    def test_session_floor_and_manager_hard(self):
+        p = self.plan(512, 8192)
+        self.assertEqual(p["reason"], "below-floor")
+        p = self.plan(2048, 1048576, manager_hard=524288)
+        self.assertEqual(p["reason"], "above-manager-hard")
+        self.assertEqual(p["details"]["max"], 524288)
+        self.assertEqual(self.plan(8192, 4096)["reason"], "soft-above-hard")
+        self.assertTrue(self.plan(2048, 1048576, manager_hard=None)["ok"])
+
+    def test_session_without_user_manager_is_refused(self):
+        # Ni systemctl --user ni processus « systemd --user » : rien ne
+        # lirait un drop-in de user.conf.d.
+        p = self.plan(2048, 8192, lecture_ok=False, manager_hard=None)
+        self.assertFalse(p["ok"])
+        self.assertEqual(p["reason"], "no-user-manager")
+        self.assertEqual(p["plan"], [])
+        self.assertTrue(
+            self.plan(2048, 8192, lecture_ok=False, manager_hard=524288)["ok"]
+        )
+        self.assertTrue(
+            self.plan(2048, 8192, lecture_ok=True, manager_hard=None)["ok"]
+        )
+
+    def test_session_lowering_warns_not_refuses(self):
+        p = self.plan(1024, 65536, soft=2048, hard=524288)
+        self.assertTrue(p["ok"])
+        self.assertIn("lower-session", self.codes(p))
+        p = self.plan(4096, 524288, soft=2048, hard=None)
+        self.assertIn("lower-session", self.codes(p))
+        p = self.plan(4096, 524288, soft=2048, hard=524288)
+        self.assertNotIn("lower-session", self.codes(p))
+
+    def test_session_unknown_current_replaces_lower(self):
+        p = self.plan(1024, 65536, soft=None, hard=None, lecture_ok=False)
+        self.assertIn("unknown-current", self.codes(p))
+        self.assertNotIn("lower-session", self.codes(p))
+        p = self.plan(1024, 65536, soft=None, hard=None, lecture_ok=True)
+        self.assertIn("lower-session", self.codes(p))
+        self.assertNotIn("unknown-current", self.codes(p))
+
+    def test_session_warning_order(self):
+        p = self.plan(
+            100000,
+            524288,
+            soft=1024,
+            sessions=2,
+            setters=[
+                {"path": "/etc/systemd/user.conf.d/zz.conf", "value": "1"}
+            ],
+        )
+        self.assertEqual(
+            self.codes(p),
+            [
+                "select-soft",
+                "big-soft",
+                "overridden",
+                "open-sessions",
+                "relogin",
+            ],
+        )
+
+    def test_session_overridden_by_later_file(self):
+        z = "/etc/systemd/user.conf.d/zz.conf"
+        a = "/etc/systemd/user.conf.d/10-a.conf"
+        p = self.plan(setters=[{"path": a, "value": "1"}])
+        self.assertNotIn("overridden", self.codes(p))
+        p = self.plan(
+            setters=[{"path": a, "value": "1"}, {"path": z, "value": "2"}]
+        )
+        w = [w for w in p["warnings"] if w["code"] == "overridden"][0]
+        self.assertEqual(w["path"], z)
+        mine = "/etc/systemd/user.conf.d/99-erplibre-nofile.conf"
+        p = self.plan(setters=[{"path": mine, "value": "1"}])
+        self.assertNotIn("overridden", self.codes(p))
+
+    def test_session_overridden_by_user_config(self):
+        u = "/home/exemple/.config/systemd/user.conf"
+        p = self.plan(setters=[{"path": u, "value": "1"}])
+        w = [w for w in p["warnings"] if w["code"] == "overridden"][0]
+        self.assertEqual(w["path"], u)
+
+    def test_session_nixos_snippet(self):
+        p = self.plan(2048, 524288, nix=True)
+        self.assertEqual(p["reason"], "nixos")
+        self.assertEqual(p["plan"], [])
+        self.assertEqual(
+            p["nix"],
+            'systemd.user.extraConfig = "DefaultLimitNOFILE=2048:524288";',
+        )
+
+    def test_in_force(self):
+        e = etat_s(soft=2048, hard=4096)
+        self.assertTrue(sf.en_vigueur(e, 2048, 4096))
+        self.assertFalse(sf.en_vigueur(e, 2048, 8192))
+
+    def test_state_reads_systemctl_and_manager(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp))
+        uid = os.getuid()
+        faux_proc(
+            tmp,
+            [
+                {"pid": 10, "uid": uid + 1, "hard": 111},
+                {"pid": 11, "uid": uid, "hard": 222},
+                {"pid": 12, "uid": uid, "hard": 524288},
+            ],
+        )
+        for pid, comm, cmd in (
+            (10, "systemd", "/lib/systemd/systemd\0--user\0"),
+            (11, "appli", "appli\0--user\0"),
+            (12, "systemd", "/lib/systemd/systemd\0--user\0"),
+        ):
+            with open(os.path.join(tmp, str(pid), "comm"), "w") as fh:
+                fh.write(comm + "\n")
+            with open(os.path.join(tmp, str(pid), "cmdline"), "w") as fh:
+                fh.write(cmd)
+        appels = []
+
+        def lancer(cmd, **kw):
+            appels.append((cmd, kw))
+            if cmd[0] == "systemctl":
+                out = (
+                    "DefaultLimitNOFILESoft=1024\nDefaultLimitNOFILE=524288\n"
+                )
+            else:
+                out = "1 %d user seat0\n2 0 root seat0\n3 %d user seat0\n" % (
+                    uid,
+                    uid,
+                )
+            return subprocess.CompletedProcess(cmd, 0, out, "")
+
+        e = sf.etat_session(racine=tmp, proc=tmp, lancer=lancer, home=tmp)
+        self.assertEqual((e["soft"], e["hard"]), (1024, 524288))
+        self.assertTrue(e["lecture_ok"])
+        self.assertEqual(e["manager_hard"], 524288)
+        self.assertEqual(e["sessions"], 2)
+        self.assertFalse(e["linger"])
+        self.assertEqual(e["racine"], tmp)
+        for _, kw in appels:
+            self.assertEqual(kw["env"]["LC_ALL"], "C")
+            self.assertEqual(kw["timeout"], 5)
+
+    def test_state_ignores_manager_sessions(self):
+        uid = os.getuid()
+        sortie = (
+            " 4 %d erplibre -     2134    manager -     no  -\n"
+            " 5 %d erplibre -     2135    manager-early -  no -\n"
+            " 12 %d erplibre seat0 874316  user    tty2  yes 3 days ago\n"
+        ) % (uid, uid, uid)
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp))
+
+        def lancer(cmd, **kw):
+            out = sortie if cmd[0] == "loginctl" else ""
+            return subprocess.CompletedProcess(cmd, 0, out, "")
+
+        e = sf.etat_session(racine=tmp, proc=tmp, lancer=lancer, home=tmp)
+        self.assertEqual(e["sessions"], 1)
+        self.assertNotIn(
+            "open-sessions",
+            [
+                w["code"]
+                for w in sf.plan_session(e, 2048, 524288, "/t", "S")[
+                    "warnings"
+                ]
+            ],
+        )
+
+    def test_state_failures_give_none(self):
+        def lancer(cmd, **kw):
+            raise subprocess.TimeoutExpired(cmd, 5)
+
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp))
+        e = sf.etat_session(racine=tmp, proc=tmp, lancer=lancer, home=tmp)
+        self.assertIsNone(e["soft"])
+        self.assertIsNone(e["hard"])
+        self.assertIsNone(e["manager_hard"])
+        self.assertEqual(e["sessions"], 0)
+        self.assertFalse(e["lecture_ok"])
+
+        def echec(cmd, **kw):
+            return subprocess.CompletedProcess(cmd, 1, "", "x")
+
+        e = sf.etat_session(racine=tmp, proc=tmp, lancer=echec, home=tmp)
+        self.assertIsNone(e["soft"])
+
+    def test_state_infinity_is_none(self):
+        def lancer(cmd, **kw):
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                "DefaultLimitNOFILESoft=infinity\nDefaultLimitNOFILE=infinity\n",
+                "",
+            )
+
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp))
+        e = sf.etat_session(racine=tmp, proc=tmp, lancer=lancer, home=tmp)
+        self.assertIsNone(e["soft"])
+        self.assertIsNone(e["hard"])
+
+
 if __name__ == "__main__":
     unittest.main()
