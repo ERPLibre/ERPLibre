@@ -264,6 +264,18 @@ def lire_version(texte):
     return security_tools.version(texte)
 
 
+def version_installee(chemin, executer=None):
+    """(texte, version) : la sortie de `gitleaks version` et la version
+    qu'on en tire, ou, quand le binaire n'en annonce pas, celle du paquet
+    installé. `version` vaut None si aucune des deux ne se lit."""
+    executer = executer or security_tools.sortie
+    _, texte = executer([chemin, "version"])
+    version = lire_version(texte)
+    if version is None:
+        version = security_tools.version_paquet(BINAIRE, executer=executer)
+    return texte, version
+
+
 def syntaxe(version):
     """SYNTAXE_MODERNE à partir de 8.19.1, SYNTAXE_ANCIENNE avant ou quand
     la version est inconnue, None pour une version antérieure à la série
@@ -1022,9 +1034,9 @@ class GitleaksMenuMixin(security_tools.SecurityToolMixin):
     def _gitleaks_afficher_version(self, chemin):
         """Affiche la version et les commandes qui en découlent ; rend la
         version en tuple, ou None."""
-        _, texte = security_tools.sortie([chemin, "version"])
-        version = lire_version(texte)
-        print(f"\t{t('Gitleaks version:')} {texte.strip() or '?'}")
+        texte, version = version_installee(chemin)
+        lue = ".".join(str(n) for n in version) if version else ""
+        print(f"\t{t('Gitleaks version:')} {lue or texte.strip() or '?'}")
         commandes = sous_commandes(version)
         if not commandes:
             print(
@@ -1171,8 +1183,7 @@ class GitleaksMenuMixin(security_tools.SecurityToolMixin):
         chemin = self._gitleaks_assurer()
         if not chemin:
             return None
-        _, texte = security_tools.sortie([chemin, "version"])
-        version = lire_version(texte)
+        texte, version = version_installee(chemin)
         if syntaxe(version) is None:
             print(
                 f"❌ {t('Gitleaks before 8.0 is not supported: update it.')}"

@@ -1014,5 +1014,66 @@ class TestPlanPip(unittest.TestCase):
         )
 
 
+class TestVersionPaquet(unittest.TestCase):
+    def _executer(self, code, texte):
+        appels = []
+
+        def executer(commande):
+            appels.append(commande)
+            return code, texte
+
+        return executer, appels
+
+    def test_pacman_lit_apres_le_nom(self):
+        executer, appels = self._executer(0, "outil2 8.30.1-1\n")
+        self.assertEqual(
+            st.version_paquet(
+                "outil2",
+                famille="pacman",
+                plateforme="linux",
+                executer=executer,
+            ),
+            (8, 30, 1),
+        )
+        self.assertEqual(appels, [["pacman", "-Q", "outil2"]])
+
+    def test_dpkg_avec_epoque(self):
+        executer, appels = self._executer(0, "1:2.4.0-3")
+        self.assertEqual(
+            st.version_paquet(
+                OUTIL,
+                famille="apt-get",
+                plateforme="linux",
+                executer=executer,
+            ),
+            (2, 4, 0),
+        )
+        self.assertEqual(appels[0][0], "dpkg-query")
+
+    def test_rpm_et_brew(self):
+        executer, appels = self._executer(0, "3.1")
+        st.version_paquet(
+            OUTIL, famille="dnf", plateforme="linux", executer=executer
+        )
+        st.version_paquet(OUTIL, plateforme="darwin", executer=executer)
+        self.assertEqual(appels[0][:2], ["rpm", "-q"])
+        self.assertEqual(appels[1], ["brew", "list", "--versions", OUTIL])
+
+    def test_paquet_absent_ou_famille_inconnue(self):
+        executer, _ = self._executer(1, "")
+        self.assertIsNone(
+            st.version_paquet(
+                OUTIL,
+                famille="pacman",
+                plateforme="linux",
+                executer=executer,
+            )
+        )
+        with patch.object(st.todo_install, "family", return_value=None):
+            self.assertIsNone(
+                st.version_paquet(OUTIL, plateforme="linux", executer=executer)
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1121,5 +1121,42 @@ class TestLancement(unittest.TestCase):
             )
 
 
+class TestVersionInstallee(unittest.TestCase):
+    """Un binaire construit sans numéro de version prend celui du paquet."""
+
+    def test_binaire_qui_annonce_sa_version(self):
+        def executer(commande):
+            return 0, "v8.24.0\n"
+
+        with patch.object(gl.security_tools, "version_paquet") as paquet:
+            texte, version = gl.version_installee("/x/gitleaks", executer)
+        self.assertEqual(version, (8, 24, 0))
+        paquet.assert_not_called()
+
+    def test_binaire_sans_version_prend_le_paquet(self):
+        def executer(commande):
+            return 0, "version is set by build process\n"
+
+        with patch.object(
+            gl.security_tools, "version_paquet", return_value=(8, 30, 1)
+        ) as paquet:
+            texte, version = gl.version_installee("/x/gitleaks", executer)
+        self.assertEqual(version, (8, 30, 1))
+        self.assertEqual(
+            gl.verbe(gl.MODE_INDEXE, version), ["git", "--staged"]
+        )
+        paquet.assert_called_once()
+
+    def test_ni_binaire_ni_paquet(self):
+        def executer(commande):
+            return 0, "version is set by build process\n"
+
+        with patch.object(
+            gl.security_tools, "version_paquet", return_value=None
+        ):
+            _, version = gl.version_installee("/x/gitleaks", executer)
+        self.assertIsNone(version)
+
+
 if __name__ == "__main__":
     unittest.main()

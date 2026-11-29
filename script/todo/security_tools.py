@@ -247,6 +247,41 @@ def version(texte):
     return tuple(int(g) for g in trouve.groups() if g is not None)
 
 
+# La version d'un paquet installé, par famille : le repli d'un binaire
+# construit sans numéro de version, comme le paquet Arch de Gitleaks, dont
+# `gitleaks version` répond « version is set by build process ».
+_VERSION_PAQUET = {
+    "pacman": ("pacman", "-Q"),
+    "apt-get": ("dpkg-query", "-W", "-f=${Version}"),
+    "dnf": ("rpm", "-q", "--qf", "%{VERSION}"),
+    "zypper": ("rpm", "-q", "--qf", "%{VERSION}"),
+}
+
+
+def version_paquet(paquet, famille=None, plateforme=None, executer=None):
+    """La version de `paquet` selon le gestionnaire de paquets, en tuple
+    d'entiers, ou None : paquet absent, famille inconnue ou réponse
+    illisible. Homebrew sur macOS. Ne lance que des requêtes locales."""
+    executer = executer or sortie
+    plateforme = plateforme or sys.platform
+    if plateforme == "darwin":
+        commande = ["brew", "list", "--versions", paquet]
+    else:
+        famille = famille or todo_install.family()
+        prefixe = _VERSION_PAQUET.get(famille)
+        if not prefixe:
+            return None
+        commande = [*prefixe, paquet]
+    code, texte = executer(commande)
+    if code != 0:
+        return None
+    # pacman et brew rendent « nom version » ; le nom peut porter un
+    # chiffre, d'où la lecture après lui.
+    if texte.startswith(paquet):
+        texte = texte[len(paquet) :]
+    return version(texte)
+
+
 def afficher_commande(commande):
     print(f"{t('Will execute:')} {shlex.join(commande)}")
 
