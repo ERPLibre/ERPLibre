@@ -1427,6 +1427,16 @@ class TestGitRepoFreezeEntries(unittest.TestCase):
             execute = Execute()
 
         self.obj = Menu()
+        # La garde de la synchronisation lit les vrais clones : chaque test
+        # dit ce qu'elle trouve.
+        self.en_danger = []
+        garde = mock.patch.object(
+            git_repo_menu.freeze_resolution,
+            "depots_en_danger",
+            side_effect=lambda racine, gel: list(self.en_danger),
+        )
+        self.garde = garde.start()
+        self.addCleanup(garde.stop)
 
     def _manifeste(self, dossier, texte):
         import os
@@ -1667,6 +1677,30 @@ class TestGitRepoFreezeEntries(unittest.TestCase):
             self.obj._git_repo_reconfigurer(freeze=True)
         self.assertTrue(
             self.cmds[0].endswith("make repo_configure_all FREEZE=1")
+        )
+
+    def test_a_sync_that_would_discard_commits_runs_nothing(self):
+        """Une HEAD détachée ou une branche de suivi dont la synchronisation
+        abandonnerait des commits : rien n'est lancé, et la commande qui
+        les garde est donnée."""
+        self.en_danger = [{"path": "odooX.0/addons/R_local"}]
+        with self.mock.patch.object(
+            self.menu, "gel_des_sources", return_value=(3, 5)
+        ), self.mock.patch("builtins.print") as imprime:
+            codes = [
+                self.obj._git_repo_sync(),
+                self.obj._git_repo_reconfigurer(),
+                self.obj._git_repo_reconfigurer(freeze=True),
+            ]
+        self.assertEqual(codes, [1, 1, 1])
+        self.assertEqual(self.cmds, [])
+        lignes = [" ".join(map(str, a.args)) for a in imprime.mock_calls]
+        self.assertIn(
+            "   git -C odooX.0/addons/R_local switch -c <branch>", lignes
+        )
+        self.assertEqual(
+            [c.kwargs["gel"] for c in self.garde.call_args_list],
+            [False, False, True],
         )
 
     def test_reconfigure_on_frozen_commits_refuses_an_empty_freeze(self):

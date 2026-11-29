@@ -1154,9 +1154,7 @@ def verifier_manifeste(ctx):
     if hors_gel:
         resume += f" · {len(hors_gel)} {t('off the freeze')}"
         details += hors_gel
-    resolutions = resolutions_gel(
-        ctx, depots, donnees.get("mode") == "frozen"
-    )
+    resolutions = resolutions_gel(ctx, depots, donnees.get("mode") == "frozen")
     # Régénérer passe avant « Mettre à jour le gel avec HEAD », que
     # `resolutions_gel` propose aussi pour un dépôt en avance : en checkout
     # gelé, c'est le dépôt qui revient au gel, pas le gel qui avance.
@@ -1195,6 +1193,7 @@ def verifier_manifeste(ctx):
 
 REGENERER = "regenerer"
 COMMANDE_REGENERER = "make repo_configure_all FREEZE=1"
+MESSAGE_COMMITS_EN_DANGER = "Local commits nothing else holds would be discarded by the sync. Put them on a branch of your own first:"
 
 
 def manifeste_perime(donnees):
@@ -1272,7 +1271,9 @@ def resolutions_gel(ctx, depots, gele):
     classes = freeze_resolution.classer(candidats, est_sale)
     resolutions = []
     # En checkout gelé, un dépôt en avance revient d'abord à son gel, comme
-    # en production ; avancer le gel reste proposé ensuite.
+    # en production ; avancer le gel reste proposé ensuite. Une HEAD
+    # détachée dont rien d'autre ne tient les commits est refusée au moment
+    # d'agir (`freeze_resolution.remettre_au_gel`), dépôt par dépôt.
     en_avance = [
         d
         for d in classes[freeze_resolution.MAJ_GEL]
@@ -1288,7 +1289,7 @@ def resolutions_gel(ctx, depots, gele):
         if en_avance:
             lignes.append(
                 t(
-                    "In a frozen checkout, a repository ahead of its freeze comes back to it the same way, as in production; its branch keeps its commits."
+                    "In a frozen checkout, a repository ahead of its freeze comes back to it the same way, as in production; its branch keeps its commits, and a detached HEAD whose commits nothing else holds is refused."
                 )
             )
         resolutions.append(
@@ -2548,11 +2549,31 @@ def _retirer_paquets(ctx, paquets, demander, sortie, lancer=None):
     return change
 
 
-def _regenerer_manifeste(ctx, depots, demander, sortie, lancer=None):
+def _regenerer_manifeste(
+    ctx, depots, demander, sortie, lancer=None, en_danger=None
+):
     """Régénère le manifeste local et synchronise, après confirmation.
     Agit sur tout le checkout : aucun choix de dépôt. `lancer(commande)`
     rend le code de sortie, `subprocess.run` dans le terminal par
-    défaut."""
+    défaut.
+
+    Refuse, avant de rien demander, quand la synchronisation ferait perdre
+    des commits à un dépôt du checkout, visé ou non
+    (`freeze_resolution.depots_en_danger`, sur un instantané lu à l'instant
+    et non sur celui du bilan) ; la commande qui les met sur une branche à
+    soi est donnée. `en_danger()` remplace cette lecture."""
+    sortie(t("Checking that the sync discards no local commit…"))
+    perdus = (
+        en_danger()
+        if en_danger
+        else freeze_resolution.depots_en_danger(ctx.racine, gel=True)
+    )
+    if perdus:
+        sortie(f"❌ {t(MESSAGE_COMMITS_EN_DANGER)}")
+        for d in perdus:
+            sortie(f"   git -C {d['path']} switch -c <branch>")
+        sortie(t("Nothing changed."))
+        return False
     sortie(
         f"{len(depots)} {t('repositories are not on their freeze in the local manifest.')}"
     )

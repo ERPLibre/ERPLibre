@@ -807,6 +807,11 @@ class TestManifeste(unittest.TestCase):
             mock.patch.object(
                 git_repo_menu, "gel_des_sources", lambda: (1, 1)
             ),
+            mock.patch.object(
+                git_repo_menu.freeze_resolution,
+                "depots_en_danger",
+                return_value=[],
+            ),
             mock.patch("builtins.print"),
         ):
             todo._git_repo_reconfigurer(freeze=True)
@@ -897,17 +902,60 @@ class TestManifeste(unittest.TestCase):
 
         self.assertFalse(
             h._regenerer_manifeste(
-                ctx, [{}], lambda _q: "", lignes.append, lancer=lancer
+                ctx,
+                [{}],
+                lambda _q: "",
+                lignes.append,
+                lancer=lancer,
+                en_danger=list,
             )
         )
         self.assertEqual(lances, [])
         self.assertTrue(
             h._regenerer_manifeste(
-                ctx, [{}], lambda _q: "o", lignes.append, lancer=lancer
+                ctx,
+                [{}],
+                lambda _q: "o",
+                lignes.append,
+                lancer=lancer,
+                en_danger=list,
             )
         )
         self.assertEqual(lances, [h.COMMANDE_REGENERER])
         self.assertIn(f"   $ {h.COMMANDE_REGENERER}", lignes)
+
+    def test_the_sync_is_refused_when_it_would_discard_local_commits(self):
+        """La synchronisation abandonnerait des commits : elle est refusée
+        avant toute question, et la commande qui les garde est donnée."""
+        ctx = h.Contexte(racine="/nulle/part")
+        lignes, lances, questions = [], [], []
+        fait = h._regenerer_manifeste(
+            ctx,
+            [{"path": "odoo18.0/addons/R_vise", "head": "a" * 40}],
+            lambda q: questions.append(q) or "o",
+            lignes.append,
+            lancer=lambda c: lances.append(c) or 0,
+            en_danger=lambda: [{"path": "odoo18.0/addons/R_local"}],
+        )
+        self.assertFalse(fait)
+        self.assertEqual((questions, lances), ([], []))
+        self.assertIn(
+            "   git -C odoo18.0/addons/R_local switch -c <branch>", lignes
+        )
+
+    def test_the_sync_guard_reads_the_clones_when_acting(self):
+        """La garde lit l'état des clones au moment d'agir, sur les commits
+        gelés, et non l'instantané du bilan."""
+        with mock.patch.object(
+            h.freeze_resolution, "depots_en_danger", return_value=[]
+        ) as garde:
+            h._regenerer_manifeste(
+                h.Contexte(racine="/nulle/part"),
+                [{}],
+                lambda _q: "",
+                lambda _l: None,
+            )
+        garde.assert_called_once_with(os.path.abspath("/nulle/part"), gel=True)
 
     def test_every_repository_on_its_freeze_is_fine(self):
         resultat = h.verifier_manifeste(

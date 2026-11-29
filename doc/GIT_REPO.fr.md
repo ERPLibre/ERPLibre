@@ -560,6 +560,13 @@ Dans TODO, `Installation` demande l'environnement une fois la version d'Odoo cho
 projets sont gelés, et se rabat sur le développement, en le disant, quand aucun manifeste de cette version ne porte de
 gel.
 
+Dans TODO › Répertoire git › Repo, Synchroniser, Reconfigurer et Passer en production, comme Passer en production du
+bilan de santé, lisent d'abord les clones et ne lancent rien quand `repo sync` abandonnerait des commits locaux : une
+HEAD détachée hors de sa cible dont aucune référence ne tient le commit et que l'URL du manifeste ne publie pas, ou une
+branche qui suit un amont et que git-repo réinitialiserait — ses commits locaux antérieurs au plus ancien dont le
+committer est l'utilisateur (`git var GIT_COMMITTER_IDENT`), tous quand aucun ne l'est, sauf si une autre référence les tient. Chacun de ces dépôts est
+listé avec la commande qui garde ses commits, `git -C <chemin> switch -c <branche>`.
+
 #### Suivre de nouveau les branches
 
 Une reconfiguration sans l'argument suit les branches, que les fichiers portent un gel ou non : le gel reste écrit,

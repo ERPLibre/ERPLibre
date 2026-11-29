@@ -1056,6 +1056,13 @@ In TODO, `Installation` asks for the environment once an Odoo version is chosen,
 `Development` follows the branches, `Production` installs on the frozen commits of that version. It shows how many
 projects are frozen, and falls back to development, saying so, when no manifest of that version carries a freeze.
 
+In TODO › Git repository › Repo, Synchronize, Reconfigure and Switch to production, like Switch to production in the
+health check, first read the clones and run nothing when `repo sync` would discard local commits: a detached HEAD off
+its target whose commit no reference holds and the manifest URL does not publish, or a branch tracking an upstream
+that git-repo would reset — its local commits older than the oldest one whose committer is the user (`git var
+GIT_COMMITTER_IDENT`), all of them when none is, unless another reference holds them. Each such repository is listed with the command that keeps its
+commits, `git -C <path> switch -c <branch>`.
+
 #### Follow the branches again
 
 A reconfiguration without the argument follows the branches, whether the files carry a freeze or not: the freeze
@@ -1074,6 +1081,13 @@ Dans TODO, `Installation` demande l'environnement une fois la version d'Odoo cho
 `Développement` suit les branches, `Production` installe sur les commits gelés de cette version. Il affiche combien de
 projets sont gelés, et se rabat sur le développement, en le disant, quand aucun manifeste de cette version ne porte de
 gel.
+
+Dans TODO › Répertoire git › Repo, Synchroniser, Reconfigurer et Passer en production, comme Passer en production du
+bilan de santé, lisent d'abord les clones et ne lancent rien quand `repo sync` abandonnerait des commits locaux : une
+HEAD détachée hors de sa cible dont aucune référence ne tient le commit et que l'URL du manifeste ne publie pas, ou une
+branche qui suit un amont et que git-repo réinitialiserait — ses commits locaux antérieurs au plus ancien dont le
+committer est l'utilisateur (`git var GIT_COMMITTER_IDENT`), tous quand aucun ne l'est, sauf si une autre référence les tient. Chacun de ces dépôts est
+listé avec la commande qui garde ses commits, `git -C <chemin> switch -c <branche>`.
 
 #### Suivre de nouveau les branches
 

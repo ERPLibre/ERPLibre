@@ -4250,15 +4250,18 @@ TRANSLATIONS = {
             " without being overwritten."
         ),
     },
-    "In a frozen checkout, a repository ahead of its freeze comes back to it the same way, as in production; its branch keeps its commits.": {
+    "In a frozen checkout, a repository ahead of its freeze comes back to it the same way, as in production; its branch keeps its commits, and a detached HEAD whose commits nothing else holds is refused.": {
         "fr": (
             "En checkout gelé, un dépôt en avance sur son gel y revient de la"
-            " même façon, comme en production ; sa branche garde ses commits."
+            " même façon, comme en production ; sa branche garde ses commits,"
+            " et une HEAD détachée dont rien d'autre ne tient les commits est"
+            " refusée."
         ),
         "en": (
             "In a frozen checkout, a repository ahead of its freeze comes back"
             " to it the same way, as in production; its branch keeps its"
-            " commits."
+            " commits, and a detached HEAD whose commits nothing else holds is"
+            " refused."
         ),
     },
     "repositories are not on their freeze in the local manifest.": {
@@ -4385,6 +4388,14 @@ TRANSLATIONS = {
     "Freeze updated in:": {
         "fr": "Gel mis à jour dans :",
         "en": "Freeze updated in:",
+    },
+    "Checking that the sync discards no local commit…": {
+        "fr": "Vérification que la synchronisation n'abandonne aucun commit local…",
+        "en": "Checking that the sync discards no local commit…",
+    },
+    "Local commits nothing else holds would be discarded by the sync. Put them on a branch of your own first:": {
+        "fr": "La synchronisation abandonnerait des commits locaux que rien d'autre ne tient. Mettez-les d'abord sur une branche à vous :",
+        "en": "Local commits nothing else holds would be discarded by the sync. Put them on a branch of your own first:",
     },
     "Their fork-upstream-freeze-revision is removed: make repo_freeze UPSTREAM=1 computes it again.": {
         "fr": "Leur fork-upstream-freeze-revision est retiré : make repo_freeze UPSTREAM=1 le recalcule.",

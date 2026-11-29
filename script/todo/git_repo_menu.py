@@ -44,6 +44,7 @@ new_path = os.path.normpath(
 sys.path.append(new_path)
 
 from script.git import (  # noqa: E402
+    freeze_resolution,
     git_freeze_diff,
     git_freeze_manifest,
     manifest_freeze,
@@ -293,6 +294,8 @@ class GitRepoMenuMixin:
         effet qu'après une reconfiguration, et l'entrée voisine est là pour
         cela.
         """
+        if not self._git_repo_synchro_sure(gel=False):
+            return 1
         parallele = os.cpu_count() or 4
         cmd = f"{REPO_BIN} sync -c -j{parallele}"
         print(f"  {t('Will execute:')} {cmd}")
@@ -304,6 +307,27 @@ class GitRepoMenuMixin:
         else:
             print(f"✅ {t('Repositories synchronized.')}")
         return status
+
+    def _git_repo_synchro_sure(self, gel):
+        """Vrai si « repo sync » ne ferait perdre de commit à aucun dépôt.
+
+        Lit l'état des clones à l'instant (`freeze_resolution.
+        depots_en_danger`, `gel` pour une synchronisation sur les commits
+        gelés) : une HEAD détachée dont rien d'autre ne tient les commits,
+        ou une branche de suivi que git-repo réinitialiserait. Sinon, liste
+        ces dépôts avec la commande qui met leurs commits sur une branche à
+        soi, et rend faux : rien n'est lancé."""
+        print(f"  {t('Checking that the sync discards no local commit…')}")
+        perdus = freeze_resolution.depots_en_danger(RACINE, gel=gel)
+        if not perdus:
+            return True
+        print(
+            f"❌ {t('Local commits nothing else holds would be discarded by the sync. Put them on a branch of your own first:')}"
+        )
+        for d in perdus:
+            print(f"   git -C {d['path']} switch -c <branch>")
+        print(f"↩️  {t('Nothing changed.')}")
+        return False
 
     def _git_repo_reconfigurer(self, freeze=False):
         """Régénère le manifeste local, puis synchronise.
@@ -324,6 +348,8 @@ class GitRepoMenuMixin:
                 print(f"⚠  {t('No commit is frozen in the manifest files.')}")
                 print(f"   {t('Freeze the versions first.')}")
                 return 1
+        if not self._git_repo_synchro_sure(gel=freeze):
+            return 1
         cmd = "make repo_configure_all"
         if freeze:
             cmd += " FREEZE=1"
