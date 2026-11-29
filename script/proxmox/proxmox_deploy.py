@@ -12,8 +12,8 @@ Pourquoi SSH et `qm` plutôt que l'API REST : l'API demande un jeton ou un
 ticket à créer et à renouveler, quand `qm` est la voie que tout administrateur
 Proxmox connaît, et que le dépôt sait déjà gérer des accès SSH (~/.ssh/config,
 ProxyJump, clés). Les commandes restent lisibles dans le journal, donc
-rejouables à la main — c'est ce qui a permis de diagnostiquer chaque panne de
-ce module.
+rejouables à la main, ce qui rend chaque panne de ce module diagnosticable
+depuis le journal.
 
 Découpage voulu : TOUT ce qui construit une commande ou lit une sortie est une
 fonction PURE, vérifiable sans hôte Proxmox. Seul `run()` parle au réseau.
@@ -83,11 +83,10 @@ def wrap_privilege(remote: str, prefix: str) -> str:
 
 
 # Ce que ssh écrit de lui-même, et qui n'est pas la réponse de l'hôte. Retiré
-# à la source : un avertissement laissé dans la sortie a été pris pour un nom
-# de pont par `parse_bridges`, et « (ED25519) » s'est retrouvé dans un
-# « qm create » enrobé de « sudo sh -c » — d'où le « sh: 1: Syntax error:
-# "(" unexpected » rapporté. Filtrer chez chaque lecteur aurait laissé le
-# suivant retomber dans le piège.
+# à la source : un avertissement laissé dans la sortie passerait pour un nom
+# de pont dans `parse_bridges`, et « (ED25519) » repris dans un « qm create »
+# enrobé de « sudo sh -c » le casse (« sh: 1: Syntax error: "(" unexpected »).
+# Filtrer chez chaque lecteur laisserait le suivant retomber dans le piège.
 _BRUIT_SSH = (
     "Warning: Permanently added",
     "Pseudo-terminal will not be allocated",
@@ -125,9 +124,9 @@ _RE_PROGRES = re.compile(
 def collapse_progress(text: str) -> str:
     """Ne garde que la DERNIÈRE ligne de chaque salve d'avancement.
 
-    Le journal du premier essai réel faisait 136 lignes, dont cent
-    « transferred … » : l'erreur utile se lisait au chausse-pied. Un
-    avancement compte pendant qu'il défile, pas dans un fichier qu'on relit.
+    « qm set --import-from » écrit une centaine de lignes « transferred … »,
+    où l'erreur utile se perd. Un avancement compte pendant qu'il défile, pas
+    dans un fichier qu'on relit.
     """
     sortie, salve = [], 0
     for ligne in (text or "").splitlines():
@@ -174,7 +173,7 @@ def run(host: dict, remote: str, timeout: int = 120) -> tuple:
 # Lecture des sorties de l'hôte — fonctions pures
 # --------------------------------------------------------------------------- #
 def parse_pveversion(text: str) -> str:
-    """« pve-manager/9.2.11/f6997e69 (running kernel: 7.0.14-12-pve) » -> 9.2.11.
+    """« pve-manager/9.2.11/f6997e69 (running kernel: …) » -> 9.2.11.
 
     Sert de PREUVE que l'hôte est bien un Proxmox : une adresse saisie à la
     main peut être n'importe quoi, et la première commande `qm` échouerait
@@ -197,8 +196,8 @@ def parse_nameservers(text: str) -> list:
 
     Les adresses de boucle sont écartées : « nameserver 127.0.0.53 » est le
     stub de systemd-resolved, qui n'existe que sur l'hôte. Une VM qui le
-    reçoit n'a pas de DNS — mesuré, la VM d'essai ne résolvait rien alors que
-    le NAT marchait, et « apt update » aurait échoué sans rien expliquer.
+    reçoit n'a pas de DNS : le NAT passe, mais rien ne se résout, et
+    « apt update » échoue sans dire pourquoi.
     """
     serveurs = []
     for ligne in (text or "").splitlines():
@@ -335,20 +334,18 @@ def parse_cluster_check(text: str) -> dict:
     le mur.
 
     `lu` dit si la sonde a RÉPONDU — les deux sentinelles sont là. Sans lui,
-    un simple dépassement de délai rendait « monte: False, adresses: [] », et
-    l'appelant affirmait « le nom d'hôte ne résout que vers ? » sans avoir
-    rien mesuré. Affirmer une cause qu'on n'a pas constatée est pire que se
-    taire : cela envoie réécrire /etc/hosts sur une machine peut-être
-    saine."""
+    un dépassement de délai rendrait « monte: False, adresses: [] », et
+    l'appelant affirmerait « le nom d'hôte ne résout que vers ? » sans que
+    rien ne l'établisse : une cause non constatée, qui enverrait réécrire
+    /etc/hosts sur une machine peut-être saine."""
     brut = strip_ssh_noise(text or "")
     tete, sep1, reste = brut.partition("---ERPLIBRE-PVE-FS---")
     milieu, sep2, queue = reste.partition("---ERPLIBRE-HOSTNAME-IP---")
     # Filtré sur ce qu'EST une adresse, pas sur sa ponctuation. run() colle
     # stderr après stdout, donc tout ce que sudo écrit atterrit dans cette
-    # queue — et « sudo: unable to resolve host pve: … » se produit
-    # précisément dans la panne qu'on diagnostique. Mesuré : l'écran affichait
-    # « le nom d'hôte ne résout que vers 127.0.1.1 sudo: pve: ». Il affirmait
-    # des adresses là où la sonde n'avait rien mesuré.
+    # queue — et « sudo: unable to resolve host <nom>: … » se produit
+    # précisément dans la panne qu'on diagnostique. Un filtre sur la
+    # ponctuation prendrait les mots de ce message pour des adresses résolues.
     adresses = []
     for jeton in queue.split():
         try:
@@ -367,8 +364,8 @@ def parse_cluster_check(text: str) -> dict:
 
 # Marqueur de NOTRE ligne dans /etc/hosts. Il rend la réécriture exactement
 # idempotente : on retire ce qui porte la marque, puis on ajoute. Sans lui, la
-# garde devait s'indexer sur l'ADRESSE — et en DHCP une adresse qui change
-# ajoutait une ligne de plus à chaque passage sans retirer la précédente.
+# garde s'indexerait sur l'ADRESSE — et en DHCP une adresse qui change
+# ajouterait une ligne de plus à chaque passage sans retirer la précédente.
 HOSTS_MARK = "erplibre-hosts"
 
 # Services relancés par la réparation. pve-firewall n'y est PAS : sa
@@ -399,10 +396,10 @@ def ssh_server_ip(text: str) -> str:
 
 
 # Deux sources pour les noms, dans cet ordre. La seconde est indispensable au
-# REJEU : au second passage il n'y a plus de ligne 127.0.1.1 — c'est nous qui
-# l'avons retirée — et sans elle un vrai FQDN était remplacé par
-# « <court>.local ». La commande n'était donc pas idempotente sur ce qu'elle
-# avait elle-même préservé. Attrapé par un test qui la rejoue deux fois.
+# REJEU : au second passage il n'y a plus de ligne 127.0.1.1 — la première
+# l'a retirée — et sans elle un vrai FQDN serait remplacé par
+# « <court>.local ». Avec elle, la commande reste idempotente sur ce qu'elle a
+# elle-même préservé.
 _NOMS_DEPUIS_LOOPBACK = (
     r"sed -nE 's/^[[:space:]]*127\.0\.1\.1[[:space:]]+([^#]*).*$/\1/p'"
 )
@@ -412,28 +409,24 @@ _NOMS_DEPUIS_MARQUE = (
     + r"[[:space:]]*$/\1/p'"
 )
 # Normalise les séparateurs. L'installeur Debian écrit /etc/hosts avec des
-# TABULATIONS, et le test du nom court cherchait des ESPACES : au rejeu, la
-# ligne écrite gagnait un « srv » de plus.
+# TABULATIONS : un test du nom court qui cherche des ESPACES ajouterait le nom
+# court une fois de plus à chaque rejeu.
 _ROGNE = r"sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//'"
 
 
 def hosts_repair_cmd(ip: str) -> str:
     """UNE écriture ATOMIQUE de /etc/hosts, ou "" sans adresse utilisable.
 
-    La première version promettait « une seule commande » et n'en tenait rien :
-    « sed -i » puis « printf >> » sont DEUX écritures, sans set -e et sans
-    retour en arrière. Une attaque adversariale l'a mesuré sur trois états
-    réels — /etc en lecture seule, fichier rendu immuable par chattr, quota
-    atteint :
+    « sed -i » puis « printf >> » feraient DEUX écritures, sans set -e et sans
+    retour en arrière, et trois états de /etc les séparent — en lecture
+    seule, fichier rendu immuable par chattr, quota atteint :
 
     * sed refusé, ajout réussi -> la ligne 127.0.1.1 survit et reste PREMIÈRE,
-      donc gagnante, et notre ligne s'ajoute UNE FOIS PAR TENTATIVE. Le
-      marqueur, censé rendre l'opération idempotente, ne retirait rien puisque
-      c'est le sed qui portait la suppression.
+      donc gagnante, et notre ligne s'ajoute UNE FOIS PAR TENTATIVE : le
+      marqueur ne retire rien quand c'est le sed qui porte la suppression.
     * sed réussi, ajout refusé -> l'hôte n'a PLUS d'entrée pour son nom. Sur
       une machine qu'on ne joint que par ssh, chaque sudo attend ensuite le
-      résolveur puis répond « unable to resolve host ». C'est exactement l'état
-      « pire qu'avant » que la docstring prétendait écarter.
+      résolveur puis répond « unable to resolve host ».
 
     Donc : on construit le fichier ENTIER dans un temporaire du même
     répertoire, on vérifie ce qu'il contient, et on ne le recopie qu'ensuite.
@@ -442,8 +435,8 @@ def hosts_repair_cmd(ip: str) -> str:
 
     Bénéfice supplémentaire : « sed » sans -i ajoute le saut de ligne final
     manquant. Sans lui, un /etc/hosts non terminé par \\n — cloud-init
-    « write_files » n'en met pas — voyait notre ligne se coller à la
-    précédente, et le nom du nœud partait sur l'adresse d'une AUTRE machine.
+    « write_files » n'en met pas — verrait notre ligne se coller à la
+    précédente, et le nom du nœud partirait sur l'adresse d'une AUTRE machine.
 
     POSIX seulement (dash), et aucun « sudo » dedans : c'est wrap_privilege
     qui porte le privilège, et sur un hôte root@ il n'enrobe rien.
@@ -746,10 +739,10 @@ INTERNAL_CIDR = "10.10.10.1/24"
 
 # Le réseau interne ne peut PAS être une constante : un Proxmox dans un
 # Proxmox hérite du réseau interne de son parent, et l'adresse de
-# INTERNAL_CIDR y est celle de sa propre PASSERELLE. La poser sur son pont rend tout le /24
-# local — la passerelle devient injoignable et la machine s'isole
-# instantanément, au milieu de la commande qui la configure. Vécu : « ifup »
-# n'a jamais rendu la main et la VM ne répondait plus, ni en ssh ni en ping.
+# INTERNAL_CIDR y est celle de sa propre PASSERELLE. La poser sur son pont rend
+# tout le /24 local — la passerelle devient injoignable et la machine s'isole
+# instantanément, au milieu de la commande qui la configure : « ifup » ne rend
+# jamais la main, et la machine ne répond plus ni en ssh ni en ping.
 #
 # On choisit donc un /24 que l'hôte ne connaît pas encore. La liste va du plus
 # attendu au plus improbable : un parc imbriqué descend d'un cran par étage.
@@ -1065,10 +1058,10 @@ def create_cmds(vmid: int, spec: dict) -> list:
     # la nature de l'écran change.
     vga = "virtio-gl" if spec.get("gpu3d") else "serial0"
     # UEFI seulement pour les images qui n'ont pas de secteur d'amorçage BIOS,
-    # jamais par défaut : mesuré sur un Proxmox 9, une VM NixOS créée en
-    # SeaBIOS se déclare « running » avec une console MUETTE, quand la même en
-    # OVMF démarre. Debian 13, sur le même hôte, démarre en SeaBIOS — d'où un
-    # marqueur par distribution plutôt qu'un défaut renversé pour tous.
+    # jamais par défaut : l'image NixOS, en SeaBIOS, se déclare « running »
+    # avec une console MUETTE et ne démarre qu'en OVMF, quand Debian 13
+    # démarre en SeaBIOS — d'où un marqueur par distribution plutôt qu'un
+    # défaut renversé pour tous.
     #
     # Secure Boot désactivé (« pre-enrolled-keys=0 ») pour la raison qui vaut
     # déjà côté qemu : un chargeur non signé par les clés Microsoft est refusé,
@@ -1107,12 +1100,11 @@ def create_cmds(vmid: int, spec: dict) -> list:
         #
         #    Sur le bus SCSI et non en IDE, contrairement à ce que la
         #    documentation de Proxmox montre : une image cloud bâtie pour
-        #    virtio seul n'a pas de pilote ATA, et le lecteur IDE lui est
-        #    INVISIBLE. Mesuré sur une image NixOS — /sys/block ne portait pas
-        #    de « sr0 », /dev/disk/by-label pas de « cidata », et cloud-init
-        #    passait aux sources RÉSEAU faute de trouver la locale : la VM
-        #    démarrait sans compte ni clé. Le même lecteur en scsi1 apparaît,
-        #    et le contrôleur virtio-scsi est déjà là pour le disque.
+        #    virtio seul, comme celle de NixOS, n'a pas de pilote ATA, et le
+        #    lecteur IDE lui est INVISIBLE : cloud-init passe alors aux sources
+        #    RÉSEAU faute de source locale, et la VM démarre sans compte ni
+        #    clé. En scsi1 le lecteur est visible, et le contrôleur
+        #    virtio-scsi est déjà là pour le disque.
         f"qm set {vmid} --scsi1 {stockage}:cloudinit"
         f" --boot order=scsi0 --bootdisk scsi0",
     ]
@@ -1130,9 +1122,9 @@ def create_cmds(vmid: int, spec: dict) -> list:
     # « --cicustom user= » quand un user-data est fourni : c'est CELUI du
     # dépôt, le même que le chemin qemu envoie, avec son bloc « users: »
     # explicite. « --ciuser » et « --sshkeys » s'en remettent au compte par
-    # DÉFAUT de l'image, et une image qui en déclare un autre les ignore —
-    # mesuré sur NixOS, dont le cloud.cfg nomme « nixos » : la VM démarrait
-    # avec ce compte-là, sans la clé, donc injoignable.
+    # DÉFAUT de l'image, et une image qui en déclare un autre les ignore — le
+    # cloud.cfg de NixOS nomme « nixos » : la VM démarre avec ce compte-là,
+    # sans la clé, donc injoignable.
     #
     # Le réseau reste à Proxmox (« --ipconfig0 ») : « --cicustom user= » ne
     # remplace que la moitié utilisateur du cloud-init.
