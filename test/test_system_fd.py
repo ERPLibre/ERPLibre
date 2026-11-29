@@ -454,5 +454,110 @@ class TestFdSudo(unittest.TestCase):
         err.write.assert_called_with("[sudo] mot")
 
 
+def cible(**kw):
+    base = {
+        "pid": 42,
+        "nom": "appli",
+        "uid": 1000,
+        "ppid": 10,
+        "starttime": 1000,
+        "ouverts": 100,
+        "soft": 1024,
+        "hard": 524288,
+    }
+    base.update(kw)
+    return base
+
+
+class TestPrlimit(unittest.TestCase):
+    NR = 1048576
+
+    def plan(self, demande, nouvelle=None, uid=1000, **kw):
+        return sf.plan_prlimit(cible(**kw), demande, nouvelle, self.NR, uid)
+
+    def test_trend_slope_and_eta(self):
+        r = sf.tendance([(0, 100), (60, 160), (120, 220)], 1024)
+        self.assertAlmostEqual(r["pente_min"], 60.0)
+        self.assertAlmostEqual(r["eta_s"], 804.0)
+
+    def test_trend_flat_has_no_eta(self):
+        r = sf.tendance([(0, 100), (60, 100), (120, 100)], 1024)
+        self.assertEqual(r["pente_min"], 0.0)
+        self.assertIsNone(r["eta_s"])
+        r = sf.tendance([(0, 100)], 1024)
+        self.assertEqual(r, {"pente_min": None, "eta_s": None})
+        r = sf.tendance([(0, 100), (60, 160)], None)
+        self.assertIsNone(r["eta_s"])
+
+    def test_prlimit_soft_only_own_process_no_sudo(self):
+        p = self.plan(4096)
+        self.assertTrue(p["ok"])
+        self.assertEqual(
+            p["plan"], [["prlimit", "--pid", "42", "--nofile=4096:"]]
+        )
+        self.assertEqual(p["files"], {})
+        self.assertIsNone(p["nix"])
+        self.assertEqual(p["warnings"], [{"code": "lost-on-restart"}])
+
+    def test_prlimit_raise_hard_needs_sudo(self):
+        p = self.plan(4096, 600000)
+        self.assertEqual(
+            p["plan"],
+            [["sudo", "--", "prlimit", "--pid", "42", "--nofile=4096:600000"]],
+        )
+        p = self.plan(4096, uid=0)
+        self.assertEqual(p["plan"][0][:2], ["sudo", "--"])
+
+    def test_prlimit_margin(self):
+        p = self.plan(1000, ouverts=900)
+        self.assertFalse(p["ok"])
+        self.assertEqual(p["reason"], "below-margin")
+        self.assertEqual(p["details"]["min"], 1125)
+        self.assertEqual(p["plan"], [])
+        p = self.plan(70, ouverts=10)
+        self.assertEqual(p["details"]["min"], 74)
+
+    def test_prlimit_refuses_pid1_kernel_thread_lower_other(self):
+        self.assertEqual(self.plan(4096, pid=1)["reason"], "pid-1")
+        self.assertEqual(self.plan(4096, ppid=2)["reason"], "kernel-thread")
+        self.assertEqual(
+            self.plan(4096, ouverts=None)["reason"], "unknown-open"
+        )
+        self.assertEqual(self.plan(4096, 2048)["reason"], "soft-above-hard")
+        p = self.plan(self.NR + 1, None, hard=None)
+        self.assertEqual(p["reason"], "above-nr-open")
+        self.assertEqual(p["details"]["max"], self.NR)
+        p = self.plan(2000, uid=0, soft=4096)
+        self.assertEqual(p["reason"], "lower-other-account")
+        p = self.plan(4096, 1000000, uid=0, hard=2000000)
+        self.assertEqual(p["reason"], "lower-other-account")
+        self.assertEqual(p["details"]["pid"], 42)
+
+    def test_prlimit_lower_hard_warns(self):
+        p = self.plan(4096, 100000)
+        self.assertTrue(p["ok"])
+        codes = [w["code"] for w in p["warnings"]]
+        self.assertIn("lower-hard", codes)
+        self.assertNotIn("sudo", p["plan"][0])
+        p = sf.plan_prlimit(cible(hard=None), 1100000, None, 2 * self.NR, 1000)
+        self.assertNotIn("lower-hard", [w["code"] for w in p["warnings"]])
+        self.assertIn("above-1m", [w["code"] for w in p["warnings"]])
+        p = self.plan(4096, 100000, hard=None)
+        self.assertIn("lower-hard", [w["code"] for w in p["warnings"]])
+
+    def test_same_process_detects_reuse(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp))
+        faux_proc(tmp, [{"pid": 42, "comm": "appli", "starttime": 1000}])
+        c = cible()
+        self.assertTrue(sf.meme_processus(c, tmp))
+        faux_proc(tmp, [{"pid": 43, "comm": "demon", "starttime": 1000}])
+        self.assertFalse(sf.meme_processus(cible(pid=43), tmp))
+        with open(os.path.join(tmp, "42", "stat"), "w") as fh:
+            fh.write(stat(42, "appli", 1, 2000))
+        self.assertFalse(sf.meme_processus(c, tmp))
+        self.assertFalse(sf.meme_processus(cible(pid=99), tmp))
+
+
 if __name__ == "__main__":
     unittest.main()

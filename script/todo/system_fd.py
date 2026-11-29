@@ -22,6 +22,7 @@ recopié tel quel dans un programme autonome lancé en root.
 
 import inspect
 import json
+import math
 import os
 import subprocess
 import sys
@@ -410,3 +411,122 @@ def lister_sudo(proc="/proc", lancer=subprocess.run):
         return None
     lu["sudo"] = True
     return lu
+
+
+def tendance(echantillons, soft):
+    """{pente_min, eta_s} d'une série de (secondes monotones, ouverts).
+
+    pente_min est la pente des moindres carrés en descripteurs par minute ;
+    eta_s est le temps restant avant d'atteindre soft au rythme de cette
+    pente. Les deux valent None sous 2 échantillons ou à dates identiques ;
+    eta_s vaut aussi None si la pente n'est pas positive ou sans limite
+    soft."""
+    n = len(echantillons)
+    if n < 2:
+        return {"pente_min": None, "eta_s": None}
+    moy_t = sum(t for t, _ in echantillons) / n
+    moy_o = sum(o for _, o in echantillons) / n
+    var = sum((t - moy_t) ** 2 for t, _ in echantillons)
+    if var == 0:
+        return {"pente_min": None, "eta_s": None}
+    pente_s = sum((t - moy_t) * (o - moy_o) for t, o in echantillons) / var
+    eta = None
+    if soft is not None and pente_s > 0:
+        eta = max(0.0, (soft - echantillons[-1][1]) / pente_s)
+    return {"pente_min": pente_s * 60.0, "eta_s": eta}
+
+
+def meme_processus(cible, proc="/proc"):
+    """Vrai si le pid de cible désigne encore le même processus : un pid
+    recyclé garde son numéro mais change de starttime, et un exec change
+    comm. Un stat absent ou illisible vaut faux."""
+    brut = _lire(os.path.join(proc, str(cible["pid"]), "stat"))
+    if brut is None:
+        return False
+    try:
+        st = lire_stat(brut)
+    except (ValueError, IndexError):
+        return False
+    return st["starttime"] == cible["starttime"] and st["comm"] == cible["nom"]
+
+
+def _plus_grand(a, b):
+    "a > b où None (illimité) est infiniment grand."
+    if a is None:
+        return b is not None
+    if b is None:
+        return False
+    return a > b
+
+
+def plan_prlimit(cible, soft, hard, nr_open, uid_courant):
+    """Plan d'un « prlimit --nofile » sur un processus, au format de
+    system_swap. hard=None laisse la hard en place. None (illimité) compte
+    comme infiniment grand dans toute comparaison.
+
+    Refus, dans l'ordre : pid-1, kernel-thread, unknown-open (ouverts
+    illisible, marge incalculable), soft-above-hard, above-nr-open,
+    below-margin (soft sous ouverts + max(64, 25 %)), lower-other-account
+    (baisser la limite d'un autre compte). Élever la hard, ou agir sur un
+    autre compte, passe par sudo."""
+    details = {
+        "pid": cible["pid"],
+        "nom": cible["nom"],
+        "soft": soft,
+        "hard": hard,
+    }
+
+    def refus(raison):
+        return {
+            "ok": False,
+            "reason": raison,
+            "details": details,
+            "plan": [],
+            "files": {},
+            "warnings": [],
+            "nix": None,
+        }
+
+    actuel_soft, actuel_hard = cible["soft"], cible["hard"]
+    effective = actuel_hard if hard is None else hard
+    if cible["pid"] == 1:
+        return refus("pid-1")
+    if cible["ppid"] == 2:
+        return refus("kernel-thread")
+    ouverts = cible["ouverts"]
+    if ouverts is None:
+        return refus("unknown-open")
+    if effective is not None and soft > effective:
+        return refus("soft-above-hard")
+    if soft > nr_open or (hard is not None and hard > nr_open):
+        details["max"] = nr_open
+        return refus("above-nr-open")
+    minimum = ouverts + max(64, math.ceil(0.25 * ouverts))
+    if soft < minimum:
+        details["min"] = minimum
+        return refus("below-margin")
+    baisse_hard = hard is not None and _plus_grand(actuel_hard, hard)
+    autre = cible["uid"] != uid_courant
+    if autre and (_plus_grand(actuel_soft, soft) or baisse_hard):
+        return refus("lower-other-account")
+    argv = ["prlimit", "--pid", str(cible["pid"])]
+    argv.append(
+        f"--nofile={soft}:" if hard is None else f"--nofile={soft}:{hard}"
+    )
+    if autre or (hard is not None and _plus_grand(hard, actuel_hard)):
+        argv = ["sudo", "--"] + argv
+    warnings = []
+    if baisse_hard:
+        warnings.append({"code": "lower-hard"})
+    if soft > 1048576 or (hard is not None and hard > 1048576):
+        warnings.append({"code": "above-1m"})
+    warnings.append({"code": "lost-on-restart"})
+    return {
+        "ok": True,
+        "reason": None,
+        "details": details,
+        "plan": [argv],
+        "files": {},
+        "warnings": warnings,
+        "nix": None,
+    }
