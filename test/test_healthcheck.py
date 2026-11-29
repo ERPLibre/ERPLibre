@@ -840,8 +840,39 @@ class TestManifeste(unittest.TestCase):
         premiere, *autres = resultat.resolutions
         self.assertEqual(premiere.cle, h.REGENERER)
         self.assertEqual(premiere.depots, [depot])
-        self.assertIn(
-            [r.cle for r in autres], ([h.freeze_resolution.MAJ_GEL], [])
+        self.assertEqual(
+            [r.cle for r in autres],
+            [h.freeze_resolution.REMETTRE, h.freeze_resolution.MAJ_GEL],
+        )
+
+    def depot_branche_extraite(self):
+        # Épinglé sur son gel, puis une branche extraite à la main.
+        depot = self.depot(
+            "odoo18.0/addons/R_extrait",
+            "a" * 40,
+            {"ahead": 2, "behind": 0, "alignment": "en_avance"},
+        )
+        depot.update(revision="a" * 40, head="b" * 40)
+        return depot
+
+    def test_a_frozen_repository_ahead_is_put_back_before_updating(self):
+        """En checkout gelé, un dépôt en avance sur son gel se voit
+        proposer d'y revenir avant d'avancer le gel."""
+        depot = self.depot_branche_extraite()
+        resultat = h.verifier_manifeste(self.ctx_gele([depot]))
+        self.assertEqual(
+            [r.cle for r in resultat.resolutions],
+            [h.freeze_resolution.REMETTRE, h.freeze_resolution.MAJ_GEL],
+        )
+        self.assertEqual(resultat.resolutions[0].depots, [depot])
+
+    def test_a_branch_checkout_ahead_only_updates_the_freeze(self):
+        resultat = h.verifier_manifeste(
+            self.ctx_gele([self.depot_branche_extraite()], mode="branches")
+        )
+        self.assertEqual(
+            [r.cle for r in resultat.resolutions],
+            [h.freeze_resolution.MAJ_GEL],
         )
 
     def test_an_unpinned_repository_on_its_freeze_offers_nothing(self):

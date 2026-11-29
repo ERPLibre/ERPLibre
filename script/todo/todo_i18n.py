@@ -4250,6 +4250,17 @@ TRANSLATIONS = {
             " without being overwritten."
         ),
     },
+    "In a frozen checkout, a repository ahead of its freeze comes back to it the same way, as in production; its branch keeps its commits.": {
+        "fr": (
+            "En checkout gelé, un dépôt en avance sur son gel y revient de la"
+            " même façon, comme en production ; sa branche garde ses commits."
+        ),
+        "en": (
+            "In a frozen checkout, a repository ahead of its freeze comes back"
+            " to it the same way, as in production; its branch keeps its"
+            " commits."
+        ),
+    },
     "repositories are not on their freeze in the local manifest.": {
         "fr": "dépôts ne sont pas sur leur gel dans le manifeste local.",
         "en": "repositories are not on their freeze in the local manifest.",
