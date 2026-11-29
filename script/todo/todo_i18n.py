@@ -2222,6 +2222,368 @@ TRANSLATIONS = {
         "fr": "L'installer dans un environnement dédié? (O/n) : ",
         "en": "Install it in a dedicated environment? (Y/n): ",
     },
+    # Security › ssh-audit (script/todo/security_ssh_audit.py)
+    "usage error or crash of ssh-audit": {
+        "fr": "erreur d'usage ou plantage de ssh-audit",
+        "en": "usage error or crash of ssh-audit",
+    },
+    "The server does not announce OpenSSH: it has no sshd_config, apply the recommendations in its own configuration.": {
+        "fr": "Le serveur ne s'annonce pas comme OpenSSH : il n'a pas de sshd_config, appliquez les recommandations dans sa propre configuration.",
+        "en": "The server does not announce OpenSSH: it has no sshd_config, apply the recommendations in its own configuration.",
+    },
+    "connection error, or crash of ssh-audit": {
+        "fr": "erreur de connexion, ou plantage de ssh-audit",
+        "en": "connection error, or crash of ssh-audit",
+    },
+    "warnings found": {
+        "fr": "avertissements trouvés",
+        "en": "warnings found",
+    },
+    "failures found, or policy not met": {
+        "fr": "échecs trouvés, ou politique non respectée",
+        "en": "failures found, or policy not met",
+    },
+    "ssh-audit could not be started": {
+        "fr": "ssh-audit n'a pas pu être lancé",
+        "en": "ssh-audit could not be started",
+    },
+    "Never applied by TODO. sshd keeps the first value of each keyword: replace an existing line rather than adding one, then validate with « sudo sshd -t » before reloading sshd.": {
+        "fr": "Jamais appliqué par TODO. sshd garde la première valeur de chaque mot-clé : remplacez une ligne existante plutôt que d'en ajouter une, puis validez avec « sudo sshd -t » avant de recharger sshd.",
+        "en": "Never applied by TODO. sshd keeps the first value of each keyword: replace an existing line rather than adding one, then validate with « sudo sshd -t » before reloading sshd.",
+    },
+    "Keep a second session open while reloading sshd.": {
+        "fr": "Gardez une seconde session ouverte pendant le rechargement de sshd.",
+        "en": "Keep a second session open while reloading sshd.",
+    },
+    "This audit comes from an ssh-audit older than %s, which gives no recommendation (notes per algorithm need %s): use « Install or update ssh-audit », then audit again.": {
+        "fr": "Cet audit vient d'un ssh-audit antérieur à %s, qui ne donne aucune recommandation (les notes par algorithme demandent %s) : utilisez « Installer ou mettre à jour ssh-audit », puis relancez l'audit.",
+        "en": "This audit comes from an ssh-audit older than %s, which gives no recommendation (notes per algorithm need %s): use « Install or update ssh-audit », then audit again.",
+    },
+    "Audit only servers you are responsible for, or that you are allowed in writing to test.": {
+        "fr": "N'auditez que les serveurs dont vous êtes responsable, ou que vous êtes autorisé par écrit à tester.",
+        "en": "Audit only servers you are responsible for, or that you are allowed in writing to test.",
+    },
+    "No JSON in the output of ssh-audit.": {
+        "fr": "Aucun JSON dans la sortie de ssh-audit.",
+        "en": "No JSON in the output of ssh-audit.",
+    },
+    "Policy number (default: %s): ": {
+        "fr": "Numéro de la politique (défaut : %s) : ",
+        "en": "Policy number (default: %s): ",
+    },
+    "Target of the policy audit:": {
+        "fr": "Cible de l'audit de politique :",
+        "en": "Target of the policy audit:",
+    },
+    "Target number (default: %s): ": {
+        "fr": "Numéro de la cible (défaut : %s) : ",
+        "en": "Target number (default: %s): ",
+    },
+    "The connection rate test opens up to 38 connections in 1.5 s to detect the DHEat denial of service; it can trip fail2ban or MaxStartups.": {
+        "fr": "Le test de débit de connexions ouvre jusqu'à 38 connexions en 1,5 s pour détecter le déni de service DHEat ; il peut déclencher fail2ban ou MaxStartups.",
+        "en": "The connection rate test opens up to 38 connections in 1.5 s to detect the DHEat denial of service; it can trip fail2ban or MaxStartups.",
+    },
+    "Policy met": {
+        "fr": "Politique respectée",
+        "en": "Policy met",
+    },
+    "Policy not met": {
+        "fr": "Politique non respectée",
+        "en": "Policy not met",
+    },
+    "Key exchange": {
+        "fr": "Échange de clés",
+        "en": "Key exchange",
+    },
+    "Host keys": {
+        "fr": "Clés d'hôte",
+        "en": "Host keys",
+    },
+    "Ciphers": {
+        "fr": "Chiffrements",
+        "en": "Ciphers",
+    },
+    "MACs": {
+        "fr": "MAC",
+        "en": "MACs",
+    },
+    "remove": {
+        "fr": "retirer",
+        "en": "remove",
+    },
+    "change": {
+        "fr": "modifier",
+        "en": "change",
+    },
+    "add": {
+        "fr": "ajouter",
+        "en": "add",
+    },
+    "The « - » form removes from the DEFAULT set (OpenSSH %s and later), not from a list already written in sshd_config.": {
+        "fr": "La forme « - » retire de l'ensemble PAR DÉFAUT (OpenSSH %s et après), pas d'une liste déjà écrite dans sshd_config.",
+        "en": "The « - » form removes from the DEFAULT set (OpenSSH %s and later), not from a list already written in sshd_config.",
+    },
+    "Target:": {
+        "fr": "Cible :",
+        "en": "Target:",
+    },
+    "Banner:": {
+        "fr": "Bannière :",
+        "en": "Banner:",
+    },
+    "Software:": {
+        "fr": "Logiciel :",
+        "en": "Software:",
+    },
+    "Compression:": {
+        "fr": "Compression :",
+        "en": "Compression:",
+    },
+    "Algorithms": {
+        "fr": "Algorithmes",
+        "en": "Algorithms",
+    },
+    "Category": {
+        "fr": "Catégorie",
+        "en": "Category",
+    },
+    "Failures and warnings": {
+        "fr": "Échecs et avertissements",
+        "en": "Failures and warnings",
+    },
+    "Recommendations": {
+        "fr": "Recommandations",
+        "en": "Recommendations",
+    },
+    "ssh-audit: installation": {
+        "fr": "📦 ssh-audit : installation",
+        "en": "📦 ssh-audit: installation",
+    },
+    "Status of ssh-audit and its reports": {
+        "fr": "📋 État de ssh-audit et de ses rapports",
+        "en": "📋 Status of ssh-audit and its reports",
+    },
+    "Install or update ssh-audit": {
+        "fr": "📥 Installer ou mettre à jour ssh-audit",
+        "en": "📥 Install or update ssh-audit",
+    },
+    "ssh-audit: audit": {
+        "fr": "🔐 ssh-audit : audit",
+        "en": "🔐 ssh-audit: audit",
+    },
+    "Audit this machine (localhost)": {
+        "fr": "💻 Auditer cette machine (localhost)",
+        "en": "💻 Audit this machine (localhost)",
+    },
+    "Audit a host of ~/.ssh/config": {
+        "fr": "🔑 Auditer un hôte de ~/.ssh/config",
+        "en": "🔑 Audit a host of ~/.ssh/config",
+    },
+    "Audit a host typed by hand": {
+        "fr": "🌐 Auditer un hôte saisi à la main",
+        "en": "🌐 Audit a host typed by hand",
+    },
+    "Audit against a built-in policy": {
+        "fr": "📜 Auditer selon une politique intégrée",
+        "en": "📜 Audit against a built-in policy",
+    },
+    "ssh-audit: analysis": {
+        "fr": "📊 ssh-audit : analyse",
+        "en": "📊 ssh-audit: analysis",
+    },
+    "Summary of an audit": {
+        "fr": "📝 Résumé d'un audit",
+        "en": "📝 Summary of an audit",
+    },
+    "Recommendations of an audit": {
+        "fr": "💡 Recommandations d'un audit",
+        "en": "💡 Recommendations of an audit",
+    },
+    "sshd_config lines to review": {
+        "fr": "🔧 Lignes de sshd_config à relire",
+        "en": "🔧 sshd_config lines to review",
+    },
+    "Export an audit to Markdown": {
+        "fr": "📤 Exporter un audit en Markdown",
+        "en": "📤 Export an audit to Markdown",
+    },
+    "On this system, ssh-audit comes from EPEL.": {
+        "fr": "Sur ce système, ssh-audit vient d'EPEL.",
+        "en": "On this system, ssh-audit comes from EPEL.",
+    },
+    "ssh-audit %s cannot write JSON; it needs %s or later.": {
+        "fr": "ssh-audit %s ne sait pas écrire de JSON ; il faut la %s ou après.",
+        "en": "ssh-audit %s cannot write JSON; it needs %s or later.",
+    },
+    "ssh-audit older than %s: its JSON carries no note per algorithm, the analysis stays partial.": {
+        "fr": "ssh-audit antérieur à %s : son JSON ne porte aucune note par algorithme, l'analyse reste partielle.",
+        "en": "ssh-audit older than %s: its JSON carries no note per algorithm, the analysis stays partial.",
+    },
+    "Policy audits need ssh-audit %s or later.": {
+        "fr": "Les audits de politique demandent ssh-audit %s ou après.",
+        "en": "Policy audits need ssh-audit %s or later.",
+    },
+    "No host declared in ~/.ssh/config.": {
+        "fr": "Aucun hôte déclaré dans ~/.ssh/config.",
+        "en": "No host declared in ~/.ssh/config.",
+    },
+    "%s goes through ProxyJump or ProxyCommand (%s): ssh-audit connects directly and cannot follow it. Audit the last hop from a machine that reaches it.": {
+        "fr": "%s passe par ProxyJump ou ProxyCommand (%s) : ssh-audit se connecte en direct et ne peut pas le suivre. Auditez le dernier saut depuis une machine qui l'atteint.",
+        "en": "%s goes through ProxyJump or ProxyCommand (%s): ssh-audit connects directly and cannot follow it. Audit the last hop from a machine that reaches it.",
+    },
+    "No recommendation in this audit.": {
+        "fr": "Aucune recommandation dans cet audit.",
+        "en": "No recommendation in this audit.",
+    },
+    "Nothing to change in sshd_config according to this audit.": {
+        "fr": "Rien à changer dans sshd_config selon cet audit.",
+        "en": "Nothing to change in sshd_config according to this audit.",
+    },
+    "This audit carries no note per algorithm: only the recommendations can be read.": {
+        "fr": "Cet audit ne porte aucune note par algorithme : seules les recommandations se lisent.",
+        "en": "This audit carries no note per algorithm: only the recommendations can be read.",
+    },
+    "Algorithm": {
+        "fr": "Algorithme",
+        "en": "Algorithm",
+    },
+    "Note": {
+        "fr": "Note",
+        "en": "Note",
+    },
+    "Action": {
+        "fr": "Action",
+        "en": "Action",
+    },
+    "Host key fingerprints": {
+        "fr": "Empreintes des clés d'hôte",
+        "en": "Host key fingerprints",
+    },
+    "Additional notes": {
+        "fr": "Notes supplémentaires",
+        "en": "Additional notes",
+    },
+    "Policy audits kept:": {
+        "fr": "Audits de politique conservés :",
+        "en": "Policy audits kept:",
+    },
+    "ssh-audit version:": {
+        "fr": "Version de ssh-audit :",
+        "en": "ssh-audit version:",
+    },
+    "Invalid port: 1 to 65535.": {
+        "fr": "Port invalide : 1 à 65535.",
+        "en": "Invalid port: 1 to 65535.",
+    },
+    "a name or an address, without spaces, not starting with « - », port 1 to 65535.": {
+        "fr": "un nom ou une adresse, sans espace, qui ne commence pas par « - », port de 1 à 65535.",
+        "en": "a name or an address, without spaces, not starting with « - », port 1 to 65535.",
+    },
+    "Exit code of ssh-audit:": {
+        "fr": "Code de sortie de ssh-audit :",
+        "en": "Exit code of ssh-audit:",
+    },
+    "ssh-audit did not complete the audit.": {
+        "fr": "ssh-audit n'a pas mené l'audit à terme.",
+        "en": "ssh-audit did not complete the audit.",
+    },
+    "Hardening guides:": {
+        "fr": "Guides de durcissement :",
+        "en": "Hardening guides:",
+    },
+    "Lines kept in:": {
+        "fr": "Lignes conservées dans :",
+        "en": "Lines kept in:",
+    },
+    "ssh-audit report": {
+        "fr": "Rapport ssh-audit",
+        "en": "ssh-audit report",
+    },
+    "critical:": {
+        "fr": "critiques :",
+        "en": "critical:",
+    },
+    "Policy audit": {
+        "fr": "Audit de politique",
+        "en": "Policy audit",
+    },
+    "Policy:": {
+        "fr": "Politique :",
+        "en": "Policy:",
+    },
+    "removing %s leaves no algorithm": {
+        "fr": "retirer %s ne laisse aucun algorithme",
+        "en": "removing %s leaves no algorithm",
+    },
+    "ssh-audit installed:": {
+        "fr": "ssh-audit installé :",
+        "en": "ssh-audit installed:",
+    },
+    "ssh-audit is not installed.": {
+        "fr": "ssh-audit n'est pas installé.",
+        "en": "ssh-audit is not installed.",
+    },
+    "Enable EPEL first? (Y/n): ": {
+        "fr": "Activer EPEL d'abord ? (O/n) : ",
+        "en": "Enable EPEL first? (Y/n): ",
+    },
+    "Use « Install or update ssh-audit ».": {
+        "fr": "Utilisez « Installer ou mettre à jour ssh-audit ».",
+        "en": "Use « Install or update ssh-audit ».",
+    },
+    "ssh-audit listed no server policy.": {
+        "fr": "ssh-audit n'a listé aucune politique de serveur.",
+        "en": "ssh-audit listed no server policy.",
+    },
+    "Skip the connection rate test? (y/N): ": {
+        "fr": "Sauter le test de débit de connexions ? (o/N) : ",
+        "en": "Skip the connection rate test? (y/N): ",
+    },
+    "Host to audit, host[:port]: ": {
+        "fr": "Hôte à auditer, hôte[:port] : ",
+        "en": "Host to audit, host[:port]: ",
+    },
+    "Invalid target:": {
+        "fr": "Cible invalide :",
+        "en": "Invalid target:",
+    },
+    "ssh -G could not resolve the host:": {
+        "fr": "ssh -G n'a pas pu résoudre l'hôte :",
+        "en": "ssh -G could not resolve the host:",
+    },
+    "The two audits target different servers:": {
+        "fr": "Les deux audits visent des serveurs différents :",
+        "en": "The two audits target different servers:",
+    },
+    "algorithm(s)": {
+        "fr": "algorithme(s)",
+        "en": "algorithm(s)",
+    },
+    "Expected:": {
+        "fr": "Attendu :",
+        "en": "Expected:",
+    },
+    "Optional:": {
+        "fr": "Optionnel :",
+        "en": "Optional:",
+    },
+    "Actual:": {
+        "fr": "Constaté :",
+        "en": "Actual:",
+    },
+    "SSH port (default: %s): ": {
+        "fr": "Port SSH (défaut : %s) : ",
+        "en": "SSH port (default: %s): ",
+    },
+    "Audit %s? (Y/n): ": {
+        "fr": "Auditer %s ? (O/n) : ",
+        "en": "Audit %s? (Y/n): ",
+    },
+    # Security › menu (script/todo/todo.py prompt_execute_security)
+    "ssh-audit - Configuration audit of an SSH server": {
+        "fr": "🔐 ssh-audit - Audit de la configuration d'un serveur SSH",
+        "en": "🔐 ssh-audit - Configuration audit of an SSH server",
+    },
     # Security › clé SSH (script/todo/ssh_key_menu.py)
     "Cannot create the folder of the key:": {
         "fr": "Impossible de créer le dossier de la clé :",

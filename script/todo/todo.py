@@ -194,6 +194,7 @@ from script.todo.qemu_recover import QemuRecoverMixin
 from script.todo.qemu_usb_menu import QemuUsbMixin
 from script.todo.seal_menu import SealMenuMixin
 from script.todo.security_lynis import LynisMenuMixin
+from script.todo.security_ssh_audit import SshAuditMenuMixin
 from script.todo.ssh_key_menu import SshKeyMenuMixin
 from script.todo import erplibre_home_status
 from script.todo.streamdeck_menu import RACINE as ERPLIBRE_HOME_RACINE
@@ -293,6 +294,7 @@ class TODO(
     ModuleMenuMixin,
     SealMenuMixin,
     LynisMenuMixin,
+    SshAuditMenuMixin,
     SshKeyMenuMixin,
     StreamDeckMenuMixin,
     SystemMenuMixin,
@@ -1385,6 +1387,7 @@ class TODO(
         "prompt_execute_security": "Security",
         "prompt_execute_seal": "PAdES seal",
         "prompt_execute_lynis": "Lynis",
+        "prompt_execute_ssh_audit": "ssh-audit",
         "prompt_execute_python": "Python",
         "prompt_execute_container": "Docker / Podman",
         "prompt_execute_system": "System",
@@ -7235,6 +7238,11 @@ class TODO(
             {"prompt_description": t("SSH key")},
             {"section": t("System audit")},
             {"prompt_description": t("Lynis - System hardening audit")},
+            {
+                "prompt_description": t(
+                    "ssh-audit - Configuration audit of an SSH server"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
 
@@ -7251,6 +7259,8 @@ class TODO(
                 self.execute_generate_ssh_key()
             elif status == "4":
                 self.prompt_execute_lynis()
+            elif status == "5":
+                self.prompt_execute_ssh_audit()
             else:
                 print(t("Command not found !"))
 

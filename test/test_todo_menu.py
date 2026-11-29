@@ -612,6 +612,7 @@ class TestSecurityMenuNumbering(MenuCoherence, unittest.TestCase):
         "Seal for PAdES signature": "prompt_execute_seal",
         "SSH key": "execute_generate_ssh_key",
         "Lynis - System hardening audit": "prompt_execute_lynis",
+        "ssh-audit": "prompt_execute_ssh_audit",
     }
 
 
@@ -635,6 +636,33 @@ class TestLynisMenuNumbering(MenuCoherence, unittest.TestCase):
         "Compare two audits": "execute_lynis_compare",
         "Export a report to Markdown": "execute_lynis_export",
     }
+
+
+class TestSshAuditMenuNumbering(MenuCoherence, unittest.TestCase):
+    """Le sous-menu ssh-audit, dans script/todo/security_ssh_audit.py."""
+
+    SOURCE = TODO_DIR / "security_ssh_audit.py"
+    ENTRY = "def prompt_execute_ssh_audit(self):"
+    END = "def execute_ssh_audit_status(self):"
+    MINIMUM = 5
+
+    EXPECTED = {
+        "Status of ssh-audit and its reports": "execute_ssh_audit_status",
+        "Install or update ssh-audit": "execute_ssh_audit_install",
+        "Audit this machine (localhost)": "execute_ssh_audit_audit",
+        "Audit a host of ~/.ssh/config": "execute_ssh_audit_audit",
+        "Audit a host typed by hand": "execute_ssh_audit_audit",
+        "Audit against a built-in policy": "execute_ssh_audit_policy",
+        "Summary of an audit": "execute_ssh_audit_summary",
+        "Recommendations of an audit": "execute_ssh_audit_recommendations",
+        "sshd_config lines to review": "execute_ssh_audit_sshd_config",
+        "Compare two audits": "execute_ssh_audit_compare",
+        "Export an audit to Markdown": "execute_ssh_audit_export",
+    }
+
+    def test_self_dispatched_entries_name_a_real_method(self):
+        """Aucune entrée ne porte « method » : rien à résoudre dans TODO."""
+        self.assertEqual(self.self_dispatch, {})
 
 
 class TestSealMenuNumbering(MenuCoherence, unittest.TestCase):
