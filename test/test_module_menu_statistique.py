@@ -50,7 +50,7 @@ class TestLaStatistique(unittest.TestCase):
 
     def test_the_menu_shows_a_statistic_section(self):
         texte, _ = self.menu(["0"])
-        self.assertIn("── Statistique ──", texte)
+        self.assertIn(f"── {todo_i18n.t('Statistic')} ──", texte)
         self.assertIn("[3]", texte)
         self.assertIn("[4]", texte)
 

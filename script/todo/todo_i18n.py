@@ -117,8 +117,8 @@ TRANSLATIONS = {
         "en": "Analyse the Odoo modules of the checkout",
     },
     "Statistic": {
-        "fr": "Statistique",
-        "en": "Statistic",
+        "fr": "📊 Statistique",
+        "en": "📊 Statistic",
     },
     "📈 Module evolution per year, every repository": {
         "fr": "📈 Évolution des modules par année, tous les dépôts",
@@ -190,8 +190,8 @@ TRANSLATIONS = {
         "en": "Both",
     },
     "Modification": {
-        "fr": "Modification",
-        "en": "Modification",
+        "fr": "✏️ Modification",
+        "en": "✏️ Modification",
     },
     "🚫 Disable auto_install in repositories of the manifest": {
         "fr": "🚫 Désactiver auto_install dans des dépôts du manifeste",
@@ -791,20 +791,20 @@ TRANSLATIONS = {
         "en": "📦 Install the Stream Deck (adds the extension if needed)",
     },
     "GNOME extension": {
-        "fr": "Extension GNOME",
-        "en": "GNOME extension",
+        "fr": "🧩 Extension GNOME",
+        "en": "🧩 GNOME extension",
     },
     "Stream Deck (office tool)": {
-        "fr": "Stream Deck (outil bureautique)",
-        "en": "Stream Deck (office tool)",
+        "fr": "🎛️ Stream Deck (outil bureautique)",
+        "en": "🎛️ Stream Deck (office tool)",
     },
     "Deck settings": {
-        "fr": "Réglages du deck",
-        "en": "Deck settings",
+        "fr": "⚙️ Réglages du deck",
+        "en": "⚙️ Deck settings",
     },
     "Games": {
-        "fr": "Jeux",
-        "en": "Games",
+        "fr": "🎮 Jeux",
+        "en": "🎮 Games",
     },
     "ERPLibre Home not supported on this system:": {
         "fr": "ERPLibre Home non pris en charge sur ce système :",
@@ -1477,36 +1477,36 @@ TRANSLATIONS = {
         "en": "🖥  Open the console on a VM",
     },
     "Backup": {
-        "fr": "Sauvegarde",
-        "en": "Backup",
+        "fr": "💾 Sauvegarde",
+        "en": "💾 Backup",
     },
     "Restore": {
-        "fr": "Restauration",
-        "en": "Restore",
+        "fr": "♻️ Restauration",
+        "en": "♻️ Restore",
     },
     "Danger zone": {
-        "fr": "Zone dangereuse",
-        "en": "Danger zone",
+        "fr": "⚠️ Zone dangereuse",
+        "en": "⚠️ Danger zone",
     },
     "Setup": {
-        "fr": "Installation",
-        "en": "Setup",
+        "fr": "📦 Installation",
+        "en": "📦 Setup",
     },
     "Status": {
         "fr": "Statut",
         "en": "Status",
     },
     "Optimize": {
-        "fr": "Optimisation",
-        "en": "Optimize",
+        "fr": "⚡ Optimisation",
+        "en": "⚡ Optimize",
     },
     "Generate": {
-        "fr": "Génération",
-        "en": "Generate",
+        "fr": "🏗️ Génération",
+        "en": "🏗️ Generate",
     },
     "Advanced": {
-        "fr": "Avancé",
-        "en": "Advanced",
+        "fr": "🔬 Avancé",
+        "en": "🔬 Advanced",
     },
     "To leave the console, press Ctrl+] (then Enter).": {
         "fr": "Pour quitter la console, appuyez sur Ctrl+] (puis Entrée).",
@@ -1721,16 +1721,16 @@ TRANSLATIONS = {
         "en": "Installation method:",
     },
     "curl - Automatic install script": {
-        "fr": "curl - Script d'installation automatique",
-        "en": "curl - Automatic install script",
+        "fr": "🌐 curl - Script d'installation automatique",
+        "en": "🌐 curl - Automatic install script",
     },
     "brew - Homebrew (macOS/Linux)": {
-        "fr": "brew - Homebrew (macOS/Linux)",
-        "en": "brew - Homebrew (macOS/Linux)",
+        "fr": "🍺 brew - Homebrew (macOS/Linux)",
+        "en": "🍺 brew - Homebrew (macOS/Linux)",
     },
     "cargo - Build from source (Rust required)": {
-        "fr": "cargo - Compilation depuis les sources (Rust requis)",
-        "en": "cargo - Build from source (Rust required)",
+        "fr": "🦀 cargo - Compilation depuis les sources (Rust requis)",
+        "en": "🦀 cargo - Build from source (Rust required)",
     },
     # Prompts and messages
     "Enter your password: ": {
@@ -1787,12 +1787,12 @@ TRANSLATIONS = {
         "en": "Erase databases — irreversible operation!",
     },
     "Erase ALL databases (make db_drop_all)": {
-        "fr": "Effacer TOUTES les bases de données (make db_drop_all)",
-        "en": "Erase ALL databases (make db_drop_all)",
+        "fr": "💣 Effacer TOUTES les bases de données (make db_drop_all)",
+        "en": "💣 Erase ALL databases (make db_drop_all)",
     },
     "Erase one or more databases": {
-        "fr": "Effacer une ou plusieurs bases de données",
-        "en": "Erase one or more databases",
+        "fr": "🗑️ Effacer une ou plusieurs bases de données",
+        "en": "🗑️ Erase one or more databases",
     },
     "Numbers separated by spaces, e.g. 1 3 4": {
         "fr": "Numéros séparés par des espaces, ex. : 1 3 4",
@@ -3990,8 +3990,8 @@ TRANSLATIONS = {
         "en": "Demonstration APK, plain HTTP tolerated, default No (Y): ",
     },
     "Mobile - Compile and run software": {
-        "fr": "Mobile - Compiler et exécuter le logiciel",
-        "en": "Mobile - Compile and run software",
+        "fr": "📱 Mobile - Compiler et exécuter le logiciel",
+        "en": "📱 Mobile - Compile and run software",
     },
     "Upgrade Odoo - Migration Database": {
         "fr": "🚚 Mise à jour Odoo - Migration de base de données",
@@ -4077,20 +4077,20 @@ TRANSLATIONS = {
         "en": "base",
     },
     "base + code_generator": {
-        "fr": "base + code_generator",
-        "en": "base + code_generator",
+        "fr": "🤖 base + code_generator",
+        "en": "🤖 base + code_generator",
     },
     "base + image_db": {
-        "fr": "base + image_db",
-        "en": "base + image_db",
+        "fr": "🖼️ base + image_db",
+        "en": "🖼️ base + image_db",
     },
     "all": {
-        "fr": "tout",
-        "en": "all",
+        "fr": "🌍 tout",
+        "en": "🌍 all",
     },
     "Debug todo.py": {
-        "fr": "Débogage todo.py",
-        "en": "Debug todo.py",
+        "fr": "🐞 Débogage todo.py",
+        "en": "🐞 Debug todo.py",
     },
     # Test section
     "Test - Test an Odoo module": {
@@ -4203,24 +4203,24 @@ TRANSLATIONS = {
         "en": "Shell",
     },
     "Repositories": {
-        "fr": "Dépôts",
-        "en": "Repositories",
+        "fr": "📚 Dépôts",
+        "en": "📚 Repositories",
     },
     "Manifest": {
-        "fr": "Manifeste",
-        "en": "Manifest",
+        "fr": "📜 Manifeste",
+        "en": "📜 Manifest",
     },
     "Forks": {
-        "fr": "Forks",
-        "en": "Forks",
+        "fr": "🍴 Forks",
+        "en": "🍴 Forks",
     },
     "Branches": {
-        "fr": "Branches",
-        "en": "Branches",
+        "fr": "🌿 Branches",
+        "en": "🌿 Branches",
     },
     "Pull requests": {
-        "fr": "Pull requests",
-        "en": "Pull requests",
+        "fr": "🔀 Pull requests",
+        "en": "🔀 Pull requests",
     },
     "🍴 Fork a repository for an organisation": {
         "fr": "🍴 Forker un dépôt pour une organisation",
@@ -5081,12 +5081,12 @@ TRANSLATIONS = {
         "en": "Manage local git repository server!",
     },
     "Deploy a local git server (~/.git-server)": {
-        "fr": "Déployer un serveur git local (~/.git-server)",
-        "en": "Deploy a local git server (~/.git-server)",
+        "fr": "🏠 Déployer un serveur git local (~/.git-server)",
+        "en": "🏠 Deploy a local git server (~/.git-server)",
     },
     "Deploy a production git server (/srv/git, root required)": {
-        "fr": "Déployer un serveur git production (/srv/git, root requis)",
-        "en": "Deploy a production git server (/srv/git, root required)",
+        "fr": "🏭 Déployer un serveur git production (/srv/git, root requis)",
+        "en": "🏭 Deploy a production git server (/srv/git, root required)",
     },
     "Starting git server deployment...": {
         "fr": "Démarrage du déploiement du serveur git...",
@@ -5101,24 +5101,24 @@ TRANSLATIONS = {
         "en": "Production mode (/srv/git, root required)",
     },
     "Run all (init + remote + push + serve)": {
-        "fr": "Tout exécuter (init + remote + push + serve)",
-        "en": "Run all (init + remote + push + serve)",
+        "fr": "🚀 Tout exécuter (init + remote + push + serve)",
+        "en": "🚀 Run all (init + remote + push + serve)",
     },
     "Init - Create bare repos": {
-        "fr": "Init - Créer les bare repos",
-        "en": "Init - Create bare repos",
+        "fr": "🆕 Init - Créer les bare repos",
+        "en": "🆕 Init - Create bare repos",
     },
     "Remote - Add local remotes": {
-        "fr": "Remote - Ajouter les remotes locaux",
-        "en": "Remote - Add local remotes",
+        "fr": "🔗 Remote - Ajouter les remotes locaux",
+        "en": "🔗 Remote - Add local remotes",
     },
     "Push - Push to local server": {
-        "fr": "Push - Pousser vers le serveur local",
-        "en": "Push - Push to local server",
+        "fr": "📤 Push - Pousser vers le serveur local",
+        "en": "📤 Push - Push to local server",
     },
     "Serve - Start git daemon": {
-        "fr": "Serve - Démarrer le daemon git",
-        "en": "Serve - Start git daemon",
+        "fr": "🛰️ Serve - Démarrer le daemon git",
+        "en": "🛰️ Serve - Start git daemon",
     },
     # Git remote add
     "Add a remote to a local repository": {
@@ -5336,8 +5336,8 @@ TRANSLATIONS = {
         "en": "Install the session message",
     },
     "Preview the session message": {
-        "fr": "Aperçu du message de session",
-        "en": "Preview the session message",
+        "fr": "👁️ Aperçu du message de session",
+        "en": "👁️ Preview the session message",
     },
     "The session message could not be built.": {
         "fr": "Le message de session n'a pas pu être construit.",
@@ -5550,8 +5550,8 @@ TRANSLATIONS = {
         "en": "behind HEAD",
     },
     "Resolution": {
-        "fr": "Résolution",
-        "en": "Resolution",
+        "fr": "🧭 Résolution",
+        "en": "🧭 Resolution",
     },
     "Menu entry:": {
         "fr": "Entrée du menu :",
@@ -5890,8 +5890,8 @@ TRANSLATIONS = {
         "en": "🩺 Run every check",
     },
     "Scope": {
-        "fr": "Portée",
-        "en": "Scope",
+        "fr": "🎯 Portée",
+        "en": "🎯 Scope",
     },
     "One check": {
         "fr": "Une seule vérification",
@@ -5919,12 +5919,12 @@ TRANSLATIONS = {
     },
     # Sections du menu Git
     "Settings": {
-        "fr": "Configuration",
-        "en": "Settings",
+        "fr": "⚙️ Configuration",
+        "en": "⚙️ Settings",
     },
     "Tools": {
-        "fr": "Outils",
-        "en": "Tools",
+        "fr": "🧰 Outils",
+        "en": "🧰 Tools",
     },
     # Git hooks
     # Starship
@@ -6245,55 +6245,55 @@ TRANSLATIONS = {
         "en": "Manage Claude Code plugins and marketplaces!",
     },
     "Inventory": {
-        "fr": "Inventaire",
-        "en": "Inventory",
+        "fr": "📋 Inventaire",
+        "en": "📋 Inventory",
     },
     "List installed plugins": {
-        "fr": "Lister les plugins installés",
-        "en": "List installed plugins",
+        "fr": "📋 Lister les plugins installés",
+        "en": "📋 List installed plugins",
     },
     "List configured marketplaces": {
-        "fr": "Lister les marketplaces configurés",
-        "en": "List configured marketplaces",
+        "fr": "🏪 Lister les marketplaces configurés",
+        "en": "🏪 List configured marketplaces",
     },
     "Search a plugin in the marketplaces": {
-        "fr": "Chercher un plugin dans les marketplaces",
-        "en": "Search a plugin in the marketplaces",
+        "fr": "🔍 Chercher un plugin dans les marketplaces",
+        "en": "🔍 Search a plugin in the marketplaces",
     },
     "Show a plugin detail and its token cost": {
-        "fr": "Afficher le détail d'un plugin et son coût en tokens",
-        "en": "Show a plugin detail and its token cost",
+        "fr": "🪙 Afficher le détail d'un plugin et son coût en tokens",
+        "en": "🪙 Show a plugin detail and its token cost",
     },
     "Install plugins": {
-        "fr": "Installer des plugins",
-        "en": "Install plugins",
+        "fr": "📦 Installer des plugins",
+        "en": "📦 Install plugins",
     },
     "Install the ERPLibre preferred list": {
-        "fr": "Installer la liste préférée d'ERPLibre",
-        "en": "Install the ERPLibre preferred list",
+        "fr": "⭐ Installer la liste préférée d'ERPLibre",
+        "en": "⭐ Install the ERPLibre preferred list",
     },
     "Install a plugin by name": {
-        "fr": "Installer un plugin par son nom",
-        "en": "Install a plugin by name",
+        "fr": "📥 Installer un plugin par son nom",
+        "en": "📥 Install a plugin by name",
     },
     "Add a marketplace": {
-        "fr": "Ajouter un marketplace",
-        "en": "Add a marketplace",
+        "fr": "➕ Ajouter un marketplace",
+        "en": "➕ Add a marketplace",
     },
     # Sert la section « Maintenance » des deux menus qui en portent une :
     # la traduction est la même, et une clé répétée écrase la précédente en
     # silence.
     "Maintenance": {
-        "fr": "Maintenance",
-        "en": "Maintenance",
+        "fr": "🛠️ Maintenance",
+        "en": "🛠️ Maintenance",
     },
     "Update the marketplaces and the plugins": {
-        "fr": "Mettre à jour les marketplaces et les plugins",
-        "en": "Update the marketplaces and the plugins",
+        "fr": "🔄 Mettre à jour les marketplaces et les plugins",
+        "en": "🔄 Update the marketplaces and the plugins",
     },
     "Uninstall a plugin": {
-        "fr": "Désinstaller un plugin",
-        "en": "Uninstall a plugin",
+        "fr": "🗑️ Désinstaller un plugin",
+        "en": "🗑️ Uninstall a plugin",
     },
     "The claude command is not in the PATH.": {
         "fr": "La commande claude n'est pas dans le PATH.",
@@ -8791,8 +8791,8 @@ TRANSLATIONS = {
         "en": "🔩 Configuration",
     },
     "Interface": {
-        "fr": "Interface",
-        "en": "Interface",
+        "fr": "🖥️ Interface",
+        "en": "🖥️ Interface",
     },
     "Language / Langue": {
         "fr": "🌐 Langue / Language",
@@ -9233,8 +9233,8 @@ TRANSLATIONS = {
         "en": "Level reached",
     },
     "Modules": {
-        "fr": "Modules",
-        "en": "Modules",
+        "fr": "🧩 Modules",
+        "en": "🧩 Modules",
     },
     "modules": {
         "fr": "modules",
@@ -11238,33 +11238,33 @@ TRANSLATIONS = {
         "en": "Long tests: real VMs, hours. Not the unit suite.",
     },
     "Nested Proxmox depth: plan only (dry-run)": {
-        "fr": "Profondeur Proxmox imbriqué : le plan seulement (à blanc)",
-        "en": "Nested Proxmox depth: plan only (dry-run)",
+        "fr": "📝 Profondeur Proxmox imbriqué : le plan seulement (à blanc)",
+        "en": "📝 Nested Proxmox depth: plan only (dry-run)",
     },
     "Nested Proxmox depth: run it": {
-        "fr": "Profondeur Proxmox imbriqué : le lancer",
-        "en": "Nested Proxmox depth: run it",
+        "fr": "▶️ Profondeur Proxmox imbriqué : le lancer",
+        "en": "▶️ Nested Proxmox depth: run it",
     },
     "Undo what the descent created": {
-        "fr": "Défaire ce que la descente a créé",
-        "en": "Undo what the descent created",
+        "fr": "↩️ Défaire ce que la descente a créé",
+        "en": "↩️ Undo what the descent created",
     },
     "Script not found:": {
         "fr": "Script introuvable :",
         "en": "Script not found:",
     },
     "Nested QEMU depth: plan only (dry-run)": {
-        "fr": "Profondeur QEMU imbriqué : le plan seulement (à blanc)",
-        "en": "Nested QEMU depth: plan only (dry-run)",
+        "fr": "📝 Profondeur QEMU imbriqué : le plan seulement (à blanc)",
+        "en": "📝 Nested QEMU depth: plan only (dry-run)",
     },
     # ERPLibre installé sur NixOS, de bout en bout.
     "ERPLibre on NixOS: plan only (dry-run)": {
-        "fr": "ERPLibre sur NixOS : le plan seulement (à blanc)",
-        "en": "ERPLibre on NixOS: plan only (dry-run)",
+        "fr": "📝 ERPLibre sur NixOS : le plan seulement (à blanc)",
+        "en": "📝 ERPLibre on NixOS: plan only (dry-run)",
     },
     "ERPLibre on NixOS: run it": {
-        "fr": "ERPLibre sur NixOS : le lancer",
-        "en": "ERPLibre on NixOS: run it",
+        "fr": "▶️ ERPLibre sur NixOS : le lancer",
+        "en": "▶️ ERPLibre on NixOS: run it",
     },
     "Where does the install run?": {
         "fr": "Où l'installation se fait-elle ?",
@@ -11280,17 +11280,17 @@ TRANSLATIONS = {
     },
     # ERPLibre Home installé sur chaque distribution, extension ACTIVE.
     "ERPLibre Home on every distribution: plan only (dry-run)": {
-        "fr": "ERPLibre Home sur chaque distribution : le plan seulement"
+        "fr": "📝 ERPLibre Home sur chaque distribution : le plan seulement"
         " (à blanc)",
-        "en": "ERPLibre Home on every distribution: plan only (dry-run)",
+        "en": "📝 ERPLibre Home on every distribution: plan only (dry-run)",
     },
     "ERPLibre Home on every distribution: run it": {
-        "fr": "ERPLibre Home sur chaque distribution : le lancer",
-        "en": "ERPLibre Home on every distribution: run it",
+        "fr": "▶️ ERPLibre Home sur chaque distribution : le lancer",
+        "en": "▶️ ERPLibre Home on every distribution: run it",
     },
     "Nested QEMU depth: run it": {
-        "fr": "Profondeur QEMU imbriqué : le lancer",
-        "en": "Nested QEMU depth: run it",
+        "fr": "▶️ Profondeur QEMU imbriqué : le lancer",
+        "en": "▶️ Nested QEMU depth: run it",
     },
     "Where does the descent start?": {
         "fr": "D'où part la descente ?",
@@ -13634,20 +13634,20 @@ TRANSLATIONS = {
         "en": "Ctrl-C ends a live follow.",
     },
     "Logs - Requests, live": {
-        "fr": "Journaux - Les requêtes, en direct",
-        "en": "Logs - Requests, live",
+        "fr": "📡 Journaux - Les requêtes, en direct",
+        "en": "📡 Logs - Requests, live",
     },
     "Logs - Only requests that went to the internet, live": {
-        "fr": "Journaux - Seulement les requêtes sorties sur l'internet, en direct",
-        "en": "Logs - Only requests that went to the internet, live",
+        "fr": "🌐 Journaux - Seulement les requêtes sorties sur l'internet, en direct",
+        "en": "🌐 Logs - Only requests that went to the internet, live",
     },
     "Logs - Last 40 requests": {
-        "fr": "Journaux - Les 40 dernières requêtes",
-        "en": "Logs - Last 40 requests",
+        "fr": "📜 Journaux - Les 40 dernières requêtes",
+        "en": "📜 Logs - Last 40 requests",
     },
     "Logs - Service journal, live": {
-        "fr": "Journaux - Journal du service, en direct",
-        "en": "Logs - Service journal, live",
+        "fr": "📓 Journaux - Journal du service, en direct",
+        "en": "📓 Logs - Service journal, live",
     },
     "No access log yet:": {
         "fr": "Pas encore de journal d'accès :",
@@ -14106,8 +14106,8 @@ TRANSLATIONS = {
         "en": "download cache authority not installed",
     },
     "Clean - Forget one URL": {
-        "fr": "Nettoyer - Oublier une URL",
-        "en": "Clean - Forget one URL",
+        "fr": "🧽 Nettoyer - Oublier une URL",
+        "en": "🧽 Clean - Forget one URL",
     },
     "URL to forget (or METHOD URL)": {
         "fr": "URL à oublier (ou MÉTHODE URL)",
@@ -17602,8 +17602,8 @@ TRANSLATIONS = {
         "en": "stranded in a nested filestore Odoo never reads",
     },
     "Files": {
-        "fr": "Fichiers",
-        "en": "Files",
+        "fr": "📁 Fichiers",
+        "en": "📁 Files",
     },
     "Attachment files missing from the filestore": {
         "fr": "🗄  Fichiers de pièces jointes absents du filestore",
@@ -21278,8 +21278,8 @@ TRANSLATIONS = {
         "en": "Unknown mode:",
     },
     "Duplicate": {
-        "fr": "Copie",
-        "en": "Copy",
+        "fr": "📑 Copie",
+        "en": "📑 Copy",
     },
     "Duplicate a database": {
         "fr": "📑 Dupliquer une base de données",
@@ -22024,8 +22024,8 @@ TRANSLATIONS = {
         "en": "A server, a gpt tool, a conversation.",
     },
     "Talk": {
-        "fr": "Parler",
-        "en": "Talk",
+        "fr": "💬 Parler",
+        "en": "💬 Talk",
     },
     "Free question": {
         "fr": "💬 Question libre",
@@ -23440,8 +23440,8 @@ TRANSLATIONS = {
         "en": "Container engines!",
     },
     "Engine": {
-        "fr": "Moteur",
-        "en": "Engine",
+        "fr": "⚙️ Moteur",
+        "en": "⚙️ Engine",
     },
     "Diagnostic - engine, service, socket, access without sudo": {
         "fr": "🩺 Diagnostic - moteur, service, socket, accès sans sudo",
@@ -23468,8 +23468,8 @@ TRANSLATIONS = {
         "en": "🌐 Networks",
     },
     "ERPLibre images": {
-        "fr": "Images ERPLibre",
-        "en": "ERPLibre images",
+        "fr": "🖼️ Images ERPLibre",
+        "en": "🖼️ ERPLibre images",
     },
     "Build an image for an Odoo version": {
         "fr": "🔨 Construire l'image d'une version d'Odoo",
@@ -23868,8 +23868,8 @@ TRANSLATIONS = {
         "en": "Failed:",
     },
     "Cleanup": {
-        "fr": "Nettoyage",
-        "en": "Cleanup",
+        "fr": "🧹 Nettoyage",
+        "en": "🧹 Cleanup",
     },
     "By workspace - a compose project and what it holds": {
         "fr": "📁 Par espace de travail - un projet compose et ce qu'il tient",
@@ -24777,12 +24777,12 @@ TRANSLATIONS = {
         "en": "Fork and upstream status",
     },
     "Upgrade": {
-        "fr": "Mise à niveau",
-        "en": "Upgrade",
+        "fr": "⏫ Mise à niveau",
+        "en": "⏫ Upgrade",
     },
     "Observe": {
-        "fr": "Constater",
-        "en": "Observe",
+        "fr": "👀 Constater",
+        "en": "👀 Observe",
     },
     "Update": {
         "fr": "Mise à jour",
@@ -25145,8 +25145,8 @@ TRANSLATIONS = {
         "en": "Unfreeze the versions",
     },
     "Versions": {
-        "fr": "Versions",
-        "en": "Versions",
+        "fr": "🏷️ Versions",
+        "en": "🏷️ Versions",
     },
     "no local manifest": {
         "fr": "aucun manifeste local",
@@ -25732,8 +25732,8 @@ TRANSLATIONS = {
     },
     # Menu Docker / Podman : bases du conteneur ERPLibre
     "ERPLibre databases": {
-        "fr": "Bases ERPLibre",
-        "en": "ERPLibre databases",
+        "fr": "🗄️ Bases ERPLibre",
+        "en": "🗄️ ERPLibre databases",
     },
     "Disk space - engine, container, reclaimable": {
         "fr": "💽 Espace disque - moteur, conteneur, récupérable",
@@ -27673,12 +27673,12 @@ TRANSLATIONS = {
     },
     # Tests longs — passage USB d'un deck simulé
     "USB passthrough, emulated deck: plan only (dry-run)": {
-        "fr": "Passage USB, deck simulé : le plan seulement (à blanc)",
-        "en": "USB passthrough, emulated deck: plan only (dry-run)",
+        "fr": "📝 Passage USB, deck simulé : le plan seulement (à blanc)",
+        "en": "📝 USB passthrough, emulated deck: plan only (dry-run)",
     },
     "USB passthrough, emulated deck: run it": {
-        "fr": "Passage USB, deck simulé : le lancer",
-        "en": "USB passthrough, emulated deck: run it",
+        "fr": "▶️ Passage USB, deck simulé : le lancer",
+        "en": "▶️ USB passthrough, emulated deck: run it",
     },
 }
 
