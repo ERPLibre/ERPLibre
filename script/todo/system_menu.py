@@ -935,6 +935,8 @@ class SystemMenuMixin:
             {"prompt_description": t("Swap memory")},
             {"section": t("Process resources")},
             {"prompt_description": t("File descriptors")},
+            {"section": t("Incidents and logs")},
+            {"prompt_description": t("System logs")},
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -962,6 +964,8 @@ class SystemMenuMixin:
                 self._system_swap()
             elif status == "10":
                 self._system_fd()
+            elif status == "11":
+                self._system_journal()
             else:
                 print(t("Command not found !"))
 

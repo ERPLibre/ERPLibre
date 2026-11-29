@@ -27106,6 +27106,315 @@ TRANSLATIONS = {
         "fr": "occupée par l'invité, cache compris",
         "en": "used by the guest, cache included",
     },
+    # Système : journaux
+    "Incidents and logs": {
+        "fr": "Incidents et journaux",
+        "en": "Incidents and logs",
+    },
+    "System logs": {
+        "fr": "📜 Journaux",
+        "en": "📜 Logs",
+    },
+    "Read the logs": {
+        "fr": "🔎 Lire les journaux",
+        "en": "🔎 Read the logs",
+    },
+    "Persistent journal": {
+        "fr": "💾 Journal persistant",
+        "en": "💾 Persistent journal",
+    },
+    "Period to read:": {
+        "fr": "Période à lire :",
+        "en": "Period to read:",
+    },
+    "Logs to read:": {
+        "fr": "Journaux à lire :",
+        "en": "Logs to read:",
+    },
+    "Minimum priority:": {
+        "fr": "Priorité minimale :",
+        "en": "Minimum priority:",
+    },
+    "Ready search:": {
+        "fr": "Recherche prête :",
+        "en": "Ready search:",
+    },
+    "Start (YYYY-MM-DD HH:MM, or HH:MM for today): ": {
+        "fr": "Début (AAAA-MM-JJ HH:MM, ou HH:MM pour aujourd'hui) : ",
+        "en": "Start (YYYY-MM-DD HH:MM, or HH:MM for today): ",
+    },
+    "End, Enter for now: ": {
+        "fr": "Fin, Entrée pour maintenant : ",
+        "en": "End, Enter for now: ",
+    },
+    "Regular expression: ": {
+        "fr": "Expression régulière : ",
+        "en": "Regular expression: ",
+    },
+    "Syslog identifier of the program: ": {
+        "fr": "Identifiant syslog du programme : ",
+        "en": "Syslog identifier of the program: ",
+    },
+    "The last hour": {
+        "fr": "La dernière heure",
+        "en": "The last hour",
+    },
+    "The last 24 hours": {
+        "fr": "Les dernières 24 heures",
+        "en": "The last 24 hours",
+    },
+    "Since midnight": {
+        "fr": "Depuis minuit",
+        "en": "Since midnight",
+    },
+    "Since the current boot": {
+        "fr": "Depuis le démarrage en cours",
+        "en": "Since the current boot",
+    },
+    "The previous boot": {
+        "fr": "Le démarrage précédent",
+        "en": "The previous boot",
+    },
+    "Between two dates": {
+        "fr": "Entre deux dates",
+        "en": "Between two dates",
+    },
+    "System services": {
+        "fr": "Services du système",
+        "en": "System services",
+    },
+    "My user services": {
+        "fr": "Mes services utilisateur",
+        "en": "My user services",
+    },
+    "Kernel messages": {
+        "fr": "Messages du noyau",
+        "en": "Kernel messages",
+    },
+    "Every priority": {
+        "fr": "Toutes les priorités",
+        "en": "Every priority",
+    },
+    "Warnings and worse": {
+        "fr": "Avertissements et pire",
+        "en": "Warnings and worse",
+    },
+    "Errors and worse": {
+        "fr": "Erreurs et pire",
+        "en": "Errors and worse",
+    },
+    "No search: the last lines": {
+        "fr": "Aucune recherche : les dernières lignes",
+        "en": "No search: the last lines",
+    },
+    "Out of memory (OOM killer)": {
+        "fr": "Mémoire épuisée (OOM killer)",
+        "en": "Out of memory (OOM killer)",
+    },
+    "Too many open files": {
+        "fr": "Trop de fichiers ouverts",
+        "en": "Too many open files",
+    },
+    "Crashes (segfault, abort, core dump)": {
+        "fr": "Plantages (segfault, abort, core dump)",
+        "en": "Crashes (segfault, abort, core dump)",
+    },
+    "One program, by its syslog identifier": {
+        "fr": "Un programme, par son identifiant syslog",
+        "en": "One program, by its syslog identifier",
+    },
+    "A regular expression": {
+        "fr": "Une expression régulière",
+        "en": "A regular expression",
+    },
+    "Choice, Enter for {n}: ": {
+        "fr": "Choix, Entrée pour {n} : ",
+        "en": "Choice, Enter for {n}: ",
+    },
+    "Not a valid choice:": {
+        "fr": "Choix invalide :",
+        "en": "Not a valid choice:",
+    },
+    "The start is not a date (YYYY-MM-DD HH:MM, or HH:MM for today).": {
+        "fr": "Le début n'est pas une date (AAAA-MM-JJ HH:MM, ou HH:MM pour aujourd'hui).",
+        "en": "The start is not a date (YYYY-MM-DD HH:MM, or HH:MM for today).",
+    },
+    "The end is not a date (YYYY-MM-DD HH:MM, or HH:MM for today).": {
+        "fr": "La fin n'est pas une date (AAAA-MM-JJ HH:MM, ou HH:MM pour aujourd'hui).",
+        "en": "The end is not a date (YYYY-MM-DD HH:MM, or HH:MM for today).",
+    },
+    "The end must come after the start.": {
+        "fr": "La fin doit venir après le début.",
+        "en": "The end must come after the start.",
+    },
+    "A regular expression is needed for this search.": {
+        "fr": "Cette recherche demande une expression régulière.",
+        "en": "A regular expression is needed for this search.",
+    },
+    "A program name is needed for this search.": {
+        "fr": "Cette recherche demande un nom de programme.",
+        "en": "A program name is needed for this search.",
+    },
+    "Read": {
+        "fr": "Lire",
+        "en": "Read",
+    },
+    "journalctl is not available on this system.": {
+        "fr": "journalctl n'est pas disponible sur ce système.",
+        "en": "journalctl is not available on this system.",
+    },
+    "{scope}: cannot be read from this account.": {
+        "fr": "{scope} : illisibles depuis ce compte.",
+        "en": "{scope}: cannot be read from this account.",
+    },
+    "Read them through sudo? (y/N): ": {
+        "fr": "Les lire par sudo ? (o/N) : ",
+        "en": "Read them through sudo? (y/N): ",
+    },
+    "sudo failed: nothing was read.": {
+        "fr": "sudo a échoué : rien n'a été lu.",
+        "en": "sudo failed: nothing was read.",
+    },
+    "journalctl could not be started:": {
+        "fr": "journalctl n'a pas pu être lancé :",
+        "en": "journalctl could not be started:",
+    },
+    "Reading stopped after {s} s: here is what was read.": {
+        "fr": "Lecture arrêtée après {s} s : voici ce qui a été lu.",
+        "en": "Reading stopped after {s} s: here is what was read.",
+    },
+    "Reading interrupted: here is what was read.": {
+        "fr": "Lecture interrompue : voici ce qui a été lu.",
+        "en": "Reading interrupted: here is what was read.",
+    },
+    "Reading abandoned: nothing is kept.": {
+        "fr": "Lecture abandonnée : rien n'est gardé.",
+        "en": "Reading abandoned: nothing is kept.",
+    },
+    "{n} more groups: open the output in less, or save it.": {
+        "fr": "{n} groupes de plus : ouvrir la sortie dans less, ou la sauver.",
+        "en": "{n} more groups: open the output in less, or save it.",
+    },
+    "journalctl ended with status {n}.": {
+        "fr": "journalctl a fini avec le statut {n}.",
+        "en": "journalctl ended with status {n}.",
+    },
+    "No entry found.": {
+        "fr": "Aucune entrée trouvée.",
+        "en": "No entry found.",
+    },
+    "Invalid regular expression:": {
+        "fr": "Expression régulière invalide :",
+        "en": "Invalid regular expression:",
+    },
+    "{programme}[{pid}] ×{nombre}, from {debut} to {fin}: {exemple}": {
+        "fr": "{programme}[{pid}] ×{nombre}, du {debut} au {fin} : {exemple}",
+        "en": "{programme}[{pid}] ×{nombre}, from {debut} to {fin}: {exemple}",
+    },
+    "Group number for its last {n} lines, Enter to skip: ": {
+        "fr": "Numéro d'un groupe pour ses {n} dernières lignes, Entrée pour passer : ",
+        "en": "Group number for its last {n} lines, Enter to skip: ",
+    },
+    "Open the full output in less? (y/N): ": {
+        "fr": "Ouvrir la sortie complète dans less ? (o/N) : ",
+        "en": "Open the full output in less? (y/N): ",
+    },
+    "Save this output in private/diagnostic/? (y/N): ": {
+        "fr": "Sauver cette sortie dans private/diagnostic/ ? (o/N) : ",
+        "en": "Save this output in private/diagnostic/? (y/N): ",
+    },
+    "This output was read as root: it may hold data of other accounts, and the saved file is readable by this account.": {
+        "fr": "Cette sortie a été lue en root : elle peut contenir des données d'autres comptes, et le fichier sauvé est lisible par ce compte.",
+        "en": "This output was read as root: it may hold data of other accounts, and the saved file is readable by this account.",
+    },
+    "Save it anyway? (y/N): ": {
+        "fr": "La sauver quand même ? (o/N) : ",
+        "en": "Save it anyway? (y/N): ",
+    },
+    "present": {
+        "fr": "présent",
+        "en": "present",
+    },
+    "absent (volatile journal)": {
+        "fr": "absent (journal volatil)",
+        "en": "absent (volatile journal)",
+    },
+    "unset (auto)": {
+        "fr": "non fixé (auto)",
+        "en": "unset (auto)",
+    },
+    "no file sets it": {
+        "fr": "aucun fichier ne le fixe",
+        "en": "no file sets it",
+    },
+    "unset (default)": {
+        "fr": "non fixé (défaut)",
+        "en": "unset (default)",
+    },
+    "Boots kept: {n}": {
+        "fr": "Démarrages gardés : {n}",
+        "en": "Boots kept: {n}",
+    },
+    "Space used: {size}": {
+        "fr": "Espace occupé : {size}",
+        "en": "Space used: {size}",
+    },
+    "Free space of /var/log: {size}": {
+        "fr": "Espace libre de /var/log : {size}",
+        "en": "Free space of /var/log: {size}",
+    },
+    "Default maximum: {size} (10 % of the file system, 4 GiB at most)": {
+        "fr": "Maximum par défaut : {size} (10 % du système de fichiers, 4 Gio au plus)",
+        "en": "Default maximum: {size} (10 % of the file system, 4 GiB at most)",
+    },
+    "The journal is persistent: it survives a restart.": {
+        "fr": "Le journal est persistant : il survit au redémarrage.",
+        "en": "The journal is persistent: it survives a restart.",
+    },
+    "The journal is volatile: it is lost at each restart.": {
+        "fr": "Le journal est volatil : il est perdu à chaque redémarrage.",
+        "en": "The journal is volatile: it is lost at each restart.",
+    },
+    "Make the journal persistent? (y/N): ": {
+        "fr": "Rendre le journal persistant ? (o/N) : ",
+        "en": "Make the journal persistent? (y/N): ",
+    },
+    "Maximum size of the journal, Enter for {size}: ": {
+        "fr": "Taille maximale du journal, Entrée pour {size} : ",
+        "en": "Maximum size of the journal, Enter for {size}: ",
+    },
+    "Change the size cap of the journal? (y/N): ": {
+        "fr": "Changer le plafond de taille du journal ? (o/N) : ",
+        "en": "Change the size cap of the journal? (y/N): ",
+    },
+    "Make the journal persistent": {
+        "fr": "Rendre le journal persistant",
+        "en": "Make the journal persistent",
+    },
+    "Change the size cap of the journal": {
+        "fr": "Changer le plafond de taille du journal",
+        "en": "Change the size cap of the journal",
+    },
+    "Remove the journald drop-ins written by ERPLibre": {
+        "fr": "Retirer les drop-ins journald écrits par ERPLibre",
+        "en": "Remove the journald drop-ins written by ERPLibre",
+    },
+    "Choice, Enter to do nothing: ": {
+        "fr": "Choix, Entrée pour ne rien faire : ",
+        "en": "Choice, Enter to do nothing: ",
+    },
+    "The size is a number followed by K, M or G (e.g. 500M).": {
+        "fr": "La taille s'écrit comme un nombre suivi de K, M ou G (par exemple 500M).",
+        "en": "The size is a number followed by K, M or G (e.g. 500M).",
+    },
+    "The journal is already persistent: only its size cap changes.": {
+        "fr": "Le journal est déjà persistant : seul son plafond de taille change.",
+        "en": "The journal is already persistent: only its size cap changes.",
+    },
+    "The free space of /var/log is under four times this cap.": {
+        "fr": "L'espace libre de /var/log est sous quatre fois ce plafond.",
+        "en": "The free space of /var/log is under four times this cap.",
+    },
 }
 
 
