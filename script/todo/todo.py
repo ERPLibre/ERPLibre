@@ -199,6 +199,8 @@ from script.todo import erplibre_home_status
 from script.todo.streamdeck_menu import RACINE as ERPLIBRE_HOME_RACINE
 from script.todo.streamdeck_menu import StreamDeckMenuMixin
 from script.todo.studio_menu import StudioMenuMixin
+from script.todo.system_fd_menu import SystemFdMenuMixin
+from script.todo.system_journal_menu import SystemJournalMenuMixin
 from script.todo.system_menu import SystemMenuMixin
 from script.todo.todo_couleur import bleu_poudre, quitter, retour
 from script.todo.todo_i18n import get_lang, lang_is_configured, set_lang, t
@@ -298,6 +300,8 @@ class TODO(
     SshKeyMenuMixin,
     StreamDeckMenuMixin,
     SystemMenuMixin,
+    SystemFdMenuMixin,
+    SystemJournalMenuMixin,
 ):
     def __init__(self):
         self.dir_path = None
@@ -1397,6 +1401,8 @@ class TODO(
         "prompt_execute_system": "System",
         "_system_conteneurs": "Containers",
         "_system_swap": "Swap memory",
+        "_system_fd": "File descriptors",
+        "_system_journal": "Logs",
         "_container_service": "Service",
         "_container_compose": "Compose",
         "_container_erplibre": "ERPLibre container",

@@ -45,6 +45,10 @@ frontière.
 | `qemu_manage.py` | cycle de vie, disques, matériel, nettoyage, adresses |
 | `qemu_access.py` | SSH, tunnels, consoles, émulateur Android |
 | `proxmox_menu.py` | la même chose, sur un hôte Proxmox VE DISTANT |
+| `system_menu.py` | le menu Système, rangé en sections : vue d'ensemble, disque, mémoire, ressources des processus, incidents et journaux |
+| `system_fd.py`, `system_fd_menu.py` | les descripteurs ouverts par processus, la surveillance, `prlimit` et la limite par défaut de la session |
+| `system_journal.py`, `system_journal_menu.py` | les requêtes `journalctl`, le regroupement, les recherches prêtes, la persistance du journal |
+| `system_plan_menu.py`, `system_conf.py`, `system_rapport.py` | le protocole commun de confirmation, la priorité des configurations systemd, les rapports sauvés dans `private/diagnostic/` |
 
 Les deux formulaires de déploiement — libvirt ici, Proxmox ailleurs — posent
 les mêmes questions : ils partagent donc un socle au lieu d'en garder chacun

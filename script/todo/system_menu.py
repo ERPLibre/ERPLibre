@@ -15,7 +15,6 @@ celles des autres fichiers, elles s'appellent donc par « self. ».
 """
 
 import collections
-import datetime
 import os
 import shlex
 import subprocess
@@ -30,6 +29,7 @@ from script.todo import (
     system_cpu,
     system_diagnostic,
     system_gpu,
+    system_rapport,
 )
 from script.todo import system_swap as ss
 from script.todo.todo_i18n import t
@@ -913,7 +913,9 @@ class SystemMenuMixin:
     def prompt_execute_system(self):
         print(f"🤖 {t('System and disk space!')}")
         choices = [
+            {"section": t("Overview")},
             {"prompt_description": t("System diagnostic")},
+            {"section": t("Disk")},
             {"prompt_description": t("Space to reclaim")},
             {
                 "prompt_description": t(
@@ -927,9 +929,14 @@ class SystemMenuMixin:
                 )
             },
             {"prompt_description": t("Containers - size and cleanup")},
+            {"section": t("Memory")},
             {"prompt_description": t("CPU memory per process")},
             {"prompt_description": t("GPU memory per process")},
             {"prompt_description": t("Swap memory")},
+            {"section": t("Process resources")},
+            {"prompt_description": t("File descriptors")},
+            {"section": t("Incidents and logs")},
+            {"prompt_description": t("System logs")},
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -955,6 +962,10 @@ class SystemMenuMixin:
                 self._system_gpu()
             elif status == "9":
                 self._system_swap()
+            elif status == "10":
+                self._system_fd()
+            elif status == "11":
+                self._system_journal()
             else:
                 print(t("Command not found !"))
 
@@ -967,12 +978,7 @@ class SystemMenuMixin:
             input(t("Save this report in private/diagnostic/? (y/N): "))
         ):
             return
-        dossier = os.path.join("private", "diagnostic")
-        os.makedirs(dossier, exist_ok=True)
-        nom = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S") + ".txt"
-        chemin = os.path.join(dossier, nom)
-        with open(chemin, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(lignes) + "\n")
+        chemin = system_rapport.sauver("diagnostic", lignes)
         print(f"  ✓ {t('Report saved:')} {chemin}")
 
     def _system_cpu(self):

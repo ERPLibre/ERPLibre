@@ -1,0 +1,558 @@
+#!/usr/bin/env python3
+# © 2026 TechnoLibre (http://www.technolibre.ca)
+# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
+"""Menu Système › Descripteurs de fichiers : les processus les plus proches
+de leur limite, le détail d'un processus, sa surveillance, et les deux plans
+de limite (un processus par prlimit, la session par un drop-in systemd).
+
+Les lectures et les plans viennent de system_fd, sans phrase : ce fichier
+traduit leurs codes par RAISONS_FD et ALERTES_FD, pose les questions, et
+passe les plans à system_plan_menu.appliquer.
+
+Mixin de la classe TODO : ses méthodes vivent sur la même instance que
+celles des autres fichiers, elles s'appellent donc par « self. ».
+"""
+
+import datetime
+import hashlib
+import os
+import shlex
+import tempfile
+import time
+
+import click
+
+from script.todo import system_fd, system_plan_menu, system_rapport
+from script.todo.system_menu import affichable, duree, entier
+from script.todo.todo_i18n import t
+
+# Chaque refus de plan_prlimit et de plan_session -> sa clé de traduction ;
+# les champs {…} reçoivent les « details » du plan. « nixos » n'est pas un
+# refus : le plan porte alors l'extrait à copier.
+RAISONS_FD = {
+    "pid-1": "PID 1 is the init of the system: its limit is not changed from here.",
+    "kernel-thread": "{nom} ({pid}) is a kernel thread: it has no descriptor limit to change.",
+    "unknown-open": "The open descriptors of {nom} ({pid}) cannot be counted from this account, so the margin cannot be checked: see the whole machine (sudo).",
+    "soft-above-hard": "The soft limit {soft} cannot exceed the hard limit.",
+    "above-nr-open": "The limit asked exceeds fs.nr_open, the kernel maximum of {max} descriptors per process.",
+    "below-margin": "{nom} ({pid}) needs a soft limit of at least {min}: its open descriptors plus a margin of 25 %, 64 at least.",
+    "lower-other-account": "{nom} ({pid}) belongs to another account: its limit is never lowered from here.",
+    "below-floor": "A session needs a soft limit of at least 1024 and a hard limit of at least 4096.",
+    "above-manager-hard": "The hard limit {hard} exceeds that of the user manager (systemd --user), {max}: it would be cut down without a word.",
+    "pid-changed": "Process {pid} is no longer {nom}: its number was reused or it started another program. Nothing was run.",
+    "no-user-manager": "No user manager (systemd --user) runs for this account: a default limit of the session would apply to nothing.",
+}
+
+# Chaque mise en garde des deux plans -> sa clé de traduction ; les champs
+# viennent de l'alerte, puis des details du plan.
+ALERTES_FD = {
+    "lower-hard": "Lowering the hard limit cannot be undone without root: {nom} ({pid}) can never raise it again.",
+    "above-1m": "Above 1048576, some programs loop over close() up to the limit and slow down.",
+    "lost-on-restart": "The change is lost when {nom} restarts.",
+    "lower-session": "This lowers the default limit of the session: too low a value can keep the desktop from starting. Repair it from a text console (Ctrl+Alt+F3) with the revert command.",
+    "unknown-current": "The current limit of the session cannot be read: this may lower it, and too low a value can keep the desktop from starting. Repair it from a text console (Ctrl+Alt+F3) with the revert command.",
+    "select-soft": "A soft limit above 1024 breaks the programs that still use select() (FD_SETSIZE): this is why systemd keeps 1024.",
+    "big-soft": "A soft limit above 65536 is rarely needed: the limit of a single process is a narrower change.",
+    "overridden": "{path} applies after this file and overrides it: the new value has no effect while it sets the limit.",
+    "open-sessions": "Other sessions of this account are open (ssh, tmux): the new value waits until they are all closed.",
+    "relogin": "Only the processes started afterwards get the new limit.",
+}
+
+# Les mises en garde qui exigent un second oui : une baisse sans retour, ou
+# qui peut empêcher le bureau de démarrer.
+DEUX_FOIS_FD = frozenset({"lower-hard", "lower-session", "unknown-current"})
+
+# La valeur par défaut du noyau pour fs.nr_open (1024 * 1024), prise quand
+# la vue ne l'a pas lue.
+NR_OPEN_DEFAUT = 1048576
+
+INTERVALLE_DEFAUT = 5
+DUREE_DEFAUT_MIN = 10
+
+# Rendu par _system_fd_nombre quand la saisie est vide sans défaut, n'est
+# pas un nombre, ou est interrompue.
+_ANNULE = object()
+
+
+def delai(secondes):
+    """Le temps estimé avant la limite : en secondes sous une minute, où
+    `duree` arrondirait à « 0 min », sinon par `duree`."""
+    if secondes < 60:
+        return t("{n} seconds").format(n=int(secondes))
+    return duree(secondes)
+
+
+def _limite(valeur):
+    "Une limite pour l'affichage : None (illimitée) devient « ∞ »."
+    return "∞" if valeur is None else str(valeur)
+
+
+def type_dominant(types):
+    """« type (nombre) » du type le plus nombreux, hors sous-types
+    « anon:… » ; « — » sans répartition. À égalité, l'ordre de
+    system_fd.TYPES départage."""
+    genres = [g for g in types if ":" not in g]
+    if not genres:
+        return "—"
+    rang = {g: i for i, g in enumerate(system_fd.TYPES)}
+    g = min(genres, key=lambda g: (-types[g], rang.get(g, len(rang))))
+    return f"{affichable(g)} ({types[g]})"
+
+
+def lignes_palmares(vue, n=15):
+    """Les `n` premiers processus de `vue` (lister ou lister_sudo), une
+    ligne numérotée chacun : pid, nom, ouverts/soft, pourcentage, type
+    dominant. Suivent les illisibles, hidepid s'il s'applique, le total du
+    système (file-nr, nr_open), puis la commande équivalente."""
+    lignes = [
+        f"  {'':4} {'PID':>7}  {t('Name'):<16} {t('open/soft'):>15}"
+        f" {'%':>8}  {t('main type')}"
+    ]
+    premiers = vue["processus"][:n]
+    for i, p in enumerate(premiers, 1):
+        pct = "—" if p["pourcentage"] is None else f"{p['pourcentage']:.1f} %"
+        compte = f"{p['ouverts']}/{_limite(p['soft'])}"
+        lignes.append(
+            f"  {f'[{i}]':>4} {p['pid']:>7}  {affichable(p['nom']):<16.16}"
+            f" {compte:>15} {pct:>8}  {type_dominant(p['types'])}"
+        )
+    if not premiers:
+        lignes.append(f"  {t('No process to show.')}")
+    if vue["illisibles"]:
+        lignes.append(
+            "  "
+            + t(
+                "{n} processes cannot be read (other accounts, or not dumpable): see the whole machine (sudo) to count them."
+            ).format(n=vue["illisibles"])
+        )
+    if vue["hidepid"]:
+        lignes.append(
+            "  "
+            + t(
+                "/proc is mounted with hidepid: the processes of other accounts are invisible, not only unreadable."
+            )
+        )
+    s = vue["systeme"]
+    lignes.append(
+        "  "
+        + t(
+            "Whole system: {alloues} descriptors allocated out of {max} (fs.file-nr), at most {nr_open} per process (fs.nr_open)."
+        ).format(
+            **{
+                cle: "?" if s.get(cle) is None else s[cle]
+                for cle in ("alloues", "max", "nr_open")
+            }
+        )
+    )
+    pid = premiers[0]["pid"] if premiers else "PID"
+    lignes.append(
+        f"  {t('Equivalent:')} ls /proc/{pid}/fd | wc -l ;"
+        f" grep 'open files' /proc/{pid}/limits"
+    )
+    return lignes
+
+
+class SystemFdMenuMixin:
+    def _system_fd(self):
+        """Le sous-menu des descripteurs de fichiers."""
+        choices = [
+            {"prompt_description": t("Processes closest to their limit")},
+            {"prompt_description": t("Descriptors of one process")},
+            {"prompt_description": t("Watch a process")},
+            {"prompt_description": t("Limit of a process")},
+            {"prompt_description": t("Default limit of the session")},
+        ]
+        help_info = self.fill_help_info(choices)
+        while True:
+            status = click.prompt(help_info)
+            print()
+            if status == "0":
+                return False
+            elif status == "1":
+                self._system_fd_palmares()
+            elif status == "2":
+                self._system_fd_detail()
+            elif status == "3":
+                self._system_fd_surveiller()
+            elif status == "4":
+                self._system_fd_prlimit()
+            elif status == "5":
+                self._system_fd_session()
+            else:
+                print(t("Command not found !"))
+
+    def _system_fd_nombre(self, invite, vide=_ANNULE):
+        """L'entier tapé ; `vide` sur Entrée ; _ANNULE pour ce qui n'est
+        pas un entier positif écrit en chiffres, ou sur EOF et Ctrl-C."""
+        try:
+            reponse = input(invite).strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return _ANNULE
+        if not reponse:
+            return vide
+        valeur = entier(reponse)
+        if valeur is None:
+            print(f"  ⚠ {t('Not a number:')} {affichable(reponse)}")
+            return _ANNULE
+        return valeur
+
+    def _system_fd_sudo_oui(self):
+        """Montre la commande sudo, puis le nombre de lignes et le sha256
+        du programme que root lira sur son entrée standard, AVANT de
+        demander. « v » affiche ce programme et repose la question ; non
+        par défaut, et non sur EOF ou Ctrl-C."""
+        code = system_fd.code_sudo()
+        print(
+            f"  {t('Will execute:')} sudo -v ; sudo -n -- python3 -I -"
+            f" <{t('read-only reading of /proc/*/fd and /proc/*/limits')}>"
+        )
+        print(
+            "  "
+            + t("Program passed on stdin: {n} lines, sha256 {sha}").format(
+                n=len(code.splitlines()),
+                sha=hashlib.sha256(code.encode("utf-8")).hexdigest(),
+            )
+        )
+        while True:
+            try:
+                reponse = input(
+                    t(
+                        "See the whole machine (sudo)? v shows the program. (y/N/v): "
+                    )
+                )
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return False
+            if reponse.strip().lower() != "v":
+                return self._is_yes(reponse)
+            for ligne in code.splitlines():
+                print(f"    │ {ligne}")
+
+    def _system_fd_vue(self):
+        """Les processus du compte, ou de toute la machine si l'on accepte
+        sudo. Un refus de sudo, un Ctrl-C au mot de passe ou un plantage du
+        programme lancé en root (sa trace est affichée) ramènent à la vue
+        du compte."""
+        if self._system_fd_sudo_oui():
+            vue = None
+            try:
+                vue = system_fd.lister_sudo()
+            except system_fd.ErreurSudo as e:
+                print(f"  ⚠ {t('The program run as root failed:')}")
+                for ligne in e.trace.splitlines()[:20]:
+                    print(f"    {affichable(ligne)}")
+            if vue is not None:
+                return vue
+            print(f"  ⚠ {t('sudo failed: showing what reads without root.')}")
+        return system_fd.lister(uid=os.getuid(), detail=True)
+
+    def _system_fd_choisir(self, vue):
+        """Le processus dont on tape le numéro dans le palmarès de `vue` ;
+        None pour annuler ou pour un numéro hors de la liste."""
+        lignes = lignes_palmares(vue)
+        print("\n".join(lignes))
+        premiers = vue["processus"][:15]
+        if not premiers:
+            return None
+        numero = self._system_fd_nombre(t("Process number, Enter to cancel: "))
+        if numero is _ANNULE or not 1 <= numero <= len(premiers):
+            return None
+        return premiers[numero - 1]
+
+    def _system_fd_palmares(self):
+        lignes = lignes_palmares(self._system_fd_vue())
+        print("\n".join(lignes))
+        print()
+        if not system_plan_menu.oui(
+            self, t("Save this report in private/diagnostic/? (y/N): ")
+        ):
+            return
+        chemin = system_rapport.sauver("descripteurs", lignes)
+        print(f"  ✓ {t('Report saved:')} {chemin}")
+
+    def _system_fd_detail(self):
+        """La répartition par type des descripteurs d'un processus choisi,
+        relue à neuf, du type le plus nombreux au moins nombreux."""
+        cible = self._system_fd_choisir(self._system_fd_vue())
+        if cible is None:
+            return
+        p = system_fd.processus(cible["pid"], detail=True)
+        if p is None:
+            print(f"  ⚠ {t('The process is gone.')}")
+            return
+        print(
+            "  "
+            + t(
+                "{nom} ({pid}): {ouverts} open, soft limit {soft}, hard {hard}."
+            ).format(
+                nom=affichable(p["nom"]),
+                pid=p["pid"],
+                ouverts="?" if p["ouverts"] is None else p["ouverts"],
+                soft=_limite(p["soft"]),
+                hard=_limite(p["hard"]),
+            )
+        )
+        if not p["lisible"]:
+            print(
+                f"  ⚠ {t('Its descriptors cannot be read from this account.')}"
+            )
+            return
+        for genre, nombre in sorted(
+            p["types"].items(), key=lambda kv: (-kv[1], kv[0])
+        ):
+            print(f"    {affichable(genre):<24} {nombre:>7}")
+        print(f"  {t('Equivalent:')} ls -l /proc/{p['pid']}/fd")
+        print()
+
+    def _system_fd_surveiller(self, dormir=time.sleep, horloge=time.monotonic):
+        """Un échantillon du nombre de descripteurs d'un processus toutes
+        les `intervalle` secondes pendant la durée choisie, puis la
+        tendance et le temps estimé avant la limite soft. Ctrl-C arrête la
+        boucle et affiche le bilan. Les dates viennent de `horloge`, une
+        horloge monotone, et non du nombre d'attentes : une lecture lente
+        ne fausse pas le rythme."""
+        cible = self._system_fd_choisir(self._system_fd_vue())
+        if cible is None:
+            return
+        intervalle = self._system_fd_nombre(
+            t("Interval in seconds, Enter for {value}: ").format(
+                value=INTERVALLE_DEFAUT
+            ),
+            vide=INTERVALLE_DEFAUT,
+        )
+        if intervalle is _ANNULE or intervalle < 1:
+            return
+        minutes = self._system_fd_nombre(
+            t("Duration in minutes, Enter for {value}: ").format(
+                value=DUREE_DEFAUT_MIN
+            ),
+            vide=DUREE_DEFAUT_MIN,
+        )
+        if minutes is _ANNULE or minutes < 1:
+            return
+        print(
+            "  "
+            + t("Watching {nom} ({pid}), Ctrl-C to stop.").format(
+                nom=affichable(cible["nom"]), pid=cible["pid"]
+            )
+        )
+        echantillons = []
+        soft = cible["soft"]
+        debut = None
+        try:
+            while True:
+                p = system_fd.processus(cible["pid"])
+                if (
+                    p is None
+                    or p["starttime"] != cible["starttime"]
+                    or p["ouverts"] is None
+                ):
+                    print(
+                        f"  ⚠ {t('The process ended, changed, or cannot be read: watch stopped.')}"
+                    )
+                    break
+                maintenant = horloge()
+                if debut is None:
+                    debut = maintenant
+                ecoule = maintenant - debut
+                soft = p["soft"]
+                echantillons.append((ecoule, p["ouverts"]))
+                pct = (
+                    "—"
+                    if p["pourcentage"] is None
+                    else f"{p['pourcentage']:.1f} %"
+                )
+                print(
+                    f"  {ecoule:>7.0f} s  {p['ouverts']:>7}/{_limite(soft)}"
+                    f"  {pct}"
+                )
+                if ecoule >= minutes * 60:
+                    break
+                dormir(intervalle)
+        except KeyboardInterrupt:
+            print()
+        self._system_fd_bilan(echantillons, soft)
+
+    def _system_fd_bilan(self, echantillons, soft):
+        """La tendance des échantillons et le temps estimé avant `soft`."""
+        print(f"  {t('Summary:')}")
+        tend = system_fd.tendance(echantillons, soft)
+        if tend["pente_min"] is None:
+            print(f"  {t('Not enough samples for a trend.')}")
+            return
+        print(
+            "  "
+            + t("Trend: {pente} descriptors per minute.").format(
+                pente=f"{tend['pente_min']:+.1f}"
+            )
+        )
+        if tend["eta_s"] is not None:
+            print(
+                "  "
+                + t(
+                    "At this rate, the soft limit is reached in {duree}."
+                ).format(duree=delai(tend["eta_s"]))
+            )
+        elif tend["pente_min"] <= 0:
+            print(f"  {t('No growth: the limit is not getting closer.')}")
+        print()
+
+    def _system_fd_prlimit(self):
+        """Changer la limite d'un processus choisi dans le palmarès : la
+        soft, et la hard si on la tape. Le plan de plan_prlimit passe par
+        system_plan_menu.appliquer ; juste avant d'exécuter, le pid est
+        revérifié (meme_processus), puis la limite est relue."""
+        vue = self._system_fd_vue()
+        cible = self._system_fd_choisir(vue)
+        if cible is None:
+            return
+        print(
+            "  "
+            + t("Current limit: soft {soft}, hard {hard}.").format(
+                soft=_limite(cible["soft"]), hard=_limite(cible["hard"])
+            )
+        )
+        soft = self._system_fd_nombre(t("New soft limit, Enter to cancel: "))
+        if soft is _ANNULE:
+            return
+        hard = self._system_fd_nombre(
+            t("New hard limit, Enter to keep {hard}: ").format(
+                hard=_limite(cible["hard"])
+            ),
+            vide=None,
+        )
+        if hard is _ANNULE:
+            return
+        nr_open = vue["systeme"].get("nr_open") or NR_OPEN_DEFAUT
+        res = system_fd.plan_prlimit(cible, soft, hard, nr_open, os.getuid())
+
+        def avant():
+            if system_fd.meme_processus(cible):
+                return True
+            print(
+                "  ⚠ "
+                + system_plan_menu.message(RAISONS_FD, "pid-changed", cible)
+            )
+            return False
+
+        if not system_plan_menu.appliquer(
+            self, res, RAISONS_FD, ALERTES_FD, DEUX_FOIS_FD, avant
+        ):
+            return
+        p = system_fd.processus(cible["pid"])
+        if p is None:
+            print(f"  ⚠ {t('The process is gone.')}")
+            return
+        print(
+            "  "
+            + t("Limit now: soft {soft}, hard {hard}.").format(
+                soft=_limite(p["soft"]), hard=_limite(p["hard"])
+            )
+        )
+
+    def _system_fd_session(self):
+        """La limite par défaut des services de la session : l'état (les
+        fichiers qui la fixent dans l'ordre, les sessions ouvertes, le
+        linger), les nouvelles valeurs, puis le plan de plan_session. Sans
+        gestionnaire utilisateur, le refus vient avant toute question. La
+        commande de retour s'affiche, et se sauve dans private/diagnostic/
+        avant toute écriture. Après coup, daemon-reload est proposé, et
+        l'état relu dit si la valeur est en vigueur."""
+        etat = system_fd.etat_session()
+        if etat["lecture_ok"]:
+            actuel = t(
+                "Current default of the session: soft {soft}, hard {hard}."
+            ).format(soft=_limite(etat["soft"]), hard=_limite(etat["hard"]))
+        else:
+            actuel = t(
+                "Current default of the session: soft {soft}, hard {hard}."
+            ).format(soft=t("unavailable"), hard=t("unavailable"))
+        print(f"  {actuel}")
+        if system_fd.sans_gestionnaire(etat):
+            print(
+                "  ⚠ "
+                + system_plan_menu.message(RAISONS_FD, "no-user-manager", {})
+            )
+            return
+        if etat["setters"]:
+            print(
+                f"  {t('Set by, in order of application (the last one wins):')}"
+            )
+            for s in etat["setters"]:
+                print(
+                    f"    {affichable(s['path'])} ({affichable(s['value'])})"
+                )
+        else:
+            print(f"  {t('No file sets it: the systemd default applies.')}")
+        print(
+            "  "
+            + t("Open sessions of this account: {n}").format(
+                n=etat["sessions"]
+            )
+        )
+        if etat["linger"]:
+            print(
+                f"  {t('Linger is on: the user manager outlives the sessions and keeps the old limit until it restarts.')}"
+            )
+        else:
+            print(f"  {t('Linger is off.')}")
+        print(
+            f"  {t('A narrower change is safer: the limit of a single process [4] touches nothing else.')}"
+        )
+        soft = self._system_fd_nombre(
+            t("New soft limit of the session, Enter to cancel: ")
+        )
+        if soft is _ANNULE:
+            return
+        if etat["lecture_ok"] and etat["hard"] is not None:
+            hard = self._system_fd_nombre(
+                t("New hard limit of the session, Enter for {hard}: ").format(
+                    hard=etat["hard"]
+                ),
+                vide=etat["hard"],
+            )
+        else:
+            hard = self._system_fd_nombre(
+                t("New hard limit of the session, Enter to cancel: ")
+            )
+        if hard is _ANNULE:
+            return
+        with tempfile.TemporaryDirectory(prefix="erplibre_nofile_") as dossier:
+            stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+            res = system_fd.plan_session(etat, soft, hard, dossier, stamp)
+            retour = [shlex.join(c) for c in res["details"].get("revert", [])]
+            if res["ok"] and retour:
+                print(
+                    f"  {t('To undo it, from a text console (Ctrl+Alt+F3) if the desktop no longer starts:')}"
+                )
+                for ligne in retour:
+                    print(f"    {ligne}")
+
+            def avant():
+                chemin = system_rapport.sauver("retour_limite_session", retour)
+                print(f"  ✓ {t('Revert command saved:')} {chemin}")
+                return True
+
+            if not system_plan_menu.appliquer(
+                self, res, RAISONS_FD, ALERTES_FD, DEUX_FOIS_FD, avant
+            ):
+                return
+        recharger = system_fd.plan_recharger()
+        for cmd in recharger:
+            print(f"  {t('Will execute:')} {shlex.join(cmd)}")
+        if system_plan_menu.oui(
+            self, t("Reload the user manager now? (y/N): ")
+        ):
+            for cmd in recharger:
+                if self.execute.exec_command_live(
+                    shlex.join(cmd), source_erplibre=False
+                ):
+                    print(f"  ⚠ {t('Command failed:')} {shlex.join(cmd)}")
+                    break
+        if system_fd.en_vigueur(system_fd.etat_session(), soft, hard):
+            print(f"  ✓ {t('The new limit is in effect.')}")
+        else:
+            print(
+                f"  ⚠ {t('The new limit is not yet in effect: restart the graphical session.')}"
+            )

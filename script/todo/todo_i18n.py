@@ -9172,6 +9172,7 @@ TRANSLATIONS = {
     "cores": {"fr": "cœurs", "en": "cores"},
     "Memory": {"fr": "Mémoire", "en": "Memory"},
     "Disk": {"fr": "Disque", "en": "Disk"},
+    "Overview": {"fr": "Vue d'ensemble", "en": "Overview"},
     "Network": {"fr": "Réseau", "en": "Network"},
     "Battery": {"fr": "Batterie", "en": "Battery"},
     "Temperature": {"fr": "Température", "en": "Temperature"},
@@ -25867,6 +25868,299 @@ TRANSLATIONS = {
             "data_dir is not consulted."
         ),
     },
+    # Système : descripteurs de fichiers
+    "Confirm a second time, knowing this risk? (y/N): ": {
+        "fr": "Confirmer une seconde fois, en connaissant ce risque ? (o/N) : ",
+        "en": "Confirm a second time, knowing this risk? (y/N): ",
+    },
+    "Process resources": {
+        "fr": "Ressources des processus",
+        "en": "Process resources",
+    },
+    "File descriptors": {
+        "fr": "📂 Descripteurs de fichiers",
+        "en": "📂 File descriptors",
+    },
+    "Processes closest to their limit": {
+        "fr": "🔝 Processus les plus proches de leur limite",
+        "en": "🔝 Processes closest to their limit",
+    },
+    "Descriptors of one process": {
+        "fr": "🔎 Détail d'un processus",
+        "en": "🔎 Descriptors of one process",
+    },
+    "Watch a process": {
+        "fr": "⏱ Surveiller un processus",
+        "en": "⏱ Watch a process",
+    },
+    "Limit of a process": {
+        "fr": "🔧 Limite d'un processus",
+        "en": "🔧 Limit of a process",
+    },
+    "Default limit of the session": {
+        "fr": "🖥 Limite par défaut de la session",
+        "en": "🖥 Default limit of the session",
+    },
+    "See the whole machine (sudo)? v shows the program. (y/N/v): ": {
+        "fr": "Voir toute la machine (sudo) ? v montre le programme. (o/N/v) : ",
+        "en": "See the whole machine (sudo)? v shows the program. (y/N/v): ",
+    },
+    "Program passed on stdin: {n} lines, sha256 {sha}": {
+        "fr": "Programme passé sur l'entrée standard : {n} lignes, sha256 {sha}",
+        "en": "Program passed on stdin: {n} lines, sha256 {sha}",
+    },
+    "{n} seconds": {
+        "fr": "{n} secondes",
+        "en": "{n} seconds",
+    },
+    "No user manager (systemd --user) runs for this account: a default limit of the session would apply to nothing.": {
+        "fr": "Aucun gestionnaire utilisateur (systemd --user) ne tourne pour ce compte : une limite par défaut de la session ne s'appliquerait à rien.",
+        "en": "No user manager (systemd --user) runs for this account: a default limit of the session would apply to nothing.",
+    },
+    "read-only reading of /proc/*/fd and /proc/*/limits": {
+        "fr": "lecture seule de /proc/*/fd et /proc/*/limits",
+        "en": "read-only reading of /proc/*/fd and /proc/*/limits",
+    },
+    "The program run as root failed:": {
+        "fr": "Le programme lancé en root a échoué :",
+        "en": "The program run as root failed:",
+    },
+    "Process number, Enter to cancel: ": {
+        "fr": "Numéro du processus, Entrée pour annuler : ",
+        "en": "Process number, Enter to cancel: ",
+    },
+    "open/soft": {
+        "fr": "ouverts/soft",
+        "en": "open/soft",
+    },
+    "main type": {
+        "fr": "type dominant",
+        "en": "main type",
+    },
+    "No process to show.": {
+        "fr": "Aucun processus à montrer.",
+        "en": "No process to show.",
+    },
+    "{n} processes cannot be read (other accounts, or not dumpable): see the whole machine (sudo) to count them.": {
+        "fr": "{n} processus illisibles (autres comptes, ou non « dumpables ») : voir toute la machine (sudo) pour les compter.",
+        "en": "{n} processes cannot be read (other accounts, or not dumpable): see the whole machine (sudo) to count them.",
+    },
+    "/proc is mounted with hidepid: the processes of other accounts are invisible, not only unreadable.": {
+        "fr": "/proc est monté avec hidepid : les processus des autres comptes y sont invisibles, pas seulement fermés à la lecture.",
+        "en": "/proc is mounted with hidepid: the processes of other accounts are invisible, not only unreadable.",
+    },
+    "Whole system: {alloues} descriptors allocated out of {max} (fs.file-nr), at most {nr_open} per process (fs.nr_open).": {
+        "fr": "Tout le système : {alloues} descripteurs alloués sur {max} (fs.file-nr), au plus {nr_open} par processus (fs.nr_open).",
+        "en": "Whole system: {alloues} descriptors allocated out of {max} (fs.file-nr), at most {nr_open} per process (fs.nr_open).",
+    },
+    "Equivalent:": {
+        "fr": "Équivalent :",
+        "en": "Equivalent:",
+    },
+    "The process is gone.": {
+        "fr": "Le processus a disparu.",
+        "en": "The process is gone.",
+    },
+    "{nom} ({pid}): {ouverts} open, soft limit {soft}, hard {hard}.": {
+        "fr": "{nom} ({pid}) : {ouverts} ouverts, limite soft {soft}, hard {hard}.",
+        "en": "{nom} ({pid}): {ouverts} open, soft limit {soft}, hard {hard}.",
+    },
+    "Its descriptors cannot be read from this account.": {
+        "fr": "Ses descripteurs ne se lisent pas depuis ce compte.",
+        "en": "Its descriptors cannot be read from this account.",
+    },
+    "Interval in seconds, Enter for {value}: ": {
+        "fr": "Intervalle en secondes, Entrée pour {value} : ",
+        "en": "Interval in seconds, Enter for {value}: ",
+    },
+    "Duration in minutes, Enter for {value}: ": {
+        "fr": "Durée en minutes, Entrée pour {value} : ",
+        "en": "Duration in minutes, Enter for {value}: ",
+    },
+    "Watching {nom} ({pid}), Ctrl-C to stop.": {
+        "fr": "Surveillance de {nom} ({pid}), Ctrl-C pour arrêter.",
+        "en": "Watching {nom} ({pid}), Ctrl-C to stop.",
+    },
+    "The process ended, changed, or cannot be read: watch stopped.": {
+        "fr": "Le processus s'est terminé, a changé ou ne se lit plus : surveillance arrêtée.",
+        "en": "The process ended, changed, or cannot be read: watch stopped.",
+    },
+    "Summary:": {
+        "fr": "Bilan :",
+        "en": "Summary:",
+    },
+    "Not enough samples for a trend.": {
+        "fr": "Trop peu d'échantillons pour une tendance.",
+        "en": "Not enough samples for a trend.",
+    },
+    "Trend: {pente} descriptors per minute.": {
+        "fr": "Tendance : {pente} descripteurs par minute.",
+        "en": "Trend: {pente} descriptors per minute.",
+    },
+    "At this rate, the soft limit is reached in {duree}.": {
+        "fr": "À ce rythme, la limite soft est atteinte dans {duree}.",
+        "en": "At this rate, the soft limit is reached in {duree}.",
+    },
+    "No growth: the limit is not getting closer.": {
+        "fr": "Aucune hausse : la limite ne se rapproche pas.",
+        "en": "No growth: the limit is not getting closer.",
+    },
+    "Current limit: soft {soft}, hard {hard}.": {
+        "fr": "Limite actuelle : soft {soft}, hard {hard}.",
+        "en": "Current limit: soft {soft}, hard {hard}.",
+    },
+    "New soft limit, Enter to cancel: ": {
+        "fr": "Nouvelle limite soft, Entrée pour annuler : ",
+        "en": "New soft limit, Enter to cancel: ",
+    },
+    "New hard limit, Enter to keep {hard}: ": {
+        "fr": "Nouvelle limite hard, Entrée pour garder {hard} : ",
+        "en": "New hard limit, Enter to keep {hard}: ",
+    },
+    "Limit now: soft {soft}, hard {hard}.": {
+        "fr": "Limite désormais : soft {soft}, hard {hard}.",
+        "en": "Limit now: soft {soft}, hard {hard}.",
+    },
+    "Current default of the session: soft {soft}, hard {hard}.": {
+        "fr": "Défaut actuel de la session : soft {soft}, hard {hard}.",
+        "en": "Current default of the session: soft {soft}, hard {hard}.",
+    },
+    "Set by, in order of application (the last one wins):": {
+        "fr": "Fixé par, dans l'ordre d'application (le dernier l'emporte) :",
+        "en": "Set by, in order of application (the last one wins):",
+    },
+    "No file sets it: the systemd default applies.": {
+        "fr": "Aucun fichier ne le fixe : le défaut de systemd s'applique.",
+        "en": "No file sets it: the systemd default applies.",
+    },
+    "Open sessions of this account: {n}": {
+        "fr": "Sessions ouvertes de ce compte : {n}",
+        "en": "Open sessions of this account: {n}",
+    },
+    "Linger is on: the user manager outlives the sessions and keeps the old limit until it restarts.": {
+        "fr": "linger actif : le gestionnaire utilisateur survit aux sessions et garde l'ancienne limite jusqu'à son redémarrage.",
+        "en": "Linger is on: the user manager outlives the sessions and keeps the old limit until it restarts.",
+    },
+    "Linger is off.": {
+        "fr": "linger inactif.",
+        "en": "Linger is off.",
+    },
+    "A narrower change is safer: the limit of a single process [4] touches nothing else.": {
+        "fr": "Un changement plus étroit est plus sûr : la limite d'un seul processus [4] ne touche à rien d'autre.",
+        "en": "A narrower change is safer: the limit of a single process [4] touches nothing else.",
+    },
+    "New soft limit of the session, Enter to cancel: ": {
+        "fr": "Nouvelle limite soft de la session, Entrée pour annuler : ",
+        "en": "New soft limit of the session, Enter to cancel: ",
+    },
+    "New hard limit of the session, Enter for {hard}: ": {
+        "fr": "Nouvelle limite hard de la session, Entrée pour {hard} : ",
+        "en": "New hard limit of the session, Enter for {hard}: ",
+    },
+    "New hard limit of the session, Enter to cancel: ": {
+        "fr": "Nouvelle limite hard de la session, Entrée pour annuler : ",
+        "en": "New hard limit of the session, Enter to cancel: ",
+    },
+    "To undo it, from a text console (Ctrl+Alt+F3) if the desktop no longer starts:": {
+        "fr": "Pour défaire, depuis une console texte (Ctrl+Alt+F3) si le bureau ne démarre plus :",
+        "en": "To undo it, from a text console (Ctrl+Alt+F3) if the desktop no longer starts:",
+    },
+    "Revert command saved:": {
+        "fr": "Commande de retour enregistrée :",
+        "en": "Revert command saved:",
+    },
+    "Reload the user manager now? (y/N): ": {
+        "fr": "Recharger le gestionnaire utilisateur maintenant ? (o/N) : ",
+        "en": "Reload the user manager now? (y/N): ",
+    },
+    "The new limit is in effect.": {
+        "fr": "La nouvelle limite est en vigueur.",
+        "en": "The new limit is in effect.",
+    },
+    "The new limit is not yet in effect: restart the graphical session.": {
+        "fr": "La nouvelle limite n'est pas encore en vigueur : redémarrez la session graphique.",
+        "en": "The new limit is not yet in effect: restart the graphical session.",
+    },
+    "PID 1 is the init of the system: its limit is not changed from here.": {
+        "fr": "Le PID 1 est l'init du système : sa limite ne se change pas d'ici.",
+        "en": "PID 1 is the init of the system: its limit is not changed from here.",
+    },
+    "{nom} ({pid}) is a kernel thread: it has no descriptor limit to change.": {
+        "fr": "{nom} ({pid}) est un thread du noyau : il n'a pas de limite de descripteurs à changer.",
+        "en": "{nom} ({pid}) is a kernel thread: it has no descriptor limit to change.",
+    },
+    "The open descriptors of {nom} ({pid}) cannot be counted from this account, so the margin cannot be checked: see the whole machine (sudo).": {
+        "fr": "Les descripteurs ouverts de {nom} ({pid}) ne se comptent pas depuis ce compte, la marge ne peut donc pas se vérifier : voir toute la machine (sudo).",
+        "en": "The open descriptors of {nom} ({pid}) cannot be counted from this account, so the margin cannot be checked: see the whole machine (sudo).",
+    },
+    "The soft limit {soft} cannot exceed the hard limit.": {
+        "fr": "La limite soft {soft} ne peut pas dépasser la limite hard.",
+        "en": "The soft limit {soft} cannot exceed the hard limit.",
+    },
+    "The limit asked exceeds fs.nr_open, the kernel maximum of {max} descriptors per process.": {
+        "fr": "La limite demandée dépasse fs.nr_open, le maximum du noyau de {max} descripteurs par processus.",
+        "en": "The limit asked exceeds fs.nr_open, the kernel maximum of {max} descriptors per process.",
+    },
+    "{nom} ({pid}) needs a soft limit of at least {min}: its open descriptors plus a margin of 25 %, 64 at least.": {
+        "fr": "{nom} ({pid}) exige une limite soft d'au moins {min} : ses descripteurs ouverts plus une marge de 25 %, 64 au moins.",
+        "en": "{nom} ({pid}) needs a soft limit of at least {min}: its open descriptors plus a margin of 25 %, 64 at least.",
+    },
+    "{nom} ({pid}) belongs to another account: its limit is never lowered from here.": {
+        "fr": "{nom} ({pid}) appartient à un autre compte : sa limite ne se baisse jamais d'ici.",
+        "en": "{nom} ({pid}) belongs to another account: its limit is never lowered from here.",
+    },
+    "A session needs a soft limit of at least 1024 and a hard limit of at least 4096.": {
+        "fr": "Une session exige une limite soft d'au moins 1024 et une hard d'au moins 4096.",
+        "en": "A session needs a soft limit of at least 1024 and a hard limit of at least 4096.",
+    },
+    "The hard limit {hard} exceeds that of the user manager (systemd --user), {max}: it would be cut down without a word.": {
+        "fr": "La limite hard {hard} dépasse celle du gestionnaire utilisateur (systemd --user), {max} : elle serait rabattue sans un mot.",
+        "en": "The hard limit {hard} exceeds that of the user manager (systemd --user), {max}: it would be cut down without a word.",
+    },
+    "Process {pid} is no longer {nom}: its number was reused or it started another program. Nothing was run.": {
+        "fr": "Le processus {pid} n'est plus {nom} : son numéro a été réutilisé ou il a lancé un autre programme. Rien n'a été lancé.",
+        "en": "Process {pid} is no longer {nom}: its number was reused or it started another program. Nothing was run.",
+    },
+    "Lowering the hard limit cannot be undone without root: {nom} ({pid}) can never raise it again.": {
+        "fr": "Baisser la limite hard est sans retour sans root : {nom} ({pid}) ne pourra jamais la relever.",
+        "en": "Lowering the hard limit cannot be undone without root: {nom} ({pid}) can never raise it again.",
+    },
+    "Above 1048576, some programs loop over close() up to the limit and slow down.": {
+        "fr": "Au-delà de 1048576, certains programmes bouclent sur close() jusqu'à la limite et ralentissent.",
+        "en": "Above 1048576, some programs loop over close() up to the limit and slow down.",
+    },
+    "The change is lost when {nom} restarts.": {
+        "fr": "Le changement est perdu au redémarrage de {nom}.",
+        "en": "The change is lost when {nom} restarts.",
+    },
+    "This lowers the default limit of the session: too low a value can keep the desktop from starting. Repair it from a text console (Ctrl+Alt+F3) with the revert command.": {
+        "fr": "Cela baisse la limite par défaut de la session : une valeur trop basse peut empêcher le bureau de démarrer. Réparez depuis une console texte (Ctrl+Alt+F3) avec la commande de retour.",
+        "en": "This lowers the default limit of the session: too low a value can keep the desktop from starting. Repair it from a text console (Ctrl+Alt+F3) with the revert command.",
+    },
+    "The current limit of the session cannot be read: this may lower it, and too low a value can keep the desktop from starting. Repair it from a text console (Ctrl+Alt+F3) with the revert command.": {
+        "fr": "La limite actuelle de la session ne se lit pas : cela peut la baisser, et une valeur trop basse peut empêcher le bureau de démarrer. Réparez depuis une console texte (Ctrl+Alt+F3) avec la commande de retour.",
+        "en": "The current limit of the session cannot be read: this may lower it, and too low a value can keep the desktop from starting. Repair it from a text console (Ctrl+Alt+F3) with the revert command.",
+    },
+    "A soft limit above 1024 breaks the programs that still use select() (FD_SETSIZE): this is why systemd keeps 1024.": {
+        "fr": "Une limite soft au-delà de 1024 casse les programmes qui utilisent encore select() (FD_SETSIZE) : c'est pourquoi systemd garde 1024.",
+        "en": "A soft limit above 1024 breaks the programs that still use select() (FD_SETSIZE): this is why systemd keeps 1024.",
+    },
+    "A soft limit above 65536 is rarely needed: the limit of a single process is a narrower change.": {
+        "fr": "Une limite soft au-delà de 65536 sert rarement : la limite d'un seul processus est un changement plus étroit.",
+        "en": "A soft limit above 65536 is rarely needed: the limit of a single process is a narrower change.",
+    },
+    "{path} applies after this file and overrides it: the new value has no effect while it sets the limit.": {
+        "fr": "{path} s'applique après ce fichier et l'emporte : la nouvelle valeur reste sans effet tant qu'il fixe la limite.",
+        "en": "{path} applies after this file and overrides it: the new value has no effect while it sets the limit.",
+    },
+    "Other sessions of this account are open (ssh, tmux): the new value waits until they are all closed.": {
+        "fr": "D'autres sessions de ce compte sont ouvertes (ssh, tmux) : la nouvelle valeur attend qu'elles soient toutes fermées.",
+        "en": "Other sessions of this account are open (ssh, tmux): the new value waits until they are all closed.",
+    },
+    "Only the processes started afterwards get the new limit.": {
+        "fr": "Seuls les processus lancés ensuite reçoivent la nouvelle limite.",
+        "en": "Only the processes started afterwards get the new limit.",
+    },
     # Menu QEMU — USB : plans de qemu_usb.py (passage d'un périphérique
     # USB à une VM, redirection SPICE).
     "Attach {device} to {domain}": {
@@ -26811,6 +27105,315 @@ TRANSLATIONS = {
     "used by the guest, cache included": {
         "fr": "occupée par l'invité, cache compris",
         "en": "used by the guest, cache included",
+    },
+    # Système : journaux
+    "Incidents and logs": {
+        "fr": "Incidents et journaux",
+        "en": "Incidents and logs",
+    },
+    "System logs": {
+        "fr": "📜 Journaux",
+        "en": "📜 Logs",
+    },
+    "Read the logs": {
+        "fr": "🔎 Lire les journaux",
+        "en": "🔎 Read the logs",
+    },
+    "Persistent journal": {
+        "fr": "💾 Journal persistant",
+        "en": "💾 Persistent journal",
+    },
+    "Period to read:": {
+        "fr": "Période à lire :",
+        "en": "Period to read:",
+    },
+    "Logs to read:": {
+        "fr": "Journaux à lire :",
+        "en": "Logs to read:",
+    },
+    "Minimum priority:": {
+        "fr": "Priorité minimale :",
+        "en": "Minimum priority:",
+    },
+    "Ready search:": {
+        "fr": "Recherche prête :",
+        "en": "Ready search:",
+    },
+    "Start (YYYY-MM-DD HH:MM, or HH:MM for today): ": {
+        "fr": "Début (AAAA-MM-JJ HH:MM, ou HH:MM pour aujourd'hui) : ",
+        "en": "Start (YYYY-MM-DD HH:MM, or HH:MM for today): ",
+    },
+    "End, Enter for now: ": {
+        "fr": "Fin, Entrée pour maintenant : ",
+        "en": "End, Enter for now: ",
+    },
+    "Regular expression: ": {
+        "fr": "Expression régulière : ",
+        "en": "Regular expression: ",
+    },
+    "Syslog identifier of the program: ": {
+        "fr": "Identifiant syslog du programme : ",
+        "en": "Syslog identifier of the program: ",
+    },
+    "The last hour": {
+        "fr": "La dernière heure",
+        "en": "The last hour",
+    },
+    "The last 24 hours": {
+        "fr": "Les dernières 24 heures",
+        "en": "The last 24 hours",
+    },
+    "Since midnight": {
+        "fr": "Depuis minuit",
+        "en": "Since midnight",
+    },
+    "Since the current boot": {
+        "fr": "Depuis le démarrage en cours",
+        "en": "Since the current boot",
+    },
+    "The previous boot": {
+        "fr": "Le démarrage précédent",
+        "en": "The previous boot",
+    },
+    "Between two dates": {
+        "fr": "Entre deux dates",
+        "en": "Between two dates",
+    },
+    "System services": {
+        "fr": "Services du système",
+        "en": "System services",
+    },
+    "My user services": {
+        "fr": "Mes services utilisateur",
+        "en": "My user services",
+    },
+    "Kernel messages": {
+        "fr": "Messages du noyau",
+        "en": "Kernel messages",
+    },
+    "Every priority": {
+        "fr": "Toutes les priorités",
+        "en": "Every priority",
+    },
+    "Warnings and worse": {
+        "fr": "Avertissements et pire",
+        "en": "Warnings and worse",
+    },
+    "Errors and worse": {
+        "fr": "Erreurs et pire",
+        "en": "Errors and worse",
+    },
+    "No search: the last lines": {
+        "fr": "Aucune recherche : les dernières lignes",
+        "en": "No search: the last lines",
+    },
+    "Out of memory (OOM killer)": {
+        "fr": "Mémoire épuisée (OOM killer)",
+        "en": "Out of memory (OOM killer)",
+    },
+    "Too many open files": {
+        "fr": "Trop de fichiers ouverts",
+        "en": "Too many open files",
+    },
+    "Crashes (segfault, abort, core dump)": {
+        "fr": "Plantages (segfault, abort, core dump)",
+        "en": "Crashes (segfault, abort, core dump)",
+    },
+    "One program, by its syslog identifier": {
+        "fr": "Un programme, par son identifiant syslog",
+        "en": "One program, by its syslog identifier",
+    },
+    "A regular expression": {
+        "fr": "Une expression régulière",
+        "en": "A regular expression",
+    },
+    "Choice, Enter for {n}: ": {
+        "fr": "Choix, Entrée pour {n} : ",
+        "en": "Choice, Enter for {n}: ",
+    },
+    "Not a valid choice:": {
+        "fr": "Choix invalide :",
+        "en": "Not a valid choice:",
+    },
+    "The start is not a date (YYYY-MM-DD HH:MM, or HH:MM for today).": {
+        "fr": "Le début n'est pas une date (AAAA-MM-JJ HH:MM, ou HH:MM pour aujourd'hui).",
+        "en": "The start is not a date (YYYY-MM-DD HH:MM, or HH:MM for today).",
+    },
+    "The end is not a date (YYYY-MM-DD HH:MM, or HH:MM for today).": {
+        "fr": "La fin n'est pas une date (AAAA-MM-JJ HH:MM, ou HH:MM pour aujourd'hui).",
+        "en": "The end is not a date (YYYY-MM-DD HH:MM, or HH:MM for today).",
+    },
+    "The end must come after the start.": {
+        "fr": "La fin doit venir après le début.",
+        "en": "The end must come after the start.",
+    },
+    "A regular expression is needed for this search.": {
+        "fr": "Cette recherche demande une expression régulière.",
+        "en": "A regular expression is needed for this search.",
+    },
+    "A program name is needed for this search.": {
+        "fr": "Cette recherche demande un nom de programme.",
+        "en": "A program name is needed for this search.",
+    },
+    "Read": {
+        "fr": "Lire",
+        "en": "Read",
+    },
+    "journalctl is not available on this system.": {
+        "fr": "journalctl n'est pas disponible sur ce système.",
+        "en": "journalctl is not available on this system.",
+    },
+    "{scope}: cannot be read from this account.": {
+        "fr": "{scope} : illisibles depuis ce compte.",
+        "en": "{scope}: cannot be read from this account.",
+    },
+    "Read them through sudo? (y/N): ": {
+        "fr": "Les lire par sudo ? (o/N) : ",
+        "en": "Read them through sudo? (y/N): ",
+    },
+    "sudo failed: nothing was read.": {
+        "fr": "sudo a échoué : rien n'a été lu.",
+        "en": "sudo failed: nothing was read.",
+    },
+    "journalctl could not be started:": {
+        "fr": "journalctl n'a pas pu être lancé :",
+        "en": "journalctl could not be started:",
+    },
+    "Reading stopped after {s} s: here is what was read.": {
+        "fr": "Lecture arrêtée après {s} s : voici ce qui a été lu.",
+        "en": "Reading stopped after {s} s: here is what was read.",
+    },
+    "Reading interrupted: here is what was read.": {
+        "fr": "Lecture interrompue : voici ce qui a été lu.",
+        "en": "Reading interrupted: here is what was read.",
+    },
+    "Reading abandoned: nothing is kept.": {
+        "fr": "Lecture abandonnée : rien n'est gardé.",
+        "en": "Reading abandoned: nothing is kept.",
+    },
+    "{n} more groups: open the output in less, or save it.": {
+        "fr": "{n} groupes de plus : ouvrir la sortie dans less, ou la sauver.",
+        "en": "{n} more groups: open the output in less, or save it.",
+    },
+    "journalctl ended with status {n}.": {
+        "fr": "journalctl a fini avec le statut {n}.",
+        "en": "journalctl ended with status {n}.",
+    },
+    "No entry found.": {
+        "fr": "Aucune entrée trouvée.",
+        "en": "No entry found.",
+    },
+    "Invalid regular expression:": {
+        "fr": "Expression régulière invalide :",
+        "en": "Invalid regular expression:",
+    },
+    "{programme}[{pid}] ×{nombre}, from {debut} to {fin}: {exemple}": {
+        "fr": "{programme}[{pid}] ×{nombre}, du {debut} au {fin} : {exemple}",
+        "en": "{programme}[{pid}] ×{nombre}, from {debut} to {fin}: {exemple}",
+    },
+    "Group number for its last {n} lines, Enter to skip: ": {
+        "fr": "Numéro d'un groupe pour ses {n} dernières lignes, Entrée pour passer : ",
+        "en": "Group number for its last {n} lines, Enter to skip: ",
+    },
+    "Open the full output in less? (y/N): ": {
+        "fr": "Ouvrir la sortie complète dans less ? (o/N) : ",
+        "en": "Open the full output in less? (y/N): ",
+    },
+    "Save this output in private/diagnostic/? (y/N): ": {
+        "fr": "Sauver cette sortie dans private/diagnostic/ ? (o/N) : ",
+        "en": "Save this output in private/diagnostic/? (y/N): ",
+    },
+    "This output was read as root: it may hold data of other accounts, and the saved file is readable by this account.": {
+        "fr": "Cette sortie a été lue en root : elle peut contenir des données d'autres comptes, et le fichier sauvé est lisible par ce compte.",
+        "en": "This output was read as root: it may hold data of other accounts, and the saved file is readable by this account.",
+    },
+    "Save it anyway? (y/N): ": {
+        "fr": "La sauver quand même ? (o/N) : ",
+        "en": "Save it anyway? (y/N): ",
+    },
+    "present": {
+        "fr": "présent",
+        "en": "present",
+    },
+    "absent (volatile journal)": {
+        "fr": "absent (journal volatil)",
+        "en": "absent (volatile journal)",
+    },
+    "unset (auto)": {
+        "fr": "non fixé (auto)",
+        "en": "unset (auto)",
+    },
+    "no file sets it": {
+        "fr": "aucun fichier ne le fixe",
+        "en": "no file sets it",
+    },
+    "unset (default)": {
+        "fr": "non fixé (défaut)",
+        "en": "unset (default)",
+    },
+    "Boots kept: {n}": {
+        "fr": "Démarrages gardés : {n}",
+        "en": "Boots kept: {n}",
+    },
+    "Space used: {size}": {
+        "fr": "Espace occupé : {size}",
+        "en": "Space used: {size}",
+    },
+    "Free space of /var/log: {size}": {
+        "fr": "Espace libre de /var/log : {size}",
+        "en": "Free space of /var/log: {size}",
+    },
+    "Default maximum: {size} (10 % of the file system, 4 GiB at most)": {
+        "fr": "Maximum par défaut : {size} (10 % du système de fichiers, 4 Gio au plus)",
+        "en": "Default maximum: {size} (10 % of the file system, 4 GiB at most)",
+    },
+    "The journal is persistent: it survives a restart.": {
+        "fr": "Le journal est persistant : il survit au redémarrage.",
+        "en": "The journal is persistent: it survives a restart.",
+    },
+    "The journal is volatile: it is lost at each restart.": {
+        "fr": "Le journal est volatil : il est perdu à chaque redémarrage.",
+        "en": "The journal is volatile: it is lost at each restart.",
+    },
+    "Make the journal persistent? (y/N): ": {
+        "fr": "Rendre le journal persistant ? (o/N) : ",
+        "en": "Make the journal persistent? (y/N): ",
+    },
+    "Maximum size of the journal, Enter for {size}: ": {
+        "fr": "Taille maximale du journal, Entrée pour {size} : ",
+        "en": "Maximum size of the journal, Enter for {size}: ",
+    },
+    "Change the size cap of the journal? (y/N): ": {
+        "fr": "Changer le plafond de taille du journal ? (o/N) : ",
+        "en": "Change the size cap of the journal? (y/N): ",
+    },
+    "Make the journal persistent": {
+        "fr": "Rendre le journal persistant",
+        "en": "Make the journal persistent",
+    },
+    "Change the size cap of the journal": {
+        "fr": "Changer le plafond de taille du journal",
+        "en": "Change the size cap of the journal",
+    },
+    "Remove the journald drop-ins written by ERPLibre": {
+        "fr": "Retirer les drop-ins journald écrits par ERPLibre",
+        "en": "Remove the journald drop-ins written by ERPLibre",
+    },
+    "Choice, Enter to do nothing: ": {
+        "fr": "Choix, Entrée pour ne rien faire : ",
+        "en": "Choice, Enter to do nothing: ",
+    },
+    "The size is a number followed by K, M or G (e.g. 500M).": {
+        "fr": "La taille s'écrit comme un nombre suivi de K, M ou G (par exemple 500M).",
+        "en": "The size is a number followed by K, M or G (e.g. 500M).",
+    },
+    "The journal is already persistent: only its size cap changes.": {
+        "fr": "Le journal est déjà persistant : seul son plafond de taille change.",
+        "en": "The journal is already persistent: only its size cap changes.",
+    },
+    "The free space of /var/log is under four times this cap.": {
+        "fr": "L'espace libre de /var/log est sous quatre fois ce plafond.",
+        "en": "The free space of /var/log is under four times this cap.",
     },
 }
 

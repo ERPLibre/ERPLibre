@@ -20,8 +20,8 @@ sys.argv = ["todo.py"]
 from script.todo import system_cleanup as sc  # noqa: E402
 from script.todo import system_diagnostic as sd  # noqa: E402
 from script.todo import system_menu as sm  # noqa: E402
+from script.todo import system_rapport  # noqa: E402
 from script.todo import todo_i18n  # noqa: E402
-
 
 #: Ce que setUpModule pose, défait par tearDownModule dans l'ordre inverse.
 #: Pas d'addModuleCleanup : pytest ne l'exécute jamais.
@@ -293,6 +293,9 @@ class TestLeRapport(unittest.TestCase):
                     ),
                     mock.patch("builtins.input", return_value="o"),
                     mock.patch("builtins.print"),
+                    mock.patch.object(
+                        system_rapport, "racine_checkout", return_value=tmp
+                    ),
                 ):
                     todo._system_diagnostic()
                 fichiers = os.listdir(
@@ -308,6 +311,32 @@ class TestLeRapport(unittest.TestCase):
         self.assertEqual(len(fichiers), 1)
         self.assertTrue(fichiers[0].endswith(".txt"))
         self.assertIn("Identité", contenu)
+
+    def test_diagnostic_saves_under_checkout_even_from_other_cwd(self):
+        from script.todo.todo import TODO
+
+        todo = TODO.__new__(TODO)
+        ancien = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            os.chdir(tmp)
+            try:
+                with (
+                    mock.patch.object(
+                        sd, "collecter", return_value=faits_absents()
+                    ),
+                    mock.patch("builtins.input", return_value="o"),
+                    mock.patch("builtins.print"),
+                    mock.patch.object(
+                        system_rapport, "sauver", return_value="/x/r.txt"
+                    ) as sauver,
+                ):
+                    todo._system_diagnostic()
+                cree = os.path.exists(os.path.join(tmp, "private"))
+            finally:
+                os.chdir(ancien)
+        sauver.assert_called_once()
+        self.assertEqual(sauver.call_args.args[0], "diagnostic")
+        self.assertFalse(cree)
 
     def test_no_report_without_a_yes(self):
         from script.todo.todo import TODO
@@ -534,6 +563,29 @@ class TestLesCachesSudoEchouent(unittest.TestCase):
             todo._system_caches_sudo()
         self.assertTrue(any("⚠ pacman" in v for v in vus))
         self.assertFalse(any("✓ pacman" in v for v in vus))
+
+
+class TestLeMenuEnSections(unittest.TestCase):
+    def test_system_menu_shows_sections_and_keeps_numbers(self):
+        from script.todo.todo import TODO
+
+        todo = TODO.__new__(TODO)
+        with (
+            mock.patch("click.prompt", side_effect=["0"]) as invite,
+            mock.patch("builtins.print"),
+        ):
+            todo.prompt_execute_system()
+        texte = invite.call_args.args[0]
+        for attendu in (
+            "── Vue d'ensemble ──",
+            "── Disque ──",
+            "── Mémoire ──",
+            "[1] 🩺 Diagnostic du système",
+            "[9] 💾 Mémoire Swap",
+        ):
+            self.assertIn(attendu, texte)
+        self.assertLess(texte.index("── Disque ──"), texte.index("[2] "))
+        self.assertLess(texte.index("── Mémoire ──"), texte.index("[7] "))
 
 
 if __name__ == "__main__":
