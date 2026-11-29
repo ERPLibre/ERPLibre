@@ -37,6 +37,7 @@ import shlex
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -1192,6 +1193,7 @@ def verifier_manifeste(ctx):
 
 
 REGENERER = "regenerer"
+VOIR_MODIFS = "voir_modifs"
 COMMANDE_REGENERER = "make repo_configure_all FREEZE=1"
 MESSAGE_COMMITS_EN_DANGER = "Local commits nothing else holds would be discarded by the sync. Put them on a branch of your own first:"
 
@@ -1329,17 +1331,20 @@ def resolutions_gel(ctx, depots, gele):
                 maj,
             )
         )
-    if classes[freeze_resolution.SALES]:
+    sales = classes[freeze_resolution.SALES]
+    if sales:
         resolutions.append(
             Resolution(
-                None,
-                "",
+                VOIR_MODIFS,
+                f"📝 {t('Show the modified files:')} {len(sales)}"
+                f" {t('repositories')}",
                 [
                     t(
                         "Skipped, modified files: commit or stash them, then run the check again."
                     )
                 ]
-                + [_ligne_gel(d) for d in classes[freeze_resolution.SALES]],
+                + [_ligne_gel(d) for d in sales],
+                sales,
             )
         )
 
@@ -2377,6 +2382,8 @@ def executer_resolution(
         return _retirer_paquets(ctx, resolution.depots, demander, sortie)
     if resolution.cle == REGENERER:
         return _regenerer_manifeste(ctx, resolution.depots, demander, sortie)
+    if resolution.cle == VOIR_MODIFS:
+        return _voir_modifications(ctx, resolution.depots, demander, sortie)
     if resolution.cle == MAJ_VENVS:
         return _mettre_a_jour_venvs(
             resolution.depots, demander, sortie, mettre_a_jour_venv
@@ -2660,6 +2667,37 @@ def _par_depot(depots, fonction, sortie):
             for commande in notees:
                 afficher(commande)
             yield depot, rendu
+
+
+def _voir_modifications(ctx, depots, demander, sortie, lancer=None):
+    """Montre les fichiers modifiés des dépôts choisis, sans rien changer :
+    `git status --short`, qui nomme aussi les fichiers non suivis, puis
+    `git diff HEAD`, modifications indexées ou non, chacun affiché avant de
+    tourner. Un dépôt seul s'affiche sans question ; parmi plusieurs,
+    `choisir_depots` demande lesquels. Rend toujours False.
+
+    `lancer(argv)` rend le code de sortie ; par défaut `subprocess.run`
+    dans le terminal, où git ouvre son pager quand le diff dépasse
+    l'écran."""
+    if len(depots) > 1:
+        sortie(t("Repositories whose modified files to show:"))
+        depots = choisir_depots(depots, demander, sortie)
+        if not depots:
+            sortie(t("Nothing changed."))
+            return False
+    if lancer is None:
+
+        def lancer(argv):
+            # La ligne « $ … » déjà écrite passe avant la sortie de git.
+            sys.stdout.flush()
+            return subprocess.run(argv, cwd=ctx.racine).returncode
+
+    for depot in depots:
+        for action in (["status", "--short"], ["diff", "HEAD"]):
+            argv = ["git", "-C", depot["path"], *action]
+            sortie(f"   $ {shlex.join(argv)}")
+            lancer(argv)
+    return False
 
 
 def _remettre_au_gel(ctx, depots, demander, sortie):

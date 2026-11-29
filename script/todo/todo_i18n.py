@@ -4305,6 +4305,14 @@ TRANSLATIONS = {
         "fr": "Branches des dépôts",
         "en": "Repo branches",
     },
+    "Show the modified files:": {
+        "fr": "Voir les fichiers modifiés :",
+        "en": "Show the modified files:",
+    },
+    "Repositories whose modified files to show:": {
+        "fr": "Dépôts dont voir les fichiers modifiés :",
+        "en": "Repositories whose modified files to show:",
+    },
     "Put back on the freeze:": {
         "fr": "Remettre au gel :",
         "en": "Put back on the freeze:",

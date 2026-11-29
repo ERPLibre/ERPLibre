@@ -534,12 +534,17 @@ class TestManifeste(unittest.TestCase):
             [d["path"] for d in par_cle[h.freeze_resolution.MAJ_GEL].depots],
             ["A/avance"],
         )
-        # Le dépôt modifié et l'écart dans les deux sens ne font qu'expliquer.
-        explications = [r for r in resultat.resolutions if not r.actionnable]
-        self.assertEqual(len(explications), 2)
-        texte = "\n".join(l for r in explications for l in r.lignes)
-        self.assertIn("A/sale", texte)
-        self.assertIn("git -C A/decale log --oneline --left-right", texte)
+        # Le dépôt modifié ne se voit offrir que de montrer ses fichiers ;
+        # l'écart dans les deux sens ne fait qu'expliquer.
+        voir = par_cle[h.VOIR_MODIFS]
+        self.assertEqual([d["path"] for d in voir.depots], ["A/sale"])
+        self.assertTrue(voir.libelle.startswith("📝 "))
+        self.assertIn("A/sale", "\n".join(voir.lignes))
+        (explication,) = [r for r in resultat.resolutions if not r.actionnable]
+        self.assertIn(
+            "git -C A/decale log --oneline --left-right",
+            "\n".join(explication.lignes),
+        )
         self.assertNotIn("A/sale", "\n".join(remettre.lignes))
 
     def test_a_repository_without_freeze_is_proposed_a_first_one(self):
@@ -1293,6 +1298,66 @@ class TestResolutions(unittest.TestCase):
             )
             remettre.assert_called_once()
             self.assertEqual(remettre.call_args.args, (ctx.racine, depots[0]))
+
+    def voir(self, depots, *reponses):
+        """(commandes lancées, lignes affichées, rendu) de
+        `_voir_modifications` sur `depots`, avec ces réponses."""
+        suite = iter(reponses)
+        lances, lignes = [], []
+
+        def demander(_question):
+            return next(suite)
+
+        rendu = h._voir_modifications(
+            h.Contexte(tempfile.gettempdir()),
+            depots,
+            demander,
+            lignes.append,
+            lancer=lambda argv: lances.append(argv) or 0,
+        )
+        return lances, lignes, rendu
+
+    def test_show_modified_files_of_a_lone_repository_without_asking(self):
+        depots = [{"path": "A/x", "freeze": {"alignment": "decale"}}]
+        lances, lignes, rendu = self.voir(depots)
+        self.assertFalse(rendu)
+        self.assertEqual(
+            lances,
+            [
+                ["git", "-C", "A/x", "status", "--short"],
+                ["git", "-C", "A/x", "diff", "HEAD"],
+            ],
+        )
+        self.assertIn("   $ git -C A/x diff HEAD", lignes)
+
+    def test_show_modified_files_asks_which_repository(self):
+        depots = [
+            {"path": f"A/{n}", "freeze": {"alignment": "en_retard"}}
+            for n in ("un", "deux")
+        ]
+        lances, lignes, _rendu = self.voir(depots, "2")
+        self.assertIn(t("Repositories whose modified files to show:"), lignes)
+        self.assertEqual({argv[2] for argv in lances}, {"A/deux"})
+        lances, _lignes, _rendu = self.voir(depots, "0")
+        self.assertEqual(lances, [])
+
+    def test_show_modified_files_runs_from_the_resolution_menu(self):
+        depots = [{"path": "A/x", "freeze": {"alignment": "decale"}}]
+        res = self.resolution(h.VOIR_MODIFS, depots)
+        with mock.patch.object(h.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            self.assertFalse(
+                h.executer_resolution(
+                    h.Contexte(tempfile.gettempdir()),
+                    res,
+                    demander=lambda _q: self.fail("un seul dépôt"),
+                    sortie=lambda _l: None,
+                )
+            )
+        self.assertEqual(
+            [c.args[0][3:] for c in run.call_args_list],
+            [["status", "--short"], ["diff", "HEAD"]],
+        )
 
     def test_the_commands_show_as_they_run(self):
         depots = [{"path": "A/x", "freeze": {"alignment": "en_retard"}}]
