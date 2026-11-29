@@ -27369,6 +27369,26 @@ TRANSLATIONS = {
         "fr": "testssl.sh a besoin de dig, host, drill ou nslookup, et aucun n'est dans le PATH.",
         "en": "testssl.sh needs dig, host, drill or nslookup, and none is on the PATH.",
     },
+    "testssl.sh is missing from the clone.": {
+        "fr": "testssl.sh manque dans le clone.",
+        "en": "testssl.sh is missing from the clone.",
+    },
+    "Without a DNS tool the sources mode cannot analyse: mode not remembered.": {
+        "fr": "Sans outil DNS, le mode sources ne peut pas analyser : mode non retenu.",
+        "en": "Without a DNS tool the sources mode cannot analyse: mode not remembered.",
+    },
+    "The package installation failed (code {code}).": {
+        "fr": "L'installation du paquet a échoué (code {code}).",
+        "en": "The package installation failed (code {code}).",
+    },
+    "pacman: a 404 on download means stale package indexes; accept the system upgrade, or choose sources or container.": {
+        "fr": "pacman : un 404 au téléchargement signale des index de paquets périmés ; accepter la mise à jour du système, ou choisir sources ou conteneur.",
+        "en": "pacman: a 404 on download means stale package indexes; accept the system upgrade, or choose sources or container.",
+    },
+    "no DNS tool (dig, host, drill, nslookup)": {
+        "fr": "aucun outil DNS (dig, host, drill, nslookup)",
+        "en": "no DNS tool (dig, host, drill, nslookup)",
+    },
     "Install the DNS tools package? (y/N): ": {
         "fr": "Installer le paquet des outils DNS ? (o/N) : ",
         "en": "Install the DNS tools package? (y/N): ",

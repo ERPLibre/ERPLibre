@@ -1027,3 +1027,87 @@ class TestNoyauSansVeth(unittest.TestCase):
             self.assertFalse(todo._ext_deployer("web_check"))
         interface.assert_not_called()
         compose.assert_not_called()
+
+
+class TestInstallationTestssl(unittest.TestCase):
+    """Le mode n'est retenu que s'il peut analyser, et un échec du
+    gestionnaire de paquets se dit avec sa cause probable."""
+
+    def _todo(self):
+        from script.todo.todo import TODO
+
+        todo = TODO.__new__(TODO)
+        todo.execute = mock.Mock()
+        return todo, TODO
+
+    def test_sources_sans_outil_dns_ne_sont_pas_retenues(self):
+        from script.todo import external_tools_menu as menu
+
+        todo, TODO = self._todo()
+        with (
+            mock.patch.object(menu.shutil, "which", return_value="/bin/git"),
+            mock.patch.object(menu.os.path, "isdir", return_value=True),
+            mock.patch.object(TODO, "_ext_lancer", return_value=0),
+            mock.patch.object(
+                menu.et, "binaire_testssl_sources", return_value="/s/t.sh"
+            ),
+            mock.patch.object(menu.et, "version_testssl", return_value="3.2"),
+            mock.patch.object(TODO, "_ext_testssl_dns", return_value=False),
+        ):
+            self.assertFalse(todo._ext_testssl_sources())
+
+    def test_sources_avec_outil_dns_sont_retenues(self):
+        from script.todo import external_tools_menu as menu
+
+        todo, TODO = self._todo()
+        with (
+            mock.patch.object(menu.shutil, "which", return_value="/bin/git"),
+            mock.patch.object(menu.os.path, "isdir", return_value=True),
+            mock.patch.object(TODO, "_ext_lancer", return_value=0),
+            mock.patch.object(
+                menu.et, "binaire_testssl_sources", return_value="/s/t.sh"
+            ),
+            mock.patch.object(menu.et, "version_testssl", return_value="3.2"),
+            mock.patch.object(TODO, "_ext_testssl_dns", return_value=True),
+        ):
+            self.assertTrue(todo._ext_testssl_sources())
+
+    def test_l_etat_des_sources_dit_l_outil_dns_manquant(self):
+        from script.todo import external_tools_menu as menu
+
+        todo, _ = self._todo()
+        with (
+            mock.patch.object(
+                menu.et, "binaire_testssl_systeme", return_value=None
+            ),
+            mock.patch.object(
+                menu.et, "binaire_testssl_sources", return_value="/s/t.sh"
+            ),
+            mock.patch.object(menu.et, "version_testssl", return_value="3.2"),
+            mock.patch.object(menu.et, "outil_dns", return_value=None),
+        ):
+            ok, detail = todo._ext_testssl_etats(None)["source"]
+        self.assertFalse(ok)
+        self.assertIn("dig", detail)
+
+    def test_un_echec_pacman_dit_sa_cause_et_rend_faux(self):
+        from script.todo import external_tools_menu as menu
+
+        todo, _ = self._todo()
+        with (
+            mock.patch.object(menu.sys, "platform", "linux"),
+            mock.patch.object(
+                menu.et, "binaire_testssl_systeme", return_value=None
+            ),
+            mock.patch.object(
+                menu.todo_install, "family", return_value="pacman"
+            ),
+            mock.patch.object(
+                menu.todo_install, "ask_and_install", return_value=1
+            ),
+            mock.patch("builtins.print") as imprime,
+        ):
+            self.assertFalse(todo._ext_testssl_paquet())
+        texte = " ".join(str(a) for c in imprime.call_args_list for a in c[0])
+        self.assertIn("404", texte)
+        self.assertIn("(code 1)", texte)

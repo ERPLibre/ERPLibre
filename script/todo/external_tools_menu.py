@@ -1763,11 +1763,15 @@ class ExternalToolsMenuMixin:
                 f"{systeme} {version or '?'} — {t('3.2 or later is needed')}",
             )
         source = et.binaire_testssl_sources()
-        sources = (
-            (True, f"{source} {et.version_testssl(source) or '?'}")
-            if source
-            else (False, t("not cloned"))
-        )
+        if not source:
+            sources = (False, t("not cloned"))
+        elif not et.outil_dns():
+            sources = (
+                False,
+                f"{source} — {t('no DNS tool (dig, host, drill, nslookup)')}",
+            )
+        else:
+            sources = (True, f"{source} {et.version_testssl(source) or '?'}")
         if fiche is None:
             conteneur = (False, t("no container engine answers"))
         elif et.image_presente(fiche, et.IMAGE_TESTSSL):
@@ -1851,6 +1855,9 @@ class ExternalToolsMenuMixin:
         if code is None:
             print(t("Sources or container work without a package manager."))
             return False
+        if code:
+            self._ext_echec_paquet(code, famille)
+            return False
         systeme = et.binaire_testssl_systeme()
         version = et.version_testssl(systeme)
         if not systeme:
@@ -1888,9 +1895,20 @@ class ExternalToolsMenuMixin:
             print(f"❌ {t('The clone failed.')}")
             return False
         binaire = et.binaire_testssl_sources()
+        if not binaire:
+            print(f"❌ {t('testssl.sh is missing from the clone.')}")
+            return False
         print(f"✅ {binaire} {et.version_testssl(binaire) or '?'}")
-        self._ext_testssl_dns()
-        return bool(binaire)
+        if not self._ext_testssl_dns():
+            print(
+                "❌ "
+                + t(
+                    "Without a DNS tool the sources mode cannot analyse:"
+                    " mode not remembered."
+                )
+            )
+            return False
+        return True
 
     def _ext_testssl_dns(self):
         """Propose l'outil DNS sans lequel testssl.sh lancé depuis ses
@@ -1914,13 +1932,38 @@ class ExternalToolsMenuMixin:
             par_famille=et.DNS_PAQUETS_FAMILLE,
             famille=famille,
         )
-        todo_install.ask_and_install(
+        code = todo_install.ask_and_install(
             self.execute,
             todo_install.install_steps(paquets, famille=famille),
             t("Install the DNS tools package? (y/N): "),
             self._is_yes,
         )
+        if code:
+            self._ext_echec_paquet(code, famille)
         return bool(et.outil_dns())
+
+    def _ext_echec_paquet(self, code, famille):
+        """Dit l'échec d'une installation par paquet et sa cause probable.
+
+        Le gestionnaire a déjà écrit son erreur ; cette ligne la rattache à
+        l'étape et, sous pacman, nomme le cas courant : des index périmés
+        (mise à jour complète refusée) donnent un 404 au téléchargement.
+        """
+        print(
+            "❌ "
+            + t("The package installation failed (code {code}).").format(
+                code=code
+            )
+        )
+        if famille == "pacman":
+            print(
+                "  "
+                + t(
+                    "pacman: a 404 on download means stale package indexes;"
+                    " accept the system upgrade, or choose sources or"
+                    " container."
+                )
+            )
 
     def _ext_testssl_conteneur(self):
         fiche = self._ext_fiche()
