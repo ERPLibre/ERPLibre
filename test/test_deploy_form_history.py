@@ -30,6 +30,7 @@ sys.argv = ["todo.py"]
 sys.path.insert(0, "test")
 
 from async_case import AsyncCase  # noqa: E402
+from form_history_wait import attendre_silence  # noqa: E402
 
 from script.todo.deploy_form_history import (  # noqa: E402
     SETTLE_DELAY,
@@ -245,13 +246,22 @@ class TestFormulaireQemu(AsyncCase):
         app = self.app
         async with app.run_test(size=(200, 50)) as pilote:
             await self.ouvert(pilote)
+            # Le minuteur, pas un relevé forcé : c'est le message de la case
+            # qui doit l'armer. L'espion le voit armé même s'il a déjà tiré,
+            # ce que la charge de la machine rend possible avant l'assertion.
+            armes = []
+            reel = app.set_timer
+
+            def espion(delai, rappel=None, *args, **kwargs):
+                armes.append(rappel)
+                return reel(delai, rappel, *args, **kwargs)
+
+            app.set_timer = espion
             app.query_one("#f_gpu3d").focus()
             await pilote.press("space")
             await self.calme(pilote)
-            # Le minuteur, pas un relevé forcé : c'est le message de la case
-            # qui doit l'armer.
-            self.assertIsNotNone(app._hist_timer)
-            await pilote.pause(SETTLE_DELAY + 0.3)
+            self.assertIn(app._hist_settle, armes)
+            await attendre_silence(app, pilote)
             self.assertEqual(2, len(app._hist.entries))
 
     async def test_typing_in_a_field_is_one_entry(self):
@@ -501,7 +511,7 @@ class TestFormulaireQemu(AsyncCase):
             # Une case cochée pendant que la restauration se fait.
             app.query_one("#f_gpu3d").value = True
             await self.calme(pilote)
-            await pilote.pause(SETTLE_DELAY + 0.3)
+            await attendre_silence(app, pilote)
             self.assertTrue(app._hist.entries[-1]["snap"]["widgets"]["f_gpu3d"])
             self.assertEqual(len(app._hist.entries) - 1, app._hist.cursor)
 
@@ -512,7 +522,7 @@ class TestFormulaireQemu(AsyncCase):
             await pilote.press("f8")
             app.query_one("#f_gpu3d").focus()
             await pilote.press("space")
-            await pilote.pause(SETTLE_DELAY + 0.3)
+            await attendre_silence(app, pilote)
             self.assertEqual(2, len(app._hist.entries))
             self.assertFalse(app._hist.entries[-1]["label"].startswith("F8"))
 
@@ -587,7 +597,7 @@ class TestFormulaireQemu(AsyncCase):
             app.action_undo()
             app.on_button_pressed(types.SimpleNamespace(button=bouton))
             await self.calme(pilote)
-            await pilote.pause(SETTLE_DELAY + 0.3)
+            await attendre_silence(app, pilote)
             self.assertEqual((a, b), app._row_ids())
             self.assertIn(a, app.locked)
             self.assertNotIn(b, app.locked)
