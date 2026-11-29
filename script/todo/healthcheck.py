@@ -1294,7 +1294,7 @@ def resolutions_gel(ctx, depots, gele):
         resolutions.append(
             Resolution(
                 freeze_resolution.REMETTRE,
-                f"🧊 {t('Put back on the freeze:')} {len(remettre)}"
+                f"📌 {t('Put back on the freeze:')} {len(remettre)}"
                 f" {t('repositories')}",
                 lignes + [_ligne_gel(d) for d in remettre],
                 remettre,
