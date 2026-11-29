@@ -1926,64 +1926,64 @@ TRANSLATIONS = {
     },
     # Security › Lynis (script/todo/security_lynis.py)
     "System audit": {
-        "fr": "Audit du système",
-        "en": "System audit",
+        "fr": "💻 Audit du système",
+        "en": "💻 System audit",
     },
     "Lynis - System hardening audit": {
         "fr": "🔎 Lynis - Audit de durcissement du système",
         "en": "🔎 Lynis - System hardening audit",
     },
     "Lynis: installation": {
-        "fr": "Lynis : installation",
-        "en": "Lynis: installation",
+        "fr": "📦 Lynis : installation",
+        "en": "📦 Lynis: installation",
     },
     "Lynis: audit": {
-        "fr": "Lynis : audit",
-        "en": "Lynis: audit",
+        "fr": "🔎 Lynis : audit",
+        "en": "🔎 Lynis: audit",
     },
     "Lynis: analysis": {
-        "fr": "Lynis : analyse",
-        "en": "Lynis: analysis",
+        "fr": "📊 Lynis : analyse",
+        "en": "📊 Lynis: analysis",
     },
     "Status of Lynis and its reports": {
-        "fr": "État de Lynis et de ses rapports",
-        "en": "Status of Lynis and its reports",
+        "fr": "📋 État de Lynis et de ses rapports",
+        "en": "📋 Status of Lynis and its reports",
     },
     "Install or update Lynis": {
-        "fr": "Installer ou mettre à jour Lynis",
-        "en": "Install or update Lynis",
+        "fr": "📥 Installer ou mettre à jour Lynis",
+        "en": "📥 Install or update Lynis",
     },
     "Full audit (sudo)": {
-        "fr": "Audit complet (sudo)",
-        "en": "Full audit (sudo)",
+        "fr": "🔒 Audit complet (sudo)",
+        "en": "🔒 Full audit (sudo)",
     },
     "Audit without privileges": {
-        "fr": "Audit sans privilèges",
-        "en": "Audit without privileges",
+        "fr": "👤 Audit sans privilèges",
+        "en": "👤 Audit without privileges",
     },
     "Audit one group of tests (sudo)": {
-        "fr": "Auditer un groupe de tests (sudo)",
-        "en": "Audit one group of tests (sudo)",
+        "fr": "🎯 Auditer un groupe de tests (sudo)",
+        "en": "🎯 Audit one group of tests (sudo)",
     },
     "Summary of a report": {
-        "fr": "Résumé d'un rapport",
-        "en": "Summary of a report",
+        "fr": "📝 Résumé d'un rapport",
+        "en": "📝 Summary of a report",
     },
     "Warnings and suggestions of a report": {
-        "fr": "Avertissements et suggestions d'un rapport",
-        "en": "Warnings and suggestions of a report",
+        "fr": "🚨 Avertissements et suggestions d'un rapport",
+        "en": "🚨 Warnings and suggestions of a report",
     },
     "Details of a test": {
-        "fr": "Détail d'un test",
-        "en": "Details of a test",
+        "fr": "🔍 Détail d'un test",
+        "en": "🔍 Details of a test",
     },
     "Compare two audits": {
-        "fr": "Comparer deux audits",
-        "en": "Compare two audits",
+        "fr": "🆚 Comparer deux audits",
+        "en": "🆚 Compare two audits",
     },
     "Export a report to Markdown": {
-        "fr": "Exporter un rapport en Markdown",
-        "en": "Export a report to Markdown",
+        "fr": "📤 Exporter un rapport en Markdown",
+        "en": "📤 Export a report to Markdown",
     },
     "Lynis installed:": {
         "fr": "Lynis installé :",
@@ -2228,8 +2228,8 @@ TRANSLATIONS = {
         "en": "Cannot create the folder of the key:",
     },
     "Key generation": {
-        "fr": "Génération de clé",
-        "en": "Key generation",
+        "fr": "🔑 Génération de clé",
+        "en": "🔑 Key generation",
     },
     "Seal for PAdES signature": {
         "fr": "🔏 Sceau pour signature PAdES",
@@ -16402,8 +16402,8 @@ TRANSLATIONS = {
         "en": "Apps",
     },
     "Dependencies": {
-        "fr": "Dépendances",
-        "en": "Dependencies",
+        "fr": "📦 Dépendances",
+        "en": "📦 Dependencies",
     },
     "Filter": {
         "fr": "Filtre",
