@@ -308,10 +308,10 @@ class LongTestMenuMixin:
     def _longtest_depth(self):
         """Profondeur demandée. Trois par défaut, parce que trois marche.
 
-        Mesuré sur cette machine : les trois premiers étages prennent 280, 495
-        et 1 064 secondes — une demi-heure. Le quatrième a demandé 7 h 18
-        d'installation et 4 h 20 d'amorçage, et les suivants se comptent en
-        jours. Dix par défaut promettait ce qu'aucune machine ne tient.
+        Les trois premiers étages tiennent en une demi-heure ; au-delà, tout
+        est 15 à 30 fois plus lent, le quatrième se compte en heures et les
+        suivants en jours. Un défaut plus haut promettrait ce qu'aucune
+        machine ne tient.
         """
         brut = input(f"{t('Depth (default 3): ')}").strip()
         return int(brut) if brut.isdigit() and int(brut) > 0 else 3
