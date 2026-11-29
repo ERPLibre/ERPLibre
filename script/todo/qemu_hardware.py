@@ -107,6 +107,14 @@ LIVE_MARGIN_MIB = 512
 # occupée lue il y a une heure ne borne plus rien.
 LIVE_STATS_MAX_AGE = 30
 
+# « available », la RAM que l'invité se voit (MemTotal), reste sous la RAM
+# qu'on lui donne de ce que son noyau garde pour lui : une réserve de l'ordre
+# de 1,6 % de la RAM de démarrage (les structures de pages), plus quelques
+# dizaines de Mio. Un écart au-delà de la plus grande de ces deux bornes,
+# LIVE_LAG_SHARE de la RAM ou LIVE_MARGIN_MIB, ne vient pas de la réserve :
+# le rapport décrit la RAM d'avant une hausse.
+LIVE_LAG_SHARE = 0.04
+
 # Suivi du ballon après « setmem » : le pilote invité rend la mémoire page
 # par page, une réduction de plusieurs Gio prend donc des dizaines de
 # secondes, une hausse quelques-unes. L'écran relit « actual » chaque
@@ -1117,11 +1125,23 @@ def stats_lag(stats: dict, total_kib=None) -> bool:
     dépasse jamais la RAM qu'il a : `total_kib`, « actual » par défaut. Au-
     dessus, à BALLOON_TOLERANCE_MIB près, le rapport décrit la RAM d'avant
     le dernier mouvement du ballon, la mémoire occupée qu'on en tirerait
-    tombe à zéro et le plancher ne protège plus rien. Le rapport suivant
-    arrive à la période de collecte.
+    tombe à zéro et le plancher ne protège plus rien.
+
+    Après une hausse, c'est l'inverse : « available », la RAM que l'invité
+    se voit, reste à l'ancienne taille, et la mémoire occupée qu'on en tire
+    gonfle de toute la hausse — une baisse légitime est alors refusée sous
+    un plancher faux. Un écart à `total` au-delà de LIVE_LAG_SHARE de la RAM
+    et de LIVE_MARGIN_MIB le trahit. Le rapport suivant arrive à la période
+    de collecte.
     """
     total = stats.get("actual", 0) if total_kib is None else total_kib
-    return stats.get("usable", 0) > total + BALLOON_TOLERANCE_MIB * 1024
+    if stats.get("usable", 0) > total + BALLOON_TOLERANCE_MIB * 1024:
+        return True
+    vue = stats.get("available")
+    if not vue:
+        return False
+    seuil = max(LIVE_MARGIN_MIB * 1024, total * LIVE_LAG_SHARE)
+    return total - vue > seuil
 
 
 def meminfo_available_mib(text: str) -> int:

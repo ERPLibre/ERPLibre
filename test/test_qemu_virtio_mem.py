@@ -834,8 +834,18 @@ class LeChampDuFormulaireDeDeploiement(unittest.TestCase):
         )
 
 
-def stats_txt(actual=8192, usable=6144, available=6500, last=10**10):
-    """Sortie de « virsh dommemstat », tailles en Mio converties en KiB."""
+# MemTotal d'un invité à jour : sa RAM moins la réserve de son noyau.
+RESERVE_NOYAU_MIB = 160
+
+
+def stats_txt(actual=8192, usable=6144, available=None, last=10**10):
+    """Sortie de « virsh dommemstat », tailles en Mio converties en KiB.
+
+    `available` (MemTotal de l'invité) vaut par défaut « actual » moins la
+    réserve du noyau : un rapport à jour d'une VM sans virtio-mem branché.
+    """
+    if available is None:
+        available = actual - RESERVE_NOYAU_MIB
     return (
         f"actual {actual * 1024}\n"
         f"unused {usable * 1024}\n"
@@ -854,6 +864,13 @@ class LaRamAChaudParVirtioMem(unittest.TestCase):
 
     def _plan(self, want, doc=None, host=32768, **stats):
         st = hw.hw_state(doc or xml_vmem(current=0))
+        if "available" not in stats:
+            # Un rapport à jour voit aussi la mémoire virtio-mem branchée.
+            branche = (st.get("vmem") or {}).get("current_mib")
+            total = hw.guest_ram_mib(
+                stats.get("actual", 8192), st["max_mem_mib"], branche
+            )
+            stats["available"] = total - RESERVE_NOYAU_MIB
         releve = hw.parse_dommemstat(stats_txt(**stats))
         return hw.live_memory_plan(st, releve, want, host, now=10**10)
 
