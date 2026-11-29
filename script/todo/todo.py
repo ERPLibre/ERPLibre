@@ -172,6 +172,7 @@ from script.todo import erplibre_home_service as service
 from script.todo.assistant_menu import AssistantMenuMixin
 from script.todo.container_menu import ContainerMenuMixin
 from script.todo.database_manager import DatabaseManager
+from script.todo.deploy_local_menu import DeployLocalMixin
 from script.todo.format_menu import FormatMenuMixin
 from script.todo.git_fork_menu import GitForkMenuMixin
 from script.todo.git_worktree_menu import GitWorktreeMenuMixin
@@ -308,6 +309,7 @@ class TODO(
     SystemCrashMenuMixin,
     SystemWatchMenuMixin,
     MobileMenuMixin,
+    DeployLocalMixin,
 ):
     def __init__(self):
         self.dir_path = None
@@ -1358,6 +1360,8 @@ class TODO(
         "prompt_execute_update": "Update",
         "prompt_execute_deploy": "Deploy",
         "prompt_execute_deploy_ssh": "SSH",
+        "prompt_execute_deploy_local": "Local deploy",
+        "_deploy_local_workspace_menu": "Workspace",
         "prompt_execute_qemu_cache": "QEMU cache",
         "_cache_service": "Service",
         "_cache_tests": "Tests",
@@ -1922,6 +1926,11 @@ class TODO(
             {"prompt_description": t("Configure sshfs")},
             {"prompt_description": t("SSH port forwarding (open Odoo in the browser)")},
             {"prompt_description": t("Configure a SOCKS proxy over SSH")},
+            {
+                "prompt_description": t(
+                    "Automatic deployment (Docker or git, nginx, SSL)..."
+                )
+            },
             {"section": t("Remote & services")},
             {"prompt_description": t("SSH (remote host)...")},
             {"prompt_description": t("QEMU/KVM - Deploy an Ubuntu VM (libvirt)")},
@@ -1956,18 +1965,20 @@ class TODO(
             elif status == "4":
                 self._deploy_socks_proxy()
             elif status == "5":
-                self.prompt_execute_deploy_ssh()
+                self.prompt_execute_deploy_local()
             elif status == "6":
-                self.prompt_execute_qemu()
+                self.prompt_execute_deploy_ssh()
             elif status == "7":
-                self.prompt_execute_proxmox()
+                self.prompt_execute_qemu()
             elif status == "8":
-                self._deploy_ntfy_server()
+                self.prompt_execute_proxmox()
             elif status == "9":
-                self.prompt_execute_qemu_cache()
+                self._deploy_ntfy_server()
             elif status == "10":
-                self._deploy_asterisk_server()
+                self.prompt_execute_qemu_cache()
             elif status == "11":
+                self._deploy_asterisk_server()
+            elif status == "12":
                 self.prompt_execute_vpn()
             else:
                 print(t("Command not found !"))
