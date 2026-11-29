@@ -15,7 +15,6 @@ celles des autres fichiers, elles s'appellent donc par « self. ».
 """
 
 import collections
-import datetime
 import os
 import shlex
 import subprocess
@@ -30,6 +29,7 @@ from script.todo import (
     system_cpu,
     system_diagnostic,
     system_gpu,
+    system_rapport,
 )
 from script.todo import system_swap as ss
 from script.todo.todo_i18n import t
@@ -967,12 +967,7 @@ class SystemMenuMixin:
             input(t("Save this report in private/diagnostic/? (y/N): "))
         ):
             return
-        dossier = os.path.join("private", "diagnostic")
-        os.makedirs(dossier, exist_ok=True)
-        nom = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S") + ".txt"
-        chemin = os.path.join(dossier, nom)
-        with open(chemin, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(lignes) + "\n")
+        chemin = system_rapport.sauver("diagnostic", lignes)
         print(f"  ✓ {t('Report saved:')} {chemin}")
 
     def _system_cpu(self):
