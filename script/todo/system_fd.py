@@ -20,7 +20,11 @@ bibliothèque standard et ne s'appellent qu'entre elles : leur code peut être
 recopié tel quel dans un programme autonome lancé en root.
 """
 
+import inspect
+import json
 import os
+import subprocess
+import sys
 
 TYPES = (
     "socket",
@@ -174,6 +178,13 @@ def compter(pid, proc="/proc", psutil_ok=True):
             raise
         except Exception:
             pass
+    return compter_stdlib(pid, proc)
+
+
+def compter_stdlib(pid, proc="/proc", psutil_ok=False):
+    """compter() sans psutil : un listdir de fd/. None si refusé ou
+    illisible, ProcessLookupError si le processus a disparu. Le paramètre
+    psutil_ok n'est là que pour que processus() l'appelle comme compter()."""
     try:
         return len(os.listdir(os.path.join(proc, str(pid), "fd")))
     except PermissionError:
@@ -310,3 +321,92 @@ def lister(proc="/proc", uid=None, detail=False, psutil_ok=True):
             "nr_open": _entier(os.path.join(fs, "nr_open")),
         },
     }
+
+
+class ErreurSudo(Exception):
+    """Le programme lancé en root a planté : trace porte sa trace Python."""
+
+    def __init__(self, trace):
+        super().__init__(trace)
+        self.trace = trace
+
+
+def code_sudo():
+    """Le programme que lister_sudo() fait lire en root sur son entrée
+    standard : les fonctions de lecture de ce module, recopiées telles
+    quelles, et lister() sans psutil. Il écrit son résultat en JSON.
+
+    Il se suffit à lui-même — os, json et sys seulement —, pour que
+    « python3 -I - » le lance sans le venv ni le dépôt dans son chemin
+    d'import : root n'exécute que ce texte. La racine proc est son premier
+    argument, « /proc » par défaut."""
+    morceaux = ["import json, os, sys", "TYPES = %r" % (TYPES,)]
+    for fonction in (
+        classer,
+        lire_stat,
+        lire_limites,
+        repartition,
+        hidepid,
+        _lire,
+        compter_stdlib,
+        _uid,
+        processus,
+        _entier,
+        lister,
+    ):
+        morceaux.append(inspect.getsource(fonction))
+    morceaux.append("compter = compter_stdlib")
+    morceaux.append(
+        "print(json.dumps(lister("
+        '(sys.argv[1:2] or ["/proc"])[0], psutil_ok=False)))'
+    )
+    return "\n\n".join(morceaux)
+
+
+def lister_sudo(proc="/proc", lancer=subprocess.run):
+    """lister() relue en root par sudo, ou None si sudo est refusé,
+    interrompu (Ctrl-C au mot de passe), absent ou trop lent.
+
+    Deux temps. « sudo -v » authentifie en interactif, sur le terminal de
+    l'appelant, sans délai ni capture : la saisie du mot de passe n'est pas
+    comptée, et rien ne s'exécute en root. Puis « sudo -n -- python3 -I - »
+    lit, avec 30 s au plus : un délai écoulé tue sudo, ce qu'on ne veut pas
+    faire au milieu de l'invite du mot de passe. Le programme passe par
+    l'entrée standard : il ne figure pas dans la liste des processus. Seule
+    la sortie standard, le JSON, est capturée, et la sortie d'erreur l'est
+    aussi pour distinguer un refus de sudo (sortie vide, aucune trace)
+    d'un plantage du programme (ErreurSudo) ; elle est ensuite réécrite
+    sur sys.stderr. Rend le dict de lister() plus « sudo »: True."""
+    try:
+        if lancer(["sudo", "-v"]).returncode != 0:
+            return None
+    except (OSError, KeyboardInterrupt):
+        return None
+    args = ["sudo", "-n", "--", "python3", "-I", "-"]
+    if proc != "/proc":
+        args.append(proc)
+    try:
+        res = lancer(
+            args,
+            input=code_sudo(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, KeyboardInterrupt, subprocess.TimeoutExpired):
+        return None
+    if res.stderr:
+        sys.stderr.write(res.stderr)
+    if not res.stdout and res.returncode != 0:
+        if "Traceback" in (res.stderr or ""):
+            raise ErreurSudo(res.stderr)
+        return None
+    try:
+        lu = json.loads(res.stdout)
+    except ValueError:
+        return None
+    if not isinstance(lu, dict) or "processus" not in lu:
+        return None
+    lu["sudo"] = True
+    return lu

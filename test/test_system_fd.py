@@ -4,7 +4,10 @@
 """Les descripteurs ouverts par processus : l'arbre /proc est fabriqué, un
 test ne dépend ni des processus ni des limites du poste où il tourne."""
 
+import ast
+import json
 import os
+import subprocess
 import sys
 import tempfile
 import types
@@ -339,6 +342,116 @@ class TestFd(unittest.TestCase):
         self.assertIsNone(p["pourcentage"])
         r = sf.lister(self.tmp, psutil_ok=False)
         self.assertEqual([x["pid"] for x in r["processus"]], [81])
+
+
+class TestFdSudo(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = self._tmp.name
+
+    def lancer(self, retour=0, sortie="", erreur="", auth=0, exc=None):
+        appels = []
+
+        def faux(args, **kwargs):
+            appels.append((args, kwargs))
+            if args == ["sudo", "-v"]:
+                if exc is not None and exc[0] == "auth":
+                    raise exc[1]
+                return subprocess.CompletedProcess(args, auth, None, None)
+            if exc is not None and exc[0] == "lire":
+                raise exc[1]
+            return subprocess.CompletedProcess(args, retour, sortie, erreur)
+
+        return faux, appels
+
+    def test_sudo_code_parses_as_python38(self):
+        ast.parse(sf.code_sudo(), feature_version=(3, 8))
+
+    def test_sudo_code_is_small_and_standalone(self):
+        code = sf.code_sudo()
+        self.assertLess(len(code.encode()), 64 * 1024)
+        self.assertNotIn("script.todo", code)
+        self.assertNotIn("import psutil", code)
+
+    def test_sudo_code_runs_isolated(self):
+        faux_proc(
+            self.tmp,
+            [
+                {"pid": 10, "fds": remplir(5), "soft": 10},
+                {"pid": 11, "fds": remplir(2), "soft": None, "hard": None},
+                {"pid": 12, "fds": remplir(1), "lisible": False},
+            ],
+            file_nr="1\t0\t99\n",
+            nr_open="1048576\n",
+        )
+        res = subprocess.run(
+            [sys.executable, "-I", "-", self.tmp],
+            input=sf.code_sudo(),
+            cwd=tempfile.gettempdir(),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        attendu = json.loads(json.dumps(sf.lister(self.tmp, psutil_ok=False)))
+        self.assertEqual(json.loads(res.stdout), attendu)
+        os.chmod(os.path.join(self.tmp, "12", "fd"), 0o755)
+
+    def test_sudo_argv_uses_stdin(self):
+        faux, appels = self.lancer(sortie=json.dumps(sf.lister(self.tmp)))
+        lu = sf.lister_sudo(lancer=faux)
+        self.assertTrue(lu["sudo"])
+        self.assertEqual([a[0] for a in appels][0], ["sudo", "-v"])
+        self.assertEqual(appels[0][1], {})
+        args, kwargs = appels[1]
+        self.assertEqual(args, ["sudo", "-n", "--", "python3", "-I", "-"])
+        self.assertEqual(kwargs["input"], sf.code_sudo())
+        self.assertEqual(kwargs["stdout"], subprocess.PIPE)
+        self.assertEqual(kwargs["timeout"], 30)
+        self.assertEqual(len(appels), 2)
+
+    def test_sudo_auth_refused_runs_nothing_else(self):
+        faux, appels = self.lancer(auth=1)
+        self.assertIsNone(sf.lister_sudo(lancer=faux))
+        self.assertEqual(len(appels), 1)
+
+    def test_sudo_auth_interrupted_or_missing_is_none(self):
+        for exc in (KeyboardInterrupt(), FileNotFoundError("sudo")):
+            faux, appels = self.lancer(exc=("auth", exc))
+            self.assertIsNone(sf.lister_sudo(lancer=faux))
+            self.assertEqual(len(appels), 1)
+
+    def test_sudo_read_timeout_is_none(self):
+        exc = subprocess.TimeoutExpired(["sudo"], 30)
+        faux, _ = self.lancer(exc=("lire", exc))
+        self.assertIsNone(sf.lister_sudo(lancer=faux))
+
+    def test_sudo_proc_goes_through_argv(self):
+        faux, appels = self.lancer(sortie=json.dumps(sf.lister(self.tmp)))
+        sf.lister_sudo(self.tmp, lancer=faux)
+        self.assertEqual(appels[1][0][-2:], ["-", self.tmp])
+
+    def test_sudo_refused_returns_none(self):
+        faux, _ = self.lancer(retour=1)
+        self.assertIsNone(sf.lister_sudo(lancer=faux))
+
+    def test_sudo_traceback_raises(self):
+        faux, _ = self.lancer(retour=1, erreur="Traceback (most recent)\nX")
+        # La trace est aussi réécrite sur stderr : captée, elle ne s'affiche
+        # pas parmi les résultats des tests.
+        with (
+            mock.patch.object(sys, "stderr") as err,
+            self.assertRaises(sf.ErreurSudo) as ctx,
+        ):
+            sf.lister_sudo(lancer=faux)
+        self.assertIn("Traceback", ctx.exception.trace)
+        err.write.assert_called_with("Traceback (most recent)\nX")
+
+    def test_sudo_stderr_is_replayed_and_bad_json_is_none(self):
+        faux, _ = self.lancer(sortie="pas du json", erreur="[sudo] mot")
+        with mock.patch.object(sys, "stderr") as err:
+            self.assertIsNone(sf.lister_sudo(lancer=faux))
+        err.write.assert_called_with("[sudo] mot")
 
 
 if __name__ == "__main__":
