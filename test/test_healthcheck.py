@@ -822,6 +822,40 @@ class TestManifeste(unittest.TestCase):
         self.assertNotIn(t("stale local manifest"), resultat.resume)
         self.assertIn("1 en_avance", resultat.resume)
 
+    def depot_non_epingle(self):
+        # Gelé dans manifest/, mais le manifeste local suit la branche.
+        depot = self.depot(
+            "odoo17.0/addons/R_branche",
+            "a" * 40,
+            {"ahead": 3, "behind": 0, "alignment": "en_avance"},
+        )
+        depot.update(revision="17.0", head="b" * 40)
+        return depot
+
+    def test_an_unpinned_frozen_repository_offers_production_first(self):
+        """Un dépôt gelé que le manifeste local laisse sur sa branche se voit
+        proposer « Passer en production » avant « Mettre à jour le gel »."""
+        depot = self.depot_non_epingle()
+        resultat = h.verifier_manifeste(self.ctx_gele([depot]))
+        premiere, *autres = resultat.resolutions
+        self.assertEqual(premiere.cle, h.REGENERER)
+        self.assertEqual(premiere.depots, [depot])
+        self.assertIn(
+            [r.cle for r in autres], ([h.freeze_resolution.MAJ_GEL], [])
+        )
+
+    def test_an_unpinned_repository_on_its_freeze_offers_nothing(self):
+        depot = self.depot_non_epingle()
+        depot["freeze"] = {"ahead": 0, "behind": 0, "alignment": "conforme"}
+        resultat = h.verifier_manifeste(self.ctx_gele([depot]))
+        self.assertNotIn(h.REGENERER, [r.cle for r in resultat.resolutions])
+
+    def test_a_branch_checkout_is_never_offered_production(self):
+        resultat = h.verifier_manifeste(
+            self.ctx_gele([self.depot_non_epingle()], mode="branches")
+        )
+        self.assertNotIn(h.REGENERER, [r.cle for r in resultat.resolutions])
+
     def test_regenerating_asks_first_and_shows_the_command(self):
         ctx = h.Contexte(tempfile.gettempdir())
         lances, lignes = [], []
