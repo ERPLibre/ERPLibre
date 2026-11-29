@@ -27,7 +27,7 @@ from unittest.mock import patch
 from script.todo import security_gitleaks as gl
 from script.todo import security_tools
 
-SECRET = "jeton-invente-gitleaks-7f3a"
+SECRET = "jeton-invente-gitleaks-7f3a"  # gitleaks:allow
 COURRIEL = "autrice@gitleaks-invente.invalid"
 COMMIT_A = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
 COMMIT_B = "f0e1d2c3b4a5968778695a4b3c2d1e0f98765432"

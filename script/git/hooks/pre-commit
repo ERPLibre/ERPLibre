@@ -1,27 +1,50 @@
 #!/usr/bin/env python3
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
-"""Hook pre-commit : montre les commentaires hors convention des fichiers indexés.
+"""Hook pre-commit : commentaires hors convention, syntaxe, secrets indexés.
 
-Il INFORME et ne refuse jamais — le nettoyage se fait au fur et à mesure, sur
-les fichiers qu'on touche déjà, et non en une passe qui réécrirait le dépôt.
-Un hook qui bloquerait sur du style se ferait désinstaller la même semaine.
+Sur les commentaires, il INFORME et ne refuse jamais — le nettoyage se fait
+au fur et à mesure, sur les fichiers qu'on touche déjà, et non en une passe
+qui réécrirait le dépôt. Un hook qui bloquerait sur du style se ferait
+désinstaller la même semaine.
 
 Il relaie aussi check_python_version.py, sans bloquer davantage : le source
 indexé qui ne parse pas sous le Python de conf/python-erplibre-version.
+
+Les secrets sont la seule étape qui REFUSE le commit. Un commentaire hors
+convention se corrige au commit suivant sans rien coûter ; un secret entré
+dans l'historique y reste, se recopie à chaque clone et à chaque push, et ne
+se rattrape plus qu'en le révoquant. Avant le commit est le seul moment où
+le retirer suffit. Gitleaks lit l'index seul, `--redact` masque la valeur
+dans son rapport, et le hook n'en affiche que la règle, le fichier, la
+ligne et l'empreinte. Sans Gitleaks, une ligne le dit et le commit passe ;
+une erreur, un délai dépassé ou un rapport illisible ne bloquent pas non
+plus. Un faux positif s'écarte par son empreinte dans le `.gitleaksignore`
+de la racine du dépôt, un cas légitime par `git commit --no-verify`.
+
+Le hook tourne sous le python3 du système : il n'importe que la
+bibliothèque standard, et `script.todo.security_gitleaks`, qui choisit la
+ligne de commande selon la version, seulement s'il s'importe — sinon une
+copie locale de ce choix prend le relais.
 
 Installation :
 
     git config core.hooksPath script/git/hooks
 
-Il sort toujours en 0. Pour l'interroger à la main, sur un fichier ou un
-répertoire :
+Il sort en 0, ou en 1 quand Gitleaks trouve un secret. Pour l'interroger à
+la main, sur un fichier ou un répertoire :
 
     python3 script/analyse/check_comment_hygiene.py script/todo/todo.py
     python3 script/analyse/check_python_version.py script/todo/todo.py
 """
+
+import json
+import os
+import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parents[3]
@@ -30,6 +53,46 @@ VERSION = RACINE / "script" / "analyse" / "check_python_version.py"
 
 # Au-delà, le rapport cesse d'être une invitation et devient un mur.
 PLAFOND = 12
+
+# --- Gitleaks ---
+GITLEAKS = "gitleaks"
+# Les dossiers lus après le PATH, dans l'ordre de security_tools.binaire :
+# celui où la release se pose, puis le venv des outils de sécurité.
+DOSSIERS_GITLEAKS = (
+    Path("~") / ".local" / "bin",
+    RACINE / ".venv.todo.security" / "bin",
+)
+DELAI_GITLEAKS = 60
+DELAI_VERSION = 10
+MENU_GITLEAKS = "TODO › Execute › Security › Gitleaks"
+NOM_RAPPORT = "gitleaks-staged.json"
+# La copie locale de security_gitleaks : le code demandé pour « fuites »,
+# qui laisse 1 à l'erreur, et les versions où la commande change.
+CODE_FUITES = 3
+VERSION_MIN = (8, 0)
+VERSION_INDEXE_MODERNE = (8, 20)
+VERSION_SANS_BANNIERE = (8, 13)
+VERSION_SORTIE_SUR_ERREUR = (8, 18, 2)
+# `protect` ne lit le .gitleaksignore qu'à partir de 8.17 ; `git` le lit
+# toujours.
+VERSION_IGNORE_INDEXE = (8, 17)
+_VERSION = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
+_COULEUR = re.compile(r"\x1b\[[0-9;]*m")
+_NIVEAU_ERREUR = re.compile(r"(?:^|\s)(?:ERR|FTL|PNC)(?:\s|$)", re.MULTILINE)
+# C0, DEL et C1 : \x9b vaut ESC [ pour les terminaux qui lisent le C1.
+_CONTROLE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+LIGNES_JOURNAL = 3
+
+try:
+    sys.path.insert(0, str(RACINE))
+    from script.todo import security_gitleaks as _GITLEAKS
+except Exception:  # click absent, module renommé ou cassé : copie locale.
+    _GITLEAKS = None
+try:
+    # En pur stdlib : s'importe même là où security_gitleaks ne le peut pas.
+    from script.todo import security_tools as _OUTILS
+except Exception:
+    _OUTILS = None
 
 
 def commentaires() -> int:
@@ -107,10 +170,304 @@ def syntaxe() -> None:
     print("\n  Le commit n'est PAS bloqué.\n", file=sys.stderr)
 
 
-def main() -> int:
-    commentaires()
-    syntaxe()
+def trouver_gitleaks():
+    """Le chemin de gitleaks : le PATH, puis DOSSIERS_GITLEAKS ; None s'il
+    n'est nulle part. Un candidat doit être un fichier exécutable."""
+    trouve = shutil.which(GITLEAKS)
+    if trouve:
+        return trouve
+    for dossier in DOSSIERS_GITLEAKS:
+        candidat = dossier.expanduser() / GITLEAKS
+        if candidat.is_file() and os.access(str(candidat), os.X_OK):
+            return str(candidat)
+    return None
+
+
+def lire_version(texte):
+    """Le premier `X.Y[.Z]` de `texte` en tuple d'entiers, ou None."""
+    trouve = _VERSION.search(texte or "")
+    if not trouve:
+        return None
+    return tuple(int(g) for g in trouve.groups() if g is not None)
+
+
+def version_du_paquet():
+    """La version du paquet gitleaks installé, pour un binaire construit
+    sans numéro de version ; None sans security_tools ou sans réponse."""
+    if _OUTILS is None:
+        return None
+    try:
+        return _OUTILS.version_paquet("gitleaks")
+    except Exception:
+        return None
+
+
+def commande_locale(chemin, version, rapport):
+    """La commande du scan de l'index, sans security_gitleaks ; None hors
+    série 8.
+
+    `git --staged` à partir de 8.20, la source en dernier argument ;
+    `protect --staged --source .` avant, et pour une version illisible —
+    de 8.19.1 à 8.19.3, `git --staged` parcourt tout l'historique.
+    `--no-banner` à partir de 8.13, où il existe.
+    """
+    if version is not None and version < VERSION_MIN:
+        return None
+    moderne = version is not None and version >= VERSION_INDEXE_MODERNE
+    commande = [chemin, "git", "--staged"] if moderne else [chemin]
+    if not moderne:
+        commande += ["protect", "--staged", "--source", "."]
+    commande += [
+        "--redact",
+        "--report-format",
+        "json",
+        "--report-path",
+        rapport,
+        "--exit-code",
+        str(CODE_FUITES),
+    ]
+    if version is not None and version >= VERSION_SANS_BANNIERE:
+        commande.append("--no-banner")
+    if moderne:
+        commande.append(".")
+    return commande
+
+
+def commande_indexe(chemin, version, rapport, module=None):
+    """La commande du scan de l'index, en liste d'arguments ; None hors
+    série 8.
+
+    `module` (par défaut security_gitleaks s'il s'est importé) fait foi ;
+    une exception autre que son refus de version passe à la copie locale.
+    """
+    module = _GITLEAKS if module is None else module
+    if module:
+        try:
+            return module.commande_scan(
+                module.MODE_INDEXE, rapport, version, gitleaks=chemin
+            )
+        except ValueError:
+            return None
+        except Exception:
+            pass
+    return commande_locale(chemin, version, rapport)
+
+
+def peut_taire_une_erreur(version):
+    """La syntaxe ancienne avant 8.18.2, version illisible comprise, peut
+    journaliser une erreur de scan et sortir en 0."""
+    if version is not None and version >= VERSION_INDEXE_MODERNE:
+        return False
+    return version is None or version < VERSION_SORTIE_SUR_ERREUR
+
+
+def constats(donnees):
+    """(règle, fichier, ligne, empreinte) de chaque constat du rapport JSON.
+
+    Seuls ces champs sont lus : ni `Secret`, ni `Match`, ni `Line`, ni le
+    courriel de l'auteur. Les caractères de contrôle sont retirés, un nom
+    de fichier ne pilote pas le terminal. Lève ValueError sur un rapport
+    qui n'est pas une liste d'objets.
+    """
+    if donnees is None:
+        return []
+    if not isinstance(donnees, list):
+        raise ValueError("rapport")
+    rendus = []
+    for constat in donnees:
+        if not isinstance(constat, dict):
+            raise ValueError("constat")
+        champs = [
+            _CONTROLE.sub("", str(constat.get(cle, "") or "?"))
+            for cle in ("RuleID", "File", "StartLine", "Fingerprint")
+        ]
+        rendus.append(tuple(champs))
+    return rendus
+
+
+def _aviser(message):
+    print(f"\n  ⓘ {message}\n", file=sys.stderr)
+
+
+def _fin_du_journal(journal):
+    lignes = [
+        ligne
+        for ligne in _COULEUR.sub("", journal or "").splitlines()
+        if ligne.strip()
+    ]
+    for ligne in lignes[-LIGNES_JOURNAL:]:
+        print(f"     {_CONTROLE.sub('', ligne)}", file=sys.stderr)
+
+
+def _refuser(trouves, version=None):
+    print(
+        f"\n  ✗ Gitleaks : {len(trouves)} secret(s) dans ce qui est indexé\n",
+        file=sys.stderr,
+    )
+    affiches = trouves[:PLAFOND]
+    for regle, fichier, ligne, empreinte in affiches:
+        print(f"   - {regle}  {fichier}:{ligne}", file=sys.stderr)
+        print(f"       empreinte : {empreinte}", file=sys.stderr)
+    if len(trouves) > len(affiches):
+        print(
+            f"   … et {len(trouves) - len(affiches)} de plus",
+            file=sys.stderr,
+        )
+    print(
+        "\n  La valeur n'est pas affichée (--redact). Retirez-la de l'index ;"
+        "\n  si elle a déjà servi ailleurs, révoquez-la."
+        "\n  Faux positif : ajoutez son empreinte, une par ligne, au"
+        "\n  .gitleaksignore de la racine du dépôt.",
+        file=sys.stderr,
+    )
+    if version is not None and version < VERSION_IGNORE_INDEXE:
+        texte = ".".join(str(n) for n in version)
+        print(
+            f"  Gitleaks {texte} ne lit pas ce fichier pour l'index : mettez-le"
+            f"\n  à jour par {MENU_GITLEAKS}.",
+            file=sys.stderr,
+        )
+    print(
+        "  Contournement pour un cas légitime : git commit --no-verify"
+        "\n  Le commit est REFUSÉ.\n",
+        file=sys.stderr,
+    )
+
+
+def secrets(dossier=None, delai=DELAI_GITLEAKS) -> int:
+    """Scanne l'index du dépôt `dossier` (le dossier courant, où git lance
+    le hook : la racine de l'arbre de travail) ; rend 1 si Gitleaks y
+    trouve un secret, 0 sinon.
+
+    Le rapport JSON va dans un dossier temporaire 0700, supprimé ensuite ;
+    le journal de Gitleaks est capturé, et n'en paraissent que les
+    dernières lignes d'une erreur. Un rapport qui porte des constats
+    refuse, quel que soit le code de sortie : un scan partiel a tout de
+    même trouvé ces secrets-là. Le code CODE_FUITES sans rapport lisible
+    avertit sans bloquer, faute de constat à montrer.
+    """
+    dossier = dossier or os.getcwd()
+    chemin = trouver_gitleaks()
+    if not chemin:
+        print(
+            "\n  ⓘ Gitleaks absent : les secrets indexés n'ont pas été"
+            f" cherchés. Pour l'installer : {MENU_GITLEAKS}\n",
+            file=sys.stderr,
+        )
+        return 0
+    try:
+        sortie = subprocess.run(
+            [chemin, "version"],
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+            timeout=DELAI_VERSION,
+        )
+        version = lire_version(sortie.stdout + sortie.stderr)
+    except (OSError, subprocess.SubprocessError):
+        version = None
+    if version is None:
+        version = version_du_paquet()
+    temporaire = tempfile.mkdtemp(prefix="gitleaks-pre-commit-")
+    try:
+        rapport = os.path.join(temporaire, NOM_RAPPORT)
+        commande = commande_indexe(chemin, version, rapport)
+        if commande is None:
+            texte = ".".join(str(n) for n in version or ("?",))
+            _aviser(
+                f"Gitleaks {texte} précède la série 8 : les secrets indexés"
+                " n'ont pas été cherchés. Le commit n'est PAS bloqué."
+            )
+            return 0
+        return _scanner(commande, rapport, dossier, delai, version)
+    finally:
+        shutil.rmtree(temporaire, ignore_errors=True)
+
+
+def _scanner(commande, rapport, dossier, delai, version) -> int:
+    try:
+        fini = subprocess.run(
+            commande,
+            capture_output=True,
+            text=True,
+            cwd=dossier,
+            stdin=subprocess.DEVNULL,
+            timeout=delai,
+        )
+    except subprocess.TimeoutExpired:
+        _aviser(
+            f"Gitleaks n'a pas fini en {delai} s : les secrets indexés"
+            " n'ont pas été cherchés. Le commit n'est PAS bloqué."
+        )
+        return 0
+    except (OSError, subprocess.SubprocessError) as erreur:
+        _aviser(
+            f"Gitleaks ne se lance pas ({erreur}) : les secrets indexés"
+            " n'ont pas été cherchés. Le commit n'est PAS bloqué."
+        )
+        return 0
+    journal = (fini.stderr or "") + (fini.stdout or "")
+    try:
+        if os.path.isfile(rapport) and os.path.getsize(rapport):
+            with open(rapport, encoding="utf-8", errors="replace") as fh:
+                trouves = constats(json.load(fh))
+        else:
+            trouves = []
+    except (OSError, ValueError):
+        _aviser(
+            "rapport de Gitleaks illisible : les secrets indexés n'ont pas"
+            " été cherchés. Le commit n'est PAS bloqué."
+        )
+        return 0
+    if trouves:
+        _refuser(trouves, version)
+        return 1
+    if fini.returncode == CODE_FUITES:
+        _aviser(
+            f"Gitleaks signale des secrets ({CODE_FUITES}) sans rapport"
+            " lisible : relancez le scan de l'index par"
+            f" {MENU_GITLEAKS}. Le commit n'est PAS bloqué."
+        )
+        _fin_du_journal(journal)
+        return 0
+    if fini.returncode != 0:
+        _aviser(
+            f"Gitleaks a échoué ({fini.returncode}) : les secrets indexés"
+            " n'ont pas été cherchés. Le commit n'est PAS bloqué."
+        )
+        _fin_du_journal(journal)
+        return 0
+    if peut_taire_une_erreur(version) and _NIVEAU_ERREUR.search(
+        _COULEUR.sub("", journal)
+    ):
+        _aviser(
+            "Gitleaks a journalisé une erreur : le scan des secrets indexés"
+            " est peut-être incomplet. Le commit n'est PAS bloqué."
+        )
+        _fin_du_journal(journal)
     return 0
+
+
+def _etape(fonction, nom):
+    """Lance une étape ; une exception imprévue y devient un avis et 0.
+
+    Sans ce filet, une trace Python sortirait du hook en 1 et refuserait le
+    commit pour une panne du hook, et non pour un secret trouvé.
+    """
+    try:
+        return fonction() or 0
+    except Exception as erreur:
+        _aviser(
+            f"l'étape {nom} du hook a échoué ({type(erreur).__name__})."
+            " Le commit n'est PAS bloqué."
+        )
+        return 0
+
+
+def main() -> int:
+    _etape(commentaires, "commentaires")
+    _etape(syntaxe, "syntaxe")
+    return _etape(secrets, "secrets")
 
 
 if __name__ == "__main__":

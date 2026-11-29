@@ -378,11 +378,32 @@ class TestLaLigneDeCommande(unittest.TestCase):
 
 
 class TestLeHook(unittest.TestCase):
-    """Le hook informe : il ne bloque jamais un commit sur du style."""
+    """Le hook informe : il ne bloque jamais un commit sur du style.
+
+    Un faux gitleaks, en tête du PATH, répond « rien d'indexé » : l'étape
+    des secrets se tait sans lancer le vrai. Elle a ses propres tests, dans
+    test_git_hook_gitleaks.
+    """
 
     HOOK = os.path.join(
         os.path.dirname(__file__), "..", "script", "git", "hooks", "pre-commit"
     )
+
+    def _env(self):
+        """L'environnement d'un hook dont l'étape Gitleaks sort propre."""
+        import shutil
+
+        faux = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, faux, True)
+        chemin = os.path.join(faux, "gitleaks")
+        with open(chemin, "w", encoding="utf-8") as fh:
+            fh.write('#!/bin/sh\n[ "$1" = version ] && echo 8.24.0\nexit 0\n')
+        os.chmod(chemin, 0o700)
+        return dict(
+            os.environ,
+            PATH=faux + os.pathsep + os.environ.get("PATH", ""),
+            HOME=faux,
+        )
 
     def _depot_jetable(self, contenu):
         """Un dépôt git neuf, l'outil et le hook posés où le hook les cherche."""
@@ -419,6 +440,7 @@ class TestLeHook(unittest.TestCase):
             capture_output=True,
             text=True,
             cwd=racine,
+            env=self._env(),
         )
 
     def test_il_rapporte_ce_qui_est_indexe(self):
@@ -439,7 +461,10 @@ class TestLeHook(unittest.TestCase):
 
     def test_il_sort_toujours_en_zero(self):
         r = subprocess.run(
-            [sys.executable, self.HOOK], capture_output=True, text=True
+            [sys.executable, self.HOOK],
+            capture_output=True,
+            text=True,
+            env=self._env(),
         )
         self.assertEqual(0, r.returncode, r.stderr)
 
