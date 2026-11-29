@@ -44,6 +44,38 @@ def ecrire(racine, chemin, texte):
         fh.write(texte)
 
 
+class TestCommandeBaseAmont(unittest.TestCase):
+    """La commande qui recalcule une base amont retirée nomme les versions
+    installées quand l'un des fichiers touchés est le leur."""
+
+    def setUp(self):
+        self.racine = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.racine, True)
+        with open(os.path.join(self.racine, ".odoo-version"), "w") as fh:
+            fh.write("18.0\n")
+
+    def test_the_active_version_needs_no_flag(self):
+        changes = {"manifest/git_manifest_odoo18.0.xml": ["a"]}
+        self.assertEqual(
+            h.commande_base_amont(self.racine, changes, ["a"]),
+            "make repo_freeze UPSTREAM=1",
+        )
+
+    def test_an_installed_version_adds_all_versions(self):
+        changes = {
+            "manifest/git_manifest_odoo18.0.xml": ["a"],
+            "manifest/git_manifest_odoo17.0.xml": ["b"],
+        }
+        self.assertEqual(
+            h.commande_base_amont(self.racine, changes, ["b"]),
+            "make repo_freeze UPSTREAM=1 ALL_VERSIONS=1",
+        )
+        self.assertEqual(
+            h.commande_base_amont(self.racine, changes, ["a"]),
+            "make repo_freeze UPSTREAM=1",
+        )
+
+
 class TestChemin(unittest.TestCase):
     def test_lines_of_each_kind(self):
         cas = {

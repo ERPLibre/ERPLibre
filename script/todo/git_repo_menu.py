@@ -132,9 +132,9 @@ def libelle_mode(etat):
 
 
 def gel_des_sources(racine=RACINE, odoo_version=None):
-    """(gelés, total) des projets des fichiers que le gel écrit — ceux de
-    `odoo_version` (« 18.0 »), par défaut de la version d'Odoo active —, ou
-    None illisible.
+    """(gelés, total) des projets des fichiers dont la fusion applique le
+    gel — ceux de `odoo_version` (« 18.0 »), par défaut de la version d'Odoo
+    active, puis ceux des versions installées —, ou None illisible.
 
     Un projet est gelé quand l'un de ses fichiers lui donne
     « freeze-revision ». Les chemins des sources sont relatifs à la racine
@@ -145,7 +145,7 @@ def gel_des_sources(racine=RACINE, odoo_version=None):
     try:
         os.chdir(racine)
         definitions = git_freeze_manifest.read_sources(
-            git_freeze_manifest.freeze_sources(odoo_version)
+            git_freeze_manifest.honored_freeze_sources(odoo_version)
         )
     except OSError:
         return None
@@ -159,19 +159,23 @@ def gel_des_sources(racine=RACINE, odoo_version=None):
     return len(geles), len(definitions)
 
 
-def ligne_du_gel(sources, forks):
+def ligne_du_gel(sources, forks, versions=()):
     """La ligne d'en-tête du gel des fichiers de `manifest/`, ou None.
 
     `sources` vient de `gel_des_sources`, `forks` d'`etat_forks`. La ligne
     compte les projets gelés, puis les forks dont le gel a écrit la base
     amont dans « fork-upstream-freeze-revision » : la lire ne coûte aucun
-    réseau. Sans `sources`, pas de ligne.
+    réseau. `versions`, les versions d'Odoo dont le compte réunit les
+    fichiers, ne s'affiche que s'il y en a plusieurs. Sans `sources`, pas de
+    ligne.
     """
     if not sources:
         return None
     ligne = (
         f"   {t('Frozen in the manifest files:')} {sources[0]}/{sources[1]}"
     )
+    if len(versions) > 1:
+        ligne += f" (Odoo {', '.join(versions)})"
     if forks:
         avec = len([f for f in forks if f.get("base_gelee")])
         ligne += f" · {avec}/{len(forks)} {t('forks with upstream base')}"
@@ -208,7 +212,11 @@ class GitRepoMenuMixin:
             f"   Odoo {version} · {len(forks)} {t('forks')}"
             f" · {libelle_mode(etat_manifeste_local())}"
         )
-        ligne = ligne_du_gel(gel_des_sources(), forks)
+        ligne = ligne_du_gel(
+            gel_des_sources(),
+            forks,
+            git_freeze_manifest.honored_versions(racine=RACINE),
+        )
         if ligne:
             print(ligne)
         choices = [
@@ -1179,6 +1187,11 @@ class GitRepoMenuMixin:
         relire ; le second fetch ne rapatrie que ce qui a bougé depuis le
         premier.
 
+        Quand `.repo/installed_odoo_version.txt` liste d'autres versions que
+        l'active, il demande s'il les gèle aussi (« --all-versions »), non
+        par défaut : la fusion applique leur gel comme celui de l'active, et
+        un checkout de migration se gèle ainsi d'un coup.
+
         Il demande ensuite s'il gèle aussi la branche de chaque clone
         (« --branches »), non par défaut : un clone extrait sur une branche
         autre que celle du manifeste la donne à « revision ». Une branche
@@ -1203,12 +1216,20 @@ class GitRepoMenuMixin:
                     "Querying each upstream, this takes a few seconds."
                 )
                 print(f"   {attente}")
+            versions = git_freeze_manifest.honored_versions(racine=RACINE)
+            toutes = len(versions) > 1 and click.confirm(
+                f"{t('Also freeze the installed Odoo versions?')}"
+                f" ({', '.join(versions[1:])})",
+                default=False,
+            )
+            if toutes:
+                script += " --all-versions"
             if click.confirm(
                 t("Also freeze the branch each clone is on (revision)?"),
                 default=False,
             ):
                 script += " --branches"
-                self._git_repo_publier_branches()
+                self._git_repo_publier_branches(toutes_versions=toutes)
         cmd = f"{script} --dry-run"
         print(f"  {t('Will execute:')} {cmd}")
         status = self.execute.exec_command_live(
@@ -1237,11 +1258,13 @@ class GitRepoMenuMixin:
             print(f"   {t('Apply with: Switch to production.')}")
         return 0
 
-    def _git_repo_publier_branches(self):
+    def _git_repo_publier_branches(self, toutes_versions=False):
         """Propose de pousser les branches que le gel ne peut écrire.
 
         Liste les branches extraites absentes de leur remote ou en avance
-        sur lui (`git_freeze_manifest.branches_a_publier`), puis demande :
+        sur lui (`git_freeze_manifest.branches_a_publier`), dans les
+        fichiers que le gel écrira — ceux des versions installées aussi
+        avec `toutes_versions` —, puis demande :
         toutes, une à une, ou aucune, aucune par défaut. Chaque push porte
         la branche locale sur la branche homonyme du remote, jamais de
         force. Rend le nombre de branches poussées.
@@ -1249,7 +1272,9 @@ class GitRepoMenuMixin:
         depart = os.getcwd()
         try:
             os.chdir(RACINE)
-            lst = git_freeze_manifest.branches_a_publier()
+            lst = git_freeze_manifest.branches_a_publier(
+                toutes_versions=toutes_versions
+            )
         finally:
             os.chdir(depart)
         if not lst:

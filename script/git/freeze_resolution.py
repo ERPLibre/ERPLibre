@@ -441,15 +441,20 @@ def sources_de_version(racine):
     """Les fichiers où le gel des versions d'Odoo honorées s'écrit
     (`git_freeze_manifest.honored_versions` : l'active, puis les
     installées), chemins sous `racine` : `git_manifest_odoo<V>.xml`, son
-    `_dev` et son `extra` dans `manifest/`, puis le manifeste privé de la
-    version, ceux qui existent ; aucun sans version."""
+    `_dev` et, pour l'active seule, son `extra` dans `manifest/`, puis le
+    manifeste privé de la version, ceux qui existent ; aucun sans
+    version."""
     fichiers = []
-    for version in git_freeze_manifest.honored_versions(racine=racine):
+    for rang, version in enumerate(
+        git_freeze_manifest.honored_versions(racine=racine)
+    ):
         noms = (
             f"git_manifest_odoo{version}.xml",
             f"git_manifest_odoo{version}_dev.xml",
-            f"git_manifest_extra_odoo{version}.xml",
         )
+        if not rang:
+            # La fusion ne lit les modules extra que de la version active.
+            noms += (f"git_manifest_extra_odoo{version}.xml",)
         chemins = [os.path.join(racine, "manifest", nom) for nom in noms]
         fichiers += [f for f in chemins if os.path.isfile(f)]
         prive = git_freeze_manifest.private_source(version, racine=racine)

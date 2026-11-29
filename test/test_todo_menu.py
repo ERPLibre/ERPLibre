@@ -1501,22 +1501,56 @@ class TestGitRepoFreezeEntries(unittest.TestCase):
                 self.menu.gel_des_sources(dossier, odoo_version="Y.0"), (0, 0)
             )
 
-    def _geler(self, confirme, amont=False, branches=False, **kw):
+    def _geler(
+        self,
+        confirme,
+        amont=False,
+        branches=False,
+        installees=(),
+        toutes=False,
+        **kw,
+    ):
         """Lance le gel. `amont` et `branches` répondent aux questions de la
         base amont et des branches, posées avant la passe à sec ;
-        `confirme`, à celle de l'écriture. La publication des branches est
-        remplacée : ses tests sont à part."""
-        reponses = (
-            [confirme] if kw.get("unfreeze") else [amont, branches, confirme]
-        )
+        `confirme`, à celle de l'écriture. `installees` sont les versions
+        installées à côté de X.0, l'active : seules, elles font poser la
+        question des versions, à laquelle `toutes` répond. La publication
+        des branches est remplacée : ses tests sont à part."""
+        if kw.get("unfreeze"):
+            reponses = [confirme]
+        else:
+            reponses = [amont] + ([toutes] if installees else [])
+            reponses += [branches, confirme]
         with self.mock.patch.object(
             self.menu.click, "confirm", side_effect=reponses
         ) as confirm, self.mock.patch.object(
             type(self.obj), "_git_repo_publier_branches", return_value=0
-        ) as publier:
+        ) as publier, self.mock.patch.object(
+            self.menu.git_freeze_manifest,
+            "honored_versions",
+            return_value=["X.0", *installees],
+        ):
             code = self.obj._git_repo_geler(**kw)
         self.publier_branches = publier
         return code, confirm
+
+    def test_a_single_version_asks_nothing_about_the_installed_ones(self):
+        _code, confirm = self._geler(True)
+        self.assertEqual(confirm.call_count, 3)
+        self.assertNotIn("--all-versions", " ".join(self.cmds))
+
+    def test_installed_versions_are_off_by_default(self):
+        _code, confirm = self._geler(True, installees=("Y.0",))
+        question = confirm.call_args_list[1]
+        self.assertIn("Y.0", question.args[0])
+        self.assertIs(question.kwargs["default"], False)
+        self.assertNotIn("--all-versions", " ".join(self.cmds))
+
+    def test_installed_versions_pass_their_flag_to_both_runs(self):
+        self._geler(True, installees=("Y.0",), toutes=True, branches=True)
+        self.assertIn("--all-versions --branches --dry-run", self.cmds[0])
+        self.assertTrue(self.cmds[1].endswith("--all-versions --branches"))
+        self.publier_branches.assert_called_once_with(toutes_versions=True)
 
     def test_freeze_runs_the_dry_run_and_stops_without_consent(self):
         code, confirm = self._geler(False)
@@ -1646,6 +1680,13 @@ class TestGitRepoFreezeEntries(unittest.TestCase):
             self.menu.ligne_du_gel((4, 9), []),
         )
         self.assertIsNone(self.menu.ligne_du_gel(None, forks))
+
+    def test_header_names_the_versions_only_when_several(self):
+        self.assertNotIn("Odoo", self.menu.ligne_du_gel((4, 9), [], ["X.0"]))
+        self.assertIn(
+            "(Odoo X.0, Y.0)",
+            self.menu.ligne_du_gel((4, 9), [], ["X.0", "Y.0"]),
+        )
 
     def test_unfreeze_passes_its_flag_to_both_runs(self):
         self._geler(True, unfreeze=True)

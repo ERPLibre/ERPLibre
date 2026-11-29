@@ -4397,9 +4397,9 @@ TRANSLATIONS = {
         "fr": "La synchronisation abandonnerait des commits locaux que rien d'autre ne tient. Mettez-les d'abord sur une branche à vous :",
         "en": "Local commits nothing else holds would be discarded by the sync. Put them on a branch of your own first:",
     },
-    "Their fork-upstream-freeze-revision is removed: make repo_freeze UPSTREAM=1 computes it again.": {
-        "fr": "Leur fork-upstream-freeze-revision est retiré : make repo_freeze UPSTREAM=1 le recalcule.",
-        "en": "Their fork-upstream-freeze-revision is removed: make repo_freeze UPSTREAM=1 computes it again.",
+    "Their fork-upstream-freeze-revision is removed; this computes it again:": {
+        "fr": "Leur fork-upstream-freeze-revision est retiré ; ceci le recalcule :",
+        "en": "Their fork-upstream-freeze-revision is removed; this computes it again:",
     },
     "Commit these manifests to share the new freeze.": {
         "fr": "Commitez ces manifestes pour partager le nouveau gel.",
@@ -24181,6 +24181,10 @@ TRANSLATIONS = {
     "Also freeze the upstream base of each fork (network)?": {
         "fr": "Geler aussi la base amont de chaque fork (réseau) ?",
         "en": "Also freeze the upstream base of each fork (network)?",
+    },
+    "Also freeze the installed Odoo versions?": {
+        "fr": "Geler aussi les versions d'Odoo installées ?",
+        "en": "Also freeze the installed Odoo versions?",
     },
     "Also freeze the branch each clone is on (revision)?": {
         "fr": "Geler aussi la branche de chaque clone (revision) ?",

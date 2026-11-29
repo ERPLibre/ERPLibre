@@ -436,9 +436,13 @@ The freeze writes into the three files of the active Odoo version (`.odoo-versio
 `manifest/git_manifest_extra_odoo18.0.xml`, then into the private manifest of that version,
 `private/manifest/git_manifest_private_odoo18.0.xml`, when it exists, and touches no clone. Each project is frozen in
 the file that declares it: a repository of the private manifest never reaches `manifest/`, and the reverse. The other
-merged files, the common `git_manifest_erplibre*.xml` fragments, the other installed versions and their private
-manifests, are read but never written: their projects follow their branch. `--dry-run` shows what would change,
-`--source` writes only some of these files and may be repeated; a file outside them is refused, since the
+merged files and the common `git_manifest_erplibre*.xml` fragments are read but never written. The versions listed in
+`.repo/installed_odoo_version.txt`, those of a multi-version checkout such as a migration needs, have their freeze
+applied by the merge too: `--all-versions`, or `make repo_freeze ALL_VERSIONS=1`, also writes the same files of each
+of them, so that the checkout is pinned as a whole; each version has its own paths (`odoo<V>/…`). Without it, only the
+active version is written; in TODO, Freeze the versions asks it, No by default, only when other versions are installed,
+and the freeze line of the Repo menu then names the versions it counts. `--dry-run` shows what would change, `--source` writes only some of these files, those of
+the active version or of an installed one, and may be repeated; a file outside them is refused, since the
 reconfiguration would ignore its freeze:
 
 ```bash
@@ -538,8 +542,9 @@ make repo_configure_all FREEZE=1
 `.repo/local_manifests/erplibre_manifest.xml` then carries the commit in `revision`, and the branch in `upstream` and
 `dest-branch`: `repo sync -c` fetches the commit, and a branch opened by `repo start` follows the branch rather than
 the commit. `freeze-revision` never reaches that file, git-repo does not know it. A project without `freeze-revision`,
-added after the freeze or skipped by it, follows its branch, and the reconfiguration lists it under a WARNING; the
-projects of the files the freeze does not write are only counted. A `freeze-revision` found in one of those files is
+added after the freeze or skipped by it, follows its branch, and the reconfiguration lists it under a WARNING; a file
+that freezes none of its projects, such as an installed version never frozen, gives a single WARNING line instead of
+one per project. The projects of the files the freeze does not write are only counted. A `freeze-revision` found in one of those files is
 ignored and listed under a WARNING: `make repo_unfreeze` removes it.
 
 In TODO, `Installation` asks for the environment once an Odoo version is chosen, before the extra modules:
@@ -642,8 +647,8 @@ is the requested commit), `en_avance` (HEAD descends from it), `decale` (any oth
 `git status` in every clone, `sale`: a modified tracked file or an untracked file that no `.gitignore` covers, such as
 a module copied into the clone; ignored files (`.pyc`, `__pycache__`) do not count.
 That state compares HEAD with the local manifest only, which follows a branch outside a frozen checkout; `freeze`
-compares HEAD with the `freeze-revision` that the merge applies — from the files of the active Odoo version and from
-the common fragments listed in `conf/` — and gives `ahead`, `behind` and an alignment: `conforme`, `en_avance` (the
+compares HEAD with the `freeze-revision` that the merge applies — from the files of the active Odoo version, of the
+installed ones and from the common fragments listed in `conf/` — and gives `ahead`, `behind` and an alignment: `conforme`, `en_avance` (the
 freeze needs redoing), `en_retard` (the clone needs to move forward), `decale`, `introuvable` (the frozen commit is
 not in the clone), `indetermine` (a shallow clone where both sides seem to hold commits) or `erreur`. `fingerprint` hashes everything
 but the date: two snapshots of the same state share it. About 250 repositories take a second or two without `--dirty`.

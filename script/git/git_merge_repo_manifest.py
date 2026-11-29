@@ -15,6 +15,8 @@ new_path = os.path.normpath(
 sys.path.append(new_path)
 
 from script.git.git_freeze_manifest import (
+    freeze_sources,
+    honored_freeze_sources,
     honored_sources,
     read_sources,
 )
@@ -127,9 +129,10 @@ def get_config(argv=None):
         help=(
             f"Pin every project to the commit of its @{FREEZE_ATTR},"
             " keeping its branch in @upstream and @dest-branch. The"
-            " manifests of the active Odoo version, its private manifest"
-            " and the common ones are frozen; a project without one follows"
-            " its branch, with a warning."
+            " manifests of the active Odoo version and of the installed"
+            " ones (.repo/installed_odoo_version.txt), their private"
+            " manifests and the common ones are frozen; a project without"
+            " one follows its branch, with a warning."
         ),
     )
     parser.add_argument(
@@ -387,18 +390,33 @@ def print_missing_freeze(manquants, fichiers=None):
     """Liste les projets restés sur leur branche en mode --freeze.
 
     Seuls ceux des `fichiers` dont le gel est appliqué (par défaut,
-    `honored_sources`) sont un avertissement, nommés un par un ; ceux des
-    autres fichiers ne sont jamais gelés et ne font l'objet que d'un
-    compte.
+    `honored_sources`) sont un avertissement ; ceux des autres fichiers ne
+    sont jamais gelés et ne font l'objet que d'un compte. Un projet oublié
+    dans un fichier qui gèle d'autres projets est nommé un par un. Un
+    fichier qui n'en gèle aucun, celui d'une version installée jamais
+    gelée par exemple, ne vaut qu'une ligne : le nommer projet par projet
+    noierait les vrais oublis sous des centaines de lignes.
     """
     if fichiers is None:
         fichiers = honored_sources()
     try:
-        portee = set(read_sources(fichiers))
+        definitions = read_sources(fichiers)
     except OSError:
-        portee = set(manquants)
-    oublies = sorted(c for c in manquants if c in portee)
-    hors = len(manquants) - len(oublies)
+        definitions = {c: [] for c in manquants}
+    geles = {
+        fichier
+        for defs in definitions.values()
+        for fichier, attrs in defs
+        if attrs.get(FREEZE_ATTR)
+    }
+    oublies, sans_gel = [], {}
+    for cle in sorted(c for c in manquants if c in definitions):
+        siens = [fichier for fichier, _ in definitions[cle]]
+        if not siens or any(f in geles for f in siens):
+            oublies.append(cle)
+        else:
+            sans_gel.setdefault(siens[-1], []).append(cle)
+    hors = len(manquants) - len(oublies) - sum(map(len, sans_gel.values()))
     if oublies:
         print(
             f"WARNING: {len(oublies)} projects have no"
@@ -406,6 +424,20 @@ def print_missing_freeze(manquants, fichiers=None):
         )
         for cle in oublies:
             print(f"  - {cle}")
+    # Le fichier d'une version installée qui n'est pas l'active : seul
+    # --all-versions l'écrit.
+    installes = set(honored_freeze_sources()) - set(freeze_sources())
+    for fichier, cles in sorted(sans_gel.items()):
+        conseil = (
+            " (make repo_freeze ALL_VERSIONS=1 freezes the installed Odoo"
+            " versions)"
+            if os.path.normpath(fichier) in installes
+            else ""
+        )
+        print(
+            f"WARNING: {fichier} freezes none of its {len(cles)} projects:"
+            f" they follow their branch{conseil}."
+        )
     if hors:
         print(f"{hors} projects outside the frozen files follow their branch.")
 

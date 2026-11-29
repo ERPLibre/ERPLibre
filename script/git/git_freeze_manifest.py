@@ -11,9 +11,13 @@ manifeste privé `private/manifest/git_manifest_private_odoo<V>.xml`. Il
 pose le commit courant de chacun de leurs clones dans « freeze-revision »,
 à côté de la branche que « revision » garde, dans le fichier qui déclare
 le projet et nul autre. Les autres fichiers de la fusion sont lus sans être
-écrits, et la fusion n'applique que le gel de ces fichiers et des fragments
-communs : les projets des autres suivent leur branche. Le dégel retire
-l'attribut de tous les fichiers.
+écrits. Avec `--all-versions`, les mêmes fichiers de chaque version listée
+dans `.repo/installed_odoo_version.txt` s'écrivent aussi : un checkout
+multi-version, celui d'une migration, se gèle d'un coup. Chaque version a
+ses chemins (`odoo<V>/…`), et `--source` accepte tout fichier de l'active
+ou d'une installée. La fusion applique le gel de ces fichiers et des
+fragments communs, et de nul autre : les projets des autres fichiers
+suivent leur branche. Le dégel retire l'attribut de tous les fichiers.
 
 Avec `--upstream`, chaque fork gelé dont l'amont est DÉCLARÉ reçoit aussi,
 dans « fork-upstream-freeze-revision », la base de fusion de son commit gelé
@@ -113,6 +117,16 @@ def get_config(argv=None):
         ),
     )
     parser.add_argument(
+        "--all-versions",
+        action="store_true",
+        help=(
+            "Also freeze the manifests of the Odoo versions listed in"
+            f" {INSTALLED_VERSIONS}, whose freeze the merge applies as well:"
+            " a multi-version checkout is then pinned as a whole. Without"
+            " it, only the active Odoo version is written."
+        ),
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Show what would change, write nothing.",
@@ -126,8 +140,10 @@ def get_config(argv=None):
             " git_manifest_odoo<V>_dev.xml and git_manifest_extra_odoo<V>.xml,"
             " and its private manifest"
             " private/manifest/git_manifest_private_odoo<V>.xml when it"
-            " exists; a freeze accepts only those, and still reads every"
-            " merged file to find duplicates. With --unfreeze: any file, by"
+            " exists, plus the same files of each installed Odoo version with"
+            " --all-versions; a freeze accepts only the files of the active"
+            " and installed versions, and still reads every merged file to"
+            " find duplicates. With --unfreeze: any file, by"
             " default every manifest/*.xml, every private manifest of an Odoo"
             " version and the merged files."
         ),
@@ -341,15 +357,21 @@ def plan_branches(
     return branches, ecartees
 
 
-def branches_a_publier(odoo_version=None):
+def branches_a_publier(odoo_version=None, toutes_versions=False):
     """Les branches qu'un push sans force rendrait gelables.
 
     Les écartées de `plan_branches` dont le motif est dans `A_PUBLIER`,
-    pour les fichiers que le gel écrit, triées par chemin. Les chemins sont
+    pour les fichiers que le gel écrit — ceux de `odoo_version` (par défaut
+    l'active), et avec `toutes_versions` ceux des versions installées
+    aussi, comme `--all-versions` —, triées par chemin. Les chemins sont
     relatifs à la racine du dépôt, où le répertoire courant doit se
     trouver.
     """
-    portee = freeze_sources(odoo_version)
+    portee = (
+        honored_freeze_sources(odoo_version)
+        if toutes_versions
+        else freeze_sources(odoo_version)
+    )
     lus = list(dict.fromkeys(default_sources() + portee))
     _, ecartees = plan_branches(
         read_sources(lus), read_default(lus), ecrits=portee
@@ -517,6 +539,24 @@ def common_sources(racine=""):
     ]
 
 
+def honored_freeze_sources(odoo_version=None):
+    """Les fichiers que le gel peut écrire : ceux de `freeze_sources` pour
+    chaque version de `honored_versions` — `odoo_version` (par défaut
+    l'active), puis les installées, sans leur manifeste extra que la fusion
+    ne lit pas —, dans cet ordre, sans doublon. Ce sont ceux dont la fusion
+    applique le gel, hors fragments communs. Chemins
+    relatifs au dossier courant, où `.odoo-version` et `.repo/` se lisent."""
+    versions = honored_versions(odoo_version)
+    fichiers = freeze_sources(versions[0]) if versions else []
+    for version in versions[1:]:
+        # La fusion ne lit les modules extra que de la version active.
+        extra = os.path.join(
+            "manifest", f"git_manifest_extra_odoo{version}.xml"
+        )
+        fichiers += [f for f in freeze_sources(version) if f != extra]
+    return list(dict.fromkeys(fichiers))
+
+
 def honored_sources(odoo_version=None):
     """Les fichiers dont la fusion applique les freeze-revision.
 
@@ -528,10 +568,9 @@ def honored_sources(odoo_version=None):
     pour chaque version. Le gel de tout autre fichier, privé compris, reste
     ignoré.
     """
-    fichiers = []
-    for version in honored_versions(odoo_version):
-        fichiers += freeze_sources(version)
-    return list(dict.fromkeys(fichiers + common_sources()))
+    return list(
+        dict.fromkeys(honored_freeze_sources(odoo_version) + common_sources())
+    )
 
 
 def unfreeze_sources():
@@ -954,20 +993,25 @@ def main(argv=None):
         print(f"Unfreeze: {total} projects follow their branch again.")
         return 0
 
-    portee = freeze_sources()
-    if not portee:
+    if not freeze_sources():
         print(
             "ERROR: no manifest of the active Odoo version; check"
             " .odoo-version and manifest/git_manifest_odoo<V>.xml"
         )
         return 1
-    ecrits = config.source or portee
+    # Tout fichier dont la fusion applique le gel s'accepte : ceux de la
+    # version active et des versions installées. Par défaut, seule l'active
+    # s'écrit ; --all-versions y ajoute les installées.
+    portee = honored_freeze_sources()
+    ecrits = config.source or (
+        portee if config.all_versions else freeze_sources()
+    )
     dehors = [f for f in ecrits if f not in portee]
     if dehors:
         # La fusion n'appliquerait pas un gel écrit ailleurs.
         print(
-            f"ERROR: not a manifest of the active Odoo version:"
-            f" {', '.join(dehors)}; accepted: {', '.join(portee)}"
+            f"ERROR: not a manifest of the active or an installed Odoo"
+            f" version: {', '.join(dehors)}; accepted: {', '.join(portee)}"
         )
         return 2
     # Les autres fichiers de la fusion sont lus sans être écrits : ils

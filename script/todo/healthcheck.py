@@ -2686,12 +2686,35 @@ def _mettre_a_jour_gel(ctx, depots, demander, sortie):
     sortie(f"✅ {t('Freeze updated in:')} {', '.join(changes)}")
     if sans_base:
         sortie(
-            t(
-                "Their fork-upstream-freeze-revision is removed: make repo_freeze UPSTREAM=1 computes it again."
-            )
+            f"{t('Their fork-upstream-freeze-revision is removed; this computes it again:')}"
+            f" {commande_base_amont(ctx.racine, changes, sans_base)}"
         )
     sortie(t("Commit these manifests to share the new freeze."))
     return True
+
+
+_VERSION_DU_FICHIER = re.compile(r"odoo(\d+\.\d+)")
+
+
+def commande_base_amont(racine, changes, sans_base):
+    """La commande qui recalcule la base amont que `mettre_a_jour_gel` a
+    retirée. `changes` est {fichier: [clés]} et `sans_base` les clés sans
+    base : quand l'un de leurs fichiers est celui d'une version d'Odoo
+    installée autre que l'active, « make repo_freeze UPSTREAM=1 » ne
+    l'écrirait pas, et la commande porte « ALL_VERSIONS=1 »."""
+    from script.git import git_freeze_manifest
+
+    active = git_freeze_manifest.active_version(racine)
+    perdues = set(sans_base)
+    autres = False
+    for fichier, cles in changes.items():
+        if not perdues & set(cles):
+            continue
+        trouve = _VERSION_DU_FICHIER.search(os.path.basename(fichier))
+        if trouve and trouve.group(1) != active:
+            autres = True
+    cmd = "make repo_freeze UPSTREAM=1"
+    return f"{cmd} ALL_VERSIONS=1" if autres else cmd
 
 
 SECTIONS = {"code": "Code checks", "environnement": "Environment checks"}

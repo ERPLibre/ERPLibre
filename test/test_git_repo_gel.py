@@ -926,11 +926,83 @@ class TestDefaultInputPaths(_CheckoutFactice):
         self.ecrire("commun.xml", ("deux", None))
         code, sortie = self.geler("--source", "manifest/commun.xml")
         self.assertEqual(code, 2)
-        self.assertIn("not a manifest of the active Odoo version", sortie)
+        self.assertIn(
+            "not a manifest of the active or an installed Odoo version", sortie
+        )
         self.assertNotIn(mf.FREEZE_ATTR, self.lire("commun.xml"))
 
-    def test_avertissement_de_la_fusion_seuls_les_fichiers_geles(self):
+    def installer_y(self, *projets):
+        """Y.0 installée à côté de X.0, active : écrit son manifeste."""
+        with open(gel.INSTALLED_VERSIONS, "w") as fh:
+            fh.write("odooX.0\nodooY.0\n")
+        self.ecrire("git_manifest_odooY.0.xml", *projets)
+
+    def test_par_defaut_seule_la_version_active_est_gelee(self):
         self.ecrire("git_manifest_odooX.0.xml", ("un", None))
+        self.installer_y(("deux", None))
+        code, _ = self.geler()
+        self.assertEqual(code, 0)
+        self.assertIn(mf.FREEZE_ATTR, self.lire("git_manifest_odooX.0.xml"))
+        self.assertNotIn(mf.FREEZE_ATTR, self.lire("git_manifest_odooY.0.xml"))
+
+    def test_all_versions_gele_aussi_les_versions_installees(self):
+        """La fusion applique le gel des versions installées : un checkout
+        multi-version se gèle d'un coup avec --all-versions."""
+        self.ecrire("git_manifest_odooX.0.xml", ("un", None))
+        self.installer_y(("deux", None))
+        code, _ = self.geler("--all-versions")
+        self.assertEqual(code, 0)
+        self.assertIn(mf.FREEZE_ATTR, self.lire("git_manifest_odooX.0.xml"))
+        self.assertIn(mf.FREEZE_ATTR, self.lire("git_manifest_odooY.0.xml"))
+
+    def test_source_d_une_version_installee_acceptee(self):
+        self.ecrire("git_manifest_odooX.0.xml", ("un", None))
+        self.installer_y(("deux", None))
+        code, sortie = self.geler(
+            "--source", "manifest/git_manifest_odooY.0.xml"
+        )
+        self.assertEqual(code, 0, sortie)
+        self.assertIn(mf.FREEZE_ATTR, self.lire("git_manifest_odooY.0.xml"))
+        self.assertNotIn(mf.FREEZE_ATTR, self.lire("git_manifest_odooX.0.xml"))
+
+    def test_le_manifeste_extra_d_une_version_installee_hors_portee(self):
+        """La fusion ne lit les modules extra que de la version active :
+        celui d'une version installée n'est jamais écrit."""
+        self.installer_y(("deux", None))
+        for v in ("X.0", "Y.0"):
+            open(
+                os.path.join("manifest", f"git_manifest_extra_odoo{v}.xml"),
+                "w",
+            ).close()
+        portee = gel.honored_freeze_sources()
+        self.assertIn("manifest/git_manifest_extra_odooX.0.xml", portee)
+        self.assertNotIn("manifest/git_manifest_extra_odooY.0.xml", portee)
+        self.assertIn("manifest/git_manifest_odooY.0.xml", portee)
+
+    def test_un_fichier_qui_ne_gele_rien_tient_en_une_ligne(self):
+        """Une version installée jamais gelée ne noie pas les vrais oublis
+        sous un projet par ligne : son fichier ne vaut qu'une ligne."""
+        self.ecrire("git_manifest_odooX.0.xml", ("un", SHA_A))
+        self.installer_y(("deux", None), ("trois", None))
+        cles = [
+            mf.project_key(f"{n}.git", f"odooX.0/addons/{n}")
+            for n in ("deux", "trois")
+        ]
+        with patch("builtins.print") as imprime:
+            fusion.print_missing_freeze(cles)
+        lignes = [" ".join(map(str, a.args)) for a in imprime.mock_calls]
+        self.assertEqual(
+            lignes,
+            [
+                "WARNING: manifest/git_manifest_odooY.0.xml freezes none of"
+                " its 2 projects: they follow their branch (make repo_freeze"
+                " ALL_VERSIONS=1 freezes the installed Odoo versions)."
+            ],
+        )
+
+    def test_avertissement_de_la_fusion_seuls_les_fichiers_geles(self):
+        # Le fichier gèle « trois » : « un », sans gel, y est un oubli.
+        self.ecrire("git_manifest_odooX.0.xml", ("un", None), ("trois", SHA_A))
         cle_un = mf.project_key("un.git", "odooX.0/addons/un")
         cle_deux = mf.project_key("deux.git", "odooX.0/addons/deux")
         with patch("builtins.print") as imprime:

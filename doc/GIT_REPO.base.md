@@ -849,9 +849,13 @@ The freeze writes into the three files of the active Odoo version (`.odoo-versio
 `manifest/git_manifest_extra_odoo18.0.xml`, then into the private manifest of that version,
 `private/manifest/git_manifest_private_odoo18.0.xml`, when it exists, and touches no clone. Each project is frozen in
 the file that declares it: a repository of the private manifest never reaches `manifest/`, and the reverse. The other
-merged files, the common `git_manifest_erplibre*.xml` fragments, the other installed versions and their private
-manifests, are read but never written: their projects follow their branch. `--dry-run` shows what would change,
-`--source` writes only some of these files and may be repeated; a file outside them is refused, since the
+merged files and the common `git_manifest_erplibre*.xml` fragments are read but never written. The versions listed in
+`.repo/installed_odoo_version.txt`, those of a multi-version checkout such as a migration needs, have their freeze
+applied by the merge too: `--all-versions`, or `make repo_freeze ALL_VERSIONS=1`, also writes the same files of each
+of them, so that the checkout is pinned as a whole; each version has its own paths (`odoo<V>/…`). Without it, only the
+active version is written; in TODO, Freeze the versions asks it, No by default, only when other versions are installed,
+and the freeze line of the Repo menu then names the versions it counts. `--dry-run` shows what would change, `--source` writes only some of these files, those of
+the active version or of an installed one, and may be repeated; a file outside them is refused, since the
 reconfiguration would ignore its freeze:
 
 <!-- [fr] -->
@@ -866,10 +870,15 @@ Le gel écrit dans les trois fichiers de la version d'Odoo active (`.odoo-versio
 `manifest/git_manifest_extra_odoo18.0.xml`, puis dans le manifeste privé de cette version,
 `private/manifest/git_manifest_private_odoo18.0.xml`, s'il existe, et ne touche aucun clone. Chaque projet est gelé
 dans le fichier qui le déclare : un dépôt du manifeste privé n'atteint jamais `manifest/`, et l'inverse. Les autres
-fichiers fusionnés, les fragments communs `git_manifest_erplibre*.xml`, les autres versions installées et leurs
-manifestes privés, sont lus mais jamais écrits : leurs projets suivent leur branche. `--dry-run` montre ce qui
-changerait, `--source` n'écrit qu'une partie de ces fichiers et se répète ; un fichier hors d'eux est refusé, puisque
-la reconfiguration ignorerait son gel :
+fichiers fusionnés et les fragments communs `git_manifest_erplibre*.xml` sont lus mais jamais écrits. Les versions
+listées dans `.repo/installed_odoo_version.txt`, celles d'un checkout multi-version comme en demande une migration,
+voient aussi leur gel appliqué par la fusion : `--all-versions`, ou `make repo_freeze ALL_VERSIONS=1`, écrit aussi les
+mêmes fichiers de chacune, si bien que le checkout est épinglé en entier ; chaque version a ses propres chemins
+(`odoo<V>/…`). Sans lui, seule la version active s'écrit ; dans TODO, Geler les versions le demande, Non par défaut,
+seulement quand d'autres versions sont installées, et la ligne du gel du menu Repo nomme alors les versions qu'elle
+compte. `--dry-run` montre ce qui changerait, `--source` n'écrit
+qu'une partie de ces fichiers, ceux de la version active ou d'une version installée, et se répète ; un fichier hors
+d'eux est refusé, puisque la reconfiguration ignorerait son gel :
 
 <!-- [common] -->
 ```bash
@@ -1048,8 +1057,9 @@ make repo_configure_all FREEZE=1
 `.repo/local_manifests/erplibre_manifest.xml` then carries the commit in `revision`, and the branch in `upstream` and
 `dest-branch`: `repo sync -c` fetches the commit, and a branch opened by `repo start` follows the branch rather than
 the commit. `freeze-revision` never reaches that file, git-repo does not know it. A project without `freeze-revision`,
-added after the freeze or skipped by it, follows its branch, and the reconfiguration lists it under a WARNING; the
-projects of the files the freeze does not write are only counted. A `freeze-revision` found in one of those files is
+added after the freeze or skipped by it, follows its branch, and the reconfiguration lists it under a WARNING; a file
+that freezes none of its projects, such as an installed version never frozen, gives a single WARNING line instead of
+one per project. The projects of the files the freeze does not write are only counted. A `freeze-revision` found in one of those files is
 ignored and listed under a WARNING: `make repo_unfreeze` removes it.
 
 In TODO, `Installation` asks for the environment once an Odoo version is chosen, before the extra modules:
@@ -1074,7 +1084,8 @@ manifest of every Odoo version included:
 `dest-branch` : `repo sync -c` va chercher le commit, et une branche ouverte par `repo start` suit la branche plutôt
 que le commit. `freeze-revision` n'atteint jamais ce fichier, git-repo ne le connaît pas. Un projet sans
 `freeze-revision`, ajouté après le gel ou écarté par lui, suit sa branche, et la reconfiguration le liste sous un
-WARNING ; les projets des fichiers que le gel n'écrit pas sont seulement comptés. Un `freeze-revision` trouvé dans
+WARNING ; un fichier qui ne gèle aucun de ses projets, comme une version installée jamais gelée, tient en une seule
+ligne de WARNING plutôt qu'une par projet. Les projets des fichiers que le gel n'écrit pas sont seulement comptés. Un `freeze-revision` trouvé dans
 l'un de ces fichiers est ignoré et listé sous un WARNING : `make repo_unfreeze` le retire.
 
 Dans TODO, `Installation` demande l'environnement une fois la version d'Odoo choisie, avant les modules extra :
@@ -1237,8 +1248,8 @@ is the requested commit), `en_avance` (HEAD descends from it), `decale` (any oth
 `git status` in every clone, `sale`: a modified tracked file or an untracked file that no `.gitignore` covers, such as
 a module copied into the clone; ignored files (`.pyc`, `__pycache__`) do not count.
 That state compares HEAD with the local manifest only, which follows a branch outside a frozen checkout; `freeze`
-compares HEAD with the `freeze-revision` that the merge applies — from the files of the active Odoo version and from
-the common fragments listed in `conf/` — and gives `ahead`, `behind` and an alignment: `conforme`, `en_avance` (the
+compares HEAD with the `freeze-revision` that the merge applies — from the files of the active Odoo version, of the
+installed ones and from the common fragments listed in `conf/` — and gives `ahead`, `behind` and an alignment: `conforme`, `en_avance` (the
 freeze needs redoing), `en_retard` (the clone needs to move forward), `decale`, `introuvable` (the frozen commit is
 not in the clone), `indetermine` (a shallow clone where both sides seem to hold commits) or `erreur`. `fingerprint` hashes everything
 but the date: two snapshots of the same state share it. About 250 repositories take a second or two without `--dirty`.
@@ -1275,7 +1286,7 @@ est le commit demandé), `en_avance` (HEAD en descend), `decale` (tout autre cas
 plus `git status` dans chaque clone, `sale` : un fichier suivi modifié, ou un fichier non suivi qu'aucun `.gitignore`
 ne couvre, tel un module copié dans le clone ; les fichiers ignorés (`.pyc`, `__pycache__`) ne comptent pas.
 Cet état ne compare HEAD qu'au manifeste local, qui suit une branche hors d'un checkout gelé ; `freeze` compare HEAD
-au `freeze-revision` qu'applique la fusion — celui des fichiers de la version d'Odoo active et des fragments communs
+au `freeze-revision` qu'applique la fusion — celui des fichiers de la version d'Odoo active, des versions installées et des fragments communs
 listés dans `conf/` — et donne `ahead`, `behind` et un alignement : `conforme`, `en_avance` (le gel est à refaire),
 `en_retard` (le clone est à avancer), `decale`, `introuvable` (le commit gelé n'est pas dans le clone),
 `indetermine` (un clone tronqué où les deux côtés semblent porter des commits) ou `erreur`.
