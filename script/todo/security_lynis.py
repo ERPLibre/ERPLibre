@@ -30,7 +30,7 @@ from collections import Counter, namedtuple
 
 import click
 
-from script.todo import todo_install
+from script.todo import security_tools, todo_install
 from script.todo.todo_i18n import t
 
 BINAIRE = "lynis"
@@ -444,6 +444,96 @@ def en_markdown(rapport):
 
 def _indice_lisible(indice):
     return "?" if indice is None else f"{indice}/100"
+
+
+# --- Tableau de bord -------------------------------------------------------
+
+NOM_TABLEAU = "Lynis"
+# Le nom du dossier sous private/security/, celui de dossier_rapports().
+CLE_TABLEAU = "lynis"
+# Les avertissements cités un à un dans le détail ; le compte dit le reste.
+AVERTISSEMENTS_CITES = 5
+
+
+def resume_tableau_de_bord(base=None):
+    """La ligne de Lynis au tableau de bord, lue dans le dernier audit rangé
+    sous `base` (la racine du dépôt par défaut).
+
+    ETAT_CRITIQUE dès que le rapport porte un `warning[]` : la
+    documentation de Lynis les décrit comme des évènements qui demandent
+    une action. ETAT_ATTENTION quand il ne porte que des `suggestion[]`,
+    une marge d'amélioration selon la même documentation — l'état ordinaire
+    d'un hôte qui n'a pas suivi chaque conseil de durcissement —, ou quand
+    l'indice de durcissement manque : Lynis l'écrit à la fin de l'audit,
+    donc un rapport sans lui vient d'un audit inachevé, dont l'absence de
+    constat ne prouve rien. ETAT_OK sinon. L'indice, dans le titre, nuance
+    l'état sans le décider : Lynis ne publie aucun seuil. Rend
+    `resume_jamais` sans audit rangé, ETAT_INCONNU sur un rapport
+    illisible ; ne lance rien et ne lève jamais.
+    """
+    dossier = ""
+    try:
+        rapports = rapports_connus(dossier_rapports(base))
+        if not rapports:
+            return security_tools.resume_jamais(NOM_TABLEAU, cle=CLE_TABLEAU)
+        dossier = rapports[0]
+        rapport = Rapport.lire(dossier)
+        avertissements = rapport.avertissements
+        suggestions = rapport.suggestions
+        if avertissements:
+            etat = security_tools.ETAT_CRITIQUE
+        elif suggestions or rapport.indice is None:
+            etat = security_tools.ETAT_ATTENTION
+        else:
+            etat = security_tools.ETAT_OK
+        titre = t("Hardening index %s, %s warning(s), %s suggestion(s)") % (
+            _indice_lisible(rapport.indice),
+            len(avertissements),
+            len(suggestions),
+        )
+        details = []
+        if rapport.indice is None:
+            details.append(
+                f"⚠ {t('No hardening index: the audit did not finish.')}"
+            )
+        if _mode_du_dossier(dossier) == MODE_SANS_PRIVILEGE:
+            details.append(t("Audit without privileges"))
+        if rapport.systeme:
+            details.append(f"{t('System:')} {rapport.systeme}")
+        if rapport.version:
+            details.append(f"{t('Lynis version:')} {rapport.version}")
+        details.append(f"{t('Tests performed:')} {rapport.tests_faits}")
+        for c in avertissements[:AVERTISSEMENTS_CITES]:
+            details.append(f"⚠ [{c.test_id}] {c.message}")
+        if len(avertissements) > AVERTISSEMENTS_CITES:
+            details.append(f"… {len(avertissements) - AVERTISSEMENTS_CITES}")
+        categories = par_categorie(rapport.constats)
+        if categories:
+            details.append(
+                f"{t('Findings by category:')} "
+                + ", ".join(f"{nom} {nombre}" for nom, nombre in categories)
+            )
+        return security_tools.resume(
+            NOM_TABLEAU, etat, titre, dossier, details, cle=CLE_TABLEAU
+        )
+    except Exception as erreur:  # le tableau de bord ne lève jamais
+        return security_tools.resume(
+            NOM_TABLEAU,
+            security_tools.ETAT_INCONNU,
+            f"{t('Report not readable:')} {erreur}",
+            dossier,
+            cle=CLE_TABLEAU,
+        )
+
+
+def _mode_du_dossier(dossier):
+    """Le mode d'audit lu dans `AAAAMMJJ-HHMMSS_<mode>[-<groupe>]`, ou ""."""
+    nom = os.path.basename((dossier or "").rstrip(os.sep))
+    suffixe = nom.split("_", 1)[1] if "_" in nom else ""
+    for mode in (MODE_SANS_PRIVILEGE, MODE_GROUPE, MODE_COMPLET):
+        if suffixe == mode or suffixe.startswith(f"{mode}-"):
+            return mode
+    return ""
 
 
 # --- Menu ------------------------------------------------------------------

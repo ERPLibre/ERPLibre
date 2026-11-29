@@ -811,6 +811,74 @@ def sortie_complete(commande, timeout=60):
     return fini.stdout or ""
 
 
+# --- Tableau de bord -------------------------------------------------------
+
+NOM_TABLEAU = "OSV-Scanner"
+# Les paliers qui rendent la ligne critique ; les autres la mettent en
+# attention, « unknown » compris : une vulnérabilité sans score reste une
+# vulnérabilité connue.
+NIVEAUX_CRITIQUES = ("critical", "high")
+
+
+def resume_tableau_de_bord(base=None):
+    """La ligne d'OSV-Scanner au tableau de bord, lue dans la dernière
+    analyse rangée sous `base`, quelle que soit sa cible.
+
+    ETAT_CRITIQUE dès qu'un constat est `critical` ou `high`, ETAT_ATTENTION
+    pour tout autre constat ou pour une analyse partielle, ETAT_OK sinon. Le
+    titre compte les paquets vulnérables et les constats ; le détail les
+    range par palier. Ne lance rien, n'interroge pas osv.dev et ne lève
+    jamais.
+    """
+    dossier = ""
+    try:
+        rapports = security_tools.executions_connues(
+            OUTIL, NOM_JSON, base=base
+        )
+        if not rapports:
+            return security_tools.resume_jamais(NOM_TABLEAU, cle=OUTIL)
+        dossier = rapports[0]
+        rapport = Rapport.lire(dossier)
+        constats = rapport.constats
+        niveaux = par_niveau(constats)
+        # Un execution.json qui n'est pas un objet ne rend pas l'analyse
+        # illisible : il ne dit simplement rien de la cible ni du mode.
+        meta = rapport.meta if isinstance(rapport.meta, dict) else {}
+        if any(c.niveau in NIVEAUX_CRITIQUES for c in constats):
+            etat = security_tools.ETAT_CRITIQUE
+        elif constats or meta.get("partiel"):
+            etat = security_tools.ETAT_ATTENTION
+        else:
+            etat = security_tools.ETAT_OK
+        titre = (
+            f"{rapport.paquets_vulnerables} {t('vulnerable package(s)')},"
+            f" {len(constats)} {t('vulnerability(ies)')}"
+        )
+        graves = [f"{n} {c}" for n, c in niveaux if c]
+        if graves:
+            titre += f" — {', '.join(graves)}"
+        details = []
+        if meta.get("cible"):
+            details.append(f"{t('Target:')} {meta['cible']}")
+        details.append(f"{t('Mode:')} {_mode_lisible(meta.get('hors_ligne'))}")
+        if meta.get("partiel"):
+            details.append(f"⚠ {_texte_partiel()}")
+        details.append(f"{t('Sources scanned:')} {len(rapport.sources)}")
+        details.append(f"{t('By severity')}:")
+        details += [f"  {n}: {c}" for n, c in niveaux]
+        return security_tools.resume(
+            NOM_TABLEAU, etat, titre, dossier, details, cle=OUTIL
+        )
+    except Exception as erreur:  # le tableau de bord ne lève jamais
+        return security_tools.resume(
+            NOM_TABLEAU,
+            security_tools.ETAT_INCONNU,
+            f"{t('Report not readable:')} {erreur}",
+            dossier,
+            cle=OUTIL,
+        )
+
+
 # --- Menu ------------------------------------------------------------------
 
 

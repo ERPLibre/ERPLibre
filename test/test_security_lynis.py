@@ -366,5 +366,78 @@ class TestLeMenu(unittest.TestCase):
         )
 
 
+class TestTableauDeBord(unittest.TestCase):
+    """`resume_tableau_de_bord` sur des audits rangés dans une base
+    temporaire : seul le plus récent compte."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def _ranger(self, texte, nom):
+        dossier = os.path.join(lynis.dossier_rapports(self.tmp), nom)
+        os.makedirs(dossier)
+        with open(os.path.join(dossier, lynis.NOM_RAPPORT), "w") as f:
+            f.write(texte)
+        return dossier
+
+    def test_sans_audit(self):
+        ligne = lynis.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], lynis.security_tools.ETAT_JAMAIS)
+        self.assertEqual(ligne["cle"], "lynis")
+
+    def test_un_avertissement_rend_critique(self):
+        dossier = self._ranger(RAPPORT, "20260102-030405_full")
+        ligne = lynis.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], lynis.security_tools.ETAT_CRITIQUE)
+        self.assertIn("63/100", ligne["titre"])
+        self.assertEqual(ligne["dossier"], dossier)
+        self.assertEqual(ligne["date"], "2026-01-02 03:04")
+        self.assertTrue(any("AUTH-9999" in d for d in ligne["details"]))
+        self.assertTrue(any("SSH 2" in d for d in ligne["details"]))
+
+    def test_le_plus_recent_seul_compte(self):
+        self._ranger(RAPPORT, "20260102-030405_full")
+        self._ranger(RAPPORT_SUIVANT, "20260202-030405_unprivileged")
+        ligne = lynis.resume_tableau_de_bord(base=self.tmp)
+        # Des suggestions sans avertissement : attention.
+        self.assertEqual(ligne["etat"], lynis.security_tools.ETAT_ATTENTION)
+        self.assertIn("70/100", ligne["titre"])
+        self.assertIn(lynis.t("Audit without privileges"), ligne["details"])
+
+    def test_aucun_constat(self):
+        self._ranger("hardening_index=90\n", "20260102-030405_full")
+        ligne = lynis.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], lynis.security_tools.ETAT_OK)
+
+    def test_un_audit_inacheve_n_est_pas_ok(self):
+        # Ni constat ni indice : Lynis n'est pas allé au bout de l'audit.
+        self._ranger("lynis_version=3.1.1\n", "20260102-030405_full")
+        ligne = lynis.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], lynis.security_tools.ETAT_ATTENTION)
+        self.assertIn("?", ligne["titre"])
+        self.assertTrue(ligne["details"][0].startswith("⚠"))
+
+    def test_un_rapport_illisible_ne_leve_pas(self):
+        self._ranger(RAPPORT, "20260102-030405_full")
+        with patch.object(
+            lynis.Rapport, "lire", side_effect=OSError("illisible inventé")
+        ):
+            ligne = lynis.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], lynis.security_tools.ETAT_INCONNU)
+        self.assertIn("illisible inventé", ligne["titre"])
+
+    def test_mode_lu_dans_le_nom_du_dossier(self):
+        self.assertEqual(
+            lynis._mode_du_dossier("/x/20260102-030405_group-ssh"),
+            lynis.MODE_GROUPE,
+        )
+        self.assertEqual(
+            lynis._mode_du_dossier("/x/20260102-030405_full"),
+            lynis.MODE_COMPLET,
+        )
+        self.assertEqual(lynis._mode_du_dossier("/x/sans-mode"), "")
+
+
 if __name__ == "__main__":
     unittest.main()

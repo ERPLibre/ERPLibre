@@ -1121,6 +1121,96 @@ class TestLancement(unittest.TestCase):
             )
 
 
+class TestTableauDeBord(unittest.TestCase):
+    """`resume_tableau_de_bord` sur des scans rangés dans une base
+    temporaire : seul le plus récent compte, et rien n'y porte le secret."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def _ranger(self, cibles, jour, complet=True):
+        """Range un scan ; `cibles` : [(chemin, état, rapport brut ou
+        None)]."""
+        dossier = gl.security_tools.creer_dossier(
+            gl.OUTIL,
+            "git-fictif",
+            base=self.tmp,
+            maintenant=datetime.datetime(2026, 1, jour, 3, 4, 5),
+        )
+        depots = []
+        for numero, (chemin, etat, brut) in enumerate(cibles, 1):
+            nom = gl.nom_rapport(numero, chemin)
+            if brut is not None:
+                gl.security_tools.ecrire_prive(
+                    os.path.join(dossier, nom), json.dumps(brut)
+                )
+            depots.append(
+                {"chemin": chemin, "rapport": nom, "etat": etat, "code": 1}
+            )
+        gl.security_tools.ecrire_prive(
+            os.path.join(dossier, gl.NOM_MANIFESTE),
+            json.dumps(
+                gl.manifeste(
+                    gl.MODE_HISTORIQUE,
+                    (8, 30, 1),
+                    depots,
+                    complet=complet,
+                )
+            ),
+        )
+        return dossier
+
+    def test_sans_scan(self):
+        ligne = gl.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], gl.security_tools.ETAT_JAMAIS)
+        self.assertEqual(ligne["cle"], gl.OUTIL)
+
+    def test_des_constats_rendent_critique_sans_le_secret(self):
+        dossier = self._ranger([(".", gl.ETAT_FUITES, RAPPORT)], 2)
+        ligne = gl.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], gl.security_tools.ETAT_CRITIQUE)
+        self.assertEqual(ligne["dossier"], dossier)
+        self.assertEqual(ligne["date"], "2026-01-02 03:04")
+        self.assertTrue(ligne["titre"].startswith("3 "))
+        self.assertIn("generic-api-key", "\n".join(ligne["details"]))
+        texte = json.dumps(ligne, ensure_ascii=False)
+        self.assertNotIn(SECRET, texte)
+        self.assertNotIn(COURRIEL, texte)
+
+    def test_le_plus_recent_seul_compte(self):
+        self._ranger([(".", gl.ETAT_FUITES, RAPPORT)], 2)
+        self._ranger([(".", gl.ETAT_PROPRE, [])], 3)
+        ligne = gl.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], gl.security_tools.ETAT_OK)
+
+    def test_un_scan_qui_n_a_pas_tout_lu(self):
+        for cibles, complet in (
+            ([(".", gl.ETAT_PARTIEL, [])], True),
+            ([(".", gl.ETAT_ECHEC, None)], True),
+            ([(".", gl.ETAT_PROPRE, [])], False),
+            ([(".", gl.ETAT_PROPRE, None)], True),
+        ):
+            shutil.rmtree(self.tmp)
+            os.makedirs(self.tmp)
+            self._ranger(cibles, 2, complet=complet)
+            ligne = gl.resume_tableau_de_bord(base=self.tmp)
+            self.assertEqual(
+                ligne["etat"],
+                gl.security_tools.ETAT_ATTENTION,
+                (cibles, complet),
+            )
+
+    def test_un_manifeste_illisible_ne_leve_pas(self):
+        dossier = self._ranger([(".", gl.ETAT_PROPRE, [])], 2)
+        gl.security_tools.ecrire_prive(
+            os.path.join(dossier, gl.NOM_MANIFESTE), "[]"
+        )
+        ligne = gl.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], gl.security_tools.ETAT_INCONNU)
+        self.assertEqual(ligne["dossier"], dossier)
+
+
 class TestVersionInstallee(unittest.TestCase):
     """Un binaire construit sans numéro de version prend celui du paquet."""
 

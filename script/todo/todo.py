@@ -194,6 +194,7 @@ from script.todo.qemu_recover import QemuRecoverMixin
 from script.todo.qemu_usb_menu import QemuUsbMixin
 from script.todo.seal_menu import SealMenuMixin
 from script.todo.security_bandit import BanditMenuMixin
+from script.todo.security_dashboard import SecurityDashboardMenuMixin
 from script.todo.security_gitleaks import GitleaksMenuMixin
 from script.todo.security_hygiene import HygieneMenuMixin
 from script.todo.security_lynis import LynisMenuMixin
@@ -311,6 +312,7 @@ class TODO(
     TrivyMenuMixin,
     TestsslMenuMixin,
     BanditMenuMixin,
+    SecurityDashboardMenuMixin,
     SshKeyMenuMixin,
     StreamDeckMenuMixin,
     SystemMenuMixin,
@@ -1412,6 +1414,7 @@ class TODO(
         "prompt_execute_trivy": "Trivy",
         "prompt_execute_testssl": "testssl.sh",
         "prompt_execute_bandit": "Bandit",
+        "execute_security_dashboard": "Dashboard",
         "prompt_execute_python": "Python",
         "prompt_execute_container": "Docker / Podman",
         "prompt_execute_system": "System",
@@ -7311,6 +7314,8 @@ class TODO(
                     "Bandit - Security analysis of the Python code"
                 )
             },
+            {"section": t("Overview")},
+            {"prompt_description": t("Security dashboard")},
         ]
         help_info = self.fill_help_info(choices)
 
@@ -7345,6 +7350,8 @@ class TODO(
                 self.prompt_execute_testssl()
             elif status == "13":
                 self.prompt_execute_bandit()
+            elif status == "14":
+                self.execute_security_dashboard()
             else:
                 print(t("Command not found !"))
 

@@ -4891,17 +4891,58 @@ TRANSLATIONS = {
         "fr": "Mettre Bandit à jour par le gestionnaire de paquets ? (o/N) : ",
         "en": "Update Bandit through the package manager? (y/N): ",
     },
+    # Security › tableau de bord (script/todo/security_dashboard.py et les résumés des modules)
+    "No security tool provides a summary.": {
+        "fr": "Aucun outil de sécurité ne fournit de résumé.",
+        "en": "No security tool provides a summary.",
+    },
+    "Tool": {
+        "fr": "Outil",
+        "en": "Tool",
+    },
+    "Read only: nothing is run from here.": {
+        "fr": "Lecture seule : rien n'est lancé d'ici.",
+        "en": "Read only: nothing is run from here.",
+    },
+    "unexpected summary": {
+        "fr": "résumé inattendu",
+        "en": "unexpected summary",
+    },
     "critical": {
         "fr": "critique",
         "en": "critical",
+    },
+    "needs attention": {
+        "fr": "à surveiller",
+        "en": "needs attention",
     },
     "unknown": {
         "fr": "inconnu",
         "en": "unknown",
     },
+    "never run": {
+        "fr": "jamais lancé",
+        "en": "never run",
+    },
     "ok": {
         "fr": "ok",
         "en": "ok",
+    },
+    "Last run more than %s days ago.": {
+        "fr": "Dernière exécution il y a plus de %s jours.",
+        "en": "Last run more than %s days ago.",
+    },
+    "Hardening index %s, %s warning(s), %s suggestion(s)": {
+        "fr": "Indice de durcissement %s, %s avertissement(s), %s suggestion(s)",
+        "en": "Hardening index %s, %s warning(s), %s suggestion(s)",
+    },
+    "No hardening index: the audit did not finish.": {
+        "fr": "Aucun indice de durcissement : l'audit n'est pas allé à son terme.",
+        "en": "No hardening index: the audit did not finish.",
+    },
+    "%s: %s algorithm(s) in fail, %s in warn, %s CVE(s)": {
+        "fr": "%s : %s algorithme(s) en fail, %s en warn, %s CVE",
+        "en": "%s: %s algorithm(s) in fail, %s in warn, %s CVE(s)",
     },
     # Security › menu (script/todo/todo.py prompt_execute_security)
     "ssh-audit - Configuration audit of an SSH server": {
@@ -4951,6 +4992,14 @@ TRANSLATIONS = {
     "Bandit - Security analysis of the Python code": {
         "fr": "🐍 Bandit - Analyse de sécurité du code Python",
         "en": "🐍 Bandit - Security analysis of the Python code",
+    },
+    "Overview": {
+        "fr": "📊 Vue d'ensemble",
+        "en": "📊 Overview",
+    },
+    "Security dashboard": {
+        "fr": "📊 Tableau de bord de sécurité",
+        "en": "📊 Security dashboard",
     },
     # Security › clé SSH (script/todo/ssh_key_menu.py)
     "Cannot create the folder of the key:": {

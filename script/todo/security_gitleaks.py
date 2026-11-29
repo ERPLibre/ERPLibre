@@ -896,6 +896,101 @@ def manifeste(
     }
 
 
+# --- Tableau de bord -------------------------------------------------------
+
+NOM_TABLEAU = "Gitleaks"
+# Les règles, les dépôts et les cibles incomplètes cités dans le détail,
+# les plus chargés d'abord.
+ELEMENTS_CITES = 5
+
+
+def resume_tableau_de_bord(base=None):
+    """La ligne de Gitleaks au tableau de bord, lue dans le dernier scan
+    rangé sous `base`.
+
+    ETAT_CRITIQUE dès que le scan porte un constat : un secret commité reste
+    lisible dans l'historique même après sa suppression. Sans constat,
+    ETAT_ATTENTION quand le scan n'a pas tout lu — interrompu, une cible en
+    échec ou partielle, un rapport illisible — puisque « rien trouvé » n'y
+    vaut que pour ce qui a été lu ; ETAT_OK sinon. Le détail nomme les
+    règles et les dépôts, jamais un secret : les constats sont déjà
+    assainis à la lecture. Ne lance rien et ne lève jamais.
+    """
+    dossier = ""
+    try:
+        executions = security_tools.executions_connues(
+            OUTIL, NOM_MANIFESTE, base=base
+        )
+        if not executions:
+            return security_tools.resume_jamais(NOM_TABLEAU, cle=OUTIL)
+        dossier = executions[0]
+        execution = Execution.lire(dossier)
+        constats = execution.constats
+        incomplets = [
+            d
+            for d in execution.depots
+            if d.get("etat") not in (ETAT_PROPRE, ETAT_FUITES)
+        ]
+        if constats:
+            etat = security_tools.ETAT_CRITIQUE
+        elif incomplets or execution.illisibles or not execution.complet:
+            etat = security_tools.ETAT_ATTENTION
+        else:
+            etat = security_tools.ETAT_OK
+        titre = (
+            f"{len(constats)} {t('finding(s)')},"
+            f" {len(execution.depots)} {t('target(s)')}"
+        )
+        details = [
+            f"{t('Scan mode:')} {execution.mode or '?'}",
+            f"{t('Gitleaks version:')} {execution.version or '?'}",
+        ]
+        if execution.log_opts:
+            details.append(f"{t('History limited by:')} {execution.log_opts}")
+        if not execution.complet:
+            details.append(
+                f"⚠ {t('Scan interrupted: only the targets listed here were scanned.')}"
+            )
+        for d in incomplets[:ELEMENTS_CITES]:
+            if d.get("etat") == ETAT_PARTIEL:
+                raison = t("partial scan, exit code")
+            else:
+                raison = t("failed, exit code")
+            details.append(
+                f"⚠ {d.get('chemin', '?')} ({raison} {d.get('code', '?')})"
+            )
+        if len(incomplets) > ELEMENTS_CITES:
+            details.append(f"… {len(incomplets) - ELEMENTS_CITES}")
+        if execution.illisibles:
+            details.append(
+                f"❌ {t('Report not readable:')}"
+                f" {', '.join(execution.illisibles[:5])}"
+            )
+        if execution.config_env:
+            details.append(
+                f"⚠ {t('Rules set by the environment:')}"
+                f" {', '.join(execution.config_env)}"
+            )
+        groupes = resume(constats, limite=ELEMENTS_CITES)
+        if groupes["regles"]:
+            details.append(t("By rule:"))
+            details += [f"  {n:>4}  {r}" for r, n in groupes["regles"]]
+        if groupes["depots"]:
+            details.append(t("By repository:"))
+            details += [f"  {n:>4}  {d}" for d, n in groupes["depots"]]
+        return security_tools.resume(
+            NOM_TABLEAU, etat, titre, dossier, details, cle=OUTIL
+        )
+    except Exception as erreur:  # le tableau de bord ne lève jamais
+        return security_tools.resume(
+            NOM_TABLEAU,
+            security_tools.ETAT_INCONNU,
+            f"{t('Report not readable:')} {erreur}",
+            dossier,
+            cle=OUTIL,
+        )
+
+
 # --- Menu ------------------------------------------------------------------
 
 

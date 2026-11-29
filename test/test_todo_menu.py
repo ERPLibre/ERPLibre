@@ -600,8 +600,9 @@ class TestPythonMenuNumbering(MenuCoherence, unittest.TestCase):
 class TestSecurityMenuNumbering(MenuCoherence, unittest.TestCase):
     """Le menu Security : l'audit des dépendances, la génération de clé,
     sceau PAdES (sous-menu) et clé SSH, l'audit du système par Lynis et
-    ssh-audit, puis les dépendances et secrets du code par OSV-Scanner et
-    Gitleaks (sous-menus)."""
+    ssh-audit, les dépendances et secrets du code par OSV-Scanner et
+    Gitleaks, la configuration et l'hôte, les conteneurs, le réseau et le
+    code, puis le tableau de bord (sous-menus, sauf ce dernier)."""
 
     SOURCE = TODO_PY
     ENTRY = "def prompt_execute_security(self):"
@@ -626,6 +627,7 @@ class TestSecurityMenuNumbering(MenuCoherence, unittest.TestCase):
         "Trivy": "prompt_execute_trivy",
         "testssl.sh": "prompt_execute_testssl",
         "Bandit": "prompt_execute_bandit",
+        "Security dashboard": "execute_security_dashboard",
     }
 
 

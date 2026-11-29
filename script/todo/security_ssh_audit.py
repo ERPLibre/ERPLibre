@@ -937,6 +937,106 @@ def en_markdown(audit):
     return "\n".join(lignes)
 
 
+# --- Tableau de bord -------------------------------------------------------
+
+NOM_TABLEAU = "ssh-audit"
+
+
+def resume_tableau_de_bord(base=None):
+    """La ligne de ssh-audit au tableau de bord, lue dans l'exécution la
+    plus récente rangée sous `base` : un audit de serveur ou un audit de
+    politique, selon lequel des deux est le dernier.
+
+    Un audit de serveur est ETAT_CRITIQUE dès qu'un algorithme est en
+    `fail`, qu'une CVE est citée ou qu'une recommandation est `critical`
+    (la seule trace d'un `fail` dans le JSON d'avant la 3.0, sans notes) ;
+    ETAT_ATTENTION sur un `warn` ou une recommandation `warning` ; ETAT_OK
+    sinon. Un audit de politique est ETAT_OK si elle est respectée,
+    ETAT_CRITIQUE sinon — ssh-audit range ce cas avec les `fail` sous son
+    code de sortie 3. Ne lance rien et ne lève jamais.
+    """
+    dossier = ""
+    try:
+        audits = outils.executions_connues(OUTIL, NOM_JSON, base=base)
+        politiques = outils.executions_connues(OUTIL, NOM_POLITIQUE, base=base)
+        if not audits and not politiques:
+            return outils.resume_jamais(NOM_TABLEAU, cle=OUTIL)
+        # Le nom commence par l'horodatage : le plus grand est le dernier.
+        dossier = max(audits[:1] + politiques[:1], key=os.path.basename)
+        if politiques and dossier == politiques[0]:
+            return _tableau_politique(AuditPolitique.lire(dossier))
+        return _tableau_audit(Audit.lire(dossier))
+    except Exception as erreur:  # le tableau de bord ne lève jamais
+        return outils.resume(
+            NOM_TABLEAU,
+            outils.ETAT_INCONNU,
+            f"{t('Report not readable:')} {erreur}",
+            dossier,
+            cle=OUTIL,
+        )
+
+
+def _tableau_audit(audit):
+    """La ligne du tableau de bord d'un audit de serveur."""
+    comptes = audit.comptes()
+    echecs = sum(c[2] for c in comptes)
+    alertes = sum(c[3] for c in comptes)
+    cves = audit.cves
+    recos = audit.recommandations
+    recos_critiques = sum(1 for r in recos if r.niveau == "critical")
+    recos_alertes = sum(1 for r in recos if r.niveau == "warning")
+    if echecs or cves or recos_critiques:
+        etat = outils.ETAT_CRITIQUE
+    elif alertes or recos_alertes:
+        etat = outils.ETAT_ATTENTION
+    else:
+        etat = outils.ETAT_OK
+    titre = t("%s: %s algorithm(s) in fail, %s in warn, %s CVE(s)") % (
+        audit.cible or "?",
+        echecs,
+        alertes,
+        len(cves),
+    )
+    details = [
+        f"{t('Target:')} {audit.cible or '?'}",
+        f"{t('Software:')} {audit.logiciel or '?'}",
+    ]
+    for categorie, nombre, en_echec, en_alerte in comptes:
+        details.append(
+            f"{libelle_categorie(categorie)}: {nombre}"
+            f" {t('algorithm(s)')}, {en_echec} fail, {en_alerte} warn"
+        )
+    details.append(
+        f"{t('Recommendations')}: {len(recos)}"
+        f" — {t('critical:')} {recos_critiques}"
+    )
+    for nom, score, _ in cves:
+        details.append(f"CVE {nom} ({score})" if score else f"CVE {nom}")
+    if not audit.a_des_recommandations:
+        details.append(f"⚠ {message_sans_recommandations()}")
+    return outils.resume(
+        NOM_TABLEAU, etat, titre, audit.dossier, details, cle=OUTIL
+    )
+
+
+def _tableau_politique(audit):
+    """La ligne du tableau de bord d'un audit de politique."""
+    if audit.reussi:
+        etat, verdict = outils.ETAT_OK, t("Policy met")
+    else:
+        etat, verdict = outils.ETAT_CRITIQUE, t("Policy not met")
+    titre = f"{audit.cible or '?'}: {verdict}"
+    details = [
+        f"{t('Target:')} {audit.cible or '?'}",
+        f"{t('Policy:')} {audit.politique or '?'}",
+    ]
+    details += [f"• {champ}" for champ, _, _, _ in audit.ecarts]
+    details += [f"⚠ {a}" for a in audit.avertissements]
+    return outils.resume(
+        NOM_TABLEAU, etat, titre, audit.dossier, details, cle=OUTIL
+    )
+
+
 # --- Menu ------------------------------------------------------------------
 
 

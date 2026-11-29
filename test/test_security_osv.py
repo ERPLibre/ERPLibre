@@ -12,6 +12,7 @@ identifiants de vulnérabilité et ses chemins sont inventés.
 """
 
 import copy
+import datetime
 import io
 import json
 import os
@@ -1029,6 +1030,88 @@ class TestLancementVersFichier(unittest.TestCase):
                 None, ["osv"], os.path.join(tmp, "x.json")
             )
         self.assertEqual(code, 127)
+
+
+class TestTableauDeBord(unittest.TestCase):
+    """`resume_tableau_de_bord` sur des analyses rangées dans une base
+    temporaire : seule la plus récente compte."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def _ranger(self, donnees, meta, jour):
+        dossier = st.creer_dossier(
+            osv.OUTIL,
+            meta.get("cible", "x"),
+            base=self.tmp,
+            maintenant=datetime.datetime(2026, 1, jour, 3, 4, 5),
+        )
+        st.ecrire_prive(
+            os.path.join(dossier, osv.NOM_JSON), json.dumps(donnees)
+        )
+        st.ecrire_prive(os.path.join(dossier, osv.NOM_META), json.dumps(meta))
+        return dossier
+
+    def _sans_graves(self):
+        """ANALYSE réduite à ses paquets sans constat critical ni high."""
+        donnees = copy.deepcopy(ANALYSE)
+        for resultat in donnees["results"]:
+            resultat["packages"] = [
+                p
+                for p in resultat["packages"]
+                if all(
+                    c.niveau not in osv.NIVEAUX_CRITIQUES
+                    for c in osv.constats_du_paquet(p)
+                )
+            ]
+        return donnees
+
+    def test_sans_analyse(self):
+        ligne = osv.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], st.ETAT_JAMAIS)
+        self.assertEqual(ligne["cle"], osv.OUTIL)
+
+    def test_un_constat_critique(self):
+        dossier = self._ranger(ANALYSE, META, 2)
+        ligne = osv.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], st.ETAT_CRITIQUE)
+        self.assertEqual(ligne["dossier"], dossier)
+        self.assertEqual(ligne["date"], "2026-01-02 03:04")
+        self.assertIn("critical 1", ligne["titre"])
+        self.assertIn("  critical: 1", ligne["details"])
+        self.assertIn(f"{osv.t('Target:')} root", ligne["details"])
+
+    def test_le_plus_recent_seul_compte(self):
+        self._ranger(ANALYSE, META, 2)
+        self._ranger(self._sans_graves(), dict(META, cible="mobile"), 3)
+        ligne = osv.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], st.ETAT_ATTENTION)
+        self.assertNotIn("critical", ligne["titre"])
+
+    def test_aucune_vulnerabilite(self):
+        self._ranger({"results": []}, META, 2)
+        ligne = osv.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], st.ETAT_OK)
+
+    def test_une_analyse_partielle_sans_constat(self):
+        self._ranger({"results": []}, dict(META, partiel=True), 2)
+        ligne = osv.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], st.ETAT_ATTENTION)
+
+    def test_des_metadonnees_qui_ne_sont_pas_un_objet(self):
+        dossier = self._ranger(ANALYSE, META, 2)
+        st.ecrire_prive(os.path.join(dossier, osv.NOM_META), "[1]")
+        ligne = osv.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], st.ETAT_CRITIQUE)
+        self.assertIn(f"{osv.t('Mode:')} ?", ligne["details"])
+
+    def test_un_json_illisible_ne_leve_pas(self):
+        dossier = self._ranger(ANALYSE, META, 2)
+        st.ecrire_prive(os.path.join(dossier, osv.NOM_JSON), "{tronqué")
+        ligne = osv.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], st.ETAT_INCONNU)
+        self.assertEqual(ligne["dossier"], dossier)
 
 
 if __name__ == "__main__":

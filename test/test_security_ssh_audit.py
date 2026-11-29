@@ -11,6 +11,7 @@ dans la forme de ssh-audit 3.x (et 2.x pour l'ancien format) ; les hôtes
 portent le domaine réservé `.invalid`.
 """
 
+import datetime
 import io
 import json
 import os
@@ -894,6 +895,113 @@ class TestInstallationDuMenu(unittest.TestCase):
             self._installer([None, None, None], epel=[etape]),
             [("epel", [etape]), ("paquets", False)],
         )
+
+
+class TestTableauDeBord(unittest.TestCase):
+    """`resume_tableau_de_bord` sur des audits rangés dans une base
+    temporaire : seule l'exécution la plus récente compte, audit de
+    serveur ou de politique."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def _ranger(self, donnees, nom_fichier, suffixe, jour):
+        dossier = security_tools.creer_dossier(
+            sa.OUTIL,
+            suffixe,
+            base=self.tmp,
+            maintenant=datetime.datetime(2026, 1, jour, 3, 4, 5),
+        )
+        security_tools.ecrire_prive(
+            os.path.join(dossier, nom_fichier), json.dumps(donnees)
+        )
+        return dossier
+
+    def test_sans_audit(self):
+        ligne = sa.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], security_tools.ETAT_JAMAIS)
+        self.assertEqual(ligne["cle"], sa.OUTIL)
+
+    def test_un_fail_rend_critique(self):
+        dossier = self._ranger(AUDIT, sa.NOM_JSON, HOTE, 2)
+        ligne = sa.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], security_tools.ETAT_CRITIQUE)
+        self.assertEqual(ligne["dossier"], dossier)
+        self.assertEqual(ligne["date"], "2026-01-02 03:04")
+        # Trois algorithmes en fail (kex, key, enc), deux en warn.
+        self.assertEqual(
+            ligne["titre"],
+            sa.t("%s: %s algorithm(s) in fail, %s in warn, %s CVE(s)")
+            % (f"{HOTE}:22", 3, 2, 0),
+        )
+
+    def test_un_warn_seul_rend_attention(self):
+        sans_fail = dict(
+            AUDIT_SUIVANT,
+            key=[AUDIT["key"][0]],
+            mac=[AUDIT["mac"][0]],
+            recommendations={},
+        )
+        self._ranger(sans_fail, sa.NOM_JSON, HOTE, 2)
+        ligne = sa.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], security_tools.ETAT_ATTENTION)
+
+    def test_rien_a_signaler(self):
+        propre = {
+            "kex": [{"algorithm": "curve25519-sha256", "notes": {}}],
+            "recommendations": {},
+            "target": f"{HOTE}:22",
+        }
+        self._ranger(propre, sa.NOM_JSON, HOTE, 2)
+        ligne = sa.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], security_tools.ETAT_OK)
+
+    def test_une_cve_rend_critique(self):
+        avec_cve = {
+            "kex": [{"algorithm": "curve25519-sha256"}],
+            "cves": [{"name": "CVE-0000-90002", "cvssv2": 5.0}],
+            "target": f"{HOTE}:22",
+        }
+        self._ranger(avec_cve, sa.NOM_JSON, HOTE, 2)
+        ligne = sa.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], security_tools.ETAT_CRITIQUE)
+        self.assertTrue(any("CVE-0000-90002" in d for d in ligne["details"]))
+
+    def test_la_politique_plus_recente_l_emporte(self):
+        self._ranger(AUDIT, sa.NOM_JSON, HOTE, 2)
+        dossier = self._ranger(
+            POLITIQUE, sa.NOM_POLITIQUE, sa.PREFIXE_POLITIQUE + HOTE, 3
+        )
+        ligne = sa.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["dossier"], dossier)
+        self.assertEqual(ligne["etat"], security_tools.ETAT_CRITIQUE)
+        self.assertIn(sa.t("Policy not met"), ligne["titre"])
+        self.assertIn("• Ciphers", ligne["details"])
+        reussie = dict(POLITIQUE, passed=True, errors=[])
+        self._ranger(reussie, sa.NOM_POLITIQUE, "policy_autre", 4)
+        ligne = sa.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], security_tools.ETAT_OK)
+
+    def test_un_audit_plus_recent_que_la_politique(self):
+        self._ranger(POLITIQUE, sa.NOM_POLITIQUE, "policy_x", 2)
+        self._ranger(AUDIT_2X, sa.NOM_JSON, HOTE, 3)
+        ligne = sa.resume_tableau_de_bord(base=self.tmp)
+        self.assertIn("2222", ligne["titre"])
+        # Forme 2.x : ni notes ni recommandations, rien n'est en fail.
+        self.assertEqual(ligne["etat"], security_tools.ETAT_OK)
+        self.assertIn(
+            f"⚠ {sa.message_sans_recommandations()}", ligne["details"]
+        )
+
+    def test_un_json_illisible_ne_leve_pas(self):
+        dossier = self._ranger(AUDIT, sa.NOM_JSON, HOTE, 2)
+        security_tools.ecrire_prive(
+            os.path.join(dossier, sa.NOM_JSON), "{pas du json"
+        )
+        ligne = sa.resume_tableau_de_bord(base=self.tmp)
+        self.assertEqual(ligne["etat"], security_tools.ETAT_INCONNU)
+        self.assertEqual(ligne["dossier"], dossier)
 
 
 if __name__ == "__main__":
