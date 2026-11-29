@@ -14,6 +14,8 @@ import re
 import subprocess
 from datetime import datetime
 
+from script.todo import system_conf, system_cpu, system_swap
+
 # Identifiant syslog du service de surveillance : ses propres lignes citent
 # les motifs recherchés et se retrouveraient sinon dans les résultats.
 IDENT_SURVEILLANCE = "erplibre-system-watch"
@@ -269,3 +271,208 @@ def droits(lancer=subprocess.run):
         partiel = nom != "user" and _INDICE_PARTIEL in texte
         res[nom] = r.returncode == 0 and not partiel
     return res
+
+
+DROPIN_STORAGE = "/etc/systemd/journald.conf.d/erplibre-persistent.conf"
+DROPIN_TAILLE = "/etc/systemd/journald.conf.d/erplibre-size.conf"
+
+_PRINCIPAL = "systemd/journald.conf"
+_UNITES = {"B": 1, "K": 2**10, "M": 2**20, "G": 2**30, "T": 2**40}
+_PLAFOND_DEFAUT = 4 * 2**30
+_RE_TAILLE = re.compile(r"^([0-9]+)([KMG])$")
+_RE_USAGE = re.compile(r"take up ([0-9]+(?:\.[0-9]+)?)([BKMGT])\b")
+_RESTART = ["sudo", "systemctl", "restart", "systemd-journald"]
+
+
+def _octets_usage(texte):
+    """Les octets de « take up 1.2G in the file system » (multiples de
+    1024, décimales permises), ou None si la taille n'y figure pas."""
+    m = _RE_USAGE.search(texte or "")
+    if not m:
+        return None
+    return int(float(m.group(1)) * _UNITES[m.group(2)])
+
+
+def _sonde(lancer, args):
+    """La sortie standard de `journalctl <args>` sous LC_ALL=C, ou None
+    sur erreur, délai dépassé ou code non nul."""
+    cmd = ["journalctl", "--no-pager", "-q"] + args
+    try:
+        r = lancer(
+            cmd,
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, LC_ALL="C"),
+            timeout=_DELAI_SONDE,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def _compter_boots(listing):
+    """Le nombre de lignes de `--list-boots` dont le premier mot est un
+    entier, l'IDX : l'en-tête et le pied que certaines versions écrivent
+    malgré `-q` ne comptent pas. `--no-legend` les retirerait, mais des
+    versions récentes de journalctl refusent cette option."""
+    n = 0
+    for ligne in listing.splitlines():
+        mots = ligne.split()
+        if mots and re.fullmatch(r"[+-]?[0-9]+", mots[0]):
+            n += 1
+    return n
+
+
+def etat_persistance(racine="/", lancer=subprocess.run):
+    """L'état de la persistance du journal sous `racine` : dossier
+    /var/log/journal, Storage et son fichier, nombre de boots, usage en
+    octets, espace libre et taille du système de fichiers de /var/log,
+    max_defaut (min de 10 % du système de fichiers et 4 Gio),
+    SystemMaxUse effectif et nix. Une sonde qui échoue donne None ; rien
+    ne lève."""
+    sous = system_conf._sous
+    stor = system_conf.setters(racine, _PRINCIPAL, "Journal", "Storage")
+    taille = system_conf.setters(racine, _PRINCIPAL, "Journal", "SystemMaxUse")
+    listing = _sonde(lancer, ["--list-boots"])
+    usage = _sonde(lancer, ["--disk-usage"])
+    libre = taille_fs = max_defaut = None
+    for chemin in (sous(racine, "/var/log"), racine):
+        try:
+            st = os.statvfs(chemin)
+        except OSError:
+            continue
+        libre = st.f_bavail * st.f_frsize
+        taille_fs = st.f_blocks * st.f_frsize
+        max_defaut = min(taille_fs // 10, _PLAFOND_DEFAUT)
+        break
+    return {
+        "dossier": os.path.isdir(sous(racine, "/var/log/journal")),
+        "storage": system_conf.valeur(stor),
+        "storage_source": stor[-1]["path"] if stor else None,
+        "boots": None if listing is None else _compter_boots(listing),
+        "usage": None if usage is None else _octets_usage(usage),
+        "libre": libre,
+        "taille_fs": taille_fs,
+        "max_defaut": max_defaut,
+        "max_use": system_conf.valeur(taille),
+        "nix": system_cpu.gestionnaire() == "nix",
+        "racine": racine,
+    }
+
+
+def persistant(etat):
+    """Vrai quand le journal survit au redémarrage : Storage=persistent,
+    ou Storage absent ou auto avec /var/log/journal présent."""
+    storage = etat.get("storage")
+    return storage == "persistent" or (
+        storage in (None, "auto") and bool(etat.get("dossier"))
+    )
+
+
+def _plan(ok, reason=None, details=None, **kw):
+    return {
+        "ok": ok,
+        "reason": reason,
+        "details": details or {},
+        "plan": kw.get("plan", []),
+        "files": kw.get("files", {}),
+        "warnings": kw.get("warnings", []),
+        "nix": kw.get("nix"),
+    }
+
+
+def plan_persistance(etat, max_use="500M", *, dossier_tmp, stamp):
+    """Plan qui rend le journal persistant et en plafonne la taille, au
+    format de system_swap. `dossier_tmp` reçoit les fichiers que « sudo
+    install » relit : l'appelant le crée privé, jamais dans le /tmp
+    partagé où son chemin se devinerait. `stamp` date les sauvegardes
+    `.bak-`. `max_use` suit `^[0-9]+[KMG]$`, sinon reason
+    « bad-size ». Storage volatile ou none : drop-in Storage=persistent ;
+    sinon, sauf déjà persistant, mkdir et systemd-tmpfiles du dossier. Le
+    drop-in SystemMaxUse suit. journald ne lit ses drop-ins qu'à son
+    démarrage : le plan finit toujours par un restart de journald, puis
+    par `journalctl --flush`, qui verse le journal de /run dans /var une
+    fois la persistance appliquée. Avertissements,
+    dans l'ordre : already-persistent, low-space (libre < 4 × max_use).
+    Sous NixOS, reason « nixos » et nix porte l'extrait."""
+    m = _RE_TAILLE.match(max_use or "")
+    if not m:
+        return _plan(False, "bad-size")
+    octets = int(m.group(1)) * _UNITES[m.group(2)]
+    alertes = []
+    if persistant(etat):
+        alertes.append({"code": "already-persistent"})
+    libre = etat.get("libre")
+    if libre is not None and libre < 4 * octets:
+        alertes.append({"code": "low-space"})
+    if etat.get("nix"):
+        return _plan(
+            True,
+            "nixos",
+            warnings=alertes,
+            nix=(
+                'services.journald.storage = "persistent";\n'
+                f'services.journald.extraConfig = "SystemMaxUse={max_use}";'
+            ),
+        )
+    plan, files = [], {}
+    ecrit = etat.get("storage") in ("volatile", "none")
+    if ecrit:
+        p, f = system_swap._installer_fichier(
+            etat,
+            dossier_tmp,
+            os.path.basename(DROPIN_STORAGE),
+            DROPIN_STORAGE,
+            "[Journal]\nStorage=persistent\n",
+            stamp,
+        )
+        plan += p
+        files.update(f)
+    elif not persistant(etat):
+        plan.append(["sudo", "mkdir", "-p", "/var/log/journal"])
+        plan.append(
+            [
+                "sudo",
+                "systemd-tmpfiles",
+                "--create",
+                "--prefix",
+                "/var/log/journal",
+            ]
+        )
+    p, f = system_swap._installer_fichier(
+        etat,
+        dossier_tmp,
+        os.path.basename(DROPIN_TAILLE),
+        DROPIN_TAILLE,
+        f"[Journal]\nSystemMaxUse={max_use}\n",
+        stamp,
+    )
+    plan += p
+    files.update(f)
+    plan.append(_RESTART)
+    plan.append(["sudo", "journalctl", "--flush"])
+    return _plan(True, plan=plan, files=files, warnings=alertes)
+
+
+def plan_annuler_persistance(etat):
+    """Plan qui retire les deux drop-ins présents sous la racine de
+    `etat`, puis redémarre journald si l'un d'eux a été retiré ; aucun
+    présent donne un plan vide. Sous NixOS, reason « nixos » et nix porte
+    l'extrait qui rend les défauts."""
+    if etat.get("nix"):
+        return _plan(
+            True,
+            "nixos",
+            nix=(
+                "# Remove services.journald.storage and "
+                "services.journald.extraConfig to restore the defaults."
+            ),
+        )
+    plan = [
+        ["sudo", "rm", "-f", d]
+        for d in (DROPIN_STORAGE, DROPIN_TAILLE)
+        if system_swap._existe(etat, d)
+    ]
+    if plan:
+        plan.append(list(_RESTART))
+    return _plan(True, plan=plan)

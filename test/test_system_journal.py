@@ -5,8 +5,10 @@
 journalctl sont fabriquées."""
 
 import json
+import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from datetime import datetime
 
@@ -270,6 +272,249 @@ class TestGroup(unittest.TestCase):
         self.assertEqual([x["programme"] for x in g], ["aa", "bb", "zz"])
         self.assertIsNone(g[0]["premiere"])
         self.assertEqual(g[0]["nombre"], 2)
+
+
+def etat_p(**kw):
+    e = {
+        "dossier": False,
+        "storage": None,
+        "storage_source": None,
+        "boots": 1,
+        "usage": 1000,
+        "libre": 10**12,
+        "taille_fs": 10**12,
+        "max_defaut": 4 * 2**30,
+        "max_use": None,
+        "nix": False,
+        "racine": "/nonexistent-racine",
+    }
+    e.update(kw)
+    return e
+
+
+def plan_p(etat, **kw):
+    kw.setdefault("dossier_tmp", "/srv/exemple/tmp")
+    kw.setdefault("stamp", "S")
+    return sj.plan_persistance(etat, **kw)
+
+
+STORAGE = ["sudo", "install", "-D", "-m", "0644"]
+FIN = [
+    ["sudo", "systemctl", "restart", "systemd-journald"],
+    ["sudo", "journalctl", "--flush"],
+]
+
+
+class TestPersistance(unittest.TestCase):
+    def test_state_auto_with_dir_is_persistent(self):
+        self.assertTrue(sj.persistant(etat_p(storage="auto", dossier=True)))
+        self.assertTrue(sj.persistant(etat_p(dossier=True)))
+        self.assertTrue(sj.persistant(etat_p(storage="persistent")))
+        self.assertFalse(sj.persistant(etat_p(storage="auto")))
+        self.assertFalse(
+            sj.persistant(etat_p(storage="volatile", dossier=True))
+        )
+
+    def test_plan_volatile_writes_storage_dropin_and_restarts(self):
+        r = plan_p(etat_p(storage="volatile"))
+        self.assertTrue(r["ok"])
+        dest = [c[-1] for c in r["plan"] if c[:5] == STORAGE]
+        self.assertEqual(dest, [sj.DROPIN_STORAGE, sj.DROPIN_TAILLE])
+        self.assertIn("[Journal]\nStorage=persistent\n", r["files"].values())
+        self.assertEqual(r["plan"][-2:], FIN)
+
+    def test_plan_auto_mkdir_tmpfiles_flush(self):
+        r = plan_p(etat_p(storage="auto"))
+        self.assertEqual(
+            r["plan"][0], ["sudo", "mkdir", "-p", "/var/log/journal"]
+        )
+        self.assertEqual(
+            r["plan"][1],
+            [
+                "sudo",
+                "systemd-tmpfiles",
+                "--create",
+                "--prefix",
+                "/var/log/journal",
+            ],
+        )
+        self.assertEqual(r["plan"][-2:], FIN)
+        self.assertNotIn("Storage=persistent", "".join(r["files"].values()))
+
+    def test_already_persistent_only_size_restart_and_flush(self):
+        r = plan_p(etat_p(storage="auto", dossier=True))
+        self.assertEqual(
+            [c[0:2] for c in r["plan"]],
+            [
+                ["sudo", "install"],
+                ["sudo", "systemctl"],
+                ["sudo", "journalctl"],
+            ],
+        )
+        self.assertEqual(r["plan"][-2:], FIN)
+        self.assertEqual(
+            [w["code"] for w in r["warnings"]], ["already-persistent"]
+        )
+
+    def test_size_cap_plan_restarts_journald(self):
+        # journald ne lit ses drop-ins qu'au démarrage : un plafond seul
+        # sans redémarrage ne s'applique pas.
+        r = plan_p(etat_p(storage="persistent", dossier=True))
+        self.assertEqual(r["plan"][-2:], FIN)
+
+    def test_plan_size_dropin_500M_default(self):
+        r = plan_p(etat_p(storage="volatile"))
+        self.assertEqual(r["plan"][-2:], FIN)
+        r = plan_p(etat_p(storage="volatile"))
+        self.assertIn("[Journal]\nSystemMaxUse=500M\n", r["files"].values())
+        r = plan_p(etat_p(storage="volatile"), max_use="2G")
+        self.assertIn("[Journal]\nSystemMaxUse=2G\n", r["files"].values())
+
+    def test_low_space_warns(self):
+        r = plan_p(etat_p(libre=1000 * 2**20), max_use="500M")
+        self.assertEqual([w["code"] for w in r["warnings"]], ["low-space"])
+        r = plan_p(etat_p(libre=2000 * 2**20), max_use="500M")
+        self.assertEqual(r["warnings"], [])
+
+    def test_warning_order(self):
+        r = plan_p(etat_p(dossier=True, libre=1))
+        self.assertEqual(
+            [w["code"] for w in r["warnings"]],
+            ["already-persistent", "low-space"],
+        )
+
+    def test_temporary_folder_and_stamp_are_required(self):
+        # Le fichier temporaire est relu par « sudo install » : son dossier
+        # vient toujours de l'appelant, jamais du /tmp partagé.
+        with self.assertRaises(TypeError):
+            sj.plan_persistance(etat_p(storage="volatile"))
+        with self.assertRaises(TypeError):
+            sj.plan_persistance(etat_p(), "500M", dossier_tmp="/srv/exemple")
+        r = sj.plan_persistance(
+            etat_p(storage="volatile"),
+            "500M",
+            dossier_tmp="/srv/exemple/tmp",
+            stamp="S",
+        )
+        for chemin in r["files"]:
+            self.assertTrue(chemin.startswith("/srv/exemple/tmp/"), chemin)
+
+    def test_bad_size_refused(self):
+        for bad in ("500", "5x", "", "1.5G", "M", "-1M"):
+            r = plan_p(etat_p(nix=True), max_use=bad)
+            self.assertFalse(r["ok"], bad)
+            self.assertEqual(r["reason"], "bad-size")
+            self.assertEqual(r["plan"], [])
+
+    def test_revert_plan(self):
+        with tempfile.TemporaryDirectory() as d:
+            e = etat_p(racine=d)
+            r = sj.plan_annuler_persistance(e)
+            self.assertTrue(r["ok"])
+            self.assertIsNone(r["reason"])
+            self.assertEqual(r["plan"], [])
+            for dest in (sj.DROPIN_STORAGE, sj.DROPIN_TAILLE):
+                chemin = os.path.join(d, dest.lstrip("/"))
+                os.makedirs(os.path.dirname(chemin), exist_ok=True)
+                open(chemin, "w").close()
+            r = sj.plan_annuler_persistance(e)
+            self.assertEqual(
+                r["plan"],
+                [
+                    ["sudo", "rm", "-f", sj.DROPIN_STORAGE],
+                    ["sudo", "rm", "-f", sj.DROPIN_TAILLE],
+                    ["sudo", "systemctl", "restart", "systemd-journald"],
+                ],
+            )
+
+    def test_nixos_snippet(self):
+        r = plan_p(etat_p(nix=True))
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["reason"], "nixos")
+        self.assertEqual(r["plan"], [])
+        self.assertEqual(
+            r["nix"],
+            'services.journald.storage = "persistent";\n'
+            'services.journald.extraConfig = "SystemMaxUse=500M";',
+        )
+        r = sj.plan_annuler_persistance(etat_p(nix=True))
+        self.assertEqual(r["reason"], "nixos")
+        self.assertIn("services.journald", r["nix"])
+
+    def test_disk_usage_parse(self):
+        f = sj._octets_usage
+        self.assertEqual(
+            f("Archived and active journals take up 1.2G in the file system."),
+            int(1.2 * 2**30),
+        )
+        self.assertEqual(f("take up 512B in"), 512)
+        self.assertEqual(f("take up 8.0K in"), 8192)
+        self.assertEqual(f("take up 3M in"), 3 * 2**20)
+        self.assertEqual(f("take up 2T in"), 2 * 2**40)
+        self.assertIsNone(f("garbage"))
+        self.assertIsNone(f(""))
+
+    def test_etat_persistance_probes_never_raise(self):
+        def boom(*a, **k):
+            raise OSError("no journalctl")
+
+        with tempfile.TemporaryDirectory() as d:
+            e = sj.etat_persistance(d, lancer=boom)
+        self.assertIsNone(e["boots"])
+        self.assertIsNone(e["usage"])
+        self.assertFalse(e["dossier"])
+        self.assertIsNone(e["max_use"])
+        self.assertEqual(e["racine"], d)
+
+    def test_list_boots_argv_and_header_skipping(self):
+        # --no-legend n'existe plus dans toutes les versions de journalctl :
+        # seule une ligne qui commence par un IDX entier compte un boot.
+        vus = []
+
+        def faux(cmd, **k):
+            vus.append(cmd)
+            if "--list-boots" in cmd:
+                out = (
+                    "IDX BOOT ID FIRST ENTRY LAST ENTRY\n"
+                    " -1 aa Mon 2026-03-02 08:00:00 EST Mon\n"
+                    "  0 bb Tue 2026-03-03 08:00:00 EST Tue\n"
+                    "\n"
+                )
+            else:
+                out = ""
+            return subprocess.CompletedProcess(cmd, 0, out, "")
+
+        with tempfile.TemporaryDirectory() as d:
+            e = sj.etat_persistance(d, lancer=faux)
+        self.assertIn(["journalctl", "--no-pager", "-q", "--list-boots"], vus)
+        self.assertFalse([c for c in vus if "--no-legend" in c])
+        self.assertEqual(e["boots"], 2)
+
+    def test_etat_persistance_reads_probes(self):
+        def faux(cmd, **k):
+            self.assertEqual(k["env"]["LC_ALL"], "C")
+            self.assertEqual(k["timeout"], 5)
+            if "--list-boots" in cmd:
+                out = "0 aa Mon\n-1 bb Sun\n"
+            else:
+                out = "Archived and active journals take up 8.0K in the file system.\n"
+            return subprocess.CompletedProcess(cmd, 0, out, "")
+
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "var/log/journal"))
+            conf = os.path.join(d, "etc/systemd/journald.conf.d")
+            os.makedirs(conf)
+            with open(os.path.join(conf, "a.conf"), "w") as f:
+                f.write("[Journal]\nSystemMaxUse=1G\nStorage=volatile\n")
+            e = sj.etat_persistance(d, lancer=faux)
+        self.assertTrue(e["dossier"])
+        self.assertEqual(e["boots"], 2)
+        self.assertEqual(e["usage"], 8192)
+        self.assertEqual(e["max_use"], "1G")
+        self.assertEqual(e["storage"], "volatile")
+        self.assertTrue(e["storage_source"].endswith("a.conf"))
+        self.assertLessEqual(e["max_defaut"], 4 * 2**30)
+        self.assertGreater(e["libre"], 0)
 
 
 if __name__ == "__main__":
