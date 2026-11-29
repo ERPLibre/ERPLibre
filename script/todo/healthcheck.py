@@ -1271,19 +1271,32 @@ def resolutions_gel(ctx, depots, gele):
 
     classes = freeze_resolution.classer(candidats, est_sale)
     resolutions = []
-    remettre = classes[freeze_resolution.REMETTRE]
+    # En checkout gelé, un dépôt en avance revient d'abord à son gel, comme
+    # en production ; avancer le gel reste proposé ensuite.
+    en_avance = [
+        d
+        for d in classes[freeze_resolution.MAJ_GEL]
+        if gele and d.get("freeze_revision")
+    ]
+    remettre = classes[freeze_resolution.REMETTRE] + en_avance
     if remettre:
+        lignes = [
+            t(
+                "Behind their freeze, or missing the frozen commit: HEAD is detached on the frozen commit, fetched first from the manifest URL when the clone lacks it."
+            )
+        ]
+        if en_avance:
+            lignes.append(
+                t(
+                    "In a frozen checkout, a repository ahead of its freeze comes back to it the same way, as in production; its branch keeps its commits."
+                )
+            )
         resolutions.append(
             Resolution(
                 freeze_resolution.REMETTRE,
                 f"🧊 {t('Put back on the freeze:')} {len(remettre)}"
                 f" {t('repositories')}",
-                [
-                    t(
-                        "Behind their freeze, or missing the frozen commit: HEAD is detached on the frozen commit, fetched first from the manifest URL when the clone lacks it."
-                    )
-                ]
-                + [_ligne_gel(d) for d in remettre],
+                lignes + [_ligne_gel(d) for d in remettre],
                 remettre,
             )
         )
