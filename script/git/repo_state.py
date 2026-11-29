@@ -512,16 +512,18 @@ def chemin_projet(attrs):
 
 def lire_sources(racine, versions, active=None):
     """(remotes, {chemin: attributs}) des fichiers de `manifest/` de ces
-    versions, fusionnés par `repo_upgrade.lire_manifestes`, puis du
-    manifeste privé de la version `active`
+    versions, fusionnés par `repo_upgrade.lire_manifestes`, puis des
+    manifestes privés des versions honorées
     (`git_freeze_manifest.private_source`), puis des fragments communs à
     toutes les versions (`git_freeze_manifest.common_sources`).
 
     Le « freeze-revision » suit ce que la fusion applique
-    (`git_freeze_manifest.honored_sources`) : celui des fichiers de la
-    version `active`, de son manifeste privé et des fragments communs ;
-    celui d'une autre version est retiré, et son manifeste privé n'est pas
-    lu. Le manifeste privé l'emporte sur un fichier de version, comme dans
+    (`git_freeze_manifest.honored_sources`) : celui des fichiers des
+    versions honorées — `active` et les versions installées
+    (`git_freeze_manifest.honored_versions`) —, de leurs manifestes privés
+    et des fragments communs ; celui d'une autre version est retiré, et son
+    manifeste privé n'est pas lu. Un manifeste privé l'emporte sur un
+    fichier de version, comme dans
     la fusion qui le lit en dernier ; un projet que nomment à la fois un
     fichier de version et un fragment commun garde les attributs du
     fichier de version.
@@ -530,6 +532,7 @@ def lire_sources(racine, versions, active=None):
     ses dépôts, il n'y manquera que les gels.
     """
     dossier = os.path.join(racine, "manifest")
+    honorees = git_freeze_manifest.honored_versions(active or "", racine)
     remotes, par_chemin = {}, {}
     for version in sorted(versions):
         try:
@@ -541,15 +544,17 @@ def lire_sources(racine, versions, active=None):
         for attrs in projets.values():
             attrs = dict(attrs)
             attrs.pop("_fichier", None)
-            if version != active:
+            if version not in honorees:
                 attrs.pop(manifest_freeze.FREEZE_ATTR, None)
             par_chemin[chemin_projet(attrs)] = attrs
     # (fichier, remplace) : le manifeste privé remplace une définition
     # antérieure, un fragment commun ne fait que compléter.
     fichiers = [(f, False) for f in git_freeze_manifest.common_sources(racine)]
-    prive = active and git_freeze_manifest.private_source(active, racine)
-    if prive:
-        fichiers.insert(0, (prive, True))
+    prives = [
+        git_freeze_manifest.private_source(version, racine)
+        for version in honorees
+    ]
+    fichiers[:0] = [(prive, True) for prive in prives if prive]
     for fichier, remplace in fichiers:
         try:
             arbre = ET.parse(os.path.join(racine, fichier)).getroot()

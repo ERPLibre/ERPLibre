@@ -326,6 +326,34 @@ class TestMettreAJourGel(unittest.TestCase):
         self.assertEqual(autre.read_text(), projet)
         self.assertEqual(sans_base, [])
 
+    def test_un_premier_gel_s_ecrit_dans_une_version_installee(self):
+        """Une version listée dans .repo/installed_odoo_version.txt reçoit
+        le premier gel de ses dépôts, comme la version active."""
+        (self.racine / ".odoo-version").write_text("18.0\n")
+        (self.racine / ".repo").mkdir()
+        (self.racine / ".repo" / "installed_odoo_version.txt").write_text(
+            "odoo17.0\n"
+        )
+        chemin = "odoo17.0/addons/R_dix_sept"
+        projet = (
+            f'<manifest>\n  <project name="R/dix_sept" path="{chemin}"'
+            ' revision="17.0"/>\n</manifest>\n'
+        )
+        autre = self.racine / "manifest" / "git_manifest_odoo17.0.xml"
+        autre.write_text(projet)
+        depot = {
+            "path": chemin,
+            "name": "R/dix_sept",
+            "head": self.neuf,
+            "freeze_revision": None,
+        }
+        changes, _ = fr.mettre_a_jour_gel(self.racine, [depot])
+        self.assertEqual(
+            changes,
+            {"manifest/git_manifest_odoo17.0.xml": [f"R/dix_sept+{chemin}"]},
+        )
+        self.assertIn(f'freeze-revision="{self.neuf}"', autre.read_text())
+
     def test_sans_version_active_le_prive_est_ignore(self):
         dossier = self.racine / "private" / "manifest"
         dossier.mkdir(parents=True)

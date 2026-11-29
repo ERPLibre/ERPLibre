@@ -234,9 +234,9 @@ def main():
         if hors_portee:
             print(
                 f"WARNING: {len(hors_portee)} {FREEZE_ATTR} outside the"
-                " manifests of the active Odoo version, its private manifest"
-                " and the common ones are ignored; remove them with make"
-                " repo_unfreeze:"
+                " manifests of the installed Odoo versions, their private"
+                " manifests and the common ones are ignored; remove them with"
+                " make repo_unfreeze:"
             )
             for cle in sorted(hors_portee):
                 print(f"  - {cle}")
@@ -368,8 +368,9 @@ def strip_freeze(projects):
     """Retire « freeze-revision » et « fork-upstream-freeze-revision » des
     projets d'un fichier. Rend les clés qui portaient l'un ou l'autre.
 
-    La fusion n'applique que le gel des fichiers de `honored_sources` : la
-    version d'Odoo active, son manifeste privé et les fragments communs.
+    La fusion n'applique que le gel des fichiers de `honored_sources` : les
+    versions d'Odoo active et installées, leurs manifestes privés et les
+    fragments communs.
     Celui d'un autre fichier est retiré avant la fusion, et son projet suit
     sa branche.
     """
