@@ -26632,6 +26632,1968 @@ TRANSLATIONS = {
         "fr": "Passage USB, deck simulé : le lancer",
         "en": "USB passthrough, emulated deck: run it",
     },
+    # Déploiement automatique local — menu click (deploy_local_menu.py).
+    # Les entrées de menu portent leur icône dans les deux langues.
+    "Automatic deployment (Docker or git, nginx, SSL)...": {
+        "fr": "🚀 Déploiement automatique (Docker ou git, nginx, SSL)…",
+        "en": "🚀 Automatic deployment (Docker or git, nginx, SSL)...",
+    },
+    "Local deploy": {
+        "fr": "Déploiement local",
+        "en": "Local deploy",
+    },
+    "Workspace": {
+        "fr": "Workspace",
+        "en": "Workspace",
+    },
+    "Deploy ERPLibre automatically on this machine or an SSH host!": {
+        "fr": "Déployer ERPLibre automatiquement sur cette machine ou un hôte SSH !",
+        "en": "Deploy ERPLibre automatically on this machine or an SSH host!",
+    },
+    "Workspaces": {
+        "fr": "🗂️ Workspaces",
+        "en": "🗂️ Workspaces",
+    },
+    "Configure": {
+        "fr": "🔧 Configurer",
+        "en": "🔧 Configure",
+    },
+    "Web & SSL": {
+        "fr": "🌐 Web et SSL",
+        "en": "🌐 Web & SSL",
+    },
+    "Local deploy - Assistant (all-in-one, plan before running)": {
+        "fr": "🧙 Déploiement local - Assistant (tout en un, plan avant exécution)",
+        "en": "🧙 Local deploy - Assistant (all-in-one, plan before running)",
+    },
+    "Local deploy - View workspaces": {
+        "fr": "🗂️ Déploiement local - Voir les workspaces",
+        "en": "🗂️ Local deploy - View workspaces",
+    },
+    "Local deploy - Choose target (this machine or SSH host)": {
+        "fr": "🎯 Déploiement local - Choisir la cible (cette machine ou hôte SSH)",
+        "en": "🎯 Local deploy - Choose target (this machine or SSH host)",
+    },
+    "Local deploy - New workspace with Docker": {
+        "fr": "🐳 Déploiement local - Nouveau workspace avec Docker",
+        "en": "🐳 Local deploy - New workspace with Docker",
+    },
+    "Local deploy - New workspace with git clone": {
+        "fr": "📥 Déploiement local - Nouveau workspace avec git clone",
+        "en": "📥 Local deploy - New workspace with git clone",
+    },
+    "Local deploy - Docker image (Docker Hub tag history)": {
+        "fr": "🏷️ Déploiement local - Image Docker (historique des tags Docker Hub)",
+        "en": "🏷️ Local deploy - Docker image (Docker Hub tag history)",
+    },
+    "Local deploy - Ports": {
+        "fr": "🔌 Déploiement local - Ports",
+        "en": "🔌 Local deploy - Ports",
+    },
+    "Local deploy - Workers and queue_job": {
+        "fr": "⚙️ Déploiement local - Workers et queue_job",
+        "en": "⚙️ Local deploy - Workers and queue_job",
+    },
+    "Local deploy - Database filter and database manager": {
+        "fr": "🗄️ Déploiement local - Filtre de bases et gestionnaire de bases",
+        "en": "🗄️ Local deploy - Database filter and database manager",
+    },
+    "Local deploy - nginx vhost": {
+        "fr": "🌐 Déploiement local - Vhost nginx",
+        "en": "🌐 Local deploy - nginx vhost",
+    },
+    "Local deploy - SSL certificate": {
+        "fr": "🔒 Déploiement local - Certificat SSL",
+        "en": "🔒 Local deploy - SSL certificate",
+    },
+    "Local deploy - Cloudflare API key": {
+        "fr": "🔑 Déploiement local - Clé API Cloudflare",
+        "en": "🔑 Local deploy - Cloudflare API key",
+    },
+    "Local deploy - Cloudflare DNS record": {
+        "fr": "📡 Déploiement local - Enregistrement DNS Cloudflare",
+        "en": "📡 Local deploy - Cloudflare DNS record",
+    },
+    "Local deploy - Renew certificates": {
+        "fr": "♻️ Déploiement local - Renouveler les certificats",
+        "en": "♻️ Local deploy - Renew certificates",
+    },
+    "Local deploy - Start": {
+        "fr": "🟢 Déploiement local - Démarrer",
+        "en": "🟢 Local deploy - Start",
+    },
+    "Local deploy - Stop": {
+        "fr": "🔴 Déploiement local - Arrêter",
+        "en": "🔴 Local deploy - Stop",
+    },
+    "Local deploy - Restart": {
+        "fr": "🔁 Déploiement local - Redémarrer",
+        "en": "🔁 Local deploy - Restart",
+    },
+    "Local deploy - Status": {
+        "fr": "📊 Déploiement local - Statut",
+        "en": "📊 Local deploy - Status",
+    },
+    "Local deploy - Logs": {
+        "fr": "📜 Déploiement local - Journaux",
+        "en": "📜 Local deploy - Logs",
+    },
+    "Local deploy - Install systemd service (git clone)": {
+        "fr": "🧩 Déploiement local - Installer le service systemd (git clone)",
+        "en": "🧩 Local deploy - Install systemd service (git clone)",
+    },
+    "Local deploy - Reconfigure in the assistant": {
+        "fr": "🛠️ Déploiement local - Reconfigurer dans l'assistant",
+        "en": "🛠️ Local deploy - Reconfigure in the assistant",
+    },
+    "JSON of the workspace record": {
+        "fr": "JSON de la fiche du workspace",
+        "en": "JSON of the workspace record",
+    },
+    "Target: {target}": {
+        "fr": "Cible : {target}",
+        "en": "Target: {target}",
+    },
+    "Running": {
+        "fr": "En marche",
+        "en": "Running",
+    },
+    "Stopped": {
+        "fr": "Arrêté",
+        "en": "Stopped",
+    },
+    "Workers": {
+        "fr": "Workers",
+        "en": "Workers",
+    },
+    "Domains": {
+        "fr": "Domaines",
+        "en": "Domains",
+    },
+    "Cert": {
+        "fr": "Cert.",
+        "en": "Cert",
+    },
+    "Where to deploy?": {
+        "fr": "Où déployer ?",
+        "en": "Where to deploy?",
+    },
+    "This machine": {
+        "fr": "Cette machine",
+        "en": "This machine",
+    },
+    "An SSH host": {
+        "fr": "Un hôte SSH",
+        "en": "An SSH host",
+    },
+    "Type it again: ": {
+        "fr": "Retapez-le : ",
+        "en": "Type it again: ",
+    },
+    "The two entries differ": {
+        "fr": "Les deux saisies diffèrent",
+        "en": "The two entries differ",
+    },
+    "A whole number is expected.": {
+        "fr": "Un nombre entier est attendu.",
+        "en": "A whole number is expected.",
+    },
+    "At least {minimum}.": {
+        "fr": "Au moins {minimum}.",
+        "en": "At least {minimum}.",
+    },
+    "A number is expected.": {
+        "fr": "Un nombre est attendu.",
+        "en": "A number is expected.",
+    },
+    "Searching for workspaces in {roots}…": {
+        "fr": "Recherche des workspaces dans {roots}…",
+        "en": "Searching for workspaces in {roots}…",
+    },
+    "Directory to search": {
+        "fr": "Répertoire où chercher",
+        "en": "Directory to search",
+    },
+    "Not a directory: {path}": {
+        "fr": "Pas un répertoire : {path}",
+        "en": "Not a directory: {path}",
+    },
+    "No workspace found.": {
+        "fr": "Aucun workspace trouvé.",
+        "en": "No workspace found.",
+    },
+    "Workspace number or path, r = search another directory, 0 = back": {
+        "fr": "Numéro ou chemin du workspace, r = chercher dans un autre répertoire, 0 = retour",
+        "en": "Workspace number or path, r = search another directory, 0 = back",
+    },
+    "Not an ERPLibre workspace: {path}": {
+        "fr": "Pas un workspace ERPLibre : {path}",
+        "en": "Not an ERPLibre workspace: {path}",
+    },
+    "Nothing to run.": {
+        "fr": "Rien à exécuter.",
+        "en": "Nothing to run.",
+    },
+    "Run this plan?": {
+        "fr": "Exécuter ce plan ?",
+        "en": "Run this plan?",
+    },
+    "The plan stopped at step {step} (rc {rc}).": {
+        "fr": "Le plan s'est arrêté à l'étape {step} (rc {rc}).",
+        "en": "The plan stopped at step {step} (rc {rc}).",
+    },
+    "Plan applied.": {
+        "fr": "Plan appliqué.",
+        "en": "Plan applied.",
+    },
+    "Error: {error}": {
+        "fr": "Erreur : {error}",
+        "en": "Error: {error}",
+    },
+    "(skipped)": {
+        "fr": "(sautée)",
+        "en": "(skipped)",
+    },
+    "Where does the Cloudflare API token come from?": {
+        "fr": "D'où vient le jeton API Cloudflare ?",
+        "en": "Where does the Cloudflare API token come from?",
+    },
+    ".ini file, root 600 (read again at each renewal)": {
+        "fr": "Fichier .ini, root 600 (relu à chaque renouvellement)",
+        "en": ".ini file, root 600 (read again at each renewal)",
+    },
+    "KeePass entry": {
+        "fr": "Entrée KeePass",
+        "en": "KeePass entry",
+    },
+    "Environment variable CLOUDFLARE_API_TOKEN": {
+        "fr": "Variable d'environnement CLOUDFLARE_API_TOKEN",
+        "en": "Environment variable CLOUDFLARE_API_TOKEN",
+    },
+    "Path of the .ini file": {
+        "fr": "Chemin du fichier .ini",
+        "en": "Path of the .ini file",
+    },
+    "Title of the KeePass entry": {
+        "fr": "Titre de l'entrée KeePass",
+        "en": "Title of the KeePass entry",
+    },
+    "Name of the environment variable": {
+        "fr": "Nom de la variable d'environnement",
+        "en": "Name of the environment variable",
+    },
+    "Run these commands now (sudo)?": {
+        "fr": "Lancer ces commandes maintenant (sudo) ?",
+        "en": "Run these commands now (sudo)?",
+    },
+    "Install the missing packages": {
+        "fr": "Installer les paquets manquants",
+        "en": "Install the missing packages",
+    },
+    "nginx is not installed.": {
+        "fr": "nginx n'est pas installé.",
+        "en": "nginx is not installed.",
+    },
+    "certbot or its {plugin} plugin is missing.": {
+        "fr": "certbot ou son greffon {plugin} manque.",
+        "en": "certbot or its {plugin} plugin is missing.",
+    },
+    "No certbot renewal timer is active.": {
+        "fr": "Aucun minuteur de renouvellement certbot n'est actif.",
+        "en": "No certbot renewal timer is active.",
+    },
+    "Domains (comma separated, e.g. *.example.test)": {
+        "fr": "Domaines (séparés par des virgules, ex. *.example.test)",
+        "en": "Domains (comma separated, e.g. *.example.test)",
+    },
+    "At least one domain is required.": {
+        "fr": "Au moins un domaine est requis.",
+        "en": "At least one domain is required.",
+    },
+    "A wildcard does not cover its apex: also serve {apex}?": {
+        "fr": "Un joker ne couvre pas son apex : servir aussi {apex} ?",
+        "en": "A wildcard does not cover its apex: also serve {apex}?",
+    },
+    "Which certificate?": {
+        "fr": "Quel certificat ?",
+        "en": "Which certificate?",
+    },
+    "certbot DNS Cloudflare (wildcard supported)": {
+        "fr": "certbot DNS Cloudflare (joker possible)",
+        "en": "certbot DNS Cloudflare (wildcard supported)",
+    },
+    "certbot nginx (HTTP-01, tested with nginx -t)": {
+        "fr": "certbot nginx (HTTP-01, testé par nginx -t)",
+        "en": "certbot nginx (HTTP-01, tested with nginx -t)",
+    },
+    "Existing certificate (fullchain and private key)": {
+        "fr": "Certificat existant (fullchain et clé privée)",
+        "en": "Existing certificate (fullchain and private key)",
+    },
+    "Self-signed certificate": {
+        "fr": "Certificat auto-signé",
+        "en": "Self-signed certificate",
+    },
+    "Internal certificate authority": {
+        "fr": "Autorité de certification interne",
+        "en": "Internal certificate authority",
+    },
+    "No certificate (HTTP only)": {
+        "fr": "Aucun certificat (HTTP seulement)",
+        "en": "No certificate (HTTP only)",
+    },
+    "Email for the certificate notices": {
+        "fr": "Courriel pour les avis du certificat",
+        "en": "Email for the certificate notices",
+    },
+    "Use the Let's Encrypt staging server (test)?": {
+        "fr": "Utiliser le serveur de test (staging) de Let's Encrypt ?",
+        "en": "Use the Let's Encrypt staging server (test)?",
+    },
+    "DNS propagation delay (seconds)": {
+        "fr": "Délai de propagation DNS (secondes)",
+        "en": "DNS propagation delay (seconds)",
+    },
+    "Path of the certificate (fullchain)": {
+        "fr": "Chemin du certificat (fullchain)",
+        "en": "Path of the certificate (fullchain)",
+    },
+    "Path of the private key": {
+        "fr": "Chemin de la clé privée",
+        "en": "Path of the private key",
+    },
+    "Advanced: set the queue_job host and port?": {
+        "fr": "Avancé : fixer l'hôte et le port de queue_job ?",
+        "en": "Advanced: set the queue_job host and port?",
+    },
+    "queue_job host": {
+        "fr": "Hôte de queue_job",
+        "en": "queue_job host",
+    },
+    "queue_job port": {
+        "fr": "Port de queue_job",
+        "en": "queue_job port",
+    },
+    "queue_job channels": {
+        "fr": "Canaux de queue_job",
+        "en": "queue_job channels",
+    },
+    "How to set the workers?": {
+        "fr": "Comment régler les workers ?",
+        "en": "How to set the workers?",
+    },
+    "Questionnaire (recommended)": {
+        "fr": "Questionnaire (recommandé)",
+        "en": "Questionnaire (recommended)",
+    },
+    "Free input": {
+        "fr": "Saisie libre",
+        "en": "Free input",
+    },
+    "Concurrent users": {
+        "fr": "Utilisateurs simultanés",
+        "en": "Concurrent users",
+    },
+    "CPU cores": {
+        "fr": "Cœurs CPU",
+        "en": "CPU cores",
+    },
+    "Is PostgreSQL on the same host?": {
+        "fr": "PostgreSQL est-il sur le même hôte ?",
+        "en": "Is PostgreSQL on the same host?",
+    },
+    "Other Odoo instances on this host": {
+        "fr": "Autres instances Odoo sur cet hôte",
+        "en": "Other Odoo instances on this host",
+    },
+    "Share of heavy requests (0 to 1)": {
+        "fr": "Part des requêtes lourdes (0 à 1)",
+        "en": "Share of heavy requests (0 to 1)",
+    },
+    "Long requests (big reports, imports)?": {
+        "fr": "Requêtes longues (gros rapports, imports) ?",
+        "en": "Long requests (big reports, imports)?",
+    },
+    "Use queue_job?": {
+        "fr": "Utiliser queue_job ?",
+        "en": "Use queue_job?",
+    },
+    "Computed settings:": {
+        "fr": "Réglages calculés :",
+        "en": "Computed settings:",
+    },
+    "HTTP port": {
+        "fr": "Port HTTP",
+        "en": "HTTP port",
+    },
+    "Longpolling / websocket port": {
+        "fr": "Port longpolling / websocket",
+        "en": "Longpolling / websocket port",
+    },
+    "Workspace directory": {
+        "fr": "Répertoire du workspace",
+        "en": "Workspace directory",
+    },
+    "Which Docker image?": {
+        "fr": "Quelle image Docker ?",
+        "en": "Which Docker image?",
+    },
+    "Default image: {image}": {
+        "fr": "Image par défaut : {image}",
+        "en": "Default image: {image}",
+    },
+    "A tag from Docker Hub": {
+        "fr": "Un tag de Docker Hub",
+        "en": "A tag from Docker Hub",
+    },
+    "Build locally (docker/Dockerfile of the checkout)": {
+        "fr": "Construire localement (docker/Dockerfile du checkout)",
+        "en": "Build locally (docker/Dockerfile of the checkout)",
+    },
+    "Where do the Odoo settings live?": {
+        "fr": "Où vivent les réglages d'Odoo ?",
+        "en": "Where do the Odoo settings live?",
+    },
+    "docker-compose flags (.env)": {
+        "fr": "Options docker-compose (.env)",
+        "en": "docker-compose flags (.env)",
+    },
+    "odoo.conf mounted in the container": {
+        "fr": "odoo.conf monté dans le conteneur",
+        "en": "odoo.conf mounted in the container",
+    },
+    "Git URL": {
+        "fr": "URL git",
+        "en": "Git URL",
+    },
+    "Branch (empty = default)": {
+        "fr": "Branche (vide = par défaut)",
+        "en": "Branch (empty = default)",
+    },
+    "How does Odoo run?": {
+        "fr": "Comment Odoo est-il lancé ?",
+        "en": "How does Odoo run?",
+    },
+    "systemd service (starts at boot)": {
+        "fr": "Service systemd (démarre au boot)",
+        "en": "systemd service (starts at boot)",
+    },
+    "Foreground (started from this menu)": {
+        "fr": "Premier plan (démarré depuis ce menu)",
+        "en": "Foreground (started from this menu)",
+    },
+    "systemd service name": {
+        "fr": "Nom du service systemd",
+        "en": "systemd service name",
+    },
+    "Install Odoo after the clone (make install)?": {
+        "fr": "Installer Odoo après le clone (make install) ?",
+        "en": "Install Odoo after the clone (make install)?",
+    },
+    "Compute the workers now?": {
+        "fr": "Calculer les workers maintenant ?",
+        "en": "Compute the workers now?",
+    },
+    "Put nginx in front (domain, SSL)?": {
+        "fr": "Mettre nginx devant (domaine, SSL) ?",
+        "en": "Put nginx in front (domain, SSL)?",
+    },
+    "Create the Cloudflare DNS records (A/AAAA)?": {
+        "fr": "Créer les enregistrements DNS Cloudflare (A/AAAA) ?",
+        "en": "Create the Cloudflare DNS records (A/AAAA)?",
+    },
+    "Database filter (dbfilter, empty = none)": {
+        "fr": "Filtre de bases (dbfilter, vide = aucun)",
+        "en": "Database filter (dbfilter, empty = none)",
+    },
+    "Show the database manager (list_db)?": {
+        "fr": "Afficher le gestionnaire de bases (list_db) ?",
+        "en": "Show the database manager (list_db)?",
+    },
+    "Master password of the database manager (hidden): ": {
+        "fr": "Mot de passe maître du gestionnaire de bases (masqué) : ",
+        "en": "Master password of the database manager (hidden): ",
+    },
+    "Master password of the database manager (hidden, empty = keep): ": {
+        "fr": "Mot de passe maître du gestionnaire de bases (masqué, vide = garder) : ",
+        "en": "Master password of the database manager (hidden, empty = keep): ",
+    },
+    "Reading Docker Hub…": {
+        "fr": "Lecture de Docker Hub…",
+        "en": "Reading Docker Hub…",
+    },
+    "Docker Hub is unreachable: keep the default or type an image.": {
+        "fr": "Docker Hub est injoignable : garder l'image par défaut ou en saisir une.",
+        "en": "Docker Hub is unreachable: keep the default or type an image.",
+    },
+    "other arch": {
+        "fr": "autre arch",
+        "en": "other arch",
+    },
+    "Tag number or image reference (empty = {image})": {
+        "fr": "Numéro du tag ou référence d'image (vide = {image})",
+        "en": "Tag number or image reference (empty = {image})",
+    },
+    "This tag is built for another architecture: use it?": {
+        "fr": "Ce tag est construit pour une autre architecture : l'utiliser ?",
+        "en": "This tag is built for another architecture: use it?",
+    },
+    "Not available in git mode.": {
+        "fr": "Indisponible en mode git.",
+        "en": "Not available in git mode.",
+    },
+    "Not available in docker mode.": {
+        "fr": "Indisponible en mode docker.",
+        "en": "Not available in docker mode.",
+    },
+    "Current image: {image}": {
+        "fr": "Image actuelle : {image}",
+        "en": "Current image: {image}",
+    },
+    "The assistant is not available: use the other entries of this menu.": {
+        "fr": "L'assistant n'est pas disponible : utilisez les autres entrées de ce menu.",
+        "en": "The assistant is not available: use the other entries of this menu.",
+    },
+    "With the docker-compose method, the database manager keeps the master password of the image.": {
+        "fr": "Avec la méthode docker-compose, le gestionnaire de bases garde le mot de passe maître de l'image.",
+        "en": "With the docker-compose method, the database manager keeps the master password of the image.",
+    },
+    "What to do?": {
+        "fr": "Que faire ?",
+        "en": "What to do?",
+    },
+    "Switch this workspace to the odoo.conf method": {
+        "fr": "Passer ce workspace à la méthode odoo.conf",
+        "en": "Switch this workspace to the odoo.conf method",
+    },
+    "Hide the database manager": {
+        "fr": "Cacher le gestionnaire de bases",
+        "en": "Hide the database manager",
+    },
+    "Cloudflare API token (hidden): ": {
+        "fr": "Jeton API Cloudflare (masqué) : ",
+        "en": "Cloudflare API token (hidden): ",
+    },
+    "Cloudflare accepts this token.": {
+        "fr": "Cloudflare accepte ce jeton.",
+        "en": "Cloudflare accepts this token.",
+    },
+    "Cloudflare refuses this token.": {
+        "fr": "Cloudflare refuse ce jeton.",
+        "en": "Cloudflare refuses this token.",
+    },
+    "A record: the public IPv4 address of the target.": {
+        "fr": "Enregistrement A : l'adresse IPv4 publique de la cible.",
+        "en": "A record: the public IPv4 address of the target.",
+    },
+    "AAAA record (IPv6)?": {
+        "fr": "Enregistrement AAAA (IPv6) ?",
+        "en": "AAAA record (IPv6)?",
+    },
+    "Detect it on the target": {
+        "fr": "La détecter sur la cible",
+        "en": "Detect it on the target",
+    },
+    "IPv6 address": {
+        "fr": "Adresse IPv6",
+        "en": "IPv6 address",
+    },
+    "Proxied by Cloudflare (orange cloud)?": {
+        "fr": "Mandaté par Cloudflare (nuage orange) ?",
+        "en": "Proxied by Cloudflare (orange cloud)?",
+    },
+    "Which certificates?": {
+        "fr": "Quels certificats ?",
+        "en": "Which certificates?",
+    },
+    "Every certificate (certbot renew)": {
+        "fr": "Tous les certificats (certbot renew)",
+        "en": "Every certificate (certbot renew)",
+    },
+    "The certificate of one workspace": {
+        "fr": "Le certificat d'un workspace",
+        "en": "The certificate of one workspace",
+    },
+    "Test only (--dry-run)?": {
+        "fr": "Tester seulement (--dry-run) ?",
+        "en": "Test only (--dry-run)?",
+    },
+    "Odoo already listens on port {port}: stop it first, or the service cannot start": {
+        "fr": "Odoo écoute déjà sur le port {port} : l'arrêter d'abord, sinon le service ne peut pas démarrer",
+        "en": "Odoo already listens on port {port}: stop it first, or the service cannot start",
+    },
+    "Install the systemd service": {
+        "fr": "Installer le service systemd",
+        "en": "Install the systemd service",
+    },
+    "Invalid domain: {domain}": {
+        "fr": "Domaine invalide : {domain}",
+        "en": "Invalid domain: {domain}",
+    },
+    # Déploiement automatique local — assistant Textual
+    # (deploy_local_form.py).
+    "Local deploy - Assistant": {
+        "fr": "Déploiement local - Assistant",
+        "en": "Local deploy - Assistant",
+    },
+    "Free input…": {
+        "fr": "Saisie libre…",
+        "en": "Free input…",
+    },
+    "queue_job: channels {channels}": {
+        "fr": "queue_job : canaux {channels}",
+        "en": "queue_job: channels {channels}",
+    },
+    "queue_job: disabled": {
+        "fr": "queue_job : désactivé",
+        "en": "queue_job: disabled",
+    },
+    "{count} tag(s) on Docker Hub": {
+        "fr": "{count} étiquette(s) sur Docker Hub",
+        "en": "{count} tag(s) on Docker Hub",
+    },
+    "Odoo options go to ERPLIBRE_ODOO_ARGS in .env; the master password needs the odoo.conf method.": {
+        "fr": "Les options d'Odoo vont dans ERPLIBRE_ODOO_ARGS du .env ; le mot de passe maître exige la méthode odoo.conf.",
+        "en": "Odoo options go to ERPLIBRE_ODOO_ARGS in .env; the master password needs the odoo.conf method.",
+    },
+    "terminal": {
+        "fr": "terminal",
+        "en": "terminal",
+    },
+    "Plan": {
+        "fr": "Plan",
+        "en": "Plan",
+    },
+    "Save config JSON": {
+        "fr": "Enregistrer la config JSON",
+        "en": "Save config JSON",
+    },
+    "Docker Hub unavailable: {reason}": {
+        "fr": "Docker Hub injoignable : {reason}",
+        "en": "Docker Hub unavailable: {reason}",
+    },
+    "Flags": {
+        "fr": "Marques",
+        "en": "Flags",
+    },
+    "Description": {
+        "fr": "Description",
+        "en": "Description",
+    },
+    "Command": {
+        "fr": "Commande",
+        "en": "Command",
+    },
+    "The workspace odoo.conf is mounted read-only at /etc/odoo/odoo.conf.": {
+        "fr": "Le odoo.conf du workspace est monté en lecture seule sur /etc/odoo/odoo.conf.",
+        "en": "The workspace odoo.conf is mounted read-only at /etc/odoo/odoo.conf.",
+    },
+    "KeePass is not unlocked: open it from the menu first.": {
+        "fr": "KeePass n'est pas déverrouillé : ouvrez-le d'abord depuis le menu.",
+        "en": "KeePass is not unlocked: open it from the menu first.",
+    },
+    "Configuration saved: {path}": {
+        "fr": "Configuration enregistrée : {path}",
+        "en": "Configuration saved: {path}",
+    },
+    "Deploying…": {
+        "fr": "Déploiement en cours…",
+        "en": "Deploying…",
+    },
+    "A deployment is running: wait for its end.": {
+        "fr": "Un déploiement est en cours : attendez sa fin.",
+        "en": "A deployment is running: wait for its end.",
+    },
+    "No port conflict": {
+        "fr": "Aucun conflit de ports",
+        "en": "No port conflict",
+    },
+    "Suggestion (Enter to apply): {domains}": {
+        "fr": "Suggestion (Entrée pour appliquer) : {domains}",
+        "en": "Suggestion (Enter to apply): {domains}",
+    },
+    "With the docker-compose method the database manager keeps the image's master password: choose the odoo.conf method or disable list_db.": {
+        "fr": "Avec la méthode docker-compose, le gestionnaire de bases garde le mot de passe maître de l'image : choisissez la méthode odoo.conf ou désactivez list_db.",
+        "en": "With the docker-compose method the database manager keeps the image's master password: choose the odoo.conf method or disable list_db.",
+    },
+    "Enable the nginx vhost in the Web tab first.": {
+        "fr": "Activez d'abord le vhost nginx dans l'onglet Web.",
+        "en": "Enable the nginx vhost in the Web tab first.",
+    },
+    "The token is written to the .ini file (root, 600).": {
+        "fr": "Le jeton est écrit dans le fichier .ini (root, 600).",
+        "en": "The token is written to the .ini file (root, 600).",
+    },
+    "This plan runs in the terminal (sudo password or interactive step).": {
+        "fr": "Ce plan s'exécute dans le terminal (mot de passe sudo ou étape interactive).",
+        "en": "This plan runs in the terminal (sudo password or interactive step).",
+    },
+    "No warning": {
+        "fr": "Aucun avertissement",
+        "en": "No warning",
+    },
+    "{done} step(s) of {total}": {
+        "fr": "{done} étape(s) sur {total}",
+        "en": "{done} step(s) of {total}",
+    },
+    "Deployment failed": {
+        "fr": "Déploiement en échec",
+        "en": "Deployment failed",
+    },
+    "Deployment finished": {
+        "fr": "Déploiement terminé",
+        "en": "Deployment finished",
+    },
+    "Target & mode": {
+        "fr": "Cible et mode",
+        "en": "Target & mode",
+    },
+    "Docker": {
+        "fr": "Docker",
+        "en": "Docker",
+    },
+    "Git clone": {
+        "fr": "Clone git",
+        "en": "Git clone",
+    },
+    "Ports": {
+        "fr": "Ports",
+        "en": "Ports",
+    },
+    "Web": {
+        "fr": "Web",
+        "en": "Web",
+    },
+    "SSL & DNS": {
+        "fr": "SSL et DNS",
+        "en": "SSL & DNS",
+    },
+    "Next": {
+        "fr": "Suivant",
+        "en": "Next",
+    },
+    "Wildcard: one database per subdomain (dbfilter ^%d$)": {
+        "fr": "Joker : une base par sous-domaine (dbfilter ^%d$)",
+        "en": "Wildcard: one database per subdomain (dbfilter ^%d$)",
+    },
+    "Cannot write {path}: {reason}": {
+        "fr": "Impossible d'écrire {path} : {reason}",
+        "en": "Cannot write {path}: {reason}",
+    },
+    "Deployment mode": {
+        "fr": "Mode de déploiement",
+        "en": "Deployment mode",
+    },
+    "Database name (optional)": {
+        "fr": "Nom de la base (facultatif)",
+        "en": "Database name (optional)",
+    },
+    "empty = every database": {
+        "fr": "vide = toutes les bases",
+        "en": "empty = every database",
+    },
+    "Image": {
+        "fr": "Image",
+        "en": "Image",
+    },
+    "Build the image locally (docker/Dockerfile)": {
+        "fr": "Construire l'image localement (docker/Dockerfile)",
+        "en": "Build the image locally (docker/Dockerfile)",
+    },
+    "Configuration method": {
+        "fr": "Méthode de configuration",
+        "en": "Configuration method",
+    },
+    "Branch": {
+        "fr": "Branche",
+        "en": "Branch",
+    },
+    "empty = default branch": {
+        "fr": "vide = branche par défaut",
+        "en": "empty = default branch",
+    },
+    "Install ERPLibre after the clone": {
+        "fr": "Installer ERPLibre après le clone",
+        "en": "Install ERPLibre after the clone",
+    },
+    "Run mode": {
+        "fr": "Mode d'exécution",
+        "en": "Run mode",
+    },
+    "Service name": {
+        "fr": "Nom du service",
+        "en": "Service name",
+    },
+    "Longpolling/websocket port": {
+        "fr": "Port longpolling/websocket",
+        "en": "Longpolling/websocket port",
+    },
+    "Advanced (xmlrpcs)": {
+        "fr": "Avancé (xmlrpcs)",
+        "en": "Advanced (xmlrpcs)",
+    },
+    "xmlrpcs port": {
+        "fr": "Port xmlrpcs",
+        "en": "xmlrpcs port",
+    },
+    "empty = not published": {
+        "fr": "vide = non publié",
+        "en": "empty = not published",
+    },
+    "Free input (no questionnaire)": {
+        "fr": "Saisie libre (sans questionnaire)",
+        "en": "Free input (no questionnaire)",
+    },
+    "Enable queue_job": {
+        "fr": "Activer queue_job",
+        "en": "Enable queue_job",
+    },
+    "empty = computed": {
+        "fr": "vide = calculé",
+        "en": "empty = computed",
+    },
+    "nginx vhost": {
+        "fr": "vhost nginx",
+        "en": "nginx vhost",
+    },
+    "Domains (comma)": {
+        "fr": "Domaines (virgule)",
+        "en": "Domains (comma)",
+    },
+    "empty = none": {
+        "fr": "vide = aucun",
+        "en": "empty = none",
+    },
+    "Database manager (list_db)": {
+        "fr": "Gestionnaire de bases (list_db)",
+        "en": "Database manager (list_db)",
+    },
+    "Master password": {
+        "fr": "Mot de passe maître",
+        "en": "Master password",
+    },
+    "empty = unchanged": {
+        "fr": "vide = inchangé",
+        "en": "empty = unchanged",
+    },
+    "SSL mode": {
+        "fr": "Mode SSL",
+        "en": "SSL mode",
+    },
+    "Email (certbot)": {
+        "fr": "Courriel (certbot)",
+        "en": "Email (certbot)",
+    },
+    "empty = no email": {
+        "fr": "vide = aucun courriel",
+        "en": "empty = no email",
+    },
+    "certbot staging (test)": {
+        "fr": "certbot staging (test)",
+        "en": "certbot staging (test)",
+    },
+    "DNS propagation seconds": {
+        "fr": "Secondes de propagation DNS",
+        "en": "DNS propagation seconds",
+    },
+    "Certificate (fullchain)": {
+        "fr": "Certificat (fullchain)",
+        "en": "Certificate (fullchain)",
+    },
+    "Private key": {
+        "fr": "Clé privée",
+        "en": "Private key",
+    },
+    "DNS record": {
+        "fr": "Enregistrement DNS",
+        "en": "DNS record",
+    },
+    "Create or update the Cloudflare DNS record": {
+        "fr": "Créer ou mettre à jour l'enregistrement DNS Cloudflare",
+        "en": "Create or update the Cloudflare DNS record",
+    },
+    "empty = detect on the target": {
+        "fr": "vide = détecter sur la cible",
+        "en": "empty = detect on the target",
+    },
+    "empty = none, auto, or an address": {
+        "fr": "vide = aucun, auto, ou une adresse",
+        "en": "empty = none, auto, or an address",
+    },
+    "Cloudflare proxy (orange)": {
+        "fr": "Proxy Cloudflare (orange)",
+        "en": "Cloudflare proxy (orange)",
+    },
+    "git clone": {
+        "fr": "git clone",
+        "en": "git clone",
+    },
+    "odoo.conf mounted": {
+        "fr": "odoo.conf monté",
+        "en": "odoo.conf mounted",
+    },
+    "systemd service": {
+        "fr": "Service systemd",
+        "en": "systemd service",
+    },
+    "foreground": {
+        "fr": "Premier plan",
+        "en": "foreground",
+    },
+    "CPU": {
+        "fr": "CPU",
+        "en": "CPU",
+    },
+    "RAM (MiB, or 8G)": {
+        "fr": "RAM (Mio, ou 8G)",
+        "en": "RAM (MiB, or 8G)",
+    },
+    "Database on the same host": {
+        "fr": "Base de données sur le même hôte",
+        "en": "Database on the same host",
+    },
+    "Share of heavy requests (0-1)": {
+        "fr": "Part des requêtes lourdes (0-1)",
+        "en": "Share of heavy requests (0-1)",
+    },
+    "Long requests (big imports, reports)": {
+        "fr": "Requêtes longues (gros imports, rapports)",
+        "en": "Long requests (big imports, reports)",
+    },
+    "Cloudflare API key": {
+        "fr": "Clé API Cloudflare",
+        "en": "Cloudflare API key",
+    },
+    ".ini file": {
+        "fr": "Fichier .ini",
+        "en": ".ini file",
+    },
+    "KeePass entry title": {
+        "fr": "Titre de l'entrée KeePass",
+        "en": "KeePass entry title",
+    },
+    "Environment variable": {
+        "fr": "Variable d'environnement",
+        "en": "Environment variable",
+    },
+    ".ini file root 600": {
+        "fr": "Fichier .ini root 600",
+        "en": ".ini file root 600",
+    },
+    "KeePass": {
+        "fr": "KeePass",
+        "en": "KeePass",
+    },
+    "certbot DNS Cloudflare (wildcard)": {
+        "fr": "certbot DNS Cloudflare (joker)",
+        "en": "certbot DNS Cloudflare (wildcard)",
+    },
+    "certbot nginx (HTTP-01)": {
+        "fr": "certbot nginx (HTTP-01)",
+        "en": "certbot nginx (HTTP-01)",
+    },
+    "Existing certificate": {
+        "fr": "Certificat existant",
+        "en": "Existing certificate",
+    },
+    # Déploiement automatique local — clés du moteur (script/deploy_local) :
+    # erreurs, avertissements, descriptions d'étapes et titres de plans.
+    ".env is readable by other users (mode {mode}): chmod 600 {path}": {
+        "fr": ".env est lisible par d'autres utilisateurs (mode {mode}) : chmod 600 {path}",
+        "en": ".env is readable by other users (mode {mode}): chmod 600 {path}",
+    },
+    "A .env value cannot contain a single quote or a line break": {
+        "fr": "Une valeur du .env ne peut contenir ni apostrophe ni saut de ligne",
+        "en": "A .env value cannot contain a single quote or a line break",
+    },
+    "A DNS record needs a Cloudflare credential": {
+        "fr": "Un enregistrement DNS exige un identifiant Cloudflare",
+        "en": "A DNS record needs a Cloudflare credential",
+    },
+    "A certificate needs the nginx vhost": {
+        "fr": "Un certificat exige le vhost nginx",
+        "en": "A certificate needs the nginx vhost",
+    },
+    "A local build needs Docker on the target": {
+        "fr": "Une construction locale exige Docker sur la cible",
+        "en": "A local build needs Docker on the target",
+    },
+    "A local build on an SSH host needs the path of its ERPLibre checkout": {
+        "fr": "Une construction locale sur un hôte SSH exige le chemin de son dépôt ERPLibre",
+        "en": "A local build on an SSH host needs the path of its ERPLibre checkout",
+    },
+    "A secret cannot be given in the configuration: {name}": {
+        "fr": "Un secret ne peut pas figurer dans la configuration : {name}",
+        "en": "A secret cannot be given in the configuration: {name}",
+    },
+    "A secret cannot go into a command line": {
+        "fr": "Un secret ne peut pas aller dans une ligne de commande",
+        "en": "A secret cannot go into a command line",
+    },
+    "A secret cannot go into an Odoo config": {
+        "fr": "Un secret ne peut pas aller dans une configuration Odoo",
+        "en": "A secret cannot go into an Odoo config",
+    },
+    "A secret cannot go into the marker": {
+        "fr": "Un secret ne peut pas aller dans le marqueur",
+        "en": "A secret cannot go into the marker",
+    },
+    "A single worker blocks longpolling": {
+        "fr": "Un seul worker bloque le longpolling",
+        "en": "A single worker blocks longpolling",
+    },
+    "A value cannot be empty": {
+        "fr": "Une valeur ne peut pas être vide",
+        "en": "A value cannot be empty",
+    },
+    "A value cannot contain a line break": {
+        "fr": "Une valeur ne peut pas contenir de saut de ligne",
+        "en": "A value cannot contain a line break",
+    },
+    "A wildcard certificate needs the DNS challenge (certbot DNS)": {
+        "fr": "Un certificat joker exige le défi DNS (certbot DNS)",
+        "en": "A wildcard certificate needs the DNS challenge (certbot DNS)",
+    },
+    "An existing certificate needs its certificate and key paths": {
+        "fr": "Un certificat existant exige les chemins de son certificat et de sa clé",
+        "en": "An existing certificate needs its certificate and key paths",
+    },
+    "An interactive step cannot carry a secret: {id}": {
+        "fr": "Une étape interactive ne peut pas porter de secret : {id}",
+        "en": "An interactive step cannot carry a secret: {id}",
+    },
+    "An interactive step cannot read stdin": {
+        "fr": "Une étape interactive ne peut pas lire l'entrée standard",
+        "en": "An interactive step cannot read stdin",
+    },
+    "Apply the new settings": {
+        "fr": "Appliquer les nouveaux réglages",
+        "en": "Apply the new settings",
+    },
+    "At least one domain is required": {
+        "fr": "Au moins un domaine est requis",
+        "en": "At least one domain is required",
+    },
+    "Build the Docker image from {path}": {
+        "fr": "Construire l'image Docker depuis {path}",
+        "en": "Build the Docker image from {path}",
+    },
+    "Cancelled": {
+        "fr": "Annulé",
+        "en": "Cancelled",
+    },
+    "Cannot create a temporary file on {target}": {
+        "fr": "Impossible de créer un fichier temporaire sur {target}",
+        "en": "Cannot create a temporary file on {target}",
+    },
+    "Cannot inspect {path}: {error}": {
+        "fr": "Impossible d'inspecter {path} : {error}",
+        "en": "Cannot inspect {path}: {error}",
+    },
+    "Cannot open the SSH connection to {target}: {error}": {
+        "fr": "Impossible d'ouvrir la connexion SSH vers {target} : {error}",
+        "en": "Cannot open the SSH connection to {target}: {error}",
+    },
+    "Cannot parse {path}: {error}": {
+        "fr": "Impossible d'analyser {path} : {error}",
+        "en": "Cannot parse {path}: {error}",
+    },
+    "Cannot read the host facts on {target}: {output}": {
+        "fr": "Impossible de lire les faits de l'hôte sur {target} : {output}",
+        "en": "Cannot read the host facts on {target}: {output}",
+    },
+    "Cannot read {path}": {
+        "fr": "Impossible de lire {path}",
+        "en": "Cannot read {path}",
+    },
+    "Check that the certificate matches its key": {
+        "fr": "Vérifier que le certificat correspond à sa clé",
+        "en": "Check that the certificate matches its key",
+    },
+    "Check the Cloudflare credentials {path}": {
+        "fr": "Vérifier les identifiants Cloudflare {path}",
+        "en": "Check the Cloudflare credentials {path}",
+    },
+    "Check whether the certificate is a staging one": {
+        "fr": "Vérifier si le certificat vient de l'environnement de test (staging)",
+        "en": "Check whether the certificate is a staging one",
+    },
+    "Clone ERPLibre into {path}": {
+        "fr": "Cloner ERPLibre dans {path}",
+        "en": "Clone ERPLibre into {path}",
+    },
+    "Cloudflare API error: {status} {reason}": {
+        "fr": "Erreur de l'API Cloudflare : {status} {reason}",
+        "en": "Cloudflare API error: {status} {reason}",
+    },
+    "Cloudflare API unreachable: {reason}": {
+        "fr": "API Cloudflare injoignable : {reason}",
+        "en": "Cloudflare API unreachable: {reason}",
+    },
+    "Cloudflare token not found in {source}": {
+        "fr": "Jeton Cloudflare introuvable dans {source}",
+        "en": "Cloudflare token not found in {source}",
+    },
+    "Configure nginx": {
+        "fr": "Configurer nginx",
+        "en": "Configure nginx",
+    },
+    "Configure the SSL certificate": {
+        "fr": "Configurer le certificat SSL",
+        "en": "Configure the SSL certificate",
+    },
+    "Copy the image's odoo.conf into the workspace": {
+        "fr": "Copier l'odoo.conf de l'image dans le workspace",
+        "en": "Copy the image's odoo.conf into the workspace",
+    },
+    "Copy the pip extras entrypoint": {
+        "fr": "Copier le point d'entrée des extras pip",
+        "en": "Copy the pip extras entrypoint",
+    },
+    "Create .env with a new database password": {
+        "fr": "Créer le .env avec un nouveau mot de passe de base de données",
+        "en": "Create .env with a new database password",
+    },
+    "Create a self-signed certificate": {
+        "fr": "Créer un certificat auto-signé",
+        "en": "Create a self-signed certificate",
+    },
+    "Create the workspace {path}": {
+        "fr": "Créer le workspace {path}",
+        "en": "Create the workspace {path}",
+    },
+    "Create {path} (0700 root)": {
+        "fr": "Créer {path} (0700 root)",
+        "en": "Create {path} (0700 root)",
+    },
+    "Create {path} (0700)": {
+        "fr": "Créer {path} (0700)",
+        "en": "Create {path} (0700)",
+    },
+    "Deploy a workspace": {
+        "fr": "Déployer un workspace",
+        "en": "Deploy a workspace",
+    },
+    "Detect the public IPv4 address": {
+        "fr": "Détecter l'adresse IPv4 publique",
+        "en": "Detect the public IPv4 address",
+    },
+    "Detect the public IPv6 address": {
+        "fr": "Détecter l'adresse IPv6 publique",
+        "en": "Detect the public IPv6 address",
+    },
+    "Disable the service at boot": {
+        "fr": "Désactiver le service au démarrage",
+        "en": "Disable the service at boot",
+    },
+    "Docker Hub unreachable: {reason}": {
+        "fr": "Docker Hub injoignable : {reason}",
+        "en": "Docker Hub unreachable: {reason}",
+    },
+    "Domain listed twice: {domain}": {
+        "fr": "Domaine inscrit deux fois : {domain}",
+        "en": "Domain listed twice: {domain}",
+    },
+    "Duplicate step id {id}": {
+        "fr": "Identifiant d'étape en double {id}",
+        "en": "Duplicate step id {id}",
+    },
+    "Edit {path}": {
+        "fr": "Modifier {path}",
+        "en": "Edit {path}",
+    },
+    "Enable and start {unit}": {
+        "fr": "Activer et démarrer {unit}",
+        "en": "Enable and start {unit}",
+    },
+    "Enable the certbot renewal timer: {command}": {
+        "fr": "Activer le minuteur de renouvellement de certbot : {command}",
+        "en": "Enable the certbot renewal timer: {command}",
+    },
+    "Enable the nginx vhost": {
+        "fr": "Activer le vhost nginx",
+        "en": "Enable the nginx vhost",
+    },
+    "Enable the service at boot": {
+        "fr": "Activer le service au démarrage",
+        "en": "Enable the service at boot",
+    },
+    "Foreground mode: logs are in the terminal that runs Odoo": {
+        "fr": "Mode premier plan : les journaux sont dans le terminal qui exécute Odoo",
+        "en": "Foreground mode: logs are in the terminal that runs Odoo",
+    },
+    "Foreground mode: restart Odoo to apply the changes": {
+        "fr": "Mode premier plan : redémarrer Odoo pour appliquer les changements",
+        "en": "Foreground mode: restart Odoo to apply the changes",
+    },
+    "Foreground mode: start Odoo with Start": {
+        "fr": "Mode premier plan : démarrer Odoo avec Démarrer",
+        "en": "Foreground mode: start Odoo with Start",
+    },
+    "Give either --plan or a plan kind": {
+        "fr": "Donner soit --plan, soit un type de plan",
+        "en": "Give either --plan or a plan kind",
+    },
+    "Host below the recommended budget: {workers} workers kept anyway": {
+        "fr": "Hôte sous le budget recommandé : {workers} workers gardés quand même",
+        "en": "Host below the recommended budget: {workers} workers kept anyway",
+    },
+    "Import {path} in the browsers that must trust this site": {
+        "fr": "Importer {path} dans les navigateurs qui doivent faire confiance à ce site",
+        "en": "Import {path} in the browsers that must trust this site",
+    },
+    "Install Odoo {version}": {
+        "fr": "Installer Odoo {version}",
+        "en": "Install Odoo {version}",
+    },
+    "Install certbot and its {plugins} plugin: {command}": {
+        "fr": "Installer certbot et son greffon {plugins} : {command}",
+        "en": "Install certbot and its {plugins} plugin: {command}",
+    },
+    "Invalid Cloudflare token": {
+        "fr": "Jeton Cloudflare invalide",
+        "en": "Invalid Cloudflare token",
+    },
+    "Invalid DNS propagation delay: {seconds}": {
+        "fr": "Délai de propagation DNS invalide : {seconds}",
+        "en": "Invalid DNS propagation delay: {seconds}",
+    },
+    "Invalid Docker Hub repository: {repo}": {
+        "fr": "Dépôt Docker Hub invalide : {repo}",
+        "en": "Invalid Docker Hub repository: {repo}",
+    },
+    "Invalid ERPLibre version: {version}": {
+        "fr": "Version d'ERPLibre invalide : {version}",
+        "en": "Invalid ERPLibre version: {version}",
+    },
+    "Invalid IP address: {value}": {
+        "fr": "Adresse IP invalide : {value}",
+        "en": "Invalid IP address: {value}",
+    },
+    "Invalid IP version: {version}": {
+        "fr": "Version d'IP invalide : {version}",
+        "en": "Invalid IP version: {version}",
+    },
+    "Invalid JSON in {path}": {
+        "fr": "JSON invalide dans {path}",
+        "en": "Invalid JSON in {path}",
+    },
+    "Invalid Odoo argument: {arg}": {
+        "fr": "Argument Odoo invalide : {arg}",
+        "en": "Invalid Odoo argument: {arg}",
+    },
+    "Invalid Odoo version: {version}": {
+        "fr": "Version d'Odoo invalide : {version}",
+        "en": "Invalid Odoo version: {version}",
+    },
+    "Invalid SSH host: {host}": {
+        "fr": "Hôte SSH invalide : {host}",
+        "en": "Invalid SSH host: {host}",
+    },
+    "Invalid SSH port: {port}": {
+        "fr": "Port SSH invalide : {port}",
+        "en": "Invalid SSH port: {port}",
+    },
+    "Invalid SSH user: {user}": {
+        "fr": "Utilisateur SSH invalide : {user}",
+        "en": "Invalid SSH user: {user}",
+    },
+    "Invalid certificate duration: {days}": {
+        "fr": "Durée de certificat invalide : {days}",
+        "en": "Invalid certificate duration: {days}",
+    },
+    "Invalid certificate name: {name}": {
+        "fr": "Nom de certificat invalide : {name}",
+        "en": "Invalid certificate name: {name}",
+    },
+    "Invalid commit: {commit}": {
+        "fr": "Commit invalide : {commit}",
+        "en": "Invalid commit: {commit}",
+    },
+    "Invalid compose project name: {name}": {
+        "fr": "Nom de projet compose invalide : {name}",
+        "en": "Invalid compose project name: {name}",
+    },
+    "Invalid configuration method: {method}": {
+        "fr": "Méthode de configuration invalide : {method}",
+        "en": "Invalid configuration method: {method}",
+    },
+    "Invalid database filter: {value}": {
+        "fr": "Filtre de bases invalide : {value}",
+        "en": "Invalid database filter: {value}",
+    },
+    "Invalid database name: {name}": {
+        "fr": "Nom de base de données invalide : {name}",
+        "en": "Invalid database name: {name}",
+    },
+    "Invalid email: {email}": {
+        "fr": "Courriel invalide : {email}",
+        "en": "Invalid email: {email}",
+    },
+    "Invalid git URL: {url}": {
+        "fr": "URL git invalide : {url}",
+        "en": "Invalid git URL: {url}",
+    },
+    "Invalid git branch: {branch}": {
+        "fr": "Branche git invalide : {branch}",
+        "en": "Invalid git branch: {branch}",
+    },
+    "Invalid identifier: {name}": {
+        "fr": "Identifiant invalide : {name}",
+        "en": "Invalid identifier: {name}",
+    },
+    "Invalid image tag: {tag}": {
+        "fr": "Étiquette d'image invalide : {tag}",
+        "en": "Invalid image tag: {tag}",
+    },
+    "Invalid image: {image}": {
+        "fr": "Image invalide : {image}",
+        "en": "Invalid image: {image}",
+    },
+    "Invalid nginx name: {name}": {
+        "fr": "Nom nginx invalide : {name}",
+        "en": "Invalid nginx name: {name}",
+    },
+    "Invalid option name: {name}": {
+        "fr": "Nom d'option invalide : {name}",
+        "en": "Invalid option name: {name}",
+    },
+    "Invalid path: {path}": {
+        "fr": "Chemin invalide : {path}",
+        "en": "Invalid path: {path}",
+    },
+    "Invalid plan file": {
+        "fr": "Fichier de plan invalide",
+        "en": "Invalid plan file",
+    },
+    "Invalid port for {role}: {port}": {
+        "fr": "Port invalide pour {role} : {port}",
+        "en": "Invalid port for {role}: {port}",
+    },
+    "Invalid propagation delay: {value}": {
+        "fr": "Délai de propagation invalide : {value}",
+        "en": "Invalid propagation delay: {value}",
+    },
+    "Invalid queue_job channel: {value}": {
+        "fr": "Canal queue_job invalide : {value}",
+        "en": "Invalid queue_job channel: {value}",
+    },
+    "Invalid queue_job host: {value}": {
+        "fr": "Hôte queue_job invalide : {value}",
+        "en": "Invalid queue_job host: {value}",
+    },
+    "Invalid queue_job scheme: {value}": {
+        "fr": "Schéma queue_job invalide : {value}",
+        "en": "Invalid queue_job scheme: {value}",
+    },
+    "Invalid run mode: {mode}": {
+        "fr": "Mode d'exécution invalide : {mode}",
+        "en": "Invalid run mode: {mode}",
+    },
+    "Invalid section name: {name}": {
+        "fr": "Nom de section invalide : {name}",
+        "en": "Invalid section name: {name}",
+    },
+    "Invalid size: {value}": {
+        "fr": "Taille invalide : {value}",
+        "en": "Invalid size: {value}",
+    },
+    "Invalid step id {id}": {
+        "fr": "Identifiant d'étape invalide {id}",
+        "en": "Invalid step id {id}",
+    },
+    "Invalid unit name: {name}": {
+        "fr": "Nom d'unité invalide : {name}",
+        "en": "Invalid unit name: {name}",
+    },
+    "Invalid user name: {name}": {
+        "fr": "Nom d'utilisateur invalide : {name}",
+        "en": "Invalid user name: {name}",
+    },
+    "Invalid value for {name}: {value}": {
+        "fr": "Valeur invalide pour {name} : {value}",
+        "en": "Invalid value for {name}: {value}",
+    },
+    "Invalid workspace path: {path}": {
+        "fr": "Chemin de workspace invalide : {path}",
+        "en": "Invalid workspace path: {path}",
+    },
+    "Issue the certificate from the internal authority": {
+        "fr": "Émettre le certificat depuis l'autorité interne",
+        "en": "Issue the certificate from the internal authority",
+    },
+    "Memory limits exceed the RAM available per worker: {available} MiB": {
+        "fr": "Les limites mémoire dépassent la RAM disponible par worker : {available} Mio",
+        "en": "Memory limits exceed the RAM available per worker: {available} MiB",
+    },
+    "Missing tuning option: {name}": {
+        "fr": "Option de réglage manquante : {name}",
+        "en": "Missing tuning option: {name}",
+    },
+    "Name the locally built image": {
+        "fr": "Nommer l'image construite localement",
+        "en": "Name the locally built image",
+    },
+    "No Cloudflare zone for {name}": {
+        "fr": "Aucune zone Cloudflare pour {name}",
+        "en": "No Cloudflare zone for {name}",
+    },
+    "No PostgreSQL unit: the service will not wait for the database": {
+        "fr": "Aucune unité PostgreSQL : le service n'attendra pas la base de données",
+        "en": "No PostgreSQL unit: the service will not wait for the database",
+    },
+    "No certbot renewal timer: certificates will not renew by themselves": {
+        "fr": "Aucun minuteur de renouvellement certbot : les certificats ne se renouvelleront pas d'eux-mêmes",
+        "en": "No certbot renewal timer: certificates will not renew by themselves",
+    },
+    "No compose command on the target": {
+        "fr": "Aucune commande compose sur la cible",
+        "en": "No compose command on the target",
+    },
+    "No docker-compose.yml in {path}": {
+        "fr": "Aucun docker-compose.yml dans {path}",
+        "en": "No docker-compose.yml in {path}",
+    },
+    "No main guard to cut in {path}": {
+        "fr": "Aucune garde principale à couper dans {path}",
+        "en": "No main guard to cut in {path}",
+    },
+    "No systemd unit for {path}": {
+        "fr": "Aucune unité systemd pour {path}",
+        "en": "No systemd unit for {path}",
+    },
+    "No value for {name}": {
+        "fr": "Aucune valeur pour {name}",
+        "en": "No value for {name}",
+    },
+    "No workspace at {path}": {
+        "fr": "Aucun workspace à {path}",
+        "en": "No workspace at {path}",
+    },
+    "No workspace found": {
+        "fr": "Aucun workspace trouvé",
+        "en": "No workspace found",
+    },
+    "Not a terminal: pass --yes to run the plan": {
+        "fr": "Pas un terminal : passer --yes pour exécuter le plan",
+        "en": "Not a terminal: pass --yes to run the plan",
+    },
+    "Not available in docker mode": {
+        "fr": "Non disponible en mode docker",
+        "en": "Not available in docker mode",
+    },
+    "Not available in foreground mode": {
+        "fr": "Non disponible en mode premier plan",
+        "en": "Not available in foreground mode",
+    },
+    "Nothing to change": {
+        "fr": "Rien à changer",
+        "en": "Nothing to change",
+    },
+    "Obtain the certificate for {domains}": {
+        "fr": "Obtenir le certificat pour {domains}",
+        "en": "Obtain the certificate for {domains}",
+    },
+    "On failure: {step}": {
+        "fr": "En cas d'échec : {step}",
+        "en": "On failure: {step}",
+    },
+    "Port {port} ({role}) is already declared by {path}": {
+        "fr": "Le port {port} ({role}) est déjà déclaré par {path}",
+        "en": "Port {port} ({role}) is already declared by {path}",
+    },
+    "Port {port} ({role}) is already listening on the target": {
+        "fr": "Le port {port} ({role}) est déjà à l'écoute sur la cible",
+        "en": "Port {port} ({role}) is already listening on the target",
+    },
+    "Port {port} ({role}) is declared but nothing listens on it": {
+        "fr": "Le port {port} ({role}) est déclaré mais rien n'y écoute",
+        "en": "Port {port} ({role}) is declared but nothing listens on it",
+    },
+    "Port {port} is also declared by {path}": {
+        "fr": "Le port {port} est aussi déclaré par {path}",
+        "en": "Port {port} is also declared by {path}",
+    },
+    "Port {port} is held by {user}, not by this user": {
+        "fr": "Le port {port} est tenu par {user}, pas par cet utilisateur",
+        "en": "Port {port} is held by {user}, not by this user",
+    },
+    "Port {port} is not listening": {
+        "fr": "Le port {port} n'est pas à l'écoute",
+        "en": "Port {port} is not listening",
+    },
+    "Port {port} is still listening": {
+        "fr": "Le port {port} est encore à l'écoute",
+        "en": "Port {port} is still listening",
+    },
+    "Port {port} is used twice ({first} and {second})": {
+        "fr": "Le port {port} sert deux fois ({first} et {second})",
+        "en": "Port {port} is used twice ({first} and {second})",
+    },
+    "Publish the authority certificate {path}": {
+        "fr": "Publier le certificat de l'autorité {path}",
+        "en": "Publish the authority certificate {path}",
+    },
+    "Pull the Docker images": {
+        "fr": "Télécharger les images Docker",
+        "en": "Pull the Docker images",
+    },
+    "Reconfigure a workspace": {
+        "fr": "Reconfigurer un workspace",
+        "en": "Reconfigure a workspace",
+    },
+    "Reload nginx": {
+        "fr": "Recharger nginx",
+        "en": "Reload nginx",
+    },
+    "Reload systemd": {
+        "fr": "Recharger systemd",
+        "en": "Reload systemd",
+    },
+    "Renew the certificates": {
+        "fr": "Renouveler les certificats",
+        "en": "Renew the certificates",
+    },
+    "Restart the workspace": {
+        "fr": "Redémarrer le workspace",
+        "en": "Restart the workspace",
+    },
+    "Restart {unit}": {
+        "fr": "Redémarrer {unit}",
+        "en": "Restart {unit}",
+    },
+    "Restore the previous nginx vhost {path}": {
+        "fr": "Restaurer le vhost nginx précédent {path}",
+        "en": "Restore the previous nginx vhost {path}",
+    },
+    "Restrict the private key to root": {
+        "fr": "Réserver la clé privée à root",
+        "en": "Restrict the private key to root",
+    },
+    "Run this plan? [y/N]": {
+        "fr": "Exécuter ce plan ? [y/N]",
+        "en": "Run this plan? [y/N]",
+    },
+    "SSH key not found: {path}": {
+        "fr": "Clé SSH introuvable : {path}",
+        "en": "SSH key not found: {path}",
+    },
+    "Secret {name} missing": {
+        "fr": "Secret {name} manquant",
+        "en": "Secret {name} missing",
+    },
+    "Several queue_job runners watch the same PostgreSQL: set db_name": {
+        "fr": "Plusieurs jobrunners queue_job surveillent le même PostgreSQL : définir db_name",
+        "en": "Several queue_job runners watch the same PostgreSQL: set db_name",
+    },
+    "Start the containers": {
+        "fr": "Démarrer les conteneurs",
+        "en": "Start the containers",
+    },
+    "Start the workspace": {
+        "fr": "Démarrer le workspace",
+        "en": "Start the workspace",
+    },
+    "Step without a command: {id}": {
+        "fr": "Étape sans commande : {id}",
+        "en": "Step without a command: {id}",
+    },
+    "Step without a file: {id}": {
+        "fr": "Étape sans fichier : {id}",
+        "en": "Step without a file: {id}",
+    },
+    "Step without an action: {id}": {
+        "fr": "Étape sans action : {id}",
+        "en": "Step without an action: {id}",
+    },
+    "Stop the workspace": {
+        "fr": "Arrêter le workspace",
+        "en": "Stop the workspace",
+    },
+    "Store the Cloudflare API key": {
+        "fr": "Enregistrer la clé API Cloudflare",
+        "en": "Store the Cloudflare API key",
+    },
+    "TLS needs an SSL mode other than none": {
+        "fr": "TLS exige un mode SSL autre que « none »",
+        "en": "TLS needs an SSL mode other than none",
+    },
+    "Take addons_path from the new image": {
+        "fr": "Prendre l'addons_path de la nouvelle image",
+        "en": "Take addons_path from the new image",
+    },
+    "Test the current nginx configuration": {
+        "fr": "Tester la configuration nginx actuelle",
+        "en": "Test the current nginx configuration",
+    },
+    "Test the nginx configuration": {
+        "fr": "Tester la configuration nginx",
+        "en": "Test the nginx configuration",
+    },
+    "Test the nginx configuration again": {
+        "fr": "Tester de nouveau la configuration nginx",
+        "en": "Test the nginx configuration again",
+    },
+    "The Cloudflare token is empty": {
+        "fr": "Le jeton Cloudflare est vide",
+        "en": "The Cloudflare token is empty",
+    },
+    "The DNS challenge needs a Cloudflare credential": {
+        "fr": "Le défi DNS exige un identifiant Cloudflare",
+        "en": "The DNS challenge needs a Cloudflare credential",
+    },
+    "The database manager is enabled without a master password of your own": {
+        "fr": "Le gestionnaire de bases est activé sans mot de passe maître qui vous soit propre",
+        "en": "The database manager is enabled without a master password of your own",
+    },
+    "The database manager would be reachable with the image's default master password: use the odoo.conf method or disable the database list": {
+        "fr": "Le gestionnaire de bases serait joignable avec le mot de passe maître par défaut de l'image : utiliser la méthode odoo.conf ou désactiver la liste des bases",
+        "en": "The database manager would be reachable with the image's default master password: use the odoo.conf method or disable the database list",
+    },
+    "The image configuration has no addons_path": {
+        "fr": "La configuration de l'image n'a pas d'addons_path",
+        "en": "The image configuration has no addons_path",
+    },
+    "The local build refuses an unpublished commit": {
+        "fr": "La construction locale refuse un commit non publié",
+        "en": "The local build refuses an unpublished commit",
+    },
+    "The master password is empty": {
+        "fr": "Le mot de passe maître est vide",
+        "en": "The master password is empty",
+    },
+    "The master password must be a secret": {
+        "fr": "Le mot de passe maître doit être un secret",
+        "en": "The master password must be a secret",
+    },
+    "The master password must be hashed": {
+        "fr": "Le mot de passe maître doit être haché",
+        "en": "The master password must be hashed",
+    },
+    "The master password needs the odoo.conf method": {
+        "fr": "Le mot de passe maître exige la méthode odoo.conf",
+        "en": "The master password needs the odoo.conf method",
+    },
+    "The service action is required (--action)": {
+        "fr": "L'action de service est requise (--action)",
+        "en": "The service action is required (--action)",
+    },
+    "The service runs as root": {
+        "fr": "Le service tourne en root",
+        "en": "The service runs as root",
+    },
+    "The service user must be the connecting user: {user}": {
+        "fr": "L'utilisateur du service doit être l'utilisateur connecté : {user}",
+        "en": "The service user must be the connecting user: {user}",
+    },
+    "The workspace path is required": {
+        "fr": "Le chemin du workspace est requis",
+        "en": "The workspace path is required",
+    },
+    "This database filter needs the odoo.conf method: {value}": {
+        "fr": "Ce filtre de bases exige la méthode odoo.conf : {value}",
+        "en": "This database filter needs the odoo.conf method: {value}",
+    },
+    "This plan targets {plan}, not {target}": {
+        "fr": "Ce plan vise {plan}, pas {target}",
+        "en": "This plan targets {plan}, not {target}",
+    },
+    "This step needs passwordless sudo on the host: {id}": {
+        "fr": "Cette étape exige sudo sans mot de passe sur l'hôte : {id}",
+        "en": "This step needs passwordless sudo on the host: {id}",
+    },
+    "Threaded mode (workers = 0) is not for production": {
+        "fr": "Le mode multifil (workers = 0) n'est pas pour la production",
+        "en": "Threaded mode (workers = 0) is not for production",
+    },
+    "Unknown Cloudflare credential source: {source}": {
+        "fr": "Source d'identifiant Cloudflare inconnue : {source}",
+        "en": "Unknown Cloudflare credential source: {source}",
+    },
+    "Unknown SSL mode: {mode}": {
+        "fr": "Mode SSL inconnu : {mode}",
+        "en": "Unknown SSL mode: {mode}",
+    },
+    "Unknown configuration field: {name}": {
+        "fr": "Champ de configuration inconnu : {name}",
+        "en": "Unknown configuration field: {name}",
+    },
+    "Unknown deployment mode: {mode}": {
+        "fr": "Mode de déploiement inconnu : {mode}",
+        "en": "Unknown deployment mode: {mode}",
+    },
+    "Unknown plan kind: {kind}": {
+        "fr": "Type de plan inconnu : {kind}",
+        "en": "Unknown plan kind: {kind}",
+    },
+    "Unknown service action: {action}": {
+        "fr": "Action de service inconnue : {action}",
+        "en": "Unknown service action: {action}",
+    },
+    "Unknown step kind {kind}: {id}": {
+        "fr": "Type d'étape inconnu {kind} : {id}",
+        "en": "Unknown step kind {kind}: {id}",
+    },
+    "Unknown sudo mode: {mode}": {
+        "fr": "Mode sudo inconnu : {mode}",
+        "en": "Unknown sudo mode: {mode}",
+    },
+    "Unknown target: {target}": {
+        "fr": "Cible inconnue : {target}",
+        "en": "Unknown target: {target}",
+    },
+    "Unknown tuning option: {name}": {
+        "fr": "Option de réglage inconnue : {name}",
+        "en": "Unknown tuning option: {name}",
+    },
+    "Unknown workspace marker field: {name}": {
+        "fr": "Champ de marqueur de workspace inconnu : {name}",
+        "en": "Unknown workspace marker field: {name}",
+    },
+    "Unknown workspace mode: {mode}": {
+        "fr": "Mode de workspace inconnu : {mode}",
+        "en": "Unknown workspace mode: {mode}",
+    },
+    "Unreadable compose file: {reason}": {
+        "fr": "Fichier compose illisible : {reason}",
+        "en": "Unreadable compose file: {reason}",
+    },
+    "Unsupported DNS record type: {type}": {
+        "fr": "Type d'enregistrement DNS non pris en charge : {type}",
+        "en": "Unsupported DNS record type: {type}",
+    },
+    "Update the Cloudflare DNS records {records}": {
+        "fr": "Mettre à jour les enregistrements DNS Cloudflare {records}",
+        "en": "Update the Cloudflare DNS records {records}",
+    },
+    "Update the DNS records": {
+        "fr": "Mettre à jour les enregistrements DNS",
+        "en": "Update the DNS records",
+    },
+    "Update the settings in .env": {
+        "fr": "Mettre à jour les réglages du .env",
+        "en": "Update the settings in .env",
+    },
+    "Users need {need} workers": {
+        "fr": "Les utilisateurs demandent {need} workers",
+        "en": "Users need {need} workers",
+    },
+    "Workers limited by CPU: {limit}": {
+        "fr": "Workers limités par le CPU : {limit}",
+        "en": "Workers limited by CPU: {limit}",
+    },
+    "Workers limited by RAM: {limit}": {
+        "fr": "Workers limités par la RAM : {limit}",
+        "en": "Workers limited by RAM: {limit}",
+    },
+    "Workspace logs": {
+        "fr": "Journaux du workspace",
+        "en": "Workspace logs",
+    },
+    "Workspace status": {
+        "fr": "État du workspace",
+        "en": "Workspace status",
+    },
+    "Write docker-compose.yml": {
+        "fr": "Écrire docker-compose.yml",
+        "en": "Write docker-compose.yml",
+    },
+    "Write the Cloudflare credentials {path}": {
+        "fr": "Écrire les identifiants Cloudflare {path}",
+        "en": "Write the Cloudflare credentials {path}",
+    },
+    "Write the nginx vhost {path}": {
+        "fr": "Écrire le vhost nginx {path}",
+        "en": "Write the nginx vhost {path}",
+    },
+    "Write the systemd unit {unit}": {
+        "fr": "Écrire l'unité systemd {unit}",
+        "en": "Write the systemd unit {unit}",
+    },
+    "Write the workspace marker": {
+        "fr": "Écrire le marqueur du workspace",
+        "en": "Write the workspace marker",
+    },
+    "[in the terminal]": {
+        "fr": "[dans le terminal]",
+        "en": "[in the terminal]",
+    },
+    "[skipped if: {command}]": {
+        "fr": "[sautée si : {command}]",
+        "en": "[skipped if: {command}]",
+    },
+    "admin_passwd is in plain text in a world-readable file: {path}": {
+        "fr": "admin_passwd est en clair dans un fichier lisible par tous : {path}",
+        "en": "admin_passwd is in plain text in a world-readable file: {path}",
+    },
+    "certbot {version} is too old for an API token (0.39 or newer)": {
+        "fr": "certbot {version} est trop ancien pour un jeton d'API (0.39 ou plus récent)",
+        "en": "certbot {version} is too old for an API token (0.39 or newer)",
+    },
+    "config.conf has no gevent_port: websocket will not work; run Ports again": {
+        "fr": "config.conf n'a pas de gevent_port : le websocket ne fonctionnera pas ; relancer Ports",
+        "en": "config.conf has no gevent_port: websocket will not work; run Ports again",
+    },
+    "config.conf is missing: Odoo uses its default ports": {
+        "fr": "config.conf est absent : Odoo utilise ses ports par défaut",
+        "en": "config.conf is missing: Odoo uses its default ports",
+    },
+    "docker-compose.yml was edited by hand: reconfigure only changes .env": {
+        "fr": "docker-compose.yml a été modifié à la main : reconfigurer ne change que le .env",
+        "en": "docker-compose.yml was edited by hand: reconfigure only changes .env",
+    },
+    "limit_memory_soft must not exceed limit_memory_hard": {
+        "fr": "limit_memory_soft ne doit pas dépasser limit_memory_hard",
+        "en": "limit_memory_soft must not exceed limit_memory_hard",
+    },
+    "limit_time_real must be at least limit_time_cpu": {
+        "fr": "limit_time_real doit valoir au moins limit_time_cpu",
+        "en": "limit_time_real must be at least limit_time_cpu",
+    },
+    "nginx is not installed": {
+        "fr": "nginx n'est pas installé",
+        "en": "nginx is not installed",
+    },
+    "nginx is not installed: {command}": {
+        "fr": "nginx n'est pas installé : {command}",
+        "en": "nginx is not installed: {command}",
+    },
+    "nginx vhost {path} already serves {names}": {
+        "fr": "Le vhost nginx {path} sert déjà {names}",
+        "en": "nginx vhost {path} already serves {names}",
+    },
+    "nginx vhost {path} still points to port {port}": {
+        "fr": "Le vhost nginx {path} pointe encore vers le port {port}",
+        "en": "nginx vhost {path} still points to port {port}",
+    },
+    "nginx.conf does not include {dir}: add the include line": {
+        "fr": "nginx.conf n'inclut pas {dir} : ajouter la ligne include",
+        "en": "nginx.conf does not include {dir}: add the include line",
+    },
+    "nginx.conf includes neither {a} nor {b}: add the include line": {
+        "fr": "nginx.conf n'inclut ni {a} ni {b} : ajouter la ligne include",
+        "en": "nginx.conf includes neither {a} nor {b}: add the include line",
+    },
+    "restart: unless-stopped needs podman-restart.service enabled and user lingering": {
+        "fr": "restart: unless-stopped exige podman-restart.service activé et la persistance (linger) de l'utilisateur",
+        "en": "restart: unless-stopped needs podman-restart.service enabled and user lingering",
+    },
+    "sudo needs a password: run sudo -v and retry": {
+        "fr": "sudo demande un mot de passe : lancer sudo -v puis réessayer",
+        "en": "sudo needs a password: run sudo -v and retry",
+    },
+    "{kind} name {name} is already used by {path}": {
+        "fr": "Le nom {kind} {name} est déjà utilisé par {path}",
+        "en": "{kind} name {name} is already used by {path}",
+    },
+    "{name} must be at least {minimum}": {
+        "fr": "{name} doit valoir au moins {minimum}",
+        "en": "{name} must be at least {minimum}",
+    },
+    "{name} must be at most {maximum}": {
+        "fr": "{name} doit valoir au plus {maximum}",
+        "en": "{name} must be at most {maximum}",
+    },
+    "{path} must be 600 root:root: sudo chmod 600 {path} && sudo chown root:root {path}": {
+        "fr": "{path} doit être 600 root:root : sudo chmod 600 {path} && sudo chown root:root {path}",
+        "en": "{path} must be 600 root:root: sudo chmod 600 {path} && sudo chown root:root {path}",
+    },
+    "A dry run only applies to certbot certificates: this one is issued again": {
+        "fr": "Un essai (dry run) ne vaut que pour un certificat certbot : celui-ci est réémis",
+        "en": "A dry run only applies to certbot certificates: this one is issued again",
+    },
+    "A wildcard serves one database per subdomain: set dbfilter to ^%d$?": {
+        "fr": "Un joker sert une base par sous-domaine : mettre dbfilter à ^%d$ ?",
+        "en": "A wildcard serves one database per subdomain: set dbfilter to ^%d$?",
+    },
+    "An exposed database manager needs a master password of your own: type one or disable list_db.": {
+        "fr": "Un gestionnaire de bases exposé exige un mot de passe maître à soi : en saisir un ou désactiver list_db.",
+        "en": "An exposed database manager needs a master password of your own: type one or disable list_db.",
+    },
+    "Behind nginx: turn on proxy_mode and make Odoo listen on 127.0.0.1 only (Odoo restarts)?": {
+        "fr": "Derrière nginx : activer proxy_mode et n'écouter que sur 127.0.0.1 (Odoo redémarre) ?",
+        "en": "Behind nginx: turn on proxy_mode and make Odoo listen on 127.0.0.1 only (Odoo restarts)?",
+    },
+    "Cannot read the version of {path}": {
+        "fr": "Impossible de lire la version de {path}",
+        "en": "Cannot read the version of {path}",
+    },
+    "Check that {path} builds without starting its own containers": {
+        "fr": "Vérifier que {path} construit sans démarrer ses propres conteneurs",
+        "en": "Check that {path} builds without starting its own containers",
+    },
+    "Cloudflare credentials not found: {path}. Store the API key first (menu entry: Cloudflare API key)": {
+        "fr": "Identifiants Cloudflare introuvables : {path}. Enregistrer d'abord la clé API (entrée de menu : clé API Cloudflare)",
+        "en": "Cloudflare credentials not found: {path}. Store the API key first (menu entry: Cloudflare API key)",
+    },
+    "No Cloudflare token given": {
+        "fr": "Aucun jeton Cloudflare fourni",
+        "en": "No Cloudflare token given",
+    },
+    "No Docker image for Odoo {version}: choose a tag": {
+        "fr": "Aucune image Docker pour Odoo {version} : choisir une étiquette",
+        "en": "No Docker image for Odoo {version}: choose a tag",
+    },
+    "No certificate to renew for {path}": {
+        "fr": "Aucun certificat à renouveler pour {path}",
+        "en": "No certificate to renew for {path}",
+    },
+    "Path of the ERPLibre checkout on the host": {
+        "fr": "Chemin du checkout ERPLibre sur l'hôte",
+        "en": "Path of the ERPLibre checkout on the host",
+    },
+    "Tag number or image reference": {
+        "fr": "Numéro d'étiquette ou référence d'image",
+        "en": "Tag number or image reference",
+    },
+    "The .ini file (root, 600) must already exist; certbot rereads it at each renewal. Create it with the menu entry Cloudflare API key; the plan checks it before deploying anything.": {
+        "fr": "Le fichier .ini (root, 600) doit déjà exister ; certbot le relit à chaque renouvellement. Le créer par l'entrée de menu clé API Cloudflare ; le plan le vérifie avant de rien déployer.",
+        "en": "The .ini file (root, 600) must already exist; certbot rereads it at each renewal. Create it with the menu entry Cloudflare API key; the plan checks it before deploying anything.",
+    },
+    "The database manager would be reachable with the default master password: set a master password or disable the database list": {
+        "fr": "Le gestionnaire de bases serait joignable avec le mot de passe maître par défaut : définir un mot de passe maître ou désactiver la liste des bases",
+        "en": "The database manager would be reachable with the default master password: set a master password or disable the database list",
+    },
+    "The image {image} is built for Odoo {image_version}, not {version}": {
+        "fr": "L'image {image} est construite pour Odoo {image_version}, pas {version}",
+        "en": "The image {image} is built for Odoo {image_version}, not {version}",
+    },
+    "This certificate is not managed here: renew it where it was issued, then reload nginx": {
+        "fr": "Ce certificat n'est pas géré ici : le renouveler là où il a été émis, puis recharger nginx",
+        "en": "This certificate is not managed here: renew it where it was issued, then reload nginx",
+    },
+    "Type the Cloudflare API token now to create it?": {
+        "fr": "Saisir maintenant le jeton API Cloudflare pour le créer ?",
+        "en": "Type the Cloudflare API token now to create it?",
+    },
+    "Unknown action: {action}": {
+        "fr": "Action inconnue : {action}",
+        "en": "Unknown action: {action}",
+    },
+    "Without a master password of your own, the database manager stays hidden.": {
+        "fr": "Sans mot de passe maître à soi, le gestionnaire de bases reste caché.",
+        "en": "Without a master password of your own, the database manager stays hidden.",
+    },
+    "docker-compose.yml was edited by hand and does not read {names}: change it by hand": {
+        "fr": "docker-compose.yml a été modifié à la main et ne lit pas {names} : le changer à la main",
+        "en": "docker-compose.yml was edited by hand and does not read {names}: change it by hand",
+    },
+    "{path} does not exist yet.": {
+        "fr": "{path} n'existe pas encore.",
+        "en": "{path} does not exist yet.",
+    },
+    "Compose project {name} is also used by {path}": {
+        "fr": "Le projet compose {name} est aussi utilisé par {path}",
+        "en": "Compose project {name} is also used by {path}",
+    },
+    "Systemd unit {name} is also used by {path}": {
+        "fr": "L'unité systemd {name} est aussi utilisée par {path}",
+        "en": "Systemd unit {name} is also used by {path}",
+    },
+    "nginx vhost {name} is also used by {path}": {
+        "fr": "Le vhost nginx {name} est aussi utilisé par {path}",
+        "en": "nginx vhost {name} is also used by {path}",
+    },
 }
 
 

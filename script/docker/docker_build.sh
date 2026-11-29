@@ -15,6 +15,7 @@ POUSSER=false
 SUR_BRANCHES=false
 SANS_EXTRA=false
 AFFICHER_PLATEFORMES=false
+CONSTRUIRE_SEULEMENT=false
 IS_RELEASE=false
 IS_RELEASE_ALPHA=false
 IS_RELEASE_BETA=false
@@ -58,6 +59,11 @@ for arg in "$@"; do
     SANS_EXTRA=true
   elif [ "$arg" == "--push" ]; then
     POUSSER=true
+  elif [ "$arg" == "--build_only" ]; then
+    # Construit les images sans toucher au docker-compose.yml du checkout
+    # ni lancer « docker compose up -d » : le déploiement local monte son
+    # propre compose, dans son workspace, sur ses propres ports.
+    CONSTRUIRE_SEULEMENT=true
   elif [ "$arg" == "--print-platforms" ]; then
     AFFICHER_PLATEFORMES=true
   elif [[ "$arg" == --odoo_* ]]; then
@@ -226,7 +232,7 @@ verifier_commit_publie
 echo "Create docker ${ERPLIBRE_DOCKER_PROD_VERSION}"
 
 # Rewrite docker-compose
-if ! ./script/docker/docker_update_version.py --version=${ERPLIBRE_VERSION} --base=${ERPLIBRE_DOCKER_BASE} --prod=${ERPLIBRE_DOCKER_PROD} --ignore_edit_docker; then
+if [ "${CONSTRUIRE_SEULEMENT}" == false ] && ! ./script/docker/docker_update_version.py --version=${ERPLIBRE_VERSION} --base=${ERPLIBRE_DOCKER_BASE} --prod=${ERPLIBRE_DOCKER_PROD} --ignore_edit_docker; then
   echo -e "${Red}Error${Color_Off} ./script/docker/docker_build.sh when execute docker_update_version.py"
   exit 1
 fi
@@ -291,7 +297,9 @@ if [ "${POUSSER}" == true ]; then
 fi
 
 cd -
-if [ "${hote_bati}" == true ]; then
+if [ "${CONSTRUIRE_SEULEMENT}" == true ]; then
+  echo "Construction seule : docker compose n'est pas relancé."
+elif [ "${hote_bati}" == true ]; then
   docker compose up -d
 else
   echo "L'architecture de l'hôte (${ARCH_HOTE}) n'est pas bâtie en local : docker compose n'est pas relancé."

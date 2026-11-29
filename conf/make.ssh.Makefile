@@ -128,3 +128,79 @@ ssh_install_nginx:
 		--run_certbot \
 		--domain $(SSH_DOMAIN) \
 		$(if $(SSH_ADMIN_EMAIL),--admin_email $(SSH_ADMIN_EMAIL),)"
+
+##########################################
+# Déploiement automatique (deploy_local) #
+##########################################
+# Le moteur script/deploy_local tourne sur CE poste et agit sur l'hôte SSH
+# (SshRunner) : rien n'est installé sur l'hôte pour le piloter. Le jeton
+# Cloudflare et le mot de passe maître passent par l'environnement
+# (EL_DEPLOY_CF_TOKEN, EL_DEPLOY_ADMIN_PASSWD), jamais par la ligne de commande.
+#   make ssh_deploy_local_workspaces SSH_HOST=hote
+#   make ssh_deploy_local_plan  SSH_HOST=hote SSH_DEPLOY_CONFIG=cfg.json
+#   make ssh_deploy_local_apply SSH_HOST=hote SSH_DEPLOY_CONFIG=cfg.json
+#   make ssh_deploy_local SSH_HOST=hote DEPLOY_LOCAL_ARGS="service status '~/erplibre_1'"
+# « ~ » se cite dans DEPLOY_LOCAL_ARGS : nu, le shell de make le remplace par
+# le HOME de CE poste, et le moteur ne peut plus prendre celui de l'hôte SSH.
+SSH_DEPLOY_CONFIG ?=
+SSH_DEPLOY_KIND   ?= deploy
+SSH_SUDO_MODE     ?=
+DEPLOY_LOCAL_ARGS ?= workspaces
+DEPLOY_LOCAL_ROOT ?=
+DEPLOY_LOCAL_ODOO ?=
+
+_DEPLOY_LOCAL     = ./.venv.erplibre/bin/python -m script.deploy_local
+_DEPLOY_LOCAL_SSH = --ssh-host $(SSH_HOST) --ssh-user $(SSH_USER) \
+	--ssh-port $(SSH_PORT) $(if $(SSH_KEY),--ssh-key $(SSH_KEY),) \
+	$(if $(SSH_SUDO_MODE),--sudo-mode $(SSH_SUDO_MODE),)
+
+define _require_deploy_config
+	@test -n "$(SSH_DEPLOY_CONFIG)" || \
+		(echo "Error: SSH_DEPLOY_CONFIG is required. Usage: make $@ SSH_HOST=hostname SSH_DEPLOY_CONFIG=config.json [SSH_DEPLOY_KIND=deploy]" && exit 1)
+endef
+
+# Workspaces ERPLibre découverts sur l'hôte SSH (ports, workers, nginx, certificat, état)
+.PHONY: ssh_deploy_local_workspaces
+ssh_deploy_local_workspaces:
+	$(call _require_host)
+	$(_DEPLOY_LOCAL) $(_DEPLOY_LOCAL_SSH) workspaces \
+		$(if $(DEPLOY_LOCAL_ROOT),--root $(DEPLOY_LOCAL_ROOT),)
+
+# Plan d'une configuration JSON sur l'hôte SSH, sans rien exécuter
+.PHONY: ssh_deploy_local_plan
+ssh_deploy_local_plan:
+	$(call _require_host)
+	$(call _require_deploy_config)
+	$(_DEPLOY_LOCAL) $(_DEPLOY_LOCAL_SSH) plan $(SSH_DEPLOY_KIND) \
+		--config $(SSH_DEPLOY_CONFIG)
+
+# Applique une configuration JSON sur l'hôte SSH (plan affiché, puis confirmation)
+.PHONY: ssh_deploy_local_apply
+ssh_deploy_local_apply:
+	$(call _require_host)
+	$(call _require_deploy_config)
+	$(_DEPLOY_LOCAL) $(_DEPLOY_LOCAL_SSH) apply $(SSH_DEPLOY_KIND) \
+		--config $(SSH_DEPLOY_CONFIG)
+
+# N'importe quelle commande du moteur contre l'hôte SSH (DEPLOY_LOCAL_ARGS)
+.PHONY: ssh_deploy_local
+ssh_deploy_local:
+	$(call _require_host)
+	$(_DEPLOY_LOCAL) $(_DEPLOY_LOCAL_SSH) $(DEPLOY_LOCAL_ARGS)
+
+# Le moteur du checkout DISTANT ($(SSH_PATH)), lancé par le python3 de l'hôte
+.PHONY: ssh_deploy_local_remote
+ssh_deploy_local_remote:
+	$(call _require_host)
+	$(_SSH_CMD) -t $(SSH_USER)@$(SSH_HOST) \
+		"cd $(SSH_PATH) && python3 -m script.deploy_local $(DEPLOY_LOCAL_ARGS)"
+
+# Workspaces ERPLibre de cette machine
+.PHONY: deploy_local_workspaces
+deploy_local_workspaces:
+	$(_DEPLOY_LOCAL) workspaces $(if $(DEPLOY_LOCAL_ROOT),--root $(DEPLOY_LOCAL_ROOT),)
+
+# Étiquettes de l'image ERPLibre publiées sur Docker Hub (réseau requis)
+.PHONY: deploy_local_tags
+deploy_local_tags:
+	$(_DEPLOY_LOCAL) tags $(if $(DEPLOY_LOCAL_ODOO),--odoo $(DEPLOY_LOCAL_ODOO),)

@@ -1,0 +1,4 @@
+# Le moteur de déploiement local tourne aussi avec le python3 système d'un
+# hôte distant : ruff n'y écrit aucune construction plus récente que 3.8.
+extend = "../../.ruff.toml"
+target-version = "py38"
