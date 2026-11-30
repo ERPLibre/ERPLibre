@@ -1,0 +1,83 @@
+# pa11y-dashboard : le tableau de bord d'accessibilité de Pa11y, sur
+# FerretDB et PostgreSQL à la place de MongoDB (sous SSPL, non libre).
+# Gabarit sans secret. TODO › Execute › External tools le copie dans
+# private/external_tools/pa11y_dashboard/ et écrit le .env à côté, avec un
+# PA11Y_DASHBOARD_DB_PASSWORD tiré au premier déploiement. Lancé sous un nom
+# de projet explicite :
+#   docker compose -p erplibre_pa11y_dashboard -f <copie> up -d
+# Seul le tableau de bord est publié. Il n'a aucun compte : quiconque joint
+# le port ajoute, lance et efface des tâches, chacune chargeant son URL
+# depuis cette machine. L'API du service web (3000) reste dans le conteneur,
+# FerretDB et PostgreSQL sur le réseau compose.
+services:
+  app:
+    # Construite ici depuis le Dockerfile versionné, jamais tirée : aucune
+    # image de ce nom n'est publiée. Le déploiement la construit par le
+    # moteur lui-même (« build ») avant « up », et « never » empêche compose
+    # d'en chercher une homonyme dans un registre.
+    image: erplibre/pa11y_dashboard:5.2.1
+    pull_policy: never
+    restart: unless-stopped
+    ports:
+      # L'interface est une variable : 127.0.0.1 garde le service sur cette
+      # machine, 0.0.0.0 le publie sur tous les réseaux.
+      - "${PA11Y_DASHBOARD_BIND:-127.0.0.1}:${PA11Y_DASHBOARD_PORT:-4110}:4000"
+    environment:
+      WEBSERVICE_DATABASE: "mongodb://pa11y:${PA11Y_DASHBOARD_DB_PASSWORD:?PA11Y_DASHBOARD_DB_PASSWORD is required}@ferretdb:27017/pa11y-webservice"
+      # Le rythme auquel le service web relance TOUTES les tâches (cron à
+      # six champs, secondes d'abord), à l'heure du conteneur, qui est UTC.
+      # pa11y-webservice n'a pas d'arrêt : sans valeur, il prend ce même
+      # défaut, chaque nuit à 00:30 UTC.
+      WEBSERVICE_CRON: "${PA11Y_DASHBOARD_CRON:-0 30 0 * * *}"
+      # Les options de Chromium, séparées par des virgules. Le bac à sable
+      # reste actif ; « ,--no-sandbox » ne s'ajoute que sur un moteur où
+      # Chromium ne l'ouvre pas (ses journaux disent « No usable sandbox »).
+      CHROMIUM_FLAGS: "${PA11Y_DASHBOARD_CHROMIUM_FLAGS:---disable-dev-shm-usage}"
+      # « true » retire l'ajout, la modification et le lancement des tâches.
+      READONLY: "${PA11Y_DASHBOARD_READONLY:-false}"
+    depends_on:
+      ferretdb:
+        condition: service_healthy
+
+  ferretdb:
+    image: ghcr.io/ferretdb/ferretdb:2.7.0
+    restart: unless-stopped
+    environment:
+      # L'authentification de FerretDB est active : le compte est celui de
+      # PostgreSQL.
+      FERRETDB_POSTGRESQL_URL: "postgres://pa11y:${PA11Y_DASHBOARD_DB_PASSWORD:?PA11Y_DASHBOARD_DB_PASSWORD is required}@postgres:5432/postgres"
+      FERRETDB_TELEMETRY: "disable"
+    healthcheck:
+      test: ["CMD", "/ferretdb", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    # PostgreSQL et l'extension DocumentDB que FerretDB exige, de la même
+    # version que lui ; le condensé est celui de l'index multi-architecture.
+    # DocumentDB exige aussi pg_cron, pgvector, rum et PostGIS (GPL-2.0+),
+    # que l'image porte : licences PostgreSQL, MIT et GPL-2.0-or-later.
+    image: ghcr.io/ferretdb/postgres-documentdb:17-0.107.0-ferretdb-2.7.0@sha256:2386795ec2aa7ae559304361979f1dc5708d383ee9020ae63dadc2940dfe58f7
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pa11y
+      POSTGRES_PASSWORD: "${PA11Y_DASHBOARD_DB_PASSWORD:?PA11Y_DASHBOARD_DB_PASSWORD is required}"
+      POSTGRES_DB: postgres
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      # Par TCP : le serveur provisoire de l'initialisation n'écoute que sur
+      # la socket locale, et ne passe donc pas pour prêt.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U pa11y -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+volumes:
+  db:
