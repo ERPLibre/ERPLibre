@@ -28173,6 +28173,142 @@ TRANSLATIONS = {
         "fr": "sudo a échoué : rien n'a été lancé.",
         "en": "sudo failed: nothing was run.",
     },
+    "System watch": {
+        "fr": "Surveillance du système",
+        "en": "System watch",
+    },
+    "A process is about to reach its open file limit": {
+        "fr": "Un processus va atteindre sa limite de fichiers ouverts",
+        "en": "A process is about to reach its open file limit",
+    },
+    "{nom} (pid {pid}): {pourcentage}% of its open file limit": {
+        "fr": "{nom} (pid {pid}) : {pourcentage} % de sa limite de fichiers ouverts",
+        "en": "{nom} (pid {pid}): {pourcentage}% of its open file limit",
+    },
+    "… and {nombre} more processes": {
+        "fr": "… et {nombre} autres processus",
+        "en": "… and {nombre} more processes",
+    },
+    "{nom} (pid {pid}): open files climbing, limit in about {minutes} min": {
+        "fr": "{nom} (pid {pid}) : fichiers ouverts en hausse, limite dans environ {minutes} min",
+        "en": "{nom} (pid {pid}): open files climbing, limit in about {minutes} min",
+    },
+    "Crashes: {liste}": {
+        "fr": "Plantages : {liste}",
+        "en": "Crashes: {liste}",
+    },
+    "Out of memory: {liste}": {
+        "fr": "Manque de mémoire : {liste}",
+        "en": "Out of memory: {liste}",
+    },
+    "IO fully stalled {pourcentage}% of the time for {minutes} min": {
+        "fr": "IO entièrement bloquées {pourcentage} % du temps depuis {minutes} min",
+        "en": "IO fully stalled {pourcentage}% of the time for {minutes} min",
+    },
+    "TODO › Execute › System › File descriptors › Limit of a process": {
+        "fr": "TODO › Exécution › Système › Descripteurs de fichiers › Limite d'un processus",
+        "en": "TODO › Execute › System › File descriptors › Limit of a process",
+    },
+    "Or copy: {commande}": {
+        "fr": "Ou copier : {commande}",
+        "en": "Or copy: {commande}",
+    },
+    "Open TODO": {
+        "fr": "Ouvrir TODO",
+        "en": "Open TODO",
+    },
+    "Watch: baseline recorded, nothing is notified on this pass.": {
+        "fr": "Surveillance : référence enregistrée, rien n'est notifié à ce passage.",
+        "en": "Watch: baseline recorded, nothing is notified on this pass.",
+    },
+    "Watch: new boot, the previous state is cleared.": {
+        "fr": "Surveillance : nouveau démarrage, l'état précédent est effacé.",
+        "en": "Watch: new boot, the previous state is cleared.",
+    },
+    "Watch: state unreadable, this pass records a new baseline.": {
+        "fr": "Surveillance : état illisible, ce passage enregistre une nouvelle référence.",
+        "en": "Watch: state unreadable, this pass records a new baseline.",
+    },
+    "Watch: settings file unreadable, the last good settings are used.": {
+        "fr": "Surveillance : fichier de réglages illisible, les derniers réglages lus sont repris.",
+        "en": "Watch: settings file unreadable, the last good settings are used.",
+    },
+    "Watch: state cannot be written ({erreur}), nothing is notified.": {
+        "fr": "Surveillance : état impossible à écrire ({erreur}), rien n'est notifié.",
+        "en": "Watch: state cannot be written ({erreur}), nothing is notified.",
+    },
+    "Watch: {duree} since the previous pass, only the last {fenetre} min are read.": {
+        "fr": "Surveillance : {duree} depuis le passage précédent, seules les {fenetre} dernières minutes sont lues.",
+        "en": "Watch: {duree} since the previous pass, only the last {fenetre} min are read.",
+    },
+    "Descriptors: {nom} (pid {pid}) at {pourcentage}% of its limit ({ouverts}/{soft}), tier {palier}%.": {
+        "fr": "Descripteurs : {nom} (pid {pid}) à {pourcentage} % de sa limite ({ouverts}/{soft}), palier {palier} %.",
+        "en": "Descriptors: {nom} (pid {pid}) at {pourcentage}% of its limit ({ouverts}/{soft}), tier {palier}%.",
+    },
+    "Descriptors: {nom} (pid {pid}) climbs, its limit is reached in about {minutes} min.": {
+        "fr": "Descripteurs : {nom} (pid {pid}) monte, sa limite est atteinte dans environ {minutes} min.",
+        "en": "Descriptors: {nom} (pid {pid}) climbs, its limit is reached in about {minutes} min.",
+    },
+    "Crash: {exe} ×{nombre}.": {
+        "fr": "Plantage : {exe} ×{nombre}.",
+        "en": "Crash: {exe} ×{nombre}.",
+    },
+    "Crashes: the list cannot be read.": {
+        "fr": "Plantages : la liste ne se lit pas.",
+        "en": "Crashes: the list cannot be read.",
+    },
+    "Crashes: coredumpctl is missing, crashes are not watched.": {
+        "fr": "Plantages : coredumpctl manque, les plantages ne sont pas surveillés.",
+        "en": "Crashes: coredumpctl is missing, crashes are not watched.",
+    },
+    "Out of memory: {qui}, seen by {source}.": {
+        "fr": "Manque de mémoire : {qui}, vu par {source}.",
+        "en": "Out of memory: {qui}, seen by {source}.",
+    },
+    "Out of memory: the {source} scope cannot be read.": {
+        "fr": "Manque de mémoire : la portée {source} ne se lit pas.",
+        "en": "Out of memory: the {source} scope cannot be read.",
+    },
+    "IO: fully stalled {pourcentage}% of the time for {minutes} min.": {
+        "fr": "IO : entièrement bloquées {pourcentage} % du temps depuis {minutes} min.",
+        "en": "IO: fully stalled {pourcentage}% of the time for {minutes} min.",
+    },
+    "Grace period, not notified: {categories}.": {
+        "fr": "Délai de grâce, non notifié : {categories}.",
+        "en": "Grace period, not notified: {categories}.",
+    },
+    "Desktop notification failed: the alert stays in this journal.": {
+        "fr": "Notification de bureau en échec : l'alerte reste dans ce journal.",
+        "en": "Desktop notification failed: the alert stays in this journal.",
+    },
+    "Notification button unavailable: simple notification instead.": {
+        "fr": "Bouton de notification indisponible : notification simple à la place.",
+        "en": "Notification button unavailable: simple notification instead.",
+    },
+    "Mail failed, not retried.": {
+        "fr": "Envoi du courriel en échec, sans nouvel essai.",
+        "en": "Mail failed, not retried.",
+    },
+    "Dry run, would notify ({urgence}): {titre}": {
+        "fr": "Passe à blanc, notifierait ({urgence}) : {titre}",
+        "en": "Dry run, would notify ({urgence}): {titre}",
+    },
+    "Dry run: a baseline would be recorded, nothing notified.": {
+        "fr": "Passe à blanc : une référence serait enregistrée, rien de notifié.",
+        "en": "Dry run: a baseline would be recorded, nothing notified.",
+    },
+    "Dry run, last {fenetre} min: crashes {plantages}, out-of-memory kills {oom}.": {
+        "fr": "Passe à blanc, {fenetre} dernières minutes : plantages {plantages}, arrêts pour manque de mémoire {oom}.",
+        "en": "Dry run, last {fenetre} min: crashes {plantages}, out-of-memory kills {oom}.",
+    },
+    "Watch: {processus} processes checked, {alertes} alerts.": {
+        "fr": "Surveillance : {processus} processus vérifiés, {alertes} alertes.",
+        "en": "Watch: {processus} processes checked, {alertes} alerts.",
+    },
+    "Watch: {processus} processes checked, {alertes} alert.": {
+        "fr": "Surveillance : {processus} processus vérifiés, {alertes} alerte.",
+        "en": "Watch: {processus} processes checked, {alertes} alert.",
+    },
     # virtio-mem : formulaire matériel d'une VM éteinte.
     "RAM hotplug": {
         "fr": "RAM à chaud",

@@ -607,6 +607,37 @@ class TestPrlimit(unittest.TestCase):
         self.assertEqual(p["reason"], "lower-other-account")
         self.assertEqual(p["details"]["pid"], 42)
 
+    def test_soft_suggeree_bornee(self):
+        # Le double de la soft, sous la hard et nr_open.
+        self.assertEqual(sf.soft_suggeree(960, 1000, 4096, self.NR), 2000)
+        # La hard, puis nr_open, bornent le double.
+        self.assertEqual(sf.soft_suggeree(960, 1000, 1500, self.NR), 1500)
+        self.assertEqual(sf.soft_suggeree(960, 1000, None, 1300), 1300)
+        # Sous la marge : aucune valeur possible sans élever la hard.
+        self.assertIsNone(sf.soft_suggeree(97, 100, 100, self.NR))
+        self.assertIsNone(sf.soft_suggeree(96, 100, 150, self.NR))
+        self.assertIsNone(sf.soft_suggeree(960, 1000, None, 1100))
+        # Un double sous la marge se relève à la marge.
+        self.assertEqual(sf.soft_suggeree(40, 50, None, self.NR), 104)
+
+    def test_soft_suggeree_acceptee_par_plan_prlimit(self):
+        """Toute valeur suggérée passe plan_prlimit sans sudo, sur le
+        processus du compte, hard laissée en place."""
+        for ouverts in (0, 10, 97, 500, 960, 4000, 900000):
+            for soft in (50, 100, 1000, 1024, 4096, 1048576):
+                for hard in (None, 100, 1500, 4096, 524288, 2 * self.NR):
+                    if hard is not None and soft > hard:
+                        continue
+                    for nr in (1300, self.NR):
+                        s = sf.soft_suggeree(ouverts, soft, hard, nr)
+                        if s is None:
+                            continue
+                        c = cible(ouverts=ouverts, soft=soft, hard=hard)
+                        p = sf.plan_prlimit(c, s, None, nr, 1000)
+                        self.assertTrue(p["ok"], (ouverts, soft, hard, nr))
+                        self.assertEqual(p["plan"][0][0], "prlimit")
+                        self.assertGreater(s, soft)
+
     def test_prlimit_lower_hard_warns(self):
         p = self.plan(4096, 100000)
         self.assertTrue(p["ok"])

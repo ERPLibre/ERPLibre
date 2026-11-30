@@ -151,6 +151,7 @@ def grep_disponible(lancer=subprocess.run):
             cmd,
             capture_output=True,
             text=True,
+            errors="replace",
             env=env,
             timeout=_DELAI_SONDE,
         )
@@ -274,6 +275,7 @@ def droits(lancer=subprocess.run, portee=None):
                 cmd,
                 capture_output=True,
                 text=True,
+                errors="replace",
                 env=env,
                 timeout=_DELAI_SONDE,
             )
@@ -315,6 +317,7 @@ def _sonde(lancer, args):
             cmd,
             capture_output=True,
             text=True,
+            errors="replace",
             env=dict(os.environ, LC_ALL="C"),
             timeout=_DELAI_SONDE,
         )

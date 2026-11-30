@@ -24,7 +24,6 @@ leur code tel quel dans un programme autonome lancé en root.
 
 import inspect
 import json
-import math
 import os
 import subprocess
 import sys
@@ -509,6 +508,29 @@ def _plus_grand(a, b):
     return a > b
 
 
+def soft_minimale(ouverts):
+    """La plus petite soft que plan_prlimit accepte pour un processus qui a
+    `ouverts` descripteurs ouverts : ouverts plus une marge de 64, ou de
+    25 % arrondi au-dessus si c'est plus."""
+    return ouverts + max(64, -(-ouverts // 4))
+
+
+def soft_suggeree(ouverts, soft, hard, nr_open):
+    """La soft à proposer pour un processus du compte sans toucher à sa
+    hard : le double de la soft actuelle, relevé à soft_minimale(ouverts),
+    puis borné par la hard (None : illimitée) et par fs.nr_open. Rend None
+    quand cette borne tombe sous le minimum ou n'élève pas la soft : seule
+    une hard plus haute, donc sudo, aiderait alors. Toute valeur rendue
+    passe plan_prlimit(cible, valeur, None, nr_open, uid du processus)."""
+    minimum = soft_minimale(ouverts)
+    valeur = max(2 * soft, minimum)
+    plafond = nr_open if hard is None else min(hard, nr_open)
+    valeur = min(valeur, plafond)
+    if valeur < minimum or valeur <= soft:
+        return None
+    return valeur
+
+
 def plan_prlimit(cible, soft, hard, nr_open, uid_courant):
     """Plan d'un « prlimit --nofile » sur un processus, au format de
     system_plan. hard=None laisse la hard en place. None (illimité) compte
@@ -541,7 +563,7 @@ def plan_prlimit(cible, soft, hard, nr_open, uid_courant):
     if soft > nr_open or (hard is not None and hard > nr_open):
         details["max"] = nr_open
         return refus("above-nr-open", details)
-    minimum = ouverts + max(64, math.ceil(0.25 * ouverts))
+    minimum = soft_minimale(ouverts)
     if soft < minimum:
         details["min"] = minimum
         return refus("below-margin", details)
