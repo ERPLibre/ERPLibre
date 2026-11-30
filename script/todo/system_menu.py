@@ -1003,6 +1003,7 @@ class SystemMenuMixin:
             {"section": t("Incidents and logs")},
             {"prompt_description": t("Crashes (coredumps)")},
             {"prompt_description": t("System logs")},
+            {"prompt_description": t("Background watch")},
             {"prompt_description": t("Command cheat sheet")},
         ]
         help_info = self.fill_help_info(choices)
@@ -1038,6 +1039,8 @@ class SystemMenuMixin:
             elif status == "13":
                 self._system_journal()
             elif status == "14":
+                self._system_watch()
+            elif status == "15":
                 print("\n".join(lignes_aide()))
                 print()
             else:

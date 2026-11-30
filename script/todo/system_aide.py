@@ -10,9 +10,12 @@ menu traduit les clés et affiche le texte. PID, EXE et CORE y tiennent la
 place de ce que l'utilisateur remplace.
 
 Chaque exécutable cité par une ligne « Will execute: » ou « Equivalent: »
-des menus Descripteurs, Entrées/sorties, Plantages et Journaux figure ici ;
-un test le vérifie.
+des menus Descripteurs, Entrées/sorties, Plantages, Journaux et
+Surveillance figure ici ; un test le vérifie. L'identifiant du service de
+surveillance vient de system_watch.IDENT, sa seule définition.
 """
+
+from script.todo.system_watch import IDENT
 
 THEMES = {
     "Cheat sheet: file descriptors": [
@@ -89,6 +92,32 @@ THEMES = {
         (
             "systemctl --user daemon-reload",
             "Cheat: reloads the user manager after a change",
+        ),
+    ],
+    "Cheat sheet: background watch": [
+        (
+            f"systemctl --user status {IDENT}.timer",
+            "Cheat: state of the watch timer and of its last pass",
+        ),
+        (
+            f"systemctl --user list-timers {IDENT}.timer",
+            "Cheat: next and previous pass of the watch",
+        ),
+        (
+            f"journalctl --user -t {IDENT} -n 10",
+            "Cheat: last lines written by the watch",
+        ),
+        (
+            f"systemctl --user start {IDENT}.service",
+            "Cheat: runs one pass of the watch now",
+        ),
+        (
+            f"systemctl --user disable --now {IDENT}.timer",
+            "Cheat: stops the watch until it is enabled again",
+        ),
+        (
+            "loginctl enable-linger",
+            "Cheat: keeps the user timers running without an open session",
         ),
     ],
 }

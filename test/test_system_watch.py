@@ -1609,6 +1609,31 @@ class TestModule(unittest.TestCase):
             communs = definis & set(vars(module))
             self.assertEqual(communs, set(), module.__name__)
 
+    def test_un_seul_identifiant(self):
+        """L'identifiant du service ne s'écrit en toutes lettres que dans
+        system_watch : les autres modules le lisent par import."""
+        dossier = os.path.dirname(inspect.getfile(sw))
+        for nom in sorted(os.listdir(dossier)):
+            if not nom.endswith(".py") or nom == "system_watch.py":
+                continue
+            with open(os.path.join(dossier, nom), encoding="utf-8") as fh:
+                arbre = ast.parse(fh.read())
+            for noeud in ast.walk(arbre):
+                if isinstance(noeud, ast.Constant) and isinstance(noeud.value, str):
+                    self.assertNotIn(sw.IDENT, noeud.value, nom)
+        with mock.patch.object(sw, "IDENT", "autre-ident"):
+            entrees = [
+                {"SYSLOG_IDENTIFIER": "autre-ident", "MESSAGE": "a"},
+                {"SYSLOG_IDENTIFIER": "demon", "MESSAGE": "b"},
+            ]
+            garde = list(system_journal.filtrer(entrees, ""))
+        self.assertEqual([e["MESSAGE"] for e in garde], ["b"])
+        from script.todo import system_aide, system_watch_service
+
+        self.assertEqual(system_watch_service.UNITE, sw.IDENT)
+        commandes = [c for lignes in system_aide.THEMES.values() for c, _ in lignes]
+        self.assertIn("journalctl --user -t %s -n 10" % sw.IDENT, commandes)
+
     def test_toute_lecture_de_texte_remplace_les_octets_invalides(self):
         """Tout appel qui lit un sous-processus en texte le décode avec
         errors="replace" : un octet non UTF-8 ne fait pas tomber le

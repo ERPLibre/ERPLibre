@@ -2,7 +2,8 @@
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """L'aide-mémoire : une table pure, et sa couverture des commandes que les
-menus Descripteurs, Entrées/sorties, Plantages et Journaux affichent."""
+menus Descripteurs, Entrées/sorties, Plantages, Journaux et Surveillance
+affichent."""
 
 import os
 import re
@@ -27,6 +28,7 @@ MENUS = (
     "system_io_menu.py",
     "system_crash_menu.py",
     "system_journal_menu.py",
+    "system_watch_menu.py",
 )
 # Ce que les menus lancent en interne et qu'aucun outil n'affiche.
 INTERNES = {"sudo", "python3", "rm"}

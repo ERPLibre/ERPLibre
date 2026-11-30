@@ -203,6 +203,7 @@ from script.todo.system_fd_menu import SystemFdMenuMixin
 from script.todo.system_io_menu import SystemIoMenuMixin
 from script.todo.system_journal_menu import SystemJournalMenuMixin
 from script.todo.system_menu import SystemMenuMixin
+from script.todo.system_watch_menu import SystemWatchMenuMixin
 from script.todo.todo_couleur import bleu_poudre, quitter, retour
 from script.todo.todo_i18n import get_lang, lang_is_configured, set_lang, t
 from script.todo.transform_menu import TransformMenuMixin
@@ -305,6 +306,7 @@ class TODO(
     SystemIoMenuMixin,
     SystemJournalMenuMixin,
     SystemCrashMenuMixin,
+    SystemWatchMenuMixin,
     MobileMenuMixin,
 ):
     def __init__(self):
@@ -1379,6 +1381,7 @@ class TODO(
         "_system_io": "Input/output",
         "_system_journal": "Logs",
         "_system_crash": "Crashes",
+        "_system_watch": "Background watch",
         "_container_service": "Service",
         "_container_compose": "Compose",
         "_container_erplibre": "ERPLibre container",

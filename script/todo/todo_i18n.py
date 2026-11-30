@@ -28309,6 +28309,227 @@ TRANSLATIONS = {
         "fr": "Surveillance : {processus} processus vérifiés, {alertes} alerte.",
         "en": "Watch: {processus} processes checked, {alertes} alert.",
     },
+    # Système : surveillance
+    "Background watch": {
+        "fr": "🛎 Surveillance en arrière-plan",
+        "en": "🛎 Background watch",
+    },
+    "Watch state": {
+        "fr": "📊 État",
+        "en": "📊 State",
+    },
+    "Install or regenerate": {
+        "fr": "📥 Installer ou régénérer",
+        "en": "📥 Install or regenerate",
+    },
+    "Watch settings": {
+        "fr": "⚙ Régler",
+        "en": "⚙ Settings",
+    },
+    "Test now": {
+        "fr": "🧪 Tester maintenant",
+        "en": "🧪 Test now",
+    },
+    "Uninstall the watch": {
+        "fr": "🗑 Désinstaller",
+        "en": "🗑 Uninstall",
+    },
+    "No system Python 3.8 or newer outside $HOME, a venv or a version manager: the watch cannot be installed.": {
+        "fr": "Aucun Python 3.8 ou plus récent du système, hors de $HOME, d'un venv ou d'un gestionnaire de versions : la surveillance ne peut pas s'installer.",
+        "en": "No system Python 3.8 or newer outside $HOME, a venv or a version manager: the watch cannot be installed.",
+    },
+    "No systemd user manager answers here (WSL, container, no user session): the watch cannot run.": {
+        "fr": "Aucun gestionnaire systemd utilisateur ne répond ici (WSL, conteneur, pas de session utilisateur) : la surveillance ne peut pas tourner.",
+        "en": "No systemd user manager answers here (WSL, container, no user session): the watch cannot run.",
+    },
+    "A path holds a control character, which a systemd unit cannot carry: the watch is not installed.": {
+        "fr": "Un chemin porte un caractère de contrôle, qu'une unité systemd ne peut pas porter : la surveillance n'est pas installée.",
+        "en": "A path holds a control character, which a systemd unit cannot carry: the watch is not installed.",
+    },
+    "Linger is off: the timer runs only while a session of this account is open.": {
+        "fr": "Linger désactivé : le minuteur ne tourne que pendant une session ouverte de ce compte.",
+        "en": "Linger is off: the timer runs only while a session of this account is open.",
+    },
+    "The installed service is replaced. Old ExecStart: {ancien} · New ExecStart: {nouveau}": {
+        "fr": "Le service installé est remplacé. Ancien ExecStart : {ancien} · Nouveau ExecStart : {nouveau}",
+        "en": "The installed service is replaced. Old ExecStart: {ancien} · New ExecStart: {nouveau}",
+    },
+    "Watch check: open file descriptors": {
+        "fr": "Descripteurs de fichiers ouverts",
+        "en": "Open file descriptors",
+    },
+    "Watch check: crashes": {
+        "fr": "Plantages",
+        "en": "Crashes",
+    },
+    "Watch check: out of memory": {
+        "fr": "Manques de mémoire",
+        "en": "Out of memory",
+    },
+    "Watch check: IO pressure": {
+        "fr": "Pression IO",
+        "en": "IO pressure",
+    },
+    "Installed, and its timer is active.": {
+        "fr": "Installée, et son minuteur est actif.",
+        "en": "Installed, and its timer is active.",
+    },
+    "Installed, but its timer is not active.": {
+        "fr": "Installée, mais son minuteur n'est pas actif.",
+        "en": "Installed, but its timer is not active.",
+    },
+    "Partly installed: regenerate or uninstall it.": {
+        "fr": "Installée en partie : la régénérer ou la désinstaller.",
+        "en": "Partly installed: regenerate or uninstall it.",
+    },
+    "Not installed.": {
+        "fr": "Non installée.",
+        "en": "Not installed.",
+    },
+    "Last pass: systemctl does not answer.": {
+        "fr": "Dernier passage : systemctl ne répond pas.",
+        "en": "Last pass: systemctl does not answer.",
+    },
+    "Last pass: none yet.": {
+        "fr": "Dernier passage : aucun pour l'instant.",
+        "en": "Last pass: none yet.",
+    },
+    "Last pass: {fin}, exit code {code} ({resultat}).": {
+        "fr": "Dernier passage : {fin}, code de sortie {code} ({resultat}).",
+        "en": "Last pass: {fin}, exit code {code} ({resultat}).",
+    },
+    "Copy: absent.": {
+        "fr": "Copie : absente.",
+        "en": "Copy: absent.",
+    },
+    "Copy: out of date (code or language changed), Install or regenerate updates it.": {
+        "fr": "Copie : périmée (code ou langue changés), « Installer ou régénérer » la met à jour.",
+        "en": "Copy: out of date (code or language changed), Install or regenerate updates it.",
+    },
+    "Copy: up to date.": {
+        "fr": "Copie : à jour.",
+        "en": "Copy: up to date.",
+    },
+    "Interpreter: {python}": {
+        "fr": "Interpréteur : {python}",
+        "en": "Interpreter: {python}",
+    },
+    "Interpreter missing: {python}": {
+        "fr": "Interpréteur introuvable : {python}",
+        "en": "Interpreter missing: {python}",
+    },
+    "Interpreter an install would use: {python}": {
+        "fr": "Interpréteur qu'une installation prendrait : {python}",
+        "en": "Interpreter an install would use: {python}",
+    },
+    "Linger is on: the timer runs without an open session.": {
+        "fr": "Linger activé : le minuteur tourne sans session ouverte.",
+        "en": "Linger is on: the timer runs without an open session.",
+    },
+    "NixOS: the units are declared in configuration.nix, Install or regenerate shows the snippet.": {
+        "fr": "NixOS : les unités se déclarent dans configuration.nix, « Installer ou régénérer » affiche l'extrait.",
+        "en": "NixOS: the units are declared in configuration.nix, Install or regenerate shows the snippet.",
+    },
+    "Last {n} lines of the watch in the journal:": {
+        "fr": "Les {n} dernières lignes de la surveillance dans le journal :",
+        "en": "Last {n} lines of the watch in the journal:",
+    },
+    "No line of the watch in the journal.": {
+        "fr": "Aucune ligne de la surveillance dans le journal.",
+        "en": "No line of the watch in the journal.",
+    },
+    "Tiers of open file descriptors: {paliers} %": {
+        "fr": "Paliers des descripteurs ouverts : {paliers} %",
+        "en": "Tiers of open file descriptors: {paliers} %",
+    },
+    "IO threshold: {seuil:g} % of the time fully stalled": {
+        "fr": "Seuil IO : {seuil:g} % du temps entièrement bloqué",
+        "en": "IO threshold: {seuil:g} % of the time fully stalled",
+    },
+    "Mail address for alerts: {adresse}": {
+        "fr": "Adresse des courriels d'alerte : {adresse}",
+        "en": "Mail address for alerts: {adresse}",
+    },
+    "Numbers of the checks to switch on or off (e.g. 1 3), Enter for none: ": {
+        "fr": "Numéros des vérifications à activer ou désactiver (ex. 1 3), Entrée pour aucune : ",
+        "en": "Numbers of the checks to switch on or off (e.g. 1 3), Enter for none: ",
+    },
+    "Tiers: {n} increasing whole numbers from {min} to {max} (e.g. 80 90 95), Enter keeps {paliers}: ": {
+        "fr": "Paliers : {n} entiers croissants de {min} à {max} (ex. 80 90 95), Entrée garde {paliers} : ",
+        "en": "Tiers: {n} increasing whole numbers from {min} to {max} (e.g. 80 90 95), Enter keeps {paliers}: ",
+    },
+    "IO threshold in % (1 to {max}), Enter keeps {value:g}: ": {
+        "fr": "Seuil IO en % (1 à {max}), Entrée garde {value:g} : ",
+        "en": "IO threshold in % (1 to {max}), Enter keeps {value:g}: ",
+    },
+    "Mail address for alerts, Enter keeps {adresse}, - for none: ": {
+        "fr": "Adresse des courriels d'alerte, Entrée garde {adresse}, - pour aucune : ",
+        "en": "Mail address for alerts, Enter keeps {adresse}, - for none: ",
+    },
+    "Not a valid mail address:": {
+        "fr": "Adresse de courriel invalide :",
+        "en": "Not a valid mail address:",
+    },
+    "New settings:": {
+        "fr": "Nouveaux réglages :",
+        "en": "New settings:",
+    },
+    "Write these settings to {path}? (y/N): ": {
+        "fr": "Écrire ces réglages dans {path} ? (o/N) : ",
+        "en": "Write these settings to {path}? (y/N): ",
+    },
+    "Settings saved: the next pass reads them.": {
+        "fr": "Réglages enregistrés : le prochain passage les lit.",
+        "en": "Settings saved: the next pass reads them.",
+    },
+    "Run this dry pass now? (y/N): ": {
+        "fr": "Lancer cette passe à blanc maintenant ? (o/N) : ",
+        "en": "Run this dry pass now? (y/N): ",
+    },
+    "The pass did not finish within {s} s.": {
+        "fr": "La passe n'a pas fini en {s} s.",
+        "en": "The pass did not finish within {s} s.",
+    },
+    "Exit code: {code}": {
+        "fr": "Code de sortie : {code}",
+        "en": "Exit code: {code}",
+    },
+    "The watch is not installed.": {
+        "fr": "La surveillance n'est pas installée.",
+        "en": "The watch is not installed.",
+    },
+    "Also erase the state and the settings of the watch? (y/N): ": {
+        "fr": "Effacer aussi l'état et les réglages de la surveillance ? (o/N) : ",
+        "en": "Also erase the state and the settings of the watch? (y/N): ",
+    },
+    "Cheat sheet: background watch": {
+        "fr": "Surveillance en arrière-plan",
+        "en": "Background watch",
+    },
+    "Cheat: state of the watch timer and of its last pass": {
+        "fr": "état du minuteur de la surveillance et de son dernier passage",
+        "en": "state of the watch timer and of its last pass",
+    },
+    "Cheat: next and previous pass of the watch": {
+        "fr": "prochain et précédent passage de la surveillance",
+        "en": "next and previous pass of the watch",
+    },
+    "Cheat: last lines written by the watch": {
+        "fr": "dernières lignes écrites par la surveillance",
+        "en": "last lines written by the watch",
+    },
+    "Cheat: runs one pass of the watch now": {
+        "fr": "lance un passage de la surveillance maintenant",
+        "en": "runs one pass of the watch now",
+    },
+    "Cheat: stops the watch until it is enabled again": {
+        "fr": "arrête la surveillance jusqu'à sa réactivation",
+        "en": "stops the watch until it is enabled again",
+    },
+    "Cheat: keeps the user timers running without an open session": {
+        "fr": "garde les minuteurs du compte actifs sans session ouverte",
+        "en": "keeps the user timers running without an open session",
+    },
     # virtio-mem : formulaire matériel d'une VM éteinte.
     "RAM hotplug": {
         "fr": "RAM à chaud",
