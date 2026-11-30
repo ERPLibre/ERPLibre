@@ -657,7 +657,10 @@ class SystemJournalMenuMixin:
             return
         if recherche:
             self._system_journal_bilan(flux, not lu[0])
-            lignes, produire = self._system_journal_groupes(*lu)
+            vu = self._system_journal_groupes(*lu)
+            if vu is None:
+                return
+            lignes, produire = vu
         else:
             self._system_journal_bilan(flux, not lu)
             lignes, produire = self._system_journal_dernieres(lu)
@@ -713,7 +716,8 @@ class SystemJournalMenuMixin:
         """Une ligne pour chacun des GROUPES_AFFICHES premiers groupes, le
         compte des autres, puis le détail d'un groupe au choix. Rend
         (résumé, produire), où produire() rend le résumé complet suivi des
-        dernières lignes de chaque groupe pour less et la sauvegarde."""
+        dernières lignes de chaque groupe pour less et la sauvegarde ; None
+        quand la question du groupe est abandonnée."""
         resume = [ligne_groupe(i, g) for i, g in enumerate(groupes, 1)]
         for ligne in resume[:GROUPES_AFFICHES]:
             print(ligne)
@@ -726,12 +730,19 @@ class SystemJournalMenuMixin:
                 )
             )
         if groupes:
-            numero = self._system_journal_numero(
+            # 0 sur Entrée : passer le détail. None, une saisie invalide,
+            # EOF ou Ctrl-C, ramène au sous-menu.
+            numero = system_plan_menu.numero(
+                self,
                 t("Group number for its last {n} lines, Enter to skip: ").format(
                     n=LIGNES_DETAIL
                 ),
+                len(groupes),
+                defaut=0,
             )
-            if numero is not None and 1 <= numero <= len(groupes):
+            if numero is None:
+                return None
+            if numero:
                 for ligne in detail_groupe(groupes[numero - 1], derniers):
                     print(ligne)
 
@@ -743,22 +754,11 @@ class SystemJournalMenuMixin:
 
         return resume, produire
 
-    def _system_journal_numero(self, invite):
-        """L'entier tapé ; None sur Entrée, pour ce qui n'est pas un entier
-        écrit en chiffres, ou sur EOF et Ctrl-C."""
-        try:
-            reponse = input(invite).strip()
-        except (EOFError, KeyboardInterrupt):
-            print()
-            return None
-        if reponse and entier(reponse) is None:
-            print(f"  ⚠ {t('Not a number:')} {affichable(reponse)}")
-        return entier(reponse)
-
     def _system_journal_apres(self, entete, produire, par_sudo):
         """less sur un terminal qui l'a, lancé en tant qu'utilisateur même
         pour une lecture par sudo ; puis la sauvegarde, précédée d'une
-        mise en garde et d'un second oui pour une lecture par sudo. Le
+        mise en garde et d'un second oui pour une lecture par sudo. EOF ou
+        Ctrl-C à l'une des questions ramène au sous-menu sans rien de plus. Le
         texte, `entete` puis produire(), n'est construit qu'à la première
         des deux qui le demande."""
         texte = []
@@ -768,11 +768,15 @@ class SystemJournalMenuMixin:
                 texte.extend([entete] + produire())
             return texte
 
-        if (
-            sys.stdout.isatty()
-            and shutil.which("less")
-            and system_plan_menu.oui(self, t("Open the full output in less? (y/N): "))
-        ):
+        if sys.stdout.isatty() and shutil.which("less"):
+            pager = system_plan_menu.oui(
+                self, t("Open the full output in less? (y/N): "), abandon=None
+            )
+            if pager is None:
+                return
+        else:
+            pager = False
+        if pager:
             try:
                 subprocess.run(
                     ["less", "-R"],
@@ -813,7 +817,7 @@ class SystemJournalMenuMixin:
         if retrait["plan"]:
             print(f"  [1] {action}")
             print(f"  [2] {t('Remove the journald drop-ins written by ERPLibre')}")
-            choix = self._system_journal_numero(t("Choice, Enter to do nothing: "))
+            choix = system_plan_menu.numero(self, t("Choice, Enter to do nothing: "), 2)
         else:
             choix = 1 if system_plan_menu.oui(self, question) else None
         if choix == 1:
@@ -823,8 +827,6 @@ class SystemJournalMenuMixin:
                 self, retrait, RAISONS_JOURNAL, ALERTES_JOURNAL
             ):
                 self._system_journal_relire()
-        elif choix is not None:
-            print(f"  ⚠ {t('Not a valid choice:')} {choix}")
 
     def _system_journal_taille(self, etat):
         """Le plafond demandé (500M sur Entrée), puis le plan de

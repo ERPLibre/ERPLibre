@@ -152,6 +152,20 @@ class TestLaConfirmation(Banc):
             ):
                 self.assertIs(spm.oui(self.todo, "? "), attendu)
 
+    def test_abandon_is_returned_on_eof_and_ctrl_c_only(self):
+        for reponse, attendu in (
+            ("o", True),
+            ("n", False),
+            ("", False),
+            (EOFError(), None),
+            (KeyboardInterrupt(), None),
+        ):
+            with (
+                self.subTest(reponse=reponse),
+                mock.patch("builtins.input", side_effect=[reponse]),
+            ):
+                self.assertIs(spm.oui(self.todo, "? ", abandon=None), attendu)
+
     def test_shows_warnings_files_and_commands_before_asking(self):
         tmp = os.path.join(self.tmp.name, "a.conf")
         res = plan(
@@ -287,6 +301,115 @@ class TestAvantExecution(Banc):
         res = plan(files={tmp: "x\n"})
         self.assertTrue(self.appliquer(res, ["o"], avant_execution=avant))
         self.assertEqual(ordre, [("avant", False), ("lance", True)])
+
+
+class TestAfficherDetails(Banc):
+    def test_called_after_the_warnings_and_before_files_and_commands(self):
+        tmp = os.path.join(self.tmp.name, "a.conf")
+        res = plan(files={tmp: "x\n"}, warnings=[{"code": "benin"}])
+        vus = []
+
+        def details(r):
+            self.assertIs(r, res)
+            vus.extend(self.vus)
+            print("DETAILS")
+
+        self.appliquer(res, ["n"], afficher_details=details)
+        self.assertIn("Mild note.", "\n".join(vus))
+        self.assertNotIn("Contenu à écrire", "\n".join(vus))
+        self.assertNotIn("Va exécuter", "\n".join(vus))
+        self.assertIn("Contenu à écrire", self.texte())
+
+    def test_not_called_on_a_refusal(self):
+        details = mock.Mock()
+        res = plan(ok=False, reason="trop-haut", cmds=[])
+        self.appliquer(res, [], afficher_details=details)
+        details.assert_not_called()
+
+    def test_shown_with_a_nix_snippet_too(self):
+        details = mock.Mock()
+        res = plan(reason="nixos", cmds=[], nix="x = 1;")
+        self.appliquer(res, [], afficher_details=details)
+        details.assert_called_once_with(res)
+
+
+class TestLesChamps(Banc):
+    def test_the_caller_formats_the_fields_of_its_sentences(self):
+        def champs(details):
+            return {k: f"<{v}>" for k, v in details.items()}
+
+        res = plan(
+            ok=False,
+            reason="trop-haut",
+            details={"soft": 1, "max": 2},
+            cmds=[],
+        )
+        self.appliquer(res, [], champs=champs)
+        self.assertIn("<1> exceeds <2>.", self.texte())
+
+    def test_warnings_use_them_too(self):
+        res = plan(warnings=[{"code": "grave", "path": "/etc/exemple"}])
+        self.appliquer(res, ["n"], champs=lambda d: {"path": d["path"].upper()})
+        self.assertIn("Grave risk on /ETC/EXEMPLE.", self.texte())
+
+
+class TestApresEchec(Banc):
+    def test_gets_the_index_of_the_failed_command(self):
+        self.todo.execute.exec_command_live.side_effect = [0, 1]
+        echec = mock.Mock(side_effect=lambda i: print("REPRISE"))
+        res = plan(cmds=[["un"], ["deux"], ["trois"]])
+        self.assertFalse(self.appliquer(res, ["o"], apres_echec=echec))
+        echec.assert_called_once_with(1)
+        # Après la liste de ce qui n'a pas été lancé.
+        self.assertEqual(self.vus[-1], "REPRISE")
+        self.assertIn("trois", self.vus[-2])
+
+    def test_gets_the_index_of_an_interrupted_command(self):
+        self.todo.execute.exec_command_live.side_effect = KeyboardInterrupt
+        echec = mock.Mock()
+        self.appliquer(plan(), ["o"], apres_echec=echec)
+        echec.assert_called_once_with(0)
+
+    def test_not_called_on_success_nor_without_a_yes(self):
+        echec = mock.Mock()
+        self.assertTrue(self.appliquer(plan(), ["o"], apres_echec=echec))
+        self.assertFalse(self.appliquer(plan(), ["n"], apres_echec=echec))
+        echec.assert_not_called()
+
+
+class TestLeNumero(Banc):
+    def numero(self, reponse, maximum=3, defaut=None):
+        with mock.patch("builtins.input", side_effect=[reponse]):
+            return spm.numero(self.todo, "? ", maximum, defaut)
+
+    def test_a_number_of_the_list(self):
+        self.assertEqual(self.numero("1"), 1)
+        self.assertEqual(self.numero(" 3 "), 3)
+        self.assertEqual(self.texte(), "")
+
+    def test_enter_gives_the_default(self):
+        self.assertIsNone(self.numero(""))
+        self.assertEqual(self.numero("", defaut=2), 2)
+        self.assertEqual(self.texte(), "")
+
+    def test_out_of_bounds_says_so(self):
+        for reponse in ("0", "4", "99"):
+            with self.subTest(reponse=reponse):
+                self.assertIsNone(self.numero(reponse))
+                self.assertIn(f"Choix invalide : {reponse}", self.vus[-1])
+
+    def test_not_a_number_says_so(self):
+        # « ² » passe str.isdigit() mais pas int().
+        for reponse in ("x", "-1", "²", "1\x1b[2J"):
+            with self.subTest(reponse=reponse):
+                self.assertIsNone(self.numero(reponse))
+                self.assertIn("Choix invalide :", self.vus[-1])
+                self.assertNotIn("\x1b", self.vus[-1])
+
+    def test_eof_and_ctrl_c_give_none(self):
+        for reponse in (EOFError(), KeyboardInterrupt()):
+            with self.subTest(reponse=reponse):
+                self.assertIsNone(self.numero(reponse, defaut=2))
 
 
 class TestLesTraductions(unittest.TestCase):

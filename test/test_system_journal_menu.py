@@ -534,6 +534,15 @@ class TestLaLecture(Banc):
         self.assertEqual(len(set(groupes)), 100)
         self.assertEqual(len(groupes), 200)
 
+    def test_a_group_number_off_the_list_says_so(self):
+        self.processus = FauxProcessus(
+            [json_entree("demon", 1000 + i, "Killed process") for i in range(3)]
+        )
+        # Une saisie invalide ramène au sous-menu : aucune autre question.
+        self.lire({"recherche": "oom"}, ["9"])
+        self.assertIn("Choix invalide : 9", self.vus[-1])
+        self.sauver.assert_not_called()
+
     def test_no_entry(self):
         self.processus = FauxProcessus([], statut=1)
         self.lire({"recherche": "crash"}, [])
@@ -572,6 +581,83 @@ class TestLaLecture(Banc):
         ):
             self.lire({}, ["n"])
         self.run.assert_not_called()
+
+
+class TestLeCtrlCAuxQuestions(Banc):
+    """Un Ctrl-C à une question d'après la lecture ramène au sous-menu :
+    aucune question de plus, ni less, ni sauvegarde."""
+
+    def setUp(self):
+        super().setUp()
+        self.invites = []
+        self.run.side_effect = None
+        self.run.return_value = mock.Mock(returncode=0)
+
+    def repondre(self, params, reponses):
+        reponses = list(reponses)
+
+        def entree(invite):
+            self.invites.append(invite)
+            reponse = reponses.pop(0)
+            if isinstance(reponse, BaseException):
+                raise reponse
+            return reponse
+
+        with (
+            mock.patch("sys.stdout", mock.Mock(isatty=lambda: True)),
+            mock.patch.object(
+                sjm,
+                "questions_journal",
+                return_value=dict(sjm.DEFAUTS, **params),
+            ),
+            mock.patch("builtins.input", side_effect=entree),
+        ):
+            self.todo._system_journal_lire()
+
+    def test_ctrl_c_at_the_group_question(self):
+        self.processus = FauxProcessus(
+            [json_entree("demon", 1000 + i, "Killed process") for i in range(3)]
+        )
+        self.repondre({"recherche": "oom"}, [KeyboardInterrupt()])
+        self.assertEqual(len(self.invites), 1)
+        self.assertIn("Numéro d'un groupe", self.invites[0])
+        self.run.assert_not_called()
+        self.sauver.assert_not_called()
+
+    def test_enter_at_the_group_question_goes_on(self):
+        self.processus = FauxProcessus(
+            [json_entree("demon", 1000 + i, "Killed process") for i in range(3)]
+        )
+        self.repondre({"recherche": "oom"}, ["", "n", "o"])
+        self.assertEqual(len(self.invites), 3)
+        self.sauver.assert_called_once()
+
+    def test_ctrl_c_at_the_less_question(self):
+        self.processus = FauxProcessus(["ligne\n"])
+        self.repondre({}, [KeyboardInterrupt()])
+        self.assertEqual(len(self.invites), 1)
+        self.assertIn("less", self.invites[0])
+        self.run.assert_not_called()
+        self.sauver.assert_not_called()
+
+    def test_ctrl_c_at_the_save_question(self):
+        self.processus = FauxProcessus(["ligne\n"])
+        self.repondre({}, ["n", KeyboardInterrupt()])
+        self.assertEqual(len(self.invites), 2)
+        self.run.assert_not_called()
+        self.sauver.assert_not_called()
+
+    def test_ctrl_c_at_the_second_save_question_after_sudo(self):
+        self.droits.return_value = {
+            "user": True,
+            "system": False,
+            "kernel": False,
+        }
+        self.processus = FauxProcessus(["secret d'un autre compte\n"])
+        # sudo oui, less non, sauver oui, puis Ctrl-C au second oui.
+        self.repondre({}, ["o", "n", "o", KeyboardInterrupt()])
+        self.assertEqual(len(self.invites), 4)
+        self.sauver.assert_not_called()
 
 
 class TestLeSudo(Banc):
@@ -924,6 +1010,15 @@ class TestLaPersistance(Banc):
         self.dropin_taille()
         self.etat.return_value = etat_journal(self.tmp.name, dossier=True)
         self.lancer("_system_journal_persistance", [""])
+        self.assertEqual(self.lances(), [])
+
+    def test_an_invalid_choice_does_nothing_and_says_so(self):
+        self.dropin_taille()
+        self.etat.return_value = etat_journal(self.tmp.name, dossier=True)
+        for reponse in ("3", "x"):
+            with self.subTest(reponse=reponse):
+                self.lancer("_system_journal_persistance", [reponse])
+                self.assertIn(f"Choix invalide : {reponse}", self.texte())
         self.assertEqual(self.lances(), [])
 
     def test_persistent_journal_offers_the_size_cap(self):

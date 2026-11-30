@@ -4,17 +4,18 @@
 """Le protocole commun qui montre un plan du menu Système, le fait
 confirmer, puis le lance.
 
-Un plan a la forme de system_swap : {ok, reason, details, plan, files,
-warnings, nix}. Ce module ne sait rien de ce que le plan change : l'appelant
-lui passe les tables code -> clé de traduction de ses refus et de ses mises
-en garde, les codes qui exigent une seconde confirmation, et une
-vérification de dernière minute.
+Un plan a la forme de system_plan.resultat : {ok, reason, details, plan,
+files, warnings, nix}. Ce module ne sait rien de ce que le plan change :
+l'appelant lui passe les tables code -> clé de traduction de ses refus et de
+ses mises en garde, les codes qui exigent une seconde confirmation, et ses
+propres affichages et vérifications autour du protocole. numero() lit le
+numéro d'un choix dans une liste, borné à cette liste.
 """
 
 import collections
 import shlex
 
-from script.todo.system_menu import affichable
+from script.todo.system_menu import affichable, entier
 from script.todo.todo_i18n import t
 
 
@@ -33,24 +34,46 @@ def _champs(details):
     return valeurs
 
 
-def message(table, code, details):
+def message(table, code, details, champs=None):
     """La phrase traduite de `code` dans `table`, ses champs {…} remplis par
-    `details` ; le code lui-même s'il n'est pas dans la table."""
+    champs(details) (_champs par défaut) ; le code lui-même s'il n'est pas
+    dans la table."""
     cle = table.get(code)
     if cle is None:
         return affichable(code) or "?"
-    return t(cle).format_map(_champs(details))
+    return t(cle).format_map((champs or _champs)(details))
 
 
-def oui(todo, invite):
+def oui(todo, invite, abandon=False):
     """Vrai sur un oui à la question `invite`, lu par `todo._is_yes` ; non
-    par défaut, et non sur EOF ou Ctrl-C. La confirmation de tout le menu
-    Système."""
+    par défaut. `abandon` sur EOF ou Ctrl-C, faux sauf demande : l'appelant
+    qui enchaîne d'autres questions passe None pour distinguer
+    l'interruption d'un non, et revenir au sous-menu. La confirmation de
+    tout le menu Système."""
     try:
         return todo._is_yes(input(invite))
     except (EOFError, KeyboardInterrupt):
         print()
-        return False
+        return abandon
+
+
+def numero(todo, invite, maximum, defaut=None):
+    """Le numéro tapé à la question `invite`, un entier de 1 à `maximum` ;
+    `defaut` sur Entrée. None sur EOF ou Ctrl-C, et pour toute autre
+    saisie, après « Not a valid choice: » suivi de la saisie rendue
+    affichable. `todo` n'est pas lu : la signature est celle de oui()."""
+    try:
+        reponse = input(invite).strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return None
+    if not reponse:
+        return defaut
+    valeur = entier(reponse)
+    if valeur is None or not 1 <= valeur <= maximum:
+        print(f"  ⚠ {t('Not a valid choice:')} {affichable(reponse)}")
+        return None
+    return valeur
 
 
 def appliquer(
@@ -60,33 +83,43 @@ def appliquer(
     alertes,
     deux_fois=frozenset(),
     avant_execution=None,
+    afficher_details=None,
+    champs=None,
+    apres_echec=None,
 ):
     """Montre puis lance le plan `res` ; rend vrai si toutes ses commandes
     ont réussi.
 
     Un refus affiche sa raison (table `raisons`) et rend faux sans rien
     demander. Sinon chaque mise en garde s'affiche (table `alertes`, ses
-    champs pris dans l'alerte puis dans details) ; un extrait NixOS
-    s'affiche à la place des commandes, et rien ne se lance. Puis le
-    contenu de chaque fichier de `files`, chaque commande, et une question
-    au non par défaut. Une mise en garde dont le code est dans `deux_fois`
-    est répétée, suivie d'une seconde question.
+    champs pris dans l'alerte puis dans details), puis
+    afficher_details(res) s'il est donné ; un extrait NixOS s'affiche à
+    la place des commandes, et rien ne se lance. Puis le contenu de chaque
+    fichier de `files`, chaque commande, et une question au non par
+    défaut. Une mise en garde dont le code est dans `deux_fois` est
+    répétée, suivie d'une seconde question. `champs(details)`, s'il est
+    donné, rend les valeurs des champs {…} des phrases à la place de
+    _champs.
 
     Après le ou les oui, `avant_execution()` (s'il est donné) est la
     dernière vérification : faux annule tout. Ensuite seulement les
     fichiers temporaires de `files` sont écrits, puis les commandes
     lancées une à une par exec_command_live, arrêtées à la première qui
-    rend un statut non nul ou que Ctrl-C interrompt."""
+    rend un statut non nul ou que Ctrl-C interrompt. Cette commande
+    arrêtée, apres_echec(i) (s'il est donné) reçoit son indice dans le
+    plan, après la liste de celles qui ne sont pas lancées."""
     details = res["details"]
     if not res["ok"]:
-        print(f"  ⚠ {message(raisons, res['reason'], details)}")
+        print(f"  ⚠ {message(raisons, res['reason'], details, champs)}")
         return False
     graves = []
     for alerte in res["warnings"]:
-        phrase = message(alertes, alerte["code"], {**details, **alerte})
+        phrase = message(alertes, alerte["code"], {**details, **alerte}, champs)
         print(f"  ⚠ {phrase}")
         if alerte["code"] in deux_fois:
             graves.append(phrase)
+    if afficher_details is not None:
+        afficher_details(res)
     if res["nix"]:
         print(
             f"  {t('NixOS is configured declaratively: add this to /etc/nixos/configuration.nix, then rebuild.')}"
@@ -140,6 +173,8 @@ def appliquer(
                 print(f"  {t('Not run:')}")
                 for reste in suite:
                     print(f"    {shlex.join(reste)}")
+            if apres_echec is not None:
+                apres_echec(i)
             return False
     print(f"  ✓ {t('Done.')}")
     return True

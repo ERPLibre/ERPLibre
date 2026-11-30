@@ -763,6 +763,27 @@ class TestLeProtocoleDesPlans(Banc):
         self.lancer("_system_swap_appliquer", etat, ["o"], res)
         self.assertNotIn("reconstruire", self.texte())
 
+    def test_eof_at_the_question_runs_nothing(self):
+        tmp, res = self.plan_avec_fichier()
+        with mock.patch.object(self.TODO, "_system_swap_etat") as relire:
+            self.assertFalse(
+                self.lancer("_system_swap_appliquer", self.etat(), [EOFError()], res)
+            )
+        self.assertEqual(self.lances(), [])
+        self.assertFalse(os.path.exists(tmp))
+        relire.assert_not_called()
+
+    def test_goes_through_the_shared_protocol(self):
+        from script.todo import system_plan_menu as spm
+
+        _tmp, res = self.plan_avec_fichier()
+        with mock.patch.object(spm, "appliquer", wraps=spm.appliquer) as appliquer:
+            self.lancer("_system_swap_appliquer", self.etat(), ["n"], res)
+        appliquer.assert_called_once()
+        args = appliquer.call_args.args
+        self.assertEqual(args[1:4], (res, sm.RAISONS_SWAP, sm.ALERTES_SWAP))
+        self.assertIsNotNone(appliquer.call_args.kwargs["afficher_details"])
+
 
 class TestAgrandirReduire(Banc):
     def test_grow_a_swapfile_runs_the_full_recreation(self):

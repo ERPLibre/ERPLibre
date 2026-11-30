@@ -516,6 +516,12 @@ class TestLaLimiteDunProcessus(Banc):
         plan.assert_not_called()
         self.assertEqual(self.lances(), [])
 
+    def test_a_process_number_off_the_list_says_so(self):
+        plan = self.patcher(sfd, "plan_prlimit")
+        self.lancer("_system_fd_prlimit", ["n", "99"])
+        self.assertIn("Choix invalide : 99", self.texte())
+        plan.assert_not_called()
+
 
 class LaLimiteParLaLigneDeCommande(Banc):
     """« todo.py fd-limit <pid> » : le parcours de la limite d'un

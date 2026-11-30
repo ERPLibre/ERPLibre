@@ -260,15 +260,18 @@ class SystemFdMenuMixin:
         return system_fd.lister(uid=os.getuid(), detail=True)
 
     def _system_fd_choisir(self, vue):
-        """Le processus dont on tape le numéro dans le palmarès de `vue` ;
-        None pour annuler ou pour un numéro hors de la liste."""
+        """Le processus dont on tape le numéro dans le palmarès de `vue`,
+        lu par system_plan_menu.numero ; None pour annuler ou pour un
+        numéro hors de la liste."""
         lignes = lignes_palmares(vue)
         print("\n".join(lignes))
         premiers = vue["processus"][:15]
         if not premiers:
             return None
-        numero = self._system_fd_nombre(t("Process number, Enter to cancel: "))
-        if numero is _ANNULE or not 1 <= numero <= len(premiers):
+        numero = system_plan_menu.numero(
+            self, t("Process number, Enter to cancel: "), len(premiers)
+        )
+        if numero is None:
             return None
         return premiers[numero - 1]
 
