@@ -240,6 +240,16 @@ class TestReadCommands(CliCase):
             ("exemple", "203.0.113.10", 2222),
         )
         self.assertIsNone(runner.sudo_mode)
+        alias = cli.default_runner(
+            cli.build_parser().parse_args(
+                ["--ssh-host", "vm_demo", "--ssh-config", "facts"]
+            )
+        )
+        alias._popen = runner._popen
+        self.addCleanup(alias.close)
+        self.assertEqual(
+            (alias.user, alias.host, alias.port), (None, "vm_demo", None)
+        )
         local = cli.default_runner(cli.build_parser().parse_args(["facts"]))
         self.assertIsInstance(local, R.LocalRunner)
         self.assertEqual(local.sudo_mode, "cached")

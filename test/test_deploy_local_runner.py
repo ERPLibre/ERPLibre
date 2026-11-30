@@ -950,6 +950,48 @@ class TestSsh(unittest.TestCase):
         with self.assertRaises(ValidationError):
             R.SshRunner("-oProxyCommand=x", control_dir="/tmp/ctl-demo")
 
+    def test_from_params_alias_de_ssh_config(self):
+        """Un alias de ~/.ssh/config passe seul : ni « user@ » ni « -p »,
+        pour que User, Port et ProxyJump de son bloc Host s'appliquent."""
+        runner = R.SshRunner.from_params(
+            {
+                "SSH_HOST": "vm_demo",
+                "SSH_USER": "",
+                "SSH_PORT": "",
+                "SSH_KEY": "",
+                "SSH_FROM_CONFIG": "1",
+            },
+            popen=FakePopen(),
+            control_dir="/tmp/ctl-demo",
+        )
+        self.assertEqual((runner.user, runner.port), (None, None))
+        base = runner.ssh_base()
+        self.assertNotIn("-p", base)
+        self.assertEqual(base[-2:], ["--", "vm_demo"])
+        self.assertEqual(runner.target, "ssh:vm_demo")
+        # Un utilisateur ou un port donnés gardent la main sur le bloc.
+        runner = R.SshRunner.from_params(
+            {
+                "SSH_HOST": "vm_demo",
+                "SSH_USER": "exemple",
+                "SSH_PORT": "2222",
+                "SSH_FROM_CONFIG": "1",
+            },
+            popen=FakePopen(),
+            control_dir="/tmp/ctl-demo",
+        )
+        self.assertEqual(runner.ssh_base()[-2:], ["--", "exemple@vm_demo"])
+        self.assertIn("2222", runner.ssh_base())
+
+    def test_from_params_sans_ssh_config_garde_les_defauts(self):
+        runner = R.SshRunner.from_params(
+            {"SSH_HOST": "hote.example.test", "SSH_USER": "", "SSH_PORT": ""},
+            popen=FakePopen(),
+            control_dir="/tmp/ctl-demo",
+        )
+        self.assertEqual((runner.user, runner.port), ("erplibre", 22))
+        self.assertEqual(runner.target, "ssh:erplibre@hote.example.test")
+
     def test_sudo_mode_from_facts(self):
         popen = FakePopen(default={"out": "user=exemple\nsudo_nopasswd=0\n"})
         runner = R.SshRunner(

@@ -4,7 +4,9 @@
 """Ligne de commande du moteur : `python3 -m script.deploy_local`.
 
 Options globales : `--ssh-host H [--ssh-user U] [--ssh-port P]
-[--ssh-key K]` (sinon cette machine), `--dry-run`, `--json`, `--yes`,
+[--ssh-key K] [--ssh-config]` (sinon cette machine ; `--ssh-config` lit
+utilisateur, port et clé dans le bloc Host de l'alias H de ~/.ssh/config),
+`--dry-run`, `--json`, `--yes`,
 `--sudo-mode {nopasswd,cached,tty}`.
 
 Les secrets ne viennent QUE de l'environnement et en sont retirés au
@@ -55,8 +57,14 @@ def build_parser() -> argparse.ArgumentParser:
         " nginx, SSL), on this machine or an SSH host.",
     )
     parser.add_argument("--ssh-host", help="SSH host (else this machine)")
-    parser.add_argument("--ssh-user", default="erplibre")
-    parser.add_argument("--ssh-port", type=int, default=22)
+    parser.add_argument("--ssh-user", help="default: erplibre")
+    parser.add_argument("--ssh-port", type=int, help="default: 22")
+    parser.add_argument(
+        "--ssh-config",
+        action="store_true",
+        help="--ssh-host is a ~/.ssh/config alias: user, port and key"
+        " come from its Host block unless given",
+    )
     parser.add_argument("--ssh-key")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--json", action="store_true")
@@ -222,6 +230,7 @@ def default_runner(args) -> Runner:
                 "SSH_USER": args.ssh_user,
                 "SSH_PORT": args.ssh_port,
                 "SSH_KEY": args.ssh_key or "",
+                "SSH_FROM_CONFIG": "1" if args.ssh_config else "",
             },
             dry_run=args.dry_run,
             sudo_mode=args.sudo_mode,
