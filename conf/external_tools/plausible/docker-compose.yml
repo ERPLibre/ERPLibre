@@ -1,0 +1,135 @@
+# Plausible Community Edition, avec PostgreSQL et ClickHouse.
+# Gabarit sans secret : TODO › Execute › External tools le copie dans
+# private/external_tools/plausible/ et écrit le .env à côté, avec
+# SECRET_KEY_BASE et le mot de passe de PostgreSQL tirés au premier
+# déploiement, et BASE_URL calculée depuis l'interface et le port.
+# Seule l'interface web est publiée : PostgreSQL et ClickHouse (sans compte)
+# restent sur le réseau du projet.
+# Les réglages de ClickHouse sont ceux du dépôt community-edition. Le
+# point d'entrée de events_db les écrit dans config.d et users.d avant de
+# passer la main à /entrypoint.sh de l'image : le gabarit se copie seul, sans
+# dossier voisin à monter, et ne dépend pas de « configs », que
+# podman-compose ignore. Ils retirent les journaux système qui grossissent
+# sans fin et réduisent la mémoire demandée. Aucun « $ » dans ce script :
+# compose l'interpolerait.
+services:
+  db:
+    image: docker.io/library/postgres:16.16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: "${PLAUSIBLE_DB_PASSWORD:?PLAUSIBLE_DB_PASSWORD is required}"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 1m
+
+  events_db:
+    image: docker.io/clickhouse/clickhouse-server:24.12.6.70-alpine
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_SKIP_USER_SETUP: "1"
+    volumes:
+      - event-data:/var/lib/clickhouse
+      - event-logs:/var/log/clickhouse-server
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        cat > /etc/clickhouse-server/config.d/logs.xml <<'XML'
+        <clickhouse>
+            <logger>
+                <level>warning</level>
+                <console>true</console>
+            </logger>
+            <query_log replace="1">
+                <database>system</database>
+                <table>query_log</table>
+                <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+                <engine>
+                    ENGINE = MergeTree
+                    PARTITION BY event_date
+                    ORDER BY (event_time)
+                    TTL event_date + interval 30 day
+                    SETTINGS ttl_only_drop_parts=1
+                </engine>
+            </query_log>
+            <metric_log remove="remove" />
+            <asynchronous_metric_log remove="remove" />
+            <query_thread_log remove="remove" />
+            <text_log remove="remove" />
+            <trace_log remove="remove" />
+            <session_log remove="remove" />
+            <part_log remove="remove" />
+        </clickhouse>
+        XML
+        cat > /etc/clickhouse-server/config.d/ipv4-only.xml <<'XML'
+        <clickhouse>
+            <listen_host>0.0.0.0</listen_host>
+        </clickhouse>
+        XML
+        cat > /etc/clickhouse-server/config.d/low-resources.xml <<'XML'
+        <clickhouse>
+            <mark_cache_size>524288000</mark_cache_size>
+        </clickhouse>
+        XML
+        cat > /etc/clickhouse-server/users.d/default-profile-low-resources-overrides.xml <<'XML'
+        <clickhouse>
+            <profiles>
+                <default>
+                    <max_threads>1</max_threads>
+                    <max_block_size>8192</max_block_size>
+                    <max_download_threads>1</max_download_threads>
+                    <input_format_parallel_parsing>0</input_format_parallel_parsing>
+                    <output_format_parallel_formatting>0</output_format_parallel_formatting>
+                </default>
+            </profiles>
+        </clickhouse>
+        XML
+        exec /entrypoint.sh
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 -O - http://127.0.0.1:8123/ping || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 1m
+
+  plausible:
+    image: ghcr.io/plausible/community-edition:v3.2.2
+    restart: unless-stopped
+    command: sh -c "/entrypoint.sh db createdb && /entrypoint.sh db migrate && /entrypoint.sh run"
+    depends_on:
+      db:
+        condition: service_healthy
+      events_db:
+        condition: service_healthy
+    volumes:
+      - plausible-data:/var/lib/plausible
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+    environment:
+      TMPDIR: /var/lib/plausible/tmp
+      BASE_URL: "${PLAUSIBLE_BASE_URL:?PLAUSIBLE_BASE_URL is required}"
+      SECRET_KEY_BASE: "${PLAUSIBLE_SECRET_KEY_BASE:?PLAUSIBLE_SECRET_KEY_BASE is required}"
+      DATABASE_URL: "postgres://postgres:${PLAUSIBLE_DB_PASSWORD:?PLAUSIBLE_DB_PASSWORD is required}@db:5432/plausible_db"
+      CLICKHOUSE_DATABASE_URL: "http://events_db:8123/plausible_events_db"
+      # Le premier compte s'inscrit, les suivants viennent sur invitation.
+      DISABLE_REGISTRATION: invite_only
+    ports:
+      - "${PLAUSIBLE_BIND:-127.0.0.1}:${PLAUSIBLE_PORT:-4810}:8000"
+
+volumes:
+  db-data:
+  event-data:
+  event-logs:
+  plausible-data:

@@ -1,0 +1,50 @@
+# Matomo (Apache) et sa base MariaDB.
+# Gabarit sans secret : TODO › Execute › External tools le copie dans
+# private/external_tools/matomo/ et écrit le .env à côté, avec les mots de
+# passe de la base tirés au premier déploiement.
+# Seule l'interface web est publiée ; MariaDB reste sur le réseau du projet.
+# Les variables MATOMO_DATABASE_* préremplissent l'étape « base de données »
+# de l'assistant, qui crée ensuite le super-utilisateur.
+services:
+  db:
+    image: docker.io/library/mariadb:12.3.4
+    restart: unless-stopped
+    command: --max-allowed-packet=64MB
+    environment:
+      MARIADB_AUTO_UPGRADE: "1"
+      MARIADB_DISABLE_UPGRADE_BACKUP: "1"
+      MARIADB_INITDB_SKIP_TZINFO: "1"
+      MARIADB_DATABASE: matomo
+      MARIADB_USER: matomo
+      MARIADB_PASSWORD: "${MATOMO_DB_PASSWORD:?MATOMO_DB_PASSWORD is required}"
+      MARIADB_ROOT_PASSWORD: "${MATOMO_DB_ROOT_PASSWORD:?MATOMO_DB_ROOT_PASSWORD is required}"
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  app:
+    image: docker.io/library/matomo:6.0.0-apache
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      MATOMO_DATABASE_ADAPTER: mysql
+      MATOMO_DATABASE_HOST: db
+      MATOMO_DATABASE_DBNAME: matomo
+      MATOMO_DATABASE_USERNAME: matomo
+      MATOMO_DATABASE_PASSWORD: "${MATOMO_DB_PASSWORD:?MATOMO_DB_PASSWORD is required}"
+      MATOMO_DATABASE_TABLES_PREFIX: matomo_
+    volumes:
+      - matomo:/var/www/html
+    ports:
+      - "${MATOMO_BIND:-127.0.0.1}:${MATOMO_PORT:-4800}:80"
+
+volumes:
+  db:
+  matomo:

@@ -1,0 +1,22 @@
+# Uptime Kuma 2, variante « slim » : SQLite, ni MariaDB ni navigateur
+# embarqués.
+# Gabarit sans secret : TODO › Execute › External tools le copie dans
+# private/external_tools/uptime_kuma/ et écrit le .env à côté.
+# Le compte administrateur se crée dans l'assistant de la première visite :
+# l'interface reste sur 127.0.0.1 tant qu'il n'existe pas.
+# Les données (SQLite) exigent des verrous POSIX : un volume local, jamais
+# un partage NFS.
+services:
+  uptime-kuma:
+    image: docker.io/louislam/uptime-kuma:2.5.12-slim
+    restart: unless-stopped
+    environment:
+      # SQLite d'emblée : l'étape « choix de la base » ne s'affiche pas.
+      UPTIME_KUMA_DB_TYPE: sqlite
+    volumes:
+      - data:/app/data
+    ports:
+      - "${UPTIME_KUMA_BIND:-127.0.0.1}:${UPTIME_KUMA_PORT:-4830}:3001"
+
+volumes:
+  data:

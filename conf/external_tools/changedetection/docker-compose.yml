@@ -1,0 +1,21 @@
+# changedetection.io, récupération HTTP simple.
+# Gabarit sans secret : TODO › Execute › External tools le copie dans
+# private/external_tools/changedetection/ et écrit le .env à côté, avec
+# BASE_URL calculée depuis l'interface et le port.
+# Aucun navigateur compagnon : les images publiées pour ce rôle embarquent
+# Google Chrome ou n'ont pas de licence. L'interface est ouverte tant qu'un
+# mot de passe n'est pas posé dans Settings.
+services:
+  changedetection:
+    image: ghcr.io/dgtlmoon/changedetection.io:0.70.4
+    restart: unless-stopped
+    hostname: changedetection
+    environment:
+      BASE_URL: "${CHANGEDETECTION_BASE_URL:?CHANGEDETECTION_BASE_URL is required}"
+    volumes:
+      - datastore:/datastore
+    ports:
+      - "${CHANGEDETECTION_BIND:-127.0.0.1}:${CHANGEDETECTION_PORT:-4840}:5000"
+
+volumes:
+  datastore:

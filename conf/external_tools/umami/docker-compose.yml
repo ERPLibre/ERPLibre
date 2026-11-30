@@ -1,0 +1,41 @@
+# Umami et sa base PostgreSQL.
+# Gabarit sans secret : TODO › Execute › External tools le copie dans
+# private/external_tools/umami/ et écrit le .env à côté, avec le mot de
+# passe de la base, APP_SECRET et la clé de la double authentification
+# (64 caractères hexadécimaux) tirés au premier déploiement.
+# Seule l'interface web est publiée ; PostgreSQL reste sur le réseau du
+# projet. Le compte admin / umami se crée au premier démarrage, et Umami en
+# exige le changement à la première connexion.
+services:
+  umami:
+    image: ghcr.io/umami-software/umami:3.5.0
+    restart: unless-stopped
+    init: true
+    environment:
+      DATABASE_URL: "postgresql://umami:${UMAMI_DB_PASSWORD:?UMAMI_DB_PASSWORD is required}@db:5432/umami"
+      APP_SECRET: "${UMAMI_APP_SECRET:?UMAMI_APP_SECRET is required}"
+      TWO_FACTOR_ENCRYPTION_KEY: "${UMAMI_2FA_KEY:?UMAMI_2FA_KEY is required}"
+      DISABLE_TELEMETRY: "1"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${UMAMI_BIND:-127.0.0.1}:${UMAMI_PORT:-4820}:3000"
+
+  db:
+    image: docker.io/library/postgres:15.20-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: umami
+      POSTGRES_USER: umami
+      POSTGRES_PASSWORD: "${UMAMI_DB_PASSWORD:?UMAMI_DB_PASSWORD is required}"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U umami -d umami"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  db-data:
