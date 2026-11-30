@@ -478,15 +478,15 @@ class TestFdSudo(unittest.TestCase):
 
     def test_sudo_traceback_raises(self):
         faux, _ = self.lancer(retour=1, erreur="Traceback (most recent)\nX")
-        # La trace est aussi réécrite sur stderr : captée, elle ne s'affiche
-        # pas parmi les résultats des tests.
+        # La trace remonte dans l'exception, que le menu affiche par
+        # affichable() ; rien n'est écrit tel quel sur stderr.
         with (
             mock.patch.object(sys, "stderr") as err,
             self.assertRaises(sf.ErreurSudo) as ctx,
         ):
             sf.lister_sudo(lancer=faux)
         self.assertIn("Traceback", ctx.exception.trace)
-        err.write.assert_called_with("Traceback (most recent)\nX")
+        err.write.assert_not_called()
 
     def test_sudo_syntax_error_raises(self):
         # Une SyntaxError du programme n'imprime pas « Traceback ».
@@ -517,11 +517,26 @@ class TestFdSudo(unittest.TestCase):
         manquantes = [n for n in copiees if n not in sf.__doc__]
         self.assertEqual(manquantes, [])
 
-    def test_sudo_stderr_is_replayed_and_bad_json_is_none(self):
+    def test_sudo_stderr_is_never_written_and_bad_json_is_none(self):
         faux, _ = self.lancer(sortie="pas du json", erreur="[sudo] mot")
         with mock.patch.object(sys, "stderr") as err:
             self.assertIsNone(sf.lister_sudo(lancer=faux))
-        err.write.assert_called_with("[sudo] mot")
+        err.write.assert_not_called()
+
+    def test_sudo_goes_through_the_common_flow(self):
+        with mock.patch.object(
+            sf.system_sudo, "programme_root", return_value=(None, None)
+        ) as commun:
+            self.assertIsNone(sf.lister_sudo(self.tmp))
+        commun.assert_called_once()
+        self.assertEqual(commun.call_args.args[:2], (sf.code_sudo(), [self.tmp]))
+
+    def test_sudo_interrupted_child_writes_nothing(self):
+        trace = "Traceback (most recent call last):\n...\nKeyboardInterrupt\n"
+        faux, _ = self.lancer(retour=130, erreur=trace)
+        with mock.patch.object(sys, "stderr") as err:
+            self.assertIsNone(sf.lister_sudo(lancer=faux))
+        err.write.assert_not_called()
 
 
 def cible(**kw):

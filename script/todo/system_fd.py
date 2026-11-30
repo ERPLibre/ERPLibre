@@ -24,12 +24,10 @@ leur code tel quel dans un programme autonome lancé en root.
 
 import hashlib
 import inspect
-import json
 import os
 import subprocess
-import sys
 
-from script.todo import system_conf, system_cpu, system_plan
+from script.todo import system_conf, system_cpu, system_plan, system_sudo
 
 # Noms nus : test_system_fd_menu relit les codes dans l'AST par func.id.
 from script.todo.system_plan import refus, resultat
@@ -401,62 +399,17 @@ def code_sudo():
 
 
 def lister_sudo(proc="/proc", lancer=subprocess.run):
-    """lister() relue en root par sudo, ou None si sudo est refusé,
-    interrompu (Ctrl-C au mot de passe ou pendant la lecture), absent ou
-    trop lent.
-
-    Deux temps. « sudo -v » authentifie en interactif, sur le terminal de
-    l'appelant, sans délai ni capture : la saisie du mot de passe n'est pas
-    comptée, et rien ne s'exécute en root. Puis « sudo -n -- python3 -I - »
-    lit, avec 30 s au plus : un délai écoulé tue sudo, ce qu'on ne veut pas
-    faire au milieu de l'invite du mot de passe. Le programme passe par
-    l'entrée standard : il ne figure pas dans la liste des processus. Seule
-    la sortie standard, le JSON, est capturée, et la sortie d'erreur l'est
-    aussi pour distinguer un refus de sudo (sortie vide, aucune trace)
-    d'un plantage du programme (ErreurSudo : « Traceback », ou, pour une
-    SyntaxError qui n'en imprime pas, « File "<stdin>" » ou
-    « SyntaxError ») ; elle est ensuite réécrite sur sys.stderr. Un Ctrl-C
-    que seul le programme root reçoit (code -2 ou 130, ou trace
-    KeyboardInterrupt) est un abandon et rend None. Une sortie
-    qui ne se décode pas rend None. Rend le dict de lister() plus
-    « sudo »: True."""
-    try:
-        if lancer(["sudo", "-v"]).returncode != 0:
-            return None
-    except (OSError, KeyboardInterrupt):
-        return None
-    args = ["sudo", "-n", "--", "python3", "-I", "-"]
-    if proc != "/proc":
-        args.append(proc)
-    try:
-        res = lancer(
-            args,
-            input=code_sudo(),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=30,
-        )
-    except (
-        OSError,
-        KeyboardInterrupt,
-        subprocess.TimeoutExpired,
-        UnicodeDecodeError,
-    ):
-        return None
-    if res.stderr:
-        sys.stderr.write(res.stderr)
-    if not res.stdout and res.returncode != 0:
-        erreur = res.stderr or ""
-        if res.returncode in (-2, 130) or "KeyboardInterrupt" in erreur:
-            return None
-        if any(m in erreur for m in ("Traceback", 'File "<stdin>"', "SyntaxError")):
-            raise ErreurSudo(res.stderr)
-        return None
-    try:
-        lu = json.loads(res.stdout)
-    except ValueError:
-        return None
+    """lister() relue en root par system_sudo.programme_root, avec 30 s au
+    plus, ou None si sudo est refusé, interrompu (Ctrl-C au mot de passe ou
+    pendant la lecture), absent ou trop lent, ou si la sortie n'a pas la
+    forme de lister(). Un plantage du programme lève ErreurSudo, qui porte
+    sa trace ; rien n'est écrit sur la sortie d'erreur. La racine proc,
+    quand elle n'est pas « /proc », passe en argument. Rend le dict de
+    lister() plus « sudo »: True."""
+    args = [] if proc == "/proc" else [proc]
+    lu, erreur = system_sudo.programme_root(code_sudo(), args, delai=30, lancer=lancer)
+    if erreur:
+        raise ErreurSudo(erreur)
     if not isinstance(lu, dict) or "processus" not in lu:
         return None
     lu["sudo"] = True

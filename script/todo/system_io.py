@@ -21,14 +21,13 @@ lancé en root.
 """
 
 import inspect
-import json
 import os
 import shutil
 import stat as _stat
 import subprocess
-import sys
 import time
 
+from script.todo import system_sudo
 from script.todo.system_fd import ErreurSudo, _lire, _uid
 
 SECTEUR = 512
@@ -449,56 +448,22 @@ def _echantillon_json(e):
 
 
 def lecture_sudo(secondes=5, proc="/proc", sysfs="/sys", lancer=subprocess.run):
-    """releve() lancée en root par sudo, ou None si sudo est refusé,
-    interrompu (Ctrl-C au mot de passe ou pendant la mesure), absent ou trop
-    lent. Rend le dict de releve(), échantillons relus par
-    _echantillon_json, plus « sudo »: True.
-
-    Deux temps, comme system_fd.lister_sudo. « sudo -v » authentifie en
-    interactif, sur le terminal, sans délai ni capture. Puis « sudo -n --
-    python3 -I - » mesure, avec 30 s de plus que la durée demandée : le
-    programme passe par l'entrée standard, seule la sortie standard, le
-    JSON, est capturée, et la sortie d'erreur l'est aussi pour distinguer
-    un refus de sudo (sortie vide, aucune trace) d'un plantage du programme
-    (system_fd.ErreurSudo) ; elle est ensuite réécrite sur sys.stderr. Un
-    Ctrl-C que seul le programme root reçoit (code -2 ou 130, ou trace
-    KeyboardInterrupt) est une interruption et rend None. Une sortie qui
-    ne se décode pas ou n'a pas la forme de releve() rend None."""
+    """releve() lancée en root par system_sudo.programme_root, avec 30 s de
+    plus que la durée demandée, ou None si sudo est refusé, interrompu
+    (Ctrl-C au mot de passe ou pendant la mesure), absent ou trop lent, ou
+    si la sortie n'a pas la forme de releve(). Un plantage du programme
+    lève system_fd.ErreurSudo, qui porte sa trace ; rien n'est écrit sur la
+    sortie d'erreur. Rend le dict de releve(), échantillons relus par
+    _echantillon_json, plus « sudo »: True."""
+    lu, erreur = system_sudo.programme_root(
+        code_sudo(),
+        [f"{secondes:g}", proc, sysfs],
+        delai=30 + secondes,
+        lancer=lancer,
+    )
+    if erreur:
+        raise ErreurSudo(erreur)
     try:
-        if lancer(["sudo", "-v"]).returncode != 0:
-            return None
-    except (OSError, KeyboardInterrupt):
-        return None
-    args = ["sudo", "-n", "--", "python3", "-I", "-"]
-    args += [f"{secondes:g}", proc, sysfs]
-    try:
-        res = lancer(
-            args,
-            input=code_sudo(),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            errors="replace",
-            timeout=30 + secondes,
-        )
-    except (
-        OSError,
-        KeyboardInterrupt,
-        subprocess.TimeoutExpired,
-        UnicodeDecodeError,
-    ):
-        return None
-    if res.stderr:
-        sys.stderr.write(res.stderr)
-    if not res.stdout and res.returncode != 0:
-        erreur = res.stderr or ""
-        if res.returncode in (-2, 130) or "KeyboardInterrupt" in erreur:
-            return None
-        if any(m in erreur for m in ("Traceback", 'File "<stdin>"', "SyntaxError")):
-            raise ErreurSudo(res.stderr)
-        return None
-    try:
-        lu = json.loads(res.stdout)
         resultat = {
             "avant": _echantillon_json(lu["avant"]),
             "apres": _echantillon_json(lu["apres"]),

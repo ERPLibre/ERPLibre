@@ -457,6 +457,18 @@ class TestSudo(Arbre):
         self.assertEqual(kwargs["timeout"], 35)
         self.assertEqual(len(appels), 2)
 
+    def test_sudo_goes_through_the_common_flow(self):
+        with mock.patch.object(
+            si.system_sudo, "programme_root", return_value=(None, None)
+        ) as commun:
+            self.assertIsNone(si.lecture_sudo(5))
+        commun.assert_called_once()
+        self.assertEqual(
+            commun.call_args.args[:2],
+            (si.code_sudo(), ["5", "/proc", "/sys"]),
+        )
+        self.assertEqual(commun.call_args.kwargs["delai"], 35)
+
     def test_sudo_result_has_int_pids_and_tuples(self):
         faux, _ = self.lancer(sortie=self.sortie_valide())
         lu = si.lecture_sudo(5, self.proc, self.sys, lancer=faux)
@@ -498,8 +510,9 @@ class TestSudo(Arbre):
         for retour in (-2, 130, 1):
             with self.subTest(retour=retour):
                 faux, _ = self.lancer(retour=retour, erreur=trace)
-                with mock.patch.object(sys, "stderr"):
+                with mock.patch.object(sys, "stderr") as err:
                     self.assertIsNone(si.lecture_sudo(5, lancer=faux))
+                err.write.assert_not_called()
 
     def test_sudo_traceback_raises(self):
         faux, _ = self.lancer(retour=1, erreur="Traceback (most recent)\nX")
@@ -509,7 +522,7 @@ class TestSudo(Arbre):
         ):
             si.lecture_sudo(5, lancer=faux)
         self.assertIn("Traceback", ctx.exception.trace)
-        err.write.assert_called_with("Traceback (most recent)\nX")
+        err.write.assert_not_called()
 
     def test_sudo_syntax_error_raises(self):
         for erreur in (
@@ -543,7 +556,7 @@ class TestSudo(Arbre):
                 faux, _ = self.lancer(sortie=sortie, erreur="[sudo] mot")
                 with mock.patch.object(sys, "stderr") as err:
                     self.assertIsNone(si.lecture_sudo(5, lancer=faux))
-                err.write.assert_called_with("[sudo] mot")
+                err.write.assert_not_called()
 
     def test_docstring_names_every_copied_function(self):
         copiees = [
