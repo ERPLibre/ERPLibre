@@ -26954,6 +26954,18 @@ TRANSLATIONS = {
         "fr": "Lancer ces commandes ? (o/N) : ",
         "en": "Run these commands? (y/N): ",
     },
+    "Run these commands? v shows the summarized files. (y/N/v): ": {
+        "fr": "Lancer ces commandes ? v affiche les fichiers résumés. (o/N/v) : ",
+        "en": "Run these commands? v shows the summarized files. (y/N/v): ",
+    },
+    "Run these commands? sudo asks its password in the terminal. v shows the summarized files. (y/N/v): ": {
+        "fr": "Lancer ces commandes ? sudo demande son mot de passe dans le terminal. v affiche les fichiers résumés. (o/N/v) : ",
+        "en": "Run these commands? sudo asks its password in the terminal. v shows the summarized files. (y/N/v): ",
+    },
+    "File to write: {path}, {n} lines, sha256 {sha}": {
+        "fr": "Fichier à écrire : {path}, {n} lignes, sha256 {sha}",
+        "en": "File to write: {path}, {n} lines, sha256 {sha}",
+    },
     "Detached.": {
         "fr": "Détaché.",
         "en": "Detached.",

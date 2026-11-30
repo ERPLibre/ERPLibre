@@ -783,7 +783,8 @@ class TestLaLimiteDeLaSession(Banc):
         self.sauver.side_effect = OSError(28, "No space left on device")
         with mock.patch("builtins.open", wraps=open) as ouvrir:
             self.lancer("_system_fd_session", ["8192", "524288", "o"])
-        self.assertEqual(self.lances(), [])
+        # sudo -v passe avant la sauvegarde du retour, et ne change rien.
+        self.assertEqual(self.lances(), ["sudo -v"])
         ecritures = [
             c for c in ouvrir.call_args_list if "w" in (c.args[1:2] or ("",))[0]
         ]
@@ -832,16 +833,18 @@ class TestLaLimiteDeLaSession(Banc):
             ordre.append(("lance", cmd)) or 0
         )
         self.lancer("_system_fd_session", ["2048", "8192", "o", "o", "n"])
+        # sudo -v, puis la sauvegarde du retour, puis le plan.
+        self.assertEqual(ordre[0], ("lance", "sudo -v"))
         self.assertEqual(
-            ordre[0],
+            ordre[1],
             (
                 "sauve",
                 "retour_limite_session",
                 [f"sudo rm -f {sfd.DROPIN_SESSION}"],
             ),
         )
-        self.assertEqual(ordre[1][0], "lance")
-        self.assertIn(sfd.DROPIN_SESSION, ordre[1][1])
+        self.assertEqual(ordre[2][0], "lance")
+        self.assertIn(sfd.DROPIN_SESSION, ordre[2][1])
         self.assertIn("r.txt", self.texte())
 
     def test_after_success_reload_is_offered_then_effect_checked(self):

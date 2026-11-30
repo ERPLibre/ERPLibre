@@ -212,7 +212,10 @@ class TestLaConfirmation(Banc):
             files={tmp: "contenu\n"},
         )
         self.assertTrue(self.appliquer(res, ["o"]))
-        self.assertEqual(self.lances(), ["sudo cp -a /etc/x /etc/x.bak", "true"])
+        self.assertEqual(
+            self.lances(),
+            ["sudo -v", "sudo cp -a /etc/x /etc/x.bak", "true"],
+        )
         with open(tmp, encoding="utf-8") as fh:
             self.assertEqual(fh.read(), "contenu\n")
 
@@ -231,6 +234,89 @@ class TestLaConfirmation(Banc):
         res = plan(cmds=[["un"], ["deux"]])
         self.assertFalse(self.appliquer(res, ["o"]))
         self.assertEqual(self.lances(), ["un"])
+
+
+class TestLesGrosFichiers(Banc):
+    """Un fichier de plus de LIGNES_AFFICHEES lignes ne s'affiche que par
+    son chemin, son nombre de lignes et son sha256 ; « v » le montre."""
+
+    def gros(self, n=50):
+        import hashlib
+
+        tmp = os.path.join(self.tmp.name, "copie.py")
+        contenu = "".join(f"ligne {i}\n" for i in range(1, n + 1))
+        return tmp, contenu, hashlib.sha256(contenu.encode()).hexdigest()
+
+    def avant_chaque_question(self, res, reponses):
+        """Ce qui est affiché au moment de chaque question."""
+        vus = []
+        reponses = list(reponses)
+
+        def repondre(invite):
+            vus.append((invite, list(self.vus)))
+            return reponses.pop(0)
+
+        with mock.patch("builtins.input", side_effect=repondre):
+            ok = spm.appliquer(self.todo, res, RAISONS, ALERTES)
+        return ok, vus
+
+    def test_a_big_file_is_summarized_before_the_question(self):
+        tmp, contenu, sha = self.gros()
+        petit = os.path.join(self.tmp.name, "a.conf")
+        res = plan(files={tmp: contenu, petit: "[Unit]\nX=1\n"})
+        ok, vus = self.avant_chaque_question(res, ["n"])
+        self.assertFalse(ok)
+        invite, avant = vus[0]
+        avant = "\n".join(avant)
+        self.assertNotIn("ligne 50", avant)
+        self.assertIn(tmp, avant)
+        self.assertIn("50 lignes", avant)
+        self.assertIn(sha, avant)
+        # Les petits fichiers restent affichés en entier.
+        self.assertIn("│ X=1", avant)
+        self.assertIn("v", invite)
+        self.assertEqual(self.lances(), [])
+
+    def test_a_file_of_exactly_the_limit_is_shown(self):
+        tmp, contenu, _ = self.gros(spm.LIGNES_AFFICHEES)
+        self.appliquer(plan(files={tmp: contenu}), ["n"])
+        self.assertIn(f"│ ligne {spm.LIGNES_AFFICHEES}", self.texte())
+
+    def test_v_shows_the_file_then_asks_again(self):
+        tmp, contenu, _ = self.gros()
+        ok, vus = self.avant_chaque_question(plan(files={tmp: contenu}), ["v", "n"])
+        self.assertFalse(ok)
+        self.assertEqual(len(vus), 2)
+        self.assertIn("│ ligne 50", "\n".join(vus[1][1]))
+        self.assertEqual(self.lances(), [])
+        self.assertFalse(os.path.exists(tmp))
+
+    def test_v_then_yes_writes_and_runs(self):
+        tmp, contenu, _ = self.gros()
+        self.assertTrue(self.appliquer(plan(files={tmp: contenu}), ["v", "o"]))
+        self.assertEqual(len(self.lances()), 1)
+        with open(tmp, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), contenu)
+
+    def test_v_is_not_an_answer_without_a_summarized_file(self):
+        self.assertFalse(self.appliquer(plan(), ["v"]))
+        self.assertEqual(self.lances(), [])
+
+    def test_warnings_are_repeated_in_one_line_before_the_question(self):
+        tmp, contenu, _ = self.gros()
+        res = plan(
+            files={tmp: contenu},
+            warnings=[{"code": "benin"}, {"code": "grave", "path": "/x"}],
+        )
+        _ok, vus = self.avant_chaque_question(res, ["v", "n"])
+        for _invite, avant in vus:
+            self.assertIn("Mild note.", avant[-1])
+            self.assertIn("Grave risk on /x.", avant[-1])
+
+    def test_no_repetition_without_a_summarized_file(self):
+        res = plan(warnings=[{"code": "benin"}])
+        _ok, vus = self.avant_chaque_question(res, ["n"])
+        self.assertEqual(sum("Mild note." in ligne for ligne in vus[0][1]), 1)
 
 
 class TestLaSecondeConfirmation(Banc):
@@ -301,6 +387,66 @@ class TestAvantExecution(Banc):
         res = plan(files={tmp: "x\n"})
         self.assertTrue(self.appliquer(res, ["o"], avant_execution=avant))
         self.assertEqual(ordre, [("avant", False), ("lance", True)])
+
+
+class TestSudoAvantLaVerification(Banc):
+    """Un plan qui passe par sudo lance d'abord `sudo -v`, affiché avec les
+    commandes : le mot de passe se tape avant la vérification de dernière
+    minute, et non entre elle et la commande qu'elle protège."""
+
+    def res(self):
+        return plan(cmds=[["sudo", "--", "prlimit", "--pid", "42"], ["true"]])
+
+    def test_sudo_v_is_shown_before_the_question(self):
+        vus = []
+
+        def repondre(_invite):
+            vus.extend(self.vus)
+            return "n"
+
+        with mock.patch("builtins.input", side_effect=repondre):
+            spm.appliquer(self.todo, self.res(), RAISONS, ALERTES)
+        affichees = [v for v in vus if "Va exécuter" in v]
+        self.assertTrue(affichees[0].endswith(" sudo -v"))
+        self.assertEqual(self.lances(), [])
+
+    def test_order_sudo_v_then_the_check_then_the_commands(self):
+        ordre = []
+        self.todo.execute.exec_command_live.side_effect = lambda c, **k: (
+            ordre.append(c) or 0
+        )
+
+        def avant():
+            ordre.append("avant")
+            return True
+
+        self.assertTrue(self.appliquer(self.res(), ["o"], avant_execution=avant))
+        self.assertEqual(
+            ordre, ["sudo -v", "avant", "sudo -- prlimit --pid 42", "true"]
+        )
+        self.assertEqual(
+            self.todo.execute.exec_command_live.call_args_list[0].kwargs,
+            {"source_erplibre": False},
+        )
+
+    def test_a_refused_or_interrupted_sudo_v_runs_nothing(self):
+        for issue in (1, KeyboardInterrupt()):
+            with self.subTest(issue=issue):
+                self.todo.execute.exec_command_live.reset_mock()
+                self.todo.execute.exec_command_live.side_effect = [issue]
+                avant = mock.Mock(return_value=True)
+                tmp = os.path.join(self.tmp.name, "a.conf")
+                res = self.res()
+                res["files"] = {tmp: "x\n"}
+                self.assertFalse(self.appliquer(res, ["o"], avant_execution=avant))
+                self.assertEqual(self.lances(), ["sudo -v"])
+                avant.assert_not_called()
+                self.assertFalse(os.path.exists(tmp))
+
+    def test_no_sudo_v_without_sudo(self):
+        self.assertTrue(self.appliquer(plan(cmds=[["true"]]), ["o"]))
+        self.assertEqual(self.lances(), ["true"])
+        self.assertNotIn("sudo -v", self.texte())
 
 
 class TestAfficherDetails(Banc):
@@ -392,8 +538,15 @@ class TestLeNumero(Banc):
         self.assertEqual(self.numero("", defaut=2), 2)
         self.assertEqual(self.texte(), "")
 
+    def test_zero_is_back_without_a_message(self):
+        for reponse in ("0", " 0 ", "00"):
+            with self.subTest(reponse=reponse):
+                self.assertIsNone(self.numero(reponse))
+                self.assertIsNone(self.numero(reponse, defaut=2))
+        self.assertEqual(self.texte(), "")
+
     def test_out_of_bounds_says_so(self):
-        for reponse in ("0", "4", "99"):
+        for reponse in ("4", "99"):
             with self.subTest(reponse=reponse):
                 self.assertIsNone(self.numero(reponse))
                 self.assertIn(f"Choix invalide : {reponse}", self.vus[-1])

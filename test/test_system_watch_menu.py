@@ -409,6 +409,31 @@ class TestInstaller(Banc):
         self.assertIn("enable --now", avant)
         self.todo.execute.exec_command_live.assert_not_called()
 
+    def test_a_generated_copy_is_summarized_and_warnings_repeated(self):
+        # Une vraie copie dépasse mille lignes : elle ne s'affiche que par
+        # son sha256, et la mise en garde reste visible à la question.
+        self.generer.return_value = "".join(f"# ligne {i}\n" for i in range(100))
+        self.etat.return_value = etat_watch(self.racine, linger=False)
+        vus = []
+
+        def repondre(_invite):
+            vus.append(list(self.vus))
+            return "n"
+
+        with mock.patch("builtins.input", side_effect=repondre):
+            self.todo._system_watch_installer()
+        avant = "\n".join(vus[0])
+        self.assertNotIn("# ligne 99", avant)
+        self.assertIn("100 lignes", avant)
+        # Les unités, petites, restent affichées.
+        self.assertIn("OnUnitInactiveSec=60s", avant)
+        self.assertIn(
+            todo_i18n.t(
+                "Linger is off: the timer runs only while a session of this account is open."
+            ),
+            vus[0][-1],
+        )
+
     def test_no_means_nothing_runs(self):
         self.lancer("_system_watch_installer", ["n"])
         self.todo.execute.exec_command_live.assert_not_called()

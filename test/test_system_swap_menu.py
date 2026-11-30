@@ -670,8 +670,10 @@ class TestLeProtocoleDesPlans(Banc):
         lus = []
 
         def executer(cmd, source_erplibre=True):
-            with open(tmp, encoding="utf-8") as fh:
-                lus.append(fh.read())
+            # sudo -v passe avant l'écriture des fichiers.
+            if cmd != "sudo -v":
+                with open(tmp, encoding="utf-8") as fh:
+                    lus.append(fh.read())
             return 0
 
         self.todo.execute.exec_command_live.side_effect = executer
@@ -679,6 +681,7 @@ class TestLeProtocoleDesPlans(Banc):
         self.assertEqual(
             self.lances(),
             [
+                "sudo -v",
                 f"sudo install -D -m 0644 {tmp} /etc/x.conf",
                 "sudo systemctl daemon-reload",
             ],
@@ -691,9 +694,11 @@ class TestLeProtocoleDesPlans(Banc):
 
     def test_the_first_failure_stops_the_plan(self):
         _tmp, res = self.plan_avec_fichier()
-        self.todo.execute.exec_command_live.return_value = 1
+        self.todo.execute.exec_command_live.side_effect = lambda c, **k: (
+            0 if c == "sudo -v" else 1
+        )
         self.assertFalse(self.lancer("_system_swap_appliquer", self.etat(), ["o"], res))
-        self.assertEqual(len(self.lances()), 1)
+        self.assertEqual(len(self.lances()), 2)
         texte = self.texte()
         self.assertIn("⚠ Commande en échec : sudo install", texte)
         # La commande en échec n'est pas comptée parmi celles qui ne sont
@@ -719,7 +724,7 @@ class TestLeProtocoleDesPlans(Banc):
 
     def test_a_failure_on_the_last_command_lists_nothing_left(self):
         _tmp, res = self.plan_avec_fichier()
-        self.todo.execute.exec_command_live.side_effect = [0, 1]
+        self.todo.execute.exec_command_live.side_effect = [0, 0, 1]
         self.lancer("_system_swap_appliquer", self.etat(), ["o"], res)
         self.assertIn("⚠ Commande en échec : sudo systemctl", self.texte())
         self.assertNotIn("Non lancées", self.texte())
@@ -735,9 +740,15 @@ class TestLeProtocoleDesPlans(Banc):
         """Un Ctrl-C pendant une commande arrête le plan comme un échec :
         il ne sort pas de TODO, et l'état relu s'affiche."""
         _tmp, res = self.plan_avec_fichier()
-        self.todo.execute.exec_command_live.side_effect = KeyboardInterrupt
+
+        def executer(cmd, **kw):
+            if cmd != "sudo -v":
+                raise KeyboardInterrupt
+            return 0
+
+        self.todo.execute.exec_command_live.side_effect = executer
         self.assertFalse(self.lancer("_system_swap_appliquer", self.etat(), ["o"], res))
-        self.assertEqual(len(self.lances()), 1)
+        self.assertEqual(len(self.lances()), 2)
         self.assertIn("⚠ Interrompu", self.texte())
         self.assertIn("── Swaps actifs ──", self.texte())
 
@@ -747,7 +758,8 @@ class TestLeProtocoleDesPlans(Banc):
         depuis le rm."""
         etat = self.etat(swaps=[fichier_swap()])
         res = ss.plan_redimensionner(etat, "/swapfile", 4 * GIO, "grow")
-        self.todo.execute.exec_command_live.side_effect = [0, 0, 1]
+        # sudo -v, swapoff et rm réussissent ; fallocate échoue.
+        self.todo.execute.exec_command_live.side_effect = [0, 0, 0, 1]
         self.lancer("_system_swap_appliquer", etat, ["o"], res)
         texte = self.texte()
         self.assertIn("/swapfile n'est plus un swap actif", texte)
@@ -759,8 +771,11 @@ class TestLeProtocoleDesPlans(Banc):
     def test_a_failed_swapoff_needs_no_rebuild(self):
         etat = self.etat(swaps=[fichier_swap()])
         res = ss.plan_redimensionner(etat, "/swapfile", 4 * GIO, "grow")
-        self.todo.execute.exec_command_live.return_value = 1
+        self.todo.execute.exec_command_live.side_effect = lambda c, **k: (
+            0 if c == "sudo -v" else 1
+        )
         self.lancer("_system_swap_appliquer", etat, ["o"], res)
+        self.assertIn("⚠ Commande en échec : sudo swapoff", self.texte())
         self.assertNotIn("reconstruire", self.texte())
 
     def test_eof_at_the_question_runs_nothing(self):
@@ -792,6 +807,7 @@ class TestAgrandirReduire(Banc):
         self.assertEqual(
             self.lances(),
             [
+                "sudo -v",
                 "sudo swapoff /swapfile",
                 "sudo rm -f /swapfile",
                 "sudo fallocate -l 4096MiB /swapfile",
@@ -940,8 +956,9 @@ class TestZram(Banc):
         self.todo.execute.exec_command_live.side_effect = executer
         self.lancer("_system_swap_zram", etat, ["2G", "o"])
         lances = self.lances()
-        self.assertTrue(lances[0].startswith("sudo pacman -S"))
-        self.assertIn("zram-generator", lances[0])
+        self.assertEqual(lances[0], "sudo -v")
+        self.assertTrue(lances[1].startswith("sudo pacman -S"))
+        self.assertIn("zram-generator", lances[1])
         self.assertEqual(
             lances[-2:],
             [
@@ -981,7 +998,11 @@ class TestZram(Banc):
         self.lancer("_system_swap_zram_desactiver", etat, ["o"])
         self.assertEqual(
             self.lances(),
-            ["sudo swapoff /dev/zram0", "sudo zramctl --reset /dev/zram0"],
+            [
+                "sudo -v",
+                "sudo swapoff /dev/zram0",
+                "sudo zramctl --reset /dev/zram0",
+            ],
         )
 
     def test_another_zram_service_refuses_before_the_size(self):
@@ -1027,14 +1048,15 @@ class TestLaSwappiness(Banc):
     def test_enter_takes_the_recommendation_and_page_cluster(self):
         self.lancer("_system_swap_swappiness", self.etat_zram(), ["", "o", "o"])
         lances = self.lances()
+        self.assertEqual(lances[0], "sudo -v")
         self.assertEqual(
-            lances[0], "sudo sysctl -w vm.swappiness=100 vm.page-cluster=0"
+            lances[1], "sudo sysctl -w vm.swappiness=100 vm.page-cluster=0"
         )
-        self.assertTrue(lances[1].startswith("sudo cp -a /etc/sysctl.d/60-local.conf"))
-        self.assertTrue(lances[2].startswith("sudo sed -i -E"))
-        self.assertTrue(lances[2].endswith("/etc/sysctl.d/60-local.conf"))
+        self.assertTrue(lances[2].startswith("sudo cp -a /etc/sysctl.d/60-local.conf"))
+        self.assertTrue(lances[3].startswith("sudo sed -i -E"))
+        self.assertTrue(lances[3].endswith("/etc/sysctl.d/60-local.conf"))
         # page-cluster n'a pas de setter : il va dans un nouveau fichier.
-        self.assertIn("99-zz-swap.conf", lances[3])
+        self.assertIn("99-zz-swap.conf", lances[4])
         texte = self.texte()
         self.assertIn("Recommandé : vm.swappiness = 100.", texte)
         self.assertIn("La zram est active ou configurée", texte)
@@ -1055,7 +1077,7 @@ class TestLaSwappiness(Banc):
     def test_disk_swap_asks_no_page_cluster(self):
         etat = self.etat(swaps=[fichier_swap()], postgresql=True)
         self.lancer("_system_swap_swappiness", etat, ["", "o"])
-        self.assertEqual(self.lances()[0], "sudo sysctl -w vm.swappiness=10")
+        self.assertEqual(self.lances()[1], "sudo sysctl -w vm.swappiness=10")
         texte = self.texte()
         self.assertIn("PostgreSQL tourne", texte)
         self.assertIn("Contenu à écrire dans /etc/sysctl.d/99-zz-swap.conf", texte)
@@ -1064,7 +1086,7 @@ class TestLaSwappiness(Banc):
     def test_typed_value_and_its_limits(self):
         etat = self.etat(swaps=[fichier_swap()])
         self.lancer("_system_swap_swappiness", etat, ["35", "o"])
-        self.assertEqual(self.lances()[0], "sudo sysctl -w vm.swappiness=35")
+        self.assertEqual(self.lances()[1], "sudo sysctl -w vm.swappiness=35")
         self.todo.execute.exec_command_live.reset_mock()
         self.lancer("_system_swap_swappiness", etat, ["300"])
         self.assertEqual(self.lances(), [])

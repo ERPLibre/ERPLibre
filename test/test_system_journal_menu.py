@@ -1142,7 +1142,7 @@ class TestLaPersistance(Banc):
         # Persistant ? oui ; taille : Entrée (500M) ; lancer ? oui.
         self.lancer("_system_journal_persistance", ["o", "", "o"])
         lances = self.lances()
-        self.assertEqual(lances[0], "sudo mkdir -p /var/log/journal")
+        self.assertEqual(lances[:2], ["sudo -v", "sudo mkdir -p /var/log/journal"])
         self.assertTrue(any(sj.DROPIN_TAILLE in c and "install" in c for c in lances))
         self.assertEqual(
             lances[-2:],
@@ -1186,6 +1186,7 @@ class TestLaPersistance(Banc):
         self.assertEqual(
             self.lances(),
             [
+                "sudo -v",
                 f"sudo rm -f {sj.DROPIN_TAILLE}",
                 "sudo systemctl restart systemd-journald",
             ],
