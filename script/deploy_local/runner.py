@@ -799,7 +799,7 @@ class SshRunner(Runner):
         self,
         host: str,
         user: Optional[str] = "erplibre",
-        port: int = 22,
+        port: Optional[int] = 22,
         key: Optional[str] = None,
         dry_run: bool = False,
         sudo_mode: Optional[str] = None,
@@ -811,15 +811,21 @@ class SshRunner(Runner):
             dry_run=dry_run, sudo_mode=sudo_mode, popen=popen, sleep=sleep
         )
         self.host = check_ssh_host(host)
-        self.user = check_ssh_user(user or "erplibre")
-        try:
-            self.port = int(port)
-        except (TypeError, ValueError):
-            raise ValidationError(
-                "Invalid SSH port: {port}", port=port
-            ) from None
-        if not 1 <= self.port <= 65535:
-            raise ValidationError("Invalid SSH port: {port}", port=port)
+        # user et port à None : ni « user@ » ni « -p » ne sont passés, et ssh
+        # prend User, Port, IdentityFile et ProxyJump du bloc Host de
+        # ~/.ssh/config. Les écrire, même à leur valeur par défaut, écraserait
+        # ceux de l'alias.
+        self.user = None if user is None else check_ssh_user(user)
+        self.port = None
+        if port is not None:
+            try:
+                self.port = int(port)
+            except (TypeError, ValueError):
+                raise ValidationError(
+                    "Invalid SSH port: {port}", port=port
+                ) from None
+            if not 1 <= self.port <= 65535:
+                raise ValidationError("Invalid SSH port: {port}", port=port)
         self.key = None
         if key:
             path = os.path.abspath(os.path.expanduser(key))
@@ -830,21 +836,29 @@ class SshRunner(Runner):
         self.control_dir = control_dir or tempfile.mkdtemp(
             prefix="erplibre-ssh-"
         )
-        self.target = "ssh:%s@%s" % (self.user, self.host)
+        self.target = "ssh:%s" % self._dest()
 
     @classmethod
     def from_params(cls, params: Dict[str, str], **kw) -> "SshRunner":
         """Depuis le dict de `TODO._get_ssh_params()` : SSH_HOST
         (« user@hôte » accepté, SSH_USER est alors ignoré), SSH_USER,
-        SSH_PORT, SSH_KEY."""
+        SSH_PORT, SSH_KEY.
+
+        SSH_FROM_CONFIG non vide : SSH_HOST est un alias de ~/.ssh/config,
+        et un SSH_USER ou un SSH_PORT vide reste à None pour que ssh les
+        lise dans le bloc de l'alias. Sans lui, « erplibre » et 22 par
+        défaut."""
+        from_config = bool(params.get("SSH_FROM_CONFIG"))
         host = (params.get("SSH_HOST") or "").strip()
-        user = (params.get("SSH_USER") or "").strip() or "erplibre"
+        user = (params.get("SSH_USER") or "").strip() or (
+            None if from_config else "erplibre"
+        )
         if "@" in host:
             user, host = host.rsplit("@", 1)
         return cls(
             host=host,
             user=user,
-            port=params.get("SSH_PORT") or 22,
+            port=params.get("SSH_PORT") or (None if from_config else 22),
             key=(params.get("SSH_KEY") or "").strip() or None,
             **kw,
         )
@@ -853,12 +867,11 @@ class SshRunner(Runner):
         host = self.host
         if host.startswith("[") and host.endswith("]"):
             host = host[1:-1]
-        return "%s@%s" % (self.user, host)
+        return host if self.user is None else "%s@%s" % (self.user, host)
 
     def _options(self, batch: bool = True) -> List[str]:
-        opts = [
-            "-p",
-            str(self.port),
+        opts = [] if self.port is None else ["-p", str(self.port)]
+        opts += [
             "-o",
             "StrictHostKeyChecking=accept-new",
             "-o",

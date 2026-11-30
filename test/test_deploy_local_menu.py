@@ -377,6 +377,9 @@ class Banc(unittest.TestCase):
         todo = TODO.__new__(TODO)
         todo._deploy_local_runner = runner or RunnerFactice()
         todo._deploy_local_target = todo._deploy_local_runner.target
+        # Jamais le ~/.ssh/config de la machine qui lance les tests : sans
+        # hôte déclaré, le choix de la cible passe droit à la saisie.
+        todo._ssh_config_entries = lambda path: []
         return todo
 
     @staticmethod
@@ -660,6 +663,66 @@ class TestCible(Banc):
         self.assertTrue(ancien.closed)
         self.assertIs(todo._deploy_local_runner, distant)
         self.assertIn("ssh:exemple@hote.example.test", sortie.getvalue())
+
+
+class TestCibleDepuisSshConfig(Banc):
+    """[3] Choisir la cible : la méthode « Depuis ~/.ssh/config » est le
+    défaut dès que le fichier déclare un hôte."""
+
+    ENTREES = [
+        ("vm_demo", {"hostname": "192.0.2.10", "user": "exemple"}),
+        ("autre", {}),
+    ]
+
+    def choisir(self, entrees, saisies, prompts=()):
+        todo = self.todo(RunnerFactice())
+        todo._ssh_config_entries = lambda path: list(entrees)
+        manuel = {"SSH_HOST": "manuel.example.test", "SSH_PATH": "~/x"}
+        todo._get_ssh_params = lambda: dict(manuel)
+        distant = RunnerFactice(target="ssh:vm_demo")
+        with (
+            mock.patch.object(
+                runner_mod.SshRunner, "from_params", return_value=distant
+            ) as fabrique,
+            mock.patch("builtins.input", side_effect=list(saisies)),
+        ):
+            with self.reponses(prompts=["2"] + list(prompts)) as sortie:
+                todo._deploy_local_choose_target()
+        params = fabrique.call_args[0][0] if fabrique.called else None
+        return todo, params, sortie.getvalue()
+
+    def test_alias_par_defaut(self):
+        todo, params, texte = self.choisir(
+            self.ENTREES, ["", "1"], prompts=["~/erplibre_demo"]
+        )
+        self.assertIn("~/.ssh/config", texte)
+        self.assertIn("vm_demo (192.0.2.10) [exemple]", texte)
+        self.assertEqual(
+            params,
+            {
+                "SSH_HOST": "vm_demo",
+                "SSH_USER": "",
+                "SSH_PORT": "",
+                "SSH_KEY": "",
+                "SSH_PATH": "~/erplibre_demo",
+                "SSH_FROM_CONFIG": "1",
+            },
+        )
+        self.assertEqual(todo._deploy_local_ssh_params, params)
+
+    def test_saisie_manuelle(self):
+        _todo, params, _texte = self.choisir(self.ENTREES, ["1"])
+        self.assertEqual(params["SSH_HOST"], "manuel.example.test")
+        self.assertNotIn("SSH_FROM_CONFIG", params)
+
+    def test_sans_hote_declare_la_question_n_est_pas_posee(self):
+        _todo, params, _texte = self.choisir([], [])
+        self.assertEqual(params["SSH_HOST"], "manuel.example.test")
+
+    def test_choix_invalide_garde_la_cible(self):
+        todo, params, _texte = self.choisir(self.ENTREES, ["9"])
+        self.assertIsNone(params)
+        self.assertEqual(todo._deploy_local_target, "local")
 
 
 class TestVue(Banc):

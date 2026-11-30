@@ -12,10 +12,10 @@ constructeur de plan. Les étapes, les validations et les conflits sont
 ceux du moteur, les mêmes que la CLI `python3 -m script.deploy_local`.
 
 La cible vaut pour la session (`_deploy_local_target`). Le choix d'un hôte
-SSH reprend les questions du sous-menu SSH (`_get_ssh_params`) et ouvre la
-connexion maîtresse tout de suite, dans le terminal, pour qu'un mot de
-passe se tape une fois. Quitter le menu ferme cette connexion ; y revenir
-la rouvre.
+SSH prend un alias de ~/.ssh/config ou reprend les questions du sous-menu
+SSH (`_get_ssh_params`), et ouvre la connexion maîtresse tout de suite,
+dans le terminal, pour qu'un mot de passe se tape une fois. Quitter le
+menu ferme cette connexion ; y revenir la rouvre.
 
 Les secrets — jeton Cloudflare, mot de passe maître — se lisent par
 `getpass` ou dans le coffre KeePass déjà ouvert par TODO, voyagent dans un
@@ -481,7 +481,8 @@ class DeployLocalMixin:
 
     @_sans_trace
     def _deploy_local_choose_target(self):
-        """Cette machine, ou un hôte SSH demandé comme le sous-menu SSH."""
+        """Cette machine, ou un hôte SSH : alias de ~/.ssh/config ou saisie
+        manuelle (`_dl_ask_ssh_params`)."""
         m = _moteur()
         choix = self._dl_choice(
             t("Where to deploy?"),
@@ -493,7 +494,7 @@ class DeployLocalMixin:
             self._deploy_local_ssh_params = None
             self._deploy_local_target = "local"
         else:
-            params = self._get_ssh_params()
+            params = self._dl_ask_ssh_params()
             if not params:
                 return
             # Construit AVANT de fermer l'ancienne : un hôte ou une clé
@@ -511,6 +512,49 @@ class DeployLocalMixin:
         print(
             f"🎯 {t('Target: {target}').format(target=self._dl_target_text())}"
         )
+
+    def _dl_ask_ssh_params(self):
+        """Les paramètres SSH de la cible, au format de `_get_ssh_params`.
+
+        Deux méthodes, comme `_ask_ssh_target` : la saisie manuelle du
+        sous-menu SSH (hôte, utilisateur, port, clé, chemin), ou un alias de
+        ~/.ssh/config — le choix par défaut dès que le fichier déclare un
+        hôte. L'alias passe SEUL à ssh (SSH_FROM_CONFIG) : son User, son
+        Port, son IdentityFile et son ProxyJump s'appliquent, et seul le
+        chemin du checkout sur l'hôte reste à demander. Sans hôte déclaré,
+        la question n'a qu'une réponse et n'est pas posée.
+
+        Rend None si l'on renonce.
+        """
+        entries = self._ssh_config_entries(os.path.expanduser("~/.ssh/config"))
+        if not entries:
+            print(f"\n{t('No SSH hosts found in ~/.ssh/config')}")
+            return self._get_ssh_params()
+        print(f"\n{t('SSH address input method')}")
+        print(f"[1] {t('Manual entry')}")
+        print(f"[2] {t('From ~/.ssh/config')}")
+        choix = input(t("Your choice (1/2, default 2): ")).strip()
+        if choix == "1":
+            return self._get_ssh_params()
+        if choix not in ("", "2"):
+            print(t("Invalid selection!"))
+            return None
+        picked = self._pick_ssh_config_host(entries)
+        if not picked:
+            return None
+        alias, _info = picked
+        chemin = self._dl_ask(
+            t("Path of the ERPLibre checkout on the host"),
+            "~/erplibre_deploy_2",
+        )
+        return {
+            "SSH_HOST": alias,
+            "SSH_USER": "",
+            "SSH_PORT": "",
+            "SSH_KEY": "",
+            "SSH_PATH": chemin,
+            "SSH_FROM_CONFIG": "1",
+        }
 
     # ------------------------------------------------------------------ #
     # Questions
