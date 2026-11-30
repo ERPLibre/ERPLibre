@@ -2847,6 +2847,11 @@ class TestMenu(unittest.TestCase):
             executer.call_args.kwargs["rebatir_cache_qemu"],
             obj._deploy_qemu_cache,
         )
+        # La régénération de la surveillance est celle du menu Système.
+        self.assertEqual(
+            executer.call_args.kwargs["regenerer_surveillance"],
+            obj._system_watch_installer,
+        )
         # La vérification repasse ; sans résolution, l'entrée disparaît.
         self.assertEqual(appels, [None, [manifeste]])
 
@@ -3081,6 +3086,206 @@ class TestJournaux(unittest.TestCase):
         with mock.patch.object(h, "JOURNAUX_ALERTE", 5):
             r = h.executer(self.ctx, h.verifier_journaux)
         self.assertEqual(r.statut, h.ALERTE)
+
+
+class TestSurveillance(unittest.TestCase):
+    """verifier_surveillance : les pièces de la surveillance sous un HOME
+    temporaire, son état remplacé ; aucune commande ne se lance."""
+
+    def setUp(self):
+        import sys
+
+        sys.argv = ["todo.py"]
+        from test.test_system_watch_menu import (
+            environnement,
+            etat_watch,
+            installe,
+        )
+
+        self.etat_watch = etat_watch
+        self.installe = installe
+        self.tmp = tempfile.mkdtemp(prefix="hc_watch_")
+        self.addCleanup(shutil.rmtree, self.tmp)
+        for patch in (
+            mock.patch.dict(os.environ, environnement(self.tmp)),
+            mock.patch("subprocess.run", side_effect=AssertionError),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.etat = mock.patch.object(h.system_watch_service, "etat").start()
+        self.addCleanup(mock.patch.stopall)
+        self.ctx = h.Contexte(self.tmp)
+        self.chemins = h.system_watch_service.chemins()
+
+    def poser(self, *pieces):
+        for piece in pieces:
+            ecrire(self.tmp, self.chemins[piece], "# piece\n")
+
+    def verifier(self):
+        return h.executer(self.ctx, h.verifier_surveillance)
+
+    def test_not_installed_is_skipped_without_reading_its_state(self):
+        r = self.verifier()
+        self.assertEqual(r.statut, h.SAUTE)
+        self.assertEqual(r.resume, t("watch not installed"))
+        self.assertEqual(r.resolutions, [])
+        self.etat.assert_not_called()
+        self.assertTrue(any(c.startswith("test -f ") for c in r.commandes))
+
+    def test_a_copy_alone_is_not_installed(self):
+        # Une copie sans unité n'est lancée par rien : la définition de
+        # system_watch_service.installe la dit non installée.
+        self.poser("copie")
+        r = self.verifier()
+        self.assertEqual(r.statut, h.SAUTE)
+        self.etat.assert_not_called()
+
+    def test_installed_and_up_to_date_is_ok(self):
+        self.poser("copie", "service", "timer")
+        self.etat.return_value = self.installe(self.tmp)
+        avant = sorted(os.walk(self.tmp))
+        r = self.verifier()
+        self.assertEqual(r.statut, h.OK, r.resume)
+        self.assertEqual(r.resolutions, [])
+        # La vérification n'écrit rien.
+        self.assertEqual(sorted(os.walk(self.tmp)), avant)
+
+    def test_each_gap_alerts_with_the_regenerate_resolution(self):
+        self.poser("copie", "service", "timer")
+        cas = {
+            "stale": {"copie_perimee": True},
+            "no copy": {"copie_presente": False, "copie_perimee": None},
+            "no interpreter": {"python_present": False},
+            "failed pass": {
+                "dernier": {
+                    "fin": "Sun 2026-03-01 10:00:00 UTC",
+                    "code": 1,
+                    "resultat": "exit-code",
+                }
+            },
+            "partial": {"timer_present": False},
+        }
+        for nom, valeurs in cas.items():
+            with self.subTest(nom):
+                self.etat.return_value = self.installe(self.tmp, **valeurs)
+                r = self.verifier()
+                self.assertEqual(r.statut, h.ALERTE)
+                self.assertEqual([x.cle for x in r.resolutions], [h.SURVEILLANCE])
+                self.assertTrue(r.resolutions[0].actionnable)
+
+    def test_a_silent_systemctl_is_not_a_failed_pass(self):
+        self.poser("copie", "service", "timer")
+        self.etat.return_value = self.installe(self.tmp, dernier=None)
+        self.assertEqual(self.verifier().statut, h.OK)
+
+    def test_the_commands_of_the_state_are_noted(self):
+        self.poser("service")
+        fait = subprocess.CompletedProcess([], 0, stdout="active\n")
+
+        def etat(lancer):
+            lancer(["systemctl", "--user", "is-active", "x.timer"])
+            return self.installe(self.tmp)
+
+        self.etat.side_effect = etat
+        with mock.patch("subprocess.run", return_value=fait):
+            r = self.verifier()
+        self.assertIn("systemctl --user is-active x.timer", r.commandes)
+
+
+class TestResolutionSurveillance(unittest.TestCase):
+    def test_the_resolution_runs_the_regeneration_of_todo(self):
+        regenerer = mock.Mock(return_value=True)
+        res = h.Resolution(h.SURVEILLANCE, "X", [])
+        self.assertTrue(
+            h.executer_resolution(
+                h.Contexte(tempfile.gettempdir()),
+                res,
+                demander=mock.Mock(side_effect=AssertionError),
+                sortie=mock.Mock(),
+                regenerer_surveillance=regenerer,
+            )
+        )
+        regenerer.assert_called_once_with()
+
+    def test_without_todo_nothing_changes(self):
+        sortie = mock.Mock()
+        self.assertFalse(
+            h.executer_resolution(
+                h.Contexte(tempfile.gettempdir()),
+                h.Resolution(h.SURVEILLANCE, "X", []),
+                sortie=sortie,
+            )
+        )
+        sortie.assert_called_once_with(t("Nothing changed."))
+
+
+def _banc():
+    import sys
+
+    sys.argv = ["todo.py"]
+    from test.test_system_watch_menu import Banc
+
+    return Banc
+
+
+class TestRegenererDepuisLeBilan(_banc()):
+    """La résolution lancée avec la régénération du menu Système : le plan
+    de régénération, puis appliquer, puis les commandes après un oui."""
+
+    def setUp(self):
+        super().setUp()
+        from test.test_system_watch_menu import installe
+
+        self.etat.return_value = installe(self.racine)
+        self.ordre = mock.Mock()
+        self.ordre.attach_mock(
+            self.patcher(
+                h.system_watch_service,
+                "plan_regenerer",
+                wraps=h.system_watch_service.plan_regenerer,
+            ),
+            "plan_regenerer",
+        )
+        self.ordre.attach_mock(
+            self.patcher(
+                h.system_watch_service,
+                "plan_installer",
+                wraps=h.system_watch_service.plan_installer,
+            ),
+            "plan_installer",
+        )
+        from script.todo import system_plan_menu
+
+        self.ordre.attach_mock(
+            self.patcher(
+                system_plan_menu, "appliquer", wraps=system_plan_menu.appliquer
+            ),
+            "appliquer",
+        )
+
+    def resoudre(self, reponse):
+        with mock.patch("builtins.input", side_effect=[reponse]):
+            return h.executer_resolution(
+                h.Contexte(self.racine),
+                h.Resolution(h.SURVEILLANCE, "X", []),
+                sortie=mock.Mock(),
+                regenerer_surveillance=self.todo._system_watch_installer,
+            )
+
+    def test_yes_regenerates_then_applies_then_restarts(self):
+        self.assertTrue(self.resoudre("o"))
+        self.assertEqual(
+            [appel[0] for appel in self.ordre.mock_calls],
+            ["plan_regenerer", "appliquer"],
+        )
+        self.assertEqual(
+            self.lances()[-1],
+            "systemctl --user try-restart erplibre-system-watch.timer",
+        )
+
+    def test_no_launches_nothing(self):
+        self.assertFalse(self.resoudre("n"))
+        self.todo.execute.exec_command_live.assert_not_called()
 
 
 if __name__ == "__main__":

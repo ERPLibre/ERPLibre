@@ -184,7 +184,28 @@ def lignes_diagnostic(faits):
         f"  {t('Journal kept across restarts')} : "
         + (absent if persistant is None else t("yes" if persistant else "no"))
     )
+    lignes.append(
+        f"  {t('Background watch service')} : "
+        + _etat_surveillance(faits.get("surveillance"), absent)
+    )
     return lignes
+
+
+def _etat_surveillance(surveillance, absent):
+    """La phrase de la ligne de surveillance du diagnostic : `absent` si
+    son état ne s'est pas lu, sinon installée ou non, active ou non, à
+    jour ou périmée."""
+    if surveillance is None:
+        return absent
+    if not surveillance["installee"]:
+        return t("not installed on this account")
+    if surveillance["active"]:
+        if surveillance["perimee"]:
+            return t("active but out of date")
+        return t("active and up to date")
+    if surveillance["perimee"]:
+        return t("installed, not active and out of date")
+    return t("installed but not active")
 
 
 def lignes_aide():

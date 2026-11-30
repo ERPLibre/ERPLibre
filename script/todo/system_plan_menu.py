@@ -76,6 +76,16 @@ def numero(todo, invite, maximum, defaut=None):
     return valeur
 
 
+def afficher_nix(extrait):
+    """L'extrait NixOS `extrait`, précédé de la phrase qui dit où le
+    copier."""
+    print(
+        f"  {t('NixOS is configured declaratively: add this to /etc/nixos/configuration.nix, then rebuild.')}"
+    )
+    for ligne in extrait.splitlines():
+        print(f"    {ligne}")
+
+
 def appliquer(
     todo,
     res,
@@ -121,11 +131,7 @@ def appliquer(
     if afficher_details is not None:
         afficher_details(res)
     if res["nix"]:
-        print(
-            f"  {t('NixOS is configured declaratively: add this to /etc/nixos/configuration.nix, then rebuild.')}"
-        )
-        for ligne in res["nix"].splitlines():
-            print(f"    {ligne}")
+        afficher_nix(res["nix"])
         return False
     if not res["plan"]:
         print(f"  {t('Nothing to do.')}")

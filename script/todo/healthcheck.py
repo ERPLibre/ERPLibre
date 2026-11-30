@@ -51,6 +51,7 @@ from script.poetry import poetry_venv_drift as drift
 from script.todo import (
     container_runtime,
     onglets_terminal,
+    system_watch_service,
     todo_couleur,
     todo_etat,
     todo_journal,
@@ -171,6 +172,7 @@ TITRES = {
     "verifier_commandes_claude": "Claude commands",
     "verifier_skills_odoo": "Odoo skills for Claude",
     "verifier_journaux": "TODO session logs",
+    "verifier_surveillance": "Background watch service",
 }
 
 
@@ -197,6 +199,7 @@ ICONES_VERIFICATIONS = {
     "verifier_commandes_claude": "🤖",
     "verifier_skills_odoo": "🧠",
     "verifier_journaux": "📜",
+    "verifier_surveillance": "🔭",
 }
 
 
@@ -2486,6 +2489,92 @@ def verifier_journaux(ctx):
     return Resultat(nom, OK, resume, details)
 
 
+def _imprimable(texte):
+    """`texte` sans caractère de contrôle, chacun remplacé par « ? » : un
+    chemin lu dans une unité systemd peut en porter."""
+    return "".join(c if c.isprintable() else "?" for c in str(texte))
+
+
+def verifier_surveillance(ctx):
+    """La surveillance en arrière-plan (system_watch_service).
+
+    Non installée au sens de system_watch_service.installe (aucune unité),
+    elle est neutre : deux tests d'existence, rien d'autre. Sinon son état
+    se lit par system_watch_service.etat, dont chaque commande (systemctl,
+    journalctl) est notée, et l'en-tête de la copie se compare au sha256
+    du code actuel. Une copie à régénérer (system_watch_service.perimee),
+    des unités incomplètes, un interpréteur disparu ou un dernier passage
+    en échec donnent une alerte, avec la résolution qui régénère la
+    surveillance. Un systemctl muet ne compte pas comme un échec. Rien ne
+    s'écrit."""
+    nom = titre(verifier_surveillance)
+    chemins = system_watch_service.chemins()
+    pieces = (chemins["service"], chemins["timer"])
+    ctx.noter("test -f " + " ".join(shlex.quote(p) for p in pieces))
+    if not system_watch_service.installe(
+        {
+            "service_present": os.path.isfile(chemins["service"]),
+            "timer_present": os.path.isfile(chemins["timer"]),
+        }
+    ):
+        return Resultat(nom, SAUTE, t("watch not installed"))
+
+    def lancer(commande, **options):
+        ctx.noter(shlex.join(commande))
+        return subprocess.run(commande, **options)
+
+    ctx.noter(f"head -n 5 {shlex.quote(chemins['copie'])}")
+    etat = system_watch_service.etat(lancer=lancer)
+    ecarts = []
+    if not etat["copie_presente"]:
+        ecarts.append(t("copy missing"))
+    elif system_watch_service.perimee(etat):
+        ecarts.append(t("copy out of date (code or language changed)"))
+    if not (etat["service_present"] and etat["timer_present"]):
+        ecarts.append(t("units incomplete"))
+    if etat["python_present"] is False:
+        ecarts.append(
+            t("interpreter missing: {python}").format(
+                python=_imprimable(etat["python"] or "?")
+            )
+        )
+    dernier = etat["dernier"] or {}
+    if dernier.get("resultat") not in (None, "success"):
+        ecarts.append(
+            t("last pass failed: {resultat}, exit code {code}").format(
+                resultat=_imprimable(dernier["resultat"]),
+                code="?" if dernier.get("code") is None else dernier["code"],
+            )
+        )
+    if not ecarts:
+        return Resultat(
+            nom,
+            OK,
+            t("up to date, timer active")
+            if etat["actif"]
+            else t("up to date, timer not active"),
+        )
+    return Resultat(
+        nom,
+        ALERTE,
+        " · ".join(ecarts),
+        resolutions=[
+            Resolution(
+                SURVEILLANCE,
+                f"🔭 {t('Regenerate the watch')}",
+                [
+                    t(
+                        "The copy and the units are generated again from this checkout, in the language of TODO: the plan is shown, then runs after a yes, as in Execute › System › Background watch."
+                    )
+                ],
+            )
+        ],
+    )
+
+
+SURVEILLANCE = "regenerer_surveillance"
+
+
 # Les vérifications, dans l'ordre du rapport : (section, fonction).
 VERIFICATIONS = (
     ("code", verifier_conflits),
@@ -2506,6 +2595,7 @@ VERIFICATIONS = (
     ("environnement", verifier_commandes_claude),
     ("environnement", verifier_skills_odoo),
     ("environnement", verifier_journaux),
+    ("environnement", verifier_surveillance),
 )
 
 # Les vérifications que le menu du bilan passe à son ouverture, sans rien
@@ -2691,6 +2781,7 @@ def executer_resolution(
     mettre_a_jour_venv=None,
     deployer_commande_claude=None,
     rebatir_cache_qemu=None,
+    regenerer_surveillance=None,
 ):
     """Lance `resolution` sur les dépôts que l'utilisateur choisit. Rend
     True si quelque chose a changé. `demander` vaut `input` par défaut, lu
@@ -2699,7 +2790,9 @@ def executer_resolution(
     `deployer_commande_claude(commande, gabarit)` déploie une commande
     Claude : celle du TODO, qui sait garder ou demander l'identité git.
     `rebatir_cache_qemu()` est l'installation du cache de TODO, avec ses
-    questions et sa confirmation."""
+    questions et sa confirmation. `regenerer_surveillance()` est la
+    régénération de la surveillance du menu Système, qui montre son plan
+    et ne le lance qu'après un oui."""
     demander = demander or input
     if resolution.cle == OUVRIR_TERMINAUX:
         return _ouvrir_terminaux(
@@ -2711,6 +2804,8 @@ def executer_resolution(
         )
     if resolution.cle == CACHE_QEMU:
         return _rebatir_cache_qemu(sortie, rebatir_cache_qemu)
+    if resolution.cle == SURVEILLANCE:
+        return _regenerer_surveillance(sortie, regenerer_surveillance)
     if resolution.cle == HOOKS_GIT:
         return _installer_hooks(ctx, demander, sortie)
     if resolution.cle == SKILLS_ODOO:
@@ -2807,6 +2902,17 @@ def _rebatir_cache_qemu(sortie, rebatir):
         return False
     rebatir()
     return True
+
+
+def _regenerer_surveillance(sortie, regenerer):
+    """Lance la régénération de la surveillance de TODO
+    (system_watch_service.plan_regenerer passé à
+    system_plan_menu.appliquer), qui pose sa propre question. Rend vrai si
+    son plan a tourné jusqu'au bout."""
+    if regenerer is None:
+        sortie(t("Nothing changed."))
+        return False
+    return bool(regenerer())
 
 
 def _oui(demander, question):

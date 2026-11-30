@@ -290,9 +290,21 @@ def _systemctl(lancer, environ, *args):
     return None if r is None else (r.stdout or "").strip()
 
 
+def _entier(valeur):
+    try:
+        return int(valeur)
+    except (TypeError, ValueError):
+        return None
+
+
 def _dernier(sortie):
-    """{fin, code, resultat} du dernier passage lu dans la sortie de
-    `systemctl show` ; fin vaut None si le service n'a jamais fini."""
+    """{fin, code, resultat, duree_s} du dernier passage lu dans la sortie
+    de `systemctl show` ; fin vaut None si le service n'a jamais fini.
+
+    duree_s (en secondes) est l'écart des horodatages monotones de début
+    et de fin du processus principal (µs) ; None si l'un manque ou vaut 0,
+    ou si la fin précède le début : un passage en cours a commencé après
+    la fin du précédent."""
     valeurs = {}
     for ligne in (sortie or "").splitlines():
         cle, sep, valeur = ligne.partition("=")
@@ -300,14 +312,16 @@ def _dernier(sortie):
             valeurs[cle] = valeur.strip()
     if not valeurs:
         return None
-    try:
-        code = int(valeurs.get("ExecMainStatus", ""))
-    except ValueError:
-        code = None
+    debut = _entier(valeurs.get("ExecMainStartTimestampMonotonic"))
+    fin = _entier(valeurs.get("ExecMainExitTimestampMonotonic"))
+    duree = None
+    if debut and fin and fin >= debut:
+        duree = (fin - debut) / 1e6
     return {
         "fin": valeurs.get("ExecMainExitTimestamp") or None,
-        "code": code,
+        "code": _entier(valeurs.get("ExecMainStatus")),
         "resultat": valeurs.get("Result") or None,
+        "duree_s": duree,
     }
 
 
@@ -359,15 +373,58 @@ def _linger(racine):
     )
 
 
+def etat_fichiers(environ=os.environ):
+    """La part de l'état qui se lit dans les fichiers, sans aucune
+    commande : chemins ; service_present, timer_present ; copie_presente
+    et copie_perimee (system_watch_copie.perimee, None sans copie) ;
+    exec_start (la valeur lue dans l'unité installée), python (son premier
+    mot) et python_present (None sans unité). installe() et perimee() s'y
+    appliquent."""
+    c = chemins(environ)
+    service_present = os.path.isfile(c["service"])
+    copie_presente = os.path.isfile(c["copie"])
+    valeur = lire_exec_start(_lire_debut(c["service"])) if service_present else None
+    mots = mots_exec_start(valeur) if valeur else []
+    python = mots[0] if mots else None
+    return {
+        "chemins": c,
+        "service_present": service_present,
+        "timer_present": os.path.isfile(c["timer"]),
+        "copie_presente": copie_presente,
+        "copie_perimee": (
+            system_watch_copie.perimee(_lire_debut(c["copie"]))
+            if copie_presente
+            else None
+        ),
+        "exec_start": valeur,
+        "python": python,
+        "python_present": (
+            None if not service_present else bool(python) and os.access(python, os.X_OK)
+        ),
+    }
+
+
+def installe(etat):
+    """Vrai si la surveillance est installée : l'unité du service ou celle
+    du minuteur existe. La définition qu'appliquent le menu, le Bilan de
+    santé, le Diagnostic et la question d'ouverture de TODO ; une copie
+    seule n'est lancée par rien."""
+    return bool(etat.get("service_present") or etat.get("timer_present"))
+
+
+def perimee(etat):
+    """Vrai si la copie de la surveillance est à régénérer : elle manque,
+    ou system_watch_copie.perimee la dit périmée. Ne dit rien de
+    l'installation : les appelants le combinent avec installe()."""
+    return not etat.get("copie_presente") or bool(etat.get("copie_perimee"))
+
+
 def etat(lancer=subprocess.run, environ=os.environ, racine="/"):
     """L'état de la surveillance installée, lu sans rien changer.
 
-    chemins ; service_present, timer_present, installe (les deux unités) ;
-    actif (le minuteur répond « active ») ; dernier ({fin, code, resultat}
-    du dernier passage, None si systemctl ne répond pas) ; copie_presente
-    et perimee (system_watch_copie.perimee, None sans copie) ; exec_start
-    (la valeur lue dans l'unité installée), python (son premier mot) et
-    python_present (None sans unité) ; linger (le fichier de
+    Les clés d'etat_fichiers, puis : actif (le minuteur répond
+    « active ») ; dernier ({fin, code, resultat, duree_s} du dernier
+    passage, None si systemctl ne répond pas) ; linger (le fichier de
     /var/lib/systemd/linger, sous `racine`) ; systemd_utilisateur
     (is-system-running rend running ou degraded) ; nix ; alertes (les
     NB_ALERTES dernières lignes de la surveillance dans le journal, dont
@@ -376,13 +433,7 @@ def etat(lancer=subprocess.run, environ=os.environ, racine="/"):
     Les commandes passent par `lancer` sous LC_ALL=C, avec DELAI_SONDE s
     pour systemctl et DELAI_LECTURE s pour journalctl ; une commande qui ne
     se lance pas laisse sa valeur par défaut."""
-    c = chemins(environ)
-    service_present = os.path.isfile(c["service"])
-    timer_present = os.path.isfile(c["timer"])
-    copie_presente = os.path.isfile(c["copie"])
-    valeur = lire_exec_start(_lire_debut(c["service"])) if service_present else None
-    mots = mots_exec_start(valeur) if valeur else []
-    python = mots[0] if mots else None
+    res = etat_fichiers(environ)
     show = _lancer(
         lancer,
         environ,
@@ -397,6 +448,10 @@ def etat(lancer=subprocess.run, environ=os.environ, racine="/"):
             "ExecMainStatus",
             "-p",
             "Result",
+            "-p",
+            "ExecMainStartTimestampMonotonic",
+            "-p",
+            "ExecMainExitTimestampMonotonic",
         ],
         DELAI_SONDE,
     )
@@ -416,31 +471,19 @@ def etat(lancer=subprocess.run, environ=os.environ, racine="/"):
         ],
         DELAI_LECTURE,
     )
-    return {
-        "chemins": c,
-        "service_present": service_present,
-        "timer_present": timer_present,
-        "installe": service_present and timer_present,
-        "actif": _systemctl(lancer, environ, "is-active", TIMER) == "active",
-        "dernier": None if show is None else _dernier(show.stdout),
-        "copie_presente": copie_presente,
-        "perimee": (
-            system_watch_copie.perimee(_lire_debut(c["copie"]))
-            if copie_presente
-            else None
-        ),
-        "exec_start": valeur,
-        "python": python,
-        "python_present": (
-            None if not service_present else bool(python) and os.access(python, os.X_OK)
-        ),
-        "linger": _linger(racine),
-        "systemd_utilisateur": _systemctl(lancer, environ, "is-system-running")
-        in ("running", "degraded"),
-        "nix": system_cpu.systeme(system_plan.sous(racine, "/etc/os-release"))[0]
-        == "nixos",
-        "alertes": [] if journal is None else _alertes(journal.stdout),
-    }
+    res.update(
+        {
+            "actif": _systemctl(lancer, environ, "is-active", TIMER) == "active",
+            "dernier": None if show is None else _dernier(show.stdout),
+            "linger": _linger(racine),
+            "systemd_utilisateur": _systemctl(lancer, environ, "is-system-running")
+            in ("running", "degraded"),
+            "nix": system_cpu.systeme(system_plan.sous(racine, "/etc/os-release"))[0]
+            == "nixos",
+            "alertes": [] if journal is None else _alertes(journal.stdout),
+        }
+    )
+    return res
 
 
 # --- Les plans --------------------------------------------------------------
@@ -489,12 +532,16 @@ def _plan_ecrire(etat, python, texte_copie, dossier_tmp, activer):
     """Le plan commun d'installation et de régénération, `activer` étant
     sa dernière commande.
 
-    Refus, dans l'ordre : nixos (ok vrai, plan vide, nix porte l'extrait :
-    les unités se déclarent dans configuration.nix), no-python,
-    no-user-systemd, bad-path (un chemin qu'une unité ne peut pas porter).
+    Sur NixOS, les unités se déclarent dans configuration.nix : le plan
+    n'écrit que la copie, sous le compte, et details["extrait_nix"] porte
+    l'extrait des unités, que l'appelant affiche une fois la copie écrite.
+    Sa passe à blanc n'a lieu que si `python` est connu.
+
+    Ailleurs, refus dans l'ordre : no-python, no-user-systemd, bad-path (un
+    chemin qu'une unité ne peut pas porter, refusé sur NixOS aussi).
     Avertissements : no-linger (le minuteur ne tourne que pendant une
     session ouverte), replace (ancien et nouveau ExecStart, si une unité
-    service existe déjà).
+    service existe déjà avec un autre ExecStart).
 
     Le plan lance d'abord une passe à blanc de la copie temporaire par
     `python` : un échec l'arrête avant toute écriture. Puis install -D
@@ -507,12 +554,20 @@ def _plan_ecrire(etat, python, texte_copie, dossier_tmp, activer):
         "service": c["service"],
         "timer": c["timer"],
     }
+    tmp_copie = os.path.join(dossier_tmp, COPIE)
+    passe_a_blanc = [python, "-I", tmp_copie, "--once", "--dry-run"]
+    poser_copie = ["install", "-D", "-m", "0755", tmp_copie, c["copie"]]
     if etat.get("nix"):
         try:
-            nix = extrait_nix(c["copie"])
+            details["extrait_nix"] = extrait_nix(c["copie"])
         except ValueError:
             return system_plan.refus("bad-path", details)
-        return system_plan.resultat(True, "nixos", details, nix=nix)
+        return system_plan.resultat(
+            details=details,
+            plan=([passe_a_blanc] if python else []) + [poser_copie],
+            files={tmp_copie: texte_copie},
+            warnings=[] if etat.get("linger") else [{"code": "no-linger"}],
+        )
     if not python:
         return system_plan.refus("no-python", details)
     if not etat.get("systemd_utilisateur"):
@@ -524,20 +579,20 @@ def _plan_ecrire(etat, python, texte_copie, dossier_tmp, activer):
     alertes = []
     if not etat.get("linger"):
         alertes.append({"code": "no-linger"})
-    if etat.get("service_present"):
+    nouveau = exec_start(python, c["copie"])
+    if etat.get("service_present") and etat.get("exec_start") != nouveau:
         alertes.append(
             {
                 "code": "replace",
                 "ancien": etat.get("exec_start"),
-                "nouveau": exec_start(python, c["copie"]),
+                "nouveau": nouveau,
             }
         )
-    tmp_copie = os.path.join(dossier_tmp, COPIE)
     tmp_service = os.path.join(dossier_tmp, SERVICE)
     tmp_timer = os.path.join(dossier_tmp, TIMER)
     plan = [
-        [python, "-I", tmp_copie, "--once", "--dry-run"],
-        ["install", "-D", "-m", "0755", tmp_copie, c["copie"]],
+        passe_a_blanc,
+        poser_copie,
         ["install", "-D", "-m", "0644", tmp_service, c["service"]],
         ["install", "-D", "-m", "0644", tmp_timer, c["timer"]],
         ["systemctl", "--user", "daemon-reload"],

@@ -370,12 +370,35 @@ def journal_persistant(etat_persistance=None, persistant=None, lancer=subprocess
     return avec_delai(lire)
 
 
+def surveillance(lire_etat=None, lancer=subprocess.run):
+    """{installee, active, perimee} de la surveillance en arrière-plan, ou
+    None si son état ne se lit pas. installee et perimee sont
+    system_watch_service.installe et perimee, les définitions que partagent
+    le menu, le Bilan de santé et la question d'ouverture ; active : le
+    minuteur répond « active ».
+
+    L'état vient de system_watch_service.etat (`lire_etat`), ses commandes
+    bornées à DELAI_LECTURE s chacune, la lecture entière aussi."""
+
+    def lire():
+        from script.todo import system_watch_service
+
+        etat = (lire_etat or system_watch_service.etat)(lancer=_borner(lancer))
+        return {
+            "installee": system_watch_service.installe(etat),
+            "active": bool(etat["actif"]),
+            "perimee": system_watch_service.perimee(etat),
+        }
+
+    return avec_delai(lire)
+
+
 def collecter(racine=".", lecteurs=None):
     """Tout le diagnostic, section par section.
 
-    `lecteurs` remplace les trois lectures de surveillance par des
-    fonctions sans argument, sous les clés fd_proche, crashes_7j et
-    journal_persistant."""
+    `lecteurs` remplace les quatre lectures de surveillance par des
+    fonctions sans argument, sous les clés fd_proche, crashes_7j,
+    journal_persistant et surveillance."""
     lecteurs = lecteurs or {}
     return {
         "identity": identite(),
@@ -388,4 +411,5 @@ def collecter(racine=".", lecteurs=None):
         "fd_proche": lecteurs.get("fd_proche", processus_proche_limite)(),
         "crashes_7j": lecteurs.get("crashes_7j", plantages_7_jours)(),
         "journal_persistant": lecteurs.get("journal_persistant", journal_persistant)(),
+        "surveillance": lecteurs.get("surveillance", surveillance)(),
     }

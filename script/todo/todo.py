@@ -354,6 +354,7 @@ class TODO(
         self._ask_language()
         print(t("Opening TODO ..."))
         todo_etat.afficher(self._claude_context_root())
+        todo_etat.proposer_surveillance(self._system_watch_installer)
         print(f"🤖 {t('=> Enter your choice by number and press Enter!')}")
         help_info = f"""{self._menu_header()}
 [1] {t("Execute")}
@@ -1664,6 +1665,7 @@ class TODO(
                     mettre_a_jour_venv=self.mettre_a_jour_venv,
                     deployer_commande_claude=self.deployer_commande_claude,
                     rebatir_cache_qemu=self._deploy_qemu_cache,
+                    regenerer_surveillance=self._system_watch_installer,
                 )
                 print()
                 # La vérification repasse : ses résolutions suivent l'état.

@@ -64,11 +64,10 @@ def etat_watch(racine, **autres):
         "chemins": sws.chemins(environnement(racine)),
         "service_present": False,
         "timer_present": False,
-        "installe": False,
         "actif": False,
         "dernier": {"fin": None, "code": None, "resultat": None},
         "copie_presente": False,
-        "perimee": None,
+        "copie_perimee": None,
         "exec_start": None,
         "python": None,
         "python_present": None,
@@ -86,15 +85,15 @@ def installe(racine, **autres):
     valeurs = {
         "service_present": True,
         "timer_present": True,
-        "installe": True,
         "actif": True,
         "dernier": {
             "fin": "Sun 2026-03-01 10:00:00 UTC",
             "code": 0,
             "resultat": "success",
+            "duree_s": 0.42,
         },
         "copie_presente": True,
-        "perimee": False,
+        "copie_perimee": False,
         "exec_start": sws.exec_start(PYTHON, c["copie"]),
         "python": PYTHON,
         "python_present": True,
@@ -222,7 +221,7 @@ class TestLEtat(Banc):
         texte = self.lignes(installe(self.racine))
         self.assertIn(todo_i18n.t("Installed, and its timer is active."), texte)
         self.assertIn("Sun 2026-03-01 10:00:00 UTC", texte)
-        self.assertIn("0 (success)", texte)
+        self.assertIn("0 (success), durée 0.4 s", texte)
         self.assertIn(todo_i18n.t("Copy: up to date."), texte)
         self.assertIn(PYTHON, texte)
 
@@ -242,7 +241,9 @@ class TestLEtat(Banc):
         )
 
     def test_a_stale_copy_and_a_missing_interpreter_are_flagged(self):
-        texte = self.lignes(installe(self.racine, perimee=True, python_present=False))
+        texte = self.lignes(
+            installe(self.racine, copie_perimee=True, python_present=False)
+        )
         self.assertIn(
             todo_i18n.t(
                 "Copy: out of date (code or language changed), Install or regenerate updates it."
@@ -261,8 +262,23 @@ class TestLEtat(Banc):
         )
         self.assertIn(
             todo_i18n.t("Partly installed: regenerate or uninstall it."),
-            self.lignes(installe(self.racine, timer_present=False, installe=False)),
+            self.lignes(installe(self.racine, timer_present=False)),
         )
+        self.assertIn(
+            todo_i18n.t("Partly installed: regenerate or uninstall it."),
+            self.lignes(installe(self.racine, service_present=False)),
+        )
+
+    def test_a_copy_alone_is_not_installed(self):
+        texte = self.lignes(
+            etat_watch(self.racine, copie_presente=True, copie_perimee=True)
+        )
+        self.assertIn(todo_i18n.t("Not installed."), texte)
+
+    def test_an_unknown_duration_is_a_question_mark(self):
+        etat = installe(self.racine)
+        etat["dernier"] = dict(etat["dernier"], duree_s=None)
+        self.assertIn("0 (success), durée ? s", self.lignes(etat))
 
     def test_never_run_and_unanswered_last_pass(self):
         self.assertIn(
@@ -352,6 +368,22 @@ class TestInstaller(Banc):
         )
         self.assertIn("ExecStart", self.texte())
 
+    def test_without_a_timer_unit_install_enables_it(self):
+        # La régénération laisse l'activation du minuteur à l'utilisateur ;
+        # sans unité minuteur, il n'y a pas d'activation à garder.
+        self.etat.return_value = installe(self.racine, timer_present=False)
+        self.lancer("_system_watch_installer", ["o"])
+        self.assertEqual(
+            self.lances()[-1],
+            "systemctl --user enable --now erplibre-system-watch.timer",
+        )
+        self.etat.return_value = installe(self.racine, service_present=False)
+        self.lancer("_system_watch_installer", ["o"])
+        self.assertEqual(
+            self.lances()[-1],
+            "systemctl --user try-restart erplibre-system-watch.timer",
+        )
+
     def test_the_copy_is_generated_in_the_language_of_todo(self):
         self.lancer("_system_watch_installer", ["n"])
         self.assertEqual(self.generer.call_args.args[1], "fr")
@@ -410,11 +442,34 @@ class TestInstaller(Banc):
             self.assertFalse(os.path.exists(c[cle]), cle)
         self.assertIn(todo_i18n.t("Not run:"), self.texte())
 
-    def test_nixos_shows_the_snippet_and_runs_nothing(self):
+    def test_nixos_writes_the_copy_then_shows_the_snippet(self):
         self.etat.return_value = etat_watch(self.racine, nix=True)
-        self.lancer("_system_watch_installer", [])
+        self.assertTrue(self.lancer("_system_watch_installer", ["o"]))
+        lances = self.lances()
+        c = self.chemins()
+        self.assertEqual(len(lances), 2)
+        self.assertIn("--once --dry-run", lances[0])
+        self.assertTrue(lances[1].startswith("install -D -m 0755 "))
+        self.assertTrue(lances[1].endswith(c["copie"]))
+        texte = self.texte()
+        # L'extrait vient après le plan qui a écrit la copie.
+        self.assertIn("systemd.user.services", texte)
+        self.assertLess(
+            texte.index(todo_i18n.t("Done.")),
+            texte.index("systemd.user.services"),
+        )
+        self.assertIn(
+            todo_i18n.t(
+                "NixOS is configured declaratively: add this to /etc/nixos/configuration.nix, then rebuild."
+            ),
+            texte,
+        )
+
+    def test_nixos_no_writes_nothing_and_shows_no_snippet(self):
+        self.etat.return_value = etat_watch(self.racine, nix=True)
+        self.assertFalse(self.lancer("_system_watch_installer", ["n"]))
         self.todo.execute.exec_command_live.assert_not_called()
-        self.assertIn("systemd.user.services", self.texte())
+        self.assertNotIn("systemd.user.services", self.texte())
 
     def test_linger_off_is_a_warning_of_the_plan(self):
         self.etat.return_value = etat_watch(self.racine, linger=False)

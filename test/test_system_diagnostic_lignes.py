@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
-"""Les trois lectures ajoutées au Diagnostic : processus proche de sa
-limite, plantages des 7 derniers jours, journal persistant. Chaque lecture
+"""Les quatre lectures ajoutées au Diagnostic : processus proche de sa
+limite, plantages des 7 derniers jours, journal persistant, surveillance. Chaque lecture
 est injectée : aucun test ne dépend de la machine."""
 
 import subprocess
@@ -92,6 +92,62 @@ class TestJournalPersistant(unittest.TestCase):
         self.assertIsNone(sd.journal_persistant(etat_persistance=lever))
 
 
+class TestSurveillance(unittest.TestCase):
+    def etat(self, **valeurs):
+        etat = {
+            "service_present": True,
+            "timer_present": True,
+            "copie_presente": True,
+            "actif": True,
+            "copie_perimee": False,
+        }
+        etat.update(valeurs)
+        return lambda **kw: etat
+
+    def test_active_up_to_date_stale_and_absent(self):
+        self.assertEqual(
+            sd.surveillance(lire_etat=self.etat()),
+            {"installee": True, "active": True, "perimee": False},
+        )
+        self.assertEqual(
+            sd.surveillance(lire_etat=self.etat(copie_perimee=True)),
+            {"installee": True, "active": True, "perimee": True},
+        )
+        self.assertEqual(
+            sd.surveillance(
+                lire_etat=self.etat(copie_presente=False, copie_perimee=None)
+            ),
+            {"installee": True, "active": True, "perimee": True},
+        )
+        absente = self.etat(
+            service_present=False,
+            timer_present=False,
+            copie_presente=False,
+            actif=False,
+            copie_perimee=None,
+        )
+        self.assertEqual(sd.surveillance(lire_etat=absente)["installee"], False)
+        copie_seule = self.etat(service_present=False, timer_present=False, actif=False)
+        self.assertEqual(sd.surveillance(lire_etat=copie_seule)["installee"], False)
+
+    def test_a_failure_is_none(self):
+        self.assertIsNone(sd.surveillance(lire_etat=lever))
+
+    def test_the_state_reader_has_its_timeout_capped(self):
+        vus = []
+
+        def lancer(cmd, **kw):
+            vus.append(kw["timeout"])
+            return subprocess.CompletedProcess(cmd, 0, stdout="")
+
+        def lire_etat(lancer):
+            lancer(["journalctl"], timeout=30)
+            return self.etat()()
+
+        sd.surveillance(lire_etat=lire_etat, lancer=lancer)
+        self.assertEqual(vus, [sd.DELAI_LECTURE])
+
+
 class TestLeDelai(unittest.TestCase):
     def test_a_slow_reader_gives_none(self):
         stop = threading.Event()
@@ -124,15 +180,25 @@ class TestLesLignes(unittest.TestCase):
             fd_proche={"nom": "appli", "pourcentage": 1.0},
             crashes_7j=0,
             journal_persistant=True,
+            surveillance={
+                "installee": False,
+                "active": False,
+                "perimee": True,
+            },
         )
         base = "\n".join(sm.lignes_diagnostic(connus)).count("indisponible")
         texte = "\n".join(
             sm.lignes_diagnostic(
-                faits(fd_proche=None, crashes_7j=None, journal_persistant=None)
+                faits(
+                    fd_proche=None,
+                    crashes_7j=None,
+                    journal_persistant=None,
+                    surveillance=None,
+                )
             )
         )
         self.assertNotIn("None", texte)
-        self.assertEqual(texte.count("indisponible"), base + 3)
+        self.assertEqual(texte.count("indisponible"), base + 4)
 
     def test_values_are_shown(self):
         texte = "\n".join(
@@ -147,6 +213,39 @@ class TestLesLignes(unittest.TestCase):
         self.assertIn("appli", texte)
         self.assertIn("91.5", texte)
         self.assertIn("2", texte)
+
+    def test_the_watch_line(self):
+        cas = (
+            (
+                {"installee": True, "active": True, "perimee": False},
+                "active and up to date",
+            ),
+            (
+                {"installee": True, "active": True, "perimee": True},
+                "active but out of date",
+            ),
+            (
+                {"installee": True, "active": False, "perimee": False},
+                "installed but not active",
+            ),
+            (
+                {"installee": True, "active": False, "perimee": True},
+                "installed, not active and out of date",
+            ),
+            (
+                {"installee": False, "active": False, "perimee": False},
+                "not installed on this account",
+            ),
+        )
+        for valeur, cle in cas:
+            with self.subTest(cle):
+                lignes = sm.lignes_diagnostic(faits(surveillance=valeur))
+                ligne = next(
+                    x
+                    for x in lignes
+                    if x.startswith(f"  {todo_i18n.t('Background watch service')}")
+                )
+                self.assertTrue(ligne.endswith(todo_i18n.t(cle)), ligne)
 
     def test_old_facts_without_the_keys_still_render(self):
         texte = "\n".join(sm.lignes_diagnostic(faits()))

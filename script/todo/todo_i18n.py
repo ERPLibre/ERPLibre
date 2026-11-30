@@ -28394,9 +28394,9 @@ TRANSLATIONS = {
         "fr": "Dernier passage : aucun pour l'instant.",
         "en": "Last pass: none yet.",
     },
-    "Last pass: {fin}, exit code {code} ({resultat}).": {
-        "fr": "Dernier passage : {fin}, code de sortie {code} ({resultat}).",
-        "en": "Last pass: {fin}, exit code {code} ({resultat}).",
+    "Last pass: {fin}, exit code {code} ({resultat}), lasted {duree} s.": {
+        "fr": "Dernier passage : {fin}, code de sortie {code} ({resultat}), durée {duree} s.",
+        "en": "Last pass: {fin}, exit code {code} ({resultat}), lasted {duree} s.",
     },
     "Copy: absent.": {
         "fr": "Copie : absente.",
@@ -28426,9 +28426,9 @@ TRANSLATIONS = {
         "fr": "Linger activé : le minuteur tourne sans session ouverte.",
         "en": "Linger is on: the timer runs without an open session.",
     },
-    "NixOS: the units are declared in configuration.nix, Install or regenerate shows the snippet.": {
-        "fr": "NixOS : les unités se déclarent dans configuration.nix, « Installer ou régénérer » affiche l'extrait.",
-        "en": "NixOS: the units are declared in configuration.nix, Install or regenerate shows the snippet.",
+    "NixOS: the units are declared in configuration.nix; Install or regenerate writes the copy, then shows the snippet.": {
+        "fr": "NixOS : les unités se déclarent dans configuration.nix ; « Installer ou régénérer » écrit la copie, puis affiche l'extrait.",
+        "en": "NixOS: the units are declared in configuration.nix; Install or regenerate writes the copy, then shows the snippet.",
     },
     "Last {n} lines of the watch in the journal:": {
         "fr": "Les {n} dernières lignes de la surveillance dans le journal :",
@@ -28529,6 +28529,78 @@ TRANSLATIONS = {
     "Cheat: keeps the user timers running without an open session": {
         "fr": "garde les minuteurs du compte actifs sans session ouverte",
         "en": "keeps the user timers running without an open session",
+    },
+    "Background watch service": {
+        "fr": "Surveillance en arrière-plan",
+        "en": "Background watch service",
+    },
+    "watch not installed": {
+        "fr": "surveillance non installée",
+        "en": "watch not installed",
+    },
+    "copy missing": {
+        "fr": "copie absente",
+        "en": "copy missing",
+    },
+    "copy out of date (code or language changed)": {
+        "fr": "copie périmée (code ou langue changés)",
+        "en": "copy out of date (code or language changed)",
+    },
+    "units incomplete": {
+        "fr": "unités incomplètes",
+        "en": "units incomplete",
+    },
+    "interpreter missing: {python}": {
+        "fr": "interpréteur absent : {python}",
+        "en": "interpreter missing: {python}",
+    },
+    "last pass failed: {resultat}, exit code {code}": {
+        "fr": "dernier passage en échec : {resultat}, code de sortie {code}",
+        "en": "last pass failed: {resultat}, exit code {code}",
+    },
+    "up to date, timer active": {
+        "fr": "à jour, minuteur actif",
+        "en": "up to date, timer active",
+    },
+    "up to date, timer not active": {
+        "fr": "à jour, minuteur inactif",
+        "en": "up to date, timer not active",
+    },
+    "Regenerate the watch": {
+        "fr": "Régénérer la surveillance",
+        "en": "Regenerate the watch",
+    },
+    "The copy and the units are generated again from this checkout, in the language of TODO: the plan is shown, then runs after a yes, as in Execute › System › Background watch.": {
+        "fr": "La copie et les unités sont générées de nouveau depuis ce checkout, dans la langue de TODO : le plan s'affiche, puis tourne après un oui, comme dans Exécution › Système › Surveillance en arrière-plan.",
+        "en": "The copy and the units are generated again from this checkout, in the language of TODO: the plan is shown, then runs after a yes, as in Execute › System › Background watch.",
+    },
+    "Background watch out of date": {
+        "fr": "Surveillance en arrière-plan périmée",
+        "en": "Background watch out of date",
+    },
+    "Regenerate the watch? (y/N): ": {
+        "fr": "Régénérer la surveillance ? (o/N) : ",
+        "en": "Regenerate the watch? (y/N): ",
+    },
+    "active and up to date": {
+        "fr": "active et à jour",
+        "en": "active and up to date",
+    },
+    "active but out of date": {
+        "fr": "active mais périmée",
+        "en": "active but out of date",
+    },
+    "installed but not active": {
+        "fr": "installée mais inactive",
+        "en": "installed but not active",
+    },
+    "installed, not active and out of date": {
+        "fr": "installée, inactive et périmée",
+        "en": "installed, not active and out of date",
+    },
+    "not installed on this account": {
+        "fr": "non installée sur ce compte",
+        "en": "not installed on this account",
     },
     # virtio-mem : formulaire matériel d'une VM éteinte.
     "RAM hotplug": {

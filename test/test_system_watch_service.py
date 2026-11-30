@@ -313,10 +313,11 @@ class EtatBase(unittest.TestCase):
 class TestEtat(EtatBase):
     def test_not_installed(self):
         e = self.etat()
-        self.assertFalse(e["installe"])
+        self.assertNotIn("installe", e)
+        self.assertFalse(sws.installe(e))
         self.assertFalse(e["service_present"])
         self.assertFalse(e["copie_presente"])
-        self.assertIsNone(e["perimee"])
+        self.assertIsNone(e["copie_perimee"])
         self.assertIsNone(e["exec_start"])
         self.assertIsNone(e["python"])
         self.assertIsNone(e["python_present"])
@@ -336,7 +337,9 @@ class TestEtat(EtatBase):
             ("systemctl", "--user", "show"): (
                 "ExecMainExitTimestamp=Sun 2026-11-29 10:00:00 EST\n"
                 "ExecMainStatus=1\n"
-                "Result=exit-code\n",
+                "Result=exit-code\n"
+                "ExecMainStartTimestampMonotonic=5000000000\n"
+                "ExecMainExitTimestampMonotonic=5012345678\n",
                 0,
             ),
             ("journalctl",): (
@@ -353,7 +356,7 @@ class TestEtat(EtatBase):
             ),
         }
         e = self.etat(sorties, vus=vus)
-        self.assertTrue(e["installe"])
+        self.assertTrue(sws.installe(e))
         self.assertTrue(e["actif"])
         self.assertTrue(e["systemd_utilisateur"])
         self.assertEqual(
@@ -362,10 +365,12 @@ class TestEtat(EtatBase):
                 "fin": "Sun 2026-11-29 10:00:00 EST",
                 "code": 1,
                 "resultat": "exit-code",
+                "duree_s": 12.345678,
             },
         )
         self.assertTrue(e["copie_presente"])
-        self.assertTrue(e["perimee"])
+        self.assertTrue(e["copie_perimee"])
+        self.assertTrue(sws.perimee(e))
         self.assertEqual(e["python"], self.python)
         self.assertTrue(e["python_present"])
         self.assertEqual(
@@ -403,6 +408,10 @@ class TestEtat(EtatBase):
                 "ExecMainStatus",
                 "-p",
                 "Result",
+                "-p",
+                "ExecMainStartTimestampMonotonic",
+                "-p",
+                "ExecMainExitTimestampMonotonic",
             ],
             argvs,
         )
@@ -435,13 +444,36 @@ class TestEtat(EtatBase):
                 )
             }
         )
-        self.assertEqual(e["dernier"], {"fin": None, "code": 0, "resultat": "success"})
+        self.assertEqual(
+            e["dernier"],
+            {"fin": None, "code": 0, "resultat": "success", "duree_s": None},
+        )
+
+    def test_duration_only_from_a_finished_pass(self):
+        # Une valeur nulle ou absente, ou une fin antérieure au début (le
+        # passage en cours a commencé après la fin du précédent), ne donne
+        # pas de durée.
+        for start, exit_, attendu in (
+            ("1000000", "1500000", 0.5),
+            ("0", "1500000", None),
+            ("2000000", "1500000", None),
+            ("", "1500000", None),
+            ("x", "1500000", None),
+        ):
+            with self.subTest(start=start, exit=exit_):
+                sortie = (
+                    "ExecMainStatus=0\nResult=success\n"
+                    f"ExecMainStartTimestampMonotonic={start}\n"
+                    f"ExecMainExitTimestampMonotonic={exit_}\n"
+                )
+                self.assertEqual(sws._dernier(sortie)["duree_s"], attendu)
 
     def test_current_copy_is_not_stale(self):
         self.installer()
         with mock.patch.object(swc, "perimee", return_value=False) as p:
             e = self.etat()
-        self.assertFalse(e["perimee"])
+        self.assertFalse(e["copie_perimee"])
+        self.assertFalse(sws.perimee(e))
         p.assert_called_once_with("x")
 
     def test_missing_interpreter(self):
@@ -466,6 +498,47 @@ class TestEtat(EtatBase):
         self.assertIsNone(e["dernier"])
         self.assertFalse(e["systemd_utilisateur"])
         self.assertEqual(e["alertes"], [])
+
+
+class TestDefinitions(EtatBase):
+    """installe et perimee : la seule définition, partagée par le menu, le
+    Bilan de santé, le Diagnostic et la question d'ouverture."""
+
+    def test_installed_means_a_unit_exists(self):
+        for service, timer, attendu in (
+            (False, False, False),
+            (True, False, True),
+            (False, True, True),
+            (True, True, True),
+        ):
+            with self.subTest(service=service, timer=timer):
+                e = {"service_present": service, "timer_present": timer}
+                self.assertIs(sws.installe(e), attendu)
+
+    def test_stale_means_the_copy_is_missing_or_out_of_date(self):
+        for presente, copie_perimee, attendu in (
+            (False, None, True),
+            (True, True, True),
+            (True, False, False),
+        ):
+            with self.subTest(presente=presente, copie=copie_perimee):
+                e = {
+                    "copie_presente": presente,
+                    "copie_perimee": copie_perimee,
+                }
+                self.assertIs(sws.perimee(e), attendu)
+
+    def test_the_files_state_runs_no_command(self):
+        self.installer()
+        with (
+            mock.patch("subprocess.run", side_effect=AssertionError),
+            mock.patch.object(swc, "perimee", return_value=True),
+        ):
+            f = sws.etat_fichiers(self.environ)
+            e = self.etat()
+        self.assertTrue(sws.installe(f))
+        self.assertTrue(sws.perimee(f))
+        self.assertEqual({k: e[k] for k in f}, f)
 
 
 class TestPlans(EtatBase):
@@ -549,21 +622,51 @@ class TestPlans(EtatBase):
         self.assertFalse(res["ok"])
         self.assertEqual(res["reason"], "bad-path")
 
-    def test_nixos_gives_the_snippet_and_no_command(self):
-        for python in (PYTHON, None):
-            res = sws.plan_installer(
-                self.etat_pret(nix=True), python, "COPIE", "/srv/tmp"
-            )
-            self.assertEqual(res["reason"], "nixos")
-            self.assertEqual(res["plan"], [])
-            self.assertEqual(res["files"], {})
-            self.assertIn("systemd.user.services.erplibre-system-watch", res["nix"])
-            self.assertIn("systemd.user.timers.erplibre-system-watch", res["nix"])
-            self.assertIn('OnStartupSec = "2min";', res["nix"])
-            self.assertIn(
-                '"${pkgs.python3}/bin/python3 -I %s --once"' % self.c["copie"],
-                res["nix"],
-            )
+    def test_nixos_writes_the_copy_and_carries_the_snippet(self):
+        # Les unités se déclarent dans configuration.nix, mais la copie
+        # qu'elles lancent s'écrit sous le compte, sans sudo.
+        res = sws.plan_installer(
+            self.etat_pret(nix=True, linger=False), PYTHON, "COPIE", "/srv/tmp"
+        )
+        tmp_copie = "/srv/tmp/system_watch.py"
+        self.assertTrue(res["ok"])
+        self.assertIsNone(res["reason"])
+        self.assertIsNone(res["nix"])
+        self.assertEqual(res["files"], {tmp_copie: "COPIE"})
+        self.assertEqual(
+            res["plan"],
+            [
+                [PYTHON, "-I", tmp_copie, "--once", "--dry-run"],
+                ["install", "-D", "-m", "0755", tmp_copie, self.c["copie"]],
+            ],
+        )
+        self.assertEqual(res["warnings"], [{"code": "no-linger"}])
+        nix = res["details"]["extrait_nix"]
+        self.assertIn("systemd.user.services.erplibre-system-watch", nix)
+        self.assertIn("systemd.user.timers.erplibre-system-watch", nix)
+        self.assertIn('OnStartupSec = "2min";', nix)
+        self.assertIn(
+            '"${pkgs.python3}/bin/python3 -I %s --once"' % self.c["copie"],
+            nix,
+        )
+
+    def test_nixos_without_python_writes_the_copy_without_dry_run(self):
+        res = sws.plan_regenerer(self.etat_pret(nix=True), None, "COPIE", "/srv/tmp")
+        self.assertTrue(res["ok"])
+        self.assertEqual(
+            res["plan"],
+            [
+                [
+                    "install",
+                    "-D",
+                    "-m",
+                    "0755",
+                    "/srv/tmp/system_watch.py",
+                    self.c["copie"],
+                ]
+            ],
+        )
+        self.assertIn("extrait_nix", res["details"])
 
     def test_nixos_snippet_escapes_the_path(self):
         # argument_unite d'abord (guillemets, « $ » doublé pour systemd),
@@ -572,14 +675,20 @@ class TestPlans(EtatBase):
         res = sws.plan_installer(
             self.etat_pret(nix=True, chemins=c), PYTHON, "C", "/srv/tmp"
         )
-        self.assertIn('-I \\"/srv/a\\\\\\"b$\\${x}/w.py\\" --once', res["nix"])
+        self.assertIn(
+            '-I \\"/srv/a\\\\\\"b$\\${x}/w.py\\" --once',
+            res["details"]["extrait_nix"],
+        )
 
     def test_nixos_snippet_quotes_a_path_with_a_space(self):
         c = dict(self.c, copie="/srv/un dossier/w.py")
         res = sws.plan_installer(
             self.etat_pret(nix=True, chemins=c), PYTHON, "C", "/srv/tmp"
         )
-        self.assertIn('-I \\"/srv/un dossier/w.py\\" --once', res["nix"])
+        self.assertIn(
+            '-I \\"/srv/un dossier/w.py\\" --once',
+            res["details"]["extrait_nix"],
+        )
 
     def test_nixos_refuses_a_path_systemd_cannot_hold(self):
         c = dict(self.c, copie="/srv/exemple\n/w.py")
@@ -623,6 +732,16 @@ class TestPlans(EtatBase):
                 }
             ],
         )
+
+    def test_no_replace_warning_when_exec_start_is_unchanged(self):
+        meme = "%s -I %s --once" % (PYTHON, self.c["copie"])
+        res = sws.plan_regenerer(
+            self.etat_pret(service_present=True, exec_start=meme),
+            PYTHON,
+            "COPIE",
+            "/srv/tmp",
+        )
+        self.assertEqual(res["warnings"], [])
 
     def test_regenerate_restarts_only_a_running_timer(self):
         res = sws.plan_regenerer(

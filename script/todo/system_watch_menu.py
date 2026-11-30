@@ -39,8 +39,7 @@ from script.todo import (
 from script.todo.system_menu import affichable, entier
 from script.todo.todo_i18n import t
 
-# Les refus des plans d'installation -> leur clé de traduction. « nixos »
-# n'est pas un refus : le plan porte alors l'extrait à copier.
+# Les refus des plans d'installation -> leur clé de traduction.
 RAISONS_WATCH = {
     "no-python": "No system Python 3.8 or newer outside $HOME, a venv or a version manager: the watch cannot be installed.",
     "no-user-systemd": "No systemd user manager answers here (WSL, container, no user session): the watch cannot run.",
@@ -116,17 +115,18 @@ def _date(temps_us):
 
 
 def _lignes_installation(etat):
-    """L'installation et le minuteur, puis le dernier passage s'il y a une
-    unité."""
-    if etat["installe"]:
-        if etat["actif"]:
-            lignes = [f"  ✓ {t('Installed, and its timer is active.')}"]
-        else:
-            lignes = [f"  ⚠ {t('Installed, but its timer is not active.')}"]
-    elif etat["service_present"] or etat["timer_present"]:
-        lignes = [f"  ⚠ {t('Partly installed: regenerate or uninstall it.')}"]
-    else:
+    """L'installation (system_watch_service.installe), complète ou non, et
+    le minuteur, puis le dernier passage s'il y a une unité : sa fin, son
+    code, son résultat et sa durée, à comparer au TimeoutStartSec du
+    service."""
+    if not system_watch_service.installe(etat):
         return [f"  {t('Not installed.')}"]
+    if not (etat["service_present"] and etat["timer_present"]):
+        lignes = [f"  ⚠ {t('Partly installed: regenerate or uninstall it.')}"]
+    elif etat["actif"]:
+        lignes = [f"  ✓ {t('Installed, and its timer is active.')}"]
+    else:
+        lignes = [f"  ⚠ {t('Installed, but its timer is not active.')}"]
     dernier = etat["dernier"]
     if dernier is None:
         lignes.append(f"  {t('Last pass: systemctl does not answer.')}")
@@ -137,19 +137,24 @@ def _lignes_installation(etat):
             cle: affichable("?" if dernier.get(cle) is None else dernier[cle])
             for cle in ("fin", "code", "resultat")
         }
+        duree = dernier.get("duree_s")
+        champs["duree"] = "?" if duree is None else f"{duree:.1f}"
         lignes.append(
             "  "
-            + t("Last pass: {fin}, exit code {code} ({resultat}).").format(**champs)
+            + t(
+                "Last pass: {fin}, exit code {code} ({resultat}), lasted {duree} s."
+            ).format(**champs)
         )
     return lignes
 
 
 def _lignes_copie(etat, candidat):
-    """La copie figée, puis l'interpréteur : celui de l'unité installée,
-    sinon `candidat`, celui qu'une installation prendrait."""
+    """La copie figée (absente, périmée selon system_watch_service.perimee,
+    ou à jour), puis l'interpréteur : celui de l'unité installée, sinon
+    `candidat`, celui qu'une installation prendrait."""
     if not etat["copie_presente"]:
         lignes = [f"  {t('Copy: absent.')}"]
-    elif etat["perimee"]:
+    elif system_watch_service.perimee(etat):
         lignes = [
             "  ⚠ "
             + t(
@@ -198,7 +203,7 @@ def lignes_etat(etat, candidat=None):
         lignes.append(
             "  "
             + t(
-                "NixOS: the units are declared in configuration.nix, Install or regenerate shows the snippet."
+                "NixOS: the units are declared in configuration.nix; Install or regenerate writes the copy, then shows the snippet."
             )
         )
     if etat["alertes"]:
@@ -297,20 +302,31 @@ class SystemWatchMenuMixin:
 
     def _system_watch_installer(self):
         """Génère la copie dans la langue de TODO, puis passe à appliquer
-        le plan d'installation, ou de régénération si les deux unités
-        existent ; ses fichiers vont dans un dossier temporaire privé, et
+        le plan de régénération si l'unité minuteur existe (son activation
+        appartient alors à l'utilisateur et reste telle quelle), sinon
+        celui d'installation, qui l'active ; ses fichiers vont dans un
+        dossier temporaire privé, et
         sa première commande est une passe à blanc de la copie, dont
-        l'échec arrête tout avant l'écriture des unités."""
+        l'échec arrête tout avant l'écriture des unités. Rend vrai si le
+        plan a tourné jusqu'au bout. Le Bilan de santé et l'ouverture de
+        TODO régénèrent par elle.
+
+        Sur NixOS, le plan n'écrit que la copie ; une fois qu'il a tourné
+        jusqu'au bout, l'extrait des unités à déclarer s'affiche."""
         etat = system_watch_service.etat()
         python = system_watch_service.choisir_python()
         texte = system_watch_copie.generer(version_erplibre(), _langue())
-        if etat["installe"]:
+        if etat["timer_present"]:
             planifier = system_watch_service.plan_regenerer
         else:
             planifier = system_watch_service.plan_installer
         with tempfile.TemporaryDirectory(prefix="erplibre_watch_") as dossier:
             res = planifier(etat, python, texte, dossier)
-            system_plan_menu.appliquer(self, res, RAISONS_WATCH, ALERTES_WATCH)
+            fait = system_plan_menu.appliquer(self, res, RAISONS_WATCH, ALERTES_WATCH)
+        extrait = res["details"].get("extrait_nix")
+        if fait and extrait:
+            system_plan_menu.afficher_nix(extrait)
+        return fait
 
     def _system_watch_verifications(self, reglages):
         """Les numéros des vérifications à basculer ; rend les réglages
