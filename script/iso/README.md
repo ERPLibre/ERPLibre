@@ -373,11 +373,16 @@ starts `erplibre-offline start --profile <key>`:
   `pacman -S`): it replaces the WKD sync that `--skip-wkd` skips, so that a
   packager key added or extended after the ISO was built refuses before
   the erase, not after. Before `pacman -S`, the package signature (the one
-  of the database, else the `.sig` next to the package) is checked by
-  `pacman-key --verify` against the live keyring alone: a signing key
-  missing from it refuses at once (code `28`), where `pacman -S` would first
-  look the key up remotely (WKD, keyserver) and only fail after its
-  timeouts.
+  of the database, else the `.sig` next to the package) is checked by `gpg
+  --verify` on pacman's keyring alone (`pacman-conf gpgdir`, no remote key
+  lookup): a signing key missing from it refuses at once (code `28`), where
+  `pacman -S` would first look the key up remotely (WKD, keyserver) and
+  only fail after its timeouts. The check also requires what `pacman -S`
+  requires, a good signature (`GOODSIG`) from a fully or ultimately valid
+  key (`TRUST_FULLY`, `TRUST_ULTIMATE`): a present key that is expired,
+  revoked or not valid enough refuses at the same step, with the same code.
+  `pacman-key --verify` is not used: in pacman 7.1 its validity check never
+  refuses.
 
 archinstall runs with `--offline --skip-ntp --skip-wkd`. The archinstall
 chroot shares the live network, so the ERPLibre stage reaches the proxy as

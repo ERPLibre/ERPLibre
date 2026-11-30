@@ -95,6 +95,49 @@ def bash(script, env=None):
 FAUSSE_SIGNATURE = "signature inventée".encode()
 KEYRING_FILE = "archlinux-keyring-20010203-1-any.pkg.tar.zst"
 
+# Des sorties d'état de gpg (--status-fd 1) inventées, de la forme que gpg
+# écrit : clé, empreinte et identité n'existent nulle part.
+_GPG_TETE = (
+    "[GNUPG:] NEWSIG cle@empaqueteur.invalid\n"
+    "[GNUPG:] KEY_CONSIDERED F1C7105E0000000000000000000000000BADC0DE 0\n"
+)
+_GPG_VALIDE = (
+    "[GNUPG:] VALIDSIG F1C7105E0000000000000000000000000BADC0DE"
+    " 2001-02-03 981158400 0 4 0 22 10 00"
+    " F1C7105E0000000000000000000000000BADC0DE\n"
+)
+_GPG_BONNE = (
+    "[GNUPG:] GOODSIG 000000000BADC0DE Empaqueteur Fictif"
+    " <cle@empaqueteur.invalid>\n"
+)
+GPG_CONFIANCE = (
+    _GPG_TETE + _GPG_BONNE + _GPG_VALIDE + "[GNUPG:] TRUST_FULLY 0 pgp\n"
+).encode()
+GPG_ULTIME = (
+    _GPG_TETE + _GPG_BONNE + _GPG_VALIDE + "[GNUPG:] TRUST_ULTIMATE 0 pgp\n"
+).encode()
+# Une bonne signature d'une clé présente mais que rien ne valide : gpg
+# rend 0, pacman -S la refuse.
+GPG_INDEFINIE = (
+    _GPG_TETE + _GPG_BONNE + _GPG_VALIDE + "[GNUPG:] TRUST_UNDEFINED 0 pgp\n"
+).encode()
+GPG_EXPIREE = (
+    _GPG_TETE
+    + "[GNUPG:] EXPKEYSIG 000000000BADC0DE Empaqueteur Fictif\n"
+    + _GPG_VALIDE
+    + "[GNUPG:] TRUST_FULLY 0 pgp\n"
+).encode()
+GPG_ABSENTE = (
+    "[GNUPG:] NEWSIG cle@empaqueteur.invalid\n"
+    "[GNUPG:] ERRSIG 000000000BADC0DE 22 10 00 981158400 9 -\n"
+    "[GNUPG:] NO_PUBKEY 000000000BADC0DE\n"
+).encode()
+
+
+def sortie_de(argv, gpg=GPG_CONFIANCE):
+    """La sortie d'un `run` simulé : l'état `gpg` pour gpg, rien sinon."""
+    return gpg if argv[0] == "gpg" else b""
+
 
 def make_keyring_repo(
     repo, pgpsig=True, sig_file=False, package_file=True, name=None
@@ -568,7 +611,7 @@ class FakeRun:
                 argv, 0, json.dumps(self.lsblk), ""
             )
         rc = 1 if argv[0] in self.echecs else 0
-        return subprocess.CompletedProcess(argv, rc, b"", b"")
+        return subprocess.CompletedProcess(argv, rc, sortie_de(argv), b"")
 
 
 class TestPlan(unittest.TestCase):
@@ -791,7 +834,14 @@ class TestPlan(unittest.TestCase):
                 (
                     1000.0,
                     True,
-                    ["date", "pacman", "pacman", "pacman-key", "pacman"],
+                    [
+                        "date",
+                        "pacman",
+                        "pacman",
+                        "pacman-conf",
+                        "gpg",
+                        "pacman",
+                    ],
                 ),
                 (3000.0, False, ["pacman", "pacman"]),
             ):
@@ -803,7 +853,9 @@ class TestPlan(unittest.TestCase):
                     rc = 0
                     if argv[:2] == ["pacman", "-Qu"] and not _r:
                         rc = 1
-                    return subprocess.CompletedProcess(argv, rc, b"", b"")
+                    return subprocess.CompletedProcess(
+                        argv, rc, sortie_de(argv), b""
+                    )
 
                 with unittest.mock.patch.object(
                     om.time, "time", return_value=heure
@@ -1101,9 +1153,9 @@ class TestPlan(unittest.TestCase):
             )
 
     def test_keyring_verified_before_install(self):
-        """La signature de la base est écrite, contrôlée par pacman-key
-        sur le fichier du dépôt, puis effacée ; pacman -S ne vient
-        qu'ensuite."""
+        """La signature de la base est écrite, contrôlée par gpg sur le
+        trousseau de pacman et le fichier du dépôt, puis effacée ; pacman
+        -S ne vient qu'ensuite."""
         with tempfile.TemporaryDirectory() as tmp:
             paths = self._paths(tmp)
             step = self._keyring_step(tmp, paths)
@@ -1111,17 +1163,23 @@ class TestPlan(unittest.TestCase):
 
             def run(argv, **_kw):
                 appels.append(list(argv))
-                if argv[0] == "pacman-key":
-                    signatures.append(Path(argv[2]).read_bytes())
-                return subprocess.CompletedProcess(argv, 0, b"", b"")
+                if argv[0] == "gpg":
+                    signatures.append(Path(argv[-2]).read_bytes())
+                return subprocess.CompletedProcess(
+                    argv, 0, sortie_de(argv), b""
+                )
 
             om.execute_plan(paths, [step], {"undo": []}, run, lambda _m: None)
-            verif = next(a for a in appels if a[0] == "pacman-key")
+            verif = next(a for a in appels if a[0] == "gpg")
             paquet = os.path.join(
                 step["repo"], "core", "os", "x86_64", KEYRING_FILE
             )
             self.assertEqual(
-                verif, om.keyring_verify_argv(step["sig"], paquet)
+                verif,
+                om.keyring_verify_argv(step["sig"], paquet, om.PACMAN_GPGDIR),
+            )
+            self.assertLess(
+                appels.index(om.PACMAN_GPGDIR_ARGV), appels.index(verif)
             )
             self.assertEqual(signatures, [FAUSSE_SIGNATURE])
             self.assertFalse(os.path.exists(step["sig"]))
@@ -1143,8 +1201,10 @@ class TestPlan(unittest.TestCase):
 
             def run(argv, **_kw):
                 appels.append(list(argv))
-                rc = 1 if argv[0] == "pacman-key" else 0
-                return subprocess.CompletedProcess(argv, rc, b"", b"")
+                rc = 2 if argv[0] == "gpg" else 0
+                return subprocess.CompletedProcess(
+                    argv, rc, sortie_de(argv, GPG_ABSENTE), b""
+                )
 
             with self.assertRaises(om.OfflineError) as ctx:
                 om.execute_plan(
@@ -1161,7 +1221,7 @@ class TestPlan(unittest.TestCase):
     def test_keyring_detached_sig_and_refusals(self):
         """Sans %PGPSIG%, le .sig voisin sert tel quel ; sans aucune
         signature, ou sans le fichier du paquet, refus sans lancer
-        pacman-key."""
+        gpg."""
         cas = (
             ({"pgpsig": False, "sig_file": True}, None),
             ({"pgpsig": False, "sig_file": False}, "unsigned"),
@@ -1178,11 +1238,9 @@ class TestPlan(unittest.TestCase):
                         om.execute_plan(
                             paths, [step], {"undo": []}, run, lambda _m: None
                         )
-                        verif = next(
-                            a for a in run.calls if a[0] == "pacman-key"
-                        )
-                        self.assertTrue(verif[2].endswith(".sig"))
-                        self.assertEqual(verif[2], verif[3] + ".sig")
+                        verif = next(a for a in run.calls if a[0] == "gpg")
+                        self.assertTrue(verif[-2].endswith(".sig"))
+                        self.assertEqual(verif[-2], verif[-1] + ".sig")
                         continue
                     with self.assertRaises(om.OfflineError) as ctx:
                         om.execute_plan(
@@ -1203,7 +1261,9 @@ class TestPlan(unittest.TestCase):
 
             def run(argv, **_kw):
                 rc = 1 if argv[:2] == ["pacman", "-S"] else 0
-                return subprocess.CompletedProcess(argv, rc, b"", b"")
+                return subprocess.CompletedProcess(
+                    argv, rc, sortie_de(argv), b""
+                )
 
             with self.assertRaises(om.OfflineError) as ctx:
                 om.execute_plan(
@@ -1213,9 +1273,110 @@ class TestPlan(unittest.TestCase):
             self.assertEqual(ctx.exception.details, {"step": "install"})
 
     def test_keyring_verify_argv(self):
+        """gpg directement, sur le trousseau de pacman, sans recherche de
+        clé distante, l'état sur la sortie standard."""
         self.assertEqual(
-            om.keyring_verify_argv("/run/s.sig", "/d/p.pkg.tar.zst"),
-            ["pacman-key", "--verify", "/run/s.sig", "/d/p.pkg.tar.zst"],
+            om.keyring_verify_argv(
+                "/run/s.sig", "/d/p.pkg.tar.zst", "/srv/trousseau-invente"
+            ),
+            [
+                "gpg",
+                "--homedir",
+                "/srv/trousseau-invente",
+                "--no-permission-warning",
+                "--batch",
+                "--no-auto-key-retrieve",
+                "--status-fd",
+                "1",
+                "--verify",
+                "/run/s.sig",
+                "/d/p.pkg.tar.zst",
+            ],
+        )
+        self.assertEqual(
+            om.keyring_verify_argv("/s", "/p")[2], "/etc/pacman.d/gnupg"
+        )
+
+    def test_keyring_trusted(self):
+        """Seules une bonne signature et une validité pleine ou ultime
+        passent ; le code 0 de gpg n'y suffit pas."""
+        for sortie, attendu in (
+            (GPG_CONFIANCE, True),
+            (GPG_ULTIME, True),
+            (GPG_INDEFINIE, False),
+            (GPG_INDEFINIE.replace(b"UNDEFINED", b"MARGINAL"), False),
+            (GPG_INDEFINIE.replace(b"UNDEFINED", b"NEVER"), False),
+            (GPG_EXPIREE, False),
+            (GPG_ABSENTE, False),
+            # Une validité sans bonne signature, ou l'inverse.
+            (_GPG_TETE.encode() + b"[GNUPG:] TRUST_FULLY 0 pgp\n", False),
+            ((_GPG_TETE + _GPG_BONNE + _GPG_VALIDE).encode(), False),
+            (b"", False),
+            # Une ligne humaine qui imite l'état ne compte pas.
+            (b"gpg: [GNUPG:] GOODSIG TRUST_FULLY\n", False),
+        ):
+            with self.subTest(sortie=sortie):
+                self.assertIs(
+                    om.keyring_trusted(sortie.decode()), attendu, sortie
+                )
+
+    def test_keyring_untrusted_refused_at_verify(self):
+        """Clé présente, signature bonne, validité insuffisante ou clé
+        expirée : gpg rend 0, le refus tombe pourtant à « verify », avant
+        pacman -S, la signature temporaire effacée."""
+        for sortie in (GPG_INDEFINIE, GPG_EXPIREE):
+            with self.subTest(sortie=sortie):
+                with tempfile.TemporaryDirectory() as tmp:
+                    paths = self._paths(tmp)
+                    step = self._keyring_step(tmp, paths)
+                    appels = []
+
+                    def run(argv, _s=sortie, _a=appels, **_kw):
+                        _a.append(list(argv))
+                        return subprocess.CompletedProcess(
+                            argv, 0, sortie_de(argv, _s), b""
+                        )
+
+                    with self.assertRaises(om.OfflineError) as ctx:
+                        om.execute_plan(
+                            paths, [step], {"undo": []}, run, lambda _m: None
+                        )
+                    self.assertEqual(
+                        ctx.exception.code, "keyring-update-failed"
+                    )
+                    self.assertEqual(
+                        ctx.exception.details,
+                        {
+                            "step": "verify",
+                            "cause": "untrusted",
+                            "package": KEYRING_FILE,
+                        },
+                    )
+                    self.assertNotIn(["pacman", "-S"], [a[:2] for a in appels])
+                    self.assertFalse(os.path.exists(step["sig"]))
+
+    def test_keyring_gpgdir_from_pacman_conf(self):
+        """Le trousseau est celui que nomme pacman-conf ; sans réponse,
+        celui par défaut."""
+        for rc, sortie, attendu in (
+            (0, b"/srv/trousseau-invente/\n", "/srv/trousseau-invente/"),
+            (0, b"\n", om.PACMAN_GPGDIR),
+            (1, b"/srv/ignore\n", om.PACMAN_GPGDIR),
+        ):
+            with self.subTest(rc=rc, sortie=sortie):
+
+                def run(argv, _rc=rc, _s=sortie, **_kw):
+                    return subprocess.CompletedProcess(argv, _rc, _s, b"")
+
+                self.assertEqual(
+                    om.pacman_gpgdir(run, lambda _m: None), attendu
+                )
+
+        def absent(argv, **_kw):
+            raise FileNotFoundError(argv[0])
+
+        self.assertEqual(
+            om.pacman_gpgdir(absent, lambda _m: None), om.PACMAN_GPGDIR
         )
 
     def test_repo_package_order_and_epoch(self):

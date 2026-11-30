@@ -45,7 +45,9 @@ Mise en service (start) :
   plus récent (keyring_argvs) : il remplace la synchronisation WKD
   qu'archinstall --skip-wkd saute. La signature du paquet du trousseau
   est d'abord contrôlée par le seul trousseau du live
-  (keyring_verify_argv), sans recherche de clé distante.
+  (keyring_verify_argv), sans recherche de clé distante, et doit venir
+  d'une clé de validité pleine (keyring_trusted), comme pacman -S
+  l'exigera ensuite.
 
 L'étape « clock » note dans l'état (« clock ») l'heure que le live ne
 tient pas d'une horloge juste : celle de la construction de l'ISO quand
@@ -259,6 +261,17 @@ KEYRING_PACKAGE = "archlinux-keyring"
 # La signature du paquet du trousseau, tirée de la base, écrite le temps
 # du contrôle : la partition du paquet est en lecture seule.
 KEYRING_SIG_NAME = "keyring.sig"
+# Le trousseau de pacman : ce que rend « pacman-conf gpgdir » (l'option
+# GPGDir de pacman.conf), ce répertoire quand elle ne répond pas.
+PACMAN_GPGDIR_ARGV = ["pacman-conf", "gpgdir"]
+PACMAN_GPGDIR = "/etc/pacman.d/gnupg"
+# Les lignes d'état de gpg (--status-fd) qu'une signature acceptée porte :
+# GOODSIG (bonne signature d'une clé ni expirée ni révoquée) et une
+# validité pleine ou ultime de la clé, seules acceptées par pacman. Toute
+# autre issue de signature la refuse.
+GPG_GOODSIG = "GOODSIG"
+GPG_TRUSTED = ("TRUST_FULLY", "TRUST_ULTIMATE")
+GPG_REFUSED = ("BADSIG", "EXPSIG", "EXPKEYSIG", "REVKEYSIG", "ERRSIG")
 # Les dépôts du paquet, dans l'ordre de pacman.conf : le premier qui
 # nomme un paquet est celui que pacman installe.
 REPOS = ("core", "extra", "multilib")
@@ -1352,20 +1365,61 @@ def keyring_argvs():
     )
 
 
-def keyring_verify_argv(sig, package):
-    """pacman-key --verify : la signature détachée `sig` du fichier
-    `package`, contrôlée par le trousseau du live seul.
+def keyring_verify_argv(sig, package, gpgdir=PACMAN_GPGDIR):
+    """gpg --verify de la signature détachée `sig` du fichier `package`,
+    par le seul trousseau de pacman (`gpgdir`), état écrit sur la sortie
+    standard (--status-fd 1) pour keyring_trusted.
 
-    pacman-key lance gpg --verify sur son répertoire (/etc/pacman.d/
-    gnupg), dont le gpg.conf qu'écrit pacman-key --init ne porte pas
-    auto-key-retrieve : une clé absente fait échouer gpg aussitôt, sans
-    recherche distante. Seul le code de gpg compte : le contrôle de
-    validité (TRUST_FULLY, TRUST_ULTIMATE) que pacman-key 7.1 écrit
-    après lui lit ${PIPESTATUS[1]} une fois PIPESTATUS remis à zéro par
-    le test précédent, et ne refuse jamais. Une bonne signature d'une
-    clé présente mais de validité insuffisante passe donc ; pacman -S
-    la refuse ensuite sans recherche distante (étape « install »)."""
-    return ["pacman-key", "--verify", sig, package]
+    gpg est appelé comme pacman-key l'appelle (--homedir du trousseau,
+    --no-permission-warning), sans passer par pacman-key : celui-ci
+    (pacman 7.1) lit ${PIPESTATUS[1]} une fois PIPESTATUS remis à zéro
+    par le test précédent, et son contrôle de validité ne refuse jamais.
+    --no-auto-key-retrieve : une clé absente fait échouer gpg aussitôt,
+    sans recherche distante (WKD, serveur de clés) ; --batch : aucune
+    question."""
+    return [
+        "gpg",
+        "--homedir",
+        gpgdir,
+        "--no-permission-warning",
+        "--batch",
+        "--no-auto-key-retrieve",
+        "--status-fd",
+        "1",
+        "--verify",
+        sig,
+        package,
+    ]
+
+
+def keyring_trusted(sortie):
+    """Vrai si la sortie d'état de gpg (keyring_verify_argv) dit la
+    signature acceptée : au moins un GOODSIG, aucune issue refusée
+    (GPG_REFUSED), et chaque ligne TRUST_* de validité pleine ou ultime.
+
+    gpg rend 0 pour une bonne signature d'une clé présente quelle que soit
+    sa validité (TRUST_UNDEFINED, TRUST_MARGINAL, TRUST_NEVER) ; pacman -S
+    la refuse. Le code de gpg ne suffit donc pas, ces lignes tranchent."""
+    mots = [
+        ligne.split()[1]
+        for ligne in sortie.splitlines()
+        if ligne.startswith("[GNUPG:] ") and len(ligne.split()) > 1
+    ]
+    confiance = [m for m in mots if m.startswith("TRUST_")]
+    return (
+        GPG_GOODSIG in mots
+        and not any(m in GPG_REFUSED for m in mots)
+        and bool(confiance)
+        and all(m in GPG_TRUSTED for m in confiance)
+    )
+
+
+def pacman_gpgdir(run, log):
+    """Le trousseau de pacman selon « pacman-conf gpgdir », PACMAN_GPGDIR
+    quand la commande échoue ou ne rend rien."""
+    ok, sortie = _run_out(run, PACMAN_GPGDIR_ARGV, log)
+    lignes = sortie.strip().splitlines() if ok else []
+    return lignes[0].strip() if lignes and lignes[0].strip() else PACMAN_GPGDIR
 
 
 def record_plan(paths, manifest):
@@ -1552,6 +1606,14 @@ def read_boot_clock(files):
 
 
 def _run_ok(run, argv, log):
+    """Lance `argv`, sortie et erreurs dans le journal ; vrai sur le code 0."""
+    return _run_out(run, argv, log)[0]
+
+
+def _run_out(run, argv, log):
+    """(code 0, sortie standard et erreur mêlées, en texte) de `argv`, la
+    sortie recopiée ligne à ligne dans le journal ; (False, "") si la
+    commande ne se lance pas."""
     log("$ " + " ".join(argv))
     try:
         res = run(
@@ -1563,13 +1625,13 @@ def _run_ok(run, argv, log):
         )
     except OSError as exc:
         log(f"cannot run {argv[0]}: {exc}")
-        return False
+        return False, ""
     sortie = res.stdout or b""
     if isinstance(sortie, bytes):
         sortie = sortie.decode("utf-8", "replace")
     for ligne in sortie.splitlines():
         log(f"  {ligne}")
-    return res.returncode == 0
+    return res.returncode == 0, sortie
 
 
 def _lsblk(run):
@@ -1739,7 +1801,9 @@ def _keyring_verify(step, run, log):
     """Vérifie, par le seul trousseau du live, la signature du paquet du
     trousseau que le dépôt du paquet (step["repo"]) sert ; OfflineError
     (étape « verify ») si la base ne le nomme pas, si son fichier ou sa
-    signature manque, ou si pacman-key la refuse.
+    signature manque, si gpg la refuse, ou si la clé qui l'a faite n'est
+    pas de validité pleine (keyring_trusted, cause « untrusted ») : le
+    refus que pacman -S opposerait à l'étape « install » est dit ici.
 
     La signature de la base est écrite dans step["sig"] (la partition est
     en lecture seule), puis effacée ; sans elle, le .sig voisin du paquet
@@ -1768,8 +1832,9 @@ def _keyring_verify(step, run, log):
             "keyring-update-failed", step="verify", cause="unsigned"
         )
     try:
-        ok = _run_ok(
-            run, keyring_verify_argv(signature, trouve["package"]), log
+        gpgdir = pacman_gpgdir(run, log)
+        ok, sortie = _run_out(
+            run, keyring_verify_argv(signature, trouve["package"], gpgdir), log
         )
     finally:
         if ecrite:
@@ -1777,11 +1842,17 @@ def _keyring_verify(step, run, log):
                 os.unlink(ecrite)
             except OSError:
                 pass
+    paquet = os.path.basename(trouve["package"])
     if not ok:
+        raise OfflineError(
+            "keyring-update-failed", step="verify", package=paquet
+        )
+    if not keyring_trusted(sortie):
         raise OfflineError(
             "keyring-update-failed",
             step="verify",
-            package=os.path.basename(trouve["package"]),
+            cause="untrusted",
+            package=paquet,
         )
 
 
@@ -1791,10 +1862,10 @@ def _keyring_update(step, run, log):
     signature du nouveau trousseau ne se vérifie pas par l'actuel
     (_keyring_verify), auquel cas pacman -S n'est pas lancé.
 
-    Le contrôle ne couvre que ce que gpg refuse : une clé présente mais
-    expirée, ou de validité insuffisante (keyring_verify_argv), passe
-    pacman-key et reste refusée par pacman -S, qui rend alors la même
-    erreur, étape « install »."""
+    Le contrôle exige ce que pacman -S exigera : une clé absente, expirée,
+    révoquée ou de validité insuffisante refuse à l'étape « verify ». Un
+    refus à l'étape « install » vient de pacman -S lui-même (base, disque,
+    script d'installation du paquet)."""
     sync, controle, maj = keyring_argvs()
     if not _run_ok(run, sync, log):
         raise OfflineError("keyring-update-failed", step="sync")

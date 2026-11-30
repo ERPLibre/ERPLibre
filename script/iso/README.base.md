@@ -678,11 +678,16 @@ starts `erplibre-offline start --profile <key>`:
   `pacman -S`): it replaces the WKD sync that `--skip-wkd` skips, so that a
   packager key added or extended after the ISO was built refuses before
   the erase, not after. Before `pacman -S`, the package signature (the one
-  of the database, else the `.sig` next to the package) is checked by
-  `pacman-key --verify` against the live keyring alone: a signing key
-  missing from it refuses at once (code `28`), where `pacman -S` would first
-  look the key up remotely (WKD, keyserver) and only fail after its
-  timeouts.
+  of the database, else the `.sig` next to the package) is checked by `gpg
+  --verify` on pacman's keyring alone (`pacman-conf gpgdir`, no remote key
+  lookup): a signing key missing from it refuses at once (code `28`), where
+  `pacman -S` would first look the key up remotely (WKD, keyserver) and
+  only fail after its timeouts. The check also requires what `pacman -S`
+  requires, a good signature (`GOODSIG`) from a fully or ultimately valid
+  key (`TRUST_FULLY`, `TRUST_ULTIMATE`): a present key that is expired,
+  revoked or not valid enough refuses at the same step, with the same code.
+  `pacman-key --verify` is not used: in pacman 7.1 its validity check never
+  refuses.
 
 archinstall runs with `--offline --skip-ntp --skip-wkd`. The archinstall
 chroot shares the live network, so the ERPLibre stage reaches the proxy as
@@ -895,10 +900,16 @@ sinon). Il lance ensuite `erplibre-offline start --profile <clé>` :
   `--skip-wkd` saute, pour qu'une clé d'empaqueteur ajoutée ou prolongée
   après la construction de l'ISO refuse avant l'effacement, et non après.
   Avant `pacman -S`, la signature du paquet (celle de la base, sinon le
-  `.sig` voisin du paquet) est vérifiée par `pacman-key --verify` contre le
-  seul trousseau du live : une clé de signature qui en est absente refuse
-  aussitôt (code `28`), là où `pacman -S` chercherait d'abord la clé à
-  distance (WKD, serveur de clés) et n'échouerait qu'au bout de ses délais.
+  `.sig` voisin du paquet) est vérifiée par `gpg --verify` sur le seul
+  trousseau de pacman (`pacman-conf gpgdir`, sans recherche de clé
+  distante) : une clé de signature qui en est absente refuse aussitôt (code
+  `28`), là où `pacman -S` chercherait d'abord la clé à distance (WKD,
+  serveur de clés) et n'échouerait qu'au bout de ses délais. Le contrôle
+  exige aussi ce que `pacman -S` exige, une bonne signature (`GOODSIG`)
+  d'une clé de validité pleine ou ultime (`TRUST_FULLY`, `TRUST_ULTIMATE`) :
+  une clé présente mais expirée, révoquée ou de validité insuffisante
+  refuse à la même étape, avec le même code. `pacman-key --verify` n'est
+  pas employé : dans pacman 7.1, son contrôle de validité ne refuse jamais.
 
 archinstall tourne avec `--offline --skip-ntp --skip-wkd`. Le chroot
 d'archinstall partage le réseau du live : l'étape ERPLibre joint donc aussi
