@@ -26,6 +26,7 @@ chaînes du moteur passent par todo_i18n.
 """
 
 import dataclasses
+import posixpath
 import re
 from typing import Callable, ClassVar
 
@@ -44,6 +45,17 @@ MENUS_PAR_GENRE = {
 CIBLES = ("url", "hote", "tls", "fichier", "aucune")
 
 TYPES_QUESTION = ("int", "duree", "choix", "texte", "bool")
+
+# Le code de sortie d'un lancement que le moteur arrête à sa durée
+# maximale (Outil.duree_max), celui que rend « timeout » de coreutils.
+CODE_DUREE_MAX = 124
+
+# Les sous-dossiers du dossier privé qu'un volume de mode conteneur ne peut
+# pas prendre : ils portent les rapports, les scénarios, une installation
+# locale ou la configuration d'un service.
+VOLUMES_RESERVES = frozenset(
+    {"reports", "scenarios", "bin", "venv", "npm", "src", "gems", "home"}
+)
 
 # Les catégories, dans l'ordre du menu. La clé est AUSSI le nom du module de
 # external_tools_specs/ qui en déclare les outils ; le titre passe par t().
@@ -241,7 +253,8 @@ class Venv:
     """Un environnement virtuel Python dans le dossier privé de l'outil.
 
     `exigences` : des « paquet==version », épinglées. `python_min` : la
-    version minimale de l'interprète. `binaires_seuls` passe
+    version minimale de l'interprète ; `python_max`, la borne EXCLUE
+    ((3, 15) admet 3.14 et refuse 3.15), ou None. `binaires_seuls` passe
     « --only-binary=:all: » à pip, pour refuser une compilation.
     """
 
@@ -250,6 +263,7 @@ class Venv:
     executable: str
     python_min: tuple = (3, 10)
     binaires_seuls: bool = False
+    python_max: tuple = None
     nom: str = "venv"
 
 
@@ -259,8 +273,9 @@ class Npm:
 
     `paquet`@`version` est épinglé (--save-exact) ; `supplements` : d'autres
     « paquet@version » posés avec lui. `node_min` : la version minimale de
-    Node, sinon mise, sinon le conteneur. `npmrc` : le contenu du .npmrc du
-    projet (un registre de portée), ou None.
+    Node, sinon mise, sinon le conteneur ; `node_max`, la borne EXCLUE
+    ((23,) admet 22.x et refuse 23), ou None. `npmrc` : le contenu du
+    .npmrc du projet (un registre de portée), ou None.
     """
 
     TYPE: ClassVar[str] = "npm"
@@ -270,6 +285,7 @@ class Npm:
     node_min: tuple
     supplements: tuple = ()
     npmrc: str = None
+    node_max: tuple = None
     nom: str = "npm"
 
 
@@ -279,7 +295,8 @@ class Git:
 
     `executable` : son chemin dans le clone. `etapes` : des commandes
     lancées dans le clone après lui (« npm ci », « bundle install ») ;
-    `node_min` les préfixe du Node choisi quand elles en demandent un.
+    `node_min` les préfixe du Node choisi quand elles en demandent un, et
+    `node_max` en exclut les versions à partir de cette borne.
     `environnement` : des variables posées aux étapes et à l'exécution, où
     « {dossier} » vaut le clone et « {prive} » le dossier privé de l'outil.
     """
@@ -291,6 +308,7 @@ class Git:
     etapes: tuple = ()
     node_min: tuple = None
     environnement: dict = dataclasses.field(default_factory=dict)
+    node_max: tuple = None
     nom: str = "source"
 
 
@@ -315,7 +333,13 @@ class Conteneur:
     `rapports` : le point de montage du dossier reports/ dans le conteneur.
     `options` : des options de « run » ajoutées (« --shm-size=1g »).
     `navigateur` : le chemin du Chromium de l'image, pour un outil qui en
-    demande un.
+    demande un. `volumes` : {sous-dossier privé: chemin du conteneur},
+    des dossiers de private/external_tools/<clé>/ montés en écriture et
+    créés s'ils manquent, qui survivent au conteneur (une collection de
+    modèles, un cache). `reseau_hote` : faux, le moteur ne propose jamais
+    « --network=host » pour une cible en boucle locale ; pour un outil qui
+    ouvre dans le conteneur un service à l'écoute de toutes ses interfaces,
+    que le réseau de l'hôte publierait.
     """
 
     TYPE: ClassVar[str] = "conteneur"
@@ -323,6 +347,8 @@ class Conteneur:
     rapports: str = "/reports"
     options: tuple = ()
     navigateur: str = "/usr/bin/chromium"
+    volumes: dict = dataclasses.field(default_factory=dict)
+    reseau_hote: bool = True
     nom: str = "container"
 
 
@@ -333,7 +359,8 @@ class ImageLocale:
     Pour un outil dont l'image publiée embarque Chrome : le Dockerfile part
     de Node sur Debian et pose le Chromium de Debian. L'étiquette est
     « erplibre/<clé>:<version> » (etiquette_locale) ; `arguments_build`
-    devient des « --build-arg ».
+    devient des « --build-arg ». `volumes` et `reseau_hote` : comme pour
+    Conteneur.
     """
 
     TYPE: ClassVar[str] = "image_locale"
@@ -342,6 +369,8 @@ class ImageLocale:
     options: tuple = ()
     arguments_build: dict = dataclasses.field(default_factory=dict)
     navigateur: str = "/usr/bin/chromium"
+    volumes: dict = dataclasses.field(default_factory=dict)
+    reseau_hote: bool = True
     nom: str = "local-image"
 
 
@@ -404,12 +433,22 @@ class Port:
     question: object
 
 
+# Les alphabets d'un Secret : lettres et chiffres par défaut, ou des
+# chiffres hexadécimaux en minuscules pour un service qui exige cette forme.
+ALPHABETS_SECRET = ("alnum", "hex")
+
+
 @dataclasses.dataclass(frozen=True)
 class Secret:
-    """Un secret du .env, tiré au premier déploiement et jamais réécrit."""
+    """Un secret du .env, tiré au premier déploiement et jamais réécrit.
+
+    `alphabet` parmi ALPHABETS_SECRET. Une valeur déjà présente au .env se
+    garde telle quelle, même d'une autre forme.
+    """
 
     variable: str
     longueur: int = 32
+    alphabet: str = "alnum"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -438,7 +477,12 @@ class Service:
     (une URL publique), où `contexte` porte « interface », « ports »,
     « ancien » et « url ». `exposition_confirmee` : une interface sans
     garde, dont l'exposition au réseau se confirme ; `exposition` dit le
-    danger propre à l'outil.
+    danger propre à l'outil. `indice_demarrage` : un Texte affiché après
+    chaque démarrage, qui n'a pas trait à un compte (le réseau du
+    conteneur, ce que l'interface lance). `image_locale` : l'ImageLocale
+    dont l'étiquette figure dans `images`, construite par le moteur depuis
+    conf/external_tools/<clé>/Dockerfile avant chaque déploiement et
+    jamais tirée d'un registre.
     """
 
     projet: str
@@ -454,6 +498,8 @@ class Service:
     exposition_confirmee: bool = False
     exposition: Texte = None
     env: Callable = None
+    indice_demarrage: Texte = None
+    image_locale: ImageLocale = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -485,7 +531,8 @@ class Contexte:
     vu du processus, d'un fichier que `fichiers` a écrit à côté du rapport.
     `scenario` : le script de l'opérateur choisi, vu du processus, ou None.
     `navigateur` : le chemin du Chromium, ou None. `souche` : la souche du
-    rapport sur l'hôte.
+    rapport sur l'hôte. `langue` : celle du CLI (« fr », « en »), que
+    dire() applique à un Texte.
     """
 
     cle: str
@@ -500,6 +547,25 @@ class Contexte:
     scenario: str = None
     conteneur: bool = False
     dossier: str = None
+    langue: str = "fr"
+
+    def dire(self, texte, **valeurs):
+        """`texte` (un Texte) dans la langue du lancement, `valeurs`
+        posées par str.format quand il y en a."""
+        rendu = tr(texte, self.langue)
+        return rendu.format(**valeurs) if valeurs else rendu
+
+
+@dataclasses.dataclass(frozen=True)
+class Ailleurs:
+    """Une ligne de `apres` qui dit où le résultat est parti, quand il ne
+    s'écrit pas sous la souche (téléversé vers un serveur, par exemple).
+
+    Le moteur l'affiche comme un rapport : un lancement de code admis qui
+    en rend une réussit, même sans fichier.
+    """
+
+    texte: str
 
 
 @dataclasses.dataclass(frozen=True)
@@ -509,7 +575,20 @@ class Outil:
     `arguments(ctx)` rend (arguments, variables) ; `fichiers(ctx)` rend
     {nom: contenu} écrits à côté du rapport avant le lancement ;
     `apres(ctx, code)` rend des lignes à afficher (chemins de rapports ou
-    messages). `rapports` : les suffixes attendus après la souche.
+    messages), chacune une str ou un Ailleurs. `rapports` : les suffixes
+    attendus après la souche. `codes_constat` : les codes de sortie, non
+    nuls, par lesquels l'outil dit avoir TROUVÉ quelque chose, rapport
+    complet (des liens cassés, des seuils franchis). `sortie_standard` :
+    l'extension du fichier qui reçoit la sortie standard de l'outil
+    (« .txt », « .json »), en local comme en conteneur ;
+    `erreurs_standard`, celle de sa sortie d'erreur, qui sinon s'affiche ;
+    `sortie_ecran` : la sortie standard capturée s'affiche aussi. La sortie
+    d'erreur capturée ne prouve jamais un rapport ; la sortie standard non
+    plus quand `rapports` attend un autre suffixe : elle n'est alors que la
+    console de l'outil (captures_console du moteur).
+    `duree_max` : la variable d'une Question « duree » qui borne le
+    lancement ; le moteur arrête l'outil à l'échéance (code
+    CODE_DUREE_MAX).
     `navigateur` : l'outil pilote Chromium. `scenarios` : les extensions
     des scripts de l'opérateur rangés dans scenarios/, proposés à côté du
     scénario généré ; vide, aucun choix. `licences_images` : {image: SPDX}
@@ -541,6 +620,11 @@ class Outil:
     licences_images: dict = dataclasses.field(default_factory=dict)
     note: Texte = None
     depot: str = None
+    codes_constat: tuple = ()
+    sortie_standard: str = None
+    erreurs_standard: str = None
+    sortie_ecran: bool = True
+    duree_max: str = None
 
 
 # ----------------------------------------------------------------------
@@ -554,6 +638,8 @@ _EXIGENCE = re.compile(
     r"==[0-9][0-9A-Za-z.+!-]*$"
 )
 _DUREE = re.compile(r"^(\d+)(ms|s|m|h)$")
+_EXTENSION = re.compile(r"^\.[a-z0-9]{1,8}$")
+_VOLUME = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
 _VERSION_NPM = re.compile(r"^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$")
 _PAQUET_NPM = re.compile(
     r"^(@[a-z0-9][\w.-]*/)?[a-zA-Z0-9][\w.-]*@\d+\.\d+\.\d+"
@@ -670,6 +756,8 @@ def textes(outil):
             trouves.append(outil.service.admin.indice)
         if outil.service.exposition:
             trouves.append(outil.service.exposition)
+        if outil.service.indice_demarrage:
+            trouves.append(outil.service.indice_demarrage)
     return trouves
 
 
@@ -714,6 +802,10 @@ def _erreurs_mode(outil, mode):
             if arch not in mode.sha256:
                 erreurs.append(f"{nom}: no sha256 for {arch}")
     elif mode.TYPE == "venv":
+        if mode.python_max and tuple(mode.python_max) <= tuple(
+            mode.python_min
+        ):
+            erreurs.append(f"{nom}: python_max not above python_min")
         for exigence in mode.exigences:
             if not exigence_epinglee(exigence):
                 erreurs.append(f"{nom}: requirement not pinned {exigence!r}")
@@ -728,6 +820,8 @@ def _erreurs_mode(outil, mode):
         if not mode.node_min:
             erreurs.append(f"{nom}: no node_min")
     elif mode.TYPE == "git":
+        if mode.node_max and not mode.node_min:
+            erreurs.append(f"{nom}: node_max without node_min")
         if not reference_epinglee(mode.reference):
             erreurs.append(f"{nom}: floating reference {mode.reference!r}")
         if not mode.depot.startswith("https://"):
@@ -745,7 +839,60 @@ def _erreurs_mode(outil, mode):
     elif mode.TYPE == "perso":
         if not callable(mode.commandes) or not callable(mode.executable):
             erreurs.append(f"{nom}: commandes and executable must be callable")
+    if mode.TYPE in ("npm", "git") and mode.node_max and mode.node_min:
+        if tuple(mode.node_max) <= tuple(mode.node_min):
+            erreurs.append(f"{nom}: node_max not above node_min")
+    if mode.TYPE in ("conteneur", "image_locale"):
+        erreurs += _erreurs_volumes(nom, mode)
+        if not mode.reseau_hote and any(
+            _RESEAU_HOTE.match(str(o)) for o in mode.options
+        ):
+            erreurs.append(f"{nom}: host network with reseau_hote=False")
     return erreurs
+
+
+# Une option de « run » qui met le conteneur sur le réseau de l'hôte.
+_RESEAU_HOTE = re.compile(r"^--(network|net)=host$")
+
+
+def _erreurs_volumes(nom, mode):
+    """Les défauts des volumes d'un mode conteneur : un nom simple hors de
+    VOLUMES_RESERVES, monté sur un chemin absolu sans « .. », ni « : » ni
+    « , », qui n'est ni la racine, ni dans le montage des rapports ou des
+    scénarios, ni la destination d'un autre volume. Les chemins se
+    comparent normalisés : « /reports/ » et « /reports/./x » sont bien
+    dans les rapports."""
+    erreurs = []
+    reserves = [_chemin_conteneur(mode.rapports), "/scenarios"]
+    vus = set()
+    for sous, interieur in mode.volumes.items():
+        if not _VOLUME.match(sous) or sous in VOLUMES_RESERVES:
+            erreurs.append(f"{nom}: volume folder {sous!r}")
+        brut = str(interieur or "")
+        chemin = _chemin_conteneur(brut)
+        if (
+            not brut.startswith("/")
+            or ".." in brut.split("/")
+            or ":" in brut
+            or "," in brut
+            or chemin == "/"
+            or any(_sous_chemin(chemin, r) for r in reserves)
+        ):
+            erreurs.append(f"{nom}: volume mount point {interieur!r}")
+        elif chemin in vus:
+            erreurs.append(f"{nom}: volume mount point {interieur!r} twice")
+        vus.add(chemin)
+    return erreurs
+
+
+def _chemin_conteneur(chemin):
+    """Le chemin absolu normalisé, sans « // » de tête ni « / » final."""
+    return "/" + posixpath.normpath("/" + str(chemin or "")).lstrip("/")
+
+
+def _sous_chemin(chemin, parent):
+    """`chemin` est-il `parent` ou l'un de ses descendants ?"""
+    return chemin == parent or chemin.startswith(parent.rstrip("/") + "/")
 
 
 def valider_outil(outil):
@@ -839,9 +986,64 @@ def valider_outil(outil):
                 erreurs.append(f"{outil.cle}: secret {secret.variable}")
         if not service.sonde.startswith("/"):
             erreurs.append(f"{outil.cle}: probe path must start with /")
+        for secret in service.secrets:
+            if secret.alphabet not in ALPHABETS_SECRET:
+                erreurs.append(
+                    f"{outil.cle}: secret alphabet {secret.alphabet!r}"
+                )
+        locales = [i for i in service.images if i.startswith("erplibre/")]
+        attendue = (
+            etiquette_locale(outil.cle, service.image_locale)
+            if service.image_locale
+            else None
+        )
+        if attendue and attendue not in service.images:
+            erreurs.append(f"{outil.cle}: image_locale not in images")
+        for image in locales:
+            if image != attendue:
+                erreurs.append(
+                    f"{outil.cle}: {image} is built by nothing (image_locale)"
+                )
+        if outil.intrusif and not service.exposition_confirmee:
+            erreurs.append(
+                f"{outil.cle}: an intrusive service needs exposition_confirmee"
+            )
     for extension in outil.scenarios:
-        if not re.match(r"^\.[a-z0-9]{1,8}$", extension):
+        if not _EXTENSION.match(extension):
             erreurs.append(f"{outil.cle}: scenario extension {extension!r}")
+    erreurs += _erreurs_lancement(outil)
+    return erreurs
+
+
+def _erreurs_lancement(outil):
+    """Les défauts des champs qui règlent le lancement : codes de constat,
+    sorties capturées, durée maximale."""
+    erreurs = []
+    for code in outil.codes_constat:
+        if not isinstance(code, int) or not 1 <= code <= 255:
+            erreurs.append(f"{outil.cle}: codes_constat {code!r}")
+        elif code == CODE_DUREE_MAX and outil.duree_max:
+            erreurs.append(
+                f"{outil.cle}: codes_constat takes the timeout code"
+            )
+    for champ in ("sortie_standard", "erreurs_standard"):
+        extension = getattr(outil, champ)
+        if extension is not None and not _EXTENSION.match(extension):
+            erreurs.append(f"{outil.cle}: {champ} {extension!r}")
+    if outil.erreurs_standard and not outil.sortie_standard:
+        erreurs.append(f"{outil.cle}: erreurs_standard needs sortie_standard")
+    if (
+        outil.sortie_standard
+        and outil.sortie_standard == outil.erreurs_standard
+    ):
+        erreurs.append(f"{outil.cle}: stdout and stderr share a file")
+    if outil.duree_max is not None:
+        questions = {q.variable: q for q in outil.options}
+        question = questions.get(outil.duree_max)
+        if question is None or question.type != "duree":
+            erreurs.append(
+                f"{outil.cle}: duree_max must name a duration question"
+            )
     return erreurs
 
 

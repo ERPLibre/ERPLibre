@@ -51,6 +51,7 @@ import click
 
 from script.todo import container_runtime, todo_install, todo_journal
 from script.todo import external_tools as et
+from script.todo import external_tools_moteur as mo
 from script.todo.external_tools_spec import TYPES_LOCAUX, tr
 from script.todo.external_tools_specs import choix_menu
 from script.todo.system_menu import octets
@@ -371,12 +372,15 @@ class ExternalToolsMenuMixin:
             return self._is_yes_default_yes(reponse)
         return self._is_yes(reponse)
 
-    def _ext_lancer(self, cmd, env=None, cwd=None, stdin=None, sortie=None):
+    def _ext_lancer(
+        self, cmd, env=None, cwd=None, stdin=None, sortie=None, delai=None
+    ):
         """Affiche `cmd`, la lance sortie au terminal et au journal ; rend
         son code.
 
         `env` ne porte que les variables à AJOUTER à l'environnement ;
-        `sortie`, une liste, reçoit les lignes de la commande.
+        `sortie`, une liste, reçoit les lignes de la commande ; `delai`, en
+        secondes, l'arrête à l'échéance (todo_journal.CODE_DELAI).
         """
         print(f"  {t('Will execute:')} {shlex.join(cmd)}")
         sys.stdout.flush()
@@ -389,6 +393,8 @@ class ExternalToolsMenuMixin:
             options["stdin"] = stdin
         if sortie is not None:
             options["sortie"] = sortie
+        if delai:
+            options["delai"] = delai
         return todo_journal.lancer_journalise(cmd, **options)
 
     def _ext_fiche_silencieuse(self, cle=None):
@@ -601,8 +607,19 @@ class ExternalToolsMenuMixin:
     # Le déploiement d'un service compose
 
     def _ext_deployer(self, cle):
-        """Questions, gabarit et .env, puis pull et up -d."""
+        """Questions, gabarit et .env, image construite ici s'il y en a
+        une, puis pull et up -d.
+
+        La note de la fiche se dit d'abord, puis, pour un outil intrusif,
+        la mise en garde de son interface (_ext_service_intrusif).
+        """
         outil = et.OUTILS[cle]
+        fiche_outil = et.registre().get(cle)
+        if fiche_outil and fiche_outil.note and not fiche_outil.menu:
+            print(f"ℹ {self._ext_tr(fiche_outil.note)}")
+        if not self._ext_service_intrusif(cle):
+            print(t("Nothing to do."))
+            return False
         deja = et.deploye(cle)
         # Un redéploiement reste sur le moteur du déploiement ; un premier
         # déploiement le choisit, et le retient.
@@ -655,12 +672,73 @@ class ExternalToolsMenuMixin:
         )
         print(f"✅ {t('Configuration written:')} {chemin}")
         et.retenir(cle, moteur=fiche["moteur"])
-        if self._ext_compose(fiche, cle, ["pull"]) != 0:
-            print(f"❌ {t('Pulling the images failed.')}")
+        if not self._ext_images_service(fiche, cle):
             return False
         if not self._ext_up(fiche, cle):
             return False
         return self._ext_apres_demarrage(fiche, cle, valeurs)
+
+    def _ext_images_service(self, fiche, cle):
+        """Les images du service, prêtes avant « up » ; True si tout est là.
+
+        Sans image construite ici, « compose pull ». Avec une
+        (Service.image_locale) : la construction par le moteur lui-même
+        (« build », sans buildx ni bake, aucune image d'outil de
+        construction tirée en plus), puis le tirage des seules images
+        publiées ; le gabarit porte « pull_policy: never » pour la locale.
+        """
+        fiche_outil = et.registre().get(cle)
+        locale = mo.image_service_locale(fiche_outil) if fiche_outil else None
+        if not locale:
+            if self._ext_compose(fiche, cle, ["pull"]) != 0:
+                print(f"❌ {t('Pulling the images failed.')}")
+                return False
+            return True
+        if not os.path.isfile(os.path.join(et.chemin_conf(cle), "Dockerfile")):
+            print(f"❌ {t('The Dockerfile of this tool is missing.')}")
+            return False
+        print(t("Builds {image}: a few minutes, once.").format(image=locale))
+        commande = mo.commande_build(
+            fiche, cle, fiche_outil.service.image_locale
+        )
+        if self._ext_lancer(commande) != 0:
+            print(f"❌ {t('Building the image failed.')}")
+            return False
+        for image in mo.images_service_a_tirer(fiche_outil):
+            if self._ext_lancer(mo.commande_pull(fiche, image)) != 0:
+                print(f"❌ {t('Pulling the images failed.')}")
+                return False
+        return True
+
+    def _ext_service_intrusif(self, cle):
+        """True si l'interface web peut se déployer ou démarrer.
+
+        Pour un outil intrusif dont l'interface lance elle-même ses tests :
+        ce qui part d'elle échappe à la garde et aux plafonds de la ligne
+        de commande. La mise en garde des cibles autorisées se redit à
+        chaque déploiement et à chaque démarrage, et l'opérateur la
+        confirme.
+        """
+        fiche = et.registre().get(cle)
+        if not fiche or not fiche.intrusif or not fiche.service:
+            return True
+        print(
+            "⚠ "
+            + t("{outil} is intrusive: it loads or probes its target.").format(
+                outil=fiche.libelle
+            )
+        )
+        print(
+            "  "
+            + t(
+                "Tests started from its web interface skip the guard and the"
+                " caps of Run an analysis."
+            )
+        )
+        print(
+            "  " + t("Only systems you own or have written authorisation for.")
+        )
+        return self._ext_oui(t("Continue? (y/N): "), False)
 
     def _ext_echec_demarrage(self, sortie=()):
         """Dit l'échec d'un « up -d », et la cause qu'on ne devine pas.
@@ -945,7 +1023,9 @@ class ExternalToolsMenuMixin:
                 if not self._ext_oui(t("Deploy anyway? (y/N): "), False):
                     return None
             for secret in manquants:
-                nouvelles[secret.variable] = et.mot_de_passe(secret.longueur)
+                nouvelles[secret.variable] = et.mot_de_passe(
+                    secret.longueur, secret.alphabet
+                )
         if service.env:
             hote = et.adresse_cliente(interface)
             nouvelles.update(
@@ -1095,7 +1175,10 @@ class ExternalToolsMenuMixin:
             else:
                 self._ext_avertir_admin_defaut()
         fiche = et.registre().get(cle)
-        admin = fiche.service.admin if fiche and fiche.service else None
+        service = fiche.service if fiche else None
+        if service and service.indice_demarrage:
+            print(f"  {self._ext_tr(service.indice_demarrage)}")
+        admin = service.admin if service else None
         if admin:
             print(f"  {self._ext_tr(admin.indice)}")
             if admin.variable:
@@ -1182,6 +1265,9 @@ class ExternalToolsMenuMixin:
                     outil=self._ext_libelle(cle)
                 )
             )
+            return False
+        if not self._ext_service_intrusif(cle):
+            print(t("Nothing to do."))
             return False
         fiche = self._ext_fiche_compose(cle)
         if fiche is None:
@@ -2191,8 +2277,8 @@ class ExternalToolsMenuMixin:
         print(
             "    - "
             + t(
-                "about 165 MB of packages, then Chrome (about 400 MB) in the"
-                " same project"
+                "about 165 MB of packages; the browser is the distribution's"
+                " Chromium, never a downloaded Chrome"
             )
         )
         if node and node >= et.NODE_MINIMUM:
@@ -2255,7 +2341,9 @@ class ExternalToolsMenuMixin:
             print(f"✅ {t('Mode remembered:')} {t(LIBELLES_MODE[mode])}")
 
     def _ext_wec_npm(self):
-        """Le projet npm isolé, puis le navigateur dans son cache."""
+        """Le projet npm isolé, sans navigateur téléchargé : le collecteur
+        pilote le Chromium de la distribution (environnement_npm), et un
+        Chrome for Testing resté dans et.cache_navigateur_npm s'efface."""
         node = et.version_node()
         if node and node >= et.NODE_MINIMUM and shutil.which("npm"):
             choix = "systeme"
@@ -2287,23 +2375,26 @@ class ExternalToolsMenuMixin:
             )
             return False
         dossier = et.creer_dossier_prive(et.dossier_npm())
+        cache = et.cache_navigateur_npm()
+        if os.path.lexists(cache):
+            if et.effacer(cache):
+                texte = t("Downloaded browser removed, Chromium is used:")
+                print(f"ℹ {texte} {cache}")
+            else:
+                texte = t("Downloaded browser could not be removed:")
+                print(f"⚠ {texte} {cache}")
         with open(
             os.path.join(dossier, ".npmrc"), "w", encoding="utf-8"
         ) as fichier:
             fichier.write(et.npmrc_wec())
         if self._ext_lancer(
             et.commande_installation_npm(choix),
-            env=et.environnement_npm(installation=True),
+            env=et.environnement_npm(),
             cwd=dossier,
         ):
             print(f"❌ {t('npm install failed.')}")
             return False
-        if self._ext_lancer(
-            et.commande_navigateur(choix),
-            env=et.environnement_npm(),
-            cwd=et.dossier_paquet_wec(),
-        ):
-            print(f"❌ {t('Downloading the browser failed.')}")
+        if not self._ext_navigateur():
             return False
         et.retenir("wec", node=choix)
         return et.binaire_wec() is not None
@@ -2373,12 +2464,16 @@ class ExternalToolsMenuMixin:
                 )
                 et.effacer(sortie)
                 return
+            navigateur = self._ext_navigateur()
+            if not navigateur:
+                et.effacer(sortie)
+                return
             cmd = (
                 et.prefixe_node(et.lu("wec", "node") or "systeme")
                 + [binaire]
                 + et.arguments_collecte(url, sortie, maximum, profondeur)
             )
-            env = et.environnement_npm()
+            env = et.environnement_npm(navigateur)
         code = self._ext_lancer(cmd, env=env)
         fichiers = sorted(os.listdir(sortie)) if os.path.isdir(sortie) else []
         if not fichiers:

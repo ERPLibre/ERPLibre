@@ -242,15 +242,58 @@ def deploye(cle, racine=RACINE):
     )
 
 
-def copier_gabarit(cle, racine=RACINE):
-    """Copie le gabarit versionné dans le dossier privé ; rend la copie.
+# Les fichiers du dossier versionné qui ne suivent pas le gabarit dans le
+# dossier privé : le Dockerfile se construit depuis conf/, et un fichier
+# caché (.env, .gitignore) n'est jamais un réglage du service.
+_NON_COPIES = re.compile(r"^(\.|Dockerfile)")
+# Un fichier que le gabarit monte depuis le dossier de sa copie :
+# « ./clickhouse.xml:/etc/...:ro ». Le nom suit « ./ », sans sous-dossier.
+_VOISIN_CITE = re.compile(r"(?<![\w./-])\./([A-Za-z0-9_][A-Za-z0-9_.-]*)")
 
-    La copie est écrasée à chaque déploiement : elle appartient au gabarit,
-    et c'est le .env, jamais elle, qui porte les choix de l'opérateur.
+
+def fichiers_voisins(cle, racine=RACINE):
+    """Les noms des fichiers voisins du gabarit qu'il cite en « ./<nom> »,
+    triés : les réglages qu'un service monte depuis le dossier de sa copie.
+
+    Un voisin que le gabarit ne cite pas (l'aide d'un mode local, par
+    exemple) reste dans conf/. Ni sous-dossier, ni lien symbolique, ni
+    fichier caché, ni Dockerfile : le dossier versionné ne porte aucun
+    secret, et le .env du dossier privé n'est donc jamais écrasé.
     """
-    creer_dossier_prive(chemin_prive(cle, racine))
+    conf = chemin_conf(cle, racine)
+    try:
+        with open(chemin_gabarit(cle, racine), encoding="utf-8") as fichier:
+            cites = set(_VOISIN_CITE.findall(fichier.read()))
+    except OSError:
+        return []
+    return sorted(
+        nom
+        for nom in cites
+        if nom != GABARIT
+        and not _NON_COPIES.match(nom)
+        and os.path.isfile(os.path.join(conf, nom))
+        and not os.path.islink(os.path.join(conf, nom))
+    )
+
+
+def copier_gabarit(cle, racine=RACINE):
+    """Copie le gabarit versionné et les fichiers voisins qu'il cite dans le
+    dossier privé ; rend la copie du gabarit.
+
+    Les copies sont écrasées à chaque déploiement, leur mode compris (un
+    script monté garde son bit d'exécution) : elles appartiennent au
+    dossier versionné, et c'est le .env, jamais elles, qui porte les choix
+    de l'opérateur. Les voisins se lisent par « volumes » relatifs, car
+    podman-compose ignore « configs ».
+    """
+    prive = creer_dossier_prive(chemin_prive(cle, racine))
     cible = chemin_compose(cle, racine)
     shutil.copyfile(chemin_gabarit(cle, racine), cible)
+    for nom in fichiers_voisins(cle, racine):
+        source = os.path.join(chemin_conf(cle, racine), nom)
+        copie = os.path.join(prive, nom)
+        shutil.copyfile(source, copie)
+        shutil.copymode(source, copie)
     return cible
 
 
@@ -875,14 +918,23 @@ def effacer(chemin):
 # La machine
 
 
-def mot_de_passe(longueur=32):
-    """Un secret de lettres et de chiffres, tiré par `secrets`.
+# Les caractères de chaque alphabet de spec.ALPHABETS_SECRET.
+ALPHABETS = {
+    "alnum": string.ascii_letters + string.digits,
+    "hex": "0123456789abcdef",
+}
+
+
+def mot_de_passe(longueur=32, alphabet="alnum"):
+    """Un secret tiré par `secrets`, de lettres et de chiffres, ou de
+    chiffres hexadécimaux en minuscules (« hex »).
 
     Sans ponctuation : il passe tel quel dans un .env, une URL JDBC et une
-    requête SQL, sans échappement à prévoir.
+    requête SQL, sans échappement à prévoir. KeyError sur un alphabet
+    inconnu.
     """
-    alphabet = string.ascii_letters + string.digits
-    return "".join(secrets.choice(alphabet) for _ in range(longueur))
+    caracteres = ALPHABETS[alphabet]
+    return "".join(secrets.choice(caracteres) for _ in range(longueur))
 
 
 def memoire(champ="MemAvailable"):
@@ -1246,14 +1298,15 @@ def commande_conteneur(
 
     `montages` est une suite de (chemin de l'hôte, chemin du conteneur),
     monté avec « :z » pour SELinux (sans effet ailleurs) ; un troisième
-    élément vrai le monte en lecture seule. Hors du mode keep-id, HOME est
-    posé sur /tmp : le HOME de l'image appartient à son propre compte, que
-    le conteneur n'emprunte plus. `options` s'ajoute aux options de « run ».
+    élément vrai le monte en lecture seule. HOME vaut /tmp sauf si
+    `environnement` le pose : le HOME de l'image appartient à son propre
+    compte, que le conteneur n'emprunte pas (il tourne sous l'uid de
+    l'appelant, options_utilisateur), et keep-id ne le rejoint que si cet
+    uid se trouve être le sien. `options` s'ajoute aux options de « run ».
     """
     utilisateur = options_utilisateur(fiche)
     environnement = dict(environnement or {})
-    if utilisateur != ["--userns=keep-id"]:
-        environnement.setdefault("HOME", "/tmp")
+    environnement.setdefault("HOME", "/tmp")
     cmd = ["run", "--rm"] + utilisateur + list(options)
     for hote, conteneur, *lecture in montages:
         drapeaux = "ro,z" if lecture and lecture[0] else "z"
@@ -1417,14 +1470,25 @@ WEC_REGISTRE = "https://code.europa.eu/api/v4/projects/812/packages/npm/"
 NODE_MINIMUM = (24, 22, 1)
 NODE_MISE = "node@24"
 
+# Les variables qui empêchent npm de tirer un navigateur : Puppeteer (deux
+# générations de nom) et le chromedriver d'axe téléchargent sinon « Chrome
+# for Testing » à l'installation.
+SANS_TELECHARGEMENT_NAVIGATEUR = {
+    "PUPPETEER_SKIP_DOWNLOAD": "true",
+    "PUPPETEER_SKIP_CHROMIUM_DOWNLOAD": "true",
+    "CHROMEDRIVER_SKIP_DOWNLOAD": "true",
+}
+
 
 def dossier_npm(racine=RACINE):
     """Le projet npm isolé du collecteur."""
     return os.path.join(chemin_prive("wec", racine), "npm")
 
 
-def cache_puppeteer(racine=RACINE):
-    """Le cache du navigateur de Puppeteer, DANS le projet."""
+def cache_navigateur_npm(racine=RACINE):
+    """Le dossier où le puppeteer du collecteur range Chrome for Testing
+    quand son téléchargement n'est pas coupé ; l'installation npm
+    l'efface, le collecteur pilotant le Chromium de la distribution."""
     return os.path.join(dossier_npm(racine), "puppeteer-cache")
 
 
@@ -1470,17 +1534,18 @@ def prefixe_node(choix, mise=NODE_MISE):
     return []
 
 
-def environnement_npm(racine=RACINE, installation=False):
+def environnement_npm(navigateur=None):
     """Les variables de npm et du collecteur.
 
-    PUPPETEER_CACHE_DIR, à l'installation comme à l'exécution : sans lui,
-    le navigateur irait sous ~/.cache et ne serait plus retrouvé.
-    PUPPETEER_SKIP_DOWNLOAD à l'installation : le navigateur est tiré à part,
-    une fois, au lieu de l'être par chacun des puppeteer de l'arbre.
+    SANS_TELECHARGEMENT_NAVIGATEUR toujours : aucun puppeteer de l'arbre ne
+    télécharge Chrome, ni à l'installation ni au lancement. `navigateur`,
+    le Chromium de la distribution, passe par PUPPETEER_EXECUTABLE_PATH,
+    que le puppeteer du collecteur lit faute d'executablePath.
     """
-    env = {"PUPPETEER_CACHE_DIR": cache_puppeteer(racine)}
-    if installation:
-        env["PUPPETEER_SKIP_DOWNLOAD"] = "1"
+    env = dict(SANS_TELECHARGEMENT_NAVIGATEUR)
+    if navigateur:
+        env["PUPPETEER_EXECUTABLE_PATH"] = navigateur
+        env["CHROME_PATH"] = navigateur
     return env
 
 
@@ -1498,7 +1563,7 @@ def commande_installation_npm(choix, racine=RACINE):
 
 
 def dossier_paquet_wec(racine=RACINE):
-    """Le dossier du paquet, d'où le puppeteer qu'il emploie se résout."""
+    """Le dossier du paquet, où se lit sa version."""
     return os.path.join(
         dossier_npm(racine),
         "node_modules",
@@ -1507,30 +1572,13 @@ def dossier_paquet_wec(racine=RACINE):
     )
 
 
-def commande_navigateur(choix):
-    """Le téléchargement du navigateur du collecteur, Chrome seul.
-
-    Lancé depuis dossier_paquet_wec : « npx --no-install » y trouve le
-    puppeteer imbriqué, celui que le collecteur emploie, et non celui que
-    d'autres dépendances remontent à la racine.
-    """
-    return prefixe_node(choix) + [
-        "npx",
-        "--no-install",
-        "puppeteer",
-        "browsers",
-        "install",
-        "chrome",
-    ]
-
-
 def arguments_collecte(
     url, sortie, maximum=0, profondeur=None, sans_bac_a_sable=False
 ):
     """Les arguments de « collect » : silencieux, vers `sortie`.
 
     « -o » toujours : sans lui, le collecteur écrit dans ./output sous le
-    dossier courant. `sans_bac_a_sable` passe « --no-sandbox » à Chrome,
+    dossier courant. `sans_bac_a_sable` passe « --no-sandbox » à Chromium,
     qui refuse sinon de démarrer en root (conteneur_en_root). La forme
     « --browser-options=… » est obligatoire : séparé, « --no-sandbox » serait
     lu par l'analyseur d'options comme la négation d'une option « sandbox ».

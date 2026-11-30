@@ -26,6 +26,7 @@ des autres fichiers, elles s'appellent donc par « self. » sans rien importer.
 
 import os
 import platform
+import shlex
 import shutil
 import sys
 import tarfile
@@ -35,14 +36,17 @@ import click
 
 from script.todo import external_tools as et
 from script.todo import external_tools_moteur as mo
-from script.todo import todo_install
+from script.todo import todo_install, todo_journal
 from script.todo.external_tools_spec import (
+    CODE_DUREE_MAX,
     MENUS_PAR_GENRE,
     TYPES_CONTENEUR,
+    Ailleurs,
+    duree_secondes,
     valider_option,
 )
 from script.todo.system_menu import octets
-from script.todo.todo_i18n import t
+from script.todo.todo_i18n import get_lang, t
 
 # Le nom de chaque type de mode, clé de todo_i18n.
 LIBELLES_TYPE = {
@@ -66,6 +70,8 @@ EFFETS_TYPE = {
     "gem": "Ruby gems in its private folder, nothing global",
     "conteneur": "the published image, pinned",
     "image_locale": "an image built here from its versioned Dockerfile",
+    "perso": "steps of its own, each shown before it runs, in its private"
+    " folder",
 }
 
 # Le message de chaque refus de valider_option.
@@ -419,24 +425,27 @@ class ExternalToolsGenericMenuMixin:
 
     def _ext_installer_venv(self, fiche, mode):
         """Le venv par uv s'il est là, sinon par le Python le plus récent
-        du PATH ; un Python trop vieux se dit."""
-        minimum = _version_texte(mode.python_min)
+        du PATH dans les bornes du mode, sinon par mise ; un Python hors
+        des bornes se dit."""
+        bornes = self._ext_bornes(mode.python_min, mode.python_max)
         choix, valeur = mo.choix_python(
-            mode, mo.interpretes_python(), shutil.which("uv")
+            mode,
+            mo.interpretes_python(),
+            shutil.which("uv"),
+            shutil.which("mise"),
         )
         if choix is None:
             print(
                 "❌ "
                 + t(
-                    "Python {min} or later is needed; the newest here is"
-                    " {version}."
-                ).format(min=minimum, version=_version_texte(valeur))
+                    "Python {min} is needed; the newest here is {version}."
+                ).format(min=bornes, version=_version_texte(valeur))
             )
             print(
                 "  "
                 + t(
-                    "Install a newer Python, or uv (it provides one under"
-                    " your account), or choose the container mode."
+                    "Install a suitable Python, or uv or mise (they provide"
+                    " one under your account), or choose the container mode."
                 )
             )
             return False
@@ -446,8 +455,18 @@ class ExternalToolsGenericMenuMixin:
                 + t(
                     "uv creates the environment; it may download Python"
                     " {min} under your account."
-                ).format(min=minimum)
+                ).format(min=bornes)
             )
+        elif choix == "mise":
+            print(
+                "⚠ "
+                + t(
+                    "No Python {min} on the PATH: mise exec {spec} will"
+                    " install it under your account."
+                ).format(min=bornes, spec=mo.python_mise(mode))
+            )
+            if not self._ext_oui(t("Use mise? (Y/n): "), True):
+                return False
         et.creer_dossier_prive(et.chemin_prive(fiche.cle))
         etapes = [
             (cmd, None, None)
@@ -457,26 +476,36 @@ class ExternalToolsGenericMenuMixin:
             fiche, mode
         )
 
-    def _ext_choix_node(self, fiche, node_min):
+    @staticmethod
+    def _ext_bornes(minimum, maximum=None):
+        """« 3.12 or later », ou « 3.12 to before 3.15 » avec un maximum."""
+        if maximum:
+            return t("{min} to before {max}").format(
+                min=_version_texte(minimum), max=_version_texte(maximum)
+            )
+        return t("{min} or later").format(min=_version_texte(minimum))
+
+    def _ext_choix_node(self, fiche, node_min, node_max=None):
         """« systeme », « mise » (accepté), ou None, dit."""
-        minimum = _version_texte(node_min)
+        bornes = self._ext_bornes(node_min, node_max)
         node = et.version_node()
         choix = mo.choix_node(
             node_min,
             node,
             bool(shutil.which("npm")),
             bool(shutil.which("mise")),
+            node_max,
         )
         if choix == "systeme":
-            print(f"  Node {_version_texte(node)} ≥ {minimum} ✅")
+            print(f"  Node {_version_texte(node)} : {bornes} ✅")
             return choix
         if choix == "mise":
             print(
                 "⚠ "
                 + t(
-                    "Node {min} or later is missing: mise exec {spec} will"
+                    "Node {min} is missing here: mise exec {spec} will"
                     " install it under your account."
-                ).format(min=minimum, spec=mo.mise_node(node_min))
+                ).format(min=bornes, spec=mo.mise_node(node_min))
             )
             return (
                 choix if self._ext_oui(t("Use mise? (Y/n): "), True) else None
@@ -485,22 +514,22 @@ class ExternalToolsGenericMenuMixin:
         if conteneur and self._ext_fiche_silencieuse(fiche.cle) is not None:
             print(
                 t(
-                    "Node is too old and mise is missing: choose the container"
-                    " mode, an engine answers here."
+                    "Node does not fit and mise is missing: choose the"
+                    " container mode, an engine answers here."
                 )
             )
         else:
             print(
                 t(
-                    "Install Node.js {min} or later (with npm), or mise, or"
-                    " Docker or Podman."
-                ).format(min=minimum)
+                    "Install Node.js {min} (with npm), or mise, or Docker or"
+                    " Podman."
+                ).format(min=bornes)
             )
         return None
 
     def _ext_installer_npm(self, fiche, mode):
         """Le projet npm isolé ; aucun navigateur n'est téléchargé."""
-        choix = self._ext_choix_node(fiche, mode.node_min)
+        choix = self._ext_choix_node(fiche, mode.node_min, mode.node_max)
         if not choix:
             return False
         base = et.creer_dossier_prive(mo.dossier_mode(fiche.cle, mode))
@@ -525,7 +554,7 @@ class ExternalToolsGenericMenuMixin:
             return False
         choix = None
         if mode.node_min:
-            choix = self._ext_choix_node(fiche, mode.node_min)
+            choix = self._ext_choix_node(fiche, mode.node_min, mode.node_max)
             if not choix:
                 return False
         et.creer_dossier_prive(et.chemin_prive(fiche.cle))
@@ -809,8 +838,9 @@ class ExternalToolsGenericMenuMixin:
     # L'analyse
 
     def _ext_cli_analyser(self, cle):
-        """Cible, options, scénario, navigateur, garde, puis le lancement ;
-        rend True si un rapport est sorti d'un code nul."""
+        """Cible, options, scénario, navigateur, réseau, garde, puis le
+        lancement ; rend True si un rapport est sorti d'un code admis (0,
+        ou l'un des codes_constat de la fiche)."""
         fiche = mo.outil(cle)
         nom = self._ext_mode_ou_installer(
             cle, lambda: self._ext_installer(cle)
@@ -830,7 +860,7 @@ class ExternalToolsGenericMenuMixin:
             ok, scenario = self._ext_choisir_scenario(fiche)
             if not ok:
                 return False
-        moteur, navigateur, node = None, None, None
+        moteur, navigateur, node, reseau = None, None, None, ()
         if mo.en_conteneur(mode):
             moteur = self._ext_fiche(cle)
             if moteur is None:
@@ -842,6 +872,9 @@ class ExternalToolsGenericMenuMixin:
                 print(t("The local image is not built yet."))
                 if not self._ext_installer_image_locale(fiche, mode):
                     return False
+            reseau = self._ext_reseau_boucle(fiche, mode, moteur, cible)
+            if reseau is None:
+                return False
         else:
             if not mo.executable(cle, mode):
                 print(
@@ -856,7 +889,9 @@ class ExternalToolsGenericMenuMixin:
                 navigateur = self._ext_navigateur()
                 if not navigateur:
                     return False
-            node = et.lu(cle, "node") or "systeme"
+            node = self._ext_node_lancement(fiche, mode)
+            if node is None:
+                return False
         nom_souche = cible or cle
         if fiche.cible == "fichier":
             nom_souche = os.path.basename(cible)
@@ -870,11 +905,12 @@ class ExternalToolsGenericMenuMixin:
             en_root=bool(moteur) and et.conteneur_en_root(moteur),
             navigateur=navigateur,
             scenario=scenario,
+            langue=get_lang(),
         )
         try:
             a_ecrire = mo.fichiers_a_ecrire(fiche, ctx)
             cmd, env, cwd = mo.commande_lancement(
-                fiche, mode, ctx, montages, moteur, node
+                fiche, mode, ctx, montages, moteur, node, options=reseau
             )
         except (ValueError, KeyError, TypeError) as err:
             print(
@@ -885,6 +921,8 @@ class ExternalToolsGenericMenuMixin:
             fiche, cible, options, souche, mo.version_declaree(fiche, mode)
         ):
             return False
+        for hote, _ in mo.volumes_mode(fiche, mode):
+            et.creer_dossier_prive(hote)
         for chemin, contenu in a_ecrire.items():
             with open(chemin, "wb") as fichier:
                 fichier.write(mo.octets_lisibles(contenu))
@@ -892,32 +930,195 @@ class ExternalToolsGenericMenuMixin:
         if entree and not self._ext_copier_entree(*entree):
             return False
         try:
-            code = self._ext_lancer(cmd, env=env, cwd=cwd)
+            code = self._ext_lancer_outil(
+                fiche, options, souche, cmd, env, cwd
+            )
         finally:
             if entree:
                 self._ext_retirer_entree(entree[1])
-        if code != 0:
-            print(
-                "⚠ "
-                + t(
-                    "{outil} ended with code {code}: the report may be"
-                    " incomplete."
-                ).format(outil=fiche.libelle, code=code)
-            )
-        for ligne in (fiche.apres(ctx, code) if fiche.apres else None) or []:
-            print(f"  {ligne}")
+        return self._ext_bilan(fiche, ctx, code, souche, a_ecrire, entree)
+
+    def _ext_lancer_outil(self, fiche, options, souche, cmd, env, cwd):
+        """Lance l'analyse ; rend son code.
+
+        La sortie standard va dans <souche><sortie_standard> quand la fiche
+        le demande (la sortie d'erreur dans <souche><erreurs_standard>), et
+        un fichier resté vide s'efface : ce n'est pas un rapport. La durée
+        de la Question `duree_max` arrête l'outil à l'échéance.
+        """
+        delai = None
+        if fiche.duree_max:
+            delai = duree_secondes(options.get(fiche.duree_max))
+        if not fiche.sortie_standard:
+            if delai:
+                return self._ext_lancer(cmd, env=env, cwd=cwd, delai=delai)
+            return self._ext_lancer(cmd, env=env, cwd=cwd)
+        sortie = souche + fiche.sortie_standard
+        erreurs = (
+            souche + fiche.erreurs_standard if fiche.erreurs_standard else None
+        )
+        print(f"  {t('Will execute:')} {shlex.join(cmd)}")
+        print(f"  {t('Standard output to:')} {sortie}")
+        sys.stdout.flush()
+        code = todo_journal.lancer_capture(
+            cmd,
+            sortie,
+            erreurs,
+            ecran=fiche.sortie_ecran,
+            delai=delai,
+            env={**os.environ, **env} if env else None,
+            cwd=cwd,
+        )
+        for chemin in (sortie, erreurs):
+            if chemin and os.path.isfile(chemin) and not et.taille(chemin):
+                et.effacer(chemin)
+        return code
+
+    def _ext_bilan(self, fiche, ctx, code, souche, a_ecrire, entree):
+        """Le sens du code, les lignes de `apres`, puis les rapports ; rend
+        True si un code admis a produit un rapport ou un résultat parti
+        ailleurs (Ailleurs).
+
+        Un fichier de mo.captures_console s'affiche sans compter : la
+        console d'un outil qui plante ne prouve aucun rapport. Le sens d'un
+        code non nul ne se dit qu'à côté d'un résultat ; sans résultat,
+        « aucun rapport écrit » le dit seul.
+        """
+        lignes = (fiche.apres(ctx, code) if fiche.apres else None) or []
+        ailleurs = [ligne for ligne in lignes if isinstance(ligne, Ailleurs)]
         trouves = [
             c
             for c in mo.produits(souche)
             if c not in a_ecrire and (not entree or c != entree[1])
         ]
+        console = set(mo.captures_console(fiche, souche))
+        rapports = [c for c in trouves if c not in console]
+        if code == CODE_DUREE_MAX and fiche.duree_max:
+            print(
+                "⚠ "
+                + t(
+                    "{outil} reached its maximum duration ({duree}) and was"
+                    " stopped: the report may be truncated."
+                ).format(
+                    outil=fiche.libelle,
+                    duree=ctx.options.get(fiche.duree_max),
+                )
+            )
+        elif code != 0 and (rapports or ailleurs):
+            if code in fiche.codes_constat:
+                message = t(
+                    "{outil} ended with code {code}: it reports findings,"
+                    " see the summary."
+                )
+            else:
+                message = t(
+                    "{outil} ended with code {code}: the report may be"
+                    " incomplete."
+                )
+            print(
+                ("ℹ " if code in fiche.codes_constat else "⚠ ")
+                + message.format(outil=fiche.libelle, code=code)
+            )
+        for ligne in lignes:
+            if not isinstance(ligne, Ailleurs):
+                print(f"  {ligne}")
+        for ligne in ailleurs:
+            print(f"✅ {ligne.texte}")
         for chemin in trouves:
-            print(f"✅ {t('Report:')} {chemin}")
-        if not trouves:
+            if chemin in console:
+                print(f"ℹ {t('Tool console:')} {chemin}")
+            else:
+                print(f"✅ {t('Report:')} {chemin}")
+        if not rapports and not ailleurs:
             print(
                 f"❌ {t('No report written (code {code}).').format(code=code)}"
             )
-        return code == 0 and bool(trouves)
+        admis = code == 0 or code in fiche.codes_constat
+        return admis and bool(rapports or ailleurs)
+
+    def _ext_node_lancement(self, fiche, mode):
+        """Le Node du lancement d'un mode npm ou git à Node, revérifié
+        (mo.node_au_lancement) ; « systeme » pour les autres modes, None
+        quand aucun Node ne convient, dit."""
+        if mode.TYPE not in ("npm", "git") or not mode.node_min:
+            return et.lu(fiche.cle, "node") or "systeme"
+        retenu = et.lu(fiche.cle, "node") or "systeme"
+        node = et.version_node()
+        choix = mo.node_au_lancement(
+            mode, retenu, node, bool(shutil.which("mise"))
+        )
+        bornes = self._ext_bornes(mode.node_min, mode.node_max)
+        if choix is None:
+            print(
+                "❌ "
+                + t(
+                    "The Node on the PATH ({version}) is not {bornes}, and"
+                    " mise is missing: install one, or choose the container"
+                    " mode."
+                ).format(version=_version_texte(node), bornes=bornes)
+            )
+        elif choix != retenu:
+            print(
+                "ℹ "
+                + t(
+                    "The Node on the PATH ({version}) is not {bornes}: mise"
+                    " exec {spec} provides it."
+                ).format(
+                    version=_version_texte(node),
+                    bornes=bornes,
+                    spec=mo.mise_node(mode.node_min),
+                )
+            )
+        return choix
+
+    def _ext_reseau_boucle(self, fiche, mode, moteur, cible):
+        """Les options de réseau d'un lancement en conteneur, () le plus
+        souvent ; None si l'opérateur renonce.
+
+        Une cible sur la boucle locale (mo.cible_boucle_locale) désigne,
+        dans le réseau propre du conteneur, le conteneur lui-même. Quand le
+        mode ne choisit pas déjà son réseau : sous un moteur où le réseau
+        de l'hôte est celui de cette machine, « --network=host » se
+        propose, sauf pour un mode qui le refuse (reseau_hote=False) ;
+        ailleurs, le mode local se conseille.
+        """
+        if not mo.cible_boucle_locale(cible) or mo.reseau_choisi(mode.options):
+            return ()
+        print(
+            "⚠ "
+            + t(
+                "The target is on the loopback: inside the container, it is"
+                " the container itself, not this machine."
+            )
+        )
+        if not mode.reseau_hote:
+            print(
+                "  "
+                + t(
+                    "{outil} never runs on the host network: choose a local"
+                    " mode, or a target address reachable from the"
+                    " container."
+                ).format(outil=fiche.libelle)
+            )
+        elif mo.reseau_hote_possible(moteur):
+            if self._ext_oui(
+                t("Share this machine's network (--network=host)? (Y/n): "),
+                True,
+            ):
+                return (mo.OPTION_RESEAU_HOTE,)
+            return ()
+        else:
+            print(
+                "  "
+                + t(
+                    "This engine's host network is not this machine's: choose"
+                    " a local mode, or a target address reachable from the"
+                    " container."
+                )
+            )
+        return (
+            () if self._ext_oui(t("Continue anyway? (y/N): "), False) else None
+        )
 
     def _ext_copier_entree(self, source, copie):
         """Copie la cible « fichier » à côté du rapport, 0600, pour le

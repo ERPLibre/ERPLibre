@@ -27265,10 +27265,6 @@ TRANSLATIONS = {
         "fr": "s'installe dans private/external_tools/wec/npm : rien dans ~/.npmrc, rien de global",
         "en": "installs into private/external_tools/wec/npm: nothing in ~/.npmrc, nothing global",
     },
-    "about 165 MB of packages, then Chrome (about 400 MB) in the same project": {
-        "fr": "environ 165 Mo de paquets, puis Chrome (environ 400 Mo) dans le même projet",
-        "en": "about 165 MB of packages, then Chrome (about 400 MB) in the same project",
-    },
     "Node {min} or later is missing: mise exec node@24 will install Node 24 under your account (~/.local/share/mise).": {
         "fr": "Node {min} ou plus manque : mise exec node@24 installera Node 24 sous votre compte (~/.local/share/mise).",
         "en": "Node {min} or later is missing: mise exec node@24 will install Node 24 under your account (~/.local/share/mise).",
@@ -27316,10 +27312,6 @@ TRANSLATIONS = {
     "npm install failed.": {
         "fr": "npm install a échoué.",
         "en": "npm install failed.",
-    },
-    "Downloading the browser failed.": {
-        "fr": "Le téléchargement du navigateur a échoué.",
-        "en": "Downloading the browser failed.",
     },
     "Additional pages to visit (0 for the landing page only)": {
         "fr": "Pages supplémentaires à visiter (0 pour la page d'accueil seule)",
@@ -27554,10 +27546,6 @@ TRANSLATIONS = {
         "fr": "Installer le Chromium de la distribution ? (o/N) : ",
         "en": "Install Chromium from the distribution? (y/N): ",
     },
-    "Install a newer Python, or uv (it provides one under your account), or choose the container mode.": {
-        "fr": "Installer un Python plus récent, ou uv (il en fournit un sous votre compte), ou choisir le mode conteneur.",
-        "en": "Install a newer Python, or uv (it provides one under your account), or choose the container mode.",
-    },
     "Install the package of {outil}? (y/N): ": {
         "fr": "Installer le paquet de {outil} ? (o/N) : ",
         "en": "Install the package of {outil}? (y/N): ",
@@ -27593,10 +27581,6 @@ TRANSLATIONS = {
     "No report yet.": {
         "fr": "Aucun rapport pour l'instant.",
         "en": "No report yet.",
-    },
-    "Node {min} or later is missing: mise exec {spec} will install it under your account.": {
-        "fr": "Node {min} ou plus récent manque : mise exec {spec} l'installera sous votre compte.",
-        "en": "Node {min} or later is missing: mise exec {spec} will install it under your account.",
     },
     "Not a duration (e.g. 30s, 5m, 1h):": {
         "fr": "Pas une durée (ex. 30s, 5m, 1h) :",
@@ -27645,10 +27629,6 @@ TRANSLATIONS = {
     "Python virtual environment": {
         "fr": "environnement virtuel Python",
         "en": "Python virtual environment",
-    },
-    "Python {min} or later is needed; the newest here is {version}.": {
-        "fr": "Python {min} ou plus récent est requis ; le plus récent ici est {version}.",
-        "en": "Python {min} or later is needed; the newest here is {version}.",
     },
     "Refused without a terminal: the confirmation is typed by hand, each time.": {
         "fr": "Refusé sans terminal : la confirmation se tape à la main, à chaque fois.",
@@ -27869,6 +27849,106 @@ TRANSLATIONS = {
     "{outil} of the remembered mode is missing: choose Install.": {
         "fr": "{outil} du mode retenu manque : choisir Installer.",
         "en": "{outil} of the remembered mode is missing: choose Install.",
+    },
+    "steps of its own, each shown before it runs, in its private folder": {
+        "fr": "ses propres étapes, chacune affichée avant de tourner, dans son dossier privé",
+        "en": "steps of its own, each shown before it runs, in its private folder",
+    },
+    "Python {min} is needed; the newest here is {version}.": {
+        "fr": "Python {min} est nécessaire ; le plus récent ici est {version}.",
+        "en": "Python {min} is needed; the newest here is {version}.",
+    },
+    "Install a suitable Python, or uv or mise (they provide one under your account), or choose the container mode.": {
+        "fr": "Installer un Python qui convient, ou uv ou mise (ils en fournissent un sous votre compte), ou choisir le mode conteneur.",
+        "en": "Install a suitable Python, or uv or mise (they provide one under your account), or choose the container mode.",
+    },
+    "No Python {min} on the PATH: mise exec {spec} will install it under your account.": {
+        "fr": "Aucun Python {min} dans le PATH : mise exec {spec} l'installera sous votre compte.",
+        "en": "No Python {min} on the PATH: mise exec {spec} will install it under your account.",
+    },
+    "{min} to before {max}": {
+        "fr": "{min} à {max} exclu",
+        "en": "{min} to before {max}",
+    },
+    "{min} or later": {
+        "fr": "{min} ou plus",
+        "en": "{min} or later",
+    },
+    "Node {min} is missing here: mise exec {spec} will install it under your account.": {
+        "fr": "Node {min} manque ici : mise exec {spec} l'installera sous votre compte.",
+        "en": "Node {min} is missing here: mise exec {spec} will install it under your account.",
+    },
+    "Node does not fit and mise is missing: choose the container mode, an engine answers here.": {
+        "fr": "Node ne convient pas et mise manque : choisir le mode conteneur, un moteur répond ici.",
+        "en": "Node does not fit and mise is missing: choose the container mode, an engine answers here.",
+    },
+    "Install Node.js {min} (with npm), or mise, or Docker or Podman.": {
+        "fr": "Installer Node.js {min} (avec npm), ou mise, ou Docker ou Podman.",
+        "en": "Install Node.js {min} (with npm), or mise, or Docker or Podman.",
+    },
+    "Standard output to:": {
+        "fr": "Sortie standard vers :",
+        "en": "Standard output to:",
+    },
+    "{outil} reached its maximum duration ({duree}) and was stopped: the report may be truncated.": {
+        "fr": "{outil} a atteint sa durée maximale ({duree}) et a été arrêté : le rapport peut être tronqué.",
+        "en": "{outil} reached its maximum duration ({duree}) and was stopped: the report may be truncated.",
+    },
+    "{outil} ended with code {code}: it reports findings, see the summary.": {
+        "fr": "{outil} s'est terminé avec le code {code} : il signale des constats, voir le résumé.",
+        "en": "{outil} ended with code {code}: it reports findings, see the summary.",
+    },
+    "Tool console:": {
+        "fr": "Console de l'outil :",
+        "en": "Tool console:",
+    },
+    "{outil} never runs on the host network: choose a local mode, or a target address reachable from the container.": {
+        "fr": "{outil} ne tourne jamais sur le réseau de l'hôte : choisir un mode local, ou une adresse de cible joignable depuis le conteneur.",
+        "en": "{outil} never runs on the host network: choose a local mode, or a target address reachable from the container.",
+    },
+    "Downloaded browser removed, Chromium is used:": {
+        "fr": "Navigateur téléchargé effacé, Chromium sert :",
+        "en": "Downloaded browser removed, Chromium is used:",
+    },
+    "Downloaded browser could not be removed:": {
+        "fr": "Le navigateur téléchargé n'a pas pu être effacé :",
+        "en": "Downloaded browser could not be removed:",
+    },
+    "The Node on the PATH ({version}) is not {bornes}, and mise is missing: install one, or choose the container mode.": {
+        "fr": "Le Node du PATH ({version}) n'est pas {bornes}, et mise manque : installer l'un ou l'autre, ou choisir le mode conteneur.",
+        "en": "The Node on the PATH ({version}) is not {bornes}, and mise is missing: install one, or choose the container mode.",
+    },
+    "The Node on the PATH ({version}) is not {bornes}: mise exec {spec} provides it.": {
+        "fr": "Le Node du PATH ({version}) n'est pas {bornes} : mise exec {spec} le fournit.",
+        "en": "The Node on the PATH ({version}) is not {bornes}: mise exec {spec} provides it.",
+    },
+    "The target is on the loopback: inside the container, it is the container itself, not this machine.": {
+        "fr": "La cible est sur la boucle locale : dans le conteneur, c'est le conteneur lui-même, pas cette machine.",
+        "en": "The target is on the loopback: inside the container, it is the container itself, not this machine.",
+    },
+    "Share this machine's network (--network=host)? (Y/n): ": {
+        "fr": "Partager le réseau de cette machine (--network=host) ? (O/n) : ",
+        "en": "Share this machine's network (--network=host)? (Y/n): ",
+    },
+    "This engine's host network is not this machine's: choose a local mode, or a target address reachable from the container.": {
+        "fr": "Le réseau hôte de ce moteur n'est pas celui de cette machine : choisir un mode local, ou une adresse cible que le conteneur joint.",
+        "en": "This engine's host network is not this machine's: choose a local mode, or a target address reachable from the container.",
+    },
+    "Building the image failed.": {
+        "fr": "La construction de l'image a échoué.",
+        "en": "Building the image failed.",
+    },
+    "Tests started from its web interface skip the guard and the caps of Run an analysis.": {
+        "fr": "Les tests lancés depuis son interface web échappent à la garde et aux plafonds de Lancer une analyse.",
+        "en": "Tests started from its web interface skip the guard and the caps of Run an analysis.",
+    },
+    "Continue? (y/N): ": {
+        "fr": "Continuer ? (o/N) : ",
+        "en": "Continue? (y/N): ",
+    },
+    "about 165 MB of packages; the browser is the distribution's Chromium, never a downloaded Chrome": {
+        "fr": "environ 165 Mo de paquets ; le navigateur est le Chromium de la distribution, jamais un Chrome téléchargé",
+        "en": "about 165 MB of packages; the browser is the distribution's Chromium, never a downloaded Chrome",
     },
 }
 

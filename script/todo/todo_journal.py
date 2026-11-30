@@ -10,8 +10,10 @@ checkout. Il reçoit ce que le TODO affiche (sys.stdout, voir Duplicateur),
 les messages des loggers — DEBUG compris pour ceux du dépôt, que la console
 ne montre pas — et, pour chaque commande que lance
 `Execute.exec_command_live` ou `lancer_journalise`, la commande, sa sortie
-et son code de retour ; pour `lancer_au_terminal`, la commande et son code,
-la sortie restant au terminal. Tout y passe par `redact_secrets`, messages et
+et son code de retour ; pour `lancer_capture`, la commande, sa sortie
+d'erreur et son code, la sortie standard n'y allant que si elle s'affiche ;
+pour `lancer_au_terminal`, la commande et son code, la sortie restant au
+terminal. Tout y passe par `redact_secrets`, messages et
 traceback compris. Les réponses tapées au clavier n'y passent pas : ni
 `input()` ni `getpass` n'écrivent ce qu'on y saisit.
 
@@ -30,6 +32,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 
 from script.execute import execute
 from script.todo.todo_i18n import t
@@ -324,7 +327,65 @@ def session_en_cours():
     }
 
 
-def lancer_journalise(cmd, libelle=None, sortie=None, **kwargs):
+# Le code que rend une commande arrêtée à l'échéance de son délai, celui de
+# « timeout » de coreutils ; et la grâce laissée après SIGTERM, en secondes,
+# avant SIGKILL.
+CODE_DELAI = 124
+GRACE_DELAI = 10
+
+
+class _Minuterie:
+    """Arrête `processus` à l'échéance de `delai` secondes : SIGTERM, puis
+    SIGKILL après GRACE_DELAI. Seul l'enfant direct reçoit le signal ; un
+    « podman run » ou un « sudo » le relaie à son conteneur ou à sa
+    commande. Sans délai, ne fait rien."""
+
+    def __init__(self, processus, delai):
+        self.processus = processus
+        self.echue = False
+        self._minuteur = None
+        if delai:
+            self._minuteur = threading.Timer(delai, self._arreter)
+            self._minuteur.daemon = True
+            self._minuteur.start()
+
+    def _arreter(self):
+        self.echue = True
+        try:
+            self.processus.terminate()
+            self.processus.wait(GRACE_DELAI)
+        except subprocess.TimeoutExpired:
+            self.processus.kill()
+        except OSError:
+            pass
+
+    def code(self, code):
+        """Le code rendu : CODE_DELAI si la minuterie a arrêté l'enfant."""
+        if self._minuteur is not None:
+            self._minuteur.cancel()
+        return CODE_DELAI if self.echue else code
+
+
+def _afficher_ligne(ligne, sortie=None):
+    """Une ligne de commande, caviardée, à l'écran et au journal ;
+    `sortie` (une liste) la reçoit aussi."""
+    propre = execute.redact_secrets(ligne)
+    ecran = _ouvert["stdout"] or sys.stdout
+    ecran.write(propre)
+    ecran.flush()
+    execute._journaliser(propre)
+    if sortie is not None:
+        sortie.append(propre)
+
+
+def _entete_commande(cmd, libelle, suite=""):
+    """Écrit au journal l'heure et la commande, caviardée."""
+    affichee = execute.redact_secrets(libelle or " ".join(map(str, cmd)))
+    heure = f"{datetime.datetime.now():%H:%M:%S}"
+    execute._journaliser(f"\n[{heure}] $ {affichee}{suite}\n")
+
+
+def lancer_journalise(cmd, libelle=None, sortie=None, delai=None, **kwargs):
     """Lance `cmd` sortie au terminal ET au journal ; rend son code.
 
     Pour un sous-processus qui ne passe pas par exec_command_live : lancé
@@ -336,11 +397,10 @@ def lancer_journalise(cmd, libelle=None, sortie=None, **kwargs):
     `libelle` remplace la commande au journal quand elle porte un script
     entier, illisible sur une ligne. `sortie`, une liste, reçoit en plus
     chaque ligne caviardée : l'appelant lit la cause d'un échec dans ce
-    que la commande a dit, sans la relancer.
+    que la commande a dit, sans la relancer. `delai`, en secondes, arrête
+    la commande à son échéance (_Minuterie), qui rend alors CODE_DELAI.
     """
-    affichee = execute.redact_secrets(libelle or " ".join(map(str, cmd)))
-    heure = f"{datetime.datetime.now():%H:%M:%S}"
-    execute._journaliser(f"\n[{heure}] $ {affichee}\n")
+    _entete_commande(cmd, libelle)
     try:
         processus = subprocess.Popen(
             cmd,
@@ -354,17 +414,91 @@ def lancer_journalise(cmd, libelle=None, sortie=None, **kwargs):
         execute._journaliser(f"{err}\n[code 127]\n", deja_caviarde=False)
         print(err)
         return 127
+    minuterie = _Minuterie(processus, delai)
     for ligne in processus.stdout:
-        propre = execute.redact_secrets(ligne)
-        ecran = _ouvert["stdout"] or sys.stdout
-        ecran.write(propre)
-        ecran.flush()
-        execute._journaliser(propre)
-        if sortie is not None:
-            sortie.append(propre)
-    code = processus.wait()
+        _afficher_ligne(ligne, sortie)
+    code = minuterie.code(processus.wait())
     execute._journaliser(f"[code {code}]\n")
     return code
+
+
+def lancer_capture(
+    cmd,
+    fichier_sortie,
+    fichier_erreurs=None,
+    ecran=True,
+    delai=None,
+    **kwargs,
+):
+    """Lance `cmd` en écrivant sa sortie standard dans `fichier_sortie` ;
+    rend son code.
+
+    Pour un outil qui n'écrit son rapport que sur sa sortie standard. Le
+    fichier reçoit les octets tels quels, sans caviardage : c'est le
+    rapport. `ecran` en affiche aussi chaque ligne, caviardée, et la copie
+    au journal ; sans lui, rien de la sortie standard n'y va (un JSON
+    entier n'est pas une trace). La sortie d'erreur va dans
+    `fichier_erreurs` s'il est donné, sinon à l'écran et au journal. Les
+    deux fichiers naissent en 0600. `delai` : comme pour
+    lancer_journalise.
+    """
+    suite = f" > {fichier_sortie}"
+    if fichier_erreurs:
+        suite += f" 2> {fichier_erreurs}"
+    _entete_commande(cmd, None, suite)
+    ouverts = []
+    try:
+        sortie = _ouvrir_prive(fichier_sortie)
+        ouverts.append(sortie)
+        erreurs = None
+        if fichier_erreurs:
+            erreurs = _ouvrir_prive(fichier_erreurs)
+            ouverts.append(erreurs)
+        try:
+            processus = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=erreurs if erreurs else subprocess.PIPE,
+                **kwargs,
+            )
+        except OSError as err:
+            execute._journaliser(f"{err}\n[code 127]\n", deja_caviarde=False)
+            print(err)
+            return 127
+        minuterie = _Minuterie(processus, delai)
+        fil = None
+        if erreurs is None:
+            fil = threading.Thread(
+                target=_pomper_erreurs, args=(processus.stderr,), daemon=True
+            )
+            fil.start()
+        for ligne in processus.stdout:
+            sortie.write(ligne)
+            if ecran:
+                _afficher_ligne(ligne.decode("utf-8", "replace"))
+        code = minuterie.code(processus.wait())
+        if fil is not None:
+            fil.join()
+        for flux in (processus.stdout, processus.stderr):
+            if flux is not None:
+                flux.close()
+    finally:
+        for fichier in ouverts:
+            fichier.close()
+    execute._journaliser(f"[code {code}]\n")
+    return code
+
+
+def _ouvrir_prive(chemin):
+    """`chemin` ouvert en écriture binaire, créé en 0600, vidé s'il existe."""
+    descripteur = os.open(chemin, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    return os.fdopen(descripteur, "wb")
+
+
+def _pomper_erreurs(flux):
+    """Affiche et journalise chaque ligne de la sortie d'erreur `flux`."""
+    for ligne in flux:
+        _afficher_ligne(ligne.decode("utf-8", "replace"))
 
 
 def attendre_jusqu_au_bout(cmd, check=False, **kwargs):

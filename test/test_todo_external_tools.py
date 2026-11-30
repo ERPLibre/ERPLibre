@@ -14,6 +14,7 @@ moteur sait composer ; ailleurs, le test se saute plutôt que de passer.
 
 import asyncio
 import datetime
+import io
 import os
 import shutil
 import socket
@@ -498,7 +499,17 @@ class TestCommandes(unittest.TestCase):
         self.assertIn("/hote/rapports:/reports:z", cmd)
         self.assertIn("HOME=/tmp", cmd)
         self.assertEqual(cmd[-2:], [et.IMAGE_TESTSSL, "--version"])
+        # Sous keep-id aussi : le HOME de l'image n'appartient au compte de
+        # l'hôte que si leurs uid coïncident.
         cmd = et.commande_conteneur(self.PODMAN, et.IMAGE_WEC, ["collect"])
+        self.assertIn("HOME=/tmp", cmd)
+        cmd = et.commande_conteneur(
+            self.PODMAN,
+            et.IMAGE_WEC,
+            ["collect"],
+            environnement={"HOME": "/h"},
+        )
+        self.assertIn("HOME=/h", cmd)
         self.assertNotIn("HOME=/tmp", cmd)
 
     def test_arguments_testssl(self):
@@ -557,6 +568,21 @@ class TestCommandes(unittest.TestCase):
         )
         self.assertIn("--browser-options=--no-sandbox", args)
         self.assertNotIn("--no-sandbox", args)
+
+    def test_le_collecteur_npm_ne_telecharge_aucun_navigateur(self):
+        """npm s'installe sans navigateur, et le collecteur reçoit le
+        Chromium de la distribution par PUPPETEER_EXECUTABLE_PATH."""
+        installation = et.environnement_npm()
+        self.assertEqual(installation["PUPPETEER_SKIP_DOWNLOAD"], "true")
+        self.assertNotIn("PUPPETEER_EXECUTABLE_PATH", installation)
+        self.assertNotIn("PUPPETEER_CACHE_DIR", installation)
+        lancement = et.environnement_npm("/usr/bin/chromium")
+        self.assertEqual(
+            lancement["PUPPETEER_EXECUTABLE_PATH"], "/usr/bin/chromium"
+        )
+        self.assertEqual(lancement["PUPPETEER_SKIP_DOWNLOAD"], "true")
+        commande = et.commande_installation_npm("systeme")
+        self.assertNotIn("browsers", commande)
 
 
 class TestVersions(unittest.TestCase):
@@ -624,6 +650,12 @@ class TestAsqatasun(unittest.TestCase):
         self.assertEqual(len(secret), 40)
         self.assertTrue(secret.isascii() and secret.isalnum())
         et.sql_mot_de_passe_admin(et.mot_de_passe(24))
+
+    def test_mot_de_passe_hexadecimal(self):
+        secret = et.mot_de_passe(64, "hex")
+        self.assertRegex(secret, r"^[0-9a-f]{64}$")
+        with self.assertRaises(KeyError):
+            et.mot_de_passe(16, "base64")
 
 
 class TestGabarits(unittest.TestCase):
@@ -1113,3 +1145,36 @@ class TestInstallationTestssl(unittest.TestCase):
         texte = " ".join(str(a) for c in imprime.call_args_list for a in c[0])
         self.assertIn("404", texte)
         self.assertIn("(code 1)", texte)
+
+
+class TestInstallationWecNpm(AvecRacine):
+    """L'installation npm du collecteur ne garde aucun navigateur
+    téléchargé : le cache de Puppeteer s'efface avant npm install."""
+
+    def test_le_cache_du_navigateur_telecharge_s_efface(self):
+        from script.todo import external_tools_menu as menu
+        from script.todo.todo import TODO
+
+        todo = TODO.__new__(TODO)
+        todo.execute = mock.Mock()
+        npm = et.dossier_npm(self.racine)
+        cache = et.cache_navigateur_npm(self.racine)
+        os.makedirs(os.path.join(cache, "chrome", "linux-1"))
+        self.assertEqual(os.path.dirname(cache), npm)
+        with (
+            mock.patch.object(
+                menu.et, "version_node", return_value=(26, 0, 0)
+            ),
+            mock.patch.object(menu.shutil, "which", return_value="/bin/npm"),
+            mock.patch.object(menu.et, "dossier_npm", return_value=npm),
+            mock.patch.object(
+                menu.et, "cache_navigateur_npm", return_value=cache
+            ),
+            mock.patch.object(TODO, "_ext_lancer", return_value=1) as lancer,
+            mock.patch("sys.stdout", new_callable=io.StringIO) as ecran,
+        ):
+            self.assertFalse(todo._ext_wec_npm())
+        self.assertFalse(os.path.lexists(cache))
+        self.assertIn(cache, ecran.getvalue())
+        env = lancer.call_args.kwargs["env"]
+        self.assertEqual(env["PUPPETEER_SKIP_DOWNLOAD"], "true")

@@ -23,10 +23,14 @@ reçoit le chemin du Chromium par CHROME_PATH et PUPPETEER_EXECUTABLE_PATH.
 """
 
 import hashlib
+import ipaddress
+import json
 import os
 import platform
 import re
 import shutil
+import socket
+import sys
 import tarfile
 import urllib.request
 import zipfile
@@ -39,15 +43,11 @@ from script.todo.external_tools_spec import (
     Contexte,
     etiquette_locale,
 )
+from script.todo.todo_i18n import get_lang
 
-# Les variables qui empêchent npm de tirer un navigateur : Puppeteer (deux
-# générations de nom) et le chromedriver d'axe téléchargent sinon « Chrome
-# for Testing » à l'installation.
-SANS_TELECHARGEMENT_NAVIGATEUR = {
-    "PUPPETEER_SKIP_DOWNLOAD": "true",
-    "PUPPETEER_SKIP_CHROMIUM_DOWNLOAD": "true",
-    "CHROMEDRIVER_SKIP_DOWNLOAD": "true",
-}
+# Les variables qui empêchent npm de tirer un navigateur (voir
+# external_tools.SANS_TELECHARGEMENT_NAVIGATEUR).
+SANS_TELECHARGEMENT_NAVIGATEUR = et.SANS_TELECHARGEMENT_NAVIGATEUR
 
 # Les noms du Chromium de la distribution, dans l'ordre de recherche.
 NOMS_CHROMIUM = ("chromium", "chromium-browser")
@@ -362,37 +362,82 @@ def interpretes_python(lanceur=container_runtime.lancer):
     return sorted(trouves, reverse=True)
 
 
-def choix_python(mode, interpretes, uv=None):
-    """(« uv », None), (« python », chemin) ou (None, meilleure version).
+def dans_bornes(version, minimum, maximum=None):
+    """`version` est-elle au moins `minimum` et, avec `maximum`, sous lui ?
+
+    Les tuples se comparent sur la longueur de chaque borne : (3, 14, 2)
+    est sous (3, 15), (24, 11, 0) atteint (24,). Sans version, False.
+    """
+    if not version:
+        return False
+    version = tuple(version)
+    if minimum and version[: len(minimum)] < tuple(minimum):
+        return False
+    return not maximum or version[: len(maximum)] < tuple(maximum)
+
+
+def python_mise(mode):
+    """La version que mise doit fournir : majeure et mineure du minimum."""
+    return "python@" + ".".join(map(str, mode.python_min[:2]))
+
+
+def choix_python(mode, interpretes, uv=None, mise=None):
+    """(« uv », chemin), (« python », chemin), (« mise », chemin) ou
+    (None, meilleure version).
 
     uv l'emporte quand il est là : il trouve, ou tire sous le compte de
-    l'utilisateur, un Python qui satisfait `python_min`. Sinon le Python
-    le plus récent du PATH, s'il atteint le minimum. Sinon (None, la
-    meilleure version vue, ou None), que le menu dit.
+    l'utilisateur, un Python entre `python_min` et `python_max`. Sinon le
+    Python le plus récent du PATH qui tient dans ces bornes. Sinon mise,
+    qui pose python_mise(mode) sous le compte de l'utilisateur. Sinon
+    (None, la meilleure version vue, ou None), que le menu dit.
     """
     if uv:
         return "uv", uv
     for version, chemin in interpretes:
-        if tuple(version[: len(mode.python_min)]) >= tuple(mode.python_min):
+        if dans_bornes(version, mode.python_min, mode.python_max):
             return "python", chemin
+    if mise:
+        return "mise", mise
     return None, interpretes[0][0] if interpretes else None
 
 
+def contrainte_python(mode):
+    """La contrainte de version que reçoit « uv venv --python »."""
+    contrainte = ">=" + ".".join(map(str, mode.python_min))
+    if mode.python_max:
+        contrainte += ",<" + ".".join(map(str, mode.python_max))
+    return contrainte
+
+
 def commandes_venv(cle, mode, choix, chemin, racine=et.RACINE):
-    """Les commandes qui créent le venv et y posent les exigences."""
+    """Les commandes qui créent le venv et y posent les exigences.
+
+    uv reçoit « --allow-existing » : une réinstallation garde le venv en
+    place au lieu d'échouer sur le dossier existant.
+    """
     base = dossier_mode(cle, mode, racine)
-    minimum = ".".join(map(str, mode.python_min))
     options = ["--only-binary=:all:"] if mode.binaires_seuls else []
     python = os.path.join(base, "bin", "python")
     if choix == "uv":
         return [
-            [chemin, "venv", "--python", f">={minimum}", base],
+            [
+                chemin,
+                "venv",
+                "--allow-existing",
+                "--python",
+                contrainte_python(mode),
+                base,
+            ],
             [chemin, "pip", "install", "--python", python]
             + options
             + list(mode.exigences),
         ]
+    if choix == "mise":
+        creation = [chemin, "exec", python_mise(mode), "--", "python3"]
+    else:
+        creation = [chemin]
     return [
-        [chemin, "-m", "venv", base],
+        creation + ["-m", "venv", base],
         [
             python,
             "-m",
@@ -415,13 +460,34 @@ def mise_node(node_min):
     return f"node@{node_min[0]}"
 
 
-def choix_node(node_min, version, npm_present, mise_present):
-    """« systeme », « mise » ou None, d'après ce que la machine offre."""
-    if version and version >= tuple(node_min) and npm_present:
+def choix_node(node_min, version, npm_present, mise_present, node_max=None):
+    """« systeme », « mise » ou None, d'après ce que la machine offre.
+
+    Le Node du PATH sert s'il tient entre `node_min` et `node_max` (borne
+    exclue) et que npm l'accompagne ; sinon mise, qui pose la majeure du
+    minimum.
+    """
+    if dans_bornes(version, node_min, node_max) and npm_present:
         return "systeme"
     if mise_present:
         return "mise"
     return None
+
+
+def node_au_lancement(mode, retenu, version, mise_present):
+    """Le Node d'un lancement : « systeme », « mise » ou None.
+
+    Le choix de l'installation se revérifie : un Node du PATH mis à jour
+    depuis peut être sorti des bornes du mode. « mise » retenu reste ;
+    « systeme » reste tant que le node du PATH tient dans les bornes, puis
+    cède à mise s'il est là. None : aucun Node convenable, ce que
+    l'appelant dit.
+    """
+    if retenu == "mise":
+        return "mise"
+    if dans_bornes(version, mode.node_min, mode.node_max):
+        return "systeme"
+    return "mise" if mise_present else None
 
 
 def commande_npm(cle, mode, choix, racine=et.RACINE):
@@ -518,6 +584,120 @@ def commande_build(fiche_moteur, cle, mode, racine=et.RACINE):
 def commande_pull(fiche_moteur, image):
     """Le téléchargement d'une image."""
     return container_runtime.commande(fiche_moteur, ["pull", image])
+
+
+def image_service_locale(fiche):
+    """L'étiquette de l'image que le service construit ici, ou None."""
+    service = fiche.service
+    if not service or not service.image_locale:
+        return None
+    return etiquette_locale(fiche.cle, service.image_locale)
+
+
+def images_service_a_tirer(fiche):
+    """Les images publiées du service, sans celle qu'il construit ici."""
+    locale = image_service_locale(fiche)
+    return [i for i in fiche.service.images if i != locale]
+
+
+# ----------------------------------------------------------------------
+# Le réseau d'un conteneur
+
+# Les options de « run » qui choisissent déjà le réseau du conteneur.
+_OPTION_RESEAU = re.compile(r"^--(network|net)(=|$)")
+OPTION_RESEAU_HOTE = "--network=host"
+
+
+def cible_boucle_locale(cible):
+    """La cible vise-t-elle cette machine par une adresse qui, dans un
+    conteneur, désigne le conteneur lui-même ? La boucle locale
+    (127.0.0.0/8, ::1, localhost) et l'adresse non spécifiée (0.0.0.0, ::),
+    que Linux relie à la machine locale, y compris sous les écritures
+    abrégées que la libc accepte (« 127.1 », « 0 »)."""
+    hote = et.hote_canonique(cible)
+    if not hote:
+        return False
+    if hote == "localhost" or hote.endswith(".localhost"):
+        return True
+    adresse = _adresse_ip(hote)
+    return bool(adresse) and (adresse.is_loopback or adresse.is_unspecified)
+
+
+def _adresse_ip(hote):
+    """L'adresse IP que désigne `hote`, None pour un nom.
+
+    Outre les formes canoniques, une écriture IPv4 abrégée ou non décimale
+    (« 127.1 », « 0x7f.1 », « 2130706433 ») se lit comme inet_aton, que
+    suivent les outils en C et curl.
+    """
+    try:
+        return ipaddress.ip_address(hote)
+    except ValueError:
+        pass
+    if not re.fullmatch(r"[0-9a-fx.]+", hote):
+        return None
+    try:
+        return ipaddress.IPv4Address(socket.inet_aton(hote))
+    except (OSError, ValueError):
+        return None
+
+
+def reseau_choisi(options):
+    """Les options de « run » choisissent-elles déjà un réseau ?"""
+    return any(_OPTION_RESEAU.match(str(o)) for o in options)
+
+
+def reseau_hote_possible(fiche_moteur, systeme=None, environ=None):
+    """« --network=host » met-il le conteneur sur le réseau de CETTE
+    machine ? Vrai sous Linux avec Podman (avec ou sans privilège) ou
+    Docker en root, joints par leur socket locale ; faux pour Docker sans
+    privilège (le réseau de RootlessKit), hors Linux, et pour un moteur
+    joint ailleurs : DOCKER_HOST ou CONTAINER_HOST qui n'est pas une socket
+    unix, CONTAINER_CONNECTION, ou un contexte Docker autre que « default »
+    (Docker Desktop tourne dans une machine virtuelle), où le réseau de
+    l'hôte est celui d'une autre machine. `environ` : l'environnement du
+    client, os.environ par défaut."""
+    systeme = systeme or sys.platform
+    environ = os.environ if environ is None else environ
+    if not fiche_moteur or not systeme.startswith("linux"):
+        return False
+    if fiche_moteur.get("moteur") == "podman":
+        return _socket_locale(
+            environ.get("CONTAINER_HOST")
+        ) and not environ.get("CONTAINER_CONNECTION")
+    if fiche_moteur.get("moteur") == "docker":
+        return (
+            not fiche_moteur.get("rootless")
+            and not fiche_moteur.get("docker_host")
+            and _socket_locale(environ.get("DOCKER_HOST"))
+            and contexte_docker(environ) in ("", "default")
+        )
+    return False
+
+
+def _socket_locale(adresse):
+    """Une adresse de moteur absente, ou une socket unix de cette
+    machine ?"""
+    return not adresse or adresse.startswith("unix://")
+
+
+def contexte_docker(environ=None):
+    """Le contexte Docker actif : DOCKER_CONTEXT, sinon le
+    « currentContext » du config.json du client (DOCKER_CONFIG, sinon
+    ~/.docker) ; « » quand rien n'en choisit, ou que le fichier est
+    illisible."""
+    environ = os.environ if environ is None else environ
+    if environ.get("DOCKER_CONTEXT"):
+        return environ["DOCKER_CONTEXT"]
+    dossier = environ.get("DOCKER_CONFIG") or os.path.join(
+        environ.get("HOME") or os.path.expanduser("~"), ".docker"
+    )
+    try:
+        with open(os.path.join(dossier, "config.json"), encoding="utf-8") as f:
+            contexte = json.load(f).get("currentContext")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return contexte if isinstance(contexte, str) else ""
 
 
 # ----------------------------------------------------------------------
@@ -626,15 +806,18 @@ def contexte(
     navigateur=None,
     scenario=None,
     racine=et.RACINE,
+    langue=None,
 ):
-    """(Contexte, montages) du lancement ; pur.
+    """(Contexte, montages) du lancement.
 
-    En conteneur, reports/ se monte sur `mode.rapports` et scenarios/ sur
-    /scenarios en lecture seule ; les chemins du Contexte sont ceux de
-    l'intérieur. Une cible « fichier » y est la copie que l'appelant pose
-    dans reports/ (entree_a_copier) : aucun dossier de l'utilisateur n'est
-    monté, ni donc réétiqueté par « :z ». En local, les chemins sont ceux
-    de l'hôte et le fichier se lit en place.
+    En conteneur, reports/ se monte sur `mode.rapports`, scenarios/ sur
+    /scenarios en lecture seule, et chaque volume du mode sur son chemin
+    (volumes_mode, que l'appelant crée) ; les chemins du Contexte sont ceux
+    de l'intérieur. Une cible « fichier » y est la copie que l'appelant
+    pose dans reports/ (entree_a_copier) : aucun dossier de l'utilisateur
+    n'est monté, ni donc réétiqueté par « :z ». En local, les chemins sont
+    ceux de l'hôte et le fichier se lit en place. `langue` : celle du
+    Contexte, la langue du CLI quand elle n'est pas donnée.
     """
     nom = os.path.basename(souche)
     montages = []
@@ -659,6 +842,7 @@ def contexte(
             cible = f"{interieur}/{copie}"
         if fiche.navigateur:
             navigateur = mode.navigateur
+        montages += volumes_mode(fiche, mode, racine)
     else:
 
         def sortie(ext=""):
@@ -680,8 +864,20 @@ def contexte(
         scenario=scenario,
         conteneur=conteneur,
         dossier=et.chemin_prive(fiche.cle, racine),
+        langue=langue or get_lang(),
     )
     return ctx, montages
+
+
+def volumes_mode(fiche, mode, racine=et.RACINE):
+    """[(dossier de l'hôte, chemin du conteneur)] des volumes du mode
+    conteneur : des sous-dossiers du dossier privé de l'outil."""
+    if not en_conteneur(mode):
+        return []
+    return [
+        (dossier(fiche.cle, sous, racine), interieur)
+        for sous, interieur in mode.volumes.items()
+    ]
 
 
 def chemin_copie_entree(souche, cible):
@@ -731,14 +927,24 @@ def commande_lancement(
     fiche_moteur=None,
     node=None,
     racine=et.RACINE,
+    options=(),
 ):
     """(commande, variables à ajouter, répertoire) qui lance l'analyse.
 
     Les arguments et les variables viennent du crochet `arguments` de la
-    fiche. En conteneur, les variables passent par « -e » et le répertoire
-    reste celui de l'appelant ; en local, l'outil tourne dans reports/, où
+    fiche. En conteneur, les variables passent par « -e », `options`
+    s'ajoute à celles du mode (« --network=host ») et le répertoire reste
+    celui de l'appelant ; en local, l'outil tourne dans reports/, où
     atterrit tout fichier qu'il écrirait sans qu'on le lui demande.
+    ValueError si `options` pose le réseau de l'hôte sur un mode qui le
+    refuse (reseau_hote=False).
     """
+    if (
+        en_conteneur(mode)
+        and not mode.reseau_hote
+        and OPTION_RESEAU_HOTE in options
+    ):
+        raise ValueError(f"{fiche.cle}: the host network is refused")
     args, env = fiche.arguments(ctx) if fiche.arguments else ([], {})
     args, env = list(args), {k: str(v) for k, v in (env or {}).items()}
     if ctx.navigateur:
@@ -750,7 +956,7 @@ def commande_lancement(
             args,
             montages=montages,
             environnement=env,
-            options=mode.options,
+            options=tuple(mode.options) + tuple(options),
         )
         return cmd, None, None
     programme = executable(fiche.cle, mode, racine)
@@ -780,6 +986,24 @@ def produits(souche):
         if (n == nom or n.startswith(nom + "."))
         and not n.endswith(".consent.json")
     ]
+
+
+def captures_console(fiche, souche):
+    """Les fichiers capturés qui ne prouvent aucun rapport : la sortie
+    d'erreur toujours, et la sortie standard quand la fiche attend aussi
+    un autre rapport ; elle n'est alors que la console de l'outil, écrite
+    même quand il échoue avant d'analyser."""
+    captures = []
+    if fiche.erreurs_standard:
+        captures.append(souche + fiche.erreurs_standard)
+    autres = [
+        s
+        for s in fiche.rapports
+        if s not in (fiche.sortie_standard, fiche.erreurs_standard)
+    ]
+    if fiche.sortie_standard and autres:
+        captures.append(souche + fiche.sortie_standard)
+    return captures
 
 
 def version_declaree(fiche, mode):

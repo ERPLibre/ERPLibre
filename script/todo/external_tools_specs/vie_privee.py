@@ -8,7 +8,8 @@ l'interface du collecteur (8080) précède les plages et reste dans
 PORTS_HERITES.
 
 Le Website Evidence Collector garde son menu sur mesure : son mode npm
-tire le navigateur que son paquet épingle, et son interface web tourne en
+s'installe sans télécharger de navigateur et pilote le Chromium de la
+distribution (PUPPETEER_EXECUTABLE_PATH), et son interface web tourne en
 conteneur même quand la collecte passe par npm.
 """
 
