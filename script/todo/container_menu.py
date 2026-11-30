@@ -37,8 +37,16 @@ from script.todo import container_db, container_runtime, todo_journal
 from script.todo.todo_couleur import retour
 from script.todo.todo_i18n import t
 
-# Le catalogue qui fait autorité sur les versions d'Odoo constructibles.
-CATALOGUE = "conf/supported_version_erplibre.json"
+# Le catalogue qui fait autorité sur les versions d'Odoo constructibles, situé
+# depuis la racine du dépôt (deux niveaux au-dessus de script/todo/) et non
+# depuis le répertoire courant : le TODO lancé d'un autre dossier lit le même.
+CATALOGUE = os.path.join(
+    os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ),
+    "conf",
+    "supported_version_erplibre.json",
+)
 
 # Les lectures de plateformes menées à la fois. Chacune est une requête
 # anonyme au registre d'images, sans SSH ni écriture : le plafond couvre

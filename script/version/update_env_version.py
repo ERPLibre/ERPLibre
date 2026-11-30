@@ -91,7 +91,18 @@ def local_manifest_frozen(path=LOCAL_MANIFEST_PATH):
 
 _logger = logging.getLogger(__name__)
 
-PROJECT_NAME = os.path.basename(os.getcwd())
+# Racine du dépôt qui porte ce fichier, deux niveaux au-dessus de
+# script/version/. main() s'y place avant tout le reste.
+REPO_ROOT = os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
+
+# Les chemins qui suivent sont RELATIFS au répertoire courant, et c'est
+# voulu : ce module lit, écrit, lie et lance (« ./script/... ») dans le
+# checkout où il se trouve, et un test se place dans un faux checkout
+# jetable pour l'exercer sans toucher au vrai. C'est main() qui fixe ce
+# répertoire à REPO_ROOT, pour qu'un lancement depuis un autre dossier
+# agisse sur le dépôt de ce script et non sur le dossier d'à côté.
 VERSION_DATA_FILE = os.path.join("conf", "supported_version_erplibre.json")
 VERSION_PYTHON_FILE = os.path.join(".python-odoo-version")
 INSTALLED_ODOO_VERSION_FILE = ".repo/installed_odoo_version.txt"
@@ -247,8 +258,7 @@ class Update:
     def check_version_data(self):
         die(
             not os.path.isfile(VERSION_DATA_FILE),
-            f"Missing {VERSION_DATA_FILE} path, are you sure you run this"
-            " script at root of the project?",
+            f"Missing {VERSION_DATA_FILE} in {os.getcwd()}.",
         )
 
         with open(VERSION_DATA_FILE) as txt:
@@ -900,6 +910,11 @@ def remove_dot_path(path):
 
 
 def main():
+    # Un seul checkout par exécution : celui de ce fichier. Les lectures
+    # (catalogue, fichiers de version), les écritures et les étapes lancées
+    # par « ./script/... » partent toutes de là, quel que soit le dossier
+    # d'où le script est appelé.
+    os.chdir(REPO_ROOT)
     update = Update()
     _logger.info(f"Work on directory {os.getcwd()}")
     _logger.info("Get data version")

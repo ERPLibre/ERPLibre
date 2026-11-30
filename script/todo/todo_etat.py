@@ -18,6 +18,11 @@ from script.todo.todo_i18n import t
 
 DELAI_GIT = 3
 
+# Les chemins qui suivent sont relatifs à la RACINE que chaque fonction
+# reçoit en argument, jamais au répertoire courant : ils ne s'ouvrent que
+# joints à elle (os.path.join(racine, ...)), et l'appelant la déduit de son
+# propre emplacement.
+
 # Les hooks que le dépôt fournit, et l'endroit où core.hooksPath doit pointer.
 HOOKS_GIT = ("commit-msg", "pre-commit")
 CHEMIN_HOOKS_GIT = os.path.join("script", "git", "hooks")

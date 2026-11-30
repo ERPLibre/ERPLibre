@@ -4,9 +4,10 @@
 
 """Le catalogue des versions se lit-il depuis n'importe quel dossier ?
 
-version_manager et get_version.py situent conf/supported_version_erplibre.json
-(et, pour version_manager, .odoo-version et .repo/installed_odoo_version.txt)
-depuis la racine du dépôt qui les porte, et non depuis le répertoire courant.
+version_manager, get_version.py, update_env_version.py, container_menu et
+todo_etat situent conf/supported_version_erplibre.json (et, pour
+version_manager, .odoo-version et .repo/installed_odoo_version.txt) depuis la
+racine du dépôt qui les porte, et non depuis le répertoire courant.
 Un chemin relatif au répertoire courant rend « No such file or directory » à
 tout appelant lancé ailleurs qu'à la racine.
 
@@ -26,9 +27,11 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE))
 
+from script.todo import container_menu, todo_etat  # noqa: E402
 from script.todo import version_manager as vm  # noqa: E402
 
 GET_VERSION = RACINE / "script" / "version" / "get_version.py"
+UPDATE_ENV = RACINE / "script" / "version" / "update_env_version.py"
 CATALOGUE = RACINE / "conf" / "supported_version_erplibre.json"
 
 # Une version inventée, absente du vrai catalogue : la voir dans une
@@ -108,6 +111,60 @@ class TestGetVersion(DossierAilleurs):
         self.assertNotIn(LEURRE, sortie.stdout)
         for cle in json.loads(CATALOGUE.read_text(encoding="utf-8")):
             self.assertIn(cle, sortie.stdout)
+
+
+class TestUpdateEnvVersion(DossierAilleurs):
+    """update_env_version.py travaille dans le checkout qui le porte : lancé
+    d'ailleurs, il s'y place avant de lire quoi que ce soit."""
+
+    def lancer(self, cwd):
+        return subprocess.run(
+            [sys.executable, str(UPDATE_ENV), "--list"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_la_liste_se_lit_hors_de_la_racine(self):
+        ailleurs = self.lancer(self.ailleurs.name)
+        self.assertEqual(0, ailleurs.returncode, ailleurs.stderr)
+        self.assertNotIn(LEURRE, ailleurs.stdout)
+        for cle in json.loads(CATALOGUE.read_text(encoding="utf-8")):
+            self.assertIn(cle, ailleurs.stdout)
+        self.assertIn(f"Work on directory {RACINE}", ailleurs.stderr)
+        self.assertEqual(self.lancer(RACINE).stdout, ailleurs.stdout)
+
+
+class TestContainerMenu(DossierAilleurs):
+    def test_le_catalogue_part_de_la_racine(self):
+        self.assertEqual(Path(container_menu.CATALOGUE), CATALOGUE)
+
+    def test_les_versions_se_lisent_hors_de_la_racine(self):
+        versions = container_menu.ContainerMenuMixin._container_versions_odoo(
+            None
+        )
+        self.assertNotIn("77.0", versions)
+        attendues = {
+            cle.split("_")[0].removeprefix("odoo")
+            for cle in json.loads(CATALOGUE.read_text(encoding="utf-8"))
+        }
+        self.assertEqual(attendues, set(versions))
+
+
+class TestTodoEtat(DossierAilleurs):
+    """todo_etat lit sous la racine qu'on lui donne : le leurre du dossier
+    courant n'y entre pas."""
+
+    def test_meme_bilan_qu_a_la_racine(self):
+        ailleurs = todo_etat.versions_odoo(str(RACINE))
+        self.assertNotIn("77.0", [v[0] for v in ailleurs])
+        os.chdir(RACINE)
+        self.assertEqual(todo_etat.versions_odoo(str(RACINE)), ailleurs)
+
+    def test_la_racine_donnee_decide_seule(self):
+        os.chdir(RACINE)
+        leurre = todo_etat.versions_odoo(self.ailleurs.name)
+        self.assertEqual("77.0", leurre[0][0])
 
 
 if __name__ == "__main__":
