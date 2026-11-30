@@ -1885,10 +1885,6 @@ TRANSLATIONS = {
         "fr": "noms accentués gardés tels que saisis",
         "en": "accented names kept as typed",
     },
-    "no progress bar during the RSA generation": {
-        "fr": "sans barre de progression pendant la génération RSA",
-        "en": "no progress bar during the RSA generation",
-    },
     "a new RSA key of %s bits": {
         "fr": "une nouvelle clé RSA de %s bits",
         "en": "a new RSA key of %s bits",
@@ -24202,6 +24198,362 @@ TRANSLATIONS = {
         "fr": "Geler aussi les versions d'Odoo installées ?",
         "en": "Also freeze the installed Odoo versions?",
     },
+    "📡 Push the repositories to a remote": {
+        "fr": "📡 Pousser les dépôts vers un remote",
+        "en": "📡 Push the repositories to a remote",
+    },
+    "Remotes": {
+        "fr": "Remotes",
+        "en": "Remotes",
+    },
+    "No cloned repository for the active Odoo version.": {
+        "fr": "Aucun dépôt cloné pour la version d'Odoo active.",
+        "en": "No cloned repository for the active Odoo version.",
+    },
+    "cloned repositories of the active Odoo version.": {
+        "fr": "dépôts clonés de la version d'Odoo active.",
+        "en": "cloned repositories of the active Odoo version.",
+    },
+    "New remote from the URL of a forge": {
+        "fr": "Nouveau remote à partir de l'URL d'une forge",
+        "en": "New remote from the URL of a forge",
+    },
+    "Remote": {
+        "fr": "Remote",
+        "en": "Remote",
+    },
+    "What to push? manifest: the manifest branch; all: every branch and tag": {
+        "fr": "Que pousser ? manifest : la branche du manifeste ; all : chaque branche et étiquette",
+        "en": "What to push? manifest: the manifest branch; all: every branch and tag",
+    },
+    "These clones are shallow: fetch their full history first? It can take long.": {
+        "fr": "Ces clones sont superficiels : récupérer d'abord tout leur historique ? Cela peut être long.",
+        "en": "These clones are shallow: fetch their full history first? It can take long.",
+    },
+    "repositories to": {
+        "fr": "dépôts vers",
+        "en": "repositories to",
+    },
+    "repositories pushed.": {
+        "fr": "dépôts poussés.",
+        "en": "repositories pushed.",
+    },
+    "Name of the new remote": {
+        "fr": "Nom du nouveau remote",
+        "en": "Name of the new remote",
+    },
+    "This name is a manifest remote: git-repo would rewrite its URL.": {
+        "fr": "Ce nom est un remote du manifeste : git-repo en réécrirait l'URL.",
+        "en": "This name is a manifest remote: git-repo would rewrite its URL.",
+    },
+    "Base URL of the forge (https://… or ssh://…)": {
+        "fr": "URL de base de la forge (https://… ou ssh://…)",
+        "en": "Base URL of the forge (https://… or ssh://…)",
+    },
+    "Not a forge URL.": {
+        "fr": "Ce n'est pas une URL de forge.",
+        "en": "Not a forge URL.",
+    },
+    "Plain HTTP: credentials cross the network in clear.": {
+        "fr": "HTTP en clair : les identifiants traversent le réseau sans chiffrement.",
+        "en": "Plain HTTP: credentials cross the network in clear.",
+    },
+    "Example:": {
+        "fr": "Exemple :",
+        "en": "Example:",
+    },
+    "Add the remote": {
+        "fr": "Ajouter le remote",
+        "en": "Add the remote",
+    },
+    "clones?": {
+        "fr": "clones ?",
+        "en": "clones?",
+    },
+    "Push to: manifest (the remote of each project) or": {
+        "fr": "Pousser vers : manifest (le remote de chaque projet) ou",
+        "en": "Push to: manifest (the remote of each project) or",
+    },
+    "The freeze writes a branch only when the manifest remote carries it.": {
+        "fr": "Le gel n'écrit une branche que si le remote du manifeste la porte.",
+        "en": "The freeze writes a branch only when the manifest remote carries it.",
+    },
+    "Web URL of the forge (https://…)": {
+        "fr": "URL web de la forge (https://…)",
+        "en": "Web URL of the forge (https://…)",
+    },
+    "A Forgejo access token is needed, with the write:organization, write:repository and write:user scopes.": {
+        "fr": "Il faut un jeton d'accès Forgejo, avec les portées write:organization, write:repository et write:user.",
+        "en": "A Forgejo access token is needed, with the write:organization, write:repository and write:user scopes.",
+    },
+    "Store the token in the ERPLibre KeePass vault?": {
+        "fr": "Ranger le jeton dans le coffre KeePass d'ERPLibre ?",
+        "en": "Store the token in the ERPLibre KeePass vault?",
+    },
+    "No KeePass vault configured (kdbx.path): the token stays for this session only.": {
+        "fr": "Aucun coffre KeePass configuré (kdbx.path) : le jeton ne vaut que pour cette session.",
+        "en": "No KeePass vault configured (kdbx.path): the token stays for this session only.",
+    },
+    "Check the forge through its API and create the missing organisations?": {
+        "fr": "Vérifier la forge par son API et créer les organisations manquantes ?",
+        "en": "Check the forge through its API and create the missing organisations?",
+    },
+    "Push anyway, without preparing the forge?": {
+        "fr": "Pousser quand même, sans préparer la forge ?",
+        "en": "Push anyway, without preparing the forge?",
+    },
+    "organisations,": {
+        "fr": "organisations,",
+        "en": "organisations,",
+    },
+    "Create the missing organisations, private?": {
+        "fr": "Créer les organisations manquantes, privées ?",
+        "en": "Create the missing organisations, private?",
+    },
+    "Create the missing repositories through the API? Needed when the forge does not create them on push.": {
+        "fr": "Créer les dépôts manquants par l'API ? Nécessaire quand la forge ne les crée pas au push.",
+        "en": "Create the missing repositories through the API? Needed when the forge does not create them on push.",
+    },
+    "to create:": {
+        "fr": "à créer :",
+        "en": "to create:",
+    },
+    "Plain HTTP: send the token in clear to": {
+        "fr": "HTTP en clair : envoyer le jeton sans chiffrement à",
+        "en": "Plain HTTP: send the token in clear to",
+    },
+    "Forge:": {
+        "fr": "Forge :",
+        "en": "Forge:",
+    },
+    "The token was refused": {
+        "fr": "Le jeton a été refusé",
+        "en": "The token was refused",
+    },
+    "Type another one?": {
+        "fr": "En saisir un autre ?",
+        "en": "Type another one?",
+    },
+    "another user account: left as is": {
+        "fr": "un autre compte utilisateur : laissé tel quel",
+        "en": "another user account: left as is",
+    },
+    "the account of the token": {
+        "fr": "le compte du jeton",
+        "en": "the account of the token",
+    },
+    "No KeePass vault configured (kdbx.path): create one now?": {
+        "fr": "Aucun coffre KeePass configuré (kdbx.path) : en créer un maintenant ?",
+        "en": "No KeePass vault configured (kdbx.path): create one now?",
+    },
+    "Token: paste it, create it with the account password (password), or on the forge host by SSH (ssh)": {
+        "fr": "Jeton : le coller (paste), le créer avec le mot de passe du compte (password), ou sur l'hôte de la forge par SSH (ssh)",
+        "en": "Token: paste it, create it with the account password (password), or on the forge host by SSH (ssh)",
+    },
+    "Forge account": {
+        "fr": "Compte de la forge",
+        "en": "Forge account",
+    },
+    "Password of the account (hidden): ": {
+        "fr": "Mot de passe du compte (masqué) : ",
+        "en": "Password of the account (hidden): ",
+    },
+    "SSH access to the forge host": {
+        "fr": "Accès SSH à l'hôte de la forge",
+        "en": "SSH access to the forge host",
+    },
+    "Forge account that receives the token": {
+        "fr": "Compte de la forge qui reçoit le jeton",
+        "en": "Forge account that receives the token",
+    },
+    "The host needs the forge installed by ERPLibre and sudo without a password; otherwise create the token there and paste it.": {
+        "fr": "L'hôte doit porter la forge installée par ERPLibre et sudo sans mot de passe ; sinon, créer le jeton là-bas et le coller.",
+        "en": "The host needs the forge installed by ERPLibre and sudo without a password; otherwise create the token there and paste it.",
+    },
+    "Token created:": {
+        "fr": "Jeton créé :",
+        "en": "Token created:",
+    },
+    "The KeePass vault could not be opened: the token stays for this session only.": {
+        "fr": "Le coffre KeePass n'a pas pu être ouvert : le jeton ne vaut que pour cette session.",
+        "en": "The KeePass vault could not be opened: the token stays for this session only.",
+    },
+    "Plain HTTP: the account PASSWORD would cross the network in clear. Continue?": {
+        "fr": "HTTP en clair : le MOT DE PASSE du compte traverserait le réseau sans chiffrement. Continuer ?",
+        "en": "Plain HTTP: the account PASSWORD would cross the network in clear. Continue?",
+    },
+    "Push the repositories to a remote": {
+        "fr": "Pousser les dépôts vers un remote",
+        "en": "Push the repositories to a remote",
+    },
+    "A QEMU VM receives .venv.erplibre (no Odoo) and Forgejo:": {
+        "fr": "Une VM QEMU reçoit .venv.erplibre (sans Odoo) et Forgejo :",
+        "en": "A QEMU VM receives .venv.erplibre (no Odoo) and Forgejo:",
+    },
+    "Also push the ERPLibre repository, which holds the manifests?": {
+        "fr": "Pousser aussi le dépôt ERPLibre, qui porte les manifestes ?",
+        "en": "Also push the ERPLibre repository, which holds the manifests?",
+    },
+    "Base URL of the forge (https://… or ssh://…), or qemu to create a Forgejo VM": {
+        "fr": "URL de base de la forge (https://… ou ssh://…), ou qemu pour créer une VM Forgejo",
+        "en": "Base URL of the forge (https://… or ssh://…), or qemu to create a Forgejo VM",
+    },
+    "Create the VM": {
+        "fr": "Créer la VM",
+        "en": "Create the VM",
+    },
+    "Creating a VM needs the TODO CLI.": {
+        "fr": "Créer une VM exige le CLI TODO.",
+        "en": "Creating a VM needs the TODO CLI.",
+    },
+    "Forgejo administrator account": {
+        "fr": "Compte administrateur de Forgejo",
+        "en": "Forgejo administrator account",
+    },
+    "Invalid account, or the name of an owner of the repositories.": {
+        "fr": "Compte invalide, ou nom d'un propriétaire des dépôts.",
+        "en": "Invalid account, or the name of an owner of the repositories.",
+    },
+    "Invalid name: letters, digits and dashes.": {
+        "fr": "Nom invalide : lettres, chiffres et tirets.",
+        "en": "Invalid name: letters, digits and dashes.",
+    },
+    "It takes effect at the next reconfiguration; removing it brings back the original URLs.": {
+        "fr": "Elle prend effet à la prochaine reconfiguration ; la retirer ramène les URL d'origine.",
+        "en": "It takes effect at the next reconfiguration; removing it brings back the original URLs.",
+    },
+    "It takes from 15 to 40 minutes; creating the VM needs sudo.": {
+        "fr": "Compter de 15 à 40 minutes ; créer la VM exige sudo.",
+        "en": "It takes from 15 to 40 minutes; creating the VM needs sudo.",
+    },
+    "Name of the VM": {
+        "fr": "Nom de la VM",
+        "en": "Name of the VM",
+    },
+    "No SSH public key in ~/.ssh: the push needs one.": {
+        "fr": "Aucune clé publique SSH dans ~/.ssh : le push en exige une.",
+        "en": "No SSH public key in ~/.ssh: the push needs one.",
+    },
+    "No clone is on a branch other than its manifest branch.": {
+        "fr": "Aucun clone n'est sur une autre branche que celle de son manifeste.",
+        "en": "No clone is on a branch other than its manifest branch.",
+    },
+    "No forge remote in the clones: push the repositories to a remote first.": {
+        "fr": "Aucun remote de forge dans les clones : pousser d'abord les dépôts vers un remote.",
+        "en": "No forge remote in the clones: push the repositories to a remote first.",
+    },
+    "No manifest remote to redirect.": {
+        "fr": "Aucun remote du manifeste à rediriger.",
+        "en": "No manifest remote to redirect.",
+    },
+    "Open pull requests on a forge": {
+        "fr": "Ouvrir des pull requests sur une forge",
+        "en": "Open pull requests on a forge",
+    },
+    "📬 Open pull requests on a forge": {
+        "fr": "📬 Ouvrir des pull requests sur une forge",
+        "en": "📬 Open pull requests on a forge",
+    },
+    "Overlay": {
+        "fr": "Surcouche",
+        "en": "Overlay",
+    },
+    "Overlay removed:": {
+        "fr": "Surcouche retirée :",
+        "en": "Overlay removed:",
+    },
+    "Password of the administrator, shown once:": {
+        "fr": "Mot de passe de l'administrateur, affiché une seule fois :",
+        "en": "Password of the administrator, shown once:",
+    },
+    "Push these branches to": {
+        "fr": "Pousser ces branches vers",
+        "en": "Push these branches to",
+    },
+    "and open the pull requests?": {
+        "fr": "et ouvrir les pull requests ?",
+        "en": "and open the pull requests?",
+    },
+    "Reconfigure now? Every clone takes the new URLs.": {
+        "fr": "Reconfigurer maintenant ? Chaque clone prend les nouvelles URL.",
+        "en": "Reconfigure now? Every clone takes the new URLs.",
+    },
+    "Remove an overlay": {
+        "fr": "Retirer une surcouche",
+        "en": "Remove an overlay",
+    },
+    "Remove the overlay": {
+        "fr": "Retirer la surcouche",
+        "en": "Remove the overlay",
+    },
+    "Sync from a forge: private manifest overlay": {
+        "fr": "Synchroniser depuis une forge : surcouche de manifeste privée",
+        "en": "Sync from a forge: private manifest overlay",
+    },
+    "🧭 Sync from a forge: private manifest overlay": {
+        "fr": "🧭 Synchroniser depuis une forge : surcouche de manifeste privée",
+        "en": "🧭 Sync from a forge: private manifest overlay",
+    },
+    "The SSH host key of the forge could not be read.": {
+        "fr": "La clé d'hôte SSH de la forge n'a pas pu être lue.",
+        "en": "The SSH host key of the forge could not be read.",
+    },
+    "The forge URL cannot be deduced from this remote.": {
+        "fr": "L'URL de la forge ne se déduit pas de ce remote.",
+        "en": "The forge URL cannot be deduced from this remote.",
+    },
+    "The forge is not ready; the VM, if created, stays in place. Log:": {
+        "fr": "La forge n'est pas prête ; la VM, si elle a été créée, reste en place. Journal :",
+        "en": "The forge is not ready; the VM, if created, stays in place. Log:",
+    },
+    "Write a private manifest so that repo sync fetches these repositories from": {
+        "fr": "Écrire un manifeste privé pour que repo sync tire ces dépôts de",
+        "en": "Write a private manifest so that repo sync fetches these repositories from",
+    },
+    "Write the overlay of a forge remote": {
+        "fr": "Écrire la surcouche d'un remote de forge",
+        "en": "Write the overlay of a forge remote",
+    },
+    "already open": {
+        "fr": "déjà ouverte",
+        "en": "already open",
+    },
+    "created": {
+        "fr": "créée",
+        "en": "created",
+    },
+    "is absent from the forge: push the repositories first.": {
+        "fr": "est absente de la forge : pousser d'abord les dépôts.",
+        "en": "is absent from the forge: push the repositories first.",
+    },
+    "nothing to merge.": {
+        "fr": "rien à fusionner.",
+        "en": "nothing to merge.",
+    },
+    "projects of the merged manifests use these remotes but are not on the forge; their sync would fail:": {
+        "fr": "projets des manifestes fusionnés utilisent ces remotes mais ne sont pas sur la forge ; leur synchronisation échouerait :",
+        "en": "projects of the merged manifests use these remotes but are not on the forge; their sync would fail:",
+    },
+    "sudo was refused: no VM created.": {
+        "fr": "sudo a été refusé : aucune VM créée.",
+        "en": "sudo was refused: no VM created.",
+    },
+    "Invalid remote name: letters, digits, dot, dash and underscore.": {
+        "fr": "Nom de remote invalide : lettres, chiffres, point, tiret et soulignement.",
+        "en": "Invalid remote name: letters, digits, dot, dash and underscore.",
+    },
+    "partial: redirect only the remotes whose projects are all on the forge": {
+        "fr": "partial : ne rediriger que les remotes dont chaque projet est sur la forge",
+        "en": "partial: redirect only the remotes whose projects are all on the forge",
+    },
+    "all: redirect every remote; cancel": {
+        "fr": "all : rediriger chaque remote ; cancel",
+        "en": "all: redirect every remote; cancel",
+    },
+    "clones have their manifest branch on the forge.": {
+        "fr": "clones ont la branche de leur manifeste sur la forge.",
+        "en": "clones have their manifest branch on the forge.",
+    },
     "Also freeze the branch each clone is on (revision)?": {
         "fr": "Geler aussi la branche de chaque clone (revision) ?",
         "en": "Also freeze the branch each clone is on (revision)?",
@@ -27643,6 +27995,336 @@ TRANSLATIONS = {
     "Memory added while the VM runs stays offline here (auto_online_blocks = offline): add memhp_default_state=online_movable to the kernel command line.": {
         "fr": "La mémoire ajoutée pendant que la VM tourne reste hors ligne ici (auto_online_blocks = offline) : ajouter memhp_default_state=online_movable à la ligne de commande du noyau.",
         "en": "Memory added while the VM runs stays offline here (auto_online_blocks = offline): add memhp_default_state=online_movable to the kernel command line.",
+    },
+    # Tests longs — une forge Forgejo reçoit le projet
+    "Forgejo forge receives the project: plan only (dry-run)": {
+        "fr": "Une forge Forgejo reçoit le projet : le plan seulement (à blanc)",
+        "en": "Forgejo forge receives the project: plan only (dry-run)",
+    },
+    "Forgejo forge receives the project: run it": {
+        "fr": "Une forge Forgejo reçoit le projet : le lancer",
+        "en": "Forgejo forge receives the project: run it",
+    },
+    # Dépôts — suivre les pull requests d'une forge
+    "📥 Follow the pull requests of a forge": {
+        "fr": "📥 Suivre les pull requests d'une forge",
+        "en": "📥 Follow the pull requests of a forge",
+    },
+    "Follow the pull requests of a forge": {
+        "fr": "Suivre les pull requests d'une forge",
+        "en": "Follow the pull requests of a forge",
+    },
+    "merged (pull request)": {
+        "fr": "fusionnée",
+        "en": "merged (pull request)",
+    },
+    "closed (pull request)": {
+        "fr": "fermée",
+        "en": "closed (pull request)",
+    },
+    "to bring back": {
+        "fr": "à rapatrier",
+        "en": "to bring back",
+    },
+    "absent from the forge": {
+        "fr": "absent de la forge",
+        "en": "absent from the forge",
+    },
+    "no remote": {
+        "fr": "aucun remote",
+        "en": "no remote",
+    },
+    "No pull request on the forge for these clones.": {
+        "fr": "Aucune pull request sur la forge pour ces clones.",
+        "en": "No pull request on the forge for these clones.",
+    },
+    "pull requests": {
+        "fr": "pull requests",
+        "en": "pull requests",
+    },
+    "repositories in error": {
+        "fr": "dépôts en erreur",
+        "en": "repositories in error",
+    },
+    "Bring back the merged work? Numbers, all, or Enter for none": {
+        "fr": "Rapatrier le travail fusionné ? Numéros, all, ou Entrée pour aucun",
+        "en": "Bring back the merged work? Numbers, all, or Enter for none",
+    },
+    "Cancelled: nothing was fetched.": {
+        "fr": "Annulé : rien n'a été récupéré.",
+        "en": "Cancelled: nothing was fetched.",
+    },
+    "branch created": {
+        "fr": "branche créée",
+        "en": "branch created",
+    },
+    "the local branch is ahead": {
+        "fr": "la branche locale est en avance",
+        "en": "the local branch is ahead",
+    },
+    "diverged: left as is": {
+        "fr": "divergée : laissée telle quelle",
+        "en": "diverged: left as is",
+    },
+    "undetermined (shallow clone): left as is": {
+        "fr": "indéterminé (clone superficiel) : laissée telle quelle",
+        "en": "undetermined (shallow clone): left as is",
+    },
+    "an operation is in progress": {
+        "fr": "une opération est en cours",
+        "en": "an operation is in progress",
+    },
+    "refused by git": {
+        "fr": "refusé par git",
+        "en": "refused by git",
+    },
+    "invalid branch name": {
+        "fr": "nom de branche invalide",
+        "en": "invalid branch name",
+    },
+    "the merged commits are on the forge only: a sync brings back the upstream tip; push them (entry 16, mode all) or use an overlay (entry 18)": {
+        "fr": "les commits fusionnés ne sont que sur la forge : une synchronisation ramène la pointe de l'amont ; les pousser (entrée 16, mode all) ou utiliser une surcouche (entrée 18)",
+        "en": "the merged commits are on the forge only: a sync brings back the upstream tip; push them (entry 16, mode all) or use an overlay (entry 18)",
+    },
+    "push them to origin": {
+        "fr": "les pousser vers origin",
+        "en": "push them to origin",
+    },
+    "not frozen": {
+        "fr": "non gelé",
+        "en": "not frozen",
+    },
+    "freeze already on this commit": {
+        "fr": "gel déjà sur ce commit",
+        "en": "freeze already on this commit",
+    },
+    "merged into another branch": {
+        "fr": "fusionnée dans une autre branche",
+        "en": "merged into another branch",
+    },
+    "no path in the manifest": {
+        "fr": "aucun path dans le manifeste",
+        "en": "no path in the manifest",
+    },
+    "the freeze is not an ancestor of the merged commit": {
+        "fr": "le gel n'est pas un ancêtre du commit fusionné",
+        "en": "the freeze is not an ancestor of the merged commit",
+    },
+    "freeze commit not in the clone": {
+        "fr": "commit gelé absent du clone",
+        "en": "freeze commit not in the clone",
+    },
+    "🪞 Follow the origins: mirrors on the forge": {
+        "fr": "🪞 Suivre les origines : miroirs sur la forge",
+        "en": "🪞 Follow the origins: mirrors on the forge",
+    },
+    "Follow the origins: mirrors on the forge": {
+        "fr": "Suivre les origines : miroirs sur la forge",
+        "en": "Follow the origins: mirrors on the forge",
+    },
+    "c: create or extend the mirrors; s: state of the last pass; n: run a pass now": {
+        "fr": "c : créer ou étendre les miroirs ; s : état de la dernière passe ; n : lancer une passe maintenant",
+        "en": "c: create or extend the mirrors; s: state of the last pass; n: run a pass now",
+    },
+    "Also follow the ERPLibre repository?": {
+        "fr": "Suivre aussi le dépôt ERPLibre ?",
+        "en": "Also follow the ERPLibre repository?",
+    },
+    "Branches of ERPLibre to follow (comma-separated)": {
+        "fr": "Branches d'ERPLibre à suivre (séparées par des virgules)",
+        "en": "Branches of ERPLibre to follow (comma-separated)",
+    },
+    "Mirror refresh interval (Go duration, 10m at least)": {
+        "fr": "Intervalle de rafraîchissement des miroirs (durée Go, 10m au moins)",
+        "en": "Mirror refresh interval (Go duration, 10m at least)",
+    },
+    "Invalid interval: hours and minutes, 10m at least.": {
+        "fr": "Intervalle invalide : heures et minutes, 10m au moins.",
+        "en": "Invalid interval: hours and minutes, 10m at least.",
+    },
+    "Create the mirrors and install the fast-forward timer on": {
+        "fr": "Créer les miroirs et installer le minuteur d'avance rapide sur",
+        "en": "Create the mirrors and install the fast-forward timer on",
+    },
+    "Cancelled: nothing was created.": {
+        "fr": "Annulé : rien n'a été créé.",
+        "en": "Cancelled: nothing was created.",
+    },
+    "mirror organisation is a user account: left out": {
+        "fr": "l'organisation des miroirs est un compte utilisateur : écartée",
+        "en": "mirror organisation is a user account: left out",
+    },
+    "not a mirror: left as is": {
+        "fr": "pas un miroir : laissé tel quel",
+        "en": "not a mirror: left as is",
+    },
+    "mirror of another origin: not followed": {
+        "fr": "miroir d'une autre origine : pas suivi",
+        "en": "mirror of another origin: not followed",
+    },
+    "The timer could not be installed. Log:": {
+        "fr": "Le minuteur n'a pas pu être installé. Journal :",
+        "en": "The timer could not be installed. Log:",
+    },
+    "The configuration could not be written. Log:": {
+        "fr": "La configuration n'a pas pu être écrite. Journal :",
+        "en": "The configuration could not be written. Log:",
+    },
+    "Run a pass now? Mirrors still being created are reported as absent.": {
+        "fr": "Lancer une passe maintenant ? Les miroirs encore en création sont signalés absents.",
+        "en": "Run a pass now? Mirrors still being created are reported as absent.",
+    },
+    "No state: the timer is not installed, or sudo without a password was refused.": {
+        "fr": "Aucun état : le minuteur n'est pas installé, ou sudo sans mot de passe a été refusé.",
+        "en": "No state: the timer is not installed, or sudo without a password was refused.",
+    },
+    "No pass ran: no configuration or no token on the forge.": {
+        "fr": "Aucune passe lancée : ni configuration ni jeton sur la forge.",
+        "en": "No pass ran: no configuration or no token on the forge.",
+    },
+    "pairs followed": {
+        "fr": "paires suivies",
+        "en": "pairs followed",
+    },
+    "no pass yet": {
+        "fr": "aucune passe encore",
+        "en": "no pass yet",
+    },
+    "Not an SSH access: user@host expected.": {
+        "fr": "Pas un accès SSH : utilisateur@hôte attendu.",
+        "en": "Not an SSH access: user@host expected.",
+    },
+    "No token on the forge host: reinstall the timer.": {
+        "fr": "Aucun jeton sur l'hôte de la forge : réinstaller le minuteur.",
+        "en": "No token on the forge host: reinstall the timer.",
+    },
+    "Invalid configuration:": {
+        "fr": "Configuration invalide :",
+        "en": "Invalid configuration:",
+    },
+    "since": {
+        "fr": "depuis",
+        "en": "since",
+    },
+    "no https origin": {
+        "fr": "aucune origine https",
+        "en": "no https origin",
+    },
+    "invalid repository name": {
+        "fr": "nom de dépôt invalide",
+        "en": "invalid repository name",
+    },
+    "no owner": {
+        "fr": "aucun propriétaire",
+        "en": "no owner",
+    },
+    "name refused by Forgejo": {
+        "fr": "nom refusé par Forgejo",
+        "en": "name refused by Forgejo",
+    },
+    "collides with an owner": {
+        "fr": "entre en collision avec un propriétaire",
+        "en": "collides with an owner",
+    },
+    "no branch": {
+        "fr": "aucune branche",
+        "en": "no branch",
+    },
+    "Checking that each origin can be read anonymously…": {
+        "fr": "Vérification que chaque origine se lit anonymement…",
+        "en": "Checking that each origin can be read anonymously…",
+    },
+    "origin not readable anonymously (private?): left out": {
+        "fr": "origine illisible anonymement (privée ?) : écartée",
+        "en": "origin not readable anonymously (private?): left out",
+    },
+    "No repository to mirror.": {
+        "fr": "Aucun dépôt à mettre en miroir.",
+        "en": "No repository to mirror.",
+    },
+    "mirrors to create or follow": {
+        "fr": "miroirs à créer ou à suivre",
+        "en": "mirrors to create or follow",
+    },
+    "set aside": {
+        "fr": "écartés",
+        "en": "set aside",
+    },
+    "ahead of the origin": {
+        "fr": "en avance sur l'origine",
+        "en": "ahead of the origin",
+    },
+    "absent from the mirror": {
+        "fr": "absente du miroir",
+        "en": "absent from the mirror",
+    },
+    "repository absent": {
+        "fr": "dépôt absent",
+        "en": "repository absent",
+    },
+    "refused": {
+        "fr": "refusé",
+        "en": "refused",
+    },
+    "existing": {
+        "fr": "existant",
+        "en": "existing",
+    },
+    "mirror of another origin": {
+        "fr": "miroir d'une autre origine",
+        "en": "mirror of another origin",
+    },
+    "not a mirror": {
+        "fr": "pas un miroir",
+        "en": "not a mirror",
+    },
+    "Also install a CI runner (Forgejo Actions, host mode) that runs the unit tests on each pull request?": {
+        "fr": "Installer aussi un runner de CI (Forgejo Actions, mode hôte) qui lance les tests unitaires sur chaque pull request ?",
+        "en": "Also install a CI runner (Forgejo Actions, host mode) that runs the unit tests on each pull request?",
+    },
+    "CI: runner": {
+        "fr": "CI : runner",
+        "en": "CI: runner",
+    },
+    "The CI runner is not installed; the forge works without it. Log:": {
+        "fr": "Le runner de CI n'est pas installé ; la forge fonctionne sans lui. Journal :",
+        "en": "The CI runner is not installed; the forge works without it. Log:",
+    },
+    "Also open a pull request for the ERPLibre repository?": {
+        "fr": "Ouvrir aussi une pull request pour le dépôt ERPLibre ?",
+        "en": "Also open a pull request for the ERPLibre repository?",
+    },
+    "Base branch of the ERPLibre pull request": {
+        "fr": "Branche de base de la pull request d'ERPLibre",
+        "en": "Base branch of the ERPLibre pull request",
+    },
+    "is absent from the forge: push it now?": {
+        "fr": "est absente de la forge : la pousser maintenant ?",
+        "en": "is absent from the forge: push it now?",
+    },
+    "Actions enabled on": {
+        "fr": "Actions activé sur",
+        "en": "Actions enabled on",
+    },
+    "This forge does not report Actions on the repository; the CI may not run.": {
+        "fr": "Cette forge ne rapporte pas Actions sur le dépôt ; la CI pourrait ne pas tourner.",
+        "en": "This forge does not report Actions on the repository; the CI may not run.",
+    },
+    "owner already ends in -mirror": {
+        "fr": "le propriétaire finit déjà par -mirror",
+        "en": "owner already ends in -mirror",
+    },
+    "heads an open pull request: not followed": {
+        "fr": "tête d'une pull request ouverte : pas suivie",
+        "en": "heads an open pull request: not followed",
+    },
+    "Actions could not be enabled on": {
+        "fr": "Actions n'a pas pu être activé sur",
+        "en": "Actions could not be enabled on",
+    },
+    "the forge kept it off ([actions] ENABLED?)": {
+        "fr": "la forge l'a laissé éteint ([actions] ENABLED ?)",
+        "en": "the forge kept it off ([actions] ENABLED?)",
     },
 }
 

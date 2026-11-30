@@ -403,6 +403,69 @@ fausserait le verdict : un rattachement automatique posé, une
 correspondance non vide, un deck réel, l'UDC de `dummy_hcd` pris par un
 autre gadget, un service deck qui tourne.
 
+## forge_push.py — une forge Forgejo dans une VM reçoit-elle tout le projet ?
+
+Une VM, créée par `script/forgejo/forge_vm.py`, le même déploiement que
+`TODO › Exécution › Répertoire git › Repo › Pousser les dépôts vers un remote`, en répondant `qemu` : Ubuntu 24.04,
+le code de CE checkout par un bundle git, `.venv.erplibre` seul, sans Odoo,
+puis Forgejo en push-to-create, inscriptions fermées, dépôts privés par
+défaut et push de clone superficiel accepté. La course attend cloud-init
+avant le premier téléchargement : la VM ne fait confiance au cache de
+téléchargement de l'hôte qu'une fois son autorité posée par cloud-init.
+
+Elle crée ensuite, privée, chaque organisation propriétaire des clones,
+pousse en parallèle et sans force le dépôt ERPLibre et chaque clone de la
+version d'Odoo active sur sa branche du manifeste, puis vérifie sur la forge
+que chaque branche porte le commit poussé. Aucun clone de l'hôte n'est
+modifié : le push vise une URL, aucun remote n'est ajouté. Le mot de passe
+administrateur est tiré au hasard et passé sur l'entrée standard ; le jeton
+ne vit que dans le processus.
+
+La dernière étape, `retour`, suit une pull request jusqu'au retour : dans un
+clone temporaire du dossier de course, une branche d'un commit vide part vers
+le dépôt ERPLibre de la forge, une pull request la fusionne par l'API dans la
+branche poussée, puis `forge_pull_requests` doit la lire fusionnée et avancer
+en fast-forward la branche locale de ce clone temporaire.
+
+Avec `--miroirs K`, deux étapes suivent, `miroirs` et `synchro`. Le minuteur
+d'avance rapide s'installe sur la forge, puis un miroir natif se crée pour le
+dépôt ERPLibre (sur `develop` ou `master` de `refs/remotes/origin`, jamais la
+branche poussée que `retour` a fait avancer) et pour K clones ; la VM doit joindre GitHub en https. Trois branches de cas, bâties
+dans un clone superficiel du miroir d'ERPLibre, partent sans force vers le
+dépôt de travail : un commit en retard sur le miroir, un commit en avance, et
+divergente. Une passe doit avancer la première, laisser les deux autres en
+place, et ne rien forcer. La branche d'un clone porte ce que le checkout de
+l'hôte a poussé : des commits locaux absents de son origine la font diverger,
+et c'est alors l'état juste, pas un échec.
+
+Avec `--ci`, le déploiement pose aussi le runner de CI (`runner` :
+forgejo-runner en mode hôte, et le venv de CI bâti d'avance), et le dépôt
+ERPLibre reçoit deux branches de plus, `HEAD~1` en `ci-longtest-base` et
+`HEAD` en `ci-longtest` ; rien n'est écrit dans le dépôt de l'hôte. Après
+`retour`, l'étape `ci` active Actions sur ce dépôt, ouvre la pull request
+entre elles, et attend son statut combiné jusqu'à 75 minutes : elle réussit
+sur un succès. La pull request exerce le workflow COMMITÉ : la course refuse
+de partir quand `.forgejo/workflows/unit_test.yml` ou
+`script/forgejo/ci_venv.sh` manque à `HEAD`, et avertit quand l'arbre de
+travail diffère. Avec `--miroirs` aussi, `ci_push` vérifie que les commits
+poussés par la synchro ne portent aucun statut : le workflow ne réagit qu'aux
+pull requests.
+
+```
+./long_test/forge_push.py                  # toute la course
+./long_test/forge_push.py --projets 5      # ERPLibre et 5 clones
+./long_test/forge_push.py --miroirs 2      # plus les miroirs d'ERPLibre et de 2 clones
+./long_test/forge_push.py --ci             # plus la CI d'une pull request d'ERPLibre
+./long_test/forge_push.py --dry-run        # le plan, rien de créé
+./long_test/forge_push.py --detruire       # défaire la dernière course
+```
+
+Il demande `sudo` pour créer la VM, et le cache de téléchargement quand il
+est installé. Le rapport, `~/.erplibre/longtest/forge-push-<horodatage>.json`,
+nomme la VM et son UUID avant tout push ; `--detruire` défait cette VM
+seule, et refuse tant qu'un test long tourne. Une VM qui existait déjà sous
+le même nom n'est jamais inscrite, donc jamais détruite.
+
 ## Partir d'un hôte qu'on possède déjà
 
 Les trois scripts acceptent `--hote`. Créer une VM de tête pour héberger un

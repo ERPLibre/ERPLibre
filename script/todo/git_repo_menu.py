@@ -28,12 +28,20 @@ de sa branche, dans ses fichiers de `manifest/` (`git_manifest_odoo<V>.xml`,
 argument de la reconfiguration, jamais un état enregistré : le mode que
 l'en-tête affiche se lit dans le manifeste local que git-repo utilise.
 
+Le SUIVI des pull requests d'une forge lit celles qui concernent chaque
+clone, rapatrie la branche de base de celles qui sont fusionnées sans jamais
+forcer une branche locale, puis propose d'avancer le gel des projets déjà
+gelés (`forge_pull_requests`). Les MIROIRS d'une forge suivent l'origine
+de chaque dépôt, et un minuteur sur l'hôte de la forge en avance les
+branches de travail sans jamais forcer (`forge_mirror`, `forge_sync`).
+
 Module à part plutôt que méthodes de `TODO` : le fichier principal passe les
 cinq mille lignes, et chaque sujet y a désormais le sien.
 """
 
 import datetime
 import os
+import re
 import sys
 
 import click
@@ -44,12 +52,23 @@ new_path = os.path.normpath(
 sys.path.append(new_path)
 
 from script.git import (  # noqa: E402
+    forge_manifest,
+    forge_mirror,
+    forge_pull_requests,
+    forgejo_client,
     freeze_resolution,
     git_freeze_diff,
     git_freeze_manifest,
     manifest_freeze,
+    manifest_repo,
+    push_remote,
     repo_apply,
     repo_upgrade,
+)
+from script.todo.git_fork_menu import (  # noqa: E402
+    ICONES_ETAT,
+    LIBELLES_CI,
+    LIBELLES_REVUE,
 )
 from script.todo.todo_couleur import bleu_poudre, retour  # noqa: E402
 from script.todo.todo_i18n import t  # noqa: E402
@@ -61,6 +80,9 @@ RACINE = new_path
 REPO_BIN = ".venv.erplibre/bin/repo"
 PYTHON_ERPLIBRE = "./.venv.erplibre/bin/python"
 FREEZE_SCRIPT = "script/git/git_freeze_manifest.py"
+# Le groupe du coffre KeePass où se rangent les jetons des forges Forgejo,
+# une entrée par hôte.
+GROUPE_FORGE = "ERPLibre Forgejo"
 # Le manifeste que git-repo lit, produit par la fusion des fichiers de
 # `manifest/`. Ses « revision » disent ce que le checkout suit réellement.
 MANIFESTE_LOCAL = os.path.join(
@@ -92,6 +114,47 @@ DECOMPTES = {
     "rebase": "rebased",
     "avance": "fast-forwarded",
     "publie": "published",
+}
+
+
+# Les états de `forge_pull_requests.rapatrier`, traduits en clés
+# d'affichage, pour la même raison qu'ETATS.
+RAPATRIEMENTS = {
+    "creee": "branch created",
+    "a_jour": "already up to date",
+    "avance": "fast-forwarded (one)",
+    "en_avance": "the local branch is ahead",
+    "diverge": "diverged: left as is",
+    "indetermine": "undetermined (shallow clone): left as is",
+    "sale": "the work tree has uncommitted changes",
+    "operation_en_cours": "an operation is in progress",
+    "refus": "refused by git",
+    "echec_fetch": "fetch failed",
+}
+
+
+# Les états de `forge_sync` (le minuteur des miroirs) et ceux d'un miroir
+# assuré sur la forge, traduits en clés d'affichage, pour la même raison
+# qu'ETATS.
+ETATS_SYNCHRO = {
+    "a_jour": "up to date",
+    "avance": "fast-forwarded",
+    "creee": "branch created",
+    "en_avance": "ahead of the origin",
+    "divergent": "diverged",
+    "absente": "absent",
+    "absente_miroir": "absent from the mirror",
+    "depot_absent": "repository absent",
+    "refuse": "refused",
+    "erreur": "error",
+}
+LIBELLES_MIROIR = {
+    "cree": "created",
+    "en_cours": "in progress",
+    "existant": "existing",
+    "autre_origine": "mirror of another origin",
+    "pas_miroir": "not a mirror",
+    "erreur": "error",
 }
 
 
@@ -187,11 +250,12 @@ def choix_numeros(saisie, candidats):
 
     « all » les rend tous ; sinon des numéros séparés par des virgules,
     chacun entre 1 et len(candidats). Un numéro hors de ces bornes ou qui
-    n'est pas un entier rend None.
+    n'est pas un entier rend None. Un numéro répété ne compte qu'une fois,
+    à sa première place : chaque élément se traite une seule fois.
     """
     if saisie == "all":
         return list(candidats)
-    choisis = []
+    numeros = []
     for morceau in saisie.split(","):
         try:
             numero = int(morceau)
@@ -199,8 +263,38 @@ def choix_numeros(saisie, candidats):
             return None
         if not 1 <= numero <= len(candidats):
             return None
-        choisis.append(candidats[numero - 1])
-    return choisis
+        if numero not in numeros:
+            numeros.append(numero)
+    return [candidats[n - 1] for n in numeros]
+
+
+def ligne_pull_request(pr):
+    """La ligne d'une pull request de `forge_pull_requests.lire` : icône,
+    numéro, titre, commentaires, puis revue et CI d'une ouverte, date de
+    fusion et présence locale d'une fusionnée. L'URL suit, sauf pour une
+    fermée ou une fusionnée déjà locale."""
+    morceaux = [f"{ICONES_ETAT[pr['etat']]} #{pr['numero']} {pr['titre']}"]
+    if pr.get("commentaires"):
+        morceaux.append(f"💬 {pr['commentaires']}")
+    url = pr.get("url")
+    if pr["etat"] in ("ouverte", "brouillon"):
+        morceaux.append(t(LIBELLES_REVUE[pr.get("revue")]))
+        if pr.get("ci"):
+            morceaux.append(t(LIBELLES_CI[pr["ci"]]))
+    elif pr["etat"] == "fusionnee":
+        morceaux.append(
+            f"{t('merged (pull request)')} {pr.get('fusionnee_le', '')}".rstrip()
+        )
+        if pr.get("local"):
+            morceaux.append(f"✓ {t('local')}")
+            url = ""
+        else:
+            morceaux.append(f"⬇ {t('to bring back')}")
+    else:
+        morceaux.append(t("closed (pull request)"))
+        url = ""
+    ligne = " · ".join(morceaux)
+    return f"{ligne} — {url}" if url else ligne
 
 
 class GitRepoMenuMixin:
@@ -247,6 +341,24 @@ class GitRepoMenuMixin:
             },
             {"prompt_description": t("🫗 Unfreeze the versions")},
             {"prompt_description": t("🔀 Compare two freezes")},
+            {"section": t("Remotes")},
+            {"prompt_description": t("📡 Push the repositories to a remote")},
+            {"prompt_description": t("📬 Open pull requests on a forge")},
+            {
+                "prompt_description": t(
+                    "🧭 Sync from a forge: private manifest overlay"
+                )
+            },
+            {
+                "prompt_description": t(
+                    "📥 Follow the pull requests of a forge"
+                )
+            },
+            {
+                "prompt_description": t(
+                    "🪞 Follow the origins: mirrors on the forge"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -288,6 +400,16 @@ class GitRepoMenuMixin:
             self._git_repo_geler(unfreeze=True)
         elif status == "15":
             self._git_repo_comparer()
+        elif status == "16":
+            self._git_repo_pousser_remote()
+        elif status == "17":
+            self._git_repo_pull_requests()
+        elif status == "18":
+            self._git_repo_surcouche()
+        elif status == "19":
+            self._git_repo_suivre_pull_requests()
+        elif status == "20":
+            self._git_repo_miroirs()
         else:
             print(t("Command not found !"))
 
@@ -1264,10 +1386,14 @@ class GitRepoMenuMixin:
         Liste les branches extraites absentes de leur remote ou en avance
         sur lui (`git_freeze_manifest.branches_a_publier`), dans les
         fichiers que le gel écrira — ceux des versions installées aussi
-        avec `toutes_versions` —, puis demande :
-        toutes, une à une, ou aucune, aucune par défaut. Chaque push porte
-        la branche locale sur la branche homonyme du remote, jamais de
-        force. Rend le nombre de branches poussées.
+        avec `toutes_versions` —, puis demande : toutes, une à une, ou
+        aucune, aucune par défaut ; puis vers quel remote, par défaut celui
+        du manifeste de chaque projet. Un autre remote se choisit parmi ceux
+        des clones retenus, mais le gel n'écrit une branche que si le remote
+        du MANIFESTE la porte : il est donc signalé. Chaque push porte la
+        branche locale sur la branche homonyme, jamais de force,
+        `push_remote.PARALLELE` à la fois. Rend le nombre de branches
+        poussées.
         """
         depart = os.getcwd()
         try:
@@ -1302,29 +1428,1973 @@ class GitRepoMenuMixin:
                 f"↩️  {t('Nothing pushed: these projects keep their manifest branch.')}"
             )
             return 0
-        poussees = 0
-        for e in lst:
-            if choix == "each" and not click.confirm(
+        choisies = [
+            e
+            for e in lst
+            if choix == "all"
+            or click.confirm(
                 f"{t('Push')} {e['branche']} ({e['chemin']}) → {e['remote']}?",
                 default=False,
-            ):
-                continue
-            code, err = git_freeze_manifest.publier_branche(
-                os.path.join(RACINE, e["chemin"]), e["remote"], e["branche"]
             )
-            if code:
-                print(f"  ⚠  {e['chemin']}: {err[:400]}")
-                if e["motif"] == git_freeze_manifest.BRANCHE_ABSENTE:
-                    conseil = t(
-                        "If the remote already has this branch, fetch it,"
-                        " then freeze again."
-                    )
-                    print(f"     {conseil}")
-                continue
-            poussees += 1
-            print(f"  ✅ {e['chemin']}: {e['branche']}")
+        ]
+        if not choisies:
+            return 0
+        remote = self._git_repo_choisir_remote_branches(choisies)
+        cibles = [
+            {
+                "chemin": os.path.join(RACINE, e["chemin"]),
+                "remote": remote or e["remote"],
+                "specs": [
+                    f"refs/heads/{e['branche']}:refs/heads/{e['branche']}"
+                ],
+                "entree": e,
+            }
+            for e in choisies
+        ]
+
+        def suivi(r):
+            e = r["entree"]
+            if not r["code"]:
+                print(f"  ✅ {e['chemin']}: {e['branche']} → {r['remote']}")
+                return
+            print(f"  ⚠  {e['chemin']}: {r['erreur'][:400]}")
+            if e["motif"] == git_freeze_manifest.BRANCHE_ABSENTE:
+                conseil = t(
+                    "If the remote already has this branch, fetch it,"
+                    " then freeze again."
+                )
+                print(f"     {conseil}")
+
+        resultats = push_remote.pousser_en_parallele(cibles, suivi=suivi)
+        poussees = len([r for r in resultats if not r["code"]])
         print(f"   {poussees}/{len(lst)} {t('branches pushed.')}")
         return poussees
+
+    def _git_repo_choisir_remote_branches(self, entrees):
+        """Le remote où pousser les branches `entrees`, ou None pour celui
+        du manifeste de chaque projet (le défaut). Seuls les remotes qu'un
+        des clones porte se proposent."""
+        chemins = [os.path.join(RACINE, e["chemin"]) for e in entrees]
+        du_manifeste = {e["remote"] for e in entrees}
+        autres = [
+            r
+            for r in push_remote.remotes_des_clones(chemins)
+            if r not in du_manifeste
+        ]
+        if not autres:
+            return None
+        choix = click.prompt(
+            f"💬 {t('Push to: manifest (the remote of each project) or')}"
+            f" {', '.join(autres)}",
+            type=click.Choice(["manifest"] + autres),
+            default="manifest",
+        )
+        if choix == "manifest":
+            return None
+        print(
+            f"   ⚠  {t('The freeze writes a branch only when the manifest remote carries it.')}"
+        )
+        return choix
+
+    def _git_repo_pousser_remote(self):
+        """Pousse les dépôts de la version active vers un remote choisi.
+
+        Le remote est l'un de ceux des clones, ou un remote neuf que
+        `_git_repo_nouveau_remote` pose à partir de l'URL d'une forge. Le
+        contenu se demande : la branche du manifeste (le défaut) ou tout ce
+        que le clone connaît. Un clone superficiel peut d'abord être
+        approfondi, non par défaut. Rien ne part sans confirmation ; les
+        pushes, jamais forcés, tournent `push_remote.PARALLELE` à la fois.
+        Rend le nombre d'échecs, ou 0.
+        """
+        print(f"📡 {t('Push the repositories to a remote')}")
+        depart = os.getcwd()
+        try:
+            os.chdir(RACINE)
+            projets = push_remote.projets_actifs()
+        finally:
+            os.chdir(depart)
+        if not projets:
+            print(
+                f"⚠  {t('No cloned repository for the active Odoo version.')}"
+            )
+            return 0
+        for p in projets:
+            p["affiche"] = p["chemin"]
+            p["chemin"] = os.path.join(RACINE, p["chemin"])
+        racine = push_remote.projet_racine(RACINE)
+        if racine and click.confirm(
+            f"💬 {t('Also push the ERPLibre repository, which holds the manifests?')}"
+            f" ({racine['branche']})",
+            default=True,
+        ):
+            racine["affiche"] = f"ERPLibre ({racine['branche']})"
+            projets.insert(0, racine)
+        remotes = push_remote.remotes_des_clones(
+            [p["chemin"] for p in projets]
+        )
+        noms = list(remotes)
+        print(
+            f"   {len(projets)}"
+            f" {t('cloned repositories of the active Odoo version.')}"
+        )
+        for i, nom in enumerate(noms, 1):
+            print(f"   {i}. {nom} ({remotes[nom]}/{len(projets)})")
+        print(f"   n. {t('New remote from the URL of a forge')}")
+        choix = click.prompt(f"💬 {t('Remote')}", default="n").strip().lower()
+        exclus = set()
+        if choix == "n":
+            nom, exclus = self._git_repo_nouveau_remote(projets)
+            if not nom:
+                print(f"↩️  {t('Cancelled: nothing was pushed.')}")
+                return 0
+        elif choix.isdigit() and 1 <= int(choix) <= len(noms):
+            nom = noms[int(choix) - 1]
+        else:
+            print(t("Command not found !"))
+            return 0
+        mode = click.prompt(
+            f"💬 {t('What to push? manifest: the manifest branch; all: every branch and tag')}",
+            type=click.Choice(list(push_remote.MODES)),
+            default=push_remote.MODE_MANIFESTE,
+        )
+        projets = [p for p in projets if p["chemin"] not in exclus]
+        superficiels = [
+            p for p in projets if repo_upgrade.est_superficiel(p["chemin"])
+        ]
+        if superficiels:
+            for p in superficiels:
+                print(f"   ▸ {p['affiche']}")
+            question = t(
+                "These clones are shallow: fetch their full history first? It can take long."
+            )
+            if click.confirm(f"💬 {question}", default=False):
+                for p in superficiels:
+                    code, err = push_remote.approfondir(
+                        p["chemin"], p["remote"]
+                    )
+                    if code:
+                        print(f"  ⚠  {p['affiche']}: {err[-300:]}")
+        cibles, ecartes = push_remote.preparer_cibles(projets, nom, mode)
+        for p, motif in ecartes:
+            print(f"   - {p['affiche']}: {motif}")
+        if not cibles or not click.confirm(
+            f"{t('Push')} {len(cibles)} {t('repositories to')} {nom}"
+            f" ({push_remote.PARALLELE} {t('at a time')})?",
+            default=False,
+        ):
+            print(f"↩️  {t('Cancelled: nothing was pushed.')}")
+            return 0
+        affiches = {p["chemin"]: p["affiche"] for p in projets}
+
+        def suivi(r):
+            marque = "✅" if not r["code"] else "⚠ "
+            print(f"  {marque} {affiches[r['chemin']]}", flush=True)
+
+        resultats = push_remote.pousser_en_parallele(cibles, suivi=suivi)
+        echecs = [r for r in resultats if r["code"]]
+        print(
+            f"   {len(resultats) - len(echecs)}/{len(resultats)}"
+            f" {t('repositories pushed.')}"
+        )
+        for r in echecs:
+            print(f"   - {affiches[r['chemin']]}: {r['erreur'][-300:]}")
+        pousses = {r["chemin"] for r in resultats if not r["code"]}
+        manifeste = [
+            p
+            for p in projets
+            if p["chemin"] in pousses and p["chemin"] != RACINE
+        ]
+        if manifeste and nom not in {p["remote"] for p in projets}:
+            self._git_repo_proposer_surcouche(nom, manifeste)
+        return len(echecs)
+
+    def _git_repo_nouveau_remote(self, projets):
+        """Pose un remote neuf dans chaque clone. Rend (nom, chemins exclus)
+        ou (None, ()) quand rien n'est posé.
+
+        Le nom ne peut pas être celui d'un remote du manifeste : git-repo en
+        réécrirait l'URL à la synchronisation suivante. L'URL de chaque
+        clone est « <base>/<propriétaire>/<dépôt> » (`push_remote.plan_remote`).
+        Un clone où ce nom vise déjà un autre dépôt garde son remote et est
+        exclu du push, comme un clone sans propriétaire connu.
+        """
+        nom = click.prompt(
+            f"💬 {t('Name of the new remote')}", default="forge"
+        ).strip()
+        if nom in {p["remote"] for p in projets}:
+            print(
+                f"⚠  {t('This name is a manifest remote: git-repo would rewrite its URL.')}"
+            )
+            return None, ()
+        if not forge_manifest.NOM_VALIDE.match(nom):
+            print(
+                f"⚠  {t('Invalid remote name: letters, digits, dot, dash and underscore.')}"
+            )
+            return None, ()
+        base = click.prompt(
+            f"💬 {t('Base URL of the forge (https://… or ssh://…), or qemu to create a Forgejo VM')}"
+        ).strip()
+        if base.lower() == "qemu":
+            base = self._git_forge_creer_vm(projets)
+            if not base:
+                return None, ()
+        if not re.match(r"^(?:https?|ssh)://[^/]+|^[^@/:]+@[^/:]+:", base):
+            print(f"⚠  {t('Not a forge URL.')}")
+            return None, ()
+        if base.startswith("http://"):
+            print(
+                f"   ⚠  {t('Plain HTTP: credentials cross the network in clear.')}"
+            )
+        poses, sans = push_remote.plan_remote(projets, nom, base)
+        for p, motif in sans:
+            print(f"   - {p['affiche']}: {motif}")
+        if not poses:
+            return None, ()
+        exemple_p, exemple_url = poses[0]
+        print(f"   {t('Example:')} {exemple_p['affiche']} → {exemple_url}")
+        if not click.confirm(
+            f"{t('Add the remote')} {nom} {t('to')} {len(poses)} {t('clones?')}",
+            default=False,
+        ):
+            return None, ()
+        etats = {}
+        exclus = {p["chemin"] for p, _ in sans}
+        for (p, url), (etat, en_place) in zip(
+            poses,
+            push_remote._en_parallele(
+                lambda pu: push_remote.poser_remote(
+                    pu[0]["chemin"], nom, pu[1]
+                ),
+                poses,
+                push_remote.PARALLELE,
+            ),
+        ):
+            etats[etat] = etats.get(etat, 0) + 1
+            if etat in ("autre_url", "refuse", "non_clone"):
+                exclus.add(p["chemin"])
+                print(
+                    f"   ⚠  {p['affiche']}: {etat} {en_place or ''}".rstrip()
+                )
+        print("   " + ", ".join(f"{n} {e}" for e, n in sorted(etats.items())))
+        retenus = [(p, u) for p, u in poses if p["chemin"] not in exclus]
+        if retenus and not self._git_repo_preparer_forge(base, retenus):
+            return None, ()
+        return nom, exclus
+
+    # ── Forge Forgejo ────────────────────────────────────────────────
+
+    def _git_forge_titre(self, hote):
+        return f"Forgejo token {hote}"
+
+    def _git_forge_kp(self):
+        """Le coffre KeePass ouvert, ou None : aucun coffre configuré, son
+        fichier absent, ou son ouverture abandonnée. Un « kdbx.path » dont
+        le fichier manque n'est pas ouvert : PyKeePass lèverait
+        FileNotFoundError après avoir demandé le mot de passe maître."""
+        vault = self._git_forge_vault()
+        if vault:
+            chemin = vault.vault_path()
+            if chemin and not os.path.exists(os.path.expanduser(chemin)):
+                return None
+        coffre = getattr(self, "_git_coffre", None)
+        if not coffre:
+            return None
+        try:
+            return coffre()
+        except (OSError, EOFError):
+            return None
+
+    def _git_forge_jeton_du_coffre(self, hote):
+        """Le jeton de la forge `hote` (« hôte[:port] ») rangé dans le
+        coffre KeePass, ou "" sans coffre ou sans entrée."""
+        kp = self._git_forge_kp()
+        if not kp:
+            return ""
+        entree = kp.find_entries_by_title(
+            self._git_forge_titre(hote), first=True
+        )
+        return getattr(entree, "password", "") or ""
+
+    def _git_forge_ranger_jeton(self, hote, jeton):
+        """Range le jeton de `hote` dans le coffre, entrée créée ou
+        remplacée, groupe GROUPE_FORGE. Rend False sans coffre configuré."""
+        return self._git_forge_ranger(self._git_forge_titre(hote), jeton)
+
+    def _git_forge_ranger(self, titre, secret, compte=""):
+        """Range `secret` sous l'entrée `titre` du groupe GROUPE_FORGE,
+        créée ou remplacée, avec `compte` pour identifiant. Rend False sans
+        coffre configuré."""
+        kp = self._git_forge_kp()
+        if not kp:
+            return False
+        entree = kp.find_entries_by_title(titre, first=True)
+        if entree is None:
+            groupe = next(
+                (g for g in kp.root_group.subgroups if g.name == GROUPE_FORGE),
+                None,
+            ) or kp.add_group(kp.root_group, GROUPE_FORGE)
+            kp.add_entry(groupe, titre, compte, secret)
+        else:
+            entree.password = secret
+            if compte:
+                entree.username = compte
+        kp.save()
+        # save() redonne au fichier le mode du umask : le coffre revient
+        # en 0600.
+        vault = self._git_forge_vault()
+        if vault:
+            vault.protect()
+        return True
+
+    def _git_forge_vault(self):
+        """Le pont vers le coffre KeePass de la session (celui du menu VPN),
+        ou None hors du CLI TODO."""
+        config = getattr(self, "config_file", None)
+        manager = getattr(self, "kdbx_manager", None)
+        if not (config and manager):
+            return None
+        from script.vpn.vault import VpnVault
+
+        return VpnVault(config, manager)
+
+    def _git_forge_creer_coffre(self):
+        """Propose de créer le coffre KeePass absent. Rend vrai quand un
+        coffre est configuré à la sortie.
+
+        La création passe par `VpnVault.ensure_vault` : chemin demandé
+        (~/.erplibre/secrets.kdbx par défaut), mot de passe maître saisi
+        deux fois, fichier en 0600, et « kdbx.path » écrit dans la
+        configuration privée, que git ne suit pas."""
+        vault = self._git_forge_vault()
+        if not vault:
+            return False
+        chemin = vault.vault_path()
+        if chemin and os.path.exists(os.path.expanduser(chemin)):
+            # Un coffre configuré et présent qui ne s'est pas ouvert (mot de
+            # passe maître abandonné) : rien à créer, et le redemander
+            # tournerait en rond.
+            print(
+                f"   ⚠  {t('The KeePass vault could not be opened: the token stays for this session only.')}"
+            )
+            return False
+        if not click.confirm(
+            f"💬 {t('No KeePass vault configured (kdbx.path): create one now?')}",
+            default=True,
+        ):
+            return False
+        from script.vpn.vault import VaultError
+
+        try:
+            return bool(vault.ensure_vault(ask=input, confirm_create=False))
+        except (VaultError, OSError, EOFError) as exc:
+            print(f"   ✗ {exc}")
+            return False
+
+    def _git_forge_obtenir_jeton(self, web):
+        """Un jeton pour la forge `web`, ou "" si l'utilisateur renonce.
+
+        Trois façons, la première par défaut : le coller ; le créer par
+        l'API avec l'identifiant et le mot de passe du compte, saisis sans
+        écho ; ou le créer sur l'hôte de la forge par SSH, avec la CLI
+        d'administration de Forgejo aux chemins de l'installateur du dépôt.
+        Un jeton créé porte les portées que la préparation exige et un nom
+        daté, unique pour le compte."""
+        import getpass
+        import time
+        import urllib.parse
+
+        print(
+            f"   {t('A Forgejo access token is needed, with the write:organization, write:repository and write:user scopes.')}"
+        )
+        facon = click.prompt(
+            f"💬 {t('Token: paste it, create it with the account password (password), or on the forge host by SSH (ssh)')}",
+            type=click.Choice(["paste", "password", "ssh"]),
+            default="paste",
+        )
+        nom = f"erplibre-todo-{time.strftime('%Y%m%d-%H%M%S')}"
+        if facon == "paste":
+            return getpass.getpass(
+                t("Paste the token (hidden, Enter to cancel): ")
+            ).strip()
+        if facon == "password":
+            if web.startswith("http://") and not forgejo_client.est_locale(
+                web
+            ):
+                if not click.confirm(
+                    f"💬 {t('Plain HTTP: the account PASSWORD would cross the network in clear. Continue?')}",
+                    default=False,
+                ):
+                    return ""
+            compte = click.prompt(
+                f"💬 {t('Forge account')}", default="", show_default=False
+            ).strip()
+            mot_de_passe = getpass.getpass(
+                t("Password of the account (hidden): ")
+            )
+            if not compte or not mot_de_passe:
+                return ""
+            try:
+                return forgejo_client.ClientForgejo(
+                    web, identifiants=(compte, mot_de_passe)
+                ).creer_jeton(nom, forgejo_client.PORTEES)
+            except forgejo_client.ErreurForgejo as exc:
+                print(f"❌ Forgejo : {exc}")
+                return ""
+        hote = urllib.parse.urlsplit(web).hostname or ""
+        cible = click.prompt(
+            f"💬 {t('SSH access to the forge host')}",
+            default=f"erplibre@{hote}",
+        ).strip()
+        compte = click.prompt(
+            f"💬 {t('Forge account that receives the token')}",
+            default="erplibre",
+        ).strip()
+        jeton, motif = forgejo_client.creer_jeton_par_ssh(cible, compte, nom)
+        if not jeton:
+            print(f"❌ {cible} : {motif}")
+            print(
+                f"   {t('The host needs the forge installed by ERPLibre and sudo without a password; otherwise create the token there and paste it.')}"
+            )
+            return ""
+        print(f"   ✓ {t('Token created:')} {nom}")
+        return jeton
+
+    def _git_forge_client(self, base):
+        """Le client Forgejo de la forge de `base`, vérifié, ou None.
+
+        L'URL web se déduit d'une base http(s) ; une base SSH la fait
+        demander. Une URL http:// hors de cette machine demande
+        confirmation, non par défaut : le jeton y passerait en clair. Le
+        jeton vient de EL_FORGEJO_TOKEN ou du coffre (une entrée par forge,
+        hôte et port), sinon `_git_forge_obtenir_jeton` le fait coller ou
+        créer. La forge doit répondre
+        à « version » puis reconnaître le jeton ; un jeton refusé (401 ou
+        403) peut se ressaisir, et le jeton saisi peut être rangé dans le
+        coffre, en remplaçant l'entrée périmée.
+        """
+        session = getattr(self, "_git_forge_session", {}).get(base)
+        web = session["web"] if session else forgejo_client.base_web(base)
+        if not web:
+            web = forgejo_client.base_web(
+                click.prompt(
+                    f"💬 {t('Web URL of the forge (https://…)')}"
+                ).strip()
+            )
+            if not web:
+                print(f"⚠  {t('Not a forge URL.')}")
+                return None
+        # La forge que cette session vient de créer dans une VM locale est
+        # jointe par le pont libvirt de la machine, où son mot de passe
+        # administrateur est déjà passé : la question ne se repose pas.
+        if (
+            not session
+            and web.startswith("http://")
+            and not forgejo_client.est_locale(web)
+        ):
+            if not click.confirm(
+                f"💬 {t('Plain HTTP: send the token in clear to')}"
+                f" {forgejo_client.cle_forge(web)}?",
+                default=False,
+            ):
+                return None
+        forge = forgejo_client.cle_forge(web)
+        if session:
+            jeton, source = session["jeton"], "vm"
+        else:
+            jeton, source = forgejo_client.jeton(
+                forge, coffre=self._git_forge_jeton_du_coffre
+            )
+        print(f"   {t('Forge:')} {web}")
+        while True:
+            if not jeton:
+                jeton = self._git_forge_obtenir_jeton(web)
+                if not jeton:
+                    return None
+                source = "saisi"
+            try:
+                client = forgejo_client.ClientForgejo(web, jeton_api=jeton)
+                version = client.version()
+                compte = client.identite()
+                break
+            except forgejo_client.ErreurForgejo as exc:
+                print(f"❌ Forgejo : {exc}")
+                refuse = (
+                    exc.statut in (401, 403)
+                    or exc.statut is None
+                    and ("token" in str(exc))
+                )
+                if not refuse or not click.confirm(
+                    f"💬 {t('The token was refused')} ({source})."
+                    f" {t('Type another one?')}",
+                    default=True,
+                ):
+                    return None
+                jeton = ""
+        print(f"   Forgejo {version} · {compte}")
+        if source == "saisi" and click.confirm(
+            f"💬 {t('Store the token in the ERPLibre KeePass vault?')}",
+            default=True,
+        ):
+            if self._git_forge_ranger_jeton(forge, jeton) or (
+                self._git_forge_creer_coffre()
+                and self._git_forge_ranger_jeton(forge, jeton)
+            ):
+                print(f"   ✓ {GROUPE_FORGE} › {self._git_forge_titre(forge)}")
+            elif not self._git_forge_vault():
+                print(
+                    f"   ⚠  {t('No KeePass vault configured (kdbx.path): the token stays for this session only.')}"
+                )
+        return client
+
+    def _git_repo_preparer_forge(self, base, poses):
+        """Prépare la forge avant le push. Rend False pour tout arrêter.
+
+        Le push-to-create de Forgejo ne crée jamais le propriétaire d'un
+        dépôt. Chaque propriétaire est lu (`plan_proprietaires`) : une
+        organisation absente se crée, privée, après confirmation ; le
+        compte du jeton reçoit ses dépôts sur lui-même ; un autre compte est
+        signalé et ses projets laissés hors des créations. Les dépôts se
+        créent par l'API seulement sur demande, non par défaut : une forge
+        réglée en push-to-create les crée au premier push. Une forge
+        injoignable, un jeton refusé ou une lecture refusée laissent
+        choisir de pousser quand même, non par défaut.
+        """
+        if not click.confirm(
+            f"💬 {t('Check the forge through its API and create the missing organisations?')}",
+            default=True,
+        ):
+            return True
+        client = self._git_forge_client(base)
+        pousser_quand_meme = (
+            f"💬 {t('Push anyway, without preparing the forge?')}"
+        )
+        if client is None:
+            return click.confirm(pousser_quand_meme, default=False)
+        natures = forgejo_client.plan_proprietaires(
+            client,
+            forgejo_client.organisations_requises(
+                p["proprietaire"] for p, _ in poses
+            ),
+        )
+        erreurs = {n: v for n, v in natures.items() if v.startswith("erreur")}
+        for nom, nature in natures.items():
+            if nature in ("utilisateur", "compte") or nom in erreurs:
+                libelle = {
+                    "utilisateur": t("another user account: left as is"),
+                    "compte": t("the account of the token"),
+                }.get(nature, nature)
+                print(f"   ▸ {nom}: {libelle}")
+        if erreurs:
+            return click.confirm(pousser_quand_meme, default=False)
+        absentes = [n for n, v in natures.items() if v == "absent"]
+        print(
+            f"   {len(natures)} {t('organisations,')} {len(absentes)}"
+            f" {t('to create:')} {', '.join(absentes) or '—'}"
+        )
+        if absentes and click.confirm(
+            f"💬 {t('Create the missing organisations, private?')}",
+            default=True,
+        ):
+            for nom, (etat, message) in forgejo_client.assurer_organisations(
+                client, absentes
+            ).items():
+                print(
+                    f"   {'✅' if etat != 'erreur' else '⚠ '} {nom}: {etat} {message}".rstrip()
+                )
+        a_creer = [
+            (p, u)
+            for p, u in poses
+            if natures.get(
+                next(
+                    (
+                        n
+                        for n in natures
+                        if n.lower() == p["proprietaire"].lower()
+                    ),
+                    "",
+                )
+            )
+            in ("organisation", "compte", "absent")
+        ]
+        if a_creer and click.confirm(
+            f"💬 {t('Create the missing repositories through the API? Needed when the forge does not create them on push.')}",
+            default=False,
+        ):
+
+            def assurer(pu):
+                p = pu[0]
+                try:
+                    return (
+                        client.assurer_depot(p["proprietaire"], p["nom"])[0],
+                        "",
+                    )
+                except forgejo_client.ErreurForgejo as exc:
+                    return "erreur", str(exc)
+
+            compte = {}
+            for (p, _), (etat, message) in zip(
+                a_creer, push_remote._en_parallele(assurer, a_creer, 4)
+            ):
+                compte[etat] = compte.get(etat, 0) + 1
+                if etat == "erreur":
+                    print(f"   ⚠  {p['affiche']}: {message}")
+            print(
+                "   "
+                + ", ".join(f"{n} {e}" for e, n in sorted(compte.items()))
+            )
+        return True
+
+    def _git_forge_creer_vm(self, projets=()):
+        """Crée une VM QEMU qui porte une forge Forgejo et rend la base SSH
+        de ses dépôts, ou None.
+
+        `forge_vm.deployer` y pose .venv.erplibre seul — pas d'Odoo — et
+        Forgejo en push-to-create, inscriptions fermées, dépôts privés par
+        défaut. Le compte administrateur ne doit recouvrir aucun
+        propriétaire des `projets` : Forgejo compare les noms sans égard à
+        la casse, et ce compte empêcherait l'organisation. Son mot de passe,
+        tiré au hasard, et le jeton créé se rangent dans le coffre KeePass ;
+        sans coffre, le mot de passe s'affiche une fois. La clé d'hôte SSH
+        de la forge est enregistrée pour le push, et la session retient
+        l'URL web et le jeton : la préparation de la forge ne les redemande
+        pas. Une étape échouée laisse la VM en place, avec son journal.
+
+        Un runner de CI (Forgejo Actions, mode hôte) s'offre aussi, Oui par
+        défaut : son échec laisse la forge utilisable et se signale."""
+        import subprocess
+        import time
+
+        from script.forgejo import forge_vm
+
+        print(
+            f"   {t('A QEMU VM receives .venv.erplibre (no Odoo) and Forgejo:')}"
+            f" {forge_vm.DISTRO} {forge_vm.VERSION}, {forge_vm.VCPUS} vCPU,"
+            f" {forge_vm.MEMOIRE_MO} MB, {forge_vm.DISQUE_GO} GB."
+        )
+        print(
+            f"   {t('It takes from 15 to 40 minutes; creating the VM needs sudo.')}"
+        )
+        venv_cmd = getattr(self, "_QEMU_ERPLIBRE_VENV_CMD", "")
+        if not venv_cmd or not hasattr(self, "_qemu_vm_ip"):
+            print(f"⚠  {t('Creating a VM needs the TODO CLI.')}")
+            return None
+        if not forge_vm.cle_publique():
+            print(
+                f"⚠  {t('No SSH public key in ~/.ssh: the push needs one.')}"
+            )
+            return None
+        nom = click.prompt(
+            f"💬 {t('Name of the VM')}",
+            default=f"forge-{time.strftime('%y%m%d-%H%M')}",
+        ).strip()
+        if not re.match(r"^[A-Za-z0-9][A-Za-z0-9-]{0,62}$", nom):
+            print(f"⚠  {t('Invalid name: letters, digits and dashes.')}")
+            return None
+        admin = click.prompt(
+            f"💬 {t('Forgejo administrator account')}", default="forge-admin"
+        ).strip()
+        proprietaires = {
+            (p.get("proprietaire") or "").lower() for p in projets
+        }
+        if (
+            not forgejo_client.nom_organisation_valide(admin)
+            or admin.lower() in proprietaires
+        ):
+            print(
+                f"⚠  {t('Invalid account, or the name of an owner of the repositories.')}"
+            )
+            return None
+        runner = click.confirm(
+            f"💬 {t('Also install a CI runner (Forgejo Actions, host mode) that runs the unit tests on each pull request?')}",
+            default=True,
+        )
+        if not click.confirm(f"💬 {t('Create the VM')} {nom}?", default=True):
+            return None
+        if subprocess.run(["sudo", "-v"]).returncode:
+            print(f"⚠  {t('sudo was refused: no VM created.')}")
+            return None
+        dossier = os.path.join(os.path.expanduser("~/.erplibre/forge"), nom)
+        os.makedirs(dossier, exist_ok=True)
+        journal = dossier + ".log"
+        print(f"   {t('Log:')} {journal}")
+        ca = getattr(self, "_qemu_cache_ca_path", lambda: "")()
+        cache = ["--cache-ca", ca] if ca else ["--cache-bypass"]
+
+        def etape(n, ok, detail=""):
+            marque = "✅" if ok else "❌"
+            print(
+                f"   {marque} {n}{' : ' + detail if detail else ''}",
+                flush=True,
+            )
+            return ok
+
+        forge = forge_vm.deployer(
+            nom,
+            admin,
+            journal,
+            dossier,
+            lambda n: self._qemu_vm_ip(n, timeout=forge_vm.DELAI_SSH),
+            venv_cmd,
+            etape,
+            cache=cache,
+            preambule=getattr(self, "_qemu_cloud_init_wait", lambda: "true")(),
+            runner=runner,
+        )
+        if forge is None:
+            print(
+                f"⚠  {t('The forge is not ready; the VM, if created, stays in place. Log:')}"
+                f" {journal}"
+            )
+            return None
+        if not forge_vm.enregistrer_cle_hote(forge["ip"]):
+            print(
+                f"   ⚠  {t('The SSH host key of the forge could not be read.')}"
+            )
+        self._git_forge_session = getattr(self, "_git_forge_session", {})
+        self._git_forge_session[forge["base_ssh"]] = {
+            "web": forge["web"],
+            "jeton": forge["jeton"],
+            "ip": forge["ip"],
+            "runner": forge.get("runner", ""),
+        }
+        cle = forgejo_client.cle_forge(forge["web"])
+        print(f"   {t('Forge:')} {forge['web']} · {admin}")
+        if forge.get("runner"):
+            print(f"   ✓ {t('CI: runner')} {forge['runner']}")
+        elif runner:
+            print(
+                f"   ⚠  {t('The CI runner is not installed; the forge works without it. Log:')}"
+                f" {journal}"
+            )
+
+        def ranger():
+            return self._git_forge_ranger(
+                self._git_forge_titre(cle), forge["jeton"]
+            ) and self._git_forge_ranger(
+                f"Forgejo admin {cle}", forge["mot_de_passe"], admin
+            )
+
+        if ranger() or (self._git_forge_creer_coffre() and ranger()):
+            print(
+                f"   ✓ {GROUPE_FORGE} › {self._git_forge_titre(cle)},"
+                f" Forgejo admin {cle}"
+            )
+        else:
+            print(
+                f"   {t('Password of the administrator, shown once:')}"
+                f" {forge['mot_de_passe']}"
+            )
+        return forge["base_ssh"]
+
+    def _git_repo_proposer_surcouche(self, nom, projets):
+        """Après un push vers le remote `nom`, propose, non par défaut,
+        d'écrire la surcouche privée qui fait synchroniser les `projets`
+        poussés depuis cette forge."""
+        base = forge_manifest.base_du_remote(projets, nom)
+        if (
+            not base
+            or not forge_manifest.NOM_VALIDE.match(nom)
+            or not click.confirm(
+                f"💬 {t('Write a private manifest so that repo sync fetches these repositories from')}"
+                f" {nom}?",
+                default=False,
+            )
+        ):
+            return False
+        return self._git_repo_ecrire_surcouche(nom, base, projets)
+
+    def _git_repo_ecrire_surcouche(self, nom, base, projets):
+        """Écrit la surcouche `forge_manifest` du remote `nom` : chaque
+        remote du manifeste des `projets` vise `base`.
+
+        Un remote se redirige en entier. Les projets de la fusion qu'il
+        sert sans être parmi les `projets` — ceux des fragments communs à
+        toutes les versions, par exemple — chercheraient sur la forge un
+        dépôt absent : ils sont listés, et le choix porte alors sur
+        « partial » (le défaut quand il reste un remote : seuls les remotes
+        dont chaque projet est sur la forge), « all » ou « cancel »."""
+        if not forge_manifest.NOM_VALIDE.match(nom or ""):
+            print(
+                f"⚠  {t('Invalid remote name: letters, digits, dot, dash and underscore.')}"
+            )
+            return False
+        remotes = forge_manifest.remotes_rediriges(projets, base)
+        if not remotes:
+            print(f"⚠  {t('No manifest remote to redirect.')}")
+            return False
+        depart = os.getcwd()
+        try:
+            os.chdir(RACINE)
+            manquants = forge_manifest.projets_non_couverts(
+                set(remotes), {p["cle"] for p in projets}
+            )
+        finally:
+            os.chdir(depart)
+        for remote, fetch in remotes.items():
+            print(f"   ▸ {remote} → {fetch}")
+        if manquants:
+            print(
+                f"   ⚠  {len(manquants)}"
+                f" {t('projects of the merged manifests use these remotes but are not on the forge; their sync would fail:')}"
+            )
+            for cle, remote in list(manquants.items())[:10]:
+                print(f"      - {cle} ({remote})")
+            if len(manquants) > 10:
+                print(f"      … {len(manquants) - 10}")
+            complets = {
+                r: f
+                for r, f in remotes.items()
+                if r not in set(manquants.values())
+            }
+            choix = click.prompt(
+                f"💬 {t('partial: redirect only the remotes whose projects are all on the forge')}"
+                f" ({len(complets)}/{len(remotes)});"
+                f" {t('all: redirect every remote; cancel')}",
+                type=click.Choice(["partial", "all", "cancel"]),
+                default="partial" if complets else "cancel",
+            )
+            if choix == "cancel" or (choix == "partial" and not complets):
+                return False
+            if choix == "partial":
+                remotes = complets
+        chemin = forge_manifest.ecrire(RACINE, nom, remotes)
+        print(f"   ✓ {chemin}")
+        print(
+            f"   {t('It takes effect at the next reconfiguration; removing it brings back the original URLs.')}"
+        )
+        return True
+
+    def _git_repo_projets_absolus(self):
+        """Les projets de la version active, chemins absolus et
+        « affiche » relatif ; [] hors d'un checkout configuré."""
+        depart = os.getcwd()
+        try:
+            os.chdir(RACINE)
+            projets = push_remote.projets_actifs()
+        finally:
+            os.chdir(depart)
+        for p in projets:
+            p["affiche"] = p["chemin"]
+            p["chemin"] = os.path.join(RACINE, p["chemin"])
+        return projets
+
+    def _git_repo_choisir_remote_forge(self, projets):
+        """Le nom d'un remote des clones qui n'est pas un remote du
+        manifeste, choisi dans la liste, ou None."""
+        manifeste = {p["remote"] for p in projets}
+        remotes = {
+            n: c
+            for n, c in push_remote.remotes_des_clones(
+                [p["chemin"] for p in projets]
+            ).items()
+            if n not in manifeste
+        }
+        if not remotes:
+            print(
+                f"⚠  {t('No forge remote in the clones: push the repositories to a remote first.')}"
+            )
+            return None
+        noms = list(remotes)
+        for i, n in enumerate(noms, 1):
+            print(f"   {i}. {n} ({remotes[n]}/{len(projets)})")
+        choix = click.prompt(f"💬 {t('Remote')}", default="1").strip()
+        if not choix.isdigit() or not 1 <= int(choix) <= len(noms):
+            print(t("Command not found !"))
+            return None
+        return noms[int(choix) - 1]
+
+    def _git_repo_sur_la_forge(self, projets, nom, base):
+        """Les `projets` dont le remote `nom` vise
+        « <base>/<propriétaire>/<dépôt>.git » et dont la branche du
+        manifeste existe sur la forge, lue par « git ls-remote », en
+        parallèle : un clone qui porte le remote sans que son push ait
+        abouti n'en est pas."""
+
+        def present(p):
+            if not p.get("proprietaire") or not p.get("branche"):
+                return False
+            attendu = push_remote.url_cible(base, p["proprietaire"], p["nom"])
+            if repo_upgrade.url_du_remote(p["chemin"], nom) != attendu:
+                return False
+            out, _err, code = repo_upgrade.git(
+                ["ls-remote", nom, f"refs/heads/{p['branche']}"],
+                p["chemin"],
+                120,
+            )
+            return code == 0 and bool(out.strip())
+
+        return [
+            p
+            for p, ok in zip(
+                projets,
+                push_remote._en_parallele(
+                    present, projets, push_remote.PARALLELE
+                ),
+            )
+            if ok
+        ]
+
+    def _git_repo_surcouche(self):
+        """Écrit ou retire une surcouche privée de manifeste
+        (`forge_manifest`), puis propose de reconfigurer dans le mode
+        actuel du checkout, non par défaut."""
+        print(f"🧭 {t('Sync from a forge: private manifest overlay')}")
+        existantes = forge_manifest.surcouches(RACINE)
+        for n in existantes:
+            remotes = forge_manifest.lire(RACINE, n)
+            exemple = next(iter(remotes.values()), "")
+            print(f"   ▸ {n}: {len(remotes)} remotes · {exemple}")
+        print(f"   w. {t('Write the overlay of a forge remote')}")
+        if existantes:
+            print(f"   r. {t('Remove an overlay')}")
+        choix = click.prompt(f"💬 {t('Choice')}", default="w").strip().lower()
+        if choix == "w":
+            projets = self._git_repo_projets_absolus()
+            nom = self._git_repo_choisir_remote_forge(projets)
+            if not nom:
+                return False
+            base = forge_manifest.base_du_remote(projets, nom)
+            if not base:
+                print(
+                    f"⚠  {t('The forge URL cannot be deduced from this remote.')}"
+                )
+                return False
+            portes = self._git_repo_sur_la_forge(projets, nom, base)
+            print(
+                f"   {len(portes)}/{len(projets)}"
+                f" {t('clones have their manifest branch on the forge.')}"
+            )
+            if not self._git_repo_ecrire_surcouche(nom, base, portes):
+                return False
+        elif choix == "r" and existantes:
+            nom = (
+                existantes[0]
+                if len(existantes) == 1
+                else click.prompt(
+                    f"💬 {t('Overlay')}",
+                    type=click.Choice(existantes),
+                )
+            )
+            if not click.confirm(
+                f"💬 {t('Remove the overlay')} {nom}?", default=True
+            ):
+                return False
+            forge_manifest.retirer(RACINE, nom)
+            print(f"   ✓ {t('Overlay removed:')} {nom}")
+        else:
+            print(t("Command not found !"))
+            return False
+        etat = etat_manifeste_local()
+        gele = bool(etat and etat[0])
+        if click.confirm(
+            f"💬 {t('Reconfigure now? Every clone takes the new URLs.')}",
+            default=False,
+        ):
+            self._git_repo_reconfigurer(freeze=gele)
+        return True
+
+    def _git_repo_pull_requests(self):
+        """Ouvre sur la forge une pull request par clone dont la branche
+        extraite diffère de la branche du manifeste, et, sur demande, une
+        pour ERPLibre lui-même.
+
+        Le remote choisi est un remote de forge des clones. Chaque branche
+        se pousse sous son nom, en parallèle et sans force, puis la pull
+        request va de cette branche vers la branche du manifeste dans le
+        même dépôt de la forge. Un clone est écarté quand la branche du
+        manifeste manque sur la forge, ou quand elle porte déjà le commit de
+        la branche : il n'y a rien à fusionner. Une pull request ouverte
+        pour la même paire est reprise, jamais doublée. Le titre est le
+        sujet du dernier commit de la branche.
+
+        La pull request d'ERPLibre va de sa branche extraite vers une base
+        demandée (`_git_repo_racine_pull_request`), et Actions s'active sur
+        son dépôt : c'est le seul dépôt de la forge qui porte une CI."""
+        print(f"📬 {t('Open pull requests on a forge')}")
+        projets = self._git_repo_projets_absolus()
+        nom = self._git_repo_choisir_remote_forge(projets)
+        if not nom:
+            return 0
+        candidats = []
+        for p in projets:
+            out, _err, code = repo_upgrade.git(
+                ["rev-parse", "--abbrev-ref", "HEAD"], p["chemin"]
+            )
+            tete = out.strip()
+            depot = manifest_repo.depot_de_l_url(
+                repo_upgrade.url_du_remote(p["chemin"], nom)
+            )
+            if (
+                code
+                or not depot
+                or not p["branche"]
+                or tete in ("", "HEAD", p["branche"])
+            ):
+                continue
+            candidats.append(dict(p, tete=tete, depot=depot[:2]))
+        # ERPLibre : sa « branche » est la branche extraite, sa base se
+        # demande plus loin.
+        racine = push_remote.projet_racine(RACINE, nom)
+        racine_voulue = None
+        if racine is not None and click.confirm(
+            t("Also open a pull request for the ERPLibre repository?"),
+            default=True,
+        ):
+            racine_voulue = racine
+        if not candidats and racine_voulue is None:
+            print(
+                f"   {t('No clone is on a branch other than its manifest branch.')}"
+            )
+            return 0
+        if racine_voulue is not None:
+            print(f"   ▸ ERPLibre: {racine_voulue['branche']} → ?")
+        for c in candidats:
+            print(f"   ▸ {c['affiche']}: {c['tete']} → {c['branche']}")
+        base = forge_manifest.base_du_remote(projets, nom)
+        if not base:
+            print(
+                f"⚠  {t('The forge URL cannot be deduced from this remote.')}"
+            )
+            return 0
+        if not click.confirm(
+            f"💬 {t('Push these branches to')} {nom}"
+            f" {t('and open the pull requests?')}",
+            default=False,
+        ):
+            print(f"↩️  {t('Cancelled: nothing was pushed.')}")
+            return 0
+        client = self._git_forge_client(base)
+        if client is None:
+            return len(candidats) + (racine_voulue is not None)
+        echecs = 0
+        if racine_voulue is not None:
+            try:
+                c = self._git_repo_racine_pull_request(
+                    client, racine_voulue, nom
+                )
+            except forgejo_client.ErreurForgejo as exc:
+                echecs += 1
+                print(f"   ⚠  ERPLibre: {exc}")
+                c = None
+            if c is not None:
+                candidats.insert(0, c)
+        if not candidats:
+            return echecs
+        cibles = [
+            {
+                "chemin": c["chemin"],
+                "remote": nom,
+                "specs": [f"refs/heads/{c['tete']}:refs/heads/{c['tete']}"],
+            }
+            for c in candidats
+        ]
+        resultats = push_remote.pousser_en_parallele(cibles)
+        for c, r in zip(candidats, resultats):
+            if r["code"]:
+                echecs += 1
+                print(f"   ⚠  {c['affiche']}: {r['erreur'][-300:]}")
+                continue
+            proprietaire, depot = c["depot"]
+            try:
+                sur_forge = client.commit_de_branche(
+                    proprietaire, depot, c["branche"]
+                )
+                if sur_forge is None:
+                    print(
+                        f"   - {c['affiche']}: {c['branche']}"
+                        f" {t('is absent from the forge: push the repositories first.')}"
+                    )
+                    continue
+                if sur_forge == repo_upgrade.commit_de(c["chemin"], "HEAD"):
+                    print(f"   - {c['affiche']}: {t('nothing to merge.')}")
+                    continue
+                sujet, _err, _code = repo_upgrade.git(
+                    ["log", "-1", "--format=%s", "HEAD"], c["chemin"]
+                )
+                etat, pr = client.assurer_pull_request(
+                    proprietaire,
+                    depot,
+                    c["tete"],
+                    c["branche"],
+                    sujet.strip() or c["tete"],
+                )
+            except forgejo_client.ErreurForgejo as exc:
+                echecs += 1
+                print(f"   ⚠  {c['affiche']}: {exc}")
+                continue
+            libelle = t("created") if etat == "creee" else t("already open")
+            print(
+                f"   ✅ {c['affiche']}: #{pr.get('number')} {libelle}"
+                f" {pr.get('html_url', '')}".rstrip()
+            )
+        return echecs
+
+    def _git_repo_racine_pull_request(self, client, racine, nom):
+        """Le candidat de la pull request d'ERPLibre (`racine`, de
+        `push_remote.projet_racine`) pour la boucle de
+        `_git_repo_pull_requests`, ou None quand il est écarté.
+
+        Le dépôt doit exister sur la forge. La base se demande : la branche
+        par défaut du dépôt quand elle diffère de la branche extraite,
+        sinon « develop », ou « master » quand la branche extraite est
+        develop ; la proposition n'est jamais la tête elle-même. Une base
+        absente de la forge s'offre au push, Non par défaut, depuis la
+        branche locale ou sa branche de suivi « origin », jamais forcé.
+        Actions s'active ensuite sur le dépôt (`assurer_actions`) ; un
+        refus de la forge, PATCH réservé aux administrateurs du dépôt,
+        n'est qu'un avertissement, et la pull request s'ouvre sans CI.
+        Lève ErreurForgejo."""
+        tete = racine["branche"]
+        proprietaire, depot = racine["proprietaire"], racine["nom"]
+        if depot.endswith(".git"):
+            depot = depot[: -len(".git")]
+        lu = client.depot(proprietaire, depot)
+        if lu is None:
+            print(
+                f"   - ERPLibre: {proprietaire}/{depot}"
+                f" {t('is absent from the forge: push the repositories first.')}"
+            )
+            return None
+        defaut = lu.get("default_branch") or ""
+        repli = "master" if tete == "develop" else "develop"
+        base = click.prompt(
+            t("Base branch of the ERPLibre pull request"),
+            default=defaut if defaut and defaut != tete else repli,
+        ).strip()
+        if not base or base == tete:
+            print(f"   - ERPLibre: {t('nothing to merge.')}")
+            return None
+        if client.commit_de_branche(proprietaire, depot, base) is None:
+            src = next(
+                (
+                    ref
+                    for ref in (
+                        f"refs/heads/{base}",
+                        f"refs/remotes/origin/{base}",
+                    )
+                    if not repo_upgrade.git(
+                        ["rev-parse", "--verify", "-q", ref], RACINE
+                    )[2]
+                ),
+                None,
+            )
+            if src is None:
+                print(
+                    f"   - ERPLibre: {base}"
+                    f" {t('is absent from the forge: push the repositories first.')}"
+                )
+                return None
+            if not click.confirm(
+                f"{base} {t('is absent from the forge: push it now?')}",
+                default=False,
+            ):
+                return None
+            code, err = push_remote.pousser_un(
+                RACINE, nom, [f"{src}:refs/heads/{base}"]
+            )
+            if code:
+                print(f"   ⚠  ERPLibre: {err[-300:]}")
+                return None
+        try:
+            etat = client.assurer_actions(proprietaire, depot)
+        except forgejo_client.ErreurForgejo as exc:
+            etat = None
+            print(
+                f"   ⚠  {t('Actions could not be enabled on')}"
+                f" {proprietaire}/{depot}: {exc}"
+            )
+        if etat == "activee":
+            print(f"   ✓ {t('Actions enabled on')} {proprietaire}/{depot}")
+        elif etat == "inactive":
+            print(
+                f"   ⚠  {t('Actions could not be enabled on')}"
+                f" {proprietaire}/{depot}:"
+                f" {t('the forge kept it off ([actions] ENABLED?)')}"
+            )
+        elif etat == "inconnu":
+            print(
+                f"   ⚠  {t('This forge does not report Actions on the repository; the CI may not run.')}"
+            )
+        return dict(
+            racine,
+            affiche="ERPLibre",
+            tete=tete,
+            branche=base,
+            depot=(proprietaire, depot),
+        )
+
+    def _git_repo_suivre_pull_requests(self):
+        """Suit les pull requests de la forge d'un remote des clones.
+
+        Les dépôts lus sont les clones de la version active, plus ERPLibre
+        quand il porte le même remote. Le rapport montre, par dépôt, les
+        pull requests qui le concernent (`forge_pull_requests.lire`). Le
+        travail fusionné qui manque aux branches locales se rapatrie sur
+        demande, sous le verrou des passes, ERPLibre d'abord : un manifeste
+        fusionné peut changer la branche d'un clone. Le gel des projets
+        déjà gelés avance ensuite, après aperçu et confirmation. Aucun push,
+        aucune écriture sur la forge, aucune branche supprimée.
+
+        Rend le nombre d'échecs : dépôts illisibles et rapatriements
+        refusés."""
+        print(f"📥 {t('Follow the pull requests of a forge')}")
+        projets = self._git_repo_projets_absolus()
+        nom = self._git_repo_choisir_remote_forge(projets)
+        if not nom:
+            return 0
+        # La base se déduit des clones seuls : `base_du_remote` exige un
+        # propriétaire et un nom cohérents avec l'URL du remote.
+        base = forge_manifest.base_du_remote(projets, nom)
+        if not base:
+            print(
+                f"⚠  {t('The forge URL cannot be deduced from this remote.')}"
+            )
+            return 0
+        racine = push_remote.projet_racine(RACINE)
+        if racine is not None and repo_upgrade.url_du_remote(RACINE, nom):
+            racine["affiche"] = f"ERPLibre ({racine['branche']})"
+            racine["racine"] = True
+            projets = [racine] + projets
+        client = self._git_forge_client(base)
+        if client is None:
+            return 0
+        lus = self._git_repo_lire_pull_requests(client, projets, nom)
+        erreurs = sum(bool(err) for _p, _prs, err in lus)
+        if not self._git_repo_rapport_pull_requests(lus, nom):
+            return erreurs
+        return erreurs + self._git_repo_rapatrier_fusionnees(lus, nom)
+
+    def _git_repo_lire_pull_requests(self, client, projets, nom):
+        """[(projet, pull requests, erreur)] dans l'ordre de `projets`, lus
+        en parallèle. Une pull request fusionnée porte en plus « local » :
+        son commit est déjà dans la branche locale de sa base. Un dépôt
+        illisible a une erreur et aucune pull request ; les autres
+        continuent. Un clone sans le remote `nom` n'a jamais été poussé
+        vers cette forge, et une URL qui ne nomme pas de dépôt n'en désigne
+        aucun : l'un et l'autre sont omis, sans erreur, comme le fait
+        l'ouverture des pull requests."""
+
+        def lire(p):
+            depot = manifest_repo.depot_de_l_url(
+                repo_upgrade.url_du_remote(p["chemin"], nom)
+            )
+            if not depot:
+                return None
+            try:
+                prs = forge_pull_requests.lire(
+                    client,
+                    depot[0],
+                    depot[1],
+                    forge_pull_requests.branches_locales(p["chemin"]),
+                    p["branche"],
+                )
+            except forgejo_client.ErreurForgejo as exc:
+                if exc.statut == 404:
+                    return p, [], t("absent from the forge")
+                return p, [], forge_pull_requests.affichable(exc)
+            for pr in prs:
+                fusionnee = pr["etat"] == "fusionnee"
+                pr["local"] = fusionnee and forge_pull_requests.deja_local(
+                    p["chemin"], pr
+                )
+            return p, prs, ""
+
+        lus = push_remote._en_parallele(lire, projets, push_remote.PARALLELE)
+        return [lu for lu in lus if lu is not None]
+
+    def _git_repo_rapport_pull_requests(self, lus, nom):
+        """Imprime le rapport de `lus` : un bloc par dépôt qui a des pull
+        requests, les dépôts en erreur, puis le total par état. Rend le
+        nombre de pull requests."""
+        compte = dict.fromkeys(ICONES_ETAT, 0)
+        erreurs = 0
+        for p, prs, err in lus:
+            if err:
+                erreurs += 1
+                print(f"   ⚠  {p['affiche']}: {err}")
+                continue
+            if not prs:
+                continue
+            print(f"── {p['affiche']} ({nom} → {p['branche'] or '?'})")
+            for pr in prs:
+                compte[pr["etat"]] += 1
+                print(f"  {ligne_pull_request(pr)}")
+        total = sum(compte.values())
+        if total:
+            print(
+                f"   {total} {t('pull requests')}: "
+                + " · ".join(
+                    f"{ICONES_ETAT[e]} {n}" for e, n in compte.items()
+                )
+            )
+        else:
+            print(f"   {t('No pull request on the forge for these clones.')}")
+        if erreurs:
+            print(f"   ⚠  {erreurs} {t('repositories in error')}")
+        return total
+
+    def _git_repo_rapatrier_fusionnees(self, lus, nom):
+        """Propose de rapatrier la base des pull requests fusionnées dont
+        le commit manque à la branche locale, une ligne par (dépôt, base).
+        Le rapatriement et le gel tournent sous le verrou des passes du
+        checkout. Rend le nombre de rapatriements en échec."""
+        paires = {}
+        for p, prs, _err in lus:
+            for pr in prs:
+                if pr["etat"] != "fusionnee" or pr.get("local"):
+                    continue
+                if not pr["base"]:
+                    continue
+                cle = (p["chemin"], pr["base"])
+                paires.setdefault(cle, {"p": p, "base": pr["base"], "prs": []})
+                paires[cle]["prs"].append(pr["numero"])
+        if not paires:
+            return 0
+        candidats = list(paires.values())
+        print()
+        for i, c in enumerate(candidats, 1):
+            numeros = ", ".join(f"#{n}" for n in c["prs"])
+            print(
+                f"   {i}. {c['p']['affiche']}:"
+                f" {forge_pull_requests.affichable(c['base'])} ← {numeros}"
+            )
+        saisie = click.prompt(
+            f"💬 {t('Bring back the merged work? Numbers, all, or Enter for none')}",
+            default="",
+            show_default=False,
+        ).strip()
+        if not saisie:
+            print(f"↩️  {t('Cancelled: nothing was fetched.')}")
+            return 0
+        choisis = choix_numeros(saisie, candidats)
+        if choisis is None:
+            print(t("Command not found !"))
+            return 0
+        from script.git import repo_pull
+
+        try:
+            with repo_pull.verrou(RACINE):
+                return self._git_repo_rapatrier_choisis(choisis, nom)
+        except repo_pull.Occupe:
+            print(f"⚠  {t('Another pull is running on this checkout.')}")
+            return 1
+
+    def _git_repo_rapatrier_choisis(self, choisis, nom):
+        """Rapatrie chaque (dépôt, base) de `choisis` depuis le remote
+        `nom` : ERPLibre seul d'abord, puis les clones en parallèle, relus
+        quand ERPLibre a avancé. Avertit quand le commit rapatrié manque à
+        la branche de suivi du remote du manifeste : la synchronisation
+        suivante ramènerait la pointe de l'amont, sauf sous une surcouche
+        de ce remote. Puis avance le gel. Rend le nombre d'échecs."""
+        racines = [c for c in choisis if c["p"].get("racine")]
+        clones = [c for c in choisis if not c["p"].get("racine")]
+        resultats = [
+            (
+                c,
+                forge_pull_requests.rapatrier(
+                    c["p"]["chemin"], nom, c["base"]
+                ),
+            )
+            for c in racines
+        ]
+        if any(r["etat"] in ("creee", "avance") for _c, r in resultats):
+            relus = {p["chemin"]: p for p in self._git_repo_projets_absolus()}
+            clones = [
+                dict(c, p=relus.get(c["p"]["chemin"], c["p"])) for c in clones
+            ]
+        resultats += list(
+            zip(
+                clones,
+                push_remote._en_parallele(
+                    lambda c: forge_pull_requests.rapatrier(
+                        c["p"]["chemin"], nom, c["base"]
+                    ),
+                    clones,
+                    push_remote.PARALLELE,
+                ),
+            )
+        )
+        surcouche = nom in forge_manifest.surcouches(RACINE)
+        echecs = 0
+        rapatries = {}
+        for c, r in resultats:
+            p, etat = c["p"], r["etat"]
+            base = forge_pull_requests.affichable(c["base"])
+            libelle = t(RAPATRIEMENTS[etat])
+            if etat in ("creee", "avance"):
+                print(
+                    f"   ✅ {p['affiche']}: {base} → {r['sha'][:10]} ({libelle})"
+                )
+            elif etat == "a_jour":
+                print(f"   =  {p['affiche']}: {base} {libelle}")
+            else:
+                detail = r["detail"]
+                if detail == forge_pull_requests.NOM_INVALIDE:
+                    detail = t(detail)
+                detail = forge_pull_requests.affichable(detail)
+                print(
+                    f"   ⚠  {p['affiche']}: {base} {libelle} {detail}".rstrip()
+                )
+                echecs += etat != "en_avance"
+            if etat not in forge_pull_requests.ETATS_GELABLES:
+                continue
+            if not p.get("racine"):
+                # Deux bases pour un clone : celle du manifeste l'emporte.
+                if p["chemin"] not in rapatries or c["base"] == p["branche"]:
+                    rapatries[p["chemin"]] = (c["base"], r)
+                if surcouche:
+                    continue
+            _out, _err, code = repo_upgrade.git(
+                [
+                    "merge-base",
+                    "--is-ancestor",
+                    r["sha"],
+                    f"refs/remotes/{p['remote']}/{c['base']}",
+                ],
+                p["chemin"],
+            )
+            if code:
+                message = (
+                    t("push them to origin")
+                    if p.get("racine")
+                    else t(
+                        "the merged commits are on the forge only: a sync brings back the upstream tip; push them (entry 16, mode all) or use an overlay (entry 18)"
+                    )
+                )
+                print(f"      ⚠  {message}")
+        projets = list({c["p"]["chemin"]: c["p"] for c in clones}.values())
+        self._git_repo_avancer_gel(projets, rapatries)
+        return echecs
+
+    def _git_repo_avancer_gel(self, projets, rapatries):
+        """Avance le gel des `projets` déjà gelés vers le commit rapatrié
+        (`forge_pull_requests.candidats_gel`), quand le checkout a un gel.
+
+        Seul un commit publié à l'URL du manifeste s'écrit : `manifest/`
+        est versionné, et un gel que personne ne peut rapatrier casserait
+        l'installation suivante. L'aperçu montre chaque fichier et chaque
+        clé, puis l'écriture attend une confirmation, non par défaut."""
+        sources = gel_des_sources()
+        if not sources or not sources[0]:
+            return False
+        if not any(
+            r["etat"] in forge_pull_requests.ETATS_GELABLES
+            for _base, r in rapatries.values()
+        ):
+            return False
+        depart = os.getcwd()
+        try:
+            os.chdir(RACINE)
+            portee = git_freeze_manifest.freeze_sources()
+            lus = list(
+                dict.fromkeys(git_freeze_manifest.default_sources() + portee)
+            )
+            definitions = git_freeze_manifest.read_sources(portee)
+            fetch = git_freeze_manifest.read_remotes(
+                git_freeze_manifest.sans_surcouches(lus)
+            )
+        except OSError as exc:
+            print(f"⚠  {exc}")
+            return False
+        finally:
+            os.chdir(depart)
+        depots, ignores = forge_pull_requests.candidats_gel(
+            projets, rapatries, definitions, fetch
+        )
+        print(f"🧊 {t('Freeze the versions')}")
+        for p, motif in ignores:
+            print(f"   - {p['affiche']}: {t(motif)}")
+        if not depots:
+            print(f"   {t('Nothing changed.')}")
+            return False
+        publications = push_remote._en_parallele(
+            lambda d: freeze_resolution.publication(RACINE, d),
+            depots,
+            push_remote.PARALLELE,
+        )
+        publies = []
+        for d, (publie, detail) in zip(depots, publications):
+            if publie:
+                publies.append(d)
+                print(f"   ✅ {d['path']} — {t('pushed on')} {detail}")
+            elif publie is False:
+                print(
+                    f"   ⚠  {d['path']} — {t('not pushed, push it first:')}"
+                    f" {detail}"
+                )
+            else:
+                print(f"   ❌ {d['path']} — {detail}")
+        if not publies:
+            print(f"   {t('Nothing changed.')}")
+            return False
+        changes, _sans_base = freeze_resolution.mettre_a_jour_gel(
+            RACINE, publies, ecrire=False
+        )
+        if not changes:
+            print(f"   {t('Nothing changed.')}")
+            return False
+        for fichier, cles in changes.items():
+            print(f"   {fichier}: {', '.join(cles)}")
+        if not click.confirm(
+            t("Write these changes to the manifest files?"), default=False
+        ):
+            print(f"↩️  {t('Cancelled: nothing was written.')}")
+            return False
+        changes, sans_base = freeze_resolution.mettre_a_jour_gel(
+            RACINE, publies, ecrire=True
+        )
+        print(f"✅ {t('Freeze updated in:')} {', '.join(changes)}")
+        if sans_base:
+            from script.todo.healthcheck import commande_base_amont
+
+            print(
+                f"   {t('Their fork-upstream-freeze-revision is removed; this computes it again:')}"
+                f" {commande_base_amont(RACINE, changes, sans_base)}"
+            )
+        print(f"   {t('Commit these manifests to share the new freeze.')}")
+        etat = etat_manifeste_local()
+        if etat and etat[0]:
+            print(f"   {t('Apply with: Switch to production.')}")
+        return True
+
+    def _git_forge_cible_ssh(self, base):
+        """(cible, options) de l'hôte de la forge de `base`, pour ssh.
+
+        Une forge créée dans cette session (une session qui porte « ip »)
+        donne « <UTILISATEUR>@<ip> » et les options de la VM neuve, sans
+        question. Sinon la cible se demande, par défaut
+        « erplibre@<hôte de la forge> », avec les options d'un hôte connu
+        (`forge_vm.OPTIONS_SSH_CONNU`). Une cible qui ne serait pas
+        « utilisateur@hôte » rend (None, None)."""
+        from script.forgejo import forge_vm
+
+        session = getattr(self, "_git_forge_session", {}).get(base) or {}
+        if session.get("ip"):
+            return (
+                f"{forge_vm.UTILISATEUR}@{session['ip']}",
+                forge_vm.OPTIONS_SSH,
+            )
+        hote = forgejo_client.hote_de(session.get("web") or base) or ""
+        cible = click.prompt(
+            f"💬 {t('SSH access to the forge host')}",
+            default=f"erplibre@{hote}",
+        ).strip()
+        if not re.match(r"^[A-Za-z0-9_][-.\w]*@[-.\w:\[\]]+$", cible):
+            print(f"⚠  {t('Not an SSH access: user@host expected.')}")
+            return None, None
+        return cible, forge_vm.OPTIONS_SSH_CONNU
+
+    def _git_repo_branches_racine(self, racine, exclues=()):
+        """Parmi develop et master, celles qui existent en
+        refs/remotes/<remote>/<branche> dans le checkout de `racine` (un
+        projet de `push_remote.projet_racine`), lu localement, sans réseau,
+        et qui ne sont pas dans `exclues`.
+
+        La branche extraite n'est pas proposée : c'est la tête de la pull
+        request qu'ouvre l'entrée 17, et l'avance du minuteur sur une tête
+        de pull request lance la CI (« synchronize »)."""
+        res = []
+        for b in ("develop", "master"):
+            if b in exclues:
+                continue
+            _out, _err, code = repo_upgrade.git(
+                [
+                    "rev-parse",
+                    "--verify",
+                    "-q",
+                    f"refs/remotes/{racine['remote']}/{b}",
+                ],
+                racine["chemin"],
+            )
+            if code == 0:
+                res.append(b)
+        return res
+
+    def _git_repo_afficher_synchro(self, etat):
+        """Affiche l'état du minuteur lu par `forge_vm.lire_etat_synchro` :
+        les paires suivies, un avertissement sans jeton ou pour une
+        configuration refusée, puis le résumé de la dernière passe."""
+        config = etat.get("config") or {}
+        print(
+            f"   {len(config.get('paires') or [])} {t('pairs followed')}"
+            f" · {etat.get('compte') or '?'}"
+        )
+        if not etat.get("jeton"):
+            print(
+                f"   ⚠  {t('No token on the forge host: reinstall the timer.')}"
+            )
+        for erreur in etat.get("erreurs_config") or []:
+            print(f"   ⚠  {t('Invalid configuration:')} {erreur}")
+        lignes = forge_mirror.resume_etat(
+            etat.get("etat"),
+            libelle=lambda e: (
+                t(ETATS_SYNCHRO[e]) if e in ETATS_SYNCHRO else str(e)
+            ),
+            depuis=t("since"),
+        )
+        if not lignes:
+            print(f"   {t('no pass yet')}")
+        for ligne in lignes:
+            print(f"   {ligne}")
+
+    def _git_repo_passe_synchro(self, cible, options, journal):
+        """Lance une passe du minuteur et en affiche le résultat. Rend 1
+        quand la passe a échoué, 0 sinon. Une passe qui ne laisse pas de
+        nouvel état (une condition de l'unité manque) est signalée."""
+        from script.forgejo import forge_vm
+
+        avant = forge_vm.lire_etat_synchro(cible, options) or {}
+        code = forge_vm.lancer_passe(cible, journal, options)
+        apres = forge_vm.lire_etat_synchro(cible, options)
+        if apres is None:
+            print(
+                f"⚠  {t('No state: the timer is not installed, or sudo without a password was refused.')}"
+            )
+            return 1
+        debut_avant = (avant.get("etat") or {}).get("debut")
+        if (apres.get("etat") or {}).get("debut") == debut_avant:
+            print(
+                f"⚠  {t('No pass ran: no configuration or no token on the forge.')}"
+            )
+        self._git_repo_afficher_synchro(apres)
+        if code != 0:
+            print(f"   {t('Log:')} {journal}")
+        return 1 if code != 0 else 0
+
+    def _git_repo_miroirs(self):
+        """Fait suivre leur origine aux dépôts de la forge d'un remote.
+
+        Chaque dépôt de travail « <propriétaire>/<dépôt> » reçoit un
+        miroir natif « <propriétaire>-mirror/<dépôt> », en lecture seule,
+        que la forge rafraîchit depuis le remote du manifeste
+        (`forge_mirror`). Un minuteur sur l'hôte de la forge
+        (`forge_sync`) avance ensuite les branches de travail jusqu'au
+        miroir, en fast-forward seulement ; une divergence est notée et la
+        branche laissée telle quelle. ERPLibre se suit aussi, sur les
+        branches choisies, quand le remote porte son dépôt.
+
+        Rien n'est créé avant confirmation, et tout est vérifié avant le
+        premier appel à l'API : noms, collisions, configuration. Seule une
+        origine lisible anonymement se suit : aucun jeton GitHub n'entre
+        dans la forge. Une branche d'ERPLibre qui porte une pull request
+        ouverte ne se suit pas. « s » montre l'état de la dernière passe,
+        « n » en lance une. Rend le nombre d'échecs."""
+        from script.forgejo import forge_sync, forge_vm
+
+        print(f"🪞 {t('Follow the origins: mirrors on the forge')}")
+        projets = self._git_repo_projets_absolus()
+        nom = self._git_repo_choisir_remote_forge(projets)
+        if not nom:
+            return 0
+        base = forge_manifest.base_du_remote(projets, nom)
+        if not base:
+            print(
+                f"⚠  {t('The forge URL cannot be deduced from this remote.')}"
+            )
+            return 0
+        dossier = os.path.expanduser("~/.erplibre/forge")
+        os.makedirs(dossier, exist_ok=True)
+        journal = os.path.join(
+            dossier, f"synchro-{forgejo_client.hote_de(base) or 'forge'}.log"
+        )
+        choix = (
+            click.prompt(
+                f"💬 {t('c: create or extend the mirrors; s: state of the last pass; n: run a pass now')}",
+                default="c",
+            )
+            .strip()
+            .lower()
+        )
+        if choix in ("s", "n"):
+            cible, options = self._git_forge_cible_ssh(base)
+            if not cible:
+                return 0
+            if choix == "n":
+                return self._git_repo_passe_synchro(cible, options, journal)
+            etat = forge_vm.lire_etat_synchro(cible, options)
+            if etat is None:
+                print(
+                    f"⚠  {t('No state: the timer is not installed, or sudo without a password was refused.')}"
+                )
+                return 0
+            self._git_repo_afficher_synchro(etat)
+            return 0
+        if choix != "c":
+            print(t("Command not found !"))
+            return 0
+
+        # 1. Le plan : seules l'identité et les pull requests ouvertes
+        # d'ERPLibre se lisent sur la forge, rien ne s'y écrit.
+        portes = self._git_repo_sur_la_forge(projets, nom, base)
+        racine = push_remote.projet_racine(RACINE)
+        a_suivre = list(portes)
+        client = self._git_forge_client(base)
+        if client is None:
+            return 0
+        try:
+            compte = client.identite()
+        except forgejo_client.ErreurForgejo as exc:
+            print(f"❌ Forgejo : {exc}")
+            return 0
+        if racine and repo_upgrade.url_du_remote(
+            RACINE, nom
+        ) == push_remote.url_cible(
+            base, racine["proprietaire"], racine["nom"]
+        ):
+            if click.confirm(
+                f"💬 {t('Also follow the ERPLibre repository?')}",
+                default=True,
+            ):
+                # Une branche qui porte une pull request ouverte ne se suit
+                # pas : chaque avance du minuteur y lancerait la CI.
+                depot_racine = racine["nom"]
+                if depot_racine.endswith(".git"):
+                    depot_racine = depot_racine[: -len(".git")]
+                try:
+                    tetes = {
+                        (pr.get("head") or {}).get("ref")
+                        for pr in client.pull_requests(
+                            racine["proprietaire"], depot_racine, etat="open"
+                        )
+                    }
+                except forgejo_client.ErreurForgejo as exc:
+                    # Un dépôt absent de la forge ne porte aucune pull
+                    # request : rien n'est exclu, sa paire se lira
+                    # « depot_absent » tant qu'il n'est pas poussé.
+                    if exc.statut != 404:
+                        print(f"❌ Forgejo : {exc}")
+                        return 0
+                    tetes = set()
+                saisie = click.prompt(
+                    f"💬 {t('Branches of ERPLibre to follow (comma-separated)')}",
+                    default=",".join(
+                        self._git_repo_branches_racine(racine, tetes)
+                    ),
+                    show_default=True,
+                )
+                branches = []
+                for b in dict.fromkeys(
+                    b.strip() for b in saisie.split(",") if b.strip()
+                ):
+                    if b in tetes:
+                        print(
+                            f"   - ERPLibre {b}: {t('heads an open pull request: not followed')}"
+                        )
+                    else:
+                        branches.append(b)
+                if branches:
+                    racine["affiche"] = "ERPLibre"
+                    racine["origine"] = forge_mirror.url_origine(
+                        repo_upgrade.url_du_remote(RACINE, racine["remote"])
+                    )
+                    racine["branches"] = [
+                        {"travail": b, "miroir": b, "creer": True}
+                        for b in branches
+                    ]
+                    if racine["origine"]:
+                        a_suivre.append(racine)
+                    else:
+                        print(f"   - ERPLibre: {t('no https origin')}")
+        depart = os.getcwd()
+        try:
+            os.chdir(RACINE)
+            remotes = forge_mirror.remotes_d_origine()
+        finally:
+            os.chdir(depart)
+        interdits = (
+            forge_mirror.proprietaires_connus(remotes)
+            | {p["proprietaire"] for p in projets if p.get("proprietaire")}
+            | ({racine["proprietaire"]} if racine else set())
+            | ({compte} if compte else set())
+        )
+        paires, ecartes = forge_mirror.plan_miroirs(
+            a_suivre, remotes, interdits
+        )
+        for p, motif in ecartes:
+            print(f"   - {p.get('affiche') or p.get('nom')}: {t(motif)}")
+        erreurs = forge_sync.valider(forge_mirror.config_synchro(paires))
+        if erreurs:
+            for erreur in erreurs:
+                print(f"   ✗ {erreur}")
+            return 0
+        print(
+            f"   {t('Checking that each origin can be read anonymously…')}",
+            flush=True,
+        )
+        origines = list(dict.fromkeys(p["origine"] for p in paires))
+        lisibles = dict(
+            zip(
+                origines,
+                push_remote._en_parallele(
+                    forge_mirror.origine_publique,
+                    origines,
+                    push_remote.PARALLELE,
+                ),
+            )
+        )
+        for p in paires:
+            if not lisibles[p["origine"]]:
+                print(
+                    f"   - {p['projet'].get('affiche') or p['depot']}:"
+                    f" {t('origin not readable anonymously (private?): left out')}"
+                )
+        paires = [p for p in paires if lisibles[p["origine"]]]
+        if not paires:
+            print(f"⚠  {t('No repository to mirror.')}")
+            return 0
+        exemple = paires[0]
+        print(
+            f"   {len(paires)} {t('mirrors to create or follow')},"
+            f" {len(ecartes)} {t('set aside')}"
+        )
+        print(
+            f"   ▸ {exemple['depot']} ← {exemple['origine']}"
+            f" ({exemple['miroir']})"
+        )
+        intervalle = click.prompt(
+            f"💬 {t('Mirror refresh interval (Go duration, 10m at least)')}",
+            default=forge_mirror.INTERVALLE_DEFAUT,
+        ).strip()
+        if not forge_mirror.intervalle_valide(intervalle):
+            print(
+                f"⚠  {t('Invalid interval: hours and minutes, 10m at least.')}"
+            )
+            return 0
+        cible, options = self._git_forge_cible_ssh(base)
+        if not cible:
+            return 0
+        if not click.confirm(
+            f"💬 {t('Create the mirrors and install the fast-forward timer on')}"
+            f" {cible}? ({len(paires)})",
+            default=False,
+        ):
+            print(f"   {t('Cancelled: nothing was created.')}")
+            return 0
+
+        # 2. Les organisations des miroirs.
+        echecs = 0
+        orgs = {p["miroir"].split("/")[0] for p in paires}
+        natures = forgejo_client.plan_proprietaires(
+            client, forgejo_client.organisations_requises(orgs)
+        )
+        refusees = set()
+        for org, nature in natures.items():
+            if nature in ("utilisateur", "compte"):
+                print(
+                    f"   ⚠  {org}: {t('mirror organisation is a user account: left out')}"
+                )
+                refusees.add(org.lower())
+            elif nature.startswith("erreur"):
+                print(f"   ✗ {org}: {nature}")
+                refusees.add(org.lower())
+                echecs += 1
+        absentes = [o for o, n in natures.items() if n == "absent"]
+        for org, (etat, message) in forgejo_client.assurer_organisations(
+            client, absentes
+        ).items():
+            if etat == "erreur":
+                print(f"   ✗ {org}: {message}")
+                refusees.add(org.lower())
+                echecs += 1
+            else:
+                print(
+                    f"   ✓ {org}:"
+                    f" {t('created') if etat == 'creee' else t('existing')}"
+                )
+        paires = [
+            p
+            for p in paires
+            if p["miroir"].split("/")[0].lower() not in refusees
+        ]
+
+        # 3. Les miroirs, deux à la fois : chaque création clone toute
+        # l'histoire de l'origine.
+        def assurer(p):
+            org, depot = p["miroir"].split("/")
+            try:
+                etat, res = client.assurer_miroir(
+                    org, depot, p["origine"], intervalle
+                )
+            except forgejo_client.ErreurForgejo as exc:
+                etat, res = "erreur", str(exc)
+            print(
+                f"   {'✗' if etat == 'erreur' else '▸'} {p['miroir']}:"
+                f" {t(LIBELLES_MIROIR[etat])}",
+                flush=True,
+            )
+            return etat, res
+
+        # Un dépôt déjà présent là où le miroir est attendu, qui n'est pas
+        # le miroir de l'origine du manifeste, ne se suit pas : le minuteur
+        # pousserait son contenu dans le dépôt de travail. Une paire qu'une
+        # passe précédente a écrite pour ce dépôt se retire de l'hôte.
+        retenues, a_retirer, decompte_etats = [], [], {}
+        for p, (etat, res) in zip(
+            paires, push_remote._en_parallele(assurer, paires, 2)
+        ):
+            if etat == "existant":
+                etat = forge_mirror.qualifier(res, p["origine"])
+                org, depot = p["miroir"].split("/")
+                if etat == "existant":
+                    try:
+                        client.synchroniser_miroir(org, depot)
+                    except forgejo_client.ErreurForgejo as exc:
+                        print(f"   ⚠  {p['miroir']}: {exc}")
+                elif etat == "autre_origine":
+                    print(
+                        f"   ⚠  {p['miroir']}: {t('mirror of another origin: not followed')}"
+                    )
+                elif etat == "pas_miroir":
+                    print(
+                        f"   ✗ {p['miroir']}: {t('not a mirror: left as is')}"
+                    )
+            elif etat == "erreur":
+                print(f"   ✗ {p['miroir']}: {res}")
+            decompte_etats[etat] = decompte_etats.get(etat, 0) + 1
+            if etat in ("erreur", "pas_miroir"):
+                echecs += 1
+            if etat in ("autre_origine", "pas_miroir"):
+                a_retirer.append(p["depot"])
+            elif etat != "erreur":
+                retenues.append(p)
+        print(
+            "   "
+            + ", ".join(
+                f"{n} {t(LIBELLES_MIROIR[e])}"
+                for e, n in sorted(decompte_etats.items())
+            )
+        )
+        if a_retirer and not forge_vm.retirer_paires_synchro(
+            cible, a_retirer, journal, options
+        ):
+            print(
+                f"❌ {t('The configuration could not be written. Log:')} {journal}"
+            )
+            echecs += 1
+        if not retenues:
+            return echecs
+
+        # 4. Le minuteur sur l'hôte, puis sa configuration.
+        if not forge_vm.installer_synchro(cible, journal, compte, options):
+            print(
+                f"❌ {t('The timer could not be installed. Log:')} {journal}"
+            )
+            return echecs + 1
+        if not forge_vm.ecrire_config_synchro(
+            cible, forge_mirror.config_synchro(retenues), journal, options
+        ):
+            print(
+                f"❌ {t('The configuration could not be written. Log:')} {journal}"
+            )
+            return echecs + 1
+        print(f"   ✓ {len(retenues)} {t('pairs followed')} · {cible}")
+        if click.confirm(
+            f"💬 {t('Run a pass now? Mirrors still being created are reported as absent.')}",
+            default=True,
+        ):
+            echecs += self._git_repo_passe_synchro(cible, options, journal)
+        return echecs
 
     def _git_repo_comparer(self):
         """Compare deux gels, puis ouvre l'historique d'un projet sur demande.

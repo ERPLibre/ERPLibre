@@ -388,6 +388,68 @@ when the host already carries what it would remove or what would skew the
 verdict: an installed auto-reattach, a non-empty mapping, a real deck, the
 `dummy_hcd` UDC held by another gadget, a running deck service.
 
+## forge_push.py — does a Forgejo forge in a VM receive the whole project?
+
+One VM, created by `script/forgejo/forge_vm.py`, the same deployment as
+`TODO › Execute › Git repository › Repo › Push the repositories to a remote`, answering `qemu`: Ubuntu 24.04,
+the code of THIS checkout through a git bundle, `.venv.erplibre` only, no
+Odoo, then Forgejo with push-to-create, registration closed, private
+repositories by default and shallow pushes accepted. The run waits for
+cloud-init before the first download: the VM trusts the host's download
+cache only once cloud-init has installed its authority.
+
+Then it creates, private, every owner organisation of the clones, pushes in
+parallel and without force the ERPLibre repository and each clone of the
+active Odoo version on its manifest branch, and checks on the forge that each
+branch carries the pushed commit. No clone of the host is modified: the push
+targets a URL, no remote is added. The administrator password is drawn at
+random and passed on standard input; the token lives only in the process.
+
+The last step, `retour`, follows a pull request back: in a temporary clone
+inside the run folder, a branch holding one empty commit is pushed to the
+ERPLibre repository of the forge, a pull request merges it into the pushed
+branch through the API, then `forge_pull_requests` must read it as merged and
+fast-forward the local branch of that temporary clone.
+
+With `--miroirs K`, two steps follow, `miroirs` and `synchro`. The
+fast-forward timer is installed on the forge, then a native pull mirror is
+created for the ERPLibre repository (on `develop` or `master` from
+`refs/remotes/origin`, never the pushed branch that `retour` advanced) and for
+K clones; the VM must reach GitHub over https.
+Three case branches built from a shallow clone of the ERPLibre mirror are
+pushed without force to the working repository: one commit behind the mirror,
+one commit ahead, and diverged. One pass must fast-forward the first, leave
+the other two in place, and force nothing. A clone's branch carries what the
+host's checkout pushed: local commits absent from its origin make it diverge,
+which is then the right state, not a failure.
+
+With `--ci`, the deployment also installs the CI runner (`runner`:
+forgejo-runner in host mode, and the CI venv built ahead), and the ERPLibre
+repository receives two more branches, `HEAD~1` as `ci-longtest-base` and
+`HEAD` as `ci-longtest`; nothing is written into the host repository. After
+`retour`, the `ci` step enables Actions on that repository, opens the pull
+request between them, and waits up to 75 minutes for its combined status: it
+passes on success. The pull request runs the COMMITTED workflow, so the run
+refuses to start when `.forgejo/workflows/unit_test.yml` or
+`script/forgejo/ci_venv.sh` is missing from `HEAD`, and warns when the working
+tree differs. With `--miroirs` too, `ci_push` checks that the commits pushed
+by the synchro carry no status: the workflow reacts to pull requests only.
+
+```
+./long_test/forge_push.py                  # the whole run
+./long_test/forge_push.py --projets 5      # ERPLibre and 5 clones
+./long_test/forge_push.py --miroirs 2      # plus the mirrors of ERPLibre and 2 clones
+./long_test/forge_push.py --ci             # plus the CI of an ERPLibre pull request
+./long_test/forge_push.py --dry-run        # the plan, nothing created
+./long_test/forge_push.py --detruire       # undo the last run
+```
+
+It needs `sudo` to create the VM and the download cache when it is
+installed. The report, `~/.erplibre/longtest/forge-push-<timestamp>.json`,
+names the VM and its UUID before anything is pushed; `--detruire` undoes
+that VM alone, and refuses while a long test runs. A VM that already
+existed under the same name is never recorded, so never destroyed.
+
 ## Starting from a host you already have
 
 The three scripts take `--hote`. Creating a head VM to host a hypervisor you
@@ -818,6 +880,69 @@ refuse de partir quand l'hôte porte déjà ce qu'elle retirerait ou ce qui
 fausserait le verdict : un rattachement automatique posé, une
 correspondance non vide, un deck réel, l'UDC de `dummy_hcd` pris par un
 autre gadget, un service deck qui tourne.
+
+## forge_push.py — une forge Forgejo dans une VM reçoit-elle tout le projet ?
+
+Une VM, créée par `script/forgejo/forge_vm.py`, le même déploiement que
+`TODO › Exécution › Répertoire git › Repo › Pousser les dépôts vers un remote`, en répondant `qemu` : Ubuntu 24.04,
+le code de CE checkout par un bundle git, `.venv.erplibre` seul, sans Odoo,
+puis Forgejo en push-to-create, inscriptions fermées, dépôts privés par
+défaut et push de clone superficiel accepté. La course attend cloud-init
+avant le premier téléchargement : la VM ne fait confiance au cache de
+téléchargement de l'hôte qu'une fois son autorité posée par cloud-init.
+
+Elle crée ensuite, privée, chaque organisation propriétaire des clones,
+pousse en parallèle et sans force le dépôt ERPLibre et chaque clone de la
+version d'Odoo active sur sa branche du manifeste, puis vérifie sur la forge
+que chaque branche porte le commit poussé. Aucun clone de l'hôte n'est
+modifié : le push vise une URL, aucun remote n'est ajouté. Le mot de passe
+administrateur est tiré au hasard et passé sur l'entrée standard ; le jeton
+ne vit que dans le processus.
+
+La dernière étape, `retour`, suit une pull request jusqu'au retour : dans un
+clone temporaire du dossier de course, une branche d'un commit vide part vers
+le dépôt ERPLibre de la forge, une pull request la fusionne par l'API dans la
+branche poussée, puis `forge_pull_requests` doit la lire fusionnée et avancer
+en fast-forward la branche locale de ce clone temporaire.
+
+Avec `--miroirs K`, deux étapes suivent, `miroirs` et `synchro`. Le minuteur
+d'avance rapide s'installe sur la forge, puis un miroir natif se crée pour le
+dépôt ERPLibre (sur `develop` ou `master` de `refs/remotes/origin`, jamais la
+branche poussée que `retour` a fait avancer) et pour K clones ; la VM doit joindre GitHub en https. Trois branches de cas, bâties
+dans un clone superficiel du miroir d'ERPLibre, partent sans force vers le
+dépôt de travail : un commit en retard sur le miroir, un commit en avance, et
+divergente. Une passe doit avancer la première, laisser les deux autres en
+place, et ne rien forcer. La branche d'un clone porte ce que le checkout de
+l'hôte a poussé : des commits locaux absents de son origine la font diverger,
+et c'est alors l'état juste, pas un échec.
+
+Avec `--ci`, le déploiement pose aussi le runner de CI (`runner` :
+forgejo-runner en mode hôte, et le venv de CI bâti d'avance), et le dépôt
+ERPLibre reçoit deux branches de plus, `HEAD~1` en `ci-longtest-base` et
+`HEAD` en `ci-longtest` ; rien n'est écrit dans le dépôt de l'hôte. Après
+`retour`, l'étape `ci` active Actions sur ce dépôt, ouvre la pull request
+entre elles, et attend son statut combiné jusqu'à 75 minutes : elle réussit
+sur un succès. La pull request exerce le workflow COMMITÉ : la course refuse
+de partir quand `.forgejo/workflows/unit_test.yml` ou
+`script/forgejo/ci_venv.sh` manque à `HEAD`, et avertit quand l'arbre de
+travail diffère. Avec `--miroirs` aussi, `ci_push` vérifie que les commits
+poussés par la synchro ne portent aucun statut : le workflow ne réagit qu'aux
+pull requests.
+
+```
+./long_test/forge_push.py                  # toute la course
+./long_test/forge_push.py --projets 5      # ERPLibre et 5 clones
+./long_test/forge_push.py --miroirs 2      # plus les miroirs d'ERPLibre et de 2 clones
+./long_test/forge_push.py --ci             # plus la CI d'une pull request d'ERPLibre
+./long_test/forge_push.py --dry-run        # le plan, rien de créé
+./long_test/forge_push.py --detruire       # défaire la dernière course
+```
+
+Il demande `sudo` pour créer la VM, et le cache de téléchargement quand il
+est installé. Le rapport, `~/.erplibre/longtest/forge-push-<horodatage>.json`,
+nomme la VM et son UUID avant tout push ; `--detruire` défait cette VM
+seule, et refuse tant qu'un test long tourne. Une VM qui existait déjà sous
+le même nom n'est jamais inscrite, donc jamais détruite.
 
 ## Partir d'un hôte qu'on possède déjà
 

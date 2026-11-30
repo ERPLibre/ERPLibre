@@ -531,6 +531,240 @@ the clone detached on it. The fork upgrade always works on the base branch: a pa
 publishes onto `<branch>`, never onto a dated branch, and the cleanup of merged branches never offers the branch the
 manifest follows.
 
+#### Push the repositories to a remote
+
+TODO › Execute › Git repository › Repo › Push the repositories to a remote, or `make repo_push_remote REMOTE=<name>`,
+pushes every cloned repository of the active Odoo version to a remote of the clones, eight at a time, never forced:
+a remote that holds commits the clone lacks refuses the update, and the refusal is reported. The remote is one the
+clones already carry, or a new one set from the base URL of a forge (`URL=`): each clone receives
+`<base>/<owner>/<repo>.git`, the owner being the last segment of the `fetch` URL of its manifest remote, so the forge
+gets the same tree as the original host. A new remote cannot take the name of a manifest remote, whose URL git-repo
+rewrites at every sync; it fetches no tags and `skipFetchAll` keeps it out of `git fetch --all`. A clone where the
+name already points to another repository keeps it and is left out.
+
+The content is asked for, the lightest by default: `manifest`, the checked-out commit on the branch the manifest
+follows, without a dated suffix; or `all` (`MODE=all`), every local branch, every tracking branch of the manifest
+remote and every tag. A shallow clone is pushed as is unless its full history is fetched first, which TODO asks for
+and `UNSHALLOW=1` requests: many servers refuse a truncated history. `DRY_RUN=1` shows the refspecs and pushes nothing.
+
+When the freeze offers to push the branches it cannot write, it pushes them the same way, in parallel, and can target
+another remote of the clones; the freeze still writes a branch only when the manifest remote carries it.
+
+TODO first asks whether to push the ERPLibre repository too, the one that holds `manifest/`, Yes by default: its
+checked-out branch goes under the same name to `<base>/<owner>/<repo>.git`, the owner and the name read from its
+`origin` URL, so a new installation can start from the forge.
+
+Instead of a URL, `qemu` creates the forge in a local QEMU VM (Ubuntu 24.04, 4 vCPU, 4 GB, 60 GB; 15 to 40 minutes,
+`sudo` to create the VM). Once cloud-init has finished, which trusts the host's download cache, the VM receives the
+code of this checkout through a git bundle, `.venv.erplibre` only, no Odoo, then Forgejo with push-to-create, registration closed, private repositories by default and shallow pushes
+accepted. The administrator account must not share a name with an owner of the repositories, case aside. Its
+password, drawn at random and passed on standard input, and the token created with it are stored in the KeePass vault
+(`Forgejo admin <host:port>`, `Forgejo token <host:port>`); without a vault, the password is shown once. Your SSH
+public key is added to that account, and the forge's host key replaces any older one for the same address in
+`~/.ssh/known_hosts`. The forge's web URL and token stay known for the session: preparing the forge asks neither for
+a token nor for consent to plain HTTP, which only crosses the host's libvirt bridge. A failed step leaves the VM in
+place with its log, `~/.erplibre/forge/<vm>.log`.
+
+#### Sync from a forge: a private manifest overlay
+
+After a push to a forge remote, TODO offers, No by default, to write `private/manifest/git_manifest_forge_<remote>.xml`;
+TODO › Repo › Sync from a forge writes or removes it at any time. The overlay holds only `<remote>` elements: each
+manifest remote of the pushed repositories keeps its name and gets `<base>/<owner>/` as `fetch`. The file is listed
+last in `private/default_git_manifest.csv`, and the merge gives the last file that defines a remote the last word, so
+projects, revisions and freezes are unchanged and the forge's address stays out of `manifest/`; the upstream base of
+the freeze (`UPSTREAM=1`) ignores the overlay, since the forge does not hold the forks' upstreams. A remote is
+redirected whole: the projects of the merged manifests that it serves but that are not on the forge, those of the
+fragments common to every version for instance, are listed, and the choice is then `partial` (by default: only the
+remotes whose every project is on the forge), `all` or `cancel`. From the menu, a clone counts as on the forge when
+its remote points to `<base>/<owner>/<repo>.git` and `git ls-remote` finds its manifest branch there. It takes effect
+at the next reconfiguration, which TODO offers in the checkout's current mode, No by default; removing the file and
+reconfiguring brings back the original URLs. The remote's name must suit a file name: letters, digits, `.`, `-`,
+`_`.
+
+#### Open pull requests on a forge
+
+TODO › Repo › Open pull requests on a forge takes a forge remote of the clones and every clone whose checked-out
+branch is not its manifest branch. After one confirmation, each branch is pushed under its own name, in parallel and
+never forced, then a pull request goes from it to the manifest branch in the same forge repository, titled with the
+subject of its last commit. A clone is skipped when the manifest branch is missing on the forge, or when it already
+holds the branch's commit. An open pull request for the same pair is reused, never duplicated.
+
+When the ERPLibre checkout carries the same remote, TODO also offers, Yes by default, a pull request for ERPLibre
+itself, from its checked-out branch to a base asked for: the default branch of the forge repository when it differs
+from the checked-out branch, otherwise `develop`, or `master` when the checked-out branch is `develop`. The ERPLibre
+repository must already be on the forge. A base missing from the forge is offered for a push, No by default, from the
+local branch or from its `origin` tracking branch, never forced. Actions is then enabled on that repository (see CI on
+the forge below), before the pull request opens; a forge that does not report Actions on the repository is flagged. A
+forge that refuses to enable Actions (repository admins only), or keeps it off, is reported as a warning, and the pull
+request still opens.
+
+#### Follow the pull requests of a forge
+
+TODO › Repo › Follow the pull requests of a forge takes a forge remote of the clones and reads, through the API, the
+forge repository of every clone that carries it, plus the ERPLibre repository when it carries the same remote. A pull
+request concerns a clone when its head is one of the clone's local branches, from the same forge repository and not
+from a fork of the same name, or when its base is the clone's manifest branch. Every open one is read; among the
+closed ones, only the five most recently updated. Each line gives the state (open, draft, merged, closed), the number
+of comments (💬, the `comments` field of the pull request), then, for an open one, the review — the last decisive
+review of each reviewer: one request for changes outweighs the approvals — and the CI, the combined status of the head
+commit, which Forgejo Actions fills in. A merged one says whether its merge commit is already in the local branch of
+its base. Titles and URLs come from the forge: their control characters are shown as `?`. A repository missing from
+the forge is reported and the others go on.
+
+The merged work that the local branches lack is then offered, one line per repository and base, by numbers, `all`, or
+Enter for none. Fetching it runs under the lock of the pull passes, ERPLibre first, then the clones in parallel. The
+fetch moves the tracking ref `<remote>/<base>` only. A missing local branch is created, without upstream
+configuration, so `repo sync` and `repo prune` leave it alone; an existing one only moves by fast-forward: when
+checked out, on a work tree without tracked changes; otherwise git refuses a non-fast-forward and a branch checked out
+in another worktree. A local branch that is ahead, diverged, or that a shallow clone cannot compare is left as is and
+reported, as is a clone in the middle of a rebase or a merge. No checked-out branch changes outside a fast-forward,
+no branch is deleted, nothing is pushed and nothing is written on the forge. A merged commit that the tracking branch
+of the manifest remote lacks is flagged: the next sync would bring back the upstream tip; push it (Push the
+repositories to a remote, mode `all`) or sync through an overlay of that remote.
+
+When the checkout has a freeze, the freeze of the projects that are already frozen then moves to the fetched commit,
+only forward: the merged commit must descend from the frozen one, and the project must be declared with a `path` and
+merged into its manifest branch. The commit must also be published at the manifest URL — a commit on the forge only
+would break every installation without the private overlay, since `manifest/` is tracked; the command to push it is
+shown otherwise. TODO previews each file and project, then writes after a confirmation, No by default. Changing the
+freeze removes `fork-upstream-freeze-revision`, and the files of other Odoo versions that carry the same freeze
+move too. The token needs no `issue` scope: everything is read from the pull request and repository endpoints.
+
+#### Prepare a Forgejo forge
+
+A new remote set from a forge URL offers, before pushing, to check the forge through its API (Forgejo, `/api/v1`)
+and to create the missing organisations, private: push-to-create never creates the owner of a repository, so each
+organisation must exist before the first push. Names are compared without case, as Forgejo does, and a name Forgejo
+refuses (letters, digits, `-`, `_`, `.`, 40 characters at most) is reported, not sent. The repositories are created
+through the API only on request, private and empty: a forge set for push-to-create creates them on the first push.
+Anything that already exists is reused, never changed. An owner that is the account of the token gets its
+repositories on that account; another user account is reported and left out.
+
+The API lives at the web URL of the forge, asked for when the remote is an SSH URL. The access token, with the
+`write:organization`, `write:repository` and `write:user` scopes, comes from `EL_FORGEJO_TOKEN`, then from the
+ERPLibre KeePass vault, one entry per forge (host and port) in the `ERPLibre Forgejo` group. Otherwise TODO offers
+three ways, the first by default: paste it without echo; create it through the API with the account name and
+password, which over plain HTTP to another host asks its own confirmation, No by default; or create it on the forge host over SSH with the Forgejo admin CLI, at the paths of the repository's
+installer and with `sudo` without a password (`sudo -n -u git /usr/local/bin/forgejo admin user generate-access-token
+… --raw`). It may then be stored in the vault; when no vault is configured, TODO offers to create one, through the
+same flow as the VPN secrets: a path, a master password typed twice, a file in mode 0600, and `kdbx.path` written to
+the private configuration, which git does not track. A refused token can be typed again, and the new one replaces
+the stored entry. It travels only in the `Authorization` header, never in a URL nor in `env_var.sh`, which the repository
+tracks, and an error message that would carry it masks it. The client ignores `~/.netrc`, which would otherwise
+replace the token with a password, and follows no redirect, which would turn a creation into a read. Plain HTTP to
+another host than this machine asks for confirmation, No by default. Without a menu, `make forge_prepare URL=<web
+URL>` does the same (`CREATE_REPOS=1`, `DRY_RUN=1`), and refuses plain HTTP unless `--allow-http`.
+
+#### Follow the origins: mirrors on the forge
+
+TODO › Repo › Follow the origins: mirrors on the forge gives each forge repository `<owner>/<repo>` a native Forgejo
+pull mirror `<owner>-mirror/<repo>`: a private organisation per owner, the repository name unchanged. A mirror is
+read-only, it accepts neither push nor pull request, hence a separate namespace; a mirror organisation whose name
+matches a known owner, without regard to case, is left out, as is an owner whose name already ends in `-mirror`. The
+forge refreshes each mirror every interval chosen at creation (`1h` by default, `10m` at least, the Forgejo `[mirror]
+MIN_INTERVAL`). The origin is the manifest remote of the project, the fork on GitHub, not the fork's upstream;
+ERPLibre itself follows on the branches typed, `develop` and `master` by default when they exist under
+`refs/remotes/origin`, never a branch that heads an open pull request on the forge. Only an origin that reads
+anonymously over https is followed: a private origin is reported and left out, and no GitHub token ever enters the
+forge. Names, collisions and the configuration are checked before the first API call; an existing repository is never
+changed, and one that is not a mirror is reported as a failure. A repository that is not the mirror of the manifest
+origin is not followed, and any pair the host already holds for its working repository is removed.
+
+A systemd timer on the forge host (`erplibre-forge-sync.timer`, hourly, `Persistent`) then moves each working branch
+to the tip of its mirror, by fast-forward only. It reads the bare repositories of the forge on disk and pushes from
+the mirror to the working repository through the forge over local HTTP, so hooks run and the base of every pull
+request updates. The push is never forced: git refuses, on the client side, a tip that is not an ancestor of the
+mirror tip. A working repository missing on disk receives nothing, since the forge creates repositories on push.
+
+| State | Meaning |
+|---|---|
+| `a_jour` | the working branch is the mirror tip |
+| `avance` | fast-forwarded to the mirror tip |
+| `creee` | branch created from the mirror (ERPLibre branches only) |
+| `en_avance` | the working branch is ahead of the origin: merged work not published yet |
+| `divergent` | both moved; left as is, with the date it was first seen |
+| `absente`, `absente_miroir` | the branch is missing from the working repository, or from the mirror |
+| `depot_absent` | the working repository is missing from the forge |
+| `refuse`, `erreur` | the forge or git refused the push; the pass fails |
+
+A pull request merged on the forge makes its base `en_avance`; once the origin moves too, it becomes `divergent`.
+Resolve it in a clone: merge or rebase the origin, then push, or publish the change upstream so that the origin
+catches up. The entry also shows the last pass (`s`) or runs one now (`n`).
+
+On the forge host, the configuration lives in `/etc/erplibre-forge-sync/config.json`, the forge URL, the repository
+root and the account in `/etc/erplibre-forge-sync/environment`, and the state of the last pass in
+`/var/lib/erplibre-forge-sync/etat.json`. The token, with the `write:repository` scope, is created on the host by the
+Forgejo admin CLI, stored in `/etc/erplibre-forge-sync/token` (root, 0600), and reaches the service only through
+systemd `LoadCredential=`; it never leaves the host and is never shown. TODO sends the configuration over standard
+input and nothing secret.
+
+```bash
+sudo systemctl start erplibre-forge-sync.service     # one pass now
+journalctl -u erplibre-forge-sync                    # its log
+sudo systemctl disable --now erplibre-forge-sync.timer
+FORGE_SYNC_ACCOUNT=<account> FORGE_SYNC_NEW_TOKEN=1 bash ~/.erplibre-forge-sync/install_forge_sync.sh
+```
+
+The last line replaces the token; an older one stays valid until it is revoked in the web interface (Settings ›
+Applications). This needs a forge installed by `install_forgejo.sh` and `sudo` without a password on its host. The
+installer refuses a `[repository] ROOT` under `/home`, `/root` or `/run/user`: the unit sets `ProtectHome=true`, and
+every repository there would read as `depot_absent`.
+
+#### CI on the forge: Forgejo Actions with a host runner
+
+Creating a forge VM (`qemu` as the remote URL) also offers, Yes by default, a CI runner: `forgejo-runner` in HOST
+mode, installed by `script/forgejo/install_forgejo_runner.sh` under the `forgejo-runner` system account, with the label
+`erplibre-host`. There is no Docker: jobs run directly on the VM, which keeps the VM small and needs neither images
+nor a registry. A runner that fails to install leaves a working forge, and the log says why. The checksum of the
+runner binary is mandatory, and the shared registration secret never appears on a command line.
+
+The jobs call host tools directly, without a container: `make`, `psql`, `openssl` and `git`. The installer adds the
+missing ones with the package manager it finds (`apt-get`, `dnf`, `zypper` or `pacman`; `postgresql-client` on Debian
+and Ubuntu, `postgresql` elsewhere) and calls none when all are present, so replaying it changes nothing.
+`FORGEJO_RUNNER_PACKAGES` replaces this list (space-separated package names); set empty, no package is installed. A
+host without a known package manager stops the installer, unless this variable is empty. Without these tools, the
+tests that call them fail, not the installation. The tests that commit set their own git identity: the
+`forgejo-runner` account needs no global one.
+
+Actions is enabled in `app.ini`, key by key, never by rewriting the file, and the repositories created afterwards get
+no Actions unit (`[repository] DEFAULT_REPO_UNITS` without `repo.actions`). Only the ERPLibre repository runs jobs: its
+Actions unit is turned on when TODO opens its pull request. The addon repositories, which may carry
+`.github/workflows` that Forgejo would read, and the read-only mirrors never create a run. A pull request opened
+before Actions was enabled gets its CI on its next push.
+
+The workflow, `.forgejo/workflows/unit_test.yml`, runs `script/test/run_unit_test.sh` on every pull request (`opened`,
+`synchronize`, `reopened`), and on no push. A push to the head branch of an open pull request is a `synchronize`,
+including a fast-forward by the mirror timer, and runs the CI on code that came from the origin: the mirror entry
+therefore follows neither the checked-out branch nor a branch that heads an open pull request. This is checked when the
+entry runs: a pull request opened later from a followed branch gets a run at each advance of the timer. The job fetches
+the head of the pull request and its base into a persistent bare repository, with the job token passed to git through
+`GIT_CONFIG_*` only, then checks out the head on a branch of its name, with `origin` on the token-free forge URL.
+`script/forgejo/ci_venv.sh` links `.venv.erplibre` to a persistent venv under
+`/var/lib/forgejo-runner/cache/venv/<python version>-<key>`, the key being a digest of `conf/python-erplibre-version`
+and `requirement/erplibre_require-ments.txt`: it is rebuilt only when one of them changes, and the `EL_CI_VENV_KEEP`
+most recent venvs are kept (3 by default). The forge creation builds this venv ahead, so the first pull request does not
+wait for it. The runner takes one job at a time: the installer refuses a `FORGEJO_RUNNER_CAPACITY` other than 1, since
+pruning would remove a venv that a concurrent job still uses.
+
+The trust model of host mode: the code of a pull request runs as `forgejo-runner`, without a container. It can read
+the runner token and alter the venv and git caches for the next jobs. `ProtectHome` hides the operator's checkout and
+SSH keys from it, `NoNewPrivileges` keeps it away from any setuid, and the account is in neither `sudo` nor the
+Forgejo group. This is acceptable on a private, disposable forge with closed registration whose only pull request
+authors are its operators; do not open such a forge to outside contributors.
+
+On another Forgejo without a runner of this label, the jobs stay pending; GitHub ignores `.forgejo/`. The CI state of
+a pull request shows in TODO › Repo › Follow the pull requests of a forge. To install or upgrade the runner again, in
+the VM:
+
+```bash
+cd ~/git/erplibre && ./script/forgejo/install_forgejo_runner.sh
+sudo systemctl status forgejo-runner
+sudo journalctl -u forgejo-runner -f
+```
+
+A forge created before this runner keeps Actions on its existing repositories: `DEFAULT_REPO_UNITS` only applies to
+repositories created afterwards.
+
 #### Install or reconfigure on the commits
 
 ```bash

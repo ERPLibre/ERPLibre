@@ -1012,6 +1012,11 @@ class TestGitRepoMenuNumbering(MenuCoherence, unittest.TestCase):
         "📌 Switch to production: each repository on its frozen commit": "_git_repo_reconfigurer",
         "🫗 Unfreeze the versions": "_git_repo_geler",
         "🔀 Compare two freezes": "_git_repo_comparer",
+        "📡 Push the repositories to a remote": "_git_repo_pousser_remote",
+        "📬 Open pull requests on a forge": "_git_repo_pull_requests",
+        "🧭 Sync from a forge: private manifest overlay": "_git_repo_surcouche",
+        "📥 Follow the pull requests of a forge": "_git_repo_suivre_pull_requests",
+        "🪞 Follow the origins: mirrors on the forge": "_git_repo_miroirs",
     }
 
     def test_the_upstream_remotes_come_before_the_dry_run(self):
@@ -1397,6 +1402,2218 @@ class TestGitRepoPull(unittest.TestCase):
         self.assertEqual(list(kw["type"].choices), ["1", "2"])
 
 
+class TestGitRepoPushToRemote(unittest.TestCase):
+    """L'entrée « Pousser les dépôts vers un remote » : le choix du remote,
+    d'un remote neuf posé à partir de l'URL d'une forge, du contenu, et la
+    confirmation avant tout push. Git est remplacé : ses effets se testent
+    dans test_push_remote."""
+
+    PROJETS = [
+        {
+            "chemin": "odooX.0/a",
+            "nom": "a.git",
+            "remote": "Orig",
+            "branche": "X.0",
+            "proprietaire": "Proprio",
+        },
+        {
+            "chemin": "odooX.0/b",
+            "nom": "b.git",
+            "remote": "Orig",
+            "branche": "X.0",
+            "proprietaire": None,
+        },
+    ]
+
+    def setUp(self):
+        import copy
+        from unittest import mock
+
+        from script.todo import git_repo_menu
+
+        self.mock = mock
+        self.menu = git_repo_menu
+        self.prm = git_repo_menu.push_remote
+        self.poussees = []
+        self.poses = []
+        self.approfondis = []
+        self.etat_pose = "ajoute"
+
+        def pousser(cibles, jobs=None, suivi=None):
+            self.poussees.extend(cibles)
+            return [dict(c, code=0, erreur="") for c in cibles]
+
+        def poser(chemin, nom, url):
+            self.poses.append((chemin, nom, url))
+            return self.etat_pose, None
+
+        for nom, valeur in (
+            ("projets_actifs", lambda: copy.deepcopy(self.PROJETS)),
+            ("remotes_des_clones", lambda chemins, jobs=8: {"Orig": 2}),
+            ("projet_racine", lambda racine, remote="origin": None),
+            ("pousser_en_parallele", pousser),
+            ("poser_remote", poser),
+            (
+                "approfondir",
+                lambda chemin, remote: self.approfondis.append(chemin)
+                or (0, ""),
+            ),
+            (
+                "preparer_cibles",
+                lambda projets, remote, mode: (
+                    [
+                        {
+                            "chemin": p["chemin"],
+                            "remote": remote,
+                            "specs": [mode],
+                        }
+                        for p in projets
+                    ],
+                    [],
+                ),
+            ),
+        ):
+            patcheur = mock.patch.object(self.prm, nom, side_effect=valeur)
+            patcheur.start()
+            self.addCleanup(patcheur.stop)
+        superficiel = mock.patch.object(
+            git_repo_menu.repo_upgrade,
+            "est_superficiel",
+            side_effect=lambda chemin: chemin.endswith("odooX.0/a")
+            and self.superficiel,
+        )
+        superficiel.start()
+        self.addCleanup(superficiel.stop)
+        self.superficiel = False
+
+        class Menu(git_repo_menu.GitRepoMenuMixin):
+            pass
+
+        self.obj = Menu()
+
+    def lancer(self, prompts, confirms):
+        with self.mock.patch.object(
+            self.menu.click, "prompt", side_effect=list(prompts)
+        ), self.mock.patch.object(
+            self.menu.click, "confirm", side_effect=list(confirms)
+        ) as confirm, self.mock.patch(
+            "builtins.print"
+        ):
+            code = self.obj._git_repo_pousser_remote()
+        return code, confirm
+
+    def test_an_existing_remote_pushes_after_consent(self):
+        code, _ = self.lancer(["1", "manifest"], [True])
+        self.assertEqual(code, 0)
+        self.assertEqual({c["remote"] for c in self.poussees}, {"Orig"})
+        self.assertEqual(
+            {tuple(c["specs"]) for c in self.poussees}, {("manifest",)}
+        )
+        self.assertTrue(
+            all(
+                c["chemin"].startswith(self.menu.RACINE) for c in self.poussees
+            )
+        )
+
+    def test_nothing_is_pushed_without_consent(self):
+        self.lancer(["1", "all"], [False])
+        self.assertEqual(self.poussees, [])
+
+    def test_the_lightest_content_is_the_default(self):
+        with self.mock.patch.object(
+            self.menu.click, "prompt", side_effect=["1", "manifest"]
+        ) as prompt, self.mock.patch.object(
+            self.menu.click, "confirm", return_value=False
+        ), self.mock.patch(
+            "builtins.print"
+        ):
+            self.obj._git_repo_pousser_remote()
+        self.assertEqual(
+            prompt.call_args_list[1].kwargs["default"], self.prm.MODE_MANIFESTE
+        )
+
+    def test_a_new_remote_is_set_from_the_forge_url(self):
+        self.lancer(
+            ["n", "forge", "ssh://git@forge.example.invalid:2222", "manifest"],
+            # Ajouter le remote, ne pas préparer la forge, pousser.
+            [True, False, True],
+        )
+        self.assertEqual(len(self.poses), 1)
+        chemin, nom, url = self.poses[0]
+        self.assertTrue(chemin.endswith("odooX.0/a"))
+        self.assertEqual(
+            (nom, url),
+            ("forge", "ssh://git@forge.example.invalid:2222/Proprio/a.git"),
+        )
+        # Le projet sans propriétaire connu n'est ni posé ni poussé.
+        self.assertEqual(
+            [c["chemin"].rsplit("/", 1)[1] for c in self.poussees], ["a"]
+        )
+        self.assertEqual({c["remote"] for c in self.poussees}, {"forge"})
+
+    def test_a_clone_whose_remote_points_elsewhere_is_left_out(self):
+        self.etat_pose = "autre_url"
+        self.lancer(
+            ["n", "forge", "https://forge.example.invalid", "manifest"],
+            [True, True],
+        )
+        self.assertEqual(self.poussees, [])
+
+    def test_a_forge_that_cannot_be_prepared_stops_unless_pushing_anyway(self):
+        """Forge non préparée (client None) : « pousser quand même » non
+        par défaut, et rien ne part sur un non."""
+        with self.mock.patch.object(
+            type(self.obj), "_git_forge_client", return_value=None
+        ):
+            self.lancer(
+                ["n", "forge", "https://forge.example.invalid", "manifest"],
+                [True, True, False],
+            )
+        self.assertEqual(self.poussees, [])
+
+    def test_an_unsafe_remote_name_is_refused(self):
+        code, confirm = self.lancer(["n", "equipe/forge"], [])
+        self.assertEqual((code, self.poses, self.poussees), (0, [], []))
+        confirm.assert_not_called()
+
+    def test_a_manifest_remote_name_is_refused(self):
+        code, confirm = self.lancer(["n", "Orig"], [])
+        self.assertEqual(code, 0)
+        self.assertEqual((self.poses, self.poussees), ([], []))
+        confirm.assert_not_called()
+
+    def test_a_string_that_is_not_a_forge_url_is_refused(self):
+        self.lancer(["n", "forge", "forge.example.invalid"], [])
+        self.assertEqual((self.poses, self.poussees), ([], []))
+
+    def test_shallow_clones_are_deepened_only_on_request(self):
+        self.superficiel = True
+        self.lancer(["1", "manifest"], [False, True])
+        self.assertEqual(self.approfondis, [])
+        self.poussees.clear()
+        self.lancer(["1", "manifest"], [True, True])
+        self.assertEqual(len(self.approfondis), 1)
+        self.assertTrue(self.approfondis[0].endswith("odooX.0/a"))
+
+    def test_qemu_creates_the_forge_then_its_base_is_used(self):
+        base = "ssh://git@192.0.2.7:2222"
+        with self.mock.patch.object(
+            type(self.obj), "_git_forge_creer_vm", return_value=base
+        ) as creer:
+            self.lancer(
+                ["n", "forge", "qemu", "manifest"],
+                # Ajouter le remote, ne pas préparer la forge, pousser.
+                [True, False, True],
+            )
+        self.assertEqual(
+            [p["proprietaire"] for p in creer.call_args[0][0]],
+            ["Proprio", None],
+        )
+        self.assertEqual(self.poses[0][2], f"{base}/Proprio/a.git")
+
+    def test_a_forge_vm_not_created_cancels(self):
+        with self.mock.patch.object(
+            type(self.obj), "_git_forge_creer_vm", return_value=None
+        ):
+            code, _ = self.lancer(["n", "forge", "qemu"], [])
+        self.assertEqual((code, self.poses, self.poussees), (0, [], []))
+
+    def test_the_erplibre_repository_is_pushed_first_on_request(self):
+        racine = {
+            "cle": "erplibre",
+            "chemin": self.menu.RACINE,
+            "nom": "erplibre",
+            "remote": "origin",
+            "branche": "dev/x",
+            "proprietaire": "ERPLibre",
+        }
+        with self.mock.patch.object(
+            self.prm, "projet_racine", return_value=dict(racine)
+        ):
+            self.lancer(["1", "manifest"], [True, True])
+        self.assertEqual(self.poussees[0]["chemin"], self.menu.RACINE)
+        self.assertEqual(len(self.poussees), 3)
+        self.poussees.clear()
+        with self.mock.patch.object(
+            self.prm, "projet_racine", return_value=dict(racine)
+        ):
+            self.lancer(["1", "manifest"], [False, True])
+        self.assertNotIn(
+            self.menu.RACINE, [c["chemin"] for c in self.poussees]
+        )
+
+    def test_the_overlay_is_offered_after_a_push_to_a_forge(self):
+        """Après un push vers un remote de forge, la surcouche se propose
+        pour les clones poussés, jamais pour le dépôt ERPLibre."""
+        base = "ssh://git@forge.example.invalid:2222"
+        racine = {
+            "cle": "erplibre",
+            "chemin": self.menu.RACINE,
+            "nom": "erplibre",
+            "remote": "origin",
+            "branche": "dev/x",
+            "proprietaire": "ERPLibre",
+        }
+        with self.mock.patch.object(
+            self.prm, "projet_racine", return_value=racine
+        ), self.mock.patch.object(
+            self.menu.forge_manifest, "base_du_remote", return_value=base
+        ), self.mock.patch.object(
+            type(self.obj), "_git_repo_ecrire_surcouche", return_value=True
+        ) as ecrire:
+            self.lancer(
+                ["n", "forge", base, "manifest"],
+                # Le dépôt ERPLibre, ajouter le remote, ne pas préparer la
+                # forge, pousser, écrire la surcouche.
+                [True, True, False, True, True],
+            )
+        nom, base_ecrite, projets = ecrire.call_args[0]
+        self.assertEqual((nom, base_ecrite), ("forge", base))
+        self.assertEqual(
+            [p["chemin"].rsplit("/", 1)[1] for p in projets], ["a"]
+        )
+
+    def test_no_overlay_for_a_manifest_remote(self):
+        with self.mock.patch.object(
+            type(self.obj), "_git_repo_proposer_surcouche"
+        ) as proposer:
+            self.lancer(["1", "manifest"], [True])
+        proposer.assert_not_called()
+
+
+class TestGitForgeCreerVm(unittest.TestCase):
+    """La forge créée dans une VM QEMU au choix du remote : la VM, son
+    jeton et son mot de passe administrateur, et la session qui retient
+    l'URL web et le jeton. `forge_vm.deployer` est remplacé."""
+
+    BASE = "ssh://git@192.0.2.7:2222"
+    WEB = "http://192.0.2.7:3000"
+
+    def setUp(self):
+        from unittest import mock
+
+        from script.todo import git_repo_menu
+
+        self.mock = mock
+        self.menu = git_repo_menu
+        from script.forgejo import forge_vm
+
+        self.fv = forge_vm
+        self.forge = {
+            "nom": "forge-x",
+            "uuid": "u",
+            "ip": "192.0.2.7",
+            "web": self.WEB,
+            "base_ssh": self.BASE,
+            "admin": "forge-admin",
+            "mot_de_passe": "mdp-tire-au-hasard",
+            "jeton": "jeton-neuf",
+            "version": "17.0",
+            "client": None,
+        }
+        for nom, valeur in (
+            ("cle_publique", "/k.pub"),
+            ("enregistrer_cle_hote", True),
+        ):
+            p = mock.patch.object(forge_vm, nom, return_value=valeur)
+            p.start()
+            self.addCleanup(p.stop)
+        self.deployer = mock.patch.object(
+            forge_vm, "deployer", return_value=dict(self.forge)
+        ).start()
+        self.addCleanup(mock.patch.stopall)
+        self.sudo = mock.patch(
+            "subprocess.run", return_value=mock.Mock(returncode=0)
+        ).start()
+        self.dossier = mock.patch("os.makedirs").start()
+
+        class Menu(git_repo_menu.GitRepoMenuMixin):
+            _QEMU_ERPLIBRE_VENV_CMD = "venv"
+
+            def _qemu_vm_ip(self, nom, timeout=600):
+                return "192.0.2.7"
+
+            def _qemu_cache_ca_path(self):
+                return ""
+
+        self.obj = Menu()
+        self.ranges = []
+        self.coffre = True
+
+        def ranger(titre, secret, compte=""):
+            if self.coffre:
+                self.ranges.append((titre, secret, compte))
+            return self.coffre
+
+        mock.patch.object(
+            Menu, "_git_forge_ranger", side_effect=ranger
+        ).start()
+        mock.patch.object(
+            Menu, "_git_forge_creer_coffre", return_value=False
+        ).start()
+
+    def creer(self, prompts, confirms, projets=()):
+        sortie = []
+        with self.mock.patch.object(
+            self.menu.click, "prompt", side_effect=list(prompts)
+        ), self.mock.patch.object(
+            self.menu.click, "confirm", side_effect=list(confirms)
+        ), self.mock.patch(
+            "builtins.print",
+            side_effect=lambda *a, **k: sortie.append(" ".join(map(str, a))),
+        ):
+            base = self.obj._git_forge_creer_vm(list(projets))
+        return base, "\n".join(sortie)
+
+    def test_the_vm_is_created_and_its_secrets_stored(self):
+        base, sortie = self.creer(["forge-x", "forge-admin"], [False, True])
+        self.assertEqual(base, self.BASE)
+        args = self.deployer.call_args
+        self.assertEqual(args[0][:2], ("forge-x", "forge-admin"))
+        self.assertEqual(args[0][5], "venv")
+        self.assertEqual(args.kwargs["cache"], ["--cache-bypass"])
+        self.assertEqual(
+            self.ranges,
+            [
+                ("Forgejo token 192.0.2.7:3000", "jeton-neuf", ""),
+                (
+                    "Forgejo admin 192.0.2.7:3000",
+                    "mdp-tire-au-hasard",
+                    "forge-admin",
+                ),
+            ],
+        )
+        self.assertNotIn("mdp-tire-au-hasard", sortie)
+        self.assertEqual(
+            self.obj._git_forge_session[self.BASE],
+            {
+                "web": self.WEB,
+                "jeton": "jeton-neuf",
+                "ip": "192.0.2.7",
+                "runner": "",
+            },
+        )
+        self.assertIs(args.kwargs["runner"], False)
+
+    def test_without_vault_the_password_is_shown_once(self):
+        self.coffre = False
+        base, sortie = self.creer(["forge-x", "forge-admin"], [False, True])
+        self.assertEqual(base, self.BASE)
+        self.assertEqual(sortie.count("mdp-tire-au-hasard"), 1)
+
+    def test_an_admin_named_like_an_owner_is_refused(self):
+        base, _ = self.creer(
+            ["forge-x", "proprio"], [], projets=[{"proprietaire": "Proprio"}]
+        )
+        self.assertIsNone(base)
+        self.deployer.assert_not_called()
+
+    def test_refused_sudo_creates_nothing(self):
+        self.sudo.return_value = self.mock.Mock(returncode=1)
+        base, _ = self.creer(["forge-x", "forge-admin"], [False, True])
+        self.assertIsNone(base)
+        self.deployer.assert_not_called()
+
+    def test_a_failed_deployment_leaves_no_session(self):
+        self.deployer.return_value = None
+        base, _ = self.creer(["forge-x", "forge-admin"], [False, True])
+        self.assertIsNone(base)
+        self.assertFalse(getattr(self.obj, "_git_forge_session", {}))
+
+    def test_the_session_spares_the_token_question(self):
+        self.creer(["forge-x", "forge-admin"], [False, True])
+        client = self.mock.Mock()
+        client.version.return_value = "17.0"
+        client.identite.return_value = "forge-admin"
+        with self.mock.patch.object(
+            self.menu.forgejo_client, "ClientForgejo", return_value=client
+        ) as classe, self.mock.patch.object(
+            self.menu.click, "prompt"
+        ) as prompt, self.mock.patch.object(
+            self.menu.click, "confirm"
+        ) as confirm, self.mock.patch(
+            "builtins.print"
+        ):
+            self.assertIs(self.obj._git_forge_client(self.BASE), client)
+        self.assertEqual(
+            classe.call_args, self.mock.call(self.WEB, jeton_api="jeton-neuf")
+        )
+        prompt.assert_not_called()
+        # Ni jeton à saisir ni HTTP en clair à confirmer : la forge vient
+        # d'être créée par cette session.
+        confirm.assert_not_called()
+
+    def test_the_runner_answer_reaches_the_deployment(self):
+        self.deployer.return_value = dict(self.forge, runner="erplibre-host")
+        base, sortie = self.creer(["forge-x", "forge-admin"], [True, True])
+        self.assertEqual(base, self.BASE)
+        self.assertIs(self.deployer.call_args.kwargs["runner"], True)
+        self.assertEqual(
+            self.obj._git_forge_session[self.BASE]["runner"], "erplibre-host"
+        )
+        self.assertIn("erplibre-host", sortie)
+
+    def test_a_runner_that_failed_leaves_a_working_forge(self):
+        self.deployer.return_value = dict(self.forge, runner="")
+        base, sortie = self.creer(["forge-x", "forge-admin"], [True, True])
+        self.assertEqual(base, self.BASE)
+        self.assertIn(
+            self.menu.t(
+                "The CI runner is not installed; the forge works without it."
+                " Log:"
+            ),
+            sortie,
+        )
+
+
+class TestGitRepoSurcouche(unittest.TestCase):
+    """La surcouche privée de manifeste, depuis le menu : écrire, retirer,
+    reconfigurer dans le mode du checkout. `forge_manifest` est remplacé."""
+
+    BASE = "ssh://git@forge.example.invalid:2222"
+
+    def setUp(self):
+        from unittest import mock
+
+        from script.todo import git_repo_menu
+
+        self.mock = mock
+        self.menu = git_repo_menu
+        self.fm = git_repo_menu.forge_manifest
+        self.addCleanup(mock.patch.stopall)
+
+        class Menu(git_repo_menu.GitRepoMenuMixin):
+            pass
+
+        self.obj = Menu()
+        self.reconf = mock.patch.object(Menu, "_git_repo_reconfigurer").start()
+        mock.patch.object(
+            git_repo_menu, "etat_manifeste_local", return_value=(5, 10)
+        ).start()
+
+    def lancer(self, prompts, confirms, methode="_git_repo_surcouche", *args):
+        with self.mock.patch.object(
+            self.menu.click, "prompt", side_effect=list(prompts)
+        ), self.mock.patch.object(
+            self.menu.click, "confirm", side_effect=list(confirms)
+        ), self.mock.patch(
+            "builtins.print"
+        ):
+            return getattr(self.obj, methode)(*args)
+
+    def test_remove_then_reconfigure_in_the_frozen_mode(self):
+        self.mock.patch.object(
+            self.fm, "surcouches", return_value=["forge"]
+        ).start()
+        self.mock.patch.object(self.fm, "lire", return_value={}).start()
+        retirer = self.mock.patch.object(self.fm, "retirer").start()
+        self.assertTrue(self.lancer(["r"], [True, True]))
+        retirer.assert_called_once_with(self.menu.RACINE, "forge")
+        self.reconf.assert_called_once_with(freeze=True)
+
+    def test_write_for_the_clones_on_the_forge(self):
+        self.mock.patch.object(self.fm, "surcouches", return_value=[]).start()
+        projets = [
+            {"chemin": "/r/a", "cle": "a", "affiche": "a"},
+            {"chemin": "/r/b", "cle": "b", "affiche": "b"},
+        ]
+        self.mock.patch.object(
+            type(self.obj), "_git_repo_projets_absolus", return_value=projets
+        ).start()
+        self.mock.patch.object(
+            type(self.obj),
+            "_git_repo_choisir_remote_forge",
+            return_value="forge",
+        ).start()
+        self.mock.patch.object(
+            self.fm, "base_du_remote", return_value=self.BASE
+        ).start()
+        sur_la_forge = self.mock.patch.object(
+            type(self.obj),
+            "_git_repo_sur_la_forge",
+            return_value=[projets[0]],
+        ).start()
+        ecrire = self.mock.patch.object(
+            type(self.obj), "_git_repo_ecrire_surcouche", return_value=True
+        ).start()
+        self.assertTrue(self.lancer(["w"], [False]))
+        sur_la_forge.assert_called_once_with(projets, "forge", self.BASE)
+        self.assertEqual(
+            ecrire.call_args[0], ("forge", self.BASE, [projets[0]])
+        )
+        self.reconf.assert_not_called()
+
+    def ecrire_surcouche(self, choix, nom="forge"):
+        projets = [
+            {"cle": "a", "remote": "Amont", "proprietaire": "Amont"},
+            {"cle": "c", "remote": "Commun", "proprietaire": "Commun"},
+        ]
+        return self.lancer(
+            choix,
+            [],
+            "_git_repo_ecrire_surcouche",
+            nom,
+            self.BASE,
+            projets,
+        )
+
+    def test_uncovered_projects_leave_their_remote_by_default(self):
+        """Un remote qui sert aussi un projet absent de la forge (un
+        fragment commun) reste sur son URL par « partial », le défaut."""
+        self.mock.patch.object(
+            self.fm,
+            "projets_non_couverts",
+            return_value={"x+commun/x": "Commun"},
+        ).start()
+        ecrire = self.mock.patch.object(self.fm, "ecrire").start()
+        with self.mock.patch.object(
+            self.menu.click, "prompt", return_value="partial"
+        ) as prompt, self.mock.patch("builtins.print"):
+            self.assertTrue(
+                self.obj._git_repo_ecrire_surcouche(
+                    "forge",
+                    self.BASE,
+                    [
+                        {
+                            "cle": "a",
+                            "remote": "Amont",
+                            "proprietaire": "Amont",
+                        },
+                        {
+                            "cle": "c",
+                            "remote": "Commun",
+                            "proprietaire": "Commun",
+                        },
+                    ],
+                )
+            )
+        self.assertEqual(prompt.call_args.kwargs["default"], "partial")
+        self.assertEqual(
+            ecrire.call_args[0],
+            (self.menu.RACINE, "forge", {"Amont": f"{self.BASE}/Amont/"}),
+        )
+        ecrire.reset_mock()
+        self.assertTrue(self.ecrire_surcouche(["all"]))
+        self.assertEqual(set(ecrire.call_args[0][2]), {"Amont", "Commun"})
+        ecrire.reset_mock()
+        self.assertFalse(self.ecrire_surcouche(["cancel"]))
+        ecrire.assert_not_called()
+
+    def test_an_unsafe_remote_name_writes_nothing(self):
+        ecrire = self.mock.patch.object(self.fm, "ecrire").start()
+        self.assertFalse(self.ecrire_surcouche([], nom="equipe/forge"))
+        ecrire.assert_not_called()
+
+    def test_only_clones_whose_branch_is_on_the_forge_count(self):
+        projets = [
+            {
+                "chemin": c,
+                "nom": f"{c[-1]}.git",
+                "proprietaire": "P",
+                "branche": "X.0",
+            }
+            for c in ("/r/a", "/r/b", "/r/c")
+        ]
+        urls = {
+            "/r/a": f"{self.BASE}/P/a.git",
+            "/r/b": f"{self.BASE}/P/b.git",
+            "/r/c": "ssh://ailleurs.example.invalid/P/c.git",
+        }
+        self.mock.patch.object(
+            self.menu.repo_upgrade,
+            "url_du_remote",
+            side_effect=lambda chemin, nom: urls[chemin],
+        ).start()
+        self.mock.patch.object(
+            self.menu.repo_upgrade,
+            "git",
+            side_effect=lambda args, cwd, delai=None: (
+                ("abc\trefs/heads/X.0\n", "", 0)
+                if cwd == "/r/a"
+                else ("", "", 0)
+            ),
+        ).start()
+        self.assertEqual(
+            [
+                p["chemin"]
+                for p in self.obj._git_repo_sur_la_forge(
+                    projets, "forge", self.BASE
+                )
+            ],
+            ["/r/a"],
+        )
+
+
+class TestGitRepoPullRequests(unittest.TestCase):
+    """Les pull requests sur la forge : une par clone dont la branche
+    extraite n'est pas celle du manifeste. Git, le push et l'API sont
+    remplacés."""
+
+    BASE = "ssh://git@forge.example.invalid:2222"
+
+    def setUp(self):
+        from unittest import mock
+
+        from script.todo import git_repo_menu
+
+        self.mock = mock
+        self.menu = git_repo_menu
+        self.addCleanup(mock.patch.stopall)
+        self.tetes = {"/r/a": "dev/a", "/r/b": "X.0", "/r/c": "HEAD"}
+        projets = [
+            {
+                "chemin": c,
+                "affiche": c,
+                "branche": "X.0",
+                "nom": c[-1] + ".git",
+            }
+            for c in sorted(self.tetes)
+        ]
+
+        self.refs = set()
+
+        def git(args, cwd, delai=None):
+            if args[:2] == ["rev-parse", "--abbrev-ref"]:
+                return self.tetes[cwd] + "\n", "", 0
+            if args[:2] == ["rev-parse", "--verify"]:
+                return "", "", 0 if args[-1] in self.refs else 1
+            if args[0] == "log":
+                return "Sujet du commit\n", "", 0
+            return "", "", 1
+
+        mock.patch.object(
+            git_repo_menu.repo_upgrade, "git", side_effect=git
+        ).start()
+        mock.patch.object(
+            git_repo_menu.repo_upgrade,
+            "url_du_remote",
+            side_effect=lambda c, n: f"{self.BASE}/Proprio/{c[-1]}.git",
+        ).start()
+        mock.patch.object(
+            git_repo_menu.repo_upgrade, "commit_de", return_value="tete"
+        ).start()
+        mock.patch.object(
+            git_repo_menu.forge_manifest,
+            "base_du_remote",
+            return_value=self.BASE,
+        ).start()
+        self.pousser = mock.patch.object(
+            git_repo_menu.push_remote,
+            "pousser_en_parallele",
+            side_effect=lambda cibles: [
+                dict(c, code=0, erreur="") for c in cibles
+            ],
+        ).start()
+
+        class Menu(git_repo_menu.GitRepoMenuMixin):
+            pass
+
+        mock.patch.object(
+            Menu, "_git_repo_projets_absolus", return_value=projets
+        ).start()
+        mock.patch.object(
+            Menu, "_git_repo_choisir_remote_forge", return_value="forge"
+        ).start()
+        self.client = mock.Mock()
+        self.client.commit_de_branche.return_value = "base"
+        self.client.assurer_pull_request.return_value = (
+            "creee",
+            {"number": 3, "html_url": "u"},
+        )
+        mock.patch.object(
+            Menu, "_git_forge_client", return_value=self.client
+        ).start()
+        # Le checkout réel n'est jamais lu : ERPLibre n'est candidat que
+        # dans les tests qui le posent.
+        self.racine = mock.patch.object(
+            git_repo_menu.push_remote, "projet_racine", return_value=None
+        ).start()
+        self.obj = Menu()
+
+    def lancer(self, confirms, prompts=()):
+        with self.mock.patch.object(
+            self.menu.click, "confirm", side_effect=list(confirms)
+        ), self.mock.patch.object(
+            self.menu.click, "prompt", side_effect=list(prompts)
+        ), self.mock.patch(
+            "builtins.print"
+        ):
+            return self.obj._git_repo_pull_requests()
+
+    def test_one_pull_request_per_clone_off_its_manifest_branch(self):
+        self.assertEqual(self.lancer([True]), 0)
+        (cibles,) = self.pousser.call_args[0]
+        self.assertEqual(
+            cibles,
+            [
+                {
+                    "chemin": "/r/a",
+                    "remote": "forge",
+                    "specs": ["refs/heads/dev/a:refs/heads/dev/a"],
+                }
+            ],
+        )
+        self.client.assurer_pull_request.assert_called_once_with(
+            "Proprio", "a", "dev/a", "X.0", "Sujet du commit"
+        )
+
+    def test_nothing_is_pushed_without_consent(self):
+        self.lancer([False])
+        self.pousser.assert_not_called()
+
+    def test_a_remote_that_is_no_forge_stops_before_any_question(self):
+        self.menu.forge_manifest.base_du_remote.return_value = None
+        self.assertEqual(self.lancer([]), 0)
+        self.pousser.assert_not_called()
+
+    def test_a_base_branch_absent_from_the_forge_skips(self):
+        self.client.commit_de_branche.return_value = None
+        self.lancer([True])
+        self.client.assurer_pull_request.assert_not_called()
+
+    def test_a_branch_already_on_the_base_has_nothing_to_merge(self):
+        self.client.commit_de_branche.return_value = "tete"
+        self.lancer([True])
+        self.client.assurer_pull_request.assert_not_called()
+
+    # ── ERPLibre ─────────────────────────────────────────────────────
+
+    def poser_racine(self, seul=False):
+        """ERPLibre sur « dev/racine », remote « forge » ; `seul` met
+        chaque clone sur sa branche du manifeste."""
+        if seul:
+            self.tetes.update({"/r/a": "X.0"})
+        self.racine.return_value = {
+            "cle": "E",
+            "chemin": self.menu.RACINE,
+            "nom": "E",
+            "remote": "forge",
+            "branche": "dev/racine",
+            "proprietaire": "Proprio",
+        }
+        self.tetes[self.menu.RACINE] = "dev/racine"
+        self.client.depot.return_value = {
+            "default_branch": "develop",
+            "has_actions": False,
+        }
+        self.client.assurer_actions.return_value = "activee"
+
+    def test_erplibre_alone_is_not_stopped_by_the_clones(self):
+        self.poser_racine(seul=True)
+        self.assertEqual(self.lancer([True, True], ["develop"]), 0)
+        (cibles,) = self.pousser.call_args[0]
+        self.assertEqual(
+            cibles,
+            [
+                {
+                    "chemin": self.menu.RACINE,
+                    "remote": "forge",
+                    "specs": ["refs/heads/dev/racine:refs/heads/dev/racine"],
+                }
+            ],
+        )
+        self.client.assurer_pull_request.assert_called_once_with(
+            "Proprio", "E", "dev/racine", "develop", "Sujet du commit"
+        )
+
+    def test_the_root_pr_goes_to_the_prompted_base_after_actions(self):
+        self.poser_racine()
+        ordre = []
+        self.client.assurer_actions.side_effect = lambda o, r: (
+            ordre.append(("actions", o, r)) or "activee"
+        )
+        self.client.assurer_pull_request.side_effect = lambda o, r, *a: (
+            ordre.append(("pr", o, r)) or ("creee", {"number": 1})
+        )
+        self.assertEqual(self.lancer([True, True], ["18.0"]), 0)
+        self.assertEqual(
+            ordre,
+            [
+                ("actions", "Proprio", "E"),
+                ("pr", "Proprio", "E"),
+                ("pr", "Proprio", "a"),
+            ],
+        )
+        self.assertEqual(
+            self.client.assurer_pull_request.call_args_list[0][0][2:4],
+            ("dev/racine", "18.0"),
+        )
+
+    def test_declining_the_root_keeps_the_clones_only(self):
+        self.poser_racine()
+        self.assertEqual(self.lancer([False, True]), 0)
+        self.client.assurer_actions.assert_not_called()
+        self.client.assurer_pull_request.assert_called_once_with(
+            "Proprio", "a", "dev/a", "X.0", "Sujet du commit"
+        )
+
+    def test_a_missing_base_is_offered_for_a_plain_push(self):
+        self.poser_racine(seul=True)
+        self.client.commit_de_branche.side_effect = lambda o, r, b: (
+            None if b == "develop" else "base"
+        )
+        self.refs = {"refs/heads/develop"}
+        with self.mock.patch.object(
+            self.menu.push_remote, "pousser_un", return_value=(0, "")
+        ) as pousser_un:
+            self.lancer([True, True, True], ["develop"])
+        pousser_un.assert_called_once_with(
+            self.menu.RACINE,
+            "forge",
+            ["refs/heads/develop:refs/heads/develop"],
+        )
+        self.client.assurer_actions.assert_called_once_with("Proprio", "E")
+
+    def test_declining_the_missing_base_skips_the_root(self):
+        self.poser_racine(seul=True)
+        self.client.commit_de_branche.return_value = None
+        self.refs = {"refs/remotes/origin/develop"}
+        with self.mock.patch.object(
+            self.menu.push_remote, "pousser_un"
+        ) as pousser_un:
+            self.assertEqual(self.lancer([True, True, False], ["develop"]), 0)
+        pousser_un.assert_not_called()
+        self.pousser.assert_not_called()
+        self.client.assurer_actions.assert_not_called()
+
+    def test_a_refused_actions_unit_still_opens_the_root_pr(self):
+        """Le PATCH d'Actions est réservé aux administrateurs du dépôt : un
+        refus avertit, et la pull request d'ERPLibre s'ouvre quand même."""
+        self.poser_racine(seul=True)
+        self.client.assurer_actions.side_effect = (
+            self.menu.forgejo_client.ErreurForgejo("PATCH : 403", 403)
+        )
+        with self.mock.patch("builtins.print") as imprime:
+            with self.mock.patch.object(
+                self.menu.click, "confirm", side_effect=[True, True]
+            ), self.mock.patch.object(
+                self.menu.click, "prompt", side_effect=["develop"]
+            ):
+                self.assertEqual(self.obj._git_repo_pull_requests(), 0)
+        self.client.assurer_pull_request.assert_called_once_with(
+            "Proprio", "E", "dev/racine", "develop", "Sujet du commit"
+        )
+        lignes = [" ".join(map(str, c.args)) for c in imprime.call_args_list]
+        self.assertTrue(
+            any(
+                self.menu.t("Actions could not be enabled on") in ligne
+                for ligne in lignes
+            )
+        )
+        self.assertFalse(
+            any(self.menu.t("Actions enabled on") in ligne for ligne in lignes)
+        )
+
+    def test_an_actions_patch_without_effect_is_not_reported_enabled(self):
+        self.poser_racine(seul=True)
+        self.client.assurer_actions.return_value = "inactive"
+        with self.mock.patch("builtins.print") as imprime:
+            self.assertEqual(self.lancer([True, True], ["develop"]), 0)
+        lignes = [" ".join(map(str, c.args)) for c in imprime.call_args_list]
+        self.assertFalse(
+            any(self.menu.t("Actions enabled on") in ligne for ligne in lignes)
+        )
+        self.client.assurer_pull_request.assert_called_once()
+
+    def test_the_default_base_is_never_the_head(self):
+        """Sur develop, avec develop pour branche par défaut de la forge,
+        la base proposée est master."""
+        self.poser_racine(seul=True)
+        self.racine.return_value["branche"] = "develop"
+        self.tetes[self.menu.RACINE] = "develop"
+        self.client.depot.return_value["default_branch"] = "develop"
+        defauts = []
+
+        def demander(question, default=None, **kw):
+            defauts.append(default)
+            return default
+
+        with self.mock.patch.object(
+            self.menu.click, "confirm", side_effect=[True, True]
+        ), self.mock.patch.object(
+            self.menu.click, "prompt", side_effect=demander
+        ), self.mock.patch(
+            "builtins.print"
+        ):
+            self.obj._git_repo_pull_requests()
+        self.assertEqual(defauts, ["master"])
+        self.client.assurer_pull_request.assert_called_once_with(
+            "Proprio", "E", "develop", "master", "Sujet du commit"
+        )
+
+    def test_a_forge_without_the_erplibre_repository_skips_it(self):
+        self.poser_racine()
+        self.client.depot.return_value = None
+        self.assertEqual(self.lancer([True, True]), 0)
+        self.client.assurer_actions.assert_not_called()
+        self.client.assurer_pull_request.assert_called_once_with(
+            "Proprio", "a", "dev/a", "X.0", "Sujet du commit"
+        )
+
+
+class TestGitRepoSuivrePullRequests(unittest.TestCase):
+    """Le suivi des pull requests d'une forge : rapport, rapatriement du
+    travail fusionné sous le verrou, puis gel des projets déjà gelés. Git,
+    l'API, le verrou et les fichiers du gel sont remplacés."""
+
+    BASE = "ssh://git@forge.example.invalid:2222"
+    SHA = "c" * 40
+    GEL = "d" * 40
+
+    def setUp(self):
+        import contextlib
+        from unittest import mock
+
+        from script.git import repo_pull
+        from script.todo import git_repo_menu
+
+        self.mock = mock
+        self.menu = git_repo_menu
+        self.repo_pull = repo_pull
+        self.addCleanup(mock.patch.stopall)
+        fpr = git_repo_menu.forge_pull_requests
+        self.vrai_lire = fpr.lire
+        projets = [
+            {
+                "cle": f"{n}+x/{n}",
+                "chemin": f"/r/x/{n}",
+                "affiche": f"x/{n}",
+                "nom": n,
+                "remote": "Orig",
+                "branche": "X.0",
+                "proprietaire": "P",
+            }
+            for n in ("a", "b")
+        ]
+        self.racine = {
+            "cle": "E",
+            "chemin": git_repo_menu.RACINE,
+            "nom": "E",
+            "remote": "origin",
+            "branche": "dev",
+            "proprietaire": "P",
+        }
+
+        def patcher(cible, nom, **kw):
+            return mock.patch.object(cible, nom, **kw).start()
+
+        patcher(
+            git_repo_menu.push_remote,
+            "projet_racine",
+            side_effect=lambda racine: dict(self.racine),
+        )
+        patcher(
+            git_repo_menu.repo_upgrade,
+            "url_du_remote",
+            side_effect=lambda c, n: (
+                f"{self.BASE}/P/"
+                f"{c.rsplit('/', 1)[-1] if c.startswith('/r/') else 'E'}.git"
+            ),
+        )
+        patcher(git_repo_menu.repo_upgrade, "git", return_value=("", "", 0))
+        patcher(git_repo_menu.repo_upgrade, "commit_de", return_value=self.GEL)
+        patcher(
+            git_repo_menu.forge_manifest,
+            "base_du_remote",
+            return_value=self.BASE,
+        )
+        self.surcouches = patcher(
+            git_repo_menu.forge_manifest, "surcouches", return_value=[]
+        )
+        self.prs = {
+            "E": [self.pr(5, "fusionnee", "dev")],
+            "a": [self.pr(9, "fusionnee", "X.0")],
+            "b": [self.pr(1, "ouverte", "X.0")],
+        }
+
+        def lire(client, o, d, locales, reference):
+            if isinstance(self.prs[d], Exception):
+                raise self.prs[d]
+            return [dict(pr) for pr in self.prs[d]]
+
+        self.lire = patcher(fpr, "lire", side_effect=lire)
+        patcher(fpr, "branches_locales", return_value=set())
+        patcher(fpr, "deja_local", return_value=False)
+        self.rapatrier = patcher(
+            fpr,
+            "rapatrier",
+            side_effect=lambda chemin, remote, base: {
+                "etat": "avance",
+                "detail": "",
+                "sha": self.SHA,
+                "ancien": self.GEL,
+            },
+        )
+        self.verrou = patcher(
+            repo_pull, "verrou", side_effect=lambda r: contextlib.nullcontext()
+        )
+        self.gel = patcher(
+            git_repo_menu, "gel_des_sources", return_value=(2, 3)
+        )
+        patcher(git_repo_menu, "etat_manifeste_local", return_value=(0, 3))
+        gfm = git_repo_menu.git_freeze_manifest
+        patcher(gfm, "freeze_sources", return_value=[])
+        patcher(gfm, "default_sources", return_value=[])
+        patcher(
+            gfm,
+            "read_sources",
+            return_value={"a+x/a": [("m.xml", {"freeze-revision": self.GEL})]},
+        )
+        patcher(
+            gfm,
+            "read_remotes",
+            return_value={"Orig": "https://code.example.invalid/Orig/"},
+        )
+        fr = git_repo_menu.freeze_resolution
+        self.publication = patcher(
+            fr, "publication", return_value=(True, "X.0")
+        )
+        self.ecrire = patcher(
+            fr,
+            "mettre_a_jour_gel",
+            return_value=({"manifest/m.xml": ["a+x/a"]}, []),
+        )
+
+        class Menu(git_repo_menu.GitRepoMenuMixin):
+            pass
+
+        patcher(
+            Menu,
+            "_git_repo_projets_absolus",
+            side_effect=lambda: [dict(p) for p in projets],
+        )
+        self.remote = patcher(
+            Menu, "_git_repo_choisir_remote_forge", return_value="forge"
+        )
+        self.client = mock.Mock()
+        self.forge = patcher(
+            Menu, "_git_forge_client", return_value=self.client
+        )
+        self.obj = Menu()
+
+    def pr(self, numero, etat, base):
+        return {
+            "numero": numero,
+            "titre": f"PR {numero}",
+            "url": f"https://forge.example.invalid/P/d/pulls/{numero}",
+            "etat": etat,
+            "tete": "t",
+            "base": base,
+            "sha_tete": self.SHA,
+            "sha_fusion": self.SHA if etat == "fusionnee" else "",
+            "fusionnee_le": "2000-01-02" if etat == "fusionnee" else "",
+            "commentaires": 0,
+            "revue": None,
+            "ci": None,
+        }
+
+    def lancer(self, saisie="", confirms=()):
+        with self.mock.patch.object(
+            self.menu.click, "prompt", return_value=saisie
+        ), self.mock.patch.object(
+            self.menu.click, "confirm", side_effect=list(confirms)
+        ) as confirm, self.mock.patch(
+            "builtins.print"
+        ) as imprime:
+            res = self.obj._git_repo_suivre_pull_requests()
+        self.confirm = confirm
+        self.lignes = [
+            " ".join(str(a) for a in appel.args)
+            for appel in imprime.call_args_list
+        ]
+        return res
+
+    def test_without_a_forge_remote_nothing_is_read(self):
+        self.remote.return_value = None
+        self.assertEqual(self.lancer(), 0)
+        self.forge.assert_not_called()
+
+    def test_an_empty_answer_fetches_nothing(self):
+        self.assertEqual(self.lancer(""), 0)
+        self.rapatrier.assert_not_called()
+        self.assertTrue(
+            any("#9" in ligne and "#5" not in ligne for ligne in self.lignes)
+        )
+
+    def test_all_fetches_each_pair_erplibre_first(self):
+        self.assertEqual(self.lancer("all", [True]), 0)
+        self.assertEqual(
+            [c.args for c in self.rapatrier.call_args_list],
+            [
+                (self.menu.RACINE, "forge", "dev"),
+                ("/r/x/a", "forge", "X.0"),
+            ],
+        )
+        self.verrou.assert_called_once_with(self.menu.RACINE)
+
+    def test_a_held_lock_fetches_nothing(self):
+        self.verrou.side_effect = self.repo_pull.Occupe("pris")
+        self.assertEqual(self.lancer("all"), 1)
+        self.rapatrier.assert_not_called()
+
+    def test_a_checkout_without_freeze_writes_no_freeze(self):
+        self.gel.return_value = (0, 3)
+        self.lancer("all")
+        self.ecrire.assert_not_called()
+
+    def test_preview_then_write_after_confirmation(self):
+        self.lancer("2", [True])
+        self.assertEqual(
+            [c.kwargs["ecrire"] for c in self.ecrire.call_args_list],
+            [False, True],
+        )
+        depots = self.ecrire.call_args.args[1]
+        self.assertEqual(
+            [
+                (d["path"], d["head"], d["freeze_revision"], d["branch"])
+                for d in depots
+            ],
+            [("x/a", self.SHA, self.GEL, "X.0")],
+        )
+
+    def test_a_refusal_only_previews(self):
+        self.lancer("2", [False])
+        self.assertEqual(
+            [c.kwargs["ecrire"] for c in self.ecrire.call_args_list], [False]
+        )
+
+    def test_an_unpublished_commit_stays_out_even_with_an_overlay(self):
+        self.surcouches.return_value = ["forge"]
+        self.publication.return_value = (False, "git -C x/a push u X.0")
+        self.lancer("2")
+        self.ecrire.assert_not_called()
+        self.confirm.assert_not_called()
+
+    def test_a_clone_without_the_forge_remote_is_skipped_silently(self):
+        """Un clone jamais poussé vers cette forge n'a pas son remote : il
+        n'est ni lu, ni compté en erreur."""
+        url = self.menu.repo_upgrade.url_du_remote.side_effect
+        self.menu.repo_upgrade.url_du_remote.side_effect = lambda c, n: (
+            None if c == "/r/x/b" else url(c, n)
+        )
+        self.assertEqual(self.lancer(""), 0)
+        self.assertNotIn("b", [c.args[2] for c in self.lire.call_args_list])
+        self.assertFalse(any("x/b" in ligne for ligne in self.lignes))
+        self.assertFalse(
+            any(
+                self.menu.t("repositories in error") in ligne
+                for ligne in self.lignes
+            )
+        )
+
+    def test_a_number_typed_twice_brings_back_once(self):
+        self.assertEqual(self.lancer("2,2", [False]), 0)
+        self.assertEqual(
+            [c.args for c in self.rapatrier.call_args_list],
+            [("/r/x/a", "forge", "X.0")],
+        )
+
+    def test_a_repository_absent_from_the_forge_is_reported(self):
+        self.prs["a"] = self.menu.forgejo_client.ErreurForgejo(
+            "GET : 404", 404
+        )
+        self.assertGreaterEqual(self.lancer(""), 1)
+        self.assertTrue(
+            any(
+                "x/a" in ligne
+                and self.menu.t("absent from the forge") in ligne
+                for ligne in self.lignes
+            )
+        )
+        self.assertTrue(any("#1" in ligne for ligne in self.lignes))
+
+    def test_merged_commits_missing_upstream_are_flagged(self):
+        """Le commit rapatrié manque à la branche de suivi du remote du
+        manifeste : un avertissement, sauf sous une surcouche du remote."""
+        self.menu.repo_upgrade.git.return_value = ("", "", 1)
+        avis = self.menu.t("push them to origin")
+        self.lancer("all", [False])
+        self.assertEqual(sum(avis in ligne for ligne in self.lignes), 1)
+        self.assertEqual(sum("      ⚠" in ligne for ligne in self.lignes), 2)
+        self.surcouches.return_value = ["forge"]
+        self.lancer("all", [False])
+        self.assertEqual(sum("      ⚠" in ligne for ligne in self.lignes), 1)
+
+    def test_control_characters_never_reach_the_terminal(self):
+        self.lire.side_effect = self.vrai_lire
+        brute = {
+            "number": 3,
+            "title": "a\x1b[2Jb",
+            "html_url": "https://forge.example.invalid/\x1b]8;;x",
+            "state": "open",
+            "head": {"ref": "t", "sha": self.SHA},
+            "base": {"ref": "X.0"},
+        }
+        self.client.pull_requests.side_effect = (
+            lambda o, d, etat="open", **kw: ([brute] if etat == "open" else [])
+        )
+        self.client.revues_pull_request.return_value = []
+        self.client.statut_combine.return_value = {}
+        self.lancer("")
+        self.assertTrue(any("a?[2Jb" in ligne for ligne in self.lignes))
+        self.assertFalse(any("\x1b" in ligne for ligne in self.lignes))
+
+
+class TestGitRepoMiroirs(unittest.TestCase):
+    """Les miroirs des origines sur la forge, depuis le menu : le plan
+    vérifié avant tout appel, les organisations et les miroirs, puis le
+    minuteur de l'hôte. L'API, ssh et le minuteur sont remplacés ; les
+    noms sont inventés."""
+
+    BASE = "ssh://git@forge.example.invalid:2222"
+    ORIGINE = "https://github.com/Proprio"
+
+    def setUp(self):
+        from unittest import mock
+
+        from script.forgejo import forge_vm
+        from script.todo import git_repo_menu
+
+        self.mock = mock
+        self.menu = git_repo_menu
+        self.fv = forge_vm
+        self.addCleanup(mock.patch.stopall)
+        self.projets = [
+            {
+                "cle": f"{n}+x/{n}",
+                "chemin": f"/r/x/{n}",
+                "affiche": f"x/{n}",
+                "nom": f"{n}.git",
+                "remote": "Orig",
+                "branche": "X.0",
+                "proprietaire": "Proprio",
+            }
+            for n in ("a", "b")
+        ]
+
+        class Menu(git_repo_menu.GitRepoMenuMixin):
+            pass
+
+        self.Menu = Menu
+        self.obj = Menu()
+        self.obj._git_forge_session = {
+            self.BASE: {"web": "http://192.0.2.7:3000", "ip": "192.0.2.7"}
+        }
+
+        def patcher(cible, nom, **kw):
+            return mock.patch.object(cible, nom, **kw).start()
+
+        patcher(Menu, "_git_repo_projets_absolus", return_value=self.projets)
+        patcher(Menu, "_git_repo_choisir_remote_forge", return_value="forge")
+        patcher(Menu, "_git_repo_sur_la_forge", return_value=self.projets)
+        self.client = mock.Mock()
+        self.client.identite.return_value = "forge-admin"
+        self.client.nature_proprietaire.return_value = "absent"
+        self.client.assurer_organisation.return_value = ("creee", {})
+        self.client.assurer_miroir.side_effect = lambda o, d, origine, i: (
+            "cree",
+            {"name": d},
+        )
+        self.obtenir = patcher(
+            Menu, "_git_forge_client", return_value=self.client
+        )
+        patcher(
+            git_repo_menu.forge_manifest,
+            "base_du_remote",
+            return_value=self.BASE,
+        )
+        self.racine = None
+        patcher(
+            git_repo_menu.push_remote,
+            "projet_racine",
+            side_effect=lambda racine: self.racine and dict(self.racine),
+        )
+        self.remotes = {"Orig": self.ORIGINE}
+        patcher(
+            git_repo_menu.forge_mirror,
+            "remotes_d_origine",
+            side_effect=lambda: dict(self.remotes),
+        )
+        self.publique = patcher(
+            git_repo_menu.forge_mirror, "origine_publique", return_value=True
+        )
+        mock.patch("os.makedirs").start()
+        self.installer = patcher(
+            forge_vm, "installer_synchro", return_value=True
+        )
+        self.ecrire = patcher(
+            forge_vm, "ecrire_config_synchro", return_value=True
+        )
+        self.retirer = patcher(
+            forge_vm, "retirer_paires_synchro", return_value=True
+        )
+        self.passe = patcher(forge_vm, "lancer_passe", return_value=0)
+        self.client.pull_requests.return_value = []
+        self.etat = {
+            "config": {"paires": [{}, {}]},
+            "erreurs_config": [],
+            "jeton": True,
+            "compte": "forge-admin",
+            "forge": "http://127.0.0.1:3000",
+            "etat": {
+                "debut": "2099-01-01T08:00:00Z",
+                "fin": "2099-01-01T08:01:00Z",
+                "resultats": [
+                    {"depot": "Proprio/a", "branche": "X.0", "etat": "a_jour"},
+                    {
+                        "depot": "Proprio/b",
+                        "branche": "X.0",
+                        "etat": "divergent",
+                        "detail": "+1/-2",
+                        "depuis": "2098-12-31T08:00:00Z",
+                    },
+                ],
+            },
+        }
+        self.lire = patcher(
+            forge_vm,
+            "lire_etat_synchro",
+            side_effect=lambda cible, options=None: self.etat,
+        )
+
+    def lancer(self, prompts, confirms):
+        sortie = []
+        with self.mock.patch.object(
+            self.menu.click, "prompt", side_effect=list(prompts)
+        ) as prompt, self.mock.patch.object(
+            self.menu.click, "confirm", side_effect=list(confirms)
+        ), self.mock.patch(
+            "builtins.print",
+            side_effect=lambda *a, **k: sortie.append(" ".join(map(str, a))),
+        ):
+            res = self.obj._git_repo_miroirs()
+        self.prompt = prompt
+        return res, "\n".join(sortie)
+
+    def config_ecrite(self):
+        return self.ecrire.call_args[0][1]
+
+    def test_the_nominal_path_writes_the_pairs(self):
+        res, _ = self.lancer(["c", "1h"], [True, False])
+        self.assertEqual(res, 0)
+        self.assertEqual(
+            self.config_ecrite(),
+            {
+                "version": 1,
+                "paires": [
+                    {
+                        "depot": f"Proprio/{n}",
+                        "miroir": f"Proprio-mirror/{n}",
+                        "branches": [
+                            {"travail": "X.0", "miroir": "X.0", "creer": False}
+                        ],
+                    }
+                    for n in ("a", "b")
+                ],
+            },
+        )
+        self.client.assurer_miroir.assert_any_call(
+            "Proprio-mirror", "a", "https://github.com/Proprio/a.git", "1h"
+        )
+        self.client.assurer_organisation.assert_called_once_with(
+            "Proprio-mirror", "private"
+        )
+        self.assertEqual(
+            self.installer.call_args[0][:3],
+            (
+                "erplibre@192.0.2.7",
+                self.installer.call_args[0][1],
+                "forge-admin",
+            ),
+        )
+        self.passe.assert_not_called()
+
+    def test_a_colliding_owner_is_set_aside_before_any_api_call(self):
+        self.remotes["Autre"] = "https://github.com/Proprio-mirror"
+        res, _ = self.lancer(["c"], [])
+        self.assertEqual(res, 0)
+        self.client.nature_proprietaire.assert_not_called()
+        self.client.assurer_miroir.assert_not_called()
+        self.installer.assert_not_called()
+
+    def test_a_private_origin_is_left_out(self):
+        self.publique.side_effect = lambda url, *a: not url.endswith("/b.git")
+        self.lancer(["c", "1h"], [True, False])
+        self.assertEqual(
+            [p["depot"] for p in self.config_ecrite()["paires"]],
+            ["Proprio/a"],
+        )
+
+    def test_declining_creates_nothing(self):
+        res, _ = self.lancer(["c", "1h"], [False])
+        self.assertEqual(res, 0)
+        self.client.nature_proprietaire.assert_not_called()
+        self.client.assurer_miroir.assert_not_called()
+        self.installer.assert_not_called()
+
+    def test_an_invalid_interval_stops(self):
+        res, _ = self.lancer(["c", "5m"], [])
+        self.assertEqual(res, 0)
+        self.client.assurer_miroir.assert_not_called()
+
+    def test_without_client_nothing_happens(self):
+        self.obtenir.return_value = None
+        self.assertEqual(self.lancer(["c"], [])[0], 0)
+        self.installer.assert_not_called()
+
+    def test_a_failed_installer_writes_no_config(self):
+        self.installer.return_value = False
+        res, _ = self.lancer(["c", "1h"], [True])
+        self.assertEqual(res, 1)
+        self.ecrire.assert_not_called()
+
+    def test_a_repository_that_is_not_a_mirror_is_a_failure(self):
+        self.client.assurer_miroir.side_effect = lambda o, d, origine, i: (
+            ("existant", {"mirror": False})
+            if d == "b"
+            else ("cree", {"name": d})
+        )
+        res, _ = self.lancer(["c", "1h"], [True, False])
+        self.assertEqual(res, 1)
+        self.assertEqual(
+            [p["depot"] for p in self.config_ecrite()["paires"]],
+            ["Proprio/a"],
+        )
+
+    def test_a_mirror_of_another_origin_is_not_followed(self):
+        """Le miroir existant suit une autre URL : sa paire n'entre pas
+        dans la configuration, et celle que l'hôte porterait se retire."""
+        self.client.assurer_miroir.side_effect = lambda o, d, origine, i: (
+            (
+                "existant",
+                {
+                    "mirror": True,
+                    "original_url": "https://code.example.invalid/x/b.git",
+                    "empty": False,
+                },
+            )
+            if d == "b"
+            else ("cree", {"name": d})
+        )
+        res, sortie = self.lancer(["c", "1h"], [True, False])
+        self.assertEqual(res, 0)
+        self.assertEqual(
+            [p["depot"] for p in self.config_ecrite()["paires"]],
+            ["Proprio/a"],
+        )
+        self.assertEqual(
+            self.retirer.call_args[0][:2],
+            ("erplibre@192.0.2.7", ["Proprio/b"]),
+        )
+        self.assertIn(
+            self.menu.t("mirror of another origin: not followed"), sortie
+        )
+
+    def test_only_mirrors_of_another_origin_still_clean_the_host(self):
+        self.client.assurer_miroir.side_effect = lambda o, d, origine, i: (
+            "existant",
+            {
+                "mirror": True,
+                "original_url": "https://code.example.invalid/x/z.git",
+                "empty": False,
+            },
+        )
+        res, _ = self.lancer(["c", "1h"], [True])
+        self.assertEqual(res, 0)
+        self.ecrire.assert_not_called()
+        self.installer.assert_not_called()
+        self.assertEqual(
+            self.retirer.call_args[0][1], ["Proprio/a", "Proprio/b"]
+        )
+
+    def test_an_existing_mirror_is_synchronised(self):
+        self.client.assurer_miroir.side_effect = lambda o, d, origine, i: (
+            "existant",
+            {"mirror": True, "original_url": origine, "empty": False},
+        )
+        res, _ = self.lancer(["c", "1h"], [True, False])
+        self.assertEqual(res, 0)
+        self.assertEqual(self.client.synchroniser_miroir.call_count, 2)
+
+    def test_the_erplibre_repository_follows_its_chosen_branches(self):
+        racine = self.menu.RACINE
+        self.racine = {
+            "cle": "E",
+            "chemin": racine,
+            "nom": "E",
+            "remote": "origin",
+            "branche": "dev",
+            "proprietaire": "Proprio",
+        }
+        urls = {
+            "forge": f"{self.BASE}/Proprio/E.git",
+            "origin": "git@github.com:Proprio/E.git",
+        }
+        self.mock.patch.object(
+            self.menu.repo_upgrade,
+            "url_du_remote",
+            side_effect=lambda chemin, nom: urls[nom],
+        ).start()
+        self.mock.patch.object(
+            self.Menu, "_git_repo_branches_racine", return_value=["develop"]
+        ).start()
+        self.lancer(["c", "develop,master", "1h"], [True, True, False])
+        self.assertEqual(
+            self.prompt.call_args_list[1].kwargs["default"], "develop"
+        )
+        paire = self.config_ecrite()["paires"][-1]
+        self.assertEqual(
+            paire,
+            {
+                "depot": "Proprio/E",
+                "miroir": "Proprio-mirror/E",
+                "branches": [
+                    {"travail": "develop", "miroir": "develop", "creer": True},
+                    {"travail": "master", "miroir": "master", "creer": True},
+                ],
+            },
+        )
+        self.client.assurer_miroir.assert_any_call(
+            "Proprio-mirror", "E", "https://github.com/Proprio/E.git", "1h"
+        )
+
+    def test_the_state_prints_the_summary(self):
+        res, sortie = self.lancer(["s"], [])
+        self.assertEqual(res, 0)
+        self.assertIn("Proprio/b X.0:", sortie)
+        self.assertIn("+1/-2", sortie)
+        self.assertIn("2098-12-31T08:00:00Z", sortie)
+        self.assertNotIn("Proprio/a X.0:", sortie)
+        self.passe.assert_not_called()
+
+    def test_a_pass_that_leaves_the_same_state_is_reported(self):
+        res, sortie = self.lancer(["n"], [])
+        self.assertEqual(res, 0)
+        self.passe.assert_called_once()
+        self.assertIn(
+            self.menu.t(
+                "No pass ran: no configuration or no token on the forge."
+            ),
+            sortie,
+        )
+
+    def test_a_failed_pass_counts(self):
+        self.passe.return_value = 1
+        self.assertEqual(self.lancer(["n"], [])[0], 1)
+
+    def test_the_ssh_target_of_a_known_host_is_asked(self):
+        self.assertEqual(
+            self.obj._git_forge_cible_ssh(self.BASE),
+            ("erplibre@192.0.2.7", self.fv.OPTIONS_SSH),
+        )
+        self.obj._git_forge_session = {}
+        with self.mock.patch.object(
+            self.menu.click, "prompt", side_effect=lambda q, default: default
+        ) as prompt, self.mock.patch("builtins.print"):
+            cible, options = self.obj._git_forge_cible_ssh(self.BASE)
+        self.assertEqual(cible, "erplibre@forge.example.invalid")
+        self.assertEqual(options, self.fv.OPTIONS_SSH_CONNU)
+        prompt.assert_called_once()
+        with self.mock.patch.object(
+            self.menu.click, "prompt", return_value="-oProxyCommand=x"
+        ), self.mock.patch("builtins.print"):
+            self.assertEqual(
+                self.obj._git_forge_cible_ssh(self.BASE), (None, None)
+            )
+
+    def test_the_erplibre_branches_are_read_locally(self):
+        """develop et master seulement : la branche extraite, tête de la
+        pull request d'ERPLibre, n'est pas proposée, ni une branche
+        exclue."""
+        presentes = {
+            "refs/remotes/origin/develop",
+            "refs/remotes/origin/master",
+            "refs/remotes/origin/dev",
+        }
+        racine = {"remote": "origin", "branche": "dev", "chemin": "/r"}
+        with self.mock.patch.object(
+            self.menu.repo_upgrade,
+            "git",
+            side_effect=lambda args, cwd: (
+                "",
+                "",
+                0 if args[-1] in presentes else 1,
+            ),
+        ):
+            self.assertEqual(
+                self.obj._git_repo_branches_racine(racine),
+                ["develop", "master"],
+            )
+            self.assertEqual(
+                self.obj._git_repo_branches_racine(racine, {"develop"}),
+                ["master"],
+            )
+
+    def test_a_branch_heading_an_open_pull_request_is_not_followed(self):
+        racine = self.menu.RACINE
+        self.racine = {
+            "cle": "E",
+            "chemin": racine,
+            "nom": "E.git",
+            "remote": "origin",
+            "branche": "dev",
+            "proprietaire": "Proprio",
+        }
+        urls = {
+            "forge": f"{self.BASE}/Proprio/E.git",
+            "origin": "git@github.com:Proprio/E.git",
+        }
+        self.mock.patch.object(
+            self.menu.repo_upgrade,
+            "url_du_remote",
+            side_effect=lambda chemin, nom: urls[nom],
+        ).start()
+        self.mock.patch.object(
+            self.menu.repo_upgrade, "git", return_value=("", "", 0)
+        ).start()
+        self.client.pull_requests.return_value = [
+            {"number": 4, "head": {"ref": "develop"}}
+        ]
+        _res, sortie = self.lancer(
+            ["c", "develop,master", "1h"], [True, True, False]
+        )
+        self.client.pull_requests.assert_called_once_with(
+            "Proprio", "E", etat="open"
+        )
+        self.assertEqual(
+            self.prompt.call_args_list[1].kwargs["default"], "master"
+        )
+        paire = self.config_ecrite()["paires"][-1]
+        self.assertEqual([b["travail"] for b in paire["branches"]], ["master"])
+        self.assertIn(
+            self.menu.t("heads an open pull request: not followed"), sortie
+        )
+
+    def test_erplibre_absent_from_the_forge_has_no_open_pull_request(self):
+        """Le dépôt d'ERPLibre pas encore poussé rend 404 à la lecture
+        des pull requests : rien n'est exclu, et les autres dépôts se
+        suivent quand même."""
+        racine = self.menu.RACINE
+        self.racine = {
+            "cle": "E",
+            "chemin": racine,
+            "nom": "E.git",
+            "remote": "origin",
+            "branche": "dev",
+            "proprietaire": "Proprio",
+        }
+        urls = {
+            "forge": f"{self.BASE}/Proprio/E.git",
+            "origin": "git@github.com:Proprio/E.git",
+        }
+        self.mock.patch.object(
+            self.menu.repo_upgrade,
+            "url_du_remote",
+            side_effect=lambda chemin, nom: urls[nom],
+        ).start()
+        self.mock.patch.object(
+            self.menu.repo_upgrade, "git", return_value=("", "", 0)
+        ).start()
+        self.client.pull_requests.side_effect = (
+            self.menu.forgejo_client.ErreurForgejo("GET : 404", 404)
+        )
+        res, _sortie = self.lancer(
+            ["c", "develop,master", "1h"], [True, True, False]
+        )
+        self.assertEqual(res, 0)
+        self.assertEqual(
+            self.prompt.call_args_list[1].kwargs["default"], "develop,master"
+        )
+        paire = self.config_ecrite()["paires"][-1]
+        self.assertEqual(paire["depot"], "Proprio/E")
+        self.assertEqual(
+            [b["travail"] for b in paire["branches"]], ["develop", "master"]
+        )
+
+
+class TestGitRepoPrepareForge(unittest.TestCase):
+    """La préparation d'une forge Forgejo avant le push : organisations
+    absentes créées privées après confirmation, dépôts créés par l'API
+    seulement sur demande. Le client est remplacé par un faux."""
+
+    class FauxClient:
+        def __init__(self, existantes, refus=()):
+            self.existantes = set(existantes)
+            self.refus = set(refus)
+            self.creees = []
+            self.depots = []
+
+        def organisation(self, nom):
+            return {"username": nom} if nom in self.existantes else None
+
+        def nature_proprietaire(self, nom):
+            if nom == "moi":
+                return "compte"
+            if nom == "lui":
+                return "utilisateur"
+            return "organisation" if nom in self.existantes else "absent"
+
+        def assurer_organisation(self, nom, visibilite="private"):
+            from script.git import forgejo_client
+
+            if nom in self.refus:
+                raise forgejo_client.ErreurForgejo("403 forbidden", 403)
+            self.creees.append((nom, visibilite))
+            return "creee", {}
+
+        def assurer_depot(self, proprietaire, nom, prive=True):
+            self.depots.append((proprietaire, nom, prive))
+            return "cree", {}
+
+    POSES = [
+        ({"proprietaire": "OCA", "nom": "a.git", "affiche": "a"}, "u1"),
+        (
+            {"proprietaire": "TechnoLibre", "nom": "b.git", "affiche": "b"},
+            "u2",
+        ),
+        (
+            {"proprietaire": "technolibre", "nom": "c.git", "affiche": "c"},
+            "u3",
+        ),
+    ]
+
+    def setUp(self):
+        from unittest import mock
+
+        from script.todo import git_repo_menu
+
+        self.mock = mock
+        self.menu = git_repo_menu
+
+        class Menu(git_repo_menu.GitRepoMenuMixin):
+            pass
+
+        self.obj = Menu()
+
+    def preparer(self, client, confirms):
+        with self.mock.patch.object(
+            type(self.obj), "_git_forge_client", return_value=client
+        ), self.mock.patch.object(
+            self.menu.click, "confirm", side_effect=list(confirms)
+        ), self.mock.patch(
+            "builtins.print"
+        ):
+            return self.obj._git_repo_preparer_forge(
+                "https://f.invalid", self.POSES
+            )
+
+    def test_missing_organisations_are_created_private_once_per_name(self):
+        client = self.FauxClient({"OCA"})
+        self.assertTrue(self.preparer(client, [True, True, False]))
+        self.assertEqual(client.creees, [("TechnoLibre", "private")])
+        self.assertEqual(client.depots, [])
+
+    def test_repositories_only_on_request(self):
+        client = self.FauxClient({"OCA", "TechnoLibre"})
+        self.assertTrue(self.preparer(client, [True, True]))
+        # Les dépôts se créent en parallèle : l'ordre d'arrivée varie.
+        self.assertEqual(
+            sorted(d[:2] for d in client.depots),
+            [
+                ("OCA", "a.git"),
+                ("TechnoLibre", "b.git"),
+                ("technolibre", "c.git"),
+            ],
+        )
+        self.assertTrue(all(d[2] for d in client.depots))
+
+    def test_declining_the_organisations_creates_none(self):
+        client = self.FauxClient(set())
+        self.preparer(client, [True, False, False])
+        self.assertEqual(client.creees, [])
+
+    def test_a_refused_creation_does_not_stop_the_push(self):
+        client = self.FauxClient(set(), refus={"OCA"})
+        self.assertTrue(self.preparer(client, [True, True, False]))
+        self.assertEqual(client.creees, [("TechnoLibre", "private")])
+
+    def test_the_token_account_and_other_users(self):
+        """Le compte du jeton n'est pas une organisation à créer ; un autre
+        compte est laissé hors des créations de dépôts."""
+        poses = self.POSES + [
+            ({"proprietaire": "moi", "nom": "m.git", "affiche": "m"}, "u4"),
+            ({"proprietaire": "lui", "nom": "l.git", "affiche": "l"}, "u5"),
+        ]
+        client = self.FauxClient({"OCA", "TechnoLibre"})
+        with self.mock.patch.object(
+            type(self.obj), "_git_forge_client", return_value=client
+        ), self.mock.patch.object(
+            self.menu.click, "confirm", side_effect=[True, True]
+        ), self.mock.patch(
+            "builtins.print"
+        ):
+            self.assertTrue(
+                self.obj._git_repo_preparer_forge("https://f.invalid", poses)
+            )
+        self.assertEqual(client.creees, [])
+        self.assertIn(("moi", "m.git", True), client.depots)
+        self.assertNotIn("lui", [d[0] for d in client.depots])
+
+    def test_a_failed_owner_lookup_offers_to_push_anyway(self):
+        fc = self.menu.forgejo_client
+        client = self.FauxClient(set())
+
+        def refuse(nom):
+            raise fc.ErreurForgejo(f"GET /orgs/{nom} : 403", 403)
+
+        client.nature_proprietaire = refuse
+        self.assertFalse(self.preparer(client, [True, False]))
+        self.assertTrue(self.preparer(client, [True, True]))
+        self.assertEqual(client.creees, [])
+
+    def test_skipping_the_check_touches_nothing(self):
+        with self.mock.patch.object(
+            type(self.obj), "_git_forge_client"
+        ) as fabrique, self.mock.patch.object(
+            self.menu.click, "confirm", return_value=False
+        ):
+            self.assertTrue(
+                self.obj._git_repo_preparer_forge(
+                    "https://f.invalid", self.POSES
+                )
+            )
+        fabrique.assert_not_called()
+
+
+class TestGitForgeToken(unittest.TestCase):
+    """Le jeton d'une forge : une entrée du coffre par hôte, jamais
+    affiché ; un jeton refusé ne donne pas de client."""
+
+    def setUp(self):
+        from unittest import mock
+
+        from script.todo import git_repo_menu
+
+        self.mock = mock
+        self.menu = git_repo_menu
+
+        class Menu(git_repo_menu.GitRepoMenuMixin):
+            pass
+
+        self.obj = Menu()
+
+    def test_the_vault_entry_is_per_host(self):
+        class Entree:
+            password = "jeton-h1"
+
+        class Coffre:
+            def __init__(self):
+                self.titres = []
+
+            def find_entries_by_title(self, titre, first=True):
+                self.titres.append(titre)
+                return Entree() if titre.endswith("h1.invalid") else None
+
+        coffre = Coffre()
+        self.obj._git_coffre = lambda: coffre
+        self.assertEqual(
+            self.obj._git_forge_jeton_du_coffre("h1.invalid"), "jeton-h1"
+        )
+        self.assertEqual(self.obj._git_forge_jeton_du_coffre("h2.invalid"), "")
+        self.assertNotEqual(coffre.titres[0], coffre.titres[1])
+
+    def test_without_vault(self):
+        self.assertEqual(self.obj._git_forge_jeton_du_coffre("h.invalid"), "")
+        self.assertFalse(self.obj._git_forge_ranger_jeton("h.invalid", "x"))
+
+    def test_a_refused_token_gives_no_client(self):
+        fc = self.menu.forgejo_client
+
+        class Refuse:
+            def __init__(self, *a, **kw):
+                pass
+
+            def version(self):
+                return "1.0"
+
+            def identite(self):
+                raise fc.ErreurForgejo("GET /user : 401", 401)
+
+        with self.mock.patch.dict(
+            "os.environ", {"EL_FORGEJO_TOKEN": "faux"}
+        ), self.mock.patch.object(
+            fc, "ClientForgejo", Refuse
+        ), self.mock.patch.object(
+            self.menu.click, "confirm", return_value=False
+        ) as confirm, self.mock.patch(
+            "builtins.print"
+        ) as imprime:
+            self.assertIsNone(self.obj._git_forge_client("https://f.invalid"))
+        sortie = " ".join(str(a) for c in imprime.mock_calls for a in c.args)
+        self.assertNotIn("faux", sortie)
+        # Un jeton refusé propose d'en saisir un autre ; non : pas de client.
+        confirm.assert_called_once()
+
+    def test_a_refused_token_can_be_typed_again_and_stored(self):
+        fc = self.menu.forgejo_client
+        tentatives = []
+
+        class Client:
+            def __init__(self, web, jeton_api=None):
+                tentatives.append(jeton_api)
+                self.jeton = jeton_api
+
+            def version(self):
+                return "1.0"
+
+            def identite(self):
+                if self.jeton != "bon":
+                    raise fc.ErreurForgejo("GET /user : 401", 401)
+                return "moi"
+
+        ranges = []
+        self.obj._git_forge_ranger_jeton = (
+            lambda forge, j: ranges.append((forge, j)) or True
+        )
+        with self.mock.patch.dict(
+            "os.environ", {"EL_FORGEJO_TOKEN": "perime"}
+        ), self.mock.patch.object(
+            fc, "ClientForgejo", Client
+        ), self.mock.patch.object(
+            self.menu.click, "confirm", side_effect=[True, True]
+        ), self.mock.patch.object(
+            self.menu.click, "prompt", return_value="paste"
+        ), self.mock.patch(
+            "getpass.getpass", return_value="bon"
+        ), self.mock.patch(
+            "builtins.print"
+        ):
+            client = self.obj._git_forge_client("https://f.invalid:3000")
+        self.assertIsNotNone(client)
+        self.assertEqual(tentatives, ["perime", "bon"])
+        self.assertEqual(ranges, [("f.invalid:3000", "bon")])
+
+    def _obtenir(
+        self,
+        prompts,
+        getpass_valeurs=(),
+        confirms=(),
+        web="http://forge.invalid:3000",
+    ):
+        with self.mock.patch.object(
+            self.menu.click, "prompt", side_effect=list(prompts)
+        ), self.mock.patch.object(
+            self.menu.click, "confirm", side_effect=list(confirms)
+        ), self.mock.patch(
+            "getpass.getpass", side_effect=list(getpass_valeurs)
+        ), self.mock.patch(
+            "builtins.print"
+        ):
+            return self.obj._git_forge_obtenir_jeton(web)
+
+    def test_pasting_is_the_default(self):
+        with self.mock.patch.object(
+            self.menu.click, "prompt", return_value="paste"
+        ) as prompt, self.mock.patch(
+            "getpass.getpass", return_value=" colle "
+        ), self.mock.patch(
+            "builtins.print"
+        ):
+            jeton = self.obj._git_forge_obtenir_jeton(
+                "http://forge.invalid:3000"
+            )
+        self.assertEqual(jeton, "colle")
+        self.assertEqual(prompt.call_args.kwargs["default"], "paste")
+
+    def test_a_token_created_on_the_host_by_ssh(self):
+        fc = self.menu.forgejo_client
+        with self.mock.patch.object(
+            fc, "creer_jeton_par_ssh", return_value=("neuf", "")
+        ) as creer:
+            jeton = self._obtenir(
+                ["ssh", "erplibre@forge.invalid", "erplibre"]
+            )
+        self.assertEqual(jeton, "neuf")
+        cible, compte, nom = creer.call_args.args
+        self.assertEqual(
+            (cible, compte), ("erplibre@forge.invalid", "erplibre")
+        )
+        self.assertTrue(nom.startswith("erplibre-todo-"))
+
+    def test_the_ssh_target_defaults_to_the_forge_host(self):
+        fc = self.menu.forgejo_client
+        with self.mock.patch.object(
+            fc,
+            "creer_jeton_par_ssh",
+            return_value=("", "sudo: a password is required"),
+        ), self.mock.patch.object(
+            self.menu.click, "prompt", side_effect=["ssh", "x", "y"]
+        ) as prompt, self.mock.patch(
+            "builtins.print"
+        ):
+            self.assertEqual(
+                self.obj._git_forge_obtenir_jeton("http://forge.invalid:3000"),
+                "",
+            )
+        self.assertEqual(
+            prompt.call_args_list[1].kwargs["default"],
+            "erplibre@forge.invalid",
+        )
+
+    def test_a_token_created_with_the_account_password(self):
+        fc = self.menu.forgejo_client
+        crees = []
+
+        class Client:
+            def __init__(self, web, identifiants=None, jeton_api=None):
+                self.identifiants = identifiants
+
+            def creer_jeton(self, nom, portees):
+                crees.append((self.identifiants, tuple(portees)))
+                return "par-api"
+
+        with self.mock.patch.object(fc, "ClientForgejo", Client):
+            jeton = self._obtenir(
+                ["password", "moi"], ["secret"], web="https://forge.invalid"
+            )
+        self.assertEqual(jeton, "par-api")
+        self.assertEqual(crees, [(("moi", "secret"), fc.PORTEES)])
+
+    def test_the_password_over_plain_http_needs_its_own_consent(self):
+        """Consentir à envoyer le jeton en clair ne couvre pas le mot de
+        passe du compte : une seconde question, non par défaut."""
+        fc = self.menu.forgejo_client
+        with self.mock.patch.object(fc, "ClientForgejo") as fabrique:
+            self.assertEqual(self._obtenir(["password"], confirms=[False]), "")
+        fabrique.assert_not_called()
+
+    def test_an_empty_account_cancels(self):
+        fc = self.menu.forgejo_client
+        with self.mock.patch.object(fc, "ClientForgejo") as fabrique:
+            self.assertEqual(
+                self._obtenir(
+                    ["password", ""], ["x"], web="https://forge.invalid"
+                ),
+                "",
+            )
+        fabrique.assert_not_called()
+
+    def test_a_missing_vault_can_be_created_then_holds_the_token(self):
+        essais = []
+
+        def ranger(forge, jeton):
+            essais.append(forge)
+            return len(essais) > 1
+
+        self.obj._git_forge_ranger_jeton = ranger
+        self.obj._git_forge_creer_coffre = lambda: True
+        fc = self.menu.forgejo_client
+
+        class Client:
+            def __init__(self, web, jeton_api=None):
+                pass
+
+            def version(self):
+                return "1"
+
+            def identite(self):
+                return "moi"
+
+        with self.mock.patch.dict(
+            "os.environ", {}, clear=False
+        ), self.mock.patch.object(
+            fc, "jeton", return_value=("", "")
+        ), self.mock.patch.object(
+            fc, "ClientForgejo", Client
+        ), self.mock.patch.object(
+            type(self.obj), "_git_forge_obtenir_jeton", return_value="neuf"
+        ), self.mock.patch.object(
+            self.menu.click, "confirm", return_value=True
+        ), self.mock.patch(
+            "builtins.print"
+        ) as imprime:
+            self.assertIsNotNone(
+                self.obj._git_forge_client("https://f.invalid")
+            )
+        self.assertEqual(len(essais), 2)
+        sortie = " ".join(str(a) for c in imprime.mock_calls for a in c.args)
+        self.assertIn(self.menu.GROUPE_FORGE, sortie)
+
+    def _avec_coffre(self, chemin):
+        """Une session TODO factice dont « kdbx.path » vaut `chemin`."""
+        vault = self.mock.Mock()
+        vault.vault_path.return_value = chemin
+        self.obj._git_forge_vault = lambda: vault
+        return vault
+
+    def test_a_configured_vault_that_did_not_open_is_not_recreated(self):
+        import tempfile
+
+        with tempfile.NamedTemporaryFile(suffix=".kdbx") as fichier:
+            vault = self._avec_coffre(fichier.name)
+            with self.mock.patch.object(
+                self.menu.click, "confirm"
+            ) as confirm, self.mock.patch("builtins.print") as imprime:
+                self.assertFalse(self.obj._git_forge_creer_coffre())
+        confirm.assert_not_called()
+        vault.ensure_vault.assert_not_called()
+        sortie = " ".join(str(a) for c in imprime.mock_calls for a in c.args)
+        self.assertIn(
+            self.menu.t(
+                "The KeePass vault could not be opened: the token stays for"
+                " this session only."
+            ),
+            sortie,
+        )
+
+    def test_a_missing_vault_is_created_without_a_second_question(self):
+        vault = self._avec_coffre("")
+        vault.ensure_vault.return_value = "/x/secrets.kdbx"
+        with self.mock.patch.object(
+            self.menu.click, "confirm", return_value=True
+        ):
+            self.assertTrue(self.obj._git_forge_creer_coffre())
+        self.assertIs(
+            vault.ensure_vault.call_args.kwargs["confirm_create"], False
+        )
+
+    def test_a_vault_that_cannot_be_written_does_not_crash_the_menu(self):
+        for erreur in (PermissionError("refusé"), EOFError()):
+            with self.subTest(erreur=type(erreur).__name__):
+                vault = self._avec_coffre("")
+                vault.ensure_vault.side_effect = erreur
+                with self.mock.patch.object(
+                    self.menu.click, "confirm", return_value=True
+                ), self.mock.patch("builtins.print"):
+                    self.assertFalse(self.obj._git_forge_creer_coffre())
+
+    def test_a_configured_path_whose_file_is_gone_is_not_opened(self):
+        """PyKeePass lèverait FileNotFoundError après avoir demandé le mot
+        de passe maître : le coffre est traité comme absent."""
+        self._avec_coffre("/chemin/qui/n-existe/pas.kdbx")
+        ouvertures = []
+        self.obj._git_coffre = lambda: ouvertures.append(1)
+        self.assertEqual(self.obj._git_forge_jeton_du_coffre("h"), "")
+        self.assertFalse(self.obj._git_forge_ranger_jeton("h", "j"))
+        self.assertEqual(ouvertures, [])
+
+    def test_vault_creation_needs_the_todo_session(self):
+        """Hors du CLI TODO (ni config ni gestionnaire), rien n'est proposé."""
+        with self.mock.patch.object(self.menu.click, "confirm") as confirm:
+            self.assertFalse(self.obj._git_forge_creer_coffre())
+        confirm.assert_not_called()
+
+    def test_plain_http_to_another_host_needs_consent(self):
+        with self.mock.patch.object(
+            self.menu.click, "confirm", return_value=False
+        ) as confirm, self.mock.patch.object(
+            self.menu.forgejo_client, "ClientForgejo"
+        ) as fabrique, self.mock.patch(
+            "builtins.print"
+        ):
+            self.assertIsNone(self.obj._git_forge_client("http://f.invalid"))
+        self.assertIs(confirm.call_args.kwargs["default"], False)
+        fabrique.assert_not_called()
+
+    def test_an_ssh_base_asks_for_the_web_url(self):
+        with self.mock.patch.object(
+            self.menu.click, "prompt", return_value="pas une url"
+        ), self.mock.patch("builtins.print"):
+            self.assertIsNone(
+                self.obj._git_forge_client("ssh://git@f.invalid:2222")
+            )
+
+
 class TestGitRepoFreezeEntries(unittest.TestCase):
     """Les entrées du gel : ce qu'elles lancent, et dans quel ordre.
 
@@ -1592,10 +3809,17 @@ class TestGitRepoFreezeEntries(unittest.TestCase):
         self.assertNotIn("--branches", " ".join(self.cmds))
         self.publier_branches.assert_not_called()
 
-    def _publier_branches(self, choix, confirms=(), codes=None):
+    def _publier_branches(
+        self, choix, confirms=(), codes=None, remotes=None, remote_choisi=None
+    ):
         """Lance la publication des branches sur deux branches factices.
-        Rend (nombre poussé, appels de push)."""
+
+        `choix` répond à « toutes, une à une, aucune » ; `remotes` est ce que
+        portent les clones (par défaut, le seul remote du manifeste, et la
+        question du remote n'est pas posée) ; `remote_choisi` y répond.
+        Rend (nombre poussé, cibles passées au push parallèle)."""
         gfm = self.menu.git_freeze_manifest
+        prm = self.menu.push_remote
         lst = [
             {
                 "chemin": "odooX.0/a",
@@ -1611,36 +3835,53 @@ class TestGitRepoFreezeEntries(unittest.TestCase):
             },
         ]
         codes = list(codes or [(0, ""), (0, "")])
+        poussees = []
+
+        def pousser(cibles, jobs=prm.PARALLELE, suivi=None):
+            resultats = []
+            for c in cibles:
+                code, erreur = codes.pop(0)
+                r = dict(c, code=code, erreur=erreur)
+                poussees.append(c)
+                if suivi:
+                    suivi(r)
+                resultats.append(r)
+            return resultats
+
+        reponses = [choix] + ([remote_choisi] if remote_choisi else [])
         with self.mock.patch.object(
             gfm, "branches_a_publier", return_value=lst
         ), self.mock.patch.object(
-            gfm, "publier_branche", side_effect=codes
-        ) as push, self.mock.patch.object(
-            self.menu.click, "prompt", return_value=choix
+            prm, "remotes_des_clones", return_value=remotes or {"R": 2}
+        ), self.mock.patch.object(
+            prm, "pousser_en_parallele", side_effect=pousser
+        ), self.mock.patch.object(
+            self.menu.click, "prompt", side_effect=reponses
         ), self.mock.patch.object(
             self.menu.click, "confirm", side_effect=list(confirms)
         ):
             n = self.obj._git_repo_publier_branches()
-        return n, push
+        return n, poussees
 
     def test_publishing_branches_defaults_to_none(self):
-        n, push = self._publier_branches("none")
-        self.assertEqual(n, 0)
-        push.assert_not_called()
+        n, poussees = self._publier_branches("none")
+        self.assertEqual((n, poussees), (0, []))
 
     def test_publishing_all_branches_pushes_each_once(self):
-        n, push = self._publier_branches("all")
+        n, poussees = self._publier_branches("all")
         self.assertEqual(n, 2)
-        self.assertEqual(push.call_count, 2)
-        chemin, remote, branche = push.call_args_list[0].args
-        self.assertTrue(chemin.endswith("odooX.0/a"))
-        self.assertEqual((remote, branche), ("R", "X_maj_1"))
+        self.assertEqual(len(poussees), 2)
+        self.assertTrue(poussees[0]["chemin"].endswith("odooX.0/a"))
+        self.assertEqual(poussees[0]["remote"], "R")
+        self.assertEqual(
+            poussees[0]["specs"], ["refs/heads/X_maj_1:refs/heads/X_maj_1"]
+        )
 
     def test_publishing_each_branch_asks_one_by_one(self):
-        n, push = self._publier_branches("each", confirms=[False, True])
+        n, poussees = self._publier_branches("each", confirms=[False, True])
         self.assertEqual(n, 1)
-        push.assert_called_once()
-        self.assertTrue(push.call_args.args[0].endswith("odooX.0/b"))
+        self.assertEqual(len(poussees), 1)
+        self.assertTrue(poussees[0]["chemin"].endswith("odooX.0/b"))
 
     def test_a_refused_push_is_not_counted(self):
         with self.mock.patch("builtins.print") as imprime:
@@ -1656,6 +3897,28 @@ class TestGitRepoFreezeEntries(unittest.TestCase):
             ),
             sortie,
         )
+
+    def test_another_remote_of_the_clones_can_be_chosen(self):
+        with self.mock.patch("builtins.print") as imprime:
+            n, poussees = self._publier_branches(
+                "all", remotes={"R": 2, "forge": 2}, remote_choisi="forge"
+            )
+        self.assertEqual(n, 2)
+        self.assertEqual({c["remote"] for c in poussees}, {"forge"})
+        sortie = " ".join(str(a) for c in imprime.mock_calls for a in c.args)
+        self.assertIn(
+            self.menu.t(
+                "The freeze writes a branch only when the manifest remote"
+                " carries it."
+            ),
+            sortie,
+        )
+
+    def test_the_manifest_remote_stays_the_default(self):
+        _n, poussees = self._publier_branches(
+            "all", remotes={"R": 2, "forge": 1}, remote_choisi="manifest"
+        )
+        self.assertEqual({c["remote"] for c in poussees}, {"R"})
 
     def test_nothing_to_publish_asks_nothing(self):
         gfm = self.menu.git_freeze_manifest
@@ -1905,6 +4168,9 @@ class TestGitRepoPublish(unittest.TestCase):
         )
         self.assertEqual(self.menu.choix_numeros("all", lst), lst)
         self.assertIsNone(self.menu.choix_numeros("4", lst))
+        self.assertEqual(
+            self.menu.choix_numeros("1,2,1", lst), [{"n": 1}, {"n": 2}]
+        )
 
     def test_a_refused_plan_pushes_nothing_and_asks_nothing(self):
         plan = dict(self._plan(), refus="remote moved")
