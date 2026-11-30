@@ -1136,6 +1136,38 @@ class TestGitRepoApprofondir(unittest.TestCase):
         diagnostic.assert_called_once()
         self.assertIs(rendu, refait)
 
+    def test_le_poids_du_coeur_odoo_est_annonce(self):
+        """Le cœur d'Odoo, et lui seul, annonce ses Gio avant la question."""
+        import io
+        from contextlib import redirect_stdout
+        from unittest import mock
+
+        from script.todo import git_repo_menu
+        from script.todo.todo_i18n import t
+
+        class Menu(git_repo_menu.GitRepoMenuMixin):
+            pass
+
+        module = dict(
+            self.CANDIDAT,
+            chemin="odooX.0/addons/R_web",
+            amont={"remote": "U", "branche": "X.0"},
+        )
+        sortie = io.StringIO()
+        with mock.patch.object(
+            git_repo_menu.repo_upgrade, "a_approfondir", return_value=True
+        ), mock.patch("builtins.input", return_value=""), redirect_stdout(
+            sortie
+        ):
+            Menu()._git_repo_approfondir([self.CANDIDAT, module], "X.0")
+        lignes = sortie.getvalue().splitlines()
+        poids = t("Odoo core: about 4 GiB to download")
+        coeur = [x for x in lignes if "odooX.0/odoo " in x]
+        autre = [x for x in lignes if "R_web" in x]
+        self.assertEqual(len(coeur), 1, lignes)
+        self.assertIn(poids, coeur[0])
+        self.assertNotIn(poids, autre[0])
+
     def test_un_echec_ne_refait_pas_le_diagnostic(self):
         lst, rendu, approfondir, diagnostic, _r = self._lancer(
             "y", issue="fork_echoue"
@@ -1437,6 +1469,18 @@ class TestGitRepoFreezeEntries(unittest.TestCase):
         )
         self.garde = garde.start()
         self.addCleanup(garde.stop)
+        # L'avertissement des branches datées lit lui aussi les vrais
+        # clones : chaque appel note les commandes déjà lancées.
+        self.avertis = []
+        avertir = mock.patch.object(
+            git_repo_menu.repo_sync_guard,
+            "avertir",
+            side_effect=lambda *a, **k: self.avertis.append(
+                (a, list(self.cmds))
+            ),
+        )
+        avertir.start()
+        self.addCleanup(avertir.stop)
 
     def _manifeste(self, dossier, texte):
         import os
@@ -1743,6 +1787,21 @@ class TestGitRepoFreezeEntries(unittest.TestCase):
             [c.kwargs["gel"] for c in self.garde.call_args_list],
             [False, False, True],
         )
+
+    def test_the_sync_names_dated_branches_before_it_runs(self):
+        """L'entrée « Synchroniser » lance « repo sync » elle-même : elle
+        avertit avant. La reconfiguration laisse ce soin à son script."""
+        self.assertEqual(self.obj._git_repo_sync(), 0)
+        self.assertEqual(self.avertis, [((self.menu.RACINE,), [])])
+        self.assertIn(" sync -c ", self.cmds[0])
+        self.obj._git_repo_reconfigurer()
+        self.assertEqual(len(self.avertis), 1)
+
+    def test_a_refused_sync_warns_of_nothing(self):
+        self.en_danger = [{"path": "odooX.0/addons/R_local"}]
+        with self.mock.patch("builtins.print"):
+            self.assertEqual(self.obj._git_repo_sync(), 1)
+        self.assertEqual(self.avertis, [])
 
     def test_reconfigure_on_frozen_commits_refuses_an_empty_freeze(self):
         with self.mock.patch.object(

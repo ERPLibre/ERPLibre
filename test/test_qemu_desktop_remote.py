@@ -25,6 +25,7 @@ est une doublure qui note son appel : c'est le seul moyen de voir quelle
 branche tourne vraiment, et dans quel ordre.
 """
 
+import re
 import shutil
 import subprocess
 import sys
@@ -85,7 +86,8 @@ class _Invite:
 
     Le PATH ne contient QUE ce dossier : « command -v apt-get » n'y trouve
     apt-get que si le test l'y a mis, quelle que soit la machine qui lance
-    les tests."""
+    les tests. Les chemins absolus que le bloc sonde hors du PATH sont
+    redirigés de même, sous `racine` (voir CHEMINS_HOTE)."""
 
     REELS = (
         "awk",
@@ -106,8 +108,22 @@ class _Invite:
         "touch",
     )
 
+    # Les dossiers que le bloc lit ou écrit par chemin absolu. Laissés
+    # tels quels, ils désignent ceux de la machine qui lance les tests : un
+    # xrdp installé sur l'hôte fait prendre la branche xrdp, et un hôte Arch
+    # verrait son propre PAM, ses miroirs et son verrou pacman visés.
+    CHEMINS_HOTE = (
+        "/usr/sbin/",
+        "/etc/pam.d/",
+        "/etc/pacman.d/",
+        "/var/lib/pacman/",
+    )
+
     def __init__(self, tmp):
         self.tmp = Path(tmp)
+        self.racine = self.tmp / "racine"
+        for dossier in self.CHEMINS_HOTE:
+            (self.racine / dossier.strip("/")).mkdir(parents=True)
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
         self.home = self.tmp / "home"
@@ -151,6 +167,13 @@ class _Invite:
             "echo 'gnome-remote-desktop:x:900:900::"
             f"{self.tmp}/grd:/usr/sbin/nologin'",
         )
+
+    def sbin(self, nom):
+        """Un binaire dans /usr/sbin de l'invité, hors de son PATH : là où
+        Debian et openSUSE posent xrdp."""
+        chemin = self.racine / "usr" / "sbin" / nom
+        chemin.write_text("#!/bin/bash\nexit 0\n")
+        chemin.chmod(0o755)
 
     def stub(self, nom, corps="exit 0", log=True):
         trace = 'echo "${0##*/} $*" >> "$LOG"\n' if log else ""
@@ -223,12 +246,19 @@ class _Invite:
             "exit 0",
         )
 
-    def run(self, cmd, os_id=""):
+    def reecrire(self, cmd, os_id=""):
+        """La commande telle que l'invité la voit : chaque chemin de l'hôte
+        remplacé par le sien. Sans `os_id`, son os-release est vide."""
         cmd = cmd.replace(VM_LOGIN_FILE, str(self.pw_file))
-        if os_id:
-            release = self.tmp / "os-release"
-            release.write_text(f"ID={os_id}\n")
-            cmd = cmd.replace("/etc/os-release", str(release))
+        release = self.tmp / "os-release"
+        release.write_text(f"ID={os_id}\n" if os_id else "")
+        cmd = cmd.replace("/etc/os-release", str(release))
+        for dossier in self.CHEMINS_HOTE:
+            cmd = cmd.replace(dossier, f"{self.racine}{dossier}")
+        return cmd
+
+    def run(self, cmd, os_id=""):
+        cmd = self.reecrire(cmd, os_id)
         res = subprocess.run(
             ["/bin/bash", "-c", "set -e; " + cmd],
             capture_output=True,
@@ -469,6 +499,30 @@ class TestValidShell(unittest.TestCase):
         self.assertEqual(0, res.returncode, res.stderr)
 
 
+class TestInviteFerme(unittest.TestCase):
+    """L'invité simulé ne voit rien de la machine qui lance les tests."""
+
+    # Un chemin absolu sous un dossier système, hors variable et hors
+    # chemin relatif.
+    CHEMIN_SYSTEME = re.compile(
+        r"(?<![\w.~$}-])/(?:usr|etc|opt|var|lib|bin|sbin)/[\w./-]*"
+    )
+
+    def test_aucun_chemin_de_l_hote_ne_reste(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            vm = _Invite(tmp)
+            restes = set()
+            for saveur in ("gnome", "cinnamon"):
+                for distro in DISTROS:
+                    for garde in (False, True):
+                        cmd = _cmd(saveur, distro=distro, keep_login=garde)
+                        # Le bac à sable lui-même peut loger sous /var
+                        # (TMPDIR) : ses chemins ne sont pas ceux de l'hôte.
+                        vu = vm.reecrire(cmd).replace(str(vm.tmp), "<invite>")
+                        restes |= set(self.CHEMIN_SYSTEME.findall(vu))
+        self.assertEqual(sorted(restes), [], "ajouter à CHEMINS_HOTE")
+
+
 class TestItRuns(unittest.TestCase):
     """Le bloc entier, exécuté sous « set -e » sur un invité simulé."""
 
@@ -660,6 +714,17 @@ class TestItRuns(unittest.TestCase):
             _indice(log, "systemctl disable --now xrdp"),
             _indice(log, "systemctl restart gnome-remote-desktop"),
         )
+
+    def test_an_xrdp_outside_the_path_is_disabled_too(self):
+        """Debian et openSUSE posent xrdp dans /usr/sbin, absent du PATH
+        d'un utilisateur : la sonde le cherche aussi là."""
+        self._apt()
+        self.vm.sbin("xrdp")
+        self.vm.grdctl()
+        rc, out, log = self.vm.run(_cmd("gnome", distro="debian"))
+        self.assertEqual(0, rc, out)
+        self.assertIn("systemctl disable --now xrdp", log)
+        self.assertNotIn("systemctl enable --now xrdp", log)
 
     # --- mot de passe du compte ---------------------------------------- #
 

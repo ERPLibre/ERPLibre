@@ -12,6 +12,7 @@ locaux : le rebase, le fast-forward et les push s'y jouent pour de vrai,
 sans réseau et sans toucher aux clones du checkout.
 """
 
+import contextlib
 import io
 import json
 import os
@@ -1301,6 +1302,61 @@ class TestDepotsReels(unittest.TestCase):
         _out, _err, code = repo_apply.publier(self.clone, plan)
         self.assertNotEqual(code, 0)
         self.assertEqual(self.distant(), tiers)
+
+    # ── file des conflits du menu ──
+
+    def file_des_conflits(self):
+        """La file du menu sur la racine du test, « Entrée » à l'invite.
+        Rend (valeur rendue, sortie, nombre d'invites)."""
+        from script.todo import git_repo_menu
+
+        class Menu(git_repo_menu.GitRepoMenuMixin):
+            pass
+
+        sortie = io.StringIO()
+        with (
+            patch.object(git_repo_menu, "RACINE", self.dossier),
+            patch("builtins.input", return_value="") as invite,
+            contextlib.redirect_stdout(sortie),
+        ):
+            rendu = Menu()._git_repo_file_conflits()
+        return rendu, sortie.getvalue(), invite.call_count
+
+    def test_la_file_ne_liste_que_le_depot_en_conflit(self):
+        """Un dépôt publiable de la même passe n'entre pas dans la file."""
+        passe = self.passe_en_conflit()
+        _git(self.dossier, "init", "-q", os.path.join(self.dossier, "autre"))
+        publiable = {
+            "chemin": "autre",
+            "etat": "rebase",
+            "branche": repo_apply.nom_branche(self.REVISION, self.HORODATAGE),
+            "remote": self.REMOTE,
+            "revision": self.REVISION,
+        }
+        self.assertTrue(repo_apply.publiable(publiable))
+        repo_apply.ecrire_passe(
+            self.HORODATAGE,
+            "X.0",
+            [],
+            passe["resultats"] + [publiable],
+            racine=self.dossier,
+        )
+        rendu, sortie, invites = self.file_des_conflits()
+        self.assertEqual(rendu, 1, sortie)
+        self.assertEqual(invites, 1)
+        self.assertIn("[1] clone — 1 ", sortie)
+        self.assertNotIn("[2]", sortie)
+        self.assertNotIn("autre", sortie)
+
+    def test_un_rebase_abandonne_hors_du_menu_quitte_la_file(self):
+        """La file se lit dans git, pas dans l'enregistrement : la passe
+        dit toujours « conflit », le dépôt n'en a plus."""
+        self.passe_en_conflit()
+        _git(self.clone, "rebase", "--abort")
+        rendu, sortie, invites = self.file_des_conflits()
+        self.assertEqual(rendu, 0, sortie)
+        self.assertEqual(invites, 0)
+        self.assertNotIn("[1]", sortie)
 
 
 class TestPasseSansMenu(unittest.TestCase):

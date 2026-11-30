@@ -58,6 +58,9 @@ fi
 
 . ./script/manifest/repo_init.sh
 repo_init -u git://127.0.0.1:9418/ -b "${MANIFEST_REV}" -m ${MANIFEST_TARGET}
+# Nomme les dépôts posés sur une branche datée de mise à niveau, que le
+# sync va détacher. N'arrête jamais le script.
+.venv.erplibre/bin/python ./script/git/repo_sync_guard.py
 .venv.erplibre/bin/repo sync -c -j "$JOBS" ${REPO_VERBOSE} -m ${MANIFEST_TARGET}
 
 kill ${DAEMON_PID}
