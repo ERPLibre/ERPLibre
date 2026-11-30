@@ -186,25 +186,25 @@ class Banc(unittest.TestCase):
 
 
 class TestLaNavigation(Banc):
-    def test_entry_11_opens_journals(self):
+    def test_entry_12_opens_journals(self):
         with (
             mock.patch.object(self.TODO, "_system_journal") as journal,
-            mock.patch("click.prompt", side_effect=["11", "0"]),
+            mock.patch("click.prompt", side_effect=["12", "0"]),
         ):
             self.todo.prompt_execute_system()
         journal.assert_called_once_with()
 
-    def test_system_menu_lists_journals_eleventh(self):
+    def test_system_menu_lists_journals_twelfth(self):
         with mock.patch("click.prompt", side_effect=["0"]) as invite:
             self.todo.prompt_execute_system()
         texte = invite.call_args.args[0]
-        self.assertIn("[11] 📜 Journaux", texte)
+        self.assertIn("[12] 📜 Journaux", texte)
         self.assertIn("── Incidents et journaux ──", texte)
         self.assertLess(
             texte.index("[10] "), texte.index("── Incidents et journaux ──")
         )
         self.assertLess(
-            texte.index("── Incidents et journaux ──"), texte.index("[11] ")
+            texte.index("── Incidents et journaux ──"), texte.index("[12] ")
         )
         self.assertIn("[10] 📂 Descripteurs de fichiers", texte)
 

@@ -43,6 +43,9 @@ PAQUETS = {
     "htop": dict.fromkeys(("apt", "dnf", "pacman", "zypper", "nix"), "htop"),
     "btop": dict.fromkeys(("apt", "dnf", "pacman", "zypper", "nix"), "btop"),
     "glances": dict.fromkeys(("apt", "dnf", "pacman", "zypper", "nix"), "glances"),
+    # gdb n'est pas un moniteur : le menu Plantages l'installe par le même
+    # plan_installation pour ouvrir un core.
+    "gdb": dict.fromkeys(("apt", "dnf", "pacman", "zypper", "nix"), "gdb"),
 }
 
 # Gestionnaire -> (binaire à détecter, commande d'installation). L'ordre est

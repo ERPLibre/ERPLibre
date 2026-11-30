@@ -198,6 +198,7 @@ from script.todo import erplibre_home_status
 from script.todo.streamdeck_menu import RACINE as ERPLIBRE_HOME_RACINE
 from script.todo.streamdeck_menu import StreamDeckMenuMixin
 from script.todo.studio_menu import StudioMenuMixin
+from script.todo.system_crash_menu import SystemCrashMenuMixin
 from script.todo.system_fd_menu import SystemFdMenuMixin
 from script.todo.system_journal_menu import SystemJournalMenuMixin
 from script.todo.system_menu import SystemMenuMixin
@@ -301,6 +302,7 @@ class TODO(
     SystemMenuMixin,
     SystemFdMenuMixin,
     SystemJournalMenuMixin,
+    SystemCrashMenuMixin,
     MobileMenuMixin,
 ):
     def __init__(self):
@@ -1373,6 +1375,7 @@ class TODO(
         "_system_swap": "Swap memory",
         "_system_fd": "File descriptors",
         "_system_journal": "Logs",
+        "_system_crash": "Crashes",
         "_container_service": "Service",
         "_container_compose": "Compose",
         "_container_erplibre": "ERPLibre container",

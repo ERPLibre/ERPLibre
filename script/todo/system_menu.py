@@ -965,6 +965,7 @@ class SystemMenuMixin:
             {"section": t("Process resources")},
             {"prompt_description": t("File descriptors")},
             {"section": t("Incidents and logs")},
+            {"prompt_description": t("Crashes (coredumps)")},
             {"prompt_description": t("System logs")},
         ]
         help_info = self.fill_help_info(choices)
@@ -994,6 +995,8 @@ class SystemMenuMixin:
             elif status == "10":
                 self._system_fd()
             elif status == "11":
+                self._system_crash()
+            elif status == "12":
                 self._system_journal()
             else:
                 print(t("Command not found !"))

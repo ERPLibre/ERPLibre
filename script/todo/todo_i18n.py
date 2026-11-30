@@ -27751,6 +27751,151 @@ TRANSLATIONS = {
         "fr": "Statut 1 sans sortie : sudo ou timeout refusé, ou aucune entrée ne correspond.",
         "en": "Status 1 without output: sudo or timeout was refused, or no entry matches.",
     },
+    # Système : plantages
+    "Crashes": {
+        "fr": "Plantages",
+        "en": "Crashes",
+    },
+    "Crashes (coredumps)": {
+        "fr": "💥 Plantages (coredumps)",
+        "en": "💥 Crashes (coredumps)",
+    },
+    "Crashes of the last 24 hours": {
+        "fr": "🕐 Plantages des dernières 24 heures",
+        "en": "🕐 Crashes of the last 24 hours",
+    },
+    "Crashes of the last 7 days": {
+        "fr": "📅 Plantages des 7 derniers jours",
+        "en": "📅 Crashes of the last 7 days",
+    },
+    "Crashes of the last 30 days": {
+        "fr": "🗓 Plantages des 30 derniers jours",
+        "en": "🗓 Crashes of the last 30 days",
+    },
+    "Crashes since a date": {
+        "fr": "🔎 Plantages depuis une date",
+        "en": "🔎 Crashes since a date",
+    },
+    "you": {
+        "fr": "vous",
+        "en": "you",
+    },
+    "core present": {
+        "fr": "core présent",
+        "en": "core present",
+    },
+    "core missing": {
+        "fr": "core manquant",
+        "en": "core missing",
+    },
+    "no core": {
+        "fr": "sans core",
+        "en": "no core",
+    },
+    "core inaccessible": {
+        "fr": "core inaccessible",
+        "en": "core inaccessible",
+    },
+    "coredumpctl is not installed: systemd-coredump records no crash here.": {
+        "fr": "coredumpctl n'est pas installé : systemd-coredump n'enregistre ici aucun plantage.",
+        "en": "coredumpctl is not installed: systemd-coredump records no crash here.",
+    },
+    "The kernel does not hand its core dumps to systemd-coredump (core_pattern: {pattern}): new crashes are not recorded.": {
+        "fr": "Le noyau ne confie pas ses core dumps à systemd-coredump (core_pattern : {pattern}) : les nouveaux plantages ne sont pas enregistrés.",
+        "en": "The kernel does not hand its core dumps to systemd-coredump (core_pattern: {pattern}): new crashes are not recorded.",
+    },
+    "Storage=none: the crashes are listed without their core file, so they cannot be debugged.": {
+        "fr": "Storage=none : les plantages sont listés sans leur fichier core, ils ne se déboguent donc pas.",
+        "en": "Storage=none: the crashes are listed without their core file, so they cannot be debugged.",
+    },
+    "coredumpctl could not list the crashes.": {
+        "fr": "coredumpctl n'a pas pu lister les plantages.",
+        "en": "coredumpctl could not list the crashes.",
+    },
+    "No crash in this period.": {
+        "fr": "Aucun plantage sur cette période.",
+        "en": "No crash in this period.",
+    },
+    "{n} more crashes: save the list to keep them all.": {
+        "fr": "{n} de plus : sauver la liste pour les garder tous.",
+        "en": "{n} more crashes: save the list to keep them all.",
+    },
+    "Crash number for its detail, Enter to skip: ": {
+        "fr": "Numéro du plantage pour son détail, Entrée pour passer : ",
+        "en": "Crash number for its detail, Enter to skip: ",
+    },
+    "This crash belongs to another account (uid {uid}): only its info is offered, through sudo.": {
+        "fr": "Ce plantage appartient à un autre compte (uid {uid}) : seule son info est proposée, par sudo.",
+        "en": "This crash belongs to another account (uid {uid}): only its info is offered, through sudo.",
+    },
+    "No core file to debug ({core}).": {
+        "fr": "Aucun fichier core à déboguer ({core}).",
+        "en": "No core file to debug ({core}).",
+    },
+    "Descriptors at crash: unknown (the journal entry cannot be read, or does not carry them).": {
+        "fr": "Descripteurs au plantage : inconnus (l'entrée du journal ne se lit pas, ou ne les porte pas).",
+        "en": "Descriptors at crash: unknown (the journal entry cannot be read, or does not carry them).",
+    },
+    "Descriptors at crash: {open} open / {soft} soft, mostly {type}": {
+        "fr": "Descripteurs au plantage : {open} ouverts / {soft} soft, surtout {type}",
+        "en": "Descriptors at crash: {open} open / {soft} soft, mostly {type}",
+    },
+    "The process was at the limit of its descriptors when it crashed: running out of them may be the cause.": {
+        "fr": "Le processus était à la limite de ses descripteurs au plantage : en manquer peut en être la cause.",
+        "en": "The process was at the limit of its descriptors when it crashed: running out of them may be the cause.",
+    },
+    "Read its info through sudo? (y/N): ": {
+        "fr": "Lire son info par sudo ? (o/N) : ",
+        "en": "Read its info through sudo? (y/N): ",
+    },
+    "Show the coredumpctl info? (y/N): ": {
+        "fr": "Afficher le coredumpctl info ? (o/N) : ",
+        "en": "Show the coredumpctl info? (y/N): ",
+    },
+    "coredumpctl info ended with status {n}.": {
+        "fr": "coredumpctl info a fini avec le statut {n}.",
+        "en": "coredumpctl info ended with status {n}.",
+    },
+    "Core size on disk: {size} (larger once decompressed); free in /var/tmp: {free}": {
+        "fr": "Taille du core sur disque : {size} (plus gros une fois décompressé) ; libre dans /var/tmp : {free}",
+        "en": "Core size on disk: {size} (larger once decompressed); free in /var/tmp: {free}",
+    },
+    "There is not enough room in /var/tmp to decompress this core: debug is not offered.": {
+        "fr": "Il n'y a pas assez de place dans /var/tmp pour décompresser ce core : le debug n'est pas proposé.",
+        "en": "There is not enough room in /var/tmp to decompress this core: debug is not offered.",
+    },
+    "The room needed in /var/tmp cannot be checked: debug may fill it.": {
+        "fr": "La place nécessaire dans /var/tmp ne se vérifie pas : le debug peut le remplir.",
+        "en": "The room needed in /var/tmp cannot be checked: debug may fill it.",
+    },
+    "Open this core in gdb? (y/N): ": {
+        "fr": "Ouvrir ce core dans gdb ? (o/N) : ",
+        "en": "Open this core in gdb? (y/N): ",
+    },
+    "debuginfod fetches the missing debug symbols from {urls}: it sends build-ids to a remote server, fills ~/.cache/debuginfod_client. Use it for this session? (y/N): ": {
+        "fr": "debuginfod télécharge les symboles de débogage manquants depuis {urls} : il envoie les build-id à un serveur distant, remplit ~/.cache/debuginfod_client. L'utiliser pour cette session ? (o/N) : ",
+        "en": "debuginfod fetches the missing debug symbols from {urls}: it sends build-ids to a remote server, fills ~/.cache/debuginfod_client. Use it for this session? (y/N): ",
+    },
+    "In gdb, bt shows the stack, quit leaves.": {
+        "fr": "Dans gdb, bt montre la pile, quit en sort.",
+        "en": "In gdb, bt shows the stack, quit leaves.",
+    },
+    "gdb is not installed.": {
+        "fr": "gdb n'est pas installé.",
+        "en": "gdb is not installed.",
+    },
+    "On NixOS, run it inside: nix-shell -p gdb": {
+        "fr": "Sur NixOS, le lancer dans : nix-shell -p gdb",
+        "en": "On NixOS, run it inside: nix-shell -p gdb",
+    },
+    "Empty the debuginfod cache? (y/N): ": {
+        "fr": "Vider le cache de debuginfod ? (o/N) : ",
+        "en": "Empty the debuginfod cache? (y/N): ",
+    },
+    "The command line of a process may hold secrets (passwords, tokens): check the file before sharing it. The environment is never saved.": {
+        "fr": "La ligne de commande d'un processus peut contenir des secrets (mots de passe, jetons) : relire le fichier avant de le partager. L'environnement n'est jamais sauvé.",
+        "en": "The command line of a process may hold secrets (passwords, tokens): check the file before sharing it. The environment is never saved.",
+    },
     # virtio-mem : formulaire matériel d'une VM éteinte.
     "RAM hotplug": {
         "fr": "RAM à chaud",
