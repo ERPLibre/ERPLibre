@@ -1,0 +1,27 @@
+#!/bin/sh
+# © 2026 TechnoLibre (http://www.technolibre.ca)
+# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
+#
+# Le Chromium du mode local de GreenIT-Analysis, avec son bac à sable.
+#
+# L'outil passe toujours --no-sandbox et --disable-setuid-sandbox à
+# Puppeteer, sans option pour s'en passer. Le mode local désigne ce
+# lanceur par PUPPETEER_EXECUTABLE_PATH : il retire ces deux drapeaux et
+# exécute le Chromium que nomme GREENIT_CHROMIUM avec tous les autres
+# arguments, dans leur ordre. Un Chromium qui ne trouve pas de bac à sable
+# utilisable (espaces de noms utilisateur refusés) s'arrête au lieu de
+# tourner sans : le mode conteneur reste alors.
+#
+# Installé dans bin/ du dossier privé, exécutable, par greenit_commandes.
+set -eu
+: "${GREENIT_CHROMIUM:?GREENIT_CHROMIUM : chemin du Chromium manquant}"
+# « for » parcourt la liste d'origine ; chaque tour retire le premier
+# argument et remet à la fin celui qu'il garde.
+for argument; do
+    shift
+    case "$argument" in
+    --no-sandbox | --disable-setuid-sandbox) ;;
+    *) set -- "$@" "$argument" ;;
+    esac
+done
+exec "$GREENIT_CHROMIUM" "$@"
