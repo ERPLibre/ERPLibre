@@ -964,6 +964,7 @@ class SystemMenuMixin:
             {"prompt_description": t("Swap memory")},
             {"section": t("Process resources")},
             {"prompt_description": t("File descriptors")},
+            {"prompt_description": t("Input/output (IO)")},
             {"section": t("Incidents and logs")},
             {"prompt_description": t("Crashes (coredumps)")},
             {"prompt_description": t("System logs")},
@@ -995,8 +996,10 @@ class SystemMenuMixin:
             elif status == "10":
                 self._system_fd()
             elif status == "11":
-                self._system_crash()
+                self._system_io()
             elif status == "12":
+                self._system_crash()
+            elif status == "13":
                 self._system_journal()
             else:
                 print(t("Command not found !"))
@@ -1057,10 +1060,15 @@ class SystemMenuMixin:
             print()
 
     def _system_cpu_installer(self, nom):
-        """Montre les commandes qui installent `nom` et les lance après un
-        oui ; sudo y demande son mot de passe dans le terminal. Rend vrai
-        si toutes ont réussi."""
-        plan = system_cpu.plan_installation(nom)
+        """_installer_outil pour un outil de system_cpu.PAQUETS."""
+        return self._installer_outil(nom, system_cpu.plan_installation(nom))
+
+    def _installer_outil(self, nom, plan):
+        """Montre les commandes du `plan` qui installe `nom` et les lance
+        après un oui ; sudo y demande son mot de passe dans le terminal.
+        Rend vrai si toutes ont réussi. Un plan vide dit que le
+        gestionnaire de paquets est inconnu. EOF ou Ctrl-C à la question
+        remonte à l'appelant."""
         if not plan:
             print(f"  ⚠ {nom} : {t('not installed, unknown package manager')}")
             return False

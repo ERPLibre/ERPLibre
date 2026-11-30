@@ -572,5 +572,102 @@ class TestOutils(unittest.TestCase):
         self.assertEqual(si.RACINE, {"iotop", "iotop-c"})
 
 
+class TestLaRacine(unittest.TestCase):
+    """Un outil de RACINE se cherche dans les seuls dossiers du système, et
+    root ne lance qu'un fichier que root seul peut changer."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = self._tmp.name
+
+    def faux_outil(self, nom="iotop"):
+        chemin = os.path.join(self.tmp, nom)
+        with open(chemin, "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\nexit 0\n")
+        os.chmod(chemin, 0o755)
+        return chemin
+
+    def test_only_the_system_dirs_are_searched(self):
+        self.assertEqual(si.DOSSIERS_RACINE, ("/usr/sbin", "/usr/bin", "/sbin", "/bin"))
+
+    def test_a_fake_tool_first_in_the_path_is_never_found(self):
+        for nom in sorted(si.RACINE):
+            with self.subTest(nom=nom):
+                self.faux_outil(nom)
+                chemin_path = self.tmp + os.pathsep + os.environ.get("PATH", "")
+                with mock.patch.dict(os.environ, {"PATH": chemin_path}):
+                    trouve = si.chemin_racine(nom)
+                self.assertFalse(
+                    trouve and trouve.startswith(self.tmp + os.sep), trouve
+                )
+
+    def test_the_search_finds_a_tool_in_the_given_dirs(self):
+        faux = self.faux_outil()
+        self.assertEqual(si.chemin_racine("iotop", dossiers=(self.tmp,)), faux)
+
+    def stat(self, table):
+        """Un os.stat qui lit `table` {chemin: (uid, mode)} ; OSError
+        ailleurs."""
+
+        def lire(chemin):
+            if chemin not in table:
+                raise FileNotFoundError(chemin)
+            uid, mode = table[chemin]
+            return types.SimpleNamespace(st_uid=uid, st_mode=mode)
+
+        return lire
+
+    SAIN = {
+        "/": (0, 0o40755),
+        "/usr": (0, 0o40755),
+        "/usr/sbin": (0, 0o40755),
+        "/usr/sbin/iotop": (0, 0o100755),
+    }
+
+    def refus(self, table, realpath=lambda c: c):
+        return si.refus_racine(
+            "/usr/sbin/iotop", stat=self.stat(table), realpath=realpath
+        )
+
+    def test_a_root_owned_tool_in_root_owned_dirs_is_accepted(self):
+        self.assertIsNone(self.refus(self.SAIN))
+
+    def test_a_file_or_dir_not_owned_by_root_is_refused(self):
+        for chemin in ("/usr/sbin/iotop", "/usr/sbin", "/usr", "/"):
+            with self.subTest(chemin=chemin):
+                table = dict(self.SAIN)
+                table[chemin] = (1000, table[chemin][1])
+                self.assertEqual(self.refus(table), ("not-root", chemin))
+
+    def test_a_file_or_dir_writable_by_group_or_others_is_refused(self):
+        for chemin in ("/usr/sbin/iotop", "/usr/sbin"):
+            for bit in (0o020, 0o002):
+                with self.subTest(chemin=chemin, bit=oct(bit)):
+                    table = dict(self.SAIN)
+                    table[chemin] = (0, table[chemin][1] | bit)
+                    self.assertEqual(self.refus(table), ("writable", chemin))
+
+    def test_the_target_of_a_link_is_checked_too(self):
+        table = dict(self.SAIN)
+        table["/srv"] = (0, 0o40755)
+        table["/srv/exemple"] = (1000, 0o40755)
+        table["/srv/exemple/iotop"] = (1000, 0o100755)
+        self.assertEqual(
+            self.refus(table, realpath=lambda c: "/srv/exemple/iotop"),
+            ("not-root", "/srv/exemple/iotop"),
+        )
+
+    def test_an_unreadable_path_is_refused(self):
+        table = dict(self.SAIN)
+        del table["/usr"]
+        self.assertEqual(self.refus(table), ("unreadable", "/usr"))
+
+    @unittest.skipIf(os.geteuid() == 0, "root possède le dossier temporaire")
+    def test_a_real_file_of_this_account_is_refused(self):
+        code, chemin = si.refus_racine(self.faux_outil())
+        self.assertEqual(code, "not-root")
+
+
 if __name__ == "__main__":
     unittest.main()

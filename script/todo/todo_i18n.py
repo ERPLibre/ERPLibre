@@ -27896,6 +27896,127 @@ TRANSLATIONS = {
         "fr": "La ligne de commande d'un processus peut contenir des secrets (mots de passe, jetons) : relire le fichier avant de le partager. L'environnement n'est jamais sauvé.",
         "en": "The command line of a process may hold secrets (passwords, tokens): check the file before sharing it. The environment is never saved.",
     },
+    # Système : entrées/sorties
+    "Input/output (IO)": {
+        "fr": "📈 Entrées/sorties (IO)",
+        "en": "📈 Input/output (IO)",
+    },
+    "Current state": {
+        "fr": "📊 État instantané",
+        "en": "📊 Current state",
+    },
+    "External tools": {
+        "fr": "🧰 Outils externes",
+        "en": "🧰 External tools",
+    },
+    "Interval in seconds (1 to {max}), Enter for {value}: ": {
+        "fr": "Intervalle en secondes (1 à {max}), Entrée pour {value} : ",
+        "en": "Interval in seconds (1 to {max}), Enter for {value}: ",
+    },
+    "read-only reading of /proc/*/io and /proc/diskstats": {
+        "fr": "lecture seule de /proc/*/io et de /proc/diskstats",
+        "en": "read-only reading of /proc/*/io and /proc/diskstats",
+    },
+    "Measuring for {s} s, Ctrl-C to stop.": {
+        "fr": "Mesure pendant {s} s, Ctrl-C pour arrêter.",
+        "en": "Measuring for {s} s, Ctrl-C to stop.",
+    },
+    "Measuring for {s} s as root, after the sudo password.": {
+        "fr": "Mesure pendant {s} s en root, après le mot de passe de sudo.",
+        "en": "Measuring for {s} s as root, after the sudo password.",
+    },
+    "Measurement interrupted: nothing is shown.": {
+        "fr": "Mesure interrompue : rien n'est affiché.",
+        "en": "Measurement interrupted: nothing is shown.",
+    },
+    "IO pressure is not available: PSI is off in this kernel (psi=0), or this is a container.": {
+        "fr": "La pression d'IO n'est pas disponible : PSI est désactivé dans ce noyau (psi=0), ou c'est un conteneur.",
+        "en": "IO pressure is not available: PSI is off in this kernel (psi=0), or this is a container.",
+    },
+    "IO pressure, share of the time spent waiting for IO (10 s, 60 s, 300 s):": {
+        "fr": "Pression d'IO, part du temps passé à attendre une IO (10 s, 60 s, 300 s) :",
+        "en": "IO pressure, share of the time spent waiting for IO (10 s, 60 s, 300 s):",
+    },
+    "at least one task waits": {
+        "fr": "au moins une tâche attend",
+        "en": "at least one task waits",
+    },
+    "all tasks wait at once": {
+        "fr": "toutes les tâches attendent à la fois",
+        "en": "all tasks wait at once",
+    },
+    "Whole disks over {s:.1f} s:": {
+        "fr": "Disques entiers sur {s:.1f} s :",
+        "en": "Whole disks over {s:.1f} s:",
+    },
+    "Read/s": {
+        "fr": "Lu/s",
+        "en": "Read/s",
+    },
+    "Written/s": {
+        "fr": "Écrit/s",
+        "en": "Written/s",
+    },
+    "No whole disk.": {
+        "fr": "Aucun disque entier.",
+        "en": "No whole disk.",
+    },
+    "Other devices, never added (partitions, dm, loop, zram):": {
+        "fr": "Autres périphériques, jamais additionnés (partitions, dm, loop, zram) :",
+        "en": "Other devices, never added (partitions, dm, loop, zram):",
+    },
+    "other device": {
+        "fr": "autre périphérique",
+        "en": "other device",
+    },
+    "Scope: the whole machine, read as root.": {
+        "fr": "Portée : toute la machine, lue en root.",
+        "en": "Scope: the whole machine, read as root.",
+    },
+    "Scope: the processes of this account.": {
+        "fr": "Portée : les processus de ce compte.",
+        "en": "Scope: the processes of this account.",
+    },
+    "Processes that read the most:": {
+        "fr": "Processus qui lisent le plus :",
+        "en": "Processes that read the most:",
+    },
+    "Processes that write the most:": {
+        "fr": "Processus qui écrivent le plus :",
+        "en": "Processes that write the most:",
+    },
+    "No process read from storage during the interval.": {
+        "fr": "Aucun processus n'a lu sur le stockage pendant l'intervalle.",
+        "en": "No process read from storage during the interval.",
+    },
+    "No process wrote to storage during the interval.": {
+        "fr": "Aucun processus n'a écrit sur le stockage pendant l'intervalle.",
+        "en": "No process wrote to storage during the interval.",
+    },
+    "needs root: runs through sudo": {
+        "fr": "exige root : se lance par sudo",
+        "en": "needs root: runs through sudo",
+    },
+    "{name} needs root: run this interactive interface as root through sudo? sudo asks its password in the terminal. (y/N): ": {
+        "fr": "{name} exige root : lancer cette interface interactive en root par sudo ? sudo demande son mot de passe dans le terminal. (o/N) : ",
+        "en": "{name} needs root: run this interactive interface as root through sudo? sudo asks its password in the terminal. (y/N): ",
+    },
+    "{path} does not belong to root: it is not run as root.": {
+        "fr": "{path} n'appartient pas à root : il n'est pas lancé en root.",
+        "en": "{path} does not belong to root: it is not run as root.",
+    },
+    "{path} can be modified by another account than root: it is not run as root.": {
+        "fr": "{path} peut être modifié par un autre compte que root : il n'est pas lancé en root.",
+        "en": "{path} can be modified by another account than root: it is not run as root.",
+    },
+    "{path} cannot be read: it is not run as root.": {
+        "fr": "{path} ne se lit pas : il n'est pas lancé en root.",
+        "en": "{path} cannot be read: it is not run as root.",
+    },
+    "sudo failed: nothing was run.": {
+        "fr": "sudo a échoué : rien n'a été lancé.",
+        "en": "sudo failed: nothing was run.",
+    },
     # virtio-mem : formulaire matériel d'une VM éteinte.
     "RAM hotplug": {
         "fr": "RAM à chaud",

@@ -172,10 +172,10 @@ class Banc(unittest.TestCase):
 
 
 class TestLaNavigation(Banc):
-    def test_entry_11_opens_crashes(self):
+    def test_entry_12_opens_crashes(self):
         with (
             mock.patch.object(self.TODO, "_system_crash") as plantages,
-            mock.patch("click.prompt", side_effect=["11", "0"]),
+            mock.patch("click.prompt", side_effect=["12", "0"]),
         ):
             self.todo.prompt_execute_system()
         plantages.assert_called_once_with()
@@ -184,12 +184,12 @@ class TestLaNavigation(Banc):
         with mock.patch("click.prompt", side_effect=["0"]) as invite:
             self.todo.prompt_execute_system()
         texte = invite.call_args.args[0]
-        self.assertIn("[11] 💥 Plantages (coredumps)", texte)
-        self.assertIn("[12] 📜 Journaux", texte)
+        self.assertIn("[12] 💥 Plantages (coredumps)", texte)
+        self.assertIn("[13] 📜 Journaux", texte)
         self.assertLess(
-            texte.index("── Incidents et journaux ──"), texte.index("[11] ")
+            texte.index("── Incidents et journaux ──"), texte.index("[12] ")
         )
-        self.assertLess(texte.index("[11] "), texte.index("[12] "))
+        self.assertLess(texte.index("[12] "), texte.index("[13] "))
         self.assertIn("[10] 📂 Descripteurs de fichiers", texte)
 
     def test_submenu_offers_four_periods(self):

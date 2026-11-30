@@ -123,14 +123,16 @@ def etat():
     ]
 
 
-def plan_installation(nom, chemin="/etc/os-release"):
+def plan_installation(nom, chemin="/etc/os-release", paquets=None):
     """Les commandes qui installent `nom`, dans l'ordre, ou [] si le
     système n'est pas reconnu. Sur NixOS, rend [] aussi : voir
-    commande_nix()."""
+    commande_nix(). `paquets` est la table {outil: {gestionnaire:
+    paquet}} où chercher `nom`, PAQUETS par défaut ; une autre table, comme
+    system_io.PAQUETS, garde la mise à jour de l'index et EPEL."""
     cle = gestionnaire(chemin)
     if cle in (None, "nix"):
         return []
-    paquet = PAQUETS[nom].get(cle)
+    paquet = (PAQUETS if paquets is None else paquets)[nom].get(cle)
     if not paquet:
         return []
     install = dict((c, cmd) for c, _, cmd in GESTIONNAIRES)[cle]

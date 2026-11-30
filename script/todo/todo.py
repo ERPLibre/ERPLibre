@@ -200,6 +200,7 @@ from script.todo.streamdeck_menu import StreamDeckMenuMixin
 from script.todo.studio_menu import StudioMenuMixin
 from script.todo.system_crash_menu import SystemCrashMenuMixin
 from script.todo.system_fd_menu import SystemFdMenuMixin
+from script.todo.system_io_menu import SystemIoMenuMixin
 from script.todo.system_journal_menu import SystemJournalMenuMixin
 from script.todo.system_menu import SystemMenuMixin
 from script.todo.todo_couleur import bleu_poudre, quitter, retour
@@ -301,6 +302,7 @@ class TODO(
     StreamDeckMenuMixin,
     SystemMenuMixin,
     SystemFdMenuMixin,
+    SystemIoMenuMixin,
     SystemJournalMenuMixin,
     SystemCrashMenuMixin,
     MobileMenuMixin,
@@ -1374,6 +1376,7 @@ class TODO(
         "_system_conteneurs": "Containers",
         "_system_swap": "Swap memory",
         "_system_fd": "File descriptors",
+        "_system_io": "Input/output",
         "_system_journal": "Logs",
         "_system_crash": "Crashes",
         "_container_service": "Service",

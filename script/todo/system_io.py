@@ -23,6 +23,8 @@ lancé en root.
 import inspect
 import json
 import os
+import shutil
+import stat as _stat
 import subprocess
 import sys
 import time
@@ -55,6 +57,53 @@ PAQUETS = {
 # Les outils qui exigent root : iotop lit la comptabilité des tâches par
 # netlink, que le noyau réserve à CAP_NET_ADMIN.
 RACINE = {"iotop", "iotop-c"}
+
+# Les seuls dossiers où un outil de RACINE se cherche : ceux du système,
+# que root seul écrit. Le PATH du compte n'y entre pas : un dossier qu'il
+# peut écrire, placé devant (venv, ~/.local/bin, shims), ferait lancer son
+# fichier par root.
+DOSSIERS_RACINE = ("/usr/sbin", "/usr/bin", "/sbin", "/bin")
+
+
+def chemin_racine(nom, dossiers=DOSSIERS_RACINE):
+    """Le chemin de l'outil `nom` dans `dossiers` seulement, ou None."""
+    return shutil.which(nom, path=os.pathsep.join(dossiers))
+
+
+def _parents(chemin):
+    """`chemin` puis chacun de ses dossiers parents, jusqu'à « / »."""
+    vus = [chemin]
+    while True:
+        parent = os.path.dirname(chemin)
+        if parent == chemin:
+            return vus
+        vus.append(parent)
+        chemin = parent
+
+
+def refus_racine(chemin, stat=os.stat, realpath=os.path.realpath):
+    """None si root peut lancer `chemin` ; sinon (code, chemin fautif).
+
+    Le fichier, sa cible une fois les liens résolus, et chacun de leurs
+    dossiers parents doivent appartenir à root, sans droit d'écriture pour
+    le groupe ni pour les autres : quiconque peut écrire l'un d'eux peut
+    remplacer ce que root lance. Codes : not-root, writable, unreadable
+    (stat lève OSError)."""
+    examines = []
+    for depart in (chemin, realpath(chemin)):
+        for p in _parents(depart):
+            if p not in examines:
+                examines.append(p)
+    for p in examines:
+        try:
+            st = stat(p)
+        except OSError:
+            return ("unreadable", p)
+        if st.st_uid != 0:
+            return ("not-root", p)
+        if st.st_mode & (_stat.S_IWGRP | _stat.S_IWOTH):
+            return ("writable", p)
+    return None
 
 
 def pression(proc="/proc"):
