@@ -6,7 +6,7 @@ require (
 	github.com/emiago/diago v0.32.0
 	github.com/emiago/sipgo v1.4.3
 	github.com/icholy/digest v1.2.0
-	github.com/pion/dtls/v3 v3.1.5
+	github.com/pion/dtls/v3 v3.1.13
 	github.com/pion/rtp v1.8.18
 	github.com/pion/srtp/v3 v3.0.6
 	github.com/pion/stun/v3 v3.1.7
@@ -26,6 +26,7 @@ require (
 	github.com/pion/rtcp v1.2.15 // indirect
 	github.com/pion/transport/v3 v3.1.1 // indirect
 	github.com/pion/transport/v4 v4.1.0 // indirect
+	github.com/pion/transport/v5 v5.0.0 // indirect
 	github.com/wlynxg/anet v0.0.5 // indirect
 	golang.org/x/crypto v0.58.0 // indirect
 	golang.org/x/sync v0.16.0 // indirect
