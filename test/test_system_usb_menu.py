@@ -129,6 +129,7 @@ class TestLaNavigation(Banc):
             "3": "_system_usb_construire_iso",
             "4": "_system_usb_catalogue",
             "5": "_system_usb_profils",
+            "6": "_system_usb_comparer",
         }
         for touche, methode in attendus.items():
             with (
@@ -186,6 +187,7 @@ class TestLesTraductions(unittest.TestCase):
         cles += list(um.ERREURS_PAQUET.values())
         cles += list(um.ALERTES_PAQUET.values())
         cles += list(um.DEFAUTS_DERIVE.values())
+        cles += list(um.ERREURS_VIVANT.values())
         # Les phrases choisies par une variable avant t().
         cles += [
             "Already built with this offline payload:",
@@ -760,6 +762,122 @@ class TestLaConstruction(Banc):
             mock.patch("builtins.input", side_effect=AssertionError),
         ):
             self.assertTrue(self.todo._system_usb_construire_iso())
+
+
+def faits_iso(chemin, paquets, support, vivant, erreur=None):
+    """Des faits de iso_comparaison.lire_iso, fabriqués."""
+    return {
+        "chemin": chemin,
+        "taille": 3 * 1024**3,
+        "volume": "VOLUME_TEST",
+        "date": "2026010112000000",
+        "paquets": paquets,
+        "support": support,
+        "image": "/arch/x86_64/airootfs.sfs",
+        "vivant": vivant,
+        "erreur_vivant": erreur,
+    }
+
+
+class TestLaComparaison(Banc):
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(su, "ISO_DIR", self.tmp.name)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.erplibre = os.path.join(
+            self.tmp.name, "erplibre-archlinux-2026.01.01-x86_64.iso"
+        )
+        self.officielle = os.path.join(self.tmp.name, su.FICHIER_ARCH)
+
+    def faits(self, vivant=True):
+        a = faits_iso(
+            self.erplibre,
+            {"linux": "6.1-1", "git": "2.0-1", "base": "3-1"},
+            {"/arch/x86_64/airootfs.sfs": 2000},
+            # Vingt fichiers sous /opt/outil : trop pour la limite de
+            # douze lignes, ils se résument en un dossier.
+            (
+                {
+                    **{f"/opt/outil/f{i:02}": 10 for i in range(20)},
+                    "/root/.zlogin": 5,
+                }
+                if vivant
+                else None
+            ),
+            None if vivant else "no-reader",
+        )
+        b = faits_iso(
+            self.officielle,
+            {"linux": "6.0-1", "base": "3-1", "vieux": "1-1"},
+            {
+                "/arch/x86_64/airootfs.sfs": 1000,
+                "/arch/x86_64/airootfs.sfs.cms.sig": 7,
+            },
+            {"/root/.zlogin": 4} if vivant else None,
+            None if vivant else "no-reader",
+        )
+        return {self.erplibre: a, self.officielle: b}
+
+    def comparer(self, faits, reponses=()):
+        with (
+            mock.patch.object(
+                um.ic, "lecteur_squashfs", return_value={"source": "hote"}
+            ),
+            mock.patch.object(
+                um.ic, "lire_iso", side_effect=lambda iso, _: faits[iso]
+            ),
+            mock.patch("builtins.input", side_effect=list(reponses)),
+        ):
+            return self.todo._system_usb_comparer()
+
+    def test_without_an_erplibre_iso_nothing_is_read(self):
+        with mock.patch.object(um.ic, "lire_iso", side_effect=AssertionError):
+            self.assertFalse(self.todo._system_usb_comparer())
+        self.assertIn("Pas encore construite", self.texte())
+
+    def test_a_missing_official_image_is_downloaded_only_on_a_yes(self):
+        open(self.erplibre, "w").close()
+        self.assertFalse(self.comparer(self.faits(), reponses=[""]))
+        self.assertIn("pas encore téléchargée", self.texte())
+        self.todo.execute.exec_command_live.assert_not_called()
+
+    def test_the_summary_and_the_full_report(self):
+        open(self.erplibre, "w").close()
+        open(self.officielle, "w").close()
+        self.assertTrue(self.comparer(self.faits()))
+        texte = self.texte()
+        self.assertIn(
+            "Paquets : 1 en plus, 1 en moins, 1 dans une autre version", texte
+        )
+        self.assertIn("+ git  2.0-1", texte)
+        self.assertIn("- vieux  1-1", texte)
+        self.assertIn("- /arch/x86_64/airootfs.sfs.cms.sig", texte)
+        self.assertIn("+ /opt/outil/  20 fichiers, 200 o", texte)
+        self.assertIn("~ /root/.zlogin", texte)
+        self.assertIn("construite le 2026-01-01 12:00 UTC", texte)
+        # Les versions différentes ne sont que comptées à l'écran.
+        self.assertNotIn("~ linux", texte)
+        rapport = os.path.join(
+            self.tmp.name,
+            "logs",
+            "compare-erplibre-archlinux-2026.01.01-x86_64-official.txt",
+        )
+        self.assertIn(rapport, texte)
+        with open(rapport, encoding="utf-8") as fh:
+            complet = fh.read()
+        self.assertIn("~ linux  6.1-1  (officielle : 6.0-1)", complet)
+        self.assertIn("+ /opt/outil/f19  10 o", complet)
+        self.assertIn("~ /root/.zlogin  5 o  (officielle : 4 o)", complet)
+
+    def test_without_unsquashfs_the_live_files_say_why(self):
+        open(self.erplibre, "w").close()
+        open(self.officielle, "w").close()
+        self.assertTrue(self.comparer(self.faits(vivant=False)))
+        texte = self.texte()
+        self.assertIn("Fichiers du live non comparés : ERPLibre :", texte)
+        self.assertIn("unsquashfs (squashfs-tools) manque", texte)
+        self.assertNotIn("qu'aucun paquet ne possède", texte)
 
 
 class BancProfils(Banc):

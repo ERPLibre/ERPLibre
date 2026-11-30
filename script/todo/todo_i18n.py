@@ -26770,6 +26770,10 @@ TRANSLATIONS = {
         "fr": "🧩 Profils machine",
         "en": "🧩 Machine profiles",
     },
+    "Compare the ERPLibre ISO with the official image": {
+        "fr": "🔎 Comparer l'ISO ERPLibre à l'image officielle",
+        "en": "🔎 Compare the ERPLibre ISO with the official image",
+    },
     "This ISO already exists, built on {date} ({size}):": {
         "fr": "Cette ISO existe déjà, construite le {date} ({size}) :",
         "en": "This ISO already exists, built on {date} ({size}):",
@@ -26777,6 +26781,94 @@ TRANSLATIONS = {
     "The ISO is named after the day of its build: building again today replaces it, with its .sha256.": {
         "fr": "L'ISO porte le jour de sa construction dans son nom : la reconstruire aujourd'hui la remplace, avec son .sha256.",
         "en": "The ISO is named after the day of its build: building again today replaces it, with its .sha256.",
+    },
+    "The official image is not downloaded yet.": {
+        "fr": "L'image officielle n'est pas encore téléchargée.",
+        "en": "The official image is not downloaded yet.",
+    },
+    "unsquashfs is not on this host: it runs in the ISO build image {image} ({engine}).": {
+        "fr": "unsquashfs n'est pas sur cet hôte : il tourne dans l'image de construction de l'ISO {image} ({engine}).",
+        "en": "unsquashfs is not on this host: it runs in the ISO build image {image} ({engine}).",
+    },
+    "Reading both ISOs, about half a minute…": {
+        "fr": "Lecture des deux ISO, environ une demi-minute…",
+        "en": "Reading both ISOs, about half a minute…",
+    },
+    "The full report could not be written:": {
+        "fr": "Le rapport complet n'a pas pu être écrit :",
+        "en": "The full report could not be written:",
+    },
+    "Full report:": {
+        "fr": "Rapport complet :",
+        "en": "Full report:",
+    },
+    "ERPLibre:": {
+        "fr": "ERPLibre :",
+        "en": "ERPLibre:",
+    },
+    "Official:": {
+        "fr": "Officielle :",
+        "en": "Official:",
+    },
+    "{size}, volume {volume}, built {date}, {count} packages, linux {linux}, archinstall {archinstall}": {
+        "fr": "{size}, volume {volume}, construite le {date}, {count} paquets, linux {linux}, archinstall {archinstall}",
+        "en": "{size}, volume {volume}, built {date}, {count} packages, linux {linux}, archinstall {archinstall}",
+    },
+    "+ only in the ERPLibre ISO, - only in the official one, ~ different": {
+        "fr": "+ seulement dans l'ISO ERPLibre, - seulement dans l'officielle, ~ différent",
+        "en": "+ only in the ERPLibre ISO, - only in the official one, ~ different",
+    },
+    "Packages: {added} more, {removed} fewer, {changed} at another version": {
+        "fr": "Paquets : {added} en plus, {removed} en moins, {changed} dans une autre version",
+        "en": "Packages: {added} more, {removed} fewer, {changed} at another version",
+    },
+    "… and {count} more": {
+        "fr": "… et {count} de plus",
+        "en": "… and {count} more",
+    },
+    "(official: {version})": {
+        "fr": "(officielle : {version})",
+        "en": "(official: {version})",
+    },
+    "(official: {size})": {
+        "fr": "(officielle : {size})",
+        "en": "(official: {size})",
+    },
+    "~ the versions differ because the two images were not built the same day: see the full report.": {
+        "fr": "~ les versions diffèrent parce que les deux images n'ont pas été construites le même jour : voir le rapport complet.",
+        "en": "~ the versions differ because the two images were not built the same day: see the full report.",
+    },
+    "Files of the ISO medium (boot, kernel, live image): {added} more, {removed} fewer, {changed} of another size": {
+        "fr": "Fichiers du support ISO (amorçage, noyau, image du live) : {added} en plus, {removed} en moins, {changed} d'une autre taille",
+        "en": "Files of the ISO medium (boot, kernel, live image): {added} more, {removed} fewer, {changed} of another size",
+    },
+    "Files of the live system that no package owns: {added} more, {removed} fewer, {changed} of another size": {
+        "fr": "Fichiers du système live qu'aucun paquet ne possède : {added} en plus, {removed} en moins, {changed} d'une autre taille",
+        "en": "Files of the live system that no package owns: {added} more, {removed} fewer, {changed} of another size",
+    },
+    "{count} files, {size}": {
+        "fr": "{count} fichiers, {size}",
+        "en": "{count} files, {size}",
+    },
+    "Live system files not compared:": {
+        "fr": "Fichiers du live non comparés :",
+        "en": "Live system files not compared:",
+    },
+    "no live system image in this ISO.": {
+        "fr": "cette ISO ne porte aucune image de système live.",
+        "en": "no live system image in this ISO.",
+    },
+    "its live system image is EROFS, which this comparison does not read.": {
+        "fr": "son image de système live est en EROFS, que cette comparaison ne lit pas.",
+        "en": "its live system image is EROFS, which this comparison does not read.",
+    },
+    "unsquashfs (squashfs-tools) is missing and no container engine answers to run it in the ISO build image.": {
+        "fr": "unsquashfs (squashfs-tools) manque et aucun moteur de conteneur ne répond pour le lancer dans l'image de construction de l'ISO.",
+        "en": "unsquashfs (squashfs-tools) is missing and no container engine answers to run it in the ISO build image.",
+    },
+    "unsquashfs could not read its live system image (without squashfs-tools on the host, the ISO build image must be present: build the ISO once).": {
+        "fr": "unsquashfs n'a pas pu lire son image de système live (sans squashfs-tools sur l'hôte, l'image de construction de l'ISO doit être présente : construire l'ISO une fois).",
+        "en": "unsquashfs could not read its live system image (without squashfs-tools on the host, the ISO build image must be present: build the ISO once).",
     },
     "List machine profiles": {
         "fr": "📋 Lister les profils machine",

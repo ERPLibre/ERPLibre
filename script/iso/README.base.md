@@ -170,6 +170,56 @@ qu'elle remplacerait, avec sa date et sa taille, et ne construit qu'après un
 oui explicite.
 
 <!-- [en] -->
+## Comparing with the official image
+
+`System › Bootable USB key › Compare the ERPLibre ISO with the official
+image` sets the newest ERPLibre ISO against the official Arch Linux ISO
+(downloaded and checked first if it is missing), in three layers:
+
+1. the **packages** of the live, read in `/arch/pkglist.x86_64.txt`;
+2. the **files of the ISO medium** (boot, kernel, live image), with their
+   size, read by `xorriso -find … -exec report_lba`;
+3. the **files of the live system that no package owns**: the full listing
+   of the squashfs image minus the files named by the live's pacman
+   database. What remains is what the archiso profile placed (`/opt/erplibre`,
+   the installer, `/root/.zlogin`) and what package hooks generated.
+   Comparing only these leaves out the tens of thousands of files that
+   differ only by a package version.
+
+`unsquashfs -o <offset>` reads the image inside the ISO, nothing is
+extracted. Without `squashfs-tools` on the host, it runs in the ISO build
+image `erplibre-isobuilder:latest`, never pulled; without either, the third
+layer is skipped and the screen says why. Reading both ISOs takes about half
+a minute. The screen shows a summary, grouped by folder; the full list,
+with every package version, goes to
+`~/.erplibre/iso/logs/compare-<iso>-official.txt`.
+
+<!-- [fr] -->
+## Comparer à l'image officielle
+
+`Système › Clé USB amorçable › Comparer l'ISO ERPLibre à l'image
+officielle` confronte la plus récente ISO ERPLibre à l'ISO officielle d'Arch
+Linux (téléchargée et vérifiée d'abord si elle manque), en trois niveaux :
+
+1. les **paquets** du live, lus dans `/arch/pkglist.x86_64.txt` ;
+2. les **fichiers du support ISO** (amorçage, noyau, image du live), avec
+   leur taille, lus par `xorriso -find … -exec report_lba` ;
+3. les **fichiers du système live qu'aucun paquet ne possède** : la liste
+   complète de l'image squashfs moins les fichiers que nomme la base pacman
+   du live. Ce qui reste est ce que le profil archiso a posé
+   (`/opt/erplibre`, l'installateur, `/root/.zlogin`) et ce que les crochets
+   des paquets ont généré. Ne comparer que ceux-là écarte les dizaines de
+   milliers de fichiers qui ne diffèrent que par la version d'un paquet.
+
+`unsquashfs -o <décalage>` lit l'image dans l'ISO, rien n'est extrait. Sans
+`squashfs-tools` sur l'hôte, il tourne dans l'image de construction de l'ISO
+`erplibre-isobuilder:latest`, jamais téléchargée ; sans l'un ni l'autre, le
+troisième niveau est sauté et l'écran dit pourquoi. La lecture des deux ISO
+prend environ une demi-minute. L'écran montre un résumé, regroupé par
+dossier ; la liste complète, avec chaque version de paquet, va dans
+`~/.erplibre/iso/logs/compare-<iso>-official.txt`.
+
+<!-- [en] -->
 ## Writing to a USB key
 
 The ISO is a hybrid image: copy it to the whole device (not a partition).

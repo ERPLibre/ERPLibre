@@ -84,6 +84,30 @@ L'entrée `Construire l'ISO ERPLibre Arch Linux` du TODO montre l'ISO
 qu'elle remplacerait, avec sa date et sa taille, et ne construit qu'après un
 oui explicite.
 
+## Comparer à l'image officielle
+
+`Système › Clé USB amorçable › Comparer l'ISO ERPLibre à l'image
+officielle` confronte la plus récente ISO ERPLibre à l'ISO officielle d'Arch
+Linux (téléchargée et vérifiée d'abord si elle manque), en trois niveaux :
+
+1. les **paquets** du live, lus dans `/arch/pkglist.x86_64.txt` ;
+2. les **fichiers du support ISO** (amorçage, noyau, image du live), avec
+   leur taille, lus par `xorriso -find … -exec report_lba` ;
+3. les **fichiers du système live qu'aucun paquet ne possède** : la liste
+   complète de l'image squashfs moins les fichiers que nomme la base pacman
+   du live. Ce qui reste est ce que le profil archiso a posé
+   (`/opt/erplibre`, l'installateur, `/root/.zlogin`) et ce que les crochets
+   des paquets ont généré. Ne comparer que ceux-là écarte les dizaines de
+   milliers de fichiers qui ne diffèrent que par la version d'un paquet.
+
+`unsquashfs -o <décalage>` lit l'image dans l'ISO, rien n'est extrait. Sans
+`squashfs-tools` sur l'hôte, il tourne dans l'image de construction de l'ISO
+`erplibre-isobuilder:latest`, jamais téléchargée ; sans l'un ni l'autre, le
+troisième niveau est sauté et l'écran dit pourquoi. La lecture des deux ISO
+prend environ une demi-minute. L'écran montre un résumé, regroupé par
+dossier ; la liste complète, avec chaque version de paquet, va dans
+`~/.erplibre/iso/logs/compare-<iso>-official.txt`.
+
 ## Écriture sur une clé USB
 
 L'ISO est une image hybride : la copier sur le périphérique entier (pas sur

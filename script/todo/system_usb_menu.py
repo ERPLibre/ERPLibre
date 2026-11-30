@@ -3,7 +3,8 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Sous-menu Système › Clé USB amorçable : détecter les clés, écrire une
 image sur l'une d'elles, construire l'ISO ERPLibre Arch Linux, lister les
-images prises en charge, gérer les profils machine.
+images prises en charge, gérer les profils machine, comparer l'ISO
+ERPLibre à l'image officielle d'Arch Linux.
 
 Les faits et les plans viennent de system_usb ; ce fichier les met en
 phrases et pose les questions. Rien n'est écrit sur une clé sans trois
@@ -39,6 +40,7 @@ import click
 from script.iso.archlinux.machine import facts as mf
 from script.iso.archlinux.machine import machine_profile as mp
 from script.iso.archlinux.machine import profile_messages as pm
+from script.todo import iso_comparaison as ic
 from script.todo import system_usb as su
 from script.todo.system_menu import entier, octets
 from script.todo.todo_i18n import t
@@ -107,6 +109,15 @@ ORIGINES_PROFIL = ("repository", "private")
 
 ALERTES_USB = {
     "no-eject": "eject is missing: remove {device} once the commands are done.",
+}
+
+# Pourquoi les fichiers du live d'une ISO ne sont pas comparés
+# (iso_comparaison.lire_iso).
+ERREURS_VIVANT = {
+    "no-image": "no live system image in this ISO.",
+    "erofs": "its live system image is EROFS, which this comparison does not read.",
+    "no-reader": "unsquashfs (squashfs-tools) is missing and no container engine answers to run it in the ISO build image.",
+    "unreadable": "unsquashfs could not read its live system image (without squashfs-tools on the host, the ISO build image must be present: build the ISO once).",
 }
 
 # Les détails exprimés en octets, mis en unité lisible avant la phrase.
@@ -222,6 +233,159 @@ def lignes_cle(cle):
     return lignes
 
 
+def date_pvd(texte):
+    """La date d'un PVD ISO 9660 (« AAAAMMJJhhmmsscc », en UTC) en
+    « AAAA-MM-JJ hh:mm UTC » ; « ? » si elle est illisible."""
+    if not texte or len(texte) < 12 or not texte[:12].isdigit():
+        return "?"
+    return f"{texte[:4]}-{texte[4:6]}-{texte[6:8]} {texte[8:10]}:{texte[10:12]} UTC"
+
+
+def _lignes_identite(libelle, faits):
+    paquets = faits["paquets"]
+    return [
+        f"  {libelle} {faits['chemin']}",
+        "    "
+        + t(
+            "{size}, volume {volume}, built {date}, {count} packages, linux {linux}, archinstall {archinstall}"
+        ).format(
+            size=octets(faits["taille"]),
+            volume=faits["volume"] or "?",
+            date=date_pvd(faits["date"]),
+            count=len(paquets),
+            linux=paquets.get("linux", "-"),
+            archinstall=paquets.get("archinstall", "-"),
+        ),
+    ]
+
+
+def _lignes_liste(entrees, signe, limite):
+    """Une ligne par (nom, valeur), au plus `limite` lignes (None : toutes),
+    puis le compte de celles qui restent."""
+    lignes = [f"    {signe} {nom}  {valeur}" for nom, valeur in entrees]
+    if limite is not None and len(lignes) > limite:
+        reste = len(lignes) - limite
+        lignes = lignes[:limite] + [
+            "      " + t("… and {count} more").format(count=reste)
+        ]
+    return lignes
+
+
+def _lignes_fichiers(entrees, signe, limite):
+    """Des (chemin, taille) : regroupés par dossier en au plus `limite`
+    lignes (iso_comparaison.regrouper), ou tous avec leur taille quand
+    `limite` vaut None."""
+    if limite is None:
+        return [f"    {signe} {c}  {octets(n)}" for c, n in entrees]
+    lignes = []
+    for chemin, nombre, total in ic.regrouper(entrees, limite):
+        if chemin.endswith("/"):
+            quoi = t("{count} files, {size}").format(
+                count=nombre, size=octets(total)
+            )
+        else:
+            quoi = octets(total)
+        lignes.append(f"    {signe} {chemin}  {quoi}")
+    return lignes
+
+
+def lignes_comparaison(comp, complet=False, limite=12):
+    """La comparaison de iso_comparaison.comparer en lignes : l'identité
+    des deux ISO, puis paquets, fichiers du support et fichiers du live
+    hors paquets. À l'écran (`complet` faux), chaque liste tient en
+    `limite` lignes et les versions différentes ne sont que comptées ;
+    `complet` liste tout, pour le rapport écrit sur disque."""
+    borne = None if complet else limite
+    lignes = _lignes_identite(t("ERPLibre:"), comp["a"])
+    lignes += _lignes_identite(t("Official:"), comp["b"])
+    lignes += [
+        "",
+        "  "
+        + t(
+            "+ only in the ERPLibre ISO, - only in the official one, ~ different"
+        ),
+    ]
+
+    p = comp["paquets"]
+    lignes += [
+        "",
+        "  "
+        + t(
+            "Packages: {added} more, {removed} fewer, {changed} at another version"
+        ).format(
+            added=len(p["ajoutes"]),
+            removed=len(p["retires"]),
+            changed=len(p["changes"]),
+        ),
+    ]
+    lignes += _lignes_liste(p["ajoutes"], "+", borne)
+    lignes += _lignes_liste(p["retires"], "-", borne)
+    if complet:
+        lignes += [
+            f"    ~ {nom}  {va}  "
+            + t("(official: {version})").format(version=vb)
+            for nom, va, vb in p["changes"]
+        ]
+    elif p["changes"]:
+        lignes.append(
+            "    "
+            + t(
+                "~ the versions differ because the two images were not built the same day: see the full report."
+            )
+        )
+
+    for titre, section in (
+        (
+            t(
+                "Files of the ISO medium (boot, kernel, live image): {added} more, {removed} fewer, {changed} of another size"
+            ),
+            comp["support"],
+        ),
+        (
+            t(
+                "Files of the live system that no package owns: {added} more, {removed} fewer, {changed} of another size"
+            ),
+            comp["vivant"],
+        ),
+    ):
+        lignes.append("")
+        if section is None:
+            for libelle, faits in (
+                (t("ERPLibre:"), comp["a"]),
+                (t("Official:"), comp["b"]),
+            ):
+                erreur = faits["erreur_vivant"]
+                if erreur:
+                    phrase = ERREURS_VIVANT.get(erreur, erreur)
+                    lignes.append(
+                        "  "
+                        + t("Live system files not compared:")
+                        + f" {libelle} {t(phrase)}"
+                    )
+            continue
+        lignes.append(
+            "  "
+            + titre.format(
+                added=len(section["ajoutes"]),
+                removed=len(section["retires"]),
+                changed=len(section["changes"]),
+            )
+        )
+        lignes += _lignes_fichiers(section["ajoutes"], "+", borne)
+        lignes += _lignes_fichiers(section["retires"], "-", borne)
+        if complet:
+            lignes += [
+                f"    ~ {c}  {octets(ta)}  "
+                + t("(official: {size})").format(size=octets(tb))
+                for c, ta, tb in section["changes"]
+            ]
+        else:
+            lignes += _lignes_fichiers(
+                [(c, ta) for c, ta, _ in section["changes"]], "~", borne
+            )
+    return lignes
+
+
 class SystemUsbMenuMixin:
     def _system_usb(self):
         choices = [
@@ -238,6 +402,11 @@ class SystemUsbMenuMixin:
             },
             {"prompt_description": t("Supported ISO list")},
             {"prompt_description": t("Machine profiles")},
+            {
+                "prompt_description": t(
+                    "Compare the ERPLibre ISO with the official image"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -255,6 +424,8 @@ class SystemUsbMenuMixin:
                 self._system_usb_catalogue()
             elif status == "5":
                 self._system_usb_profils()
+            elif status == "6":
+                self._system_usb_comparer()
             else:
                 print(t("Command not found !"))
 
@@ -690,6 +861,62 @@ class SystemUsbMenuMixin:
             )
         self._system_usb_afficher_paquets(paquets, numeros=False)
         print()
+
+    # [6] Comparer
+
+    def _system_usb_comparer(self):
+        """Compare la plus récente ISO ERPLibre à l'image officielle
+        d'Arch Linux (iso_comparaison), téléchargée et vérifiée d'abord
+        si elle manque. Affiche un résumé et écrit la comparaison
+        complète dans ISO_DIR/logs. Rend vrai si la comparaison a eu
+        lieu."""
+        erplibre = su.iso_erplibre_locale()
+        if erplibre is None:
+            print(
+                f"  ✗ {t('Not built yet: use « Build the ERPLibre Arch Linux ISO ».')}"
+            )
+            return False
+        officielle = next(
+            e for e in su.catalogue() if e["cle"] == "archlinux-amd64"
+        )
+        chemin = officielle["chemin"]
+        if not os.path.isfile(chemin):
+            print(f"  {t('The official image is not downloaded yet.')}")
+            chemin = self._system_usb_telecharger(officielle)
+            if chemin is None:
+                return False
+        lecteur = ic.lecteur_squashfs()
+        if lecteur and lecteur["source"] == "conteneur":
+            print(
+                "  "
+                + t(
+                    "unsquashfs is not on this host: it runs in the ISO build image {image} ({engine})."
+                ).format(
+                    image=lecteur["image"], engine=lecteur["fiche"]["moteur"]
+                )
+            )
+        print(f"  {t('Reading both ISOs, about half a minute…')}")
+        comp = ic.comparer(
+            ic.lire_iso(erplibre, lecteur), ic.lire_iso(chemin, lecteur)
+        )
+        print()
+        for ligne in lignes_comparaison(comp):
+            print(ligne)
+        base = os.path.splitext(os.path.basename(erplibre))[0]
+        rapport = os.path.join(
+            su.dossier_iso(), "logs", f"compare-{base}-official.txt"
+        )
+        try:
+            os.makedirs(os.path.dirname(rapport), exist_ok=True)
+            with open(rapport, "w", encoding="utf-8") as fh:
+                fh.write("\n".join(lignes_comparaison(comp, complet=True)))
+                fh.write("\n")
+        except OSError as err:
+            print(f"\n  ⚠ {t('The full report could not be written:')} {err}")
+        else:
+            print(f"\n  {t('Full report:')} {rapport}")
+        print()
+        return True
 
     # [2] Écrire, avec un profil machine
 

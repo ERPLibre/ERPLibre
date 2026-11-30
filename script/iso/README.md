@@ -81,6 +81,30 @@ build on the same day replaces the first one and its `.sha256`. The TODO
 entry `Build the ERPLibre Arch Linux ISO` shows the ISO it would replace,
 with its date and size, and builds only after an explicit yes.
 
+## Comparing with the official image
+
+`System › Bootable USB key › Compare the ERPLibre ISO with the official
+image` sets the newest ERPLibre ISO against the official Arch Linux ISO
+(downloaded and checked first if it is missing), in three layers:
+
+1. the **packages** of the live, read in `/arch/pkglist.x86_64.txt`;
+2. the **files of the ISO medium** (boot, kernel, live image), with their
+   size, read by `xorriso -find … -exec report_lba`;
+3. the **files of the live system that no package owns**: the full listing
+   of the squashfs image minus the files named by the live's pacman
+   database. What remains is what the archiso profile placed (`/opt/erplibre`,
+   the installer, `/root/.zlogin`) and what package hooks generated.
+   Comparing only these leaves out the tens of thousands of files that
+   differ only by a package version.
+
+`unsquashfs -o <offset>` reads the image inside the ISO, nothing is
+extracted. Without `squashfs-tools` on the host, it runs in the ISO build
+image `erplibre-isobuilder:latest`, never pulled; without either, the third
+layer is skipped and the screen says why. Reading both ISOs takes about half
+a minute. The screen shows a summary, grouped by folder; the full list,
+with every package version, goes to
+`~/.erplibre/iso/logs/compare-<iso>-official.txt`.
+
 ## Writing to a USB key
 
 The ISO is a hybrid image: copy it to the whole device (not a partition).
