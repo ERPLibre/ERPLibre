@@ -28,6 +28,7 @@ state.json, un seul fichier pour tous les outils.
 """
 
 import base64
+import collections.abc
 import datetime
 import errno
 import ipaddress
@@ -46,6 +47,8 @@ import urllib.parse
 import urllib.request
 
 from script.todo import container_runtime
+from script.todo import external_tools_spec as spec
+from script.todo.external_tools_spec import plafonner  # noqa: F401
 
 # La racine du dépôt : les chemins rendus sont absolus, pour qu'une commande
 # lancée depuis un autre répertoire courant vise les mêmes fichiers.
@@ -61,7 +64,10 @@ ETAT = "state.json"
 
 # Les sous-dossiers du dossier privé qui portent une INSTALLATION locale et
 # non une configuration : les effacer retire l'outil, pas ses réglages.
-INSTALLATIONS = ("src", "npm")
+INSTALLATIONS = ("src", "npm", "venv", "bin", "gems")
+# Le sous-dossier des scripts de l'opérateur (scénarios de charge, plans) :
+# une catégorie à part, jamais pré-cochée à l'effacement.
+SCENARIOS = "scenarios"
 
 # L'interface par défaut : la boucle locale n'expose rien au réseau.
 INTERFACE_DEFAUT = "127.0.0.1"
@@ -81,48 +87,77 @@ IMAGE_WEC = (
     "website-evidence-collector:v5.0.0"
 )
 
-# Le registre des outils. « ports » liste (variable du .env, défaut) dans
-# l'ordre où le menu les demande ; « bind » nomme la variable de l'interface.
-# Un outil sans « projet » n'a pas de service compose.
-OUTILS = {
-    "web_check": {
-        "libelle": "web-check",
-        "projet": "erplibre_web_check",
-        "images": (IMAGE_WEB_CHECK,),
-        "bind": "WEB_CHECK_BIND",
-        "ports": (("WEB_CHECK_PORT", 3000),),
-        "port_web": "WEB_CHECK_PORT",
-    },
-    "testssl": {
-        "libelle": "testssl.sh",
-        "projet": None,
-        "images": (IMAGE_TESTSSL,),
-        "bind": None,
-        "ports": (),
-        "port_web": None,
-    },
-    "asqatasun": {
-        "libelle": "Asqatasun",
-        "projet": "erplibre_asqatasun",
-        "images": (
-            IMAGE_ASQATASUN_SERVEUR,
-            IMAGE_ASQATASUN_WEB,
-            IMAGE_SELENIUM,
-            IMAGE_MARIADB,
-        ),
-        "bind": "ASQATASUN_BIND",
-        "ports": (("ASQATASUN_WEB_PORT", 8080), ("ASQATASUN_API_PORT", 8081)),
-        "port_web": "ASQATASUN_WEB_PORT",
-    },
-    "wec": {
-        "libelle": "Website Evidence Collector",
-        "projet": "erplibre_wec",
-        "images": (IMAGE_WEC,),
-        "bind": "WEC_BIND",
-        "ports": (("WEC_PORT", 8080),),
-        "port_web": "WEC_PORT",
-    },
-}
+
+class _Vue(collections.abc.Mapping):
+    """Un dictionnaire calculé à la première lecture depuis le registre.
+
+    Le registre (external_tools_specs) importe ce module pour ses
+    constantes : le calcul attend donc la première lecture, quand les deux
+    modules sont chargés en entier.
+    """
+
+    def __init__(self, calcul):
+        self._calcul = calcul
+        self._donnees = None
+
+    def _d(self):
+        if self._donnees is None:
+            self._donnees = self._calcul(registre())
+        return self._donnees
+
+    def __getitem__(self, cle):
+        return self._d()[cle]
+
+    def __iter__(self):
+        return iter(self._d())
+
+    def __len__(self):
+        return len(self._d())
+
+
+def registre():
+    """{clé: Outil} de toutes les fiches de external_tools_specs/."""
+    from script.todo.external_tools_specs import REGISTRE
+
+    return REGISTRE
+
+
+def _vue_outils(fiches):
+    """La vue historique de chaque fiche : libellé, projet compose, images,
+    variable d'interface, ports ((variable, défaut), …) dans l'ordre des
+    questions, port de l'interface web. Un outil sans service a un projet
+    None."""
+    vue = {}
+    for cle, outil in fiches.items():
+        service = outil.service
+        vue[cle] = {
+            "libelle": outil.libelle,
+            "projet": service.projet if service else None,
+            "images": spec.images_outil(outil),
+            "bind": service.bind if service else None,
+            "ports": tuple((p.variable, p.defaut) for p in service.ports)
+            if service
+            else (),
+            "port_web": service.port_web if service else None,
+        }
+    return vue
+
+
+def _vue_modes(fiches):
+    """{clé: noms des modes}, le premier étant le défaut ; un outil sans
+    mode n'y figure pas."""
+    return {
+        cle: tuple(m.nom for m in outil.modes)
+        for cle, outil in fiches.items()
+        if outil.modes
+    }
+
+
+# Le registre des outils, vu comme avant les fiches : « ports » liste
+# (variable du .env, défaut) dans l'ordre où le menu les demande ; « bind »
+# nomme la variable de l'interface. Un outil sans « projet » n'a pas de
+# service compose.
+OUTILS = _Vue(_vue_outils)
 
 # Ce que web-check refuse d'analyser quand il écoute ailleurs que sur la
 # boucle locale : les plages privées, de lien local et partagées, et les noms
@@ -151,10 +186,7 @@ def fusionner_hotes(existant, ajout=HOTES_PRIVES):
 
 
 # Les modes d'installation admis par outil, le premier étant le défaut.
-MODES = {
-    "testssl": ("package", "source", "container"),
-    "wec": ("npm", "container"),
-}
+MODES = _Vue(_vue_modes)
 
 
 # ----------------------------------------------------------------------
@@ -580,6 +612,88 @@ def souche_rapport(cle, cible, maintenant=None, racine=RACINE):
 
 
 # ----------------------------------------------------------------------
+# La garde des outils intrusifs
+
+
+def hote_canonique(texte):
+    """L'hôte de `texte` (URL, hôte, hôte:port, [IPv6]:port) en ASCII IDNA,
+    minuscules, sans point final ; None s'il n'y en a pas.
+
+    Une adresse IP se rend normalisée (ipaddress) : deux écritures de la
+    même adresse IPv6 se comparent égales.
+    """
+    texte = (texte or "").strip()
+    if not texte or _controle(texte):
+        return None
+    # Une adresse IPv6 nue, sans crochets, se lit avant l'URL : le premier
+    # « : » y serait pris pour celui du port.
+    adresse = valider_hote(texte.strip("[]")) if ":" in texte else None
+    if adresse and ":" in adresse:
+        return adresse
+    if "://" not in texte:
+        texte = "//" + texte
+    try:
+        hote = urllib.parse.urlsplit(texte).hostname or ""
+    except ValueError:
+        return None
+    return valider_hote(hote)
+
+
+def refus_intrusif(cible, saisie):
+    """None si `saisie` redit exactement l'hôte de `cible`, sinon la raison.
+
+    « vide » : rien de saisi ; « different » : un autre hôte. Rien ne se
+    déduit : « y », un domaine parent, un sous-domaine ou un joker sont
+    refusés, et une adresse IP se redit à l'identique.
+    """
+    if not (saisie or "").strip():
+        return "vide"
+    attendu, donne = hote_canonique(cible), hote_canonique(saisie)
+    return None if attendu and donne == attendu else "different"
+
+
+def adresses_resolues(hote, resolveur=socket.getaddrinfo):
+    """Les adresses IP de `hote`, triées et sans doublon ; [] sinon.
+
+    Une adresse IP se rend elle-même, sans requête DNS.
+    """
+    hote = hote_canonique(hote)
+    if not hote:
+        return []
+    try:
+        return [str(ipaddress.ip_address(hote))]
+    except ValueError:
+        pass
+    try:
+        reponses = resolveur(hote, None)
+    except (OSError, UnicodeError):
+        return []
+    return sorted({r[4][0] for r in reponses})
+
+
+def ecrire_consentement(souche, outil, cible, adresses, options, version):
+    """Écrit <souche>.consent.json ; rend son chemin.
+
+    La trace d'un lancement intrusif confirmé : l'heure, l'outil, la cible,
+    les adresses résolues au moment de la confirmation, les options
+    plafonnées et la version de l'outil. Elle se range avec le rapport, et
+    rien ne la relit pour sauter une confirmation.
+    """
+    donnees = {
+        "horodatage": datetime.datetime.now()
+        .astimezone()
+        .isoformat(timespec="seconds"),
+        "outil": outil,
+        "cible": cible,
+        "hote": hote_canonique(cible),
+        "adresses": list(adresses),
+        "options": dict(options),
+        "version": version,
+    }
+    return ecrire_json(souche + ".consent.json", donnees)
+
+
+# ----------------------------------------------------------------------
 # L'état mémorisé
 
 
@@ -709,7 +823,8 @@ def rapports_plus_vieux(cle, jours, maintenant=None, racine=RACINE):
 def categories_fichiers(cle, racine=RACINE):
     """Les données de l'outil sur disque, par catégorie.
 
-    [{"categorie", "chemins", "taille"}] parmi « install » (src/, npm/),
+    [{"categorie", "chemins", "taille"}] parmi « install » (src/, npm/,
+    venv/, bin/, gems/), « scenarios » (les scripts de l'opérateur),
     « config » (le reste du dossier privé, .env compris) et « rapports ».
     Une catégorie vide n'est pas rendue.
     """
@@ -718,7 +833,7 @@ def categories_fichiers(cle, racine=RACINE):
         noms = sorted(os.listdir(prive))
     except OSError:
         return []
-    groupes = {"install": [], "config": [], "rapports": []}
+    groupes = {"install": [], "scenarios": [], "config": [], "rapports": []}
     for nom in noms:
         chemin = os.path.join(prive, nom)
         if nom == RAPPORTS:
@@ -727,6 +842,8 @@ def categories_fichiers(cle, racine=RACINE):
                 groupes["rapports"].append(chemin)
         elif nom in INSTALLATIONS:
             groupes["install"].append(chemin)
+        elif nom == SCENARIOS:
+            groupes["scenarios"].append(chemin)
         else:
             groupes["config"].append(chemin)
     return [
@@ -844,7 +961,8 @@ def pret(cle, env, auth=None, delai=5):
     après l'écoute. Asqatasun : la page de connexion de l'interface web rend
     200 et l'API répond, 200 avec le bon compte ou 401 sans — l'Actuator
     n'étant jamais publié, c'est la seule sonde joignable de l'hôte. Le
-    collecteur : /health rend 200.
+    collecteur : /health rend 200. Tout autre outil : la `sonde` de son
+    Service rend l'un de ses `codes`.
     """
     if cle == "web_check":
         url = url_service(cle, env)
@@ -865,7 +983,13 @@ def pret(cle, env, auth=None, delai=5):
     if cle == "wec":
         url = url_service(cle, env)
         return bool(url) and requete(url + "health", delai=delai)[0] == 200
-    return False
+    outil = registre().get(cle)
+    service = outil.service if outil else None
+    url = url_service(cle, env) if service else None
+    if not url:
+        return False
+    code, _ = requete(url + service.sonde.lstrip("/"), auth=auth, delai=delai)
+    return code in service.codes
 
 
 def admin_asqatasun(env, delai=5):
@@ -1115,21 +1239,25 @@ def conteneur_en_root(fiche):
     return options_utilisateur(fiche) == ["--user", "0:0"]
 
 
-def commande_conteneur(fiche, image, args, montages=(), environnement=None):
+def commande_conteneur(
+    fiche, image, args, montages=(), environnement=None, options=()
+):
     """« run --rm » de `image` avec `args`, montages et variables.
 
     `montages` est une suite de (chemin de l'hôte, chemin du conteneur),
-    monté avec « :z » pour SELinux (sans effet ailleurs). Hors du mode
-    keep-id, HOME est posé sur /tmp : le HOME de l'image appartient à son
-    propre compte, que le conteneur n'emprunte plus.
+    monté avec « :z » pour SELinux (sans effet ailleurs) ; un troisième
+    élément vrai le monte en lecture seule. Hors du mode keep-id, HOME est
+    posé sur /tmp : le HOME de l'image appartient à son propre compte, que
+    le conteneur n'emprunte plus. `options` s'ajoute aux options de « run ».
     """
-    options = options_utilisateur(fiche)
+    utilisateur = options_utilisateur(fiche)
     environnement = dict(environnement or {})
-    if options != ["--userns=keep-id"]:
+    if utilisateur != ["--userns=keep-id"]:
         environnement.setdefault("HOME", "/tmp")
-    cmd = ["run", "--rm"] + options
-    for hote, conteneur in montages:
-        cmd += ["-v", f"{hote}:{conteneur}:z"]
+    cmd = ["run", "--rm"] + utilisateur + list(options)
+    for hote, conteneur, *lecture in montages:
+        drapeaux = "ro,z" if lecture and lecture[0] else "z"
+        cmd += ["-v", f"{hote}:{conteneur}:{drapeaux}"]
     for nom, valeur in environnement.items():
         cmd += ["-e", f"{nom}={valeur}"]
     cmd += [image] + list(args)
@@ -1330,14 +1458,15 @@ def version_node(lanceur=container_runtime.lancer):
     return lire_version_node(sortie) if code == 0 else None
 
 
-def prefixe_node(choix):
-    """Le préfixe qui fournit le bon Node à npm et au collecteur.
+def prefixe_node(choix, mise=NODE_MISE):
+    """Le préfixe qui fournit le bon Node à npm et à l'outil.
 
-    « systeme » : rien, le node du PATH suffit. « mise » : mise exec, qui
-    pose Node 24 sous le compte de l'utilisateur au premier appel.
+    « systeme » : rien, le node du PATH suffit. « mise » : mise exec `mise`
+    (« node@24 » pour le collecteur), qui pose ce Node sous le compte de
+    l'utilisateur au premier appel.
     """
     if choix == "mise":
-        return [shutil.which("mise") or "mise", "exec", NODE_MISE, "--"]
+        return [shutil.which("mise") or "mise", "exec", mise, "--"]
     return []
 
 

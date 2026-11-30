@@ -435,6 +435,51 @@ def _choices_children(func, todo_dir):
     return children
 
 
+def _appelle(func, nom) -> bool:
+    """Le corps de `func` appelle-t-il une fonction nommée `nom` ?"""
+    for n in ast.walk(func):
+        if isinstance(n, ast.Call):
+            cible = n.func
+            if (isinstance(cible, ast.Name) and cible.id == nom) or (
+                isinstance(cible, ast.Attribute) and cible.attr == nom
+            ):
+                return True
+    return False
+
+
+def _outils_externes():
+    """[(section, libellé, méthode du menu, liens, entrée)] du menu Outils
+    externes, généré par choix_menu depuis les fiches.
+
+    La liste échappe à la lecture de l'AST : elle se calcule en important le
+    registre, des données pures. Une entrée d'outil désigne le menu qui
+    s'ouvre (le sien, sinon celui de son genre) et lie « cle » ; une autre
+    entrée garde sa méthode. [] si le registre ne s'importe pas.
+    """
+    try:
+        from script.todo.external_tools_spec import MENUS_PAR_GENRE
+        from script.todo.external_tools_specs import REGISTRE, choix_menu
+    except Exception:
+        return []
+    rendu, section = [], None
+    for entree in choix_menu(REGISTRE):
+        if entree.get("section"):
+            section = entree["section"]
+            continue
+        cle = (entree.get("kwargs") or {}).get("cle")
+        fiche = REGISTRE.get(cle) if cle else None
+        if fiche is not None:
+            menu = fiche.menu or MENUS_PAR_GENRE[fiche.genre]
+            liens = {} if fiche.menu else {"cle": cle}
+            rendu.append((section, fiche.libelle, menu, liens, None))
+        else:
+            libelle = entree.get("prompt_description_key") or entree.get(
+                "prompt_description"
+            )
+            rendu.append((section, libelle, None, {}, entree))
+    return rendu
+
+
 def _mixin_files(todo_py: Path) -> list:
     """Les fichiers des mixins que todo.py assemble sur la classe TODO.
 
@@ -492,9 +537,9 @@ def build_code_tree(todo_path=None) -> dict | None:
         return None
     seen = set()
 
-    def build(method):
+    def build(method, liens=None, label=None):
         node = {
-            "label": labels.get(method, method),
+            "label": label or labels.get(method, method),
             "is_menu": True,
             "children": [],
         }
@@ -502,7 +547,26 @@ def build_code_tree(todo_path=None) -> dict | None:
             return node
         seen.add(method)
         func = methods[method]
-        liens = {}
+        liens = dict(liens or {})
+        # Le menu Outils externes se génère depuis les fiches : chaque outil
+        # devient le nœud du menu qu'il ouvre, sa clé liée.
+        if _appelle(func, "choix_menu"):
+            for section, lab, menu, menu_liens, entree in _outils_externes():
+                if menu:
+                    node["children"].append(build(menu, menu_liens, lab))
+                else:
+                    node["children"].append(
+                        {
+                            "label": lab,
+                            "is_menu": False,
+                            "children": [],
+                            "method": entree.get("method"),
+                            "kwargs": dict(entree.get("kwargs") or {}),
+                            "section": section,
+                        }
+                    )
+            seen.discard(method)
+            return node
         delegue = _delegation(func)
         if delegue and delegue[0] in methods and not _dispatch(func):
             func, liens = methods[delegue[0]], delegue[1]

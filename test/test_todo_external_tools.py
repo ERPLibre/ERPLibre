@@ -634,9 +634,11 @@ class TestGabarits(unittest.TestCase):
     def test_chaque_service_a_son_gabarit(self):
         for cle in self.SERVICES:
             self.assertTrue(os.path.isfile(et.chemin_gabarit(cle)), cle)
-        self.assertEqual(
-            {c for c, o in et.OUTILS.items() if o["projet"]},
+        # Les services aux menus sur mesure ; les gabarits des autres fiches
+        # sont contrôlés par test_external_tools_specs.
+        self.assertLessEqual(
             set(self.SERVICES),
+            {c for c, o in et.OUTILS.items() if o["projet"]},
         )
 
     def test_interface_et_ports_sont_des_variables(self):

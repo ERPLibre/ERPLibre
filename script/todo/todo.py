@@ -175,6 +175,7 @@ from script.todo import erplibre_home_service as service
 from script.todo.assistant_menu import AssistantMenuMixin
 from script.todo.container_menu import ContainerMenuMixin
 from script.todo.database_manager import DatabaseManager
+from script.todo.external_tools_generique import ExternalToolsGenericMenuMixin
 from script.todo.external_tools_menu import ExternalToolsMenuMixin
 from script.todo.git_fork_menu import GitForkMenuMixin
 from script.todo.git_worktree_menu import GitWorktreeMenuMixin
@@ -291,6 +292,7 @@ class TODO(
     AssistantMenuMixin,
     ContainerMenuMixin,
     ExternalToolsMenuMixin,
+    ExternalToolsGenericMenuMixin,
     GitRepoMenuMixin,
     GitForkMenuMixin,
     GitWorktreeMenuMixin,
@@ -1409,6 +1411,8 @@ class TODO(
         "_ext_compose_menu": "Service",
         "_ext_menu_testssl": "testssl.sh",
         "_ext_menu_wec": "Website Evidence Collector",
+        "_ext_menu_cli": "Command line",
+        "_ext_menu_cli_service": "Command line and web",
         "prompt_execute_system": "System",
         "_system_conteneurs": "Containers",
         "_system_swap": "Swap memory",
@@ -1441,6 +1445,10 @@ class TODO(
             if cadre.f_locals.get("self") is not self:
                 continue
             label = self._MENU_LABELS.get(cadre.f_code.co_name)
+            if cadre.f_code.co_name == "_ext_outil":
+                # Un seul nom de méthode pour tous les outils : c'est la
+                # clé qu'elle reçoit qui nomme l'outil.
+                label = self._ext_libelle_fil(cadre.f_locals.get("cle"))
             if label and (not crumbs or crumbs[-1] != label):
                 crumbs.append(label)
         header = ""
@@ -4353,8 +4361,9 @@ class TODO(
         « 0 ». Le menu qui appelle calcule `help_info` lui-même : c'est lui
         l'écran, avec son étiquette de fil d'Ariane.
 
-        Une entrée porte sa destination dans « method », ou vient de
-        todo.json et passe par execute_from_configuration. Les sections ne
+        Une entrée porte sa destination dans « method », avec ses
+        arguments nommés dans « kwargs », ou vient de todo.json et passe
+        par execute_from_configuration. Les sections ne
         consomment pas de numéro : le numéro tapé indexe la liste des seules
         commandes, dans l'ordre de l'affichage."""
         commandes = [c for c in choices if not c.get("section")]
@@ -4374,7 +4383,7 @@ class TODO(
             instance = commandes[numero - 1]
             method = instance.get("method")
             if method:
-                getattr(self, method)()
+                getattr(self, method)(**instance.get("kwargs", {}))
             else:
                 self.execute_from_configuration(instance)
 

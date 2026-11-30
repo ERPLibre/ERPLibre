@@ -22,6 +22,13 @@ localhost ou sur toutes les interfaces, alors que la question posée au
 déploiement est l'interface précise, et un processus d'arrière-plan
 demanderait son propre suivi de PID là où compose le tient déjà.
 
+Ces quatre outils gardent leurs menus sur mesure ; leurs fiches, comme
+celles de tous les autres, vivent dans external_tools_specs/, d'où le menu
+« Outils externes » se génère (choix_menu). Les menus génériques des autres
+outils sont dans external_tools_generique.py ; le déploiement compose, la
+vie d'un service et l'effacement des données, ici, servent tous les outils
+et lisent leur fiche là où ils n'ont pas de branche propre.
+
 La logique — chemins, .env, validation des ports et des URL — vit dans
 external_tools.py, sans une question ; ce fichier pose les questions et
 lance les commandes. Le moteur (Docker ou Podman) est celui que choisit
@@ -44,16 +51,21 @@ import click
 
 from script.todo import container_runtime, todo_install, todo_journal
 from script.todo import external_tools as et
+from script.todo.external_tools_spec import TYPES_LOCAUX, tr
+from script.todo.external_tools_specs import choix_menu
 from script.todo.system_menu import octets
-from script.todo.todo_i18n import t
+from script.todo.todo_i18n import get_lang, t
 
-# La question de chaque port, par variable du .env.
-LIBELLES_PORT = {
-    "WEB_CHECK_PORT": "Host port of the web interface",
-    "ASQATASUN_WEB_PORT": "Host port of the web interface",
-    "ASQATASUN_API_PORT": "Host port of the REST API",
-    "WEC_PORT": "Host port of the web interface",
-}
+# La question de chaque port, par variable du .env : une clé de todo_i18n
+# ou un Texte, tirés des fiches.
+LIBELLES_PORT = et._Vue(
+    lambda fiches: {
+        port.variable: port.question
+        for fiche in fiches.values()
+        if fiche.service
+        for port in fiche.service.ports
+    }
+)
 
 # Les clés facultatives de web-check, et le contrôle que chacune ouvre.
 CLES_API_WEB_CHECK = (
@@ -76,6 +88,7 @@ LIBELLES_CATEGORIE = {
     "install": "local installation",
     "config": "private configuration",
     "rapports": "reports",
+    "scenarios": "your scripts (scenarios)",
 }
 
 # Le nom de chaque mode d'installation.
@@ -92,9 +105,16 @@ LIBELLES_NODE = {
     "mise": "through mise exec node@24",
 }
 
-# L'attente du premier démarrage, en secondes. Asqatasun tire ses migrations
-# et lance deux JVM ; une machine pauvre en entropie peut prendre bien plus.
-DELAIS_PRET = {"web_check": 180, "asqatasun": 900, "wec": 120}
+# L'attente du premier démarrage, en secondes, tirée du Service de chaque
+# fiche. Asqatasun tire ses migrations et lance deux JVM ; une machine pauvre
+# en entropie peut prendre bien plus.
+DELAIS_PRET = et._Vue(
+    lambda fiches: {
+        cle: fiche.service.delai_pret
+        for cle, fiche in fiches.items()
+        if fiche.service
+    }
+)
 
 # L'attente d'un audit Asqatasun, et le rythme de son suivi.
 DELAI_AUDIT = 1800
@@ -174,50 +194,11 @@ class ExternalToolsMenuMixin:
     """
 
     def prompt_execute_external_tools(self):
-        choices = [
-            {"section": t("Website analysis")},
-            {
-                "prompt_description": t(
-                    "web-check - Domain overview (DNS, TLS, headers, ports...)"
-                )
-            },
-            {
-                "prompt_description": t(
-                    "testssl.sh - TLS/SSL configuration of a server"
-                )
-            },
-            {"prompt_description": t("Asqatasun - RGAA accessibility")},
-            {
-                "prompt_description": t(
-                    "Website Evidence Collector - Cookies, trackers, third"
-                    " parties (GDPR)"
-                )
-            },
-            {"section": t("Maintenance")},
-            {
-                "prompt_description": t(
-                    "Clean up - Data of every external tool"
-                )
-            },
-        ]
-        help_info = self.fill_help_info(choices)
-        while True:
-            status = click.prompt(help_info)
-            print()
-            if status == "0":
-                return False
-            elif status == "1":
-                self._ext_menu_web_check()
-            elif status == "2":
-                self._ext_menu_testssl()
-            elif status == "3":
-                self._ext_menu_asqatasun()
-            elif status == "4":
-                self._ext_menu_wec()
-            elif status == "5":
-                self._ext_nettoyer()
-            else:
-                print(t("Command not found !"))
+        """Le menu généré depuis les fiches : un intertitre par catégorie,
+        une entrée par outil, numérotation continue (choix_menu)."""
+        choices = choix_menu(et.registre())
+        self._lancer_par_methodes(choices, self.fill_help_info(choices))
+        return False
 
     # Une méthode par outil, pour que le fil d'Ariane nomme l'outil : il se
     # tire du nom des méthodes de la pile, et le menu compose est commun.
@@ -374,6 +355,13 @@ class ExternalToolsMenuMixin:
     @staticmethod
     def _ext_libelle(cle):
         return et.OUTILS[cle]["libelle"]
+
+    @staticmethod
+    def _ext_tr(texte):
+        """Un Texte de fiche dans la langue du CLI ; une str passe par t()."""
+        if isinstance(texte, str):
+            return t(texte)
+        return tr(texte, get_lang())
 
     def _ext_oui(self, question, defaut=False):
         """La réponse à une question fermée ; `question` porte son suffixe
@@ -648,6 +636,13 @@ class ExternalToolsMenuMixin:
             if options is None:
                 return False
             nouvelles.update(options)
+        else:
+            options = self._ext_options_service(
+                fiche, cle, interface, ports, ancien
+            )
+            if options is None:
+                return False
+            nouvelles.update(options)
         valeurs = et.fusionner_env(ancien, nouvelles)
         et.copier_gabarit(cle)
         chemin = et.ecrire_env(
@@ -724,9 +719,19 @@ class ExternalToolsMenuMixin:
                 print(
                     f"⚠ {t('The service will be reachable from other machines.')}"
                 )
-                if cle == "wec" and not self._ext_wec_exposer():
+                if not self._ext_exposition_confirmee(cle):
                     continue
             return interface
+
+    def _ext_exposition_confirmee(self, cle):
+        """True si l'interface du service peut s'exposer : sans garde
+        (exposition_confirmee), l'opérateur le confirme."""
+        if cle == "wec":
+            return self._ext_wec_exposer()
+        fiche = et.registre().get(cle)
+        if fiche and fiche.service and fiche.service.exposition_confirmee:
+            return self._ext_exposer(cle)
+        return True
 
     def _ext_wec_exposer(self):
         """La mise en garde de l'interface web du collecteur exposée."""
@@ -819,7 +824,8 @@ class ExternalToolsMenuMixin:
                 )
             while True:
                 texte = click.prompt(
-                    f"{t(LIBELLES_PORT[variable])} ({t('0 to cancel')})",
+                    f"{self._ext_tr(LIBELLES_PORT[variable])}"
+                    f" ({t('0 to cancel')})",
                     default=str(propose),
                 ).strip()
                 if texte == "0":
@@ -902,6 +908,57 @@ class ExternalToolsMenuMixin:
             # La liste que ce menu avait posée pour une exposition au
             # réseau ; une liste écrite à la main reste.
             nouvelles["API_BLOCKED_HOSTS"] = None
+        return nouvelles
+
+    def _ext_options_service(self, fiche, cle, interface, ports, ancien):
+        """Les secrets tirés une fois et les variables calculées d'un
+        service générique ; None si l'opérateur renonce.
+
+        Un secret absent du .env alors qu'un volume du projet existe ne se
+        tire pas sans confirmation : le volume garde le secret de son
+        premier démarrage, que le nouveau ne rouvrirait pas.
+        """
+        service = et.registre()[cle].service
+        nouvelles = {}
+        manquants = [s for s in service.secrets if not ancien.get(s.variable)]
+        if manquants:
+            volumes = container_runtime.ressources_projet(
+                fiche, service.projet, lanceur=et.lancer_silencieux
+            ).get("volume", [])
+            if volumes:
+                print(
+                    "⚠ "
+                    + t(
+                        "A volume of an earlier deployment exists, and the"
+                        " secrets it was created with left with the"
+                        " configuration:"
+                    )
+                    + f" {', '.join(volumes)}"
+                )
+                print(
+                    "  "
+                    + t(
+                        "Delete the volumes first (Delete data), or the"
+                        " service may not start."
+                    )
+                )
+                if not self._ext_oui(t("Deploy anyway? (y/N): "), False):
+                    return None
+            for secret in manquants:
+                nouvelles[secret.variable] = et.mot_de_passe(secret.longueur)
+        if service.env:
+            hote = et.adresse_cliente(interface)
+            nouvelles.update(
+                service.env(
+                    {
+                        "interface": interface,
+                        "ports": dict(ports),
+                        "ancien": dict(ancien),
+                        "url": f"http://{hote}:{ports[service.port_web]}/",
+                    }
+                )
+                or {}
+            )
         return nouvelles
 
     def _ext_avertir_asqatasun(self):
@@ -1037,6 +1094,16 @@ class ExternalToolsMenuMixin:
                 )
             else:
                 self._ext_avertir_admin_defaut()
+        fiche = et.registre().get(cle)
+        admin = fiche.service.admin if fiche and fiche.service else None
+        if admin:
+            print(f"  {self._ext_tr(admin.indice)}")
+            if admin.variable:
+                print(
+                    f"  {t('Account:')} {admin.compte or '?'} —"
+                    f" {t('password:')} {admin.variable}"
+                    f" ({et.chemin_env(cle)})"
+                )
         return pret
 
     def _ext_avertir_admin_defaut(self):
@@ -1234,6 +1301,8 @@ class ExternalToolsMenuMixin:
         return env if self._ext_demarrer(cle) else None
 
     def _ext_analyser(self, cle):
+        if cle not in ("web_check", "asqatasun"):
+            return self._ext_service_analyser(cle)
         env = self._ext_service_pret(cle)
         if env is None:
             return
@@ -1417,7 +1486,8 @@ class ExternalToolsMenuMixin:
         une taille None reste inconnue ; « fiche » est le moteur qui porte
         un volume ou une image, None pour un fichier.
 
-        Les rapports ne sont jamais pré-cochés. La configuration d'un
+        Les rapports et les scripts de l'opérateur ne sont jamais
+        pré-cochés. La configuration d'un
         service déployé ne l'est pas quand aucun moteur ne répond : ses
         conteneurs ne se vérifient pas.
         """
@@ -1477,7 +1547,9 @@ class ExternalToolsMenuMixin:
                 and et.deploye(cle)
             )
             element["coche"] = bool(
-                coches and element["categorie"] != "rapports" and not aveugle
+                coches
+                and element["categorie"] not in ("rapports", "scenarios")
+                and not aveugle
             )
         return elements
 
@@ -1710,8 +1782,9 @@ class ExternalToolsMenuMixin:
             if categorie == "install":
                 # Le mode qui reposait sur cette installation n'a plus de
                 # sens : il se redemandera.
-                mode = et.mode_retenu(cle)
-                if (cle, mode) in (("testssl", "source"), ("wec", "npm")):
+                fiche = et.registre()[cle]
+                locaux = [m.nom for m in fiche.modes if m.TYPE in TYPES_LOCAUX]
+                if et.mode_retenu(cle) in locaux:
                     et.retenir(cle, mode=None, node=None)
             elif categorie == "config" and et.lu(cle, "moteur"):
                 # Sans configuration, plus de déploiement : le prochain

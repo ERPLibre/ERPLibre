@@ -511,21 +511,115 @@ class TestContainerMenuNumbering(MenuCoherence, unittest.TestCase):
     }
 
 
-class TestExternalToolsMenuNumbering(MenuCoherence, unittest.TestCase):
-    """Le menu des outils externes : un outil par entrée, puis le
-    nettoyage de tous."""
+class TestExternalToolsMenuNumbering(unittest.TestCase):
+    """Le menu des outils externes, généré par choix_menu depuis les
+    fiches : un intertitre par catégorie dans l'ordre de CATEGORIES, chaque
+    outil une fois, chaque méthode présente sur TODO, le nettoyage en
+    dernier."""
 
-    SOURCE = TODO_DIR / "external_tools_menu.py"
-    ENTRY = "def prompt_execute_external_tools(self):"
-    END = "def _ext_menu_web_check(self):"
+    def setUp(self):
+        from script.todo.external_tools_spec import CATEGORIES
+        from script.todo.external_tools_specs import REGISTRE, choix_menu
+        from script.todo.todo_i18n import t
+
+        self.registre = REGISTRE
+        self.choix = choix_menu(REGISTRE)
+        self.titres = [t(titre) for _, titre in CATEGORIES]
+        self.t = t
+
+    def test_les_intertitres_suivent_l_ordre_des_categories(self):
+        sections = [c["section"] for c in self.choix if "section" in c]
+        self.assertEqual(sections[-1], self.t("Maintenance"))
+        rangs = [self.titres.index(s) for s in sections[:-1]]
+        self.assertEqual(rangs, sorted(rangs))
+        self.assertEqual(len(rangs), len(set(rangs)))
+
+    def test_chaque_outil_apparait_une_fois(self):
+        cles = [
+            c["kwargs"]["cle"]
+            for c in self.choix
+            if c.get("method") == "_ext_outil"
+        ]
+        self.assertEqual(sorted(cles), sorted(self.registre))
+
+    def test_chaque_methode_existe_sur_todo(self):
+        from script.todo.todo import TODO
+
+        for entree in self.choix:
+            if "section" in entree:
+                continue
+            self.assertTrue(hasattr(TODO, entree["method"]), entree)
+
+    def test_le_nettoyage_vient_en_dernier(self):
+        dernier = self.choix[-1]
+        self.assertEqual(dernier["method"], "_ext_nettoyer")
+        self.assertTrue(
+            dernier["prompt_description_key"].startswith("Clean up")
+        )
+
+    def test_la_numerotation_est_continue_entre_les_sections(self):
+        """fill_help_info ne numérote que les commandes : [1] à [n] sans
+        trou, quelles que soient les catégories vides."""
+        from unittest import mock
+
+        from script.todo.todo import TODO
+
+        todo = TODO.__new__(TODO)
+        with mock.patch.object(TODO, "_menu_header", return_value=""):
+            texte = todo.fill_help_info(self.choix)
+        commandes = [c for c in self.choix if "section" not in c]
+        numeros = [
+            int(n) for n in re.findall(r"^\[(\d+)\]", texte, re.M) if n != "0"
+        ]
+        self.assertEqual(numeros, list(range(1, len(commandes) + 1)))
+
+    def test_le_menu_passe_par_le_lanceur_qui_transmet_les_kwargs(self):
+        source = (TODO_DIR / "todo.py").read_text(encoding="utf-8")
+        debut = source.index("def _lancer_par_methodes(")
+        corps = source[debut : source.index("\n    def ", debut + 1)]
+        self.assertIn('**instance.get("kwargs", {})', corps)
+
+
+class TestExternalToolsCliMenuNumbering(MenuCoherence, unittest.TestCase):
+    """Le menu générique d'une ligne de commande (genre « cli »)."""
+
+    SOURCE = TODO_DIR / "external_tools_generique.py"
+    ENTRY = "def _ext_menu_cli(self, cle):"
+    END = "def _ext_menu_cli_service(self, cle):"
     MINIMUM = 4
 
     EXPECTED = {
-        "web-check": "_ext_menu_web_check",
-        "testssl.sh": "_ext_menu_testssl",
-        "Asqatasun": "_ext_menu_asqatasun",
-        "Website Evidence Collector": "_ext_menu_wec",
-        "Clean up": "_ext_nettoyer",
+        "Install / choose the mode": "_ext_installer",
+        "Run an analysis": "_ext_cli_analyser",
+        "Reports": "_ext_rapports",
+        "Version and current mode": "_ext_version",
+        "Delete data": "_ext_supprimer_donnees",
+    }
+
+
+class TestExternalToolsCliServiceMenuNumbering(
+    MenuCoherence, unittest.TestCase
+):
+    """Le menu générique d'une ligne de commande avec interface web
+    (genre « cli+service »)."""
+
+    SOURCE = TODO_DIR / "external_tools_generique.py"
+    ENTRY = "def _ext_menu_cli_service(self, cle):"
+    END = "def _ext_libelle_mode(self, mode):"
+    MINIMUM = 10
+
+    EXPECTED = {
+        "Install / choose the mode": "_ext_installer",
+        "Run an analysis": "_ext_cli_analyser",
+        "Reports": "_ext_rapports",
+        "Web interface - deploy": "_ext_deployer",
+        "Web interface - start": "_ext_demarrer",
+        "Web interface - stop": "_ext_arreter",
+        "Web interface - open": "_ext_ouvrir",
+        "Web interface - status": "_ext_etat",
+        "Web interface - remove": "_ext_retirer",
+        "Version and current mode": "_ext_version",
+        "Delete data": "_ext_supprimer_donnees",
     }
 
 

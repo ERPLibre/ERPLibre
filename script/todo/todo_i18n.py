@@ -27465,6 +27465,411 @@ TRANSLATIONS = {
         "fr": "par mise exec node@24",
         "en": "through mise exec node@24",
     },
+    # External tools: generic engine (script/todo/external_tools_generique.py)
+    "A volume of an earlier deployment exists, and the secrets it was created with left with the configuration:": {
+        "fr": "Un volume d'un déploiement précédent existe, et les secrets avec lesquels il a été créé sont partis avec la configuration :",
+        "en": "A volume of an earlier deployment exists, and the secrets it was created with left with the configuration:",
+    },
+    "Above the cap:": {
+        "fr": "Au-delà du plafond :",
+        "en": "Above the cap:",
+    },
+    "Accessibility": {
+        "fr": "Accessibilité",
+        "en": "Accessibility",
+    },
+    "Active security (authorised targets)": {
+        "fr": "Sécurité active (cibles autorisées)",
+        "en": "Active security (authorised targets)",
+    },
+    "Answer y or n:": {
+        "fr": "Répondre o ou n :",
+        "en": "Answer y or n:",
+    },
+    "Audience and monitoring (your own sites)": {
+        "fr": "Audience et surveillance (vos propres sites)",
+        "en": "Audience and monitoring (your own sites)",
+    },
+    "Builds {image}: a few minutes, once.": {
+        "fr": "Construit {image} : quelques minutes, une fois.",
+        "en": "Builds {image}: a few minutes, once.",
+    },
+    "Checksum mismatch: the file is deleted.": {
+        "fr": "Somme de contrôle différente : le fichier est effacé.",
+        "en": "Checksum mismatch: the file is deleted.",
+    },
+    "Chromium is still not on the PATH.": {
+        "fr": "Chromium n'est toujours pas dans le PATH.",
+        "en": "Chromium is still not on the PATH.",
+    },
+    "Confirmation recorded:": {
+        "fr": "Confirmation consignée :",
+        "en": "Confirmation recorded:",
+    },
+    "Delete data - image, local installation, configuration, reports": {
+        "fr": "🗑 Supprimer les données - image, installation locale, configuration, rapports",
+        "en": "🗑 Delete data - image, local installation, configuration, reports",
+    },
+    "Delete data - image, local installation, reports": {
+        "fr": "🗑 Supprimer les données - image, installation locale, rapports",
+        "en": "🗑 Delete data - image, local installation, reports",
+    },
+    "Delete the volumes first (Delete data), or the service may not start.": {
+        "fr": "Supprimer d'abord les volumes (Supprimer les données), sinon le service risque de ne pas démarrer.",
+        "en": "Delete the volumes first (Delete data), or the service may not start.",
+    },
+    "Download it now? (Y/n): ": {
+        "fr": "Le télécharger maintenant ? (O/n) : ",
+        "en": "Download it now? (Y/n): ",
+    },
+    "Download:": {
+        "fr": "Téléchargement :",
+        "en": "Download:",
+    },
+    "Eco-design": {
+        "fr": "Écoconception",
+        "en": "Eco-design",
+    },
+    "File to analyse (path; 0 to cancel)": {
+        "fr": "Fichier à analyser (chemin ; 0 pour annuler)",
+        "en": "File to analyse (path; 0 to cancel)",
+    },
+    "General analysis": {
+        "fr": "Analyse générale",
+        "en": "General analysis",
+    },
+    "Generated scenario (from the questions)": {
+        "fr": "Scénario généré (d'après les questions)",
+        "en": "Generated scenario (from the questions)",
+    },
+    "Host to analyse (name or IP address; 0 to cancel)": {
+        "fr": "Hôte à analyser (nom ou adresse IP ; 0 pour annuler)",
+        "en": "Host to analyse (name or IP address; 0 to cancel)",
+    },
+    "Install / choose the mode": {
+        "fr": "📦 Installer / choisir le mode",
+        "en": "📦 Install / choose the mode",
+    },
+    "Install Chromium from the distribution? (y/N): ": {
+        "fr": "Installer le Chromium de la distribution ? (o/N) : ",
+        "en": "Install Chromium from the distribution? (y/N): ",
+    },
+    "Install a newer Python, or uv (it provides one under your account), or choose the container mode.": {
+        "fr": "Installer un Python plus récent, ou uv (il en fournit un sous votre compte), ou choisir le mode conteneur.",
+        "en": "Install a newer Python, or uv (it provides one under your account), or choose the container mode.",
+    },
+    "Install the package of {outil}? (y/N): ": {
+        "fr": "Installer le paquet de {outil} ? (o/N) : ",
+        "en": "Install the package of {outil}? (y/N): ",
+    },
+    "Licence:": {
+        "fr": "Licence :",
+        "en": "Licence:",
+    },
+    "Links and crawling": {
+        "fr": "Liens et exploration",
+        "en": "Links and crawling",
+    },
+    "Load testing (authorised targets)": {
+        "fr": "Test de charge (cibles autorisées)",
+        "en": "Load testing (authorised targets)",
+    },
+    "No Chromium of the distribution on the PATH (chromium, chromium-browser); Google Chrome is never used.": {
+        "fr": "Aucun Chromium de la distribution dans le PATH (chromium, chromium-browser) ; Google Chrome n'est jamais employé.",
+        "en": "No Chromium of the distribution on the PATH (chromium, chromium-browser); Google Chrome is never used.",
+    },
+    "No host to confirm in the target.": {
+        "fr": "Aucun hôte à confirmer dans la cible.",
+        "en": "No host to confirm in the target.",
+    },
+    "No package for macOS: choose another mode.": {
+        "fr": "Aucun paquet pour macOS : choisir un autre mode.",
+        "en": "No package for macOS: choose another mode.",
+    },
+    "No published build for this architecture: {arch}.": {
+        "fr": "Aucune version publiée pour cette architecture : {arch}.",
+        "en": "No published build for this architecture: {arch}.",
+    },
+    "No report yet.": {
+        "fr": "Aucun rapport pour l'instant.",
+        "en": "No report yet.",
+    },
+    "Node {min} or later is missing: mise exec {spec} will install it under your account.": {
+        "fr": "Node {min} ou plus récent manque : mise exec {spec} l'installera sous votre compte.",
+        "en": "Node {min} or later is missing: mise exec {spec} will install it under your account.",
+    },
+    "Not a duration (e.g. 30s, 5m, 1h):": {
+        "fr": "Pas une durée (ex. 30s, 5m, 1h) :",
+        "en": "Not a duration (e.g. 30s, 5m, 1h):",
+    },
+    "Not a readable file:": {
+        "fr": "Pas un fichier lisible :",
+        "en": "Not a readable file:",
+    },
+    "Not one of the choices:": {
+        "fr": "Pas l'un des choix :",
+        "en": "Not one of the choices:",
+    },
+    "Not the same host: not launched.": {
+        "fr": "Pas le même hôte : rien n'est lancé.",
+        "en": "Not the same host: not launched.",
+    },
+    "Nothing typed: not launched.": {
+        "fr": "Rien de saisi : rien n'est lancé.",
+        "en": "Nothing typed: not launched.",
+    },
+    "On Ubuntu this package installs the snap: the container mode avoids it.": {
+        "fr": "Sous Ubuntu, ce paquet installe le snap : le mode conteneur l'évite.",
+        "en": "On Ubuntu this package installs the snap: the container mode avoids it.",
+    },
+    "Only systems you own or have written authorisation for.": {
+        "fr": "Seulement un système qui vous appartient ou dont vous avez l'autorisation écrite.",
+        "en": "Only systems you own or have written authorisation for.",
+    },
+    "Options (Enter keeps the default, Ctrl+C cancels):": {
+        "fr": "Options (Entrée garde le défaut, Ctrl+C annule) :",
+        "en": "Options (Enter keeps the default, Ctrl+C cancels):",
+    },
+    "Performance": {
+        "fr": "Performance",
+        "en": "Performance",
+    },
+    "Privacy": {
+        "fr": "Vie privée",
+        "en": "Privacy",
+    },
+    "Project:": {
+        "fr": "Projet :",
+        "en": "Project:",
+    },
+    "Python virtual environment": {
+        "fr": "environnement virtuel Python",
+        "en": "Python virtual environment",
+    },
+    "Python {min} or later is needed; the newest here is {version}.": {
+        "fr": "Python {min} ou plus récent est requis ; le plus récent ici est {version}.",
+        "en": "Python {min} or later is needed; the newest here is {version}.",
+    },
+    "Refused without a terminal: the confirmation is typed by hand, each time.": {
+        "fr": "Refusé sans terminal : la confirmation se tape à la main, à chaque fois.",
+        "en": "Refused without a terminal: the confirmation is typed by hand, each time.",
+    },
+    "Reports - the latest ones": {
+        "fr": "📂 Rapports - les plus récents",
+        "en": "📂 Reports - the latest ones",
+    },
+    "Reports:": {
+        "fr": "Rapports :",
+        "en": "Reports:",
+    },
+    "Resolved addresses:": {
+        "fr": "Adresses résolues :",
+        "en": "Resolved addresses:",
+    },
+    "Retype the host exactly to confirm:": {
+        "fr": "Retaper l'hôte à l'identique pour confirmer :",
+        "en": "Retype the host exactly to confirm:",
+    },
+    "Ruby (gem) is missing: install Ruby first.": {
+        "fr": "Ruby (gem) manque : installer Ruby d'abord.",
+        "en": "Ruby (gem) is missing: install Ruby first.",
+    },
+    "Ruby gems in a private GEM_HOME": {
+        "fr": "gems Ruby dans un GEM_HOME privé",
+        "en": "Ruby gems in a private GEM_HOME",
+    },
+    "Ruby gems in its private folder, nothing global": {
+        "fr": "des gems Ruby dans son dossier privé, rien de global",
+        "en": "Ruby gems in its private folder, nothing global",
+    },
+    "Run an analysis - report in reports/": {
+        "fr": "🔍 Lancer une analyse - rapport dans reports/",
+        "en": "🔍 Run an analysis - report in reports/",
+    },
+    "Scenario:": {
+        "fr": "Scénario :",
+        "en": "Scenario:",
+    },
+    "Target:": {
+        "fr": "Cible :",
+        "en": "Target:",
+    },
+    "The Dockerfile of this tool is missing.": {
+        "fr": "Le Dockerfile de cet outil manque.",
+        "en": "The Dockerfile of this tool is missing.",
+    },
+    "The binary could not be extracted:": {
+        "fr": "Le binaire n'a pas pu être extrait :",
+        "en": "The binary could not be extracted:",
+    },
+    "The download failed:": {
+        "fr": "Le téléchargement a échoué :",
+        "en": "The download failed:",
+    },
+    "The installation failed.": {
+        "fr": "L'installation a échoué.",
+        "en": "The installation failed.",
+    },
+    "The local image is not built yet.": {
+        "fr": "L'image locale n'est pas encore construite.",
+        "en": "The local image is not built yet.",
+    },
+    "The tool sheet could not build the command:": {
+        "fr": "La fiche de l'outil n'a pas pu construire la commande :",
+        "en": "The tool sheet could not build the command:",
+    },
+    "The web interface of {outil} has no account and no guard: anyone who reaches it uses it from this machine.": {
+        "fr": "L'interface web de {outil} n'a ni compte ni garde : quiconque la joint s'en sert depuis cette machine.",
+        "en": "The web interface of {outil} has no account and no guard: anyone who reaches it uses it from this machine.",
+    },
+    "This Chromium is the snap: its confinement often blocks a driven browser; the container mode avoids it.": {
+        "fr": "Ce Chromium est le snap : son confinement bloque souvent un navigateur piloté ; le mode conteneur l'évite.",
+        "en": "This Chromium is the snap: its confinement often blocks a driven browser; the container mode avoids it.",
+    },
+    "This distribution does not package {outil}: choose another mode.": {
+        "fr": "Cette distribution n'empaquette pas {outil} : choisir un autre mode.",
+        "en": "This distribution does not package {outil}: choose another mode.",
+    },
+    "Unsupported character:": {
+        "fr": "Caractère non pris en charge :",
+        "en": "Unsupported character:",
+    },
+    "Cannot start with '-' (read as an option of the tool):": {
+        "fr": "Ne peut commencer par « - » (lu comme une option de l'outil) :",
+        "en": "Cannot start with '-' (read as an option of the tool):",
+    },
+    "The file could not be copied for the container:": {
+        "fr": "Le fichier n'a pas pu être copié pour le conteneur :",
+        "en": "The file could not be copied for the container:",
+    },
+    "Copy of the file for the container:": {
+        "fr": "Copie du fichier pour le conteneur :",
+        "en": "Copy of the file for the container:",
+    },
+    "Could not remove the copy:": {
+        "fr": "La copie n'a pas pu être retirée :",
+        "en": "Could not remove the copy:",
+    },
+    "Use it anyway? (y/N): ": {
+        "fr": "L'employer quand même ? (o/N) : ",
+        "en": "Use it anyway? (y/N): ",
+    },
+    "Web interface - deploy / redeploy (interface, ports)": {
+        "fr": "🚀 Interface web - déployer / redéployer (interface, ports)",
+        "en": "🚀 Web interface - deploy / redeploy (interface, ports)",
+    },
+    "Web interface - remove the containers, keep the data": {
+        "fr": "🛑 Interface web - retirer les conteneurs, garder les données",
+        "en": "🛑 Web interface - remove the containers, keep the data",
+    },
+    "Web interface - start": {
+        "fr": "🟢 Interface web - démarrer",
+        "en": "🟢 Web interface - start",
+    },
+    "Your own scripts ({ext}) go in:": {
+        "fr": "Vos propres scripts ({ext}) vont dans :",
+        "en": "Your own scripts ({ext}) go in:",
+    },
+    "a Python environment in its private folder, no sudo": {
+        "fr": "un environnement Python dans son dossier privé, sans sudo",
+        "en": "a Python environment in its private folder, no sudo",
+    },
+    "a pinned release checked by sha256, in its private folder": {
+        "fr": "une version épinglée vérifiée par sha256, dans son dossier privé",
+        "en": "a pinned release checked by sha256, in its private folder",
+    },
+    "a shallow clone of a pinned reference, in its private folder": {
+        "fr": "un clone superficiel d'une référence épinglée, dans son dossier privé",
+        "en": "a shallow clone of a pinned reference, in its private folder",
+    },
+    "an image built here from its versioned Dockerfile": {
+        "fr": "une image construite ici depuis son Dockerfile versionné",
+        "en": "an image built here from its versioned Dockerfile",
+    },
+    "an npm project in its private folder, nothing global": {
+        "fr": "un projet npm dans son dossier privé, rien de global",
+        "en": "an npm project in its private folder, nothing global",
+    },
+    "cap": {
+        "fr": "plafond",
+        "en": "cap",
+    },
+    "image built here (Debian Chromium)": {
+        "fr": "image construite ici (Chromium de Debian)",
+        "en": "image built here (Debian Chromium)",
+    },
+    "image built on first use": {
+        "fr": "image construite au premier usage",
+        "en": "image built on first use",
+    },
+    "intrusive: authorised targets only": {
+        "fr": "intrusif : cibles autorisées seulement",
+        "en": "intrusive: authorised targets only",
+    },
+    "macOS: brew install --cask chromium": {
+        "fr": "macOS : brew install --cask chromium",
+        "en": "macOS: brew install --cask chromium",
+    },
+    "no published build for this architecture": {
+        "fr": "aucune version publiée pour cette architecture",
+        "en": "no published build for this architecture",
+    },
+    "password:": {
+        "fr": "mot de passe :",
+        "en": "password:",
+    },
+    "received": {
+        "fr": "reçue",
+        "en": "received",
+    },
+    "static binary, checked by sha256": {
+        "fr": "binaire statique, vérifié par sha256",
+        "en": "static binary, checked by sha256",
+    },
+    "sudo, the distribution's version": {
+        "fr": "sudo, la version de la distribution",
+        "en": "sudo, the distribution's version",
+    },
+    "the published image, pinned": {
+        "fr": "l'image publiée, épinglée",
+        "en": "the published image, pinned",
+    },
+    "uv creates the environment; it may download Python {min} under your account.": {
+        "fr": "uv crée l'environnement ; il peut télécharger Python {min} sous votre compte.",
+        "en": "uv creates the environment; it may download Python {min} under your account.",
+    },
+    "your scripts (scenarios)": {
+        "fr": "vos scripts (scénarios)",
+        "en": "your scripts (scenarios)",
+    },
+    "{min} or later is needed": {
+        "fr": "{min} ou plus récent est requis",
+        "en": "{min} or later is needed",
+    },
+    "{outil} ended with code {code}: the report may be incomplete.": {
+        "fr": "{outil} s'est terminé avec le code {code} : le rapport est peut-être incomplet.",
+        "en": "{outil} ended with code {code}: the report may be incomplete.",
+    },
+    "{outil} has no analysis from TODO: open its web interface.": {
+        "fr": "{outil} n'a pas d'analyse depuis TODO : ouvrir son interface web.",
+        "en": "{outil} has no analysis from TODO: open its web interface.",
+    },
+    "{outil} is intrusive: it loads or probes its target.": {
+        "fr": "{outil} est intrusif : il charge ou sonde sa cible.",
+        "en": "{outil} is intrusive: it loads or probes its target.",
+    },
+    "{outil} is missing after the installation.": {
+        "fr": "{outil} manque après l'installation.",
+        "en": "{outil} is missing after the installation.",
+    },
+    "not installed yet": {
+        "fr": "pas encore installé",
+        "en": "not installed yet",
+    },
+    "{outil} of the remembered mode is missing: choose Install.": {
+        "fr": "{outil} du mode retenu manque : choisir Installer.",
+        "en": "{outil} of the remembered mode is missing: choose Install.",
+    },
 }
 
 
