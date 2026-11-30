@@ -44,6 +44,7 @@ new_path = os.path.normpath(
 sys.path.append(new_path)
 
 from script.git import (  # noqa: E402
+    freeze_resolution,
     git_freeze_diff,
     git_freeze_manifest,
     manifest_freeze,
@@ -131,9 +132,9 @@ def libelle_mode(etat):
 
 
 def gel_des_sources(racine=RACINE, odoo_version=None):
-    """(gelés, total) des projets des fichiers que le gel écrit — ceux de
-    `odoo_version` (« 18.0 »), par défaut de la version d'Odoo active —, ou
-    None illisible.
+    """(gelés, total) des projets des fichiers dont la fusion applique le
+    gel — ceux de `odoo_version` (« 18.0 »), par défaut de la version d'Odoo
+    active, puis ceux des versions installées —, ou None illisible.
 
     Un projet est gelé quand l'un de ses fichiers lui donne
     « freeze-revision ». Les chemins des sources sont relatifs à la racine
@@ -144,7 +145,7 @@ def gel_des_sources(racine=RACINE, odoo_version=None):
     try:
         os.chdir(racine)
         definitions = git_freeze_manifest.read_sources(
-            git_freeze_manifest.freeze_sources(odoo_version)
+            git_freeze_manifest.honored_freeze_sources(odoo_version)
         )
     except OSError:
         return None
@@ -158,19 +159,23 @@ def gel_des_sources(racine=RACINE, odoo_version=None):
     return len(geles), len(definitions)
 
 
-def ligne_du_gel(sources, forks):
+def ligne_du_gel(sources, forks, versions=()):
     """La ligne d'en-tête du gel des fichiers de `manifest/`, ou None.
 
     `sources` vient de `gel_des_sources`, `forks` d'`etat_forks`. La ligne
     compte les projets gelés, puis les forks dont le gel a écrit la base
     amont dans « fork-upstream-freeze-revision » : la lire ne coûte aucun
-    réseau. Sans `sources`, pas de ligne.
+    réseau. `versions`, les versions d'Odoo dont le compte réunit les
+    fichiers, ne s'affiche que s'il y en a plusieurs. Sans `sources`, pas de
+    ligne.
     """
     if not sources:
         return None
     ligne = (
         f"   {t('Frozen in the manifest files:')} {sources[0]}/{sources[1]}"
     )
+    if len(versions) > 1:
+        ligne += f" (Odoo {', '.join(versions)})"
     if forks:
         avec = len([f for f in forks if f.get("base_gelee")])
         ligne += f" · {avec}/{len(forks)} {t('forks with upstream base')}"
@@ -207,7 +212,11 @@ class GitRepoMenuMixin:
             f"   Odoo {version} · {len(forks)} {t('forks')}"
             f" · {libelle_mode(etat_manifeste_local())}"
         )
-        ligne = ligne_du_gel(gel_des_sources(), forks)
+        ligne = ligne_du_gel(
+            gel_des_sources(),
+            forks,
+            git_freeze_manifest.honored_versions(racine=RACINE),
+        )
         if ligne:
             print(ligne)
         choices = [
@@ -293,6 +302,8 @@ class GitRepoMenuMixin:
         effet qu'après une reconfiguration, et l'entrée voisine est là pour
         cela.
         """
+        if not self._git_repo_synchro_sure(gel=False):
+            return 1
         parallele = os.cpu_count() or 4
         cmd = f"{REPO_BIN} sync -c -j{parallele}"
         print(f"  {t('Will execute:')} {cmd}")
@@ -304,6 +315,27 @@ class GitRepoMenuMixin:
         else:
             print(f"✅ {t('Repositories synchronized.')}")
         return status
+
+    def _git_repo_synchro_sure(self, gel):
+        """Vrai si « repo sync » ne ferait perdre de commit à aucun dépôt.
+
+        Lit l'état des clones à l'instant (`freeze_resolution.
+        depots_en_danger`, `gel` pour une synchronisation sur les commits
+        gelés) : une HEAD détachée dont rien d'autre ne tient les commits,
+        ou une branche de suivi que git-repo réinitialiserait. Sinon, liste
+        ces dépôts avec la commande qui met leurs commits sur une branche à
+        soi, et rend faux : rien n'est lancé."""
+        print(f"  {t('Checking that the sync discards no local commit…')}")
+        perdus = freeze_resolution.depots_en_danger(RACINE, gel=gel)
+        if not perdus:
+            return True
+        print(
+            f"❌ {t('Local commits nothing else holds would be discarded by the sync. Put them on a branch of your own first:')}"
+        )
+        for d in perdus:
+            print(f"   git -C {d['path']} switch -c <branch>")
+        print(f"↩️  {t('Nothing changed.')}")
+        return False
 
     def _git_repo_reconfigurer(self, freeze=False):
         """Régénère le manifeste local, puis synchronise.
@@ -324,6 +356,8 @@ class GitRepoMenuMixin:
                 print(f"⚠  {t('No commit is frozen in the manifest files.')}")
                 print(f"   {t('Freeze the versions first.')}")
                 return 1
+        if not self._git_repo_synchro_sure(gel=freeze):
+            return 1
         cmd = "make repo_configure_all"
         if freeze:
             cmd += " FREEZE=1"
@@ -1153,6 +1187,18 @@ class GitRepoMenuMixin:
         relire ; le second fetch ne rapatrie que ce qui a bougé depuis le
         premier.
 
+        Quand `.repo/installed_odoo_version.txt` liste d'autres versions que
+        l'active, il demande s'il les gèle aussi (« --all-versions »), non
+        par défaut : la fusion applique leur gel comme celui de l'active, et
+        un checkout de migration se gèle ainsi d'un coup.
+
+        Il demande ensuite s'il gèle aussi la branche de chaque clone
+        (« --branches »), non par défaut : un clone extrait sur une branche
+        autre que celle du manifeste la donne à « revision ». Une branche
+        absente de son remote, ou en avance sur lui, ne peut s'écrire ; le
+        menu les liste et propose de les pousser, sans force, AVANT la passe
+        à sec, qui montre alors les branches que l'écriture posera.
+
         Rend le code de sortie du script : 1 quand aucun clone n'est gelable.
         """
         script = f"{PYTHON_ERPLIBRE} {FREEZE_SCRIPT}"
@@ -1170,6 +1216,20 @@ class GitRepoMenuMixin:
                     "Querying each upstream, this takes a few seconds."
                 )
                 print(f"   {attente}")
+            versions = git_freeze_manifest.honored_versions(racine=RACINE)
+            toutes = len(versions) > 1 and click.confirm(
+                f"{t('Also freeze the installed Odoo versions?')}"
+                f" ({', '.join(versions[1:])})",
+                default=False,
+            )
+            if toutes:
+                script += " --all-versions"
+            if click.confirm(
+                t("Also freeze the branch each clone is on (revision)?"),
+                default=False,
+            ):
+                script += " --branches"
+                self._git_repo_publier_branches(toutes_versions=toutes)
         cmd = f"{script} --dry-run"
         print(f"  {t('Will execute:')} {cmd}")
         status = self.execute.exec_command_live(
@@ -1197,6 +1257,74 @@ class GitRepoMenuMixin:
         else:
             print(f"   {t('Apply with: Switch to production.')}")
         return 0
+
+    def _git_repo_publier_branches(self, toutes_versions=False):
+        """Propose de pousser les branches que le gel ne peut écrire.
+
+        Liste les branches extraites absentes de leur remote ou en avance
+        sur lui (`git_freeze_manifest.branches_a_publier`), dans les
+        fichiers que le gel écrira — ceux des versions installées aussi
+        avec `toutes_versions` —, puis demande :
+        toutes, une à une, ou aucune, aucune par défaut. Chaque push porte
+        la branche locale sur la branche homonyme du remote, jamais de
+        force. Rend le nombre de branches poussées.
+        """
+        depart = os.getcwd()
+        try:
+            os.chdir(RACINE)
+            lst = git_freeze_manifest.branches_a_publier(
+                toutes_versions=toutes_versions
+            )
+        finally:
+            os.chdir(depart)
+        if not lst:
+            return 0
+        print(
+            f"   {len(lst)}"
+            f" {t('branches are missing from their remote or behind it: the freeze cannot write them.')}"
+        )
+        for e in lst:
+            genre = (
+                t("new branch")
+                if e["motif"] == git_freeze_manifest.BRANCHE_ABSENTE
+                else t("fast-forward")
+            )
+            print(
+                f"   ▸ {e['chemin']}: {e['branche']} → {e['remote']} · {genre}"
+            )
+        choix = click.prompt(
+            f"💬 {t('Push them? all, each or none')}",
+            type=click.Choice(["all", "each", "none"]),
+            default="none",
+        )
+        if choix == "none":
+            print(
+                f"↩️  {t('Nothing pushed: these projects keep their manifest branch.')}"
+            )
+            return 0
+        poussees = 0
+        for e in lst:
+            if choix == "each" and not click.confirm(
+                f"{t('Push')} {e['branche']} ({e['chemin']}) → {e['remote']}?",
+                default=False,
+            ):
+                continue
+            code, err = git_freeze_manifest.publier_branche(
+                os.path.join(RACINE, e["chemin"]), e["remote"], e["branche"]
+            )
+            if code:
+                print(f"  ⚠  {e['chemin']}: {err[:400]}")
+                if e["motif"] == git_freeze_manifest.BRANCHE_ABSENTE:
+                    conseil = t(
+                        "If the remote already has this branch, fetch it,"
+                        " then freeze again."
+                    )
+                    print(f"     {conseil}")
+                continue
+            poussees += 1
+            print(f"  ✅ {e['chemin']}: {e['branche']}")
+        print(f"   {poussees}/{len(lst)} {t('branches pushed.')}")
+        return poussees
 
     def _git_repo_comparer(self):
         """Compare deux gels, puis ouvre l'historique d'un projet sur demande.

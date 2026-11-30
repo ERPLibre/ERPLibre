@@ -7,8 +7,8 @@
 Un CÔTÉ de la comparaison est l'un de trois états :
 
 - une révision git d'ERPLibre (HEAD, un tag, un commit) : les
-  « freeze-revision » des fichiers de `manifest/`, et du manifeste privé de
-  la version active, qu'elle a committés ;
+  « freeze-revision » des fichiers de `manifest/`, et des manifestes privés
+  des versions active et installées, qu'elle a committés ;
 - « worktree » : les mêmes fichiers sur le disque, gel écrit et peut-être
   pas encore committé ;
 - « clones » : le commit HEAD de chaque clone, l'état réel du checkout.
@@ -166,8 +166,8 @@ def merge_order(racine, fichiers):
 
 
 def _hors_manifest_dir(racine):
-    """Les fichiers que le gel écrit hors de `manifest/` : le manifeste
-    privé de la version d'Odoo active, quand il existe."""
+    """Les fichiers que le gel écrit hors de `manifest/` : les manifestes
+    privés des versions d'Odoo active et installées, quand ils existent."""
     return [
         f
         for f in freeze_sources(racine)
@@ -176,9 +176,9 @@ def _hors_manifest_dir(racine):
 
 
 def read_worktree(racine):
-    """Le gel des fichiers de `manifest/` et du manifeste privé de la
-    version active tels qu'ils sont sur le disque, réduit aux fichiers de la
-    version d'Odoo active (`freeze_sources`)."""
+    """Le gel des fichiers de `manifest/` et des manifestes privés tels
+    qu'ils sont sur le disque, réduit aux fichiers que le gel écrit pour
+    les versions active et installées (`freeze_sources`)."""
     fichiers = [
         os.path.relpath(chemin, racine)
         for chemin in glob.glob(os.path.join(racine, MANIFEST_DIR, "*.xml"))
@@ -199,10 +199,10 @@ def resolve_ref(racine, ref):
 
 
 def read_ref(racine, ref):
-    """Le gel des fichiers de `manifest/` et du manifeste privé de la
-    version active tels que `ref` les a committés, réduit aux fichiers de la
-    version d'Odoo active (`freeze_sources`) : la version active est celle
-    du checkout, pas celle de `ref`."""
+    """Le gel des fichiers de `manifest/` et des manifestes privés tels que
+    `ref` les a committés, réduit aux fichiers que le gel écrit
+    (`freeze_sources`) : les versions active et installées sont celles du
+    checkout, pas celles de `ref`."""
     code, liste = _git(
         racine,
         "ls-tree",
@@ -282,14 +282,17 @@ def read_clones(racine, definitions, jobs=None):
 
 
 def freeze_sources(racine):
-    """Les fichiers que le gel écrit (version d'Odoo active), relatifs à la
-    racine. Le répertoire courant y passe le temps de la lecture."""
+    """Les fichiers que le gel écrit pour les versions d'Odoo active et
+    installées (`git_freeze_manifest.honored_freeze_sources`), relatifs à
+    la racine. Les fragments communs, dont la fusion applique aussi le gel
+    mais que le gel n'écrit jamais, n'en font pas partie. Le répertoire
+    courant y passe le temps de la lecture."""
     from script.git import git_freeze_manifest
 
     depart = os.getcwd()
     try:
         os.chdir(racine)
-        return git_freeze_manifest.freeze_sources()
+        return git_freeze_manifest.honored_freeze_sources()
     finally:
         os.chdir(depart)
 
@@ -854,9 +857,12 @@ def head_info(racine):
 def uncommitted_freeze(racine):
     """Clés dont le gel de `manifest/` diffère de HEAD.
 
-    Le gel compte ses deux attributs : « freeze-revision » et la base amont
-    « fork-upstream-freeze-revision », qu'un gel peut réécrire seule sous
-    un commit gelé inchangé.
+    Le gel compte ses deux attributs, « freeze-revision » et la base amont
+    « fork-upstream-freeze-revision », qu'un gel peut réécrire seule sous un
+    commit gelé inchangé. La branche « revision » compte aussi, mais
+    seulement pour un projet présent des deux côtés : un gel des branches
+    la réécrit sans toucher au commit, alors qu'un projet ajouté ou retiré
+    sans gel n'est pas un gel.
     """
     try:
         engage = read_ref(racine, "HEAD")
@@ -864,13 +870,21 @@ def uncommitted_freeze(racine):
         return []
     ecrit = read_worktree(racine)
 
-    def gel(entree):
-        return (entree or {}).get("sha"), (entree or {}).get("upstream_base")
+    def differe(avant, apres):
+        avant, apres = avant or {}, apres or {}
+        if (avant.get("sha"), avant.get("upstream_base")) != (
+            apres.get("sha"),
+            apres.get("upstream_base"),
+        ):
+            return True
+        return bool(avant and apres) and (
+            avant.get("branch") != apres.get("branch")
+        )
 
     return sorted(
         c
         for c in set(engage) | set(ecrit)
-        if gel(engage.get(c)) != gel(ecrit.get(c))
+        if differe(engage.get(c), ecrit.get(c))
     )
 
 

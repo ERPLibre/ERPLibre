@@ -37,6 +37,7 @@ import shlex
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -1154,23 +1155,34 @@ def verifier_manifeste(ctx):
     if hors_gel:
         resume += f" · {len(hors_gel)} {t('off the freeze')}"
         details += hors_gel
-    resolutions = resolutions_gel(
-        ctx, depots, donnees.get("mode") == "frozen"
-    )
-    if perimes:
+    resolutions = resolutions_gel(ctx, depots, donnees.get("mode") == "frozen")
+    # Régénérer passe avant « Mettre à jour le gel avec HEAD », que
+    # `resolutions_gel` propose aussi pour un dépôt en avance : en checkout
+    # gelé, c'est le dépôt qui revient au gel, pas le gel qui avance.
+    a_epingler = non_epingles(donnees)
+    if perimes or a_epingler:
+        lignes = []
+        if perimes:
+            lignes.append(
+                t(
+                    "In a frozen checkout, the local manifest still targets an older freeze than manifest/: it was generated before the last freeze. The same command as Git repository › Repo › Switch to production writes it again from manifest/, then repo sync puts each repository of the checkout on its frozen commit, not only those below; a repository with modified files makes the sync fail without being overwritten."
+                )
+            )
+        if a_epingler:
+            lignes.append(
+                t(
+                    "In a frozen checkout, the local manifest lets repositories frozen in manifest/ follow their branch, and they are off their freeze: it was generated without that freeze. Git repository › Repo › Switch to production writes it again from manifest/ and puts them back on their frozen commit, without changing the freeze; a repository with modified files makes the sync fail without being overwritten."
+                )
+            )
+        vises = perimes + a_epingler
         resolutions.insert(
             0,
             Resolution(
                 REGENERER,
                 f"{t('📌 Switch to production: each repository on its frozen commit')}"
                 f" ({COMMANDE_REGENERER})",
-                [
-                    t(
-                        "In a frozen checkout, the local manifest still targets an older freeze than manifest/: it was generated before the last freeze. The same command as Git repository › Repo › Switch to production writes it again from manifest/, then repo sync puts each repository of the checkout on its frozen commit, not only those below; a repository with modified files makes the sync fail without being overwritten."
-                    )
-                ]
-                + [f"   {d.get('path')}" for d in perimes],
-                perimes,
+                lignes + [f"   {d.get('path')}" for d in vises],
+                vises,
             ),
         )
     if details:
@@ -1181,7 +1193,9 @@ def verifier_manifeste(ctx):
 
 
 REGENERER = "regenerer"
+VOIR_MODIFS = "voir_modifs"
 COMMANDE_REGENERER = "make repo_configure_all FREEZE=1"
+MESSAGE_COMMITS_EN_DANGER = "Local commits nothing else holds would be discarded by the sync. Put them on a branch of your own first:"
 
 
 def manifeste_perime(donnees):
@@ -1201,6 +1215,25 @@ def manifeste_perime(donnees):
         if d.get("freeze_revision")
         and manifest_freeze.is_sha((d.get("revision") or "").lower())
         and d["revision"].lower() != d["freeze_revision"].lower()
+    ]
+
+
+def non_epingles(donnees):
+    """Les dépôts gelés dans `manifest/` que le manifeste local, en checkout
+    gelé, laisse suivre leur branche (sa cible n'est pas un commit) et qui
+    ne sont pas sur leur gel. Le manifeste local a été généré sans ce gel :
+    le régénérer les y pose. Hors d'un checkout gelé, suivre sa branche est
+    la règle : aucun n'est rendu."""
+    from script.git import manifest_freeze
+
+    if donnees.get("mode") != "frozen":
+        return []
+    return [
+        d
+        for d in donnees.get("repos") or []
+        if d.get("freeze_revision")
+        and not manifest_freeze.is_sha((d.get("revision") or "").lower())
+        and freeze_resolution.hors_gel(d)
     ]
 
 
@@ -1239,19 +1272,46 @@ def resolutions_gel(ctx, depots, gele):
 
     classes = freeze_resolution.classer(candidats, est_sale)
     resolutions = []
-    remettre = classes[freeze_resolution.REMETTRE]
+    # En checkout gelé, un dépôt en avance sur son gel ou divergé revient
+    # d'abord à son gel, comme en production ; avancer le gel reste proposé
+    # ensuite au dépôt en avance, et le divergé garde sa commande de
+    # comparaison. Une HEAD détachée dont rien d'autre ne tient les commits
+    # est refusée au moment d'agir (`freeze_resolution.remettre_au_gel`),
+    # dépôt par dépôt.
+    en_avance = [
+        d
+        for d in classes[freeze_resolution.MAJ_GEL]
+        if gele and d.get("freeze_revision")
+    ]
+    decales = [
+        d
+        for d in classes[freeze_resolution.MANUELS]
+        if gele
+        and d.get("freeze_revision")
+        and freeze_resolution.hors_gel(d) == "decale"
+    ]
+    remettre = classes[freeze_resolution.REMETTRE] + en_avance + decales
     if remettre:
+        lignes = [
+            t(
+                "Moves these clones only: the local manifest is not updated, so the next sync puts them back on what it targets; Switch to production updates it."
+            ),
+            t(
+                "Behind their freeze, or missing the frozen commit: HEAD is detached on the frozen commit, fetched first from the manifest URL when the clone lacks it."
+            ),
+        ]
+        if en_avance or decales:
+            lignes.append(
+                t(
+                    "In a frozen checkout, a repository ahead of or diverged from its freeze comes back to it the same way, as in production; its branch keeps its commits, and a detached HEAD whose commits nothing else holds is refused."
+                )
+            )
         resolutions.append(
             Resolution(
                 freeze_resolution.REMETTRE,
-                f"🧊 {t('Put back on the freeze:')} {len(remettre)}"
+                f"📍 {t('Put back on the freeze:')} {len(remettre)}"
                 f" {t('repositories')}",
-                [
-                    t(
-                        "Behind their freeze, or missing the frozen commit: HEAD is detached on the frozen commit, fetched first from the manifest URL when the clone lacks it."
-                    )
-                ]
-                + [_ligne_gel(d) for d in remettre],
+                lignes + [_ligne_gel(d) for d in remettre],
                 remettre,
             )
         )
@@ -1271,20 +1331,47 @@ def resolutions_gel(ctx, depots, gele):
                 maj,
             )
         )
-    if classes[freeze_resolution.SALES]:
+    sales = classes[freeze_resolution.SALES]
+    if sales:
+        resolutions.append(
+            Resolution(
+                VOIR_MODIFS,
+                f"📝 {t('Show the modified files:')} {len(sales)}"
+                f" {t('repositories')}",
+                [
+                    t(
+                        "Skipped, modified files: commit or stash them, then run the check again."
+                    )
+                ]
+                + [_ligne_gel(d) for d in sales],
+                sales,
+            )
+        )
+
+    def comparer(depots):
+        return [
+            f"   git -C {d['path']} log --oneline --left-right"
+            f" HEAD...{(d.get('freeze_revision') or '')[:10]}"
+            for d in depots
+        ]
+
+    if decales:
         resolutions.append(
             Resolution(
                 None,
                 "",
                 [
                     t(
-                        "Skipped, modified files: commit or stash them, then run the check again."
+                        "Diverged from their freeze, also offered in Put back on the freeze: HEAD and the freeze both carry commits, or the shallow clone hides the gap. Compare first with:"
                     )
                 ]
-                + [_ligne_gel(d) for d in classes[freeze_resolution.SALES]],
+                + comparer(decales),
             )
         )
-    if classes[freeze_resolution.MANUELS]:
+    a_la_main = [
+        d for d in classes[freeze_resolution.MANUELS] if d not in decales
+    ]
+    if a_la_main:
         resolutions.append(
             Resolution(
                 None,
@@ -1294,11 +1381,7 @@ def resolutions_gel(ctx, depots, gele):
                         "To settle by hand: HEAD and the freeze both carry commits, or the shallow clone hides the gap. Compare with:"
                     )
                 ]
-                + [
-                    f"   git -C {d['path']} log --oneline --left-right"
-                    f" HEAD...{(d.get('freeze_revision') or '')[:10]}"
-                    for d in classes[freeze_resolution.MANUELS]
-                ],
+                + comparer(a_la_main),
             )
         )
     return resolutions
@@ -2299,6 +2382,8 @@ def executer_resolution(
         return _retirer_paquets(ctx, resolution.depots, demander, sortie)
     if resolution.cle == REGENERER:
         return _regenerer_manifeste(ctx, resolution.depots, demander, sortie)
+    if resolution.cle == VOIR_MODIFS:
+        return _voir_modifications(ctx, resolution.depots, demander, sortie)
     if resolution.cle == MAJ_VENVS:
         return _mettre_a_jour_venvs(
             resolution.depots, demander, sortie, mettre_a_jour_venv
@@ -2503,13 +2588,33 @@ def _retirer_paquets(ctx, paquets, demander, sortie, lancer=None):
     return change
 
 
-def _regenerer_manifeste(ctx, depots, demander, sortie, lancer=None):
+def _regenerer_manifeste(
+    ctx, depots, demander, sortie, lancer=None, en_danger=None
+):
     """Régénère le manifeste local et synchronise, après confirmation.
     Agit sur tout le checkout : aucun choix de dépôt. `lancer(commande)`
     rend le code de sortie, `subprocess.run` dans le terminal par
-    défaut."""
+    défaut.
+
+    Refuse, avant de rien demander, quand la synchronisation ferait perdre
+    des commits à un dépôt du checkout, visé ou non
+    (`freeze_resolution.depots_en_danger`, sur un instantané lu à l'instant
+    et non sur celui du bilan) ; la commande qui les met sur une branche à
+    soi est donnée. `en_danger()` remplace cette lecture."""
+    sortie(t("Checking that the sync discards no local commit…"))
+    perdus = (
+        en_danger()
+        if en_danger
+        else freeze_resolution.depots_en_danger(ctx.racine, gel=True)
+    )
+    if perdus:
+        sortie(f"❌ {t(MESSAGE_COMMITS_EN_DANGER)}")
+        for d in perdus:
+            sortie(f"   git -C {d['path']} switch -c <branch>")
+        sortie(t("Nothing changed."))
+        return False
     sortie(
-        f"{len(depots)} {t('repositories target an older freeze in the local manifest.')}"
+        f"{len(depots)} {t('repositories are not on their freeze in the local manifest.')}"
     )
     try:
         reponse = demander(
@@ -2562,6 +2667,37 @@ def _par_depot(depots, fonction, sortie):
             for commande in notees:
                 afficher(commande)
             yield depot, rendu
+
+
+def _voir_modifications(ctx, depots, demander, sortie, lancer=None):
+    """Montre les fichiers modifiés des dépôts choisis, sans rien changer :
+    `git status --short`, qui nomme aussi les fichiers non suivis, puis
+    `git diff HEAD`, modifications indexées ou non, chacun affiché avant de
+    tourner. Un dépôt seul s'affiche sans question ; parmi plusieurs,
+    `choisir_depots` demande lesquels. Rend toujours False.
+
+    `lancer(argv)` rend le code de sortie ; par défaut `subprocess.run`
+    dans le terminal, où git ouvre son pager quand le diff dépasse
+    l'écran."""
+    if len(depots) > 1:
+        sortie(t("Repositories whose modified files to show:"))
+        depots = choisir_depots(depots, demander, sortie)
+        if not depots:
+            sortie(t("Nothing changed."))
+            return False
+    if lancer is None:
+
+        def lancer(argv):
+            # La ligne « $ … » déjà écrite passe avant la sortie de git.
+            sys.stdout.flush()
+            return subprocess.run(argv, cwd=ctx.racine).returncode
+
+    for depot in depots:
+        for action in (["status", "--short"], ["diff", "HEAD"]):
+            argv = ["git", "-C", depot["path"], *action]
+            sortie(f"   $ {shlex.join(argv)}")
+            lancer(argv)
+    return False
 
 
 def _remettre_au_gel(ctx, depots, demander, sortie):
@@ -2620,12 +2756,35 @@ def _mettre_a_jour_gel(ctx, depots, demander, sortie):
     sortie(f"✅ {t('Freeze updated in:')} {', '.join(changes)}")
     if sans_base:
         sortie(
-            t(
-                "Their fork-upstream-freeze-revision is removed: make repo_freeze UPSTREAM=1 computes it again."
-            )
+            f"{t('Their fork-upstream-freeze-revision is removed; this computes it again:')}"
+            f" {commande_base_amont(ctx.racine, changes, sans_base)}"
         )
     sortie(t("Commit these manifests to share the new freeze."))
     return True
+
+
+_VERSION_DU_FICHIER = re.compile(r"odoo(\d+\.\d+)")
+
+
+def commande_base_amont(racine, changes, sans_base):
+    """La commande qui recalcule la base amont que `mettre_a_jour_gel` a
+    retirée. `changes` est {fichier: [clés]} et `sans_base` les clés sans
+    base : quand l'un de leurs fichiers est celui d'une version d'Odoo
+    installée autre que l'active, « make repo_freeze UPSTREAM=1 » ne
+    l'écrirait pas, et la commande porte « ALL_VERSIONS=1 »."""
+    from script.git import git_freeze_manifest
+
+    active = git_freeze_manifest.active_version(racine)
+    perdues = set(sans_base)
+    autres = False
+    for fichier, cles in changes.items():
+        if not perdues & set(cles):
+            continue
+        trouve = _VERSION_DU_FICHIER.search(os.path.basename(fichier))
+        if trouve and trouve.group(1) != active:
+            autres = True
+    cmd = "make repo_freeze UPSTREAM=1"
+    return f"{cmd} ALL_VERSIONS=1" if autres else cmd
 
 
 SECTIONS = {"code": "Code checks", "environnement": "Environment checks"}

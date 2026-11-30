@@ -4250,6 +4250,43 @@ TRANSLATIONS = {
             " without being overwritten."
         ),
     },
+    "In a frozen checkout, a repository ahead of or diverged from its freeze comes back to it the same way, as in production; its branch keeps its commits, and a detached HEAD whose commits nothing else holds is refused.": {
+        "fr": (
+            "En checkout gelé, un dépôt en avance sur son gel ou divergé y"
+            " revient de la même façon, comme en production ; sa branche garde"
+            " ses commits, et une HEAD détachée dont rien d'autre ne tient les"
+            " commits est refusée."
+        ),
+        "en": (
+            "In a frozen checkout, a repository ahead of or diverged from its"
+            " freeze comes back to it the same way, as in production; its"
+            " branch keeps its commits, and a detached HEAD whose commits"
+            " nothing else holds is refused."
+        ),
+    },
+    "repositories are not on their freeze in the local manifest.": {
+        "fr": "dépôts ne sont pas sur leur gel dans le manifeste local.",
+        "en": "repositories are not on their freeze in the local manifest.",
+    },
+    "In a frozen checkout, the local manifest lets repositories frozen in manifest/ follow their branch, and they are off their freeze: it was generated without that freeze. Git repository › Repo › Switch to production writes it again from manifest/ and puts them back on their frozen commit, without changing the freeze; a repository with modified files makes the sync fail without being overwritten.": {
+        "fr": (
+            "En checkout gelé, le manifeste local laisse des dépôts gelés dans"
+            " manifest/ suivre leur branche, et ils ne sont pas sur leur gel :"
+            " il a été généré sans ce gel. Répertoire git › Repo › Passer en"
+            " production le réécrit depuis manifest/ et les remet sur leur"
+            " commit gelé, sans changer le gel ; un dépôt aux fichiers"
+            " modifiés fait échouer la synchronisation sans être écrasé."
+        ),
+        "en": (
+            "In a frozen checkout, the local manifest lets repositories frozen"
+            " in manifest/ follow their branch, and they are off their"
+            " freeze: it was generated without that freeze. Git repository ›"
+            " Repo › Switch to production writes it again from manifest/ and"
+            " puts them back on their frozen commit, without changing the"
+            " freeze; a repository with modified files makes the sync fail"
+            " without being overwritten."
+        ),
+    },
     "Switch to production: regenerate the local manifest and sync? (y/N): ": {
         "fr": (
             "Passer en production : régénérer le manifeste local et"
@@ -4268,9 +4305,21 @@ TRANSLATIONS = {
         "fr": "Branches des dépôts",
         "en": "Repo branches",
     },
+    "Show the modified files:": {
+        "fr": "Voir les fichiers modifiés :",
+        "en": "Show the modified files:",
+    },
+    "Repositories whose modified files to show:": {
+        "fr": "Dépôts dont voir les fichiers modifiés :",
+        "en": "Repositories whose modified files to show:",
+    },
     "Put back on the freeze:": {
         "fr": "Remettre au gel :",
         "en": "Put back on the freeze:",
+    },
+    "Moves these clones only: the local manifest is not updated, so the next sync puts them back on what it targets; Switch to production updates it.": {
+        "fr": "Ne déplace que ces clones : le manifeste local n'est pas mis à jour, donc la prochaine synchro les remet sur ce qu'il vise ; Passer en production le met à jour.",
+        "en": "Moves these clones only: the local manifest is not updated, so the next sync puts them back on what it targets; Switch to production updates it.",
     },
     "Behind their freeze, or missing the frozen commit: HEAD is detached on the frozen commit, fetched first from the manifest URL when the clone lacks it.": {
         "fr": "En retard sur leur gel, ou sans le commit gelé : HEAD est détaché sur le commit gelé, rapatrié d'abord depuis l'URL du manifeste quand le clone ne l'a pas.",
@@ -4287,6 +4336,10 @@ TRANSLATIONS = {
     "Skipped, modified files: commit or stash them, then run the check again.": {
         "fr": "Sautés, fichiers modifiés : commitez-les ou mettez-les de côté, puis relancez la vérification.",
         "en": "Skipped, modified files: commit or stash them, then run the check again.",
+    },
+    "Diverged from their freeze, also offered in Put back on the freeze: HEAD and the freeze both carry commits, or the shallow clone hides the gap. Compare first with:": {
+        "fr": "Divergés de leur gel, aussi proposés dans Remettre au gel : HEAD et le gel portent chacun des commits, ou le clone tronqué cache l'écart. Comparez d'abord avec :",
+        "en": "Diverged from their freeze, also offered in Put back on the freeze: HEAD and the freeze both carry commits, or the shallow clone hides the gap. Compare first with:",
     },
     "To settle by hand: HEAD and the freeze both carry commits, or the shallow clone hides the gap. Compare with:": {
         "fr": "À trancher à la main : HEAD et le gel portent chacun des commits, ou le clone tronqué cache l'écart. Comparez avec :",
@@ -4352,9 +4405,17 @@ TRANSLATIONS = {
         "fr": "Gel mis à jour dans :",
         "en": "Freeze updated in:",
     },
-    "Their fork-upstream-freeze-revision is removed: make repo_freeze UPSTREAM=1 computes it again.": {
-        "fr": "Leur fork-upstream-freeze-revision est retiré : make repo_freeze UPSTREAM=1 le recalcule.",
-        "en": "Their fork-upstream-freeze-revision is removed: make repo_freeze UPSTREAM=1 computes it again.",
+    "Checking that the sync discards no local commit…": {
+        "fr": "Vérification que la synchronisation n'abandonne aucun commit local…",
+        "en": "Checking that the sync discards no local commit…",
+    },
+    "Local commits nothing else holds would be discarded by the sync. Put them on a branch of your own first:": {
+        "fr": "La synchronisation abandonnerait des commits locaux que rien d'autre ne tient. Mettez-les d'abord sur une branche à vous :",
+        "en": "Local commits nothing else holds would be discarded by the sync. Put them on a branch of your own first:",
+    },
+    "Their fork-upstream-freeze-revision is removed; this computes it again:": {
+        "fr": "Leur fork-upstream-freeze-revision est retiré ; ceci le recalcule :",
+        "en": "Their fork-upstream-freeze-revision is removed; this computes it again:",
     },
     "Commit these manifests to share the new freeze.": {
         "fr": "Commitez ces manifestes pour partager le nouveau gel.",
@@ -24136,6 +24197,38 @@ TRANSLATIONS = {
     "Also freeze the upstream base of each fork (network)?": {
         "fr": "Geler aussi la base amont de chaque fork (réseau) ?",
         "en": "Also freeze the upstream base of each fork (network)?",
+    },
+    "Also freeze the installed Odoo versions?": {
+        "fr": "Geler aussi les versions d'Odoo installées ?",
+        "en": "Also freeze the installed Odoo versions?",
+    },
+    "Also freeze the branch each clone is on (revision)?": {
+        "fr": "Geler aussi la branche de chaque clone (revision) ?",
+        "en": "Also freeze the branch each clone is on (revision)?",
+    },
+    "branches are missing from their remote or behind it: the freeze cannot write them.": {
+        "fr": "branches absentes de leur remote ou en retard sur lui : le gel ne peut pas les écrire.",
+        "en": "branches are missing from their remote or behind it: the freeze cannot write them.",
+    },
+    "If the remote already has this branch, fetch it, then freeze again.": {
+        "fr": "Si le remote porte déjà cette branche, la récupérer (fetch), puis geler de nouveau.",
+        "en": "If the remote already has this branch, fetch it, then freeze again.",
+    },
+    "new branch": {
+        "fr": "nouvelle branche",
+        "en": "new branch",
+    },
+    "Push them? all, each or none": {
+        "fr": "Les pousser ? all (toutes), each (une à une) ou none (aucune)",
+        "en": "Push them? all, each or none",
+    },
+    "Nothing pushed: these projects keep their manifest branch.": {
+        "fr": "Rien n'a été poussé : ces projets gardent la branche du manifeste.",
+        "en": "Nothing pushed: these projects keep their manifest branch.",
+    },
+    "branches pushed.": {
+        "fr": "branches poussées.",
+        "en": "branches pushed.",
     },
     "forks with upstream base": {
         "fr": "forks avec base amont",

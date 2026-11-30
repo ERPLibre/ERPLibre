@@ -865,6 +865,85 @@ class TestDepotsReels(unittest.TestCase):
             repo_apply.branche_existe(self.clone, "X.0_maj_20990101")
         )
 
+    DATEE = "X.0_maj_20990101"
+
+    def copie_datee_publiee_sous_son_nom(self, enregistrer=True, **etat):
+        """Une passe rebase le commit du fork dans sa copie datée, publiée
+        sous son nom et non sur la branche ; le gel des branches fait
+        suivre la copie, et HEAD est posée dessus. L'amont avance encore.
+        Rend (le commit du fork, le constat de la passe suivante)."""
+        notre = self.commit_du_fork()
+        self.amont_avance("deux")
+        self.fetch_amont()
+        premiere = self.appliquer(self.constat("a_rebaser"))
+        self.assertEqual(premiere["branche"], self.DATEE)
+        premiere.update(etat)
+        if enregistrer:
+            repo_apply.ecrire_passe(
+                self.HORODATAGE, "X.0", [], [premiere], racine=self.dossier
+            )
+        _git(self.clone, "push", "-q", self.REMOTE, self.DATEE)
+        _git(self.clone, "checkout", "-q", "--detach", self.DATEE)
+        self.amont_avance("trois")
+        self.fetch_amont()
+        return notre, self.constat("a_rebaser", revision_suivie=self.DATEE)
+
+    def appliquer_le_lendemain(self, c):
+        return repo_apply.appliquer(c, "20990102T0800", racine=self.dossier)
+
+    def test_copie_datee_non_publiee_ne_bloque_pas_la_passe(self):
+        """La branche du fork n'est plus ancêtre de HEAD, qui porte ses
+        commits rebasés : la passe qui a créé la copie l'a enregistré, et
+        la branche n'a pas bougé depuis. La passe suivante s'applique, et la
+        publication remplace la branche par un push forcé."""
+        notre, c = self.copie_datee_publiee_sous_son_nom()
+        res = self.appliquer_le_lendemain(c)
+        self.assertEqual(res["etat"], "rebase", res["sortie"])
+        self.assertEqual(res["distant"], notre)
+        self.assertTrue(repo_apply.plan_publication(self.clone, res)["force"])
+
+    def test_une_branche_qui_a_bouge_depuis_la_copie_reste_refusee(self):
+        """Un commit poussé sur la branche du fork après la passe n'est pas
+        dans la copie datée : la passe refuse."""
+        _notre, c = self.copie_datee_publiee_sous_son_nom()
+        head = _git(self.clone, "rev-parse", "HEAD")
+        _git(self.clone, "checkout", "-q", self.REVISION)
+        self.commit(self.clone, "neuf.txt", "seul sur la branche")
+        _git(self.clone, "push", "-q", self.REMOTE, self.REVISION)
+        _git(self.clone, "checkout", "-q", "--detach", head)
+        res = self.appliquer_le_lendemain(c)
+        self.assertEqual(res["etat"], "distant_en_avance")
+
+    def test_un_commit_pousse_sur_la_copie_apres_le_gel_reste_refuse(self):
+        """Un commit poussé sur la copie datée que suit le manifeste, après
+        le gel, n'est pas dans HEAD : la publication le ferait tomber."""
+        _notre, c = self.copie_datee_publiee_sous_son_nom()
+        head = _git(self.clone, "rev-parse", "HEAD")
+        _git(self.clone, "checkout", "-q", self.DATEE)
+        self.commit(self.clone, "collegue.txt", "sur la copie")
+        _git(self.clone, "push", "-q", self.REMOTE, self.DATEE)
+        _git(self.clone, "checkout", "-q", "--detach", head)
+        res = self.appliquer_le_lendemain(c)
+        self.assertEqual(res["etat"], "distant_en_avance")
+
+    def test_un_conflit_termine_hors_du_menu_est_reconcilie(self):
+        """La passe s'est inscrite en conflit, sans arrivée, et le rebase a
+        été terminé à la main : sa copie datée contient l'amont relevé. La
+        passe suivante relit cette issue et s'applique."""
+        _notre, c = self.copie_datee_publiee_sous_son_nom(
+            etat="conflit", arrivee=None
+        )
+        res = self.appliquer_le_lendemain(c)
+        self.assertEqual(res["etat"], "rebase", res["sortie"])
+        # Relue en mémoire seulement : plusieurs fils lisent les passes.
+        passe = repo_apply.lire_passe(self.HORODATAGE, racine=self.dossier)
+        self.assertEqual(passe["resultats"][0]["etat"], "conflit")
+
+    def test_sans_passe_enregistree_la_branche_reste_refusee(self):
+        _notre, c = self.copie_datee_publiee_sous_son_nom(enregistrer=False)
+        res = self.appliquer_le_lendemain(c)
+        self.assertEqual(res["etat"], "distant_en_avance")
+
     def test_fork_en_avance_sur_head_refuse(self):
         """Le distant porte un commit que HEAD n'a pas : publier le
         résultat le perdrait."""

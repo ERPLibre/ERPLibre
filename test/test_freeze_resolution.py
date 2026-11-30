@@ -156,11 +156,175 @@ class TestRemettre(Banc):
         self.assertEqual(message, "modified files")
         self.assertEqual(self.head(), self.c1)
 
+    def test_commits_d_une_tete_detachee_jamais_abandonnes(self):
+        # Des commits faits sur une HEAD détachée ne sont sur aucune
+        # branche : la quitter ne les laisserait que dans le reflog.
+        git(self.clone, "checkout", "-q", "--detach", self.c2)
+        local = self.commit("local", cwd=self.clone)
+        ok, message = fr.remettre_au_gel(
+            self.racine, self.depot(self.c2, "en_avance")
+        )
+        self.assertFalse(ok)
+        self.assertEqual(message, "detached HEAD has commits on no branch")
+        self.assertEqual(self.head(), local)
+
+    def test_tete_detachee_publiee_seulement_a_l_url_du_manifeste(self):
+        """Un commit rapatrié seul (FETCH_HEAD), comme le laisse un clone
+        tronqué ou un changement de fork, n'est tenu par aucune référence
+        du clone, mais il est publié à l'URL du manifeste : rien ne se
+        perd, la remise au gel suivante passe."""
+        git(self.clone, "checkout", "-q", "--detach", self.c2)
+        for ref in git(
+            self.clone, "for-each-ref", "--format=%(refname)"
+        ).splitlines():
+            git(self.clone, "update-ref", "--no-deref", "-d", ref)
+        git(self.travail, "checkout", "-q", "-b", "autre", self.c1)
+        autre = self.commit("autre")
+        git(self.travail, "push", "-q", self.url, "autre")
+        ok, message = fr.remettre_au_gel(
+            self.racine, self.depot(autre, "introuvable")
+        )
+        self.assertTrue(ok, message)
+        self.assertEqual(self.head(), autre)
+
+    def test_commits_detaches_perdus(self):
+        git(self.clone, "checkout", "-q", "--detach", self.c2)
+        self.assertFalse(
+            fr.synchro_perdrait(self.racine, self.depot(self.c2, "x"))
+        )
+        self.commit("local", cwd=self.clone)
+        self.assertTrue(
+            fr.synchro_perdrait(self.racine, self.depot(self.c2, "x"))
+        )
+        self.assertFalse(
+            fr.synchro_perdrait(
+                self.racine, self.depot(self.c2, "x", branch="travail")
+            )
+        )
+
+    def test_une_tete_que_la_synchro_avance_ne_perd_rien(self):
+        """HEAD détachée en retard sur son gel, tenue par aucune référence
+        ni joignable : la synchronisation l'avance sans rien abandonner, et
+        rien n'est demandé au réseau."""
+        git(self.clone, "checkout", "-q", "--detach", self.c1)
+        for ref in git(
+            self.clone, "for-each-ref", "--format=%(refname)"
+        ).splitlines():
+            git(self.clone, "update-ref", "--no-deref", "-d", ref)
+        depot = self.depot(self.c2, "en_retard", url="/nulle/part")
+        self.assertFalse(fr.synchro_perdrait(self.racine, depot))
+
+    def test_tete_detachee_dont_une_branche_garde_les_commits(self):
+        git(self.clone, "checkout", "-q", "-b", "travail", self.c2)
+        self.commit("local", cwd=self.clone)
+        git(self.clone, "checkout", "-q", "--detach", "travail")
+        ok, message = fr.remettre_au_gel(
+            self.racine, self.depot(self.c2, "en_avance")
+        )
+        self.assertTrue(ok, message)
+        self.assertEqual(self.head(), self.c2)
+
     def test_une_branche_locale_reste_ou_elle_etait(self):
         git(self.clone, "checkout", "-q", "-b", "travail", self.c1)
         fr.remettre_au_gel(self.racine, self.depot(self.c2, "en_retard"))
         self.assertEqual(git(self.clone, "rev-parse", "travail"), self.c1)
         self.assertEqual(self.head(), self.c2)
+
+
+class TestSynchroBranche(Banc):
+    """Une branche qui suit un amont, synchronisée par git-repo : il garde,
+    rebasés, ses commits locaux depuis le plus ancien des miens
+    (`user.email`) et jette ceux d'avant, tous quand aucun n'est de moi."""
+
+    def setUp(self):
+        super().setUp()
+        git(self.clone, "config", "user.email", "moi@example.invalid")
+
+    def commit_de(self, nom, courriel):
+        env = {**ENV_GIT, "GIT_COMMITTER_EMAIL": courriel}
+        (self.clone / f"{nom}.txt").write_text(nom)
+        for args in (["add", f"{nom}.txt"], ["commit", "-q", "-m", nom]):
+            subprocess.run(["git", *args], cwd=self.clone, env=env, check=True)
+
+    def perdrait(self):
+        depot = self.depot(self.c2, "en_avance", branch="18.0")
+        return fr.synchro_perdrait(self.racine, depot)
+
+    def test_un_commit_d_un_autre_seul_est_perdu(self):
+        self.commit_de("autre", "autre@example.invalid")
+        self.assertTrue(self.perdrait())
+
+    def test_un_commit_d_un_autre_sous_le_mien_est_perdu(self):
+        self.commit_de("autre", "autre@example.invalid")
+        self.commit_de("mien", "moi@example.invalid")
+        self.assertTrue(self.perdrait())
+
+    def test_un_commit_d_un_autre_sur_le_mien_est_garde(self):
+        self.commit_de("mien", "moi@example.invalid")
+        self.commit_de("autre", "autre@example.invalid")
+        self.assertFalse(self.perdrait())
+
+    def test_un_commit_d_un_autre_qu_un_distant_porte_est_garde(self):
+        self.commit_de("autre", "autre@example.invalid")
+        git(self.clone, "push", "-q", "origin", "HEAD:partage")
+        git(self.clone, "fetch", "-q", "origin")
+        self.assertFalse(self.perdrait())
+
+    def test_un_gel_pas_encore_rapatrie_ne_compte_pas_comme_une_perte(self):
+        """Le gel avance vers un commit que le clone n'a pas encore : la
+        synchronisation le rapatrie d'abord, et une branche sans commit
+        local n'a rien à perdre."""
+        depot = self.depot("f" * 40, "introuvable", branch="18.0")
+        self.assertFalse(fr.synchro_perdrait(self.racine, depot))
+
+    def test_une_branche_sans_amont_suivi_garde_ses_commits(self):
+        git(self.clone, "checkout", "-q", "-b", "solo")
+        self.commit_de("autre", "autre@example.invalid")
+        depot = self.depot(self.c2, "en_avance", branch="solo")
+        self.assertFalse(fr.synchro_perdrait(self.racine, depot))
+
+
+class TestDepotsEnDanger(Banc):
+    def test_un_clone_hors_manifeste_n_est_pas_verifie(self):
+        """repo sync ne touche qu'aux projets du manifeste."""
+        git(self.clone, "checkout", "-q", "--detach", self.c2)
+        self.commit("local", cwd=self.clone)
+        depot = self.depot(None, None, state="hors_manifeste")
+        self.assertEqual(fr.depots_en_danger(self.racine, depots=[depot]), [])
+
+    def test_un_bord_de_clone_tronque_est_tenu_sans_reseau(self):
+        """Un commit rapatrié seul dans un clone tronqué a son parent
+        absent : il vient d'un distant, sans qu'on interroge l'URL."""
+        tronque = self.clone.parent / "tronque"
+        git(
+            self.clone.parent,
+            "clone",
+            "-q",
+            "--depth=1",
+            f"file://{self.url}",  # un chemin nu ignore --depth
+            "tronque",
+        )
+        git(tronque, "checkout", "-q", "--detach", "HEAD")
+        for ref in git(tronque, "for-each-ref", "--format=%(refname)").split():
+            git(tronque, "update-ref", "--no-deref", "-d", ref)
+        depot = {
+            "path": os.path.relpath(tronque, self.racine),
+            "head": git(tronque, "rev-parse", "HEAD"),
+            "branch": None,
+            "url": "/nulle/part",
+            "freeze_revision": None,
+        }
+        self.assertFalse(fr.synchro_perdrait(self.racine, depot))
+
+    def test_seuls_les_depots_qui_perdraient_sont_rendus(self):
+        git(self.clone, "checkout", "-q", "--detach", self.c2)
+        sur_son_gel = self.depot(self.c2, "conforme")
+        self.commit("local", cwd=self.clone)
+        detache = self.depot(self.c2, "en_avance")
+        self.assertEqual(
+            fr.depots_en_danger(self.racine, depots=[sur_son_gel, detache]),
+            [detache],
+        )
 
 
 class TestPublication(Banc):
@@ -325,6 +489,34 @@ class TestMettreAJourGel(unittest.TestCase):
         self.assertIn(f'freeze-revision="{self.neuf}"', prive.read_text())
         self.assertEqual(autre.read_text(), projet)
         self.assertEqual(sans_base, [])
+
+    def test_un_premier_gel_s_ecrit_dans_une_version_installee(self):
+        """Une version listée dans .repo/installed_odoo_version.txt reçoit
+        le premier gel de ses dépôts, comme la version active."""
+        (self.racine / ".odoo-version").write_text("18.0\n")
+        (self.racine / ".repo").mkdir()
+        (self.racine / ".repo" / "installed_odoo_version.txt").write_text(
+            "odoo17.0\n"
+        )
+        chemin = "odoo17.0/addons/R_dix_sept"
+        projet = (
+            f'<manifest>\n  <project name="R/dix_sept" path="{chemin}"'
+            ' revision="17.0"/>\n</manifest>\n'
+        )
+        autre = self.racine / "manifest" / "git_manifest_odoo17.0.xml"
+        autre.write_text(projet)
+        depot = {
+            "path": chemin,
+            "name": "R/dix_sept",
+            "head": self.neuf,
+            "freeze_revision": None,
+        }
+        changes, _ = fr.mettre_a_jour_gel(self.racine, [depot])
+        self.assertEqual(
+            changes,
+            {"manifest/git_manifest_odoo17.0.xml": [f"R/dix_sept+{chemin}"]},
+        )
+        self.assertIn(f'freeze-revision="{self.neuf}"', autre.read_text())
 
     def test_sans_version_active_le_prive_est_ignore(self):
         dossier = self.racine / "private" / "manifest"

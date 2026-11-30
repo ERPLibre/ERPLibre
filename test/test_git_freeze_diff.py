@@ -567,6 +567,23 @@ class TestLectureDesCotes(_Checkout):
             "delta+c/delta", fd._clone_definitions(self.racine, [gel])
         )
 
+    def test_le_gel_d_une_version_installee_est_lu(self):
+        # La fusion applique le gel des versions installées : le disque le
+        # lit comme celui de la version active.
+        self.fichier(
+            os.path.join(self.racine, "manifest", "git_manifest_odooY.0.xml"),
+            _manifeste([("delta", "c/delta", self.beta[0])]),
+        )
+        os.makedirs(os.path.join(self.racine, ".repo"))
+        self.fichier(
+            os.path.join(self.racine, ".repo", "installed_odoo_version.txt"),
+            "odooX.0\nodooY.0\n",
+        )
+        self.assertEqual(
+            fd.read_worktree(self.racine)["delta+c/delta"]["sha"],
+            self.beta[0],
+        )
+
     def test_le_manifeste_prive_de_la_version_active_est_lu(self):
         """Le gel du manifeste privé de la version active se lit sur le
         disque comme dans une révision, et son clone se compare ; celui
@@ -658,6 +675,23 @@ class TestHistoriqueDesGels(_Checkout):
             fd.uncommitted_freeze(self.racine),
             ["alpha+c/alpha", "beta+c/beta"],
         )
+
+    def test_branche_seule_non_committee(self):
+        """Un gel des branches réécrit « revision » sous un commit gelé
+        inchangé : c'est un gel non committé."""
+        chemin = os.path.join(
+            self.racine, "manifest", "git_manifest_odooX.0.xml"
+        )
+        with open(chemin) as fh:
+            texte = fh.read()
+        self.fichier(
+            chemin,
+            texte.replace(
+                'name="beta" path="c/beta" revision="18.0"',
+                'name="beta" path="c/beta" revision="18.0_maj_20990101"',
+            ),
+        )
+        self.assertEqual(fd.uncommitted_freeze(self.racine), ["beta+c/beta"])
 
 
 class TestRapport(_Checkout):

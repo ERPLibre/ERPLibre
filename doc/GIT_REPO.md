@@ -436,9 +436,13 @@ The freeze writes into the three files of the active Odoo version (`.odoo-versio
 `manifest/git_manifest_extra_odoo18.0.xml`, then into the private manifest of that version,
 `private/manifest/git_manifest_private_odoo18.0.xml`, when it exists, and touches no clone. Each project is frozen in
 the file that declares it: a repository of the private manifest never reaches `manifest/`, and the reverse. The other
-merged files, the common `git_manifest_erplibre*.xml` fragments, the other installed versions and their private
-manifests, are read but never written: their projects follow their branch. `--dry-run` shows what would change,
-`--source` writes only some of these files and may be repeated; a file outside them is refused, since the
+merged files and the common `git_manifest_erplibre*.xml` fragments are read but never written. The versions listed in
+`.repo/installed_odoo_version.txt`, those of a multi-version checkout such as a migration needs, have their freeze
+applied by the merge too: `--all-versions`, or `make repo_freeze ALL_VERSIONS=1`, also writes the same files of each
+of them, so that the checkout is pinned as a whole; each version has its own paths (`odoo<V>/…`). Without it, only the
+active version is written; in TODO, Freeze the versions asks it, No by default, only when other versions are installed,
+and the freeze line of the Repo menu then names the versions it counts. `--dry-run` shows what would change, `--source` writes only some of these files, those of
+the active version or of an installed one, and may be repeated; a file outside them is refused, since the
 reconfiguration would ignore its freeze:
 
 ```bash
@@ -507,6 +511,26 @@ removes both attributes. Like `freeze-revision`, it never reaches git-repo: the 
 the files the freeze does not write. The header of TODO › Execute › Git repository › Repo counts the forks with an upstream
 base, read from the files without network.
 
+#### Freeze the branches
+
+`--branches`, or `make repo_freeze BRANCHES=1`, also writes in `revision` the branch each clone is on, when it differs
+from the manifest: a clone left by the fork upgrade on its dated branch `<branch>_maj_<YYYYMMDD>` makes the
+reconfiguration follow that branch, while `freeze-revision` pins its commit. A detached HEAD changes nothing, and a
+`revision` that is already a commit is never replaced by a branch.
+
+Only a branch that the project's remote carries, its tracking branch containing the frozen commit, is written; the
+others are listed, and their project keeps its branch: `branch not on the remote`, `branch ahead of the remote`,
+`branch diverged from the remote`. The script pushes nothing. In TODO, the freeze asks after the upstream base whether
+to freeze the branches too, No by default; before the dry run, it lists the branches missing from their remote or
+ahead of it and offers to push them, all, one by one or none, none by default. Each push puts the local branch on the
+branch of the same name, never forced: a diverged branch stays listed. `make repo_unfreeze` keeps `revision`.
+
+A dated `revision` returns to its base branch, with or without `--branches`, once the remote's base branch contains the
+frozen commit: that is the state the publication of a pass leaves, the dated branch pushed onto the fork's branch and
+the clone detached on it. The fork upgrade always works on the base branch: a pass names `<branch>_maj_<YYYYMMDD>` and
+publishes onto `<branch>`, never onto a dated branch, and the cleanup of merged branches never offers the branch the
+manifest follows.
+
 #### Install or reconfigure on the commits
 
 ```bash
@@ -518,13 +542,21 @@ make repo_configure_all FREEZE=1
 `.repo/local_manifests/erplibre_manifest.xml` then carries the commit in `revision`, and the branch in `upstream` and
 `dest-branch`: `repo sync -c` fetches the commit, and a branch opened by `repo start` follows the branch rather than
 the commit. `freeze-revision` never reaches that file, git-repo does not know it. A project without `freeze-revision`,
-added after the freeze or skipped by it, follows its branch, and the reconfiguration lists it under a WARNING; the
-projects of the files the freeze does not write are only counted. A `freeze-revision` found in one of those files is
+added after the freeze or skipped by it, follows its branch, and the reconfiguration lists it under a WARNING; a file
+that freezes none of its projects, such as an installed version never frozen, gives a single WARNING line instead of
+one per project. The projects of the files the freeze does not write are only counted. A `freeze-revision` found in one of those files is
 ignored and listed under a WARNING: `make repo_unfreeze` removes it.
 
 In TODO, `Installation` asks for the environment once an Odoo version is chosen, before the extra modules:
 `Development` follows the branches, `Production` installs on the frozen commits of that version. It shows how many
 projects are frozen, and falls back to development, saying so, when no manifest of that version carries a freeze.
+
+In TODO › Git repository › Repo, Synchronize, Reconfigure and Switch to production, like Switch to production in the
+health check, first read the clones and run nothing when `repo sync` would discard local commits: a detached HEAD off
+its target whose commit no reference holds and the manifest URL does not publish, or a branch tracking an upstream
+that git-repo would reset — its local commits older than the oldest one whose committer is the user (`git var
+GIT_COMMITTER_IDENT`), all of them when none is, unless another reference holds them. Each such repository is listed with the command that keeps its
+commits, `git -C <path> switch -c <branch>`.
 
 #### Follow the branches again
 
@@ -615,8 +647,8 @@ is the requested commit), `en_avance` (HEAD descends from it), `decale` (any oth
 `git status` in every clone, `sale`: a modified tracked file or an untracked file that no `.gitignore` covers, such as
 a module copied into the clone; ignored files (`.pyc`, `__pycache__`) do not count.
 That state compares HEAD with the local manifest only, which follows a branch outside a frozen checkout; `freeze`
-compares HEAD with the `freeze-revision` that the merge applies — from the files of the active Odoo version and from
-the common fragments listed in `conf/` — and gives `ahead`, `behind` and an alignment: `conforme`, `en_avance` (the
+compares HEAD with the `freeze-revision` that the merge applies — from the files of the active Odoo version, of the
+installed ones and from the common fragments listed in `conf/` — and gives `ahead`, `behind` and an alignment: `conforme`, `en_avance` (the
 freeze needs redoing), `en_retard` (the clone needs to move forward), `decale`, `introuvable` (the frozen commit is
 not in the clone), `indetermine` (a shallow clone where both sides seem to hold commits) or `erreur`. `fingerprint` hashes everything
 but the date: two snapshots of the same state share it. About 250 repositories take a second or two without `--dirty`.

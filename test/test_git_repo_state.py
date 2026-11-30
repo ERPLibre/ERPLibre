@@ -530,6 +530,22 @@ class TestSnapshot(Checkout):
         self.assertIsNone(r[WEB17]["freeze_revision"])
         self.assertIsNone(r[WEB17]["freeze"])
 
+    def test_gel_d_une_version_installee(self):
+        """Le gel d'une version listée dans .repo/installed_odoo_version.txt
+        compte comme celui de l'active : la fusion l'applique aussi."""
+        _ecrire(
+            self.racine, {".repo/installed_odoo_version.txt": "odoo17.0\n"}
+        )
+        self.sources17[WEB17] = {
+            **self.local[WEB17],
+            "freeze-revision": self.sha["p1"],
+        }
+        self.ecrire_sources()
+        _code, d = self.lancer()
+        r = self.depots(d)
+        self.assertEqual(r[WEB17]["freeze_revision"], self.sha["p1"])
+        self.assertIsNotNone(r[WEB17]["freeze"])
+
     def test_gel_du_manifeste_prive_de_la_version_active(self):
         """Un dépôt du seul manifeste privé de la version active voit son
         gel ; celui du manifeste privé d'une autre version n'est pas lu."""

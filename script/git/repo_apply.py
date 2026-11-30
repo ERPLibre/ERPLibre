@@ -158,6 +158,47 @@ def est_ancetre(chemin, ancetre, descendant):
     return None
 
 
+def copie_datee_remplace(constat, distant, chemin, racine=REPO_ROOT):
+    """Vrai si la branche du fork, de pointe `distant`, est entièrement
+    reprise dans HEAD par la copie datée que le manifeste suit.
+
+    C'est l'état qu'un gel des branches laisse quand la copie datée d'une
+    passe, « <branche>_maj_<jour> », a été publiée sous son nom sans l'être
+    sur la branche : le manifeste suit la copie (« revision_suivie » du
+    constat), la passe suivante travaille sur la branche (« revision »),
+    dont la pointe n'est plus ancêtre de HEAD puisque ses commits y sont
+    rebasés. La preuve est exacte, sans comparer de patchs : une passe
+    enregistrée a créé cette copie (« branche ») depuis cette même pointe
+    (« distant ») — la branche n'a donc rien reçu depuis —, et son arrivée
+    est un ancêtre de HEAD. La copie elle-même, telle que le clone la suit
+    (`suivi_distant`), doit aussi être un ancêtre de HEAD : un commit poussé
+    sur elle après le gel en tomberait sinon sans bruit. Sans passe
+    enregistrée qui le dise, ou sans suivi de la copie, faux. Chaque passe
+    lue est d'abord réconciliée en mémoire (`reconcilier_passe`, sans
+    écrire : plusieurs fils lisent les mêmes passes) : un conflit terminé à
+    la main, hors du menu, y prend son arrivée."""
+    suivie = constat.get("revision_suivie")
+    if not distant or not suivie or suivie == constat.get("revision"):
+        return False
+    copie = suivi_distant(chemin, constat.get("remote"), suivie)
+    if not copie or est_ancetre(chemin, copie, "HEAD") is not True:
+        return False
+    for horodatage in passes(racine):
+        passe = lire_passe(horodatage, racine) or {}
+        if passe:
+            reconcilier_passe(passe, racine, ecrire=False)
+        for res in passe.get("resultats") or []:
+            if (
+                res.get("chemin") == constat.get("chemin")
+                and res.get("branche") == suivie
+                and res.get("distant") == distant
+                and res.get("arrivee")
+                and est_ancetre(chemin, res["arrivee"], "HEAD") is True
+            ):
+                return True
+    return False
+
+
 def arbre_sale(chemin):
     """Des fichiers suivis sont-ils modifiés ? Un échec de git compte comme
     oui : le rebase qui suivrait n'a pas plus de chances de réussir."""
@@ -245,7 +286,10 @@ def appliquer(constat, horodatage, racine=REPO_ROOT, delai=DELAI_GIT):
     (« sale »), sur lequel git refuserait le rebase, et une branche du fork
     dont la pointe connue n'est pas ancêtre de HEAD (« distant_en_avance ») :
     le distant porte des commits que HEAD n'a pas, et publier le résultat
-    les perdrait.
+    les perdrait. Une branche que la copie datée suivie par le manifeste
+    reprend entièrement (`copie_datee_remplace`) passe : rien ne s'y perd,
+    et la publication la remplace par un push forcé, sous bail et après
+    avoir fait retenir son ancienne pointe.
     """
     chemin = os.path.join(racine, constat["chemin"] or "")
     cible = constat.get("cible") or "FETCH_HEAD"
@@ -285,7 +329,11 @@ def appliquer(constat, horodatage, racine=REPO_ROOT, delai=DELAI_GIT):
         chemin, constat.get("remote"), constat.get("revision")
     )
     resultat["distant"] = distant
-    if distant and est_ancetre(chemin, distant, "HEAD") is not True:
+    if (
+        distant
+        and est_ancetre(chemin, distant, "HEAD") is not True
+        and not copie_datee_remplace(constat, distant, chemin, racine)
+    ):
         resultat["etat"] = "distant_en_avance"
         return resultat
     resultat["amont"] = sha_de(chemin, cible)
@@ -552,7 +600,7 @@ def branche_courante(chemin):
     return out.strip() if code == 0 and out.strip() else None
 
 
-def reconcilier_passe(passe, racine=REPO_ROOT):
+def reconcilier_passe(passe, racine=REPO_ROOT, ecrire=True):
     """Relit dans git l'issue des rebases finis hors des gestes du menu.
 
     Un dépôt inscrit « conflit » ou « rebase_refuse » sans rebase en cours
@@ -562,7 +610,8 @@ def reconcilier_passe(passe, racine=REPO_ROOT):
     est détaché sur son « depart ». Ailleurs, l'enregistrement reste tel
     quel.
 
-    Modifie `passe` en place et réécrit passe.json quand un état change.
+    Modifie `passe` en place et, avec `ecrire`, réécrit passe.json quand
+    un état change.
     Rend une liste de (enregistrement, état d'avant, état d'après), où
     l'état d'après vaut None pour un dépôt laissé tel quel.
     """
@@ -595,7 +644,7 @@ def reconcilier_passe(passe, racine=REPO_ROOT):
         notes.append(
             (res, avant, None if res["etat"] == avant else res["etat"])
         )
-    if any(apres for _res, _avant, apres in notes):
+    if ecrire and any(apres for _res, _avant, apres in notes):
         _ecrire_charge(dossier_passe(passe["horodatage"], racine), passe)
     return notes
 

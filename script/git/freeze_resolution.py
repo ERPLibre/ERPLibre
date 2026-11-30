@@ -17,7 +17,9 @@ Deux résolutions, selon le sens de l'écart :
   l'ancien remote jusqu'à la prochaine synchronisation, et le commit gelé
   n'y est pas. Un clone tronqué le reçoit en profondeur 1. HEAD est ensuite
   détaché sur lui, comme git-repo le laisse ; une branche locale reste où
-  elle était.
+  elle était. Une HEAD détachée dont le commit n'est tenu par aucune
+  référence ni publié à l'URL du manifeste n'est jamais déplacée : ses
+  commits ne seraient plus que dans le reflog.
 - mettre à jour le gel — HEAD porte des commits que le gel n'a pas, ou le
   dépôt n'a encore aucun gel (« sans_gel »). HEAD devient le gel, dans les
   fichiers sources qui portaient l'ancien (`fichiers_manifeste`), ou, sans
@@ -32,6 +34,7 @@ sens (« decale »), ou que le clone tronqué ne permet pas de mesurer
 
 import glob
 import os
+import re
 import shlex
 import subprocess
 
@@ -146,12 +149,206 @@ def _superficiel(g):
     return g("rev-parse", "--is-shallow-repository").stdout.strip() == "true"
 
 
+def _tete_tenue(g, depot):
+    """Vrai si le commit de HEAD est gardé ailleurs que par HEAD : une
+    branche locale ou distante, ou une étiquette, du clone le contient, ou
+    il est publié à l'URL du manifeste (`_publie_a_l_url`). Les références
+    du clone se lisent d'abord, sans réseau ; l'URL n'est interrogée qu'à
+    défaut, ce qui couvre un commit rapatrié seul (FETCH_HEAD), comme le
+    laisse un changement de fork. Dans un clone tronqué, un commit que
+    seule HEAD atteint et qui est un bord du clone (son parent manque) a
+    forcément été rapatrié d'un distant : il est tenu, sans réseau ; l'URL
+    n'y est lue que pour ses pointes, sans approfondir le clone. Faux dans
+    le doute : git ou l'URL qui ne répondent pas."""
+    fait = g(
+        "for-each-ref",
+        "--count=1",
+        "--contains",
+        "HEAD",
+        "refs/heads",
+        "refs/remotes",
+        "refs/tags",
+    )
+    if fait.returncode == 0 and fait.stdout.strip():
+        return True
+    head = g("rev-parse", "HEAD").stdout.strip()
+    if not head:
+        return False
+    tronque = _superficiel(g)
+    if tronque and _seulement_des_bords(g):
+        return True
+    return _publie_a_l_url(g, depot, head, approfondir=not tronque) is True
+
+
+def _seulement_des_bords(g):
+    """Vrai si chaque commit que seule HEAD atteint est un bord du clone
+    tronqué, listé dans son fichier « shallow » : aucun n'a été créé ici,
+    puisqu'un commit local a toujours son parent."""
+    fait = g("rev-list", "HEAD", "--not", "--branches", "--remotes", "--tags")
+    seuls = fait.stdout.split()
+    if fait.returncode != 0 or not seuls:
+        return False
+    chemin = g("rev-parse", "--git-path", "shallow").stdout.strip()
+    try:
+        with open(os.path.join(g.clone, chemin)) as fh:
+            bords = set(fh.read().split())
+    except OSError:
+        return False
+    return all(sha in bords for sha in seuls)
+
+
+def _publie_a_l_url(g, depot, head, approfondir=True):
+    """True si `head` est la pointe d'une branche à l'URL du manifeste, ou,
+    avec `approfondir`, un ancêtre de la branche du manifeste ou de la
+    branche locale courante une fois rapatriées ; False sinon ; None quand
+    l'URL manque ou ne répond pas."""
+    url = depot.get("url")
+    if not url or not head:
+        return None
+    tetes = _tetes_distantes(g, url)
+    if tetes is None:
+        return None
+    if head in tetes:
+        return True
+    if not approfondir:
+        return False
+    branches = [
+        b for b in (depot.get("manifest_branch"), depot.get("branch")) if b
+    ]
+    return any(_contenu_dans(g, url, b, head) for b in dict.fromkeys(branches))
+
+
+def _laisse_des_orphelins(g, sha, depot):
+    """Vrai si détacher HEAD sur `sha` laisse des commits que rien ne
+    garde : HEAD n'est pas un ancêtre de `sha`, et son commit n'est tenu
+    par aucune référence ni publié (`_tete_tenue`). C'est le cas d'une HEAD
+    détachée qui porte des commits locaux : le reflog seul les
+    retiendrait."""
+    if g("merge-base", "--is-ancestor", "HEAD", sha).returncode == 0:
+        return False
+    return not _tete_tenue(g, depot)
+
+
+def _courriel_du_committer(g):
+    """Le courriel du committer tel que git-repo le lit (« git var
+    GIT_COMMITTER_IDENT »), qui suit GIT_COMMITTER_EMAIL, `user.email`
+    et l'adresse déduite par git ; "" quand git ne le donne pas."""
+    ident = g("var", "GIT_COMMITTER_IDENT").stdout
+    trouve = re.search(r"<([^>]*)>", ident)
+    return trouve.group(1) if trouve else ""
+
+
+def _branche_perdrait(g, branche, cible):
+    """Vrai si « repo sync » ferait perdre des commits à la branche locale
+    `branche`, extraite, en la posant sur `cible` (None : inconnue).
+
+    La règle est celle de git-repo : une branche sans amont suivi
+    (« branch.<nom>.merge ») est quittée, et garde ses commits. Une branche
+    qui suit un amont garde, rebasés, ses commits locaux depuis le plus
+    ancien de ceux dont le committer est l'utilisateur
+    (`_courriel_du_committer`), et perd ceux d'avant
+    — tous, quand aucun n'est de lui (« reset --hard »). Ces commits ne sont
+    perdus que si aucune autre référence (une autre branche, un distant, une
+    étiquette) ne contient le plus récent d'entre eux. Faux dans le doute
+    seulement quand git ne répond pas pour la configuration : l'échec du
+    journal compte comme une perte."""
+    if g("config", "--get", f"branch.{branche}.merge").returncode != 0:
+        return False
+    moi = _courriel_du_committer(g)
+    if cible and not _a_le_commit(g, cible):
+        # Pas encore rapatriée : la synchronisation la rapatrie d'abord.
+        cible = None
+    plage = [f"{cible}..HEAD"] if cible else ["HEAD", "--not", "--remotes"]
+    fait = g("log", "--format=%H %ce", *plage)
+    if fait.returncode != 0:
+        return True
+    commits = [
+        ligne.split(" ", 1) for ligne in fait.stdout.splitlines() if ligne
+    ]
+    # Du plus récent au plus ancien : ceux d'après le plus ancien des miens
+    # sont jetés.
+    miens = [i for i, (_c, courriel) in enumerate(commits) if courriel == moi]
+    perdus = commits[miens[-1] + 1 :] if miens else commits
+    if not perdus:
+        return False
+    fait = g(
+        "for-each-ref",
+        "--format=%(refname)",
+        "--contains",
+        perdus[0][0],
+        "refs/heads",
+        "refs/remotes",
+        "refs/tags",
+    )
+    if fait.returncode != 0:
+        return True
+    autres = [
+        ref for ref in fait.stdout.split() if ref != f"refs/heads/{branche}"
+    ]
+    return not autres
+
+
+def synchro_perdrait(racine, depot, gel=True, noter=None):
+    """Vrai si une synchronisation (« repo sync ») ferait perdre des
+    commits de `depot`, une entrée de `repo_state.snapshot`.
+
+    Sa cible est le commit gelé avec `gel` (une synchronisation en mode
+    gelé, FREEZE=1), sinon, ou sans gel, la cible du manifeste local
+    (« target »). Une HEAD qui est la cible ou l'un de ses ancêtres avance
+    sans rien perdre. Une HEAD détachée qui s'en écarte est déplacée
+    (« discarding N commits ») : ses commits sont perdus si rien d'autre ne
+    les tient (`_tete_tenue`). Une branche suit la règle de git-repo
+    (`_branche_perdrait`). `noter` comme pour `remettre_au_gel`."""
+    head = depot.get("head")
+    if not head or not depot.get("path"):
+        return False
+    cible = (depot.get("freeze_revision") if gel else None) or depot.get(
+        "target"
+    )
+    if cible and cible == head:
+        return False
+    g = _Git(racine, depot["path"], noter)
+    if (
+        cible
+        and g("merge-base", "--is-ancestor", "HEAD", cible).returncode == 0
+    ):
+        return False
+    if not depot.get("branch"):
+        return not _tete_tenue(g, depot)
+    return _branche_perdrait(g, depot["branch"], cible)
+
+
+def depots_en_danger(racine, gel=True, depots=None, parallele=8):
+    """Les dépôts dont une synchronisation ferait perdre des commits
+    (`synchro_perdrait`), dans l'ordre de `depots`.
+
+    Sans `depots`, ils viennent d'un instantané lu à l'instant
+    (`repo_state.snapshot`) : un commit fait depuis un bilan plus ancien
+    compte. `parallele` dépôts se vérifient à la fois ; seule une HEAD
+    détachée qu'aucune référence ne tient interroge le réseau."""
+    if depots is None:
+        from script.git import repo_state
+
+        donnees, _code = repo_state.snapshot(str(racine))
+        depots = (donnees or {}).get("repos") or []
+    # « repo sync » ne touche qu'aux projets du manifeste.
+    depots = [d for d in depots if d.get("state") not in ETATS_NON_GELABLES]
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=parallele) as pool:
+        verdicts = list(
+            pool.map(lambda d: synchro_perdrait(racine, d, gel), depots)
+        )
+    return [d for d, perd in zip(depots, verdicts) if perd]
+
+
 def remettre_au_gel(racine, depot, noter=None):
     """Détache HEAD sur le commit gelé de `depot`. Rend (réussi, message).
 
-    Refuse un clone modifié. Rapatrie d'abord le commit s'il manque, depuis
-    l'URL du manifeste. `noter(commande)` reçoit chaque commande git avant
-    qu'elle tourne."""
+    Refuse un clone modifié, et une HEAD détachée dont les commits ne sont
+    tenus par rien (`_laisse_des_orphelins`) : les quitter les perdrait. Rapatrie d'abord le
+    commit s'il manque, depuis l'URL du manifeste. `noter(commande)` reçoit
+    chaque commande git avant qu'elle tourne."""
     g = _Git(racine, depot["path"], noter)
     sha = depot.get("freeze_revision")
     if not sha:
@@ -169,6 +366,8 @@ def remettre_au_gel(racine, depot, noter=None):
         fait = g("fetch", "--quiet", *profondeur, url, sha, delai=DELAI_RESEAU)
         if fait.returncode != 0 or not _a_le_commit(g, sha):
             return False, (fait.stderr.strip() or "fetch failed")
+    if _laisse_des_orphelins(g, sha, depot):
+        return False, "detached HEAD has commits on no branch"
     fait = g("checkout", "--quiet", "--detach", sha)
     if fait.returncode != 0:
         return False, fait.stderr.strip() or "checkout failed"
@@ -226,34 +425,41 @@ def publication(racine, depot, noter=None):
 
 def fichiers_manifeste(racine):
     """Les fichiers où un gel se met à jour, chemins sous `racine` : chaque
-    `manifest/*.xml`, puis le manifeste privé de la version d'Odoo active
-    quand il existe. Celui d'une autre version n'en fait pas partie : la
-    fusion n'applique pas son gel."""
+    `manifest/*.xml`, puis le manifeste privé de chaque version d'Odoo
+    honorée (`git_freeze_manifest.honored_versions`) quand il existe. Celui
+    d'une autre version n'en fait pas partie : la fusion n'applique pas son
+    gel."""
     fichiers = sorted(glob.glob(os.path.join(racine, "manifest", "*.xml")))
-    prive = git_freeze_manifest.private_source(racine=racine)
-    if prive:
-        fichiers.append(os.path.join(racine, prive))
+    for version in git_freeze_manifest.honored_versions(racine=racine):
+        prive = git_freeze_manifest.private_source(version, racine=racine)
+        if prive:
+            fichiers.append(os.path.join(racine, prive))
     return fichiers
 
 
 def sources_de_version(racine):
-    """Les fichiers où le gel de la version d'Odoo active s'écrit, chemins
-    sous `racine` : `git_manifest_odoo<V>.xml`, son `_dev` et son `extra`
-    dans `manifest/`, puis le manifeste privé de la version, ceux qui
-    existent ; aucun sans version active."""
-    version = git_freeze_manifest.active_version(racine)
-    if not version:
-        return []
-    noms = (
-        f"git_manifest_odoo{version}.xml",
-        f"git_manifest_odoo{version}_dev.xml",
-        f"git_manifest_extra_odoo{version}.xml",
-    )
-    fichiers = [os.path.join(racine, "manifest", nom) for nom in noms]
-    fichiers = [f for f in fichiers if os.path.isfile(f)]
-    prive = git_freeze_manifest.private_source(version, racine=racine)
-    if prive:
-        fichiers.append(os.path.join(racine, prive))
+    """Les fichiers où le gel des versions d'Odoo honorées s'écrit
+    (`git_freeze_manifest.honored_versions` : l'active, puis les
+    installées), chemins sous `racine` : `git_manifest_odoo<V>.xml`, son
+    `_dev` et, pour l'active seule, son `extra` dans `manifest/`, puis le
+    manifeste privé de la version, ceux qui existent ; aucun sans
+    version."""
+    fichiers = []
+    for rang, version in enumerate(
+        git_freeze_manifest.honored_versions(racine=racine)
+    ):
+        noms = (
+            f"git_manifest_odoo{version}.xml",
+            f"git_manifest_odoo{version}_dev.xml",
+        )
+        if not rang:
+            # La fusion ne lit les modules extra que de la version active.
+            noms += (f"git_manifest_extra_odoo{version}.xml",)
+        chemins = [os.path.join(racine, "manifest", nom) for nom in noms]
+        fichiers += [f for f in chemins if os.path.isfile(f)]
+        prive = git_freeze_manifest.private_source(version, racine=racine)
+        if prive:
+            fichiers.append(os.path.join(racine, prive))
     return fichiers
 
 
@@ -264,9 +470,9 @@ def mettre_a_jour_gel(racine, depots, ecrire=True):
 
     Seul l'élément `<project>` dont le gel vaut l'ancien commit change : un
     même projet gelé ailleurs sur un autre commit n'est pas touché. Un
-    dépôt sans ancien gel ne reçoit le sien que dans les fichiers de la
-    version d'Odoo active (`sources_de_version`) : le même projet sans gel
-    dans le manifeste d'une autre version reste tel quel. Changer le gel
+    dépôt sans ancien gel ne reçoit le sien que dans les fichiers des
+    versions d'Odoo honorées (`sources_de_version`) : le même projet sans
+    gel dans le manifeste d'une autre version reste tel quel. Changer le gel
     retire « fork-upstream-freeze-revision », qui ne vaut que pour le
     commit à côté de lui."""
     anciens = {

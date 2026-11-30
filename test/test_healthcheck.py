@@ -44,6 +44,38 @@ def ecrire(racine, chemin, texte):
         fh.write(texte)
 
 
+class TestCommandeBaseAmont(unittest.TestCase):
+    """La commande qui recalcule une base amont retirée nomme les versions
+    installées quand l'un des fichiers touchés est le leur."""
+
+    def setUp(self):
+        self.racine = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.racine, True)
+        with open(os.path.join(self.racine, ".odoo-version"), "w") as fh:
+            fh.write("18.0\n")
+
+    def test_the_active_version_needs_no_flag(self):
+        changes = {"manifest/git_manifest_odoo18.0.xml": ["a"]}
+        self.assertEqual(
+            h.commande_base_amont(self.racine, changes, ["a"]),
+            "make repo_freeze UPSTREAM=1",
+        )
+
+    def test_an_installed_version_adds_all_versions(self):
+        changes = {
+            "manifest/git_manifest_odoo18.0.xml": ["a"],
+            "manifest/git_manifest_odoo17.0.xml": ["b"],
+        }
+        self.assertEqual(
+            h.commande_base_amont(self.racine, changes, ["b"]),
+            "make repo_freeze UPSTREAM=1 ALL_VERSIONS=1",
+        )
+        self.assertEqual(
+            h.commande_base_amont(self.racine, changes, ["a"]),
+            "make repo_freeze UPSTREAM=1",
+        )
+
+
 class TestChemin(unittest.TestCase):
     def test_lines_of_each_kind(self):
         cas = {
@@ -488,16 +520,31 @@ class TestManifeste(unittest.TestCase):
             [d["path"] for d in remettre.depots], ["A/retard", "A/introuvable"]
         )
         self.assertIn("2", remettre.libelle)
+        # Son icône n'est pas celle de « Passer en production » (📌), qu'elle
+        # côtoie dans le même menu, et la première ligne dit que le
+        # manifeste local reste tel quel.
+        self.assertTrue(remettre.libelle.startswith("📍 "))
+        self.assertIn(
+            t(
+                "Moves these clones only: the local manifest is not updated, so the next sync puts them back on what it targets; Switch to production updates it."
+            ),
+            remettre.lignes[0],
+        )
         self.assertEqual(
             [d["path"] for d in par_cle[h.freeze_resolution.MAJ_GEL].depots],
             ["A/avance"],
         )
-        # Le dépôt modifié et l'écart dans les deux sens ne font qu'expliquer.
-        explications = [r for r in resultat.resolutions if not r.actionnable]
-        self.assertEqual(len(explications), 2)
-        texte = "\n".join(l for r in explications for l in r.lignes)
-        self.assertIn("A/sale", texte)
-        self.assertIn("git -C A/decale log --oneline --left-right", texte)
+        # Le dépôt modifié ne se voit offrir que de montrer ses fichiers ;
+        # l'écart dans les deux sens ne fait qu'expliquer.
+        voir = par_cle[h.VOIR_MODIFS]
+        self.assertEqual([d["path"] for d in voir.depots], ["A/sale"])
+        self.assertTrue(voir.libelle.startswith("📝 "))
+        self.assertIn("A/sale", "\n".join(voir.lignes))
+        (explication,) = [r for r in resultat.resolutions if not r.actionnable]
+        self.assertIn(
+            "git -C A/decale log --oneline --left-right",
+            "\n".join(explication.lignes),
+        )
         self.assertNotIn("A/sale", "\n".join(remettre.lignes))
 
     def test_a_repository_without_freeze_is_proposed_a_first_one(self):
@@ -807,6 +854,11 @@ class TestManifeste(unittest.TestCase):
             mock.patch.object(
                 git_repo_menu, "gel_des_sources", lambda: (1, 1)
             ),
+            mock.patch.object(
+                git_repo_menu.freeze_resolution,
+                "depots_en_danger",
+                return_value=[],
+            ),
             mock.patch("builtins.print"),
         ):
             todo._git_repo_reconfigurer(freeze=True)
@@ -822,6 +874,131 @@ class TestManifeste(unittest.TestCase):
         self.assertNotIn(t("stale local manifest"), resultat.resume)
         self.assertIn("1 en_avance", resultat.resume)
 
+    def depot_non_epingle(self):
+        # Gelé dans manifest/, mais le manifeste local suit la branche.
+        depot = self.depot(
+            "odoo17.0/addons/R_branche",
+            "a" * 40,
+            {"ahead": 3, "behind": 0, "alignment": "en_avance"},
+        )
+        depot.update(revision="17.0", head="b" * 40)
+        return depot
+
+    def test_an_unpinned_frozen_repository_offers_production_first(self):
+        """Un dépôt gelé que le manifeste local laisse sur sa branche se voit
+        proposer « Passer en production » avant « Mettre à jour le gel »."""
+        depot = self.depot_non_epingle()
+        resultat = h.verifier_manifeste(self.ctx_gele([depot]))
+        premiere, *autres = resultat.resolutions
+        self.assertEqual(premiere.cle, h.REGENERER)
+        self.assertEqual(premiere.depots, [depot])
+        self.assertEqual(
+            [r.cle for r in autres],
+            [h.freeze_resolution.REMETTRE, h.freeze_resolution.MAJ_GEL],
+        )
+
+    def depot_branche_extraite(self):
+        # Épinglé sur son gel, puis une branche extraite à la main.
+        depot = self.depot(
+            "odoo18.0/addons/R_extrait",
+            "a" * 40,
+            {"ahead": 2, "behind": 0, "alignment": "en_avance"},
+        )
+        depot.update(revision="a" * 40, head="b" * 40)
+        return depot
+
+    def test_a_frozen_repository_ahead_is_put_back_before_updating(self):
+        """En checkout gelé, un dépôt en avance sur son gel se voit
+        proposer d'y revenir avant d'avancer le gel."""
+        depot = self.depot_branche_extraite()
+        resultat = h.verifier_manifeste(self.ctx_gele([depot]))
+        self.assertEqual(
+            [r.cle for r in resultat.resolutions],
+            [h.freeze_resolution.REMETTRE, h.freeze_resolution.MAJ_GEL],
+        )
+        self.assertEqual(resultat.resolutions[0].depots, [depot])
+
+    def depot_decale(self, alignement="decale"):
+        # Épinglé sur son gel, puis une branche de travail qui a divergé.
+        depot = self.depot(
+            "odoo18.0/addons/R_decale",
+            "a" * 40,
+            {"ahead": 2, "behind": 3, "alignment": alignement},
+        )
+        depot.update(revision="a" * 40, head="b" * 40)
+        return depot
+
+    def test_a_frozen_repository_diverged_is_offered_put_back(self):
+        """En checkout gelé, un dépôt divergé de son gel se voit proposer
+        d'y revenir, et garde la commande qui compare les deux côtés."""
+        depot = self.depot_decale()
+        resultat = h.verifier_manifeste(self.ctx_gele([depot]))
+        remettre, comparer = resultat.resolutions
+        self.assertEqual(remettre.cle, h.freeze_resolution.REMETTRE)
+        self.assertEqual(remettre.depots, [depot])
+        self.assertFalse(comparer.actionnable)
+        self.assertEqual(
+            comparer.lignes[0],
+            t(
+                "Diverged from their freeze, also offered in Put back on the freeze: HEAD and the freeze both carry commits, or the shallow clone hides the gap. Compare first with:"
+            ),
+        )
+        texte = "\n".join(comparer.lignes)
+        self.assertIn(
+            "git -C odoo18.0/addons/R_decale log --oneline --left-right"
+            " HEAD...aaaaaaaaaa",
+            texte,
+        )
+
+    def test_a_branch_checkout_diverged_is_left_to_a_human(self):
+        resultat = h.verifier_manifeste(
+            self.ctx_gele([self.depot_decale()], mode="branches")
+        )
+        (comparer,) = resultat.resolutions
+        self.assertFalse(comparer.actionnable)
+        self.assertEqual(
+            comparer.lignes[0],
+            t(
+                "To settle by hand: HEAD and the freeze both carry commits, or the shallow clone hides the gap. Compare with:"
+            ),
+        )
+
+    def test_a_frozen_repository_undetermined_is_left_to_a_human(self):
+        """Seul l'écart « decale » rejoint la remise au gel : un écart que
+        le snapshot n'a pas su mesurer reste à trancher à la main."""
+        resultat = h.verifier_manifeste(
+            self.ctx_gele([self.depot_decale("indetermine")])
+        )
+        (comparer,) = resultat.resolutions
+        self.assertFalse(comparer.actionnable)
+        self.assertEqual(
+            comparer.lignes[0],
+            t(
+                "To settle by hand: HEAD and the freeze both carry commits, or the shallow clone hides the gap. Compare with:"
+            ),
+        )
+
+    def test_a_branch_checkout_ahead_only_updates_the_freeze(self):
+        resultat = h.verifier_manifeste(
+            self.ctx_gele([self.depot_branche_extraite()], mode="branches")
+        )
+        self.assertEqual(
+            [r.cle for r in resultat.resolutions],
+            [h.freeze_resolution.MAJ_GEL],
+        )
+
+    def test_an_unpinned_repository_on_its_freeze_offers_nothing(self):
+        depot = self.depot_non_epingle()
+        depot["freeze"] = {"ahead": 0, "behind": 0, "alignment": "conforme"}
+        resultat = h.verifier_manifeste(self.ctx_gele([depot]))
+        self.assertNotIn(h.REGENERER, [r.cle for r in resultat.resolutions])
+
+    def test_a_branch_checkout_is_never_offered_production(self):
+        resultat = h.verifier_manifeste(
+            self.ctx_gele([self.depot_non_epingle()], mode="branches")
+        )
+        self.assertNotIn(h.REGENERER, [r.cle for r in resultat.resolutions])
+
     def test_regenerating_asks_first_and_shows_the_command(self):
         ctx = h.Contexte(tempfile.gettempdir())
         lances, lignes = [], []
@@ -832,17 +1009,60 @@ class TestManifeste(unittest.TestCase):
 
         self.assertFalse(
             h._regenerer_manifeste(
-                ctx, [{}], lambda _q: "", lignes.append, lancer=lancer
+                ctx,
+                [{}],
+                lambda _q: "",
+                lignes.append,
+                lancer=lancer,
+                en_danger=list,
             )
         )
         self.assertEqual(lances, [])
         self.assertTrue(
             h._regenerer_manifeste(
-                ctx, [{}], lambda _q: "o", lignes.append, lancer=lancer
+                ctx,
+                [{}],
+                lambda _q: "o",
+                lignes.append,
+                lancer=lancer,
+                en_danger=list,
             )
         )
         self.assertEqual(lances, [h.COMMANDE_REGENERER])
         self.assertIn(f"   $ {h.COMMANDE_REGENERER}", lignes)
+
+    def test_the_sync_is_refused_when_it_would_discard_local_commits(self):
+        """La synchronisation abandonnerait des commits : elle est refusée
+        avant toute question, et la commande qui les garde est donnée."""
+        ctx = h.Contexte(racine="/nulle/part")
+        lignes, lances, questions = [], [], []
+        fait = h._regenerer_manifeste(
+            ctx,
+            [{"path": "odoo18.0/addons/R_vise", "head": "a" * 40}],
+            lambda q: questions.append(q) or "o",
+            lignes.append,
+            lancer=lambda c: lances.append(c) or 0,
+            en_danger=lambda: [{"path": "odoo18.0/addons/R_local"}],
+        )
+        self.assertFalse(fait)
+        self.assertEqual((questions, lances), ([], []))
+        self.assertIn(
+            "   git -C odoo18.0/addons/R_local switch -c <branch>", lignes
+        )
+
+    def test_the_sync_guard_reads_the_clones_when_acting(self):
+        """La garde lit l'état des clones au moment d'agir, sur les commits
+        gelés, et non l'instantané du bilan."""
+        with mock.patch.object(
+            h.freeze_resolution, "depots_en_danger", return_value=[]
+        ) as garde:
+            h._regenerer_manifeste(
+                h.Contexte(racine="/nulle/part"),
+                [{}],
+                lambda _q: "",
+                lambda _l: None,
+            )
+        garde.assert_called_once_with(os.path.abspath("/nulle/part"), gel=True)
 
     def test_every_repository_on_its_freeze_is_fine(self):
         resultat = h.verifier_manifeste(
@@ -1078,6 +1298,66 @@ class TestResolutions(unittest.TestCase):
             )
             remettre.assert_called_once()
             self.assertEqual(remettre.call_args.args, (ctx.racine, depots[0]))
+
+    def voir(self, depots, *reponses):
+        """(commandes lancées, lignes affichées, rendu) de
+        `_voir_modifications` sur `depots`, avec ces réponses."""
+        suite = iter(reponses)
+        lances, lignes = [], []
+
+        def demander(_question):
+            return next(suite)
+
+        rendu = h._voir_modifications(
+            h.Contexte(tempfile.gettempdir()),
+            depots,
+            demander,
+            lignes.append,
+            lancer=lambda argv: lances.append(argv) or 0,
+        )
+        return lances, lignes, rendu
+
+    def test_show_modified_files_of_a_lone_repository_without_asking(self):
+        depots = [{"path": "A/x", "freeze": {"alignment": "decale"}}]
+        lances, lignes, rendu = self.voir(depots)
+        self.assertFalse(rendu)
+        self.assertEqual(
+            lances,
+            [
+                ["git", "-C", "A/x", "status", "--short"],
+                ["git", "-C", "A/x", "diff", "HEAD"],
+            ],
+        )
+        self.assertIn("   $ git -C A/x diff HEAD", lignes)
+
+    def test_show_modified_files_asks_which_repository(self):
+        depots = [
+            {"path": f"A/{n}", "freeze": {"alignment": "en_retard"}}
+            for n in ("un", "deux")
+        ]
+        lances, lignes, _rendu = self.voir(depots, "2")
+        self.assertIn(t("Repositories whose modified files to show:"), lignes)
+        self.assertEqual({argv[2] for argv in lances}, {"A/deux"})
+        lances, _lignes, _rendu = self.voir(depots, "0")
+        self.assertEqual(lances, [])
+
+    def test_show_modified_files_runs_from_the_resolution_menu(self):
+        depots = [{"path": "A/x", "freeze": {"alignment": "decale"}}]
+        res = self.resolution(h.VOIR_MODIFS, depots)
+        with mock.patch.object(h.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            self.assertFalse(
+                h.executer_resolution(
+                    h.Contexte(tempfile.gettempdir()),
+                    res,
+                    demander=lambda _q: self.fail("un seul dépôt"),
+                    sortie=lambda _l: None,
+                )
+            )
+        self.assertEqual(
+            [c.args[0][3:] for c in run.call_args_list],
+            [["status", "--short"], ["diff", "HEAD"]],
+        )
 
     def test_the_commands_show_as_they_run(self):
         depots = [{"path": "A/x", "freeze": {"alignment": "en_retard"}}]
