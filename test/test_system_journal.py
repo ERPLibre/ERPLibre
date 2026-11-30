@@ -14,6 +14,7 @@ from datetime import datetime
 
 sys.argv = ["todo.py"]
 from script.todo import system_journal as sj  # noqa: E402
+from script.todo import system_watch  # noqa: E402
 
 BASE = {
     "periode": "1h",
@@ -292,7 +293,7 @@ class TestEntries(unittest.TestCase):
         es = [
             {
                 "MESSAGE": "Killed process 9",
-                "SYSLOG_IDENTIFIER": sj.IDENT_SURVEILLANCE,
+                "SYSLOG_IDENTIFIER": system_watch.IDENT,
             },
             {"MESSAGE": "Killed process 9", "SYSLOG_IDENTIFIER": "demon"},
         ]

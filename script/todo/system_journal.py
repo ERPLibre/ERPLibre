@@ -20,10 +20,6 @@ from script.todo import system_conf, system_cpu, system_plan
 # trouve par func.id.
 from script.todo.system_plan import refus, resultat
 
-# Identifiant syslog du service de surveillance : ses propres lignes citent
-# les motifs recherchés et se retrouveraient sinon dans les résultats.
-IDENT_SURVEILLANCE = "erplibre-system-watch"
-
 RECHERCHES = {
     "oom": (
         "Out of memory|oom-kill|invoked oom-killer|Killed process|"
@@ -192,13 +188,19 @@ def entrees(lignes):
 
 
 def filtrer(entrees, regex):
-    """Écarte les lignes du service de surveillance, puis garde celles dont
-    MESSAGE correspond à `regex` (sans tenir compte de la casse). La regex
-    est compilée une fois ; une regex invalide lève `re.error`, que
-    l'appelant attrape."""
+    """Écarte les lignes du service de surveillance (identifiant syslog
+    system_watch.IDENT : elles citent les motifs recherchés), puis garde
+    celles dont MESSAGE correspond à `regex` (sans tenir compte de la
+    casse). La regex est compilée une fois ; une regex invalide lève
+    `re.error`, que l'appelant attrape."""
+    # Import à l'appel : system_watch importe system_crash, qui importe ce
+    # module ; au premier niveau, la boucle laisserait system_crash à
+    # moitié défini.
+    from script.todo import system_watch
+
     motif = re.compile(regex, re.IGNORECASE) if regex else None
     for e in entrees:
-        if e.get("SYSLOG_IDENTIFIER") == IDENT_SURVEILLANCE:
+        if e.get("SYSLOG_IDENTIFIER") == system_watch.IDENT:
             continue
         if motif is not None and not motif.search(e.get("MESSAGE") or ""):
             continue

@@ -26,7 +26,7 @@ from unittest import mock
 sys.argv = ["todo.py"]
 from script.todo import system_journal as sj  # noqa: E402
 from script.todo import system_journal_menu as sjm  # noqa: E402
-from script.todo import system_rapport, todo_i18n  # noqa: E402
+from script.todo import system_rapport, system_watch, todo_i18n  # noqa: E402
 
 _PILE = contextlib.ExitStack()
 
@@ -331,7 +331,7 @@ class TestLaLecture(Banc):
             for i in range(1000)
         ]
         lignes.append(json_entree("appli", 42, "Out of memory: Killed process"))
-        lignes.append(json_entree(sj.IDENT_SURVEILLANCE, 7, "oom-kill"))
+        lignes.append(json_entree(system_watch.IDENT, 7, "oom-kill"))
         self.processus = FauxProcessus(lignes)
         # Détail du groupe 1, puis ni less (pas de terminal) ni sauvegarde.
         self.lire({"recherche": "oom"}, ["1", "n"])
@@ -341,7 +341,7 @@ class TestLaLecture(Banc):
         texte = self.texte()
         self.assertRegex(texte, r"\[1\] demon\[316\] ×1000, du .* au .* : le même")
         self.assertRegex(texte, r"\[2\] appli\[42\] ×1, du .* : Out of memory")
-        self.assertNotIn(sj.IDENT_SURVEILLANCE, texte)
+        self.assertNotIn(system_watch.IDENT, texte)
         details = [v for v in self.vus if "demon[316]: le même message" in v]
         self.assertEqual(len(details), sjm.LIGNES_DETAIL)
 
