@@ -3,20 +3,25 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """L'aide-mémoire : une table pure, et sa couverture des commandes que les
 menus Descripteurs, Entrées/sorties, Plantages, Journaux et Surveillance
-affichent."""
+affichent, sur leurs lignes « Equivalent: » comme dans les commandes et les
+retours de leurs plans. Les plans se construisent sur une arborescence
+fabriquée dans un dossier temporaire : rien ne se lance."""
 
 import os
 import re
 import shlex
 import sys
+import tempfile
 import unittest
 
 sys.argv = ["todo.py"]
 from script.todo import (  # noqa: E402
     system_aide,  # noqa: E402
     system_crash,
+    system_fd,
     system_io,
     system_journal,
+    system_watch_service,
     todo_i18n,  # noqa: E402
 )
 
@@ -30,8 +35,10 @@ MENUS = (
     "system_journal_menu.py",
     "system_watch_menu.py",
 )
-# Ce que les menus lancent en interne et qu'aucun outil n'affiche.
-INTERNES = {"sudo", "python3", "rm"}
+# Ce que la table ne cite pas : sudo, qui précède une commande citée,
+# l'interpréteur des programmes et de la passe à blanc, et les commandes de
+# fichiers génériques par lesquelles les plans écrivent et défont.
+INTERNES = {"sudo", "python3", "rm", "install", "cp", "mv", "mkdir"}
 
 
 def executables_de_la_table():
@@ -73,6 +80,118 @@ def executables_des_menus():
     return noms - INTERNES
 
 
+def _premier(argv):
+    """L'exécutable d'un argv de plan : le mot après sudo (et ses options
+    « -n -- »), réduit à son nom de base."""
+    mots = list(argv)
+    if mots and mots[0] == "sudo":
+        mots = [m for m in mots[1:] if m not in ("-n", "--")]
+    return os.path.basename(mots[0])
+
+
+def _ecrire(chemin, texte):
+    os.makedirs(os.path.dirname(chemin), exist_ok=True)
+    with open(chemin, "w", encoding="utf-8") as fh:
+        fh.write(texte)
+
+
+def plans_des_menus(racine):
+    """Les plans que les menus [10] à [14] montrent sur leurs lignes « Will
+    execute: », construits sur une arborescence fabriquée sous `racine` :
+    chaque variante qui ajoute une commande (hard élevée par sudo, service
+    D-Bus, journal volatil ou sans dossier, drop-in déjà présent)."""
+    home = os.path.join(racine, "home")
+    apps = os.path.join(racine, "usr/share/applications")
+    _ecrire(
+        os.path.join(apps, "org.exemple.Bus.desktop"),
+        "[Desktop Entry]\nName=Bus\nExec=bus\nDBusActivatable=true\n",
+    )
+    _ecrire(
+        os.path.join(racine, "usr/share/dbus-1/services/org.exemple.Bus.service"),
+        "[D-BUS Service]\nName=org.exemple.Bus\nExec=/usr/bin/bus\n",
+    )
+    _ecrire(
+        os.path.join(apps, "appli.desktop"),
+        "[Desktop Entry]\nName=A\nExec=a\n",
+    )
+    cible = {
+        "pid": 4242,
+        "nom": "appli",
+        "uid": os.getuid(),
+        "ppid": 100,
+        "starttime": 500,
+        "ouverts": 10,
+        "soft": 1024,
+        "hard": 4096,
+    }
+    session = {
+        "lecture_ok": True,
+        "soft": 1024,
+        "hard": 524288,
+        "manager_hard": 524288,
+        "setters": [],
+        "sessions": 1,
+        "linger": False,
+        "nix": False,
+        "racine": racine,
+        "home": home,
+    }
+    _ecrire(system_fd_dropin(racine), "[Manager]\n")
+    journal = {"racine": racine, "nix": False, "libre": 10**12}
+    watch = {
+        "chemins": system_watch_service.chemins({"HOME": home}),
+        "installe": True,
+        "timer_present": True,
+        "service_present": True,
+        "exec_start": None,
+        "linger": True,
+        "systemd_utilisateur": True,
+        "nix": False,
+        "dernier": {"resultat": "exit-code"},
+    }
+    tmp = os.path.join(racine, "tmp")
+    plans = [
+        system_fd.plan_prlimit(cible, 8192, 8192, 1048576, os.getuid()),
+        system_fd.resultat(plan=system_fd.plan_recharger()),
+        system_fd.plan_session(session, 4096, 524288, tmp, "S1"),
+        system_fd.plan_appli("org.exemple.Bus", 8192, racine, home, tmp, "S1"),
+        system_fd.plan_appli("appli", 8192, racine, home, tmp, "S1"),
+        system_journal.plan_persistance(
+            dict(journal, storage="volatile"), dossier_tmp=tmp, stamp="S1"
+        ),
+        system_journal.plan_persistance(
+            dict(journal, storage="auto"), dossier_tmp=tmp, stamp="S1"
+        ),
+        system_journal.plan_annuler_persistance(dict(journal, racine=racine)),
+        system_watch_service.plan_installer(watch, "/usr/bin/python3", "", tmp),
+        system_watch_service.plan_regenerer(watch, "/usr/bin/python3", "", tmp),
+        system_watch_service.plan_desinstaller(watch, effacer_etat=True),
+    ]
+    # La copie du service D-Bus, telle que son plan l'écrit : le retrait
+    # a alors quelque chose à défaire.
+    bus = plans[3]
+    _ecrire(bus["details"]["path"], next(iter(bus["files"].values())))
+    plans.append(system_fd.plan_retrait_appli("org.exemple.Bus", home))
+    return plans
+
+
+def system_fd_dropin(racine):
+    return os.path.join(racine, system_fd.DROPIN_SESSION.lstrip("/"))
+
+
+def executables_des_plans():
+    """Les exécutables des commandes des plans de plans_des_menus et de
+    leurs commandes de retour (details.revert), que l'utilisateur lit sur
+    les lignes « Will execute: » ou « To undo it: »."""
+    noms = set()
+    with tempfile.TemporaryDirectory() as racine:
+        for plan in plans_des_menus(racine):
+            assert plan["ok"], plan
+            commandes = plan["plan"] + plan["details"].get("revert", [])
+            noms.update(_premier(c) for c in commandes)
+    return noms - INTERNES
+
+
 class TestLaTable(unittest.TestCase):
     def test_every_theme_has_commands(self):
         self.assertGreaterEqual(len(system_aide.THEMES), 5)
@@ -98,6 +217,16 @@ class TestLaTable(unittest.TestCase):
 
     def test_the_menus_commands_are_all_in_the_table(self):
         manquants = executables_des_menus() - executables_de_la_table()
+        self.assertEqual(manquants, set())
+
+    def test_the_plans_commands_are_all_in_the_table(self):
+        vus = executables_des_plans()
+        # Les plans écrits ici portent bien prlimit, systemctl, busctl,
+        # systemd-tmpfiles et journalctl : le parcours n'est pas vide.
+        self.assertTrue(
+            {"prlimit", "systemctl", "busctl", "systemd-tmpfiles"} <= vus, vus
+        )
+        manquants = vus - executables_de_la_table()
         self.assertEqual(manquants, set())
 
 

@@ -27623,6 +27623,18 @@ TRANSLATIONS = {
         "fr": "recharge le gestionnaire utilisateur après un changement",
         "en": "reloads the user manager after a change",
     },
+    "Cheat: starts a program under a raised open files limit": {
+        "fr": "lance un programme sous une limite de fichiers ouverts relevée",
+        "en": "starts a program under a raised open files limit",
+    },
+    "Cheat: makes the session bus reread its service files": {
+        "fr": "fait relire ses fichiers de service au bus de session",
+        "en": "makes the session bus reread its service files",
+    },
+    "Cheat: gives the persistent journal folder its owner and rights": {
+        "fr": "donne au dossier du journal persistant son propriétaire et ses droits",
+        "en": "gives the persistent journal folder its owner and rights",
+    },
     "Process nearest its limit": {
         "fr": "Processus le plus proche de sa limite",
         "en": "Process nearest its limit",

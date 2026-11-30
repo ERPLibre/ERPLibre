@@ -9,9 +9,14 @@ ligne d'explication. Le module ne contient aucun `t()` et ne lance rien : le
 menu traduit les clés et affiche le texte. PID, EXE et CORE y tiennent la
 place de ce que l'utilisateur remplace.
 
-Chaque exécutable cité par une ligne « Will execute: » ou « Equivalent: »
-des menus Descripteurs, Entrées/sorties, Plantages, Journaux et
-Surveillance figure ici ; un test le vérifie. L'identifiant du service de
+test_system_aide vérifie que figure ici chaque exécutable cité par une
+ligne « Equivalent: » des menus Descripteurs, Entrées/sorties, Plantages,
+Journaux et Surveillance, par les commandes de lecture de leurs modules
+(coredumpctl, journalctl), par leurs outils externes, et par les commandes
+et les retours de leurs plans, que les lignes « Will execute: » et « To
+undo it: » affichent. N'y figurent pas sudo, l'interpréteur python3, ni
+les commandes de fichiers génériques (install, cp, mv, mkdir, rm) par
+lesquelles les plans écrivent et défont. L'identifiant du service de
 surveillance vient de system_watch.IDENT, sa seule définition.
 """
 
@@ -65,6 +70,10 @@ THEMES = {
         ),
         ("journalctl --list-boots", "Cheat: boots the journal remembers"),
         ("journalctl --disk-usage", "Cheat: space the journal takes"),
+        (
+            "sudo systemd-tmpfiles --create --prefix /var/log/journal",
+            "Cheat: gives the persistent journal folder its owner and rights",
+        ),
         ("sudo journalctl --flush", "Cheat: moves the journal to disk"),
         (
             "sudo systemctl restart systemd-journald",
@@ -92,6 +101,15 @@ THEMES = {
         (
             "systemctl --user daemon-reload",
             "Cheat: reloads the user manager after a change",
+        ),
+        (
+            "prlimit --nofile=SOFT: COMMAND",
+            "Cheat: starts a program under a raised open files limit",
+        ),
+        (
+            "busctl --user call org.freedesktop.DBus /org/freedesktop/DBus"
+            " org.freedesktop.DBus ReloadConfig",
+            "Cheat: makes the session bus reread its service files",
         ),
     ],
     "Cheat sheet: background watch": [
