@@ -12,8 +12,8 @@ Pourquoi SSH et `qm` plutôt que l'API REST : l'API demande un jeton ou un
 ticket à créer et à renouveler, quand `qm` est la voie que tout administrateur
 Proxmox connaît, et que le dépôt sait déjà gérer des accès SSH (~/.ssh/config,
 ProxyJump, clés). Les commandes restent lisibles dans le journal, donc
-rejouables à la main — c'est ce qui a permis de diagnostiquer chaque panne de
-ce module.
+rejouables à la main, ce qui rend chaque panne de ce module diagnosticable
+depuis le journal.
 
 Découpage voulu : TOUT ce qui construit une commande ou lit une sortie est une
 fonction PURE, vérifiable sans hôte Proxmox. Seul `run()` parle au réseau.
@@ -83,11 +83,10 @@ def wrap_privilege(remote: str, prefix: str) -> str:
 
 
 # Ce que ssh écrit de lui-même, et qui n'est pas la réponse de l'hôte. Retiré
-# à la source : un avertissement laissé dans la sortie a été pris pour un nom
-# de pont par `parse_bridges`, et « (ED25519) » s'est retrouvé dans un
-# « qm create » enrobé de « sudo sh -c » — d'où le « sh: 1: Syntax error:
-# "(" unexpected » rapporté. Filtrer chez chaque lecteur aurait laissé le
-# suivant retomber dans le piège.
+# à la source : un avertissement laissé dans la sortie passerait pour un nom
+# de pont dans `parse_bridges`, et « (ED25519) » repris dans un « qm create »
+# enrobé de « sudo sh -c » le casse (« sh: 1: Syntax error: "(" unexpected »).
+# Filtrer chez chaque lecteur laisserait le suivant retomber dans le piège.
 _BRUIT_SSH = (
     "Warning: Permanently added",
     "Pseudo-terminal will not be allocated",
@@ -125,9 +124,9 @@ _RE_PROGRES = re.compile(
 def collapse_progress(text: str) -> str:
     """Ne garde que la DERNIÈRE ligne de chaque salve d'avancement.
 
-    Le journal du premier essai réel faisait 136 lignes, dont cent
-    « transferred … » : l'erreur utile se lisait au chausse-pied. Un
-    avancement compte pendant qu'il défile, pas dans un fichier qu'on relit.
+    « qm set --import-from » écrit une centaine de lignes « transferred … »,
+    où l'erreur utile se perd. Un avancement compte pendant qu'il défile, pas
+    dans un fichier qu'on relit.
     """
     sortie, salve = [], 0
     for ligne in (text or "").splitlines():
@@ -174,7 +173,7 @@ def run(host: dict, remote: str, timeout: int = 120) -> tuple:
 # Lecture des sorties de l'hôte — fonctions pures
 # --------------------------------------------------------------------------- #
 def parse_pveversion(text: str) -> str:
-    """« pve-manager/9.2.11/f6997e69 (running kernel: 7.0.14-12-pve) » -> 9.2.11.
+    """« pve-manager/9.2.11/f6997e69 (running kernel: …) » -> 9.2.11.
 
     Sert de PREUVE que l'hôte est bien un Proxmox : une adresse saisie à la
     main peut être n'importe quoi, et la première commande `qm` échouerait
@@ -197,8 +196,8 @@ def parse_nameservers(text: str) -> list:
 
     Les adresses de boucle sont écartées : « nameserver 127.0.0.53 » est le
     stub de systemd-resolved, qui n'existe que sur l'hôte. Une VM qui le
-    reçoit n'a pas de DNS — mesuré, la VM d'essai ne résolvait rien alors que
-    le NAT marchait, et « apt update » aurait échoué sans rien expliquer.
+    reçoit n'a pas de DNS : le NAT passe, mais rien ne se résout, et
+    « apt update » échoue sans dire pourquoi.
     """
     serveurs = []
     for ligne in (text or "").splitlines():
@@ -335,20 +334,18 @@ def parse_cluster_check(text: str) -> dict:
     le mur.
 
     `lu` dit si la sonde a RÉPONDU — les deux sentinelles sont là. Sans lui,
-    un simple dépassement de délai rendait « monte: False, adresses: [] », et
-    l'appelant affirmait « le nom d'hôte ne résout que vers ? » sans avoir
-    rien mesuré. Affirmer une cause qu'on n'a pas constatée est pire que se
-    taire : cela envoie réécrire /etc/hosts sur une machine peut-être
-    saine."""
+    un dépassement de délai rendrait « monte: False, adresses: [] », et
+    l'appelant affirmerait « le nom d'hôte ne résout que vers ? » sans que
+    rien ne l'établisse : une cause non constatée, qui enverrait réécrire
+    /etc/hosts sur une machine peut-être saine."""
     brut = strip_ssh_noise(text or "")
     tete, sep1, reste = brut.partition("---ERPLIBRE-PVE-FS---")
     milieu, sep2, queue = reste.partition("---ERPLIBRE-HOSTNAME-IP---")
     # Filtré sur ce qu'EST une adresse, pas sur sa ponctuation. run() colle
     # stderr après stdout, donc tout ce que sudo écrit atterrit dans cette
-    # queue — et « sudo: unable to resolve host pve: … » se produit
-    # précisément dans la panne qu'on diagnostique. Mesuré : l'écran affichait
-    # « le nom d'hôte ne résout que vers 127.0.1.1 sudo: pve: ». Il affirmait
-    # des adresses là où la sonde n'avait rien mesuré.
+    # queue — et « sudo: unable to resolve host <nom>: … » se produit
+    # précisément dans la panne qu'on diagnostique. Un filtre sur la
+    # ponctuation prendrait les mots de ce message pour des adresses résolues.
     adresses = []
     for jeton in queue.split():
         try:
@@ -367,8 +364,8 @@ def parse_cluster_check(text: str) -> dict:
 
 # Marqueur de NOTRE ligne dans /etc/hosts. Il rend la réécriture exactement
 # idempotente : on retire ce qui porte la marque, puis on ajoute. Sans lui, la
-# garde devait s'indexer sur l'ADRESSE — et en DHCP une adresse qui change
-# ajoutait une ligne de plus à chaque passage sans retirer la précédente.
+# garde s'indexerait sur l'ADRESSE — et en DHCP une adresse qui change
+# ajouterait une ligne de plus à chaque passage sans retirer la précédente.
 HOSTS_MARK = "erplibre-hosts"
 
 # Services relancés par la réparation. pve-firewall n'y est PAS : sa
@@ -399,10 +396,10 @@ def ssh_server_ip(text: str) -> str:
 
 
 # Deux sources pour les noms, dans cet ordre. La seconde est indispensable au
-# REJEU : au second passage il n'y a plus de ligne 127.0.1.1 — c'est nous qui
-# l'avons retirée — et sans elle un vrai FQDN était remplacé par
-# « <court>.local ». La commande n'était donc pas idempotente sur ce qu'elle
-# avait elle-même préservé. Attrapé par un test qui la rejoue deux fois.
+# REJEU : au second passage il n'y a plus de ligne 127.0.1.1 — la première
+# l'a retirée — et sans elle un vrai FQDN serait remplacé par
+# « <court>.local ». Avec elle, la commande reste idempotente sur ce qu'elle a
+# elle-même préservé.
 _NOMS_DEPUIS_LOOPBACK = (
     r"sed -nE 's/^[[:space:]]*127\.0\.1\.1[[:space:]]+([^#]*).*$/\1/p'"
 )
@@ -412,28 +409,24 @@ _NOMS_DEPUIS_MARQUE = (
     + r"[[:space:]]*$/\1/p'"
 )
 # Normalise les séparateurs. L'installeur Debian écrit /etc/hosts avec des
-# TABULATIONS, et le test du nom court cherchait des ESPACES : au rejeu, la
-# ligne écrite gagnait un « srv » de plus.
+# TABULATIONS : un test du nom court qui cherche des ESPACES ajouterait le nom
+# court une fois de plus à chaque rejeu.
 _ROGNE = r"sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//'"
 
 
 def hosts_repair_cmd(ip: str) -> str:
     """UNE écriture ATOMIQUE de /etc/hosts, ou "" sans adresse utilisable.
 
-    La première version promettait « une seule commande » et n'en tenait rien :
-    « sed -i » puis « printf >> » sont DEUX écritures, sans set -e et sans
-    retour en arrière. Une attaque adversariale l'a mesuré sur trois états
-    réels — /etc en lecture seule, fichier rendu immuable par chattr, quota
-    atteint :
+    « sed -i » puis « printf >> » feraient DEUX écritures, sans set -e et sans
+    retour en arrière, et trois états de /etc les séparent — en lecture
+    seule, fichier rendu immuable par chattr, quota atteint :
 
     * sed refusé, ajout réussi -> la ligne 127.0.1.1 survit et reste PREMIÈRE,
-      donc gagnante, et notre ligne s'ajoute UNE FOIS PAR TENTATIVE. Le
-      marqueur, censé rendre l'opération idempotente, ne retirait rien puisque
-      c'est le sed qui portait la suppression.
+      donc gagnante, et notre ligne s'ajoute UNE FOIS PAR TENTATIVE : le
+      marqueur ne retire rien quand c'est le sed qui porte la suppression.
     * sed réussi, ajout refusé -> l'hôte n'a PLUS d'entrée pour son nom. Sur
       une machine qu'on ne joint que par ssh, chaque sudo attend ensuite le
-      résolveur puis répond « unable to resolve host ». C'est exactement l'état
-      « pire qu'avant » que la docstring prétendait écarter.
+      résolveur puis répond « unable to resolve host ».
 
     Donc : on construit le fichier ENTIER dans un temporaire du même
     répertoire, on vérifie ce qu'il contient, et on ne le recopie qu'ensuite.
@@ -442,8 +435,8 @@ def hosts_repair_cmd(ip: str) -> str:
 
     Bénéfice supplémentaire : « sed » sans -i ajoute le saut de ligne final
     manquant. Sans lui, un /etc/hosts non terminé par \\n — cloud-init
-    « write_files » n'en met pas — voyait notre ligne se coller à la
-    précédente, et le nom du nœud partait sur l'adresse d'une AUTRE machine.
+    « write_files » n'en met pas — verrait notre ligne se coller à la
+    précédente, et le nom du nœud partirait sur l'adresse d'une AUTRE machine.
 
     POSIX seulement (dash), et aucun « sudo » dedans : c'est wrap_privilege
     qui porte le privilège, et sur un hôte root@ il n'enrobe rien.
@@ -746,10 +739,10 @@ INTERNAL_CIDR = "10.10.10.1/24"
 
 # Le réseau interne ne peut PAS être une constante : un Proxmox dans un
 # Proxmox hérite du réseau interne de son parent, et l'adresse de
-# INTERNAL_CIDR y est celle de sa propre PASSERELLE. La poser sur son pont rend tout le /24
-# local — la passerelle devient injoignable et la machine s'isole
-# instantanément, au milieu de la commande qui la configure. Vécu : « ifup »
-# n'a jamais rendu la main et la VM ne répondait plus, ni en ssh ni en ping.
+# INTERNAL_CIDR y est celle de sa propre PASSERELLE. La poser sur son pont rend
+# tout le /24 local — la passerelle devient injoignable et la machine s'isole
+# instantanément, au milieu de la commande qui la configure : « ifup » ne rend
+# jamais la main, et la machine ne répond plus ni en ssh ni en ping.
 #
 # On choisit donc un /24 que l'hôte ne connaît pas encore. La liste va du plus
 # attendu au plus improbable : un parc imbriqué descend d'un cran par étage.
@@ -1065,10 +1058,10 @@ def create_cmds(vmid: int, spec: dict) -> list:
     # la nature de l'écran change.
     vga = "virtio-gl" if spec.get("gpu3d") else "serial0"
     # UEFI seulement pour les images qui n'ont pas de secteur d'amorçage BIOS,
-    # jamais par défaut : mesuré sur un Proxmox 9, une VM NixOS créée en
-    # SeaBIOS se déclare « running » avec une console MUETTE, quand la même en
-    # OVMF démarre. Debian 13, sur le même hôte, démarre en SeaBIOS — d'où un
-    # marqueur par distribution plutôt qu'un défaut renversé pour tous.
+    # jamais par défaut : l'image NixOS, en SeaBIOS, se déclare « running »
+    # avec une console MUETTE et ne démarre qu'en OVMF, quand Debian 13
+    # démarre en SeaBIOS — d'où un marqueur par distribution plutôt qu'un
+    # défaut renversé pour tous.
     #
     # Secure Boot désactivé (« pre-enrolled-keys=0 ») pour la raison qui vaut
     # déjà côté qemu : un chargeur non signé par les clés Microsoft est refusé,
@@ -1081,16 +1074,28 @@ def create_cmds(vmid: int, spec: dict) -> list:
     # périphérique ballon. La valider (0 <= N <= memory) revient à
     # l'appelant, qui peut nommer le champ fautif.
     ballon = spec.get("balloon")
+    # La mémoire à chaud (« spec['memory_hotplug'] ») : « --numa 1 », et
+    # « memory » ajouté aux fonctions à chaud par défaut de Proxmox, qui
+    # restent. La RAM monte alors au total de modules qui la couvre
+    # (dimm_total) : hors de ces totaux, la VM ne démarre pas. Le minimum du
+    # ballon, borné par la RAM demandée, le reste par celle-ci.
+    memoire = int(spec["memory"])
+    a_chaud = ""
+    if spec.get("memory_hotplug"):
+        memoire = dimm_total(memoire, up=True)
+        fonctions = ",".join(HOTPLUG_DEFAULT + ("memory",))
+        a_chaud = f" --numa 1 --hotplug {fonctions}"
     cmds = [
         # 1. La coquille : processeur, mémoire, réseau, contrôleur, agent.
-        "qm create {id} --name {nom} --memory {mem}{ballon} --cores {cpu}"
-        " --cpu host --ostype l26 --scsihw virtio-scsi-single"
+        "qm create {id} --name {nom} --memory {mem}{ballon}{a_chaud}"
+        " --cores {cpu} --cpu host --ostype l26 --scsihw virtio-scsi-single"
         " --net0 virtio,bridge={pont} --agent enabled=1"
         " --serial0 socket --vga {vga}{bios}".format(
             id=vmid,
             nom=shlex.quote(nom),
-            mem=int(spec["memory"]),
+            mem=memoire,
             ballon="" if ballon is None else f" --balloon {int(ballon)}",
+            a_chaud=a_chaud,
             cpu=int(spec["vcpus"]),
             pont=spec["bridge"],
             vga=vga,
@@ -1107,12 +1112,11 @@ def create_cmds(vmid: int, spec: dict) -> list:
         #
         #    Sur le bus SCSI et non en IDE, contrairement à ce que la
         #    documentation de Proxmox montre : une image cloud bâtie pour
-        #    virtio seul n'a pas de pilote ATA, et le lecteur IDE lui est
-        #    INVISIBLE. Mesuré sur une image NixOS — /sys/block ne portait pas
-        #    de « sr0 », /dev/disk/by-label pas de « cidata », et cloud-init
-        #    passait aux sources RÉSEAU faute de trouver la locale : la VM
-        #    démarrait sans compte ni clé. Le même lecteur en scsi1 apparaît,
-        #    et le contrôleur virtio-scsi est déjà là pour le disque.
+        #    virtio seul, comme celle de NixOS, n'a pas de pilote ATA, et le
+        #    lecteur IDE lui est INVISIBLE : cloud-init passe alors aux sources
+        #    RÉSEAU faute de source locale, et la VM démarre sans compte ni
+        #    clé. En scsi1 le lecteur est visible, et le contrôleur
+        #    virtio-scsi est déjà là pour le disque.
         f"qm set {vmid} --scsi1 {stockage}:cloudinit"
         f" --boot order=scsi0 --bootdisk scsi0",
     ]
@@ -1130,9 +1134,9 @@ def create_cmds(vmid: int, spec: dict) -> list:
     # « --cicustom user= » quand un user-data est fourni : c'est CELUI du
     # dépôt, le même que le chemin qemu envoie, avec son bloc « users: »
     # explicite. « --ciuser » et « --sshkeys » s'en remettent au compte par
-    # DÉFAUT de l'image, et une image qui en déclare un autre les ignore —
-    # mesuré sur NixOS, dont le cloud.cfg nomme « nixos » : la VM démarrait
-    # avec ce compte-là, sans la clé, donc injoignable.
+    # DÉFAUT de l'image, et une image qui en déclare un autre les ignore — le
+    # cloud.cfg de NixOS nomme « nixos » : la VM démarre avec ce compte-là,
+    # sans la clé, donc injoignable.
     #
     # Le réseau reste à Proxmox (« --ipconfig0 ») : « --cicustom user= » ne
     # remplace que la moitié utilisateur du cloud-init.
@@ -1413,18 +1417,40 @@ def usb_del_cmd(vmid: int, slot: int) -> str:
     return f"qm set {int(vmid)} -delete usb{int(slot)}"
 
 
+# Ce que Proxmox branche à chaud sans option « hotplug », et ce que vaut « 1 ».
+HOTPLUG_DEFAULT = ("network", "disk", "usb")
+
+
+def hotplug_features(value) -> list:
+    """Option « hotplug » d'une config -> liste de ses fonctions, dans l'ordre.
+
+    Absente ou vide : le défaut de Proxmox, HOTPLUG_DEFAULT. « 1 » vaut ce
+    même défaut, « 0 » désactive tout et rend [] ; sinon, une liste séparée
+    par des virgules, espaces et doublons retirés. Accepte la chaîne de la
+    config ou l'entier que rend le JSON de pvesh."""
+    if value is None or isinstance(value, bool):
+        brut = "1" if value is None or value else "0"
+    else:
+        brut = str(value).strip()
+    if brut in ("", "1"):
+        return list(HOTPLUG_DEFAULT)
+    if brut == "0":
+        return []
+    out = []
+    for morceau in brut.split(","):
+        morceau = morceau.strip()
+        if morceau and morceau not in out:
+            out.append(morceau)
+    return out
+
+
 def usb_hotplug(config_text: str) -> bool:
     """Vrai quand la VM de « qm config » branche l'USB à chaud.
 
-    Ligne « hotplug: » absente : le défaut de Proxmox (network,disk,usb).
-    « 1 » vaut ce même défaut, « 0 » désactive tout ; sinon, une liste."""
+    Lit la ligne « hotplug: » du texte et la juge par hotplug_features : sans
+    elle, le défaut de Proxmox branche l'USB."""
     m = re.search(r"^hotplug:\s*(\S+)", config_text or "", re.M)
-    if not m:
-        return True
-    valeur = m.group(1).strip()
-    if valeur in ("0", "1"):
-        return valeur == "1"
-    return "usb" in valeur.split(",")
+    return "usb" in hotplug_features(m.group(1) if m else None)
 
 
 def usb_hostdevs(valeur) -> list:
@@ -1858,16 +1884,22 @@ def balloon_view(status, config) -> dict:
     """Vue du ballon d'une VM, tirée de « status/current » et de sa config.
 
     Rend {running, device, min_mib, auto, max_mib, actual_mib, used_mib,
-    stats}. `running` exige « qmpstatus » à « running » : une VM en pause
-    ne rend pas de mémoire. `device` est faux seulement pour « balloon: 0 » :
-    sans l'option, Proxmox pose le périphérique. `auto` dit que pvestatd
-    gère la VM — un minimum, et « shares » non nul (1000 par défaut).
+    stats, conf_mib, features, hotplug, hotplug_block}. `running` exige
+    « qmpstatus » à « running » : une VM en pause ne rend pas de mémoire.
+    `device` est faux seulement pour « balloon: 0 » : sans l'option, Proxmox
+    pose le périphérique. `auto` dit que pvestatd gère la VM — un minimum,
+    et « shares » non nul (1000 par défaut).
 
     `stats` a la forme de parse_dommemstat (KiB, « last_update » en
     secondes) pour que les bornes communes à libvirt s'appliquent telles
     quelles : « usable » vaut actual - (total_mem - free_mem), et la mémoire
     occupée qui s'en déduit est celle que Proxmox affiche lui-même. Sans
     total_mem, free_mem et last_update, seul « actual » y figure.
+
+    `conf_mib` est le « memory » de la config en vigueur, `features` ses
+    fonctions à chaud (hotplug_features), `hotplug` dit si un module de
+    mémoire s'y branche (memory_hotplug_on) et `hotplug_block` ce qui
+    l'interdirait (memory_hotplug_blocker).
     """
     status = status if isinstance(status, dict) else {}
     config = config if isinstance(config, dict) else {}
@@ -1900,6 +1932,10 @@ def balloon_view(status, config) -> dict:
         "actual_mib": actual // MIB,
         "used_mib": occupe // MIB,
         "stats": stats,
+        "conf_mib": memory_mib(config.get("memory")),
+        "features": hotplug_features(config.get("hotplug")),
+        "hotplug": memory_hotplug_on(config),
+        "hotplug_block": memory_hotplug_blocker(config),
     }
 
 
@@ -1910,3 +1946,143 @@ def balloon_actual_mib(json_text):
     info = info if isinstance(info, dict) else {}
     actual = _entier(info.get("actual")) or _entier(status.get("balloon"))
     return actual // MIB if actual else None
+
+
+# --------------------------------------------------------------------------- #
+# Mémoire branchée à chaud (modules pc-dimm) — fonctions pures
+# --------------------------------------------------------------------------- #
+# Avec « numa: 1 » et « memory » dans « hotplug », Proxmox démarre la VM sur
+# DIMM_STATIC_MIB de RAM fixe et pose le reste en modules pc-dimm :
+# DIMM_ROUNDS tours de DIMM_PER_ROUND modules, de DIMM_FIRST_MIB au premier
+# tour, la taille doublant à chaque tour (foreach_dimm de qemu-server). Les
+# seules RAM possibles sont donc ces totaux : 1024 + k × 512 jusqu'à 17408,
+# puis par pas de 1024 jusqu'à 50176, puis de 2048, et ainsi de suite.
+DIMM_STATIC_MIB = 1024
+DIMM_FIRST_MIB = 512
+DIMM_PER_ROUND = 32
+DIMM_ROUNDS = 8
+
+
+def memory_hotplug_on(config) -> bool:
+    """Vrai quand la config EN VIGUEUR permet de brancher de la mémoire.
+
+    `config` est le JSON de « config --current 1 » : il faut « numa » à 1,
+    entier ou chaîne, et « memory » parmi les fonctions de « hotplug ». Une
+    config en attente ne compte pas : Proxmox ne l'applique qu'au prochain
+    démarrage, et d'ici là un changement de « memory » reste en attente sans
+    rien dire."""
+    config = config if isinstance(config, dict) else {}
+    return _entier(config.get("numa")) == 1 and "memory" in hotplug_features(
+        config.get("hotplug")
+    )
+
+
+def memory_hotplug_blocker(config) -> str:
+    """L'entrée de config qui interdit la mémoire à chaud, « clé: valeur »,
+    ou ''.
+
+    qemu-server refuse de démarrer une VM qui a la mémoire à chaud et une
+    topologie NUMA à la main (« numaN »), ou virtio-fs (« virtiofsN »). Les
+    pages énormes (« hugepages ») changent la taille des modules et la RAM
+    fixe ; elles sont refusées ici plutôt que modélisées."""
+    config = config if isinstance(config, dict) else {}
+    for cle in sorted(config):
+        if re.fullmatch(r"(numa|virtiofs)\d+", str(cle)):
+            return f"{cle}: {config[cle]}"
+    if str(config.get("hugepages") or "").strip():
+        return f"hugepages: {config['hugepages']}"
+    return ""
+
+
+def dimm_total(mib, up=True) -> int:
+    """Le total de modules le plus proche de `mib` (Mio) : le premier qui
+    l'atteint si `up`, le dernier qui ne le dépasse pas sinon.
+
+    Jamais sous DIMM_STATIC_MIB, ni au-delà du dernier module du dernier
+    tour. Proxmox arrondit de même une VM allumée — vers le haut en
+    branchant, vers le bas en débranchant —, mais écrit tel quel le
+    « memory » d'une VM arrêtée : une valeur hors de ces totaux l'empêche
+    alors de démarrer (« memory size must be aligned »)."""
+    want = _entier(mib)
+    total = DIMM_STATIC_MIB
+    taille = DIMM_FIRST_MIB
+    for _tour in range(DIMM_ROUNDS):
+        for _module in range(DIMM_PER_ROUND):
+            if total >= want:
+                return total
+            if total + taille > want and not up:
+                return total
+            total += taille
+        taille *= 2
+    return total
+
+
+def memory_set_cmd(node, vmid, mib) -> str:
+    """Change « memory » d'une VM, par l'appel SYNCHRONE de l'API (PUT).
+
+    « pvesh set » rend la main quand le changement est fait, avec un code
+    non nul et le message de Proxmox en cas d'échec. « pvesh create » (POST)
+    lance une tâche et sort avec 0 même quand elle échoue : il ne convient
+    pas ici. Sur une VM allumée sans mémoire à chaud, le PUT réussit aussi,
+    mais la valeur reste EN ATTENTE : relire la config en vigueur après."""
+    chemin = shlex.quote(_vm_api_path(node, vmid, "config"))
+    return f"pvesh set {chemin} --memory {int(mib)}"
+
+
+def memory_revert_cmd(node, vmid) -> str:
+    """Efface la valeur de « memory » en attente, sans toucher à celle en
+    vigueur. Sans cela, Proxmox l'applique au prochain démarrage."""
+    chemin = shlex.quote(_vm_api_path(node, vmid, "config"))
+    return f"pvesh create {chemin} --revert memory"
+
+
+def pending_cmd(node, vmid) -> str:
+    """Valeurs en vigueur et en attente de la config, en JSON."""
+    chemin = shlex.quote(_vm_api_path(node, vmid, "pending"))
+    return f"pvesh get {chemin} --output-format json"
+
+
+def pending_memory_mib(text) -> int:
+    """La valeur de « memory » en attente dans la sortie de pending_cmd, en
+    Mio ; 0 sans valeur en attente ou pour une sortie illisible.
+
+    La sortie est une liste d'entrées {key, value, pending, delete} : seule
+    une entrée « memory » qui porte « pending » compte."""
+    brut = (text or "").strip()
+    entrees = None
+    for essai in (brut, brut[brut.find("[") : brut.rfind("]") + 1]):
+        try:
+            entrees = json.loads(essai)
+        except ValueError:
+            continue
+        break
+    if not isinstance(entrees, list):
+        return 0
+    for entree in entrees:
+        if isinstance(entree, dict) and entree.get("key") == "memory":
+            if "pending" in entree:
+                return memory_mib(entree["pending"])
+    return 0
+
+
+def memory_hotplug_enable_cmds(vmid, features, memory_mib=0) -> list:
+    """Les deux commandes qui ouvrent la mémoire à chaud à une VM.
+
+    `features` est la liste de hotplug_features de sa config : elle est
+    gardée, « memory » ajouté à la fin, et une VM à « hotplug: 0 » ne reçoit
+    que « memory ». « qm set » laisse « numa » et « hotplug » en attente sur
+    une VM allumée ; « qm reboot » les applique en recréant le processus
+    QEMU, ce qu'un redémarrage lancé depuis l'invité ne fait pas.
+
+    `memory_mib` est son « memory » actuel. Avec la mémoire à chaud,
+    qemu-server refuse de démarrer une VM sous DIMM_STATIC_MIB ou hors des
+    totaux de modules : un « memory » qui n'en est pas un monte alors au
+    total suivant (dimm_total) dans le même « qm set », sans quoi
+    « qm reboot » arrêterait la VM sans pouvoir la relancer. 0 n'y touche
+    pas."""
+    liste = [f for f in (features or []) if f != "memory"] + ["memory"]
+    pose = f"qm set {int(vmid)} --numa 1 --hotplug {','.join(liste)}"
+    actuelle = _entier(memory_mib)
+    if actuelle and dimm_total(actuelle, up=True) != actuelle:
+        pose += f" --memory {dimm_total(actuelle, up=True)}"
+    return [pose, f"qm reboot {int(vmid)}"]

@@ -27187,10 +27187,6 @@ TRANSLATIONS = {
         "fr": "pvestatd réécrit sa cible toutes les 10 s ; pour la fixer à la main, retirer la RAM min (la VM revient aussitôt à sa RAM max) :",
         "en": "pvestatd resets its target every 10 s; to set it by hand, drop the RAM min (the VM returns to its RAM max at once):",
     },
-    "change the RAM with the VM stopped (qm set --memory)": {
-        "fr": "changer la RAM VM arrêtée (qm set --memory)",
-        "en": "change the RAM with the VM stopped (qm set --memory)",
-    },
     "Proxmox does not keep this target: the VM restarts at": {
         "fr": "Proxmox ne garde pas cette cible : la VM redémarre à",
         "en": "Proxmox does not keep this target: the VM restarts at",
@@ -27643,6 +27639,80 @@ TRANSLATIONS = {
     "Memory added while the VM runs stays offline here (auto_online_blocks = offline): add memhp_default_state=online_movable to the kernel command line.": {
         "fr": "La mémoire ajoutée pendant que la VM tourne reste hors ligne ici (auto_online_blocks = offline) : ajouter memhp_default_state=online_movable à la ligne de commande du noyau.",
         "en": "Memory added while the VM runs stays offline here (auto_online_blocks = offline): add memhp_default_state=online_movable to the kernel command line.",
+    },
+    # Proxmox : mémoire branchée à chaud d'une VM allumée.
+    "the balloon stops there; above it, memory hotplug takes over": {
+        "fr": "le ballon s'arrête là ; au-delà, la mémoire à chaud prend le relais",
+        "en": "the balloon stops there; above it, memory hotplug takes over",
+    },
+    "Proxmox refuses memory hotplug on this VM because of": {
+        "fr": "Proxmox refuse la mémoire à chaud sur cette VM à cause de",
+        "en": "Proxmox refuses memory hotplug on this VM because of",
+    },
+    "memory hotplug is off for this VM; these commands turn it on, applied at the next restart:": {
+        "fr": "la mémoire à chaud est coupée sur cette VM ; ces commandes l'ouvrent, appliquées au prochain redémarrage :",
+        "en": "memory hotplug is off for this VM; these commands turn it on, applied at the next restart:",
+    },
+    "rounded up to the memory modules": {
+        "fr": "arrondie aux modules de mémoire",
+        "en": "rounded up to the memory modules",
+    },
+    "the RAM max stays at this size after a restart:": {
+        "fr": "la RAM max garde cette taille après un redémarrage :",
+        "en": "the RAM max stays at this size after a restart:",
+    },
+    "memory hotplug": {
+        "fr": "mémoire à chaud",
+        "en": "memory hotplug",
+    },
+    "RAM max in effect:": {
+        "fr": "RAM max en vigueur :",
+        "en": "RAM max in effect:",
+    },
+    "requested": {
+        "fr": "demandée",
+        "en": "requested",
+    },
+    "Proxmox keeps this memory value pending, for the next start:": {
+        "fr": "Proxmox garde cette valeur de mémoire en attente, pour le prochain démarrage :",
+        "en": "Proxmox keeps this memory value pending, for the next start:",
+    },
+    "Revert the pending memory value? (y/N): ": {
+        "fr": "Annuler la valeur de mémoire en attente ? (o/N) : ",
+        "en": "Revert the pending memory value? (y/N): ",
+    },
+    "still pending at this reading; check with:": {
+        "fr": "encore en attente à cette lecture ; vérifier par :",
+        "en": "still pending at this reading; check with:",
+    },
+    "It stays pending; to drop it:": {
+        "fr": "Elle reste en attente ; pour l'annuler :",
+        "en": "It stays pending; to drop it:",
+    },
+    "the RAM max did not reach the requested size": {
+        "fr": "la RAM max n'a pas atteint la taille demandée",
+        "en": "the RAM max did not reach the requested size",
+    },
+    "the RAM max in effect could not be read again": {
+        "fr": "la RAM max en vigueur n'a pas pu être relue",
+        "en": "the RAM max in effect could not be read again",
+    },
+    "only a raise above the RAM max goes through, by memory hotplug": {
+        "fr": "seule une hausse au-delà de la RAM max passe, par la mémoire à chaud",
+        "en": "only a raise above the RAM max goes through, by memory hotplug",
+    },
+    # Proxmox : mémoire à chaud posée à la création.
+    "Memory hotplug (raise the RAM while the VM runs)": {
+        "fr": "Mémoire à chaud (monter la RAM pendant que la VM tourne)",
+        "en": "Memory hotplug (raise the RAM while the VM runs)",
+    },
+    "Adds numa 1 and memory to hotplug; the RAM is rounded up to the memory modules (1 GiB, then 512 MiB steps).": {
+        "fr": "Ajoute numa 1, et memory à hotplug ; la RAM est arrondie aux modules de mémoire (1 Gio, puis par pas de 512 Mio).",
+        "en": "Adds numa 1 and memory to hotplug; the RAM is rounded up to the memory modules (1 GiB, then 512 MiB steps).",
+    },
+    "Memory hotplug, to raise the RAM while the VM runs? (y/N): ": {
+        "fr": "Mémoire à chaud, pour monter la RAM pendant que la VM tourne ? (o/N) : ",
+        "en": "Memory hotplug, to raise the RAM while the VM runs? (y/N): ",
     },
 }
 
