@@ -256,6 +256,16 @@ class TestLePalmares(unittest.TestCase):
         self.assertFalse(any("hidepid" in x for x in lignes))
         self.assertFalse(any("illisible" in x for x in lignes))
 
+    def test_a_long_max_file_max_is_unlimited(self):
+        vue = vue_fabriquee()
+        vue["systeme"]["max"] = 2**63 - 1
+        ligne = next(x for x in sfm.lignes_palmares(vue) if "fs.file-nr" in x)
+        self.assertIn("sur illimité (fs.file-nr)", ligne)
+        self.assertNotIn(str(2**63 - 1), ligne)
+        vue["systeme"]["max"] = 800000
+        ligne = next(x for x in sfm.lignes_palmares(vue) if "fs.file-nr" in x)
+        self.assertIn("sur 800000 (fs.file-nr)", ligne)
+
     def test_names_cannot_write_to_the_terminal(self):
         vue = vue_fabriquee([proc(5, "a\x1b[2Jb", 10, 1024)])
         self.assertNotIn("\x1b", "\n".join(sfm.lignes_palmares(vue)))
@@ -388,6 +398,37 @@ class TestLaVue(Banc):
     def test_palmares_save_declined(self):
         self.lancer("_system_fd_palmares", ["n", "n"])
         self.sauver.assert_not_called()
+
+    def vue_sudo(self):
+        machine = vue_fabriquee([proc(1, "init", 100, 1024, uid=0)])
+        machine["sudo"] = True
+        self.lister_sudo.side_effect = None
+        self.lister_sudo.return_value = machine
+
+    def test_palmares_read_as_root_asks_a_second_yes(self):
+        self.vue_sudo()
+        self.lancer("_system_fd_palmares", ["o", "o", "o"])
+        self.assertIn("lue en root", self.texte())
+        self.assertEqual(self.sauver.call_args.args[0], "descripteurs")
+
+    def test_palmares_read_as_root_second_no_saves_nothing(self):
+        self.vue_sudo()
+        for second in ("n", "", KeyboardInterrupt, EOFError):
+            with self.subTest(second=second):
+                self.sauver.reset_mock()
+                self.lancer("_system_fd_palmares", ["o", "o", second])
+                self.sauver.assert_not_called()
+
+    def test_palmares_of_the_account_asks_one_yes(self):
+        self.lancer("_system_fd_palmares", ["n", "o"])
+        self.assertNotIn("lue en root", self.texte())
+        self.sauver.assert_called_once()
+
+    def test_palmares_save_error_is_shown(self):
+        self.sauver.side_effect = OSError(28, "No space left on device")
+        self.lancer("_system_fd_palmares", ["n", "o"])
+        self.assertIn("No space left on device", self.texte())
+        self.assertNotIn("r.txt", self.texte())
 
 
 class TestAbandonALaQuestionSudo(Banc):

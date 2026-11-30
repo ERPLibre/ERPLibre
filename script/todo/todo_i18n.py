@@ -26283,6 +26283,10 @@ TRANSLATIONS = {
         "fr": "/proc est monté avec hidepid : les processus des autres comptes y sont invisibles, pas seulement fermés à la lecture.",
         "en": "/proc is mounted with hidepid: the processes of other accounts are invisible, not only unreadable.",
     },
+    "unlimited": {
+        "fr": "illimité",
+        "en": "unlimited",
+    },
     "Whole system: {alloues} descriptors allocated out of {max} (fs.file-nr), at most {nr_open} per process (fs.nr_open).": {
         "fr": "Tout le système : {alloues} descripteurs alloués sur {max} (fs.file-nr), au plus {nr_open} par processus (fs.nr_open).",
         "en": "Whole system: {alloues} descriptors allocated out of {max} (fs.file-nr), at most {nr_open} per process (fs.nr_open).",

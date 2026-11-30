@@ -98,6 +98,10 @@ PALMARES = 15
 _ANNULE = object()
 
 
+# La plus grande valeur d'un long signé de 64 bits.
+LONG_MAX = 2**63 - 1
+
+
 def delai(secondes):
     """Le temps estimé avant la limite : en secondes sous une minute, où
     `duree` arrondirait à « 0 min », sinon par `duree`."""
@@ -159,16 +163,19 @@ def lignes_palmares(vue, n=None):
             )
         )
     s = vue["systeme"]
+    valeurs = {
+        cle: "?" if s.get(cle) is None else s[cle]
+        for cle in ("alloues", "max", "nr_open")
+    }
+    # fs.file-max vaut LONG_MAX quand le noyau ne borne pas le nombre de
+    # descripteurs du système.
+    if isinstance(s.get("max"), int) and s["max"] >= LONG_MAX:
+        valeurs["max"] = t("unlimited")
     lignes.append(
         "  "
         + t(
             "Whole system: {alloues} descriptors allocated out of {max} (fs.file-nr), at most {nr_open} per process (fs.nr_open)."
-        ).format(
-            **{
-                cle: "?" if s.get(cle) is None else s[cle]
-                for cle in ("alloues", "max", "nr_open")
-            }
-        )
+        ).format(**valeurs)
     )
     pid = premiers[0]["pid"] if premiers else "PID"
     lignes.append(
@@ -335,6 +342,10 @@ class SystemFdMenuMixin:
         return premiers[numero - 1]
 
     def _system_fd_palmares(self):
+        """Le palmarès, puis sa sauvegarde après un oui. Un palmarès lu par
+        sudo, qui nomme les processus de tous les comptes, demande un
+        second oui après la mise en garde, comme les journaux et les
+        plantages. Une OSError de la sauvegarde s'affiche."""
         vue = self._system_fd_vue()
         if vue is None:
             return
@@ -345,7 +356,17 @@ class SystemFdMenuMixin:
             self, t("Save this report in private/diagnostic/? (y/N): ")
         ):
             return
-        chemin = system_rapport.sauver("descripteurs", lignes)
+        if vue.get("sudo"):
+            print(
+                f"  ⚠ {t('This output was read as root: it may hold data of other accounts, and the saved file is readable by this account.')}"
+            )
+            if not system_plan_menu.oui(self, t("Save it anyway? (y/N): ")):
+                return
+        try:
+            chemin = system_rapport.sauver("descripteurs", lignes)
+        except OSError as e:
+            print(f"  ⚠ {affichable(e)}")
+            return
         print(f"  ✓ {t('Report saved:')} {chemin}")
 
     def _system_fd_detail(self):
