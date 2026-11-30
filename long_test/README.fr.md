@@ -403,6 +403,91 @@ fausserait le verdict : un rattachement automatique posé, une
 correspondance non vide, un deck réel, l'UDC de `dummy_hcd` pris par un
 autre gadget, un service deck qui tourne.
 
+## install_archiso_usb.py — la clé ERPLibre installe-t-elle une machine sans réseau ?
+
+Une commande pour tout le chemin d'une clé : l'ISO ERPLibre (donnée par
+`--iso`, la plus récente du catalogue, ou construite par `--build-iso`), le
+paquet hors ligne du profil (`--payload`, le plus récent valide du
+catalogue, ou `--build-payload`), l'ISO dérivée qui les réunit, fabriquée
+par `system_usb.plan_remaster` comme le menu Clé USB la fabrique, puis une
+machine QEMU/KVM qui démarre cette clé et s'installe toute seule.
+
+La machine d'installation est en UEFI (OVMF), la clé en `usb-storage` sur
+un contrôleur xhci, en lecture seule, le disque cible en virtio. Le noyau
+du live est passé directement avec la ligne de l'entrée de démarrage par
+défaut de la clé — support trouvé par son UUID, live copié en mémoire,
+console série, réponses dans `erplibre.answers=b64:…`. La ligne de la
+fabrique du paquet garde le support monté (`copytoram=n`) ; sur une clé
+dérivée, le paquet est la partition 3 de ce même périphérique, qui ne
+peut alors plus être montée (refus 28 `mount-failed`) : le test retire
+ce paramètre. Sans réseau (`-nic none`) par défaut ;
+`--online` donne le réseau « user » de QEMU et installe depuis les
+miroirs, la clé étant alors l'ISO telle quelle. Le verdict de
+l'installation est la ligne `__ERPLIBRE_EXIT__ <code>` de la console
+série, et son motif exige la fin de ligne : une lecture qui tombe entre le
+`2` et le `8` d'un 28 rendrait sinon 2.
+
+La cible est ensuite jugée deux fois :
+
+1. **éteinte, en lecture seule, sans root** : `qemu-storage-daemon` expose
+   le qcow2 en image brute (export FUSE, `writable=off`), `sfdisk` lit la
+   table de partitions et `debugfs` la racine ext4 à son décalage. Rien
+   n'est monté. Ni ancre ni autorité du paquet restée dans les faisceaux
+   (les fonctions mêmes du live, `erplibre_offline`), ni npmrc de l'étape,
+   ni variable de mandataire, ni `file://` ou adresse locale dans
+   `pacman.conf` et la liste de miroirs, et ni le mot de passe d'essai ni
+   les réponses en base64 nulle part sur le disque, lu là où le qcow2 porte
+   des données (`qemu-img map`) ;
+2. **démarrée seule, sans réseau, par son propre chargeur** (OVMF puis
+   systemd-boot) : une connexion série naît du crédential systemd
+   `getty.ttys.serial` passé en SMBIOS (type 11), la ligne du noyau de la
+   cible n'ayant pas de console série. `systemctl is-system-running` rend
+   running, aucune unité en échec, gdm actif, rien de l'autorité dans
+   `trust list` ; pour odoo18, Odoo répond sur 127.0.0.1:8069 avec sa
+   version, pour home l'extension ERPLibre Home est liée et activée.
+
+`--rtc-offset-days N` recule l'horloge matérielle de la machine
+d'installation : un avis d'horloge (`clock-from-payload` ou
+`clock-from-iso`) est alors EXIGÉ, et refusé sans recul.
+`--expect-refusal` répond un autre profil ERPLibre que celui du paquet :
+le live doit refuser avant tout effacement (code 28, `profile-mismatch`),
+et le disque cible, marqué de 0x5a sur son premier Mio, ne doit porter que
+ce marqué intact.
+
+```
+./long_test/install_archiso_usb.py                     # gnome, hors ligne
+./long_test/install_archiso_usb.py --profile odoo18
+./long_test/install_archiso_usb.py --build-iso --build-payload
+./long_test/install_archiso_usb.py --rtc-offset-days 60
+./long_test/install_archiso_usb.py --expect-refusal    # 28, disque intact
+./long_test/install_archiso_usb.py --online
+./long_test/install_archiso_usb.py --dry-run           # le plan, rien de créé
+./long_test/install_archiso_usb.py --detruire          # défaire la dernière course
+```
+
+Tout vit sous un dossier de course,
+`~/.erplibre/longtest/archiso-usb-<horodatage>/`, nommé au rapport avant
+d'être créé, avec chaque processus lancé (QEMU, `qemu-storage-daemon`).
+Une ISO ou un paquet construit ici reste dans le dossier de course et
+n'entre jamais dans le catalogue (`~/.erplibre/iso` et ses paquets hors
+ligne), que la course ne fait que LIRE. Une exception, commune à toute
+construction par `build_iso.py` : en mode conteneur, son défaut,
+`--build-iso` remplit le cache pacman partagé (`~/.erplibre/iso/pkgcache`)
+et peut construire l'image de construction du jour, en retirant les
+étiquettes plus anciennes. Ces caches servent d'une construction à
+l'autre, ce ne sont pas des produits de la course : ils vivent hors du
+dossier de course et `--detruire` n'y touche pas. En fin de course,
+disques, clé dérivée et
+extraits partent (sauf `--garder`) ; journaux, rapport et ce qui a été
+construit restent. `--detruire` retire le dossier de course entier et
+arrête ce que le dernier rapport nomme encore en vie. Une seule VM à la
+fois, et chaque démarrage attend que la mémoire disponible couvre la VM et
+une marge ; la course refuse de partir quand moins que ses besoins plus
+25 Gio sont libres.
+
+Il demande `/dev/kvm`, OVMF, `qemu-storage-daemon`, `fusermount3`,
+`debugfs`, `xorriso`, `sfdisk` et `blkid` — et pas `sudo`.
+
 ## Partir d'un hôte qu'on possède déjà
 
 Les trois scripts acceptent `--hote`. Créer une VM de tête pour héberger un

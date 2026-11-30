@@ -33,6 +33,7 @@ SCRIPTS_DEFAISABLES = (
     "install_nixos.py",
     "install_erplibre_home.py",
     "usb_passthrough.py",
+    "install_archiso_usb.py",
 )
 
 # Le répertoire des tests longs, à la racine du dépôt.
@@ -320,10 +321,10 @@ class LongTestMenuMixin:
     def _longtest_depth(self):
         """Profondeur demandée. Trois par défaut, parce que trois marche.
 
-        Mesuré sur cette machine : les trois premiers étages prennent 280, 495
-        et 1 064 secondes — une demi-heure. Le quatrième a demandé 7 h 18
+        Sur un hôte de 28 cœurs, les trois premiers étages prennent 280, 495
+        et 1 064 secondes — une demi-heure. Le quatrième demande 7 h 18
         d'installation et 4 h 20 d'amorçage, et les suivants se comptent en
-        jours. Dix par défaut promettait ce qu'aucune machine ne tient.
+        jours. Dix par défaut promettrait ce qu'aucune machine ne tient.
         """
         brut = input(f"{t('Depth (default 3): ')}").strip()
         return int(brut) if brut.isdigit() and int(brut) > 0 else 3

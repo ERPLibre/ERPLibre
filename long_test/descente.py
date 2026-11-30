@@ -44,6 +44,7 @@ SCRIPTS = (
     "install_erplibre_home.py",
     "qemu_cache.py",
     "usb_passthrough.py",
+    "install_archiso_usb.py",
 )
 
 # L'autorité du cache de téléchargement, telle que le service l'écrit sur
@@ -355,12 +356,11 @@ class Descente:
         session longue.
 
         `parent` : si l'hôte qui HÉBERGE la machine attendue cesse de
-        répondre, on abandonne tout de suite. Constaté : l'étage 1 a redémarré
-        pendant l'installation de l'étage 4, ce qui a éteint les étages 2, 3 et
-        4 d'un coup ; la descente a attendu son délai entier — quarante
-        minutes — un ssh qui ne pouvait plus aboutir, puis a rendu « jamais
-        joignable en ssh ». Le diagnostic était faux : la machine n'était pas
-        lente, sa MAISON n'existait plus.
+        répondre, on abandonne tout de suite. Un parent qui redémarre éteint
+        tous les étages qu'il porte : sans ce contrôle, l'attente durerait son
+        délai entier sur un ssh qui ne peut plus aboutir, puis conclurait à
+        tort « jamais joignable en ssh » — la machine n'est pas lente, sa
+        MAISON n'existe plus.
         """
         if self.dry_run:
             return 0
@@ -507,9 +507,8 @@ class Descente:
             return None
         # L'entrée ~/.ssh/config, que la CLI n'écrit PAS. Sans elle,
         # « ssh deep-pve-1 » rend « Name or service not known » et la descente
-        # attendait son plein délai avant de conclure « jamais joignable » —
-        # sur une VM qui répondait parfaitement à son adresse. Vécu au premier
-        # lancement réel.
+        # attendrait son plein délai avant de conclure « jamais joignable » —
+        # sur une VM qui répond parfaitement à son adresse.
         from script.todo.todo import TODO
 
         todo = TODO.__new__(TODO)
@@ -661,9 +660,9 @@ class Descente:
                     self.etages.append(etage)
                     return self.rapport(interrompu=True)
 
-            # En dry-run, aucune étape n'a été mesurée : les marquer
-            # « atteintes » produisait un rapport indiscernable d'une vraie
-            # réussite, JSON compris, et un code de sortie 0.
+            # En dry-run, aucune étape ne se mesure : les marquer « atteintes »
+            # donnerait un rapport indiscernable d'une vraie réussite, JSON
+            # compris, et un code de sortie 0.
             etage["etape"] = "plan" if self.dry_run else "termine"
             etage["ok"] = not self.dry_run
             etage["secondes"] = int(time.time() - debut)
@@ -935,7 +934,7 @@ def profondeur_de(cible):
     """La profondeur d'imbrication de `cible`, d'après sa chaîne de rebonds.
 
     C'est la seule mesure dont on dispose de l'extérieur, et elle est exacte
-    pour les hôtes que nous avons déployés : c'est nous qui écrivons ces
+    pour les hôtes que la descente a déployés : c'est elle qui écrit ces
     entrées, un ProxyJump par étage.
     """
     try:
