@@ -201,6 +201,7 @@ class TestLaNavigation(Banc):
             "3": "_system_fd_surveiller",
             "4": "_system_fd_prlimit",
             "5": "_system_fd_session",
+            "6": "_system_fd_appli",
         }
         for touche, methode in attendus.items():
             with (
@@ -216,6 +217,7 @@ class TestLaNavigation(Banc):
             self.todo._system_fd()
         self.assertIn("File descriptors", invite.call_args.args[0])
         self.assertIn("[5] ", invite.call_args.args[0])
+        self.assertIn("[6] ", invite.call_args.args[0])
 
 
 class TestLePalmares(unittest.TestCase):
@@ -905,6 +907,171 @@ class TestLaLimiteDeLaSession(Banc):
         self.assertEqual(self.lances(), [])
 
 
+APPLIS = [
+    {
+        "id": "appli",
+        "nom": "Appli",
+        "dbus": False,
+        "enveloppee": False,
+        "source_changee": False,
+    },
+    {
+        "id": "org.exemple.Console",
+        "nom": "Console",
+        "dbus": True,
+        "enveloppee": True,
+        "source_changee": False,
+    },
+    {
+        "id": "zeta",
+        "nom": "Zeta",
+        "dbus": False,
+        "enveloppee": False,
+        "source_changee": False,
+    },
+]
+COPIE = "/srv/exemple/home/.local/share/applications/appli.desktop"
+SERVICE = "/srv/exemple/home/.local/share/dbus-1/services/org.exemple.Console.service"
+
+
+class TestLaLimiteDuneApplication(Banc):
+    def setUp(self):
+        super().setUp()
+        self.applications = self.patcher(
+            sfd, "applications", return_value=[dict(a) for a in APPLIS]
+        )
+        self.plan = self.patcher(sfd, "plan_appli", side_effect=self.faux_plan)
+        self.retrait = self.patcher(
+            sfd,
+            "plan_retrait_appli",
+            return_value=sfd.resultat(
+                details={"id": "org.exemple.Console", "path": SERVICE},
+                plan=[["rm", "-f", SERVICE], sfd.RECHARGER_BUS],
+                warnings=[{"code": "close-all-windows"}],
+            ),
+        )
+        self.patcher(sfm.resource, "getrlimit", return_value=(1024, 524288))
+
+    def faux_plan(self, app_id, soft, *a, **kw):
+        if soft < 1024:
+            return sfd.refus("below-floor", {"id": app_id, "soft": soft})
+        return sfd.resultat(
+            details={
+                "id": app_id,
+                "soft": soft,
+                "path": COPIE,
+                "revert": [["rm", "-f", COPIE]],
+            },
+            plan=[["install", "-D", "-m", "0644", "/tmp/t/a.desktop", COPIE]],
+            files={},
+            warnings=[{"code": "close-all-windows"}, {"code": "select-soft"}],
+        )
+
+    def test_a_wrapped_one_whose_source_changed_says_to_redo_it(self):
+        self.lancer("_system_fd_appli", [""])
+        self.assertNotIn("la source a changé", self.texte())
+        self.vus.clear()
+        self.applications.return_value[1]["source_changee"] = True
+        self.lancer("_system_fd_appli", [""])
+        ligne = next(x for x in self.vus if "[2] Console" in x)
+        self.assertIn("la source a changé depuis", ligne)
+        self.assertIn("refaire", ligne)
+
+    def test_the_names_are_read_in_the_language_of_todo(self):
+        for env, attendu in (
+            ({"LANG": "fr_CA.UTF-8"}, "fr_CA"),
+            ({"LC_ALL": "fr_BE.UTF-8@euro", "LANG": "C"}, "fr_BE"),
+            ({"LANG": "de_DE.UTF-8"}, "fr"),
+            ({}, "fr"),
+        ):
+            with self.subTest(env=env):
+                with mock.patch.dict(os.environ, env, clear=True):
+                    self.lancer("_system_fd_appli", [""])
+                self.assertEqual(self.applications.call_args.kwargs["langue"], attendu)
+
+    def test_the_list_is_numbered_and_marks_wrapped_ones(self):
+        self.lancer("_system_fd_appli", [""])
+        texte = self.texte()
+        self.assertIn("[1] Appli (appli)", texte)
+        ligne = next(x for x in self.vus if "[2] Console" in x)
+        self.assertIn("org.exemple.Console", ligne)
+        self.assertIn("ERPLibre", ligne)
+        self.assertNotIn("ERPLibre", next(x for x in self.vus if "[1] " in x))
+        self.plan.assert_not_called()
+
+    def test_a_number_then_enter_takes_8192_and_runs_after_yes(self):
+        self.lancer("_system_fd_appli", ["1", "", "o"])
+        self.assertEqual(self.plan.call_args.args[:2], ("appli", 8192))
+        self.assertEqual(self.plan.call_args.kwargs.get("hard"), 524288)
+        self.assertEqual(
+            self.lances(),
+            [f"install -D -m 0644 /tmp/t/a.desktop {COPIE}"],
+        )
+        texte = self.texte()
+        self.assertIn(f"rm -f {COPIE}", texte)
+        self.assertIn("fenêtres", texte)
+
+    def test_an_unlimited_hard_is_passed_as_none(self):
+        sfm.resource.getrlimit.return_value = (
+            1024,
+            sfm.resource.RLIM_INFINITY,
+        )
+        self.lancer("_system_fd_appli", ["1", "4096", "n"])
+        self.assertEqual(self.plan.call_args.args[:2], ("appli", 4096))
+        self.assertIsNone(self.plan.call_args.kwargs.get("hard"))
+
+    def test_no_runs_nothing(self):
+        self.lancer("_system_fd_appli", ["1", "4096", "n"])
+        self.assertEqual(self.lances(), [])
+
+    def test_text_filters_by_name_or_id_ignoring_case(self):
+        self.lancer("_system_fd_appli", ["ZET", ""])
+        self.assertIn("[1] Zeta (zeta)", self.texte())
+        self.vus.clear()
+        self.lancer("_system_fd_appli", ["EXEMPLE", "1", "o"])
+        self.retrait.assert_called_once_with("org.exemple.Console")
+        self.assertEqual(
+            self.lances(),
+            [f"rm -f {SERVICE}", " ".join(sfd.RECHARGER_BUS)],
+        )
+        self.plan.assert_not_called()
+
+    def test_a_filter_matching_nothing_says_so(self):
+        self.lancer("_system_fd_appli", ["absente", ""])
+        self.assertIn("Aucune application ne correspond : absente", self.texte())
+        self.plan.assert_not_called()
+
+    def test_a_refusal_is_explained(self):
+        self.lancer("_system_fd_appli", ["1", "512"])
+        self.assertIn("au moins 1024", self.texte())
+        self.assertNotIn("4096", self.texte())
+        self.assertEqual(self.lances(), [])
+
+    def test_bad_input_runs_nothing(self):
+        for reponses in (
+            [""],
+            [EOFError()],
+            [KeyboardInterrupt()],
+            ["0"],
+            ["99"],
+            ["absente", EOFError()],
+            ["1", "x"],
+            ["1", "-1"],
+            ["1", EOFError()],
+            ["1", KeyboardInterrupt()],
+        ):
+            with self.subTest(reponses=reponses):
+                self.lancer("_system_fd_appli", reponses)
+        self.plan.assert_not_called()
+        self.retrait.assert_not_called()
+        self.assertEqual(self.lances(), [])
+
+    def test_no_application_asks_nothing(self):
+        self.applications.return_value = []
+        self.lancer("_system_fd_appli", [])
+        self.assertIn("Aucune application", self.texte())
+
+
 class TestLesTraductions(unittest.TestCase):
     def _cles(self):
         with open(sfm.__file__, encoding="utf-8") as fh:
@@ -920,7 +1087,10 @@ class TestLesTraductions(unittest.TestCase):
 
     def test_every_message_is_translated(self):
         cles = (
-            self._cles() + list(sfm.RAISONS_FD.values()) + list(sfm.ALERTES_FD.values())
+            self._cles()
+            + list(sfm.RAISONS_FD.values())
+            + list(sfm.ALERTES_FD.values())
+            + list(sfm.RAISONS_APPLI.values())
         )
         manquantes = sorted({c for c in cles if c not in todo_i18n.TRANSLATIONS})
         self.assertEqual(manquantes, [])

@@ -22,6 +22,7 @@ bibliothèque standard et ne s'appellent qu'entre elles : code_sudo() recopie
 leur code tel quel dans un programme autonome lancé en root.
 """
 
+import hashlib
 import inspect
 import json
 import os
@@ -831,3 +832,315 @@ def plan_session(etat, soft, hard, dossier_tmp, stamp):
             ["sudo", "mv", f"{DROPIN_SESSION}.bak-{stamp}", DROPIN_SESSION]
         )
     return resultat(details=details, plan=plan, files=files, warnings=alertes)
+
+
+# Limite d'une application : une copie, dans les données du compte, du
+# fichier qui la lance, où chaque commande passe par prlimit. Le bus de
+# session et les menus du bureau lisent le dossier du compte avant celui du
+# système ; un nom en double dans un dossier suivant est ignoré.
+PRLIMIT = "/usr/bin/prlimit"
+# Début de la première ligne de toute copie écrite ici : elle reconnaît les
+# copies d'ERPLibre, à marquer et à retirer, parmi celles faites à la main.
+# Une copie du fichier du système y ajoute « sha256=<empreinte> » de ce
+# fichier : une mise à jour du paquet qui le change se voit.
+MARQUE_APPLI = "# erplibre-nofile: prlimit --nofile"
+RECHARGER_BUS = [
+    "busctl",
+    "--user",
+    "call",
+    "org.freedesktop.DBus",
+    "/org/freedesktop/DBus",
+    "org.freedesktop.DBus",
+    "ReloadConfig",
+]
+_APPLICATIONS = "/usr/share/applications"
+_SERVICES = "/usr/share/dbus-1/services"
+
+
+def _donnees(home):
+    """Le dossier des données du compte : <home>/.local/share quand home
+    est donné, sinon $XDG_DATA_HOME, sinon ~/.local/share."""
+    if home is not None:
+        return os.path.join(home, ".local", "share")
+    return os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+
+
+def _groupe(texte, groupe):
+    """{clé: valeur} du groupe [groupe] d'un fichier .desktop ou .service ;
+    la première occurrence d'une clé l'emporte."""
+    valeurs, dedans = {}, False
+    for ligne in (texte or "").splitlines():
+        ligne = ligne.strip()
+        if ligne.startswith("["):
+            dedans = ligne == f"[{groupe}]"
+        elif dedans and "=" in ligne and not ligne.startswith("#"):
+            cle, _, valeur = ligne.partition("=")
+            valeurs.setdefault(cle.strip(), valeur.strip())
+    return valeurs
+
+
+def _vrai(valeurs, cle):
+    "Vrai si la clé booléenne `cle` vaut « true »."
+    return valeurs.get(cle, "").lower() == "true"
+
+
+def _id_valide(app_id):
+    """Vrai si `app_id` nomme un fichier d'un dossier, sans en sortir."""
+    return bool(app_id) and "/" not in app_id and not app_id.startswith(".")
+
+
+def _enveloppe(exec_):
+    "Vrai si la commande `exec_` commence déjà par prlimit."
+    mots = exec_.split()
+    return bool(mots) and os.path.basename(mots[0]) == "prlimit"
+
+
+def _source(nom, dossier_compte, dossier_systeme, racine):
+    """(chemin, texte) du fichier `nom` de l'application : celui du compte
+    d'abord, puis celui du système sous racine ; (None, None) sans
+    fichier lisible."""
+    for chemin in (
+        os.path.join(dossier_compte, nom),
+        system_plan.sous(racine, os.path.join(dossier_systeme, nom)),
+    ):
+        texte = _lire(chemin)
+        if texte is not None:
+            return chemin, texte
+    return None, None
+
+
+def _empreinte(texte):
+    "Le sha256 hexadécimal de `texte` encodé en UTF-8."
+    return hashlib.sha256(texte.encode("utf-8")).hexdigest()
+
+
+def _marque(texte):
+    """Ce que dit la première ligne d'une copie : None si elle n'est pas
+    d'ERPLibre (pas de MARQUE_APPLI), sinon l'empreinte de sa source
+    système (« sha256=… »), ou "" sans empreinte."""
+    if texte is None:
+        return None
+    ligne = texte.split("\n", 1)[0]
+    if ligne == MARQUE_APPLI:
+        return ""
+    if not ligne.startswith(MARQUE_APPLI + " "):
+        return None
+    for mot in ligne[len(MARQUE_APPLI) :].split():
+        if mot.startswith("sha256="):
+            return mot[len("sha256=") :]
+    return ""
+
+
+def _notre_copie(app_id, donnees):
+    """Le chemin de la copie d'ERPLibre de l'application (service D-Bus ou
+    .desktop du compte, première ligne MARQUE_APPLI), ou None."""
+    for chemin in (
+        os.path.join(donnees, "dbus-1", "services", f"{app_id}.service"),
+        os.path.join(donnees, "applications", f"{app_id}.desktop"),
+    ):
+        if _marque(_lire(chemin)) is not None:
+            return chemin
+    return None
+
+
+def _source_changee(copie, racine):
+    """Vrai si la copie d'ERPLibre `copie` porte l'empreinte de sa source
+    système et que ce fichier, sous `racine`, diffère désormais ou a
+    disparu : la copie masque alors la mise à jour du paquet. Faux sans
+    empreinte (copie du fichier du compte, ou d'avant l'empreinte)."""
+    attendue = _marque(_lire(copie))
+    if not attendue:
+        return False
+    dossier = _SERVICES if copie.endswith(".service") else _APPLICATIONS
+    systeme = _lire(
+        system_plan.sous(racine, os.path.join(dossier, os.path.basename(copie)))
+    )
+    return systeme is None or _empreinte(systeme) != attendue
+
+
+def _nom(entree, langue):
+    """Le nom d'une entrée .desktop dans la langue `langue` (« fr_CA »,
+    « fr » ou None) : Name[<langue>], puis Name[<langue courte>], puis
+    Name ; None sans aucun."""
+    cles = []
+    if langue:
+        cles.append(f"Name[{langue}]")
+        court = langue.split("_")[0]
+        if court != langue:
+            cles.append(f"Name[{court}]")
+    cles.append("Name")
+    for cle in cles:
+        if entree.get(cle):
+            return entree[cle]
+    return None
+
+
+def applications(racine="/", home=None, langue=None):
+    """Les applications visibles, triées par nom sans casse : une liste de
+    {id, nom, dbus, enveloppee}. Un .desktop du compte cache celui du
+    système de même id ; NoDisplay ou Hidden l'excluent, comme un Type
+    autre qu'Application. nom est le Name de `langue` (_nom), à défaut
+    l'id. dbus dit si l'application est activée par son service D-Bus,
+    enveloppee si une copie d'ERPLibre la lance, source_changee si le
+    fichier système copié a changé depuis (_source_changee)."""
+    donnees = _donnees(home)
+    fichiers = {}
+    for dossier in (
+        system_plan.sous(racine, _APPLICATIONS),
+        os.path.join(donnees, "applications"),
+    ):
+        try:
+            noms = os.listdir(dossier)
+        except OSError:
+            continue
+        for nom in noms:
+            if nom.endswith(".desktop"):
+                fichiers[nom[: -len(".desktop")]] = os.path.join(dossier, nom)
+    apps = []
+    for app_id, chemin in fichiers.items():
+        entree = _groupe(_lire(chemin), "Desktop Entry")
+        if not entree or _vrai(entree, "NoDisplay") or _vrai(entree, "Hidden"):
+            continue
+        if entree.get("Type", "Application") != "Application":
+            continue
+        service, _ = _source(
+            f"{app_id}.service",
+            os.path.join(donnees, "dbus-1", "services"),
+            _SERVICES,
+            racine,
+        )
+        copie = _notre_copie(app_id, donnees)
+        apps.append(
+            {
+                "id": app_id,
+                "nom": _nom(entree, langue) or app_id,
+                "dbus": _vrai(entree, "DBusActivatable") and bool(service),
+                "enveloppee": copie is not None,
+                "source_changee": copie is not None and _source_changee(copie, racine),
+            }
+        )
+    return sorted(apps, key=lambda a: (a["nom"].casefold(), a["id"]))
+
+
+def _prefixer(texte, soft, empreinte=None):
+    """`texte` précédé de MARQUE_APPLI, suivie de « sha256=empreinte »
+    quand elle est donnée, la commande de chaque clé Exec, espaces autour
+    de « = » compris, préfixée de « PRLIMIT --nofile=soft: »."""
+    marque = MARQUE_APPLI
+    if empreinte:
+        marque += f" sha256={empreinte}"
+    lignes = [marque]
+    for ligne in texte.splitlines():
+        cle, sep, commande = ligne.partition("=")
+        if sep and cle.strip() == "Exec":
+            ligne = f"Exec={PRLIMIT} --nofile={soft}: {commande.strip()}"
+        lignes.append(ligne)
+    return "\n".join(lignes) + "\n"
+
+
+def plan_appli(app_id, soft, racine, home, dossier_tmp, stamp, hard=None):
+    """Plan qui lance toujours l'application `app_id` sous la limite soft
+    `soft`, au format de system_plan, sans sudo ni /etc : tout s'écrit dans
+    les données du compte (_donnees(home)), et se défait en supprimant le
+    fichier.
+
+    Une application DBusActivatable dont le service D-Bus existe ignore
+    l'Exec= de son .desktop : la copie est alors celle du service, dans
+    dbus-1/services, et le bus est rechargé. Sinon c'est le .desktop, dans
+    applications. Un fichier du compte déjà en place, qui n'est pas d'ERPLibre,
+    est gardé de côté (.bak-<stamp>) et sert de source. La copie commence
+    par MARQUE_APPLI, suivie de l'empreinte de la source quand c'est le
+    fichier du système (voir _source_changee).
+
+    Refus, dans l'ordre : no-desktop (pas de .desktop lisible pour cet id,
+    ou sans commande), already-wrapped (copie d'ERPLibre, ou commande qui
+    commence déjà par prlimit), systemd-service (le service est lancé par
+    son unité systemd, qui ignore Exec=), below-floor (soft < 1024),
+    soft-above-hard (soft au-delà de `hard`, la hard dont l'application
+    hérite, quand elle est donnée : prlimit refuserait de la lancer).
+    Mises en garde : close-all-windows, puis select-soft (soft > 1024).
+    details.revert défait la copie."""
+    details = {"id": app_id, "soft": soft}
+    if not _id_valide(app_id):
+        return refus("no-desktop", details)
+    donnees = _donnees(home)
+    if _notre_copie(app_id, donnees):
+        return refus("already-wrapped", details)
+    chemin_desktop, desktop = _source(
+        f"{app_id}.desktop",
+        os.path.join(donnees, "applications"),
+        _APPLICATIONS,
+        racine,
+    )
+    entree = _groupe(desktop, "Desktop Entry")
+    dossier_services = os.path.join(donnees, "dbus-1", "services")
+    chemin_service, service = _source(
+        f"{app_id}.service", dossier_services, _SERVICES, racine
+    )
+    dbus = _vrai(entree, "DBusActivatable") and service is not None
+    if dbus:
+        valeurs = _groupe(service, "D-BUS Service")
+        texte, dossier, nom = service, dossier_services, f"{app_id}.service"
+        source = chemin_service
+    else:
+        valeurs = entree
+        texte, nom = desktop, f"{app_id}.desktop"
+        dossier = os.path.join(donnees, "applications")
+        source = chemin_desktop
+    if not valeurs.get("Exec"):
+        return refus("no-desktop", details)
+    if _enveloppe(valeurs["Exec"]):
+        return refus("already-wrapped", details)
+    if dbus and valeurs.get("SystemdService"):
+        return refus("systemd-service", details)
+    if soft < PLANCHER_SOFT:
+        return refus("below-floor", details)
+    if hard is not None and soft > hard:
+        return refus("soft-above-hard", details)
+    dest = os.path.join(dossier, nom)
+    tmp = os.path.join(dossier_tmp, nom)
+    # Seule une source système reçoit son empreinte : le fichier du compte,
+    # gardé de côté, n'a pas de mise à jour de paquet à signaler.
+    empreinte = None if source == dest else _empreinte(texte)
+    plan, revert = [], [["rm", "-f", dest]]
+    if os.path.lexists(dest):
+        plan.append(["cp", "-a", dest, f"{dest}.bak-{stamp}"])
+        revert.append(["mv", f"{dest}.bak-{stamp}", dest])
+    plan.append(["install", "-D", "-m", "0644", tmp, dest])
+    if dbus:
+        plan.append(RECHARGER_BUS)
+        revert.append(RECHARGER_BUS)
+    details.update(path=dest, revert=revert)
+    alertes = [{"code": "close-all-windows"}]
+    if soft > 1024:
+        alertes.append({"code": "select-soft"})
+    return resultat(
+        details=details,
+        plan=plan,
+        files={tmp: _prefixer(texte, soft, empreinte)},
+        warnings=alertes,
+    )
+
+
+def plan_retrait_appli(app_id, home=None):
+    """Plan qui retire la copie d'ERPLibre de l'application `app_id` et
+    remet en place le dernier fichier gardé de côté (.bak-*), puis recharge
+    le bus pour un service D-Bus. Sans copie d'ERPLibre, le plan est vide."""
+    details = {"id": app_id}
+    chemin = _notre_copie(app_id, _donnees(home)) if _id_valide(app_id) else None
+    if chemin is None:
+        return resultat(details=details)
+    plan = [["rm", "-f", chemin]]
+    dossier, nom = os.path.split(chemin)
+    try:
+        gardes = sorted(f for f in os.listdir(dossier) if f.startswith(nom + ".bak-"))
+    except OSError:
+        gardes = []
+    if gardes:
+        plan.append(["mv", os.path.join(dossier, gardes[-1]), chemin])
+    if chemin.endswith(".service"):
+        plan.append(RECHARGER_BUS)
+    details["path"] = chemin
+    return resultat(
+        details=details, plan=plan, warnings=[{"code": "close-all-windows"}]
+    )

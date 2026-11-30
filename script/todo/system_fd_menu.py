@@ -2,8 +2,9 @@
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Menu Système › Descripteurs de fichiers : les processus les plus proches
-de leur limite, le détail d'un processus, sa surveillance, et les deux plans
-de limite (un processus par prlimit, la session par un drop-in systemd).
+de leur limite, le détail d'un processus, sa surveillance, et les trois plans
+de limite (un processus par prlimit, une application par une copie de son
+lanceur, la session par un drop-in systemd).
 
 Les lectures et les plans viennent de system_fd, sans phrase : ce fichier
 traduit leurs codes par RAISONS_FD et ALERTES_FD, pose les questions, et
@@ -16,6 +17,7 @@ celles des autres fichiers, elles s'appellent donc par « self. ».
 import datetime
 import hashlib
 import os
+import resource
 import shlex
 import sys
 import tempfile
@@ -25,11 +27,11 @@ import click
 
 from script.todo import system_fd, system_plan_menu, system_rapport
 from script.todo.system_menu import affichable, duree, entier
-from script.todo.todo_i18n import t
+from script.todo.todo_i18n import get_lang, t
 
-# Chaque refus de plan_prlimit et de plan_session -> sa clé de traduction ;
-# les champs {…} reçoivent les « details » du plan. « nixos » n'est pas un
-# refus : le plan porte alors l'extrait à copier.
+# Chaque refus de plan_prlimit, plan_appli et plan_session -> sa clé de
+# traduction ; les champs {…} reçoivent les « details » du plan. « nixos »
+# n'est pas un refus : le plan porte alors l'extrait à copier.
 RAISONS_FD = {
     "pid-1": "PID 1 is the init of the system: its limit is not changed from here.",
     "kernel-thread": "{nom} ({pid}) is a kernel thread: it has no descriptor limit to change.",
@@ -43,9 +45,19 @@ RAISONS_FD = {
     "pid-changed": "Process {pid} is no longer {nom}: its number was reused or it started another program. Nothing was run.",
     "no-user-manager": "No user manager (systemd --user) runs for this account: a default limit of the session would apply to nothing.",
     "bad-value": "Both limits, soft and hard, are needed.",
+    "no-desktop": "No desktop entry with a command to launch is found for {id}.",
+    "already-wrapped": "{id} already starts under prlimit: nothing more to wrap.",
+    "systemd-service": "{id} is started by its own systemd unit, which ignores the command of its D-Bus service: its limit is not changed from here.",
 }
 
-# Chaque mise en garde des deux plans -> sa clé de traduction ; les champs
+# Les refus de plan_appli : ceux de RAISONS_FD, sauf below-floor, dont le
+# plancher d'une application ne porte que sur la soft.
+RAISONS_APPLI = {
+    **RAISONS_FD,
+    "below-floor": "An application needs a soft limit of at least 1024.",
+}
+
+# Chaque mise en garde des plans -> sa clé de traduction ; les champs
 # viennent de l'alerte, puis des details du plan.
 ALERTES_FD = {
     "lower-hard": "Lowering the hard limit cannot be undone without root: {nom} ({pid}) can never raise it again.",
@@ -60,6 +72,7 @@ ALERTES_FD = {
     "manager-unknown": "The hard limit of the user manager (systemd --user) cannot be read: a higher hard limit would be cut down to it without a word.",
     "linger": "Linger is on: the user manager outlives the sessions and keeps the old limit until it restarts.",
     "relogin": "Only the processes started afterwards get the new limit.",
+    "close-all-windows": "A single-instance application keeps its limits while one of its windows stays open: close all its windows, then start it again.",
 }
 
 # Les mises en garde qui exigent un second oui : une baisse sans retour, ou
@@ -72,6 +85,9 @@ NR_OPEN_DEFAUT = 1048576
 
 INTERVALLE_DEFAUT = 5
 DUREE_DEFAUT_MIN = 10
+
+# La soft proposée pour une application : huit fois celle de systemd.
+SOFT_APPLI_DEFAUT = 8192
 
 # Le nombre de processus du palmarès : ceux qu'il affiche sont ceux dont on
 # peut taper le numéro.
@@ -175,6 +191,22 @@ def _attendre_fermeture(stdin=None):
         print()
 
 
+def langue_bureau():
+    """La langue des noms d'applications : celle de TODO (« fr », « en »),
+    précisée par la locale de l'environnement quand elle est de la même
+    langue (LC_ALL, puis LC_MESSAGES, puis LANG ; « fr_CA.UTF-8 » donne
+    « fr_CA »)."""
+    langue = get_lang()
+    for variable in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        valeur = os.environ.get(variable)
+        if valeur:
+            locale = valeur.split(".")[0].split("@")[0]
+            if locale.split("_")[0] == langue:
+                return locale
+            return langue
+    return langue
+
+
 class SystemFdMenuMixin:
     def _system_fd(self):
         """Le sous-menu des descripteurs de fichiers."""
@@ -184,6 +216,7 @@ class SystemFdMenuMixin:
             {"prompt_description": t("Watch a process")},
             {"prompt_description": t("Limit of a process")},
             {"prompt_description": t("Default limit of the session")},
+            {"prompt_description": t("Limit of an application")},
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -201,6 +234,8 @@ class SystemFdMenuMixin:
                 self._system_fd_prlimit()
             elif status == "5":
                 self._system_fd_session()
+            elif status == "6":
+                self._system_fd_appli()
             else:
                 print(t("Command not found !"))
 
@@ -658,3 +693,92 @@ class SystemFdMenuMixin:
                 )
                 + f" {affichable(gestionnaire['ligne'])}"
             )
+
+    def _system_fd_choisir_appli(self, apps):
+        """L'application dont on tape le numéro dans la liste numérotée de
+        `apps` ; un texte qui n'est pas un numéro filtre la liste par nom
+        ou par id, sans casse, et la réaffiche. None sur Entrée, EOF,
+        Ctrl-C ou un numéro hors de la liste."""
+        liste = apps
+        while True:
+            for i, app in enumerate(liste, 1):
+                ligne = f"  [{i}] {affichable(app['nom'])} ({affichable(app['id'])})"
+                if app["enveloppee"]:
+                    ligne += f" — {t('limit raised by ERPLibre')}"
+                if app["source_changee"]:
+                    ligne += f" — ⚠ {t('the source has changed since (package update): redo')}"
+                print(ligne)
+            try:
+                reponse = input(
+                    t(
+                        "Application number, or text to filter the list, Enter to cancel: "
+                    )
+                ).strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return None
+            if not reponse:
+                return None
+            numero = entier(reponse)
+            if numero is not None:
+                if 1 <= numero <= len(liste):
+                    return liste[numero - 1]
+                print(f"  ⚠ {t('Not a valid choice:')} {affichable(reponse)}")
+                return None
+            filtre = reponse.casefold()
+            liste = [
+                a
+                for a in apps
+                if filtre in a["nom"].casefold() or filtre in a["id"].casefold()
+            ]
+            if not liste:
+                print(f"  ⚠ {t('No application matches:')} {affichable(reponse)}")
+                liste = apps
+
+    def _system_fd_appli(self):
+        """La limite d'une application, choisie parmi toutes celles du
+        bureau. Une application que lance déjà une copie d'ERPLibre se
+        voit proposer le retrait de cette copie (plan_retrait_appli) ; une
+        autre, une soft (SOFT_APPLI_DEFAUT sur Entrée), puis le plan de
+        plan_appli, borné par la hard de TODO lui-même : celle de la
+        session, dont une application du bureau hérite aussi. La commande
+        de retour s'affiche avant la question."""
+        apps = system_fd.applications(langue=langue_bureau())
+        if not apps:
+            print(f"  {t('No application found.')}")
+            return
+        app = self._system_fd_choisir_appli(apps)
+        if app is None:
+            return
+        if app["enveloppee"]:
+            print(
+                "  "
+                + t(
+                    "{nom} already starts under a raised limit set by ERPLibre: this removes it."
+                ).format(nom=affichable(app["nom"]))
+            )
+            res = system_fd.plan_retrait_appli(app["id"])
+            system_plan_menu.appliquer(self, res, RAISONS_APPLI, ALERTES_FD)
+            return
+        soft = self._system_fd_nombre(
+            t("Soft limit for {nom}, Enter for {defaut}: ").format(
+                nom=affichable(app["nom"]), defaut=SOFT_APPLI_DEFAUT
+            ),
+            vide=SOFT_APPLI_DEFAUT,
+        )
+        if soft is _ANNULE:
+            return
+        hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+        if hard == resource.RLIM_INFINITY:
+            hard = None
+        with tempfile.TemporaryDirectory(prefix="erplibre_appli_") as dossier:
+            stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+            res = system_fd.plan_appli(
+                app["id"], soft, "/", None, dossier, stamp, hard=hard
+            )
+            retour = [shlex.join(c) for c in res["details"].get("revert", [])]
+            if res["ok"] and retour:
+                print(f"  {t('To undo it:')}")
+                for ligne in retour:
+                    print(f"    {ligne}")
+            system_plan_menu.appliquer(self, res, RAISONS_APPLI, ALERTES_FD)

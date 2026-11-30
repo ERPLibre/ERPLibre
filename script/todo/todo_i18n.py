@@ -26183,6 +26183,58 @@ TRANSLATIONS = {
         "fr": "🖥 Limite par défaut de la session",
         "en": "🖥 Default limit of the session",
     },
+    "Limit of an application": {
+        "fr": "🪟 Limite d'une application",
+        "en": "🪟 Limit of an application",
+    },
+    "No desktop entry with a command to launch is found for {id}.": {
+        "fr": "Aucune entrée de bureau avec une commande à lancer n'est trouvée pour {id}.",
+        "en": "No desktop entry with a command to launch is found for {id}.",
+    },
+    "{id} already starts under prlimit: nothing more to wrap.": {
+        "fr": "{id} démarre déjà sous prlimit : rien de plus à envelopper.",
+        "en": "{id} already starts under prlimit: nothing more to wrap.",
+    },
+    "{id} is started by its own systemd unit, which ignores the command of its D-Bus service: its limit is not changed from here.": {
+        "fr": "{id} est lancée par sa propre unité systemd, qui ignore la commande de son service D-Bus : sa limite ne se change pas d'ici.",
+        "en": "{id} is started by its own systemd unit, which ignores the command of its D-Bus service: its limit is not changed from here.",
+    },
+    "An application needs a soft limit of at least 1024.": {
+        "fr": "Une application exige une limite soft d'au moins 1024.",
+        "en": "An application needs a soft limit of at least 1024.",
+    },
+    "A single-instance application keeps its limits while one of its windows stays open: close all its windows, then start it again.": {
+        "fr": "Une application à instance unique garde ses limites tant qu'une de ses fenêtres reste ouverte : fermer toutes ses fenêtres, puis la relancer.",
+        "en": "A single-instance application keeps its limits while one of its windows stays open: close all its windows, then start it again.",
+    },
+    "limit raised by ERPLibre": {
+        "fr": "limite relevée par ERPLibre",
+        "en": "limit raised by ERPLibre",
+    },
+    "Application number, or text to filter the list, Enter to cancel: ": {
+        "fr": "Numéro de l'application, ou texte pour filtrer la liste, Entrée pour annuler : ",
+        "en": "Application number, or text to filter the list, Enter to cancel: ",
+    },
+    "No application matches:": {
+        "fr": "Aucune application ne correspond :",
+        "en": "No application matches:",
+    },
+    "No application found.": {
+        "fr": "Aucune application trouvée.",
+        "en": "No application found.",
+    },
+    "{nom} already starts under a raised limit set by ERPLibre: this removes it.": {
+        "fr": "{nom} démarre déjà sous une limite relevée par ERPLibre : ceci la retire.",
+        "en": "{nom} already starts under a raised limit set by ERPLibre: this removes it.",
+    },
+    "Soft limit for {nom}, Enter for {defaut}: ": {
+        "fr": "Limite soft pour {nom}, Entrée pour {defaut} : ",
+        "en": "Soft limit for {nom}, Enter for {defaut}: ",
+    },
+    "To undo it:": {
+        "fr": "Pour défaire :",
+        "en": "To undo it:",
+    },
     "See the whole machine (sudo)? v shows the program. (y/N/v): ": {
         "fr": "Voir toute la machine (sudo) ? v montre le programme. (o/N/v) : ",
         "en": "See the whole machine (sudo)? v shows the program. (y/N/v): ",
@@ -28156,6 +28208,10 @@ TRANSLATIONS = {
     "{name} needs root: run this interactive interface as root through sudo? sudo asks its password in the terminal. (y/N): ": {
         "fr": "{name} exige root : lancer cette interface interactive en root par sudo ? sudo demande son mot de passe dans le terminal. (o/N) : ",
         "en": "{name} needs root: run this interactive interface as root through sudo? sudo asks its password in the terminal. (y/N): ",
+    },
+    "the source has changed since (package update): redo": {
+        "fr": "la source a changé depuis (mise à jour du paquet) : refaire",
+        "en": "the source has changed since (package update): redo",
     },
     "{path} does not belong to root: it is not run as root.": {
         "fr": "{path} n'appartient pas à root : il n'est pas lancé en root.",

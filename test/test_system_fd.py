@@ -5,6 +5,7 @@
 test ne dépend ni des processus ni des limites du poste où il tourne."""
 
 import ast
+import hashlib
 import json
 import os
 import subprocess
@@ -954,6 +955,341 @@ class TestSession(unittest.TestCase):
         e = sf.etat_session(racine=tmp, proc=tmp, lancer=lancer, home=tmp)
         self.assertIsNone(e["soft"])
         self.assertIsNone(e["hard"])
+
+
+CONSOLE_DESKTOP = (
+    "[Desktop Entry]\nName=Console\nExec=/usr/bin/console --new-window\n"
+    "DBusActivatable=true\nType=Application\n"
+)
+CONSOLE_SERVICE = (
+    "[D-BUS Service]\nName=org.exemple.Console\n"
+    "Exec=/usr/bin/console --gapplication-service\n"
+)
+APPLI_DESKTOP = (
+    "[Desktop Entry]\nName=Appli\nExec=appli %U\nTryExec=appli\n"
+    "Type=Application\n\n[Desktop Action fenetre]\nName=Fenêtre\n"
+    "Exec=appli --fenetre\n"
+)
+
+
+def empreinte(texte):
+    return hashlib.sha256(texte.encode("utf-8")).hexdigest()
+
+
+class TestAppli(unittest.TestCase):
+    """Une arborescence fabriquée : racine/usr/share pour le système,
+    home/.local/share pour le compte."""
+
+    def setUp(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp))
+        self.racine = os.path.join(tmp, "racine")
+        self.home = os.path.join(tmp, "home")
+        self.donnees = os.path.join(self.home, ".local", "share")
+        apps = "/usr/share/applications/"
+        self.systeme(apps + "org.exemple.Console.desktop", CONSOLE_DESKTOP)
+        self.systeme(
+            "/usr/share/dbus-1/services/org.exemple.Console.service",
+            CONSOLE_SERVICE,
+        )
+        self.systeme(apps + "appli.desktop", APPLI_DESKTOP)
+        self.systeme(
+            apps + "cachee.desktop",
+            "[Desktop Entry]\nName=Cachée\nExec=cachee\nNoDisplay=true\n",
+        )
+
+    def ecrire(self, chemin, contenu):
+        os.makedirs(os.path.dirname(chemin), exist_ok=True)
+        with open(chemin, "w", encoding="utf-8") as fh:
+            fh.write(contenu)
+
+    def systeme(self, chemin, contenu):
+        self.ecrire(self.racine + chemin, contenu)
+
+    def compte(self, chemin, contenu):
+        self.ecrire(os.path.join(self.donnees, chemin), contenu)
+
+    def plan(self, app_id, soft=8192, **kw):
+        return sf.plan_appli(app_id, soft, self.racine, self.home, "/tmp/t", "S1", **kw)
+
+    def test_dbus_app_overrides_its_service(self):
+        p = self.plan("org.exemple.Console")
+        self.assertTrue(p["ok"], p)
+        dest = os.path.join(self.donnees, "dbus-1/services/org.exemple.Console.service")
+        tmp = "/tmp/t/org.exemple.Console.service"
+        self.assertEqual(list(p["files"]), [tmp])
+        contenu = p["files"][tmp]
+        self.assertEqual(
+            contenu.splitlines()[0],
+            f"{sf.MARQUE_APPLI} sha256={empreinte(CONSOLE_SERVICE)}",
+        )
+        self.assertIn(
+            "Exec=/usr/bin/prlimit --nofile=8192: "
+            "/usr/bin/console --gapplication-service\n",
+            contenu,
+        )
+        self.assertIn("Name=org.exemple.Console\n", contenu)
+        self.assertEqual(
+            p["plan"],
+            [["install", "-D", "-m", "0644", tmp, dest], sf.RECHARGER_BUS],
+        )
+        self.assertEqual(
+            sf.RECHARGER_BUS,
+            [
+                "busctl",
+                "--user",
+                "call",
+                "org.freedesktop.DBus",
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus",
+                "ReloadConfig",
+            ],
+        )
+        self.assertEqual(p["details"]["revert"], [["rm", "-f", dest], sf.RECHARGER_BUS])
+        self.assertEqual(
+            [w["code"] for w in p["warnings"]],
+            ["close-all-windows", "select-soft"],
+        )
+        self.assertNotIn("sudo", [c[0] for c in p["plan"]])
+
+    def test_plain_app_gets_a_desktop_copy_with_every_exec_wrapped(self):
+        p = self.plan("appli", 1024)
+        self.assertTrue(p["ok"], p)
+        dest = os.path.join(self.donnees, "applications/appli.desktop")
+        tmp = "/tmp/t/appli.desktop"
+        contenu = p["files"][tmp]
+        self.assertEqual(
+            contenu.splitlines()[0],
+            f"{sf.MARQUE_APPLI} sha256={empreinte(APPLI_DESKTOP)}",
+        )
+        self.assertIn("\nExec=/usr/bin/prlimit --nofile=1024: appli %U\n", contenu)
+        self.assertIn(
+            "\nExec=/usr/bin/prlimit --nofile=1024: appli --fenetre\n", contenu
+        )
+        self.assertIn("\nTryExec=appli\n", contenu)
+        self.assertNotIn("\nExec=appli", contenu)
+        # Une copie D-Bus n'est pas lue : le bus n'a rien à recharger.
+        self.assertEqual(p["plan"], [["install", "-D", "-m", "0644", tmp, dest]])
+        self.assertEqual(p["details"]["revert"], [["rm", "-f", dest]])
+        self.assertEqual([w["code"] for w in p["warnings"]], ["close-all-windows"])
+
+    def test_spaces_around_the_equal_sign_are_wrapped_too(self):
+        self.systeme(
+            "/usr/share/applications/espace.desktop",
+            "[Desktop Entry]\nName=Espace\nExec = espace %F\n",
+        )
+        contenu = self.plan("espace")["files"]["/tmp/t/espace.desktop"]
+        self.assertIn("\nExec=/usr/bin/prlimit --nofile=8192: espace %F\n", contenu)
+
+    def test_removal_never_leaves_the_folder(self):
+        self.ecrire(os.path.join(self.donnees, "x.desktop"), sf.MARQUE_APPLI + "\n")
+        for app_id in ("../x", "", "/x"):
+            with self.subTest(app_id=app_id):
+                self.assertEqual(sf.plan_retrait_appli(app_id, self.home)["plan"], [])
+
+    def test_dbus_activatable_without_service_copies_the_desktop(self):
+        self.systeme(
+            "/usr/share/applications/org.exemple.Seul.desktop",
+            "[Desktop Entry]\nName=Seul\nExec=seul\nDBusActivatable=true\n",
+        )
+        p = self.plan("org.exemple.Seul")
+        self.assertTrue(p["ok"], p)
+        self.assertEqual(
+            p["plan"][-1][-1],
+            os.path.join(self.donnees, "applications/org.exemple.Seul.desktop"),
+        )
+
+    def test_an_existing_file_of_the_account_is_kept_aside(self):
+        self.compte(
+            "applications/appli.desktop",
+            "[Desktop Entry]\nName=Appli perso\nExec=appli --perso\n",
+        )
+        p = self.plan("appli")
+        dest = os.path.join(self.donnees, "applications/appli.desktop")
+        self.assertEqual(p["plan"][0], ["cp", "-a", dest, dest + ".bak-S1"])
+        self.assertIn("appli --perso", p["files"]["/tmp/t/appli.desktop"])
+        self.assertEqual(
+            p["details"]["revert"],
+            [["rm", "-f", dest], ["mv", dest + ".bak-S1", dest]],
+        )
+
+    def test_refusals(self):
+        for app_id in ("inconnue", "../appli", "cachee/x", ""):
+            with self.subTest(app_id=app_id):
+                self.assertEqual(self.plan(app_id)["reason"], "no-desktop")
+        p = self.plan("appli", 512)
+        self.assertFalse(p["ok"])
+        self.assertEqual(p["reason"], "below-floor")
+        self.assertEqual(p["plan"], [])
+        self.assertEqual(
+            self.plan("appli", 8192, hard=4096)["reason"], "soft-above-hard"
+        )
+        self.assertTrue(self.plan("appli", 4096, hard=4096)["ok"])
+
+    def test_already_wrapped_by_erplibre_or_by_hand(self):
+        for app_id in ("appli", "org.exemple.Console"):
+            p = self.plan(app_id)
+            dest = p["plan"][-1][-1] if app_id == "appli" else p["plan"][0][-1]
+            self.ecrire(dest, p["files"][next(iter(p["files"]))])
+            with self.subTest(app_id=app_id):
+                self.assertEqual(self.plan(app_id)["reason"], "already-wrapped")
+        self.systeme(
+            "/usr/share/applications/main.desktop",
+            "[Desktop Entry]\nName=Main\nExec=prlimit --nofile=9000: main\n",
+        )
+        self.assertEqual(self.plan("main")["reason"], "already-wrapped")
+
+    def test_a_systemd_activated_service_is_refused(self):
+        self.systeme(
+            "/usr/share/applications/org.exemple.Unite.desktop",
+            "[Desktop Entry]\nName=Unite\nExec=unite\nDBusActivatable=true\n",
+        )
+        self.systeme(
+            "/usr/share/dbus-1/services/org.exemple.Unite.service",
+            "[D-BUS Service]\nName=org.exemple.Unite\nExec=/usr/bin/unite\n"
+            "SystemdService=unite.service\n",
+        )
+        self.assertEqual(self.plan("org.exemple.Unite")["reason"], "systemd-service")
+
+    def test_applications_are_the_visible_ones_sorted_by_name(self):
+        self.compte(
+            "applications/org.exemple.Console.desktop",
+            "[Desktop Entry]\nName=Console\nHidden=true\n",
+        )
+        self.compte(
+            "applications/zeta.desktop",
+            "[Desktop Entry]\nName=alpha\nExec=zeta\n",
+        )
+        apps = sf.applications(self.racine, self.home)
+        self.assertEqual([a["id"] for a in apps], ["zeta", "appli"])
+        self.assertEqual(apps[1]["nom"], "Appli")
+        self.assertFalse(apps[1]["enveloppee"])
+        self.assertFalse(apps[1]["dbus"])
+
+    def test_the_name_follows_the_language(self):
+        self.systeme(
+            "/usr/share/applications/lecteur.desktop",
+            "[Desktop Entry]\nName=Audio Player\nName[fr]=Lecteur audio\n"
+            "Name[fr_CA]=Lecteur audio québécois\nName[de]=Abspieler\n"
+            "Exec=lecteur\n",
+        )
+        for langue, attendu in (
+            ("fr_CA", "Lecteur audio québécois"),
+            ("fr_FR", "Lecteur audio"),
+            ("fr", "Lecteur audio"),
+            ("en", "Audio Player"),
+            ("es_ES", "Audio Player"),
+            (None, "Audio Player"),
+        ):
+            with self.subTest(langue=langue):
+                apps = {
+                    a["id"]: a for a in sf.applications(self.racine, self.home, langue)
+                }
+                self.assertEqual(apps["lecteur"]["nom"], attendu)
+
+    def test_a_wrapped_application_is_marked(self):
+        p = self.plan("org.exemple.Console")
+        self.ecrire(p["plan"][0][-1], p["files"][next(iter(p["files"]))])
+        apps = {a["id"]: a for a in sf.applications(self.racine, self.home)}
+        self.assertTrue(apps["org.exemple.Console"]["enveloppee"])
+        self.assertTrue(apps["org.exemple.Console"]["dbus"])
+        self.assertFalse(apps["appli"]["enveloppee"])
+
+    def installer(self, app_id):
+        """Écrit la copie que plan_appli prépare, comme le ferait son plan."""
+        p = self.plan(app_id)
+        self.ecrire(p["details"]["path"], p["files"][next(iter(p["files"]))])
+        return p["details"]["path"]
+
+    def source_changee(self, app_id):
+        apps = {a["id"]: a for a in sf.applications(self.racine, self.home)}
+        return apps[app_id]["source_changee"]
+
+    def test_a_copy_of_the_account_own_file_has_no_digest(self):
+        self.compte(
+            "applications/appli.desktop",
+            "[Desktop Entry]\nName=Appli\nExec=appli --perso\n",
+        )
+        p = self.plan("appli")
+        contenu = p["files"]["/tmp/t/appli.desktop"]
+        self.assertEqual(contenu.splitlines()[0], sf.MARQUE_APPLI)
+
+    def test_a_copy_whose_system_source_changed_is_flagged(self):
+        for app_id, source in (
+            (
+                "org.exemple.Console",
+                "/usr/share/dbus-1/services/org.exemple.Console.service",
+            ),
+            ("appli", "/usr/share/applications/appli.desktop"),
+        ):
+            with self.subTest(app_id=app_id):
+                self.installer(app_id)
+                self.assertFalse(self.source_changee(app_id))
+                with open(self.racine + source, encoding="utf-8") as fh:
+                    texte = fh.read()
+                self.systeme(source, texte.replace("Exec=", "Exec=/opt/"))
+                self.assertTrue(self.source_changee(app_id))
+                self.systeme(source, texte)
+                self.assertFalse(self.source_changee(app_id))
+
+    def test_a_copy_whose_system_source_is_gone_is_flagged(self):
+        self.installer("appli")
+        os.remove(self.racine + "/usr/share/applications/appli.desktop")
+        apps = {a["id"]: a for a in sf.applications(self.racine, self.home)}
+        self.assertTrue(apps["appli"]["source_changee"])
+
+    def test_a_mark_without_digest_is_ours_and_not_flagged(self):
+        self.compte(
+            "applications/appli.desktop",
+            sf.MARQUE_APPLI + "\n[Desktop Entry]\nName=Appli\nExec=x\n",
+        )
+        apps = {a["id"]: a for a in sf.applications(self.racine, self.home)}
+        self.assertTrue(apps["appli"]["enveloppee"])
+        self.assertFalse(apps["appli"]["source_changee"])
+        self.assertEqual(self.plan("appli")["reason"], "already-wrapped")
+
+    def test_an_unwrapped_application_is_never_flagged(self):
+        self.assertFalse(self.source_changee("appli"))
+
+    def test_xdg_data_home_is_the_default_place_of_the_account(self):
+        autre = os.path.join(self.home, "ailleurs")
+        self.ecrire(
+            os.path.join(autre, "applications/perso.desktop"),
+            "[Desktop Entry]\nName=Perso\nExec=perso\n",
+        )
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": autre}):
+            apps = sf.applications(self.racine)
+            p = sf.plan_appli("perso", 4096, self.racine, None, "/tmp/t", "S1")
+        self.assertIn("perso", [a["id"] for a in apps])
+        self.assertEqual(
+            p["plan"][-1][-1],
+            os.path.join(autre, "applications/perso.desktop"),
+        )
+
+    def test_removal_undoes_the_override(self):
+        p = self.plan("org.exemple.Console")
+        dest = p["plan"][0][-1]
+        self.ecrire(dest, p["files"][next(iter(p["files"]))])
+        r = sf.plan_retrait_appli("org.exemple.Console", self.home)
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["plan"], [["rm", "-f", dest], sf.RECHARGER_BUS])
+        self.assertEqual([w["code"] for w in r["warnings"]], ["close-all-windows"])
+
+    def test_removal_puts_back_the_latest_file_kept_aside(self):
+        dest = os.path.join(self.donnees, "applications/appli.desktop")
+        self.ecrire(dest + ".bak-S0", "ancien")
+        self.ecrire(dest + ".bak-S1", "dernier")
+        p = self.plan("appli")
+        self.ecrire(dest, p["files"]["/tmp/t/appli.desktop"])
+        r = sf.plan_retrait_appli("appli", self.home)
+        self.assertEqual(
+            r["plan"], [["rm", "-f", dest], ["mv", dest + ".bak-S1", dest]]
+        )
+
+    def test_removal_of_an_unwrapped_application_does_nothing(self):
+        r = sf.plan_retrait_appli("appli", self.home)
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["plan"], [])
 
 
 if __name__ == "__main__":
