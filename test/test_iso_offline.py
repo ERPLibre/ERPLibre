@@ -2850,6 +2850,64 @@ class TestPayloadFactory(unittest.TestCase):
                 Path(chemins["payload"], "ca/ca.key").read_text(),
                 "clef inventee",
             )
+            # Les chemins du relevé sont relatifs à son dossier, dans le
+            # retour comme dans report.json.
+            ecrit = json.loads(Path(chemins["report"]).read_text())
+            for doc in (releve, ecrit):
+                self.assertEqual(doc["payload"], "payload")
+                self.assertEqual(doc["image"], "data.img")
+            # Déplacé, le paquet se relit à son nouvel emplacement.
+            ailleurs = Path(tmp, "deplace")
+            ailleurs.mkdir()
+            for nom in ("payload", "data.img", "report.json"):
+                os.rename(Path(tmp, nom), ailleurs / nom)
+            relu = op.absolute_report(
+                json.loads((ailleurs / "report.json").read_text()), ailleurs
+            )
+            self.assertEqual(relu["payload"], str(ailleurs / "payload"))
+            self.assertEqual(relu["image"], str(ailleurs / "data.img"))
+            self.assertTrue(Path(relu["image"]).is_file())
+
+    def test_absolute_report(self):
+        """Relatif : joint au dossier du relevé. Absolu ou non textuel :
+        gardé. Le relevé donné n'est pas modifié."""
+        op = self.op
+        racine = "/r/home-20010203-040506"
+        releve = {"payload": "payload", "image": "x.img", "ok": True}
+        self.assertEqual(
+            op.absolute_report(releve, racine),
+            {
+                "payload": f"{racine}/payload",
+                "image": f"{racine}/x.img",
+                "ok": True,
+            },
+        )
+        self.assertEqual(releve["payload"], "payload")
+        for valeurs in (
+            {"payload": "/ailleurs/payload", "image": "/ailleurs/x.img"},
+            {"ok": False, "image": None},
+        ):
+            with self.subTest(valeurs=valeurs):
+                self.assertEqual(op.absolute_report(valeurs, racine), valeurs)
+
+    def test_assemble_prints_absolute_paths(self):
+        """La console reçoit des chemins absolus ; report.json, que
+        assemble écrit lui-même, garde les siens relatifs."""
+        op = self.op
+        releve = {"payload": "payload", "image": "x.img", "ok": True}
+        sortie = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            unittest.mock.patch.object(
+                op, "assemble", return_value=dict(releve)
+            ),
+            contextlib.redirect_stdout(sortie),
+        ):
+            code = op.main(["assemble", tmp])
+        self.assertEqual(code, 0)
+        imprime = json.loads(sortie.getvalue())
+        self.assertEqual(imprime["payload"], os.path.join(tmp, "payload"))
+        self.assertEqual(imprime["image"], os.path.join(tmp, "x.img"))
 
 
 if __name__ == "__main__":

@@ -100,6 +100,11 @@ PROXY_REL = f"bin/{offline_mod.PROXY_NAME}"
 CA_DIR_REL = "ca"
 REPO_REL = "repo"
 STORE_REL = "store"
+# Les champs de report.json qui nomment un chemin : écrits relatifs au
+# dossier du relevé (OUT_ROOT/<profil>-<horodatage>), pour qu'un paquet
+# déplacé d'un dossier à l'autre reste cohérent. La console, elle, les
+# reçoit absolus (absolute_report) : elle ne nomme pas ce dossier.
+REPORT_PATH_KEYS = ("payload", "image")
 # Marge de l'image : métadonnées ext4 (inodes, bitmaps) et arrondi des
 # blocs, sur un magasin de dizaines de milliers de petits fichiers.
 IMAGE_MARGIN = 0.08
@@ -1526,7 +1531,12 @@ def erplibre_commit(store, source, run=subprocess.run):
 def assemble(paths, log=_print, run=subprocess.run):
     """Le paquet sous paths["payload"] depuis le travail enregistré, puis
     l'image ext4 et son empreinte. Rend le relevé (aussi dans
-    report.json)."""
+    report.json), ses chemins (REPORT_PATH_KEYS) relatifs au dossier du
+    relevé.
+
+    L'image se range sous paths["root"], sous le nom que le plan lui a
+    donné : le chemin absolu du plan désigne le dossier de la fabrication
+    d'origine, qu'un paquet déplacé puis réassemblé ne doit plus viser."""
     etat = json.loads(Path(paths["state"]).read_text("utf-8"))
     plan = etat["plan"]
     payload = paths["payload"]
@@ -1583,7 +1593,7 @@ def assemble(paths, log=_print, run=subprocess.run):
     )
     sans_sig = {d: i["unsigned"] for d, i in depot.items() if i["unsigned"]}
     t1 = time.monotonic()
-    image = plan["image"]
+    image = os.path.join(paths["root"], os.path.basename(plan["image"]))
     if make_image(payload, image, run=run) != 0:
         raise BuildError("mkfs.ext4 failed")
     empreinte = sha256_file(image)
@@ -1591,10 +1601,11 @@ def assemble(paths, log=_print, run=subprocess.run):
         f"{empreinte}  {os.path.basename(image)}\n", "utf-8"
     )
     octets, fichiers = tree_size(payload)
+    dossier = os.path.dirname(paths["report"])
     releve = {
         "profile": plan["profile"],
-        "payload": payload,
-        "image": image,
+        "payload": os.path.relpath(payload, dossier),
+        "image": os.path.relpath(image, dossier),
         "image_bytes": os.path.getsize(image),
         "image_sha256": empreinte,
         "payload_bytes": octets,
@@ -1613,6 +1624,19 @@ def assemble(paths, log=_print, run=subprocess.run):
     }
     _write_json(paths["report"], releve)
     return releve
+
+
+def absolute_report(releve, root):
+    """Une copie du relevé `releve`, ses chemins relatifs
+    (REPORT_PATH_KEYS) joints à `root`, le dossier de son report.json. Un
+    chemin déjà absolu, ou une valeur qui n'est pas une chaîne, est
+    gardé tel quel."""
+    copie = dict(releve)
+    for cle in REPORT_PATH_KEYS:
+        valeur = copie.get(cle)
+        if isinstance(valeur, str) and valeur and not os.path.isabs(valeur):
+            copie[cle] = os.path.normpath(os.path.join(root, valeur))
+    return copie
 
 
 def _parser():
@@ -1789,7 +1813,8 @@ def _build(args):
             pass
     releve["times"]["total_s"] = round(time.monotonic() - t0)
     _write_json(plan["paths"]["report"], releve)
-    print(json.dumps(releve, indent=2, ensure_ascii=False))
+    console = absolute_report(releve, plan["paths"]["root"])
+    print(json.dumps(console, indent=2, ensure_ascii=False))
     return 0 if releve["ok"] else 1
 
 
@@ -1798,12 +1823,14 @@ def main(argv=None):
     if args.action == "build":
         return _build(args)
     if args.action == "assemble":
+        paths = work_paths(args.root)
         try:
-            releve = assemble(work_paths(args.root))
+            releve = assemble(paths)
         except BuildError as exc:
             print(f"offline payload: FAILED: {exc}", file=sys.stderr)
             return 1
-        print(json.dumps(releve, indent=2, ensure_ascii=False))
+        console = absolute_report(releve, paths["root"])
+        print(json.dumps(console, indent=2, ensure_ascii=False))
         return 0 if releve["ok"] else 1
     if args.action == "build-proxy":
         return build_proxy(args.out)
