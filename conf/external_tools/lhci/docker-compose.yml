@@ -1,0 +1,31 @@
+# Le serveur de Lighthouse CI : historique et comparaison des mesures.
+# Gabarit sans secret. TODO › Execute › Outils externes le copie dans
+# private/external_tools/lhci/ et écrit à côté le .env qui pose chaque
+# ${...} ci-dessous ; le nom de projet vient de « -p ».
+#
+# Le serveur n'a pas de compte : quiconque le joint lit les résultats, crée
+# un projet et téléverse des mesures. L'interface reste donc sur 127.0.0.1
+# par défaut. L'image ne contient aucun navigateur : elle ne mesure rien,
+# elle reçoit les mesures de « lhci upload ».
+services:
+  server:
+    image: docker.io/patrickhulce/lhci-server:0.16.1
+    restart: unless-stopped
+    ports:
+      - "${LHCI_BIND:-127.0.0.1}:${LHCI_PORT:-4210}:9001"
+    volumes:
+      # La base SQLite (/data/lhci.db, posée par le lighthouserc.json de
+      # l'image) vit dans un volume nommé, gardé par « Retirer ».
+      - data:/data
+    healthcheck:
+      # L'image n'a ni curl ni wget : Node interroge /healthz.
+      test:
+        - "CMD"
+        - "node"
+        - "-e"
+        - "fetch('http://127.0.0.1:9001/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  data:

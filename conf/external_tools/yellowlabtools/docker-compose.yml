@@ -1,0 +1,31 @@
+# Le serveur web de Yellow Lab Tools : un audit lancé depuis l'interface.
+# Gabarit sans secret. TODO › Execute › Outils externes le copie dans
+# private/external_tools/yellowlabtools/ et écrit à côté le .env qui pose
+# chaque ${...} ci-dessous ; le nom de projet vient de « -p ».
+#
+# L'image est construite ICI depuis le Dockerfile voisin, jamais tirée :
+# l'image communautaire publiée embarque Chrome for Testing. Le déploiement
+# la construit par le moteur lui-même (« build », avec les arguments de la
+# fiche) avant « up » ; c'est aussi l'image du mode « image construite
+# ici ». « pull_policy: never » lui interdit tout registre, où une homonyme
+# serait prise.
+#
+# Le serveur n'a ni compte ni limite : quiconque le joint fait charger par
+# ce poste l'adresse de son choix. L'interface reste donc sur 127.0.0.1
+# par défaut.
+services:
+  server:
+    image: erplibre/yellowlabtools:3.0.1
+    pull_policy: never
+    restart: unless-stopped
+    # Le compte « node » de l'image : Chromium garde son bac à sable.
+    user: node
+    working_dir: /opt/ylt
+    entrypoint: ["node", "bin/server.js"]
+    ports:
+      - "${YLT_BIND:-127.0.0.1}:${YLT_PORT:-4230}:8383"
+    volumes:
+      # Les résultats (un dossier par audit), gardés par « Retirer ».
+      - results:/opt/ylt/results
+volumes:
+  results:

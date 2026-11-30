@@ -1,0 +1,22 @@
+#!/bin/sh
+# © 2026 TechnoLibre (http://www.technolibre.ca)
+# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
+#
+# Lance la commande reçue (« npm … », « node … ») sous un Node 18 à 22.
+#
+# Le Puppeteer 21 que tire Yellow Lab Tools ne se charge plus sous un Node
+# plus récent. Le node du PATH sert s'il est dans ces bornes ; sinon
+# « mise exec node@22 » en pose un sous le compte de l'utilisateur ; sinon
+# le script le dit et rend 3, et le mode « image construite ici » reste.
+set -eu
+
+majeur=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+case "$majeur" in
+    18 | 19 | 20 | 21 | 22) exec "$@" ;;
+esac
+if command -v mise >/dev/null 2>&1; then
+    exec mise exec node@22 -- "$@"
+fi
+echo "Yellow Lab Tools needs Node 18 to 22 (found: $majeur), or mise." >&2
+echo "Yellow Lab Tools exige Node 18 à 22 (trouvé : $majeur), ou mise." >&2
+exit 3
