@@ -12,12 +12,14 @@ Lecture seule, sans phrase ni traduction : le menu met en forme. Les
 limites viennent TOUJOURS de <proc>/<pid>/limits (psutil.Process.rlimit
 ignore PROCFS_PATH et lirait le vrai système), et starttime TOUJOURS de
 <proc>/<pid>/stat. Un processus d'un autre compte, ou non « dumpable »,
-refuse la lecture de fd/ : il est rendu avec lisible=False et compté
-illisible par lister(), pour que l'appelant dise ce qu'il ne voit pas.
+refuse la lecture de fd/ (ou de stat, sous hidepid=1) : il est rendu avec
+lisible=False et compté illisible par lister(), pour que l'appelant dise ce
+qu'il ne voit pas.
 
-classer, lire_stat, lire_limites, repartition et hidepid n'utilisent que la
-bibliothèque standard et ne s'appellent qu'entre elles : leur code peut être
-recopié tel quel dans un programme autonome lancé en root.
+classer, lire_stat, lire_limites, repartition, hidepid, _lire,
+compter_stdlib, _uid, processus, _entier et lister n'utilisent que la
+bibliothèque standard et ne s'appellent qu'entre elles : code_sudo() recopie
+leur code tel quel dans un programme autonome lancé en root.
 """
 
 import inspect
@@ -28,6 +30,8 @@ import subprocess
 import sys
 
 from script.todo import system_conf, system_cpu, system_plan
+
+# Noms nus : test_system_fd_menu relit les codes dans l'AST par func.id.
 from script.todo.system_plan import refus, resultat
 
 TYPES = (
@@ -235,10 +239,34 @@ def processus(pid, proc="/proc", detail=False, psutil_ok=True):
 
     ouverts et pourcentage valent None si fd/ est refusé (lisible=False) ;
     pourcentage vaut None aussi sans limite soft. types n'est rempli que
-    avec detail."""
+    avec detail. Un stat refusé (PermissionError, ce que fait hidepid=1
+    aux autres comptes) rend lisible=False avec tous les champs à None,
+    sauf pid et uid, pris au propriétaire du dossier <proc>/<pid>."""
     base = os.path.join(proc, str(pid))
-    brut = _lire(os.path.join(base, "stat"))
-    if brut is None:
+    try:
+        with open(os.path.join(base, "stat"), encoding="utf-8", errors="replace") as fh:
+            brut = fh.read()
+    except PermissionError:
+        try:
+            uid = os.stat(base).st_uid
+        except FileNotFoundError:
+            return None
+        except OSError:
+            uid = None
+        return {
+            "pid": pid,
+            "nom": None,
+            "uid": uid,
+            "ppid": None,
+            "starttime": None,
+            "ouverts": None,
+            "soft": None,
+            "hard": None,
+            "pourcentage": None,
+            "lisible": False,
+            "types": {},
+        }
+    except OSError:
         return None
     try:
         st = lire_stat(brut)
@@ -293,7 +321,7 @@ def lister(proc="/proc", uid=None, detail=False, psutil_ok=True):
     les processus visibles.
 
     Rend {processus, illisibles, hidepid, systeme}. Un processus dont fd/
-    est refusé n'est pas dans « processus » : il est compté dans
+    ou stat est refusé n'est pas dans « processus » : il est compté dans
     « illisibles ». Un processus disparu en cours de lecture n'est ni l'un
     ni l'autre. systeme = {alloues, max, nr_open} de fs/file-nr et
     fs/nr_open."""
@@ -374,7 +402,8 @@ def code_sudo():
 
 def lister_sudo(proc="/proc", lancer=subprocess.run):
     """lister() relue en root par sudo, ou None si sudo est refusé,
-    interrompu (Ctrl-C au mot de passe), absent ou trop lent.
+    interrompu (Ctrl-C au mot de passe ou pendant la lecture), absent ou
+    trop lent.
 
     Deux temps. « sudo -v » authentifie en interactif, sur le terminal de
     l'appelant, sans délai ni capture : la saisie du mot de passe n'est pas
@@ -384,8 +413,13 @@ def lister_sudo(proc="/proc", lancer=subprocess.run):
     l'entrée standard : il ne figure pas dans la liste des processus. Seule
     la sortie standard, le JSON, est capturée, et la sortie d'erreur l'est
     aussi pour distinguer un refus de sudo (sortie vide, aucune trace)
-    d'un plantage du programme (ErreurSudo) ; elle est ensuite réécrite
-    sur sys.stderr. Rend le dict de lister() plus « sudo »: True."""
+    d'un plantage du programme (ErreurSudo : « Traceback », ou, pour une
+    SyntaxError qui n'en imprime pas, « File "<stdin>" » ou
+    « SyntaxError ») ; elle est ensuite réécrite sur sys.stderr. Un Ctrl-C
+    que seul le programme root reçoit (code -2 ou 130, ou trace
+    KeyboardInterrupt) est un abandon et rend None. Une sortie
+    qui ne se décode pas rend None. Rend le dict de lister() plus
+    « sudo »: True."""
     try:
         if lancer(["sudo", "-v"]).returncode != 0:
             return None
@@ -403,12 +437,20 @@ def lister_sudo(proc="/proc", lancer=subprocess.run):
             text=True,
             timeout=30,
         )
-    except (OSError, KeyboardInterrupt, subprocess.TimeoutExpired):
+    except (
+        OSError,
+        KeyboardInterrupt,
+        subprocess.TimeoutExpired,
+        UnicodeDecodeError,
+    ):
         return None
     if res.stderr:
         sys.stderr.write(res.stderr)
     if not res.stdout and res.returncode != 0:
-        if "Traceback" in (res.stderr or ""):
+        erreur = res.stderr or ""
+        if res.returncode in (-2, 130) or "KeyboardInterrupt" in erreur:
+            return None
+        if any(m in erreur for m in ("Traceback", 'File "<stdin>"', "SyntaxError")):
             raise ErreurSudo(res.stderr)
         return None
     try:
@@ -475,8 +517,9 @@ def plan_prlimit(cible, soft, hard, nr_open, uid_courant):
     Refus, dans l'ordre : pid-1, kernel-thread, unknown-open (ouverts
     illisible, marge incalculable), soft-above-hard, above-nr-open,
     below-margin (soft sous ouverts + max(64, 25 %)), lower-other-account
-    (baisser la limite d'un autre compte). Élever la hard, ou agir sur un
-    autre compte, passe par sudo."""
+    (baisser la limite d'un autre compte, refusé même en root). Élever la
+    hard, ou agir sur un autre compte, passe par sudo, sauf quand
+    uid_courant vaut 0 : la commande est alors déjà lancée en root."""
     details = {
         "pid": cible["pid"],
         "nom": cible["nom"],
@@ -508,7 +551,8 @@ def plan_prlimit(cible, soft, hard, nr_open, uid_courant):
         return refus("lower-other-account", details)
     argv = ["prlimit", "--pid", str(cible["pid"])]
     argv.append(f"--nofile={soft}:" if hard is None else f"--nofile={soft}:{hard}")
-    if autre or (hard is not None and _plus_grand(hard, actuel_hard)):
+    eleve_hard = hard is not None and _plus_grand(hard, actuel_hard)
+    if uid_courant != 0 and (autre or eleve_hard):
         argv = ["sudo", "--"] + argv
     warnings = []
     if baisse_hard:
@@ -553,9 +597,9 @@ def _limite_systemctl(texte):
     return res
 
 
-def _manager_hard(proc, uid):
-    """La limite hard du « systemd --user » de l'uid, d'après
-    <proc>/<pid>/limits ; None s'il n'y en a pas ou si elle est illimitée."""
+def _pid_gestionnaire(proc, uid):
+    """Le pid du premier « systemd --user » de l'uid sous proc (comm
+    « systemd », « --user » dans cmdline), ou None."""
     try:
         noms = sorted(os.listdir(proc))
     except OSError:
@@ -569,11 +613,36 @@ def _manager_hard(proc, uid):
         if (_lire(os.path.join(base, "comm")) or "").strip() != "systemd":
             continue
         args = (_lire(os.path.join(base, "cmdline")) or "").split("\0")
-        if "--user" not in args:
-            continue
-        texte = _lire(os.path.join(base, "limits"))
-        return lire_limites(texte)["hard"] if texte else None
+        if "--user" in args:
+            return int(nom)
     return None
+
+
+def _manager_hard(proc, uid):
+    """La limite hard du « systemd --user » de l'uid, d'après
+    <proc>/<pid>/limits ; None s'il n'y en a pas ou si elle est illimitée."""
+    pid = _pid_gestionnaire(proc, uid)
+    if pid is None:
+        return None
+    texte = _lire(os.path.join(proc, str(pid), "limits"))
+    return lire_limites(texte)["hard"] if texte else None
+
+
+def limites_gestionnaire(proc="/proc", uid=None):
+    """{pid, ligne} du « systemd --user » de uid (le compte courant par
+    défaut) : ligne est la ligne « Max open files » de son limits, espaces
+    resserrés, None si elle ne se lit pas. None sans gestionnaire."""
+    uid = os.getuid() if uid is None else uid
+    pid = _pid_gestionnaire(proc, uid)
+    if pid is None:
+        return None
+    ligne = None
+    texte = _lire(os.path.join(proc, str(pid), "limits")) or ""
+    for brute in texte.splitlines():
+        if brute.startswith("Max open files"):
+            ligne = " ".join(brute.split())
+            break
+    return {"pid": pid, "ligne": ligne}
 
 
 def etat_session(racine="/", proc="/proc", lancer=subprocess.run, home=None):
@@ -674,15 +743,20 @@ def plan_session(etat, soft, hard, dossier_tmp, stamp):
     au format de system_plan. Il ne vaut que pour les sessions ouvertes
     après coup.
 
-    Refus, dans l'ordre : no-user-manager (sans_gestionnaire), below-floor
-    (soft < 1024 ou hard < 4096), soft-above-hard, above-manager-hard
-    (details.max). Avertissements : lower-session, select-soft (soft >
-    1024 : select() casse), big-soft (soft > 65536), overridden (details
-    path : un fichier postérieur l'emporte), open-sessions, puis relogin.
-    details.revert défait le drop-in. Sous NixOS, reason vaut « nixos » et
-    nix porte l'extrait."""
+    Refus, dans l'ordre : bad-value (soft ou hard None), no-user-manager
+    (sans_gestionnaire), below-floor (soft < 1024 ou hard < 4096),
+    soft-above-hard, above-manager-hard (details.max). Avertissements :
+    lower-session ou unknown-current, manager-unknown (la hard du
+    gestionnaire ne se lit pas : un dépassement serait rabattu sans
+    refus), select-soft (soft > 1024 : select() casse), big-soft (soft >
+    65536), overridden (details path : un fichier postérieur l'emporte),
+    open-sessions, linger (le gestionnaire survit aux sessions), puis
+    relogin. details.revert défait le drop-in. Sous NixOS, reason vaut
+    « nixos » et nix porte l'extrait."""
     details = {"soft": soft, "hard": hard}
 
+    if soft is None or hard is None:
+        return refus("bad-value", details)
     if sans_gestionnaire(etat):
         return refus("no-user-manager", details)
     if soft < PLANCHER_SOFT or hard < PLANCHER_HARD:
@@ -698,6 +772,8 @@ def plan_session(etat, soft, hard, dossier_tmp, stamp):
         alertes.append({"code": "unknown-current"})
     elif _plus_grand(etat.get("soft"), soft) or _plus_grand(etat.get("hard"), hard):
         alertes.append({"code": "lower-session"})
+    if plafond is None:
+        alertes.append({"code": "manager-unknown"})
     if soft > 1024:
         alertes.append({"code": "select-soft"})
     if soft > 65536:
@@ -707,6 +783,8 @@ def plan_session(etat, soft, hard, dossier_tmp, stamp):
         alertes.append({"code": "overridden", "path": posterieur})
     if etat.get("sessions", 0) > 1:
         alertes.append({"code": "open-sessions"})
+    if etat.get("linger"):
+        alertes.append({"code": "linger"})
     alertes.append({"code": "relogin"})
     contenu = f"[Manager]\nDefaultLimitNOFILE={soft}:{hard}\n"
     if etat.get("nix"):

@@ -24,12 +24,16 @@ def sauver(nom, lignes, racine=None, maintenant=None):
     et rend le chemin.
 
     Le fichier est créé en 0600 avec O_EXCL : un nom déjà pris reçoit le
-    suffixe `_2`, `_3`… plutôt que d'être écrasé.
+    suffixe `_2`, `_3`… plutôt que d'être écrasé. Le dossier repasse en
+    0700 même s'il existait : le mode de makedirs ne vaut qu'à la création,
+    et l'umask le rogne. Une OSError (disque plein, droits) remonte à
+    l'appelant.
     """
     racine = racine or racine_checkout()
     maintenant = maintenant or datetime.datetime.now()
     dossier = os.path.join(racine, "private", "diagnostic")
     os.makedirs(dossier, mode=0o700, exist_ok=True)
+    os.chmod(dossier, 0o700)
     base = f"{nom}_{maintenant.strftime('%Y-%m-%d_%H%M%S')}"
     rang = 1
     while True:

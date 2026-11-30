@@ -343,6 +343,29 @@ class TestFd(unittest.TestCase):
         r = sf.lister(self.tmp, psutil_ok=False)
         self.assertEqual([x["pid"] for x in r["processus"]], [81])
 
+    def test_refused_stat_is_unreadable_not_gone(self):
+        # hidepid=1 laisse voir les numéros des autres comptes mais refuse
+        # leur stat : un tel processus est illisible, et compté.
+        if os.geteuid() == 0:
+            self.skipTest("root lit tout")
+        faux_proc(
+            self.tmp,
+            [{"pid": 82, "fds": remplir(2)}, {"pid": 83, "fds": remplir(2)}],
+        )
+        os.chmod(os.path.join(self.tmp, "82", "stat"), 0)
+        p = sf.processus(82, self.tmp, psutil_ok=False)
+        self.assertIsNotNone(p)
+        self.assertFalse(p["lisible"])
+        self.assertIsNone(p["ouverts"])
+        self.assertEqual(p["uid"], os.getuid())
+        for uid in (None, os.getuid()):
+            with self.subTest(uid=uid):
+                r = sf.lister(self.tmp, uid=uid, psutil_ok=False)
+                self.assertEqual([x["pid"] for x in r["processus"]], [83])
+                self.assertEqual(r["illisibles"], 1)
+        r = sf.lister(self.tmp, uid=os.getuid() + 1, psutil_ok=False)
+        self.assertEqual(r["illisibles"], 0)
+
 
 class TestFdSudo(unittest.TestCase):
     def setUp(self):
@@ -435,6 +458,23 @@ class TestFdSudo(unittest.TestCase):
         faux, _ = self.lancer(retour=1)
         self.assertIsNone(sf.lister_sudo(lancer=faux))
 
+    def test_sudo_child_interrupted_is_none_not_crash(self):
+        # Un Ctrl-C qui n'atteint que le programme root sort en -2 ou 130,
+        # ou laisse sa trace KeyboardInterrupt : c'est un abandon, pas un
+        # plantage.
+        trace = "Traceback (most recent call last):\n...\nKeyboardInterrupt\n"
+        for retour, erreur in (
+            (-2, trace),
+            (130, trace),
+            (1, trace),
+            (-2, ""),
+            (130, ""),
+        ):
+            with self.subTest(retour=retour, erreur=erreur):
+                faux, _ = self.lancer(retour=retour, erreur=erreur)
+                with mock.patch.object(sys, "stderr"):
+                    self.assertIsNone(sf.lister_sudo(lancer=faux))
+
     def test_sudo_traceback_raises(self):
         faux, _ = self.lancer(retour=1, erreur="Traceback (most recent)\nX")
         # La trace est aussi réécrite sur stderr : captée, elle ne s'affiche
@@ -446,6 +486,35 @@ class TestFdSudo(unittest.TestCase):
             sf.lister_sudo(lancer=faux)
         self.assertIn("Traceback", ctx.exception.trace)
         err.write.assert_called_with("Traceback (most recent)\nX")
+
+    def test_sudo_syntax_error_raises(self):
+        # Une SyntaxError du programme n'imprime pas « Traceback ».
+        for erreur in (
+            '  File "<stdin>", line 3\n    x =\n       ^\n',
+            "SyntaxError: invalid syntax\n",
+        ):
+            faux, _ = self.lancer(retour=1, erreur=erreur)
+            with (
+                self.subTest(erreur=erreur),
+                mock.patch.object(sys, "stderr"),
+                self.assertRaises(sf.ErreurSudo),
+            ):
+                sf.lister_sudo(lancer=faux)
+
+    def test_sudo_undecodable_output_is_none(self):
+        exc = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        faux, _ = self.lancer(exc=("lire", exc))
+        self.assertIsNone(sf.lister_sudo(lancer=faux))
+
+    def test_docstring_names_every_copied_function(self):
+        copiees = [
+            n.name
+            for n in ast.parse(sf.code_sudo()).body
+            if isinstance(n, ast.FunctionDef)
+        ]
+        self.assertIn("lister", copiees)
+        manquantes = [n for n in copiees if n not in sf.__doc__]
+        self.assertEqual(manquantes, [])
 
     def test_sudo_stderr_is_replayed_and_bad_json_is_none(self):
         faux, _ = self.lancer(sortie="pas du json", erreur="[sudo] mot")
@@ -503,8 +572,17 @@ class TestPrlimit(unittest.TestCase):
             p["plan"],
             [["sudo", "--", "prlimit", "--pid", "42", "--nofile=4096:600000"]],
         )
-        p = self.plan(4096, uid=0)
+        p = self.plan(4096, uid=1001)
         self.assertEqual(p["plan"][0][:2], ["sudo", "--"])
+
+    def test_prlimit_as_root_has_no_sudo(self):
+        for demande, nouvelle in ((4096, None), (4096, 600000)):
+            with self.subTest(nouvelle=nouvelle):
+                p = self.plan(demande, nouvelle, uid=0)
+                self.assertTrue(p["ok"])
+                self.assertEqual(p["plan"][0][0], "prlimit")
+        p = self.plan(2000, uid=0, soft=4096)
+        self.assertEqual(p["reason"], "lower-other-account")
 
     def test_prlimit_margin(self):
         p = self.plan(1000, ouverts=900)
@@ -630,6 +708,24 @@ class TestSession(unittest.TestCase):
         )
         self.assertTrue(self.plan(2048, 8192, lecture_ok=True, manager_hard=None)["ok"])
 
+    def test_session_missing_value_is_bad_value(self):
+        for s, h in ((None, 8192), (2048, None), (None, None)):
+            with self.subTest(soft=s, hard=h):
+                p = self.plan(s, h)
+                self.assertFalse(p["ok"])
+                self.assertEqual(p["reason"], "bad-value")
+                self.assertEqual(p["plan"], [])
+
+    def test_session_unknown_manager_and_linger_warn(self):
+        p = self.plan(2048, 8192)
+        self.assertNotIn("manager-unknown", self.codes(p))
+        self.assertNotIn("linger", self.codes(p))
+        p = self.plan(2048, 8192, manager_hard=None)
+        self.assertIn("manager-unknown", self.codes(p))
+        p = self.plan(2048, 8192, linger=True)
+        self.assertIn("linger", self.codes(p))
+        self.assertEqual(self.codes(p)[-1], "relogin")
+
     def test_session_lowering_warns_not_refuses(self):
         p = self.plan(1024, 65536, soft=2048, hard=524288)
         self.assertTrue(p["ok"])
@@ -742,6 +838,33 @@ class TestSession(unittest.TestCase):
         for _, kw in appels:
             self.assertEqual(kw["env"]["LC_ALL"], "C")
             self.assertEqual(kw["timeout"], 5)
+
+    def test_manager_limits_line(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp))
+        uid = os.getuid()
+        faux_proc(
+            tmp,
+            [
+                {"pid": 20, "uid": uid, "soft": 8192, "hard": 524288},
+                {"pid": 21, "uid": uid},
+            ],
+        )
+        for pid, comm, cmd in (
+            (20, "systemd", "/lib/systemd/systemd\0--user\0"),
+            (21, "appli", "appli\0"),
+        ):
+            with open(os.path.join(tmp, str(pid), "comm"), "w") as fh:
+                fh.write(comm + "\n")
+            with open(os.path.join(tmp, str(pid), "cmdline"), "w") as fh:
+                fh.write(cmd)
+        self.assertEqual(
+            sf.limites_gestionnaire(tmp, uid),
+            {"pid": 20, "ligne": "Max open files 8192 524288 files"},
+        )
+        self.assertIsNone(sf.limites_gestionnaire(tmp, uid + 1))
+        os.remove(os.path.join(tmp, "20", "limits"))
+        self.assertEqual(sf.limites_gestionnaire(tmp, uid), {"pid": 20, "ligne": None})
 
     def test_state_ignores_manager_sessions(self):
         uid = os.getuid()

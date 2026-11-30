@@ -68,6 +68,13 @@ def proc(
     }
 
 
+def stat_refuse(pid):
+    "Ce que system_fd.processus rend quand stat est refusé (hidepid=1)."
+    p = proc(pid, None, None, None, hard=None)
+    p.update(ppid=None, starttime=None)
+    return p
+
+
 def vue_fabriquee(processus=None, illisibles=0, hidepid=False):
     if processus is None:
         processus = [
@@ -252,6 +259,46 @@ class TestLePalmares(unittest.TestCase):
         self.assertNotIn("\x1b", "\n".join(sfm.lignes_palmares(vue)))
 
 
+class TestLaTailleDuPalmares(Banc):
+    def rangs(self, lignes):
+        return [x for x in lignes if x.strip().startswith("[")]
+
+    def test_one_constant_bounds_the_list_and_the_choice(self):
+        self.assertEqual(sfm.PALMARES, 15)
+        vue = vue_fabriquee([proc(5000 + i, f"p{i}", 100, 1024) for i in range(20)])
+        self.assertEqual(len(self.rangs(sfm.lignes_palmares(vue))), 15)
+        with mock.patch.object(sfm, "PALMARES", 2):
+            self.assertEqual(len(self.rangs(sfm.lignes_palmares(vue))), 2)
+            self.assertIsNone(self.lancer("_system_fd_choisir", ["3"], vue))
+            self.assertIn("Choix invalide : 3", self.texte())
+            choisi = self.lancer("_system_fd_choisir", ["2"], vue)
+        self.assertEqual(choisi["pid"], 5001)
+
+
+class TestDetailEtSurveillance(Banc):
+    def test_they_read_only_this_account_and_say_it_once(self):
+        self.patcher(sfd, "processus", return_value=None)
+        for methode in ("_system_fd_detail", "_system_fd_surveiller"):
+            with self.subTest(methode=methode):
+                self.vus.clear()
+                self.lister.reset_mock()
+                invites = []
+
+                def entree(invite):
+                    invites.append(invite)
+                    return ""
+
+                with mock.patch("builtins.input", side_effect=entree):
+                    getattr(self.todo, methode)()
+                self.assertFalse(any("sudo" in i for i in invites))
+                self.lister.assert_called_once_with(uid=os.getuid(), detail=True)
+                self.assertEqual(
+                    self.texte().count("ne lisent que les processus de ce compte"),
+                    1,
+                )
+        self.lister_sudo.assert_not_called()
+
+
 class TestLaVue(Banc):
     def test_whole_machine_declined_never_calls_sudo(self):
         vue = self.lancer("_system_fd_vue", ["n"])
@@ -296,9 +343,13 @@ class TestLaVue(Banc):
         self.assertEqual(texte.count("def lister("), 1)
         self.lister_sudo.assert_not_called()
 
-    def test_eof_at_the_question_means_no(self):
-        self.lancer("_system_fd_vue", [EOFError()])
-        self.lister_sudo.assert_not_called()
+    def test_eof_or_ctrl_c_at_the_question_reads_nothing(self):
+        for arret in (EOFError, KeyboardInterrupt):
+            with self.subTest(arret=arret.__name__):
+                self.lister.reset_mock()
+                self.assertIsNone(self.lancer("_system_fd_vue", [arret()]))
+                self.lister.assert_not_called()
+                self.lister_sudo.assert_not_called()
 
     def test_sudo_refused_falls_back_to_account_view(self):
         self.lister_sudo.side_effect = None
@@ -337,6 +388,46 @@ class TestLaVue(Banc):
         self.sauver.assert_not_called()
 
 
+class TestAbandonALaQuestionSudo(Banc):
+    """EOF ou Ctrl-C à la question sudo de [1] et de [4] : retour au
+    sous-menu, sans rien lister ni poser d'autre question."""
+
+    def abandonner(self, touche, arret):
+        invites = []
+
+        def entree(invite):
+            invites.append(invite)
+            if len(invites) == 1:
+                raise arret()
+            raise AssertionError(f"question inattendue : {invite}")
+
+        plan = self.patcher(sfd, "plan_prlimit")
+        with (
+            mock.patch("builtins.input", side_effect=entree),
+            mock.patch("click.prompt", side_effect=[touche, "0"]) as menu,
+        ):
+            self.todo._system_fd()
+        self.assertEqual(len(invites), 1)
+        self.assertIn("sudo", invites[0])
+        # La question suivante est celle du sous-menu.
+        self.assertEqual(menu.call_count, 2)
+        self.lister.assert_not_called()
+        self.lister_sudo.assert_not_called()
+        self.sauver.assert_not_called()
+        plan.assert_not_called()
+        self.assertEqual(self.lances(), [])
+
+    def test_palmares(self):
+        for arret in (KeyboardInterrupt, EOFError):
+            with self.subTest(arret=arret.__name__):
+                self.abandonner("1", arret)
+
+    def test_prlimit(self):
+        for arret in (KeyboardInterrupt, EOFError):
+            with self.subTest(arret=arret.__name__):
+                self.abandonner("4", arret)
+
+
 class TestLeDetail(Banc):
     def test_detail_lists_types_by_count(self):
         self.patcher(
@@ -350,7 +441,7 @@ class TestLeDetail(Banc):
                 types={"socket": 700, "anon": 5, "anon:eventfd": 5},
             ),
         )
-        self.lancer("_system_fd_detail", ["n", "1"])
+        self.lancer("_system_fd_detail", ["1"])
         texte = self.texte()
         self.assertIn("socket", texte)
         self.assertIn("700", texte)
@@ -358,9 +449,18 @@ class TestLeDetail(Banc):
         self.assertLess(texte.rindex("socket"), texte.rindex("anon:eventfd"))
         sfd.processus.assert_called_once_with(4242, detail=True)
 
+    def test_detail_of_a_process_whose_stat_is_refused(self):
+        self.patcher(sfd, "processus", return_value=stat_refuse(4242))
+        self.lancer("_system_fd_detail", ["1"])
+        # Le palmarès porte son propre « ∞ » : seule la suite compte.
+        apres = self.texte().split("Équivalent")[-1]
+        self.assertIn("ne se lisent pas depuis ce compte", apres)
+        self.assertNotIn("None", apres)
+        self.assertNotIn("∞", apres)
+
     def test_detail_of_a_vanished_process(self):
         self.patcher(sfd, "processus", return_value=None)
-        self.lancer("_system_fd_detail", ["n", "1"])
+        self.lancer("_system_fd_detail", ["1"])
         self.assertEqual(self.lances(), [])
 
 
@@ -382,7 +482,7 @@ class TestLaSurveillance(Banc):
 
         self.lancer(
             "_system_fd_surveiller",
-            ["n", "1", "", ""],
+            ["1", "", ""],
             dormir=dormir,
             horloge=lambda: next(horloge),
         )
@@ -406,7 +506,7 @@ class TestLaSurveillance(Banc):
         dormir = mock.Mock()
         self.lancer(
             "_system_fd_surveiller",
-            ["n", "1", "30", "1"],
+            ["1", "30", "1"],
             dormir=dormir,
             horloge=lambda: next(horloge),
         )
@@ -418,7 +518,7 @@ class TestLaSurveillance(Banc):
         dormir = mock.Mock()
         self.lancer(
             "_system_fd_surveiller",
-            ["n", "1", "", ""],
+            ["1", "", ""],
             dormir=dormir,
             horloge=lambda: 0.0,
         )
@@ -430,7 +530,7 @@ class TestLaSurveillance(Banc):
             with self.subTest(mauvais=mauvais):
                 self.lancer(
                     "_system_fd_surveiller",
-                    ["n", "1", mauvais],
+                    ["1", mauvais],
                     dormir=mock.Mock(),
                     horloge=lambda: 0.0,
                 )
@@ -463,6 +563,14 @@ class TestLaLimiteDunProcessus(Banc):
         # La limite relue s'affiche.
         self.relu.assert_called_with(4242)
         self.assertIn("4096", self.vus[-1] + self.vus[-2])
+
+    def test_a_refused_stat_after_prlimit_shows_no_made_up_limit(self):
+        self.relu.return_value = stat_refuse(4242)
+        self.lancer("_system_fd_prlimit", ["n", "1", "4096", "", "o"])
+        self.assertEqual(self.lances(), ["prlimit --pid 4242 --nofile=4096:"])
+        apres = self.texte().split("Terminé.")[-1]
+        self.assertIn("Sa limite ne se lit plus depuis ce compte", apres)
+        self.assertNotIn("∞", apres)
 
     def test_no_runs_nothing(self):
         self.lancer("_system_fd_prlimit", ["n", "1", "4096", "", "n"])
@@ -559,6 +667,18 @@ class LaLimiteParLaLigneDeCommande(Banc):
         self.assertIn("fd-limit <pid>", self.texte())
         self.assertEqual(self.lances(), [])
 
+    def test_a_pid_whose_stat_is_refused_proposes_nothing(self):
+        """stat refusé (hidepid) : processus rend nom à None et des limites
+        inconnues ; rien n'est demandé ni lancé."""
+        illisible = proc(4242, None, None, None, hard=None)
+        illisible["lisible"] = False
+        self.relu.return_value = illisible
+        plan = self.patcher(sfd, "plan_prlimit")
+        self.assertEqual(0, self.lancer("fd_limit_cli", [], ["4242"]))
+        self.assertIn("ne se lit pas depuis ce compte", self.texte())
+        plan.assert_not_called()
+        self.assertEqual(self.lances(), [])
+
     def test_a_terminal_waits_for_enter_before_closing(self):
         """Le terminal du deck se ferme avec la commande : sur un terminal,
         la sortie attend Entrée ; sans terminal, rien n'est demandé."""
@@ -593,6 +713,81 @@ class TestLaLimiteDeLaSession(Banc):
         self.etat = self.patcher(
             sfd, "etat_session", side_effect=lambda: self.etats.pop(0)
         )
+        self.gestionnaire = self.patcher(sfd, "limites_gestionnaire", return_value=None)
+
+    def test_after_applying_the_manager_limits_line_is_shown(self):
+        self.etats = [
+            etat_session(self.tmp.name),
+            etat_session(self.tmp.name, soft=8192, hard=524288),
+        ]
+        self.gestionnaire.return_value = {
+            "pid": 1234,
+            "ligne": "Max open files 8192 524288 files",
+        }
+        self.lancer("_system_fd_session", ["8192", "524288", "o", "o"])
+        texte = self.texte()
+        ligne = next(x for x in self.vus if "Max open files" in x)
+        self.assertIn("1234", ligne)
+        self.assertIn("Max open files 8192 524288 files", ligne)
+        self.assertLess(texte.index("en vigueur"), texte.index(ligne))
+
+    def test_manager_line_unknown_or_plan_declined(self):
+        self.etats = [etat_session(self.tmp.name), etat_session(self.tmp.name)]
+        self.lancer("_system_fd_session", ["8192", "524288", "o", "n"])
+        self.gestionnaire.assert_called_once_with()
+        self.assertNotIn("Max open files", self.texte())
+        self.gestionnaire.reset_mock()
+        self.etats = [etat_session(self.tmp.name)]
+        self.lancer("_system_fd_session", ["8192", "524288", "n"])
+        self.gestionnaire.assert_not_called()
+
+    def test_ctrl_c_at_the_reload_question_returns_to_the_submenu(self):
+        self.etats = [etat_session(self.tmp.name), etat_session(self.tmp.name)]
+        for interruption in (KeyboardInterrupt(), EOFError()):
+            with self.subTest(interruption=type(interruption).__name__):
+                self.vus.clear()
+                self.etat.reset_mock()
+                self.etats = [
+                    etat_session(self.tmp.name),
+                    etat_session(self.tmp.name),
+                ]
+                self.lancer(
+                    "_system_fd_session",
+                    ["8192", "524288", "o", interruption],
+                )
+                self.assertNotIn("systemctl --user daemon-reload", self.lances())
+                # Ni relecture de l'état, ni ligne du gestionnaire.
+                self.assertEqual(self.etat.call_count, 1)
+                self.assertNotIn("en vigueur", self.texte())
+        self.gestionnaire.assert_not_called()
+
+    def test_ctrl_c_during_reload_returns_to_the_submenu(self):
+        self.etats = [etat_session(self.tmp.name), etat_session(self.tmp.name)]
+
+        def lancer(cmd, **kw):
+            if "daemon-reload" in cmd:
+                raise KeyboardInterrupt
+            return 0
+
+        self.todo.execute.exec_command_live.side_effect = lancer
+        with mock.patch("click.prompt", side_effect=["5", "0"]) as invite:
+            resultat = self.lancer("_system_fd", ["8192", "524288", "o", "o"])
+        self.assertIs(resultat, False)
+        self.assertEqual(invite.call_count, 2)
+        self.assertIn("Interrompu à : systemctl --user daemon-reload", self.texte())
+        self.assertNotIn("en vigueur", self.texte())
+
+    def test_a_revert_that_cannot_be_saved_runs_nothing(self):
+        self.sauver.side_effect = OSError(28, "No space left on device")
+        with mock.patch("builtins.open", wraps=open) as ouvrir:
+            self.lancer("_system_fd_session", ["8192", "524288", "o"])
+        self.assertEqual(self.lances(), [])
+        ecritures = [
+            c for c in ouvrir.call_args_list if "w" in (c.args[1:2] or ("",))[0]
+        ]
+        self.assertEqual(ecritures, [])
+        self.assertIn("No space left on device", self.texte())
+        self.assertIn("Rien n'a changé", self.texte())
 
     def test_shows_setters_sessions_linger_and_revert_before_asking(self):
         vus_avant = []

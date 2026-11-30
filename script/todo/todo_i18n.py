@@ -26331,6 +26331,10 @@ TRANSLATIONS = {
         "fr": "linger inactif.",
         "en": "Linger is off.",
     },
+    "Linger is on.": {
+        "fr": "linger actif.",
+        "en": "Linger is on.",
+    },
     "A narrower change is safer: the limit of a single process [4] touches nothing else.": {
         "fr": "Un changement plus étroit est plus sûr : la limite d'un seul processus [4] ne touche à rien d'autre.",
         "en": "A narrower change is safer: the limit of a single process [4] touches nothing else.",
@@ -26354,6 +26358,18 @@ TRANSLATIONS = {
     "Revert command saved:": {
         "fr": "Commande de retour enregistrée :",
         "en": "Revert command saved:",
+    },
+    "The revert command could not be saved: {error}": {
+        "fr": "La commande de retour n'a pas pu être enregistrée : {error}",
+        "en": "The revert command could not be saved: {error}",
+    },
+    "User manager (systemd --user, pid {pid}):": {
+        "fr": "Gestionnaire utilisateur (systemd --user, pid {pid}) :",
+        "en": "User manager (systemd --user, pid {pid}):",
+    },
+    "Detail and watch read only the processes of this account, without sudo.": {
+        "fr": "Le détail et la surveillance ne lisent que les processus de ce compte, sans sudo.",
+        "en": "Detail and watch read only the processes of this account, without sudo.",
     },
     "Reload the user manager now? (y/N): ": {
         "fr": "Recharger le gestionnaire utilisateur maintenant ? (o/N) : ",
@@ -26446,6 +26462,22 @@ TRANSLATIONS = {
     "Only the processes started afterwards get the new limit.": {
         "fr": "Seuls les processus lancés ensuite reçoivent la nouvelle limite.",
         "en": "Only the processes started afterwards get the new limit.",
+    },
+    "Its limit cannot be read from this account.": {
+        "fr": "Sa limite ne se lit pas depuis ce compte.",
+        "en": "Its limit cannot be read from this account.",
+    },
+    "Its limit can no longer be read from this account.": {
+        "fr": "Sa limite ne se lit plus depuis ce compte.",
+        "en": "Its limit can no longer be read from this account.",
+    },
+    "Both limits, soft and hard, are needed.": {
+        "fr": "Les deux limites, soft et hard, sont requises.",
+        "en": "Both limits, soft and hard, are needed.",
+    },
+    "The hard limit of the user manager (systemd --user) cannot be read: a higher hard limit would be cut down to it without a word.": {
+        "fr": "La limite hard du gestionnaire utilisateur (systemd --user) ne se lit pas : une limite hard plus haute y serait rabattue sans un mot.",
+        "en": "The hard limit of the user manager (systemd --user) cannot be read: a higher hard limit would be cut down to it without a word.",
     },
     # Menu QEMU — USB : plans de qemu_usb.py (passage d'un périphérique
     # USB à une VM, redirection SPICE).
