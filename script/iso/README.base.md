@@ -129,6 +129,11 @@ anything; the releng checks happen inside the container.
 | `--pkg-cache` | `~/.erplibre/iso/pkgcache` | pacman cache of the container mode |
 | `--source-date-epoch` | now | date of the ISO (file name, label) |
 
+The file name carries the UTC day of `--source-date-epoch`, so a second
+build on the same day replaces the first one and its `.sha256`. The TODO
+entry `Build the ERPLibre Arch Linux ISO` shows the ISO it would replace,
+with its date and size, and builds only after an explicit yes.
+
 <!-- [fr] -->
 Résultat : `~/.erplibre/iso/erplibre-archlinux-<AAAA.MM.JJ>-x86_64.iso` et son
 fichier `.sha256` (format de `sha256sum -c`). Le répertoire de travail
@@ -157,6 +162,12 @@ sans rien démarrer ; les vérifications de releng ont lieu dans le conteneur.
 | `--refresh-image` | — | reconstruire l'image de construction même récente |
 | `--pkg-cache` | `~/.erplibre/iso/pkgcache` | cache pacman du mode container |
 | `--source-date-epoch` | maintenant | date de l'ISO (nom du fichier, étiquette) |
+
+Le nom du fichier porte le jour UTC de `--source-date-epoch` : une deuxième
+construction le même jour remplace la première, avec son `.sha256`.
+L'entrée `Construire l'ISO ERPLibre Arch Linux` du TODO montre l'ISO
+qu'elle remplacerait, avec sa date et sa taille, et ne construit qu'après un
+oui explicite.
 
 <!-- [en] -->
 ## Writing to a USB key

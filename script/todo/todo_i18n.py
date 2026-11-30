@@ -26770,6 +26770,14 @@ TRANSLATIONS = {
         "fr": "🧩 Profils machine",
         "en": "🧩 Machine profiles",
     },
+    "This ISO already exists, built on {date} ({size}):": {
+        "fr": "Cette ISO existe déjà, construite le {date} ({size}) :",
+        "en": "This ISO already exists, built on {date} ({size}):",
+    },
+    "The ISO is named after the day of its build: building again today replaces it, with its .sha256.": {
+        "fr": "L'ISO porte le jour de sa construction dans son nom : la reconstruire aujourd'hui la remplace, avec son .sha256.",
+        "en": "The ISO is named after the day of its build: building again today replaces it, with its .sha256.",
+    },
     "List machine profiles": {
         "fr": "📋 Lister les profils machine",
         "en": "📋 List machine profiles",

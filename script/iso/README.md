@@ -76,6 +76,11 @@ anything; the releng checks happen inside the container.
 | `--pkg-cache` | `~/.erplibre/iso/pkgcache` | pacman cache of the container mode |
 | `--source-date-epoch` | now | date of the ISO (file name, label) |
 
+The file name carries the UTC day of `--source-date-epoch`, so a second
+build on the same day replaces the first one and its `.sha256`. The TODO
+entry `Build the ERPLibre Arch Linux ISO` shows the ISO it would replace,
+with its date and size, and builds only after an explicit yes.
+
 ## Writing to a USB key
 
 The ISO is a hybrid image: copy it to the whole device (not a partition).

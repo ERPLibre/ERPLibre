@@ -51,6 +51,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 
 from script.iso.archlinux.machine import machine_profile as mp
 from script.todo.system_diagnostic import commande
@@ -644,6 +645,18 @@ def iso_erplibre_locale(dossier=None):
     return max(fichiers, key=lambda f: (os.path.getmtime(f), f))
 
 
+def iso_a_construire(epoch, dossier=None):
+    """Le chemin de l'ISO que build_iso.py écrit pour SOURCE_DATE_EPOCH
+    `epoch` dans `dossier` (ISO_DIR par défaut) : son nom porte la date
+    UTC, donc une deuxième construction le même jour remplace la
+    première. build_iso.iso_basename donne le même nom (un test les
+    confronte)."""
+    jour = time.strftime("%Y.%m.%d", time.gmtime(epoch))
+    return os.path.join(
+        dossier or dossier_iso(), f"erplibre-archlinux-{jour}-x86_64.iso"
+    )
+
+
 def catalogue(dossier=None):
     """Les images que le menu sait proposer, disponibles ou non.
 
@@ -660,9 +673,11 @@ def catalogue(dossier=None):
             "arch": "x86_64",
             "source": "local",
             "disponible": locale is not None,
-            "raison_key": None
-            if locale
-            else "Not built yet: use « Build the ERPLibre Arch Linux ISO ».",
+            "raison_key": (
+                None
+                if locale
+                else "Not built yet: use « Build the ERPLibre Arch Linux ISO »."
+            ),
             "chemin": locale,
         },
         {

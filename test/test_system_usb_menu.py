@@ -645,6 +645,31 @@ class TestLeCatalogue(Banc):
 
 
 class TestLaConstruction(Banc):
+    EPOCH = 1767268800  # 2026-01-01 12:00 UTC
+
+    def setUp(self):
+        super().setUp()
+        for patch in (
+            mock.patch.object(su, "ISO_DIR", self.tmp.name),
+            mock.patch.object(um.time, "time", return_value=self.EPOCH),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def constructeur(self, venv=True):
+        """Un dépôt factice dans self.tmp : le script du constructeur, et
+        le Python du venv d'outillage si `venv`."""
+        script = os.path.join(self.tmp.name, su.SCRIPT_CONSTRUCTION)
+        os.makedirs(os.path.dirname(script))
+        open(script, "w").close()
+        if venv:
+            python = os.path.join(
+                self.tmp.name, ".venv.erplibre", "bin", "python"
+            )
+            os.makedirs(os.path.dirname(python))
+            open(python, "w").close()
+            os.chmod(python, 0o755)
+
     def test_without_the_builder_nothing_runs(self):
         with mock.patch.object(su, "RACINE_DEPOT", self.tmp.name):
             self.assertFalse(self.todo._system_usb_construire_iso())
@@ -652,25 +677,20 @@ class TestLaConstruction(Banc):
         self.assertIn("pas encore disponible", self.texte())
 
     def test_the_builder_runs_with_the_tools_python(self):
-        script = os.path.join(self.tmp.name, su.SCRIPT_CONSTRUCTION)
-        os.makedirs(os.path.dirname(script))
-        open(script, "w").close()
-        python = os.path.join(self.tmp.name, ".venv.erplibre", "bin", "python")
-        os.makedirs(os.path.dirname(python))
-        open(python, "w").close()
-        os.chmod(python, 0o755)
+        self.constructeur()
         with mock.patch.object(su, "RACINE_DEPOT", self.tmp.name):
             self.assertTrue(self.todo._system_usb_construire_iso())
         self.assertEqual(
             self.lances(),
-            [".venv.erplibre/bin/python script/iso/archlinux/build_iso.py"],
+            [
+                ".venv.erplibre/bin/python script/iso/archlinux/build_iso.py"
+                f" --source-date-epoch {self.EPOCH}"
+            ],
         )
 
     def test_without_tools_venv_the_running_python_builds(self):
         # Le TODO de la clé ERPLibre : un checkout sans venv d'outillage.
-        script = os.path.join(self.tmp.name, su.SCRIPT_CONSTRUCTION)
-        os.makedirs(os.path.dirname(script))
-        open(script, "w").close()
+        self.constructeur(venv=False)
         with (
             mock.patch.object(su, "RACINE_DEPOT", self.tmp.name),
             mock.patch.object(sys, "executable", "/usr/bin/python3"),
@@ -678,8 +698,68 @@ class TestLaConstruction(Banc):
             self.assertTrue(self.todo._system_usb_construire_iso())
         self.assertEqual(
             self.lances(),
-            ["/usr/bin/python3 script/iso/archlinux/build_iso.py"],
+            [
+                "/usr/bin/python3 script/iso/archlinux/build_iso.py"
+                f" --source-date-epoch {self.EPOCH}"
+            ],
         )
+
+    def test_the_menu_predicts_the_name_the_builder_writes(self):
+        from script.iso.archlinux import build_iso
+
+        for epoch in (0, self.EPOCH, 1796083199, 1796083200):
+            with self.subTest(epoch=epoch):
+                self.assertEqual(
+                    os.path.basename(su.iso_a_construire(epoch)),
+                    build_iso.iso_basename(epoch),
+                )
+
+    def existante(self):
+        iso = os.path.join(
+            self.tmp.name, "erplibre-archlinux-2026.01.01-x86_64.iso"
+        )
+        with open(iso, "wb") as fh:
+            fh.write(b"\0" * 2048)
+        return iso
+
+    def test_an_iso_of_the_same_day_is_kept_without_a_yes(self):
+        self.constructeur()
+        iso = self.existante()
+        for reponse in ("", "n"):
+            with (
+                self.subTest(reponse=reponse),
+                mock.patch.object(su, "RACINE_DEPOT", self.tmp.name),
+                mock.patch("builtins.input", side_effect=[reponse]),
+            ):
+                self.assertFalse(self.todo._system_usb_construire_iso())
+        self.todo.execute.exec_command_live.assert_not_called()
+        self.assertIn("Cette ISO existe déjà", self.texte())
+        self.assertIn(iso, self.texte())
+        self.assertIn("Rien n'a changé.", self.texte())
+
+    def test_a_yes_replaces_the_iso_of_the_same_day(self):
+        self.constructeur()
+        self.existante()
+        with (
+            mock.patch.object(su, "RACINE_DEPOT", self.tmp.name),
+            mock.patch("builtins.input", side_effect=["o"]),
+        ):
+            self.assertTrue(self.todo._system_usb_construire_iso())
+        self.assertEqual(len(self.lances()), 1)
+
+    def test_an_iso_of_another_day_asks_nothing(self):
+        self.constructeur()
+        open(
+            os.path.join(
+                self.tmp.name, "erplibre-archlinux-2025.12.31-x86_64.iso"
+            ),
+            "w",
+        ).close()
+        with (
+            mock.patch.object(su, "RACINE_DEPOT", self.tmp.name),
+            mock.patch("builtins.input", side_effect=AssertionError),
+        ):
+            self.assertTrue(self.todo._system_usb_construire_iso())
 
 
 class BancProfils(Banc):

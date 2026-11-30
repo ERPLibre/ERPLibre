@@ -32,6 +32,7 @@ import os
 import shlex
 import shutil
 import sys
+import time
 
 import click
 
@@ -605,12 +606,47 @@ class SystemUsbMenuMixin:
                 f"  {t('The ERPLibre Arch Linux ISO builder is not available yet in this checkout:')} {su.SCRIPT_CONSTRUCTION}"
             )
             return False
+        # La date passe au constructeur : le nom vérifié ici est celui
+        # qu'il écrira, même si minuit UTC tombe entre les deux.
+        epoch = int(time.time())
+        cible = su.iso_a_construire(epoch)
+        if os.path.exists(cible) and not self._system_usb_remplacer(cible):
+            return False
         commande = shlex.join(
-            [self._system_usb_python(), su.SCRIPT_CONSTRUCTION]
+            [
+                self._system_usb_python(),
+                su.SCRIPT_CONSTRUCTION,
+                "--source-date-epoch",
+                str(epoch),
+            ]
         )
         return not self.execute.exec_command_live(
             commande, source_erplibre=False
         )
+
+    def _system_usb_remplacer(self, cible):
+        """Montre l'ISO que la construction écraserait et rend vrai
+        seulement sur un oui explicite."""
+        quand = time.strftime(
+            "%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(cible))
+        )
+        print(
+            "  ⚠ "
+            + t("This ISO already exists, built on {date} ({size}):").format(
+                date=quand, size=octets(os.path.getsize(cible))
+            )
+        )
+        print(f"    {cible}")
+        print(
+            "  "
+            + t(
+                "The ISO is named after the day of its build: building again today replaces it, with its .sha256."
+            )
+        )
+        if self._is_yes(input(t("Replace it? (y/N): "))):
+            return True
+        print(f"  {t('Nothing changed.')}")
+        return False
 
     def _system_usb_python(self):
         """Le Python du venv d'outillage, relatif à la racine du dépôt, ou

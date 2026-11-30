@@ -78,6 +78,12 @@ sans rien démarrer ; les vérifications de releng ont lieu dans le conteneur.
 | `--pkg-cache` | `~/.erplibre/iso/pkgcache` | cache pacman du mode container |
 | `--source-date-epoch` | maintenant | date de l'ISO (nom du fichier, étiquette) |
 
+Le nom du fichier porte le jour UTC de `--source-date-epoch` : une deuxième
+construction le même jour remplace la première, avec son `.sha256`.
+L'entrée `Construire l'ISO ERPLibre Arch Linux` du TODO montre l'ISO
+qu'elle remplacerait, avec sa date et sa taille, et ne construit qu'après un
+oui explicite.
+
 ## Écriture sur une clé USB
 
 L'ISO est une image hybride : la copier sur le périphérique entier (pas sur
