@@ -498,6 +498,82 @@ class TestLaLecture(Banc):
         self.assertIsNot(pendant[0], avant)
         self.assertIs(signal.getsignal(signal.SIGINT), avant)
 
+    def test_a_previous_handler_of_none_is_still_replaced_back(self):
+        """signal.signal rend None pour un gestionnaire posé hors de
+        Python : la sortie du bloc remet alors celui de Python, au lieu de
+        laisser celui du flux en place."""
+        avant = signal.getsignal(signal.SIGINT)
+        self.addCleanup(signal.signal, signal.SIGINT, avant)
+        vrai = signal.signal
+        poses = []
+
+        def faux_signal(numero, gestionnaire):
+            poses.append(gestionnaire)
+            vrai(numero, gestionnaire)
+            return None
+
+        with mock.patch.object(sjm.signal, "signal", side_effect=faux_signal):
+            with sjm.Flux(["journalctl"]):
+                pass
+        self.assertEqual(len(poses), 2)
+        self.assertIs(poses[1], signal.default_int_handler)
+        self.assertIs(signal.getsignal(signal.SIGINT), signal.default_int_handler)
+
+    def test_outside_the_main_thread_nothing_is_restored(self):
+        poses = []
+
+        def faux_signal(numero, gestionnaire):
+            poses.append(gestionnaire)
+            raise ValueError("signal only works in main thread")
+
+        with mock.patch.object(sjm.signal, "signal", side_effect=faux_signal):
+            with sjm.Flux(["journalctl"]):
+                pass
+        self.assertEqual(len(poses), 1)
+
+    def test_expirer_marks_the_delay_and_kills(self):
+        flux = sjm.Flux(["journalctl"])
+        proc = FauxProcessus([])
+        flux._expirer(proc)
+        self.assertEqual(flux.arret, "delai")
+        self.assertTrue(proc.tue)
+
+        class Protege(FauxProcessus):
+            def kill(self):
+                raise PermissionError(1, "Operation not permitted")
+
+        flux = sjm.Flux(["journalctl"])
+        flux._expirer(Protege([]))
+        self.assertEqual(flux.arret, "delai")
+
+    def test_the_timer_stops_a_silent_child(self):
+        """La minuterie reçoit le délai et _expirer : quand elle se
+        déclenche, la lecture finit sur « delai » sans attendre de ligne."""
+        armees = []
+
+        class Minuterie:
+            def __init__(self, delai, fonction, args):
+                armees.append((delai, fonction, args))
+                self.daemon = False
+
+            def start(self):
+                fonction, args = armees[-1][1], armees[-1][2]
+                fonction(*args)
+
+            def cancel(self):
+                pass
+
+        self.processus = FauxProcessus(["ligne\n"] * 3)
+        flux = sjm.Flux(["journalctl"], delai=7)
+        with mock.patch.object(sjm.threading, "Timer", Minuterie):
+            lu = list(flux)
+        self.assertEqual(lu, [])
+        self.assertEqual(armees[0][0], 7)
+        self.assertEqual(armees[0][1], flux._expirer)
+        self.assertEqual(armees[0][2], (self.processus,))
+        self.assertEqual(flux.arret, "delai")
+        self.assertTrue(self.processus.tue)
+
     def test_questions_after_the_read_get_the_usual_ctrl_c(self):
         avant = signal.getsignal(signal.SIGINT)
         vus = []
@@ -533,6 +609,41 @@ class TestLaLecture(Banc):
         groupes = [x for x in sauve if re.match(r"  \[\d+\] demon\[", x)]
         self.assertEqual(len(set(groupes)), 100)
         self.assertEqual(len(groupes), 200)
+
+    def test_more_groups_hint_comes_with_the_less_offer(self):
+        """L'indice des groupes cachés suit la question du détail : il
+        nomme less et la sauvegarde, les deux questions qui viennent."""
+        self.processus = FauxProcessus(
+            [json_entree("demon", 1000 + i, "Killed process") for i in range(40)]
+        )
+        self.run.side_effect = None
+        self.run.return_value = mock.Mock(returncode=0)
+        a_la_question = []
+
+        def entree(invite):
+            a_la_question.append((invite, self.texte()))
+            return ""
+
+        with (
+            mock.patch("sys.stdout", mock.Mock(isatty=lambda: True)),
+            mock.patch.object(
+                sjm,
+                "questions_journal",
+                return_value=dict(sjm.DEFAUTS, recherche="oom"),
+            ),
+            mock.patch("builtins.input", side_effect=entree),
+        ):
+            self.todo._system_journal_lire()
+        invites = [i for i, _ in a_la_question]
+        self.assertIn("Numéro d'un groupe", invites[0])
+        self.assertIn("less", invites[1])
+        self.assertNotIn("10 groupes de plus", a_la_question[0][1])
+        self.assertIn("10 groupes de plus", a_la_question[1][1])
+
+    def test_rights_are_probed_for_the_chosen_scope_only(self):
+        self.processus = FauxProcessus(["ligne\n"])
+        self.lire({"portee": "kernel"}, ["n"])
+        self.droits.assert_called_once_with(portee="kernel")
 
     def test_a_group_number_off_the_list_says_so(self):
         self.processus = FauxProcessus(
@@ -647,6 +758,65 @@ class TestLeCtrlCAuxQuestions(Banc):
         self.run.assert_not_called()
         self.sauver.assert_not_called()
 
+    def test_ctrl_c_in_less_returns_to_the_submenu(self):
+        self.processus = FauxProcessus(["ligne\n"])
+        self.run.side_effect = KeyboardInterrupt
+        self.repondre({}, ["o"])
+        self.assertEqual(len(self.invites), 1)
+        self.assertEqual(self.run.call_args.args[0], ["less", "-R"])
+        self.sauver.assert_not_called()
+
+    def test_ctrl_c_during_a_sudo_read_then_at_less(self):
+        """Ctrl-C pendant une lecture par sudo, puis à la question de less :
+        ni sauvegarde ni autre question."""
+        self.droits.return_value = {"system": False}
+        self.processus = FauxProcessus(
+            ["secret d'un autre compte\n"], interruption=True
+        )
+        self.run.side_effect = lambda argv, **kw: mock.Mock(returncode=0)
+        self.repondre({}, ["o", KeyboardInterrupt()])
+        self.assertEqual(len(self.invites), 2)
+        self.assertIn("sudo", self.invites[0])
+        self.assertIn("less", self.invites[1])
+        self.assertIn("interrompue", self.texte())
+        self.assertEqual([c.args[0] for c in self.run.call_args_list], [["sudo", "-v"]])
+        self.sauver.assert_not_called()
+
+    def test_ctrl_c_during_a_silent_sudo_read_asks_nothing_more(self):
+        self.droits.return_value = {"system": False}
+        self.processus = FauxProcessus([], interruption=True)
+        self.repondre({}, ["o"])
+        self.assertEqual(len(self.invites), 1)
+        self.assertIn("interrompue", self.texte())
+        self.assertIn("Aucune entrée", self.texte())
+        self.sauver.assert_not_called()
+
+    def test_ctrl_c_while_printing_returns_to_the_submenu(self):
+        for params, lignes, cible in (
+            ({}, [f"ligne {i}\n" for i in range(5)], "ligne 2"),
+            (
+                {"recherche": "oom"},
+                [json_entree("demon", 1000 + i, "oom") for i in range(5)],
+                "[3] demon[",
+            ),
+        ):
+            with self.subTest(params=params):
+                self.invites.clear()
+                self.vus.clear()
+                self.processus = FauxProcessus(lignes)
+
+                def imprimer(*a, **k):
+                    texte = " ".join(map(str, a))
+                    if cible in texte:
+                        raise KeyboardInterrupt
+                    self.vus.append(texte)
+
+                with mock.patch("builtins.print", side_effect=imprimer):
+                    self.repondre(params, [])
+                self.assertEqual(self.invites, [])
+                self.run.assert_not_called()
+                self.sauver.assert_not_called()
+
     def test_ctrl_c_at_the_second_save_question_after_sudo(self):
         self.droits.return_value = {
             "user": True,
@@ -677,15 +847,18 @@ class TestLeSudo(Banc):
             # sudo oui, less oui, sauvegarde non.
             self.lire({"portee": "system"}, ["o", "o", "n"])
         argv = self.lances_popen[0]["argv"]
-        # timeout borne la lecture côté root : l'enfant de sudo refuse le
-        # SIGKILL d'un compte ordinaire.
+        # timeout borne la lecture côté root, où le SIGKILL d'un compte
+        # ordinaire n'arrive pas. --foreground garde journalctl dans le
+        # groupe au premier plan du terminal : un Ctrl-C tapé l'atteint
+        # directement, même quand il se tait.
         self.assertEqual(
-            argv[:6],
+            argv[:7],
             [
                 "sudo",
                 "-n",
                 "--",
                 "timeout",
+                "--foreground",
                 str(sjm.DELAI_LECTURE),
                 "journalctl",
             ],
@@ -711,7 +884,8 @@ class TestLeSudo(Banc):
         ):
             self.todo._system_journal_lire()
         self.assertIn(
-            "sudo -v ; sudo -n -- timeout 120 journalctl _TRANSPORT=kernel -b",
+            "sudo -v ; sudo -n -- timeout --foreground 120 journalctl"
+            " _TRANSPORT=kernel -b",
             vus_a_la_question[0],
         )
         self.run.assert_not_called()
@@ -745,6 +919,37 @@ class TestLeSudo(Banc):
         self.processus = FauxProcessus(["encore\n"])
         self.lire({}, ["o", "o", "n"])
         self.sauver.assert_not_called()
+
+    def test_root_side_timeout_is_named(self):
+        # timeout, lancé en root, sort avec 124 quand il arrête journalctl.
+        self.processus = FauxProcessus(["ligne\n"], statut=124)
+        self.lire({}, ["o", "n"])
+        texte = self.texte()
+        self.assertIn("arrêtée par timeout côté root après 120 s", texte)
+        self.assertNotIn("statut 124", texte)
+        self.assertIn("ligne", self.vus)
+
+    def test_status_1_without_output_names_sudo_or_timeout(self):
+        self.processus = FauxProcessus([], statut=1)
+        self.lire({}, ["o"])
+        texte = self.texte()
+        self.assertIn("Statut 1 sans sortie : sudo ou timeout refusé.", texte)
+        self.assertNotIn("ne correspond", texte)
+        # Avec --grep, 1 veut aussi dire « aucune correspondance ».
+        self.vus.clear()
+        self.processus = FauxProcessus([], statut=1)
+        self.lire({"recherche": "oom"}, ["o"])
+        self.assertIn(
+            "sudo ou timeout refusé, ou aucune entrée ne correspond",
+            self.texte(),
+        )
+
+    def test_account_read_status_1_without_output_says_nothing_of_sudo(self):
+        self.droits.return_value = {"system": True}
+        self.processus = FauxProcessus([], statut=1)
+        self.lire({"recherche": "oom"}, [])
+        self.assertNotIn("sudo", self.texte())
+        self.assertIn("Aucune entrée", self.texte())
 
     def test_account_read_saves_without_the_warning(self):
         self.droits.return_value = {

@@ -121,6 +121,76 @@ class TestArgv(unittest.TestCase):
         a = sj.argv(p, True)
         self.assertEqual(a[a.index("-n") + 1], "200")
 
+    def test_argv_whole_order(self):
+        p = params(
+            portee="kernel",
+            periode="range",
+            debut="2026-03-04 08:00:00",
+            fin="2026-03-04 09:00:00",
+            priorite="err",
+            recherche="libre",
+            motif="x.y",
+        )
+        self.assertEqual(
+            sj.argv(p, True),
+            [
+                "journalctl",
+                "_TRANSPORT=kernel",
+                "--since=2026-03-04 08:00:00",
+                "--until=2026-03-04 09:00:00",
+                "-p",
+                "err",
+                "-o",
+                "json",
+                "--grep=x.y",
+                "--case-sensitive=no",
+                "--no-pager",
+                "-q",
+            ],
+        )
+        self.assertEqual(
+            sj.argv(params(portee="user", periode="prev-boot"), True),
+            [
+                "journalctl",
+                "--user",
+                "-b",
+                "-1",
+                "-o",
+                "short-iso",
+                "-n",
+                "50",
+                "--no-pager",
+                "-q",
+            ],
+        )
+        self.assertEqual(
+            sj.argv(params(recherche="app", app="appli"), False),
+            [
+                "journalctl",
+                "--since=-1h",
+                "-o",
+                "json",
+                "SYSLOG_IDENTIFIER=appli",
+                "--no-pager",
+                "-q",
+            ],
+        )
+
+    def test_argv_refuses_a_missing_start_or_program(self):
+        # Sans ce refus, « --since=None » ou « SYSLOG_IDENTIFIER=None »
+        # partirait à journalctl.
+        for p in (
+            params(periode="range", debut=None),
+            params(periode="range", debut=""),
+            params(recherche="app", app=None),
+            params(recherche="app", app=""),
+        ):
+            with self.subTest(p=p):
+                with self.assertRaises(ValueError):
+                    sj.argv(p, True)
+                with self.assertRaises(ValueError):
+                    sj.argv_lisible(p)
+
 
 class TestDates(unittest.TestCase):
     def test_read_date_formats(self):
@@ -167,6 +237,21 @@ class TestProbes(unittest.TestCase):
         self.assertFalse(
             sj.droits(faux(exc=subprocess.TimeoutExpired("j", 5)))["kernel"]
         )
+
+    def test_rights_probe_only_the_chosen_scope(self):
+        for portee, attendu in (
+            ("system", ("journalctl", "-n1", "--no-pager")),
+            ("user", ("journalctl", "--user", "-q", "-n1", "--no-pager")),
+            (
+                "kernel",
+                ("journalctl", "_TRANSPORT=kernel", "-n1", "--no-pager"),
+            ),
+        ):
+            with self.subTest(portee=portee):
+                seen = []
+                res = sj.droits(faux(0, seen=seen), portee=portee)
+                self.assertEqual(res, {portee: True})
+                self.assertEqual([tuple(c) for c, _ in seen], [attendu])
 
     def test_rights_probe_sees_the_partial_view_hint(self):
         # Un compte hors des groupes du journal sort avec 0 mais le dit.
@@ -264,6 +349,37 @@ class TestGroup(unittest.TestCase):
         self.assertEqual([x["programme"] for x in g], ["aa", "bb", "zz"])
         self.assertIsNone(g[0]["premiere"])
         self.assertEqual(g[0]["nombre"], 2)
+
+    def test_group_min_and_max_out_of_order(self):
+        es = [
+            {"MESSAGE": "a", "_PID": "1", "__REALTIME_TIMESTAMP": str(ts)}
+            for ts in (5000, 1000, 9000, 3000)
+        ]
+        g = sj.regrouper(es)
+        self.assertEqual(g[0]["premiere"], 1000)
+        self.assertEqual(g[0]["derniere"], 9000)
+
+    def test_group_first_timestamp_missing(self):
+        es = [
+            {"MESSAGE": "a", "_PID": "1"},
+            {"MESSAGE": "b", "_PID": "1", "__REALTIME_TIMESTAMP": "7"},
+            {"MESSAGE": "c", "_PID": "1", "__REALTIME_TIMESTAMP": "x"},
+        ]
+        g = sj.regrouper(es)
+        self.assertEqual((g[0]["premiere"], g[0]["derniere"]), (7, 7))
+
+    def test_group_example_is_always_text(self):
+        # regrouper peut recevoir des entrées que `entrees` n'a pas
+        # normalisées : MESSAGE absent, null ou en octets.
+        for message, attendu in (
+            ({}, ""),
+            ({"MESSAGE": None}, ""),
+            ({"MESSAGE": [104, 105]}, "hi"),
+            ({"MESSAGE": 12}, "12"),
+        ):
+            with self.subTest(message=message):
+                g = sj.regrouper([dict(message, _PID="1")])
+                self.assertEqual(g[0]["exemple"], attendu)
 
 
 def etat_p(**kw):
@@ -367,6 +483,80 @@ class TestPersistance(unittest.TestCase):
         self.assertEqual(
             [w["code"] for w in r["warnings"]],
             ["already-persistent", "low-space"],
+        )
+
+    def test_unknown_free_space_warns(self):
+        r = plan_p(etat_p(libre=None))
+        self.assertEqual([w["code"] for w in r["warnings"]], ["space-unknown"])
+
+    def test_a_later_dropin_overrides_the_erplibre_ones(self):
+        conf = "/srv/exemple/etc/systemd/journald.conf.d/"
+        apres = conf + "zz-local.conf"
+        e = etat_p(
+            storage="volatile",
+            storage_setters=[{"path": apres, "value": "volatile"}],
+            max_use_setters=[
+                {"path": conf + "10-avant.conf", "value": "1G"},
+                {"path": apres, "value": "2G"},
+            ],
+        )
+        r = plan_p(e)
+        self.assertEqual(
+            [w for w in r["warnings"] if w["code"] == "overridden"],
+            [
+                {"code": "overridden", "key": "Storage", "path": apres},
+                {"code": "overridden", "key": "SystemMaxUse", "path": apres},
+            ],
+        )
+
+    def test_earlier_files_do_not_override(self):
+        # Le fichier principal, un drop-in trié avant, et les drop-ins
+        # d'ERPLibre eux-mêmes s'appliquent avant ou à la place des siens.
+        conf = "/srv/exemple/etc/systemd/journald.conf.d/"
+        e = etat_p(
+            storage="volatile",
+            storage_setters=[
+                {
+                    "path": "/srv/exemple/etc/systemd/journald.conf",
+                    "value": "x",
+                },
+                {"path": conf + "10-avant.conf", "value": "volatile"},
+            ],
+            max_use_setters=[
+                {"path": conf + "erplibre-size.conf", "value": "500M"},
+            ],
+        )
+        self.assertEqual(plan_p(e)["warnings"], [])
+
+    def test_storage_override_counts_only_when_storage_is_written(self):
+        # Storage déjà auto : le plan n'écrit pas de drop-in Storage, un
+        # fichier postérieur qui le fixe ne masque donc rien.
+        apres = "/srv/exemple/run/systemd/journald.conf.d/zz.conf"
+        e = etat_p(
+            storage="auto",
+            storage_setters=[{"path": apres, "value": "auto"}],
+        )
+        self.assertEqual(plan_p(e)["warnings"], [])
+        e = etat_p(
+            nix=True,
+            storage="volatile",
+            storage_setters=[{"path": apres, "value": "volatile"}],
+            max_use_setters=[{"path": apres, "value": "1G"}],
+        )
+        self.assertEqual(plan_p(e)["warnings"], [])
+
+    def test_warning_order_with_override(self):
+        apres = "/srv/exemple/etc/systemd/journald.conf.d/zz.conf"
+        r = plan_p(
+            etat_p(
+                dossier=True,
+                libre=None,
+                max_use_setters=[{"path": apres, "value": "1G"}],
+            )
+        )
+        self.assertEqual(
+            [w["code"] for w in r["warnings"]],
+            ["already-persistent", "space-unknown", "overridden"],
         )
 
     def test_temporary_folder_and_stamp_are_required(self):
@@ -515,6 +705,8 @@ class TestPersistance(unittest.TestCase):
         self.assertEqual(e["max_use"], "1G")
         self.assertEqual(e["storage"], "volatile")
         self.assertTrue(e["storage_source"].endswith("a.conf"))
+        self.assertEqual([s["value"] for s in e["storage_setters"]], ["volatile"])
+        self.assertEqual([s["value"] for s in e["max_use_setters"]], ["1G"])
         self.assertLessEqual(e["max_defaut"], 4 * 2**30)
         self.assertGreater(e["libre"], 0)
 

@@ -66,7 +66,15 @@ def _argv(params, grep_ok, sortie):
 
     La portée noyau est la correspondance `_TRANSPORT=kernel` et non `-k` :
     `-k` implique `-b`, et une période plus longue que le démarrage en
-    cours y serait ignorée sans un mot."""
+    cours y serait ignorée sans un mot.
+
+    Lève ValueError pour la période « range » sans `debut` et la recherche
+    « app » sans `app` : la valeur manquante s'écrirait sinon « None »
+    dans l'argv."""
+    if params.get("periode") == "range" and not params.get("debut"):
+        raise ValueError("range without a start")
+    if params.get("recherche") == "app" and not params.get("app"):
+        raise ValueError("app search without a program")
     a = ["journalctl"]
     portee = params.get("portee")
     if portee == "user":
@@ -206,8 +214,9 @@ def _micros(valeur):
 def regrouper(entrees):
     """Regroupe par (programme, pid) en un seul passage, à mémoire bornée
     par le nombre de groupes. Chaque groupe rend nombre, première et
-    dernière date (µs, None si absente) et le premier message ; tri par
-    nombre décroissant, puis programme."""
+    dernière date (µs, None si aucune entrée du groupe n'en porte) et le
+    premier message, toujours du texte, même pour une entrée que `entrees`
+    n'a pas normalisée ; tri par nombre décroissant, puis programme."""
     groupes = {}
     for e in entrees:
         programme = e.get("SYSLOG_IDENTIFIER") or e.get("_COMM") or ""
@@ -221,7 +230,7 @@ def regrouper(entrees):
                 "nombre": 1,
                 "premiere": t,
                 "derniere": t,
-                "exemple": e.get("MESSAGE", ""),
+                "exemple": _message(e.get("MESSAGE")),
             }
             continue
         g["nombre"] += 1
@@ -239,19 +248,23 @@ def regrouper(entrees):
 _INDICE_PARTIEL = "not seeing messages from other users"
 
 
-def droits(lancer=subprocess.run):
-    """Dit quels journaux l'utilisateur courant lit. `journalctl -n1` sous
-    LC_ALL=C : une erreur, un délai dépassé ou un code non nul veut dire
-    illisible. Le système et le noyau se sondent sans `-q`, et la mention
-    « not seeing messages from other users » (sortie ou erreur, sans tenir
-    compte de la casse) veut dire illisible malgré un code 0 : le compte
-    ne voit alors que ses propres entrées. Le journal --user est toujours
-    le sien : la mention n'y compte pas."""
+def droits(lancer=subprocess.run, portee=None):
+    """Dit quels journaux l'utilisateur courant lit : {portée: bool} pour
+    la seule `portee` donnée (« user », « system » ou « kernel »), pour les
+    trois sans elle. `journalctl -n1` sous LC_ALL=C : une erreur, un délai
+    dépassé ou un code non nul veut dire illisible. Le système et le noyau
+    se sondent sans `-q`, et la mention « not seeing messages from other
+    users » (sortie ou erreur, sans tenir compte de la casse) veut dire
+    illisible malgré un code 0 : le compte ne voit alors que ses propres
+    entrées. Le journal --user est toujours le sien : la mention n'y
+    compte pas."""
     sondes = {
         "user": ["--user", "-q"],
         "system": [],
         "kernel": [_NOYAU],
     }
+    if portee is not None:
+        sondes = {portee: sondes[portee]}
     env = dict(os.environ, LC_ALL="C")
     res = {}
     for nom, opts in sondes.items():
@@ -328,8 +341,9 @@ def etat_persistance(racine="/", lancer=subprocess.run):
     /var/log/journal, Storage et son fichier, nombre de boots, usage en
     octets, espace libre et taille du système de fichiers de /var/log,
     max_defaut (min de 10 % du système de fichiers et 4 Gio),
-    SystemMaxUse effectif et nix. Une sonde qui échoue donne None ; rien
-    ne lève."""
+    SystemMaxUse effectif et nix. storage_setters et max_use_setters sont
+    les fichiers qui fixent Storage et SystemMaxUse, de system_conf.setters.
+    Une sonde qui échoue donne None ; rien ne lève."""
     sous = system_conf._sous
     stor = system_conf.setters(racine, _PRINCIPAL, "Journal", "Storage")
     taille = system_conf.setters(racine, _PRINCIPAL, "Journal", "SystemMaxUse")
@@ -349,12 +363,14 @@ def etat_persistance(racine="/", lancer=subprocess.run):
         "dossier": os.path.isdir(sous(racine, "/var/log/journal")),
         "storage": system_conf.valeur(stor),
         "storage_source": stor[-1]["path"] if stor else None,
+        "storage_setters": stor,
         "boots": None if listing is None else _compter_boots(listing),
         "usage": None if usage is None else _octets_usage(usage),
         "libre": libre,
         "taille_fs": taille_fs,
         "max_defaut": max_defaut,
         "max_use": system_conf.valeur(taille),
+        "max_use_setters": taille,
         "nix": system_cpu.gestionnaire() == "nix",
         "racine": racine,
     }
@@ -369,6 +385,21 @@ def persistant(etat):
     )
 
 
+def _posterieur(setters, dropin):
+    """Le premier fichier de `setters` (de system_conf.setters) qui
+    s'applique après le drop-in `dropin` : un drop-in de journald.conf.d,
+    d'un répertoire quelconque, dont le nom trie après le sien ; None
+    sinon. Le fichier principal s'applique avant tout drop-in, et un
+    fichier de même nom dans un autre répertoire est masqué par celui de
+    /etc."""
+    nom = os.path.basename(dropin)
+    for setter in setters or ():
+        dossier, fichier = os.path.split(setter["path"])
+        if dossier.endswith("/journald.conf.d") and fichier > nom:
+            return setter["path"]
+    return None
+
+
 def plan_persistance(etat, max_use="500M", *, dossier_tmp, stamp):
     """Plan qui rend le journal persistant et en plafonne la taille, au
     format de system_plan. `dossier_tmp` reçoit les fichiers que « sudo
@@ -381,8 +412,12 @@ def plan_persistance(etat, max_use="500M", *, dossier_tmp, stamp):
     démarrage : le plan finit toujours par un restart de journald, puis
     par `journalctl --flush`, qui verse le journal de /run dans /var une
     fois la persistance appliquée. Avertissements,
-    dans l'ordre : already-persistent, low-space (libre < 4 × max_use).
-    Sous NixOS, reason « nixos » et nix porte l'extrait."""
+    dans l'ordre : already-persistent ; low-space (libre < 4 × max_use),
+    ou space-unknown quand l'espace libre n'a pu se lire ; puis, hors
+    NixOS, overridden (avec key et path) pour chaque clé écrite par un
+    drop-in d'ERPLibre qu'un drop-in trié après le sien refixe : Storage
+    si le plan l'écrit, SystemMaxUse toujours. Sous NixOS, reason
+    « nixos » et nix porte l'extrait."""
     m = _RE_TAILLE.match(max_use or "")
     if not m:
         return refus("bad-size")
@@ -391,7 +426,9 @@ def plan_persistance(etat, max_use="500M", *, dossier_tmp, stamp):
     if persistant(etat):
         alertes.append({"code": "already-persistent"})
     libre = etat.get("libre")
-    if libre is not None and libre < 4 * octets:
+    if libre is None:
+        alertes.append({"code": "space-unknown"})
+    elif libre < 4 * octets:
         alertes.append({"code": "low-space"})
     if etat.get("nix"):
         return resultat(
@@ -405,6 +442,13 @@ def plan_persistance(etat, max_use="500M", *, dossier_tmp, stamp):
         )
     plan, files = [], {}
     ecrit = etat.get("storage") in ("volatile", "none")
+    for cle, setters, dropin, compte in (
+        ("Storage", etat.get("storage_setters"), DROPIN_STORAGE, ecrit),
+        ("SystemMaxUse", etat.get("max_use_setters"), DROPIN_TAILLE, True),
+    ):
+        chemin = _posterieur(setters, dropin) if compte else None
+        if chemin:
+            alertes.append({"code": "overridden", "key": cle, "path": chemin})
     if ecrit:
         p, f = system_plan.installer_fichier(
             etat,

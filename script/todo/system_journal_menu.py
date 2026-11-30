@@ -49,6 +49,8 @@ RAISONS_JOURNAL = {
 ALERTES_JOURNAL = {
     "already-persistent": "The journal is already persistent: only its size cap changes.",
     "low-space": "The free space of /var/log is under four times this cap.",
+    "space-unknown": "The free space of /var/log could not be read: check it before choosing this cap.",
+    "overridden": "{path} applies after the ERPLibre drop-in and sets {key} again: the new value has no effect while it does.",
 }
 
 # Les refus de `valider` -> leur clé de traduction.
@@ -125,6 +127,13 @@ _DELAI_FIN = 5
 
 # Rendu par _choix et _date pour une saisie fautive.
 _ANNULE = object()
+
+# Flux._precedent tant qu'aucun gestionnaire de SIGINT n'est à remettre :
+# None est une valeur que signal.signal peut rendre.
+_SANS_GESTIONNAIRE = object()
+
+# Le code de sortie de timeout quand il arrête la commande au délai.
+_STATUT_TIMEOUT = 124
 
 
 def valider(champs, maintenant):
@@ -327,9 +336,12 @@ def formulaire_journal(defauts):
 
 
 def _tuer(proc):
-    """SIGKILL à `proc`. Un enfant lancé par sudo appartient à root et
-    refuse le signal : il meurt alors de SIGPIPE à sa prochaine écriture,
-    une fois le tube fermé."""
+    """SIGKILL à `proc`, sans lever si le signal est refusé. Il n'atteint
+    que `proc` : un descendant qui tient encore la sortie, comme la
+    commande que sudo lance en root, survit. S'il écrit, il meurt de
+    SIGPIPE une fois le tube fermé ; s'il se tait, la lecture attend sa
+    fin. La commande de sudo doit donc finir d'elle-même (voir
+    _system_journal_sudo)."""
     try:
         proc.kill()
     except OSError:
@@ -353,11 +365,19 @@ class Flux:
     alors comme une sortie close, et toute la chaîne qui le consomme
     (décodage, filtre, regroupement) termine sur ce qui est lu, où que le
     signal tombe. `arret` se relit avant chaque ligne rendue et au retour
-    de Popen : un enfant lancé par sudo, qui refuse le signal et continue
-    d'écrire, ou un Ctrl-C tombé avant que l'enfant soit connu, arrêtent
-    tout de même la lecture au premier Ctrl-C. Un second Ctrl-C lève
+    de Popen : un descendant qui survit au SIGKILL et continue d'écrire,
+    ou un Ctrl-C tombé avant que l'enfant soit connu, arrêtent tout de
+    même la lecture au premier Ctrl-C. Un descendant qui survit et se
+    tait garde le tube ouvert : la ligne suivante n'arrive qu'à sa fin,
+    et la lecture dure jusque-là. Un second Ctrl-C lève
     KeyboardInterrupt. Hors contexte, un Ctrl-C pendant la lecture
-    elle-même la termine de la même façon."""
+    elle-même la termine de la même façon.
+
+    À la sortie du bloc, le gestionnaire d'avant revient. signal.signal
+    rend None pour un gestionnaire posé hors de Python, qui ne se remet
+    pas : signal.default_int_handler le remplace alors, pour que les
+    questions suivantes reçoivent KeyboardInterrupt. Hors du fil
+    principal, rien n'est détourné ni remis."""
 
     horloge = staticmethod(time.monotonic)
 
@@ -367,7 +387,7 @@ class Flux:
         self.arret = None
         self.statut = None
         self._proc = None
-        self._precedent = None
+        self._precedent = _SANS_GESTIONNAIRE
         self._lignes = self._lire()
 
     def __iter__(self):
@@ -378,12 +398,16 @@ class Flux:
             self._precedent = signal.signal(signal.SIGINT, self._interrompre)
         except ValueError:
             # Hors du fil principal, le signal ne se détourne pas.
-            self._precedent = None
+            self._precedent = _SANS_GESTIONNAIRE
         return self
 
     def __exit__(self, *exc):
-        if self._precedent is not None:
-            signal.signal(signal.SIGINT, self._precedent)
+        precedent = self._precedent
+        if precedent is not _SANS_GESTIONNAIRE:
+            if precedent is None:
+                precedent = signal.default_int_handler
+            signal.signal(signal.SIGINT, precedent)
+            self._precedent = _SANS_GESTIONNAIRE
         self.fermer()
         return False
 
@@ -592,10 +616,17 @@ class SystemJournalMenuMixin:
         passe dans le terminal, puis `sudo -n` lit sans plus rien
         demander. Le propre journal --user ne passe jamais par sudo.
 
-        L'enfant de sudo appartient à root et refuse le signal du compte :
-        `timeout DELAI_LECTURE`, lancé en root, borne donc la lecture de son
-        côté, même quand journalctl reste muet. La limite de Flux reste,
-        côté client."""
+        La commande de sudo tourne en root, hors d'atteinte du SIGKILL de
+        Flux, et garde la sortie tant qu'elle vit. `timeout DELAI_LECTURE`,
+        lancé en root, la borne donc de son côté, même quand journalctl se
+        tait. `--foreground` laisse journalctl dans le groupe au premier
+        plan du terminal : sans lui, timeout prend un groupe à lui, et le
+        Ctrl-C tapé n'atteint ni timeout ni journalctl ; sudo sans pty ne
+        relaie pas un signal venu du clavier, que la commande est censée
+        recevoir directement, et une lecture muette dure jusqu'au délai.
+        Avec lui, le Ctrl-C arrête journalctl aussitôt et ferme le tube.
+        L'option ne borne plus les enfants de la commande, et journalctl
+        --no-pager n'en lance pas."""
         portee = dict(OPTIONS["portee"])[params["portee"]]
         print(
             "  ⚠ "
@@ -603,7 +634,14 @@ class SystemJournalMenuMixin:
         )
         if params["portee"] == "user":
             return None
-        cmd = ["sudo", "-n", "--", "timeout", str(DELAI_LECTURE)] + cmd
+        cmd = [
+            "sudo",
+            "-n",
+            "--",
+            "timeout",
+            "--foreground",
+            str(DELAI_LECTURE),
+        ] + cmd
         print(f"  {t('Will execute:')} sudo -v ; {shlex.join(cmd)}")
         if not system_plan_menu.oui(self, t("Read them through sudo? (y/N): ")):
             return None
@@ -633,7 +671,8 @@ class SystemJournalMenuMixin:
         equivalent = shlex.join(system_journal.argv_lisible(params))
         print(f"  {t('Equivalent:')} {equivalent}")
         par_sudo = False
-        if not system_journal.droits().get(params["portee"]):
+        portee = params["portee"]
+        if not system_journal.droits(portee=portee).get(portee):
             cmd = self._system_journal_sudo(params, cmd)
             if cmd is None:
                 return
@@ -655,27 +694,41 @@ class SystemJournalMenuMixin:
             return
         if lu is None:
             return
+        # Après la lecture, un Ctrl-C ordinaire, tombé pendant l'affichage,
+        # ramène au sous-menu ; les questions attrapent déjà le leur.
+        try:
+            self._system_journal_montrer(flux, lu, recherche, equivalent, par_sudo)
+        except KeyboardInterrupt:
+            print()
+
+    def _system_journal_montrer(self, flux, lu, recherche, equivalent, par_sudo):
+        """Ce qui est lu, après le bilan de la lecture : les groupes d'une
+        recherche ou les dernières lignes, puis less et la sauvegarde."""
+        indice = None
         if recherche:
-            self._system_journal_bilan(flux, not lu[0])
+            self._system_journal_bilan(flux, not lu[0], par_sudo)
             vu = self._system_journal_groupes(*lu)
             if vu is None:
                 return
-            lignes, produire = vu
+            lignes, produire, indice = vu
         else:
-            self._system_journal_bilan(flux, not lu)
+            self._system_journal_bilan(flux, not lu, par_sudo)
             lignes, produire = self._system_journal_dernieres(lu)
         if not lignes:
             print(f"  {t('No entry found.')}")
             return
         self._system_journal_apres(
-            f"{t('Equivalent:')} {equivalent}", produire, par_sudo
+            f"{t('Equivalent:')} {equivalent}", produire, par_sudo, indice
         )
 
-    def _system_journal_bilan(self, flux, vide):
+    def _system_journal_bilan(self, flux, vide, par_sudo=False):
         """Dit pourquoi la lecture a fini, sauf une fin normale : le délai
         dépassé, un Ctrl-C, ou un code de sortie non nul (1 sans rien lu
-        est « aucune correspondance » pour --grep). Appelé dès la fin de la
-        lecture, avant l'affichage de ce qui est lu."""
+        est « aucune correspondance » pour --grep). Par sudo, 124 est le
+        timeout lancé en root qui arrête journalctl, et 1 sans rien lu est
+        aussi le refus de sudo -n ou de timeout, dont sudo écrit la raison
+        sur la sortie d'erreur. Appelé dès la fin de la lecture, avant
+        l'affichage de ce qui est lu."""
         if flux.arret == "delai":
             print(
                 "  ⚠ "
@@ -685,6 +738,19 @@ class SystemJournalMenuMixin:
             )
         elif flux.arret == "interrompu":
             print(f"  ⚠ {t('Reading interrupted: here is what was read.')}")
+        elif par_sudo and flux.statut == _STATUT_TIMEOUT:
+            print(
+                "  ⚠ "
+                + t(
+                    "Reading stopped by timeout on the root side after {s} s: here is what was read."
+                ).format(s=DELAI_LECTURE)
+            )
+        elif par_sudo and flux.statut == 1 and vide:
+            if any(a.startswith("--grep=") for a in flux.cmd):
+                cle = "Status 1 without output: sudo or timeout was refused, or no entry matches."
+            else:
+                cle = "Status 1 without output: sudo or timeout was refused."
+            print(f"  ⚠ {t(cle)}")
         elif flux.statut and not (flux.statut == 1 and vide):
             print("  ⚠ " + t("journalctl ended with status {n}.").format(n=flux.statut))
 
@@ -713,22 +779,21 @@ class SystemJournalMenuMixin:
             return None
 
     def _system_journal_groupes(self, groupes, derniers):
-        """Une ligne pour chacun des GROUPES_AFFICHES premiers groupes, le
-        compte des autres, puis le détail d'un groupe au choix. Rend
-        (résumé, produire), où produire() rend le résumé complet suivi des
-        dernières lignes de chaque groupe pour less et la sauvegarde ; None
+        """Une ligne pour chacun des GROUPES_AFFICHES premiers groupes, puis
+        le détail d'un groupe au choix. Rend (résumé, produire, indice), où
+        produire() rend le résumé complet suivi des dernières lignes de
+        chaque groupe pour less et la sauvegarde, et indice est la ligne qui
+        compte les groupes non affichés (None s'il n'y en a pas) ; None
         quand la question du groupe est abandonnée."""
         resume = [ligne_groupe(i, g) for i, g in enumerate(groupes, 1)]
         for ligne in resume[:GROUPES_AFFICHES]:
             print(ligne)
         reste = len(resume) - GROUPES_AFFICHES
+        indice = None
         if reste > 0:
-            print(
-                "  … "
-                + t("{n} more groups: open the output in less, or save it.").format(
-                    n=reste
-                )
-            )
+            indice = "  … " + t(
+                "{n} more groups: open the output in less, or save it."
+            ).format(n=reste)
         if groupes:
             # 0 sur Entrée : passer le détail. None, une saisie invalide,
             # EOF ou Ctrl-C, ramène au sous-menu.
@@ -752,15 +817,16 @@ class SystemJournalMenuMixin:
                 lignes += ["", ligne] + detail_groupe(g, derniers)
             return lignes
 
-        return resume, produire
+        return resume, produire, indice
 
-    def _system_journal_apres(self, entete, produire, par_sudo):
-        """less sur un terminal qui l'a, lancé en tant qu'utilisateur même
-        pour une lecture par sudo ; puis la sauvegarde, précédée d'une
-        mise en garde et d'un second oui pour une lecture par sudo. EOF ou
-        Ctrl-C à l'une des questions ramène au sous-menu sans rien de plus. Le
-        texte, `entete` puis produire(), n'est construit qu'à la première
-        des deux qui le demande."""
+    def _system_journal_apres(self, entete, produire, par_sudo, indice=None):
+        """`indice`, s'il est donné, puis less sur un terminal qui l'a,
+        lancé en tant qu'utilisateur même pour une lecture par sudo ; puis
+        la sauvegarde, précédée d'une mise en garde et d'un second oui pour
+        une lecture par sudo. EOF ou Ctrl-C à l'une des questions, comme un
+        Ctrl-C dans less, ramène au sous-menu sans rien de plus. Le texte,
+        `entete` puis produire(), n'est construit qu'à la première des deux
+        qui le demande."""
         texte = []
 
         def contenu():
@@ -768,6 +834,8 @@ class SystemJournalMenuMixin:
                 texte.extend([entete] + produire())
             return texte
 
+        if indice:
+            print(indice)
         if sys.stdout.isatty() and shutil.which("less"):
             pager = system_plan_menu.oui(
                 self, t("Open the full output in less? (y/N): "), abandon=None
@@ -777,13 +845,18 @@ class SystemJournalMenuMixin:
         else:
             pager = False
         if pager:
+            # Le Ctrl-C tombé dans less arrive aussi à ce processus :
+            # subprocess.run tue less et relance KeyboardInterrupt.
             try:
                 subprocess.run(
                     ["less", "-R"],
                     input="\n".join(contenu()) + "\n",
                     text=True,
                 )
-            except (OSError, KeyboardInterrupt):
+            except KeyboardInterrupt:
+                print()
+                return
+            except OSError:
                 print()
         if not system_plan_menu.oui(
             self, t("Save this output in private/diagnostic/? (y/N): ")

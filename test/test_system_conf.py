@@ -62,6 +62,47 @@ class TestSystemConf(unittest.TestCase):
         self.assertEqual([r["path"] for r in res], [e, autre])
         self.assertEqual(sc.valeur(res), "3")
 
+    def test_run_masks_same_name_in_usr_local_lib(self):
+        self.ecrire(
+            "/usr/local/lib/systemd/user.conf.d/10-x.conf",
+            "[Manager]\nDefaultLimitNOFILE=1\n",
+        )
+        r = self.ecrire(
+            "/run/systemd/user.conf.d/10-x.conf",
+            "[Manager]\nDefaultLimitNOFILE=2\n",
+        )
+        res = self.valeur_de()
+        self.assertEqual([x["path"] for x in res], [r])
+        self.assertEqual(sc.valeur(res), "2")
+
+    def test_etc_masks_same_name_in_run(self):
+        self.ecrire(
+            "/run/systemd/user.conf.d/10-x.conf",
+            "[Manager]\nDefaultLimitNOFILE=1\n",
+        )
+        e = self.ecrire(
+            "/etc/systemd/user.conf.d/10-x.conf",
+            "[Manager]\nDefaultLimitNOFILE=2\n",
+        )
+        res = self.valeur_de()
+        self.assertEqual([x["path"] for x in res], [e])
+        self.assertEqual(sc.valeur(res), "2")
+
+    def test_empty_value_resets_to_the_default(self):
+        # « Cle= » remet la clé à son défaut : le fichier la fixe encore,
+        # mais sa valeur est None, comme sans aucun fichier.
+        self.ecrire(
+            "/etc/systemd/user.conf",
+            "[Manager]\nDefaultLimitNOFILE=1024:4096\n",
+        )
+        d = self.ecrire(
+            "/etc/systemd/user.conf.d/50-a.conf",
+            "[Manager]\nDefaultLimitNOFILE=\n",
+        )
+        res = self.valeur_de()
+        self.assertEqual(res[-1], {"path": d, "value": ""})
+        self.assertIsNone(sc.valeur(res))
+
     def test_sorted_by_name_across_directories(self):
         a = self.ecrire(
             "/etc/systemd/user.conf.d/90-z.conf",

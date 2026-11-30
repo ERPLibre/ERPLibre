@@ -27731,6 +27731,26 @@ TRANSLATIONS = {
         "fr": "L'espace libre de /var/log est sous quatre fois ce plafond.",
         "en": "The free space of /var/log is under four times this cap.",
     },
+    "The free space of /var/log could not be read: check it before choosing this cap.": {
+        "fr": "L'espace libre de /var/log n'a pas pu être lu : le vérifier avant de choisir ce plafond.",
+        "en": "The free space of /var/log could not be read: check it before choosing this cap.",
+    },
+    "{path} applies after the ERPLibre drop-in and sets {key} again: the new value has no effect while it does.": {
+        "fr": "{path} s'applique après le drop-in d'ERPLibre et refixe {key} : la nouvelle valeur reste sans effet tant qu'il le fait.",
+        "en": "{path} applies after the ERPLibre drop-in and sets {key} again: the new value has no effect while it does.",
+    },
+    "Reading stopped by timeout on the root side after {s} s: here is what was read.": {
+        "fr": "Lecture arrêtée par timeout côté root après {s} s : voici ce qui a été lu.",
+        "en": "Reading stopped by timeout on the root side after {s} s: here is what was read.",
+    },
+    "Status 1 without output: sudo or timeout was refused.": {
+        "fr": "Statut 1 sans sortie : sudo ou timeout refusé.",
+        "en": "Status 1 without output: sudo or timeout was refused.",
+    },
+    "Status 1 without output: sudo or timeout was refused, or no entry matches.": {
+        "fr": "Statut 1 sans sortie : sudo ou timeout refusé, ou aucune entrée ne correspond.",
+        "en": "Status 1 without output: sudo or timeout was refused, or no entry matches.",
+    },
     # virtio-mem : formulaire matériel d'une VM éteinte.
     "RAM hotplug": {
         "fr": "RAM à chaud",
