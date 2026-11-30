@@ -25,6 +25,7 @@ import time
 import click
 
 from script.todo import (
+    system_aide,
     system_cleanup,
     system_cpu,
     system_diagnostic,
@@ -163,6 +164,40 @@ def lignes_diagnostic(faits):
         f"  {t('Active venv')} : {val(erp['active_venv'])}",
         f"  {t('Venvs')} : {val(', '.join(erp['venvs']))}",
     ]
+    lignes += ["", f"── {t('Monitoring')} ──"]
+    proche = faits.get("fd_proche")
+    lignes.append(
+        f"  {t('Process nearest its limit')} : "
+        + (
+            f"{affichable(proche['nom'])} ({proche['pourcentage']:.1f} %)"
+            if proche
+            else absent
+        )
+    )
+    plantages = faits.get("crashes_7j")
+    lignes.append(
+        f"  {t('Crashes in the last 7 days')} : "
+        + (absent if plantages is None else str(plantages))
+    )
+    persistant = faits.get("journal_persistant")
+    lignes.append(
+        f"  {t('Journal kept across restarts')} : "
+        + (absent if persistant is None else t("yes" if persistant else "no"))
+    )
+    return lignes
+
+
+def lignes_aide():
+    """L'aide-mémoire en lignes : par thème, chaque commande puis son
+    explication. Rien ne s'exécute."""
+    lignes = []
+    for theme, commandes in system_aide.THEMES.items():
+        if lignes:
+            lignes.append("")
+        lignes.append(f"── {t(theme)} ──")
+        for commande, cle in commandes:
+            lignes.append(f"  {commande}")
+            lignes.append(f"      {t(cle)}")
     return lignes
 
 
@@ -968,6 +1003,7 @@ class SystemMenuMixin:
             {"section": t("Incidents and logs")},
             {"prompt_description": t("Crashes (coredumps)")},
             {"prompt_description": t("System logs")},
+            {"prompt_description": t("Command cheat sheet")},
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -1001,6 +1037,9 @@ class SystemMenuMixin:
                 self._system_crash()
             elif status == "13":
                 self._system_journal()
+            elif status == "14":
+                print("\n".join(lignes_aide()))
+                print()
             else:
                 print(t("Command not found !"))
 

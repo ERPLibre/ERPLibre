@@ -27431,6 +27431,162 @@ TRANSLATIONS = {
         "fr": "📜 Journaux",
         "en": "📜 Logs",
     },
+    "Command cheat sheet": {
+        "fr": "📋 Aide-mémoire des commandes",
+        "en": "📋 Command cheat sheet",
+    },
+    "Cheat sheet: file descriptors": {
+        "fr": "Descripteurs de fichiers",
+        "en": "File descriptors",
+    },
+    "Cheat sheet: input/output": {
+        "fr": "Entrées/sorties",
+        "en": "Input/output",
+    },
+    "Cheat sheet: crashes": {
+        "fr": "Plantages",
+        "en": "Crashes",
+    },
+    "Cheat sheet: logs": {
+        "fr": "Journaux",
+        "en": "Logs",
+    },
+    "Cheat sheet: limits": {
+        "fr": "Limites",
+        "en": "Limits",
+    },
+    "Cheat: lists the descriptors of a process": {
+        "fr": "liste les descripteurs d'un processus",
+        "en": "lists the descriptors of a process",
+    },
+    "Cheat: counts the descriptors of a process": {
+        "fr": "compte les descripteurs d'un processus",
+        "en": "counts the descriptors of a process",
+    },
+    "Cheat: soft and hard limit on open files of a process": {
+        "fr": "limites souple et dure de fichiers ouverts d'un processus",
+        "en": "soft and hard limit on open files of a process",
+    },
+    "Cheat: open files of a process with their targets": {
+        "fr": "fichiers ouverts d'un processus, avec leurs cibles",
+        "en": "open files of a process with their targets",
+    },
+    "Cheat: share of time waiting for the disk": {
+        "fr": "part du temps passée à attendre le disque",
+        "en": "share of time waiting for the disk",
+    },
+    "Cheat: sector counters of each disk": {
+        "fr": "compteurs de secteurs de chaque disque",
+        "en": "sector counters of each disk",
+    },
+    "Cheat: bytes read and written by a process": {
+        "fr": "octets lus et écrits par un processus",
+        "en": "bytes read and written by a process",
+    },
+    "Cheat: processes doing IO now, root required": {
+        "fr": "processus qui font des E/S en ce moment, exige root",
+        "en": "processes doing IO now, root required",
+    },
+    "Cheat: disk IO of each process every second": {
+        "fr": "E/S disque de chaque processus, chaque seconde",
+        "en": "disk IO of each process every second",
+    },
+    "Cheat: throughput and load of each disk": {
+        "fr": "débit et charge de chaque disque",
+        "en": "throughput and load of each disk",
+    },
+    "Cheat: interactive monitor with disk IO": {
+        "fr": "moniteur interactif avec les E/S disque",
+        "en": "interactive monitor with disk IO",
+    },
+    "Cheat: crashes of the last 24 hours": {
+        "fr": "plantages des dernières 24 heures",
+        "en": "crashes of the last 24 hours",
+    },
+    "Cheat: detail of one crash": {
+        "fr": "détail d'un plantage",
+        "en": "detail of one crash",
+    },
+    "Cheat: opens a crash in the debugger": {
+        "fr": "ouvre un plantage dans le débogueur",
+        "en": "opens a crash in the debugger",
+    },
+    "Cheat: debugger on a binary and its core file": {
+        "fr": "débogueur sur un binaire et son fichier core",
+        "en": "debugger on a binary and its core file",
+    },
+    "Cheat: journal entry of a crash": {
+        "fr": "entrée du journal d'un plantage",
+        "en": "journal entry of a crash",
+    },
+    "Cheat: last 200 lines of the journal": {
+        "fr": "200 dernières lignes du journal",
+        "en": "last 200 lines of the journal",
+    },
+    "Cheat: errors since the last boot": {
+        "fr": "erreurs depuis le dernier démarrage",
+        "en": "errors since the last boot",
+    },
+    "Cheat: lines matching a pattern in the last hour": {
+        "fr": "lignes qui contiennent un motif, dans la dernière heure",
+        "en": "lines matching a pattern in the last hour",
+    },
+    "Cheat: boots the journal remembers": {
+        "fr": "démarrages dont le journal se souvient",
+        "en": "boots the journal remembers",
+    },
+    "Cheat: space the journal takes": {
+        "fr": "espace que prend le journal",
+        "en": "space the journal takes",
+    },
+    "Cheat: moves the journal to disk": {
+        "fr": "copie le journal sur le disque",
+        "en": "moves the journal to disk",
+    },
+    "Cheat: applies a journald configuration change": {
+        "fr": "applique un changement de configuration de journald",
+        "en": "applies a journald configuration change",
+    },
+    "Cheat: open files limit of the current shell": {
+        "fr": "limite de fichiers ouverts du shell courant",
+        "en": "open files limit of the current shell",
+    },
+    "Cheat: reads the open files limit of a running process": {
+        "fr": "lit la limite de fichiers ouverts d'un processus en cours",
+        "en": "reads the open files limit of a running process",
+    },
+    "Cheat: descriptors allocated system-wide": {
+        "fr": "descripteurs alloués pour tout le système",
+        "en": "descriptors allocated system-wide",
+    },
+    "Cheat: ceiling of the per-process limit": {
+        "fr": "plafond de la limite par processus",
+        "en": "ceiling of the per-process limit",
+    },
+    "Cheat: default limit of the user session": {
+        "fr": "limite par défaut de la session utilisateur",
+        "en": "default limit of the user session",
+    },
+    "Cheat: reloads the user manager after a change": {
+        "fr": "recharge le gestionnaire utilisateur après un changement",
+        "en": "reloads the user manager after a change",
+    },
+    "Process nearest its limit": {
+        "fr": "Processus le plus proche de sa limite",
+        "en": "Process nearest its limit",
+    },
+    "Crashes in the last 7 days": {
+        "fr": "Plantages des 7 derniers jours",
+        "en": "Crashes in the last 7 days",
+    },
+    "Journal kept across restarts": {
+        "fr": "Journal conservé après redémarrage",
+        "en": "Journal kept across restarts",
+    },
+    "Monitoring": {
+        "fr": "Surveillance",
+        "en": "Monitoring",
+    },
     "Read the logs": {
         "fr": "🔎 Lire les journaux",
         "en": "🔎 Read the logs",
