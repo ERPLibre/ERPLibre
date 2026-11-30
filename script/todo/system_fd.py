@@ -27,7 +27,8 @@ import os
 import subprocess
 import sys
 
-from script.todo import system_conf, system_cpu, system_swap
+from script.todo import system_conf, system_cpu, system_plan
+from script.todo.system_plan import refus, resultat
 
 TYPES = (
     "socket",
@@ -468,7 +469,7 @@ def _plus_grand(a, b):
 
 def plan_prlimit(cible, soft, hard, nr_open, uid_courant):
     """Plan d'un « prlimit --nofile » sur un processus, au format de
-    system_swap. hard=None laisse la hard en place. None (illimité) compte
+    system_plan. hard=None laisse la hard en place. None (illimité) compte
     comme infiniment grand dans toute comparaison.
 
     Refus, dans l'ordre : pid-1, kernel-thread, unknown-open (ouverts
@@ -483,39 +484,28 @@ def plan_prlimit(cible, soft, hard, nr_open, uid_courant):
         "hard": hard,
     }
 
-    def refus(raison):
-        return {
-            "ok": False,
-            "reason": raison,
-            "details": details,
-            "plan": [],
-            "files": {},
-            "warnings": [],
-            "nix": None,
-        }
-
     actuel_soft, actuel_hard = cible["soft"], cible["hard"]
     effective = actuel_hard if hard is None else hard
     if cible["pid"] == 1:
-        return refus("pid-1")
+        return refus("pid-1", details)
     if cible["ppid"] == 2:
-        return refus("kernel-thread")
+        return refus("kernel-thread", details)
     ouverts = cible["ouverts"]
     if ouverts is None:
-        return refus("unknown-open")
+        return refus("unknown-open", details)
     if effective is not None and soft > effective:
-        return refus("soft-above-hard")
+        return refus("soft-above-hard", details)
     if soft > nr_open or (hard is not None and hard > nr_open):
         details["max"] = nr_open
-        return refus("above-nr-open")
+        return refus("above-nr-open", details)
     minimum = ouverts + max(64, math.ceil(0.25 * ouverts))
     if soft < minimum:
         details["min"] = minimum
-        return refus("below-margin")
+        return refus("below-margin", details)
     baisse_hard = hard is not None and _plus_grand(actuel_hard, hard)
     autre = cible["uid"] != uid_courant
     if autre and (_plus_grand(actuel_soft, soft) or baisse_hard):
-        return refus("lower-other-account")
+        return refus("lower-other-account", details)
     argv = ["prlimit", "--pid", str(cible["pid"])]
     argv.append(f"--nofile={soft}:" if hard is None else f"--nofile={soft}:{hard}")
     if autre or (hard is not None and _plus_grand(hard, actuel_hard)):
@@ -526,15 +516,7 @@ def plan_prlimit(cible, soft, hard, nr_open, uid_courant):
     if soft > 1048576 or (hard is not None and hard > 1048576):
         warnings.append({"code": "above-1m"})
     warnings.append({"code": "lost-on-restart"})
-    return {
-        "ok": True,
-        "reason": None,
-        "details": details,
-        "plan": [argv],
-        "files": {},
-        "warnings": warnings,
-        "nix": None,
-    }
+    return resultat(details=details, plan=[argv], warnings=warnings)
 
 
 DROPIN_SESSION = "/etc/systemd/user.conf.d/99-erplibre-nofile.conf"
@@ -689,7 +671,7 @@ def sans_gestionnaire(etat):
 
 def plan_session(etat, soft, hard, dossier_tmp, stamp):
     """Plan d'un drop-in systemd --user qui fixe DefaultLimitNOFILE=soft:hard,
-    au format de system_swap. Il ne vaut que pour les sessions ouvertes
+    au format de system_plan. Il ne vaut que pour les sessions ouvertes
     après coup.
 
     Refus, dans l'ordre : no-user-manager (sans_gestionnaire), below-floor
@@ -697,30 +679,20 @@ def plan_session(etat, soft, hard, dossier_tmp, stamp):
     (details.max). Avertissements : lower-session, select-soft (soft >
     1024 : select() casse), big-soft (soft > 65536), overridden (details
     path : un fichier postérieur l'emporte), open-sessions, puis relogin.
-    details.revert défait le drop-in. Sous NixOS, reason vaut « nixos » et nix porte l'extrait."""
+    details.revert défait le drop-in. Sous NixOS, reason vaut « nixos » et
+    nix porte l'extrait."""
     details = {"soft": soft, "hard": hard}
 
-    def resultat(ok, reason=None, **kw):
-        return {
-            "ok": ok,
-            "reason": reason,
-            "details": details,
-            "plan": kw.get("plan", []),
-            "files": kw.get("files", {}),
-            "warnings": kw.get("warnings", []),
-            "nix": None,
-        }
-
     if sans_gestionnaire(etat):
-        return resultat(False, "no-user-manager")
+        return refus("no-user-manager", details)
     if soft < PLANCHER_SOFT or hard < PLANCHER_HARD:
-        return resultat(False, "below-floor")
+        return refus("below-floor", details)
     if soft > hard:
-        return resultat(False, "soft-above-hard")
+        return refus("soft-above-hard", details)
     plafond = etat.get("manager_hard")
     if plafond is not None and hard > plafond:
         details["max"] = plafond
-        return resultat(False, "above-manager-hard")
+        return refus("above-manager-hard", details)
     alertes = []
     if etat.get("lecture_ok") is False:
         alertes.append({"code": "unknown-current"})
@@ -738,10 +710,14 @@ def plan_session(etat, soft, hard, dossier_tmp, stamp):
     alertes.append({"code": "relogin"})
     contenu = f"[Manager]\nDefaultLimitNOFILE={soft}:{hard}\n"
     if etat.get("nix"):
-        res = resultat(True, "nixos", warnings=alertes)
-        res["nix"] = f'systemd.user.extraConfig = "DefaultLimitNOFILE={soft}:{hard}";'
-        return res
-    plan, files = system_swap._installer_fichier(
+        return resultat(
+            True,
+            "nixos",
+            details,
+            warnings=alertes,
+            nix=(f'systemd.user.extraConfig = "DefaultLimitNOFILE={soft}:{hard}";'),
+        )
+    plan, files = system_plan.installer_fichier(
         etat,
         dossier_tmp,
         os.path.basename(DROPIN_SESSION),
@@ -750,8 +726,8 @@ def plan_session(etat, soft, hard, dossier_tmp, stamp):
         stamp,
     )
     details["revert"] = [["sudo", "rm", "-f", DROPIN_SESSION]]
-    if system_swap._existe(etat, DROPIN_SESSION):
+    if system_plan.existe(etat, DROPIN_SESSION):
         details["revert"].append(
             ["sudo", "mv", f"{DROPIN_SESSION}.bak-{stamp}", DROPIN_SESSION]
         )
-    return resultat(True, plan=plan, files=files, warnings=alertes)
+    return resultat(details=details, plan=plan, files=files, warnings=alertes)

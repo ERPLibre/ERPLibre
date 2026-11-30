@@ -39,7 +39,7 @@ import shlex
 import shutil
 import time
 
-from script.todo import system_cpu
+from script.todo import system_cpu, system_plan
 from script.todo.system_diagnostic import commande, desechapper, lire, memoire
 
 KIO = 1024
@@ -491,9 +491,7 @@ def lire_ini(texte):
     return sections
 
 
-def _sous(racine, chemin):
-    """`chemin` absolu, lu sous `racine`."""
-    return os.path.join(racine, chemin.lstrip("/"))
+_sous = system_plan.sous
 
 
 def config_zram_generator(racine="/"):
@@ -972,8 +970,7 @@ def refus_conteneur(etat):
     return None
 
 
-def _existe(etat, chemin):
-    return os.path.lexists(_sous(etat.get("racine", "/"), chemin))
+_existe = system_plan.existe
 
 
 # Sur btrfs, le répertoire racine de chaque sous-volume porte cet inode.
@@ -1348,16 +1345,7 @@ def contenu_zramswap(texte, taille, algorithme=ALGORITHME_ZRAM, priorite=PRIORIT
     return "\n".join(sortie) + "\n"
 
 
-def _installer_fichier(etat, dossier_tmp, nom_tmp, dest, contenu, stamp):
-    """(plan, files) qui remplacent le fichier de root `dest` par
-    `contenu` : une copie de sauvegarde s'il existe, puis « sudo install »
-    depuis un fichier temporaire de l'utilisateur."""
-    tmp = os.path.join(dossier_tmp, nom_tmp)
-    plan = []
-    if _existe(etat, dest):
-        plan.append(["sudo", "cp", "-a", dest, f"{dest}.bak-{stamp}"])
-    plan.append(["sudo", "install", "-D", "-m", "0644", tmp, dest])
-    return plan, {tmp: contenu}
+_installer_fichier = system_plan.installer_fichier
 
 
 def _plan_paquet(etat, paquets):

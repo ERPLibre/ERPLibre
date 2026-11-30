@@ -14,7 +14,11 @@ import re
 import subprocess
 from datetime import datetime
 
-from script.todo import system_conf, system_cpu, system_swap
+from script.todo import system_conf, system_cpu, system_plan
+
+# Noms nus, comme system_fd : un test qui relit les codes dans l'AST les
+# trouve par func.id.
+from script.todo.system_plan import refus, resultat
 
 # Identifiant syslog du service de surveillance : ses propres lignes citent
 # les motifs recherchés et se retrouveraient sinon dans les résultats.
@@ -365,21 +369,9 @@ def persistant(etat):
     )
 
 
-def _plan(ok, reason=None, details=None, **kw):
-    return {
-        "ok": ok,
-        "reason": reason,
-        "details": details or {},
-        "plan": kw.get("plan", []),
-        "files": kw.get("files", {}),
-        "warnings": kw.get("warnings", []),
-        "nix": kw.get("nix"),
-    }
-
-
 def plan_persistance(etat, max_use="500M", *, dossier_tmp, stamp):
     """Plan qui rend le journal persistant et en plafonne la taille, au
-    format de system_swap. `dossier_tmp` reçoit les fichiers que « sudo
+    format de system_plan. `dossier_tmp` reçoit les fichiers que « sudo
     install » relit : l'appelant le crée privé, jamais dans le /tmp
     partagé où son chemin se devinerait. `stamp` date les sauvegardes
     `.bak-`. `max_use` suit `^[0-9]+[KMG]$`, sinon reason
@@ -393,7 +385,7 @@ def plan_persistance(etat, max_use="500M", *, dossier_tmp, stamp):
     Sous NixOS, reason « nixos » et nix porte l'extrait."""
     m = _RE_TAILLE.match(max_use or "")
     if not m:
-        return _plan(False, "bad-size")
+        return refus("bad-size")
     octets = int(m.group(1)) * _UNITES[m.group(2)]
     alertes = []
     if persistant(etat):
@@ -402,7 +394,7 @@ def plan_persistance(etat, max_use="500M", *, dossier_tmp, stamp):
     if libre is not None and libre < 4 * octets:
         alertes.append({"code": "low-space"})
     if etat.get("nix"):
-        return _plan(
+        return resultat(
             True,
             "nixos",
             warnings=alertes,
@@ -414,7 +406,7 @@ def plan_persistance(etat, max_use="500M", *, dossier_tmp, stamp):
     plan, files = [], {}
     ecrit = etat.get("storage") in ("volatile", "none")
     if ecrit:
-        p, f = system_swap._installer_fichier(
+        p, f = system_plan.installer_fichier(
             etat,
             dossier_tmp,
             os.path.basename(DROPIN_STORAGE),
@@ -435,7 +427,7 @@ def plan_persistance(etat, max_use="500M", *, dossier_tmp, stamp):
                 "/var/log/journal",
             ]
         )
-    p, f = system_swap._installer_fichier(
+    p, f = system_plan.installer_fichier(
         etat,
         dossier_tmp,
         os.path.basename(DROPIN_TAILLE),
@@ -447,7 +439,7 @@ def plan_persistance(etat, max_use="500M", *, dossier_tmp, stamp):
     files.update(f)
     plan.append(list(_RESTART))
     plan.append(["sudo", "journalctl", "--flush"])
-    return _plan(True, plan=plan, files=files, warnings=alertes)
+    return resultat(True, plan=plan, files=files, warnings=alertes)
 
 
 def plan_annuler_persistance(etat):
@@ -456,7 +448,7 @@ def plan_annuler_persistance(etat):
     présent donne un plan vide. Sous NixOS, reason « nixos » et nix porte
     l'extrait qui rend les défauts."""
     if etat.get("nix"):
-        return _plan(
+        return resultat(
             True,
             "nixos",
             nix=(
@@ -467,8 +459,8 @@ def plan_annuler_persistance(etat):
     plan = [
         ["sudo", "rm", "-f", d]
         for d in (DROPIN_STORAGE, DROPIN_TAILLE)
-        if system_swap._existe(etat, d)
+        if system_plan.existe(etat, d)
     ]
     if plan:
         plan.append(list(_RESTART))
-    return _plan(True, plan=plan)
+    return resultat(True, plan=plan)
