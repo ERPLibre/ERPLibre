@@ -385,6 +385,22 @@ class TestPersistance(unittest.TestCase):
         for chemin in r["files"]:
             self.assertTrue(chemin.startswith("/srv/exemple/tmp/"), chemin)
 
+    def test_plans_never_share_the_restart_command(self):
+        # La commande de redémarrage est copiée : muter un plan rendu ne
+        # change pas la constante du module.
+        avant = list(sj._RESTART)
+        r = plan_p(etat_p(storage="volatile"))
+        self.assertIsNot(r["plan"][-2], sj._RESTART)
+        r["plan"][-2].append("--muté")
+        self.assertEqual(sj._RESTART, avant)
+        with tempfile.TemporaryDirectory() as d:
+            chemin = os.path.join(d, sj.DROPIN_TAILLE.lstrip("/"))
+            os.makedirs(os.path.dirname(chemin))
+            open(chemin, "w").close()
+            r = sj.plan_annuler_persistance(etat_p(racine=d))
+        r["plan"][-1].append("--muté")
+        self.assertEqual(sj._RESTART, avant)
+
     def test_bad_size_refused(self):
         for bad in ("500", "5x", "", "1.5G", "M", "-1M"):
             r = plan_p(etat_p(nix=True), max_use=bad)

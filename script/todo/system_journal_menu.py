@@ -797,10 +797,10 @@ class SystemJournalMenuMixin:
     def _system_journal_persistance(self):
         """L'état du journal persistant, puis une action. Volatil : le
         rendre persistant ; persistant : changer son plafond de taille
-        (plan_persistance ne rend alors que le drop-in de taille et le
-        flush). Quand un drop-in d'ERPLibre existe, son retrait est un
-        second choix numéroté, jamais la suite d'un refus. Après un plan
-        réussi, l'état est relu."""
+        (plan_persistance rend alors le drop-in de taille, le
+        redémarrage de journald et le flush). Quand un drop-in d'ERPLibre
+        existe, son retrait est un second choix numéroté, jamais la suite
+        d'un refus. Après un plan réussi, l'état est relu."""
         etat = system_journal.etat_persistance()
         print("\n".join(lignes_persistance(etat)))
         if system_journal.persistant(etat):

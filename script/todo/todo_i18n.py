@@ -26149,11 +26149,12 @@ TRANSLATIONS = {
             "data_dir is not consulted."
         ),
     },
-    # Système : descripteurs de fichiers
+    # Système : protocole commun des plans
     "Confirm a second time, knowing this risk? (y/N): ": {
         "fr": "Confirmer une seconde fois, en connaissant ce risque ? (o/N) : ",
         "en": "Confirm a second time, knowing this risk? (y/N): ",
     },
+    # Système : descripteurs de fichiers
     "Process resources": {
         "fr": "Ressources des processus",
         "en": "Process resources",

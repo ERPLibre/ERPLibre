@@ -445,7 +445,7 @@ def plan_persistance(etat, max_use="500M", *, dossier_tmp, stamp):
     )
     plan += p
     files.update(f)
-    plan.append(_RESTART)
+    plan.append(list(_RESTART))
     plan.append(["sudo", "journalctl", "--flush"])
     return _plan(True, plan=plan, files=files, warnings=alertes)
 

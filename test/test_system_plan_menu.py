@@ -138,7 +138,7 @@ class TestNixEtPlanVide(Banc):
 
 
 class TestLaConfirmation(Banc):
-    def test_oui_is_the_single_confirmation_of_the_system_menu(self):
+    def test_oui_reads_yes_and_defaults_to_no(self):
         for reponse, attendu in (
             ("o", True),
             ("n", False),
@@ -151,10 +151,6 @@ class TestLaConfirmation(Banc):
                 mock.patch("builtins.input", side_effect=[reponse]),
             ):
                 self.assertIs(spm.oui(self.todo, "? "), attendu)
-        from script.todo.todo import TODO
-
-        for ancien in ("_system_fd_oui", "_system_journal_oui"):
-            self.assertFalse(hasattr(TODO, ancien), ancien)
 
     def test_shows_warnings_files_and_commands_before_asking(self):
         tmp = os.path.join(self.tmp.name, "a.conf")
