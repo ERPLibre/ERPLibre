@@ -64,6 +64,32 @@ class TestTheGeneratedScript(unittest.TestCase):
     def test_apply_lifts_the_guard(self):
         self.assertIn("DRY = False", repair.build_script(dry_run=False))
 
+    def test_the_cache_is_cleared_on_every_version(self):
+        # Le registre d'Odoo 13 à 16 n'a que clear_caches(), celui de 17
+        # et plus que clear_cache() : le script, poussé au palier 13,
+        # doit trouver l'un ou l'autre.
+        code = repair.build_script(dry_run=False)
+        debut = code.index('getattr(env.registry, "clear_cache"')
+        fin = code.index(")()", debut) + 3
+        expression = code[code.rindex("(", 0, debut) : fin]
+
+        class Registre13:
+            vide = False
+
+            def clear_caches(self):
+                self.vide = True
+
+        class Registre17:
+            vide = False
+
+            def clear_cache(self):
+                self.vide = True
+
+        for registre in (Registre13(), Registre17()):
+            env = type("Env", (), {"registry": registre})()
+            eval(expression, {"env": env})
+            self.assertTrue(registre.vide, type(registre).__name__)
+
     def test_the_script_is_valid_python(self):
         for dry in (True, False):
             ast.parse(repair.build_script(dry_run=dry))
