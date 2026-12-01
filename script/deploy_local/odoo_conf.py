@@ -33,6 +33,7 @@ from .common import (
     ProbeError,
     Secret,
     ValidationError,
+    check_abs_path,
     check_ip,
     check_line_value,
     odoo_major,
@@ -547,6 +548,8 @@ def build_edit(
     admin_passwd_hash: Optional[str] = None,
     db_name: Optional[str] = None,
     docker_internal: bool = False,
+    logfile: Optional[str] = None,
+    log_handler: Optional[List[str]] = None,
 ) -> ConfEdit:
     """Le ConfEdit d'un ensemble de réglages ; None laisse une clé intacte.
 
@@ -556,7 +559,10 @@ def build_edit(
     jamais écrit. `docker_internal` ignore ports et interface : dans un
     conteneur, Odoo écoute toujours sur 8069/8072, seuls les ports publiés
     changent. Un queue_job désactivé ne retire rien : le module peut venir
-    de l'opérateur.
+    de l'opérateur. `logfile` est un chemin absolu (« "" » retire la
+    clé) ; `log_handler` est la liste COMPLÈTE, écrite telle quelle,
+    séparée par des virgules : l'appelant y ajoute ce qu'il veut à la
+    liste actuelle.
     """
     odoo_major(odoo_version)
     edit = ConfEdit()
@@ -614,6 +620,20 @@ def build_edit(
             edit.unset_options.append("db_name")
         else:
             options["db_name"] = check_line_value(db_name.strip())
+
+    if logfile is not None:
+        if logfile.strip() == "":
+            edit.unset_options.append("logfile")
+        else:
+            options["logfile"] = check_abs_path(check_line_value(logfile))
+
+    if log_handler is not None:
+        handlers = [check_line_value(str(h)).strip() for h in log_handler]
+        if any("," in h or not h for h in handlers):
+            raise ValidationError(
+                "Invalid log handler: {value}", value=",".join(handlers)
+            )
+        options["log_handler"] = ",".join(handlers)
 
     for value in options.values():
         check_line_value(value)
@@ -728,4 +748,12 @@ def summary(text: str, odoo_version: str) -> Dict[str, object]:
         },
         "has_gevent_port": conf.has(OPTIONS, "gevent_port"),
         "admin_passwd": passwd_state,
+        "logfile": _read_text(conf, "logfile"),
+        "log_level": _read_text(conf, "log_level"),
+        "log_handler": [
+            h.strip()
+            for h in (_read_text(conf, "log_handler") or "").split(",")
+            if h.strip()
+        ],
+        "syslog": _read_bool(conf, "syslog"),
     }

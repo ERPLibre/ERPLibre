@@ -68,6 +68,8 @@ ODOO_ARG_RE = re.compile(
 # L'image que le runner remplace, au moment d'appliquer, par celle que la
 # construction locale vient de produire. validate() l'accepte telle quelle.
 IMAGE_PLACEHOLDER = "@image"
+# Pilotes de journal qu'écrit render_compose : None garde celui du moteur.
+LOG_DRIVERS = (None, "journald")
 
 # Un dépôt d'image en minuscules (un port de registre compris), puis une
 # étiquette où Docker admet les majuscules (« 1.8.0_ALPHA_odoo_18.0_… »),
@@ -150,6 +152,7 @@ class ComposeSpec:
     init_cmd: str = ""
     mount_addons: bool = True
     selinux_label: bool = False
+    log_driver: Optional[str] = None
 
     def validate(self) -> "ComposeSpec":
         """Rend self si chaque champ peut aller dans un fichier, sinon lève.
@@ -179,6 +182,10 @@ class ComposeSpec:
             )
         self.ports.validate()
         self.bind = check_ip(self.bind)
+        if self.log_driver not in LOG_DRIVERS:
+            raise ValidationError(
+                "Invalid log driver: {driver}", driver=self.log_driver
+            )
         for arg in self.odoo_args:
             check_odoo_arg(arg)
         for value in env_values(self).values():
@@ -194,6 +201,7 @@ class ComposeSpec:
             "mount_addons": self.mount_addons,
             "selinux_label": self.selinux_label,
             "xmlrpcs": self.ports.xmlrpcs is not None,
+            "log_driver": self.log_driver,
         }
 
     def to_dict(self) -> dict:
@@ -214,6 +222,7 @@ class ComposeSpec:
             "init_cmd": self.init_cmd,
             "mount_addons": self.mount_addons,
             "selinux_label": self.selinux_label,
+            "log_driver": self.log_driver,
         }
 
     @classmethod
@@ -322,8 +331,18 @@ def render_compose(spec: ComposeSpec) -> str:
     )
     if conf:
         lines.append("      - ./odoo.conf:%s%s" % (CONTAINER_CONF, ro))
+    lines.append("    restart: unless-stopped")
+    if spec.log_driver == "journald":
+        # Le journal de l'hôte reçoit les lignes d'Odoo sous une étiquette
+        # par projet : la prison fail2ban du workspace la filtre par
+        # CONTAINER_TAG.
+        lines += [
+            "    logging:",
+            "      driver: journald",
+            "      options:",
+            '        tag: "erplibre-${COMPOSE_PROJECT_NAME}"',
+        ]
     lines += [
-        "    restart: unless-stopped",
         "  %s:" % DB_SERVICE,
         "    image: ${POSTGRES_IMAGE:-%s}" % DEFAULT_DB_IMAGE,
         "    environment:",
@@ -527,11 +546,14 @@ def odoo_args(
     dbfilter: Optional[str],
     list_db: bool,
     db_name: Optional[str] = None,
+    log_handler: Optional[List[str]] = None,
 ) -> List[str]:
     """Les arguments d'Odoo de la méthode compose (ERPLIBRE_ODOO_ARGS).
 
     queue_job n'y figure que par « --load » (tuning) : ses canaux, son hôte
     et son port passent par les variables ODOO_QUEUE_JOB_* de la spec.
+    `log_handler` donne un « --log-handler=… » par entrée, dans l'ordre :
+    Odoo les applique l'un après l'autre.
     """
     args = list(tuning.cli_flags()) if tuning is not None else []
     if proxy_mode:
@@ -553,6 +575,8 @@ def odoo_args(
                 "Invalid database name: {name}", name=db_name
             )
         args.append(arg)
+    for handler in log_handler or []:
+        args.append("--log-handler=%s" % handler)
     for arg in args:
         check_odoo_arg(arg)
     return args
@@ -599,6 +623,7 @@ class ServiceInfo:
     command: List[str] = field(default_factory=list)
     volumes: List[str] = field(default_factory=list)
     command_is_text: bool = False
+    log_driver: Optional[str] = None
 
     def to_dict(self) -> dict:
         return {
@@ -610,6 +635,7 @@ class ServiceInfo:
             "command": list(self.command),
             "volumes": list(self.volumes),
             "command_is_text": self.command_is_text,
+            "log_driver": self.log_driver,
         }
 
 
@@ -772,6 +798,9 @@ def _info_from_data(data, managed: bool) -> ComposeInfo:
             volume = _parse_volume(entry)
             if volume:
                 service.volumes.append(volume)
+        logging = raw.get("logging")
+        if isinstance(logging, dict):
+            service.log_driver = _scalar_text(logging.get("driver"))
         info.services[service.name] = service
     return info
 
@@ -1031,6 +1060,23 @@ def _flags(argv: List[str]) -> Dict[str, str]:
     return flags
 
 
+def _log_handlers(argv: List[str]) -> List[str]:
+    """Chaque valeur de « --log-handler », option qu'Odoo cumule (là où
+    `_flags` ne garde que la dernière), virgules dépliées."""
+    out: List[str] = []
+    words = list(argv)
+    for i, arg in enumerate(words):
+        value = None
+        if arg.startswith("--log-handler="):
+            value = arg.split("=", 1)[1]
+        elif arg == "--log-handler" and i + 1 < len(words):
+            value = words[i + 1]
+        for item in (value or "").split(","):
+            if item.strip():
+                out.append(item.strip())
+    return out
+
+
 def _int_or_none(value) -> Optional[int]:
     try:
         return int(str(value).strip())
@@ -1121,6 +1167,8 @@ def summarize(info: ComposeInfo, env: Dict[str, str]) -> Dict[str, object]:
         "pip_extra_erplibre": "",
         "init_cmd": "",
         "env_refs": [],
+        "log_driver": None,
+        "log_handler": [],
     }
     db = info.services.get(DB_SERVICE)
     if db is not None and db.image:
@@ -1128,6 +1176,7 @@ def summarize(info: ComposeInfo, env: Dict[str, str]) -> Dict[str, object]:
     if service is None:
         return result
     result["env_refs"] = env_refs(service)
+    result["log_driver"] = service.log_driver
     if service.image:
         image = substitute(service.image, env)
         result["image"] = image or None
@@ -1159,6 +1208,7 @@ def summarize(info: ComposeInfo, env: Dict[str, str]) -> Dict[str, object]:
         argv = [substitute(x, env) for x in service.command]
     flags = _flags(argv)
     result["flags"] = flags
+    result["log_handler"] = _log_handlers(argv)
     compose_method = result["config_method"] == "compose"
     result["workers"] = _int_or_none(flags.get("workers"))
     result["dbfilter"] = flags.get("db_filter")

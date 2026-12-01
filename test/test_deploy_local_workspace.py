@@ -35,6 +35,8 @@ from unittest import mock
 from script.deploy_local import (
     common,
     compose,
+    fail2ban,
+    firewall,
     nginx_vhost,
     odoo_conf,
     workspace,
@@ -1181,6 +1183,129 @@ class TestRecordSerialisation(unittest.TestCase):
         self.assertEqual(data["warnings"][0]["params"]["port"], 8169)
         back = workspace.WorkspaceRecord.from_dict(data)
         self.assertEqual(back, record)
+
+
+class TestHostSecurity(unittest.TestCase):
+    """État du pare-feu et de fail2ban de l'hôte, alertes d'exposition."""
+
+    def record(self, **kw):
+        values = dict(
+            path=DOCKER_WS,
+            mode="docker",
+            ports={"http": 8269, "longpolling": 8272, "xmlrpcs": None},
+            bind="0.0.0.0",
+            nginx=[{"path": "/etc/nginx/conf.d/erp.example.test.conf"}],
+        )
+        values.update(kw)
+        return workspace.WorkspaceRecord(**values)
+
+    def test_rootful_docker_published_behind_nginx(self):
+        fw = firewall.FirewallFacts()
+        alerts = workspace.exposure_alerts([self.record()], fw, docker_facts())
+        self.assertEqual([8269, 8272], [a.params["port"] for a in alerts])
+        self.assertIn("bypasses the firewall", alerts[0].key)
+        self.assertEqual(DOCKER_WS, alerts[0].params["path"])
+        loopback = self.record(bind="127.0.0.1")
+        self.assertEqual(
+            [], workspace.exposure_alerts([loopback], fw, docker_facts())
+        )
+        no_nginx = self.record(nginx=[])
+        self.assertEqual(
+            [], workspace.exposure_alerts([no_nginx], fw, docker_facts())
+        )
+
+    def test_rootless_and_git_follow_the_listeners(self):
+        fw = firewall.FirewallFacts(
+            listen=[("0.0.0.0", 8269), ("127.0.0.1", 8272), ("::", 8269)]
+        )
+        alerts = workspace.exposure_alerts(
+            [self.record()], fw, docker_facts(rootless=True)
+        )
+        self.assertEqual(
+            [("0.0.0.0", 8269), ("::", 8269)],
+            [(a.params["address"], a.params["port"]) for a in alerts],
+        )
+        self.assertIn("listens on", alerts[0].key)
+        git = self.record(path=GIT_WS, mode="git", bind=None)
+        state = {
+            "schema": 1,
+            "backend": "ufw",
+            "rules": [{"role": "odoo-closed", "action": "deny", "port": 8269}],
+        }
+        closed = firewall.FirewallFacts(
+            listen=fw.listen, ufw_active=True, state=state
+        )
+        self.assertEqual([], workspace.exposure_alerts([git], closed))
+
+    def test_host_security_with_a_fake_runner(self):
+        class Probing:
+            def __init__(self):
+                self.calls = []
+
+            def capture(self, argv, *, sudo=False, timeout=10, stdin=None):
+                self.calls.append((list(argv), sudo, stdin))
+                if argv == firewall.SSH_CONNECTION_ARGV:
+                    return 0, "ssh_connection="
+                if stdin == firewall.PROBE_SCRIPT:
+                    return 0, "priv=0\nufw=1\nufw_enabled=1\n"
+                if stdin == fail2ban.PROBE_SCRIPT:
+                    return 0, "priv=0\ninstalled=1\nrunning=active\n"
+                raise AssertionError(argv)
+
+        runner = Probing()
+        sec = workspace.host_security(
+            runner, [self.record()], docker_facts(), privileged=False
+        )
+        self.assertFalse(any(sudo for _a, sudo, _s in runner.calls))
+        self.assertEqual("ufw", sec.backend)
+        self.assertTrue(sec.active)
+        keys = [m.key for m in sec.lines()]
+        self.assertIn("Firewall: {backend}, active", keys)
+        self.assertIn("fail2ban: running", keys)
+        self.assertEqual(2, len(sec.alerts))
+        data = json.loads(json.dumps(sec.to_dict()))
+        self.assertEqual("ufw", data["backend"])
+        self.assertEqual(len(keys), len(data["lines"]))
+
+    def test_two_active_firewalls_leave_the_backend_unknown(self):
+        class Both:
+            def capture(self, argv, *, sudo=False, timeout=10, stdin=None):
+                if stdin == firewall.PROBE_SCRIPT:
+                    return (
+                        0,
+                        "priv=1\nufw=1\nufw_enabled=1\n"
+                        "firewalld=1\nfirewalld_state=1\n",
+                    )
+                return 0, ""
+
+        sec = workspace.host_security(Both(), [], docker_facts())
+        self.assertIsNone(sec.backend)
+        self.assertIsNone(sec.active)
+
+    def test_record_log_fields(self):
+        host = FakeHost()
+        conf = GIT_CONF.replace(
+            "proxy_mode = True\n",
+            "proxy_mode = True\nlog_level = warn\n"
+            "log_handler = :INFO,werkzeug:WARNING\n",
+        )
+        add_git_workspace(host, conf=conf)
+        record = workspace.inspect(GIT_WS, host.probe(), live=False)
+        self.assertEqual("warn", record.log_level)
+        self.assertEqual([":INFO", "werkzeug:WARNING"], record.log_handler)
+        self.assertIsNone(record.logfile)
+        back = workspace.WorkspaceRecord.from_dict(
+            json.loads(json.dumps(record.to_dict()))
+        )
+        self.assertEqual(record.log_handler, back.log_handler)
+
+    def test_record_compose_log_driver(self):
+        host = FakeHost()
+        add_docker_workspace(host, spec=compose_spec(log_driver="journald"))
+        record = workspace.inspect(
+            DOCKER_WS, host.probe(docker_facts()), live=False
+        )
+        self.assertEqual("journald", record.compose_settings["log_driver"])
 
 
 if __name__ == "__main__":
