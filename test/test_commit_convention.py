@@ -72,7 +72,10 @@ class TestClassifyProject(unittest.TestCase):
         self.assertEqual(classify_project(attrs)[0], OCA)
 
     def test_third_party_fork_is_erplibre(self):
-        attrs = {"remote": "Exemple_origin_Tiers", "fork-upstream-remote": "Tiers"}
+        attrs = {
+            "remote": "Exemple_origin_Tiers",
+            "fork-upstream-remote": "Tiers",
+        }
         self.assertEqual(classify_project(attrs)[0], ERPLIBRE)
 
 
@@ -85,7 +88,9 @@ class TestClassifyUrls(unittest.TestCase):
         )
 
     def test_ocb_is_odoo(self):
-        self.assertEqual(classify_urls(["git@github.com:OCA/OCB.git"])[0], ODOO)
+        self.assertEqual(
+            classify_urls(["git@github.com:OCA/OCB.git"])[0], ODOO
+        )
 
     def test_oca_ssh_is_oca(self):
         self.assertEqual(
@@ -109,7 +114,9 @@ class TestClassifyCheckout(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root)
         (self.root / "manifest").mkdir()
-        (self.root / "manifest" / "git_manifest_exemple.xml").write_text(MANIFEST)
+        (self.root / "manifest" / "git_manifest_exemple.xml").write_text(
+            MANIFEST
+        )
         (self.root / "manifest" / "casse.xml").write_text("<manifest>")
         _git_init(self.root)
 
