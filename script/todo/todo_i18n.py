@@ -14926,6 +14926,10 @@ TRANSLATIONS = {
         "fr": "Le serveur n'a jamais répondu sur",
         "en": "The server never answered on",
     },
+    "The cached sitemap could not be cleared:": {
+        "fr": "Le sitemap en cache n'a pas pu être effacé :",
+        "en": "The cached sitemap could not be cleared:",
+    },
     "Could not read": {
         "fr": "Impossible de lire",
         "en": "Could not read",
