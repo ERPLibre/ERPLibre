@@ -262,6 +262,57 @@ class TestTheCommandLine(unittest.TestCase):
         self.assertIn("⚠", buf.getvalue())
         self.assertNotIn("Traceback", buf.getvalue())
 
+    def _main(self, mobile, *options):
+        import contextlib
+        import io
+
+        argv = ["check_bundle_transfer.py", str(mobile), *options]
+        buf = io.StringIO()
+        with unittest.mock.patch.object(sys, "argv", argv):
+            with contextlib.redirect_stdout(buf):
+                code = cbt.main()
+        return code, buf.getvalue()
+
+    def test_the_default_threshold_refuses_a_small_transfer(self):
+        """Sans --min-files, MIN_FILES s'applique : quatre fichiers ne sont
+        pas un transfert."""
+        with tempfile.TemporaryDirectory() as d:
+            code, sortie = self._main(build_bundle(Path(d)))
+        self.assertEqual(1, code)
+        self.assertIn(f"au moins {cbt.MIN_FILES}", sortie)
+
+    def test_min_files_admits_a_reduced_manifest(self):
+        """Un manifeste réduit à quelques dépôts passe sous --min-files 1, et
+        chacun de ses fichiers promis reste relu."""
+        with tempfile.TemporaryDirectory() as d:
+            mobile = build_bundle(Path(d))
+            code, sortie = self._main(mobile, "--min-files", "1")
+        self.assertEqual(0, code, sortie)
+        self.assertIn("1 dépôts, 4 fichiers", sortie)
+
+    def test_min_files_still_refuses_an_empty_transfer(self):
+        """Le seuil abaissé à 1 refuse encore un manifest.json vide, ce que
+        produit une compilation qui n'a trouvé aucun des dépôts choisis."""
+        with tempfile.TemporaryDirectory() as d:
+            mobile = build_bundle(Path(d))
+            (mobile / "dist" / "repos" / "manifest.json").write_text("[]")
+            code, sortie = self._main(mobile, "--min-files", "1")
+        self.assertEqual(1, code)
+        self.assertIn("transfert trop maigre", sortie)
+
+    def test_min_files_below_one_is_a_usage_error(self):
+        """Zéro accepterait un transfert vide : argparse le refuse."""
+        import contextlib
+        import io
+
+        for valeur in ("0", "-3", "beaucoup"):
+            with self.subTest(valeur=valeur):
+                with tempfile.TemporaryDirectory() as d:
+                    with contextlib.redirect_stderr(io.StringIO()):
+                        with self.assertRaises(SystemExit) as fin:
+                            self._main(Path(d), "--min-files", valeur)
+                self.assertEqual(2, fin.exception.code)
+
 
 def build_archive_bundle(tmp: Path, sources=None, *, ghost=None, file_count=None):
     """Fabrique un faux bundle en ARCHIVE, et la source qui va avec.

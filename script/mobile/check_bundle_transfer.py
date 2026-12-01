@@ -20,6 +20,11 @@ Ce script VÉRIFIE ce transfert, et il est fait pour être exécuté par
 l'installation comme à la main :
 
     ./script/mobile/check_bundle_transfer.py [racine_du_dépôt_mobile]
+        [--workspace RACINE_ERPLIBRE] [--min-files N]
+
+`--min-files` abaisse le seuil sous lequel le transfert est dit vide : un
+manifeste réduit à quelques dépôts en porte légitimement moins de MIN_FILES.
+Le seuil reste au moins 1, et chaque fichier promis est prouvé quel qu'il soit.
 
 Il échoue quand le transfert est vide, quand un conteneur manque, quand un
 index promet un fichier que son conteneur n'a pas, ou quand les octets relus
@@ -264,6 +269,20 @@ def check(mobile_root: Path, workspace: Path = None, min_files: int = None) -> d
     return report
 
 
+def _seuil(texte: str) -> int:
+    """Le seuil de --min-files : un entier d'au moins 1. Zéro accepterait un
+    transfert vide, la panne même que ce script existe pour dire."""
+    try:
+        valeur = int(texte)
+    except ValueError:
+        valeur = 0
+    if valeur < 1:
+        raise argparse.ArgumentTypeError(
+            f"entier d'au moins 1 attendu : {texte!r}"
+        )
+    return valeur
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -277,11 +296,20 @@ def main() -> int:
         default="",
         help="racine ERPLibre, pour comparer un échantillon à la source",
     )
+    parser.add_argument(
+        "--min-files",
+        type=_seuil,
+        default=MIN_FILES,
+        help=(
+            "fichiers en dessous desquels le transfert est dit vide"
+            f" (défaut : {MIN_FILES} ; 1 pour un manifeste réduit)"
+        ),
+    )
     args = parser.parse_args()
     root = Path(args.mobile_root)
     ws = Path(args.workspace) if args.workspace else None
     try:
-        rep = check(root, ws)
+        rep = check(root, ws, args.min_files)
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
         print(f"   ⚠ transfert des dépôts : {exc}")
         return 1

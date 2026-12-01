@@ -5,12 +5,36 @@
 # manifest tar.gz, the workspace-root bundle, etc). Drop in any of these
 # env vars to trim the dev iteration cycle. Stack as needed.
 #
-# ── 1. Skip the 138-repo manifest bundle ─────────────────────────────────
-# Saves ~15 s of vite build + ~180 MB of APK assets. The Code tool's
-# 'browse a manifest repo' flow fail-softs (BundleNotShippedError) until
-# you rebuild without this flag.
+# ── 1. Skip the manifest repos bundle ────────────────────────────────────
+# Saves the vite build time spent archiving every manifest repo. The
+# Code tool's 'browse a manifest repo' flow fail-softs
+# (BundleNotShippedError). The bundle verifier is skipped too: an empty
+# manifest.json is then the expected result, not a failed transfer.
 #
 #   BUNDLE_SKIP_REPOS=1 ./mobile/compile_and_run.sh
+#
+# ── 1b. Bundle only some repos ───────────────────────────────────────────
+# vite reads the manifest at ERPLIBRE_MANIFEST_PATH instead of
+# .repo/local_manifests/erplibre_manifest.xml, and takes
+# dirname(manifest)/../.. as the root of the repo paths: a reduced
+# manifest therefore lives two levels under the ERPLibre root
+# (TODO › Run › Mobile writes mobile/.bundle/manifest.xml). The bundle
+# verifier then accepts any non-empty transfer (--min-files 1).
+#
+#   ERPLIBRE_MANIFEST_PATH="$PWD/mobile/.bundle/manifest.xml" \
+#       ORG_GRADLE_PROJECT_slimApk=false ./mobile/compile_and_run.sh
+#
+# ── 1c. Keep the code sources in the APK ─────────────────────────────────
+# android/app/build.gradle builds a "slim" APK by default: it leaves out
+# repos/ (the manifest repos archives) AND repo/ (the app's own source,
+# Code › Bundle › Mobile), whatever vite bundled. The gradle property
+# slimApk=false keeps both; `npx cap run android` passes no property, but
+# gradle reads it from ORG_GRADLE_PROJECT_slimApk in the environment. With
+# every manifest repo, the APK weighs hundreds of MB, over 1 GB on a full
+# manifest, and the phone may refuse the install.
+#
+#   BUNDLE_SKIP_REPOS=1 ORG_GRADLE_PROJECT_slimApk=false \
+#       ./mobile/compile_and_run.sh
 #
 # ── 2. Skip the workspace-root bundle ────────────────────────────────────
 # Saves ~3 s of vite build + ~28 MB of APK assets. The Code tool's
@@ -49,8 +73,8 @@
 #
 # ─────────────────────────────────────────────────────────────────────────
 # 🚀 Ligne magique pour la boucle dev la plus serrée
-# (no manifest, no workspace, no whisper, arm64 only — APK ~25 MB,
-# install ≈ 5 s, build ≈ 5 s) :
+# (no manifest, no workspace, no whisper, arm64 only, slim APK, bundle
+# verifier skipped since nothing is transferred) :
 #
 #   BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_WHISPER=1 BUNDLE_SKIP_ERPLIBRE=1 \
 #       ./mobile/compile_and_run.sh
@@ -95,7 +119,20 @@ npm run build || exit 1
 #
 # Même vérification que l'installation d'une VM, même script : une seule
 # autorité.
-"${WORKSPACE}/script/mobile/check_bundle_transfer.py" . --workspace "${WORKSPACE}" || exit 1
+#
+# Sous BUNDLE_SKIP_REPOS=1, manifest.json est vide PAR CHOIX : le vérifier le
+# refuserait comme un transfert vide. Un manifeste réduit
+# (ERPLIBRE_MANIFEST_PATH) porte moins que le plancher d'un manifeste complet
+# sans être vide : le seuil tombe à 1, et chaque fichier promis reste prouvé.
+if [[ "${BUNDLE_SKIP_REPOS:-}" == "1" ]]; then
+  echo "BUNDLE_SKIP_REPOS=1 : aucun dépôt transféré, vérification du transfert sautée."
+else
+  SEUIL=()
+  if [[ -n "${ERPLIBRE_MANIFEST_PATH:-}" ]]; then
+    SEUIL=(--min-files 1)
+  fi
+  "${WORKSPACE}/script/mobile/check_bundle_transfer.py" . --workspace "${WORKSPACE}" "${SEUIL[@]}" || exit 1
+fi
 
 npx cap sync || exit 1
 
