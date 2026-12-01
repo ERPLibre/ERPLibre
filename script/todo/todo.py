@@ -1381,6 +1381,8 @@ class TODO(
         "prompt_execute_deploy_ssh": "SSH",
         "prompt_execute_deploy_local": "Local deploy",
         "_deploy_local_workspace_menu": "Workspace",
+        "_deploy_local_firewall": "Firewall",
+        "_deploy_local_fail2ban": "fail2ban",
         "prompt_execute_qemu_cache": "QEMU cache",
         "_cache_service": "Service",
         "_cache_tests": "Tests",

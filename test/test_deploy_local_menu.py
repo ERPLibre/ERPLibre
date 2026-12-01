@@ -6,16 +6,20 @@ fait-il que ce que l'opérateur a confirmé ?
 
 Deux familles d'épreuves :
 
-- le câblage, lu dans l'arbre : l'entrée du menu Déploiement et les vingt
-  entrées du sous-menu ont chacune la branche qui appelle leur méthode, les
-  numéros se suivent, et chaque méthode existe sur TODO ;
+- le câblage, lu dans l'arbre : l'entrée du menu Déploiement, les
+  vingt-deux entrées du sous-menu et celles des sous-menus Pare-feu et
+  fail2ban ont chacune la branche qui appelle leur méthode, les numéros se
+  suivent, et chaque méthode existe sur TODO ;
 - quelques actions jouées de bout en bout, réponses écrites d'avance sur
   click.prompt, click.confirm et getpass, avec un exécuteur factice : rien
   ne tourne, ni sudo, ni réseau, ni conteneur. L'exécuteur ne fait que
-  retenir les plans qu'on lui demande d'appliquer.
+  retenir les plans qu'on lui demande d'appliquer. L'état du pare-feu et
+  de fail2ban vient de faits écrits d'avance (`host_security` remplacé),
+  jamais de l'hôte qui lance les tests.
 
 Les valeurs sont inventées : domaine en example.test, utilisateur
-« exemple », jeton « jeton-invente-… ».
+« exemple », jeton « jeton-invente-… », adresses des plages de
+documentation (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24).
 """
 
 import ast
@@ -29,10 +33,20 @@ from unittest import mock
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))
 
-from script.deploy_local import dns_record, dockerhub  # noqa: E402
+from script.deploy_local import (  # noqa: E402
+    dns_record,
+    dockerhub,
+    fail2ban,
+    firewall,
+)
 from script.deploy_local import runner as runner_mod  # noqa: E402
 from script.deploy_local import workspace as workspace_mod  # noqa: E402
-from script.deploy_local.common import HostFacts, Secret  # noqa: E402
+from script.deploy_local.common import (  # noqa: E402
+    HostFacts,
+    Message,
+    Secret,
+    ValidationError,
+)
 from script.deploy_local.workspace import WorkspaceRecord  # noqa: E402
 from script.todo import deploy_local_menu  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
@@ -41,6 +55,10 @@ TODO_PY = RACINE / "script" / "todo" / "todo.py"
 MENU_PY = RACINE / "script" / "todo" / "deploy_local_menu.py"
 
 JETON = "jeton-invente-0123456789abcdef"
+
+# La langue de l'interface vient de la configuration de TODO : une sortie
+# se compare à la clé traduite, jamais au texte anglais.
+T = deploy_local_menu.t
 
 
 # --------------------------------------------------------------------------- #
@@ -188,6 +206,8 @@ class TestSousMenu(unittest.TestCase):
             "_deploy_local_dbfilter",
             None,
         ),
+        "Local deploy - Firewall": ("_deploy_local_firewall", None),
+        "Local deploy - fail2ban": ("_deploy_local_fail2ban", None),
         "Local deploy - nginx vhost": ("_deploy_local_nginx", None),
         "Local deploy - SSL certificate": ("_deploy_local_ssl", None),
         "Local deploy - Cloudflare API key": (
@@ -222,6 +242,42 @@ class TestSousMenu(unittest.TestCase):
         numeros = sorted(int(n) for n in branches if n.isdigit() and n != "0")
         self.assertEqual(numeros, list(range(1, len(libelles) + 1)))
 
+    def test_le_menu_d_un_workspace_mene_au_pare_feu_et_a_fail2ban(self):
+        libelles, branches = cablage(MENU_PY, "_deploy_local_workspace_menu")
+        for libelle, methode in (
+            ("Local deploy - Firewall", "_deploy_local_firewall"),
+            ("Local deploy - fail2ban", "_deploy_local_fail2ban"),
+        ):
+            rang = str(libelles.index(libelle) + 1)
+            self.assertEqual(branches[rang][0], methode, libelle)
+
+    def test_la_configuration_precede_le_web(self):
+        libelles, _branches = cablage(MENU_PY, "prompt_execute_deploy_local")
+        rang = libelles.index
+        self.assertEqual(
+            rang("Local deploy - Firewall"),
+            rang("Local deploy - Database filter and database manager") + 1,
+        )
+        self.assertEqual(
+            rang("Local deploy - fail2ban"),
+            rang("Local deploy - Firewall") + 1,
+        )
+        self.assertEqual(
+            rang("Local deploy - nginx vhost"),
+            rang("Local deploy - fail2ban") + 1,
+        )
+
+    def test_les_actions_de_service_suivent_leurs_numeros(self):
+        """SERVICE_ACTIONS donne l'ordre des entrées de service : chaque
+        action garde le numéro que son libellé occupe."""
+        libelles, branches = cablage(MENU_PY, "prompt_execute_deploy_local")
+        for action in deploy_local_menu.SERVICE_ACTIONS:
+            libelle = "Local deploy - " + action.capitalize()
+            rang = str(libelles.index(libelle) + 1)
+            self.assertEqual(
+                branches[rang], ("_deploy_local_service", action), libelle
+            )
+
     def test_les_methodes_existent_sur_todo(self):
         for methode, _argument in self.ATTENDU.values():
             self.assertTrue(callable(getattr(TODO, methode, None)), methode)
@@ -233,6 +289,50 @@ class TestSousMenu(unittest.TestCase):
             "Local deploy",
         )
         self.assertIn("_deploy_local_workspace_menu", TODO._MENU_LABELS)
+
+
+class TestSousMenusSecurite(unittest.TestCase):
+    ATTENDU = {
+        "_deploy_local_firewall": {
+            "Local deploy - Firewall - Configure": "_dl_firewall_configure",
+            "Local deploy - Firewall - Status": "_dl_firewall_status",
+            "Local deploy - Firewall - Remove the ERPLibre rules": (
+                "_dl_firewall_remove"
+            ),
+            "Local deploy - Firewall - Roll back now": (
+                "_dl_firewall_rollback"
+            ),
+        },
+        "_deploy_local_fail2ban": {
+            "Local deploy - fail2ban - Configure": "_dl_fail2ban_configure",
+            "Local deploy - fail2ban - Status and banned IPs": (
+                "_dl_fail2ban_status"
+            ),
+            "Local deploy - fail2ban - Unban an IP": "_dl_fail2ban_unban",
+            "Local deploy - fail2ban - Remove the ERPLibre jails": (
+                "_dl_fail2ban_remove"
+            ),
+        },
+    }
+
+    def test_chaque_entree_mene_a_sa_methode(self):
+        for menu, attendu in self.ATTENDU.items():
+            libelles, branches = cablage(MENU_PY, menu)
+            self.assertEqual(libelles, list(attendu), menu)
+            for rang, libelle in enumerate(libelles, 1):
+                self.assertEqual(
+                    branches.get(str(rang)), (attendu[libelle], None), libelle
+                )
+            numeros = sorted(int(n) for n in branches if n != "0")
+            self.assertEqual(numeros, list(range(1, len(libelles) + 1)))
+
+    def test_les_methodes_existent_sur_todo(self):
+        for menu, attendu in self.ATTENDU.items():
+            self.assertTrue(callable(getattr(TODO, menu, None)), menu)
+            for methode in attendu.values():
+                self.assertTrue(
+                    callable(getattr(TODO, methode, None)), methode
+                )
 
 
 # --------------------------------------------------------------------------- #
@@ -275,6 +375,18 @@ class TestAffichage(unittest.TestCase):
         self.assertEqual(
             deploy_local_menu.premier_port_libre(8069, set()), 8069
         )
+
+    def test_lire_liste_et_ports(self):
+        self.assertEqual(
+            deploy_local_menu.lire_liste(
+                " 192.0.2.10, 203.0.113.0/24 192.0.2.10"
+            ),
+            ["192.0.2.10", "203.0.113.0/24"],
+        )
+        self.assertEqual(deploy_local_menu.lire_liste(""), [])
+        self.assertEqual(deploy_local_menu.lire_ports("22, 2222"), [22, 2222])
+        with self.assertRaises(ValidationError):
+            deploy_local_menu.lire_ports("22,ssh")
 
     def test_lire_domaines(self):
         self.assertEqual(
@@ -823,6 +935,7 @@ class TestCoutureAvecLAssistant(Banc):
         "build_plan",
         "runner",
         "resolve_secrets",
+        "security",
     }
 
     def lancer(self, retour):
@@ -926,6 +1039,360 @@ class TestRenouvellement(Banc):
             todo._deploy_local_renew(record)
         ids = [s.id for s in runner.plans[0].steps]
         self.assertIn("cert-selfsigned", ids)
+
+
+# --------------------------------------------------------------------------- #
+# Sécurité : pare-feu et fail2ban
+# --------------------------------------------------------------------------- #
+def securite(alerts=(), **fw):
+    """Un HostSecurity lu « avec sudo » : ufw installé, inactif, SSH sur
+    22, fail2ban en marche avec le journal ; `fw` remplace des champs du
+    pare-feu."""
+    valeurs = dict(
+        privileged=True,
+        ufw=True,
+        ufw_version="0.36.2",
+        ufw_enabled=False,
+        ufw_active=False,
+        ufw_default_incoming="deny",
+        ufw_ipv6=True,
+        sshd_ports=[22],
+        systemd_run=True,
+    )
+    valeurs.update(fw)
+    return workspace_mod.HostSecurity(
+        firewall=firewall.FirewallFacts(**valeurs),
+        fail2ban=fail2ban.Fail2banFacts(
+            privileged=True,
+            installed=True,
+            version="1.0.2",
+            running=True,
+            journal=True,
+            systemd_module=True,
+        ),
+        backend="ufw",
+        active=False,
+        alerts=list(alerts),
+    )
+
+
+def workspace_git_nginx():
+    """Un workspace git derrière nginx, Odoo en boucle locale, proxy_mode
+    éteint, lancé par une unité systemd."""
+    return WorkspaceRecord(
+        path="/home/exemple/erplibre_demo",
+        name="erplibre_demo",
+        mode="git",
+        odoo_version="18.0",
+        ports={"http": 8069, "longpolling": 8072, "xmlrpcs": None},
+        bind="127.0.0.1",
+        proxy_mode=False,
+        run_mode="systemd",
+        service={"unit": "erplibre_demo", "scope": "system"},
+        nginx=[{"path": "/etc/nginx/conf.d/erp.example.test.conf"}],
+        domains=["erp.example.test"],
+    )
+
+
+class BancSecurite(Banc):
+    """Banc dont `host_security` rend `self.sec` et retient ses appels."""
+
+    def setUp(self):
+        self.sec = securite()
+        patch = mock.patch.object(
+            workspace_mod, "host_security", side_effect=self._lire
+        )
+        self.lu = patch.start()
+        self.addCleanup(patch.stop)
+
+    def _lire(self, runner, records, facts, privileged=False):
+        return self.sec
+
+
+class TestPareFeu(BancSecurite):
+    def test_configurer_restreint_ssh_et_garde_le_docker_tel_quel(self):
+        runner = RunnerFactice()
+        todo = self.todo(runner)
+        docker = workspace_docker()
+        docker.nginx = [{"path": "/etc/nginx/conf.d/erp.example.test.conf"}]
+        with self.reponses(
+            prompts=["1", "22", "203.0.113.0/24"],
+            # restreindre, fermer les ports Odoo, PAS de publication en
+            # 127.0.0.1, appliquer
+            confirms=[True, True, False, True],
+            records=[docker],
+        ) as sortie:
+            todo._dl_firewall_configure()
+        self.assertTrue(self.lu.call_args.kwargs["privileged"])
+        self.assertEqual(len(runner.plans), 1)
+        plan = runner.plans[0]
+        self.assertEqual(plan.title, "Configure the firewall")
+        cfg = plan.config["firewall"]
+        self.assertEqual(cfg["ssh_allow"], ["203.0.113.0/24"])
+        self.assertEqual(cfg["ssh_ports"], [])
+        self.assertFalse(cfg["docker_bind_loopback"])
+        texte = sortie.getvalue()
+        self.assertIn(T("SSH port(s): {ports}").format(ports="22"), texte)
+        rappel = T(
+            "Only these addresses will reach SSH: keep the current one in"
+            " the list."
+        )
+        self.assertIn(rappel, texte)
+
+    def test_une_session_ssh_locale_demande_le_delai_de_la_garde(self):
+        self.sec = securite(ssh_client="198.51.100.7")
+        runner = RunnerFactice()
+        todo = self.todo(runner)
+        with self.reponses(
+            prompts=["2", "22", "15"],
+            confirms=[False, True, True],
+        ):
+            todo._dl_firewall_configure()
+        plan = runner.plans[0]
+        self.assertEqual(plan.config["firewall"]["backend"], "ufw")
+        self.assertEqual(plan.config["firewall"]["guard_minutes"], 15)
+        self.assertIn("fw-guard-confirm", [s.id for s in plan.all_steps()])
+        # La confirmation de l'accès passe par le terminal, non par défaut.
+        with mock.patch.object(
+            deploy_local_menu.click, "confirm", return_value=True
+        ) as question:
+            self.assertTrue(runner.confirm(Message("Does it work?")))
+        self.assertFalse(question.call_args.kwargs["default"])
+
+    def test_une_garde_en_attente_refuse_avant_toute_question(self):
+        self.sec = securite(rollback_armed=True)
+        runner = RunnerFactice()
+        todo = self.todo(runner)
+        with self.reponses() as sortie:
+            todo._dl_firewall_configure()
+        self.assertEqual(runner.plans, [])
+        self.assertIn("[4]", sortie.getvalue())
+
+    def test_des_faits_sans_sudo_sont_refuses(self):
+        self.sec = securite(privileged=None)
+        runner = RunnerFactice()
+        todo = self.todo(runner)
+        with self.reponses() as sortie:
+            todo._dl_firewall_configure()
+        self.assertEqual(runner.plans, [])
+        self.assertIn(
+            T("Reading the firewall state needs sudo"), sortie.getvalue()
+        )
+
+    def test_annuler_sans_garde_le_dit(self):
+        runner = RunnerFactice()
+        todo = self.todo(runner)
+        with self.reponses() as sortie:
+            todo._dl_firewall_rollback()
+        self.assertEqual(runner.plans, [])
+        self.assertIn(T("No SSH guard is pending."), sortie.getvalue())
+
+    def test_annuler_une_garde_en_attente(self):
+        self.sec = securite(rollback_armed=True, guard_pending=True)
+        runner = RunnerFactice()
+        todo = self.todo(runner)
+        with self.reponses(confirms=[True]):
+            todo._dl_firewall_rollback()
+        ids = [s.id for s in runner.plans[0].steps]
+        self.assertEqual(ids[0], "fw-guard-fire")
+
+    def test_le_sous_menu_revient_sur_zero(self):
+        todo = self.todo()
+        todo.fill_help_info = lambda choices: "menu"
+        with self.reponses(prompts=["9", "0"]) as sortie:
+            self.assertFalse(todo._deploy_local_firewall())
+        self.assertIn(T("Command not found !"), sortie.getvalue())
+
+
+class TestFail2ban(BancSecurite):
+    def test_configurer_montre_la_source_et_corrige_proxy_mode(self):
+        runner = RunnerFactice()
+        todo = self.todo(runner)
+        with self.reponses(
+            prompts=["198.51.100.0/24"],
+            # sshd, Odoo, nginx, PAS recidive, pas de CDN, réglages
+            # inchangés, corrections acceptées, appliquer
+            confirms=[True, True, True, False, False, False, True, True],
+            records=[workspace_git_nginx()],
+        ) as sortie:
+            todo._dl_fail2ban_configure()
+        texte = sortie.getvalue()
+        self.assertIn("_SYSTEMD_UNIT=erplibre_demo.service", texte)
+        self.assertIn("proxy_mode", texte)
+        self.assertIn("%(known/ignoreip)s", texte)
+        plan = runner.plans[0]
+        self.assertEqual(plan.title, "Configure fail2ban")
+        cfg = plan.config["fail2ban"]
+        self.assertEqual(cfg["ignore_ips"], ["198.51.100.0/24"])
+        self.assertFalse(cfg["recidive"])
+        self.assertTrue(cfg["fix_proxy_mode"])
+
+    def test_derriere_un_cdn_la_prison_odoo_est_sautee(self):
+        runner = RunnerFactice()
+        todo = self.todo(runner)
+        with self.reponses(
+            prompts=[""],
+            # sshd, Odoo, nginx, recidive, CDN, réglages inchangés,
+            # appliquer (aucune correction : la prison n'existe pas)
+            confirms=[True, True, True, True, True, False, True],
+            records=[workspace_git_nginx()],
+        ) as sortie:
+            todo._dl_fail2ban_configure()
+        cdn = Message(
+            "{path}: the sites go through a CDN proxy: Odoo sees its"
+            " addresses, the Odoo jail is skipped",
+            {"path": "/home/exemple/erplibre_demo"},
+        )
+        self.assertIn(cdn.render(T), sortie.getvalue())
+        self.assertTrue(runner.plans[0].config["fail2ban"]["behind_cdn"])
+
+    def test_debannir_une_adresse_de_toutes_les_prisons(self):
+        runner = RunnerFactice()
+        todo = self.todo(runner)
+        with self.reponses(prompts=["192.0.2.10", ""], confirms=[True]):
+            todo._dl_fail2ban_unban()
+        etape = runner.plans[0].steps[0]
+        self.assertEqual(etape.id, "f2b-unban")
+        self.assertEqual(
+            etape.argv, ["fail2ban-client", "unban", "192.0.2.10"]
+        )
+
+    def test_une_adresse_invalide_ne_lance_rien(self):
+        runner = RunnerFactice()
+        todo = self.todo(runner)
+        with self.reponses(prompts=["pas-une-ip"]) as sortie:
+            todo._dl_fail2ban_unban()
+        self.assertEqual(runner.plans, [])
+        self.assertIn("pas-une-ip", sortie.getvalue())
+
+
+class TestVueSecurite(BancSecurite):
+    ALERTE = Message(
+        "Odoo port {port} of {path} listens on {address} although nginx is"
+        " in front",
+        {
+            "port": 8069,
+            "path": "/home/exemple/erplibre_demo",
+            "address": "192.0.2.10",
+        },
+    )
+
+    def test_la_vue_montre_l_etat_de_l_hote_et_ses_alertes(self):
+        self.sec = securite(alerts=[self.ALERTE])
+        todo = self.todo()
+        with self.reponses(
+            prompts=["0"], records=[workspace_git_nginx()]
+        ) as sortie:
+            todo._deploy_local_view()
+        texte = sortie.getvalue()
+        self.assertIn("🛡️", texte)
+        etat = Message("Firewall: {backend}, inactive", {"backend": "ufw"})
+        self.assertIn(etat.render(T), texte)
+        self.assertIn("⚠️  " + self.ALERTE.render(T), texte)
+        self.assertFalse(self.lu.call_args.kwargs["privileged"])
+
+    def test_le_detail_montre_les_alertes_du_workspace(self):
+        autre = Message(
+            self.ALERTE.key,
+            dict(self.ALERTE.params, path="/home/exemple/erplibre_autre"),
+        )
+        self.sec = securite(alerts=[self.ALERTE, autre])
+        todo = self.todo()
+        with self.reponses() as sortie:
+            todo._dl_print_detail(workspace_git_nginx())
+        texte = sortie.getvalue()
+        self.assertIn(self.ALERTE.render(T), texte)
+        self.assertNotIn("erplibre_autre", texte)
+
+
+class TestDeploiementSecurise(BancSecurite):
+    """L'assistant demande un pare-feu : `plan_deploy` reçoit l'état lu
+    avec sudo, une seule fois pour tous les aperçus."""
+
+    def contexte(self, runner):
+        todo = self.todo(runner)
+        todo.config_file = mock.Mock()
+        todo.config_file.get_config_value.return_value = None
+        with mock.patch.object(
+            dockerhub, "list_tags_safe", return_value=([], None)
+        ):
+            with self.reponses():
+                ctx = todo._dl_form_ctx()
+        return ctx
+
+    @staticmethod
+    def config():
+        from script.deploy_local.plan import DeployConfig
+
+        return DeployConfig(
+            workspace="/home/exemple/erplibre_3",
+            firewall=firewall.FirewallConfig(),
+        )
+
+    def test_l_etat_lu_avec_sudo_sert_tous_les_apercus(self):
+        ctx = self.contexte(RunnerFactice())
+        self.assertIs(ctx["security"], self.sec)
+        with self.reponses():
+            premier = ctx["build_plan"](self.config())
+            ctx["build_plan"](self.config())
+        privilegies = [
+            c for c in self.lu.call_args_list if c.kwargs.get("privileged")
+        ]
+        self.assertEqual(len(privilegies), 1)
+        self.assertIn("fw-rules", [s.id for s in premier.all_steps()])
+
+    def test_sous_l_ecran_un_sudo_a_mot_de_passe_n_est_pas_demande(self):
+        runner = RunnerFactice()
+        runner.sudo_ready = lambda: False
+        ctx = self.contexte(runner)
+        self.sec = securite(privileged=None)
+        with self.reponses():
+            apercu = ctx["build_plan"](self.config())
+        self.assertFalse(
+            any(c.kwargs.get("privileged") for c in self.lu.call_args_list)
+        )
+        # L'aperçu reste exécutable : le pare-feu part au terminal, qui
+        # montre puis fait confirmer le plan complet.
+        ids = [s.id for s in apercu.all_steps()]
+        self.assertIn("security-deferred", ids)
+        self.assertNotIn("fw-rules", ids)
+        self.assertTrue(apercu.interactive())
+        self.assertTrue(ctx["preview"]["deferred"])
+
+    def test_le_terminal_confirme_le_plan_complet_apres_un_apercu_differe(
+        self,
+    ):
+        runner = RunnerFactice()
+        runner.sudo_ready = lambda: False
+        ctx = self.contexte(runner)
+        self.sec = securite(privileged=None)
+        with self.reponses():
+            ctx["build_plan"](self.config())
+        self.sec = securite()
+        todo = self.todo(runner)
+        lances = []
+        with mock.patch.object(todo, "_dl_form_ctx", return_value=ctx):
+            with mock.patch(
+                "script.todo.deploy_local_form.run_deploy_local_form",
+                return_value=("terminal", self.config()),
+            ):
+                with mock.patch(
+                    "script.todo.textual_setup.ensure", return_value=True
+                ):
+                    with mock.patch.object(
+                        todo,
+                        "_dl_run_plan",
+                        side_effect=lambda *a, **k: lances.append(k),
+                    ):
+                        with (
+                            mock.patch.object(
+                                todo, "_dl_form_secrets", return_value={}
+                            ),
+                            mock.patch.object(type(todo), "_dl_sudo_ticket"),
+                        ):
+                            with self.reponses():
+                                todo._deploy_local_assistant()
+        self.assertEqual([{"confirm": True}], lances)
 
 
 if __name__ == "__main__":
