@@ -2522,6 +2522,59 @@ TRANSLATIONS = {
         "fr": "🎨 Formater le code modifié",
         "en": "🎨 Format modified code",
     },
+    # Code › formatage complet d'un dépôt (script/todo/format_menu.py)
+    "Format whole repositories of the local manifest": {
+        "fr": "🧹 Formater en entier des dépôts du manifeste local",
+        "en": "🧹 Format whole repositories of the local manifest",
+    },
+    "Unreadable local manifest, skipped:": {
+        "fr": "Manifeste local illisible, sauté :",
+        "en": "Unreadable local manifest, skipped:",
+    },
+    "No repository of the local manifests exists on disk.": {
+        "fr": "Aucun dépôt des manifestes locaux n'existe sur le disque.",
+        "en": "No repository of the local manifests exists on disk.",
+    },
+    "Repositories of the local manifests:": {
+        "fr": "Dépôts des manifestes locaux :",
+        "en": "Repositories of the local manifests:",
+    },
+    "Preview: what would change, nothing is written.": {
+        "fr": "Aperçu : ce qui changerait, rien n'est écrit.",
+        "en": "Preview: what would change, nothing is written.",
+    },
+    "Nothing to format in what the norm of these repositories judges.": {
+        "fr": "Rien à formater dans ce que la norme de ces dépôts juge.",
+        "en": "Nothing to format in what the norm of these repositories judges.",
+    },
+    "A repository that declares no norm is judged on its modified lines only, never formatted whole.": {
+        "fr": (
+            "Un dépôt qui ne déclare aucune norme n'est jugé que sur ses"
+            " lignes modifiées, jamais formaté en entier."
+        ),
+        "en": (
+            "A repository that declares no norm is judged on its modified"
+            " lines only, never formatted whole."
+        ),
+    },
+    "Preview of {depot} ended with code {code}: see the refusal or the failed tool above; it is left as is.": {
+        "fr": (
+            "L'aperçu de {depot} a fini sur le code {code} : voir le refus ou"
+            " l'outil en échec ci-dessus ; il est laissé tel quel."
+        ),
+        "en": (
+            "Preview of {depot} ended with code {code}: see the refusal or"
+            " the failed tool above; it is left as is."
+        ),
+    },
+    "Would change:": {
+        "fr": "Changeraient :",
+        "en": "Would change:",
+    },
+    "Format these repositories now? (y/N): ": {
+        "fr": "Formater ces dépôts maintenant ? (o/N) : ",
+        "en": "Format these repositories now? (y/N): ",
+    },
     # todo.py hardcoded prompt_descriptions
     "mobile_lan_cleartext_warning": {
         "fr": (
@@ -4549,6 +4602,10 @@ TRANSLATIONS = {
     "files checked": {
         "fr": "fichiers vérifiés",
         "en": "files checked",
+    },
+    "not examined": {
+        "fr": "non examinés",
+        "en": "not examined",
     },
     "unreadable output": {
         "fr": "sortie illisible",

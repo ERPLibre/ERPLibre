@@ -2283,8 +2283,8 @@ class TestCodeMenuNumbering(MenuCoherence, unittest.TestCase):
     """Le menu Code, dont la queue s'adressait par arithmétique.
 
     « str(len(choices) - 2) » tient tant que rien ne s'insère, et désigne
-    le voisin le jour où quelque chose s'insère. Les quatre entrées codées
-    en dur portent donc leur destination.
+    le voisin le jour où quelque chose s'insère. Les entrées codées en dur
+    portent donc leur destination.
     """
 
     SOURCE = TODO_DIR / "todo.py"
@@ -2293,6 +2293,7 @@ class TestCodeMenuNumbering(MenuCoherence, unittest.TestCase):
     MINIMUM = 3
 
     EXPECTED = {
+        "Format whole repositories of the local manifest": "_code_format_depots",
         "Open SHELL": "open_shell_on_database",
         "Upgrade Module": "upgrade_module",
         "Debug": "debug_ide",

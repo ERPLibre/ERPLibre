@@ -171,6 +171,7 @@ from script.todo import erplibre_home_service as service
 from script.todo.assistant_menu import AssistantMenuMixin
 from script.todo.container_menu import ContainerMenuMixin
 from script.todo.database_manager import DatabaseManager
+from script.todo.format_menu import FormatMenuMixin
 from script.todo.git_fork_menu import GitForkMenuMixin
 from script.todo.git_worktree_menu import GitWorktreeMenuMixin
 from script.todo.git_repo_menu import GitRepoMenuMixin, gel_des_sources
@@ -291,6 +292,7 @@ class TODO(
     GitWorktreeMenuMixin,
     InstallUpdateMenuMixin,
     ModuleMenuMixin,
+    FormatMenuMixin,
     SealMenuMixin,
     SshKeyMenuMixin,
     StreamDeckMenuMixin,
@@ -4095,9 +4097,19 @@ class TODO(
         choices = self.config_file.get_config("code_from_makefile")
 
         # « method » porte la destination dans l'entrée elle-même. Le rang
-        # de ces quatre-là dépend du nombre d'entrées venues de todo.json :
-        # un rang calculé sur la taille de la liste tient tant que rien ne
-        # s'insère, et désigne le voisin le jour où quelque chose s'insère.
+        # des entrées codées en dur dépend du nombre d'entrées venues de
+        # todo.json : un rang calculé sur la taille de la liste tient tant
+        # que rien ne s'insère, et désigne le voisin le jour où quelque chose
+        # s'insère. Le formatage complet suit le formatage du code modifié,
+        # que porte todo.json.
+        choices.append(
+            {
+                "prompt_description": t(
+                    "Format whole repositories of the local manifest"
+                ),
+                "method": "_code_format_depots",
+            }
+        )
         choices.append(
             {
                 "prompt_description": t("Open SHELL"),
