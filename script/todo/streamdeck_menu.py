@@ -16,7 +16,8 @@ l'installateur, make) passent par self.execute.exec_command_live, en
 direct et sans récapitulatif : l'annonce du lanceur, ou la question de
 confirmation qui la remplace, est le seul endroit où la commande
 s'affiche. Les sondes muettes passent par _streamdeck_probe, que les
-tests remplacent. L'état et le diagnostic viennent d'erplibre_home_status.
+tests remplacent. L'état vient d'erplibre_home_status, le diagnostic
+d'erplibre_home_doctor.
 Chaque réglage s'écrit par _streamdeck_write, et l'installation Stream
 Deck change DECK_PROGRAM par --deck-program : l'un et l'autre préviennent
 par _streamdeck_warn_locked quand l'Odoo pilote de l'extension verrouille
@@ -29,6 +30,7 @@ import shutil
 
 import click
 
+from script.todo import erplibre_home_doctor as docteur
 from script.todo import erplibre_home_service as service
 from script.todo import erplibre_home_status as statut
 from script.todo import gnome_suggested_extensions as suggested
@@ -282,14 +284,15 @@ class StreamDeckMenuMixin:
             print(f"  {ligne}")
 
     def _streamdeck_diagnosis(self):
-        faits = statut.collect(self._streamdeck_probe, RACINE)
-        problemes = statut.diagnosis_lines(faits)
-        if not problemes:
+        """Le diagnostic du docteur d'ERPLibre Home, le même catalogue que
+        celui du deck : chaque problème ouvert, puis ses réparations."""
+        rapport = docteur.diagnose(self._streamdeck_probe, RACINE)
+        lignes = docteur.report_lines(rapport)
+        if not lignes:
             print(f"✅ {t('Nothing to fix.')}")
             return
-        for probleme, correction in problemes:
-            print(f"❌ {probleme}")
-            print(f"   → {correction}")
+        for ligne in lignes:
+            print(ligne)
 
     def _streamdeck_service(self):
         if not self._streamdeck_unit_installed():

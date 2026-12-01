@@ -27739,6 +27739,255 @@ TRANSLATIONS = {
         "fr": "Mémoire à chaud, pour monter la RAM pendant que la VM tourne ? (o/N) : ",
         "en": "Memory hotplug, to raise the RAM while the VM runs? (y/N): ",
     },
+    # ERPLibre Home — docteur (erplibre_home_doctor)
+    "install it with the system package manager": {
+        "fr": "l'installer avec le gestionnaire de paquets du système",
+        "en": "install it with the system package manager",
+    },
+    "Install ERPLibre Home": {
+        "fr": "Installer ERPLibre Home",
+        "en": "Install ERPLibre Home",
+    },
+    "Install the Stream Deck level": {
+        "fr": "Installer le niveau Stream Deck",
+        "en": "Install the Stream Deck level",
+    },
+    "Log out and back in": {
+        "fr": "Se déconnecter puis se reconnecter",
+        "en": "Log out and back in",
+    },
+    "Enable the ERPLibre Home extension": {
+        "fr": "Activer l'extension ERPLibre Home",
+        "en": "Enable the ERPLibre Home extension",
+    },
+    "Close the hot-reload copy": {
+        "fr": "Refermer la copie de rechargement à chaud",
+        "en": "Close the hot-reload copy",
+    },
+    "Read the extension's journal": {
+        "fr": "Lire le journal de l'extension",
+        "en": "Read the extension's journal",
+    },
+    "Make the journal readable": {
+        "fr": "Rendre le journal lisible",
+        "en": "Make the journal readable",
+    },
+    "Install the tracker extension (GNOME asks)": {
+        "fr": "Installer l'extension tracker (GNOME demande)",
+        "en": "Install the tracker extension (GNOME asks)",
+    },
+    "Install the suggested GNOME extensions": {
+        "fr": "Installer les extensions GNOME suggérées",
+        "en": "Install the suggested GNOME extensions",
+    },
+    "Enable the tracker extension": {
+        "fr": "Activer l'extension tracker",
+        "en": "Enable the tracker extension",
+    },
+    "Update the tracker extension": {
+        "fr": "Mettre à jour l'extension tracker",
+        "en": "Update the tracker extension",
+    },
+    "update the tracker and ERPLibre Home extensions, then log out and back in": {
+        "fr": "mettre à jour les extensions tracker et ERPLibre Home, puis se déconnecter et se reconnecter",
+        "en": "update the tracker and ERPLibre Home extensions, then log out and back in",
+    },
+    "Start the deck service": {
+        "fr": "Démarrer le service du deck",
+        "en": "Start the deck service",
+    },
+    "Reset the start limit and start the service": {
+        "fr": "Effacer la limite de démarrage et démarrer le service",
+        "en": "Reset the start limit and start the service",
+    },
+    "Restart the deck service": {
+        "fr": "Redémarrer le service du deck",
+        "en": "Restart the deck service",
+    },
+    "Close the program holding the deck": {
+        "fr": "Fermer le programme qui tient le deck",
+        "en": "Close the program holding the deck",
+    },
+    "Fix the setting from TODO": {
+        "fr": "Corriger le réglage depuis TODO",
+        "en": "Fix the setting from TODO",
+    },
+    "Plug a Stream Deck in": {
+        "fr": "Brancher un Stream Deck",
+        "en": "Plug a Stream Deck in",
+    },
+    "Run it from the desktop session": {
+        "fr": "Le lancer depuis la session de bureau",
+        "en": "Run it from the desktop session",
+    },
+    "Fix or move the invalid file aside": {
+        "fr": "Corriger le fichier invalide ou le mettre de côté",
+        "en": "Fix or move the invalid file aside",
+    },
+    "Install a terminal": {
+        "fr": "Installer un terminal",
+        "en": "Install a terminal",
+    },
+    "Install zenity": {
+        "fr": "Installer zenity",
+        "en": "Install zenity",
+    },
+    "Install wpctl (WirePlumber)": {
+        "fr": "Installer wpctl (WirePlumber)",
+        "en": "Install wpctl (WirePlumber)",
+    },
+    "Install bluetoothctl (BlueZ)": {
+        "fr": "Installer bluetoothctl (BlueZ)",
+        "en": "Install bluetoothctl (BlueZ)",
+    },
+    "Check the translator's tools": {
+        "fr": "Vérifier les outils du traducteur",
+        "en": "Check the translator's tools",
+    },
+    "Install whisper.cpp for the translator": {
+        "fr": "Installer whisper.cpp pour le traducteur",
+        "en": "Install whisper.cpp for the translator",
+    },
+    "Install the Claude hooks": {
+        "fr": "Installer les hooks Claude",
+        "en": "Install the Claude hooks",
+    },
+    "Launch mpv through the ERPLibre Home wrapper": {
+        "fr": "Lancer mpv par l'enveloppe d'ERPLibre Home",
+        "en": "Launch mpv through the ERPLibre Home wrapper",
+    },
+    "see the mpv section of the extension's README": {
+        "fr": "voir la section mpv du README de l'extension",
+        "en": "see the mpv section of the extension's README",
+    },
+    "A hot-reload copy of the extension runs": {
+        "fr": "Une copie de rechargement à chaud de l'extension tourne",
+        "en": "A hot-reload copy of the extension runs",
+    },
+    "A hot-reload copy of the extension runs:": {
+        "fr": "Une copie de rechargement à chaud de l'extension tourne :",
+        "en": "A hot-reload copy of the extension runs:",
+    },
+    "The extension is disabled": {
+        "fr": "L'extension est désactivée",
+        "en": "The extension is disabled",
+    },
+    "The extension is in error": {
+        "fr": "L'extension est en erreur",
+        "en": "The extension is in error",
+    },
+    "The extension's D-Bus interface is missing": {
+        "fr": "L'interface D-Bus de l'extension manque",
+        "en": "The extension's D-Bus interface is missing",
+    },
+    "The running extension is older than its checkout": {
+        "fr": "L'extension chargée est plus ancienne que son checkout",
+        "en": "The running extension is older than its checkout",
+    },
+    "Indicators failed to mount": {
+        "fr": "Des indicateurs n'ont pas pu se monter",
+        "en": "Indicators failed to mount",
+    },
+    "The tracker extension is not installed": {
+        "fr": "L'extension tracker n'est pas installée",
+        "en": "The tracker extension is not installed",
+    },
+    "The tracker extension is disabled": {
+        "fr": "L'extension tracker est désactivée",
+        "en": "The tracker extension is disabled",
+    },
+    "The tracker extension is in error": {
+        "fr": "L'extension tracker est en erreur",
+        "en": "The tracker extension is in error",
+    },
+    "The tracker extension no longer answers as expected": {
+        "fr": "L'extension tracker ne répond plus comme attendu",
+        "en": "The tracker extension no longer answers as expected",
+    },
+    "The Stream Deck udev rule is missing": {
+        "fr": "La règle udev du Stream Deck manque",
+        "en": "The Stream Deck udev rule is missing",
+    },
+    "Invalid GAMES setting": {
+        "fr": "Réglage GAMES invalide",
+        "en": "Invalid GAMES setting",
+    },
+    "Unknown plugin in DECK_PLUGINS_OFF": {
+        "fr": "Plugin inconnu dans DECK_PLUGINS_OFF",
+        "en": "Unknown plugin in DECK_PLUGINS_OFF",
+    },
+    "Invalid DECK_SESSION_REFRESH_SEC": {
+        "fr": "DECK_SESSION_REFRESH_SEC invalide",
+        "en": "Invalid DECK_SESSION_REFRESH_SEC",
+    },
+    "A deck JSON file is invalid": {
+        "fr": "Un fichier JSON du deck est invalide",
+        "en": "A deck JSON file is invalid",
+    },
+    "Unknown DECK_PROGRAM": {
+        "fr": "DECK_PROGRAM inconnu",
+        "en": "Unknown DECK_PROGRAM",
+    },
+    "The deck is held by another program": {
+        "fr": "Le deck est tenu par un autre programme",
+        "en": "The deck is held by another program",
+    },
+    "The deck service hit its start limit": {
+        "fr": "Le service du deck a atteint sa limite de démarrage",
+        "en": "The deck service hit its start limit",
+    },
+    "The deck service runs another checkout": {
+        "fr": "Le service du deck tourne depuis un autre checkout",
+        "en": "The deck service runs another checkout",
+    },
+    "No terminal for the TODO key": {
+        "fr": "Aucun terminal pour la touche TODO",
+        "en": "No terminal for the TODO key",
+    },
+    "zenity is missing: the timers' CSV export does nothing": {
+        "fr": "zenity manque : l'export CSV des minuteurs ne fait rien",
+        "en": "zenity is missing: the timers' CSV export does nothing",
+    },
+    "wpctl is missing: the sound page cannot work": {
+        "fr": "wpctl manque : la page du son ne peut pas fonctionner",
+        "en": "wpctl is missing: the sound page cannot work",
+    },
+    "bluetoothctl is missing: the Bluetooth page cannot work": {
+        "fr": "bluetoothctl manque : la page Bluetooth ne peut pas fonctionner",
+        "en": "bluetoothctl is missing: the Bluetooth page cannot work",
+    },
+    "The translator lacks a tool": {
+        "fr": "Il manque un outil au traducteur",
+        "en": "The translator lacks a tool",
+    },
+    "The Claude hook is not installed": {
+        "fr": "Le hook Claude n'est pas installé",
+        "en": "The Claude hook is not installed",
+    },
+    "mpv is not launched through the wrapper": {
+        "fr": "mpv n'est pas lancé par l'enveloppe",
+        "en": "mpv is not launched through the wrapper",
+    },
+    "Not a terminal repair:": {
+        "fr": "Pas une réparation au terminal :",
+        "en": "Not a terminal repair:",
+    },
+    "Run this command? (y/N): ": {
+        "fr": "Lancer cette commande ? (o/N) : ",
+        "en": "Run this command? (y/N): ",
+    },
+    "Press Enter to close.": {
+        "fr": "Appuyer sur Entrée pour fermer.",
+        "en": "Press Enter to close.",
+    },
+    "Extension: replaced by the hot-reload copy": {
+        "fr": "Extension : remplacée par la copie de rechargement à chaud",
+        "en": "Extension: replaced by the hot-reload copy",
+    },
+    "Extension: disabled": {
+        "fr": "Extension : désactivée",
+        "en": "Extension: disabled",
+    },
 }
 
 

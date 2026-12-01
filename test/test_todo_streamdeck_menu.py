@@ -28,7 +28,8 @@ Ce que ces tests gardent :
 - l'extension se recharge par make, ses préférences par gnome-extensions ;
 - les extensions GNOME suggérées s'affichent avant confirmation, et un
   « oui » lance une seule fois le bloc partagé avec les VM QEMU ;
-- l'état et le diagnostic affichent ce que rend erplibre_home_status ;
+- l'état affiche ce que rend erplibre_home_status, le diagnostic ce que
+  rend erplibre_home_doctor ;
 - chaque libellé a ses deux langues, les valeurs passées aux commandes
   restant celles de systemctl et des réglages ;
 - l'entrée d'Exécution et le sous-menu présentent le Stream Deck comme un
@@ -623,28 +624,40 @@ class LEtatEtLeDiagnostic(Menu):
         self.assertEqual("  Level: base\n  Deck lock: free\n", sortie)
         self.assertEqual(streamdeck_menu.RACINE, collect.call_args[0][1])
 
-    def test_diagnosis_prints_each_fix_or_nothing_to_fix(self):
-        with (
-            mock.patch.object(
-                streamdeck_menu.statut, "collect", return_value=self.FAITS
-            ),
-            mock.patch.object(
-                streamdeck_menu.statut,
-                "diagnosis_lines",
-                return_value=[("No Stream Deck plugged in", "plug it in")],
-            ),
-        ):
+    def test_diagnosis_prints_the_doctor_report_or_nothing_to_fix(self):
+        """Le diagnostic est celui du docteur, le catalogue que lit le
+        deck : un problème ouvert et sa réparation, ou rien à corriger."""
+        rapport = {
+            "version": 1,
+            "root": streamdeck_menu.RACINE,
+            "problems": [
+                {
+                    "id": "no_deck_plugged",
+                    "title": "No Stream Deck plugged in",
+                    "detail": "",
+                    "probe_ok": False,
+                    "repairs": [{"label": "Plug", "command": "plug it in"}],
+                },
+                {
+                    "id": "unit_stopped",
+                    "title": "The deck service is not running",
+                    "detail": "",
+                    "probe_ok": True,
+                    "repairs": [],
+                },
+            ],
+        }
+        with mock.patch.object(
+            streamdeck_menu.docteur, "diagnose", return_value=rapport
+        ) as diagnose:
             _, sortie, _ = self.jouer("_streamdeck_diagnosis", ())
         self.assertEqual(
             "❌ No Stream Deck plugged in\n   → plug it in\n", sortie
         )
-        with (
-            mock.patch.object(
-                streamdeck_menu.statut, "collect", return_value=self.FAITS
-            ),
-            mock.patch.object(
-                streamdeck_menu.statut, "diagnosis_lines", return_value=[]
-            ),
+        self.assertEqual(streamdeck_menu.RACINE, diagnose.call_args[0][1])
+        rapport["problems"][0]["probe_ok"] = True
+        with mock.patch.object(
+            streamdeck_menu.docteur, "diagnose", return_value=rapport
         ):
             _, sortie, _ = self.jouer("_streamdeck_diagnosis", ())
         self.assertEqual("✅ Nothing to fix.\n", sortie)
