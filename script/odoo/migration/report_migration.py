@@ -1,0 +1,1811 @@
+#!/usr/bin/env python3
+# © 2021-2026 TechnoLibre (http://www.technolibre.ca)
+# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
+
+"""Rapport HTML de migration d'un site web : la première version et la
+dernière, page par page.
+
+Le lecteur est le responsable du site, pas l'intégrateur : il veut savoir
+quelles pages ont changé, lesquelles manquent, et quoi corriger. Le rapport
+montre donc chaque page dans les deux versions, en captures pleine page —
+en-tête et pied compris — sur bureau et sur mobile, avec ce qui change
+dans le texte, le référencement, les liens et les formulaires.
+
+Comment
+-------
+Chaque base est servie par l'Odoo de SA version, démarré directement depuis
+son venv et ses sources : la version active du checkout n'a pas besoin
+d'être l'une des deux. Les pages viennent du sitemap — recalculé, le cache
+effacé —, des pages du site et des URL du menu. Firefox sans écran les
+capture ; le statut HTTP et la redirection finale viennent d'une requête à
+part, Selenium ne les donnant pas.
+
+Une page est :
+
+- ajoutée    : présente dans la cible seulement ;
+- supprimée  : présente dans la source, absente ou en erreur 404 dans la
+               cible, sans page cible qui lui ressemble ;
+- déplacée   : la source redirige vers une autre URL dans la cible, ou une
+               page cible nouvelle porte le même texte ;
+- en erreur  : la cible répond 500 ou plus ;
+- modifiée   : texte, titre, description, titres h1, formulaires, liens ou
+               images cassés diffèrent ;
+- inchangée  : rien de cela.
+
+Sortie : <dossier>/index.html, les captures dans <dossier>/images/, et les
+données dans <dossier>/report.json, que relit --apply-redirects.
+
+Écritures : le sitemap en cache des deux bases est effacé, et Odoo, en
+servant les pages, peut régénérer ses fichiers d'assets. --apply-redirects
+crée des redirections 301 dans la base cible ; rien d'autre n'est écrit.
+"""
+
+import argparse
+import configparser
+import datetime
+import difflib
+import glob
+import html
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+
+sys.path.append(
+    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import smoke_public_url as smoke  # noqa: E402
+
+try:
+    from script.todo.todo_i18n import t
+except Exception:  # pragma: no cover - repli si i18n indisponible
+
+    def t(key: str) -> str:
+        return key
+
+
+PORT_SOURCE = 8171
+PORT_TARGET = 8172
+DESKTOP = (1366, 900)
+# Firefox ne descend pas sous 500 pixels de large ; c'est déjà la
+# disposition téléphone de Bootstrap, qui commence sous 576.
+MOBILE = (500, 900)
+# JPEG ne dépasse pas 65 535 pixels de haut ; une page plus longue est
+# coupée là, et le rapport le dit.
+MAX_HEIGHT = 65000
+# Sous ce rapport de ressemblance, deux textes ne sont pas « la même page
+# à une autre adresse ».
+MOVED_RATIO = 0.6
+# Au-dessus, la différence de texte est du bruit : un espace, une date.
+SAME_RATIO = 0.995
+# Écart visuel entre deux captures bureau, réduites à VISUAL_WIDTH pixels
+# de large : part moyenne des pixels qui diffèrent, et écart de hauteur.
+# Deux captures d'une même page rendue deux fois restent sous 0,01 ; un
+# thème qui perd ses couleurs dépasse 0,2.
+VISUAL_WIDTH = 96
+VISUAL_PIXELS = 0.05
+VISUAL_HEIGHT = 0.15
+# Des contenus de démonstration d'Odoo : leur présence dans la cible, et
+# pas dans la source, dit qu'un gabarit par défaut a pris la place d'une
+# personnalisation (un en-tête, un pied de page).
+PLACEHOLDERS = (
+    "+1 555-555-5556",
+    "+1 (650) 555-0111",
+    "555-555-5556",
+    "info@yourcompany.com",
+    "info@yourcompany.example.com",
+    "hello@mycompany.com",
+    "YourCompany",
+    "Your Company",
+    "Lorem ipsum",
+    "Fake Buena Vista Avenue",
+    "My Company",
+    "Ma société",
+)
+MAX_DIFF_LINES = 40
+MAX_LINKS_CHECKED = 400
+
+STATE_ORDER = (
+    "error",
+    "removed",
+    "moved",
+    "modified",
+    "added",
+    "unchanged",
+)
+STATE_LABEL = {
+    "error": "Page in error",
+    "removed": "Page removed",
+    "moved": "Page moved",
+    "modified": "Page modified",
+    "added": "Page added",
+    "unchanged": "Page unchanged",
+}
+# Ce qu'un responsable de site doit revoir : tout, sauf l'inchangé.
+STATE_TO_REVIEW = {"error", "removed", "moved", "modified", "added"}
+
+# Ce que le navigateur sait de la page, en un appel. Le texte est celui de
+# la zone de contenu (#wrap chez Odoo) : l'en-tête et le pied, communs à
+# toutes les pages, noieraient chaque différence.
+JS_EXTRACT = """
+const main = document.querySelector('#wrap')
+    || document.querySelector('main') || document.body;
+const meta = document.querySelector('meta[name="description"]');
+return {
+  title: document.title || '',
+  description: meta ? (meta.getAttribute('content') || '') : '',
+  h1: Array.from(document.querySelectorAll('h1'))
+      .map(e => e.innerText.trim()).filter(Boolean),
+  text: main ? main.innerText : '',
+  links: Array.from(document.querySelectorAll('a[href]'))
+      .map(a => a.getAttribute('href')),
+  broken_images: Array.from(document.images)
+      .filter(i => i.complete && i.naturalWidth === 0
+              && (i.currentSrc || i.src)
+              && !(i.currentSrc || i.src).startsWith('data:'))
+      .map(i => i.currentSrc || i.src),
+  forms: Array.from((main || document).querySelectorAll('form'))
+      .map(f => ({
+        action: f.getAttribute('action') || '',
+        fields: Array.from(f.querySelectorAll('input, select, textarea'))
+            .filter(e => e.type !== 'hidden' && e.type !== 'submit')
+            .map(e => e.name || e.type || e.tagName.toLowerCase()),
+      })),
+  height: document.documentElement.scrollHeight,
+  full_text: document.body ? document.body.innerText : '',
+};
+"""
+
+
+# --------------------------------------------------------------------------
+# Les deux serveurs
+# --------------------------------------------------------------------------
+
+
+def database_version(database):
+    """« 12.0 », lu du module base de la base. None si illisible."""
+    rows = smoke.run_psql(
+        database,
+        "SELECT latest_version FROM ir_module_module WHERE name = 'base'",
+    )
+    if not rows or not rows[0] or not rows[0][0]:
+        return None
+    morceaux = rows[0][0].split(".")
+    if len(morceaux) < 2:
+        return None
+    return f"{morceaux[0]}.{morceaux[1]}"
+
+
+def read_settings(config_path):
+    """Les réglages de connexion et le data_dir de la configuration."""
+    parser = configparser.ConfigParser()
+    try:
+        parser.read(config_path)
+    except configparser.Error:
+        return {}
+    if "options" not in parser:
+        return {}
+    options = parser["options"]
+    settings = {}
+    for key in ("db_host", "db_port", "db_user", "db_password", "data_dir"):
+        value = (options.get(key) or "").strip()
+        if value and value not in ("False", "None"):
+            settings[key] = value
+    return settings
+
+
+def odoo_layout(version, racine="."):
+    """(python, exécutable, [chemins d'addons]) de l'Odoo <version>.
+
+    Les chemins d'addons sont ceux du checkout de cette version : chaque
+    dépôt d'addons qui porte au moins un module, puis le cœur. OpenUpgrade
+    n'en fait pas partie, il porte sa propre copie d'Odoo.
+    """
+    tronc = os.path.join(racine, f"odoo{version}")
+    lst_venv = sorted(
+        glob.glob(os.path.join(racine, f".venv.odoo{version}_*"))
+    )
+    if not lst_venv:
+        raise RuntimeError(f"{t('No virtual environment for Odoo')} {version}")
+    python = os.path.join(lst_venv[-1], "bin", "python")
+    executable = None
+    for nom in ("odoo-bin", "openerp-server"):
+        chemin = os.path.join(tronc, "odoo", nom)
+        if os.path.isfile(chemin):
+            executable = chemin
+            break
+    if executable is None:
+        raise RuntimeError(f"{t('No Odoo executable in')} {tronc}/odoo")
+    lst_path = []
+    for depot in sorted(glob.glob(os.path.join(tronc, "addons", "*"))):
+        if os.path.basename(depot) == "OCA_OpenUpgrade":
+            continue
+        if has_module(depot):
+            lst_path.append(os.path.abspath(depot))
+    for coeur in (
+        os.path.join(tronc, "odoo", "addons"),
+        os.path.join(tronc, "odoo", "odoo", "addons"),
+        os.path.join(tronc, "odoo", "openerp", "addons"),
+    ):
+        if os.path.isdir(coeur) and has_module(coeur):
+            lst_path.append(os.path.abspath(coeur))
+    return python, executable, lst_path
+
+
+def has_module(directory):
+    """Vrai si un sous-dossier porte un manifeste d'Odoo."""
+    for nom in ("__manifest__.py", "__openerp__.py"):
+        if glob.glob(os.path.join(directory, "*", nom)):
+            return True
+    return False
+
+
+def server_argv(version, database, port, settings, racine="."):
+    """La ligne de commande qui sert <database> avec l'Odoo <version>."""
+    python, executable, lst_path = odoo_layout(version, racine)
+    majeure = int(version.split(".")[0])
+    argv = [
+        python,
+        executable,
+        "-d",
+        database,
+        "--db-filter=^%s$" % re.escape(database),
+        # Avant la 11, le port HTTP s'appelait encore xmlrpc.
+        "--http-port" if majeure >= 11 else "--xmlrpc-port",
+        str(port),
+        "--addons-path",
+        ",".join(lst_path),
+        "--max-cron-threads=0",
+        "--log-level=warn",
+    ]
+    for option, cle in (
+        ("--db_host", "db_host"),
+        ("--db_port", "db_port"),
+        ("--db_user", "db_user"),
+        ("--db_password", "db_password"),
+        ("--data-dir", "data_dir"),
+    ):
+        if settings.get(cle):
+            argv += [option, settings[cle]]
+    return argv
+
+
+def start_odoo(version, database, port, settings, log_path):
+    """Démarrer l'Odoo <version> sur <database>, journal dans un fichier."""
+    if smoke.port_is_taken(port):
+        raise RuntimeError(
+            f"{t('Something already listens on port')} {port} :"
+            f" {t('it would be tested instead of this database.')}"
+        )
+    handle = open(log_path, "w", encoding="utf-8")
+    server = subprocess.Popen(
+        server_argv(version, database, port, settings),
+        stdout=handle,
+        stderr=subprocess.STDOUT,
+        text=True,
+        start_new_session=True,
+    )
+    server.erplibre_log = handle
+    return server
+
+
+# --------------------------------------------------------------------------
+# Les pages
+# --------------------------------------------------------------------------
+
+
+def normalize_path(url):
+    """Le chemin d'une URL, sans hôte ni barre finale. « / » reste « / »."""
+    parsed = urllib.parse.urlparse(url)
+    path = parsed.path or "/"
+    if len(path) > 1:
+        path = path.rstrip("/")
+    if parsed.query:
+        path += "?" + parsed.query
+    return path
+
+
+def strip_lang(path):
+    """Le chemin sans préfixe de langue : /fr/contactus → /contactus.
+
+    Un site multilingue peut rediriger vers sa langue par défaut d'une
+    version à l'autre ; ce n'est pas un déplacement de la page.
+    """
+    match = re.match(r"^/[a-z]{2}(?:_[A-Z]{2})?(/.*)?$", path)
+    if match:
+        return match.group(1) or "/"
+    return path
+
+
+def is_site_path(path):
+    """Une page du site, pas le back-office ni un fichier."""
+    if not path.startswith("/") or path.startswith("//"):
+        return False
+    for prefixe in ("/web", "/website", "/my", "/odoo", "/longpolling"):
+        if path == prefixe or path.startswith((prefixe + "/", prefixe + "?")):
+            return False
+    return not re.search(r"\.(xml|txt|png|jpe?g|gif|svg|pdf|css|js)$", path)
+
+
+def database_paths(database):
+    """Les URL que la base connaît : ses pages publiées et son menu."""
+    lst = []
+    for sql in (
+        "SELECT url FROM website_page WHERE url IS NOT NULL",
+        # La racine d'un menu (parent vide) porte une URL technique.
+        "SELECT url FROM website_menu WHERE url LIKE '/%'"
+        " AND parent_id IS NOT NULL",
+    ):
+        for row in smoke.run_psql(database, sql):
+            if row and row[0]:
+                lst.append(normalize_path(row[0]))
+    return lst
+
+
+def collect_paths(database, base_url, extra=()):
+    """Sitemap recalculé, pages, menu, puis `extra` : chaque chemin une fois.
+
+    `extra` porte les pages de la source : interrogées dans la cible, une
+    page supprimée y répond 404, et le rapport le montre au lieu de la
+    dire seulement absente de la liste.
+    """
+    lst_url, _status = smoke.sitemap_urls(base_url)
+    vus, lst = set(), []
+    for path in (
+        [normalize_path(u) for u in lst_url]
+        + database_paths(database)
+        + list(extra)
+    ):
+        if is_site_path(path) and path not in vus:
+            vus.add(path)
+            lst.append(path)
+    return lst
+
+
+def slug(path):
+    """Un nom de fichier sûr pour les captures d'un chemin."""
+    propre = re.sub(r"[^A-Za-z0-9]+", "_", path).strip("_") or "home"
+    return propre[:80]
+
+
+def new_driver():
+    """Firefox sans écran : il sait capturer la page ENTIÈRE."""
+    from selenium import webdriver
+
+    options = webdriver.FirefoxOptions()
+    options.add_argument("--headless")
+    driver = webdriver.Firefox(options=options)
+    driver.set_page_load_timeout(90)
+    return driver
+
+
+def scroll_through(driver):
+    """Faire défiler toute la page, puis revenir en haut.
+
+    Les images paresseuses et les animations au défilement ne se montrent
+    qu'une fois atteintes : sans ce passage, la capture pleine page porte
+    des blancs là où la page, lue par un visiteur, a du contenu.
+    """
+    hauteur = driver.execute_script(
+        "return document.documentElement.scrollHeight"
+    )
+    for y in range(0, int(hauteur or 0), 700):
+        driver.execute_script("window.scrollTo(0, arguments[0]);", y)
+        time.sleep(0.08)
+    driver.execute_script("window.scrollTo(0, 0);")
+    time.sleep(0.6)
+
+
+def save_screenshot(png, path):
+    """PNG en JPEG, coupé à MAX_HEIGHT. Rend (largeur, hauteur, coupé)."""
+    from PIL import Image
+
+    image = Image.open(io.BytesIO(png)).convert("RGB")
+    coupe = image.height > MAX_HEIGHT
+    if coupe:
+        image = image.crop((0, 0, image.width, MAX_HEIGHT))
+    image.save(path, "JPEG", quality=80, optimize=True)
+    return image.width, image.height, coupe
+
+
+def capture(driver, base_url, path, out_dir, side, mobile=True):
+    """Tout ce qui se sait d'une page, captures comprises."""
+    url = base_url + path
+    status, _body, final = smoke.fetch(url)
+    page = {
+        "path": path,
+        "status": status,
+        "final": normalize_path(final) if final else path,
+        "shots": {},
+    }
+    if not status or status >= 400:
+        return page
+    tailles = [("desktop", DESKTOP)] + ([("mobile", MOBILE)] if mobile else [])
+    for nom, (largeur, hauteur) in tailles:
+        try:
+            driver.set_window_size(largeur, hauteur)
+            driver.get(url)
+            scroll_through(driver)
+            if nom == "desktop":
+                page.update(driver.execute_script(JS_EXTRACT))
+            fichier = os.path.join("images", side, f"{slug(path)}_{nom}.jpg")
+            largeur_img, hauteur_img, coupe = save_screenshot(
+                driver.get_full_page_screenshot_as_png(),
+                os.path.join(out_dir, fichier),
+            )
+            page["shots"][nom] = {
+                "file": fichier,
+                "width": largeur_img,
+                "height": hauteur_img,
+                "cut": coupe,
+            }
+        except Exception as exc:
+            page.setdefault("capture_errors", []).append(f"{nom}: {exc}")
+    return page
+
+
+def check_links(base_url, lst_page):
+    """Le statut de chaque lien INTERNE, une requête par lien distinct."""
+    statut = {}
+    for page in lst_page:
+        for href in page.get("links") or []:
+            path = internal_path(href)
+            if path and path not in statut and len(statut) < MAX_LINKS_CHECKED:
+                code, _body, _final = smoke.fetch(base_url + path, timeout=20)
+                statut[path] = code
+    for page in lst_page:
+        cassés = []
+        for href in page.get("links") or []:
+            path = internal_path(href)
+            code = statut.get(path)
+            if path and code is not None and (not code or code >= 400):
+                if path not in cassés:
+                    cassés.append(path)
+        page["broken_links"] = cassés
+    return statut
+
+
+def internal_path(href):
+    """Le chemin d'un lien interne à vérifier, ou None."""
+    if not href:
+        return None
+    href = href.strip()
+    if href.startswith(("#", "mailto:", "tel:", "javascript:", "data:")):
+        return None
+    parsed = urllib.parse.urlparse(href)
+    if (
+        parsed.scheme
+        and parsed.netloc
+        and parsed.hostname
+        not in (
+            "127.0.0.1",
+            "localhost",
+        )
+    ):
+        return None
+    path = normalize_path(href) if (parsed.path or parsed.query) else None
+    if not path or not path.startswith("/") or path.startswith("/web"):
+        return None
+    return path
+
+
+def crawl(
+    side, version, database, port, settings, out_dir, mobile, log, extra=()
+):
+    """Servir <database>, en capturer les pages, l'arrêter. Rend le côté."""
+    os.makedirs(os.path.join(out_dir, "images", side), exist_ok=True)
+    if not smoke.forget_cached_sitemap(database):
+        log(f"⚠ {t('The cached sitemap could not be cleared:')} {database}")
+    log_path = os.path.join(
+        tempfile.gettempdir(), f"erplibre_report_{database}_{port}.log"
+    )
+    base_url = f"http://127.0.0.1:{port}"
+    log(f"⧖ {t('Starting Odoo')} {version} : '{database}'…")
+    server = start_odoo(version, database, port, settings, log_path)
+    driver = None
+    try:
+        if not smoke.wait_ready(base_url, timeout=240):
+            raise RuntimeError(
+                f"{t('The server never answered on')} {base_url}"
+                f" ({t('log')} : {log_path})"
+            )
+        lst_path = collect_paths(database, base_url, extra)
+        log(f"   {len(lst_path)} {t('page(s) to capture')}")
+        driver = new_driver()
+        lst_page = []
+        for index, path in enumerate(lst_path, start=1):
+            log(f"   [{index}/{len(lst_path)}] {path}")
+            lst_page.append(
+                capture(driver, base_url, path, out_dir, side, mobile=mobile)
+            )
+        check_links(base_url, lst_page)
+        return {
+            "version": version,
+            "database": database,
+            "pages": lst_page,
+            "menus": read_menus(database),
+            "modules": installed_modules(database),
+        }
+    finally:
+        if driver is not None:
+            try:
+                driver.quit()
+            except Exception:
+                pass
+        smoke.stop_server(server)
+
+
+# --------------------------------------------------------------------------
+# La comparaison
+# --------------------------------------------------------------------------
+
+
+def text_lines(text):
+    """Les lignes non vides d'un texte, espaces réduits."""
+    return [
+        re.sub(r"\s+", " ", ligne).strip()
+        for ligne in (text or "").splitlines()
+        if ligne.strip()
+    ]
+
+
+def text_diff(old, new):
+    """(ressemblance, lignes retirées, lignes ajoutées)."""
+    a, b = text_lines(old), text_lines(new)
+    matcher = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    retirees, ajoutees = [], []
+    for code, i1, i2, j1, j2 in matcher.get_opcodes():
+        if code in ("replace", "delete"):
+            retirees.extend(a[i1:i2])
+        if code in ("replace", "insert"):
+            ajoutees.extend(b[j1:j2])
+    if not a and not b:
+        return 1.0, [], []
+    return matcher.ratio(), retirees, ajoutees
+
+
+def is_ok(page):
+    return bool(page) and bool(page.get("status")) and page["status"] < 400
+
+
+def form_signature(page):
+    """Les formulaires d'une page, comparables d'une version à l'autre."""
+    return sorted(
+        f"{f.get('action', '')}: {', '.join(sorted(f.get('fields') or []))}"
+        for f in page.get("forms") or []
+    )
+
+
+def compare_pages(source_pages, target_pages):
+    """Une entrée par page, classée. Voir le docstring du module."""
+    src = {p["path"]: p for p in source_pages}
+    tgt = {p["path"]: p for p in target_pages}
+    entries = []
+    pris = set()
+
+    for path, old in src.items():
+        if not is_ok(old):
+            # Déjà cassée avant la migration : la cible le dira, ou non.
+            new = tgt.get(path)
+            if is_ok(new):
+                entries.append(entry("added", None, new, note="was_broken"))
+                pris.add(path)
+            continue
+        new = tgt.get(path)
+        if new is not None:
+            pris.add(path)
+        final = new.get("final") if new else None
+        if is_ok(new) and final and strip_lang(final) != path:
+            moved_to = tgt.get(new["final"]) or new
+            pris.add(new["final"])
+            entries.append(entry("moved", old, moved_to, via="redirect"))
+            continue
+        if is_ok(new):
+            entries.append(compare_two(old, new))
+            continue
+        if new is not None and new.get("status", 0) >= 500:
+            entries.append(entry("error", old, new))
+            continue
+        entries.append(entry("removed", old, new))
+
+    # Une page supprimée dont le texte vit ailleurs est une page DÉPLACÉE.
+    nouvelles = [p for path, p in tgt.items() if path not in pris and is_ok(p)]
+    for item in entries:
+        if item["state"] != "removed":
+            continue
+        meilleure, ratio = None, 0.0
+        for candidate in nouvelles:
+            r, _a, _b = text_diff(
+                item["old"].get("text"), candidate.get("text")
+            )
+            if r > ratio:
+                meilleure, ratio = candidate, r
+        if meilleure is not None and ratio >= MOVED_RATIO:
+            item.update(entry("moved", item["old"], meilleure, via="content"))
+            item["similarity"] = round(ratio, 3)
+            nouvelles.remove(meilleure)
+            pris.add(meilleure["path"])
+
+    for path, new in tgt.items():
+        if path in pris or path in src and is_ok(src[path]):
+            continue
+        if is_ok(new):
+            entries.append(entry("added", None, new))
+        elif new.get("status", 0) >= 500:
+            entries.append(entry("error", None, new))
+
+    entries.sort(
+        key=lambda e: (STATE_ORDER.index(e["state"]), e["path"] or "")
+    )
+    return entries
+
+
+def entry(state, old, new, **extra):
+    item = {
+        "state": state,
+        "path": (old or new or {}).get("path"),
+        "new_path": (new or {}).get("path"),
+        "old": old,
+        "new": new,
+    }
+    item.update(extra)
+    if old and new and is_ok(old) and is_ok(new):
+        item.update(details(old, new))
+    elif new and is_ok(new):
+        item["broken_links_new"] = list(new.get("broken_links") or [])
+        item["broken_images_new"] = list(new.get("broken_images") or [])
+    return item
+
+
+def details(old, new):
+    """Ce qui diffère entre deux versions d'une même page."""
+    ratio, retirees, ajoutees = text_diff(old.get("text"), new.get("text"))
+    seo = []
+    for champ in ("title", "description"):
+        if (old.get(champ) or "").strip() != (new.get(champ) or "").strip():
+            seo.append((champ, old.get(champ) or "", new.get(champ) or ""))
+    if old.get("h1") != new.get("h1"):
+        seo.append(
+            (
+                "h1",
+                " | ".join(old.get("h1") or []),
+                " | ".join(new.get("h1") or []),
+            )
+        )
+    avant_liens = set(old.get("broken_links") or [])
+    avant_images = set(old.get("broken_images") or [])
+    factices = [
+        f for f in placeholders(new) if f not in set(placeholders(old))
+    ]
+    return {
+        "placeholders_new": factices,
+        "similarity": round(ratio, 3),
+        "removed_lines": retirees[:MAX_DIFF_LINES],
+        "added_lines": ajoutees[:MAX_DIFF_LINES],
+        "more_lines": max(
+            0, len(retirees) + len(ajoutees) - 2 * MAX_DIFF_LINES
+        ),
+        "seo": seo,
+        "forms_old": form_signature(old),
+        "forms_new": form_signature(new),
+        "broken_links_new": [
+            p for p in new.get("broken_links") or [] if p not in avant_liens
+        ],
+        "broken_images_new": [
+            p
+            for p in new.get("broken_images") or []
+            if urllib.parse.urlparse(p).path
+            not in {urllib.parse.urlparse(x).path for x in avant_images}
+        ],
+    }
+
+
+def compare_two(old, new):
+    item = entry("unchanged", old, new)
+    if is_changed(item):
+        item["state"] = "modified"
+    return item
+
+
+def placeholders(page):
+    """Les contenus de démonstration d'Odoo visibles dans la page."""
+    texte = (page or {}).get("full_text") or ""
+    trouves = [f for f in PLACEHOLDERS if f in texte]
+    # « 555-555-5556 » est déjà dit par « +1 555-555-5556 ».
+    return [f for f in trouves if not any(f != g and f in g for g in trouves)]
+
+
+def visual_change(file_a, file_b):
+    """(part des pixels qui diffèrent, écart de hauteur), de 0 à 1."""
+    from PIL import Image, ImageChops, ImageStat
+
+    def reduite(chemin):
+        image = Image.open(chemin).convert("L")
+        hauteur = max(1, round(image.height * VISUAL_WIDTH / image.width))
+        return image.resize((VISUAL_WIDTH, hauteur))
+
+    a, b = reduite(file_a), reduite(file_b)
+    hauteur = min(a.height, b.height)
+    ecart = ImageChops.difference(
+        a.crop((0, 0, VISUAL_WIDTH, hauteur)),
+        b.crop((0, 0, VISUAL_WIDTH, hauteur)),
+    )
+    pixels = ImageStat.Stat(ecart).mean[0] / 255
+    return (
+        round(pixels, 3),
+        round(abs(a.height - b.height) / max(a.height, b.height), 3),
+    )
+
+
+def add_visual(entries, out_dir):
+    """Mesurer l'écart visuel de chaque page présente des deux côtés.
+
+    Le texte ne voit pas un thème qui perd ses couleurs, ni un texte blanc
+    sur fond blanc : une page au texte identique peut être illisible. Une
+    page inchangée dont l'apparence s'écarte devient modifiée.
+    """
+    for item in entries:
+        avant = ((item.get("old") or {}).get("shots") or {}).get("desktop")
+        apres = ((item.get("new") or {}).get("shots") or {}).get("desktop")
+        if not (avant and apres):
+            continue
+        try:
+            pixels, hauteur = visual_change(
+                os.path.join(out_dir, avant["file"]),
+                os.path.join(out_dir, apres["file"]),
+            )
+        except Exception:
+            continue
+        item["visual"] = {"pixels": pixels, "height": hauteur}
+        if item["state"] == "unchanged" and is_changed(item):
+            item["state"] = "modified"
+
+
+def visually_changed(item):
+    visuel = item.get("visual") or {}
+    return (
+        visuel.get("pixels", 0) > VISUAL_PIXELS
+        or visuel.get("height", 0) > VISUAL_HEIGHT
+    )
+
+
+def is_changed(item):
+    return bool(
+        item["similarity"] < SAME_RATIO
+        or visually_changed(item)
+        or item.get("placeholders_new")
+        or item["seo"]
+        or item["forms_old"] != item["forms_new"]
+        or item["broken_links_new"]
+        or item["broken_images_new"]
+    )
+
+
+def split_sitewide(entries):
+    """Sortir des pages les liens et images cassés qu'elles partagent.
+
+    Un lien cassé de l'en-tête ou du pied de page l'est sur CHAQUE page :
+    le répéter partout noierait ce qui est propre à une page, et le
+    corriger se fait une fois. Est commun ce qui casse sur la moitié des
+    pages au moins, et sur trois au moins. Une page qui ne changeait que
+    par lui redevient inchangée. Rend {liens: [...], images: [...]}.
+    """
+    pages = [e for e in entries if is_ok(e.get("new"))]
+    seuil = max(3, (len(pages) + 1) // 2)
+    commun = {}
+    for cle in ("broken_links_new", "broken_images_new", "placeholders_new"):
+        compte = {}
+        for item in pages:
+            for valeur in set(item.get(cle) or []):
+                compte[valeur] = compte.get(valeur, 0) + 1
+        communs = sorted(v for v, n in compte.items() if n >= seuil)
+        commun[cle] = communs
+        for item in pages:
+            if item.get(cle):
+                item[cle] = [v for v in item[cle] if v not in communs]
+    for item in pages:
+        if item["state"] == "modified" and not is_changed(item):
+            item["state"] = "unchanged"
+    return {
+        "links": commun["broken_links_new"],
+        "images": commun["broken_images_new"],
+        "placeholders": commun["placeholders_new"],
+    }
+
+
+# --------------------------------------------------------------------------
+# Menus, modules, copies de site
+# --------------------------------------------------------------------------
+
+
+def menu_name(raw, lang="fr_CA"):
+    """Le nom d'un menu : texte jusqu'à la 15, JSON traduit depuis la 16."""
+    raw = raw or ""
+    if raw.startswith("{"):
+        try:
+            noms = json.loads(raw)
+        except ValueError:
+            return raw
+        for langue in (lang, "fr_CA", "fr_FR", "en_US"):
+            if noms.get(langue):
+                return noms[langue]
+        return next(iter(noms.values()), "")
+    return raw
+
+
+def site_lang(database):
+    """La langue par défaut du premier site, « fr_CA » à défaut."""
+    rows = smoke.run_psql(
+        database,
+        "SELECT l.code FROM website w JOIN res_lang l"
+        " ON l.id = w.default_lang_id ORDER BY w.id LIMIT 1",
+    )
+    return rows[0][0] if rows and rows[0] and rows[0][0] else "fr_CA"
+
+
+def read_menus(database):
+    """[« Parent › Enfant », url] des menus, dans la langue du site.
+
+    Jusqu'à la 15, le nom traduit vit dans ir_translation et la colonne
+    porte l'anglais ; depuis la 16, la colonne porte toutes les langues.
+    Lire la colonne seule ferait de « Home » et « Accueil » deux menus.
+    Les menus génériques (sans site) ne s'affichent pas quand un site a
+    les siens : ils ne sont gardés que s'il n'y en a pas d'autres.
+    """
+    lang = site_lang(database)
+    colonnes = (
+        "SELECT m.id, COALESCE(m.parent_id, 0), {nom},"
+        " COALESCE(m.url, ''), COALESCE(m.website_id, 0)"
+        " FROM website_menu m {jointure} ORDER BY m.sequence, m.id"
+    )
+    rows = smoke.run_psql(
+        database,
+        colonnes.format(
+            nom="COALESCE(NULLIF(tr.value, ''), m.name::text)",
+            jointure=(
+                "LEFT JOIN ir_translation tr ON tr.name = 'website.menu,name'"
+                f" AND tr.res_id = m.id AND tr.lang = {sql_literal(lang)}"
+            ),
+        ),
+    )
+    if not rows:
+        rows = smoke.run_psql(
+            database, colonnes.format(nom="m.name::text", jointure="")
+        )
+    par_id = {}
+    for row in rows:
+        if len(row) < 5:
+            continue
+        par_id[row[0]] = {
+            "parent": row[1],
+            "name": menu_name(row[2], lang),
+            "url": row[3],
+            "website": row[4],
+        }
+    lst = []
+    for menu in par_id.values():
+        if menu["parent"] == "0":
+            continue  # la racine d'un site n'est pas un menu visible
+        chemin, courant, garde = [], menu, 0
+        while courant and courant["parent"] != "0" and garde < 10:
+            chemin.insert(0, courant["name"])
+            courant = par_id.get(courant["parent"])
+            garde += 1
+        lst.append(
+            {
+                "label": " › ".join(chemin),
+                "url": menu["url"],
+                "website": menu["website"],
+            }
+        )
+    propres = [m for m in lst if m["website"] != "0"]
+    return propres or lst
+
+
+def compare_menus(old, new):
+    """(retirés, ajoutés, URL changée) — par libellé et site."""
+
+    def cle(menu):
+        return (menu["website"] != "0", menu["label"])
+
+    vieux = {cle(m): m for m in old}
+    neufs = {cle(m): m for m in new}
+    retires = [vieux[k] for k in vieux if k not in neufs]
+    ajoutes = [neufs[k] for k in neufs if k not in vieux]
+    changes = [
+        (vieux[k], neufs[k])
+        for k in vieux
+        if k in neufs and vieux[k]["url"] != neufs[k]["url"]
+    ]
+    return retires, ajoutes, changes
+
+
+def installed_modules(database):
+    return sorted(
+        row[0]
+        for row in smoke.run_psql(
+            database,
+            "SELECT name FROM ir_module_module WHERE state = 'installed'",
+        )
+        if row
+    )
+
+
+def successors(source_version, target_version, racine="."):
+    """{ancien module: successeur} d'après les apriori d'OpenUpgrade."""
+    debut = int(source_version.split(".")[0])
+    fin = int(target_version.split(".")[0])
+    suite = {}
+    for majeure in range(debut + 1, fin + 1):
+        motif = os.path.join(
+            racine, f"odoo{majeure}.0", "OCA_OpenUpgrade", "**", "apriori.py"
+        )
+        for chemin in sorted(glob.glob(motif, recursive=True)):
+            donnees = {}
+            try:
+                with open(chemin, encoding="utf-8") as fichier:
+                    exec(fichier.read(), donnees)  # noqa: S102
+            except Exception:
+                continue
+            for cle in ("renamed_modules", "merged_modules"):
+                for ancien, nouveau in (donnees.get(cle) or {}).items():
+                    suite.setdefault(ancien, nouveau)
+            break
+    # Suivre la chaîne : a → b en 13, b → c en 15 donne a → c.
+    resolu = {}
+    for ancien in suite:
+        courant, garde = suite[ancien], 0
+        while courant in suite and garde < 20:
+            courant = suite[courant]
+            garde += 1
+        resolu[ancien] = courant
+    return resolu
+
+
+def compare_modules(old, new, dct_successor):
+    """(perdus sans successeur, remplacés {ancien: nouveau}, nouveaux)."""
+    neufs = set(new)
+    perdus, remplaces = [], {}
+    for module in old:
+        if module in neufs:
+            continue
+        suite = dct_successor.get(module)
+        if suite and suite in neufs:
+            remplaces[module] = suite
+        else:
+            perdus.append(module)
+    ajoutes = sorted(neufs - set(old) - set(remplaces.values()))
+    return perdus, remplaces, ajoutes
+
+
+def cow_history(target_database, racine="."):
+    """Ce que chaque palier a fait aux copies de site, d'après les
+    instantanés pris avant et après lui."""
+    base = re.sub(r"_upgrade_\d+$", "", target_database)
+    lst = []
+    motif = os.path.join(
+        racine,
+        "private",
+        "odoo",
+        "migration",
+        f"{base}_upgrade_*",
+        "cow_snapshots",
+        "before_*.json",
+    )
+    for avant in glob.glob(motif):
+        version = os.path.basename(avant)[len("before_") : -len(".json")]
+        apres = os.path.join(os.path.dirname(avant), f"after_{version}.json")
+        if not version.isdigit() or not os.path.isfile(apres):
+            continue
+        try:
+            with open(avant, encoding="utf-8") as f:
+                vues_avant = {v["id"]: v for v in json.load(f)["views"]}
+            with open(apres, encoding="utf-8") as f:
+                vues_apres = {v["id"]: v for v in json.load(f)["views"]}
+        except (OSError, ValueError, KeyError):
+            continue
+        lst.append(
+            {
+                "version": int(version),
+                "removed": sorted(
+                    vues_avant[i].get("key") or str(i)
+                    for i in set(vues_avant) - set(vues_apres)
+                ),
+                "added": sorted(
+                    vues_apres[i].get("key") or str(i)
+                    for i in set(vues_apres) - set(vues_avant)
+                ),
+                "changed": sorted(
+                    vues_apres[i].get("key") or str(i)
+                    for i in set(vues_avant) & set(vues_apres)
+                    if vues_avant[i].get("arch_md5")
+                    != vues_apres[i].get("arch_md5")
+                ),
+            }
+        )
+    return sorted(lst, key=lambda h: h["version"])
+
+
+def put_aside_views(database):
+    """Les copies que la migration a mises de côté ou détachées."""
+    rows = smoke.run_psql(
+        database,
+        "SELECT id, key, active FROM ir_ui_view WHERE website_id IS NOT NULL"
+        " AND (key LIKE 'zz_cow_archive.%' OR key ~ '_page[0-9]+$')"
+        " ORDER BY id",
+    )
+    return [
+        {"id": r[0], "key": r[1], "active": r[2] == "t"}
+        for r in rows
+        if len(r) >= 3
+    ]
+
+
+# --------------------------------------------------------------------------
+# Les redirections
+# --------------------------------------------------------------------------
+
+
+def proposed_redirects(entries):
+    """[(depuis, vers, état)] : les déplacées vont à leur nouvelle adresse,
+    les supprimées à l'accueil, à confirmer."""
+    lst = []
+    for item in entries:
+        if item["state"] == "moved" and item.get("via") == "content":
+            lst.append((item["path"], item["new_path"], "moved"))
+        elif item["state"] == "removed":
+            lst.append((item["path"], "/", "removed"))
+    return lst
+
+
+def sql_literal(value):
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def apply_redirects(report_path, include_removed=False):
+    """Créer dans la base cible les redirections 301 proposées."""
+    with open(report_path, encoding="utf-8") as fichier:
+        rapport = json.load(fichier)
+    database = rapport["target"]["database"]
+    lst = [
+        r
+        for r in rapport.get("redirects", [])
+        if r[2] == "moved" or include_removed
+    ]
+    if not lst:
+        print(f"✅ -> {t('No redirect to create.')}")
+        return 0
+    valeurs = ", ".join(
+        f"({sql_literal(depuis + ' → ' + vers)}, {sql_literal(depuis)},"
+        f" {sql_literal(vers)}, '301', true, 10, now(), now())"
+        for depuis, vers, _etat in lst
+    )
+    sql = (
+        "INSERT INTO website_rewrite (name, url_from, url_to, redirect_type,"
+        " active, sequence, create_date, write_date)"
+        f" SELECT * FROM (VALUES {valeurs}) AS v(name, url_from, url_to,"
+        " redirect_type, active, sequence, create_date, write_date)"
+        " WHERE NOT EXISTS (SELECT 1 FROM website_rewrite w"
+        " WHERE w.url_from = v.url_from AND w.active)"
+    )
+    done = subprocess.run(
+        ["psql", "-X", "-w", "-q", "-d", database, "-c", sql],
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode:
+        print(f"❌ {done.stderr.strip()}")
+        return 2
+    for depuis, vers, _etat in lst:
+        print(f"   301 {depuis} → {vers}")
+    print(f"✅ -> {len(lst)} {t('redirect(s) created in')} '{database}'.")
+    return 0
+
+
+# --------------------------------------------------------------------------
+# Le HTML
+# --------------------------------------------------------------------------
+
+
+def esc(value):
+    return html.escape(str(value if value is not None else ""), quote=True)
+
+
+CSS = """
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--muted:#5d6676;--line:#dfe3ea;
+--accent:#2f5bd3;--ok:#1f8a4c;--warn:#b26a00;--bad:#c0392b;--add:#e7f6ec;
+--del:#fdecea;--chip:#eef1f6;--shadow:0 1px 3px rgba(20,30,50,.08)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+--bg:#14171d;--card:#1c2028;--ink:#e6e9ef;--muted:#9aa3b2;--line:#2c323d;
+--accent:#7ea0ff;--ok:#4cc27e;--warn:#e0a03a;--bad:#ff7b6b;--add:#16301f;
+--del:#3a1c1a;--chip:#262b35;--shadow:none}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);
+font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header.top{background:var(--card);border-bottom:1px solid var(--line);
+padding:20px 16px}
+.wrap{max-width:1280px;margin:0 auto;padding:0 16px}
+h1{font-size:1.5rem;margin:0 0 4px}h2{font-size:1.2rem;margin:32px 0 12px}
+.sub{color:var(--muted)}
+nav.toc{position:sticky;top:0;z-index:5;background:var(--bg);
+border-bottom:1px solid var(--line);padding:8px 0;overflow-x:auto;
+white-space:nowrap}
+nav.toc a{color:var(--accent);text-decoration:none;margin-right:16px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));
+gap:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;
+padding:12px;box-shadow:var(--shadow)}
+.tile b{display:block;font-size:1.6rem}
+.badge{display:inline-block;border-radius:999px;padding:1px 10px;
+font-size:.8rem;font-weight:600;background:var(--chip)}
+.s-error,.s-removed{color:var(--bad)}.s-moved,.s-modified{color:var(--warn)}
+.s-added,.s-unchanged{color:var(--ok)}
+.filters button{border:1px solid var(--line);background:var(--card);
+color:var(--ink);border-radius:999px;padding:4px 12px;margin:0 6px 6px 0;
+cursor:pointer}
+.filters button[aria-pressed="true"]{background:var(--accent);color:#fff;
+border-color:var(--accent)}
+.page{background:var(--card);border:1px solid var(--line);border-radius:12px;
+margin:16px 0;padding:16px;box-shadow:var(--shadow)}
+.page h3{margin:0 0 6px;font-size:1.05rem;word-break:break-all}
+.page.done{opacity:.6}
+.shots{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.shots figure{margin:0;border:1px solid var(--line);border-radius:8px;
+overflow:hidden;background:var(--bg)}
+.shots figcaption{font-size:.8rem;color:var(--muted);padding:4px 8px;
+border-bottom:1px solid var(--line)}
+.shots .frame{max-height:720px;overflow:auto}
+.shots img{display:block;width:100%;height:auto}
+.mobile .shots img{max-width:390px;margin:0 auto}
+.absent{padding:40px 12px;text-align:center;color:var(--bad)}
+.tabs button{border:0;background:none;color:var(--accent);cursor:pointer;
+padding:2px 8px;font:inherit}
+.tabs button[aria-pressed="true"]{font-weight:700;text-decoration:underline}
+details{margin-top:10px}summary{cursor:pointer;color:var(--accent)}
+.diff{font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;
+white-space:pre-wrap;word-break:break-word;margin:6px 0}
+.diff .del{background:var(--del);display:block}
+.diff .add{background:var(--add);display:block}
+table{border-collapse:collapse;width:100%;background:var(--card)}
+th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;
+vertical-align:top;word-break:break-word}
+th{background:var(--chip)}
+code{background:var(--chip);padding:1px 4px;border-radius:4px}
+.check{float:right;font-size:.9rem}
+.todo li{margin:3px 0}
+@media (max-width:760px){.shots{grid-template-columns:1fr}
+.check{float:none;display:block;margin:6px 0}}
+"""
+
+JS = """
+(function(){
+var KEY = document.body.getAttribute('data-report');
+function load(){try{return JSON.parse(localStorage.getItem(KEY)||'{}')}
+catch(e){return {}}}
+function save(s){try{localStorage.setItem(KEY, JSON.stringify(s))}catch(e){}}
+var state = load();
+function refresh(){
+  var boxes = document.querySelectorAll('input.review');
+  var done = 0;
+  boxes.forEach(function(b){
+    b.checked = !!state[b.dataset.page];
+    b.closest('.page').classList.toggle('done', b.checked);
+    if (b.checked) done++;
+    var li = document.querySelector('li[data-page="'+b.dataset.page+'"]');
+    if (li) li.style.textDecoration = b.checked ? 'line-through' : '';
+  });
+  var p = document.getElementById('progress');
+  if (p) p.textContent = done + ' / ' + boxes.length;
+}
+document.addEventListener('change', function(e){
+  if (e.target.classList.contains('review')) {
+    state[e.target.dataset.page] = e.target.checked; save(state); refresh();
+  }
+});
+document.addEventListener('click', function(e){
+  var f = e.target.closest('.filters button');
+  if (f) {
+    document.querySelectorAll('.filters button').forEach(function(b){
+      b.setAttribute('aria-pressed', b === f ? 'true' : 'false');});
+    var want = f.dataset.state;
+    document.querySelectorAll('.page').forEach(function(p){
+      p.hidden = want !== 'all' && p.dataset.state !== want;});
+  }
+  var t = e.target.closest('.tabs button');
+  if (t) {
+    var card = t.closest('.page');
+    card.querySelectorAll('.tabs button').forEach(function(b){
+      b.setAttribute('aria-pressed', b === t ? 'true' : 'false');});
+    card.querySelectorAll('[data-size]').forEach(function(s){
+      s.hidden = s.dataset.size !== t.dataset.size;});
+    card.classList.toggle('mobile', t.dataset.size === 'mobile');
+  }
+});
+refresh();
+})();
+"""
+
+
+def shot_html(page, size, version_label):
+    legende = esc(version_label)
+    if not page:
+        return (
+            f"<figure><figcaption>{legende}</figcaption>"
+            f"<div class='absent'>{esc(t('Page absent from this version'))}"
+            "</div></figure>"
+        )
+    if not is_ok(page):
+        return (
+            f"<figure><figcaption>{legende}</figcaption>"
+            f"<div class='absent'>{esc(t('HTTP error'))}"
+            f" {esc(page.get('status') or t('no answer'))}</div></figure>"
+        )
+    shot = (page.get("shots") or {}).get(size)
+    if not shot:
+        return (
+            f"<figure><figcaption>{legende}</figcaption>"
+            f"<div class='absent'>{esc(t('No screenshot'))}</div></figure>"
+        )
+    coupe = f" — {esc(t('cut at'))} {MAX_HEIGHT} px" if shot.get("cut") else ""
+    return (
+        f"<figure><figcaption>{legende} — {esc(page['path'])}{coupe}"
+        f"</figcaption><div class='frame'><a href='{esc(shot['file'])}'"
+        f" target='_blank' rel='noopener'><img loading='lazy'"
+        f" src='{esc(shot['file'])}' alt='{esc(page['path'])}'"
+        f" width='{shot['width']}' height='{shot['height']}'></a></div>"
+        "</figure>"
+    )
+
+
+def page_card(item, index, label_old, label_new, mobile):
+    state = item["state"]
+    titre = esc(item["path"])
+    if item.get("new_path") and item["new_path"] != item["path"]:
+        titre += f" → {esc(item['new_path'])}"
+    cle = esc(item["path"] or item.get("new_path") or index)
+    parties = [
+        f"<article class='page' id='p{index}' data-state='{state}'>",
+    ]
+    if state in STATE_TO_REVIEW:
+        parties.append(
+            f"<label class='check'><input type='checkbox' class='review'"
+            f" data-page='{cle}'> {esc(t('Reviewed'))}</label>"
+        )
+    parties.append(
+        f"<h3><span class='badge s-{state}'>{esc(t(STATE_LABEL[state]))}"
+        f"</span> {titre}</h3>"
+    )
+    parties.append(f"<div class='sub'>{esc(state_hint(item))}</div>")
+    if mobile:
+        parties.append(
+            "<div class='tabs'><button data-size='desktop'"
+            f" aria-pressed='true'>{esc(t('Desktop'))}</button>"
+            f"<button data-size='mobile' aria-pressed='false'>"
+            f"{esc(t('Mobile'))} ({MOBILE[0]} px)</button></div>"
+        )
+    for size in ("desktop", "mobile") if mobile else ("desktop",):
+        cache = " hidden" if size == "mobile" else ""
+        parties.append(
+            f"<div class='shots' data-size='{size}'{cache}>"
+            + shot_html(item.get("old"), size, label_old)
+            + shot_html(item.get("new"), size, label_new)
+            + "</div>"
+        )
+    parties.append(details_html(item))
+    parties.append("</article>")
+    return "\n".join(parties)
+
+
+def state_hint(item):
+    state = item["state"]
+    if state == "moved":
+        if item.get("via") == "redirect":
+            return t("The old address redirects to the new one.")
+        return (
+            f"{t('Same content at a new address')}"
+            f" ({round(100 * item.get('similarity', 0))} %)."
+            f" {t('A 301 redirect from the old address is proposed below.')}"
+        )
+    if state == "removed":
+        statut = (item.get("new") or {}).get("status")
+        return (
+            f"{t('The page no longer exists in the new version')}"
+            + (f" (HTTP {statut})" if statut else "")
+            + f". {t('Recreate it, or redirect its address.')}"
+        )
+    if state == "error":
+        return t("The new version answers with a server error: to fix first.")
+    if state == "added":
+        if item.get("note") == "was_broken":
+            return t("Broken before the migration, it answers now.")
+        return t(
+            "New in this version: check its content and its place in the menu."
+        )
+    if state == "modified":
+        texte = (
+            f"{t('Text similarity')} :"
+            f" {round(100 * item.get('similarity', 1))} %."
+        )
+        visuel = item.get("visual")
+        if visuel and visually_changed(item):
+            texte += (
+                f" {t('Appearance changed')} :"
+                f" {round(100 * visuel['pixels'])} %"
+                f" {t('of the image differs, height')}"
+                f" {round(100 * visuel['height'])} %."
+            )
+        return texte
+    return t("No difference detected in text, SEO, forms or links.")
+
+
+def details_html(item):
+    blocs = []
+    if item.get("placeholders_new"):
+        blocs.append(
+            f"<details open><summary class='s-error'>"
+            f"{esc(t('Odoo demo content in the page'))}</summary>"
+            f"<p class='sub'>{esc(t('A default template replaced a'))}"
+            f" {esc(t('customization: replace these values.'))}</p><ul>"
+            + "".join(
+                f"<li><code>{esc(x)}</code></li>"
+                for x in item["placeholders_new"]
+            )
+            + "</ul></details>"
+        )
+    seo = item.get("seo") or []
+    if seo:
+        lignes = "".join(
+            f"<tr><td>{esc(champ)}</td><td>{esc(avant)}</td>"
+            f"<td>{esc(apres)}</td></tr>"
+            for champ, avant, apres in seo
+        )
+        blocs.append(
+            f"<details open><summary>{esc(t('SEO and headings'))}</summary>"
+            f"<table><tr><th></th><th>{esc(t('Before'))}</th>"
+            f"<th>{esc(t('After'))}</th></tr>{lignes}</table></details>"
+        )
+    if item.get("removed_lines") or item.get("added_lines"):
+        texte = "".join(
+            f"<span class='del'>− {esc(ligne)}</span>"
+            for ligne in item.get("removed_lines") or []
+        ) + "".join(
+            f"<span class='add'>+ {esc(ligne)}</span>"
+            for ligne in item.get("added_lines") or []
+        )
+        plus = item.get("more_lines") or 0
+        if plus:
+            texte += f"<span>… {plus} {esc(t('more line(s)'))}</span>"
+        blocs.append(
+            f"<details><summary>{esc(t('Text changes'))}</summary>"
+            f"<div class='diff'>{texte}</div></details>"
+        )
+    if item.get("forms_old") != item.get("forms_new") and (
+        item.get("forms_old") or item.get("forms_new")
+    ):
+        blocs.append(
+            f"<details open><summary>{esc(t('Forms'))}</summary>"
+            f"<table><tr><th>{esc(t('Before'))}</th>"
+            f"<th>{esc(t('After'))}</th></tr><tr><td>"
+            + "<br>".join(esc(f) for f in item.get("forms_old") or [])
+            + "</td><td>"
+            + "<br>".join(esc(f) for f in item.get("forms_new") or [])
+            + "</td></tr></table></details>"
+        )
+    for cle, titre in (
+        ("broken_links_new", t("Broken links")),
+        ("broken_images_new", t("Broken images")),
+    ):
+        if item.get(cle):
+            blocs.append(
+                f"<details open><summary class='s-error'>{esc(titre)}"
+                f" ({len(item[cle])})</summary><ul>"
+                + "".join(f"<li><code>{esc(x)}</code></li>" for x in item[cle])
+                + "</ul></details>"
+            )
+    return "\n".join(blocs)
+
+
+def render(report):
+    """Le HTML complet du rapport, d'un seul tenant."""
+    src, tgt = report["source"], report["target"]
+    label_old = f"Odoo {src['version']}"
+    label_new = f"Odoo {tgt['version']}"
+    entries = report["entries"]
+    mobile = report.get("mobile", True)
+    compte = {s: 0 for s in STATE_ORDER}
+    for item in entries:
+        compte[item["state"]] += 1
+    commun = report.get("sitewide") or {}
+    liens = sum(len(e.get("broken_links_new") or []) for e in entries) + len(
+        commun.get("links") or []
+    )
+    images = sum(len(e.get("broken_images_new") or []) for e in entries) + len(
+        commun.get("images") or []
+    )
+    retires, ajoutes, changes = report["menus"]
+
+    out = [
+        "<!doctype html><html lang='fr'><head><meta charset='utf-8'>",
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>",
+        f"<title>{esc(t('Website migration report'))}</title>",
+        f"<style>{CSS}</style></head>",
+        f"<body data-report='report_migration:{esc(tgt['database'])}'>",
+        "<header class='top'><div class='wrap'>",
+        f"<h1>{esc(t('Website migration report'))}</h1>",
+        f"<div class='sub'>{esc(label_old)} → {esc(label_new)} ·"
+        f" {esc(t('generated on'))} {esc(report['generated'])}</div>",
+        "</div></header>",
+        "<nav class='toc'><div class='wrap'>"
+        f"<a href='#summary'>{esc(t('Summary'))}</a>"
+        f"<a href='#todo'>{esc(t('To review'))}</a>"
+        f"<a href='#pages'>{esc(t('Pages'))}</a>"
+        f"<a href='#menus'>{esc(t('Menus'))}</a>"
+        f"<a href='#redirects'>{esc(t('Redirects'))}</a>"
+        f"<a href='#migration'>{esc(t('Migration details'))}</a>"
+        "</div></nav>",
+        "<main class='wrap'>",
+        f"<h2 id='summary'>{esc(t('Summary'))}</h2><div class='tiles'>",
+    ]
+    for state in STATE_ORDER:
+        out.append(
+            f"<div class='tile'><span class='s-{state}'>"
+            f"{esc(t(STATE_LABEL[state]))}</span><b>{compte[state]}</b></div>"
+        )
+    for libelle, valeur in (
+        (t("New broken links"), liens),
+        (t("New broken images"), images),
+        (t("Menu changes"), len(retires) + len(ajoutes) + len(changes)),
+    ):
+        out.append(
+            f"<div class='tile'><span>{esc(libelle)}</span>"
+            f"<b>{valeur}</b></div>"
+        )
+    out.append(
+        f"<div class='tile'><span>{esc(t('Reviewed'))}</span>"
+        "<b id='progress'>0</b></div></div>"
+    )
+    out.append(
+        f"<p class='sub'>{esc(t('Screenshots cover the whole page, header'))}"
+        f" {esc(t('and footer included. Click one to open it full size.'))}"
+        f" {esc(t('Ticking « Reviewed » is remembered by this browser only.'))}"
+        "</p>"
+    )
+
+    if (
+        commun.get("links")
+        or commun.get("images")
+        or commun.get("placeholders")
+    ):
+        out.append(
+            f"<h3 class='s-error'>{esc(t('To fix on every page'))}</h3>"
+            f"<p class='sub'>{esc(t('Found in the header, the footer or the'))}"
+            f" {esc(t('menu: fixed once, they disappear from every page.'))}"
+            "</p><ul>"
+            + "".join(
+                f"<li>{esc(t('Link'))} <code>{esc(x)}</code></li>"
+                for x in commun.get("links") or []
+            )
+            + "".join(
+                f"<li>{esc(t('Image'))} <code>{esc(x)}</code></li>"
+                for x in commun.get("images") or []
+            )
+            + "".join(
+                f"<li>{esc(t('Odoo demo content in the page'))}"
+                f" <code>{esc(x)}</code></li>"
+                for x in commun.get("placeholders") or []
+            )
+            + "</ul>"
+        )
+
+    # À revoir
+    out.append(f"<h2 id='todo'>{esc(t('To review'))}</h2><ol class='todo'>")
+    for index, item in enumerate(entries):
+        if item["state"] not in STATE_TO_REVIEW:
+            continue
+        cle = esc(item["path"] or item.get("new_path") or index)
+        cible = (
+            f" → {esc(item['new_path'])}"
+            if item.get("new_path") and item["new_path"] != item["path"]
+            else ""
+        )
+        out.append(
+            f"<li data-page='{cle}'><span class='badge s-{item['state']}'>"
+            f"{esc(t(STATE_LABEL[item['state']]))}</span>"
+            f" <a href='#p{index}'>{esc(item['path'])}{cible}</a></li>"
+        )
+    out.append("</ol>")
+
+    # Pages
+    out.append(
+        f"<h2 id='pages'>{esc(t('Pages'))}</h2><div class='filters'>"
+        f"<button data-state='all' aria-pressed='true'>{esc(t('All'))}"
+        f" ({len(entries)})</button>"
+    )
+    for state in STATE_ORDER:
+        if compte[state]:
+            out.append(
+                f"<button data-state='{state}' aria-pressed='false'>"
+                f"{esc(t(STATE_LABEL[state]))} ({compte[state]})</button>"
+            )
+    out.append("</div>")
+    for index, item in enumerate(entries):
+        out.append(page_card(item, index, label_old, label_new, mobile))
+
+    # Menus
+    out.append(f"<h2 id='menus'>{esc(t('Menus'))}</h2>")
+    if not (retires or ajoutes or changes):
+        out.append(f"<p>{esc(t('The website menus did not change.'))}</p>")
+    else:
+        out.append(
+            f"<table><tr><th>{esc(t('Change'))}</th><th>{esc(t('Menu'))}</th>"
+            f"<th>{esc(label_old)}</th><th>{esc(label_new)}</th></tr>"
+        )
+        for menu in retires:
+            out.append(
+                f"<tr><td class='s-removed'>{esc(t('Menu removed'))}</td>"
+                f"<td>{esc(menu['label'])}</td><td>{esc(menu['url'])}</td>"
+                "<td></td></tr>"
+            )
+        for menu in ajoutes:
+            out.append(
+                f"<tr><td class='s-added'>{esc(t('Menu added'))}</td>"
+                f"<td>{esc(menu['label'])}</td><td></td>"
+                f"<td>{esc(menu['url'])}</td></tr>"
+            )
+        for avant, apres in changes:
+            out.append(
+                f"<tr><td class='s-moved'>{esc(t('Address changed'))}</td>"
+                f"<td>{esc(avant['label'])}</td><td>{esc(avant['url'])}</td>"
+                f"<td>{esc(apres['url'])}</td></tr>"
+            )
+        out.append("</table>")
+
+    # Redirections
+    out.append(f"<h2 id='redirects'>{esc(t('Redirects'))}</h2>")
+    redirects = report.get("redirects") or []
+    if not redirects:
+        out.append(f"<p>{esc(t('No redirect to propose.'))}</p>")
+    else:
+        out.append(
+            f"<p>{esc(t('A visitor or a search engine that follows an old'))}"
+            f" {esc(t('address lands on a 404. A 301 redirect sends them to'))}"
+            f" {esc(t('the new page and keeps the search ranking.'))}</p>"
+            f"<table><tr><th>{esc(t('From'))}</th><th>{esc(t('To'))}</th>"
+            f"<th>{esc(t('Why'))}</th></tr>"
+        )
+        for depuis, vers, etat in redirects:
+            raison = (
+                t("moved page")
+                if etat == "moved"
+                else t("removed page: target to confirm")
+            )
+            out.append(
+                f"<tr><td><code>{esc(depuis)}</code></td>"
+                f"<td><code>{esc(vers)}</code></td><td>{esc(raison)}</td></tr>"
+            )
+        out.append(
+            f"</table><p>{esc(t('Create the moved pages redirects with:'))}"
+            f"<br><code>{esc(report['command_redirects'])}</code><br>"
+            f"{esc(t('Add --include-removed to also send the removed pages'))}"
+            f" {esc(t('to the home page.'))}</p>"
+        )
+
+    # Migration
+    perdus, remplaces, nouveaux = report["modules"]
+    out.append(f"<h2 id='migration'>{esc(t('Migration details'))}</h2>")
+    out.append(
+        "<table>"
+        f"<tr><th>{esc(t('Before migration'))}</th><td>{esc(label_old)} —"
+        f" <code>{esc(src['database'])}</code></td></tr>"
+        f"<tr><th>{esc(t('After migration'))}</th><td>{esc(label_new)} —"
+        f" <code>{esc(tgt['database'])}</code></td></tr>"
+        f"<tr><th>{esc(t('Pages compared'))}</th><td>{len(entries)}</td></tr>"
+        "</table>"
+    )
+    out.append(
+        f"<h3>{esc(t('Modules without successor'))} ({len(perdus)})</h3>"
+        f"<p class='sub'>{esc(t('Installed before, absent after, and not'))}"
+        f" {esc(t('renamed or merged by OpenUpgrade: their features are gone.'))}"
+        "</p><p>"
+        + ", ".join(f"<code>{esc(m)}</code>" for m in perdus)
+        + "</p>"
+    )
+    if remplaces:
+        out.append(
+            f"<h3>{esc(t('Modules replaced'))} ({len(remplaces)})</h3><p>"
+            + ", ".join(
+                f"<code>{esc(a)}</code> → <code>{esc(b)}</code>"
+                for a, b in sorted(remplaces.items())
+            )
+            + "</p>"
+        )
+    out.append(
+        f"<h3>{esc(t('New modules'))} ({len(nouveaux)})</h3><p>"
+        + ", ".join(f"<code>{esc(m)}</code>" for m in nouveaux)
+        + "</p>"
+    )
+    historique = report.get("cow_history") or []
+    if historique:
+        out.append(
+            f"<h3>{esc(t('Website customizations at each version'))}</h3>"
+            f"<p class='sub'>{esc(t('Copies of module views edited for this'))}"
+            f" {esc(t('website: the ones each version removed, created or'))}"
+            f" {esc(t('rewrote.'))}</p><table><tr><th>{esc(t('Version'))}</th>"
+            f"<th>{esc(t('Copies removed'))}</th>"
+            f"<th>{esc(t('Copies created'))}</th>"
+            f"<th>{esc(t('Copies rewritten'))}</th></tr>"
+        )
+        for palier in historique:
+            out.append(
+                f"<tr><td>{palier['version']}</td>"
+                + "".join(
+                    "<td>" + "<br>".join(esc(k) for k in palier[c]) + "</td>"
+                    for c in ("removed", "added", "changed")
+                )
+                + "</tr>"
+            )
+        out.append("</table>")
+    mises = report.get("put_aside") or []
+    if mises:
+        out.append(
+            f"<h3>{esc(t('Customizations put aside by the migration'))}</h3>"
+            f"<p class='sub'>{esc(t('Archived copies are inactive, their'))}"
+            f" {esc(t('content kept; detached pages stay online.'))}</p><ul>"
+            + "".join(
+                f"<li><code>{esc(v['key'])}</code> — "
+                + esc(t("online") if v["active"] else t("archived"))
+                + "</li>"
+                for v in mises
+            )
+            + "</ul>"
+        )
+    out.append(
+        f"<p class='sub'>{esc(t('Regenerate this report with:'))}"
+        f" <code>{esc(report['command'])}</code></p>"
+    )
+    out.append(f"</main><script>{JS}</script></body></html>")
+    return "\n".join(out)
+
+
+# --------------------------------------------------------------------------
+# Le tout
+# --------------------------------------------------------------------------
+
+
+def default_output(source_database, racine="."):
+    return os.path.join(
+        racine,
+        "private",
+        "odoo",
+        "migration",
+        source_database,
+        "report_migration",
+    )
+
+
+def build(config, log=print):
+    settings = read_settings(config.config)
+    versions = {}
+    for side, database in (
+        ("source", config.source),
+        ("target", config.target),
+    ):
+        version = database_version(database)
+        if not version:
+            raise RuntimeError(
+                f"{t('Cannot read the Odoo version of')} '{database}'"
+            )
+        versions[side] = version
+    out_dir = config.output or default_output(config.source)
+    os.makedirs(out_dir, exist_ok=True)
+    mobile = not config.no_mobile
+    source = crawl(
+        "source",
+        versions["source"],
+        config.source,
+        PORT_SOURCE,
+        settings,
+        out_dir,
+        mobile,
+        log,
+    )
+    target = crawl(
+        "target",
+        versions["target"],
+        config.target,
+        PORT_TARGET,
+        settings,
+        out_dir,
+        mobile,
+        log,
+        extra=[p["path"] for p in source["pages"] if is_ok(p)],
+    )
+    entries = compare_pages(source["pages"], target["pages"])
+    add_visual(entries, out_dir)
+    sitewide = split_sitewide(entries)
+    report_path = os.path.join(out_dir, "report.json")
+    script = "./script/odoo/migration/report_migration.py"
+    report = {
+        "generated": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "mobile": mobile,
+        "source": {k: source[k] for k in ("version", "database")},
+        "target": {k: target[k] for k in ("version", "database")},
+        "entries": entries,
+        "sitewide": sitewide,
+        "menus": compare_menus(source["menus"], target["menus"]),
+        "modules": compare_modules(
+            source["modules"],
+            target["modules"],
+            successors(versions["source"], versions["target"]),
+        ),
+        "cow_history": cow_history(config.target),
+        "put_aside": put_aside_views(config.target),
+        "redirects": proposed_redirects(entries),
+        "command": f"{script} -s {config.source} -t {config.target}",
+        "command_redirects": f"{script} --apply-redirects {report_path}",
+    }
+    with open(report_path, "w", encoding="utf-8") as fichier:
+        json.dump(report, fichier, ensure_ascii=False, indent=1)
+    index = os.path.join(out_dir, "index.html")
+    with open(index, "w", encoding="utf-8") as fichier:
+        fichier.write(render(report))
+    return index, report
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description=(
+            "Compare a website between the first and the last version of a"
+            " migration: full-page screenshots, text, SEO, links, menus."
+            " Writes report_migration/index.html."
+        )
+    )
+    parser.add_argument("-s", "--source", help="database before migration")
+    parser.add_argument("-t", "--target", help="database after migration")
+    parser.add_argument("-c", "--config", default="./config.conf")
+    parser.add_argument(
+        "-o", "--output", help="report directory (default under private/)"
+    )
+    parser.add_argument(
+        "--no-mobile", action="store_true", help="desktop screenshots only"
+    )
+    parser.add_argument(
+        "--apply-redirects",
+        metavar="REPORT_JSON",
+        help="create the proposed 301 redirects in the target database",
+    )
+    parser.add_argument(
+        "--include-removed",
+        action="store_true",
+        help="with --apply-redirects, also redirect removed pages to /",
+    )
+    config = parser.parse_args(argv)
+    if config.apply_redirects:
+        return apply_redirects(config.apply_redirects, config.include_removed)
+    if not (config.source and config.target):
+        parser.error("--source and --target are required")
+    try:
+        index, report = build(config)
+    except RuntimeError as exc:
+        print(f"❌ {exc}")
+        return 2
+    a_revoir = sum(
+        1 for e in report["entries"] if e["state"] in STATE_TO_REVIEW
+    )
+    print(
+        f"✅ -> {t('Migration report written:')} {index}"
+        f" ({len(report['entries'])} {t('page(s)')}, {a_revoir}"
+        f" {t('to review')})"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

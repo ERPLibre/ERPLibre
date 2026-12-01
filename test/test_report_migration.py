@@ -1,0 +1,561 @@
+#!/usr/bin/env python3
+# © 2021-2026 TechnoLibre (http://www.technolibre.ca)
+# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
+
+"""Le rapport de migration d'un site : classement des pages, et HTML.
+
+Le classement est ce qu'un responsable de site lit en premier ; une page
+supprimée rangée parmi les inchangées est une page que personne ne
+recréera. Le HTML porte du contenu de client : tout y est échappé.
+"""
+
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.append(
+    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
+)
+sys.path.insert(
+    0,
+    os.path.normpath(
+        os.path.join(
+            os.path.dirname(__file__), "..", "script", "odoo", "migration"
+        )
+    ),
+)
+
+import report_migration as report  # noqa: E402
+from script.todo import todo_i18n  # noqa: E402
+
+
+def page(path, status=200, text="", final=None, **extra):
+    valeur = {
+        "path": path,
+        "status": status,
+        "final": final or path,
+        "text": text,
+        "title": extra.pop("title", "Titre"),
+        "description": "",
+        "h1": [],
+        "links": [],
+        "broken_links": [],
+        "broken_images": [],
+        "forms": [],
+        "shots": {},
+    }
+    valeur.update(extra)
+    return valeur
+
+
+LONG = "\n".join(
+    f"Paragraphe numéro {i} du texte de la page." for i in range(20)
+)
+
+
+class TestThePaths(unittest.TestCase):
+    def test_a_path_is_normalized(self):
+        self.assertEqual(report.normalize_path("http://h:1/a/b/"), "/a/b")
+        self.assertEqual(report.normalize_path("http://h/"), "/")
+        self.assertEqual(report.normalize_path("/a?x=1"), "/a?x=1")
+
+    def test_the_back_office_and_files_are_not_site_pages(self):
+        for chemin in (
+            "/web",
+            "/web/login",
+            "/website/info",
+            "/my/home",
+            "/sitemap.xml",
+            "/logo.png",
+        ):
+            self.assertFalse(report.is_site_path(chemin), chemin)
+        for chemin in ("/", "/contactus", "/webinaire", "/page/x"):
+            self.assertTrue(report.is_site_path(chemin), chemin)
+
+    def test_a_language_prefix_is_not_a_move(self):
+        self.assertEqual(report.strip_lang("/fr/contactus"), "/contactus")
+        self.assertEqual(report.strip_lang("/fr_CA"), "/")
+        self.assertEqual(report.strip_lang("/aboutus"), "/aboutus")
+
+    def test_only_internal_links_are_checked(self):
+        self.assertEqual(report.internal_path("/a/"), "/a")
+        self.assertEqual(report.internal_path("http://127.0.0.1:8172/b"), "/b")
+        for href in (
+            "https://example.org/x",
+            "#top",
+            "mailto:a@example.org",
+            "tel:123",
+            "/web/login",
+            "",
+            None,
+        ):
+            self.assertIsNone(report.internal_path(href), href)
+
+
+class TestThePagesAreClassified(unittest.TestCase):
+    def classe(self, source, cible):
+        return {
+            (e["path"], e["state"]): e
+            for e in report.compare_pages(source, cible)
+        }
+
+    def test_same_page_same_text_is_unchanged(self):
+        r = self.classe([page("/a", text=LONG)], [page("/a", text=LONG)])
+        self.assertIn(("/a", "unchanged"), r)
+
+    def test_a_text_change_is_a_modification(self):
+        neuf = LONG.replace("numéro 3", "numéro trois")
+        r = self.classe([page("/a", text=LONG)], [page("/a", text=neuf)])
+        item = r[("/a", "modified")]
+        self.assertIn(
+            "Paragraphe numéro trois du texte de la page.", item["added_lines"]
+        )
+
+    def test_a_title_change_is_a_modification(self):
+        r = self.classe(
+            [page("/a", text=LONG)], [page("/a", text=LONG, title="Autre")]
+        )
+        self.assertEqual(r[("/a", "modified")]["seo"][0][0], "title")
+
+    def test_a_404_in_the_target_is_a_removal(self):
+        r = self.classe([page("/a", text=LONG)], [page("/a", status=404)])
+        self.assertIn(("/a", "removed"), r)
+
+    def test_a_page_absent_from_the_target_is_a_removal(self):
+        r = self.classe([page("/a", text=LONG)], [])
+        self.assertIn(("/a", "removed"), r)
+
+    def test_a_500_in_the_target_is_an_error(self):
+        r = self.classe([page("/a", text=LONG)], [page("/a", status=500)])
+        self.assertIn(("/a", "error"), r)
+
+    def test_a_redirect_is_a_move(self):
+        r = self.classe(
+            [page("/a", text=LONG)],
+            [page("/a", final="/b", text=LONG), page("/b", text=LONG)],
+        )
+        item = r[("/a", "moved")]
+        self.assertEqual(item["new_path"], "/b")
+        self.assertEqual(item["via"], "redirect")
+        # La destination n'est pas AUSSI une page ajoutée.
+        self.assertNotIn(("/b", "added"), r)
+
+    def test_a_redirect_to_the_language_is_not_a_move(self):
+        r = self.classe(
+            [page("/a", text=LONG)], [page("/a", final="/fr/a", text=LONG)]
+        )
+        self.assertIn(("/a", "unchanged"), r)
+
+    def test_the_same_text_elsewhere_is_a_move(self):
+        r = self.classe(
+            [page("/a", text=LONG)],
+            [page("/a", status=404), page("/b", text=LONG)],
+        )
+        item = r[("/a", "moved")]
+        self.assertEqual(item["new_path"], "/b")
+        self.assertEqual(item["via"], "content")
+        self.assertNotIn(("/b", "added"), r)
+
+    def test_a_different_text_elsewhere_stays_a_removal(self):
+        r = self.classe(
+            [page("/a", text=LONG)],
+            [page("/a", status=404), page("/b", text="Tout autre chose.")],
+        )
+        self.assertIn(("/a", "removed"), r)
+        self.assertIn(("/b", "added"), r)
+
+    def test_a_page_broken_before_and_fixed_after_is_added(self):
+        r = self.classe([page("/a", status=500)], [page("/a", text=LONG)])
+        self.assertEqual(r[("/a", "added")]["note"], "was_broken")
+
+    def test_the_worst_comes_first(self):
+        entries = report.compare_pages(
+            [page("/u", text=LONG), page("/r", text=LONG)],
+            [
+                page("/u", text=LONG),
+                page("/r", status=404),
+                page("/n", text="x"),
+            ],
+        )
+        self.assertEqual(
+            [e["state"] for e in entries], ["removed", "added", "unchanged"]
+        )
+
+    def test_a_form_change_is_a_modification(self):
+        avant = page(
+            "/c", text=LONG, forms=[{"action": "/f", "fields": ["a"]}]
+        )
+        apres = page(
+            "/c", text=LONG, forms=[{"action": "/f", "fields": ["a", "b"]}]
+        )
+        r = self.classe([avant], [apres])
+        self.assertIn(("/c", "modified"), r)
+
+    def test_a_link_already_broken_before_is_not_new(self):
+        avant = page("/c", text=LONG, broken_links=["/x"])
+        apres = page("/c", text=LONG, broken_links=["/x"])
+        r = self.classe([avant], [apres])
+        self.assertIn(("/c", "unchanged"), r)
+
+
+class TestTheSitewideBreakage(unittest.TestCase):
+    def test_a_footer_link_is_reported_once(self):
+        lst = [page(f"/p{i}", text=LONG) for i in range(4)]
+        cible = [
+            page(f"/p{i}", text=LONG, broken_links=["/pied"]) for i in range(4)
+        ]
+        cible[0]["broken_links"].append("/propre")
+        entries = report.compare_pages(lst, cible)
+        commun = report.split_sitewide(entries)
+        self.assertEqual(commun["links"], ["/pied"])
+        par_page = {e["path"]: e for e in entries}
+        self.assertEqual(par_page["/p0"]["broken_links_new"], ["/propre"])
+        self.assertEqual(par_page["/p0"]["state"], "modified")
+        # Seul le lien commun la changeait : elle redevient inchangée.
+        self.assertEqual(par_page["/p1"]["state"], "unchanged")
+
+    def test_too_few_pages_make_nothing_sitewide(self):
+        lst = [page("/a", text=LONG), page("/b", text=LONG)]
+        cible = [page(p["path"], text=LONG, broken_links=["/x"]) for p in lst]
+        entries = report.compare_pages(lst, cible)
+        self.assertEqual(report.split_sitewide(entries)["links"], [])
+
+
+class TestTheAppearance(unittest.TestCase):
+    def images(self, dossier, couleur_b, hauteur_b=400):
+        from PIL import Image
+
+        a = os.path.join(dossier, "a.jpg")
+        b = os.path.join(dossier, "b.jpg")
+        Image.new("RGB", (1366, 400), (240, 240, 240)).save(a)
+        Image.new("RGB", (1366, hauteur_b), couleur_b).save(b)
+        return a, b
+
+    def test_the_same_image_does_not_differ(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            a, b = self.images(dossier, (240, 240, 240))
+            self.assertEqual(report.visual_change(a, b), (0.0, 0.0))
+
+    def test_a_lost_palette_is_seen(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            a, b = self.images(dossier, (40, 20, 90))
+            pixels, hauteur = report.visual_change(a, b)
+        self.assertGreater(pixels, report.VISUAL_PIXELS)
+        self.assertEqual(hauteur, 0.0)
+
+    def test_a_page_with_the_same_text_but_another_look_is_modified(self):
+        # Le texte identique ne prouve rien : un thème qui perd ses
+        # couleurs laisse le texte intact et la page illisible.
+        with tempfile.TemporaryDirectory() as dossier:
+            a, b = self.images(dossier, (40, 20, 90), hauteur_b=800)
+            avant = page("/a", text=LONG)
+            apres = page("/a", text=LONG)
+            avant["shots"] = {"desktop": {"file": "a.jpg"}}
+            apres["shots"] = {"desktop": {"file": "b.jpg"}}
+            entries = report.compare_pages([avant], [apres])
+            self.assertEqual(entries[0]["state"], "unchanged")
+            report.add_visual(entries, dossier)
+        self.assertEqual(entries[0]["state"], "modified")
+        self.assertGreater(entries[0]["visual"]["height"], 0.4)
+
+    def test_odoo_demo_content_is_flagged_when_new(self):
+        avant = page("/a", text=LONG, full_text="Appelez le 418 555 0000")
+        apres = page("/a", text=LONG, full_text="Appelez le +1 555-555-5556")
+        entries = report.compare_pages([avant], [apres])
+        self.assertEqual(entries[0]["state"], "modified")
+        self.assertIn("+1 555-555-5556", entries[0]["placeholders_new"])
+
+    def test_demo_content_already_there_before_is_not_new(self):
+        avant = page("/a", text=LONG, full_text="Lorem ipsum dolor")
+        apres = page("/a", text=LONG, full_text="Lorem ipsum dolor")
+        entries = report.compare_pages([avant], [apres])
+        self.assertEqual(entries[0]["state"], "unchanged")
+
+
+class TestTheMenus(unittest.TestCase):
+    def test_the_site_language_is_read_and_generic_menus_dropped(self):
+        reponses = [
+            [["fr_CA"]],
+            [
+                ["1", "0", "Racine", "/default-main-menu", "1"],
+                ["2", "1", "Accueil", "/", "1"],
+                ["3", "2", "Équipe", "/equipe", "1"],
+                ["4", "0", "Top", "/", "0"],
+                ["5", "4", "Home", "/", "0"],
+            ],
+        ]
+        with mock.patch.object(
+            report.smoke,
+            "run_psql",
+            side_effect=lambda db, sql: reponses.pop(0),
+        ):
+            menus = report.read_menus("db")
+        self.assertEqual(
+            [(m["label"], m["url"]) for m in menus],
+            [("Accueil", "/"), ("Accueil › Équipe", "/equipe")],
+        )
+
+    def test_a_translated_name_is_read_in_french_first(self):
+        self.assertEqual(
+            report.menu_name('{"en_US": "Home", "fr_CA": "Accueil"}'),
+            "Accueil",
+        )
+        self.assertEqual(report.menu_name("Accueil"), "Accueil")
+
+    def test_removed_added_and_moved_menus(self):
+        vieux = [
+            {"label": "Accueil", "url": "/", "website": "1"},
+            {"label": "À propos", "url": "/aboutus", "website": "1"},
+            {"label": "Contact", "url": "/contactus", "website": "1"},
+        ]
+        neufs = [
+            {"label": "Accueil", "url": "/", "website": "1"},
+            {"label": "Contact", "url": "/contact", "website": "1"},
+            {"label": "Blogue", "url": "/blog", "website": "1"},
+        ]
+        retires, ajoutes, changes = report.compare_menus(vieux, neufs)
+        self.assertEqual([m["label"] for m in retires], ["À propos"])
+        self.assertEqual([m["label"] for m in ajoutes], ["Blogue"])
+        self.assertEqual(
+            [(a["url"], b["url"]) for a, b in changes],
+            [("/contactus", "/contact")],
+        )
+
+
+class TestTheModules(unittest.TestCase):
+    def test_a_renamed_module_is_not_lost(self):
+        perdus, remplaces, ajoutes = report.compare_modules(
+            ["base", "muk_dms", "project_agile"],
+            ["base", "dms", "html_editor"],
+            {"muk_dms": "dms"},
+        )
+        self.assertEqual(perdus, ["project_agile"])
+        self.assertEqual(remplaces, {"muk_dms": "dms"})
+        self.assertEqual(ajoutes, ["html_editor"])
+
+    def test_a_successor_that_is_not_installed_does_not_count(self):
+        perdus, remplaces, _a = report.compare_modules(
+            ["muk_dms"], ["base"], {"muk_dms": "dms"}
+        )
+        self.assertEqual(perdus, ["muk_dms"])
+        self.assertEqual(remplaces, {})
+
+    def test_the_successors_follow_the_chain(self):
+        with tempfile.TemporaryDirectory() as racine:
+            for version, donnees in (
+                (13, "renamed_modules = {'a': 'b'}"),
+                (15, "merged_modules = {'b': 'c'}"),
+            ):
+                dossier = os.path.join(
+                    racine, f"odoo{version}.0", "OCA_OpenUpgrade", "x"
+                )
+                os.makedirs(dossier)
+                with open(os.path.join(dossier, "apriori.py"), "w") as f:
+                    f.write(donnees)
+            self.assertEqual(
+                report.successors("12.0", "16.0", racine)["a"], "c"
+            )
+
+
+class TestTheServer(unittest.TestCase):
+    def layout(self, racine, version, executable="odoo-bin"):
+        tronc = os.path.join(racine, f"odoo{version}")
+        os.makedirs(
+            os.path.join(racine, f".venv.odoo{version}_python3", "bin")
+        )
+        os.makedirs(os.path.join(tronc, "odoo"))
+        open(os.path.join(tronc, "odoo", executable), "w").close()
+        for depot in ("OCA_web", "OCA_OpenUpgrade", "vide"):
+            os.makedirs(os.path.join(tronc, "addons", depot, "m"))
+            if depot != "vide":
+                open(
+                    os.path.join(
+                        tronc, "addons", depot, "m", "__manifest__.py"
+                    ),
+                    "w",
+                ).close()
+
+    def test_each_version_is_served_by_its_own_odoo(self):
+        with tempfile.TemporaryDirectory() as racine:
+            self.layout(racine, "12.0")
+            argv = report.server_argv(
+                "12.0", "base_x", 8171, {"data_dir": "/d"}, racine
+            )
+        self.assertIn(".venv.odoo12.0_python3", argv[0])
+        self.assertTrue(argv[1].endswith("odoo12.0/odoo/odoo-bin"))
+        chemins = argv[argv.index("--addons-path") + 1]
+        self.assertIn("OCA_web", chemins)
+        # OpenUpgrade porte sa propre copie d'Odoo, un dépôt vide rien.
+        self.assertNotIn("OCA_OpenUpgrade", chemins)
+        self.assertNotIn("vide", chemins)
+        self.assertEqual(argv[argv.index("--http-port") + 1], "8171")
+        self.assertIn("--db-filter=^base_x$", argv)
+        self.assertEqual(argv[argv.index("--data-dir") + 1], "/d")
+
+    def test_before_11_the_port_is_called_xmlrpc(self):
+        with tempfile.TemporaryDirectory() as racine:
+            self.layout(racine, "9.0", executable="openerp-server")
+            argv = report.server_argv("9.0", "b", 8171, {}, racine)
+        self.assertIn("--xmlrpc-port", argv)
+        self.assertTrue(argv[1].endswith("openerp-server"))
+
+    def test_a_missing_venv_is_said(self):
+        with tempfile.TemporaryDirectory() as racine:
+            with self.assertRaises(RuntimeError):
+                report.server_argv("12.0", "b", 8171, {}, racine)
+
+
+class TestTheRedirects(unittest.TestCase):
+    def test_moved_pages_go_to_their_new_address(self):
+        entries = [
+            {
+                "state": "moved",
+                "via": "content",
+                "path": "/a",
+                "new_path": "/b",
+            },
+            {
+                "state": "moved",
+                "via": "redirect",
+                "path": "/c",
+                "new_path": "/d",
+            },
+            {"state": "removed", "path": "/e", "new_path": None},
+        ]
+        self.assertEqual(
+            report.proposed_redirects(entries),
+            [("/a", "/b", "moved"), ("/e", "/", "removed")],
+        )
+
+    def test_removed_pages_are_redirected_only_on_request(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin = os.path.join(dossier, "report.json")
+            with open(chemin, "w") as f:
+                json.dump(
+                    {
+                        "target": {"database": "cible"},
+                        "redirects": [
+                            ["/a", "/b", "moved"],
+                            ["/o'k", "/", "removed"],
+                        ],
+                    },
+                    f,
+                )
+            with mock.patch.object(
+                report.subprocess, "run"
+            ) as run, contextlib.redirect_stdout(io.StringIO()):
+                run.return_value = mock.Mock(returncode=0, stderr="")
+                report.apply_redirects(chemin)
+                sql = run.call_args[0][0][-1]
+                self.assertIn("'/a'", sql)
+                self.assertNotIn("/o''k", sql)
+                report.apply_redirects(chemin, include_removed=True)
+                sql = run.call_args[0][0][-1]
+                # L'apostrophe est doublée : la valeur ne sort pas du SQL.
+                self.assertIn("'/o''k'", sql)
+                self.assertIn("NOT EXISTS", sql)
+
+
+class TestTheHtml(unittest.TestCase):
+    def rapport(self, entries):
+        return {
+            "generated": "2026-01-01 00:00",
+            "mobile": True,
+            "source": {"version": "12.0", "database": "avant"},
+            "target": {"version": "19.0", "database": "apres"},
+            "entries": entries,
+            "sitewide": {"links": ["/pied"], "images": []},
+            "menus": ([], [], []),
+            "modules": (["vieux"], {"a": "b"}, ["neuf"]),
+            "cow_history": [
+                {"version": 13, "removed": ["k"], "added": [], "changed": []}
+            ],
+            "put_aside": [
+                {"id": "1", "key": "zz_cow_archive.k", "active": False}
+            ],
+            "redirects": [("/a", "/", "removed")],
+            "command": "cmd",
+            "command_redirects": "cmd --apply-redirects",
+        }
+
+    def test_customer_content_is_escaped(self):
+        hostile = page(
+            "/a", text="<script>alert(1)</script>", title="<b>x</b>"
+        )
+        entries = report.compare_pages([page("/a", text=LONG)], [hostile])
+        sortie = report.render(self.rapport(entries))
+        self.assertNotIn("<script>alert(1)</script>", sortie)
+        self.assertIn("&lt;b&gt;x&lt;/b&gt;", sortie)
+
+    def test_every_section_is_there(self):
+        entries = report.compare_pages(
+            [page("/a", text=LONG)], [page("/a", status=404)]
+        )
+        sortie = report.render(self.rapport(entries))
+        for ancre in (
+            "summary",
+            "todo",
+            "pages",
+            "menus",
+            "redirects",
+            "migration",
+        ):
+            self.assertIn(f"id='{ancre}'", sortie)
+        self.assertIn("data-state='removed'", sortie)
+        self.assertIn("class='review'", sortie)
+        self.assertIn("/pied", sortie)
+
+    def test_a_screenshot_is_linked_full_size(self):
+        avec = page("/a", text=LONG)
+        avec["shots"] = {
+            "desktop": {
+                "file": "images/target/a_desktop.jpg",
+                "width": 1366,
+                "height": 2000,
+                "cut": False,
+            }
+        }
+        entries = report.compare_pages([page("/a", text=LONG)], [avec])
+        sortie = report.render(self.rapport(entries))
+        self.assertIn("href='images/target/a_desktop.jpg'", sortie)
+        self.assertIn("loading='lazy'", sortie)
+
+    def test_every_label_is_translated(self):
+        import re
+
+        with open(report.__file__, encoding="utf-8") as f:
+            source = f.read()
+        cles = set(re.findall(r"""\bt\(\s*["']([^"']+)["']\s*\)""", source))
+        cles |= set(report.STATE_LABEL.values())
+        manquantes = sorted(c for c in cles if c not in todo_i18n.TRANSLATIONS)
+        self.assertEqual(manquantes, [])
+
+
+class TestTheEndOfMigrationOffersIt(unittest.TestCase):
+    def offre(self, reponse):
+        from script.todo.todo_upgrade import TodoUpgrade
+
+        upgrade = TodoUpgrade.__new__(TodoUpgrade)
+        lancees = []
+        upgrade.ask = lambda texte, default=None: reponse or default
+        upgrade.run_captured = lambda cmd: lancees.append(cmd) or 0
+        upgrade.prompt_migration_report("avant", "avant_upgrade_19")
+        return lancees
+
+    def test_enter_writes_the_report_of_the_first_and_last_bases(self):
+        lancees = self.offre("")
+        self.assertEqual(len(lancees), 1)
+        self.assertIn("report_migration.py", lancees[0])
+        self.assertIn("-s avant -t avant_upgrade_19", lancees[0])
+
+    def test_n_writes_nothing(self):
+        self.assertEqual(self.offre("n"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -43,6 +43,7 @@ PACKAGE_OF_MODULE = {
     "dotenv": "python-dotenv",
     "textual_image": "textual-image",
     "websocket": "websocket-client",
+    "PIL": "Pillow",
 }
 
 # Modules fournis par l'environnement, jamais par ce fichier.

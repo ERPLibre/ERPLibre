@@ -64,3 +64,55 @@ queue_job                        # blocks 12->13, trigger queue_job_notify
 mgmtsystem_hazard                # not ported to 13.0
 web_syncer                       # dropped upstream
 ```
+
+<!-- [en] -->
+## Website migration report
+
+At the end of a migration, TODO offers an HTML report meant for the website
+managers. It compares the site between the first and the last version, page by
+page:
+
+- full-page screenshots, header and footer included, on desktop (1366 px) and
+  mobile (500 px: Firefox goes no narrower, and it is already Bootstrap's phone
+  layout);
+- the state of each page: added, removed, moved, modified, unchanged, in error;
+- what changed in the text, the title, the description, the `h1` headings, the
+  forms, the broken links and images, and the appearance;
+- the Odoo demo content a default template brought back (`+1 555-555-5556`);
+- the menus, the 301 redirects to create, the modules without successor, and
+  what each version did to the website customizations.
+
+Each database is served by the Odoo of its own version, started from its venv:
+the active version of the checkout does not matter. The report is written to
+`private/odoo/migration/<source database>/report_migration/index.html`, with
+its screenshots in `images/` and its data in `report.json`.
+
+<!-- [fr] -->
+## Rapport de migration du site web
+
+À la fin d'une migration, TODO propose un rapport HTML destiné aux responsables
+du site. Il compare le site entre la première et la dernière version, page par
+page :
+
+- captures pleine page, en-tête et pied de page compris, sur bureau (1366 px)
+  et mobile (500 px : Firefox ne descend pas plus bas, et c'est déjà la
+  disposition téléphone de Bootstrap) ;
+- l'état de chaque page : ajoutée, supprimée, déplacée, modifiée, inchangée,
+  en erreur ;
+- ce qui a changé dans le texte, le titre, la description, les titres `h1`, les
+  formulaires, les liens et images cassés, et l'apparence ;
+- le contenu de démonstration d'Odoo qu'un gabarit par défaut a ramené
+  (`+1 555-555-5556`) ;
+- les menus, les redirections 301 à créer, les modules sans successeur, et ce
+  que chaque version a fait des personnalisations du site.
+
+Chaque base est servie par l'Odoo de sa propre version, démarré depuis son
+venv : la version active du checkout n'importe pas. Le rapport s'écrit dans
+`private/odoo/migration/<base source>/report_migration/index.html`, ses
+captures dans `images/` et ses données dans `report.json`.
+
+<!-- [common] -->
+```bash
+./script/odoo/migration/report_migration.py -s <base_12> -t <base_12>_upgrade_19
+./script/odoo/migration/report_migration.py --apply-redirects private/odoo/migration/<base_12>/report_migration/report.json
+```
