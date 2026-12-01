@@ -459,6 +459,48 @@ def analyse(database, target_version):
     return lst_at_risk, lst_module_absent, lst_no_counterpart
 
 
+# Les copies de site AUTONOMES (inherit_id vide : une page) dont la vue
+# générique est une vue de module, repérée par un xml id égal à sa clé.
+SQL_PAGE_COPIES_OF_MODULE_VIEWS = (
+    "SELECT c.id, c.key, c.website_id FROM ir_ui_view c"
+    " JOIN ir_ui_view g ON g.key = c.key AND g.website_id IS NULL"
+    " JOIN ir_model_data d ON d.model = 'ir.ui.view' AND d.res_id = g.id"
+    "  AND d.module || '.' || d.name = g.key"
+    " WHERE c.website_id IS NOT NULL AND c.inherit_id IS NULL"
+    " ORDER BY c.id;"
+)
+
+
+def doomed_with_generic(database, target_version, lst_no_counterpart=None):
+    """Les pages de site que la montée de version supprimerait.
+
+    Quand la version cible ne livre plus une vue de module, la mise à jour
+    supprime la vue générique, et Odoo supprime AVEC elle chaque copie de
+    site qui porte la même clé (ir.ui.view._get_specific_views, appelée par
+    unlink() du module website pendant le chargement). Une page « À propos »
+    réécrite pour le site disparaît ainsi avec la page standard qu'elle
+    remplaçait.
+
+    `analyse()` range ces copies parmi les pages faites dans l'éditeur —
+    aucune vue de ce nom dans la cible —, ce qui est vrai de leur forme et
+    faux de leur sort. Rend [(id, key, website_id)].
+    """
+    if lst_no_counterpart is None:
+        _risk, _absent, lst_no_counterpart = analyse(database, target_version)
+    sans_cible = {row[0] for row in lst_no_counterpart}
+    if not sans_cible:
+        return []
+    lst = []
+    sortie = run_sql(database, SQL_PAGE_COPIES_OF_MODULE_VIEWS)
+    for line in sortie.splitlines():
+        if not line.strip():
+            continue
+        view_id, key, website_id = line.split("|", 2)
+        if int(view_id) in sans_cible:
+            lst.append((int(view_id), key, website_id))
+    return lst
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=(
@@ -570,6 +612,28 @@ def main():
         for view_id, key, mode, website_id in lst_module_absent:
             print(f"   - id={view_id} website={website_id} {key} ({mode})")
 
+    lst_doomed = doomed_with_generic(
+        config.database, config.target_version, lst_no_counterpart
+    )
+    if lst_doomed:
+        print(
+            f"⚠️ {len(lst_doomed)}"
+            f" {t('website page(s) would be deleted with the module view')}"
+            f" {t('they replace, which')} {config.target_version}"
+            f" {t('no longer ships:')}"
+        )
+        for view_id, key, website_id in lst_doomed:
+            print(f"   - id={view_id} website={website_id} {key}")
+        print(
+            f"   {t('Keep them by detaching their key:')}"
+            f"\n     ./script/odoo/migration/neutralize_cow_views.py"
+            f" -d {database} -t {target_version} --detach --apply"
+        )
+        doomed_ids = {row[0] for row in lst_doomed}
+        lst_no_counterpart = [
+            row for row in lst_no_counterpart if row[0] not in doomed_ids
+        ]
+
     if lst_no_counterpart:
         print(
             f"ℹ {len(lst_no_counterpart)}"
@@ -586,7 +650,7 @@ def main():
     # devait poser sa question : traduire le message le rendait aveugle.
     # Les deux familles comptent : une copie qui rendra 500 est une
     # trouvaille, même si la migration, elle, ne s'arrêtera pas.
-    return 1 if (lst_at_risk or lst_no_render) else 0
+    return 1 if (lst_at_risk or lst_no_render or lst_doomed) else 0
 
 
 if __name__ == "__main__":

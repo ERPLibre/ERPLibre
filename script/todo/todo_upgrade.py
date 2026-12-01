@@ -3886,6 +3886,12 @@ class TodoUpgrade:
             f"{PYTHON_BIN} ./script/odoo/migration/neutralize_cow_views.py"
             f" -d {database_name} -t odoo{next_version}.0"
         )
+        # Sans question : la page de site dont la vue de module disparaît
+        # serait supprimée avec elle. Lui donner une clé à elle la garde
+        # active, à son URL — rien n'est désactivé ni réécrit.
+        self.todo_upgrade_execute(
+            f"{cmd} --detach --apply", wait_at_error=False
+        )
         status, cmd_executed, output = self.todo_upgrade_execute(
             cmd, get_output=True, wait_at_error=False
         )

@@ -32,9 +32,12 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from check_cow_views import analyse, t  # noqa: E402
+from check_cow_views import analyse, doomed_with_generic, t  # noqa: E402
 
 DEFAULT_PREFIX = "zz_cow_archive"
+# Suffixe d'une clé détachée : `<clé>_page<id>`. L'id rend la clé unique,
+# et le motif la rend reconnaissable pour --restore.
+DETACH_SUFFIX = "_page"
 
 
 def run_psql(database, sql):
@@ -59,6 +62,40 @@ def neutralize(database, lst_view_id, prefix):
         "WITH updated AS ("
         f" UPDATE ir_ui_view SET key = '{prefix}.' || key, active = false"
         f" WHERE id IN ({ids}) AND key NOT LIKE '{prefix}.%'"
+        " RETURNING 1) SELECT count(*) FROM updated;",
+    )
+    return int(output or 0)
+
+
+def detach(database, lst_view_id):
+    """Donner aux pages de site une clé à elles, et les garder ACTIVES.
+
+    La copie reste la page servie à son URL ; seule sa clé change, et la
+    vue générique qu'Odoo supprime ne la retrouve plus. Rend le nombre de
+    vues modifiées.
+    """
+    if not lst_view_id:
+        return 0
+    ids = ",".join(str(int(view_id)) for view_id in lst_view_id)
+    output = run_psql(
+        database,
+        "WITH updated AS ("
+        f" UPDATE ir_ui_view SET key = key || '{DETACH_SUFFIX}' || id"
+        f" WHERE id IN ({ids}) AND website_id IS NOT NULL"
+        f" AND key NOT LIKE '%{DETACH_SUFFIX}' || id"
+        " RETURNING 1) SELECT count(*) FROM updated;",
+    )
+    return int(output or 0)
+
+
+def restore_detached(database):
+    """Rendre aux pages détachées la clé de la vue de module."""
+    output = run_psql(
+        database,
+        "WITH updated AS ("
+        " UPDATE ir_ui_view SET key = left(key,"
+        f" length(key) - length('{DETACH_SUFFIX}' || id))"
+        f" WHERE website_id IS NOT NULL AND key LIKE '%{DETACH_SUFFIX}' || id"
         " RETURNING 1) SELECT count(*) FROM updated;",
     )
     return int(output or 0)
@@ -137,6 +174,12 @@ def main():
         help="undo a previous neutralization and reactivate the copies",
     )
     parser.add_argument(
+        "--detach",
+        action="store_true",
+        help="keep the website pages the bump would delete with the module"
+        " view they replace, by giving them a key of their own",
+    )
+    parser.add_argument(
         "--list",
         dest="list_archived",
         action="store_true",
@@ -176,6 +219,14 @@ def _run(config, parser):
         )
         return 0
 
+    if config.restore and config.detach:
+        count = restore_detached(config.database)
+        print(
+            f"✅ -> {count} {t('detached website page(s) given back their')}"
+            f" {t('key on')} '{config.database}'."
+        )
+        return 0
+
     if config.restore:
         count = restore(config.database, config.prefix)
         print(f"✅ -> {count} {t('COW view(s) restored on')} '{config.database}'.")
@@ -188,6 +239,9 @@ def _run(config, parser):
             f"❌ {t('Target version directory not found')} : '{config.target_version}'"
         )
         return 2
+
+    if config.detach:
+        return _detach(config)
 
     lst_at_risk, _, _ = analyse(config.database, config.target_version)
     if not lst_at_risk:
@@ -221,6 +275,39 @@ def _run(config, parser):
         f"✅ -> {count} {t('COW view(s) neutralized (key prefixed with')}"
         f" '{config.prefix}.', {t('deactivated). The arch is kept as an')}"
         f" {t('archive; use --restore to undo.')}"
+    )
+    return 0
+
+
+def _detach(config):
+    lst_doomed = doomed_with_generic(config.database, config.target_version)
+    if not lst_doomed:
+        print(
+            f"✅ -> {t('No website page is deleted with its module view in')}"
+            f" {config.target_version}."
+        )
+        return 0
+    print(
+        f"⚠️ {len(lst_doomed)}"
+        f" {t('website page(s) would be deleted with the module view')}"
+        f" {t('they replace, which')} {config.target_version}"
+        f" {t('no longer ships:')}"
+    )
+    for view_id, key, website_id in lst_doomed:
+        print(
+            f"   - id={view_id} website={website_id} {key}"
+            f" -> {key}{DETACH_SUFFIX}{view_id}"
+        )
+    if not config.apply:
+        print(
+            f"ℹ {t('Dry-run. Add --apply to give them a key of their own;')}"
+            f" {t('they stay active and keep their URL.')}"
+        )
+        return 1
+    count = detach(config.database, [row[0] for row in lst_doomed])
+    print(
+        f"✅ -> {count} {t('website page(s) detached: they stay active')}"
+        f" {t('and keep their URL. Undo with --detach --restore.')}"
     )
     return 0
 
