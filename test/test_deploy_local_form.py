@@ -20,7 +20,13 @@ Ce que ces tests gardent :
 - la config enregistrée en JSON est 0600 et ne porte aucun secret ;
 - l'onglet Sécurité ne touche ni au pare-feu ni à fail2ban tant que leur
   case est décochée, porte les réseaux saisis jusqu'à la config, refuse
-  une adresse illisible, et se désactive sans état de sécurité.
+  une adresse illisible, et se désactive sans état de sécurité ;
+- d'un tour de l'assistant au suivant, seules les réponses modifiées
+  reviennent, jamais le mot de passe maître, et celles qui décrivent
+  l'hôte seulement sur la même cible ; une arch sans image publiée ouvre
+  en mode git sur la branche qui la nomme ;
+- la vue d'ensemble suit la saisie, un bloquant refuse le plan et Run,
+  et elle passe en bandeau sur un terminal étroit.
 
 Aucun réseau, aucun sudo, aucun conteneur : l'exécuteur est un faux, le
 plan vient du vrai moteur, qui ne lit que des fichiers du dépôt.
@@ -33,13 +39,19 @@ import stat
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.argv = ["todo.py"]
 
-from script.deploy_local import fail2ban, firewall  # noqa: E402
+from script.deploy_local import (  # noqa: E402
+    fail2ban,
+    firewall,
+    probe,  # noqa: E402
+)
 from script.deploy_local import plan as dl_plan  # noqa: E402
 from script.deploy_local.common import (  # noqa: E402
     HostFacts,
+    Message,
     Ports,
     Secret,
     ValidationError,
@@ -52,6 +64,7 @@ from script.deploy_local.workspace import (  # noqa: E402
     collect_ports,
 )
 from script.todo import deploy_local_form as form  # noqa: E402
+from script.todo.deploy_form_lib import FREE  # noqa: E402
 
 try:
     import textual  # noqa: F401
@@ -834,11 +847,13 @@ class TestScreen(unittest.TestCase):
     def test_run_goes_to_the_terminal_for_an_interactive_step(self):
         runner = FakeRunner(sudo=True)
         ctx = make_ctx(runner=runner)
+        seen = {}
 
         async def gestes(app, pilot):
             await self._choose(app, pilot, "f_mode", 1)
             await self._plan(app, pilot)
             self.assertTrue(app.plan.interactive())
+            seen["lines"] = app.plan.display_lines()
             app.query_one("#btn_run").press()
             await pilot.pause()
 
@@ -846,6 +861,33 @@ class TestScreen(unittest.TestCase):
         self.assertEqual("terminal", app.return_value[0])
         self.assertEqual("git", app.return_value[1].mode)
         self.assertEqual([], runner.applied)
+        # Le plan montré : le terminal le reconfirme s'il en diffère.
+        self.assertEqual(seen["lines"], ctx["shown"])
+
+    def test_an_engine_error_during_the_run_is_recorded(self):
+        class Refus(FakeRunner):
+            def apply(self, plan, *, secrets=None, on_event=None):
+                raise ValidationError(
+                    "This step needs passwordless sudo on the host"
+                )
+
+        ctx = make_ctx(runner=Refus())
+        ctx["resolve_secrets"] = lambda cfg: {}
+
+        async def gestes(app, pilot):
+            await self._plan(app, pilot)
+            app.query_one("#btn_run").press()
+            for _ in range(100):
+                await pilot.pause(0.01)
+                if getattr(app.screen, "finished", False):
+                    break
+            app.screen.query_one("#prog_close").press()
+            await pilot.pause()
+
+        app = self._run(ctx, gestes)
+        self.assertEqual("done", app.return_value[0])
+        self.assertEqual([], ctx["results"])
+        self.assertIn("passwordless sudo", ctx["error"])
 
     def test_a_secret_to_ask_goes_to_the_terminal(self):
         """`resolve_secrets` qui lève (coffre fermé, .ini derrière sudo) :
@@ -1028,6 +1070,736 @@ class TestScreen(unittest.TestCase):
             await pilot.pause()
 
         self.assertIsNone(self._run(make_ctx(), gestes).return_value)
+
+
+# --------------------------------------------------------------------------- #
+# Assistant : réponses gardées, branche, liste de contrôle
+# --------------------------------------------------------------------------- #
+BRANCHES = ["18.0", "18.0_s390x", "dev/demo"]
+
+
+def s390x_ctx(**kw):
+    """Une cible s390x : Docker Hub n'a aucune image de l'arch, le dépôt
+    a une branche qui la nomme."""
+    ctx = make_ctx(facts=make_facts(arch="s390x"), **kw)
+    ctx["tags"] = [
+        (Tag("1.8.0_odoo_18.0_abc1234", "2026-01-02T00:00:00Z"), False)
+    ]
+    ctx["branches"] = list(BRANCHES)
+    ctx["target"] = "ssh:hote-demo"
+    return ctx
+
+
+def fake_checklist(blocks=(), missing=(), warnings=(), section="web"):
+    """Une liste de contrôle inventée : tout complet, sauf `section`."""
+    sections = []
+    for name in probe.SECTIONS:
+        state = probe.SectionState(name)
+        if name == section:
+            state.blocks = [Message(k) for k in blocks]
+            state.missing = [Message(k) for k in missing]
+            state.warnings = [Message(k) for k in warnings]
+        sections.append(state)
+    return probe.Checklist(sections)
+
+
+class FakeSshRunner(FakeRunner):
+    """Un exécuteur qui répond aux deux questions d'une cible SSH."""
+
+    def __init__(self, sudo=True, tty=False, alive=True):
+        super().__init__(sudo=sudo)
+        self.tty = tty
+        self.master = alive
+
+    def sudo_needs_terminal(self):
+        return self.tty
+
+    def alive(self):
+        return self.master
+
+
+class TestKeptAnswers(unittest.TestCase):
+    def test_git_and_arch_branch_preselected_without_image(self):
+        v = form.initial_values(s390x_ctx())
+        self.assertEqual("git", v["mode"])
+        self.assertEqual("18.0_s390x", v["git_branch"])
+        self.assertEqual(
+            ("18.0_s390x", ""), (v["git_branch_choice"], v["git_branch_free"])
+        )
+
+    def test_unknown_tags_on_s390x_still_open_on_git(self):
+        """Docker Hub muet : une arch hors des images publiées part en git
+        quand même."""
+        for tags in ([], None):
+            ctx = s390x_ctx()
+            ctx["tags"] = tags
+            self.assertEqual("git", form.initial_values(ctx)["mode"])
+
+    def test_cloudflare_source_follows_the_probes(self):
+        ctx = make_ctx()
+        ctx["cloudflare"] = {
+            "cf_source": "env",
+            "cf_ini": "/etc/demo/cloudflare.ini",
+            "cf_kdbx": None,
+            "cf_env": "EL_DEMO_CF",
+        }
+        v = form.initial_values(ctx)
+        self.assertEqual("env", v["cf_source"])
+        self.assertEqual("/etc/demo/cloudflare.ini", v["cf_ini"])
+        self.assertEqual("EL_DEMO_CF", v["cf_env"])
+        self.assertEqual("cloudflare_api_token", v["cf_kdbx"])
+        self.assertEqual("ini", form.initial_values(make_ctx())["cf_source"])
+
+    def test_a_standard_arch_keeps_docker_and_no_branch(self):
+        v = form.initial_values(make_ctx())
+        self.assertEqual("docker", v["mode"])
+        self.assertEqual("", v["git_branch"])
+        self.assertEqual(
+            (FREE, ""), (v["git_branch_choice"], v["git_branch_free"])
+        )
+
+    def test_edited_answers_restored_others_recomputed(self):
+        """Contexte gardé d'une cible s390x, rouvert sur une cible amd64 :
+        seules les réponses modifiées reviennent ; le mode git et la
+        branche s390x, choisis par l'assistant, ne suivent pas."""
+        ctx = make_ctx()
+        ctx["branches"] = list(BRANCHES)
+        ctx["kept_values"] = {"http": "8199", "domains": "erp.example.test"}
+        ctx["kept_target"] = "ssh:hote-demo"
+        v = form.initial_values(ctx)
+        self.assertEqual(
+            ("8199", "erp.example.test"), (v["http"], v["domains"])
+        )
+        self.assertEqual("8092", v["longpolling"])
+        self.assertEqual("~/erplibre_1", v["workspace"])
+        self.assertEqual("docker", v["mode"])
+        self.assertEqual("", v["git_branch"])
+
+    def test_edited_mode_and_branch_survive(self):
+        ctx = make_ctx()
+        ctx["branches"] = list(BRANCHES)
+        ctx["kept_values"] = {"mode": "git", "git_branch": "dev/demo"}
+        ctx["kept_target"] = "local"
+        v = form.initial_values(ctx)
+        self.assertEqual(("git", "dev/demo"), (v["mode"], v["git_branch"]))
+        self.assertEqual("dev/demo", v["git_branch_choice"])
+
+    def test_master_password_never_kept(self):
+        ctx = make_ctx()
+        ctx["kept_values"] = {"admin_passwd": PASSWORD, "list_db": True}
+        ctx["kept_target"] = "local"
+        v = form.initial_values(ctx)
+        self.assertEqual("", v["admin_passwd"])
+        self.assertTrue(v["list_db"])
+
+    def test_target_bound_answers_follow_the_target(self):
+        kept = {"q_cpu": "64", "dns_ipv4": "198.51.100.7", "q_users": "40"}
+        ctx = make_ctx()
+        ctx["kept_values"] = dict(kept)
+        ctx["kept_target"] = "ssh:hote-demo"
+        v = form.initial_values(ctx)
+        self.assertEqual(("4", "203.0.113.10"), (v["q_cpu"], v["dns_ipv4"]))
+        self.assertEqual("40", v["q_users"])
+        ctx["kept_target"] = "local"
+        v = form.initial_values(ctx)
+        self.assertEqual(("64", "198.51.100.7"), (v["q_cpu"], v["dns_ipv4"]))
+
+    def test_stale_select_values_are_replaced(self):
+        ctx = make_ctx()
+        ctx["kept_values"] = {
+            "ssl_mode": "inconnu",
+            "odoo_version": "99.0",
+            "fw_backend": "inexistant",
+            "mode": "autre",
+            "image_choice": FREE,
+        }
+        ctx["kept_target"] = "local"
+        v = form.initial_values(ctx)
+        options = form.select_options(ctx, v)
+        for name in ("ssl_mode", "odoo_version", "fw_backend", "mode"):
+            self.assertIn(v[name], options[name], name)
+        self.assertEqual("18.0", v["odoo_version"])
+        self.assertEqual("docker", v["mode"])
+        self.assertEqual(FREE, v["image_choice"])
+
+    def test_branch_widgets_always_derived(self):
+        ctx = make_ctx()
+        ctx["branches"] = list(BRANCHES)
+        ctx["kept_target"] = "local"
+        ctx["kept_values"] = {
+            "git_branch": "dev/demo",
+            "git_branch_choice": FREE,
+            "git_branch_free": "autre",
+        }
+        v = form.initial_values(ctx)
+        self.assertEqual(
+            ("dev/demo", ""), (v["git_branch_choice"], v["git_branch_free"])
+        )
+        ctx["kept_values"] = {"git_branch": "feature-x"}
+        v = form.initial_values(ctx)
+        self.assertEqual(
+            (FREE, "feature-x"), (v["git_branch_choice"], v["git_branch_free"])
+        )
+
+    def test_a_record_keeps_its_branch(self):
+        record = WorkspaceRecord(
+            path="/home/exemple/git/erplibre_demo",
+            mode="git",
+            git_branch="dev/demo",
+            ports={"http": 8169, "longpolling": 8172, "xmlrpcs": None},
+        )
+        ctx = s390x_ctx(record=record)
+        v = form.initial_values(ctx)
+        self.assertEqual(("git", "dev/demo"), (v["mode"], v["git_branch"]))
+        record.git_branch = None
+        self.assertEqual("", form.initial_values(ctx)["git_branch"])
+
+    def test_edited_keys_and_kept_values(self):
+        initial = {
+            "http": "8069",
+            "domains": "",
+            "admin_passwd": "",
+            "git_branch": "18.0",
+            "git_branch_choice": "18.0",
+            "git_branch_free": "",
+        }
+        values = dict(initial)
+        values.update(
+            http="8199",
+            admin_passwd=PASSWORD,
+            git_branch_choice=FREE,
+            git_branch_free=" dev/demo ",
+        )
+        values["git_branch"] = form.resolve_branch(values)
+        edited = form.edited_keys(values, initial, ["domains"])
+        self.assertEqual(["domains", "git_branch", "http"], edited)
+        kept = form.kept_values(values, edited)
+        self.assertEqual(
+            {"domains": "", "git_branch": "dev/demo", "http": "8199"}, kept
+        )
+        self.assertNotIn(PASSWORD, repr(kept))
+
+    def test_branch_options_start_and_resolve(self):
+        options = form.branch_options(BRANCHES, "18.0_s390x", "s390x")
+        self.assertEqual(
+            ["18.0_s390x", "18.0", "dev/demo", FREE], [v for _l, v in options]
+        )
+        self.assertEqual(
+            form.tr(
+                "{branch} (suggested for {arch})",
+                branch="18.0_s390x",
+                arch="s390x",
+            ),
+            options[0][0],
+        )
+        self.assertEqual(
+            [FREE], [v for _l, v in form.branch_options(None, None, "amd64")]
+        )
+        self.assertEqual(
+            ("dev/demo", ""), form.branch_start(BRANCHES, "dev/demo")
+        )
+        self.assertEqual((FREE, "x"), form.branch_start(BRANCHES, "x"))
+        self.assertEqual((FREE, "18.0"), form.branch_start(None, "18.0"))
+        self.assertEqual(
+            "18.0",
+            form.resolve_branch(
+                {"git_branch_choice": "18.0", "git_branch_free": "x"}
+            ),
+        )
+        self.assertEqual(
+            "x",
+            form.resolve_branch(
+                {"git_branch_choice": FREE, "git_branch_free": " x "}
+            ),
+        )
+        self.assertEqual("y", form.resolve_branch({"git_branch": "y"}))
+
+    def test_suggested_branch_follows_the_odoo_version(self):
+        ctx = s390x_ctx()
+        ctx["branches"] = ["17.0_s390x", "18.0_s390x", "18.0"]
+        self.assertEqual("17.0_s390x", form.suggested_branch(ctx, "17.0"))
+        self.assertEqual("18.0_s390x", form.suggested_branch(ctx, "18.0"))
+        self.assertIsNone(form.suggested_branch(make_ctx(), "18.0"))
+
+
+class TestChecklistHelpers(unittest.TestCase):
+    def test_assess_values_never_carry_the_password(self):
+        ctx = make_ctx()
+        v = form.initial_values(ctx)
+        v.update(list_db=True, admin_passwd=PASSWORD)
+        values = form.assess_values(v, ctx)
+        self.assertEqual(set(probe.ASSESS_KEYS), set(values))
+        self.assertTrue(values["admin_passwd_set"])
+        self.assertNotIn(PASSWORD, repr(values))
+        self.assertEqual(DEFAULT_IMAGE, values["image"])
+        self.assertIsNone(values["tuning_error"])
+
+    def test_assess_values_capture_the_tuning_error(self):
+        ctx = make_ctx()
+        v = form.initial_values(ctx)
+        v.update(q_users="beaucoup")
+        values = form.assess_values(v, ctx)
+        self.assertIsInstance(values["tuning_error"], Message)
+
+    def test_assess_values_resolve_branch_and_image(self):
+        ctx = s390x_ctx()
+        v = form.initial_values(ctx)
+        v.update(git_branch_choice=FREE, git_branch_free="dev/demo")
+        values = form.assess_values(v, ctx)
+        self.assertEqual(
+            ("git", "dev/demo"), (values["mode"], values["git_branch"])
+        )
+        self.assertIsNone(values["image"])
+
+    def test_overview_lines_and_strip(self):
+        checklist = fake_checklist(
+            blocks=["Invalid domain: {domain}"],
+            missing=["Domain missing", "Certbot e-mail missing"],
+            warnings=["nginx is not installed on the host"],
+        )
+        checklist.get("branch").applicable = False
+        lines = form.overview_lines(checklist, limit=3)
+        web = form.t(probe.SECTION_LABELS["web"])
+        index = lines.index("❌ " + web)
+        self.assertTrue(lines[index + 1].startswith("   ❌ "))
+        self.assertTrue(lines[index + 2].startswith("   ✍️ "))
+        self.assertEqual("   …", lines[index + 4])
+        branch = form.t(probe.SECTION_LABELS["branch"])
+        self.assertIn("➖ " + branch, lines)
+        full = form.overview_lines(checklist, limit=None)
+        self.assertIn(
+            "   ⚠️ " + form.tr("nginx is not installed on the host"), full
+        )
+        strip = form.overview_strip(checklist)
+        self.assertIn("❌ " + web, strip)
+        self.assertIn("➖ " + branch, strip)
+        self.assertEqual(len(probe.SECTIONS), strip.count("  ") + 1)
+
+    def test_report_rows(self):
+        report = probe.ProbeReport(target="ssh:hote-demo")
+        report.add("host", "host.arch", "s390x")
+        report.add(
+            "dns",
+            "dns.public_ipv4",
+            "192.0.2.10",
+            probe.WARN,
+            Message("Little memory on the host: {ram} MiB", {"ram": 900}),
+        )
+        rows = form.report_rows(report)
+        self.assertEqual(2, len(rows))
+        self.assertEqual(
+            ("✅", form.t("Host"), "host.arch", "s390x", ""), rows[0]
+        )
+        self.assertEqual("⚠️", rows[1][0])
+        self.assertIn("900", rows[1][4])
+        self.assertEqual([], form.report_rows(None))
+
+    def test_run_path_on_ssh_targets(self):
+        def plan(**step):
+            return dl_plan.Plan(
+                title="t",
+                target="ssh:hote-demo",
+                steps=[dl_plan.Step(id="s", description="d", **step)],
+            )
+
+        sudo = plan(argv=["true"], needs_sudo=True)
+        tty = plan(argv=["true"], interactive=True)
+        self.assertEqual("terminal", form.run_path(tty, FakeSshRunner()))
+        # Mode « tty » : un ticket sudo valide n'évite pas `ssh -t`.
+        self.assertEqual(
+            "terminal", form.run_path(sudo, FakeSshRunner(sudo=True, tty=True))
+        )
+        self.assertEqual(
+            "terminal",
+            form.run_path(plan(argv=["true"]), FakeSshRunner(alive=False)),
+        )
+        self.assertEqual("inprocess", form.run_path(sudo, FakeSshRunner()))
+
+
+# --------------------------------------------------------------------------- #
+# L'écran monté : vue d'ensemble, sondes, branche, mise en page
+# --------------------------------------------------------------------------- #
+def run_app(ctx, gestes, size=(160, 50), checklist=None):
+    """Monte l'assistant headless et joue `gestes`. `checklist` remplace
+    `probe.assess` par une liste fixe ; None garde le vrai."""
+    out = {}
+
+    async def scenario():
+        app = form.run_deploy_local_form(ctx, run_app=False)
+        async with app.run_test(size=size) as pilot:
+            await pilot.pause()
+            await gestes(app, pilot)
+        out["app"] = app
+
+    if checklist is None:
+        asyncio.run(scenario())
+    else:
+        with mock.patch.object(probe, "assess", lambda *a, **kw: checklist):
+            asyncio.run(scenario())
+    return out["app"]
+
+
+@unittest.skipUnless(TEXTUAL, "Textual absent")
+class TestOverviewScreen(unittest.TestCase):
+    def test_reprobe_returns_the_edited_answers_only(self):
+        ctx = make_ctx()
+        ctx["kept_values"] = {"domains": "erp.example.test"}
+        ctx["kept_target"] = "local"
+
+        async def gestes(app, pilot):
+            from textual.widgets import Checkbox, Input
+
+            app.query_one("#f_http", Input).value = "8199"
+            await pilot.pause()
+            await self._choose(app, pilot, "f_method", 1)
+            app.query_one("#f_list_db", Checkbox).value = True
+            await pilot.pause()
+            app.query_one("#f_admin_passwd", Input).value = PASSWORD
+            await pilot.pause()
+            app.query_one("#btn_reprobe").press()
+            await pilot.pause()
+
+        app = run_app(ctx, gestes, checklist=fake_checklist())
+        kind, kept = app.return_value
+        self.assertEqual("reprobe", kind)
+        self.assertEqual(
+            {
+                "config_method": "conf",
+                "domains": "erp.example.test",
+                "http": "8199",
+                "list_db": True,
+            },
+            kept,
+        )
+
+    def test_retarget_and_its_refusals(self):
+        async def press(app, pilot):
+            app.query_one("#btn_retarget").press()
+            await pilot.pause()
+
+        app = run_app(make_ctx(), press, checklist=fake_checklist())
+        self.assertEqual(("retarget", {}), app.return_value)
+        ctx = make_ctx()
+        ctx["can_retarget"] = False
+        seen = {}
+
+        async def blocked(app, pilot):
+            seen["disabled"] = app.query_one("#btn_retarget").disabled
+            app._leave("retarget")
+            await pilot.pause()
+
+        app = run_app(ctx, blocked, checklist=fake_checklist())
+        self.assertTrue(seen["disabled"])
+        self.assertIsNone(app.return_value)
+
+        async def running(app, pilot):
+            app.running = True
+            app.query_one("#btn_reprobe").press()
+            await pilot.pause()
+            app.running = False
+
+        self.assertIsNone(
+            run_app(
+                make_ctx(), running, checklist=fake_checklist()
+            ).return_value
+        )
+
+    def test_probes_tab_rows(self):
+        ctx = make_ctx()
+        report = probe.ProbeReport(target="ssh:hote-demo")
+        report.add("host", "host.arch", "s390x")
+        report.add("dns", "dns.public_ipv6", "[2001:db8::7]", probe.WARN)
+        ctx["report"] = report
+        seen = {}
+
+        async def gestes(app, pilot):
+            from textual.widgets import DataTable
+
+            table = app.query_one("#probe_table", DataTable)
+            seen["rows"] = table.row_count
+            seen["text"] = table_text(table)
+            seen["order"] = app._visible_tabs()
+
+        run_app(ctx, gestes, checklist=fake_checklist())
+        self.assertEqual(2, seen["rows"])
+        self.assertIn("host.arch", seen["text"])
+        self.assertIn("[2001:db8::7]", seen["text"])
+        self.assertNotIn("tab_probes", seen["order"])
+
+        async def empty(app, pilot):
+            from textual.widgets import DataTable
+
+            seen["empty"] = app.query_one("#probe_table", DataTable).row_count
+            seen["note"] = text_of(app.query_one("#probes_note"))
+
+        run_app(make_ctx(), empty, checklist=fake_checklist())
+        self.assertEqual(0, seen["empty"])
+        self.assertEqual(form.tr("No probe report"), seen["note"])
+
+    def test_branch_select_and_free_input(self):
+        seen = {}
+
+        async def gestes(app, pilot):
+            from textual.widgets import Input, Select
+
+            select = app.query_one("#f_git_branch_choice", Select)
+            free = app.query_one("#f_git_branch_free", Input)
+            seen["start"] = (select.value, select.display, free.display)
+            select.value = FREE
+            await pilot.pause()
+            seen["free"] = free.display
+            free.value = "dev/autre"
+            await pilot.pause()
+            seen["branch"] = app.values()["git_branch"]
+            app.query_one("#f_version", Select).value = "17.0"
+            await pilot.pause()
+            seen["first"] = select._options[0][1]
+
+        ctx = s390x_ctx()
+        ctx["branches"] = ["17.0_s390x", "18.0_s390x", "18.0"]
+        run_app(ctx, gestes, checklist=fake_checklist())
+        self.assertEqual(("18.0_s390x", True, False), seen["start"])
+        self.assertTrue(seen["free"])
+        self.assertEqual("dev/autre", seen["branch"])
+        self.assertEqual("17.0_s390x", seen["first"])
+
+    def test_another_git_url_drops_the_branch_list(self):
+        """La liste vaut pour l'URL sondée : une autre URL passe en saisie
+        libre, la branche choisie recopiée, jamais gardée en silence."""
+        from script.deploy_local.common import DEFAULT_GIT_URL
+
+        ctx = s390x_ctx()
+        report = probe.ProbeReport(target="ssh:hote-demo")
+        report.add(
+            "branch",
+            "branch.list",
+            list(BRANCHES),
+            probe.OK,
+            Message(
+                "{count} branch(es) in {url}",
+                {"count": 3, "url": probe.mask_url(DEFAULT_GIT_URL)},
+            ),
+        )
+        ctx["report"] = report
+        seen = {}
+
+        async def gestes(app, pilot):
+            from textual.widgets import Input, Select
+
+            select = app.query_one("#f_git_branch_choice", Select)
+            free = app.query_one("#f_git_branch_free", Input)
+            seen["start"] = (select.value, select.display)
+            url = app.query_one("#f_git_url", Input)
+            url.value = "https://example.test/autre/depot.git"
+            await pilot.pause()
+            seen["other"] = (select.value, select.display, free.display)
+            seen["free"] = free.value
+            seen["note"] = text_of(app.query_one("#branch_note"))
+            seen["branch"] = app.values()["git_branch"]
+            url.value = DEFAULT_GIT_URL
+            await pilot.pause()
+            seen["back"] = select.display
+
+        run_app(ctx, gestes, checklist=fake_checklist())
+        self.assertEqual(("18.0_s390x", True), seen["start"])
+        self.assertEqual((FREE, False, True), seen["other"])
+        self.assertEqual("18.0_s390x", seen["free"])
+        self.assertEqual("18.0_s390x", seen["branch"])
+        self.assertEqual(
+            form.tr(
+                "Branch list read for another repository: type the branch"
+                " name, or re-run the probes"
+            ),
+            seen["note"],
+        )
+        self.assertTrue(seen["back"])
+
+    def test_unknown_branch_list_shows_the_free_input(self):
+        ctx = make_ctx()
+        report = probe.ProbeReport(target="local")
+        report.add(
+            "branch",
+            "branch.list",
+            None,
+            probe.WARN,
+            Message(
+                "Cannot list the branches of {url}: {reason}",
+                {"url": "https://example.test/depot.git", "reason": "délai"},
+            ),
+        )
+        ctx["report"] = report
+        seen = {}
+
+        async def gestes(app, pilot):
+            from textual.widgets import Input, Select
+
+            seen["select"] = app.query_one(
+                "#f_git_branch_choice", Select
+            ).display
+            seen["free"] = app.query_one("#f_git_branch_free", Input).display
+            seen["note"] = text_of(app.query_one("#branch_note"))
+
+        run_app(ctx, gestes, checklist=fake_checklist())
+        self.assertFalse(seen["select"])
+        self.assertTrue(seen["free"])
+        self.assertIn("https://example.test/depot.git", seen["note"])
+
+    def test_narrow_layout_strip_and_detail_toggle(self):
+        seen = {}
+
+        async def gestes(app, pilot):
+            main = app.query_one("#main")
+            seen["narrow"] = main.has_class("narrow")
+            seen["strip"] = app.query_one("#overview_strip").region.height
+            seen["detail_hidden"] = app.query_one("#overview").region.area
+            seen["tabs_width"] = app.query_one("#tabs").region.width
+            app.screen.set_focus(None)
+            await pilot.press("o")
+            await pilot.pause()
+            seen["full"] = app.query_one("#overview_full").region.width
+            seen["tabs_hidden"] = app.query_one("#tabs").region.area
+            seen["detail_text"] = text_of(app.query_one("#overview_detail"))
+            await pilot.press("o")
+            await pilot.pause()
+            seen["back"] = app.query_one("#tabs").region.width
+            await pilot.resize_terminal(140, 40)
+            await pilot.pause()
+            seen["resized"] = main.has_class("narrow")
+
+        run_app(
+            make_ctx(),
+            gestes,
+            size=(80, 24),
+            checklist=fake_checklist(missing=["Domain missing"]),
+        )
+        self.assertTrue(seen["narrow"])
+        self.assertGreater(seen["strip"], 0)
+        self.assertEqual(0, seen["detail_hidden"])
+        self.assertEqual(80, seen["tabs_width"])
+        self.assertEqual(80, seen["full"])
+        self.assertEqual(0, seen["tabs_hidden"])
+        self.assertIn(form.tr("Domain missing"), seen["detail_text"])
+        self.assertEqual(80, seen["back"])
+        self.assertFalse(seen["resized"])
+
+    def test_wide_layout_left_pane(self):
+        seen = {}
+
+        async def gestes(app, pilot):
+            seen["narrow"] = app.query_one("#main").has_class("narrow")
+            pane = app.query_one("#overview_pane").region
+            tabs = app.query_one("#tabs").region
+            seen["pane"] = (pane.x, pane.width)
+            seen["tabs_x"] = tabs.x
+            seen["strip"] = app.query_one("#overview_strip").region.area
+            seen["text"] = text_of(app.query_one("#overview"))
+
+        run_app(
+            make_ctx(),
+            gestes,
+            size=(140, 40),
+            checklist=fake_checklist(missing=["Domain missing"]),
+        )
+        self.assertFalse(seen["narrow"])
+        self.assertEqual((0, 38), seen["pane"])
+        self.assertGreaterEqual(seen["tabs_x"], 38)
+        self.assertEqual(0, seen["strip"])
+        self.assertIn("✍️ " + form.tr("Domain missing"), seen["text"])
+
+    @staticmethod
+    async def _choose(app, pilot, wid, index):
+        buttons = list(app.query("#%s RadioButton" % wid))
+        buttons[index].value = True
+        await pilot.pause()
+
+
+@unittest.skipUnless(TEXTUAL, "Textual absent")
+class TestAvecAssessReel(unittest.TestCase):
+    """Le vrai `probe.assess` derrière l'écran ; sauté tant qu'il n'est
+    qu'une ébauche (NotImplementedError)."""
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            probe.assess({}, None)
+        except NotImplementedError:
+            raise unittest.SkipTest("probe.assess pas encore écrit")
+
+    def test_overview_follows_the_domain_field(self):
+        seen = {}
+        missing = "✍️ " + form.tr("Domain missing")
+
+        async def gestes(app, pilot):
+            from textual.widgets import Checkbox, Input
+
+            app.query_one("#f_nginx", Checkbox).value = True
+            await pilot.pause()
+            seen["before"] = text_of(app.query_one("#overview"))
+            app.query_one("#f_domains", Input).value = "erp.example.test"
+            await pilot.pause()
+            seen["after"] = text_of(app.query_one("#overview"))
+
+        run_app(make_ctx(), gestes)
+        self.assertIn(missing, seen["before"])
+        self.assertNotIn(missing, seen["after"])
+
+    def test_a_block_refuses_the_plan_and_run(self):
+        seen = {}
+
+        async def gestes(app, pilot):
+            from textual.widgets import Button, Input, Static, TabbedContent
+
+            app.query_one("#f_workspace", Input).value = "relatif/demo"
+            await pilot.pause()
+            app.query_one(TabbedContent).active = "tab_plan"
+            await pilot.pause()
+            await pilot.pause()
+            notes = app.query_one("#plan_notes", Static)
+            seen["blocked"] = (
+                app.checklist.blocked,
+                app.plan,
+                notes.has_class("error"),
+                text_of(notes),
+                app.query_one("#btn_run", Button).disabled,
+            )
+            app.run_plan()
+            await pilot.pause()
+            app.query_one("#f_workspace", Input).value = "~/erplibre_1"
+            await pilot.pause()
+            app.build_plan()
+            await pilot.pause()
+            seen["fixed"] = (
+                app.plan is not None,
+                app.query_one("#btn_run", Button).disabled,
+            )
+
+        app = run_app(make_ctx(), gestes)
+        blocked, plan, error, text, disabled = seen["blocked"]
+        self.assertTrue(blocked)
+        self.assertIsNone(plan)
+        self.assertTrue(error)
+        self.assertIn("relatif/demo", text)
+        self.assertTrue(disabled)
+        self.assertEqual((True, False), seen["fixed"])
+        self.assertIsNone(app.return_value)
+
+    def test_s390x_target_opens_on_git_and_its_branch(self):
+        seen = {}
+
+        async def gestes(app, pilot):
+            from textual.widgets import Select
+
+            seen["mode"] = app.values()["mode"]
+            seen["branch"] = app.query_one(
+                "#f_git_branch_choice", Select
+            ).value
+            seen["text"] = text_of(app.query_one("#overview"))
+            seen["checklist"] = app.checklist.get("branch").state
+
+        run_app(s390x_ctx(), gestes)
+        self.assertEqual("git", seen["mode"])
+        self.assertEqual("18.0_s390x", seen["branch"])
+        self.assertEqual(probe.COMPLETE, seen["checklist"])
 
 
 if __name__ == "__main__":
