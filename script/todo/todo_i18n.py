@@ -13875,6 +13875,42 @@ TRANSLATIONS = {
         "en": "key on",
     },
     # Rapport HTML de migration (report_migration.py)
+    "Dry-run. Add --apply to recreate them in": {
+        "fr": "Simulation. Ajouter --apply pour les recréer dans",
+        "en": "Dry-run. Add --apply to recreate them in",
+    },
+    "Its content still exists in the old": {
+        "fr": "Son contenu existe encore dans l'ancienne",
+        "en": "Its content still exists in the old",
+    },
+    "No removed page to restore.": {
+        "fr": "Aucune page supprimée à restaurer.",
+        "en": "No removed page to restore.",
+    },
+    "Restore this page": {
+        "fr": "Restaurer cette page",
+        "en": "Restore this page",
+    },
+    "a page already answers there, untouched": {
+        "fr": "une page y répond déjà, laissée intacte",
+        "en": "a page already answers there, untouched",
+    },
+    "address, to be reviewed in the website editor.": {
+        "fr": "adresse, à revoir dans l'éditeur du site.",
+        "en": "address, to be reviewed in the website editor.",
+    },
+    "no page record in the source, a module route": {
+        "fr": "aucune page enregistrée dans la source, une route de module",
+        "en": "no page record in the source, a module route",
+    },
+    "recreated": {
+        "fr": "recréée",
+        "en": "recreated",
+    },
+    "version: this command recreates it at the same": {
+        "fr": "version : cette commande la recrée à la même",
+        "en": "version: this command recreates it at the same",
+    },
     "Appearance changed": {
         "fr": "Apparence changée",
         "en": "Appearance changed",

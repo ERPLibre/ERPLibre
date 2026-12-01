@@ -536,6 +536,109 @@ class TestTheHtml(unittest.TestCase):
         self.assertEqual(manquantes, [])
 
 
+class TestTheRemovedPagesAreRestored(unittest.TestCase):
+    def lire(self, reponses):
+        return mock.patch.object(
+            report, "psql_rows", side_effect=lambda db, sql: reponses.pop(0)
+        )
+
+    def test_the_site_copy_and_its_translated_terms_are_read(self):
+        reponses = [
+            [
+                {
+                    "id": 7,
+                    "name": "About us",
+                    "website_id": 1,
+                    "indexed": True,
+                    "arch": '<t t-name="website.aboutus"><h1>About us</h1></t>',
+                }
+            ],
+            [{"src": "About us", "value": "À propos"}],
+        ]
+        with self.lire(reponses):
+            page_lue = report.source_page("db", "/aboutus", "fr_CA")
+        self.assertIn("<h1>À propos</h1>", page_lue["arch"])
+        self.assertEqual(page_lue["website_id"], 1)
+
+    def test_a_json_arch_gives_the_site_language(self):
+        reponses = [
+            [
+                {
+                    "id": 7,
+                    "name": "x",
+                    "website_id": 0,
+                    "indexed": False,
+                    "arch": json.dumps(
+                        {"en_US": "<t>en</t>", "fr_CA": "<t>fr</t>"}
+                    ),
+                }
+            ]
+        ]
+        with self.lire(reponses):
+            page_lue = report.source_page("db", "/x", "fr_CA")
+        self.assertEqual(page_lue["arch"], "<t>fr</t>")
+        self.assertFalse(page_lue["indexed"])
+
+    def test_a_module_route_cannot_be_restored(self):
+        with self.lire([[]]):
+            self.assertIsNone(report.source_page("db", "/livechat", "fr_CA"))
+
+    def test_the_pushed_script_is_valid_python(self):
+        import ast
+
+        script = report.RESTORE_SCRIPT % {"data": json.dumps([{"url": "/a"}])}
+        ast.parse(script)
+        # Une page déjà présente n'est jamais écrasée.
+        self.assertIn('"exists"', script)
+        self.assertIn("env.cr.savepoint()", script)
+
+    def test_only_a_page_with_a_record_gets_a_command(self):
+        entries = [
+            {"state": "removed", "path": "/aboutus"},
+            {"state": "removed", "path": "/livechat"},
+            {"state": "modified", "path": "/"},
+        ]
+        with mock.patch.object(
+            report, "site_lang", return_value="fr_CA"
+        ), mock.patch.object(
+            report,
+            "source_page",
+            side_effect=lambda db, p, l: (
+                {"url": p} if p == "/aboutus" else None
+            ),
+        ):
+            nombre = report.mark_restorable(entries, "db", "r.json")
+        self.assertEqual(nombre, 1)
+        self.assertIn("--path /aboutus --apply", entries[0]["restore_command"])
+        self.assertNotIn("restore_command", entries[1])
+
+    def test_the_dry_run_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin = os.path.join(dossier, "report.json")
+            with open(chemin, "w") as f:
+                json.dump(
+                    {
+                        "source": {"database": "s", "version": "12.0"},
+                        "target": {"database": "c", "version": "19.0"},
+                        "entries": [{"state": "removed", "path": "/a"}],
+                    },
+                    f,
+                )
+            with mock.patch.object(
+                report, "site_lang", return_value="fr_CA"
+            ), mock.patch.object(
+                report,
+                "source_page",
+                return_value={"url": "/a", "arch": "<t/>"},
+            ), mock.patch.object(
+                report.subprocess, "run"
+            ) as run, contextlib.redirect_stdout(
+                io.StringIO()
+            ):
+                self.assertEqual(report.restore_pages(chemin), 1)
+            run.assert_not_called()
+
+
 class TestTheEndOfMigrationOffersIt(unittest.TestCase):
     def offre(self, reponse):
         from script.todo.todo_upgrade import TodoUpgrade

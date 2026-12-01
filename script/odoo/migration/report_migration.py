@@ -1049,8 +1049,252 @@ def put_aside_views(database):
 
 
 # --------------------------------------------------------------------------
+# La restauration des pages supprimées
+# --------------------------------------------------------------------------
+
+
+def psql_rows(database, sql):
+    """Les lignes d'une requête, en dictionnaires, par JSON.
+
+    `smoke.run_psql` coupe la sortie par lignes : un champ qui contient un
+    retour à la ligne — le contenu d'une vue — y arrive en morceaux. Le
+    JSON les échappe. Lecture seule. [] si la base ne répond pas.
+    """
+    env = os.environ.copy()
+    env["PGOPTIONS"] = "-c default_transaction_read_only=on"
+    env["PSQLRC"] = ""
+    done = subprocess.run(
+        [
+            "psql",
+            "-X",
+            "-w",
+            "-d",
+            database,
+            "-tA",
+            "-c",
+            f"SELECT COALESCE(json_agg(q), '[]'::json) FROM ({sql}) q",
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    if done.returncode:
+        return []
+    try:
+        return json.loads(done.stdout or "[]")
+    except ValueError:
+        return []
+
+
+def source_page(database, path, lang):
+    """La page de la source à <path>, avec le contenu de sa vue.
+
+    La copie propre au site passe avant la vue générique : c'est elle
+    que le site servait. Le texte traduit vit dans la vue jusqu'à la 15
+    (avec ses termes dans ir_translation), dans un JSON depuis la 16.
+    Rend None quand aucune page n'est enregistrée à cette adresse — une
+    route de module, que la vue ne suffit pas à refaire.
+    """
+    rows = psql_rows(
+        database,
+        "SELECT v.id, COALESCE(v.name, '') AS name,"
+        " COALESCE(p.website_id, 0) AS website_id,"
+        " COALESCE(p.website_indexed, true) AS indexed,"
+        " v.arch_db::text AS arch"
+        " FROM website_page p JOIN ir_ui_view v ON v.id = p.view_id"
+        f" WHERE p.url = {sql_literal(path)}"
+        " ORDER BY p.website_id IS NULL, p.id LIMIT 1",
+    )
+    if not rows:
+        return None
+    view_id = rows[0]["id"]
+    nom, website_id = rows[0]["name"], rows[0]["website_id"]
+    indexee, arch = rows[0]["indexed"], rows[0]["arch"] or ""
+    if arch.startswith("{"):
+        try:
+            par_langue = json.loads(arch)
+        except ValueError:
+            par_langue = {}
+        arch = par_langue.get(lang) or par_langue.get("en_US") or ""
+    else:
+        for terme in psql_rows(
+            database,
+            "SELECT src, value FROM ir_translation"
+            " WHERE name = 'ir.ui.view,arch_db' AND res_id = "
+            f"{int(view_id)} AND lang = {sql_literal(lang)}"
+            " AND COALESCE(value, '') <> ''",
+        ):
+            arch = arch.replace(terme["src"], terme["value"])
+    if not arch.strip():
+        return None
+    return {
+        "url": path,
+        "name": nom or path,
+        "website_id": int(website_id or 0),
+        "indexed": bool(indexee),
+        "arch": arch,
+        "lang": lang,
+    }
+
+
+RESTORE_SCRIPT = """
+import json
+import re
+
+data = json.loads(%(data)r)
+resultat = []
+for page in data:
+    sites = env["website"].search([("id", "=", page["website_id"])])
+    site = sites or env["website"].search([], limit=1)
+    deja = env["website.page"].search(
+        [("url", "=", page["url"]), ("website_id", "in", [site.id, False])],
+        limit=1,
+    )
+    if deja:
+        resultat.append([page["url"], "exists", ""])
+        continue
+    cle = "website.restored_" + re.sub(r"[^a-z0-9]+", "_", page["url"].lower()).strip("_")
+    arch = re.sub(r't-name="[^"]*"', 't-name="%%s"' %% cle, page["arch"], count=1)
+    try:
+        with env.cr.savepoint():
+            vue = env["ir.ui.view"].with_context(lang=page["lang"]).create({
+                "name": page["name"],
+                "type": "qweb",
+                "key": cle,
+                "arch": arch,
+                "website_id": site.id,
+            })
+            env["website.page"].create({
+                "url": page["url"],
+                "view_id": vue.id,
+                "website_id": site.id,
+                "is_published": True,
+                "website_indexed": page["indexed"],
+            })
+        resultat.append([page["url"], "created", cle])
+    except Exception as exc:
+        resultat.append([page["url"], "error", str(exc)[:300]])
+env.cr.commit()
+print("ERPLIBRE_RESTORE " + json.dumps(resultat))
+"""
+
+
+def shell_argv(version, database, settings, racine="."):
+    """Le shell Odoo <version> sur <database>, sans serveur HTTP."""
+    python, executable, lst_path = odoo_layout(version, racine)
+    argv = [
+        python,
+        executable,
+        "shell",
+        "-d",
+        database,
+        "--addons-path",
+        ",".join(lst_path),
+        "--no-http",
+        "--log-level=warn",
+    ]
+    for option, cle in (
+        ("--db_host", "db_host"),
+        ("--db_port", "db_port"),
+        ("--db_user", "db_user"),
+        ("--db_password", "db_password"),
+        ("--data-dir", "data_dir"),
+    ):
+        if settings.get(cle):
+            argv += [option, settings[cle]]
+    return argv
+
+
+def restore_pages(report_path, lst_path=None, apply=False, config_path=None):
+    """Recréer dans la cible les pages que la migration a supprimées.
+
+    Le contenu vient de la vue de la source, recopié tel quel : son
+    balisage date de la version de départ et se relit dans l'éditeur du
+    site. Une page déjà présente à la même adresse n'est pas touchée.
+    Sans `apply`, la liste seulement.
+    """
+    with open(report_path, encoding="utf-8") as fichier:
+        rapport = json.load(fichier)
+    source = rapport["source"]["database"]
+    cible = rapport["target"]
+    lang = site_lang(source)
+    supprimees = [
+        e["path"] for e in rapport["entries"] if e["state"] == "removed"
+    ]
+    if lst_path:
+        supprimees = [p for p in supprimees if p in lst_path]
+    lst_page, lst_sans = [], []
+    for path in supprimees:
+        page = source_page(source, path, lang)
+        (lst_page if page else lst_sans).append(page or path)
+    for path in lst_sans:
+        print(
+            f"   ⏭ {path} : {t('no page record in the source, a module route')}"
+        )
+    if not lst_page:
+        print(f"✅ -> {t('No removed page to restore.')}")
+        return 0
+    for page in lst_page:
+        print(f"   ↺ {page['url']} ({len(page['arch'])} {t('chars')})")
+    if not apply:
+        print(
+            f"ℹ {t('Dry-run. Add --apply to recreate them in')} '{cible['database']}'."
+        )
+        return 1
+    settings = read_settings(config_path or "./config.conf")
+    script = RESTORE_SCRIPT % {"data": json.dumps(lst_page)}
+    done = subprocess.run(
+        shell_argv(cible["version"], cible["database"], settings),
+        input=script,
+        capture_output=True,
+        text=True,
+    )
+    resultat = None
+    for ligne in done.stdout.splitlines():
+        if ligne.startswith("ERPLIBRE_RESTORE "):
+            resultat = json.loads(ligne[len("ERPLIBRE_RESTORE ") :])
+    if resultat is None:
+        print(f"❌ {(done.stderr or done.stdout).strip()[-800:]}")
+        return 2
+    code = 0
+    for url, etat, detail in resultat:
+        if etat == "created":
+            print(f"   ✅ {url} — {t('recreated')} ({detail})")
+        elif etat == "exists":
+            print(
+                f"   ℹ {url} — {t('a page already answers there, untouched')}"
+            )
+        else:
+            code = 2
+            print(f"   ❌ {url} — {detail}")
+    return code
+
+
+# --------------------------------------------------------------------------
 # Les redirections
 # --------------------------------------------------------------------------
+
+
+def mark_restorable(entries, source_database, report_path):
+    """Poser sur chaque page supprimée la commande qui la recrée.
+
+    Seule une page enregistrée dans la source se restaure : une route de
+    module (/livechat) n'a pas de vue à recopier. Rend leur nombre.
+    """
+    lang = site_lang(source_database)
+    script = "./script/odoo/migration/report_migration.py"
+    nombre = 0
+    for item in entries:
+        if item["state"] != "removed":
+            continue
+        if source_page(source_database, item["path"], lang) is None:
+            continue
+        item["restore_command"] = (
+            f"{script} --restore-pages {report_path}"
+            f" --path {item['path']} --apply"
+        )
+        nombre += 1
+    return nombre
 
 
 def proposed_redirects(entries):
@@ -1347,6 +1591,14 @@ def state_hint(item):
 
 def details_html(item):
     blocs = []
+    if item.get("restore_command"):
+        blocs.append(
+            f"<details open><summary>{esc(t('Restore this page'))}</summary>"
+            f"<p class='sub'>{esc(t('Its content still exists in the old'))}"
+            f" {esc(t('version: this command recreates it at the same'))}"
+            f" {esc(t('address, to be reviewed in the website editor.'))}</p>"
+            f"<code>{esc(item['restore_command'])}</code></details>"
+        )
     if item.get("placeholders_new"):
         blocs.append(
             f"<details open><summary class='s-error'>"
@@ -1748,6 +2000,7 @@ def build(config, log=print):
         "cow_history": cow_history(config.target),
         "put_aside": put_aside_views(config.target),
         "redirects": proposed_redirects(entries),
+        "restorable": mark_restorable(entries, config.source, report_path),
         "command": f"{script} -s {config.source} -t {config.target}",
         "command_redirects": f"{script} --apply-redirects {report_path}",
     }
@@ -1786,7 +2039,25 @@ def main(argv=None):
         action="store_true",
         help="with --apply-redirects, also redirect removed pages to /",
     )
+    parser.add_argument(
+        "--restore-pages",
+        metavar="REPORT_JSON",
+        help="recreate in the target the removed pages, from the source"
+        " content (dry-run unless --apply)",
+    )
+    parser.add_argument(
+        "--path",
+        action="append",
+        help="with --restore-pages, only this address (repeatable)",
+    )
+    parser.add_argument(
+        "--apply", action="store_true", help="with --restore-pages, write"
+    )
     config = parser.parse_args(argv)
+    if config.restore_pages:
+        return restore_pages(
+            config.restore_pages, config.path, config.apply, config.config
+        )
     if config.apply_redirects:
         return apply_redirects(config.apply_redirects, config.include_removed)
     if not (config.source and config.target):

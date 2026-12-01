@@ -115,4 +115,5 @@ captures dans `images/` et ses données dans `report.json`.
 ```bash
 ./script/odoo/migration/report_migration.py -s <base_12> -t <base_12>_upgrade_19
 ./script/odoo/migration/report_migration.py --apply-redirects private/odoo/migration/<base_12>/report_migration/report.json
+./script/odoo/migration/report_migration.py --restore-pages private/odoo/migration/<base_12>/report_migration/report.json --path /aboutus --apply
 ```
