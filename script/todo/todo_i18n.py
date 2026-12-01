@@ -13875,6 +13875,134 @@ TRANSLATIONS = {
         "en": "key on",
     },
     # Rapport HTML de migration (report_migration.py)
+    "Dry-run. Add --apply to write the palette and clean the": {
+        "fr": "Simulation. Ajouter --apply pour écrire la palette et nettoyer",
+        "en": "Dry-run. Add --apply to write the palette and clean the",
+    },
+    "Header option turned off for the site:": {
+        "fr": "Option d'en-tête désactivée pour le site :",
+        "en": "Header option turned off for the site:",
+    },
+    "Odoo default": {
+        "fr": "défaut d'Odoo",
+        "en": "Odoo default",
+    },
+    "Palette written to": {
+        "fr": "Palette écrite dans",
+        "en": "Palette written to",
+    },
+    "Proposed": {
+        "fr": "Proposé",
+        "en": "Proposed",
+    },
+    "The migration converts the colour classes": {
+        "fr": "La migration convertit les classes de couleur",
+        "en": "The migration converts the colour classes",
+    },
+    "Theme colours": {
+        "fr": "Couleurs du thème",
+        "en": "Theme colours",
+    },
+    "Write this palette, and turn off the": {
+        "fr": "Écrire cette palette, et désactiver les",
+        "en": "Write this palette, and turn off the",
+    },
+    "header of": {
+        "fr": "l'en-tête de",
+        "en": "header of",
+    },
+    "header options showing Odoo demo content, with:": {
+        "fr": "options d'en-tête qui affichent un contenu de démonstration d'Odoo, avec :",
+        "en": "header options showing Odoo demo content, with:",
+    },
+    "of the blocks, not the colours themselves: without a": {
+        "fr": "des blocs, pas les couleurs elles-mêmes : sans",
+        "en": "of the blocks, not the colours themselves: without a",
+    },
+    "palette, the default Odoo colours fill them.": {
+        "fr": "palette, les couleurs par défaut d'Odoo les remplissent.",
+        "en": "palette, the default Odoo colours fill them.",
+    },
+    "Appearance": {
+        "fr": "Apparence",
+        "en": "Appearance",
+    },
+    "Changes at each version": {
+        "fr": "Changements à chaque version",
+        "en": "Changes at each version",
+    },
+    "Each version compared with the one before:": {
+        "fr": "Chaque version comparée à la précédente :",
+        "en": "Each version compared with the one before:",
+    },
+    "Version by version": {
+        "fr": "Version par version",
+        "en": "Version by version",
+    },
+    "back online": {
+        "fr": "de retour",
+        "en": "back online",
+    },
+    "first change at": {
+        "fr": "premier changement en",
+        "en": "first change at",
+    },
+    "no change": {
+        "fr": "aucun changement",
+        "en": "no change",
+    },
+    "the first one where a page differs is where to look.": {
+        "fr": "la première où une page diffère est celle où chercher.",
+        "en": "the first one where a page differs is where to look.",
+    },
+    "Application absent": {
+        "fr": "Application absente",
+        "en": "Application absent",
+    },
+    "Application added": {
+        "fr": "Application ajoutée",
+        "en": "Application added",
+    },
+    "Application present in both": {
+        "fr": "Application présente dans les deux",
+        "en": "Application present in both",
+    },
+    "Application removed": {
+        "fr": "Application retirée",
+        "en": "Application removed",
+    },
+    "Back office": {
+        "fr": "Back-office",
+        "en": "Back office",
+    },
+    "Back office skipped": {
+        "fr": "Back-office ignoré",
+        "en": "Back office skipped",
+    },
+    "Error in the new version": {
+        "fr": "Erreur dans la nouvelle version",
+        "en": "Error in the new version",
+    },
+    "No back-office screenshot: the databases have no": {
+        "fr": "Pas de capture du back-office : les bases n'ont pas",
+        "en": "No back-office screenshot: the databases have no",
+    },
+    "The first page of each application, opened": {
+        "fr": "La première page de chaque application, ouverte",
+        "en": "The first page of each application, opened",
+    },
+    "app": {
+        "fr": "application",
+        "en": "app",
+    },
+    "as the test user of the neutralized database.": {
+        "fr": "avec l'utilisateur test de la base neutralisée.",
+        "en": "as the test user of the neutralized database.",
+    },
+    "test user, or --no-backoffice was given.": {
+        "fr": "d'utilisateur test, ou --no-backoffice a été donné.",
+        "en": "test user, or --no-backoffice was given.",
+    },
     "Colours": {
         "fr": "Couleurs",
         "en": "Colours",

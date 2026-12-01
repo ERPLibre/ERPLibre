@@ -81,7 +81,13 @@ page:
   nearly invisible on its background (WCAG contrast under 1.5);
 - the Odoo demo content a default template brought back (`+1 555-555-5556`);
 - the menus, the 301 redirects to create, the modules without successor, and
-  what each version did to the website customizations.
+  what each version did to the website customizations;
+- for each page, its screenshot at every intermediate version and the first
+  one where it changed (`--no-hops` skips them);
+- the first page of each back-office application, as the test user of the
+  neutralized database (`--no-backoffice` skips it);
+- the theme palette of the first version against the last one's, since the
+  migration converts the colour classes of the blocks but not the colours.
 
 Each database is served by the Odoo of its own version, started from its venv:
 the active version of the checkout does not matter. The report is written to
@@ -106,7 +112,13 @@ page :
 - le contenu de démonstration d'Odoo qu'un gabarit par défaut a ramené
   (`+1 555-555-5556`) ;
 - les menus, les redirections 301 à créer, les modules sans successeur, et ce
-  que chaque version a fait des personnalisations du site.
+  que chaque version a fait des personnalisations du site ;
+- pour chaque page, sa capture à chaque version intermédiaire et la première où
+  elle a changé (`--no-hops` les saute) ;
+- la première page de chaque application du back-office, avec l'utilisateur
+  test de la base neutralisée (`--no-backoffice` la saute) ;
+- la palette du thème de la première version face à celle de la dernière : la
+  migration convertit les classes de couleur des blocs, pas les couleurs.
 
 Chaque base est servie par l'Odoo de sa propre version, démarré depuis son
 venv : la version active du checkout n'importe pas. Le rapport s'écrit dans
@@ -118,4 +130,5 @@ captures dans `images/` et ses données dans `report.json`.
 ./script/odoo/migration/report_migration.py -s <base_12> -t <base_12>_upgrade_19
 ./script/odoo/migration/report_migration.py --apply-redirects private/odoo/migration/<base_12>/report_migration/report.json
 ./script/odoo/migration/report_migration.py --restore-pages private/odoo/migration/<base_12>/report_migration/report.json --path /aboutus --apply
+./script/odoo/migration/report_migration.py --restore-theme private/odoo/migration/<base_12>/report_migration/report.json --apply
 ```

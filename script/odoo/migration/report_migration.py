@@ -61,6 +61,7 @@ sys.path.append(
 )
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import smoke_internal_ui as internal  # noqa: E402
 import smoke_public_url as smoke  # noqa: E402
 
 try:
@@ -515,6 +516,95 @@ def capture(driver, base_url, path, out_dir, side, mobile=True):
     return page
 
 
+def app_url(version, menu_id, action_id):
+    """L'adresse qui ouvre une action dans le client web de <version>.
+
+    Jusqu'à la 17, le client web lit l'action dans le fragment ; depuis
+    la 18, dans le chemin.
+    """
+    if int(version.split(".")[0]) >= 18:
+        return f"/odoo/action-{action_id}"
+    return f"/web#action={action_id}&menu_id={menu_id}"
+
+
+JS_BACKOFFICE_ERROR = """
+const d = document.querySelector('.o_error_dialog, .o_dialog_error,'
+    + ' .modal.o_technical_modal .o_error_detail, .o_notification.bg-danger');
+return d ? d.innerText.slice(0, 300) : '';
+"""
+
+
+def crawl_backoffice(driver, base_url, database, version, out_dir, side, log):
+    """La première page de chaque application, vue par l'utilisateur test.
+
+    La liste vient du même calcul que le test du back-office : les menus
+    racines que l'utilisateur voit, et pour chacun le premier menu qui
+    porte une action. Une base qui n'a pas d'utilisateur test — elle n'a
+    pas été neutralisée — n'a pas de section, et le rapport le dit.
+    """
+    session = internal.Session(base_url)
+    ok, raison = session.log_in(
+        database, internal.DEFAULT_LOGIN, internal.DEFAULT_PASSWORD
+    )
+    if not ok:
+        log(f"   ⏭ {t('Back office skipped')} : {raison}")
+        return []
+    lst_menu, erreur = internal.menu_rows(session)
+    if erreur:
+        log(f"   ⏭ {t('Back office skipped')} : {erreur.get('message')}")
+        return []
+    # Le cookie de la session HTTP déjà ouverte, plutôt que le formulaire :
+    # selon la version, le champ de connexion n'est pas atteignable au
+    # clavier quand la page vient de se charger.
+    cookie = next((c for c in session.jar if c.name == "session_id"), None)
+    if cookie is None:
+        log(f"   ⏭ {t('Back office skipped')} : session_id")
+        return []
+    driver.set_window_size(*DESKTOP)
+    driver.get(base_url + "/web/login")
+    driver.delete_all_cookies()
+    driver.add_cookie(
+        {"name": "session_id", "value": cookie.value, "path": "/"}
+    )
+    lst_app = []
+    for racine, premier in internal.apps(lst_menu):
+        if premier is None:
+            continue
+        _modele, action_id = internal.split_action(premier.get("action"))
+        if not action_id:
+            continue
+        nom = racine.get("name") or str(racine.get("id"))
+        log(f"   [{t('app')}] {nom}")
+        url = base_url + app_url(version, racine["id"], action_id)
+        app = {"name": nom, "menu": premier.get("name") or "", "error": ""}
+        try:
+            driver.get(url)
+            time.sleep(4)
+            app["error"] = driver.execute_script(JS_BACKOFFICE_ERROR) or ""
+            fichier = os.path.join("images", side, f"app_{slug(nom)}.jpg")
+            largeur, hauteur, _coupe = save_screenshot(
+                driver.get_screenshot_as_png(), os.path.join(out_dir, fichier)
+            )
+            app["shot"] = {
+                "file": fichier,
+                "width": largeur,
+                "height": hauteur,
+            }
+        except Exception as exc:
+            app["error"] = str(exc)[:300]
+        lst_app.append(app)
+    return lst_app
+
+
+def compare_apps(old, new):
+    """[(nom, avant, après)] par nom d'application, l'ordre de la cible."""
+    vieux = {a["name"]: a for a in old or []}
+    neufs = {a["name"]: a for a in new or []}
+    lst = [(nom, vieux.get(nom), app) for nom, app in neufs.items()]
+    lst += [(nom, app, None) for nom, app in vieux.items() if nom not in neufs]
+    return lst
+
+
 def check_links(base_url, lst_page):
     """Le statut de chaque lien INTERNE, une requête par lien distinct."""
     statut = {}
@@ -561,9 +651,23 @@ def internal_path(href):
 
 
 def crawl(
-    side, version, database, port, settings, out_dir, mobile, log, extra=()
+    side,
+    version,
+    database,
+    port,
+    settings,
+    out_dir,
+    mobile,
+    log,
+    extra=(),
+    backoffice=True,
+    only=None,
 ):
-    """Servir <database>, en capturer les pages, l'arrêter. Rend le côté."""
+    """Servir <database>, en capturer les pages, l'arrêter. Rend le côté.
+
+    `only` remplace la collecte : les paliers intermédiaires ne capturent
+    que les pages que la première ou la dernière version connaissent.
+    """
     os.makedirs(os.path.join(out_dir, "images", side), exist_ok=True)
     if not smoke.forget_cached_sitemap(database):
         log(f"⚠ {t('The cached sitemap could not be cleared:')} {database}")
@@ -580,7 +684,10 @@ def crawl(
                 f"{t('The server never answered on')} {base_url}"
                 f" ({t('log')} : {log_path})"
             )
-        lst_path = collect_paths(database, base_url, extra)
+        if only is not None:
+            lst_path = list(only)
+        else:
+            lst_path = collect_paths(database, base_url, extra)
         log(f"   {len(lst_path)} {t('page(s) to capture')}")
         driver = new_driver()
         lst_page = []
@@ -590,10 +697,16 @@ def crawl(
                 capture(driver, base_url, path, out_dir, side, mobile=mobile)
             )
         check_links(base_url, lst_page)
+        apps = []
+        if backoffice:
+            apps = crawl_backoffice(
+                driver, base_url, database, version, out_dir, side, log
+            )
         return {
             "version": version,
             "database": database,
             "pages": lst_page,
+            "apps": apps,
             "menus": read_menus(database),
             "modules": installed_modules(database),
         }
@@ -604,6 +717,103 @@ def crawl(
             except Exception:
                 pass
         smoke.stop_server(server)
+
+
+# --------------------------------------------------------------------------
+# Les paliers intermédiaires
+# --------------------------------------------------------------------------
+
+PORT_HOP = 8174
+# D'une version à la suivante, le rendu bouge toujours un peu : polices,
+# marges, Bootstrap. Les seuils entre paliers sont plus hauts que ceux de
+# la comparaison d'ensemble, pour que « premier changement » désigne un
+# changement qu'un responsable de site remarquerait.
+HOP_VISUAL_PIXELS = 0.10
+HOP_VISUAL_HEIGHT = 0.25
+
+
+def intermediate_databases(source_db, target_db, racine="."):
+    """[(version, base)] des paliers entre la source et la cible.
+
+    Une migration par TODO garde chaque palier sous le nom
+    <base>_upgrade_<N> ; ceux qui manquent sont simplement absents.
+    """
+    debut = database_version(source_db)
+    fin = database_version(target_db)
+    if not debut or not fin:
+        return []
+    base = re.sub(r"_upgrade_\d+$", "", target_db)
+    lst = []
+    for majeure in range(int(debut.split(".")[0]) + 1, int(fin.split(".")[0])):
+        nom = f"{base}_upgrade_{majeure}"
+        version = database_version(nom)
+        if version:
+            lst.append((version, nom))
+    return lst
+
+
+def hop_changes(avant, apres, out_dir):
+    """Ce qui change d'une version à la suivante pour une même page."""
+    if not avant or not apres:
+        return []
+    if is_ok(avant) and not is_ok(apres):
+        return [f"HTTP {apres.get('status') or 0}"]
+    if not is_ok(avant) and is_ok(apres):
+        return [t("back online")]
+    if not is_ok(avant):
+        return []
+    lst = []
+    ratio, _r, _a = text_diff(avant.get("text"), apres.get("text"))
+    if ratio < SAME_RATIO:
+        lst.append(f"{t('Text')} {round(100 * ratio)} %")
+    a = (avant.get("shots") or {}).get("desktop")
+    b = (apres.get("shots") or {}).get("desktop")
+    if a and b:
+        try:
+            pixels, hauteur = visual_change(
+                os.path.join(out_dir, a["file"]),
+                os.path.join(out_dir, b["file"]),
+            )
+        except Exception:
+            pixels = hauteur = 0
+        if pixels > HOP_VISUAL_PIXELS or hauteur > HOP_VISUAL_HEIGHT:
+            lst.append(f"{t('Appearance')} {round(100 * pixels)} %")
+    return lst
+
+
+def add_timeline(entries, source, hops, target, out_dir):
+    """La suite des versions d'une page, et le palier où elle a changé.
+
+    Chaque palier est comparé au précédent : le premier qui diffère est
+    celui où chercher la cause, plutôt que dans toute la migration.
+    """
+    pages_de = [(source["version"], {p["path"]: p for p in source["pages"]})]
+    pages_de += [
+        (h["version"], {p["path"]: p for p in h["pages"]}) for h in hops
+    ]
+    pages_de.append(
+        (target["version"], {p["path"]: p for p in target["pages"]})
+    )
+    for item in entries:
+        path = item["path"]
+        serie, precedente = [], None
+        for version, pages in pages_de:
+            page = pages.get(path)
+            changes = hop_changes(precedente, page, out_dir) if page else []
+            shot = ((page or {}).get("shots") or {}).get("desktop")
+            serie.append(
+                {
+                    "version": version,
+                    "status": (page or {}).get("status"),
+                    "file": shot["file"] if shot else None,
+                    "changes": changes,
+                }
+            )
+            if page:
+                precedente = page
+        item["timeline"] = serie
+        premier = next((s for s in serie[1:] if s["changes"]), None)
+        item["changed_at"] = premier["version"] if premier else None
 
 
 # --------------------------------------------------------------------------
@@ -1135,6 +1345,168 @@ def put_aside_views(database):
 
 
 # --------------------------------------------------------------------------
+# La palette et l'en-tête
+# --------------------------------------------------------------------------
+
+# Odoo 12 et 13 nommaient les couleurs du thème alpha à epsilon ; la 14
+# les numérote, et OpenUpgrade convertit les classes (bg-alpha devient
+# bg-o-color-1) sans reporter les couleurs : la palette par défaut d'Odoo
+# s'applique alors aux mêmes blocs. o-color-4 n'est pas reportée : depuis
+# la 14 elle est le fond de TOUTES les pages, ce que delta n'était pas.
+THEME_COLORS = {
+    "alpha": "o-color-1",
+    "beta": "o-color-2",
+    "gamma": "o-color-3",
+    "epsilon": "o-color-5",
+}
+# Combinaison de couleurs (o_cc1 à o_cc5) dont le fond est chaque couleur,
+# celle qu'Odoo 14 et suivants appliquent à l'en-tête et au pied de page.
+BACKGROUND_PRESET = {
+    "o-color-4": 1,
+    "o-color-3": 2,
+    "o-color-2": 3,
+    "o-color-1": 4,
+    "o-color-5": 5,
+}
+RE_SCSS_COLOR = re.compile(r"'([\w-]+)'\s*:\s*(#[0-9A-Fa-f]{3,8}|\d+)")
+PALETTE_URL = "/website/static/src/scss/options/colors/user_color_palette.scss"
+
+
+def attachment_text(database, row, settings):
+    """Le contenu d'une pièce jointe, en base ou dans le filestore."""
+    if row.get("db_datas"):
+        import base64
+
+        try:
+            return base64.b64decode(row["db_datas"]).decode("utf-8", "replace")
+        except Exception:
+            return ""
+    racine = settings.get("data_dir") or os.path.expanduser(
+        "~/.local/share/Odoo"
+    )
+    chemin = os.path.join(
+        racine, "filestore", database, row["store_fname"] or ""
+    )
+    try:
+        with open(chemin, encoding="utf-8", errors="replace") as fichier:
+            return fichier.read()
+    except OSError:
+        return ""
+
+
+def read_palette(database, settings, custom_only=False):
+    """{nom: valeur} des personnalisations de couleurs du site.
+
+    Les fichiers SCSS personnalisés de la palette, pas leur CSS compilé :
+    `user_theme_color_palette` (alpha à epsilon jusqu'à la 13) et
+    `user_color_palette` (menu, pied de page, puis o-color-N).
+    """
+    palette = {}
+    # `custom_only` : la palette que la version 14 et suivantes lisent
+    # vraiment ; les fichiers d'avant y restent, sans plus servir.
+    condition = "url LIKE '/_custom/%/user_color_palette.scss'"
+    if not custom_only:
+        condition += (
+            " OR url ~ '/(user_theme_color_palette|user_color_palette)"
+            "[.]custom[.].*scss$'"
+        )
+    for row in psql_rows(
+        database,
+        "SELECT url, store_fname, encode(db_datas, 'base64') AS db_datas"
+        f" FROM ir_attachment WHERE {condition} ORDER BY id",
+    ):
+        for nom, valeur in RE_SCSS_COLOR.findall(
+            attachment_text(database, row, settings)
+        ):
+            palette[nom] = valeur
+    return palette
+
+
+def theme_plan(source_palette):
+    """{clé: valeur} à écrire dans la palette de la cible."""
+    plan = {}
+    for ancien, nouveau in THEME_COLORS.items():
+        if source_palette.get(ancien, "").startswith("#"):
+            plan[nouveau] = source_palette[ancien]
+    for zone in ("menu", "footer"):
+        couleur = source_palette.get(zone, "")
+        if not couleur.startswith("#"):
+            continue
+        for nom, valeur in plan.items():
+            if valeur.lower() == couleur.lower() and nom in BACKGROUND_PRESET:
+                plan[zone] = str(BACKGROUND_PRESET[nom])
+                break
+    return plan
+
+
+THEME_SCRIPT = """
+import json
+
+data = json.loads(%(data)r)
+site = env["website"].search([], limit=1)
+Assets = env["website.assets"].with_context(website_id=site.id)
+resultat = {"palette": False, "views": []}
+if data["plan"]:
+    Assets.make_scss_customization(data["url"], data["plan"])
+    resultat["palette"] = True
+Vue = env["ir.ui.view"].with_context(active_test=False, website_id=site.id)
+for vue in Vue.search([("key", "like", "website.header_%%")]):
+    texte = str(vue.arch_db or "")
+    if vue.active and any(f in texte for f in data["placeholders"]):
+        vue.write({"active": False})
+        resultat["views"].append(vue.key)
+env.cr.commit()
+print("ERPLIBRE_THEME " + json.dumps(resultat))
+"""
+
+
+def restore_theme(report_path, apply=False, config_path=None):
+    """Reporter dans la cible la palette de la source, et retirer de son
+    en-tête les options qui n'affichent qu'un contenu de démonstration."""
+    with open(report_path, encoding="utf-8") as fichier:
+        rapport = json.load(fichier)
+    settings = read_settings(config_path or "./config.conf")
+    source = rapport["source"]["database"]
+    cible = rapport["target"]
+    plan = theme_plan(read_palette(source, settings))
+    for cle, valeur in plan.items():
+        print(f"   {cle}: {valeur}")
+    if not apply:
+        print(
+            f"ℹ {t('Dry-run. Add --apply to write the palette and clean the')}"
+            f" {t('header of')} '{cible['database']}'."
+        )
+        return 1
+    script = THEME_SCRIPT % {
+        "data": json.dumps(
+            {
+                "plan": plan,
+                "url": PALETTE_URL,
+                "placeholders": list(PLACEHOLDERS),
+            }
+        )
+    }
+    done = subprocess.run(
+        shell_argv(cible["version"], cible["database"], settings),
+        input=script,
+        capture_output=True,
+        text=True,
+    )
+    resultat = None
+    for ligne in done.stdout.splitlines():
+        if ligne.startswith("ERPLIBRE_THEME "):
+            resultat = json.loads(ligne[len("ERPLIBRE_THEME ") :])
+    if resultat is None:
+        print(f"❌ {(done.stderr or done.stdout).strip()[-800:]}")
+        return 2
+    if resultat["palette"]:
+        print(f"✅ -> {t('Palette written to')} '{cible['database']}'.")
+    for cle in resultat["views"]:
+        print(f"✅ -> {t('Header option turned off for the site:')} {cle}")
+    return 0
+
+
+# --------------------------------------------------------------------------
 # La restauration des pages supprimées
 # --------------------------------------------------------------------------
 
@@ -1510,6 +1882,14 @@ th{background:var(--chip)}
 code{background:var(--chip);padding:1px 4px;border-radius:4px}
 .check{float:right;font-size:.9rem}
 .todo li{margin:3px 0}
+.timeline{display:flex;gap:8px;overflow-x:auto;padding:6px 0}
+.timeline .hop{margin:0;flex:0 0 150px;border:1px solid var(--line);
+border-radius:6px;overflow:hidden;background:var(--bg)}
+.timeline .hop.changed{border-color:var(--warn);border-width:2px}
+.timeline figcaption{font-size:.75rem;padding:2px 6px}
+.timeline img{display:block;width:150px;height:200px;object-fit:cover;
+object-position:top}
+.timeline .absent{padding:60px 4px;font-size:.8rem}
 @media (max-width:760px){.shots{grid-template-columns:1fr}
 .check{float:none;display:block;margin:6px 0}}
 """
@@ -1594,6 +1974,44 @@ def shot_html(page, size, version_label):
     )
 
 
+def timeline_html(item):
+    """La frise des versions d'une page, quand il y a plus de deux versions."""
+    serie = item.get("timeline") or []
+    if len(serie) < 3:
+        return ""
+    cases = []
+    for etape in serie:
+        if etape["file"]:
+            image = (
+                f"<a href='{esc(etape['file'])}' target='_blank'"
+                f" rel='noopener'><img loading='lazy'"
+                f" src='{esc(etape['file'])}' alt=''></a>"
+            )
+        else:
+            image = (
+                f"<div class='absent'>"
+                f"{esc(etape['status'] or t('absent'))}</div>"
+            )
+        marque = (
+            f"<span class='badge s-modified'>{esc(', '.join(etape['changes']))}"
+            "</span>"
+            if etape["changes"]
+            else ""
+        )
+        classe = " class='hop changed'" if etape["changes"] else " class='hop'"
+        cases.append(
+            f"<figure{classe}><figcaption>{esc(etape['version'])}"
+            f" {marque}</figcaption>{image}</figure>"
+        )
+    titre = t("Version by version")
+    if item.get("changed_at"):
+        titre += f" — {t('first change at')} {item['changed_at']}"
+    return (
+        f"<details><summary>{esc(titre)}</summary>"
+        f"<div class='timeline'>{''.join(cases)}</div></details>"
+    )
+
+
 def page_card(item, index, label_old, label_new, mobile):
     state = item["state"]
     titre = esc(item["path"])
@@ -1628,6 +2046,7 @@ def page_card(item, index, label_old, label_new, mobile):
             + shot_html(item.get("new"), size, label_new)
             + "</div>"
         )
+    parties.append(timeline_html(item))
     parties.append(details_html(item))
     parties.append("</article>")
     return "\n".join(parties)
@@ -1769,6 +2188,140 @@ def details_html(item):
     return "\n".join(blocs)
 
 
+def app_shot_html(app, legende):
+    if not app:
+        return (
+            f"<figure><figcaption>{esc(legende)}</figcaption>"
+            f"<div class='absent'>{esc(t('Application absent'))}</div>"
+            "</figure>"
+        )
+    shot = app.get("shot")
+    corps = (
+        f"<a href='{esc(shot['file'])}' target='_blank' rel='noopener'>"
+        f"<img loading='lazy' src='{esc(shot['file'])}' alt='{esc(app['name'])}'"
+        f" width='{shot['width']}' height='{shot['height']}'></a>"
+        if shot
+        else f"<div class='absent'>{esc(t('No screenshot'))}</div>"
+    )
+    return (
+        f"<figure><figcaption>{esc(legende)} — {esc(app.get('menu'))}"
+        f"</figcaption><div class='frame'>{corps}</div></figure>"
+    )
+
+
+def theme_html(report, label_old, label_new):
+    """La palette de la source, ce qu'en garde la cible, et la reprise."""
+    theme = report.get("theme") or {}
+    plan = theme.get("plan") or {}
+    if not plan:
+        return ""
+    avant = theme.get("source") or {}
+    apres = theme.get("target") or {}
+
+    def pastille(valeur):
+        if not valeur or not str(valeur).startswith("#"):
+            return esc(valeur or t("Odoo default"))
+        return (
+            f"<span style='display:inline-block;width:1.2em;height:1.2em;"
+            f"vertical-align:middle;border:1px solid var(--line);"
+            f"background:{esc(valeur)}'></span> <code>{esc(valeur)}</code>"
+        )
+
+    inverse = {v: k for k, v in THEME_COLORS.items()}
+    lignes = "".join(
+        f"<tr><td><code>{esc(cle)}</code></td>"
+        f"<td>{pastille(avant.get(inverse.get(cle, cle)))}</td>"
+        f"<td>{pastille(apres.get(cle))}</td>"
+        f"<td>{pastille(valeur)}</td></tr>"
+        for cle, valeur in plan.items()
+    )
+    return (
+        f"<h3>{esc(t('Theme colours'))}</h3>"
+        f"<p class='sub'>{esc(t('The migration converts the colour classes'))}"
+        f" {esc(t('of the blocks, not the colours themselves: without a'))}"
+        f" {esc(t('palette, the default Odoo colours fill them.'))}</p>"
+        f"<table><tr><th></th><th>{esc(label_old)}</th>"
+        f"<th>{esc(label_new)}</th><th>{esc(t('Proposed'))}</th></tr>"
+        f"{lignes}</table><p>{esc(t('Write this palette, and turn off the'))}"
+        f" {esc(t('header options showing Odoo demo content, with:'))}<br>"
+        f"<code>{esc(report.get('command_theme', ''))}</code></p>"
+    )
+
+
+def backoffice_html(report, label_old, label_new):
+    """La section du back-office : chaque application, avant et après."""
+    apps = report.get("apps") or []
+    out = [f"<h2 id='backoffice'>{esc(t('Back office'))}</h2>"]
+    if not apps:
+        out.append(
+            f"<p>{esc(t('No back-office screenshot: the databases have no'))}"
+            f" {esc(t('test user, or --no-backoffice was given.'))}</p>"
+        )
+        return "\n".join(out)
+    out.append(
+        f"<p class='sub'>{esc(t('The first page of each application, opened'))}"
+        f" {esc(t('as the test user of the neutralized database.'))}</p>"
+    )
+    for nom, avant, apres in apps:
+        if apres and apres.get("error"):
+            etat, libelle = "error", t("Error in the new version")
+        elif avant and not apres:
+            etat, libelle = "removed", t("Application removed")
+        elif apres and not avant:
+            etat, libelle = "added", t("Application added")
+        else:
+            etat, libelle = "unchanged", t("Application present in both")
+        out.append(
+            f"<article class='page' data-state='{etat}'>"
+            f"<h3><span class='badge s-{etat}'>{esc(libelle)}</span>"
+            f" {esc(nom)}</h3>"
+        )
+        if apres and apres.get("error"):
+            out.append(f"<div class='diff'>{esc(apres['error'])}</div>")
+        out.append(
+            "<div class='shots'>"
+            + app_shot_html(avant, label_old)
+            + app_shot_html(apres, label_new)
+            + "</div></article>"
+        )
+    return "\n".join(out)
+
+
+def changes_by_hop_html(report):
+    """Les pages qui changent à chaque palier : où chercher une cause."""
+    par_version = {}
+    for item in report["entries"]:
+        for etape in (item.get("timeline") or [])[1:]:
+            if etape["changes"]:
+                par_version.setdefault(etape["version"], []).append(
+                    (item["path"], etape["changes"])
+                )
+    if not report.get("hops"):
+        return ""
+    out = [
+        f"<h3>{esc(t('Changes at each version'))}</h3>"
+        f"<p class='sub'>{esc(t('Each version compared with the one before:'))}"
+        f" {esc(t('the first one where a page differs is where to look.'))}"
+        f"</p><table><tr><th>{esc(t('Version'))}</th>"
+        f"<th>{esc(t('Pages'))}</th></tr>"
+    ]
+    for version in report["hops"] + [report["target"]["version"]]:
+        lst = par_version.get(version) or []
+        out.append(
+            f"<tr><td>{esc(version)}</td><td>"
+            + (
+                "<br>".join(
+                    f"<code>{esc(p)}</code> — {esc(', '.join(c))}"
+                    for p, c in lst
+                )
+                or esc(t("no change"))
+            )
+            + "</td></tr>"
+        )
+    out.append("</table>")
+    return "".join(out)
+
+
 def render(report):
     """Le HTML complet du rapport, d'un seul tenant."""
     src, tgt = report["source"], report["target"]
@@ -1804,6 +2357,7 @@ def render(report):
         f"<a href='#todo'>{esc(t('To review'))}</a>"
         f"<a href='#pages'>{esc(t('Pages'))}</a>"
         f"<a href='#menus'>{esc(t('Menus'))}</a>"
+        f"<a href='#backoffice'>{esc(t('Back office'))}</a>"
         f"<a href='#redirects'>{esc(t('Redirects'))}</a>"
         f"<a href='#migration'>{esc(t('Migration details'))}</a>"
         "</div></nav>",
@@ -1864,6 +2418,8 @@ def render(report):
             + "</ul>"
         )
 
+    out.append(theme_html(report, label_old, label_new))
+
     # À revoir
     out.append(f"<h2 id='todo'>{esc(t('To review'))}</h2><ol class='todo'>")
     for index, item in enumerate(entries):
@@ -1897,6 +2453,8 @@ def render(report):
     out.append("</div>")
     for index, item in enumerate(entries):
         out.append(page_card(item, index, label_old, label_new, mobile))
+
+    out.append(backoffice_html(report, label_old, label_new))
 
     # Menus
     out.append(f"<h2 id='menus'>{esc(t('Menus'))}</h2>")
@@ -1969,6 +2527,7 @@ def render(report):
         f"<tr><th>{esc(t('Pages compared'))}</th><td>{len(entries)}</td></tr>"
         "</table>"
     )
+    out.append(changes_by_hop_html(report))
     out.append(
         f"<h3>{esc(t('Modules without successor'))} ({len(perdus)})</h3>"
         f"<p class='sub'>{esc(t('Installed before, absent after, and not'))}"
@@ -2075,6 +2634,7 @@ def build(config, log=print):
         out_dir,
         mobile,
         log,
+        backoffice=not config.no_backoffice,
     )
     target = crawl(
         "target",
@@ -2086,9 +2646,34 @@ def build(config, log=print):
         mobile,
         log,
         extra=[p["path"] for p in source["pages"] if is_ok(p)],
+        backoffice=not config.no_backoffice,
     )
     entries = compare_pages(source["pages"], target["pages"])
     add_visual(entries, out_dir)
+    hops = []
+    if not config.no_hops:
+        paths = sorted({e["path"] for e in entries if e.get("path")})
+        for version, database in intermediate_databases(
+            config.source, config.target
+        ):
+            try:
+                hops.append(
+                    crawl(
+                        f"hop_{version.split('.')[0]}",
+                        version,
+                        database,
+                        PORT_HOP,
+                        settings,
+                        out_dir,
+                        False,
+                        log,
+                        backoffice=False,
+                        only=paths,
+                    )
+                )
+            except RuntimeError as exc:
+                log(f"⚠ {database} : {exc}")
+    add_timeline(entries, source, hops, target, out_dir)
     sitewide = split_sitewide(entries)
     report_path = os.path.join(out_dir, "report.json")
     script = "./script/odoo/migration/report_migration.py"
@@ -2098,8 +2683,10 @@ def build(config, log=print):
         "source": {k: source[k] for k in ("version", "database")},
         "target": {k: target[k] for k in ("version", "database")},
         "entries": entries,
+        "hops": [h["version"] for h in hops],
         "sitewide": sitewide,
         "menus": compare_menus(source["menus"], target["menus"]),
+        "apps": compare_apps(source.get("apps"), target.get("apps")),
         "modules": compare_modules(
             source["modules"],
             target["modules"],
@@ -2109,6 +2696,12 @@ def build(config, log=print):
         "put_aside": put_aside_views(config.target),
         "redirects": proposed_redirects(entries),
         "restorable": mark_restorable(entries, config.source, report_path),
+        "theme": {
+            "source": read_palette(config.source, settings),
+            "target": read_palette(config.target, settings, custom_only=True),
+            "plan": theme_plan(read_palette(config.source, settings)),
+        },
+        "command_theme": f"{script} --restore-theme {report_path} --apply",
         "command": f"{script} -s {config.source} -t {config.target}",
         "command_redirects": f"{script} --apply-redirects {report_path}",
     }
@@ -2138,6 +2731,16 @@ def main(argv=None):
         "--no-mobile", action="store_true", help="desktop screenshots only"
     )
     parser.add_argument(
+        "--no-hops",
+        action="store_true",
+        help="skip the intermediate versions (no « changed at » per page)",
+    )
+    parser.add_argument(
+        "--no-backoffice",
+        action="store_true",
+        help="skip the back-office screenshots made as the test user",
+    )
+    parser.add_argument(
         "--apply-redirects",
         metavar="REPORT_JSON",
         help="create the proposed 301 redirects in the target database",
@@ -2159,9 +2762,19 @@ def main(argv=None):
         help="with --restore-pages, only this address (repeatable)",
     )
     parser.add_argument(
-        "--apply", action="store_true", help="with --restore-pages, write"
+        "--apply",
+        action="store_true",
+        help="with --restore-pages or --restore-theme, write",
+    )
+    parser.add_argument(
+        "--restore-theme",
+        metavar="REPORT_JSON",
+        help="write the source colour palette into the target and turn off"
+        " its header options showing demo content (dry-run unless --apply)",
     )
     config = parser.parse_args(argv)
+    if config.restore_theme:
+        return restore_theme(config.restore_theme, config.apply, config.config)
     if config.restore_pages:
         return restore_pages(
             config.restore_pages, config.path, config.apply, config.config
