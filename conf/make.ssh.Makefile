@@ -140,6 +140,11 @@ ssh_install_nginx:
 #   make ssh_deploy_local_plan  SSH_HOST=hote SSH_DEPLOY_CONFIG=cfg.json
 #   make ssh_deploy_local_apply SSH_HOST=hote SSH_DEPLOY_CONFIG=cfg.json
 #   make ssh_deploy_local SSH_HOST=hote DEPLOY_LOCAL_ARGS="service status '~/erplibre_1'"
+#   make ssh_deploy_local_firewall SSH_HOST=hote SSH_FIREWALL_ACTION=apply
+#   make ssh_deploy_local_fail2ban SSH_HOST=hote SSH_FAIL2BAN_ACTION=apply \
+#        SSH_SECURITY_ARGS="--ignore-ip 203.0.113.0/24"
+#   make ssh_deploy_local_unban SSH_HOST=hote SSH_UNBAN_IP=198.51.100.7
+#   make deploy_local_firewall DEPLOY_LOCAL_SECURITY_ACTION=plan
 # « ~ » se cite dans DEPLOY_LOCAL_ARGS : nu, le shell de make le remplace par
 # le HOME de CE poste, et le moteur ne peut plus prendre celui de l'hôte SSH.
 SSH_DEPLOY_CONFIG ?=
@@ -148,6 +153,15 @@ SSH_SUDO_MODE     ?=
 DEPLOY_LOCAL_ARGS ?= workspaces
 DEPLOY_LOCAL_ROOT ?=
 DEPLOY_LOCAL_ODOO ?=
+# Pare-feu et fail2ban : action (plan|apply|status|remove|rollback pour le
+# pare-feu, plan|apply|status|unban|remove pour fail2ban) et options du moteur
+SSH_FIREWALL_ACTION ?= plan
+SSH_FAIL2BAN_ACTION ?= status
+SSH_SECURITY_ARGS   ?=
+SSH_UNBAN_IP        ?=
+SSH_UNBAN_JAIL      ?=
+DEPLOY_LOCAL_SECURITY_ACTION ?= status
+DEPLOY_LOCAL_SECURITY_ARGS   ?=
 
 _DEPLOY_LOCAL     = ./.venv.erplibre/bin/python -m script.deploy_local
 _DEPLOY_LOCAL_SSH = --ssh-host $(SSH_HOST) --ssh-user $(SSH_USER) \
@@ -157,6 +171,11 @@ _DEPLOY_LOCAL_SSH = --ssh-host $(SSH_HOST) --ssh-user $(SSH_USER) \
 define _require_deploy_config
 	@test -n "$(SSH_DEPLOY_CONFIG)" || \
 		(echo "Error: SSH_DEPLOY_CONFIG is required. Usage: make $@ SSH_HOST=hostname SSH_DEPLOY_CONFIG=config.json [SSH_DEPLOY_KIND=deploy]" && exit 1)
+endef
+
+define _require_unban_ip
+	@test -n "$(SSH_UNBAN_IP)" || \
+		(echo "Error: SSH_UNBAN_IP is required. Usage: make $@ SSH_HOST=hostname SSH_UNBAN_IP=address [SSH_UNBAN_JAIL=jail]" && exit 1)
 endef
 
 # Workspaces ERPLibre découverts sur l'hôte SSH (ports, workers, nginx, certificat, état)
@@ -188,6 +207,29 @@ ssh_deploy_local:
 	$(call _require_host)
 	$(_DEPLOY_LOCAL) $(_DEPLOY_LOCAL_SSH) $(DEPLOY_LOCAL_ARGS)
 
+# Pare-feu de l'hôte SSH : plan, application (garde-fou SSH armé), état,
+# retrait des règles ERPLibre ou remise en état immédiate
+.PHONY: ssh_deploy_local_firewall
+ssh_deploy_local_firewall:
+	$(call _require_host)
+	$(_DEPLOY_LOCAL) $(_DEPLOY_LOCAL_SSH) firewall $(SSH_FIREWALL_ACTION) \
+		$(SSH_SECURITY_ARGS)
+
+# fail2ban de l'hôte SSH : plan, application, état des prisons, retrait
+.PHONY: ssh_deploy_local_fail2ban
+ssh_deploy_local_fail2ban:
+	$(call _require_host)
+	$(_DEPLOY_LOCAL) $(_DEPLOY_LOCAL_SSH) fail2ban $(SSH_FAIL2BAN_ACTION) \
+		$(SSH_SECURITY_ARGS)
+
+# Débannit une adresse sur l'hôte SSH, dans une prison ou dans toutes
+.PHONY: ssh_deploy_local_unban
+ssh_deploy_local_unban:
+	$(call _require_host)
+	$(call _require_unban_ip)
+	$(_DEPLOY_LOCAL) $(_DEPLOY_LOCAL_SSH) fail2ban unban $(SSH_UNBAN_IP) \
+		$(if $(SSH_UNBAN_JAIL),--jail $(SSH_UNBAN_JAIL),)
+
 # Le moteur du checkout DISTANT ($(SSH_PATH)), lancé par le python3 de l'hôte
 .PHONY: ssh_deploy_local_remote
 ssh_deploy_local_remote:
@@ -199,6 +241,18 @@ ssh_deploy_local_remote:
 .PHONY: deploy_local_workspaces
 deploy_local_workspaces:
 	$(_DEPLOY_LOCAL) workspaces $(if $(DEPLOY_LOCAL_ROOT),--root $(DEPLOY_LOCAL_ROOT),)
+
+# Pare-feu de cette machine (DEPLOY_LOCAL_SECURITY_ACTION, défaut : état)
+.PHONY: deploy_local_firewall
+deploy_local_firewall:
+	$(_DEPLOY_LOCAL) firewall $(DEPLOY_LOCAL_SECURITY_ACTION) \
+		$(DEPLOY_LOCAL_SECURITY_ARGS)
+
+# fail2ban de cette machine (DEPLOY_LOCAL_SECURITY_ACTION, défaut : état)
+.PHONY: deploy_local_fail2ban
+deploy_local_fail2ban:
+	$(_DEPLOY_LOCAL) fail2ban $(DEPLOY_LOCAL_SECURITY_ACTION) \
+		$(DEPLOY_LOCAL_SECURITY_ARGS)
 
 # Étiquettes de l'image ERPLibre publiées sur Docker Hub (réseau requis)
 .PHONY: deploy_local_tags
