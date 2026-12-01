@@ -14,8 +14,16 @@ démarrage, avant le premier processus enfant : `EL_DEPLOY_CF_TOKEN` (ou la
 variable que nomme la source « env » de la config), `EL_DEPLOY_ADMIN_PASSWD`,
 et les `EL_DEPLOY_SECRET_<n>` d'un fichier `--plan`.
 
-Codes de sortie : 0 succès, 1 étape en échec, 2 usage ou validation, 3
-dépendance manquante, 4 réseau injoignable (Docker Hub, Cloudflare).
+`probe` lit l'hôte (sondes de probe.py, sans question ni sudo
+interactif) et, avec `--config`, rend la liste de contrôle d'un
+déploiement ; `check-external` éprouve depuis CETTE machine l'accès
+externe (HTTPS, ports Odoo fermés, SSH joignable). Les commandes qui
+découvrent des workspaces prennent `--root` (répétable) et `--depth`.
+
+Codes de sortie : 0 succès, 1 étape en échec (pour `probe`, un point
+bloquant ; pour `check-external`, un accès refusé), 2 usage ou
+validation, 3 dépendance manquante, 4 réseau injoignable (Docker Hub,
+Cloudflare).
 Avec `--json`, une erreur s'imprime en `err.to_dict()` et `apply` émet un
 événement JSON par ligne.
 """
@@ -46,6 +54,7 @@ from .common import (
     Ports,
     Secret,
     ValidationError,
+    check_ip,
     json_safe,
     pop_env_secret,
 )
@@ -101,12 +110,25 @@ def build_parser() -> argparse.ArgumentParser:
     flags.add_argument(
         "--sudo-mode", choices=SUDO_MODES, default=argparse.SUPPRESS
     )
+    # Les racines de la découverte, pour chaque commande qui découvre les
+    # workspaces ; `workspaces` définit déjà les siennes (argparse
+    # refuserait une option déclarée deux fois).
+    roots = argparse.ArgumentParser(add_help=False)
+    roots.add_argument(
+        "--root",
+        action="append",
+        default=[],
+        help="where to look for workspaces (repeatable; default:"
+        " ~/erplibre* and ~/git/erplibre*)",
+    )
+    roots.add_argument("--depth", type=int, default=1)
     sub = parser.add_subparsers(dest="command")
     sub.required = True
     _add_parser = sub.add_parser
 
-    def add_parser(name, **kwargs):
-        return _add_parser(name, parents=[flags], **kwargs)
+    def add_parser(name, discovers=False, **kwargs):
+        parents = [flags, roots] if discovers else [flags]
+        return _add_parser(name, parents=parents, **kwargs)
 
     sub.add_parser = add_parser
 
@@ -144,7 +166,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--odoo", default="18.0")
 
     for name in ("plan", "apply"):
-        p = sub.add_parser(name, help="%s a plan" % name)
+        p = sub.add_parser(name, discovers=True, help="%s a plan" % name)
         p.add_argument(
             "kind", nargs="?" if name == "apply" else None, choices=KINDS
         )
@@ -165,13 +187,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dry-run-cert", action="store_true")
     p.add_argument("--workspace")
 
-    p = sub.add_parser("ports", help="change the ports of a workspace")
+    p = sub.add_parser(
+        "ports", discovers=True, help="change the ports of a workspace"
+    )
     p.add_argument("path")
     p.add_argument("--http", type=int, required=True)
     p.add_argument("--longpolling", type=int, required=True)
     p.add_argument("--xmlrpcs", type=int)
 
-    p = sub.add_parser("firewall", help="firewall of the host")
+    p = sub.add_parser("firewall", discovers=True, help="firewall of the host")
     p.add_argument("action", choices=FIREWALL_ACTIONS)
     p.add_argument("--backend", choices=firewall.BACKEND_CHOICES)
     p.add_argument(
@@ -186,8 +210,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--guard-minutes", type=int)
     p.add_argument("--no-install", action="store_true")
     p.add_argument("--config")
+    p.add_argument(
+        "--forget",
+        action="append",
+        metavar="PATH",
+        help="stop keeping the closed Odoo ports of this workspace path",
+    )
 
-    p = sub.add_parser("fail2ban", help="fail2ban jails of the host")
+    p = sub.add_parser(
+        "fail2ban", discovers=True, help="fail2ban jails of the host"
+    )
     p.add_argument("action", choices=FAIL2BAN_ACTIONS)
     p.add_argument("ip", nargs="?")
     p.add_argument("--jail")
@@ -202,6 +234,39 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-install", action="store_true")
     p.add_argument("--banaction")
     p.add_argument("--config")
+    p.add_argument(
+        "--forget",
+        action="append",
+        metavar="PATH",
+        help="stop keeping the Odoo jail of this workspace path",
+    )
+
+    p = sub.add_parser(
+        "probe",
+        discovers=True,
+        help="probe the host (and this machine) before a deployment",
+    )
+    p.add_argument("--config", help="also assess this deployment config")
+    p.add_argument("--workspace")
+    p.add_argument("--git-url")
+    p.add_argument("--branch")
+    p.add_argument("--domain", action="append", default=[])
+    p.add_argument(
+        "--no-local",
+        action="store_true",
+        help="skip what runs on this machine (git, Cloudflare, Docker Hub)",
+    )
+
+    p = sub.add_parser(
+        "check-external",
+        help="check from this machine that HTTPS answers, the Odoo ports"
+        " are closed and SSH is reachable",
+    )
+    p.add_argument("--workspace")
+    p.add_argument("--domain", action="append", default=[])
+    p.add_argument("--address", help="address to test (else found)")
+    p.add_argument("--odoo-port", type=int, action="append", default=[])
+    p.add_argument("--check-ssh-port", type=int)
     return parser
 
 
@@ -341,6 +406,8 @@ def _record_row(record) -> str:
     days = min([d for d in certs if d is not None], default=None)
     listening = (record.live or {}).get("listening") or {}
     state = "up" if any(listening.values()) else "down"
+    if not getattr(record, "managed", True):
+        state += " " + Message("(unmanaged)").render()
     return "%-40s %-7s %-6s %5s/%-5s %-3s %-30s %4s %s" % (
         record.path,
         record.mode,
@@ -356,10 +423,7 @@ def _record_row(record) -> str:
 
 def cmd_workspaces(cli: Cli) -> int:
     records = workspace.discover(
-        roots=cli.args.root or None,
-        probe=cli.probe(),
-        live=not cli.args.no_live,
-        depth=cli.args.depth,
+        probe=cli.probe(), live=not cli.args.no_live, **_discover_kw(cli)
     )
     sec = None
     if cli.args.security:
@@ -457,9 +521,24 @@ def cmd_tune(cli: Cli) -> int:
 # --------------------------------------------------------------------------- #
 # Construction d'un plan
 # --------------------------------------------------------------------------- #
+def _discover_kw(cli: Cli) -> dict:
+    """Les arguments de workspace.discover tirés de la ligne de commande :
+    `--root` (None : les racines par défaut), `--depth`, et, sur une cible
+    locale, le checkout qui fait tourner ce moteur exclu (il répond au
+    motif ~/git/erplibre* sans être un workspace du déploiement)."""
+    depth = getattr(cli.args, "depth", None)
+    kw = {
+        "roots": list(getattr(cli.args, "root", None) or []) or None,
+        "depth": 1 if depth is None else depth,
+    }
+    if isinstance(cli.runner, LocalRunner):
+        kw["exclude"] = [os.path.realpath(plan_mod.ENGINE_ROOT)]
+    return kw
+
+
 def _records(cli: Cli, probe) -> list:
     try:
-        return workspace.discover(probe=probe, live=False)
+        return workspace.discover(probe=probe, live=False, **_discover_kw(cli))
     except DeployLocalError:
         return []
 
@@ -564,6 +643,8 @@ def firewall_config(cli: Cli) -> "firewall.FirewallConfig":
             setattr(cfg, name, False)
     if getattr(args, "guard_minutes", None) is not None:
         cfg.guard_minutes = args.guard_minutes
+    if getattr(args, "forget", None):
+        cfg.forget = list(cfg.forget) + list(args.forget)
     return cfg.validate()
 
 
@@ -593,6 +674,8 @@ def fail2ban_config(cli: Cli) -> "fail2ban.Fail2banConfig":
         cfg.install = False
     if getattr(args, "banaction", None):
         cfg.banaction = args.banaction
+    if getattr(args, "forget", None):
+        cfg.forget = list(cfg.forget) + list(args.forget)
     return cfg.validate()
 
 
@@ -949,6 +1032,231 @@ def cmd_fail2ban(cli: Cli) -> int:
     return run_plan(cli, built)
 
 
+# --------------------------------------------------------------------------- #
+# Sondes et accès externe
+# --------------------------------------------------------------------------- #
+def _probe_module():
+    # Import tardif : seule la ligne de commande charge les sondes ; le
+    # reste du moteur ne dépend pas de probe.py.
+    from . import probe
+
+    return probe
+
+
+def _progress(cli: Cli):
+    """La ligne d'avancement de chaque sonde sur stderr ; rien en --json,
+    dont stdout ne porte qu'un objet."""
+    if cli.args.json:
+        return None
+
+    def show(message: Message) -> None:
+        cli.err.write(message.render() + "\n")
+        cli.err.flush()
+
+    return show
+
+
+def _probe_config(cli: Cli, facts, wprobe):
+    """(DeployConfig, enregistrement) d'un `--config`, sinon (None, None).
+
+    La config est normalisée quand elle le permet : une config encore
+    incomplète reste telle quelle, la liste de contrôle dira ce qui
+    manque au lieu d'une erreur.
+    """
+    if cli.config_data is None:
+        return None, None
+    cfg, record = _config(cli, facts, wprobe, from_record=False)
+    try:
+        cfg = cfg.normalized(facts)
+    except DeployLocalError:
+        pass
+    return cfg, record
+
+
+def _print_report(cli: Cli, probe, report, checklist=None) -> None:
+    if cli.args.json:
+        cli.emit(
+            {
+                "report": report.to_dict(),
+                "checklist": (
+                    checklist.to_dict() if checklist is not None else None
+                ),
+            }
+        )
+        return
+    for category, _items in report.by_category():
+        label = probe.CATEGORY_LABELS.get(category, category)
+        cli.say(Message(label).render())
+        for line in report.lines(category=category):
+            cli.say("    " + line)
+    if checklist is not None:
+        for line in checklist.lines():
+            cli.say(line)
+
+
+def _probe_token_source(probe, cfg) -> str:
+    """La source que dns.token porte : celle de la config quand il y en
+    a une, que `assess` compare (`cf_token_source`) ; sinon la variable
+    du moteur. Le jeton sondé est celui que le plan recevrait :
+    `load_inputs` a retiré EL_DEPLOY_CF_TOKEN, sinon la variable de la
+    config, de l'environnement."""
+    if cfg is None:
+        return "env:" + CF_TOKEN_ENV
+    return probe.cf_token_source(probe.values_from_config(cfg))
+
+
+def cmd_probe(cli: Cli) -> int:
+    """Les sondes de l'hôte, puis celles de cette machine (branches git,
+    Cloudflare ; pas de KeePass en ligne de commande), puis, avec
+    `--config`, la liste de contrôle du déploiement décrit. Rend
+    EXIT_FAILED quand elle bloque."""
+    probe = _probe_module()
+    args = cli.args
+    runner = cli.runner
+    facts = runner.facts()
+    wprobe = cli.probe()
+    records = _records(cli, wprobe)
+    cfg, record = _probe_config(cli, facts, wprobe)
+    cred = getattr(cfg, "cloudflare", None) if cfg is not None else None
+    cf_ini = (
+        cred.ini_path if cred is not None and cred.source == "ini" else None
+    )
+    progress = _progress(cli)
+    report = probe.probe_host(
+        runner,
+        workspace=args.workspace or (cfg.workspace if cfg else None),
+        cf_ini=cf_ini,
+        records=records,
+        facts=facts,
+        progress=progress,
+    )
+    domains = list(args.domain or []) or list(
+        getattr(cfg, "domains", None) or []
+    )
+    if not args.no_local:
+        probe.probe_local(
+            report,
+            git_url=(
+                args.git_url
+                or (getattr(cfg, "git_url", None) if cfg else None)
+                or plan_mod.DEFAULT_GIT_URL
+            ),
+            branch=args.branch or (cfg.git_branch if cfg else None),
+            arch=getattr(facts, "arch", None),
+            odoo_version=cfg.odoo_version if cfg else None,
+            token=cli.secrets.get("cloudflare"),
+            token_source=_probe_token_source(probe, cfg),
+            domains=domains,
+            progress=progress,
+        )
+    checklist = None
+    if cfg is not None:
+        tags = None
+        if not args.no_local:
+            found, _err = dockerhub.list_tags_safe(limit=100)
+            tags = dockerhub.filter_tags(
+                found, arch=getattr(facts, "arch", None)
+            )
+        checklist = probe.assess(
+            probe.values_from_config(cfg),
+            report,
+            records,
+            facts=facts,
+            tags=tags,
+            record=record,
+            roots=list(args.root or []) or list(workspace.DEFAULT_ROOT_GLOBS),
+        )
+    _print_report(cli, probe, report, checklist)
+    if checklist is not None and checklist.blocked:
+        return EXIT_FAILED
+    return EXIT_OK
+
+
+def _host_public_ipv4(probe, runner, facts) -> Optional[str]:
+    """L'adresse IPv4 publique de l'hôte CIBLE, demandée par lui (curl,
+    sinon wget) ; None sur toute panne. Seul un outil que les faits
+    disent absent est sauté : ils ne relèvent pas wget, qui s'essaie."""
+    commands = getattr(facts, "commands", None) or {}
+    for argv in probe.public_ip_argvs(4):
+        if commands.get(argv[0]) is False:
+            continue
+        try:
+            rc, out = runner.capture(argv, timeout=probe.PUBLIC_IP_TIMEOUT)
+        except DeployLocalError:
+            return None
+        lines = (out or "").strip().splitlines()
+        if rc != 0 or not lines:
+            continue
+        try:
+            return check_ip(lines[-1].strip(), 4)
+        except ValidationError:
+            continue
+    return None
+
+
+def _closed_odoo_ports(record) -> List[int]:
+    """Les ports Odoo que l'extérieur doit trouver fermés : ceux d'un
+    workspace derrière nginx. Sans nginx, le pare-feu les ouvre exprès
+    (accès direct) : aucun ne se vérifie fermé."""
+    if record is None or not getattr(record, "nginx", None):
+        return []
+    return list(record.declared_ports())
+
+
+def cmd_check_external(cli: Cli) -> int:
+    """L'accès externe vu de CETTE machine : HTTPS de chaque domaine, ports
+    Odoo fermés, SSH joignable. Rend EXIT_FAILED sur un point bloquant."""
+    probe = _probe_module()
+    args = cli.args
+    runner = cli.runner
+    facts = runner.facts()
+    record = None
+    if args.workspace:
+        record = _require_workspace(args.workspace, facts, cli.probe())
+    domains = list(args.domain or []) or list(
+        getattr(record, "domains", None) or []
+    )
+    ports = list(args.odoo_port or []) or _closed_odoo_ports(record)
+    if not domains and not ports:
+        raise ValidationError("Nothing to check: give a domain or a workspace")
+    endpoint = None
+    items: list = []
+    from_target = False
+    if args.address:
+        address = args.address
+    elif isinstance(runner, SshRunner):
+        endpoint = probe.ssh_endpoint(runner.host, runner.port, runner.user)
+        address, items = probe.external_address(
+            endpoint,
+            _host_public_ipv4(probe, runner, facts),
+            local_public_ipv4=dns_record.public_ip(4),
+        )
+    else:
+        # Cible locale : l'adresse publique de cette machine, éprouvée
+        # depuis elle-même (un pare-feu de nuage peut répondre autrement).
+        address = dns_record.public_ip(4)
+        from_target = True
+    if args.check_ssh_port:
+        ssh_port = args.check_ssh_port
+    elif endpoint is not None:
+        ssh_port = endpoint.port
+    elif isinstance(runner, SshRunner):
+        ssh_port = 22
+    else:
+        ssh_port = probe.local_ssh_port(facts)
+    report = probe.check_external(
+        address,
+        domains=domains,
+        odoo_ports=ports,
+        ssh_port=ssh_port,
+        from_target=from_target,
+        address_items=items,
+        progress=_progress(cli),
+    )
+    _print_report(cli, probe, report)
+    return EXIT_FAILED if report.worst("external") == "block" else EXIT_OK
+
+
 COMMANDS = {
     "facts": cmd_facts,
     "workspaces": cmd_workspaces,
@@ -962,6 +1270,8 @@ COMMANDS = {
     "ports": cmd_ports,
     "firewall": cmd_firewall,
     "fail2ban": cmd_fail2ban,
+    "probe": cmd_probe,
+    "check-external": cmd_check_external,
 }
 
 

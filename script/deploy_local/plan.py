@@ -1676,8 +1676,51 @@ def _logfile_steps(logfile: str, user: str, group: Optional[str]):
 # --------------------------------------------------------------------------- #
 # Workspace git
 # --------------------------------------------------------------------------- #
+# Passage d'un workspace git existant sur une branche : la branche est
+# d'abord ramenée d'origin par une refspec explicite (un clone
+# `--single-branch` ne la connaît pas), puis `git switch` vers la branche
+# locale, ou crée celle-ci depuis origin. Sur un tel clone, `--track`
+# refuse une branche distante hors de sa refspec : le suivi est posé par
+# `git config` (branch.<nom>.remote/merge), que `git pull` relit. Un
+# changement local que la branche écraserait fait échouer `git switch` :
+# le plan s'arrête sans rien toucher (ni --force ni remisage). Le chemin
+# et la branche ne sont que des arguments positionnels.
+SWITCH_SCRIPT = (
+    'git -C "$1" fetch -- origin "+refs/heads/$2:refs/remotes/origin/$2"'
+    ' && { git -C "$1" switch -- "$2" 2>/dev/null'
+    ' || { git -C "$1" switch --no-track -c "$2" "origin/$2"'
+    ' && git -C "$1" config "branch.$2.remote" origin'
+    ' && git -C "$1" config "branch.$2.merge" "refs/heads/$2"; }; }'
+)
+# Déjà sur la branche (un clone neuf fait avec --branch) : rien à faire.
+SWITCH_DONE_SCRIPT = (
+    'test "$(git -C "$1" symbolic-ref --short -q HEAD)" = "$2"'
+)
+
+
+def _git_prompt_kw(url: str) -> Dict[str, object]:
+    """Les options d'une étape git qui contacte `url`.
+
+    git et ssh lisent une invite sur /dev/tty, pas sur stdin : lancée
+    sous l'écran de l'assistant, elle s'écrirait par-dessus. Une URL git@
+    passe par ssh, qui peut demander une phrase de passe ou faire
+    accepter une clé d'hôte : l'étape est interactive, donc lancée au
+    terminal. Une URL https ne demande rien au terminal
+    (GIT_TERMINAL_PROMPT=0) : un dépôt privé échoue au lieu d'attendre,
+    et un assistant d'identification configuré sert encore.
+    """
+    if (url or "").startswith("git@"):
+        return {"interactive": True}
+    return {"env": {"GIT_TERMINAL_PROMPT": "0"}}
+
+
 def plan_workspace_git(cfg: DeployConfig, facts) -> List[Step]:
-    """Les étapes d'un workspace git clone, jusqu'au service démarré."""
+    """Les étapes d'un workspace git clone, jusqu'au service démarré.
+
+    Avec `cfg.git_branch`, l'étape « git-switch » suit le clone : un
+    workspace existant passe sur la branche demandée, et l'installation
+    qui suit le reconstruit pour elle.
+    """
     ws = cfg.workspace
     major = odoo_major(cfg.odoo_version)
     clone = ["git", "clone"]
@@ -1691,8 +1734,21 @@ def plan_workspace_git(cfg: DeployConfig, facts) -> List[Step]:
             params={"path": ws},
             argv=clone,
             skip_if=["test", "-e", ws + "/.git"],
+            **_git_prompt_kw(cfg.git_url),
         )
     ]
+    if cfg.git_branch:
+        branch = cfg.git_branch
+        steps.append(
+            Step(
+                id="git-switch",
+                description="Switch {path} to branch {branch}",
+                params={"path": ws, "branch": branch},
+                argv=["sh", "-c", SWITCH_SCRIPT, "sh", ws, branch],
+                skip_if=["sh", "-c", SWITCH_DONE_SCRIPT, "sh", ws, branch],
+                **_git_prompt_kw(cfg.git_url),
+            )
+        )
     if cfg.install:
         steps.append(
             Step(
@@ -3323,14 +3379,17 @@ def _same_path(a: Optional[str], b: Optional[str]) -> bool:
 
 def _security_items(records, pending) -> List[Tuple[object, object]]:
     """[(enregistrement, None) | (None, config)] des workspaces docker et
-    git, dans l'ordre des enregistrements ; la config déployée
-    (`pending`) remplace l'enregistrement de même chemin, ou s'ajoute à la
-    fin."""
+    git GÉRÉS (un enregistrement `managed=False` est sauté, comme le fait
+    workspace.managed), dans l'ordre des enregistrements ; la config
+    déployée (`pending`) remplace l'enregistrement de même chemin, ou
+    s'ajoute à la fin."""
     path = getattr(pending, "workspace", None) if pending else None
     items: List[Tuple[object, object]] = []
     placed = False
     for record in records or []:
         if getattr(record, "mode", None) not in MODES:
+            continue
+        if not getattr(record, "managed", True):
             continue
         if _same_path(record.path, path):
             if not placed:
@@ -3611,7 +3670,9 @@ def firewall_steps(
     et la confirmation déclenche la garde si elle échoue. `pending` : la
     config déployée, qui remplace l'enregistrement de même chemin.
     `fix_others` faux : un autre workspace à corriger n'est qu'un
-    avertissement.
+    avertissement. Les ports Odoo fermés d'un workspace que la recherche
+    ne voit plus restent fermés (firewall.carried_closed), sauf ceux de
+    `cfg.forget`.
     """
     fw = sec.firewall
     target = getattr(facts, "target", "local") or "local"
@@ -3630,7 +3691,13 @@ def firewall_steps(
         else firewall.WorkspaceExposure.from_config(conf, facts)
         for rec, conf in items
     ]
-    ruleset, notes = firewall.build_rules(cfg, fw, backend, exposures, ssh)
+    carried, notes = firewall.carried_closed(
+        fw.state, exposures, cfg.forget, list(ssh) + list(firewall.WEB_PORTS)
+    )
+    warnings += notes
+    ruleset, notes = firewall.build_rules(
+        cfg, fw, backend, exposures, ssh, carried=carried
+    )
     warnings += notes
     kept: List[str] = []
     if backend == "ufw":
@@ -4222,10 +4289,11 @@ def odoo_ports_closed(target, fw, ruleset=None) -> bool:
     return ports <= set(firewall.closed_ports(fw)) or ports <= planned
 
 
-def _f2b_targets(records, pending, facts, sec, ruleset):
+def _f2b_targets(records, pending, facts, sec, ruleset, taken=()):
     """[(cible, enregistrement ou None)] des workspaces ; `ports_closed`
-    posé par odoo_ports_closed."""
-    taken: List[str] = []
+    posé par odoo_ports_closed. `taken` : noms de prison déjà pris (ceux
+    des prisons gardées), qu'aucune cible ne peut reprendre."""
+    taken = list(taken)
     out = []
     for rec, conf in _security_items(records, pending):
         if rec is not None:
@@ -4292,8 +4360,12 @@ def fail2ban_steps(
     """(étapes, avertissements) de fail2ban.
 
     `backend`/`ruleset` : le pare-feu configuré dans le même plan (choix
-    de la banaction, ports Odoo fermés). Ordre : corrections des
-    workspaces, fichiers écrits AVANT les paquets (le paquet démarre le
+    de la banaction, ports Odoo fermés). La prison d'un workspace que la
+    recherche ne voit plus est gardée (fail2ban.carried_jails, chemin lu
+    dans son en-tête), sauf pour `cfg.forget` ou un journal disparu ; son
+    nom reste réservé pour que nulle cible ne l'écrase. Ordre :
+    corrections des workspaces, fichiers écrits AVANT les paquets (le
+    paquet démarre le
     service à l'installation), python3-systemd avant fail2ban, journal de
     recidive créé, `fail2ban-client -t` (retour arrière des fichiers sur
     échec), activation, rechargement, état.
@@ -4305,11 +4377,31 @@ def fail2ban_steps(
     pair, extra, warnings = fail2ban.choose_banaction(cfg, f2b, fw, backend)
     ssh, _notes = firewall.ssh_ports(fw)
     pending_path = getattr(pending, "workspace", None) if pending else None
+    seen_paths = {
+        posixpath.normpath(rec.path if rec is not None else conf.workspace)
+        for rec, conf in _security_items(records, pending)
+    }
+    existing = dict(f2b.jail_files or {})
+
+    def log_exists(path: str) -> bool:
+        # Inconnu (répertoire non traversable sans sudo) : la prison reste.
+        return (f2b.log_exists or {}).get(path, True)
+
+    kept, _kept_notes = fail2ban.carried_jails(
+        existing, seen_paths, log_exists, cfg.forget
+    )
+    reserved = (
+        [posixpath.basename(p)[: -len(".conf")] for p in kept]
+        if cfg.odoo
+        else []
+    )
     steps: List[Step] = []
     targets = []
     untouched: List[str] = []
     k = 0
-    for target, record in _f2b_targets(records, pending, facts, sec, ruleset):
+    for target, record in _f2b_targets(
+        records, pending, facts, sec, ruleset, taken=reserved
+    ):
         source = (
             fail2ban.odoo_source(cfg, target, f2b)
             if cfg.odoo
@@ -4350,6 +4442,10 @@ def fail2ban_steps(
         ssh,
         firewall.operator_ip(fw),
         nginx_planned=nginx_planned,
+        existing=existing,
+        seen_paths=seen_paths,
+        log_exists=log_exists,
+        forget=cfg.forget,
     )
     warnings += notes
     stale = [p for p in stale if p not in untouched]

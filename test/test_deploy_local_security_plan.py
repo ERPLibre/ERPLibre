@@ -1249,5 +1249,179 @@ class TestPrepAndPrefix(unittest.TestCase):
         self.assertEqual("Firewall rules ({backend}): {rules}", message.key)
 
 
+# --------------------------------------------------------------------------- #
+# Recherche plus étroite : rien n'est rouvert ni oublié en silence
+# --------------------------------------------------------------------------- #
+AUTRE = "/home/exemple/git/erplibre_autre"
+
+
+class TestNarrowerSearch(unittest.TestCase):
+    """Un passage qui ne voit qu'une partie des workspaces garde les refus
+    et les prisons des autres, décidés par le chemin ENREGISTRÉ."""
+
+    def fw(self):
+        text = UFW_INACTIVE + "state_json=%s\n" % state_json(
+            "ufw",
+            [rule("odoo-closed", "deny", 8269)],
+            closed_paths={AUTRE: [8269, 8272], WS: [8069, 8072]},
+        )
+        return probe(text)
+
+    def fw_plan(self, records, cfg=None):
+        return P.plan_firewall(
+            cfg or FW_CFG(), host(), sec(self.fw()), records
+        )
+
+    def state(self, built):
+        return json.loads(by_id(built)["fw-state"].write.content)
+
+    def denied(self, built):
+        content = by_id(built)["fw-rules"].action_args["message"]
+        return content["params"]["rules"]
+
+    def test_unseen_path_keeps_its_deny(self):
+        built = self.fw_plan([docker_record()])
+        self.assertIn(
+            "deny tcp/8269 from any (odoo-closed)", self.denied(built)
+        )
+        self.assertIn(
+            "deny tcp/8272 from any (odoo-closed)", self.denied(built)
+        )
+        self.assertEqual(
+            self.state(built)["closed_paths"],
+            {AUTRE: [8269, 8272], WS: [8069, 8072]},
+        )
+        carried = [
+            w for w in built.warnings if w.key.startswith("Odoo ports {ports}")
+        ]
+        self.assertEqual([AUTRE], [w.params["path"] for w in carried])
+
+    def test_forget_drops_it(self):
+        built = self.fw_plan([docker_record()], FW_CFG(forget=[AUTRE]))
+        self.assertNotIn("8269", self.denied(built))
+        self.assertEqual(self.state(built)["closed_paths"], {WS: [8069, 8072]})
+
+    def test_seen_workspace_without_nginx_reopens_a_carried_port(self):
+        # Le workspace vu reprend 8269 sans nginx : ses propres règles
+        # décident (odoo-direct), le refus reporté ne le masque pas.
+        record = git_record(
+            path=WS,
+            nginx=[],
+            ports={"http": 8269, "longpolling": 8272, "xmlrpcs": None},
+        )
+        built = self.fw_plan([record])
+        rules = self.denied(built)
+        self.assertIn("allow tcp/8269 from any (odoo-direct)", rules)
+        self.assertNotIn("deny tcp/8269", rules)
+        self.assertEqual(self.state(built)["closed_paths"], {})
+
+    def test_unmanaged_record_is_not_a_target(self):
+        clone = git_record(path=AUTRE, managed=False, bind="127.0.0.1")
+        built = self.fw_plan([docker_record(), clone])
+        # Non géré : invisible, donc ses ports restent ceux de l'état.
+        self.assertIn(
+            "deny tcp/8269 from any (odoo-closed)", self.denied(built)
+        )
+        f2b = P.plan_fail2ban(
+            F2B_CFG(), host(), sec(probe(UFW_INACTIVE, False)), [clone]
+        )
+        self.assertNotIn("f2b-jail-odoo-1", ids(f2b))
+
+
+def _jail(path, logpath=None):
+    target = fail2ban.OdooTarget(
+        path=path,
+        name=posixpath.basename(path)[:10],
+        mode="git",
+        run_mode="foreground",
+        ports=[8169, 8172],
+    )
+    if logpath:
+        src = fail2ban.LogSource("file", logpath=logpath)
+    else:
+        src = fail2ban.LogSource("journal", journalmatch="_SYSTEMD_UNIT=x")
+    return fail2ban.render_odoo_jail(
+        target,
+        src,
+        F2B_CFG(),
+        fail2ban.BANACTIONS["nftables"],
+        ["%(known/ignoreip)s"],
+    )
+
+
+class TestNarrowerSearchFail2ban(unittest.TestCase):
+    DEMO = "/home/exemple/erplibre_demo"
+    DEV = "/home/exemple/erplibre_dev"
+    DEMO_FILE = fail2ban.JAIL_DIR + "/erplibre-odoo-erplibre_d.conf"
+    DEV_FILE = fail2ban.JAIL_DIR + "/erplibre-odoo-erplibre-2.conf"
+
+    def plan(self, records, cfg=None, log_exists=None):
+        f2b = f2b_facts(
+            managed_files=[
+                fail2ban.ODOO_FILTER_PATH,
+                fail2ban.HOST_JAIL_PATH,
+                self.DEMO_FILE,
+                self.DEV_FILE,
+            ],
+            jail_files={
+                self.DEMO_FILE: _jail(self.DEMO),
+                self.DEV_FILE: _jail(self.DEV, "/var/log/erplibre/d/odoo.log"),
+            },
+            log_exists=log_exists or {},
+        )
+        return P.plan_fail2ban(
+            cfg or F2B_CFG(),
+            host(),
+            sec(probe(UFW_INACTIVE, False), f2b),
+            records,
+        )
+
+    def written(self, built):
+        return {
+            s.write.path: s.write.content
+            for s in built.all_steps()
+            if s.write is not None
+        }
+
+    def pruned(self, built):
+        steps = by_id(built)
+        return steps["f2b-prune"].argv[3:] if "f2b-prune" in steps else []
+
+    def test_seen_workspace_never_takes_the_kept_name(self):
+        # « erplibre_dev » se coupe en « erplibre_d », nom de la prison
+        # gardée de « erplibre_demo » : il en prend un autre.
+        dev = git_record(path=self.DEV, bind="127.0.0.1")
+        built = self.plan([dev])
+        written = self.written(built)
+        self.assertNotIn(self.DEMO_FILE, written)
+        self.assertTrue(
+            written[self.DEV_FILE].startswith(
+                "# erplibre-workspace: " + self.DEV
+            )
+        )
+        self.assertNotIn(self.DEMO_FILE, self.pruned(built))
+        kept = [w for w in built.warnings if "is kept" in w.key]
+        self.assertEqual([self.DEMO], [w.params["path"] for w in kept])
+
+    def test_forget_and_dead_log(self):
+        built = self.plan([], F2B_CFG(forget=[self.DEMO]))
+        self.assertIn(self.DEMO_FILE, self.pruned(built))
+        self.assertNotIn(self.DEV_FILE, self.pruned(built))
+        built = self.plan(
+            [], log_exists={"/var/log/erplibre/d/odoo.log": False}
+        )
+        self.assertIn(self.DEV_FILE, self.pruned(built))
+        self.assertNotIn(self.DEMO_FILE, self.pruned(built))
+        self.assertIn(
+            "fail2ban jail {jail} is removed: its log file {log} no longer"
+            " exists",
+            keys(built.warnings),
+        )
+        # Un journal dont l'existence est inconnue garde la prison.
+        built = self.plan([])
+        self.assertEqual([], self.pruned(built))
+        self.assertIn("f2b-filter", ids(built))
+
+
 if __name__ == "__main__":
     unittest.main()

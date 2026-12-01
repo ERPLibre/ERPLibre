@@ -885,10 +885,11 @@ class TestGitSteps(unittest.TestCase):
         )
         plan = P.plan_deploy(cfg, make_facts())
         self.assertEqual(
-            ids(plan.steps)[:8],
+            ids(plan.steps)[:9],
             [
                 "nginx-test-before",
                 "git-clone",
+                "git-switch",
                 "install",
                 "conf-edit",
                 "marker-write",
@@ -938,6 +939,57 @@ class TestGitSteps(unittest.TestCase):
         )
         self.assertEqual(plan.steps[-1].kind, "message")
         self.assertFalse(plan.needs_sudo())
+
+    def test_git_switch_after_clone(self):
+        """Un workspace existant passe sur la branche demandée ; un clone
+        neuf déjà sur elle saute l'étape. Jamais de --force."""
+        cfg = git_cfg(git_branch="18.0_s390x")
+        steps = {s.id: s for s in P.plan_deploy(cfg, make_facts()).steps}
+        ws = "/home/exemple/erplibre_git"
+        order = ids(P.plan_deploy(cfg, make_facts()).steps)
+        self.assertEqual(
+            order.index("git-switch"), order.index("git-clone") + 1
+        )
+        switch = steps["git-switch"]
+        self.assertEqual(
+            switch.argv, ["sh", "-c", P.SWITCH_SCRIPT, "sh", ws, "18.0_s390x"]
+        )
+        self.assertEqual(
+            switch.skip_if,
+            ["sh", "-c", P.SWITCH_DONE_SCRIPT, "sh", ws, "18.0_s390x"],
+        )
+        self.assertEqual(switch.params, {"path": ws, "branch": "18.0_s390x"})
+        self.assertEqual(
+            switch.description, "Switch {path} to branch {branch}"
+        )
+        for script in (P.SWITCH_SCRIPT, P.SWITCH_DONE_SCRIPT):
+            self.assertNotIn("--force", script)
+            self.assertNotIn("stash", script)
+            self.assertNotIn("18.0", script)
+        self.assertFalse(switch.needs_sudo)
+
+    def test_git_steps_never_prompt_under_the_form(self):
+        """https : aucune invite au terminal (GIT_TERMINAL_PROMPT=0) ;
+        git@ : ssh peut demander, l'étape passe au terminal."""
+        cfg = git_cfg(git_branch="18.0_s390x", install=False)
+        steps = {s.id: s for s in P.plan_deploy(cfg, make_facts()).steps}
+        for step_id in ("git-clone", "git-switch"):
+            self.assertEqual({"GIT_TERMINAL_PROMPT": "0"}, steps[step_id].env)
+            self.assertFalse(steps[step_id].interactive)
+        cfg = git_cfg(
+            git_branch="18.0",
+            install=False,
+            git_url="git@example.test:depot/erplibre.git",
+        )
+        plan = P.plan_deploy(cfg, make_facts())
+        steps = {s.id: s for s in plan.steps}
+        for step_id in ("git-clone", "git-switch"):
+            self.assertTrue(steps[step_id].interactive)
+        self.assertTrue(plan.interactive())
+
+    def test_no_git_switch_without_branch(self):
+        plan = P.plan_deploy(git_cfg(git_branch=None), make_facts())
+        self.assertNotIn("git-switch", ids(plan.steps))
 
     def test_render_unit(self):
         text = P.render_unit(
