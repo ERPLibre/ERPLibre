@@ -5,7 +5,7 @@
 """Ce source parse-t-il sous le Python de conf/python-erplibre-version ?
 
 Un fichier dont la syntaxe dépasse cet interpréteur ne casse qu'au chargement,
-et black ne le voit pas : sa cible borne ce qu'il ÉCRIT, jamais ce qu'il
+et ruff format ne le voit pas : sa cible borne ce qu'il ÉCRIT, jamais ce qu'il
 accepte. L'interpréteur courant compile les fichiers quand sa majeure.mineure
 convient, sinon un Python déjà installé le fait ; l'outil n'installe rien et
 sort en 0.

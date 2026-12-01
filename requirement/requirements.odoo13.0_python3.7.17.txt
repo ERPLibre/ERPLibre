@@ -35,7 +35,6 @@ pylint-odoo==8.0.19
 xmlformatter
 css-html-prettify
 BeautifulSoup4
-git+https://github.com/psf/black.git@22.3.0
 isort<5.12.0
 
 # For updating poetry

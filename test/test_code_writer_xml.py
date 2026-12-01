@@ -32,7 +32,9 @@ import importlib
 import io
 import logging
 import os
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -41,10 +43,14 @@ import unittest
 from unittest import mock
 from xml.dom import minidom
 
-import black
 from lxml import etree
 
 sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
+
+from script.maintenance import format_addon  # noqa: E402
+
+RACINE = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
+RUFF = os.path.join(RACINE, ".venv.erplibre", "bin", "ruff")
 
 NOM_XML = "script.code_generator.transform_xml_to_code_writer"
 NOM_PAGE = (
@@ -594,10 +600,49 @@ class TestGetConfigPage(_AvecDossier):
         self.assertEqual(sortie.exception.code, 2)
 
 
+class _RuffDuVenv:
+    """Le localisateur de format_addon réduit au ruff de .venv.erplibre :
+    aucun venv à installer, aucun réseau."""
+
+    def commande(self, outil, version, serie):
+        return [RUFF]
+
+
+def version_ruff_du_venv():
+    if not os.access(RUFF, os.X_OK):
+        return None
+    sortie = subprocess.run([RUFF, "--version"], capture_output=True, text=True).stdout
+    trouve = re.search(r"(\d+\.\d+\.\d+)", sortie)
+    return trouve.group(1) if trouve else None
+
+
 class TestMainPage(_AvecDossier):
     def setUp(self):
         super().setUp()
         self.ecrire("demo_site/__manifest__.py", "{}\n")
+        version = version_ruff_du_venv()
+        if not version:
+            self.skipTest("ruff absent de .venv.erplibre")
+        # Le profil OCA, recopié à la version du ruff du venv : le vrai
+        # refuse toute autre version que celle qu'il fige.
+        with open(os.path.join(RACINE, format_addon.PROFIL_OCA)) as source:
+            texte = re.sub(
+                r'required-version = "[^"]*"',
+                f'required-version = "=={version}"',
+                source.read(),
+            )
+        self.profil = os.path.join(self.dossier, "ruff.addons.toml")
+        with open(self.profil, "w") as cible:
+            cible.write(texte)
+        self.formater = mock.Mock(side_effect=self.formater_oca)
+        patch = mock.patch.object(page, "formater_texte_oca", self.formater)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def formater_oca(self, texte):
+        return format_addon.formater_texte_oca(
+            texte, serie="18.0", outils=_RuffDuVenv(), profil=self.profil
+        )
 
     def lancer(self, corps):
         """Écrit `corps` dans un fichier de données du module demo_site,
@@ -643,16 +688,18 @@ class TestMainPage(_AvecDossier):
         self.assertEqual([a.arg for a in methode.args.args], ["self"])
         self.assertEqual(methode.args.kwarg.arg, "kw")
 
-    def test_sortie_formatee_par_black(self):
-        """La sortie est déjà au format black : le reformater n'y change
-        rien."""
+    def test_sortie_au_profil_oca(self):
+        """La sortie passe par le profil OCA, une seule fois : la
+        reformater n'y change rien."""
         _code, sortie = self.lancer(
             "<odoo><data>"
             + _page("demo_p1", "/demo", "demo_vue_1")
             + "</data></odoo>\n"
         )
+        self.formater.assert_called_once()
         corps = sortie[:-1]  # print ajoute une fin de ligne
-        self.assertEqual(black.format_str(corps, mode=black.Mode()), corps)
+        self.assertEqual(self.formater_oca(corps), corps)
+        self.assertIn('request.env.ref("demo_site.demo_vue_1")', corps)
 
     def test_enregistrement_unique(self):
         """Un seul <record> (pas une liste pour xmltodict) est traité."""

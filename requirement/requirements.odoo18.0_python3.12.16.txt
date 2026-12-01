@@ -144,7 +144,6 @@ img2pdf
 # For logical test and quality
 # black 24.8.0 : CVE-2026-32274, corrigée en 26.3.1 ; ses deux autres avis
 # visent l'action GitHub de black.
-black==26.10.1
 # Le pilote du navigateur des tests d'Odoo (tours, hoot) importe websocket.
 # requirements.txt d'Odoo 18 ne le nomme pas : absent du venv, chaque test
 # navigateur lève SkipTest et la passe reste verte. La 1.8.0 couvre

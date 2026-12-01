@@ -4,8 +4,8 @@
 """Le contrôle voit-il ce que le Python du dépôt refuse ?
 
 Ce contrôle existe parce qu'aucun autre outil ne voit ce défaut : la cible de
-black borne ce qu'il ÉCRIT, jamais ce qu'il accepte, et flake8 analyse avec
-l'interpréteur courant. Une syntaxe que la version déclarée ne connaît pas ne
+ruff format borne ce qu'il ÉCRIT, jamais ce qu'il accepte, et flake8 analyse
+avec l'interpréteur courant. Une syntaxe que la version déclarée ne connaît pas ne
 casse donc qu'au chargement, loin du commit qui l'a introduite.
 
 Sa portée suit conf/python-erplibre-version : il ne signale que ce que CETTE

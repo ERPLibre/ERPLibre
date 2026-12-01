@@ -6,10 +6,6 @@ build-backend = "poetry.masonry.api"
 profile = "black"
 py_version = 310
 
-[tool.black]
-line-length = 79
-target-version = [ "py37",]
-
 [tool.poetry]
 name = "ERPLibre"
 version = "1.8.0"
@@ -221,6 +217,3 @@ coverage = "7.16.2"
 [tool.poetry.dev-dependencies]
 websocket_client = "^1.1.0"
 
-[tool.poetry.dependencies.black]
-git = "https://github.com/psf/black.git"
-rev = "24.8.0"

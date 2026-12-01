@@ -6,10 +6,6 @@ build-backend = "poetry.masonry.api"
 profile = "black"
 py_version = 38
 
-[tool.black]
-line-length = 79
-target-version = [ "py37",]
-
 [tool.poetry]
 name = "ERPLibre"
 version = "1.8.0"
@@ -186,10 +182,6 @@ zxcvbn = "^4.5.0"
 
 [tool.poetry.dev-dependencies]
 websocket_client = "^1.1.0"
-
-[tool.poetry.dependencies.black]
-git = "https://github.com/psf/black.git"
-rev = "22.3.0"
 
 [tool.poetry.dependencies.pylint-odoo]
 git = "https://github.com/oca/pylint-odoo.git"

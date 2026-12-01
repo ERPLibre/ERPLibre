@@ -7,8 +7,13 @@ import logging
 import os
 import sys
 
-import black
 import xmltodict
+
+sys.path.append(
+    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+)
+
+from script.maintenance.format_addon import formater_texte_oca  # noqa: E402
 
 logging.basicConfig(level=logging.DEBUG)
 _logger = logging.getLogger(__name__)
@@ -146,7 +151,8 @@ def {method_name}(self, **kw):
 """
         lst_output.append(template)
     str_output = "\n".join(lst_output)
-    formated_str_output = black.format_str(str_output, mode=black.Mode())
+    # Le profil OCA, celui d'un dépôt d'addons sans norme déclarée.
+    formated_str_output = formater_texte_oca(str_output)
     print(formated_str_output)
     return 0
 
