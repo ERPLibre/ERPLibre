@@ -62,7 +62,9 @@ def manifest_projects(root: Path = ROOT) -> dict:
         except ET.ParseError:
             continue
         default = tree.find("default")
-        default_remote = default.get("remote", "") if default is not None else ""
+        default_remote = (
+            default.get("remote", "") if default is not None else ""
+        )
         for project in tree.iter("project"):
             path = project.get("path") or project.get("name", "")
             attrs = dict(project.attrib)
@@ -83,7 +85,9 @@ def classify_project(attrs: dict) -> tuple:
         attrs.get("fork-upstream-remote", ""),
     }
     if name == "odoo.git" or attrs.get("fork-upstream-name") == "OCB.git":
-        return ODOO, "cœur d'Odoo (%s)" % (attrs.get("fork-upstream-name") or name)
+        return ODOO, "cœur d'Odoo (%s)" % (
+            attrs.get("fork-upstream-name") or name
+        )
     if "odoo" in remotes:
         return ODOO, "remote odoo"
     if "OCA" in remotes:
