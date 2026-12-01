@@ -3,15 +3,26 @@
 `.claude/skills/odoo-guidelines`, `odoo-web-guidelines`, `odoo-review`,
 `odoo-security` et `odoo-git` sont la copie du répertoire `skills/` du dépôt
 [odoo/odoo](https://github.com/odoo/odoo/tree/20.0/skills). Ils restent la
-propriété d'Odoo S.A., sous la licence du dépôt d'origine (LGPL-3.0, voir son
-`LICENSE` et son `COPYRIGHT`) ; `README.upstream.md` est leur mode d'emploi
-d'origine.
+propriété d'Odoo S.A. (`COPYRIGHT.upstream`), qui les publie sous LGPL-3.0
+(`LICENSE.upstream`, copié au même commit).
+
+**ERPLibre distribue cette copie sous GPL-3.0 seulement** (`LICENSE`). La
+LGPL-3.0 est la GPL-3.0 plus des permissions supplémentaires ; l'article 7 de la
+GPL-3.0 permet à qui transmet une copie de les retirer, et ERPLibre les retire
+de toute cette copie. Le copyright reste celui d'Odoo S.A., et l'original reste
+sous LGPL-3.0 chez Odoo : qui veut ces permissions le reprend à la source. Les
+fichiers que retouche `erplibre.patch` le disent en tête ; les `ERPLIBRE.md` sont
+d'ERPLibre, sous AGPL-3.0. `README.upstream.md` est leur mode d'emploi d'origine.
 
 | Fichier | Rôle |
 | --- | --- |
 | `UPSTREAM` | dépôt, branche suivie, commit et date de la copie installée |
-| `erplibre.patch` | les seules retouches aux fichiers d'Odoo |
+| `erplibre.patch` | les seules retouches aux fichiers d'Odoo ; il en cite le texte, donc sous GPL-3.0 |
 | `README.upstream.md` | le `skills/README.md` d'Odoo, au même commit |
+| `LICENSE` | la GPL-3.0, licence sous laquelle ERPLibre distribue cette copie |
+| `LICENSE.upstream` | le `LICENSE` d'Odoo (LGPL-3.0 et GPL-3.0), au même commit |
+| `COPYRIGHT.upstream` | le `COPYRIGHT` d'Odoo, au même commit |
+| `.claude/skills/odoo-*/NOTICE.md` | la licence de chaque dossier, pour qui le copie sans `conf/` |
 
 ## Ce qui appartient à qui
 

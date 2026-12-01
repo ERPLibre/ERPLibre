@@ -371,4 +371,6 @@ Consultez [CONTRIBUTION.md](doc/CONTRIBUTION.md) pour les directives.
 
 # Licence
 
-Ce projet est sous licence [GNU Affero General Public License v3.0](LICENSE).
+Ce projet est sous licence [GNU Affero General Public License v3.0](LICENSE),
+sauf la copie des skills d'agent d'Odoo dans `.claude/skills/odoo-*`, Copyright
+Odoo S.A., distribuée sous GPL-3.0 seulement : voir `conf/odoo_skills/README.md`.

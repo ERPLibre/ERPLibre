@@ -1,3 +1,5 @@
+<!-- © 2026 TechnoLibre (http://www.technolibre.ca), License AGPL-3.0 or later.
+     The rest of this directory is Odoo's: see NOTICE.md. -->
 # ERPLibre overrides: odoo-web-guidelines
 
 The upstream text targets Odoo master/20 (Owl 3). ERPLibre runs Odoo 18.0 by default (Owl 2).

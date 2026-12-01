@@ -1,8 +1,8 @@
 diff --git a/.claude/skills/odoo-git/SKILL.md b/.claude/skills/odoo-git/SKILL.md
-index b767834..9f0b97c 100644
+index b767834..4bc46a2 100644
 --- a/.claude/skills/odoo-git/SKILL.md
 +++ b/.claude/skills/odoo-git/SKILL.md
-@@ -5,11 +5,18 @@ description: >-
+@@ -5,11 +5,24 @@ description: >-
    why-first body, reference trailers), which branch a change targets, branch
    naming, and pull request hygiene. Use when writing or amending a commit
    message, choosing the branch a fix or feature goes to, or opening or
@@ -18,15 +18,21 @@ index b767834..9f0b97c 100644
 +> applying anything below. Its entries override this text where Odoo 18
 +> (ERPLibre's default) or an earlier version differs from the master/20
 +> version it was written for, and where ERPLibre or OCA conventions apply.
++>
++> Modified by ERPLibre since 2026-11-05 from Odoo's original (Copyright Odoo
++> S.A., LGPL-3.0),
++> distributed here under GPL-3.0 only (see conf/odoo_skills/README.md):
++> changes in conf/odoo_skills/erplibre.patch, against the commit and date in
++> conf/odoo_skills/UPSTREAM.
 +
  These conventions apply to every commit and pull request on an Odoo repository
  (community, enterprise, and their forks). They are house rules, not general git
  advice.
 diff --git a/.claude/skills/odoo-guidelines/SKILL.md b/.claude/skills/odoo-guidelines/SKILL.md
-index 6128068..85cbdbe 100644
+index 6128068..442852a 100644
 --- a/.claude/skills/odoo-guidelines/SKILL.md
 +++ b/.claude/skills/odoo-guidelines/SKILL.md
-@@ -10,6 +10,11 @@ description: >-
+@@ -10,6 +10,17 @@ description: >-
  
  # Odoo addon guidelines
  
@@ -34,15 +40,21 @@ index 6128068..85cbdbe 100644
 +> applying anything below. Its entries override this text where Odoo 18
 +> (ERPLibre's default) or an earlier version differs from the master/20
 +> version it was written for, and where ERPLibre or OCA conventions apply.
++>
++> Modified by ERPLibre since 2026-11-05 from Odoo's original (Copyright Odoo
++> S.A., LGPL-3.0),
++> distributed here under GPL-3.0 only (see conf/odoo_skills/README.md):
++> changes in conf/odoo_skills/erplibre.patch, against the commit and date in
++> conf/odoo_skills/UPSTREAM.
 +
  House rules for code in Odoo addons (`addons/*` and `odoo/addons/*`).
  Everything an addon ships under `static/` has its own skill:
  `odoo-web-guidelines`.
 diff --git a/.claude/skills/odoo-review/SKILL.md b/.claude/skills/odoo-review/SKILL.md
-index 7339129..cdfe438 100644
+index 7339129..4a8aa7a 100644
 --- a/.claude/skills/odoo-review/SKILL.md
 +++ b/.claude/skills/odoo-review/SKILL.md
-@@ -3,11 +3,17 @@ name: odoo-review
+@@ -3,11 +3,23 @@ name: odoo-review
  description: >-
    Review Odoo addon code against the house rules, dispatching each changed
    file to the matching odoo-guidelines, odoo-web-guidelines, and
@@ -57,15 +69,21 @@ index 7339129..cdfe438 100644
 +> applying anything below. Its entries override this text where Odoo 18
 +> (ERPLibre's default) or an earlier version differs from the master/20
 +> version it was written for, and where ERPLibre or OCA conventions apply.
++>
++> Modified by ERPLibre since 2026-11-05 from Odoo's original (Copyright Odoo
++> S.A., LGPL-3.0),
++> distributed here under GPL-3.0 only (see conf/odoo_skills/README.md):
++> changes in conf/odoo_skills/erplibre.patch, against the commit and date in
++> conf/odoo_skills/UPSTREAM.
 +
  A review has two passes. The house rules, which live in three sibling skills
  next to this skill's base directory and are read fresh for every review, are
  the floor. The change is then judged on its merits, as its author's most
 diff --git a/.claude/skills/odoo-security/SKILL.md b/.claude/skills/odoo-security/SKILL.md
-index 602f254..d4d86ee 100644
+index 602f254..f4a49ac 100644
 --- a/.claude/skills/odoo-security/SKILL.md
 +++ b/.claude/skills/odoo-security/SKILL.md
-@@ -5,12 +5,18 @@ description: >-
+@@ -5,12 +5,24 @@ description: >-
    sudo), injection (SQL, domain, eval, XSS via Markup/markup()), untrusted
    public methods/RPC,
    controller auth/CSRF, file access, deserialization, returning complex
@@ -82,15 +100,21 @@ index 602f254..d4d86ee 100644
 +> applying anything below. Its entries override this text where Odoo 18
 +> (ERPLibre's default) or an earlier version differs from the master/20
 +> version it was written for, and where ERPLibre or OCA conventions apply.
++>
++> Modified by ERPLibre since 2026-11-05 from Odoo's original (Copyright Odoo
++> S.A., LGPL-3.0),
++> distributed here under GPL-3.0 only (see conf/odoo_skills/README.md):
++> changes in conf/odoo_skills/erplibre.patch, against the commit and date in
++> conf/odoo_skills/UPSTREAM.
 +
  Audit Odoo addons for the framework-specific ways access control and injection
  go wrong. When a feature needs more access than the rules give, it gets the
  minimum, in the narrowest scope, with a comment saying why; a silent widening
 diff --git a/.claude/skills/odoo-web-guidelines/SKILL.md b/.claude/skills/odoo-web-guidelines/SKILL.md
-index 0941a96..aebcaec 100644
+index 0941a96..ded92a0 100644
 --- a/.claude/skills/odoo-web-guidelines/SKILL.md
 +++ b/.claude/skills/odoo-web-guidelines/SKILL.md
-@@ -4,11 +4,17 @@ description: >-
+@@ -4,11 +4,23 @@ description: >-
    House rules for the web framework code of Odoo addons: the JavaScript,
    Owl templates and SCSS in static/src/ and static/tests/ of any addon
    (community, enterprise, or custom). Use when writing, reviewing, or
@@ -105,6 +129,12 @@ index 0941a96..aebcaec 100644
 +> applying anything below. Its entries override this text where Odoo 18
 +> (ERPLibre's default) or an earlier version differs from the master/20
 +> version it was written for, and where ERPLibre or OCA conventions apply.
++>
++> Modified by ERPLibre since 2026-11-05 from Odoo's original (Copyright Odoo
++> S.A., LGPL-3.0),
++> distributed here under GPL-3.0 only (see conf/odoo_skills/README.md):
++> changes in conf/odoo_skills/erplibre.patch, against the commit and date in
++> conf/odoo_skills/UPSTREAM.
 +
  These rules apply to the web framework code an addon ships in `static/src/` and
  `static/tests/`: JavaScript, Owl templates (XML) and SCSS. They do not apply to

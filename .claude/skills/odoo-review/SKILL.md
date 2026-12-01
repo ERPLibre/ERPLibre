@@ -13,6 +13,12 @@ description: >-
 > applying anything below. Its entries override this text where Odoo 18
 > (ERPLibre's default) or an earlier version differs from the master/20
 > version it was written for, and where ERPLibre or OCA conventions apply.
+>
+> Modified by ERPLibre since 2026-11-05 from Odoo's original (Copyright Odoo
+> S.A., LGPL-3.0),
+> distributed here under GPL-3.0 only (see conf/odoo_skills/README.md):
+> changes in conf/odoo_skills/erplibre.patch, against the commit and date in
+> conf/odoo_skills/UPSTREAM.
 
 A review has two passes. The house rules, which live in three sibling skills
 next to this skill's base directory and are read fresh for every review, are

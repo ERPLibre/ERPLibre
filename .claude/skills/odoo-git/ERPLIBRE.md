@@ -1,3 +1,5 @@
+<!-- © 2026 TechnoLibre (http://www.technolibre.ca), License AGPL-3.0 or later.
+     The rest of this directory is Odoo's: see NOTICE.md. -->
 # ERPLibre overrides: odoo-git
 
 The upstream skill targets Odoo master/20.0; ERPLibre runs 18.0 by default.

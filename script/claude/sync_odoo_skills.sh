@@ -36,7 +36,7 @@ PATCH="${CONF}/erplibre.patch"
 SKILLS=(odoo-guidelines odoo-web-guidelines odoo-review odoo-security odoo-git)
 # Fichiers propres à ERPLibre dans un répertoire de skill : la synchronisation
 # les conserve tels quels.
-LOCAL_FILES=(ERPLIBRE.md)
+LOCAL_FILES=(ERPLIBRE.md NOTICE.md)
 
 MODE="install"
 REF=""
@@ -79,7 +79,11 @@ fetch_ref() {
 }
 git init -q "${SRC}"
 git -C "${SRC}" remote add origin "${REPOSITORY}"
-git -C "${SRC}" sparse-checkout set --no-cone /skills/
+# LICENSE et COPYRIGHT viennent avec : Odoo publie skills/ sous LGPL-3.0 et
+# ERPLibre en distribue la copie sous GPL-3.0 (permissions supplémentaires
+# retirées, article 7) ; la licence d'Odoo et son avis de copyright doivent
+# accompagner la copie, et un changement de l'un ou l'autre se relit.
+git -C "${SRC}" sparse-checkout set --no-cone /skills/ /LICENSE /COPYRIGHT
 
 # Monte dans <dossier>/.claude/skills la copie amont du commit courant de SRC,
 # ERPLIBRE.md exclus : ils n'existent pas en amont.
@@ -111,7 +115,17 @@ if [ "${MODE}" = "save-patch" ]; then
     # Sans préfixe, les chemins « a/.claude/… » et « b/.claude/… » sont déjà
     # ceux d'un patch -p1. --no-index rend 1 quand les arbres diffèrent : c'est
     # le cas attendu.
-    (cd "${WORK}" && git diff --no-index --src-prefix= --dst-prefix= a b || true) >"${PATCH}"
+    (cd "${WORK}" && git diff --no-index --src-prefix= --dst-prefix= a b || true) >"${WORK}/patch"
+    # La GPL-3.0 (article 5a) veut qu'un fichier modifié le dise : un fichier
+    # retouché sans « Modified by ERPLibre » refuse le patch.
+    sans_avis="$(grep '^+++ ' "${WORK}/patch" | sed 's#^+++ b/##' | while read -r f; do
+        grep -q "Modified by ERPLibre" "${WORK}/b/${f}" || echo "${f}"
+    done)"
+    if [ -n "${sans_avis}" ]; then
+        echo "Retouchés sans avis « Modified by ERPLibre » : ${sans_avis}" >&2
+        exit 1
+    fi
+    mv "${WORK}/patch" "${PATCH}"
     echo "Patch régénéré : ${PATCH#"${ROOT}"/} ($(grep -c '^diff --git' "${PATCH}") fichier(s))"
     exit 0
 fi
@@ -139,18 +153,35 @@ if [ "${NEW}" = "${PINNED}" ]; then
     echo "Aucun changement en amont depuis le commit noté."
 else
     fetch_ref "${PINNED}"
-    if git -C "${SRC}" diff --quiet "${PINNED}" "${NEW}" -- skills/; then
+    if git -C "${SRC}" diff --quiet "${PINNED}" "${NEW}" -- skills/ LICENSE COPYRIGHT; then
         echo "La branche a avancé, mais skills/ n'a pas changé."
     else
         echo
-        git -C "${SRC}" --no-pager diff --stat "${PINNED}" "${NEW}" -- skills/
+        git -C "${SRC}" --no-pager diff --stat "${PINNED}" "${NEW}" -- skills/ LICENSE COPYRIGHT
         if [ "${MODE}" = "check" ]; then
             echo
-            git -C "${SRC}" --no-pager diff "${PINNED}" "${NEW}" -- skills/
+            git -C "${SRC}" --no-pager diff "${PINNED}" "${NEW}" -- skills/ LICENSE COPYRIGHT
         fi
     fi
 fi
 [ "${MODE}" = "check" ] && exit 0
+
+# Un changement de licence ou de copyright en amont, ou une licence propre à
+# skills/, se relit avant toute installation : le README affirme une licence
+# qui repose sur ces fichiers.
+for f in LICENSE COPYRIGHT; do
+    if ! cmp -s "${SRC}/${f}" "${CONF}/${f}.upstream"; then
+        echo "${f} d'Odoo a changé en amont : relire conf/odoo_skills/README.md et" >&2
+        echo "${f}.upstream avant d'installer. Rien n'a été modifié." >&2
+        exit 1
+    fi
+done
+for f in "${SRC}"/skills/LICENSE* "${SRC}"/skills/COPYRIGHT* "${SRC}"/skills/COPYING*; do
+    if [ -e "${f}" ]; then
+        echo "skills/ porte désormais sa propre licence (${f##*/}) : la lire. Rien n'a été modifié." >&2
+        exit 1
+    fi
+done
 
 stage_upstream "${WORK}/stage"
 # Un patch vide (aucune retouche) n'est pas un patch pour git apply.
@@ -171,6 +202,8 @@ for skill in "${SKILLS[@]}"; do
     mv "${WORK}/stage/.claude/skills/${skill}" "${DEST}/${skill}"
 done
 cp "${SRC}/skills/README.md" "${CONF}/README.upstream.md"
+cp "${SRC}/LICENSE" "${CONF}/LICENSE.upstream"
+cp "${SRC}/COPYRIGHT" "${CONF}/COPYRIGHT.upstream"
 
 sed -i -e "s/^commit=.*/commit=${NEW}/" -e "s/^date=.*/date=${NEW_DATE}/" "${UPSTREAM_FILE}"
 # Une branche passée à --ref devient la branche suivie ; un SHA, non.
