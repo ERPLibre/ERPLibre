@@ -48,6 +48,7 @@ boundary.
 | `system_fd.py`, `system_fd_menu.py` | open file descriptors per process, watching, `prlimit` and the session default limit |
 | `system_journal.py`, `system_journal_menu.py` | `journalctl` queries, grouping, ready searches, journal persistence |
 | `system_plan_menu.py`, `system_conf.py`, `system_rapport.py` | the shared confirm-and-run protocol, the systemd configuration precedence, reports saved under `private/diagnostic/` |
+| `mobile_adb.py`, `mobile_menu.py` | the Mobile menu: Android devices over adb, adb over Wi-Fi set up through the cable or paired without one, phone logs filtered on the Stream Deck or the ERPLibre Home app, copied under `private/mobile/` |
 
 The two deployment forms — libvirt here, Proxmox over there — ask the same
 questions, so they share a foundation rather than each holding a copy:

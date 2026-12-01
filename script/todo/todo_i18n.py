@@ -28131,6 +28131,215 @@ TRANSLATIONS = {
         "fr": "Extension : désactivée",
         "en": "Extension: disabled",
     },
+    # Mobile : adb
+    "Mobile - Android devices over adb": {
+        "fr": "📱 Mobile - Appareils Android par adb",
+        "en": "📱 Mobile - Android devices over adb",
+    },
+    "Android devices over adb!": {
+        "fr": "Les appareils Android par adb !",
+        "en": "Android devices over adb!",
+    },
+    "Devices": {
+        "fr": "Appareils",
+        "en": "Devices",
+    },
+    "Wi-Fi": {
+        "fr": "Wi-Fi",
+        "en": "Wi-Fi",
+    },
+    "Connected devices (USB and Wi-Fi)": {
+        "fr": "🔌 Appareils connectés (USB et Wi-Fi)",
+        "en": "🔌 Connected devices (USB and Wi-Fi)",
+    },
+    "Set up adb over Wi-Fi automatically (phone plugged in over USB)": {
+        "fr": "📶 Configurer adb par Wi-Fi automatiquement (téléphone branché en USB)",
+        "en": "📶 Set up adb over Wi-Fi automatically (phone plugged in over USB)",
+    },
+    "Pair without a cable (Android 11+, Wireless debugging)": {
+        "fr": "🔗 Appairer sans câble (Android 11+, Débogage sans fil)",
+        "en": "🔗 Pair without a cable (Android 11+, Wireless debugging)",
+    },
+    "Disconnect the Wi-Fi devices": {
+        "fr": "📴 Déconnecter les appareils Wi-Fi",
+        "en": "📴 Disconnect the Wi-Fi devices",
+    },
+    "Show the phone logs (over USB or Wi-Fi)": {
+        "fr": "📜 Afficher les journaux du téléphone (par USB ou Wi-Fi)",
+        "en": "📜 Show the phone logs (over USB or Wi-Fi)",
+    },
+    "adb is not installed: install the adb package of the distribution (adb or android-tools-adb), or the platform-tools of the Android SDK.": {
+        "fr": "adb n'est pas installé : installer le paquet adb de la distribution (adb ou android-tools-adb), ou les platform-tools du SDK Android.",
+        "en": "adb is not installed: install the adb package of the distribution (adb or android-tools-adb), or the platform-tools of the Android SDK.",
+    },
+    "Emulator": {
+        "fr": "Émulateur",
+        "en": "Emulator",
+    },
+    "Device:": {
+        "fr": "Appareil :",
+        "en": "Device:",
+    },
+    "Device number, Enter to cancel: ": {
+        "fr": "Numéro de l'appareil, Entrée pour annuler : ",
+        "en": "Device number, Enter to cancel: ",
+    },
+    "No device found. Check the cable carries data (some only charge), that USB debugging is enabled in the Developer options, and that the phone is unlocked.": {
+        "fr": "Aucun appareil trouvé. Vérifier que le câble transporte des données (certains ne font que charger), que le débogage USB est activé dans les Options pour les développeurs, et que le téléphone est déverrouillé.",
+        "en": "No device found. Check the cable carries data (some only charge), that USB debugging is enabled in the Developer options, and that the phone is unlocked.",
+    },
+    "Serial": {
+        "fr": "Série",
+        "en": "Serial",
+    },
+    "Transport": {
+        "fr": "Transport",
+        "en": "Transport",
+    },
+    "Model": {
+        "fr": "Modèle",
+        "en": "Model",
+    },
+    "accept the RSA key fingerprint prompt on the phone (Allow USB debugging), then try again.": {
+        "fr": "accepter l'empreinte de la clé RSA sur le téléphone (Autoriser le débogage USB), puis réessayer.",
+        "en": "accept the RSA key fingerprint prompt on the phone (Allow USB debugging), then try again.",
+    },
+    "replug the cable, or run adb kill-server then try again.": {
+        "fr": "rebrancher le câble, ou lancer adb kill-server puis réessayer.",
+        "en": "replug the cable, or run adb kill-server then try again.",
+    },
+    "this account cannot open the USB device: the Android udev rules are missing (android-sdk-platform-tools-common or android-udev-rules package).": {
+        "fr": "ce compte ne peut pas ouvrir le périphérique USB : les règles udev d'Android manquent (paquet android-sdk-platform-tools-common ou android-udev-rules).",
+        "en": "this account cannot open the USB device: the Android udev rules are missing (android-sdk-platform-tools-common or android-udev-rules package).",
+    },
+    "No phone ready over USB.": {
+        "fr": "Aucun téléphone prêt en USB.",
+        "en": "No phone ready over USB.",
+    },
+    "Pair without a cable instead (Android 11+)? (y/N): ": {
+        "fr": "Appairer sans câble à la place (Android 11+) ? (o/N) : ",
+        "en": "Pair without a cable instead (Android 11+)? (y/N): ",
+    },
+    "The phone has no Wi-Fi address: connect it to the same Wi-Fi network as this computer.": {
+        "fr": "Le téléphone n'a pas d'adresse Wi-Fi : le connecter au même réseau Wi-Fi que cet ordinateur.",
+        "en": "The phone has no Wi-Fi address: connect it to the same Wi-Fi network as this computer.",
+    },
+    "Wi-Fi address:": {
+        "fr": "Adresse Wi-Fi :",
+        "en": "Wi-Fi address:",
+    },
+    "adb tcpip failed:": {
+        "fr": "adb tcpip a échoué :",
+        "en": "adb tcpip failed:",
+    },
+    "adb connect failed:": {
+        "fr": "adb connect a échoué :",
+        "en": "adb connect failed:",
+    },
+    "The computer and the phone must be on the same network; a guest network often isolates its clients.": {
+        "fr": "L'ordinateur et le téléphone doivent être sur le même réseau ; un réseau invité isole souvent ses clients.",
+        "en": "The computer and the phone must be on the same network; a guest network often isolates its clients.",
+    },
+    "TCP mode is lost when the phone restarts: run this entry again then.": {
+        "fr": "Le mode TCP se perd au redémarrage du téléphone : relancer alors cette entrée.",
+        "en": "TCP mode is lost when the phone restarts: run this entry again then.",
+    },
+    "{device} is connected over Wi-Fi: the USB cable can be unplugged, the port is free for the Stream Deck.": {
+        "fr": "{device} est connecté par Wi-Fi : le câble USB peut être débranché, le port est libre pour le Stream Deck.",
+        "en": "{device} is connected over Wi-Fi: the USB cable can be unplugged, the port is free for the Stream Deck.",
+    },
+    "{device} does not answer over Wi-Fi yet: list the devices again in a few seconds.": {
+        "fr": "{device} ne répond pas encore par Wi-Fi : relister les appareils dans quelques secondes.",
+        "en": "{device} does not answer over Wi-Fi yet: list the devices again in a few seconds.",
+    },
+    "On the phone: Developer options > Wireless debugging > Pair device with pairing code.": {
+        "fr": "Sur le téléphone : Options pour les développeurs > Débogage sans fil > Associer l'appareil avec un code d'association.",
+        "en": "On the phone: Developer options > Wireless debugging > Pair device with pairing code.",
+    },
+    "Press Enter once the pairing code is on screen, 0 to cancel: ": {
+        "fr": "Entrée une fois le code d'association à l'écran, 0 pour annuler : ",
+        "en": "Press Enter once the pairing code is on screen, 0 to cancel: ",
+    },
+    "Pairing address found:": {
+        "fr": "Adresse d'appairage trouvée :",
+        "en": "Pairing address found:",
+    },
+    "Address number, Enter to cancel: ": {
+        "fr": "Numéro de l'adresse, Entrée pour annuler : ",
+        "en": "Address number, Enter to cancel: ",
+    },
+    "No pairing address announced over mDNS: the pairing screen is closed, or the network blocks multicast.": {
+        "fr": "Aucune adresse d'appairage annoncée par mDNS : l'écran du code d'association est fermé, ou le réseau bloque le multicast.",
+        "en": "No pairing address announced over mDNS: the pairing screen is closed, or the network blocks multicast.",
+    },
+    "The phone IP is also in ERPLibre Home > Options > Device info; the port is under the pairing code.": {
+        "fr": "L'IP du téléphone se lit aussi dans ERPLibre Home > Options > 📱 Infos appareil ; le port, sous le code d'association.",
+        "en": "The phone IP is also in ERPLibre Home > Options > 📱 Device info; the port is under the pairing code.",
+    },
+    "Pairing IP:port shown by the phone, Enter to cancel: ": {
+        "fr": "IP:port d'appairage affiché par le téléphone, Entrée pour annuler : ",
+        "en": "Pairing IP:port shown by the phone, Enter to cancel: ",
+    },
+    "Expected an address such as IP:port.": {
+        "fr": "Adresse attendue de la forme IP:port.",
+        "en": "Expected an address such as IP:port.",
+    },
+    "Pairing code, Enter to cancel: ": {
+        "fr": "Code d'appairage, Entrée pour annuler : ",
+        "en": "Pairing code, Enter to cancel: ",
+    },
+    "Connection IP:port shown under Wireless debugging, Enter to skip: ": {
+        "fr": "IP:port de connexion affiché sous Débogage sans fil, Entrée pour passer : ",
+        "en": "Connection IP:port shown under Wireless debugging, Enter to skip: ",
+    },
+    "No device is connected over Wi-Fi.": {
+        "fr": "Aucun appareil n'est connecté par Wi-Fi.",
+        "en": "No device is connected over Wi-Fi.",
+    },
+    "No device ready.": {
+        "fr": "Aucun appareil prêt.",
+        "en": "No device ready.",
+    },
+    "Clear the phone log buffer first? (y/N): ": {
+        "fr": "Vider d'abord le tampon du journal du téléphone ? (o/N) : ",
+        "en": "Clear the phone log buffer first? (y/N): ",
+    },
+    "Save a copy in private/mobile/? (y/N): ": {
+        "fr": "Enregistrer une copie dans private/mobile/ ? (o/N) : ",
+        "en": "Save a copy in private/mobile/? (y/N): ",
+    },
+    "Ctrl+C stops the stream and returns to the menu.": {
+        "fr": "Ctrl+C arrête le flux et revient au menu.",
+        "en": "Ctrl+C stops the stream and returns to the menu.",
+    },
+    "Stream Deck (default)": {
+        "fr": "Stream Deck (défaut)",
+        "en": "Stream Deck (default)",
+    },
+    "ERPLibre Home app": {
+        "fr": "Application ERPLibre Home",
+        "en": "ERPLibre Home app",
+    },
+    "Everything": {
+        "fr": "Tout",
+        "en": "Everything",
+    },
+    "Filter [1]: ": {
+        "fr": "Filtre [1] : ",
+        "en": "Filter [1]: ",
+    },
+    "ERPLibre Home is not running on the phone.": {
+        "fr": "ERPLibre Home ne tourne pas sur le téléphone.",
+        "en": "ERPLibre Home is not running on the phone.",
+    },
+    "Use the Stream Deck filter instead? (Y/n): ": {
+        "fr": "Prendre le filtre Stream Deck à la place ? (O/n) : ",
+        "en": "Use the Stream Deck filter instead? (Y/n): ",
+    },
+    "Log saved:": {
+        "fr": "Journal enregistré :",
+        "en": "Log saved:",
+    },
 }
 
 

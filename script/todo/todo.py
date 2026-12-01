@@ -178,6 +178,7 @@ from script.todo.git_repo_menu import GitRepoMenuMixin, gel_des_sources
 from script.todo.install_update_menu import InstallUpdateMenuMixin
 from script.todo.kdbx_manager import KdbxManager
 from script.todo.longtest_menu import LongTestMenuMixin
+from script.todo.mobile_menu import MobileMenuMixin
 from script.todo.module_menu import ModuleMenuMixin
 from script.todo.proxmox_menu import ProxmoxMenuMixin
 from script.todo.python_menu import PythonMenuMixin
@@ -299,6 +300,7 @@ class TODO(
     SystemMenuMixin,
     SystemFdMenuMixin,
     SystemJournalMenuMixin,
+    MobileMenuMixin,
 ):
     def __init__(self):
         self.dir_path = None
@@ -456,9 +458,10 @@ class TODO(
 
 ── {t("System")} ──
 [23] {t("System - Diagnostic and disk space")}
+[24] {t("Mobile - Android devices over adb")}
 
 ── {t("🏠 ERPLibre Home")} ──
-[24] {t("ERPLibre Home - GNOME extension and Stream Deck")}
+[25] {t("ERPLibre Home - GNOME extension and Stream Deck")}
 {retour(t("Back"))}
 """
         while True:
@@ -559,6 +562,10 @@ class TODO(
                 if status is not False:
                     return
             elif status == "24":
+                status = self.prompt_execute_mobile()
+                if status is not False:
+                    return
+            elif status == "25":
                 status = self.prompt_execute_streamdeck()
                 if status is not False:
                     return
@@ -1368,6 +1375,7 @@ class TODO(
         "_container_service": "Service",
         "_container_compose": "Compose",
         "_container_erplibre": "ERPLibre container",
+        "prompt_execute_mobile": "Mobile",
         "prompt_execute_streamdeck": "ERPLibre Home",
         "prompt_execute_streamdeck_games": "Games",
         "prompt_execute_test": "Test",
