@@ -504,6 +504,8 @@ class TestLeRapportDeCheck(CowCase):
                 return_value=(list(a_risque), list(absents), list(sans)),
             ),
             mock.patch.object(check, "will_not_render", return_value=list(rendu)),
+            # Les pages supprimées avec leur vue générique ont leurs tests.
+            mock.patch.object(check, "doomed_with_generic", return_value=[]),
         ):
             return self.lancer(check.main, argv=argv)
 

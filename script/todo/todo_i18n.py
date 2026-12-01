@@ -13830,6 +13830,50 @@ TRANSLATIONS = {
         "fr": "vue(s) COW restaurées sur",
         "en": "COW view(s) restored on",
     },
+    "website page(s) would be deleted with the module view": {
+        "fr": "page(s) de site seraient supprimée(s) avec la vue de module",
+        "en": "website page(s) would be deleted with the module view",
+    },
+    "they replace, which": {
+        "fr": "qu'elles remplacent, que",
+        "en": "they replace, which",
+    },
+    "no longer ships:": {
+        "fr": "ne livre plus :",
+        "en": "no longer ships:",
+    },
+    "Keep them by detaching their key:": {
+        "fr": "Les garder en détachant leur clé :",
+        "en": "Keep them by detaching their key:",
+    },
+    "No website page is deleted with its module view in": {
+        "fr": "Aucune page de site n'est supprimée avec sa vue de module dans",
+        "en": "No website page is deleted with its module view in",
+    },
+    "Dry-run. Add --apply to give them a key of their own;": {
+        "fr": "Simulation. Ajouter --apply pour leur donner une clé à elles ;",
+        "en": "Dry-run. Add --apply to give them a key of their own;",
+    },
+    "they stay active and keep their URL.": {
+        "fr": "elles restent actives et gardent leur URL.",
+        "en": "they stay active and keep their URL.",
+    },
+    "website page(s) detached: they stay active": {
+        "fr": "page(s) de site détachée(s) : elles restent actives",
+        "en": "website page(s) detached: they stay active",
+    },
+    "and keep their URL. Undo with --detach --restore.": {
+        "fr": "et gardent leur URL. Annuler avec --detach --restore.",
+        "en": "and keep their URL. Undo with --detach --restore.",
+    },
+    "detached website page(s) given back their": {
+        "fr": "page(s) de site détachée(s) ont retrouvé leur",
+        "en": "detached website page(s) given back their",
+    },
+    "key on": {
+        "fr": "clé sur",
+        "en": "key on",
+    },
     "No website COW view to neutralize.": {
         "fr": "Aucune vue COW de site à neutraliser.",
         "en": "No website COW view to neutralize.",
