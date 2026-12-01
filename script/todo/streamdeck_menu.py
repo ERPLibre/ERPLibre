@@ -31,6 +31,7 @@ import click
 
 from script.todo import erplibre_home_service as service
 from script.todo import erplibre_home_status as statut
+from script.todo import gnome_suggested_extensions as suggested
 from script.todo.todo_couleur import retour
 from script.todo.todo_i18n import t
 
@@ -43,12 +44,7 @@ EXTENSION_UUID = "erplibre-home@technolibre.ca"
 # (binaire cherché, clé de _QEMU_GNOME_EXT_PKGS), dans l'ordre où
 # _qemu_gnome_ext_remote_cmd teste les gestionnaires : la liste affichée
 # avant confirmation est celle que le bloc shell installe ensuite.
-GESTIONNAIRES_PAQUETS = (
-    ("apt-get", "apt"),
-    ("dnf", "dnf"),
-    ("zypper", "zypper"),
-    ("pacman", "pacman"),
-)
+GESTIONNAIRES_PAQUETS = suggested.PACKAGE_MANAGERS
 
 
 class StreamDeckMenuMixin:
