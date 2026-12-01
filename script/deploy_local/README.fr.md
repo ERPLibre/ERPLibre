@@ -236,3 +236,163 @@ qualifiées (`docker.io/…`), ce que podman exige sans terminal.
 entier : ports, `gevent_port`, workers, queue_job et le hachage du mot de
 passe maître sont effacés. Relancer **Ports** et **Workers** ensuite ;
 **Voir les workspaces** signale un `gevent_port` manquant.
+
+
+## Sécurité : pare-feu et fail2ban
+
+**Configurer › Déploiement local - Pare-feu** et **Déploiement local -
+fail2ban** (aussi depuis le détail d'un workspace, l'onglet **Sécurité** de
+l'assistant et les commandes `firewall` et `fail2ban`) configurent l'hôte, et
+non un workspace. Chaque plan montre les règles et les fichiers avant toute
+exécution ; l'appliquer de nouveau ne change rien.
+
+### Pare-feu
+
+L'outil est détecté : ufw (Debian, Ubuntu), firewalld (Fedora, RHEL), ou
+nftables avec une table dédiée (Arch, ou à défaut des autres) ; l'un des trois
+peut être forcé, et un paquet manquant est installé. L'entrée est refusée par
+défaut (ufw `default deny incoming`, une politique `drop` dans notre chaîne
+nftables, le rejet propre à la zone par défaut avec firewalld). Seul le
+nécessaire est ouvert : SSH, 80/443 quand nginx sert un workspace, les ports
+Odoo d'un workspace servi sans nginx. Les ports Odoo (http,
+longpolling/gevent) d'un workspace derrière nginx sont fermés.
+
+Nos règles se reconnaissent par construction, si bien que les retirer ne
+touche à rien d'autre :
+
+- ufw : chaque règle porte le commentaire
+  `erplibre:<rôle>:<action>:<proto>/<port>:<source>` et passe devant les
+  autres (`ufw prepend`, ufw 0.36 ou plus récent). ufw compare les règles par
+  leur sens (protocole, port, source) : une règle de l'administrateur
+  équivalente à la nôtre, de même action, est gardée et notée, jamais
+  renommée ni supprimée ; d'action différente, le plan s'arrête ;
+- firewalld (0.9 ou plus récent) : un seul objet policy `erplibre`, de
+  priorité -100, dans un fichier à lui ;
+- nftables : une seule table `inet erplibre`, chargée depuis
+  `/etc/erplibre/firewall.nft` par l'unité `erplibre-firewall.service`.
+
+`/etc/erplibre/firewall.json` garde ce qui a changé hors de ces objets (ufw
+activé par nous, la politique d'entrée d'avant, les règles étrangères
+gardées).
+
+**Docker.** Un moteur rootful (Docker, Podman avec netavark) publie ses ports
+par DNAT et FORWARD : ni ufw, ni firewalld, ni une règle INPUT ne les
+filtrent. Un workspace Docker derrière nginx se publie donc sur 127.0.0.1
+(`ERPLIBRE_BIND` de son `.env`, le plan le redémarre) ; un workspace rootful
+sans nginx vaut un avertissement, la chaîne `DOCKER-USER` étant citée, jamais
+gérée. Un moteur rootless ouvre de vraies sockets de l'hôte, que les règles
+filtrent.
+
+**Limiter SSH à certaines adresses** est désactivé par défaut. Activé, seules
+les adresses ou réseaux donnés (validés, chevauchements fusionnés) atteignent
+SSH : le plan refuse une liste qui laisserait dehors l'adresse du client SSH
+courant, et le menu rappelle de la garder.
+
+**La garde SSH.** Le port SSH réellement écouté (`sshd -T`, `ss`) est ouvert
+avant que l'entrée soit refusée. Sur une cible SSH, avant le premier
+changement (installation de paquet comprise), le plan écrit un instantané et
+un script de remise en état, puis l'arme deux fois : un minuteur transitoire
+(`systemd-run --on-active`, 5 minutes, 10 quand sudo demande un mot de passe
+à chaque étape) et une unité de démarrage persistante
+`erplibre-firewall-guard.service`, car un redémarrage tue le minuteur. Après
+les changements, une NOUVELLE connexion SSH, sans la connexion maîtresse
+partagée, confirme l'accès (une authentification refusée prouve quand même
+que le port est joignable) et désarme la garde. Une étape en échec entre
+l'armement et la confirmation déclenche aussitôt la remise en état. Le script
+de remise en état laisse un marqueur `fired` : un désarmement qui le trouve
+échoue et rien n'est enregistré. Sur une cible locale atteinte par SSH,
+l'opérateur confirme depuis une nouvelle session SSH ; à une console locale,
+il n'y a pas de garde. Un shell root (`sudo -i`, `su -`) perd
+`SSH_CONNECTION` : une session distante listée par `who` compte quand même
+comme SSH.
+
+Tant qu'une garde est en attente, tout nouveau plan de pare-feu est refusé :
+son instantané est la seule base saine. **Annuler maintenant** la déclenche
+sur-le-champ. Verrouillé dehors, la même remise en état se lance depuis la
+console de l'hébergeur :
+
+```bash
+sudo sh /etc/erplibre/firewall-rollback.sh
+```
+
+
+### fail2ban
+
+Prisons : **sshd**, une prison de **connexion Odoo** par workspace, **nginx**
+(`nginx-botsearch`, `nginx-http-auth`, et `nginx-limit-req` quand un vhost
+porte `limit_req`) et **recidive** (bannissement d'une semaine des
+récidivistes, sur tous les ports). Valeurs par défaut : 5 essais en 10
+minutes, 1 heure de bannissement ; toutes modifiables. L'action de
+bannissement suit le pare-feu actif (`ufw`, `firewallcmd-ipset`,
+`nftables-*`, sinon `iptables-*`). Avec firewalld, `firewallcmd-rich-rules`
+n'est jamais employé : ses règles vont dans la zone par défaut, après la
+politique ERPLibre qui accepte la première. fail2ban 0.10 ou plus récent.
+
+Le filtre Odoo lit `Login failed for db:… login:… from <adresse>` (Odoo 12 à
+18), ancré en fin de ligne pour qu'un identifiant saisi `x from 192.0.2.10`
+ne puisse pas détourner un bannissement ; il ne résout jamais de nom. Odoo
+journalise l'identifiant tel que saisi, sauts de ligne compris, et fail2ban
+lit ligne par ligne : un identifiant qui finit par `from <adresse>` et un saut
+de ligne écrit encore une ligne semblable à un vrai échec. Lister dans
+`ignoreip` les adresses qui ne doivent jamais être bannies. Sa source de
+journal dépend du mode :
+
+| Mode | Journal d'Odoo lu par la prison |
+|---|---|
+| git, unité systemd | le journal de l'unité (`journalmatch`), ou le `logfile` de sa configuration |
+| git, premier plan | `logfile = /var/log/erplibre/<nom>-<empreinte>/odoo.log`, posé par le plan |
+| Docker | le pilote de journal `journald` du conteneur, `journalmatch` sur son étiquette |
+
+Un `log_level` ou un `log_handler` qui masque les connexions échouées reçoit
+`odoo.addons.base.models.res_users:INFO` en plus dans `log_handler`.
+
+Une prison Odoo n'existe que là où l'adresse journalisée est sûre : derrière
+nginx avec `proxy_mode` actif et les ports Odoo injoignables sans nginx
+(liés à 127.0.0.1 ou fermés par le pare-feu), ou un workspace git sans nginx
+ni `proxy_mode`. Elle est sautée, avec la raison, pour un workspace Docker
+sans nginx, un workspace dont les ports Odoo restent joignables en
+contournant nginx, et quand les sites passent par un proxy de CDN comme
+Cloudflare en mode proxifié (les prisons nginx sont alors sautées aussi) :
+une telle prison bannirait l'adresse de nginx ou du CDN, ou une adresse
+forgée dans `X-Forwarded-For`. Le plan propose d'activer `proxy_mode` et de
+poser la source de journal, puis redémarre les workspaces listés.
+
+Chaque `ignoreip` géré commence par `%(known/ignoreip)s`, qui garde la liste
+blanche de l'administrateur, puis porte localhost, l'adresse du client SSH
+qui pilote le déploiement (jamais bannie) et les adresses données.
+
+Fichiers gérés, chaque réglage dans la section de sa prison, jamais dans
+`[DEFAULT]` : `jail.d/erplibre.conf` (sshd, nginx, recidive),
+`jail.d/erplibre-odoo-<nom>.conf`, `filter.d/erplibre-odoo.conf` et
+`fail2ban.d/erplibre.local` (la seule durée de purge de la base, quand
+recidive bannit plus longtemps). `fail2ban-client -t` passe avant le
+rechargement ; en cas d'échec, les fichiers précédents sont restaurés.
+**État** liste les prisons et les adresses bannies, **Débannir une IP** en
+libère une, d'une prison ou de toutes.
+
+### Ligne de commande et make
+
+```bash
+python3 -m script.deploy_local firewall plan
+python3 -m script.deploy_local firewall apply --ssh-allow 203.0.113.0/24
+python3 -m script.deploy_local firewall status
+python3 -m script.deploy_local firewall rollback
+python3 -m script.deploy_local firewall remove
+python3 -m script.deploy_local fail2ban apply --ignore-ip 198.51.100.7 --behind-cdn
+python3 -m script.deploy_local fail2ban status
+python3 -m script.deploy_local fail2ban unban 192.0.2.10 --jail sshd
+make ssh_deploy_local_firewall SSH_HOST=hote.example.test SSH_FIREWALL_ACTION=apply
+make ssh_deploy_local_fail2ban SSH_HOST=hote.example.test SSH_FAIL2BAN_ACTION=apply \
+     SSH_SECURITY_ARGS="--maxretry 3 --bantime 7200"
+make ssh_deploy_local_unban SSH_HOST=hote.example.test SSH_UNBAN_IP=192.0.2.10
+make deploy_local_firewall DEPLOY_LOCAL_SECURITY_ACTION=plan
+make deploy_local_fail2ban
+```
+
+
+`plan deploy` et `apply deploy` acceptent aussi des objets `"firewall"` et
+`"fail2ban"` dans le fichier de configuration ; `plan firewall --config
+cfg.json` lit l'objet `"firewall"` du fichier (sinon le fichier entier), et
+de même pour `fail2ban`. Les drapeaux priment sur le fichier. **Voir les
+workspaces** montre l'état du pare-feu et de fail2ban de l'hôte, avec une
+alerte quand un port Odoo reste joignable alors que nginx est devant.
