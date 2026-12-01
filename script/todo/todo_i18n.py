@@ -13874,6 +13874,419 @@ TRANSLATIONS = {
         "fr": "clé sur",
         "en": "key on",
     },
+    # Rapport HTML de migration (report_migration.py)
+    "Appearance changed": {
+        "fr": "Apparence changée",
+        "en": "Appearance changed",
+    },
+    "of the image differs, height": {
+        "fr": "de l'image diffère, hauteur",
+        "en": "of the image differs, height",
+    },
+    "Odoo demo content in the page": {
+        "fr": "Contenu de démonstration d'Odoo dans la page",
+        "en": "Odoo demo content in the page",
+    },
+    "A default template replaced a": {
+        "fr": "Un gabarit par défaut a remplacé une",
+        "en": "A default template replaced a",
+    },
+    "customization: replace these values.": {
+        "fr": "personnalisation : remplacer ces valeurs.",
+        "en": "customization: replace these values.",
+    },
+    "To fix on every page": {
+        "fr": "À corriger sur toutes les pages",
+        "en": "To fix on every page",
+    },
+    "Found in the header, the footer or the": {
+        "fr": "Présents dans l'en-tête, le pied de page ou le",
+        "en": "Found in the header, the footer or the",
+    },
+    "menu: fixed once, they disappear from every page.": {
+        "fr": "menu : corrigés une fois, ils disparaissent de chaque page.",
+        "en": "menu: fixed once, they disappear from every page.",
+    },
+    "Link": {
+        "fr": "Lien",
+        "en": "Link",
+    },
+    "Image": {
+        "fr": "Image",
+        "en": "Image",
+    },
+    "Generate the HTML migration report of the website?": {
+        "fr": "Générer le rapport HTML de migration du site ?",
+        "en": "Generate the HTML migration report of the website?",
+    },
+    "A 301 redirect from the old address is proposed below.": {
+        "fr": "Une redirection 301 depuis l'ancienne adresse est proposée plus bas.",
+        "en": "A 301 redirect from the old address is proposed below.",
+    },
+    "A visitor or a search engine that follows an old": {
+        "fr": "Un visiteur ou un moteur de recherche qui suit une ancienne",
+        "en": "A visitor or a search engine that follows an old",
+    },
+    "Add --include-removed to also send the removed pages": {
+        "fr": "Ajouter --include-removed pour envoyer aussi les pages supprimées",
+        "en": "Add --include-removed to also send the removed pages",
+    },
+    "Address changed": {
+        "fr": "Adresse changée",
+        "en": "Address changed",
+    },
+    "After": {
+        "fr": "Après",
+        "en": "After",
+    },
+    "After migration": {
+        "fr": "Après la migration",
+        "en": "After migration",
+    },
+    "Archived copies are inactive, their": {
+        "fr": "Les copies archivées sont inactives, leur",
+        "en": "Archived copies are inactive, their",
+    },
+    "Before": {
+        "fr": "Avant",
+        "en": "Before",
+    },
+    "Before migration": {
+        "fr": "Avant la migration",
+        "en": "Before migration",
+    },
+    "Broken before the migration, it answers now.": {
+        "fr": "Cassée avant la migration, elle répond maintenant.",
+        "en": "Broken before the migration, it answers now.",
+    },
+    "Broken images": {
+        "fr": "Images cassées",
+        "en": "Broken images",
+    },
+    "Broken links": {
+        "fr": "Liens cassés",
+        "en": "Broken links",
+    },
+    "Cannot read the Odoo version of": {
+        "fr": "Impossible de lire la version d'Odoo de",
+        "en": "Cannot read the Odoo version of",
+    },
+    "Change": {
+        "fr": "Changement",
+        "en": "Change",
+    },
+    "Copies created": {
+        "fr": "Copies créées",
+        "en": "Copies created",
+    },
+    "Copies of module views edited for this": {
+        "fr": "Copies de vues de module modifiées pour ce",
+        "en": "Copies of module views edited for this",
+    },
+    "Copies removed": {
+        "fr": "Copies supprimées",
+        "en": "Copies removed",
+    },
+    "Copies rewritten": {
+        "fr": "Copies réécrites",
+        "en": "Copies rewritten",
+    },
+    "Create the moved pages redirects with:": {
+        "fr": "Créer les redirections des pages déplacées avec :",
+        "en": "Create the moved pages redirects with:",
+    },
+    "Customizations put aside by the migration": {
+        "fr": "Personnalisations mises de côté par la migration",
+        "en": "Customizations put aside by the migration",
+    },
+    "Desktop": {
+        "fr": "Bureau",
+        "en": "Desktop",
+    },
+    "Forms": {
+        "fr": "Formulaires",
+        "en": "Forms",
+    },
+    "HTTP error": {
+        "fr": "Erreur HTTP",
+        "en": "HTTP error",
+    },
+    "Installed before, absent after, and not": {
+        "fr": "Installés avant, absents après, et ni",
+        "en": "Installed before, absent after, and not",
+    },
+    "Menu": {
+        "fr": "Menu",
+        "en": "Menu",
+    },
+    "Menu added": {
+        "fr": "Menu ajouté",
+        "en": "Menu added",
+    },
+    "Menu changes": {
+        "fr": "Changements de menu",
+        "en": "Menu changes",
+    },
+    "Menu removed": {
+        "fr": "Menu retiré",
+        "en": "Menu removed",
+    },
+    "Menus": {
+        "fr": "Menus",
+        "en": "Menus",
+    },
+    "Migration details": {
+        "fr": "Détails de la migration",
+        "en": "Migration details",
+    },
+    "Migration report written:": {
+        "fr": "Rapport de migration écrit :",
+        "en": "Migration report written:",
+    },
+    "Mobile": {
+        "fr": "Mobile",
+        "en": "Mobile",
+    },
+    "Modules replaced": {
+        "fr": "Modules remplacés",
+        "en": "Modules replaced",
+    },
+    "Modules without successor": {
+        "fr": "Modules sans successeur",
+        "en": "Modules without successor",
+    },
+    "New broken images": {
+        "fr": "Nouvelles images cassées",
+        "en": "New broken images",
+    },
+    "New broken links": {
+        "fr": "Nouveaux liens cassés",
+        "en": "New broken links",
+    },
+    "New in this version: check its content and its place in the menu.": {
+        "fr": "Nouvelle dans cette version : vérifier son contenu et sa place dans le menu.",
+        "en": "New in this version: check its content and its place in the menu.",
+    },
+    "New modules": {
+        "fr": "Nouveaux modules",
+        "en": "New modules",
+    },
+    "No Odoo executable in": {
+        "fr": "Aucun exécutable Odoo dans",
+        "en": "No Odoo executable in",
+    },
+    "No difference detected in text, SEO, forms or links.": {
+        "fr": "Aucune différence de texte, de référencement, de formulaire ni de lien.",
+        "en": "No difference detected in text, SEO, forms or links.",
+    },
+    "No redirect to create.": {
+        "fr": "Aucune redirection à créer.",
+        "en": "No redirect to create.",
+    },
+    "No redirect to propose.": {
+        "fr": "Aucune redirection à proposer.",
+        "en": "No redirect to propose.",
+    },
+    "No screenshot": {
+        "fr": "Pas de capture",
+        "en": "No screenshot",
+    },
+    "No virtual environment for Odoo": {
+        "fr": "Aucun environnement virtuel pour Odoo",
+        "en": "No virtual environment for Odoo",
+    },
+    "Page absent from this version": {
+        "fr": "Page absente de cette version",
+        "en": "Page absent from this version",
+    },
+    "Page added": {
+        "fr": "Page ajoutée",
+        "en": "Page added",
+    },
+    "Page in error": {
+        "fr": "Page en erreur",
+        "en": "Page in error",
+    },
+    "Page modified": {
+        "fr": "Page modifiée",
+        "en": "Page modified",
+    },
+    "Page moved": {
+        "fr": "Page déplacée",
+        "en": "Page moved",
+    },
+    "Page removed": {
+        "fr": "Page supprimée",
+        "en": "Page removed",
+    },
+    "Page unchanged": {
+        "fr": "Page inchangée",
+        "en": "Page unchanged",
+    },
+    "Pages": {
+        "fr": "Pages",
+        "en": "Pages",
+    },
+    "Pages compared": {
+        "fr": "Pages comparées",
+        "en": "Pages compared",
+    },
+    "Recreate it, or redirect its address.": {
+        "fr": "La recréer, ou rediriger son adresse.",
+        "en": "Recreate it, or redirect its address.",
+    },
+    "Redirects": {
+        "fr": "Redirections",
+        "en": "Redirects",
+    },
+    "Regenerate this report with:": {
+        "fr": "Régénérer ce rapport avec :",
+        "en": "Regenerate this report with:",
+    },
+    "Reviewed": {
+        "fr": "Revue",
+        "en": "Reviewed",
+    },
+    "SEO and headings": {
+        "fr": "Référencement et titres",
+        "en": "SEO and headings",
+    },
+    "Same content at a new address": {
+        "fr": "Même contenu à une nouvelle adresse",
+        "en": "Same content at a new address",
+    },
+    "Screenshots cover the whole page, header": {
+        "fr": "Les captures couvrent la page entière, en-tête",
+        "en": "Screenshots cover the whole page, header",
+    },
+    "Starting Odoo": {
+        "fr": "Démarrage d'Odoo",
+        "en": "Starting Odoo",
+    },
+    "Text changes": {
+        "fr": "Changements de texte",
+        "en": "Text changes",
+    },
+    "Text similarity": {
+        "fr": "Ressemblance du texte",
+        "en": "Text similarity",
+    },
+    "The new version answers with a server error: to fix first.": {
+        "fr": "La nouvelle version répond par une erreur serveur : à corriger en premier.",
+        "en": "The new version answers with a server error: to fix first.",
+    },
+    "The old address redirects to the new one.": {
+        "fr": "L'ancienne adresse redirige vers la nouvelle.",
+        "en": "The old address redirects to the new one.",
+    },
+    "The page no longer exists in the new version": {
+        "fr": "La page n'existe plus dans la nouvelle version",
+        "en": "The page no longer exists in the new version",
+    },
+    "The website menus did not change.": {
+        "fr": "Les menus du site n'ont pas changé.",
+        "en": "The website menus did not change.",
+    },
+    "Ticking « Reviewed » is remembered by this browser only.": {
+        "fr": "La case « Revue » est mémorisée par ce navigateur seulement.",
+        "en": "Ticking « Reviewed » is remembered by this browser only.",
+    },
+    "To review": {
+        "fr": "À revoir",
+        "en": "To review",
+    },
+    "Website customizations at each version": {
+        "fr": "Personnalisations du site à chaque version",
+        "en": "Website customizations at each version",
+    },
+    "Website migration report": {
+        "fr": "Rapport de migration du site web",
+        "en": "Website migration report",
+    },
+    "Why": {
+        "fr": "Pourquoi",
+        "en": "Why",
+    },
+    "address lands on a 404. A 301 redirect sends them to": {
+        "fr": "adresse tombe sur une erreur 404. Une redirection 301 l'envoie vers",
+        "en": "address lands on a 404. A 301 redirect sends them to",
+    },
+    "and footer included. Click one to open it full size.": {
+        "fr": "et pied de page compris. Cliquer sur une capture l'ouvre en taille réelle.",
+        "en": "and footer included. Click one to open it full size.",
+    },
+    "archived": {
+        "fr": "archivée",
+        "en": "archived",
+    },
+    "content kept; detached pages stay online.": {
+        "fr": "contenu conservé ; les pages détachées restent en ligne.",
+        "en": "content kept; detached pages stay online.",
+    },
+    "cut at": {
+        "fr": "coupée à",
+        "en": "cut at",
+    },
+    "generated on": {
+        "fr": "généré le",
+        "en": "generated on",
+    },
+    "log": {
+        "fr": "journal",
+        "en": "log",
+    },
+    "more line(s)": {
+        "fr": "ligne(s) de plus",
+        "en": "more line(s)",
+    },
+    "moved page": {
+        "fr": "page déplacée",
+        "en": "moved page",
+    },
+    "online": {
+        "fr": "en ligne",
+        "en": "online",
+    },
+    "page(s)": {
+        "fr": "page(s)",
+        "en": "page(s)",
+    },
+    "page(s) to capture": {
+        "fr": "page(s) à capturer",
+        "en": "page(s) to capture",
+    },
+    "redirect(s) created in": {
+        "fr": "redirection(s) créée(s) dans",
+        "en": "redirect(s) created in",
+    },
+    "removed page: target to confirm": {
+        "fr": "page supprimée : destination à confirmer",
+        "en": "removed page: target to confirm",
+    },
+    "renamed or merged by OpenUpgrade: their features are gone.": {
+        "fr": "renommés ni fusionnés par OpenUpgrade : leurs fonctions ont disparu.",
+        "en": "renamed or merged by OpenUpgrade: their features are gone.",
+    },
+    "rewrote.": {
+        "fr": "réécrites.",
+        "en": "rewrote.",
+    },
+    "the new page and keeps the search ranking.": {
+        "fr": "la nouvelle page et garde le référencement.",
+        "en": "the new page and keeps the search ranking.",
+    },
+    "to review": {
+        "fr": "à revoir",
+        "en": "to review",
+    },
+    "to the home page.": {
+        "fr": "vers l'accueil.",
+        "en": "to the home page.",
+    },
+    "website: the ones each version removed, created or": {
+        "fr": "site : celles que chaque version a supprimées, créées ou",
+        "en": "website: the ones each version removed, created or",
+    },
     "No website COW view to neutralize.": {
         "fr": "Aucune vue COW de site à neutraliser.",
         "en": "No website COW view to neutralize.",

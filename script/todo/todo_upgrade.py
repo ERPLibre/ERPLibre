@@ -2997,9 +2997,36 @@ class TodoUpgrade:
         if cmd_backup:
             self.todo_upgrade_execute(cmd_backup)
 
+        if database_name_upgrade:
+            self.prompt_migration_report(database_name, database_name_upgrade)
+
         status = self.ask(f"💬 {t('Test the migration, press y/Y')} : ")
         if status.lower().strip() == "y":
             self.todo.prompt_execute_selenium_and_run_db(database_name_upgrade)
+
+    def prompt_migration_report(self, source, target):
+        """Proposer le rapport HTML du site, première et dernière version.
+
+        Il s'adresse aux responsables du site : chaque page dans les deux
+        versions, en captures pleine page, et ce qui a changé. Chaque base
+        est servie par l'Odoo de sa version, la version active n'importe
+        pas ; le rapport se relance seul par la commande affichée.
+        """
+        answer = (
+            self.ask(
+                f"💬 {t('Generate the HTML migration report of the website?')}"
+                " (Y/n) : ",
+                default="y",
+            )
+            .strip()
+            .lower()
+        )
+        if answer not in ("", "y"):
+            return
+        self.run_captured(
+            f"{PYTHON_BIN} ./script/odoo/migration/report_migration.py"
+            f" -s {source} -t {target}"
+        )
 
     def _prompt_on_error(self, database_name, defaut, repare):
         """Le menu proposé quand une commande échoue. Rend (choix, réparé).

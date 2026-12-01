@@ -46,6 +46,9 @@ lxml
 # .venv.erplibre installé avant cette ligne n'a pas openpyxl, et le code ne
 # l'importe donc jamais au niveau d'un module.
 openpyxl
+# Le rapport de migration réduit ses captures en JPEG et en mesure l'écart.
+# Dépendance directe : il n'arrivait que par d'autres paquets.
+Pillow
 python-dotenv
 python-dateutil
 cloudflare

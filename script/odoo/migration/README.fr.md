@@ -31,3 +31,31 @@ queue_job                        # blocks 12->13, trigger queue_job_notify
 mgmtsystem_hazard                # not ported to 13.0
 web_syncer                       # dropped upstream
 ```
+
+## Rapport de migration du site web
+
+À la fin d'une migration, TODO propose un rapport HTML destiné aux responsables
+du site. Il compare le site entre la première et la dernière version, page par
+page :
+
+- captures pleine page, en-tête et pied de page compris, sur bureau (1366 px)
+  et mobile (500 px : Firefox ne descend pas plus bas, et c'est déjà la
+  disposition téléphone de Bootstrap) ;
+- l'état de chaque page : ajoutée, supprimée, déplacée, modifiée, inchangée,
+  en erreur ;
+- ce qui a changé dans le texte, le titre, la description, les titres `h1`, les
+  formulaires, les liens et images cassés, et l'apparence ;
+- le contenu de démonstration d'Odoo qu'un gabarit par défaut a ramené
+  (`+1 555-555-5556`) ;
+- les menus, les redirections 301 à créer, les modules sans successeur, et ce
+  que chaque version a fait des personnalisations du site.
+
+Chaque base est servie par l'Odoo de sa propre version, démarré depuis son
+venv : la version active du checkout n'importe pas. Le rapport s'écrit dans
+`private/odoo/migration/<base source>/report_migration/index.html`, ses
+captures dans `images/` et ses données dans `report.json`.
+
+```bash
+./script/odoo/migration/report_migration.py -s <base_12> -t <base_12>_upgrade_19
+./script/odoo/migration/report_migration.py --apply-redirects private/odoo/migration/<base_12>/report_migration/report.json
+```
