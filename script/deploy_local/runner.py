@@ -537,6 +537,21 @@ class Runner:
     def close(self) -> None:
         pass
 
+    def alive(self) -> bool:
+        """Vrai : une cible locale n'a pas de connexion à perdre."""
+        return True
+
+    def sudo_needs_terminal(self) -> bool:
+        """Vrai quand une étape sudo demanderait un mot de passe.
+
+        Ici, sans ticket ni NOPASSWD (`sudo -n true` refusé) pour un
+        utilisateur qui n'est pas root : la saisie se fait alors dans le
+        terminal, jamais dans un écran plein qui l'avalerait.
+        """
+        if self._is_local() and os.geteuid() == 0:
+            return False
+        return not self.sudo_ready()
+
     def refresh_sudo(self) -> bool:
         """Renouvelle le ticket sudo dont les étapes suivantes ont besoin.
 
@@ -1156,6 +1171,42 @@ class SshRunner(Runner):
                 target=self.target,
                 error="rc %d" % rc,
             )
+
+    def alive(self) -> bool:
+        """La connexion maîtresse répond-elle encore ?
+
+        `ssh -O check` en BatchMode, entrées et sorties sur /dev/null,
+        borné à 10 s : rien ne peut poser de question. Toute erreur
+        (ssh absent, délai, code non nul) rend False ; un processus qui
+        dépasse le délai est tué.
+        """
+        argv = (
+            ["ssh"] + self._options(True) + ["-O", "check", "--", self._dest()]
+        )
+        try:
+            proc = self._popen(
+                argv,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except (OSError, ValueError):
+            return False
+        try:
+            return proc.wait(timeout=10) == 0
+        except subprocess.TimeoutExpired:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            return False
+        except OSError:
+            return False
+
+    def sudo_needs_terminal(self) -> bool:
+        """Vrai en mode « tty » : chaque étape sudo passe alors par
+        `ssh -t`, même quand le ticket sudo de l'hôte est encore valide."""
+        return self.effective_sudo_mode() == "tty"
 
     def close(self) -> None:
         """Ferme la maîtresse puis retire le répertoire de contrôle."""

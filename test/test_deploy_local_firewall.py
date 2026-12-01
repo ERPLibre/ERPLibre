@@ -540,6 +540,7 @@ class TestFirewallConfig(unittest.TestCase):
             ssh_allow=["198.51.100.0/24"],
             web=False,
             guard_minutes=10,
+            forget=["/home/exemple/erplibre_demo"],
         )
         data = json.loads(json.dumps(cfg.to_dict()))
         self.assertEqual(
@@ -556,6 +557,7 @@ class TestFirewallConfig(unittest.TestCase):
                     "docker_bind_loopback",
                     "ssh_guard",
                     "guard_minutes",
+                    "forget",
                 ]
             ),
         )
@@ -1371,6 +1373,116 @@ class TestState(unittest.TestCase):
         self.assertIsNone(fwm.parse_state("{"))
         self.assertIsNone(fwm.parse_state('{"schema": 2}'))
         self.assertIsNone(fwm.parse_state("[]"))
+
+
+class TestCarriedClosed(unittest.TestCase):
+    """Les refus Odoo d'un workspace que la recherche ne voit pas restent
+    posés : décidés par le chemin ENREGISTRÉ dans l'état."""
+
+    DEMO = "/home/exemple/erplibre_demo"
+    AUTRE = "/home/exemple/git/erplibre_autre"
+
+    def state(self, **extra):
+        data = {
+            "schema": 1,
+            "backend": "ufw",
+            "closed_paths": {self.DEMO: [8069, 8072], self.AUTRE: [8169]},
+        }
+        data.update(extra)
+        return data
+
+    def test_unseen_path_carried_with_warning(self):
+        seen = [_ws(self.AUTRE, ports=(8169, 8172), nginx=True)]
+        carried, warnings = fwm.carried_closed(self.state(), seen)
+        self.assertEqual(carried, {self.DEMO: [8069, 8072]})
+        self.assertEqual(
+            _keys(warnings),
+            [
+                "Odoo ports {ports} stay closed for {path}, which this"
+                " search does not see"
+            ],
+        )
+        self.assertEqual(warnings[0].params["path"], self.DEMO)
+
+    def test_forget_and_keep_open(self):
+        carried, warnings = fwm.carried_closed(
+            self.state(), [], forget=[self.DEMO + "/"]
+        )
+        self.assertEqual(carried, {self.AUTRE: [8169]})
+        state = self.state(closed_paths={self.DEMO: [22, 80, 443, 8069]})
+        carried, _ = fwm.carried_closed(state, [], keep_open=[22, 80, 443])
+        self.assertEqual(carried, {self.DEMO: [8069]})
+
+    def test_port_of_a_seen_workspace_not_carried(self):
+        # Un workspace vu sans nginx déclare 8069 : ses règles décident.
+        seen = [_ws("/home/exemple/erplibre_neuf", ports=(8069, 8072))]
+        carried, _ = fwm.carried_closed(self.state(), seen)
+        self.assertEqual(carried, {self.AUTRE: [8169]})
+
+    def test_state_without_closed_paths_carries_nothing(self):
+        state = {"schema": 1, "backend": "ufw", "rules": []}
+        self.assertEqual(fwm.carried_closed(state, []), ({}, []))
+        self.assertEqual(fwm.carried_closed(None, []), ({}, []))
+        bad = {"closed_paths": {"relatif": [8069], self.DEMO: ["x", True]}}
+        self.assertEqual(fwm.carried_closed(bad, []), ({}, []))
+
+    def test_build_rules_denies_carried_and_records_paths(self):
+        fw = _facts(DEBIAN_UFW_INACTIVE)
+        seen = [_ws(self.AUTRE, ports=(8169, 8172), nginx=True)]
+        ruleset, _ = fwm.build_rules(
+            FirewallConfig(),
+            fw,
+            "ufw",
+            seen,
+            [22],
+            carried={self.DEMO: [8069, 8072]},
+        )
+        denied = [r.port for r in ruleset.rules if r.role == "odoo-closed"]
+        self.assertEqual(denied, [8069, 8072, 8169, 8172])
+        self.assertEqual(
+            ruleset.closed_paths,
+            {self.DEMO: [8069, 8072], self.AUTRE: [8169, 8172]},
+        )
+        data = json.loads(fwm.state_content(ruleset, fw, []))
+        self.assertEqual(
+            data["closed_paths"],
+            {self.AUTRE: [8169, 8172], self.DEMO: [8069, 8072]},
+        )
+        self.assertEqual(
+            ruleset.to_dict()["closed_paths"], data["closed_paths"]
+        )
+
+    def test_close_odoo_ports_off_drops_carried(self):
+        ruleset, _ = fwm.build_rules(
+            FirewallConfig(close_odoo_ports=False),
+            _facts(DEBIAN_UFW_INACTIVE),
+            "ufw",
+            [],
+            [22],
+            carried={self.DEMO: [8069]},
+        )
+        self.assertNotIn("odoo-closed", [r.role for r in ruleset.rules])
+        self.assertEqual(ruleset.closed_paths, {})
+
+    def test_status_lines_list_closed_paths(self):
+        fw = _facts(DEBIAN_UFW_INACTIVE)
+        fw.state = self.state()
+        lines = [m for m in fwm.status_lines(fw)]
+        closed = [
+            m
+            for m in lines
+            if m.key == "Odoo ports closed for {path}: {ports}"
+        ]
+        self.assertEqual(
+            [(m.params["path"], m.params["ports"]) for m in closed],
+            [(self.DEMO, "8069, 8072"), (self.AUTRE, "8169")],
+        )
+
+    def test_config_forget_validated(self):
+        cfg = FirewallConfig(forget=[self.DEMO + "/", self.DEMO]).validate()
+        self.assertEqual(cfg.forget, [self.DEMO])
+        with self.assertRaises(ValidationError):
+            FirewallConfig(forget=["~/erplibre_demo"]).validate()
 
 
 class TestPackages(unittest.TestCase):

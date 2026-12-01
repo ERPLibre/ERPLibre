@@ -33,13 +33,14 @@ import ipaddress
 import posixpath
 import re
 from dataclasses import asdict, dataclass, field
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from . import firewall
 from .common import (
     Message,
     ValidationError,
     check_ip,
+    check_workspace_path,
     compose_project_name,
     slug,
 )
@@ -126,6 +127,11 @@ MANAGED_HEADER = (
     "# Géré par ERPLibre deploy_local : réécrit à chaque application,"
     " ne pas modifier."
 )
+# Première ligne d'une prison Odoo : le chemin PHYSIQUE du workspace, relu
+# par parse_jail_file pour garder ou oublier la prison d'un workspace que
+# la recherche ne voit pas.
+WORKSPACE_HEADER = "# erplibre-workspace: "
+_WORKSPACE_HEADER_RE = re.compile(r"^#\s*erplibre-workspace:\s*(\S.*?)\s*$")
 
 
 # --------------------------------------------------------------------------- #
@@ -140,7 +146,9 @@ class Fail2banConfig:
     corriger un workspace (proxy_mode, pilote de journal, logfile,
     log_handler) puis à le redémarrer. `behind_cdn` saute les prisons nginx
     et Odoo : derrière un proxy de CDN, les deux ne voient que ses adresses.
-    `banaction` None laisse choose_banaction décider.
+    `banaction` None laisse choose_banaction décider. `forget` : chemins
+    de workspaces dont la prison n'est plus gardée quand la recherche ne
+    les voit pas (voir carried_jails).
     """
 
     install: bool = True
@@ -159,6 +167,7 @@ class Fail2banConfig:
     fix_log_source: bool = True
     behind_cdn: bool = False
     banaction: Optional[str] = None
+    forget: List[str] = field(default_factory=list)
 
     _BOOLS = (
         "install",
@@ -223,6 +232,14 @@ class Fail2banConfig:
                 raise bad("banaction", self.banaction)
             else:
                 self.banaction = text
+        if not isinstance(self.forget, (list, tuple)):
+            raise bad("forget", self.forget)
+        forget: List[str] = []
+        for path in self.forget:
+            path = check_workspace_path(path)
+            if path not in forget:
+                forget.append(path)
+        self.forget = forget
         return self
 
     def to_dict(self) -> dict:
@@ -236,6 +253,8 @@ class Fail2banConfig:
         values = {k: v for k, v in data.items() if k in known}
         if "ignore_ips" in values:
             values["ignore_ips"] = list(values["ignore_ips"] or [])
+        if "forget" in values:
+            values["forget"] = [str(v) for v in values["forget"] or []]
         return cls(**values)
 
 
@@ -277,7 +296,11 @@ class Fail2banFacts:
     les actions de ACTION_DIR, None quand le répertoire n'existe pas.
     `systemd_module` dit si l'interpréteur de fail2ban-server (python3
     avant l'installation) importe systemd.journal. `ipset` : la commande
-    dont l'action firewallcmd-ipset a besoin est présente.
+    dont l'action firewallcmd-ipset a besoin est présente. `jail_files` :
+    le texte de chaque prison Odoo gérée (chemin → contenu, lisible sans
+    sudo : jail.d est en 0644). `log_exists` : pour chaque `logpath` de
+    ces prisons, s'il existe ; un chemin dont le répertoire n'est pas
+    traversable reste absent du dict (inconnu).
     """
 
     privileged: Optional[bool] = None
@@ -296,6 +319,8 @@ class Fail2banFacts:
     nginx_error_logs: List[str] = field(default_factory=list)
     limit_req_vhosts: List[str] = field(default_factory=list)
     jails: List[JailStatus] = field(default_factory=list)
+    jail_files: Dict[str, str] = field(default_factory=dict)
+    log_exists: Dict[str, bool] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -330,8 +355,11 @@ class Fail2banFacts:
 # root (socket de fail2ban) ne sont pas tentées et leurs champs restent
 # inconnus. Les fichiers lisibles par tous se lisent sans sudo. Le texte
 # brut de `fail2ban-client status <prison>` tient entre les lignes
-# jail_begin=<prison> et jail_end=<prison>. Les @CHEMINS@ sont remplacés
-# par les constantes du module.
+# jail_begin=<prison> et jail_end=<prison> ; le texte d'une prison Odoo
+# gérée entre jfile_begin=<chemin> et jfile_end=<chemin>, suivi d'une
+# ligne log_ok= ou log_missing= par logpath (« %% » rendu à « % »), ou
+# log_unknown= quand son répertoire n'est pas traversable. Les @CHEMINS@
+# sont remplacés par les constantes du module.
 _PROBE_TEMPLATE = r"""
 t() {
   if command -v timeout >/dev/null 2>&1; then timeout 5 "$@"; else "$@"; fi
@@ -408,6 +436,21 @@ for f in @JAIL_DIR@/erplibre*.conf @FILTER_DIR@/erplibre-*.conf \
     @SERVER_LOCAL_PATH@; do
   if [ -e "$f" ]; then echo "managed=$f"; fi
 done
+for f in @JAIL_DIR@/@ODOO_JAIL_PREFIX@*.conf; do
+  [ -r "$f" ] || continue
+  echo "jfile_begin=$f"
+  cat -- "$f" 2>/dev/null
+  echo ""
+  echo "jfile_end=$f"
+  sed -n 's/^[[:space:]]*logpath[[:space:]]*=[[:space:]]*//p' "$f" \
+    2>/dev/null | while IFS= read -r l; do
+    l=$(printf '%s\n' "$l" | sed -e 's/%%/%/g' -e 's/[[:space:]]*$//')
+    [ -n "$l" ] || continue
+    if [ -e "$l" ]; then echo "log_ok=$l"
+    elif [ -x "$(dirname -- "$l")" ]; then echo "log_missing=$l"
+    else echo "log_unknown=$l"; fi
+  done
+done
 $SUDO sh -c 'for f in @NGINX_ERROR_LOG@; do
   if [ -e "$f" ]; then echo "nginx_error_log=$f"; fi; done' 2>/dev/null
 N=/etc/nginx
@@ -444,6 +487,7 @@ PROBE_SCRIPT = (
     .replace("@JAIL_DIR@", JAIL_DIR)
     .replace("@FILTER_DIR@", FILTER_DIR)
     .replace("@SERVER_LOCAL_PATH@", SERVER_LOCAL_PATH)
+    .replace("@ODOO_JAIL_PREFIX@", ODOO_JAIL_PREFIX)
     .replace("@NGINX_ERROR_LOG@", NGINX_ERROR_LOG)
 )
 
@@ -454,6 +498,8 @@ _MULTI = (
     "limit_req",
     "jail_ignoreip",
     "jail_ignore_read",
+    "log_ok",
+    "log_missing",
 )
 
 
@@ -476,14 +522,17 @@ def parse_probe(text: str) -> Fail2banFacts:
     """Fail2banFacts lus dans la sortie de PROBE_SCRIPT. Ne lève jamais.
 
     Une ligne qui n'a pas la forme « clé=valeur » est ignorée, sauf entre
-    jail_begin et jail_end, où elle appartient à l'état brut de la prison.
-    Un bloc sans jail_end court jusqu'à la fin du texte.
+    jail_begin et jail_end, où elle appartient à l'état brut de la prison,
+    et entre jfile_begin et jfile_end, où elle appartient au fichier lu.
+    Un bloc sans fin court jusqu'à la fin du texte.
     """
     single: Dict[str, str] = {}
     multi: Dict[str, List[str]] = {key: [] for key in _MULTI}
     blocks: Dict[str, List[str]] = {}
     order: List[str] = []
+    files: Dict[str, List[str]] = {}
     current: Optional[str] = None
+    current_file: Optional[str] = None
     for raw in (text or "").splitlines():
         line = raw.rstrip("\r")
         if current is not None:
@@ -492,10 +541,21 @@ def parse_probe(text: str) -> Fail2banFacts:
             else:
                 blocks[current].append(line)
             continue
+        if current_file is not None:
+            if line.strip() == "jfile_end=" + current_file:
+                current_file = None
+            else:
+                files[current_file].append(line)
+            continue
         if "=" not in line:
             continue
         key, value = line.split("=", 1)
         key, value = key.strip(), value.strip()
+        if key == "jfile_begin":
+            if _is_odoo_jail_file(value) and value not in files:
+                current_file = value
+                files[value] = []
+            continue
         if key == "jail_begin":
             if _JAIL_RE.match(value) and value not in blocks:
                 current = value
@@ -541,7 +601,27 @@ def parse_probe(text: str) -> Fail2banFacts:
         if name in read:
             status.ignoreip = ignored.get(name, [])
         f2b.jails.append(status)
+    for path, lines in files.items():
+        # La ligne vide ajoutée après `cat` n'appartient pas au fichier.
+        if lines and lines[-1] == "":
+            lines = lines[:-1]
+        f2b.jail_files[path] = "\n".join(lines) + "\n" if lines else ""
+    for path in multi["log_ok"]:
+        f2b.log_exists[path] = True
+    for path in multi["log_missing"]:
+        f2b.log_exists.setdefault(path, False)
     return f2b
+
+
+def _is_odoo_jail_file(path: str) -> bool:
+    """Un chemin de JAIL_DIR dont le nom est celui d'une prison Odoo."""
+    directory, name = posixpath.split(path or "")
+    return (
+        directory == JAIL_DIR
+        and name.startswith(ODOO_JAIL_PREFIX)
+        and name.endswith(".conf")
+        and "/" not in name
+    )
 
 
 def gather(runner, privileged: bool = False) -> Fail2banFacts:
@@ -1483,8 +1563,8 @@ def render_odoo_jail(
     items += _jail_tail(
         banaction[0], cfg.maxretry, cfg.findtime, cfg.bantime, ignoreip
     )
-    comment = "# Workspace : " + _value(target.path)
-    return _document([_section(target.jail(), items)], comment)
+    head = WORKSPACE_HEADER + _value(target.path)
+    return head + "\n" + _document([_section(target.jail(), items)])
 
 
 @dataclass
@@ -1509,6 +1589,97 @@ def odoo_source(
     )
 
 
+def parse_jail_file(
+    text: Optional[str],
+) -> Tuple[Optional[str], List[str], str]:
+    """(chemin enregistré, logpaths, backend) d'une prison Odoo gérée.
+
+    Le chemin vient de la ligne WORKSPACE_HEADER (None sans elle : prison
+    d'avant l'en-tête) ; chaque `logpath` perd le « %% » de _path_value ;
+    `backend` est la valeur brute (« auto », « systemd[…] »), « » sans
+    elle. Ne lève jamais.
+    """
+    recorded: Optional[str] = None
+    logpaths: List[str] = []
+    backend = ""
+    for line in (text or "").splitlines():
+        found = _WORKSPACE_HEADER_RE.match(line)
+        if found and recorded is None:
+            recorded = found.group(1)
+            continue
+        found = re.match(r"^\s*(logpath|backend)\s*=\s*(.*?)\s*$", line)
+        if not found:
+            continue
+        if found.group(1) == "backend":
+            backend = found.group(2)
+        elif found.group(2):
+            logpaths.append(found.group(2).replace("%%", "%"))
+    return recorded, logpaths, backend
+
+
+def _jail_of(path: str) -> str:
+    """Le nom de la prison d'un fichier jail.d/<prison>.conf."""
+    name = posixpath.basename(path)
+    return name[: -len(".conf")] if name.endswith(".conf") else name
+
+
+def carried_jails(
+    existing: Optional[Dict[str, str]],
+    seen_paths: Optional[Set[str]],
+    log_exists: Optional[Callable[[str], bool]] = None,
+    forget: Iterable[str] = (),
+) -> Tuple[Dict[str, str], List[Message]]:
+    """({fichier de prison: chemin enregistré}, avertissements) des prisons
+    Odoo à garder pour les workspaces que cette recherche ne voit pas.
+
+    Gardée : une prison Odoo de `existing` dont l'en-tête nomme un chemin
+    ni vu (`seen_paths`) ni oublié (`forget`), et dont chaque `logpath`
+    existe (`log_exists`) — un backend systemd lit le journal et n'en a
+    pas. Un journal disparu empêcherait fail2ban de charger TOUTES ses
+    prisons, sshd comprise : cette prison-là part, avec un avertissement.
+    La décision suit le chemin ENREGISTRÉ, jamais odoo_jail_name, qui
+    dépend des autres noms et coupe le nom à 10 caractères.
+    `seen_paths` None : rien n'est gardé (ancien comportement).
+    """
+    if seen_paths is None:
+        return {}, []
+    exists = log_exists or (lambda _path: True)
+    seen = {posixpath.normpath(p) for p in seen_paths if p}
+    forgotten = {posixpath.normpath(p) for p in forget or () if p}
+    kept: Dict[str, str] = {}
+    warnings: List[Message] = []
+    for path, content in sorted((existing or {}).items()):
+        if not _is_odoo_jail_file(path):
+            continue
+        recorded, logpaths, backend = parse_jail_file(content)
+        if not recorded:
+            continue
+        recorded = posixpath.normpath(recorded)
+        if recorded in seen or recorded in forgotten:
+            continue
+        jail = _jail_of(path)
+        if not backend.startswith("systemd"):
+            dead = [log for log in logpaths if not exists(log)]
+            if dead:
+                warnings.append(
+                    Message(
+                        "fail2ban jail {jail} is removed: its log file {log}"
+                        " no longer exists",
+                        {"jail": jail, "log": dead[0], "path": recorded},
+                    )
+                )
+                continue
+        kept[path] = recorded
+        warnings.append(
+            Message(
+                "fail2ban jail {jail} is kept for {path}, which this search"
+                " does not see",
+                {"jail": jail, "path": recorded},
+            )
+        )
+    return kept, warnings
+
+
 def build_files(
     cfg: Fail2banConfig,
     f2b: Fail2banFacts,
@@ -1517,14 +1688,20 @@ def build_files(
     ssh_ports: List[int],
     controller_ip: Optional[str],
     nginx_planned: bool = False,
+    existing: Optional[Dict[str, str]] = None,
+    seen_paths: Optional[Set[str]] = None,
+    log_exists: Optional[Callable[[str], bool]] = None,
+    forget: Iterable[str] = frozenset(),
 ) -> Tuple[List[ManagedFile], List[str], List[Message]]:
     """(fichiers à écrire, fichiers gérés périmés à retirer, avertissements).
 
     Ordre d'écriture : filtre Odoo, prisons de l'hôte, prisons Odoo,
     fichier local du serveur. Une prison Odoo n'existe que pour une source
     journal ou file, corrections prévues comprises (odoo_source). Le
-    filtre n'est écrit qu'avec une prison Odoo. Périmé : un fichier de
-    `f2b.managed_files` que ce rendu n'écrit plus. `nginx_planned` : voir
+    filtre n'est écrit qu'avec une prison Odoo, écrite ou gardée. Périmé :
+    un fichier de `f2b.managed_files` que ce rendu n'écrit plus et que
+    carried_jails ne garde pas (`existing`, `seen_paths`, `log_exists`,
+    `forget` ; rien n'est gardé sans `cfg.odoo`). `nginx_planned` : voir
     render_host_jails.
     """
     warnings: List[Message] = []
@@ -1539,8 +1716,19 @@ def build_files(
             text = render_odoo_jail(target, source, cfg, banaction, ignoreip)
             path = f"{JAIL_DIR}/{target.jail()}.conf"
             odoo_files.append(ManagedFile(path, text, [target.jail()]))
+    kept: Dict[str, str] = {}
+    if cfg.odoo:
+        kept, notes = carried_jails(existing, seen_paths, log_exists, forget)
+        # Un fichier réécrit ce passage-ci appartient désormais à la cible
+        # qui l'écrit : ni gardé, ni annoncé.
+        rewritten = {f.path for f in odoo_files}
+        kept = {p: r for p, r in kept.items() if p not in rewritten}
+        for message in notes:
+            jail = str(message.params.get("jail"))
+            if posixpath.join(JAIL_DIR, jail + ".conf") not in rewritten:
+                warnings.append(message)
     files: List[ManagedFile] = []
-    if odoo_files:
+    if odoo_files or kept:
         files.append(ManagedFile(ODOO_FILTER_PATH, render_filter(), []))
     host, names, notes = render_host_jails(
         cfg, f2b, banaction, ssh_ports, ignoreip, nginx_planned
@@ -1553,7 +1741,11 @@ def build_files(
     if local is not None:
         files.append(ManagedFile(SERVER_LOCAL_PATH, local, []))
     written = {f.path for f in files}
-    stale = [p for p in f2b.managed_files or [] if p not in written]
+    stale = [
+        p
+        for p in f2b.managed_files or []
+        if p not in written and p not in kept
+    ]
     return files, stale, warnings
 
 

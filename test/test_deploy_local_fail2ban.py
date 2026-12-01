@@ -1034,6 +1034,183 @@ class TestCommands(unittest.TestCase):
         )
 
 
+def _jail_text(path, logpath=None, journal=False):
+    """Une prison Odoo rendue pour `path`, journal ou fichier."""
+    name = path.rstrip("/").rsplit("/", 1)[-1]
+    target = _target(path=path, name=name[:10])
+    if journal:
+        src = LogSource("journal", journalmatch="_SYSTEMD_UNIT=x.service")
+    else:
+        src = LogSource("file", logpath=logpath or path + "/odoo.log")
+    return fail2ban.render_odoo_jail(
+        target, src, Fail2banConfig(), NFT, IGNORE
+    )
+
+
+class TestCarriedJails(unittest.TestCase):
+    """Les prisons d'un workspace que la recherche ne voit pas : gardées
+    par leur chemin ENREGISTRÉ, retirées quand leur journal a disparu."""
+
+    DEMO = "/home/exemple/erplibre_demo"
+    DEV = "/home/exemple/erplibre_dev"
+    DEMO_FILE = fail2ban.JAIL_DIR + "/erplibre-odoo-erplibre_d.conf"
+    DEV_FILE = fail2ban.JAIL_DIR + "/erplibre-odoo-erplibre-2.conf"
+
+    def existing(self, demo_log=None, dev_log=None):
+        return {
+            self.DEMO_FILE: _jail_text(self.DEMO, demo_log),
+            self.DEV_FILE: _jail_text(self.DEV, dev_log),
+        }
+
+    def f2b(self):
+        return _f2b(
+            managed_files=[
+                fail2ban.ODOO_FILTER_PATH,
+                fail2ban.HOST_JAIL_PATH,
+                self.DEMO_FILE,
+                self.DEV_FILE,
+            ]
+        )
+
+    def build(self, targets, seen, **kw):
+        kw.setdefault("existing", self.existing())
+        return fail2ban.build_files(
+            Fail2banConfig(**kw.pop("cfg", {})),
+            self.f2b(),
+            NFT,
+            targets,
+            [22],
+            None,
+            seen_paths=seen,
+            **kw,
+        )
+
+    def test_header_and_parse(self):
+        text = _jail_text(self.DEMO, "/srv/a%b/odoo.log")
+        self.assertTrue(
+            text.startswith("# erplibre-workspace: " + self.DEMO + "\n")
+        )
+        self.assertEqual(
+            fail2ban.parse_jail_file(text),
+            (self.DEMO, ["/srv/a%b/odoo.log"], "auto"),
+        )
+        journal = fail2ban.parse_jail_file(_jail_text(self.DEMO, journal=True))
+        self.assertEqual(journal, (self.DEMO, [], "systemd"))
+        self.assertEqual(fail2ban.parse_jail_file(None), (None, [], ""))
+        old = "# Géré\n# Workspace : /x\n\n[j]\nlogpath = /x/o.log\n"
+        self.assertEqual(
+            fail2ban.parse_jail_file(old), (None, ["/x/o.log"], "")
+        )
+
+    def test_unseen_jail_and_filter_kept(self):
+        # Seul « dev » est vu, et n'a pas de prison ce passage-ci.
+        files, stale, notes = self.build([], {self.DEV})
+        self.assertEqual(stale, [self.DEV_FILE])
+        self.assertIn(fail2ban.ODOO_FILTER_PATH, [f.path for f in files])
+        kept = [m for m in notes if "is kept" in m.key]
+        self.assertEqual(
+            [(m.params["jail"], m.params["path"]) for m in kept],
+            [("erplibre-odoo-erplibre_d", self.DEMO)],
+        )
+
+    def test_colliding_names_keep_the_right_file(self):
+        # « erplibre_demo » et « erplibre_dev » se coupent tous deux en
+        # « erplibre_d » : la décision suit l'en-tête, pas le nom.
+        files, stale, _notes = self.build([], {self.DEMO})
+        self.assertEqual(stale, [self.DEMO_FILE])
+        files, stale, _notes = self.build([], {self.DEMO}, forget={self.DEV})
+        self.assertEqual(
+            stale,
+            [fail2ban.ODOO_FILTER_PATH, self.DEMO_FILE, self.DEV_FILE],
+        )
+        self.assertNotIn(fail2ban.ODOO_FILTER_PATH, [f.path for f in files])
+
+    def test_forget_by_recorded_path(self):
+        _files, stale, notes = self.build([], set(), forget={self.DEMO + "/"})
+        self.assertEqual(stale, [self.DEMO_FILE])
+        self.assertEqual(
+            [m.params["path"] for m in notes if "kept" in m.key], [self.DEV]
+        )
+
+    def test_dead_logpath_dropped_with_warning(self):
+        dead = "/var/log/erplibre/disparu/odoo.log"
+        existing = self.existing(demo_log=dead)
+        _files, stale, notes = self.build(
+            [],
+            set(),
+            existing=existing,
+            log_exists=lambda path: path != dead,
+        )
+        self.assertEqual(stale, [self.DEMO_FILE])
+        removed = [m for m in notes if "no longer exists" in m.key]
+        self.assertEqual(removed[0].params["log"], dead)
+        self.assertEqual(removed[0].params["jail"], "erplibre-odoo-erplibre_d")
+
+    def test_journald_backend_kept_without_log(self):
+        existing = {self.DEMO_FILE: _jail_text(self.DEMO, journal=True)}
+        _files, stale, _notes = self.build(
+            [], set(), existing=existing, log_exists=lambda path: False
+        )
+        self.assertNotIn(self.DEMO_FILE, stale)
+        self.assertIn(self.DEV_FILE, stale)
+
+    def test_odoo_off_header_absent_or_no_seen(self):
+        _files, stale, _ = self.build([], set(), cfg={"odoo": False})
+        self.assertIn(self.DEMO_FILE, stale)
+        self.assertIn(self.DEV_FILE, stale)
+        existing = {self.DEMO_FILE: "[erplibre-odoo-erplibre_d]\n"}
+        _files, stale, _ = self.build([], set(), existing=existing)
+        self.assertIn(self.DEMO_FILE, stale)
+        _files, stale, _ = self.build([], None)
+        self.assertIn(self.DEMO_FILE, stale)
+
+    def test_rewritten_file_is_not_kept(self):
+        target = _target(path=self.DEV, name="erplibre_d")
+        files, stale, notes = self.build([target], {self.DEV})
+        # Sans `taken` semé par le plan, la cible vue réécrit le fichier de
+        # l'autre : il n'est alors ni gardé ni annoncé comme tel.
+        written = [f for f in files if f.path == self.DEMO_FILE]
+        self.assertTrue(
+            written[0].content.startswith("# erplibre-workspace: " + self.DEV)
+        )
+        kept = [m.params["path"] for m in notes if "is kept" in m.key]
+        self.assertEqual(kept, [])
+        self.assertEqual(stale, [self.DEV_FILE])
+
+
+class TestProbeJailFiles(unittest.TestCase):
+    def test_parse_jail_files_and_logs(self):
+        path = fail2ban.JAIL_DIR + "/erplibre-odoo-erplibre_d.conf"
+        text = _jail_text("/home/exemple/erplibre_demo", "/srv/o.log")
+        lines = ["installed=1", "jfile_begin=" + path]
+        lines += text.splitlines() + ["", "jfile_end=" + path]
+        lines += [
+            "log_ok=/srv/o.log",
+            "log_missing=/srv/absent.log",
+            "log_unknown=/srv/ferme/o.log",
+            "jfile_begin=/etc/passwd",
+            "x",
+            "jfile_end=/etc/passwd",
+            "enabled=enabled",
+        ]
+        f2b = fail2ban.parse_probe("\n".join(lines))
+        self.assertEqual(f2b.jail_files, {path: text})
+        self.assertEqual(
+            f2b.log_exists, {"/srv/o.log": True, "/srv/absent.log": False}
+        )
+        # Les lignes « clé = valeur » du fichier ne passent pas pour des
+        # faits de la sonde.
+        self.assertTrue(f2b.enabled)
+        self.assertTrue(f2b.installed)
+
+    def test_script_reads_jail_files_without_sudo(self):
+        script = fail2ban.PROBE_SCRIPT
+        self.assertIn("jfile_begin", script)
+        self.assertIn(fail2ban.JAIL_DIR + "/erplibre-odoo-*.conf", script)
+        line = [x for x in script.splitlines() if "cat --" in x][0]
+        self.assertNotIn("SUDO", line)
+
+
 class TestConfig(unittest.TestCase):
     def test_defaults_and_json(self):
         cfg = Fail2banConfig().validate()
@@ -1058,6 +1235,7 @@ class TestConfig(unittest.TestCase):
                     "fix_log_source",
                     "behind_cdn",
                     "banaction",
+                    "forget",
                 ]
             ),
         )
@@ -1089,6 +1267,8 @@ class TestConfig(unittest.TestCase):
             {"banaction": "a b"},
             {"ignore_ips": ["pas-une-adresse"]},
             {"ignore_ips": "198.51.100.7"},
+            {"forget": ["~/erplibre_demo"]},
+            {"forget": "/home/exemple/erplibre_demo"},
         ):
             with self.subTest(values=values):
                 with self.assertRaises(common.ValidationError):

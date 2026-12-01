@@ -61,7 +61,7 @@ import posixpath
 import re
 import shlex
 from dataclasses import asdict, dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 from xml.sax.saxutils import escape, quoteattr
 
 from .common import (
@@ -69,6 +69,7 @@ from .common import (
     Message,
     MissingDependency,
     ValidationError,
+    check_workspace_path,
     is_valid_port,
 )
 
@@ -1068,7 +1069,9 @@ class FirewallConfig:
 
     `ssh_allow` vide : SSH ouvert à tous (la restriction est désactivée
     par défaut). `web` None : 80/443 ouverts quand il le faut (voir
-    build_rules). `guard_minutes` None : guard_delay choisit.
+    build_rules). `guard_minutes` None : guard_delay choisit. `forget` :
+    chemins de workspaces dont les ports fermés ne sont plus reportés
+    (voir carried_closed), même quand la recherche ne les voit pas.
     """
 
     backend: str = "auto"
@@ -1081,6 +1084,7 @@ class FirewallConfig:
     docker_bind_loopback: bool = True
     ssh_guard: bool = True
     guard_minutes: Optional[int] = None
+    forget: List[str] = field(default_factory=list)
 
     def validate(self) -> "FirewallConfig":
         """Rend self, normalisé sur place ; lève ValidationError.
@@ -1125,6 +1129,12 @@ class FirewallConfig:
                     value=value,
                 )
             self.guard_minutes = minutes
+        forget: List[str] = []
+        for path in self.forget or []:
+            path = check_workspace_path(path)
+            if path not in forget:
+                forget.append(path)
+        self.forget = forget
         return self
 
     def to_dict(self) -> dict:
@@ -1154,6 +1164,8 @@ class FirewallConfig:
             cfg.web = None if data["web"] is None else bool(data["web"])
         if "guard_minutes" in data:
             cfg.guard_minutes = data["guard_minutes"]
+        if "forget" in data:
+            cfg.forget = [str(v) for v in data["forget"] or []]
         return cfg
 
 
@@ -1326,12 +1338,18 @@ def _engine(mode: str, facts) -> dict:
 @dataclass
 class RuleSet:
     """Les règles à appliquer, dans l'ordre de ROLES, puis par port et
-    source."""
+    source.
+
+    `closed_paths` : {chemin du workspace: ports Odoo refusés}, ceux des
+    workspaces vus derrière nginx et ceux reportés d'un état précédent ;
+    l'état enregistré le garde pour la prochaine application.
+    """
 
     backend: str
     ssh_ports: List[int]
     rules: List[FirewallRule]
     web: bool
+    closed_paths: Dict[str, List[int]] = field(default_factory=dict)
 
     def lines(self) -> List[str]:
         return [rule.line() for rule in self.rules]
@@ -1342,7 +1360,79 @@ class RuleSet:
             "ssh_ports": list(self.ssh_ports),
             "rules": [rule.to_dict() for rule in self.rules],
             "web": self.web,
+            "closed_paths": {
+                path: list(ports)
+                for path, ports in sorted(self.closed_paths.items())
+            },
         }
+
+
+def _norm_path(path) -> str:
+    return posixpath.normpath(str(path)) if path else ""
+
+
+def recorded_closed(state: Optional[dict]) -> Dict[str, List[int]]:
+    """Les `closed_paths` d'un fichier d'état, assainis : chemin → ports
+    valides triés ; une entrée illisible est sautée, un état sans la clé
+    rend {}."""
+    closed = (state or {}).get("closed_paths")
+    if not isinstance(closed, dict):
+        return {}
+    result: Dict[str, List[int]] = {}
+    for path, ports in closed.items():
+        if not isinstance(path, str) or not path.startswith("/"):
+            continue
+        if not isinstance(ports, (list, tuple)):
+            continue
+        valid = sorted(
+            {
+                int(p)
+                for p in ports
+                if not isinstance(p, bool) and is_valid_port(p)
+            }
+        )
+        if valid:
+            result[_norm_path(path)] = valid
+    return result
+
+
+def carried_closed(
+    state: Optional[dict],
+    workspaces: List["WorkspaceExposure"],
+    forget: Iterable[str] = (),
+    keep_open: Iterable[int] = (),
+) -> Tuple[Dict[str, List[int]], List[Message]]:
+    """({chemin: ports}, avertissements) des refus Odoo à garder pour les
+    workspaces que cette recherche ne voit pas.
+
+    Pris dans `state["closed_paths"]` (chemin ENREGISTRÉ, jamais un nom
+    recalculé) ; un chemin vu (`ws.path`) ou oublié (`forget`) n'est pas
+    reporté, ni un port qu'un workspace vu déclare (ses propres règles
+    décident) ou que `keep_open` garde ouvert (SSH, 80/443). Fermer reste
+    le défaut sûr : un report ne fait que maintenir un refus déjà posé.
+    Chaque chemin reporté vaut un avertissement qui porte `path`.
+    """
+    seen = {_norm_path(ws.path) for ws in workspaces or []}
+    seen_ports = {int(p) for ws in workspaces or [] for p in ws.ports}
+    forgotten = {_norm_path(p) for p in forget or () if p}
+    kept_open = {int(p) for p in keep_open or ()}
+    carried: Dict[str, List[int]] = {}
+    warnings: List[Message] = []
+    for path, ports in sorted(recorded_closed(state).items()):
+        if path in seen or path in forgotten:
+            continue
+        ports = [p for p in ports if p not in seen_ports | kept_open]
+        if not ports:
+            continue
+        carried[path] = ports
+        warnings.append(
+            Message(
+                "Odoo ports {ports} stay closed for {path}, which this"
+                " search does not see",
+                {"ports": ", ".join(str(p) for p in ports), "path": path},
+            )
+        )
+    return carried, warnings
 
 
 def _rule_order(rule: FirewallRule):
@@ -1368,11 +1458,13 @@ def build_rules(
     backend: str,
     workspaces: List[WorkspaceExposure],
     ssh: List[int],
+    carried: Optional[Dict[str, List[int]]] = None,
 ) -> Tuple[RuleSet, List[Message]]:
     """(règles, avertissements) pour `backend`.
 
     - odoo-closed : refus de chaque port d'un workspace derrière nginx
-      (close_odoo_ports) ;
+      (close_odoo_ports), et de chaque port de `carried` (carried_closed :
+      workspaces qu'une recherche plus étroite ne voit pas) ;
     - ssh : chaque port SSH, depuis chaque réseau de ssh_allow ou de
       partout ; ssh-deny : refus de ces ports, seulement avec ssh_allow
       (une règle étrangère qui ouvre SSH passe après) ;
@@ -1394,11 +1486,21 @@ def build_rules(
         if rule not in rules:
             rules.append(rule)
 
+    closed_paths: Dict[str, List[int]] = {}
     if cfg.close_odoo_ports:
         for ws in workspaces:
             if ws.behind_nginx:
                 for port in ws.ports:
                     add(FirewallRule("odoo-closed", "deny", port))
+                if ws.ports:
+                    path = _norm_path(ws.path)
+                    closed_paths[path] = sorted(
+                        set(closed_paths.get(path, [])) | set(ws.ports)
+                    )
+        for path, ports in sorted((carried or {}).items()):
+            for port in ports:
+                add(FirewallRule("odoo-closed", "deny", int(port)))
+            closed_paths.setdefault(path, sorted(int(p) for p in ports))
     sources = list(cfg.ssh_allow) or [None]
     for port in ssh:
         for source in sources:
@@ -1521,7 +1623,8 @@ def build_rules(
         )
         if backend == "ufw":
             warnings.extend(_foreign_ssh_warnings(fw, rules, ssh))
-    return RuleSet(backend, list(ssh), rules, web), warnings
+    ruleset = RuleSet(backend, list(ssh), rules, web, closed_paths)
+    return ruleset, warnings
 
 
 def _publish_warning(ws: WorkspaceExposure, port: int) -> Message:
@@ -2332,6 +2435,9 @@ def state_content(
 ) -> str:
     """Le JSON de STATE_PATH. Sans horodatage : même entrée, même texte.
 
+    `closed_paths` garde, par workspace, les ports Odoo refusés : la
+    prochaine application les reporte pour un workspace qu'elle ne voit
+    pas (carried_closed). Un lecteur tolère son absence (schéma 1).
     `enabled_by_us` reste vrai d'une application à l'autre, et devient
     vrai quand l'outil était vu inactif avant celle-ci ; un état inconnu
     (None) ne compte pas : on ne désactive jamais ce qu'on n'a pas vu
@@ -2355,6 +2461,10 @@ def state_content(
         "kept_foreign": list(kept_foreign),
         "enabled_by_us": enabled_by_us,
         "previous_default_incoming": previous,
+        "closed_paths": {
+            path: sorted(ports)
+            for path, ports in sorted(ruleset.closed_paths.items())
+        },
     }
     return json.dumps(data, indent=2, sort_keys=True) + "\n"
 
@@ -2443,6 +2553,13 @@ def status_lines(fw: FirewallFacts) -> List[Message]:
     if count is not None:
         lines.append(
             Message("ERPLibre firewall rules: {count}", {"count": count})
+        )
+    for path, ports in sorted(recorded_closed(fw.state).items()):
+        lines.append(
+            Message(
+                "Odoo ports closed for {path}: {ports}",
+                {"path": path, "ports": ", ".join(str(p) for p in ports)},
+            )
         )
     if fw.rollback_armed is True:
         lines.append(Message("An SSH guard rollback is pending"))

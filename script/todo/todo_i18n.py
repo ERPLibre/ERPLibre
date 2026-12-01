@@ -34705,6 +34705,585 @@ TRANSLATIONS = {
         "fr": "{path} a besoin d'une correction de sécurité : lancez Déploiement local - Pare-feu ou fail2ban",
         "en": "{path} needs a security fix: run Local deploy - Firewall or fail2ban",
     },
+    # Déploiement local — assistant : cible locale ou SSH choisie dans le
+    # terminal, sondes, vérification de l'accès externe
+    # (deploy_local_menu.py).
+    "Checks": {
+        "fr": "Vérifications",
+        "en": "Checks",
+    },
+    "Local deploy - Inspect host (probes)": {
+        "fr": "🔬 Déploiement local - Inspecter l'hôte (sondes)",
+        "en": "🔬 Local deploy - Inspect host (probes)",
+    },
+    "Local deploy - Check external access": {
+        "fr": "🌐 Déploiement local - Vérifier l'accès externe",
+        "en": "🌐 Local deploy - Check external access",
+    },
+    "Search roots reset for {target}": {
+        "fr": "Répertoires de recherche réinitialisés pour {target}",
+        "en": "Search roots reset for {target}",
+    },
+    "Keep the current target: {target}": {
+        "fr": "Garder la cible actuelle : {target}",
+        "en": "Keep the current target: {target}",
+    },
+    "Deployment target": {
+        "fr": "Cible du déploiement",
+        "en": "Deployment target",
+    },
+    "The probes failed": {
+        "fr": "Les sondes ont échoué",
+        "en": "The probes failed",
+    },
+    "Retry": {
+        "fr": "Réessayer",
+        "en": "Retry",
+    },
+    "Change target": {
+        "fr": "Changer de cible",
+        "en": "Change target",
+    },
+    "Check the external access now?": {
+        "fr": "Vérifier l'accès externe maintenant ?",
+        "en": "Check the external access now?",
+    },
+    "Probing {target}…": {
+        "fr": "Sondes de {target}…",
+        "en": "Probing {target}…",
+    },
+    "Probes done: {blocks} blocking, {warnings} warning(s)": {
+        "fr": "Sondes terminées : {blocks} bloquant(s), {warnings} avertissement(s)",
+        "en": "Probes done: {blocks} blocking, {warnings} warning(s)",
+    },
+    "Checking the external access of {target}…": {
+        "fr": "Vérification de l'accès externe de {target}…",
+        "en": "Checking the external access of {target}…",
+    },
+    "Domains to check (comma separated)": {
+        "fr": "Domaines à vérifier (séparés par des virgules)",
+        "en": "Domains to check (comma separated)",
+    },
+    "Workspaces searched in {roots}": {
+        "fr": "Workspaces cherchés dans {roots}",
+        "en": "Workspaces searched in {roots}",
+    },
+    "Forget {path}? Its Odoo ports reopen / its jail is removed": {
+        "fr": "Oublier {path} ? Ses ports Odoo se rouvrent / sa prison est retirée",
+        "en": "Forget {path}? Its Odoo ports reopen / its jail is removed",
+    },
+    # Déploiement local — assistant : vue d'ensemble, onglet Sondes,
+    # choix de la branche (deploy_local_form.py).
+    "Branch list unknown: type the branch name": {
+        "fr": "Liste des branches inconnue : tapez le nom de la branche",
+        "en": "Branch list unknown: type the branch name",
+    },
+    "Category": {
+        "fr": "Catégorie",
+        "en": "Category",
+    },
+    "Item": {
+        "fr": "Élément",
+        "en": "Item",
+    },
+    "Message": {
+        "fr": "Message",
+        "en": "Message",
+    },
+    "No probe report": {
+        "fr": "Aucun rapport de sondes",
+        "en": "No probe report",
+    },
+    "Other branch (type it)": {
+        "fr": "Autre branche (à taper)",
+        "en": "Other branch (type it)",
+    },
+    "Probes": {
+        "fr": "Sondes",
+        "en": "Probes",
+    },
+    "Probes of {target}": {
+        "fr": "Sondes de {target}",
+        "en": "Probes of {target}",
+    },
+    "Re-run probes": {
+        "fr": "Relancer les sondes",
+        "en": "Re-run probes",
+    },
+    "Value": {
+        "fr": "Valeur",
+        "en": "Value",
+    },
+    "{branch} (suggested for {arch})": {
+        "fr": "{branch} (suggérée pour {arch})",
+        "en": "{branch} (suggested for {arch})",
+    },
+    # Déploiement local — sondes et suivi : clés du moteur (probe.py,
+    # workspace.py, firewall.py, fail2ban.py, plan.py, __main__.py).
+    "AI tools": {
+        "fr": "Outils IA",
+        "en": "AI tools",
+    },
+    "Automatic security updates are not enabled": {
+        "fr": "Les mises à jour de sécurité automatiques ne sont pas activées",
+        "en": "Automatic security updates are not enabled",
+    },
+    "Branch {branch} does not exist in {url}": {
+        "fr": "La branche {branch} n'existe pas dans {url}",
+        "en": "Branch {branch} does not exist in {url}",
+    },
+    "Branch {branch} does not mention {arch}": {
+        "fr": "La branche {branch} ne mentionne pas {arch}",
+        "en": "Branch {branch} does not mention {arch}",
+    },
+    "Branch {branch} does not offer Odoo {version}": {
+        "fr": "La branche {branch} ne propose pas Odoo {version}",
+        "en": "Branch {branch} does not offer Odoo {version}",
+    },
+    "Build tools missing on the host: {tools}": {
+        "fr": "Outils de compilation absents de l'hôte : {tools}",
+        "en": "Build tools missing on the host: {tools}",
+    },
+    "Building the image on {arch} needs base images for that architecture": {
+        "fr": "Construire l'image sur {arch} demande des images de base pour cette architecture",
+        "en": "Building the image on {arch} needs base images for that architecture",
+    },
+    "Cannot check the answers: {error}": {
+        "fr": "Impossible de vérifier les réponses : {error}",
+        "en": "Cannot check the answers: {error}",
+    },
+    "Cannot list the branches of {url}: {reason}": {
+        "fr": "Impossible de lister les branches de {url} : {reason}",
+        "en": "Cannot list the branches of {url}: {reason}",
+    },
+    "Cannot list the listening ports on the host": {
+        "fr": "Impossible de lister les ports en écoute sur l'hôte",
+        "en": "Cannot list the listening ports on the host",
+    },
+    "Cannot read the SSH server settings without root": {
+        "fr": "Impossible de lire les réglages du serveur SSH sans root",
+        "en": "Cannot read the SSH server settings without root",
+    },
+    "Cannot tell whether the firewall is active without root": {
+        "fr": "Impossible de savoir si le pare-feu est actif sans root",
+        "en": "Cannot tell whether the firewall is active without root",
+    },
+    "Certbot e-mail missing": {
+        "fr": "Courriel de certbot manquant",
+        "en": "Certbot e-mail missing",
+    },
+    "Certificate path missing": {
+        "fr": "Chemin du certificat manquant",
+        "en": "Certificate path missing",
+    },
+    "Changed since the probes ({what}): re-run probes": {
+        "fr": "Modifié depuis les sondes ({what}) : relancez les sondes",
+        "en": "Changed since the probes ({what}): re-run probes",
+    },
+    "Check that the image {image} exists for {arch}": {
+        "fr": "Vérifiez que l'image {image} existe pour {arch}",
+        "en": "Check that the image {image} exists for {arch}",
+    },
+    "Checked from the target itself: a cloud firewall or NAT may answer differently from outside": {
+        "fr": "Vérifié depuis la cible elle-même : un pare-feu de nuage ou un NAT peut répondre autrement depuis l'extérieur",
+        "en": "Checked from the target itself: a cloud firewall or NAT may answer differently from outside",
+    },
+    "Checking HTTPS of {domain}…": {
+        "fr": "Vérification HTTPS de {domain}…",
+        "en": "Checking HTTPS of {domain}…",
+    },
+    "Checking the Cloudflare token…": {
+        "fr": "Vérification du jeton Cloudflare…",
+        "en": "Checking the Cloudflare token…",
+    },
+    "Checking the KeePass vault…": {
+        "fr": "Vérification du coffre KeePass…",
+        "en": "Checking the KeePass vault…",
+    },
+    "Checking the ports of {address}…": {
+        "fr": "Vérification des ports de {address}…",
+        "en": "Checking the ports of {address}…",
+    },
+    "Cloudflare .ini file missing on the host: {path}": {
+        "fr": "Fichier .ini Cloudflare absent de l'hôte : {path}",
+        "en": "Cloudflare .ini file missing on the host: {path}",
+    },
+    "Cloudflare cannot reach the origin of {domain}: HTTP {status}": {
+        "fr": "Cloudflare ne joint pas l'origine de {domain} : HTTP {status}",
+        "en": "Cloudflare cannot reach the origin of {domain}: HTTP {status}",
+    },
+    "DNS and Cloudflare": {
+        "fr": "DNS et Cloudflare",
+        "en": "DNS and Cloudflare",
+    },
+    "Deployment mode missing": {
+        "fr": "Mode de déploiement manquant",
+        "en": "Deployment mode missing",
+    },
+    "Docker image missing": {
+        "fr": "Image Docker manquante",
+        "en": "Docker image missing",
+    },
+    "Domain missing": {
+        "fr": "Domaine manquant",
+        "en": "Domain missing",
+    },
+    "External access": {
+        "fr": "Accès externe",
+        "en": "External access",
+    },
+    "Fix the blocking items first": {
+        "fr": "Corrigez d'abord les éléments bloquants",
+        "en": "Fix the blocking items first",
+    },
+    "Git branch": {
+        "fr": "Branche git",
+        "en": "Git branch",
+    },
+    "Git repository URL missing": {
+        "fr": "URL du dépôt git manquante",
+        "en": "Git repository URL missing",
+    },
+    "HTTP port missing": {
+        "fr": "Port HTTP manquant",
+        "en": "HTTP port missing",
+    },
+    "IPv4 address of the DNS record missing": {
+        "fr": "Adresse IPv4 de l'enregistrement DNS manquante",
+        "en": "IPv4 address of the DNS record missing",
+    },
+    "KeePass entry not found: {entry}": {
+        "fr": "Entrée KeePass introuvable : {entry}",
+        "en": "KeePass entry not found: {entry}",
+    },
+    "KeePass vault": {
+        "fr": "Coffre KeePass",
+        "en": "KeePass vault",
+    },
+    "KeePass vault not found: {path}": {
+        "fr": "Coffre KeePass introuvable : {path}",
+        "en": "KeePass vault not found: {path}",
+    },
+    "KeePass vault not readable: {path}": {
+        "fr": "Coffre KeePass illisible : {path}",
+        "en": "KeePass vault not readable: {path}",
+    },
+    "Key path missing": {
+        "fr": "Chemin de la clé manquant",
+        "en": "Key path missing",
+    },
+    "Listing the branches of {url}…": {
+        "fr": "Liste des branches de {url}…",
+        "en": "Listing the branches of {url}…",
+    },
+    "Little free disk space for {path}: {free} MiB": {
+        "fr": "Peu d'espace disque libre pour {path} : {free} Mio",
+        "en": "Little free disk space for {path}: {free} MiB",
+    },
+    "Little memory on the host: {ram} MiB": {
+        "fr": "Peu de mémoire sur l'hôte : {ram} Mio",
+        "en": "Little memory on the host: {ram} MiB",
+    },
+    "Longpolling port missing": {
+        "fr": "Port longpolling manquant",
+        "en": "Longpolling port missing",
+    },
+    "Neither Docker nor Podman is installed on the host": {
+        "fr": "Ni Docker ni Podman n'est installé sur l'hôte",
+        "en": "Neither Docker nor Podman is installed on the host",
+    },
+    "Neither curl nor wget is installed on the host": {
+        "fr": "Ni curl ni wget n'est installé sur l'hôte",
+        "en": "Neither curl nor wget is installed on the host",
+    },
+    "Networks allowed to reach SSH missing": {
+        "fr": "Réseaux autorisés à joindre SSH manquants",
+        "en": "Networks allowed to reach SSH missing",
+    },
+    "No DNS record for {name}": {
+        "fr": "Aucun enregistrement DNS pour {name}",
+        "en": "No DNS record for {name}",
+    },
+    "No KeePass vault configured": {
+        "fr": "Aucun coffre KeePass configuré",
+        "en": "No KeePass vault configured",
+    },
+    "No active firewall on the host": {
+        "fr": "Aucun pare-feu actif sur l'hôte",
+        "en": "No active firewall on the host",
+    },
+    "No concrete domain to check": {
+        "fr": "Aucun domaine concret à vérifier",
+        "en": "No concrete domain to check",
+    },
+    "No known automatic update mechanism for {os}": {
+        "fr": "Aucun mécanisme connu de mises à jour automatiques pour {os}",
+        "en": "No known automatic update mechanism for {os}",
+    },
+    "No prebuilt wheels for {arch}: the install compiles, and needs {tools}": {
+        "fr": "Aucun wheel précompilé pour {arch} : l'installation compile et a besoin de {tools}",
+        "en": "No prebuilt wheels for {arch}: the install compiles, and needs {tools}",
+    },
+    "No public address to check": {
+        "fr": "Aucune adresse publique à vérifier",
+        "en": "No public address to check",
+    },
+    "No public address to check: the SSH and Odoo checks are skipped": {
+        "fr": "Aucune adresse publique à vérifier : les vérifications SSH et Odoo sont sautées",
+        "en": "No public address to check: the SSH and Odoo checks are skipped",
+    },
+    "No published Docker image for {arch} (Odoo {version}): choose git clone or build the image": {
+        "fr": "Aucune image Docker publiée pour {arch} (Odoo {version}) : choisissez git clone ou construisez l'image",
+        "en": "No published Docker image for {arch} (Odoo {version}): choose git clone or build the image",
+    },
+    "Not enough free disk space for {path}: {free} MiB (at least {minimum} MiB)": {
+        "fr": "Pas assez d'espace disque libre pour {path} : {free} Mio (au moins {minimum} Mio)",
+        "en": "Not enough free disk space for {path}: {free} MiB (at least {minimum} MiB)",
+    },
+    "Odoo port {port} answers from outside on {address}": {
+        "fr": "Le port Odoo {port} répond depuis l'extérieur sur {address}",
+        "en": "Odoo port {port} answers from outside on {address}",
+    },
+    "Odoo version missing": {
+        "fr": "Version d'Odoo manquante",
+        "en": "Odoo version missing",
+    },
+    "Port 80 does not answer on {address}": {
+        "fr": "Le port 80 ne répond pas sur {address}",
+        "en": "Port 80 does not answer on {address}",
+    },
+    "Port {port} answers on {address} but not with an SSH banner": {
+        "fr": "Le port {port} répond sur {address}, mais pas avec une bannière SSH",
+        "en": "Port {port} answers on {address} but not with an SSH banner",
+    },
+    "Probing the host…": {
+        "fr": "Sonde de l'hôte…",
+        "en": "Probing the host…",
+    },
+    "Reading the firewall and fail2ban state…": {
+        "fr": "Lecture de l'état du pare-feu et de fail2ban…",
+        "en": "Reading the firewall and fail2ban state…",
+    },
+    "Reading the host facts…": {
+        "fr": "Lecture des faits de l'hôte…",
+        "en": "Reading the host facts…",
+    },
+    "Reading the public address of the host…": {
+        "fr": "Lecture de l'adresse publique de l'hôte…",
+        "en": "Reading the public address of the host…",
+    },
+    "SELinux is enforcing: nginx needs the httpd_can_network_connect boolean to reach Odoo": {
+        "fr": "SELinux est en mode enforcing : nginx a besoin du booléen httpd_can_network_connect pour joindre Odoo",
+        "en": "SELinux is enforcing: nginx needs the httpd_can_network_connect boolean to reach Odoo",
+    },
+    "SSH accepts password logins": {
+        "fr": "SSH accepte les connexions par mot de passe",
+        "en": "SSH accepts password logins",
+    },
+    "SSH accepts root logins": {
+        "fr": "SSH accepte les connexions de root",
+        "en": "SSH accepts root logins",
+    },
+    "SSH port {port} does not answer on {address}: a cloud security group or a firewall drops it": {
+        "fr": "Le port SSH {port} ne répond pas sur {address} : un groupe de sécurité de nuage ou un pare-feu le bloque",
+        "en": "SSH port {port} does not answer on {address}: a cloud security group or a firewall drops it",
+    },
+    "SSH port {port} refuses connections on {address}": {
+        "fr": "Le port SSH {port} refuse les connexions sur {address}",
+        "en": "SSH port {port} refuses connections on {address}",
+    },
+    "SSL / DNS": {
+        "fr": "SSL / DNS",
+        "en": "SSL / DNS",
+    },
+    "Skipped: listing the branches timed out": {
+        "fr": "Sauté : la liste des branches a dépassé son délai",
+        "en": "Skipped: listing the branches timed out",
+    },
+    "Skipped: the Cloudflare checks took too long": {
+        "fr": "Sauté : les vérifications Cloudflare ont pris trop de temps",
+        "en": "Skipped: the Cloudflare checks took too long",
+    },
+    "Suggested branch for {arch}: {branch}": {
+        "fr": "Branche suggérée pour {arch} : {branch}",
+        "en": "Suggested branch for {arch}: {branch}",
+    },
+    "Switching the branch of {path} needs the install step": {
+        "fr": "Changer la branche de {path} demande l'étape d'installation",
+        "en": "Switching the branch of {path} needs the install step",
+    },
+    "The Cloudflare token is rejected by Cloudflare": {
+        "fr": "Cloudflare refuse le jeton Cloudflare",
+        "en": "The Cloudflare token is rejected by Cloudflare",
+    },
+    "The DNS record points to {address}, the host's public address is {public}": {
+        "fr": "L'enregistrement DNS pointe vers {address}, l'adresse publique de l'hôte est {public}",
+        "en": "The DNS record points to {address}, the host's public address is {public}",
+    },
+    "The KeePass vault is locked": {
+        "fr": "Le coffre KeePass est verrouillé",
+        "en": "The KeePass vault is locked",
+    },
+    "The KeePass vault is locked: the token will be asked in the terminal": {
+        "fr": "Le coffre KeePass est verrouillé : le jeton sera demandé dans le terminal",
+        "en": "The KeePass vault is locked: the token will be asked in the terminal",
+    },
+    "The SSH address of the target goes through a proxy jump: checking its public address {address}": {
+        "fr": "L'adresse SSH de la cible passe par un rebond : vérification de son adresse publique {address}",
+        "en": "The SSH address of the target goes through a proxy jump: checking its public address {address}",
+    },
+    "The SSH address of the target is private: checking its public address {address}": {
+        "fr": "L'adresse SSH de la cible est privée : vérification de son adresse publique {address}",
+        "en": "The SSH address of the target is private: checking its public address {address}",
+    },
+    "The SSH address of the target does not resolve: checking its public address {address}": {
+        "fr": "L'adresse SSH de la cible ne se résout pas : vérification de son adresse publique {address}",
+        "en": "The SSH address of the target does not resolve: checking its public address {address}",
+    },
+    "The branch list was read from this machine: the host needs its own access to {url}": {
+        "fr": "La liste des branches a été lue depuis ce poste : l'hôte a besoin de son propre accès à {url}",
+        "en": "The branch list was read from this machine: the host needs its own access to {url}",
+    },
+    "The certbot dns-cloudflare plugin is not installed on the host": {
+        "fr": "Le greffon dns-cloudflare de certbot n'est pas installé sur l'hôte",
+        "en": "The certbot dns-cloudflare plugin is not installed on the host",
+    },
+    "The certificate of {domain} expires in {days} days": {
+        "fr": "Le certificat de {domain} expire dans {days} jours",
+        "en": "The certificate of {domain} expires in {days} days",
+    },
+    "The certificate of {domain} is not valid: {reason}": {
+        "fr": "Le certificat de {domain} n'est pas valide : {reason}",
+        "en": "The certificate of {domain} is not valid: {reason}",
+    },
+    "The database manager is open without a master password": {
+        "fr": "Le gestionnaire de bases est ouvert sans mot de passe maître",
+        "en": "The database manager is open without a master password",
+    },
+    "The default branch does not mention {arch}": {
+        "fr": "La branche par défaut ne mentionne pas {arch}",
+        "en": "The default branch does not mention {arch}",
+    },
+    "The public address of the host is unknown": {
+        "fr": "L'adresse publique de l'hôte est inconnue",
+        "en": "The public address of the host is unknown",
+    },
+    "This machine and the target share the public address {address}: the check goes through the same NAT": {
+        "fr": "Ce poste et la cible partagent l'adresse publique {address} : la vérification passe par le même NAT",
+        "en": "This machine and the target share the public address {address}: the check goes through the same NAT",
+    },
+    "Token accepted for zone {zone}": {
+        "fr": "Jeton accepté pour la zone {zone}",
+        "en": "Token accepted for zone {zone}",
+    },
+    "Workspace directory missing": {
+        "fr": "Répertoire du workspace manquant",
+        "en": "Workspace directory missing",
+    },
+    "curl is not installed on the host: the DNS record step needs it": {
+        "fr": "curl n'est pas installé sur l'hôte : l'étape de l'enregistrement DNS en a besoin",
+        "en": "curl is not installed on the host: the DNS record step needs it",
+    },
+    "fail2ban is not running on the host": {
+        "fr": "fail2ban ne tourne pas sur l'hôte",
+        "en": "fail2ban is not running on the host",
+    },
+    "sudo asks for a password on {target}: the plan runs in the terminal": {
+        "fr": "sudo demande un mot de passe sur {target} : le plan tourne dans le terminal",
+        "en": "sudo asks for a password on {target}: the plan runs in the terminal",
+    },
+    "{count} answer(s) missing": {
+        "fr": "{count} réponse(s) manquante(s)",
+        "en": "{count} answer(s) missing",
+    },
+    "{count} branch(es) in {url}": {
+        "fr": "{count} branche(s) dans {url}",
+        "en": "{count} branch(es) in {url}",
+    },
+    "{domain} answers HTTP {status}": {
+        "fr": "{domain} répond HTTP {status}",
+        "en": "{domain} answers HTTP {status}",
+    },
+    "{domain} answers through Cloudflare": {
+        "fr": "{domain} répond à travers Cloudflare",
+        "en": "{domain} answers through Cloudflare",
+    },
+    "{domain} does not answer on HTTPS: {reason}": {
+        "fr": "{domain} ne répond pas en HTTPS : {reason}",
+        "en": "{domain} does not answer on HTTPS: {reason}",
+    },
+    "{name} is proxied by Cloudflare": {
+        "fr": "{name} passe par le proxy de Cloudflare",
+        "en": "{name} is proxied by Cloudflare",
+    },
+    "{name} points to {current}, not to the host ({public})": {
+        "fr": "{name} pointe vers {current}, pas vers l'hôte ({public})",
+        "en": "{name} points to {current}, not to the host ({public})",
+    },
+    "{path} is already a workspace: the plan reconfigures it": {
+        "fr": "{path} est déjà un workspace : le plan le reconfigure",
+        "en": "{path} is already a workspace: the plan reconfigures it",
+    },
+    "{path} is on {current}: the plan switches it to {branch}": {
+        "fr": "{path} est sur {current} : le plan le bascule sur {branch}",
+        "en": "{path} is on {current}: the plan switches it to {branch}",
+    },
+    "{path} is outside the searched roots: later firewall and fail2ban runs will not see it": {
+        "fr": "{path} est hors des racines cherchées : le pare-feu et fail2ban ne le verront pas lors des prochains passages",
+        "en": "{path} is outside the searched roots: later firewall and fail2ban runs will not see it",
+    },
+    "{tool} is not installed on the host": {
+        "fr": "{tool} n'est pas installé sur l'hôte",
+        "en": "{tool} is not installed on the host",
+    },
+    "(unmanaged)": {
+        "fr": "(non géré)",
+        "en": "(unmanaged)",
+    },
+    "Nothing to check: give a domain or a workspace": {
+        "fr": "Rien à vérifier : donnez un domaine ou un workspace",
+        "en": "Nothing to check: give a domain or a workspace",
+    },
+    "Odoo ports closed for {path}: {ports}": {
+        "fr": "Ports Odoo fermés pour {path} : {ports}",
+        "en": "Odoo ports closed for {path}: {ports}",
+    },
+    "Odoo ports {ports} stay closed for {path}, which this search does not see": {
+        "fr": "Les ports Odoo {ports} restent fermés pour {path}, que cette recherche ne voit pas",
+        "en": "Odoo ports {ports} stay closed for {path}, which this search does not see",
+    },
+    "Switch {path} to branch {branch}": {
+        "fr": "Passer {path} sur la branche {branch}",
+        "en": "Switch {path} to branch {branch}",
+    },
+    "fail2ban jail {jail} is kept for {path}, which this search does not see": {
+        "fr": "La prison fail2ban {jail} est gardée pour {path}, que cette recherche ne voit pas",
+        "en": "fail2ban jail {jail} is kept for {path}, which this search does not see",
+    },
+    "fail2ban jail {jail} is removed: its log file {log} no longer exists": {
+        "fr": "La prison fail2ban {jail} est retirée : son journal {log} n'existe plus",
+        "en": "fail2ban jail {jail} is removed: its log file {log} no longer exists",
+    },
+    "Branch list read for another repository: type the branch name, or re-run the probes": {
+        "fr": "Liste des branches lue pour un autre dépôt : tapez le nom de la branche, ou relancez les sondes",
+        "en": "Branch list read for another repository: type the branch name, or re-run the probes",
+    },
+    "Cannot confirm a published Docker image for {arch}: git clone is the safe choice": {
+        "fr": "Aucune image Docker publiée ne se confirme pour {arch} : le clone git est le choix sûr",
+        "en": "Cannot confirm a published Docker image for {arch}: git clone is the safe choice",
+    },
+    "Cannot list the branches of {url}: invalid URL": {
+        "fr": "Impossible de lister les branches de {url} : URL invalide",
+        "en": "Cannot list the branches of {url}: invalid URL",
+    },
+    "Cannot list the branches of {url}: no answer in time": {
+        "fr": "Impossible de lister les branches de {url} : aucune réponse à temps",
+        "en": "Cannot list the branches of {url}: no answer in time",
+    },
+    "No SSH server listens on port 22 of the target: SSH is not checked": {
+        "fr": "Aucun serveur SSH n'écoute sur le port 22 de la cible : SSH n'est pas vérifié",
+        "en": "No SSH server listens on port 22 of the target: SSH is not checked",
+    },
 }
 
 

@@ -1376,5 +1376,66 @@ class TestSecurityRunner(unittest.TestCase):
         )
 
 
+class TestConnexionEtTerminal(unittest.TestCase):
+    """alive() et sudo_needs_terminal() : jamais de question, jamais de
+    vraie connexion (popen factice)."""
+
+    def ssh(self, popen, **kw):
+        kw.setdefault("sudo_mode", "nopasswd")
+        return R.SshRunner(
+            "203.0.113.10",
+            user="exemple",
+            port=2222,
+            popen=popen,
+            control_dir="/tmp/ctl-demo",
+            **kw,
+        )
+
+    def test_local_toujours_vivant(self):
+        popen = FakePopen(default={"rc": 255})
+        self.assertTrue(R.LocalRunner(popen=popen).alive())
+        self.assertEqual([], popen.calls)
+
+    def test_ssh_alive_check_sans_question(self):
+        popen = FakePopen()
+        self.assertTrue(self.ssh(popen).alive())
+        call = popen.calls[0]
+        self.assertEqual(
+            call.argv[-4:], ["-O", "check", "--", "exemple@203.0.113.10"]
+        )
+        self.assertIn("-O", call.argv)
+        self.assertIn("BatchMode=yes", call.argv)
+        for name in ("stdin", "stdout", "stderr"):
+            self.assertIs(call.kwargs[name], subprocess.DEVNULL)
+
+    def test_ssh_alive_faux_sur_echec(self):
+        self.assertFalse(self.ssh(FakePopen(default={"rc": 255})).alive())
+        popen = FakePopen(default={"hang": True})
+        self.assertFalse(self.ssh(popen).alive())
+        self.assertTrue(popen.calls[0].killed)
+        popen = FakePopen(script=[(["ssh"], FileNotFoundError("ssh"))])
+        self.assertFalse(self.ssh(popen).alive())
+
+    def test_local_sudo_needs_terminal(self):
+        with mock.patch.object(R.os, "geteuid", return_value=1000):
+            runner = R.LocalRunner(popen=FakePopen())
+            self.assertFalse(runner.sudo_needs_terminal())
+            runner = R.LocalRunner(popen=FakePopen(default={"rc": 1}))
+            self.assertTrue(runner.sudo_needs_terminal())
+        with mock.patch.object(R.os, "geteuid", return_value=0):
+            popen = FakePopen(default={"rc": 1})
+            self.assertFalse(R.LocalRunner(popen=popen).sudo_needs_terminal())
+
+    def test_ssh_sudo_needs_terminal_selon_le_mode(self):
+        popen = FakePopen(default={"rc": 0})
+        self.assertTrue(self.ssh(popen, sudo_mode="tty").sudo_needs_terminal())
+        # Un ticket sudo encore valide ne change rien : le mode décide.
+        self.assertEqual([], popen.calls)
+        runner = self.ssh(FakePopen(default={"rc": 1}))
+        self.assertFalse(runner.sudo_needs_terminal())
+        popen = FakePopen(default={"out": "user=exemple\nsudo_nopasswd=0\n"})
+        self.assertTrue(self.ssh(popen, sudo_mode=None).sudo_needs_terminal())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -660,5 +660,421 @@ class TestSecurityCommands(CliCase):
         self.assertIn("lines", data["security"])
 
 
+class TestRootsAndForget(TestSecurityCommands):
+    """--root et --depth atteignent la découverte ; --forget la config."""
+
+    def test_root_and_depth_reach_discover(self):
+        rc, _out, err = self.main(
+            "firewall", "plan", "--root", "~/git/erplibre*", "--depth", "2"
+        )
+        self.assertEqual(0, rc, err)
+        kwargs = workspace.discover.call_args.kwargs
+        self.assertEqual(["~/git/erplibre*"], kwargs["roots"])
+        self.assertEqual(2, kwargs["depth"])
+        # Cible locale : le checkout qui fait tourner le moteur est exclu.
+        self.assertEqual([os.path.realpath(P.ENGINE_ROOT)], kwargs["exclude"])
+        rc, _out, err = self.main("fail2ban", "plan")
+        self.assertEqual(0, rc, err)
+        kwargs = workspace.discover.call_args.kwargs
+        self.assertIsNone(kwargs["roots"])
+        self.assertEqual(1, kwargs["depth"])
+
+    def test_every_discovering_command_takes_roots(self):
+        parser = cli.build_parser()
+        for argv in (
+            ["plan", "deploy"],
+            ["apply", "deploy"],
+            ["firewall", "plan"],
+            ["fail2ban", "plan"],
+            ["ports", WS, "--http", "8069", "--longpolling", "8072"],
+            ["probe"],
+        ):
+            args = parser.parse_args(argv + ["--root", "/srv", "--depth", "3"])
+            self.assertEqual((["/srv"], 3), (args.root, args.depth))
+        # check-external ne découvre rien : --root y serait ignoré.
+        with (
+            self.assertRaises(SystemExit),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            parser.parse_args(["check-external", "--root", "/srv"])
+        # `workspaces` garde ses propres options, sans conflit.
+        args = parser.parse_args(["workspaces", "--root", "/srv"])
+        self.assertEqual(["/srv"], args.root)
+
+    def test_forget_reaches_the_configs(self):
+        parser = cli.build_parser()
+        args = parser.parse_args(
+            ["firewall", "plan", "--forget", WS, "--forget", WS + "/"]
+        )
+        cfg = cli.firewall_config(mock.Mock(args=args, config_data=None))
+        self.assertEqual([WS], cfg.forget)
+        args = parser.parse_args(["fail2ban", "plan", "--forget", WS])
+        cfg = cli.fail2ban_config(mock.Mock(args=args, config_data=None))
+        self.assertEqual([WS], cfg.forget)
+        args = parser.parse_args(["fail2ban", "plan", "--forget", "relatif"])
+        with self.assertRaises(common.ValidationError):
+            cli.fail2ban_config(mock.Mock(args=args, config_data=None))
+
+    def test_workspaces_marks_unmanaged(self):
+        workspace.discover.return_value = [a_record(managed=False)]
+        rc, out, _err = self.main("workspaces", "--no-live")
+        self.assertEqual(0, rc)
+        self.assertIn("(unmanaged)", out)
+
+
+# --------------------------------------------------------------------------- #
+# probe et check-external : le module des sondes est remplacé à sa frontière
+# --------------------------------------------------------------------------- #
+class FakeReport:
+    def __init__(self, worst="ok"):
+        self._worst = worst
+        self.target = "local"
+
+    def by_category(self):
+        return [("host", ["item"]), ("external", ["item"])]
+
+    def lines(self, translate=None, category=None):
+        return ["✅ %s.demo: oui" % (category or "all")]
+
+    def to_dict(self):
+        return {"target": self.target, "items": []}
+
+    def worst(self, category=None):
+        return self._worst
+
+
+class FakeChecklist:
+    def __init__(self, blocked=False):
+        self.blocked = blocked
+
+    def lines(self, translate=None):
+        return ["❌ Plan" if self.blocked else "✅ Plan"]
+
+    def to_dict(self):
+        return {"blocked": self.blocked}
+
+
+def fake_probe_module(report=None, checklist=None):
+    report = report or FakeReport()
+    module = mock.Mock()
+    module.CATEGORY_LABELS = {"host": "Host", "external": "External access"}
+    module.PUBLIC_IP_TIMEOUT = 10
+    module.probe_host.return_value = report
+    module.probe_local.return_value = report
+    module.check_external.return_value = report
+    module.assess.return_value = checklist or FakeChecklist()
+    module.values_from_config.side_effect = lambda cfg: {
+        "workspace": cfg.workspace
+    }
+    module.public_ip_argvs.side_effect = lambda version: [
+        ["curl", "-fsS", "https://ip.example.test"],
+        ["wget", "-q", "-O", "-", "https://ip.example.test"],
+    ]
+    return module
+
+
+class FakeSshRunner(R.SshRunner):
+    """Un exécuteur SSH qui ne se connecte jamais."""
+
+    def __init__(self, answers=None):
+        super().__init__(
+            "hote-demo",
+            user=None,
+            port=None,
+            sudo_mode="nopasswd",
+            control_dir="/tmp/ctl-demo",
+            popen=mock.Mock(side_effect=AssertionError("no ssh")),
+        )
+        self._facts = make_facts()
+        # Les vrais faits ne relèvent jamais wget : seul curl y figure.
+        self._facts.commands = {"curl": False}
+        self.answers = answers or {}
+        self.captured = []
+
+    def open(self):
+        pass
+
+    def close(self):
+        pass
+
+    def capture(self, argv, **kw):
+        self.captured.append((list(argv), kw))
+        return self.answers.get(argv[0], (1, ""))
+
+
+class TestProbeCommand(CliCase):
+    def setUp(self):
+        super().setUp()
+        self.module = fake_probe_module()
+        patcher = mock.patch.object(
+            cli, "_probe_module", return_value=self.module
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_text_output_and_calls(self):
+        self.environ["EL_DEPLOY_CF_TOKEN"] = TOKEN
+        rc, out, err = self.main(
+            "probe",
+            "--workspace",
+            "~/erplibre_demo",
+            "--branch",
+            "18.0_s390x",
+            "--domain",
+            "erp.example.test",
+        )
+        self.assertEqual(0, rc, err)
+        self.assertNotIn("EL_DEPLOY_CF_TOKEN", self.environ)
+        self.assertIn("Host\n    ✅ host.demo: oui", out)
+        self.assertIn("External access", out)
+        host = self.module.probe_host.call_args
+        self.assertIs(self.runner, host.args[0])
+        self.assertEqual("~/erplibre_demo", host.kwargs["workspace"])
+        self.assertIsNone(host.kwargs["cf_ini"])
+        self.assertTrue(callable(host.kwargs["progress"]))
+        local = self.module.probe_local.call_args.kwargs
+        self.assertEqual(P.DEFAULT_GIT_URL, local["git_url"])
+        self.assertEqual("18.0_s390x", local["branch"])
+        self.assertEqual("amd64", local["arch"])
+        self.assertEqual(TOKEN, local["token"].reveal())
+        self.assertEqual("env:EL_DEPLOY_CF_TOKEN", local["token_source"])
+        self.assertEqual(["erp.example.test"], local["domains"])
+        self.module.assess.assert_not_called()
+
+    def test_no_local_and_json(self):
+        self.environ["EL_DEPLOY_CF_TOKEN"] = TOKEN
+        rc, out, err = self.main("--json", "probe", "--no-local")
+        self.assertEqual(0, rc, err)
+        self.module.probe_local.assert_not_called()
+        self.assertIsNone(self.module.probe_host.call_args.kwargs["progress"])
+        data = json.loads(out)
+        self.assertEqual({"report", "checklist"}, set(data))
+        self.assertIsNone(data["checklist"])
+        self.assertNotIn(TOKEN, out + err)
+
+    def test_config_assessed_and_blocked(self):
+        self.module.assess.return_value = FakeChecklist(blocked=True)
+        path = self.config(
+            mode="git",
+            git_branch="18.0_s390x",
+            domains=["erp.example.test"],
+            nginx=True,
+            cloudflare={"source": "ini", "ini_path": "/root/cf-demo.ini"},
+        )
+        tags = [dockerhub.Tag("1.8.0_odoo_18.0_abc1234", None, 0, ["amd64"])]
+        with mock.patch.object(
+            dockerhub, "list_tags_safe", return_value=(tags, None)
+        ):
+            rc, out, err = self.main(
+                "probe", "--config", path, "--root", "~/git/erplibre*"
+            )
+        self.assertEqual(1, rc, err)
+        self.assertIn("❌ Plan", out)
+        host = self.module.probe_host.call_args.kwargs
+        self.assertEqual(WS, host["workspace"])
+        self.assertEqual("/root/cf-demo.ini", host["cf_ini"])
+        local = self.module.probe_local.call_args.kwargs
+        self.assertEqual("18.0_s390x", local["branch"])
+        self.assertEqual(["erp.example.test"], local["domains"])
+        assess = self.module.assess.call_args
+        self.assertEqual({"workspace": WS}, assess.args[0])
+        self.assertEqual(["~/git/erplibre*"], assess.kwargs["roots"])
+        self.assertEqual(1, len(assess.kwargs["tags"]))
+        self.assertIs(self.runner._facts, assess.kwargs["facts"])
+
+    def test_config_default_roots_and_no_tags_offline(self):
+        path = self.config(mode="git")
+        rc, _out, err = self.main("probe", "--config", path, "--no-local")
+        self.assertEqual(0, rc, err)
+        kwargs = self.module.assess.call_args.kwargs
+        self.assertEqual(list(workspace.DEFAULT_ROOT_GLOBS), kwargs["roots"])
+        self.assertIsNone(kwargs["tags"])
+
+
+class TestCheckExternal(CliCase):
+    def setUp(self):
+        super().setUp()
+        self.module = fake_probe_module()
+        patcher = mock.patch.object(
+            cli, "_probe_module", return_value=self.module
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_nothing_to_check(self):
+        rc, _out, err = self.main("check-external")
+        self.assertEqual(2, rc)
+        self.assertIn("Nothing to check: give a domain or a workspace", err)
+        self.module.check_external.assert_not_called()
+
+    def test_local_target_checks_its_own_public_address(self):
+        with mock.patch.object(
+            cli.dns_record, "public_ip", return_value="198.51.100.7"
+        ):
+            rc, out, err = self.main(
+                "check-external", "--domain", "erp.example.test"
+            )
+        self.assertEqual(0, rc, err)
+        call = self.module.check_external.call_args
+        self.assertEqual("198.51.100.7", call.args[0])
+        self.assertTrue(call.kwargs["from_target"])
+        self.assertEqual(["erp.example.test"], call.kwargs["domains"])
+        self.module.local_ssh_port.assert_called_once_with(self.runner._facts)
+        self.assertIs(
+            self.module.local_ssh_port.return_value, call.kwargs["ssh_port"]
+        )
+
+    def test_without_nginx_odoo_ports_are_not_expected_closed(self):
+        """Sans nginx, le pare-feu ouvre les ports Odoo exprès."""
+        with mock.patch.object(
+            workspace,
+            "inspect",
+            return_value=a_record(domains=["erp.example.test"]),
+        ):
+            rc, _out, err = self.main(
+                "check-external",
+                "--workspace",
+                WS,
+                "--address",
+                "203.0.113.10",
+            )
+        self.assertEqual(0, rc, err)
+        call = self.module.check_external.call_args
+        self.assertEqual([], call.kwargs["odoo_ports"])
+
+    def test_address_given_and_workspace_ports(self):
+        with mock.patch.object(
+            workspace,
+            "inspect",
+            return_value=a_record(
+                domains=["erp.example.test"],
+                nginx=[{"file": "/etc/nginx/sites-enabled/erp-demo"}],
+            ),
+        ):
+            rc, _out, err = self.main(
+                "check-external",
+                "--workspace",
+                WS,
+                "--address",
+                "203.0.113.10",
+                "--check-ssh-port",
+                "2222",
+            )
+        self.assertEqual(0, rc, err)
+        call = self.module.check_external.call_args
+        self.assertEqual("203.0.113.10", call.args[0])
+        self.assertFalse(call.kwargs["from_target"])
+        self.assertEqual([8069, 8072], call.kwargs["odoo_ports"])
+        self.assertEqual(["erp.example.test"], call.kwargs["domains"])
+        self.assertEqual(2222, call.kwargs["ssh_port"])
+
+    def test_ssh_target_and_blocking_exit(self):
+        self.module.check_external.return_value = FakeReport(worst="block")
+        endpoint = mock.Mock(hostname="203.0.113.10", port=2222, via=None)
+        self.module.ssh_endpoint.return_value = endpoint
+        item = mock.Mock()
+        self.module.external_address.return_value = ("203.0.113.10", [item])
+        self.runner = FakeSshRunner(answers={"wget": (0, "198.51.100.7\n")})
+        with mock.patch.object(
+            cli.dns_record, "public_ip", return_value="192.0.2.10"
+        ):
+            rc, _out, err = self.main("check-external", "--odoo-port", "8069")
+        self.assertEqual(1, rc, err)
+        self.module.ssh_endpoint.assert_called_once_with(
+            "hote-demo", None, None
+        )
+        args = self.module.external_address.call_args
+        self.assertEqual((endpoint, "198.51.100.7"), args.args)
+        self.assertEqual("192.0.2.10", args.kwargs["local_public_ipv4"])
+        # curl absent de l'hôte : wget seul a été lancé, sur l'hôte.
+        self.assertEqual(["wget"], [a[0][0] for a in self.runner.captured])
+        call = self.module.check_external.call_args
+        self.assertEqual([item], call.kwargs["address_items"])
+        self.assertEqual(2222, call.kwargs["ssh_port"])
+        self.assertFalse(call.kwargs["from_target"])
+        self.assertEqual([8069], call.kwargs["odoo_ports"])
+
+
+class TestProbeSeam(CliCase):
+    """Le vrai module des sondes, ses fonctions qui touchent l'hôte ou le
+    réseau remplacées : le rapport, la liste de contrôle et leur rendu
+    passent par le vrai code."""
+
+    def setUp(self):
+        super().setUp()
+        from script.deploy_local import probe as PR
+
+        self.PR = PR
+        report = PR.ProbeReport(target="local")
+        report.add("host", "host.arch", "amd64")
+        report.add(
+            "host",
+            "host.disk",
+            {"path": "/home/exemple", "free_mb": 100, "total_mb": 200},
+            PR.BLOCK,
+        )
+        self.report = report
+        for name, value in (
+            ("probe_host", mock.Mock(return_value=report)),
+            ("probe_local", mock.Mock(side_effect=lambda r, **kw: r)),
+        ):
+            patcher = mock.patch.object(PR, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_real_report_and_checklist(self):
+        self.environ["EL_DEPLOY_CF_TOKEN"] = TOKEN
+        path = self.config(mode="git", git_branch="18.0")
+        with mock.patch.object(
+            dockerhub, "list_tags_safe", return_value=([], None)
+        ):
+            rc, out, err = self.main("--json", "probe", "--config", path)
+        data = json.loads(out)
+        self.assertIn("items", data["report"])
+        self.assertIsNotNone(data["checklist"])
+        self.assertNotIn(TOKEN, out + err)
+        self.assertEqual(1 if data["checklist"].get("blocked") else 0, rc)
+        with mock.patch.object(
+            dockerhub, "list_tags_safe", return_value=([], None)
+        ):
+            rc, out, err = self.main("probe", "--config", path)
+        self.assertIn("Host\n    ", out)
+        self.assertIn("host.arch", out)
+
+    def test_config_token_source_matches_assess(self):
+        """La source que dns.token porte est celle que `assess` compare :
+        le jeton de la config est jugé, jamais déclaré périmé."""
+        self.environ["CLOUDFLARE_API_TOKEN"] = TOKEN
+        path = self.config(
+            mode="git",
+            nginx=True,
+            domains=["erp.example.test"],
+            dns_record=True,
+            cloudflare={"source": "env"},
+        )
+        with mock.patch.object(
+            dockerhub, "list_tags_safe", return_value=([], None)
+        ):
+            rc, out, err = self.main("probe", "--config", path)
+        local = self.PR.probe_local.call_args.kwargs
+        self.assertEqual("env:CLOUDFLARE_API_TOKEN", local["token_source"])
+        self.assertEqual(TOKEN, local["token"].reveal())
+        self.assertNotIn("token source", out + err)
+        self.assertNotIn(TOKEN, out + err)
+
+    def test_real_check_external_report(self):
+        report = self.PR.ProbeReport(target="local")
+        report.add("external", "external.ssh", None, self.PR.BLOCK)
+        with (
+            mock.patch.object(self.PR, "check_external", return_value=report),
+            mock.patch.object(cli.dns_record, "public_ip", return_value=None),
+        ):
+            rc, out, _err = self.main(
+                "check-external", "--domain", "erp.example.test"
+            )
+        self.assertEqual(1, rc)
+        self.assertIn("External access", out)
+
+
 if __name__ == "__main__":
     unittest.main()

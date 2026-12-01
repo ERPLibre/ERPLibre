@@ -22,6 +22,7 @@ Compatible Python 3.8, bibliothèque standard seulement.
 
 from __future__ import annotations
 
+import http.client
 import json
 import socket
 import urllib.error
@@ -94,7 +95,9 @@ def http_json(
 
     Un code HTTP d'erreur, un corps illisible ou `success: false` lèvent
     CloudflareError("Cloudflare API error: …") ; une panne réseau lève
-    CloudflareUnreachable. Chaque texte d'erreur passe par `redact` avec le
+    CloudflareUnreachable, comme une réponse qui n'est pas du HTTP ou qui
+    est tronquée (http.client.HTTPException, que urlopen ne convertit
+    pas). Chaque texte d'erreur passe par `redact` avec le
     jeton.
     """
     secrets = [token] if token else []
@@ -126,7 +129,12 @@ def http_json(
             status=err.code,
             reason=redact(detail or str(err.reason or ""), secrets),
         ) from None
-    except (urllib.error.URLError, socket.timeout, OSError) as err:
+    except (
+        urllib.error.URLError,
+        socket.timeout,
+        OSError,
+        http.client.HTTPException,
+    ) as err:
         reason = getattr(err, "reason", None) or err
         raise CloudflareUnreachable(
             "Cloudflare API unreachable: {reason}",
