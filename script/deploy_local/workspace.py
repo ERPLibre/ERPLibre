@@ -29,7 +29,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from . import (
     certificate,
@@ -56,7 +56,13 @@ from .common import (
     run_capture,
 )
 
-DEFAULT_ROOT_GLOB = "~/erplibre*"
+# Les racines cherchées quand l'appelant n'en donne pas, dans cet ordre.
+DEFAULT_ROOT_GLOBS = ("~/erplibre*", "~/git/erplibre*")
+DEFAULT_ROOT_GLOB = DEFAULT_ROOT_GLOBS[0]
+# Un checkout trouvé SEULEMENT par l'un de ces motifs par défaut, et sans
+# marqueur de déploiement, est un clone de travail : listé, jamais compté
+# ni configuré (voir `managed`).
+UNMANAGED_GLOBS = ("~/git/erplibre*",)
 NGINX_DIRS = ("/etc/nginx/sites-enabled", "/etc/nginx/conf.d")
 UNIT_DIRS = ("/etc/systemd/system", "~/.config/systemd/user")
 
@@ -99,11 +105,17 @@ MAX_READ = 1024 * 1024
 # shell développe le motif ; le motif lui-même n'entre jamais dans le texte
 # du script, il n'est que l'argument positionnel qui suit « sh ». Un « ~/ »
 # de tête, que la sonde n'a pas pu développer faute de HOME connu, devient
-# celui du shell distant.
+# celui du shell distant. Un répertoire est imprimé par son chemin PHYSIQUE
+# (`pwd -P`) : un `~/git` qui est un lien symbolique et une racine donnée
+# par son vrai chemin désignent le même workspace, sous la même clé.
 GLOB_SCRIPT = (
     'p=$1; case $p in "~/"*) p=$HOME/${p#"~/"};; esac; '
-    'for f in $p; do [ -e "$f" ] && printf "%s\\n" "$f"; done'
+    'for f in $p; do [ -e "$f" ] || continue; '
+    'if [ -d "$f" ]; then (CDPATH= cd -- "$f" 2>/dev/null && pwd -P) '
+    '|| printf "%s\\n" "$f"; else printf "%s\\n" "$f"; fi; done'
 )
+# Le chemin physique d'un répertoire ; le chemin n'est qu'un argument.
+REALPATH_SCRIPT = 'CDPATH= cd -- "$1" 2>/dev/null && pwd -P'
 
 
 # --------------------------------------------------------------------------- #
@@ -133,6 +145,12 @@ class Probe:
     processus. `sudo_n` autorise l'essai `sudo -n` d'une lecture refusée
     (un certificat sous /etc/letsencrypt) ; `facts` donne la commande de
     conteneurs et celle de compose, None les laisse inconnues.
+
+    `realpath` rend le chemin physique d'un répertoire : par défaut
+    `os.path.realpath` quand la sonde lit la machine locale (ni `isdir`
+    ni `glob` injectés), l'identité sinon. `glob_physical` dit que `glob`
+    rend déjà des chemins physiques (GLOB_SCRIPT) : la découverte ne les
+    repasse alors pas par `realpath`.
     """
 
     def __init__(
@@ -146,7 +164,14 @@ class Probe:
         home: Optional[str] = None,
         sudo_n: bool = True,
         facts: Optional[HostFacts] = None,
+        realpath: Optional[Callable[[str], str]] = None,
+        glob_physical: bool = False,
     ):
+        if realpath is None:
+            local = isdir is None and glob is None
+            realpath = os.path.realpath if local else (lambda path: path)
+        self._realpath = realpath
+        self.glob_physical = glob_physical
         self._capture = capture
         self._read = read_file or _read_local
         self._listdir = listdir or _listdir_local
@@ -205,6 +230,14 @@ class Probe:
             return []
         return sorted(set(found))
 
+    def physical(self, path: str) -> str:
+        """Le chemin physique de `path` ; `path` normalisé si la résolution
+        échoue (répertoire absent, hôte injoignable)."""
+        try:
+            return _norm(self._realpath(path) or path)
+        except Exception:  # noqa: BLE001
+            return _norm(path)
+
     def run(self, argv: List[str], timeout: float = 10) -> Tuple[int, str]:
         """(code, sortie) de `argv` ; ne lève jamais."""
         try:
@@ -257,6 +290,13 @@ class Probe:
                 return []
             return [line for line in out.splitlines() if line]
 
+        def realpath(path):
+            rc, out = capture(["sh", "-c", REALPATH_SCRIPT, "sh", path])
+            lines = [line for line in (out or "").splitlines() if line]
+            if rc != 0 or not lines or not lines[-1].startswith("/"):
+                return path
+            return lines[-1]
+
         try:
             facts = runner.facts()
         except Exception:  # noqa: BLE001 — sans faits, l'état reste inconnu
@@ -270,6 +310,8 @@ class Probe:
             glob=glob,
             home=(facts.home if facts else None) or "",
             facts=facts,
+            realpath=realpath,
+            glob_physical=True,
         )
 
 
@@ -310,8 +352,14 @@ class WorkspaceRecord:
     name: str = ""
     mode: str = "unknown"
     mode_source: str = "files"
+    # Faux pour un clone de travail sans marqueur trouvé par un seul motif
+    # de UNMANAGED_GLOBS : listé, mais exclu de tout ce qui compte ou
+    # configure les workspaces (voir `managed`).
+    managed: bool = True
     odoo_version: Optional[str] = None
     erplibre_version: Optional[str] = None
+    # git : la branche de .git/HEAD ; None en HEAD détachée ou illisible.
+    git_branch: Optional[str] = None
     image: Optional[str] = None
     image_tag: Optional[str] = None
     config_method: Optional[str] = None
@@ -381,6 +429,8 @@ class WorkspaceRecord:
             ports[role] = _to_int(value)
         kwargs["ports"] = ports
         kwargs["log_handler"] = [str(h) for h in data.get("log_handler") or []]
+        if "managed" in kwargs:
+            kwargs["managed"] = kwargs["managed"] is not False
         return cls(**kwargs)
 
 
@@ -515,8 +565,22 @@ def is_workspace(path: str, probe: Probe) -> bool:
 
 
 def default_roots(probe: Probe) -> List[str]:
-    """Les répertoires qui répondent à DEFAULT_ROOT_GLOB sur l'hôte sondé."""
-    return [p for p in probe.glob(DEFAULT_ROOT_GLOB) if probe.is_dir(p)]
+    """Les répertoires qui répondent aux motifs de DEFAULT_ROOT_GLOBS sur
+    l'hôte sondé, motif par motif dans cet ordre, chemins physiques, sans
+    doublon."""
+    found: List[str] = []
+    for pattern in DEFAULT_ROOT_GLOBS:
+        for path in _expand_roots([pattern], probe):
+            if path not in found and probe.is_dir(path):
+                found.append(path)
+    return found
+
+
+def managed(records) -> list:
+    """Les enregistrements gérés : ceux que la découverte n'a pas marqués
+    `managed=False`. Un objet sans l'attribut (config, ancien record)
+    compte pour géré."""
+    return [r for r in records or [] if getattr(r, "managed", True)]
 
 
 # --------------------------------------------------------------------------- #
@@ -943,6 +1007,14 @@ def _git_versions(record: WorkspaceRecord, marker, probe: Probe) -> None:
         odoo = marker.get("odoo_version")
     record.odoo_version = odoo or None
     record.erplibre_version = semver or couple or None
+    record.git_branch = _head_branch(probe.read(_join(path, ".git/HEAD")))
+
+
+def _head_branch(text: Optional[str]) -> Optional[str]:
+    """La branche d'un `.git/HEAD` (« ref: refs/heads/<nom> ») ; None pour
+    une HEAD détachée (un sha), un `.git` fichier de worktree ou rien."""
+    found = re.match(r"^ref:\s*refs/heads/(\S+)\s*$", _first_line(text) or "")
+    return found.group(1) if found else None
 
 
 def _read_git(
@@ -1219,14 +1291,18 @@ def inspect(
 # Découverte
 # --------------------------------------------------------------------------- #
 def _expand_roots(roots: List[str], probe: Probe) -> List[str]:
-    """Les racines développées : « ~ » de l'hôte sondé, motifs glob."""
+    """Les racines développées : « ~ » de l'hôte sondé, motifs glob, puis
+    chemins physiques (GLOB_SCRIPT les rend déjà tels quels)."""
     found = []
     for root in roots:
         root = probe.expand(root)
         if any(ch in root for ch in "*?["):
-            found.extend(probe.glob(root))
+            matches = probe.glob(root)
+            if not probe.glob_physical:
+                matches = [probe.physical(m) for m in matches]
+            found.extend(matches)
         else:
-            found.append(root)
+            found.append(probe.physical(root))
     return found
 
 
@@ -1266,24 +1342,48 @@ def discover(
     live: bool = True,
     depth: int = 1,
     listening: Optional[List[int]] = None,
+    exclude: Iterable[str] = (),
+    extra_roots: Iterable[str] = (),
 ) -> List[WorkspaceRecord]:
-    """Les workspaces sous `roots` (défaut : DEFAULT_ROOT_GLOB), triés.
+    """Les workspaces sous `roots` (défaut : DEFAULT_ROOT_GLOBS), triés.
 
     Une racine qui est un workspace est lue ; sinon ses enfants jusqu'à
     `depth` niveaux. nginx, systemd et `ss` ne sont sondés qu'une fois
     pour tous. Les avertissements croisés (port, projet, unité ou vhost
     partagé ; plusieurs queue_job sur la même base) s'ajoutent une fois
     tous les enregistrements lus.
+
+    `exclude` : chemins physiques sautés (le checkout qui fait tourner ce
+    moteur, sur une cible locale). Avec les racines par défaut seulement,
+    un workspace que seuls les motifs de UNMANAGED_GLOBS trouvent et qui
+    n'a pas de marqueur sort avec `managed=False` ; une racine explicite
+    garde tout ce qu'elle trouve géré.
+
+    `extra_roots` s'ajoute aux racines par défaut sans les rendre
+    explicites : un clone que seuls les motifs par défaut trouvent reste
+    non géré, un chemin qu'une racine ajoutée trouve aussi est géré.
     """
     probe = probe or Probe()
-    if roots is None:
-        roots = default_roots(probe)
-    paths = []
-    for root in _expand_roots(roots, probe):
-        for path in _candidates(_norm(root), probe, depth):
-            path = _norm(path)
-            if path not in paths:
-                paths.append(path)
+    by_default = roots is None
+    patterns = list(DEFAULT_ROOT_GLOBS) if by_default else list(roots)
+    implicit = set(patterns) if by_default else set()
+    for pattern in extra_roots or ():
+        if pattern and pattern not in patterns:
+            patterns.append(pattern)
+    skipped = {_norm(p) for p in exclude or () if p}
+    paths: List[str] = []
+    origins: Dict[str, Set[str]] = {}
+    for pattern in patterns:
+        for root in _expand_roots([pattern], probe):
+            if pattern in implicit and not probe.is_dir(root):
+                continue
+            for path in _candidates(_norm(root), probe, depth):
+                path = _norm(path)
+                if path in skipped:
+                    continue
+                origins.setdefault(path, set()).add(pattern)
+                if path not in paths:
+                    paths.append(path)
     if not paths:
         return []
     nginx_index = index_nginx(probe)
@@ -1294,6 +1394,12 @@ def discover(
         inspect(path, probe, live, nginx_index, units_index, listening)
         for path in sorted(paths)
     ]
+    if by_default:
+        for record in records:
+            found = origins.get(record.path) or set()
+            if found and found <= set(UNMANAGED_GLOBS):
+                marker = _join(record.path, WORKSPACE_MARKER)
+                record.managed = probe.is_file(marker)
     cross_warnings(records)
     return records
 
@@ -1304,10 +1410,11 @@ def discover(
 def collect_ports(
     records: List[WorkspaceRecord], exclude: Optional[str] = None
 ) -> Dict[int, str]:
-    """{port: chemin} de chaque port HÔTE déclaré, qu'il tourne ou non."""
+    """{port: chemin} de chaque port HÔTE déclaré, qu'il tourne ou non, des
+    seuls workspaces gérés (`managed`)."""
     exclude = _norm(exclude) if exclude else None
     ports = {}
-    for record in records:
+    for record in managed(records):
         if _norm(record.path) == exclude:
             continue
         for port in record.declared_ports():
@@ -1449,7 +1556,7 @@ def exposure_alerts(
     """
     closed = set(firewall.closed_ports(fw))
     alerts: List[Message] = []
-    for record in records or []:
+    for record in managed(records):
         if record.mode not in MODES or not record.nginx:
             continue
         exposure = firewall.WorkspaceExposure.from_record(record, facts)

@@ -1079,6 +1079,208 @@ class TestDiscover(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------- #
+class TestDefaultRootsAndManaged(unittest.TestCase):
+    """Les deux motifs par défaut, les chemins physiques, le checkout du
+    moteur exclu, les clones de travail sans marqueur non gérés."""
+
+    GIT_DIR = HOME + "/git"
+    CLONE = HOME + "/git/erplibre_demo"
+    MARQUE = HOME + "/git/erplibre_marque"
+    LIEN = HOME + "/erplibre_lien"
+
+    def setUp(self):
+        self.host = FakeHost()
+        add_git_workspace(self.host, unit=False)
+        add_git_workspace(self.host, ws=self.CLONE, unit=False)
+        self.host.add_file(self.CLONE + "/.git/HEAD", "ref: refs/heads/18.0\n")
+        add_git_workspace(self.host, ws=self.MARQUE, unit=False)
+        self.host.add_file(
+            self.MARQUE + "/" + common.WORKSPACE_MARKER,
+            json.dumps({"mode": "git"}),
+        )
+        # ~/erplibre_lien est un lien vers le clone : même workspace.
+        self.host.add_dir(self.LIEN)
+        self.links = {self.LIEN: self.CLONE}
+
+    def probe(self):
+        probe = self.host.probe()
+        probe._realpath = lambda path: self.links.get(path, path)
+        return probe
+
+    def test_both_globs_in_order_deduplicated(self):
+        self.assertEqual(
+            workspace.DEFAULT_ROOT_GLOBS, ("~/erplibre*", "~/git/erplibre*")
+        )
+        self.assertEqual(workspace.DEFAULT_ROOT_GLOB, "~/erplibre*")
+        self.assertEqual(
+            workspace.default_roots(self.probe()),
+            [GIT_WS, self.CLONE, self.MARQUE],
+        )
+
+    def test_unmanaged_clone_without_marker(self):
+        self.links = {}
+        records = {
+            r.path: r
+            for r in workspace.discover(probe=self.probe(), live=False)
+        }
+        self.assertEqual(sorted(records), [GIT_WS, self.CLONE, self.MARQUE])
+        self.assertTrue(records[GIT_WS].managed)
+        self.assertFalse(records[self.CLONE].managed)
+        self.assertTrue(records[self.MARQUE].managed)
+        self.assertEqual(records[self.CLONE].git_branch, "18.0")
+        managed = workspace.managed(list(records.values()))
+        self.assertEqual([r.path for r in managed], [GIT_WS, self.MARQUE])
+        # Ni ses ports ni ses alertes ne comptent.
+        ports = workspace.collect_ports(list(records.values()))
+        self.assertNotIn(self.CLONE, ports.values())
+        data = records[self.CLONE].to_dict()
+        again = workspace.WorkspaceRecord.from_dict(
+            json.loads(json.dumps(data))
+        )
+        self.assertFalse(again.managed)
+        self.assertEqual(again.git_branch, "18.0")
+
+    def test_found_through_a_link_is_managed(self):
+        # Trouvé aussi par ~/erplibre* (par le lien) : il reste géré.
+        records = workspace.discover(probe=self.probe(), live=False)
+        clone = [r for r in records if r.path == self.CLONE]
+        self.assertEqual(len(clone), 1)
+        self.assertTrue(clone[0].managed)
+
+    def test_explicit_root_keeps_everything_managed(self):
+        records = workspace.discover(
+            ["~/git/erplibre*"], self.probe(), live=False
+        )
+        self.assertEqual([r.path for r in records], [self.CLONE, self.MARQUE])
+        self.assertTrue(all(r.managed for r in records))
+
+    def test_extra_roots_keep_the_defaults_implicit(self):
+        """Une racine ajoutée ne rend pas les motifs par défaut explicites :
+        le clone sans marqueur reste non géré ; ce qu'elle trouve elle-même
+        est géré."""
+        self.links = {}
+        records = {
+            r.path: r
+            for r in workspace.discover(
+                probe=self.probe(), live=False, extra_roots=["/srv/autre"]
+            )
+        }
+        self.assertFalse(records[self.CLONE].managed)
+        self.assertTrue(records[self.MARQUE].managed)
+        records = {
+            r.path: r
+            for r in workspace.discover(
+                probe=self.probe(), live=False, extra_roots=[self.CLONE]
+            )
+        }
+        self.assertTrue(records[self.CLONE].managed)
+
+    def test_depth_one_under_git(self):
+        records = workspace.discover([self.GIT_DIR], self.probe(), live=False)
+        self.assertEqual([r.path for r in records], [self.CLONE, self.MARQUE])
+
+    def test_engine_root_excluded(self):
+        records = workspace.discover(
+            probe=self.probe(), live=False, exclude=[self.MARQUE + "/"]
+        )
+        self.assertNotIn(self.MARQUE, [r.path for r in records])
+
+    def test_exposure_alerts_skip_unmanaged(self):
+        record = workspace.WorkspaceRecord(
+            path=self.CLONE,
+            mode="docker",
+            managed=False,
+            ports={"http": 8269, "longpolling": 8272, "xmlrpcs": None},
+            bind="0.0.0.0",
+            nginx=[{"path": "/etc/nginx/conf.d/erp.example.test.conf"}],
+        )
+        fw = firewall.FirewallFacts()
+        self.assertEqual(
+            [], workspace.exposure_alerts([record], fw, docker_facts())
+        )
+
+    def test_head_branch(self):
+        head = workspace._head_branch
+        self.assertEqual(head("ref: refs/heads/dev/demo\n"), "dev/demo")
+        self.assertIsNone(head("0123456789abcdef0123456789abcdef01234567"))
+        self.assertIsNone(head("gitdir: /ailleurs/.git/worktrees/x"))
+        self.assertIsNone(head(None))
+
+
+class TestPhysicalPaths(unittest.TestCase):
+    """Un `~/git` qui est un lien et son vrai chemin donnent la même clé."""
+
+    def test_glob_script_prints_physical_directories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            real = os.path.realpath(tmp)
+            os.makedirs(os.path.join(real, "vrai", "erplibre_demo"))
+            os.symlink(os.path.join(real, "vrai"), os.path.join(real, "git"))
+            argv = ["sh", "-c", workspace.GLOB_SCRIPT, "sh"]
+            rc, out = common.run_capture(
+                argv + ["~/git/erplibre*"], env={"HOME": real}
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                out.split(), [os.path.join(real, "vrai", "erplibre_demo")]
+            )
+            argv = ["sh", "-c", workspace.REALPATH_SCRIPT, "sh"]
+            rc, out = common.run_capture(argv + [os.path.join(real, "git")])
+            self.assertEqual(out.strip(), os.path.join(real, "vrai"))
+
+    def test_local_probe_resolves_links(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            real = os.path.realpath(tmp)
+            os.makedirs(os.path.join(real, "vrai", "erplibre_demo"))
+            os.symlink(os.path.join(real, "vrai"), os.path.join(real, "git"))
+            probe = workspace.Probe(home=real)
+            self.assertEqual(
+                workspace._expand_roots(["~/git/erplibre*"], probe),
+                [os.path.join(real, "vrai", "erplibre_demo")],
+            )
+            self.assertEqual(
+                workspace._expand_roots([real + "/git/erplibre_demo"], probe),
+                [os.path.join(real, "vrai", "erplibre_demo")],
+            )
+
+    def test_runner_probe_resolves_literal_roots_only(self):
+        runner = FakeRunner(
+            answers={
+                (
+                    "sh",
+                    "-c",
+                    workspace.REALPATH_SCRIPT,
+                    "sh",
+                    HOME + "/git/erplibre_demo",
+                ): (0, HOME + "/vrai/erplibre_demo\n"),
+                (
+                    "sh",
+                    "-c",
+                    workspace.GLOB_SCRIPT,
+                    "sh",
+                    HOME + "/git/erplibre*",
+                ): (0, HOME + "/vrai/erplibre_demo\n"),
+            }
+        )
+        probe = workspace.Probe.from_runner(runner)
+        self.assertTrue(probe.glob_physical)
+        self.assertEqual(
+            workspace._expand_roots(["~/git/erplibre*"], probe),
+            [HOME + "/vrai/erplibre_demo"],
+        )
+        self.assertEqual(len(runner.calls), 1)
+        self.assertEqual(
+            workspace._expand_roots(["~/git/erplibre_demo"], probe),
+            [HOME + "/vrai/erplibre_demo"],
+        )
+        # Une résolution ratée garde le chemin donné.
+        self.assertEqual(
+            workspace._expand_roots(["/absent"], probe), ["/absent"]
+        )
+        for call in runner.calls:
+            self.assertNotIn("erplibre", call[2])
+
+
+# --------------------------------------------------------------------------- #
 class TestCrossWorkspace(unittest.TestCase):
     def setUp(self):
         self.host = FakeHost()
