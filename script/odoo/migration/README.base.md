@@ -77,7 +77,8 @@ page:
   layout);
 - the state of each page: added, removed, moved, modified, unchanged, in error;
 - what changed in the text, the title, the description, the `h1` headings, the
-  forms, the broken links and images, and the appearance;
+  forms, the broken links and images, and the appearance, and the text left
+  nearly invisible on its background (WCAG contrast under 1.5);
 - the Odoo demo content a default template brought back (`+1 555-555-5556`);
 - the menus, the 301 redirects to create, the modules without successor, and
   what each version did to the website customizations.
@@ -100,7 +101,8 @@ page :
 - l'état de chaque page : ajoutée, supprimée, déplacée, modifiée, inchangée,
   en erreur ;
 - ce qui a changé dans le texte, le titre, la description, les titres `h1`, les
-  formulaires, les liens et images cassés, et l'apparence ;
+  formulaires, les liens et images cassés, et l'apparence, et le texte devenu
+  presque invisible sur son fond (contraste WCAG sous 1,5) ;
 - le contenu de démonstration d'Odoo qu'un gabarit par défaut a ramené
   (`+1 555-555-5556`) ;
 - les menus, les redirections 301 à créer, les modules sans successeur, et ce

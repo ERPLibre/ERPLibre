@@ -277,6 +277,46 @@ class TestTheAppearance(unittest.TestCase):
         self.assertEqual(entries[0]["state"], "unchanged")
 
 
+class TestTheIllegibleText(unittest.TestCase):
+    BLANC_SUR_CREME = {
+        "text": "Administrer",
+        "ratio": 1.09,
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(246, 245, 244)",
+    }
+
+    def test_text_that_became_invisible_is_a_modification(self):
+        apres = page("/a", text=LONG, illegible=[self.BLANC_SUR_CREME])
+        entries = report.compare_pages([page("/a", text=LONG)], [apres])
+        self.assertEqual(entries[0]["state"], "modified")
+        self.assertEqual(entries[0]["contrast_new"][0]["text"], "Administrer")
+
+    def test_text_already_invisible_before_is_not_new(self):
+        avant = page("/a", text=LONG, illegible=[self.BLANC_SUR_CREME])
+        apres = page("/a", text=LONG, illegible=[self.BLANC_SUR_CREME])
+        entries = report.compare_pages([avant], [apres])
+        self.assertEqual(entries[0]["state"], "unchanged")
+
+    def test_a_header_text_invisible_everywhere_is_said_once(self):
+        source = [page(f"/p{i}", text=LONG) for i in range(4)]
+        cible = [
+            page(f"/p{i}", text=LONG, illegible=[dict(self.BLANC_SUR_CREME)])
+            for i in range(4)
+        ]
+        entries = report.compare_pages(source, cible)
+        commun = report.split_sitewide(entries)
+        self.assertEqual(
+            [c["text"] for c in commun["contrast"]], ["Administrer"]
+        )
+        self.assertTrue(all(e["state"] == "unchanged" for e in entries))
+
+    def test_the_threshold_is_passed_to_the_browser(self):
+        self.assertIn(
+            f"const CONTRAST_MIN = {report.CONTRAST_MIN};", report.JS_EXTRACT
+        )
+        self.assertNotIn("%(", report.JS_EXTRACT)
+
+
 class TestTheMenus(unittest.TestCase):
     def test_the_site_language_is_read_and_generic_menus_dropped(self):
         reponses = [

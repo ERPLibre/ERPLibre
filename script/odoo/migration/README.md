@@ -43,7 +43,8 @@ page:
   layout);
 - the state of each page: added, removed, moved, modified, unchanged, in error;
 - what changed in the text, the title, the description, the `h1` headings, the
-  forms, the broken links and images, and the appearance;
+  forms, the broken links and images, and the appearance, and the text left
+  nearly invisible on its background (WCAG contrast under 1.5);
 - the Odoo demo content a default template brought back (`+1 555-555-5556`);
 - the menus, the 301 redirects to create, the modules without successor, and
   what each version did to the website customizations.
