@@ -4,9 +4,9 @@
 """Le healthcheck du TODO : des vérifications à sec du checkout.
 
 Aucune vérification n'écrit dans le checkout ni ne touche au réseau : elles
-lisent git, lancent black, isort et mmg en mode vérification, et sondent des
-ports locaux. Chacune note les commandes qu'elle lance, que le rapport
-affiche au-dessus de son verdict ; un sommaire ferme le rapport.
+lisent git, lancent ruff, format_addon.py et mmg en mode vérification, et
+sondent des ports locaux. Chacune note les commandes qu'elle lance, que le
+rapport affiche au-dessus de son verdict ; un sommaire ferme le rapport.
 
 Deux portées règlent ce qui est examiné :
 
@@ -85,8 +85,8 @@ PORTEES_DEPOTS = (DEPOTS_ERPLIBRE, DEPOTS_TOUS)
 
 BRANCHE_BASE_ERPLIBRE = "master"
 VENV_ERPLIBRE = ".venv.erplibre"
-# Le nombre de fichiers passés à black ou à isort par appel : une liste
-# entière du cœur d'Odoo dépasse la longueur de ligne de commande permise.
+# Le nombre de fichiers passés à un formateur par appel : une liste entière
+# du cœur d'Odoo dépasse la longueur de ligne de commande permise.
 LOT_FICHIERS = 200
 # Les lignes de détail qu'une vérification affiche au plus ; le compte, lui,
 # porte sur tout.
@@ -718,40 +718,71 @@ def _par_lots(liste):
         yield liste[i : i + LOT_FICHIERS]
 
 
-RE_MODULE_ODOO = re.compile(r"^(?:addons|odoo[^/]*/addons)/")
-# Les vérifications de formatage, par contexte, comme les applique
-# script/maintenance/format_python.sh : (outil, arguments, analyse de la
-# sortie). Les modules Odoo suivent isort + black ciblant py37, l'outillage
-# suit ruff réglé par .ruff.toml.
-FORMATEURS = {
-    "odoo": (
-        ("isort", ["--profile", "black", "-l", "79", "--check-only"]),
-        ("black", ["-l", "79", "--preview", "-t", "py37", "--check"]),
+# Ce que format_addon.py juge, comme dans format_python.sh : les addons, le
+# cœur odoo<v>/odoo, qu'il ne formate jamais, et tout dépôt séparé de la
+# portée « tous dépôts ». À l'outillage, ruff appliquerait au cœur son
+# ruff.toml de lint, plus proche que .ruff.toml, et écarterait en silence
+# les dépôts séparés que .ruff.toml exclut : comptés vérifiés sans l'être.
+RE_MODULE_ODOO = re.compile(r"^(?:addons|odoo[^/]*/(?:addons|odoo))/")
+# Les vérifications de formatage, comme les applique
+# script/maintenance/format_python.sh. L'outillage suit ruff réglé par
+# .ruff.toml : (outil, arguments). Un module Odoo suit la norme que son
+# dépôt déclare, que format_addon.py lit ; --sans-installation : un outil
+# absent de son cache n'est pas téléchargé, sa zone est signalée.
+# « concise » : une ligne par fichier fautif, « chemin:l:c: I001 » ou
+# « chemin:l:c: unformatted » ; le format par défaut la répartit sur
+# plusieurs lignes, sans le code près du chemin.
+FORMATEURS_OUTILLAGE = (
+    (
+        "ruff",
+        [
+            "check",
+            "--select",
+            "I",
+            "--output-format",
+            "concise",
+            "--force-exclude",
+            "--quiet",
+        ],
     ),
-    "outillage": (
-        ("ruff", ["check", "--select", "I", "--force-exclude", "--quiet"]),
-        ("ruff", ["format", "--check", "--force-exclude", "--quiet"]),
+    (
+        "ruff",
+        [
+            "format",
+            "--check",
+            "--output-format",
+            "concise",
+            "--force-exclude",
+            "--quiet",
+        ],
     ),
-}
+)
+FORMAT_ADDON = os.path.join("script", "maintenance", "format_addon.py")
+OPTIONS_FORMAT_ADDON = ["--check", "--sans-installation"]
+# La ligne que format_addon.py --check écrit par fichier à reprendre :
+# « <unité> : <fichier> à reformater (<outil> <version>, <rôle>) ».
+RE_A_REFORMATER = re.compile(
+    r"^(?P<unite>.+?) : (?P<fichier>.+) à reformater \((?P<outil>\S+) "
+)
+# Le compte, par cause, des fichiers que format_addon.py --check n'a pas
+# vus : « <unité> : N fichier(s) non examiné(s) : <cause> ».
+RE_NON_EXAMINES = re.compile(r"^.+? : (?P<nombre>\d+) fichier\(s\) non examiné\(s\) : ")
+# Une ligne « concise » de ruff : un import à trier ou un fichier à
+# reformater. « Would reformat: » est l'écriture des ruff antérieurs.
+RE_FAUTIF_RUFF = re.compile(
+    r"^(?:Would reformat: (?P<ancien>.+)"
+    r"|(?P<chemin>.+?):\d+:\d+: (?:I001|unformatted)\b)"
+)
 
 
 def fichiers_fautifs(outil, sortie, racine):
-    """Les fichiers qu'un formateur en mode vérification déclare à
-    reprendre, relatifs à la racine."""
+    """Les fichiers que ruff en mode vérification déclare à reprendre,
+    relatifs à la racine."""
     texte = sortie.stdout + "\n" + sortie.stderr
     fautifs = []
     for ligne in texte.splitlines():
-        chemin = None
-        if outil == "black" and ligne.startswith("would reformat "):
-            chemin = ligne[len("would reformat ") :]
-        elif outil == "black" and ligne.startswith("error: cannot format "):
-            chemin = ligne[len("error: cannot format ") :].split(":")[0]
-        elif outil == "isort" and ligne.startswith("ERROR: "):
-            chemin = ligne[len("ERROR: ") :].split(" Imports are")[0]
-        elif outil == "ruff" and ligne.startswith("Would reformat: "):
-            chemin = ligne[len("Would reformat: ") :]
-        elif outil == "ruff" and ":" in ligne and " I001" in ligne:
-            chemin = ligne.split(":")[0]
+        trouve = RE_FAUTIF_RUFF.match(ligne) if outil == "ruff" else None
+        chemin = trouve and (trouve["ancien"] or trouve["chemin"])
         if chemin:
             if os.path.isabs(chemin):
                 chemin = os.path.relpath(chemin, racine)
@@ -759,14 +790,66 @@ def fichiers_fautifs(outil, sortie, racine):
     return fautifs
 
 
+def addons_fautifs(sortie, racine):
+    """{fichier relatif à la racine: {outil}} d'après la sortie de
+    format_addon.py --check, lancé depuis la racine."""
+    fautifs = {}
+    for ligne in sortie.stdout.splitlines():
+        trouve = RE_A_REFORMATER.match(ligne)
+        if not trouve:
+            continue
+        chemin = os.path.normpath(os.path.join(trouve["unite"], trouve["fichier"]))
+        if os.path.isabs(chemin):
+            chemin = os.path.relpath(chemin, racine)
+        fautifs.setdefault(chemin, set()).add(trouve["outil"])
+    return fautifs
+
+
+def _verifier_addons(ctx, fichiers, fautifs, absents, problemes, non_examines):
+    """format_addon.py --check sur les fichiers des addons, du cœur et des
+    dépôts séparés ; complète FAUTIFS, ABSENTS, PROBLEMES (ce que l'outil
+    écrit sur sa sortie d'erreur quand il rend 2 : zone ignorée, outil en
+    échec) et NON_EXAMINES, (nombre, ligne) des fichiers qu'il n'a pas vus,
+    comme ceux d'un dépôt sans norme déclarée qui n'ont aucune ligne
+    modifiée."""
+    python = ctx.outil("python")
+    if not python:
+        absents.add("python")
+        return
+    forme = shlex.join([ctx.relatif(python), FORMAT_ADDON, *OPTIONS_FORMAT_ADDON])
+    for lot in _par_lots(fichiers):
+        sortie = ctx.lancer(
+            [
+                python,
+                os.path.join(ctx.racine, FORMAT_ADDON),
+                *OPTIONS_FORMAT_ADDON,
+                *lot,
+            ],
+            forme=f"{forme} <{len(fichiers)} {t('Python files')}>",
+            delai=DELAI_OUTIL,
+        )
+        for chemin, outils in addons_fautifs(sortie, ctx.racine).items():
+            fautifs.setdefault(chemin, set()).update(outils)
+        for ligne in sortie.stdout.splitlines():
+            trouve = RE_NON_EXAMINES.match(ligne)
+            if trouve:
+                non_examines.append((int(trouve["nombre"]), ligne.strip()))
+        if sortie.returncode not in (0, 1):
+            for ligne in (sortie.stderr or sortie.stdout).splitlines():
+                ligne = ligne.strip()
+                if ligne and ligne not in problemes:
+                    problemes.append(ligne)
+
+
 def verifier_formatage(ctx):
     """Le formatage Python de la portée, vérifié sans rien écrire, par les
-    outils et les réglages de `make format` (voir FORMATEURS).
+    outils et les réglages de `make format` (voir FORMATEURS_OUTILLAGE et
+    format_addon.py).
 
     Les fichiers XML, JS, CSS et shell, que `make format` passe à prettier
     et à shfmt, ne sont pas vérifiés.
     """
-    par_contexte = {"odoo": [], "outillage": []}
+    par_contexte = {"format_addon": [], "outillage": []}
     manques = []
     # Deux commandes git par dépôt : en parallèle, dans l'ordre des dépôts.
     for depot, (fichiers, raison) in ctx.chaque_depot(ctx.fichiers):
@@ -777,8 +860,8 @@ def verifier_formatage(ctx):
             if not fichier.endswith(".py"):
                 continue
             chemin = os.path.normpath(os.path.join(depot, fichier))
-            contexte = "odoo" if RE_MODULE_ODOO.match(chemin) else "outillage"
-            par_contexte[contexte].append(chemin)
+            juge = depot != "." or RE_MODULE_ODOO.match(chemin)
+            par_contexte["format_addon" if juge else "outillage"].append(chemin)
     examines = sum(len(f) for f in par_contexte.values())
     note = t("XML, JS, CSS and shell files are not checked")
     if not examines:
@@ -792,29 +875,41 @@ def verifier_formatage(ctx):
         return Resultat(
             titre(verifier_formatage), OK, t("no Python file in scope"), [note]
         )
-    fautifs, absents = {}, set()
-    for contexte, fichiers in par_contexte.items():
-        if not fichiers:
+    fautifs, absents, problemes, non_examines = {}, set(), [], []
+    if par_contexte["format_addon"]:
+        _verifier_addons(
+            ctx, par_contexte["format_addon"], fautifs, absents, problemes, non_examines
+        )
+    # Un fichier passé à format_addon.py sans qu'aucun outil le voie n'est
+    # pas compté vérifié : il est dit non examiné, avec sa cause.
+    ecartes = sum(nombre for nombre, _ in non_examines)
+    examines -= ecartes
+    ecartes = f", {ecartes} {t('not examined')}" if ecartes else ""
+    fichiers = par_contexte["outillage"]
+    for outil, options in FORMATEURS_OUTILLAGE if fichiers else ():
+        binaire = ctx.outil(outil)
+        if not binaire:
+            absents.add(outil)
             continue
-        for outil, options in FORMATEURS[contexte]:
-            binaire = ctx.outil(outil)
-            if not binaire:
-                absents.add(outil)
-                continue
-            forme = shlex.join([ctx.relatif(binaire), *options])
-            for lot in _par_lots(fichiers):
-                sortie = ctx.lancer(
-                    [binaire, *options, *lot],
-                    forme=f"{forme} <{len(fichiers)} {t('Python files')}>",
-                    delai=DELAI_OUTIL,
-                )
-                for chemin in fichiers_fautifs(outil, sortie, ctx.racine):
-                    fautifs.setdefault(chemin, set()).add(outil)
+        forme = shlex.join([ctx.relatif(binaire), *options])
+        for lot in _par_lots(fichiers):
+            sortie = ctx.lancer(
+                [binaire, *options, *lot],
+                forme=f"{forme} <{len(fichiers)} {t('Python files')}>",
+                delai=DELAI_OUTIL,
+            )
+            for chemin in fichiers_fautifs(outil, sortie, ctx.racine):
+                fautifs.setdefault(chemin, set()).add(outil)
     details = [
         f"{', '.join(sorted(outils))} : {chemin}"
         for chemin, outils in sorted(fautifs.items())
     ]
-    details = _limiter(details) + manques
+    details = (
+        _limiter(details)
+        + _limiter(problemes)
+        + _limiter([ligne for _, ligne in non_examines])
+        + manques
+    )
     if absents:
         details.append(f"{t('missing tools:')} {', '.join(sorted(absents))}")
     details.append(note)
@@ -823,13 +918,13 @@ def verifier_formatage(ctx):
         return Resultat(
             titre(verifier_formatage),
             ALERTE,
-            f"{len(fautifs)} / {examines} {t('files to reformat')}",
+            f"{len(fautifs)} / {examines} {t('files to reformat')}{ecartes}",
             details,
         )
     return Resultat(
         titre(verifier_formatage),
-        ALERTE if manques or absents else OK,
-        f"{examines} {t('files checked')}",
+        ALERTE if manques or absents or problemes else OK,
+        f"{examines} {t('files checked')}{ecartes}",
         details,
     )
 

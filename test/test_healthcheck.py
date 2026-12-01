@@ -209,9 +209,12 @@ class TestFormatage(DepotJetable):
         def lancer(args, cwd=None, forme=None, delai=None, env=None):
             appels.append(args)
             sortie = ""
-            if "black" in args[0]:
-                sortie = "would reformat odoo18.0/addons/depot/m/models.py\n"
-            return subprocess.CompletedProcess(args, 1, "", sortie)
+            if args[1].endswith("format_addon.py"):
+                sortie = (
+                    "odoo18.0/addons/depot : m/models.py à reformater "
+                    "(ruff 0.6.8, mise en page)\n"
+                )
+            return subprocess.CompletedProcess(args, 1, sortie, "")
 
         ctx = self.ctx()
         with (
@@ -230,12 +233,141 @@ class TestFormatage(DepotJetable):
             ):
                 resultat = h.verifier_formatage(ctx)
         par_outil = {a[0]: a for a in appels}
-        self.assertIn("odoo18.0/addons/depot/m/models.py", par_outil["/bin/black"])
-        self.assertNotIn("script/outil.py", par_outil["/bin/black"])
-        self.assertIn("-t", par_outil["/bin/black"])
+        addon = par_outil["/bin/python"]
+        self.assertTrue(addon[1].endswith(h.FORMAT_ADDON))
+        # Une vérification à sec : rien ne s'écrit, rien ne s'installe.
+        self.assertIn("--check", addon)
+        self.assertIn("--sans-installation", addon)
+        self.assertIn("odoo18.0/addons/depot/m/models.py", addon)
+        self.assertNotIn("script/outil.py", addon)
         self.assertIn("script/outil.py", par_outil["/bin/ruff"])
+        verification_imports = next(
+            a for a in appels if a[0] == "/bin/ruff" and "check" in a
+        )
+        self.assertIn("concise", verification_imports)
+        self.assertNotIn("odoo18.0/addons/depot/m/models.py", par_outil["/bin/ruff"])
         self.assertEqual(resultat.statut, h.ALERTE)
-        self.assertIn("black : odoo18.0/addons/depot/m/models.py", resultat.details)
+        self.assertIn("ruff : odoo18.0/addons/depot/m/models.py", resultat.details)
+
+    def test_the_odoo_core_goes_to_format_addon(self):
+        """Le cœur odoo<v>/odoo, addons compris, est jugé par
+        format_addon.py, qui ne le formate jamais, et non par le ruff de
+        l'outillage."""
+        coeur = [
+            "odoo18.0/odoo/odoo/tools/x.py",
+            "odoo18.0/odoo/addons/base/y.py",
+        ]
+        appels = []
+
+        def lancer(args, cwd=None, forme=None, delai=None, env=None):
+            appels.append(args)
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        ctx = self.ctx()
+        with (
+            mock.patch.object(ctx, "outil", side_effect=lambda n: f"/bin/{n}"),
+            mock.patch.object(h.Contexte, "lancer", side_effect=lancer),
+            mock.patch.object(ctx, "fichiers", return_value=(coeur, None)),
+        ):
+            h.verifier_formatage(ctx)
+        self.assertEqual([a[0] for a in appels], ["/bin/python"])
+        for chemin in coeur:
+            self.assertIn(chemin, appels[0])
+
+    def test_a_separate_repository_goes_to_format_addon(self):
+        """En portée « tous dépôts », le Python d'un dépôt séparé, que
+        .ruff.toml exclut, est jugé par format_addon.py : ruff --force-exclude
+        l'écarterait en silence, et il compterait vérifié sans l'être."""
+        appels = []
+
+        def lancer(args, cwd=None, forme=None, delai=None, env=None):
+            appels.append(args)
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        def fichiers(depot, _attrs):
+            return (["script/outil.py"] if depot == "." else ["jeu/a.py"]), None
+
+        ctx = self.ctx()
+        with (
+            mock.patch.object(ctx, "outil", side_effect=lambda n: f"/bin/{n}"),
+            mock.patch.object(h.Contexte, "lancer", side_effect=lancer),
+            mock.patch.object(
+                ctx,
+                "depots",
+                return_value=[(".", None), ("script/stream_deck/deck", {})],
+            ),
+            mock.patch.object(ctx, "fichiers", side_effect=fichiers),
+        ):
+            resultat = h.verifier_formatage(ctx)
+        par_outil = {}
+        for args in appels:
+            par_outil.setdefault(args[0], []).extend(args)
+        self.assertIn("script/stream_deck/deck/jeu/a.py", par_outil["/bin/python"])
+        self.assertIn("--sans-installation", par_outil["/bin/python"])
+        self.assertNotIn("script/stream_deck/deck/jeu/a.py", par_outil["/bin/ruff"])
+        self.assertIn("script/outil.py", par_outil["/bin/ruff"])
+        self.assertEqual(resultat.statut, h.OK)
+
+    def test_files_format_addon_did_not_examine_are_not_counted_checked(self):
+        """Un dépôt séparé sans norme déclarée : format_addon.py n'y juge
+        que les lignes modifiées, et un fichier commité n'est vu par aucun
+        outil. Il est dit non examiné, et non compté vérifié."""
+        ligne = (
+            "script/stream_deck/games : 1 fichier(s) non examiné(s) : aucune "
+            "ligne modifiée, et leur norme ne juge que les lignes modifiées"
+        )
+
+        def lancer(args, cwd=None, forme=None, delai=None, env=None):
+            sortie = ligne + "\n" if args[0] == "/bin/python" else ""
+            return subprocess.CompletedProcess(args, 0, sortie, "")
+
+        def fichiers(depot, _attrs):
+            return (["script/outil.py"] if depot == "." else ["jeu.py"]), None
+
+        ctx = self.ctx()
+        with (
+            mock.patch.object(ctx, "outil", side_effect=lambda n: f"/bin/{n}"),
+            mock.patch.object(h.Contexte, "lancer", side_effect=lancer),
+            mock.patch.object(
+                ctx,
+                "depots",
+                return_value=[(".", None), ("script/stream_deck/games", {})],
+            ),
+            mock.patch.object(ctx, "fichiers", side_effect=fichiers),
+        ):
+            resultat = h.verifier_formatage(ctx)
+        self.assertEqual(resultat.statut, h.OK)
+        self.assertEqual(
+            resultat.resume, f"1 {h.t('files checked')}, 1 {h.t('not examined')}"
+        )
+        self.assertIn(ligne, resultat.details)
+
+    def test_an_addon_zone_left_out_is_reported(self):
+        """format_addon.py rend 2 (outil absent de son cache) : son
+        message, qui donne la commande d'installation, est relayé."""
+        ecrire(self.racine, "odoo18.0/addons/depot/m/models.py", "b=1\n")
+        message = (
+            "odoo18.0/addons/depot : ruff 0.8.1 absent du cache, "
+            "installation désactivée ; zone . ignorée. Pour installer "
+            "ruff 0.8.1 : python3 -m venv /cache/ruff-0.8.1"
+        )
+
+        def lancer(args, cwd=None, forme=None, delai=None, env=None):
+            return subprocess.CompletedProcess(args, 2, "", message + "\n")
+
+        ctx = self.ctx()
+        with (
+            mock.patch.object(ctx, "outil", side_effect=lambda n: f"/bin/{n}"),
+            mock.patch.object(h.Contexte, "lancer", side_effect=lancer),
+            mock.patch.object(
+                ctx,
+                "fichiers",
+                return_value=(["odoo18.0/addons/depot/m/models.py"], None),
+            ),
+        ):
+            resultat = h.verifier_formatage(ctx)
+        self.assertEqual(resultat.statut, h.ALERTE)
+        self.assertIn(message, resultat.details)
 
     def test_reported_paths_per_tool(self):
         def sortie(texte):
@@ -246,12 +378,20 @@ class TestFormatage(DepotJetable):
             ["script/x.py"],
         )
         self.assertEqual(
-            h.fichiers_fautifs(
-                "isort",
-                sortie("ERROR: /r/a/b.py Imports are incorrectly sorted\n"),
+            h.addons_fautifs(
+                subprocess.CompletedProcess(
+                    [],
+                    1,
+                    "odoo18.0/addons/d : m/a.py à reformater "
+                    "(isort 5.13.2, imports)\n"
+                    "/r/odoo18.0/addons/d : m/a.py à reformater "
+                    "(black 24.4.2, mise en page)\n"
+                    "odoo18.0/addons/d (ruff 0.6.8) :\n",
+                    "",
+                ),
                 "/r",
             ),
-            ["a/b.py"],
+            {"odoo18.0/addons/d/m/a.py": {"isort", "black"}},
         )
         self.assertEqual(
             h.fichiers_fautifs(
@@ -263,6 +403,34 @@ class TestFormatage(DepotJetable):
             ),
             ["script/y.py"],
         )
+        self.assertEqual(
+            h.fichiers_fautifs(
+                "ruff",
+                sortie("script/z.py:1:6: unformatted: File would be reformatted\n"),
+                "/r",
+            ),
+            ["script/z.py"],
+        )
+
+    def test_a_badly_formatted_tooling_file_is_found_by_real_ruff(self):
+        """Le ruff de .venv.erplibre, lancé avec les options de la
+        vérification : sa sortie désigne bien le fichier à reformater."""
+        ruff = RACINE_DEPOT / ".venv.erplibre" / "bin" / "ruff"
+        if not os.access(ruff, os.X_OK):
+            self.skipTest("ruff absent de .venv.erplibre")
+        ecrire(self.racine, "script/x.py", 'x = {  "a":1 }\n')
+        ctx = self.ctx()
+        with (
+            mock.patch.object(
+                ctx,
+                "outil",
+                side_effect=lambda n: str(ruff) if n == "ruff" else None,
+            ),
+            mock.patch.object(ctx, "fichiers", return_value=(["script/x.py"], None)),
+        ):
+            resultat = h.verifier_formatage(ctx)
+        self.assertEqual(resultat.statut, h.ALERTE, resultat.details)
+        self.assertIn("ruff : script/x.py", resultat.details)
 
     def test_nothing_in_scope_is_fine(self):
         self.assertEqual(h.verifier_formatage(self.ctx()).statut, h.OK)
