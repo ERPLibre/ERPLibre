@@ -396,3 +396,134 @@ cfg.json` lit l'objet `"firewall"` du fichier (sinon le fichier entier), et
 de même pour `fail2ban`. Les drapeaux priment sur le fichier. **Voir les
 workspaces** montre l'état du pare-feu et de fail2ban de l'hôte, avec une
 alerte quand un port Odoo reste joignable alors que nginx est devant.
+
+
+## Sondes, suivi et vérification externe
+
+### Assistant sur cette machine ou un hôte SSH
+
+L'**Assistant** demande sa cible dans le terminal, avant l'ouverture de
+Textual (une invite de mot de passe SSH ou sudo casserait l'écran) : garder
+la cible de la session, cette machine, ou un hôte SSH — un alias de
+`~/.ssh/config` par défaut, saisie manuelle offerte. La connexion SSH
+maîtresse s'y ouvre, et la cible choisie devient celle de la session.
+Reconfigurer un workspace garde son hôte : **Changer de cible** est alors
+désactivé.
+
+Les sondes tournent ensuite dans le terminal, une ligne de progression par
+étape, et le formulaire s'ouvre avec leurs résultats. Chaque sonde est
+bornée dans le temps, ne pose aucune question, ne lance aucun sudo
+interactif (`sudo -n` seulement) et répond « inconnu » plutôt que d'échouer.
+Au pire, chaque étape à sa borne : environ 5 minutes avant l'ouverture du
+formulaire la première fois, environ 4 min 20 s pour une nouvelle sonde (les
+étiquettes Docker Hub se lisent une fois par session) ; quelques secondes
+d'ordinaire.
+
+| Catégorie | Ce qui est sondé |
+|---|---|
+| Hôte | arch, distribution, noyau, `hostnamectl`, CPU, RAM, disque libre du répertoire cible, mode sudo, outils et versions (git, python3, docker/podman, nginx, certbot et son greffon Cloudflare, fail2ban, outils de compilation), ports à l'écoute |
+| Versions | versions Odoo/ERPLibre des workspaces existants, version de Docker, versions d'Odoo proposées par la branche choisie |
+| Branche git | `git ls-remote --heads` depuis cette machine, existence de la branche choisie, une branche pour l'arch de l'hôte |
+| DNS et Cloudflare | jeton valide, zone accessible, enregistrement A/AAAA actuel contre l'adresse publique de l'hôte |
+| Coffre KeePass | le coffre du TODO présent et lisible, l'entrée du jeton quand aucun mot de passe n'est requis |
+| Outils IA | `claude` et `opencode` sur l'hôte |
+| Sécurité | pare-feu, fail2ban et ses prisons, SELinux ou AppArmor, `PasswordAuthentication`/`PermitRootLogin` de sshd, mises à jour automatiques |
+| Accès externe | depuis cette machine : HTTPS répond avec un certificat valide, ports Odoo injoignables, SSH joignable |
+
+Le jeton Cloudflare d'une sonde ne vient que de ce qui ne pose aucune
+question : la variable d'environnement, un coffre KeePass déjà ouvert ou
+ouvrable avec le mot de passe configuré, ou le cache de la session. Il n'est
+jamais affiché. Une source `.ini` n'est pas lue par une sonde, seule sa
+présence est vérifiée.
+
+### Architecture et branche git
+
+Le champ **Branche** est un choix parmi les branches du dépôt, saisie libre
+toujours possible. Sur un hôte dont l'arch n'est ni amd64 ni arm64 (s390x,
+par exemple), une branche dont le nom porte l'arch est suggérée et
+présélectionnée, avec un avertissement si la branche choisie ne la mentionne
+pas. Quand Docker Hub n'a aucune image publiée pour l'arch, le mode git est
+présélectionné pour un nouveau workspace, et le mode Docker avec l'image
+publiée est bloqué (une construction locale reste possible).
+
+Changer la branche d'un workspace git existant est une étape du plan,
+`git-switch` : récupération de la branche, puis `git switch`. Un arbre
+modifié la fait échouer avant tout autre changement (ni `--force`, ni
+remisage) ; l'étape d'installation qui suit réinstalle pour la nouvelle
+branche.
+
+### Vue d'ensemble du formulaire
+
+Un volet **Vue d'ensemble**, toujours visible, donne à chaque section (cible,
+mode, branche, ports, workers, web, SSL/DNS, sécurité, plan) un état et ce
+qu'il reste à remplir : ✅ complet, ✍️ données manquantes, ⚠️ avertissement,
+❌ bloquant, ➖ sans objet. Il suit chaque réponse saisie. Tant qu'un ❌
+subsiste, le plan n'est pas construit et **Exécuter** reste désactivé.
+L'onglet **Sondes** liste chaque résultat de sonde.
+
+Sous 120 colonnes, la vue d'ensemble devient une bande d'une ligne au-dessus
+des onglets, qui gardent toute la largeur ; la touche `o` montre ou cache la
+vue d'ensemble détaillée dans les deux dispositions.
+
+**Relancer les sondes** et **Changer de cible** ferment l'écran, refont les
+sondes ou la cible dans le terminal, et rouvrent l'assistant avec les
+réponses déjà saisies. Seules les réponses modifiées sont gardées (jamais le
+mot de passe maître) ; le reste est recalculé pour la nouvelle cible, et
+CPU, RAM et adresses DNS sont relus quand la cible change.
+
+### Workspaces trouvés et sécurité reportée
+
+Les workspaces se cherchent par défaut sous `~/erplibre*` et
+`~/git/erplibre*`, chemins physiques, le checkout en cours exclu sur cette
+machine. Un répertoire trouvé seulement sous `~/git/erplibre*` sans le
+marqueur du déploiement est **non géré** : listé avec `(unmanaged)`, jamais
+compté pour les ports ni les workers, ni configuré. `--root` (répétable) et
+`--depth` changent la recherche de `workspaces`, `plan`, `apply`, `ports`,
+`firewall`, `fail2ban` et `probe` ; la racine choisie dans le menu vaut pour toute la session, pare-feu et fail2ban compris, et se
+réinitialise quand la cible change.
+
+Le pare-feu et fail2ban ne rouvrent jamais ce qu'une recherche plus étroite
+ne voit pas : les ports Odoo fermés d'un workspace non vu restent fermés
+(retenus par chemin dans l'état du pare-feu), et sa prison Odoo est gardée
+(retenue par chemin dans l'en-tête du fichier de prison), chacun avec un
+avertissement. Une prison dont le fichier journal n'existe plus est retirée.
+`--forget CHEMIN` abandonne un chemin reporté ; le menu les liste et le
+demande, oui par défaut quand le répertoire n'existe plus.
+
+### Entrées du menu et ligne de commande
+
+**Déploiement local - Inspecter l'hôte (sondes)** (entrée 23) affiche les
+sondes de la cible de la session ; **Déploiement local - Vérifier l'accès
+externe** (entrée 24, et entrée 15 du détail d'un workspace) vérifie depuis
+cette machine que HTTPS répond, que les ports Odoo sont fermés et que SSH est
+joignable — un groupe de sécurité de nuage fermé s'y révèle. Après un
+déploiement avec nginx et un domaine, l'assistant propose cette
+vérification.
+
+```bash
+python3 -m script.deploy_local probe --domain erp.example.test --branch 18.0_s390x
+python3 -m script.deploy_local --ssh-host hote-demo --ssh-config probe --config cfg.json --json
+python3 -m script.deploy_local check-external --domain erp.example.test --odoo-port 8069
+python3 -m script.deploy_local workspaces --root '~/git/erplibre*' --depth 2
+python3 -m script.deploy_local firewall apply --forget /home/exemple/erplibre_demo
+make ssh_deploy_local_probe SSH_HOST=hote-demo SSH_CONFIG=1 DEPLOY_LOCAL_DOMAIN=erp.example.test
+make ssh_deploy_local_check_external SSH_HOST=hote-demo SSH_CONFIG=1 \
+     DEPLOY_LOCAL_DOMAIN='erp.example.test *.example.test'
+make ssh_deploy_local_firewall SSH_HOST=hote-demo SSH_CONFIG=1 \
+     DEPLOY_LOCAL_ROOT='~/erplibre* ~/git/erplibre*'
+make deploy_local_probe DEPLOY_LOCAL_PROBE_ARGS="--branch 18.0 --json"
+make deploy_local_check_external DEPLOY_LOCAL_DOMAIN=erp.example.test
+```
+
+
+`probe` rend un code non nul quand `--config` est donné et que le suivi
+porte un point bloquant ; `check-external`, quand une vérification externe
+est bloquante. La CLI ne prend le jeton Cloudflare que dans
+`EL_DEPLOY_CF_TOKEN` (pas de KeePass). Avec `SSH_CONFIG=1`, chaque cible
+`ssh_deploy_local_*` prend l'alias : utilisateur, port et clé viennent
+du bloc `Host` de l'alias, et `SSH_USER`/`SSH_PORT` ne passent que donnés
+explicitement (`--ssh-config` pour le moteur, `ssh` seul pour
+`ssh_deploy_local_remote`). `check-external` n'attend les ports Odoo d'un
+`--workspace` fermés que derrière nginx ; sur cette machine, il ne vérifie
+SSH sur le port 22 que si quelque chose y écoute. Les motifs de `DEPLOY_LOCAL_ROOT` passent cités, si bien que
+`~` et `*` se développent sur l'hôte cible, pas dans le shell de la recette.
