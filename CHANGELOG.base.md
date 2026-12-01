@@ -981,6 +981,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The XML to code_writer converter escapes apostrophes, keeps text mixed with elements and the text of a root element, reads website pages from every `<data>` block, and quotes the field in its missing-field error
 - `new_project` finds `code_generator_demo` when `.odoo-version` ends with a newline, enables the template wizard without `--config`, and removes its temporary Odoo config
 - `search_class_model` no longer empties a template `hooks.py` whose key is missing, nor stops on a class call that is not `fields.Xxx()` or on an attribute chain rooted on a call; a missing value returns -1, as its callers expect
+- The code-generator scenarios give their steps `NODE_PATH` to ERPLibre's `node_modules`: an addons repository copied into a sandbox outside the tree, such as an OCA one, finds the Prettier plugins its configuration loads
 
 <!-- [fr] -->
 
@@ -1166,6 +1167,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Le convertisseur XML vers code_writer échappe les apostrophes, garde le texte mêlé aux éléments et celui d'un élément racine, lit les pages web de chaque bloc `<data>`, et cite le champ dans son erreur de champ absent
 - `new_project` trouve `code_generator_demo` quand `.odoo-version` finit par un saut de ligne, active l'assistant du gabarit sans `--config`, et supprime sa configuration Odoo temporaire
 - `search_class_model` ne vide plus le `hooks.py` d'un gabarit dont la clé manque, ni ne s'arrête sur un appel de classe qui n'est pas `fields.Xxx()` ou sur une chaîne d'attributs partant d'un appel ; une valeur absente rend -1, comme l'attendent ses appelants
+- Les scénarios du générateur de code donnent à leurs étapes `NODE_PATH` vers le `node_modules` d'ERPLibre : un dépôt d'addons copié dans un bac hors de l'arborescence, comme un dépôt OCA, trouve les greffons Prettier que charge sa configuration
 
 <!-- [en] -->
 ## Removed
