@@ -17,8 +17,8 @@ Les clés se lisent dans l'arbre syntaxique des fichiers :
 - l'argument `key`, `description` ou `title` d'une fonction des mêmes
   fichiers qui le transmet (`record.warn(clé)`, `_message_step(id, clé)`) ;
 - les valeurs des tables de libellés (`_SERVICE_TITLES`, `SSL_CHOICES`,
-  `_SHARED_KEYS`), et le libellé, second élément, des valeurs (id, clé) de
-  `_F2B_WRITES`.
+  `_SHARED_KEYS`, `CATEGORY_LABELS`, `SECTION_LABELS`), et le libellé,
+  second élément, des valeurs (id, clé) de `_F2B_WRITES`.
 """
 
 import ast
@@ -29,10 +29,15 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))
 
+from script.deploy_local.probe import (  # noqa: E402
+    CATEGORY_LABELS,
+    SECTION_LABELS,
+)
 from script.todo.todo_i18n import TRANSLATIONS  # noqa: E402
 
+MENU = RACINE / "script" / "todo" / "deploy_local_menu.py"
 FICHIERS = sorted((RACINE / "script" / "deploy_local").glob("*.py")) + [
-    RACINE / "script" / "todo" / "deploy_local_menu.py",
+    MENU,
     RACINE / "script" / "todo" / "deploy_local_form.py",
 ]
 
@@ -71,7 +76,14 @@ PAS_DES_CLES = {
     "_append",
 }
 # Les tables dont les valeurs passent par t().
-TABLES = {"_SERVICE_TITLES", "SSL_CHOICES", "_SHARED_KEYS", "_F2B_WRITES"}
+TABLES = {
+    "_SERVICE_TITLES",
+    "SSL_CHOICES",
+    "_SHARED_KEYS",
+    "_F2B_WRITES",
+    "CATEGORY_LABELS",
+    "SECTION_LABELS",
+}
 # La description d'argparse : l'aide de la CLI reste en anglais.
 HORS_TRADUCTION = {
     "ERPLibre local deployment engine (Docker or git clone, nginx, SSL),"
@@ -184,6 +196,28 @@ class TestTraductionsDuDeploiementLocal(unittest.TestCase):
         )
         # Une table dont la valeur est un couple (id d'étape, clé).
         self.assertIn("Write the host fail2ban jails", self.cles)
+        # Les entrées de l'assistant et les libellés des sondes.
+        self.assertIn("Local deploy - Inspect host (probes)", self.cles)
+        self.assertIn("Probing {target}…", self.cles)
+        self.assertTrue(set(CATEGORY_LABELS.values()) <= set(self.cles))
+        self.assertTrue(set(SECTION_LABELS.values()) <= set(self.cles))
+
+    def test_l_entree_keepass_n_est_pas_une_cle(self):
+        """`_dl_kdbx_probe_lookup(entry)` reçoit le titre d'une entrée du
+        coffre : son paramètre ne s'appelle ni `key` ni `title`, donc
+        aucun littéral qu'on lui passe n'est lu comme une clé."""
+        arbre = ast.parse(MENU.read_text(encoding="utf-8"))
+        passes = {
+            _texte(a)
+            for n in ast.walk(arbre)
+            if isinstance(n, ast.Call)
+            and _nom(n.func) == "_dl_kdbx_probe_lookup"
+            for a in list(n.args) + [k.value for k in n.keywords]
+            if _texte(a)
+        }
+        self.assertIn("_dl_kdbx_probe_lookup", ast.dump(arbre))
+        self.assertNotIn("_dl_kdbx_probe_lookup", _relais([arbre]))
+        self.assertFalse(passes & set(self.cles), passes)
 
     def test_chaque_cle_a_sa_traduction(self):
         manques = sorted(

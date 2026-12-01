@@ -19,12 +19,23 @@ terminal le casserait.
 Deux chemins d'exécution :
 
 - le plan n'a ni étape interactive ni sudo à demander (aucune étape sudo,
-  ou un ticket sudo déjà valide) : il tourne DANS ce processus, dans un fil
+  ou un sudo qui ne passe pas par le terminal) et la connexion maîtresse
+  d'une cible SSH répond : il tourne DANS ce processus, dans un fil
   de travail Textual, étape après étape, et l'écran de progression en
   affiche les événements. Le formulaire rend `("done", cfg)` ;
 - sinon le formulaire rend `("terminal", cfg)` : l'appelant lance
   `sudo -v` et `runner.apply` dans le vrai terminal, seul capable de
   répondre à une invite sudo, à `ssh -t` ou à `make install`.
+
+Une vue d'ensemble reste visible à côté des onglets (en bandeau sous
+NARROW_WIDTH colonnes) : la liste de contrôle de `probe.assess`, recalculée
+à chaque saisie sur les sondes de `ctx["report"]`, donne à chaque section
+son état (✅ complet, ✍️ à remplir, ⚠️ avertissement, ❌ bloquant) et ce qui
+reste à faire. Tant qu'un ❌ subsiste, le plan n'est pas construit. Un
+onglet « Sondes » montre le rapport brut. « Relancer les sondes » et
+« Changer de cible » ferment Textual et rendent les seules réponses
+modifiées : le terminal refait la sonde ou la cible, puis rouvre
+l'assistant, qui les remet par-dessus les valeurs recalculées.
 
 Les secrets ne passent que par des `Secret` : le mot de passe maître tapé
 dans un champ masqué en devient un dès la lecture du formulaire, le jeton
@@ -93,7 +104,8 @@ WILDCARD_DBFILTER = "^%d$"
 PORT_STEP = 10
 PORT_TRIES = 200
 
-# Les onglets, dans l'ordre de la navigation Précédent/Suivant.
+# Les onglets ; Précédent/Suivant suivent cet ordre, sans l'onglet des
+# sondes, qui se consulte et ne se remplit pas.
 TABS = (
     "tab_target",
     "tab_docker",
@@ -104,9 +116,43 @@ TABS = (
     "tab_ssl",
     "tab_security",
     "tab_plan",
+    "tab_probes",
 )
 
 FREE_KEYS = tuning.OPTION_KEYS
+
+# Réponses jamais gardées d'un tour de l'assistant au suivant : le mot de
+# passe maître ne survit pas à la fermeture de Textual.
+KEPT_EXCLUDED = ("admin_passwd",)
+# Réponses qui décrivent l'hôte visé : gardées seulement si la cible n'a
+# pas changé, sinon recalculées depuis les faits de la nouvelle cible.
+TARGET_BOUND_KEYS = ("q_cpu", "q_ram", "dns_ipv4", "dns_ipv6")
+# L'onglet de chaque section de la vue d'ensemble ; None pour le mode, qui
+# vit dans l'onglet Docker ou git selon le mode choisi.
+OVERVIEW_TABS = {
+    "target": "tab_target",
+    "mode": None,
+    "branch": "tab_git",
+    "ports": "tab_ports",
+    "workers": "tab_workers",
+    "web": "tab_web",
+    "ssl_dns": "tab_ssl",
+    "security": "tab_security",
+    "plan": "tab_plan",
+}
+# Clés de widget qui ne se gardent pas telles quelles : la branche se
+# garde sous "git_branch", résolue.
+BRANCH_WIDGET_KEYS = ("git_branch_choice", "git_branch_free")
+# En dessous de cette largeur, la vue d'ensemble devient un bandeau au-dessus
+# des onglets, qui gardent toute la largeur.
+NARROW_WIDTH = 120
+# Les Select et groupes radio dont la valeur doit être l'une des options.
+RADIO_KEYS = {
+    "mode": MODES,
+    "config_method": CONFIG_METHODS,
+    "run_mode": RUN_MODES,
+    "cf_source": CF_SOURCES,
+}
 
 
 # --------------------------------------------------------------------------- #
@@ -115,6 +161,14 @@ FREE_KEYS = tuning.OPTION_KEYS
 def tr(key, **params) -> str:
     """La clé traduite puis remplie ; un champ manquant rend la clé brute."""
     return Message(key, params).render(t)
+
+
+def _probe():
+    """Le module des sondes, importé à l'appel : le formulaire se charge
+    sans lui, et un test le remplace par `mock.patch.object`."""
+    from script.deploy_local import probe
+
+    return probe
 
 
 def odoo_versions(root=dl_plan.ENGINE_ROOT):
@@ -739,10 +793,15 @@ def _keep_record_settings(cfg, record) -> None:
     cfg.bind = old.bind
 
 
-def initial_values(ctx):
-    """Les réponses de départ : celles du workspace prérempli
+def _computed_values(ctx):
+    """Les réponses calculées de `ctx` seul : celles du workspace prérempli
     (`ctx["record"]`, via `plan.config_from_record`) ou les défauts d'un
-    nouveau workspace sur cette cible."""
+    nouveau workspace sur cette cible. Aucune réponse gardée n'y entre.
+
+    La source du jeton Cloudflare part de `ctx["cloudflare"]` (cf_source,
+    cf_ini, cf_kdbx, cf_env), celle que les sondes ont prise ; chaque
+    valeur absente prend le défaut du moteur."""
+    cf = ctx.get("cloudflare") or {}
     facts = ctx.get("facts")
     records = list(ctx.get("records") or [])
     record = ctx.get("record")
@@ -804,10 +863,10 @@ def initial_values(ctx):
         "cert_email": "",
         "cert_staging": False,
         "propagation": str(cfg.dns_propagation_seconds),
-        "cf_source": "ini",
-        "cf_ini": certificate.DEFAULT_CF_INI,
-        "cf_kdbx": "cloudflare_api_token",
-        "cf_env": "CLOUDFLARE_API_TOKEN",
+        "cf_source": cf.get("cf_source") or "ini",
+        "cf_ini": cf.get("cf_ini") or certificate.DEFAULT_CF_INI,
+        "cf_kdbx": cf.get("cf_kdbx") or "cloudflare_api_token",
+        "cf_env": cf.get("cf_env") or "CLOUDFLARE_API_TOKEN",
         "cert_path": cfg.cert_path or "",
         "key_path": cfg.key_path or "",
         "dns_record": False,
@@ -822,6 +881,396 @@ def initial_values(ctx):
         if cfg.tuning.queue_job_enabled:
             v["qj_channels"] = cfg.tuning.queue_job.channels
     return v
+
+
+def target_arch(ctx):
+    """L'architecture de la cible : celle des faits, sinon celle des
+    sondes, sinon None."""
+    arch = getattr(ctx.get("facts"), "arch", None)
+    report = ctx.get("report")
+    if not arch and report is not None:
+        arch = report.value("host.arch")
+    return arch or None
+
+
+def suggested_branch(ctx, odoo_version):
+    """La branche à proposer pour l'arch de la cible et `odoo_version`,
+    recalculée sur la liste `ctx["branches"]` ; None hors d'une arch sans
+    image publiée ou sans branche qui la nomme."""
+    return _probe().suggest_branch(
+        ctx.get("branches"), target_arch(ctx), odoo_version
+    )
+
+
+def version_options(ctx):
+    """Les versions d'Odoo du Select : celles du dépôt, précédées de celle
+    du workspace prérempli ou de `ctx["odoo_version"]` si elles y manquent."""
+    versions = list(ctx.get("odoo_versions") or odoo_versions())
+    wanted = [ctx.get("odoo_version")]
+    record = ctx.get("record")
+    if record is not None:
+        wanted.append(getattr(record, "odoo_version", None))
+    for version in wanted:
+        if version and version not in versions:
+            versions.insert(0, version)
+    return versions
+
+
+def applied_kept(ctx):
+    """Les réponses gardées que `initial_values` remet : `kept_values` de
+    `ctx` sans KEPT_EXCLUDED ni les clés des widgets de branche, et sans
+    TARGET_BOUND_KEYS quand elles ont été saisies pour une autre cible."""
+    kept = dict(ctx.get("kept_values") or {})
+    for name in KEPT_EXCLUDED + BRANCH_WIDGET_KEYS:
+        kept.pop(name, None)
+    if kept and ctx.get("kept_target") != (ctx.get("target") or "local"):
+        for name in TARGET_BOUND_KEYS:
+            kept.pop(name, None)
+    return kept
+
+
+def _hub_start_image(v, ctx) -> bool:
+    """L'image de départ vient-elle de Docker Hub ? Le choix de la liste,
+    sinon l'image par défaut du checkout ; sans image, la liste ne propose
+    que des étiquettes de Docker Hub."""
+    image = v.get("image_choice")
+    if image in (FREE, None):
+        image = ctx.get("default_image")
+    return not image or _probe().is_hub_image(image)
+
+
+def initial_values(ctx):
+    """Les réponses de départ de l'assistant.
+
+    1. calculées de `ctx` (`_computed_values`) ;
+    2. mode git pour un nouveau workspace quand Docker Hub n'a aucune
+       image de cette version pour l'arch de la cible, ou ne répond pas
+       pour une arch sans image publiée, sauf mode gardé ;
+    3. les réponses gardées (`applied_kept`) par-dessus : seules les
+       réponses MODIFIÉES le sont, tout le reste suit la nouvelle `ctx` ;
+    4. la branche : gardée, sinon celle du workspace prérempli, sinon la
+       suggestion pour l'arch, sinon `ctx["suggested_branch"]`, sinon
+       vide (branche par défaut du dépôt) ;
+    5. les deux widgets de branche, toujours dérivés de la branche ;
+    6. chaque Select ramené à l'une de ses options : une valeur gardée
+       périmée ferait lever le Select (allow_blank=False).
+    """
+    probe = _probe()
+    computed = _computed_values(ctx)
+    kept = applied_kept(ctx)
+    record = ctx.get("record")
+    v = dict(computed)
+    version = kept.get("odoo_version") or v["odoo_version"]
+    available = probe.image_available(ctx.get("tags"), version)
+    if available is None and probe.needs_arch_branch(target_arch(ctx)):
+        # Docker Hub muet : une arch hors des images publiées n'en a pas.
+        available = False
+    if (
+        record is None
+        and "mode" not in kept
+        and available is False
+        and _hub_start_image(v, ctx)
+    ):
+        v["mode"] = computed["mode"] = "git"
+    v.update(kept)
+    if "git_branch" in kept:
+        branch = kept["git_branch"]
+    elif record is not None:
+        # Un workspace existant garde sa branche ; inconnue (HEAD
+        # détachée), rien n'est proposé : une suggestion la changerait.
+        branch = getattr(record, "git_branch", None) or computed["git_branch"]
+    else:
+        branch = suggested_branch(ctx, v["odoo_version"]) or ctx.get(
+            "suggested_branch"
+        )
+    v["git_branch"] = str(branch or "").strip()
+    choice, free = branch_start(ctx.get("branches"), v["git_branch"])
+    v["git_branch_choice"], v["git_branch_free"] = choice, free
+    options = select_options(ctx, v)
+    image = v.get("image_choice")
+    if image not in options["image_choice"] and image not in (FREE, None):
+        # Une image absente de la liste (hors ligne, ancienne, construite
+        # ici) passe en saisie libre : jamais remplacée par une autre.
+        v["image_free"] = v.get("image_free") or image
+        v["image_choice"] = FREE
+    return sanitize_selects(v, options, computed)
+
+
+def select_options(ctx, values):
+    """Les valeurs permises de chaque Select et groupe radio, telles que
+    les widgets les construisent pour `ctx` et les réponses `values`."""
+    version = values.get("odoo_version") or DEFAULT_ODOO_VERSION
+    options = {
+        "odoo_version": version_options(ctx),
+        "image_choice": [
+            value
+            for _label, value in image_choices(
+                ctx.get("tags"), version, ctx.get("default_image")
+            )
+        ],
+        "git_branch_choice": [
+            value
+            for _label, value in branch_options(
+                ctx.get("branches"),
+                suggested_branch(ctx, version),
+                target_arch(ctx),
+            )
+        ],
+        "ssl_mode": [name for name, _label in SSL_CHOICES],
+        "fw_backend": [value for _label, value in backend_choices(ctx)],
+    }
+    options.update({name: list(keys) for name, keys in RADIO_KEYS.items()})
+    return options
+
+
+def sanitize_selects(values, options, defaults=None):
+    """Une copie de `values` où chaque valeur hors de ses `options` est
+    remplacée par celle de `defaults` si elle y est permise, sinon par la
+    première option."""
+    out = dict(values)
+    for name, allowed in options.items():
+        if name not in out or not allowed or out[name] in allowed:
+            continue
+        fallback = (defaults or {}).get(name)
+        out[name] = fallback if fallback in allowed else allowed[0]
+    return out
+
+
+def edited_keys(values, initial, kept_before=()):
+    """Les réponses modifiées depuis l'ouverture (`initial`), plus celles
+    déjà gardées au tour précédent. Les widgets de branche comptent pour
+    "git_branch" ; KEPT_EXCLUDED n'y est jamais. Liste triée."""
+    missing = object()
+    edited = set(kept_before or ())
+    for name, value in values.items():
+        if initial.get(name, missing) != value:
+            edited.add(name)
+    if edited & set(BRANCH_WIDGET_KEYS):
+        edited.add("git_branch")
+    edited -= set(BRANCH_WIDGET_KEYS) | set(KEPT_EXCLUDED)
+    return sorted(edited)
+
+
+def kept_values(values, edited):
+    """Les réponses `edited` à rendre au prochain tour ; la branche résolue
+    depuis ses widgets."""
+    out = {}
+    for name in edited:
+        if name in KEPT_EXCLUDED or name in BRANCH_WIDGET_KEYS:
+            continue
+        if name == "git_branch":
+            out[name] = resolve_branch(values)
+        elif name in values:
+            out[name] = values[name]
+    return out
+
+
+def branch_options(branches, suggested, arch):
+    """Les choix (libellé, valeur) de la branche : la suggestion pour
+    l'arch d'abord, puis les autres branches triées, puis la saisie
+    libre. Branches inconnues : la saisie libre seule."""
+    options = []
+    known = list(branches or [])
+    if suggested and suggested in known:
+        options.append(
+            (
+                tr(
+                    "{branch} (suggested for {arch})",
+                    branch=suggested,
+                    arch=arch or "?",
+                ),
+                suggested,
+            )
+        )
+    options.extend((name, name) for name in sorted(known) if name != suggested)
+    options.append((tr("Other branch (type it)"), FREE))
+    return options
+
+
+def listed_branches(ctx, git_url):
+    """`ctx["branches"]` quand la liste a été lue pour `git_url` (vide :
+    l'URL par défaut), sinon None : liste inconnue, ou lue pour un autre
+    dépôt. L'URL de la liste est celle, masquée, du message de l'item
+    branch.list ; sans elle, la liste vaut pour toute URL."""
+    branches = ctx.get("branches")
+    if branches is None:
+        return None
+    report = ctx.get("report")
+    item = report.get("branch.list") if report is not None else None
+    message = getattr(item, "message", None)
+    listed_for = (message.params or {}).get("url") if message else None
+    if listed_for is None:
+        return branches
+    url = str(git_url or "").strip() or DEFAULT_GIT_URL
+    return branches if _probe().mask_url(url) == listed_for else None
+
+
+def branch_start(branches, value):
+    """(valeur du Select, texte libre) d'une branche : une branche de la
+    liste se choisit, toute autre (ou vide) se tape."""
+    value = str(value or "").strip()
+    if value and value in (branches or []):
+        return value, ""
+    return FREE, value
+
+
+def resolve_branch(v) -> str:
+    """La branche des réponses : le choix du Select, ou le texte libre
+    quand le choix est la saisie libre ; `v["git_branch"]` sans widgets."""
+    if "git_branch_choice" in v or "git_branch_free" in v:
+        choice = v.get("git_branch_choice")
+        text = v.get("git_branch_free") if choice in (FREE, None) else choice
+    else:
+        text = v.get("git_branch")
+    return str(text or "").strip()
+
+
+def _image_of(v):
+    """L'image des réponses, lue comme `config_from_form` la lit."""
+    if (v.get("mode") or "docker") != "docker" or v.get("build_local"):
+        return None
+    choice = v.get("image_choice")
+    if choice in (FREE, None):
+        return str(v.get("image_free") or "").strip() or None
+    return choice
+
+
+def assess_values(v, ctx):
+    """Le dict ASSESS_KEYS de `probe.assess` pour les réponses `v`.
+
+    Lu comme `config_from_form` lit les mêmes champs (défauts compris),
+    sans jamais lever : une saisie illisible passe telle quelle et c'est
+    `assess` qui la signale. Le réglage des workers est calculé ici ; son
+    erreur devient `tuning_error`. Le mot de passe maître n'y entre pas :
+    seul `admin_passwd_set` dit s'il est saisi.
+    """
+    version = v.get("odoo_version") or DEFAULT_ODOO_VERSION
+    tuning_error, tuning_notes = None, []
+    try:
+        tuning_notes = list(tuning_from_form(v, version).notes)
+    except DeployLocalError as err:
+        tuning_error = Message(err.key, err.params)
+    except Exception as exc:  # noqa: BLE001 — la liste ne lève jamais
+        tuning_error = Message(
+            "Cannot check the answers: {error}", {"error": str(exc)}
+        )
+
+    def text(name):
+        return str(v.get(name) or "").strip()
+
+    return {
+        "workspace": text("workspace"),
+        "mode": v.get("mode") or "docker",
+        "odoo_version": version,
+        "image": _image_of(v),
+        "build_local": bool(v.get("build_local")),
+        "git_url": text("git_url") or DEFAULT_GIT_URL,
+        "git_branch": resolve_branch(v),
+        "install": bool(v.get("install", True)),
+        "http": v.get("http"),
+        "longpolling": v.get("longpolling"),
+        "xmlrpcs": v.get("xmlrpcs") if v.get("advanced_ports") else None,
+        "nginx": bool(v.get("nginx")),
+        "domains": v.get("domains") or "",
+        "list_db": bool(v.get("list_db")),
+        "admin_passwd_set": bool(v.get("admin_passwd")),
+        "ssl_mode": v.get("ssl_mode") or "none",
+        "cert_email": text("cert_email"),
+        "cert_path": text("cert_path"),
+        "key_path": text("key_path"),
+        "cf_source": v.get("cf_source") or "ini",
+        "cf_ini": text("cf_ini"),
+        "cf_kdbx": text("cf_kdbx"),
+        "cf_env": text("cf_env"),
+        "dns_record": bool(v.get("dns_record")),
+        "dns_ipv4": text("dns_ipv4"),
+        "dns_ipv6": text("dns_ipv6").lower(),
+        "fw": bool(v.get("fw")),
+        "fw_ssh_restrict": bool(v.get("fw_ssh_restrict")),
+        "fw_ssh_allow": v.get("fw_ssh_allow") or "",
+        "f2b": bool(v.get("f2b")),
+        "tuning_error": tuning_error,
+        "tuning_notes": tuning_notes,
+    }
+
+
+def checklist_of(v, ctx):
+    """La liste de contrôle (`probe.Checklist`) des réponses `v` : les
+    règles de `probe.assess` sur les sondes et les workspaces de `ctx`."""
+    return _probe().assess(
+        assess_values(v, ctx),
+        ctx.get("report"),
+        list(ctx.get("records") or []),
+        facts=ctx.get("facts"),
+        tags=ctx.get("tags"),
+        record=ctx.get("record"),
+        roots=ctx.get("roots"),
+    )
+
+
+def overview_lines(checklist, limit=3):
+    """La vue d'ensemble : « <icône> <section> » par section, suivie d'au
+    plus `limit` éléments (bloquants, manquants puis avertissements) et de
+    « … » s'il en reste ; `limit` None les montre tous. Une section qui
+    ne s'applique pas : « ➖ <section> », sans détail."""
+    probe = _probe()
+    out = []
+    for state in checklist.sections:
+        label = t(probe.SECTION_LABELS.get(state.section, state.section))
+        if not state.applicable:
+            out.append("%s %s" % (probe.NOT_APPLICABLE_ICON, label))
+            continue
+        out.append("%s %s" % (probe.STATE_ICONS[state.state], label))
+        items = (
+            [(probe.STATE_ICONS[probe.BLOCK], m) for m in state.blocks]
+            + [(probe.STATE_ICONS[probe.MISSING], m) for m in state.missing]
+            + [(probe.STATE_ICONS[probe.WARN], m) for m in state.warnings]
+        )
+        shown = items if limit is None else items[:limit]
+        for icon, message in shown:
+            out.append("   %s %s" % (icon, message.render(t)))
+        if len(shown) < len(items):
+            out.append("   …")
+    return out
+
+
+def overview_strip(checklist) -> str:
+    """La vue d'ensemble en une ligne : « <icône> <section> » par
+    section, séparés de deux espaces."""
+    probe = _probe()
+    parts = []
+    for state in checklist.sections:
+        icon = (
+            probe.STATE_ICONS[state.state]
+            if state.applicable
+            else probe.NOT_APPLICABLE_ICON
+        )
+        label = t(probe.SECTION_LABELS.get(state.section, state.section))
+        parts.append("%s %s" % (icon, label))
+    return "  ".join(parts)
+
+
+def report_rows(report):
+    """Les rangées de l'onglet des sondes : (icône, catégorie, item,
+    valeur, message), dans l'ordre des catégories. Aucune valeur d'item ne
+    porte de secret (contrat de `probe.ProbeItem`)."""
+    if report is None:
+        return []
+    probe = _probe()
+    rows = []
+    for category, items in report.by_category():
+        label = t(probe.CATEGORY_LABELS.get(category, category))
+        for item in items:
+            rows.append(
+                (
+                    probe.STATUS_ICONS.get(item.status, "?"),
+                    label,
+                    item.key,
+                    probe.render_value(item.value),
+                    item.message.render(t) if item.message else "",
+                )
+            )
+    return rows
 
 
 def port_messages(v, facts, records, record=None):
@@ -856,11 +1305,27 @@ def accepts_token(build_plan) -> bool:
 
 def run_path(plan, runner) -> str:
     """« inprocess » : le plan peut tourner dans le formulaire ; sinon
-    « terminal ». Une étape interactive exige le terminal ; une étape sudo
-    aussi, sauf si sudo répond déjà sans mot de passe (`sudo -n true`)."""
+    « terminal ».
+
+    Le terminal pour une étape interactive ; pour une étape sudo quand
+    `runner.sudo_needs_terminal()` (en mode SSH « tty », chaque sudo est
+    un `ssh -t`, ticket valide ou non) ; et quand la connexion maîtresse
+    ne répond plus (`runner.alive()` faux : chaque appel en BatchMode
+    échouerait). Un exécuteur sans ces méthodes : `not sudo_ready()` et
+    connexion vivante.
+    """
     if plan.interactive():
         return "terminal"
-    if plan.needs_sudo() and not runner.sudo_ready():
+    if plan.needs_sudo():
+        needs_terminal = getattr(runner, "sudo_needs_terminal", None)
+        if needs_terminal is not None:
+            terminal = needs_terminal()
+        else:
+            terminal = not runner.sudo_ready()
+        if terminal:
+            return "terminal"
+    alive = getattr(runner, "alive", None)
+    if alive is not None and not alive():
         return "terminal"
     return "inprocess"
 
@@ -921,14 +1386,29 @@ def save_config(cfg, path: str) -> str:
 # L'application Textual
 # --------------------------------------------------------------------------- #
 def run_deploy_local_form(ctx: dict, run_app: bool = True):
-    """L'assistant. Rend `("done", cfg)` après une exécution dans le
-    formulaire, `("terminal", cfg)` quand l'appelant doit exécuter dans le
-    terminal, None si annulé. `run_app=False` rend l'App sans la lancer
-    (tests headless). Les résultats d'une exécution dans le formulaire
-    sont laissés dans `ctx["results"]` ; des secrets résolus avant un
-    renvoi vers le terminal, dans `ctx["secrets"]`."""
+    """L'assistant. Cinq retours possibles :
+
+    - None : annulé ;
+    - `("done", cfg)` : le plan a tourné dans le formulaire ;
+    - `("terminal", cfg)` : l'appelant exécute dans le terminal (sudo à
+      saisir, étape interactive, connexion maîtresse perdue) ;
+    - `("reprobe", kept)` : relancer les sondes dans le terminal puis
+      rouvrir l'assistant avec les réponses modifiées `kept` ;
+    - `("retarget", kept)` : changer de cible dans le terminal, même
+      chose ensuite.
+
+    `run_app=False` rend l'App sans la lancer (tests headless). Les
+    résultats d'une exécution dans le formulaire sont laissés dans
+    `ctx["results"]` ; des secrets résolus avant un renvoi vers le
+    terminal, dans `ctx["secrets"]`."""
+    from rich.text import Text
     from textual.app import App, ComposeResult
-    from textual.containers import Horizontal, Vertical, VerticalScroll
+    from textual.containers import (
+        Container,
+        Horizontal,
+        Vertical,
+        VerticalScroll,
+    )
     from textual.screen import Screen
     from textual.widgets import (
         Button,
@@ -951,8 +1431,11 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
     record = ctx.get("record")
     tags = list(ctx.get("tags") or [])
     default_image = ctx.get("default_image")
-    versions = list(ctx.get("odoo_versions") or odoo_versions())
+    branches = ctx.get("branches")
+    arch = target_arch(ctx)
     start = initial_values(ctx)
+    kept_before = list(applied_kept(ctx))
+    versions = version_options(ctx)
     if start["odoo_version"] not in versions:
         versions.insert(0, start["odoo_version"])
 
@@ -973,7 +1456,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
         "f_workspace": "workspace",
         "f_image_free": "image_free",
         "f_git_url": "git_url",
-        "f_git_branch": "git_branch",
+        "f_git_branch_free": "git_branch_free",
         "f_service": "service_name",
         "f_db_name": "db_name",
         "f_http": "http",
@@ -1031,6 +1514,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
         "f_image": "image_choice",
         "f_ssl": "ssl_mode",
         "f_fw_backend": "fw_backend",
+        "f_git_branch_choice": "git_branch_choice",
     }
 
     class ProgressScreen(Screen):
@@ -1153,6 +1637,9 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
             self.finished = True
             self.app.running = False
             ctx["results"] = results or []
+            # L'erreur du moteur (déjà masquée) : sans elle, une liste de
+            # résultats vide passerait pour un déploiement réussi.
+            ctx["error"] = error or None
             if error:
                 self.failed = True
                 self._log().write("❌ " + error)
@@ -1190,12 +1677,38 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
             ("f5", "show_plan", t("Plan")),
             ("ctrl+s", "save", t("Save config JSON")),
             ("escape", "cancel", t("Cancel")),
+            ("o", "toggle_overview", t("Overview")),
         ]
         CSS = (
             CSS_BASE
             + """
         #targetline { height: 1; color: $accent; padding: 0 1; }
-        #tabs { height: 1fr; }
+        #main { height: 1fr; layout: horizontal; }
+        #overview_pane {
+            width: 38; height: 1fr; padding: 0 1;
+            border-right: solid $panel;
+        }
+        #overview_scroll { height: 1fr; }
+        #overview_strip { display: none; width: 1fr; height: 3; }
+        #overview_buttons { height: auto; }
+        #overview_buttons Button { margin: 0 1 0 0; min-width: 14; }
+        #overview_full { display: none; height: 1fr; width: 1fr; }
+        #main.narrow { layout: vertical; }
+        #main.narrow #overview_pane {
+            width: 1fr; height: 3; layout: horizontal; padding: 0;
+            border-right: none;
+        }
+        #main.narrow #overview_title { display: none; }
+        #main.narrow #overview_scroll { display: none; }
+        #main.narrow #overview_strip { display: block; }
+        #main.narrow #overview_buttons { width: auto; }
+        #main.detail #tabs { display: none; }
+        #main.detail #overview_pane { display: none; }
+        #main.detail.narrow #overview_pane { display: block; }
+        #main.detail #overview_full { display: block; }
+        #branch_row Select, #branch_row Input { width: 1fr; }
+        #probe_table { height: 1fr; }
+        #tabs { height: 1fr; width: 1fr; }
         TabPane { padding: 0 1; }
         .pane { height: 1fr; }
         .note { color: $text-muted; height: auto; }
@@ -1232,6 +1745,11 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
             # « Proxy de CDN » suit la case Cloudflare proxy de l'onglet
             # DNS tant que l'utilisateur ne l'a pas changée lui-même.
             self._cdn_auto = True
+            # Les réponses à l'ouverture, relues après le premier calcul
+            # des champs dérivés (on_mount) : seules celles qui en
+            # diffèrent se gardent pour le tour suivant.
+            self.initial = dict(start)
+            self.checklist = None
 
         # -- construction ---------------------------------------------- #
         def _row(self, label, widget):
@@ -1269,6 +1787,36 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 tr("Target: {target}", target=ctx.get("target") or "local"),
                 id="targetline",
             )
+            with Container(id="main"):
+                yield from self._overview_widgets()
+                yield from self._tabs()
+                with VerticalScroll(id="overview_full"):
+                    yield Static("", id="overview_detail", markup=False)
+            with Horizontal(id="navbar"):
+                yield Button(tr("Back"), id="nav_back")
+                yield Button(tr("Next"), id="nav_next", variant="primary")
+            yield Footer()
+
+        def _overview_widgets(self):
+            """La vue d'ensemble : titre, détail par section, bandeau d'une
+            ligne (mise en page étroite) et les deux boutons qui rendent la
+            main au terminal."""
+            with Vertical(id="overview_pane"):
+                yield Static(
+                    tr("Overview"), id="overview_title", classes="grouptitle"
+                )
+                yield Static("", id="overview_strip", markup=False)
+                with VerticalScroll(id="overview_scroll"):
+                    yield Static("", id="overview", markup=False)
+                with Horizontal(id="overview_buttons"):
+                    yield Button(tr("Re-run probes"), id="btn_reprobe")
+                    yield Button(
+                        tr("Change target"),
+                        id="btn_retarget",
+                        disabled=ctx.get("can_retarget") is False,
+                    )
+
+        def _tabs(self):
             with TabbedContent(id="tabs", initial="tab_target"):
                 with TabPane(tr("Target & mode"), id="tab_target"):
                     with VerticalScroll(classes="pane"):
@@ -1333,10 +1881,30 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 with TabPane(tr("Git clone"), id="tab_git"):
                     with VerticalScroll(classes="pane"):
                         yield self._input("f_git_url", tr("Git URL"))
-                        yield self._input(
-                            "f_git_branch",
-                            tr("Branch"),
-                            tr("empty = default branch"),
+                        yield Horizontal(
+                            Static(tr("Branch"), classes="lbl"),
+                            Select(
+                                branch_options(
+                                    branches,
+                                    suggested_branch(
+                                        ctx, start["odoo_version"]
+                                    ),
+                                    arch,
+                                ),
+                                value=start["git_branch_choice"],
+                                allow_blank=False,
+                                id="f_git_branch_choice",
+                            ),
+                            Input(
+                                value=start["git_branch_free"],
+                                placeholder=tr("empty = default branch"),
+                                id="f_git_branch_free",
+                            ),
+                            id="branch_row",
+                            classes="row",
+                        )
+                        yield Static(
+                            "", id="branch_note", classes="note", markup=False
                         )
                         yield self._check(
                             "f_install", tr("Install ERPLibre after the clone")
@@ -1504,7 +2072,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 with TabPane(tr("Plan"), id="tab_plan"):
                     with Vertical(classes="pane"):
                         yield DataTable(id="plan_table", zebra_stripes=True)
-                        yield Static("", id="plan_notes")
+                        yield Static("", id="plan_notes", markup=False)
                         with Horizontal(id="plan_buttons"):
                             yield Button(
                                 tr("Run"), id="btn_run", variant="success"
@@ -1513,10 +2081,12 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                             yield Button(
                                 tr("Cancel"), id="btn_cancel", variant="error"
                             )
-            with Horizontal(id="navbar"):
-                yield Button(tr("Back"), id="nav_back")
-                yield Button(tr("Next"), id="nav_next", variant="primary")
-            yield Footer()
+                with TabPane(tr("Probes"), id="tab_probes"):
+                    with Vertical(classes="pane"):
+                        yield Static(
+                            "", id="probes_note", classes="note", markup=False
+                        )
+                        yield DataTable(id="probe_table", zebra_stripes=True)
 
         def _security_widgets(self):
             """L'onglet Sécurité : pare-feu puis fail2ban, chacun derrière
@@ -1591,25 +2161,16 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
             return image_choices(tags, version, default_image)
 
         def _image_value(self, version):
-            # L'image voulue absente de la liste (Docker Hub hors ligne,
-            # étiquette ancienne ou construite ici) passe en saisie libre,
-            # où `_image_free_start` la met : jamais une autre image.
+            # `initial_values` a déjà mis en saisie libre une image absente
+            # de la liste : le choix de départ en est toujours une option.
             values = [v for _l, v in self._image_options(version)]
             wanted = start.get("image_choice")
             if wanted in values:
                 return wanted
-            if wanted and wanted != FREE:
-                return FREE
             return values[0] if values else FREE
 
         def _image_free_start(self):
-            values = [
-                v for _l, v in self._image_options(start["odoo_version"])
-            ]
-            wanted = start.get("image_choice")
-            if wanted and wanted != FREE and wanted not in values:
-                return wanted
-            return ""
+            return str(start.get("image_free") or "")
 
         def _tags_note(self):
             if ctx.get("tags_error"):
@@ -1633,6 +2194,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 index = self.query_one("#" + wid, RadioSet).pressed_index
                 choices = radios[wid]
                 v[key] = choices[index] if 0 <= index < len(choices) else None
+            v["git_branch"] = resolve_branch(v)
             return v
 
         # -- mise à jour ----------------------------------------------- #
@@ -1641,17 +2203,114 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
             table.add_columns(
                 "#", tr("Flags"), tr("Description"), tr("Command")
             )
+            self._fill_probes()
+            self._layout(self.size.width)
             self.refresh_all()
+            self.initial = {**start, **self.values()}
+
+        def on_resize(self, event) -> None:
+            self._layout(event.size.width)
+
+        def _layout(self, width) -> None:
+            """Étroit sous NARROW_WIDTH : la vue d'ensemble passe en
+            bandeau au-dessus des onglets ; large : en colonne à gauche."""
+            main = self.query_one("#main", Container)
+            main.set_class(width < NARROW_WIDTH, "narrow")
+
+        def _fill_probes(self) -> None:
+            """L'onglet des sondes : une rangée par item du rapport, en
+            texte brut (une valeur peut contenir des crochets)."""
+            table = self.query_one("#probe_table", DataTable)
+            table.add_columns(
+                "", tr("Category"), tr("Item"), tr("Value"), tr("Message")
+            )
+            report = ctx.get("report")
+            note = self.query_one("#probes_note", Static)
+            if report is None:
+                note.update(tr("No probe report"))
+                return
+            for row in report_rows(report):
+                table.add_row(*[Text(cell) for cell in row])
+            note.update(
+                tr("Probes of {target}", target=report.target or "local")
+            )
 
         def refresh_all(self) -> None:
             self._sync_mode()
             self._sync_docker()
+            self._sync_branch()
             self._sync_ports()
             self._sync_tuning()
             self._sync_web()
             self._sync_ssl()
             self._sync_security()
             self._sync_nav()
+            self._sync_overview()
+
+        def _sync_overview(self) -> None:
+            """Recalcule la liste de contrôle des réponses du moment et
+            l'affiche : colonne, bandeau et panneau détaillé (touche o)."""
+            checklist = checklist_of(self.values(), ctx)
+            self.checklist = checklist
+            self.query_one("#overview", Static).update(
+                "\n".join(overview_lines(checklist))
+            )
+            self.query_one("#overview_strip", Static).update(
+                overview_strip(checklist)
+            )
+            self.query_one("#overview_detail", Static).update(
+                "\n".join(overview_lines(checklist, limit=None))
+            )
+
+        def _branches(self):
+            """La liste des branches si elle vaut pour l'URL du champ
+            Git (`listed_branches`), sinon None."""
+            url = self.query_one("#f_git_url", Input).value
+            return listed_branches(ctx, url)
+
+        def _sync_branch(self) -> None:
+            """Liste connue : le Select, et le champ libre seulement pour
+            « autre branche ». Liste inconnue, ou lue pour un autre dépôt
+            que celui du champ Git : le champ libre seul, et la raison
+            sous la ligne."""
+            select = self.query_one("#f_git_branch_choice", Select)
+            free = self.query_one("#f_git_branch_free", Input)
+            known = self._branches() is not None
+            select.display = known
+            free.display = (not known) or select.value == FREE
+            note = ""
+            report = ctx.get("report")
+            item = report.get("branch.list") if report is not None else None
+            if not known:
+                if branches is not None:
+                    note = tr(
+                        "Branch list read for another repository: type the"
+                        " branch name, or re-run the probes"
+                    )
+                elif item is not None and item.message is not None:
+                    note = item.message.render(t)
+                else:
+                    note = tr("Branch list unknown: type the branch name")
+            self.query_one("#branch_note", Static).update(note)
+
+        def _sync_branch_options(self, version) -> None:
+            """La suggestion suit la version d'Odoo choisie et la liste
+            suit le dépôt du champ Git ; la branche choisie reste choisie.
+            Une branche qui sort de la liste (autre dépôt) passe dans la
+            saisie libre : jamais remplacée en silence par une autre."""
+            select = self.query_one("#f_git_branch_choice", Select)
+            free = self.query_one("#f_git_branch_free", Input)
+            current = select.value
+            listed = self._branches()
+            suggested = suggested_branch(ctx, version) if listed else None
+            options = branch_options(listed, suggested, arch)
+            values = [v for _l, v in options]
+            if current not in values and current not in (FREE, None):
+                if not free.value.strip():
+                    free.value = str(current)
+                current = FREE
+            select.set_options(options)
+            select.value = current if current in values else values[0]
 
         def _show(self, selector, visible) -> None:
             for widget in self.query(selector):
@@ -1887,8 +2546,11 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
 
         def _visible_tabs(self):
             mode = self.values()["mode"]
-            hidden = "tab_git" if mode != "git" else "tab_docker"
-            return [tab for tab in TABS if tab != hidden]
+            hidden = (
+                "tab_git" if mode != "git" else "tab_docker",
+                "tab_probes",
+            )
+            return [tab for tab in TABS if tab not in hidden]
 
         def _sync_nav(self) -> None:
             tabs = self.query_one("#tabs", TabbedContent)
@@ -1903,13 +2565,27 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
         # -- plan ------------------------------------------------------ #
         def build_plan(self) -> None:
             """Construit la config puis le plan, et les affiche. Une erreur
-            de saisie ou du moteur s'affiche en rouge et désactive Run."""
+            de saisie ou du moteur s'affiche en rouge et désactive Run.
+
+            Tant que la liste de contrôle porte un bloquant, le plan n'est
+            pas construit : la note énumère les bloquants et Run reste
+            désactivé."""
             table = self.query_one("#plan_table", DataTable)
             notes = self.query_one("#plan_notes", Static)
             run = self.query_one("#btn_run", Button)
             table.clear()
             self.plan = None
             self.cfg = None
+            self._sync_overview()
+            if self.checklist.blocked:
+                notes.set_classes("error")
+                notes.update(
+                    "\n".join(
+                        "❌ " + m.render(t) for m in self.checklist.blocking()
+                    )
+                )
+                run.disabled = True
+                return
             v = self.values()
             try:
                 cfg = config_from_form(v, ctx)
@@ -1958,8 +2634,14 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
             plan reconstruit avec le jeton reste affiché ici."""
             if self.plan is None or self.cfg is None or self.running:
                 return
+            self._sync_overview()
+            if self.checklist.blocked:
+                self.build_plan()
+                return
             runner = ctx["runner"]
             cfg, plan = self.cfg, self.plan
+            # Le plan montré : le terminal le reconfirme s'il en diffère.
+            ctx["shown"] = plan.display_lines()
             if run_path(plan, runner) == "terminal":
                 self.exit(("terminal", cfg))
                 return
@@ -2025,6 +2707,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
             elif wid == "f_cfsource":
                 self._sync_ssl()
             self._sync_nav()
+            self._sync_overview()
 
         def on_checkbox_changed(self, event) -> None:
             wid = event.checkbox.id
@@ -2056,6 +2739,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 self._sync_ssl()
             elif wid.startswith(("f_fw", "f_f2b")):
                 self._sync_security()
+            self._sync_overview()
 
         def on_select_changed(self, event) -> None:
             wid = event.select.id
@@ -2066,6 +2750,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 image.set_options(options)
                 values = [v for _l, v in options]
                 image.value = current if current in values else values[0]
+                self._sync_branch_options(event.value)
                 self._sync_tuning()
             elif wid == "f_image":
                 self._sync_docker()
@@ -2073,6 +2758,9 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 self._sync_ssl()
             elif wid == "f_fw_backend":
                 self._sync_security()
+            elif wid == "f_git_branch_choice":
+                self._sync_branch()
+            self._sync_overview()
 
         def on_input_changed(self, event) -> None:
             wid = event.input.id or ""
@@ -2087,11 +2775,15 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 self._sync_tuning()
             elif wid in ("f_domains", "f_admin_passwd"):
                 self._sync_web()
+            elif wid == "f_git_url":
+                self._sync_branch_options(self.values()["odoo_version"])
+                self._sync_branch()
             elif wid == "f_dbfilter":
                 if event.value != self._auto_dbfilter:
                     self._auto_dbfilter = None
             elif wid.startswith(("f_fw_", "f_f2b_")):
                 self._sync_security()
+            self._sync_overview()
 
         def on_input_submitted(self, event) -> None:
             if event.input.id == "f_domains":
@@ -2110,6 +2802,27 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 self.save()
             elif bid == "btn_cancel":
                 self.action_cancel()
+            elif bid == "btn_reprobe":
+                self._leave("reprobe")
+            elif bid == "btn_retarget":
+                self._leave("retarget")
+
+        def _leave(self, kind) -> None:
+            """Ferme Textual pour que le terminal relance les sondes
+            (« reprobe ») ou change de cible (« retarget »), en rendant
+            les seules réponses modifiées. Refusé pendant une exécution ;
+            « retarget » aussi quand un workspace est reconfiguré."""
+            if self.running:
+                self.notify(
+                    tr("A deployment is running: wait for its end."),
+                    severity="warning",
+                )
+                return
+            if kind == "retarget" and ctx.get("can_retarget") is False:
+                return
+            v = self.values()
+            edited = edited_keys(v, self.initial, kept_before)
+            self.exit((kind, kept_values(v, edited)))
 
         def _step(self, delta) -> None:
             tabs = self.query_one("#tabs", TabbedContent)
@@ -2128,6 +2841,11 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
 
         def action_save(self) -> None:
             self.save()
+
+        def action_toggle_overview(self) -> None:
+            """Touche o : la vue d'ensemble détaillée, pleine largeur, à la
+            place des onglets, puis retour aux onglets."""
+            self.query_one("#main", Container).toggle_class("detail")
 
         def action_cancel(self) -> None:
             if self.running:

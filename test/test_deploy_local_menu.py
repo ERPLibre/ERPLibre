@@ -7,7 +7,7 @@ fait-il que ce que l'opérateur a confirmé ?
 Deux familles d'épreuves :
 
 - le câblage, lu dans l'arbre : l'entrée du menu Déploiement, les
-  vingt-deux entrées du sous-menu et celles des sous-menus Pare-feu et
+  vingt-quatre entrées du sous-menu et celles des sous-menus Pare-feu et
   fail2ban ont chacune la branche qui appelle leur méthode, les numéros se
   suivent, et chaque méthode existe sur TODO ;
 - quelques actions jouées de bout en bout, réponses écrites d'avance sur
@@ -15,7 +15,10 @@ Deux familles d'épreuves :
   ne tourne, ni sudo, ni réseau, ni conteneur. L'exécuteur ne fait que
   retenir les plans qu'on lui demande d'appliquer. L'état du pare-feu et
   de fail2ban vient de faits écrits d'avance (`host_security` remplacé),
-  jamais de l'hôte qui lance les tests.
+  jamais de l'hôte qui lance les tests. Les sondes de l'assistant sont
+  remplacées à la frontière du moteur (`probe.probe_host`,
+  `probe.probe_local`, `probe.check_external`) : ni réseau, ni SSH, ni
+  ~/.ssh/config, ni coffre KeePass, ni HOME réels.
 
 Les valeurs sont inventées : domaine en example.test, utilisateur
 « exemple », jeton « jeton-invente-… », adresses des plages de
@@ -28,6 +31,7 @@ import io
 import sys
 import unittest
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 from unittest import mock
 
 RACINE = Path(__file__).resolve().parents[1]
@@ -39,11 +43,13 @@ from script.deploy_local import (  # noqa: E402
     fail2ban,
     firewall,
 )
+from script.deploy_local import probe as probe_mod  # noqa: E402
 from script.deploy_local import runner as runner_mod  # noqa: E402
 from script.deploy_local import workspace as workspace_mod  # noqa: E402
 from script.deploy_local.common import (  # noqa: E402
     HostFacts,
     Message,
+    ProbeError,
     Secret,
     ValidationError,
 )
@@ -225,6 +231,14 @@ class TestSousMenu(unittest.TestCase):
             "_deploy_local_systemd",
             None,
         ),
+        "Local deploy - Inspect host (probes)": (
+            "_deploy_local_inspect",
+            None,
+        ),
+        "Local deploy - Check external access": (
+            "_deploy_local_check_external",
+            None,
+        ),
     }
 
     def test_chaque_entree_mene_a_sa_methode(self):
@@ -250,6 +264,27 @@ class TestSousMenu(unittest.TestCase):
         ):
             rang = str(libelles.index(libelle) + 1)
             self.assertEqual(branches[rang][0], methode, libelle)
+
+    def test_le_menu_d_un_workspace_verifie_l_acces_externe_en_15(self):
+        libelles, branches = cablage(MENU_PY, "_deploy_local_workspace_menu")
+        self.assertEqual(len(libelles), 15)
+        self.assertEqual(libelles[14], "Local deploy - Check external access")
+        self.assertEqual(branches["15"][0], "_deploy_local_check_external")
+        self.assertEqual(branches["12"][0], "_deploy_local_assistant")
+
+    def test_les_verifications_viennent_en_dernier(self):
+        """Les numéros 1 à 22 ne bougent pas : les sondes et l'accès
+        externe prennent 23 et 24, dans la section « Checks »."""
+        libelles, branches = cablage(MENU_PY, "prompt_execute_deploy_local")
+        self.assertEqual(len(libelles), 24)
+        self.assertEqual(branches["22"][0], "_deploy_local_systemd")
+        self.assertEqual(branches["23"][0], "_deploy_local_inspect")
+        self.assertEqual(branches["24"][0], "_deploy_local_check_external")
+        source = MENU_PY.read_text(encoding="utf-8")
+        self.assertLess(
+            source.index('{"section": t("Service")}'),
+            source.index('{"section": t("Checks")}'),
+        )
 
     def test_la_configuration_precede_le_web(self):
         libelles, _branches = cablage(MENU_PY, "prompt_execute_deploy_local")
@@ -453,6 +488,7 @@ class RunnerFactice:
         self.secrets = []
         self.closed = False
         self.opened = False
+        self.ouvertures = 0
 
     def facts(self, refresh=False):
         return self._facts
@@ -471,6 +507,7 @@ class RunnerFactice:
 
     def open(self):
         self.opened = True
+        self.ouvertures += 1
 
     def close(self):
         self.closed = True
@@ -482,6 +519,42 @@ class RunnerFactice:
             on_event({"type": "start", "step": step.id, "display": "x"})
             on_event({"type": "end", "step": step.id, "rc": 0})
         return []
+
+
+def rapport_factice(target="local", **valeurs):
+    """Un ProbeReport écrit d'avance : architecture, adresse publique,
+    branches du dépôt ; `valeurs` ajoute ou remplace des items OK."""
+    rapport = probe_mod.ProbeReport(target=target)
+    rapport.add("host", "host.arch", "amd64")
+    rapport.add("dns", "dns.public_ipv4", "192.0.2.10")
+    rapport.add("branch", "branch.list", ["18.0", "18.0_s390x", "dev/demo"])
+    rapport.add(
+        "branch", "branch.suggested", {"branch": None, "input": "18.0"}
+    )
+    for cle, valeur in valeurs.items():
+        rapport.add(cle.split(".")[0], cle, valeur)
+    return rapport
+
+
+@contextlib.contextmanager
+def sondes_factices(hote=None, local=None):
+    """Les sondes remplacées à la frontière du moteur : `probe_host` rend
+    un rapport écrit d'avance (ou `hote`, une fonction ou un side_effect),
+    `probe_local` rend le rapport reçu. Rend les deux mocks."""
+    if hote is None:
+
+        def hote(runner, **kw):
+            return rapport_factice(getattr(runner, "target", "local"))
+
+    with (
+        mock.patch.object(probe_mod, "probe_host", side_effect=hote) as h,
+        mock.patch.object(
+            probe_mod,
+            "probe_local",
+            side_effect=local or (lambda report, **kw: report),
+        ) as lo,
+    ):
+        yield h, lo
 
 
 class Banc(unittest.TestCase):
@@ -936,13 +1009,23 @@ class TestCoutureAvecLAssistant(Banc):
         "runner",
         "resolve_secrets",
         "security",
+        "report",
+        "branches",
+        "suggested_branch",
+        "kept_values",
+        "kept_target",
+        "can_retarget",
+        "public_ipv6",
+        "roots",
     }
 
-    def lancer(self, retour):
+    def lancer(self, retour, runner=None, montre=None, confirms=()):
+        """`montre` : ce que l'écran a montré (ctx["shown"]) ; par défaut
+        les lignes du plan qu'il vient de construire, comme le vrai."""
         from script.deploy_local.plan import DeployConfig
         from script.todo import deploy_local_form, textual_setup
 
-        runner = RunnerFactice()
+        runner = runner or RunnerFactice()
         todo = self.todo(runner)
         todo.config_file = mock.Mock()
         todo.config_file.get_config_value.return_value = None
@@ -954,8 +1037,13 @@ class TestCoutureAvecLAssistant(Banc):
             vu["plan"] = ctx["build_plan"](cfg)
             if retour == "done":
                 ctx["results"] = []
+            if retour == "terminal":
+                ctx["shown"] = (
+                    vu["plan"].display_lines() if montre is None else montre
+                )
             return (retour, cfg)
 
+        todo._dl_assistant_target = mock.Mock(return_value=True)
         with mock.patch.object(textual_setup, "ensure", return_value=True):
             with mock.patch.object(
                 deploy_local_form, "run_deploy_local_form", ecran
@@ -963,7 +1051,10 @@ class TestCoutureAvecLAssistant(Banc):
                 with mock.patch.object(
                     dockerhub, "list_tags_safe", return_value=([], None)
                 ):
-                    with self.reponses() as sortie:
+                    with (
+                        sondes_factices(),
+                        self.reponses(confirms=confirms) as sortie,
+                    ):
                         todo._deploy_local_assistant()
         return runner, vu, sortie.getvalue()
 
@@ -978,6 +1069,57 @@ class TestCoutureAvecLAssistant(Banc):
         self.assertEqual(
             runner.plans[0].config["workspace"], "/home/exemple/erplibre_3"
         )
+
+    def test_un_plan_different_de_l_apercu_se_reconfirme(self):
+        runner, _vu, sortie = self.lancer(
+            "terminal", montre=["[1] un autre plan"], confirms=[False]
+        )
+        self.assertEqual(runner.plans, [])
+        self.assertIn(T("Cancelled."), sortie)
+
+    def test_une_connexion_rouverte_reconfirme_le_plan(self):
+        """L'aperçu construit sur une connexion morte a pu mal lire
+        l'hôte : même identique, le plan se redemande."""
+        runner = RunnerFactice()
+        runner.alive = lambda: runner.ouvertures > 1
+        runner_2, _vu, _sortie = self.lancer(
+            "terminal", runner=runner, confirms=[True]
+        )
+        self.assertEqual(len(runner_2.plans), 1)
+
+    def test_une_erreur_du_moteur_n_est_pas_un_succes(self):
+        from script.todo import deploy_local_form
+
+        def ecran(ctx, run_app=True):
+            from script.deploy_local.plan import DeployConfig
+
+            ctx["results"] = []
+            ctx["error"] = "This step needs passwordless sudo on the host"
+            return ("done", DeployConfig(workspace="/home/exemple/x"))
+
+        todo = self.todo(RunnerFactice())
+        todo.config_file = mock.Mock()
+        todo.config_file.get_config_value.return_value = None
+        todo._dl_assistant_target = mock.Mock(return_value=True)
+        todo._dl_after_deploy_check = mock.Mock(
+            side_effect=AssertionError("aucune vérification")
+        )
+        from script.todo import textual_setup
+
+        with (
+            mock.patch.object(textual_setup, "ensure", return_value=True),
+            mock.patch.object(
+                deploy_local_form, "run_deploy_local_form", ecran
+            ),
+            mock.patch.object(
+                dockerhub, "list_tags_safe", return_value=([], None)
+            ),
+            sondes_factices(),
+            self.reponses() as sortie,
+        ):
+            todo._deploy_local_assistant()
+        self.assertIn(T("Deployment failed"), sortie.getvalue())
+        todo._dl_after_deploy_check.assert_not_called()
 
     def test_done_n_applique_rien_de_plus(self):
         runner, _vu, sortie = self.lancer("done")
@@ -1370,8 +1512,12 @@ class TestDeploiementSecurise(BancSecurite):
             ctx["build_plan"](self.config())
         self.sec = securite()
         todo = self.todo(runner)
+        todo._dl_assistant_target = mock.Mock(return_value=True)
         lances = []
-        with mock.patch.object(todo, "_dl_form_ctx", return_value=ctx):
+        with (
+            sondes_factices(),
+            mock.patch.object(todo, "_dl_form_ctx", return_value=ctx),
+        ):
             with mock.patch(
                 "script.todo.deploy_local_form.run_deploy_local_form",
                 return_value=("terminal", self.config()),
@@ -1393,6 +1539,908 @@ class TestDeploiementSecurise(BancSecurite):
                             with self.reponses():
                                 todo._deploy_local_assistant()
         self.assertEqual([{"confirm": True}], lances)
+
+
+# --------------------------------------------------------------------------- #
+# Assistant : cible, sondes, boucle de l'écran
+# --------------------------------------------------------------------------- #
+class BancAssistant(Banc):
+    """L'assistant avec l'écran remplacé par une liste de retours.
+
+    Chaque retour est un tuple, None, ou une fonction de ctx. Les
+    contextes reçus restent dans `self.ctxs` ; la cible est demandée par
+    `_dl_assistant_target`, remplacé (`cibles` : ses retours successifs).
+    `_dl_context` lève : la boucle ne doit jamais redécouvrir.
+    """
+
+    def preparer(self, runner=None):
+        todo = self.todo(runner)
+        todo.config_file = mock.Mock()
+        todo.config_file.get_config_value.return_value = None
+        todo.kdbx_manager = mock.Mock(_kdbx=None)
+        todo.kdbx_manager.get_kdbx.side_effect = AssertionError(
+            "aucun coffre ouvert par une question"
+        )
+        todo._dl_context = mock.Mock(
+            side_effect=AssertionError("aucune redécouverte")
+        )
+        return todo
+
+    def lancer(
+        self,
+        retours,
+        todo=None,
+        record=None,
+        cibles=(True,),
+        hote=None,
+        prompts=(),
+        confirms=(),
+    ):
+        from script.todo import deploy_local_form, textual_setup
+
+        todo = todo or self.preparer()
+        self.ctxs = []
+        retours = list(retours)
+        if not isinstance(cibles, mock.Mock):
+            suite = list(cibles)
+
+            def demander():
+                retour = suite.pop(0)
+                return retour() if callable(retour) else retour
+
+            cibles = mock.Mock(side_effect=demander)
+        todo._dl_assistant_target = cibles
+
+        def ecran(ctx, run_app=True):
+            self.ctxs.append(ctx)
+            retour = retours.pop(0)
+            return retour(ctx) if callable(retour) else retour
+
+        with contextlib.ExitStack() as pile:
+            pile.enter_context(
+                mock.patch.object(textual_setup, "ensure", return_value=True)
+            )
+            pile.enter_context(
+                mock.patch.object(
+                    deploy_local_form, "run_deploy_local_form", ecran
+                )
+            )
+            self.hub = pile.enter_context(
+                mock.patch.object(
+                    dockerhub, "list_tags_safe", return_value=([], None)
+                )
+            )
+            self.hote, self.local = pile.enter_context(sondes_factices(hote))
+            sortie = pile.enter_context(
+                self.reponses(prompts=prompts, confirms=confirms)
+            )
+            todo._deploy_local_assistant(record)
+        self.sortie = sortie.getvalue()
+        return todo
+
+
+class TestAssistantCible(BancAssistant):
+    def test_la_cible_se_demande_avant_l_ecran(self):
+        ordre = []
+        cibles = mock.Mock(side_effect=lambda: ordre.append("cible") or True)
+        self.lancer(
+            [lambda ctx: ordre.append("ecran")],
+            cibles=cibles,
+        )
+        self.assertEqual(ordre, ["cible", "ecran"])
+
+    def test_une_cible_abandonnee_n_ouvre_rien(self):
+        self.lancer([], cibles=(False,))
+        self.assertEqual(self.ctxs, [])
+        self.hote.assert_not_called()
+
+    def test_reconfigurer_un_workspace_ne_demande_pas_la_cible(self):
+        record = workspace_docker()
+        self.lancer([None], record=record, cibles=())
+        self.assertFalse(self.ctxs[0]["can_retarget"])
+        self.assertIs(self.ctxs[0]["record"], record)
+        # Les sondes regardent le workspace reconfiguré, pas un neuf.
+        self.assertEqual(self.hote.call_args.kwargs["workspace"], record.path)
+
+    def test_garder_la_cible_ssh_est_le_defaut(self):
+        todo = self.todo(RunnerFactice(target="ssh:exemple@hote-demo"))
+        todo._deploy_local_target = "ssh:exemple@hote-demo"
+        with self.reponses(prompts=["1"]) as sortie:
+            self.assertTrue(todo._dl_assistant_target())
+        texte = sortie.getvalue()
+        garder = T("Keep the current target: {target}").format(
+            target="ssh:exemple@hote-demo"
+        )
+        self.assertIn("[1] " + garder, texte)
+        self.assertEqual(todo._deploy_local_target, "ssh:exemple@hote-demo")
+
+    def test_cette_machine_remplace_une_cible_ssh(self):
+        distant = RunnerFactice(target="ssh:exemple@hote-demo")
+        todo = self.todo(distant)
+        todo._deploy_local_target = distant.target
+        todo._deploy_local_roots = ["/srv/exemple"]
+        with self.reponses(prompts=["2"]) as sortie:
+            self.assertTrue(todo._dl_assistant_target())
+        self.assertTrue(distant.closed)
+        self.assertEqual(todo._deploy_local_target, "local")
+        self.assertEqual(todo._deploy_local_roots, [])
+        self.assertIn(
+            T("Search roots reset for {target}").format(
+                target=T("this machine")
+            ),
+            sortie.getvalue(),
+        )
+
+
+class TestAssistantBoucle(BancAssistant):
+    def test_la_connexion_s_ouvre_a_chaque_tour_et_avant_le_terminal(self):
+        from script.deploy_local.plan import DeployConfig
+
+        runner = RunnerFactice()
+        todo = self.preparer(runner)
+        cfg = DeployConfig(workspace="/home/exemple/erplibre_3")
+        # L'écran factice ne dit pas ce qu'il a montré : le plan se
+        # reconfirme.
+        self.lancer(
+            [("reprobe", {"domains": "erp.example.test"}), ("terminal", cfg)],
+            todo=todo,
+            confirms=[True],
+        )
+        # Deux tours de sondes, puis le chemin du terminal.
+        self.assertEqual(runner.ouvertures, 3)
+        self.assertEqual(len(runner.plans), 1)
+
+    def test_relancer_les_sondes_garde_les_reponses_et_la_cible(self):
+        gardees = {"workspace": "~/erplibre_demo", "domains": "example.test"}
+        self.lancer([("reprobe", gardees), None])
+        self.assertEqual(len(self.ctxs), 2)
+        self.assertIsNone(self.ctxs[0]["kept_values"])
+        self.assertEqual(self.ctxs[1]["kept_values"], gardees)
+        self.assertEqual(self.ctxs[1]["kept_target"], "local")
+        self.assertEqual(self.hote.call_count, 2)
+        # Les sondes du second tour regardent les réponses gardées.
+        self.assertEqual(
+            self.hote.call_args.kwargs["workspace"], "~/erplibre_demo"
+        )
+        self.assertEqual(
+            self.local.call_args.kwargs["domains"], ["example.test"]
+        )
+
+    def test_changer_de_cible_redemande_la_cible_et_vide_les_racines(self):
+        todo = self.preparer()
+        todo._deploy_local_roots = ["/srv/exemple"]
+        distant = RunnerFactice(target="ssh:exemple@hote-demo")
+        params = {"SSH_HOST": "hote-demo", "SSH_FROM_CONFIG": "1"}
+
+        def changer():
+            todo._dl_set_target(params)
+            return True
+
+        gardees = {"domains": "example.test", "q_cpu": "8"}
+        with mock.patch.object(
+            runner_mod.SshRunner, "from_params", return_value=distant
+        ):
+            self.lancer(
+                [("retarget", gardees), None],
+                todo=todo,
+                cibles=[True, changer],
+            )
+        self.assertEqual(todo._dl_assistant_target.call_count, 2)
+        self.assertEqual(todo._deploy_local_roots, [])
+        self.assertEqual(self.ctxs[1]["kept_values"], gardees)
+        self.assertEqual(self.ctxs[1]["kept_target"], "local")
+        self.assertEqual(self.ctxs[1]["target"], "ssh:exemple@hote-demo")
+        self.assertTrue(distant.opened)
+
+    def test_une_sonde_en_echec_propose_reessayer_et_garde_les_reponses(self):
+        gardees = {"domains": "example.test"}
+        appels = []
+
+        def hote(runner, **kw):
+            appels.append(kw)
+            if len(appels) == 2:
+                raise ProbeError(
+                    "Cannot read the host facts on {target}: {output}",
+                    target="local",
+                    output="hors service",
+                )
+            return rapport_factice()
+
+        self.lancer([("reprobe", gardees), None], hote=hote, prompts=["1"])
+        self.assertIn(T("The probes failed"), self.sortie)
+        for option in ("Retry", "Change target", "Cancel"):
+            self.assertIn(T(option), self.sortie)
+        self.assertIn("hors service", self.sortie)
+        self.assertEqual(len(appels), 3)
+        self.assertEqual(self.ctxs[1]["kept_values"], gardees)
+
+    def test_annuler_apres_un_echec_n_ouvre_plus_l_ecran(self):
+        def hote(runner, **kw):
+            raise KeyboardInterrupt
+
+        self.lancer([], hote=hote, prompts=["3"])
+        self.assertEqual(self.ctxs, [])
+
+    def test_le_jeton_quitte_l_environnement_avant_les_faits(self):
+        """Les faits d'une cible locale lancent un `sh` qui hériterait de
+        l'environnement : la variable du jeton en est retirée avant."""
+        from script.deploy_local.certificate import CloudflareCredential
+
+        runner = RunnerFactice()
+        vu = []
+        lire = runner.facts
+
+        def facts(refresh=False):
+            vu.append("EL_TEST_CF_JETON" in deploy_local_menu.os.environ)
+            return lire(refresh)
+
+        runner.facts = facts
+        todo = self.preparer(runner)
+        todo._deploy_local_cf = CloudflareCredential(
+            source="env", env_var="EL_TEST_CF_JETON"
+        )
+        with mock.patch.dict(
+            deploy_local_menu.os.environ, {"EL_TEST_CF_JETON": JETON}
+        ):
+            self.lancer([None], todo=todo)
+        self.assertTrue(vu)
+        self.assertNotIn(True, vu)
+        self.assertEqual(self.local.call_args.kwargs["token"].reveal(), JETON)
+        self.assertNotIn(JETON, self.sortie)
+
+    def test_le_formulaire_part_de_la_source_des_sondes(self):
+        from script.deploy_local.certificate import CloudflareCredential
+
+        todo = self.preparer()
+        todo._deploy_local_cf = CloudflareCredential(
+            source="ini", ini_path="/etc/exemple/cf-demo.ini"
+        )
+        self.lancer([None], todo=todo)
+        cf = self.ctxs[0]["cloudflare"]
+        self.assertEqual("ini", cf["cf_source"])
+        self.assertEqual("/etc/exemple/cf-demo.ini", cf["cf_ini"])
+
+    def test_docker_hub_se_lit_une_fois_pour_deux_tours(self):
+        self.lancer([("reprobe", {}), None])
+        self.assertEqual(self.hub.call_count, 1)
+
+    def test_le_contexte_vient_du_rapport(self):
+        def hote(runner, **kw):
+            return rapport_factice(
+                **{
+                    "dns.public_ipv6": "2001:db8::7",
+                    "branch.suggested": {
+                        "branch": "18.0_s390x",
+                        "input": "18.0",
+                    },
+                }
+            )
+
+        self.lancer([None], hote=hote)
+        ctx = self.ctxs[0]
+        self.assertEqual(ctx["public_ipv4"], "192.0.2.10")
+        self.assertEqual(ctx["public_ipv6"], "2001:db8::7")
+        self.assertEqual(ctx["branches"], ["18.0", "18.0_s390x", "dev/demo"])
+        self.assertEqual(ctx["suggested_branch"], "18.0_s390x")
+        self.assertTrue(ctx["can_retarget"])
+        self.assertEqual(ctx["roots"], list(workspace_mod.DEFAULT_ROOT_GLOBS))
+        self.assertIsInstance(ctx["report"], probe_mod.ProbeReport)
+        # Les sondes ont reçu l'état de sécurité déjà lu : jamais relu.
+        self.assertIn("security", self.hote.call_args.kwargs)
+
+    def test_apres_un_deploiement_web_la_verification_est_proposee(self):
+        from script.deploy_local.plan import DeployConfig
+
+        cfg = DeployConfig(
+            workspace="/home/exemple/erplibre_3",
+            nginx=True,
+            domains=["erp.example.test"],
+        )
+        todo = self.preparer()
+        verifie = []
+        todo._dl_check_external = lambda domains, ports, report: (
+            verifie.append((domains, ports, report)) or rapport_factice()
+        )
+
+        def fini(ctx):
+            ctx["results"] = []
+            return ("done", cfg)
+
+        self.lancer([fini], todo=todo, confirms=[True])
+        self.assertEqual(len(verifie), 1)
+        self.assertEqual(verifie[0][0], ["erp.example.test"])
+        self.assertIsInstance(verifie[0][2], probe_mod.ProbeReport)
+
+    def test_sans_nginx_aucune_verification_n_est_proposee(self):
+        from script.deploy_local.plan import DeployConfig
+
+        cfg = DeployConfig(
+            workspace="/home/exemple/erplibre_3", domains=["example.test"]
+        )
+        todo = self.preparer()
+        todo._dl_check_external = mock.Mock(
+            side_effect=AssertionError("aucune vérification")
+        )
+
+        def fini(ctx):
+            ctx["results"] = []
+            return ("done", cfg)
+
+        # Aucune confirmation n'est écrite d'avance : une question lèverait.
+        self.lancer([fini], todo=todo)
+        todo._dl_check_external.assert_not_called()
+
+
+# --------------------------------------------------------------------------- #
+# Jeton des sondes, coffre KeePass
+# --------------------------------------------------------------------------- #
+class FauxCoffre:
+    def __init__(self, path, password=None):
+        self.path = path
+        self.password = password
+
+    def find_entries_by_title(self, title, first=False):
+        if title == "cloudflare_api_token":
+            return SimpleNamespace(password=JETON)
+        return None
+
+
+class FauxCredentialsError(Exception):
+    pass
+
+
+def faux_pykeepass(ouvrir=FauxCoffre):
+    """Les modules pykeepass et pykeepass.exceptions, factices."""
+    racine = ModuleType("pykeepass")
+    racine.PyKeePass = ouvrir
+    exceptions = ModuleType("pykeepass.exceptions")
+    exceptions.CredentialsError = FauxCredentialsError
+    return {"pykeepass": racine, "pykeepass.exceptions": exceptions}
+
+
+class TestJetonDesSondes(Banc):
+    def test_un_coffre_abime_ne_leve_pas(self):
+        class SommeFausse(Exception):
+            pass
+
+        def ouvrir(path, password=None):
+            raise SommeFausse("en-tête illisible")
+
+        todo = self.todo_sans_question(
+            {("kdbx", "path"): "/tmp/x.kdbx", ("kdbx", "password"): "pw"}
+        )
+        with mock.patch.dict(sys.modules, faux_pykeepass(ouvrir)):
+            self.assertIsNone(todo._dl_kdbx_quiet())
+            self.assertEqual(
+                probe_mod.LOCKED, todo._dl_kdbx_probe_lookup("entree")
+            )
+
+    def todo_sans_question(self, config=None, runner=None):
+        todo = self.todo(runner)
+        valeurs = dict(config or {})
+        todo.config_file = mock.Mock()
+        todo.config_file.get_config_value.side_effect = lambda cles: (
+            valeurs.get(tuple(cles))
+        )
+        todo.kdbx_manager = mock.Mock(_kdbx=None)
+        todo.kdbx_manager.get_kdbx.side_effect = AssertionError(
+            "get_kdbx ouvrirait une question"
+        )
+        return todo
+
+    def test_la_source_ini_ne_lit_rien(self):
+        runner = RunnerFactice()
+        runner.read_file = mock.Mock(side_effect=AssertionError("sudo"))
+        todo = self.todo_sans_question(runner=runner)
+        with self.reponses():
+            jeton, source = todo._dl_probe_token(
+                {"cf_source": "ini", "cf_ini": "/etc/exemple/cloudflare.ini"}
+            )
+        self.assertIsNone(jeton)
+        self.assertEqual(source, "ini:/etc/exemple/cloudflare.ini")
+
+    def test_la_variable_retiree_sert_encore_apres_un_autre_ini(self):
+        from script.deploy_local.certificate import CloudflareCredential
+
+        todo = self.todo_sans_question()
+        with mock.patch.dict(
+            deploy_local_menu.os.environ, {"EL_TEST_CF_JETON": JETON}
+        ):
+            with self.reponses():
+                jeton, source = todo._dl_probe_token(
+                    {"cf_source": "env", "cf_env": "EL_TEST_CF_JETON"}
+                )
+            self.assertNotIn("EL_TEST_CF_JETON", deploy_local_menu.os.environ)
+        self.assertEqual(source, "env:EL_TEST_CF_JETON")
+        self.assertEqual(jeton.reveal(), JETON)
+        autre = CloudflareCredential(
+            source="env",
+            env_var="EL_TEST_CF_JETON",
+            ini_path="/etc/exemple/autre.ini",
+        )
+        with self.reponses():
+            self.assertIs(todo._dl_cloudflare_token(autre, False), jeton)
+
+    def test_le_coffre_s_ouvre_avec_chemin_et_mot_de_passe(self):
+        todo = self.todo_sans_question(
+            {
+                ("kdbx", "path"): "~/exemple.kdbx",
+                ("kdbx", "password"): "mot-de-passe-invente",
+            }
+        )
+        with (
+            mock.patch.dict(sys.modules, faux_pykeepass()),
+            mock.patch.dict(
+                deploy_local_menu.os.environ, {"HOME": "/home/exemple"}
+            ),
+        ):
+            coffre = todo._dl_kdbx_quiet()
+            jeton, source = todo._dl_probe_token({"cf_source": "kdbx"})
+        self.assertIsInstance(coffre, FauxCoffre)
+        self.assertEqual(coffre.path, "/home/exemple/exemple.kdbx")
+        self.assertEqual(coffre.password, "mot-de-passe-invente")
+        self.assertIs(todo.kdbx_manager._kdbx, coffre)
+        self.assertEqual(source, "kdbx:cloudflare_api_token")
+        self.assertEqual(jeton.reveal(), JETON)
+        todo.kdbx_manager.get_kdbx.assert_not_called()
+
+    def test_un_mot_de_passe_refuse_rend_un_coffre_ferme(self):
+        def refuse(path, password=None):
+            raise FauxCredentialsError()
+
+        todo = self.todo_sans_question(
+            {
+                ("kdbx", "path"): "/home/exemple/exemple.kdbx",
+                ("kdbx", "password"): "faux",
+            }
+        )
+        with mock.patch.dict(sys.modules, faux_pykeepass(refuse)):
+            self.assertIsNone(todo._dl_kdbx_quiet())
+            self.assertIs(
+                todo._dl_kdbx_probe_lookup("cloudflare_api_token"),
+                probe_mod.LOCKED,
+            )
+
+    def test_sans_mot_de_passe_configure_le_coffre_reste_ferme(self):
+        todo = self.todo_sans_question(
+            {("kdbx", "path"): "/home/exemple/exemple.kdbx"}
+        )
+        with mock.patch.dict(
+            sys.modules, faux_pykeepass(mock.Mock(side_effect=AssertionError))
+        ):
+            self.assertIsNone(todo._dl_kdbx_quiet())
+
+    def test_sous_l_ecran_un_ini_qui_demande_le_terminal_leve_sans_rien_lancer(
+        self,
+    ):
+        from script.deploy_local.certificate import CloudflareCredential
+
+        runner = RunnerFactice()
+        runner.sudo_needs_terminal = lambda: True
+        runner.read_file = mock.Mock(side_effect=AssertionError("sudo -t"))
+        runner.capture = mock.Mock(side_effect=AssertionError("sudo"))
+        todo = self.todo_sans_question(runner=runner)
+        with self.reponses():
+            with self.assertRaises(ValidationError):
+                todo._dl_cloudflare_token(
+                    CloudflareCredential(source="ini"), interactive=False
+                )
+        runner.read_file.assert_not_called()
+
+
+# --------------------------------------------------------------------------- #
+# Sondes affichées, accès externe
+# --------------------------------------------------------------------------- #
+class TestInspecter(Banc):
+    def test_les_sondes_s_affichent_traduites(self):
+        runner = RunnerFactice()
+        todo = self.todo(runner)
+        todo.config_file = mock.Mock()
+        todo.config_file.get_config_value.return_value = None
+        todo.kdbx_manager = mock.Mock(_kdbx=None)
+
+        def hote(runner, **kw):
+            kw["progress"](Message("Probing the host…"))
+            rapport = rapport_factice()
+            rapport.add(
+                "security",
+                "security.firewall",
+                None,
+                probe_mod.WARN,
+                Message("No active firewall on the host"),
+            )
+            return rapport
+
+        with sondes_factices(hote), self.reponses() as sortie:
+            todo._deploy_local_inspect()
+        texte = sortie.getvalue()
+        self.assertIn(T("Probing {target}…").format(target="local"), texte)
+        self.assertIn("⏳ " + T("Probing the host…"), texte)
+        self.assertIn("🔬 " + T("Host"), texte)
+        self.assertIn("🔬 " + T("Security"), texte)
+        self.assertIn(T("No active firewall on the host"), texte)
+        self.assertIn(
+            T("Probes done: {blocks} blocking, {warnings} warning(s)").format(
+                blocks=0, warnings=1
+            ),
+            texte,
+        )
+        self.assertEqual(runner.plans, [])
+
+    def test_les_domaines_des_workspaces_vont_aux_sondes(self):
+        todo = self.todo()
+        record = workspace_git_nginx()
+        with sondes_factices() as (_hote, local):
+            with self.reponses(records=[record]):
+                todo._deploy_local_inspect()
+        self.assertEqual(local.call_args.kwargs["domains"], record.domains)
+        # Source par défaut, un .ini : aucune sonde ne le lit.
+        self.assertTrue(
+            local.call_args.kwargs["token_source"].startswith("ini:")
+        )
+        self.assertIsNone(local.call_args.kwargs["token"])
+
+
+class TestAccesExterne(Banc):
+    def test_un_workspace_local_se_verifie_par_son_adresse_publique(self):
+        todo = self.todo()
+        record = workspace_git_nginx()
+        rapport = probe_mod.ProbeReport(target="external")
+        rapport.add(
+            "external",
+            "external.odoo.8069",
+            "open",
+            probe_mod.BLOCK,
+            Message(
+                "Odoo port {port} answers from outside on {address}",
+                {"port": 8069, "address": "192.0.2.10"},
+            ),
+        )
+        with (
+            mock.patch.object(
+                dns_record, "public_ip", return_value="192.0.2.10"
+            ),
+            mock.patch.object(
+                probe_mod, "check_external", return_value=rapport
+            ) as verifier,
+        ):
+            with self.reponses() as sortie:
+                todo._deploy_local_check_external(record)
+        kw = verifier.call_args.kwargs
+        self.assertEqual(verifier.call_args.args[0], "192.0.2.10")
+        self.assertEqual(kw["domains"], ["erp.example.test"])
+        self.assertEqual(kw["odoo_ports"], [8069, 8072])
+        self.assertTrue(kw["from_target"])
+        texte = sortie.getvalue()
+        self.assertIn("🔬 " + T("External access"), texte)
+        self.assertIn(rapport.items[0].message.render(T), texte)
+
+    def test_une_cible_ssh_se_verifie_par_son_point_d_entree(self):
+        class SshFactice(RunnerFactice, runner_mod.SshRunner):
+            pass
+
+        distant = SshFactice(target="ssh:hote-demo")
+        distant.host, distant.port, distant.user = "hote-demo", None, None
+        todo = self.todo(distant)
+        point = probe_mod.SshEndpoint("198.51.100.7", 2222)
+        with (
+            mock.patch.object(
+                probe_mod, "ssh_endpoint", return_value=point
+            ) as ssh_g,
+            mock.patch.object(
+                probe_mod,
+                "external_address",
+                return_value=("198.51.100.7", []),
+            ),
+            mock.patch.object(dns_record, "public_ip", return_value=None),
+            mock.patch.object(
+                probe_mod,
+                "check_external",
+                return_value=probe_mod.ProbeReport(target="external"),
+            ) as verifier,
+        ):
+            with self.reponses():
+                todo._dl_check_external(
+                    ["erp.example.test"], [8069], rapport_factice()
+                )
+        self.assertEqual(ssh_g.call_args.args, ("hote-demo", None, None))
+        kw = verifier.call_args.kwargs
+        self.assertEqual(kw["ssh_port"], 2222)
+        self.assertFalse(kw["from_target"])
+
+    def test_un_domaine_mandate_se_verifie_aussi_par_cloudflare(self):
+        todo = self.todo()
+        rapport = rapport_factice(
+            **{
+                "dns.record.erp.example.test": {
+                    "A": ["192.0.2.10"],
+                    "AAAA": [],
+                    "proxied": True,
+                }
+            }
+        )
+        with mock.patch.object(
+            probe_mod,
+            "check_external",
+            return_value=probe_mod.ProbeReport(target="external"),
+        ) as verifier:
+            with self.reponses():
+                todo._dl_check_external(
+                    ["erp.example.test", "example.test"], [], rapport
+                )
+        self.assertEqual(
+            verifier.call_args.kwargs["proxied"], ["erp.example.test"]
+        )
+
+    def test_sans_nginx_les_ports_odoo_ne_s_attendent_pas_fermes(self):
+        todo = self.todo()
+        record = workspace_docker()
+        record.domains = ["erp.example.test"]
+        with (
+            mock.patch.object(
+                dns_record, "public_ip", return_value="192.0.2.10"
+            ),
+            mock.patch.object(
+                probe_mod,
+                "check_external",
+                return_value=probe_mod.ProbeReport(target="external"),
+            ) as verifier,
+        ):
+            with self.reponses():
+                todo._deploy_local_check_external(record)
+        self.assertEqual([], verifier.call_args.kwargs["odoo_ports"])
+
+    def test_en_local_ssh_ne_se_verifie_que_s_il_ecoute_sur_22(self):
+        runner = RunnerFactice(
+            facts=faits(listening=[80, 8069], commands={"ss": True})
+        )
+        todo = self.todo(runner)
+        with (
+            mock.patch.object(
+                dns_record, "public_ip", return_value="192.0.2.10"
+            ),
+            mock.patch.object(
+                probe_mod,
+                "check_external",
+                return_value=probe_mod.ProbeReport(target="external"),
+            ) as verifier,
+        ):
+            with self.reponses():
+                todo._dl_check_external(["erp.example.test"], [8069])
+        self.assertIsNone(verifier.call_args.kwargs["ssh_port"])
+
+    def test_sans_domaine_ni_saisie_rien_ne_se_verifie(self):
+        todo = self.todo()
+        record = workspace_docker()
+        with mock.patch.object(
+            probe_mod,
+            "check_external",
+            side_effect=AssertionError("rien à vérifier"),
+        ):
+            with self.reponses(prompts=[""]):
+                todo._deploy_local_check_external(record)
+
+
+# --------------------------------------------------------------------------- #
+# Racines, cible, oubli des workspaces que la recherche ne voit pas
+# --------------------------------------------------------------------------- #
+class TestRacines(Banc):
+    def test_les_deux_motifs_par_defaut_puis_les_ajouts(self):
+        todo = self.todo()
+        self.assertIsNone(todo._dl_roots())
+        todo._deploy_local_roots = ["/srv/exemple"]
+        self.assertEqual(
+            todo._dl_roots(),
+            ["~/erplibre*", "~/git/erplibre*", "/srv/exemple"],
+        )
+
+    def test_une_racine_ajoutee_garde_les_defauts_implicites(self):
+        """Les racines ajoutées passent à part : un clone sans marqueur
+        sous ~/git/erplibre* reste non géré."""
+        todo = self.todo()
+        todo._deploy_local_roots = ["/srv/exemple"]
+        with self.reponses():
+            with mock.patch.object(
+                workspace_mod, "discover", return_value=[]
+            ) as decouvrir:
+                todo._dl_records(live=False)
+        kw = decouvrir.call_args.kwargs
+        self.assertIsNone(kw.get("roots"))
+        self.assertEqual(["/srv/exemple"], kw["extra_roots"])
+
+    def test_le_checkout_de_todo_est_exclu_en_local(self):
+        todo = self.todo()
+        with self.reponses() as sortie:
+            with mock.patch.object(
+                workspace_mod, "discover", return_value=[]
+            ) as decouvrir:
+                todo._dl_records(live=False)
+        exclus = decouvrir.call_args.kwargs["exclude"]
+        self.assertEqual(len(exclus), 1)
+        self.assertTrue(exclus[0].startswith("/"))
+        self.assertIn("~/git/erplibre*", sortie.getvalue())
+
+    def test_un_workspace_non_gere_se_liste_sans_se_choisir(self):
+        todo = self.todo()
+        gere = workspace_docker()
+        libre = workspace_docker("erplibre_libre")
+        libre.path = "/home/exemple/git/erplibre_libre"
+        libre.managed = False
+        with self.reponses(
+            prompts=["2", "0"], records=[gere, libre]
+        ) as sortie:
+            choisi = todo._deploy_local_pick_workspace()
+        self.assertIsNone(choisi)
+        texte = sortie.getvalue()
+        self.assertIn("/home/exemple/git/erplibre_libre", texte)
+        self.assertIn(T("(unmanaged)"), texte)
+        self.assertIn(T("Command not found !"), texte)
+
+
+class TestCibleRefusee(Banc):
+    def test_une_connexion_refusee_garde_l_ancienne_cible(self):
+        ancien = RunnerFactice()
+        todo = self.todo(ancien)
+        distant = RunnerFactice(target="ssh:exemple@hote-demo")
+        distant.open = mock.Mock(
+            side_effect=ProbeError(
+                "Cannot open the SSH connection to {target}: {error}",
+                target="ssh:exemple@hote-demo",
+                error="rc 255",
+            )
+        )
+        todo._get_ssh_params = lambda: {"SSH_HOST": "hote-demo"}
+        with mock.patch.object(
+            runner_mod.SshRunner, "from_params", return_value=distant
+        ):
+            with self.reponses(prompts=["2"]) as sortie:
+                todo._deploy_local_choose_target()
+        self.assertIs(todo._deploy_local_runner, ancien)
+        self.assertFalse(ancien.closed)
+        self.assertTrue(distant.closed)
+        self.assertEqual(todo._deploy_local_target, "local")
+        self.assertIn("rc 255", sortie.getvalue())
+
+
+class TestCibleInterrompue(Banc):
+    def test_ctrl_c_a_l_invite_ferme_le_nouvel_executeur(self):
+        ancien = RunnerFactice()
+        todo = self.todo(ancien)
+        distant = RunnerFactice(target="ssh:exemple@hote-demo")
+        distant.open = mock.Mock(side_effect=KeyboardInterrupt)
+        with mock.patch.object(
+            runner_mod.SshRunner, "from_params", return_value=distant
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                todo._dl_set_target({"SSH_HOST": "hote-demo"})
+        self.assertTrue(distant.closed)
+        self.assertIs(todo._deploy_local_runner, ancien)
+
+    def test_un_jeton_lu_dans_un_ini_ne_suit_pas_la_cible(self):
+        from script.deploy_local.common import Secret as S
+
+        todo = self.todo(RunnerFactice())
+        distant = RunnerFactice(target="ssh:exemple@hote-demo")
+        todo._deploy_local_cf_token = (
+            ("ini", "/etc/exemple/cloudflare.ini"),
+            S(JETON, label="cloudflare"),
+        )
+        with mock.patch.object(
+            runner_mod.SshRunner, "from_params", return_value=distant
+        ):
+            with self.reponses():
+                todo._dl_set_target({"SSH_HOST": "hote-demo"})
+        self.assertIsNone(todo._deploy_local_cf_token)
+        # Un jeton d'environnement, lui, reste : il ne dépend d'aucun hôte.
+        todo._deploy_local_cf_token = (
+            ("env", "EL_TEST_CF_JETON"),
+            S(JETON, label="cloudflare"),
+        )
+        with self.reponses():
+            todo._dl_set_target(None)
+        self.assertIsNotNone(todo._deploy_local_cf_token)
+
+
+class TestBrancheDuClone(Banc):
+    URL = "https://example.test/depot/erplibre"
+
+    def test_la_branche_de_l_arch_est_proposee_et_verifiee(self):
+        todo = self.todo()
+        reponses = iter(["inexistante", ""])
+
+        def demander(label, default=None, show_default=None):
+            # Entrée vide : le défaut proposé, comme click.
+            return next(reponses) or default
+
+        with mock.patch.object(
+            probe_mod,
+            "list_branches",
+            return_value=(["18.0", "18.0_s390x"], None),
+        ):
+            with self.reponses() as sortie:
+                with mock.patch.object(
+                    deploy_local_menu.click, "prompt", side_effect=demander
+                ):
+                    branche = todo._dl_ask_branch(self.URL, "s390x", "18.0")
+        self.assertEqual("18.0_s390x", branche)
+        self.assertIn(
+            T("Branch {branch} does not exist in {url}").format(
+                branch="inexistante", url=self.URL
+            ),
+            sortie.getvalue(),
+        )
+
+    def test_liste_illisible_saisie_libre_et_avertissement(self):
+        todo = self.todo()
+        with mock.patch.object(
+            probe_mod, "list_branches", return_value=(None, "timeout")
+        ):
+            with self.reponses(prompts=["18.0"]) as sortie:
+                branche = todo._dl_ask_branch(self.URL, "s390x", "18.0")
+        self.assertEqual("18.0", branche)
+        texte = sortie.getvalue()
+        self.assertIn(
+            T("Cannot list the branches of {url}: no answer in time").format(
+                url=self.URL
+            ),
+            texte,
+        )
+        self.assertIn(
+            T("Branch {branch} does not mention {arch}").format(
+                branch="18.0", arch="s390x"
+            ),
+            texte,
+        )
+
+
+class TestOublier(BancSecurite):
+    PARTI = "/home/exemple/git/erplibre_parti"
+
+    def test_un_workspace_disparu_s_oublie_par_defaut(self):
+        self.sec = securite(state={"closed_paths": {self.PARTI: [8169]}})
+        runner = RunnerFactice()
+        todo = self.todo(runner)
+        questions = []
+        reponses = iter([False, True, True])
+
+        def confirmer(label, default=None):
+            questions.append((label, default))
+            return default if "erplibre_parti" in label else next(reponses)
+
+        # Après `reponses` : son propre click.confirm serait remplacé.
+        with self.reponses(prompts=["1", "22"]) as sortie:
+            with mock.patch.object(
+                deploy_local_menu.click, "confirm", side_effect=confirmer
+            ):
+                todo._dl_firewall_configure()
+        oubli = [q for q in questions if self.PARTI in q[0]]
+        self.assertEqual(len(oubli), 1)
+        self.assertTrue(oubli[0][1])
+        self.assertEqual(
+            runner.plans[0].config["firewall"]["forget"], [self.PARTI]
+        )
+        self.assertIn(
+            T("Workspaces searched in {roots}").format(
+                roots="~/erplibre*, ~/git/erplibre*"
+            ),
+            sortie.getvalue(),
+        )
+
+    def test_refuser_l_oubli_garde_la_regle(self):
+        self.sec = securite(state={"closed_paths": {self.PARTI: [8169]}})
+        runner = RunnerFactice()
+        todo = self.todo(runner)
+        reponses = iter([False, True, True])
+
+        def confirmer(label, default=None):
+            return False if "erplibre_parti" in label else next(reponses)
+
+        with self.reponses(prompts=["1", "22"]):
+            with mock.patch.object(
+                deploy_local_menu.click, "confirm", side_effect=confirmer
+            ):
+                todo._dl_firewall_configure()
+        self.assertEqual(runner.plans[0].config["firewall"]["forget"], [])
 
 
 if __name__ == "__main__":
