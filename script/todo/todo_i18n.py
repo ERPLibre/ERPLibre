@@ -2595,8 +2595,8 @@ TRANSLATIONS = {
         "en": "Demonstration APK, plain HTTP tolerated, default No (Y): ",
     },
     "Mobile - Compile and run software": {
-        "fr": "Mobile - Compiler et exécuter le logiciel",
-        "en": "Mobile - Compile and run software",
+        "fr": "📱 Mobile - Compiler et exécuter le logiciel",
+        "en": "📱 Mobile - Compile and run software",
     },
     "Upgrade Odoo - Migration Database": {
         "fr": "🚚 Mise à jour Odoo - Migration de base de données",
@@ -28339,6 +28339,85 @@ TRANSLATIONS = {
     "Log saved:": {
         "fr": "Journal enregistré :",
         "en": "Log saved:",
+    },
+    # Mobile : compilation
+    "Code sources embedded in the APK (Code tool):": {
+        "fr": "Sources du code embarquées dans l'APK (outil Code) :",
+        "en": "Code sources embedded in the APK (Code tool):",
+    },
+    "Always present: 🧪 Bundle › Test; 🖥 SSH Path does not depend on the APK.": {
+        "fr": "Toujours présents : 🧪 Bundle › Test ; 🖥 SSH Chemin n'en dépend pas.",
+        "en": "Always present: 🧪 Bundle › Test; 🖥 SSH Path does not depend on the APK.",
+    },
+    "⚡ No extra source: fast build (default)": {
+        "fr": "⚡ Aucune source de plus : compilation rapide (défaut)",
+        "en": "⚡ No extra source: fast build (default)",
+    },
+    "📱 Bundle › Mobile: application source": {
+        "fr": "📱 Bundle › Mobile : source de l'application",
+        "en": "📱 Bundle › Mobile: application source",
+    },
+    "🔗 Bundle › Mobile + Git URL: chosen repositories": {
+        "fr": "🔗 Bundle › Mobile + Git URL : dépôts choisis",
+        "en": "🔗 Bundle › Mobile + Git URL: chosen repositories",
+    },
+    "📚 Bundle › Mobile + Git URL: every repository of the manifest": {
+        "fr": "📚 Bundle › Mobile + Git URL : tous les dépôts du manifeste",
+        "en": "📚 Bundle › Mobile + Git URL: every repository of the manifest",
+    },
+    "🏠 Include Bundle › ERPLibre (workspace root, over 100 MB), default Yes (N): ": {
+        "fr": "🏠 Inclure Bundle › ERPLibre (racine du workspace, plus de 100 Mo), défaut Oui (N) : ",
+        "en": "🏠 Include Bundle › ERPLibre (workspace root, over 100 MB), default Yes (N): ",
+    },
+    "Choice [1]: ": {
+        "fr": "Choix [1] : ",
+        "en": "Choice [1]: ",
+    },
+    "Unknown choice: {choice}": {
+        "fr": "Choix inconnu : {choice}",
+        "en": "Unknown choice: {choice}",
+    },
+    "Code › Bundle › Mobile and Code › Git URL will be unavailable in this APK.": {
+        "fr": "Code › Bundle › Mobile et Code › Git URL seront indisponibles dans cet APK.",
+        "en": "Code › Bundle › Mobile and Code › Git URL will be unavailable in this APK.",
+    },
+    "Every repository: an APK of several hundred MB, over 1 GB on a full manifest; the install is slow, or refused by the phone.": {
+        "fr": "Tous les dépôts : un APK de plusieurs centaines de Mo, plus d'un Go sur un manifeste complet ; l'installation est lente, ou refusée par le téléphone.",
+        "en": "Every repository: an APK of several hundred MB, over 1 GB on a full manifest; the install is slow, or refused by the phone.",
+    },
+    "Build it anyway? (y/N): ": {
+        "fr": "Le compiler quand même ? (o/N) : ",
+        "en": "Build it anyway? (y/N): ",
+    },
+    "Repository paths, separated by commas, default {paths}, 0 to go back: ": {
+        "fr": (
+            "Chemins des dépôts, séparés par des virgules, défaut {paths},"
+            " 0 pour revenir : "
+        ),
+        "en": (
+            "Repository paths, separated by commas, default {paths},"
+            " 0 to go back: "
+        ),
+    },
+    "No repository given.": {
+        "fr": "Aucun dépôt donné.",
+        "en": "No repository given.",
+    },
+    "Not in {manifest}: {paths}": {
+        "fr": "Absents de {manifest} : {paths}",
+        "en": "Not in {manifest}: {paths}",
+    },
+    "Not on disk: {paths}": {
+        "fr": "Absents du disque : {paths}",
+        "en": "Not on disk: {paths}",
+    },
+    "No manifest to reduce: {path}": {
+        "fr": "Aucun manifeste à réduire : {path}",
+        "en": "No manifest to reduce: {path}",
+    },
+    "Reduced manifest: {path}": {
+        "fr": "Manifeste réduit : {path}",
+        "en": "Reduced manifest: {path}",
     },
 }
 
