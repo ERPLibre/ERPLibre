@@ -988,6 +988,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `process_backup_file` requires its paths and word, writes no output when the target file is not UTF-8, and names the output when it cannot write it. `compare_database_application` refuses a `--compare_key` missing from a CSV header, `get_repo_from_module` requires `--module`, and `list_remote.py` runs as Python when launched directly
 - The SMS demonstration finds its agent and its local server by a fingerprint in their PID file, the process number and its start time: a number reused by another program is no longer taken for them, nor sent SIGTERM with its whole process group. Stopping sends SIGTERM, then SIGKILL to what remains; a process that survives, or belongs to another account, keeps its PID file, and the local reset stops instead of dropping the database of a server still running
 - `repo_pull` stops its `repo sync` or `poetry install` on Ctrl+C instead of leaving it running, and on timeout sends SIGTERM before SIGKILL, so git can remove its `index.lock`. The database cleanup and the smoke test of a migrated database stop their Odoo server's whole process group, with no risk of signalling a process number already reused
+- Eight TODO labels shown in English whatever the chosen language now have their translation, among them Proxmox, instance state and modem labels; a test requires one for every literal `t()` call under `script/`
 
 <!-- [fr] -->
 
@@ -1180,6 +1181,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `process_backup_file` exige ses chemins et son mot, n'écrit aucune sortie quand le fichier visé n'est pas en UTF-8, et nomme la sortie quand il ne peut l'écrire. `compare_database_application` refuse un `--compare_key` absent d'un en-tête CSV, `get_repo_from_module` exige `--module`, et `list_remote.py` tourne en Python lancé directement
 - La démonstration SMS retrouve son agent et son serveur local par une empreinte dans leur fichier PID, le numéro du processus et son instant de démarrage : un numéro réattribué à un autre programme n'est plus pris pour eux, ni ne reçoit SIGTERM avec tout son groupe de processus. L'arrêt envoie SIGTERM, puis SIGKILL à ce qui reste ; un processus qui survit, ou d'un autre compte, garde son fichier PID, et la remise à zéro locale s'arrête au lieu de supprimer la base d'un serveur encore en marche
 - `repo_pull` arrête son `repo sync` ou son `poetry install` sur Ctrl+C au lieu de le laisser tourner, et au délai envoie SIGTERM avant SIGKILL, ce qui laisse à git le temps de retirer son `index.lock`. Le nettoyage de base et le test smoke d'une base migrée arrêtent tout le groupe de processus de leur serveur Odoo, sans risque de signaler un numéro de processus déjà réattribué
+- Huit libellés de TODO affichés en anglais quelle que soit la langue choisie ont maintenant leur traduction, dont des libellés Proxmox, d'état d'instance et du modem ; un test en exige une pour chaque appel littéral de `t()` sous `script/`
 
 <!-- [en] -->
 ## Removed
@@ -1193,6 +1195,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `script/fork_github_repo/`, a copy of an external fork tool whose only caller was the fork script removed with `source_repo_addons.csv`; **TODO › Execute › Git repository › Fork a repository for an organisation** forks through the API with `requests` instead. The ERPLibre venv no longer installs what nothing imports any more: `agithub` and `giturlparse` (also out of the Docker list), `python-magic`, `unidecode`, `wheel`, and `openupgradelib` and `odoo-module-migrator`, which the Odoo venvs and the migrator's own venv provide. `isort` stays: `make format` and the healthcheck run it on Odoo modules
 - `script/test/run_parallel_test.py`, replaced by `run_odoo_scenarios.sh`, and `aioshutil` from the `.venv.erplibre` requirements; the Odoo 12 to 15 lock files keep it until they are regenerated
 - The unfinished `add_line` of the XML to code_writer converter, which nothing called
+- `aioshutil` from the Odoo 12 to 15 requirements, pyproject files and Poetry locks: only the replaced `run_parallel_test.py` used it
 
 <!-- [fr] -->
 
@@ -1202,6 +1205,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `script/fork_github_repo/`, copie d'un outil de fork externe dont le seul appelant était le script de fork retiré avec `source_repo_addons.csv` ; **TODO › Exécution › Répertoire git › Forker un dépôt pour une organisation** forke désormais par l'API avec `requests`. Le venv d'ERPLibre n'installe plus ce que plus rien n'importe : `agithub` et `giturlparse` (aussi retirés de la liste Docker), `python-magic`, `unidecode`, `wheel`, ainsi qu'`openupgradelib` et `odoo-module-migrator`, que fournissent les venvs d'Odoo et le venv propre au migrateur. `isort` reste : `make format` et le healthcheck le lancent sur les modules Odoo
 - `script/test/run_parallel_test.py`, remplacé par `run_odoo_scenarios.sh`, et `aioshutil` des requis de `.venv.erplibre` ; les verrous d'Odoo 12 à 15 le gardent jusqu'à leur régénération
 - La fonction `add_line` inachevée du convertisseur XML vers code_writer, que rien n'appelait
+- `aioshutil` des requirements, fichiers pyproject et verrous Poetry d'Odoo 12 à 15 : seul `run_parallel_test.py`, remplacé, l'utilisait
 
 <!-- [en] -->
 ## Security
