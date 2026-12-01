@@ -17,10 +17,19 @@ SSH (`_get_ssh_params`), et ouvre la connexion maîtresse tout de suite,
 dans le terminal, pour qu'un mot de passe se tape une fois. Quitter le
 menu ferme cette connexion ; y revenir la rouvre.
 
+L'assistant choisit sa cible DANS LE TERMINAL, avant d'ouvrir Textual :
+une invite de mot de passe SSH ou sudo casserait l'écran. Les sondes
+(`probe.probe_host`, `probe.probe_local`) tournent ensuite dans le terminal,
+progression affichée, et leur rapport entre dans le contexte de l'écran.
+« Relancer les sondes » et « Changer de cible » ferment l'écran, refont la
+sonde ou la cible ici, puis le rouvrent avec les seules réponses saisies.
+
 Les secrets — jeton Cloudflare, mot de passe maître — se lisent par
 `getpass` ou dans le coffre KeePass déjà ouvert par TODO, voyagent dans un
 `Secret` et n'atteignent l'exécuteur que par `runner.apply(secrets=…)` ou
 le contenu d'une écriture : jamais un argv, un affichage ni un journal.
+Une sonde ne pose aucune question : elle prend le jeton en mémoire, la
+variable d'environnement, ou le coffre s'il s'ouvre sans saisie.
 
 Le moteur s'importe au premier usage (`_moteur`) : TODO crée ce mixin à
 chaque démarrage, et le plan tire nginx, certbot et urllib dans son
@@ -59,6 +68,19 @@ SERVICE_CONFIRM = ("start", "stop", "restart")
 # lancement), puis l'unité, son rechargement et son démarrage.
 SYSTEMD_STEPS = ("marker-write", "unit-write", "unit-reload", "unit-enable")
 
+# Les avertissements par lesquels le pare-feu et fail2ban disent garder la
+# règle d'un workspace que la recherche ne voit pas ; leur `params["path"]`
+# est le chemin ENREGISTRÉ, celui que `forget` reçoit.
+CARRY_KEYS = (
+    "Odoo ports {ports} stay closed for {path}, which this search does not"
+    " see",
+    "fail2ban jail {jail} is kept for {path}, which this search does not see",
+)
+
+# « Argument non donné », distinct de None (« lecture échouée ») : un état
+# de sécurité None se passe tel quel et ne se relit jamais.
+_UNSET = object()
+
 
 def _moteur():
     """Les modules du moteur, importés au premier appel puis en cache."""
@@ -69,6 +91,7 @@ def _moteur():
         dockerhub,
         fail2ban,
         firewall,
+        probe,
         runner,
         tuning,
         workspace,
@@ -83,6 +106,7 @@ def _moteur():
         fail2ban=fail2ban,
         firewall=firewall,
         plan=plan_mod,
+        probe=probe,
         runner=runner,
         tuning=tuning,
         workspace=workspace,
@@ -326,6 +350,9 @@ class DeployLocalMixin:
                     "Local deploy - Install systemd service (git clone)"
                 )
             },
+            {"section": t("Checks")},
+            {"prompt_description": t("Local deploy - Inspect host (probes)")},
+            {"prompt_description": t("Local deploy - Check external access")},
         ]
         help_info = self.fill_help_info(choices)
 
@@ -380,6 +407,10 @@ class DeployLocalMixin:
                 self._deploy_local_service("logs")
             elif status == "22":
                 self._deploy_local_systemd()
+            elif status == "23":
+                self._deploy_local_inspect()
+            elif status == "24":
+                self._deploy_local_check_external()
             else:
                 print(t("Command not found !"))
 
@@ -409,6 +440,7 @@ class DeployLocalMixin:
             },
             {"prompt_description": t("Local deploy - Firewall")},
             {"prompt_description": t("Local deploy - fail2ban")},
+            {"prompt_description": t("Local deploy - Check external access")},
         ]
         help_info = self.fill_help_info(choices)
         help_info += f"[j] {t('JSON of the workspace record')}\n"
@@ -456,6 +488,8 @@ class DeployLocalMixin:
                 self._deploy_local_firewall(record)
             elif status == "14":
                 self._deploy_local_fail2ban(record)
+            elif status == "15":
+                self._deploy_local_check_external(record)
             else:
                 print(t("Command not found !"))
                 continue
@@ -520,36 +554,123 @@ class DeployLocalMixin:
         if not runner.sudo_ready():
             subprocess.call(["sudo", "-v"])
 
-    @_sans_trace
-    def _deploy_local_choose_target(self):
-        """Cette machine, ou un hôte SSH : alias de ~/.ssh/config ou saisie
-        manuelle (`_dl_ask_ssh_params`)."""
+    def _dl_set_target(self, params):
+        """La cible de la session : None pour cette machine, sinon les
+        paramètres SSH de `_dl_ask_ssh_params`.
+
+        La connexion maîtresse du nouvel hôte s'ouvre dans le terminal
+        AVANT que l'ancienne ne se ferme : un hôte ou une clé refusés lèvent
+        l'erreur du moteur et laissent la cible précédente en place. Une
+        cible qui change vide les répertoires de recherche ajoutés : ce
+        sont des chemins de l'ancien hôte. Le cache des étiquettes Docker
+        Hub, lui, n'est pas filtré par architecture et reste ; un jeton
+        Cloudflare lu dans un .ini de l'ancien hôte est oublié.
+        """
         m = _moteur()
-        choix = self._dl_choice(
-            t("Where to deploy?"),
-            [t("This machine"), t("An SSH host")],
-            default=1,
-        )
-        if choix == 1:
+        ancienne = getattr(self, "_deploy_local_target", None) or "local"
+        if not params:
             self._dl_close_runner()
             self._deploy_local_ssh_params = None
             self._deploy_local_target = "local"
         else:
-            params = self._dl_ask_ssh_params()
-            if not params:
-                return
-            # Construit AVANT de fermer l'ancienne : un hôte ou une clé
-            # refusés laissent la cible précédente en place.
             runner = m.runner.SshRunner.from_params(params)
             try:
                 runner.open()
-            except m.common.DeployLocalError:
+            except BaseException:
+                # Ctrl+C ou EOF à l'invite du mot de passe compris : le
+                # répertoire de contrôle créé par le constructeur part.
                 runner.close()
                 raise
             self._dl_close_runner()
             self._deploy_local_ssh_params = params
             self._deploy_local_runner = runner
             self._deploy_local_target = runner.target
+        if self._deploy_local_target != ancienne:
+            # Un jeton lu dans le .ini de l'ancien hôte n'est pas celui du
+            # nouveau ; un jeton d'environnement ou de coffre, si.
+            cache = getattr(self, "_deploy_local_cf_token", None)
+            if cache is not None and cache[0][0] == "ini":
+                self._deploy_local_cf_token = None
+            if getattr(self, "_deploy_local_roots", None):
+                print(
+                    t("Search roots reset for {target}").format(
+                        target=self._dl_target_text()
+                    )
+                )
+            self._deploy_local_roots = []
+
+    def _dl_open_connection(self):
+        """(Ré)ouvre la connexion de la cible dans le terminal : la
+        connexion maîtresse SSH se ferme d'elle-même après quelques minutes
+        sans usage, et un mot de passe ne peut se taper qu'ici. Faux, après
+        l'erreur affichée, quand la cible ne répond pas."""
+        m = _moteur()
+        try:
+            runner = self._dl_runner()
+            ouvrir = getattr(runner, "open", None)
+            if ouvrir is not None:
+                ouvrir()
+        except m.common.DeployLocalError as err:
+            print(f"❌ {err.render(t)}")
+            return False
+        return True
+
+    def _dl_assistant_target(self):
+        """La cible de l'assistant, choisie dans le terminal.
+
+        Garder la cible SSH courante (défaut quand il y en a une), cette
+        machine (défaut sinon), ou un hôte SSH (`_dl_ask_ssh_params`). La
+        cible choisie devient celle de la session. Faux sur abandon ou
+        connexion refusée : la cible précédente reste.
+        """
+        m = _moteur()
+        courante = getattr(self, "_deploy_local_target", None) or "local"
+        options = []
+        if courante != "local":
+            options.append(
+                t("Keep the current target: {target}").format(
+                    target=self._dl_target_text()
+                )
+            )
+        options += [t("This machine"), t("An SSH host")]
+        try:
+            choix = self._dl_choice(t("Deployment target"), options, 1)
+            choix -= len(options) - 2
+            if choix == 1:
+                self._dl_set_target(None)
+            elif choix == 2:
+                params = self._dl_ask_ssh_params()
+                if not params:
+                    return False
+                self._dl_set_target(params)
+        except m.common.DeployLocalError as err:
+            print(f"❌ {err.render(t)}")
+            return False
+        except (KeyboardInterrupt, EOFError, click.exceptions.Abort):
+            print()
+            print(t("Cancelled."))
+            return False
+        print(
+            f"🎯 {t('Target: {target}').format(target=self._dl_target_text())}"
+        )
+        return True
+
+    @_sans_trace
+    def _deploy_local_choose_target(self):
+        """Cette machine, ou un hôte SSH : alias de ~/.ssh/config ou saisie
+        manuelle (`_dl_ask_ssh_params`)."""
+        choix = self._dl_choice(
+            t("Where to deploy?"),
+            [t("This machine"), t("An SSH host")],
+            default=1,
+        )
+        if choix == 1:
+            self._dl_set_target(None)
+        else:
+            params = self._dl_ask_ssh_params()
+            if not params:
+                return
+            self._dl_set_target(params)
         print(
             f"🎯 {t('Target: {target}').format(target=self._dl_target_text())}"
         )
@@ -666,20 +787,37 @@ class DeployLocalMixin:
     # Découverte des workspaces
     # ------------------------------------------------------------------ #
     def _dl_roots(self):
-        """None (les racines par défaut, `~/erplibre*`) ou celles-ci plus
-        les répertoires ajoutés pendant la session."""
+        """None (les racines par défaut, DEFAULT_ROOT_GLOBS) ou celles-ci
+        plus les répertoires ajoutés pendant la session."""
         extra = list(getattr(self, "_deploy_local_roots", None) or [])
         if not extra:
             return None
-        return [_moteur().workspace.DEFAULT_ROOT_GLOB] + extra
+        return list(_moteur().workspace.DEFAULT_ROOT_GLOBS) + extra
+
+    def _dl_roots_text(self):
+        roots = self._dl_roots() or _moteur().workspace.DEFAULT_ROOT_GLOBS
+        return ", ".join(roots)
 
     def _dl_records(self, live=True):
+        """Les workspaces des racines de la session, gérés ou non.
+
+        Sur cette machine, le checkout qui fait tourner TODO n'en est
+        jamais un : son chemin physique est exclu de la découverte.
+        """
         m = _moteur()
-        roots = self._dl_roots() or [m.workspace.DEFAULT_ROOT_GLOB]
         texte = t("Searching for workspaces in {roots}…")
-        print("🔎 " + texte.format(roots=", ".join(roots)))
+        print("🔎 " + texte.format(roots=self._dl_roots_text()))
+        exclude = []
+        if self._dl_is_local():
+            exclude.append(os.path.realpath(m.plan.ENGINE_ROOT))
+        # Les racines ajoutées complètent les défauts sans les rendre
+        # explicites : un clone de ~/git/erplibre* sans marqueur reste non
+        # géré, qu'une racine ait été ajoutée ou non.
         return m.workspace.discover(
-            roots=self._dl_roots(), probe=self._dl_probe(), live=live
+            probe=self._dl_probe(),
+            live=live,
+            exclude=exclude,
+            extra_roots=list(getattr(self, "_deploy_local_roots", None) or []),
         )
 
     def _dl_add_root(self):
@@ -710,18 +848,24 @@ class DeployLocalMixin:
         relance la découverte ; « 0 » revient. `modes` restreint la liste
         (("docker",) pour l'image Docker, ("git",) pour systemd).
         `after_table(records)` s'affiche sous le tableau, avant la question.
+        Un workspace non géré (sous `~/git`, sans marqueur) se liste sous
+        le tableau, sans numéro : il ne se choisit pas.
         """
         m = _moteur()
         while True:
+            trouves = self._dl_records()
             records = [
                 r
-                for r in self._dl_records()
+                for r in m.workspace.managed(trouves)
                 if r.mode in (modes or m.workspace.MODES)
             ]
             if records:
                 self._dl_print_table(records)
             else:
                 print(t("No workspace found."))
+            for record in trouves:
+                if not getattr(record, "managed", True):
+                    print(f"-   {record.path}  {t('(unmanaged)')}")
             if after_table is not None:
                 after_table(records)
             reponse = self._dl_ask(
@@ -909,20 +1053,88 @@ class DeployLocalMixin:
             return
         token = m.common.Secret(valeur.strip(), label="cloudflare")
         if self._dl_run_plan(m.plan.plan_cloudflare_ini(cred, token)):
-            self._deploy_local_cf_token = (cred.to_dict(), token)
+            self._deploy_local_cf_token = (self._dl_cf_key(cred), token)
+
+    @staticmethod
+    def _dl_cf_key(cred):
+        """La clé du cache du jeton : (source, variable | entrée | chemin).
+
+        Seul ce qui désigne LE jeton y entre : changer le chemin du .ini
+        ne perd pas un jeton déjà retiré de l'environnement.
+        """
+        detail = {"env": cred.env_var, "kdbx": cred.kdbx_entry}.get(
+            cred.source, cred.ini_path
+        )
+        return (cred.source, detail)
+
+    def _dl_config_text(self, keys):
+        """La valeur texte de la configuration de TODO sous `keys`, ou None.
+
+        `get_config_value` rend le dict parent quand la dernière clé
+        manque : seul un texte non vide compte.
+        """
+        try:
+            value = self.config_file.get_config_value(list(keys))
+        except (AttributeError, KeyError, TypeError):
+            return None
+        return value if isinstance(value, str) and value.strip() else None
+
+    def _dl_kdbx_quiet(self):
+        """Le coffre KeePass ouvert sans rien demander, ou None.
+
+        Celui que TODO a déjà ouvert ; sinon, quand la configuration donne
+        le chemin ET le mot de passe, ouvert ici et gardé pour la session
+        (là où `get_kdbx` le garderait). Jamais `get_kdbx` : sans chemin il
+        ouvre un sélecteur de fichier graphique, sans mot de passe il le
+        demande par getpass.
+        """
+        manager = getattr(self, "kdbx_manager", None)
+        if manager is None:
+            return None
+        ouvert = getattr(manager, "_kdbx", None)
+        if ouvert is not None:
+            return ouvert
+        path = self._dl_config_text(["kdbx", "path"])
+        password = self._dl_config_text(["kdbx", "password"])
+        if not (path and password):
+            return None
+        try:
+            from pykeepass import PyKeePass
+            from pykeepass.exceptions import CredentialsError
+        except ModuleNotFoundError:
+            return None
+        try:
+            ouvert = PyKeePass(os.path.expanduser(path), password=password)
+        except (CredentialsError, OSError):
+            return None
+        except Exception:  # noqa: BLE001 - une sonde ne lève jamais
+            # Fichier abîmé ou qui n'est pas un coffre : pykeepass lève
+            # ses propres erreurs (somme de contrôle, analyse).
+            return None
+        manager._kdbx = ouvert
+        return ouvert
+
+    def _dl_kdbx_probe_lookup(self, entry):
+        """Le mot de passe de l'entrée `entry` pour une sonde : LOCKED
+        quand le coffre ne s'ouvre pas sans question, None quand l'entrée
+        manque. La valeur n'est ni gardée ni affichée ici."""
+        kp = self._dl_kdbx_quiet()
+        if kp is None:
+            return _moteur().probe.LOCKED
+        found = kp.find_entries_by_title(entry, first=True)
+        return getattr(found, "password", None) or None
 
     def _dl_kdbx_lookup(self, title, interactive=True):
         """Le mot de passe de l'entrée `title` du coffre que TODO a déjà
         ouvert (ou ouvre une fois pour la session), None sinon.
 
-        `interactive` False n'ouvre pas un coffre fermé : la saisie de son
-        mot de passe passerait par getpass, sous un écran Textual."""
-        if (
-            not interactive
-            and getattr(self.kdbx_manager, "_kdbx", None) is None
-        ):
-            return None
-        kp = self.kdbx_manager.get_kdbx()
+        `interactive` False n'ouvre qu'un coffre qui s'ouvre sans question
+        (`_dl_kdbx_quiet`) : une saisie passerait par getpass, sous un
+        écran Textual."""
+        if interactive:
+            kp = self.kdbx_manager.get_kdbx()
+        else:
+            kp = self._dl_kdbx_quiet()
         if not kp:
             return None
         entry = kp.find_entries_by_title(title, first=True)
@@ -933,25 +1145,38 @@ class DeployLocalMixin:
 
         Le .ini est root 0600 : il se lit avec sudo, par l'exécuteur de la
         cible. La variable d'environnement est RETIRÉE de l'environnement
-        à la lecture (`pop_env_secret`) ; le cache évite de la redemander.
-        `interactive` False ne demande rien au terminal (ni `sudo -v`, ni
-        coffre KeePass) : un jeton qu'il faudrait saisir lève alors
-        l'erreur « introuvable » du moteur.
+        à la lecture (`pop_env_secret`) ; le cache (`_dl_cf_key`) évite de
+        la redemander. `interactive` False ne demande rien au terminal (ni
+        `sudo -v`, ni coffre KeePass) : un jeton qu'il faudrait saisir lève
+        alors l'erreur « introuvable » du moteur. Un .ini dont la lecture
+        sudo passerait par le terminal (`sudo_needs_terminal`) lève cette
+        erreur AVANT de lancer quoi que ce soit.
         """
         m = _moteur()
         cache = getattr(self, "_deploy_local_cf_token", None)
-        if cache is not None and cache[0] == cred.to_dict():
+        if cache is not None and cache[0] == self._dl_cf_key(cred):
             return cache[1]
         runner = self._dl_runner()
         if cred.source == "ini" and interactive:
             self._dl_sudo_ticket()
+        if cred.source == "ini" and not interactive:
+            besoin = getattr(runner, "sudo_needs_terminal", None)
+            if besoin is not None:
+                terminal = besoin()
+            else:
+                terminal = not runner.sudo_ready()
+            if terminal:
+                raise m.common.ValidationError(
+                    "Cloudflare token not found in {source}",
+                    source=cred.ini_path,
+                )
         token = m.certificate.resolve_token(
             cred,
             environ=os.environ,
             kdbx_lookup=lambda title: self._dl_kdbx_lookup(title, interactive),
             read_file=lambda path: runner.read_file(path, sudo=True),
         )
-        self._deploy_local_cf_token = (cred.to_dict(), token)
+        self._deploy_local_cf_token = (self._dl_cf_key(cred), token)
         return token
 
     @staticmethod
@@ -974,7 +1199,7 @@ class DeployLocalMixin:
         if resolve:
             return self._dl_cloudflare_token(cfg.cloudflare)
         cache = getattr(self, "_deploy_local_cf_token", None)
-        if cache is not None and cache[0] == cfg.cloudflare.to_dict():
+        if cache is not None and cache[0] == self._dl_cf_key(cfg.cloudflare):
             return cache[1]
         return None
 
@@ -1439,8 +1664,8 @@ class DeployLocalMixin:
             cfg.config_method = m.plan.CONFIG_METHODS[methode - 1]
         else:
             cfg.git_url = self._dl_ask(t("Git URL"), cfg.git_url)
-            cfg.git_branch = (
-                self._dl_ask(t("Branch (empty = default)"), "") or None
+            cfg.git_branch = self._dl_ask_branch(
+                cfg.git_url, facts.arch, cfg.odoo_version
             )
             lancement = self._dl_choice(
                 t("How does Odoo run?"),
@@ -1463,7 +1688,9 @@ class DeployLocalMixin:
         cfg.ports = self._dl_ask_ports(facts, others)
         if self._dl_confirm(t("Compute the workers now?"), True):
             cfg.tuning = self._dl_ask_tuning(
-                facts, cfg.odoo_version, others=len(records)
+                facts,
+                cfg.odoo_version,
+                others=len(m.workspace.managed(records)),
             )
         if self._dl_confirm(t("Put nginx in front (domain, SSL)?"), False):
             if not facts.has("nginx"):
@@ -1482,6 +1709,46 @@ class DeployLocalMixin:
         self._dl_ask_database(cfg)
         built = self._dl_build_deploy(cfg, facts, probe, records)
         self._dl_run_plan(built, self._dl_apply_secrets(built, cfg))
+
+    def _dl_ask_branch(self, git_url, arch, odoo_version):
+        """La branche d'un clone git, ou None pour celle par défaut.
+
+        Les branches de `git_url` se lisent d'ici, sans invite
+        (`probe.list_branches`) ; la suggestion pour l'arch de la cible
+        est la réponse par défaut. Une branche absente d'une liste lue se
+        redemande. Une branche qui ne nomme pas une arch sans image
+        publiée s'avertit, comme dans l'assistant. Liste illisible :
+        saisie libre, la raison affichée.
+        """
+        m = _moteur()
+        shown = m.probe.mask_url(git_url)
+        print("🔎 " + t("Listing the branches of {url}…").format(url=shown))
+        names, reason = m.probe.list_branches(git_url)
+        if names is None:
+            message = m.probe.branch_list_message(shown, reason)
+            print("⚠️  " + message.render(t))
+        suggested = m.probe.suggest_branch(names, arch, odoo_version)
+        while True:
+            branch = (
+                self._dl_ask(t("Branch (empty = default)"), suggested or "")
+                or None
+            )
+            if branch is None or names is None or branch in names:
+                break
+            print(
+                "❌ "
+                + t("Branch {branch} does not exist in {url}").format(
+                    branch=branch, url=shown
+                )
+            )
+        if m.probe.needs_arch_branch(arch):
+            if branch and arch.lower() not in branch.lower():
+                texte = t("Branch {branch} does not mention {arch}")
+                print("⚠️  " + texte.format(branch=branch, arch=arch))
+            elif not branch:
+                texte = t("The default branch does not mention {arch}")
+                print("⚠️  " + texte.format(arch=arch))
+        return branch
 
     def _dl_ask_database(self, cfg):
         """dbfilter, list_db et mot de passe maître d'une config neuve.
@@ -1629,8 +1896,16 @@ class DeployLocalMixin:
 
     @_sans_trace
     def _deploy_local_assistant(self, record=None):
-        """L'assistant Textual « tout en un ». Tout ce qui peut demander un
-        mot de passe ou le réseau se lit AVANT d'ouvrir l'écran."""
+        """L'assistant Textual « tout en un ».
+
+        Tout ce qui peut demander un mot de passe ou le réseau se fait
+        AVANT d'ouvrir l'écran, dans le terminal : la cible (sauf pour
+        reconfigurer `record`), la connexion, puis les sondes. L'écran rend
+        None, ("done", cfg), ("terminal", cfg), ("reprobe", gardées) ou
+        ("retarget", gardées) ; les deux derniers referment l'écran, refont
+        la sonde ou la cible ici, et le rouvrent avec les réponses gardées
+        (`kept`) et la cible pour laquelle elles ont été tapées.
+        """
         if importlib.util.find_spec("script.todo.deploy_local_form") is None:
             print(
                 t(
@@ -1643,33 +1918,158 @@ class DeployLocalMixin:
 
         if not textual_setup.ensure():
             return
-        ctx = self._dl_form_ctx(record)
-        result = deploy_local_form.run_deploy_local_form(ctx)
-        if not result:
+        if record is None and not self._dl_assistant_target():
             return
-        how, cfg = result
+        kept, kept_target = None, None
+        while True:
+            vu = self._dl_assistant_probes(record, kept)
+            if vu is None:
+                action = self._dl_choice(
+                    t("The probes failed"),
+                    [t("Retry"), t("Change target"), t("Cancel")],
+                    1,
+                )
+                if action == 3:
+                    return
+                if action == 2:
+                    record = self._dl_retarget(record)
+                continue
+            report, records, security, facts = vu
+            ctx = self._dl_form_ctx(
+                record, report, kept, kept_target, records, security, facts
+            )
+            result = deploy_local_form.run_deploy_local_form(ctx)
+            if not result:
+                return
+            how, payload = result
+            if how in ("reprobe", "retarget"):
+                kept, kept_target = payload, ctx["target"]
+                if how == "retarget":
+                    record = self._dl_retarget(record)
+                continue
+            break
+        cfg = payload
         if how == "done":
             # Le plan a tourné dans l'écran : ses résultats restent dans
             # ctx["results"], le terminal n'en garde que le verdict.
+            # ctx["error"] : le moteur a levé avant ou pendant le plan.
             results = ctx.get("results") or []
-            failed = any(r.rc != 0 and not r.skipped for r in results)
+            failed = bool(ctx.get("error")) or any(
+                r.rc != 0 and not r.skipped for r in results
+            )
             print(
                 t("Deployment failed") if failed else t("Deployment finished")
             )
+            if not failed:
+                self._dl_after_deploy_check(cfg, report)
         elif how == "terminal":
-            # L'écran a montré le plan et reçu « Run » : la confirmation est
-            # déjà donnée. Le terminal sert à sudo, à ssh -t et à make, et
-            # c'est ici seulement qu'un jeton peut se demander.
+            # L'écran a montré le plan et reçu « Run ». Le terminal sert à
+            # sudo, à ssh -t et à make, et c'est ici seulement qu'un jeton
+            # peut se demander. La connexion maîtresse a pu se fermer
+            # pendant l'écran : l'aperçu, construit en BatchMode sur une
+            # connexion morte, a pu lire un workspace existant comme neuf.
+            alive = getattr(self._dl_runner(), "alive", None)
+            reopened = alive is not None and not alive()
+            if not self._dl_open_connection():
+                print(t("Cancelled."))
+                return
             secrets = dict(ctx.get("secrets") or {})
             if not secrets:
                 secrets = self._dl_form_secrets(cfg, ctx["facts"], True)
             built = ctx["build_plan"](
                 cfg, token=secrets.get("cloudflare"), interactive=True
             )
-            # Un aperçu sans pare-feu ni fail2ban n'a pas montré ces
-            # étapes : le plan complet se confirme ici.
+            # Le plan se confirme de nouveau quand il n'est pas celui que
+            # l'écran a montré (ctx["shown"]) : sécurité remise au terminal,
+            # connexion rouverte, ou plan reconstruit différent.
             deferred = bool((ctx.get("preview") or {}).get("deferred"))
-            self._dl_run_plan(built, secrets, confirm=deferred)
+            shown = ctx.get("shown")
+            confirm = (
+                deferred
+                or reopened
+                or shown is None
+                or list(built.display_lines()) != list(shown)
+            )
+            if self._dl_run_plan(built, secrets, confirm=confirm):
+                self._dl_after_deploy_check(cfg, report)
+
+    def _dl_assistant_probes(self, record, kept):
+        """Un tour de sondes de l'assistant : (rapport, workspaces, état de
+        sécurité, faits), ou None après l'erreur affichée.
+
+        La connexion se rouvre d'abord, les faits se relisent (un outil
+        installé ou un port libéré depuis le tour précédent compte), puis
+        les sondes reçoivent ces faits, ces workspaces et cet état : rien
+        n'est lu deux fois. Ctrl+C pendant les sondes vaut un échec. Le
+        jeton se prend avant tout : une variable d'environnement retirée
+        ne passe à aucun sous-processus de cette machine.
+        """
+        m = _moteur()
+        values = self._dl_probe_values(record, kept)
+        try:
+            self._dl_probe_token(values)
+            if not self._dl_open_connection():
+                return None
+            facts = self._dl_runner().facts(refresh=True)
+            records = self._dl_records(live=False)
+            security = self._dl_security_quiet(records)
+            report = self._dl_run_probes(values, records, security, facts)
+        except m.common.DeployLocalError as err:
+            print(f"❌ {err.render(t)}")
+            return None
+        except KeyboardInterrupt:
+            print()
+            print(t("Cancelled."))
+            return None
+        return report, records, security, facts
+
+    def _dl_retarget(self, record):
+        """La cible redemandée dans le terminal ; rend `record`, ou None
+        quand la cible a changé (un workspace de l'ancien hôte n'a plus
+        de sens). Un abandon garde la cible et `record`."""
+        avant = getattr(self, "_deploy_local_target", None)
+        self._dl_assistant_target()
+        if getattr(self, "_deploy_local_target", None) != avant:
+            return None
+        return record
+
+    @staticmethod
+    def _dl_probe_values(record, kept):
+        """Les réponses que les sondes regardent : celles du workspace
+        reconfiguré, puis les réponses gardées par l'écran par-dessus."""
+        values = {}
+        if record is not None:
+            values.update(
+                workspace=record.path,
+                odoo_version=record.odoo_version,
+                git_branch=getattr(record, "git_branch", None),
+                domains=list(record.domains or []),
+            )
+        values.update(kept or {})
+        return values
+
+    def _dl_after_deploy_check(self, cfg, report):
+        """Après un déploiement réussi derrière nginx, propose de vérifier
+        l'accès de l'extérieur : HTTPS des domaines, ports Odoo fermés,
+        SSH ouvert. Le rapport des sondes donne l'adresse publique et les
+        enregistrements mandatés par Cloudflare."""
+        domains = list(getattr(cfg, "domains", None) or [])
+        if not (getattr(cfg, "nginx", False) and domains):
+            return
+        if not self._dl_confirm(t("Check the external access now?"), True):
+            return
+        ports = getattr(cfg, "ports", None)
+        if isinstance(ports, dict):
+            valeurs = [
+                ports.get(k) for k in ("http", "longpolling", "xmlrpcs")
+            ]
+        else:
+            valeurs = [
+                getattr(ports, k, None)
+                for k in ("http", "longpolling", "xmlrpcs")
+            ]
+        ports = [int(p) for p in valeurs if p]
+        self._dl_print_report(self._dl_check_external(domains, ports, report))
 
     def _dl_form_secrets(self, cfg, facts, interactive):
         """{"cloudflare": jeton} quand la config met à jour le DNS ou fait
@@ -1682,24 +2082,38 @@ class DeployLocalMixin:
             cred = _moteur().certificate.CloudflareCredential()
         return {"cloudflare": self._dl_cloudflare_token(cred, interactive)}
 
-    def _dl_form_ctx(self, record=None):
-        """Le contexte préchargé de l'assistant (`run_deploy_local_form`)."""
+    def _dl_form_ctx(
+        self,
+        record=None,
+        report=None,
+        kept=None,
+        kept_target=None,
+        records=None,
+        security=_UNSET,
+        facts=None,
+    ):
+        """Le contexte préchargé de l'assistant (`run_deploy_local_form`).
+
+        La boucle de l'assistant donne les faits, les workspaces et l'état
+        de sécurité qu'elle vient de lire : aucune redécouverte, aucun
+        second aller-retour SSH. Appelé seul, il les lit. L'adresse
+        publique, les branches et la branche suggérée viennent du rapport
+        des sondes ; les étiquettes Docker Hub, du cache de la session.
+        """
         m = _moteur()
         runner = self._dl_runner()
-        facts, probe, records, _others, _names = self._dl_context()
-        print(f"⏳ {t('Reading Docker Hub…')}")
-        tags, err = m.dockerhub.list_tags_safe(limit=100)
-        public_ipv4 = None
-        rc, out = runner.capture(m.dns_record.public_ip_argv(4), timeout=10)
-        if rc == 0:
-            try:
-                public_ipv4 = m.common.check_ip((out or "").strip(), 4)
-            except m.common.ValidationError:
-                public_ipv4 = None
-        try:
-            kdbx = bool(self.config_file.get_config_value(["kdbx", "path"]))
-        except (AttributeError, KeyError, TypeError):
-            kdbx = False
+        if facts is None:
+            facts = self._dl_facts()
+        if records is None:
+            records = self._dl_records(live=False)
+        if security is _UNSET:
+            security = self._dl_security_quiet(records)
+        probe = self._dl_probe()
+        tags = self._dl_hub_tags(facts.arch)
+        err = (getattr(self, "_deploy_local_hub_tags", None) or ([], None))[1]
+        suggested = None
+        if report is not None:
+            suggested = (report.value("branch.suggested") or {}).get("branch")
 
         # Appelés PENDANT l'écran Textual : rien n'y lit le terminal. Un
         # aperçu sans jeton en mémoire vérifie le .ini au lieu de l'écrire.
@@ -1712,11 +2126,11 @@ class DeployLocalMixin:
         lu = {}
 
         def build_plan(cfg, token=None, interactive=False):
-            security = self._dl_deploy_security(
+            sec = self._dl_deploy_security(
                 cfg, records, lu.get("security"), interactive
             )
-            if security is not None:
-                lu["security"] = security
+            if sec is not None:
+                lu["security"] = sec
             built = self._dl_build_deploy(
                 cfg,
                 facts,
@@ -1724,7 +2138,7 @@ class DeployLocalMixin:
                 records,
                 token=token,
                 resolve=False,
-                security=security,
+                security=sec,
                 interactive=interactive,
                 defer_security=not interactive,
             )
@@ -1741,19 +2155,291 @@ class DeployLocalMixin:
             "target": runner.target,
             "facts": facts,
             "records": records,
-            "tags": m.dockerhub.filter_tags(tags, arch=facts.arch),
+            "tags": tags,
             "tags_error": err.render(t) if err is not None else None,
             "default_image": m.dockerhub.default_image(m.plan.ENGINE_ROOT),
-            "public_ipv4": public_ipv4,
+            "public_ipv4": report.value("dns.public_ipv4") if report else None,
+            "public_ipv6": report.value("dns.public_ipv6") if report else None,
             "checkout_root": self._dl_checkout_root(),
-            "kdbx_available": kdbx,
+            "kdbx_available": bool(self._dl_config_text(["kdbx", "path"])),
             "record": record,
             "build_plan": build_plan,
             "runner": runner,
             "resolve_secrets": resolve_secrets,
-            "security": self._dl_security_quiet(records),
+            "security": security,
             "preview": lu,
+            "report": report,
+            "branches": report.value("branch.list") if report else None,
+            "suggested_branch": suggested,
+            "kept_values": kept,
+            "kept_target": kept_target,
+            # La source du jeton que les sondes ont prise : le formulaire
+            # part d'elle, sinon il jugerait périmé un rapport à jour.
+            "cloudflare": self._dl_cf_values(None),
+            "can_retarget": record is None,
+            "roots": self._dl_roots() or list(m.workspace.DEFAULT_ROOT_GLOBS),
         }
+
+    # ------------------------------------------------------------------ #
+    # Sondes et vérification de l'extérieur
+    # ------------------------------------------------------------------ #
+    def _dl_cf_values(self, values):
+        """La source du jeton Cloudflare des réponses (cf_source, cf_ini,
+        cf_kdbx, cf_env) : celle de la session, puis chaque réponse donnée
+        par-dessus."""
+        m = _moteur()
+        cred = getattr(self, "_deploy_local_cf", None)
+        cred = cred or m.certificate.CloudflareCredential()
+        cf = {
+            "cf_source": cred.source,
+            "cf_ini": cred.ini_path,
+            "cf_kdbx": cred.kdbx_entry,
+            "cf_env": cred.env_var,
+        }
+        for key in cf:
+            if (values or {}).get(key):
+                cf[key] = values[key]
+        return cf
+
+    def _dl_probe_token(self, values):
+        """(jeton ou None, source « type:détail ») pour les sondes.
+
+        Ne demande jamais rien : le cache de la session, sinon la variable
+        d'environnement (retirée, puis gardée en cache), sinon l'entrée
+        d'un coffre qui s'ouvre sans question. Un .ini n'est jamais lu par
+        une sonde : sa source rend None. Appelé AVANT tout sous-processus
+        qui hériterait de l'environnement.
+        """
+        m = _moteur()
+        source = m.probe.cf_token_source(self._dl_cf_values(values))
+        kind, _sep, detail = source.partition(":")
+        key = (kind, detail)
+        cache = getattr(self, "_deploy_local_cf_token", None)
+        if cache is not None and cache[0] == key:
+            return cache[1], source
+        token = None
+        if kind == "env":
+            token = m.common.pop_env_secret(detail, label="cloudflare")
+        elif kind == "kdbx":
+            value = self._dl_kdbx_probe_lookup(detail)
+            if isinstance(value, str) and value.strip():
+                token = m.common.Secret(value.strip(), label="cloudflare")
+        if token is not None:
+            self._deploy_local_cf_token = (key, token)
+        return token, source
+
+    def _dl_hub_tags(self, arch):
+        """Les étiquettes Docker Hub (Tag, arch_ok) pour `arch`.
+
+        Lues une fois par session, sans filtre (une autre cible n'a pas la
+        même architecture) ; ni une nouvelle sonde ni une autre cible ne
+        les relisent. Une erreur reste en cache avec la liste vide.
+        """
+        m = _moteur()
+        cache = getattr(self, "_deploy_local_hub_tags", None)
+        if cache is None:
+            print(f"⏳ {t('Reading Docker Hub…')}")
+            tags, err = m.dockerhub.list_tags_safe(limit=100)
+            cache = (list(tags or []), err)
+            self._deploy_local_hub_tags = cache
+        return m.dockerhub.filter_tags(cache[0], arch=arch)
+
+    def _dl_run_probes(
+        self, values=None, records=None, security=_UNSET, facts=None
+    ):
+        """Les sondes de la cible puis de cette machine, dans le terminal.
+
+        `values` : les réponses qui orientent les sondes (workspace,
+        version d'Odoo, dépôt et branche git, domaines, source du jeton) ;
+        absentes, les défauts de l'assistant. Le jeton se prend D'ABORD :
+        une variable d'environnement est retirée avant le `sh -s` local ou
+        le `git ls-remote` qui l'hériteraient. Une ProbeError (faits
+        illisibles) remonte ; tout le reste devient « inconnu ».
+        """
+        m = _moteur()
+        from script.todo import deploy_local_form
+
+        values = dict(values or {})
+        runner = self._dl_runner()
+        print("🔎 " + t("Probing {target}…").format(target=runner.target))
+        token, source = self._dl_probe_token(values)
+
+        def progress(message):
+            print("   ⏳ " + message.render(t))
+
+        if facts is None:
+            facts = runner.facts(refresh=True)
+        if records is None:
+            records = self._dl_records(live=False)
+        cf = self._dl_cf_values(values)
+        workspace = values.get("workspace") or (
+            deploy_local_form.default_workspace(facts.home, records)
+        )
+        kw = {}
+        if security is not _UNSET:
+            kw["security"] = security
+        report = m.probe.probe_host(
+            runner,
+            workspace=workspace,
+            cf_ini=cf["cf_ini"] if cf["cf_source"] == "ini" else None,
+            records=records,
+            facts=facts,
+            progress=progress,
+            **kw,
+        )
+        domains = m.probe.split_domains(values.get("domains") or [])
+        if not domains:
+            for record in m.workspace.managed(records):
+                for name in record.domains or []:
+                    if name not in domains:
+                        domains.append(name)
+        m.probe.probe_local(
+            report,
+            git_url=values.get("git_url") or m.common.DEFAULT_GIT_URL,
+            branch=values.get("git_branch") or None,
+            arch=facts.arch,
+            odoo_version=values.get("odoo_version")
+            or m.common.DEFAULT_ODOO_VERSION,
+            token=token,
+            token_source=source,
+            domains=domains,
+            kdbx_path=self._dl_config_text(["kdbx", "path"]),
+            kdbx_lookup=self._dl_kdbx_probe_lookup,
+            kdbx_entry=cf["cf_kdbx"] or "cloudflare_api_token",
+            progress=progress,
+        )
+        counts = report.counts()
+        print(
+            "✅ "
+            + t(
+                "Probes done: {blocks} blocking, {warnings} warning(s)"
+            ).format(
+                blocks=counts.get(m.probe.BLOCK, 0),
+                warnings=counts.get(m.probe.WARN, 0),
+            )
+        )
+        return report
+
+    def _dl_print_report(self, report, checklist=None):
+        """Le rapport par catégorie (en-tête 🔬 puis une ligne par item),
+        puis la liste de suivi quand elle est donnée."""
+        m = _moteur()
+        for category, _items in report.by_category():
+            label = m.probe.CATEGORY_LABELS.get(category, category)
+            print(f"🔬 {t(label)}")
+            for line in report.lines(t, category=category):
+                print(f"   {line}")
+        if checklist is not None:
+            for line in checklist.lines(t):
+                print(line)
+
+    @_sans_trace
+    def _deploy_local_inspect(self):
+        """Les sondes de la cible, affichées ; aucune question. Le rapport
+        est celui que l'assistant lit avant d'ouvrir son écran."""
+        self._dl_probe_token(None)
+        if not self._dl_open_connection():
+            return
+        records = self._dl_records(live=False)
+        security = self._dl_security_quiet(records)
+        report = self._dl_run_probes(None, records, security)
+        self._dl_print_report(report)
+
+    def _dl_host_public_ip(self):
+        """L'adresse IPv4 publique de l'hôte, lue PAR l'hôte (curl, sinon
+        wget), ou None : une cible SSH sans rapport de sondes."""
+        m = _moteur()
+        runner = self._dl_runner()
+        facts = self._dl_facts()
+        for argv in m.probe.public_ip_argvs(4):
+            if (facts.commands or {}).get(argv[0]) is False:
+                continue
+            rc, out = runner.capture(argv, timeout=m.probe.PUBLIC_IP_TIMEOUT)
+            if rc != 0:
+                continue
+            try:
+                return m.common.check_ip((out or "").strip(), 4)
+            except m.common.ValidationError:
+                continue
+        return None
+
+    def _dl_external_address(self, report=None):
+        """(adresse à tester, port SSH, vu de la cible, items de l'adresse).
+
+        Sur SSH : où mène vraiment l'alias (`ssh -G`, sans connexion), et
+        l'adresse publique de l'hôte quand l'adresse SSH n'est pas joignable
+        de l'extérieur. Sur cette machine : son adresse publique, le port
+        de `probe.local_ssh_port` (None : SSH non vérifié), et la
+        vérification se fait depuis la cible elle-même.
+        """
+        m = _moteur()
+        runner = self._dl_runner()
+        public = report.value("dns.public_ipv4") if report else None
+        if isinstance(runner, m.runner.SshRunner):
+            if report is None:
+                public = self._dl_host_public_ip()
+            endpoint = m.probe.ssh_endpoint(
+                runner.host, runner.port, runner.user
+            )
+            address, items = m.probe.external_address(
+                endpoint,
+                public,
+                local_public_ipv4=m.dns_record.public_ip(4),
+            )
+            return address, endpoint.port, False, items
+        port = m.probe.local_ssh_port(self._dl_facts())
+        return public or m.dns_record.public_ip(4), port, True, []
+
+    def _dl_check_external(self, domains, odoo_ports, report=None):
+        """L'accès à la cible vu de cette machine (`probe.check_external`).
+
+        Un domaine dont l'enregistrement est mandaté par Cloudflare (lu
+        dans le rapport) se vérifie aussi par Cloudflare ; l'IPv6 publique
+        du rapport fait vérifier les ports Odoo en IPv6.
+        """
+        m = _moteur()
+        address, ssh_port, from_target, items = self._dl_external_address(
+            report
+        )
+        proxied = []
+        for name in domains:
+            value = report.value("dns.record." + name) if report else None
+            if isinstance(value, dict) and value.get("proxied"):
+                proxied.append(name)
+        texte = t("Checking the external access of {target}…")
+        print("🌐 " + texte.format(target=self._dl_target_text()))
+        return m.probe.check_external(
+            address,
+            domains=list(domains),
+            odoo_ports=list(odoo_ports),
+            ssh_port=ssh_port,
+            from_target=from_target,
+            address_items=items,
+            public_ipv6=report.value("dns.public_ipv6") if report else None,
+            proxied=proxied,
+            progress=lambda message: print("   ⏳ " + message.render(t)),
+        )
+
+    @_sans_trace
+    def _deploy_local_check_external(self, record=None):
+        """HTTPS des domaines, ports Odoo fermés (derrière nginx) et SSH
+        ouvert, vus de cette machine, pour un workspace ; ses domaines,
+        sinon demandés."""
+        record = record or self._deploy_local_pick_workspace()
+        if record is None:
+            return
+        domains = list(record.domains or [])
+        if not domains:
+            domains = lire_domaines(
+                self._dl_ask(t("Domains to check (comma separated)"))
+            )
+        if not domains:
+            return
+        # Ports Odoo attendus fermés seulement derrière nginx : sans nginx,
+        # le pare-feu les ouvre exprès.
+        ports = record.declared_ports() if record.nginx else []
+        report = self._dl_check_external(domains, ports)
+        self._dl_print_report(report)
 
     # ------------------------------------------------------------------ #
     # Configurer
@@ -1790,7 +2476,13 @@ class DeployLocalMixin:
             facts,
             record.odoo_version or m.common.DEFAULT_ODOO_VERSION,
             record,
-            others=len([r for r in records if r.path != record.path]),
+            others=len(
+                [
+                    r
+                    for r in m.workspace.managed(records)
+                    if r.path != record.path
+                ]
+            ),
         )
         built = m.plan.plan_configure(
             cfg,
@@ -2000,6 +2692,47 @@ class DeployLocalMixin:
                 )
             return None
 
+    def _dl_print_searched(self):
+        """Les racines de la recherche, avant un plan du pare-feu ou de
+        fail2ban : un workspace hors de ces racines n'y est pas vu."""
+        texte = t("Workspaces searched in {roots}")
+        print("🔎 " + texte.format(roots=self._dl_roots_text()))
+
+    def _dl_offer_forget(self, built, cfg, rebuild):
+        """Le plan, après avoir proposé d'oublier chaque workspace que la
+        recherche ne voit pas et dont une règle est gardée.
+
+        Les chemins viennent des avertissements de report (CARRY_KEYS),
+        tels qu'enregistrés. Oublier rouvre ses ports Odoo ou retire sa
+        prison : le défaut est oui quand son répertoire n'existe plus, non
+        sinon. Un chemin oublié entre dans `cfg.forget`, et `rebuild()`
+        refait le plan (None : le moteur a refusé, rien ne tourne).
+        """
+        chemins = []
+        for warning in built.warnings:
+            if warning.key not in CARRY_KEYS:
+                continue
+            chemin = warning.params.get("path")
+            if chemin and chemin not in chemins:
+                chemins.append(chemin)
+                print(f"⚠️  {warning.render(t)}")
+        if not chemins:
+            return built
+        probe = self._dl_probe()
+        oublies = list(getattr(cfg, "forget", None) or [])
+        for chemin in chemins:
+            question = t(
+                "Forget {path}? Its Odoo ports reopen / its jail is removed"
+            ).format(path=chemin)
+            if self._dl_confirm(question, not probe.is_dir(chemin)):
+                if chemin not in oublies:
+                    oublies.append(chemin)
+        if oublies == list(getattr(cfg, "forget", None) or []):
+            return built
+        cfg.forget = oublies
+        cfg.validate()
+        return rebuild()
+
     @staticmethod
     def _dl_firewall_ready(fw):
         """Vrai, ou l'erreur du moteur : faits lus sans sudo, garde SSH
@@ -2087,7 +2820,7 @@ class DeployLocalMixin:
         )
         exposures = [
             fw_mod.WorkspaceExposure.from_record(r, facts)
-            for r in records
+            for r in m.workspace.managed(records)
             if r.mode in m.workspace.MODES
         ]
         cibles = fw_mod.docker_bind_targets(exposures)
@@ -2111,9 +2844,18 @@ class DeployLocalMixin:
             if minutes != defaut:
                 cfg.guard_minutes = minutes
         cfg.validate()
+        self._dl_print_searched()
         built = self._dl_firewall_plan(
             sec, lambda: m.plan.plan_firewall(cfg, facts, sec, records)
         )
+        if built is not None:
+            built = self._dl_offer_forget(
+                built,
+                cfg,
+                lambda: self._dl_firewall_plan(
+                    sec, lambda: m.plan.plan_firewall(cfg, facts, sec, records)
+                ),
+            )
         if built is not None:
             self._dl_run_plan(built)
 
@@ -2210,7 +2952,7 @@ class DeployLocalMixin:
         """
         m = _moteur()
         cibles = []
-        for record in records:
+        for record in m.workspace.managed(records):
             if record.mode not in m.workspace.MODES:
                 continue
             cible = m.fail2ban.OdooTarget.from_record(
@@ -2338,7 +3080,11 @@ class DeployLocalMixin:
             ):
                 cfg.fix_proxy_mode = False
                 cfg.fix_log_source = False
+        self._dl_print_searched()
         built = m.plan.plan_fail2ban(cfg, facts, sec, records)
+        built = self._dl_offer_forget(
+            built, cfg, lambda: m.plan.plan_fail2ban(cfg, facts, sec, records)
+        )
         self._dl_run_plan(built)
 
     @_sans_trace
@@ -2478,7 +3224,7 @@ class DeployLocalMixin:
             built = m.plan.plan_cloudflare_ini(cred, token)
             if not self._dl_run_plan(built):
                 return
-            self._deploy_local_cf_token = (cred.to_dict(), token)
+            self._deploy_local_cf_token = (self._dl_cf_key(cred), token)
         else:
             self._deploy_local_cf_token = None
             token = self._dl_cloudflare_token(cred)
