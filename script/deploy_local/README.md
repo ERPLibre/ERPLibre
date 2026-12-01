@@ -229,3 +229,154 @@ enable-linger`); the plan warns about it. Images are fully qualified
 entirely: ports, `gevent_port`, workers, queue_job and the master password
 hash are erased. Run **Ports** and **Workers** again afterwards;
 **View workspaces** flags a missing `gevent_port`.
+
+
+## Security: firewall and fail2ban
+
+**Configure › Local deploy - Firewall** and **Local deploy - fail2ban** (also
+from a workspace's detail, the assistant's **Security** tab and the `firewall`
+and `fail2ban` commands) configure the host, not one workspace. Every plan
+shows the rules and the files before anything runs; applying it again changes
+nothing.
+
+### Firewall
+
+The tool is detected: ufw (Debian, Ubuntu), firewalld (Fedora, RHEL), or
+nftables with a dedicated table (Arch, or failing the others); one of the three
+can be forced, and a missing package is installed. Incoming traffic is denied
+by default (ufw `default deny incoming`, a `drop` policy in our nftables
+chain, the default zone's own reject with firewalld). Only what is needed is
+opened: SSH, 80/443 when nginx serves a workspace, the Odoo ports of a
+workspace served without nginx. The Odoo ports (http, longpolling/gevent) of a
+workspace behind nginx are closed.
+
+Our rules are recognised by construction, so removing them touches nothing
+else:
+
+- ufw: each rule carries the comment
+  `erplibre:<role>:<action>:<proto>/<port>:<source>` and is inserted ahead of
+  the others (`ufw prepend`, ufw 0.36 or newer). ufw compares rules by
+  meaning (protocol, port, source): an administrator's rule equivalent to ours
+  with the same action is kept and recorded, never renamed nor deleted; with a
+  different action the plan stops;
+- firewalld (0.9 or newer): one policy object `erplibre`, of priority -100,
+  in a file of its own;
+- nftables: one table `inet erplibre`, loaded from `/etc/erplibre/firewall.nft`
+  by the unit `erplibre-firewall.service`.
+
+`/etc/erplibre/firewall.json` remembers what changed outside these objects (ufw
+enabled by us, the previous incoming policy, the foreign rules kept).
+
+**Docker.** A rootful engine (Docker, Podman with netavark) publishes its ports
+by DNAT and FORWARD: neither ufw, firewalld nor an INPUT rule filters them. A
+Docker workspace behind nginx is therefore published on 127.0.0.1
+(`ERPLIBRE_BIND` of its `.env`, the plan restarts it); a rootful workspace
+without nginx gets a warning, the `DOCKER-USER` chain being mentioned, never
+managed. A rootless engine opens real host sockets, which the rules filter.
+
+**Restricting SSH to some addresses** is off by default. Turned on, only the
+given addresses or networks (validated, overlaps merged) reach SSH: the plan
+refuses a list that would leave out the address of the current SSH client,
+and the menu reminds to keep it.
+
+**The SSH guard.** The SSH port really listened to (`sshd -T`, `ss`) is opened
+before incoming traffic is denied. On an SSH target, before the first change
+(package install included), the plan writes a snapshot and a rollback script,
+then arms it twice: a transient timer (`systemd-run --on-active`, 5 minutes,
+10 when sudo asks a password at each step) and a persistent boot unit
+`erplibre-firewall-guard.service`, because a reboot kills the timer. After
+the changes, a NEW SSH connection, without the shared master connection,
+confirms the access (a refused authentication still proves the port is
+reachable) and disarms the guard. A step that fails between the arm and the
+confirmation fires the rollback at once. The rollback script leaves a `fired`
+marker: a disarm that finds it fails and nothing is recorded. On a local
+target reached over SSH, the operator confirms from a new SSH session; at a
+local console there is no guard. A root shell (`sudo -i`, `su -`) loses
+`SSH_CONNECTION`: a remote session listed by `who` still counts as SSH.
+
+While a guard is pending, every new firewall plan is refused: its snapshot is
+the only good baseline. **Roll back now** fires it at once. Locked out, the
+same rollback runs from the provider's console:
+
+```bash
+sudo sh /etc/erplibre/firewall-rollback.sh
+```
+
+
+### fail2ban
+
+Jails: **sshd**, one **Odoo login** jail per workspace, **nginx**
+(`nginx-botsearch`, `nginx-http-auth`, and `nginx-limit-req` when a vhost has
+`limit_req`) and **recidive** (one week ban of repeat offenders, on every
+port). Defaults: 5 tries in 10 minutes, 1 hour ban; all can be changed. The
+ban action follows the active firewall (`ufw`, `firewallcmd-ipset`,
+`nftables-*`, else `iptables-*`). With firewalld, `firewallcmd-rich-rules` is
+never used: its rules land in the default zone, after the ERPLibre policy that
+accepts first. fail2ban 0.10 or newer.
+
+The Odoo filter reads `Login failed for db:… login:… from <address>` (Odoo 12
+to 18), anchored at the end of the line so that a login typed as
+`x from 192.0.2.10` cannot redirect a ban; it never resolves a name. Odoo logs
+the login as typed, line breaks included, and fail2ban reads line by line: a
+login that ends with `from <address>` and a line break still writes a line
+that looks like a real failure. List in `ignoreip` the addresses that must
+never be banned. Its log source depends on the mode:
+
+| Mode | Odoo log read by the jail |
+|---|---|
+| git, systemd unit | the unit's journal (`journalmatch`), or the `logfile` of its configuration |
+| git, foreground | `logfile = /var/log/erplibre/<name>-<hash>/odoo.log`, set by the plan |
+| Docker | the container's `journald` log driver, `journalmatch` on its tag |
+
+A `log_level` or `log_handler` that hides the failed logins gets
+`odoo.addons.base.models.res_users:INFO` added to `log_handler`.
+
+An Odoo jail exists only where the logged address can be trusted: behind
+nginx with `proxy_mode` on and the Odoo ports out of reach without nginx
+(bound to 127.0.0.1 or closed by the firewall), or a git workspace without
+nginx nor `proxy_mode`. It is skipped, with the reason, for a Docker workspace
+without nginx, a workspace whose Odoo ports stay reachable around nginx, and
+when the sites go through a CDN proxy such as Cloudflare in proxied mode
+(the nginx jails are then skipped too): such a jail would ban the address of
+nginx or of the CDN, or an address forged in `X-Forwarded-For`. The plan
+offers to turn `proxy_mode` on and to set the log source, then restarts the
+listed workspaces.
+
+Each managed `ignoreip` starts with `%(known/ignoreip)s`, which keeps the
+administrator's own whitelist, then holds localhost, the address of the SSH
+client driving the deployment (never banned) and the addresses given.
+
+Managed files, each setting in its jail's section, never in `[DEFAULT]`:
+`jail.d/erplibre.conf` (sshd, nginx, recidive),
+`jail.d/erplibre-odoo-<name>.conf`, `filter.d/erplibre-odoo.conf` and
+`fail2ban.d/erplibre.local` (only the database purge age, when recidive bans
+longer). `fail2ban-client -t` runs before the reload; on failure the previous
+files are restored. **Status** lists the jails and the banned addresses,
+**Unban an IP** releases one, from one jail or from all.
+
+### Command line and make
+
+```bash
+python3 -m script.deploy_local firewall plan
+python3 -m script.deploy_local firewall apply --ssh-allow 203.0.113.0/24
+python3 -m script.deploy_local firewall status
+python3 -m script.deploy_local firewall rollback
+python3 -m script.deploy_local firewall remove
+python3 -m script.deploy_local fail2ban apply --ignore-ip 198.51.100.7 --behind-cdn
+python3 -m script.deploy_local fail2ban status
+python3 -m script.deploy_local fail2ban unban 192.0.2.10 --jail sshd
+make ssh_deploy_local_firewall SSH_HOST=hote.example.test SSH_FIREWALL_ACTION=apply
+make ssh_deploy_local_fail2ban SSH_HOST=hote.example.test SSH_FAIL2BAN_ACTION=apply \
+     SSH_SECURITY_ARGS="--maxretry 3 --bantime 7200"
+make ssh_deploy_local_unban SSH_HOST=hote.example.test SSH_UNBAN_IP=192.0.2.10
+make deploy_local_firewall DEPLOY_LOCAL_SECURITY_ACTION=plan
+make deploy_local_fail2ban
+```
+
+
+`plan deploy` and `apply deploy` also accept `"firewall"` and `"fail2ban"`
+objects in the configuration file; `plan firewall --config cfg.json` reads the
+file's `"firewall"` object (else the whole file), and so does `fail2ban`.
+Flags override the file. **View workspaces** shows the host's firewall and
+fail2ban state, with an alert when an Odoo port stays reachable while nginx is
+in front of it.
