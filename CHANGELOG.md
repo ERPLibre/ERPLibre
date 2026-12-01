@@ -571,6 +571,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `new_project` finds `code_generator_demo` when `.odoo-version` ends with a newline, enables the template wizard without `--config`, and removes its temporary Odoo config
 - `search_class_model` no longer empties a template `hooks.py` whose key is missing, nor stops on a class call that is not `fields.Xxx()` or on an attribute chain rooted on a call; a missing value returns -1, as its callers expect
 - The code-generator scenarios give their steps `NODE_PATH` to ERPLibre's `node_modules`: an addons repository copied into a sandbox outside the tree, such as an OCA one, finds the Prettier plugins its configuration loads
+- `image_db` and `db_restore` read `.odoo-version` without its line ending, so the default image is found, and a failed image build drops its temporary database. `db_restore` takes `admin` as master password when the Odoo config has none, as Odoo does
+- `download_remote.py` writes the backup to a `.part` file renamed once complete, through a single stream iterator, so a chunked transfer is no longer truncated. It refuses an empty body and an unset URL or database, and logs a refused HTML page from its first byte
+- `db_drop_all` drops nothing when the database list fails or is empty, instead of passing error lines or an empty name to `db drop`. `get_module_list_from_database` exits with the shell's status, and `git_repo_update_group` stops instead of building a config from the error text
+- `process_backup_file` requires its paths and word, writes no output when the target file is not UTF-8, and names the output when it cannot write it. `compare_database_application` refuses a `--compare_key` missing from a CSV header, `get_repo_from_module` requires `--module`, and `list_remote.py` runs as Python when launched directly
 
 ## Removed
 
