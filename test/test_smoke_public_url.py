@@ -197,14 +197,41 @@ class TestTheServerIsAlwaysStopped(unittest.TestCase):
         self.addCleanup(setattr, smoke, "wait_ready", original_wait)
         self.addCleanup(setattr, smoke, "stop_server", original_stop)
         self.addCleanup(setattr, smoke, "port_is_taken", original_port)
+        original_forget = smoke.forget_cached_sitemap
+        smoke.forget_cached_sitemap = lambda db: stopped.append("forget")
+        self.addCleanup(
+            setattr, smoke, "forget_cached_sitemap", original_forget
+        )
         with self.assertRaises(RuntimeError):
             smoke.run("db", 8169, "./config.conf")
-        self.assertEqual(stopped, ["terminate"])
+        # Le cache part AVANT le démarrage : effacé après, le premier
+        # /sitemap.xml aurait déjà été servi.
+        self.assertEqual(stopped, ["forget", "terminate"])
 
     def test_a_distinct_port_by_default(self):
         # 8069 est souvent pris par l'instance de travail : le lui voler
         # ferait échouer le test pour une raison sans rapport.
         self.assertNotEqual(smoke.DEFAULT_PORT, 8069)
+
+
+class TestTheSitemapIsRecomputed(unittest.TestCase):
+    """Une base dupliquée hérite du sitemap en cache de la version d'avant :
+    le relire testait les URL de cette version-là, jamais les nouvelles."""
+
+    def test_only_the_cached_sitemaps_are_deleted(self):
+        sql = smoke.SQL_FORGET_SITEMAP
+        self.assertTrue(sql.startswith("DELETE FROM ir_attachment"))
+        self.assertIn("type = 'binary'", sql)
+        self.assertIn("url LIKE '/sitemap%.xml'", sql)
+
+    def test_both_names_odoo_gives_its_sitemap_match(self):
+        # /sitemap-<site>.xml jusqu'à la 16, /sitemap-<site>-<hôte>.xml
+        # depuis la 17 : le motif doit couvrir les deux.
+        import fnmatch
+
+        motif = "/sitemap*.xml"
+        for nom in ("/sitemap-1.xml", "/sitemap-1-f7d765c7.xml"):
+            self.assertTrue(fnmatch.fnmatch(nom, motif), nom)
 
 
 class TestTheCulpritViewsAreNamed(unittest.TestCase):

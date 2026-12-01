@@ -108,6 +108,32 @@ def run_psql(database, sql):
     return [line.split("\x1f") for line in done.stdout.splitlines() if line]
 
 
+# Odoo garde son sitemap douze heures en pièce jointe, et une base
+# dupliquée hérite de celui de la version d'avant : le servir ferait
+# interroger les URL de cette version-là, et jamais les nouvelles.
+SQL_FORGET_SITEMAP = (
+    "DELETE FROM ir_attachment WHERE type = 'binary'"
+    " AND url LIKE '/sitemap%.xml'"
+)
+
+
+def forget_cached_sitemap(database):
+    """Effacer le sitemap en cache, pour qu'Odoo le recalcule.
+
+    La seule écriture de l'outil hors réparation : un cache, que le
+    premier /sitemap.xml reconstruit. Rend True si la commande a abouti.
+    """
+    env = os.environ.copy()
+    env["PSQLRC"] = ""
+    done = subprocess.run(
+        ["psql", "-X", "-w", "-q", "-d", database, "-c", SQL_FORGET_SITEMAP],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    return not done.returncode
+
+
 def require_matching_version(database):
     """Refuser de démarrer sur une base d'une autre version qu'un Odoo.
 
@@ -648,6 +674,8 @@ def run(
             f"{t('Something already listens on port')} {port} :"
             f" {t('it would be tested instead of this database.')}"
         )
+    if not forget_cached_sitemap(database):
+        print(f"⚠ {t('The cached sitemap could not be cleared:')} {database}")
     server = start_server(database, port, config_path, log_path=log_path)
     try:
         if not wait_ready(base_url, timeout=boot):
