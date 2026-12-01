@@ -83,6 +83,45 @@ d'arrêter quoi que ce soit, en nommant les deux versions. L'extension GNOME
 cherche le programme du deck d'abord dans `script/stream_deck/deck/` (son
 contrat 1.5).
 
+## Ce que le deck lance d'ERPLibre
+
+Le contrat 1.2 ajoute deux fichiers du checkout dont se sert le programme
+du deck.
+
+`script/todo/erplibre_home_doctor.py` est le catalogue des problèmes connus
+d'ERPLibre Home, avec leurs sondes et leurs réparations, partagé avec TODO ›
+ERPLibre Home › Diagnostic. Ses identifiants de problèmes et de réparations
+sont stables : le deck les garde dans son historique d'alertes. Le deck le
+lance avec `.venv.erplibre/bin/python`, depuis la racine du checkout :
+
+```
+.venv.erplibre/bin/python script/todo/erplibre_home_doctor.py
+.venv.erplibre/bin/python script/todo/erplibre_home_doctor.py --json
+.venv.erplibre/bin/python script/todo/erplibre_home_doctor.py --repair-command <repair_id>
+.venv.erplibre/bin/python script/todo/erplibre_home_doctor.py --run-repair <repair_id>
+```
+
+Sans option, il affiche chaque problème ouvert et ses réparations, comme
+TODO. `--json` rend tout le catalogue, chaque problème avec `probe_ok` vrai,
+faux, ou null quand il n'est pas sondé ou que seul le deck le voit, et ses
+réparations avec leur `kind`. `--repair-command` affiche la commande exacte
+d'une réparation de kind `terminal` ; `--run-repair` la montre, demande
+confirmation, puis la lance par bash depuis la racine, dans le terminal que
+le deck a ouvert : un mot de passe sudo se tape là, et nulle part ailleurs.
+Les deux refusent, avec le code de sortie 2, un identifiant qui n'est pas
+celui d'une réparation `terminal` du catalogue ; rien ne passe par pkexec.
+
+`script/todo/system_resources.py` lit les mesures du poste (processeur,
+mémoire, disques, réseau, E/S, températures, carte graphique) dans `/proc`
+et `/sys`, bibliothèque standard seulement. La page Resources du deck
+l'importe depuis le checkout, et `todo_telemetry` s'en sert pour TODO.
+Chaque mesure porte sa valeur et les bornes de sa jauge ; `fraction()` et
+`level()` donnent la part remplie et la couleur, vert sous 60 %, orange
+sous 85 %, rouge au-delà ; une température se mesure à sa limite critique,
+gardée même quand la valeur l'a dépassée. Les deux lectures qui lancent une
+commande, `nvidia_metrics()` (nvidia-smi) et `internet_metric()` (nmcli),
+sont faites pour un fil lent, à part.
+
 ## Modifier le programme du deck
 
 Un commit poussé sur `main` d'erplibre_streamdeck atteint chaque checkout à
