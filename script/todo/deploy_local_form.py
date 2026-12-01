@@ -5,14 +5,16 @@
 
 Un seul écran à onglets pose toutes les questions d'un déploiement — cible
 et mode, image Docker ou clone git, ports, workers et queue_job, nginx,
-SSL et DNS — puis montre le plan que le moteur (`script.deploy_local`)
-construit à partir des réponses, avant d'exécuter quoi que ce soit.
+SSL et DNS, pare-feu et fail2ban — puis montre le plan que le moteur
+(`script.deploy_local`) construit à partir des réponses, avant d'exécuter
+quoi que ce soit.
 
 Le formulaire ne sonde rien et ne demande aucun mot de passe : l'appelant
 (`DeployLocalMixin._deploy_local_assistant`) prépare `ctx` AVANT d'ouvrir
 Textual — faits de l'hôte, workspaces découverts, étiquettes Docker Hub,
-IP publique, constructeur de plan, exécuteur. Une invite sudo ou SSH
-pendant que Textual tient le terminal le casserait.
+IP publique, état de sécurité de l'hôte (lu sans sudo), constructeur de
+plan, exécuteur. Une invite sudo ou SSH pendant que Textual tient le
+terminal le casserait.
 
 Deux chemins d'exécution :
 
@@ -41,7 +43,13 @@ import posixpath
 import re
 import time
 
-from script.deploy_local import certificate, dockerhub, tuning
+from script.deploy_local import (
+    certificate,
+    dockerhub,
+    fail2ban,
+    firewall,
+    tuning,
+)
 from script.deploy_local import plan as dl_plan
 from script.deploy_local.common import (
     DEFAULT_GIT_URL,
@@ -94,6 +102,7 @@ TABS = (
     "tab_workers",
     "tab_web",
     "tab_ssl",
+    "tab_security",
     "tab_plan",
 )
 
@@ -366,6 +375,250 @@ def needs_cloudflare(v) -> bool:
     )
 
 
+# --------------------------------------------------------------------------- #
+# Sécurité : pare-feu et fail2ban
+# --------------------------------------------------------------------------- #
+# Les réglages numériques de fail2ban que l'onglet Sécurité montre ; les
+# autres (recidive_findtime, recidive_maxretry) gardent leur défaut.
+F2B_NUMBERS = ("maxretry", "findtime", "bantime", "recidive_bantime")
+
+
+def parse_addresses(text: str):
+    """« 203.0.113.0/24, 192.0.2.10 » → liste sans doublon ; virgules et
+    espaces séparent. La validation (check_cidr) vient après."""
+    out = []
+    for item in re.split(r"[,\s]+", text or ""):
+        item = item.strip()
+        if item and item not in out:
+            out.append(item)
+    return out
+
+
+def guard_mode_of(ctx) -> str:
+    """Le mode de la garde SSH (`firewall.guard_mode`) de cette cible.
+
+    Sans état de sécurité, seule la cible compte : « ssh » pour une cible
+    SSH, « none » sinon (le client SSH de la session locale est inconnu).
+    """
+    facts = ctx.get("facts")
+    target = getattr(facts, "target", None) or "local"
+    security = ctx.get("security")
+    if security is None:
+        return "ssh" if target.startswith("ssh:") else "none"
+    return firewall.guard_mode(target, security.firewall)
+
+
+def default_guard_minutes(ctx) -> int:
+    """Le délai que `firewall.guard_delay` choisirait : 5 minutes, 10
+    quand sudo demande un mot de passe à chaque étape SSH."""
+    return firewall.guard_delay(
+        firewall.FirewallConfig(), ctx.get("facts"), guard_mode_of(ctx)
+    )
+
+
+def backend_choices(ctx):
+    """Les choix de l'outil de pare-feu, (libellé, valeur) : « auto »
+    d'abord, qui nomme l'outil que la détection a retenu, puis chacun."""
+    security = ctx.get("security")
+    backend = getattr(security, "backend", None)
+    if backend:
+        auto = tr("Automatic: {backend}", backend=backend)
+    else:
+        auto = tr("Automatic detection")
+    return [(auto, "auto")] + [(name, name) for name in firewall.BACKENDS]
+
+
+def ssh_note_lines(ctx):
+    """Les ports SSH que le pare-feu garde ouverts, puis ce que la garde
+    fera sur cette cible. Rien sans état de sécurité."""
+    security = ctx.get("security")
+    if security is None:
+        return []
+    ports, _notes = firewall.ssh_ports(security.firewall)
+    lines = [
+        tr("SSH port(s): {ports}", ports=", ".join(str(p) for p in ports))
+    ]
+    mode = guard_mode_of(ctx)
+    if mode == "ssh":
+        lines.append(
+            tr(
+                "A rollback is armed and a new SSH connection confirms the"
+                " access"
+            )
+        )
+    elif mode == "prompt":
+        lines.append(tr("You will confirm the access from a new SSH session"))
+    return lines
+
+
+def security_values(ctx, nginx: bool):
+    """Les réponses de départ de l'onglet Sécurité : pare-feu et fail2ban
+    désactivés. La liste SSH est préremplie de l'adresse du client SSH qui
+    pilote, celle qu'une restriction ne doit pas exclure."""
+    security = ctx.get("security")
+    facts = ctx.get("facts")
+    client = None
+    if security is not None:
+        client = firewall.operator_ip(security.firewall)
+    defaults = fail2ban.Fail2banConfig()
+    values = {
+        "fw": False,
+        "fw_backend": "auto",
+        "fw_close_odoo": True,
+        "fw_ssh_restrict": False,
+        "fw_ssh_allow": client or "",
+        "fw_guard_minutes": str(default_guard_minutes(ctx)),
+        "f2b": False,
+        "f2b_sshd": defaults.sshd,
+        "f2b_odoo": defaults.odoo,
+        "f2b_nginx": bool(nginx)
+        or bool(getattr(facts, "nginx_version", None)),
+        "f2b_recidive": defaults.recidive,
+        "f2b_ignore": "",
+        "f2b_behind_cdn": False,
+    }
+    for name in F2B_NUMBERS:
+        values["f2b_" + name] = str(getattr(defaults, name))
+    return values
+
+
+def firewall_from_form(v, ctx):
+    """Le FirewallConfig des réponses, validé ; None quand la case est
+    décochée (le pare-feu n'est pas touché).
+
+    Une restriction SSH sans adresse est refusée : une liste vide
+    ouvrirait SSH à tous, le contraire de ce que la case demande. Le délai
+    de la garde ne compte que là où une garde s'applique.
+    """
+    if not v.get("fw"):
+        return None
+    allow = []
+    if v.get("fw_ssh_restrict"):
+        allow = parse_addresses(v.get("fw_ssh_allow"))
+        if not allow:
+            raise ValidationError("Restrict SSH: type at least one address")
+    minutes = None
+    raw = str(v.get("fw_guard_minutes") or "").strip()
+    if raw and guard_mode_of(ctx) != "none":
+        minutes = _int_field(
+            raw, "Invalid guard delay: {value} minutes (2 to 60)", value=raw
+        )
+    return firewall.FirewallConfig(
+        backend=v.get("fw_backend") or "auto",
+        ssh_allow=allow,
+        close_odoo_ports=bool(v.get("fw_close_odoo", True)),
+        guard_minutes=minutes,
+    ).validate()
+
+
+def fail2ban_from_form(v):
+    """Le Fail2banConfig des réponses, validé ; None quand la case est
+    décochée. Un nombre vide reprend son défaut ; illisible ou hors bornes,
+    il lève la ValidationError de `Fail2banConfig.validate`."""
+    if not v.get("f2b"):
+        return None
+    numbers = {}
+    for name in F2B_NUMBERS:
+        raw = str(v.get("f2b_" + name) or "").strip()
+        if not raw:
+            numbers[name] = fail2ban.DEFAULTS[name]
+            continue
+        numbers[name] = _int_field(
+            raw,
+            "Invalid fail2ban setting {name}: {value}",
+            name=name,
+            value=raw,
+        )
+    return fail2ban.Fail2banConfig(
+        sshd=bool(v.get("f2b_sshd")),
+        odoo=bool(v.get("f2b_odoo")),
+        nginx=bool(v.get("f2b_nginx")),
+        recidive=bool(v.get("f2b_recidive")),
+        ignore_ips=parse_addresses(v.get("f2b_ignore")),
+        behind_cdn=bool(v.get("f2b_behind_cdn")),
+        **numbers,
+    ).validate()
+
+
+def _exposures(cfg, records, facts):
+    """Les workspaces vus par le pare-feu : chaque enregistrement docker
+    ou git, la config déployée `cfg` à la place de celui de même chemin
+    (ou ajoutée à la fin) — la règle de `plan.firewall_steps`."""
+    path = (cfg.workspace or "").rstrip("/")
+    out = []
+    for record in records or []:
+        if getattr(record, "mode", None) not in dl_plan.MODES:
+            continue
+        if str(record.path).rstrip("/") == path:
+            continue
+        out.append(firewall.WorkspaceExposure.from_record(record, facts))
+    out.append(firewall.WorkspaceExposure.from_config(cfg, facts))
+    return out
+
+
+def _ports_closed(target, fw, ruleset) -> bool:
+    """Les ports Odoo de `target` sont-ils injoignables sans nginx ? La
+    décision du plan, `plan.odoo_ports_closed`."""
+    return dl_plan.odoo_ports_closed(target, fw, ruleset)
+
+
+def security_messages(v, ctx):
+    """(erreurs, avertissements) de l'onglet Sécurité, en Message.
+
+    Calculés sur l'état de sécurité de `ctx` et les réponses du moment :
+    les avertissements de `firewall.build_rules` (publication directe d'un
+    conteneur, ports fermés par le refus par défaut…) et la source de
+    journal de la prison Odoo du workspace déployé
+    (`fail2ban.odoo_source` : journal du conteneur, logfile du premier
+    plan, prison sautée et pourquoi). Un état lu sans sudo ajoute que le
+    plan le relira. Rien quand les deux cases sont décochées.
+    """
+    security = ctx.get("security")
+    if security is None or not (v.get("fw") or v.get("f2b")):
+        return [], []
+    facts = ctx.get("facts")
+    fw = security.firewall
+    errors, warnings = [], []
+    if v.get("fw") and fw.privileged is not True:
+        warnings.append(
+            Message(
+                "The firewall plan needs sudo: the host state is read again"
+                " when the plan is built"
+            )
+        )
+    try:
+        cfg = config_from_form(v, ctx).normalized(facts)
+    except DeployLocalError as err:
+        return [Message(err.key, err.params)], warnings
+    ruleset = None
+    if cfg.firewall is not None:
+        try:
+            backend, notes = firewall.detect_backend(
+                fw, facts, cfg.firewall.backend
+            )
+            ssh, more = firewall.ssh_ports(fw, cfg.firewall.ssh_ports or None)
+            ruleset, rules_notes = firewall.build_rules(
+                cfg.firewall,
+                fw,
+                backend,
+                _exposures(cfg, ctx.get("records"), facts),
+                ssh,
+            )
+            warnings += notes + more + rules_notes
+        except DeployLocalError as err:
+            errors.append(Message(err.key, err.params))
+    if cfg.fail2ban is not None and cfg.fail2ban.odoo:
+        target = fail2ban.OdooTarget.from_config(cfg, facts)
+        target.ports_closed = _ports_closed(target, fw, ruleset)
+        source = fail2ban.odoo_source(cfg.fail2ban, target, security.fail2ban)
+        warnings += source.warnings
+    unique = []
+    for message in warnings:
+        if message not in unique:
+            unique.append(message)
+    return errors, unique
+
+
 def config_from_form(v, ctx) -> dl_plan.DeployConfig:
     """La DeployConfig des réponses `v` (valeurs brutes des widgets).
 
@@ -373,7 +626,9 @@ def config_from_form(v, ctx) -> dl_plan.DeployConfig:
     est vérifié par `DeployConfig.validate` quand le plan se construit. Le
     mot de passe maître devient un `Secret` ici, et nulle part ailleurs il
     n'existe en clair hors de son champ masqué. Sans nginx, ni certificat
-    ni enregistrement DNS : le plan web n'a rien à servir.
+    ni enregistrement DNS : le plan web n'a rien à servir. `firewall` et
+    `fail2ban` ne sont posés que si leur case est cochée : None laisse
+    l'outil de l'hôte tel quel.
     """
     mode = v.get("mode") or "docker"
     version = v.get("odoo_version") or DEFAULT_ODOO_VERSION
@@ -409,6 +664,8 @@ def config_from_form(v, ctx) -> dl_plan.DeployConfig:
     password = v.get("admin_passwd") or ""
     if cfg.list_db and password:
         cfg.admin_passwd = Secret(password, label="admin_passwd")
+    cfg.firewall = firewall_from_form(v, ctx)
+    cfg.fail2ban = fail2ban_from_form(v)
     cfg.nginx = bool(v.get("nginx"))
     record = ctx.get("record")
     if record is not None and cfg.nginx != bool(
@@ -558,6 +815,7 @@ def initial_values(ctx):
         "dns_ipv6": "",
         "dns_proxied": False,
     }
+    v.update(security_values(ctx, cfg.nginx))
     if cfg.tuning is not None:
         v.update({"free_" + k: x for k, x in free_values(cfg.tuning).items()})
         v["queue_job"] = cfg.tuning.queue_job_enabled
@@ -739,8 +997,12 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
         "f_key_path": "key_path",
         "f_dns_ipv4": "dns_ipv4",
         "f_dns_ipv6": "dns_ipv6",
+        "f_fw_ssh_allow": "fw_ssh_allow",
+        "f_fw_guard_minutes": "fw_guard_minutes",
+        "f_f2b_ignore": "f2b_ignore",
     }
     inputs.update({"f_free_" + k: "free_" + k for k in FREE_KEYS})
+    inputs.update({"f_f2b_" + k: "f2b_" + k for k in F2B_NUMBERS})
     checks = {
         "f_build_local": "build_local",
         "f_install": "install",
@@ -754,11 +1016,21 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
         "f_cert_staging": "cert_staging",
         "f_dns_record": "dns_record",
         "f_dns_proxied": "dns_proxied",
+        "f_fw": "fw",
+        "f_fw_close_odoo": "fw_close_odoo",
+        "f_fw_ssh_restrict": "fw_ssh_restrict",
+        "f_f2b": "f2b",
+        "f_f2b_sshd": "f2b_sshd",
+        "f_f2b_odoo": "f2b_odoo",
+        "f_f2b_nginx": "f2b_nginx",
+        "f_f2b_recidive": "f2b_recidive",
+        "f_f2b_behind_cdn": "f2b_behind_cdn",
     }
     selects = {
         "f_version": "odoo_version",
         "f_image": "image_choice",
         "f_ssl": "ssl_mode",
+        "f_fw_backend": "fw_backend",
     }
 
     class ProgressScreen(Screen):
@@ -932,6 +1204,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
         RadioSet { height: auto; layout: horizontal; }
         .row { height: auto; }
         #questionnaire, #free_tuning, #cf_box { height: auto; }
+        #fw_box, #f2b_box { height: auto; }
         .row Input { width: 1fr; }
         .lbl { width: 28; padding: 1 1 0 0; }
         #plan_table { height: 1fr; }
@@ -956,6 +1229,9 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
             # l'utilisateur n'a pas coché ou décoché la case lui-même.
             self._listdb_auto = record is None
             self._listdb_default = start["list_db"]
+            # « Proxy de CDN » suit la case Cloudflare proxy de l'onglet
+            # DNS tant que l'utilisateur ne l'a pas changée lui-même.
+            self._cdn_auto = True
 
         # -- construction ---------------------------------------------- #
         def _row(self, label, widget):
@@ -1222,6 +1498,9 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                         yield self._check(
                             "f_dns_proxied", tr("Cloudflare proxy (orange)")
                         )
+                with TabPane(tr("Security"), id="tab_security"):
+                    with VerticalScroll(classes="pane"):
+                        yield from self._security_widgets()
                 with TabPane(tr("Plan"), id="tab_plan"):
                     with Vertical(classes="pane"):
                         yield DataTable(id="plan_table", zebra_stripes=True)
@@ -1238,6 +1517,74 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 yield Button(tr("Back"), id="nav_back")
                 yield Button(tr("Next"), id="nav_next", variant="primary")
             yield Footer()
+
+        def _security_widgets(self):
+            """L'onglet Sécurité : pare-feu puis fail2ban, chacun derrière
+            sa case ; leurs réglages ne s'affichent que case cochée."""
+            yield Static("", id="security_off", classes="error")
+            yield Static(tr("Firewall"), classes="grouptitle")
+            yield self._check("f_fw", tr("Configure the firewall"))
+            with Vertical(id="fw_box"):
+                yield self._row(
+                    tr("Firewall tool"),
+                    Select(
+                        backend_choices(ctx),
+                        value=start["fw_backend"],
+                        allow_blank=False,
+                        id="f_fw_backend",
+                    ),
+                )
+                yield Static("", id="fw_ssh_note", classes="note")
+                yield self._check(
+                    "f_fw_close_odoo", tr("Close the Odoo ports behind nginx")
+                )
+                yield self._check(
+                    "f_fw_ssh_restrict", tr("Restrict SSH to some addresses")
+                )
+                yield self._input(
+                    "f_fw_ssh_allow",
+                    tr("Allowed addresses (comma)"),
+                    "203.0.113.0/24, 2001:db8::7",
+                )
+                yield Static(
+                    tr(
+                        "Only these addresses will reach SSH: keep the"
+                        " current one in the list."
+                    ),
+                    id="fw_lockout_note",
+                    classes="error",
+                )
+                yield self._input(
+                    "f_fw_guard_minutes", tr("Guard delay (minutes)")
+                )
+            yield Static("fail2ban", classes="grouptitle")
+            yield self._check("f_f2b", tr("Configure fail2ban"))
+            with Vertical(id="f2b_box"):
+                yield self._check("f_f2b_sshd", tr("sshd jail"))
+                yield self._check("f_f2b_odoo", tr("Odoo login jail"))
+                yield self._check("f_f2b_nginx", tr("nginx jails"))
+                yield self._check(
+                    "f_f2b_recidive", tr("recidive jail (long ban)")
+                )
+                yield self._input("f_f2b_maxretry", tr("Max retries"))
+                yield self._input("f_f2b_findtime", tr("Find time (seconds)"))
+                yield self._input("f_f2b_bantime", tr("Ban time (seconds)"))
+                yield self._input(
+                    "f_f2b_recidive_bantime",
+                    tr("recidive ban time (seconds)"),
+                )
+                yield self._input(
+                    "f_f2b_ignore",
+                    tr("Other addresses never banned (comma)"),
+                    "198.51.100.0/24",
+                )
+                yield self._check(
+                    "f_f2b_behind_cdn",
+                    tr(
+                        "The sites go through a CDN proxy (Cloudflare proxied)"
+                    ),
+                )
+            yield Static("", id="security_note", classes="note")
 
         # -- images ---------------------------------------------------- #
         def _image_options(self, version):
@@ -1303,6 +1650,7 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
             self._sync_tuning()
             self._sync_web()
             self._sync_ssl()
+            self._sync_security()
             self._sync_nav()
 
         def _show(self, selector, visible) -> None:
@@ -1502,6 +1850,41 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 note = tr("The token is written to the .ini file (root, 600).")
             self.query_one("#cf_note", Static).update(note)
 
+        def _sync_security(self) -> None:
+            """Cases désactivées sans état de sécurité ; réglages montrés
+            selon les cases ; ports SSH, garde et avertissements recalculés
+            sur les réponses du moment."""
+            v = self.values()
+            security = ctx.get("security")
+            available = security is not None
+            off = self.query_one("#security_off", Static)
+            off.update(
+                "" if available else tr("Host security state unavailable")
+            )
+            off.display = not available
+            for wid in ("f_fw", "f_f2b"):
+                self.query_one("#" + wid, Checkbox).disabled = not available
+            self.query_one("#fw_box").display = available and bool(v["fw"])
+            self.query_one("#f2b_box").display = available and bool(v["f2b"])
+            restrict = bool(v["fw_ssh_restrict"])
+            self._show_field("f_fw_ssh_allow", restrict)
+            self.query_one("#fw_lockout_note").display = restrict
+            self._show_field(
+                "f_fw_guard_minutes", guard_mode_of(ctx) != "none"
+            )
+            self._show_field("f_f2b_recidive_bantime", v["f2b_recidive"])
+            self.query_one("#fw_ssh_note", Static).update(
+                "\n".join(ssh_note_lines(ctx))
+            )
+            errors, warnings = security_messages(v, ctx)
+            note = self.query_one("#security_note", Static)
+            if errors:
+                note.set_classes("error")
+                note.update("\n".join(m.render(t) for m in errors))
+            else:
+                note.set_classes("note")
+                note.update("\n".join("⚠ " + m.render(t) for m in warnings))
+
         def _visible_tabs(self):
             mode = self.values()["mode"]
             hidden = "tab_git" if mode != "git" else "tab_docker"
@@ -1626,6 +2009,8 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
         def on_tabbed_content_tab_activated(self, event) -> None:
             if event.pane is not None and event.pane.id == "tab_plan":
                 self.build_plan()
+            elif event.pane is not None and event.pane.id == "tab_security":
+                self._sync_security()
             self._sync_nav()
 
         def on_radio_set_changed(self, event) -> None:
@@ -1645,6 +2030,14 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
             wid = event.checkbox.id
             if wid == "f_list_db" and event.value != self._listdb_default:
                 self._listdb_auto = False
+            if wid == "f_dns_proxied" and self._cdn_auto:
+                cdn = self.query_one("#f_f2b_behind_cdn", Checkbox)
+                if cdn.value != event.value:
+                    cdn.value = event.value
+            elif wid == "f_f2b_behind_cdn":
+                proxied = self.query_one("#f_dns_proxied", Checkbox).value
+                if event.value != proxied:
+                    self._cdn_auto = False
             if wid == "f_build_local":
                 self._sync_docker()
             elif wid == "f_advanced_ports":
@@ -1661,6 +2054,8 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 self._sync_ssl()
             elif wid in ("f_dns_record",):
                 self._sync_ssl()
+            elif wid.startswith(("f_fw", "f_f2b")):
+                self._sync_security()
 
         def on_select_changed(self, event) -> None:
             wid = event.select.id
@@ -1676,6 +2071,8 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
                 self._sync_docker()
             elif wid == "f_ssl":
                 self._sync_ssl()
+            elif wid == "f_fw_backend":
+                self._sync_security()
 
         def on_input_changed(self, event) -> None:
             wid = event.input.id or ""
@@ -1693,6 +2090,8 @@ def run_deploy_local_form(ctx: dict, run_app: bool = True):
             elif wid == "f_dbfilter":
                 if event.value != self._auto_dbfilter:
                     self._auto_dbfilter = None
+            elif wid.startswith(("f_fw_", "f_f2b_")):
+                self._sync_security()
 
         def on_input_submitted(self, event) -> None:
             if event.input.id == "f_domains":

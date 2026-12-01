@@ -47,7 +47,7 @@ from script.todo.todo_i18n import t
 # une saisie libre reste possible pour une plus ancienne.
 TAGS_SHOWN = 30
 
-# Les actions de service, dans l'ordre des entrées 15 à 19.
+# Les actions de service, dans l'ordre des entrées 17 à 21.
 SERVICE_ACTIONS = ("start", "stop", "restart", "status", "logs")
 
 # Les actions qui changent l'état : elles demandent une confirmation.
@@ -67,6 +67,8 @@ def _moteur():
         common,
         dns_record,
         dockerhub,
+        fail2ban,
+        firewall,
         runner,
         tuning,
         workspace,
@@ -78,6 +80,8 @@ def _moteur():
         common=common,
         dns_record=dns_record,
         dockerhub=dockerhub,
+        fail2ban=fail2ban,
+        firewall=firewall,
         plan=plan_mod,
         runner=runner,
         tuning=tuning,
@@ -206,6 +210,31 @@ def lire_domaines(texte):
     return domaines
 
 
+def lire_liste(texte):
+    """Les éléments d'une saisie séparée par des virgules ou des espaces,
+    sans doublon, dans l'ordre ; une saisie vide rend []."""
+    elements = []
+    for morceau in (texte or "").replace(",", " ").split():
+        if morceau not in elements:
+            elements.append(morceau)
+    return elements
+
+
+def lire_ports(texte):
+    """Les ports d'une saisie en liste ; un élément qui n'est pas un
+    entier lève l'erreur de port du moteur (rôle ssh)."""
+    from script.deploy_local.common import ValidationError
+
+    ports = []
+    for morceau in lire_liste(texte):
+        if not morceau.isdigit():
+            raise ValidationError(
+                "Invalid port for {role}: {port}", role="ssh", port=morceau
+            )
+        ports.append(int(morceau))
+    return ports
+
+
 def _afficher_evenement(event):
     """L'affichage d'un événement de `runner.apply`, déjà caviardé par lui."""
     from script.deploy_local.common import Message
@@ -278,6 +307,8 @@ class DeployLocalMixin:
                     "Local deploy - Database filter and database manager"
                 )
             },
+            {"prompt_description": t("Local deploy - Firewall")},
+            {"prompt_description": t("Local deploy - fail2ban")},
             {"section": t("Web & SSL")},
             {"prompt_description": t("Local deploy - nginx vhost")},
             {"prompt_description": t("Local deploy - SSL certificate")},
@@ -324,26 +355,30 @@ class DeployLocalMixin:
             elif status == "9":
                 self._deploy_local_dbfilter()
             elif status == "10":
-                self._deploy_local_nginx()
+                self._deploy_local_firewall()
             elif status == "11":
-                self._deploy_local_ssl()
+                self._deploy_local_fail2ban()
             elif status == "12":
-                self._deploy_local_cloudflare_key()
+                self._deploy_local_nginx()
             elif status == "13":
-                self._deploy_local_dns()
+                self._deploy_local_ssl()
             elif status == "14":
-                self._deploy_local_renew()
+                self._deploy_local_cloudflare_key()
             elif status == "15":
-                self._deploy_local_service("start")
+                self._deploy_local_dns()
             elif status == "16":
-                self._deploy_local_service("stop")
+                self._deploy_local_renew()
             elif status == "17":
-                self._deploy_local_service("restart")
+                self._deploy_local_service("start")
             elif status == "18":
-                self._deploy_local_service("status")
+                self._deploy_local_service("stop")
             elif status == "19":
-                self._deploy_local_service("logs")
+                self._deploy_local_service("restart")
             elif status == "20":
+                self._deploy_local_service("status")
+            elif status == "21":
+                self._deploy_local_service("logs")
+            elif status == "22":
                 self._deploy_local_systemd()
             else:
                 print(t("Command not found !"))
@@ -372,6 +407,8 @@ class DeployLocalMixin:
                     "Local deploy - Reconfigure in the assistant"
                 )
             },
+            {"prompt_description": t("Local deploy - Firewall")},
+            {"prompt_description": t("Local deploy - fail2ban")},
         ]
         help_info = self.fill_help_info(choices)
         help_info += f"[j] {t('JSON of the workspace record')}\n"
@@ -415,6 +452,10 @@ class DeployLocalMixin:
                 self._deploy_local_renew(record)
             elif status == "12":
                 self._deploy_local_assistant(record)
+            elif status == "13":
+                self._deploy_local_firewall(record)
+            elif status == "14":
+                self._deploy_local_fail2ban(record)
             else:
                 print(t("Command not found !"))
                 continue
@@ -662,12 +703,13 @@ class DeployLocalMixin:
             for warning in record.warnings:
                 print(f"    ⚠️  {warning.render(t)}")
 
-    def _deploy_local_pick_workspace(self, modes=None):
+    def _deploy_local_pick_workspace(self, modes=None, after_table=None):
         """Le WorkspaceRecord choisi par numéro ou par chemin, ou None.
 
         « r » ajoute un répertoire de recherche (gardé pour la session) puis
         relance la découverte ; « 0 » revient. `modes` restreint la liste
         (("docker",) pour l'image Docker, ("git",) pour systemd).
+        `after_table(records)` s'affiche sous le tableau, avant la question.
         """
         m = _moteur()
         while True:
@@ -680,6 +722,8 @@ class DeployLocalMixin:
                 self._dl_print_table(records)
             else:
                 print(t("No workspace found."))
+            if after_table is not None:
+                after_table(records)
             reponse = self._dl_ask(
                 t(
                     "Workspace number or path, r = search another directory,"
@@ -717,12 +761,19 @@ class DeployLocalMixin:
             print(f"   {key}: {value}")
         for warning in record.warnings:
             print(f"   ⚠️  {warning.render(t)}")
+        sec = self._dl_security_quiet([record])
+        for alert in sec.alerts if sec is not None else []:
+            if alert.params.get("path") == record.path:
+                print(f"   ⚠️  {alert.render(t)}")
 
     @_sans_trace
     def _deploy_local_view(self):
-        """Le tableau des workspaces, puis le détail et les actions de l'un."""
+        """Le tableau des workspaces et l'état de sécurité de l'hôte, puis
+        le détail et les actions de l'un."""
         while True:
-            record = self._deploy_local_pick_workspace()
+            record = self._deploy_local_pick_workspace(
+                after_table=self._dl_print_host_security
+            )
             if record is None:
                 return
             self._deploy_local_workspace_menu(record)
@@ -756,7 +807,9 @@ class DeployLocalMixin:
         Un plan vide (rien ne change) s'arrête après son affichage. En
         local, un plan qui a besoin de sudo passe par `sudo -v` dans le
         terminal avant de démarrer : les étapes partagent ensuite ce
-        ticket (`sudo -n`). Rend None sans exécution, sinon vrai quand
+        ticket (`sudo -n`). `runner.confirm` reçoit la question qu'une
+        étape pose en cours de route (l'accès SSH confirmé à la main) ;
+        le défaut est non. Rend None sans exécution, sinon vrai quand
         aucune étape vérifiée n'a échoué.
         """
         runner = self._dl_runner()
@@ -769,6 +822,9 @@ class DeployLocalMixin:
             return None
         if built.needs_sudo():
             self._dl_sudo_ticket()
+        runner.confirm = lambda message: bool(
+            click.confirm(message.render(t), default=False)
+        )
         results = runner.apply(
             built, secrets=secrets or {}, on_event=_afficher_evenement
         )
@@ -1262,13 +1318,32 @@ class DeployLocalMixin:
     # Déployer
     # ------------------------------------------------------------------ #
     def _dl_build_deploy(
-        self, cfg, facts, probe, records, token=None, resolve=True
+        self,
+        cfg,
+        facts,
+        probe,
+        records,
+        token=None,
+        resolve=True,
+        security=None,
+        interactive=None,
+        defer_security=False,
     ):
         """Le plan de `plan_deploy` pour `cfg`, avec les conflits de ports
         et de noms des autres workspaces, le workspace existant au même
         chemin (redéploiement) et les avertissements queue_job. `token`
-        donné l'emporte ; sinon `_dl_plan_token(…, resolve)`."""
+        donné l'emporte ; sinon `_dl_plan_token(…, resolve)`.
+
+        Un pare-feu ou fail2ban demandé reçoit l'état de l'hôte de
+        `_dl_deploy_security` ; `interactive` vaut `resolve` par défaut.
+        `defer_security` : voir `plan.plan_deploy`.
+        """
         m = _moteur()
+        if interactive is None:
+            interactive = resolve
+        security = self._dl_deploy_security(
+            cfg, records, security, interactive
+        )
         norm = cfg.normalized(facts)
         ws = norm.workspace
         names = m.workspace.collect_names(records, exclude=ws)
@@ -1286,9 +1361,31 @@ class DeployLocalMixin:
             else self._dl_plan_token(norm, resolve),
             record=existing,
             nginx_index=m.workspace.index_nginx(probe) if cfg.nginx else None,
+            security=security,
+            records=records,
+            defer_security=defer_security,
         )
         built.warnings.extend(m.plan.queue_job_warnings(norm, records))
         return built
+
+    def _dl_deploy_security(self, cfg, records, security, interactive):
+        """L'état de sécurité que `plan_deploy` reçoit pour `cfg`.
+
+        None quand `cfg` ne demande ni pare-feu ni fail2ban. Sinon
+        `security` s'il a été lu avec sudo, ou relu avec sudo. Sans
+        `interactive`, rien ne se demande au terminal : un sudo qui
+        exigerait un mot de passe laisse l'état non privilégié, et le
+        moteur refuse alors le plan du pare-feu avec sa raison.
+        """
+        if not (cfg.firewall or cfg.fail2ban):
+            return None
+        if security is not None and (
+            security.firewall.privileged is True or not interactive
+        ):
+            return security
+        return self._dl_security(
+            privileged=True, records=records, interactive=interactive
+        )
 
     def _dl_new(self, mode):
         """Les questions d'un nouveau workspace, puis `plan_deploy`."""
@@ -1566,8 +1663,13 @@ class DeployLocalMixin:
             secrets = dict(ctx.get("secrets") or {})
             if not secrets:
                 secrets = self._dl_form_secrets(cfg, ctx["facts"], True)
-            built = ctx["build_plan"](cfg, token=secrets.get("cloudflare"))
-            self._dl_run_plan(built, secrets, confirm=False)
+            built = ctx["build_plan"](
+                cfg, token=secrets.get("cloudflare"), interactive=True
+            )
+            # Un aperçu sans pare-feu ni fail2ban n'a pas montré ces
+            # étapes : le plan complet se confirme ici.
+            deferred = bool((ctx.get("preview") or {}).get("deferred"))
+            self._dl_run_plan(built, secrets, confirm=deferred)
 
     def _dl_form_secrets(self, cfg, facts, interactive):
         """{"cloudflare": jeton} quand la config met à jour le DNS ou fait
@@ -1601,10 +1703,36 @@ class DeployLocalMixin:
 
         # Appelés PENDANT l'écran Textual : rien n'y lit le terminal. Un
         # aperçu sans jeton en mémoire vérifie le .ini au lieu de l'écrire.
-        def build_plan(cfg, token=None):
-            return self._dl_build_deploy(
-                cfg, facts, probe, records, token=token, resolve=False
+        # L'état de sécurité lu avec sudo se garde d'un aperçu à l'autre ;
+        # `interactive` (le chemin du terminal, écran fermé) peut demander
+        # le mot de passe sudo pour le relire. Un aperçu sans cet état
+        # remet le pare-feu et fail2ban au terminal (`defer_security`) ;
+        # « deferred » dit alors au terminal de montrer le plan complet et
+        # de le faire confirmer.
+        lu = {}
+
+        def build_plan(cfg, token=None, interactive=False):
+            security = self._dl_deploy_security(
+                cfg, records, lu.get("security"), interactive
             )
+            if security is not None:
+                lu["security"] = security
+            built = self._dl_build_deploy(
+                cfg,
+                facts,
+                probe,
+                records,
+                token=token,
+                resolve=False,
+                security=security,
+                interactive=interactive,
+                defer_security=not interactive,
+            )
+            if not interactive:
+                lu["deferred"] = any(
+                    s.id == "security-deferred" for s in built.steps
+                )
+            return built
 
         def resolve_secrets(cfg):
             return self._dl_form_secrets(cfg, facts, False)
@@ -1623,6 +1751,8 @@ class DeployLocalMixin:
             "build_plan": build_plan,
             "runner": runner,
             "resolve_secrets": resolve_secrets,
+            "security": self._dl_security_quiet(records),
+            "preview": lu,
         }
 
     # ------------------------------------------------------------------ #
@@ -1741,6 +1871,500 @@ class DeployLocalMixin:
                 others=others,
             )
         self._dl_run_plan(built)
+
+    # ------------------------------------------------------------------ #
+    # Sécurité : pare-feu et fail2ban
+    # ------------------------------------------------------------------ #
+    def _dl_sudo_silent(self):
+        """Vrai quand sudo passe sans rien demander au terminal.
+
+        En local : un ticket en cours ou NOPASSWD (`sudo -n true`). En
+        SSH : un mode sudo autre que « tty », qui, lui, tape le mot de
+        passe dans le terminal hérité.
+        """
+        runner = self._dl_runner()
+        if getattr(runner, "dry_run", False):
+            return True
+        if self._dl_is_local():
+            return bool(runner.sudo_ready())
+        mode = getattr(runner, "effective_sudo_mode", None)
+        return mode is None or mode() != "tty"
+
+    def _dl_security(self, privileged=False, records=None, interactive=True):
+        """Le HostSecurity de la cible (`workspace.host_security`).
+
+        `privileged` lance les sondes sous sudo ; en local, le ticket se
+        prend d'abord dans le terminal. Sans `interactive`, un sudo qui
+        demanderait un mot de passe ramène la lecture au non privilégié.
+        `records` None : les workspaces découverts, sans sonde d'état.
+        """
+        m = _moteur()
+        runner = self._dl_runner()
+        facts = self._dl_facts()
+        if privileged and not interactive and not self._dl_sudo_silent():
+            privileged = False
+        if privileged and interactive:
+            self._dl_sudo_ticket()
+        if records is None:
+            records = self._dl_records(live=False)
+        return m.workspace.host_security(
+            runner, records, facts, privileged=privileged
+        )
+
+    def _dl_security_quiet(self, records):
+        """`_dl_security` non privilégié, ou None quand la cible ne se lit
+        pas : un affichage d'état n'arrête pas la vue qui le porte."""
+        from script.deploy_local.common import DeployLocalError
+
+        try:
+            return self._dl_security(privileged=False, records=records)
+        except (DeployLocalError, OSError):
+            return None
+
+    @staticmethod
+    def _dl_print_messages(messages, indent=""):
+        for message in messages:
+            print(f"{indent}{message.render(t)}")
+
+    def _dl_print_host_security(self, records):
+        """Le bloc « Sécurité de l'hôte » de la vue : l'état du pare-feu et
+        de fail2ban, puis chaque alerte d'exposition marquée ⚠️."""
+        sec = self._dl_security_quiet(records)
+        print()
+        print(f"🛡️  {t('Host security')}")
+        if sec is None:
+            print(f"   {t('Host security state unavailable')}")
+            return
+        for line in sec.lines():
+            alerte = any(line is alert for alert in sec.alerts)
+            marque = "⚠️  " if alerte else ""
+            print(f"   {marque}{line.render(t)}")
+
+    # -- pare-feu ------------------------------------------------------- #
+    def _deploy_local_firewall(self, record=None):
+        """Sous-menu du pare-feu de la cible. Le pare-feu est celui de
+        l'hôte : `record` (menu d'un workspace) ne restreint rien.
+        L'entrée [4] reste toujours listée, pour une numérotation stable."""
+        choices = [
+            {"prompt_description": t("Local deploy - Firewall - Configure")},
+            {"prompt_description": t("Local deploy - Firewall - Status")},
+            {
+                "prompt_description": t(
+                    "Local deploy - Firewall - Remove the ERPLibre rules"
+                )
+            },
+            {
+                "prompt_description": t(
+                    "Local deploy - Firewall - Roll back now"
+                )
+            },
+        ]
+        help_info = self.fill_help_info(choices)
+        while True:
+            texte = t("Firewall of {target}")
+            print("🧱 " + texte.format(target=self._dl_target_text()))
+            status = str(click.prompt(help_info)).strip()
+            print()
+            if status == "0":
+                return False
+            elif status == "1":
+                self._dl_firewall_configure()
+            elif status == "2":
+                self._dl_firewall_status()
+            elif status == "3":
+                self._dl_firewall_remove()
+            elif status == "4":
+                self._dl_firewall_rollback()
+            else:
+                print(t("Command not found !"))
+
+    def _dl_firewall_plan(self, sec, build):
+        """Le plan de `build()`, ou None après l'erreur du moteur.
+
+        Faits non privilégiés, garde en attente, conflit ufw : le moteur
+        refuse, le message s'affiche et le sous-menu reprend. Une garde en
+        attente renvoie en plus à l'entrée « Annuler maintenant ».
+        """
+        m = _moteur()
+        try:
+            return build()
+        except m.common.ValidationError as err:
+            print(f"❌ {err.render(t)}")
+            if sec.firewall.rollback_armed is True:
+                print(
+                    "   "
+                    + t(
+                        "Use entry [4] (Roll back now) to undo the"
+                        " unconfirmed change, or wait for the timer."
+                    )
+                )
+            return None
+
+    @staticmethod
+    def _dl_firewall_ready(fw):
+        """Vrai, ou l'erreur du moteur : faits lus sans sudo, garde SSH
+        encore en attente."""
+        m = _moteur()
+        m.firewall.require_privileged(fw)
+        m.firewall.require_no_pending_guard(fw)
+        return True
+
+    @_sans_trace
+    def _dl_firewall_configure(self):
+        """Les questions du pare-feu, puis `plan_firewall`.
+
+        Outil (automatique ou forcé), ports SSH détectés et modifiables,
+        restriction SSH (désactivée par défaut, rappel du risque),
+        fermeture des ports Odoo derrière nginx, publication Docker sur
+        127.0.0.1, délai de la garde quand une garde s'applique.
+        """
+        m = _moteur()
+        fw_mod = m.firewall
+        runner = self._dl_runner()
+        facts = self._dl_facts()
+        records = self._dl_records(live=False)
+        sec = self._dl_security(privileged=True, records=records)
+        fw = sec.firewall
+        self._dl_print_messages(fw_mod.status_lines(fw), "   ")
+        # Les refus qui ne dépendent d'aucune réponse tombent avant la
+        # première question.
+        if not self._dl_firewall_plan(
+            sec, lambda: self._dl_firewall_ready(fw)
+        ):
+            return
+        choix = self._dl_choice(
+            t("Firewall tool"),
+            [
+                t("automatic: {backend}").format(backend=sec.backend or "?"),
+                "ufw",
+                "firewalld",
+                "nftables",
+            ],
+            default=1,
+        )
+        cfg = fw_mod.FirewallConfig(backend=fw_mod.BACKEND_CHOICES[choix - 1])
+
+        detectes, notes = fw_mod.ssh_ports(fw)
+        self._dl_print_messages(notes, "⚠️  ")
+        liste = ", ".join(str(p) for p in detectes)
+        print(t("SSH port(s): {ports}").format(ports=liste))
+        ports = lire_ports(
+            self._dl_ask(
+                t("SSH ports to keep open (comma separated)"),
+                ",".join(str(p) for p in detectes),
+            )
+        )
+        # Les ports détectés restent « détectés » ([]) : relus à
+        # l'application, ils suivent un sshd reconfiguré entre-temps.
+        if ports and sorted(set(ports)) != sorted(detectes):
+            cfg.ssh_ports = ports
+
+        if self._dl_confirm(
+            t("Restrict SSH to some addresses? (lockout risk)"), False
+        ):
+            print(
+                click.style(
+                    t(
+                        "Only these addresses will reach SSH: keep the"
+                        " current one in the list."
+                    ),
+                    fg="red",
+                )
+            )
+            client = fw_mod.operator_ip(fw)
+            sources = lire_liste(
+                self._dl_ask(
+                    t("Addresses or networks allowed to reach SSH (comma)"),
+                    client or "",
+                )
+            )
+            cfg.ssh_allow = [fw_mod.check_cidr(x) for x in sources]
+            if not cfg.ssh_allow:
+                print(t("No address given: SSH stays open to everyone."))
+
+        cfg.close_odoo_ports = self._dl_confirm(
+            t("Close the Odoo ports of the workspaces behind nginx?"), True
+        )
+        exposures = [
+            fw_mod.WorkspaceExposure.from_record(r, facts)
+            for r in records
+            if r.mode in m.workspace.MODES
+        ]
+        cibles = fw_mod.docker_bind_targets(exposures)
+        if cibles:
+            cfg.docker_bind_loopback = self._dl_confirm(
+                t(
+                    "Publish Odoo on 127.0.0.1 for {count} Docker"
+                    " workspace(s) behind nginx (restarts them)?"
+                ).format(count=len(cibles)),
+                True,
+            )
+
+        mode = fw_mod.guard_mode(runner.target, fw)
+        if mode != "none":
+            defaut = fw_mod.guard_delay(cfg, facts, mode)
+            minutes = self._dl_ask_int(
+                t("Rollback delay of the SSH guard (minutes)"),
+                defaut,
+                minimum=fw_mod.GUARD_MIN,
+            )
+            if minutes != defaut:
+                cfg.guard_minutes = minutes
+        cfg.validate()
+        built = self._dl_firewall_plan(
+            sec, lambda: m.plan.plan_firewall(cfg, facts, sec, records)
+        )
+        if built is not None:
+            self._dl_run_plan(built)
+
+    @_sans_trace
+    def _dl_firewall_status(self):
+        """L'état lu avec sudo, puis la sortie brute de l'outil actif."""
+        m = _moteur()
+        sec = self._dl_security(privileged=True)
+        self._dl_print_messages(m.firewall.status_lines(sec.firewall), "   ")
+        for line in sec.firewall.raw_status:
+            print(f"   {line}")
+
+    @_sans_trace
+    def _dl_firewall_remove(self):
+        m = _moteur()
+        facts = self._dl_facts()
+        sec = self._dl_security(privileged=True)
+        built = self._dl_firewall_plan(
+            sec, lambda: m.plan.plan_firewall_remove(facts, sec)
+        )
+        if built is not None:
+            self._dl_run_plan(built)
+
+    @_sans_trace
+    def _dl_firewall_rollback(self):
+        """La remise en état d'une garde en attente, tout de suite.
+
+        Des faits lus avec sudo et sans garde en attente (ni minuteur
+        armé, ni marqueur `pending`) : rien à annuler, le dit et revient.
+        Des faits non privilégiés passent au moteur, qui le refuse.
+        """
+        m = _moteur()
+        facts = self._dl_facts()
+        sec = self._dl_security(privileged=True)
+        fw = sec.firewall
+        if (
+            fw.privileged is True
+            and fw.rollback_armed is not True
+            and fw.guard_pending is not True
+        ):
+            print(t("No SSH guard is pending."))
+            return
+        built = self._dl_firewall_plan(
+            sec, lambda: m.plan.plan_firewall_rollback(facts, sec)
+        )
+        if built is not None:
+            self._dl_run_plan(built)
+
+    # -- fail2ban ------------------------------------------------------- #
+    def _deploy_local_fail2ban(self, record=None):
+        """Sous-menu fail2ban de la cible ; comme le pare-feu, il vaut pour
+        l'hôte et `record` ne restreint rien."""
+        choices = [
+            {"prompt_description": t("Local deploy - fail2ban - Configure")},
+            {
+                "prompt_description": t(
+                    "Local deploy - fail2ban - Status and banned IPs"
+                )
+            },
+            {"prompt_description": t("Local deploy - fail2ban - Unban an IP")},
+            {
+                "prompt_description": t(
+                    "Local deploy - fail2ban - Remove the ERPLibre jails"
+                )
+            },
+        ]
+        help_info = self.fill_help_info(choices)
+        while True:
+            texte = t("fail2ban of {target}")
+            print("🚨 " + texte.format(target=self._dl_target_text()))
+            status = str(click.prompt(help_info)).strip()
+            print()
+            if status == "0":
+                return False
+            elif status == "1":
+                self._dl_fail2ban_configure()
+            elif status == "2":
+                self._dl_fail2ban_status()
+            elif status == "3":
+                self._dl_fail2ban_unban()
+            elif status == "4":
+                self._dl_fail2ban_remove()
+            else:
+                print(t("Command not found !"))
+
+    @staticmethod
+    def _dl_odoo_targets(records, facts, sec):
+        """Les OdooTarget des workspaces, vus par fail2ban.
+
+        `ports_closed` suit la règle du plan (`plan.odoo_ports_closed`)
+        sans pare-feu dans le même plan : Odoo n'écoute qu'en boucle
+        locale, ou chacun de ses ports est fermé par nos règles actives,
+        sauf une publication Docker rootful, que le pare-feu ne ferme pas.
+        """
+        m = _moteur()
+        cibles = []
+        for record in records:
+            if record.mode not in m.workspace.MODES:
+                continue
+            cible = m.fail2ban.OdooTarget.from_record(
+                record, facts, [c.name for c in cibles]
+            )
+            cible.ports_closed = m.plan.odoo_ports_closed(cible, sec.firewall)
+            cibles.append(cible)
+        return cibles
+
+    @staticmethod
+    def _dl_log_source_text(source):
+        """La source d'une prison Odoo, telle que la vue la nomme."""
+        if source.kind == "journal":
+            return source.journalmatch or "?"
+        if source.kind == "file":
+            return source.logpath or "?"
+        return t("none")
+
+    @_sans_trace
+    def _dl_fail2ban_configure(self):
+        """Les questions de fail2ban, puis `plan_fail2ban`.
+
+        L'état et la source de journal de chaque workspace s'affichent
+        d'abord ; puis les prisons, le proxy de CDN quand nginx sert un
+        workspace, les workspaces dont la prison Odoo est sautée et
+        pourquoi, les réglages de bannissement, les adresses jamais
+        bannies et les corrections (proxy_mode, source du journal), qui
+        redémarrent les workspaces listés.
+        """
+        m = _moteur()
+        f2b_mod = m.fail2ban
+        facts = self._dl_facts()
+        records = self._dl_records(live=False)
+        sec = self._dl_security(privileged=True, records=records)
+        f2b = sec.fail2ban
+        self._dl_print_messages(f2b_mod.status_lines(f2b), "   ")
+        cfg = f2b_mod.Fail2banConfig()
+        cibles = self._dl_odoo_targets(records, facts, sec)
+        for cible in cibles:
+            source = f2b_mod.odoo_source(cfg, cible, f2b)
+            print(
+                "   "
+                + t("{path}: Odoo log from {source}").format(
+                    path=cible.path, source=self._dl_log_source_text(source)
+                )
+            )
+
+        cfg.sshd = self._dl_confirm(t("Jail sshd?"), True)
+        cfg.odoo = self._dl_confirm(
+            t("Jail Odoo login (one per workspace)?"), True
+        )
+        cfg.nginx = self._dl_confirm(t("Jails nginx?"), facts.has("nginx"))
+        cfg.recidive = self._dl_confirm(
+            t("Jail recidive (long ban of repeat offenders)?"), True
+        )
+        if any(c.behind_nginx for c in cibles):
+            cfg.behind_cdn = self._dl_confirm(
+                t(
+                    "Do the sites go through a CDN proxy such as Cloudflare"
+                    " (proxied DNS)?"
+                ),
+                False,
+            )
+        if cfg.odoo:
+            for cible in cibles:
+                source = f2b_mod.odoo_source(cfg, cible, f2b)
+                if source.kind == "none":
+                    self._dl_print_messages(source.warnings, "⚠️  ")
+
+        if self._dl_confirm(
+            t(
+                "Change the ban settings? (5 tries in 10 min, 1 h ban,"
+                " 1 week for recidive)"
+            ),
+            False,
+        ):
+            cfg.maxretry = self._dl_ask_int(
+                t("Failed attempts before a ban (maxretry)"),
+                cfg.maxretry,
+                minimum=1,
+            )
+            cfg.findtime = self._dl_ask_int(
+                t("Window in seconds (findtime)"), cfg.findtime, minimum=60
+            )
+            cfg.bantime = self._dl_ask_int(
+                t("Ban duration in seconds (bantime)"),
+                cfg.bantime,
+                minimum=60,
+            )
+            if cfg.recidive:
+                cfg.recidive_bantime = self._dl_ask_int(
+                    t("Ban duration of recidive in seconds"),
+                    cfg.recidive_bantime,
+                    minimum=60,
+                )
+
+        controleur = m.firewall.operator_ip(sec.firewall)
+        print(
+            t("Always ignored: {addresses}").format(
+                addresses=" ".join(f2b_mod.ignore_ips(cfg, controleur))
+            )
+        )
+        cfg.ignore_ips = lire_liste(
+            self._dl_ask(
+                t("Other addresses never banned (comma, empty = none)"), ""
+            )
+        )
+        cfg.validate()
+
+        a_corriger = []
+        if cfg.odoo:
+            for cible in cibles:
+                source = f2b_mod.odoo_source(cfg, cible, f2b)
+                if source.kind != "none" and source.fixes:
+                    a_corriger.append((cible.path, source.fixes))
+        if a_corriger:
+            for chemin, fixes in a_corriger:
+                print(f"   {chemin}: {', '.join(fixes)}")
+            if not self._dl_confirm(
+                t(
+                    "Turn proxy_mode on and set the log source (restarts"
+                    " the listed workspaces)?"
+                ),
+                True,
+            ):
+                cfg.fix_proxy_mode = False
+                cfg.fix_log_source = False
+        built = m.plan.plan_fail2ban(cfg, facts, sec, records)
+        self._dl_run_plan(built)
+
+    @_sans_trace
+    def _dl_fail2ban_status(self):
+        """L'état du service et, par prison, les adresses bannies."""
+        m = _moteur()
+        sec = self._dl_security(privileged=True)
+        self._dl_print_messages(m.fail2ban.status_lines(sec.fail2ban), "   ")
+
+    @_sans_trace
+    def _dl_fail2ban_unban(self):
+        """L'état d'abord (les adresses bannies), puis l'adresse et la
+        prison ; vide = toutes les prisons."""
+        m = _moteur()
+        self._dl_fail2ban_status()
+        ip = m.common.check_ip(self._dl_ask(t("IP address to unban"), ""))
+        jail = self._dl_ask(t("Jail (empty = all)"), "") or None
+        built = m.plan.plan_unban(self._dl_facts(), ip, jail)
+        self._dl_run_plan(built)
+
+    @_sans_trace
+    def _dl_fail2ban_remove(self):
+        m = _moteur()
+        facts = self._dl_facts()
+        sec = self._dl_security(privileged=True)
+        self._dl_run_plan(m.plan.plan_fail2ban_remove(facts, sec))
 
     # ------------------------------------------------------------------ #
     # Web et SSL
