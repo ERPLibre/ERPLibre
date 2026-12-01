@@ -29,7 +29,15 @@ import subprocess
 import sys
 from typing import Dict, List, Optional
 
-from . import certificate, dns_record, dockerhub, tuning, workspace
+from . import (
+    certificate,
+    dns_record,
+    dockerhub,
+    fail2ban,
+    firewall,
+    tuning,
+    workspace,
+)
 from . import plan as plan_mod
 from .common import (
     DeployLocalError,
@@ -43,7 +51,19 @@ from .common import (
 )
 from .runner import SUDO_MODES, LocalRunner, Runner, SshRunner
 
-KINDS = ("deploy", "configure", "nginx", "ssl", "dns", "service", "renew")
+KINDS = (
+    "deploy",
+    "configure",
+    "nginx",
+    "ssl",
+    "dns",
+    "service",
+    "renew",
+    "firewall",
+    "fail2ban",
+)
+FIREWALL_ACTIONS = ("plan", "apply", "status", "remove", "rollback")
+FAIL2BAN_ACTIONS = ("plan", "apply", "status", "unban", "remove")
 CF_TOKEN_ENV = "EL_DEPLOY_CF_TOKEN"
 ADMIN_PASSWD_ENV = "EL_DEPLOY_ADMIN_PASSWD"
 
@@ -96,6 +116,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--root", action="append", default=[])
     p.add_argument("--depth", type=int, default=1)
     p.add_argument("--no-live", action="store_true")
+    p.add_argument(
+        "--security",
+        action="store_true",
+        help="also read the firewall and fail2ban state (without sudo)",
+    )
 
     p = sub.add_parser("workspace", help="inspect one workspace")
     p.add_argument("path")
@@ -145,6 +170,38 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--http", type=int, required=True)
     p.add_argument("--longpolling", type=int, required=True)
     p.add_argument("--xmlrpcs", type=int)
+
+    p = sub.add_parser("firewall", help="firewall of the host")
+    p.add_argument("action", choices=FIREWALL_ACTIONS)
+    p.add_argument("--backend", choices=firewall.BACKEND_CHOICES)
+    p.add_argument(
+        "--ssh-port", dest="fw_ssh_ports", type=int, action="append"
+    )
+    p.add_argument("--ssh-allow", action="append", metavar="CIDR")
+    p.add_argument("--web", choices=("auto", "yes", "no"))
+    p.add_argument("--no-close-odoo", action="store_true")
+    p.add_argument("--no-direct-odoo", action="store_true")
+    p.add_argument("--no-docker-bind", action="store_true")
+    p.add_argument("--no-guard", action="store_true")
+    p.add_argument("--guard-minutes", type=int)
+    p.add_argument("--no-install", action="store_true")
+    p.add_argument("--config")
+
+    p = sub.add_parser("fail2ban", help="fail2ban jails of the host")
+    p.add_argument("action", choices=FAIL2BAN_ACTIONS)
+    p.add_argument("ip", nargs="?")
+    p.add_argument("--jail")
+    for name in ("sshd", "odoo", "nginx", "recidive"):
+        p.add_argument("--no-" + name, action="store_true")
+    for name in ("maxretry", "findtime", "bantime", "recidive-bantime"):
+        p.add_argument("--" + name, type=int)
+    p.add_argument("--ignore-ip", action="append", metavar="CIDR")
+    p.add_argument("--no-fix-proxy-mode", action="store_true")
+    p.add_argument("--no-fix-log", action="store_true")
+    p.add_argument("--behind-cdn", action="store_true")
+    p.add_argument("--no-install", action="store_true")
+    p.add_argument("--banaction")
+    p.add_argument("--config")
     return parser
 
 
@@ -304,8 +361,17 @@ def cmd_workspaces(cli: Cli) -> int:
         live=not cli.args.no_live,
         depth=cli.args.depth,
     )
+    sec = None
+    if cli.args.security:
+        sec = workspace.host_security(
+            cli.runner, records, cli.runner.facts(), privileged=False
+        )
     if cli.args.json:
-        cli.emit([r.to_dict() for r in records])
+        rows = [r.to_dict() for r in records]
+        if sec is None:
+            cli.emit(rows)
+        else:
+            cli.emit({"workspaces": rows, "security": sec.to_dict()})
         return EXIT_OK
     if not records:
         cli.say(Message("No workspace found").render())
@@ -313,6 +379,10 @@ def cmd_workspaces(cli: Cli) -> int:
         cli.say(_record_row(record))
         for warning in record.warnings:
             cli.say("    ! " + warning.render())
+    if sec is not None:
+        cli.say(Message("Host security").render())
+        for line in sec.lines():
+            cli.say("    " + line.render())
     return EXIT_OK
 
 
@@ -439,6 +509,93 @@ def _plan_token(cfg) -> Optional[str]:
     return cred.source if cred is not None else None
 
 
+def _sudo_ticket(cli: Cli) -> None:
+    """Un ticket sudo avant une sonde privilégiée locale : en mode
+    « cached », `sudo -n` échouerait sans lui. Seulement au terminal."""
+    runner = cli.runner
+    if (
+        isinstance(runner, LocalRunner)
+        and runner.sudo_mode == "cached"
+        and not runner.sudo_ready()
+    ):
+        isatty = getattr(cli.stdin, "isatty", None)
+        if isatty and isatty():
+            cli.call(["sudo", "-v"])
+
+
+def _security(cli: Cli, records, facts, privileged: bool = True):
+    if privileged:
+        _sudo_ticket(cli)
+    return workspace.host_security(
+        cli.runner, records, facts, privileged=privileged
+    )
+
+
+def _section(data: dict, name: str) -> dict:
+    """L'objet `name` d'un fichier --config, sinon le fichier entier."""
+    value = (data or {}).get(name)
+    return dict(value) if isinstance(value, dict) else dict(data or {})
+
+
+def firewall_config(cli: Cli) -> "firewall.FirewallConfig":
+    """La config du pare-feu : --config, puis les options qui la
+    remplacent."""
+    args = cli.args
+    cfg = firewall.FirewallConfig.from_dict(
+        _section(cli.config_data or {}, "firewall")
+    )
+    if getattr(args, "backend", None):
+        cfg.backend = args.backend
+    if getattr(args, "fw_ssh_ports", None):
+        cfg.ssh_ports = list(args.fw_ssh_ports)
+    if getattr(args, "ssh_allow", None):
+        cfg.ssh_allow = list(args.ssh_allow)
+    web = getattr(args, "web", None)
+    if web:
+        cfg.web = {"auto": None, "yes": True, "no": False}[web]
+    for flag, name in (
+        ("no_close_odoo", "close_odoo_ports"),
+        ("no_direct_odoo", "allow_direct_odoo"),
+        ("no_docker_bind", "docker_bind_loopback"),
+        ("no_guard", "ssh_guard"),
+        ("no_install", "install"),
+    ):
+        if getattr(args, flag, False):
+            setattr(cfg, name, False)
+    if getattr(args, "guard_minutes", None) is not None:
+        cfg.guard_minutes = args.guard_minutes
+    return cfg.validate()
+
+
+def fail2ban_config(cli: Cli) -> "fail2ban.Fail2banConfig":
+    """La config de fail2ban : --config, puis les options qui la
+    remplacent."""
+    args = cli.args
+    cfg = fail2ban.Fail2banConfig.from_dict(
+        _section(cli.config_data or {}, "fail2ban")
+    )
+    for name in ("sshd", "odoo", "nginx", "recidive"):
+        if getattr(args, "no_" + name, False):
+            setattr(cfg, name, False)
+    for name in ("maxretry", "findtime", "bantime", "recidive_bantime"):
+        value = getattr(args, name, None)
+        if value is not None:
+            setattr(cfg, name, value)
+    if getattr(args, "ignore_ip", None):
+        cfg.ignore_ips = list(args.ignore_ip)
+    if getattr(args, "no_fix_proxy_mode", False):
+        cfg.fix_proxy_mode = False
+    if getattr(args, "no_fix_log", False):
+        cfg.fix_log_source = False
+    if getattr(args, "behind_cdn", False):
+        cfg.behind_cdn = True
+    if getattr(args, "no_install", False):
+        cfg.install = False
+    if getattr(args, "banaction", None):
+        cfg.banaction = args.banaction
+    return cfg.validate()
+
+
 def build_plan(cli: Cli, kind: str) -> plan_mod.Plan:
     facts = cli.runner.facts()
     probe = cli.probe()
@@ -449,6 +606,9 @@ def build_plan(cli: Cli, kind: str) -> plan_mod.Plan:
         cfg = cfg.normalized(facts)
         records = _records(cli, probe)
         index = workspace.index_nginx(probe) if cfg.nginx else None
+        security = None
+        if cfg.firewall is not None or cfg.fail2ban is not None:
+            security = _security(cli, records, facts, privileged=True)
         built = plan_mod.plan_deploy(
             cfg,
             facts,
@@ -457,6 +617,8 @@ def build_plan(cli: Cli, kind: str) -> plan_mod.Plan:
             token=token if _plan_token(cfg) in ("kdbx", "env") else None,
             record=record,
             nginx_index=index,
+            security=security,
+            records=records,
         )
         built.warnings.extend(plan_mod.queue_job_warnings(cfg, records))
         return built
@@ -510,6 +672,18 @@ def build_plan(cli: Cli, kind: str) -> plan_mod.Plan:
             return plan_mod.plan_service(record, action, facts)
         cfg, _record = _config(cli, facts, probe, from_record=False)
         return plan_mod.plan_service(cfg, action, facts)
+    if kind == "firewall":
+        records = _records(cli, probe)
+        sec = _security(cli, records, facts)
+        return plan_mod.plan_firewall(
+            firewall_config(cli), facts, sec, records
+        )
+    if kind == "fail2ban":
+        records = _records(cli, probe)
+        sec = _security(cli, records, facts)
+        return plan_mod.plan_fail2ban(
+            fail2ban_config(cli), facts, sec, records
+        )
     if kind == "renew":
         record = None
         if cli.args.workspace:
@@ -594,6 +768,22 @@ def _printer(cli: Cli):
     return on_event
 
 
+def _operator(cli: Cli):
+    """La question qu'une étape pose à l'opérateur (`Runner.confirm`),
+    lue sur stdin quand c'est un terminal ; None sinon."""
+    isatty = getattr(cli.stdin, "isatty", None)
+    if not (isatty and isatty()):
+        return None
+
+    def ask(message: Message) -> bool:
+        cli.out.write(message.render() + " [y/N] ")
+        cli.out.flush()
+        answer = (cli.stdin.readline() or "").strip().lower()
+        return answer in ("y", "yes", "o", "oui")
+
+    return ask
+
+
 def _confirm(cli: Cli) -> bool:
     if cli.args.yes or cli.args.dry_run:
         return True
@@ -629,6 +819,7 @@ def run_plan(cli: Cli, built: plan_mod.Plan, confirm: bool = True) -> int:
         isatty = getattr(cli.stdin, "isatty", None)
         if isatty and isatty():
             cli.call(["sudo", "-v"])
+    runner.confirm = _operator(cli)
     results = runner.apply(built, secrets=secrets, on_event=_printer(cli))
     checks = {s.id: s.check for s in built.all_steps()}
     failed = [
@@ -688,6 +879,76 @@ def cmd_ports(cli: Cli) -> int:
     return run_plan(cli, built)
 
 
+def _print_status(cli: Cli, name: str, facts_obj, lines, raw) -> int:
+    if cli.args.json:
+        cli.emit(
+            {
+                name: facts_obj.to_dict(),
+                "lines": [m.to_dict() for m in lines],
+                "raw_status": list(raw),
+            }
+        )
+        return EXIT_OK
+    for line in lines:
+        cli.say(line.render())
+    for line in raw:
+        cli.say("    " + line)
+    return EXIT_OK
+
+
+def cmd_firewall(cli: Cli) -> int:
+    action = cli.args.action
+    if action == "status":
+        _sudo_ticket(cli)
+        fw = firewall.gather(cli.runner, privileged=True)
+        return _print_status(
+            cli, "firewall", fw, firewall.status_lines(fw), fw.raw_status
+        )
+    facts = cli.runner.facts()
+    probe = cli.probe()
+    records = _records(cli, probe)
+    sec = _security(cli, records, facts)
+    if action in ("plan", "apply"):
+        built = plan_mod.plan_firewall(
+            firewall_config(cli), facts, sec, records
+        )
+        if action == "plan":
+            show_plan(cli, built)
+            return EXIT_OK
+    elif action == "remove":
+        built = plan_mod.plan_firewall_remove(facts, sec)
+    else:
+        built = plan_mod.plan_firewall_rollback(facts, sec)
+    return run_plan(cli, built)
+
+
+def cmd_fail2ban(cli: Cli) -> int:
+    action = cli.args.action
+    if action == "status":
+        _sudo_ticket(cli)
+        f2b = fail2ban.gather(cli.runner, privileged=True)
+        return _print_status(
+            cli, "fail2ban", f2b, fail2ban.status_lines(f2b), []
+        )
+    facts = cli.runner.facts()
+    if action == "unban":
+        if not cli.args.ip:
+            raise ValidationError("The IP address to unban is required")
+        return run_plan(
+            cli, plan_mod.plan_unban(facts, cli.args.ip, cli.args.jail)
+        )
+    probe = cli.probe()
+    records = _records(cli, probe)
+    sec = _security(cli, records, facts)
+    if action == "remove":
+        return run_plan(cli, plan_mod.plan_fail2ban_remove(facts, sec))
+    built = plan_mod.plan_fail2ban(fail2ban_config(cli), facts, sec, records)
+    if action == "plan":
+        show_plan(cli, built)
+        return EXIT_OK
+    return run_plan(cli, built)
+
+
 COMMANDS = {
     "facts": cmd_facts,
     "workspaces": cmd_workspaces,
@@ -699,6 +960,8 @@ COMMANDS = {
     "service": cmd_service,
     "renew": cmd_renew,
     "ports": cmd_ports,
+    "firewall": cmd_firewall,
+    "fail2ban": cmd_fail2ban,
 }
 
 

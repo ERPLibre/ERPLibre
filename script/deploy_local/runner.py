@@ -48,7 +48,14 @@ import time
 from dataclasses import dataclass, replace
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import certificate, compose, dns_record, dockerhub, odoo_conf
+from . import (
+    certificate,
+    compose,
+    dns_record,
+    dockerhub,
+    firewall,
+    odoo_conf,
+)
 from .common import (
     FACTS_SCRIPT,
     DeployLocalError,
@@ -65,7 +72,7 @@ from .common import (
     parse_facts,
     redact,
 )
-from .plan import FileWrite, Plan, Step
+from .plan import FileWrite, Plan, Step, quote_argv
 
 SUDO_MODES = ("nopasswd", "cached", "tty")
 
@@ -174,9 +181,15 @@ def _env_prefix(plain: Dict[str, str]) -> List[str]:
 
 
 class Runner:
-    """Base commune ; `_spawn` (lancer un argv) est propre à chaque cible."""
+    """Base commune ; `_spawn` (lancer un argv) est propre à chaque cible.
+
+    `confirm` est posé par le menu ou la CLI : il pose une question à
+    l'opérateur (un Message, que l'appelant traduit) et rend sa réponse ;
+    None, personne ne peut répondre.
+    """
 
     target = "local"
+    confirm: Optional[Callable[[Message], bool]] = None
 
     def __init__(
         self,
@@ -524,6 +537,14 @@ class Runner:
     def close(self) -> None:
         pass
 
+    def refresh_sudo(self) -> bool:
+        """Renouvelle le ticket sudo dont les étapes suivantes ont besoin.
+
+        Vrai ici : seul un LocalRunner en mode « cached » dépend d'un
+        ticket du terminal ; une cible SSH n'en dépend jamais.
+        """
+        return True
+
     # -- application d'un plan ------------------------------------------ #
     def _precheck(self, plan: Plan) -> None:
         """En mode « tty » sur SSH, une étape sudo autre qu'une écriture ne
@@ -573,7 +594,11 @@ class Runner:
         if not self.dry_run:
             self._precheck(plan)
         self._ts = _timestamp()
-        ctx: Dict[str, object] = {"ts": self._ts, "secrets": secrets}
+        ctx: Dict[str, object] = {
+            "ts": self._ts,
+            "secrets": secrets,
+            "emit": emit,
+        }
         results: List[StepResult] = []
         try:
             for step in plan.steps:
@@ -768,6 +793,17 @@ class LocalRunner(Runner):
         # En local, sudo demande le mot de passe sur /dev/tty, pas sur
         # stdin : le mode « tty » garde donc ses tubes.
         return ["sudo"] if self.sudo_mode == "tty" else ["sudo", "-n"]
+
+    def refresh_sudo(self) -> bool:
+        """`sudo -v` dans le terminal (le mot de passe peut être demandé)
+        en mode « cached » pour un utilisateur qui n'est pas root ; vrai
+        sans rien lancer en dry-run, pour root ou dans un autre mode."""
+        if self.dry_run or self.sudo_mode != "cached" or os.geteuid() == 0:
+            return True
+        rc, _out = self._exec(
+            ["sudo", "-v"], cwd=None, data=None, timeout=120, mode="inherit"
+        )
+        return rc == 0
 
     def _spawn(
         self, argv, *, sudo, cwd, env, data, timeout, mode, on_output=None
@@ -1031,6 +1067,65 @@ class SshRunner(Runner):
             )[0]
             == 0
         )
+
+    def fresh_probe_argv(
+        self, timeout: int = 10, family: Optional[int] = None
+    ) -> List[str]:
+        """Une connexion SSH NEUVE qui lance `true` : jamais la maîtresse
+        partagée (elle survivrait au pare-feu qu'on veut éprouver), aucune
+        question (mot de passe, tentatives répétées), une seule famille
+        d'adresses quand elle est connue. À lancer stdin sur /dev/null."""
+        argv = ["ssh"]
+        if family == 4:
+            argv.append("-4")
+        elif family == 6:
+            argv.append("-6")
+        if self.port is not None:
+            argv += ["-p", str(self.port)]
+        for option in (
+            "ControlMaster=no",
+            "ControlPath=none",
+            "BatchMode=yes",
+            "NumberOfPasswordPrompts=0",
+            "ConnectionAttempts=1",
+            "LogLevel=ERROR",
+            "ConnectTimeout=%d" % int(timeout),
+            "StrictHostKeyChecking=accept-new",
+        ):
+            argv += ["-o", option]
+        if self.key:
+            argv += ["-i", self.key, "-o", "IdentitiesOnly=yes"]
+        return argv + ["-T", "--", self._dest(), "true"]
+
+    def fresh_probe(
+        self,
+        attempts: int = 3,
+        delay: float = 5,
+        timeout: int = 10,
+        family: Optional[int] = None,
+    ) -> Tuple[str, str]:
+        """(verdict de firewall.classify_ssh_probe, dernière sortie).
+
+        S'arrête au premier « ok » ou « reachable » ; ne recommence que
+        sur « blocked » ou « unknown » : chaque authentification refusée
+        compte pour MaxAuthTries de sshd et pour fail2ban.
+        """
+        argv = self.fresh_probe_argv(timeout=timeout, family=family)
+        verdict, out = "unknown", ""
+        for attempt in range(max(1, int(attempts))):
+            if attempt:
+                self._sleep(delay)
+            rc, out = self._exec(
+                argv,
+                cwd=None,
+                data=None,
+                timeout=int(timeout) + 5,
+                mode="merge",
+            )
+            verdict = firewall.classify_ssh_probe(rc, out)
+            if verdict in ("ok", "reachable"):
+                break
+        return verdict, out
 
     def open(self) -> None:
         """Ouvre la connexion maîtresse si `ssh -O check` dit qu'elle manque."""
@@ -1314,6 +1409,97 @@ def _action_restore(runner: Runner, step: Step, ctx) -> Tuple[int, str]:
     return runner.capture(argv, sudo=sudo)
 
 
+def _action_ufw_sync(runner: Runner, step: Step, ctx) -> Tuple[int, str]:
+    """Nos règles ufw remises en ligne, calculées SUR la cible au moment
+    d'appliquer : `ufw show added`, puis les suppressions et insertions
+    de firewall.ufw_sync_commands en un seul `sh -c` sous `set -e`. Une
+    règle étrangère équivalente est gardée et signalée ; un conflit
+    arrête l'étape sans rien lancer.
+
+    Des règles réinsérées par `ufw prepend` passent AU-DESSUS des
+    bannissements que l'action ufw de fail2ban a posés en tête (`ufw
+    insert 1`) : fail2ban, s'il tourne, est redémarré après la synchro
+    pour les remettre en tête."""
+    rules = [
+        firewall.FirewallRule.from_dict(item)
+        for item in step.action_args.get("rules") or []
+    ]
+    rc, out = runner.capture(["ufw", "show", "added"], sudo=True, timeout=30)
+    if rc != 0:
+        return rc, out
+    try:
+        commands, kept = firewall.ufw_sync_commands(out, rules)
+    except ValidationError as err:
+        return 1, Message(err.key, dict(err.params))
+    emit = ctx.get("emit")
+    for spec in kept:
+        if emit is not None:
+            emit(
+                {
+                    "type": "message",
+                    "message": Message(
+                        "A rule that is not ours already does this and is"
+                        " kept: {rule}",
+                        {"rule": "ufw " + spec},
+                    ).to_dict(),
+                }
+            )
+    if not commands:
+        return 0, Message("The ERPLibre ufw rules are already in place")
+    script = "set -e; " + "; ".join(quote_argv(c) for c in commands)
+    script += "; systemctl try-restart fail2ban || true"
+    return runner.run(["sh", "-c", script], sudo=True, timeout=120)
+
+
+def _action_confirm_ssh(runner: Runner, step: Step, ctx) -> Tuple[int, str]:
+    """L'accès SSH éprouvé après le changement du pare-feu.
+
+    « ssh » : une connexion neuve depuis cette machine (SshRunner). Une
+    authentification refusée prouve aussi que le port répond.
+    « prompt » : l'opérateur, connecté par SSH à la cible locale, ouvre
+    lui-même une nouvelle session puis répond ; le ticket sudo est
+    ensuite renouvelé pour le désarmement. Un code non nul déclenche la
+    remise en état (on_failure).
+    """
+    args = step.action_args
+    mode = args.get("mode")
+    if mode == "ssh":
+        if not isinstance(runner, SshRunner):
+            return 1, Message(
+                "Unknown action: {action}", {"action": step.action}
+            )
+        verdict, _out = runner.fresh_probe(
+            attempts=int(args.get("attempts") or 3),
+            delay=float(args.get("delay") or 5),
+            timeout=int(args.get("timeout") or 10),
+            family=args.get("family"),
+        )
+        if verdict in ("ok", "reachable"):
+            return 0, Message("A new SSH connection reaches the host")
+        return 1, Message(
+            "No new SSH connection reaches the host: the firewall is rolled"
+            " back"
+        )
+    if runner.confirm is None:
+        return 1, Message(
+            "No terminal to confirm the SSH access: the firewall is rolled"
+            " back"
+        )
+    if not runner.confirm(
+        Message("Open a NEW SSH connection to this host now. Does it work?")
+    ):
+        return 1, Message(
+            "No new SSH connection reaches the host: the firewall is rolled"
+            " back"
+        )
+    if not runner.refresh_sudo():
+        return 1, Message(
+            "sudo could not be refreshed: the SSH guard will roll the"
+            " firewall back"
+        )
+    return 0, Message("A new SSH connection reaches the host")
+
+
 # Un gestionnaire rend (code, sortie) ; une sortie `Message` est une phrase
 # du moteur, que `_apply_step` émet en événement « message » à traduire.
 ACTIONS: Dict[str, Callable[[Runner, Step, dict], Tuple[int, str]]] = {
@@ -1327,6 +1513,8 @@ ACTIONS: Dict[str, Callable[[Runner, Step, dict], Tuple[int, str]]] = {
     "dns.upsert": _action_dns_upsert,
     "process.stop_port": _action_stop_port,
     "file.restore": _action_restore,
+    "firewall.ufw_sync": _action_ufw_sync,
+    "firewall.confirm_ssh": _action_confirm_ssh,
 }
 
 

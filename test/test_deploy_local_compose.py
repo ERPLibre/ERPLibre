@@ -760,5 +760,62 @@ class TestPython38(unittest.TestCase):
             ast.parse(src, feature_version=(3, 8))
 
 
+class TestLogDriver(unittest.TestCase):
+    """Le pilote journald, que lit la prison fail2ban d'un workspace."""
+
+    def test_render_parse_and_structure(self):
+        plain = spec()
+        logged = spec(log_driver="journald")
+        self.assertNotIn("logging:", compose.render_compose(plain))
+        text = compose.render_compose(logged)
+        self.assertIn(
+            "    restart: unless-stopped\n    logging:\n"
+            "      driver: journald\n      options:\n"
+            '        tag: "erplibre-${COMPOSE_PROJECT_NAME}"\n  db:',
+            text,
+        )
+        self.assertNotEqual(plain.structure(), logged.structure())
+        self.assertEqual("journald", logged.to_dict()["log_driver"])
+        self.assertEqual(
+            "journald",
+            compose.ComposeSpec.from_dict(logged.to_dict()).log_driver,
+        )
+        for reader in (mock.patch.dict(sys.modules), sans_yaml()):
+            with reader:
+                info = compose.parse_compose(text)
+                summary = compose.summarize(info, {})
+            self.assertEqual("journald", info.odoo_service().log_driver)
+            self.assertEqual("journald", summary["log_driver"])
+        self.assertIsNone(
+            compose.summarize(
+                compose.parse_compose(compose.render_compose(plain)), {}
+            )["log_driver"]
+        )
+
+    def test_invalid_driver(self):
+        with self.assertRaises(common.ValidationError) as err:
+            spec(log_driver="syslog").validate()
+        self.assertEqual("Invalid log driver: {driver}", err.exception.key)
+
+    def test_log_handler_args(self):
+        args = compose.odoo_args(
+            tuning=None,
+            proxy_mode=True,
+            dbfilter=None,
+            list_db=False,
+            log_handler=["odoo.addons.base.models.res_users:INFO"],
+        )
+        self.assertEqual(
+            "--log-handler=odoo.addons.base.models.res_users:INFO", args[-1]
+        )
+        text = compose.render_compose(spec())
+        env = {"ERPLIBRE_ODOO_ARGS": " ".join(args + ["--log-level=warn"])}
+        summary = compose.summarize(compose.parse_compose(text), env)
+        self.assertEqual(
+            ["odoo.addons.base.models.res_users:INFO"], summary["log_handler"]
+        )
+        self.assertEqual("warn", summary["flags"]["log_level"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -572,6 +572,9 @@ class VhostInfo:
     path: str
     server_names: List[str] = field(default_factory=list)
     upstream_ports: List[int] = field(default_factory=list)
+    # Les ports d'un amont en boucle locale (127.0.0.0/8, ::1, localhost) ;
+    # None : inconnu (index relu d'une version qui ne le portait pas).
+    local_ports: Optional[List[int]] = None
     tls: bool = False
     cert_path: Optional[str] = None
     key_path: Optional[str] = None
@@ -583,6 +586,9 @@ class VhostInfo:
             "path": self.path,
             "server_names": list(self.server_names),
             "upstream_ports": list(self.upstream_ports),
+            "local_ports": (
+                None if self.local_ports is None else list(self.local_ports)
+            ),
             "tls": self.tls,
             "cert_path": self.cert_path,
             "key_path": self.key_path,
@@ -671,6 +677,19 @@ def _port_of(hostport: str) -> Optional[int]:
     return None
 
 
+def _local_host(hostport: str) -> bool:
+    """« 127.0.0.1:8069 », « [::1]:8069 », « localhost:8069 » : un amont
+    en boucle locale ; une autre adresse, un nom ou un port seul, non."""
+    host = hostport.rsplit(":", 1)[0] if ":" in hostport else hostport
+    host = host.strip("[]").lower()
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def parse_vhost(text: str, path: str = "") -> List[VhostInfo]:
     """Un VhostInfo par bloc `server` de `text` qui mandate quelque part.
 
@@ -684,15 +703,17 @@ def parse_vhost(text: str, path: str = "") -> List[VhostInfo]:
     text = text or ""
     header = _HEADER_RE.search(text)
     tree = _tree(_tokens(text))
-    upstreams: Dict[str, List[int]] = {}
+    # nom d'upstream → [(port, en boucle locale)]
+    upstreams: Dict[str, List[Tuple[int, bool]]] = {}
     for node in _walk(tree):
         if node[0] == "upstream" and node[1] and node[2] is not None:
             ports = []
             for child in node[2]:
                 if child[0] == "server" and child[1]:
                     port = _port_of(child[1][0])
-                    if port and port not in ports:
-                        ports.append(port)
+                    item = (port, _local_host(child[1][0]))
+                    if port and item not in ports:
+                        ports.append(item)
             upstreams[node[1][0]] = ports
 
     infos = []
@@ -701,6 +722,7 @@ def parse_vhost(text: str, path: str = "") -> List[VhostInfo]:
             continue
         names: List[str] = []
         ports: List[int] = []
+        local: List[int] = []
         proxies = False
         tls = False
         cert = key = None
@@ -722,8 +744,12 @@ def parse_vhost(text: str, path: str = "") -> List[VhostInfo]:
                 found = upstreams.get(hostport)
                 if found is None:
                     port = _port_of(hostport)
-                    found = [port] if port else []
-                ports.extend(p for p in found if p not in ports)
+                    found = [(port, _local_host(hostport))] if port else []
+                for port, loopback in found:
+                    if port not in ports:
+                        ports.append(port)
+                    if loopback and port not in local:
+                        local.append(port)
         if not proxies:
             continue
         infos.append(
@@ -731,6 +757,7 @@ def parse_vhost(text: str, path: str = "") -> List[VhostInfo]:
                 path=path,
                 server_names=names,
                 upstream_ports=ports,
+                local_ports=local,
                 tls=tls or bool(cert),
                 cert_path=cert,
                 key_path=key,
