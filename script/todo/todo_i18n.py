@@ -32431,6 +32431,180 @@ TRANSLATIONS = {
         "fr": "Domaine invalide : {domain}",
         "en": "Invalid domain: {domain}",
     },
+    # Déploiement local — sécurité : sous-menus Pare-feu et fail2ban
+    # (deploy_local_menu.py).
+    "Local deploy - Firewall": {
+        "fr": "🧱 Déploiement local - Pare-feu",
+        "en": "🧱 Local deploy - Firewall",
+    },
+    "Local deploy - fail2ban": {
+        "fr": "🚨 Déploiement local - fail2ban",
+        "en": "🚨 Local deploy - fail2ban",
+    },
+    "Local deploy - Firewall - Configure": {
+        "fr": "⚙️ Déploiement local - Pare-feu - Configurer",
+        "en": "⚙️ Local deploy - Firewall - Configure",
+    },
+    "Local deploy - Firewall - Status": {
+        "fr": "📊 Déploiement local - Pare-feu - État",
+        "en": "📊 Local deploy - Firewall - Status",
+    },
+    "Local deploy - Firewall - Remove the ERPLibre rules": {
+        "fr": "🗑️ Déploiement local - Pare-feu - Retirer les règles ERPLibre",
+        "en": "🗑️ Local deploy - Firewall - Remove the ERPLibre rules",
+    },
+    "Local deploy - Firewall - Roll back now": {
+        "fr": "⏪ Déploiement local - Pare-feu - Annuler maintenant",
+        "en": "⏪ Local deploy - Firewall - Roll back now",
+    },
+    "Local deploy - fail2ban - Configure": {
+        "fr": "⚙️ Déploiement local - fail2ban - Configurer",
+        "en": "⚙️ Local deploy - fail2ban - Configure",
+    },
+    "Local deploy - fail2ban - Status and banned IPs": {
+        "fr": "📊 Déploiement local - fail2ban - État et IP bannies",
+        "en": "📊 Local deploy - fail2ban - Status and banned IPs",
+    },
+    "Local deploy - fail2ban - Unban an IP": {
+        "fr": "🔓 Déploiement local - fail2ban - Débannir une IP",
+        "en": "🔓 Local deploy - fail2ban - Unban an IP",
+    },
+    "Local deploy - fail2ban - Remove the ERPLibre jails": {
+        "fr": "🗑️ Déploiement local - fail2ban - Retirer les prisons ERPLibre",
+        "en": "🗑️ Local deploy - fail2ban - Remove the ERPLibre jails",
+    },
+    "Firewall of {target}": {
+        "fr": "Pare-feu de {target}",
+        "en": "Firewall of {target}",
+    },
+    "fail2ban of {target}": {
+        "fr": "fail2ban de {target}",
+        "en": "fail2ban of {target}",
+    },
+    "Firewall tool": {
+        "fr": "Outil de pare-feu",
+        "en": "Firewall tool",
+    },
+    "automatic: {backend}": {
+        "fr": "automatique : {backend}",
+        "en": "automatic: {backend}",
+    },
+    "SSH port(s): {ports}": {
+        "fr": "Port(s) SSH : {ports}",
+        "en": "SSH port(s): {ports}",
+    },
+    "SSH ports to keep open (comma separated)": {
+        "fr": "Ports SSH à garder ouverts (séparés par des virgules)",
+        "en": "SSH ports to keep open (comma separated)",
+    },
+    "Restrict SSH to some addresses? (lockout risk)": {
+        "fr": "Limiter SSH à certaines adresses ? (risque de verrouillage)",
+        "en": "Restrict SSH to some addresses? (lockout risk)",
+    },
+    "Only these addresses will reach SSH: keep the current one in the list.": {
+        "fr": "Seules ces adresses joindront SSH : gardez l'adresse actuelle dans la liste.",
+        "en": "Only these addresses will reach SSH: keep the current one in the list.",
+    },
+    "Addresses or networks allowed to reach SSH (comma)": {
+        "fr": "Adresses ou réseaux autorisés à joindre SSH (virgules)",
+        "en": "Addresses or networks allowed to reach SSH (comma)",
+    },
+    "No address given: SSH stays open to everyone.": {
+        "fr": "Aucune adresse donnée : SSH reste ouvert à tous.",
+        "en": "No address given: SSH stays open to everyone.",
+    },
+    "Close the Odoo ports of the workspaces behind nginx?": {
+        "fr": "Fermer les ports Odoo des workspaces derrière nginx ?",
+        "en": "Close the Odoo ports of the workspaces behind nginx?",
+    },
+    "Publish Odoo on 127.0.0.1 for {count} Docker workspace(s) behind nginx (restarts them)?": {
+        "fr": "Publier Odoo sur 127.0.0.1 pour {count} workspace(s) Docker derrière nginx (les redémarre) ?",
+        "en": "Publish Odoo on 127.0.0.1 for {count} Docker workspace(s) behind nginx (restarts them)?",
+    },
+    "Rollback delay of the SSH guard (minutes)": {
+        "fr": "Délai de remise en état de la garde SSH (minutes)",
+        "en": "Rollback delay of the SSH guard (minutes)",
+    },
+    "Use entry [4] (Roll back now) to undo the unconfirmed change, or wait for the timer.": {
+        "fr": "Utilisez l'entrée [4] (Annuler maintenant) pour défaire le changement non confirmé, ou attendez le minuteur.",
+        "en": "Use entry [4] (Roll back now) to undo the unconfirmed change, or wait for the timer.",
+    },
+    "No SSH guard is pending.": {
+        "fr": "Aucune garde SSH n'est en attente.",
+        "en": "No SSH guard is pending.",
+    },
+    "{path}: Odoo log from {source}": {
+        "fr": "{path} : journal Odoo depuis {source}",
+        "en": "{path}: Odoo log from {source}",
+    },
+    "Jail sshd?": {
+        "fr": "Prison sshd ?",
+        "en": "Jail sshd?",
+    },
+    "Jail Odoo login (one per workspace)?": {
+        "fr": "Prison connexion Odoo (une par workspace) ?",
+        "en": "Jail Odoo login (one per workspace)?",
+    },
+    "Jails nginx?": {
+        "fr": "Prisons nginx ?",
+        "en": "Jails nginx?",
+    },
+    "Jail recidive (long ban of repeat offenders)?": {
+        "fr": "Prison recidive (long bannissement des récidivistes) ?",
+        "en": "Jail recidive (long ban of repeat offenders)?",
+    },
+    "Do the sites go through a CDN proxy such as Cloudflare (proxied DNS)?": {
+        "fr": "Les sites passent-ils par un proxy de CDN comme Cloudflare (DNS proxifié) ?",
+        "en": "Do the sites go through a CDN proxy such as Cloudflare (proxied DNS)?",
+    },
+    "Change the ban settings? (5 tries in 10 min, 1 h ban, 1 week for recidive)": {
+        "fr": "Changer les réglages de bannissement ? (5 essais en 10 min, 1 h de bannissement, 1 semaine pour recidive)",
+        "en": "Change the ban settings? (5 tries in 10 min, 1 h ban, 1 week for recidive)",
+    },
+    "Failed attempts before a ban (maxretry)": {
+        "fr": "Échecs avant un bannissement (maxretry)",
+        "en": "Failed attempts before a ban (maxretry)",
+    },
+    "Window in seconds (findtime)": {
+        "fr": "Fenêtre en secondes (findtime)",
+        "en": "Window in seconds (findtime)",
+    },
+    "Ban duration in seconds (bantime)": {
+        "fr": "Durée du bannissement en secondes (bantime)",
+        "en": "Ban duration in seconds (bantime)",
+    },
+    "Ban duration of recidive in seconds": {
+        "fr": "Durée du bannissement recidive en secondes",
+        "en": "Ban duration of recidive in seconds",
+    },
+    "Always ignored: {addresses}": {
+        "fr": "Toujours ignorées : {addresses}",
+        "en": "Always ignored: {addresses}",
+    },
+    "Other addresses never banned (comma, empty = none)": {
+        "fr": "Autres adresses jamais bannies (virgules, vide = aucune)",
+        "en": "Other addresses never banned (comma, empty = none)",
+    },
+    "Turn proxy_mode on and set the log source (restarts the listed workspaces)?": {
+        "fr": "Activer proxy_mode et régler la source du journal (redémarre les workspaces listés) ?",
+        "en": "Turn proxy_mode on and set the log source (restarts the listed workspaces)?",
+    },
+    "IP address to unban": {
+        "fr": "Adresse IP à débannir",
+        "en": "IP address to unban",
+    },
+    "Jail (empty = all)": {
+        "fr": "Prison (vide = toutes)",
+        "en": "Jail (empty = all)",
+    },
+    "Host security": {
+        "fr": "Sécurité de l'hôte",
+        "en": "Host security",
+    },
+    "Host security state unavailable": {
+        "fr": "État de sécurité de l'hôte indisponible",
+        "en": "Host security state unavailable",
+    },
     # Déploiement automatique local — assistant Textual
     # (deploy_local_form.py).
     "Local deploy - Assistant": {
@@ -32792,6 +32966,112 @@ TRANSLATIONS = {
     "Existing certificate": {
         "fr": "Certificat existant",
         "en": "Existing certificate",
+    },
+    # Déploiement local — sécurité : onglet Sécurité de l'assistant
+    # (deploy_local_form.py).
+    "A rollback is armed and a new SSH connection confirms the access": {
+        "fr": "Une remise en état est armée et une nouvelle connexion SSH confirme l'accès",
+        "en": "A rollback is armed and a new SSH connection confirms the access",
+    },
+    "Allowed addresses (comma)": {
+        "fr": "Adresses autorisées (virgule)",
+        "en": "Allowed addresses (comma)",
+    },
+    "Automatic detection": {
+        "fr": "Détection automatique",
+        "en": "Automatic detection",
+    },
+    "Automatic: {backend}": {
+        "fr": "Automatique : {backend}",
+        "en": "Automatic: {backend}",
+    },
+    "Ban time (seconds)": {
+        "fr": "Durée du bannissement (secondes)",
+        "en": "Ban time (seconds)",
+    },
+    "Close the Odoo ports behind nginx": {
+        "fr": "Fermer les ports Odoo derrière nginx",
+        "en": "Close the Odoo ports behind nginx",
+    },
+    "Configure fail2ban": {
+        "fr": "Configurer fail2ban",
+        "en": "Configure fail2ban",
+    },
+    "Configure the firewall": {
+        "fr": "Configurer le pare-feu",
+        "en": "Configure the firewall",
+    },
+    "Find time (seconds)": {
+        "fr": "Fenêtre de détection (secondes)",
+        "en": "Find time (seconds)",
+    },
+    "Firewall": {
+        "fr": "Pare-feu",
+        "en": "Firewall",
+    },
+    "Guard delay (minutes)": {
+        "fr": "Délai du garde-fou (minutes)",
+        "en": "Guard delay (minutes)",
+    },
+    "Invalid fail2ban setting {name}: {value}": {
+        "fr": "Réglage fail2ban invalide {name} : {value}",
+        "en": "Invalid fail2ban setting {name}: {value}",
+    },
+    "Invalid guard delay: {value} minutes (2 to 60)": {
+        "fr": "Délai de garde invalide : {value} minutes (2 à 60)",
+        "en": "Invalid guard delay: {value} minutes (2 to 60)",
+    },
+    "Max retries": {
+        "fr": "Essais maximum",
+        "en": "Max retries",
+    },
+    "Odoo login jail": {
+        "fr": "Prison des connexions Odoo",
+        "en": "Odoo login jail",
+    },
+    "Other addresses never banned (comma)": {
+        "fr": "Autres adresses jamais bannies (virgule)",
+        "en": "Other addresses never banned (comma)",
+    },
+    "Restrict SSH to some addresses": {
+        "fr": "Limiter SSH à certaines adresses",
+        "en": "Restrict SSH to some addresses",
+    },
+    "Restrict SSH: type at least one address": {
+        "fr": "Limiter SSH : saisissez au moins une adresse",
+        "en": "Restrict SSH: type at least one address",
+    },
+    "Security": {
+        "fr": "Sécurité",
+        "en": "Security",
+    },
+    "The firewall plan needs sudo: the host state is read again when the plan is built": {
+        "fr": "Le plan du pare-feu exige sudo : l'état de l'hôte est relu à la construction du plan",
+        "en": "The firewall plan needs sudo: the host state is read again when the plan is built",
+    },
+    "The sites go through a CDN proxy (Cloudflare proxied)": {
+        "fr": "Les sites passent par un proxy de CDN (Cloudflare mandaté)",
+        "en": "The sites go through a CDN proxy (Cloudflare proxied)",
+    },
+    "You will confirm the access from a new SSH session": {
+        "fr": "Vous confirmerez l'accès depuis une nouvelle session SSH",
+        "en": "You will confirm the access from a new SSH session",
+    },
+    "nginx jails": {
+        "fr": "Prisons nginx",
+        "en": "nginx jails",
+    },
+    "recidive ban time (seconds)": {
+        "fr": "Bannissement recidive (secondes)",
+        "en": "recidive ban time (seconds)",
+    },
+    "recidive jail (long ban)": {
+        "fr": "Prison recidive (bannissement long)",
+        "en": "recidive jail (long ban)",
+    },
+    "sshd jail": {
+        "fr": "Prison sshd",
+        "en": "sshd jail",
     },
     # Déploiement automatique local — clés du moteur (script/deploy_local) :
     # erreurs, avertissements, descriptions d'étapes et titres de plans.
@@ -33790,6 +34070,640 @@ TRANSLATIONS = {
     "nginx vhost {name} is also used by {path}": {
         "fr": "Le vhost nginx {name} est aussi utilisé par {path}",
         "en": "nginx vhost {name} is also used by {path}",
+    },
+    # Déploiement local — sécurité : clés du moteur (firewall.py,
+    # fail2ban.py, plan.py, runner.py, workspace.py).
+    "Invalid IP address or network: {value}": {
+        "fr": "Adresse IP ou réseau invalide : {value}",
+        "en": "Invalid IP address or network: {value}",
+    },
+    "{packages} not installed and no known package manager: install it first": {
+        "fr": "{packages} n'est pas installé et aucun gestionnaire de paquets connu : installez-le d'abord",
+        "en": "{packages} not installed and no known package manager: install it first",
+    },
+    "On RHEL, {packages} comes from EPEL: enable EPEL first if the install fails": {
+        "fr": "Sur RHEL, {packages} vient d'EPEL : activez EPEL d'abord si l'installation échoue",
+        "en": "On RHEL, {packages} comes from EPEL: enable EPEL first if the install fails",
+    },
+    "Unknown firewall backend: {backend}": {
+        "fr": "Outil de pare-feu inconnu : {backend}",
+        "en": "Unknown firewall backend: {backend}",
+    },
+    "{tool} is also active: its rules still apply": {
+        "fr": "{tool} est aussi actif : ses règles s'appliquent toujours",
+        "en": "{tool} is also active: its rules still apply",
+    },
+    "No firewall tool on the host and none can be installed: install ufw, firewalld or nftables": {
+        "fr": "Aucun outil de pare-feu sur l'hôte et aucun ne peut être installé : installez ufw, firewalld ou nftables",
+        "en": "No firewall tool on the host and none can be installed: install ufw, firewalld or nftables",
+    },
+    "Two firewalls are active: {first} and {second}; choose one": {
+        "fr": "Deux pare-feu sont actifs : {first} et {second} ; choisissez-en un",
+        "en": "Two firewalls are active: {first} and {second}; choose one",
+    },
+    "ufw {version} is too old: 0.36 or newer is needed": {
+        "fr": "ufw {version} est trop ancien : 0.36 ou plus récent est requis",
+        "en": "ufw {version} is too old: 0.36 or newer is needed",
+    },
+    "firewalld {version} is too old: 0.9 or newer is needed": {
+        "fr": "firewalld {version} est trop ancien : 0.9 ou plus récent est requis",
+        "en": "firewalld {version} is too old: 0.9 or newer is needed",
+    },
+    "SSH port not detected: 22 assumed": {
+        "fr": "Port SSH non détecté : 22 supposé",
+        "en": "SSH port not detected: 22 assumed",
+    },
+    "A sudo password is asked at each step: the SSH guard needs at least {minutes} minutes": {
+        "fr": "sudo demande un mot de passe à chaque étape : la garde SSH exige au moins {minutes} minutes",
+        "en": "A sudo password is asked at each step: the SSH guard needs at least {minutes} minutes",
+    },
+    "Reading the firewall state needs sudo": {
+        "fr": "Lire l'état du pare-feu exige sudo",
+        "en": "Reading the firewall state needs sudo",
+    },
+    "An SSH guard rollback is pending: wait for it or roll back now": {
+        "fr": "Une remise en état de la garde SSH est en attente : attendez-la ou annulez maintenant",
+        "en": "An SSH guard rollback is pending: wait for it or roll back now",
+    },
+    "Odoo port {port} of {path} is opened directly (no nginx in front)": {
+        "fr": "Le port Odoo {port} de {path} est ouvert directement (pas de nginx devant)",
+        "en": "Odoo port {port} of {path} is opened directly (no nginx in front)",
+    },
+    "Podman publishes port {port} of {path} on {address}: the firewall does not filter it": {
+        "fr": "Podman publie le port {port} de {path} sur {address} : le pare-feu ne le filtre pas",
+        "en": "Podman publishes port {port} of {path} on {address}: the firewall does not filter it",
+    },
+    "Docker publishes port {port} of {path} on {address}: the firewall does not filter it (DOCKER-USER chain)": {
+        "fr": "Docker publie le port {port} de {path} sur {address} : le pare-feu ne le filtre pas (chaîne DOCKER-USER)",
+        "en": "Docker publishes port {port} of {path} on {address}: the firewall does not filter it (DOCKER-USER chain)",
+    },
+    "Port {port} listens on {address} and will be closed by the firewall": {
+        "fr": "Le port {port} écoute sur {address} et sera fermé par le pare-feu",
+        "en": "Port {port} listens on {address} and will be closed by the firewall",
+    },
+    "UDP port {port} listens on {address} and will be closed by the firewall": {
+        "fr": "Le port UDP {port} écoute sur {address} et sera fermé par le pare-feu",
+        "en": "UDP port {port} listens on {address} and will be closed by the firewall",
+    },
+    "Traffic from the local bridge {iface} to this host will be dropped (VMs/containers using host services)": {
+        "fr": "Le trafic du pont local {iface} vers cet hôte sera rejeté (VM/conteneurs qui utilisent des services de l'hôte)",
+        "en": "Traffic from the local bridge {iface} to this host will be dropped (VMs/containers using host services)",
+    },
+    "ufw sets the FORWARD policy to DROP: LXD/libvirt guests may lose their network": {
+        "fr": "ufw met la politique FORWARD à DROP : les invités LXD/libvirt peuvent perdre leur réseau",
+        "en": "ufw sets the FORWARD policy to DROP: LXD/libvirt guests may lose their network",
+    },
+    "ufw does not filter IPv6 on this host (IPV6=no)": {
+        "fr": "ufw ne filtre pas l'IPv6 sur cet hôte (IPV6=no)",
+        "en": "ufw does not filter IPv6 on this host (IPV6=no)",
+    },
+    "The default zone {zone} accepts all traffic: the firewall closes nothing": {
+        "fr": "La zone par défaut {zone} accepte tout le trafic : le pare-feu ne ferme rien",
+        "en": "The default zone {zone} accepts all traffic: the firewall closes nothing",
+    },
+    "firewalld runtime rules differ from the permanent ones: a reload drops them": {
+        "fr": "Les règles courantes de firewalld diffèrent des permanentes : un rechargement les perd",
+        "en": "firewalld runtime rules differ from the permanent ones: a reload drops them",
+    },
+    "SSH access is restricted to {sources}: check that every address you connect from is listed": {
+        "fr": "L'accès SSH est limité à {sources} : vérifiez que chaque adresse d'où vous vous connectez y figure",
+        "en": "SSH access is restricted to {sources}: check that every address you connect from is listed",
+    },
+    "A rule that is not ours also opens SSH: {rule} (the ERPLibre rules come first and restrict it)": {
+        "fr": "Une règle qui n'est pas la nôtre ouvre aussi SSH : {rule} (les règles ERPLibre passent avant et la restreignent)",
+        "en": "A rule that is not ours also opens SSH: {rule} (the ERPLibre rules come first and restrict it)",
+    },
+    "Your SSH address is unknown: the SSH restriction cannot be checked": {
+        "fr": "Votre adresse SSH est inconnue : la restriction SSH ne peut pas être vérifiée",
+        "en": "Your SSH address is unknown: the SSH restriction cannot be checked",
+    },
+    "Your SSH address {ip} is not in the allowed list: the firewall would lock you out": {
+        "fr": "Votre adresse SSH {ip} n'est pas dans la liste autorisée : le pare-feu vous enfermerait dehors",
+        "en": "Your SSH address {ip} is not in the allowed list: the firewall would lock you out",
+    },
+    "ufw does not filter IPv6 on this host (IPV6=no): remove {source}": {
+        "fr": "ufw ne filtre pas l'IPv6 sur cet hôte (IPV6=no) : retirez {source}",
+        "en": "ufw does not filter IPv6 on this host (IPV6=no): remove {source}",
+    },
+    "A rule that is not ours conflicts with an ERPLibre rule: {rule} (delete it by hand first)": {
+        "fr": "Une règle qui n'est pas la nôtre contredit une règle ERPLibre : {rule} (supprimez-la à la main d'abord)",
+        "en": "A rule that is not ours conflicts with an ERPLibre rule: {rule} (delete it by hand first)",
+    },
+    "Firewall: none detected": {
+        "fr": "Pare-feu : aucun détecté",
+        "en": "Firewall: none detected",
+    },
+    "Firewall: {backend}, active": {
+        "fr": "Pare-feu : {backend}, actif",
+        "en": "Firewall: {backend}, active",
+    },
+    "Firewall: {backend}, inactive": {
+        "fr": "Pare-feu : {backend}, inactif",
+        "en": "Firewall: {backend}, inactive",
+    },
+    "Firewall: {backend}, state unknown (needs sudo)": {
+        "fr": "Pare-feu : {backend}, état inconnu (exige sudo)",
+        "en": "Firewall: {backend}, state unknown (needs sudo)",
+    },
+    "ERPLibre firewall rules: {count}": {
+        "fr": "Règles de pare-feu ERPLibre : {count}",
+        "en": "ERPLibre firewall rules: {count}",
+    },
+    "An SSH guard rollback is pending": {
+        "fr": "Une remise en état de la garde SSH est en attente",
+        "en": "An SSH guard rollback is pending",
+    },
+    "An unconfirmed firewall change will be rolled back at the next boot": {
+        "fr": "Un changement de pare-feu non confirmé sera annulé au prochain démarrage",
+        "en": "An unconfirmed firewall change will be rolled back at the next boot",
+    },
+    "The SSH guard rolled the firewall back after the last change": {
+        "fr": "La garde SSH a remis le pare-feu en état après le dernier changement",
+        "en": "The SSH guard rolled the firewall back after the last change",
+    },
+    "Banned in {jail}: {ips}": {
+        "fr": "Bannies dans {jail} : {ips}",
+        "en": "Banned in {jail}: {ips}",
+    },
+    "Foreground mode: Odoo now writes its log to {path}, not to the terminal": {
+        "fr": "Mode premier plan : Odoo écrit désormais son journal dans {path}, et non plus dans le terminal",
+        "en": "Foreground mode: Odoo now writes its log to {path}, not to the terminal",
+    },
+    "Invalid jail name: {name}": {
+        "fr": "Nom de prison invalide : {name}",
+        "en": "Invalid jail name: {name}",
+    },
+    "Jail {jail}: {banned} banned ({total} in total)": {
+        "fr": "Prison {jail} : {banned} bannie(s) ({total} au total)",
+        "en": "Jail {jail}: {banned} banned ({total} in total)",
+    },
+    "No SSH log source: the sshd jail is skipped": {
+        "fr": "Aucune source de journal SSH : la prison sshd est sautée",
+        "en": "No SSH log source: the sshd jail is skipped",
+    },
+    "No nginx error log yet: the nginx jails are skipped": {
+        "fr": "Pas encore de journal d'erreurs nginx : les prisons nginx sont sautées",
+        "en": "No nginx error log yet: the nginx jails are skipped",
+    },
+    "The sites go through a CDN proxy: nginx sees its addresses, the nginx jails are skipped": {
+        "fr": "Les sites passent par un proxy de CDN : nginx voit ses adresses, les prisons nginx sont sautées",
+        "en": "The sites go through a CDN proxy: nginx sees its addresses, the nginx jails are skipped",
+    },
+    "The stock sshd jail reads a log file that does not exist here: fail2ban may not start; keep the ERPLibre sshd jail": {
+        "fr": "La prison sshd d'origine lit un fichier de journal absent ici : fail2ban risque de ne pas démarrer ; gardez la prison sshd d'ERPLibre",
+        "en": "The stock sshd jail reads a log file that does not exist here: fail2ban may not start; keep the ERPLibre sshd jail",
+    },
+    "fail2ban action {action} is not installed": {
+        "fr": "L'action fail2ban {action} n'est pas installée",
+        "en": "fail2ban action {action} is not installed",
+    },
+    "fail2ban logs to {target} without a journal: the recidive jail is skipped": {
+        "fr": "fail2ban journalise vers {target} sans journal systemd : la prison recidive est sautée",
+        "en": "fail2ban logs to {target} without a journal: the recidive jail is skipped",
+    },
+    "fail2ban {version} is too old: 0.10 or newer is needed": {
+        "fr": "fail2ban {version} est trop ancien : il faut la version 0.10 ou plus récente",
+        "en": "fail2ban {version} is too old: 0.10 or newer is needed",
+    },
+    "fail2ban's log target is unknown before its installation: recidive reads {path}; run Configure again after the install to check it": {
+        "fr": "La cible de journal de fail2ban est inconnue avant son installation : recidive lit {path} ; relancez Configurer après l'installation pour le vérifier",
+        "en": "fail2ban's log target is unknown before its installation: recidive reads {path}; run Configure again after the install to check it",
+    },
+    "fail2ban: not installed": {
+        "fr": "fail2ban : non installé",
+        "en": "fail2ban: not installed",
+    },
+    "fail2ban: running": {
+        "fr": "fail2ban : en marche",
+        "en": "fail2ban: running",
+    },
+    "fail2ban: state unknown (needs sudo)": {
+        "fr": "fail2ban : état inconnu (sudo requis)",
+        "en": "fail2ban: state unknown (needs sudo)",
+    },
+    "fail2ban: stopped": {
+        "fr": "fail2ban : arrêté",
+        "en": "fail2ban: stopped",
+    },
+    "{path}: Docker publishes Odoo directly: a ban does not block it, the Odoo jail is skipped": {
+        "fr": "{path} : Docker publie Odoo directement : un bannissement ne le bloque pas, la prison Odoo est sautée",
+        "en": "{path}: Docker publishes Odoo directly: a ban does not block it, the Odoo jail is skipped",
+    },
+    "{path}: Odoo logs to syslog: the Odoo jail is skipped": {
+        "fr": "{path} : Odoo journalise vers syslog : la prison Odoo est sautée",
+        "en": "{path}: Odoo logs to syslog: the Odoo jail is skipped",
+    },
+    "{path}: Odoo writes its log inside the container ({logfile}): the Odoo jail is skipped": {
+        "fr": "{path} : Odoo écrit son journal dans le conteneur ({logfile}) : la prison Odoo est sautée",
+        "en": "{path}: Odoo writes its log inside the container ({logfile}): the Odoo jail is skipped",
+    },
+    "{path}: no log source for the Odoo jail ({reason})": {
+        "fr": "{path} : aucune source de journal pour la prison Odoo ({reason})",
+        "en": "{path}: no log source for the Odoo jail ({reason})",
+    },
+    "{path}: proxy_mode is off behind nginx: Odoo logs the address of nginx, the Odoo jail is skipped": {
+        "fr": "{path} : proxy_mode est désactivé derrière nginx : Odoo journalise l'adresse de nginx, la prison Odoo est sautée",
+        "en": "{path}: proxy_mode is off behind nginx: Odoo logs the address of nginx, the Odoo jail is skipped",
+    },
+    "{path}: proxy_mode is off behind nginx: the plan turns it on and restarts Odoo": {
+        "fr": "{path} : proxy_mode est désactivé derrière nginx : le plan l'active et redémarre Odoo",
+        "en": "{path}: proxy_mode is off behind nginx: the plan turns it on and restarts Odoo",
+    },
+    "{path}: proxy_mode is on without nginx: anyone can forge the logged address, the Odoo jail is skipped": {
+        "fr": "{path} : proxy_mode est activé sans nginx : n'importe qui peut forger l'adresse journalisée, la prison Odoo est sautée",
+        "en": "{path}: proxy_mode is on without nginx: anyone can forge the logged address, the Odoo jail is skipped",
+    },
+    "{path}: rootless containers log to the user's journal; check the jail with the status": {
+        "fr": "{path} : les conteneurs rootless journalisent dans le journal de l'utilisateur ; vérifiez la prison avec l'état",
+        "en": "{path}: rootless containers log to the user's journal; check the jail with the status",
+    },
+    "{path}: rootless containers may hide the client address: the Odoo jail is skipped": {
+        "fr": "{path} : les conteneurs rootless peuvent masquer l'adresse du client : la prison Odoo est sautée",
+        "en": "{path}: rootless containers may hide the client address: the Odoo jail is skipped",
+    },
+    "{path}: the Odoo port is reachable without nginx and proxy_mode trusts X-Forwarded-For: the Odoo jail is skipped (close the Odoo ports with the firewall)": {
+        "fr": "{path} : le port Odoo est joignable sans nginx et proxy_mode fait confiance à X-Forwarded-For : la prison Odoo est sautée (fermez les ports Odoo avec le pare-feu)",
+        "en": "{path}: the Odoo port is reachable without nginx and proxy_mode trusts X-Forwarded-For: the Odoo jail is skipped (close the Odoo ports with the firewall)",
+    },
+    "{path}: the log level hides failed logins: the Odoo jail is skipped": {
+        "fr": "{path} : le niveau de journal masque les échecs de connexion : la prison Odoo est sautée",
+        "en": "{path}: the log level hides failed logins: the Odoo jail is skipped",
+    },
+    "{path}: the sites go through a CDN proxy: Odoo sees its addresses, the Odoo jail is skipped": {
+        "fr": "{path} : les sites passent par un proxy de CDN : Odoo voit ses adresses, la prison Odoo est sautée",
+        "en": "{path}: the sites go through a CDN proxy: Odoo sees its addresses, the Odoo jail is skipped",
+    },
+    "A new SSH connection reaches the host": {
+        "fr": "Une nouvelle connexion SSH atteint l'hôte",
+        "en": "A new SSH connection reaches the host",
+    },
+    "A rule that is not ours already does this and is kept: {rule}": {
+        "fr": "Une règle qui n'est pas la nôtre fait déjà ceci et est gardée : {rule}",
+        "en": "A rule that is not ours already does this and is kept: {rule}",
+    },
+    "Arm the SSH guard ({minutes} min)": {
+        "fr": "Armer le garde-fou SSH ({minutes} min)",
+        "en": "Arm the SSH guard ({minutes} min)",
+    },
+    "Check that the firewall was rolled back": {
+        "fr": "Vérifier que le pare-feu a été remis en état",
+        "en": "Check that the firewall was rolled back",
+    },
+    "Check the firewalld configuration": {
+        "fr": "Vérifier la configuration de firewalld",
+        "en": "Check the firewalld configuration",
+    },
+    "Check the nftables table": {
+        "fr": "Vérifier la table nftables",
+        "en": "Check the nftables table",
+    },
+    "Clear a previous SSH guard": {
+        "fr": "Effacer un garde-fou SSH précédent",
+        "en": "Clear a previous SSH guard",
+    },
+    "Confirm SSH access through a new connection": {
+        "fr": "Confirmer l'accès SSH par une nouvelle connexion",
+        "en": "Confirm SSH access through a new connection",
+    },
+    "Create the Odoo log directory": {
+        "fr": "Créer le répertoire du journal d'Odoo",
+        "en": "Create the Odoo log directory",
+    },
+    "Create the Odoo log file": {
+        "fr": "Créer le fichier du journal d'Odoo",
+        "en": "Create the Odoo log file",
+    },
+    "Create the fail2ban log file": {
+        "fr": "Créer le fichier journal de fail2ban",
+        "en": "Create the fail2ban log file",
+    },
+    "Delete the nftables table": {
+        "fr": "Supprimer la table nftables",
+        "en": "Delete the nftables table",
+    },
+    "Deny incoming connections by default": {
+        "fr": "Refuser par défaut les connexions entrantes",
+        "en": "Deny incoming connections by default",
+    },
+    "Disable the ERPLibre firewall unit": {
+        "fr": "Désactiver l'unité de pare-feu ERPLibre",
+        "en": "Disable the ERPLibre firewall unit",
+    },
+    "Disable the SSH guard at boot": {
+        "fr": "Désactiver le garde-fou SSH au démarrage",
+        "en": "Disable the SSH guard at boot",
+    },
+    "Disable ufw": {
+        "fr": "Désactiver ufw",
+        "en": "Disable ufw",
+    },
+    "Disarm the SSH guard": {
+        "fr": "Désarmer le garde-fou SSH",
+        "en": "Disarm the SSH guard",
+    },
+    "Docker runs on this host: restart Docker if containers lose their network after firewalld starts or reloads": {
+        "fr": "Docker tourne sur cet hôte : redémarrez Docker si des conteneurs perdent le réseau après un démarrage ou un rechargement de firewalld",
+        "en": "Docker runs on this host: restart Docker if containers lose their network after firewalld starts or reloads",
+    },
+    "Enable fail2ban at boot": {
+        "fr": "Activer fail2ban au démarrage",
+        "en": "Enable fail2ban at boot",
+    },
+    "Enable the ERPLibre firewall unit at boot": {
+        "fr": "Activer l'unité de pare-feu ERPLibre au démarrage",
+        "en": "Enable the ERPLibre firewall unit at boot",
+    },
+    "Enable the SSH guard at boot": {
+        "fr": "Activer le garde-fou SSH au démarrage",
+        "en": "Enable the SSH guard at boot",
+    },
+    "Enable ufw": {
+        "fr": "Activer ufw",
+        "en": "Enable ufw",
+    },
+    "Firewall rules ({backend}): {rules}": {
+        "fr": "Règles du pare-feu ({backend}) : {rules}",
+        "en": "Firewall rules ({backend}): {rules}",
+    },
+    "Install {packages}": {
+        "fr": "Installer {packages}",
+        "en": "Install {packages}",
+    },
+    "Invalid log driver: {driver}": {
+        "fr": "Pilote de journal invalide : {driver}",
+        "en": "Invalid log driver: {driver}",
+    },
+    "Invalid log handler: {value}": {
+        "fr": "log_handler invalide : {value}",
+        "en": "Invalid log handler: {value}",
+    },
+    "Load the nftables table": {
+        "fr": "Charger la table nftables",
+        "en": "Load the nftables table",
+    },
+    "No ERPLibre fail2ban file on the host": {
+        "fr": "Aucun fichier fail2ban ERPLibre sur l'hôte",
+        "en": "No ERPLibre fail2ban file on the host",
+    },
+    "No SSH guard is pending": {
+        "fr": "Aucun garde-fou SSH n'est en attente",
+        "en": "No SSH guard is pending",
+    },
+    "No new SSH connection reaches the host: the firewall is rolled back": {
+        "fr": "Aucune nouvelle connexion SSH n'atteint l'hôte : le pare-feu est remis en état",
+        "en": "No new SSH connection reaches the host: the firewall is rolled back",
+    },
+    "No terminal to confirm the SSH access: the firewall is rolled back": {
+        "fr": "Aucun terminal pour confirmer l'accès SSH : le pare-feu est remis en état",
+        "en": "No terminal to confirm the SSH access: the firewall is rolled back",
+    },
+    "Odoo port {port} of {path} is published on {address} although nginx is in front (the container engine bypasses the firewall)": {
+        "fr": "Le port Odoo {port} de {path} est publié sur {address} alors que nginx est devant (le moteur de conteneurs contourne le pare-feu)",
+        "en": "Odoo port {port} of {path} is published on {address} although nginx is in front (the container engine bypasses the firewall)",
+    },
+    "Odoo port {port} of {path} listens on {address} although nginx is in front": {
+        "fr": "Le port Odoo {port} de {path} écoute sur {address} alors que nginx est devant",
+        "en": "Odoo port {port} of {path} listens on {address} although nginx is in front",
+    },
+    "Open a NEW SSH connection to this host now. Does it work?": {
+        "fr": "Ouvrez maintenant une NOUVELLE connexion SSH vers cet hôte. Fonctionne-t-elle ?",
+        "en": "Open a NEW SSH connection to this host now. Does it work?",
+    },
+    "Read the host security state first": {
+        "fr": "Lire d'abord l'état de sécurité de l'hôte",
+        "en": "Read the host security state first",
+    },
+    "Record the firewall state": {
+        "fr": "Enregistrer l'état du pare-feu",
+        "en": "Record the firewall state",
+    },
+    "Reload fail2ban": {
+        "fr": "Recharger fail2ban",
+        "en": "Reload fail2ban",
+    },
+    "Reload firewalld": {
+        "fr": "Recharger firewalld",
+        "en": "Reload firewalld",
+    },
+    "Remove stale ERPLibre fail2ban files": {
+        "fr": "Retirer les fichiers fail2ban ERPLibre périmés",
+        "en": "Remove stale ERPLibre fail2ban files",
+    },
+    "Remove the ERPLibre fail2ban files": {
+        "fr": "Retirer les fichiers fail2ban ERPLibre",
+        "en": "Remove the ERPLibre fail2ban files",
+    },
+    "Remove the ERPLibre fail2ban jails": {
+        "fr": "Retirer les prisons fail2ban ERPLibre",
+        "en": "Remove the ERPLibre fail2ban jails",
+    },
+    "Remove the ERPLibre firewall rules": {
+        "fr": "Retirer les règles de pare-feu ERPLibre",
+        "en": "Remove the ERPLibre firewall rules",
+    },
+    "Remove the ERPLibre ufw rules": {
+        "fr": "Retirer les règles ufw ERPLibre",
+        "en": "Remove the ERPLibre ufw rules",
+    },
+    "Remove the SSH guard files": {
+        "fr": "Retirer les fichiers du garde-fou SSH",
+        "en": "Remove the SSH guard files",
+    },
+    "Remove the firewall state": {
+        "fr": "Retirer l'état du pare-feu",
+        "en": "Remove the firewall state",
+    },
+    "Remove the firewalld ERPLibre policy": {
+        "fr": "Retirer la politique firewalld ERPLibre",
+        "en": "Remove the firewalld ERPLibre policy",
+    },
+    "Remove the nftables files": {
+        "fr": "Retirer les fichiers nftables",
+        "en": "Remove the nftables files",
+    },
+    "Restart fail2ban to restore its bans": {
+        "fr": "Redémarrer fail2ban pour rétablir ses bannissements",
+        "en": "Restart fail2ban to restore its bans",
+    },
+    "Restore the default incoming policy": {
+        "fr": "Rétablir la politique par défaut des entrées",
+        "en": "Restore the default incoming policy",
+    },
+    "Restore the previous firewalld policy": {
+        "fr": "Remettre la politique firewalld précédente",
+        "en": "Restore the previous firewalld policy",
+    },
+    "Restore the previous nftables table": {
+        "fr": "Remettre la table nftables précédente",
+        "en": "Restore the previous nftables table",
+    },
+    "Restore {path}": {
+        "fr": "Remettre {path}",
+        "en": "Restore {path}",
+    },
+    "Roll the firewall back now": {
+        "fr": "Remettre le pare-feu en état maintenant",
+        "en": "Roll the firewall back now",
+    },
+    "SSH stays open by the ERPLibre rule; remove it by hand if another rule covers it": {
+        "fr": "SSH reste ouvert par la règle ERPLibre ; retirez-la à la main si une autre règle le couvre",
+        "en": "SSH stays open by the ERPLibre rule; remove it by hand if another rule covers it",
+    },
+    "Show the fail2ban status": {
+        "fr": "Afficher l'état de fail2ban",
+        "en": "Show the fail2ban status",
+    },
+    "Show the firewall rules": {
+        "fr": "Afficher les règles du pare-feu",
+        "en": "Show the firewall rules",
+    },
+    "Show the firewall status": {
+        "fr": "Afficher l'état du pare-feu",
+        "en": "Show the firewall status",
+    },
+    "Snapshot the firewall configuration": {
+        "fr": "Prendre un instantané de la configuration du pare-feu",
+        "en": "Snapshot the firewall configuration",
+    },
+    "Start firewalld": {
+        "fr": "Démarrer firewalld",
+        "en": "Start firewalld",
+    },
+    "Stop firewalld": {
+        "fr": "Arrêter firewalld",
+        "en": "Stop firewalld",
+    },
+    "Stop the SSH guard timer": {
+        "fr": "Arrêter la minuterie du garde-fou SSH",
+        "en": "Stop the SSH guard timer",
+    },
+    "Synchronise the ERPLibre ufw rules": {
+        "fr": "Synchroniser les règles ufw ERPLibre",
+        "en": "Synchronise the ERPLibre ufw rules",
+    },
+    "Test the fail2ban configuration": {
+        "fr": "Tester la configuration de fail2ban",
+        "en": "Test the fail2ban configuration",
+    },
+    "The ERPLibre ufw rules are already in place": {
+        "fr": "Les règles ufw ERPLibre sont déjà en place",
+        "en": "The ERPLibre ufw rules are already in place",
+    },
+    "The IP address to unban is required": {
+        "fr": "L'adresse IP à débannir est requise",
+        "en": "The IP address to unban is required",
+    },
+    "The SSH guard already rolled the firewall back": {
+        "fr": "Le garde-fou SSH a déjà remis le pare-feu en état",
+        "en": "The SSH guard already rolled the firewall back",
+    },
+    "The SSH guard needs systemd-run on the host": {
+        "fr": "Le garde-fou SSH a besoin de systemd-run sur l'hôte",
+        "en": "The SSH guard needs systemd-run on the host",
+    },
+    "The firewall is being rolled back by the SSH guard": {
+        "fr": "Le garde-fou SSH remet le pare-feu en état",
+        "en": "The firewall is being rolled back by the SSH guard",
+    },
+    "Unban an IP address": {
+        "fr": "Débannir une adresse IP",
+        "en": "Unban an IP address",
+    },
+    "Unban {ip}": {
+        "fr": "Débannir {ip}",
+        "en": "Unban {ip}",
+    },
+    "Without the SSH guard, a wrong rule can lock you out of the host": {
+        "fr": "Sans le garde-fou SSH, une mauvaise règle peut vous enfermer hors de l'hôte",
+        "en": "Without the SSH guard, a wrong rule can lock you out of the host",
+    },
+    "Write the ERPLibre firewall unit": {
+        "fr": "Écrire l'unité de pare-feu ERPLibre",
+        "en": "Write the ERPLibre firewall unit",
+    },
+    "Write the boot unit of the SSH guard": {
+        "fr": "Écrire l'unité de démarrage du garde-fou SSH",
+        "en": "Write the boot unit of the SSH guard",
+    },
+    "Plan the firewall and fail2ban with sudo": {
+        "fr": "Planifier le pare-feu et fail2ban avec sudo",
+        "en": "Plan the firewall and fail2ban with sudo",
+    },
+    "The firewall and fail2ban steps need the host state read with sudo: they are planned and shown in the terminal before anything runs": {
+        "fr": "Les étapes du pare-feu et de fail2ban ont besoin de l'état de l'hôte lu avec sudo : elles sont planifiées et affichées dans le terminal avant toute exécution",
+        "en": "The firewall and fail2ban steps need the host state read with sudo: they are planned and shown in the terminal before anything runs",
+    },
+    "Write the fail2ban jail {jail}": {
+        "fr": "Écrire la prison fail2ban {jail}",
+        "en": "Write the fail2ban jail {jail}",
+    },
+    "Check that the SSH guard is still armed": {
+        "fr": "Vérifier que le garde-fou SSH est toujours armé",
+        "en": "Check that the SSH guard is still armed",
+    },
+    "The SSH guard expired before the firewall changed: run the configuration again": {
+        "fr": "Le garde-fou SSH a expiré avant que le pare-feu change : relancer la configuration",
+        "en": "The SSH guard expired before the firewall changed: run the configuration again",
+    },
+    "Enable ufw at boot": {
+        "fr": "Activer ufw au démarrage",
+        "en": "Enable ufw at boot",
+    },
+    "SSH sessions from {ips} are open and not in the allowed list: the firewall could lock them out": {
+        "fr": "Des sessions SSH depuis {ips} sont ouvertes et absentes de la liste autorisée : le pare-feu pourrait les enfermer dehors",
+        "en": "SSH sessions from {ips} are open and not in the allowed list: the firewall could lock them out",
+    },
+    "SSH port {port} of the current connection is kept open": {
+        "fr": "Le port SSH {port} de la connexion en cours reste ouvert",
+        "en": "SSH port {port} of the current connection is kept open",
+    },
+    "None of the SSH ports {ports} is one sshd listens on: the firewall would close SSH": {
+        "fr": "Aucun des ports SSH {ports} n'est écouté par sshd : le pare-feu fermerait SSH",
+        "en": "None of the SSH ports {ports} is one sshd listens on: the firewall would close SSH",
+    },
+    "Create the nginx error log": {
+        "fr": "Créer le journal d'erreurs de nginx",
+        "en": "Create the nginx error log",
+    },
+    "Write the Odoo fail2ban filter": {
+        "fr": "Écrire le filtre fail2ban d'Odoo",
+        "en": "Write the Odoo fail2ban filter",
+    },
+    "Write the host fail2ban jails": {
+        "fr": "Écrire les prisons fail2ban de l'hôte",
+        "en": "Write the host fail2ban jails",
+    },
+    "Write the fail2ban database setting": {
+        "fr": "Écrire le réglage de la base de fail2ban",
+        "en": "Write the fail2ban database setting",
+    },
+    "Write the firewall rollback script": {
+        "fr": "Écrire le script de remise en état du pare-feu",
+        "en": "Write the firewall rollback script",
+    },
+    "Write the firewall snapshot script": {
+        "fr": "Écrire le script d'instantané du pare-feu",
+        "en": "Write the firewall snapshot script",
+    },
+    "Write the firewalld ERPLibre policy": {
+        "fr": "Écrire la politique firewalld ERPLibre",
+        "en": "Write the firewalld ERPLibre policy",
+    },
+    "Write the nftables ERPLibre table": {
+        "fr": "Écrire la table nftables ERPLibre",
+        "en": "Write the nftables ERPLibre table",
+    },
+    "fail2ban's sshd jail does not ignore {ip}: failed SSH checks may ban you (fail2ban Configure adds it)": {
+        "fr": "La prison sshd de fail2ban n'ignore pas {ip} : des vérifications SSH en échec peuvent vous bannir (fail2ban Configurer l'ajoute)",
+        "en": "fail2ban's sshd jail does not ignore {ip}: failed SSH checks may ban you (fail2ban Configure adds it)",
+    },
+    "sudo could not be refreshed: the SSH guard will roll the firewall back": {
+        "fr": "sudo n'a pas pu être renouvelé : le garde-fou SSH remettra le pare-feu en état",
+        "en": "sudo could not be refreshed: the SSH guard will roll the firewall back",
+    },
+    "{path} needs a security fix: run Local deploy - Firewall or fail2ban": {
+        "fr": "{path} a besoin d'une correction de sécurité : lancez Déploiement local - Pare-feu ou fail2ban",
+        "en": "{path} needs a security fix: run Local deploy - Firewall or fail2ban",
     },
 }
 

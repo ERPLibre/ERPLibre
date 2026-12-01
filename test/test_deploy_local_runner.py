@@ -1156,5 +1156,225 @@ class TestRunnerFor(unittest.TestCase):
         )
 
 
+class _SeqPopen(FakePopen):
+    """FakePopen dont chaque appel prend le résultat suivant de `results`."""
+
+    def __init__(self, results):
+        super().__init__()
+        self.results = list(results)
+
+    def __call__(self, argv, **kwargs):
+        result = self.results.pop(0) if self.results else {}
+        proc = FakeProc(argv, kwargs, **result)
+        self.calls.append(proc)
+        return proc
+
+
+class TestSecurityRunner(unittest.TestCase):
+    """Garde SSH du pare-feu et synchronisation ufw, sans réseau."""
+
+    def ssh(self, popen=None, key=None, sleeps=None):
+        return R.SshRunner(
+            "erp.example.test",
+            user="exemple",
+            port=2222,
+            key=key,
+            popen=popen or FakePopen(),
+            control_dir="/tmp/ctl-demo",
+            sudo_mode="nopasswd",
+            sleep=(sleeps.append if sleeps is not None else lambda s: None),
+        )
+
+    def test_fresh_probe_argv_never_reuses_the_master(self):
+        argv = self.ssh().fresh_probe_argv(timeout=7, family=6)
+        self.assertEqual(["ssh", "-6", "-p", "2222"], argv[:4])
+        for option in (
+            "ControlMaster=no",
+            "ControlPath=none",
+            "BatchMode=yes",
+            "NumberOfPasswordPrompts=0",
+            "ConnectionAttempts=1",
+            "ConnectTimeout=7",
+        ):
+            self.assertIn(option, argv)
+        self.assertFalse([a for a in argv if "ControlPersist" in a])
+        self.assertNotIn("IdentitiesOnly=yes", argv)
+        self.assertEqual(
+            ["-T", "--", "exemple@erp.example.test", "true"], argv[-4:]
+        )
+        self.assertIn("-4", self.ssh().fresh_probe_argv(family=4))
+
+    def test_fresh_probe_argv_with_key(self):
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory)
+        key = os.path.join(directory, "id_exemple")
+        with open(key, "w") as handle:
+            handle.write("cle inventee")
+        argv = self.ssh(key=key).fresh_probe_argv()
+        self.assertEqual(
+            ["-i", key, "-o", "IdentitiesOnly=yes"],
+            argv[argv.index("-i") : argv.index("-i") + 4],
+        )
+
+    def test_fresh_probe_stops_at_the_first_reachable(self):
+        sleeps = []
+        popen = _SeqPopen(
+            [
+                {
+                    "rc": 255,
+                    "out": "ssh: connect to host: Connection timed out",
+                },
+                {
+                    "rc": 255,
+                    "out": "exemple@erp.example.test: Permission denied",
+                },
+                {"rc": 0},
+            ]
+        )
+        verdict, _out = self.ssh(popen, sleeps=sleeps).fresh_probe(delay=4)
+        self.assertEqual("reachable", verdict)
+        self.assertEqual(2, len(popen.calls))
+        self.assertEqual([4], sleeps)
+        self.assertEqual(subprocess.DEVNULL, popen.calls[0].kwargs["stdin"])
+
+    def action(self, runner, name, args, ctx=None):
+        step = P.Step(
+            id="a",
+            description="d",
+            kind="action",
+            action=name,
+            action_args=args,
+        )
+        return R.ACTIONS[name](runner, step, {} if ctx is None else ctx)
+
+    def test_confirm_ssh_refused_auth_confirms(self):
+        popen = _SeqPopen(
+            [{"rc": 255, "out": "Permission denied (publickey)"}]
+        )
+        rc, out = self.action(
+            self.ssh(popen), "firewall.confirm_ssh", {"mode": "ssh"}
+        )
+        self.assertEqual(0, rc)
+        self.assertEqual("A new SSH connection reaches the host", out.key)
+
+    def test_confirm_ssh_blocked_fails(self):
+        sleeps = []
+        popen = _SeqPopen([{"rc": 255, "out": "Connection timed out"}] * 3)
+        rc, out = self.action(
+            self.ssh(popen, sleeps=sleeps),
+            "firewall.confirm_ssh",
+            {"mode": "ssh", "attempts": 3, "delay": 5},
+        )
+        self.assertEqual(1, rc)
+        self.assertIn("rolled back", out.key)
+        self.assertEqual([5.0, 5.0], sleeps)
+
+    def test_confirm_prompt_mode(self):
+        runner = TableRunner()
+        rc, out = self.action(
+            runner, "firewall.confirm_ssh", {"mode": "prompt"}
+        )
+        self.assertEqual(1, rc)
+        self.assertIn("No terminal", out.key)
+        asked = []
+        runner.confirm = lambda m: asked.append(m.key) or True
+        with mock.patch.object(runner, "refresh_sudo", return_value=True):
+            rc, _out = self.action(
+                runner, "firewall.confirm_ssh", {"mode": "prompt"}
+            )
+        self.assertEqual(0, rc)
+        self.assertIn("Open a NEW SSH connection", asked[0])
+        with mock.patch.object(runner, "refresh_sudo", return_value=False):
+            rc, out = self.action(
+                runner, "firewall.confirm_ssh", {"mode": "prompt"}
+            )
+        self.assertEqual(1, rc)
+        self.assertIn("sudo could not be refreshed", out.key)
+        runner.confirm = lambda m: False
+        rc, _out = self.action(
+            runner, "firewall.confirm_ssh", {"mode": "prompt"}
+        )
+        self.assertEqual(1, rc)
+        # Un LocalRunner ne lance pas de connexion SSH.
+        rc, _out = self.action(runner, "firewall.confirm_ssh", {"mode": "ssh"})
+        self.assertEqual(1, rc)
+
+    def test_refresh_sudo(self):
+        self.assertTrue(self.ssh().refresh_sudo())
+        self.assertTrue(R.LocalRunner(dry_run=True).refresh_sudo())
+        popen = FakePopen(default={"rc": 1})
+        local = R.LocalRunner(popen=popen)
+        with mock.patch.object(R.os, "geteuid", return_value=1000):
+            self.assertFalse(local.refresh_sudo())
+        self.assertEqual(["sudo", "-v"], popen.calls[0].argv)
+
+    def ufw_rules(self):
+        return [
+            {
+                "role": "ssh",
+                "action": "allow",
+                "port": 22,
+                "proto": "tcp",
+                "source": None,
+            },
+            {
+                "role": "odoo-closed",
+                "action": "deny",
+                "port": 8069,
+                "proto": "tcp",
+                "source": None,
+            },
+        ]
+
+    def test_ufw_sync_sends_ours_and_reports_kept(self):
+        runner = TableRunner(
+            table=[(["ufw", "show", "added"], (0, "ufw allow 22/tcp\n"))]
+        )
+        events = []
+        rc, _out = self.action(
+            runner,
+            "firewall.ufw_sync",
+            {"rules": self.ufw_rules()},
+            ctx={"emit": events.append},
+        )
+        self.assertEqual(0, rc)
+        self.assertEqual(
+            "ufw allow 22/tcp", events[0]["message"]["params"]["rule"]
+        )
+        script = runner.calls[-1]
+        self.assertTrue(script["sudo"])
+        self.assertEqual(["sh", "-c"], script["argv"][:2])
+        self.assertTrue(
+            script["argv"][2].startswith("set -e; ufw prepend deny")
+        )
+        self.assertNotIn("22", script["argv"][2].split("comment")[0])
+        # Les bannissements de fail2ban repassent au-dessus des nôtres.
+        self.assertTrue(
+            script["argv"][2].endswith(
+                "; systemctl try-restart fail2ban || true"
+            )
+        )
+
+    def test_ufw_sync_conflict_and_in_place(self):
+        runner = TableRunner(
+            table=[(["ufw", "show", "added"], (0, "ufw allow 8069/tcp\n"))]
+        )
+        rc, out = self.action(
+            runner, "firewall.ufw_sync", {"rules": self.ufw_rules()}
+        )
+        self.assertEqual(1, rc)
+        self.assertIn("conflicts", out.key)
+        self.assertEqual(1, len(runner.calls))
+        ours = "ufw allow 22/tcp comment 'erplibre:ssh:allow:tcp/22:any'\n"
+        runner = TableRunner(table=[(["ufw", "show", "added"], (0, ours))])
+        rc, out = self.action(
+            runner, "firewall.ufw_sync", {"rules": self.ufw_rules()[:1]}
+        )
+        self.assertEqual(0, rc)
+        self.assertEqual(
+            "The ERPLibre ufw rules are already in place", out.key
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

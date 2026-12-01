@@ -40,6 +40,8 @@ from . import (
     compose,
     dns_record,
     dockerhub,
+    fail2ban,
+    firewall,
     nginx_vhost,
     odoo_conf,
     tuning,
@@ -50,6 +52,7 @@ from .common import (
     DEFAULT_ODOO_VERSION,
     REDACTED,
     Message,
+    MissingDependency,
     Ports,
     Secret,
     ValidationError,
@@ -73,6 +76,7 @@ from .common import (
 
 if TYPE_CHECKING:  # pragma: no cover - annotations seulement
     from .common import HostFacts
+    from .workspace import HostSecurity
 
 # La racine du checkout qui porte ce moteur : script/deploy_local/plan.py.
 ENGINE_ROOT = os.path.dirname(
@@ -628,6 +632,14 @@ class DeployConfig:
     dns_ipv4: Optional[str] = None
     dns_ipv6: Optional[str] = None
     dns_proxied: bool = False
+    # journal d'Odoo : `log_driver` en docker (None | "journald"),
+    # `logfile` en git ; `log_handler` None laisse la clé intacte
+    log_driver: Optional[str] = None
+    logfile: Optional[str] = None
+    log_handler: Optional[List[str]] = None
+    # sécurité de l'hôte : None n'y touche pas
+    firewall: Optional[firewall.FirewallConfig] = None
+    fail2ban: Optional[fail2ban.Fail2banConfig] = None
 
     # -- défauts --------------------------------------------------------- #
     def normalized(
@@ -686,7 +698,46 @@ class DeployConfig:
             cfg.list_db = cfg.database_list()
         if cfg.ssl_mode == "certbot_dns" and cfg.cloudflare is None:
             cfg.cloudflare = certificate.CloudflareCredential()
+        cfg._normalize_security()
         return cfg
+
+    def _normalize_security(self) -> None:
+        """Les corrections que le pare-feu et fail2ban demandent au
+        workspace déployé, appliquées à sa propre config (décision 13).
+
+        Pare-feu : Docker derrière nginx publié sur 127.0.0.1. fail2ban
+        (prison Odoo) : proxy_mode derrière nginx, pilote journald en
+        Docker, logfile en git premier plan ; un DNS mandaté (CDN) rend
+        l'adresse vue par nginx inutilisable. Les sous-configs sont
+        copiées : la config de l'appelant ne change pas.
+        """
+        if self.firewall is not None:
+            self.firewall = firewall.FirewallConfig.from_dict(
+                self.firewall.to_dict()
+            )
+            if (
+                self.mode == "docker"
+                and self.nginx
+                and self.firewall.docker_bind_loopback
+                and not firewall.is_loopback(self.bind)
+            ):
+                self.bind = "127.0.0.1"
+        if self.fail2ban is None:
+            return
+        f2b = fail2ban.Fail2banConfig.from_dict(self.fail2ban.to_dict())
+        self.fail2ban = f2b
+        if self.dns_proxied:
+            f2b.behind_cdn = True
+        if not f2b.odoo:
+            return
+        if f2b.fix_proxy_mode and self.nginx:
+            self.proxy_mode = True
+        if not f2b.fix_log_source:
+            return
+        if self.mode == "docker":
+            self.log_driver = "journald"
+        elif self.run_mode == "foreground" and not self.logfile:
+            self.logfile = fail2ban.default_logfile(self.workspace)
 
     def database_list(self) -> bool:
         """`list_db`, ou son défaut quand il vaut None.
@@ -769,7 +820,22 @@ class DeployConfig:
             check_line_value(self.admin_passwd.reveal())
         self._validate_web(facts, warnings)
         self._validate_exposure(warnings, strict_exposure)
+        self._validate_security()
         return warnings
+
+    def _validate_security(self) -> None:
+        if self.log_driver not in compose.LOG_DRIVERS:
+            raise ValidationError(
+                "Invalid log driver: {driver}", driver=self.log_driver
+            )
+        if self.logfile:
+            check_abs_path(self.logfile)
+        for handler in self.log_handler or []:
+            check_line_value(str(handler))
+        if self.firewall is not None:
+            self.firewall.validate()
+        if self.fail2ban is not None:
+            self.fail2ban.validate()
 
     def _validate_exposure(self, warnings, strict_exposure: bool) -> None:
         """git et Docker méthode conf : un gestionnaire de bases sans mot de
@@ -975,6 +1041,11 @@ class DeployConfig:
             self.admin_passwd.to_ref() if self.admin_passwd else None
         )
         data["domains"] = list(self.domains)
+        data["log_handler"] = (
+            None if self.log_handler is None else list(self.log_handler)
+        )
+        data["firewall"] = self.firewall.to_dict() if self.firewall else None
+        data["fail2ban"] = self.fail2ban.to_dict() if self.fail2ban else None
         return data
 
     @classmethod
@@ -1017,6 +1088,16 @@ class DeployConfig:
             )
         if "domains" in data:
             data["domains"] = list(data["domains"] or [])
+        if isinstance(data.get("firewall"), dict):
+            data["firewall"] = firewall.FirewallConfig.from_dict(
+                data["firewall"]
+            )
+        if isinstance(data.get("fail2ban"), dict):
+            data["fail2ban"] = fail2ban.Fail2banConfig.from_dict(
+                data["fail2ban"]
+            )
+        if data.get("log_handler") is not None:
+            data["log_handler"] = [str(h) for h in data["log_handler"]]
         return cls(**data)
 
 
@@ -1272,6 +1353,7 @@ def _compose_spec(cfg: DeployConfig, facts, image: str) -> compose.ComposeSpec:
             dbfilter=cfg.dbfilter,
             list_db=cfg.database_list(),
             db_name=cfg.db_name,
+            log_handler=cfg.log_handler,
         )
         channels = _queue_job_channels(cfg.tuning)
         if channels is not None:
@@ -1294,6 +1376,7 @@ def _compose_spec(cfg: DeployConfig, facts, image: str) -> compose.ComposeSpec:
         init_cmd=cfg.init_cmd,
         mount_addons=cfg.mount_addons,
         selinux_label=getattr(facts, "selinux", None) == "enforcing",
+        log_driver=cfg.log_driver,
     ).validate()
 
 
@@ -1513,6 +1596,7 @@ def plan_workspace_docker(cfg: DeployConfig, facts, record=None) -> List[Step]:
             admin_passwd_hash=_admin_hash(cfg),
             db_name=cfg.db_name,
             docker_internal=True,
+            log_handler=cfg.log_handler,
         )
         steps.append(_conf_edit_step(ws + "/odoo.conf", edit))
     steps.append(
@@ -1536,6 +1620,57 @@ def _conf_edit_step(path: str, edit, step_id: str = "conf-edit") -> Step:
             "describe": edit.describe(),
         },
     )
+
+
+def _logfile_steps(logfile: str, user: str, group: Optional[str]):
+    """Le répertoire puis le fichier du journal d'Odoo, à l'utilisateur
+    du service, avant qu'Odoo ne démarre.
+
+    Un répertoire qui existe déjà n'est pas touché (`install -d` en
+    changerait le mode et le propriétaire) ; le fichier est créé vide
+    pour que `fail2ban-client -t` trouve la source de la prison avant le
+    premier démarrage.
+    """
+    logfile = check_abs_path(logfile)
+    user = check_user_name(user)
+    group = check_user_name(group or user)
+    directory = posixpath.dirname(logfile)
+    return [
+        Step(
+            id="logdir",
+            description="Create the Odoo log directory",
+            argv=[
+                "install",
+                "-d",
+                "-m",
+                "0750",
+                "-o",
+                user,
+                "-g",
+                group,
+                directory,
+            ],
+            needs_sudo=True,
+            skip_if=["test", "-d", directory],
+        ),
+        Step(
+            id="logfile-touch",
+            description="Create the Odoo log file",
+            argv=[
+                "install",
+                "-m",
+                "0640",
+                "-o",
+                user,
+                "-g",
+                group,
+                "/dev/null",
+                logfile,
+            ],
+            needs_sudo=True,
+            skip_if=["test", "-e", logfile],
+        ),
+    ]
 
 
 # --------------------------------------------------------------------------- #
@@ -1580,7 +1715,17 @@ def plan_workspace_git(cfg: DeployConfig, facts) -> List[Step]:
         list_db=cfg.database_list(),
         admin_passwd_hash=_admin_hash(cfg),
         db_name=cfg.db_name,
+        logfile=cfg.logfile or None,
+        log_handler=cfg.log_handler,
     )
+    if cfg.logfile:
+        steps.extend(
+            _logfile_steps(
+                cfg.logfile,
+                cfg.service_user or getattr(facts, "user", ""),
+                getattr(facts, "group", None),
+            )
+        )
     steps.append(_conf_edit_step(ws + "/config.conf", edit))
     steps.append(_marker_step(cfg))
     if cfg.run_mode == "systemd":
@@ -1640,13 +1785,32 @@ def plan_deploy(
     token: Optional[Secret] = None,
     record=None,
     nginx_index=None,
+    security: Optional["HostSecurity"] = None,
+    records: Optional[list] = None,
+    defer_security: bool = False,
 ) -> Plan:
     """Le plan d'un nouveau workspace (ou d'un redéploiement par-dessus).
 
     Un port en conflit lève, sauf s'il appartient déjà au workspace
     (`record.ports`, quand il existe). `token` : le jeton Cloudflare résolu
-    par l'appelant pour les sources kdbx et env.
+    par l'appelant pour les sources kdbx et env. `cfg.firewall` et
+    `cfg.fail2ban` ajoutent, après le web, le pare-feu puis fail2ban :
+    ils exigent `security` (l'état de l'hôte lu avec sudo) et `records`
+    (les autres workspaces, seulement signalés s'ils ont une correction à
+    faire).
+
+    `defer_security` : l'aperçu d'un écran qui ne peut pas demander le mot
+    de passe sudo. Sans état lu avec sudo, le pare-feu et fail2ban y sont
+    remplacés par une étape interactive qui l'annonce : le plan part au
+    terminal, qui relit l'état avec sudo et reconstruit le plan complet.
     """
+    deferred = (
+        defer_security
+        and bool(cfg.firewall or cfg.fail2ban)
+        and (security is None or security.firewall.privileged is not True)
+    )
+    if (cfg.firewall or cfg.fail2ban) and security is None and not deferred:
+        raise ValidationError("Read the host security state first")
     cfg = cfg.normalized(facts)
     warnings = cfg.validate(facts)
     _raise_conflicts(check_ports(cfg.ports, facts, others, _own_ports(record)))
@@ -1671,6 +1835,47 @@ def plan_deploy(
         early = [s for s in web if s.id in WEB_PRECHECKS]
         steps = early + steps + [s for s in web if s.id not in WEB_PRECHECKS]
         warnings.extend(web_warnings(cfg, facts, nginx_index))
+    ruleset = None
+    if deferred:
+        steps.append(
+            Step(
+                id="security-deferred",
+                description="Plan the firewall and fail2ban with sudo",
+                kind="message",
+                interactive=True,
+                action_args={
+                    "message": Message(
+                        "The firewall and fail2ban steps need the host state"
+                        " read with sudo: they are planned and shown in the"
+                        " terminal before anything runs"
+                    ).to_dict()
+                },
+            )
+        )
+    elif cfg.firewall is not None:
+        more, notes, ruleset = firewall_steps(
+            cfg.firewall,
+            facts,
+            security,
+            records,
+            pending=cfg,
+            fix_others=False,
+        )
+        steps += more
+        warnings += notes
+    if cfg.fail2ban is not None and not deferred:
+        more, notes = fail2ban_steps(
+            cfg.fail2ban,
+            facts,
+            security,
+            records,
+            pending=cfg,
+            fix_others=False,
+            backend=ruleset.backend if ruleset is not None else None,
+            ruleset=ruleset,
+        )
+        steps += more
+        warnings += notes
     return Plan(
         title="Deploy a workspace",
         target=getattr(facts, "target", "local") or "local",
@@ -1757,6 +1962,13 @@ def config_from_record(record) -> DeployConfig:
         key_path=first.get("key_path")
         if web and ssl_mode == "existing"
         else None,
+        log_driver=settings.get("log_driver") or None
+        if record.mode == "docker"
+        else None,
+        logfile=getattr(record, "logfile", None) or None
+        if record.mode == "git"
+        else None,
+        log_handler=list(getattr(record, "log_handler", None) or []) or None,
     )
     if cfg.ssl_mode == "certbot_dns":
         cfg.cloudflare = certificate.CloudflareCredential()
@@ -1832,13 +2044,18 @@ def plan_configure(
     others: Optional[Dict[int, str]] = None,
     proxy_mode=...,
     bind: Optional[str] = None,
+    log_driver=...,
+    logfile=...,
+    log_handler=...,
 ) -> Plan:
     """Le plan qui ne change QUE ce qui diffère, puis redémarre.
 
-    `...` (dbfilter, list_db, proxy_mode) et None (ports, tuning, image,
-    bind) laissent le réglage tel qu'il est ; `dbfilter=""` retire le
-    filtre. `bind` est l'adresse d'écoute d'Odoo : ERPLIBRE_BIND en
-    Docker, http_interface en git (« 127.0.0.1 » derrière nginx). Docker :
+    `...` (dbfilter, list_db, proxy_mode, log_driver, logfile,
+    log_handler) et None (ports, tuning, image, bind) laissent le réglage
+    tel qu'il est ; `dbfilter=""` retire le filtre, `logfile=""` le
+    fichier de journal, `log_driver=None` revient au pilote du moteur.
+    `bind` est l'adresse d'écoute d'Odoo : ERPLIBRE_BIND en Docker,
+    http_interface en git (« 127.0.0.1 » derrière nginx). Docker :
     .env, puis odoo.conf en méthode conf, puis `up -d` (qui recrée le
     conteneur quand .env change). git : config.conf puis redémarrage du
     service. Des ports qui changent réécrivent chaque vhost GÉRÉ qui
@@ -1861,6 +2078,12 @@ def plan_configure(
         new.proxy_mode = bool(proxy_mode)
     if bind is not None:
         new.bind = check_ip(bind)
+    if log_driver is not ...:
+        new.log_driver = log_driver
+    if logfile is not ...:
+        new.logfile = logfile or None
+    if log_handler is not ...:
+        new.log_handler = None if log_handler is None else list(log_handler)
     warnings = new.validate(facts, strict_exposure=list_db is not ...)
 
     ports_changed = (
@@ -1880,11 +2103,14 @@ def plan_configure(
         list_db=list_db,
         proxy_mode=proxy_mode,
         bind=bind,
+        log_driver=log_driver,
+        logfile=logfile,
+        log_handler=log_handler,
     )
     if new.mode == "docker":
-        steps = _configure_docker_steps(new, facts, record, change)
+        steps = _configure_docker_steps(new, facts, record, change, warnings)
     else:
-        steps = _configure_git_steps(new, change)
+        steps = _configure_git_steps(new, change, facts)
 
     if ports_changed:
         steps.extend(
@@ -1906,8 +2132,9 @@ def plan_configure(
 @dataclass
 class _Change:
     """Ce qu'une reconfiguration change : `...` (dbfilter, list_db,
-    proxy_mode) et None (tuning, image, bind) laissent le réglage en
-    place ; `image` n'est donné que s'il diffère de celui du workspace."""
+    proxy_mode, log_driver, logfile, log_handler) et None (tuning, image,
+    bind) laissent le réglage en place ; `image` n'est donné que s'il
+    diffère de celui du workspace."""
 
     old_ports: Ports
     ports_changed: bool = False
@@ -1917,6 +2144,9 @@ class _Change:
     list_db: object = ...
     proxy_mode: object = ...
     bind: Optional[str] = None
+    log_driver: object = ...
+    logfile: object = ...
+    log_handler: object = ...
 
     def settings_changed(self) -> bool:
         return (
@@ -1924,6 +2154,7 @@ class _Change:
             or self.dbfilter is not ...
             or self.list_db is not ...
             or self.proxy_mode is not ...
+            or self.log_handler is not ...
         )
 
     def conf_edit(self, cfg: DeployConfig, **kw) -> odoo_conf.ConfEdit:
@@ -1937,6 +2168,9 @@ class _Change:
             dbfilter=None if self.dbfilter is ... else self.dbfilter,
             list_db=None if self.list_db is ... else bool(self.list_db),
             admin_passwd_hash=_admin_hash(cfg),
+            log_handler=None
+            if self.log_handler is ...
+            else list(self.log_handler or []),
             **kw,
         )
 
@@ -1968,9 +2202,14 @@ def _configure_env_values(new, facts, record, change) -> Dict[str, object]:
     return values
 
 
-def _configure_docker_steps(new, facts, record, change) -> List[Step]:
-    """.env, docker-compose.yml si sa structure change (xmlrpcs), image
-    tirée, odoo.conf en méthode conf, puis `up -d`."""
+def _configure_docker_steps(
+    new, facts, record, change, warnings: List[Message]
+) -> List[Step]:
+    """.env, docker-compose.yml si sa structure change (xmlrpcs, pilote de
+    journal), image tirée, odoo.conf en méthode conf, puis `up -d`.
+
+    Un pilote de journal à changer dans un compose écrit à la main n'est
+    qu'un avertissement : le reste de la reconfiguration passe."""
     ws = new.workspace
     steps: List[Step] = []
     values = _configure_env_values(new, facts, record, change)
@@ -1981,13 +2220,36 @@ def _configure_docker_steps(new, facts, record, change) -> List[Step]:
                 description="Update the settings in .env",
                 kind="action",
                 action="env.update",
-                action_args={"path": ws + "/.env", "values": values},
+                action_args={
+                    "path": ws + "/.env",
+                    "values": values,
+                    # Aucune de ces clés n'est un secret : l'affichage du
+                    # plan les montre (POSTGRES_PASSWORD n'y est jamais).
+                    "describe": [
+                        "%s=%s" % (k, v) if v is not None else "-" + k
+                        for k, v in values.items()
+                    ],
+                },
             )
         )
     old_ports = change.old_ports
     structural = change.ports_changed and (
         (new.ports.xmlrpcs is None) != (old_ports.xmlrpcs is None)
     )
+    settings = dict(getattr(record, "compose_settings", None) or {})
+    driver_changed = change.log_driver is not ... and (
+        new.log_driver or None
+    ) != (settings.get("log_driver") or None)
+    if driver_changed and not structural:
+        if getattr(record, "compose_managed", None) is True:
+            structural = True
+        else:
+            warnings.append(
+                Message(
+                    "docker-compose.yml was edited by hand: reconfigure only"
+                    " changes .env"
+                )
+            )
     if structural:
         if getattr(record, "compose_managed", None) is not True:
             raise ValidationError(
@@ -2053,17 +2315,29 @@ def _configure_docker_steps(new, facts, record, change) -> List[Step]:
     return steps
 
 
-def _configure_git_steps(new, change) -> List[Step]:
+def _configure_git_steps(new, change, facts=None) -> List[Step]:
     """config.conf, puis le redémarrage du service (ou son rappel en
-    premier plan) quand il a changé."""
+    premier plan) quand il a changé. Un nouveau logfile fait d'abord
+    créer son répertoire et le fichier."""
+    logfile = None if change.logfile is ... else (change.logfile or "")
     edit = change.conf_edit(
         new,
         ports=new.ports if change.ports_changed else None,
         http_interface=new.bind if change.bind is not None else None,
+        logfile=logfile,
     )
     if edit.is_empty():
         return []
-    steps = [_conf_edit_step(new.workspace + "/config.conf", edit)]
+    steps: List[Step] = []
+    if logfile:
+        steps.extend(
+            _logfile_steps(
+                logfile,
+                new.service_user or getattr(facts, "user", ""),
+                getattr(facts, "group", None),
+            )
+        )
+    steps.append(_conf_edit_step(new.workspace + "/config.conf", edit))
     if new.run_mode == "systemd" and new.service_name:
         steps.append(
             Step(
@@ -2971,3 +3245,1291 @@ def plan_renew(
         target=getattr(facts, "target", "local") or "local",
         steps=steps,
     ).validate()
+
+
+# --------------------------------------------------------------------------- #
+# Sécurité de l'hôte : pare-feu et fail2ban
+# --------------------------------------------------------------------------- #
+# Le paquet de chaque outil de pare-feu.
+FIREWALL_PACKAGES = {
+    "ufw": "ufw",
+    "firewalld": "firewalld",
+    "nftables": "nftables",
+}
+_UFW_DEFAULTS = "/etc/default/ufw"
+
+
+def security_fix_warning(path: str) -> Message:
+    """Un autre workspace qu'un déploiement ne corrige pas lui-même."""
+    return Message(
+        "{path} needs a security fix: run Local deploy - Firewall or fail2ban",
+        {"path": path},
+    )
+
+
+def prefix_steps(steps: List[Step], prefix: str) -> List[Step]:
+    """Des copies dont l'id devient « <prefix>-<id> », étapes de retour
+    arrière comprises (récursivement) : deux workspaces corrigés dans un
+    même plan gardent des id distincts."""
+    return [
+        replace(
+            step,
+            id="%s-%s" % (prefix, step.id),
+            on_failure=prefix_steps(step.on_failure, prefix),
+        )
+        for step in steps
+    ]
+
+
+def security_prep_steps(
+    record,
+    facts,
+    prefix: str,
+    *,
+    bind_loopback: bool = False,
+    proxy_mode: bool = False,
+    log_driver: Optional[str] = None,
+    logfile: Optional[str] = None,
+    log_handler: Optional[List[str]] = None,
+) -> Tuple[List[Step], List[Message]]:
+    """Un workspace mis en règle pour le pare-feu ou fail2ban, en UN seul
+    redémarrage à la fin.
+
+    C'est `plan_configure` sur la config du workspace, limité à ce qui
+    est demandé : ERPLIBRE_BIND=127.0.0.1 (`bind_loopback`), proxy_mode
+    (vrai seulement), pilote de journal, logfile, log_handler (None : non
+    touchés). Les id prennent le préfixe `prefix` (« fw-ws1 »,
+    « f2b-ws2 ») : un plan combiné porte les deux.
+    """
+    kw: Dict[str, object] = {}
+    if bind_loopback:
+        kw["bind"] = "127.0.0.1"
+    if proxy_mode:
+        kw["proxy_mode"] = True
+    if log_driver is not None:
+        kw["log_driver"] = log_driver
+    if logfile is not None:
+        kw["logfile"] = logfile
+    if log_handler is not None:
+        kw["log_handler"] = list(log_handler)
+    built = plan_configure(config_from_record(record), facts, record, **kw)
+    warnings = [w for w in built.warnings if w.key != "Nothing to change"]
+    return prefix_steps(built.steps, prefix), warnings
+
+
+def _same_path(a: Optional[str], b: Optional[str]) -> bool:
+    return bool(a and b) and a.rstrip("/") == b.rstrip("/")
+
+
+def _security_items(records, pending) -> List[Tuple[object, object]]:
+    """[(enregistrement, None) | (None, config)] des workspaces docker et
+    git, dans l'ordre des enregistrements ; la config déployée
+    (`pending`) remplace l'enregistrement de même chemin, ou s'ajoute à la
+    fin."""
+    path = getattr(pending, "workspace", None) if pending else None
+    items: List[Tuple[object, object]] = []
+    placed = False
+    for record in records or []:
+        if getattr(record, "mode", None) not in MODES:
+            continue
+        if _same_path(record.path, path):
+            if not placed:
+                items.append((None, pending))
+                placed = True
+            continue
+        items.append((record, None))
+    if pending is not None and not placed:
+        items.append((None, pending))
+    return items
+
+
+def _guard_fire_steps(n: int) -> List[Step]:
+    """Le retour arrière immédiat d'un pare-feu dont une étape gardée a
+    échoué, par le script de remise en état lancé directement : il marche
+    aussi quand le minuteur a déjà tiré. Si sudo -n échoue, le minuteur
+    encore armé le fera."""
+    return [
+        Step(
+            id="fw-guard-fire-%d" % n,
+            description="Roll the firewall back now",
+            argv=firewall.guard_fire_argv(),
+            needs_sudo=True,
+            check=False,
+        ),
+        _message_step(
+            "fw-guard-fired-%d" % n,
+            "The firewall is being rolled back by the SSH guard",
+        ),
+    ]
+
+
+def _guarded(steps: List[Step]) -> List[Step]:
+    """Chaque étape reçoit, après ses propres retours arrière, le
+    déclenchement de la garde (n = rang de l'étape protégée)."""
+    return [
+        replace(step, on_failure=list(step.on_failure) + _guard_fire_steps(n))
+        for n, step in enumerate(steps, 1)
+    ]
+
+
+def _root_write(
+    step_id: str,
+    description: str,
+    path: str,
+    content: str,
+    mode: int = 0o644,
+    backup: bool = True,
+    **params,
+) -> Step:
+    return Step(
+        id=step_id,
+        description=description,
+        params=dict(params),
+        kind="write",
+        write=FileWrite(
+            path=path,
+            content=content,
+            mode=mode,
+            owner="root:root",
+            sudo=True,
+            backup=backup,
+            mkdir_mode=0o755,
+        ),
+    )
+
+
+def _sudo_run(step_id: str, description: str, argv, **kw) -> Step:
+    return Step(
+        id=step_id,
+        description=description,
+        argv=list(argv),
+        needs_sudo=True,
+        **kw,
+    )
+
+
+def _file_restore(step_id: str, description: str, path: str) -> Step:
+    """La sauvegarde de cette application remise en place, ou le fichier
+    neuf retiré (action « file.restore »)."""
+    return Step(
+        id=step_id,
+        description=description,
+        params={"path": path},
+        kind="action",
+        action="file.restore",
+        action_args={"path": path, "link": None, "sudo": True},
+        needs_sudo=True,
+        check=False,
+    )
+
+
+def _guard_setup_steps(backend: str, minutes: int) -> List[Step]:
+    """Scripts, unité de démarrage, instantané, puis le minuteur armé :
+    rien du pare-feu n'a encore changé."""
+    return [
+        _root_write(
+            "fw-snapshot-script",
+            "Write the firewall snapshot script",
+            firewall.SNAPSHOT_SCRIPT_PATH,
+            firewall.render_snapshot_script(backend),
+            mode=0o700,
+            backup=False,
+        ),
+        _root_write(
+            "fw-guard-script",
+            "Write the firewall rollback script",
+            firewall.ROLLBACK_SCRIPT_PATH,
+            firewall.render_rollback_script(backend),
+            mode=0o700,
+            backup=False,
+        ),
+        _root_write(
+            "fw-guard-boot-unit",
+            "Write the boot unit of the SSH guard",
+            firewall.GUARD_BOOT_UNIT_PATH,
+            firewall.render_guard_boot_unit(),
+        ),
+        _sudo_run(
+            "fw-guard-daemon-reload",
+            "Reload systemd",
+            ["systemctl", "daemon-reload"],
+        ),
+        _sudo_run(
+            "fw-guard-boot-enable",
+            "Enable the SSH guard at boot",
+            ["systemctl", "enable", firewall.GUARD_BOOT_UNIT],
+        ),
+        _sudo_run(
+            "fw-snapshot",
+            "Snapshot the firewall configuration",
+            ["/bin/sh", firewall.SNAPSHOT_SCRIPT_PATH],
+        ),
+        _sudo_run(
+            "fw-guard-reset",
+            "Clear a previous SSH guard",
+            firewall.guard_reset_argv(),
+            check=False,
+        ),
+        Step(
+            id="fw-guard-arm",
+            description="Arm the SSH guard ({minutes} min)",
+            params={"minutes": minutes},
+            argv=firewall.guard_arm_argv(minutes),
+            needs_sudo=True,
+        ),
+    ]
+
+
+def _guard_check_step() -> Step:
+    """Arrête le plan, AVANT tout changement de l'outil, quand la garde a
+    déjà tiré (GUARD_PENDING retiré par la remise en état) : appliquer la
+    suite se ferait sans garde. Gardée comme les autres, son échec relance
+    la remise en état, qui repasse le même instantané."""
+    return _sudo_run(
+        "fw-guard-armed",
+        "Check that the SSH guard is still armed",
+        firewall.guard_check_argv(),
+        on_failure=[
+            _message_step(
+                "fw-guard-expired",
+                "The SSH guard expired before the firewall changed: run"
+                " the configuration again",
+            )
+        ],
+    )
+
+
+def _guard_confirm_steps(fw, mode: str) -> List[Step]:
+    """La confirmation par une connexion SSH NEUVE, puis le désarmement ;
+    un désarmement qui trouve la garde déjà déclenchée arrête le plan."""
+    return [
+        Step(
+            id="fw-guard-confirm",
+            description="Confirm SSH access through a new connection",
+            kind="action",
+            action="firewall.confirm_ssh",
+            action_args={
+                "mode": mode,
+                "attempts": 3,
+                "delay": 5,
+                "timeout": 10,
+                "family": firewall.address_family(fw.ssh_server_addr),
+            },
+            interactive=mode == "prompt",
+        ),
+        Step(
+            id="fw-guard-disarm",
+            description="Disarm the SSH guard",
+            argv=firewall.guard_disarm_argv(),
+            needs_sudo=True,
+            on_failure=[
+                _message_step(
+                    "fw-guard-late",
+                    "The SSH guard already rolled the firewall back",
+                )
+            ],
+        ),
+    ]
+
+
+def _status_steps(backend: Optional[str]) -> List[Step]:
+    """L'état de l'outil : « fw-status », ou « fw-status-<n> » quand il
+    faut plusieurs commandes (firewalld)."""
+    if backend not in firewall.BACKENDS:
+        return []
+    argvs = firewall.status_argv(backend)
+    return [
+        _sudo_run(
+            "fw-status" if len(argvs) == 1 else "fw-status-%d" % n,
+            "Show the firewall status",
+            argv,
+            check=False,
+        )
+        for n, argv in enumerate(argvs, 1)
+    ]
+
+
+def _guard_warnings(cfg_guard: bool, mode: str, sec) -> List[Message]:
+    fw = sec.firewall
+    warnings = []
+    if not cfg_guard and mode != "none":
+        warnings.append(
+            Message(
+                "Without the SSH guard, a wrong rule can lock you out of"
+                " the host"
+            )
+        )
+    if (
+        mode == "ssh"
+        and fail2ban.ignores(sec.fail2ban, "sshd", fw.ssh_client) is False
+    ):
+        warnings.append(
+            Message(
+                "fail2ban's sshd jail does not ignore {ip}: failed SSH"
+                " checks may ban you (fail2ban Configure adds it)",
+                {"ip": fw.ssh_client},
+            )
+        )
+    return warnings
+
+
+def _install_steps(
+    facts, step_id: str, packages: List[str], warnings: List[Message]
+) -> List[Step]:
+    warnings.extend(firewall.install_notes(facts, packages))
+    return [
+        Step(
+            id=step_id,
+            description="Install {packages}",
+            params={"packages": " ".join(packages)},
+            argv=firewall.install_argv(facts, packages),
+            needs_sudo=True,
+            timeout=900,
+        )
+    ]
+
+
+def firewall_steps(
+    cfg: "firewall.FirewallConfig",
+    facts,
+    sec: "HostSecurity",
+    records,
+    pending=None,
+    fix_others: bool = True,
+) -> Tuple[List[Step], List[Message], "firewall.RuleSet"]:
+    """(étapes, avertissements, règles) du pare-feu.
+
+    Tout se vérifie avant la première étape : faits lus avec sudo, pas de
+    garde en attente, config, verrouillage SSH, conflit ufw, délai de la
+    garde. Puis : corrections Docker (avant la garde, elles ne touchent
+    pas au pare-feu), règles affichées, installation (hors de la fenêtre
+    de la garde : un apt lent la ferait expirer), garde armée, garde
+    vérifiée encore armée, outil, confirmation par une connexion neuve,
+    activation au démarrage, état enregistré, état affiché. Exception :
+    firewalld par apt, que le paquet démarre ; sa politique et son
+    installation restent dans la fenêtre. Chaque étape entre l'armement
+    et la confirmation déclenche la garde si elle échoue. `pending` : la
+    config déployée, qui remplace l'enregistrement de même chemin.
+    `fix_others` faux : un autre workspace à corriger n'est qu'un
+    avertissement.
+    """
+    fw = sec.firewall
+    target = getattr(facts, "target", "local") or "local"
+    firewall.require_privileged(fw)
+    firewall.require_no_pending_guard(fw)
+    cfg = firewall.FirewallConfig.from_dict(cfg.to_dict()).validate()
+    backend, warnings = firewall.detect_backend(fw, facts, cfg.backend)
+    mode = firewall.guard_mode(target, fw)
+    firewall.check_lockout(cfg, fw, mode, backend)
+    ssh, notes = firewall.ssh_ports(fw, cfg.ssh_ports or None)
+    warnings += notes
+    items = _security_items(records, pending)
+    exposures = [
+        firewall.WorkspaceExposure.from_record(rec, facts)
+        if rec is not None
+        else firewall.WorkspaceExposure.from_config(conf, facts)
+        for rec, conf in items
+    ]
+    ruleset, notes = firewall.build_rules(cfg, fw, backend, exposures, ssh)
+    warnings += notes
+    kept: List[str] = []
+    if backend == "ufw":
+        _send, kept_lines = firewall.ufw_partition(
+            firewall.parse_ufw_added("\n".join(fw.ufw_added)), ruleset.rules
+        )
+        kept = [line.spec for line in kept_lines]
+    guard = cfg.ssh_guard and mode != "none"
+    minutes = firewall.guard_delay(cfg, facts, mode) if guard else 0
+    if guard and not fw.systemd_run:
+        raise ValidationError("The SSH guard needs systemd-run on the host")
+    warnings += _guard_warnings(cfg.ssh_guard, mode, sec)
+
+    # 1. Docker publié sur 127.0.0.1 derrière nginx.
+    steps: List[Step] = []
+    fixes = (
+        firewall.docker_bind_targets(exposures)
+        if cfg.docker_bind_loopback
+        else []
+    )
+    by_path = {rec.path: rec for rec, _conf in items if rec is not None}
+    for k, exposure in enumerate(fixes, 1):
+        record = by_path.get(exposure.path)
+        if record is None:
+            continue
+        if not fix_others:
+            warnings.append(security_fix_warning(record.path))
+            continue
+        prep, notes = security_prep_steps(
+            record, facts, "fw-ws%d" % k, bind_loopback=True
+        )
+        steps += prep
+        warnings += notes
+    # 2. Les règles, lisibles avant tout changement.
+    steps.append(
+        Step(
+            id="fw-rules",
+            description="Show the firewall rules",
+            kind="message",
+            action_args={
+                "message": Message(
+                    "Firewall rules ({backend}): {rules}",
+                    {
+                        "backend": backend,
+                        "rules": "; ".join(ruleset.lines()),
+                    },
+                ).to_dict()
+            },
+        )
+    )
+    running = fw.firewalld_running is True
+    policy = None
+    if backend == "firewalld":
+        policy = firewall.render_firewalld_policy(ruleset)
+    early_policy = (
+        backend == "firewalld"
+        and not firewall.installed(fw, backend)
+        and firewall.package_manager(facts) == "apt"
+    )
+    install: List[Step] = []
+    if not firewall.installed(fw, backend):
+        package = FIREWALL_PACKAGES[backend]
+        if not cfg.install:
+            raise MissingDependency(
+                "{packages} not installed and no known package manager:"
+                " install it first",
+                packages=package,
+            )
+        install = _install_steps(facts, "fw-install", [package], warnings)
+    # 3. L'installation, sauf quand le paquet démarre le pare-feu.
+    if not early_policy:
+        steps += install
+    # 4. La garde, armée avant le premier changement.
+    if guard:
+        steps += _guard_setup_steps(backend, minutes)
+    guarded: List[Step] = []
+    if early_policy:
+        # Le paquet démarre firewalld à l'installation : la politique
+        # doit déjà être là.
+        guarded.append(_firewalld_policy_step(policy))
+        guarded += install
+    # 5-6. L'outil, tant que la garde n'a pas tiré.
+    if guard:
+        guarded.append(_guard_check_step())
+    if backend == "ufw":
+        guarded += _ufw_steps(ruleset)
+    elif backend == "firewalld":
+        same = firewall.installed(fw, backend) and running
+        guarded += _firewalld_steps(
+            policy, running, skip_policy=early_policy, unchanged=same
+        )
+        if getattr(facts, "container_runtime", None) == "docker" or (
+            getattr(facts, "commands", None) or {}
+        ).get("docker"):
+            warnings.append(
+                Message(
+                    "Docker runs on this host: restart Docker if containers"
+                    " lose their network after firewalld starts or reloads"
+                )
+            )
+    else:
+        guarded += _nft_steps(ruleset, fw.nft_path)
+    # 7. Confirmation par une connexion neuve, puis désarmement.
+    if guard:
+        confirm, disarm = _guard_confirm_steps(fw, mode)
+        steps += _guarded(guarded + [confirm])
+        steps.append(disarm)
+    else:
+        steps += guarded
+    # 8-10. Activation au démarrage, état, état affiché. Démarrée
+    # aussi : PartOf et ReloadPropagatedFrom n'atteignent qu'une unité
+    # active, et seule une unité active recharge notre table après un
+    # `flush ruleset` du nftables de la distribution.
+    if backend == "nftables":
+        steps.append(
+            _sudo_run(
+                "fw-nft-enable",
+                "Enable the ERPLibre firewall unit at boot",
+                ["systemctl", "enable", "--now", firewall.NFT_UNIT],
+            )
+        )
+    elif backend == "ufw":
+        # `ufw enable` pose ENABLED=yes, mais seul ufw.service le relit au
+        # démarrage ; Debian et Ubuntu l'activent à l'installation, pas
+        # Arch, Fedora ni openSUSE.
+        steps.append(
+            _sudo_run(
+                "fw-ufw-boot",
+                "Enable ufw at boot",
+                ["systemctl", "enable", "ufw"],
+                skip_if=["systemctl", "is-enabled", "--quiet", "ufw"],
+            )
+        )
+    steps.append(
+        _root_write(
+            "fw-state",
+            "Record the firewall state",
+            firewall.STATE_PATH,
+            firewall.state_content(ruleset, fw, kept),
+            backup=False,
+        )
+    )
+    steps += _status_steps(backend)
+    return steps, warnings, ruleset
+
+
+def _firewalld_policy_step(content: str, **kw) -> Step:
+    return _root_write(
+        "fw-firewalld-policy",
+        "Write the firewalld ERPLibre policy",
+        firewall.FIREWALLD_POLICY_PATH,
+        content,
+        **kw,
+    )
+
+
+def _ufw_steps(ruleset) -> List[Step]:
+    return [
+        Step(
+            id="fw-ufw-sync",
+            description="Synchronise the ERPLibre ufw rules",
+            kind="action",
+            action="firewall.ufw_sync",
+            action_args={"rules": [r.to_dict() for r in ruleset.rules]},
+            needs_sudo=True,
+        ),
+        _sudo_run(
+            "fw-ufw-default",
+            "Deny incoming connections by default",
+            ["ufw", "default", "deny", "incoming"],
+            skip_if=[
+                "grep",
+                "-q",
+                '^DEFAULT_INPUT_POLICY="DROP"',
+                _UFW_DEFAULTS,
+            ],
+        ),
+        # ufw traduit « Status: active » : la sonde le lit en LC_ALL=C.
+        _sudo_run(
+            "fw-ufw-enable",
+            "Enable ufw",
+            ["ufw", "--force", "enable"],
+            skip_if=[
+                "sh",
+                "-c",
+                "LC_ALL=C ufw status | grep -q '^Status: active'",
+            ],
+            skip_if_sudo=True,
+        ),
+    ]
+
+
+def _firewalld_steps(
+    policy: str, running: bool, *, skip_policy: bool, unchanged: bool
+) -> List[Step]:
+    """Politique écrite, vérifiée (retour arrière sur échec), puis
+    rechargée avec fail2ban redémarré (un rechargement perd les
+    bannissements en mémoire), ou firewalld démarré. firewalld installé
+    et actif : une politique inchangée saute tout, rechargement compris."""
+    skip = (
+        {
+            "skip_if": firewall.unchanged_argv(
+                policy, firewall.FIREWALLD_POLICY_PATH
+            ),
+            "skip_if_sudo": True,
+        }
+        if unchanged
+        else {}
+    )
+    steps: List[Step] = []
+    if not skip_policy:
+        policy_step = _firewalld_policy_step(policy)
+        if skip:
+            policy_step = replace(policy_step, **skip)
+        steps.append(policy_step)
+    check = (
+        ["firewall-cmd", "--check-config"]
+        if running
+        else ["firewall-offline-cmd", "--check-config"]
+    )
+    steps.append(
+        _sudo_run(
+            "fw-firewalld-check",
+            "Check the firewalld configuration",
+            check,
+            on_failure=[
+                _file_restore(
+                    "fw-firewalld-restore",
+                    "Restore the previous firewalld policy",
+                    firewall.FIREWALLD_POLICY_PATH,
+                )
+            ],
+            **skip,
+        )
+    )
+    if running:
+        steps.append(
+            _sudo_run(
+                "fw-firewalld-reload",
+                "Reload firewalld",
+                ["firewall-cmd", "--reload"],
+                **skip,
+            )
+        )
+        steps.append(
+            _sudo_run(
+                "fw-firewalld-f2b",
+                "Restart fail2ban to restore its bans",
+                ["systemctl", "try-restart", "fail2ban"],
+                **skip,
+            )
+        )
+    else:
+        steps.append(
+            _sudo_run(
+                "fw-firewalld-start",
+                "Start firewalld",
+                ["systemctl", "enable", "--now", "firewalld"],
+            )
+        )
+    return steps
+
+
+def _nft_steps(ruleset, nft_path: Optional[str]) -> List[Step]:
+    return [
+        _root_write(
+            "fw-nft-file",
+            "Write the nftables ERPLibre table",
+            firewall.NFT_FILE,
+            firewall.render_nftables(ruleset),
+        ),
+        _sudo_run(
+            "fw-nft-check",
+            "Check the nftables table",
+            ["nft", "-c", "-f", firewall.NFT_FILE],
+            on_failure=[
+                _file_restore(
+                    "fw-nft-restore",
+                    "Restore the previous nftables table",
+                    firewall.NFT_FILE,
+                )
+            ],
+        ),
+        _sudo_run(
+            "fw-nft-load",
+            "Load the nftables table",
+            ["nft", "-f", firewall.NFT_FILE],
+        ),
+        _root_write(
+            "fw-nft-unit",
+            "Write the ERPLibre firewall unit",
+            firewall.NFT_UNIT_PATH,
+            firewall.render_nft_unit(nft_path or "/usr/sbin/nft"),
+        ),
+        _sudo_run(
+            "fw-nft-daemon-reload",
+            "Reload systemd",
+            ["systemctl", "daemon-reload"],
+        ),
+    ]
+
+
+def _security_plan(title: str, facts, steps, warnings, config=None) -> Plan:
+    return Plan(
+        title=title,
+        target=getattr(facts, "target", "local") or "local",
+        steps=steps,
+        warnings=warnings,
+        config=config,
+    ).validate()
+
+
+def plan_firewall(
+    cfg: "firewall.FirewallConfig", facts, sec: "HostSecurity", records
+) -> Plan:
+    """Le pare-feu de l'hôte configuré pour tous ses workspaces."""
+    steps, warnings, _ruleset = firewall_steps(cfg, facts, sec, records)
+    return _security_plan(
+        "Configure the firewall",
+        facts,
+        steps,
+        warnings,
+        {"firewall": cfg.to_dict()},
+    )
+
+
+def _keeps_ssh(fw, backend: str, state: dict, ssh: List[int]) -> bool:
+    """Le retrait garde-t-il nos règles ssh ? Oui quand l'outil reste
+    actif après lui (nous ne l'avons pas activé), que l'entrée reste
+    refusée par défaut et qu'aucune règle étrangère n'ouvre déjà SSH à
+    tous : sans elles, le refus par défaut fermerait SSH."""
+    if backend == "nftables":
+        return False
+    if state.get("enabled_by_us"):
+        return False
+    if backend == "firewalld":
+        if fw.firewalld_running is not True:
+            return False
+        if (fw.firewalld_zone_target or "").upper() == "ACCEPT":
+            return False
+    if backend == "ufw":
+        previous = state.get("previous_default_incoming")
+        if previous not in (None, "deny", "reject"):
+            return False
+    return firewall.foreign_ssh_open(fw, backend, ssh) is not True
+
+
+def plan_firewall_remove(facts, sec: "HostSecurity") -> Plan:
+    """Nos règles retirées, l'outil remis comme nous l'avons trouvé, sous
+    la même garde SSH que la configuration."""
+    fw = sec.firewall
+    firewall.require_privileged(fw)
+    firewall.require_no_pending_guard(fw)
+    state = dict(fw.state or {})
+    backend = state.get("backend")
+    warnings: List[Message] = []
+    if backend not in firewall.BACKENDS:
+        backend, warnings = firewall.detect_backend(fw, facts, "auto")
+        state = {}
+    target = getattr(facts, "target", "local") or "local"
+    mode = firewall.guard_mode(target, fw)
+    guard = mode != "none"
+    minutes = 0
+    if guard:
+        minutes = firewall.guard_delay(firewall.FirewallConfig(), facts, mode)
+        if not fw.systemd_run:
+            raise ValidationError(
+                "The SSH guard needs systemd-run on the host"
+            )
+    ssh = [int(p) for p in state.get("ssh_ports") or []]
+    if not ssh:
+        ssh, _notes = firewall.ssh_ports(fw)
+    ssh_rules = [r for r in firewall.state_rules(state) if r.role == "ssh"]
+    keep = bool(ssh_rules) and _keeps_ssh(fw, backend, state, ssh)
+    if keep:
+        warnings.append(
+            Message(
+                "SSH stays open by the ERPLibre rule; remove it by hand if"
+                " another rule covers it"
+            )
+        )
+    kept = firewall.RuleSet(backend, ssh, ssh_rules, web=False)
+    steps: List[Step] = []
+    if guard:
+        steps += _guard_setup_steps(backend, minutes)
+    guarded: List[Step] = []
+    enabled_by_us = bool(state.get("enabled_by_us"))
+    if backend == "ufw":
+        guarded.append(
+            Step(
+                id="fw-ufw-delete",
+                description="Remove the ERPLibre ufw rules",
+                kind="action",
+                action="firewall.ufw_sync",
+                action_args={
+                    "rules": [r.to_dict() for r in ssh_rules] if keep else []
+                },
+                needs_sudo=True,
+            )
+        )
+        previous = state.get("previous_default_incoming")
+        if previous and previous != "deny":
+            guarded.append(
+                _sudo_run(
+                    "fw-ufw-default-restore",
+                    "Restore the default incoming policy",
+                    ["ufw", "default", str(previous), "incoming"],
+                )
+            )
+        if enabled_by_us:
+            guarded.append(
+                _sudo_run(
+                    "fw-ufw-disable",
+                    "Disable ufw",
+                    ["ufw", "--force", "disable"],
+                )
+            )
+    elif backend == "firewalld":
+        if keep:
+            guarded.append(
+                _firewalld_policy_step(firewall.render_firewalld_policy(kept))
+            )
+        else:
+            guarded.append(
+                _sudo_run(
+                    "fw-firewalld-remove",
+                    "Remove the firewalld ERPLibre policy",
+                    ["rm", "-f", "--", firewall.FIREWALLD_POLICY_PATH],
+                )
+            )
+        if enabled_by_us:
+            guarded.append(
+                _sudo_run(
+                    "fw-firewalld-stop",
+                    "Stop firewalld",
+                    ["systemctl", "disable", "--now", "firewalld"],
+                )
+            )
+        elif fw.firewalld_running is True:
+            guarded.append(
+                _sudo_run(
+                    "fw-firewalld-reload",
+                    "Reload firewalld",
+                    ["firewall-cmd", "--reload"],
+                )
+            )
+            guarded.append(
+                _sudo_run(
+                    "fw-firewalld-f2b",
+                    "Restart fail2ban to restore its bans",
+                    ["systemctl", "try-restart", "fail2ban"],
+                )
+            )
+    else:
+        guarded += [
+            _sudo_run(
+                "fw-nft-disable",
+                "Disable the ERPLibre firewall unit",
+                ["systemctl", "disable", "--now", firewall.NFT_UNIT],
+                check=False,
+            ),
+            _sudo_run(
+                "fw-nft-delete",
+                "Delete the nftables table",
+                ["nft", "delete", "table", "inet", firewall.NFT_TABLE],
+                check=False,
+            ),
+            _sudo_run(
+                "fw-nft-remove",
+                "Remove the nftables files",
+                ["rm", "-f", "--", firewall.NFT_FILE, firewall.NFT_UNIT_PATH],
+            ),
+            _sudo_run(
+                "fw-nft-daemon-reload",
+                "Reload systemd",
+                ["systemctl", "daemon-reload"],
+            ),
+        ]
+    if guard:
+        confirm, disarm = _guard_confirm_steps(fw, mode)
+        steps += _guarded(guarded + [confirm])
+        steps.append(disarm)
+        steps += [
+            _sudo_run(
+                "fw-guard-boot-disable",
+                "Disable the SSH guard at boot",
+                ["systemctl", "disable", firewall.GUARD_BOOT_UNIT],
+                check=False,
+            ),
+            _sudo_run(
+                "fw-guard-boot-remove",
+                "Remove the SSH guard files",
+                [
+                    "rm",
+                    "-f",
+                    "--",
+                    firewall.GUARD_BOOT_UNIT_PATH,
+                    firewall.SNAPSHOT_SCRIPT_PATH,
+                    firewall.ROLLBACK_SCRIPT_PATH,
+                ],
+            ),
+            _sudo_run(
+                "fw-guard-daemon-reload-end",
+                "Reload systemd",
+                ["systemctl", "daemon-reload"],
+            ),
+        ]
+    else:
+        steps += guarded
+    if keep:
+        steps.append(
+            _root_write(
+                "fw-state",
+                "Record the firewall state",
+                firewall.STATE_PATH,
+                firewall.state_content(kept, fw, []),
+                backup=False,
+            )
+        )
+    else:
+        steps.append(
+            _sudo_run(
+                "fw-state-remove",
+                "Remove the firewall state",
+                ["rm", "-f", "--", firewall.STATE_PATH],
+            )
+        )
+    return _security_plan(
+        "Remove the ERPLibre firewall rules", facts, steps, warnings
+    )
+
+
+def plan_firewall_rollback(facts, sec: "HostSecurity") -> Plan:
+    """La remise en état d'une garde en attente, tout de suite.
+
+    Le script lancé directement marche même quand l'unité transitoire a
+    disparu (redémarrage) ; le marqueur `fired` prouve qu'il a tourné.
+    """
+    fw = sec.firewall
+    firewall.require_privileged(fw)
+    if fw.rollback_armed is not True and fw.guard_pending is not True:
+        raise ValidationError("No SSH guard is pending")
+    steps = [
+        _sudo_run(
+            "fw-guard-fire",
+            "Roll the firewall back now",
+            ["/bin/sh", firewall.ROLLBACK_SCRIPT_PATH],
+        ),
+        _sudo_run(
+            "fw-guard-stop",
+            "Stop the SSH guard timer",
+            ["systemctl", "stop", firewall.GUARD_UNIT + ".timer"],
+            check=False,
+        ),
+        _sudo_run(
+            "fw-guard-check",
+            "Check that the firewall was rolled back",
+            ["test", "-e", firewall.GUARD_FIRED],
+        ),
+    ]
+    steps += _status_steps(firewall.shown_backend(fw))
+    return _security_plan("Roll the firewall back now", facts, steps, [])
+
+
+# fail2ban ------------------------------------------------------------------ #
+def odoo_ports_closed(target, fw, ruleset=None) -> bool:
+    """Les ports Odoo de `target` (OdooTarget) sont-ils injoignables sans
+    nginx ? La décision 15, partagée par le plan, le menu et l'assistant.
+
+    Fermés : Odoo en boucle locale, ou chaque port refusé par nos règles
+    actives (`fw`) ou par celles du même plan (`ruleset`). Une publication
+    Docker rootful passe à côté du pare-feu : ses règles ne la ferment
+    pas.
+    """
+    if not target.public_bind:
+        return True
+    if target.mode == "docker" and target.rootless is not True:
+        return False
+    ports = set(target.ports)
+    if not ports:
+        return False
+    planned = set()
+    if ruleset is not None:
+        planned = {
+            r.port
+            for r in ruleset.rules
+            if r.role == "odoo-closed" and r.action == "deny"
+        }
+    return ports <= set(firewall.closed_ports(fw)) or ports <= planned
+
+
+def _f2b_targets(records, pending, facts, sec, ruleset):
+    """[(cible, enregistrement ou None)] des workspaces ; `ports_closed`
+    posé par odoo_ports_closed."""
+    taken: List[str] = []
+    out = []
+    for rec, conf in _security_items(records, pending):
+        if rec is not None:
+            target = fail2ban.OdooTarget.from_record(rec, facts, taken)
+        else:
+            target = fail2ban.OdooTarget.from_config(conf, facts, taken)
+        taken.append(target.name)
+        target.ports_closed = odoo_ports_closed(target, sec.firewall, ruleset)
+        out.append((target, rec))
+    return out
+
+
+_F2B_WRITES = {
+    fail2ban.ODOO_FILTER_PATH: (
+        "f2b-filter",
+        "Write the Odoo fail2ban filter",
+    ),
+    fail2ban.HOST_JAIL_PATH: (
+        "f2b-jail-host",
+        "Write the host fail2ban jails",
+    ),
+    fail2ban.SERVER_LOCAL_PATH: (
+        "f2b-local",
+        "Write the fail2ban database setting",
+    ),
+}
+
+
+def _f2b_write_steps(files) -> List[Step]:
+    steps = []
+    odoo = 0
+    for managed in files:
+        if managed.path in _F2B_WRITES:
+            step_id, description = _F2B_WRITES[managed.path]
+            steps.append(
+                _root_write(
+                    step_id, description, managed.path, managed.content
+                )
+            )
+            continue
+        odoo += 1
+        steps.append(
+            _root_write(
+                "f2b-jail-odoo-%d" % odoo,
+                "Write the fail2ban jail {jail}",
+                managed.path,
+                managed.content,
+                jail=(managed.jails or [posixpath.basename(managed.path)])[0],
+            )
+        )
+    return steps
+
+
+def fail2ban_steps(
+    cfg: "fail2ban.Fail2banConfig",
+    facts,
+    sec: "HostSecurity",
+    records,
+    pending=None,
+    fix_others: bool = True,
+    backend: Optional[str] = None,
+    ruleset: Optional["firewall.RuleSet"] = None,
+) -> Tuple[List[Step], List[Message]]:
+    """(étapes, avertissements) de fail2ban.
+
+    `backend`/`ruleset` : le pare-feu configuré dans le même plan (choix
+    de la banaction, ports Odoo fermés). Ordre : corrections des
+    workspaces, fichiers écrits AVANT les paquets (le paquet démarre le
+    service à l'installation), python3-systemd avant fail2ban, journal de
+    recidive créé, `fail2ban-client -t` (retour arrière des fichiers sur
+    échec), activation, rechargement, état.
+    """
+    cfg = fail2ban.Fail2banConfig.from_dict(cfg.to_dict()).validate()
+    f2b = sec.fail2ban
+    fw = sec.firewall
+    fail2ban.check_version(f2b)
+    pair, extra, warnings = fail2ban.choose_banaction(cfg, f2b, fw, backend)
+    ssh, _notes = firewall.ssh_ports(fw)
+    pending_path = getattr(pending, "workspace", None) if pending else None
+    steps: List[Step] = []
+    targets = []
+    untouched: List[str] = []
+    k = 0
+    for target, record in _f2b_targets(records, pending, facts, sec, ruleset):
+        source = (
+            fail2ban.odoo_source(cfg, target, f2b)
+            if cfg.odoo
+            else fail2ban.LogSource("none")
+        )
+        needs = source.kind != "none" and bool(source.fixes)
+        if not needs or _same_path(target.path, pending_path):
+            targets.append(target)
+            continue
+        if record is None:
+            continue
+        if not fix_others:
+            # Sa prison actuelle, s'il en a une, reste telle quelle.
+            warnings.append(security_fix_warning(target.path))
+            untouched.append("%s/%s.conf" % (fail2ban.JAIL_DIR, target.jail()))
+            continue
+        k += 1
+        targets.append(target)
+        prep, notes = security_prep_steps(
+            record,
+            facts,
+            "f2b-ws%d" % k,
+            proxy_mode="proxy_mode" in source.fixes,
+            log_driver="journald" if "log_driver" in source.fixes else None,
+            logfile=source.logpath if "logfile" in source.fixes else None,
+            log_handler=list(target.log_handler) + [fail2ban.ODOO_LOG_HANDLER]
+            if "log_handler" in source.fixes
+            else None,
+        )
+        steps += prep
+        warnings += notes
+    nginx_planned = bool(getattr(pending, "nginx", None))
+    files, stale, notes = fail2ban.build_files(
+        cfg,
+        f2b,
+        pair,
+        targets,
+        ssh,
+        firewall.operator_ip(fw),
+        nginx_planned=nginx_planned,
+    )
+    warnings += notes
+    stale = [p for p in stale if p not in untouched]
+    written = _f2b_write_steps(files)
+    steps += written
+    if stale:
+        steps.append(
+            _sudo_run(
+                "f2b-prune",
+                "Remove stale ERPLibre fail2ban files",
+                ["rm", "-f", "--"] + list(stale),
+            )
+        )
+    journal = any("backend = systemd" in f.content for f in files)
+    if journal and f2b.systemd_module is not True and cfg.install:
+        steps += _install_steps(
+            facts, "f2b-install-journal", ["python3-systemd"], warnings
+        )
+    if not f2b.installed:
+        if not cfg.install:
+            raise MissingDependency(
+                "{packages} not installed and no known package manager:"
+                " install it first",
+                packages="fail2ban",
+            )
+        steps += _install_steps(
+            facts, "f2b-install", ["fail2ban"] + list(extra), warnings
+        )
+    elif extra and cfg.install:
+        steps += _install_steps(facts, "f2b-install", list(extra), warnings)
+    logpath = fail2ban.recidive_logpath(cfg, f2b)
+    if logpath is not None:
+        steps.append(
+            _sudo_run(
+                "f2b-recidive-log",
+                "Create the fail2ban log file",
+                [
+                    "sh",
+                    "-c",
+                    '[ -e "$1" ] || { install -m 0600 /dev/null "$1" && {'
+                    " command -v restorecon >/dev/null && restorecon"
+                    ' "$1" || true; }; }',
+                    "sh",
+                    logpath,
+                ],
+            )
+        )
+    host_jails = next(
+        (f.jails for f in files if f.path == fail2ban.HOST_JAIL_PATH), []
+    )
+    if nginx_planned and "nginx-botsearch" in host_jails:
+        # nginx crée le journal d'erreur du vhost à son rechargement ; un
+        # fichier vide garantit que le motif désigne quelque chose.
+        steps.append(
+            _sudo_run(
+                "f2b-nginx-log",
+                "Create the nginx error log",
+                [
+                    "sh",
+                    "-c",
+                    'for f in $1; do [ -e "$f" ] && exit 0; done;'
+                    ' mkdir -p "${2%/*}" && install -m 0640 /dev/null "$2"',
+                    "sh",
+                    fail2ban.NGINX_ERROR_LOG,
+                    "/var/log/nginx/error.log",
+                ],
+            )
+        )
+    steps.append(
+        _sudo_run(
+            "f2b-test",
+            "Test the fail2ban configuration",
+            fail2ban.test_argv(),
+            on_failure=[
+                _file_restore(
+                    "f2b-restore-%d" % n,
+                    "Restore {path}",
+                    step.write.path,
+                )
+                for n, step in enumerate(written, 1)
+            ],
+        )
+    )
+    steps.append(
+        _sudo_run(
+            "f2b-enable",
+            "Enable fail2ban at boot",
+            ["systemctl", "enable", "fail2ban"],
+        )
+    )
+    steps.append(
+        _sudo_run(
+            "f2b-reload",
+            "Reload fail2ban",
+            ["systemctl", "reload-or-restart", "fail2ban"],
+        )
+    )
+    steps.append(_f2b_status_step())
+    return steps, warnings
+
+
+def _f2b_status_step() -> Step:
+    return _sudo_run(
+        "f2b-status",
+        "Show the fail2ban status",
+        ["fail2ban-client", "status"],
+        check=False,
+    )
+
+
+def plan_fail2ban(
+    cfg: "fail2ban.Fail2banConfig", facts, sec: "HostSecurity", records
+) -> Plan:
+    """Les prisons de l'hôte et de chaque workspace."""
+    steps, warnings = fail2ban_steps(cfg, facts, sec, records)
+    return _security_plan(
+        "Configure fail2ban",
+        facts,
+        steps,
+        warnings,
+        {"fail2ban": cfg.to_dict()},
+    )
+
+
+def plan_fail2ban_remove(facts, sec: "HostSecurity") -> Plan:
+    """Nos fichiers retirés, la configuration testée puis rechargée."""
+    f2b = sec.fail2ban
+    managed = list(f2b.managed_files or [])
+    warnings: List[Message] = []
+    if not managed:
+        steps = [
+            _message_step(
+                "f2b-nothing", "No ERPLibre fail2ban file on the host"
+            )
+        ]
+        return _security_plan(
+            "Remove the ERPLibre fail2ban jails", facts, steps, warnings
+        )
+    if (
+        fail2ban.HOST_JAIL_PATH in managed
+        and f2b.auth_log is None
+        and f2b.journal
+    ):
+        warnings.append(
+            Message(
+                "The stock sshd jail reads a log file that does not exist"
+                " here: fail2ban may not start; keep the ERPLibre sshd jail"
+            )
+        )
+    steps = [
+        _sudo_run(
+            "f2b-remove",
+            "Remove the ERPLibre fail2ban files",
+            ["rm", "-f", "--"] + managed,
+        ),
+        _sudo_run(
+            "f2b-test", "Test the fail2ban configuration", fail2ban.test_argv()
+        ),
+        _sudo_run(
+            "f2b-reload",
+            "Reload fail2ban",
+            ["systemctl", "reload-or-restart", "fail2ban"],
+        ),
+    ]
+    return _security_plan(
+        "Remove the ERPLibre fail2ban jails", facts, steps, warnings
+    )
+
+
+def plan_unban(facts, ip: str, jail: Optional[str] = None) -> Plan:
+    """`ip` débannie de toutes les prisons, ou de la seule `jail`."""
+    argv = fail2ban.unban_argv(ip, jail)
+    steps = [
+        Step(
+            id="f2b-unban",
+            description="Unban {ip}",
+            params={"ip": argv[-1]},
+            argv=argv,
+            needs_sudo=True,
+        ),
+        _f2b_status_step(),
+    ]
+    return _security_plan("Unban an IP address", facts, steps, [])

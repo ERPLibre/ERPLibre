@@ -17,7 +17,8 @@ Les clés se lisent dans l'arbre syntaxique des fichiers :
 - l'argument `key`, `description` ou `title` d'une fonction des mêmes
   fichiers qui le transmet (`record.warn(clé)`, `_message_step(id, clé)`) ;
 - les valeurs des tables de libellés (`_SERVICE_TITLES`, `SSL_CHOICES`,
-  `_SHARED_KEYS`).
+  `_SHARED_KEYS`), et le libellé, second élément, des valeurs (id, clé) de
+  `_F2B_WRITES`.
 """
 
 import ast
@@ -70,7 +71,7 @@ PAS_DES_CLES = {
     "_append",
 }
 # Les tables dont les valeurs passent par t().
-TABLES = {"_SERVICE_TITLES", "SSL_CHOICES", "_SHARED_KEYS"}
+TABLES = {"_SERVICE_TITLES", "SSL_CHOICES", "_SHARED_KEYS", "_F2B_WRITES"}
 # La description d'argparse : l'aide de la CLI reste en anglais.
 HORS_TRADUCTION = {
     "ERPLibre local deployment engine (Docker or git clone, nginx, SSL),"
@@ -136,6 +137,9 @@ def _cles_des_tables(noeud):
         for valeur in noeud.value.values:
             if _texte(valeur):
                 yield _texte(valeur)
+            elif isinstance(valeur, ast.Tuple) and len(valeur.elts) == 2:
+                if _texte(valeur.elts[1]):
+                    yield _texte(valeur.elts[1])
     elif isinstance(noeud.value, ast.Tuple):
         for paire in noeud.value.elts:
             if isinstance(paire, ast.Tuple) and len(paire.elts) == 2:
@@ -178,6 +182,8 @@ class TestTraductionsDuDeploiementLocal(unittest.TestCase):
         self.assertIn(
             "Compose project {name} is also used by {path}", self.cles
         )
+        # Une table dont la valeur est un couple (id d'étape, clé).
+        self.assertIn("Write the host fail2ban jails", self.cles)
 
     def test_chaque_cle_a_sa_traduction(self):
         manques = sorted(

@@ -31,7 +31,15 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import certificate, compose, dockerhub, nginx_vhost, odoo_conf
+from . import (
+    certificate,
+    compose,
+    dockerhub,
+    fail2ban,
+    firewall,
+    nginx_vhost,
+    odoo_conf,
+)
 from .common import (
     DEFAULT_ODOO_VERSION,
     PORT_ROLES,
@@ -39,6 +47,7 @@ from .common import (
     Capture,
     HostFacts,
     Message,
+    ValidationError,
     compose_project_name,
     json_safe,
     odoo_major,
@@ -78,6 +87,7 @@ COMPOSE_SETTINGS = (
     "pip_extra_erplibre",
     "init_cmd",
     "env_refs",
+    "log_driver",
 )
 MODES = ("docker", "git")
 ODOO_DIR_RE = re.compile(r"^odoo\d+\.\d+$")
@@ -320,6 +330,12 @@ class WorkspaceRecord:
     db_name: Optional[str] = None
     run_mode: Optional[str] = None
     service: Optional[Dict[str, object]] = None
+    # Journal d'Odoo (config.conf, odoo.conf, ou arguments en méthode
+    # compose) : d'où la prison fail2ban du workspace lit ses échecs.
+    logfile: Optional[str] = None
+    log_level: Optional[str] = None
+    log_handler: List[str] = field(default_factory=list)
+    syslog: Optional[bool] = None
     nginx: List[Dict[str, object]] = field(default_factory=list)
     domains: List[str] = field(default_factory=list)
     certificates: List[Dict[str, object]] = field(default_factory=list)
@@ -364,6 +380,7 @@ class WorkspaceRecord:
         for role, value in (data.get("ports") or {}).items():
             ports[role] = _to_int(value)
         kwargs["ports"] = ports
+        kwargs["log_handler"] = [str(h) for h in data.get("log_handler") or []]
         return cls(**kwargs)
 
 
@@ -870,6 +887,10 @@ def _apply_conf_summary(record: WorkspaceRecord, summary: dict) -> None:
     record.list_db = _to_bool(summary.get("list_db"))
     record.proxy_mode = _to_bool(summary.get("proxy_mode"))
     record.db_name = summary.get("db_name") or None
+    record.logfile = summary.get("logfile") or None
+    record.log_level = summary.get("log_level") or None
+    record.log_handler = list(summary.get("log_handler") or [])
+    record.syslog = _to_bool(summary.get("syslog"))
 
 
 def _check_admin_passwd(
@@ -1073,6 +1094,10 @@ def _read_docker(
         record.list_db = _to_bool(summary.get("list_db"))
         record.proxy_mode = _to_bool(summary.get("proxy_mode"))
         record.db_name = flags.get("database") or flags.get("d") or None
+        record.logfile = flags.get("logfile") or None
+        record.log_level = flags.get("log_level") or None
+        record.log_handler = list(summary.get("log_handler") or [])
+        record.syslog = True if "syslog" in flags else None
 
     if not record.compose_managed:
         record.warn(
@@ -1366,3 +1391,124 @@ def cross_warnings(records: List[WorkspaceRecord]) -> None:
                     "Several queue_job runners watch the same PostgreSQL:"
                     " set db_name"
                 )
+
+
+# --------------------------------------------------------------------------- #
+# Sécurité de l'hôte
+# --------------------------------------------------------------------------- #
+@dataclass
+class HostSecurity:
+    """Le pare-feu et fail2ban de l'hôte, lus une fois pour tous les
+    workspaces.
+
+    `backend` : l'outil que `detect_backend` choisirait (None quand il
+    refuse : deux pare-feu actifs, rien d'installable). `active` : cet
+    outil filtre-t-il (None : indéterminé). `alerts` : les ports Odoo
+    joignables sans nginx alors que nginx est devant.
+    """
+
+    firewall: "firewall.FirewallFacts"
+    fail2ban: "fail2ban.Fail2banFacts"
+    backend: Optional[str] = None
+    active: Optional[bool] = None
+    alerts: List[Message] = field(default_factory=list)
+
+    def lines(self) -> List[Message]:
+        """L'état du pare-feu, celui de fail2ban, puis les alertes."""
+        return (
+            firewall.status_lines(self.firewall)
+            + fail2ban.status_lines(self.fail2ban)
+            + list(self.alerts)
+        )
+
+    def to_dict(self) -> dict:
+        return json_safe(
+            {
+                "firewall": self.firewall.to_dict(),
+                "fail2ban": self.fail2ban.to_dict(),
+                "backend": self.backend,
+                "active": self.active,
+                "alerts": [m.to_dict() for m in self.alerts],
+                "lines": [m.to_dict() for m in self.lines()],
+            }
+        )
+
+
+def exposure_alerts(
+    records: List[WorkspaceRecord],
+    fw: "firewall.FirewallFacts",
+    facts: Optional[HostFacts] = None,
+) -> List[Message]:
+    """Un message par port Odoo exposé d'un workspace derrière nginx.
+
+    Docker publié hors bouclage par un moteur rootful : la publication
+    passe à côté du pare-feu, l'alerte vaut quel que soit son état. git, ou
+    moteur rootless : une écoute hors bouclage sur un port du workspace
+    que nos règles actives ne ferment pas. Chaque message porte `path`,
+    pour qu'une vue n'affiche que ceux de son workspace.
+    """
+    closed = set(firewall.closed_ports(fw))
+    alerts: List[Message] = []
+    for record in records or []:
+        if record.mode not in MODES or not record.nginx:
+            continue
+        exposure = firewall.WorkspaceExposure.from_record(record, facts)
+        if exposure.mode == "docker" and exposure.bypasses_firewall():
+            if not exposure.public():
+                continue
+            for port in exposure.ports:
+                alerts.append(
+                    Message(
+                        "Odoo port {port} of {path} is published on"
+                        " {address} although nginx is in front (the"
+                        " container engine bypasses the firewall)",
+                        {
+                            "port": port,
+                            "path": record.path,
+                            "address": exposure.bind or "0.0.0.0",
+                        },
+                    )
+                )
+            continue
+        seen = set()
+        for address, port in fw.listen or []:
+            if port not in exposure.ports or port in closed:
+                continue
+            if firewall.is_loopback(address) or (address, port) in seen:
+                continue
+            seen.add((address, port))
+            alerts.append(
+                Message(
+                    "Odoo port {port} of {path} listens on {address}"
+                    " although nginx is in front",
+                    {"port": port, "path": record.path, "address": address},
+                )
+            )
+    return alerts
+
+
+def host_security(
+    runner,
+    records: List[WorkspaceRecord],
+    facts: HostFacts,
+    privileged: bool = False,
+) -> HostSecurity:
+    """Les sondes du pare-feu et de fail2ban, puis les alertes.
+
+    `privileged` lance les sondes sous sudo (menu et CLI qui vont
+    configurer) ; sans lui, rien ne demande de mot de passe et ce qui
+    exige root reste None.
+    """
+    fw = firewall.gather(runner, privileged=privileged)
+    f2b = fail2ban.gather(runner, privileged=privileged)
+    try:
+        backend, _notes = firewall.detect_backend(fw, facts, "auto")
+    except ValidationError:
+        backend = None
+    return HostSecurity(
+        firewall=fw,
+        fail2ban=f2b,
+        backend=backend,
+        active=firewall.is_active(fw, backend) if backend else None,
+        alerts=exposure_alerts(records, fw, facts),
+    )

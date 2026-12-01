@@ -18,7 +18,13 @@ import unittest
 from unittest import mock
 
 from script.deploy_local import __main__ as cli
-from script.deploy_local import common, dockerhub, workspace
+from script.deploy_local import (
+    common,
+    dockerhub,
+    fail2ban,
+    firewall,
+    workspace,
+)
 from script.deploy_local import plan as P
 from script.deploy_local import runner as R
 from script.deploy_local.common import Secret
@@ -459,6 +465,199 @@ class TestShortcuts(CliCase):
         self.assertEqual(rc, 0, err)
         self.assertIn("env.update", out)
         self.assertNotIn("ERPLIBRE_HTTP_PORT", out)
+
+
+FW_PROBE = """\
+priv=1
+ufw=1
+ufw_version=0.36.2
+ufw_enabled=0
+ufw_active=0
+ufw_default_in=DROP
+nft=1
+systemd_run=1
+sshd_t_port=22
+rollback_armed={armed}
+ssh_connection=192.0.2.10 50022 198.51.100.7 22
+"""
+
+
+def a_security(armed=0):
+    return workspace.HostSecurity(
+        firewall=firewall.parse_probe(FW_PROBE.format(armed=armed)),
+        fail2ban=fail2ban.Fail2banFacts(
+            privileged=True,
+            installed=True,
+            version="1.0.2",
+            running=False,
+            journal=True,
+            systemd_module=True,
+        ),
+    )
+
+
+class TestSecurityCommands(CliCase):
+    def setUp(self):
+        super().setUp()
+        self.security = a_security()
+        patcher = mock.patch.object(
+            workspace, "host_security", side_effect=self.read_security
+        )
+        self.host_security = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def read_security(self, runner, records, facts, privileged=False):
+        return self.security
+
+    def test_firewall_plan_dry_run(self):
+        rc, out, err = self.main("--dry-run", "firewall", "plan")
+        self.assertEqual(0, rc, err)
+        self.assertIn("Configure the firewall", out)
+        self.assertIn("Arm the SSH guard (5 min)", out)
+        self.assertIn("[in the terminal]", out)
+        self.assertTrue(self.host_security.call_args.kwargs["privileged"])
+        self.assertEqual([], self.runner.applied)
+
+    def test_firewall_flags_override_the_config_file(self):
+        path = self.config(
+            firewall={"ssh_allow": ["203.0.113.0/24"], "web": True}
+        )
+        args = cli.build_parser().parse_args(
+            [
+                "firewall",
+                "plan",
+                "--config",
+                path,
+                "--ssh-allow",
+                "192.0.2.0/24",
+                "--ssh-allow",
+                "192.0.2.7",
+                "--web",
+                "auto",
+                "--no-guard",
+                "--guard-minutes",
+                "12",
+                "--ssh-port",
+                "2222",
+            ]
+        )
+        fake = mock.Mock(args=args, config_data=cli._read_json(path))
+        cfg = cli.firewall_config(fake)
+        self.assertEqual(["192.0.2.0/24"], cfg.ssh_allow)
+        self.assertIsNone(cfg.web)
+        self.assertFalse(cfg.ssh_guard)
+        self.assertEqual(12, cfg.guard_minutes)
+        self.assertEqual([2222], cfg.ssh_ports)
+
+    def test_fail2ban_flags(self):
+        path = self.config(fail2ban={"maxretry": 3, "nginx": False})
+        args = cli.build_parser().parse_args(
+            [
+                "fail2ban",
+                "plan",
+                "--config",
+                path,
+                "--behind-cdn",
+                "--bantime",
+                "7200",
+                "--no-recidive",
+                "--ignore-ip",
+                "198.51.100.0/24",
+            ]
+        )
+        fake = mock.Mock(args=args, config_data=cli._read_json(path))
+        cfg = cli.fail2ban_config(fake)
+        self.assertTrue(cfg.behind_cdn)
+        self.assertEqual(3, cfg.maxretry)
+        self.assertEqual(7200, cfg.bantime)
+        self.assertFalse(cfg.nginx or cfg.recidive)
+        self.assertEqual(["198.51.100.0/24"], cfg.ignore_ips)
+
+    def test_plan_kind_firewall_reads_the_object(self):
+        path = self.config(firewall={"backend": "ufw"})
+        rc, out, err = self.main("plan", "firewall", "--config", path)
+        self.assertEqual(0, rc, err)
+        self.assertIn("Synchronise the ERPLibre ufw rules", out)
+
+    def test_firewall_rollback(self):
+        rc, _out, err = self.main("firewall", "rollback", "--yes")
+        self.assertEqual(2, rc)
+        self.assertIn("No SSH guard is pending", err)
+        self.security = a_security(armed=1)
+        rc, _out, err = self.main("firewall", "rollback", "--yes")
+        self.assertEqual(0, rc, err)
+        plan, _secrets = self.runner.applied[-1]
+        self.assertEqual("fw-guard-fire", plan.steps[0].id)
+
+    def test_apply_sets_the_operator_question(self):
+        rc, _out, err = self.main("firewall", "apply", stdin=Tty("y\ny\n"))
+        self.assertEqual(0, rc, err)
+        self.assertTrue(callable(self.runner.confirm))
+        rc, _out, err = self.main("firewall", "apply", "--yes")
+        self.assertIsNone(self.runner.confirm)
+
+    def test_fail2ban_unban(self):
+        rc, _out, err = self.main("fail2ban", "unban", "--yes")
+        self.assertEqual(2, rc)
+        self.assertIn("The IP address to unban is required", err)
+        rc, _out, err = self.main(
+            "fail2ban", "unban", "203.0.113.9", "--jail", "sshd", "--yes"
+        )
+        self.assertEqual(0, rc, err)
+        plan, _secrets = self.runner.applied[-1]
+        self.assertEqual(
+            ["fail2ban-client", "set", "sshd", "unbanip", "203.0.113.9"],
+            plan.steps[0].argv,
+        )
+
+    def test_fail2ban_plan_and_status(self):
+        rc, out, err = self.main("fail2ban", "plan", "--behind-cdn")
+        self.assertEqual(0, rc, err)
+        self.assertIn("Configure fail2ban", out)
+        with mock.patch.object(
+            fail2ban, "gather", return_value=self.security.fail2ban
+        ) as gather:
+            rc, out, _err = self.main("--json", "fail2ban", "status")
+        self.assertTrue(gather.call_args.kwargs["privileged"])
+        data = json.loads(out)
+        self.assertTrue(data["fail2ban"]["installed"])
+        self.assertEqual("fail2ban: stopped", data["lines"][0]["key"])
+
+    def test_firewall_status_text(self):
+        fw = firewall.parse_probe(
+            FW_PROBE.format(armed=1) + "fw_status=Status: inactive\n"
+        )
+        with mock.patch.object(firewall, "gather", return_value=fw):
+            rc, out, _err = self.main("firewall", "status")
+        self.assertEqual(0, rc)
+        self.assertIn("An SSH guard rollback is pending", out)
+        self.assertIn("    Status: inactive", out)
+
+    def test_deploy_with_firewall_reads_security_with_sudo(self):
+        path = self.config(
+            mode="git",
+            run_mode="foreground",
+            list_db=False,
+            install=False,
+            firewall={},
+        )
+        rc, out, err = self.main("plan", "deploy", "--config", path)
+        self.assertEqual(0, rc, err)
+        self.assertTrue(self.host_security.call_args.kwargs["privileged"])
+        self.assertIn("Record the firewall state", out)
+
+    def test_workspaces_security(self):
+        workspace.discover.return_value = [a_record()]
+        rc, out, _err = self.main("workspaces", "--security", "--no-live")
+        self.assertEqual(0, rc)
+        self.assertIn("Firewall: ufw, inactive", out)
+        self.assertFalse(self.host_security.call_args.kwargs["privileged"])
+        rc, out, _err = self.main(
+            "--json", "workspaces", "--security", "--no-live"
+        )
+        data = json.loads(out)
+        self.assertEqual(WS, data["workspaces"][0]["path"])
+        self.assertIn("lines", data["security"])
 
 
 if __name__ == "__main__":

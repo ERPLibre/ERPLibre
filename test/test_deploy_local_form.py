@@ -17,7 +17,10 @@ Ce que ces tests gardent :
 - le plan affiché ne montre jamais un secret ;
 - Run exécute dans le formulaire un plan sans sudo ni étape interactive,
   et renvoie au terminal celui qui en a une ;
-- la config enregistrée en JSON est 0600 et ne porte aucun secret.
+- la config enregistrée en JSON est 0600 et ne porte aucun secret ;
+- l'onglet Sécurité ne touche ni au pare-feu ni à fail2ban tant que leur
+  case est décochée, porte les réseaux saisis jusqu'à la config, refuse
+  une adresse illisible, et se désactive sans état de sécurité.
 
 Aucun réseau, aucun sudo, aucun conteneur : l'exécuteur est un faux, le
 plan vient du vrai moteur, qui ne lit que des fichiers du dépôt.
@@ -33,6 +36,7 @@ import unittest
 
 sys.argv = ["todo.py"]
 
+from script.deploy_local import fail2ban, firewall  # noqa: E402
 from script.deploy_local import plan as dl_plan  # noqa: E402
 from script.deploy_local.common import (  # noqa: E402
     HostFacts,
@@ -43,6 +47,7 @@ from script.deploy_local.common import (  # noqa: E402
 from script.deploy_local.dockerhub import Tag  # noqa: E402
 from script.deploy_local.runner import StepResult  # noqa: E402
 from script.deploy_local.workspace import (  # noqa: E402
+    HostSecurity,
     WorkspaceRecord,
     collect_ports,
 )
@@ -120,8 +125,42 @@ class FakeRunner:
         return results
 
 
+def make_security(privileged=True, ssh_client="192.0.2.10", **fw_kw):
+    """Un état de sécurité inventé : ufw actif, sshd sur 22, fail2ban
+    installé et lisant le journal. `ssh_client` None : console locale."""
+    values = dict(
+        privileged=privileged,
+        ufw=True,
+        ufw_version="0.36.2",
+        ufw_enabled=True,
+        ufw_active=True,
+        ssh_client=ssh_client,
+        sshd_ports=[22],
+        systemd_run=True,
+    )
+    values.update(fw_kw)
+    return HostSecurity(
+        firewall=firewall.FirewallFacts(**values),
+        fail2ban=fail2ban.Fail2banFacts(
+            privileged=privileged,
+            installed=True,
+            version="1.0.2",
+            running=True,
+            journal=True,
+            systemd_module=True,
+        ),
+        backend="ufw",
+        active=True,
+    )
+
+
 def make_ctx(
-    facts=None, runner=None, record=None, config_path=None, odoo_version=None
+    facts=None,
+    runner=None,
+    record=None,
+    config_path=None,
+    odoo_version=None,
+    security=None,
 ):
     facts = facts or make_facts()
     records = [
@@ -138,7 +177,14 @@ def make_ctx(
         others = collect_ports(
             records, exclude=cfg.normalized(facts).workspace
         )
-        return dl_plan.plan_deploy(cfg, facts, others=others, token=token)
+        return dl_plan.plan_deploy(
+            cfg,
+            facts,
+            others=others,
+            token=token,
+            security=security,
+            records=records,
+        )
 
     return {
         "target": "local",
@@ -156,6 +202,7 @@ def make_ctx(
         "resolve_secrets": lambda cfg: {},
         "config_path": config_path,
         "odoo_version": odoo_version,
+        "security": security,
     }
 
 
@@ -399,6 +446,222 @@ class TestConfig(unittest.TestCase):
         )
 
 
+class TestSecurity(unittest.TestCase):
+    """L'onglet Sécurité, sans écran : réponses → FirewallConfig et
+    Fail2banConfig, défauts, avertissements calculés."""
+
+    def ctx(self, **kw):
+        kw.setdefault("facts", make_facts(os_id="debian"))
+        kw.setdefault("security", make_security())
+        return make_ctx(**kw)
+
+    @staticmethod
+    def security_ids(plan):
+        return [s.id for s in plan.steps if s.id.startswith(("fw-", "f2b-"))]
+
+    def test_both_off_leave_the_host_alone(self):
+        ctx = self.ctx()
+        v = form.initial_values(ctx)
+        self.assertEqual((False, False), (v["fw"], v["f2b"]))
+        cfg = form.config_from_form(v, ctx)
+        self.assertIsNone(cfg.firewall)
+        self.assertIsNone(cfg.fail2ban)
+        self.assertEqual([], self.security_ids(ctx["build_plan"](cfg)))
+
+    def test_firewall_carries_the_typed_networks(self):
+        ctx = self.ctx()
+        v = form.initial_values(ctx)
+        v.update(
+            fw=True,
+            fw_backend="nftables",
+            fw_close_odoo=False,
+            fw_ssh_restrict=True,
+            fw_ssh_allow="203.0.113.0/24, 192.0.2.10",
+        )
+        cfg = form.config_from_form(v, ctx)
+        self.assertIsInstance(cfg.firewall, firewall.FirewallConfig)
+        self.assertEqual(
+            ["192.0.2.10/32", "203.0.113.0/24"], cfg.firewall.ssh_allow
+        )
+        self.assertEqual("nftables", cfg.firewall.backend)
+        self.assertFalse(cfg.firewall.close_odoo_ports)
+        self.assertEqual(5, cfg.firewall.guard_minutes)
+        self.assertIsNone(cfg.fail2ban)
+        self.assertEqual(cfg.firewall.to_dict(), cfg.to_dict()["firewall"])
+
+    def test_restriction_off_opens_ssh_to_everyone(self):
+        ctx = self.ctx()
+        v = form.initial_values(ctx)
+        v.update(fw=True, fw_ssh_allow="pas-une-adresse")
+        self.assertEqual([], form.config_from_form(v, ctx).firewall.ssh_allow)
+
+    def test_invalid_network_is_refused(self):
+        ctx = self.ctx()
+        v = form.initial_values(ctx)
+        v.update(fw=True, fw_ssh_restrict=True, fw_ssh_allow="pas-une-adresse")
+        with self.assertRaises(ValidationError) as caught:
+            form.config_from_form(v, ctx)
+        self.assertEqual(
+            "Invalid IP address or network: {value}", caught.exception.key
+        )
+        v["fw_ssh_allow"] = " , "
+        with self.assertRaises(ValidationError) as caught:
+            form.config_from_form(v, ctx)
+        self.assertEqual(
+            "Restrict SSH: type at least one address", caught.exception.key
+        )
+
+    def test_guard_delay_follows_the_target(self):
+        local = self.ctx(security=make_security(ssh_client=None))
+        v = form.initial_values(local)
+        self.assertEqual("none", form.guard_mode_of(local))
+        v.update(fw=True, fw_guard_minutes="1")
+        self.assertIsNone(
+            form.config_from_form(v, local).firewall.guard_minutes
+        )
+        remote = self.ctx(
+            facts=make_facts(target="ssh:example.test", os_id="debian")
+        )
+        v = form.initial_values(remote)
+        self.assertEqual("10", v["fw_guard_minutes"])
+        v.update(fw=True, fw_guard_minutes="1")
+        with self.assertRaises(ValidationError):
+            form.config_from_form(v, remote)
+        v["fw_guard_minutes"] = "dix"
+        with self.assertRaises(ValidationError):
+            form.config_from_form(v, remote)
+
+    def test_fail2ban_settings(self):
+        ctx = self.ctx()
+        v = form.initial_values(ctx)
+        v.update(
+            f2b=True,
+            f2b_nginx=False,
+            f2b_maxretry="3",
+            f2b_bantime="",
+            f2b_ignore="198.51.100.0/24 2001:db8::7",
+            f2b_behind_cdn=True,
+        )
+        cfg = form.config_from_form(v, ctx).fail2ban
+        self.assertIsInstance(cfg, fail2ban.Fail2banConfig)
+        self.assertEqual((3, 3600), (cfg.maxretry, cfg.bantime))
+        self.assertFalse(cfg.nginx)
+        self.assertTrue(cfg.behind_cdn)
+        self.assertEqual(
+            ["198.51.100.0/24", "2001:db8::7/128"], cfg.ignore_ips
+        )
+        for name, raw in (("findtime", "trente"), ("findtime", "30")):
+            v["f2b_" + name] = raw
+            with self.assertRaises(ValidationError) as caught:
+                form.config_from_form(v, ctx)
+            self.assertEqual(
+                "Invalid fail2ban setting {name}: {value}",
+                caught.exception.key,
+            )
+
+    def test_initial_values(self):
+        v = form.initial_values(self.ctx())
+        self.assertEqual("192.0.2.10", v["fw_ssh_allow"])
+        self.assertFalse(v["f2b_nginx"])
+        self.assertEqual("604800", v["f2b_recidive_bantime"])
+        ctx = self.ctx(facts=make_facts(nginx_version="1.24.0"))
+        self.assertTrue(form.initial_values(ctx)["f2b_nginx"])
+        v = form.initial_values(make_ctx())
+        self.assertEqual("", v["fw_ssh_allow"])
+
+    def test_backend_choices_name_the_detected_tool(self):
+        choices = form.backend_choices(self.ctx())
+        self.assertEqual(
+            ["auto", "ufw", "firewalld", "nftables"], [v for _l, v in choices]
+        )
+        self.assertIn("ufw", choices[0][0])
+        self.assertEqual(
+            form.tr("Automatic detection"),
+            form.backend_choices(make_ctx())[0][0],
+        )
+
+    def test_ssh_note_and_guard_text(self):
+        lines = form.ssh_note_lines(self.ctx())
+        self.assertEqual(form.tr("SSH port(s): {ports}", ports="22"), lines[0])
+        self.assertEqual(
+            form.tr("You will confirm the access from a new SSH session"),
+            lines[1],
+        )
+        remote = self.ctx(
+            facts=make_facts(target="ssh:example.test", os_id="debian")
+        )
+        self.assertEqual(
+            form.tr(
+                "A rollback is armed and a new SSH connection confirms the"
+                " access"
+            ),
+            form.ssh_note_lines(remote)[1],
+        )
+        self.assertEqual([], form.ssh_note_lines(make_ctx()))
+
+    def test_messages(self):
+        ctx = self.ctx(security=make_security(privileged=None))
+        v = form.initial_values(ctx)
+        self.assertEqual(([], []), form.security_messages(v, ctx))
+        v.update(fw=True, f2b=True)
+        errors, warnings = form.security_messages(v, ctx)
+        keys = [m.key for m in warnings]
+        self.assertEqual([], errors)
+        self.assertIn(
+            "The firewall plan needs sudo: the host state is read again"
+            " when the plan is built",
+            keys,
+        )
+        self.assertIn(
+            "{path}: Docker publishes Odoo directly: a ban does not block"
+            " it, the Odoo jail is skipped",
+            keys,
+        )
+        self.assertEqual(len(keys), len(set(m.render() for m in warnings)))
+        v.update(fw_ssh_restrict=True, fw_ssh_allow="pas-une-adresse")
+        errors, _warnings = form.security_messages(v, ctx)
+        self.assertEqual(
+            ["Invalid IP address or network: {value}"],
+            [m.key for m in errors],
+        )
+        self.assertEqual(([], []), form.security_messages(v, make_ctx()))
+
+    def test_odoo_jail_behind_nginx_closed_by_the_firewall(self):
+        """Docker derrière nginx, publié sur 127.0.0.1 par le pare-feu : la
+        prison Odoo garde sa source, pilote journald à poser."""
+        ctx = self.ctx()
+        v = form.initial_values(ctx)
+        v.update(fw=True, f2b=True, nginx=True, domains="erp.example.test")
+        deployed = "/home/exemple/erplibre_1"
+
+        def skipped(warnings):
+            return [
+                m.key
+                for m in warnings
+                if "jail is skipped" in m.key
+                and m.params.get("path") == deployed
+            ]
+
+        errors, warnings = form.security_messages(v, ctx)
+        self.assertEqual([], errors)
+        self.assertEqual([], skipped(warnings))
+        v["nginx"] = False
+        _errors, warnings = form.security_messages(v, ctx)
+        self.assertEqual(1, len(skipped(warnings)))
+
+    def test_plan_with_both(self):
+        ctx = self.ctx()
+        v = form.initial_values(ctx)
+        v.update(fw=True, f2b=True)
+        plan = ctx["build_plan"](form.config_from_form(v, ctx))
+        ids = self.security_ids(plan)
+        self.assertIn("fw-rules", ids)
+        self.assertIn("f2b-test", ids)
+        self.assertLess(ids.index("fw-rules"), ids.index("f2b-test"))
+        # Cible locale atteinte par SSH : l'opérateur confirme lui-même.
+        self.assertEqual("terminal", form.run_path(plan, FakeRunner(True)))
+
+
 class TestPlanHelpers(unittest.TestCase):
     def _plan(self, **step):
         return dl_plan.Plan(
@@ -640,6 +903,124 @@ class TestScreen(unittest.TestCase):
                 data = json.load(handle)
         self.assertEqual("~/erplibre_1", data["workspace"])
         self.assertEqual(8089, data["ports"]["http"])
+
+    def test_security_tab_sits_before_the_plan(self):
+        seen = {}
+
+        async def gestes(app, pilot):
+            from textual.widgets import Checkbox, TabbedContent
+
+            seen["order"] = app._visible_tabs()
+            seen["pane"] = app.query_one(TabbedContent).get_pane(
+                "tab_security"
+            )
+            seen["disabled"] = (
+                app.query_one("#f_fw", Checkbox).disabled,
+                app.query_one("#f_f2b", Checkbox).disabled,
+            )
+            seen["off"] = app.query_one("#security_off").display
+            seen["boxes"] = (
+                app.query_one("#fw_box").display,
+                app.query_one("#f2b_box").display,
+            )
+
+        self._run(make_ctx(), gestes)
+        order = seen["order"]
+        self.assertIsNotNone(seen["pane"])
+        self.assertEqual(
+            order.index("tab_ssl") + 1, order.index("tab_security")
+        )
+        self.assertEqual(
+            order.index("tab_security") + 1, order.index("tab_plan")
+        )
+        self.assertEqual((True, True), seen["disabled"])
+        self.assertTrue(seen["off"])
+        self.assertEqual((False, False), seen["boxes"])
+
+    def test_invalid_network_shows_the_error(self):
+        ctx = make_ctx(
+            facts=make_facts(os_id="debian"), security=make_security()
+        )
+        seen = {}
+
+        async def gestes(app, pilot):
+            from textual.widgets import Checkbox, Input, Static
+
+            fw = app.query_one("#f_fw", Checkbox)
+            seen["enabled"] = not fw.disabled
+            fw.value = True
+            await pilot.pause()
+            seen["box"] = app.query_one("#fw_box").display
+            seen["allow_hidden"] = not app._row_of("f_fw_ssh_allow").display
+            app.query_one("#f_fw_ssh_restrict", Checkbox).value = True
+            await pilot.pause()
+            allow = app.query_one("#f_fw_ssh_allow", Input)
+            seen["prefill"] = allow.value
+            seen["lockout"] = app.query_one("#fw_lockout_note").display
+            allow.value = "pas-une-adresse"
+            await pilot.pause()
+            note = app.query_one("#security_note", Static)
+            seen["note"] = (note.has_class("error"), text_of(note))
+            await self._plan(app, pilot)
+            notes = app.query_one("#plan_notes", Static)
+            seen["plan"] = (notes.has_class("error"), text_of(notes))
+            seen["run"] = app.query_one("#btn_run").disabled
+
+        self._run(ctx, gestes)
+        self.assertTrue(seen["enabled"])
+        self.assertTrue(seen["box"])
+        self.assertTrue(seen["allow_hidden"])
+        self.assertEqual("192.0.2.10", seen["prefill"])
+        self.assertTrue(seen["lockout"])
+        for has_error, text in (seen["note"], seen["plan"]):
+            self.assertTrue(has_error)
+            self.assertIn("pas-une-adresse", text)
+        self.assertTrue(seen["run"])
+
+    def test_firewall_plan_from_the_screen(self):
+        ctx = make_ctx(
+            facts=make_facts(os_id="debian"), security=make_security()
+        )
+        seen = {}
+
+        async def gestes(app, pilot):
+            from textual.widgets import Checkbox, Input
+
+            app.query_one("#f_fw", Checkbox).value = True
+            await pilot.pause()
+            app.query_one("#f_fw_ssh_restrict", Checkbox).value = True
+            await pilot.pause()
+            app.query_one("#f_fw_ssh_allow", Input).value = "192.0.2.0/28"
+            await self._plan(app, pilot)
+            seen["cfg"] = app.cfg
+            seen["ids"] = [s.id for s in app.plan.steps]
+
+        self._run(ctx, gestes)
+        self.assertEqual(["192.0.2.0/28"], seen["cfg"].firewall.ssh_allow)
+        self.assertIn("fw-rules", seen["ids"])
+        self.assertFalse([i for i in seen["ids"] if i.startswith("f2b-")])
+
+    def test_cdn_follows_the_cloudflare_proxy(self):
+        seen = {}
+
+        async def gestes(app, pilot):
+            from textual.widgets import Checkbox
+
+            cdn = app.query_one("#f_f2b_behind_cdn", Checkbox)
+            app.query_one("#f_dns_proxied", Checkbox).value = True
+            await pilot.pause()
+            seen["follow"] = cdn.value
+            cdn.value = False
+            await pilot.pause()
+            app.query_one("#f_dns_proxied", Checkbox).value = False
+            await pilot.pause()
+            app.query_one("#f_dns_proxied", Checkbox).value = True
+            await pilot.pause()
+            seen["kept"] = cdn.value
+
+        self._run(make_ctx(security=make_security()), gestes)
+        self.assertTrue(seen["follow"])
+        self.assertFalse(seen["kept"])
 
     def test_cancel_returns_none(self):
         async def gestes(app, pilot):

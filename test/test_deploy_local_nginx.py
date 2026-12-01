@@ -528,7 +528,26 @@ class TestParse(unittest.TestCase):
             info.server_names, ["a.example.test", "b.example.test"]
         )
         self.assertEqual(info.upstream_ports, [9000, 9001])
+        self.assertEqual(info.local_ports, [9000, 9001])
         self.assertFalse(info.managed)
+
+    def test_local_ports_only_on_loopback(self):
+        text = """
+        upstream far { server 192.0.2.20:8069; }
+        upstream near { server localhost:8072; }
+        server {
+          server_name c.example.test;
+          location / { proxy_pass http://far; }
+          location /websocket { proxy_pass http://near; }
+          location /z { proxy_pass http://198.51.100.4:8071; }
+        }
+        """
+        (info,) = nginx_vhost.parse_vhost(text)
+        self.assertEqual(info.upstream_ports, [8069, 8072, 8071])
+        self.assertEqual(info.local_ports, [8072])
+        data = info.to_dict()
+        self.assertEqual(data["local_ports"], [8072])
+        self.assertEqual(nginx_vhost.VhostInfo.from_dict(data), info)
 
     def test_tolerant(self):
         for text in ("", None, "}}} server {", "server { proxy_pass", "{;;}"):

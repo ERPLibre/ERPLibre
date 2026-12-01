@@ -620,5 +620,56 @@ class TestSummary(unittest.TestCase):
         self.assertEqual(data["limits"]["limit_memory_soft"], None)
 
 
+class TestLogOptions(unittest.TestCase):
+    """logfile et log_handler : la source de la prison fail2ban."""
+
+    def test_logfile_and_handler_edit(self):
+        edit = odoo_conf.build_edit(
+            odoo_version="18.0",
+            logfile="/var/log/erplibre/erplibre_demo/odoo.log",
+            log_handler=[":INFO", "odoo.addons.base.models.res_users:INFO"],
+        )
+        self.assertEqual(
+            {
+                "logfile": "/var/log/erplibre/erplibre_demo/odoo.log",
+                "log_handler": ":INFO,odoo.addons.base.models.res_users:INFO",
+            },
+            edit.set_options,
+        )
+        text = odoo_conf.apply_edit("[options]\nlogfile = False\n", edit)
+        summary = odoo_conf.summary(text, "18.0")
+        self.assertEqual(
+            "/var/log/erplibre/erplibre_demo/odoo.log", summary["logfile"]
+        )
+        self.assertEqual(
+            [":INFO", "odoo.addons.base.models.res_users:INFO"],
+            summary["log_handler"],
+        )
+        removed = odoo_conf.build_edit(odoo_version="18.0", logfile="")
+        self.assertEqual(["logfile"], removed.unset_options)
+
+    def test_refusals(self):
+        for kw in (
+            {"logfile": "relative/odoo.log"},
+            {"logfile": "/var/log/a b.log"},
+            {"log_handler": ["a,b"]},
+            {"log_handler": [""]},
+        ):
+            with self.assertRaises(common.ValidationError, msg=kw):
+                odoo_conf.build_edit(odoo_version="18.0", **kw)
+
+    def test_summary_log_level_and_syslog(self):
+        summary = odoo_conf.summary(
+            "[options]\nlog_level = warn\nsyslog = True\n", "18.0"
+        )
+        self.assertEqual("warn", summary["log_level"])
+        self.assertTrue(summary["syslog"])
+        self.assertEqual([], summary["log_handler"])
+        empty = odoo_conf.summary("[options]\n", "18.0")
+        self.assertIsNone(empty["log_level"])
+        self.assertIsNone(empty["syslog"])
+        self.assertIsNone(empty["logfile"])
+
+
 if __name__ == "__main__":
     unittest.main()
