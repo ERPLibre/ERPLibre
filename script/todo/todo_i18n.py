@@ -13875,6 +13875,30 @@ TRANSLATIONS = {
         "en": "key on",
     },
     # Rapport HTML de migration (report_migration.py)
+    "Colours": {
+        "fr": "Couleurs",
+        "en": "Colours",
+    },
+    "Nearly invisible text": {
+        "fr": "Texte presque invisible",
+        "en": "Nearly invisible text",
+    },
+    "Text": {
+        "fr": "Texte",
+        "en": "Text",
+    },
+    "Text whose colour barely differs from": {
+        "fr": "Texte dont la couleur se distingue à peine de",
+        "en": "Text whose colour barely differs from",
+    },
+    "contrast": {
+        "fr": "contraste",
+        "en": "contrast",
+    },
+    "its background: the theme colours changed under it.": {
+        "fr": "son fond : les couleurs du thème ont changé sous lui.",
+        "en": "its background: the theme colours changed under it.",
+    },
     "Dry-run. Add --apply to recreate them in": {
         "fr": "Simulation. Ajouter --apply pour les recréer dans",
         "en": "Dry-run. Add --apply to recreate them in",

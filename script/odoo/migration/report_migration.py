@@ -134,7 +134,70 @@ STATE_TO_REVIEW = {"error", "removed", "moved", "modified", "added"}
 # Ce que le navigateur sait de la page, en un appel. Le texte est celui de
 # la zone de contenu (#wrap chez Odoo) : l'en-tête et le pied, communs à
 # toutes les pages, noieraient chaque différence.
+# Sous ce rapport de contraste WCAG entre un texte et son fond, le texte est
+# presque invisible : blanc sur crème, gris clair sur blanc. Le seuil
+# d'accessibilité est 4,5 ; celui-ci ne retient que l'illisible, que la
+# capture réduite ne montre pas toujours.
+CONTRAST_MIN = 1.5
+MAX_CONTRAST = 30
+
 JS_EXTRACT = """
+const CONTRAST_MIN = %(contrast_min)s;
+function rgba(c) {
+  const m = (c || '').match(/rgba?\\(([^)]+)\\)/);
+  if (!m) return null;
+  const p = m[1].split(',').map(x => parseFloat(x));
+  return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1];
+}
+function lum(c) {
+  const f = v => { v /= 255;
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+}
+function fondDe(el) {
+  // Les fonds des ancêtres jusqu'au premier opaque, composés du haut vers
+  // le bas sur du blanc. Un fond en image ne se mesure pas : null.
+  const pile = [];
+  for (let e = el; e; e = e.parentElement) {
+    const s = getComputedStyle(e);
+    if (s.backgroundImage && s.backgroundImage !== 'none') return null;
+    const b = rgba(s.backgroundColor);
+    if (b && b[3] > 0) { pile.push(b); if (b[3] >= 1) break; }
+  }
+  let c = [255, 255, 255];
+  for (let i = pile.length - 1; i >= 0; i--) {
+    const b = pile[i];
+    c = [0, 1, 2].map(k => b[k] * b[3] + c[k] * (1 - b[3]));
+  }
+  return c;
+}
+function illisibles() {
+  const lst = [], vus = new Set();
+  for (const el of document.body.querySelectorAll('*')) {
+    if (lst.length >= %(max_contrast)s) break;
+    const direct = Array.from(el.childNodes)
+        .filter(n => n.nodeType === 3).map(n => n.textContent).join(' ')
+        .replace(/\\s+/g, ' ').trim();
+    if (direct.length < 2) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 2 || r.height <= 2) continue;
+    const s = getComputedStyle(el);
+    if (s.visibility === 'hidden' || parseFloat(s.opacity) === 0) continue;
+    const fg = rgba(s.color), bg = fondDe(el);
+    if (!fg || !bg) continue;
+    const vu = [0, 1, 2].map(k => fg[k] * fg[3] + bg[k] * (1 - fg[3]));
+    const l1 = lum(vu), l2 = lum(bg);
+    const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    const texte = direct.slice(0, 80);
+    if (ratio < CONTRAST_MIN && !vus.has(texte)) {
+      vus.add(texte);
+      lst.push({text: texte, ratio: Math.round(ratio * 100) / 100,
+                color: s.color,
+                background: 'rgb(' + bg.map(Math.round).join(', ') + ')'});
+    }
+  }
+  return lst;
+}
 const main = document.querySelector('#wrap')
     || document.querySelector('main') || document.body;
 const meta = document.querySelector('meta[name="description"]');
@@ -160,8 +223,9 @@ return {
       })),
   height: document.documentElement.scrollHeight,
   full_text: document.body ? document.body.innerText : '',
+  illegible: illisibles(),
 };
-"""
+""" % {"contrast_min": CONTRAST_MIN, "max_contrast": MAX_CONTRAST}
 
 
 # --------------------------------------------------------------------------
@@ -684,7 +748,13 @@ def details(old, new):
     factices = [
         f for f in placeholders(new) if f not in set(placeholders(old))
     ]
+    deja_illisibles = {c.get("text") for c in old.get("illegible") or []}
     return {
+        "contrast_new": [
+            c
+            for c in new.get("illegible") or []
+            if c.get("text") not in deja_illisibles
+        ],
         "placeholders_new": factices,
         "similarity": round(ratio, 3),
         "removed_lines": retirees[:MAX_DIFF_LINES],
@@ -781,6 +851,7 @@ def is_changed(item):
         item["similarity"] < SAME_RATIO
         or visually_changed(item)
         or item.get("placeholders_new")
+        or item.get("contrast_new")
         or item["seo"]
         or item["forms_old"] != item["forms_new"]
         or item["broken_links_new"]
@@ -789,27 +860,41 @@ def is_changed(item):
 
 
 def split_sitewide(entries):
-    """Sortir des pages les liens et images cassés qu'elles partagent.
+    """Sortir des pages ce qu'elles ont toutes de cassé.
 
-    Un lien cassé de l'en-tête ou du pied de page l'est sur CHAQUE page :
-    le répéter partout noierait ce qui est propre à une page, et le
-    corriger se fait une fois. Est commun ce qui casse sur la moitié des
-    pages au moins, et sur trois au moins. Une page qui ne changeait que
-    par lui redevient inchangée. Rend {liens: [...], images: [...]}.
+    Un lien cassé, un contenu de démonstration ou un texte illisible de
+    l'en-tête ou du pied de page l'est sur CHAQUE page : le répéter partout
+    noierait ce qui est propre à une page, et le corriger se fait une fois.
+    Est commun ce qui revient sur la moitié des pages au moins, et sur
+    trois au moins. Une page qui ne changeait que par lui redevient
+    inchangée. Un texte illisible se compte par son texte.
     """
     pages = [e for e in entries if is_ok(e.get("new"))]
     seuil = max(3, (len(pages) + 1) // 2)
+
+    def cle_de(valeur):
+        return valeur.get("text") if isinstance(valeur, dict) else valeur
+
     commun = {}
-    for cle in ("broken_links_new", "broken_images_new", "placeholders_new"):
-        compte = {}
+    for cle in (
+        "broken_links_new",
+        "broken_images_new",
+        "placeholders_new",
+        "contrast_new",
+    ):
+        compte, exemple = {}, {}
         for item in pages:
-            for valeur in set(item.get(cle) or []):
-                compte[valeur] = compte.get(valeur, 0) + 1
-        communs = sorted(v for v, n in compte.items() if n >= seuil)
-        commun[cle] = communs
+            for k in {cle_de(v) for v in item.get(cle) or []}:
+                compte[k] = compte.get(k, 0) + 1
+            for valeur in item.get(cle) or []:
+                exemple.setdefault(cle_de(valeur), valeur)
+        communs = {k for k, n in compte.items() if n >= seuil}
+        commun[cle] = sorted(
+            (exemple[k] for k in communs), key=lambda v: str(cle_de(v))
+        )
         for item in pages:
             if item.get(cle):
-                item[cle] = [v for v in item[cle] if v not in communs]
+                item[cle] = [v for v in item[cle] if cle_de(v) not in communs]
     for item in pages:
         if item["state"] == "modified" and not is_changed(item):
             item["state"] = "unchanged"
@@ -817,6 +902,7 @@ def split_sitewide(entries):
         "links": commun["broken_links_new"],
         "images": commun["broken_images_new"],
         "placeholders": commun["placeholders_new"],
+        "contrast": commun["contrast_new"],
     }
 
 
@@ -1591,6 +1677,25 @@ def state_hint(item):
 
 def details_html(item):
     blocs = []
+    if item.get("contrast_new"):
+        lignes = "".join(
+            f"<tr><td>{esc(c['text'])}</td><td>{esc(c['ratio'])} : 1</td>"
+            f"<td><span style='color:{esc(c['color'])};"
+            f"background:{esc(c['background'])};padding:0 6px'>Aa</span>"
+            f" <code>{esc(c['color'])}</code> / <code>"
+            f"{esc(c['background'])}</code></td></tr>"
+            for c in item["contrast_new"]
+        )
+        blocs.append(
+            f"<details open><summary class='s-error'>"
+            f"{esc(t('Nearly invisible text'))}"
+            f" ({len(item['contrast_new'])})</summary>"
+            f"<p class='sub'>{esc(t('Text whose colour barely differs from'))}"
+            f" {esc(t('its background: the theme colours changed under it.'))}"
+            f"</p><table><tr><th>{esc(t('Text'))}</th>"
+            f"<th>{esc(t('contrast'))}</th><th>{esc(t('Colours'))}</th></tr>"
+            f"{lignes}</table></details>"
+        )
     if item.get("restore_command"):
         blocs.append(
             f"<details open><summary>{esc(t('Restore this page'))}</summary>"
@@ -1730,10 +1835,8 @@ def render(report):
         "</p>"
     )
 
-    if (
-        commun.get("links")
-        or commun.get("images")
-        or commun.get("placeholders")
+    if any(
+        commun.get(k) for k in ("links", "images", "placeholders", "contrast")
     ):
         out.append(
             f"<h3 class='s-error'>{esc(t('To fix on every page'))}</h3>"
@@ -1752,6 +1855,11 @@ def render(report):
                 f"<li>{esc(t('Odoo demo content in the page'))}"
                 f" <code>{esc(x)}</code></li>"
                 for x in commun.get("placeholders") or []
+            )
+            + "".join(
+                f"<li>{esc(t('Nearly invisible text'))} « {esc(c['text'])} »"
+                f" — {esc(t('contrast'))} {esc(c['ratio'])} : 1</li>"
+                for c in commun.get("contrast") or []
             )
             + "</ul>"
         )

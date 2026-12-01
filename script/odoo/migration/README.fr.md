@@ -44,7 +44,8 @@ page :
 - l'état de chaque page : ajoutée, supprimée, déplacée, modifiée, inchangée,
   en erreur ;
 - ce qui a changé dans le texte, le titre, la description, les titres `h1`, les
-  formulaires, les liens et images cassés, et l'apparence ;
+  formulaires, les liens et images cassés, et l'apparence, et le texte devenu
+  presque invisible sur son fond (contraste WCAG sous 1,5) ;
 - le contenu de démonstration d'Odoo qu'un gabarit par défaut a ramené
   (`+1 555-555-5556`) ;
 - les menus, les redirections 301 à créer, les modules sans successeur, et ce
