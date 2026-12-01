@@ -380,3 +380,128 @@ file's `"firewall"` object (else the whole file), and so does `fail2ban`.
 Flags override the file. **View workspaces** shows the host's firewall and
 fail2ban state, with an alert when an Odoo port stays reachable while nginx is
 in front of it.
+
+
+## Probes, checklist and external check
+
+### Assistant on this machine or an SSH host
+
+The **Assistant** asks for its target in the terminal, before Textual opens
+(an SSH or sudo password prompt would break the screen): keep the session's
+target, this machine, or an SSH host — an alias of `~/.ssh/config` by
+default, manual entry offered. The SSH master connection opens there, and the
+chosen target becomes the session's. Reconfiguring a workspace keeps its
+host: **Change target** is then disabled.
+
+The probes then run in the terminal, one progress line per step, and the
+form opens with their results. Each probe is bounded in time, never asks a
+question, never runs an interactive sudo (`sudo -n` only) and answers
+"unknown" rather than failing. Worst case, every step at its bound: about
+5 minutes before the form opens the first time, about 4 min 20 s on a
+re-probe (Docker Hub tags are read once per session); a few seconds
+usually.
+
+| Category | What is probed |
+|---|---|
+| Host | arch, distribution, kernel, `hostnamectl`, CPU, RAM, free disk of the target directory, sudo mode, tools and versions (git, python3, docker/podman, nginx, certbot and its Cloudflare plugin, fail2ban, build tools), listening ports |
+| Versions | Odoo/ERPLibre versions of the existing workspaces, Docker version, Odoo versions offered by the chosen branch |
+| Git branch | `git ls-remote --heads` from this machine, existence of the chosen branch, a branch for the host's arch |
+| DNS and Cloudflare | token valid, zone reachable, current A/AAAA record against the host's public address |
+| KeePass vault | the TODO vault present and readable, the token entry when no password is needed |
+| AI tools | `claude` and `opencode` on the host |
+| Security | firewall, fail2ban and its jails, SELinux or AppArmor, sshd `PasswordAuthentication`/`PermitRootLogin`, automatic updates |
+| External access | from this machine: HTTPS answers with a valid certificate, Odoo ports unreachable, SSH reachable |
+
+The Cloudflare token of a probe comes only from what needs no question: the
+environment variable, a KeePass vault already open or openable with the
+configured password, or the session cache. It is never shown. A `.ini`
+source is not read by a probe, only its presence is tested.
+
+### Architecture and git branch
+
+The **Branch** field is a choice among the repository's branches, free entry
+still possible. On a host whose arch is neither amd64 nor arm64 (s390x, for
+example), a branch whose name contains the arch is suggested and
+preselected, with a warning when the chosen branch does not mention it.
+When Docker Hub has no published image for the arch, git mode is
+preselected for a new workspace, and Docker mode with the published image
+is blocked (a local build stays possible).
+
+Switching the branch of an existing git workspace is a `git-switch` plan
+step: fetch of the branch, then `git switch`. A dirty tree makes it fail
+before anything else changes (no `--force`, no stash); the install step
+that follows reinstalls for the new branch.
+
+### Overview of the form
+
+An **Overview** pane, always visible, gives each section (target, mode,
+branch, ports, workers, web, SSL/DNS, security, plan) a state and what is
+left to fill: ✅ complete, ✍️ missing data, ⚠️ warning, ❌ blocking, ➖ not
+applicable. It follows every typed answer. While a ❌ remains, the plan is
+not built and **Run** stays disabled. The **Probes** tab lists every probe
+result.
+
+Under 120 columns, the overview becomes a one-line strip above the tabs,
+which keep the full width; the `o` key shows or hides the detailed overview
+in both layouts.
+
+**Re-run probes** and **Change target** close the screen, redo the probes or
+the target in the terminal, and reopen the assistant with the answers
+already typed. Only the edited answers are kept (never the master
+password); the rest is recomputed for the new target, and CPU, RAM and the
+DNS addresses are reread when the target changes.
+
+### Workspaces found and carried security
+
+Workspaces are searched under `~/erplibre*` and `~/git/erplibre*` by
+default, physical paths, the running checkout excluded on this machine. A
+directory found only under `~/git/erplibre*` without the deploy marker is
+**unmanaged**: listed with `(unmanaged)`, never counted for ports or
+workers, nor configured. `--root` (repeatable) and `--depth` change the
+search for `workspaces`, `plan`, `apply`, `ports`, `firewall`, `fail2ban`
+and `probe`; the root chosen in the menu holds for the whole session, firewall and fail2ban included, and is reset when the target
+changes.
+
+The firewall and fail2ban never reopen what a narrower search does not see:
+the closed Odoo ports of an unseen workspace stay closed (recorded by path in
+the firewall state), and its Odoo jail is kept (recorded by path in the jail
+file header), each with a warning. A jail whose log file no longer exists is
+removed. `--forget PATH` drops a carried path; the menu lists them and asks,
+by default yes when the directory no longer exists.
+
+### Menu entries and command line
+
+**Local deploy - Inspect host (probes)** (entry 23) prints the probes of the
+session's target; **Local deploy - Check external access** (entry 24, and
+entry 15 of a workspace's detail) checks from this machine that HTTPS
+answers, the Odoo ports are closed and SSH is reachable — a closed cloud
+security group shows there. After a deployment with nginx and a domain, the
+assistant offers that check.
+
+```bash
+python3 -m script.deploy_local probe --domain erp.example.test --branch 18.0_s390x
+python3 -m script.deploy_local --ssh-host hote-demo --ssh-config probe --config cfg.json --json
+python3 -m script.deploy_local check-external --domain erp.example.test --odoo-port 8069
+python3 -m script.deploy_local workspaces --root '~/git/erplibre*' --depth 2
+python3 -m script.deploy_local firewall apply --forget /home/exemple/erplibre_demo
+make ssh_deploy_local_probe SSH_HOST=hote-demo SSH_CONFIG=1 DEPLOY_LOCAL_DOMAIN=erp.example.test
+make ssh_deploy_local_check_external SSH_HOST=hote-demo SSH_CONFIG=1 \
+     DEPLOY_LOCAL_DOMAIN='erp.example.test *.example.test'
+make ssh_deploy_local_firewall SSH_HOST=hote-demo SSH_CONFIG=1 \
+     DEPLOY_LOCAL_ROOT='~/erplibre* ~/git/erplibre*'
+make deploy_local_probe DEPLOY_LOCAL_PROBE_ARGS="--branch 18.0 --json"
+make deploy_local_check_external DEPLOY_LOCAL_DOMAIN=erp.example.test
+```
+
+
+`probe` exits non-zero when `--config` is given and the checklist holds a
+blocking point; `check-external`, when an external check is blocking. The
+CLI takes the Cloudflare token from `EL_DEPLOY_CF_TOKEN` only (no KeePass).
+With `SSH_CONFIG=1`, every `ssh_deploy_local_*` target uses the alias
+(`--ssh-config` for the engine, plain `ssh` for `ssh_deploy_local_remote`):
+user, port and key come from its `Host` block, and `SSH_USER`/`SSH_PORT`
+are passed only when given explicitly. `check-external` expects the Odoo
+ports of a `--workspace` closed only behind nginx; on this machine it checks
+SSH on port 22 only when something listens there.
+`DEPLOY_LOCAL_ROOT` patterns are passed quoted, so `~` and `*` expand on the
+target host, not in the recipe's shell.
