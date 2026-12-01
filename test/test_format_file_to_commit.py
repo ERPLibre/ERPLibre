@@ -2,10 +2,12 @@
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 
+import shlex
 import unittest
 from unittest.mock import MagicMock, patch
 
 from script.maintenance.format_file_to_commit import (
+    commande_format,
     execute_shell,
     get_modified_files,
 )
@@ -138,6 +140,34 @@ class TestGetModifiedFiles(unittest.TestCase):
         mock_run.side_effect = subprocess.CalledProcessError(1, "git")
         files = get_modified_files()
         self.assertIsNone(files)
+
+
+class TestCommandeFormat(unittest.TestCase):
+    def test_un_seul_appel_pour_tous_les_chemins(self):
+        """Un appel de format.sh pour tous les fichiers : la norme d'un
+        dépôt d'addons ne se relit pas à chaque fichier."""
+        commande = commande_format(
+            [
+                ("M", "./odoo18.0/addons/depot/m/a.py"),
+                ("??", "./odoo18.0/addons/depot/m/b.py"),
+                ("M", "script/x.py"),
+            ]
+        )
+        self.assertEqual(
+            shlex.split(commande),
+            [
+                "./script/maintenance/format.sh",
+                "./odoo18.0/addons/depot/m/a.py",
+                "./odoo18.0/addons/depot/m/b.py",
+                "script/x.py",
+            ],
+        )
+
+    def test_chemins_cites(self):
+        """Une espace ou une apostrophe dans un chemin reste un seul
+        argument."""
+        commande = commande_format([("M", "doc/l'essai 1.py")])
+        self.assertEqual(shlex.split(commande)[1:], ["doc/l'essai 1.py"])
 
 
 if __name__ == "__main__":

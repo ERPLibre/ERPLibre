@@ -55,16 +55,15 @@ cd "$3" || exit 1
 git checkout -- "*.po*"
 
 cd - || exit 1
-#./script/maintenance/format.sh "$3"
-# Itéré pour chaque module et formater
-IFS=','
-# Diviser la chaîne en un tableau
-read -ra elements <<<"$4"
-# Itérer sur les éléments
+# Les modules générés, en UN appel : format_addon.py lit la norme du dépôt
+# une fois par appel.
+IFS=',' read -ra elements <<<"$4"
+chemins=()
 for element in "${elements[@]}"; do
   echo "Format ${3}/${element}"
-  ./script/maintenance/format.sh "${3}/${element}"
+  chemins+=("${3}/${element}")
 done
+./script/maintenance/format.sh "${chemins[@]}"
 
 echo "TEST ${2}"
 echo ./script/code_generator/check_git_change_code_generator.sh "$3"

@@ -1,0 +1,17 @@
+# Les paquets npm qui rejouent l'outil JavaScript du cœur odoo<v>/odoo,
+# addons/web/tooling : eslint --fix, dont plugin:prettier/recommended fait
+# aussi le formateur.
+#
+# Des versions EXACTES : le cœur ne donne que des plages « ^ » dans
+# _package.json, sans lockfile, et deux versions d'une même plage ne
+# réécrivent pas les mêmes fichiers. Chacune doit satisfaire la plage que le
+# _package.json du cœur lui donne ; script/maintenance/format_addon.py refuse
+# sinon le JavaScript du cœur, avec le nom de ce fichier.
+#
+# Installées ensemble dans ~/.cache/erplibre/format_tools/node-eslint-<empreinte
+# de ces versions>/, jamais par le enable.sh du cœur, qui écrit dans son dépôt.
+[paquets]
+eslint = "8.57.1"
+eslint-plugin-prettier = "4.2.5"
+eslint-config-prettier = "8.10.2"
+prettier = "2.8.8"

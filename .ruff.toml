@@ -20,12 +20,13 @@ line-length = 88
 # configuration, et les reformater écrirait dans l'historique d'autrui.
 # force-exclude : sans lui, l'exclusion ne vaut que pour les fichiers que ruff
 # DÉCOUVRE, et un chemin nommé en argument y échappe — or format_python.sh
-# passe les fichiers un par un.
+# nomme ses fichiers en argument.
 # « odoo[0-9]* » vise les checkouts odoo<version> ; « odoo* » écarterait
 # aussi l'outillage dont le nom commence par odoo, comme script/odoo/.
 force-exclude = true
 extend-exclude = [
   "addons",
+  "mobile/erplibre_home_mobile",
   "odoo[0-9]*",
   "script/OCA_maintainer-tools",
   "script/OCA_odoo-module-migrator",

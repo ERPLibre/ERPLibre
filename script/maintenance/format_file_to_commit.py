@@ -3,6 +3,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 
 import os
+import shlex
 import subprocess
 import sys
 
@@ -157,16 +158,20 @@ def get_modified_files():
         return None
 
 
+def commande_format(fichiers):
+    """La commande qui formate FICHIERS [(statut, chemin)] : UN appel de
+    format.sh pour tous les chemins, qui ne lit ainsi la norme de chaque
+    dépôt d'addons qu'une fois. Les chemins sont cités pour le shell."""
+    chemins = [chemin for _statut, chemin in fichiers]
+    return shlex.join(["./script/maintenance/format.sh", *chemins])
+
+
 if __name__ == "__main__":
-    cmd_format = "parallel ::: "
-    has_file = False
     files = get_modified_files()
     if files:
         for status, path in files:
             print(f"Statut: '{status}', Fichier: {path}")
-            cmd_format += f"\"./script/maintenance/format.sh '{path}'\" "
-            has_file = True
-    if has_file:
+        cmd_format = commande_format(files)
         print(cmd_format)
         status, output = execute_shell(cmd_format)
         if status != 0:

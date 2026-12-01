@@ -146,7 +146,7 @@ addons_install_all_generated_demo:
 addons_install_code_generator_template_code_generator:
 	./script/database/db_restore.py --database template
 	./script/code_generator/search_class_model.py --quiet -d addons/TechnoLibre_odoo-code-generator/code_generator -t addons/TechnoLibre_odoo-code-generator-template/code_generator_template_code_generator --with_inherit
-	./script/maintenance/black.sh ./odoo$(ODOO_VERSION)/addons/TechnoLibre_odoo-code-generator-template/code_generator_template_code_generator
+	./.venv.erplibre/bin/python ./script/maintenance/format_addon.py ./odoo$(ODOO_VERSION)/addons/TechnoLibre_odoo-code-generator-template/code_generator_template_code_generator
 	./script/addons/install_addons_dev.sh template code_generator
 	./script/addons/install_addons_dev.sh template code_generator_template_code_generator
 	./script/git/remote_code_generation_git_compare.py --quiet --git_gui --clear --replace_directory --directory1 ./odoo$(ODOO_VERSION)/addons/TechnoLibre_odoo-code-generator-template/code_generator_code_generator --directory2 ./odoo$(ODOO_VERSION)/addons/TechnoLibre_odoo-code-generator/code_generator_code_generator
