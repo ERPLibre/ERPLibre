@@ -249,6 +249,9 @@ def split_removable(lst_missing, dct_dependents):
     GARDÉ, et OpenUpgrade le rend non installable sans rien détruire. Des
     dépendants inconnus (None : la base n'a pas répondu) gardent aussi le
     module : dans le doute, ne rien détruire.
+    Un module de test d'Odoo (« test_* ») ne garde rien : il ne porte que
+    des données d'essai, et le perdre avec le module manquant ne détruit
+    rien — test_mail dépend en 18 de test_performance, absent de la 19.
     Rend (proposables, {gardé: [dépendants qui survivent], ou None}).
     """
     manquants = set(lst_missing)
@@ -258,7 +261,11 @@ def split_removable(lst_missing, dct_dependents):
         if dependants is None:
             gardes[module] = None
             continue
-        survivants = sorted(d for d in dependants if d not in manquants)
+        survivants = sorted(
+            d
+            for d in dependants
+            if d not in manquants and not d.startswith("test_")
+        )
         if survivants:
             gardes[module] = survivants
         else:

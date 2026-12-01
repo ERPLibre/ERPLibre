@@ -230,6 +230,17 @@ class TestUnModuleManquantNEmportePasSesDependants(unittest.TestCase):
         self.assertEqual(["module_a", "module_b"], proposables)
         self.assertEqual({}, gardes)
 
+    def test_un_module_de_test_d_odoo_ne_garde_rien(self):
+        # test_performance manque en 19, test_mail en dépend en 18 et
+        # existe encore en 19 : il partirait avec, et ne porte aucune
+        # donnée. Un dépendant ordinaire, lui, garde toujours.
+        proposables, gardes = split_removable(
+            ["test_performance", "edi"],
+            {"test_performance": ["test_mail"], "edi": ["account"]},
+        )
+        self.assertEqual(["test_performance"], proposables)
+        self.assertEqual({"edi": ["account"]}, gardes)
+
     def test_des_dependants_inconnus_gardent_le_module(self):
         proposables, gardes = split_removable(["edi"], {"edi": None})
         self.assertEqual([], proposables)
