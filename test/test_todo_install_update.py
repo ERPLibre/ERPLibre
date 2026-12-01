@@ -114,9 +114,7 @@ class Checkout:
         projet = self.chemin(f".repo/projects/{relatif}.git")
         os.makedirs(os.path.dirname(projet))
         os.rename(os.path.join(dossier, ".git"), projet)
-        os.symlink(
-            os.path.relpath(projet, dossier), os.path.join(dossier, ".git")
-        )
+        os.symlink(os.path.relpath(projet, dossier), os.path.join(dossier, ".git"))
         return dossier
 
 
@@ -137,9 +135,7 @@ class TestReperage(unittest.TestCase):
         ecrire(self.co.racine, f"{fichier}/.git", "gitdir: ailleurs\n")
         os.makedirs(self.co.chemin("odoo18.0/addons/vide"))
         chemins = {GERE, MANUEL, fichier, "odoo18.0/addons/vide", "absent"}
-        self.assertEqual(
-            maj.clones_manuels(self.co.racine, chemins), [fichier, MANUEL]
-        )
+        self.assertEqual(maj.clones_manuels(self.co.racine, chemins), [fichier, MANUEL])
 
     def test_a_link_elsewhere_is_not_managed(self):
         ailleurs = self.co.clone_manuel("ailleurs")
@@ -148,9 +144,7 @@ class TestReperage(unittest.TestCase):
             os.path.join(ailleurs, ".git"),
             self.co.chemin(f"{MANUEL}/.git"),
         )
-        self.assertEqual(
-            maj.clones_manuels(self.co.racine, {MANUEL}), [MANUEL]
-        )
+        self.assertEqual(maj.clones_manuels(self.co.racine, {MANUEL}), [MANUEL])
 
     def test_declared_paths_read_the_local_manifest_and_the_sources(self):
         ecrire(
@@ -234,9 +228,7 @@ class TestResynchronisation(unittest.TestCase):
         todo._git_repo_reconfigurer = reconfigurer
         with (
             mock.patch.object(builtins, "input", repondre),
-            mock.patch.object(
-                maj, "chemins_declares", lambda racine: set(declares)
-            ),
+            mock.patch.object(maj, "chemins_declares", lambda racine: set(declares)),
             mock.patch.object(maj, "gel_des_sources", lambda r: (1, 1)),
             contextlib.redirect_stdout(io.StringIO()) as sortie,
         ):
@@ -281,9 +273,7 @@ class TestResynchronisation(unittest.TestCase):
         questions, _ = self.jouer(["o", "n"])
         self.assertEqual(len(questions), 2)
         self.assertTrue(os.path.isdir(self.ancien))
-        self.assertIn(
-            maj.t("Old clone kept, deleting it would lose:"), self.sortie
-        )
+        self.assertIn(maj.t("Old clone kept, deleting it would lose:"), self.sortie)
 
     def test_modified_files_keep_the_old_clone(self):
         dossier = self.co.clone_manuel(MANUEL)
@@ -385,9 +375,7 @@ class TestPertes(unittest.TestCase):
             self.vieux,
             "refs/heads/*:refs/heads/*",
         )
-        self.assertEqual(
-            maj.pertes_a_la_suppression(self.vieux, self.nouveau), []
-        )
+        self.assertEqual(maj.pertes_a_la_suppression(self.vieux, self.nouveau), [])
 
     def test_commits_of_a_detached_head_are_counted_and_named(self):
         git(
@@ -426,9 +414,7 @@ class TestTraductions(unittest.TestCase):
     anglais : une clé absente s'afficherait telle quelle."""
 
     def test_every_key_is_translated(self):
-        source = (
-            RACINE_DEPOT / "script/todo/install_update_menu.py"
-        ).read_text()
+        source = (RACINE_DEPOT / "script/todo/install_update_menu.py").read_text()
         cles = {
             n.args[0].value
             for n in ast.walk(ast.parse(source))

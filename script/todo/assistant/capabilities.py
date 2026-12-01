@@ -165,8 +165,7 @@ def match(requires: dict, caps: Capabilities, hosting: str) -> tuple[str, str]:
     """
     requires = requires or {}
     verdicts = [
-        _check(key, requires, caps, hosting)
-        for key in _requirement_order(requires)
+        _check(key, requires, caps, hosting) for key in _requirement_order(requires)
     ]
     for wanted in ("no", "unknown"):
         for verdict, reason in verdicts:
@@ -611,9 +610,7 @@ def _read_lmstudio(models, get, post):
 
 def _read_koboldcpp(models, get, post):
     """KoboldCpp : des booléens à l'échelle du serveur, aucun contexte."""
-    return Capabilities(
-        vision=_first_bool(get("/api/extra/version"), ("vision",))
-    )
+    return Capabilities(vision=_first_bool(get("/api/extra/version"), ("vision",)))
 
 
 def _estimate_parameters(caps, name):

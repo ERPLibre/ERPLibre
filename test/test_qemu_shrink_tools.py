@@ -62,11 +62,7 @@ class ShrinkToolsBase(unittest.TestCase):
 
         def which(binaire):
             if binaire in FAMILIES:
-                return (
-                    f"/usr/bin/{binaire}"
-                    if binaire == package_manager
-                    else None
-                )
+                return f"/usr/bin/{binaire}" if binaire == package_manager else None
             if binaire in missing:
                 if done.ran and binaire in installed_after:
                     return f"/usr/bin/{binaire}"
@@ -111,9 +107,7 @@ class TestPackageTable(ShrinkToolsBase):
         for family in FAMILIES:
             per_family = TODO._SHRINK_PKG_FAMILY[family]
             for binaire in TODO._SHRINK_TOOLS:
-                paquet = per_family.get(binaire) or TODO._SHRINK_PKG.get(
-                    binaire
-                )
+                paquet = per_family.get(binaire) or TODO._SHRINK_PKG.get(binaire)
                 self.assertTrue(
                     paquet,
                     f"{family} : aucun paquet connu pour « {binaire} »",
@@ -230,9 +224,7 @@ class TestGivingUp(ShrinkToolsBase):
         """exec_command_live REND le code de sortie, il ne lève rien."""
         self.todo.execute = _Exec(statuses=[0, 100])
         ran, left, out = self._run("apt-get", ["sgdisk"])
-        self.assertEqual(
-            ran, ["sudo apt-get update", "sudo apt-get install -y gdisk"]
-        )
+        self.assertEqual(ran, ["sudo apt-get update", "sudo apt-get install -y gdisk"])
         self.assertEqual(left, ["sgdisk"])
         self.assertIn("100", out)
 
@@ -273,9 +265,7 @@ class TestBackupSpace(unittest.TestCase):
             patch("script.todo.qemu_manage.os.stat") as stat,
             patch("script.todo.qemu_manage.shutil.disk_usage") as du,
         ):
-            stat.return_value = type(
-                "S", (), {"st_blocks": 8 * self.GIB // 512}
-            )()
+            stat.return_value = type("S", (), {"st_blocks": 8 * self.GIB // 512})()
             du.return_value = type("U", (), {"free": 99 * self.GIB})()
             besoin, libre = TODO._qemu_backup_need_and_free("/x/d.qcow2")
         self.assertEqual(besoin, 8 * self.GIB)

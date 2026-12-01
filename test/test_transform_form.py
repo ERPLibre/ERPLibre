@@ -152,9 +152,7 @@ class TestContexte(unittest.TestCase):
         self.ctx = transform_form.contexte_depuis_rapport(rapport())
 
     def test_chaque_feuille_traverse(self):
-        self.assertEqual(
-            [f["nom"] for f in self.ctx["feuilles"]], ["Ventes", "Achats"]
-        )
+        self.assertEqual([f["nom"] for f in self.ctx["feuilles"]], ["Ventes", "Achats"])
 
     def test_l_empan_mesure_traverse(self):
         self.assertEqual(self.ctx["feuilles"][0]["lignes_entete"], [1])
@@ -167,9 +165,7 @@ class TestContexte(unittest.TestCase):
         self.assertEqual(vide["fichier"], "")
 
     def test_une_feuille_sans_colonne_ni_sondee_ne_leve_pas(self):
-        ctx = transform_form.contexte_depuis_rapport(
-            {"feuilles": [{"nom": "F"}]}
-        )
+        ctx = transform_form.contexte_depuis_rapport({"feuilles": [{"nom": "F"}]})
         feuille = ctx["feuilles"][0]
         self.assertEqual(feuille["colonnes"], [])
         self.assertEqual(feuille["lignes_sondees"], [])
@@ -188,9 +184,7 @@ class TestMemoireDansLeContexte(unittest.TestCase):
         self.assertFalse(ctx["feuilles"][0]["entete_memorisee"])
 
     def test_la_memoire_remplace_l_empan_et_se_MARQUE(self):
-        ctx = transform_form.contexte_depuis_rapport(
-            rapport(), {"Achats": [1, 2]}
-        )
+        ctx = transform_form.contexte_depuis_rapport(rapport(), {"Achats": [1, 2]})
         achats = ctx["feuilles"][1]
         self.assertEqual(achats["lignes_entete"], [1, 2])
         self.assertTrue(achats["entete_memorisee"])
@@ -204,9 +198,7 @@ class TestMemoireDansLeContexte(unittest.TestCase):
         self.assertTrue(ventes["entete_memorisee"])
 
     def test_une_feuille_hors_memoire_garde_sa_mesure(self):
-        ctx = transform_form.contexte_depuis_rapport(
-            rapport(), {"Achats": [1]}
-        )
+        ctx = transform_form.contexte_depuis_rapport(rapport(), {"Achats": [1]})
         self.assertEqual(ctx["feuilles"][0]["lignes_entete"], [1])
         self.assertFalse(ctx["feuilles"][0]["entete_memorisee"])
 
@@ -224,9 +216,7 @@ class TestMemoireALEcran(unittest.TestCase):
 
     def test_l_empan_de_depart_vient_de_la_memoire(self):
         app = transform_form.run_transform_form(
-            transform_form.contexte_depuis_rapport(
-                rapport(), {"Achats": [1, 2]}
-            ),
+            transform_form.contexte_depuis_rapport(rapport(), {"Achats": [1, 2]}),
             run_app=False,
         )
         self.assertEqual(app._entetes["Achats"], {1, 2})
@@ -334,9 +324,7 @@ class TestCleDeColonne(unittest.TestCase):
         for etiquette in ("montant", "", "   ", None, "4"):
             with self.subTest(etiquette=etiquette):
                 self.assertEqual(
-                    transform_form.cle_de_colonne(
-                        {"index": 4, "etiquette": etiquette}
-                    ),
+                    transform_form.cle_de_colonne({"index": 4, "etiquette": etiquette}),
                     4,
                 )
 
@@ -378,9 +366,7 @@ class TestSpec(unittest.TestCase):
             self.ctx, {"Ventes": {2}}, {"Ventes": {1, 2}}
         )
         json.dumps(spec, allow_nan=False)
-        self.assertEqual(
-            spec["colonnes_intactes_index_par_feuille"], {"Ventes": [2]}
-        )
+        self.assertEqual(spec["colonnes_intactes_index_par_feuille"], {"Ventes": [2]})
         self.assertEqual(spec["entetes_par_feuille"]["Ventes"], [1, 2])
 
     def test_une_feuille_sans_colonne_cochee_ne_figure_pas(self):
@@ -393,9 +379,7 @@ class TestSpec(unittest.TestCase):
         """Un empan vide veut dire « pas d'en-tête », ce qui met la ligne
         1 en portée : le taire vaudrait « la ligne 1 », l'inverse."""
         spec = transform_form.spec_depuis_etat(self.ctx, {}, {"Ventes": {1}})
-        self.assertEqual(
-            sorted(spec["entetes_par_feuille"]), ["Achats", "Ventes"]
-        )
+        self.assertEqual(sorted(spec["entetes_par_feuille"]), ["Achats", "Ventes"])
         self.assertEqual(spec["entetes_par_feuille"]["Achats"], [])
 
 
@@ -435,9 +419,7 @@ class TestStructureDeLApp(unittest.TestCase):
         """Une correction part de ce que le moteur a trouvé ; les cases
         de colonne partent VIDES, une réponse ne se pré-cochant pas."""
         self.assertEqual(self.app._entetes, {"Ventes": {1}, "Achats": set()})
-        self.assertEqual(
-            self.app._intactes, {"Ventes": set(), "Achats": set()}
-        )
+        self.assertEqual(self.app._intactes, {"Ventes": set(), "Achats": set()})
 
 
 @unittest.skipUnless(TEXTUAL, SANS_TEXTUAL)

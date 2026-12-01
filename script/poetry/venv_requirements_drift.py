@@ -141,9 +141,7 @@ def main(argv):
     try:
         import packaging  # noqa: F401
     except ImportError:
-        print(
-            json.dumps({"erreur": "packaging is not installed in this venv"})
-        )
+        print(json.dumps({"erreur": "packaging is not installed in this venv"}))
         return 2
     print(json.dumps(analyser(lire_exigences(argv[0]))))
     return 0

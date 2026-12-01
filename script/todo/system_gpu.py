@@ -123,9 +123,7 @@ def cartes(sys_drm="/sys/class/drm"):
         if not os.path.isdir(appareil):
             continue
         fabricant = (lire(os.path.join(appareil, "vendor")) or "").strip()
-        pilote = os.path.basename(
-            os.path.realpath(os.path.join(appareil, "driver"))
-        )
+        pilote = os.path.basename(os.path.realpath(os.path.join(appareil, "driver")))
         pci = os.path.basename(os.path.realpath(appareil))
         modele = None
         sortie = commande(["lspci", "-s", pci])
@@ -331,9 +329,7 @@ def drm(proc="/proc"):
             if not cible.startswith("/dev/dri/"):
                 continue
             tient_dri = True
-            cles = lire_fdinfo(
-                lire(os.path.join(proc, str(pid), "fdinfo", fd))
-            )
+            cles = lire_fdinfo(lire(os.path.join(proc, str(pid), "fdinfo", fd)))
             client = cles.get("drm-client-id")
             if client is None:
                 continue
@@ -348,9 +344,7 @@ def drm(proc="/proc"):
                 {"pid": pid, "pci": pci, "pilote": pilote, "regions": {}},
             )
             for region, octets in regions(cles).items():
-                entree["regions"][region] = (
-                    entree["regions"].get(region, 0) + octets
-                )
+                entree["regions"][region] = entree["regions"].get(region, 0) + octets
         if tient_dri and not client_vu:
             sans_stats.append({"pid": pid, "nom": nom_processus(pid, proc)})
     return {

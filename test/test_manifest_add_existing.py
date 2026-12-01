@@ -44,9 +44,7 @@ def git(chemin, *args, env=None):
         env=dict(os.environ, **IDENTITE, **(env or {})),
     )
     if res.returncode:
-        raise AssertionError(
-            f"git {' '.join(args)} → {res.returncode}\n{res.stderr}"
-        )
+        raise AssertionError(f"git {' '.join(args)} → {res.returncode}\n{res.stderr}")
     return res.stdout.strip()
 
 
@@ -65,9 +63,7 @@ class Racine(unittest.TestCase):
         os.makedirs(self.manifestes)
         for version in ("17.0", "18.0"):
             with open(
-                os.path.join(
-                    self.manifestes, f"git_manifest_odoo{version}.xml"
-                ),
+                os.path.join(self.manifestes, f"git_manifest_odoo{version}.xml"),
                 "w",
             ) as fh:
                 fh.write(MANIFESTE.format(gel=GEL).replace("18.0", version))
@@ -81,9 +77,7 @@ class Racine(unittest.TestCase):
             p = mock.patch.object(cible, valeur, self.manifestes)
             p.start()
             self.addCleanup(p.stop)
-        p = mock.patch.object(
-            repo_upgrade, "version_active", return_value="18.0"
-        )
+        p = mock.patch.object(repo_upgrade, "version_active", return_value="18.0")
         p.start()
         self.addCleanup(p.stop)
 
@@ -93,9 +87,7 @@ class Racine(unittest.TestCase):
 
     def clone(self, relatif, branche="main", pousser=True):
         """Un clone ordinaire à `relatif`, son remote origin nu à côté."""
-        nu = os.path.join(
-            self.racine, "nus", os.path.basename(relatif) + ".git"
-        )
+        nu = os.path.join(self.racine, "nus", os.path.basename(relatif) + ".git")
         os.makedirs(os.path.dirname(nu), exist_ok=True)
         subprocess.run(["git", "init", "-q", "--bare", nu], check=True)
         chemin = os.path.join(self.racine, relatif)
@@ -128,9 +120,10 @@ class TestLHote(unittest.TestCase):
             f"{GEL}\trefs/heads/otp-1\n"
         )
         fait = subprocess.CompletedProcess([], 0, sortie, "")
-        with mock.patch.object(
-            repo_upgrade.subprocess, "run", return_value=fait
-        ) as run, mock.patch.object(repo_upgrade.command_echo, "show"):
+        with (
+            mock.patch.object(repo_upgrade.subprocess, "run", return_value=fait) as run,
+            mock.patch.object(repo_upgrade.command_echo, "show"),
+        ):
             self.assertEqual(
                 repo_upgrade.branches_et_defaut("u"),
                 ({"main", "otp-1"}, "main"),
@@ -140,16 +133,15 @@ class TestLHote(unittest.TestCase):
             ["git", "ls-remote", "--symref", "u", "HEAD", "refs/heads/*"],
         )
         refus = subprocess.CompletedProcess([], 128, "", "denied")
-        with mock.patch.object(
-            repo_upgrade.subprocess, "run", return_value=refus
-        ), mock.patch.object(repo_upgrade.command_echo, "show"):
+        with (
+            mock.patch.object(repo_upgrade.subprocess, "run", return_value=refus),
+            mock.patch.object(repo_upgrade.command_echo, "show"),
+        ):
             self.assertIsNone(repo_upgrade.branches_et_defaut("u"))
         self.assertIsNone(repo_upgrade.branches_et_defaut(""))
 
     def test_the_version_branch_first_then_the_host_default(self):
-        self.assertEqual(
-            mr.branche_proposee("18.0", {"18.0", "main"}, "main"), "18.0"
-        )
+        self.assertEqual(mr.branche_proposee("18.0", {"18.0", "main"}, "main"), "18.0")
         self.assertEqual(mr.branche_proposee("18.0", {"main"}, "main"), "main")
         self.assertEqual(mr.branche_proposee("18.0", None, None), "18.0")
 
@@ -174,15 +166,9 @@ class TestLesVersions(Racine):
         ) as fh:
             fh.write("odoo17.0\nodoo16.0\n")
         self.assertEqual(mr.versions_installees(self.racine), ["17.0", "18.0"])
-        os.remove(
-            os.path.join(self.racine, ".repo", "installed_odoo_version.txt")
-        )
-        with mock.patch.object(
-            repo_upgrade, "version_active", return_value=""
-        ):
-            self.assertEqual(
-                mr.versions_installees(self.racine), ["17.0", "18.0"]
-            )
+        os.remove(os.path.join(self.racine, ".repo", "installed_odoo_version.txt"))
+        with mock.patch.object(repo_upgrade, "version_active", return_value=""):
+            self.assertEqual(mr.versions_installees(self.racine), ["17.0", "18.0"])
 
 
 class TestLePrive(Racine):
@@ -205,21 +191,15 @@ class TestLePrive(Racine):
         self.assertIn(
             '<remote name="Exemple" fetch="https://github.com/Exemple/"', texte
         )
-        self.assertEqual(
-            gel, GEL, "le manifeste public est gelé : l'ajout suit"
-        )
-        self.assertEqual(
-            self.lire("manifest/git_manifest_odoo18.0.xml"), public
-        )
+        self.assertEqual(gel, GEL, "le manifeste public est gelé : l'ajout suit")
+        self.assertEqual(self.lire("manifest/git_manifest_odoo18.0.xml"), public)
         self.ajouter("https://github.com/Exemple/autre")
         with open(
             os.path.join(self.racine, "private", "default_git_manifest.csv"),
             newline="",
         ) as fh:
             lignes = [r["filepath"] for r in csv.DictReader(fh)]
-        self.assertEqual(
-            lignes, ["private/manifest/git_manifest_private_odoo18.0.xml"]
-        )
+        self.assertEqual(lignes, ["private/manifest/git_manifest_private_odoo18.0.xml"])
 
     def test_a_repository_of_either_manifest_is_refused_in_the_other(self):
         self.ajouter()
@@ -240,9 +220,7 @@ class TestLePrive(Racine):
         self.assertIsNone(gel)
         self.assertEqual(plan["revision"], "main")
         with self.assertRaises(ValueError):
-            self.ajouter(
-                "https://github.com/Exemple/autre", verifier=False, geler=True
-            )
+            self.ajouter("https://github.com/Exemple/autre", verifier=False, geler=True)
 
 
 class TestLeClone(Racine):
@@ -276,9 +254,7 @@ class TestLeClone(Racine):
             "un remote hors GitHub garde son préfixe",
         )
         with self.assertRaises(ValueError):
-            mr.ajouter_existant(
-                "odoo18.0/addons/addons", "18.0", racine=self.racine
-            )
+            mr.ajouter_existant("odoo18.0/addons/addons", "18.0", racine=self.racine)
 
     def test_an_unpushed_head_is_added_unfrozen_never_frozen(self):
         chemin = self.clone("odoo18.0/addons/addons")
@@ -319,9 +295,7 @@ class TestLaMiseDeCote(Racine):
         )
         self.assertTrue(
             os.path.isdir(
-                os.path.join(
-                    self.racine, "odoo18.0/addons/.addons.avant_repo/.git"
-                )
+                os.path.join(self.racine, "odoo18.0/addons/.addons.avant_repo/.git")
             )
         )
         self.assertFalse(
@@ -368,18 +342,14 @@ class TestLeMenu(Racine):
         ):
             code = getattr(self.todo, methode)()
         self.invites = [c.args[0] for c in entree.call_args_list if c.args]
-        return code, "\n".join(
-            str(c.args[0]) for c in sortie.call_args_list if c.args
-        )
+        return code, "\n".join(str(c.args[0]) for c in sortie.call_args_list if c.args)
 
     def test_existing_clone_private_frozen_then_set_aside_and_synced(self):
         self.clone("odoo18.0/addons/addons")
         with mock.patch.object(
             gm.manifest_repo, "executer", return_value=0
         ) as executer:
-            code, texte = self.lancer(
-                "_git_ajouter_existant", ["1", "2", "", "o"]
-            )
+            code, texte = self.lancer("_git_ajouter_existant", ["1", "2", "", "o"])
         self.assertEqual(code, 0)
         self.assertIn("[1] odoo18.0/addons/addons (Odoo 18.0)", texte)
         self.assertIn(
@@ -409,9 +379,7 @@ class TestLeMenu(Racine):
         ).group(0)
         self.assertNotIn("freeze-revision", bloc)
         self.assertTrue(
-            os.path.isdir(
-                os.path.join(self.racine, "odoo18.0/addons/addons/.git")
-            )
+            os.path.isdir(os.path.join(self.racine, "odoo18.0/addons/addons/.git"))
         )
 
     def navigateur(self, choix):
@@ -441,9 +409,7 @@ class TestLeMenu(Racine):
         )
         code, texte = self.lancer("_git_ajouter_existant", ["", "1", "n", "n"])
         self.assertEqual(code, 0)
-        self.assertEqual(
-            ouvertures, [(os.path.join(self.racine, "odoo18.0"), True)]
-        )
+        self.assertEqual(ouvertures, [(os.path.join(self.racine, "odoo18.0"), True)])
         self.assertIn("(Entrée : parcourir)", self.invites[0])
         self.assertIn("choisissez « . »", texte)
         self.assertIn(
@@ -457,9 +423,7 @@ class TestLeMenu(Racine):
         self.navigateur(None)
         code, _texte = self.lancer("_git_ajouter_existant", [""])
         self.assertEqual(code, 0)
-        self.assertEqual(
-            self.lire("manifest/git_manifest_odoo18.0.xml"), public
-        )
+        self.assertEqual(self.lire("manifest/git_manifest_odoo18.0.xml"), public)
 
     def test_a_directory_outside_the_root_is_refused(self):
         self.navigateur(os.path.dirname(self.racine))
@@ -478,9 +442,7 @@ class TestLeMenu(Racine):
         public = self.lire("manifest/git_manifest_odoo18.0.xml")
         code, _texte = self.lancer("_git_ajouter_existant", ["1", ""])
         self.assertEqual(code, 0)
-        self.assertEqual(
-            self.lire("manifest/git_manifest_odoo18.0.xml"), public
-        )
+        self.assertEqual(self.lire("manifest/git_manifest_odoo18.0.xml"), public)
         self.assertFalse(os.path.exists(os.path.join(self.racine, "private")))
 
     def test_add_by_url_proposes_the_host_default_branch(self):
@@ -505,9 +467,7 @@ class TestLeMenu(Racine):
         )
 
     def test_an_unreachable_host_can_still_be_added_unchecked(self):
-        with mock.patch.object(
-            repo_upgrade, "branches_et_defaut", return_value=None
-        ):
+        with mock.patch.object(repo_upgrade, "branches_et_defaut", return_value=None):
             code, _texte = self.lancer(
                 "_git_ajouter_depot",
                 ["git@gitlab.exemple.invalid:groupe/outils.git", "2", "o", ""],

@@ -311,20 +311,14 @@ class TestRedactSecretsFormes(unittest.TestCase):
         return sortie
 
     def test_ligne_de_configuration_odoo(self):
-        self.masque(
-            "admin_passwd = invente-adm1", "invente-adm1", "admin_passwd = "
-        )
-        self.masque(
-            "db_password = invente-db2", "invente-db2", "db_password = "
-        )
+        self.masque("admin_passwd = invente-adm1", "invente-adm1", "admin_passwd = ")
+        self.masque("db_password = invente-db2", "invente-db2", "db_password = ")
 
     def test_ligne_yaml(self):
         self.masque("  api_key: invente-yaml3", "invente-yaml3", "api_key: ")
 
     def test_variable_en_minuscules(self):
-        self.masque(
-            "export pgpassword=invente-pg4", "invente-pg4", "pgpassword="
-        )
+        self.masque("export pgpassword=invente-pg4", "invente-pg4", "pgpassword=")
 
     def test_la_commande_apres_la_variable_reste(self):
         """« PGPASSWORD=x psql » : la règle de configuration ne doit pas
@@ -371,12 +365,8 @@ class TestRedactSecretsFormes(unittest.TestCase):
         self.masque("odoo_bin.sh -w 'invente w9'", "invente w9", "-w ")
 
     def test_sshpass_et_mysql(self):
-        self.masque(
-            "sshpass -p invente-ssh10 ssh essai", "invente-ssh10", "ssh essai"
-        )
-        self.masque(
-            "mysql -u root -pinvente-my11 base", "invente-my11", "base"
-        )
+        self.masque("sshpass -p invente-ssh10 ssh essai", "invente-ssh10", "ssh essai")
+        self.masque("mysql -u root -pinvente-my11 base", "invente-my11", "base")
 
     def test_curl_utilisateur_et_mot_de_passe(self):
         self.masque(
@@ -391,9 +381,7 @@ class TestRedactSecretsFormes(unittest.TestCase):
             "b3BlbnNzaC1rZXktdjEinvente13\n"
             "-----END OPENSSH PRIVATE KEY-----\n"
         )
-        sortie = self.masque(
-            texte, "invente13", "-----END OPENSSH PRIVATE KEY-----"
-        )
+        sortie = self.masque(texte, "invente13", "-----END OPENSSH PRIVATE KEY-----")
         self.assertIn("-----BEGIN OPENSSH PRIVATE KEY-----", sortie)
 
     def test_les_autres_options_courtes_restent(self):

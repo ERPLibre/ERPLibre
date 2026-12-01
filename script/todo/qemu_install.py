@@ -15,8 +15,7 @@ from script.todo.todo_i18n import t
 # « ip » (iproute2) est dans toutes les images du catalogue ; « hostname »
 # manque à l'image cloud d'Arch, et son « -I » n'existe que dans net-tools.
 QEMU_GUEST_IP_SH = (
-    "ip -4 -o addr show scope global 2>/dev/null "
-    "| awk '{print $4; exit}' | cut -d/ -f1"
+    "ip -4 -o addr show scope global 2>/dev/null | awk '{print $4; exit}' | cut -d/ -f1"
 )
 
 
@@ -59,9 +58,7 @@ class QemuInstallMixin:
         from script.todo.version_manager import get_odoo_version
 
         versions, _installees, _active = get_odoo_version()
-        defaut = [
-            v["odoo_version"] for v in versions if v.get("default")
-        ]
+        defaut = [v["odoo_version"] for v in versions if v.get("default")]
         autres = sorted(
             (v["odoo_version"] for v in versions if not v.get("default")),
             key=float,
@@ -105,8 +102,7 @@ class QemuInstallMixin:
             ),
             (
                 t("ERPLibre Deployment (+ QEMU + dev)"),
-                "make install_os && make install_dev && "
-                + self._QEMU_QEMU_PKGS,
+                "make install_os && make install_dev && " + self._QEMU_QEMU_PKGS,
             ),
             (
                 t("Proxmox VE hypervisor (no Odoo)"),
@@ -242,9 +238,7 @@ class QemuInstallMixin:
         PROD : ERPLibre sous /opt/erplibre (hors user_home_t) -> le service
         reste CONFINÉ par SELinux ; on restaure les contextes (restorecon)."""
         svc_dir = self._qemu_install_dir(prod)
-        selinux_shell = (
-            'SELINUX_LINE=""; '  # pas de SELinuxContext (inefficace)
-        )
+        selinux_shell = 'SELINUX_LINE=""; '  # pas de SELinuxContext (inefficace)
         if prod:
             pre = (
                 "command -v restorecon >/dev/null 2>&1 && "
@@ -462,8 +456,7 @@ class QemuInstallMixin:
             # l'accès distant, pas le bureau.
             "dnf_remote": "gnome-remote-desktop openssl",
             "pacman": "gnome gdm gnome-remote-desktop openssl",
-            "zypper": "patterns-gnome-gnome_basic gdm "
-            "gnome-remote-desktop openssl",
+            "zypper": "patterns-gnome-gnome_basic gdm gnome-remote-desktop openssl",
             "service": "gdm",
             # Fichier témoin, sous le $HOME de l'utilisateur de la VM, qui
             # dit l'assistant de premier démarrage déjà passé : sans lui, il
@@ -528,8 +521,7 @@ class QemuInstallMixin:
     # avec cette liste, GNOME (844 paquets) et Cinnamon (1167) n'en tirent
     # AUCUN, sans erreur apt.
     _QEMU_APT_NO_SNAP = (
-        "epiphany-browser evolution"
-        " firefox- chromium- chromium-browser- thunderbird-"
+        "epiphany-browser evolution firefox- chromium- chromium-browser- thunderbird-"
     )
 
     # Magasin d'applications d'une VM graphique. Ubuntu livre snapd dans son
@@ -910,12 +902,8 @@ class QemuInstallMixin:
             "archlinux-keyring && sudo pacman -Su --needed --noconfirm "
             "reflector; }}; then "
         )
-        retry = t(
-            "pacman full upgrade failed, retrying after a forced refresh"
-        )
-        stop = t(
-            "pacman full upgrade failed: system not upgraded, install stopped"
-        )
+        retry = t("pacman full upgrade failed, retrying after a forced refresh")
+        stop = t("pacman full upgrade failed: system not upgraded, install stopped")
         fail = f'echo "   ❌ {stop}"; exit 1; '
         return (
             "if command -v pacman >/dev/null 2>&1; then "
@@ -949,7 +937,9 @@ class QemuInstallMixin:
             # nouveaux miroirs, qui servent les mêmes versions. Sans
             # « || true » : un échec ici laisserait des index que le système
             # ne suit pas.
-            + "sudo pacman -Syu --noconfirm || { " + fail + "}; "
+            + "sudo pacman -Syu --noconfirm || { "
+            + fail
+            + "}; "
             "fi; "
         )
 
@@ -1085,8 +1075,7 @@ class QemuInstallMixin:
         own = f"sudo install -d -o {u} -g {u} -m 700"
         grd = "sudo grdctl --system"
         echec = t(
-            "GNOME Remote Desktop not configured;"
-            " the VM console remains available"
+            "GNOME Remote Desktop not configured; the VM console remains available"
         )
         absent = t("VM password file absent: RDP credentials left unchanged")
         # « $1 » plutôt que « $(id -un) » dans le script : celui-ci tourne
@@ -1183,8 +1172,7 @@ class QemuInstallMixin:
             ("dnf", "sudo dnf install -y", "dnf"),
             (
                 "zypper",
-                "sudo zypper --non-interactive install "
-                "--auto-agree-with-licenses",
+                "sudo zypper --non-interactive install --auto-agree-with-licenses",
                 "zypper",
             ),
         )
@@ -1338,16 +1326,13 @@ class QemuInstallMixin:
         )
         fedora_envs = de.get("dnf_fedora", de["dnf_env"])
         fedora_x = (
-            f"-x {de['dnf_fedora_exclude']}"
-            if de.get("dnf_fedora_exclude")
-            else ""
+            f"-x {de['dnf_fedora_exclude']}" if de.get("dnf_fedora_exclude") else ""
         )
         # Posé par l'utilisateur de la VM, qui ouvrira la session : la
         # commande distante tourne sous son compte.
         done = de.get("first_login_done")
         done_cmd = (
-            f'mkdir -p "$(dirname "$HOME/{done}")" '
-            f'&& touch "$HOME/{done}" || true; '
+            f'mkdir -p "$(dirname "$HOME/{done}")" && touch "$HOME/{done}" || true; '
             if done
             else ""
         )
@@ -1362,14 +1347,12 @@ class QemuInstallMixin:
         if grd:
             sans = t("GNOME Remote Desktop packages not installed")
             dnf_remote = (
-                f"sudo dnf install -y {de['dnf_remote']} "
-                f'|| echo "   ⚠ {sans}"; '
+                f'sudo dnf install -y {de["dnf_remote"]} || echo "   ⚠ {sans}"; '
             )
         else:
             sans = t("xrdp not installed; the VM console remains available")
             dnf_remote = (
-                f"sudo dnf install -y {rem['dnf']['packages']} "
-                f'|| echo "   ⚠ {sans}"; '
+                f'sudo dnf install -y {rem["dnf"]["packages"]} || echo "   ⚠ {sans}"; '
             )
         return (
             f'echo "== {t("Installing the desktop (long):")} {label} =="; '
@@ -1438,7 +1421,8 @@ class QemuInstallMixin:
             # Le gestionnaire a pu rendre 0 sans poser le bureau : le binaire
             # du bureau tranche, pour toutes les familles, avant tout ce qui
             # suppose un bureau.
-            f"command -v {probe} >/dev/null 2>&1 || {absent}" + done_cmd
+            f"command -v {probe} >/dev/null 2>&1 || {absent}"
+            + done_cmd
             # Avant le démarrage du greeter : la première connexion compte.
             + self._qemu_dm_motd_skip_cmd()
             # Le bureau ne sert à rien s'il ne démarre pas tout seul : les
@@ -1495,7 +1479,8 @@ class QemuInstallMixin:
             # Le chemin, jamais la valeur : le journal est lisible de tous.
             f"if sudo test -s {pw_file}; then "
             f'echo "     {t("Password kept in the VM, read it with:")} '
-            f'{VM_LOGIN_READ_CMD}"; fi; ' + self._qemu_tunnel_hint(3389, "RDP")
+            f'{VM_LOGIN_READ_CMD}"; fi; '
+            + self._qemu_tunnel_hint(3389, "RDP")
             # xrdp là où il existe, pour une saveur X11 ou en repli. « off » :
             # GNOME Remote Desktop a été retenu mais n'a pas pris, et xrdp,
             # sans session à ouvrir, ne le remplacerait pas.
@@ -1519,8 +1504,7 @@ class QemuInstallMixin:
                 if grd
                 else "elif command -v vncserver >/dev/null 2>&1; then "
                 f'echo "   {t("Remote desktop:")} VNC 5901 '
-                '(vncpasswd puis vncserver :1)"; '
-                + self._qemu_tunnel_hint(5901, "VNC")
+                '(vncpasswd puis vncserver :1)"; ' + self._qemu_tunnel_hint(5901, "VNC")
             )
             + "fi; "
             + self._qemu_firewall_rdp_cmd()
@@ -1772,9 +1756,7 @@ class QemuInstallMixin:
                 "nixos-anywhere, by nix profile install",
                 "it installs NixOS on any machine reachable over SSH",
             ),
-            "hint": (
-                "nix, flakes, and nixos-anywhere to install NixOS elsewhere"
-            ),
+            "hint": ("nix, flakes, and nixos-anywhere to install NixOS elsewhere"),
             "disk_gb": 8,
             # L'amont bâtit ce qu'on lui demande plutôt que de servir un
             # binaire : les deux architectures que nix supporte pleinement.
@@ -1836,9 +1818,7 @@ class QemuInstallMixin:
         exactement ce qui rend le bloc commun."""
         outils = self._QEMU_VM_TOOLS
         return {
-            "desktops": [
-                (k, v["label"]) for k, v in self._QEMU_DESKTOP.items()
-            ],
+            "desktops": [(k, v["label"]) for k, v in self._QEMU_DESKTOP.items()],
             # {distribution: [clé de saveur]} : les saveurs que la commande
             # distante sait installer sur chacune. Une distribution absente
             # de cette table les reçoit toutes (_qemu_desktops_for).
@@ -1851,9 +1831,7 @@ class QemuInstallMixin:
             "app_stores": [(k, t(lbl)) for k, lbl in self.QEMU_APP_STORES],
             "snap_distros": self.QEMU_SNAP_DISTROS,
             "timezone": self._qemu_host_timezone(),
-            "timezones": self._qemu_timezone_choices(
-                self._qemu_host_timezone()
-            ),
+            "timezones": self._qemu_timezone_choices(self._qemu_host_timezone()),
             "mise_arches": self.QEMU_MISE_ARCHES,
             "vm_tools": self._qemu_vm_tool_choices(),
             "vm_tool_disk": {k: v["disk_gb"] for k, v in outils.items()},
@@ -1861,20 +1839,15 @@ class QemuInstallMixin:
             # une case cochée engage parfois huit poses, et son libellé n'en
             # nomme que trois.
             "vm_tool_help": {
-                k: tuple(t(x) for x in v.get("help", ()))
-                for k, v in outils.items()
+                k: tuple(t(x) for x in v.get("help", ())) for k, v in outils.items()
             },
             "vm_tool_arches": {k: v["arches"] for k, v in outils.items()},
             "vm_tool_desktops": {k: v["desktops"] for k, v in outils.items()},
             # « after » = l'outil vit DANS le dépôt ERPLibre (compilation
             # mobile, AVD, script Forgejo) : sans installation, il n'existe
             # pas, et la commande distante le saute en le nommant.
-            "vm_tool_phases": {
-                k: v.get("phase", "before") for k, v in outils.items()
-            },
-            "vm_tool_needs_desktop": {
-                k: v["needs_desktop"] for k, v in outils.items()
-            },
+            "vm_tool_phases": {k: v.get("phase", "before") for k, v in outils.items()},
+            "vm_tool_needs_desktop": {k: v["needs_desktop"] for k, v in outils.items()},
             "vm_tool_families": {k: v["families"] for k, v in outils.items()},
             "vm_tool_distros_excluded": {
                 k: v.get("distros_excluded", ()) for k, v in outils.items()
@@ -1980,8 +1953,7 @@ class QemuInstallMixin:
     # « pycharm-community- » du flux officiel des versions, pour
     # l'architecture de la VM.
     _QEMU_PYCHARM_FEED = (
-        "https://data.services.jetbrains.com/products/releases"
-        "?code=PCC&type=release"
+        "https://data.services.jetbrains.com/products/releases?code=PCC&type=release"
     )
 
     # Repli quand le flux est injoignable : la redirection « dernière version ».
@@ -3019,9 +2991,7 @@ class QemuInstallMixin:
         """
         # Une valeur vide ou inconnue retombe sur le défaut : un choix
         # inattendu ne doit pas faire tomber un déploiement.
-        nom_agent = (
-            agent if agent in dev_tools.AGENTS else dev_tools.AGENT_DEFAUT
-        )
+        nom_agent = agent if agent in dev_tools.AGENTS else dev_tools.AGENT_DEFAUT
         commande, repertoire = dev_tools.AGENTS[nom_agent]
         repertoire = repertoire.replace("~/", "$HOME/", 1)
         prompt = dev_tools.STARSHIP_LINE["bash"]
@@ -3035,10 +3005,7 @@ class QemuInstallMixin:
         local_line = f'export PATH="{local_bin}:$PATH"'
 
         def pose(cmd, secondes):
-            return (
-                f"timeout {secondes} sh -c {shlex.quote(cmd)}"
-                " </dev/null || true; "
-            )
+            return f"timeout {secondes} sh -c {shlex.quote(cmd)} </dev/null || true; "
 
         def une_fois(ligne, motif, fichier="~/.bashrc"):
             return (
@@ -3085,11 +3052,7 @@ class QemuInstallMixin:
             + une_fois(local_line, local_bin)
             # Claude Code s'installe DANS ~/.local/bin : la ligne serait la
             # même, écrite deux fois dans le journal pour un seul effet.
-            + (
-                une_fois(path_line, repertoire)
-                if repertoire != local_bin
-                else ""
-            )
+            + (une_fois(path_line, repertoire) if repertoire != local_bin else "")
             + self._qemu_aidev_git_cmd()
             + une_fois(
                 self._QEMU_AIDEV_HISTORY,
@@ -3246,10 +3209,7 @@ class QemuInstallMixin:
         outil = "$HOME/.nix-profile/bin/nixos-anywhere"
 
         def pose(cmd, secondes):
-            return (
-                f"timeout {secondes} sh -c {shlex.quote(cmd)}"
-                " </dev/null || true; "
-            )
+            return f"timeout {secondes} sh -c {shlex.quote(cmd)} </dev/null || true; "
 
         conf = (
             "sudo mkdir -p /etc/nix 2>/dev/null || true; "
@@ -3285,9 +3245,7 @@ class QemuInstallMixin:
             f' || echo "  {t("nixos-anywhere missing, see the log above")}"; '
         )
 
-    def _qemu_tools_remote_cmd(
-        self, tools, prod=False, phase="before", ai_agent=""
-    ):
+    def _qemu_tools_remote_cmd(self, tools, prod=False, phase="before", ai_agent=""):
         """Bloc des outils cochés pour cette PHASE, du plus utile au plus lourd.
 
         « before » : posé avant le clone. Chaque outil s'y garde lui-même —
@@ -3386,10 +3344,7 @@ class QemuInstallMixin:
             "if ! f=$(mktemp 2>/dev/null) "
             '|| ! curl -fsSL https://mise.run -o "$f"; then '
             'echo "   ⚠ '
-            + t(
-                "mise download impossible (network or cache): "
-                "pyenv will take over"
-            )
+            + t("mise download impossible (network or cache): pyenv will take over")
             + '"; '
             # La variable est passée À sudo, pas exportée avant : « sudo -E »
             # dépend de env_reset dans sudoers et n'est pas garanti.

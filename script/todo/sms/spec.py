@@ -276,9 +276,7 @@ def _reprendre_etat_unique(materiel: str) -> None:
     raw["spec"] = spec_raw
     if deplace:
         # « vm » ne juge que le poste et son venv, qui ne bougent pas.
-        raw["done"] = [
-            etape for etape in raw.get("done") or [] if etape == "vm"
-        ]
+        raw["done"] = [etape for etape in raw.get("done") or [] if etape == "vm"]
         raw["errors"] = {}
         raw["last_uuid"] = ""
     _ensure_dossier(porteur)
@@ -312,9 +310,7 @@ def load(materiel: str = "mobile") -> DemoState:
 
     spec_raw = raw.get("spec") or {}
     connus = set(DemoSpec.__dataclass_fields__) - {"materiel"}
-    spec = replace(
-        defaut, **{k: v for k, v in spec_raw.items() if k in connus}
-    )
+    spec = replace(defaut, **{k: v for k, v in spec_raw.items() if k in connus})
     spec = _rattraper_le_module(spec)
     return DemoState(
         spec=spec,
@@ -393,9 +389,7 @@ def ensure_secret(materiel: str = "mobile") -> str:
     secret = _secrets.token_hex(SECRET_BYTES)
     # Créer le fichier AVANT d'y écrire, pour qu'il ne soit jamais lisible
     # par autrui, même une fraction de seconde.
-    fd = os.open(
-        chemin_secret(materiel), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600
-    )
+    fd = os.open(chemin_secret(materiel), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(secret + "\n")
     return secret

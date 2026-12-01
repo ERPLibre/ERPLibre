@@ -7,9 +7,7 @@ import logging
 import os
 import sys
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.execute import execute
@@ -64,8 +62,7 @@ def main():
         # the exit status tells it apart from a database without modules.
         if status:
             print(
-                f"Odoo shell failed on database {config.database},"
-                f" exit {status}",
+                f"Odoo shell failed on database {config.database}, exit {status}",
                 file=sys.stderr,
             )
             sys.exit(status)

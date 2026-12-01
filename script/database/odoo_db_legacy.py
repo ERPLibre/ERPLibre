@@ -344,9 +344,7 @@ def _source_load(args):
         base = positionnels[0] if positionnels else nom_image(args.image)
         return base, drapeaux_image(args.image)
     if len(positionnels) not in (1, 2):
-        raise LegacyUsageError(
-            "db load: expected [database] dump_file or --image NAME"
-        )
+        raise LegacyUsageError("db load: expected [database] dump_file or --image NAME")
     fichier = positionnels[-1]
     if urllib.parse.urlparse(fichier).scheme:
         raise LegacyUsageError(
@@ -400,16 +398,12 @@ def _db_duplicate(args, ctx):
 
 
 def _db_rename(args, ctx):
-    raise LegacyUsageError(
-        "db rename is not supported by %s" % ANCIENNE_COMMANDE
-    )
+    raise LegacyUsageError("db rename is not supported by %s" % ANCIENNE_COMMANDE)
 
 
 TRADUCTIONS_DB = {
     "list": lambda args, ctx: [ctx.lire("--list")],
-    "list-incompatible": lambda args, ctx: [
-        ctx.lire("--list_incompatible_db")
-    ],
+    "list-incompatible": lambda args, ctx: [ctx.lire("--list_incompatible_db")],
     "version": lambda args, ctx: [ctx.lire("--version")],
     "create": _db_create,
     "drop": _db_drop,
@@ -428,8 +422,7 @@ def _traduire_db(cmdargs, version):
     globales = _globales_donnees(args)
     if globales:
         raise LegacyUsageError(
-            "option %s is not supported by %s"
-            % (globales[0][0], ANCIENNE_COMMANDE)
+            "option %s is not supported by %s" % (globales[0][0], ANCIENNE_COMMANDE)
         )
     return TRADUCTIONS_DB[args.sub](args, _Contexte(args.config, version))
 

@@ -58,9 +58,7 @@ KINDS = {
 INFO_TRACKER_ACTIF = "({'uuid': <'x'>, 'state': <1.0>, 'error': <''>},)"
 INFO_TRACKER_INACTIF = "({'uuid': <'x'>, 'state': <2.0>, 'error': <''>},)"
 INFO_TRACKER_INITIALISE = "({'uuid': <'x'>, 'state': <6.0>, 'error': <''>},)"
-INFO_TRACKER_ERREUR = (
-    "({'uuid': <'x'>, 'state': <3.0>, 'error': <'exemple cassé'>},)"
-)
+INFO_TRACKER_ERREUR = "({'uuid': <'x'>, 'state': <3.0>, 'error': <'exemple cassé'>},)"
 INFO_ABSENTE = "(@a{sv} {},)"
 INTROSPECTION = (
     "node /org/gnome/Shell/Extensions/ERPLibreHome {\n"
@@ -106,9 +104,7 @@ class Base(unittest.TestCase):
         self.proc = self.tmp / "proc"
         self.proc.mkdir()
         self.depot = self.tmp / "depot"
-        (self.depot / "script/gnome-extension/erplibre_home").mkdir(
-            parents=True
-        )
+        (self.depot / "script/gnome-extension/erplibre_home").mkdir(parents=True)
         (self.depot / docteur.EXTENSION_CONTRACT).write_text(CONTRAT)
         self.sorties = {
             docteur.CMD_TRACKER_INFO: (0, INFO_TRACKER_ACTIF),
@@ -129,8 +125,7 @@ class Base(unittest.TestCase):
             self.run_enregistre,
             str(self.depot),
             environ={"HOME": str(self.home)},
-            which=which
-            or qui_trouve("ptyxis", "zenity", "wpctl", "bluetoothctl"),
+            which=which or qui_trouve("ptyxis", "zenity", "wpctl", "bluetoothctl"),
             proc=str(self.proc),
             facts=faits(**changes),
         )
@@ -145,9 +140,7 @@ class Base(unittest.TestCase):
 class LeCatalogue(Base):
     def test_ids_are_unique_and_accepted_by_the_extension(self):
         ids = list(docteur.PROBLEM_IDS) + list(docteur.repair_ids())
-        self.assertEqual(
-            len(set(docteur.PROBLEM_IDS)), len(docteur.PROBLEM_IDS)
-        )
+        self.assertEqual(len(set(docteur.PROBLEM_IDS)), len(docteur.PROBLEM_IDS))
         for ident in ids:
             with self.subTest(ident=ident):
                 self.assertRegex(ident, r"^[a-z][a-z0-9_.-]{0,63}$")
@@ -275,14 +268,10 @@ class LaSortieJson(Base):
             self.assertIsNone(etats[ident], ident)
 
     def test_status_details_and_dynamic_commands(self):
-        rapport = self.diagnostiquer(
-            unit_active="failed", lock=("777", "controller")
-        )
+        rapport = self.diagnostiquer(unit_active="failed", lock=("777", "controller"))
         (p,) = docteur.open_problems(rapport)
         self.assertEqual("deck_lock_held", p["id"])
-        self.assertEqual(
-            "The deck is held by controller (PID 777)", p["detail"]
-        )
+        self.assertEqual("The deck is held by controller (PID 777)", p["detail"])
         self.assertEqual("close it, or: kill 777", p["repairs"][0]["command"])
         self.assertEqual(
             [
@@ -311,8 +300,7 @@ class LaSortieJson(Base):
         self.sorties[docteur.CMD_TRACKER_INFO] = (0, INFO_ABSENTE)
         lignes = docteur.report_lines(self.diagnostiquer(lock=None))
         self.assertIn(
-            "❌ The tracker extension is not installed"
-            " (tracker@aliakseiz.github.com)",
+            "❌ The tracker extension is not installed (tracker@aliakseiz.github.com)",
             lignes,
         )
         self.assertIn("   → Install the suggested GNOME extensions", lignes)
@@ -329,9 +317,7 @@ class LeTracker(Base):
         for sortie, attendu in cas:
             with self.subTest(sortie=sortie):
                 self.sorties[docteur.CMD_TRACKER_INFO] = (0, sortie)
-                self.assertEqual(
-                    [attendu], self.ouverts(self.diagnostiquer(lock=None))
-                )
+                self.assertEqual([attendu], self.ouverts(self.diagnostiquer(lock=None)))
         self.assertIn(
             "exemple cassé",
             docteur.open_problems(self.diagnostiquer(lock=None))[0]["detail"],
@@ -339,9 +325,7 @@ class LeTracker(Base):
 
     def test_absent_offers_gnome_dialog_then_the_whole_set(self):
         self.sorties[docteur.CMD_TRACKER_INFO] = (0, INFO_ABSENTE)
-        tout = qui_trouve(
-            "apt-get", "ptyxis", "zenity", "wpctl", "bluetoothctl"
-        )
+        tout = qui_trouve("apt-get", "ptyxis", "zenity", "wpctl", "bluetoothctl")
         (p,) = docteur.open_problems(self.diagnostiquer(lock=None, which=tout))
         installe, lot = p["repairs"]
         self.assertEqual(
@@ -371,9 +355,7 @@ class LInterfaceDBus(Base):
         catalogue = {p["id"]: p for p in docteur.problems()}
         for ident in ("extension_dbus_missing", "extension_error"):
             with self.subTest(ident=ident):
-                self.assertNotIn(
-                    "extension_reload", catalogue[ident]["repairs"]
-                )
+                self.assertNotIn("extension_reload", catalogue[ident]["repairs"])
 
     def test_the_hot_reload_copy_closes_without_dbus(self):
         """La copie se referme au terminal par la cible make, qui retombe
@@ -382,9 +364,7 @@ class LInterfaceDBus(Base):
             statut.HOT_EXIT, docteur.terminal_command("extension_hot_exit")
         )
         (copie,) = [
-            p
-            for p in docteur.problems()
-            if p["id"] == "extension_hot_reload_copy"
+            p for p in docteur.problems() if p["id"] == "extension_hot_reload_copy"
         ]
         self.assertEqual(["extension_hot_exit"], copie["repairs"])
 
@@ -405,9 +385,7 @@ class LInterfaceDBus(Base):
         )
 
     def test_not_probed_while_the_extension_is_not_loaded(self):
-        etats = self.etats(
-            self.diagnostiquer(extension={"state": None, "error": ""})
-        )
+        etats = self.etats(self.diagnostiquer(extension={"state": None, "error": ""}))
         self.assertIsNone(etats["extension_dbus_missing"])
 
 
@@ -423,9 +401,7 @@ class LesOutilsDesPlugins(Base):
             ],
             self.ouverts(rapport),
         )
-        zenity = [
-            p for p in rapport["problems"] if p["id"] == "zenity_missing"
-        ]
+        zenity = [p for p in rapport["problems"] if p["id"] == "zenity_missing"]
         self.assertEqual(
             "sudo apt-get install zenity", zenity[0]["repairs"][0]["command"]
         )
@@ -445,9 +421,7 @@ class LesOutilsDesPlugins(Base):
     def test_without_package_manager_the_repair_is_manual(self):
         r = docteur._repairs(qui_trouve())["install_zenity"]
         self.assertEqual("manual", r["kind"])
-        self.assertIsNone(
-            docteur.terminal_command("install_zenity", qui_trouve())
-        )
+        self.assertIsNone(docteur.terminal_command("install_zenity", qui_trouve()))
 
 
 class LeServiceEtLesFichiers(Base):
@@ -525,9 +499,9 @@ class LaListeBlanche(Base):
             docteur.terminal_command("suggested_extensions", which),
         )
         self.assertFalse(
-            docteur.terminal_command(
-                "suggested_extensions", qui_trouve()
-            ).startswith("sudo")
+            docteur.terminal_command("suggested_extensions", qui_trouve()).startswith(
+                "sudo"
+            )
         )
 
     def test_cli_repair_command(self):
@@ -536,15 +510,9 @@ class LaListeBlanche(Base):
             contextlib.redirect_stdout(sortie),
             contextlib.redirect_stderr(erreur),
         ):
-            self.assertEqual(
-                0, docteur.main(["--repair-command", "translator_doctor"])
-            )
-            self.assertEqual(
-                2, docteur.main(["--repair-command", "unit_start"])
-            )
-        self.assertEqual(
-            "make streamdeck_translator_doctor\n", sortie.getvalue()
-        )
+            self.assertEqual(0, docteur.main(["--repair-command", "translator_doctor"]))
+            self.assertEqual(2, docteur.main(["--repair-command", "unit_start"]))
+        self.assertEqual("make streamdeck_translator_doctor\n", sortie.getvalue())
         self.assertIn("unit_start", erreur.getvalue())
 
     def test_run_repair_asks_before_running(self):
@@ -568,9 +536,7 @@ class LaListeBlanche(Base):
     def test_run_repair_refuses_what_is_not_a_terminal_repair(self):
         with mock.patch.object(docteur.subprocess, "run") as lance:
             with contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(
-                    2, docteur.run_repair("unit_start", ask=lambda q: "y")
-                )
+                self.assertEqual(2, docteur.run_repair("unit_start", ask=lambda q: "y"))
         lance.assert_not_called()
 
 

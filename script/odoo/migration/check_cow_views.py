@@ -184,10 +184,7 @@ def declared_view_shape(module_dir, template_id):
                 if str(element.get("primary", "")).lower() in ("true", "1"):
                     return "primary", inherits
                 return ("extension" if inherits else "primary"), inherits
-            if (
-                element.tag == "record"
-                and element.get("model") == "ir.ui.view"
-            ):
+            if element.tag == "record" and element.get("model") == "ir.ui.view":
                 mode = None
                 inherits = False
                 for field in element.findall("field"):
@@ -209,9 +206,7 @@ def run_sql(database, sql):
         text=True,
     )
     if result.returncode:
-        raise RuntimeError(
-            f"Cannot read '{database}': {result.stderr.strip()}"
-        )
+        raise RuntimeError(f"Cannot read '{database}': {result.stderr.strip()}")
     return result.stdout
 
 
@@ -262,8 +257,7 @@ def installed_modules(database):
     """
     output = run_sql(
         database,
-        "SELECT name FROM ir_module_module WHERE state IN"
-        " ('installed', 'to upgrade')",
+        "SELECT name FROM ir_module_module WHERE state IN ('installed', 'to upgrade')",
     )
     return [ligne.strip() for ligne in output.splitlines() if ligne.strip()]
 
@@ -337,9 +331,7 @@ def will_not_render(database, target_version):
     copies = query_cow_archs(database)
     if not copies:
         return []
-    declares, heritages = scan_target_views(
-        target_version, installed_modules(database)
-    )
+    declares, heritages = scan_target_views(target_version, installed_modules(database))
     connus = declares | {cle for _i, cle, _m, _w, _a in copies if cle}
     risques = []
     for view_id, key, mode, website_id, langues in copies:
@@ -364,8 +356,7 @@ def will_not_render(database, target_version):
                     mode,
                     mode,
                     website_id,
-                    f"a child of the target needs an anchor this copy lacks:"
-                    f" {expr}",
+                    f"a child of the target needs an anchor this copy lacks: {expr}",
                 )
             )
         for nom in pendants:
@@ -433,9 +424,7 @@ def analyse(database, target_version):
                 if target_inherits
                 else "target is a root view, copy holds inheritance specs"
             )
-            lst_at_risk.append(
-                (view_id, key, mode, target_mode, website_id, reason)
-            )
+            lst_at_risk.append((view_id, key, mode, target_mode, website_id, reason))
         elif target_mode != mode:
             # Shape is fine but the mode moves: worth reporting, less severe.
             lst_at_risk.append(
@@ -458,9 +447,7 @@ def main():
             " version bump (read-only)."
         )
     )
-    parser.add_argument(
-        "-d", "--database", required=True, help="database to inspect"
-    )
+    parser.add_argument("-d", "--database", required=True, help="database to inspect")
     parser.add_argument(
         "-t",
         "--target_version",
@@ -477,8 +464,7 @@ def main():
 
     if not os.path.isdir(config.target_version):
         print(
-            f"❌ {t('Target version directory not found')} :"
-            f" '{config.target_version}'"
+            f"❌ {t('Target version directory not found')} : '{config.target_version}'"
         )
         return 2
 

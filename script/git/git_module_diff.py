@@ -32,9 +32,7 @@ import argparse
 import os
 import sys
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.git import git_freeze_diff, manifest_freeze  # noqa: E402
@@ -166,9 +164,7 @@ def modules_differents(chemin, ancien, neuf="HEAD"):
     Rend None quand git échoue. Sans détection de renommage : un fichier
     déplacé d'un module à l'autre compte pour les deux.
     """
-    fichiers = _git_z(
-        chemin, "diff", "--name-only", "-z", "--no-renames", ancien, neuf
-    )
+    fichiers = _git_z(chemin, "diff", "--name-only", "-z", "--no-renames", ancien, neuf)
     if fichiers is None:
         return None
     if not fichiers:
@@ -265,9 +261,7 @@ def analyser(racine, version, depots, mode=MODE_BRANCHE):
                 continue
         else:
             distant = depot.get("remote") or distant_par_defaut(chemin)
-            ancien, cherchees = reference(
-                chemin, version, distant, depot.get("branch")
-            )
+            ancien, cherchees = reference(chemin, version, distant, depot.get("branch"))
             neuf = "HEAD"
             if not ancien:
                 resultat["sans_branche"].append(
@@ -304,9 +298,7 @@ def main():
         action="store_true",
         help="Also compare the git repositories of odoo<V>/addons/addons.",
     )
-    parser.add_argument(
-        "--version", help="Odoo version, .odoo-version by default."
-    )
+    parser.add_argument("--version", help="Odoo version, .odoo-version by default.")
     args = parser.parse_args()
     racine = new_path
     version = args.version

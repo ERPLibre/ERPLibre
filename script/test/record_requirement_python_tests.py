@@ -170,9 +170,7 @@ def etiquettes_tests(references):
     Une classe entière absorbe ses méthodes. Les deux listes sont triées et
     sans doublon ; test_tags se joint par des virgules pour --test-tags.
     """
-    classes = {
-        (r["module_py"], r["classe"]) for r in references if not r["methode"]
-    }
+    classes = {(r["module_py"], r["classe"]) for r in references if not r["methode"]}
     etiquettes = set()
     for ref in references:
         if ref["methode"] and (ref["module_py"], ref["classe"]) in classes:
@@ -417,9 +415,7 @@ def borner_trace(trace, limite=LIMITE_TRACE):
         return trace
     marque = MARQUE_TRACE.format(len(trace))
     garde = max(0, limite - len(marque))
-    return (
-        MARQUE_TRACE.format(len(trace) - garde) + trace[len(trace) - garde :]
-    )
+    return MARQUE_TRACE.format(len(trace) - garde) + trace[len(trace) - garde :]
 
 
 def tronquer(texte, limite=LIMITE_JOURNAL):
@@ -492,9 +488,7 @@ def verdict_reference(ref, analyse):
     nom_classe = f"{ref['module_py']}.{ref['classe']}"
     evenements_classe = analyse["classes"].get(nom_classe, [])
     concernes = sorted(
-        (cle, etat)
-        for cle, etat in analyse["tests"].items()
-        if _relevant(ref, cle)
+        (cle, etat) for cle, etat in analyse["tests"].items() if _relevant(ref, cle)
     )
     if not concernes and not evenements_classe:
         return None
@@ -594,9 +588,7 @@ def identifiants_rpc(config, environ=None):
         )
         if not valeur
     ]
-    raise ValueError(
-        f"variable(s) absente(s) ou vide(s) : {', '.join(manquantes)}"
-    )
+    raise ValueError(f"variable(s) absente(s) ou vide(s) : {', '.join(manquantes)}")
 
 
 def code_de_sortie(resultats, erreur_outil=None):
@@ -627,9 +619,7 @@ def evaluer(lignes, manquants, analyse):
     """
     resultats = []
     for code in manquants:
-        resultats.append(
-            _ligne_rapport(code, "", erreur="aucune ligne de test python")
-        )
+        resultats.append(_ligne_rapport(code, "", erreur="aucune ligne de test python"))
     for ligne in lignes:
         if not ligne["code"] or ligne["ref"] is None:
             resultats.append(
@@ -925,9 +915,7 @@ def imprimer_test_tags(lignes, manquants, sortie=None, erreurs=None):
     erreurs = erreurs or sys.stderr
     code = 0
     for manquant in manquants:
-        print(
-            f"[{manquant}] ERREUR : aucune ligne de test python.", file=erreurs
-        )
+        print(f"[{manquant}] ERREUR : aucune ligne de test python.", file=erreurs)
         code = 2
     references = []
     for ligne in lignes:
@@ -963,9 +951,7 @@ def consigner(config, rpc, lignes, manquants):
 
 def afficher(resultats):
     for ligne in resultats:
-        etat = ligne["resultat"] or (
-            "ERREUR" if ligne["erreur"] else "non vue"
-        )
+        etat = ligne["resultat"] or ("ERREUR" if ligne["erreur"] else "non vue")
         print(f"[{ligne['code']}] {etat} : {ligne['reference']}")
         if ligne["erreur"]:
             print(f"  {ligne['erreur']}")

@@ -17,9 +17,7 @@ import sys
 import tempfile
 import unittest
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.vpn.anyconnect_xml import (  # noqa: E402
     ProfileXmlError,
@@ -109,9 +107,7 @@ class ParseProfile(unittest.TestCase):
     def test_a_file_without_a_namespace_is_read_too(self):
         """Les fichiers du parc en déclarent un, mais rien n'y oblige un
         site : les balises sont cherchées sur leur nom local."""
-        naked = XML.replace(
-            ' xmlns="http://schemas.xmlsoap.org/encoding/"', ""
-        )
+        naked = XML.replace(' xmlns="http://schemas.xmlsoap.org/encoding/"', "")
         (preset,) = parse(naked)
         self.assertEqual(preset["oc_usergroup"], "SSLProfileLab")
 
@@ -121,9 +117,7 @@ class ParseProfile(unittest.TestCase):
             entry("CampusStaff", group="SSLProfileStaff"),
         )
         found = parse(text)
-        self.assertEqual(
-            [p["preset"] for p in found], ["campuslab", "campusstaff"]
-        )
+        self.assertEqual([p["preset"] for p in found], ["campuslab", "campusstaff"])
 
     def test_two_entries_with_the_same_label_stay_distinct(self):
         """Deux entrées peuvent porter le même libellé, et deux préréglages

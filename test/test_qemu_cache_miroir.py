@@ -167,9 +167,7 @@ class TestExtraction(unittest.TestCase):
                 '<project name="/p.git" remote="F" /></manifest>'
             },
         )
-        self.assertEqual(
-            depots_des_manifestes(d), ["https://f.example/org/p.git"]
-        )
+        self.assertEqual(depots_des_manifestes(d), ["https://f.example/org/p.git"])
 
     def test_un_projet_sans_forge_connue_est_saute(self):
         """Sinon l'URL serait un nom de projet nu, que git ne sait pas
@@ -183,9 +181,7 @@ class TestExtraction(unittest.TestCase):
                 '<project name="bon.git" remote="F" /></manifest>'
             },
         )
-        self.assertEqual(
-            depots_des_manifestes(d), ["https://f.example/bon.git"]
-        )
+        self.assertEqual(depots_des_manifestes(d), ["https://f.example/bon.git"])
 
     def test_un_manifeste_illisible_est_saute(self):
         """La liste sert à prendre de l'avance : en perdre une part vaut
@@ -202,9 +198,7 @@ class TestExtraction(unittest.TestCase):
         self.assertEqual(depots_des_manifestes(d), ["https://f.example/p.git"])
 
     def test_aucun_manifeste_rend_une_liste_vide(self):
-        self.assertEqual(
-            depots_des_manifestes(repertoire_temporaire(self)), []
-        )
+        self.assertEqual(depots_des_manifestes(repertoire_temporaire(self)), [])
 
 
 def version_du_checkout():
@@ -215,9 +209,7 @@ def version_du_checkout():
     try:
         return (RACINE / ".odoo-version").read_text(encoding="utf-8").strip()
     except OSError:
-        raise unittest.SkipTest(
-            ".odoo-version absent : aucune version active à lire"
-        )
+        raise unittest.SkipTest(".odoo-version absent : aucune version active à lire")
 
 
 def version_par_defaut():
@@ -233,9 +225,7 @@ def version_par_defaut():
             encoding="utf-8",
         ) as fh:
             versions = json.load(fh)
-        return next(
-            v["odoo_version"] for v in versions.values() if v.get("default")
-        )
+        return next(v["odoo_version"] for v in versions.values() if v.get("default"))
 
 
 class TestLeRepliSurLaVersionDuDepot(unittest.TestCase):
@@ -283,9 +273,7 @@ class TestLaBaseReelle(unittest.TestCase):
         version = version_par_defaut()
         base = set(depots_des_manifestes(str(RACINE), version))
         extra = set(
-            depots_des_manifestes(
-                str(RACINE), fichiers=[manifeste_extra(version)]
-            )
+            depots_des_manifestes(str(RACINE), fichiers=[manifeste_extra(version)])
         )
         if not extra:
             self.skipTest(f"aucun manifeste extra pour {version}")
@@ -298,9 +286,7 @@ class TestLesVraisManifestes(unittest.TestCase):
 
     def test_le_depot_declare_bien_des_projets(self):
         depots = depots_des_manifestes(str(RACINE))
-        self.assertGreater(
-            len(depots), 100, "les manifestes ne déclarent presque rien"
-        )
+        self.assertGreater(len(depots), 100, "les manifestes ne déclarent presque rien")
 
     def test_toutes_les_urls_sont_absolues(self):
         for u in depots_des_manifestes(str(RACINE)):

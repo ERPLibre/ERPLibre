@@ -267,9 +267,7 @@ def nesting_plan(
     # million de tours pour rendre le même plan.
     plafonds = {
         "ram": (budget_ram - couts.ram_cible) // couts.ram_par_etage + 1,
-        "disque": (budget_disque - couts.disque_cible)
-        // couts.disque_par_etage
-        + 1,
+        "disque": (budget_disque - couts.disque_cible) // couts.disque_par_etage + 1,
         # Le processeur ne borne plus la profondeur : les étages imbriqués
         # gardent une largeur fixe, seul le premier compte sur le métal. Il
         # borne encore à ZÉRO une machine trop petite pour ce premier étage.
@@ -299,11 +297,7 @@ def nesting_plan(
             "vcpu": (
                 VCPU_METAL
                 if niveau == 1
-                else (
-                    VCPU_IMBRIQUE
-                    if niveau >= SEUIL_ETROIT
-                    else VCPU_INTERMEDIAIRE
-                )
+                else (VCPU_IMBRIQUE if niveau >= SEUIL_ETROIT else VCPU_INTERMEDIAIRE)
             ),
             # Les planchers ne sont pas décoratifs : ils tiennent même si
             # quelqu'un baisse une CIBLE un jour. Sans eux, ils n'étaient plus

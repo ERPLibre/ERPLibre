@@ -42,9 +42,7 @@ _PILE = contextlib.ExitStack()
 def setUpModule():
     global _PILE
     with contextlib.ExitStack() as pile:
-        pile.callback(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        pile.callback(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "fr"
         _PILE = pile.pop_all()
 
@@ -196,9 +194,7 @@ class Banc(unittest.TestCase):
         for patch in (
             mock.patch(
                 "builtins.print",
-                side_effect=lambda *a, **k: self.vus.append(
-                    " ".join(map(str, a))
-                ),
+                side_effect=lambda *a, **k: self.vus.append(" ".join(map(str, a))),
             ),
             mock.patch.object(
                 sm.subprocess,
@@ -224,10 +220,7 @@ class Banc(unittest.TestCase):
             return getattr(self.todo, methode)(*args)
 
     def lances(self):
-        return [
-            c.args[0]
-            for c in self.todo.execute.exec_command_live.call_args_list
-        ]
+        return [c.args[0] for c in self.todo.execute.exec_command_live.call_args_list]
 
     def texte(self):
         return "\n".join(self.vus)
@@ -299,9 +292,7 @@ class TestLesTraductions(unittest.TestCase):
             )
             for v in table.values()
         ]
-        manquantes = sorted(
-            {c for c in cles if c not in todo_i18n.TRANSLATIONS}
-        )
+        manquantes = sorted({c for c in cles if c not in todo_i18n.TRANSLATIONS})
         self.assertEqual(manquantes, [])
 
     def _codes_du_module(self):
@@ -364,9 +355,7 @@ class TestLesTraductions(unittest.TestCase):
             sm.RAISONS_SWAPPINESS,
         ):
             for cle in table.values():
-                champs = {
-                    f for _l, f, _s, _c in string.Formatter().parse(cle) if f
-                }
+                champs = {f for _l, f, _s, _c in string.Formatter().parse(cle) if f}
                 self.assertLessEqual(champs, connus, cle)
 
 
@@ -440,9 +429,7 @@ class TestLesLignes(unittest.TestCase):
         )
         texte = "\n".join(sm.lignes_swap(etat))
         self.assertIn("Aucun swap actif.", texte)
-        self.assertIn(
-            "zram-generator (/usr/lib/systemd/zram-generator.conf)", texte
-        )
+        self.assertIn("zram-generator (/usr/lib/systemd/zram-generator.conf)", texte)
         self.assertIn("Non configurée", texte)
 
     def test_state_shows_swappiness_and_its_source(self):
@@ -470,9 +457,7 @@ class TestLesLignes(unittest.TestCase):
             "Écrasés, sans effet : /usr/lib/sysctl.d/10-vendor.conf (30)",
             texte,
         )
-        self.assertIn(
-            "/etc/sysctl.conf fixe aussi 15 : « sysctl --system »", texte
-        )
+        self.assertIn("/etc/sysctl.conf fixe aussi 15 : « sysctl --system »", texte)
         self.assertIn(
             "vm.page-cluster : 3 · valeur du noyau, aucun fichier ne la fixe",
             texte,
@@ -562,9 +547,7 @@ class TestLesLignes(unittest.TestCase):
                 )
                 texte = "\n".join(sm.lignes_memoire(ss.verdict_memoire(etat)))
                 self.assertNotIn("virtio_balloon", texte)
-        etat = etat_fabrique(
-            "/inexistant", virtualization="docker", container=True
-        )
+        etat = etat_fabrique("/inexistant", virtualization="docker", container=True)
         texte = "\n".join(sm.lignes_memoire(ss.verdict_memoire(etat)))
         self.assertIn("Conteneur (docker)", texte)
         self.assertNotIn("Machine virtuelle", texte)
@@ -636,17 +619,13 @@ class TestLesLignes(unittest.TestCase):
         self.assertTrue(texte.startswith("── Ajout de mémoire ──"))
 
     def test_unknown_maximum_is_said(self):
-        texte = self.verdict(
-            verdict="max", installed=8 * GIO, slots=2, used_slots=2
-        )
+        texte = self.verdict(verdict="max", installed=8 * GIO, slots=2, used_slots=2)
         self.assertIn("capacité maximale est inconnue", texte)
 
 
 class TestLeProtocoleDesPlans(Banc):
     def test_a_refusal_runs_nothing_and_says_why(self):
-        res = ss._refus(
-            "disk_full", needed=5 * GIO, free=2 * GIO, max_size=None
-        )
+        res = ss._refus("disk_full", needed=5 * GIO, free=2 * GIO, max_size=None)
         with mock.patch("builtins.input", side_effect=AssertionError):
             self.assertFalse(self.todo._system_swap_appliquer(res))
         self.assertEqual(self.lances(), [])
@@ -679,15 +658,11 @@ class TestLeProtocoleDesPlans(Banc):
         tmp, res = self.plan_avec_fichier()
         for reponse in ("", "n"):
             self.assertFalse(
-                self.lancer(
-                    "_system_swap_appliquer", self.etat(), [reponse], res
-                )
+                self.lancer("_system_swap_appliquer", self.etat(), [reponse], res)
             )
         self.assertEqual(self.lances(), [])
         self.assertFalse(os.path.exists(tmp))
-        self.assertIn(
-            "Va exécuter : sudo systemctl daemon-reload", self.texte()
-        )
+        self.assertIn("Va exécuter : sudo systemctl daemon-reload", self.texte())
         self.assertIn("│ zram-size = 4096", self.texte())
 
     def test_files_are_written_before_the_commands_run(self):
@@ -700,9 +675,7 @@ class TestLeProtocoleDesPlans(Banc):
             return 0
 
         self.todo.execute.exec_command_live.side_effect = executer
-        self.assertTrue(
-            self.lancer("_system_swap_appliquer", self.etat(), ["o"], res)
-        )
+        self.assertTrue(self.lancer("_system_swap_appliquer", self.etat(), ["o"], res))
         self.assertEqual(
             self.lances(),
             [
@@ -719,9 +692,7 @@ class TestLeProtocoleDesPlans(Banc):
     def test_the_first_failure_stops_the_plan(self):
         _tmp, res = self.plan_avec_fichier()
         self.todo.execute.exec_command_live.return_value = 1
-        self.assertFalse(
-            self.lancer("_system_swap_appliquer", self.etat(), ["o"], res)
-        )
+        self.assertFalse(self.lancer("_system_swap_appliquer", self.etat(), ["o"], res))
         self.assertEqual(len(self.lances()), 1)
         texte = self.texte()
         self.assertIn("⚠ Commande en échec : sudo install", texte)
@@ -765,9 +736,7 @@ class TestLeProtocoleDesPlans(Banc):
         il ne sort pas de TODO, et l'état relu s'affiche."""
         _tmp, res = self.plan_avec_fichier()
         self.todo.execute.exec_command_live.side_effect = KeyboardInterrupt
-        self.assertFalse(
-            self.lancer("_system_swap_appliquer", self.etat(), ["o"], res)
-        )
+        self.assertFalse(self.lancer("_system_swap_appliquer", self.etat(), ["o"], res))
         self.assertEqual(len(self.lances()), 1)
         self.assertIn("⚠ Interrompu", self.texte())
         self.assertIn("── Swaps actifs ──", self.texte())
@@ -847,18 +816,14 @@ class TestAgrandirReduire(Banc):
         self.assertIn("Ce n'est pas une taille : 4X", self.texte())
 
     def test_several_swaps_ask_which_one(self):
-        etat = self.etat(
-            swaps=[partition_swap(), fichier_swap("/data/swapfile")]
-        )
+        etat = self.etat(swaps=[partition_swap(), fichier_swap("/data/swapfile")])
         etat["swaps"][1]["fs"] = {
             "mountpoint": "/data",
             "fstype": "xfs",
             "source": "/dev/vdb1",
             "root": "/",
         }
-        self.lancer(
-            "_system_swap_redimensionner", etat, ["2", "1G", "o"], "shrink"
-        )
+        self.lancer("_system_swap_redimensionner", etat, ["2", "1G", "o"], "shrink")
         self.assertIn("sudo swapoff /data/swapfile", self.lances())
         self.assertIn("[2] /data/swapfile", self.texte())
 
@@ -1039,16 +1004,12 @@ class TestLaSwappiness(Banc):
         )
 
     def test_enter_takes_the_recommendation_and_page_cluster(self):
-        self.lancer(
-            "_system_swap_swappiness", self.etat_zram(), ["", "o", "o"]
-        )
+        self.lancer("_system_swap_swappiness", self.etat_zram(), ["", "o", "o"])
         lances = self.lances()
         self.assertEqual(
             lances[0], "sudo sysctl -w vm.swappiness=100 vm.page-cluster=0"
         )
-        self.assertTrue(
-            lances[1].startswith("sudo cp -a /etc/sysctl.d/60-local.conf")
-        )
+        self.assertTrue(lances[1].startswith("sudo cp -a /etc/sysctl.d/60-local.conf"))
         self.assertTrue(lances[2].startswith("sudo sed -i -E"))
         self.assertTrue(lances[2].endswith("/etc/sysctl.d/60-local.conf"))
         # page-cluster n'a pas de setter : il va dans un nouveau fichier.
@@ -1076,9 +1037,7 @@ class TestLaSwappiness(Banc):
         self.assertEqual(self.lances()[0], "sudo sysctl -w vm.swappiness=10")
         texte = self.texte()
         self.assertIn("PostgreSQL tourne", texte)
-        self.assertIn(
-            "Contenu à écrire dans /etc/sysctl.d/99-zz-swap.conf", texte
-        )
+        self.assertIn("Contenu à écrire dans /etc/sysctl.d/99-zz-swap.conf", texte)
         self.assertIn("│ vm.swappiness = 10", texte)
 
     def test_typed_value_and_its_limits(self):
@@ -1157,22 +1116,16 @@ class TestLaMemoireVive(Banc):
         sortie = mock.Mock(returncode=0, stdout=DMIDECODE)
         with (
             mock.patch.object(ss, "plan_installer_dmidecode", return_value=[]),
-            mock.patch.object(
-                sm.subprocess, "run", return_value=sortie
-            ) as run,
+            mock.patch.object(sm.subprocess, "run", return_value=sortie) as run,
         ):
             self.lancer("_system_swap_memoire", etat, ["o"])
-        self.assertEqual(
-            run.call_args.args[0], ["sudo", "dmidecode", "-t", "memory"]
-        )
+        self.assertEqual(run.call_args.args[0], ["sudo", "dmidecode", "-t", "memory"])
         self.assertIn("Oui : 1 emplacement(s) libre(s) sur 2", self.texte())
         self.assertIn("24.0 Gio de plus", self.texte())
 
     def test_no_yes_no_sudo(self):
         etat = self.etat()
-        with mock.patch.object(
-            ss, "plan_installer_dmidecode", return_value=[]
-        ):
+        with mock.patch.object(ss, "plan_installer_dmidecode", return_value=[]):
             self.lancer("_system_swap_memoire", etat, ["n"])
         self.assertIn("sans dmidecode", self.texte())
 
@@ -1181,9 +1134,7 @@ class TestLaMemoireVive(Banc):
         plan = [["sudo", "pacman", "-S", "--needed", "dmidecode"]]
         sortie = mock.Mock(returncode=0, stdout=DMIDECODE)
         with (
-            mock.patch.object(
-                ss, "plan_installer_dmidecode", return_value=plan
-            ),
+            mock.patch.object(ss, "plan_installer_dmidecode", return_value=plan),
             mock.patch.object(sm.subprocess, "run", return_value=sortie),
         ):
             self.lancer("_system_swap_memoire", etat, ["o", "o"])
@@ -1194,9 +1145,7 @@ class TestLaMemoireVive(Banc):
         etat = self.etat()
         self.todo.execute.exec_command_live.return_value = 1
         plan = [["sudo", "pacman", "-S", "--needed", "dmidecode"]]
-        with mock.patch.object(
-            ss, "plan_installer_dmidecode", return_value=plan
-        ):
+        with mock.patch.object(ss, "plan_installer_dmidecode", return_value=plan):
             self.lancer("_system_swap_memoire", etat, ["o"])
         self.assertIn("L'installation a échoué", self.texte())
         self.assertIn("sans dmidecode", self.texte())

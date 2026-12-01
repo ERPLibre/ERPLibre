@@ -155,11 +155,7 @@ def base_url(server) -> str:
     clair, qui est ce qu'un serveur de modèle sert par défaut.
     """
     scheme = "https" if server.port == HTTPS_PORT else "http"
-    root = (
-        OPEN_WEBUI_ROOT
-        if _family(server.software) == OPEN_WEBUI
-        else DEFAULT_ROOT
-    )
+    root = OPEN_WEBUI_ROOT if _family(server.software) == OPEN_WEBUI else DEFAULT_ROOT
     return f"{scheme}://{server.host}:{server.port}{root}"
 
 

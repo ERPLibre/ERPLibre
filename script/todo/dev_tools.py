@@ -79,12 +79,10 @@ STARSHIP_UPSTREAM_VM = (
 # sans branche prise rend 0.
 STARSHIP_LINE = {
     "bash": (
-        "if command -v starship >/dev/null 2>&1; then"
-        ' eval "$(starship init bash)"; fi'
+        'if command -v starship >/dev/null 2>&1; then eval "$(starship init bash)"; fi'
     ),
     "zsh": (
-        "if command -v starship >/dev/null 2>&1; then"
-        ' eval "$(starship init zsh)"; fi'
+        'if command -v starship >/dev/null 2>&1; then eval "$(starship init zsh)"; fi'
     ),
     "fish": "starship init fish | source",
 }

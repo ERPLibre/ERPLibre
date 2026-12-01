@@ -69,9 +69,7 @@ class TestOpenSessions(SessionCase):
             base=self.base,
             connect_fn=lambda a, p: FakeTransport(),
         )
-        self.assertEqual(
-            [s.account.name for s in sessions], ["perso", "travail"]
-        )
+        self.assertEqual([s.account.name for s in sessions], ["perso", "travail"])
         for s in sessions:
             s.close()
 
@@ -145,9 +143,7 @@ class TestOpenSessionsParallel(SessionCase):
 
     def setUp(self):
         super().setUp()
-        self.accounts.append(
-            account_from_preset("asso", "moi@z.ca", "generic")
-        )
+        self.accounts.append(account_from_preset("asso", "moi@z.ca", "generic"))
         self.accounts[-1].cache_mode = "clear"
 
     def test_connections_overlap_and_sessions_keep_account_order(self):
@@ -399,12 +395,8 @@ print("FAILURE: still alive after SIGTERM", flush=True)
                 timeout=10,
             )
 
-            lines = [
-                line for line in result.stdout.splitlines() if line.strip()
-            ]
-            self.assertTrue(
-                lines, f"aucune sortie de l'enfant : {result.stderr}"
-            )
+            lines = [line for line in result.stdout.splitlines() if line.strip()]
+            self.assertTrue(lines, f"aucune sortie de l'enfant : {result.stderr}")
             root = Path(lines[0])
 
             self.assertNotIn("still alive", result.stdout)
@@ -476,9 +468,7 @@ class TestBrokenCache(SessionCase):
     def test_the_other_accounts_still_open(self):
         self._corrupt("perso")
         sessions = self._open()
-        self.assertEqual(
-            [s.account.name for s in sessions], ["perso", "travail"]
-        )
+        self.assertEqual([s.account.name for s in sessions], ["perso", "travail"])
         self.assertIsNone(sessions[0].store)
         self.assertIsNotNone(sessions[1].store)
         for session in sessions:

@@ -205,9 +205,7 @@ class SondeCmd(unittest.TestCase):
                 queue = cmd[debut:fin]
                 emulated = arch != "amd64"
                 self.assertEqual(DQ.amorcage_args(arch, bios, emulated), queue)
-                sonde = DQ.sonde_xml_cmd(
-                    "erplibre-fwprobe-x", "ubuntu24.04", queue
-                )
+                sonde = DQ.sonde_xml_cmd("erplibre-fwprobe-x", "ubuntu24.04", queue)
                 self.assertEqual(queue, sonde[-len(queue) :])
                 for paire in (
                     ["--disk", "none"],
@@ -266,8 +264,7 @@ class SondeFirmware(unittest.TestCase):
             {
                 "start": (
                     1,
-                    "error: internal error: virt-aa-helper: skipped"
-                    " restricted file",
+                    "error: internal error: virt-aa-helper: skipped restricted file",
                 )
             }
         )
@@ -281,9 +278,7 @@ class SondeFirmware(unittest.TestCase):
         par_nom = {a[0]: a for a in runner.appels}
         nom = "erplibre-fwprobe-x"
         self.assertEqual(["destroy", nom], par_nom["destroy"][1][-2:])
-        self.assertEqual(
-            ["undefine", nom, "--nvram"], par_nom["undefine"][1][-3:]
-        )
+        self.assertEqual(["undefine", nom, "--nvram"], par_nom["undefine"][1][-3:])
         rm = par_nom["rm"][1]
         self.assertIn(f"/var/log/libvirt/qemu/{nom}.log", rm)
         self.assertIn(f"/var/lib/libvirt/qemu/nvram/{nom}_VARS.fd", rm)
@@ -446,9 +441,7 @@ class Descripteurs(unittest.TestCase):
                     {
                         "interface-types": ["uefi"],
                         "mapping": {"device": device},
-                        "targets": [
-                            {"architecture": "x86_64", "machines": ["pc-*"]}
-                        ],
+                        "targets": [{"architecture": "x86_64", "machines": ["pc-*"]}],
                         "features": [f"trait-{nom[:-5]}"],
                     },
                     fh,
@@ -477,9 +470,7 @@ class Descripteurs(unittest.TestCase):
                 ],
                 [d["fichier"] for d in descs],
             )
-            self.assertTrue(
-                par_nom["33-sondeq-b.json"]["chemin"].startswith(etc)
-            )
+            self.assertTrue(par_nom["33-sondeq-b.json"]["chemin"].startswith(etc))
             self.assertNotEqual("", par_nom["37-sondeq-c.json"]["erreur"])
             self.assertTrue(par_nom["39-sondeq-d.json"]["masque"])
             lignes = DQ.ordre_firmware_lignes(descs, "amd64")

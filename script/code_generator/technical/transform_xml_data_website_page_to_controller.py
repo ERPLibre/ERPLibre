@@ -121,9 +121,7 @@ def main():
             lst_field, "@name", "view_id", record.get("@id"), "@ref"
         )
         module_name = get_module_name(config.source)
-        method_name = (
-            f"get_{'_'.join(url.replace('-', '_').strip('/').split('/'))}"
-        )
+        method_name = f"get_{'_'.join(url.replace('-', '_').strip('/').split('/'))}"
 
         #         template = f"""
         # @http.route(

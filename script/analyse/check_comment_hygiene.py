@@ -229,9 +229,7 @@ def blocs_python(source):
     try:
         for jeton in tokenize.generate_tokens(io.StringIO(source).readline):
             if jeton.type == tokenize.COMMENT:
-                commentaires.append(
-                    (jeton.start[0], jeton.string.lstrip("#").strip())
-                )
+                commentaires.append((jeton.start[0], jeton.string.lstrip("#").strip()))
     except (tokenize.TokenError, IndentationError, SyntaxError):
         # Un source que Python refuse reste du texte : le balayage ligne à
         # ligne voit encore les « # », là où rendre un rapport vide dirait
@@ -247,18 +245,14 @@ def blocs_python(source):
     portees = [arbre] + [
         noeud
         for noeud in ast.walk(arbre)
-        if isinstance(
-            noeud, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-        )
+        if isinstance(noeud, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
     ]
     for noeud in portees:
         corps = getattr(noeud, "body", None)
         if not corps or not isinstance(corps[0], ast.Expr):
             continue
         valeur = corps[0].value
-        if not (
-            isinstance(valeur, ast.Constant) and isinstance(valeur.value, str)
-        ):
+        if not (isinstance(valeur, ast.Constant) and isinstance(valeur.value, str)):
             continue
         debut = corps[0].lineno
         fin = getattr(corps[0], "end_lineno", debut) or debut
@@ -501,17 +495,13 @@ def render(trouvailles, colour=True):
             fichier = f["file"]
             lignes.append(peindre(fichier, "1"))
         icone = "🔴" if f["kind"] == "identifiant" else "🟡"
-        lignes.append(
-            f"  {icone} {f['line']:>5}  {f['pattern']:<11} {f['excerpt']}"
-        )
+        lignes.append(f"  {icone} {f['line']:>5}  {f['pattern']:<11} {f['excerpt']}")
 
     durs = sum(1 for f in trouvailles if f["kind"] == "identifiant")
     mous = len(trouvailles) - durs
     lignes.append("")
     lignes.append(
-        t(
-            "%s identifying, %s to re-read — see .claude/rules/04-code-conventions.md"
-        )
+        t("%s identifying, %s to re-read — see .claude/rules/04-code-conventions.md")
         % (peindre(durs, "31"), peindre(mous, "33"))
     )
     return "\n".join(lignes)
@@ -519,9 +509,7 @@ def render(trouvailles, colour=True):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description=t(
-            "do the comments say how the code works, or where it came from"
-        )
+        description=t("do the comments say how the code works, or where it came from")
     )
     parser.add_argument("paths", nargs="*", default=[])
     parser.add_argument(

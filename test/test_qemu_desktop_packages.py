@@ -188,9 +188,7 @@ class TestTheBlockIsValidShell(unittest.TestCase):
 
     def test_the_desktop_only_command_parses(self):
         """La commande du menu QEMU que le test long réutilise."""
-        self._bash_n(
-            self.todo._qemu_erplibre_remote_cmd(None, desktop="gnome")
-        )
+        self._bash_n(self.todo._qemu_erplibre_remote_cmd(None, desktop="gnome"))
 
     def test_every_flavour_parses(self):
         for flavour in TODO._QEMU_DESKTOP:
@@ -274,16 +272,12 @@ class TestDnfRemoteAccessOnRhelFamily(_DnfRun):
     def test_epel_comes_before_the_desktop(self):
         """Le groupe « cinnamon-desktop » vient d'EPEL : activé après la
         cascade, il ne serait jamais disponible."""
-        _, calls = self.run_block(
-            _ALMA, DE_ENVS="graphical-server-environment"
-        )
+        _, calls = self.run_block(_ALMA, DE_ENVS="graphical-server-environment")
         self.assertLess(
             calls.index("install -y epel-release"),
             calls.index("group install"),
         )
-        self.assertLess(
-            calls.index("crb enable"), calls.index("group install")
-        )
+        self.assertLess(calls.index("crb enable"), calls.index("group install"))
 
     def test_crb_is_looked_up_in_the_path(self):
         """Un chemin absolu contournerait le faux PATH du banc et lancerait
@@ -298,9 +292,7 @@ class TestDnfRemoteAccessOnRhelFamily(_DnfRun):
             _ALMA, DE_ENVS="graphical-server-environment", XRDP_FROM=""
         )
         self.assertEqual(0, res.returncode, res.stdout + res.stderr)
-        warnings = [
-            ln for ln in res.stdout.splitlines() if "⚠" in ln and "xrdp" in ln
-        ]
+        warnings = [ln for ln in res.stdout.splitlines() if "⚠" in ln and "xrdp" in ln]
         self.assertEqual(1, len(warnings), res.stdout)
         self.assertIn("set-default graphical.target", calls)
         self.assertNotIn("enable --now xrdp", calls)
@@ -371,9 +363,7 @@ class TestCinnamonProbe(_DnfRun):
     def test_xrdp_nowhere_keeps_the_cinnamon_desktop(self):
         """Le chemin X11 suit la même règle : l'accès distant manquant est
         un avertissement."""
-        res, calls = self.run_block(
-            _ALMA, DE_ENVS="cinnamon-desktop", XRDP_FROM=""
-        )
+        res, calls = self.run_block(_ALMA, DE_ENVS="cinnamon-desktop", XRDP_FROM="")
         self.assertEqual(0, res.returncode, res.stdout + res.stderr)
         self.assertTrue(
             any("⚠" in ln and "xrdp" in ln for ln in res.stdout.splitlines()),

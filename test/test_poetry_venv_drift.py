@@ -149,9 +149,7 @@ class TestSimuler(unittest.TestCase):
         env = kwargs["env"]
         self.assertEqual(f"/depot/.venv.{VERSION}", env["VIRTUAL_ENV"])
         self.assertTrue(env["PATH"].startswith(f"/depot/.venv.{VERSION}/bin"))
-        self.assertEqual(
-            "keyring.backends.null.Keyring", env["PYTHON_KEYRING_BACKEND"]
-        )
+        self.assertEqual("keyring.backends.null.Keyring", env["PYTHON_KEYRING_BACKEND"])
         self.assertEqual("/depot", kwargs["cwd"])
         self.assertTrue(res["ok"])
         self.assertEqual(5, len(res["operations"]))
@@ -227,9 +225,7 @@ class TestSimuler(unittest.TestCase):
         raison au lieu de s'arrêter."""
 
         def executer(commande, **_kwargs):
-            raise FileNotFoundError(
-                2, "No such file or directory", commande[0]
-            )
+            raise FileNotFoundError(2, "No such file or directory", commande[0])
 
         res = drift.simuler("/depot", VERSION, executer=executer)
         self.assertFalse(res["ok"])
@@ -287,9 +283,7 @@ class TestReleverEtComparer(unittest.TestCase):
                 maintenant=datetime.datetime(2031, 1, 2, 3, 4, 5),
             )
         self.assertEqual(
-            os.path.join(
-                tmp, "erplibre_poetry", f"{VERSION}_20310102_030405.md"
-            ),
+            os.path.join(tmp, "erplibre_poetry", f"{VERSION}_20310102_030405.md"),
             chemin,
         )
         self.assertEqual("# rapport\n", Path(chemin).read_text())
@@ -347,9 +341,7 @@ class BancMenu(unittest.TestCase):
 
         self.todo.execute.exec_command_live.side_effect = installer
         with (
-            patch.object(
-                drift, "simuler", side_effect=simulations
-            ) as self.simuler,
+            patch.object(drift, "simuler", side_effect=simulations) as self.simuler,
             patch.object(drift, "relever", side_effect=relever),
             patch("builtins.input", return_value=reponse) as question,
             patch("sys.stdout", sortie),
@@ -368,8 +360,7 @@ class BancMenu(unittest.TestCase):
 
     def installe(self):
         return [
-            appel[0][0]
-            for appel in self.todo.execute.exec_command_live.call_args_list
+            appel[0][0] for appel in self.todo.execute.exec_command_live.call_args_list
         ]
 
 
@@ -394,9 +385,7 @@ class TestLeParcours(BancMenu):
         self.assertIn("six 1.17.0 → 1.16.0", texte)
         question.assert_called_once()
         self.assertIn(
-            todo_i18n.t(
-                "Update the venv to match the lock (y/N, default: N)? "
-            ),
+            todo_i18n.t("Update the venv to match the lock (y/N, default: N)? "),
             question.call_args[0][0],
         )
         # Le défaut est non : rien n'est installé.
@@ -454,14 +443,10 @@ class TestLeParcours(BancMenu):
             "o",
             releves=[{"six": ("six", "1.17.0")}, {"six": ("six", "1.16.0")}],
         )
-        contenu = next(
-            Path(self.cache, "erplibre_poetry").glob("*.md")
-        ).read_text()
+        contenu = next(Path(self.cache, "erplibre_poetry").glob("*.md")).read_text()
         self.assertIn(todo_i18n.t("Poetry refuses to compare:"), contenu)
         self.assertIn("is not allowed by the project", contenu)
-        self.assertNotIn(
-            todo_i18n.t("None: the venv matches the lock."), contenu
-        )
+        self.assertNotIn(todo_i18n.t("None: the venv matches the lock."), contenu)
 
     def test_un_refus_de_poetry_est_montre_sans_question(self):
         texte, question = self.lancer([self.simulation(REFUS, ok=False)])
@@ -562,9 +547,9 @@ class TestPlusieursVenvs(BancMenu):
             if projet:
                 # Le dossier temporaire porte les liens du lock visé.
                 self.assertTrue(
-                    os.path.realpath(
-                        os.path.join(projet, "poetry.lock")
-                    ).endswith(f"poetry.{self.AUTRE}.lock")
+                    os.path.realpath(os.path.join(projet, "poetry.lock")).endswith(
+                        f"poetry.{self.AUTRE}.lock"
+                    )
                 )
             return simulations[len(projets) - 1]
 
@@ -629,9 +614,7 @@ class TestPlusieursVenvs(BancMenu):
                 f" .venv.erplibre -r {drift.EXIGENCES_OUTILLAGE}"
             ],
         )
-        self.assertIn(
-            todo_i18n.t("The venv satisfies its requirements:"), texte
-        )
+        self.assertIn(todo_i18n.t("The venv satisfies its requirements:"), texte)
 
     def test_un_numero_inconnu_est_redemande(self):
         texte, _ = self.jouer(["9", "0"])
@@ -707,17 +690,11 @@ class TestLeDiagnosticDeVersion(BancMenu):
         self.passer_sur_non_supportee()
         texte, _ = self.lancer([self.simulation(ALIGNE)])
         self.simuler.assert_not_called()
-        self.assertIn(
-            f"{todo_i18n.t('Active version:')} {NON_SUPPORTEE}", texte
-        )
-        self.assertIn(
-            f"{todo_i18n.t('Supported for Odoo')} 18.0 : {VERSION}", texte
-        )
+        self.assertIn(f"{todo_i18n.t('Active version:')} {NON_SUPPORTEE}", texte)
+        self.assertIn(f"{todo_i18n.t('Supported for Odoo')} 18.0 : {VERSION}", texte)
         self.assertIn("make install_odoo_18", texte)
         self.assertIn(
-            todo_i18n.t(
-                "Supported versions (conf/supported_version_erplibre.json):"
-            ),
+            todo_i18n.t("Supported versions (conf/supported_version_erplibre.json):"),
             texte,
         )
         self.assertIn(f"{VERSION} — Odoo 18.0, Python 3.12.16", texte)
@@ -730,8 +707,7 @@ class TestLeDiagnosticDeVersion(BancMenu):
         texte = sortie.getvalue()
         self.assertIn(
             todo_i18n.t(
-                "No installed environment found."
-                " Install an Odoo version first."
+                "No installed environment found. Install an Odoo version first."
             ),
             texte,
         )
@@ -743,9 +719,7 @@ class TestLeDiagnosticDeVersion(BancMenu):
         with patch("sys.stdout", sortie):
             self.todo._afficher_versions_supportees()
         texte = sortie.getvalue()
-        self.assertIn(
-            f"{todo_i18n.t('To install it:')} make install_odoo_18", texte
-        )
+        self.assertIn(f"{todo_i18n.t('To install it:')} make install_odoo_18", texte)
         self.assertNotIn(todo_i18n.t("Supported for Odoo"), texte)
         self.assertIn(" ◀", texte)
 
@@ -784,9 +758,7 @@ class TestPlanifierVenvs(unittest.TestCase):
 
     def test_des_sources_sans_venv_donnent_une_installation(self):
         plan = self.plan(set(), {"17.0"})
-        self.assertEqual(
-            vm.INSTALLATION, plan["odoo17.0_python3.10.18"]["action"]
-        )
+        self.assertEqual(vm.INSTALLATION, plan["odoo17.0_python3.10.18"]["action"])
         self.assertEqual(vm.SOURCES_ABSENTES, plan[VERSION]["action"])
 
     def test_un_venv_incomplet_se_reprend(self):
@@ -816,9 +788,7 @@ class TestPlanifierVenvs(unittest.TestCase):
         self.assertEqual(vm.SOURCES_ABSENTES, plan[VERSION]["action"])
 
     def test_la_plus_recente_d_abord(self):
-        cibles = [
-            e["cible"] for e in vm.planifier_venvs(self.VERSIONS, set(), set())
-        ]
+        cibles = [e["cible"] for e in vm.planifier_venvs(self.VERSIONS, set(), set())]
         self.assertEqual([VERSION, "odoo17.0_python3.10.18"], cibles)
 
 
@@ -858,8 +828,7 @@ class TestVersionsPython(BancMenu):
         self.assertIn(f"[1] {VERSION}", texte)
         self.assertEqual(
             [
-                f'./script/install/install_venv.sh "Odoo" .venv.{VERSION}'
-                " 3.12.16",
+                f'./script/install/install_venv.sh "Odoo" .venv.{VERSION} 3.12.16',
                 f"./script/version/update_env_version.py --erplibre_version"
                 f" {VERSION} --switch",
                 "EL_PHASE=poetry ./script/install/install_locally.sh",
@@ -903,9 +872,7 @@ class TestVersionsPython(BancMenu):
     def test_rien_a_faire_ne_pose_aucune_question(self):
         self.preparer([VERSION], active=VERSION)
         texte, question = self.jouer([])
-        self.assertIn(
-            todo_i18n.t("No Python version to install or update."), texte
-        )
+        self.assertIn(todo_i18n.t("No Python version to install or update."), texte)
         question.assert_not_called()
 
     def test_l_ancien_venv_est_signale_et_garde(self):
@@ -926,9 +893,7 @@ class TestVersionsPython(BancMenu):
         # Le venv 3.12.16 existe, mais .erplibre-version est encore 3.12.10.
         self.preparer([VERSION, NON_SUPPORTEE], active=NON_SUPPORTEE)
         texte, _ = self.jouer(["1", "o"])
-        self.assertIn(
-            f"{todo_i18n.t('activate instead of')} {NON_SUPPORTEE}", texte
-        )
+        self.assertIn(f"{todo_i18n.t('activate instead of')} {NON_SUPPORTEE}", texte)
         self.assertIn(
             "./script/version/update_env_version.py --erplibre_version"
             f" {VERSION} --switch",
@@ -1017,14 +982,10 @@ class TestLeMenu(unittest.TestCase):
             f"[10] {todo_i18n.t('Git repository - Repositories and git tools')}",
             sortie[0],
         )
-        self.assertIn(
-            f"[12] {todo_i18n.t('Database - Database tools')}", sortie[0]
-        )
+        self.assertIn(f"[12] {todo_i18n.t('Database - Database tools')}", sortie[0])
 
     def test_le_fil_d_ariane_nomme_le_menu(self):
-        self.assertEqual(
-            "Python", TODO._MENU_LABELS.get("prompt_execute_python")
-        )
+        self.assertEqual("Python", TODO._MENU_LABELS.get("prompt_execute_python"))
 
 
 if __name__ == "__main__":

@@ -77,9 +77,7 @@ def get_modified_files():
         if os.path.isfile(".odoo-version"):
             with open(".odoo-version") as txt:
                 odoo_version = txt.read()
-            path_addons = os.path.join(
-                f"odoo{odoo_version}", "addons", "addons"
-            )
+            path_addons = os.path.join(f"odoo{odoo_version}", "addons", "addons")
             if os.path.exists(os.path.join(path_addons, ".git")):
                 # Detected hidden private repository
                 result = subprocess.run(
@@ -112,9 +110,7 @@ def get_modified_files():
                     file_path_space = ""
                     if '"' in line:
                         has_space = True
-                        file_path_space = line[
-                            line.index('"') + 1 : line.rindex('"')
-                        ]
+                        file_path_space = line[line.index('"') + 1 : line.rindex('"')]
                         line = line.replace(f'"{file_path_space}"', "replace")
                     if "->" in line:
                         # Example : M file_01 -> file_02
@@ -123,9 +119,7 @@ def get_modified_files():
                         )
                     else:
                         # Example : M file_01
-                        status, file_path = (
-                            line.strip().replace("  ", " ").split(" ")
-                        )
+                        status, file_path = line.strip().replace("  ", " ").split(" ")
                     if has_space:
                         file_path = file_path_space
                     # Remove ignoring

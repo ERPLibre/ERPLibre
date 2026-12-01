@@ -38,9 +38,7 @@ class SshuttleDriver(VpnDriver):
     # Aucun. L'authentification est celle de SSH.
     secret_fields = ()
     iface_kind = ""
-    hint = (
-        "When all you have is SSH access: nothing to install on the far side"
-    )
+    hint = "When all you have is SSH access: nothing to install on the far side"
     server_label = "SSH target (user@host, or a ~/.ssh/config alias)"
     uses_mtu = False
     defaults = {"port": 22, "ssh_dns": True}

@@ -376,9 +376,7 @@ def hw_state(xml: str, autostart=None) -> dict:
         elif kind == EGL:
             state["egl"] = True
             gl = graphics.find("gl")
-            state["render"] = (
-                (gl.get("rendernode") or "") if gl is not None else ""
-            )
+            state["render"] = (gl.get("rendernode") or "") if gl is not None else ""
     return state
 
 
@@ -398,9 +396,7 @@ def pin_defeats_3d(state) -> bool:
     rien ne le signale : seul le suffixe « -gl » du device dit la vérité.
     """
     fige = state.get("video_device") or ""
-    return (
-        bool(state.get("accel3d")) and bool(fige) and not fige.endswith("-gl")
-    )
+    return bool(state.get("accel3d")) and bool(fige) and not fige.endswith("-gl")
 
 
 def net_token(kind: str, source) -> str:
@@ -414,12 +410,7 @@ def net_token(kind: str, source) -> str:
         return ""
     name = ""
     if source is not None:
-        name = (
-            source.get("network")
-            or source.get("bridge")
-            or source.get("dev")
-            or ""
-        )
+        name = source.get("network") or source.get("bridge") or source.get("dev") or ""
     return f"{kind}:{name}" if name else kind
 
 
@@ -512,9 +503,7 @@ def hw_plan(state: dict, want: dict, node: str = "") -> list:
         plan.append(
             {
                 "what": f"CPU {state.get('cpu') or '—'} → {cpu}",
-                "cmd": _virt_xml(
-                    name, "--edit", "--cpu", cpu + CPU_EXTRA.get(cpu, "")
-                ),
+                "cmd": _virt_xml(name, "--edit", "--cpu", cpu + CPU_EXTRA.get(cpu, "")),
             }
         )
 
@@ -533,26 +522,20 @@ def hw_plan(state: dict, want: dict, node: str = "") -> list:
             plan.append(
                 {
                     "what": f"{t('Screens')} {state.get('heads')} → {heads}",
-                    "cmd": _virt_xml(
-                        name, "--edit", "--video", f"model.heads={heads}"
-                    ),
+                    "cmd": _virt_xml(name, "--edit", "--video", f"model.heads={heads}"),
                 }
             )
 
     net = (want.get("net") or "").strip()
     if net and net != state.get("net"):
         if not state.get("net"):
-            plan.append(
-                {"what": t("Network"), "skip": t("this VM has no interface")}
-            )
+            plan.append({"what": t("Network"), "skip": t("this VM has no interface")})
         else:
             plan.append(
                 {
                     "what": f"{t('Network')} {net_label(state.get('net'))}"
                     f" → {net_label(net)}",
-                    "cmd": _virt_xml(
-                        name, "--edit", "--network", net_spec(net)
-                    ),
+                    "cmd": _virt_xml(name, "--edit", "--network", net_spec(net)),
                 }
             )
 
@@ -599,8 +582,7 @@ def _ram_targets(state: dict, want: dict):
                 old_max,
                 {
                     "what": f"{t('RAM max')} {fmt_mib(wanted_max)}",
-                    "skip": t("below the RAM of the VM")
-                    + f" ({fmt_mib(ram)})",
+                    "skip": t("below the RAM of the VM") + f" ({fmt_mib(ram)})",
                 },
             )
         return cur, old_max, ram, wanted_max, None
@@ -659,8 +641,7 @@ def _vmem_target(state: dict, want: dict, new_max: int):
             0,
             {
                 "what": quoi,
-                "skip": t("not above the RAM max of the VM")
-                + f" ({fmt_mib(new_max)})",
+                "skip": t("not above the RAM max of the VM") + f" ({fmt_mib(new_max)})",
             },
         )
     if not vmem:
@@ -683,9 +664,7 @@ def _balloon_entry(name: str, state: dict, ram: int, new_max: int) -> list:
     return [
         {
             "what": f"{t('Balloon')} : {BALLOON_MODEL}",
-            "cmd": _virt_xml(
-                name, action, "--memballoon", f"model={BALLOON_MODEL}"
-            ),
+            "cmd": _virt_xml(name, action, "--memballoon", f"model={BALLOON_MODEL}"),
         }
     ]
 
@@ -715,9 +694,7 @@ def _memory_plan(name: str, state: dict, want: dict) -> list:
             plan += _balloon_entry(name, state, ram, new_max)
         return plan + extra
     return (
-        _numa_memory_plan(
-            name, state, want, (cur, old_max, ram, new_max), action, size
-        )
+        _numa_memory_plan(name, state, want, (cur, old_max, ram, new_max), action, size)
         + extra
     )
 
@@ -812,9 +789,7 @@ def _numa_memory_plan(name, state, want, cibles, action, size) -> list:
     new_size = {"keep": old_size, "remove": 0}.get(action, size)
     besoin = new_max + max(old_size, new_size)
     maxmem = positive_int(state.get("max_memory_mib"), 0)
-    if (maxmem and besoin > maxmem) or (
-        not maxmem and max(old_size, new_size)
-    ):
+    if (maxmem and besoin > maxmem) or (not maxmem and max(old_size, new_size)):
         arg = f"maxMemory={besoin}"
         if not state.get("max_memory_slots"):
             arg += ",maxMemory.slots=1"
@@ -837,8 +812,7 @@ def _numa_memory_plan(name, state, want, cibles, action, size) -> list:
         else:
             plan.append(
                 {
-                    "what": f"{t('RAM max')} {fmt_mib(old_max)}"
-                    f" → {fmt_mib(new_max)}",
+                    "what": f"{t('RAM max')} {fmt_mib(old_max)} → {fmt_mib(new_max)}",
                     "cmd": _virt_xml(
                         name,
                         "--edit",
@@ -851,9 +825,7 @@ def _numa_memory_plan(name, state, want, cibles, action, size) -> list:
         plan.append(
             {
                 "what": f"RAM {fmt_mib(cur)} → {fmt_mib(ram)}",
-                "cmd": _virt_xml(
-                    name, "--edit", "--memory", f"currentMemory={ram}"
-                ),
+                "cmd": _virt_xml(name, "--edit", "--memory", f"currentMemory={ram}"),
             }
         )
     if action == "add":
@@ -924,8 +896,7 @@ def _gpu_plan(name: str, state: dict, gpu: bool, node: str) -> list:
                         name,
                         "--edit",
                         "--video",
-                        f"model.type={GPU_VIDEO_MODEL}"
-                        ",model.acceleration.accel3d=on",
+                        f"model.type={GPU_VIDEO_MODEL},model.acceleration.accel3d=on",
                     ),
                 }
             )
@@ -976,9 +947,7 @@ def _gpu_plan(name: str, state: dict, gpu: bool, node: str) -> list:
         plan.append(
             {
                 "what": t("Render node") + " : —",
-                "cmd": _virt_xml(
-                    name, "--remove-device", "--graphics", f"type={EGL}"
-                ),
+                "cmd": _virt_xml(name, "--remove-device", "--graphics", f"type={EGL}"),
             }
         )
     return plan
@@ -1244,8 +1213,7 @@ def _live_ram_bounds(
         return out
     if stats_lag(stats):
         out["reason"] = t(
-            "the guest statistics predate the last change:"
-            " try again in a few seconds"
+            "the guest statistics predate the last change: try again in a few seconds"
         )
         return out
     want = positive_int(want_mib, 0)
@@ -1255,9 +1223,7 @@ def _live_ram_bounds(
     plafond = positive_int(max_mib, 0)
     if plafond and want > plafond:
         out["reason"] = (
-            t("above the RAM max of the VM")
-            + f" ({fmt_mib(plafond)}) — "
-            + max_hint
+            t("above the RAM max of the VM") + f" ({fmt_mib(plafond)}) — " + max_hint
         )
         return out
     actual = positive_int(stats.get("actual"), 0) // 1024
@@ -1454,9 +1420,7 @@ def pve_memory_plan(view, node, vmid, want_mib, host_avail_mib, now=None):
     want = positive_int(want_mib, 0)
     plafond = positive_int(view.get("max_mib"), 0)
     if not want or not plafond or want <= plafond:
-        plan = pve_live_ram_plan(
-            view, node, vmid, want_mib, host_avail_mib, now
-        )
+        plan = pve_live_ram_plan(view, node, vmid, want_mib, host_avail_mib, now)
         out.update(plan)
         out["cmds"] = [out.pop("cmd")] if plan["ok"] else []
         out["target_mib"] = want if plan["ok"] else 0
@@ -1509,9 +1473,7 @@ def pve_memory_plan(view, node, vmid, want_mib, host_avail_mib, now=None):
         what += ", " + t("rounded up to the memory modules")
     out["what"] = what + ")"
     out["warnings"].append(
-        t("the RAM max stays at this size after a restart:")
-        + " "
-        + fmt_mib(modules)
+        t("the RAM max stays at this size after a restart:") + " " + fmt_mib(modules)
     )
     if len(out["cmds"]) > 1:
         out["warnings"].append(
@@ -1644,8 +1606,7 @@ def live_memory_plan(state, stats, want_mib, host_avail_mib, now=None):
     total = guest_ram_mib(actual, boot, branche)
     if stats_lag(stats, total * 1024):
         out["reason"] = t(
-            "the guest statistics predate the last change:"
-            " try again in a few seconds"
+            "the guest statistics predate the last change: try again in a few seconds"
         )
         return out
     used = max(0, total - positive_int(stats.get("usable"), 0) // 1024)
@@ -1672,10 +1633,7 @@ def live_memory_plan(state, stats, want_mib, host_avail_mib, now=None):
             return out
     if req < branche:
         out["warnings"].append(
-            t(
-                "the guest unplugs only the memory blocks it can free:"
-                " it may stop short"
-            )
+            t("the guest unplugs only the memory blocks it can free: it may stop short")
         )
     if degonfle:
         # « setmem » vise la RAM de démarrage, pas la cible : l'avertissement
@@ -1895,8 +1853,7 @@ def run_hardware_form(rows, node: str = "", nets=None, run_app: bool = True):
                             value="",
                             id=f"hotram{i}",
                             classes="num",
-                            placeholder=ram_field(hotplug_reach(st))
-                            or "Mo ou G",
+                            placeholder=ram_field(hotplug_reach(st)) or "Mo ou G",
                         )
                         yield Static(
                             t(

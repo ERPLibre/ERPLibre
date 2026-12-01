@@ -185,9 +185,7 @@ class Descente(descente.Descente):
             uplink = trouve.group(1) if trouve else ""
             self.dire(f"      pont {cidr}, NAT par {uplink or '—'}")
             for cmd in pve.bridge_setup_cmds(cidr=cidr, uplink=uplink):
-                code, _o = self.executer(
-                    parent, cmd, DELAIS["reparation"], "pont"
-                )
+                code, _o = self.executer(parent, cmd, DELAIS["reparation"], "pont")
                 if code and not self.dry_run:
                     return None
             ponts = [pve.INTERNAL_BRIDGE]
@@ -227,9 +225,7 @@ class Descente(descente.Descente):
         code_img = mod.DISTROS[DISTRO][0][version][0]
         url = mod.image_url(DISTRO, code_img, "amd64", version)
         image = mod.default_image_name(DISTRO, code_img, "amd64", version)
-        _c, out = self.executer(
-            parent, "qm list", self.delai("controle"), "qm list"
-        )
+        _c, out = self.executer(parent, "qm list", self.delai("controle"), "qm list")
         vmid = pve.next_vmid(pve.parse_qm_list(out))
         ipconfig = pve.ipconfig_for(info_pont, vmid)
         adresse = pve.ip_from_ipconfig(ipconfig)
@@ -286,12 +282,8 @@ class Descente(descente.Descente):
         # parent, invisible.
         if noter:
             noter(vmid)
-        for cmd in [pve.image_fetch_cmd(url, image)] + pve.create_cmds(
-            vmid, spec
-        ):
-            code, _o = self.executer(
-                parent, cmd, self.delai("creation"), "qm create"
-            )
+        for cmd in [pve.image_fetch_cmd(url, image)] + pve.create_cmds(vmid, spec):
+            code, _o = self.executer(parent, cmd, self.delai("creation"), "qm create")
             if code and not self.dry_run:
                 return None, None
         return vmid, adresse
@@ -375,9 +367,7 @@ def detruire_une(parent_alias, vmid, nom, journal):
     if code:
         dire(f"    ✗ {parent_alias} injoignable : rien touché", journal)
         return False
-    presentes = {
-        int(v["vmid"]): (v.get("name") or "") for v in pve.parse_qm_list(out)
-    }
+    presentes = {int(v["vmid"]): (v.get("name") or "") for v in pve.parse_qm_list(out)}
     if vmid not in presentes:
         dire(f"    — {vmid} déjà absente de {parent_alias}", journal)
         return True

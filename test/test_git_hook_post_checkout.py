@@ -111,9 +111,7 @@ class LeHook(unittest.TestCase):
 
     def test_it_is_an_executable_valid_bash_script(self):
         self.assertTrue(os.access(HOOK, os.X_OK))
-        fini = subprocess.run(
-            ["bash", "-n", str(HOOK)], capture_output=True, text=True
-        )
+        fini = subprocess.run(["bash", "-n", str(HOOK)], capture_output=True, text=True)
         self.assertEqual(0, fini.returncode, fini.stderr)
 
 

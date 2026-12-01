@@ -132,28 +132,20 @@ class LePlanGardeLaMarge(unittest.TestCase):
         """Changer la RAM seule garde le plafond : la marge au-dessus d'elle
         reste disponible pour le ballon."""
         plan = self._plan(xml(16384, 8192), ram=4096)
-        self.assertEqual(
-            ["memory=16384,currentMemory=4096"], self._memoire(plan)
-        )
+        self.assertEqual(["memory=16384,currentMemory=4096"], self._memoire(plan))
 
     def test_ram_above_the_max_raises_it(self):
         plan = self._plan(xml(8192), ram=12288)
-        self.assertEqual(
-            ["memory=12288,currentMemory=12288"], self._memoire(plan)
-        )
+        self.assertEqual(["memory=12288,currentMemory=12288"], self._memoire(plan))
 
     def test_raising_only_the_max_keeps_the_ram(self):
         plan = self._plan(xml(8192), max_ram=16384)
-        self.assertEqual(
-            ["memory=16384,currentMemory=8192"], self._memoire(plan)
-        )
+        self.assertEqual(["memory=16384,currentMemory=8192"], self._memoire(plan))
         self.assertEqual(1, len(plan), "ballon déjà présent")
 
     def test_one_command_writes_both_values(self):
         plan = self._plan(xml(8192), ram=4096, max_ram=16384)
-        self.assertEqual(
-            ["memory=16384,currentMemory=4096"], self._memoire(plan)
-        )
+        self.assertEqual(["memory=16384,currentMemory=4096"], self._memoire(plan))
         self.assertIn("--define", plan[0]["cmd"])
         self.assertIn("qemu:///system", plan[0]["cmd"])
 
@@ -182,9 +174,7 @@ class LePlanGardeLaMarge(unittest.TestCase):
         self.assertFalse(any("--memballoon" in e.get("cmd", ()) for e in plan))
 
     def test_the_same_values_change_nothing(self):
-        self.assertEqual(
-            [], self._plan(xml(16384, 4096), ram=4096, max_ram=16384)
-        )
+        self.assertEqual([], self._plan(xml(16384, 4096), ram=4096, max_ram=16384))
 
     def test_build_want_defaults_keep_the_headroom(self):
         """_qemu_start_failed appelle build_want en POSITIONNEL, sans plafond :
@@ -212,17 +202,13 @@ class LeReleveDuBallon(unittest.TestCase):
         self.assertEqual(77, st["last_update"])
 
     def test_without_the_guest_driver_there_are_no_guest_stats(self):
-        self.assertFalse(
-            hw.guest_reports(hw.parse_dommemstat(stats_txt(usable=None)))
-        )
+        self.assertFalse(hw.guest_reports(hw.parse_dommemstat(stats_txt(usable=None))))
         self.assertTrue(hw.guest_reports(hw.parse_dommemstat(stats_txt())))
 
     def test_a_stale_report_counts_as_silent(self):
         st = hw.parse_dommemstat(stats_txt(last=1000))
         self.assertTrue(hw.guest_reports(st, now=1000 + hw.LIVE_STATS_MAX_AGE))
-        self.assertFalse(
-            hw.guest_reports(st, now=1001 + hw.LIVE_STATS_MAX_AGE)
-        )
+        self.assertFalse(hw.guest_reports(st, now=1001 + hw.LIVE_STATS_MAX_AGE))
 
     def test_a_report_older_than_the_last_change_lags(self):
         """Juste après une baisse du ballon, l'invité n'a pas encore fait
@@ -330,9 +316,7 @@ class LeMenuAChaud(unittest.TestCase):
     def _todo(self, domstate="running", releves=None, doc=None, rc=0):
         todo = TODO.__new__(TODO)
         todo._qemu_domstate = lambda name: domstate
-        todo._qemu_dumpxml = lambda name, inactive=True: (
-            doc or xml(16384, 4096)
-        )
+        todo._qemu_dumpxml = lambda name, inactive=True: doc or xml(16384, 4096)
         suite = iter(releves or [stats_txt(last=10**10)])
         dernier = {"txt": ""}
 
@@ -435,9 +419,7 @@ class LeMenuAChaud(unittest.TestCase):
         self.assertIn("setmem", todo.launched[0])
         self.assertIn(hw.t("Balloon now at:"), out)
         lances = [c.args[0] for c in run.call_args_list]
-        self.assertFalse(
-            [a for a in lances if "dommemstat" in a and "--period" in a]
-        )
+        self.assertFalse([a for a in lances if "dommemstat" in a and "--period" in a])
 
     def test_no_means_nothing_runs(self):
         todo = self._todo()
@@ -522,9 +504,7 @@ class LeMenuAChaud(unittest.TestCase):
         ):
             todo._qemu_change_state()
         self.assertEqual([[NOM]], vus)
-        self.assertIn(
-            hw.t("Change RAM of a running VM (balloon)"), out.getvalue()
-        )
+        self.assertIn(hw.t("Change RAM of a running VM (balloon)"), out.getvalue())
 
 
 class LeBallonSeSuit(unittest.TestCase):
@@ -538,9 +518,7 @@ class LeBallonSeSuit(unittest.TestCase):
         self.assertEqual("done", etat(16384, 16384 + 16, 0, 0))
         self.assertEqual("moving", etat(16384, 20000, 0, 10))
         self.assertEqual("stalled", etat(16384, 20000, hw.BALLOON_STALL_S, 10))
-        self.assertEqual(
-            "timeout", etat(16384, 20000, 0, hw.BALLOON_WAIT_MAX_S)
-        )
+        self.assertEqual("timeout", etat(16384, 20000, 0, hw.BALLOON_WAIT_MAX_S))
         # La cible l'emporte : atteinte au dernier relevé, elle est atteinte.
         self.assertEqual(
             "done",
@@ -555,9 +533,7 @@ class LeBallonSeSuit(unittest.TestCase):
         def releve(name):
             v = next(suite, None)
             if v is not None:
-                dernier["txt"] = (
-                    "" if v == "vide" else stats_txt(actual=v, last=10**10)
-                )
+                dernier["txt"] = "" if v == "vide" else stats_txt(actual=v, last=10**10)
             return dernier["txt"]
 
         todo._qemu_dommemstat_raw = releve
@@ -588,9 +564,7 @@ class LeBallonSeSuit(unittest.TestCase):
         self.assertIn(hw.t("the balloon keeps moving toward the target"), out)
 
     def test_ctrl_c_only_leaves_the_screen(self):
-        out, dodos = self._follow(
-            [24000, 22000], sleep=[None, KeyboardInterrupt]
-        )
+        out, dodos = self._follow([24000, 22000], sleep=[None, KeyboardInterrupt])
         self.assertEqual(2, dodos)
         self.assertIn(hw.t("Balloon now at:") + " " + hw.fmt_mib(22000), out)
         self.assertIn(hw.t("the balloon keeps moving toward the target"), out)
@@ -616,9 +590,9 @@ class LesInvites(unittest.TestCase):
             mock.patch("builtins.input", lambda *a: next(it, "")),
             contextlib.redirect_stdout(io.StringIO()),
         ):
-            return todo._qemu_hw_prompts(
-                [hw.hw_state(doc)], "", ["network:default"]
-            )[NOM]
+            return todo._qemu_hw_prompts([hw.hw_state(doc)], "", ["network:default"])[
+                NOM
+            ]
 
     def test_a_typed_ram_asks_for_the_max(self):
         want = self._want(xml(8192), ["", "4G", "16G"])
@@ -699,9 +673,7 @@ class DeployQemu(unittest.TestCase):
 
     def test_the_option_is_parsed_and_documented(self):
         p = DQ.build_parser()
-        self.assertEqual(
-            16384, p.parse_args(["--max-memory", "16384"]).max_memory
-        )
+        self.assertEqual(16384, p.parse_args(["--max-memory", "16384"]).max_memory)
         self.assertIsNone(p.parse_args([]).max_memory)
         aide = p.format_help()
         self.assertIn("--max-memory", aide)
@@ -764,9 +736,7 @@ class LeFormulaireDeDeploiement(unittest.TestCase):
             hw.t("RAM max (balloon) is below the RAM of a VM"),
             out.getvalue(),
         )
-        self.assertIn(
-            hw.t("RAM max (balloon): unreadable value"), out.getvalue()
-        )
+        self.assertIn(hw.t("RAM max (balloon): unreadable value"), out.getvalue())
 
     def test_the_cli_empty_answer_keeps_the_ram(self):
         todo = TODO.__new__(TODO)

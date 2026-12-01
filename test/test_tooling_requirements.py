@@ -52,9 +52,7 @@ PROVIDED_ELSEWHERE = {
 
 
 def tooling_files():
-    return sorted(
-        {p for m in PATTERNS for p in glob.glob(os.path.join(REPO, m))}
-    )
+    return sorted({p for m in PATTERNS for p in glob.glob(os.path.join(REPO, m))})
 
 
 def third_party_imports():
@@ -69,11 +67,7 @@ def third_party_imports():
             names = []
             if isinstance(node, ast.Import):
                 names = [alias.name.split(".")[0] for alias in node.names]
-            elif (
-                isinstance(node, ast.ImportFrom)
-                and node.module
-                and not node.level
-            ):
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
                 names = [node.module.split(".")[0]]
             for name in names:
                 if (
@@ -105,9 +99,7 @@ class TestEveryImportIsDeclared(unittest.TestCase):
             package = PACKAGE_OF_MODULE.get(module, module)
             # En début de ligne : « lxml » ne doit pas être satisfait par
             # une mention en commentaire ni par « python-lxml-stubs ».
-            if not re.search(
-                rf"^\s*{re.escape(package)}\b", text, re.M | re.I
-            ):
+            if not re.search(rf"^\s*{re.escape(package)}\b", text, re.M | re.I):
                 missing.append(f"{module} ({package}) <- {sorted(users)[0]}")
         self.assertEqual(missing, [])
 

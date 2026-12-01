@@ -104,9 +104,7 @@ class Transport(unittest.TestCase):
 
     def test_la_lecture_du_corps_est_plafonnee(self):
         with FakeLLM(routes={"/props": Huge()}) as serveur:
-            bodies = collect(
-                serveur.host, serveur.port, budget=5.0, max_bytes=4096
-            )
+            bodies = collect(serveur.host, serveur.port, budget=5.0, max_bytes=4096)
         self.assertEqual(len(bodies["/props"][1]), 4096)
         # Le plafond par défaut est celui du module, pas un nombre du test.
         self.assertGreater(BODY_CAP, 0)
@@ -148,9 +146,7 @@ class Transport(unittest.TestCase):
                 self.assertIn(famille, FIXTURES)
                 with FakeLLM(famille) as serveur:
                     bodies = collect(serveur.host, serveur.port, budget=3.0)
-                attendu = (
-                    "localai" if famille.startswith("localai") else famille
-                )
+                attendu = "localai" if famille.startswith("localai") else famille
                 self.assertEqual(identify(bodies).software, attendu)
 
 
@@ -197,9 +193,7 @@ class Interdits(unittest.TestCase):
         self.assertTrue(vues, "le serveur n'a reçu aucune requête")
         for methode, chemin, entetes in vues:
             with self.subTest(chemin=chemin):
-                longueurs = {
-                    nom.lower(): valeur for nom, valeur in entetes.items()
-                }
+                longueurs = {nom.lower(): valeur for nom, valeur in entetes.items()}
                 self.assertNotIn("content-length", longueurs)
 
 

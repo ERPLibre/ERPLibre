@@ -103,9 +103,7 @@ class ImapTransport(Protocol):
 
     def fetch_body(self, uid: int) -> bytes: ...
 
-    def store_flags(
-        self, uid: int, add: list[str], remove: list[str]
-    ) -> None: ...
+    def store_flags(self, uid: int, add: list[str], remove: list[str]) -> None: ...
 
     def append(self, folder: str, raw: bytes, flags: list[str]) -> None: ...
 
@@ -313,19 +311,13 @@ class Syncer:
         try:
             self._sync_folder(FolderInfo(name=folder_name), report, None)
         except Exception as exc:
-            _logger.exception(
-                "sync ciblée du dossier %r a échoué", folder_name
-            )
+            _logger.exception("sync ciblée du dossier %r a échoué", folder_name)
             report.errors.append(f"{folder_name} : {exc}")
         report.folders = 1
         return report
 
-    def _sync_folder(
-        self, folder: FolderInfo, report: SyncReport, progress
-    ) -> None:
-        fid = self.store.upsert_folder(
-            folder.name, folder.display, folder.role
-        )
+    def _sync_folder(self, folder: FolderInfo, report: SyncReport, progress) -> None:
+        fid = self.store.upsert_folder(folder.name, folder.display, folder.role)
         if not folder.selectable:
             # Enregistré ci-dessus pour rester dans l'arbre — c'est un
             # niveau de hiérarchie visible — mais on ne va pas plus loin :

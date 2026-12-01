@@ -104,9 +104,7 @@ class TestTheModuleGate(Base):
     def test_a_module_that_odoo_would_not_list_is_skipped(self):
         # `installable: False` : il ne peut casser ni à l'installation ni
         # à l'exécution.
-        module = self.module(
-            manifeste={"installable": False, "data": ["v.xml"]}
-        )
+        module = self.module(manifeste={"installable": False, "data": ["v.xml"]})
         self.ecrire(
             os.path.join(module, "v.xml"),
             "<odoo><record model='ir.ui.view'><field name='arch'>"
@@ -133,9 +131,7 @@ class TestTheLoadingGate(Base):
         # Personne ne le charge : il ne casse rien, et le signaler ferait
         # crier sur des brouillons laissés là.
         module = self.module(manifeste={"data": []})
-        self.ecrire(
-            os.path.join(module, "orphelin.xml"), "<odoo><tree/></odoo>"
-        )
+        self.ecrire(os.path.join(module, "orphelin.xml"), "<odoo><tree/></odoo>")
         self.assertEqual([], self.constats())
 
     def test_a_demo_file_counts_like_a_data_file(self):
@@ -170,22 +166,14 @@ class TestTheLoadingGate(Base):
 
     def test_a_subpackage_is_walked(self):
         module = self.module(init="from . import models")
-        self.ecrire(
-            os.path.join(module, "models", "__init__.py"), "from . import x"
-        )
-        self.ecrire(
-            os.path.join(module, "models", "x.py"), "A = [(1, 'tree')]\n"
-        )
+        self.ecrire(os.path.join(module, "models", "__init__.py"), "from . import x")
+        self.ecrire(os.path.join(module, "models", "x.py"), "A = [(1, 'tree')]\n")
         self.assertEqual(["py_views"], self.motifs())
 
     def test_a_test_file_is_never_judged(self):
         module = self.module(init="from . import tests")
-        self.ecrire(
-            os.path.join(module, "tests", "__init__.py"), "from . import t"
-        )
-        self.ecrire(
-            os.path.join(module, "tests", "t.py"), "A = [(1, 'tree')]\n"
-        )
+        self.ecrire(os.path.join(module, "tests", "__init__.py"), "from . import t")
+        self.ecrire(os.path.join(module, "tests", "t.py"), "A = [(1, 'tree')]\n")
         self.assertEqual([], self.constats())
 
 
@@ -198,12 +186,7 @@ class TestTheXmlPatterns(Base):
     def test_a_tree_tag_is_caught(self):
         self.assertEqual(
             ["xml_balise"],
-            [
-                c[3]
-                for c in self.vue(
-                    "<odoo><tree><field name='a'/></tree></odoo>"
-                )
-            ],
+            [c[3] for c in self.vue("<odoo><tree><field name='a'/></tree></odoo>")],
         )
 
     def test_the_closing_tag_is_not_a_second_defect(self):
@@ -229,9 +212,7 @@ class TestTheXmlPatterns(Base):
         )
 
     def test_a_view_mode_naming_tree_is_caught(self):
-        constats = self.vue(
-            "<odoo><field name='view_mode'>tree,form</field></odoo>"
-        )
+        constats = self.vue("<odoo><field name='view_mode'>tree,form</field></odoo>")
         self.assertEqual(["xml_view_mode"], [c[3] for c in constats])
         self.assertEqual("list,form", constats[0][5])
 
@@ -250,20 +231,13 @@ class TestTheXmlPatterns(Base):
         # Un substring attraperait « treemap ».
         self.assertEqual(
             [],
-            self.vue(
-                "<odoo><field name='view_mode'>treemap,form</field></odoo>"
-            ),
+            self.vue("<odoo><field name='view_mode'>treemap,form</field></odoo>"),
         )
 
     def test_an_explicit_type_field_is_caught(self):
         self.assertEqual(
             ["xml_type"],
-            [
-                c[3]
-                for c in self.vue(
-                    "<odoo><field name='type'>tree</field></odoo>"
-                )
-            ],
+            [c[3] for c in self.vue("<odoo><field name='type'>tree</field></odoo>")],
         )
 
     def test_an_xpath_aiming_at_a_tree_is_caught(self):
@@ -280,9 +254,7 @@ class TestTheXmlPatterns(Base):
     def test_an_xpath_naming_tree_inside_a_predicate_is_not_caught(self):
         self.assertEqual(
             [],
-            self.vue(
-                "<odoo><xpath expr=\"//list[@name='tree_view']\"/></odoo>"
-            ),
+            self.vue("<odoo><xpath expr=\"//list[@name='tree_view']\"/></odoo>"),
         )
 
     def test_an_unparsable_file_is_reported_apart(self):
@@ -362,9 +334,7 @@ class TestThePythonPatterns(Base):
         # et ignore la clé surnuméraire sans bruit.
         self.assertEqual(
             [],
-            self.code(
-                "A = {'type': 'ir.actions.act_window', 'view_type': 'tree'}\n"
-            ),
+            self.code("A = {'type': 'ir.actions.act_window', 'view_type': 'tree'}\n"),
         )
 
     def test_view_type_anywhere_else_is_a_live_selection(self):
@@ -372,12 +342,7 @@ class TestThePythonPatterns(Base):
         # la valeur tree lève au post_init_hook.
         self.assertEqual(
             ["py_view_type"],
-            [
-                c[3]
-                for c in self.code(
-                    "A = {'view_type': 'tree', 'view_name': 'x'}\n"
-                )
-            ],
+            [c[3] for c in self.code("A = {'view_type': 'tree', 'view_name': 'x'}\n")],
         )
 
     def test_a_comparison_against_tree_is_not_a_defect(self):
@@ -386,9 +351,7 @@ class TestThePythonPatterns(Base):
         # personne ne peut réparer isolément.
         self.assertEqual(
             [],
-            self.code(
-                "def f(v):\n    return v != 'tree' and v in ('list', 'tree')\n"
-            ),
+            self.code("def f(v):\n    return v != 'tree' and v in ('list', 'tree')\n"),
         )
 
     def test_a_tree_used_as_a_data_structure_is_not_a_defect(self):
@@ -437,9 +400,7 @@ class TestTheCommand(Base):
     def test_below_18_it_says_so_instead_of_staying_silent(self):
         self.version("17.0")
         _code, texte = self.lancer(["--root", self.racine, "--no-color"])
-        self.assertIn(
-            arbre.t("nothing to do below 18.0 — tree is valid there"), texte
-        )
+        self.assertIn(arbre.t("nothing to do below 18.0 — tree is valid there"), texte)
 
     def test_the_json_says_what_to_replace_it_with(self):
         import json

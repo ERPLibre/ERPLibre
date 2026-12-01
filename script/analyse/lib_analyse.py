@@ -40,9 +40,7 @@ import re
 import subprocess
 import sys
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.database import pg_connexion  # noqa: E402
@@ -117,9 +115,7 @@ def read_config(config_path=None):
     """Les options de config.conf en dict, vide si aucun fichier n'est
     trouvé : `config_path`, sinon le fichier qu'Odoo lirait depuis la
     racine du dépôt (pg_connexion.chemin_config)."""
-    return pg_connexion.options(
-        config_path or pg_connexion.chemin_config(REPO_ROOT)
-    )
+    return pg_connexion.options(config_path or pg_connexion.chemin_config(REPO_ROOT))
 
 
 def pg_env(config_path=None, timeout=120, overrides=None):
@@ -166,13 +162,9 @@ def run_psql(database, sql, timeout=120, config_path=None, overrides=None):
             env=pg_env(config_path, timeout=timeout, overrides=overrides),
         )
     except FileNotFoundError as exc:
-        raise AnalyseError(
-            f"{t('psql is not installed or not in PATH.')}"
-        ) from exc
+        raise AnalyseError(f"{t('psql is not installed or not in PATH.')}") from exc
     except subprocess.TimeoutExpired as exc:
-        raise AnalyseError(
-            f"{t('Query exceeded the timeout (s): ')}{timeout}"
-        ) from exc
+        raise AnalyseError(f"{t('Query exceeded the timeout (s): ')}{timeout}") from exc
     if result.returncode:
         raise AnalyseError(
             f"{t('Cannot read from the database: ')}"
@@ -193,10 +185,7 @@ def json_query(database, sql, **kwargs):
     sous-requête.
     """
     inner = sql.strip().rstrip(";")
-    wrapped = (
-        "SELECT COALESCE(json_agg(row_to_json(t))::text, '[]')"
-        f" FROM ({inner}) t;"
-    )
+    wrapped = f"SELECT COALESCE(json_agg(row_to_json(t))::text, '[]') FROM ({inner}) t;"
     raw = run_psql(database, wrapped, **kwargs).strip()
     if not raw:
         return []
@@ -370,9 +359,7 @@ def odoo_config_path(config_path=None):
     raise AnalyseError(t("No Odoo configuration file found."))
 
 
-def odoo_shell_json(
-    database, script_path, env=None, timeout=600, config_path=None
-):
+def odoo_shell_json(database, script_path, env=None, timeout=600, config_path=None):
     """Pousser un script dans « odoo-bin shell » et récupérer son JSON.
 
     Pas de ``shell=True`` : la commande est une liste, le script arrive par
@@ -544,9 +531,7 @@ def side_by_side(left, right):
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
         if tag == "equal":
             for offset in range(i2 - i1):
-                lst_row.append(
-                    (" ", lst_left[i1 + offset], lst_right[j1 + offset])
-                )
+                lst_row.append((" ", lst_left[i1 + offset], lst_right[j1 + offset]))
         elif tag == "replace":
             for offset in range(max(i2 - i1, j2 - j1)):
                 lst_row.append(
@@ -724,9 +709,7 @@ def read_backup(zip_path, tables=(), with_columns=(), census=False):
             # Le dump est la seule pièce indispensable : c'est LUI qui porte
             # les données. Son absence est donc la vraie erreur, là où celle
             # du manifeste n'en est pas une.
-            raise AnalyseError(
-                f"{t('This backup holds no dump.sql: ')}{zip_path}"
-            )
+            raise AnalyseError(f"{t('This backup holds no dump.sql: ')}{zip_path}")
         with archive.open(member) as raw:
             stream = io.TextIOWrapper(raw, encoding="utf-8", errors="replace")
             for line in stream:
@@ -747,11 +730,7 @@ def read_backup(zip_path, tables=(), with_columns=(), census=False):
                             continue
                         values = row.rstrip("\n").split("\t")
                         dct_rows[name].append(
-                            dict(
-                                zip(
-                                    lst_col, [unescape_copy(v) for v in values]
-                                )
-                            )
+                            dict(zip(lst_col, [unescape_copy(v) for v in values]))
                         )
                     if census:
                         dct_census[name] = {
@@ -808,8 +787,7 @@ def _describe():
 
     lst_tool = sorted(name for name in os.listdir(here) if is_runnable(name))
     print(
-        f"📚 {os.path.basename(__file__)} — "
-        f"{t('shared library, nothing to run here.')}"
+        f"📚 {os.path.basename(__file__)} — {t('shared library, nothing to run here.')}"
     )
     print()
     if lst_tool:

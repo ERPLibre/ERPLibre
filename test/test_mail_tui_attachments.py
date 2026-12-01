@@ -55,9 +55,7 @@ class AttachmentCase(unittest.IsolatedAsyncioTestCase):
         os.environ["HOME"] = self.fake_home.name
         self.tmp = tempfile.TemporaryDirectory()
         self.account = account_from_preset("perso", "moi@x.ca", "generic")
-        self.store = Store(
-            self.account, mode="clear", base=Path(self.tmp.name)
-        )
+        self.store = Store(self.account, mode="clear", base=Path(self.tmp.name))
         self.store.open()
         self.inbox = self.store.upsert_folder("INBOX", "Boîte", "inbox")
         self.store.upsert_messages(
@@ -105,9 +103,7 @@ class AttachmentCase(unittest.IsolatedAsyncioTestCase):
         try:
             run_tui(
                 run_app=False,
-                sessions=[
-                    Session(self.account, self.store, None, password="x")
-                ],
+                sessions=[Session(self.account, self.store, None, password="x")],
             )
         finally:
             textual.app.App.__init__ = orig
@@ -128,11 +124,7 @@ class AttachmentCase(unittest.IsolatedAsyncioTestCase):
 
     def _telecharges(self):
         dossier = Path(self.fake_home.name) / "Téléchargements"
-        return (
-            sorted(p.name for p in dossier.iterdir())
-            if (dossier.exists())
-            else []
-        )
+        return sorted(p.name for p in dossier.iterdir()) if (dossier.exists()) else []
 
 
 class TestWhenThereAreSeveral(AttachmentCase):

@@ -49,9 +49,7 @@ def get_config():
         help="Don't show output of difference.",
     )
     parser.add_argument("--git_gui", action="store_true", help="Open git gui.")
-    parser.add_argument(
-        "--git_cola", action="store_true", help="Open git cola."
-    )
+    parser.add_argument("--git_cola", action="store_true", help="Open git cola.")
     parser.add_argument("--meld", action="store_true", help="Open meld.")
     parser.add_argument(
         "--clear",

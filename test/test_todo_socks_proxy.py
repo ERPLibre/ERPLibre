@@ -82,9 +82,7 @@ class TestLaCommande(BancProxy):
 
     def test_l_alias_ssh_est_passe_tel_quel(self):
         """Le remplacer par user@hôte perdrait son ProxyJump."""
-        commandes, _ = self.joue(
-            [""], cible=("bond", "u", "10.0.0.2", "bond", True)
-        )
+        commandes, _ = self.joue([""], cible=("bond", "u", "10.0.0.2", "bond", True))
         self.assertIn(" bond", commandes[0])
         self.assertNotIn("@", commandes[0])
 
@@ -164,19 +162,13 @@ class TestLeMenu(unittest.TestCase):
             if not isinstance(noeud, ast.Assign):
                 continue
             cibles = [c.id for c in noeud.targets if isinstance(c, ast.Name)]
-            if "choices" not in cibles or not isinstance(
-                noeud.value, ast.List
-            ):
+            if "choices" not in cibles or not isinstance(noeud.value, ast.List):
                 continue
             libelles = []
             for element in noeud.value.elts:
                 if not isinstance(element, ast.Dict):
                     continue
-                cles = [
-                    k.value
-                    for k in element.keys
-                    if isinstance(k, ast.Constant)
-                ]
+                cles = [k.value for k in element.keys if isinstance(k, ast.Constant)]
                 if "section" in cles:
                     continue
                 textes = [
@@ -208,9 +200,7 @@ class TestLeMenu(unittest.TestCase):
                 continue
             numero = test.comparators[0].value
             appele = ""
-            for interne in ast.walk(
-                ast.Module(body=noeud.body, type_ignores=[])
-            ):
+            for interne in ast.walk(ast.Module(body=noeud.body, type_ignores=[])):
                 if isinstance(interne, ast.Call) and isinstance(
                     interne.func, ast.Attribute
                 ):
@@ -243,9 +233,7 @@ class TestLeMenu(unittest.TestCase):
         branches = dict(self._branches(methode))
 
         rang = next(
-            i
-            for i, libelle in enumerate(entrees, start=1)
-            if "SOCKS" in libelle
+            i for i, libelle in enumerate(entrees, start=1) if "SOCKS" in libelle
         )
         self.assertEqual(rang, 4, "le proxy SOCKS n'est plus le quatrieme")
         self.assertEqual(branches.get(str(rang)), "_deploy_socks_proxy")
@@ -255,9 +243,7 @@ class TestLeMenu(unittest.TestCase):
         entrees = self._entrees(methode)
         branches = dict(self._branches(methode))
 
-        rang = next(
-            i for i, libelle in enumerate(entrees, start=1) if "VPN" in libelle
-        )
+        rang = next(i for i, libelle in enumerate(entrees, start=1) if "VPN" in libelle)
         self.assertEqual(branches.get(str(rang)), "prompt_execute_vpn")
 
 

@@ -12,6 +12,7 @@ Le partage a été fait pour cela. `spec` et `steps` ne savent rien exécuter,
 `gateway` ne fait que produire du texte, et `runner` — le seul qui touche à
 QEMU — n'est sollicité ici que pour la construction de sa spécification.
 """
+
 import os
 import shutil
 import sys
@@ -39,9 +40,7 @@ class SmsDemoBase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self._tmp, ignore_errors=True)
         # patch.dict rend à l'environnement son état d'avant, variable
         # absente comprise, même quand un test la retire en chemin.
-        garde = mock.patch.dict(
-            os.environ, {"ERPLIBRE_SMS_DEMO_DIR": self._tmp}
-        )
+        garde = mock.patch.dict(os.environ, {"ERPLIBRE_SMS_DEMO_DIR": self._tmp})
         garde.start()
         self.addCleanup(garde.stop)
         import importlib
@@ -85,17 +84,13 @@ class TestEtat(SmsDemoBase):
 
     def test_un_fichier_illisible_ne_bloque_pas_la_demonstration(self):
         self.spec_mod.save(self.spec_mod.load())
-        self.spec_mod.chemin_etat("mobile").write_text(
-            "{ ceci n'est pas du json"
-        )
+        self.spec_mod.chemin_etat("mobile").write_text("{ ceci n'est pas du json")
         self.assertEqual(self.spec_mod.load().done, [])
 
     def test_une_cle_inconnue_dans_letat_est_ignoree(self):
         # Un état écrit par une version plus récente ne doit pas faire
         # exploser une version plus ancienne.
-        self.spec_mod.chemin_etat("mobile").parent.mkdir(
-            parents=True, exist_ok=True
-        )
+        self.spec_mod.chemin_etat("mobile").parent.mkdir(parents=True, exist_ok=True)
         self.spec_mod.chemin_etat("mobile").write_text(
             '{"spec": {"vm_name": "x", "champ_du_futur": 1}, "done": []}'
         )
@@ -104,9 +99,7 @@ class TestEtat(SmsDemoBase):
 
 class TestSecret(SmsDemoBase):
     def test_le_secret_est_stable_entre_deux_appels(self):
-        self.assertEqual(
-            self.spec_mod.ensure_secret(), self.spec_mod.ensure_secret()
-        )
+        self.assertEqual(self.spec_mod.ensure_secret(), self.spec_mod.ensure_secret())
 
     def test_le_secret_nest_lisible_que_par_son_proprietaire(self):
         self.spec_mod.ensure_secret()
@@ -147,9 +140,7 @@ class TestEnchainement(SmsDemoBase):
     def test_en_attente_et_en_cours_ne_se_confondent_pas(self):
         # Un tableau de bord où « ça travaille » ressemble à « ça patiente »
         # est inutile au moment précis où on le consulte.
-        self.assertNotEqual(
-            self.steps.ICON["pending"], self.steps.ICON["running"]
-        )
+        self.assertNotEqual(self.steps.ICON["pending"], self.steps.ICON["running"])
 
     def test_letape_en_cours_prime_sur_letat_persiste(self):
         etat = self.spec_mod.load()
@@ -211,9 +202,7 @@ class TestRendus(SmsDemoBase):
     def test_le_script_dit_si_le_secret_manque(self):
         # Sans cette remontée, la fiche serait créée et le téléphone refusé
         # en 401 sans que rien ne l'ait annoncé.
-        self.assertIn(
-            "RESULTAT_SECRET_PRESENT", self.gw.render_setup_script(self.spec)
-        )
+        self.assertIn("RESULTAT_SECRET_PRESENT", self.gw.render_setup_script(self.spec))
 
     def test_un_numero_hostile_reste_une_chaine(self):
         """Le numéro traverse un shell distant PUIS un `odoo-bin shell`.
@@ -317,17 +306,13 @@ class TestAppairageUsb(SmsDemoBase):
         return appairage
 
     def test_une_cle_presente_est_remplacee_une_fois(self):
-        xml = self._module().poser_valeurs(
-            self.EXISTANT, {"device_id": "demo-01"}, {}
-        )
+        xml = self._module().poser_valeurs(self.EXISTANT, {"device_id": "demo-01"}, {})
         self.assertIn('<string name="device_id">demo-01</string>', xml)
         self.assertNotIn("ancien-01", xml)
         self.assertEqual(xml.count('name="device_id"'), 1)
 
     def test_une_cle_absente_sajoute_avant_la_fin(self):
-        xml = self._module().poser_valeurs(
-            self.EXISTANT, {"hmac_secret": "a" * 64}, {}
-        )
+        xml = self._module().poser_valeurs(self.EXISTANT, {"hmac_secret": "a" * 64}, {})
         self.assertIn('<string name="hmac_secret">' + "a" * 64, xml)
         self.assertTrue(xml.rstrip().endswith("</map>"))
 
@@ -350,9 +335,7 @@ class TestAppairageUsb(SmsDemoBase):
             self.EXISTANT, {"odoo_base_url": "http://h/a?x=1&y=2"}, {}
         )
         racine = ElementTree.fromstring(xml)
-        valeurs = {
-            n.get("name"): n.text for n in racine.findall("string")
-        }
+        valeurs = {n.get("name"): n.text for n in racine.findall("string")}
         self.assertEqual(valeurs["odoo_base_url"], "http://h/a?x=1&y=2")
 
     def test_le_tube_et_la_redirection_restent_dans_le_shell_interne(self):
@@ -398,8 +381,10 @@ class TestAppairageUsb(SmsDemoBase):
         from unittest.mock import patch
 
         app = self._module()
-        with patch.object(app, "appareils", return_value=[]), \
-                patch.object(app, "ecrire_prefs") as ecrit:
+        with (
+            patch.object(app, "appareils", return_value=[]),
+            patch.object(app, "ecrire_prefs") as ecrit,
+        ):
             ok, _detail = app.appairer(self._spec(), "a" * 64, "http://h:1")
         self.assertFalse(ok)
         self.assertFalse(ecrit.called)
@@ -409,11 +394,11 @@ class TestAppairageUsb(SmsDemoBase):
         from unittest.mock import patch
 
         app = self._module()
-        with patch.object(app, "appareils", return_value=["x"]), \
-                patch.object(
-                    app, "run_as_ouvre", return_value=(False, "not debuggable")
-                ), \
-                patch.object(app, "ecrire_prefs") as ecrit:
+        with (
+            patch.object(app, "appareils", return_value=["x"]),
+            patch.object(app, "run_as_ouvre", return_value=(False, "not debuggable")),
+            patch.object(app, "ecrire_prefs") as ecrit,
+        ):
             ok, detail = app.appairer(self._spec(), "a" * 64, "http://h:1")
         self.assertFalse(ok)
         self.assertIn("not debuggable", detail)
@@ -426,22 +411,20 @@ class TestAppairageUsb(SmsDemoBase):
 
         app = self._module()
         ordre = []
-        with patch.object(app, "appareils", return_value=["x"]), \
-                patch.object(app, "run_as_ouvre", return_value=(True, "")), \
-                patch.object(app, "lire_prefs", return_value=self.EXISTANT), \
-                patch.object(
-                    app, "arreter_application",
-                    side_effect=lambda: ordre.append("arret")
-                ), \
-                patch.object(
-                    app, "ecrire_prefs",
-                    side_effect=lambda _x: ordre.append("ecriture")
-                ), \
-                patch.object(app, "accorder_permissions", return_value=[]), \
-                patch.object(app, "reveiller_passerelle"):
-            ok, _detail = app.appairer(
-                self._spec(), "a" * 64, "http://127.0.0.1:8169"
-            )
+        with (
+            patch.object(app, "appareils", return_value=["x"]),
+            patch.object(app, "run_as_ouvre", return_value=(True, "")),
+            patch.object(app, "lire_prefs", return_value=self.EXISTANT),
+            patch.object(
+                app, "arreter_application", side_effect=lambda: ordre.append("arret")
+            ),
+            patch.object(
+                app, "ecrire_prefs", side_effect=lambda _x: ordre.append("ecriture")
+            ),
+            patch.object(app, "accorder_permissions", return_value=[]),
+            patch.object(app, "reveiller_passerelle"),
+        ):
+            ok, _detail = app.appairer(self._spec(), "a" * 64, "http://127.0.0.1:8169")
         self.assertTrue(ok)
         self.assertEqual(ordre, ["arret", "ecriture"])
 
@@ -456,20 +439,17 @@ class TestAppairageUsb(SmsDemoBase):
             ("http://192.168.50.10:8169", "true"),
             ("http://127.0.0.1:8169", "false"),
         ):
-            with patch.object(app, "appareils", return_value=["x"]), \
-                    patch.object(app, "run_as_ouvre", return_value=(True, "")), \
-                    patch.object(
-                        app, "lire_prefs", return_value=self.EXISTANT
-                    ), \
-                    patch.object(app, "arreter_application"), \
-                    patch.object(
-                        app, "ecrire_prefs",
-                        side_effect=lambda x: ecrits.append(x)
-                    ), \
-                    patch.object(
-                        app, "accorder_permissions", return_value=[]
-                    ), \
-                    patch.object(app, "reveiller_passerelle"):
+            with (
+                patch.object(app, "appareils", return_value=["x"]),
+                patch.object(app, "run_as_ouvre", return_value=(True, "")),
+                patch.object(app, "lire_prefs", return_value=self.EXISTANT),
+                patch.object(app, "arreter_application"),
+                patch.object(
+                    app, "ecrire_prefs", side_effect=lambda x: ecrits.append(x)
+                ),
+                patch.object(app, "accorder_permissions", return_value=[]),
+                patch.object(app, "reveiller_passerelle"),
+            ):
                 app.appairer(self._spec(), "a" * 64, url)
             self.assertIn(
                 '<boolean name="allow_plain_lan" value="%s" />' % attendu,
@@ -482,16 +462,16 @@ class TestAppairageUsb(SmsDemoBase):
 
         app = self._module()
         copie = Path(self._tmp) / "avant.xml"
-        with patch.object(app, "appareils", return_value=["x"]), \
-                patch.object(app, "run_as_ouvre", return_value=(True, "")), \
-                patch.object(app, "lire_prefs", return_value=self.EXISTANT), \
-                patch.object(app, "arreter_application"), \
-                patch.object(app, "ecrire_prefs"), \
-                patch.object(app, "accorder_permissions", return_value=[]), \
-                patch.object(app, "reveiller_passerelle"):
-            app.appairer(
-                self._spec(), "a" * 64, "http://h:1", copie_vers=copie
-            )
+        with (
+            patch.object(app, "appareils", return_value=["x"]),
+            patch.object(app, "run_as_ouvre", return_value=(True, "")),
+            patch.object(app, "lire_prefs", return_value=self.EXISTANT),
+            patch.object(app, "arreter_application"),
+            patch.object(app, "ecrire_prefs"),
+            patch.object(app, "accorder_permissions", return_value=[]),
+            patch.object(app, "reveiller_passerelle"),
+        ):
+            app.appairer(self._spec(), "a" * 64, "http://h:1", copie_vers=copie)
         self.assertIn("ancien-01", copie.read_text(encoding="utf-8"))
         self.assertEqual(os.stat(copie).st_mode & 0o777, 0o600)
 
@@ -505,15 +485,15 @@ class TestAppairageUsb(SmsDemoBase):
             '    <string name="last_error">HTTP 403</string>\n</map>',
         )
         ecrits = []
-        with patch.object(app, "appareils", return_value=["x"]), \
-                patch.object(app, "run_as_ouvre", return_value=(True, "")), \
-                patch.object(app, "lire_prefs", return_value=avant), \
-                patch.object(app, "arreter_application"), \
-                patch.object(
-                    app, "ecrire_prefs", side_effect=lambda x: ecrits.append(x)
-                ), \
-                patch.object(app, "accorder_permissions", return_value=[]), \
-                patch.object(app, "reveiller_passerelle"):
+        with (
+            patch.object(app, "appareils", return_value=["x"]),
+            patch.object(app, "run_as_ouvre", return_value=(True, "")),
+            patch.object(app, "lire_prefs", return_value=avant),
+            patch.object(app, "arreter_application"),
+            patch.object(app, "ecrire_prefs", side_effect=lambda x: ecrits.append(x)),
+            patch.object(app, "accorder_permissions", return_value=[]),
+            patch.object(app, "reveiller_passerelle"),
+        ):
             app.appairer(self._spec(), "a" * 64, "http://h:1")
         self.assertNotIn("HTTP 403", ecrits[-1])
 
@@ -525,9 +505,7 @@ class TestAppairageUsb(SmsDemoBase):
 
         from script.todo.sms import menu
 
-        spec = replace(
-            self.spec_mod.spec_par_defaut("mobile"), transport="cable"
-        )
+        spec = replace(self.spec_mod.spec_par_defaut("mobile"), transport="cable")
         url = menu.url_pour_le_telephone(spec)
         self.assertEqual(url, f"http://127.0.0.1:{spec.odoo_port}")
 
@@ -537,9 +515,7 @@ class TestAppairageUsb(SmsDemoBase):
 
         from script.todo.sms import menu, phone
 
-        spec = replace(
-            self.spec_mod.spec_par_defaut("mobile"), transport="wifi"
-        )
+        spec = replace(self.spec_mod.spec_par_defaut("mobile"), transport="wifi")
         with patch.object(phone, "host_lan_ip", return_value="192.168.50.10"):
             url = menu.url_pour_le_telephone(spec)
         self.assertEqual(url, f"http://192.168.50.10:{spec.odoo_port}")
@@ -551,12 +527,10 @@ class TestAppairageUsb(SmsDemoBase):
         from script.todo.sms import appairage, menu
 
         etat = self.spec_mod.load("mobile")
-        with patch.object(
-                menu.runner, "adb_reverse", return_value=(True, "")
-        ) as renvoi, \
-                patch.object(
-                    appairage, "appairer", return_value=(True, "ok")
-                ) as pose:
+        with (
+            patch.object(menu.runner, "adb_reverse", return_value=(True, "")) as renvoi,
+            patch.object(appairage, "appairer", return_value=(True, "ok")) as pose,
+        ):
             ok, _detail = menu.poser_la_config_par_usb(etat)
         self.assertTrue(ok)
         self.assertTrue(renvoi.called)
@@ -570,9 +544,12 @@ class TestAppairageUsb(SmsDemoBase):
         from script.todo.sms import appairage, menu
 
         etat = self.spec_mod.load("mobile")
-        with patch.object(
+        with (
+            patch.object(
                 menu.runner, "adb_reverse", return_value=(False, "adb absent")
-        ), patch.object(appairage, "appairer") as pose:
+            ),
+            patch.object(appairage, "appairer") as pose,
+        ):
             ok, detail = menu.poser_la_config_par_usb(etat)
         self.assertFalse(ok)
         self.assertIn("adb absent", detail)
@@ -586,22 +563,18 @@ class TestAppairageUsb(SmsDemoBase):
         from script.todo.sms import appairage, menu
 
         etat = self.spec_mod.load("mobile")
-        with patch.object(
-                appairage, "possible", return_value=(True, "")
-        ), \
-                patch.object(
-                    menu, "poser_la_config_par_usb",
-                    return_value=(True, "demo-01")
-                ) as pose, \
-                patch.object(
-                    menu, "_attendre_interrogation",
-                    return_value=(True, "interroge")
-                ), \
-                patch.object(
-                    menu.local_backend, "start_server", return_value=(True, "")
-                ), \
-                patch("builtins.input", side_effect=AssertionError("saisie")), \
-                patch("builtins.print"):
+        with (
+            patch.object(appairage, "possible", return_value=(True, "")),
+            patch.object(
+                menu, "poser_la_config_par_usb", return_value=(True, "demo-01")
+            ) as pose,
+            patch.object(
+                menu, "_attendre_interrogation", return_value=(True, "interroge")
+            ),
+            patch.object(menu.local_backend, "start_server", return_value=(True, "")),
+            patch("builtins.input", side_effect=AssertionError("saisie")),
+            patch("builtins.print"),
+        ):
             ok, detail = menu._step_mobile(etat)
         self.assertTrue(ok, detail)
         self.assertTrue(pose.called)
@@ -615,22 +588,14 @@ class TestAppairageUsb(SmsDemoBase):
 
         etat = self.spec_mod.load("mobile")
         dits = []
-        with patch.object(
-                appairage, "possible", return_value=(False, "not debuggable")
-        ), \
-                patch.object(
-                    menu, "poser_la_config_par_usb"
-                ) as pose, \
-                patch.object(
-                    menu.local_backend, "start_server", return_value=(True, "")
-                ), \
-                patch.object(menu.runner, "adb_reverse",
-                             return_value=(True, "")), \
-                patch("builtins.input", return_value="n"), \
-                patch(
-                    "builtins.print",
-                    lambda *a, **k: dits.append(" ".join(map(str, a)))
-                ):
+        with (
+            patch.object(appairage, "possible", return_value=(False, "not debuggable")),
+            patch.object(menu, "poser_la_config_par_usb") as pose,
+            patch.object(menu.local_backend, "start_server", return_value=(True, "")),
+            patch.object(menu.runner, "adb_reverse", return_value=(True, "")),
+            patch("builtins.input", return_value="n"),
+            patch("builtins.print", lambda *a, **k: dits.append(" ".join(map(str, a)))),
+        ):
             ok, _detail = menu._step_mobile(etat)
         self.assertFalse(ok)
         self.assertFalse(pose.called)
@@ -646,14 +611,16 @@ class TestAppairageUsb(SmsDemoBase):
 
         app = self._module()
         self.assertFalse(hasattr(app, "relancer_application"))
-        with patch.object(app, "appareils", return_value=["x"]), \
-                patch.object(app, "run_as_ouvre", return_value=(True, "")), \
-                patch.object(app, "lire_prefs", return_value=self.EXISTANT), \
-                patch.object(app, "arreter_application"), \
-                patch.object(app, "ecrire_prefs"), \
-                patch.object(app, "reveiller_passerelle") as reveil, \
-                patch.object(app, "accorder_permissions", return_value=[]), \
-                patch.object(app, "_adb") as adb:
+        with (
+            patch.object(app, "appareils", return_value=["x"]),
+            patch.object(app, "run_as_ouvre", return_value=(True, "")),
+            patch.object(app, "lire_prefs", return_value=self.EXISTANT),
+            patch.object(app, "arreter_application"),
+            patch.object(app, "ecrire_prefs"),
+            patch.object(app, "reveiller_passerelle") as reveil,
+            patch.object(app, "accorder_permissions", return_value=[]),
+            patch.object(app, "_adb") as adb,
+        ):
             ok, _detail = app.appairer(self._spec(), "a" * 64, "http://h:1")
         self.assertTrue(ok)
         self.assertTrue(reveil.called)
@@ -668,11 +635,12 @@ class TestAppairageUsb(SmsDemoBase):
         app = self._module()
         prefs = self.EXISTANT.replace(
             "</map>",
-            '    <string name="last_error">Cleartext HTTP &amp; co</string>\n'
-            "</map>",
+            '    <string name="last_error">Cleartext HTTP &amp; co</string>\n</map>',
         )
-        with patch.object(app, "possible", return_value=(True, "")), \
-                patch.object(app, "lire_prefs", return_value=prefs):
+        with (
+            patch.object(app, "possible", return_value=(True, "")),
+            patch.object(app, "lire_prefs", return_value=prefs),
+        ):
             self.assertEqual(app.dernier_defaut(), "Cleartext HTTP & co")
 
     def test_sans_cable_lappareil_ne_dit_rien(self):
@@ -691,9 +659,10 @@ class TestAppairageUsb(SmsDemoBase):
 
         etat = self.spec_mod.load("mobile")
         dits = []
-        with patch.object(menu, "_run_one", return_value=False), \
-                patch("builtins.print",
-                      lambda *a, **k: dits.append(" ".join(map(str, a)))):
+        with (
+            patch.object(menu, "_run_one", return_value=False),
+            patch("builtins.print", lambda *a, **k: dits.append(" ".join(map(str, a)))),
+        ):
             menu.enchainer(Mock(), etat)
         ecran = "\n".join(dits)
         self.assertIn("RCS", ecran)
@@ -708,9 +677,10 @@ class TestAppairageUsb(SmsDemoBase):
 
         etat = self.spec_mod.load("modem")
         dits = []
-        with patch.object(menu, "_run_one", return_value=False), \
-                patch("builtins.print",
-                      lambda *a, **k: dits.append(" ".join(map(str, a)))):
+        with (
+            patch.object(menu, "_run_one", return_value=False),
+            patch("builtins.print", lambda *a, **k: dits.append(" ".join(map(str, a)))),
+        ):
             menu.enchainer(Mock(), etat)
         self.assertNotIn("RCS", "\n".join(dits))
 
@@ -723,14 +693,14 @@ class TestAppairageUsb(SmsDemoBase):
 
         etat = self.spec_mod.load("mobile")
         horloge = iter([0, 0, 0, 25, 25, 25, 25, 25, 25])
-        with patch.object(
-                menu.local_backend, "gateway_poll_age", return_value=None
-        ), patch.object(
-                menu.local_backend, "taille_journal", return_value=0
-        ), patch.object(
-                appairage, "dernier_defaut", return_value="Cleartext refuse"
-        ), patch("time.time", lambda: next(horloge)), \
-                patch("time.sleep"), patch("builtins.print"):
+        with (
+            patch.object(menu.local_backend, "gateway_poll_age", return_value=None),
+            patch.object(menu.local_backend, "taille_journal", return_value=0),
+            patch.object(appairage, "dernier_defaut", return_value="Cleartext refuse"),
+            patch("time.time", lambda: next(horloge)),
+            patch("time.sleep"),
+            patch("builtins.print"),
+        ):
             ok, detail = menu._attendre_interrogation(etat)
         self.assertFalse(ok)
         self.assertIn("Cleartext refuse", detail)
@@ -759,17 +729,19 @@ class TestAppairageUsb(SmsDemoBase):
         from script.todo.sms import appairage, menu
 
         etat = self.spec_mod.load("mobile")
-        with patch.object(
-                menu.local_backend, "gateway_poll_age", return_value=None
-        ), patch.object(
-                menu.local_backend, "taille_journal", return_value=0
-        ), patch.object(
-                menu.local_backend, "refus_recents",
-                return_value=["sms_diag_signature"]
-        ), patch.object(
+        with (
+            patch.object(menu.local_backend, "gateway_poll_age", return_value=None),
+            patch.object(menu.local_backend, "taille_journal", return_value=0),
+            patch.object(
+                menu.local_backend, "refus_recents", return_value=["sms_diag_signature"]
+            ),
+            patch.object(
                 appairage, "dernier_defaut", return_value="refus de l appareil"
-        ), patch("time.time", side_effect=[0, 0, 9999]), \
-                patch("time.sleep"), patch("builtins.print"):
+            ),
+            patch("time.time", side_effect=[0, 0, 9999]),
+            patch("time.sleep"),
+            patch("builtins.print"),
+        ):
             ok, detail = menu._attendre_interrogation(etat)
         self.assertFalse(ok)
         self.assertEqual(detail, "refus de l appareil")
@@ -780,15 +752,17 @@ class TestAppairageUsb(SmsDemoBase):
         from unittest.mock import patch
 
         app = self._module()
-        with patch.object(app, "appareils", return_value=["x"]), \
-                patch.object(app, "run_as_ouvre", return_value=(True, "")), \
-                patch.object(app, "lire_prefs", return_value=self.EXISTANT), \
-                patch.object(app, "arreter_application"), \
-                patch.object(app, "ecrire_prefs"), \
-                patch.object(app, "reveiller_passerelle"), \
-                patch.object(
-                    app, "accorder_permissions", return_value=["SEND_SMS"]
-                ) as accorde:
+        with (
+            patch.object(app, "appareils", return_value=["x"]),
+            patch.object(app, "run_as_ouvre", return_value=(True, "")),
+            patch.object(app, "lire_prefs", return_value=self.EXISTANT),
+            patch.object(app, "arreter_application"),
+            patch.object(app, "ecrire_prefs"),
+            patch.object(app, "reveiller_passerelle"),
+            patch.object(
+                app, "accorder_permissions", return_value=["SEND_SMS"]
+            ) as accorde,
+        ):
             ok, detail = app.appairer(self._spec(), "a" * 64, "http://h:1")
         self.assertTrue(ok)
         self.assertTrue(accorde.called)
@@ -809,9 +783,7 @@ class TestAppairageUsb(SmsDemoBase):
 
         app = self._module()
         with patch.object(app, "_adb", return_value=(0, self.DUMPSYS)):
-            self.assertTrue(
-                app.etat_permission("android.permission.SEND_SMS")
-            )
+            self.assertTrue(app.etat_permission("android.permission.SEND_SMS"))
 
     def test_une_permission_refusee_se_lit_comme_telle(self):
         from unittest.mock import patch
@@ -819,16 +791,16 @@ class TestAppairageUsb(SmsDemoBase):
         app = self._module()
         refus = self.DUMPSYS.replace("granted=true", "granted=false")
         with patch.object(app, "_adb", return_value=(0, refus)):
-            self.assertFalse(
-                app.etat_permission("android.permission.SEND_SMS")
-            )
+            self.assertFalse(app.etat_permission("android.permission.SEND_SMS"))
 
     def test_une_permission_deja_accordee_nest_pas_reposee(self):
         from unittest.mock import patch
 
         app = self._module()
-        with patch.object(app, "etat_permission", return_value=True), \
-                patch.object(app, "_adb") as adb:
+        with (
+            patch.object(app, "etat_permission", return_value=True),
+            patch.object(app, "_adb") as adb,
+        ):
             self.assertEqual(app.accorder_permissions(), [])
         self.assertFalse(adb.called)
 
@@ -839,12 +811,14 @@ class TestAppairageUsb(SmsDemoBase):
 
         app = self._module()
         appels = []
-        with patch.object(app, "etat_permission", side_effect=[False, True,
-                                                              False, True]), \
-                patch.object(
-                    app, "_adb",
-                    side_effect=lambda a, **k: (appels.append(a), (0, ""))[1]
-                ):
+        with (
+            patch.object(
+                app, "etat_permission", side_effect=[False, True, False, True]
+            ),
+            patch.object(
+                app, "_adb", side_effect=lambda a, **k: (appels.append(a), (0, ""))[1]
+            ),
+        ):
             posees = app.accorder_permissions()
         self.assertEqual(posees, ["SEND_SMS", "RECEIVE_SMS"])
         for args in appels:
@@ -857,13 +831,15 @@ class TestAppairageUsb(SmsDemoBase):
         from unittest.mock import patch
 
         app = self._module()
-        with patch.object(app, "appareils", return_value=["x"]), \
-                patch.object(app, "run_as_ouvre", return_value=(True, "")), \
-                patch.object(app, "lire_prefs", return_value=self.EXISTANT), \
-                patch.object(app, "arreter_application"), \
-                patch.object(app, "ecrire_prefs"), \
-                patch.object(app, "accorder_permissions", return_value=[]), \
-                patch.object(app, "reveiller_passerelle") as reveil:
+        with (
+            patch.object(app, "appareils", return_value=["x"]),
+            patch.object(app, "run_as_ouvre", return_value=(True, "")),
+            patch.object(app, "lire_prefs", return_value=self.EXISTANT),
+            patch.object(app, "arreter_application"),
+            patch.object(app, "ecrire_prefs"),
+            patch.object(app, "accorder_permissions", return_value=[]),
+            patch.object(app, "reveiller_passerelle") as reveil,
+        ):
             ok, _detail = app.appairer(self._spec(), "a" * 64, "http://h:1")
         self.assertTrue(ok)
         self.assertTrue(reveil.called)
@@ -953,8 +929,7 @@ class TestI18n(SmsDemoBase):
         for step in self.steps.STEPS:
             self.assertIn(step.label_key, TRANSLATIONS, step.id)
             for materiel, variante in step.par_materiel.items():
-                self.assertIn(variante.label_key, TRANSLATIONS,
-                              f"{step.id}/{materiel}")
+                self.assertIn(variante.label_key, TRANSLATIONS, f"{step.id}/{materiel}")
 
 
 class TestModes(SmsDemoBase):
@@ -1119,20 +1094,16 @@ class TestLocal(SmsDemoBase):
         processus.pid = 424242
         processus.poll.return_value = None
         # Libre avant le lancement, ouvert ensuite : c'est la vie normale.
-        with patch.object(local, "find_venv", return_value=Path("/tmp/venv")), \
-                patch.object(
-                    local, "_port_ouvert", side_effect=[False, True]
-                ), \
-                patch.object(
-                    local.subprocess, "Popen", return_value=processus
-                ) as lance, \
-                patch.object(local, "server_pid", return_value=0):
+        with (
+            patch.object(local, "find_venv", return_value=Path("/tmp/venv")),
+            patch.object(local, "_port_ouvert", side_effect=[False, True]),
+            patch.object(local.subprocess, "Popen", return_value=processus) as lance,
+            patch.object(local, "server_pid", return_value=0),
+        ):
             ok, detail = local.start_server(spec)
         self.assertTrue(ok, detail)
         env = lance.call_args.kwargs["env"]
-        self.assertEqual(
-            env[gw.ENV_SECRET], self.spec_mod.read_secret("modem")
-        )
+        self.assertEqual(env[gw.ENV_SECRET], self.spec_mod.read_secret("modem"))
         self.assertTrue(env[gw.ENV_SECRET])
 
     def test_un_port_tenu_par_un_etranger_nest_pas_un_serveur_pret(self):
@@ -1143,9 +1114,11 @@ class TestLocal(SmsDemoBase):
         from script.todo.sms import local
 
         spec = self.spec_mod.spec_par_defaut("mobile")
-        with patch.object(local, "server_pid", return_value=0), \
-                patch.object(local, "_port_ouvert", return_value=True), \
-                patch.object(local.subprocess, "Popen") as lance:
+        with (
+            patch.object(local, "server_pid", return_value=0),
+            patch.object(local, "_port_ouvert", return_value=True),
+            patch.object(local.subprocess, "Popen") as lance,
+        ):
             ok, detail = local.start_server(spec)
         self.assertFalse(ok)
         self.assertIn(str(spec.odoo_port), detail)
@@ -1303,9 +1276,9 @@ class TestTransport(SmsDemoBase):
 
         spec = self.spec_mod.spec_par_defaut("mobile")
         bloc = gateway.render_mobile_config(spec, "a" * 64, "", "192.168.50.10")
-        premiere = [
-            ligne for ligne in bloc.splitlines() if "URL du serveur" in ligne
-        ][0]
+        premiere = [ligne for ligne in bloc.splitlines() if "URL du serveur" in ligne][
+            0
+        ]
         self.assertIn("192.168.50.10", premiere)
         self.assertNotIn("127.0.0.1", premiere)
         # La boucle reste dite, nommee pour ce qu'elle vaut.
@@ -1320,9 +1293,9 @@ class TestTransport(SmsDemoBase):
 
         spec = self.spec_mod.spec_par_defaut("mobile")
         bloc = gateway.render_mobile_config(spec, "a" * 64, "", "")
-        premiere = [
-            ligne for ligne in bloc.splitlines() if "URL du serveur" in ligne
-        ][0]
+        premiere = [ligne for ligne in bloc.splitlines() if "URL du serveur" in ligne][
+            0
+        ]
         self.assertIn("127.0.0.1", premiere)
 
     def test_le_wifi_annonce_ses_deux_conditions(self):
@@ -1363,9 +1336,7 @@ class TestTransport(SmsDemoBase):
 
     #: Ce que rend « ip -4 route get » sur un poste dont le reseau local est
     #: 192.0.2.0/24 : la source est l'adresse de l'interface qui sort.
-    ROUTE = (
-        "1.1.1.1 via 192.0.2.1 dev lien0 src 192.0.2.37 uid 1000\n    cache\n"
-    )
+    ROUTE = "1.1.1.1 via 192.0.2.1 dev lien0 src 192.0.2.37 uid 1000\n    cache\n"
     #: Ce que rend « ip -o -4 addr show » sur le meme poste, qui porte le pont
     #: « default » de libvirt. Le pont est liste avant l'interface qui sort :
     #: la premiere adresse hors boucle locale est la sienne.
@@ -1548,9 +1519,7 @@ class TestEmplacement(SmsDemoBase):
             from script.todo.sms import spec as frais
 
             importlib.reload(frais)
-            self.assertEqual(
-                frais._base().parts[-3:], ("private", "conf", "sms")
-            )
+            self.assertEqual(frais._base().parts[-3:], ("private", "conf", "sms"))
         finally:
             if ancien is not None:
                 _os.environ["ERPLIBRE_SMS_DEMO_DIR"] = ancien
@@ -1574,9 +1543,7 @@ class TestEmplacement(SmsDemoBase):
             text=True,
             timeout=30,
         )
-        self.assertEqual(
-            res.returncode, 0, "le secret n'est PAS ignore par git"
-        )
+        self.assertEqual(res.returncode, 0, "le secret n'est PAS ignore par git")
 
 
 class TestDiagnostic(SmsDemoBase):
@@ -1744,7 +1711,7 @@ class TestMateriel(SmsDemoBase):
         from script.todo.sms import gateway as gw
 
         script = gw.render_setup_script(self._spec("modem"))
-        self.assertIn('"kind": \'modem\'', script)
+        self.assertIn("\"kind\": 'modem'", script)
 
     def test_lagent_joint_odoo_sans_renvoi_usb(self):
         """Il est sur le poste : il n'a ni cable ni « adb reverse » a passer."""
@@ -1753,9 +1720,7 @@ class TestMateriel(SmsDemoBase):
         from script.todo.sms import agent
 
         spec = self._spec("modem")
-        self.assertEqual(
-            agent.server_url(spec), f"http://127.0.0.1:{spec.odoo_port}"
-        )
+        self.assertEqual(agent.server_url(spec), f"http://127.0.0.1:{spec.odoo_port}")
         self.assertEqual(
             agent.server_url(replace(spec, mode="vm"), "192.0.2.10"),
             f"http://192.0.2.10:{spec.odoo_port}",
@@ -1766,9 +1731,7 @@ class TestMateriel(SmsDemoBase):
         from script.todo.sms import agent
 
         environnement = agent.environnement(self._spec("modem"), "abc", "")
-        self.assertEqual(
-            environnement[agent_mod.VARIABLE_APPAREIL], "demo-modem-01"
-        )
+        self.assertEqual(environnement[agent_mod.VARIABLE_APPAREIL], "demo-modem-01")
         self.assertEqual(environnement[agent_mod.VARIABLE_SECRET], "abc")
         self.assertTrue(environnement[agent_mod.VARIABLE_URL].startswith("http"))
 
@@ -1821,9 +1784,7 @@ class TestMateriel(SmsDemoBase):
         (self.spec_mod.BASE / "demo.json").write_text(
             json.dumps({"spec": spec, "done": done}), encoding="utf-8"
         )
-        (self.spec_mod.BASE / "hmac.secret").write_text(
-            "abc\n", encoding="utf-8"
-        )
+        (self.spec_mod.BASE / "hmac.secret").write_text("abc\n", encoding="utf-8")
 
     def test_letat_dun_seul_dossier_est_repris_par_son_materiel(self):
         """Une demonstration a moitie faite ne doit pas repartir de zero."""
@@ -1864,10 +1825,12 @@ class TestMateriel(SmsDemoBase):
 
         from script.todo.sms import menu
 
-        with patch.object(menu.click, "prompt", side_effect=["12", "0"]), \
-                patch.object(menu, "_choose_mode"), \
-                patch.object(menu, "_choose_transport") as transport, \
-                patch("builtins.print"):
+        with (
+            patch.object(menu.click, "prompt", side_effect=["12", "0"]),
+            patch.object(menu, "_choose_mode"),
+            patch.object(menu, "_choose_transport") as transport,
+            patch("builtins.print"),
+        ):
             menu.prompt_execute_sms(self._todo(), "modem")
         self.assertFalse(transport.called)
 
@@ -1877,10 +1840,12 @@ class TestMateriel(SmsDemoBase):
 
         from script.todo.sms import menu
 
-        with patch.object(menu.click, "prompt", side_effect=["8", "0"]), \
-                patch.object(menu, "_read_phone") as telephone, \
-                patch("script.todo.modem.menu._lister_sms") as modem, \
-                patch("builtins.print"):
+        with (
+            patch.object(menu.click, "prompt", side_effect=["8", "0"]),
+            patch.object(menu, "_read_phone") as telephone,
+            patch("script.todo.modem.menu._lister_sms") as modem,
+            patch("builtins.print"),
+        ):
             menu.prompt_execute_sms(self._todo(), "modem")
         self.assertFalse(telephone.called)
         self.assertTrue(modem.called)
@@ -1968,9 +1933,7 @@ class TestMateriel(SmsDemoBase):
         # Un module autre que celui par defaut : l'etape cherche celui que
         # l'etat retient, pas celui que la specification propose.
         module = "module_retenu"
-        racine = self._depot_factice(
-            {"depot_a": ["autre_module"], "depot_m": [module]}
-        )
+        racine = self._depot_factice({"depot_a": ["autre_module"], "depot_m": [module]})
         etat = self.spec_mod.load()
         etat.spec = replace(etat.spec, module=module)
         # psql est le seul programme que l'etape lance : lui repondre garde le
@@ -2044,8 +2007,10 @@ class TestMateriel(SmsDemoBase):
         for etape in ("vm", "odoo", "gateway"):
             etat.mark_done(etape)
         dit = []
-        with patch("builtins.print", lambda *a, **k: dit.append(" ".join(map(str, a)))), \
-                patch.object(menu, "_dispatch", return_value=(True, "")):
+        with (
+            patch("builtins.print", lambda *a, **k: dit.append(" ".join(map(str, a)))),
+            patch.object(menu, "_dispatch", return_value=(True, "")),
+        ):
             menu._run_one(None, etat, self.steps.BY_ID["mobile"])
         annonce = " ".join(dit)
         self.assertIn("agent", annonce.lower())
@@ -2227,9 +2192,7 @@ class TestFichierPidReattribue(SmsDemoBase):
         spec = self.spec_mod.spec_par_defaut("mobile")
         serveur = self.detache(f"--http-port={spec.odoo_port}")
         self.ecrire(local.pid_serveur(spec), lib_processus.empreinte(serveur))
-        with patch.object(
-            local.lib_processus, "arreter_detache", return_value=False
-        ):
+        with patch.object(local.lib_processus, "arreter_detache", return_value=False):
             ok, detail = local.stop_server(spec)
         self.assertFalse(ok)
         self.assertIn(str(local.pid_serveur(spec)), detail)
@@ -2250,9 +2213,7 @@ class TestFichierPidReattribue(SmsDemoBase):
                 "builtins.print",
                 lambda *a, **k: dit.append(" ".join(map(str, a))),
             ),
-            patch.object(
-                menu.local_backend, "stop_server", return_value=(False, "x")
-            ),
+            patch.object(menu.local_backend, "stop_server", return_value=(False, "x")),
             patch.object(menu.local_backend, "server_pid", return_value=4242),
             patch("subprocess.run") as lance,
             patch.object(menu.spec_mod, "forget_secret") as oublie,

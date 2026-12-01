@@ -192,11 +192,7 @@ class TestReadingTheFieldsOfAPage(unittest.TestCase):
     def test_it_finds_arch_wherever_the_version_put_it(self):
         # `views` en 16+, `fields_views` avant : chercher à plat évite de
         # tenir deux chemins en dur qui dérivent l'un de l'autre.
-        ancien = {
-            "fields_views": {
-                "list": {"arch": '<list><field name="x"/></list>'}
-            }
-        }
+        ancien = {"fields_views": {"list": {"arch": '<list><field name="x"/></list>'}}}
         self.assertEqual(ui.arch_fields(ancien), ["x"])
 
 
@@ -209,19 +205,13 @@ class TestTheThreeStatesOfTheTestUser(unittest.TestCase):
     """
 
     def test_a_row_saying_one_is_present(self):
-        self.assertEqual(
-            ui.user_state("db", run_psql=lambda d, s: [["1"]]), "present"
-        )
+        self.assertEqual(ui.user_state("db", run_psql=lambda d, s: [["1"]]), "present")
 
     def test_a_row_saying_zero_is_absent(self):
-        self.assertEqual(
-            ui.user_state("db", run_psql=lambda d, s: [["0"]]), "absent"
-        )
+        self.assertEqual(ui.user_state("db", run_psql=lambda d, s: [["0"]]), "absent")
 
     def test_no_row_at_all_is_unknown(self):
-        self.assertEqual(
-            ui.user_state("db", run_psql=lambda d, s: []), "unknown"
-        )
+        self.assertEqual(ui.user_state("db", run_psql=lambda d, s: []), "unknown")
 
     def test_a_psql_that_raises_is_unknown(self):
         def explose(database, sql):
@@ -233,9 +223,7 @@ class TestTheThreeStatesOfTheTestUser(unittest.TestCase):
         # Un COUNT rend TOUJOURS une ligne quand la requête aboutit : c'est
         # ce qui sépare « aucun utilisateur » de « requête refusée ».
         vu = {}
-        ui.user_state(
-            "db", run_psql=lambda d, s: vu.setdefault("sql", s) and []
-        )
+        ui.user_state("db", run_psql=lambda d, s: vu.setdefault("sql", s) and [])
         self.assertIn("count(", vu["sql"].lower())
 
 
@@ -277,9 +265,7 @@ class TestNotEvaluatingWhatComesFromTheDatabase(unittest.TestCase):
     """Un domaine d'action est parfois du Python. On ne l'exécute pas."""
 
     def test_a_literal_domain_is_used(self):
-        self.assertEqual(
-            ui.literal("[('a','=',1)]", []), ([("a", "=", 1)], False)
-        )
+        self.assertEqual(ui.literal("[('a','=',1)]", []), ([("a", "=", 1)], False))
 
     def test_an_expression_falls_back_and_SAYS_so(self):
         # `uid`, `context_today` : seul le navigateur sait les évaluer. Le
@@ -336,9 +322,7 @@ class TestLoadingTheFirstPage(unittest.TestCase):
         vu = {}
 
         def faux(model, method, args, kwargs=None):
-            vu.update(
-                model=model, method=method, args=args, kwargs=kwargs or {}
-            )
+            vu.update(model=model, method=method, args=args, kwargs=kwargs or {})
             return [], None
 
         session.call_kw = faux
@@ -421,9 +405,7 @@ class TestASkipThatHidesAFailure(unittest.TestCase):
     def setUp(self):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
         import smoke_public_url
 
@@ -453,9 +435,7 @@ class TestASkipThatHidesAFailure(unittest.TestCase):
 
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            echec = self.public.render_internal(
-                {"skipped": "disparu", "loud": True}
-            )
+            echec = self.public.render_internal({"skipped": "disparu", "loud": True})
         self.assertTrue(echec)
         self.assertIn("NOT browsed", out.getvalue())
 
@@ -518,9 +498,7 @@ class TestSayingWHYTheLoginFailed(unittest.TestCase):
     def setUp(self):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def session(self, status, body):
@@ -529,9 +507,7 @@ class TestSayingWHYTheLoginFailed(unittest.TestCase):
         return session
 
     def test_a_broken_login_page_is_named_as_such(self):
-        ok, raison = self.session(500, "<html>oups</html>").log_in(
-            "db", "test", "test"
-        )
+        ok, raison = self.session(500, "<html>oups</html>").log_in("db", "test", "test")
         self.assertFalse(ok)
         self.assertIn("login page itself failed", raison)
         self.assertIn("500", raison)
@@ -545,9 +521,7 @@ class TestSayingWHYTheLoginFailed(unittest.TestCase):
     def test_a_page_without_a_token_is_named_too(self):
         # Sans jeton, Odoo refuse le POST et rend la page de connexion avec
         # un statut 200 : on croirait à un mot de passe refusé.
-        ok, raison = self.session(200, "<html>rien</html>").log_in(
-            "db", "test", "test"
-        )
+        ok, raison = self.session(200, "<html>rien</html>").log_in("db", "test", "test")
         self.assertFalse(ok)
         self.assertIn("CSRF", raison)
 
@@ -568,9 +542,7 @@ class TestTheBackOfficeIsJudgedAfterTheRepair(unittest.TestCase):
     def setUp(self):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def test_a_failed_pass_deserves_a_second_look(self):
@@ -588,9 +560,7 @@ class TestTheBackOfficeIsJudgedAfterTheRepair(unittest.TestCase):
     def test_a_healthy_pass_is_not_redone(self):
         import smoke_public_url as public
 
-        self.assertFalse(
-            public.internal_needs_retry({"results": [1], "failures": []})
-        )
+        self.assertFalse(public.internal_needs_retry({"results": [1], "failures": []}))
 
     def test_no_pass_at_all_is_not_redone(self):
         import smoke_public_url as public
@@ -616,9 +586,7 @@ class TestTheBackOfficeIsJudgedAfterTheRepair(unittest.TestCase):
 
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            public.render_internal(
-                {"skipped": "raison", "loud": True, "retried": True}
-            )
+            public.render_internal({"skipped": "raison", "loud": True, "retried": True})
         self.assertIn("after the reset", out.getvalue())
 
 
@@ -670,9 +638,7 @@ class TestThePortalPage(unittest.TestCase):
     def setUp(self):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def session(self, status, body, url=None):
@@ -686,9 +652,7 @@ class TestThePortalPage(unittest.TestCase):
         return session
 
     def test_a_page_that_answers_is_a_success(self):
-        item = ui.check_portal(
-            self.session(200, "<html>Mon compte</html>"), "/my"
-        )
+        item = ui.check_portal(self.session(200, "<html>Mon compte</html>"), "/my")
         self.assertIsNone(item["error"])
         self.assertEqual(item["status"], 200)
 
@@ -741,17 +705,13 @@ class TestThePortalPage(unittest.TestCase):
         import inspect
 
         source = inspect.getsource(ui.crawl)
-        self.assertLess(
-            source.index("check_portal"), source.index("check_entry")
-        )
+        self.assertLess(source.index("check_portal"), source.index("check_entry"))
 
     def test_asking_for_no_portal_path_checks_none(self):
         session = self.session(200, "ok")
         session.call_kw = lambda *a, **kw: ([], None)
         lst_result, _ = ui.crawl(session, lst_portal=[])
-        self.assertEqual(
-            [x for x in lst_result if x["kind"] == ui.PORTAL_KIND], []
-        )
+        self.assertEqual([x for x in lst_result if x["kind"] == ui.PORTAL_KIND], [])
 
     def test_the_default_path_is_my(self):
         self.assertEqual(ui.DEFAULT_PORTAL_PATHS, ("/my",))
@@ -777,9 +737,7 @@ class TestBlamingTheRightRequest(unittest.TestCase):
         self.assertIn("portal_360", ui.reason_for_path(self.JOURNAL, "/my"))
 
     def test_the_trace_of_another_request_is_NOT(self):
-        self.assertNotIn(
-            "is_project_br", ui.reason_for_path(self.JOURNAL, "/my") or ""
-        )
+        self.assertNotIn("is_project_br", ui.reason_for_path(self.JOURNAL, "/my") or "")
 
     def test_a_healthy_answer_wipes_the_slate(self):
         journal = [
@@ -809,9 +767,7 @@ class TestBlamingTheRightRequest(unittest.TestCase):
         # information sûre.
         item = ui.blank_entry("Ventes", "Devis", kind="ir.actions.act_window")
         item["error"] = {"name": "KeyError", "message": "précis"}
-        ui.attach_log_reason(
-            [item], ["ValueError: du journal", '"GET /my" 500']
-        )
+        ui.attach_log_reason([item], ["ValueError: du journal", '"GET /my" 500'])
         self.assertNotIn("log", item["error"])
 
     def test_the_server_is_asked_to_log_its_requests(self):
@@ -828,9 +784,7 @@ class TestTheReport(unittest.TestCase):
     def setUp(self):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def entry(self, **kw):
@@ -877,13 +831,9 @@ class TestTheReport(unittest.TestCase):
         self.assertIn("empty domain", text)
 
     def test_the_report_says_the_public_test_cannot_see_this(self):
-        item = self.entry(
-            stage="records", error={"name": "KeyError", "message": "x"}
-        )
+        item = self.entry(stage="records", error={"name": "KeyError", "message": "x"})
         text = ui.render([item], [item])
-        self.assertIn(
-            "back-office", text.lower().replace("back office", "back-office")
-        )
+        self.assertIn("back-office", text.lower().replace("back office", "back-office"))
 
 
 class TestItRidesTheServerAlreadyRunning(unittest.TestCase):
@@ -909,9 +859,7 @@ class TestItRidesTheServerAlreadyRunning(unittest.TestCase):
     def test_disabling_it_returns_nothing(self):
         import smoke_public_url as public
 
-        self.assertIsNone(
-            public.internal_phase("http://x", "db", enabled=False)
-        )
+        self.assertIsNone(public.internal_phase("http://x", "db", enabled=False))
 
 
 if __name__ == "__main__":

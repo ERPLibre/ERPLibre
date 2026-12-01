@@ -81,8 +81,7 @@ def xml_vmem(
         numa = (
             "<cpu mode='host-passthrough'><numa>"
             + "".join(
-                f"<cell id='{i}' cpus='{i}' memory='{par_cellule * 1024}'"
-                " unit='KiB'/>"
+                f"<cell id='{i}' cpus='{i}' memory='{par_cellule * 1024}' unit='KiB'/>"
                 for i in range(cells)
             )
             + "</numa></cpu>"
@@ -91,9 +90,7 @@ def xml_vmem(
     cur = cur_mem if cur_mem is not None else cells_mib
     maxmem = cells_mib + size if maxmem is None else maxmem
     maximum = (
-        f"<maxMemory slots='1' unit='KiB'>{maxmem * 1024}</maxMemory>"
-        if maxmem
-        else ""
+        f"<maxMemory slots='1' unit='KiB'>{maxmem * 1024}</maxMemory>" if maxmem else ""
     )
     dev = ""
     if size:
@@ -167,9 +164,7 @@ class LEtatSeLit(unittest.TestCase):
         self.assertIsNone(hw.hw_state(xml_vmem())["vmem"]["current_mib"])
         vivant = hw.hw_state(xml_vmem(current=1024))
         self.assertEqual(1024, vivant["vmem"]["current_mib"])
-        self.assertEqual(
-            0, hw.hw_state(xml_vmem(current=0))["vmem"]["current_mib"]
-        )
+        self.assertEqual(0, hw.hw_state(xml_vmem(current=0))["vmem"]["current_mib"])
 
     def test_a_live_growth_does_not_raise_the_ram(self):
         """« setmem --config » écrit currentMemory au-dessus de la RAM de
@@ -274,14 +269,10 @@ class LePlanMemoire(unittest.TestCase):
             ],
             self._cmds(plan),
         )
-        self.assertIn(
-            "virtio-mem 16 Go → 24 Go (+8 Go → +16 Go)", plan[-1]["what"]
-        )
+        self.assertIn("virtio-mem 16 Go → 24 Go (+8 Go → +16 Go)", plan[-1]["what"])
 
     def test_resizing_below_requested_lowers_it_in_kib(self):
-        plan = self._plan(
-            xml_vmem(size=8192, requested=6144), hotplug_ram=12288
-        )
+        plan = self._plan(xml_vmem(size=8192, requested=6144), hotplug_ram=12288)
         self.assertEqual(
             [
                 "--edit",
@@ -308,9 +299,7 @@ class LePlanMemoire(unittest.TestCase):
             with self.subTest(hotplug_ram=voulu):
                 plan = self._plan(doc, hotplug_ram=voulu)
                 self.assertEqual([], self._cmds(plan))
-                self.assertEqual(
-                    hw.t("this VM has no NUMA cell"), plan[-1]["skip"]
-                )
+                self.assertEqual(hw.t("this VM has no NUMA cell"), plan[-1]["skip"])
 
     def test_a_shrinking_device_shows_its_size(self):
         """Une RAM max relevée et une portée gardée : la taille du
@@ -434,16 +423,14 @@ class LesInvites(unittest.TestCase):
             mock.patch("builtins.input", lire),
             contextlib.redirect_stdout(io.StringIO()),
         ):
-            want = todo._qemu_hw_prompts(
-                [hw.hw_state(doc)], "", ["network:default"]
-            )[NOM]
+            want = todo._qemu_hw_prompts([hw.hw_state(doc)], "", ["network:default"])[
+                NOM
+            ]
         return want, vus
 
     def test_a_vm_with_a_device_is_asked_for_it(self):
         want, vus = self._want(xml_vmem(), ["", "", "24G"])
-        self.assertTrue(
-            any(hw.t("RAM hotplug (virtio-mem)") in v for v in vus), vus
-        )
+        self.assertTrue(any(hw.t("RAM hotplug (virtio-mem)") in v for v in vus), vus)
         self.assertEqual(24576, want["hotplug_ram"])
 
     def test_an_empty_answer_keeps_the_size_shown_in_brackets(self):
@@ -473,16 +460,12 @@ class LeFormulaire(unittest.IsolatedAsyncioTestCase):
         comme une réponse vide à l'invite ; l'indication suit la RAM max."""
         from textual.widgets import Input
 
-        app = hw.run_hardware_form(
-            [hw.hw_state(xml_vmem())], "", run_app=False
-        )
+        app = hw.run_hardware_form([hw.hw_state(xml_vmem())], "", run_app=False)
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
             app.query_one("#maxram0", Input).value = "12G"
             await pilot.pause()
-            self.assertEqual(
-                "20G", app.query_one("#hotram0", Input).placeholder
-            )
+            self.assertEqual("20G", app.query_one("#hotram0", Input).placeholder)
             await pilot.press("ctrl+s")
             await pilot.pause()
         want = app.want[NOM]
@@ -602,9 +585,7 @@ class DeployQemu(unittest.TestCase):
         self.assertEqual(1, cmd.count("--memory"))
 
     def test_with_the_balloon_max_too(self):
-        cmd = self._cmd(
-            self._args(max_memory=8192, hotplug_memory=24576, vcpus=1)
-        )
+        cmd = self._cmd(self._args(max_memory=8192, hotplug_memory=24576, vcpus=1))
         self.assertEqual(
             "memory=8192,currentMemory=4096,maxMemory=24576,maxMemory.slots=1",
             self._val(cmd, "--memory"),
@@ -624,9 +605,7 @@ class DeployQemu(unittest.TestCase):
     def test_memory_args_keep_their_old_forms(self):
         self.assertEqual(["--memory", "2048"], DQ.memory_args(2048))
         self.assertEqual(["--memory", "2048"], DQ.memory_args(2048, 1024))
-        self.assertEqual(
-            ["--memory", "2048"], DQ.memory_args(2048, None, 2048, 4)
-        )
+        self.assertEqual(["--memory", "2048"], DQ.memory_args(2048, None, 2048, 4))
 
     def test_the_option_is_parsed_and_documented(self):
         p = DQ.build_parser()
@@ -686,9 +665,7 @@ class LeChampDeDeploiement(unittest.TestCase):
         self.assertTrue(hotplug_max("2G", vms, 4096)[1])
         self.assertEqual((8192, ""), hotplug_max("8G", vms, 4096))
         self.assertTrue(hotplug_max("6G", [{"ram": 1024}], 0, "", 8192)[1])
-        self.assertEqual(
-            (8192, ""), hotplug_max("8G", [{"ram": 1024}], 0, "", 8192)
-        )
+        self.assertEqual((8192, ""), hotplug_max("8G", [{"ram": 1024}], 0, "", 8192))
 
     def test_the_spec_carries_it(self):
         form = {
@@ -710,9 +687,7 @@ class LeChampDeDeploiement(unittest.TestCase):
             mock.patch("builtins.input", lambda *a: next(it)),
             contextlib.redirect_stdout(io.StringIO()) as out,
         ):
-            self.assertEqual(
-                32768, todo._qemu_ask_hotplug_ram(vms, "", max_ram=8192)
-            )
+            self.assertEqual(32768, todo._qemu_ask_hotplug_ram(vms, "", max_ram=8192))
         self.assertIn(
             hw.t("RAM hotplug (virtio-mem) is below the RAM max of a VM"),
             out.getvalue(),
@@ -842,8 +817,7 @@ class LeChampDuFormulaireDeDeploiement(unittest.TestCase):
         self.assertIsNone(vu["spec"])
         self.assertTrue(
             any(
-                hw.t("RAM hotplug (virtio-mem) is below the RAM max of a VM")
-                in n
+                hw.t("RAM hotplug (virtio-mem) is below the RAM max of a VM") in n
                 for n in vu["notes"]
             ),
             vu["notes"],
@@ -874,17 +848,13 @@ class LaRamAChaudParVirtioMem(unittest.TestCase):
         return hw.live_memory_plan(st, releve, want, host, now=10**10)
 
     def test_without_a_device_it_is_the_balloon_plan(self):
-        plan = self._plan(
-            6144, doc=xml_plat(16384, 4096), actual=4096, usable=3000
-        )
+        plan = self._plan(6144, doc=xml_plat(16384, 4096), actual=4096, usable=3000)
         self.assertTrue(plan["ok"], plan["reason"])
         self.assertEqual(
             [virsh("setmem", NOM, "6144M", "--live", "--config")],
             plan["cmds"],
         )
-        self.assertEqual(
-            ("balloon", 6144), (plan["follow"], plan["target_mib"])
-        )
+        self.assertEqual(("balloon", 6144), (plan["follow"], plan["target_mib"]))
 
     def test_below_the_boot_ram_with_nothing_plugged_is_the_balloon(self):
         plan = self._plan(6144, actual=4096, usable=3000)
@@ -939,8 +909,7 @@ class LaRamAChaudParVirtioMem(unittest.TestCase):
         plan = self._plan(6144, doc=doc, actual=10240, usable=8000)
         self.assertFalse(plan["ok"])
         self.assertIn(
-            hw.t("below the boot RAM while virtio-mem memory is plugged")
-            + " (8 Go)",
+            hw.t("below the boot RAM while virtio-mem memory is plugged") + " (8 Go)",
             plan["reason"],
         )
 
@@ -977,9 +946,7 @@ class LaRamAChaudParVirtioMem(unittest.TestCase):
             hw.t("below the memory the guest uses, plus a margin"),
             plan["reason"],
         )
-        self.assertTrue(
-            self._plan(9728, doc=doc, actual=10240, usable=1024)["ok"]
-        )
+        self.assertTrue(self._plan(9728, doc=doc, actual=10240, usable=1024)["ok"])
 
     def test_an_increase_the_host_cannot_cover_is_refused(self):
         """+8192 demandés, marge 512 : il faut 8704 disponibles."""
@@ -1011,9 +978,7 @@ class LaRamAChaudParVirtioMem(unittest.TestCase):
         « usable » de 9000 dépasse « actual » sans retard ; 12000 dépasse
         tout ce que l'invité a, le rapport précède le dernier changement."""
         doc = xml_vmem(requested=2048, current=2048)
-        self.assertTrue(
-            self._plan(9216, doc=doc, actual=8192, usable=9000)["ok"]
-        )
+        self.assertTrue(self._plan(9216, doc=doc, actual=8192, usable=9000)["ok"])
         plan = self._plan(9216, doc=doc, actual=8192, usable=12000)
         self.assertFalse(plan["ok"])
         self.assertIn(
@@ -1032,12 +997,8 @@ class LaRamAChaudParVirtioMem(unittest.TestCase):
         doc = xml_vmem(requested=2048, current=2048)
         plan = self._plan(9216, doc=doc, actual=8192, usable=7000)
         self.assertTrue(plan["ok"], plan["reason"])
-        self.assertEqual(
-            ["update-memory-device"] * 2, [c[3] for c in plan["cmds"]]
-        )
-        self.assertNotIn(
-            hw.t("the balloon is deflated first"), plan["warnings"]
-        )
+        self.assertEqual(["update-memory-device"] * 2, [c[3] for c in plan["cmds"]])
+        self.assertNotIn(hw.t("the balloon is deflated first"), plan["warnings"])
         self.assertIn("RAM 10 Go → 9 Go", plan["what"])
 
     def test_a_decrease_deflates_an_inflated_balloon_first(self):
@@ -1078,9 +1039,7 @@ class LaRamAChaudParVirtioMem(unittest.TestCase):
             8704, doc=doc, actual=5120, usable=1024, host=host
         )
         self.assertFalse(lance(3583)["ok"])
-        self.assertIn(
-            hw.t("the host lacks available memory"), lance(3583)["reason"]
-        )
+        self.assertIn(hw.t("the host lacks available memory"), lance(3583)["reason"])
         self.assertTrue(lance(3584)["ok"])
 
     def test_guest_ram_counts_plugged_memory_once(self):
@@ -1106,9 +1065,7 @@ class LeMenuAChaudVirtioMem(unittest.TestCase):
             return xml_vmem(current=dernier["v"])
 
         todo._qemu_dumpxml = dump
-        todo._qemu_dommemstat_raw = lambda name: stats_txt(
-            actual=actual, usable=3000
-        )
+        todo._qemu_dommemstat_raw = lambda name: stats_txt(actual=actual, usable=3000)
         todo._qemu_host_mem_available = lambda: 32768
         todo.launched = []
         todo.execute = mock.Mock()
@@ -1126,9 +1083,7 @@ class LeMenuAChaudVirtioMem(unittest.TestCase):
         with (
             mock.patch("builtins.input", lambda *a: next(it, "")),
             mock.patch("script.todo.qemu_manage.time.sleep"),
-            mock.patch(
-                "script.todo.qemu_manage.time.time", return_value=10**10
-            ),
+            mock.patch("script.todo.qemu_manage.time.time", return_value=10**10),
             contextlib.redirect_stdout(out),
         ):
             todo._qemu_balloon_live([NOM])

@@ -266,15 +266,10 @@ def lignes_gpu(faits):
         par_carte = {}
         for p in d["processus"]:
             par_carte.setdefault((p["pci"], p["pilote"]), []).append(p)
-        for (pci, pilote), liste in sorted(
-            par_carte.items(), key=lambda x: str(x[0])
-        ):
+        for (pci, pilote), liste in sorted(par_carte.items(), key=lambda x: str(x[0])):
+            lignes.append(f"  {pci or absent} · {t('driver')} {pilote or absent}")
             lignes.append(
-                f"  {pci or absent} · {t('driver')} {pilote or absent}"
-            )
-            lignes.append(
-                f"  {'PID':>8}  {t('Memory'):<28}  {t('Account'):<12}"
-                f" {t('Process')}"
+                f"  {'PID':>8}  {t('Memory'):<28}  {t('Account'):<12} {t('Process')}"
             )
             for p in sorted(liste, key=_tri_memoire):
                 memoire = (
@@ -289,13 +284,10 @@ def lignes_gpu(faits):
                 )
                 lignes.append(_ligne_processus(p, f"{memoire:<28}"))
         if not d["processus"] and not d["sans_stats"]:
-            lignes.append(
-                f"  {t('No process of this account uses a DRM card.')}"
-            )
+            lignes.append(f"  {t('No process of this account uses a DRM card.')}")
         if d["sans_stats"]:
             noms = ", ".join(
-                f"{affichable(p['nom']) or '?'} ({p['pid']})"
-                for p in d["sans_stats"]
+                f"{affichable(p['nom']) or '?'} ({p['pid']})" for p in d["sans_stats"]
             )
             lignes.append(
                 f"  ⚠ {len(d['sans_stats'])}"
@@ -394,9 +386,7 @@ def choisir_en_ligne(candidats):
     for i, c in enumerate(candidats, 1):
         print(f"  [{i}] {'☑' if c.coche else '☐'} {libelle(c)}")
     reponse = input(
-        t(
-            "Numbers to delete (e.g. 1,3), Enter for the checked ones, c to cancel: "
-        )
+        t("Numbers to delete (e.g. 1,3), Enter for the checked ones, c to cancel: ")
     ).strip()
     if reponse.lower() == "c":
         return None
@@ -448,9 +438,7 @@ RAISONS_SWAP = {
     "already_active": "{path} is already an active swap.",
     "exists": "{path} already exists: choose another path.",
     "parent_missing": "The directory {parent} does not exist.",
-    "zram_too_large": (
-        "{new} exceeds the zram maximum of {max}, twice the RAM."
-    ),
+    "zram_too_large": ("{new} exceeds the zram maximum of {max}, twice the RAM."),
     "no_package_manager": (
         "Unknown package manager ({manager}): install zram-generator by hand."
     ),
@@ -493,8 +481,7 @@ ALERTES_SWAP = {
         "fill first: {paths}."
     ),
     "dropin_overrides": (
-        "These drop-in files redefine zram0 and override the new setting: "
-        "{paths}."
+        "These drop-in files redefine zram0 and override the new setting: {paths}."
     ),
     "zram_tools_conflict": (
         "zram-tools is also installed: both tools claim /dev/zram0. Disable "
@@ -507,8 +494,7 @@ ALERTES_SWAP = {
         "Swappiness [7] raises it."
     ),
     "sysctl_dead": (
-        "These files also set {key} but are overridden, without effect: "
-        "{paths}."
+        "These files also set {key} but are overridden, without effect: {paths}."
     ),
 }
 
@@ -525,8 +511,7 @@ RAISONS_SWAPPINESS = {
     ),
     "default": "The swap is on disk: the kernel default.",
     "no_swap": (
-        "No swap is active or listed in /etc/fstab: vm.swappiness has no "
-        "effect."
+        "No swap is active or listed in /etc/fstab: vm.swappiness has no effect."
     ),
 }
 
@@ -617,9 +602,7 @@ def _persistance(pers, active):
     if mode == "nixos":
         return t("NixOS: zramSwap in configuration.nix")
     if mode == "zram-generator":
-        fichier = pers["generator"]["main"] or ", ".join(
-            pers["generator"]["dropins"]
-        )
+        fichier = pers["generator"]["main"] or ", ".join(pers["generator"]["dropins"])
         return f"zram-generator ({fichier})"
     if mode == "zram-tools":
         return f"zram-tools ({ss.ZRAMSWAP_DEFAULT})"
@@ -654,13 +637,11 @@ def lignes_sysctl(etat):
         else:
             source = t("kernel default, no file sets it")
         lignes.append(
-            f"  {cle} : {t('unavailable') if valeur is None else valeur}"
-            f" · {source}"
+            f"  {cle} : {t('unavailable') if valeur is None else valeur} · {source}"
         )
         if info.get("dead"):
             lignes.append(
-                f"      {t('Overridden, without effect:')}"
-                f" {_setters(info['dead'])}"
+                f"      {t('Overridden, without effect:')} {_setters(info['dead'])}"
             )
         hors = info.get("outside_boot")
         if hors:
@@ -672,11 +653,7 @@ def lignes_sysctl(etat):
                 ).format_map(_champs(hors))
             )
     valeur = ss.swappiness_actuelle(etat)
-    if (
-        ss.zram_presente(etat)
-        and valeur is not None
-        and valeur < ss.SWAPPINESS_DEFAUT
-    ):
+    if ss.zram_presente(etat) and valeur is not None and valeur < ss.SWAPPINESS_DEFAUT:
         lignes.append(
             f"  ⚠ {message_alerte({'code': 'low_swappiness', 'value': valeur})}"
         )
@@ -718,9 +695,7 @@ def lignes_swap(etat):
                 )
             )
         if s.get("hibernation"):
-            lignes.append(
-                f"      ⚠ {t('Hibernation may resume from this swap.')}"
-            )
+            lignes.append(f"      ⚠ {t('Hibernation may resume from this swap.')}")
     if not etat["swaps"]:
         lignes.append(f"  {t('No active swap.')}")
 
@@ -815,8 +790,7 @@ def lignes_swap(etat):
             f" · {t('now')} {octets(disque)}"
         )
         lignes.append(
-            f"  zram : {octets(rec['zram'])}"
-            f" ({t('half the RAM, at most 8 GiB')})"
+            f"  zram : {octets(rec['zram'])} ({t('half the RAM, at most 8 GiB')})"
         )
     lignes.append(
         "  "
@@ -829,9 +803,9 @@ def lignes_swap(etat):
     if croissance is not None:
         lignes.append(
             "  "
-            + t(
-                "The free disk space lets the swap grow by up to {size}."
-            ).format(size=octets(croissance))
+            + t("The free disk space lets the swap grow by up to {size}.").format(
+                size=octets(croissance)
+            )
         )
     return lignes
 
@@ -929,9 +903,9 @@ def lignes_memoire(v):
     if v["swap_growth"] is not None:
         lignes.append(
             "  "
-            + t(
-                "The free disk space lets the swap grow by up to {size}."
-            ).format(size=octets(v["swap_growth"]))
+            + t("The free disk space lets the swap grow by up to {size}.").format(
+                size=octets(v["swap_growth"])
+            )
         )
     return lignes
 
@@ -944,17 +918,9 @@ class SystemMenuMixin:
             {"prompt_description": t("System diagnostic")},
             {"section": t("Disk")},
             {"prompt_description": t("Space to reclaim")},
-            {
-                "prompt_description": t(
-                    "Heavy directories next to the repository"
-                )
-            },
+            {"prompt_description": t("Heavy directories next to the repository")},
             {"prompt_description": t("System caches (sudo)")},
-            {
-                "prompt_description": t(
-                    "QEMU download cache - size and cleanup"
-                )
-            },
+            {"prompt_description": t("QEMU download cache - size and cleanup")},
             {"prompt_description": t("Containers - size and cleanup")},
             {"section": t("Memory")},
             {"prompt_description": t("CPU memory per process")},
@@ -1035,9 +1001,7 @@ class SystemMenuMixin:
         else:
             if not self._system_cpu_installer(outil["nom"]):
                 return
-            outil = next(
-                o for o in system_cpu.etat() if o["nom"] == outil["nom"]
-            )
+            outil = next(o for o in system_cpu.etat() if o["nom"] == outil["nom"])
             if not outil["chemin"]:
                 print(f"  ⚠ {outil['nom']} {t('is still not in the PATH.')}")
                 return
@@ -1063,9 +1027,7 @@ class SystemMenuMixin:
             return False
         for commande in plan:
             print(f"  {t('Will execute:')} {shlex.join(commande)}")
-        if not self._is_yes(
-            input(t("Install {name}? (y/N): ").format(name=nom))
-        ):
+        if not self._is_yes(input(t("Install {name}? (y/N): ").format(name=nom))):
             return False
         for commande in plan:
             try:
@@ -1073,9 +1035,7 @@ class SystemMenuMixin:
             except (OSError, KeyboardInterrupt):
                 return False
             if res.returncode != 0:
-                print(
-                    f"  ⚠ {t('Installation failed:')} {shlex.join(commande)}"
-                )
+                print(f"  ⚠ {t('Installation failed:')} {shlex.join(commande)}")
                 if commande[1:2] == ["pacman"]:
                     print(
                         f"  {t('The package database may be stale: run sudo pacman -Syu, then try again.')}"
@@ -1108,9 +1068,7 @@ class SystemMenuMixin:
             f" <{t('read-only reading of /proc/*/fdinfo')}>"
         )
         if not self._is_yes(
-            input(
-                t("Read them with sudo? The password is asked here. (y/N): ")
-            )
+            input(t("Read them with sudo? The password is asked here. (y/N): "))
         ):
             return
         lu = system_gpu.drm_sudo()
@@ -1181,9 +1139,7 @@ class SystemMenuMixin:
             data_dir = str(lib_analyse.read_config().get("data_dir", ""))
         except Exception:
             return None
-        return (
-            data_dir if data_dir.lower() not in ("", "false", "none") else None
-        )
+        return data_dir if data_dir.lower() not in ("", "false", "none") else None
 
     def _system_espace(self):
         print(f"  {t('Searching for space to reclaim…')}")
@@ -1234,9 +1190,7 @@ class SystemMenuMixin:
         choisis = None
         if sys.stdin.isatty() and sys.stdout.isatty():
             choisis = choisir_au_formulaire(candidats)
-        if choisis == "sans-tui" or not (
-            sys.stdin.isatty() and sys.stdout.isatty()
-        ):
+        if choisis == "sans-tui" or not (sys.stdin.isatty() and sys.stdout.isatty()):
             choisis = choisir_en_ligne(candidats)
         if not choisis:
             print(f"  {t('Nothing selected.')}")
@@ -1261,9 +1215,7 @@ class SystemMenuMixin:
             ),
             os.getuid(),
             bases=(
-                self._system_bases_partagees(data_dir)
-                if bases is not None
-                else None
+                self._system_bases_partagees(data_dir) if bases is not None else None
             ),
         )
         print(f"  ✓ {t('Freed:')} {octets(liberes)}")
@@ -1285,8 +1237,7 @@ class SystemMenuMixin:
         maintenant = time.time()
         for d in depots:
             quand = (
-                f"  · {duree(maintenant - d['commit'])}"
-                f" {t('since the last commit')}"
+                f"  · {duree(maintenant - d['commit'])} {t('since the last commit')}"
                 if d["commit"]
                 else ""
             )
@@ -1294,9 +1245,7 @@ class SystemMenuMixin:
             print(f"\n  {octets(d['taille']):>10}  {d['nom']}{marque}{quand}")
             for nom, taille in d["enfants"]:
                 print(f"    {octets(taille):>10}  {nom}")
-        print(
-            f"\n  {octets(sum(d['taille'] for d in depots))} {t('in total')}"
-        )
+        print(f"\n  {octets(sum(d['taille'] for d in depots))} {t('in total')}")
         print(
             f"  {t('The venvs of the other ERPLibre checkouts are offered, unchecked, in Space to reclaim.')}"
         )
@@ -1309,19 +1258,12 @@ class SystemMenuMixin:
             print(f"  {t('Nothing to reclaim.')}")
             return
         for i, c in enumerate(caches, 1):
-            print(
-                f"  [{i}] {octets(c['taille']):>10}  {c['nom']:<8}"
-                f" {c['chemin']}"
-            )
+            print(f"  [{i}] {octets(c['taille']):>10}  {c['nom']:<8} {c['chemin']}")
             print(f"      {t('Will execute:')} {shlex.join(c['commande'])}")
-        reponse = input(
-            t("Numbers to run (e.g. 1,2), Enter for none: ")
-        ).strip()
+        reponse = input(t("Numbers to run (e.g. 1,2), Enter for none: ")).strip()
         numeros = [entier(m) for m in reponse.replace(" ", "").split(",")]
         choisis = [
-            caches[n - 1]
-            for n in numeros
-            if n is not None and 1 <= n <= len(caches)
+            caches[n - 1] for n in numeros if n is not None and 1 <= n <= len(caches)
         ]
         if not choisis:
             print(f"  {t('Nothing selected.')}")
@@ -1339,10 +1281,7 @@ class SystemMenuMixin:
             # Un mot de passe refusé, un Ctrl-C ou un verrou du gestionnaire
             # de paquets rendent un statut non nul : ne pas annoncer ✓.
             marque = "⚠" if statut else "✓"
-            print(
-                f"  {marque} {c['nom']} : {octets(c['taille'])}"
-                f" → {octets(apres)}"
-            )
+            print(f"  {marque} {c['nom']} : {octets(c['taille'])} → {octets(apres)}")
 
     def _system_cache_qemu(self):
         """Le cache de téléchargement des VM : son état et son poids, puis
@@ -1374,11 +1313,7 @@ class SystemMenuMixin:
         cmd = container_runtime.commande(fiche, ["system", "df"])
         self.execute.exec_command_live(shlex.join(cmd), source_erplibre=False)
         choices = [
-            {
-                "prompt_description": t(
-                    "Remove unused images, containers and volumes"
-                )
-            },
+            {"prompt_description": t("Remove unused images, containers and volumes")},
             {
                 "prompt_description": t(
                     "By workspace - a compose project and what it holds"
@@ -1489,9 +1424,7 @@ class SystemMenuMixin:
         cibles = ss.cibles_disque(etat)
         if not cibles:
             if sens == "grow":
-                print(
-                    f"  {t('No disk swap is active: a swapfile is created.')}"
-                )
+                print(f"  {t('No disk swap is active: a swapfile is created.')}")
                 self._system_swap_creer(etat)
             else:
                 print(f"  {t('No disk swap is active: nothing to shrink.')}")
@@ -1501,9 +1434,7 @@ class SystemMenuMixin:
             print(f"  {t('Nothing selected.')}")
             return
         if cible["type"] != "file":
-            res = ss.plan_redimensionner(
-                etat, cible["path"], cible["size"], sens
-            )
+            res = ss.plan_redimensionner(etat, cible["path"], cible["size"], sens)
             print(f"  ⚠ {message_refus(res)}")
             if res["reason"] == "partition" and self._is_yes(
                 input(t("Create a swapfile instead? (y/N): "))
@@ -1556,9 +1487,7 @@ class SystemMenuMixin:
             )
         chemin = (
             input(
-                t("Swapfile path, Enter for {path}: ").format(
-                    path=defaut["path"]
-                )
+                t("Swapfile path, Enter for {path}: ").format(path=defaut["path"])
             ).strip()
             or defaut["path"]
         )
@@ -1642,9 +1571,9 @@ class SystemMenuMixin:
         for edite in details.get("edited") or []:
             print(
                 "  "
-                + t(
-                    "{path} is edited in place, after a copy to {backup}."
-                ).format_map(_champs(edite))
+                + t("{path} is edited in place, after a copy to {backup}.").format_map(
+                    _champs(edite)
+                )
             )
         fichiers = dict(res["files"])
         if details.get("created"):
@@ -1657,9 +1586,7 @@ class SystemMenuMixin:
             print(f"  {t('Will execute:')} {shlex.join(cmd)}")
         if not self._is_yes(
             input(
-                t(
-                    "Run these commands? sudo asks its password in the terminal. (y/N): "
-                )
+                t("Run these commands? sudo asks its password in the terminal. (y/N): ")
             )
         ):
             print(f"  {t('Nothing changed.')}")
@@ -1735,9 +1662,7 @@ class SystemMenuMixin:
         sortie standard est capturée."""
         plan = ss.plan_installer_dmidecode(etat)
         if plan is None:
-            print(
-                f"  ⚠ dmidecode : {t('not installed, unknown package manager')}"
-            )
+            print(f"  ⚠ dmidecode : {t('not installed, unknown package manager')}")
             return None
         if plan:
             for cmd in plan:
@@ -1756,9 +1681,7 @@ class SystemMenuMixin:
         print(f"  {t('Reading the memory slots needs root (dmidecode).')}")
         print(f"  {t('Will execute:')} {shlex.join(cmd)}")
         if not self._is_yes(
-            input(
-                t("Read them with sudo? The password is asked here. (y/N): ")
-            )
+            input(t("Read them with sudo? The password is asked here. (y/N): "))
         ):
             return None
         try:
@@ -1809,6 +1732,4 @@ class SystemMenuMixin:
             )
         ):
             page_cluster = rec["page_cluster"]
-        self._system_swap_appliquer(
-            ss.plan_swappiness(etat, valeur, page_cluster)
-        )
+        self._system_swap_appliquer(ss.plan_swappiness(etat, valeur, page_cluster))

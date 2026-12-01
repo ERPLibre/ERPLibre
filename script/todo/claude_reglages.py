@@ -67,9 +67,7 @@ def avec_ultracode(reglages, actif):
 
 
 def _est_le_notre(entree):
-    return any(
-        h.get("command") == COMMANDE_HOOK for h in entree.get("hooks") or []
-    )
+    return any(h.get("command") == COMMANDE_HOOK for h in entree.get("hooks") or [])
 
 
 def hook_installe(reglages):
@@ -84,9 +82,7 @@ def avec_hook(reglages, installe):
     Les autres hooks restent ; une section vidée disparaît."""
     neuf = copy.deepcopy(reglages)
     hooks = neuf.setdefault("hooks", {})
-    entrees = [
-        e for e in hooks.get("SessionStart") or [] if not _est_le_notre(e)
-    ]
+    entrees = [e for e in hooks.get("SessionStart") or [] if not _est_le_notre(e)]
     if installe:
         entrees += [
             {

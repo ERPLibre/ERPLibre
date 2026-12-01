@@ -58,9 +58,7 @@ class LienCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.account = account_from_preset("perso", "moi@x.ca", "generic")
-        self.store = Store(
-            self.account, mode="clear", base=Path(self.tmp.name)
-        )
+        self.store = Store(self.account, mode="clear", base=Path(self.tmp.name))
         self.store.open()
         self.ouvertures = []
 

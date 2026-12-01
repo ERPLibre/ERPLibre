@@ -149,12 +149,8 @@ class LeGadget(unittest.TestCase):
         self.assertEqual(lire("idVendor"), b"0x0fd9\n")
         self.assertEqual(lire("idProduct"), b"0x0080\n")
         self.assertEqual(lire("strings/0x409/product"), b"Stream Deck MK.2\n")
-        self.assertEqual(
-            lire("strings/0x409/serialnumber"), (up.SERIE + "\n").encode()
-        )
-        self.assertEqual(
-            lire("functions/hid.usb0/report_desc"), up.DESCRIPTEUR_HID
-        )
+        self.assertEqual(lire("strings/0x409/serialnumber"), (up.SERIE + "\n").encode())
+        self.assertEqual(lire("functions/hid.usb0/report_desc"), up.DESCRIPTEUR_HID)
         self.assertEqual(lire("UDC"), b"dummy_udc.0\n")
         lien = g / "configs/c.1/hid.usb0"
         self.assertTrue(lien.is_symlink())
@@ -162,9 +158,7 @@ class LeGadget(unittest.TestCase):
 
     def test_a_path_with_a_quote_stays_one_path(self):
         racine = os.path.join(self.racine, "l'autre $HOME")
-        fini = self._jouer(
-            up.script_sh(up.operations_gadget("dummy_udc.0", racine))
-        )
+        fini = self._jouer(up.script_sh(up.operations_gadget("dummy_udc.0", racine)))
         self.assertEqual(fini.returncode, 0, fini.stderr)
         self.assertTrue(os.path.isfile(os.path.join(racine, up.GADGET, "UDC")))
 
@@ -195,9 +189,7 @@ class LeGadget(unittest.TestCase):
         script = up.script_retrait_gadget()
         self.assertLess(script.index("/UDC"), script.index("rm -f"))
         rmdir = script[script.index("rmdir") :]
-        self.assertLess(
-            rmdir.index("configs/c.1/strings/0x409"), rmdir.index("c.1 ")
-        )
+        self.assertLess(rmdir.index("configs/c.1/strings/0x409"), rmdir.index("c.1 "))
         self.assertTrue(rmdir.rstrip().endswith(f"/{up.GADGET}"))
 
     def test_unknown_operation_is_refused(self):
@@ -242,9 +234,7 @@ class LesEtapes(unittest.TestCase):
             up.bloquee_par("libvirt-mechanics", verdicts), ["emulated-deck"]
         )
         self.assertEqual(up.bloquee_par("spice", verdicts), [])
-        self.assertEqual(
-            up.bloquee_par("host-status", {"guest": "SKIPPED"}), ["guest"]
-        )
+        self.assertEqual(up.bloquee_par("host-status", {"guest": "SKIPPED"}), ["guest"])
 
     def test_spice_needs_no_deck(self):
         self.assertEqual(up.bloquee_par("spice", {}), [])
@@ -353,9 +343,7 @@ class LesUnites(unittest.TestCase):
         self.assertIn("erplibre-usb-detach@0fd9-$env{BUSNUM}", regle)
 
     def test_the_reattach_unit_is_named_by_sysname(self):
-        self.assertEqual(
-            up.unite_rattache("3-1"), "erplibre-usb-reattach@3-1.service"
-        )
+        self.assertEqual(up.unite_rattache("3-1"), "erplibre-usb-reattach@3-1.service")
 
 
 class LesCommandes(unittest.TestCase):
@@ -398,9 +386,7 @@ class LesCommandes(unittest.TestCase):
             {}, existe=lambda c: c in (qu.UNIT_PATH, up.LIBEXEC_PARENT)
         )
         self.assertEqual(restes, [qu.UNIT_PATH, up.LIBEXEC_PARENT])
-        restes = up.restes_autoreattach(
-            avant, existe=lambda c: c == up.DOSSIER_MAPPING
-        )
+        restes = up.restes_autoreattach(avant, existe=lambda c: c == up.DOSSIER_MAPPING)
         self.assertEqual(restes, [up.LIBEXEC_PARENT])
         restes = up.restes_autoreattach(
             avant,
@@ -415,9 +401,7 @@ class LesCommandes(unittest.TestCase):
         égaux, sans quoi le test chercherait un verrou que rien ne pose."""
         import importlib.util
 
-        spec = importlib.util.spec_from_file_location(
-            "usb_qemu_pour_le_test", up.CLI
-        )
+        spec = importlib.util.spec_from_file_location("usb_qemu_pour_le_test", up.CLI)
         cli = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cli)
         self.assertEqual(up.VERROU_UNITES, cli.LOCK_PATH)
@@ -431,9 +415,7 @@ class LaCopieDansLInvite(unittest.TestCase):
         dossier = tempfile.mkdtemp(prefix="usb-pt-invite-")
         self.addCleanup(shutil.rmtree, dossier, True)
         with tarfile.open(fileobj=io.BytesIO(up.archive_statut())) as tar:
-            self.assertEqual(
-                sorted(tar.getnames()), sorted(up.FICHIERS_STATUT)
-            )
+            self.assertEqual(sorted(tar.getnames()), sorted(up.FICHIERS_STATUT))
             tar.extractall(dossier, filter="data")
         fini = subprocess.run(
             ["sh", "-c", up.commande_decks_invite(dossier)],
@@ -466,9 +448,7 @@ class LePlan(unittest.TestCase):
         self.assertEqual(rapport["outil"], up.OUTIL)
 
     def test_dry_run_marks_guest_stages_skipped_on_request(self):
-        _code, sortie, _ = _mener(
-            "--dry-run", "--sans-invite", maison=self.maison
-        )
+        _code, sortie, _ = _mener("--dry-run", "--sans-invite", maison=self.maison)
         self.assertEqual(sortie.count("(sautée : --sans-invite)"), 2)
 
 
@@ -537,9 +517,7 @@ class LeDefaire(unittest.TestCase):
                 "autoreattach": True,
             },
         )
-        code, sortie, appels = _mener(
-            "--detruire", "--dry-run", maison=self.maison
-        )
+        code, sortie, appels = _mener("--detruire", "--dry-run", maison=self.maison)
         self.assertEqual(code, 0)
         self.assertEqual(appels, [])
         self.assertIn("usb-pt-debian-13-a", sortie)
@@ -575,9 +553,7 @@ class LInscription(unittest.TestCase):
         todo = TODO.__new__(TODO)
         vus = []
         todo.fill_help_info = lambda choix: ""
-        todo._longtest_run = lambda nom, args="", demander=None: vus.append(
-            (nom, args)
-        )
+        todo._longtest_run = lambda nom, args="", demander=None: vus.append((nom, args))
         with mock.patch(
             "script.todo.longtest_menu.click.prompt",
             side_effect=["13", "14", "0"],

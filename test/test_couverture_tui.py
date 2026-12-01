@@ -33,10 +33,7 @@ from script.todo import todo_i18n  # noqa: E402
 # balise, le texte brut le garde.
 FICHIER_CROCHETS = "script/zorglub/[crochet].py"
 SOURCE_CROCHETS = (
-    "def f(x):\n"
-    "    if x:\n"
-    "        return '[bold]oui[/bold]'\n"
-    "    return '[red]non'\n"
+    "def f(x):\n    if x:\n        return '[bold]oui[/bold]'\n    return '[red]non'\n"
 )
 
 
@@ -207,9 +204,7 @@ class TestLaSourceAnnotee(unittest.TestCase):
         self.assertEqual(sortes[4], ct.MANQUANTE)
 
     def test_brackets_survive_and_missing_lines_are_named(self):
-        texte = ct.annoter(
-            SOURCE_CROCHETS, RAPPORT["files"][FICHIER_CROCHETS], "x.py"
-        )
+        texte = ct.annoter(SOURCE_CROCHETS, RAPPORT["files"][FICHIER_CROCHETS], "x.py")
         self.assertIn("'[bold]oui[/bold]'", texte.plain)
         self.assertIn("'[red]non'", texte.plain)
         self.assertIn("1 ligne(s) manquante(s) : 4", texte.plain)
@@ -227,11 +222,7 @@ class TestLHistorique(unittest.TestCase):
         self.assertEqual(len(lignes), 3)
         self.assertIn("62.50 %  complet, 1 tué(s)", lignes[0])
         self.assertIn("partiel", lignes[1])
-        grises = [
-            texte.plain[s.start : s.end]
-            for s in texte.spans
-            if s.style == "dim"
-        ]
+        grises = [texte.plain[s.start : s.end] for s in texte.spans if s.style == "dim"]
         self.assertTrue(any("40.00" in g for g in grises))
         self.assertFalse(any("60.00" in g for g in grises))
 
@@ -507,19 +498,15 @@ class TestLeMenuCouverture(MenuSansEffet, unittest.TestCase):
         couverture_menu.assert_called_once_with()
         menu = affiches[0]
         self.assertIn(
-            "[10] "
-            + todo_i18n.t("Git repository - Repositories and git tools"),
+            "[10] " + todo_i18n.t("Git repository - Repositories and git tools"),
             menu,
         )
         self.assertIn(
-            "[11] "
-            + todo_i18n.t("Coverage - Track the code covered by tests"),
+            "[11] " + todo_i18n.t("Coverage - Track the code covered by tests"),
             menu,
         )
         self.assertIn("[12] " + todo_i18n.t("Database - Database tools"), menu)
-        self.assertIn(
-            "[23] " + todo_i18n.t("System - Diagnostic and disk space"), menu
-        )
+        self.assertIn("[23] " + todo_i18n.t("System - Diagnostic and disk space"), menu)
 
     def test_each_entry_reaches_its_action(self):
         actions = (
@@ -534,9 +521,7 @@ class TestLeMenuCouverture(MenuSansEffet, unittest.TestCase):
             pile.enter_context(invite)
             pile.enter_context(contextlib.redirect_stdout(io.StringIO()))
             doublures = {
-                nom: pile.enter_context(
-                    mock.patch.object(todo_module.TODO, nom)
-                )
+                nom: pile.enter_context(mock.patch.object(todo_module.TODO, nom))
                 for nom in actions
             }
             self.assertIs(self.todo.prompt_execute_coverage(), False)
@@ -658,9 +643,7 @@ class TestAttenteJusquAuBout(unittest.TestCase):
         ancien = signal.signal(signal.SIGINT, signal.default_int_handler)
         self.addCleanup(signal.signal, signal.SIGINT, ancien)
         principal = threading.get_ident()
-        threading.Timer(
-            0.1, signal.pthread_kill, (principal, signal.SIGINT)
-        ).start()
+        threading.Timer(0.1, signal.pthread_kill, (principal, signal.SIGINT)).start()
         return attendre(["sh", "-c", "sleep 0.5; exit 3"])
 
     def test_the_screen_waits_for_the_launcher(self):

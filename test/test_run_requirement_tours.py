@@ -27,9 +27,7 @@ import xmlrpc.client
 from types import SimpleNamespace
 from unittest import mock
 
-sys.path.insert(
-    0, os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from selenium.common.exceptions import WebDriverException  # noqa: E402
 
@@ -100,9 +98,7 @@ class TestCodeDeSortie(unittest.TestCase):
         self.assertEqual(rrt.code_de_sortie([]), 2)
 
     def test_erreur_outil(self):
-        self.assertEqual(
-            rrt.code_de_sortie([ligne("passed")], "navigateur absent"), 2
-        )
+        self.assertEqual(rrt.code_de_sortie([ligne("passed")], "navigateur absent"), 2)
 
     def test_un_verdict_inconnu_l_emporte_sur_un_echec(self):
         lignes = [ligne("failed"), ligne("error")]
@@ -169,9 +165,7 @@ class TestToursAJouer(unittest.TestCase):
         self.assertEqual(manquants, [])
 
     def test_codes_demandes_sans_ligne(self):
-        _, manquants = rrt.tours_a_jouer(
-            self.LIGNES, self.CODES, ["ZZ-02", "ZZ-99"]
-        )
+        _, manquants = rrt.tours_a_jouer(self.LIGNES, self.CODES, ["ZZ-02", "ZZ-99"])
         self.assertEqual(manquants, ["ZZ-99"])
 
     def test_codes_de_l_option(self):
@@ -240,9 +234,7 @@ class TestIdentifiantsRpc(unittest.TestCase):
 
     def test_aucune_option_ne_prend_un_mot_de_passe_rpc(self):
         """Le mot de passe RPC ne passe jamais par argv."""
-        options = [
-            o for a in parser_complet()._actions for o in a.option_strings
-        ]
+        options = [o for a in parser_complet()._actions for o in a.option_strings]
         rpc = [o for o in options if o.startswith("--rpc_")]
         self.assertTrue(rpc)
         self.assertTrue(all(o.endswith("_env") for o in rpc), rpc)
@@ -262,9 +254,7 @@ class TestOptions(unittest.TestCase):
     def test_le_navigateur_suit_le_compte_executant(self):
         cfg = config(environ=ENV_EXEC)
         self.assertEqual(cfg.default_email_auth, "exec_tours_invente")
-        self.assertEqual(
-            cfg.default_password_auth_env, rrt.ENV_PASSWORD_DEFAUT
-        )
+        self.assertEqual(cfg.default_password_auth_env, rrt.ENV_PASSWORD_DEFAUT)
 
     def test_compte_navigateur_explicite_garde(self):
         cfg = config("--default_email_auth", "nav_invente", environ=ENV_EXEC)
@@ -284,13 +274,9 @@ class TestOptions(unittest.TestCase):
 
     def test_nom_capture_sur(self):
         chemin = rrt.nom_capture("d", "ZZ/01", "a b;c", "20260101_000000")
-        self.assertEqual(
-            chemin, os.path.join("d", "ZZ_01_a_b_c_20260101_000000.png")
-        )
+        self.assertEqual(chemin, os.path.join("d", "ZZ_01_a_b_c_20260101_000000.png"))
         self.assertTrue(
-            rrt.nom_capture("d", "", "", "h").endswith(
-                "sans_code_sans_tour_h.png"
-            )
+            rrt.nom_capture("d", "", "", "h").endswith("sans_code_sans_tour_h.png")
         )
 
 
@@ -367,16 +353,13 @@ class TestJouer(unittest.TestCase):
     def setUp(self):
         self.dossier = tempfile.mkdtemp(prefix="test_tours_")
         self.addCleanup(shutil.rmtree, self.dossier, ignore_errors=True)
-        self.cfg = config(
-            "--screenshot_dir", self.dossier, "--step_delay", "5"
-        )
+        self.cfg = config("--screenshot_dir", self.dossier, "--step_delay", "5")
 
     def jouer(self, verdicts, rpc=None, tours=None):
         outil = FauxOutil(verdicts)
         rpc = rpc or FauxRpc()
         tours = tours or [
-            {"code": f"ZZ-0{i}", "reference": nom}
-            for i, nom in enumerate(verdicts, 1)
+            {"code": f"ZZ-0{i}", "reference": nom} for i, nom in enumerate(verdicts, 1)
         ]
         with mock.patch("builtins.print"):
             resultats = rrt.jouer(self.cfg, outil, rpc, tours)
@@ -384,9 +367,7 @@ class TestJouer(unittest.TestCase):
 
     def test_chaque_tour_part_de_la_page_de_depart(self):
         outil, _, _ = self.jouer({"zz_a": (True, "ok"), "zz_b": (True, "ok")})
-        self.assertEqual(
-            outil.driver.pages, ["http://127.0.0.1:8069/odoo"] * 2
-        )
+        self.assertEqual(outil.driver.pages, ["http://127.0.0.1:8069/odoo"] * 2)
         self.assertEqual(outil.joues[0], ("zz_a", 5, 180.0))
 
     def test_un_tour_interrompu_n_est_pas_repris_par_le_suivant(self):
@@ -394,9 +375,7 @@ class TestJouer(unittest.TestCase):
             {"zz_long": (None, "sans verdict en 180 s"), "zz_b": (True, "")}
         )
         self.assertEqual(outil.driver.tour_au_chargement, [None, None])
-        self.assertEqual(
-            [r["resultat"] for r in resultats], ["error", "passed"]
-        )
+        self.assertEqual([r["resultat"] for r in resultats], ["error", "passed"])
 
     def test_remontee_et_capture(self):
         outil, rpc, resultats = self.jouer(
@@ -421,9 +400,7 @@ class TestJouer(unittest.TestCase):
         # Pas de capture pour un succès, une par tour non réussi.
         self.assertIsNone(resultats[0]["capture"])
         self.assertEqual(len(outil.driver.captures), 2)
-        self.assertTrue(
-            all(c.startswith(self.dossier) for c in outil.driver.captures)
-        )
+        self.assertTrue(all(c.startswith(self.dossier) for c in outil.driver.captures))
         self.assertTrue(all(r["remonte"] for r in resultats))
         self.assertEqual(rrt.code_de_sortie(resultats), 2)
 
@@ -564,9 +541,7 @@ class TestPreparerRpc(unittest.TestCase):
 
     def test_plusieurs_bases_sans_db(self):
         cfg = config()
-        with mock.patch.object(
-            rrt.Rpc, "liste_bases", return_value=["a", "b"]
-        ):
+        with mock.patch.object(rrt.Rpc, "liste_bases", return_value=["a", "b"]):
             base, erreur = rrt.resoudre_base(cfg)
         self.assertIsNone(base)
         self.assertIn("--db", erreur)
@@ -608,9 +583,7 @@ class TestPreparerSession(unittest.TestCase):
         """Les verdicts portent le nom du compte demandé : pas de repli
         sur test/test, qui jouerait les tours sous un autre compte."""
         outil = FauxOutil({})
-        with mock.patch.object(
-            rrt.web_login, "run", return_value=False
-        ) as connexion:
+        with mock.patch.object(rrt.web_login, "run", return_value=False) as connexion:
             erreur = rrt.preparer_session(config(), outil)
         self.assertEqual("connexion navigateur refusée", erreur)
         self.assertTrue(connexion.call_args.kwargs["no_try_test"])
@@ -804,9 +777,7 @@ class TestCrochetPermanent(unittest.TestCase):
 
     def test_un_refus_du_navigateur_retombe_sur_la_reinjection(self):
         outil = self.outil()
-        outil.driver.script.add_preload_script.side_effect = RuntimeError(
-            "non"
-        )
+        outil.driver.script.add_preload_script.side_effect = RuntimeError("non")
         with mock.patch("builtins.print"):
             self.assertFalse(outil.odoo_pose_crochet_permanent())
 
@@ -818,9 +789,7 @@ class TestOdooRunTour(unittest.TestCase):
         self.addCleanup(patcheur.stop)
 
     def test_succes(self):
-        outil = outil_de_tour(
-            PRET, [EN_COURS, dict(EN_COURS, verdict="succes")]
-        )
+        outil = outil_de_tour(PRET, [EN_COURS, dict(EN_COURS, verdict="succes")])
         ok, message = outil.odoo_run_tour("zz_tour")
         self.assertIs(ok, True)
         self.assertIn("réussi", message)
@@ -855,9 +824,7 @@ class TestOdooRunTour(unittest.TestCase):
 
     def test_succes_avec_console_error_est_un_echec(self):
         """HttpCase fait échouer le tour au premier console.error."""
-        releve = dict(
-            EN_COURS, verdict="succes", erreurs=["Uncaught TypeError: x"]
-        )
+        releve = dict(EN_COURS, verdict="succes", erreurs=["Uncaught TypeError: x"])
         ok, message = outil_de_tour(PRET, [releve]).odoo_run_tour("zz_tour")
         self.assertIs(ok, False)
         self.assertIn("1 console.error", message)
@@ -887,9 +854,7 @@ class TestOdooRunTour(unittest.TestCase):
         self.assertNotIn(selenium_lib._JS_TOUR_DEMARRE, outil.driver.scripts)
 
     def test_page_de_connexion(self):
-        ok, message = outil_de_tour({"etape": "connexion"}, []).odoo_run_tour(
-            "zz_tour"
-        )
+        ok, message = outil_de_tour({"etape": "connexion"}, []).odoo_run_tour("zz_tour")
         self.assertIsNone(ok)
         self.assertIn("connexion", message)
 
@@ -903,16 +868,12 @@ class TestOdooRunTour(unittest.TestCase):
         ok, _ = outil.odoo_run_tour("zz_tour")
         self.assertIs(ok, True)
         crochets = [
-            s
-            for s in outil.driver.scripts
-            if s is selenium_lib._JS_TOUR_CROCHET
+            s for s in outil.driver.scripts if s is selenium_lib._JS_TOUR_CROCHET
         ]
         self.assertEqual(len(crochets), 2)
         # La remise à zéro ne se fait qu'au démarrage, jamais à la
         # réinjection : elle effacerait un verdict déjà écrit.
-        razs = [
-            s for s in outil.driver.scripts if s is selenium_lib._JS_TOUR_RAZ
-        ]
+        razs = [s for s in outil.driver.scripts if s is selenium_lib._JS_TOUR_RAZ]
         self.assertEqual(len(razs), 1)
 
     def test_tour_fini_sans_verdict_lisible(self):

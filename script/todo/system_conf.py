@@ -77,10 +77,7 @@ def setters(racine, principal, section, cle, utilisateur=None):
     """
     fichiers = [_sous(racine, "/etc/" + principal)]
     fichiers += _dropins(
-        [
-            _sous(racine, r + "/" + principal + ".d")
-            for r in _REPERTOIRES_DROPIN
-        ]
+        [_sous(racine, r + "/" + principal + ".d") for r in _REPERTOIRES_DROPIN]
     )
     if utilisateur:
         base = os.path.join(utilisateur, ".config", principal)

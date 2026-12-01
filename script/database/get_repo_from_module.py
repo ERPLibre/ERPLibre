@@ -9,9 +9,7 @@ import os
 import sys
 import zipfile
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.execute import execute
@@ -34,9 +32,7 @@ def get_config():
         epilog="""\
 """,
     )
-    parser.add_argument(
-        "--module", required=True, help="Module list separate by ;"
-    )
+    parser.add_argument("--module", required=True, help="Module list separate by ;")
     parser.add_argument("--debug", action="store_true")
     args = parser.parse_args()
 

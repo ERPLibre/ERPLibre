@@ -74,9 +74,7 @@ def fixture(**override):
             "m2m_tables": 1,
         },
     }
-    data["orphan_tables"] = [
-        r for r in data["tables"] if r["origin"] == "orphan"
-    ]
+    data["orphan_tables"] = [r for r in data["tables"] if r["origin"] == "orphan"]
     data["counts"]["orphan_tables"] = len(data["orphan_tables"])
     data.update(override)
     return data
@@ -149,9 +147,7 @@ class TestRender(unittest.TestCase):
         # `_current_lang = None` ne défait que la mémoïsation, pas le
         # fichier, et la résolution suivante relit celui-ci. On écrit donc
         # la mémoïsation directement, et on rend la valeur trouvée.
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def test_reports_the_orphan_and_not_the_m2m(self):

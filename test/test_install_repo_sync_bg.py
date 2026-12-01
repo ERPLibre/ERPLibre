@@ -76,9 +76,7 @@ class TestInstallRepoSyncBackground(unittest.TestCase):
 
     def _run(self, **env):
         full_env = dict(os.environ)
-        full_env["PATH"] = (
-            os.path.join(self.tmp, "bin") + os.pathsep + full_env["PATH"]
-        )
+        full_env["PATH"] = os.path.join(self.tmp, "bin") + os.pathsep + full_env["PATH"]
         full_env["EL_PARALLEL_INSTALL"] = "1"
         full_env.update(env)
         # Inscrit AVANT le lancement : un script qui dépasse le délai lève
@@ -97,9 +95,7 @@ class TestInstallRepoSyncBackground(unittest.TestCase):
         log = re.search(r"(/tmp/el_repo_sync_\d+\.log)", proc.stdout)
         self.assertIsNotNone(log, proc.stdout)
         log_path = log.group(1)
-        self.addCleanup(
-            lambda: os.path.exists(log_path) and os.remove(log_path)
-        )
+        self.addCleanup(lambda: os.path.exists(log_path) and os.remove(log_path))
         with open(pid_file) as f:
             child_pid = int(f.read())
         return proc, log_path, child_pid
@@ -195,9 +191,7 @@ class TestValidateEnvironmentOdooSources(unittest.TestCase):
             if nom.startswith("poetry-"):
                 shutil.rmtree(os.path.join(site, nom))
         os.makedirs(os.path.join(site, f"poetry-{version}.dist-info"))
-        os.makedirs(
-            os.path.join(site, "poetry_core-2.5.0.dist-info"), exist_ok=True
-        )
+        os.makedirs(os.path.join(site, "poetry_core-2.5.0.dist-info"), exist_ok=True)
 
     def test_missing_odoo_bin_requires_install(self):
         self.assertFalse(self.update.validate_environment())

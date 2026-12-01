@@ -31,9 +31,7 @@ class TestRtkLocate(unittest.TestCase):
     """rtk_locate distingue « dans le PATH », « posé ailleurs » et « absent »."""
 
     def test_found_in_path(self):
-        with patch(
-            "script.todo.todo.shutil.which", return_value="/usr/bin/rtk"
-        ):
+        with patch("script.todo.todo.shutil.which", return_value="/usr/bin/rtk"):
             self.assertEqual(TODO().rtk_locate(), ("/usr/bin/rtk", True))
 
     def test_found_outside_path(self):
@@ -101,9 +99,7 @@ class TestRtkReportInstall(unittest.TestCase):
         todo = TODO()
         todo.execute = MagicMock()
         todo.execute.exec_command_live.return_value = (0, ["rtk 0.47.0"])
-        with patch(
-            "script.todo.todo.shutil.which", return_value="/usr/bin/rtk"
-        ):
+        with patch("script.todo.todo.shutil.which", return_value="/usr/bin/rtk"):
             output = self.report(todo, 0)
         self.assertIn("✅", output)
         self.assertIn("rtk 0.47.0", output)

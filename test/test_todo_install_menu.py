@@ -58,9 +58,7 @@ def setUpModule():
     global _PILE
     with contextlib.ExitStack() as pile:
         pile.enter_context(
-            mock.patch.object(
-                TODO, "_systeme_manquant", staticmethod(lambda: [])
-            )
+            mock.patch.object(TODO, "_systeme_manquant", staticmethod(lambda: []))
         )
         # Aucune version installée sur disque, quoi que l'hôte ait : la
         # question « Mise à jour ou Installation » a ses propres tests.
@@ -140,15 +138,11 @@ class Banc(unittest.TestCase):
             self.code = todo.prompt_install()
             self.environ_apres = dict(os.environ)
         self.listes = [c for c in lances if isinstance(c, list)]
-        commandes = todo.execute.commandes + [
-            c for c in lances if isinstance(c, str)
-        ]
+        commandes = todo.execute.commandes + [c for c in lances if isinstance(c, str)]
         return questions, commandes
 
 
-QUESTION_MAJ = todo_module.t("Already installed: %s. What to do?") % (
-    "Odoo 18.0"
-)
+QUESTION_MAJ = todo_module.t("Already installed: %s. What to do?") % ("Odoo 18.0")
 
 
 class TestMiseAJourOuInstallation(Banc):
@@ -221,9 +215,7 @@ class TestMiseAJourOuInstallation(Banc):
             os.chdir(racine)
             self.addCleanup(os.chdir, avant)
             self.assertEqual(
-                PRESENTES_REELLE(
-                    ["odoo15.0", "odoo16.0", "odoo17.0", "odoo18.0"]
-                ),
+                PRESENTES_REELLE(["odoo15.0", "odoo16.0", "odoo17.0", "odoo18.0"]),
                 ["odoo18.0"],
             )
 
@@ -245,12 +237,8 @@ class TestOrdreDesQuestions(Banc):
         self.assertIn(QUESTION_SYSTEME, questions[3])
         self.assertIn(QUESTION_SUITE, questions[4])
         self.assertFalse(any(SANS_INTERACTION in c for c in commandes))
-        self.assertIn(
-            "./script/version/update_env_version.py --install", commandes
-        )
-        self.assertTrue(
-            any("--install_dev" in c for c in commandes), commandes
-        )
+        self.assertIn("./script/version/update_env_version.py --install", commandes)
+        self.assertTrue(any("--install_dev" in c for c in commandes), commandes)
 
     def test_enter_at_the_rest_picks_unattended(self):
         """Entrée à « Suite de l'installation » choisit le sans
@@ -258,15 +246,11 @@ class TestOrdreDesQuestions(Banc):
         questions, commandes = self.jouer(["1", "1", "1", "n", ""])
         self.assertIn(QUESTION_SUITE, questions[4])
         self.assertIn(todo_module.t("Select [2]: "), questions[4])
-        self.assertTrue(
-            any(SANS_INTERACTION in c for c in commandes), commandes
-        )
+        self.assertTrue(any(SANS_INTERACTION in c for c in commandes), commandes)
 
     def test_enter_picks_production_then_standard(self):
         # La version, puis Entrée à l'environnement et au type.
-        with mock.patch.object(
-            todo_module, "gel_des_sources", lambda **_: (5, 5)
-        ):
+        with mock.patch.object(todo_module, "gel_des_sources", lambda **_: (5, 5)):
             questions, commandes = self.jouer(["1", "", "", "n", "1"])
         self.assertIn("[2]", questions[1])
         self.assertIn("[1]", questions[2])
@@ -275,9 +259,7 @@ class TestOrdreDesQuestions(Banc):
         self.assertNotIn("--with_extra", principale)
 
     def test_enter_without_freeze_falls_back_to_development(self):
-        with mock.patch.object(
-            todo_module, "gel_des_sources", lambda **_: (0, 5)
-        ):
+        with mock.patch.object(todo_module, "gel_des_sources", lambda **_: (0, 5)):
             _, commandes = self.jouer(["1", "", "", "n", "1"])
         self.assertTrue(commandes[-1].startswith("EL_FREEZE=0 "), commandes)
 
@@ -287,16 +269,12 @@ class TestOrdreDesQuestions(Banc):
         ):
             questions, commandes = self.jouer(["1", "1", "1", "", "1"])
         self.assertIn(QUESTION_SYSTEME_OUI, questions[3])
-        self.assertIn(
-            "./script/version/update_env_version.py --install", commandes
-        )
+        self.assertIn("./script/version/update_env_version.py --install", commandes)
 
     def test_enter_skips_the_system_when_nothing_is_missing(self):
         questions, commandes = self.jouer(["1", "1", "1", "", "1"])
         self.assertIn(QUESTION_SYSTEME, questions[3])
-        self.assertNotIn(
-            "./script/version/update_env_version.py --install", commandes
-        )
+        self.assertNotIn("./script/version/update_env_version.py --install", commandes)
 
     def test_back_from_the_environment_menu_installs_nothing(self):
         """La version, puis « 0: Back » au choix de l'environnement."""
@@ -336,8 +314,7 @@ class TestSuiteSansInteraction(Banc):
         self.assertEqual(len(questions), 5)
         self.assertEqual(
             commandes[0],
-            SANS_INTERACTION
-            + "./script/version/update_env_version.py --install",
+            SANS_INTERACTION + "./script/version/update_env_version.py --install",
         )
         self.assertTrue(commandes[-1].startswith(SANS_INTERACTION))
         self.assertIn("--install_dev", commandes[-1])
@@ -354,9 +331,7 @@ class TestSuiteSansInteraction(Banc):
         self.assertEqual(self.listes.count(["sudo", "-v"]), 1)
         # Avant l'étape système : elle passe par exec_command_live, que
         # ExecuteFactice note ; sudo -v est demandé, puis elle part.
-        self.assertTrue(
-            commandes[0].endswith("update_env_version.py --install")
-        )
+        self.assertTrue(commandes[0].endswith("update_env_version.py --install"))
 
     def test_passwordless_sudo_asks_nothing(self):
         # NOPASSWD, ou un ticket valide : « sudo -v » n'est pas lancé, sudo-rs
@@ -374,9 +349,7 @@ class TestSuiteSansInteraction(Banc):
         with mock.patch.dict(os.environ, {"EL_INSTALL_MISE": "0"}):
             _, commandes = self.jouer(["1", "1", "1", "n", "2"])
         self.assertTrue(
-            commandes[-1].startswith(
-                "EL_NON_INTERACTIVE=1 EL_INSTALL_MISE=0 "
-            ),
+            commandes[-1].startswith("EL_NON_INTERACTIVE=1 EL_INSTALL_MISE=0 "),
             commandes,
         )
 
@@ -415,9 +388,7 @@ class TestIdentiteGit(Banc):
                 code = 0
             return subprocess.CompletedProcess(fonction, code, "", "")
 
-        patch = mock.patch.object(
-            TODO, "_fragment_repo_init", staticmethod(fragment)
-        )
+        patch = mock.patch.object(TODO, "_fragment_repo_init", staticmethod(fragment))
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -573,12 +544,8 @@ class TestInstallCli(unittest.TestCase):
             return subprocess.CompletedProcess(fonction, code, "", "")
 
         for patch in (
-            mock.patch.object(
-                TODO, "_fragment_repo_init", staticmethod(fragment)
-            ),
-            mock.patch.object(
-                todo_module, "gel_des_sources", lambda **_: (5, 5)
-            ),
+            mock.patch.object(TODO, "_fragment_repo_init", staticmethod(fragment)),
+            mock.patch.object(todo_module, "gel_des_sources", lambda **_: (5, 5)),
             mock.patch.object(
                 install_non_interactif,
                 "mise_requis",
@@ -600,9 +567,7 @@ class TestInstallCli(unittest.TestCase):
         ):
             os.environ.pop(variable, None)
 
-    def lancer(
-        self, argv, echec=None, echec_principal=None, reponses=(), sudo=0
-    ):
+    def lancer(self, argv, echec=None, echec_principal=None, reponses=(), sudo=0):
         """Lance install_cli ; rend (code, commandes, questions, sortie).
 
         `echec` : {motif: code} pour exec_command_live ; `echec_principal` :
@@ -644,9 +609,7 @@ class TestInstallCli(unittest.TestCase):
         ):
             code = todo.install_cli(argv)
         self.relance = relance
-        commandes = todo.execute.commandes + [
-            c for c in lances if isinstance(c, str)
-        ]
+        commandes = todo.execute.commandes + [c for c in lances if isinstance(c, str)]
         return code, commandes, questions, sortie.getvalue()
 
     TOUT = [
@@ -755,8 +718,7 @@ class TestInstallCli(unittest.TestCase):
     def test_identite_donnee_est_ecrite(self):
         self.pret = True
         self.lancer(
-            self.TOUT
-            + ["--git-name", "Nom Fictif", "--git-email", "f@example.invalid"]
+            self.TOUT + ["--git-name", "Nom Fictif", "--git-email", "f@example.invalid"]
         )
         self.assertEqual(
             self.ecrits,
@@ -779,9 +741,7 @@ class TestInstallCli(unittest.TestCase):
         )
         self.assertEqual(code, 0)
         self.assertTrue(
-            commandes[-1].startswith(
-                "EL_NON_INTERACTIVE=1 EL_INSTALL_MISE=0 "
-            ),
+            commandes[-1].startswith("EL_NON_INTERACTIVE=1 EL_INSTALL_MISE=0 "),
             commandes,
         )
 
@@ -837,9 +797,7 @@ class TestPycharmFerme(unittest.TestCase):
         self.assertEqual(len(questions), 2)
         self.assertEqual(len(appels), 2)
         self.assertIn(
-            todo_module.t(
-                "PyCharm is still running: close it before continuing."
-            ),
+            todo_module.t("PyCharm is still running: close it before continuing."),
             sortie,
         )
 
@@ -882,9 +840,7 @@ class TestPycharmFerme(unittest.TestCase):
             mock.patch.object(builtins, "input", repondre),
             mock.patch.object(todo_module.subprocess, "run", run),
             # L'identité git a ses tests : TestIdentiteGit.
-            mock.patch.object(
-                TODO, "_proposer_identite_git", lambda self, **_: None
-            ),
+            mock.patch.object(TODO, "_proposer_identite_git", lambda self, **_: None),
             mock.patch.object(
                 todo_module.os.path,
                 "exists",
@@ -931,9 +887,7 @@ class TestSondeSysteme(unittest.TestCase):
             mock.patch.object(
                 todo_module.shutil,
                 "which",
-                lambda c, path=None: (
-                    None if c in absentes else f"/usr/bin/{c}"
-                ),
+                lambda c, path=None: None if c in absentes else f"/usr/bin/{c}",
             ),
             mock.patch.object(todo_module.subprocess, "run", run),
         ):
@@ -956,9 +910,7 @@ class TestSondeSysteme(unittest.TestCase):
 
     def test_commandes_et_role_absents(self):
         manque = self.sonder(absentes=("node", "npm"), role=2)
-        self.assertEqual(
-            manque[:2] + [len(manque)], ["node", "npm", 3], manque
-        )
+        self.assertEqual(manque[:2] + [len(manque)], ["node", "npm", 3], manque)
 
     def test_sans_psql_le_role_n_est_pas_sonde(self):
         self.assertEqual(self.sonder(absentes=("psql",), role=2), ["psql"])

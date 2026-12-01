@@ -144,9 +144,7 @@ class TestAGoodTransfer(unittest.TestCase):
             mobile = build_bundle(tmp)
             repo_dir = mobile / "dist/repos/github-com-ERPLibre-odoo"
             index = json.loads((repo_dir / "index.json").read_text())
-            entry = next(
-                e for e in index if e["path"] == "addons/sale/i18n/fr.po"
-            )
+            entry = next(e for e in index if e["path"] == "addons/sale/i18n/fr.po")
             got = cbt.read_from_pack(repo_dir, entry)
         self.assertEqual(SOURCES["addons/sale/i18n/fr.po"], got)
 
@@ -265,9 +263,7 @@ class TestTheCommandLine(unittest.TestCase):
         self.assertNotIn("Traceback", buf.getvalue())
 
 
-def build_archive_bundle(
-    tmp: Path, sources=None, *, ghost=None, file_count=None
-):
+def build_archive_bundle(tmp: Path, sources=None, *, ghost=None, file_count=None):
     """Fabrique un faux bundle en ARCHIVE, et la source qui va avec.
 
     Disposition du plugin de compilation : un `<slug>.tar.gz` aux membres
@@ -337,9 +333,7 @@ class TestTheArchiveLayout(unittest.TestCase):
             repos = mobile / "dist" / "repos"
             proj = json.loads((repos / "manifest.json").read_text())[0]
             got = cbt.index_path(repos, proj)
-            self.assertEqual(
-                repos / "github-com-ERPLibre-odoo.index.json", got
-            )
+            self.assertEqual(repos / "github-com-ERPLibre-odoo.index.json", got)
 
     def test_dot_slash_members_are_read_back_and_compared(self):
         """L'index porte le chemin nu, l'archive le membre « ./chemin » :
@@ -456,10 +450,7 @@ class TestLeScriptDeConstruction(unittest.TestCase):
         seule la ligne de commande connait n'existe pas pour qui lance la
         compilation depuis le menu."""
         todo = (
-            pathlib.Path(__file__).resolve().parents[1]
-            / "script"
-            / "todo"
-            / "todo.py"
+            pathlib.Path(__file__).resolve().parents[1] / "script" / "todo" / "todo.py"
         ).read_text(encoding="utf-8")
         self.assertIn("--lan-cleartext", todo)
         self.assertIn("mobile_lan_cleartext_ask", todo)
@@ -502,8 +493,7 @@ class TestTheRealBundle(unittest.TestCase):
             # Pas de « relative_to » : il lève quand le chemin sort du
             # dépôt, et une erreur n'est pas un « ignoré ».
             raise unittest.SkipTest(
-                "mobile/erplibre_home_mobile absent :"
-                " ./mobile/install_mobile_dev.sh"
+                "mobile/erplibre_home_mobile absent : ./mobile/install_mobile_dev.sh"
             )
         cls.repos = MOBILE / "dist" / "repos"
         manifeste = cls.repos / "manifest.json"
@@ -543,8 +533,7 @@ class TestTheRealBundle(unittest.TestCase):
                 cbt.index_path(cls.repos, entree)
             except (OSError, KeyError) as exc:
                 raise unittest.SkipTest(
-                    f"paquet incomplet ({exc}) :"
-                    " relancer ./mobile/compile_and_run.sh"
+                    f"paquet incomplet ({exc}) : relancer ./mobile/compile_and_run.sh"
                 )
 
     def test_the_transfer_is_coherent(self):
@@ -579,9 +568,7 @@ class TestTheRealBundle(unittest.TestCase):
             if cbt.archive_path(self.repos, proj) is not None:
                 entries_in_apk += 1  # une archive
                 continue
-            entries_in_apk += len(
-                list((self.repos / proj["slug"]).glob("pack-*.bin"))
-            )
+            entries_in_apk += len(list((self.repos / proj["slug"]).glob("pack-*.bin")))
         self.assertGreater(files, cbt.MIN_FILES, "aucun dépôt à vérifier")
         self.assertLess(
             entries_in_apk,

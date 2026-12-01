@@ -71,9 +71,7 @@ class HelpCase(AsyncCase):
         self.cache_dir = tempfile.TemporaryDirectory()
         self.account = account_from_preset("perso", "moi@x.ca", "generic")
         self.account.cache_mode = "clear"
-        self.store = Store(
-            self.account, mode="clear", base=Path(self.cache_dir.name)
-        )
+        self.store = Store(self.account, mode="clear", base=Path(self.cache_dir.name))
         self.store.open()
         self.session = Session(self.account, self.store, None, password="x")
 
@@ -137,17 +135,13 @@ class HelpCase(AsyncCase):
             for index, line in enumerate(lines)
             if t("mail_help_notes_heading") in line
         )
-        return [
-            line.strip() for line in lines[start + 1 : end] if line.strip()
-        ]
+        return [line.strip() for line in lines[start + 1 : end] if line.strip()]
 
     def shown_bindings(self, app) -> list:
         from textual.binding import Binding
 
         return [
-            binding
-            for binding in Binding.make_bindings(app.BINDINGS)
-            if binding.show
+            binding for binding in Binding.make_bindings(app.BINDINGS) if binding.show
         ]
 
 

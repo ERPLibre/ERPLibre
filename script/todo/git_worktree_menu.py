@@ -18,9 +18,7 @@ celles des autres fichiers, elles s'appellent donc par « self. ».
 import os
 import sys
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.git import git_worktree  # noqa: E402
@@ -65,25 +63,18 @@ class GitWorktreeMenuMixin:
         worktrees = self._git_worktrees()
         if worktrees is None:
             return None
-        branche = input(
-            t("Branch of the worktree (Enter to cancel): ")
-        ).strip()
+        branche = input(t("Branch of the worktree (Enter to cancel): ")).strip()
         if not branche:
             return None
         tenue = git_worktree.worktree_de_branche(worktrees, branche)
         if tenue:
-            print(
-                f"⚠ {t('This branch is already checked out in')}"
-                f" {tenue['path']}"
-            )
+            print(f"⚠ {t('This branch is already checked out in')} {tenue['path']}")
             return None
         nouvelle = not git_worktree.branche_existe(RACINE, branche)
         base = None
         if nouvelle:
             base = (
-                input(
-                    t("New branch: start it from (Enter for master): ")
-                ).strip()
+                input(t("New branch: start it from (Enter for master): ")).strip()
                 or "master"
             )
         propose = git_worktree.chemin_propose(worktrees[0]["path"], branche)
@@ -95,13 +86,9 @@ class GitWorktreeMenuMixin:
             return None
         print(
             "   $ git "
-            + " ".join(
-                git_worktree.commande_creer(chemin, branche, base, nouvelle)
-            )
+            + " ".join(git_worktree.commande_creer(chemin, branche, base, nouvelle))
         )
-        code, message = git_worktree.creer(
-            RACINE, chemin, branche, base, nouvelle
-        )
+        code, message = git_worktree.creer(RACINE, chemin, branche, base, nouvelle)
         if code:
             print(f"❌ {message}")
             return None
@@ -138,21 +125,13 @@ class GitWorktreeMenuMixin:
         if choisi is None:
             return False
         chemin = choisi["path"]
-        modifies = (
-            git_worktree.fichiers_modifies(chemin) if choisi["existe"] else 0
-        )
-        if not self._is_yes(
-            input(f"{t('Delete the worktree')} {chemin} ? (y/N) : ")
-        ):
+        modifies = git_worktree.fichiers_modifies(chemin) if choisi["existe"] else 0
+        if not self._is_yes(input(f"{t('Delete the worktree')} {chemin} ? (y/N) : ")):
             print(t("Nothing to do."))
             return False
         forcer = False
         if modifies or choisi["locked"]:
-            raison = (
-                f"{modifies} {t('modified files')}"
-                if modifies
-                else t("locked")
-            )
+            raison = f"{modifies} {t('modified files')}" if modifies else t("locked")
             print(f"⚠ {chemin} : {raison}")
             forcer = self._is_yes(
                 input(t("These changes will be LOST. Delete anyway? (y/N): "))

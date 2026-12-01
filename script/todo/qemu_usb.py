@@ -150,9 +150,7 @@ _KNOWN_NS = {
 }
 
 _HEX4 = re.compile(r"^(?:0x)?([0-9a-fA-F]{1,4})$")
-_VIDPID = re.compile(
-    r"^\s*(?:0x)?([0-9a-fA-F]{4}):(?:0x)?([0-9a-fA-F]{4})\s*$"
-)
+_VIDPID = re.compile(r"^\s*(?:0x)?([0-9a-fA-F]{4}):(?:0x)?([0-9a-fA-F]{4})\s*$")
 _BUSDEV = re.compile(r"^\s*(\d{1,3})\.(\d{1,3})\s*$")
 # Nom sysfs d'un périphérique USB : bus-port[.port…]. Les interfaces
 # (« 3-2:1.0 ») et les racines (« usb3 ») n'y répondent pas, et aucun « / »
@@ -272,10 +270,7 @@ def read_usb_device(sysname: str, sysfs_root: str = "/sys"):
 def is_usable(dev: dict) -> bool:
     """Faux pour un concentrateur racine (1d6b) ou un concentrateur
     (bDeviceClass 09) : passer l'un ou l'autre ne mène à rien."""
-    return (
-        dev.get("vid") != ROOT_HUB_VENDOR
-        and dev.get("device_class") != HUB_CLASS
-    )
+    return dev.get("vid") != ROOT_HUB_VENDOR and dev.get("device_class") != HUB_CLASS
 
 
 def sort_devices(devs):
@@ -327,9 +322,7 @@ def parse_selector(text):
     return None
 
 
-def find_devices(
-    devs, vid=None, pid=None, serial=None, bus=None, dev=None
-) -> list:
+def find_devices(devs, vid=None, pid=None, serial=None, bus=None, dev=None) -> list:
     """Les périphériques de `devs` qui répondent à tous les critères
     donnés (None = indifférent), dans l'ordre de `devs`."""
     vid, pid = norm_hex(vid) if vid else None, norm_hex(pid) if pid else None
@@ -425,9 +418,7 @@ def hostdev_xml(vid=None, pid=None, bus=None, dev=None, optional=True) -> str:
 
 
 def _root(domain_xml):
-    if domain_xml is None or (
-        isinstance(domain_xml, str) and not domain_xml.strip()
-    ):
+    if domain_xml is None or (isinstance(domain_xml, str) and not domain_xml.strip()):
         return None
     try:
         return ET.fromstring(domain_xml)
@@ -482,12 +473,8 @@ def usb_state(domain_xml) -> dict:
         addr = src.find("address")
         state["hostdevs"].append(
             {
-                "vid": norm_hex(vendor.get("id"))
-                if vendor is not None
-                else "",
-                "pid": (
-                    norm_hex(product.get("id")) if product is not None else ""
-                ),
+                "vid": norm_hex(vendor.get("id")) if vendor is not None else "",
+                "pid": (norm_hex(product.get("id")) if product is not None else ""),
                 "bus": _int(addr.get("bus")) if addr is not None else None,
                 "dev": _int(addr.get("device")) if addr is not None else None,
                 "startup_policy": src.get("startupPolicy", ""),
@@ -644,13 +631,9 @@ def usb_plan(
         want.get("vid"), want.get("pid"), want.get("bus"), want.get("dev")
     )
     if action == "attach":
-        what = t("Attach {device} to {domain}").format(
-            device=label, domain=domain
-        )
+        what = t("Attach {device} to {domain}").format(device=label, domain=domain)
     else:
-        what = t("Detach {device} from {domain}").format(
-            device=label, domain=domain
-        )
+        what = t("Detach {device} from {domain}").format(device=label, domain=domain)
     plan = []
     views = []
     if live:
@@ -672,9 +655,7 @@ def usb_plan(
             if present:
                 plan.append({**entry, "skip": t("already attached")})
             elif not state["usb_controllers"]:
-                plan.append(
-                    {**entry, "skip": t("the VM has no USB controller")}
-                )
+                plan.append({**entry, "skip": t("the VM has no USB controller")})
             elif not has_usb_controller(state):
                 plan.append(
                     {
@@ -688,8 +669,7 @@ def usb_plan(
                         {
                             **entry,
                             "what": t(
-                                "Detach empty placeholder {device} from"
-                                " {domain}"
+                                "Detach empty placeholder {device} from {domain}"
                             ).format(
                                 device=device_id(h["vid"], h["pid"]),
                                 domain=domain,
@@ -702,9 +682,7 @@ def usb_plan(
                                 XML_PLACEHOLDER,
                                 flag,
                             ),
-                            "xml": hostdev_xml(
-                                h["vid"], h["pid"], optional=False
-                            ),
+                            "xml": hostdev_xml(h["vid"], h["pid"], optional=False),
                         }
                     )
                 plan.append(
@@ -771,9 +749,7 @@ def restart_plan(
             device=device_id(attach_want.get("vid"), attach_want.get("pid")),
             domain=domain,
         )
-        return [
-            {"what": what, "view": "live", "skip": t("the VM is not running")}
-        ], []
+        return [{"what": what, "view": "live", "skip": t("the VM is not running")}], []
     state = live_state or usb_state(None)
     detach = usb_plan(
         state,
@@ -787,9 +763,7 @@ def restart_plan(
     )
     after = dict(
         state,
-        hostdevs=[
-            h for h in state["hostdevs"] if not _matches(h, detach_want)
-        ],
+        hostdevs=[h for h in state["hostdevs"] if not _matches(h, detach_want)],
     )
     attach = usb_plan(
         after,
@@ -878,9 +852,7 @@ def _after_last(devices, tag):
     return idx
 
 
-def spice_usbredir_xml(
-    domain_xml: str, redir_slots: int = 2, allow_vendors=None
-):
+def spice_usbredir_xml(domain_xml: str, redir_slots: int = 2, allow_vendors=None):
     """Le XML du domaine avec la redirection USB SPICE, et la liste des
     changements (textes lisibles). Idempotent : sur un XML déjà prêt,
     rend le XML d'entrée inchangé et une liste vide.
@@ -919,9 +891,7 @@ def spice_usbredir_xml(
 
     graphics = devices.findall("graphics")
     spice = [g for g in graphics if g.get("type") == "spice"]
-    first_index = (
-        list(devices).index(graphics[0]) if graphics else len(devices)
-    )
+    first_index = list(devices).index(graphics[0]) if graphics else len(devices)
     if not spice:
         g = ET.Element(
             "graphics",
@@ -931,9 +901,7 @@ def spice_usbredir_xml(
         # SPICE ajouté : sans lui, tout compte local de l'hôte ouvrirait
         # la console que le VNC protège. Le XML doit donc venir de
         # dumpxml --security-info (dumpxml_argv), qui le révèle.
-        secret = next(
-            (x.get("passwd") for x in graphics if x.get("passwd")), ""
-        )
+        secret = next((x.get("passwd") for x in graphics if x.get("passwd")), "")
         if secret:
             g.set("passwd", secret)
         ET.SubElement(g, "listen", {"type": "address", "address": "127.0.0.1"})
@@ -968,9 +936,7 @@ def spice_usbredir_xml(
         )
         _insert(devices, _after_last(devices, "controller"), c)
         changes.append(
-            t("Add a USB controller ({model})").format(
-                model=USB_CONTROLLER_MODEL
-            )
+            t("Add a USB controller ({model})").format(model=USB_CONTROLLER_MODEL)
         )
     elif not any(c.get("model") != "none" for c in controllers):
         controllers[0].set("model", USB_CONTROLLER_MODEL)
@@ -996,13 +962,10 @@ def spice_usbredir_xml(
             idx = _after_last(devices, "video")
         _insert(devices, idx, r)
     if missing:
-        changes.append(
-            t("Add {n} SPICE USB redirection slot(s)").format(n=missing)
-        )
+        changes.append(t("Add {n} SPICE USB redirection slot(s)").format(n=missing))
 
     has_channel = any(
-        ch.find("target") is not None
-        and ch.find("target").get("name") == SPICE_CHANNEL
+        ch.find("target") is not None and ch.find("target").get("name") == SPICE_CHANNEL
         for ch in devices.findall("channel[@type='spicevmc']")
     )
     if not has_channel:
@@ -1053,9 +1016,9 @@ def spice_usbredir_xml(
                     ET.SubElement(f, "usbdev", rule)
                 _insert(devices, idx, f)
                 changes.append(
-                    t(
-                        "Restrict USB redirection to vendor(s) {vendors}"
-                    ).format(vendors=", ".join(vendors))
+                    t("Restrict USB redirection to vendor(s) {vendors}").format(
+                        vendors=", ".join(vendors)
+                    )
                 )
             else:
                 changes.append(t("Remove the USB redirection filter"))
@@ -1342,11 +1305,7 @@ def reattach_plan(
     for h in state["hostdevs"]:
         if (h["vid"], h["pid"]) != (dev["vid"], dev["pid"]):
             continue
-        if (
-            h["bus"] is None
-            or h.get("missing")
-            or (h["bus"], h["dev"]) in plugged
-        ):
+        if h["bus"] is None or h.get("missing") or (h["bus"], h["dev"]) in plugged:
             continue
         plan.append(
             {
@@ -1396,9 +1355,7 @@ def unplug_targets(entries, vid) -> list:
         if not e or e["vid"] != vid:
             continue
         key = (e.get("uri") or DEFAULT_URI, e["domain"])
-        target = out.setdefault(
-            key, {"domain": key[1], "uri": key[0], "pairs": set()}
-        )
+        target = out.setdefault(key, {"domain": key[1], "uri": key[0], "pairs": set()})
         target["pairs"].add((e["vid"], e["pid"]))
     return list(out.values())
 

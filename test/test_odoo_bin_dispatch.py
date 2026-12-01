@@ -149,9 +149,7 @@ class TestOdoo14Traduit(BancTest):
     def test_theme_apply_passe_par_le_shell(self):
         res = self.banc.lancer("theme", "apply", "-d", "b", "theme_bidon")
         self.assertEqual(0, res.returncode, res.stderr)
-        self.assertEqual(
-            [["shell", "--no-http", "-d", "b"]], self.banc.argv_odoo(res)
-        )
+        self.assertEqual([["shell", "--no-http", "-d", "b"]], self.banc.argv_odoo(res))
         self.assertIn("THEME:theme_bidon", res.stdout)
         self.assertIn("STDIN:import os", res.stdout)
 
@@ -163,14 +161,10 @@ class TestOdoo14Traduit(BancTest):
 
     def test_une_option_serveur_passe_telle_quelle(self):
         res = self.banc.lancer("--stop-after-init", "-d", "b")
-        self.assertEqual(
-            [["--stop-after-init", "-d", "b"]], self.banc.argv_odoo(res)
-        )
+        self.assertEqual([["--stop-after-init", "-d", "b"]], self.banc.argv_odoo(res))
 
     def test_la_variable_court_circuite_la_traduction(self):
-        res = self.banc.lancer(
-            "db", "--list", env={"ERPLIBRE_ODOO_CLI_LEGACY": "1"}
-        )
+        res = self.banc.lancer("db", "--list", env={"ERPLIBRE_ODOO_CLI_LEGACY": "1"})
         self.assertEqual([["db", "--list"]], self.banc.argv_odoo(res))
 
     def test_une_erreur_d_usage_sort_en_2(self):
@@ -289,9 +283,7 @@ class TestCoeurOcbSansModule(BancTest):
         )
 
     def test_la_variable_court_circuite_le_refus(self):
-        res = self.banc.lancer(
-            "db", "--list", env={"ERPLIBRE_ODOO_CLI_LEGACY": "1"}
-        )
+        res = self.banc.lancer("db", "--list", env={"ERPLIBRE_ODOO_CLI_LEGACY": "1"})
         self.assertEqual([["db", "--list"]], self.banc.argv_odoo(res))
 
 

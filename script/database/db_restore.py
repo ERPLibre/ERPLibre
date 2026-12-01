@@ -23,9 +23,7 @@ import uuid
 import zipfile
 from subprocess import check_output
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from script.database import pg_connexion  # noqa: E402
 from script.execute.execute import redact_secrets
@@ -178,9 +176,7 @@ def ask_master_password(arg_base, essais=MAX_ESSAIS_MOT_DE_PASSE):
             return None
         restants = essais - tour
         if restants:
-            _logger.warning(
-                f"Master password refused, {restants} attempt(s) left."
-            )
+            _logger.warning(f"Master password refused, {restants} attempt(s) left.")
     _logger.error("Master password refused too many times.")
     return None
 
@@ -601,9 +597,7 @@ def type_systeme_fichiers(chemin, mounts="/proc/mounts"):
         champs = ligne.split()
         if len(champs) < 3:
             continue
-        point = re.sub(
-            r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), champs[1]
-        )
+        point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), champs[1])
         dedans = point == "/" or reel == point or reel.startswith(point + "/")
         if dedans and (meilleur is None or len(point) >= len(meilleur)):
             meilleur, trouve = point, champs[2]
@@ -632,8 +626,7 @@ def membres_extraits(chemin_zip):
         return [
             (info.filename, info.file_size)
             for info in archive.infolist()
-            if info.filename == "dump.sql"
-            or info.filename.startswith("filestore/")
+            if info.filename == "dump.sql" or info.filename.startswith("filestore/")
         ]
 
 
@@ -784,9 +777,7 @@ class Verrou:
         dossier = os.path.join(dossier_travail(), "verrous")
         os.makedirs(dossier, exist_ok=True)
         self.database = database
-        self.chemin = os.path.join(
-            dossier, database.replace(os.sep, "_") + ".lock"
-        )
+        self.chemin = os.path.join(dossier, database.replace(os.sep, "_") + ".lock")
         self.fichier = None
 
     def __enter__(self):
@@ -972,9 +963,7 @@ class RepereManqueDePlace:
             CADRES_EXTRACTION
         ):
             self.dans_extraction = True
-        elif self.dans_extraction and any(
-            motif in ligne for motif in MANQUE_DE_PLACE
-        ):
+        elif self.dans_extraction and any(motif in ligne for motif in MANQUE_DE_PLACE):
             self.vu = True
 
 
@@ -1048,9 +1037,7 @@ def conseil_tmpdir(temporaire):
         f"     TMPDIR={repli} {commande}",
     ]
     if os.environ.get("MAKELEVEL"):
-        lignes.append(
-            f"   ou, devant la même cible : TMPDIR={repli} make <cible>"
-        )
+        lignes.append(f"   ou, devant la même cible : TMPDIR={repli} make <cible>")
     return lignes
 
 
@@ -1078,14 +1065,11 @@ def echec_restauration(
     quoi faire.
     """
     temporaire = (env or {}).get("TMPDIR") or tempfile.gettempdir()
-    lignes = [
-        f"❌ La restauration de {image} dans {database} a échoué : {cause}."
-    ]
+    lignes = [f"❌ La restauration de {image} dans {database} a échoué : {cause}."]
     a_supprimer = f"   Avant de relancer : ./odoo_bin.sh db drop {database}"
     if existait:
         lignes.append(
-            f"   {database} existait avant ce passage : elle est laissée"
-            " telle quelle."
+            f"   {database} existait avant ce passage : elle est laissée telle quelle."
         )
     elif base_existe(database) is False:
         lignes.append(
@@ -1104,9 +1088,7 @@ def echec_restauration(
             lignes.append(f"   La base {database} existe encore.")
             lignes.append(a_supprimer)
         else:
-            lignes.append(
-                f"   Impossible de vérifier que {database} a disparu."
-            )
+            lignes.append(f"   Impossible de vérifier que {database} a disparu.")
             lignes.append(a_supprimer)
     if manque_de_place:
         lignes.extend(conseil_tmpdir(temporaire))
@@ -1155,9 +1137,7 @@ def restaurer(arg_base, image, database, neutralize=False):
     try:
         code, manque_de_place = charger(arg.split(" "), env)
     except KeyboardInterrupt:
-        echec_restauration(
-            arg_base, image, database, existait, env, "interrompue"
-        )
+        echec_restauration(arg_base, image, database, existait, env, "interrompue")
     if code:
         echec_restauration(
             arg_base,
@@ -1233,9 +1213,7 @@ def restore_or_clone(config, arg_base, cache_database):
     « open » du même verrou en est un autre.
     """
     if config.ignore_cache:
-        _logger.info(
-            f"## Restoring {config.image} to database {config.database} ##"
-        )
+        _logger.info(f"## Restoring {config.image} to database {config.database} ##")
         restaurer(
             arg_base,
             config.image,
@@ -1249,8 +1227,7 @@ def restore_or_clone(config, arg_base, cache_database):
         verrou.prendre(exclusif=False)
         lst_db_cache = get_list_db_cache(arg_base)[1]
         pret = (
-            cache_database in lst_db_cache
-            and est_chargee(cache_database) is not False
+            cache_database in lst_db_cache and est_chargee(cache_database) is not False
         )
         if not pret:
             verrou.prendre(exclusif=True)
@@ -1259,8 +1236,7 @@ def restore_or_clone(config, arg_base, cache_database):
                 arg_base, cache_database
             ):
                 _logger.info(
-                    f"## Create cache {cache_database} from image"
-                    f" {config.image} ##"
+                    f"## Create cache {cache_database} from image {config.image} ##"
                 )
                 restaurer(arg_base, config.image, cache_database)
                 verify_filestore(cache_database, config.image)
@@ -1306,9 +1282,7 @@ def restaurer_cible(config, arg_base):
     """
     cache_database = nom_cache(config.image)
     if cache_database is None and not config.ignore_cache:
-        _logger.info(
-            f"## {config.image} est un chemin : restauré sans cache ##"
-        )
+        _logger.info(f"## {config.image} est un chemin : restauré sans cache ##")
         config.ignore_cache = True
     if config.database == cache_database:
         raise SystemExit(

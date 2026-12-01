@@ -73,9 +73,7 @@ class TestGabarits(unittest.TestCase):
             for ligne in texte.splitlines():
                 if ligne.startswith("#") or not ligne.strip():
                     continue
-                self.assertNotRegex(
-                    ligne, r"@[A-Z_]+@", "%s : %s" % (unite, ligne)
-                )
+                self.assertNotRegex(ligne, r"@[A-Z_]+@", "%s : %s" % (unite, ligne))
 
     def test_un_jeton_inconnu_leve_au_lieu_de_passer(self):
         with mock.patch.object(service, "valeurs", return_value={}):
@@ -163,9 +161,7 @@ class TestEnvironnement(unittest.TestCase):
         ERPLIBRE_SMS_URL : deux noms pour un seul serveur, et deux valeurs
         differentes enverraient les appels et les SMS a deux endroits."""
         valeurs = service.valeurs_environnement()
-        self.assertEqual(
-            valeurs["ERPLIBRE_ODOO_URL"], valeurs["ERPLIBRE_SMS_URL"]
-        )
+        self.assertEqual(valeurs["ERPLIBRE_ODOO_URL"], valeurs["ERPLIBRE_SMS_URL"])
 
     def test_une_valeur_absente_refuse_la_pose(self):
         """Poser un fichier incomplet donnerait un service qui demarre et ne
@@ -185,9 +181,7 @@ class TestEnvironnement(unittest.TestCase):
         pret ou d'inventer un secret qu'Odoo ne partage pas."""
         chemin = spec.chemin_secret("modem")
         chemin.unlink()
-        self.addCleanup(
-            chemin.write_text, SECRET_INVENTE + "\n", encoding="utf-8"
-        )
+        self.addCleanup(chemin.write_text, SECRET_INVENTE + "\n", encoding="utf-8")
         self.assertEqual(
             service.variables_manquantes(service.AGENT),
             ["ERPLIBRE_SMS_HMAC_SECRET"],
@@ -273,9 +267,7 @@ class TestSoftphoneOdoo(unittest.TestCase):
         self.soft = softphone
 
     def test_le_serveur_se_retrouve_au_lieu_de_se_dedoubler(self):
-        script = self.soft.render_setup_script(
-            "1001", "secret", "127.0.0.1:8189"
-        )
+        script = self.soft.render_setup_script("1001", "secret", "127.0.0.1:8189")
         self.assertIn("search(", script)
         self.assertIn("pbx.write(valeurs)", script)
 
@@ -330,18 +322,14 @@ class TestPoseConditionnee(unittest.TestCase):
         # `poser` appelle subprocess.run sans passer par `_run` : c'est lui
         # qu'on remplace, sinon un sudo echappe au test.
         with (
-            mock.patch.object(
-                service, "environnement_pose", return_value=False
-            ),
+            mock.patch.object(service, "environnement_pose", return_value=False),
             mock.patch.object(service.subprocess, "run") as lance,
         ):
             for unite in service.UNITES:
                 ok, detail = service.poser(unite)
                 self.assertFalse(ok, unite)
                 self.assertIn(service.CHEMIN_ENV, detail)
-        self.assertEqual(
-            lance.call_args_list, [], "rien ne doit avoir ete lance"
-        )
+        self.assertEqual(lance.call_args_list, [], "rien ne doit avoir ete lance")
 
     def test_les_valeurs_disponibles_ne_suffisent_pas(self):
         """C'est le FICHIER que systemd lira, pas l'etat du poste : les
@@ -359,9 +347,7 @@ class TestPoseConditionnee(unittest.TestCase):
             mock.patch.object(
                 service, "valeurs_environnement", return_value=disponibles
             ),
-            mock.patch.object(
-                service, "environnement_pose", return_value=False
-            ),
+            mock.patch.object(service, "environnement_pose", return_value=False),
             mock.patch.object(service.subprocess, "run") as lance,
         ):
             self.assertEqual(service.variables_manquantes(service.AGENT), [])

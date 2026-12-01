@@ -96,9 +96,7 @@ class TestTheReport(unittest.TestCase):
     def setUp(self):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def finding(self, **override):
@@ -144,9 +142,7 @@ class TestTheDiff(unittest.TestCase):
     def setUp(self):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def finding(self, **override):
@@ -186,9 +182,7 @@ class TestThePrompt(unittest.TestCase):
     def setUp(self):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def finding(self):
@@ -212,9 +206,7 @@ class TestThePrompt(unittest.TestCase):
         seq = iter(answers)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            wrote = scss.prompt(
-                [self.finding()], "db", ask=lambda prompt: next(seq)
-            )
+            wrote = scss.prompt([self.finding()], "db", ask=lambda prompt: next(seq))
         return wrote, out.getvalue()
 
     def test_enter_writes_nothing(self):
@@ -337,9 +329,7 @@ class TestTheFixCannotRunTooEarly(unittest.TestCase):
     def setUp(self):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def test_a_version_without_reset_asset_is_refused(self):

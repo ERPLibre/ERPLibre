@@ -18,9 +18,7 @@ import sys
 import unittest
 from contextlib import redirect_stdout
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.odoo.migration import check_hidden_models as check  # noqa: E402
 from script.todo import todo_i18n  # noqa: E402
@@ -91,9 +89,7 @@ class TestTheReport(unittest.TestCase):
         texte = "\n".join(
             check.render({"models": [], "checked": 85, "users": ["a", "b"]})
         )
-        self.assertIn(
-            todo_i18n.t("Every one of them is visible to someone."), texte
-        )
+        self.assertIn(todo_i18n.t("Every one of them is visible to someone."), texte)
 
     def test_a_finding_names_the_model_and_the_volume(self):
         rapport = {
@@ -128,12 +124,8 @@ class TestTheReport(unittest.TestCase):
         # Sans utilisateur, on ne SAIT pas. Dire « tout va bien » serait
         # un mensonge tranquille.
         texte = "\n".join(check.render({"no_user": True}))
-        self.assertIn(
-            todo_i18n.t("No internal user to test visibility with."), texte
-        )
-        self.assertNotIn(
-            todo_i18n.t("Every one of them is visible to someone."), texte
-        )
+        self.assertIn(todo_i18n.t("No internal user to test visibility with."), texte)
+        self.assertNotIn(todo_i18n.t("Every one of them is visible to someone."), texte)
 
     def test_every_translation_key_exists(self):
         with io.open(check.__file__, encoding="utf-8") as handle:
@@ -221,9 +213,7 @@ class TestTheWiring(unittest.TestCase):
         # MuK devient OCA DMS à ce palier-là et à aucun autre. Le lancer
         # partout coûterait un démarrage d'Odoo par palier pour rien.
         src = self.source()
-        self.assertIn(
-            "if next_version == 13:", src, "le garde de palier a disparu"
-        )
+        self.assertIn("if next_version == 13:", src, "le garde de palier a disparu")
         debut = src.index("if next_version == 13:")
         fin = src.index("dms_access_repair.py")
         self.assertLess(debut, fin)
@@ -283,9 +273,7 @@ class TestItDeclaresWhatItCouldNotProve(unittest.TestCase):
 
     def test_it_warns_when_every_witness_is_an_administrator(self):
         texte = self.tete(ordinary=[])
-        self.assertIn(
-            check.t("Every witness is an administrator: a model only"), texte
-        )
+        self.assertIn(check.t("Every witness is an administrator: a model only"), texte)
 
     def test_it_stays_quiet_when_one_witness_is_ordinary(self):
         self.assertNotIn(
@@ -298,9 +286,7 @@ class TestItDeclaresWhatItCouldNotProve(unittest.TestCase):
         # échappe par construction, et le taire ferait prendre son vert
         # pour une garantie.
         self.assertIn(
-            check.t(
-                "Reads ir_rule only — masking coded in Python escapes it."
-            ),
+            check.t("Reads ir_rule only — masking coded in Python escapes it."),
             self.tete(),
         )
 

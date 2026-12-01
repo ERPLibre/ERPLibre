@@ -11,9 +11,7 @@ import sys
 import git
 from unidiff import PatchSet
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 logging.basicConfig(
@@ -113,10 +111,7 @@ def main():
                                 result_target = re.split(rex, hunk.target[i])
                             else:
                                 result_target = ""
-                            if (
-                                len(result_source) > 1
-                                or len(result_target) > 1
-                            ):
+                            if len(result_source) > 1 or len(result_target) > 1:
                                 line_to_change = hunk.target_start + i - 1
                                 lst_to_write.append(
                                     (line_to_change, hunk.source[i][1:])

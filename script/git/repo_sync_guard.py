@@ -34,9 +34,7 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 try:
     from script.todo.todo_i18n import t
@@ -50,9 +48,7 @@ REPO_ROOT = os.path.normpath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 )
 LISTE_PROJETS = os.path.join(".repo", "project.list")
-MANIFESTE_LOCAL = os.path.join(
-    ".repo", "local_manifests", "erplibre_manifest.xml"
-)
+MANIFESTE_LOCAL = os.path.join(".repo", "local_manifests", "erplibre_manifest.xml")
 
 # Les noms de `repo_apply.nom_branche` (« _maj_ ») et de
 # `repo_apply.nom_par_defaut_branche` (« _avant_maj_ ») : la copie datée

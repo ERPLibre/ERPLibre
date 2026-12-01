@@ -229,16 +229,12 @@ class Transport:
 def _extrait(octets, limite=200):
     try:
         return octets.decode("utf-8", "replace")[:limite]
-    except (
-        Exception
-    ):  # pragma: no cover - une erreur ne doit pas en cacher une
+    except Exception:  # pragma: no cover - une erreur ne doit pas en cacher une
         return "<illisible>"
 
 
 def _ouvrir_http(url, corps, entetes):
-    requete = urllib.request.Request(
-        url, data=corps, headers=entetes, method="POST"
-    )
+    requete = urllib.request.Request(url, data=corps, headers=entetes, method="POST")
     try:
         with urllib.request.urlopen(requete, timeout=DELAI_HTTP) as reponse:
             return reponse.status, reponse.read()
@@ -278,9 +274,7 @@ class Etat:
     def enregistrer(self):
         dossier = os.path.dirname(self.chemin) or "."
         os.makedirs(dossier, exist_ok=True)
-        descripteur, provisoire = tempfile.mkstemp(
-            dir=dossier, prefix=".passerelle-"
-        )
+        descripteur, provisoire = tempfile.mkstemp(dir=dossier, prefix=".passerelle-")
         try:
             with os.fdopen(descripteur, "w", encoding="utf-8") as fichier:
                 json.dump(
@@ -391,9 +385,7 @@ class ModemManagerSMS:
             self.index = None
             return False, "Le modem ne repond pas."
         if etat.get("etat") not in ("registered", "connected"):
-            return False, "Modem non enregistre au reseau : %s." % etat.get(
-                "etat", "?"
-            )
+            return False, "Modem non enregistre au reseau : %s." % etat.get("etat", "?")
         return True, etat.get("operateur") or ""
 
     def envoyer(self, numero, texte):
@@ -540,9 +532,7 @@ class Passerelle:
     passer l'agent pour mort.
     """
 
-    def __init__(
-        self, transport, modem, etat, appels=None, horloge=None, dormir=None
-    ):
+    def __init__(self, transport, modem, etat, appels=None, horloge=None, dormir=None):
         self.transport = transport
         self.modem = modem
         self.etat = etat
@@ -646,9 +636,7 @@ class Passerelle:
         appels depuis zero apres un redemarrage, et deux appels distincts
         porteraient sinon le meme.
         """
-        suivi = {
-            cle: dict(valeur) for cle, valeur in self.etat.appels_vus.items()
-        }
+        suivi = {cle: dict(valeur) for cle, valeur in self.etat.appels_vus.items()}
         observes = self.modem.appels_observes()
         evenements = []
         maintenant = self.horloge()
@@ -696,9 +684,7 @@ class Passerelle:
             # connait ne nomme ce service, et en choisir une ferait croire a un
             # chiffre compte autrement.
             if etat == "ended" and connu.get("parle_a"):
-                evenement["duration"] = max(
-                    0, int(maintenant - connu["parle_a"])
-                )
+                evenement["duration"] = max(0, int(maintenant - connu["parle_a"]))
             connu["etat"] = etat
             evenements.append(evenement)
 
@@ -903,9 +889,7 @@ class Passerelle:
         desabonnement.
         """
         messages = [
-            m
-            for m in self.modem.entrants()
-            if m["id"] not in self.etat.entrants_vus
+            m for m in self.modem.entrants() if m["id"] not in self.etat.entrants_vus
         ]
         if not messages:
             return 0
@@ -913,11 +897,7 @@ class Passerelle:
             ROUTE_ENTRANTS,
             {
                 "messages": [
-                    {
-                        k: m[k]
-                        for k in ("id", "from", "body", "at")
-                        if m[k] is not None
-                    }
+                    {k: m[k] for k in ("id", "from", "body", "at") if m[k] is not None}
                     for m in messages
                 ],
             },
@@ -943,9 +923,7 @@ class Passerelle:
                 rang = min(self._echecs, len(REPOS_APRES_ECHEC) - 1)
                 attente = REPOS_APRES_ECHEC[rang]
                 self._echecs += 1
-                journal(
-                    "passerelle : %s — nouvel essai dans %s s" % (exc, attente)
-                )
+                journal("passerelle : %s — nouvel essai dans %s s" % (exc, attente))
             fait += 1
             if tours is not None and fait >= tours:
                 return fait
@@ -955,9 +933,7 @@ class Passerelle:
 
 def chemin_etat():
     """Fichier d'etat, sous le repertoire d'etat de l'utilisateur."""
-    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
-        "~/.local/state"
-    )
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
     return os.path.join(base, "erplibre", "passerelle_modem.json")
 
 

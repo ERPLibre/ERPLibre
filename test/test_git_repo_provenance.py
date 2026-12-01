@@ -157,13 +157,9 @@ class TestLireManifestes(unittest.TestCase):
     def setUp(self):
         self.dossier = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dossier, ignore_errors=True)
-        with open(
-            os.path.join(self.dossier, "git_manifest_odooX.xml"), "w"
-        ) as fh:
+        with open(os.path.join(self.dossier, "git_manifest_odooX.xml"), "w") as fh:
             fh.write(MANIFESTE_A)
-        with open(
-            os.path.join(self.dossier, "git_manifest_odooX_dev.xml"), "w"
-        ) as fh:
+        with open(os.path.join(self.dossier, "git_manifest_odooX_dev.xml"), "w") as fh:
             fh.write(MANIFESTE_DEV)
 
     def test_fusionne_les_fichiers(self):
@@ -179,9 +175,7 @@ class TestLireManifestes(unittest.TestCase):
     def test_projet_en_commentaire_ignore(self):
         """Un <project> mis en commentaire n'est pas un projet vivant."""
         _remotes, projets = repo_upgrade.lire_manifestes("X", self.dossier)
-        self.assertFalse(
-            any("mort" in (p.get("path") or "") for p in projets.values())
-        )
+        self.assertFalse(any("mort" in (p.get("path") or "") for p in projets.values()))
 
     def test_etat_declare_sans_reseau(self):
         lst = repo_upgrade.etat_forks("X", self.dossier, verifier=False)
@@ -224,9 +218,7 @@ class TestManifestesDuDepot(unittest.TestCase):
 
     def forks(self, version):
         remotes, projets = repo_upgrade.lire_manifestes(version)
-        return remotes, [
-            p for p in projets.values() if repo_upgrade.est_fork(p)
-        ]
+        return remotes, [p for p in projets.values() if repo_upgrade.est_fork(p)]
 
     def test_le_catalogue_a_ete_lu(self):
         """Sinon une liste vide ferait passer toutes les gardes."""
@@ -283,9 +275,7 @@ class TestManifestesDuDepot(unittest.TestCase):
                 ):
                     if attr in p:
                         with self.subTest(version=version, attr=attr):
-                            self.assertTrue(
-                                p[attr].strip(), f"{p.get('path')} {attr}"
-                            )
+                            self.assertTrue(p[attr].strip(), f"{p.get('path')} {attr}")
 
 
 class TestAllerRetourGenerateur(unittest.TestCase):

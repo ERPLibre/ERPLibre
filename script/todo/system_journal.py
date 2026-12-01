@@ -111,9 +111,7 @@ def argv(params, grep_ok):
     bornée par `lignes` ; avec recherche, une sortie JSON que `entrees`
     relit. Sans `--grep` disponible, le motif reste à appliquer par
     `filtrer`."""
-    return _argv(
-        params, grep_ok, "json" if params.get("recherche") else "short-iso"
-    )
+    return _argv(params, grep_ok, "json" if params.get("recherche") else "short-iso")
 
 
 def argv_lisible(params):
@@ -228,9 +226,7 @@ def regrouper(entrees):
                 g["premiere"] = t
             if g["derniere"] is None or t > g["derniere"]:
                 g["derniere"] = t
-    return sorted(
-        groupes.values(), key=lambda g: (-g["nombre"], g["programme"])
-    )
+    return sorted(groupes.values(), key=lambda g: (-g["nombre"], g["programme"]))
 
 
 # Ce que journalctl écrit, sous LC_ALL=C, à un compte hors des groupes

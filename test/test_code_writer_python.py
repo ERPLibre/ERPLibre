@@ -36,9 +36,7 @@ from pathlib import Path
 from unittest import mock
 
 RACINE = Path(__file__).resolve().parent.parent
-CIBLE = (
-    RACINE / "script" / "code_generator" / "transform_python_to_code_writer.py"
-)
+CIBLE = RACINE / "script" / "code_generator" / "transform_python_to_code_writer.py"
 
 #: Le module sous test, chargé par setUpModule.
 tp = None
@@ -140,9 +138,7 @@ class CasTransformation(unittest.TestCase):
         `verdict_tabnanny` est ce que tabnanny écrit : vide, il accepte.
         Le stdout reste lisible dans self.stdout quand main() s'arrête."""
         faux_subprocess = mock.Mock()
-        faux_subprocess.run.return_value = mock.Mock(
-            stdout=verdict_tabnanny, stderr=""
-        )
+        faux_subprocess.run.return_value = mock.Mock(stdout=verdict_tabnanny, stderr="")
         self.stdout = io.StringIO()
         with (
             mock.patch.object(sys, "argv", ["transform"] + argv),
@@ -244,9 +240,7 @@ class TestAddLine(unittest.TestCase):
 
     def test_extra_spaces_widen_the_opened_indent(self):
         tp.add_line(self.cw, "1,", 2, 1, 0, 0, 2)
-        self.assertEqual(
-            self.cw.render(), 'with cw.indent(6):\n    cw.emit("1,")\n'
-        )
+        self.assertEqual(self.cw.render(), 'with cw.indent(6):\n    cw.emit("1,")\n')
 
     def test_returning_to_an_outer_level_opens_no_block(self):
         niveau = tp.add_line(self.cw, "fin = 2", 9, 1, 3, 3, 0)
@@ -379,9 +373,7 @@ class TestMain(CasTransformation):
         produit = os.path.join(self.dossier, "generateur_demo.py")
         plainte = f"{entree} 2 '\\t    b = 1\\n'\n"
         with self.assertRaises(SystemExit) as arret:
-            self.lancer_main(
-                ["-f", entree, "-o", produit], verdict_tabnanny=plainte
-            )
+            self.lancer_main(["-f", entree, "-o", produit], verdict_tabnanny=plainte)
         self.assertEqual(arret.exception.code, 1)
         self.assertFalse(os.path.exists(produit))
 
@@ -414,12 +406,7 @@ class TestDefautsConnus(CasTransformation):
         désindentation ; la ligne suivante sans surplus revient au
         multiple de 4."""
         source = (
-            "def f():\n"
-            '    """Résumé.\n'
-            "\n"
-            "    Exemple :\n"
-            "      valeur_decalee\n"
-            '    """\n'
+            'def f():\n    """Résumé.\n\n    Exemple :\n      valeur_decalee\n    """\n'
         )
         self.assertEqual(self.aller_retour(source), source)
         source = (

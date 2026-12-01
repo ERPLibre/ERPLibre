@@ -53,9 +53,7 @@ class MoveCase(unittest.IsolatedAsyncioTestCase):
         os.environ["HOME"] = self.fake_home.name
         self.tmp = tempfile.TemporaryDirectory()
         self.account = account_from_preset("perso", "moi@x.ca", "generic")
-        self.store = Store(
-            self.account, mode="clear", base=Path(self.tmp.name)
-        )
+        self.store = Store(self.account, mode="clear", base=Path(self.tmp.name))
         self.store.open()
         self.inbox = self.store.upsert_folder("INBOX", "Boîte", "inbox")
         self.store.upsert_folder("Archives", "Archives", "archive")

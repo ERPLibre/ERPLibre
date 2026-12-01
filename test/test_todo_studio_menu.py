@@ -79,9 +79,7 @@ class LeMenuTest(StudioTest):
 
     def test_all_scenarios_run_with_the_table(self):
         self.menu("1")
-        self.assertEqual(
-            self.commandes(), [[studio_menu.STUDIO_LANCEUR, "--tui"]]
-        )
+        self.assertEqual(self.commandes(), [[studio_menu.STUDIO_LANCEUR, "--tui"]])
         # Jusqu'au bout : un Ctrl+C laisse le lanceur supprimer ses bases.
         self.assertTrue(self.lancer.call_args.kwargs["jusqu_au_bout"])
 
@@ -116,9 +114,7 @@ class LeMenuTest(StudioTest):
         """La purge demande avant de supprimer, au terminal : le tableau
         recouvrirait sa question."""
         self.menu("5")
-        self.assertEqual(
-            self.commandes(), [[studio_menu.STUDIO_LANCEUR, "--purge"]]
-        )
+        self.assertEqual(self.commandes(), [[studio_menu.STUDIO_LANCEUR, "--purge"]])
 
     def test_a_missing_launcher_runs_nothing(self):
         vide = tempfile.mkdtemp()
@@ -186,9 +182,7 @@ class TraductionsTest(unittest.TestCase):
     def test_the_test_menu_label_names_studio(self):
         libelle = todo_i18n.TRANSLATIONS["ERPLibre studio - code generator"]
         for langue in ("fr", "en"):
-            self.assertTrue(
-                re.search(r"ERPLibre studio", libelle[langue]), langue
-            )
+            self.assertTrue(re.search(r"ERPLibre studio", libelle[langue]), langue)
 
 
 if __name__ == "__main__":

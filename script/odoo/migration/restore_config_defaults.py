@@ -147,9 +147,7 @@ print({fin!r})
 
 
 def build_script(dry_run):
-    return SCRIPT.format(
-        dry="True" if dry_run else "False", debut=DEBUT, fin=FIN
-    )
+    return SCRIPT.format(dry="True" if dry_run else "False", debut=DEBUT, fin=FIN)
 
 
 def pricelist_missing(rapport, apres=False):
@@ -193,14 +191,10 @@ def render(rapport, dry_run):
     lignes = []
     if not findings(rapport):
         return [f"✅ {t('Every default configuration record is there.')}"]
-    lignes.append(
-        f"🧾 {t('Configuration records a migration never recreates')}"
-    )
+    lignes.append(f"🧾 {t('Configuration records a migration never recreates')}")
     lignes.append("")
     if pricelist_missing(rapport):
-        lignes.append(
-            f"   💲 {t('No pricelist, and the pricelist feature is on.')}"
-        )
+        lignes.append(f"   💲 {t('No pricelist, and the pricelist feature is on.')}")
         lignes.append(
             f"      {t('Every quotation opens without one: raw price, no rule.')}"
         )

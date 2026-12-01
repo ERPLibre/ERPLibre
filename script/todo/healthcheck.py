@@ -375,9 +375,7 @@ class Contexte:
                         if cle in defaut:
                             complet.setdefault(cle, defaut[cle])
                     chemin = repo_state.chemin_projet(complet)
-                    if os.path.exists(
-                        os.path.join(self.racine, chemin, ".git")
-                    ):
+                    if os.path.exists(os.path.join(self.racine, chemin, ".git")):
                         depots.append((chemin, complet))
         return depots
 
@@ -389,9 +387,7 @@ class Contexte:
         dépôts. `forme` remplace les arguments notés quand l'un d'eux varie
         d'un dépôt à l'autre."""
         cmd = ["git", "-C", depot, *args]
-        return self.lancer(
-            cmd, forme=self._forme_git(depot, args, forme), delai=delai
-        )
+        return self.lancer(cmd, forme=self._forme_git(depot, args, forme), delai=delai)
 
     def _forme_git(self, depot, args, forme=None):
         """Le texte noté pour `git -C depot args` (voir `git`)."""
@@ -497,18 +493,12 @@ class Contexte:
             if sortie.returncode:
                 return None, sortie.stderr.strip()
             noms = sortie.stdout.splitlines()
-            nouveaux = self.git(
-                depot, "ls-files", "--others", "--exclude-standard"
-            )
+            nouveaux = self.git(depot, "ls-files", "--others", "--exclude-standard")
             noms += nouveaux.stdout.splitlines()
         absolu = os.path.join(self.racine, depot)
         vus, rendus = set(), []
         for nom in noms:
-            if (
-                nom
-                and nom not in vus
-                and os.path.isfile(os.path.join(absolu, nom))
-            ):
+            if nom and nom not in vus and os.path.isfile(os.path.join(absolu, nom)):
                 vus.add(nom)
                 rendus.append(nom)
         return rendus, None
@@ -593,16 +583,12 @@ def verifier_conflits(ctx):
             if os.path.exists(os.path.join(dossier, trace))
         ]
         lignes = ctx.status(depot) or []
-        conflits = [
-            chemin_status(ligne)[1] for ligne in lignes if ligne[:2] == "u "
-        ]
+        conflits = [chemin_status(ligne)[1] for ligne in lignes if ligne[:2] == "u "]
         return sorted(set(operations)), conflits
 
     rendus = ctx.chaque_depot(examiner)
     # Noté après coup : l'ordre affiché suit celui de l'examen.
-    ctx.noter(
-        "ls <git-dir>/{" + ",".join(trace for trace, _ in OPERATIONS_GIT) + "}"
-    )
+    ctx.noter("ls <git-dir>/{" + ",".join(trace for trace, _ in OPERATIONS_GIT) + "}")
     details = []
     for depot, rendu in rendus:
         if rendu is None:
@@ -613,11 +599,7 @@ def verifier_conflits(ctx):
             texte = ", ".join(operations) or t("conflicted files")
             details.append(
                 f"{_nom_depot(depot)} : {texte}"
-                + (
-                    f" — {len(conflits)} {t('conflicted files')}"
-                    if conflits
-                    else ""
-                )
+                + (f" — {len(conflits)} {t('conflicted files')}" if conflits else "")
             )
             details += [f"   {c}" for c in conflits[:5]]
     if details:
@@ -714,9 +696,7 @@ def verifier_non_pousses(ctx):
         for nom, n, amont in branches:
             total += 1
             sans = "" if amont else f" — {t('no upstream')}"
-            details.append(
-                f"{_nom_depot(depot)} : {nom} +{n} {t('commits')}{sans}"
-            )
+            details.append(f"{_nom_depot(depot)} : {nom} +{n} {t('commits')}{sans}")
     note = t("compared with the known remote refs, without git fetch")
     if not total:
         return Resultat(
@@ -885,9 +865,7 @@ def verifier_hygiene(ctx):
         )
     trouvailles = donnees.get("findings") or []
     if not trouvailles:
-        return Resultat(
-            nom, OK, f"{donnees.get('scanned', 0)} {t('files checked')}"
-        )
+        return Resultat(nom, OK, f"{donnees.get('scanned', 0)} {t('files checked')}")
     identifiants = [f for f in trouvailles if f.get("kind") == "identifiant"]
     details = [
         f"{'🔴' if f.get('kind') == 'identifiant' else '🟡'}"
@@ -948,8 +926,7 @@ def verifier_docs(ctx):
         sortie = ctx.lancer(
             [mmg, "--yes", *bases],
             cwd=tmp,
-            forme=f"cd <tmp> && {ctx.relatif(mmg)} --yes"
-            f" <{len(bases)} .base.md>",
+            forme=f"cd <tmp> && {ctx.relatif(mmg)} --yes <{len(bases)} .base.md>",
             delai=DELAI_OUTIL,
         )
         if sortie.returncode:
@@ -1011,9 +988,7 @@ def _cible_est_le_gel(depot):
     `manifest/` : en checkout gelé, l'écart de HEAD à sa cible est alors
     son écart au gel."""
     cible = (depot.get("target") or "").lower()
-    return (
-        bool(cible) and cible == (depot.get("freeze_revision") or "").lower()
-    )
+    return bool(cible) and cible == (depot.get("freeze_revision") or "").lower()
 
 
 def _etat_affiche(depot):
@@ -1042,10 +1017,7 @@ def _ecart_gel(depot):
     head = (depot.get("head") or "")[:10]
     commit = (depot.get("freeze_revision") or "")[:10]
     libelle = ECARTS_GEL.get(alignement, alignement)
-    ligne = (
-        f"{t(libelle)} : {depot.get('path')} — "
-        f"HEAD {head}, {t('freeze')} {commit}"
-    )
+    ligne = f"{t(libelle)} : {depot.get('path')} — HEAD {head}, {t('freeze')} {commit}"
     if gel.get("ahead") is not None:
         ligne += f" (+{gel['ahead']} −{gel['behind']})"
     return ligne + _branche_extraite(depot)
@@ -1132,11 +1104,7 @@ def verifier_manifeste(ctx):
             if affiche != etat:
                 ligne += f" · {t('freeze')} {depot['freeze_revision'][:10]}"
             ligne += _branche_extraite(depot)
-            if (
-                etat in ETATS_MESURES
-                and depot.get("ahead")
-                and depot.get("head")
-            ):
+            if etat in ETATS_MESURES and depot.get("ahead") and depot.get("head"):
                 n = _compter_non_pousses(ctx, depot, depot["head"])
                 ligne += _marque_non_pousses(n)
             if depot.get("error"):
@@ -1188,9 +1156,7 @@ def verifier_manifeste(ctx):
             ),
         )
     if details:
-        return Resultat(
-            nom, ALERTE, resume, _limiter(details), resolutions=resolutions
-        )
+        return Resultat(nom, ALERTE, resume, _limiter(details), resolutions=resolutions)
     return Resultat(nom, OK, resume, resolutions=resolutions)
 
 
@@ -1322,8 +1288,7 @@ def resolutions_gel(ctx, depots, gele):
         resolutions.append(
             Resolution(
                 freeze_resolution.MAJ_GEL,
-                f"🧊 {t('Update the freeze to HEAD:')} {len(maj)}"
-                f" {t('repositories')}",
+                f"🧊 {t('Update the freeze to HEAD:')} {len(maj)} {t('repositories')}",
                 [
                     t(
                         "HEAD carries commits the freeze lacks, or the repository has no freeze yet: the freeze moves to HEAD in the manifest that declares the repository, manifest/ or private/manifest/, for each HEAD already pushed; the others are named with the push to make first."
@@ -1338,8 +1303,7 @@ def resolutions_gel(ctx, depots, gele):
         resolutions.append(
             Resolution(
                 VOIR_MODIFS,
-                f"📝 {t('Show the modified files:')} {len(sales)}"
-                f" {t('repositories')}",
+                f"📝 {t('Show the modified files:')} {len(sales)} {t('repositories')}",
                 [
                     t(
                         "Skipped, modified files: commit or stash them, then run the check again."
@@ -1370,9 +1334,7 @@ def resolutions_gel(ctx, depots, gele):
                 + comparer(decales),
             )
         )
-    a_la_main = [
-        d for d in classes[freeze_resolution.MANUELS] if d not in decales
-    ]
+    a_la_main = [d for d in classes[freeze_resolution.MANUELS] if d not in decales]
     if a_la_main:
         resolutions.append(
             Resolution(
@@ -1439,10 +1401,7 @@ def verifier_branches(ctx):
                     "--count",
                     f"HEAD...{sha}",
                 ],
-                forme=(
-                    "git -C <dépôt> rev-list --left-right --count"
-                    " HEAD...<branche>"
-                ),
+                forme=("git -C <dépôt> rev-list --left-right --count HEAD...<branche>"),
             )
             try:
                 seul_head, seul_branche = map(int, compte.stdout.split())
@@ -1465,15 +1424,12 @@ def verifier_branches(ctx):
                     f"{depot['path']} : {branche} (+{plus} −{moins}){fin}"
                 )
             else:
-                en_retard.append(
-                    f"{depot['path']} : {branche} (+0 −{moins}){fin}"
-                )
+                en_retard.append(f"{depot['path']} : {branche} (+0 −{moins}){fin}")
     if not avec_travail and not en_retard:
         return Resultat(
             nom,
             OK,
-            f"{len(depots)} {t('repositories')},"
-            f" {t('no local branch off HEAD')}",
+            f"{len(depots)} {t('repositories')}, {t('no local branch off HEAD')}",
         )
     morceaux = []
     if avec_travail:
@@ -1545,9 +1501,7 @@ def verifier_venv(ctx):
         return Resultat(nom, ECHEC, f"{venv} {t('missing or broken')}")
     obtenu = (sortie.stdout or sortie.stderr).strip()
     if attendu and obtenu != f"Python {attendu}":
-        return Resultat(
-            nom, ALERTE, f"{venv} : {obtenu}, {t('expected')} {attendu}"
-        )
+        return Resultat(nom, ALERTE, f"{venv} : {obtenu}, {t('expected')} {attendu}")
     return Resultat(nom, OK, f"{venv} · {obtenu}")
 
 
@@ -1572,8 +1526,7 @@ def remplacant(version, cles):
 
     def python(cle):
         return tuple(
-            int(n) if n.isdigit() else 0
-            for n in cle.split("_python", 1)[-1].split(".")
+            int(n) if n.isdigit() else 0 for n in cle.split("_python", 1)[-1].split(".")
         )
 
     candidates = [c for c in cles if c.split("_python", 1)[0] == odoo]
@@ -1624,15 +1577,13 @@ def _ecarts_venv(ctx, choix):
             return rendu
         rendu["ecarts"] += [f"{t('Missing')} {e}" for e in etat["manquantes"]]
         rendu["ecarts"] += [
-            f"{t('Out of bounds')} {e['exigence']}"
-            f" ({t('installed')} {e['installee']})"
+            f"{t('Out of bounds')} {e['exigence']} ({t('installed')} {e['installee']})"
             for e in etat["hors_bornes"]
         ]
         rendu["de_trop"] = [tuple(paire) for paire in etat["de_trop"]]
         if etat["de_trop"]:
             rendu["info"].append(
-                f"{len(etat['de_trop'])}"
-                f" {t('installed but required by nothing')}"
+                f"{len(etat['de_trop'])} {t('installed but required by nothing')}"
             )
         return rendu
 
@@ -1644,9 +1595,7 @@ def _ecarts_venv(ctx, choix):
         rendu["obsolete"] = True
         rendu["remplacant"] = remplacant(version, cles)
         rendu["erreur"] = t("obsolete, not in the catalogue") + (
-            f" — {t('Odoo uses')} {rendu['remplacant']}"
-            if rendu["remplacant"]
-            else ""
+            f" — {t('Odoo uses')} {rendu['remplacant']}" if rendu["remplacant"] else ""
         )
         return rendu
     c = drift.chemins(version)
@@ -1655,9 +1604,7 @@ def _ecarts_venv(ctx, choix):
             rendu["erreur"] = f"{t('missing:')} {fichier}"
             return rendu
     if choix["active"]:
-        simulation = drift.simuler(
-            ctx.racine, version, executer=noter_et_lancer
-        )
+        simulation = drift.simuler(ctx.racine, version, executer=noter_et_lancer)
     else:
         with drift.projet_temporaire(ctx.racine, version) as projet:
             simulation = drift.simuler(
@@ -1696,9 +1643,7 @@ def verifier_dependances_venvs(ctx):
     candidats = drift.venvs(ctx.racine, active=active)
     if not candidats:
         return Resultat(nom, SAUTE, t("no venv"))
-    rendus = ctx.en_parallele(
-        lambda c: _ecarts_venv(ctx, c), candidats, max_workers=4
-    )
+    rendus = ctx.en_parallele(lambda c: _ecarts_venv(ctx, c), candidats, max_workers=4)
     details, a_jour, obsoletes, de_trop = [], [], [], []
     for choix, rendu in zip(candidats, rendus):
         if rendu["erreur"]:
@@ -1773,10 +1718,7 @@ def verifier_dependances_venvs(ctx):
                     t(
                         "Installed in the tooling venv, required by no requirement nor by their dependencies: an installation never removes them. The chosen ones are uninstalled with pip."
                     ),
-                    "   "
-                    + ", ".join(
-                        f"{p['paquet']} {p['version']}" for p in de_trop
-                    ),
+                    "   " + ", ".join(f"{p['paquet']} {p['version']}" for p in de_trop),
                 ],
                 de_trop,
             )
@@ -1918,9 +1860,7 @@ def verifier_odoo(ctx):
     un Odoo arrêté n'est pas un défaut."""
     port = _config_odoo(ctx).get("http_port", "8069")
     nom = f"{titre(verifier_odoo)} ({port})"
-    ctx.noter(
-        f"python3 -c 'socket.create_connection((\"localhost\", {port}))'"
-    )
+    ctx.noter(f"python3 -c 'socket.create_connection((\"localhost\", {port}))'")
     if _port_ouvert("localhost", port):
         return Resultat(nom, INFO, t("listening"))
     return Resultat(nom, INFO, t("not running"))
@@ -2018,9 +1958,7 @@ def verifier_commandes_claude(ctx):
     a_jour = t("up to date")
     hors_depot = t("not in the repository")
     details, a_deployer, fautives = [], [], 0
-    ctx.noter(
-        f"diff ~/.claude/commands/<{t('name')}>.md conf/<{t('template')}>"
-    )
+    ctx.noter(f"diff ~/.claude/commands/<{t('name')}>.md conf/<{t('template')}>")
     for commande, gabarit in sorted(ctx.commandes_claude.items()):
         deploye = os.path.join(dossier, f"{commande}.md")
         source = os.path.join(ctx.racine, "conf", gabarit)
@@ -2030,13 +1968,9 @@ def verifier_commandes_claude(ctx):
         fautives += 1
         details.append(f"/{commande} : {etat}")
         if etat != hors_depot:
-            a_deployer.append(
-                {"commande": commande, "gabarit": gabarit, "etat": etat}
-            )
+            a_deployer.append({"commande": commande, "gabarit": gabarit, "etat": etat})
     if not fautives:
-        return Resultat(
-            nom, OK, f"{len(ctx.commandes_claude)} {t('up to date')}"
-        )
+        return Resultat(nom, OK, f"{len(ctx.commandes_claude)} {t('up to date')}")
     resolutions = []
     if a_deployer:
         resolutions.append(
@@ -2089,11 +2023,7 @@ def verifier_skills_odoo(ctx):
         ["bash", SCRIPT_SKILLS_ODOO, "--status"],
         forme=f"{SCRIPT_SKILLS_ODOO} --status",
     )
-    lignes = [
-        ligne
-        for ligne in (sortie.stdout + sortie.stderr).splitlines()
-        if ligne
-    ]
+    lignes = [ligne for ligne in (sortie.stdout + sortie.stderr).splitlines() if ligne]
     if sortie.returncode == 0:
         return Resultat(nom, OK, lignes[-1] if lignes else t("installed"))
     if sortie.returncode == 3:
@@ -2194,11 +2124,7 @@ def verifier_journaux(ctx):
     # dit si ce que le TODO montre y arrive aussi.
     courant = todo_journal.session_en_cours()
     if courant:
-        copie = (
-            t("display copied")
-            if courant["affichage"]
-            else t("display not copied")
-        )
+        copie = t("display copied") if courant["affichage"] else t("display not copied")
         details.append(f"{t('current session:')} {courant['nom']} ({copie})")
     # Les bits « groupe » et « autres » : ni le dossier ni un journal ne
     # doivent en porter.
@@ -2210,20 +2136,14 @@ def verifier_journaux(ctx):
     ctx.noter("todo_journal.secrets_suspects(<journal>)")
     suspects = []
     for _date, nom_journal, _fiche in journaux:
-        for numero, nature in todo_journal.analyser(
-            os.path.join(dossier, nom_journal)
-        ):
+        for numero, nature in todo_journal.analyser(os.path.join(dossier, nom_journal)):
             suspects.append(f"{nom_journal}:{numero} — {t(nature)}")
     if suspects:
         details.append(f"{t('Possible secrets:')} {len(suspects)}")
         details += _limiter(suspects)
-        details.append(
-            t("Delete these logs, or teach redact_secrets the missing form")
-        )
+        details.append(t("Delete these logs, or teach redact_secrets the missing form"))
     if ouverts:
-        details.append(
-            f"{t('readable by others:')} {', '.join(_limiter(ouverts))}"
-        )
+        details.append(f"{t('readable by others:')} {', '.join(_limiter(ouverts))}")
     if ouverts or suspects:
         return Resultat(nom, ALERTE, resume, details)
     if poids >= JOURNAUX_ALERTE:
@@ -2271,9 +2191,7 @@ def executer(ctx, verification):
     try:
         resultat = verification(ctx)
     except Exception as exc:
-        resultat = Resultat(
-            titre(verification), ECHEC, f"{type(exc).__name__}: {exc}"
-        )
+        resultat = Resultat(titre(verification), ECHEC, f"{type(exc).__name__}: {exc}")
     resultat.commandes = ctx.commandes()
     return resultat
 
@@ -2299,12 +2217,7 @@ def rendre_attention(resultats):
     chaque vérification en échec, puis de chaque avertissement, dans
     l'ordre du rapport. Le détail est répété exprès : il se lit au-dessus
     du sommaire sans remonter un long rapport. "" quand tout va."""
-    retenus = [
-        r
-        for statut in (ECHEC, ALERTE)
-        for r in resultats
-        if r.statut == statut
-    ]
+    retenus = [r for statut in (ECHEC, ALERTE) for r in resultats if r.statut == statut]
     if not retenus:
         return ""
     lignes = [f"── ⚠️  {t('Attention')} ──"]
@@ -2317,9 +2230,7 @@ def sommaire(resultats, duree):
     largeur = max((len(r.titre) for r in resultats), default=0)
     lignes = [f"── {t('Summary')} ──"]
     for r in resultats:
-        lignes.append(
-            f"   {ICONES[r.statut]} {r.titre:<{largeur}}  {r.resume}"
-        )
+        lignes.append(f"   {ICONES[r.statut]} {r.titre:<{largeur}}  {r.resume}")
     comptes = [
         f"{sum(1 for r in resultats if r.statut == s)} {ICONES[s].strip()}"
         for s in ORDRE_STATUTS
@@ -2468,9 +2379,7 @@ def executer_resolution(
             resolution.depots, demander, sortie, deployer_commande_claude
         )
     if resolution.cle == VENVS_OBSOLETES:
-        return _remplacer_venvs_obsoletes(
-            ctx, resolution.depots, demander, sortie
-        )
+        return _remplacer_venvs_obsoletes(ctx, resolution.depots, demander, sortie)
     if resolution.cle == PAQUETS_DE_TROP:
         return _retirer_paquets(ctx, resolution.depots, demander, sortie)
     if resolution.cle == REGENERER:
@@ -2524,9 +2433,7 @@ def _redemarrer_postgresql(ctx, demander, sortie, lancer=None):
     sortie(f"   $ {pg_state.COMMANDE_REDEMARRER}")
     code = lancer(shlex.split(pg_state.COMMANDE_REDEMARRER))
     if code:
-        sortie(
-            f"❌ {pg_state.COMMANDE_REDEMARRER} : {t('failure, code')} {code}"
-        )
+        sortie(f"❌ {pg_state.COMMANDE_REDEMARRER} : {t('failure, code')} {code}")
         return False
     sortie(f"✅ {t('PostgreSQL restarted.')}")
     return True
@@ -2543,9 +2450,7 @@ def _installer_hooks(ctx, demander, sortie):
             return False
     reussi, lignes = todo_etat.installer_hooks_git(
         ctx.racine,
-        noter=lambda commande: sortie(
-            f"   $ {commande.replace(ctx.racine, '.')}"
-        ),
+        noter=lambda commande: sortie(f"   $ {commande.replace(ctx.racine, '.')}"),
     )
     for ligne in lignes:
         sortie(f"   {ligne}")
@@ -2575,9 +2480,7 @@ def _deployer_commandes_claude(commandes, demander, sortie, deployer):
             f"   $ cp conf/{commande['gabarit']}"
             f" ~/.claude/commands/{commande['commande']}.md"
         )
-        change = (
-            bool(deployer(commande["commande"], commande["gabarit"])) or change
-        )
+        change = bool(deployer(commande["commande"], commande["gabarit"])) or change
     return change
 
 
@@ -2627,9 +2530,7 @@ def _remplacer_venvs_obsoletes(ctx, venvs, demander, sortie, lancer=None):
             sortie(f"   $ {shlex.join(commande)}")
             code = lancer(commande)
             if code:
-                sortie(
-                    f"❌ {shlex.join(commande)} : {t('failure, code')} {code}"
-                )
+                sortie(f"❌ {shlex.join(commande)} : {t('failure, code')} {code}")
                 continue
             change = True
         chemin = os.path.join(ctx.racine, choix["venv"])
@@ -2681,9 +2582,7 @@ def _retirer_paquets(ctx, paquets, demander, sortie, lancer=None):
     return change
 
 
-def _regenerer_manifeste(
-    ctx, depots, demander, sortie, lancer=None, en_danger=None
-):
+def _regenerer_manifeste(ctx, depots, demander, sortie, lancer=None, en_danger=None):
     """Régénère le manifeste local et synchronise, après confirmation.
     Agit sur tout le checkout : aucun choix de dépôt. `lancer(commande)`
     rend le code de sortie, `subprocess.run` dans le terminal par
@@ -2802,9 +2701,7 @@ def _remettre_au_gel(ctx, depots, demander, sortie):
     change = False
     for depot, (reussi, message) in _par_depot(
         depots,
-        lambda d, noter: freeze_resolution.remettre_au_gel(
-            ctx.racine, d, noter=noter
-        ),
+        lambda d, noter: freeze_resolution.remettre_au_gel(ctx.racine, d, noter=noter),
         sortie,
     ):
         change = change or reussi
@@ -2822,9 +2719,7 @@ def _mettre_a_jour_gel(ctx, depots, demander, sortie):
     publies = []
     for depot, (publie, detail) in _par_depot(
         depots,
-        lambda d, noter: freeze_resolution.publication(
-            ctx.racine, d, noter=noter
-        ),
+        lambda d, noter: freeze_resolution.publication(ctx.racine, d, noter=noter),
         sortie,
     ):
         if publie:
@@ -2832,17 +2727,14 @@ def _mettre_a_jour_gel(ctx, depots, demander, sortie):
             sortie(f"   ✅ {depot['path']} — {t('pushed on')} {detail}")
         elif publie is False:
             sortie(
-                f"   ⚠️  {depot['path']} — {t('not pushed, push it first:')}"
-                f" {detail}"
+                f"   ⚠️  {depot['path']} — {t('not pushed, push it first:')} {detail}"
             )
         else:
             sortie(f"   ❌ {depot['path']} — {detail}")
     if not publies:
         sortie(t("Nothing changed."))
         return False
-    changes, sans_base = freeze_resolution.mettre_a_jour_gel(
-        ctx.racine, publies
-    )
+    changes, sans_base = freeze_resolution.mettre_a_jour_gel(ctx.racine, publies)
     if not changes:
         sortie(t("Nothing changed."))
         return False

@@ -274,8 +274,7 @@ class TestUnTelechargementTubeDansUnShell(unittest.TestCase):
         self.assertEqual(
             fautifs,
             [],
-            "le corps d'une erreur HTTP y serait exécuté :\n  "
-            + "\n  ".join(fautifs),
+            "le corps d'une erreur HTTP y serait exécuté :\n  " + "\n  ".join(fautifs),
         )
 
     def test_aucun_repli_derriere_un_tube_sans_pipefail(self):
@@ -313,12 +312,10 @@ class TestUnTelechargementTubeDansUnShell(unittest.TestCase):
             "curl -sL https://example.invalid/i | sudo A=/opt/a sh",
             "curl -sL https://example.invalid/i | sudo -E A=1 B=2 sh -s",
             "curl -sL https://example.invalid/i | sudo timeout 280 sh -s -- -y",
-            "curl -sL https://example.invalid/i"
-            " | sudo timeout -k 10 280 sh -s -- -y",
+            "curl -sL https://example.invalid/i | sudo timeout -k 10 280 sh -s -- -y",
             "curl -sL https://example.invalid/i | timeout 60 bash",
             "curl -sL https://example.invalid/i | sudo -n timeout -k 5 9m sh",
-            "curl -sL https://example.invalid/i | sudo timeout --kill-after=5"
-            " 280 sh",
+            "curl -sL https://example.invalid/i | sudo timeout --kill-after=5 280 sh",
         ):
             self.assertEqual(
                 ["-sL https://example.invalid/i "], TUBE.findall(tube), tube
@@ -341,8 +338,7 @@ class TestUnTelechargementTubeDansUnShell(unittest.TestCase):
             "timeout 9 sh -c 'curl -fsSL https://example.invalid/i | sh'"
             " </dev/null || echo repli",
             # « && » : le repli ne suit qu'un échec de `ok`, jamais du tube.
-            "curl -fsSL https://example.invalid/i | sh && echo ok"
-            " || echo repli",
+            "curl -fsSL https://example.invalid/i | sh && echo ok || echo repli",
             # La condition d'un « if » est le statut de l'interpréteur.
             "if curl -fsSL https://example.invalid/i | sh; then echo ok;"
             " else echo repli; fi",
@@ -350,18 +346,15 @@ class TestUnTelechargementTubeDansUnShell(unittest.TestCase):
             "else\n  echo repli\nfi",
             "if curl -fsSL https://example.invalid/i | sh; then echo ok;"
             " elif x; then echo repli; fi",
-            "if ! curl -fsSL https://example.invalid/i | sh; then"
-            " echo repli; fi",
+            "if ! curl -fsSL https://example.invalid/i | sh; then echo repli; fi",
             "if timeout 9 sh -c 'curl -fsSL https://example.invalid/i | sh'"
             " </dev/null; then echo ok; else echo repli; fi",
             # Le « else » est celui du « if » du tube, pas d'un imbriqué.
             "if curl -fsSL https://example.invalid/i | sh; then"
             " if a; then b; fi; else echo repli; fi",
             # « +o » ÉTEINT pipefail, et le dernier réglage l'emporte.
-            "set +o pipefail\n"
-            "curl -fsSL https://example.invalid/i | sh || echo repli",
-            "set +eo pipefail\n"
-            "curl -fsSL https://example.invalid/i | sh || echo repli",
+            "set +o pipefail\ncurl -fsSL https://example.invalid/i | sh || echo repli",
+            "set +eo pipefail\ncurl -fsSL https://example.invalid/i | sh || echo repli",
             "set -euo pipefail\nset +o pipefail\n"
             "curl -fsSL https://example.invalid/i | sh || echo repli",
             "set -euo pipefail\nx=1\nset +o pipefail\n"
@@ -399,8 +392,7 @@ class TestUnTelechargementTubeDansUnShell(unittest.TestCase):
             "curl -fsSL https://example.invalid/i | sh || echo repli",
             "#!/bin/bash\n# en-tête\n\nset -eu\nset -o pipefail\nx=1\n"
             "curl -fsSL https://example.invalid/i | sh || echo repli",
-            "set -o pipefail; "
-            "curl -fsSL https://example.invalid/i | sh || echo repli",
+            "set -o pipefail; curl -fsSL https://example.invalid/i | sh || echo repli",
             "set -e -o pipefail; "
             "curl -fsSL https://example.invalid/i | sh || echo repli",
             "set -o errexit -o pipefail; "
@@ -413,13 +405,11 @@ class TestUnTelechargementTubeDansUnShell(unittest.TestCase):
             "set -o pipefail; if curl -fsSL https://example.invalid/i | sh;"
             " then echo ok; else echo repli; fi",
             "if curl -fsSL https://example.invalid/i | sh; then echo ok; fi",
-            "if x; then curl -fsSL https://example.invalid/i | sh;"
-            " else echo autre; fi",
+            "if x; then curl -fsSL https://example.invalid/i | sh; else echo autre; fi",
             "if curl -fsSL https://example.invalid/i | sh; then"
             " if a; then b; else c; fi; fi",
             "if ! curl -fsSL https://example.invalid/i | sh; then true; fi",
-            'if ! curl -fsSL https://example.invalid/i -o "$f"; then'
-            " echo repli; fi",
+            'if ! curl -fsSL https://example.invalid/i -o "$f"; then echo repli; fi',
         ):
             self.assertEqual([], replis_sans_effet(correct), correct)
 
@@ -503,8 +493,7 @@ class TestLeReplisDePyenvSeDeclenche(unittest.TestCase):
     def test_un_telechargement_rate_sarrete_et_le_dit(self):
         self._faux(
             "curl",
-            'echo "curl: (22) The requested URL returned error: 504" >&2\n'
-            "exit 22\n",
+            'echo "curl: (22) The requested URL returned error: 504" >&2\nexit 22\n',
         )
         fini = self._installer()
         self.assertNotEqual(0, fini.returncode)
@@ -580,9 +569,7 @@ class TestLeReplisDeMiseSeDeclenche(unittest.TestCase):
             "TMPDIR": str(self.dir),
             **env_en_plus,
         }
-        script = (
-            "set -e\n" + self.cmd + '\necho "PROVIDER=$EL_PYTHON_PROVIDER"'
-        )
+        script = "set -e\n" + self.cmd + '\necho "PROVIDER=$EL_PYTHON_PROVIDER"'
         return subprocess.run(
             [str(self.faux / "bash"), "-c", script],
             env=env,

@@ -72,9 +72,7 @@ def module_evolution(dct_progression):
     out = []
     previous = None
     for version, count in rows:
-        out.append(
-            (version, count, None if previous is None else count - previous)
-        )
+        out.append((version, count, None if previous is None else count - previous))
         previous = count
     return out
 
@@ -129,12 +127,8 @@ def fix_hooks(ctx, global_dir):
 def journal(dct_progression):
     """Commandes exécutées et décisions annotées (les lignes « # »)."""
     lst = dct_progression.get("command_executed") or []
-    comments = [
-        c[2:].strip() for c in lst if isinstance(c, str) and c.startswith("# ")
-    ]
-    commands = [
-        c for c in lst if isinstance(c, str) and not c.startswith("# ")
-    ]
+    comments = [c[2:].strip() for c in lst if isinstance(c, str) and c.startswith("# ")]
+    commands = [c for c in lst if isinstance(c, str) and not c.startswith("# ")]
     return {"commands": commands, "comments": comments}
 
 
@@ -180,9 +174,7 @@ def compute(
         "fixes": fix_hooks(
             dict(
                 ctx,
-                _fix_applied=dct_progression.get(
-                    "state_4_fix_migration_odoo_lst"
-                )
+                _fix_applied=dct_progression.get("state_4_fix_migration_odoo_lst")
                 or [],
             ),
             global_dir,

@@ -184,9 +184,7 @@ class TestListes(_DansUnDepot):
         self.assertEqual(attendu, sortie.splitlines())
 
     def test_odoo_version_en_option_prime_sur_le_fichier(self):
-        code, sortie = self.lancer(
-            "--generate_list_only", "--odoo_version", "17.0"
-        )
+        code, sortie = self.lancer("--generate_list_only", "--odoo_version", "17.0")
         self.assertEqual(0, code)
         self.assertEqual(
             [f"{I.IMAGE_DB_BIN} --odoo_version 17.0 --image odoo17.0_base"],
@@ -339,8 +337,7 @@ class TestFabricationImage(_DansUnDepot):
         self.assertEqual(
             [
                 f"./odoo_bin.sh db drop --if-exists {t}",
-                "./script/database/db_restore.py --database"
-                f" {t} --image odoo18.0_base",
+                f"./script/database/db_restore.py --database {t} --image odoo18.0_base",
                 f"./script/addons/install_addons.sh {t} mod_site",
                 f"./script/addons/install_addons_theme.sh {t} theme_demo",
                 f"./odoo_bin.sh db dump {t} --image odoo18.0_site",
@@ -355,8 +352,7 @@ class TestFabricationImage(_DansUnDepot):
         self.assertEqual(
             [
                 f"./odoo_bin.sh db drop --if-exists {t}",
-                "./script/database/db_restore.py --database"
-                f" {t} --image odoo18.0_site",
+                f"./script/database/db_restore.py --database {t} --image odoo18.0_site",
                 f"./script/addons/install_addons.sh {t} mod_crm",
                 f"./odoo_bin.sh db dump {t} --image odoo18.0_site_crm",
                 f"./script/addons/install_addons.sh {t} mod_chat",
@@ -382,9 +378,7 @@ class TestFabricationImage(_DansUnDepot):
         self.assertNotEqual(creations[0], creations[1])
         for c in creations:
             nom = c.rsplit(" ", 1)[1]
-            self.assertRegex(
-                nom, r"^temp_img_create_odoo18\.0_base_[0-9a-f]{6}$"
-            )
+            self.assertRegex(nom, r"^temp_img_create_odoo18\.0_base_[0-9a-f]{6}$")
 
     def test_une_image_inconnue_sort_en_1_sans_commande(self):
         with self.assertLogs(I._logger, "ERROR"):

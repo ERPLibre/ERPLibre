@@ -120,9 +120,7 @@ class TestScripts(unittest.TestCase):
         self.p.conf.write_text("[options]\n")
         fin = bash(container_db.SONDE, env=self.p.env())
         sonde = container_db.lire_sonde(fin.stdout.decode())
-        self.assertEqual(
-            sonde["data_dir"], f"{self.p.racine}/.local/share/Odoo"
-        )
+        self.assertEqual(sonde["data_dir"], f"{self.p.racine}/.local/share/Odoo")
         self.assertFalse(sonde["ecriture"])
 
     def test_la_reception_ecrit_le_zip_dans_le_dossier_de_travail(self):
@@ -137,9 +135,7 @@ class TestScripts(unittest.TestCase):
         self.assertFalse(reste.exists())
 
     def test_la_restauration_ne_met_pas_le_mot_de_passe_en_argument(self):
-        fin = bash(
-            container_db.RESTAURER, ["essai_base", "-f"], env=self.p.env()
-        )
+        fin = bash(container_db.RESTAURER, ["essai_base", "-f"], env=self.p.env())
         self.assertEqual(fin.returncode, 0, fin.stderr)
         argv = self.p.argv()
         self.assertNotIn(MOT_DE_PASSE, " ".join(argv))
@@ -192,13 +188,9 @@ class TestScripts(unittest.TestCase):
             (container_db.RESTAURER, ["essai_base", "-f"]),
             (container_db.SUPPRIMER, ["essai_base"]),
         ):
-            fin = bash(
-                script, args, env=self.p.env(), entree=b"maitre-invente-71\n"
-            )
+            fin = bash(script, args, env=self.p.env(), entree=b"maitre-invente-71\n")
             self.assertEqual(fin.returncode, 0, fin.stderr)
-            self.assertEqual(
-                self.p.environ()["MASTER_PWD"], "maitre-invente-71"
-            )
+            self.assertEqual(self.p.environ()["MASTER_PWD"], "maitre-invente-71")
             self.assertNotIn("maitre-invente-71", " ".join(self.p.argv()))
 
     def test_une_ligne_vide_garde_le_mot_de_passe_du_conteneur(self):
@@ -224,9 +216,7 @@ class TestScripts(unittest.TestCase):
         outils.mkdir()
         for nom in ("createdb", "psql"):
             chemin = outils / nom
-            chemin.write_text(
-                f'#!/usr/bin/env bash\necho "{nom} $*" >> "{journal}"\n'
-            )
+            chemin.write_text(f'#!/usr/bin/env bash\necho "{nom} $*" >> "{journal}"\n')
             chemin.chmod(0o755)
         # Le python du venv : l'extraction (« - ») et « -c » passent au
         # vrai python ; un appel à odoo-bin est noté, MASTER_PWD compris.
@@ -259,24 +249,15 @@ class TestScripts(unittest.TestCase):
         self.assertEqual(fin.returncode, 0, fin.stderr)
         appels = journal.read_text().splitlines()
         ordre = [
-            a.split()[0] if not a.startswith("odoo ") else a.split()[1]
-            for a in appels
+            a.split()[0] if not a.startswith("odoo ") else a.split()[1] for a in appels
         ]
-        self.assertEqual(
-            ordre, ["db", "createdb", "psql", "neutralize", "-c", "shell"]
-        )
-        self.assertIn(
-            "drop essai_base MASTER_PWD=maitre-invente-77", appels[0]
-        )
-        self.assertIn(
-            "-T template0 -E unicode --lc-collate=C essai_base", appels[1]
-        )
+        self.assertEqual(ordre, ["db", "createdb", "psql", "neutralize", "-c", "shell"])
+        self.assertIn("drop essai_base MASTER_PWD=maitre-invente-77", appels[0])
+        self.assertIn("-T template0 -E unicode --lc-collate=C essai_base", appels[1])
         self.assertIn("\\restrict ", appels[2])
         self.assertIn("-u all --stop-after-init --no-http", appels[4])
         self.assertEqual(
-            (
-                self.p.data / "filestore" / "essai_base" / "ab" / "abc"
-            ).read_text(),
+            (self.p.data / "filestore" / "essai_base" / "ab" / "abc").read_text(),
             "piece",
         )
 
@@ -305,10 +286,7 @@ class TestScripts(unittest.TestCase):
         refus : seul le premier, celui du \\restrict du dump, est tu."""
         journal, env = self.preparer_mise_a_jour()
         psql = self.p.racine / "outils" / "psql"
-        refus = (
-            "error: backslash commands are restricted;"
-            " only \\unrestrict is allowed"
-        )
+        refus = "error: backslash commands are restricted; only \\unrestrict is allowed"
         psql.write_text(
             "#!/usr/bin/env bash\n"
             f"echo 'psql:dump.sql:5: {refus}' >&2\n"
@@ -359,9 +337,7 @@ class TestFaits(unittest.TestCase):
         self.assertEqual(tailles["filestore"], 5000)
         self.assertEqual(tailles["fichiers"], 2)
         self.assertLess(tailles["zip"], 15000)
-        self.assertEqual(
-            container_db.besoin(tailles), tailles["zip"] + 20000 + 5000
-        )
+        self.assertEqual(container_db.besoin(tailles), tailles["zip"] + 20000 + 5000)
 
     def test_un_zip_sans_dump_n_est_pas_une_sauvegarde(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -385,21 +361,15 @@ class TestFaits(unittest.TestCase):
     ):
         self.assertEqual(container_db.compte({"utilisateur": "root"}), "odoo")
         self.assertEqual(
-            container_db.compte(
-                {"utilisateur": "", "env": {"ERPLIBRE_RUN_AS": "erp"}}
-            ),
+            container_db.compte({"utilisateur": "", "env": {"ERPLIBRE_RUN_AS": "erp"}}),
             "erp",
         )
-        self.assertEqual(
-            container_db.compte({"utilisateur": "1001:1001"}), "1001:1001"
-        )
+        self.assertEqual(container_db.compte({"utilisateur": "1001:1001"}), "1001:1001")
 
     def test_le_service_erplibre_par_etiquette_ou_par_nom(self):
         self.assertTrue(container_db.est_erplibre({"service": "ERPLibre"}))
         self.assertFalse(
-            container_db.est_erplibre(
-                {"service": "db", "nom": "essai-ERPLibre-1"}
-            )
+            container_db.est_erplibre({"service": "db", "nom": "essai-ERPLibre-1"})
         )
         self.assertTrue(container_db.est_erplibre({"nom": "essai_ERPLibre_1"}))
         self.assertFalse(container_db.est_erplibre({"nom": "essai-db-1"}))
@@ -550,9 +520,7 @@ class TestMenuRestauration(unittest.TestCase):
         with mock.patch.object(
             container_menu.todo_journal, "lancer_journalise", return_value=7
         ) as lancer:
-            code = todo._container_dans(
-                ["docker", "exec"], "libelle", "entree"
-            )
+            code = todo._container_dans(["docker", "exec"], "libelle", "entree")
         self.assertEqual(code, 7)
         lancer.assert_called_once_with(
             ["docker", "exec"], libelle="libelle", stdin="entree"
@@ -565,12 +533,8 @@ class TestMenuRestauration(unittest.TestCase):
     def test_une_base_existante_n_est_ecrasee_que_sur_confirmation(self):
         lances, _ = self.lancer(["n"], bases=[("essai_base", True)])
         self.assertEqual(lances, [])
-        lances, _ = self.lancer(
-            ["o", "o", "n", "", "o"], bases=[("essai_base", True)]
-        )
-        self.assertEqual(
-            lances[1], ("RESTAURER", ["essai_base", "-f", "-n", "--move"])
-        )
+        lances, _ = self.lancer(["o", "o", "n", "", "o"], bases=[("essai_base", True)])
+        self.assertEqual(lances[1], ("RESTAURER", ["essai_base", "-f", "-n", "--move"]))
 
     def test_une_base_neuve_ne_demande_pas_le_mot_de_passe(self):
         self.maitre = []

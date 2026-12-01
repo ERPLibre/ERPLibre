@@ -134,9 +134,7 @@ def resolve(host: str) -> str:
 def _ip(args: list[str]) -> str:
     """Sortie de `ip …`, "" en cas d'échec. Lecture seule, sans sudo."""
     try:
-        proc = subprocess.run(
-            ["ip"] + args, capture_output=True, text=True, timeout=10
-        )
+        proc = subprocess.run(["ip"] + args, capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return proc.stdout if proc.returncode == 0 else ""
@@ -549,8 +547,7 @@ class VpnDriver:
         for route in self.profile.get("routes", []):
             runner.cmd(
                 f"router {route} par {iface}",
-                f"ip route replace {shlex.quote(route)}"
-                f" dev {shlex.quote(iface)}",
+                f"ip route replace {shlex.quote(route)} dev {shlex.quote(iface)}",
                 check=False,
             )
 
@@ -575,9 +572,7 @@ class VpnDriver:
             network = ipaddress.ip_network(f"{addresses[0]}/24", strict=False)
         except ValueError:
             return
-        runner.warn(
-            "Aucun réseau routé : ce tunnel ne joint que l'hôte distant."
-        )
+        runner.warn("Aucun réseau routé : ce tunnel ne joint que l'hôte distant.")
         runner.info(
             f"      Adresse obtenue {addresses[0]}. Si le réseau du site"
             f" est un /24 — hypothèse, pas déduction — ajouter"
@@ -607,8 +602,7 @@ class VpnDriver:
         if search:
             runner.cmd(
                 f"domaine de recherche {search} sur {iface}",
-                f"resolvectl domain {shlex.quote(iface)}"
-                f" {shlex.quote('~' + search)}",
+                f"resolvectl domain {shlex.quote(iface)} {shlex.quote('~' + search)}",
                 check=False,
             )
 
@@ -692,8 +686,7 @@ class VpnDriver:
         command = f"ip route replace {spec} dev {shlex.quote(dev)}"
         if via:
             command = (
-                f"ip route replace {spec} via {shlex.quote(via)}"
-                f" dev {shlex.quote(dev)}"
+                f"ip route replace {spec} via {shlex.quote(via)} dev {shlex.quote(dev)}"
             )
         runner.cmd(
             f"poser la route de survie {spec} ({raison})",

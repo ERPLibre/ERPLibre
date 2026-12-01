@@ -60,9 +60,7 @@ import sys
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from script.git import command_echo, manifest_freeze, repo_stats  # noqa: E402
 
@@ -360,9 +358,7 @@ def etat_forks(
                 # écrit sa copie datée dans le manifeste : une passe crée
                 # « <branche>_maj_<jour> » et publie sur <branche>, jamais
                 # sur une copie datée.
-                "revision": manifest_freeze.base_branch(
-                    projet.get("revision")
-                ),
+                "revision": manifest_freeze.base_branch(projet.get("revision")),
                 # La révision telle que le manifeste l'écrit : la copie
                 # datée qu'il suit, le cas échéant (voir
                 # `repo_apply.copie_datee_remplace`).
@@ -370,9 +366,7 @@ def etat_forks(
                 "remote": projet.get("remote"),
                 "clone_depth": projet.get("clone-depth"),
                 "gel": projet.get(manifest_freeze.FREEZE_ATTR),
-                "base_gelee": projet.get(
-                    manifest_freeze.FORK_UPSTREAM_FREEZE_ATTR
-                ),
+                "base_gelee": projet.get(manifest_freeze.FORK_UPSTREAM_FREEZE_ATTR),
                 "amont": amont,
                 "etat": etat,
                 "branches_amont": None,
@@ -391,9 +385,7 @@ def etat_forks(
             constat["etat"] = "injoignable"
         elif constat["amont"]["branche"]:
             constat["etat"] = (
-                "confirme"
-                if constat["amont"]["branche"] in vu
-                else "branche_absente"
+                "confirme" if constat["amont"]["branche"] in vu else "branche_absente"
             )
     return lst
 
@@ -764,16 +756,12 @@ def depuis_le_gel(chemin, base):
     _out, _err, code = git(["cat-file", "-e", f"{base}^{{commit}}"], chemin)
     if code:
         return None, True
-    _out, _err, code = git(
-        ["merge-base", "--is-ancestor", base, "FETCH_HEAD"], chemin
-    )
+    _out, _err, code = git(["merge-base", "--is-ancestor", base, "FETCH_HEAD"], chemin)
     if code == 1:
         return None, True
     if code:
         return None, None
-    out, _err, code = git(
-        ["rev-list", "--count", f"{base}..FETCH_HEAD"], chemin
-    )
+    out, _err, code = git(["rev-list", "--count", f"{base}..FETCH_HEAD"], chemin)
     if code or not out.strip().isdigit():
         return None, False
     return int(out), False
@@ -788,9 +776,7 @@ def est_clone(chemin):
     if not os.path.isdir(chemin):
         return False
     out, _err, code = git(["rev-parse", "--show-toplevel"], chemin)
-    return code == 0 and os.path.realpath(out.strip()) == os.path.realpath(
-        chemin
-    )
+    return code == 0 and os.path.realpath(out.strip()) == os.path.realpath(chemin)
 
 
 def nos_commits_geles(forks, racine=REPO_ROOT):
@@ -827,17 +813,13 @@ def nos_commits_geles(forks, racine=REPO_ROOT):
         # Le commit gelé d'abord : la base en est un ancêtre, donc un clone
         # en retard sur le gel manque des deux, et c'est la synchronisation
         # qui les ramène.
-        _out, _err, code = git(
-            ["cat-file", "-e", f"{gel}^{{commit}}"], dossier
-        )
+        _out, _err, code = git(["cat-file", "-e", f"{gel}^{{commit}}"], dossier)
         if code:
             ligne["motif"] = t(
                 "frozen commit absent from the clone: synchronize the repositories"
             )
             continue
-        _out, _err, code = git(
-            ["cat-file", "-e", f"{base}^{{commit}}"], dossier
-        )
+        _out, _err, code = git(["cat-file", "-e", f"{base}^{{commit}}"], dossier)
         if code:
             ligne["motif"] = t(
                 "base absent from the clone: run the freeze with the upstream base"
@@ -846,20 +828,15 @@ def nos_commits_geles(forks, racine=REPO_ROOT):
         # Un objet présent ne suffit pas : une frontière superficielle posée
         # entre les deux coupe l'historique, et « base..gel » compterait alors
         # une plage tronquée sans erreur.
-        _out, _err, code = git(
-            ["merge-base", "--is-ancestor", base, gel], dossier
-        )
+        _out, _err, code = git(["merge-base", "--is-ancestor", base, gel], dossier)
         if code:
             ligne["motif"] = t(
-                "history cut between the base and the frozen commit"
-                " (shallow clone)"
+                "history cut between the base and the frozen commit (shallow clone)"
                 if est_superficiel(dossier)
                 else "the base is not an ancestor of the frozen commit"
             )
             continue
-        out, _err, code = git(
-            ["rev-list", "--count", f"{base}..{gel}"], dossier
-        )
+        out, _err, code = git(["rev-list", "--count", f"{base}..{gel}"], dossier)
         if code or not out.strip().isdigit():
             ligne["motif"] = t("git could not count the commits")
             continue
@@ -893,9 +870,7 @@ def predire_conflits(chemin):
 
 def nos_commits(chemin):
     """[(court, sujet)] des commits que l'amont n'a pas."""
-    out, _err, code = git(
-        ["log", "--format=%h\t%s", "FETCH_HEAD..HEAD"], chemin
-    )
+    out, _err, code = git(["log", "--format=%h\t%s", "FETCH_HEAD..HEAD"], chemin)
     if code:
         return []
     lst = []
@@ -952,9 +927,7 @@ def modules_presents(chemin, ref, modules, prefixes):
     if code:
         return set()
     return {
-        cibles[ligne.strip()]
-        for ligne in out.splitlines()
-        if ligne.strip() in cibles
+        cibles[ligne.strip()] for ligne in out.splitlines() if ligne.strip() in cibles
     }
 
 
@@ -988,12 +961,8 @@ def marquer_modules_amont(constat, chemin, prefixes):
     if not stats:
         return
     reels = modules_presents(chemin, "FETCH_HEAD", stats["modules"], prefixes)
-    constat["modules_amont_doc"] = [
-        m for m in stats["modules_doc"] if m in reels
-    ]
-    constat["modules_amont_code"] = [
-        m for m in stats["modules_code"] if m in reels
-    ]
+    constat["modules_amont_doc"] = [m for m in stats["modules_doc"] if m in reels]
+    constat["modules_amont_code"] = [m for m in stats["modules_code"] if m in reels]
 
 
 def prefixes_module(constat):
@@ -1107,14 +1076,10 @@ def diagnostiquer(constat, racine=REPO_ROOT, delai=DELAI_GIT):
         return constat
 
     if constat["nos"] == 0:
-        constat["verdict"] = (
-            "a_jour" if constat["amont_avance"] == 0 else "en_retard"
-        )
+        constat["verdict"] = "a_jour" if constat["amont_avance"] == 0 else "en_retard"
         if constat["amont_avance"]:
             prefixes = prefixes_module(constat)
-            constat["stats_amont"] = repo_stats.agreger(
-                ecart_amont(chemin), prefixes
-            )
+            constat["stats_amont"] = repo_stats.agreger(ecart_amont(chemin), prefixes)
             marquer_modules_amont(constat, chemin, prefixes)
         return constat
 
@@ -1215,9 +1180,7 @@ def ajouter_remote(constat, racine=REPO_ROOT, delai=DELAI_GIT):
         res["issue"] = "absent" if etat == "non_clone" else etat
         res["url_en_place"] = en_place
         if etat == "autre_url":
-            res["commande"] = commande_set_url(
-                res["chemin"], remote, amont["url"]
-            )
+            res["commande"] = commande_set_url(res["chemin"], remote, amont["url"])
         return res
     if est_superficiel(chemin):
         res["issue"] = "superficiel"
@@ -1306,9 +1269,7 @@ def render(lst, verifie, colour=True):
         out.append("")
     if not verifie:
         out.append(
-            paint(
-                t("Upstreams were not queried; use --upstream."), "dim", colour
-            )
+            paint(t("Upstreams were not queried; use --upstream."), "dim", colour)
         )
     return "\n".join(out)
 
@@ -1399,8 +1360,7 @@ def render_diagnostic(lst, version, colour=True):
     """
     out = [
         paint(
-            f"🔍 {t('Upgrade dry run')} — Odoo {version} — "
-            f"{len(lst)} {t('forks')}",
+            f"🔍 {t('Upgrade dry run')} — Odoo {version} — {len(lst)} {t('forks')}",
             "step",
             colour,
         ),
@@ -1434,14 +1394,8 @@ def render_diagnostic(lst, version, colour=True):
             if gel:
                 out.append(paint(f"        ↳ {gel[0]}", gel[1], colour))
             if x.get("correction"):
-                out.append(
-                    paint(
-                        f"        ↳ {x.get('url_en_place')}", "watch", colour
-                    )
-                )
-                out.append(
-                    paint(f"        $ {x['correction']}", "dim", colour)
-                )
+                out.append(paint(f"        ↳ {x.get('url_en_place')}", "watch", colour))
+                out.append(paint(f"        $ {x['correction']}", "dim", colour))
     total = cumuler(lst)
     out.append("─" * 62)
     out.append(
@@ -1453,9 +1407,7 @@ def render_diagnostic(lst, version, colour=True):
     )
     langues = " · ".join(
         f"{nom} +{v['ajouts']} −{v['retraits']}"
-        for nom, v in sorted(
-            total["langages"].items(), key=lambda kv: -kv[1]["ajouts"]
-        )
+        for nom, v in sorted(total["langages"].items(), key=lambda kv: -kv[1]["ajouts"])
         if v["ajouts"] or v["retraits"]
     )
     if langues:
@@ -1515,8 +1467,7 @@ def render_remotes(lst, version, colour=True):
     """
     out = [
         paint(
-            f"🌐 {t('Upstream remotes')} — Odoo {version} — "
-            f"{len(lst)} {t('forks')}",
+            f"🌐 {t('Upstream remotes')} — Odoo {version} — {len(lst)} {t('forks')}",
             "step",
             colour,
         ),
@@ -1536,9 +1487,7 @@ def render_remotes(lst, version, colour=True):
             vise = f"{x['remote']} {x['url']} @ {x['branche']}"
             out.append(paint(f"        → {vise}", "dim", colour))
             if x.get("url_en_place"):
-                out.append(
-                    paint(f"        ↳ {x['url_en_place']}", "watch", colour)
-                )
+                out.append(paint(f"        ↳ {x['url_en_place']}", "watch", colour))
             if x.get("commande"):
                 out.append(paint(f"        $ {x['commande']}", "dim", colour))
             if issue == "superficiel":
@@ -1566,8 +1515,7 @@ def _main_remotes_toutes_versions(args):
         print(f"❌ {t('No Odoo version found')}", file=sys.stderr)
         return 2
     par_version = [
-        (version, ajouter_remotes(version, args.manifest_dir))
-        for version in versions
+        (version, ajouter_remotes(version, args.manifest_dir)) for version in versions
     ]
     if args.json:
         print(
@@ -1586,16 +1534,13 @@ def _main_remotes_toutes_versions(args):
         colour = sys.stdout.isatty() and not args.no_color
         print(
             "\n\n".join(
-                render_remotes(lst, version, colour)
-                for version, lst in par_version
+                render_remotes(lst, version, colour) for version, lst in par_version
             )
         )
     echecs = ("autre_url", "refuse", "fetch_echoue")
     return (
         1
-        if any(
-            x["issue"] in echecs for _version, lst in par_version for x in lst
-        )
+        if any(x["issue"] in echecs for _version, lst in par_version for x in lst)
         else 0
     )
 
@@ -1622,9 +1567,7 @@ def main(argv=None):
     parser.add_argument(
         "--add-remotes",
         action="store_true",
-        help=t(
-            "add and fetch the named upstream remote of each fork (network)"
-        ),
+        help=t("add and fetch the named upstream remote of each fork (network)"),
     )
     parser.add_argument(
         "--all-versions",

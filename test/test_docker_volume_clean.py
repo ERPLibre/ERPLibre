@@ -69,8 +69,7 @@ def lancer(reponses, volumes="projet_essai_db projet_essai_data", restants=""):
 
 def efface(appels):
     return any(
-        a.startswith("compose down") or a.startswith("volume rm")
-        for a in appels
+        a.startswith("compose down") or a.startswith("volume rm") for a in appels
     )
 
 
@@ -111,9 +110,7 @@ class TestEffacement(unittest.TestCase):
         self.assertFalse(any(a.startswith("volume rm") for a in appels))
 
     def test_un_volume_hors_du_compose_est_retire_par_son_nom(self):
-        sortie, appels = lancer(
-            "y\nprojet_essai\n", restants="projet_essai_ancien"
-        )
+        sortie, appels = lancer("y\nprojet_essai\n", restants="projet_essai_ancien")
         self.assertEqual(0, sortie.returncode, sortie.stderr)
         self.assertIn("volume rm projet_essai_ancien", appels)
 
@@ -127,9 +124,7 @@ class TestEffacement(unittest.TestCase):
 class TestCible(unittest.TestCase):
     def test_la_cible_make_lance_le_script(self):
         bloc = MAKEFILE[MAKEFILE.index("docker_volume_clean:") :]
-        self.assertIn(
-            "./script/docker/docker_volume_clean.sh", bloc.split("\n")[1]
-        )
+        self.assertIn("./script/docker/docker_volume_clean.sh", bloc.split("\n")[1])
 
 
 if __name__ == "__main__":

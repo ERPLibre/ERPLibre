@@ -315,12 +315,7 @@ class TestTheSourceMenuIsWrittenTwice(unittest.TestCase):
         import re
         from pathlib import Path
 
-        todo = (
-            Path(__file__).resolve().parent.parent
-            / "script"
-            / "todo"
-            / "todo.py"
-        )
+        todo = Path(__file__).resolve().parent.parent / "script" / "todo" / "todo.py"
         source = todo.read_text(encoding="utf-8")
         debut = source.index("def _monitoring_select_source(self):")
         fin = source.index("def _monitoring_live(self):", debut)
@@ -466,9 +461,7 @@ class TestTheStepLogInTheReport(unittest.TestCase):
         self.progression = os.path.join(self.dossier, "progression.json")
         # `step_log_path` cherche sous private/odoo/migration/<base>/step_log
         self.ancien = residue.status.PATH_MIGRATION_PRIVATE
-        residue.status.PATH_MIGRATION_PRIVATE = os.path.join(
-            self.dossier, "private"
-        )
+        residue.status.PATH_MIGRATION_PRIVATE = os.path.join(self.dossier, "private")
         self.addCleanup(
             setattr,
             residue.status,
@@ -713,9 +706,7 @@ class TestTheVerdictsSection(unittest.TestCase):
         texte = "\n".join(
             residue.verdicts_block("test_neutralize_upgrade_18", False, chemin)
         )
-        self.assertIn(
-            residue.t("These come from the file, not the database:"), texte
-        )
+        self.assertIn(residue.t("These come from the file, not the database:"), texte)
 
     def test_a_past_verdict_does_not_become_a_finding(self):
         # Le code de sortie dit « la BASE porte un défaut ». Y compter un
@@ -732,13 +723,9 @@ class TestTheVerdictsSection(unittest.TestCase):
         chemin = self.ecrire([verdict()])
         ancien = residue.quality.DEFAULT_PROGRESSION
         residue.quality.DEFAULT_PROGRESSION = chemin
-        self.addCleanup(
-            setattr, residue.quality, "DEFAULT_PROGRESSION", ancien
-        )
+        self.addCleanup(setattr, residue.quality, "DEFAULT_PROGRESSION", ancien)
         vide = {c["key"]: 0 for c in residue.CONTROLES}
-        texte = residue.render(
-            "test_neutralize_upgrade_18", vide, colour=False
-        )
+        texte = residue.render("test_neutralize_upgrade_18", vide, colour=False)
         self.assertIn(residue.t("None of the checks found anything."), texte)
         self.assertIn("smoke_public_url", texte)
 
@@ -746,9 +733,7 @@ class TestTheVerdictsSection(unittest.TestCase):
         # `paint` retombe sur une chaîne vide suivie d'un RESET quand le
         # genre est inconnu : cela n'annule rien et ne teinte rien.
         chemin = self.ecrire([verdict()])
-        for ligne in residue.verdicts_block(
-            "test_neutralize_upgrade_18", True, chemin
-        ):
+        for ligne in residue.verdicts_block("test_neutralize_upgrade_18", True, chemin):
             if ligne and ligne.endswith(residue.RESET):
                 self.assertNotEqual(residue.RESET, ligne.strip())
 

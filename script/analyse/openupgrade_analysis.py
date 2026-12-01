@@ -46,9 +46,7 @@ MODELE_NEUF = re.compile(
 MODELE_OBSOLETE = re.compile(r"^obsolete model (\S+)")
 # `module / model / champ (type)   : description` — le type est absent sur
 # les pseudo-champs comme `_order`, et le « : » n'est pas toujours espacé.
-CHAMP = re.compile(
-    r"^(\S+)\s+/\s+(\S+)\s+/\s+(\S+)\s*(?:\(([^)]*)\))?\s*:\s*(.*)$"
-)
+CHAMP = re.compile(r"^(\S+)\s+/\s+(\S+)\s+/\s+(\S+)\s*(?:\(([^)]*)\))?\s*:\s*(.*)$")
 # `module is now 'sale' ('point_of_sale')`
 DEPLACE = re.compile(r"module is now '([^']+)'")
 
@@ -110,9 +108,7 @@ def analysed_modules(version, root=None):
     trouves = set()
     if os.path.isdir(base):
         trouves = {
-            nom
-            for nom in os.listdir(base)
-            if os.path.isdir(os.path.join(base, nom))
+            nom for nom in os.listdir(base) if os.path.isdir(os.path.join(base, nom))
         }
     if root is None:
         _CACHE_MODULES[version] = trouves

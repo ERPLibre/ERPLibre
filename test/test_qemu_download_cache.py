@@ -125,9 +125,7 @@ class Cas(unittest.TestCase):
         message = None
         with reseau.actif(), contextlib.redirect_stdout(sortie):
             try:
-                d.verify_sha256(
-                    URL, self.dest, False, "arch", (URL,), runner=runner
-                )
+                d.verify_sha256(URL, self.dest, False, "arch", (URL,), runner=runner)
             except SystemExit as exc:
                 message = str(exc)
         return sortie.getvalue(), message
@@ -219,9 +217,7 @@ class TestImageFraiche(Cas):
             self.assertFalse(d.image_en_cache(self.dest))
             d.download_image([URL], self.dest, False)
             try:
-                d.verify_sha256(
-                    URL, self.dest, False, "arch", (URL,), frais=True
-                )
+                d.verify_sha256(URL, self.dest, False, "arch", (URL,), frais=True)
             except SystemExit as exc:
                 message = str(exc)
         self.assertIn("Image supprimée", message)
@@ -246,9 +242,7 @@ class TestImageFraiche(Cas):
         """main() en --download-only, téléchargement et vérifications
         remplacés : rend la valeur de `frais` passée à verify_sha256."""
         if presente:
-            (self.rep / "debian-12-genericcloud-amd64.qcow2").write_bytes(
-                ANCIENNE
-            )
+            (self.rep / "debian-12-genericcloud-amd64.qcow2").write_bytes(ANCIENNE)
         vu = {}
 
         def verifie(*_a, frais=False, **_k):
@@ -379,9 +373,7 @@ class TestRepertoireRefuse(Cas):
     def test_avec_sudo_une_reprise_refusee_garde_l_ancienne(self):
         self.dest.write_bytes(ANCIENNE)
         runner = RunnerSansSudo()
-        _sortie, message = self.verifie(
-            FauxReseau(servi=b"autre chose"), runner=runner
-        )
+        _sortie, message = self.verifie(FauxReseau(servi=b"autre chose"), runner=runner)
         self.assertIn("ancienne image reste en place", message)
         self.assertEqual(ANCIENNE, self.dest.read_bytes())
         self.assertFalse(self.part.exists())

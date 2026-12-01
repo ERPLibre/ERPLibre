@@ -18,8 +18,7 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
 SCRIPT = (
-    "source <(sed -n '/^el_confirmer()/,/^}/p' install.sh); "
-    'el_confirmer "Lancer ?"'
+    "source <(sed -n '/^el_confirmer()/,/^}/p' install.sh); el_confirmer \"Lancer ?\""
 )
 
 

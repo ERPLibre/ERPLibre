@@ -62,9 +62,7 @@ class TestReadLogTail(unittest.TestCase):
         from script.todo.todo_i18n import t
 
         if os.geteuid() == 0:
-            self.skipTest(
-                "racine : les permissions de fichier ne bloquent rien"
-            )
+            self.skipTest("racine : les permissions de fichier ne bloquent rien")
 
         path = self.base / "mail.log"
         path.write_text("2026-08-04 boum\n")
@@ -237,9 +235,7 @@ class LogScreenCase(AsyncCase):
         self.cache_dir = tempfile.TemporaryDirectory()
         self.account = account_from_preset("perso", "moi@x.ca", "generic")
         self.account.cache_mode = "clear"
-        self.store = Store(
-            self.account, mode="clear", base=Path(self.cache_dir.name)
-        )
+        self.store = Store(self.account, mode="clear", base=Path(self.cache_dir.name))
         self.store.open()
 
     def tearDown(self):
@@ -264,9 +260,7 @@ class LogScreenCase(AsyncCase):
         def sync(self, progress=None):
             from types import SimpleNamespace
 
-            return SimpleNamespace(
-                new_messages=0, errors=list(self._errors), purged=[]
-            )
+            return SimpleNamespace(new_messages=0, errors=list(self._errors), purged=[])
 
         def sync_one(self, folder_name):
             from types import SimpleNamespace

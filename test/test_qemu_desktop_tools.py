@@ -86,12 +86,8 @@ class TestToolDisk(unittest.TestCase):
         que Google ne publie qu'en x86_64, la compilation mobile et
         l'émulateur, qui en dépendent, et les deux niveaux d'ERPLibre Home,
         bornés à amd64."""
-        full = self.todo._qemu_tools_disk_gb(
-            self.all, "amd64", "gnome", "ubuntu"
-        )
-        arm = self.todo._qemu_tools_disk_gb(
-            self.all, "arm64", "gnome", "ubuntu"
-        )
+        full = self.todo._qemu_tools_disk_gb(self.all, "amd64", "gnome", "ubuntu")
+        arm = self.todo._qemu_tools_disk_gb(self.all, "arm64", "gnome", "ubuntu")
         self.assertEqual(
             full - arm,
             TODO._QEMU_VM_TOOLS["android"]["disk_gb"]
@@ -189,12 +185,8 @@ class TestToolRemoteCommand(unittest.TestCase):
         # « git clone --branch » et non « git clone » : l'amorçage Arch en
         # pose un autre, celui de yay-bin, et il arrive plus tôt. Seul le
         # clone du dépôt, qui seul porte une branche, est en jeu ici.
-        self.assertLess(
-            script.index("PyCharm"), script.index("git clone --branch")
-        )
-        self.assertLess(
-            script.index("PyCharm"), script.index("make install_os")
-        )
+        self.assertLess(script.index("PyCharm"), script.index("git clone --branch"))
+        self.assertLess(script.index("PyCharm"), script.index("make install_os"))
 
     def test_the_configuration_is_asked_for_because_the_install_was_too_early(
         self,
@@ -224,9 +216,7 @@ class TestToolRemoteCommand(unittest.TestCase):
             + self.todo._qemu_tools_remote_cmd(("pycharm", "android"), False)
             + "\nexit 3\n"  # l'installation qui suit, en échec
         )
-        res = subprocess.run(
-            ["bash", "-c", script], capture_output=True, text=True
-        )
+        res = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
         self.assertEqual(3, res.returncode, res.stdout + res.stderr)
 
     def test_a_failing_tool_still_returns_zero(self):
@@ -297,9 +287,7 @@ class TestMobileBuild(unittest.TestCase):
         nixos-anywhere non plus : ils installent NixOS sur une AUTRE machine,
         depuis une ligne de commande."""
         got = self.todo._qemu_tools_for(self.all, "amd64", "", "ubuntu")
-        self.assertEqual(
-            ["mobile", "forgejo", "aidev", "nixanywhere", "avd"], got
-        )
+        self.assertEqual(["mobile", "forgejo", "aidev", "nixanywhere", "avd"], got)
         # Forgejo est là pour la même raison que la compilation : un
         # service ne demande pas d'écran.
 
@@ -337,9 +325,7 @@ class TestMobileBuild(unittest.TestCase):
         with mock.patch.object(TODO, "_qemu_host_timezone", lambda s: ""):
             with mock.patch.object(TODO, "_qemu_host_git", lambda s, c: ""):
                 ctx = self.todo._qemu_guest_context()
-        self.assertEqual(
-            ("debian",), ctx["vm_tool_distros_excluded"]["mobile"]
-        )
+        self.assertEqual(("debian",), ctx["vm_tool_distros_excluded"]["mobile"])
         self.assertEqual((), ctx["vm_tool_distros_excluded"]["pycharm"])
 
     def test_it_coexists_with_android_studio(self):
@@ -561,9 +547,7 @@ class TestAndroidEmulator(unittest.TestCase):
     def test_no_desktop_needed_in_the_vm(self):
         """Il s'affiche sur l'écran de qui s'y connecte, pas dans la VM."""
         self.assertFalse(TODO._QEMU_VM_TOOLS["avd"]["needs_desktop"])
-        self.assertIn(
-            "avd", self.todo._qemu_tools_for(("avd",), "amd64", "", "ubuntu")
-        )
+        self.assertIn("avd", self.todo._qemu_tools_for(("avd",), "amd64", "", "ubuntu"))
 
     def test_the_screen_is_set_at_launch_not_in_the_config(self):
         """Écrire hw.lcd.* dans config.ini ne SERT À RIEN : l'émulateur réécrit
@@ -778,9 +762,7 @@ class TestTheDesktopActuallyStarts(unittest.TestCase):
             bin_dir = pathlib.Path(tmp) / "bin"
             bin_dir.mkdir()
             (bin_dir / "sudo").write_text('#!/bin/bash\nexec "$@"\n')
-            (bin_dir / "systemctl").write_text(
-                f"#!/bin/bash\n{systemctl_body}\n"
-            )
+            (bin_dir / "systemctl").write_text(f"#!/bin/bash\n{systemctl_body}\n")
             for n in ("sudo", "systemctl"):
                 (bin_dir / n).chmod(0o755)
             res = subprocess.run(
@@ -799,9 +781,7 @@ class TestTheDesktopActuallyStarts(unittest.TestCase):
 
     def test_the_fallback_path_also_reports_started(self):
         """display-manager absent, gdm présent : c'est le cas d'Arch."""
-        out = self._run(
-            'case "$*" in *display-manager*) exit 1;; *) exit 0;; esac'
-        )
+        out = self._run('case "$*" in *display-manager*) exit 1;; *) exit 0;; esac')
         self.assertNotIn("⚠", out)
 
     def test_when_nothing_starts_it_says_to_reboot(self):
@@ -843,9 +823,7 @@ class TestPycharmFirstOpen(unittest.TestCase):
             "develop", None, False, "gnome", "", "deb", ("pycharm",)
         )
         self.assertLess(script.index("git clone"), script.index("xvfb-run"))
-        self.assertLess(
-            script.index("make install_os"), script.index("xvfb-run")
-        )
+        self.assertLess(script.index("make install_os"), script.index("xvfb-run"))
 
     def test_the_configuration_uses_the_repo_venv(self):
         """Le script importe xmltodict, qui vit dans .venv.erplibre. Appelé par
@@ -855,8 +833,7 @@ class TestPycharmFirstOpen(unittest.TestCase):
             "develop", None, False, "gnome", "", "deb", ("pycharm",)
         )
         self.assertIn(
-            "./.venv.erplibre/bin/python"
-            " ./script/ide/pycharm_configuration.py --init",
+            "./.venv.erplibre/bin/python ./script/ide/pycharm_configuration.py --init",
             script,
         )
         # « make pycharm_configure » reste cité dans le message d'aide — la
@@ -1201,9 +1178,7 @@ class TestMobileSwap(unittest.TestCase):
         self.steps = self.todo._qemu_mobile_build_steps("/tmp/el")
 
     def test_the_swap_comes_before_the_build(self):
-        self.assertLess(
-            self.steps.index("SwapTotal"), self.steps.index("npm ci")
-        )
+        self.assertLess(self.steps.index("SwapTotal"), self.steps.index("npm ci"))
 
     def test_it_does_nothing_when_swap_is_already_there(self):
         self.assertIn("SwapTotal", self.steps)
@@ -1254,9 +1229,7 @@ class TestMobileDiagMemory(unittest.TestCase):
         """« FAILED » attrape tout : placé avant, il masquerait la vraie
         cause — l'ordre du tableau est le diagnostic."""
         keys = [e[0] for e in TODO._QEMU_MOBILE_DIAG]
-        self.assertLess(
-            keys.index("Too many zip entries"), keys.index("FAILED")
-        )
+        self.assertLess(keys.index("Too many zip entries"), keys.index("FAILED"))
 
     def test_the_cause_is_proven_not_assumed(self):
         """Le compte de l'oom-killer et la RAM viennent avec : une cause
@@ -1384,8 +1357,7 @@ class TestGnomeSiteExtensions(unittest.TestCase):
             'if [ -n "$ECHEC" ]; then exit 22; fi\n'
             'while [ "$#" -gt 0 ]; do [ "$1" = -o ] && dest="$2"; shift;'
             ' done\n: > "$dest"\n',
-            "gnome-extensions": '[ "$1" = install ] && exit "${GX_RC:-0}"\n'
-            "exit 0\n",
+            "gnome-extensions": '[ "$1" = install ] && exit "${GX_RC:-0}"\nexit 0\n',
         }
         for nom, texte in corps.items():
             chemin = faux / nom
@@ -1439,13 +1411,9 @@ class TestGnomeSiteExtensions(unittest.TestCase):
         piege = "l'extension n'a pas « fini » aujourd'hui"
         with mock.patch("script.todo.qemu_install.t", lambda k: piege):
             bloc = TODO.__new__(TODO)._qemu_gnome_ext_remote_cmd()
-        self.assertEqual(
-            {"/var/tmp"}, set(re.findall(r"/var/tmp[^\s;\"')|]*", bloc))
-        )
+        self.assertEqual({"/var/tmp"}, set(re.findall(r"/var/tmp[^\s;\"')|]*", bloc)))
         self.assertIn("mktemp -p /var/tmp gext-XXXX.zip", bloc)
-        res = subprocess.run(
-            ["bash", "-n"], input=bloc, text=True, capture_output=True
-        )
+        res = subprocess.run(["bash", "-n"], input=bloc, text=True, capture_output=True)
         self.assertEqual(0, res.returncode, res.stderr[:400])
 
     def test_a_refused_install_names_the_gnome_version(self):
@@ -1481,9 +1449,7 @@ class TestGnomeSiteExtensions(unittest.TestCase):
         with mock.patch("script.todo.qemu_install.t", lambda k: piege):
             bloc = TODO.__new__(TODO)._qemu_gnome_ext_remote_cmd()
         self.assertIn(piege, bloc)
-        res = subprocess.run(
-            ["bash", "-n"], input=bloc, text=True, capture_output=True
-        )
+        res = subprocess.run(["bash", "-n"], input=bloc, text=True, capture_output=True)
         self.assertEqual(0, res.returncode, res.stderr[:400])
 
 
@@ -1681,9 +1647,7 @@ class TestLeVerrouAptNeCoutePasDesMinutes(unittest.TestCase):
             fh.write(cmd)
             chemin = fh.name
         self.addCleanup(pathlib.Path(chemin).unlink)
-        res = subprocess.run(
-            ["bash", "-n", chemin], capture_output=True, text=True
-        )
+        res = subprocess.run(["bash", "-n", chemin], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, res.stderr[:400])
 
     def test_la_boucle_est_bornee_par_le_temps(self):

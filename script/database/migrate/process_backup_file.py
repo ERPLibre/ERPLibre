@@ -7,9 +7,7 @@ import sys
 import zipfile
 
 
-def process_zip(
-    path_backup_zip, path_output_zip, word_to_delete, file_to_modify
-):
+def process_zip(path_backup_zip, path_output_zip, word_to_delete, file_to_modify):
     # Ouvrir le zip d'entrée en lecture
     try:
         with zipfile.ZipFile(path_backup_zip, "r") as zin:
@@ -31,12 +29,8 @@ def process_zip(
                     sys.exit(1)
 
                 # Filtrer les lignes qui NE contiennent PAS le mot à supprimer
-                lines = text.splitlines(
-                    keepends=True
-                )  # garder les fins de lignes
-                filtered_lines = [
-                    line for line in lines if word_to_delete not in line
-                ]
+                lines = text.splitlines(keepends=True)  # garder les fins de lignes
+                filtered_lines = [line for line in lines if word_to_delete not in line]
                 dct_new_data[index] = "".join(filtered_lines).encode("utf-8")
 
             # La sortie a sa propre erreur : un dossier de sortie absent ou

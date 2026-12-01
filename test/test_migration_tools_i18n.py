@@ -45,9 +45,7 @@ def displayed_strings(path):
         if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "t":
             for arg in node.args:
                 translated.add(id(arg))
-        if isinstance(node, ast.Subscript) and isinstance(
-            node.slice, ast.Constant
-        ):
+        if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant):
             keys.add(id(node.slice))
     found = []
     for node in ast.walk(tree):
@@ -57,9 +55,7 @@ def displayed_strings(path):
         ):
             continue
         for sub in ast.walk(node):
-            if not (
-                isinstance(sub, ast.Constant) and isinstance(sub.value, str)
-            ):
+            if not (isinstance(sub, ast.Constant) and isinstance(sub.value, str)):
                 continue
             if id(sub) in translated or id(sub) in keys:
                 continue
@@ -88,9 +84,7 @@ class TestNoEnglishLeftInTheTools(unittest.TestCase):
         # une phrase non traduite, il doit la trouver.
         import tempfile
 
-        with tempfile.NamedTemporaryFile(
-            "w", suffix=".py", delete=False
-        ) as handle:
+        with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as handle:
             handle.write('print("this sentence is not translated")\n')
             handle.write("print(f\"{t('this one is')}\")\n")
         self.addCleanup(os.unlink, handle.name)
@@ -117,8 +111,7 @@ class TestTheDatabaseMigrationSpeaksFrench(unittest.TestCase):
         target = [
             node
             for node in ast.walk(tree)
-            if isinstance(node, ast.FunctionDef)
-            and node.name == "execute_odoo_upgrade"
+            if isinstance(node, ast.FunctionDef) and node.name == "execute_odoo_upgrade"
         ]
         self.assertEqual(len(target), 1, "fonction introuvable")
         left = [
@@ -140,8 +133,7 @@ class TestTheDatabaseMigrationSpeaksFrench(unittest.TestCase):
             {
                 arg.value
                 for node in ast.walk(tree)
-                if isinstance(node, ast.Call)
-                and getattr(node.func, "id", "") == "t"
+                if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "t"
                 for arg in node.args
                 if isinstance(arg, ast.Constant)
                 and isinstance(arg.value, str)
@@ -160,9 +152,7 @@ class TestTheDatabaseMigrationSpeaksFrench(unittest.TestCase):
         from script.todo import todo_i18n
         from script.todo.todo_upgrade import TodoUpgrade
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "fr"
         upgrade = TodoUpgrade.__new__(TodoUpgrade)
         out = io.StringIO()
@@ -226,16 +216,13 @@ class TestTheExitCodesTheDriverRelieson(unittest.TestCase):
         # code de sortie.
         import ast
 
-        path = os.path.join(
-            REPO, "script", "odoo", "migration", "check_cow_views.py"
-        )
+        path = os.path.join(REPO, "script", "odoo", "migration", "check_cow_views.py")
         with open(path) as handle:
             arbre = ast.parse(handle.read())
         retours = [
             ast.dump(noeud)
             for fonction in ast.walk(arbre)
-            if isinstance(fonction, ast.FunctionDef)
-            and fonction.name == "main"
+            if isinstance(fonction, ast.FunctionDef) and fonction.name == "main"
             for noeud in ast.walk(fonction)
             if isinstance(noeud, ast.Return)
         ]

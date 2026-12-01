@@ -23,9 +23,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.vpn import presets, profiles  # noqa: E402
 from script.vpn.drivers import get_driver  # noqa: E402
@@ -109,9 +107,7 @@ class PresetLoading(unittest.TestCase):
         )
         found, errors = presets.load_all()
         self.assertEqual(errors, [])
-        self.assertEqual(
-            sorted(p["preset"] for p in found), ["campus", "campus_lab"]
-        )
+        self.assertEqual(sorted(p["preset"] for p in found), ["campus", "campus_lab"])
 
     def test_the_latest_directory_wins(self):
         """C'est ce qui permet de corriger un gabarit du dépôt — passerelle
@@ -248,9 +244,7 @@ class PasswordLengthLimit(unittest.TestCase):
         """
         driver = OpenconnectDriver(self.profile(), {"password": secret})
         runner = FakeRunner(dry_run=dry_run)
-        with patch.object(
-            OpenconnectDriver, "ensure_ready", return_value=True
-        ):
+        with patch.object(OpenconnectDriver, "ensure_ready", return_value=True):
             with redirect_stdout(io.StringIO()):
                 driver.up(runner)
         return runner
@@ -310,9 +304,7 @@ class PasswordLengthLimit(unittest.TestCase):
         profile = self.profile(oc_sso=True, oc_user="")
         driver = _NoHelper(profile, {})
         runner = FakeRunner()
-        with patch.object(
-            OpenconnectDriver, "ensure_ready", return_value=True
-        ):
+        with patch.object(OpenconnectDriver, "ensure_ready", return_value=True):
             with redirect_stdout(io.StringIO()):
                 driver.up(runner)
         self.assertEqual(runner.stdin, "")
@@ -364,9 +356,7 @@ class ConnectionGroups(unittest.TestCase):
         self.assertNotIn("--authgroup", command)
 
     def test_the_authgroup_stays_the_dropdown_option(self):
-        command = OpenconnectDriver(
-            self.profile(oc_authgroup="CampusSSL")
-        ).command()
+        command = OpenconnectDriver(self.profile(oc_authgroup="CampusSSL")).command()
         self.assertIn("--authgroup=CampusSSL", command)
         self.assertNotIn("--usergroup", command)
 
@@ -434,9 +424,7 @@ class DelegatedSso(unittest.TestCase):
         """`--server hôte/chemin` : c'est la forme que le greffon accepte,
         et le chemin décide QUEL service du concentrateur on joint."""
         command = self.driver().helper_command()
-        self.assertIn(
-            "--server=ssl.vpn.example-campus.net/SSLProfileLab", command
-        )
+        self.assertIn("--server=ssl.vpn.example-campus.net/SSLProfileLab", command)
 
     def test_the_helper_line_carries_no_secret(self):
         command = self.driver().helper_command()
@@ -455,9 +443,7 @@ class DelegatedSso(unittest.TestCase):
 
     def test_the_render_flags_are_dropped_when_already_set(self):
         """Qui a posé ces variables sait mieux que ce pilote."""
-        with patch.dict(
-            os.environ, {"LIBGL_ALWAYS_SOFTWARE": "0"}, clear=False
-        ):
+        with patch.dict(os.environ, {"LIBGL_ALWAYS_SOFTWARE": "0"}, clear=False):
             command = self.driver().helper_command()
         self.assertNotIn("LIBGL_ALWAYS_SOFTWARE=", command)
         self.assertIn("QTWEBENGINE_CHROMIUM_FLAGS=", command)
@@ -485,9 +471,7 @@ class DelegatedSso(unittest.TestCase):
 
     def test_the_profile_fingerprint_serves_when_the_helper_gives_none(self):
         driver = self.driver(oc_servercert="sha256:duprofil")
-        self.assertIn(
-            "--servercert=sha256:duprofil", driver.cookie_command("")
-        )
+        self.assertIn("--servercert=sha256:duprofil", driver.cookie_command(""))
 
     # -- le déroulé ----------------------------------------------------
     def test_the_cookie_is_masked_as_soon_as_it_exists(self):
@@ -497,15 +481,11 @@ class DelegatedSso(unittest.TestCase):
         runner = FakeRunner()
         runner.stdout = '{"host": "h", "cookie": "S3cr3t-C00k13-long", '
         runner.stdout += '"fingerprint": "sha256:aa"}'
-        with patch.object(
-            OpenconnectDriver, "ensure_ready", return_value=True
-        ):
+        with patch.object(OpenconnectDriver, "ensure_ready", return_value=True):
             with redirect_stdout(io.StringIO()):
                 driver.up(runner)
         self.assertEqual(runner.stdin, "S3cr3t-C00k13-long\n")
-        self.assertNotIn(
-            "S3cr3t-C00k13-long", runner.redactor("S3cr3t-C00k13-long")
-        )
+        self.assertNotIn("S3cr3t-C00k13-long", runner.redactor("S3cr3t-C00k13-long"))
 
     def test_the_helper_runs_without_sudo(self):
         """Il ouvre un navigateur : sous sudo il perdrait l'affichage et le
@@ -513,9 +493,7 @@ class DelegatedSso(unittest.TestCase):
         driver = self.driver()
         runner = FakeRunner()
         runner.stdout = '{"host": "h", "cookie": "abcdefghij"}'
-        with patch.object(
-            OpenconnectDriver, "ensure_ready", return_value=True
-        ):
+        with patch.object(OpenconnectDriver, "ensure_ready", return_value=True):
             with redirect_stdout(io.StringIO()):
                 driver.up(runner)
         helper_calls = [
@@ -547,9 +525,7 @@ class DelegatedSso(unittest.TestCase):
 
     def test_the_last_object_wins_over_a_brace_in_a_log_line(self):
         text = '{"cookie": "vieux"}\nbruit {pas du json}\n{"cookie": "neuf"}'
-        self.assertEqual(
-            OpenconnectDriver.extract_json(text)["cookie"], "neuf"
-        )
+        self.assertEqual(OpenconnectDriver.extract_json(text)["cookie"], "neuf")
 
     def test_an_object_without_a_cookie_is_not_an_answer(self):
         self.assertIsNone(OpenconnectDriver.extract_json('{"host": "h"}'))
@@ -558,9 +534,7 @@ class DelegatedSso(unittest.TestCase):
     def test_the_helper_output_stays_visible(self):
         """Capturer sans dupliquer laisse l'utilisateur devant un terminal
         muet pendant qu'une fenêtre attend son geste."""
-        self.assertTrue(
-            self.driver().helper_command().endswith("| tee /dev/stderr")
-        )
+        self.assertTrue(self.driver().helper_command().endswith("| tee /dev/stderr"))
 
     def test_a_timeout_says_what_expired(self):
         """Un délai dépassé n'est pas un refus d'identifiants : le dire
@@ -569,14 +543,10 @@ class DelegatedSso(unittest.TestCase):
         runner = FakeRunner()
         runner.stdout = ""
         runner.capture_code = 124
-        with patch.object(
-            OpenconnectDriver, "ensure_ready", return_value=True
-        ):
+        with patch.object(OpenconnectDriver, "ensure_ready", return_value=True):
             with redirect_stdout(io.StringIO()):
                 self.assertFalse(driver.up(runner))
-        self.assertTrue(
-            any("délai" in f for f in runner.failures), runner.failures
-        )
+        self.assertTrue(any("délai" in f for f in runner.failures), runner.failures)
 
     def test_strays_are_closed_after_a_failure(self):
         """Le greffon laisse ses navigateurs derrière lui quand il est tué,
@@ -584,9 +554,7 @@ class DelegatedSso(unittest.TestCase):
         driver = self.driver()
         runner = FakeRunner()
         runner.stdout = ""
-        with patch.object(
-            OpenconnectDriver, "ensure_ready", return_value=True
-        ):
+        with patch.object(OpenconnectDriver, "ensure_ready", return_value=True):
             with redirect_stdout(io.StringIO()):
                 driver.up(runner)
         self.assertTrue(
@@ -622,9 +590,7 @@ class DelegatedSso(unittest.TestCase):
                 appearances.pop(0)
             return []
 
-        with patch.object(
-            OpenconnectDriver, "ensure_ready", return_value=True
-        ):
+        with patch.object(OpenconnectDriver, "ensure_ready", return_value=True):
             with patch(
                 "script.vpn.drivers.openconnect.wait_for_interface_address",
                 side_effect=slowly,
@@ -633,9 +599,7 @@ class DelegatedSso(unittest.TestCase):
                     self.assertTrue(driver.up(runner))
         self.assertTrue(waited.called, "l'interface n'est pas ATTENDUE")
         self.assertFalse(runner.failures, runner.failures)
-        self.assertIn(
-            "iface", [w["key"] for w in runner.states], runner.states
-        )
+        self.assertIn("iface", [w["key"] for w in runner.states], runner.states)
 
     def test_a_truly_absent_interface_is_still_a_failure(self):
         """L'attente ne doit pas rendre le diagnostic muet : une interface
@@ -645,9 +609,7 @@ class DelegatedSso(unittest.TestCase):
         runner = FakeRunner()
         runner.stdout = '{"host": "h", "cookie": "un-cookie-valide"}'
         runner.code = 0  # le montage réussit
-        with patch.object(
-            OpenconnectDriver, "ensure_ready", return_value=True
-        ):
+        with patch.object(OpenconnectDriver, "ensure_ready", return_value=True):
             with patch(
                 "script.vpn.drivers.openconnect.wait_for_interface_address",
                 return_value=[],
@@ -667,9 +629,7 @@ class DelegatedSso(unittest.TestCase):
         driver = self.driver()
         runner = FakeRunner()
         runner.stdout = "ce n'est pas du JSON"
-        with patch.object(
-            OpenconnectDriver, "ensure_ready", return_value=True
-        ):
+        with patch.object(OpenconnectDriver, "ensure_ready", return_value=True):
             with redirect_stdout(io.StringIO()):
                 self.assertFalse(driver.up(runner))
         self.assertTrue(runner.failures)
@@ -679,9 +639,7 @@ class DelegatedSso(unittest.TestCase):
         sur « No SSO handler », trois étages au-dessus de la vraie cause."""
         driver = self.driver(oc_sso_helper="/nowhere/openconnect-sso")
         runner = FakeRunner()
-        with patch.object(
-            OpenconnectDriver, "ensure_ready", return_value=True
-        ):
+        with patch.object(OpenconnectDriver, "ensure_ready", return_value=True):
             with redirect_stdout(io.StringIO()):
                 self.assertFalse(driver.up(runner))
         self.assertTrue(

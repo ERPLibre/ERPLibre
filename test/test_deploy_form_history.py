@@ -53,9 +53,7 @@ class TestHistoryPure(unittest.TestCase):
         h.record("un", {"n": 1}, 1.0)
         h.record("deux", {"n": 2}, 2.0)
         defaite, atteinte = h.undo()
-        self.assertEqual(
-            ("deux", {"n": 1}), (defaite["label"], atteinte["snap"])
-        )
+        self.assertEqual(("deux", {"n": 1}), (defaite["label"], atteinte["snap"]))
         self.assertEqual({"n": 2}, h.redo()["snap"])
         self.assertIsNone(h.redo())
         h.undo(), h.undo()
@@ -121,9 +119,7 @@ class TestHistoryPure(unittest.TestCase):
         self.assertIn("distro-fictive 9 → vm-essai", parts)
         self.assertTrue(any("vm-essai" in p and "8192" in p for p in parts))
         self.assertIn("3D : ✓", parts)
-        self.assertEqual(
-            f"F6 — +1 VM (+{len(parts) - 1})", label_for(parts, "F6")
-        )
+        self.assertEqual(f"F6 — +1 VM (+{len(parts) - 1})", label_for(parts, "F6"))
 
     def test_a_removed_name_reads_as_the_automatic_one(self):
         cle = ("distro-fictive", "9", "x86_64", 1)
@@ -192,11 +188,7 @@ class TestFormulaireQemu(AsyncCase):
             await self.ouvert(pilote)
             self.coche(0, 1)
             await self.calme(pilote)
-            ram = [
-                v
-                for v in app._presets()["ram"]
-                if v != app.rows[0]["vm"]["ram"]
-            ][0]
+            ram = [v for v in app._presets()["ram"] if v != app.rows[0]["vm"]["ram"]][0]
             app.query_one("#v0_ram", Select).value = ram
             await self.calme(pilote)
             await pilote.click("#l1")
@@ -332,16 +324,10 @@ class TestFormulaireQemu(AsyncCase):
             await self.ouvert(pilote)
             self.coche(0)
             await self.calme(pilote)
-            boutons = list(
-                app.query_one("#f_profile", RadioSet).query(RadioButton)
-            )
+            boutons = list(app.query_one("#f_profile", RadioSet).query(RadioButton))
             boutons[1].value = True  # x2
             await self.calme(pilote)
-            ram = [
-                v
-                for v in app._presets()["ram"]
-                if v != app.rows[0]["vm"]["ram"]
-            ][0]
+            ram = [v for v in app._presets()["ram"] if v != app.rows[0]["vm"]["ram"]][0]
             app.query_one("#v0_ram", Select).value = ram
             await self.calme(pilote)
             app._hist_settle()
@@ -354,9 +340,7 @@ class TestFormulaireQemu(AsyncCase):
             await self.calme(pilote)
             self.assertEqual("2", app.profile)
             self.assertEqual(ram, app.overrides[cle]["ram"])
-            self.assertEqual(
-                1, app.query_one("#f_profile", RadioSet).pressed_index
-            )
+            self.assertEqual(1, app.query_one("#f_profile", RadioSet).pressed_index)
             self.assertTrue(app.query_one("#f_vcpus", Select).disabled)
 
     async def test_an_arch_change_is_undone(self):
@@ -518,9 +502,7 @@ class TestFormulaireQemu(AsyncCase):
             app.query_one("#f_gpu3d").value = True
             await self.calme(pilote)
             await pilote.pause(SETTLE_DELAY + 0.3)
-            self.assertTrue(
-                app._hist.entries[-1]["snap"]["widgets"]["f_gpu3d"]
-            )
+            self.assertTrue(app._hist.entries[-1]["snap"]["widgets"]["f_gpu3d"])
             self.assertEqual(len(app._hist.entries) - 1, app._hist.cursor)
 
     async def test_a_gesture_that_changes_nothing_lends_no_name(self):
@@ -543,9 +525,7 @@ class TestFormulaireQemu(AsyncCase):
         async with app.run_test(size=(200, 50)) as pilote:
             await self.ouvert(pilote)
             self.coche(0)
-            boutons = list(
-                app.query_one("#f_profile", RadioSet).query(RadioButton)
-            )
+            boutons = list(app.query_one("#f_profile", RadioSet).query(RadioButton))
             boutons[4].value = True
             await self.calme(pilote)
             app.query_one("#f_ram", Select).value = FREE

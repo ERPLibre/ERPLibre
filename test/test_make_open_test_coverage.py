@@ -170,9 +170,7 @@ class Erreur(unittest.TestCase):
             with redirect_stderr(sortie):
                 code = couverture.main(["html"])
         self.assertEqual(code, 1)
-        self.assertEqual(
-            sortie.getvalue(), "couverture.py html : No data to report.\n"
-        )
+        self.assertEqual(sortie.getvalue(), "couverture.py html : No data to report.\n")
 
     def test_a_missing_interpreter_is_one_line_not_a_traceback(self):
         """Le venv d'un jeu absent, ou celui d'Odoo quand la version a

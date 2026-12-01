@@ -251,8 +251,7 @@ class PosteTelephonique(unittest.TestCase):
                 bas = None
                 for rangée in tui_mod.TOUCHES:
                     régions = [
-                        app.query_one(f"#k{ord(c)}", Button).region
-                        for c in rangée
+                        app.query_one(f"#k{ord(c)}", Button).region for c in rangée
                     ]
                     for touche, r in zip(rangée, régions):
                         with self.subTest(touche=touche):
@@ -321,9 +320,7 @@ class PosteTelephonique(unittest.TestCase):
                 await pilote.pause()
                 self.assertEqual(visibles(), {"repondre", "raccrocher"})
                 # Le numero passe AVANT ce qu'on etait en train de composer.
-                self.assertIn(
-                    "5145550142", str(app.query_one("#numero").render())
-                )
+                self.assertIn("5145550142", str(app.query_one("#numero").render()))
 
                 # On prend l'appel.
                 app._maj_etat(
@@ -372,9 +369,7 @@ class PosteTelephonique(unittest.TestCase):
                 app.dernier_etat = {"appels_voix": 2}
                 app._maj_boutons()
                 await pilote.pause()
-                self.assertEqual(
-                    visibles(), {"ajouter", "raccrocher", "fusionner"}
-                )
+                self.assertEqual(visibles(), {"ajouter", "raccrocher", "fusionner"})
 
                 # Un compte inconnu ne doit pas proposer la fusion.
                 app.dernier_etat = {"appels_voix": -1}
@@ -451,9 +446,7 @@ class PosteTelephonique(unittest.TestCase):
                 await pilote.press("4")
                 await pilote.click("#k35")
                 await pilote.pause()
-                envoyees = [
-                    a[0] for nom, a in app.pilote.recu if nom == "touches"
-                ]
+                envoyees = [a[0] for nom, a in app.pilote.recu if nom == "touches"]
                 self.assertEqual(envoyees, ["4", "#"])
                 # Le numero garde les chiffres, pour « Ajouter un appel ».
                 self.assertEqual(app.numero, "14#")
@@ -753,9 +746,7 @@ class PosteTelephonique(unittest.TestCase):
                     side_effect=lambda: appels.append(1),
                 ):
                     # La minuterie posee au montage, avancee a la main.
-                    for minuterie in (
-                        app._timers if hasattr(app, "_timers") else []
-                    ):
+                    for minuterie in app._timers if hasattr(app, "_timers") else []:
                         pass
                     app.action_rafraichir()
                     await pilote.pause()
@@ -843,9 +834,7 @@ class PosteTelephonique(unittest.TestCase):
                         "lire",
                         side_effect=lambda i: messages[i],
                     ),
-                    mock.patch(
-                        "script.todo.modem.journal_sms.fusionner_du_modem"
-                    ),
+                    mock.patch("script.todo.modem.journal_sms.fusionner_du_modem"),
                     mock.patch(
                         "script.todo.modem.journal_sms.par_correspondant",
                         return_value=[
@@ -892,9 +881,7 @@ class PosteTelephonique(unittest.TestCase):
                 journalises = []
                 with (
                     self.journal_isole(),
-                    mock.patch.object(
-                        tui_mod.sms_mod, "lister", return_value=[]
-                    ),
+                    mock.patch.object(tui_mod.sms_mod, "lister", return_value=[]),
                     mock.patch(
                         "script.todo.modem.journal_sms.par_correspondant",
                         return_value=[],
@@ -906,9 +893,7 @@ class PosteTelephonique(unittest.TestCase):
                     mock.patch.object(
                         tui_mod.sms_mod,
                         "envoyer",
-                        side_effect=lambda *a: (envois.append(a), (True, ""))[
-                            1
-                        ],
+                        side_effect=lambda *a: (envois.append(a), (True, ""))[1],
                     ),
                 ):
                     await pilote.press("f6")
@@ -918,13 +903,9 @@ class PosteTelephonique(unittest.TestCase):
                     await pilote.click("#sms_envoyer")
                     await asyncio.sleep(0.15)
                     await pilote.pause()
-                    self.assertEqual(
-                        envois, [(0, "+15145550142", "coucou bobo")]
-                    )
+                    self.assertEqual(envois, [(0, "+15145550142", "coucou bobo")])
                     # Le champ se vide, pour ne pas envoyer deux fois.
-                    self.assertEqual(
-                        app.query_one("#sms_corps", Input).value, ""
-                    )
+                    self.assertEqual(app.query_one("#sms_corps", Input).value, "")
                     # L'envoi entre au journal tout de suite : le modem ne le
                     # date pas, et l'efface parfois avant la relecture.
                     self.assertEqual(
@@ -971,9 +952,7 @@ class PosteTelephonique(unittest.TestCase):
             async with app.run_test(size=TAILLE) as pilote:
                 await pilote.pause()
                 with (
-                    mock.patch(
-                        "script.todo.modem.recuperation.jouer"
-                    ) as jouer,
+                    mock.patch("script.todo.modem.recuperation.jouer") as jouer,
                     mock.patch(
                         "script.todo.modem.recuperation.lister_messages",
                         return_value=[],
@@ -1040,9 +1019,7 @@ class PosteTelephonique(unittest.TestCase):
                     await pilote.pause()
 
         asyncio.run(essai())
-        self.assertEqual(
-            recettes, ["recuperer_un_message", "reperage_code_ecoute"]
-        )
+        self.assertEqual(recettes, ["recuperer_un_message", "reperage_code_ecoute"])
 
     def test_le_numero_initial_est_pose_sans_appeler(self):
         """L'appel reste un geste : on voit le numero avant de composer."""
@@ -1309,9 +1286,7 @@ class PosteTelephonique(unittest.TestCase):
                 # Un micro apparait.
                 await relire(
                     pilote,
-                    lambda ex=None: (
-                        vraies(ex) + [("hw:9,0", "hw:9,0  Micro d essai")]
-                    ),
+                    lambda ex=None: vraies(ex) + [("hw:9,0", "hw:9,0  Micro d essai")],
                 )
                 self.assertEqual(len(liste._options), avant + 1)
                 self.assertIn("hw:9,0", [v for _, v in liste._options])
@@ -1321,9 +1296,7 @@ class PosteTelephonique(unittest.TestCase):
                 liste.value = "hw:9,0"
                 await relire(
                     pilote,
-                    lambda ex=None: (
-                        vraies(ex) + [("hw:9,0", "hw:9,0  Micro d essai")]
-                    ),
+                    lambda ex=None: vraies(ex) + [("hw:9,0", "hw:9,0  Micro d essai")],
                 )
                 self.assertEqual(liste.value, "hw:9,0")
 
@@ -1467,9 +1440,7 @@ class PosteTelephonique(unittest.TestCase):
                 self.assertEqual(
                     str(app.query_one("#n_micro").render()), "[#####.....]"
                 )
-                self.assertEqual(
-                    str(app.query_one("#n_hp").render()), "[##########]"
-                )
+                self.assertEqual(str(app.query_one("#n_hp").render()), "[##########]")
 
         asyncio.run(essai())
 
@@ -1607,9 +1578,7 @@ class EnregistreurDAnnonce(unittest.TestCase):
                     depart = str(app.query_one("#annonce_enregistrer").label)
                     await pilote.click("#annonce_enregistrer")
                     await pilote.pause()
-                    self.assertIsNotNone(
-                        app.capture, "la capture n'a pas demarre"
-                    )
+                    self.assertIsNotNone(app.capture, "la capture n'a pas demarre")
                     pendant = str(app.query_one("#annonce_enregistrer").label)
                     self.assertNotEqual(depart, pendant)
 
@@ -1623,9 +1592,7 @@ class EnregistreurDAnnonce(unittest.TestCase):
                     # clics humains sont separes de secondes.
                     app.query_one("#annonce_enregistrer", Button).press()
                     await pilote.pause()
-                self.assertIsNone(
-                    app.capture, "la capture n'a pas ete arretee"
-                )
+                self.assertIsNone(app.capture, "la capture n'a pas ete arretee")
                 self.assertEqual(
                     str(app.query_one("#annonce_enregistrer").label), depart
                 )
@@ -1734,9 +1701,7 @@ class NumeroAnnonce(unittest.TestCase):
                     await pilote.pause()
                 liste = app.query_one("#messages")
                 libelles = [str(libelle) for libelle, _ in liste._options]
-                self.assertTrue(
-                    any("☎" in libelle for libelle in libelles), libelles
-                )
+                self.assertTrue(any("☎" in libelle for libelle in libelles), libelles)
 
         asyncio.run(essai())
         _ = joues

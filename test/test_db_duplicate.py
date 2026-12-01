@@ -96,9 +96,7 @@ class TestNeutralisationIsRefusedBeforeOdoo16(unittest.TestCase):
         finally:
             dup.bases_existantes = self._vrai
             dup.lire_version = vraie_version
-        self.assertEqual(
-            refus, [], "la demande a été refusée au lieu de basculer"
-        )
+        self.assertEqual(refus, [], "la demande a été refusée au lieu de basculer")
         self.assertEqual(technique, dup.NEUTRALISATION_SCRIPT)
 
     def test_the_route_is_chosen_by_the_version(self):
@@ -108,9 +106,7 @@ class TestNeutralisationIsRefusedBeforeOdoo16(unittest.TestCase):
             ("16.0", dup.NEUTRALISATION_ODOO),
             ("18.0", dup.NEUTRALISATION_ODOO),
         ):
-            self.assertEqual(
-                dup.technique_neutralisation(version), attendu, version
-            )
+            self.assertEqual(dup.technique_neutralisation(version), attendu, version)
 
     def test_a_missing_script_is_the_one_case_still_refused(self):
         """Sinon la copie sortirait brute en se croyant neutralisée."""
@@ -137,9 +133,7 @@ class TestTheProgramHandedToOdoo(unittest.TestCase):
         """Sans parse_config, Registry.new échoue APRÈS avoir créé la base."""
         code = dup.script_python("a", "b", False, "config.conf")
         self.assertIn("parse_config", code)
-        self.assertLess(
-            code.index("parse_config"), code.index("exp_duplicate")
-        )
+        self.assertLess(code.index("parse_config"), code.index("exp_duplicate"))
 
     def test_odoo_is_not_asked_to_neutralise_when_it_cannot(self):
         """Sous 12→15, exp_duplicate_database ne prend que deux arguments :
@@ -150,9 +144,7 @@ class TestTheProgramHandedToOdoo(unittest.TestCase):
         # rien. On ne détourne donc que la version d'Odoo.
         vraie = dup.lire_version
         appels = []
-        dup.lire_version = lambda nom: (
-            "14.0" if nom == ".odoo-version" else vraie(nom)
-        )
+        dup.lire_version = lambda nom: "14.0" if nom == ".odoo-version" else vraie(nom)
         vrais_chemins = dup.chemins_odoo
         dup.chemins_odoo = lambda: ("/usr/bin/python3", "/tmp")
         vrai_run = dup.subprocess.run
@@ -178,9 +170,7 @@ class TestTheProgramHandedToOdoo(unittest.TestCase):
         self.assertNotIn("True", programme[0][-1])
         # …et le script du dépôt a bien été lancé ensuite.
         self.assertTrue(
-            any(
-                dup.SCRIPT_PROD_TO_DEV in " ".join(map(str, c)) for c in appels
-            )
+            any(dup.SCRIPT_PROD_TO_DEV in " ".join(map(str, c)) for c in appels)
         )
 
     def test_a_failing_script_makes_the_whole_thing_fail(self):
@@ -189,9 +179,7 @@ class TestTheProgramHandedToOdoo(unittest.TestCase):
         retour rendrait une base brute indiscernable d'une base traitée.
         """
         vraie = dup.lire_version
-        dup.lire_version = lambda nom: (
-            "14.0" if nom == ".odoo-version" else vraie(nom)
-        )
+        dup.lire_version = lambda nom: "14.0" if nom == ".odoo-version" else vraie(nom)
         vrais_chemins = dup.chemins_odoo
         dup.chemins_odoo = lambda: ("/usr/bin/python3", "/tmp")
         vrai_run = dup.subprocess.run

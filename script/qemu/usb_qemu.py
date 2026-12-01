@@ -209,9 +209,7 @@ class Ctx:
         self.no_sudo = no_sudo
         self.sysfs_root = sysfs_root
         self.out = out or (lambda text: print(text, flush=True))
-        self.err = err or (
-            lambda text: print(text, file=sys.stderr, flush=True)
-        )
+        self.err = err or (lambda text: print(text, file=sys.stderr, flush=True))
         self._sudo = {}
 
     def sudo(self) -> list:
@@ -438,17 +436,13 @@ def deck_service_argv(uri, *verb):
 def deck_service_state(ctx):
     """{"loaded": bool, "active": bool} du service deck de l'hôte, ou None
     quand on ne sait pas le lire (le service est alors réputé absent)."""
-    argv = deck_service_argv(
-        ctx.uri, "show", "--property=LoadState,ActiveState"
-    )
+    argv = deck_service_argv(ctx.uri, "show", "--property=LoadState,ActiveState")
     if not argv:
         return None
     res = ctx.run(argv, timeout=TIMEOUT_SSH)
     if res.returncode != 0:
         return None
-    props = dict(
-        line.split("=", 1) for line in res.stdout.splitlines() if "=" in line
-    )
+    props = dict(line.split("=", 1) for line in res.stdout.splitlines() if "=" in line)
     return {
         "loaded": props.get("LoadState") == "loaded",
         "active": props.get("ActiveState") in ("active", "activating"),
@@ -541,9 +535,9 @@ def cmd_usb(ctx, args, action) -> int:
     sel = QU.parse_selector(args.selector)
     if not sel:
         ctx.err(
-            t(
-                "Unreadable selector {selector}: expected VID:PID or BUS.DEV."
-            ).format(selector=args.selector)
+            t("Unreadable selector {selector}: expected VID:PID or BUS.DEV.").format(
+                selector=args.selector
+            )
         )
         return EXIT_USAGE
     devs = host_devices(ctx)
@@ -552,9 +546,9 @@ def cmd_usb(ctx, args, action) -> int:
     found = QU.find_devices(devs, **sel)
     if len(found) > 1:
         ctx.err(
-            t(
-                "{selector} matches several devices; choose one by BUS.DEV:"
-            ).format(selector=args.selector)
+            t("{selector} matches several devices; choose one by BUS.DEV:").format(
+                selector=args.selector
+            )
         )
         for dev in found:
             ctx.err("  " + QU.device_line(dev))
@@ -568,9 +562,7 @@ def cmd_usb(ctx, args, action) -> int:
             want["bus"], want["dev"] = sel["bus"], sel["dev"]
     elif "vid" not in sel:
         ctx.err(
-            t("No USB device at {selector} on the host.").format(
-                selector=args.selector
-            )
+            t("No USB device at {selector} on the host.").format(selector=args.selector)
         )
         return EXIT_FAIL
     elif action == "attach" and args.live:
@@ -647,14 +639,9 @@ def cmd_usb(ctx, args, action) -> int:
                         return EXIT_FAIL
                 else:
                     ctx.out(
-                        t(
-                            "The host Stream Deck service is stopped;"
-                            " restart it with:"
-                        )
+                        t("The host Stream Deck service is stopped; restart it with:")
                     )
-                    ctx.out(
-                        "  " + shlex.join(deck_service_argv(ctx.uri, "start"))
-                    )
+                    ctx.out("  " + shlex.join(deck_service_argv(ctx.uri, "start")))
     return EXIT_FAIL if failures else EXIT_OK
 
 
@@ -727,9 +714,7 @@ def libexec_parents():
 def missing_parents(prefix=""):
     """Les parents de LIBEXEC_DIR absents sous `prefix`, chemins du système,
     du plus profond au plus haut : ceux que l'installation va créer."""
-    return [
-        p for p in libexec_parents() if not os.path.isdir(under(prefix, p))
-    ]
+    return [p for p in libexec_parents() if not os.path.isdir(under(prefix, p))]
 
 
 def read_created(path) -> list:
@@ -912,9 +897,7 @@ def cmd_install(ctx, args) -> int:
         lib_text = fh.read()
     # Le catalogue des modèles, voisin de qemu_usb.py dans le dépôt comme
     # dans une copie : absent, la copie installée nomme les decks par VID:PID.
-    models_path = os.path.join(
-        os.path.dirname(LIB_PATH), "streamdeck_models.py"
-    )
+    models_path = os.path.join(os.path.dirname(LIB_PATH), "streamdeck_models.py")
     models_text = ""
     if os.path.isfile(models_path):
         with open(models_path, encoding="utf-8") as fh:
@@ -926,15 +909,11 @@ def cmd_install(ctx, args) -> int:
     changed |= write_file(
         ctx,
         paths["rule"],
-        QU.udev_rule_text(
-            rule_vendors(entries, args.vendor or ()), systemctl_path()
-        ),
+        QU.udev_rule_text(rule_vendors(entries, args.vendor or ()), systemctl_path()),
         0o644,
     )
     changed |= write_file(ctx, paths["unit"], QU.unit_text(), 0o644)
-    changed |= write_file(
-        ctx, paths["detach_unit"], QU.detach_unit_text(), 0o644
-    )
+    changed |= write_file(ctx, paths["detach_unit"], QU.detach_unit_text(), 0o644)
     changed |= write_file(ctx, paths["cli"], cli_text, 0o755)
     changed |= write_file(ctx, paths["lib"], lib_text, 0o644)
     if models_text:
@@ -942,16 +921,12 @@ def cmd_install(ctx, args) -> int:
     if created:
         write_file(ctx, paths["created"], json.dumps(created) + "\n", 0o644)
     if not os.path.exists(paths["mapping"]):
-        changed |= write_file(
-            ctx, paths["mapping"], QU.mapping_dumps([]), 0o644
-        )
+        changed |= write_file(ctx, paths["mapping"], QU.mapping_dumps([]), 0o644)
     failures = 0
     if changed and not args.prefix:
         failures = reload_system(ctx)
     ctx.out(t("Test it by replugging the device, then read:"))
-    ctx.out(
-        "  journalctl -u 'erplibre-usb-reattach@*' -u 'erplibre-usb-detach@*'"
-    )
+    ctx.out("  journalctl -u 'erplibre-usb-reattach@*' -u 'erplibre-usb-detach@*'")
     return EXIT_FAIL if failures else EXIT_OK
 
 
@@ -970,9 +945,7 @@ def remove_dirs(ctx, paths, prefix, purge):
     shutil.rmtree(os.path.join(libexec, "__pycache__"), ignore_errors=True)
     created = read_created(paths["created"])
     try:
-        others = set(os.listdir(libexec)) - {
-            os.path.basename(paths["created"])
-        }
+        others = set(os.listdir(libexec)) - {os.path.basename(paths["created"])}
     except OSError:
         others = {"?"}
     dirs = []
@@ -1023,9 +996,7 @@ def cmd_remove(ctx, args) -> int:
     arrêté y est relancé selon deck_restart_consent, demandé avant tout
     retrait."""
     paths = system_paths(args.prefix)
-    installed = any(
-        os.path.lexists(paths[k]) for k in ("rule", "unit", "detach_unit")
-    )
+    installed = any(os.path.lexists(paths[k]) for k in ("rule", "unit", "detach_unit"))
     try:
         entries = load_mapping(paths["mapping"])
     except ValueError:
@@ -1096,11 +1067,7 @@ def cmd_mapping(ctx, args) -> int:
     try:
         entries = load_mapping(path)
     except ValueError as err:
-        ctx.err(
-            t("Unreadable mapping {path}: {error}").format(
-                path=path, error=err
-            )
-        )
+        ctx.err(t("Unreadable mapping {path}: {error}").format(path=path, error=err))
         return EXIT_FAIL
     if args.mapping_cmd == "list":
         if args.json:
@@ -1119,9 +1086,9 @@ def cmd_mapping(ctx, args) -> int:
     sel = QU.parse_selector(args.selector)
     if not sel:
         ctx.err(
-            t(
-                "Unreadable selector {selector}: expected VID:PID or BUS.DEV."
-            ).format(selector=args.selector)
+            t("Unreadable selector {selector}: expected VID:PID or BUS.DEV.").format(
+                selector=args.selector
+            )
         )
         return EXIT_USAGE
     serial = args.serial
@@ -1159,9 +1126,7 @@ def cmd_mapping(ctx, args) -> int:
             ctx.out(t("No matching entry."))
             return EXIT_OK
         restart = (
-            has_deck(before)
-            and not has_deck(entries)
-            and deck_service_stopped(ctx)
+            has_deck(before) and not has_deck(entries) and deck_service_stopped(ctx)
         )
         if restart:
             code = deck_restart_consent(ctx, args)
@@ -1229,11 +1194,7 @@ def _reattach(ctx, args) -> int:
     try:
         entries = load_mapping(path)
     except ValueError as err:
-        ctx.err(
-            t("Unreadable mapping {path}: {error}").format(
-                path=path, error=err
-            )
-        )
+        ctx.err(t("Unreadable mapping {path}: {error}").format(path=path, error=err))
         return EXIT_FAIL
     entry = QU.mapping_match(entries, dev)
     label = f"{name} {QU.device_line(dev)}"
@@ -1285,11 +1246,7 @@ def _detach_unplugged(ctx, args) -> int:
     try:
         entries = load_mapping(path)
     except ValueError as err:
-        ctx.err(
-            t("Unreadable mapping {path}: {error}").format(
-                path=path, error=err
-            )
-        )
+        ctx.err(t("Unreadable mapping {path}: {error}").format(path=path, error=err))
         return EXIT_FAIL
     label = QU.unplugged_id(removed)
     targets = QU.unplug_targets(entries, removed["vid"])
@@ -1353,8 +1310,7 @@ def build_parser():
 
     p = argparse.ArgumentParser(
         prog="usb_qemu.py",
-        description="Pass host USB devices (Stream Deck first) to libvirt"
-        " VMs.",
+        description="Pass host USB devices (Stream Deck first) to libvirt VMs.",
     )
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -1372,8 +1328,7 @@ def build_parser():
         s.add_argument(
             "--yes",
             action="store_true",
-            help="Stop (attach) or restart (detach) the host Stream Deck"
-            " service.",
+            help="Stop (attach) or restart (detach) the host Stream Deck service.",
         )
 
     s = sub.add_parser(

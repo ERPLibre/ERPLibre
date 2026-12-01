@@ -107,9 +107,7 @@ class TestReadingTheExecutionLog(unittest.TestCase):
         chemin = self._journal(
             "blah\nHTTP service (werkzeug) running on 127.0.0.1:8075\nblah\n"
         )
-        self.assertEqual(
-            warmup.adresse_du_journal(chemin), ("127.0.0.1", 8075)
-        )
+        self.assertEqual(warmup.adresse_du_journal(chemin), ("127.0.0.1", 8075))
 
     def test_the_last_line_wins(self):
         """Un redémarrage laisse les deux ; la dernière est la vraie."""
@@ -127,20 +125,14 @@ class TestReadingTheExecutionLog(unittest.TestCase):
         )
 
     def test_the_command_line_still_wins_over_the_log(self):
-        chemin = self._journal(
-            "HTTP service (werkzeug) running on 127.0.0.1:8075\n"
-        )
-        self.assertEqual(
-            warmup.adresse(["-p", "8090"], journal=chemin)[1], 8090
-        )
+        chemin = self._journal("HTTP service (werkzeug) running on 127.0.0.1:8075\n")
+        self.assertEqual(warmup.adresse(["-p", "8090"], journal=chemin)[1], 8090)
 
 
 class TestWhichDatabase(unittest.TestCase):
     def test_the_one_run_sh_just_chose(self):
         self.assertEqual(warmup.base_a_reveiller(["-d", "ma_base"]), "ma_base")
-        self.assertEqual(
-            warmup.base_a_reveiller(["--database=ma_base"]), "ma_base"
-        )
+        self.assertEqual(warmup.base_a_reveiller(["--database=ma_base"]), "ma_base")
 
     def test_otherwise_the_one_odoo_would_use(self):
         vrai = warmup.lib_analyse.read_config
@@ -153,9 +145,7 @@ class TestWhichDatabase(unittest.TestCase):
     def test_db_name_false_is_not_a_database(self):
         vrai = warmup.lib_analyse.read_config
         for valeur in ("False", "", "None"):
-            warmup.lib_analyse.read_config = lambda *a, v=valeur, **k: {
-                "db_name": v
-            }
+            warmup.lib_analyse.read_config = lambda *a, v=valeur, **k: {"db_name": v}
             try:
                 self.assertIsNone(warmup.base_a_reveiller([]), valeur)
             finally:
@@ -182,9 +172,7 @@ class TestWhenItStops(unittest.TestCase):
 
         def faux_urlopen(cible, timeout=None):
             essais.append(cible)
-            resultat = (
-                reponses.pop(0) if reponses else ConnectionRefusedError()
-            )
+            resultat = reponses.pop(0) if reponses else ConnectionRefusedError()
             if isinstance(resultat, Exception):
                 raise resultat
             return io.BytesIO(b"")
@@ -236,9 +224,7 @@ class TestItNeverGetsInTheWay(unittest.TestCase):
 
     def test_it_always_returns_zero(self):
         vrai = warmup.sonder
-        warmup.sonder = lambda *a, **k: (_ for _ in ()).throw(
-            RuntimeError("x")
-        )
+        warmup.sonder = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x"))
         try:
             self.assertEqual(warmup.main(["--quiet"]), 0)
         finally:
@@ -304,16 +290,12 @@ class TestHowRunShWiresIt(unittest.TestCase):
         cls.source = RUN_SH.read_text(encoding="utf-8")
 
     def test_the_flag_is_stripped_and_never_forwarded(self):
-        bloc = self.source[
-            self.source.index("--erplibre-disable-warmup-http)") :
-        ][:120]
+        bloc = self.source[self.source.index("--erplibre-disable-warmup-http)") :][:120]
         self.assertNotIn("EL_ARGS+=", bloc)
 
     def test_no_http_disables_it_but_still_reaches_odoo(self):
         """Rien à réveiller, mais Odoo doit garder son option."""
-        bloc = self.source[
-            self.source.index("--no-http|--stop-after-init)") :
-        ][:200]
+        bloc = self.source[self.source.index("--no-http|--stop-after-init)") :][:200]
         self.assertIn("EL_WARMUP=0", bloc)
         self.assertIn('EL_ARGS+=("$1")', bloc)
 

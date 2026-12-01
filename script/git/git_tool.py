@@ -121,13 +121,9 @@ class GitTool:
                 add_root=add_root,
                 filter_group=filter_group,
             )
-        return self.get_repo_info_submodule(
-            repo_path=repo_path, add_root=add_root
-        )
+        return self.get_repo_info_submodule(repo_path=repo_path, add_root=add_root)
 
-    def _with_root_repo(
-        self, repos: list, repo_path: str, add_root: bool
-    ) -> list:
+    def _with_root_repo(self, repos: list, repo_path: str, add_root: bool) -> list:
         """`repos` précédée du dépôt racine si `add_root`, puis triée.
 
         TOUS les chemins de sortie passent par ici. Le dépôt racine ne
@@ -251,9 +247,7 @@ class GitTool:
         manifestes = []
         for liste in DECLARED_MANIFEST_LISTS:
             try:
-                with open(
-                    os.path.join(repo_path, liste), encoding="utf-8"
-                ) as fh:
+                with open(os.path.join(repo_path, liste), encoding="utf-8") as fh:
                     for ligne in csv.DictReader(fh):
                         if ligne.get("filepath") not in manifestes:
                             manifestes.append(ligne.get("filepath") or "")
@@ -263,9 +257,7 @@ class GitTool:
             fichier = os.path.join(repo_path, manifeste)
             if not manifeste or not os.path.isfile(fichier):
                 continue
-            remotes, projects, _default = self.get_manifest_xml_info(
-                filename=fichier
-            )
+            remotes, projects, _default = self.get_manifest_xml_info(filename=fichier)
             for project in projects.values():
                 path = project.get("@path")
                 if not path or path in connus:
@@ -448,16 +440,11 @@ class GitTool:
         filename_locally = os.path.join(repo_path, "script/generate_config.sh")
         if not filter_group:
             filter_group = self.odoo_version_long
-        all_repos = self.get_repo_info(
-            repo_path=repo_path, filter_group=filter_group
-        )
+        all_repos = self.get_repo_info(repo_path=repo_path, filter_group=filter_group)
         if whitelist:
             repos = []
             for repo in all_repos:
-                if (
-                    repo.get("path") in whitelist
-                    or repo.get("path") in add_repos
-                ):
+                if repo.get("path") in whitelist or repo.get("path") in add_repos:
                     repos.append(repo)
         else:
             repos = all_repos
@@ -481,9 +468,7 @@ class GitTool:
                 continue
             # groups = repo.get("group")
             # Use variable instead of hardcoded path
-            if update_repo.startswith(
-                os.path.join(self.odoo_version_long, "addons")
-            ):
+            if update_repo.startswith(os.path.join(self.odoo_version_long, "addons")):
                 path_parts = update_repo.split("/", 1)
                 update_repo = f"${{EL_HOME_ODOO_PROJECT}}/" + path_parts[1]
                 if update_repo in deja:
@@ -493,9 +478,7 @@ class GitTool:
                 #     f'    printf "${{EL_HOME}}/{update_repo}," >> '
                 #     '"${EL_CONFIG_FILE}"\n'
                 # )
-                str_repo = (
-                    f'    printf "{update_repo}," >> "${{EL_CONFIG_FILE}}"\n'
-                )
+                str_repo = f'    printf "{update_repo}," >> "${{EL_CONFIG_FILE}}"\n'
                 # Ignore repo if not starting by addons
                 # if update_repo.startswith("addons"):
                 #     lst_result.append(str_repo)
@@ -505,10 +488,7 @@ class GitTool:
                 if each_extra_path in deja:
                     continue
                 deja.add(each_extra_path)
-                str_repo = (
-                    f'    printf "{each_extra_path}," >> '
-                    '"${EL_CONFIG_FILE}"\n'
-                )
+                str_repo = f'    printf "{each_extra_path}," >> "${{EL_CONFIG_FILE}}"\n'
                 results.append(str_repo)
         with open(filename_locally) as file:
             all_lines = file.readlines()
@@ -519,9 +499,7 @@ class GitTool:
         for line in all_lines:
             if line.startswith('printf "addons_path = '):
                 if ignore_odoo_path:
-                    new_line = (
-                        'printf "addons_path = " >> "${EL_CONFIG_FILE}"\n'
-                    )
+                    new_line = 'printf "addons_path = " >> "${EL_CONFIG_FILE}"\n'
                 else:
                     new_line = 'printf "addons_path = ${EL_HOME_ODOO}/addons,${EL_HOME_ODOO}/odoo/addons,${EL_HOME}/odoo${EL_ODOO_VERSION}/addons/addons," >> "${EL_CONFIG_FILE}"\n'
 
@@ -610,17 +588,13 @@ class GitTool:
             if "@revision" in entry:
                 project_attrs.append(("@revision", entry.get("@revision")))
             if "@clone-depth" in entry:
-                project_attrs.append(
-                    ("@clone-depth", entry.get("@clone-depth"))
-                )
+                project_attrs.append(("@clone-depth", entry.get("@clone-depth")))
             if "@groups" in entry:
                 project_attrs.append(("@groups", entry.get("@groups")))
             if "@upstream" in entry:
                 project_attrs.append(("@upstream", entry.get("@upstream")))
             if "@dest-branch" in entry:
-                project_attrs.append(
-                    ("@dest-branch", entry.get("@dest-branch"))
-                )
+                project_attrs.append(("@dest-branch", entry.get("@dest-branch")))
             # La provenance d'un fork, que git-repo ne sait pas exprimer.
             # « @upstream » et « @dest-branch » portent NOTRE branche, et
             # la fusion avec « --freeze » les remplit toutes deux de cette
@@ -666,9 +640,7 @@ class GitTool:
             else:
                 if keep_original and repo.project_name not in projects_config:
                     # Exception, create a new remote to keep tracking on original
-                    original_organization = (
-                        f"{repo.original_organization}_origin"
-                    )
+                    original_organization = f"{repo.original_organization}_origin"
                 else:
                     original_organization = repo.original_organization
                 # Add remote, only unique remote
@@ -693,9 +665,7 @@ class GitTool:
                     if repo.revision:
                         project_attrs.append(("@revision", repo.revision))
                     if repo.clone_depth:
-                        project_attrs.append(
-                            ("@clone-depth", repo.clone_depth)
-                        )
+                        project_attrs.append(("@clone-depth", repo.clone_depth))
                     if repo.sub_path == "addons":
                         project_attrs.append(("@groups", "addons"))
                     else:
@@ -715,12 +685,8 @@ class GitTool:
             )
 
         # Order in alphabetic
-        sorted_remotes = sorted(
-            remote_entries, key=lambda key: key.get("@name")
-        )
-        sorted_defaults = sorted(
-            default_entries, key=lambda key: key.get("@remote")
-        )
+        sorted_remotes = sorted(remote_entries, key=lambda key: key.get("@name"))
+        sorted_defaults = sorted(default_entries, key=lambda key: key.get("@remote"))
         sorted_projects = sorted(
             project_entries,
             key=lambda key: key.get("@name") + key.get("@path"),
@@ -760,9 +726,7 @@ class GitTool:
         str_xml_text = str_xml_text.replace("></remote", "/")
         str_xml_text = str_xml_text.replace("></default", "/")
         str_xml_text = str_xml_text.replace("></project", "/")
-        str_xml_text = str_xml_text.replace(
-            'encoding="utf-8"', 'encoding="UTF-8"'
-        )
+        str_xml_text = str_xml_text.replace('encoding="utf-8"', 'encoding="UTF-8"')
         str_xml_text = str_xml_text.replace("\t", "  ")
 
         # create file
@@ -792,9 +756,7 @@ class GitTool:
         with open(file) as xml:
             xml_as_string = xml.read()
             xml_dict = xmltodict.parse(xml_as_string)
-            manifest_filename = (
-                xml_dict.get("manifest").get("include").get("@name")
-            )
+            manifest_filename = xml_dict.get("manifest").get("include").get("@name")
         return manifest_filename
 
     def get_matching_repo(
@@ -816,8 +778,7 @@ class GitTool:
         actual_by_name = {a.get("name"): a for a in actual_repos}
 
         actual_adapted = {
-            key[key.find("_") + 1 :]: item
-            for key, item in actual_by_name.items()
+            key[key.find("_") + 1 :]: item for key, item in actual_by_name.items()
         }
         set_actual_repo = set(actual_adapted.keys())
 

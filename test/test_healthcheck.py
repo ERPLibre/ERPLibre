@@ -143,9 +143,7 @@ class TestPorteeFichiers(DepotJetable):
 
     def test_since_master_without_master_says_why(self):
         git(self.racine, "branch", "-m", "master", "principal")
-        fichiers, raison = self.ctx(fichiers=h.FICHIERS_DEPUIS_BASE).fichiers(
-            ".", None
-        )
+        fichiers, raison = self.ctx(fichiers=h.FICHIERS_DEPUIS_BASE).fichiers(".", None)
         self.assertIsNone(fichiers)
         self.assertIn("master", raison)
 
@@ -198,10 +196,7 @@ class TestVerificationsGit(DepotJetable):
         self.assertEqual(resultat.statut, h.ALERTE)
         self.assertIn("ERPLibre : master +1 commits", resultat.details)
         self.assertTrue(
-            any(
-                d.startswith("ERPLibre : dev/seule +2")
-                for d in resultat.details
-            )
+            any(d.startswith("ERPLibre : dev/seule +2") for d in resultat.details)
         )
 
 
@@ -235,25 +230,19 @@ class TestFormatage(DepotJetable):
             ):
                 resultat = h.verifier_formatage(ctx)
         par_outil = {a[0]: a for a in appels}
-        self.assertIn(
-            "odoo18.0/addons/depot/m/models.py", par_outil["/bin/black"]
-        )
+        self.assertIn("odoo18.0/addons/depot/m/models.py", par_outil["/bin/black"])
         self.assertNotIn("script/outil.py", par_outil["/bin/black"])
         self.assertIn("-t", par_outil["/bin/black"])
         self.assertIn("script/outil.py", par_outil["/bin/ruff"])
         self.assertEqual(resultat.statut, h.ALERTE)
-        self.assertIn(
-            "black : odoo18.0/addons/depot/m/models.py", resultat.details
-        )
+        self.assertIn("black : odoo18.0/addons/depot/m/models.py", resultat.details)
 
     def test_reported_paths_per_tool(self):
         def sortie(texte):
             return subprocess.CompletedProcess([], 1, "", texte)
 
         self.assertEqual(
-            h.fichiers_fautifs(
-                "ruff", sortie("Would reformat: script/x.py\n"), "/r"
-            ),
+            h.fichiers_fautifs("ruff", sortie("Would reformat: script/x.py\n"), "/r"),
             ["script/x.py"],
         )
         self.assertEqual(
@@ -325,20 +314,14 @@ class TestEnvironnement(unittest.TestCase):
             "Filesystem 1024-blocks Used Available Capacity Mounted on\n"
             f"/dev/x 100 1 {libre_ko} 1% /\n"
         )
-        ctx.lancer = lambda *a, **k: subprocess.CompletedProcess(
-            [], 0, sortie, ""
-        )
+        ctx.lancer = lambda *a, **k: subprocess.CompletedProcess([], 0, sortie, "")
         return ctx
 
     def test_disk_thresholds(self):
         gio = 1024**2
         self.assertEqual(h.verifier_disque(self.ctx_df(20 * gio)).statut, h.OK)
-        self.assertEqual(
-            h.verifier_disque(self.ctx_df(3 * gio)).statut, h.ALERTE
-        )
-        self.assertEqual(
-            h.verifier_disque(self.ctx_df(gio // 2)).statut, h.ECHEC
-        )
+        self.assertEqual(h.verifier_disque(self.ctx_df(3 * gio)).statut, h.ALERTE)
+        self.assertEqual(h.verifier_disque(self.ctx_df(gio // 2)).statut, h.ECHEC)
 
     def test_a_stopped_odoo_is_information_not_a_fault(self):
         ctx = h.Contexte(tempfile.gettempdir())
@@ -374,9 +357,7 @@ class TestCacheQemu(unittest.TestCase):
         return h.verifier_cache_qemu(h.Contexte(self.racine))
 
     def test_it_is_one_of_the_environment_checks(self):
-        self.assertIn(
-            ("environnement", h.verifier_cache_qemu), h.VERIFICATIONS
-        )
+        self.assertIn(("environnement", h.verifier_cache_qemu), h.VERIFICATIONS)
 
     def test_an_absent_cache_is_information_not_a_fault(self):
         resultat = self.verifier()
@@ -481,9 +462,7 @@ class TestManifeste(unittest.TestCase):
         mode `mode` du checkout, et dont `git status` dit modifiés les
         chemins de `sales`."""
         ctx = h.Contexte(tempfile.gettempdir())
-        sortie = json.dumps(
-            {"local_manifest": True, "mode": mode, "repos": depots}
-        )
+        sortie = json.dumps({"local_manifest": True, "mode": mode, "repos": depots})
 
         def lancer(args, *a, **k):
             if "status" in args:
@@ -503,9 +482,7 @@ class TestManifeste(unittest.TestCase):
             self.ctx_snapshot(
                 [
                     self.depot("A/retard", "b" * 40, ecart("en_retard")),
-                    self.depot(
-                        "A/introuvable", "c" * 40, ecart("introuvable")
-                    ),
+                    self.depot("A/introuvable", "c" * 40, ecart("introuvable")),
                     self.depot("A/avance", "d" * 40, ecart("en_avance")),
                     self.depot("A/decale", "e" * 40, ecart("decale")),
                     self.depot("A/sale", "f" * 40, ecart("en_retard")),
@@ -557,9 +534,7 @@ class TestManifeste(unittest.TestCase):
             {"ahead": 0, "behind": 0, "alignment": "conforme"},
         )
         sans = self.depot("A/sans_gel")
-        resultat = h.verifier_manifeste(
-            self.ctx_snapshot([gele, sans], mode="frozen")
-        )
+        resultat = h.verifier_manifeste(self.ctx_snapshot([gele, sans], mode="frozen"))
         self.assertEqual(resultat.statut, h.OK)
         (maj,) = resultat.resolutions
         self.assertEqual(maj.cle, h.freeze_resolution.MAJ_GEL)
@@ -592,9 +567,7 @@ class TestManifeste(unittest.TestCase):
             {"ahead": 0, "behind": 2, "alignment": "en_retard"},
         )
         resultat = h.verifier_manifeste(
-            self.ctx_snapshot(
-                [retard, self.depot("A/sans_gel")], mode="branches"
-            )
+            self.ctx_snapshot([retard, self.depot("A/sans_gel")], mode="branches")
         )
         (remettre,) = resultat.resolutions
         self.assertEqual(remettre.cle, h.freeze_resolution.REMETTRE)
@@ -672,9 +645,7 @@ class TestManifeste(unittest.TestCase):
         self.assertEqual(resultat.statut, h.ALERTE)
         self.assertEqual(
             resultat.details,
-            [
-                f"decale_du_gel : odoo18.0/addons/R_gele · {t('freeze')} bbbbbbbbbb"
-            ],
+            [f"decale_du_gel : odoo18.0/addons/R_gele · {t('freeze')} bbbbbbbbbb"],
         )
         self.assertNotIn(t("off the freeze"), resultat.resume)
 
@@ -717,9 +688,7 @@ class TestManifeste(unittest.TestCase):
         )
         depot.update(state="en_avance", target="c" * 40, ahead=2, behind=0)
         resultat = h.verifier_manifeste(self.ctx_snapshot([depot]))
-        self.assertIn(
-            "en_avance : odoo18.0/addons/R_branche (+2 −0)", resultat.details
-        )
+        self.assertIn("en_avance : odoo18.0/addons/R_branche (+2 −0)", resultat.details)
         self.assertNotIn("du_gel", resultat.resume)
 
     def test_an_ahead_head_with_unpushed_commits_ends_in_orange(self):
@@ -752,9 +721,7 @@ class TestManifeste(unittest.TestCase):
                 "en_avance : odoo18.0/addons/R_pousse (+1 −0)",
             ],
         )
-        with mock.patch.object(
-            h.todo_couleur, "couleurs_actives", return_value=True
-        ):
+        with mock.patch.object(h.todo_couleur, "couleurs_actives", return_value=True):
             ligne = h.verifier_manifeste(ctx).details[0]
             marque = h.todo_couleur.orange(f"3 {t('unpushed commits')}")
         self.assertIn("\x1b[", marque)
@@ -788,9 +755,7 @@ class TestManifeste(unittest.TestCase):
                 "en_avance : odoo18.0/addons/R_detache (+1 −0)",
             ],
         )
-        with mock.patch.object(
-            h.todo_couleur, "couleurs_actives", return_value=True
-        ):
+        with mock.patch.object(h.todo_couleur, "couleurs_actives", return_value=True):
             resultat = h.verifier_manifeste(self.ctx_snapshot([avance]))
         (ligne,) = resultat.details
         self.assertIn(h.todo_couleur.bleu_poudre("HEAD travail"), ligne)
@@ -802,9 +767,7 @@ class TestManifeste(unittest.TestCase):
             {"local_manifest": True, "mode": mode, "repos": depots},
             "",
         )
-        ctx.lancer = lambda args, *a, **k: subprocess.CompletedProcess(
-            args, 0, "", ""
-        )
+        ctx.lancer = lambda args, *a, **k: subprocess.CompletedProcess(args, 0, "", "")
         return ctx
 
     def depot_perime(self):
@@ -851,9 +814,7 @@ class TestManifeste(unittest.TestCase):
         todo.execute = mock.Mock()
         todo.execute.exec_command_live.return_value = 0
         with (
-            mock.patch.object(
-                git_repo_menu, "gel_des_sources", lambda: (1, 1)
-            ),
+            mock.patch.object(git_repo_menu, "gel_des_sources", lambda: (1, 1)),
             mock.patch.object(
                 git_repo_menu.freeze_resolution,
                 "depots_en_danger",
@@ -868,9 +829,7 @@ class TestManifeste(unittest.TestCase):
     def test_a_branch_checkout_is_never_stale(self):
         depot = self.depot_perime()
         depot["revision"] = "18.0"
-        resultat = h.verifier_manifeste(
-            self.ctx_gele([depot], mode="branches")
-        )
+        resultat = h.verifier_manifeste(self.ctx_gele([depot], mode="branches"))
         self.assertNotIn(t("stale local manifest"), resultat.resume)
         self.assertIn("1 en_avance", resultat.resume)
 
@@ -1046,9 +1005,7 @@ class TestManifeste(unittest.TestCase):
         )
         self.assertFalse(fait)
         self.assertEqual((questions, lances), ([], []))
-        self.assertIn(
-            "   git -C odoo18.0/addons/R_local switch -c <branch>", lignes
-        )
+        self.assertIn("   git -C odoo18.0/addons/R_local switch -c <branch>", lignes)
 
     def test_the_sync_guard_reads_the_clones_when_acting(self):
         """La garde lit l'état des clones au moment d'agir, sur les commits
@@ -1161,15 +1118,12 @@ class TestBranches(unittest.TestCase):
 
         self.branche_en_avance()
         with (
-            mock.patch.object(
-                todo_couleur, "couleurs_actives", return_value=True
-            ),
+            mock.patch.object(todo_couleur, "couleurs_actives", return_value=True),
             mock.patch.dict(os.environ, {"COLORTERM": "truecolor"}),
         ):
             ligne = self.verifier(branche="18.0").details[0]
         marque = (
-            f" · {todo_couleur.ORANGE_VRAI}1 {t('unpushed commits')}"
-            f"{todo_couleur.FIN}"
+            f" · {todo_couleur.ORANGE_VRAI}1 {t('unpushed commits')}{todo_couleur.FIN}"
         )
         self.assertTrue(ligne.endswith(marque))
         self.assertIn(f"HEAD 18.0{todo_couleur.FIN}{marque}", ligne)
@@ -1178,9 +1132,7 @@ class TestBranches(unittest.TestCase):
         from script.todo import todo_couleur
 
         self.branche_en_avance()
-        with mock.patch.object(
-            todo_couleur, "couleurs_actives", return_value=False
-        ):
+        with mock.patch.object(todo_couleur, "couleurs_actives", return_value=False):
             ligne = self.verifier(branche="18.0").details[0]
         self.assertNotIn("\x1b", ligne)
         self.assertTrue(ligne.endswith(f" · 1 {t('unpushed commits')}"))
@@ -1217,9 +1169,7 @@ class TestBranches(unittest.TestCase):
         self.g("branch", "vieille", "HEAD~1")
         resultat = self.verifier()
         self.assertEqual(resultat.statut, h.INFO)
-        self.assertEqual(
-            resultat.details, [f"{self.chemin} : vieille (+0 −1)"]
-        )
+        self.assertEqual(resultat.details, [f"{self.chemin} : vieille (+0 −1)"])
 
 
 class TestResolutions(unittest.TestCase):
@@ -1242,9 +1192,7 @@ class TestResolutions(unittest.TestCase):
         )
         texte = "\n".join(lignes)
         self.assertIn(f"── {t('Resolution')} ──", texte)
-        self.assertLess(
-            texte.index(t("Summary")), texte.index(t("Resolution"))
-        )
+        self.assertLess(texte.index(t("Summary")), texte.index(t("Resolution")))
         self.assertIn("explication", texte)
         self.assertIn(f"{t('Menu entry:')} 🧊 X", texte)
         self.assertIn(
@@ -1260,9 +1208,7 @@ class TestResolutions(unittest.TestCase):
         def choisir(*reponses):
             suite = iter(reponses)
             lignes = []
-            choisis = h.choisir_depots(
-                depots, lambda _q: next(suite), lignes.append
-            )
+            choisis = h.choisir_depots(depots, lambda _q: next(suite), lignes.append)
             return [d["path"] for d in choisis], lignes
 
         self.assertEqual(choisir("1 3")[0], ["A/un", "A/trois"])
@@ -1377,9 +1323,7 @@ class TestResolutions(unittest.TestCase):
                 demander=lambda _q: "a",
                 sortie=lignes.append,
             )
-        commande = lignes.index(
-            "   $ git -C A/x checkout --quiet --detach abc"
-        )
+        commande = lignes.index("   $ git -C A/x checkout --quiet --detach abc")
         self.assertLess(commande, lignes.index("   ✅ A/x — abc"))
 
     def test_end_of_input_means_no(self):
@@ -1391,9 +1335,7 @@ class TestResolutions(unittest.TestCase):
         def fin(_question):
             raise EOFError
 
-        with mock.patch.object(
-            h.freeze_resolution, "remettre_au_gel"
-        ) as remettre:
+        with mock.patch.object(h.freeze_resolution, "remettre_au_gel") as remettre:
             self.assertFalse(
                 h.executer_resolution(
                     h.Contexte(tempfile.gettempdir()),
@@ -1455,9 +1397,7 @@ class TestResolutions(unittest.TestCase):
 
         lignes = []
         with (
-            mock.patch.object(
-                h.freeze_resolution, fonction, side_effect=appel
-            ),
+            mock.patch.object(h.freeze_resolution, fonction, side_effect=appel),
             mock.patch.object(
                 h.freeze_resolution,
                 "mettre_a_jour_gel",
@@ -1472,9 +1412,7 @@ class TestResolutions(unittest.TestCase):
                     sortie=lignes.append,
                 )
             )
-        rapport = [
-            ligne for ligne in lignes if ligne.startswith(("   $", "   ✅"))
-        ]
+        rapport = [ligne for ligne in lignes if ligne.startswith(("   $", "   ✅"))]
         self.assertEqual(
             rapport,
             [
@@ -1611,9 +1549,7 @@ class TestDependancesVenvs(unittest.TestCase):
             json.dumps({self.version: {}}),
         )
         ancien = "odoo18.0_python3.12.10"
-        self.venvs[0] = dict(
-            self.venvs[0], venv=f".venv.{ancien}", version=ancien
-        )
+        self.venvs[0] = dict(self.venvs[0], venv=f".venv.{ancien}", version=ancien)
         resultat = self.verifier(self.simulation(""), self.ANALYSE_OK)
         self.assertEqual(resultat.statut, h.ALERTE)
         self.assertIn(f"1 {t('obsolete')}", resultat.resume)
@@ -1891,9 +1827,7 @@ class TestParallele(unittest.TestCase):
             return rang
 
         self.assertEqual(ctx.en_parallele(examiner, [0, 1, 2]), [0, 1, 2])
-        self.assertEqual(
-            ctx.commandes(), ["commande 0", "commande 1", "commande 2"]
-        )
+        self.assertEqual(ctx.commandes(), ["commande 0", "commande 1", "commande 2"])
 
 
 class TestHooks(DepotJetable):
@@ -1922,15 +1856,11 @@ class TestHooks(DepotJetable):
         with mock.patch("builtins.print") as imprime:
             resultats = h.verifier_en_silence(self.ctx(), [h.verifier_hooks])
         imprime.assert_not_called()
-        self.assertEqual(
-            [r.cle for r in resultats[0].resolutions], [h.HOOKS_GIT]
-        )
+        self.assertEqual([r.cle for r in resultats[0].resolutions], [h.HOOKS_GIT])
 
     def test_installed_hooks_offer_nothing(self):
         for hook in h.todo_etat.HOOKS_GIT:
-            os.chmod(
-                os.path.join(self.racine, "script/git/hooks", hook), 0o755
-            )
+            os.chmod(os.path.join(self.racine, "script/git/hooks", hook), 0o755)
         git(self.racine, "config", "core.hooksPath", "script/git/hooks")
         resultat = h.verifier_hooks(self.ctx())
         self.assertEqual(resultat.statut, h.OK)
@@ -1940,9 +1870,7 @@ class TestHooks(DepotJetable):
         lignes = []
         resolution = h.verifier_hooks(self.ctx()).resolutions[0]
         self.assertTrue(
-            h.executer_resolution(
-                self.ctx(), resolution, lambda _q: "", lignes.append
-            )
+            h.executer_resolution(self.ctx(), resolution, lambda _q: "", lignes.append)
         )
         self.assertEqual(self.hooks_path(), "script/git/hooks")
         for hook in h.todo_etat.HOOKS_GIT:
@@ -1952,16 +1880,12 @@ class TestHooks(DepotJetable):
                     os.X_OK,
                 )
             )
-        self.assertIn(
-            "   $ git -C . config core.hooksPath script/git/hooks", lignes
-        )
+        self.assertIn("   $ git -C . config core.hooksPath script/git/hooks", lignes)
         self.assertEqual(h.verifier_hooks(self.ctx()).statut, h.OK)
 
     def test_an_absolute_path_to_the_same_hooks_needs_no_resolution(self):
         for hook in h.todo_etat.HOOKS_GIT:
-            os.chmod(
-                os.path.join(self.racine, "script/git/hooks", hook), 0o755
-            )
+            os.chmod(os.path.join(self.racine, "script/git/hooks", hook), 0o755)
         git(
             self.racine,
             "config",
@@ -1981,9 +1905,7 @@ class TestHooks(DepotJetable):
         self.assertEqual(self.hooks_path(), "ailleurs/hooks")
         with mock.patch("builtins.print"):
             self.assertTrue(
-                h.executer_resolution(
-                    self.ctx(), resolution, lambda _q: "o", print
-                )
+                h.executer_resolution(self.ctx(), resolution, lambda _q: "o", print)
             )
         self.assertEqual(self.hooks_path(), "script/git/hooks")
 
@@ -2014,11 +1936,7 @@ class TestCommandesClaude(unittest.TestCase):
             if not os.path.isfile(deploye):
                 return t("missing")
             with open(deploye) as a, open(gabarit) as b:
-                return (
-                    t("up to date")
-                    if a.read() == b.read()
-                    else t("redeploy needed")
-                )
+                return t("up to date") if a.read() == b.read() else t("redeploy needed")
 
         return h.Contexte(
             self.racine,
@@ -2027,9 +1945,7 @@ class TestCommandesClaude(unittest.TestCase):
         )
 
     def test_without_claude_code_the_check_is_skipped(self):
-        self.assertEqual(
-            h.verifier_commandes_claude(self.ctx()).statut, h.SAUTE
-        )
+        self.assertEqual(h.verifier_commandes_claude(self.ctx()).statut, h.SAUTE)
 
     def test_claude_code_without_its_commands_offers_them_all(self):
         os.makedirs(os.path.join(self.home, ".claude"))
@@ -2105,9 +2021,7 @@ class TestSkillsOdoo(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.racine = tmp.name
-        present = mock.patch.object(
-            h, "claude_code_present", return_value=True
-        )
+        present = mock.patch.object(h, "claude_code_present", return_value=True)
         present.start()
         self.addCleanup(present.stop)
 
@@ -2155,16 +2069,12 @@ class TestSkillsOdoo(unittest.TestCase):
                 h.Contexte(self.racine), resolution, lambda _q: "", lu.append
             )
         )
-        self.assertTrue(
-            os.path.isfile(os.path.join(self.racine, "installe.txt"))
-        )
+        self.assertTrue(os.path.isfile(os.path.join(self.racine, "installe.txt")))
         self.assertIn("   Skills Odoo installées au commit 01234567", lu)
 
     def test_a_failed_install_says_so(self):
         self.doublure(1, ["Non installée : odoo-git"], install=1)
-        (resolution,) = h.verifier_skills_odoo(
-            h.Contexte(self.racine)
-        ).resolutions
+        (resolution,) = h.verifier_skills_odoo(h.Contexte(self.racine)).resolutions
         lu = []
         self.assertFalse(
             h.executer_resolution(
@@ -2239,9 +2149,7 @@ class TestImmediates(unittest.TestCase):
             raise RuntimeError("boom")
 
         casse.__name__ = "verifier_hooks"
-        resultats = h.verifier_en_silence(
-            h.Contexte(tempfile.gettempdir()), [casse]
-        )
+        resultats = h.verifier_en_silence(h.Contexte(tempfile.gettempdir()), [casse])
         self.assertEqual(resultats[0].statut, h.ECHEC)
         self.assertEqual(resultats[0].resolutions, [])
 
@@ -2307,15 +2215,11 @@ class TestMenu(unittest.TestCase):
         obj = self.TODO.__new__(self.TODO)
         obj._claude_context_root = lambda: tempfile.gettempdir()
         res = h.Resolution(h.HOOKS_GIT, "🪝 X", [], [])
-        hooks = next(
-            (s, v) for s, v in h.VERIFICATIONS if v is h.verifier_hooks
-        )
+        hooks = next((s, v) for s, v in h.VERIFICATIONS if v is h.verifier_hooks)
         appels = []
         with (
             mock.patch.object(self.TODO, "fill_help_info", return_value=""),
-            mock.patch(
-                "script.todo.todo.click.prompt", side_effect=["5", "5", "0"]
-            ),
+            mock.patch("script.todo.todo.click.prompt", side_effect=["5", "5", "0"]),
             mock.patch.object(
                 h,
                 "verifier_en_silence",
@@ -2357,9 +2261,7 @@ class TestMenu(unittest.TestCase):
             mock.patch("script.todo.todo.click.prompt", side_effect=["0"]),
             mock.patch("builtins.print"),
         ):
-            self.assertIsNone(
-                obj._healthcheck_une_verification(list(h.VERIFICATIONS))
-            )
+            self.assertIsNone(obj._healthcheck_une_verification(list(h.VERIFICATIONS)))
         self.assertEqual(
             [c["prompt_description"] for c in menus[0]],
             [h.titre(v) for _s, v in h.VERIFICATIONS],

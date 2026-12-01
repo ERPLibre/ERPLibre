@@ -88,9 +88,7 @@ class TestScriptsDeManifeste(unittest.TestCase):
                 self.assertTrue(inits)
                 for ligne in inits:
                     self.assertIn('-b "${MANIFEST_REV}"', ligne)
-                self.assertIn(
-                    "MANIFEST_REV=$(manifest_revision) || exit 1", texte
-                )
+                self.assertIn("MANIFEST_REV=$(manifest_revision) || exit 1", texte)
 
     def test_revision_resolue_avant_le_demon(self):
         for script in SCRIPTS:

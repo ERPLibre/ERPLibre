@@ -81,9 +81,7 @@ class QemuMenuMixin:
             suffix = " *" if v == default else ""
             stat = self._qemu_stat_avg("version", v, distro)
             print(f"  [{i}] {v}{suffix}{stat}")
-        sel = input(
-            f"{t('Choice (number or version, blank = default):')} "
-        ).strip()
+        sel = input(f"{t('Choice (number or version, blank = default):')} ").strip()
         if not sel:
             return default
         try:
@@ -198,11 +196,7 @@ class QemuMenuMixin:
             print(f"  [{i}] {label}{self._qemu_stat_avg('arch', a)}")
         if allow_all:
             print(f"  [all] {t('All supported architectures')}")
-        sel = (
-            input(f"{t('Choice (number or name, blank = native):')} ")
-            .strip()
-            .lower()
-        )
+        sel = input(f"{t('Choice (number or name, blank = native):')} ").strip().lower()
         if not sel:
             return native
         if allow_all and sel in ("all", "*"):
@@ -352,17 +346,9 @@ class QemuMenuMixin:
         choices = [
             {"section": t("Deployment")},
             {"prompt_description": t("Deploy VM(s) (one or many)")},
-            {
-                "prompt_description": t(
-                    "Preview a deployment (dry-run, no sudo)"
-                )
-            },
+            {"prompt_description": t("Preview a deployment (dry-run, no sudo)")},
             {"prompt_description": t("Download a cloud image only")},
-            {
-                "prompt_description": t(
-                    "Reopen install monitoring (last run / history)"
-                )
-            },
+            {"prompt_description": t("Reopen install monitoring (last run / history)")},
             # Douze entrées sous un seul titre ne se lisent plus : on cherche
             # à la ligne près. Quatre intentions les séparent — vivre avec ses
             # VM, y entrer, régler le réseau qui les porte, réparer quand ça
@@ -374,21 +360,9 @@ class QemuMenuMixin:
             {"prompt_description": t("Resize a VM disk")},
             {"prompt_description": t("Delete VM(s)")},
             {"section": t("VM access")},
-            {
-                "prompt_description": t(
-                    "SSH configuration (~/.ssh/config, ProxyJump)"
-                )
-            },
-            {
-                "prompt_description": t(
-                    "Remote desktop tunnel (VNC/RDP through SSH)"
-                )
-            },
-            {
-                "prompt_description": t(
-                    "Android emulator (start, tunnel, scrcpy)"
-                )
-            },
+            {"prompt_description": t("SSH configuration (~/.ssh/config, ProxyJump)")},
+            {"prompt_description": t("Remote desktop tunnel (VNC/RDP through SSH)")},
+            {"prompt_description": t("Android emulator (start, tunnel, scrcpy)")},
             {"section": t("VM network")},
             {"prompt_description": t("Show the libvirt network state")},
             {
@@ -397,11 +371,7 @@ class QemuMenuMixin:
                 )
             },
             {"section": t("USB")},
-            {
-                "prompt_description": t(
-                    "USB devices (Stream Deck, passthrough, SPICE)"
-                )
-            },
+            {"prompt_description": t("USB devices (Stream Deck, passthrough, SPICE)")},
             {"section": t("Troubleshoot")},
             {
                 "prompt_description": t(
@@ -409,16 +379,8 @@ class QemuMenuMixin:
                 )
             },
             {"prompt_description": t("Clean up QEMU (orphan files)")},
-            {
-                "prompt_description": t(
-                    "Recover files from a VM disk (libguestfs)"
-                )
-            },
-            {
-                "prompt_description": t(
-                    "Test a VM (open Odoo in a CLI browser)"
-                )
-            },
+            {"prompt_description": t("Recover files from a VM disk (libguestfs)")},
+            {"prompt_description": t("Test a VM (open Odoo in a CLI browser)")},
             {"prompt_description": t("Diagnostics (report to share)")},
             {"prompt_description": t("Statistics (installs, durations, VMs)")},
             {"section": t("Catalog")},
@@ -573,8 +535,7 @@ class QemuMenuMixin:
                     print(f"   {t('Nothing to reset.')}")
                     continue
                 confirm = input(
-                    f"   {t('Erase')} {summary['total']}"
-                    f" {t('recorded runs')}? (y/N): "
+                    f"   {t('Erase')} {summary['total']} {t('recorded runs')}? (y/N): "
                 ).strip()
                 if self._is_yes(confirm):
                     count = mon.reset_stats()

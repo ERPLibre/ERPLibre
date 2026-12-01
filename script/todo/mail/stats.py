@@ -60,9 +60,7 @@ def bars(lignes, largeur: int = 24) -> list[tuple]:
         pleine = round(nombre * largeur / maximum)
         # Un nombre non nul garde AU MOINS un bloc : une barre vide se lit
         # « aucun message », ce qui serait faux.
-        sorties.append(
-            (etiquette, nombre, BARRE * max(1, pleine) if nombre else "")
-        )
+        sorties.append((etiquette, nombre, BARRE * max(1, pleine) if nombre else ""))
     return sorties
 
 
@@ -253,12 +251,8 @@ def build_details(
         if progress is not None:
             progress(faits, total)
 
-    expediteurs = store.stats_correspondents(
-        "from", folder_id, since, progress=relais
-    )
-    destinataires = store.stats_correspondents(
-        "to", folder_id, since, progress=relais
-    )
+    expediteurs = store.stats_correspondents("from", folder_id, since, progress=relais)
+    destinataires = store.stats_correspondents("to", folder_id, since, progress=relais)
     delais = store.stats_reply_delays(folder_id, since)
     return Details(
         senders=top(expediteurs, limite),

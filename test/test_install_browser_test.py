@@ -43,9 +43,7 @@ AIGUILLAGE = RACINE / "script/install/install_dev.sh"
 MAKEFILE = RACINE / "conf/make.installation.Makefile"
 ODOO18_COMMON = RACINE / "odoo18.0/odoo/odoo/tests/common.py"
 PYPROJECT_18 = RACINE / "requirement/pyproject.odoo18.0_python3.12.16.toml"
-REQUIREMENTS_18 = (
-    RACINE / "requirement/requirements.odoo18.0_python3.12.16.txt"
-)
+REQUIREMENTS_18 = RACINE / "requirement/requirements.odoo18.0_python3.12.16.txt"
 
 
 def _lancer(
@@ -72,10 +70,7 @@ def _lancer(
         contenus = {Path(bin_dir, nom): "#!/bin/sh\n" for nom in binaires}
         contenus.update({Path(snap_dir, nom): "#!/bin/sh\n" for nom in snap})
         contenus.update(
-            {
-                Path(bin_dir, nom): texte
-                for nom, texte in (scripts or {}).items()
-            }
+            {Path(bin_dir, nom): texte for nom, texte in (scripts or {}).items()}
         )
         for chemin, texte in contenus.items():
             chemin.write_text(texte, encoding="utf-8")
@@ -116,9 +111,7 @@ class LeChoixParDistribution(unittest.TestCase):
                 self.assertNotIn("wget", sortie)
 
     def test_arch(self):
-        self.assertInstalle(
-            "ID=arch\n", "pacman -S --needed --noconfirm chromium"
-        )
+        self.assertInstalle("ID=arch\n", "pacman -S --needed --noconfirm chromium")
 
     def test_fedora(self):
         self.assertInstalle("ID=fedora\n", "dnf install -y chromium")
@@ -159,9 +152,7 @@ class Ubuntu(unittest.TestCase):
         self.assertNotIn("chromium-browser", sortie)
 
     def test_a_snap_chromium_does_not_count_as_installed(self):
-        code, sortie = _lancer(
-            "ID=ubuntu\n", snap=["chromium", "chromium-browser"]
-        )
+        code, sortie = _lancer("ID=ubuntu\n", snap=["chromium", "chromium-browser"])
         self.assertEqual(code, 0, sortie)
         self.assertNotIn("deja present", sortie)
         self.assertIn("snap ecarte", sortie)
@@ -171,9 +162,7 @@ class Ubuntu(unittest.TestCase):
         """Le « chromium-browser » de transition d'Ubuntu est un script qui
         lance le snap."""
         wrapper = '#!/bin/sh\nexec /snap/bin/chromium "$@"\n'
-        code, sortie = _lancer(
-            "ID=ubuntu\n", scripts={"chromium-browser": wrapper}
-        )
+        code, sortie = _lancer("ID=ubuntu\n", scripts={"chromium-browser": wrapper})
         self.assertEqual(code, 0, sortie)
         self.assertNotIn("deja present", sortie)
         self.assertDebDeGoogle(sortie)
@@ -236,9 +225,7 @@ class LaRechercheDuNavigateur(unittest.TestCase):
         présent ; un nom manquant ferait réinstaller pour rien."""
         if not ODOO18_COMMON.is_file():
             self.skipTest("odoo18.0 non cloné")
-        odoo = re.search(
-            r"for bin_ in (\[[^\]]+\])", ODOO18_COMMON.read_text("utf-8")
-        )
+        odoo = re.search(r"for bin_ in (\[[^\]]+\])", ODOO18_COMMON.read_text("utf-8"))
         self.assertIsNotNone(odoo)
         attendu = re.findall(r"'([^']+)'", odoo.group(1))
         script = re.search(
@@ -273,9 +260,7 @@ class WebsocketClientDOdoo18(unittest.TestCase):
             ligne.split("#")[0].strip()
             for ligne in REQUIREMENTS_18.read_text("utf-8").splitlines()
         ]
-        self.assertTrue(
-            any(re.match(r"websocket[-_]client\b", x) for x in lignes)
-        )
+        self.assertTrue(any(re.match(r"websocket[-_]client\b", x) for x in lignes))
 
     def test_no_pyproject_has_a_table_poetry_ignores(self):
         for chemin in sorted(RACINE.glob("requirement/pyproject.*.toml")):

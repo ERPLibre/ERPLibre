@@ -31,9 +31,7 @@ _PILE = contextlib.ExitStack()
 def setUpModule():
     global _PILE
     with contextlib.ExitStack() as pile:
-        pile.callback(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        pile.callback(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "fr"
         _PILE = pile.pop_all()
 
@@ -94,9 +92,7 @@ def faits_absents():
             )
         ),
         "cpu": {"model": None, "logical": None, "physical": None},
-        "memory": dict.fromkeys(
-            ("total", "available", "swap_total", "swap_free")
-        ),
+        "memory": dict.fromkeys(("total", "available", "swap_total", "swap_free")),
         "gpu": None,
         "partitions": [],
         "load": {"load": None, "uptime": None},
@@ -112,9 +108,7 @@ def faits_absents():
 
 class TestLesFichiersDuSysteme(unittest.TestCase):
     def fichier(self, contenu):
-        with tempfile.NamedTemporaryFile(
-            "w", delete=False, encoding="utf-8"
-        ) as fh:
+        with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as fh:
             fh.write(contenu)
         self.addCleanup(os.unlink, fh.name)
         return fh.name
@@ -132,9 +126,7 @@ class TestLesFichiersDuSysteme(unittest.TestCase):
         racine = tempfile.mkdtemp()
         self.addCleanup(os.rmdir, racine)
         mounts = self.fichier(
-            "proc /proc proc rw 0 0\n"
-            "tmpfs /run tmpfs rw 0 0\n"
-            "/dev/sda1 / ext4 rw 0 0\n"
+            "proc /proc proc rw 0 0\ntmpfs /run tmpfs rw 0 0\n/dev/sda1 / ext4 rw 0 0\n"
         )
         parts = sd.partitions(racine, mounts)
         self.assertEqual([p["mountpoint"] for p in parts], ["/"])
@@ -151,9 +143,7 @@ class TestLesFichiersDuSysteme(unittest.TestCase):
         return base, chemins
 
     def test_one_line_per_device_and_escapes_decoded(self):
-        base, (racine, home, espace) = self.repertoires(
-            "racine", "home", "a b"
-        )
+        base, (racine, home, espace) = self.repertoires("racine", "home", "a b")
         mounts = self.fichier(
             f"/dev/sda1 {racine} btrfs rw 0 0\n"
             f"/dev/sda1 {home} btrfs rw 0 0\n"
@@ -288,9 +278,7 @@ class TestLeRapport(unittest.TestCase):
             os.chdir(tmp)
             try:
                 with (
-                    mock.patch.object(
-                        sd, "collecter", return_value=faits_absents()
-                    ),
+                    mock.patch.object(sd, "collecter", return_value=faits_absents()),
                     mock.patch("builtins.input", return_value="o"),
                     mock.patch("builtins.print"),
                     mock.patch.object(
@@ -298,9 +286,7 @@ class TestLeRapport(unittest.TestCase):
                     ),
                 ):
                     todo._system_diagnostic()
-                fichiers = os.listdir(
-                    os.path.join(tmp, "private", "diagnostic")
-                )
+                fichiers = os.listdir(os.path.join(tmp, "private", "diagnostic"))
                 with open(
                     os.path.join(tmp, "private", "diagnostic", fichiers[0]),
                     encoding="utf-8",
@@ -321,9 +307,7 @@ class TestLeRapport(unittest.TestCase):
             os.chdir(tmp)
             try:
                 with (
-                    mock.patch.object(
-                        sd, "collecter", return_value=faits_absents()
-                    ),
+                    mock.patch.object(sd, "collecter", return_value=faits_absents()),
                     mock.patch("builtins.input", return_value="o"),
                     mock.patch("builtins.print"),
                     mock.patch.object(
@@ -347,9 +331,7 @@ class TestLeRapport(unittest.TestCase):
             os.chdir(tmp)
             try:
                 with (
-                    mock.patch.object(
-                        sd, "collecter", return_value=faits_absents()
-                    ),
+                    mock.patch.object(sd, "collecter", return_value=faits_absents()),
                     mock.patch("builtins.input", return_value=""),
                     mock.patch("builtins.print"),
                 ):

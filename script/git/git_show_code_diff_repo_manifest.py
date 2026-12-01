@@ -12,9 +12,7 @@ from colorama import Fore, Style
 from git import Repo
 from git.exc import GitCommandError, NoSuchPathError
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.git.git_tool import GitTool
@@ -73,8 +71,7 @@ def _compare_branch(git_repo, branch_name, organization):
                 return "PASS", PASS_DETACHED
             return (
                 "ERROR",
-                f"manifest revision is {branch_name} and commit"
-                f" {commit_head}.",
+                f"manifest revision is {branch_name} and commit {commit_head}.",
             )
         if commit_branch != commit_head:
             return "WARNING", "Not on specified branch, got a divergence."
@@ -118,9 +115,7 @@ def _compare_frozen(git_repo, sha, branch_name, organization):
         if branch_name and _short(branch_name) == value:
             return "PASS", ""
         return "PASS", PASS_OTHER_BRANCH
-    if value and _rev_parse(git_repo, f"{organization}/{value}") == (
-        commit_head
-    ):
+    if value and _rev_parse(git_repo, f"{organization}/{value}") == (commit_head):
         return (
             "WARNING",
             f"Branch '{value}' diverges from frozen revision {sha}, but"
@@ -175,10 +170,7 @@ def main():
         try:
             git_repo = Repo(path)
         except NoSuchPathError:
-            print(
-                f"{Fore.YELLOW}Warning{Style.RESET_ALL} missing project"
-                f" {path}."
-            )
+            print(f"{Fore.YELLOW}Warning{Style.RESET_ALL} missing project {path}.")
             dct_result["WARNING"] += 1
             continue
 
@@ -188,21 +180,15 @@ def main():
 
     str_result = ""
     if dct_result["PASS"]:
-        str_result += (
-            f"{Fore.GREEN}PASS: {dct_result['PASS']}{Style.RESET_ALL}"
-        )
+        str_result += f"{Fore.GREEN}PASS: {dct_result['PASS']}{Style.RESET_ALL}"
     if dct_result["WARNING"]:
         if str_result:
             str_result += " "
-        str_result += (
-            f"{Fore.YELLOW}WARNING: {dct_result['WARNING']}{Style.RESET_ALL}"
-        )
+        str_result += f"{Fore.YELLOW}WARNING: {dct_result['WARNING']}{Style.RESET_ALL}"
     if dct_result["ERROR"]:
         if str_result:
             str_result += " "
-        str_result += (
-            f"{Fore.RED}ERROR: {dct_result['ERROR']}{Style.RESET_ALL}"
-        )
+        str_result += f"{Fore.RED}ERROR: {dct_result['ERROR']}{Style.RESET_ALL}"
     print(str_result)
 
 

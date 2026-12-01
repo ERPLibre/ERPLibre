@@ -17,9 +17,7 @@ et l'on finirait par lire deux états contradictoires de la même migration.
 import os
 import sys
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from script.todo import migration_status as status  # noqa: E402
 
@@ -79,9 +77,7 @@ def rows(dct):
             }
         )
     for section in status.journal_by_step(dct):
-        graves = status.severe_count(
-            status.step_log_scan(dct, section["step"])
-        )
+        graves = status.severe_count(status.step_log_scan(dct, section["step"]))
         lst.append(
             {
                 "kind": "step",
@@ -125,9 +121,7 @@ def pane_text(dct, row, colour=False, show_log=True):
     if lst_failure:
         lignes.append(f"❌ {t('Commands that failed')} :")
         for item in lst_failure:
-            lignes.append(
-                f"   {status.paint(item.get('name') or '', 'fail', colour)}"
-            )
+            lignes.append(f"   {status.paint(item.get('name') or '', 'fail', colour)}")
         lignes.append("")
     for cmd in section["lst_cmd"]:
         lignes.append(f"· {status.paint(cmd, 'cmd', colour)}")
@@ -141,13 +135,10 @@ def pane_text(dct, row, colour=False, show_log=True):
     scan = status.step_log_scan(dct, section["step"])
     if scan["errors"]:
         lignes.append("")
-        lignes.append(
-            f"── {t('errors in the log')} : {status.severe_count(scan)} ──"
-        )
+        lignes.append(f"── {t('errors in the log')} : {status.severe_count(scan)} ──")
         for item in scan["errors"][:15]:
             lignes.append(
-                f"  ×{item['times']:<4}"
-                f" {status.paint(item['message'], 'fail', colour)}"
+                f"  ×{item['times']:<4} {status.paint(item['message'], 'fail', colour)}"
             )
             lignes.append(
                 f"        {status.paint(item['logger'], 'dim', colour)}"
@@ -165,9 +156,7 @@ def pane_text(dct, row, colour=False, show_log=True):
     if tail:
         lignes.append("")
         cache = (
-            f" — {t('last')} {len(tail)} {t('of')} {total}"
-            if total > len(tail)
-            else ""
+            f" — {t('last')} {len(tail)} {t('of')} {total}" if total > len(tail) else ""
         )
         lignes.append(f"── {t('server log')}{cache} ──")
         lignes.extend(tail)
@@ -228,9 +217,7 @@ def apply_width(app, delta):
     Une colonne de zéro ne se retrouve plus ; une qui mange tout l'écran ne
     laisse rien à lire.
     """
-    app.left_width = max(
-        app.LEFT_MIN, min(app.LEFT_MAX, app.left_width + delta)
-    )
+    app.left_width = max(app.LEFT_MIN, min(app.LEFT_MAX, app.left_width + delta))
     app.query_one("#left").styles.width = app.left_width
 
 
@@ -256,9 +243,7 @@ def show_pane(app):
 
     row = current_row(app.lst_row, app.index)
     app.query_one("#content").update(
-        Text.from_ansi(
-            pane_text(app.dct, row, colour=True, show_log=app.show_log)
-        )
+        Text.from_ansi(pane_text(app.dct, row, colour=True, show_log=app.show_log))
     )
 
 
@@ -355,9 +340,7 @@ def build_app(dct, path=None):
                 subprocess.call(
                     [
                         sys.executable,
-                        os.path.join(
-                            "script", "analyse", "check_migration_quality.py"
-                        ),
+                        os.path.join("script", "analyse", "check_migration_quality.py"),
                     ]
                 )
 
@@ -409,10 +392,7 @@ def run_tui(dct, run_app=True, path=None):
     try:
         app = build_app(dct, path=path)
     except ImportError:
-        print(
-            f"ℹ️  {t('Textual is missing from this interpreter:')}"
-            f" {sys.executable}"
-        )
+        print(f"ℹ️  {t('Textual is missing from this interpreter:')} {sys.executable}")
         return False
     if not run_app:
         return app

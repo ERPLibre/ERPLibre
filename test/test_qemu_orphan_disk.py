@@ -94,23 +94,17 @@ class PropositionEffacement(unittest.TestCase):
         """Refuser l'effacement mène à un échec certain : le dire et
         redemander, plutôt qu'enchaîner en silence."""
         self.todo._qemu_orphan_disks = lambda names: [
-            (n, f"/var/lib/libvirt/images/{n}.qcow2")
-            for n in names
-            if n == "vm-a"
+            (n, f"/var/lib/libvirt/images/{n}.qcow2") for n in names if n == "vm-a"
         ]
         with (
             mock.patch("builtins.input", return_value="n"),
             mock.patch("builtins.print"),
         ):
-            self.assertFalse(
-                self.todo._qemu_offer_orphan_removal(["vm-a", "vm-b"])
-            )
+            self.assertFalse(self.todo._qemu_offer_orphan_removal(["vm-a", "vm-b"]))
 
     def test_a_kept_disk_can_still_be_forced_through(self):
         self.todo._qemu_orphan_disks = lambda names: [
-            (n, f"/var/lib/libvirt/images/{n}.qcow2")
-            for n in names
-            if n == "vm-a"
+            (n, f"/var/lib/libvirt/images/{n}.qcow2") for n in names if n == "vm-a"
         ]
         with (
             mock.patch("builtins.input", return_value="o"),
@@ -127,9 +121,7 @@ class PropositionEffacement(unittest.TestCase):
                 fh.write(b"x" * 4096)
             self.todo._qemu_orphan_disks = lambda names: [("vm-a", chemin)]
             vus = []
-            self.todo._cleanup_delete_files = lambda t_, items, p: vus.extend(
-                items
-            )
+            self.todo._cleanup_delete_files = lambda t_, items, p: vus.extend(items)
             with (
                 mock.patch("builtins.input", return_value="n"),
                 mock.patch("builtins.print"),
@@ -140,9 +132,7 @@ class PropositionEffacement(unittest.TestCase):
     def test_an_unreadable_file_does_not_break_the_offer(self):
         self.todo._qemu_orphan_disks = lambda names: [("vm-a", "/nulle/part")]
         vus = []
-        self.todo._cleanup_delete_files = lambda t_, items, p: vus.extend(
-            items
-        )
+        self.todo._cleanup_delete_files = lambda t_, items, p: vus.extend(items)
         with (
             mock.patch("builtins.input", return_value="n"),
             mock.patch("builtins.print"),

@@ -125,26 +125,20 @@ class LaVivacite(unittest.TestCase):
 
     def test_un_pid_vivant_au_bon_demarrage_est_vivant(self):
         self.assertTrue(
-            CS.is_live(
-                PID, DEMARRAGE, read_stat=lambda pid: stat_avec(DEMARRAGE)
-            )
+            CS.is_live(PID, DEMARRAGE, read_stat=lambda pid: stat_avec(DEMARRAGE))
         )
 
     def test_un_pid_recycle_n_est_pas_vivant(self):
         """Le cas que le pid seul laisserait passer : le processus existe,
         mais ce n'est plus celui que le registre y attachait."""
         self.assertFalse(
-            CS.is_live(
-                PID, DEMARRAGE, read_stat=lambda pid: stat_avec("111111")
-            )
+            CS.is_live(PID, DEMARRAGE, read_stat=lambda pid: stat_avec("111111"))
         )
 
     def test_sans_demarrage_connu_la_presence_du_pid_suffit(self):
         """Le prétendre mort serait plus faux que de le croire vivant : le
         listage de l'outil affirme déjà qu'il tourne."""
-        self.assertTrue(
-            CS.is_live(PID, None, read_stat=lambda pid: stat_avec("0"))
-        )
+        self.assertTrue(CS.is_live(PID, None, read_stat=lambda pid: stat_avec("0")))
 
     def test_un_nom_de_programme_a_espaces_ne_decale_pas_le_champ(self):
         """Le nom est entre parenthèses et peut contenir des espaces, ce qui
@@ -256,9 +250,7 @@ class LesTranscriptions(unittest.TestCase):
         self.assertEqual(faits.get("cwd"), CHEMIN)
 
     def test_une_racine_absente_rend_une_liste_vide(self):
-        self.assertEqual(
-            CS.resumable(projects_root=self.racine / "nulle-part"), []
-        )
+        self.assertEqual(CS.resumable(projects_root=self.racine / "nulle-part"), [])
 
 
 class LaFlotte(unittest.TestCase):

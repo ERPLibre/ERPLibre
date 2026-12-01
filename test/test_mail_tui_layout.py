@@ -73,9 +73,7 @@ class LayoutCase(AsyncCase):
         self.cache_dir = tempfile.TemporaryDirectory()
         self.account = account_from_preset("perso", "moi@x.ca", "generic")
         self.account.cache_mode = "clear"
-        self.store = Store(
-            self.account, mode="clear", base=Path(self.cache_dir.name)
-        )
+        self.store = Store(self.account, mode="clear", base=Path(self.cache_dir.name))
         self.store.open()
         # Pas de syncer : ces tests portent sur la disposition et la
         # persistance de l'état affiché, jamais sur le réseau.
@@ -183,9 +181,7 @@ class TestCycleLayout(LayoutCase):
             await app.workers.wait_for_complete()
             await pilot.pause()
             active = app.screen.active_bindings["v"]
-            self.assertEqual(
-                active.binding.description, t("mail_layout_binding")
-            )
+            self.assertEqual(active.binding.description, t("mail_layout_binding"))
 
     async def test_switching_reports_the_new_layout_translated(self):
         from textual.widgets import Static
@@ -226,9 +222,7 @@ class TestLayoutPersistence(LayoutCase):
             await app.workers.wait_for_complete()
             await pilot.pause()
             self.assertEqual(app.mail_layout, "stacked")
-            self.assertTrue(
-                app.query_one("#panes").has_class("layout-stacked")
-            )
+            self.assertTrue(app.query_one("#panes").has_class("layout-stacked"))
 
     async def test_a_corrupt_stored_value_falls_back_to_columns(self):
         from script.todo import todo_prefs
@@ -239,9 +233,7 @@ class TestLayoutPersistence(LayoutCase):
             await app.workers.wait_for_complete()
             await pilot.pause()
             self.assertEqual(app.mail_layout, "columns")
-            self.assertTrue(
-                app.query_one("#panes").has_class("layout-columns")
-            )
+            self.assertTrue(app.query_one("#panes").has_class("layout-columns"))
 
 
 class TestLayoutSwitchPreservesState(LayoutCase):

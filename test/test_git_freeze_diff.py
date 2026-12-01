@@ -49,9 +49,7 @@ def _manifeste(projets):
     lignes = ['<?xml version="1.0" encoding="UTF-8" ?>', "<manifest>"]
     for nom, chemin, sha in projets:
         gel = f' freeze-revision="{sha}"' if sha else ""
-        lignes.append(
-            f'  <project name="{nom}" path="{chemin}" revision="18.0"{gel}/>'
-        )
+        lignes.append(f'  <project name="{nom}" path="{chemin}" revision="18.0"{gel}/>')
     lignes.append("</manifest>")
     return "\n".join(lignes) + "\n"
 
@@ -88,13 +86,9 @@ class TestLecture(unittest.TestCase):
         self.assertEqual(entree["path"], "seul")
 
     def test_ordre_de_la_fusion_fichiers_actifs_en_dernier(self):
-        with patch.object(
-            fd, "active_sources", return_value=["m/b.xml", "m/a.xml"]
-        ):
+        with patch.object(fd, "active_sources", return_value=["m/b.xml", "m/a.xml"]):
             self.assertEqual(
-                fd.merge_order(
-                    "/r", ["m/a.xml", "m/z.xml", "m/b.xml", "m/c.xml"]
-                ),
+                fd.merge_order("/r", ["m/a.xml", "m/z.xml", "m/b.xml", "m/c.xml"]),
                 ["m/c.xml", "m/z.xml", "m/b.xml", "m/a.xml"],
             )
         with patch.object(fd, "active_sources", side_effect=OSError):
@@ -112,9 +106,7 @@ class TestRegroupement(unittest.TestCase):
 
     def test_par_module(self):
         self.assertEqual(fd.group_key("web_x/static/a.js", "module"), "web_x")
-        self.assertEqual(
-            fd.group_key("addons/web/static/a.js", "module"), "addons/web"
-        )
+        self.assertEqual(fd.group_key("addons/web/static/a.js", "module"), "addons/web")
         self.assertEqual(
             fd.group_key("odoo/addons/base/models/a.py", "module"),
             "odoo/addons/base",
@@ -227,9 +219,7 @@ class _Checkout(unittest.TestCase):
     def setUp(self):
         self.racine = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.racine, True)
-        plafond = patch.dict(
-            os.environ, {"GIT_CEILING_DIRECTORIES": self.racine}
-        )
+        plafond = patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": self.racine})
         plafond.start()
         self.addCleanup(plafond.stop)
         _git(self.racine, "init", "-q")
@@ -432,9 +422,7 @@ class TestBaseAmont(_Checkout):
         self.assertIsNone(entree["upstream_base"])
 
     def test_base_changee_sous_un_commit_gele_identique(self):
-        self.ecrire(
-            [("alpha", "c/alpha", self.alpha[2], self.alpha[0])], "gel"
-        )
+        self.ecrire([("alpha", "c/alpha", self.alpha[2], self.alpha[0])], "gel")
         self.ecrire([("alpha", "c/alpha", self.alpha[2], self.alpha[1])])
         rapport = self.build("HEAD", fd.WORKTREE)
         ligne = self.par_chemin(rapport)["c/alpha"]
@@ -451,18 +439,13 @@ class TestBaseAmont(_Checkout):
         sommaire = "\n".join(fd.render_summary(rapport))
         self.assertIn("Upstream base changed, same frozen commit: 1", sommaire)
         self.assertIn(
-            f"c/alpha: upstream {self.alpha[0][:12]}"
-            f" -> {self.alpha[1][:12]} +1",
+            f"c/alpha: upstream {self.alpha[0][:12]} -> {self.alpha[1][:12]} +1",
             sommaire,
         )
 
     def test_base_changee_avec_le_commit_gele_dans_les_notes(self):
-        self.ecrire(
-            [("alpha", "c/alpha", self.alpha[1], self.alpha[0])], "gel 1"
-        )
-        self.ecrire(
-            [("alpha", "c/alpha", self.alpha[3], self.alpha[2])], "gel 2"
-        )
+        self.ecrire([("alpha", "c/alpha", self.alpha[1], self.alpha[0])], "gel 1")
+        self.ecrire([("alpha", "c/alpha", self.alpha[3], self.alpha[2])], "gel 2")
         rapport = self.build("HEAD~1", "HEAD")
         ligne = self.par_chemin(rapport)["c/alpha"]
         self.assertEqual(ligne["status"], fd.STATUS_CHANGED)
@@ -473,9 +456,7 @@ class TestBaseAmont(_Checkout):
 
     def test_base_absente_du_clone_sans_compte(self):
         inventee = "8" * 40
-        self.ecrire(
-            [("alpha", "c/alpha", self.alpha[2], self.alpha[0])], "gel"
-        )
+        self.ecrire([("alpha", "c/alpha", self.alpha[2], self.alpha[0])], "gel")
         self.ecrire([("alpha", "c/alpha", self.alpha[2], inventee)])
         rapport = self.build("HEAD", fd.WORKTREE)
         change = self.par_chemin(rapport)["c/alpha"]["upstream"]
@@ -490,9 +471,7 @@ class TestBaseAmont(_Checkout):
         self.ecrire([("alpha", "c/alpha", self.alpha[2], self.alpha[0])])
         rapport = self.build("HEAD", fd.WORKTREE)
         change = self.par_chemin(rapport)["c/alpha"]["upstream"]
-        self.assertEqual(
-            fd._note_amont(change), f"upstream - -> {self.alpha[0][:12]}"
-        )
+        self.assertEqual(fd._note_amont(change), f"upstream - -> {self.alpha[0][:12]}")
         _git(self.racine, "commit", "-q", "-am", "gel avec base")
         rapport = self.build("HEAD", fd.WORKTREE)
         self.assertIsNone(self.par_chemin(rapport)["c/alpha"]["upstream"])
@@ -500,9 +479,7 @@ class TestBaseAmont(_Checkout):
     def test_une_base_seule_non_committee_est_un_gel_non_committe(self):
         """Le commit gelé ne change pas, seule la base amont du disque
         diffère de HEAD : l'avertissement du gel non committé vaut."""
-        self.ecrire(
-            [("alpha", "c/alpha", self.alpha[2], self.alpha[0])], "gel"
-        )
+        self.ecrire([("alpha", "c/alpha", self.alpha[2], self.alpha[0])], "gel")
         self.assertEqual(fd.uncommitted_freeze(self.racine), [])
         self.ecrire([("alpha", "c/alpha", self.alpha[2], self.alpha[1])])
         self.assertEqual(fd.uncommitted_freeze(self.racine), ["alpha+c/alpha"])
@@ -514,9 +491,7 @@ class TestBaseAmont(_Checkout):
         )
 
     def test_le_cote_des_clones_n_a_pas_de_base(self):
-        self.ecrire(
-            [("alpha", "c/alpha", self.alpha[2], self.alpha[0])], "gel"
-        )
+        self.ecrire([("alpha", "c/alpha", self.alpha[2], self.alpha[0])], "gel")
         for gauche, droite in (
             ("HEAD", fd.CLONES),
             (fd.CLONES, "HEAD"),
@@ -555,17 +530,13 @@ class TestLectureDesCotes(_Checkout):
             os.path.join(self.racine, "manifest", "git_manifest_odooY.0.xml"),
             _manifeste([("delta", "c/delta", self.beta[0])]),
         )
-        self.assertIsNone(
-            fd.read_worktree(self.racine)["delta+c/delta"]["sha"]
-        )
+        self.assertIsNone(fd.read_worktree(self.racine)["delta+c/delta"]["sha"])
         _git(self.racine, "add", "manifest")
         _git(self.racine, "commit", "-q", "-m", "gel d'une autre version")
         gel = fd.read_ref(self.racine, "HEAD")
         self.assertIsNone(gel["delta+c/delta"]["sha"])
         self.assertEqual(gel["alpha+c/alpha"]["sha"], self.alpha[2])
-        self.assertNotIn(
-            "delta+c/delta", fd._clone_definitions(self.racine, [gel])
-        )
+        self.assertNotIn("delta+c/delta", fd._clone_definitions(self.racine, [gel]))
 
     def test_le_gel_d_une_version_installee_est_lu(self):
         # La fusion applique le gel des versions installées : le disque le
@@ -607,9 +578,7 @@ class TestLectureDesCotes(_Checkout):
         self.assertEqual(gel["delta+c/delta"]["sha"], self.beta[1])
         self.assertEqual(gel["alpha+c/alpha"]["sha"], self.alpha[2])
         self.assertNotIn("epsilon+c/epsilon", gel)
-        self.assertIn(
-            "delta+c/delta", fd._clone_definitions(self.racine, [gel])
-        )
+        self.assertIn("delta+c/delta", fd._clone_definitions(self.racine, [gel]))
         self.assertEqual(fd.uncommitted_freeze(self.racine), [])
 
     def test_les_clones_rendent_leur_head(self):
@@ -630,17 +599,13 @@ class TestLectureDesCotes(_Checkout):
         self.assertTrue(etat["dirty"])
         self.assertEqual(etat["head_branch"], "principale")
         _git(self.chemin("c/alpha"), "checkout", "-q", "--detach")
-        self.assertIsNone(
-            fd.inspect_clone(self.chemin("c/alpha"))["head_branch"]
-        )
+        self.assertIsNone(fd.inspect_clone(self.chemin("c/alpha"))["head_branch"])
 
 
 class TestHistoriqueDesGels(_Checkout):
     def test_commits_de_gel_du_plus_recent_au_plus_ancien(self):
         gels = fd.freeze_commits(self.racine)
-        self.assertEqual(
-            [s for _, _, s in gels], ["second gel", "premier gel"]
-        )
+        self.assertEqual([s for _, _, s in gels], ["second gel", "premier gel"])
 
     def test_un_degel_ou_une_branche_changee_n_est_pas_un_gel(self):
         chemin = os.path.join(self.racine, "manifest", "une_ligne.xml")
@@ -649,9 +614,7 @@ class TestHistoriqueDesGels(_Checkout):
         _git(self.racine, "commit", "-q", "-m", "gel une ligne")
         with open(chemin) as fh:
             texte = fh.read()
-        self.fichier(
-            chemin, texte.replace('revision="18.0"', 'revision="18.1"')
-        )
+        self.fichier(chemin, texte.replace('revision="18.0"', 'revision="18.1"'))
         _git(self.racine, "commit", "-q", "-am", "branche seule")
         self.fichier(chemin, _manifeste([("beta", "c/beta", None)]))
         _git(self.racine, "commit", "-q", "-am", "dégel")
@@ -679,9 +642,7 @@ class TestHistoriqueDesGels(_Checkout):
     def test_branche_seule_non_committee(self):
         """Un gel des branches réécrit « revision » sous un commit gelé
         inchangé : c'est un gel non committé."""
-        chemin = os.path.join(
-            self.racine, "manifest", "git_manifest_odooX.0.xml"
-        )
+        chemin = os.path.join(self.racine, "manifest", "git_manifest_odooX.0.xml")
         with open(chemin) as fh:
             texte = fh.read()
         self.fichier(
@@ -963,9 +924,7 @@ class TestBranches(_Checkout):
         _git(self.clone_alpha, "branch", "18.0")
 
     def test_la_pointe_de_la_branche_du_manifeste(self):
-        self.assertEqual(
-            fd.branch_tip(self.clone_alpha, "18.0"), "refs/heads/18.0"
-        )
+        self.assertEqual(fd.branch_tip(self.clone_alpha, "18.0"), "refs/heads/18.0")
         _git(self.clone_alpha, "update-ref", "refs/remotes/m/18.0", "HEAD")
         _git(self.clone_alpha, "update-ref", "refs/remotes/zed/18.0", "HEAD")
         self.assertEqual(
@@ -1030,9 +989,7 @@ class TestBranches(_Checkout):
         self.assertIsNotNone(ligne["branches"]["fetched"])
         self.assertNotIn("c/alpha: ", "\n".join(fd.render_summary(rapport)))
         rapport["now"] = ligne["branches"]["fetched"] + 30 * 86400
-        self.assertIn(
-            "  - c/alpha: 30 days ago", "\n".join(fd.render_summary(rapport))
-        )
+        self.assertIn("  - c/alpha: 30 days ago", "\n".join(fd.render_summary(rapport)))
 
     def test_gels_des_branches_et_tags_d_erplibre(self):
         _git(self.racine, "branch", "release", "HEAD~1")
@@ -1060,9 +1017,7 @@ class TestBranches(_Checkout):
         )
         self.assertEqual(lignes["c/gamma"], [self.gamma, None, None])
         (beta,) = [r for r in fd.render_matrix(table) if "c/beta" in r]
-        self.assertEqual(
-            beta.split()[1:], [self.beta[0][:8], "=", self.beta[1][:8]]
-        )
+        self.assertEqual(beta.split()[1:], [self.beta[0][:8], "=", self.beta[1][:8]])
         _git(self.chemin("c/beta"), "checkout", "-q", self.beta[0])
         table = fd.matrix(self.racine, ["HEAD~1", fd.CLONES])
         rendu = fd.render_matrix(table)
@@ -1081,9 +1036,7 @@ class TestBranches(_Checkout):
             fd.open_graph(self.racine, ligne)
         commande, chemin = lance.call_args[0]
         self.assertEqual(chemin, self.clone_alpha)
-        self.assertEqual(
-            commande, ["tig", self.alpha[0], self.alpha[2], "18.0"]
-        )
+        self.assertEqual(commande, ["tig", self.alpha[0], self.alpha[2], "18.0"])
         _git(self.clone_alpha, "branch", "-f", "18.0", self.alpha[1])
         rapport = self.build("HEAD~1", fd.CLONES)
         ligne = self.par_chemin(rapport)["c/alpha"]

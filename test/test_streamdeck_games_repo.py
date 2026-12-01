@@ -61,9 +61,7 @@ SANS_JEUX = unittest.skipUnless(
 
 
 def git(*args):
-    return subprocess.run(
-        ["git", *args], cwd=ROOT, capture_output=True, text=True
-    )
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
 
 
 def charger(nom, chemin):
@@ -83,9 +81,7 @@ class LaFrontiere(unittest.TestCase):
     def test_the_games_directory_is_ignored(self):
         for chemin in (GAMES_PATH + "/games_cli.py", GAMES_PATH + "/save/x"):
             with self.subTest(chemin=chemin):
-                self.assertEqual(
-                    0, git("check-ignore", "-q", chemin).returncode
-                )
+                self.assertEqual(0, git("check-ignore", "-q", chemin).returncode)
 
     def test_the_former_save_directory_stays_ignored(self):
         """Un checkout qui n'a pas encore déplacé les sauvegardes des jeux
@@ -97,9 +93,7 @@ class LaFrontiere(unittest.TestCase):
         )
 
     def test_no_game_is_left_next_to_the_deck_program(self):
-        self.assertEqual(
-            "", git("ls-files", "script/stream_deck/game_*.py").stdout
-        )
+        self.assertEqual("", git("ls-files", "script/stream_deck/game_*.py").stdout)
 
     @SANS_DECK
     def test_the_assets_stay_with_the_controller(self):
@@ -134,17 +128,13 @@ class LeManifeste(unittest.TestCase):
     def setUp(self):
         self.racine = ET.parse(ROOT / MANIFESTE).getroot()
         (self.projet,) = [
-            p
-            for p in self.racine.iter("project")
-            if p.get("path") == GAMES_PATH
+            p for p in self.racine.iter("project") if p.get("path") == GAMES_PATH
         ]
 
     def test_it_follows_the_main_branch_of_the_games(self):
         """Une version MAJEURE du contrat qui change sur main touche tout
         checkout à sa prochaine mise à jour : LeContrat le surveille."""
-        remotes = {
-            r.get("name"): r.get("fetch") for r in self.racine.iter("remote")
-        }
+        remotes = {r.get("name"): r.get("fetch") for r in self.racine.iter("remote")}
         self.assertEqual("streamdeck_game.git", self.projet.get("name"))
         self.assertEqual(
             "https://github.com/TechnoLibre/",
@@ -166,13 +156,10 @@ class LeManifeste(unittest.TestCase):
         self.assertEqual("TechnoLibre", self.projet.get("remote"))
         mobile = ET.parse(ROOT / "manifest/git_manifest_mobile_home.xml")
         remotes_du_mobile = {
-            r.get("name"): r.get("fetch")
-            for r in mobile.getroot().iter("remote")
+            r.get("name"): r.get("fetch") for r in mobile.getroot().iter("remote")
         }
         (remote,) = [
-            r
-            for r in self.racine.iter("remote")
-            if r.get("name") == "TechnoLibre"
+            r for r in self.racine.iter("remote") if r.get("name") == "TechnoLibre"
         ]
         self.assertEqual(remotes_du_mobile["TechnoLibre"], remote.get("fetch"))
 
@@ -188,9 +175,7 @@ class LeManifeste(unittest.TestCase):
         ):
             with self.subTest(liste=liste):
                 with open(ROOT / "conf" / liste, encoding="utf-8") as fh:
-                    fichiers = [
-                        ligne["filepath"] for ligne in csv.DictReader(fh)
-                    ]
+                    fichiers = [ligne["filepath"] for ligne in csv.DictReader(fh)]
                 self.assertEqual(nomme, MANIFESTE in fichiers)
 
 
@@ -208,9 +193,7 @@ class LeContrat(unittest.TestCase):
         plus sur CONTRACT.md ; main des jeux a changé de MAJEURE sans que
         games_contract suive."""
         attendue = CONTRAT.read_text(encoding="utf-8").strip()
-        clonee = charger(
-            "games_cli", GAMES_DIR / "games_cli.py"
-        ).CONTRACT_VERSION
+        clonee = charger("games_cli", GAMES_DIR / "games_cli.py").CONTRACT_VERSION
         self.assertEqual(self.majeure(attendue), self.majeure(clonee))
 
 

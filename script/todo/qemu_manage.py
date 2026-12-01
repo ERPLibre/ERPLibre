@@ -153,9 +153,7 @@ def ssh_orphans(blocs, juge, prefixe="erplibre-"):
             # Une entrée qu'on ne gère PAS — hôte personnel — n'est jamais
             # notre affaire : on la suppose vivante plutôt que d'effacer sur
             # une supposition.
-            return (
-                bool(raisons.get(saut)) if saut.startswith(prefixe) else True
-            )
+            return bool(raisons.get(saut)) if saut.startswith(prefixe) else True
         # Plus AUCUNE entrée de ce nom. Deux lectures, et il faut les
         # séparer : une adresse ou un nom DNS, ssh saura le joindre et ce
         # n'est pas notre affaire ; un nom de NOTRE nommage, en revanche,
@@ -327,10 +325,7 @@ class QemuManageMixin:
             print(t("Cancelled."))
             return
         for real in resolved:
-            cmd = (
-                f"{sudo_prefix()}virsh --connect {URI} "
-                f"{action} {shlex.quote(real)}"
-            )
+            cmd = f"{sudo_prefix()}virsh --connect {URI} {action} {shlex.quote(real)}"
             print(f"\n{t('Will execute:')} {cmd}")
             if action != "start":
                 self.execute.exec_command_live(cmd, source_erplibre=False)
@@ -565,9 +560,7 @@ class QemuManageMixin:
                 marque = "· "
             print(f"  {marque} {nom} — {', '.join(champs)}")
             if nom in figees:
-                print(
-                    f"      ⚠ {t('non-GL device pinned: 3D will not start')}"
-                )
+                print(f"      ⚠ {t('non-GL device pinned: 3D will not start')}")
         if figees:
             # Le rapport ne modifie rien : la commande est ÉCRITE, jamais
             # lancée. Elle passe par la définition persistante et non par
@@ -575,14 +568,8 @@ class QemuManageMixin:
             # attribut ; « define » l'accepte quelle que soit sa version.
             print(f"\n  {t('To unpin, VM stopped:')}")
             print("    v=$(mktemp) ; vm=" + figees[0])
-            print(
-                "    virsh --connect qemu:///system dumpxml --inactive"
-                " $vm > $v"
-            )
-            print(
-                "    sed -i \"s/device='virtio-vga'/device='virtio-vga-gl'/\""
-                " $v"
-            )
+            print("    virsh --connect qemu:///system dumpxml --inactive $vm > $v")
+            print("    sed -i \"s/device='virtio-vga'/device='virtio-vga-gl'/\" $v")
             print("    virsh --connect qemu:///system define $v")
 
     # Les relevés qui expliquent un déploiement raté, lancés AVANT les
@@ -650,8 +637,7 @@ class QemuManageMixin:
         ("virt-xml", "head -1 $(command -v virt-xml) 2>&1"),
         (
             "python",
-            "command -v python3; python3 -c 'import sys;"
-            " print(sys.executable)' 2>&1",
+            "command -v python3; python3 -c 'import sys; print(sys.executable)' 2>&1",
         ),
         ("modules qemu", "ls /usr/lib/qemu/ 2>/dev/null | head -30"),
         # NVIDIA propriétaire : trois conditions que Mesa seul ne donne pas.
@@ -857,14 +843,10 @@ class QemuManageMixin:
         la commande. La sortie d'erreur de sudo n'est jamais recopiée.
         """
         motif = r"^[^#]*(user|group|cgroup_device_acl|namespaces)"
-        commande = (
-            f"grep -nE {shlex.quote(motif)} {self._QEMU_CONF} | head -20"
-        )
+        commande = f"grep -nE {shlex.quote(motif)} {self._QEMU_CONF} | head -20"
         print(f"$ {commande}")
         try:
-            with open(
-                self._QEMU_CONF, encoding="utf-8", errors="replace"
-            ) as fh:
+            with open(self._QEMU_CONF, encoding="utf-8", errors="replace") as fh:
                 texte = fh.read()
         except FileNotFoundError:
             print("  " + t("File absent: libvirt defaults apply."))
@@ -1040,16 +1022,11 @@ class QemuManageMixin:
         recherche d'erreurs.
         """
         base = os.path.expanduser(self._DIAG_LOG_DIR)
-        print(
-            f"$ ls -t {self._DIAG_LOG_DIR}/*-create.log"
-            f" | head -{self._DIAG_LOG_MAX}"
-        )
+        print(f"$ ls -t {self._DIAG_LOG_DIR}/*-create.log | head -{self._DIAG_LOG_MAX}")
         if not os.path.isdir(base):
             print(
                 "  "
-                + t("No failed-deploy log: {path} does not exist.").format(
-                    path=base
-                )
+                + t("No failed-deploy log: {path} does not exist.").format(path=base)
             )
             return
         logs = sorted(
@@ -1058,9 +1035,7 @@ class QemuManageMixin:
             reverse=True,
         )[: self._DIAG_LOG_MAX]
         if not logs:
-            print(
-                "  " + t("No failed-deploy log in {path}.").format(path=base)
-            )
+            print("  " + t("No failed-deploy log in {path}.").format(path=base))
         for chemin in logs:
             quand = time.strftime(
                 "%Y-%m-%d %H:%M", time.localtime(self._diag_mtime(chemin))
@@ -1116,10 +1091,7 @@ class QemuManageMixin:
             dossiers = tuple(mod.FIRMWARE_DIRS)
         except Exception as exc:
             mod = None
-            print(
-                "  deploy_qemu.py "
-                + t("unreadable: {error}").format(error=exc)
-            )
+            print("  deploy_qemu.py " + t("unreadable: {error}").format(error=exc))
         if mod is not None:
             print("$ ls " + " ".join(d + "/*.json" for d in dossiers))
             descs = mod.descripteurs_firmware(dossiers)
@@ -1140,9 +1112,7 @@ class QemuManageMixin:
                 if d["masque"]:
                     print(
                         f"  {i:>2}  {d['fichier']}  "
-                        + t("masked by an empty file: {path}").format(
-                            path=d["chemin"]
-                        )
+                        + t("masked by an empty file: {path}").format(path=d["chemin"])
                     )
                     continue
                 print(
@@ -1157,15 +1127,14 @@ class QemuManageMixin:
                 print()
                 print(
                     "  "
-                    + t(
-                        "Likely pick, Secure Boot off, any loader type: {file}"
-                    ).format(file=libre["fichier"] if libre else "—")
+                    + t("Likely pick, Secure Boot off, any loader type: {file}").format(
+                        file=libre["fichier"] if libre else "—"
+                    )
                 )
                 print(
                     "  "
                     + t(
-                        "Likely pick, Secure Boot off, loader.type=pflash:"
-                        " {file}"
+                        "Likely pick, Secure Boot off, loader.type=pflash: {file}"
                     ).format(file=flash["fichier"] if flash else "—")
                 )
                 print(
@@ -1227,9 +1196,7 @@ class QemuManageMixin:
                 print(f"  {ligne}")
             return
         bloc = re.search(r"<loader\b.*?</loader>", res.stdout or "", re.S)
-        valeurs = re.findall(
-            r"<value>(/[^<]+)</value>", bloc.group(0) if bloc else ""
-        )
+        valeurs = re.findall(r"<value>(/[^<]+)</value>", bloc.group(0) if bloc else "")
         print("  " + t("Loader paths libvirt offers (domcapabilities):"))
         for valeur in valeurs[:20]:
             print(f"    {valeur}")
@@ -1259,18 +1226,14 @@ class QemuManageMixin:
         )
         for titre, cmd in self._DIAG_FAILURE_PROBES:
             morceaux.append(self._diag_probe(titre, cmd))
-        morceaux.append(
-            self._diag_section("firmware UEFI", self._qemu_diag_firmware)
-        )
+        morceaux.append(self._diag_section("firmware UEFI", self._qemu_diag_firmware))
         for titre, cmd in self._DIAG_PROBES:
             morceaux.append(self._diag_probe(titre, cmd))
         morceaux.append(
             self._diag_section("libvirt qemu.conf", self._qemu_diag_qemu_conf)
         )
         morceaux.append(self._diag_section("3D", self._qemu_gpu_3d_report))
-        morceaux.append(
-            self._diag_section("3D par VM", self._qemu_vm_3d_report)
-        )
+        morceaux.append(self._diag_section("3D par VM", self._qemu_vm_3d_report))
         try:
             with open(chemin, "w", encoding="utf-8") as fh:
                 fh.write("".join(morceaux))
@@ -1327,9 +1290,7 @@ class QemuManageMixin:
         if not self._qemu_egl_failed(sortie):
             return
         print(f"\n  ⚠ {t('EGL does not start on this host GPU.')}")
-        print(
-            f"   {t('The VM cannot boot while 3D stays in its definition.')}"
-        )
+        print(f"   {t('The VM cannot boot while 3D stays in its definition.')}")
         self._qemu_gpu_3d_report()
         if not self._is_yes_default_yes(
             input(t("Remove the 3D and start again? (Y/n): "))
@@ -1337,9 +1298,7 @@ class QemuManageMixin:
             return
         from script.todo import qemu_hardware as hw
 
-        etat = hw.hw_state(
-            self._qemu_dumpxml(name), self._qemu_autostart(name)
-        )
+        etat = hw.hw_state(self._qemu_dumpxml(name), self._qemu_autostart(name))
         if not etat.get("name"):
             print(f"  ⚠ {t('Unreadable VM definition.')}")
             return
@@ -1352,9 +1311,7 @@ class QemuManageMixin:
         for entree in plan:
             if "cmd" not in entree:
                 continue
-            retrait = sudo_prefix() + " ".join(
-                shlex.quote(c) for c in entree["cmd"]
-            )
+            retrait = sudo_prefix() + " ".join(shlex.quote(c) for c in entree["cmd"])
             print(f"\n{t('Will execute:')} {retrait}")
             self.execute.exec_command_live(
                 retrait,
@@ -1379,8 +1336,7 @@ class QemuManageMixin:
             (off if state == "shut off" else busy).append(name)
         if busy:
             print(
-                f"\n  ⚠ {t('Not shut off, hardware left untouched:')}"
-                f" {', '.join(busy)}"
+                f"\n  ⚠ {t('Not shut off, hardware left untouched:')} {', '.join(busy)}"
             )
         if not off:
             return
@@ -1390,8 +1346,7 @@ class QemuManageMixin:
         rows = [
             r
             for r in (
-                hw.hw_state(self._qemu_dumpxml(n), self._qemu_autostart(n))
-                for n in off
+                hw.hw_state(self._qemu_dumpxml(n), self._qemu_autostart(n)) for n in off
             )
             if r.get("name")
         ]
@@ -1427,9 +1382,7 @@ class QemuManageMixin:
             print(t("Cancelled."))
             return
         for entry in cmds:
-            cmd = sudo_prefix() + " ".join(
-                shlex.quote(c) for c in entry["cmd"]
-            )
+            cmd = sudo_prefix() + " ".join(shlex.quote(c) for c in entry["cmd"])
             print(f"\n{t('Will execute:')} {cmd}")
             # virt-xml est un script Python du système : sans PATH assaini, il
             # s'amorce sur l'interpréteur du venv, où les modules de la
@@ -1488,12 +1441,9 @@ class QemuManageMixin:
             # la RAM laisse sinon la mémoire entière en l'état, sans question
             # de plus.
             max_ram = ""
-            if ram.strip() or (r.get("max_mem_mib") or 0) > (
-                r.get("mem_mib") or 0
-            ):
+            if ram.strip() or (r.get("max_mem_mib") or 0) > (r.get("mem_mib") or 0):
                 max_ram = input(
-                    f"    {t('RAM max')} [{hw.fmt_mib(r.get('max_mem_mib'))}]"
-                    " : "
+                    f"    {t('RAM max')} [{hw.fmt_mib(r.get('max_mem_mib'))}] : "
                 )
             # virtio-mem, sur x86_64 seulement, et aux mêmes conditions que
             # le plafond — ou quand la VM en porte déjà un. Les crochets
@@ -1507,9 +1457,7 @@ class QemuManageMixin:
             ):
                 portee = hw.hotplug_reach(r, max_ram)
                 actuel = hw.fmt_mib(portee) if portee else "—"
-                hotplug = input(
-                    f"    {t('RAM hotplug (virtio-mem)')} [{actuel}] : "
-                )
+                hotplug = input(f"    {t('RAM hotplug (virtio-mem)')} [{actuel}] : ")
             reason = hw.gpu_allowed(r, node)
             if reason:
                 print(f"    ⚠ {t('3D acceleration (host GPU)')} : {reason}")
@@ -1595,8 +1543,7 @@ class QemuManageMixin:
         toutes ont rendu 0. PATH assaini comme pour virt-xml : une commande
         système ne doit pas s'amorcer sur le venv."""
         cmds = [
-            sudo_prefix() + " ".join(shlex.quote(c) for c in argv)
-            for argv in argvs
+            sudo_prefix() + " ".join(shlex.quote(c) for c in argv) for argv in argvs
         ]
         if not cmds:
             return False
@@ -1663,9 +1610,7 @@ class QemuManageMixin:
                 continue
             stats = hw.parse_dommemstat(self._qemu_dommemstat_raw(name))
             if not hw.guest_reports(stats, time.time()):
-                print(
-                    f"  ⚠ {t('the guest balloon driver reports no statistics')}"
-                )
+                print(f"  ⚠ {t('the guest balloon driver reports no statistics')}")
                 if not self._qemu_run_shown(hw.period_cmd(name)):
                     continue
                 # Une période de 5 s : le premier rapport arrive avant 6 s.
@@ -1680,9 +1625,7 @@ class QemuManageMixin:
             vmem = state.get("vmem") or {}
             branche = vmem.get("current_mib") or 0
             boot = state.get("max_mem_mib")
-            total = hw.guest_ram_mib(
-                (stats.get("actual") or 0) // 1024, boot, branche
-            )
+            total = hw.guest_ram_mib((stats.get("actual") or 0) // 1024, boot, branche)
             if hw.stats_lag(stats, total * 1024):
                 # Le rapport décrit la RAM d'avant un changement récent : le
                 # suivant arrive à la période de collecte, 5 s quand ce menu
@@ -1988,11 +1931,7 @@ class QemuManageMixin:
             # Le total sans décimale quand il est entier — une allocation
             # vaut 8, 12 ou 32 Go, jamais 32,0.
             alloc = f"{ram_g:.0f}" if ram_g == int(ram_g) else f"{ram_g:.1f}"
-            ram = (
-                f"{used_kib * 1024 / g:.1f}G/{alloc}G"
-                if used_kib
-                else f"-/{alloc}G"
-            )
+            ram = f"{used_kib * 1024 / g:.1f}G/{alloc}G" if used_kib else f"-/{alloc}G"
             # L'uptime vient de l'âge du processus QEMU : libvirt ne l'expose
             # nulle part, et ce processus est né avec le domaine.
             up = self._qemu_domain_uptime(name)
@@ -2048,8 +1987,7 @@ class QemuManageMixin:
         # VM_PASSWORD_DEFAULT, il serait pour l'analyse de code un mot de
         # passe qui atteint la sortie.
         return t(
-            "Login: {user} / the password chosen at deployment"
-            " ({default} by default)"
+            "Login: {user} / the password chosen at deployment ({default} by default)"
         ).format(user=self._qemu_vm_user(name), default="erplibre")
 
     def _qemu_console(self):
@@ -2063,9 +2001,7 @@ class QemuManageMixin:
             return
         print(f"\n💡 {t('To leave the console, press Ctrl+] (then Enter).')}")
         print(f"👤 {self._qemu_console_login(name)}")
-        cmd = (
-            f"{sudo_prefix()}virsh --connect {URI} console {shlex.quote(name)}"
-        )
+        cmd = f"{sudo_prefix()}virsh --connect {URI} console {shlex.quote(name)}"
         print(f"{t('Will execute:')} {cmd}")
         self.execute.exec_command_live(cmd, source_erplibre=False)
 
@@ -2117,10 +2053,7 @@ class QemuManageMixin:
         for i, r in enumerate(runs, 1):
             names = ", ".join(v.get("name", "?") for v in r["vms"])
             star = " *" if i == 1 else ""
-            print(
-                f"  [{i}] {r['label']} — {len(r['vms'])} VM{star}\n"
-                f"        {names}"
-            )
+            print(f"  [{i}] {r['label']} — {len(r['vms'])} VM{star}\n        {names}")
         sel = input(t("Choice (number, blank = last): ")).strip()
         run = runs[0]
         if sel:
@@ -2177,9 +2110,7 @@ class QemuManageMixin:
         if run.get("idle") is not None:
             # Un silence prolongé trahit un run mort dont le marqueur de sortie
             # ne viendra jamais : l'utilisateur tranche mieux que nous.
-            print(
-                f"     {t('Last activity:')} {mon._fmt_secs(int(run['idle']))}"
-            )
+            print(f"     {t('Last activity:')} {mon._fmt_secs(int(run['idle']))}")
         print(f"\n  [1] {t('Reopen that monitoring')} *")
         print(f"  [2] {t('Deploy anyway (new run)')}")
         print(f"  {retour(t('Back'))}")
@@ -2271,16 +2202,14 @@ class QemuManageMixin:
         `_qemu_dumpxml`.
         """
         refs = {}
-        for nom in (
-            domains if domains is not None else self._qemu_list_domains()
-        ):
+        for nom in domains if domains is not None else self._qemu_list_domains():
             for inactive in (True, False):
                 xml = self._qemu_dumpxml(nom, inactive=inactive)
                 if not xml:
                     continue
-                trouves = self._RE_SOURCE_FILE.findall(
+                trouves = self._RE_SOURCE_FILE.findall(xml) + self._RE_NVRAM.findall(
                     xml
-                ) + self._RE_NVRAM.findall(xml)
+                )
                 for chemin in trouves:
                     refs.setdefault(chemin.strip(), nom)
         return refs
@@ -2332,8 +2261,7 @@ class QemuManageMixin:
         return sorted(
             chemin
             for chemin in miens - voisins
-            if chemin.startswith("/var/lib/libvirt/")
-            and not chemin.endswith(".fd")
+            if chemin.startswith("/var/lib/libvirt/") and not chemin.endswith(".fd")
         )
 
     def _qemu_split_orphans(self, candidats):
@@ -2419,8 +2347,7 @@ class QemuManageMixin:
         print(f"{t('Will execute:')} {cmd}")
         self.execute.exec_command_live(cmd, source_erplibre=False)
         print(
-            f"{t('Waiting for the VM to shut down...')} "
-            f"({t('timeout')}: {timeout} s)"
+            f"{t('Waiting for the VM to shut down...')} ({t('timeout')}: {timeout} s)"
         )
         deadline = time.time() + timeout
         while time.time() < deadline:
@@ -2430,8 +2357,7 @@ class QemuManageMixin:
                 return True
             remaining = int(deadline - time.time())
             print(
-                f"\r  ⏳ {t('shutting down')}… "
-                f"{remaining:>3d} s {t('remaining')}",
+                f"\r  ⏳ {t('shutting down')}… {remaining:>3d} s {t('remaining')}",
                 end="",
                 flush=True,
             )
@@ -2439,14 +2365,9 @@ class QemuManageMixin:
         print()  # newline après le compte à rebours
         # Arrêt gracieux trop long : proposer un arrêt forcé.
         if self._is_yes(
-            input(
-                t("Graceful shutdown timed out. Force off (destroy)? (y/N): ")
-            )
+            input(t("Graceful shutdown timed out. Force off (destroy)? (y/N): "))
         ):
-            cmd = (
-                f"{sudo_prefix()}virsh --connect {URI} "
-                f"destroy {shlex.quote(name)}"
-            )
+            cmd = f"{sudo_prefix()}virsh --connect {URI} destroy {shlex.quote(name)}"
             print(f"{t('Will execute:')} {cmd}")
             self.execute.exec_command_live(cmd, source_erplibre=False)
             time.sleep(2)
@@ -2598,9 +2519,7 @@ class QemuManageMixin:
 
         # 3) Application selon agrandir/réduire et l'état de la VM.
         was_shut_down = False  # la VM a-t-elle été éteinte pour l'occasion ?
-        cmd = (
-            None  # commande d'AGRANDISSEMENT (la réduction a son propre flux)
-        )
+        cmd = None  # commande d'AGRANDISSEMENT (la réduction a son propre flux)
         if shrink:
             # DANGER : qcow2 --shrink ne réduit PAS le FS invité -> perte de
             # données si le FS dépasse la cible. VM éteinte obligatoire.
@@ -2612,12 +2531,7 @@ class QemuManageMixin:
             print(f"⚠  {danger}")
             if state != "shut off":
                 if not self._is_yes(
-                    input(
-                        t(
-                            "The VM must be off. Shut it down and retry? "
-                            "(y/N): "
-                        )
-                    )
+                    input(t("The VM must be off. Shut it down and retry? (y/N): "))
                 ):
                     print(t("Cancelled."))
                     return
@@ -2645,10 +2559,7 @@ class QemuManageMixin:
                 f"{shlex.quote(disk)} {new_gb:g}G"
             )
         else:
-            cmd = (
-                f"{sudo_prefix()}qemu-img resize"
-                f" {shlex.quote(disk)} {new_gb:g}G"
-            )
+            cmd = f"{sudo_prefix()}qemu-img resize {shlex.quote(disk)} {new_gb:g}G"
 
         # 4) Agrandissement : exécuter la commande + proposer d'étendre le FS.
         if cmd is not None:
@@ -2687,10 +2598,7 @@ class QemuManageMixin:
         if self._is_yes(input(t("Start the VM now? (y/N): "))):
             # `name` est déjà le nom canonique : « virsh start <id> »
             # échouerait car l'ID disparaît quand la VM est éteinte.
-            cmd = (
-                f"{sudo_prefix()}virsh --connect {URI} "
-                f"start {shlex.quote(name)}"
-            )
+            cmd = f"{sudo_prefix()}virsh --connect {URI} start {shlex.quote(name)}"
             print(f"{t('Will execute:')} {cmd}")
             self.execute.exec_command_live(cmd, source_erplibre=False)
 
@@ -2727,9 +2635,7 @@ class QemuManageMixin:
             par_famille=self._SHRINK_PKG_FAMILY,
         )
         if inconnus:
-            print(
-                f"  ⚠ {t('No package known here for:')} {', '.join(inconnus)}"
-            )
+            print(f"  ⚠ {t('No package known here for:')} {', '.join(inconnus)}")
         status = todo_install.ask_and_install(
             self.execute,
             todo_install.install_steps(paquets),
@@ -2783,9 +2689,7 @@ class QemuManageMixin:
             )
         print(f"⚠  {t('Not enough free space for a full backup.')}")
         return self._is_yes(
-            input(
-                t("Back up anyway, at the risk of filling the disk? (y/N): ")
-            )
+            input(t("Back up anyway, at the risk of filling the disk? (y/N): "))
         )
 
     def _qemu_safe_shrink(self, name, disk, new_gb):
@@ -2798,15 +2702,10 @@ class QemuManageMixin:
 
         missing = [b for b in self._SHRINK_TOOLS if not shutil.which(b)]
         if missing:
-            print(
-                f"{t('Missing tools for safe shrink:')} {', '.join(missing)}"
-            )
+            print(f"{t('Missing tools for safe shrink:')} {', '.join(missing)}")
             missing = self._qemu_install_shrink_tools(missing)
         if missing:
-            print(
-                f"{t('Still missing, safe shrink cancelled:')}"
-                f" {', '.join(missing)}"
-            )
+            print(f"{t('Still missing, safe shrink cancelled:')} {', '.join(missing)}")
             return False
         target = int(round(new_gb * (1 << 30)))
         # Sauvegarde OPTIONNELLE (défaut OUI) : permet de restaurer en cas
@@ -2832,12 +2731,8 @@ class QemuManageMixin:
                 print(t("Backup failed; aborting."))
                 return False
         else:
-            print(
-                f"⚠  {t('No backup: a failure could leave the disk broken.')}"
-            )
-        todo_journal.lancer_journalise(
-            ["sudo", "modprobe", "nbd", "max_part=16"]
-        )
+            print(f"⚠  {t('No backup: a failure could leave the disk broken.')}")
+        todo_journal.lancer_journalise(["sudo", "modprobe", "nbd", "max_part=16"])
         dev = None
         try:
             dev = self._qemu_nbd_connect(disk)
@@ -2850,16 +2745,13 @@ class QemuManageMixin:
                 return self._qemu_shrink_revert(bak, disk, changed=False)
             if not fstype.startswith("ext"):
                 print(
-                    f"{t('Only ext2/3/4 can be shrunk safely; aborting.')}"
-                    f" ({fstype})"
+                    f"{t('Only ext2/3/4 can be shrunk safely; aborting.')} ({fstype})"
                 )
                 return self._qemu_shrink_revert(bak, disk, changed=False)
             n = self._qemu_part_number(dev, part)
             info = self._qemu_part_info(dev, n)
             # fsck AVANT toute opération.
-            todo_journal.lancer_journalise(
-                ["sudo", "e2fsck", "-f", "-y", part]
-            )
+            todo_journal.lancer_journalise(["sudo", "e2fsck", "-f", "-y", part])
             bs = self._qemu_fs_blocksize(part)
             # Cibles (octets), en gardant 2 Mio pour la GPT de secours + marge.
             part_start_b = start * self._SECT
@@ -2886,9 +2778,7 @@ class QemuManageMixin:
                 return self._qemu_shrink_revert(bak, disk, changed=True)
             # Fin de partition = début + taille RÉELLE du FS + 1 Mio, alignée.
             fs_bytes = self._qemu_fs_blocks(part) * bs
-            new_end = start + int(
-                math.ceil((fs_bytes + self._MiB) / self._SECT)
-            )
+            new_end = start + int(math.ceil((fs_bytes + self._MiB) / self._SECT))
             new_end = ((new_end + 2047) // 2048) * 2048 - 1  # align 2048
             if (new_end + 34) * self._SECT > target:
                 print(t("Internal size check failed; reverting."))
@@ -2914,9 +2804,7 @@ class QemuManageMixin:
             if rc != 0:
                 print(t("Partition rewrite failed; reverting."))
                 return self._qemu_shrink_revert(bak, disk, changed=True)
-            subprocess.run(
-                ["sudo", "partprobe", dev], check=False, capture_output=True
-            )
+            subprocess.run(["sudo", "partprobe", dev], check=False, capture_output=True)
             # Détache puis tronque le conteneur qcow2.
             self._qemu_nbd_disconnect(dev)
             dev = None
@@ -2947,9 +2835,7 @@ class QemuManageMixin:
                 )
                 p2 = self._qemu_root_part(dev)[0]
                 if p2:
-                    todo_journal.lancer_journalise(
-                        ["sudo", "e2fsck", "-f", "-y", p2]
-                    )
+                    todo_journal.lancer_journalise(["sudo", "e2fsck", "-f", "-y", p2])
                 self._qemu_nbd_disconnect(dev)
                 dev = None
             self._shrink_backup = bak  # proposé à la suppression après le boot
@@ -2970,9 +2856,7 @@ class QemuManageMixin:
             print(t("Restoring the original disk from backup…"))
             todo_journal.lancer_journalise(["sudo", "mv", "-f", bak, disk])
         elif changed and not bak:
-            print(
-                f"⚠  {t('No backup to restore; run fsck on the disk before use.')}"
-            )
+            print(f"⚠  {t('No backup to restore; run fsck on the disk before use.')}")
         elif bak:
             todo_journal.lancer_journalise(["sudo", "rm", "-f", bak])
         return False
@@ -3003,8 +2887,7 @@ class QemuManageMixin:
                 )
                 time.sleep(1)
                 if any(
-                    os.path.exists(f"/sys/class/block/{base}p{n}")
-                    for n in range(1, 32)
+                    os.path.exists(f"/sys/class/block/{base}p{n}") for n in range(1, 32)
                 ):
                     break
             return dev
@@ -3166,13 +3049,9 @@ class QemuManageMixin:
             if rc == 0:
                 print(f"✅ {t('Guest filesystem grown via guest agent.')}")
                 return
-            print(
-                f"⚠  {t('Guest agent grow failed; falling back to console.')}"
-            )
+            print(f"⚠  {t('Guest agent grow failed; falling back to console.')}")
         else:
-            print(
-                t("Guest agent unavailable; falling back to serial console.")
-            )
+            print(t("Guest agent unavailable; falling back to serial console."))
         # 3) Console série (commande prête à coller, login interactif).
         self._qemu_grow_via_console(real, remote)
 
@@ -3185,9 +3064,7 @@ class QemuManageMixin:
         def agent(payload):
             try:
                 res = subprocess.run(
-                    virsh_argv(
-                        "qemu-agent-command", name, json.dumps(payload)
-                    ),
+                    virsh_argv("qemu-agent-command", name, json.dumps(payload)),
                     capture_output=True,
                     text=True,
                     timeout=30,
@@ -3219,17 +3096,13 @@ class QemuManageMixin:
         deadline = time.time() + wait
         print(t("Running via guest agent (no network)…"))
         while time.time() < deadline:
-            st = agent(
-                {"execute": "guest-exec-status", "arguments": {"pid": pid}}
-            )
+            st = agent({"execute": "guest-exec-status", "arguments": {"pid": pid}})
             if st and st.get("exited"):
                 out = ""
                 for k in ("out-data", "err-data"):
                     if st.get(k):
                         try:
-                            out += base64.b64decode(st[k]).decode(
-                                errors="replace"
-                            )
+                            out += base64.b64decode(st[k]).decode(errors="replace")
                         except Exception:
                             pass
                 return st.get("exitcode", 0), out
@@ -3246,9 +3119,7 @@ class QemuManageMixin:
         print(f"👤 {self._qemu_console_login(name)}")
         if not self._is_yes(input(t("Open the serial console now? (y/N): "))):
             return
-        cmd = (
-            f"{sudo_prefix()}virsh --connect {URI} console {shlex.quote(name)}"
-        )
+        cmd = f"{sudo_prefix()}virsh --connect {URI} console {shlex.quote(name)}"
         print(f"{t('Will execute:')} {cmd}")
         self.execute.exec_command_live(cmd, source_erplibre=False)
 
@@ -3316,9 +3187,7 @@ class QemuManageMixin:
                 f"|| {sudo_prefix()}virsh --connect {URI} undefine {q}"
             )
             if del_disks and fichiers:
-                cmd += "; sudo rm -f " + " ".join(
-                    shlex.quote(f) for f in fichiers
-                )
+                cmd += "; sudo rm -f " + " ".join(shlex.quote(f) for f in fichiers)
             elif del_disks:
                 # Rien à effacer : le dire, plutôt que de laisser croire que
                 # la place a été rendue.
@@ -3371,10 +3240,7 @@ class QemuManageMixin:
         if not items:
             return
         total = sum(s for s, _ in items)
-        print(
-            f"\n{title} — {self._human_size(total)}, "
-            f"{len(items)} {t('files')} :"
-        )
+        print(f"\n{title} — {self._human_size(total)}, {len(items)} {t('files')} :")
         for size, path in sorted(items, key=lambda o: -o[0]):
             print(f"  {self._human_size(size):>9}  {path}")
         if not self._is_yes(input(prompt)):
@@ -3401,9 +3267,7 @@ class QemuManageMixin:
                 continue
             macs.update(
                 m.lower()
-                for m in re.findall(
-                    r"[0-9a-f]{2}(?::[0-9a-f]{2}){5}", res.stdout
-                )
+                for m in re.findall(r"[0-9a-f]{2}(?::[0-9a-f]{2}){5}", res.stdout)
             )
         return macs
 
@@ -3528,19 +3392,13 @@ class QemuManageMixin:
                 if len(p) >= 4 and p[1] == "disk" and p[3] not in ("-", ""):
                     srcs.append(p[3])
             if srcs and all(
-                subprocess.run(
-                    ["sudo", "test", "-e", s], timeout=10
-                ).returncode
-                != 0
+                subprocess.run(["sudo", "test", "-e", s], timeout=10).returncode != 0
                 for s in srcs
             ):
                 ghosts.append(name)
         if not ghosts:
             return
-        print(
-            f"\n{t('Ghost domains (defined but disk missing):')} "
-            f"{', '.join(ghosts)}"
-        )
+        print(f"\n{t('Ghost domains (defined but disk missing):')} {', '.join(ghosts)}")
         if not self._is_yes(input(t("Undefine these ghost domains? (y/N): "))):
             print(t("Cancelled."))
             return
@@ -3569,9 +3427,7 @@ class QemuManageMixin:
             prefixe = self._qemu_import_module().SONDE_PREFIXE
         except Exception:
             prefixe = "erplibre-fwprobe-"
-        probes = [
-            n for n in self._qemu_list_domains() if n.startswith(prefixe)
-        ]
+        probes = [n for n in self._qemu_list_domains() if n.startswith(prefixe)]
         if not probes:
             return
         print(
@@ -3647,16 +3503,12 @@ class QemuManageMixin:
         try:
             hote = self._pve_host(ask=False)
             if hote:
-                distantes = {
-                    v["name"] for v in self._pve_vms() if v.get("name")
-                }
+                distantes = {v["name"] for v in self._pve_vms() if v.get("name")}
         except Exception:
             pass
         gardes, orphelines = ssh_orphans(
             parse_ssh_blocks(content),
-            lambda h: self._ssh_entry_alive(
-                content, h, domains, adresses, distantes
-            ),
+            lambda h: self._ssh_entry_alive(content, h, domains, adresses, distantes),
         )
         if gardes:
             print(f"\n{t('Kept (still leads somewhere):')}")
@@ -3671,9 +3523,7 @@ class QemuManageMixin:
         for h, raison in orphelines:
             print(f"  {h}" + (f"  ← {raison}" if raison else ""))
         orphans = [h for h, _r in orphelines]
-        if not self._is_yes(
-            input(t("Remove these ~/.ssh/config entries? (y/N): "))
-        ):
+        if not self._is_yes(input(t("Remove these ~/.ssh/config entries? (y/N): "))):
             print(t("Cancelled."))
             return
         for h in orphans:
@@ -3707,9 +3557,7 @@ class QemuManageMixin:
             return
         macs = self._qemu_domain_macs()
         stale = [
-            ln
-            for ln in leases
-            if str(ln.get("mac-address", "")).lower() not in macs
+            ln for ln in leases if str(ln.get("mac-address", "")).lower() not in macs
         ]
         if not stale:
             return
@@ -3972,9 +3820,7 @@ class QemuManageMixin:
         from concurrent.futures import TimeoutError as _FTimeout
 
         labels = labels or {}
-        print(
-            f"\n{t('Resolving VM IPs (parallel, emulated boot is slow)...')}"
-        )
+        print(f"\n{t('Resolving VM IPs (parallel, emulated boot is slow)...')}")
         result = {}
         t0 = time.time()
         starts = {}
@@ -4110,9 +3956,7 @@ class QemuManageMixin:
         if res.returncode:
             return 0, []
         sujets = [
-            ligne.strip()
-            for ligne in (res.stdout or "").splitlines()
-            if ligne.strip()
+            ligne.strip() for ligne in (res.stdout or "").splitlines() if ligne.strip()
         ]
         return len(sujets), sujets
 
@@ -4236,12 +4080,8 @@ class QemuManageMixin:
                     )
                 )
         if en_retard:
-            lignes.append(
-                f"  → {t('A push alone changes nothing: the mirror is')}"
-            )
-            lignes.append(
-                f"    {t('refreshed only when a VM clones it online.')}"
-            )
+            lignes.append(f"  → {t('A push alone changes nothing: the mirror is')}")
+            lignes.append(f"    {t('refreshed only when a VM clones it online.')}")
         return lignes
 
     def _qemu_branch_gap_lines(self, branche, limite=3, hors_ligne=False):
@@ -4277,8 +4117,7 @@ class QemuManageMixin:
         if not nombre:
             return []
         lignes = [
-            f"⚠ {t('The VM clones')} origin/{branche}, "
-            f"{t('not this checkout.')}",
+            f"⚠ {t('The VM clones')} origin/{branche}, {t('not this checkout.')}",
             f"  {nombre} {t('local commit(s) are missing there:')}",
         ]
         lignes += [f"    {s}" for s in sujets[:limite]]
@@ -4320,10 +4159,7 @@ class QemuManageMixin:
             else (branches[0] if branches else "master")
         )
         if not branches:
-            return (
-                input(f"{t('Branch (default:')} {default}): ").strip()
-                or default
-            )
+            return input(f"{t('Branch (default:')} {default}): ").strip() or default
         print(f"{t('Branches:')}")
         for i, b in enumerate(branches, 1):
             star = " *" if b == default else ""
@@ -4364,8 +4200,7 @@ class QemuManageMixin:
         while time.time() < deadline:
             try:
                 res = subprocess.run(
-                    f"ssh {opts} {shlex.quote(f'{user}@{ip}')} "
-                    f"{shlex.quote(probe)}",
+                    f"ssh {opts} {shlex.quote(f'{user}@{ip}')} {shlex.quote(probe)}",
                     shell=True,
                     capture_output=True,
                     timeout=20,

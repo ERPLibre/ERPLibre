@@ -130,9 +130,7 @@ class TestMotdSkippedForDisplayManagers(unittest.TestCase):
         from script.todo.todo_i18n import t
 
         res = self.f.joue()
-        self.assertIn(
-            t("connection guide kept out of the graphical login"), res.stdout
-        )
+        self.assertIn(t("connection guide kept out of the graphical login"), res.stdout)
 
 
 class TestNothingToDoElsewhere(unittest.TestCase):

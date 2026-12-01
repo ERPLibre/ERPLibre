@@ -251,9 +251,7 @@ class TestAttacher(_Cas):
         with mock.patch.object(qemu_usb_menu, "sudo_prefix", lambda: "sudo "):
             self.jouer("_qemu_usb_attach", ["1", "1", "3", "y"])
         argv = shlex.split(self.hv.commandes[0])
-        self.assertEqual(
-            ["virsh", "--connect", f"qemu+ssh://{SAUT}/system"], argv[:3]
-        )
+        self.assertEqual(["virsh", "--connect", f"qemu+ssh://{SAUT}/system"], argv[:3])
         self.assertIn("vm-b", argv)
 
     def test_a_proxmox_hypervisor_is_refused_and_said_persistent(self):
@@ -291,9 +289,7 @@ class TestServiceDeckDeLHote(_Cas):
 
     def test_accepting_stops_it_before_the_attach(self):
         self.jouer("_qemu_usb_attach", ["1", "1", "1", "y", "y"])
-        self.assertEqual(
-            f"systemctl --user stop {UNITE}", self.hv.commandes[0]
-        )
+        self.assertEqual(f"systemctl --user stop {UNITE}", self.hv.commandes[0])
         self.assertIn("attach-device", self.hv.commandes[1])
 
     def test_on_a_remote_host_it_is_stopped_over_ssh(self):
@@ -332,12 +328,8 @@ class TestServiceDeckDeLHote(_Cas):
         self.todo._qemu_usb_service_state = lambda jump="": next(etats)
         self.hv.code = 1
         self.jouer("_qemu_usb_attach", ["1", "1", "1", "y", "y", "y"])
-        self.assertEqual(
-            f"systemctl --user stop {UNITE}", self.hv.commandes[0]
-        )
-        self.assertEqual(
-            f"systemctl --user start {UNITE}", self.hv.commandes[-1]
-        )
+        self.assertEqual(f"systemctl --user stop {UNITE}", self.hv.commandes[0])
+        self.assertEqual(f"systemctl --user start {UNITE}", self.hv.commandes[-1])
 
 
 class TestDetacher(_Cas):
@@ -365,9 +357,7 @@ class TestDetacher(_Cas):
     def test_a_deck_back_on_the_host_offers_to_restart_its_service(self):
         self.service = {"installed": True, "active": False}
         self.jouer("_qemu_usb_detach", ["1", "1", "1", "y", "y"])
-        self.assertEqual(
-            f"systemctl --user start {UNITE}", self.hv.commandes[-1]
-        )
+        self.assertEqual(f"systemctl --user start {UNITE}", self.hv.commandes[-1])
 
     def test_config_only_does_not_offer_the_restart(self):
         """En config seule, le deck reste dans la VM en marche."""
@@ -379,9 +369,7 @@ class TestDetacher(_Cas):
     def test_nothing_attached_says_so(self):
         self.hv.config = self.hv.live = domaine(XHCI, VNC)
         out = self.jouer("_qemu_usb_detach", ["1"])
-        self.assertIn(
-            todo_i18n.t("No USB device is attached to this VM."), out
-        )
+        self.assertIn(todo_i18n.t("No USB device is attached to this VM."), out)
 
 
 class TestVoir(_Cas):
@@ -389,17 +377,13 @@ class TestVoir(_Cas):
         self.hv.config = self.hv.live = domaine(XHCI, VNC, HOSTDEV_LIVE)
         out = self.jouer("_qemu_usb_show", ["1"])
         self.assertIn("hostdev 0fd9:0080 @ 003.005", out)
-        self.assertIn(
-            todo_i18n.t("Not ready: entry 6 enables it (VM shut off)."), out
-        )
+        self.assertIn(todo_i18n.t("Not ready: entry 6 enables it (VM shut off)."), out)
 
     def test_spice_first_with_slots_is_ready(self):
         self.hv.config = self.hv.live = domaine(XHCI, SPICE, VNC, REDIR)
         out = self.jouer("_qemu_usb_show", ["1"])
         self.assertIn("spice → vnc", out)
-        self.assertIn(
-            todo_i18n.t("Ready: virt-viewer offers USB redirection."), out
-        )
+        self.assertIn(todo_i18n.t("Ready: virt-viewer offers USB redirection."), out)
 
 
 class TestRedirectionSpice(_Cas):
@@ -432,9 +416,7 @@ class TestRedirectionSpice(_Cas):
         self.hv.config = qu.spice_usbredir_xml(domaine(XHCI, VNC))[0]
         out = self.jouer("_qemu_usb_enable_spice", ["1", "n"])
         self.assertEqual([], self.hv.commandes)
-        self.assertIn(
-            todo_i18n.t("SPICE USB redirection is already set up."), out
-        )
+        self.assertIn(todo_i18n.t("SPICE USB redirection is already set up."), out)
 
 
 class TestVirtViewer(_Cas):
@@ -481,9 +463,7 @@ class TestVirtViewer(_Cas):
         cmd, _out = self.lancer(["1", "n"])
         self.assertIsNone(cmd)
         cmd, _out = self.lancer(["1", "y"])
-        self.assertEqual(
-            f"systemctl --user stop {UNITE}", self.hv.commandes[0]
-        )
+        self.assertEqual(f"systemctl --user stop {UNITE}", self.hv.commandes[0])
         self.assertIsNotNone(cmd)
 
     def test_the_tunnel_menu_argv_is_unchanged(self):
@@ -501,14 +481,10 @@ class TestVirtViewer(_Cas):
             redirect_stdout(io.StringIO()),
         ):
             self.todo._qemu_virt_viewer("vm-a", "virsh")
-        self.assertEqual(
-            ["virt-viewer", "-c", "qemu:///system", "vm-a"], lance["cmd"]
-        )
+        self.assertEqual(["virt-viewer", "-c", "qemu:///system", "vm-a"], lance["cmd"])
 
     def test_without_display_the_workstation_line_carries_the_filter(self):
-        self.todo._qemu_self_address = staticmethod(
-            lambda: ("192.0.2.10", True)
-        )
+        self.todo._qemu_self_address = staticmethod(lambda: ("192.0.2.10", True))
         sortie = io.StringIO()
         with (
             mock.patch.dict(
@@ -574,8 +550,7 @@ class TestRattachementAuto(_Cas):
                     "ssh",
                     "-t",
                     SAUT,
-                    f"sudo python3 -I -B {tmp}/usb_qemu.py"
-                    " install-autoreattach",
+                    f"sudo python3 -I -B {tmp}/usb_qemu.py install-autoreattach",
                 ]
             ),
             install,
@@ -598,9 +573,7 @@ class TestRattachementAuto(_Cas):
         self.todo._qemu_usb_cli_installed = lambda jump="": False
         out = self.jouer("_qemu_usb_autoreattach", ["1", "2"])
         self.assertEqual([], self.hv.commandes)
-        self.assertIn(
-            todo_i18n.t("install the udev rule and the unit first."), out
-        )
+        self.assertIn(todo_i18n.t("install the udev rule and the unit first."), out)
 
     def test_mapping_a_remote_deck_uses_the_installed_copy(self):
         self.distant()
@@ -612,8 +585,7 @@ class TestRattachementAuto(_Cas):
                     "ssh",
                     "-t",
                     SAUT,
-                    f"sudo python3 -I -B {qu.LIBEXEC_CLI} mapping add"
-                    " vm-b 0fd9:0080",
+                    f"sudo python3 -I -B {qu.LIBEXEC_CLI} mapping add vm-b 0fd9:0080",
                 ]
             ),
             self.hv.commandes[0],
@@ -738,9 +710,7 @@ class TestServiceRenduALHote(_Cas):
         self.service = {"installed": True, "active": True}
         with mock.patch("os.geteuid", lambda: 0):
             self.jouer("_qemu_usb_autoreattach", ["1", "5", "y"])
-        self.assertEqual(
-            "remove-autoreattach", shlex.split(self.hv.commandes[0])[-1]
-        )
+        self.assertEqual("remove-autoreattach", shlex.split(self.hv.commandes[0])[-1])
 
     def test_remove_autoreattach_asks_too(self):
         with mock.patch("os.geteuid", lambda: 0):
@@ -867,9 +837,7 @@ class TestLeMenu(unittest.TestCase):
         ):
             self.assertFalse(todo._qemu_usb_menu())
         self.assertIn("001.002  1234:5678  Exemple Gadget", sortie.getvalue())
-        self.assertIn(
-            todo_i18n.t("No Stream Deck plugged in here."), sortie.getvalue()
-        )
+        self.assertIn(todo_i18n.t("No Stream Deck plugged in here."), sortie.getvalue())
 
     def test_the_breadcrumb_names_it(self):
         self.assertEqual("USB", TODO._MENU_LABELS["_qemu_usb_menu"])
@@ -886,9 +854,7 @@ class TestLeMenu(unittest.TestCase):
         }
         self.assertGreater(len(cles), 50)
         manques = sorted(
-            c
-            for c in cles
-            if set(todo_i18n.TRANSLATIONS.get(c, {})) < {"fr", "en"}
+            c for c in cles if set(todo_i18n.TRANSLATIONS.get(c, {})) < {"fr", "en"}
         )
         self.assertEqual([], manques)
 

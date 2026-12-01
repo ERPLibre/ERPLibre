@@ -41,9 +41,7 @@ import os
 import sys
 import textwrap
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.analyse.lib_analyse import (  # noqa: E402
@@ -91,9 +89,7 @@ def fmt_bytes(value):
     size = float(value)
     for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
         if size < 1024 or unit == "TiB":
-            return (
-                f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
-            )
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
         size /= 1024
     return f"{size:.1f} TiB"
 
@@ -166,9 +162,7 @@ def _relation_tables(database, **kwargs):
         database, "SELECT to_regclass('public.ir_model_relation');", **kwargs
     ):
         return set(), False
-    rows = json_query(
-        database, "SELECT name AS name FROM ir_model_relation", **kwargs
-    )
+    rows = json_query(database, "SELECT name AS name FROM ir_model_relation", **kwargs)
     return {r["name"] for r in rows if r.get("name")}, True
 
 
@@ -301,9 +295,7 @@ def collect_from_backup(zip_path):
         census=True,
     )
     set_table = set(dct_census)
-    set_relation = {
-        row.get("name") for row in dct_rows.get("ir_model_relation") or []
-    }
+    set_relation = {row.get("name") for row in dct_rows.get("ir_model_relation") or []}
     has_relation_table = "ir_model_relation" in dct_census
 
     dct_table_model = {}
@@ -323,9 +315,7 @@ def collect_from_backup(zip_path):
         dct_table_model.setdefault(table, row.get("model"))
 
     lst_table, lst_orphan = [], []
-    for name, census in sorted(
-        dct_census.items(), key=lambda kv: -kv[1]["dump_bytes"]
-    ):
+    for name, census in sorted(dct_census.items(), key=lambda kv: -kv[1]["dump_bytes"]):
         row = {
             "table_name": name,
             # Aucune de ces trois-là ne se lit dans un dump : les laisser à
@@ -395,9 +385,7 @@ def _table_block(lst_row, exact, source="database"):
                 f"{fmt_rows(row['exact_rows']):>14}"
             )
         return lines
-    lines = [
-        f"  {'table':<34}{'total':>10}{'heap':>10}{'index':>10}{t('rows'):>14}"
-    ]
+    lines = [f"  {'table':<34}{'total':>10}{'heap':>10}{'index':>10}{t('rows'):>14}"]
     for row in lst_row:
         count = row["exact_rows"] if exact else row["est_rows"]
         lines.append(
@@ -425,8 +413,7 @@ def render(data, verbose=False, top=TOP_DEFAULT, hints=True):
         f"{', ' + t('from a backup') if data.get('source') == 'backup' else ''})",
         "",
         (
-            f"  {t('Weight in the dump'):<22}: "
-            f"{fmt_bytes(data.get('dump_bytes'))}"
+            f"  {t('Weight in the dump'):<22}: {fmt_bytes(data.get('dump_bytes'))}"
             if data.get("source") == "backup"
             else f"  {t('Database size'):<22}: {fmt_bytes(data['db_bytes'])}"
         ),
@@ -457,9 +444,7 @@ def render(data, verbose=False, top=TOP_DEFAULT, hints=True):
             else f"{t('Heaviest tables')} ({len(shown)}/{len(lst_table)})"
         )
         lines += ["", f"── {label} ──"]
-        lines += _table_block(
-            shown, data["exact"], data.get("source", "database")
-        )
+        lines += _table_block(shown, data["exact"], data.get("source", "database"))
         if hints and not verbose and len(lst_table) > len(shown):
             lines.append(f"  … {t('use -v to list them all')}")
         elif not verbose and len(lst_table) > len(shown):
@@ -473,9 +458,7 @@ def render(data, verbose=False, top=TOP_DEFAULT, hints=True):
             "",
             f"── ⚠️  {t('Orphan tables')} ({len(lst_orphan)}) ──",
         ]
-        lines += _table_block(
-            lst_orphan, data["exact"], data.get("source", "database")
-        )
+        lines += _table_block(lst_orphan, data["exact"], data.get("source", "database"))
         lines.append("")
         lines += wrap_note(
             "  ",
@@ -485,9 +468,7 @@ def render(data, verbose=False, top=TOP_DEFAULT, hints=True):
                 " version upgrade carries them along."
             ),
         )
-        lines += wrap_note(
-            "  💡 ", t("Check what they hold before dropping anything.")
-        )
+        lines += wrap_note("  💡 ", t("Check what they hold before dropping anything."))
 
     if not data["exact"] and hints:
         lines.append("")

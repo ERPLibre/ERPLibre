@@ -70,9 +70,7 @@ class TestBuildMessage(unittest.TestCase):
 
     def test_from_without_display_name(self):
         acc = account_from_preset("perso", "moi@x.ca", "generic")
-        msg = build_message(
-            acc, "a@y.ca", "S", "B", date=FIXED_DATE, msgid=FIXED_MSGID
-        )
+        msg = build_message(acc, "a@y.ca", "S", "B", date=FIXED_DATE, msgid=FIXED_MSGID)
         self.assertEqual(msg["From"], "moi@x.ca")
 
     def test_to_and_subject(self):
@@ -100,11 +98,7 @@ class TestBuildMessage(unittest.TestCase):
         # ("Devis ", puis "révisé" encodé), qu'il faut tous rejoindre pour
         # retrouver le texte d'origine — ne lire que le premier le tronque.
         text = "".join(
-            (
-                chunk.decode(charset or "utf-8")
-                if isinstance(chunk, bytes)
-                else chunk
-            )
+            (chunk.decode(charset or "utf-8") if isinstance(chunk, bytes) else chunk)
             for chunk, charset in decode_header(reparsed["Subject"])
         )
         self.assertEqual(text, "Devis révisé")
@@ -322,9 +316,7 @@ class TestForward(unittest.TestCase):
     def forward(self, **kw):
         kw.setdefault("date", FIXED_DATE)
         kw.setdefault("msgid", FIXED_MSGID)
-        return build_forward(
-            self.acc, original(), "bob@z.ca", "Pour info", **kw
-        )
+        return build_forward(self.acc, original(), "bob@z.ca", "Pour info", **kw)
 
     def test_subject_gets_fwd_prefix(self):
         self.assertEqual(self.forward()["Subject"], "Fwd: Devis")
@@ -333,9 +325,7 @@ class TestForward(unittest.TestCase):
         self.assertEqual(self.forward()["To"], "bob@z.ca")
 
     def test_original_attached_as_rfc822(self):
-        types = [
-            p.get_content_type() for p in self.forward().iter_attachments()
-        ]
+        types = [p.get_content_type() for p in self.forward().iter_attachments()]
         self.assertIn("message/rfc822", types)
 
     def test_no_in_reply_to(self):
@@ -355,9 +345,7 @@ class TestRecipients(unittest.TestCase):
             date=FIXED_DATE,
             msgid=FIXED_MSGID,
         )
-        self.assertEqual(
-            sorted(recipients(msg)), ["a@y.ca", "b@y.ca", "c@y.ca"]
-        )
+        self.assertEqual(sorted(recipients(msg)), ["a@y.ca", "b@y.ca", "c@y.ca"])
 
     def test_strips_display_names(self):
         msg = build_message(

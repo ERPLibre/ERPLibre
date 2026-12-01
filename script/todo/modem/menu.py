@@ -97,8 +97,7 @@ def _etat_messagerie() -> str:
     if lecture["source"] == "service":
         texte += (
             " ("
-            + t("modem_voicemail_from_service")
-            % mv_mod.age_lisible(lecture["age"])
+            + t("modem_voicemail_from_service") % mv_mod.age_lisible(lecture["age"])
             + ")"
         )
         if lecture["perime"]:
@@ -111,11 +110,7 @@ def _bandeau_voip():
     if ast_mod.installe():
         lignes = ast_mod.lignes_configurees()
         ast = (
-            (
-                t("asterisk_running")
-                if ast_mod.actif()
-                else t("asterisk_stopped")
-            )
+            (t("asterisk_running") if ast_mod.actif() else t("asterisk_stopped"))
             + " — "
             + (", ".join(lignes) or "—")
         )
@@ -306,11 +301,7 @@ def _service_etat():
         else:
             print(
                 "    "
-                + (
-                    t("modem_service_running")
-                    if actif
-                    else t("modem_service_stopped")
-                )
+                + (t("modem_service_running") if actif else t("modem_service_stopped"))
             )
             print(
                 "    "
@@ -321,10 +312,7 @@ def _service_etat():
                 )
             )
         if manquantes:
-            print(
-                "    "
-                + t("modem_service_missing_vars") % ", ".join(manquantes)
-            )
+            print("    " + t("modem_service_missing_vars") % ", ".join(manquantes))
 
 
 def _service_environnement():
@@ -462,9 +450,7 @@ def _clavier(todo=None):
 
     code = ""
     manager = getattr(todo, "kdbx_manager", None)
-    if todo is not None and (
-        manager is None or getattr(manager, "_kdbx", None)
-    ):
+    if todo is not None and (manager is None or getattr(manager, "_kdbx", None)):
         from script.todo.modem import code_messagerie as code_mod
 
         try:
@@ -492,9 +478,7 @@ def _appeler():
         return
     # La confirmation répète le numéro NORMALISÉ : c'est lui qui partira, pas
     # la suite de chiffres telle qu'elle a été tapée.
-    if not click.confirm(
-        f"  {t('modem_call_confirm')} +{norm} ?", default=False
-    ):
+    if not click.confirm(f"  {t('modem_call_confirm')} +{norm} ?", default=False):
         return
     ok, sortie = calls_mod.appeler(norm)
     print("  " + ("✔ " if ok else "✖ ") + (sortie or "").strip()[:300])
@@ -543,10 +527,7 @@ def _lister_sms():
         return
     for ident, sens in messages[:20]:
         d = sms_mod.lire(ident)
-        print(
-            f"  {sens:9} {d.get('numero', '?'):16} "
-            f"{(d.get('texte') or '')[:60]}"
-        )
+        print(f"  {sens:9} {d.get('numero', '?'):16} {(d.get('texte') or '')[:60]}")
 
 
 def _etat_repondeur() -> str:
@@ -561,9 +542,7 @@ def _etat_repondeur() -> str:
     if not reglages.get("actif"):
         etat = "eteint"
     else:
-        etat = "%s sonneries" % rep_mod.borner_sonneries(
-            reglages.get("sonneries")
-        )
+        etat = "%s sonneries" % rep_mod.borner_sonneries(reglages.get("sonneries"))
     if attente:
         return "%s, %s message(s)" % (etat, attente)
     return etat
@@ -621,11 +600,7 @@ def _etat_nip_du_service() -> str:
     detient = code_mod.service_a_le_code()
     if detient is None:
         return t("modem_ans_pin_service_down")
-    return (
-        t("modem_ans_pin_in_memory")
-        if detient
-        else t("modem_ans_pin_not_in_memory")
-    )
+    return t("modem_ans_pin_in_memory") if detient else t("modem_ans_pin_not_in_memory")
 
 
 def _repondeur_remettre_code(todo) -> None:
@@ -693,11 +668,7 @@ def _repondeur_code(todo):
     print(f"  {retour(t('Back'))}")
     choix = input("  > ").strip()
     try:
-        if (
-            choix == "1"
-            and todo is not None
-            and not code_mod.kdbx_configure(todo)
-        ):
+        if choix == "1" and todo is not None and not code_mod.kdbx_configure(todo):
             # Meme parcours que le courriel : proposer de creer ou de choisir
             # un fichier KeePass. Refuse, le trousseau systeme prend le relais
             # s'il chiffre — sinon rien n'est enregistre.
@@ -716,11 +687,7 @@ def _repondeur_code(todo):
             print(
                 "  "
                 + t("modem_ans_pin_saved")
-                % (
-                    "KeePass"
-                    if ref.startswith("kdbx:")
-                    else t("modem_ans_pin_keyring")
-                )
+                % ("KeePass" if ref.startswith("kdbx:") else t("modem_ans_pin_keyring"))
             )
         elif choix == "2":
             code_mod.effacer(store)
@@ -784,9 +751,7 @@ def _repondeur_recuperer(todo):
     choix = input("  > ").strip()
     if choix not in ("1", "2"):
         return
-    recette = (
-        "recuperer_un_message" if choix == "1" else "reperage_code_ecoute"
-    )
+    recette = "recuperer_un_message" if choix == "1" else "reperage_code_ecoute"
     if choix == "1":
         if mv_mod.lire()["etat"] != mv_mod.ATTENTE:
             print("  " + t("modem_ans_fetch_no_flag"))
@@ -812,9 +777,7 @@ def _repondeur_recuperer(todo):
         return
 
     print("  " + t("modem_ans_fetch_running"))
-    bilan, wav = rec_mod.jouer(
-        recette, numero, code, binaire, device_mod.PORT_RESERVE
-    )
+    bilan, wav = rec_mod.jouer(recette, numero, code, binaire, device_mod.PORT_RESERVE)
     del code
     for ligne in rec_mod.resume(bilan):
         print("  " + ligne)
@@ -824,9 +787,7 @@ def _repondeur_recuperer(todo):
         message = rec_mod.extraire_message(
             wav,
             bilan,
-            os.path.join(
-                rec_mod.racine(), rec_mod.DOSSIER_RELATIF, "messages"
-            ),
+            os.path.join(rec_mod.racine(), rec_mod.DOSSIER_RELATIF, "messages"),
         )
         if message:
             print("  " + t("modem_ans_fetch_message") % message)
@@ -864,11 +825,7 @@ def _repondeur_messages():
     recuperes = rec_mod.lister_messages()
     print(
         f"  [3] {t('modem_ans_fetched')} — "
-        + (
-            t("modem_ans_count") % len(recuperes)
-            if recuperes
-            else t("modem_ans_none")
-        )
+        + (t("modem_ans_count") % len(recuperes) if recuperes else t("modem_ans_none"))
     )
     print(f"  {retour(t('Back'))}")
     choix = input("  > ").strip()
@@ -919,8 +876,7 @@ def _repondeur_messages_recuperes(messages):
         print("  " + t("modem_ans_deleted"))
         print(
             "  "
-            + t("modem_ans_full_kept")
-            % (message.get("enregistrement_complet") or "?")
+            + t("modem_ans_full_kept") % (message.get("enregistrement_complet") or "?")
         )
 
 
@@ -1060,11 +1016,7 @@ def _etat_voip():
     else:
         print(
             "    "
-            + (
-                t("asterisk_running")
-                if ast_mod.actif()
-                else t("asterisk_stopped")
-            )
+            + (t("asterisk_running") if ast_mod.actif() else t("asterisk_stopped"))
         )
         print(
             "    "
@@ -1086,10 +1038,7 @@ def _etat_voip():
     # On dit si le secret est posé, jamais sa valeur : un secret qui traverse
     # une couche d'affichage finit par s'afficher.
     print(
-        "    "
-        + t("voip_secret")
-        + " : "
-        + ("✔" if c.get("mot_de_passe_pose") else "✖")
+        "    " + t("voip_secret") + " : " + ("✔" if c.get("mot_de_passe_pose") else "✖")
     )
 
 
@@ -1245,9 +1194,7 @@ def _appel_voip(todo):
     # seul argument -c, qu'un shell redécouperait sans les guillemets.
     ligne = shlex.join(args)
     print("  " + t("Will execute:") + " " + ligne)
-    if not click.confirm(
-        f"  {t('modem_call_confirm')} +{norm} ?", default=False
-    ):
+    if not click.confirm(f"  {t('modem_call_confirm')} +{norm} ?", default=False):
         return
 
     if combine:
@@ -1269,9 +1216,7 @@ def _appel_voip(todo):
 
 
 def _etat_regle_audio():
-    return (
-        t("modem_audio_set") if audio_mod.posee() else t("modem_audio_unset")
-    )
+    return t("modem_audio_set") if audio_mod.posee() else t("modem_audio_unset")
 
 
 def _essai_combine():
@@ -1352,9 +1297,7 @@ def _sonder_audio():
     args = sipgo_mod.commande_sonde(norm, mode, annonce)
     print()
     print("  " + t("Will execute:") + " " + shlex.join(args))
-    if not click.confirm(
-        f"  {t('modem_call_confirm')} +{norm} ?", default=False
-    ):
+    if not click.confirm(f"  {t('modem_call_confirm')} +{norm} ?", default=False):
         return
 
     code, sortie, journal = sipgo_mod.sonder(norm, mode, annonce)
@@ -1382,8 +1325,7 @@ def _sonder_audio():
     else:
         marque = "✔" if descente.get("vivant") else "·"
         print(
-            f"    {marque} {t('modem_probe_down')} : rms"
-            f" {descente.get('rms', 0):.1f}"
+            f"    {marque} {t('modem_probe_down')} : rms {descente.get('rms', 0):.1f}"
         )
 
     # La montee ne se mesure pas ici : on la demande.
@@ -1466,12 +1408,7 @@ def _regle_udev():
             print("  " + t("modem_port_cause") + " : " + cause)
     # Une regle posee n'est pas une preuve : on OUVRE le port pour le savoir.
     libre, motif = udev_mod.port_libre()
-    print(
-        "  "
-        + t("modem_port_open")
-        + " : "
-        + (("✔ " if libre else "✖ ") + motif)
-    )
+    print("  " + t("modem_port_open") + " : " + (("✔ " if libre else "✖ ") + motif))
     print()
     print("  [1] " + t("modem_udev_install"))
     print("  [2] " + t("modem_udev_remove"))

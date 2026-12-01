@@ -190,9 +190,7 @@ class TestLeMenu(Depots):
             mock.patch.object(
                 module_menu.repo_upgrade, "version_active", return_value="18.0"
             ),
-            mock.patch.object(
-                module_menu, "depots_d_addons", return_value=depots
-            ),
+            mock.patch.object(module_menu, "depots_d_addons", return_value=depots),
             mock.patch.object(module_menu, "RACINE", "/racine"),
             mock.patch("builtins.input", return_value=saisie),
             mock.patch("click.confirm", side_effect=list(confirmations)),
@@ -216,9 +214,7 @@ class TestLeMenu(Depots):
 
     def test_commit_and_push_only_when_asked(self):
         traiter = self.lancer("2", confirmations=(True, True))
-        self.assertEqual(
-            traiter.call_args.kwargs, {"commit": True, "push": True}
-        )
+        self.assertEqual(traiter.call_args.kwargs, {"commit": True, "push": True})
 
     def test_enter_or_a_wrong_number_runs_nothing(self):
         self.lancer("").assert_not_called()

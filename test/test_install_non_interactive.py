@@ -91,8 +91,7 @@ class BancShell(unittest.TestCase):
         self.trace = self.dir / "trace"
         faux = self.dir / "sudo"
         faux.write_text(
-            f'#!/bin/sh\necho "sudo $*" >> "{self.trace}"\n'
-            f"exit {self.code_sudo}\n",
+            f'#!/bin/sh\necho "sudo $*" >> "{self.trace}"\nexit {self.code_sudo}\n',
             encoding="utf-8",
         )
         faux.chmod(0o755)
@@ -286,9 +285,7 @@ class TestQuestionsDesScripts(unittest.TestCase):
             "el_peut_demander && echo DEMANDE || echo MUET"
         )
         _, hors_mode = sur_terminal(script, environnement())
-        _, en_mode = sur_terminal(
-            script, environnement(EL_NON_INTERACTIVE="1")
-        )
+        _, en_mode = sur_terminal(script, environnement(EL_NON_INTERACTIVE="1"))
         self.assertIn("DEMANDE", hors_mode)
         self.assertIn("MUET", en_mode)
 
@@ -339,22 +336,16 @@ class TestBranchement(unittest.TestCase):
         texte = self.lire("script/install/install_debian_dependency.sh")
         self.assertIn('APT_GET="$(el_apt_get)"', texte)
         code = [
-            ligne
-            for ligne in texte.splitlines()
-            if not ligne.lstrip().startswith("#")
+            ligne for ligne in texte.splitlines() if not ligne.lstrip().startswith("#")
         ]
-        nues = [
-            ligne for ligne in code if re.search(r"sudo apt(-get)? ", ligne)
-        ]
+        nues = [ligne for ligne in code if re.search(r"sudo apt(-get)? ", ligne)]
         self.assertEqual(nues, [])
 
     def test_le_deb_local_passe_par_apt_get(self):
         texte = self.lire("script/install/install_debian_dependency.sh")
         self.assertIn('${APT_GET} install -y "./$(basename "${_url}")"', texte)
         code = [
-            ligne
-            for ligne in texte.splitlines()
-            if not ligne.lstrip().startswith("#")
+            ligne for ligne in texte.splitlines() if not ligne.lstrip().startswith("#")
         ]
         # Ni appel ni paquet gdebi-core dans la liste apt.
         self.assertFalse(any("gdebi" in ligne for ligne in code))
@@ -382,9 +373,7 @@ class TestBranchement(unittest.TestCase):
         texte = self.lire("script/install/install_production.sh")
         premier_sudo = re.search(r"^sudo ", texte, re.M).start()
         self.assertLess(texte.index("el_sudo_preflight"), premier_sudo)
-        lignes = re.findall(
-            r'^[ \t]*sudo su \$\{EL_USER\} -c "[^\n]*', texte, re.M
-        )
+        lignes = re.findall(r'^[ \t]*sudo su \$\{EL_USER\} -c "[^\n]*', texte, re.M)
         self.assertEqual(len(lignes), 3)
         for ligne in lignes:
             self.assertIn("${EL_SU_ENV}", ligne)

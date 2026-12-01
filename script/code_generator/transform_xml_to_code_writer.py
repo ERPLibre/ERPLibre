@@ -38,9 +38,7 @@ def get_config():
         required=True,
         help="Path of file to transform to code_writer.",
     )
-    parser.add_argument(
-        "-o", "--output", dest="output", help="The output file."
-    )
+    parser.add_argument("-o", "--output", dest="output", help="The output file.")
     args = parser.parse_args()
     return args
 
@@ -149,17 +147,12 @@ def main():
                 cw.emit(f"def {fct_name}():")
                 with cw.indent():
                     cw.emit('"""')
-                    for line in transform_string_to_list(
-                        ir_view_item.toprettyxml()
-                    ):
+                    for line in transform_string_to_list(ir_view_item.toprettyxml()):
                         cw.emit(line)
                     cw.emit('"""')
                     # Show comment
                     if comment_for_next_group:
-                        cw.emit(
-                            "print('<!--"
-                            f" {comment_for_next_group.strip()} -->')"
-                        )
+                        cw.emit(f"print('<!-- {comment_for_next_group.strip()} -->')")
                         comment_for_next_group = None
                     attributes_root = dict(ir_view_item.attributes.items())
 
@@ -181,9 +174,7 @@ def main():
                     cw.emit("content = ET.tostring(root, pretty_print=True)")
                     cw.emit()
                     cw.emit("cw = CodeWriter()")
-                    cw.emit(
-                        'for line in content.decode("utf-8").split("\\n"):'
-                    )
+                    cw.emit('for line in content.decode("utf-8").split("\\n"):')
                     with cw.indent():
                         cw.emit("with cw.indent():")
                         with cw.indent():

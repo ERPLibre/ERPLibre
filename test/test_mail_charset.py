@@ -20,14 +20,10 @@ class TestDecodeBytes(unittest.TestCase):
     def test_unknown_8bit_falls_back_to_utf8(self):
         """La valeur réelle qui a fait tomber la synchro d'un dossier entier
         (voir `imap_transport.decode_header_value` et le rapport de tâche)."""
-        self.assertEqual(
-            decode_bytes("café".encode("utf-8"), "unknown-8bit"), "café"
-        )
+        self.assertEqual(decode_bytes("café".encode("utf-8"), "unknown-8bit"), "café")
 
     def test_charset_with_a_stray_quote_falls_back(self):
-        self.assertEqual(
-            decode_bytes("café".encode("utf-8"), 'unknown-8bit"'), "café"
-        )
+        self.assertEqual(decode_bytes("café".encode("utf-8"), 'unknown-8bit"'), "café")
 
     def test_bogus_charset_name_falls_back(self):
         self.assertEqual(

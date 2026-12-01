@@ -51,8 +51,7 @@ class TestUpgradePoetry(unittest.TestCase):
         with patch("builtins.input", side_effect=list(reponses)) as invite:
             self.todo.upgrade_poetry()
         commandes = [
-            c.args[0]
-            for c in self.todo.execute.exec_command_live.call_args_list
+            c.args[0] for c in self.todo.execute.exec_command_live.call_args_list
         ]
         return commandes, invite.call_count
 

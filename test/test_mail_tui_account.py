@@ -99,9 +99,7 @@ class TuiAccountCase(AsyncCase):
         self.config_file = FakeConfigFile()
         # Un kdbx déjà configuré : le flux saute `VaultScreen` et va droit à
         # `AccountScreen`, ce que couvrent les tests de cette classe.
-        self.config_file.set_config_value(
-            ["kdbx", "path"], "/already/configured.kdbx"
-        )
+        self.config_file.set_config_value(["kdbx", "path"], "/already/configured.kdbx")
         self.secret_store = FakeSecretStore()
 
     def tearDown(self):
@@ -156,9 +154,7 @@ class TestAccountNodeAndBinding(TuiAccountCase):
             await pilot.pause()
             tree = app.query_one("#folders", Tree)
             labels = [str(child.label) for child in tree.root.children]
-            self.assertTrue(
-                any("Ajouter un compte" in label for label in labels)
-            )
+            self.assertTrue(any("Ajouter un compte" in label for label in labels))
 
     async def test_n_opens_the_account_form(self):
         from textual.screen import ModalScreen
@@ -213,9 +209,7 @@ class TestAccountScreenSavesAndGoesLive(TuiAccountCase):
             screen.query_one("#acc_name", Input).value = "perso"
             screen.query_one("#acc_email", Input).value = "moi@x.ca"
             screen.query_one("#acc_password", Input).value = "hunter2"
-            self.assertEqual(
-                screen.query_one("#acc_preset", Select).value, "generic"
-            )
+            self.assertEqual(screen.query_one("#acc_preset", Select).value, "generic")
             screen.query_one("#acc_imap", Input).value = "imap.x.ca"
             screen.query_one("#acc_smtp", Input).value = "smtp.x.ca"
 
@@ -230,9 +224,7 @@ class TestAccountScreenSavesAndGoesLive(TuiAccountCase):
             # Le fichier de comptes le confirme.
             saved = mail_accounts.load()
             self.assertEqual([a.name for a in saved], ["perso"])
-            self.assertEqual(
-                self.secret_store.get(saved[0].secret_ref), "hunter2"
-            )
+            self.assertEqual(self.secret_store.get(saved[0].secret_ref), "hunter2")
 
             # ET le TUI en tient une session utilisable tout de suite.
             self.assertEqual(len(app.sessions), 1)
@@ -508,9 +500,7 @@ class TestAuthorisingFromTheTui(TuiAccountCase):
                 await pilot.pause()
                 await app.workers.wait_for_complete()
                 await pilot.pause()
-                self.assertEqual(
-                    ecran.query_one("#acc_password", Input).value, ""
-                )
+                self.assertEqual(ecran.query_one("#acc_password", Input).value, "")
                 self.assertIn(
                     "refusée",
                     str(ecran.query_one("#account_status", Static).content),
@@ -551,9 +541,7 @@ class TestVaultScreenFirst(TuiAccountCase):
             await pilot.pause()
 
             self.assertNotIsInstance(app.screen, ModalScreen)
-            self.assertIsNone(
-                self.config_file.get_config_value(["kdbx", "path"])
-            )
+            self.assertIsNone(self.config_file.get_config_value(["kdbx", "path"]))
 
     async def test_creating_the_vault_then_proceeds_to_the_account_form(self):
         from textual.screen import ModalScreen
@@ -568,9 +556,7 @@ class TestVaultScreenFirst(TuiAccountCase):
             vault_path = os.path.join(self.cache_dir.name, "new.kdbx")
             app.screen.query_one("#vault_path", Input).value = vault_path
             app.screen.query_one("#vault_password", Input).value = "hunter2"
-            app.screen.query_one(
-                "#vault_password_confirm", Input
-            ).value = "hunter2"
+            app.screen.query_one("#vault_password_confirm", Input).value = "hunter2"
 
             await pilot.click("#vault_create")
             await pilot.pause()
@@ -596,9 +582,7 @@ class TestVaultScreenFirst(TuiAccountCase):
             vault_path = os.path.join(self.cache_dir.name, "new.kdbx")
             app.screen.query_one("#vault_path", Input).value = vault_path
             app.screen.query_one("#vault_password", Input).value = "hunter2"
-            app.screen.query_one(
-                "#vault_password_confirm", Input
-            ).value = "autrechose"
+            app.screen.query_one("#vault_password_confirm", Input).value = "autrechose"
 
             await pilot.click("#vault_create")
             await pilot.pause()
@@ -637,9 +621,7 @@ class TestVaultScreenSurvivesDiskErrors(TuiAccountCase):
             vault_path = os.path.join(self.cache_dir.name, "new.kdbx")
             app.screen.query_one("#vault_path", Input).value = vault_path
             app.screen.query_one("#vault_password", Input).value = "hunter2"
-            app.screen.query_one(
-                "#vault_password_confirm", Input
-            ).value = "hunter2"
+            app.screen.query_one("#vault_password_confirm", Input).value = "hunter2"
 
             with patch(
                 "script.todo.mail.account_setup.create_vault",
@@ -675,9 +657,7 @@ class TestVaultScreenSurvivesDiskErrors(TuiAccountCase):
             vault_path = os.path.join(self.cache_dir.name, "new.kdbx")
             app.screen.query_one("#vault_path", Input).value = vault_path
             app.screen.query_one("#vault_password", Input).value = "hunter2"
-            app.screen.query_one(
-                "#vault_password_confirm", Input
-            ).value = "hunter2"
+            app.screen.query_one("#vault_password_confirm", Input).value = "hunter2"
 
             # `create_vault` (donc `create_kdbx`) tourne pour de vrai — le
             # fichier existe. Seule l'OUVERTURE qui suit échoue.
@@ -972,9 +952,7 @@ class TestPasswordClearedBeforeDismiss(TuiAccountCase):
 
         from textual.widgets import Input
 
-        self.config_file.set_config_value(
-            ["kdbx", "path"], "/already/configured.kdbx"
-        )
+        self.config_file.set_config_value(["kdbx", "path"], "/already/configured.kdbx")
 
         app = await self._mounted_app()
         captured = {}
@@ -1027,9 +1005,7 @@ class TestPasswordClearedBeforeDismiss(TuiAccountCase):
             vault_path = os.path.join(self.cache_dir.name, "new.kdbx")
             screen.query_one("#vault_path", Input).value = vault_path
             screen.query_one("#vault_password", Input).value = "hunter2"
-            screen.query_one(
-                "#vault_password_confirm", Input
-            ).value = "hunter2"
+            screen.query_one("#vault_password_confirm", Input).value = "hunter2"
 
             orig_dismiss = type(screen).dismiss
 

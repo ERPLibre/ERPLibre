@@ -192,9 +192,7 @@ class FauxRegistre:
 
 
 def registre():
-    return rr.Registre(
-        "http://registre.invalid:8069", "registre", "lanceur", CLE
-    )
+    return rr.Registre("http://registre.invalid:8069", "registre", "lanceur", CLE)
 
 
 def pousser(faux, essais, racine="/depot"):
@@ -214,9 +212,7 @@ class TestLaConfiguration(unittest.TestCase):
         env = dict(ENV)
         del env["ERPLIBRE_REQUIREMENT_LOGIN"]
         sortie = io.StringIO()
-        with mock.patch(
-            "urllib.request.urlopen", side_effect=AssertionError("réseau")
-        ):
+        with mock.patch("urllib.request.urlopen", side_effect=AssertionError("réseau")):
             self.assertIsNone(rr.depuis_environnement(env, sortie))
         lignes = sortie.getvalue().splitlines()
         self.assertEqual(len(lignes), 1)
@@ -259,19 +255,12 @@ class TestLaConfiguration(unittest.TestCase):
     def test_a_refused_url_is_shown_without_its_credentials(self):
         """L'URL refusée est citée dans l'avertissement, sans l'utilisateur,
         le mot de passe, la requête ni le fragment qu'elle porte."""
-        url = (
-            f"http://lanceur:{CLE}@registre.invalid:8069/odoo"
-            f"?jeton={CLE}#{CLE}"
-        )
+        url = f"http://lanceur:{CLE}@registre.invalid:8069/odoo?jeton={CLE}#{CLE}"
         sortie = io.StringIO()
         env = dict(ENV, ERPLIBRE_REQUIREMENT_URL=url)
-        with mock.patch(
-            "urllib.request.urlopen", side_effect=AssertionError("réseau")
-        ):
+        with mock.patch("urllib.request.urlopen", side_effect=AssertionError("réseau")):
             self.assertIsNone(rr.depuis_environnement(env, sortie))
-        self.assertIn(
-            "« http://registre.invalid:8069/odoo »", sortie.getvalue()
-        )
+        self.assertIn("« http://registre.invalid:8069/odoo »", sortie.getvalue())
         self.assertNotIn(CLE, sortie.getvalue())
         self.assertNotIn("lanceur:", sortie.getvalue())
 
@@ -322,9 +311,7 @@ class TestLesReferences(unittest.TestCase):
             None,
         )
         declaree = ref("test_demo.py", "A::test_ok")
-        self.assertEqual(
-            list(self.verdicts(essai, declarees=[declaree])), [declaree]
-        )
+        self.assertEqual(list(self.verdicts(essai, declarees=[declaree])), [declaree])
 
     def test_the_path_is_relative_to_the_repository_root(self):
         declaree = ref("test_demo.py", "A::test_ok")
@@ -337,9 +324,7 @@ class TestLesReferences(unittest.TestCase):
                     essai = rr.Essai(chemin, [entree("A::test_ok")], None)
                     self.assertIn(
                         declaree,
-                        self.verdicts(
-                            essai, declarees=[declaree], racine=racine
-                        ),
+                        self.verdicts(essai, declarees=[declaree], racine=racine),
                     )
             # Un fichier hors du dépôt n'a pas de référence « erplibre: ».
             dehors = rr.Essai("/ailleurs/test_demo.py", [entree("A::x")], None)
@@ -357,8 +342,7 @@ class TestLesReferences(unittest.TestCase):
                 ),
                 (
                     "script/stream_deck/deck2/tests/test_demo.py",
-                    "erplibre:script/stream_deck/deck2/tests/test_demo.py"
-                    "::A::test_ok",
+                    "erplibre:script/stream_deck/deck2/tests/test_demo.py::A::test_ok",
                 ),
             ):
                 with self.subTest(relatif=relatif):
@@ -367,9 +351,7 @@ class TestLesReferences(unittest.TestCase):
                         [entree("A::test_ok")],
                         None,
                     )
-                    self.assertEqual(
-                        list(rr.references(essai, racine)), [attendue]
-                    )
+                    self.assertEqual(list(rr.references(essai, racine)), [attendue])
 
     def test_a_declared_deck_test_gets_its_verdict(self):
         deck = "erplibre_streamdeck:tests/test_demo.py::A::test_ok"
@@ -408,9 +390,7 @@ class TestLesReferences(unittest.TestCase):
             rr.Essai(chemin, [entree("A::test_x", duree=0.5)], None),
         ]
         verdict = self.verdicts(*essais, declarees=[declaree])[declaree]
-        self.assertEqual(
-            (verdict["result"], verdict["duration"]), ("failed", 2.0)
-        )
+        self.assertEqual((verdict["result"], verdict["duration"]), ("failed", 2.0))
 
     def test_a_run_outcome_outweighs_a_skip(self):
         """Un passage ignoré et un passage réussi du même test font un test
@@ -441,8 +421,7 @@ class TestLesReferences(unittest.TestCase):
             None,
         )
         refs = [
-            ref("test_demo.py", t)
-            for t in ("A::test_ok", "B::test_b", "C::test_c")
+            ref("test_demo.py", t) for t in ("A::test_ok", "B::test_b", "C::test_c")
         ]
         verdicts = self.verdicts(essai, declarees=refs)
         self.assertEqual(
@@ -455,9 +434,7 @@ class TestLesReferences(unittest.TestCase):
         """Mort à l'import ou tué par le délai, le fichier n'a noté aucun
         test : ceux que le registre déclare passent en erreur plutôt que de
         garder un verdict qui n'est plus vrai."""
-        casse = rr.Essai(
-            "/depot/test/test_casse.py", [], "ImportError: no module x"
-        )
+        casse = rr.Essai("/depot/test/test_casse.py", [], "ImportError: no module x")
         sain = rr.Essai("/depot/test/test_sain.py", [entree("S::t")], None)
         refs = [ref("test_casse.py", "K::t"), ref("test_sain.py", "S::t")]
         verdicts = self.verdicts(casse, sain, declarees=refs)
@@ -470,9 +447,7 @@ class TestLesReferences(unittest.TestCase):
         renommé ou supprimé, et son ancien verdict ne prouve plus rien. Un
         fichier qui n'a pas tourné, ou rien noté, ne dit rien de ses
         tests."""
-        complet = rr.Essai(
-            "/depot/test/test_demo.py", [entree("A::test_ok")], None
-        )
+        complet = rr.Essai("/depot/test/test_demo.py", [entree("A::test_ok")], None)
         vide = rr.Essai("/depot/test/test_vide.py", [], None)
         refs = [
             ref("test_demo.py", "A::test_ok"),
@@ -499,9 +474,7 @@ class TestDeVraisPassages(unittest.TestCase):
             chemin = os.path.join(racine, "test", "test_demo.py")
             with open(chemin, "w", encoding="utf-8") as fh:
                 fh.write(DEMO)
-            lanceur = r.Lanceur(
-                [chemin], sys.executable, 1, 60, {}, detaille=True
-            )
+            lanceur = r.Lanceur([chemin], sys.executable, 1, 60, {}, detaille=True)
             self.addCleanup(lanceur.nettoyer)
             lanceur.lancer()
             (f,) = lanceur.fichiers
@@ -516,9 +489,7 @@ class TestDeVraisPassages(unittest.TestCase):
                     "B::test_b",
                 )
             }
-            verdicts = rr.verdicts_declares(
-                [essai], set(refs.values()), racine
-            )
+            verdicts = rr.verdicts_declares([essai], set(refs.values()), racine)
         self.assertEqual(
             {t: verdicts[x]["result"] for t, x in refs.items()},
             {
@@ -597,9 +568,7 @@ class TestLEnvoi(unittest.TestCase):
         self.assertNotIn(CLE, sortie)
 
     def test_a_failed_push_prints_one_warning_line(self):
-        refuse = mock.Mock(
-            side_effect=urllib.error.URLError("Connection refused")
-        )
+        refuse = mock.Mock(side_effect=urllib.error.URLError("Connection refused"))
         sortie = pousser(refuse, [self.ESSAI])
         self.assertEqual(len(sortie.splitlines()), 1)
         self.assertIn("Connection refused", sortie)
@@ -746,9 +715,7 @@ class TestLesEssais(unittest.TestCase):
                 fichiers=[
                     self.fichier("test_mort.py", r.ECHEC, log=journal),
                     self.fichier("test_delai.py", r.DELAI, log=journal),
-                    self.fichier(
-                        "test_note.py", r.ECHEC, [entree("A::t")], journal
-                    ),
+                    self.fichier("test_note.py", r.ECHEC, [entree("A::t")], journal),
                     self.fichier("test_vert.py", r.OK, log=journal),
                 ]
             )
@@ -775,9 +742,7 @@ class TestLeLanceur(unittest.TestCase):
         urlopen ; par défaut, toute connexion est refusée. `passage(chemin,
         args)` rend le code ; par défaut, `r.lancer_une_fois([chemin],
         args)`."""
-        passage = passage or (
-            lambda chemin, args: r.lancer_une_fois([chemin], args)
-        )
+        passage = passage or (lambda chemin, args: r.lancer_une_fois([chemin], args))
         args = argparse.Namespace(
             tui=False, repeat=1, slowest=0, junit=None, jobs=1, timeout=60
         )
@@ -885,12 +850,8 @@ class TestLeLanceur(unittest.TestCase):
                 mock.patch.object(
                     r.unit_selection, "fichiers_du_depot", return_value=[]
                 ),
-                mock.patch.object(
-                    r.unit_selection, "concernes", return_value=[chemin]
-                ),
-                mock.patch.object(
-                    r, "releve", lambda _f: next(releves, {chemin: 2})
-                ),
+                mock.patch.object(r.unit_selection, "concernes", return_value=[chemin]),
+                mock.patch.object(r, "releve", lambda _f: next(releves, {chemin: 2})),
                 mock.patch("time.sleep", veille),
             ):
                 return r.surveiller([chemin], args, pause=pause)

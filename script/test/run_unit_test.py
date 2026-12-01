@@ -135,9 +135,7 @@ DURATIONS = os.path.join(
 ECHECS = os.path.join(os.path.dirname(DURATIONS), "run_unit_test.failed")
 
 # L'enveloppe qui note chaque test, pour --slowest et --junit.
-UNIT_FILE = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "unit_file.py"
-)
+UNIT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "unit_file.py")
 
 # Les commandes refusées et le code d'échec que leur appelant attend.
 REFUSEES = {
@@ -250,18 +248,14 @@ class CampagneUnitaire(moteur.Campagne):
     fichier_durees = DURATIONS
     fichier_echecs = ECHECS
 
-    def __init__(
-        self, grace=None, couverture=False, motifs=(), ordre_aleatoire=None
-    ):
+    def __init__(self, grace=None, couverture=False, motifs=(), ordre_aleatoire=None):
         # UNIT_GRACE : secondes laissées à SIGTERM avant SIGKILL quand un
         # fichier est arrêté (délai, Ctrl+C). 0 par défaut : un test n'a
         # rien à sauver. Sous couverture, coverage écrit ses données sur
         # SIGTERM (sigterm = true) : 5 s par défaut.
         defaut = 5 if couverture else 0
         self.grace = (
-            float(os.environ.get("UNIT_GRACE") or defaut)
-            if grace is None
-            else grace
+            float(os.environ.get("UNIT_GRACE") or defaut) if grace is None else grace
         )
         self.couverture = couverture
         self.motifs = list(motifs)
@@ -287,12 +281,7 @@ class CampagneUnitaire(moteur.Campagne):
         cmd = [lanceur.py, "-u", element.chemin]
         # Le fichier fixe sys.argv à l'import : -k ne lui parviendrait pas
         # en argument. unit_file.py filtre et mélange lui-même.
-        if (
-            lanceur.detaille
-            or element.tranche
-            or self.motifs
-            or self.ordre_aleatoire
-        ):
+        if lanceur.detaille or element.tranche or self.motifs or self.ordre_aleatoire:
             cmd = [lanceur.py, "-u", UNIT_FILE, element.chemin, base + ".json"]
         if element.tranche:
             cmd += ["--tranche", f"{element.tranche[0]}/{element.tranche[1]}"]
@@ -376,9 +365,7 @@ def choisir(fichiers, reference, echecs):
     if echecs:
         noms = unit_selection.echecs_retenus(ECHECS)
         echoues = [f for f in fichiers if os.path.basename(f) in noms]
-        print(
-            f"  --failed : {len(echoues)} fichier(s) en échec la dernière fois"
-        )
+        print(f"  --failed : {len(echoues)} fichier(s) en échec la dernière fois")
         choisis |= {os.path.normpath(f) for f in echoues}
     return [f for f in fichiers if os.path.normpath(f) in choisis]
 
@@ -423,9 +410,7 @@ def couvrir(lanceur, complet):
     """Après un passage sous --coverage : fusion, JSON, historique, et la
     ligne du bilan. Une couverture qui échoue ne change pas le verdict des
     tests : elle le dit."""
-    incomplets = [
-        f.nom for f in lanceur.fichiers if f.etat in (moteur.DELAI, ARRETE)
-    ]
+    incomplets = [f.nom for f in lanceur.fichiers if f.etat in (moteur.DELAI, ARRETE)]
     try:
         if not couverture.combiner("erplibre"):
             print(f"  {JAUNE}Couverture : aucune donnée écrite.{FIN}")
@@ -546,9 +531,7 @@ def _lancer_une_fois(fichiers, args, surveille=False):
         # En dernier : un envoi lent, ou interrompu, ne coûte ni les durées
         # ni les échecs retenus. Une suite arrêtée par Ctrl+C n'envoie rien.
         if registre and code == 130:
-            requirement_report.avertir(
-                "suite interrompue, aucun verdict envoyé."
-            )
+            requirement_report.avertir("suite interrompue, aucun verdict envoyé.")
         elif registre and registre.pousser(essais(lanceur)) and surveille:
             return 130
         return code
@@ -581,9 +564,7 @@ def surveiller(tests, args, pause=1.0):
             time.sleep(pause)
             apres = releve(unit_selection.fichiers_du_depot("."))
             modifies = sorted(
-                c
-                for c in set(avant) | set(apres)
-                if avant.get(c) != apres.get(c)
+                c for c in set(avant) | set(apres) if avant.get(c) != apres.get(c)
             )
             if not modifies:
                 continue
@@ -597,10 +578,7 @@ def surveiller(tests, args, pause=1.0):
             # Un Ctrl+C pendant le passage — reçu par l'affichage, qui
             # arrête les tests, ou par l'envoi au registre — rend 130 : c'est
             # aussi la fin de --watch.
-            if (
-                concernes
-                and lancer_une_fois(concernes, args, surveille=True) == 130
-            ):
+            if concernes and lancer_une_fois(concernes, args, surveille=True) == 130:
                 print("  --watch : fin.")
                 return 130
             # Un test qui écrit dans le dépôt relancerait la boucle : ce

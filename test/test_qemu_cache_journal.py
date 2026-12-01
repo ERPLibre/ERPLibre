@@ -68,13 +68,9 @@ class TestLaMiseEnForme(unittest.TestCase):
 
 class TestLeFiltreDeLAmont(unittest.TestCase):
     def test_amont_ne_garde_que_ce_qui_est_sorti(self):
-        self.assertEqual(
-            cache_journal.ligne_lisible(_ligne(), amont_seul=True), ""
-        )
+        self.assertEqual(cache_journal.ligne_lisible(_ligne(), amont_seul=True), "")
         self.assertNotEqual(
-            cache_journal.ligne_lisible(
-                _ligne(upstream=True), amont_seul=True
-            ),
+            cache_journal.ligne_lisible(_ligne(upstream=True), amont_seul=True),
             "",
         )
 
@@ -102,9 +98,7 @@ class TestLeFluxSansFin(unittest.TestCase):
                 vidanges.append(self.getvalue().count("\n"))
 
         sortie = Sortie()
-        cache_journal.main(
-            [], io.StringIO(_ligne() + "\n" + _ligne() + "\n"), sortie
-        )
+        cache_journal.main([], io.StringIO(_ligne() + "\n" + _ligne() + "\n"), sortie)
         self.assertEqual(vidanges, [1, 2])
 
 

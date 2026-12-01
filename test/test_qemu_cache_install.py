@@ -61,9 +61,7 @@ class TestScriptDInstallation(unittest.TestCase):
         self.texte = SCRIPT.read_text(encoding="utf-8")
 
     def test_syntaxe_bash(self):
-        r = subprocess.run(
-            ["bash", "-n", str(SCRIPT)], capture_output=True, text=True
-        )
+        r = subprocess.run(["bash", "-n", str(SCRIPT)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_executable(self):
@@ -113,9 +111,7 @@ class TestScriptDInstallation(unittest.TestCase):
             self.texte.index("  compiler\n"),
             self.texte.index("  ecrire_unite\n"),
         ]
-        self.assertLess(
-            ordre[0], ordre[1], "l'unité est écrite avant la compilation"
-        )
+        self.assertLess(ordre[0], ordre[1], "l'unité est écrite avant la compilation")
 
     def test_sources_verifiees(self):
         self.assertIn(
@@ -298,9 +294,7 @@ class TestNettoyageAutomatique(unittest.TestCase):
             f'PURGE_TIMER="{timer}"\n'
             "ecrire_purge\n"
         )
-        r = subprocess.run(
-            ["bash", "-c", prelude], capture_output=True, text=True
-        )
+        r = subprocess.run(["bash", "-c", prelude], capture_output=True, text=True)
         if r.returncode != 0 or not unit.is_file() or not timer.is_file():
             raise AssertionError(f"minuteur non généré : {r.stdout}{r.stderr}")
         cls.unite = unit.read_text(encoding="utf-8")
@@ -374,9 +368,7 @@ class TestSourcesGo(unittest.TestCase):
         mégaoctets : il ne doit pas pouvoir entrer dans un commit."""
         ignore = SOURCES / ".gitignore"
         self.assertTrue(ignore.is_file(), ".gitignore absent des sources Go")
-        self.assertIn(
-            "erplibre_go_qemu_cache", ignore.read_text(encoding="utf-8")
-        )
+        self.assertIn("erplibre_go_qemu_cache", ignore.read_text(encoding="utf-8"))
 
     @unittest.skipIf(
         shutil.which("go") is None,

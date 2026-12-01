@@ -96,9 +96,7 @@ MODULE_DE_TESTS = re.compile(r"^odoo\.addons\.[^.]+\.tests(\.|$)")
 DEBUT = re.compile(r"^Starting (?P<test>\S+) \.\.\.$")
 IGNORE = re.compile(r"^skipped (?P<test>.+?) : (?P<raison>.*)$", re.S)
 ECHEC = re.compile(r"^(?P<sorte>FAIL|ERROR): (?P<test>[^\n]+)", re.S)
-FIXTURE = re.compile(
-    r"^(?P<fixture>setUpClass|tearDownClass) \((?P<classe>[\w.]+)\)$"
-)
+FIXTURE = re.compile(r"^(?P<fixture>setUpClass|tearDownClass) \((?P<classe>[\w.]+)\)$")
 BILAN = re.compile(
     r"^(\d+) failed, (\d+) error\(s\) of (\d+) tests when loading database"
 )
@@ -215,9 +213,7 @@ def analyser(lignes):
         verdicts[cle] = rr._pire(
             [rr._verdict(resultat, log, duree) for resultat, log in liste]
         )
-    return Analyse(
-        verdicts, fin, "\n".join(erreurs[-ERREURS_GARDEES:]) or None
-    )
+    return Analyse(verdicts, fin, "\n".join(erreurs[-ERREURS_GARDEES:]) or None)
 
 
 def parse_odoo_test_log(lignes):
@@ -243,9 +239,7 @@ def code_de_sortie(rc, analyse):
     if not passage_complet(rc, analyse) or not analyse.fin[2]:
         return 2
     echecs, erreurs, _total = analyse.fin
-    mauvais = any(
-        v["result"] in ("failed", "error") for v in analyse.verdicts.values()
-    )
+    mauvais = any(v["result"] in ("failed", "error") for v in analyse.verdicts.values())
     return 1 if rc or echecs or erreurs or mauvais else 0
 
 
@@ -378,8 +372,7 @@ def modules_absents(modules, addons_path, racine):
         m
         for m in modules
         if not any(
-            os.path.isfile(os.path.join(c, m, "__manifest__.py"))
-            for c in chemins
+            os.path.isfile(os.path.join(c, m, "__manifest__.py")) for c in chemins
         )
     ]
 
@@ -427,8 +420,7 @@ def _sans_interruption():
     pas, le bloc s'exécute tel quel."""
     try:
         anciens = {
-            s: signal.signal(s, signal.SIG_IGN)
-            for s in (signal.SIGINT, signal.SIGTERM)
+            s: signal.signal(s, signal.SIG_IGN) for s in (signal.SIGINT, signal.SIGTERM)
         }
     except ValueError:
         anciens = {}
@@ -473,24 +465,17 @@ def _ecrire_bilan(analyse, modules, rc, code, sortie):
         resultat = analyse.verdicts[cle]["result"]
         if resultat == "passed":
             continue
-        nom = (
-            f"{cle[:-1]} (setUpClass ou tearDownClass)"
-            if cle.endswith(".")
-            else cle
-        )
+        nom = f"{cle[:-1]} (setUpClass ou tearDownClass)" if cle.endswith(".") else cle
         print(f"    {resultat:8} {nom}", file=sortie)
     if code == 2:
         if not passage_complet(rc, analyse):
             derniere = (analyse.erreurs or "").strip().splitlines()[-1:]
-            raison = (
-                f"Odoo s'est arrêté avant la fin de ses tests (code {rc})"
-                + (f" : {derniere[0]}" if derniere else "")
+            raison = f"Odoo s'est arrêté avant la fin de ses tests (code {rc})" + (
+                f" : {derniere[0]}" if derniere else ""
             )
         else:
             raison = "aucun test lancé"
-        print(
-            f"  {rr.JAUNE}Passage sans preuve : {raison}.{rr.FIN}", file=sortie
-        )
+        print(f"  {rr.JAUNE}Passage sans preuve : {raison}.{rr.FIN}", file=sortie)
 
 
 def _verdicts_a_pousser(analyse, modules, lignes, rc):
@@ -504,8 +489,7 @@ def _verdicts_a_pousser(analyse, modules, lignes, rc):
     verdicts = dict(analyse.verdicts)
     if passage_complet(rc, analyse):
         return verdicts, {
-            f"odoo.addons.{m}.": f"odoo.addons.{m} (--test-tags /{m})"
-            for m in modules
+            f"odoo.addons.{m}.": f"odoo.addons.{m} (--test-tags /{m})" for m in modules
         }
     journal = analyse.erreurs or "".join(lignes[-LIGNES_DE_FIN:])
     for module in modules:
@@ -519,9 +503,7 @@ def _verdicts_a_pousser(analyse, modules, lignes, rc):
     return verdicts, {}
 
 
-def principal(
-    argv=None, env=None, racine=None, executer=executer, sortie=None
-):
+def principal(argv=None, env=None, racine=None, executer=executer, sortie=None):
     """Le passage entier ; rend le code de sortie."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument(
@@ -553,8 +535,7 @@ def principal(
     absents = modules_absents(modules, addons_path, racine)
     if absents:
         print(
-            "  Module(s) introuvable(s) dans addons_path :"
-            f" {', '.join(absents)}.",
+            f"  Module(s) introuvable(s) dans addons_path : {', '.join(absents)}.",
             file=sortie,
         )
         return 2
@@ -567,11 +548,7 @@ def principal(
     conf = os.path.join(dossier, "odoo.conf")
     descripteur = os.open(conf, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descripteur, "w", encoding="utf-8") as fh:
-        fh.write(
-            configuration(
-                source, os.path.join(dossier, "data"), *ports_libres()
-            )
-        )
+        fh.write(configuration(source, os.path.join(dossier, "data"), *ports_libres()))
     env_odoo = environnement_odoo(env)
     print(
         f"  Tests Odoo de {', '.join(modules)} sur la base jetable {base}.",
@@ -592,9 +569,7 @@ def principal(
         if args.keep_db:
             print(f"  Base {base} gardée ; configuration {conf}.", file=sortie)
         else:
-            _supprimer(
-                executer, python, odoo_bin, conf, base, env_odoo, sortie
-            )
+            _supprimer(executer, python, odoo_bin, conf, base, env_odoo, sortie)
             shutil.rmtree(dossier, ignore_errors=True)
     if interrompu:
         print("  Interrompu : aucun verdict envoyé.", file=sortie)

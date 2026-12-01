@@ -91,10 +91,7 @@ SUGGESTION
     parser.add_argument(
         "--generate_list_only",
         action="store_true",
-        help=(
-            "Generate list command in bash to run all package from"
-            " odoo_version"
-        ),
+        help=("Generate list command in bash to run all package from odoo_version"),
     )
     parser.add_argument(
         "--generate_bash_cmd_parallel",
@@ -151,9 +148,9 @@ def main():
     if config.show_list_only:
         lst_image_to_show = set()
         for image_db_name, dct_image_db in dct_config_all_image.items():
-            if not image_db_name.startswith(
-                odoo_prefix_version
-            ) or dct_image_db.get("disable"):
+            if not image_db_name.startswith(odoo_prefix_version) or dct_image_db.get(
+                "disable"
+            ):
                 continue
             # First always need to be a base
             image_list = dct_image_db.get("image_list")
@@ -172,9 +169,9 @@ def main():
 
     if config.generate_list_only:
         for image_db_name, dct_image_db in dct_config_all_image.items():
-            if not image_db_name.startswith(
-                odoo_prefix_version
-            ) or dct_image_db.get("disable"):
+            if not image_db_name.startswith(odoo_prefix_version) or dct_image_db.get(
+                "disable"
+            ):
                 continue
             # First always need to be a base
             print(
@@ -186,9 +183,9 @@ def main():
     if config.check_addons_exist:
         lst_module_to_check = set()
         for image_db_name, dct_image_db in dct_config_all_image.items():
-            if not image_db_name.startswith(
-                odoo_prefix_version
-            ) or dct_image_db.get("disable"):
+            if not image_db_name.startswith(odoo_prefix_version) or dct_image_db.get(
+                "disable"
+            ):
                 continue
             lst_image_list = dct_image_db.get("image_list")
             for dct_image_config in lst_image_list:
@@ -220,9 +217,9 @@ def main():
         dct_image_delay = defaultdict(int)
         # Search dependency
         for image_db_name, dct_image_db in dct_config_all_image.items():
-            if not image_db_name.startswith(
-                odoo_prefix_version
-            ) or dct_image_db.get("disable"):
+            if not image_db_name.startswith(odoo_prefix_version) or dct_image_db.get(
+                "disable"
+            ):
                 continue
             if image_db_name in lst_total_image:
                 _logger.error(f"Duplicate image_db_name: {image_db_name}")
@@ -260,9 +257,7 @@ def main():
                                 has_delay = True
                                 dct_image_delay[value_module] = delay - 1
                             elif value_module not in lst_distribute_image:
-                                lst_distribute_image_to_append.append(
-                                    value_module
-                                )
+                                lst_distribute_image_to_append.append(value_module)
                                 lst_module.append(value_module)
                         if not has_delay:
                             lst_key_to_delete.append(key_to_check)
@@ -275,8 +270,7 @@ def main():
         # not finish to empty the queue
         if dct_depend_image:
             _logger.info(
-                "Missing dependencies, auto-run all image generation for last"
-                " execution"
+                "Missing dependencies, auto-run all image generation for last execution"
             )
             for depend_image, lst_module in dct_depend_image.items():
                 lst_queue_parallel.append(lst_module)
@@ -319,9 +313,7 @@ def main():
         _logger.info("Ignore this image DB generation, because it's disabled.")
         sys.exit(1)
 
-    bd_temp_name = (
-        f"temp_img_create_{image_name_to_generate}_{uuid.uuid4().hex[:6]}"
-    )
+    bd_temp_name = f"temp_img_create_{image_name_to_generate}_{uuid.uuid4().hex[:6]}"
 
     # Summary
     # Step 0, drop and restore
@@ -377,10 +369,7 @@ def main():
                 if not pkg_name
                 else f"{image_name_to_generate}_{pkg_name}"
             )
-            cmd = (
-                f"./odoo_bin.sh db dump {bd_temp_name}"
-                f" --image {module_image_name}"
-            )
+            cmd = f"./odoo_bin.sh db dump {bd_temp_name} --image {module_image_name}"
             run_cmd(cmd)
             # Step 5, loop to 1 with same bd name for next package
         fabrication_reussie = True

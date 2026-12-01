@@ -218,9 +218,7 @@ class TestUpdateDetectVersion(unittest.TestCase):
         ):
             result = update.detect_version()
         self.assertTrue(result)
-        self.assertEqual(
-            update.detected_version_erplibre, "odoo18.0_python3.12.16"
-        )
+        self.assertEqual(update.detected_version_erplibre, "odoo18.0_python3.12.16")
 
 
 class TestUpdatePrintLog(unittest.TestCase):

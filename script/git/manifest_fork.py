@@ -124,9 +124,7 @@ def plan(projet, remotes, organisation, mode, nom_fork=None):
     remote = existant or voulu
     homonyme = next((n for n in remotes if n.lower() == voulu.lower()), None)
     if not existant and homonyme:
-        raise ValueError(
-            f"remote {homonyme} déjà déclaré vers {remotes[homonyme]}"
-        )
+        raise ValueError(f"remote {homonyme} déjà déclaré vers {remotes[homonyme]}")
     nouveau_nom = nom
     nu = nom[: -len(".git")] if nom.endswith(".git") else nom
     if nom_fork and nom_fork != nu:
@@ -172,13 +170,9 @@ def appliquer(text, name, path, changement):
     for debut, fin, attrs in manifest_freeze.iter_projects(text):
         if attrs.get("name") != name or attrs.get("path") != path:
             continue
-        tag = manifest_freeze._set_attr(
-            text[debut:fin], "remote", changement["remote"]
-        )
+        tag = manifest_freeze._set_attr(text[debut:fin], "remote", changement["remote"])
         if changement["name"] != name:
-            tag = re.sub(
-                r'(\sname=")[^"]*(")', rf"\g<1>{changement['name']}\2", tag
-            )
+            tag = re.sub(r'(\sname=")[^"]*(")', rf"\g<1>{changement['name']}\2", tag)
         for attr in changement["retirer"]:
             tag = manifest_freeze._drop_attr(tag, attr)
         for attr in (
@@ -188,9 +182,7 @@ def appliquer(text, name, path, changement):
             manifest_freeze.FORK_UPSTREAM_FREEZE_ATTR,
         ):
             if attr in changement["attrs"]:
-                tag = manifest_freeze._set_attr(
-                    tag, attr, changement["attrs"][attr]
-                )
+                tag = manifest_freeze._set_attr(tag, attr, changement["attrs"][attr])
         # Le remote est déclaré dans CE fichier, même s'il l'est déjà dans
         # un autre de la version : le manifeste « extra » ne se fusionne que
         # sur demande, et un remote qui n'y vit que manquerait alors.

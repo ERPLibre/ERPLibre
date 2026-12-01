@@ -37,10 +37,7 @@ from script.todo.todo_i18n import t
 GARDER = 30
 PREFIXE = "todo_"
 SUFFIXE = ".log"
-FORMAT = (
-    "%(asctime)s,%(msecs)d %(levelname)-8s [%(filename)s:%(lineno)d]"
-    " %(message)s"
-)
+FORMAT = "%(asctime)s,%(msecs)d %(levelname)-8s [%(filename)s:%(lineno)d] %(message)s"
 
 _ouvert = {
     "chemin": None,
@@ -216,9 +213,7 @@ def ouvrir(environ=None, maintenant=None, garder=GARDER):
     chemin = os.path.join(dossier, nom)
     try:
         os.makedirs(dossier, mode=0o700, exist_ok=True)
-        descripteur = os.open(
-            chemin, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
-        )
+        descripteur = os.open(chemin, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         # Tampon par ligne : un TODO tué garde ce qu'il a déjà écrit.
         fichier = os.fdopen(descripteur, "w", encoding="utf-8", buffering=1)
     except OSError as e:
@@ -433,6 +428,4 @@ def fermer():
             _ouvert["fichier"].close()
         except OSError:
             pass
-    _ouvert.update(
-        chemin=None, fichier=None, handler=None, stdout=None, niveaux=[]
-    )
+    _ouvert.update(chemin=None, fichier=None, handler=None, stdout=None, niveaux=[])

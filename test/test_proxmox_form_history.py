@@ -89,11 +89,9 @@ class TestFormulaireProxmox(AsyncCase):
 
     def ram_autre(self, index=0):
         app = self.app
-        return [
-            v
-            for v in app._presets()["ram"]
-            if v != app.rows[index]["vm"]["ram"]
-        ][0]
+        return [v for v in app._presets()["ram"] if v != app.rows[index]["vm"]["ram"]][
+            0
+        ]
 
     async def test_f6_then_ctrl_z_gives_back_the_plan(self):
         from textual.widgets import Select
@@ -188,9 +186,7 @@ class TestFormulaireProxmox(AsyncCase):
             await self.calme(pilote)
             self.assertEqual("vmbr9", pont.value)
             app._hist_settle()
-            gardes = [
-                e["snap"]["widgets"].get("f_bridge") for e in app._hist.entries
-            ]
+            gardes = [e["snap"]["widgets"].get("f_bridge") for e in app._hist.entries]
             self.assertNotIn(CREER_PONT, gardes)
             await pilote.press("ctrl+z")
             await self.calme(pilote)
@@ -239,9 +235,7 @@ class TestFormulaireProxmox(AsyncCase):
             await self.ouvert(pilote)
             self.coche(0)
             await self.calme(pilote)
-            boutons = list(
-                app.query_one("#f_profile", RadioSet).query(RadioButton)
-            )
+            boutons = list(app.query_one("#f_profile", RadioSet).query(RadioButton))
             boutons[1].value = True
             await self.calme(pilote)
             ram = self.ram_autre()
@@ -257,9 +251,7 @@ class TestFormulaireProxmox(AsyncCase):
             await self.calme(pilote)
             self.assertEqual("2", app.profile)
             self.assertEqual(ram, app.overrides[cle]["ram"])
-            self.assertEqual(
-                1, app.query_one("#f_profile", RadioSet).pressed_index
-            )
+            self.assertEqual(1, app.query_one("#f_profile", RadioSet).pressed_index)
             self.assertTrue(app.query_one("#f_vcpus", Select).disabled)
 
     async def test_a_common_free_value_applied_on_enter_is_undone(self):
@@ -271,9 +263,7 @@ class TestFormulaireProxmox(AsyncCase):
         async with app.run_test(size=(200, 60)) as pilote:
             await self.ouvert(pilote)
             self.coche(0)
-            boutons = list(
-                app.query_one("#f_profile", RadioSet).query(RadioButton)
-            )
+            boutons = list(app.query_one("#f_profile", RadioSet).query(RadioButton))
             boutons[4].value = True
             await self.calme(pilote)
             app.query_one("#f_ram", Select).value = FREE
@@ -301,9 +291,7 @@ class TestFormulaireProxmox(AsyncCase):
         app = self.ecran()
         async with app.run_test(size=(200, 60)) as pilote:
             await self.ouvert(pilote)
-            boutons = list(
-                app.query_one("#f_profile", RadioSet).query(RadioButton)
-            )
+            boutons = list(app.query_one("#f_profile", RadioSet).query(RadioButton))
             boutons[4].value = True
             await self.calme(pilote)
             app.query_one("#f_ram", Select).value = FREE
@@ -471,9 +459,7 @@ class TestFormulaireProxmox(AsyncCase):
         app = self.ecran()
         async with app.run_test(size=(200, 60)) as pilote:
             await self.ouvert(pilote)
-            boutons = list(
-                app.query_one("#f_profile", RadioSet).query(RadioButton)
-            )
+            boutons = list(app.query_one("#f_profile", RadioSet).query(RadioButton))
             boutons[4].value = True
             await self.calme(pilote)
             app.query_one("#f_ram", Select).value = FREE
@@ -507,9 +493,7 @@ class TestFormulaireProxmox(AsyncCase):
             await pilote.press("end")
             await pilote.press("enter")
             await self.calme(pilote)
-            gardes = [
-                e["snap"]["widgets"]["f_start"] for e in app._hist.entries
-            ]
+            gardes = [e["snap"]["widgets"]["f_start"] for e in app._hist.entries]
             self.assertIn(False, gardes)
 
     async def test_offline_and_the_monitor_it_forces_come_back(self):

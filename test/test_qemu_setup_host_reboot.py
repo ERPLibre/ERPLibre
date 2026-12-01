@@ -72,9 +72,7 @@ class SetupHostReboot(unittest.TestCase):
             mock.patch.object(DQ, "ensure_libvirt_group", return_value=True),
             mock.patch.object(DQ, "ensure_ssh_key"),
             mock.patch.object(DQ, "ensure_network"),
-            mock.patch.object(
-                DQ, "kernel_modules_stale", return_value=NOYAU_PERIME
-            ),
+            mock.patch.object(DQ, "kernel_modules_stale", return_value=NOYAU_PERIME),
             mock.patch.object(DQ, "libvirt_ready", return_value=True),
             mock.patch.object(DQ, "network_state", return_value=(False, True)),
             mock.patch.object(
@@ -155,9 +153,7 @@ class ConsentInTheCallers(unittest.TestCase):
         """
         import ast
 
-        source = (RACINE / "script/todo/qemu_menu.py").read_text(
-            encoding="utf-8"
-        )
+        source = (RACINE / "script/todo/qemu_menu.py").read_text(encoding="utf-8")
         for node in ast.walk(ast.parse(source)):
             if (
                 isinstance(node, ast.FunctionDef)
@@ -178,9 +174,7 @@ class ConsentInTheCallers(unittest.TestCase):
         self.assertNotIn("--assume-yes-reboot", cmd)
 
     def test_the_guest_profile_carries_the_explicit_consent(self):
-        source = (RACINE / "script/todo/qemu_install.py").read_text(
-            encoding="utf-8"
-        )
+        source = (RACINE / "script/todo/qemu_install.py").read_text(encoding="utf-8")
         self.assertIn("--assume-yes-reboot", source)
 
     def test_the_flag_exists_in_the_parser(self):

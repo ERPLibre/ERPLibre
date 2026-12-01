@@ -492,9 +492,7 @@ class TestPrlimit(unittest.TestCase):
     def test_prlimit_soft_only_own_process_no_sudo(self):
         p = self.plan(4096)
         self.assertTrue(p["ok"])
-        self.assertEqual(
-            p["plan"], [["prlimit", "--pid", "42", "--nofile=4096:"]]
-        )
+        self.assertEqual(p["plan"], [["prlimit", "--pid", "42", "--nofile=4096:"]])
         self.assertEqual(p["files"], {})
         self.assertIsNone(p["nix"])
         self.assertEqual(p["warnings"], [{"code": "lost-on-restart"}])
@@ -520,9 +518,7 @@ class TestPrlimit(unittest.TestCase):
     def test_prlimit_refuses_pid1_kernel_thread_lower_other(self):
         self.assertEqual(self.plan(4096, pid=1)["reason"], "pid-1")
         self.assertEqual(self.plan(4096, ppid=2)["reason"], "kernel-thread")
-        self.assertEqual(
-            self.plan(4096, ouverts=None)["reason"], "unknown-open"
-        )
+        self.assertEqual(self.plan(4096, ouverts=None)["reason"], "unknown-open")
         self.assertEqual(self.plan(4096, 2048)["reason"], "soft-above-hard")
         p = self.plan(self.NR + 1, None, hard=None)
         self.assertEqual(p["reason"], "above-nr-open")
@@ -632,9 +628,7 @@ class TestSession(unittest.TestCase):
         self.assertTrue(
             self.plan(2048, 8192, lecture_ok=False, manager_hard=524288)["ok"]
         )
-        self.assertTrue(
-            self.plan(2048, 8192, lecture_ok=True, manager_hard=None)["ok"]
-        )
+        self.assertTrue(self.plan(2048, 8192, lecture_ok=True, manager_hard=None)["ok"])
 
     def test_session_lowering_warns_not_refuses(self):
         p = self.plan(1024, 65536, soft=2048, hard=524288)
@@ -659,9 +653,7 @@ class TestSession(unittest.TestCase):
             524288,
             soft=1024,
             sessions=2,
-            setters=[
-                {"path": "/etc/systemd/user.conf.d/zz.conf", "value": "1"}
-            ],
+            setters=[{"path": "/etc/systemd/user.conf.d/zz.conf", "value": "1"}],
         )
         self.assertEqual(
             self.codes(p),
@@ -679,9 +671,7 @@ class TestSession(unittest.TestCase):
         a = "/etc/systemd/user.conf.d/10-a.conf"
         p = self.plan(setters=[{"path": a, "value": "1"}])
         self.assertNotIn("overridden", self.codes(p))
-        p = self.plan(
-            setters=[{"path": a, "value": "1"}, {"path": z, "value": "2"}]
-        )
+        p = self.plan(setters=[{"path": a, "value": "1"}, {"path": z, "value": "2"}])
         w = [w for w in p["warnings"] if w["code"] == "overridden"][0]
         self.assertEqual(w["path"], z)
         mine = "/etc/systemd/user.conf.d/99-erplibre-nofile.conf"
@@ -734,9 +724,7 @@ class TestSession(unittest.TestCase):
         def lancer(cmd, **kw):
             appels.append((cmd, kw))
             if cmd[0] == "systemctl":
-                out = (
-                    "DefaultLimitNOFILESoft=1024\nDefaultLimitNOFILE=524288\n"
-                )
+                out = "DefaultLimitNOFILESoft=1024\nDefaultLimitNOFILE=524288\n"
             else:
                 out = "1 %d user seat0\n2 0 root seat0\n3 %d user seat0\n" % (
                     uid,
@@ -775,9 +763,7 @@ class TestSession(unittest.TestCase):
             "open-sessions",
             [
                 w["code"]
-                for w in sf.plan_session(e, 2048, 524288, "/t", "S")[
-                    "warnings"
-                ]
+                for w in sf.plan_session(e, 2048, 524288, "/t", "S")["warnings"]
             ],
         )
 

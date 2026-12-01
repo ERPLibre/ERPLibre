@@ -218,9 +218,7 @@ class TestWhatTheListOffers(DeuxComptesCase):
         async with app.run_test() as pilot:
             await pilot.pause()
             ecran = await self._ouvrir(pilot, app)
-            self.assertEqual(
-                {s.account.name for s, _ in ecran.cibles}, {"perso"}
-            )
+            self.assertEqual({s.account.name for s, _ in ecran.cibles}, {"perso"})
 
     async def test_the_open_folder_is_still_not_offered(self):
         app = await self._app()
@@ -288,9 +286,7 @@ class TestWhenItCannotBeConfirmed(DeuxComptesCase):
     async def test_a_refused_deposit_removes_nothing(self):
         from script.todo.mail.imap_transport import ImapError
 
-        app = await self._app(
-            ailleurs=FauxTransport(erreur=ImapError("refus"))
-        )
+        app = await self._app(ailleurs=FauxTransport(erreur=ImapError("refus")))
         async with app.run_test() as pilot:
             await pilot.pause()
             await self._choisir(pilot, app, "travail", "Archives")
@@ -310,9 +306,7 @@ class TestWhenItCannotBeConfirmed(DeuxComptesCase):
         async with app.run_test() as pilot:
             await pilot.pause()
             await self._choisir(pilot, app, "travail", "Archives")
-            self.assertEqual(
-                self.ailleurs.demandes, [("Archives", "<devis-42@e.ca>")]
-            )
+            self.assertEqual(self.ailleurs.demandes, [("Archives", "<devis-42@e.ca>")])
 
 
 if __name__ == "__main__":

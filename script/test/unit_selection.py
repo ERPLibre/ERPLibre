@@ -130,9 +130,7 @@ class Graphe:
             return self._aretes[chemin]
         deps = set()
         try:
-            with open(
-                os.path.join(self.racine, chemin), encoding="utf-8"
-            ) as fh:
+            with open(os.path.join(self.racine, chemin), encoding="utf-8") as fh:
                 arbre = ast.parse(fh.read())
         except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
             self._aretes[chemin] = deps
@@ -162,9 +160,7 @@ class Graphe:
                 # être un module à part entière.
                 for alias in noeud.names:
                     deps |= self._modules(f"{module}.{alias.name}")
-            elif isinstance(noeud, ast.Constant) and isinstance(
-                noeud.value, str
-            ):
+            elif isinstance(noeud, ast.Constant) and isinstance(noeud.value, str):
                 cites = self._fichiers_cites(noeud.value)
                 if not est_un_test:
                     cites = {c for c in cites if c.endswith(".py")}

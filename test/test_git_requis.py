@@ -62,9 +62,7 @@ class BancGit(unittest.TestCase):
     def lancer(self, entree="", terminal=True, env=None):
         vrai = "true" if terminal else "false"
         script = (
-            f'source "{LIB}"\n'
-            f"el_git_peut_demander() {{ {vrai}; }}\n"
-            "el_git_requis\n"
+            f'source "{LIB}"\nel_git_peut_demander() {{ {vrai}; }}\nel_git_requis\n'
         )
         milieu = {"PATH": str(self.bin), "HOME": str(self.dir)}
         milieu.update(env or {})

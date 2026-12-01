@@ -145,10 +145,7 @@ TRANSLATIONS = {
         "en": "📊 Chart of the module evolution (TUI, from entries 3 and 4)",
     },
     "📄 Export the module statistics to CSV (from entries 3 and 4)": {
-        "fr": (
-            "📄 Exporter les statistiques de modules en CSV (des entrées 3 et "
-            "4)"
-        ),
+        "fr": ("📄 Exporter les statistiques de modules en CSV (des entrées 3 et 4)"),
         "en": "📄 Export the module statistics to CSV (from entries 3 and 4)",
     },
     "Repository": {
@@ -164,9 +161,7 @@ TRANSLATIONS = {
         "en": "No per-repository detail: run the statistics again.",
     },
     "No module statistics yet: run entry 3 or 4 first.": {
-        "fr": (
-            "Aucune statistique de modules : lancez d'abord l'entrée 3 ou 4."
-        ),
+        "fr": ("Aucune statistique de modules : lancez d'abord l'entrée 3 ou 4."),
         "en": "No module statistics yet: run entry 3 or 4 first.",
     },
     "unique modules": {
@@ -202,22 +197,14 @@ TRANSLATIONS = {
         "en": "No addons repository cloned for this version.",
     },
     "Numbers separated by commas, all for every one, Enter for none: ": {
-        "fr": (
-            "Numéros séparés par des virgules, all pour tous, Entrée pour "
-            "aucun : "
-        ),
-        "en": (
-            "Numbers separated by commas, all for every one, Enter for none: "
-        ),
+        "fr": ("Numéros séparés par des virgules, all pour tous, Entrée pour aucun : "),
+        "en": ("Numbers separated by commas, all for every one, Enter for none: "),
     },
     "Commit the changed manifests in each repository (current branch)?": {
         "fr": (
-            "Committer les manifestes modifiés dans chaque dépôt (branche "
-            "courante) ?"
+            "Committer les manifestes modifiés dans chaque dépôt (branche courante) ?"
         ),
-        "en": (
-            "Commit the changed manifests in each repository (current branch)?"
-        ),
+        "en": ("Commit the changed manifests in each repository (current branch)?"),
     },
     "Push each commit to its tracked branch?": {
         "fr": "Pousser chaque commit vers sa branche suivie ?",
@@ -815,10 +802,7 @@ TRANSLATIONS = {
         "en": "no reason reported by the installer",
     },
     "ERPLibre Home installation failed, see the output above.": {
-        "fr": (
-            "L'installation d'ERPLibre Home a échoué, voir la sortie"
-            " ci-dessus."
-        ),
+        "fr": ("L'installation d'ERPLibre Home a échoué, voir la sortie ci-dessus."),
         "en": "ERPLibre Home installation failed, see the output above.",
     },
     "ERPLibre Home installed. Log out and back in to load the extension.": {
@@ -826,10 +810,7 @@ TRANSLATIONS = {
             "ERPLibre Home installé. Fermer la session puis la rouvrir"
             " pour charger l'extension."
         ),
-        "en": (
-            "ERPLibre Home installed. Log out and back in to load"
-            " the extension."
-        ),
+        "en": ("ERPLibre Home installed. Log out and back in to load the extension."),
     },
     # ERPLibre Home submenu (script/todo/streamdeck_menu.py)
     "Status - What is installed and what runs": {
@@ -877,8 +858,7 @@ TRANSLATIONS = {
         "fr": "sudo demande son mot de passe avant d'installer.",
         "en": "sudo asks for its password before installing.",
     },
-    "The Stream Deck service is not installed:"
-    " make erplibre_home_streamdeck_install": {
+    "The Stream Deck service is not installed: make erplibre_home_streamdeck_install": {
         "fr": "Le service Stream Deck n'est pas installé :"
         " make erplibre_home_streamdeck_install",
         "en": "The Stream Deck service is not installed:"
@@ -938,8 +918,7 @@ TRANSLATIONS = {
     },
     "ERPLibre Home uninstall failed, see the output above.": {
         "fr": (
-            "La désinstallation d'ERPLibre Home a échoué, voir la sortie"
-            " ci-dessus."
+            "La désinstallation d'ERPLibre Home a échoué, voir la sortie ci-dessus."
         ),
         "en": "ERPLibre Home uninstall failed, see the output above.",
     },
@@ -955,8 +934,7 @@ TRANSLATIONS = {
         "fr": "Ouvrir ses préférences",
         "en": "Open its preferences",
     },
-    "Start the deck program at login and when the deck is plugged in?"
-    " (y/N): ": {
+    "Start the deck program at login and when the deck is plugged in? (y/N): ": {
         "fr": "Démarrer le programme du deck à l'ouverture de session et"
         " au branchement du deck ? (o/N) : ",
         "en": "Start the deck program at login and when the deck is"
@@ -1151,15 +1129,12 @@ TRANSLATIONS = {
         "en": "Session refresh:",
     },
     "New period in seconds ({bas} to {haut}), Enter to keep: ": {
-        "fr": "Nouvelle période en secondes ({bas} à {haut}), "
-        "Entrée pour garder : ",
+        "fr": "Nouvelle période en secondes ({bas} à {haut}), Entrée pour garder : ",
         "en": "New period in seconds ({bas} to {haut}), Enter to keep: ",
     },
     "Setting locked by Odoo ({destination}): it will be offered again.": {
-        "fr": "Réglage verrouillé par Odoo ({destination}) : "
-        "il sera reproposé.",
-        "en": "Setting locked by Odoo ({destination}): "
-        "it will be offered again.",
+        "fr": "Réglage verrouillé par Odoo ({destination}) : il sera reproposé.",
+        "en": "Setting locked by Odoo ({destination}): it will be offered again.",
     },
     "Invalid period, expected {bas} to {haut} seconds.": {
         "fr": "Période invalide, attendu de {bas} à {haut} secondes.",
@@ -1348,8 +1323,7 @@ TRANSLATIONS = {
         "fr": "Pour quitter la console, appuyez sur Ctrl+] (puis Entrée).",
         "en": "To leave the console, press Ctrl+] (then Enter).",
     },
-    "Login: {user} / the password chosen at deployment"
-    " ({default} by default)": {
+    "Login: {user} / the password chosen at deployment ({default} by default)": {
         "fr": "Connexion : {user} / le mot de passe choisi au déploiement"
         " ({default} par défaut)",
         "en": "Login: {user} / the password chosen at deployment"
@@ -1675,9 +1649,7 @@ TRANSLATIONS = {
             "Tu es sur le point d'effacer {count} bases de données."
             " C'est irréversible :"
         ),
-        "en": (
-            "You are about to erase {count} databases. This cannot be undone:"
-        ),
+        "en": ("You are about to erase {count} databases. This cannot be undone:"),
     },
     "Erased:": {
         "fr": "Effacées :",
@@ -1700,8 +1672,7 @@ TRANSLATIONS = {
             " C'est irréversible."
         ),
         "en": (
-            "You are about to erase the database '{database}'."
-            " This cannot be undone."
+            "You are about to erase the database '{database}'. This cannot be undone."
         ),
     },
     "Type 'oui' to confirm (default: no): ": {
@@ -2391,8 +2362,7 @@ TRANSLATIONS = {
         "en": "ERPLibre Home with the Stream Deck is already installed.",
     },
     "Reinstall it to update the extension and the deck? (y/N): ": {
-        "fr": "Le réinstaller pour mettre à jour l'extension et le deck ?"
-        " (o/N) : ",
+        "fr": "Le réinstaller pour mettre à jour l'extension et le deck ? (o/N) : ",
         "en": "Reinstall it to update the extension and the deck? (y/N): ",
     },
     "The GNOME extension is already installed.": {
@@ -2612,10 +2582,7 @@ TRANSLATIONS = {
         "en": "🎯 OCA migration Odoo 19 milestone",
     },
     "Download database to create backup (.zip)": {
-        "fr": (
-            "⬇  Télécharger une base de données pour créer une"
-            " sauvegarde (.zip)"
-        ),
+        "fr": ("⬇  Télécharger une base de données pour créer une sauvegarde (.zip)"),
         "en": "⬇  Download database to create backup (.zip)",
     },
     "Restore from backup (.zip)": {
@@ -2720,16 +2687,14 @@ TRANSLATIONS = {
         "en": "Odoo scenario launcher missing:",
     },
     "No coverage data yet for this set.": {
-        "fr": "Aucune mesure de couverture pour ce jeu : lancez d'abord un"
-        " passage.",
+        "fr": "Aucune mesure de couverture pour ce jeu : lancez d'abord un passage.",
         "en": "No coverage data yet for this set: run it first.",
     },
     "No program to open it; the report is here:": {
         "fr": "Aucun programme pour l'ouvrir ; le rapport est ici :",
         "en": "No program to open it; the report is here:",
     },
-    "Erase the measurement data of this set? The report and the history"
-    " are kept.": {
+    "Erase the measurement data of this set? The report and the history are kept.": {
         "fr": "Effacer les données de mesure de ce jeu ? Le rapport et"
         " l'historique restent.",
         "en": "Erase the measurement data of this set? The report and the"
@@ -3007,12 +2972,8 @@ TRANSLATIONS = {
         "en": "Add it without checking the branch? (y/N): ",
     },
     "Commit private/, then synchronise the repositories to clone it.": {
-        "fr": (
-            "Committez private/, puis synchronisez les dépôts pour le cloner."
-        ),
-        "en": (
-            "Commit private/, then synchronise the repositories to clone it."
-        ),
+        "fr": ("Committez private/, puis synchronisez les dépôts pour le cloner."),
+        "en": ("Commit private/, then synchronise the repositories to clone it."),
     },
     "Commit private/.": {
         "fr": "Committez private/.",
@@ -3023,8 +2984,7 @@ TRANSLATIONS = {
         "en": "HEAD is not pushed: the repository is added without a freeze.",
     },
     (
-        "Host unreachable, or a private repository git cannot read without "
-        "credentials."
+        "Host unreachable, or a private repository git cannot read without credentials."
     ): {
         "fr": (
             "Hôte injoignable, ou dépôt privé que git ne sait pas lire sans "
@@ -3052,17 +3012,11 @@ TRANSLATIONS = {
         "en": "Not a repository URL.",
     },
     "Number, or a path from the ERPLibre root (Enter: cancel): ": {
-        "fr": (
-            "Numéro, ou chemin depuis la racine d'ERPLibre (Entrée : annuler) "
-            ": "
-        ),
+        "fr": ("Numéro, ou chemin depuis la racine d'ERPLibre (Entrée : annuler) : "),
         "en": "Number, or a path from the ERPLibre root (Enter: cancel): ",
     },
     "Number, or a path from the ERPLibre root (Enter: browse): ": {
-        "fr": (
-            "Numéro, ou chemin depuis la racine d'ERPLibre (Entrée : "
-            "parcourir) : "
-        ),
+        "fr": ("Numéro, ou chemin depuis la racine d'ERPLibre (Entrée : parcourir) : "),
         "en": "Number, or a path from the ERPLibre root (Enter: browse): ",
     },
     "Enter the clone, then choose « . »; q cancels.": {
@@ -3094,9 +3048,7 @@ TRANSLATIONS = {
             "Le mettre de côté (renommé, gardé) et laisser repo le cloner "
             "maintenant ? (o/N) : "
         ),
-        "en": (
-            "Set it aside (renamed, kept) and let repo clone it now? (y/N): "
-        ),
+        "en": ("Set it aside (renamed, kept) and let repo clone it now? (y/N): "),
     },
     "URL of the repository to add: ": {
         "fr": "URL du dépôt à ajouter : ",
@@ -3245,17 +3197,11 @@ TRANSLATIONS = {
         "en": "Fetch the remotes first, with prune? (Y/n): ",
     },
     "Also ask GitHub for branches merged by squash? (y/N): ": {
-        "fr": (
-            "Demander aussi à GitHub les branches fusionnées par squash ? "
-            "(o/N) : "
-        ),
+        "fr": ("Demander aussi à GitHub les branches fusionnées par squash ? (o/N) : "),
         "en": "Also ask GitHub for branches merged by squash? (y/N): ",
     },
     "The clone knows no base branch: fetch it first.": {
-        "fr": (
-            "Le clone ne connaît aucune branche de base : récupérez-la "
-            "d'abord."
-        ),
+        "fr": ("Le clone ne connaît aucune branche de base : récupérez-la d'abord."),
         "en": "The clone knows no base branch: fetch it first.",
     },
     "Base": {
@@ -3308,8 +3254,7 @@ TRANSLATIONS = {
         "en": "upstream base",
     },
     (
-        "No remote of the clone holds this commit: push it before committing "
-        "manifest/."
+        "No remote of the clone holds this commit: push it before committing manifest/."
     ): {
         "fr": (
             "Aucun remote du clone ne porte ce commit : poussez-le avant de "
@@ -3397,8 +3342,7 @@ TRANSLATIONS = {
     },
     "public_repo scope only: private repositories are out of reach.": {
         "fr": (
-            "Portée public_repo seulement : les dépôts privés sont hors "
-            "d'atteinte."
+            "Portée public_repo seulement : les dépôts privés sont hors d'atteinte."
         ),
         "en": "public_repo scope only: private repositories are out of reach.",
     },
@@ -3432,8 +3376,7 @@ TRANSLATIONS = {
         ),
     },
     (
-        "Membership of the organisation unreadable: the token lacks the "
-        "read:org scope."
+        "Membership of the organisation unreadable: the token lacks the read:org scope."
     ): {
         "fr": (
             "Adhésion à l'organisation illisible : il manque au jeton la "
@@ -3610,8 +3553,7 @@ TRANSLATIONS = {
     },
     "The current branch is not pushed: create it with a push first.": {
         "fr": (
-            "La branche courante n'est pas poussée : créez-la d'abord avec un "
-            "push."
+            "La branche courante n'est pas poussée : créez-la d'abord avec un push."
         ),
         "en": "The current branch is not pushed: create it with a push first.",
     },
@@ -3652,12 +3594,8 @@ TRANSLATIONS = {
         "en": "Checking the branch on GitHub…",
     },
     "Commit manifest/, then synchronise the repositories to clone it.": {
-        "fr": (
-            "Committez manifest/, puis synchronisez les dépôts pour le cloner."
-        ),
-        "en": (
-            "Commit manifest/, then synchronise the repositories to clone it."
-        ),
+        "fr": ("Committez manifest/, puis synchronisez les dépôts pour le cloner."),
+        "en": ("Commit manifest/, then synchronise the repositories to clone it."),
     },
     "Name of the new branch: ": {
         "fr": "Nom de la nouvelle branche : ",
@@ -3713,9 +3651,7 @@ TRANSLATIONS = {
     },
     "Filter (part of the path or of the repository), Enter for all: ": {
         "fr": "Filtre (partie du chemin ou du dépôt), Entrée pour tout : ",
-        "en": (
-            "Filter (part of the path or of the repository), Enter for all: "
-        ),
+        "en": ("Filter (part of the path or of the repository), Enter for all: "),
     },
     "No repository matches.": {
         "fr": "Aucun dépôt ne correspond.",
@@ -3811,13 +3747,8 @@ TRANSLATIONS = {
         "en": "Versions whose manifest clones this repository:",
     },
     "Versions to change, separated by commas (Enter: the active one)": {
-        "fr": (
-            "Versions à modifier, séparées par des virgules (Entrée : "
-            "l'active)"
-        ),
-        "en": (
-            "Versions to change, separated by commas (Enter: the active one)"
-        ),
+        "fr": ("Versions à modifier, séparées par des virgules (Entrée : l'active)"),
+        "en": ("Versions to change, separated by commas (Enter: the active one)"),
     },
     "this repository is not in its manifest.": {
         "fr": "ce dépôt n'est pas dans son manifeste.",
@@ -4305,10 +4236,7 @@ TRANSLATIONS = {
             "Passer en production : régénérer le manifeste local et"
             " synchroniser ? (o/N) : "
         ),
-        "en": (
-            "Switch to production: regenerate the local manifest and sync?"
-            " (y/N): "
-        ),
+        "en": ("Switch to production: regenerate the local manifest and sync? (y/N): "),
     },
     "Local manifest regenerated.": {
         "fr": "Manifeste local régénéré.",
@@ -4822,10 +4750,7 @@ TRANSLATIONS = {
         "en": "🔀 Set merge.conflictStyle to zdiff3 (global)",
     },
     "Failed to set merge.conflictStyle, see the output above.": {
-        "fr": (
-            "Échec du réglage de merge.conflictStyle, voir la sortie"
-            " ci-dessus."
-        ),
+        "fr": ("Échec du réglage de merge.conflictStyle, voir la sortie ci-dessus."),
         "en": "Failed to set merge.conflictStyle, see the output above.",
     },
     "Install git hooks (commit-msg, pre-commit)": {
@@ -5042,14 +4967,10 @@ TRANSLATIONS = {
             "🧭 Todo Add Command + Plan Max - Planifier et ajouter une"
             " commande au menu todo.py"
         ),
-        "en": (
-            "🧭 Todo Add Command + Plan Max - Plan and add a todo.py command"
-        ),
+        "en": ("🧭 Todo Add Command + Plan Max - Plan and add a todo.py command"),
     },
     "Todo Generate Code - Code by the OCA rules at high effort": {
-        "fr": (
-            "🏭 Todo Generate Code - Coder selon les règles OCA, effort élevé"
-        ),
+        "fr": ("🏭 Todo Generate Code - Coder selon les règles OCA, effort élevé"),
         "en": "🏭 Todo Generate Code - Code by the OCA rules at high effort",
     },
     "Enter your full name: ": {
@@ -5417,13 +5338,8 @@ TRANSLATIONS = {
         "en": "Devices re-read: %d inputs, %d outputs.",
     },
     "modem_tui_refresh_lost": {
-        "fr": (
-            "Le peripherique choisi (%s) a disparu : retour a celui du"
-            " systeme."
-        ),
-        "en": (
-            "The chosen device (%s) is gone: falling back to the system one."
-        ),
+        "fr": ("Le peripherique choisi (%s) a disparu : retour a celui du systeme."),
+        "en": ("The chosen device (%s) is gone: falling back to the system one."),
     },
     "modem_tui_ring": {
         "fr": "Sonnerie",
@@ -5999,9 +5915,7 @@ TRANSLATIONS = {
             "Decoupe non reconnue : l'enregistrement complet ci-dessus est "
             "la copie a garder."
         ),
-        "en": (
-            "Cut not recognised: the full recording above is the copy to keep."
-        ),
+        "en": ("Cut not recognised: the full recording above is the copy to keep."),
     },
     "modem_ans_fetch_running": {
         "fr": "Appel en cours, jusqu'a deux minutes et demie...",
@@ -6194,10 +6108,7 @@ TRANSLATIONS = {
             "Une fois en ligne, les touches partent en tonalites : mot de "
             "passe, puis choix du menu."
         ),
-        "en": (
-            "Once connected, keys are sent as tones: password, then menu "
-            "choices."
-        ),
+        "en": ("Once connected, keys are sent as tones: password, then menu choices."),
     },
     # Sous-menus du menu Modem
     "modem_menu_state": {
@@ -7688,8 +7599,7 @@ TRANSLATIONS = {
         "en": "Every VM command will fail until it is.",
     },
     "Install the QEMU/libvirt tools now? (Y/n): ": {
-        "fr": "Installer les outils QEMU/libvirt maintenant ? "
-        "(O/n, défaut : oui) : ",
+        "fr": "Installer les outils QEMU/libvirt maintenant ? (O/n, défaut : oui) : ",
         "en": "Install the QEMU/libvirt tools now? (Y/n, default: yes): ",
     },
     "libvirt is available.": {
@@ -7805,8 +7715,7 @@ TRANSLATIONS = {
         "en": "~/.ssh/config holds no host.",
     },
     "Which hosts? (numbers, comma-separated; blank = all): ": {
-        "fr": "Quels hôtes ? (numéros séparés par des virgules ; "
-        "vide = tous) : ",
+        "fr": "Quels hôtes ? (numéros séparés par des virgules ; vide = tous) : ",
         "en": "Which hosts? (numbers, comma-separated; blank = all): ",
     },
     "Host or IP:": {
@@ -7826,8 +7735,7 @@ TRANSLATIONS = {
         "en": "Depth (1 = these machines only, default:",
     },
     "Which VMs? (numbers, comma-separated; blank = all): ": {
-        "fr": "Quelles VM ? (numéros séparés par des virgules ; "
-        "vide = toutes) : ",
+        "fr": "Quelles VM ? (numéros séparés par des virgules ; vide = toutes) : ",
         "en": "Which VMs? (numbers, comma-separated; blank = all): ",
     },
     "Depth (default:": {
@@ -7863,8 +7771,7 @@ TRANSLATIONS = {
         "en": "Existing key:",
     },
     "Deploy it on this host (ssh-copy-id)? (Y/n): ": {
-        "fr": "La déployer sur cet hôte (ssh-copy-id) ? "
-        "(O/n, défaut : oui) : ",
+        "fr": "La déployer sur cet hôte (ssh-copy-id) ? (O/n, défaut : oui) : ",
         "en": "Deploy it on this host (ssh-copy-id)? (Y/n, default: yes): ",
     },
     "No SSH key in ~/.ssh.": {
@@ -7904,10 +7811,8 @@ TRANSLATIONS = {
         "en": "QEMU present, no VM",
     },
     "Create the SSH key if missing and deploy it? (Y/n): ": {
-        "fr": "Créer la clé SSH si absente et la déployer ? "
-        "(O/n, défaut : oui) : ",
-        "en": "Create the SSH key if missing and deploy it? "
-        "(Y/n, default: yes): ",
+        "fr": "Créer la clé SSH si absente et la déployer ? (O/n, défaut : oui) : ",
+        "en": "Create the SSH key if missing and deploy it? (Y/n, default: yes): ",
     },
     "Generating an ed25519 SSH key": {
         "fr": "Génération d'une clé SSH ed25519",
@@ -7948,8 +7853,7 @@ TRANSLATIONS = {
     "Add the missing connections to virt-manager? (Y/n): ": {
         "fr": "Ajouter les connexions manquantes à virt-manager ? "
         "(O/n, défaut : oui) : ",
-        "en": "Add the missing connections to virt-manager? "
-        "(Y/n, default: yes): ",
+        "en": "Add the missing connections to virt-manager? (Y/n, default: yes): ",
     },
     "Restart virt-manager to see the new connections": {
         "fr": "Redémarrer virt-manager pour voir les nouvelles connexions",
@@ -7976,8 +7880,7 @@ TRANSLATIONS = {
         "en": "modules of the list have no code in the active Odoo:",
     },
     "Odoo cannot uninstall a module whose code is gone;": {
-        "fr": "Odoo ne peut pas désinstaller un module dont le code a"
-        " disparu ;",
+        "fr": "Odoo ne peut pas désinstaller un module dont le code a disparu ;",
         "en": "Odoo cannot uninstall a module whose code is gone;",
     },
     "one of them fails the whole uninstall command.": {
@@ -8037,8 +7940,7 @@ TRANSLATIONS = {
         "en": "To reset one of them onto its module view:",
     },
     "Read the diff first: a copy can hold a customisation.": {
-        "fr": "Lire le diff d'abord : une copie peut porter une"
-        " personnalisation.",
+        "fr": "Lire le diff d'abord : une copie peut porter une personnalisation.",
         "en": "Read the diff first: a copy can hold a customisation.",
     },
     "Migration statistics (read-only)": {
@@ -8654,8 +8556,7 @@ TRANSLATIONS = {
         "en": "The VM password is no longer in memory: it is asked"
         " next, to give the new VM its RDP login.",
     },
-    "Recreated without the VM password: no RDP login"
-    " and no kept password file.": {
+    "Recreated without the VM password: no RDP login and no kept password file.": {
         "fr": "Recréée sans le mot de passe de la VM : ni connexion RDP ni"
         " fichier du mot de passe gardé.",
         "en": "Recreated without the VM password: no RDP login"
@@ -8665,10 +8566,8 @@ TRANSLATIONS = {
         "fr": "Mot de passe de {user} dans {name}",
         "en": "Password of {user} in {name}",
     },
-    "The one chosen when the VM was deployed;"
-    " it becomes its RDP login again.": {
-        "fr": "Celui choisi au déploiement de la VM ; il redevient sa"
-        " connexion RDP.",
+    "The one chosen when the VM was deployed; it becomes its RDP login again.": {
+        "fr": "Celui choisi au déploiement de la VM ; il redevient sa connexion RDP.",
         "en": "The one chosen when the VM was deployed;"
         " it becomes its RDP login again.",
     },
@@ -8704,10 +8603,8 @@ TRANSLATIONS = {
         "en": "Invalid VM user: lowercase letters, digits, '_' and '-',"
         " starting with a letter or '_', 32 characters at most.",
     },
-    "This name is already taken by an account or a group"
-    " of the images: {name}": {
-        "fr": "Ce nom est déjà pris par un compte ou un groupe des images :"
-        " {name}",
+    "This name is already taken by an account or a group of the images: {name}": {
+        "fr": "Ce nom est déjà pris par un compte ou un groupe des images : {name}",
         "en": "This name is already taken by an account or a group"
         " of the images: {name}",
     },
@@ -8748,8 +8645,7 @@ TRANSLATIONS = {
         "en": "Read it with:",
     },
     "Password generated: copy it or show it before deploying.": {
-        "fr": "Mot de passe généré : le copier ou l'afficher avant de"
-        " déployer.",
+        "fr": "Mot de passe généré : le copier ou l'afficher avant de déployer.",
         "en": "Password generated: copy it or show it before deploying.",
     },
     "Password copied.": {
@@ -8761,8 +8657,7 @@ TRANSLATIONS = {
         "en": "The VM password cannot be empty.",
     },
     "The VM password cannot contain control characters.": {
-        "fr": "Le mot de passe de la VM ne peut pas contenir de caractère de"
-        " contrôle.",
+        "fr": "Le mot de passe de la VM ne peut pas contenir de caractère de contrôle.",
         "en": "The VM password cannot contain control characters.",
     },
     "The VM password cannot start with '-'.": {
@@ -8772,8 +8667,7 @@ TRANSLATIONS = {
     "VM password: Enter = {default} (public), g = generate, t = type it: ": {
         "fr": "Mot de passe de la VM : Entrée = {default} (public), g ="
         " générer, t = le taper : ",
-        "en": "VM password: Enter = {default} (public), g = generate, t ="
-        " type it: ",
+        "en": "VM password: Enter = {default} (public), g = generate, t = type it: ",
     },
     "Generated password, note it now:": {
         "fr": "Mot de passe généré, à noter maintenant :",
@@ -8800,10 +8694,8 @@ TRANSLATIONS = {
         "en": "one account for every VM of the deployment, with sudo",
     },
     "default erplibre / erplibre: public, change it on an exposed VM": {
-        "fr": "défaut erplibre / erplibre : public, à changer sur une VM"
-        " exposée",
-        "en": "default erplibre / erplibre: public, change it on an exposed"
-        " VM",
+        "fr": "défaut erplibre / erplibre : public, à changer sur une VM exposée",
+        "en": "default erplibre / erplibre: public, change it on an exposed VM",
     },
     "only its SHA-512 hash reaches the VM creation command": {
         "fr": "seule son empreinte SHA-512 atteint la commande de création",
@@ -8902,8 +8794,7 @@ TRANSLATIONS = {
         "en": "Its display is likely spice with listen=none:",
     },
     "To open it on the loopback (VM restart required):": {
-        "fr": "Pour l'ouvrir sur la boucle locale (redémarrage de la VM"
-        " requis) :",
+        "fr": "Pour l'ouvrir sur la boucle locale (redémarrage de la VM requis) :",
         "en": "To open it on the loopback (VM restart required):",
     },
     "New VMs get this by default; see deploy_qemu.": {
@@ -8972,8 +8863,7 @@ TRANSLATIONS = {
         "en": "Gradle heap too small",
     },
     "too many asset files for one APK (ZIP limit: 65535 entries)": {
-        "fr": "trop de fichiers d'assets pour un APK (limite ZIP : 65535"
-        " entrées)",
+        "fr": "trop de fichiers d'assets pour un APK (limite ZIP : 65535 entrées)",
         "en": "too many asset files for one APK (ZIP limit: 65535 entries)",
     },
     "4 GB of swap added for the build": {
@@ -9589,8 +9479,7 @@ TRANSLATIONS = {
         "fr": "Choix (numéro, vide = le premier) : ",
         "en": "Choice (number, blank = first): ",
     },
-    "Page may not have loaded: Odoo not started on :8069, "
-    "or network/firewall.": {
+    "Page may not have loaded: Odoo not started on :8069, or network/firewall.": {
         "fr": "La page ne s'est peut-être pas affichée : Odoo n'est pas "
         "démarré sur :8069, ou réseau/pare-feu.",
         "en": "Page may not have loaded: Odoo not started on :8069, "
@@ -10192,8 +10081,7 @@ TRANSLATIONS = {
     },
     # ERPLibre Home installé sur chaque distribution, extension ACTIVE.
     "ERPLibre Home on every distribution: plan only (dry-run)": {
-        "fr": "ERPLibre Home sur chaque distribution : le plan seulement"
-        " (à blanc)",
+        "fr": "ERPLibre Home sur chaque distribution : le plan seulement (à blanc)",
         "en": "ERPLibre Home on every distribution: plan only (dry-run)",
     },
     "ERPLibre Home on every distribution: run it": {
@@ -10874,12 +10762,10 @@ TRANSLATIONS = {
         "fr": "Choisir des versions précises (liste séparée par des virgules)",
         "en": "Pick exact versions (comma-separated list)",
     },
-    "Selection (numbers, 'all', 'principal' or 'granulaire',"
-    " default: all): ": {
+    "Selection (numbers, 'all', 'principal' or 'granulaire', default: all): ": {
         "fr": "Sélection (numéros, « all », « principal » ou « granulaire »,"
         " défaut : all) : ",
-        "en": "Selection (numbers, 'all', 'principal' or 'granulaire',"
-        " default: all): ",
+        "en": "Selection (numbers, 'all', 'principal' or 'granulaire', default: all): ",
     },
     "All versions:": {
         "fr": "Toutes les versions :",
@@ -10912,8 +10798,7 @@ TRANSLATIONS = {
     "s390x is emulated (TCG): boot and install are much slower than x86.": {
         "fr": "s390x est émulé (TCG) : le boot et l'installation sont bien "
         "plus lents que x86.",
-        "en": "s390x is emulated (TCG): boot and install are much "
-        "slower than x86.",
+        "en": "s390x is emulated (TCG): boot and install are much slower than x86.",
     },
     "Choice (number or version, blank = default):": {
         "fr": "Choix (numéro ou version, vide = défaut) :",
@@ -11266,8 +11151,7 @@ TRANSLATIONS = {
     "Install ERPLibre into ~/git/erplibre on each VM? (Y/n): ": {
         "fr": "Installer ERPLibre dans ~/git/erplibre sur chaque VM ? "
         "(O/n, défaut : oui) : ",
-        "en": "Install ERPLibre into ~/git/erplibre on each VM? "
-        "(Y/n, default: yes): ",
+        "en": "Install ERPLibre into ~/git/erplibre on each VM? (Y/n, default: yes): ",
     },
     "Deploy these VMs now? (Y/n): ": {
         "fr": "Déployer ces VM maintenant ? (O/n, défaut : oui) : ",
@@ -11376,8 +11260,7 @@ TRANSLATIONS = {
         "en": "Continue despite these collisions? (y/N, default: no): ",
     },
     "Resolving VM IPs (parallel, emulated boot is slow)...": {
-        "fr": "Résolution des IP des VM (en parallèle, le démarrage émulé "
-        "est lent)...",
+        "fr": "Résolution des IP des VM (en parallèle, le démarrage émulé est lent)...",
         "en": "Resolving VM IPs (parallel, emulated boot is slow)...",
     },
     "no IP": {
@@ -11511,8 +11394,7 @@ TRANSLATIONS = {
     "3D acceleration (host GPU), even without a screen? (y/N): ": {
         "fr": "Accélération 3D (GPU de l'hôte), même sans écran ? (o/N) : ",
         "en": (
-            "3D acceleration (host GPU), even without a screen?"
-            " (y/N, default: no): "
+            "3D acceleration (host GPU), even without a screen? (y/N, default: no): "
         ),
     },
     # Récupération de fichiers dans le disque d'une VM (libguestfs)
@@ -11523,14 +11405,8 @@ TRANSLATIONS = {
     },
     # Ce qu'il faut savoir de l'image d'une VM, dit avant de la créer.
     "%s: image rebuilt by a third party, not published by the distribution": {
-        "fr": (
-            "%s : image reconstruite par un tiers, non publiée par la"
-            " distribution"
-        ),
-        "en": (
-            "%s: image rebuilt by a third party, not published by the"
-            " distribution"
-        ),
+        "fr": ("%s : image reconstruite par un tiers, non publiée par la distribution"),
+        "en": ("%s: image rebuilt by a third party, not published by the distribution"),
     },
     "release pinned to %s, sha256 fixed in the repository": {
         "fr": "release épinglée sur %s, sha256 figée dans le dépôt",
@@ -11546,14 +11422,8 @@ TRANSLATIONS = {
         "en": "write into %s — checked: %s %s, writing refused here",
     },
     "the libvirt group opens the qemu:///system socket, not this directory": {
-        "fr": (
-            "le groupe libvirt ouvre la socket qemu:///system, pas ce"
-            " répertoire"
-        ),
-        "en": (
-            "the libvirt group opens the qemu:///system socket, not this"
-            " directory"
-        ),
+        "fr": ("le groupe libvirt ouvre la socket qemu:///system, pas ce répertoire"),
+        "en": ("the libvirt group opens the qemu:///system socket, not this directory"),
     },
     "the system steps of the script (service, group)": {
         "fr": "les gestes système du script (service, groupe)",
@@ -11645,8 +11515,7 @@ TRANSLATIONS = {
         "en": "script/install/install_erplibre_home.sh --stream-deck"
         " --autostart in the VM's checkout",
     },
-    "ERPLibre Home, plus USB packages, udev rule, deck program,"
-    " .venv.streamdeck": {
+    "ERPLibre Home, plus USB packages, udev rule, deck program, .venv.streamdeck": {
         "fr": "ERPLibre Home, plus paquets USB, règle udev, programme du"
         " deck, .venv.streamdeck",
         "en": "ERPLibre Home, plus USB packages, udev rule, deck program,"
@@ -11995,9 +11864,7 @@ TRANSLATIONS = {
         "en": "EGL does not start on this host GPU.",
     },
     "The VM cannot boot while 3D stays in its definition.": {
-        "fr": (
-            "La VM ne démarrera pas tant que la 3D reste dans sa définition."
-        ),
+        "fr": ("La VM ne démarrera pas tant que la 3D reste dans sa définition."),
         "en": "The VM cannot boot while 3D stays in its definition.",
     },
     "Remove the 3D and start again? (Y/n): ": {
@@ -13488,8 +13355,7 @@ TRANSLATIONS = {
         "en": "done early, before the neutralization",
     },
     "compare each website copy with the module view it shadows": {
-        "fr": "comparer chaque copie de site web à la vue de module qu'elle"
-        " masque",
+        "fr": "comparer chaque copie de site web à la vue de module qu'elle masque",
         "en": "compare each website copy with the module view it shadows",
     },
     "Compare the website copies with the view they shadow": {
@@ -15356,12 +15222,10 @@ TRANSLATIONS = {
         "fr": "le corps porte une adresse de courriel : %s.",
         "en": "the body carries an e-mail address: %s.",
     },
-    "the body carries an account path: %s….\n"
-    "     Write ~/ or /home/<user>/.": {
+    "the body carries an account path: %s….\n     Write ~/ or /home/<user>/.": {
         "fr": "le corps porte un chemin de compte : %s….\n"
         "     Écrivez ~/ ou /home/<utilisateur>/.",
-        "en": "the body carries an account path: %s….\n"
-        "     Write ~/ or /home/<user>/.",
+        "en": "the body carries an account path: %s….\n     Write ~/ or /home/<user>/.",
     },
     "the body carries a refused name: %s.\n"
     "     Generalise — « on a production database » — or drop the\n"
@@ -17026,8 +16890,7 @@ TRANSLATIONS = {
         "en": "the migration will offer to neutralize these copies",
     },
     "at the version bump itself, showing what each one holds.": {
-        "fr": "au moment du palier lui-même, en montrant ce que chacune"
-        " contient.",
+        "fr": "au moment du palier lui-même, en montrant ce que chacune contient.",
         "en": "at the version bump itself, showing what each one holds.",
     },
     "Press to continue": {
@@ -17543,8 +17406,7 @@ TRANSLATIONS = {
         " upgrade carries them along.",
     },
     "Check what they hold before dropping anything.": {
-        "fr": "Regardez ce qu'elles contiennent avant de supprimer quoi que ce"
-        " soit.",
+        "fr": "Regardez ce qu'elles contiennent avant de supprimer quoi que ce soit.",
         "en": "Check what they hold before dropping anything.",
     },
     "Row counts are estimates from the last ANALYZE. Use --exact for real"
@@ -18062,10 +17924,7 @@ TRANSLATIONS = {
         "en": "adb is not on the PATH.",
     },
     "sms_phone_no_device": {
-        "fr": (
-            "Aucun telephone joignable : branche-le et autorise le debogage"
-            " USB."
-        ),
+        "fr": ("Aucun telephone joignable : branche-le et autorise le debogage USB."),
         "en": "No phone reachable: plug it in and allow USB debugging.",
     },
     "sms_transport_current": {"fr": "Transport", "en": "Transport"},
@@ -18093,8 +17952,7 @@ TRANSLATIONS = {
             " etre reconfigure."
         ),
         "en": (
-            "Transport changed: the URL is different, the phone must be"
-            " reconfigured."
+            "Transport changed: the URL is different, the phone must be reconfigured."
         ),
     },
     "sms_wifi_host": {"fr": "Adresse du poste", "en": "Workstation address"},
@@ -18123,8 +17981,7 @@ TRANSLATIONS = {
             " impossible, ce n'est pas une panne."
         ),
         "en": (
-            "Phone address unknown (no cable): cannot verify, which is not a"
-            " failure."
+            "Phone address unknown (no cable): cannot verify, which is not a failure."
         ),
     },
     "sms_test_number_menu": {
@@ -18218,8 +18075,7 @@ TRANSLATIONS = {
             " correspond a aucune fiche passerelle."
         ),
         "en": (
-            "Odoo does not know this DEVICE: the id entered matches no gateway"
-            " record."
+            "Odoo does not know this DEVICE: the id entered matches no gateway record."
         ),
     },
     "sms_diag_clock": {
@@ -18756,9 +18612,7 @@ TRANSLATIONS = {
             "Dispositions : v passe de colonnes à partagée, puis empilée, puis"
             " revient à colonnes."
         ),
-        "en": (
-            "Layouts: v cycles columns, split, stacked, then back to columns."
-        ),
+        "en": ("Layouts: v cycles columns, split, stacked, then back to columns."),
     },
     "mail_help_sync": {
         "fr": (
@@ -18882,9 +18736,7 @@ TRANSLATIONS = {
         "en": "the token endpoint answered without an access token",
     },
     "mail_err_token_revoked": {
-        "fr": (
-            "autorisation révoquée : le compte doit être autorisé de nouveau —"
-        ),
+        "fr": ("autorisation révoquée : le compte doit être autorisé de nouveau —"),
         "en": "authorisation revoked: the account must be authorised again —",
     },
     "mail_err_token_endpoint_refused": {
@@ -18938,9 +18790,7 @@ TRANSLATIONS = {
             "Ce fournisseur n'accepte plus que OAuth : un jeton de"
             " rafraîchissement est demandé."
         ),
-        "en": (
-            "This provider accepts OAuth only: a refresh token is asked for."
-        ),
+        "en": ("This provider accepts OAuth only: a refresh token is asked for."),
     },
     "mail_account_token": {
         "fr": "Remplacer le jeton OAuth d'un compte",
@@ -18971,13 +18821,8 @@ TRANSLATIONS = {
         "en": "no answer from the browser: authorisation abandoned",
     },
     "mail_err_authorization_state": {
-        "fr": (
-            "la redirection ne correspond pas à la demande : autorisation"
-            " refusée"
-        ),
-        "en": (
-            "the redirection does not match the request: authorisation refused"
-        ),
+        "fr": ("la redirection ne correspond pas à la demande : autorisation refusée"),
+        "en": ("the redirection does not match the request: authorisation refused"),
     },
     "mail_err_authorization_refused": {
         "fr": "autorisation refusée par le fournisseur :",
@@ -19036,9 +18881,7 @@ TRANSLATIONS = {
         "en": "Moved to",
     },
     "mail_trash_source_kept": {
-        "fr": (
-            "le serveur n'a pas pu vider la source : le message y reste barré"
-        ),
+        "fr": ("le serveur n'a pas pu vider la source : le message y reste barré"),
         "en": (
             "the server could not clear the source: the message stays"
             " there, struck through"
@@ -19185,9 +19028,7 @@ TRANSLATIONS = {
     },
     "mail_move_across_unconfirmed": {
         "fr": ("Dépôt non confirmé : le message reste ici. Cible visée :"),
-        "en": (
-            "Deposit not confirmed: the message stays here. Intended target:"
-        ),
+        "en": ("Deposit not confirmed: the message stays here. Intended target:"),
     },
     "mail_err_empty_failed": {
         "fr": "le vidage a échoué :",
@@ -19328,13 +19169,8 @@ TRANSLATIONS = {
         "en": "no vault available: neither kdbx nor system keyring",
     },
     "mail_err_keyring_plaintext": {
-        "fr": (
-            "le trousseau du système écrirait le mot de passe en clair"
-            " (backend"
-        ),
-        "en": (
-            "the system keyring would store the password in plaintext (backend"
-        ),
+        "fr": ("le trousseau du système écrirait le mot de passe en clair (backend"),
+        "en": ("the system keyring would store the password in plaintext (backend"),
     },
     "mail_err_keyring_plaintext_hint": {
         "fr": "Utilisez un fichier kdbx, ou déverrouillez un vrai trousseau.",
@@ -19977,8 +19813,7 @@ TRANSLATIONS = {
         "en": "Browse image_db",
     },
     "Backup file name in image_db (empty to cancel): ": {
-        "fr": "Nom du fichier de sauvegarde dans image_db (vide pour"
-        " annuler) : ",
+        "fr": "Nom du fichier de sauvegarde dans image_db (vide pour annuler) : ",
         "en": "Backup file name in image_db (empty to cancel): ",
     },
     "No such file in image_db:": {
@@ -20646,15 +20481,13 @@ TRANSLATIONS = {
             " authenticates by password or by web form."
         ),
     },
-    "SSO helper driving a real browser (empty: openconnect-sso from"
-    " the PATH)": {
+    "SSO helper driving a real browser (empty: openconnect-sso from the PATH)": {
         "fr": (
             "Greffon SSO pilotant un vrai navigateur (vide :"
             " openconnect-sso trouvé dans le PATH)"
         ),
         "en": (
-            "SSO helper driving a real browser (empty: openconnect-sso"
-            " from the PATH)"
+            "SSO helper driving a real browser (empty: openconnect-sso from the PATH)"
         ),
     },
     "AnyConnect version announced to the gateway": {
@@ -20663,8 +20496,7 @@ TRANSLATIONS = {
     },
     "kdbx_no_terminal": {
         "fr": (
-            "Pas de terminal pour saisir le mot de passe du coffre :"
-            " coffre non ouvert."
+            "Pas de terminal pour saisir le mot de passe du coffre : coffre non ouvert."
         ),
         "en": ("No terminal to type the vault password: vault left closed."),
     },
@@ -20788,10 +20620,7 @@ TRANSLATIONS = {
         "en": "Cisco AnyConnect gateway with an authentication group",
     },
     "Password characters the server compares (0: no limit)": {
-        "fr": (
-            "Caractères du mot de passe que le serveur compare (0 : aucune"
-            " limite)"
-        ),
+        "fr": ("Caractères du mot de passe que le serveur compare (0 : aucune limite)"),
         "en": "Password characters the server compares (0: no limit)",
     },
     "This gateway compares only the first {limit} characters of"
@@ -21308,14 +21137,8 @@ TRANSLATIONS = {
         "en": "Sweep %s addresses × %s ports on %s?",
     },
     "The /24 is an assumption: a prefix does not follow from an address.": {
-        "fr": (
-            "Le /24 est une hypothèse : un préfixe ne se déduit pas"
-            " d'une adresse."
-        ),
-        "en": (
-            "The /24 is an assumption: a prefix does not follow from an"
-            " address."
-        ),
+        "fr": ("Le /24 est une hypothèse : un préfixe ne se déduit pas d'une adresse."),
+        "en": ("The /24 is an assumption: a prefix does not follow from an address."),
     },
     "Wider than a /24 is refused.": {
         "fr": "Plus large qu'un /24 est refusé.",
@@ -21393,9 +21216,7 @@ TRANSLATIONS = {
         "en": "Keep them all",
     },
     "Sweeping the network reaches machines you did not name.": {
-        "fr": (
-            "Balayer le réseau atteint des machines que tu n'as pas nommées."
-        ),
+        "fr": ("Balayer le réseau atteint des machines que tu n'as pas nommées."),
         "en": "Sweeping the network reaches machines you did not name.",
     },
     "gpt tools": {
@@ -23163,10 +22984,7 @@ TRANSLATIONS = {
         "fr": "Une installation tourne déjà dans cette VM.",
         "en": "An install is already running in this VM.",
     },
-    (
-        "An offline deployment holds the cut: the relaunch would run without "
-        "Internet."
-    ): {
+    ("An offline deployment holds the cut: the relaunch would run without Internet."): {
         "fr": (
             "Un déploiement hors ligne tient la coupure : la relance "
             "tournerait sans Internet."
@@ -23268,23 +23086,17 @@ TRANSLATIONS = {
             "VM only monitored). Deploy it again from the menu."
         ),
     },
-    (
-        "Its install is still running: wait for it to end before recreating "
-        "the VM."
-    ): {
+    ("Its install is still running: wait for it to end before recreating the VM."): {
         "fr": (
             "Son installation tourne encore : attendez qu'elle finisse avant "
             "de recréer la VM."
         ),
         "en": (
-            "Its install is still running: wait for it to end before "
-            "recreating the VM."
+            "Its install is still running: wait for it to end before recreating the VM."
         ),
     },
     "Recreate is not available for an offline session.": {
-        "fr": (
-            "La recréation n'est pas disponible pour une session hors ligne."
-        ),
+        "fr": ("La recréation n'est pas disponible pour une session hors ligne."),
         "en": "Recreate is not available for an offline session.",
     },
     (
@@ -25206,17 +25018,12 @@ TRANSLATIONS = {
         "fr": "Processus",
         "en": "Process",
     },
-    (
-        "Not attributed to a listed process (driver, contexts, other "
-        "containers)"
-    ): {
+    ("Not attributed to a listed process (driver, contexts, other containers)"): {
         "fr": (
-            "Non attribuée à un processus listé (pilote, contextes, autres "
-            "conteneurs)"
+            "Non attribuée à un processus listé (pilote, contextes, autres conteneurs)"
         ),
         "en": (
-            "Not attributed to a listed process (driver, contexts, other "
-            "containers)"
+            "Not attributed to a listed process (driver, contexts, other containers)"
         ),
     },
     "No process of this account uses a DRM card.": {
@@ -25228,10 +25035,7 @@ TRANSLATIONS = {
             "processus tiennent une carte dont le pilote ne publie pas la "
             "mémoire par processus :"
         ),
-        "en": (
-            "process(es) hold a card whose driver publishes no per-process "
-            "memory:"
-        ),
+        "en": ("process(es) hold a card whose driver publishes no per-process memory:"),
     },
     (
         "processes of other accounts cannot be read without root: their GPU "
@@ -25294,17 +25098,13 @@ TRANSLATIONS = {
         "fr": "Installer {name} ? (o/N) : ",
         "en": "Install {name}? (y/N): ",
     },
-    (
-        "The package database may be stale: run sudo pacman -Syu, then try "
-        "again."
-    ): {
+    ("The package database may be stale: run sudo pacman -Syu, then try again."): {
         "fr": (
             "La base des paquets est peut-être périmée : lancez sudo pacman "
             "-Syu, puis réessayez."
         ),
         "en": (
-            "The package database may be stale: run sudo pacman -Syu, then "
-            "try again."
+            "The package database may be stale: run sudo pacman -Syu, then try again."
         ),
     },
     # Système : mémoire d'échange (swap, zram) et ajout de RAM
@@ -26066,8 +25866,7 @@ TRANSLATIONS = {
     },
     "No data_dir in config.conf: Odoo filestores are not proposed.": {
         "fr": (
-            "Aucun data_dir dans config.conf : aucun filestore d'Odoo n'est "
-            "proposé."
+            "Aucun data_dir dans config.conf : aucun filestore d'Odoo n'est proposé."
         ),
         "en": "No data_dir in config.conf: Odoo filestores are not proposed.",
     },
@@ -26717,9 +26516,7 @@ TRANSLATIONS = {
         "en": "🔁 Replug",
     },
     "Auto-reattach on replug (udev rule, device mapping)": {
-        "fr": (
-            "🔄 Rattachement auto au rebranchement (règle udev, correspondance)"
-        ),
+        "fr": ("🔄 Rattachement auto au rebranchement (règle udev, correspondance)"),
         "en": "🔄 Auto-reattach on replug (udev rule, device mapping)",
     },
     "Restart a USB device of a VM (detach, reattach)": {
@@ -26835,9 +26632,7 @@ TRANSLATIONS = {
         "en": "Redirection slots:",
     },
     "Other devices: File > USB device selection.": {
-        "fr": (
-            "Autres périphériques : Fichier > Sélection des périphériques USB."
-        ),
+        "fr": ("Autres périphériques : Fichier > Sélection des périphériques USB."),
         "en": "Other devices: File > USB device selection.",
     },
     "Auto-reattach on replug": {
@@ -27039,10 +26834,8 @@ TRANSLATIONS = {
         "en": "Attach the plugged Stream Decks (USB passthrough)",
     },
     "Attach the plugged Stream Decks (USB passthrough + SPICE)? (y/N): ": {
-        "fr": "Attacher les Stream Deck branchés (passage USB + SPICE) ?"
-        " (o/N) : ",
-        "en": "Attach the plugged Stream Decks (USB passthrough + SPICE)?"
-        " (y/N): ",
+        "fr": "Attacher les Stream Deck branchés (passage USB + SPICE) ? (o/N) : ",
+        "en": "Attach the plugged Stream Decks (USB passthrough + SPICE)? (y/N): ",
     },
     "Plugged into the host:": {
         "fr": "Branchés sur l'hôte :",
@@ -27215,8 +27008,7 @@ TRANSLATIONS = {
         "fr": "l'invité rend la mémoire progressivement : l'écran la suit",
         "en": "the guest gives memory back gradually: the screen follows it",
     },
-    "the guest statistics predate the last change:"
-    " try again in a few seconds": {
+    "the guest statistics predate the last change: try again in a few seconds": {
         "fr": "le relevé de l'invité précède le dernier changement :"
         " réessayer dans quelques secondes",
         "en": "the guest statistics predate the last change:"
@@ -28115,9 +27907,7 @@ def get_lang() -> str:
         try:
             with open(ENV_VAR_FILE) as f:
                 content = f.read()
-            match = re.search(
-                r'^EL_LANG=["\']?(\w+)["\']?', content, re.MULTILINE
-            )
+            match = re.search(r'^EL_LANG=["\']?(\w+)["\']?', content, re.MULTILINE)
             if match:
                 lang = match.group(1)
                 if lang in ("fr", "en"):

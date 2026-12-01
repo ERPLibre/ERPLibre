@@ -79,9 +79,7 @@ class TestEditDockerProd(unittest.TestCase):
         os.unlink(path)
 
     def test_preserves_run_lines(self):
-        path = self._write_dockerfile(
-            "FROM base:old\nRUN echo hello\nCOPY . /app\n"
-        )
+        path = self._write_dockerfile("FROM base:old\nRUN echo hello\nCOPY . /app\n")
         config = SimpleNamespace(
             docker_compose_file="unused",
             docker_prod=path,

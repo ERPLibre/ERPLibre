@@ -27,9 +27,7 @@ import zipfile
 from types import SimpleNamespace
 from unittest import mock
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 import script.analyse as paquet_analyse  # noqa: E402
 from script.database import db_restore  # noqa: E402
@@ -86,12 +84,8 @@ class TestMotDePasseMaitre(unittest.TestCase):
         self.assertIn("echoed", journal.output[0])
 
     def test_seul_access_denied_est_un_refus(self):
-        self.assertTrue(
-            db_restore.password_refused("odoo.exceptions.AccessDenied: x")
-        )
-        self.assertFalse(
-            db_restore.password_refused("psycopg2.OperationalError")
-        )
+        self.assertTrue(db_restore.password_refused("odoo.exceptions.AccessDenied: x"))
+        self.assertFalse(db_restore.password_refused("psycopg2.OperationalError"))
         self.assertFalse(db_restore.password_refused(None))
 
     def test_le_nom_de_sonde_est_unique_et_dit_d_ou_il_vient(self):
@@ -102,35 +96,23 @@ class TestMotDePasseMaitre(unittest.TestCase):
 
     def test_la_sonde_demande_un_drop_d_une_base_inventee(self):
         fait = SimpleNamespace(returncode=0, stdout="ok ", stderr="fin")
-        with mock.patch.object(
-            db_restore.subprocess, "run", return_value=fait
-        ) as run:
-            accepte, sortie = db_restore.probe_master_password(
-                ARG_BASE, "mdp_demo"
-            )
+        with mock.patch.object(db_restore.subprocess, "run", return_value=fait) as run:
+            accepte, sortie = db_restore.probe_master_password(ARG_BASE, "mdp_demo")
         self.assertTrue(accepte)
         self.assertEqual(sortie, "ok fin")
         args = run.call_args.args[0]
-        self.assertEqual(
-            args[:4], ["./odoo_bin.sh", "db", "drop", "--if-exists"]
-        )
+        self.assertEqual(args[:4], ["./odoo_bin.sh", "db", "drop", "--if-exists"])
         self.assertTrue(args[4].startswith("el_probe_"))
         self.assertEqual(len(args), 5)
 
     def test_le_secret_passe_par_l_environnement_jamais_par_argv(self):
-        fait = SimpleNamespace(
-            returncode=1, stdout=None, stderr="AccessDenied"
-        )
+        fait = SimpleNamespace(returncode=1, stdout=None, stderr="AccessDenied")
         with (
             mock.patch.dict(os.environ, {}, clear=False),
-            mock.patch.object(
-                db_restore.subprocess, "run", return_value=fait
-            ) as run,
+            mock.patch.object(db_restore.subprocess, "run", return_value=fait) as run,
         ):
             os.environ.pop("MASTER_PWD", None)
-            accepte, sortie = db_restore.probe_master_password(
-                ARG_BASE, "mdp_demo"
-            )
+            accepte, sortie = db_restore.probe_master_password(ARG_BASE, "mdp_demo")
             # L'environnement du processus courant n'est pas touché.
             self.assertNotIn("MASTER_PWD", os.environ)
         self.assertFalse(accepte)
@@ -194,15 +176,11 @@ class TestDiagnosticPermission(_Dossier):
     """Les noms et les droits que le message d'une archive refusée cite."""
 
     def test_un_uid_sans_compte_se_dit_en_chiffres(self):
-        with mock.patch.object(
-            db_restore.pwd, "getpwuid", side_effect=KeyError(4242)
-        ):
+        with mock.patch.object(db_restore.pwd, "getpwuid", side_effect=KeyError(4242)):
             self.assertEqual(db_restore._compte(4242), "4242")
 
     def test_un_gid_sans_groupe_se_dit_en_chiffres(self):
-        with mock.patch.object(
-            db_restore.grp, "getgrgid", side_effect=KeyError(4343)
-        ):
+        with mock.patch.object(db_restore.grp, "getgrgid", side_effect=KeyError(4343)):
             self.assertEqual(db_restore._groupe(4343), "4343")
 
     def test_le_proprietaire_dit_compte_groupe_et_mode(self):
@@ -244,9 +222,7 @@ class TestDiagnosticPermission(_Dossier):
 
     def test_une_feuille_fichier_ne_bloque_pas(self):
         with (
-            mock.patch.object(
-                db_restore.os, "access", lambda p, _m: p != "/demo_a/f"
-            ),
+            mock.patch.object(db_restore.os, "access", lambda p, _m: p != "/demo_a/f"),
             mock.patch.object(db_restore.os.path, "isdir", return_value=False),
         ):
             self.assertIsNone(db_restore._dossier_bloquant("/demo_a/f"))
@@ -262,9 +238,7 @@ class TestDiagnosticPermission(_Dossier):
 
         with (
             mock.patch.object(db_restore.os, "stat", stat),
-            mock.patch.object(
-                db_restore, "_dossier_bloquant", return_value=None
-            ),
+            mock.patch.object(db_restore, "_dossier_bloquant", return_value=None),
         ):
             message = db_restore.acces_image(chemin)
         self.assertIn(f"{chemin} est inaccessible au compte", message)
@@ -302,18 +276,12 @@ class TestVerifyFilestore(_Dossier):
 
     def brancher(self, faux):
         self.poser(
-            mock.patch.object(
-                paquet_analyse, "check_filestore", faux, create=True
-            )
+            mock.patch.object(paquet_analyse, "check_filestore", faux, create=True)
         )
         self.poser(
-            mock.patch.dict(
-                sys.modules, {"script.analyse.check_filestore": faux}
-            )
+            mock.patch.dict(sys.modules, {"script.analyse.check_filestore": faux})
         )
-        self.rangement = self.poser(
-            mock.patch.object(db_restore, "offer_tidy")
-        )
+        self.rangement = self.poser(mock.patch.object(db_restore, "offer_tidy"))
         return self.sortie_muette()
 
     def archive(self):
@@ -324,9 +292,7 @@ class TestVerifyFilestore(_Dossier):
     def test_une_archive_absente_ne_controle_rien(self):
         faux = _FauxCheckFilestore({})
         self.brancher(faux)
-        db_restore.verify_filestore(
-            "demo_base", os.path.join(self.dossier, "absente")
-        )
+        db_restore.verify_filestore("demo_base", os.path.join(self.dossier, "absente"))
         self.assertEqual(faux.verifie, [])
 
     def test_le_rapport_est_affiche_ligne_a_ligne(self):
@@ -366,11 +332,7 @@ class TestOfferTidy(_Dossier):
         return faux, a_remonter, doublon, cible, imbrique
 
     def terminal(self, tty=True):
-        self.poser(
-            mock.patch.object(
-                sys, "stdin", SimpleNamespace(isatty=lambda: tty)
-            )
-        )
+        self.poser(mock.patch.object(sys, "stdin", SimpleNamespace(isatty=lambda: tty)))
         self.sortie_muette()
 
     def test_sans_terminal_rien_n_est_demande(self):
@@ -481,9 +443,7 @@ class TestRestoreEnvRepliSuffisant(_Dossier):
             )
         )
         self.poser(
-            mock.patch.object(
-                db_restore, "espace_utilisable", return_value=100 * GIO
-            )
+            mock.patch.object(db_restore, "espace_utilisable", return_value=100 * GIO)
         )
         with self.assertLogs(db_restore._logger, logging.INFO) as journal:
             env = db_restore.restore_env(chemin)
@@ -502,14 +462,10 @@ class TestConseilTmpdirHorsMaison(_Dossier):
         self.poser(mock.patch.dict(os.environ, environ))
         os.environ.pop("MAKELEVEL", None)
         self.poser(
-            mock.patch.object(
-                db_restore, "espace_utilisable", return_value=2 * GIO
-            )
+            mock.patch.object(db_restore, "espace_utilisable", return_value=2 * GIO)
         )
         self.poser(
-            mock.patch.object(
-                sys, "argv", ["db_restore.py", "-d", "demo_cible"]
-            )
+            mock.patch.object(sys, "argv", ["db_restore.py", "-d", "demo_cible"])
         )
         lignes = db_restore.conseil_tmpdir(os.path.join(self.dossier, "tmp"))
         repli = os.path.join(ailleurs, "erplibre_restore")
@@ -524,9 +480,7 @@ class TestConseilTmpdirHorsMaison(_Dossier):
 class TestEchecRestaurationInverifiable(unittest.TestCase):
     def test_une_suppression_inverifiable_donne_la_commande(self):
         with (
-            mock.patch.object(
-                db_restore, "base_existe", side_effect=[None, None]
-            ),
+            mock.patch.object(db_restore, "base_existe", side_effect=[None, None]),
             mock.patch.object(
                 db_restore, "supprimer_base", return_value=True
             ) as supprimer,
@@ -537,9 +491,7 @@ class TestEchecRestaurationInverifiable(unittest.TestCase):
             )
         supprimer.assert_called_once_with(ARG_BASE, "demo_cible")
         message = str(fin.exception.code)
-        self.assertIn(
-            "Impossible de vérifier que demo_cible a disparu", message
-        )
+        self.assertIn("Impossible de vérifier que demo_cible a disparu", message)
         self.assertIn("./odoo_bin.sh db drop demo_cible", message)
 
 
@@ -575,29 +527,21 @@ class TestCacheUtilisable(unittest.TestCase):
     def test_un_cache_charge_ou_inverifiable_est_garde(self):
         for etat in (True, None):
             with (
-                mock.patch.object(
-                    db_restore, "est_chargee", return_value=etat
-                ),
+                mock.patch.object(db_restore, "est_chargee", return_value=etat),
                 mock.patch.object(db_restore, "supprimer_base") as supprimer,
             ):
-                self.assertTrue(
-                    db_restore.cache_utilisable(ARG_BASE, "_cache_demo")
-                )
+                self.assertTrue(db_restore.cache_utilisable(ARG_BASE, "_cache_demo"))
             supprimer.assert_not_called()
 
     def test_un_cache_vide_qui_resiste_arrete_tout(self):
         with (
             mock.patch.object(db_restore, "est_chargee", return_value=False),
-            mock.patch.object(
-                db_restore, "supprimer_base", return_value=False
-            ),
+            mock.patch.object(db_restore, "supprimer_base", return_value=False),
             self.assertLogs(db_restore._logger, logging.WARNING),
             self.assertRaises(SystemExit) as fin,
         ):
             db_restore.cache_utilisable(ARG_BASE, "_cache_demo")
-        self.assertIn(
-            "./odoo_bin.sh db drop _cache_demo", str(fin.exception.code)
-        )
+        self.assertIn("./odoo_bin.sh db drop _cache_demo", str(fin.exception.code))
 
 
 class TestRestoreOrCloneEtVidage(_Dossier):
@@ -619,9 +563,7 @@ class TestRestoreOrCloneEtVidage(_Dossier):
             )
         )
         self.poser(
-            mock.patch.object(
-                db_restore, "est_chargee", side_effect=[False, True]
-            )
+            mock.patch.object(db_restore, "est_chargee", side_effect=[False, True])
         )
         restaurer = self.poser(mock.patch.object(db_restore, "restaurer"))
         sortie = self.poser(
@@ -689,20 +631,14 @@ class TestMain(_Dossier):
         os.environ.pop("MASTER_PWD", None)
         self.config_odoo = None
         self.poser(
-            mock.patch.object(
-                db_restore, "chemin_config", lambda: self.config_odoo
-            )
+            mock.patch.object(db_restore, "chemin_config", lambda: self.config_odoo)
         )
-        self.cible = self.poser(
-            mock.patch.object(db_restore, "restaurer_cible")
-        )
+        self.cible = self.poser(mock.patch.object(db_restore, "restaurer_cible"))
         self.vider = self.poser(mock.patch.object(db_restore, "vider_caches"))
         self.acces = self.poser(
             mock.patch.object(db_restore, "acces_image", return_value=None)
         )
-        self.demande = self.poser(
-            mock.patch.object(db_restore, "ask_master_password")
-        )
+        self.demande = self.poser(mock.patch.object(db_restore, "ask_master_password"))
         self.sortie = self.sortie_muette()
 
     def ecrire(self, nom, texte):
@@ -831,9 +767,7 @@ class TestMain(_Dossier):
         self.assertIn("Nothing to do.", self.sortie.getvalue())
 
     def test_les_options_arrivent_a_la_cible(self):
-        self.lancer(
-            "-d", "demo_cible", "--only_drop", "--neutralize", "--ignore_cache"
-        )
+        self.lancer("-d", "demo_cible", "--only_drop", "--neutralize", "--ignore_cache")
         config = self.config_passee()
         self.assertTrue(config.only_drop)
         self.assertTrue(config.neutralize)

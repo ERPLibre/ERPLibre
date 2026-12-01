@@ -44,9 +44,7 @@ import subprocess
 import sys
 import unittest
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.todo.assistant import discover  # noqa: E402
 
@@ -155,17 +153,13 @@ class LesHotesSsh(unittest.TestCase):
         def leve():
             raise OSError("~/.ssh/config")
 
-        self.assertEqual(
-            [], discover.ssh_hosts(list_aliases=leve, resolve=resolveur())
-        )
+        self.assertEqual([], discover.ssh_hosts(list_aliases=leve, resolve=resolveur()))
 
     def test_une_ligne_host_multi_noms_rend_chaque_nom(self):
         """Une ligne « Host a b » déclare DEUX machines : les rendre comme une
         seule clé portant un espace est la faute d'un analyseur du venv que
         le dépôt n'utilise pas."""
-        cibles = discover.ssh_hosts(
-            list_aliases=alias_naifs(), resolve=resolveur()
-        )
+        cibles = discover.ssh_hosts(list_aliases=alias_naifs(), resolve=resolveur())
         self.assertTrue(cibles, "aucune cible : le jeu d'essai ne colle plus")
         par_alias = {alias: (host, port) for alias, host, port in cibles}
         self.assertIn("azurite.invalid", par_alias)
@@ -177,9 +171,7 @@ class LesHotesSsh(unittest.TestCase):
         alias = alias_naifs()()
         self.assertIn("*", alias, "le jeu d'essai doit porter le joker")
         self.assertIn("!malachite.invalid", alias, "et le motif nié aussi")
-        cibles = discover.ssh_hosts(
-            list_aliases=alias_naifs(), resolve=resolveur()
-        )
+        cibles = discover.ssh_hosts(list_aliases=alias_naifs(), resolve=resolveur())
         self.assertTrue(cibles, "aucune cible")
         for nom, host, _port in cibles:
             self.assertNotIn("*", nom)
@@ -192,9 +184,7 @@ class LesHotesSsh(unittest.TestCase):
         """`ssh -G` remplit l'hôte avec l'alias quand aucun `HostName` n'est
         déclaré : l'alias EST une cible sondable, que le DNS ou le fichier
         des hôtes résout."""
-        cibles = discover.ssh_hosts(
-            list_aliases=alias_naifs(), resolve=resolveur()
-        )
+        cibles = discover.ssh_hosts(list_aliases=alias_naifs(), resolve=resolveur())
         par_alias = {alias: (host, port) for alias, host, port in cibles}
         self.assertIn("basalte.invalid", par_alias)
         self.assertEqual(("basalte.invalid", 22), par_alias["basalte.invalid"])
@@ -231,9 +221,7 @@ class LesVmQemu(unittest.TestCase):
         appels = []
         self.assertEqual(
             [],
-            discover.qemu_hosts(
-                list_domains=domaines([]), vm_ip=adresse_de_vm(appels)
-            ),
+            discover.qemu_hosts(list_domains=domaines([]), vm_ip=adresse_de_vm(appels)),
         )
         self.assertEqual([], appels)
 
@@ -253,9 +241,7 @@ class LesVmQemu(unittest.TestCase):
             list_domains=domaines([VM_QUI_LEVE, VM_AVEC_IP]),
             vm_ip=adresse_de_vm(),
         )
-        self.assertEqual(
-            [(VM_QUI_LEVE, None), (VM_AVEC_IP, IP_DE_VM)], trouves
-        )
+        self.assertEqual([(VM_QUI_LEVE, None), (VM_AVEC_IP, IP_DE_VM)], trouves)
 
     def test_un_virsh_qui_leve_est_une_source_vide(self):
         def leve():
@@ -308,9 +294,7 @@ class SansInjection(unittest.TestCase):
         inventer serait une devinette là où `ssh -G` a la réponse."""
         appels = []
         self.assertEqual([], discover.ssh_hosts(list_aliases=alias_naifs()))
-        self.assertEqual(
-            [], discover.ssh_hosts(resolve=resolveur(appels=appels))
-        )
+        self.assertEqual([], discover.ssh_hosts(resolve=resolveur(appels=appels)))
         self.assertEqual([], appels)
 
 
@@ -421,26 +405,20 @@ class ReseauxDistants(unittest.TestCase):
         )
 
     def test_la_boucle_locale_du_distant_est_ecartee(self):
-        reseaux = discover.remote_networks(
-            "machine.invalid", run=self._executeur([])
-        )
+        reseaux = discover.remote_networks("machine.invalid", run=self._executeur([]))
         self.assertTrue(reseaux)
         for reseau in reseaux:
             self.assertNotIn("127.0.0", reseau.cidr)
 
     def test_un_hote_muet_rend_une_liste_vide(self):
-        reseaux = discover.remote_networks(
-            "machine.invalid", run=lambda argv: ""
-        )
+        reseaux = discover.remote_networks("machine.invalid", run=lambda argv: "")
         self.assertEqual(reseaux, [])
 
     def test_un_executeur_qui_leve_rend_une_liste_vide(self):
         def executer(argv):
             raise OSError("hôte injoignable")
 
-        self.assertEqual(
-            discover.remote_networks("machine.invalid", run=executer), []
-        )
+        self.assertEqual(discover.remote_networks("machine.invalid", run=executer), [])
 
     def test_l_executeur_ssh_refuse_toute_invite_et_cite_ses_arguments(self):
         """`BatchMode=yes` empêche une demande de mot de passe de tenir le

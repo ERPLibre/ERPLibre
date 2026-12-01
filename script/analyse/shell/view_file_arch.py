@@ -44,9 +44,7 @@ if lst_id:
             # lang=None demande la valeur brute, non traduite : comparer une
             # arch traduite à une arch source ferait ressortir chaque terme
             # traduit comme une différence.
-            reference = view.with_context(
-                read_arch_from_file=True, lang=LANG
-            ).arch
+            reference = view.with_context(read_arch_from_file=True, lang=LANG).arch
             error = None
         except Exception as exc:  # une vue cassée ne doit pas tuer le lot
             reference, error = None, f"{type(exc).__name__}: {exc}"

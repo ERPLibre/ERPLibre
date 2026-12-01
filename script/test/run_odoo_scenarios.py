@@ -175,9 +175,7 @@ def lister_bases(racine, env):
         return None
     if res.returncode != 0:
         return None
-    return [
-        ligne.strip() for ligne in res.stdout.splitlines() if ligne.strip()
-    ]
+    return [ligne.strip() for ligne in res.stdout.splitlines() if ligne.strip()]
 
 
 def supprimer_base(racine, env, odoo_bin, nom):
@@ -411,11 +409,7 @@ def ecrire_make_test_log(lanceur, chemin):
     un en-tête « Test execution N - PASS|FAIL - nom »."""
     with open(chemin, "w", encoding="utf-8") as fh:
         for rang, f in enumerate(lanceur.fichiers, start=1):
-            etat = (
-                f"{VERT}PASS{FIN}"
-                if f.etat == moteur.OK
-                else f"{ROUGE}FAIL{FIN}"
-            )
+            etat = f"{VERT}PASS{FIN}" if f.etat == moteur.OK else f"{ROUGE}FAIL{FIN}"
             fh.write(f"\nTest execution {rang} - {etat} - {f.nom}\n\n")
             texte = moteur._lire(f.log) if f.log else ""
             if texte:
@@ -480,9 +474,7 @@ def purger(racine, oui):
     if bases is None:
         print(f"  {ROUGE}psql ne répond pas.{FIN}")
         return 1
-    cibles = sorted(
-        b for b in bases if b.startswith(("test_scn_", "test_demo_"))
-    )
+    cibles = sorted(b for b in bases if b.startswith(("test_scn_", "test_demo_")))
     if not cibles:
         print("  Aucune base test_scn_* ni test_demo_* à purger.")
         return 0
@@ -582,9 +574,7 @@ def passage(args, racine, version, json, choisis):
         journal = chemin_make_test_log(racine)
         if journal:
             ecrire_make_test_log(lanceur, journal)
-            print(
-                f"  Log file {journal if code == 0 else ROUGE + journal + FIN}"
-            )
+            print(f"  Log file {journal if code == 0 else ROUGE + journal + FIN}")
         return code
     finally:
         lanceur.arreter()
@@ -598,9 +588,7 @@ def _interrompre(_signal, _cadre):
 def analyser(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--json", metavar="FICHIER")
-    parser.add_argument(
-        "--scenario", action="append", default=[], metavar="NOM"
-    )
+    parser.add_argument("--scenario", action="append", default=[], metavar="NOM")
     parser.add_argument("-k", action="append", default=[], metavar="MOTIF")
     parser.add_argument("--failed", action="store_true")
     parser.add_argument("--tui", action="store_true")
@@ -609,9 +597,7 @@ def analyser(argv=None):
     parser.add_argument(
         "--jobs", "-p", "--max_process", type=int, default=0, metavar="N"
     )
-    parser.add_argument(
-        "--no_parallel", dest="jobs", action="store_const", const=1
-    )
+    parser.add_argument("--no_parallel", dest="jobs", action="store_const", const=1)
     parser.add_argument(
         "--timeout",
         type=int,
@@ -649,9 +635,7 @@ def main(argv=None, racine=_RACINE):
             os.path.join(cache_erplibre(), "odoo_scenarios.failed")
         )
     try:
-        choisis = scenarios_odoo.selectionner(
-            entrees, args.k, args.scenario, echecs
-        )
+        choisis = scenarios_odoo.selectionner(entrees, args.k, args.scenario, echecs)
     except ValueError as exc:
         print(f"  {ROUGE}✗ {exc}{FIN}")
         return 2

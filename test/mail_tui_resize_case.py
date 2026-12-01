@@ -35,9 +35,7 @@ class ResizeCase(AsyncCase):
         self.cache_dir = tempfile.TemporaryDirectory()
         self.account = account_from_preset("perso", "moi@x.ca", "generic")
         self.account.cache_mode = "clear"
-        self.store = Store(
-            self.account, mode="clear", base=Path(self.cache_dir.name)
-        )
+        self.store = Store(self.account, mode="clear", base=Path(self.cache_dir.name))
         self.store.open()
         self.session = Session(self.account, self.store, None, password="x")
 
@@ -58,9 +56,7 @@ class ResizeCase(AsyncCase):
         planterait sur un cache déjà fermé. Un vrai redémarrage rouvre le
         cache depuis le DISQUE ; ceci en est le double fidèle.
         """
-        store = Store(
-            self.account, mode="clear", base=Path(self.cache_dir.name)
-        )
+        store = Store(self.account, mode="clear", base=Path(self.cache_dir.name))
         store.open()
         return Session(self.account, store, None, password="x")
 

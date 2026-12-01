@@ -39,12 +39,8 @@ AUTHS = ("login", "oauth")
 # point « common » sert les comptes personnels comme les locataires, et un
 # seul enregistrement d'application couvre donc les deux.
 _OAUTH_MICROSOFT = {
-    "auth_url": (
-        "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
-    ),
-    "token_url": (
-        "https://login.microsoftonline.com/common/oauth2/v2.0/token"
-    ),
+    "auth_url": ("https://login.microsoftonline.com/common/oauth2/v2.0/authorize"),
+    "token_url": ("https://login.microsoftonline.com/common/oauth2/v2.0/token"),
     # Trois portées : lire, envoyer, et le droit de rafraîchir sans
     # redemander le consentement. Sans `offline_access`, il n'y a pas de
     # jeton de rafraîchissement du tout.
@@ -185,11 +181,7 @@ class Account:
     def __post_init__(self) -> None:
         if not self.name:
             raise AccountError(t("mail_err_account_needs_name"))
-        if (
-            "/" in self.name
-            or os.sep in self.name
-            or self.name.startswith(".")
-        ):
+        if "/" in self.name or os.sep in self.name or self.name.startswith("."):
             raise AccountError(
                 f"{t('mail_err_invalid_account_name')} {self.name!r}"
                 f" {t('mail_err_account_name_reason')}"
@@ -219,9 +211,7 @@ class Account:
 
     def from_header(self) -> str:
         return (
-            f"{self.display_name} <{self.email}>"
-            if self.display_name
-            else self.email
+            f"{self.display_name} <{self.email}>" if self.display_name else self.email
         )
 
     def to_dict(self) -> dict:
@@ -246,9 +236,7 @@ class Account:
                 signature=d.get("signature", ""),
             )
         except (KeyError, TypeError) as exc:
-            raise AccountError(
-                f"{t('mail_err_account_unreadable')} {exc}"
-            ) from exc
+            raise AccountError(f"{t('mail_err_account_unreadable')} {exc}") from exc
 
 
 def accounts_path() -> Path:
@@ -289,9 +277,7 @@ def account_from_preset(
     if preset is None:
         raise AccountError(f"{t('mail_err_unknown_preset')} {preset_key!r}")
     login = user or email
-    ref = (
-        f"kdbx:ERPLibre/Mail/{name}" if vault == "kdbx" else f"keyring:{name}"
-    )
+    ref = f"kdbx:ERPLibre/Mail/{name}" if vault == "kdbx" else f"keyring:{name}"
     return Account(
         name=name,
         email=email,
@@ -314,13 +300,9 @@ def load(path: Path | None = None) -> list[Account]:
     try:
         data = json.loads(path.read_text())
     except ValueError as exc:
-        raise AccountError(
-            f"{path} {t('mail_err_not_valid_json')} {exc}"
-        ) from exc
+        raise AccountError(f"{path} {t('mail_err_not_valid_json')} {exc}") from exc
     if not isinstance(data, dict):
-        raise AccountError(
-            f"{path} {t('mail_err_should_contain_json_object')}"
-        )
+        raise AccountError(f"{path} {t('mail_err_should_contain_json_object')}")
     # La version était ÉCRITE sans jamais être relue. Un fichier d'une
     # version future se lisait alors champ par champ, perdant en silence ce
     # que cette version ne connaît pas — puis se réécrivait amputé par-dessus
@@ -366,9 +348,7 @@ def write_template(path: Path | None = None, force: bool = False) -> Path:
         raise AccountError(f"{path} {t('mail_err_already_exists_relaunch')}")
     examples = []
     for key, preset in PRESETS.items():
-        acc = account_from_preset(
-            f"exemple-{key}", f"vous@exemple.ca", key
-        ).to_dict()
+        acc = account_from_preset(f"exemple-{key}", f"vous@exemple.ca", key).to_dict()
         acc["enabled"] = False
         acc["_comment"] = t(preset["note_key"])
         examples.append(acc)

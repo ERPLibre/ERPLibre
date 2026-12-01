@@ -317,9 +317,7 @@ def combine_requirements(config):
                         value = b
                         dct_requirements[module_name].add(value)
                         filename = str(requirements_filename)
-                        dct_requirements_module_filename[value].append(
-                            filename
-                        )
+                        dct_requirements_module_filename[value].append(filename)
                         break
                 else:
                     dct_requirements[b].add(b)
@@ -336,9 +334,7 @@ def combine_requirements(config):
     # « factur-x » sans version ni marqueur : cette entrée s'ajouterait aux deux
     # branches et poetry recevrait trois contraintes pour le même paquet, dont
     # une sans condition — ce qui annulerait la distinction par architecture.
-    marked_names = {
-        key.split(";")[0].strip() for key in dct_requirements if ";" in key
-    }
+    marked_names = {key.split(";")[0].strip() for key in dct_requirements if ";" in key}
     for name in marked_names:
         if name in dct_requirements:
             del dct_requirements[name]
@@ -390,9 +386,7 @@ def combine_requirements(config):
                     requirement = requirement.replace("~=", "==")
                     lst_replace_special_sign[requirement] = old_requirement
 
-                result_number = version_clauses(
-                    requirement.split(except_sign)[0]
-                )
+                result_number = version_clauses(requirement.split(except_sign)[0])
                 if not result_number:
                     # Ignore empty version
                     continue
@@ -415,8 +409,8 @@ def combine_requirements(config):
                     #     version_requirement_upd = version_requirement[0]
                     version_requirement_upd = version_requirement[0]
                     if ".*" in version_requirement_upd:
-                        version_requirement_upd = (
-                            version_requirement_upd.replace(".*", "")
+                        version_requirement_upd = version_requirement_upd.replace(
+                            ".*", ""
                         )
                     try:
                         is_compatible &= iscompatible.iscompatible(
@@ -437,12 +431,8 @@ def combine_requirements(config):
                     for version_requirement in lst_version_requirement:
                         key_require = version_requirement[0]
                         if key_require in lst_replace_special_sign.keys():
-                            key_require = lst_replace_special_sign.get(
-                                key_require
-                            )
-                        filename_1 = dct_requirements_module_filename.get(
-                            key_require
-                        )
+                            key_require = lst_replace_special_sign.get(key_require)
+                        filename_1 = dct_requirements_module_filename.get(key_require)
                         if not filename_1:
                             _logger.error(
                                 f"Cannot find key '{key_require}' into list of requirements."
@@ -450,10 +440,7 @@ def combine_requirements(config):
                         else:
                             if priority_filename_requirement in filename_1:
                                 erplibre_value = version_requirement[0]
-                            elif (
-                                second_priority_filename_requirement
-                                in filename_1
-                            ):
+                            elif second_priority_filename_requirement in filename_1:
                                 odoo_value = version_requirement[0]
 
                     if erplibre_value:
@@ -462,17 +449,14 @@ def combine_requirements(config):
                         )
                         result = erplibre_value
                     elif odoo_value:
-                        str_result_choose = (
-                            f"Select {odoo_value} because from Odoo"
-                        )
+                        str_result_choose = f"Select {odoo_value} because from Odoo"
                         result = odoo_value
                     else:
                         result = highest_value[0]
                         str_result_choose = f"Select highest value {result}"
                     str_versions = " VS ".join(
                         [
-                            f"{a[0]} from"
-                            f" {dct_requirements_module_filename.get(a[0])}"
+                            f"{a[0]} from {dct_requirements_module_filename.get(a[0])}"
                             for a in lst_version_requirement
                         ]
                     )
@@ -527,13 +511,9 @@ def sorted_dependency_poetry(pyproject_filename):
         if poetry:
             dependencies = poetry.get("dependencies")
             python_dependency = ("python", dependencies.get("python", ""))
-            lst_dependency = [
-                (k, v) for k, v in dependencies.items() if k != "python"
-            ]
+            lst_dependency = [(k, v) for k, v in dependencies.items() if k != "python"]
             lst_dependency = sorted(lst_dependency, key=lambda tup: tup[0])
-            poetry["dependencies"] = OrderedDict(
-                [python_dependency] + lst_dependency
-            )
+            poetry["dependencies"] = OrderedDict([python_dependency] + lst_dependency)
 
     # Rewrite pyproject.toml
     with open(pyproject_filename, "w") as f:
@@ -561,9 +541,7 @@ def delete_dependency_poetry(pyproject_filename):
 
 
 def get_manifest_external_dependencies(config, dct_requirements, lst_sign):
-    lst_manifest_file = get_lst_manifest_py(
-        config, ignore_dir_startswith=["script/"]
-    )
+    lst_manifest_file = get_lst_manifest_py(config, ignore_dir_startswith=["script/"])
     print(f"Find {len(lst_manifest_file)} manifest.py files.")
     lst_dct_ext_depend = []
     for manifest_file in lst_manifest_file:
@@ -635,24 +613,18 @@ def apply_marker_variants(pyproject_filename, build_dependency_filename):
 
     with open(pyproject_filename, "r") as f:
         dct_pyproject = toml.load(f)
-    dependencies = (
-        dct_pyproject.get("tool", {}).get("poetry", {}).get("dependencies")
-    )
+    dependencies = dct_pyproject.get("tool", {}).get("poetry", {}).get("dependencies")
     if not dependencies:
         return False
 
     has_changed = False
     for name, lst_branch in dct_variant.items():
-        key = next(
-            (k for k in dependencies if k.lower() == name.lower()), None
-        )
+        key = next((k for k in dependencies if k.lower() == name.lower()), None)
         if not key:
             continue
         dependencies[key] = lst_branch
         has_changed = True
-        str_branch = ", ".join(
-            f"{d['version']} si {d['markers']}" for d in lst_branch
-        )
+        str_branch = ", ".join(f"{d['version']} si {d['markers']}" for d in lst_branch)
         print(f"Décline '{key}' par marqueur : {str_branch}.")
 
     if has_changed:
@@ -745,9 +717,7 @@ def get_list_ignored():
         f"./requirement/ignore_requirements.{odoo_erplibre_version}.txt"
     )
     with open(ignore_requirement_file, "r") as f:
-        lst_ignore_requirements = [
-            a.strip() for a in f.readlines() if a.strip()
-        ]
+        lst_ignore_requirements = [a.strip() for a in f.readlines() if a.strip()]
     return lst_ignore_requirements, ignore_requirement_file
 
 
@@ -816,9 +786,7 @@ def main():
 
     poetry_default_lock_path = "./poetry.lock"
     pyproject_toml_filename = ""
-    poetry_target_lock_path = (
-        f"./requirement/poetry.{config.set_version_erplibre}.lock"
-    )
+    poetry_target_lock_path = f"./requirement/poetry.{config.set_version_erplibre}.lock"
 
     pyproject_before = None
     if not config.dry:
@@ -868,9 +836,7 @@ def main():
                     )
                     sys.exit(1)
         if config.force:
-            restore_lock_link(
-                poetry_default_lock_path, poetry_target_lock_path
-            )
+            restore_lock_link(poetry_default_lock_path, poetry_target_lock_path)
 
 
 if __name__ == "__main__":

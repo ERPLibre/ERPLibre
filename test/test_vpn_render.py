@@ -21,9 +21,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.vpn import profiles
 from script.vpn.drivers import base
@@ -141,9 +139,7 @@ class RenderedFiles(unittest.TestCase):
         module = "script.vpn.drivers.l2tp_ipsec"
         with (
             patch(f"{module}.netlink_family_available", return_value=True),
-            patch.object(
-                runner, "cmd", return_value=(0, "established successfully")
-            ),
+            patch.object(runner, "cmd", return_value=(0, "established successfully")),
             patch.object(runner, "write", return_value=0),
             patch.object(runner, "block", return_value=False),
             patch.object(runner, "mkdir", return_value=0),
@@ -152,9 +148,7 @@ class RenderedFiles(unittest.TestCase):
             patch(f"{module}.resolve", return_value="203.0.113.9"),
             patch(f"{module}.ppp_interfaces", return_value=set()),
             patch(f"{module}.wait_for_new_interface", return_value="ppp0"),
-            patch(
-                f"{module}.wait_for_interface_address", return_value=[]
-            ) as attente,
+            patch(f"{module}.wait_for_interface_address", return_value=[]) as attente,
         ):
             self.assertFalse(driver.up(runner))
         attente.assert_called_once()
@@ -203,9 +197,7 @@ class RenderedFiles(unittest.TestCase):
         body = _driver().xl2tpd_conf_body()
         self.assertIn("[lac erplibre-acme]", body)
         self.assertIn("lns = 127.0.0.1", body)
-        self.assertIn(
-            "pppoptfile = /dev/shm/erplibre-vpn/acme/ppp.options", body
-        )
+        self.assertIn("pppoptfile = /dev/shm/erplibre-vpn/acme/ppp.options", body)
 
 
 class TheOrderOfTheMountingPlan(unittest.TestCase):
@@ -239,9 +231,7 @@ class TheOrderOfTheMountingPlan(unittest.TestCase):
         secrets, sinon le refus arrive du noyau et ressort trois étages
         plus loin en « no shared key found »."""
         plan = self._plan(apparmor=True)
-        regle = next(
-            i for i, c in enumerate(plan) if "apparmor_parser -r" in c
-        )
+        regle = next(i for i, c in enumerate(plan) if "apparmor_parser -r" in c)
         # À blanc, charon est réputé déjà lancé : le plan recharge au lieu
         # de démarrer, et « rereadsecrets » est le moment où charon lit nos
         # secrets. C'est lui qui doit venir après la règle.
@@ -254,9 +244,7 @@ class TheOrderOfTheMountingPlan(unittest.TestCase):
         configuration parfaitement valide."""
         plan = self._plan()
         attente = next(i for i, c in enumerate(plan) if "statusall" in c)
-        montee = next(
-            i for i, c in enumerate(plan) if "ipsec up erplibre-" in c
-        )
+        montee = next(i for i, c in enumerate(plan) if "ipsec up erplibre-" in c)
         self.assertLess(attente, montee)
 
     def test_a_busy_l2tp_port_stops_the_plan(self):
@@ -266,10 +254,7 @@ class TheOrderOfTheMountingPlan(unittest.TestCase):
         « disable --now » n'arrête pas toujours."""
         driver = _driver()
         runner = Runner(dry_run=False, quiet=True)
-        occupe = (
-            "UNCONN 0 0 0.0.0.0:1701 0.0.0.0:*"
-            ' users:(("xl2tpd",pid=1234,fd=5))'
-        )
+        occupe = 'UNCONN 0 0 0.0.0.0:1701 0.0.0.0:* users:(("xl2tpd",pid=1234,fd=5))'
         # Sans terminal, le correctif proposé est refusé d'office : le test
         # ne pose donc aucune question, qu'on le lance d'un terminal ou non.
         with (
@@ -346,13 +331,9 @@ class NotSawingOffTheBranchYouSitOn(unittest.TestCase):
         """Elles sont plusieurs : l'état en garde une par ligne."""
         driver = _driver(default_route=True, routes=[])
         runner = _dry_runner(driver)
-        with patch.object(
-            driver, "read_state", return_value="1.2.3.4/32\n5.6.7.8/32"
-        ):
+        with patch.object(driver, "read_state", return_value="1.2.3.4/32\n5.6.7.8/32"):
             driver.down(runner)
-        joined = " ".join(
-            op.get("cmd", "") for op in runner.ops if op["kind"] == "cmd"
-        )
+        joined = " ".join(op.get("cmd", "") for op in runner.ops if op["kind"] == "cmd")
         self.assertIn("ip route del 1.2.3.4/32", joined)
         self.assertIn("ip route del 5.6.7.8/32", joined)
 
@@ -390,9 +371,7 @@ class WhenTheToolKnowsTheFixItOffersIt(unittest.TestCase):
         runner.cmd = cmd
         return runner
 
-    TENU = (
-        'UNCONN 0 0 0.0.0.0:1701 0.0.0.0:* users:(("xl2tpd",pid=12314,fd=3))'
-    )
+    TENU = 'UNCONN 0 0 0.0.0.0:1701 0.0.0.0:* users:(("xl2tpd",pid=12314,fd=3))'
 
     def test_it_offers_to_stop_xl2tpd_then_carries_on(self):
         driver = _driver()
@@ -509,8 +488,7 @@ class WhenTheToolKnowsTheFixItOffersIt(unittest.TestCase):
         que le blocage : on le nomme, et on s'arrête là."""
         driver = _driver()
         autre = (
-            "UNCONN 0 0 0.0.0.0:1701 0.0.0.0:*"
-            ' users:(("un-autre-truc",pid=999,fd=3))'
+            'UNCONN 0 0 0.0.0.0:1701 0.0.0.0:* users:(("un-autre-truc",pid=999,fd=3))'
         )
         runner = self._runner([autre])
         with (
@@ -552,9 +530,7 @@ class WhenTheToolKnowsTheFixItOffersIt(unittest.TestCase):
         applique = []
         runner.cmd = lambda *a, **k: applique.append(a) or (0, "")
         with patch("sys.stdin.isatty", return_value=False):
-            self.assertFalse(
-                runner.propose("essai", "systemctl stop quelque-chose")
-            )
+            self.assertFalse(runner.propose("essai", "systemctl stop quelque-chose"))
         self.assertEqual(applique, [])
 
     def test_dry_run_only_announces_the_fix(self):
@@ -605,9 +581,7 @@ class SecretsStayOffTheCommandLine(unittest.TestCase):
         runner = _dry_runner(driver)
         driver.up(runner)
         for op in runner.ops:
-            content = (
-                op.get("stdin") if op["kind"] == "cmd" else op.get("content")
-            )
+            content = op.get("stdin") if op["kind"] == "cmd" else op.get("content")
             if not content:
                 continue
             leaks = [s for s in (PSK, PPP_PASSWORD) if s in content]
@@ -664,9 +638,7 @@ class DownOrder(unittest.TestCase):
         driver = _driver()
         runner = _dry_runner(driver)
         driver.down(runner)
-        commands = [
-            op.get("cmd", "") + op.get("path", "") for op in runner.ops
-        ]
+        commands = [op.get("cmd", "") + op.get("path", "") for op in runner.ops]
         read_secrets = next(
             i for i, c in enumerate(commands) if "cat /etc/ipsec.secrets" in c
         )
@@ -791,9 +763,7 @@ class WhatTheKernelGivesAndWhatOnlyARebootGivesBack(unittest.TestCase):
 
     def _kernel(self, driver, features, stale):
         driver.kernel_features = features
-        return patch(
-            "script.vpn.drivers.base.stale_kernel", return_value=stale
-        )
+        return patch("script.vpn.drivers.base.stale_kernel", return_value=stale)
 
     def test_netlink_route_answers_on_any_linux(self):
         """La sonde n'exige aucun droit : elle ouvre et referme."""
@@ -868,9 +838,7 @@ class WhatTheKernelGivesAndWhatOnlyARebootGivesBack(unittest.TestCase):
         driver = _driver()
         runner = Runner(dry_run=False, quiet=True)
         lancees = []
-        runner.cmd = lambda label, command, **k: (
-            lancees.append(command) or (0, "")
-        )
+        runner.cmd = lambda label, command, **k: lancees.append(command) or (0, "")
         with (
             self._kernel(driver, (self.ABSENT,), "1.2.2-vieux"),
             patch("sys.stdin.isatty", return_value=True),
@@ -883,9 +851,7 @@ class WhatTheKernelGivesAndWhatOnlyARebootGivesBack(unittest.TestCase):
         driver = _driver()
         runner = Runner(dry_run=False, quiet=True)
         lancees = []
-        runner.cmd = lambda label, command, **k: (
-            lancees.append(command) or (0, "")
-        )
+        runner.cmd = lambda label, command, **k: lancees.append(command) or (0, "")
         with (
             self._kernel(driver, (self.ABSENT,), "1.2.2-vieux"),
             patch("sys.stdin.isatty", return_value=False),
@@ -929,9 +895,7 @@ class WhatTheKernelGivesAndWhatOnlyARebootGivesBack(unittest.TestCase):
         ):
             self.assertFalse(driver.up(runner))
         touches = [
-            op
-            for op in runner.ops
-            if "/etc" in op.get("cmd", "") + op.get("path", "")
+            op for op in runner.ops if "/etc" in op.get("cmd", "") + op.get("path", "")
         ]
         self.assertEqual(touches, [])
         self.assertTrue(runner.failures)

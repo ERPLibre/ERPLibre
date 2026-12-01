@@ -92,9 +92,7 @@ VENDOR_NVIDIA = "0x10de"
 
 NVIDIA_TIMEOUT = 5
 NMCLI_TIMEOUT = 5
-NVIDIA_FIELDS = (
-    "index,name,utilization.gpu,memory.used,memory.total,temperature.gpu"
-)
+NVIDIA_FIELDS = "index,name,utilization.gpu,memory.used,memory.total,temperature.gpu"
 # temperature.gpu.tlimit n'existe que sur les pilotes récents : un pilote
 # qui ne le connaît pas refuse la requête entière, refaite sans lui.
 NVIDIA_QUERY = (
@@ -333,8 +331,7 @@ def physical_ifaces(names, sys="/sys"):
     return [
         n
         for n in names
-        if n != "lo"
-        and os.path.exists(os.path.join(sys, "class", "net", n, "device"))
+        if n != "lo" and os.path.exists(os.path.join(sys, "class", "net", n, "device"))
     ]
 
 
@@ -508,9 +505,7 @@ def drm_cards(sys="/sys"):
         key=lambda n: int(n[4:]),
     ):
         dossier = os.path.join(base, nom)
-        vendeur = (
-            _read(os.path.join(dossier, "device", "vendor")) or ""
-        ).strip()
+        vendeur = (_read(os.path.join(dossier, "device", "vendor")) or "").strip()
         cartes.append((dossier, vendeur))
     return cartes
 
@@ -703,17 +698,13 @@ def parse_nvidia_csv(text):
         crit = temp + ecart if temp is not None and ecart else None
         if crit is None or not TEMP_MIN < crit <= TEMP_MAX:
             crit = TEMP_CRIT_DEFAULT
-        res.append(
-            metric(_ident("gpu", device), "gpu", "GPU", occupe, device=device)
-        )
+        res.append(metric(_ident("gpu", device), "gpu", "GPU", occupe, device=device))
         res.append(
             metric(
                 _ident("gpu_mem", device),
                 "gpu_mem",
                 "VRAM",
-                utilise * 1024 * 1024
-                if utilise is not None and total
-                else None,
+                utilise * 1024 * 1024 if utilise is not None and total else None,
                 0,
                 (total or 0) * 1024 * 1024,
                 "B",
@@ -774,9 +765,7 @@ def internet_metric(run=None, timeout=NMCLI_TIMEOUT, which=shutil.which):
     code, sortie = (run or _run)(NMCLI_CONNECTIVITY, timeout)
     etat = (sortie or "").strip().lower() if code == 0 else ""
     texte, valeur = CONNECTIVITY.get(etat, ("N/A", None))
-    return metric(
-        "internet", "internet", "WEB", valeur, text=texte, state=etat
-    )
+    return metric("internet", "internet", "WEB", valeur, text=texte, state=etat)
 
 
 # ------------------------------------------------------------------ #
@@ -834,9 +823,7 @@ class Sampler:
         temp = cpu_temperature(self.sys)
         if temp is not None:
             res.append(
-                metric(
-                    "cpu_temp", "cpu_temp", "TEMP", temp[0], 0, temp[1], "°C"
-                )
+                metric("cpu_temp", "cpu_temp", "TEMP", temp[0], 0, temp[1], "°C")
             )
         res.extend(gpu_metrics(self.sys))
         self._t = maintenant
@@ -859,9 +846,7 @@ class Sampler:
         total = info.get("SwapTotal")
         if total:
             libre = info.get("SwapFree", total)
-            res.append(
-                metric("swap", "swap", "SWAP", total - libre, 0, total, "B")
-            )
+            res.append(metric("swap", "swap", "SWAP", total - libre, 0, total, "B"))
         return res
 
     def _disk_usage(self):
@@ -894,14 +879,10 @@ class Sampler:
             avant = self._disks.get(nom)
             device = nom if len(disques) > 1 else ""
             if avant is None or dt <= 0:
-                res.append(
-                    metric(f"io:{nom}", "io", "IO", None, device=device)
-                )
+                res.append(metric(f"io:{nom}", "io", "IO", None, device=device))
                 continue
             occupe = max(0.0, min(100.0, (ticks - avant[0]) / (dt * 10.0)))
-            debit = (
-                max(0, (lus - avant[1]) + (ecrits - avant[2])) * SECTOR / dt
-            )
+            debit = max(0, (lus - avant[1]) + (ecrits - avant[2])) * SECTOR / dt
             res.append(
                 metric(
                     f"io:{nom}",
@@ -929,9 +910,7 @@ class Sampler:
         avant = self._net if iface == self._iface else None
         self._iface, self._net = iface, cur
         if cur is None or avant is None or dt <= 0:
-            return [
-                metric("net", "net", "NET", None, unit="B/s", device=iface)
-            ]
+            return [metric("net", "net", "NET", None, unit="B/s", device=iface)]
         rx = max(0, cur[0] - avant[0]) / dt
         tx = max(0, cur[1] - avant[1]) / dt
         valeur = max(rx, tx)

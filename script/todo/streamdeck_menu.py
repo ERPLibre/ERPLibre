@@ -64,11 +64,7 @@ class StreamDeckMenuMixin:
                     "Suggested GNOME extensions - Install the developer set"
                 )
             },
-            {
-                "prompt_description": t(
-                    "Uninstall everything (extension included)"
-                )
-            },
+            {"prompt_description": t("Uninstall everything (extension included)")},
             {"section": t("Stream Deck (office tool)")},
             {
                 "prompt_description": t(
@@ -76,46 +72,22 @@ class StreamDeckMenuMixin:
                 )
             },
             {"prompt_description": t("Uninstall the Stream Deck level")},
-            {
-                "prompt_description": t(
-                    "Service - Start, stop, restart, live log"
-                )
-            },
+            {"prompt_description": t("Service - Start, stop, restart, live log")},
             {"section": t("Deck settings")},
-            {
-                "prompt_description": t(
-                    "Deck program - Tiler, controller or none"
-                )
-            },
+            {"prompt_description": t("Deck program - Tiler, controller or none")},
             {"prompt_description": t("Autostart - Enable or disable")},
             {
                 "prompt_description": t(
                     "Plugins on/off - Enable or disable deck plugins"
                 )
             },
-            {
-                "prompt_description": t(
-                    "Session refresh - Period of the session pages"
-                )
-            },
+            {"prompt_description": t("Session refresh - Period of the session pages")},
             {"section": t("State")},
-            {
-                "prompt_description": t(
-                    "Status - What is installed and what runs"
-                )
-            },
-            {
-                "prompt_description": t(
-                    "Diagnosis - What is wrong and how to fix it"
-                )
-            },
+            {"prompt_description": t("Status - What is installed and what runs")},
+            {"prompt_description": t("Diagnosis - What is wrong and how to fix it")},
             {"section": t("Games")},
             {"prompt_description": t("Games - Stream Deck games")},
-            {
-                "prompt_description": t(
-                    "Games on/off - Enable or disable the games"
-                )
-            },
+            {"prompt_description": t("Games on/off - Enable or disable the games")},
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -239,8 +211,7 @@ class StreamDeckMenuMixin:
         if pilote and pilote["locked"] and changer(pilote["locked"]):
             print(
                 t(
-                    "Setting locked by Odoo ({destination}):"
-                    " it will be offered again."
+                    "Setting locked by Odoo ({destination}): it will be offered again."
                 ).replace("{destination}", pilote["destination"])
             )
 
@@ -254,11 +225,7 @@ class StreamDeckMenuMixin:
             lignes = {service.CONFIG_LINES[cle] for cle in verrous}
             return service.settings_change(
                 chemin,
-                {
-                    ligne: valeur
-                    for ligne, valeur in updates.items()
-                    if ligne in lignes
-                },
+                {ligne: valeur for ligne, valeur in updates.items() if ligne in lignes},
             )
 
         cls._streamdeck_warn_locked(changer)
@@ -363,14 +330,10 @@ class StreamDeckMenuMixin:
             if actuel in service.GAMES_VALUES
             else None
         )
-        choix = self._streamdeck_choice(
-            f"{t('Games:')} {affiche}", libelles, defaut
-        )
+        choix = self._streamdeck_choice(f"{t('Games:')} {affiche}", libelles, defaut)
         if choix is None:
             return
-        if choix == actuel or not self._streamdeck_write(
-            chemin, {"GAMES": choix}
-        ):
+        if choix == actuel or not self._streamdeck_write(chemin, {"GAMES": choix}):
             print(t("Unchanged."))
             return
         print(f"{t('Games:')} {connus[choix]}")
@@ -407,9 +370,7 @@ class StreamDeckMenuMixin:
             coupes = [c for c in coupes if c != choix]
         else:
             coupes.append(choix)
-        if not self._streamdeck_write(
-            chemin, {"DECK_PLUGINS_OFF": ",".join(coupes)}
-        ):
+        if not self._streamdeck_write(chemin, {"DECK_PLUGINS_OFF": ",".join(coupes)}):
             print(t("Unchanged."))
             return
         etat = t("on") if choix not in coupes else t("off")
@@ -453,9 +414,7 @@ class StreamDeckMenuMixin:
                 .replace("{haut}", f"{haut:g}")
             )
             return
-        if not self._streamdeck_write(
-            chemin, {"DECK_SESSION_REFRESH_SEC": reponse}
-        ):
+        if not self._streamdeck_write(chemin, {"DECK_SESSION_REFRESH_SEC": reponse}):
             print(t("Unchanged."))
             return
         print(f"{t('Session refresh:')} {reponse} s")
@@ -515,11 +474,7 @@ class StreamDeckMenuMixin:
         joué par ssh dans une VM, reste tel quel.
         """
         gestionnaire = next(
-            (
-                cle
-                for binaire, cle in GESTIONNAIRES_PAQUETS
-                if shutil.which(binaire)
-            ),
+            (cle for binaire, cle in GESTIONNAIRES_PAQUETS if shutil.which(binaire)),
             None,
         )
         print(t("Suggested GNOME extensions"))
@@ -528,9 +483,7 @@ class StreamDeckMenuMixin:
         else:
             paquets = " ".join(self._QEMU_GNOME_EXT_PKGS[gestionnaire])
             print(f"  {t('Packages')} ({gestionnaire}) : {paquets}")
-        print(
-            f"  extensions.gnome.org : {' '.join(self._QEMU_GNOME_EXT_UUIDS)}"
-        )
+        print(f"  extensions.gnome.org : {' '.join(self._QEMU_GNOME_EXT_UUIDS)}")
         if gestionnaire is not None:
             print(t("sudo asks for its password before installing."))
         if not self._is_yes(input(t("Confirm? (y/N): "))):
@@ -559,9 +512,7 @@ class StreamDeckMenuMixin:
             ),
         )
         if commande is not None:
-            self.execute.exec_command_live(
-                commande, source_erplibre=False, recap=False
-            )
+            self.execute.exec_command_live(commande, source_erplibre=False, recap=False)
 
     # -------------------------------------------------------------- #
     # Questions de l'installation Stream Deck
@@ -598,8 +549,7 @@ class StreamDeckMenuMixin:
         )
         options = [f"--deck-program={programme}"]
         demande = t(
-            "Start the deck program at login and when the deck is plugged in?"
-            " (y/N): "
+            "Start the deck program at login and when the deck is plugged in? (y/N): "
         )
         if self._is_yes(input(demande)):
             options.append("--autostart")

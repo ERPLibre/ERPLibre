@@ -36,9 +36,7 @@ def fini(code=0, sortie=""):
 
 class Migration(unittest.TestCase):
     def setUp(self):
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
         self.upgrade = TodoUpgrade.__new__(TodoUpgrade)
         self.upgrade.dct_progression = {}
@@ -126,9 +124,7 @@ class TestBibliotheque(Execution):
         self.assertNotIn(pg_state.COMMANDE_REDEMARRER, sortie)
 
     def test_a_success_says_nothing(self):
-        _, sortie = self.lancer(
-            ['could not load library "x.so"'], [0], get_output=True
-        )
+        _, sortie = self.lancer(['could not load library "x.so"'], [0], get_output=True)
         self.assertEqual(sortie, "")
 
 
@@ -173,9 +169,7 @@ class TestNotNullPostgresql18(Execution):
 
     def test_without_its_signature_nothing_runs(self):
         self.upgrade.todo_upgrade_execute = mock.Mock()
-        self.assertFalse(
-            self.upgrade.reparer_not_null_postgresql_18("db", ["autre"])
-        )
+        self.assertFalse(self.upgrade.reparer_not_null_postgresql_18("db", ["autre"]))
         self.upgrade.todo_upgrade_execute.assert_not_called()
 
     def test_its_signature_runs_the_fix_on_the_database(self):
@@ -184,13 +178,10 @@ class TestNotNullPostgresql18(Execution):
         )
         with redirect_stdout(io.StringIO()):
             self.assertTrue(
-                self.upgrade.reparer_not_null_postgresql_18(
-                    "db", [self.SIGNATURE]
-                )
+                self.upgrade.reparer_not_null_postgresql_18("db", [self.SIGNATURE])
             )
         requete, correctif = [
-            appel.args[0]
-            for appel in self.upgrade.todo_upgrade_execute.call_args_list
+            appel.args[0] for appel in self.upgrade.todo_upgrade_execute.call_args_list
         ]
         self.assertIn(todo_upgrade.CONTRAINTE_PG18, requete)
         self.assertIn("-w", requete)
@@ -200,9 +191,7 @@ class TestNotNullPostgresql18(Execution):
     def test_without_the_constraint_nothing_is_rerun(self):
         # La signature sans la contrainte : le correctif ne changerait
         # rien, relancer ne ferait que refaire le même échec.
-        self.upgrade.todo_upgrade_execute = mock.Mock(
-            return_value=(0, "q", ["0"])
-        )
+        self.upgrade.todo_upgrade_execute = mock.Mock(return_value=(0, "q", ["0"]))
         self.assertFalse(
             self.upgrade.reparer_not_null_postgresql_18(
                 "db", ['relation "discuss_channel" does not exist']

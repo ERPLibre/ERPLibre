@@ -40,8 +40,7 @@ class LesChemins(unittest.TestCase):
             service.settings_path(env),
         )
         self.assertEqual(
-            "/exemple/maison/.config/systemd/user/"
-            "erplibre-home-streamdeck.service",
+            "/exemple/maison/.config/systemd/user/erplibre-home-streamdeck.service",
             service.unit_path(env),
         )
 
@@ -99,17 +98,13 @@ class LaLecture(unittest.TestCase):
         for contenu in contenus:
             with self.subTest(contenu=contenu):
                 with tempfile.TemporaryDirectory() as dossier:
-                    chemin = Path(
-                        dossier, ".config/erplibre-home/streamdeck.conf"
-                    )
+                    chemin = Path(dossier, ".config/erplibre-home/streamdeck.conf")
                     chemin.parent.mkdir(parents=True)
                     if isinstance(contenu, str):
                         contenu = contenu.encode("utf-8")
                     chemin.write_bytes(contenu)
                     env = {
-                        k: v
-                        for k, v in os.environ.items()
-                        if k != "XDG_CONFIG_HOME"
+                        k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"
                     }
                     env.update(
                         {"HOME": dossier, "BIB": str(BIBLIOTHEQUE)},
@@ -128,9 +123,7 @@ class LaLecture(unittest.TestCase):
                             timeout=30,
                         )
                         self.assertEqual(0, fini.returncode, fini.stderr)
-                        lu[cle] = fini.stdout.decode(errors="replace").rstrip(
-                            "\n"
-                        )
+                        lu[cle] = fini.stdout.decode(errors="replace").rstrip("\n")
                     self.assertEqual(
                         lu,
                         service.read_settings(str(chemin)),
@@ -144,9 +137,7 @@ class LesJeux(unittest.TestCase):
     def shell(self, contenu, env=None):
         with tempfile.TemporaryDirectory() as dossier:
             base = Path(dossier)
-            environ = {
-                k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"
-            }
+            environ = {k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"}
             environ.update({"HOME": dossier, "BIB": str(BIBLIOTHEQUE)})
             environ.update(env or {})
             conf = (
@@ -160,8 +151,7 @@ class LesJeux(unittest.TestCase):
                 [
                     "bash",
                     "-c",
-                    '. "$BIB"; deck_games_enabled; echo "rc=$?";'
-                    " deck_games_message",
+                    '. "$BIB"; deck_games_enabled; echo "rc=$?"; deck_games_message',
                 ],
                 capture_output=True,
                 text=True,
@@ -215,9 +205,7 @@ class LaPeriodeDeRafraichissement(unittest.TestCase):
             if contenu is not None:
                 conf.parent.mkdir(parents=True)
                 conf.write_bytes(contenu.encode("utf-8"))
-            environ = {
-                k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"
-            }
+            environ = {k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"}
             environ.update({"HOME": dossier, "BIB": str(BIBLIOTHEQUE)})
             fini = subprocess.run(
                 ["bash", "-c", '. "$BIB"; deck_session_refresh_sec'],
@@ -282,9 +270,7 @@ class LesPluginsCoupes(unittest.TestCase):
             if contenu is not None:
                 conf.parent.mkdir(parents=True)
                 conf.write_bytes(contenu.encode("utf-8"))
-            environ = {
-                k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"
-            }
+            environ = {k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"}
             environ.update({"HOME": dossier, "BIB": str(BIBLIOTHEQUE)})
             fini = subprocess.run(
                 ["bash", "-c", '. "$BIB"; deck_plugins_off'],
@@ -384,9 +370,7 @@ class LEcriture(unittest.TestCase):
                     service.write_settings(str(copie), maj)
                     ecrit = copie.read_bytes().decode("utf-8")
                     env = {
-                        k: v
-                        for k, v in os.environ.items()
-                        if k != "XDG_CONFIG_HOME"
+                        k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"
                     }
                     env.update(
                         {
@@ -421,8 +405,7 @@ class LEcriture(unittest.TestCase):
         avant = commentaire + b"DECK_PROGRAM=tiler\nEXEMPLE=\xe9\n"
         maj = {"DECK_PROGRAM": "none", "RESTART_AFTER_GAME": "no"}
         attendu = (
-            commentaire
-            + b"DECK_PROGRAM=none\nEXEMPLE=\xe9\nRESTART_AFTER_GAME=no\n"
+            commentaire + b"DECK_PROGRAM=none\nEXEMPLE=\xe9\nRESTART_AFTER_GAME=no\n"
         )
         with tempfile.TemporaryDirectory() as dossier:
             chemin = Path(dossier, "streamdeck.conf")
@@ -437,9 +420,7 @@ class LEcriture(unittest.TestCase):
             mtime = chemin.stat().st_mtime_ns
             self.assertFalse(service.write_settings(str(chemin), maj))
             self.assertEqual(mtime, chemin.stat().st_mtime_ns)
-            env = {
-                k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"
-            }
+            env = {k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"}
             env.update(
                 {
                     "HOME": dossier,
@@ -472,14 +453,10 @@ class LaCommande(unittest.TestCase):
         )
 
     def test_a_missing_command_gives_none(self):
-        self.assertEqual(
-            (None, ""), service.run_command(["/exemple/commande-absente"])
-        )
+        self.assertEqual((None, ""), service.run_command(["/exemple/commande-absente"]))
 
     def test_a_timeout_gives_none(self):
-        self.assertEqual(
-            (None, ""), service.run_command(["sleep", "5"], timeout=0.2)
-        )
+        self.assertEqual((None, ""), service.run_command(["sleep", "5"], timeout=0.2))
 
     def test_the_command_gets_the_user_bus_fallback(self):
         with (
@@ -518,9 +495,7 @@ class LeBusUtilisateur(unittest.TestCase):
         prise.bind(os.path.join(self.runtime, "bus"))
 
     def env(self, environ):
-        return service.user_bus_env(
-            environ, runtime_root=self.racine, uid=self.UID
-        )
+        return service.user_bus_env(environ, runtime_root=self.racine, uid=self.UID)
 
     def test_both_missing_are_taken_from_the_runtime_dir(self):
         self.bus()

@@ -124,9 +124,7 @@ class ConcurrenceCase(unittest.IsolatedAsyncioTestCase):
         os.environ["HOME"] = self.fake_home.name
         self.tmp = tempfile.TemporaryDirectory()
         self.account = account_from_preset("perso", "moi@x.ca", "generic")
-        self.store = Store(
-            self.account, mode="clear", base=Path(self.tmp.name)
-        )
+        self.store = Store(self.account, mode="clear", base=Path(self.tmp.name))
         self.store.open()
         self.inbox = self.store.upsert_folder("INBOX", "Boîte", "inbox")
         self.store.upsert_folder("Trash", "Corbeille", "trash")
@@ -275,9 +273,7 @@ class TestEveryGestureSurvivesADeadLink(ConcurrenceCase):
             await app.workers.wait_for_complete()
             await pilot.pause()
             self.assertEqual(len(self.ouvertures), 1)
-            self.assertEqual(
-                [m.uid for m in self.store.list_messages(self.inbox)], []
-            )
+            self.assertEqual([m.uid for m in self.store.list_messages(self.inbox)], [])
 
     async def test_the_new_link_is_the_one_used_afterwards(self):
         """Rouvrir sans donner le lien neuf au moteur laisserait le geste

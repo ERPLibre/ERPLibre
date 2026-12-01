@@ -14,8 +14,7 @@ LOGO_ASCII_FILE = "./script/todo/logo_ascii.txt"
 
 logging.basicConfig(
     format=(
-        "%(asctime)s,%(msecs)d %(levelname)-8s [%(filename)s:%(lineno)d]"
-        " %(message)s"
+        "%(asctime)s,%(msecs)d %(levelname)-8s [%(filename)s:%(lineno)d] %(message)s"
     ),
     datefmt="%Y-%m-%d:%H:%M:%S",
     level=logging.INFO,
@@ -107,14 +106,8 @@ class ConfigFile:
             result[k] = v.copy() if isinstance(v, dict) else v
 
         for k, v in src.items():
-            if (
-                k in result
-                and isinstance(result[k], dict)
-                and isinstance(v, dict)
-            ):
-                result[k] = self.deep_merge_with_lists(
-                    result[k], v, list_strategy
-                )
+            if k in result and isinstance(result[k], dict) and isinstance(v, dict):
+                result[k] = self.deep_merge_with_lists(result[k], v, list_strategy)
             elif (
                 k in result
                 and isinstance(result[k], list)

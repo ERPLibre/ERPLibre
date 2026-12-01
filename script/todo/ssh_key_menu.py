@@ -65,9 +65,7 @@ class SshKeyMenuMixin:
             return
         defaut = commentaire_par_defaut()
         commentaire = (
-            input(
-                f"💬 {t('Comment of the key (default: %s): ') % defaut}"
-            ).strip()
+            input(f"💬 {t('Comment of the key (default: %s): ') % defaut}").strip()
             or defaut
         )
         commande = commande_ssh_keygen(chemin, type_cle, commentaire)
@@ -116,9 +114,7 @@ class SshKeyMenuMixin:
         chemin = os.path.abspath(os.path.expanduser(reponse or defaut))
         if os.path.isdir(chemin):
             chemin = os.path.join(chemin, nom)
-        existants = [
-            p for p in (chemin, f"{chemin}.pub") if os.path.lexists(p)
-        ]
+        existants = [p for p in (chemin, f"{chemin}.pub") if os.path.lexists(p)]
         if existants:
             print(
                 f"❌ {t('A key already exists here; replacing it would cut the access of the servers that accept it:')}"
@@ -128,9 +124,7 @@ class SshKeyMenuMixin:
             print(t("Give another file name, such as %s.") % f"{chemin}_2")
             return None
         if chemin_commitable(chemin):
-            print(
-                f"❌ {t('Git could commit this file, which holds a private key:')}"
-            )
+            print(f"❌ {t('Git could commit this file, which holds a private key:')}")
             print(f"\t{chemin}")
             return None
         try:

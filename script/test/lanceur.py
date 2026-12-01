@@ -126,9 +126,7 @@ class Element:
     `chemin` désigne ce qu'on lance ; `nom`, s'il est donné, remplace son
     nom de fichier comme clé des durées et des échecs retenus."""
 
-    def __init__(
-        self, chemin, passage=0, passages=1, tranche=None, phase=0, nom=None
-    ):
+    def __init__(self, chemin, passage=0, passages=1, tranche=None, phase=0, nom=None):
         self.chemin = chemin
         # (rang, nombre) quand le fichier tourne en tranches, sinon None.
         self.tranche = tranche
@@ -518,9 +516,7 @@ def ligne(f, delai, unite="tests"):
     etat = f"{DELAI} {delai}s" if f.etat == DELAI else f.etat
     # Un élément qui n'est pas un fichier unittest — un scénario — n'a pas
     # de compte de tests : sa durée le remplace.
-    compte = (
-        f"{f.ran:>5} tests" if unite == "tests" else f"{f.duree:>5.0f} s    "
-    )
+    compte = f"{f.ran:>5} tests" if unite == "tests" else f"{f.duree:>5.0f} s    "
     return "  %-42s %s %-14s %s%s%s" % (
         f.nom,
         compte,
@@ -542,9 +538,7 @@ def restes_temporaires(lanceur):
     )
     if not fautifs:
         return []
-    lignes = [
-        f"  {JAUNE}Temporaires laissés (supprimés par le lanceur) :{FIN}"
-    ]
+    lignes = [f"  {JAUNE}Temporaires laissés (supprimés par le lanceur) :{FIN}"]
     lignes += [f"    {f.nom}  ({f.restes})" for f in fautifs]
     return lignes
 
@@ -619,14 +613,10 @@ def en_ligne(lanceur):
             fil.join(timeout=1)
             for f in lanceur.en_cours():
                 ecoule = f.ecoule()
-                if (
-                    ecoule >= rappel
-                    and ecoule - signale.get(f.nom, 0) >= rappel
-                ):
+                if ecoule >= rappel and ecoule - signale.get(f.nom, 0) >= rappel:
                     signale[f.nom] = ecoule
                     print(
-                        f"  {JAUNE}… {f.nom} en cours depuis"
-                        f" {ecoule:.0f} s{FIN}",
+                        f"  {JAUNE}… {f.nom} en cours depuis {ecoule:.0f} s{FIN}",
                         flush=True,
                     )
     except KeyboardInterrupt:
@@ -695,9 +685,7 @@ def tui(lanceur, titre="Tests unitaires"):
             for f in lanceur.fichiers:
                 for colonne, valeur in zip(colonnes, self._cellules(f)):
                     table.update_cell(f.nom, colonne, valeur)
-            faits = sum(
-                f.etat not in (ATTENTE, EN_COURS) for f in lanceur.fichiers
-            )
+            faits = sum(f.etat not in (ATTENTE, EN_COURS) for f in lanceur.fichiers)
             rouges = sum(f.echoue() for f in lanceur.fichiers)
             ecoule = ecoule_total(lanceur)
             fin = "" if self.fil.is_alive() else " — terminé, q pour quitter"
@@ -800,9 +788,7 @@ def ecrire_junit(lanceur, chemin):
 
     racine = ET.Element("testsuites")
     for f in lanceur.fichiers:
-        suite = ET.SubElement(
-            racine, "testsuite", name=f.nom, time=f"{f.duree:.3f}"
-        )
+        suite = ET.SubElement(racine, "testsuite", name=f.nom, time=f"{f.duree:.3f}")
         comptes = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
         tests = f.tests or [
             {
@@ -820,8 +806,7 @@ def ecrire_junit(lanceur, chemin):
             cas = ET.SubElement(
                 suite,
                 "testcase",
-                classname=f"{os.path.splitext(f.fichier)[0]}"
-                f".{t['classe']}".rstrip("."),
+                classname=f"{os.path.splitext(f.fichier)[0]}.{t['classe']}".rstrip("."),
                 name=t["nom"],
                 time=f"{t['duree']:.3f}",
             )
@@ -840,9 +825,7 @@ def ecrire_junit(lanceur, chemin):
                 ).text = message
         for cle, valeur in comptes.items():
             suite.set(cle, str(valeur))
-    ET.ElementTree(racine).write(
-        chemin, encoding="utf-8", xml_declaration=True
-    )
+    ET.ElementTree(racine).write(chemin, encoding="utf-8", xml_declaration=True)
 
 
 def bilan_des_echecs(fichiers):

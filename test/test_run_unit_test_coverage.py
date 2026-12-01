@@ -70,9 +70,7 @@ class Passage(unittest.TestCase):
         self.d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.d, ignore_errors=True)
         self.cache = os.path.join(self.d, "cache")
-        self.jeu = os.path.join(
-            self.cache, "erplibre", "couverture", "erplibre"
-        )
+        self.jeu = os.path.join(self.cache, "erplibre", "couverture", "erplibre")
 
     def ecrire_test(self, nom, corps):
         chemin = os.path.join(self.d, nom)
@@ -175,11 +173,7 @@ class Passage(unittest.TestCase):
         # SIGTERM pendant la grâce : coverage a écrit ce que le fichier
         # avait exécuté avant d'être tué.
         self.assertGreater(
-            len(
-                self.rapport()["files"]["script/lib_processus.py"][
-                    "executed_lines"
-                ]
-            ),
+            len(self.rapport()["files"]["script/lib_processus.py"]["executed_lines"]),
             0,
         )
 

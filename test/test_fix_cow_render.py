@@ -20,9 +20,7 @@ import os
 import sys
 import unittest
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.odoo.migration import fix_cow_render as cow  # noqa: E402
 
@@ -57,9 +55,7 @@ class TestWhatAChildAsksFor(unittest.TestCase):
         )
 
     def test_a_child_without_xpath_asks_for_nothing(self):
-        self.assertEqual(
-            cow.anchors_wanted("<data><field name='x'/></data>"), []
-        )
+        self.assertEqual(cow.anchors_wanted("<data><field name='x'/></data>"), [])
 
     def test_an_unparsable_arch_asks_for_nothing_rather_than_crashing(self):
         self.assertEqual(cow.anchors_wanted("<data><oops"), [])
@@ -67,14 +63,10 @@ class TestWhatAChildAsksFor(unittest.TestCase):
 
 class TestLocating(unittest.TestCase):
     def test_the_module_has_the_anchor(self):
-        self.assertTrue(
-            cow.locates(ARCH_MODULE, "//t[@t-set='contactus_form_values']")
-        )
+        self.assertTrue(cow.locates(ARCH_MODULE, "//t[@t-set='contactus_form_values']"))
 
     def test_the_copy_does_not(self):
-        self.assertFalse(
-            cow.locates(ARCH_COPIE, "//t[@t-set='contactus_form_values']")
-        )
+        self.assertFalse(cow.locates(ARCH_COPIE, "//t[@t-set='contactus_form_values']"))
 
     def test_an_illegible_expression_counts_as_found(self):
         # Elle ne relève pas de cet outil ; la signaler enverrait réparer
@@ -95,9 +87,7 @@ class TestDanglingCalls(unittest.TestCase):
         )
 
     def test_a_known_template_is_not_reported(self):
-        self.assertNotIn(
-            "website.layout", cow.dangling_calls(ARCH_COPIE, self.CONNUS)
-        )
+        self.assertNotIn("website.layout", cow.dangling_calls(ARCH_COPIE, self.CONNUS))
 
     def test_a_computed_call_is_left_alone(self):
         # Il se résout à l'exécution : on ne peut rien en dire ici.
@@ -115,9 +105,7 @@ class TestRepairingTheAnchor(unittest.TestCase):
             ARCH_COPIE, ARCH_MODULE, "//t[@t-set='contactus_form_values']"
         )
         self.assertIsNotNone(neuf)
-        self.assertTrue(
-            cow.locates(neuf, "//t[@t-set='contactus_form_values']")
-        )
+        self.assertTrue(cow.locates(neuf, "//t[@t-set='contactus_form_values']"))
 
     def test_the_anchor_lands_inside_its_host_not_at_the_root(self):
         # `//t[@t-set='x']` le trouverait n'importe où : ce n'est donc pas
@@ -175,9 +163,7 @@ class TestRepairingTheAnchor(unittest.TestCase):
             "//t[@t-call='website.layout']"
         )[0]
         noms = [e.get("t-set") or e.get("id") for e in hote]
-        self.assertEqual(
-            ["deja_la", "contactus_form_values", "wrap"], noms, neuf
-        )
+        self.assertEqual(["deja_la", "contactus_form_values", "wrap"], noms, neuf)
 
     def test_it_keeps_the_page_written_by_the_customer(self):
         # C'est tout l'enjeu : réinitialiser la vue rendrait la page
@@ -257,9 +243,7 @@ class TestLanguages(unittest.TestCase):
         self.assertEqual(cow.langs_of("<t/>"), {"": "<t/>"})
 
     def test_a_non_string_value_is_ignored(self):
-        self.assertEqual(
-            cow.langs_of({"en_US": "<t/>", "x": 3}), {"en_US": "<t/>"}
-        )
+        self.assertEqual(cow.langs_of({"en_US": "<t/>", "x": 3}), {"en_US": "<t/>"})
 
     def test_the_xpath_of_a_child_is_read_from_any_language(self):
         # Les xpath ne sont pas traduits : n'importe quelle langue suffit.
@@ -315,9 +299,7 @@ class TestTheReport(unittest.TestCase):
         }
 
     def test_a_clean_database_says_so(self):
-        texte = "\n".join(
-            cow.render({"database": "x", "jsonb": True, "views": []}, [])
-        )
+        texte = "\n".join(cow.render({"database": "x", "jsonb": True, "views": []}, []))
         self.assertIn("✅", texte)
 
     def test_it_names_the_view_the_child_and_the_template(self):
@@ -333,9 +315,7 @@ class TestTheReport(unittest.TestCase):
         # épouser une langue.
         gestes = [(1228, "k", "t-call", "website.company_description", "SQL")]
         texte = "\n".join(cow.render(self.rapport(), gestes))
-        self.assertIn(
-            cow.t("Removing a call removes its block from the page."), texte
-        )
+        self.assertIn(cow.t("Removing a call removes its block from the page."), texte)
 
     def test_it_stays_silent_about_blocks_when_nothing_is_removed(self):
         gestes = [(1228, "k", "anchor", "//t", "SQL")]
@@ -380,10 +360,7 @@ class TestItRunsInsideTheMigration(unittest.TestCase):
         import ast
 
         for noeud in ast.walk(ast.parse(self.pilote())):
-            if (
-                isinstance(noeud, ast.FunctionDef)
-                and noeud.name == "repair_cow_render"
-            ):
+            if isinstance(noeud, ast.FunctionDef) and noeud.name == "repair_cow_render":
                 sans_texte = [
                     n
                     for n in noeud.body

@@ -211,9 +211,7 @@ class TestWhatLeavesBySmtp(MailSandboxCase):
         self.assertIn("cache@example.org", self.sent.rcpt_tos)
         self.assertEqual(
             sorted(self.sent.rcpt_tos),
-            sorted(
-                ["alice@example.org", "copie@example.org", "cache@example.org"]
-            ),
+            sorted(["alice@example.org", "copie@example.org", "cache@example.org"]),
         )
 
     def test_the_envelope_sender_is_the_account(self):
@@ -363,9 +361,7 @@ class TestConnectionDroppedMidSync(MailSandboxCase):
         le reste de la boîte utilisable. Ici le refus vient du serveur, pas
         d'une exception que le test aurait injectée."""
         self.imap.folder("INBOX.Archive").deliver(polite(9), uid=9)
-        self.imap.fail(
-            RefuseCommand(b"SELECT", after=1, text=b"Mailbox locked")
-        )
+        self.imap.fail(RefuseCommand(b"SELECT", after=1, text=b"Mailbox locked"))
         with self.assertLogs("script.todo.mail.imap_sync", level="ERROR"):
             report = self.syncer().sync()
         self.assertEqual(report.folders, 2)
@@ -416,9 +412,7 @@ class TestSentCopyLandsOnTheServer(MailSandboxCase):
             without_bcc(self.msg).as_bytes(),
             ["\\Seen"],
         )
-        return Syncer(self.store, self.transport).sync_one(
-            self.account.sent_folder
-        )
+        return Syncer(self.store, self.transport).sync_one(self.account.sent_folder)
 
     def test_the_server_accepted_the_append(self):
         self.file_the_copy()
@@ -449,9 +443,7 @@ class TestSentCopyLandsOnTheServer(MailSandboxCase):
         celui que le serveur a attribué."""
         self.file_the_copy()
         state = self.store.folder_state("INBOX.Sent")
-        stored = {
-            m.subject: m.uid for m in self.store.list_messages(state["id"])
-        }
+        stored = {m.subject: m.uid for m in self.store.list_messages(state["id"])}
         self.assertEqual(stored["Copie classée"], 2)
 
 
@@ -580,9 +572,7 @@ class TestSandboxLifecycle(MailSandboxCase):
         self.imap_server()
         self.imap_server()
         reactors = [
-            th
-            for th in threading.enumerate()
-            if th.name == "mail-sandbox-reactor"
+            th for th in threading.enumerate() if th.name == "mail-sandbox-reactor"
         ]
         self.assertEqual(len(reactors), 1)
 
@@ -722,9 +712,7 @@ class TestTheSandboxSpeaksXOAUTH2(MailSandboxCase):
         client = imaplib.IMAP4("127.0.0.1", sandbox.port)
         self.addCleanup(lambda: client.shutdown())
         with self.assertRaises(imaplib.IMAP4.error):
-            client.authenticate(
-                "XOAUTH2", lambda _: self._chaine(token="pas-le-bon")
-            )
+            client.authenticate("XOAUTH2", lambda _: self._chaine(token="pas-le-bon"))
 
     def test_imap_refuses_the_login_password_as_a_token(self):
         """Les deux secrets ne sont pas interchangeables : le mot de passe
@@ -735,9 +723,7 @@ class TestTheSandboxSpeaksXOAUTH2(MailSandboxCase):
         client = imaplib.IMAP4("127.0.0.1", sandbox.port)
         self.addCleanup(lambda: client.shutdown())
         with self.assertRaises(imaplib.IMAP4.error):
-            client.authenticate(
-                "XOAUTH2", lambda _: self._chaine(token=PASSWORD)
-            )
+            client.authenticate("XOAUTH2", lambda _: self._chaine(token=PASSWORD))
 
     def test_imap_announces_the_mechanism(self):
         """Un client qui regarde les capacités avant de choisir doit y
@@ -777,8 +763,7 @@ class TestTheSandboxSpeaksXOAUTH2(MailSandboxCase):
         client.ehlo()
         code, _ = client.docmd(
             "AUTH",
-            "XOAUTH2 "
-            + base64.b64encode(self._chaine(token="pas-le-bon")).decode(),
+            "XOAUTH2 " + base64.b64encode(self._chaine(token="pas-le-bon")).decode(),
         )
         self.assertNotEqual(code, 235)
 

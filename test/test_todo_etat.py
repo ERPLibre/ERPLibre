@@ -89,9 +89,7 @@ class TestBilan(unittest.TestCase):
         self.assertTrue(
             todo_etat.chemin_hooks_du_depot(self.racine, "script/git/hooks")
         )
-        self.assertFalse(
-            todo_etat.chemin_hooks_du_depot(self.racine, "ailleurs/hooks")
-        )
+        self.assertFalse(todo_etat.chemin_hooks_du_depot(self.racine, "ailleurs/hooks"))
 
     def test_a_home_relative_path_to_the_same_hooks_is_installed(self):
         """git développe un « ~ » en tête de core.hooksPath ; git config
@@ -101,9 +99,7 @@ class TestBilan(unittest.TestCase):
             "~", os.path.basename(self.racine), "script", "git", "hooks"
         )
         with mock.patch.dict(os.environ, {"HOME": maison}):
-            self.assertTrue(
-                todo_etat.chemin_hooks_du_depot(self.racine, relatif)
-            )
+            self.assertTrue(todo_etat.chemin_hooks_du_depot(self.racine, relatif))
             git(self.racine, "config", "core.hooksPath", relatif)
             self.assertEqual(
                 todo_etat.ligne_hooks_git(self.racine),
@@ -112,14 +108,10 @@ class TestBilan(unittest.TestCase):
 
     def test_the_opening_summary_names_the_healthcheck_fix(self):
         ligne = next(
-            x
-            for x in todo_etat.bilan(self.racine)
-            if t("Git hooks missing") in x
+            x for x in todo_etat.bilan(self.racine) if t("Git hooks missing") in x
         )
         self.assertTrue(
-            ligne.endswith(
-                f"→ {t('Healthcheck')} › {t('Install the git hooks')}"
-            )
+            ligne.endswith(f"→ {t('Healthcheck')} › {t('Install the git hooks')}")
         )
         git(self.racine, "config", "core.hooksPath", "script/git/hooks")
         self.assertNotIn("→", " ".join(todo_etat.bilan(self.racine)))
@@ -133,27 +125,21 @@ class TestBilan(unittest.TestCase):
     def test_installing_sets_the_path_and_restores_an_execution_bit(self):
         os.chmod(os.path.join(self.hooks, "commit-msg"), 0o644)
         notees = []
-        reussi, lignes = todo_etat.installer_hooks_git(
-            self.racine, noter=notees.append
-        )
+        reussi, lignes = todo_etat.installer_hooks_git(self.racine, noter=notees.append)
         self.assertTrue(reussi)
         self.assertEqual(
             todo_etat.ligne_hooks_git(self.racine),
             f"{todo_etat.OK} {t('Git hooks installed')}",
         )
         self.assertEqual(notees[0], "chmod +x script/git/hooks/commit-msg")
-        self.assertTrue(
-            notees[-1].endswith("config core.hooksPath script/git/hooks")
-        )
+        self.assertTrue(notees[-1].endswith("config core.hooksPath script/git/hooks"))
         self.assertEqual(lignes, [f"{t('Execution bit added: ')}commit-msg"])
 
     def test_installing_without_the_hooks_directory_fails(self):
         shutil.rmtree(self.hooks)
         reussi, lignes = todo_etat.installer_hooks_git(self.racine)
         self.assertFalse(reussi)
-        self.assertTrue(
-            lignes[-1].startswith(t("Hooks directory is missing: "))
-        )
+        self.assertTrue(lignes[-1].startswith(t("Hooks directory is missing: ")))
 
     def test_outside_a_checkout_the_hook_line_is_omitted(self):
         dehors = tempfile.mkdtemp(prefix="todo_etat_dehors_")
@@ -265,9 +251,7 @@ class TestBilan(unittest.TestCase):
         )
 
     def test_a_failing_check_never_breaks_the_report(self):
-        with mock.patch.object(
-            todo_etat, "lignes_versions", side_effect=RuntimeError
-        ):
+        with mock.patch.object(todo_etat, "lignes_versions", side_effect=RuntimeError):
             lignes = todo_etat.bilan(self.racine)
         self.assertEqual(len(lignes), 1)
         self.assertTrue(lignes[0].startswith(todo_etat.ALERTE))

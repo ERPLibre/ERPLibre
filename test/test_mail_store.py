@@ -41,21 +41,15 @@ class TestResolveMode(unittest.TestCase):
     def test_account_override_wins(self):
         acc = account_from_preset("perso", "a@x.ca", "generic")
         acc.cache_mode = "encrypted"
-        self.assertEqual(
-            resolve_mode(acc, lambda k, d=None: "clear"), "encrypted"
-        )
+        self.assertEqual(resolve_mode(acc, lambda k, d=None: "clear"), "encrypted")
 
     def test_falls_back_to_general_default(self):
         acc = account_from_preset("perso", "a@x.ca", "generic")
-        self.assertEqual(
-            resolve_mode(acc, lambda k, d=None: "ephemeral"), "ephemeral"
-        )
+        self.assertEqual(resolve_mode(acc, lambda k, d=None: "ephemeral"), "ephemeral")
 
     def test_unknown_general_default_falls_back_to_clear(self):
         acc = account_from_preset("perso", "a@x.ca", "generic")
-        self.assertEqual(
-            resolve_mode(acc, lambda k, d=None: "magique"), "clear"
-        )
+        self.assertEqual(resolve_mode(acc, lambda k, d=None: "magique"), "clear")
 
 
 class TestFolderDirname(unittest.TestCase):
@@ -330,9 +324,7 @@ class TestFolders(StoreCase):
     def test_folders_lists_them(self):
         self.store.upsert_folder("INBOX")
         self.store.upsert_folder("Sent")
-        self.assertEqual(
-            {f["name"] for f in self.store.folders()}, {"INBOX", "Sent"}
-        )
+        self.assertEqual({f["name"] for f in self.store.folders()}, {"INBOX", "Sent"})
 
     def test_display_is_null_until_one_is_known(self):
         """NULL veut dire « inconnu » : le lecteur retombe sur le nom IMAP."""
@@ -360,9 +352,7 @@ class TestMessages(StoreCase):
 
     def test_subject_survives_roundtrip(self):
         self.store.upsert_messages(self.fid, [meta(1, subject="Devis révisé")])
-        self.assertEqual(
-            self.store.list_messages(self.fid)[0].subject, "Devis révisé"
-        )
+        self.assertEqual(self.store.list_messages(self.fid)[0].subject, "Devis révisé")
 
     def test_upsert_same_uid_updates(self):
         self.store.upsert_messages(self.fid, [meta(1, subject="ancien")])
@@ -375,9 +365,7 @@ class TestMessages(StoreCase):
         self.store.upsert_messages(
             self.fid, [meta(1, date=100), meta(2, date=300), meta(3, date=200)]
         )
-        self.assertEqual(
-            [m.uid for m in self.store.list_messages(self.fid)], [2, 3, 1]
-        )
+        self.assertEqual([m.uid for m in self.store.list_messages(self.fid)], [2, 3, 1])
 
     def test_update_flags(self):
         self.store.upsert_messages(self.fid, [meta(1)])
@@ -389,18 +377,13 @@ class TestMessages(StoreCase):
         self.assertEqual(sorted(self.store.known_uids(self.fid)), [1, 2, 3])
 
     def test_limit_and_offset(self):
-        self.store.upsert_messages(
-            self.fid, [meta(i, date=i) for i in range(1, 6)]
-        )
+        self.store.upsert_messages(self.fid, [meta(i, date=i) for i in range(1, 6)])
         self.assertEqual(
             [m.uid for m in self.store.list_messages(self.fid, limit=2)],
             [5, 4],
         )
         self.assertEqual(
-            [
-                m.uid
-                for m in self.store.list_messages(self.fid, limit=2, offset=2)
-            ],
+            [m.uid for m in self.store.list_messages(self.fid, limit=2, offset=2)],
             [3, 2],
         )
 
@@ -425,9 +408,7 @@ class TestBodies(StoreCase):
     def test_folder_with_slash(self):
         self.store.upsert_folder("[Gmail]/Sent Mail")
         self.store.write_body("[Gmail]/Sent Mail", 1, b"corps")
-        self.assertEqual(
-            self.store.read_body("[Gmail]/Sent Mail", 1), b"corps"
-        )
+        self.assertEqual(self.store.read_body("[Gmail]/Sent Mail", 1), b"corps")
 
     def test_no_window_at_the_process_umask(self):
         """`write_bytes` puis `chmod` laisserait le corps du message lisible
@@ -516,9 +497,7 @@ class TestWrongKey(unittest.TestCase):
             first.upsert_messages(fid, [meta(1, subject="secret")])
             first.close()
 
-            second = Store(
-                acc, mode="encrypted", key=new_key(), base=Path(tmp)
-            )
+            second = Store(acc, mode="encrypted", key=new_key(), base=Path(tmp))
             second.open()
             with self.assertRaises(CryptoError):
                 second.list_messages(fid)
@@ -726,9 +705,7 @@ class TestThreadSafety(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.account = account_from_preset("perso", "a@x.ca", "generic")
-        self.store = Store(
-            self.account, mode="clear", base=Path(self.tmp.name)
-        )
+        self.store = Store(self.account, mode="clear", base=Path(self.tmp.name))
         self.store.open()
         self.fid = self.store.upsert_folder("INBOX")
 
@@ -779,16 +756,13 @@ class TestThreadSafety(unittest.TestCase):
             )
 
         threads = [
-            threading.Thread(target=worker, args=(base,))
-            for base in (1, 101, 201, 301)
+            threading.Thread(target=worker, args=(base,)) for base in (1, 101, 201, 301)
         ]
         for thread in threads:
             thread.start()
         for thread in threads:
             thread.join()
-        self.assertEqual(
-            len(self.store.list_messages(self.fid, limit=500)), 80
-        )
+        self.assertEqual(len(self.store.list_messages(self.fid, limit=500)), 80)
 
 
 class TestKeyRequired(unittest.TestCase):
@@ -821,9 +795,7 @@ class TestTheUnreadCountIsMaintained(StoreCase):
         )
 
     def _unseen(self):
-        return next(
-            d["unseen"] for d in self.store.folders() if d["name"] == "INBOX"
-        )
+        return next(d["unseen"] for d in self.store.folders() if d["name"] == "INBOX")
 
     def test_adding_messages_counts_them(self):
         self.assertEqual(self._unseen(), 2)
@@ -865,9 +837,7 @@ class TestTheUnreadCountIsMaintained(StoreCase):
         laissé en arrière, il annonce des messages que la liste n'a plus."""
         self.store.set_folder_state("INBOX", total=3)
         self.store.forget_message(self.fid, 1)
-        total = next(
-            d["total"] for d in self.store.folders() if d["name"] == "INBOX"
-        )
+        total = next(d["total"] for d in self.store.folders() if d["name"] == "INBOX")
         self.assertEqual(total, 2)
 
     def test_purging_the_folder_empties_the_count(self):

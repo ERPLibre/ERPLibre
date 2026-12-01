@@ -126,8 +126,7 @@ def _choice_entries(func) -> list:
         if (
             isinstance(node, ast.Assign)
             and any(
-                isinstance(tg, ast.Name) and tg.id == "choices"
-                for tg in node.targets
+                isinstance(tg, ast.Name) and tg.id == "choices" for tg in node.targets
             )
             and isinstance(node.value, ast.List)
         ):
@@ -142,9 +141,7 @@ def _choice_entries(func) -> list:
                 if d.get("section"):
                     section = d["section"]
                     continue
-                lab = d.get("prompt_description") or d.get(
-                    "prompt_description_key"
-                )
+                lab = d.get("prompt_description") or d.get("prompt_description_key")
                 if lab:
                     entries.append({"label": lab, "section": section})
             return entries
@@ -217,9 +214,7 @@ def _config_list(config_key, todo_dir):
     """Entrées d'une liste de config de todo.json (ex. « code_from_makefile »),
     cherchée à n'importe quel niveau. [] si absente."""
     try:
-        data = json.loads(
-            (Path(todo_dir) / "todo.json").read_text(encoding="utf-8")
-        )
+        data = json.loads((Path(todo_dir) / "todo.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
     found = []
@@ -365,9 +360,7 @@ def _choices_children(func, todo_dir):
             dnode = (
                 arg
                 if isinstance(arg, ast.Dict)
-                else (
-                    var_dict.get(arg.id) if isinstance(arg, ast.Name) else None
-                )
+                else (var_dict.get(arg.id) if isinstance(arg, ast.Name) else None)
             )
             if dnode is not None:
                 lab = _dict_label(dnode)
@@ -382,9 +375,7 @@ def _choices_children(func, todo_dir):
             or entry.get("prompt_description")
             or "?"
         )
-        children.append(
-            (lab, "execute_from_configuration", {"instance": entry})
-        )
+        children.append((lab, "execute_from_configuration", {"instance": entry}))
     len_disp = _dispatch_len(func)
     n_config = len(children)  # figé : `children` grossit dans la boucle
     n_total = n_config + len(appended)
@@ -469,14 +460,8 @@ def build_code_tree(todo_path=None) -> dict | None:
             if target in labels:  # sous-menu
                 node["children"].append(build(target))
             else:  # commande (feuille) exécutable
-                entry = (
-                    centries[num - 1] if 0 <= num - 1 < len(centries) else None
-                )
-                lab = (
-                    entry["label"]
-                    if entry
-                    else target.lstrip("_").replace("_", " ")
-                )
+                entry = centries[num - 1] if 0 <= num - 1 < len(centries) else None
+                lab = entry["label"] if entry else target.lstrip("_").replace("_", " ")
                 node["children"].append(
                     {
                         "label": lab,
@@ -490,9 +475,7 @@ def build_code_tree(todo_path=None) -> dict | None:
         # Menus bâtis par « choices » (get_config + append) sans dispatch
         # littéral « status == "N" » : Code, Update, Git, Database…
         if not disp:
-            for lab, tmethod, tkwargs in (
-                _choices_children(func, todo_dir) or []
-            ):
+            for lab, tmethod, tkwargs in _choices_children(func, todo_dir) or []:
                 if tmethod in labels:  # une entrée qui ouvre un sous-menu
                     node["children"].append(build(tmethod))
                 else:
@@ -821,9 +804,7 @@ def run_tui(run_app: bool = True, state: dict | None = None):
             children = [Static(f"{label}  ({cnt})", classes="ktitle")]
             for section, group in _group_by_section(cmds):
                 if section:
-                    children.append(
-                        Static(f"── {_disp(section)} ──", classes="ksec")
-                    )
+                    children.append(Static(f"── {_disp(section)} ──", classes="ksec"))
                 children.append(
                     ListView(
                         *[
@@ -848,9 +829,7 @@ def run_tui(run_app: bool = True, state: dict | None = None):
                 for section, group in _group_by_section(cmds):
                     if section:
                         blocks.append(
-                            Static(
-                                f"   ── {_disp(section)} ──", classes="listsec"
-                            )
+                            Static(f"   ── {_disp(section)} ──", classes="listsec")
                         )
                     blocks.append(
                         ListView(
@@ -871,8 +850,7 @@ def run_tui(run_app: bool = True, state: dict | None = None):
 
         def _kanban_layout_widget(self):
             cols = [
-                self._col_widget(label, cnt, cmds)
-                for (label, _p, cnt, cmds) in columns
+                self._col_widget(label, cnt, cmds) for (label, _p, cnt, cmds) in columns
             ]
             if not cols:
                 return Static(t("No command found."))
@@ -891,8 +869,7 @@ def run_tui(run_app: bool = True, state: dict | None = None):
                 lanes = []
                 for g in order:
                     lane_cols = [
-                        self._col_widget(lb, cn, cm)
-                        for (lb, cn, cm) in groups[g]
+                        self._col_widget(lb, cn, cm) for (lb, cn, cm) in groups[g]
                     ]
                     lanes.append(
                         Vertical(
@@ -1023,17 +1000,12 @@ def run_tui(run_app: bool = True, state: dict | None = None):
             except Exception:
                 return
             if self._mode == "system":
-                self.query_one("#system", Static).update(
-                    self._render_system(m)
-                )
+                self.query_one("#system", Static).update(self._render_system(m))
 
         def _render_system(self, m):
             lines = []
             load = (
-                " · "
-                + t("load")
-                + " "
-                + "/".join(f"{x:.1f}" for x in m["load"])
+                " · " + t("load") + " " + "/".join(f"{x:.1f}" for x in m["load"])
                 if m["load"]
                 else ""
             )
@@ -1064,8 +1036,7 @@ def run_tui(run_app: bool = True, state: dict | None = None):
             if m["net"]:
                 rx, tx = m["net"]
                 lines.append(
-                    f"  🌐 {t('Network')}   : ↓ {_fmt_rate(rx)}   "
-                    f"↑ {_fmt_rate(tx)}"
+                    f"  🌐 {t('Network')}   : ↓ {_fmt_rate(rx)}   ↑ {_fmt_rate(tx)}"
                 )
             if m["battery"]:
                 cap, status = m["battery"]
@@ -1073,8 +1044,7 @@ def run_tui(run_app: bool = True, state: dict | None = None):
             temp = m["temp"]
             if temp:
                 lines.append(
-                    f"  🌡  {t('Temperature')} : {max(temp[1]):.0f}°C "
-                    f"({t('max')})"
+                    f"  🌡  {t('Temperature')} : {max(temp[1]):.0f}°C ({t('max')})"
                 )
             else:
                 lines.append(
@@ -1111,9 +1081,7 @@ def run_tui(run_app: bool = True, state: dict | None = None):
             self._sys_prev = None
             try:
                 m, self._sys_prev = system_snapshot(self._sys_prev, full=True)
-                self.query_one("#system", Static).update(
-                    self._render_system(m)
-                )
+                self.query_one("#system", Static).update(self._render_system(m))
             except Exception:
                 pass
             self.refresh()
@@ -1134,9 +1102,7 @@ def run_tui(run_app: bool = True, state: dict | None = None):
             if w is None or "ktitle" not in getattr(w, "classes", ()):
                 return
             card = w
-            while card is not None and "kcol" not in getattr(
-                card, "classes", ()
-            ):
+            while card is not None and "kcol" not in getattr(card, "classes", ()):
                 card = card.parent
             if card is not None:
                 card.toggle_class("kbig")
@@ -1190,9 +1156,7 @@ def run_tui(run_app: bool = True, state: dict | None = None):
                     )
 
         def _add_visited(self, tnode, children):
-            for name, node in sorted(
-                children.items(), key=lambda kv: -kv[1]["count"]
-            ):
+            for name, node in sorted(children.items(), key=lambda kv: -kv[1]["count"]):
                 child = tnode.add(f"{name}  ({node['count']})", expand=True)
                 self._add_visited(child, node["children"])
 

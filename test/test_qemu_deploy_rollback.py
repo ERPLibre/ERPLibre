@@ -161,9 +161,7 @@ class Annulation(unittest.TestCase):
             self.assertFalse(d.noter(self.disque))
             self.assertEqual([], d.crees)
             absent = SimpleNamespace(returncode=1, stderr=b"")
-            with mock.patch.object(
-                DQ.subprocess, "run", return_value=absent
-            ) as run:
+            with mock.patch.object(DQ.subprocess, "run", return_value=absent) as run:
                 self.assertIs(False, DQ.chemin_present(self.disque, True))
             p = str(self.disque)
             self.assertEqual(
@@ -221,9 +219,7 @@ class Annulation(unittest.TestCase):
             ([mdp, rep(1, "error: authentication failed")], None),
         ]
         for reponses, attendu in cas:
-            with mock.patch.object(
-                DQ.subprocess, "run", side_effect=reponses
-            ) as run:
+            with mock.patch.object(DQ.subprocess, "run", side_effect=reponses) as run:
                 self.assertIs(attendu, DQ.domaine_present("vm-a", True))
             premier, second = (c.args[0] for c in run.call_args_list)
             self.assertEqual(["sudo", "-n"], premier[:2])
@@ -246,9 +242,7 @@ class Annulation(unittest.TestCase):
                 self.assertIs(attendu, DQ.domaine_present("vm-a", False))
         with mock.patch.object(DQ.subprocess, "run", side_effect=OSError):
             self.assertIsNone(DQ.domaine_present("vm-a", False))
-        with mock.patch.object(
-            DQ.subprocess, "run", return_value=rep(0)
-        ) as run:
+        with mock.patch.object(DQ.subprocess, "run", return_value=rep(0)) as run:
             DQ.domaine_present("vm-a", True)
         argv = run.call_args.args[0]
         self.assertEqual(["sudo", "-n"], argv[:2])
@@ -341,11 +335,7 @@ class LeBlocCouvreDuDisqueAVirtInstall(unittest.TestCase):
 
         # Le « if installer: » qui porte le suivi est hors du bloc : le
         # domaine existe alors, et un échec ne doit plus rien retirer.
-        i = next(
-            n
-            for n, x in enumerate(lignes)
-            if "watch_and_restart(args.name" in x
-        )
+        i = next(n for n, x in enumerate(lignes) if "watch_and_restart(args.name" in x)
         garde = lignes[i - 1]
         self.assertEqual("if installer:", garde.strip())
         self.assertLess(

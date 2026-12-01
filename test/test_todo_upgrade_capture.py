@@ -90,9 +90,7 @@ class Base(unittest.TestCase):
             with redirect_stdout(tampon):
                 code = pilote.run_captured(cmd)
             return code, "", pilote
-        with io.open(
-            self.chemin, "w", encoding="utf-8", buffering=1
-        ) as handle:
+        with io.open(self.chemin, "w", encoding="utf-8", buffering=1) as handle:
             pilote = Pilote(handle)
             with redirect_stdout(tampon):
                 code = pilote.run_captured(cmd)
@@ -107,26 +105,20 @@ class TestTheChildStillSeesATerminal(Base):
         # Derrière un tube, `can_ask()` rend False et le test de fumée
         # cesse d'offrir la réparation, sans le dire.
         _code, journal, _p = self.lancer(
-            self.outil(
-                "import sys\nprint('T' if sys.stdout.isatty() else 'F')\n"
-            )
+            self.outil("import sys\nprint('T' if sys.stdout.isatty() else 'F')\n")
         )
         self.assertIn("\nT\n", "\n" + journal)
 
     def test_stdin_is_a_terminal_for_the_child(self):
         _code, journal, _p = self.lancer(
-            self.outil(
-                "import sys\nprint('T' if sys.stdin.isatty() else 'F')\n"
-            )
+            self.outil("import sys\nprint('T' if sys.stdin.isatty() else 'F')\n")
         )
         self.assertIn("\nT\n", "\n" + journal)
 
     def test_the_exit_code_survives(self):
         # C'est lui qui devient le verdict : 0 rien, 1 des trouvailles,
         # 2 l'outil a échoué. Le perdre viderait `record_event` de sens.
-        code, _journal, _p = self.lancer(
-            self.outil("import sys\nsys.exit(4)\n")
-        )
+        code, _journal, _p = self.lancer(self.outil("import sys\nsys.exit(4)\n"))
         self.assertEqual(4, code)
 
     def test_a_zero_stays_a_zero(self):
@@ -136,9 +128,7 @@ class TestTheChildStillSeesATerminal(Base):
 
 class TestWhatTheLogKeeps(Base):
     def test_the_output_is_there(self):
-        _code, journal, _p = self.lancer(
-            self.outil("print('la ligne qui manquait')\n")
-        )
+        _code, journal, _p = self.lancer(self.outil("print('la ligne qui manquait')\n"))
         self.assertIn("la ligne qui manquait", journal)
 
     def test_the_command_and_its_code_frame_it(self):
@@ -182,8 +172,7 @@ class TestWhatTheLogKeeps(Base):
     def test_the_last_line_without_a_newline_is_not_lost(self):
         _code, journal, _p = self.lancer(
             self.outil(
-                "import sys\nsys.stdout.write('sans saut final')\n"
-                "sys.stdout.flush()\n"
+                "import sys\nsys.stdout.write('sans saut final')\nsys.stdout.flush()\n"
             )
         )
         self.assertIn("sans saut final", journal)
@@ -233,9 +222,7 @@ class TestWithoutAnOpenLog(Base):
             self.assertEqual("True", handle.read())
 
     def test_the_command_is_still_recorded(self):
-        _code, _journal, pilote = self.lancer(
-            self.outil("pass\n"), avec_journal=False
-        )
+        _code, _journal, pilote = self.lancer(self.outil("pass\n"), avec_journal=False)
         self.assertEqual(1, len(pilote.lst_command_executed))
         self.assertEqual(
             pilote.lst_command_executed,
@@ -313,9 +300,7 @@ class TestTheDriverUsesIt(unittest.TestCase):
                 source = handle.read()
             if "run_captured" in source:
                 continue
-            self.assertNotIn(
-                "get_terminal_size", source, os.path.basename(chemin)
-            )
+            self.assertNotIn("get_terminal_size", source, os.path.basename(chemin))
 
     def test_the_full_screen_path_still_captures_nothing(self):
         # C'est sa raison d'être : un plein écran derrière un tube
@@ -328,9 +313,7 @@ class TestTheDriverUsesIt(unittest.TestCase):
             textwrap.dedent(inspect.getsource(TodoUpgrade.run_on_terminal))
         )
         corps = arbre.body[0].body
-        if isinstance(corps[0], ast.Expr) and isinstance(
-            corps[0].value, ast.Constant
-        ):
+        if isinstance(corps[0], ast.Expr) and isinstance(corps[0].value, ast.Constant):
             corps = corps[1:]
         code = "\n".join(ast.unparse(noeud) for noeud in corps)
         self.assertIn("subprocess.call", code)

@@ -146,9 +146,7 @@ class TestLigneDeCommandeDocker(Banc):
 
     def test_sans_docker_le_sous_menu_ne_s_ouvre_pas(self):
         todo = self.todo()
-        with mock.patch.object(
-            container_menu.shutil, "which", return_value=None
-        ):
+        with mock.patch.object(container_menu.shutil, "which", return_value=None):
             with self.reponses() as sortie:
                 todo._container_erplibre()
         self.assertEqual([], todo.execute.commandes)
@@ -298,18 +296,14 @@ class TestNettoyageImages(Banc):
                 return_value=usages or {},
             ),
         ):
-            with self.reponses(
-                entrees=[reponse], prompts=[selection, *decisions]
-            ) as s:
+            with self.reponses(entrees=[reponse], prompts=[selection, *decisions]) as s:
                 todo._container_nettoyer_images()
         return s.getvalue()
 
     def test_les_images_choisies_partent_par_leur_nom(self):
         todo = self._banc()
         self._jouer(todo, "1 2", "o")
-        self.assertEqual(
-            ["docker rmi d/x:1", "docker rmi a2"], todo.execute.commandes
-        )
+        self.assertEqual(["docker rmi d/x:1", "docker rmi a2"], todo.execute.commandes)
 
     def test_jamais_de_force(self):
         """Une image qu'un conteneur emploie doit être refusée."""
@@ -326,9 +320,7 @@ class TestNettoyageImages(Banc):
         todo = self._banc()
         rendu = self._jouer(todo, "1 x", "o")
         self.assertEqual([], todo.execute.commandes)
-        self.assertIn(
-            todo_i18n.t("Invalid selection: nothing removed."), rendu
-        )
+        self.assertIn(todo_i18n.t("Invalid selection: nothing removed."), rendu)
         self.assertNotIn(todo_i18n.t("Will remove:"), rendu)
 
     def test_un_refus_de_confirmation_n_efface_rien(self):
@@ -374,9 +366,7 @@ class TestConflitImage(TestNettoyageImages):
 
     def test_la_question_nomme_le_conteneur_son_etat_et_son_projet(self):
         todo = self._banc()
-        rendu = self._jouer(
-            todo, "1", "n", usages=self.ARRETE, decisions=["1"]
-        )
+        rendu = self._jouer(todo, "1", "n", usages=self.ARRETE, decisions=["1"])
         self.assertIn("p-web-1", rendu)
         self.assertIn("exited", rendu)
         self.assertIn(todo_i18n.t("project") + " p", rendu)
@@ -404,9 +394,7 @@ class TestConflitImage(TestNettoyageImages):
         """Le moteur refuserait : « 3 » n'existe plus, et une saisie hors
         liste garde l'image."""
         todo = self._banc()
-        rendu = self._jouer(
-            todo, "1", "o", usages=self.EN_MARCHE, decisions=["3"]
-        )
+        rendu = self._jouer(todo, "1", "o", usages=self.EN_MARCHE, decisions=["3"])
         self.assertEqual([], todo.execute.commandes)
         self.assertNotIn(
             todo_i18n.t("Force - removes the name only; the space stays"),
@@ -425,9 +413,7 @@ class TestConflitImage(TestNettoyageImages):
         for decision in ("0", "x", ""):
             with self.subTest(decision=decision):
                 todo = self._banc()
-                self._jouer(
-                    todo, "1", "o", usages=self.ARRETE, decisions=[decision]
-                )
+                self._jouer(todo, "1", "o", usages=self.ARRETE, decisions=[decision])
                 self.assertEqual([], todo.execute.commandes)
 
 
@@ -443,9 +429,7 @@ class TestConteneursParImage(unittest.TestCase):
             {"nom": "b", "image_id": "cccc2222dddd", "etat": "running"},
         ]
         images = [{"id": "aaaa1111"}, {"id": "eeee3333"}]
-        with mock.patch.object(
-            cr, "_inspecter_conteneurs", return_value=conteneurs
-        ):
+        with mock.patch.object(cr, "_inspecter_conteneurs", return_value=conteneurs):
             usages = cr.conteneurs_par_image({"moteur": "docker"}, images)
         self.assertEqual({"aaaa1111"}, set(usages))
         self.assertEqual(["a"], [c["nom"] for c in usages["aaaa1111"]])
@@ -563,9 +547,7 @@ class TestConstructionOdoo(Banc):
 
     def test_toutes_les_lance_dans_l_ordre_du_catalogue(self):
         todo = self._banc()
-        with self.reponses(
-            entrees=["o", "", "n"], prompts=["4", "1", "1", "2"]
-        ):
+        with self.reponses(entrees=["o", "", "n"], prompts=["4", "1", "1", "2"]):
             todo._container_build_odoo()
         self.assertEqual(
             [
@@ -599,9 +581,7 @@ class TestConstructionOdoo(Banc):
 
     def test_le_sans_cache_ne_se_demande_qu_une_fois(self):
         todo = self._banc()
-        with self.reponses(
-            entrees=["o", "", "o"], prompts=["4", "1", "1", "2"]
-        ):
+        with self.reponses(entrees=["o", "", "o"], prompts=["4", "1", "1", "2"]):
             todo._container_build_odoo()
         for cmd in todo.execute.commandes:
             with self.subTest(cmd=cmd):
@@ -612,9 +592,7 @@ class TestConstructionOdoo(Banc):
         with self.reponses(entrees=["1 2", "n"], prompts=["1", "1", "1", "2"]):
             todo._container_build_odoo()
         self.assertEqual(
-            [
-                "./script/docker/docker_build.sh --odoo_18 --platform=amd64,arm64"
-            ],
+            ["./script/docker/docker_build.sh --odoo_18 --platform=amd64,arm64"],
             todo.execute.commandes,
         )
 
@@ -624,9 +602,7 @@ class TestConstructionOdoo(Banc):
         with self.reponses(entrees=["", "n"], prompts=["1", "2", "1", "2"]):
             todo._container_build_odoo()
         self.assertEqual(
-            [
-                "./script/docker/docker_build.sh --odoo_18 --platform=amd64 --push"
-            ],
+            ["./script/docker/docker_build.sh --odoo_18 --platform=amd64 --push"],
             todo.execute.commandes,
         )
 
@@ -667,9 +643,7 @@ class TestConstructionOdoo(Banc):
         todo = self._banc()
         etats = iter([set(), {"amd64", "arm64"}])
         todo._container_plateformes_emulees = lambda prefixe: next(etats)
-        with self.reponses(
-            entrees=["2", "o", "n"], prompts=["1", "1", "1", "2"]
-        ):
+        with self.reponses(entrees=["2", "o", "n"], prompts=["1", "1", "1", "2"]):
             todo._container_build_odoo()
         self.assertEqual(
             [
@@ -694,10 +668,7 @@ class TestConstructionOdoo(Banc):
         with self.reponses(entrees=["", "o"], prompts=["1", "1", "2", "2"]):
             todo._container_build_odoo()
         self.assertEqual(
-            [
-                "./script/docker/docker_build.sh --odoo_18 --branches"
-                " --no-cache"
-            ],
+            ["./script/docker/docker_build.sh --odoo_18 --branches --no-cache"],
             todo.execute.commandes,
         )
 
@@ -837,9 +808,7 @@ class TestRaisonsTraduites(Banc):
         source = (RACINE / "script/todo/container_runtime.py").read_text(
             encoding="utf-8"
         )
-        corps = source[
-            source.index("def _raison(") : source.index("def etat(")
-        ]
+        corps = source[source.index("def _raison(") : source.index("def etat(")]
         codes = set(re.findall(r'return "([a-z_]+)"', corps))
         self.assertTrue(codes)
         self.assertEqual(set(), codes - set(container_menu.RAISONS))
@@ -866,17 +835,13 @@ class TestChoixNumerote(Banc):
         efface parfois. Il vaut retour, et sort sans se plaindre."""
         todo = self.todo()
         with self.reponses(prompts=["0"]) as sortie:
-            self.assertIsNone(
-                todo._container_choix_numerote("t", ["a", "b", "c"])
-            )
+            self.assertIsNone(todo._container_choix_numerote("t", ["a", "b", "c"]))
         self.assertNotIn("!", sortie.getvalue())
 
     def test_un_rang_hors_liste_est_refuse(self):
         todo = self.todo()
         with self.reponses(prompts=["4"]):
-            self.assertIsNone(
-                todo._container_choix_numerote("t", ["a", "b", "c"])
-            )
+            self.assertIsNone(todo._container_choix_numerote("t", ["a", "b", "c"]))
 
     def test_une_saisie_qui_n_est_pas_un_nombre_est_refusee(self):
         """Une faute de frappe retombait en silence sur la première."""

@@ -122,9 +122,7 @@ class TestLaSpecEstGardee(unittest.TestCase):
         self.assertEqual(avant["log"], apres["log"])
         self.assertEqual([avant["log"] + ".1"], apres["previous_logs"])
         self.assertEqual(1, apres["recreations"])
-        self.assertIn(
-            f"{mon.EXIT_MARKER} 1", Path(avant["log"] + ".1").read_text()
-        )
+        self.assertIn(f"{mon.EXIT_MARKER} 1", Path(avant["log"] + ".1").read_text())
         self.assertEqual(("running", None), mon.read_status(apres["log"]))
 
     def test_sans_remplacement_le_doublon_reste_refuse(self):
@@ -438,9 +436,7 @@ class TestLeSuivi(AsyncCase):
                 mock.patch.object(
                     todo_journal,
                     "lancer_au_terminal",
-                    lambda argv, **k: (
-                        lances.append(argv) or mock.Mock(returncode=0)
-                    ),
+                    lambda argv, **k: lances.append(argv) or mock.Mock(returncode=0),
                 ),
                 mock.patch.object(
                     todo_journal,
@@ -487,9 +483,7 @@ class TestLeSuivi(AsyncCase):
         app = self.app(todo=todo)
         async with app.run_test(size=(150, 30)) as pilot:
             await self.ouvre(app, pilot)
-            with mock.patch.object(
-                app, "_delete_for_recreate", return_value=True
-            ):
+            with mock.patch.object(app, "_delete_for_recreate", return_value=True):
                 await pilot.press("n")
                 await pilot.pause()
                 self.assertEqual("ConfirmScreen", type(app.screen).__name__)
@@ -588,9 +582,7 @@ class TestLeSuivi(AsyncCase):
         async with app.run_test(size=(150, 30)) as pilot:
             await self.ouvre(app, pilot)
             with (
-                mock.patch.object(
-                    app, "_delete_for_recreate", return_value=True
-                ),
+                mock.patch.object(app, "_delete_for_recreate", return_value=True),
                 mock.patch.object(mon, "local_uuid", lambda nom: "uuid-neuf"),
             ):
                 await pilot.press("n")
@@ -666,9 +658,7 @@ class TestLeSuivi(AsyncCase):
         app = self.app(todo=todo)
         async with app.run_test(size=(150, 30)) as pilot:
             await self.ouvre(app, pilot)
-            with mock.patch.object(
-                app, "_delete_for_recreate", return_value=False
-            ):
+            with mock.patch.object(app, "_delete_for_recreate", return_value=False):
                 await pilot.press("n")
                 await pilot.pause()
                 await pilot.click("#c_yes")
@@ -694,9 +684,7 @@ class TestLeSuivi(AsyncCase):
             app._domstate["vm-a"] = "gone"
             await app._tick_table()
             self.assertEqual("deleted", app._final["vm-a"][0])
-            with mock.patch.object(
-                app, "_delete_for_recreate", return_value=True
-            ):
+            with mock.patch.object(app, "_delete_for_recreate", return_value=True):
                 await pilot.press("n")
                 await pilot.pause()
                 await pilot.click("#c_yes")
@@ -739,9 +727,7 @@ class TestLeSuivi(AsyncCase):
     async def test_une_vm_proxmox_avec_une_spec_qemu_est_refusee(self):
         app = self.app(todo=FauxTodoPve(), pve=dict(PVE))
         async with app.run_test(size=(150, 30)) as pilot:
-            self.assertEqual(
-                self.parametres_differents(), await self.refus(app, pilot)
-            )
+            self.assertEqual(self.parametres_differents(), await self.refus(app, pilot))
 
     async def test_un_autre_vmid_ou_un_autre_hote_est_refuse(self):
         for ecart in ({"vmid": 102}, {"target": "erplibre@autre"}):
@@ -760,9 +746,7 @@ class TestLeSuivi(AsyncCase):
     async def test_une_vm_locale_avec_une_spec_proxmox_est_refusee(self):
         app = self.app(todo=FauxTodoPve(), spec=SPEC_PVE)
         async with app.run_test(size=(150, 30)) as pilot:
-            self.assertEqual(
-                self.parametres_differents(), await self.refus(app, pilot)
-            )
+            self.assertEqual(self.parametres_differents(), await self.refus(app, pilot))
 
     async def test_sans_voie_proxmox_la_recreation_est_refusee(self):
         app = self.app(todo=FauxTodo(), pve=dict(PVE), spec=SPEC_PVE)
@@ -811,9 +795,7 @@ class TestLeSuivi(AsyncCase):
                 await pilot.click("#c_yes")
                 await app.workers.wait_for_complete()
                 await pilot.pause()
-            self.assertEqual(
-                SPEC_PVE["storage"], efface.call_args[0][1]["storage"]
-            )
+            self.assertEqual(SPEC_PVE["storage"], efface.call_args[0][1]["storage"])
             voie, spec, session = todo.appels[0]
             self.assertEqual("pve", voie)
             self.assertTrue(spec["recreate"])
@@ -821,9 +803,7 @@ class TestLeSuivi(AsyncCase):
             self.assertNotIn("vm-a", app._final)
             self.assertNotIn("vm-a", app._pve_absences)
             self.assertEqual(0.0, mon._PVE_CACHE["at"])
-            self.assertEqual(
-                "10.10.10.152", app._vm_by_name("vm-a")["pve"]["addr"]
-            )
+            self.assertEqual("10.10.10.152", app._vm_by_name("vm-a")["pve"]["addr"])
 
     async def test_une_recreation_proxmox_sans_installation_ne_lit_aucun_uuid(
         self,
@@ -1019,9 +999,7 @@ class TestLaCommandeDEffacementPve(unittest.TestCase):
             RENDU="ok",
         )
         env.update(env_vm)
-        cmd = mon.recreate_delete_suite_pve(
-            101, "vm-a", "local-lvm", "vmbr1", gpu3d
-        )
+        cmd = mon.recreate_delete_suite_pve(101, "vm-a", "local-lvm", "vmbr1", gpu3d)
         fin = subprocess.run(
             ["bash", "-c", cmd], env=env, capture_output=True, text=True
         )
@@ -1073,9 +1051,7 @@ class TestLesRefusSuiventLaLangue(unittest.TestCase):
     def langue(self, code):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = code
 
     def pve(self, **env_vm):
@@ -1156,15 +1132,11 @@ class TestLesRefusSuiventLaLangue(unittest.TestCase):
     def test_a_local_refusal_follows_the_language(self):
         self.langue("en")
         autre = self.local(FAUX_UUID="uuid-autre")
-        self.assertIn(
-            "vm-a is no longer the same domain (uuid-autre).", autre.stdout
-        )
+        self.assertIn("vm-a is no longer the same domain (uuid-autre).", autre.stdout)
         inconnu = self.local(uuid="")
         self.assertIn("does not know the UUID of vm-a.", inconnu.stdout)
         illisible = self.local(FAUX_LIST_RC=1)
-        self.assertIn(
-            "virsh unreadable. Nothing was deleted.", illisible.stdout
-        )
+        self.assertIn("virsh unreadable. Nothing was deleted.", illisible.stdout)
 
     def test_a_translation_cannot_expand_anything(self):
         """Une traduction qui porterait $( ), ` ou " ne s'exécute pas et ne
@@ -1319,9 +1291,7 @@ class TestLaMarqueDeRecreation(unittest.TestCase):
     def test_la_marque_d_un_suivi_mort_ne_bloque_pas(self):
         entree = self.entree()
         entree["recreating"] = {"pid": 2**22 + 12345, "since": 0}
-        Path(self.session).write_text(
-            json.dumps({"branch": "d", "vms": [entree]})
-        )
+        Path(self.session).write_text(json.dumps({"branch": "d", "vms": [entree]}))
         mon.claim_recreate(self.session, "vm-a")
         self.assertEqual(os.getpid(), self.entree()["recreating"]["pid"])
 
@@ -1389,9 +1359,7 @@ class TestLEffacementAvantRecreation(AsyncCase):
         }
         chemin = self.base / "session.json"
         chemin.write_text(
-            json.dumps(
-                {"branch": "d", "started": time.time(), "vms": [self.vm]}
-            )
+            json.dumps({"branch": "d", "started": time.time(), "vms": [self.vm]})
         )
         self.chemin = str(chemin)
 
@@ -1424,9 +1392,7 @@ class TestLEffacementAvantRecreation(AsyncCase):
             ):
                 ok = app._delete_for_recreate(vm or self.vm, spec)
         self.menages = menages
-        return ok, [
-            c for c in commandes if c[0] == "bash" or c[:2] == ["sudo", "-v"]
-        ]
+        return ok, [c for c in commandes if c[0] == "bash" or c[:2] == ["sudo", "-v"]]
 
     async def test_l_effacement_porte_l_uuid_de_la_session(self):
         ok, cmds = await self.efface()
@@ -1437,9 +1403,7 @@ class TestLEffacementAvantRecreation(AsyncCase):
     async def test_une_vm_proxmox_est_effacee_sur_son_hote(self):
         vm = dict(self.vm, pve=dict(PVE))
         with (
-            mock.patch.object(
-                mon, "read_pvestats_detail", lambda vms: ({}, True)
-            ),
+            mock.patch.object(mon, "read_pvestats_detail", lambda vms: ({}, True)),
             mock.patch.object(mon, "read_pvestats", lambda vms: {}),
         ):
             ok, cmds = await self.efface(vm=vm, spec=SPEC_PVE)
@@ -1457,9 +1421,7 @@ class TestLEffacementAvantRecreation(AsyncCase):
         et son refus ne doit pas bloquer la recréation."""
         vm = dict(self.vm, pve=dict(PVE))
         with (
-            mock.patch.object(
-                mon, "read_pvestats_detail", lambda vms: ({}, True)
-            ),
+            mock.patch.object(mon, "read_pvestats_detail", lambda vms: ({}, True)),
             mock.patch.object(mon, "read_pvestats", lambda vms: {}),
         ):
             ok, cmds = await self.efface(rc_sudo=1, vm=vm, spec=SPEC_PVE)

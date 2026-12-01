@@ -82,9 +82,7 @@ class TestMotdContent(unittest.TestCase):
             self.assertNotIn("pacman -Sy\n", line)
 
     def test_header_names_the_distribution(self):
-        self.assertIn(
-            "openSUSE Leap 16.0", dq.build_motd("opensuse", "16.0", "x")
-        )
+        self.assertIn("openSUSE Leap 16.0", dq.build_motd("opensuse", "16.0", "x"))
         self.assertIn(
             "openSUSE Tumbleweed", dq.build_motd("opensuse", "tumbleweed", "x")
         )
@@ -320,13 +318,8 @@ class TestWriteFilesBlock(unittest.TestCase):
         # « + "\n" » comme build_cloud_config, qui termine toujours le
         # document : sans ce saut final, un scalaire bloc en fin de flux perd sa
         # dernière fin de ligne.
-        doc = (
-            "\n".join(dq.write_files_lines([("/etc/motd", "0644", motd, "")]))
-            + "\n"
-        )
-        self.assertEqual(
-            motd, yaml.safe_load(doc)["write_files"][0]["content"]
-        )
+        doc = "\n".join(dq.write_files_lines([("/etc/motd", "0644", motd, "")])) + "\n"
+        self.assertEqual(motd, yaml.safe_load(doc)["write_files"][0]["content"])
 
     @unittest.skipIf(yaml is None, "PyYAML absent")
     def test_every_distro_produces_parsable_yaml(self):
@@ -341,9 +334,7 @@ class TestWriteFilesBlock(unittest.TestCase):
                 "vim",
             )
             doc = (
-                "\n".join(
-                    dq.write_files_lines([("/etc/motd", "0644", motd, "")])
-                )
+                "\n".join(dq.write_files_lines([("/etc/motd", "0644", motd, "")]))
                 + "\n"
             )
             self.assertEqual(
@@ -451,9 +442,7 @@ class TestGuideDelivery(unittest.TestCase):
         name = dq.installer_guide_name(self.SNIPPET)
         self.assertNotIn("/", name)
         self.assertNotEqual(name, dq.installer_guide_name(self.GUIDE))
-        self.assertEqual(
-            "erplibre-etc-profile.d-erplibre-login-guide.sh", name
-        )
+        self.assertEqual("erplibre-etc-profile.d-erplibre-login-guide.sh", name)
 
     def test_late_command_copies_the_snippet_to_profile_d(self):
         args = dq.build_parser().parse_args(
@@ -534,9 +523,7 @@ class TestDesktopBlock(unittest.TestCase):
             ("en", "user", "Arch: VNC, 5901 instead of 3389"),
         ):
             with self.subTest(lang=lang):
-                motd = dq.build_motd(
-                    "debian", "13", "amd64", lang, desktop=True
-                )
+                motd = dq.build_motd("debian", "13", "amd64", lang, desktop=True)
                 self.assertIn("ssh -L 3390:<ip>:3389 <hote-libvirt>", motd)
                 self.assertIn("localhost:3390", motd)
                 self.assertIn(compte, motd)
@@ -565,9 +552,7 @@ class LeGuideNixosSeVoitEtDitVrai(unittest.TestCase):
     """
 
     def _motd(self, distro="nixos", **kw):
-        return dq.build_motd(
-            distro, "25.11", "amd64", el_dir="~/git/erplibre", **kw
-        )
+        return dq.build_motd(distro, "25.11", "amd64", el_dir="~/git/erplibre", **kw)
 
     def test_the_file_that_gets_rewritten_is_named_as_such(self):
         """Le piège que ce bloc existe pour dire : « make install_os » repose
@@ -607,9 +592,7 @@ class LeGuideNixosSeVoitEtDitVrai(unittest.TestCase):
         from pathlib import Path
 
         racine = Path(__file__).resolve().parent.parent
-        module = (racine / "conf/nixos/erplibre.nix").read_text(
-            encoding="utf-8"
-        )
+        module = (racine / "conf/nixos/erplibre.nix").read_text(encoding="utf-8")
         self.assertIn("services.openssh.settings.PrintMotd = true;", module)
 
 
@@ -635,9 +618,7 @@ class LeCheminDuDepotEstEntierDansLeGuide(unittest.TestCase):
     def test_the_root_follows_the_profile(self):
         """Écrire « ~/git/erplibre » en dur enverrait une machine de
         production chercher un dépôt qui n'y est pas."""
-        chemins = [
-            c for c, _, _ in self._lignes("/opt/erplibre") if "conf/nixos" in c
-        ]
+        chemins = [c for c, _, _ in self._lignes("/opt/erplibre") if "conf/nixos" in c]
         self.assertEqual(chemins, ["/opt/erplibre/conf/nixos/erplibre.nix"])
 
     def test_a_missing_root_falls_back_rather_than_breaking(self):
@@ -675,9 +656,7 @@ class LeGuideNixosDitCeQueNixosChange(unittest.TestCase):
     """
 
     def _motd(self, **kw):
-        return dq.build_motd(
-            "nixos", "25.11", "amd64", el_dir="~/git/erplibre", **kw
-        )
+        return dq.build_motd("nixos", "25.11", "amd64", el_dir="~/git/erplibre", **kw)
 
     def test_the_safety_net_of_editing_is_named(self):
         """Une déclaration fautive se défait par une commande ; ailleurs elle

@@ -81,9 +81,7 @@ def setUpModule():
     with open(os.path.join(dossier, ".odoo-version"), "w") as f:
         f.write(VERSION_ODOO)
     np_mod = _charger("cg_outils_new_project", "new_project.py", dossier)
-    scm = _charger(
-        "cg_outils_search_class_model", "search_class_model.py", dossier
-    )
+    scm = _charger("cg_outils_search_class_model", "search_class_model.py", dossier)
     cfem = _charger(
         "cg_outils_create_from_existing",
         "create_from_existing_module.py",
@@ -127,9 +125,7 @@ class TestNewProjectImport(_AvecDossier):
         journalise l'absence et sort avec le code 1."""
         with self.assertLogs("cg_outils_np_sans_version", "ERROR") as journal:
             with self.assertRaises(SystemExit) as sortie:
-                _charger(
-                    "cg_outils_np_sans_version", "new_project.py", self.tmp
-                )
+                _charger("cg_outils_np_sans_version", "new_project.py", self.tmp)
         self.assertEqual(sortie.exception.code, 1)
         self.assertIn(".odoo-version", journal.output[0])
 
@@ -138,8 +134,7 @@ class TestNewProjectImport(_AvecDossier):
         lue dans `.odoo-version`."""
         self.assertEqual(
             np_mod.CODE_GENERATOR_DIRECTORY,
-            f"./odoo{VERSION_ODOO}/addons/"
-            "TechnoLibre_odoo-code-generator-template/",
+            f"./odoo{VERSION_ODOO}/addons/TechnoLibre_odoo-code-generator-template/",
         )
 
     def test_version_suivie_d_un_saut_de_ligne(self):
@@ -159,9 +154,7 @@ class TestProjectManagementInit(_AvecDossier):
         projet = np_mod.ProjectManagement("demo_article", self.tmp)
         self.assertEqual(projet.msg_error, "")
         self.assertEqual(projet.cg_name, "code_generator_demo_article")
-        self.assertEqual(
-            projet.template_name, "code_generator_template_demo_article"
-        )
+        self.assertEqual(projet.template_name, "code_generator_template_demo_article")
         self.assertEqual(projet.cg_directory, self.tmp)
         self.assertEqual(projet.template_directory, self.tmp)
         self.assertEqual(projet.config, {})
@@ -319,9 +312,7 @@ class TestRestoreGitCodeGeneratorDemo(unittest.TestCase):
         patcher = mock.patch.object(np_mod, "Repo")
         self.repo = patcher.start()
         self.addCleanup(patcher.stop)
-        self.restaurer = (
-            np_mod.ProjectManagement.restore_git_code_generator_demo
-        )
+        self.restaurer = np_mod.ProjectManagement.restore_git_code_generator_demo
 
     def test_restaure_le_chemin_relatif(self):
         """Le fichier modifié est restauré par git restore, relativement au
@@ -507,9 +498,7 @@ class TestGenerateModule(_AvecDossier):
             self.statuts.get(nom, "")
         )
         for patcher in (
-            mock.patch.object(
-                np_mod, "CODE_GENERATOR_DIRECTORY", self.gabarits
-            ),
+            mock.patch.object(np_mod, "CODE_GENERATOR_DIRECTORY", self.gabarits),
             mock.patch.object(np_mod, "Repo", self.repo),
             mock.patch.object(
                 np_mod, "tempfile", types.SimpleNamespace(mkstemp=_mkstemp)
@@ -603,8 +592,7 @@ class TestGenerateModule(_AvecDossier):
         self.assertIn(f'path_module_generate = "{self.depot}"', hooks)
         self.assertIn('    "path_sync_code": path_module_generate,', hooks)
         self.assertIn(
-            'value["template_module_path_generated_extension"] ='
-            f' "{self.depot}"',
+            f'value["template_module_path_generated_extension"] = "{self.depot}"',
             hooks,
         )
         self.assertNotIn("# ", hooks)
@@ -710,8 +698,7 @@ class TestGenerateModule(_AvecDossier):
             },
         )
         self.assertIn(
-            "code_generator_id.add_update_model(model_model,"
-            " dct_field=dct_field)",
+            "code_generator_id.add_update_model(model_model, dct_field=dct_field)",
             cg,
         )
         self.assertNotIn("disable_generate_menu", cg)
@@ -769,9 +756,7 @@ class TestGenerateModule(_AvecDossier):
         projet = self.projet()
         with self.assertLogs(np_mod._logger, "ERROR"):
             self.assertFalse(projet.generate_module())
-        self.assertIn(
-            "code_generator_demo is not accessible", projet.msg_error
-        )
+        self.assertIn("code_generator_demo is not accessible", projet.msg_error)
         self.assertEqual(self.commandes, [])
 
     def test_hooks_de_demo_inattendus(self):
@@ -793,9 +778,7 @@ class TestGenerateModule(_AvecDossier):
             self.assertFalse(self.projet().generate_module())
         self.assertIn("Module template not exists", journal.output[-1])
         self.repo.return_value.git.restore.assert_called_once()
-        self.assertEqual(
-            [m for _, m in self.installations()], ["code_generator_demo"]
-        )
+        self.assertEqual([m for _, m in self.installations()], ["code_generator_demo"])
 
     def test_code_generator_non_produit(self):
         """Si le gabarit ne produit pas le code_generator, il n'est pas
@@ -1008,9 +991,7 @@ class TestSearchClassModelMain(_AvecDossier):
     def lancer(self, *arguments):
         sortie = io.StringIO()
         with (
-            mock.patch.object(
-                sys, "argv", ["search_class_model.py", "-d", *arguments]
-            ),
+            mock.patch.object(sys, "argv", ["search_class_model.py", "-d", *arguments]),
             contextlib.redirect_stdout(sortie),
         ):
             code = scm.main()
@@ -1036,14 +1017,10 @@ class TestSearchClassModelMain(_AvecDossier):
         with self.assertLogs(scm._logger, "WARNING") as journal:
             code, sortie = self.lancer(self.module, "--json")
         self.assertEqual(code, 0)
-        self.assertTrue(
-            any("Duplicated model name" in x for x in journal.output)
-        )
+        self.assertTrue(any("Duplicated model name" in x for x in journal.output))
         donnees = json.loads(sortie)
         self.assertEqual(donnees["depends"], ["base", "mail"])
-        self.assertEqual(
-            sorted(donnees["model"]), ["demo.article", "demo.ligne"]
-        )
+        self.assertEqual(sorted(donnees["model"]), ["demo.article", "demo.ligne"])
         article = donnees["model"]["demo.article"]
         self.assertFalse(article["is_inherit"])
         champs = article["fields"]
@@ -1063,12 +1040,8 @@ class TestSearchClassModelMain(_AvecDossier):
         self.assertEqual(champs["auteur_id"]["string"], "Auteur")
         self.assertEqual(champs["note"]["default"], -1)
         self.assertEqual(champs["etat"]["selection"], [["a", "A"], ["b", "B"]])
-        self.assertEqual(
-            champs["date"]["default"], "fields.Date.context_today"
-        )
-        self.assertEqual(
-            champs["poids"]["default"], "lambda self: self._defaut()"
-        )
+        self.assertEqual(champs["date"]["default"], "fields.Date.context_today")
+        self.assertEqual(champs["poids"]["default"], "lambda self: self._defaut()")
         self.assertEqual(champs["options"]["context"], {"cle": 1})
         self.assertNotIn("help", champs["options"])
 
@@ -1076,9 +1049,7 @@ class TestSearchClassModelMain(_AvecDossier):
         """--format_json indente la sortie et trie les clés."""
         _, sortie = self.lancer(self.module, "--json", "--format_json")
         donnees = json.loads(sortie)
-        self.assertEqual(
-            sortie.strip(), json.dumps(donnees, indent=4, sort_keys=True)
-        )
+        self.assertEqual(sortie.strip(), json.dumps(donnees, indent=4, sort_keys=True))
         self.assertIn('\n    "depends"', sortie)
 
     def test_heritages(self):
@@ -1089,9 +1060,7 @@ class TestSearchClassModelMain(_AvecDossier):
         _, sortie = self.lancer(self.module, "--with_inherit", "--json")
         partenaire = json.loads(sortie)["model"]["res.partner"]
         self.assertTrue(partenaire["is_inherit"])
-        self.assertEqual(
-            partenaire["fields"]["demo_flag"]["string"], "Drapeau"
-        )
+        self.assertEqual(partenaire["fields"]["demo_flag"]["string"], "Drapeau")
 
     def test_fichier_illisible_ignore(self):
         """Un fichier Python invalide est journalisé et ignoré ; les autres
@@ -1136,9 +1105,7 @@ class TestSearchClassModelMain(_AvecDossier):
             'value["template_inherit_model_name"] = "res.partner"\n'
             'value["autre"] = "garde"\n',
         )
-        self.systeme.assert_called_once_with(
-            f"./script/maintenance/format.sh {hooks}"
-        )
+        self.systeme.assert_called_once_with(f"./script/maintenance/format.sh {hooks}")
 
     def test_gabarit_absent_ou_sans_hooks(self):
         """Un gabarit absent, ou sans hooks.py, rend -1 sans formatage."""
@@ -1158,9 +1125,7 @@ class TestSearchClassModelMain(_AvecDossier):
         intact et n'est pas confié au formateur."""
         hooks = self.ecrire("demo_gabarit/hooks.py", 'value["autre"] = ""\n')
         with self.assertLogs(scm._logger, "ERROR"):
-            code, _ = self.lancer(
-                self.module, "-q", "-t", os.path.dirname(hooks)
-            )
+            code, _ = self.lancer(self.module, "-q", "-t", os.path.dirname(hooks))
         self.assertEqual(code, -1)
         self.assertEqual(self.lire(hooks), 'value["autre"] = ""\n')
         self.systeme.assert_not_called()
@@ -1251,9 +1216,7 @@ class TestFillSearchFieldCas(unittest.TestCase):
         """Un opérateur unaire autre que le moins n'est pas interprété : la
         valeur est None et un avertissement nomme la variable."""
         with self.assertLogs(scm._logger, "WARNING") as journal:
-            valeur = scm.fill_search_field(
-                _expr("not True"), var_name="demo_champ"
-            )
+            valeur = scm.fill_search_field(_expr("not True"), var_name="demo_champ")
         self.assertIsNone(valeur)
         self.assertIn("demo_champ", journal.output[0])
 

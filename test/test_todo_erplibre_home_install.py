@@ -39,8 +39,7 @@ INSTALLATEUR = "./script/install/install_erplibre_home.sh"
 ENTREES = {
     "_erplibre_home_install_local": INSTALLATEUR,
     "_erplibre_home_streamdeck_install_local": (
-        INSTALLATEUR + " --stream-deck --deck-program=tiler"
-        " --restart-after-game"
+        INSTALLATEUR + " --stream-deck --deck-program=tiler --restart-after-game"
     ),
 }
 
@@ -120,9 +119,7 @@ class TestInstallationLocale(unittest.TestCase):
                 self.assertIs(rendu, False)
 
     def test_le_code_2_sans_raison_le_dit(self):
-        _, sortie, _ = self.lancer(
-            "_erplibre_home_install_local", 2, ["family=arch"]
-        )
+        _, sortie, _ = self.lancer("_erplibre_home_install_local", 2, ["family=arch"])
         self.assertIn(
             "ERPLibre Home not supported on this system:"
             " no reason reported by the installer",
@@ -202,9 +199,7 @@ class TestInstallationLocale(unittest.TestCase):
                 "script.todo.todo.get_odoo_version",
                 return_value=([], [], None),
             ),
-            mock.patch(
-                "script.todo.todo.subprocess.run", return_value=absent
-            ) as lance,
+            mock.patch("script.todo.todo.subprocess.run", return_value=absent) as lance,
             mock.patch.object(
                 TODO,
                 "_erplibre_home_choose_install",
@@ -305,9 +300,7 @@ class TestInstallationLocale(unittest.TestCase):
     def test_with_both_installed_s_offers_a_reinstall(self):
         for reponse, relance in (("o", True), ("", False), ("n", False)):
             with self.subTest(reponse=reponse):
-                base, deck, questions, sortie = self.choisir(
-                    [reponse], "stream_deck"
-                )
+                base, deck, questions, sortie = self.choisir([reponse], "stream_deck")
                 self.assertEqual(len(questions), 1)
                 self.assertIn("Reinstall", questions[0])
                 self.assertIn("already installed", sortie)
@@ -344,16 +337,12 @@ class TestInstallationLocale(unittest.TestCase):
         ):
             todo.prompt_install()
         menu = "".join(questions) + sortie.getvalue()
-        self.assertIn(
-            "s: ERPLibre Home avec l'extension GNOME et le Stream Deck", menu
-        )
+        self.assertIn("s: ERPLibre Home avec l'extension GNOME et le Stream Deck", menu)
 
     def test_l_installateur_appele_existe_et_s_execute(self):
         chemin = RACINE / INSTALLATEUR
         self.assertTrue(chemin.is_file(), f"{INSTALLATEUR} absent")
-        self.assertTrue(
-            os.access(chemin, os.X_OK), f"{INSTALLATEUR} non exécutable"
-        )
+        self.assertTrue(os.access(chemin, os.X_OK), f"{INSTALLATEUR} non exécutable")
 
 
 if __name__ == "__main__":

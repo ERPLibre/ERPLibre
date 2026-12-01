@@ -6,7 +6,7 @@ Color_Off='\033[0m'      # Text Reset
 # argument 1: directory or file to format
 NPROC=$(nproc)
 source ./.venv.erplibre/bin/activate
-oca-autopep8 -j ${NPROC} --max-line-length 79 -ari $@
+oca-autopep8 -j ${NPROC} --max-line-length 88 -ari $@
 retVal=$?
 if [[ $retVal -ne 0 ]]; then
     echo -e "${Red}Error${Color_Off} oca-autopep8 format"

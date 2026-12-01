@@ -25,9 +25,7 @@ import json
 import os
 import sys
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from script.analyse import check_module_package as package  # noqa: E402
 
@@ -269,15 +267,12 @@ def pane_text(rapport, nom, mode=None, colour=False, limit=0):
     amont, aval, vivants = counts(rapport, nom)
     lignes += [
         f"   {t('depends on'):<22} {amont}",
-        f"   {t('needed by'):<22} {aval}"
-        f"   ·  {vivants} {t('of them installed')}",
+        f"   {t('needed by'):<22} {aval}   ·  {vivants} {t('of them installed')}",
     ]
     if present(etat) and aval and not vivants:
         # La réponse à « puis-je le retirer », écrite plutôt que déduite
         # de deux chiffres qu'il faudrait comparer soi-même.
-        lignes.append(
-            "   " + paint(t("nothing installed depends on it"), "ok", colour)
-        )
+        lignes.append("   " + paint(t("nothing installed depends on it"), "ok", colour))
     lignes.append("")
     if mode in DETAILS:
         lst = listing(rapport, nom, mode)
@@ -320,14 +315,10 @@ def present_of(rapport, nom):
 
 
 def head_text(rapport):
-    installes = sum(
-        1 for infos in rapport["modules"].values() if present(infos[0])
-    )
+    installes = sum(1 for infos in rapport["modules"].values() if present(infos[0]))
     total = len(rapport["modules"])
     casses = len(rapport.get("broken", []))
-    en_cours = sum(
-        1 for infos in rapport["modules"].values() if pending(infos[0])
-    )
+    en_cours = sum(1 for infos in rapport["modules"].values() if pending(infos[0]))
     texte = (
         f"📦 {rapport['database']}"
         f"  ({t('Odoo')} {rapport.get('version') or '?'})"
@@ -364,9 +355,7 @@ def render_text(rapport, limit=0, cap=0):
     if cap and len(lst_row) > cap:
         lignes.append(f"   … {len(lst_row) - cap} {t('more')}")
     lst_en_cours = [
-        nom
-        for nom, infos in sorted(rapport["modules"].items())
-        if pending(infos[0])
+        nom for nom, infos in sorted(rapport["modules"].items()) if pending(infos[0])
     ]
     if lst_en_cours:
         lignes.append("")
@@ -397,9 +386,7 @@ def main(argv=None):
         "--limit", type=int, default=0, help="cap long lists (0 = no cap)"
     )
     parser.add_argument("--json", action="store_true", help="machine output")
-    parser.add_argument(
-        "--no-tui", action="store_true", help="never open the screen"
-    )
+    parser.add_argument("--no-tui", action="store_true", help="never open the screen")
     config = parser.parse_args(argv)
 
     rapport = survey(config.database)
@@ -407,9 +394,7 @@ def main(argv=None):
         print(f"❌ {t('Cannot read the database: ')}{config.database}")
         return 2
     if config.json:
-        print(
-            json.dumps(rapport, indent=2, sort_keys=True, ensure_ascii=False)
-        )
+        print(json.dumps(rapport, indent=2, sort_keys=True, ensure_ascii=False))
         return 1 if rapport["broken"] else 0
     if not config.no_tui:
         try:

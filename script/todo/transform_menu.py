@@ -114,11 +114,7 @@ class TransformMenuMixin:
             # base.
             {"section": t("Source")},
             {"prompt_description": t("Open a file and read its report")},
-            {
-                "prompt_description": t(
-                    "Anonymise an Odoo database or a backup"
-                )
-            },
+            {"prompt_description": t("Anonymise an Odoo database or a backup")},
             {"section": t("Environment")},
             {"prompt_description": t("Install the reading environment")},
             {"prompt_description": t("What can this machine read?")},
@@ -162,9 +158,7 @@ class TransformMenuMixin:
         racine = transform_setup.racine()
         environnement = dict(os.environ)
         environnement["PYTHONPATH"] = racine
-        commande = [interpreteur, os.path.join(racine, MOTEUR)] + list(
-            arguments
-        )
+        commande = [interpreteur, os.path.join(racine, MOTEUR)] + list(arguments)
         try:
             acheve = subprocess.run(
                 commande,
@@ -226,16 +220,12 @@ class TransformMenuMixin:
             depart = os.getcwd()
         if todo_file_browser is not None:
             self._dir_path = ""
-            navigateur = todo_file_browser.FileBrowser(
-                depart, self._on_dir_selected
-            )
+            navigateur = todo_file_browser.FileBrowser(depart, self._on_dir_selected)
             navigateur.run_main_frame()
             if self._dir_path and os.path.isfile(self._dir_path):
                 print(self._dir_path)
                 return self._dir_path
-        reponse = input(
-            t("Enter to accept, p to browse, or type a path: ")
-        ).strip()
+        reponse = input(t("Enter to accept, p to browse, or type a path: ")).strip()
         if not reponse or reponse == "0":
             return None
         chemin = os.path.expanduser(reponse)
@@ -305,9 +295,7 @@ class TransformMenuMixin:
             # vide, et le taire faisait juger une colonne sur rien.
             manquants = feuille.get("exemples_manquants") or 0
             if manquants:
-                lignes.append(
-                    f"      ⚠ {manquants} {t('column(s) without examples')}"
-                )
+                lignes.append(f"      ⚠ {manquants} {t('column(s) without examples')}")
 
         requetes = rapport.get("requetes") or []
         if requetes:
@@ -319,9 +307,7 @@ class TransformMenuMixin:
             for nom in requetes[:12]:
                 lignes.append(f"      {nom}")
             if len(requetes) > 12:
-                lignes.append(
-                    f"      … {len(requetes) - 12} {t('more, not listed')}"
-                )
+                lignes.append(f"      … {len(requetes) - 12} {t('more, not listed')}")
 
         hors = rapport.get("hors_cellules") or {}
         if hors:
@@ -353,13 +339,11 @@ class TransformMenuMixin:
                 )
             if hors.get("cibles_liens"):
                 lignes.append(
-                    f"   {t('Link targets')}:"
-                    f" {', '.join(hors['cibles_liens'][:5])}"
+                    f"   {t('Link targets')}: {', '.join(hors['cibles_liens'][:5])}"
                 )
             if hors.get("plages_nommees"):
                 lignes.append(
-                    f"   {t('named range(s)')}:"
-                    f" {', '.join(hors['plages_nommees'][:8])}"
+                    f"   {t('named range(s)')}: {', '.join(hors['plages_nommees'][:8])}"
                 )
 
         comptes = rapport.get("comptes") or {}
@@ -369,9 +353,7 @@ class TransformMenuMixin:
             f" {comptes.get('texte', 0)} {t('text')},"
             f" {comptes.get('nombre', 0)} {t('numeric')}"
         )
-        lignes.append(
-            f"   {t('word(s) in the pool')}: {rapport.get('vivier', 0)}"
-        )
+        lignes.append(f"   {t('word(s) in the pool')}: {rapport.get('vivier', 0)}")
         intacts = []
         for cle, libelle in (
             ("formule", "formula(s)"),
@@ -425,14 +407,10 @@ class TransformMenuMixin:
         # un lot déjà entamé, et l'écran montre alors les lignes
         # d'en-tête qu'un fichier précédent a fait corriger. La poser
         # après l'écran laissait cette mémoire hors de vue.
-        reponse = self._transform_ask(
-            t("Mapping table to reuse (empty = a new one): ")
-        )
+        reponse = self._transform_ask(t("Mapping table to reuse (empty = a new one): "))
         if reponse is None:
             return None
-        options["table_chemin"] = (
-            os.path.expanduser(reponse) if reponse else ""
-        )
+        options["table_chemin"] = os.path.expanduser(reponse) if reponse else ""
 
         # L'écran AVANT les questions de portée : c'est lui qui répond
         # aux deux qu'une invite ne sait pas poser — quelles lignes
@@ -460,9 +438,7 @@ class TransformMenuMixin:
 
         noms = [f["nom"] for f in rapport.get("feuilles") or []]
         if len(noms) > 1:
-            reponse = self._transform_ask(
-                t("Sheets to process (empty = all): ")
-            )
+            reponse = self._transform_ask(t("Sheets to process (empty = all): "))
             if reponse is None:
                 return None
             demandees = [n.strip() for n in reponse.split(",") if n.strip()]
@@ -473,9 +449,7 @@ class TransformMenuMixin:
                     None,
                 )
                 if trouve is None:
-                    manque = t(
-                        "The selection matches no sheet; nothing was written."
-                    )
+                    manque = t("The selection matches no sheet; nothing was written.")
                     print(f"❌ {manque} {demandee}")
                     return None
                 resolues.append(trouve)
@@ -516,16 +490,12 @@ class TransformMenuMixin:
             return None
         options["texte"] = self._is_yes_default_yes(reponse)
 
-        reponse = self._transform_ask(
-            t("Anonymise the header row too? (y/N): ")
-        )
+        reponse = self._transform_ask(t("Anonymise the header row too? (y/N): "))
         if reponse is None:
             return None
         options["entetes"] = self._is_yes(reponse)
 
-        reponse = self._transform_ask(
-            t("Random seed (empty = not reproducible): ")
-        )
+        reponse = self._transform_ask(t("Random seed (empty = not reproducible): "))
         if reponse is None:
             return None
         options["graine"] = reponse
@@ -545,16 +515,12 @@ class TransformMenuMixin:
         hors = rapport.get("hors_cellules") or {}
         garde_xlsm = (options["conversion"] or rapport["format"]) == "xlsx"
         if hors.get("macros") and garde_xlsm:
-            reponse = self._transform_ask(
-                t("Keep the VBA macros in the copy? (y/N): ")
-            )
+            reponse = self._transform_ask(t("Keep the VBA macros in the copy? (y/N): "))
             if reponse is None:
                 return None
             options["garder_macros"] = self._is_yes(reponse)
         if hors.get("graphiques") and garde_xlsm:
-            reponse = self._transform_ask(
-                t("Keep the charts in the copy? (y/N): ")
-            )
+            reponse = self._transform_ask(t("Keep the charts in the copy? (y/N): "))
             if reponse is None:
                 return None
             options["garder_graphiques"] = self._is_yes(reponse)
@@ -626,10 +592,7 @@ class TransformMenuMixin:
         try:
             from script.todo import transform_form
         except ImportError:  # pragma: no cover - textual peut manquer
-            print(
-                "   ⚠ %s"
-                % t("The screen needs textual; falling back to prompts.")
-            )
+            print("   ⚠ %s" % t("The screen needs textual; falling back to prompts."))
             return {}
         try:
             spec = transform_form.run_transform_form(
@@ -684,20 +647,13 @@ class TransformMenuMixin:
             f" {apercu.get('nombre', 0)} {t('numeric')}"
         )
         if apercu.get("hors_portee"):
-            print(
-                f"   {apercu['hors_portee']} {t('cell(s) left out of scope')}"
-            )
+            print(f"   {apercu['hors_portee']} {t('cell(s) left out of scope')}")
         ecartees = apercu.get("colonnes_ecartees") or []
         if ecartees:
             noms = ", ".join(
-                sorted(
-                    {str(c["etiquette"]) for c in ecartees if c["etiquette"]}
-                )
+                sorted({str(c["etiquette"]) for c in ecartees if c["etiquette"]})
             )
-            print(
-                f"   {t('column(s) left alone: they hold identifiers')}:"
-                f" {noms}"
-            )
+            print(f"   {t('column(s) left alone: they hold identifiers')}: {noms}")
         intactes = apercu.get("intactes") or {}
         if intactes:
             # Une date, un booléen, une valeur d'erreur traversent par
@@ -774,9 +730,7 @@ class TransformMenuMixin:
         extension = EXTENSION_PAR_FORMAT.get(fmt, ".out")
         if macros and extension == ".xlsx":
             extension = ".xlsm"
-        defaut = os.path.join(
-            SORTIE_PAR_DEFAUT, f"{horodatage}.anon{extension}"
-        )
+        defaut = os.path.join(SORTIE_PAR_DEFAUT, f"{horodatage}.anon{extension}")
         print(f"\n   {t('Destination')}: {defaut}")
         if extension == ".xlsm":
             print(
@@ -786,9 +740,7 @@ class TransformMenuMixin:
                     " Excel refuses a .xlsx holding a VBA project."
                 )
             )
-        avis = t(
-            "The file name is not anonymised; the default does not reuse it."
-        )
+        avis = t("The file name is not anonymised; the default does not reuse it.")
         print(f"   ⚠ {avis}")
         reponse = self._transform_ask(
             t("Enter to accept, p to browse, or type a path: ")
@@ -911,18 +863,12 @@ class TransformMenuMixin:
             return
         options["destination"] = destination
         if not options.get("table_chemin"):
-            options["table_chemin"] = self._transform_table_par_defaut(
-                destination
-            )
+            options["table_chemin"] = self._transform_table_par_defaut(destination)
             # « vide = nouvelle » est une promesse : le dire quand le nom
             # dérivé était déjà pris, plutôt que d'adopter en silence la
             # table d'une autre livraison.
-            if options["table_chemin"] != self._transform_table_derivee(
-                destination
-            ):
-                print(
-                    f"   {t('A table of that name exists; using a new one.')}"
-                )
+            if options["table_chemin"] != self._transform_table_derivee(destination):
+                print(f"   {t('A table of that name exists; using a new one.')}")
         print(f"   {t('Mapping table: ')}{options['table_chemin']}")
 
         arguments = [
@@ -991,25 +937,18 @@ class TransformMenuMixin:
             )
             print(f"   {t('Left intact')} : {detail}")
         if bilan.get("hors_portee"):
-            print(
-                f"   {bilan['hors_portee']} {t('cell(s) left out of scope')}"
-            )
+            print(f"   {bilan['hors_portee']} {t('cell(s) left out of scope')}")
         hors = bilan.get("hors_cellules") or {}
         # `isinstance(True, int)` vaut True : sans exclure les booléens, le
         # drapeau des macros comptait pour un élément effacé.
         efface = sum(
-            v
-            for v in hors.values()
-            if isinstance(v, int) and not isinstance(v, bool)
+            v for v in hors.values() if isinstance(v, int) and not isinstance(v, bool)
         )
         if efface:
             print(f"   {efface} {t('element(s) outside cells wiped')}")
         non_verifiees = bilan.get("valeurs_non_verifiees") or 0
         if non_verifiees:
-            print(
-                f"   ⚠ {non_verifiees}"
-                f" {t('value(s) not verified, above the cap')}"
-            )
+            print(f"   ⚠ {non_verifiees} {t('value(s) not verified, above the cap')}")
         print(f"   {t('The original was not modified.')}")
         if bilan.get("table"):
             print(f"   {t('Mapping table written: ')}{bilan['table']}")
@@ -1019,8 +958,7 @@ class TransformMenuMixin:
             print(f"   ⚠ {t(avertissement)}")
         if self._transform_sous_private(destination):
             avis = t(
-                "private/ is tracked by git — this file will show in"
-                " « git status »."
+                "private/ is tracked by git — this file will show in « git status »."
             )
             print(f"   ⚠ {avis}")
 
@@ -1033,9 +971,7 @@ class TransformMenuMixin:
         que rend le navigateur — c'est-à-dire le cas le plus courant — et
         le levait à tort pour « privateer/ ».
         """
-        prive = os.path.realpath(
-            os.path.join(transform_setup.racine(), "private")
-        )
+        prive = os.path.realpath(os.path.join(transform_setup.racine(), "private"))
         cible = os.path.realpath(os.path.abspath(str(destination)))
         return cible == prive or cible.startswith(prive + os.sep)
 
@@ -1130,9 +1066,7 @@ class TransformMenuMixin:
             base = self._monitoring_restore(chemin) if chemin else None
             return (base, True) if base else None
         if reponse == "3":
-            statut, chemin, _nom = (
-                self.db_manager.download_database_backup_cli()
-            )
+            statut, chemin, _nom = self.db_manager.download_database_backup_cli()
             if statut or not chemin or not os.path.isfile(chemin):
                 print(f"❌ {t('The download did not produce a usable file.')}")
                 return None
@@ -1156,16 +1090,12 @@ class TransformMenuMixin:
             base,
             datetime.datetime.now().strftime("%Y%m%d-%H%M%S"),
         )
-        nom = self._transform_ask(
-            f"{t('Backup name (Enter to accept): ')}{defaut} "
-        )
+        nom = self._transform_ask(f"{t('Backup name (Enter to accept): ')}{defaut} ")
         if nom is None:
             print(t("Nothing to do."))
             return
         nom = (nom or defaut).removesuffix(".zip")
-        cible = os.path.join(
-            transform_setup.racine(), "image_db", nom + ".zip"
-        )
+        cible = os.path.join(transform_setup.racine(), "image_db", nom + ".zip")
         if os.path.isfile(cible):
             print(f"   {t('These files would be overwritten: ')}")
             print(f"      {cible}")
@@ -1300,9 +1230,7 @@ class TransformMenuMixin:
         etapes = transform_setup.system_packages_steps()
         if not etapes:
             print(f"   {t('No package known here for:')} mdb-queries")
-            print(
-                f"   {t('Install it by hand to read Access saved queries.')}"
-            )
+            print(f"   {t('Install it by hand to read Access saved queries.')}")
             return
         print(f"\n{t('Access files need a system package.')}")
         print(f"{t('The installation requires sudo.')}")
@@ -1351,9 +1279,7 @@ class TransformMenuMixin:
         if not produites:
             print(t("Nothing to do."))
             return
-        reponse = input(
-            t("Delete all copies in private/transform/? (y/N): ")
-        ).strip()
+        reponse = input(t("Delete all copies in private/transform/? (y/N): ")).strip()
         if not self._is_yes(reponse):
             print(t("Nothing to do."))
             return
@@ -1387,9 +1313,7 @@ class TransformMenuMixin:
                 for racine, _dossiers, fichiers in os.walk(chemin):
                     for fichier in fichiers:
                         try:
-                            taille += os.path.getsize(
-                                os.path.join(racine, fichier)
-                            )
+                            taille += os.path.getsize(os.path.join(racine, fichier))
                         except OSError:
                             continue
             else:

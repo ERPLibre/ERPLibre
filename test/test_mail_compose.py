@@ -33,14 +33,10 @@ class TestParseRecipients(unittest.TestCase):
         self.assertEqual(parse_recipients("a@y.ca"), ["a@y.ca"])
 
     def test_comma_separated(self):
-        self.assertEqual(
-            parse_recipients("a@y.ca, b@y.ca"), ["a@y.ca", "b@y.ca"]
-        )
+        self.assertEqual(parse_recipients("a@y.ca, b@y.ca"), ["a@y.ca", "b@y.ca"])
 
     def test_semicolon_also_works(self):
-        self.assertEqual(
-            parse_recipients("a@y.ca; b@y.ca"), ["a@y.ca", "b@y.ca"]
-        )
+        self.assertEqual(parse_recipients("a@y.ca; b@y.ca"), ["a@y.ca", "b@y.ca"])
 
     def test_keeps_display_names(self):
         self.assertEqual(
@@ -49,9 +45,7 @@ class TestParseRecipients(unittest.TestCase):
         )
 
     def test_drops_empty_fragments(self):
-        self.assertEqual(
-            parse_recipients("a@y.ca,,  ,b@y.ca"), ["a@y.ca", "b@y.ca"]
-        )
+        self.assertEqual(parse_recipients("a@y.ca,,  ,b@y.ca"), ["a@y.ca", "b@y.ca"])
 
     def test_empty_string(self):
         self.assertEqual(parse_recipients(""), [])
@@ -93,14 +87,10 @@ class TestAppendAttachmentPath(unittest.TestCase):
         self.assertEqual(append_attachment_path("", "a.pdf"), "a.pdf")
 
     def test_appends_after_an_existing_path(self):
-        self.assertEqual(
-            append_attachment_path("a.pdf", "b.pdf"), "a.pdf; b.pdf"
-        )
+        self.assertEqual(append_attachment_path("a.pdf", "b.pdf"), "a.pdf; b.pdf")
 
     def test_field_already_ending_in_separator_is_not_doubled(self):
-        self.assertEqual(
-            append_attachment_path("a.pdf;", "b.pdf"), "a.pdf; b.pdf"
-        )
+        self.assertEqual(append_attachment_path("a.pdf;", "b.pdf"), "a.pdf; b.pdf")
 
     def test_no_leading_separator_on_an_empty_field(self):
         self.assertFalse(append_attachment_path("", "a.pdf").startswith(";"))
@@ -181,9 +171,7 @@ class DeliverCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.account = account_from_preset("perso", "moi@x.ca", "generic")
-        self.store = Store(
-            self.account, mode="clear", base=Path(self.tmp.name)
-        )
+        self.store = Store(self.account, mode="clear", base=Path(self.tmp.name))
         self.store.open()
         self.msg = build_message(self.account, "a@y.ca", "Devis", "Bonjour")
 
@@ -234,20 +222,14 @@ class TestResolveSentFolder(DeliverCase):
 
     def test_falls_back_to_the_preset_without_a_sent_role(self):
         self.store.upsert_folder("INBOX", "INBOX", "inbox")
-        self.assertEqual(
-            resolve_sent_folder(self.session()), self.account.sent_folder
-        )
+        self.assertEqual(resolve_sent_folder(self.session()), self.account.sent_folder)
 
     def test_falls_back_when_the_store_has_no_folder_yet(self):
-        self.assertEqual(
-            resolve_sent_folder(self.session()), self.account.sent_folder
-        )
+        self.assertEqual(resolve_sent_folder(self.session()), self.account.sent_folder)
 
     def test_falls_back_when_the_store_is_none(self):
         session = Session(self.account, None, None)
-        self.assertEqual(
-            resolve_sent_folder(session), self.account.sent_folder
-        )
+        self.assertEqual(resolve_sent_folder(session), self.account.sent_folder)
 
     def test_falls_back_when_the_store_read_raises(self):
         """Round 2 de la revue : un cache verrouillé ou corrompu ne doit
@@ -262,9 +244,7 @@ class TestResolveSentFolder(DeliverCase):
                 raise OSError("base verrouillée")
 
         session = Session(self.account, BrokenStore(), None)
-        self.assertEqual(
-            resolve_sent_folder(session), self.account.sent_folder
-        )
+        self.assertEqual(resolve_sent_folder(session), self.account.sent_folder)
 
 
 class TestDeliver(DeliverCase):
@@ -464,9 +444,7 @@ class ComposeScreenCase(AsyncCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.account = account_from_preset("perso", "moi@x.ca", "generic")
-        self.store = Store(
-            self.account, mode="clear", base=Path(self.tmp.name)
-        )
+        self.store = Store(self.account, mode="clear", base=Path(self.tmp.name))
         self.store.open()
         self.fake_home = tempfile.TemporaryDirectory()
         self._old_home = os.environ.get("HOME")
@@ -552,9 +530,7 @@ class TestComposeScreenMounted(ComposeScreenCase):
 
         app = await self._mounted_app(self._FakeIMAPTransport())
         orig_connect, orig_send = smtp_send_mod.connect, smtp_send_mod.send
-        smtp_send_mod.connect = lambda account, password: (
-            self._FakeSMTPTransport()
-        )
+        smtp_send_mod.connect = lambda account, password: self._FakeSMTPTransport()
 
         def boom(account, msg, transport):
             raise SmtpError("550 refus")
@@ -590,12 +566,8 @@ class TestComposeScreenMounted(ComposeScreenCase):
         imap_transport = self._FakeIMAPTransport()
         app = await self._mounted_app(imap_transport)
         orig_connect, orig_send = smtp_send_mod.connect, smtp_send_mod.send
-        smtp_send_mod.connect = lambda account, password: (
-            self._FakeSMTPTransport()
-        )
-        smtp_send_mod.send = lambda account, msg, transport: [
-            "dest@example.com"
-        ]
+        smtp_send_mod.connect = lambda account, password: self._FakeSMTPTransport()
+        smtp_send_mod.send = lambda account, msg, transport: ["dest@example.com"]
         try:
             async with app.run_test() as pilot:
                 await pilot.press("c")
@@ -659,9 +631,7 @@ class TestComposeScreenMounted(ComposeScreenCase):
             return ["dest@example.com"]
 
         orig_connect, orig_send = smtp_send_mod.connect, smtp_send_mod.send
-        smtp_send_mod.connect = lambda account, password: (
-            self._FakeSMTPTransport()
-        )
+        smtp_send_mod.connect = lambda account, password: self._FakeSMTPTransport()
         smtp_send_mod.send = capture_send
         try:
             async with app.run_test() as pilot:
@@ -677,9 +647,7 @@ class TestComposeScreenMounted(ComposeScreenCase):
 
         self.assertIn("msg", captured)
         sent = captured["msg"]
-        attachment_types = [
-            part.get_content_type() for part in sent.iter_attachments()
-        ]
+        attachment_types = [part.get_content_type() for part in sent.iter_attachments()]
         self.assertIn("message/rfc822", attachment_types)
         forwarded = next(
             part
@@ -948,9 +916,7 @@ class TestSyncSurfacesErrors(ComposeScreenCase):
             app._sync([session])
             await pilot.pause()
             status = app.query_one("#status", Static)
-            self.assertIn(
-                "Archives : 501 refus du serveur", str(status.content)
-            )
+            self.assertIn("Archives : 501 refus du serveur", str(status.content))
 
     async def test_additional_errors_are_counted_alongside_the_first(self):
         from textual.widgets import Static
@@ -1062,17 +1028,13 @@ class TestSyncSerializesAccess(ComposeScreenCase):
         session_a = Session(
             self.account,
             self.store,
-            self._SlowFakeSyncer(
-                self._FakeIMAPTransport(), active, guard, overlap
-            ),
+            self._SlowFakeSyncer(self._FakeIMAPTransport(), active, guard, overlap),
             password="hunter2",
         )
         session_b = Session(
             self.account,
             self.store,
-            self._SlowFakeSyncer(
-                self._FakeIMAPTransport(), active, guard, overlap
-            ),
+            self._SlowFakeSyncer(self._FakeIMAPTransport(), active, guard, overlap),
             password="hunter2",
         )
 
@@ -1182,17 +1144,14 @@ class TestPreviewNeverParsesTheMessageAsMarkup(ComposeScreenCase):
         )
         brut = (
             b"From: x@y.ca\r\nSubject: s\r\n"
-            b"Content-Type: text/plain; charset=utf-8\r\n\r\n"
-            + corps.encode("utf-8")
+            b"Content-Type: text/plain; charset=utf-8\r\n\r\n" + corps.encode("utf-8")
         )
         app = await self._mounted_app(self._FakeIMAPTransport())
         async with app.run_test() as pilot:
             await app.workers.wait_for_complete()
             app.current_ref = ref
             app.current_meta = lambda: meta
-            app.session_for(self.account.name).syncer.fetch_body = (
-                lambda f, u: brut
-            )
+            app.session_for(self.account.name).syncer.fetch_body = lambda f, u: brut
             app.show_preview()
             await pilot.pause()
             # Le corps manque au cache : il arrive par un fil de travail, et
@@ -1376,9 +1335,7 @@ class TestSearchClear(ComposeScreenCase):
             # prend le dessus — c'est elle que le pied d'écran affiche.
             focused = app.screen.active_bindings["escape"]
             self.assertTrue(focused.binding.show)
-            self.assertEqual(
-                focused.binding.description, t("mail_search_clear")
-            )
+            self.assertEqual(focused.binding.description, t("mail_search_clear"))
             self.assertIsInstance(app.focused, Input)
 
     async def test_clear_search_does_not_refresh_the_list_twice(self):

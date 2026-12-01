@@ -43,9 +43,7 @@ class TestLeCatalogueVientDuDeploiement(unittest.TestCase):
         from script.qemu.deploy_qemu import DISTROS
 
         for d in QC.systemes_mesurables():
-            self.assertIn(
-                d, DISTROS, f"« {d} » n'est pas au catalogue du déploiement"
-            )
+            self.assertIn(d, DISTROS, f"« {d} » n'est pas au catalogue du déploiement")
 
     def test_chaque_systeme_a_une_famille_servie(self):
         """Proposer un système dont on ne sait pas installer les paquets, c'est
@@ -63,9 +61,7 @@ class TestLeCatalogueVientDuDeploiement(unittest.TestCase):
         self.assertNotIn("proxmox", QC.systemes_mesurables())
 
     def test_les_quatre_familles_sont_couvertes(self):
-        self.assertEqual(
-            set(QC.PAQUETS_MINIMUM), {"pacman", "apt", "dnf", "zypper"}
-        )
+        self.assertEqual(set(QC.PAQUETS_MINIMUM), {"pacman", "apt", "dnf", "zypper"})
 
 
 class TestLaCharge(unittest.TestCase):
@@ -107,9 +103,7 @@ class TestLaCharge(unittest.TestCase):
         """Un délai unique ferait échouer la courte ou laisserait la longue
         pendre : ERPLibre se compte en heures, le lot en minutes."""
         self.assertEqual(set(QC.DELAI_CHARGE), {"minimum", "erplibre"})
-        self.assertGreater(
-            QC.DELAI_CHARGE["erplibre"], QC.DELAI_CHARGE["minimum"]
-        )
+        self.assertGreater(QC.DELAI_CHARGE["erplibre"], QC.DELAI_CHARGE["minimum"])
 
     def test_la_charge_attend_cloud_init_avant_tout(self):
         """cloud-init réécrit la liste des dépôts à son premier démarrage.
@@ -213,9 +207,7 @@ class TestLaCharge(unittest.TestCase):
                 res = subprocess.run(
                     ["bash", "-n", "-c", cmd], capture_output=True, text=True
                 )
-                self.assertEqual(
-                    res.returncode, 0, f"« {d} », {charge} : {res.stderr}"
-                )
+                self.assertEqual(res.returncode, 0, f"« {d} », {charge} : {res.stderr}")
 
     def test_apt_ne_cache_plus_ses_echecs(self):
         """« apt-get update » rend ZÉRO même quand un index n'a pas pu être
@@ -409,9 +401,7 @@ class TestLaTroisiemeVmNaitHorsLigne(unittest.TestCase):
         self.assertNotIn("--offline", self.commande())
 
     def test_le_temoin_sans_cache_n_en_recoit_pas(self):
-        self.assertNotIn(
-            "--offline", self.commande(avec_cache=False, hors_ligne=True)
-        )
+        self.assertNotIn("--offline", self.commande(avec_cache=False, hors_ligne=True))
 
     def test_la_contre_epreuve_le_demande(self):
         import inspect
@@ -424,9 +414,7 @@ class TestPlusieursSystemes(unittest.TestCase):
     """Une série de campagnes, un système après l'autre."""
 
     def test_tous_designe_chaque_systeme_mesurable(self):
-        self.assertEqual(
-            QC.systemes_demandes("tous"), sorted(QC.systemes_mesurables())
-        )
+        self.assertEqual(QC.systemes_demandes("tous"), sorted(QC.systemes_mesurables()))
 
     def test_une_liste_garde_son_ordre_sans_doublon(self):
         self.assertEqual(
@@ -532,9 +520,7 @@ class TestUneVmMesureeEstEteinte(unittest.TestCase):
                 mock.patch.object(
                     QC,
                     "poser_les_paquets",
-                    side_effect=lambda *a, **k: (
-                        ordre.append("paquets") or True
-                    ),
+                    side_effect=lambda *a, **k: ordre.append("paquets") or True,
                 ),
                 mock.patch.object(
                     QC,
@@ -545,9 +531,7 @@ class TestUneVmMesureeEstEteinte(unittest.TestCase):
             ):
                 QC._boucle(args, rapport, None, "", 0)
         base = QC.base_des_noms(args)
-        self.assertEqual(
-            ordre, ["paquets", f"{base}-1", "paquets", f"{base}-2"]
-        )
+        self.assertEqual(ordre, ["paquets", f"{base}-1", "paquets", f"{base}-2"])
 
     def test_eteindre_n_efface_rien(self):
         from unittest import mock

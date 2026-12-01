@@ -28,12 +28,10 @@ import unittest
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parents[1]
-DOCKERFILE = (RACINE / "docker/Dockerfile.prod.pkg").read_text(
+DOCKERFILE = (RACINE / "docker/Dockerfile.prod.pkg").read_text(encoding="utf-8")
+MANIFEST_SH = (RACINE / "script/manifest/update_manifest_local_dev.sh").read_text(
     encoding="utf-8"
 )
-MANIFEST_SH = (
-    RACINE / "script/manifest/update_manifest_local_dev.sh"
-).read_text(encoding="utf-8")
 REQUIS_IMAGE = RACINE / "requirement/erplibre_require-ments-docker.txt"
 REQUIS_HOTE = RACINE / "requirement/erplibre_require-ments.txt"
 
@@ -66,9 +64,7 @@ def _modules_lances():
 class TestFichierDeRequis(unittest.TestCase):
     def test_l_image_installe_le_sien(self):
         self.assertTrue(REQUIS_IMAGE.exists())
-        self.assertIn(
-            "requirement/erplibre_require-ments-docker.txt", DOCKERFILE
-        )
+        self.assertIn("requirement/erplibre_require-ments-docker.txt", DOCKERFILE)
 
     def test_elle_n_installe_pas_celui_de_l_hote(self):
         """Il porte des bornes inatteignables sous 3.9."""
@@ -123,12 +119,8 @@ class TestOutillageDErplibreInfo(unittest.TestCase):
         self.assertIn("click", requis)
 
     def test_le_dockerfile_importe_ses_points_d_entree_apres_la_synchro(self):
-        garde = DOCKERFILE.index(
-            "import script.git.repo_state, script.git.repo_pull"
-        )
-        self.assertLess(
-            DOCKERFILE.index("update_manifest_local_dev.sh"), garde
-        )
+        garde = DOCKERFILE.index("import script.git.repo_state, script.git.repo_pull")
+        self.assertLess(DOCKERFILE.index("update_manifest_local_dev.sh"), garde)
         self.assertIn("ERPLibre_erplibre_addons/erplibre_info", DOCKERFILE)
 
 

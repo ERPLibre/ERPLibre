@@ -60,10 +60,7 @@ class EmptyCase(MailSandboxCase):
         self.transport = self.imap_transport(self.sandbox)
 
     def _sujets(self, boite):
-        return [
-            m.parsed.get("Subject")
-            for m in self.sandbox.folder(boite).messages
-        ]
+        return [m.parsed.get("Subject") for m in self.sandbox.folder(boite).messages]
 
 
 @requires_servers

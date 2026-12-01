@@ -40,9 +40,7 @@ import shutil
 import subprocess
 import sys
 
-RACINE = os.path.dirname(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-)
+RACINE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CACHE = os.path.join(
     os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
     "erplibre",
@@ -194,9 +192,7 @@ def _coverage(nom, *arguments):
     en une ligne, pas par le FileNotFoundError de subprocess."""
     j = jeu(nom)
     if not os.path.exists(j.python):
-        raise RuntimeError(
-            f"pas d'interpréteur pour le jeu {nom} : {j.python}"
-        )
+        raise RuntimeError(f"pas d'interpréteur pour le jeu {nom} : {j.python}")
     return subprocess.run(
         [j.python, "-m", "coverage", *arguments, f"--rcfile={j.rc}"],
         cwd=RACINE,
@@ -235,9 +231,7 @@ def produire_json(nom):
 
 def produire_html(nom):
     """Le rapport HTML ; rend le chemin de son index."""
-    res = _coverage(
-        nom, "html", "-d", os.path.dirname(chemin_html(nom)), "--quiet"
-    )
+    res = _coverage(nom, "html", "-d", os.path.dirname(chemin_html(nom)), "--quiet")
     if res.returncode != 0:
         raise RuntimeError(res.stderr.strip() or res.stdout.strip())
     return chemin_html(nom)

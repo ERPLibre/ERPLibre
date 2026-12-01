@@ -212,9 +212,7 @@ def _publie_a_l_url(g, depot, head, approfondir=True):
         return True
     if not approfondir:
         return False
-    branches = [
-        b for b in (depot.get("manifest_branch"), depot.get("branch")) if b
-    ]
+    branches = [b for b in (depot.get("manifest_branch"), depot.get("branch")) if b]
     return any(_contenu_dans(g, url, b, head) for b in dict.fromkeys(branches))
 
 
@@ -262,9 +260,7 @@ def _branche_perdrait(g, branche, cible):
     fait = g("log", "--format=%H %ce", *plage)
     if fait.returncode != 0:
         return True
-    commits = [
-        ligne.split(" ", 1) for ligne in fait.stdout.splitlines() if ligne
-    ]
+    commits = [ligne.split(" ", 1) for ligne in fait.stdout.splitlines() if ligne]
     # Du plus récent au plus ancien : ceux d'après le plus ancien des miens
     # sont jetés.
     miens = [i for i, (_c, courriel) in enumerate(commits) if courriel == moi]
@@ -282,9 +278,7 @@ def _branche_perdrait(g, branche, cible):
     )
     if fait.returncode != 0:
         return True
-    autres = [
-        ref for ref in fait.stdout.split() if ref != f"refs/heads/{branche}"
-    ]
+    autres = [ref for ref in fait.stdout.split() if ref != f"refs/heads/{branche}"]
     return not autres
 
 
@@ -302,16 +296,11 @@ def synchro_perdrait(racine, depot, gel=True, noter=None):
     head = depot.get("head")
     if not head or not depot.get("path"):
         return False
-    cible = (depot.get("freeze_revision") if gel else None) or depot.get(
-        "target"
-    )
+    cible = (depot.get("freeze_revision") if gel else None) or depot.get("target")
     if cible and cible == head:
         return False
     g = _Git(racine, depot["path"], noter)
-    if (
-        cible
-        and g("merge-base", "--is-ancestor", "HEAD", cible).returncode == 0
-    ):
+    if cible and g("merge-base", "--is-ancestor", "HEAD", cible).returncode == 0:
         return False
     if not depot.get("branch"):
         return not _tete_tenue(g, depot)
@@ -336,9 +325,7 @@ def depots_en_danger(racine, gel=True, depots=None, parallele=8):
     from concurrent.futures import ThreadPoolExecutor
 
     with ThreadPoolExecutor(max_workers=parallele) as pool:
-        verdicts = list(
-            pool.map(lambda d: synchro_perdrait(racine, d, gel), depots)
-        )
+        verdicts = list(pool.map(lambda d: synchro_perdrait(racine, d, gel), depots))
     return [d for d, perd in zip(depots, verdicts) if perd]
 
 
@@ -412,9 +399,7 @@ def publication(racine, depot, noter=None):
         return None, f"{url} unreachable"
     if head in tetes:
         return True, ", ".join(tetes[head])
-    branches = [
-        b for b in (depot.get("manifest_branch"), depot.get("branch")) if b
-    ]
+    branches = [b for b in (depot.get("manifest_branch"), depot.get("branch")) if b]
     for branche in dict.fromkeys(branches):
         if _contenu_dans(g, url, branche, head):
             return True, branche
@@ -445,9 +430,7 @@ def sources_de_version(racine):
     manifeste privé de la version, ceux qui existent ; aucun sans
     version."""
     fichiers = []
-    for rang, version in enumerate(
-        git_freeze_manifest.honored_versions(racine=racine)
-    ):
+    for rang, version in enumerate(git_freeze_manifest.honored_versions(racine=racine)):
         noms = (
             f"git_manifest_odoo{version}.xml",
             f"git_manifest_odoo{version}_dev.xml",
@@ -489,9 +472,7 @@ def mettre_a_jour_gel(racine, depots, ecrire=True):
             texte = fh.read()
         a_geler = {}
         for _debut, _fin, attrs in manifest_freeze.iter_projects(texte):
-            cle = manifest_freeze.project_key(
-                attrs.get("name"), attrs.get("path")
-            )
+            cle = manifest_freeze.project_key(attrs.get("name"), attrs.get("path"))
             if (
                 cle in anciens
                 and attrs.get(manifest_freeze.FREEZE_ATTR) == (anciens[cle][0])

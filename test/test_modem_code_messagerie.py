@@ -38,16 +38,12 @@ class TestCode(unittest.TestCase):
     def test_le_kdbx_est_prefere(self):
         """Le meme coffre que le courriel, groupe ERPLibre > Modem."""
         store = CoffreFactice(("kdbx", "keyring"))
-        self.assertEqual(
-            code_mod.enregistrer(store, "1234"), code_mod.REF_KDBX
-        )
+        self.assertEqual(code_mod.enregistrer(store, "1234"), code_mod.REF_KDBX)
         self.assertEqual(code_mod.lire(store), "1234")
 
     def test_le_trousseau_sert_de_repli(self):
         store = CoffreFactice(("keyring",))
-        self.assertEqual(
-            code_mod.enregistrer(store, "1234"), code_mod.REF_KEYRING
-        )
+        self.assertEqual(code_mod.enregistrer(store, "1234"), code_mod.REF_KEYRING)
 
     def test_sans_coffre_chiffre_rien_n_est_ecrit(self):
         """Mieux vaut ne pas enregistrer le code que l'ecrire en clair."""
@@ -91,9 +87,7 @@ class TestCoffreParFormulaire(unittest.TestCase):
             side_effect=ValueError("mot de passe errone"),
         ):
             with self.assertRaises(ValueError):
-                code_mod.coffre_avec_mot_de_passe(
-                    "mauvais", chemin="/coffre.kdbx"
-                )
+                code_mod.coffre_avec_mot_de_passe("mauvais", chemin="/coffre.kdbx")
 
 
 class TestCoffreSansKdbx(unittest.TestCase):
@@ -242,9 +236,7 @@ class TestRemiseAuService(unittest.TestCase):
         sortie = io.StringIO()
         with (
             mock.patch("script.todo.modem.code_messagerie.coffre"),
-            mock.patch(
-                "script.todo.modem.code_messagerie.lire", return_value="864209"
-            ),
+            mock.patch("script.todo.modem.code_messagerie.lire", return_value="864209"),
             mock.patch(
                 "script.todo.modem.code_messagerie.remettre_au_service",
                 return_value=(True, ""),

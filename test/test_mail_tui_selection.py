@@ -59,9 +59,7 @@ class SelectionCase(unittest.IsolatedAsyncioTestCase):
         os.environ["HOME"] = self.fake_home.name
         self.tmp = tempfile.TemporaryDirectory()
         self.account = account_from_preset("perso", "moi@x.ca", "generic")
-        self.store = Store(
-            self.account, mode="clear", base=Path(self.tmp.name)
-        )
+        self.store = Store(self.account, mode="clear", base=Path(self.tmp.name))
         self.store.open()
         self.inbox = self.store.upsert_folder("INBOX", "Boîte", "inbox")
         self.store.upsert_folder("Archives", "Archives", None)
@@ -291,9 +289,7 @@ class TestFlaggingABatch(SelectionCase):
             await self._cocher(pilot, app, 2)
             await pilot.press("s")
             await pilot.pause()
-            self.assertEqual(
-                sorted(u for u, _, _ in self.transport.drapeaux), [1, 2]
-            )
+            self.assertEqual(sorted(u for u, _, _ in self.transport.drapeaux), [1, 2])
 
     async def test_a_mixed_batch_becomes_all_flagged(self):
         """Le sens de la bascule est celui du GROUPE : basculer chacun de

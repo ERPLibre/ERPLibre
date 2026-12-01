@@ -17,9 +17,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.vpn import profiles
 from script.vpn.profiles import ProfileError
@@ -134,9 +132,7 @@ class VpnProfileValidation(unittest.TestCase):
             profiles.validate(dict(VALID, driver="carrier-pigeon"))
 
     def test_routes_normalised_to_cidr(self):
-        clean = profiles.validate(
-            dict(VALID, routes="10.0.0.0/8, 192.168.1.5")
-        )
+        clean = profiles.validate(dict(VALID, routes="10.0.0.0/8, 192.168.1.5"))
         self.assertEqual(clean["routes"], ["10.0.0.0/8", "192.168.1.5/32"])
 
     def test_bad_route(self):
@@ -163,9 +159,7 @@ class VpnProfileValidation(unittest.TestCase):
                 "wireguard",
                 {
                     "wg_address": "10.7.0.2/32",
-                    "wg_peer_key": (
-                        "SGVsbG9Xb3JsZEV4YW1wbGVLZXkxMjM0NTY3ODkwYWI="
-                    ),
+                    "wg_peer_key": ("SGVsbG9Xb3JsZEV4YW1wbGVLZXkxMjM0NTY3ODkwYWI="),
                 },
             ),
             ("sshuttle", {}),

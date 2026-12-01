@@ -113,8 +113,7 @@ def main():
     el_user = args.user
     el_home_erplibre = args.home_erplibre or os.getcwd()
     el_config_name = (
-        args.config_name
-        or f"erplibre_{el_user}_{os.path.basename(os.getcwd())}"
+        args.config_name or f"erplibre_{el_user}_{os.path.basename(os.getcwd())}"
     )
     db_param = w_cmd("-d", args.database or "")
     port_param = w_cmd("-p", args.port or "")

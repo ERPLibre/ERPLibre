@@ -321,9 +321,7 @@ class Descente(descente.Descente):
             "libvirtd",
         )
         self.dire(f"      réseau {cidr_pour(profondeur)}.0/24")
-        _c, out = self.executer(
-            hote, RESEAU_CMD, self.delai("controle"), "réseau"
-        )
+        _c, out = self.executer(hote, RESEAU_CMD, self.delai("controle"), "réseau")
         vu = parse_reseau(out)
         self.dire(
             f"      libvirtd {'actif' if vu['libvirtd'] else 'ABSENT'},"
@@ -367,9 +365,7 @@ class Descente(descente.Descente):
         if self.dry_run:
             print("      /dev/kvm + nested=Y + place disque")
             return True
-        code, out = self.executer(
-            hote, CONTROLE_CMD, self.delai("controle"), "kvm"
-        )
+        code, out = self.executer(hote, CONTROLE_CMD, self.delai("controle"), "kvm")
         if code:
             self.dire("      ✗ contrôle KVM illisible : rien conclu")
             return False
@@ -403,17 +399,13 @@ class Descente(descente.Descente):
         if self.dry_run:
             print("      réseau default du parent")
             return ("default",)
-        code, out = self.executer(
-            parent, RESEAU_CMD, self.delai("controle"), "réseau"
-        )
+        code, out = self.executer(parent, RESEAU_CMD, self.delai("controle"), "réseau")
         if code:
             self.dire("      ✗ état du réseau illisible : rien conclu")
             return None
         vu = parse_reseau(out)
         if not vu["reseau"]:
-            self.dire(
-                "      ✗ le réseau « default » du parent n'est pas actif"
-            )
+            self.dire("      ✗ le réseau « default » du parent n'est pas actif")
             return None
         return ("default",)
 
@@ -523,9 +515,7 @@ def detruire_une(parent_alias, identite, nom, journal):
     disque pour de bon.
     """
     parent = {"target": parent_alias, "sudo": "sudo ", "jump": ""}
-    code, out = pve.run(
-        parent, "virsh -c qemu:///system list --all --name", 180
-    )
+    code, out = pve.run(parent, "virsh -c qemu:///system list --all --name", 180)
     if code:
         dire(f"    ✗ {parent_alias} injoignable : rien touché", journal)
         return False

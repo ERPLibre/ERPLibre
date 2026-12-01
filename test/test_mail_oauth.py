@@ -46,9 +46,7 @@ class TokenSetCase(unittest.TestCase):
     """
 
     def test_it_survives_the_round_trip_through_one_string(self):
-        jeu = TokenSet(
-            refresh_token="r", access_token="a", expires_at=1_800_000_000
-        )
+        jeu = TokenSet(refresh_token="r", access_token="a", expires_at=1_800_000_000)
         self.assertEqual(TokenSet.from_json(jeu.to_json()), jeu)
 
     def test_an_empty_string_gives_an_empty_set_not_a_crash(self):
@@ -252,9 +250,7 @@ class SettingsCase(unittest.TestCase):
     def test_the_configuration_provides_the_identity(self):
         from script.todo.mail.oauth import settings_for
 
-        table = {
-            ("mail", "oauth", "gmail", "client_id"): "de-la-configuration"
-        }
+        table = {("mail", "oauth", "gmail", "client_id"): "de-la-configuration"}
         reglages = settings_for(
             self._compte(), config_get=lambda cles: table.get(tuple(cles))
         )
@@ -282,9 +278,7 @@ class SettingsCase(unittest.TestCase):
         from script.todo.mail.oauth import settings_for
 
         table = {("mail", "oauth", "gmail", "client_id"): "de-la-config"}
-        with patch.dict(
-            "os.environ", {"ERPLIBRE_MAIL_OAUTH_CLIENT_ID": "de-l-env"}
-        ):
+        with patch.dict("os.environ", {"ERPLIBRE_MAIL_OAUTH_CLIENT_ID": "de-l-env"}):
             reglages = settings_for(
                 self._compte(), config_get=lambda cles: table.get(tuple(cles))
             )
@@ -348,14 +342,10 @@ class SecretForCase(unittest.TestCase):
 
         compte = self._compte()
         coffre = FauxCoffre({compte.refresh_token_ref(): "r-collé"})
-        neuf = TokenSet(
-            refresh_token="r-collé", access_token="a-neuf", expires_at=9e9
-        )
+        neuf = TokenSet(refresh_token="r-collé", access_token="a-neuf", expires_at=9e9)
         secret = secret_for(compte, coffre, refresh_fn=lambda *a, **k: neuf)
         self.assertEqual(secret, "a-neuf")
-        self.assertEqual(
-            coffre.contenu[compte.refresh_token_ref()], neuf.to_json()
-        )
+        self.assertEqual(coffre.contenu[compte.refresh_token_ref()], neuf.to_json())
 
     def test_the_password_entry_is_never_touched_by_a_token_account(self):
         """Les deux références vivent côte à côte : un compte qui repasse
@@ -371,9 +361,7 @@ class SecretForCase(unittest.TestCase):
         )
         neuf = TokenSet(refresh_token="r", access_token="a", expires_at=9e9)
         secret_for(compte, coffre, refresh_fn=lambda *a, **k: neuf)
-        self.assertEqual(
-            coffre.contenu[compte.secret_ref], "mot-de-passe-d-avant"
-        )
+        self.assertEqual(coffre.contenu[compte.secret_ref], "mot-de-passe-d-avant")
         self.assertNotIn(compte.secret_ref, coffre.ecritures)
 
     def test_a_revoked_grant_surfaces_instead_of_an_empty_secret(self):
@@ -415,9 +403,7 @@ class SessionCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.base = Path(self.tmp.name)
-        self.compte = account_from_preset(
-            "perso", "a@x.ca", "gmail", auth="oauth"
-        )
+        self.compte = account_from_preset("perso", "a@x.ca", "gmail", auth="oauth")
         self.compte.cache_mode = "clear"
 
     def _ouvrir(self, coffre, refresh_fn):
@@ -445,9 +431,7 @@ class SessionCase(unittest.TestCase):
                 self.compte.refresh_token_ref(): "r",
             }
         )
-        neuf = TokenSet(
-            refresh_token="r", access_token="a-neuf", expires_at=9e9
-        )
+        neuf = TokenSet(refresh_token="r", access_token="a-neuf", expires_at=9e9)
         session, vus = self._ouvrir(coffre, lambda *a, **k: neuf)
         self.assertEqual(vus, ["a-neuf"])
         self.assertEqual(session.error, "")
@@ -491,9 +475,7 @@ class LiveSessionCase(unittest.TestCase):
     def setUp(self):
         from script.todo.mail.accounts import account_from_preset
 
-        self.compte = account_from_preset(
-            "perso", "a@x.ca", "gmail", auth="oauth"
-        )
+        self.compte = account_from_preset("perso", "a@x.ca", "gmail", auth="oauth")
 
     def _session(self, coffre, refresh_fn):
         from unittest.mock import patch
@@ -525,11 +507,7 @@ class LiveSessionCase(unittest.TestCase):
 
     def test_a_stale_token_is_refreshed_when_the_secret_is_asked_for(self):
         coffre = FauxCoffre(
-            {
-                self.compte.refresh_token_ref(): self._jeu(
-                    "vieux", -10
-                ).to_json()
-            }
+            {self.compte.refresh_token_ref(): self._jeu("vieux", -10).to_json()}
         )
         session = self._session(coffre, lambda *a, **k: self._jeu("tout-neuf"))
         self.assertEqual(session.current_secret(), "tout-neuf")
@@ -538,11 +516,7 @@ class LiveSessionCase(unittest.TestCase):
         """Rafraîchir à chaque envoi ferait compter des échanges au
         fournisseur pour rien."""
         coffre = FauxCoffre(
-            {
-                self.compte.refresh_token_ref(): self._jeu(
-                    "encore-bon"
-                ).to_json()
-            }
+            {self.compte.refresh_token_ref(): self._jeu("encore-bon").to_json()}
         )
         appels = []
         session = self._session(
@@ -585,15 +559,9 @@ class LiveSessionCase(unittest.TestCase):
         self.addCleanup(magasin.close)
 
         coffre = FauxCoffre(
-            {
-                self.compte.refresh_token_ref(): self._jeu(
-                    "vieux", -10
-                ).to_json()
-            }
+            {self.compte.refresh_token_ref(): self._jeu("vieux", -10).to_json()}
         )
-        hors_ligne = Session(
-            self.compte, magasin, None, password="jeton-d-hier"
-        )
+        hors_ligne = Session(self.compte, magasin, None, password="jeton-d-hier")
         deliver(
             hors_ligne,
             build_message(self.compte, "a@y.ca", "Devis", "Bonjour"),
@@ -602,9 +570,7 @@ class LiveSessionCase(unittest.TestCase):
         class FauxSyncer:
             transport = None
 
-        en_ligne = self._session(
-            coffre, lambda *a, **k: self._jeu("tout-neuf")
-        )
+        en_ligne = self._session(coffre, lambda *a, **k: self._jeu("tout-neuf"))
         en_ligne.store = magasin
         en_ligne.syncer = FauxSyncer()
         vus = []
@@ -612,8 +578,7 @@ class LiveSessionCase(unittest.TestCase):
             en_ligne,
             send_fn=lambda a, m, t: ["a@y.ca"],
             connect_fn=lambda a, secret: (
-                vus.append(secret)
-                or type("T", (), {"quit": lambda self: None})()
+                vus.append(secret) or type("T", (), {"quit": lambda self: None})()
             ),
         )
         self.assertEqual(vus, ["tout-neuf"])
@@ -631,9 +596,7 @@ class ReconnectCase(unittest.TestCase):
     def setUp(self):
         from script.todo.mail.accounts import account_from_preset
 
-        self.compte = account_from_preset(
-            "perso", "a@x.ca", "gmail", auth="oauth"
-        )
+        self.compte = account_from_preset("perso", "a@x.ca", "gmail", auth="oauth")
 
     def _session(self, syncer, secrets=None, connect_fn=None):
         from script.todo.mail.tui import Session

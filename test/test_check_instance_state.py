@@ -20,9 +20,7 @@ import os
 import sys
 import unittest
 
-sys.path.insert(
-    0, os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.analyse import check_instance_state as etat  # noqa: E402
 

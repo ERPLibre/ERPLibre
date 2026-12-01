@@ -77,9 +77,7 @@ class TestGetLang(unittest.TestCase):
         self.assertEqual(result, "en")
 
     def test_reads_from_env_var_sh(self):
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".sh", delete=False
-        ) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".sh", delete=False) as f:
             f.write('EL_LANG="en"\n')
             f.flush()
             try:
@@ -90,9 +88,7 @@ class TestGetLang(unittest.TestCase):
                 os.unlink(f.name)
 
     def test_reads_unquoted_lang(self):
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".sh", delete=False
-        ) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".sh", delete=False) as f:
             f.write("EL_LANG=fr\n")
             f.flush()
             try:
@@ -127,9 +123,7 @@ class TestGetLang(unittest.TestCase):
         self.assertEqual(result, "fr")
 
     def test_invalid_lang_in_file_falls_through(self):
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".sh", delete=False
-        ) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".sh", delete=False) as f:
             f.write('EL_LANG="de"\n')
             f.flush()
             try:
@@ -183,9 +177,7 @@ def _sous_detournement(noeud, parents):
         if isinstance(noeud, (ast.With, ast.AsyncWith)):
             if any(_detourne(item.context_expr) for item in noeud.items):
                 return True
-        elif isinstance(
-            noeud, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-        ):
+        elif isinstance(noeud, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             if any(_detourne(d) for d in noeud.decorator_list):
                 return True
     return False
@@ -200,9 +192,7 @@ class TestLesChampsDesTraductions(unittest.TestCase):
 
         def champs(texte):
             return {
-                f
-                for _l, f, _s, _c in string.Formatter().parse(texte)
-                if f is not None
+                f for _l, f, _s, _c in string.Formatter().parse(texte) if f is not None
             }
 
         ecarts = [
@@ -232,9 +222,7 @@ class TestSetLang(unittest.TestCase):
         self.assertEqual(todo_i18n._current_lang, "en")
 
     def test_persists_to_file_update(self):
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".sh", delete=False
-        ) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".sh", delete=False) as f:
             f.write('EL_LANG="fr"\nOTHER=value\n')
             f.flush()
             try:
@@ -248,9 +236,7 @@ class TestSetLang(unittest.TestCase):
                 os.unlink(f.name)
 
     def test_persists_to_file_append(self):
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".sh", delete=False
-        ) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".sh", delete=False) as f:
             f.write("SOME_VAR=123\n")
             f.flush()
             try:
@@ -303,9 +289,7 @@ class TestLangIsConfigured(unittest.TestCase):
     """Test lang_is_configured() function."""
 
     def test_returns_true_when_configured(self):
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".sh", delete=False
-        ) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".sh", delete=False) as f:
             f.write('EL_LANG="fr"\n')
             f.flush()
             try:
@@ -316,9 +300,7 @@ class TestLangIsConfigured(unittest.TestCase):
                 os.unlink(f.name)
 
     def test_returns_false_when_not_configured(self):
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".sh", delete=False
-        ) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".sh", delete=False) as f:
             f.write("SOME_VAR=123\n")
             f.flush()
             try:

@@ -143,9 +143,7 @@ class TestRuncmd(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.lignes = cache_runcmd(faux_args(Path(self.tmp.name), "arch"))
         # Les écritures de variables, sans la confiance ni le sudoers.
-        self.variables = [
-            l for l in self.lignes[1:] if "/etc/environment" in l
-        ]
+        self.variables = [l for l in self.lignes[1:] if "/etc/environment" in l]
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -401,17 +399,11 @@ class TestLeHorsLigneNAttendPasLHeure(unittest.TestCase):
 
 class TestLaLangueDesMessagesDuCache(unittest.TestCase):
     def test_l_option_du_deploiement_l_emporte(self):
-        self.assertEqual(
-            langue_des_messages(argparse.Namespace(lang="en")), "en"
-        )
-        self.assertEqual(
-            langue_des_messages(argparse.Namespace(lang="FR")), "fr"
-        )
+        self.assertEqual(langue_des_messages(argparse.Namespace(lang="en")), "en")
+        self.assertEqual(langue_des_messages(argparse.Namespace(lang="FR")), "fr")
 
     def test_une_valeur_inconnue_rend_le_francais(self):
-        self.assertEqual(
-            langue_des_messages(argparse.Namespace(lang="de")), "fr"
-        )
+        self.assertEqual(langue_des_messages(argparse.Namespace(lang="de")), "fr")
 
 
 class TestAccordAvecLeGo(unittest.TestCase):
@@ -443,9 +435,7 @@ class TestAccordAvecLeGo(unittest.TestCase):
     def test_memes_variables(self):
         go = RULES_GO.read_text(encoding="utf-8")
         for var in CACHE_ENV_VARS:
-            self.assertIn(
-                var, go, f"{var} est écrite côté VM mais absente du Go"
-            )
+            self.assertIn(var, go, f"{var} est écrite côté VM mais absente du Go")
 
 
 class TestAucunSystemeNestOublie(unittest.TestCase):
@@ -498,9 +488,7 @@ class TestAucunSystemeNestOublie(unittest.TestCase):
             cache_family,
         )
 
-        with tempfile.NamedTemporaryFile(
-            "w", suffix=".crt", delete=False
-        ) as fh:
+        with tempfile.NamedTemporaryFile("w", suffix=".crt", delete=False) as fh:
             fh.write("-----BEGIN CERTIFICATE-----\nZXNzYWk=\n")
             fh.write("-----END CERTIFICATE-----\n")
             ca = fh.name
@@ -606,9 +594,7 @@ class NixApprendLAutoriteSansReconstruire(unittest.TestCase):
     def _args(self, distro="nixos"):
         import tempfile
 
-        with tempfile.NamedTemporaryFile(
-            "w", suffix=".crt", delete=False
-        ) as fh:
+        with tempfile.NamedTemporaryFile("w", suffix=".crt", delete=False) as fh:
             fh.write("-----BEGIN CERTIFICATE-----\nZXNzYWk=\n")
             fh.write("-----END CERTIFICATE-----\n")
         self.addCleanup(os.unlink, fh.name)
@@ -706,9 +692,7 @@ class LesGestesSurvivententAuTransport(unittest.TestCase):
         import subprocess
 
         for distro in self._familles():
-            for commande in cache_commands(
-                faux_args(Path(self.tmp.name), distro)
-            ):
+            for commande in cache_commands(faux_args(Path(self.tmp.name), distro)):
                 with self.subTest(distro=distro, debut=commande[:40]):
                     res = subprocess.run(
                         ["sh", "-n", "-c", commande],

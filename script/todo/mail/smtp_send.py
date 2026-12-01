@@ -79,9 +79,7 @@ def build_message(
         msg["Cc"] = ", ".join(cc_list)
     msg["Subject"] = subject
     msg["Date"] = date or formatdate(localtime=True)
-    msg["Message-ID"] = msgid or make_msgid(
-        domain=account.email.split("@")[-1]
-    )
+    msg["Message-ID"] = msgid or make_msgid(domain=account.email.split("@")[-1])
     if in_reply_to:
         msg["In-Reply-To"] = in_reply_to
     if references:
@@ -102,9 +100,7 @@ def _attach_file(msg: EmailMessage, path: Path) -> None:
     if not path.is_file():
         raise SmtpError(f"{t('mail_err_attachment_missing')} {path}")
     guessed, _ = mimetypes.guess_type(path.name)
-    maintype, _, subtype = (guessed or "application/octet-stream").partition(
-        "/"
-    )
+    maintype, _, subtype = (guessed or "application/octet-stream").partition("/")
     msg.add_attachment(
         path.read_bytes(),
         maintype=maintype,
@@ -166,9 +162,7 @@ def build_reply(
 
     parent_id = (message.get("Message-ID") or "").strip()
     references = " ".join(
-        part
-        for part in [(message.get("References") or "").strip(), parent_id]
-        if part
+        part for part in [(message.get("References") or "").strip(), parent_id] if part
     )
 
     return build_message(
@@ -201,9 +195,7 @@ def build_forward(
     if not isinstance(forwarded, EmailMessage):
         import email
 
-        forwarded = email.message_from_bytes(
-            message.as_bytes(), _class=EmailMessage
-        )
+        forwarded = email.message_from_bytes(message.as_bytes(), _class=EmailMessage)
     # `add_attachment` dispatche vers `set_message_content` pour un `Message` :
     # ce gestionnaire n'accepte pas `maintype` (toujours "message" pour lui),
     # seulement `subtype` — le passer lève `TypeError` à chaque appel.
@@ -214,9 +206,7 @@ def build_forward(
 def recipients(msg) -> list[str]:
     """Les destinataires d'enveloppe : To, Cc et le Cci gardé à part."""
     seen, out = set(), []
-    for addr in _addresses(
-        msg.get("To"), msg.get("Cc"), msg.get("X-ERPLibre-Bcc")
-    ):
+    for addr in _addresses(msg.get("To"), msg.get("Cc"), msg.get("X-ERPLibre-Bcc")):
         low = addr.lower()
         if low not in seen:
             seen.add(low)
@@ -225,9 +215,7 @@ def recipients(msg) -> list[str]:
 
 
 class SmtpTransport(Protocol):
-    def send_message(
-        self, msg, from_addr: str, to_addrs: list[str]
-    ) -> None: ...
+    def send_message(self, msg, from_addr: str, to_addrs: list[str]) -> None: ...
 
     def quit(self) -> None: ...
 
@@ -272,8 +260,7 @@ def connect(account, secret: str) -> SmtplibTransport:
             code, reponse = client.docmd("AUTH", f"XOAUTH2 {jeton}")
             if code != 235:
                 raise SmtpAuthError(
-                    f"{t('mail_err_token_refused')} {conf.host} :"
-                    f" {code} {reponse!r}"
+                    f"{t('mail_err_token_refused')} {conf.host} : {code} {reponse!r}"
                 )
         else:
             client.login(conf.user, secret)

@@ -48,9 +48,7 @@ class Campagne(moteur.Campagne):
         self.journal.append(("phase", phase))
 
     def demontage(self, lanceur):
-        vivants = [
-            f.nom for f in lanceur.fichiers if f.etat == moteur.EN_COURS
-        ]
+        vivants = [f.nom for f in lanceur.fichiers if f.etat == moteur.EN_COURS]
         self.journal.append(("demontage", vivants))
 
 
@@ -146,9 +144,7 @@ class Bilan(unittest.TestCase):
                     raise ValueError("commande impossible")
                 return super().commande(lanceur, element, base)
 
-        l = lanceur(
-            [element("true", "casse"), element("true", "bon")], Fautive()
-        )
+        l = lanceur([element("true", "casse"), element("true", "bon")], Fautive())
         self.addCleanup(l.nettoyer)
         l.lancer()
         code, sortie = self.bilan(l)

@@ -93,9 +93,7 @@ class TestF5(AsyncCase):
             self.assertEqual("paused", app._domstate["vm-a"])
             # Le tableau suit la relecture de l'état, il l'affiche donc
             # dans le même appui.
-            self.assertEqual(
-                f"⏸ {mon.t('paused')}", app._cells[("vm-a", "state")]
-            )
+            self.assertEqual(f"⏸ {mon.t('paused')}", app._cells[("vm-a", "state")])
 
     async def test_odoo_deja_vert_est_resonde(self):
         app = self.app()
@@ -154,9 +152,7 @@ class TestF5(AsyncCase):
         async with app.run_test(size=(150, 30)) as pilot:
             await self.ouvre(app, pilot)
             app._rafraichit = True
-            with mock.patch.object(
-                app, "_tick_table", side_effect=RuntimeError("x")
-            ):
+            with mock.patch.object(app, "_tick_table", side_effect=RuntimeError("x")):
                 with self.assertRaises(RuntimeError):
                     await app._force_refresh()
             self.assertFalse(app._rafraichit)

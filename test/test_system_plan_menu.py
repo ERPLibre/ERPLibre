@@ -28,9 +28,7 @@ _PILE = contextlib.ExitStack()
 def setUpModule():
     global _PILE
     with contextlib.ExitStack() as pile:
-        pile.callback(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        pile.callback(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "fr"
         _PILE = pile.pop_all()
 
@@ -49,9 +47,7 @@ def plan(ok=True, reason=None, details=None, cmds=None, files=None, **kw):
         "reason": reason,
         "details": details or {},
         "plan": (
-            [["prlimit", "--pid", "42", "--nofile=2048:"]]
-            if cmds is None
-            else cmds
+            [["prlimit", "--pid", "42", "--nofile=2048:"]] if cmds is None else cmds
         ),
         "files": files or {},
         "warnings": [],
@@ -76,9 +72,7 @@ class Banc(unittest.TestCase):
         for patch in (
             mock.patch(
                 "builtins.print",
-                side_effect=lambda *a, **k: self.vus.append(
-                    " ".join(map(str, a))
-                ),
+                side_effect=lambda *a, **k: self.vus.append(" ".join(map(str, a))),
             ),
             mock.patch(
                 "subprocess.run",
@@ -94,10 +88,7 @@ class Banc(unittest.TestCase):
             return spm.appliquer(self.todo, res, RAISONS, ALERTES, **kw)
 
     def lances(self):
-        return [
-            c.args[0]
-            for c in self.todo.execute.exec_command_live.call_args_list
-        ]
+        return [c.args[0] for c in self.todo.execute.exec_command_live.call_args_list]
 
     def texte(self):
         return "\n".join(self.vus)
@@ -211,9 +202,7 @@ class TestLaConfirmation(Banc):
             files={tmp: "contenu\n"},
         )
         self.assertTrue(self.appliquer(res, ["o"]))
-        self.assertEqual(
-            self.lances(), ["sudo cp -a /etc/x /etc/x.bak", "true"]
-        )
+        self.assertEqual(self.lances(), ["sudo cp -a /etc/x /etc/x.bak", "true"])
         with open(tmp, encoding="utf-8") as fh:
             self.assertEqual(fh.read(), "contenu\n")
 
@@ -251,9 +240,7 @@ class TestLaSecondeConfirmation(Banc):
         avant.assert_not_called()
 
     def test_second_yes_runs(self):
-        ok = self.appliquer(
-            self.res(), ["o", "o"], deux_fois=frozenset({"grave"})
-        )
+        ok = self.appliquer(self.res(), ["o", "o"], deux_fois=frozenset({"grave"}))
         self.assertTrue(ok)
         self.assertEqual(len(self.lances()), 1)
 
@@ -285,9 +272,7 @@ class TestAvantExecution(Banc):
     def test_false_aborts_before_writing(self):
         tmp = os.path.join(self.tmp.name, "a.conf")
         res = plan(files={tmp: "x\n"})
-        ok = self.appliquer(
-            res, ["o"], avant_execution=mock.Mock(return_value=False)
-        )
+        ok = self.appliquer(res, ["o"], avant_execution=mock.Mock(return_value=False))
         self.assertFalse(ok)
         self.assertEqual(self.lances(), [])
         self.assertFalse(os.path.exists(tmp))
@@ -321,9 +306,7 @@ class TestLesTraductions(unittest.TestCase):
             and isinstance(n.args[0], ast.Constant)
         ]
         self.assertTrue(cles)
-        manquantes = sorted(
-            {c for c in cles if c not in todo_i18n.TRANSLATIONS}
-        )
+        manquantes = sorted({c for c in cles if c not in todo_i18n.TRANSLATIONS})
         self.assertEqual(manquantes, [])
 
 

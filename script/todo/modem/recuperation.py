@@ -40,9 +40,7 @@ MARGE_S = 60
 
 
 def racine() -> str:
-    return os.path.normpath(
-        os.path.join(os.path.dirname(__file__), "..", "..", "..")
-    )
+    return os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
 
 def chemin_recette(nom: str) -> str:
@@ -136,9 +134,7 @@ def silence_avant_effacement_s(recette: dict):
 
 
 def demande_code(recette: dict) -> bool:
-    return any(
-        "{code}" in e.get("touches", "") for e in recette.get("etapes", [])
-    )
+    return any("{code}" in e.get("touches", "") for e in recette.get("etapes", []))
 
 
 def segments(courbe, pont_ms=500, pas_ms=100):
@@ -200,15 +196,11 @@ def jouer(
     with open(chemin_recette(nom_recette), encoding="utf-8") as flux:
         recette = json.load(flux)
     if demande_code(recette) and not code:
-        return {
-            "erreur": "cette recette compose le code, et il n'est pas defini"
-        }, ""
+        return {"erreur": "cette recette compose le code, et il n'est pas defini"}, ""
 
     dossier = os.path.join(racine(), DOSSIER_RELATIF)
     os.makedirs(dossier, mode=0o700, exist_ok=True)
-    horodatage = (maintenant or datetime.datetime.now()).strftime(
-        "%Y%m%d-%H%M%S"
-    )
+    horodatage = (maintenant or datetime.datetime.now()).strftime("%Y%m%d-%H%M%S")
     wav = os.path.join(dossier, "%s-%s.wav" % (nom_recette, horodatage))
 
     commande = " ".join(
@@ -238,8 +230,7 @@ def jouer(
     except ValueError:
         derniere = (stderr or stdout or "").strip().splitlines()[-1:] or [""]
         bilan = {
-            "erreur": "sortie illisible (code %s) : %s"
-            % (sortie, derniere[0][:120])
+            "erreur": "sortie illisible (code %s) : %s" % (sortie, derniere[0][:120])
         }
     return bilan, wav
 
@@ -265,9 +256,7 @@ def resume(bilan: dict) -> list:
         lignes.append("arret : " + bilan["erreur"])
     lignes.append("duree : %.1f s" % (bilan.get("duree_ms", 0) / 1000))
     for evenement in bilan.get("evenements", []):
-        lignes.append(
-            "  %6.1f s  %s" % (evenement["ms"] / 1000, evenement["quoi"])
-        )
+        lignes.append("  %6.1f s  %s" % (evenement["ms"] / 1000, evenement["quoi"]))
     plages = segments(bilan.get("courbe_crete_100ms"))
     if plages:
         lignes.append("parole :")
@@ -316,13 +305,9 @@ def plages_apres_la_touche(bilan: dict):
     debut_index = depart // pas
     plages = [
         [a + depart_ms(debut_index, pas), z + depart_ms(debut_index, pas)]
-        for a, z in segments(
-            courbe[debut_index:], pont_ms=PONT_DECOUPE_MS, pas_ms=pas
-        )
+        for a, z in segments(courbe[debut_index:], pont_ms=PONT_DECOUPE_MS, pas_ms=pas)
     ]
-    return [
-        p for p in plages if p[0] >= depart + REPRISE_APRES_TOUCHE_MS
-    ], courbe
+    return [p for p in plages if p[0] >= depart + REPRISE_APRES_TOUCHE_MS], courbe
 
 
 def bornes_du_numero(bilan: dict):
@@ -359,9 +344,7 @@ def bornes_et_methode(bilan: dict):
     pas = 100
     menu = None
     for i, (debut, fin) in enumerate(plages):
-        suivant = (
-            plages[i + 1][0] if i + 1 < len(plages) else len(courbe) * pas
-        )
+        suivant = plages[i + 1][0] if i + 1 < len(plages) else len(courbe) * pas
         if suivant - fin >= SILENCE_MENU_MS:
             menu = i
             break
@@ -431,15 +414,11 @@ def extraire_message(wav: str, bilan: dict, dossier: str, maintenant=None):
         )
         _ecrire_segment(wav, debut_n, fin_n, numero_fichier)
         numero_duree = round((fin_n - debut_n) / 1000, 1)
-    with open(
-        os.path.splitext(sortie)[0] + ".json", "w", encoding="utf-8"
-    ) as flux:
+    with open(os.path.splitext(sortie)[0] + ".json", "w", encoding="utf-8") as flux:
         json.dump(
             {
                 "source": "messagerie de l'operateur",
-                "recupere_le": (
-                    maintenant or datetime.datetime.now()
-                ).isoformat(),
+                "recupere_le": (maintenant or datetime.datetime.now()).isoformat(),
                 "duree_secondes": round((fin - debut) / 1000, 1),
                 # Comment les bornes ont ete trouvees : par les silences, ou par
                 # une duree connue quand l'operateur n'en laisse pas.
@@ -464,9 +443,7 @@ def _ecrire_segment(source_wav: str, debut_ms: int, fin_ms: int, sortie: str):
     with wave.open(source_wav, "rb") as source:
         cadres = source.getframerate()
         source.setpos(min(source.getnframes(), debut_ms * cadres // 1000))
-        donnees = source.readframes(
-            max(0, (fin_ms - debut_ms) * cadres // 1000)
-        )
+        donnees = source.readframes(max(0, (fin_ms - debut_ms) * cadres // 1000))
         with wave.open(sortie, "wb") as cible:
             cible.setparams(source.getparams())
             cible.writeframes(donnees)
@@ -591,9 +568,9 @@ def televerser(message: dict, transport=None) -> tuple:
     if numero_son:
         try:
             with open(numero_son, "rb") as flux:
-                charge["numero_audio_b64"] = base64.b64encode(
-                    flux.read()
-                ).decode("ascii")
+                charge["numero_audio_b64"] = base64.b64encode(flux.read()).decode(
+                    "ascii"
+                )
             charge["numero_nom_fichier"] = os.path.basename(numero_son)
             charge["numero_duree_secondes"] = round(
                 float(message.get("numero_duree_secondes") or 0)
@@ -619,9 +596,7 @@ def _horodatage_odoo(iso: str) -> str:
         instant = datetime.datetime.now()
     if instant.tzinfo is None:
         instant = instant.astimezone()
-    return instant.astimezone(datetime.timezone.utc).strftime(
-        "%Y-%m-%d %H:%M:%S"
-    )
+    return instant.astimezone(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def marquer_televerse(message: dict, identifiant: str) -> None:
@@ -732,7 +707,5 @@ def ramasser_les_depots(dossier=None, maintenant=None, transport=None) -> list:
     comptes = []
     for wav in depots_a_traiter(dossier):
         ok, detail = traiter_un_depot(wav, maintenant, transport)
-        comptes.append(
-            {"fichier": os.path.basename(wav), "ok": ok, "detail": detail}
-        )
+        comptes.append({"fichier": os.path.basename(wav), "ok": ok, "detail": detail})
     return comptes

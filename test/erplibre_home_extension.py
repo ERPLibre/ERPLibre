@@ -62,9 +62,7 @@ def valeur_du_contrat(motif):
     en donne plusieurs."""
     trouves = set(re.findall(motif, contrat_a_plat()))
     if len(trouves) != 1:
-        raise AssertionError(
-            "CONTRACT.md : %s donne %s" % (motif, sorted(trouves))
-        )
+        raise AssertionError("CONTRACT.md : %s donne %s" % (motif, sorted(trouves)))
     return trouves.pop()
 
 
@@ -108,9 +106,7 @@ def enregistrements():
 def version_du_contrat():
     """(MAJEURE, MINEURE) de la ligne « **Contract version: X.Y** » du
     contrat ; AssertionError s'il n'en porte pas exactement une."""
-    versions = re.findall(
-        r"^\*\*Contract version: (\d+)\.(\d+)\*\*$", contrat(), re.M
-    )
+    versions = re.findall(r"^\*\*Contract version: (\d+)\.(\d+)\*\*$", contrat(), re.M)
     if len(versions) != 1:
         raise AssertionError("CONTRACT.md : versions %s" % versions)
     return tuple(int(nombre) for nombre in versions[0])

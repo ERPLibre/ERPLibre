@@ -25,9 +25,7 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parents[1]
 PROD = (RACINE / "docker/Dockerfile.prod.pkg").read_text(encoding="utf-8")
 BUILD = (RACINE / "script/docker/docker_build.sh").read_text(encoding="utf-8")
-ENTREE = (RACINE / "docker/entrypoint_pip_extra.sh").read_text(
-    encoding="utf-8"
-)
+ENTREE = (RACINE / "docker/entrypoint_pip_extra.sh").read_text(encoding="utf-8")
 
 
 def _instructions(texte):
@@ -75,9 +73,7 @@ class TestProprietaireDuCode(unittest.TestCase):
         self.assertEqual([], fautifs)
 
     def test_root_ne_sert_plus_qu_a_apt_et_a_odoo_conf(self):
-        sous_root = [
-            run for compte, run in _run_par_compte(PROD) if compte == "root"
-        ]
+        sous_root = [run for compte, run in _run_par_compte(PROD) if compte == "root"]
         self.assertEqual(2, len(sous_root), sous_root)
         self.assertIn("apt install", sous_root[0])
         self.assertIn("cp /etc/odoo/odoo.conf /odoo.conf", sous_root[1])
@@ -95,9 +91,7 @@ class TestProprietaireDuCode(unittest.TestCase):
         self.assertEqual("USER odoo", users[-1])
 
     def test_docker_build_transmet_la_valeur(self):
-        self.assertIn(
-            "--build-arg ERPLIBRE_CODE_OWNER=${ERPLIBRE_CODE_OWNER}", BUILD
-        )
+        self.assertIn("--build-arg ERPLIBRE_CODE_OWNER=${ERPLIBRE_CODE_OWNER}", BUILD)
 
     def test_pip_extra_tourne_sous_le_proprietaire_du_venv(self):
         self.assertIn('stat -c %u "${venv}"', ENTREE)

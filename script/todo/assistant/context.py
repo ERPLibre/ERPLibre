@@ -101,9 +101,7 @@ NOMS_INVERIFIABLES = (
     "private/noms_interdits.txt is absent: no client, database, VM or host"
     " name can be recognized."
 )
-TROUVAILLE_BLOQUE_UN_TIERS = (
-    "A finding blocks a send to a third party. No override."
-)
+TROUVAILLE_BLOQUE_UN_TIERS = "A finding blocks a send to a third party. No override."
 TROUVAILLE_A_RELIRE = "finding to re-read before sending"
 
 

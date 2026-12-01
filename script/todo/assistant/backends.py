@@ -162,9 +162,7 @@ class HttpBackend:
 
     keeps_history = False
 
-    def __init__(
-        self, server, model, *, api_key=None, params=None, client=None
-    ):
+    def __init__(self, server, model, *, api_key=None, params=None, client=None):
         self.server = server
         self.model = model
         self.params = dict(params or {})
@@ -246,8 +244,7 @@ class HttpBackend:
             # du menu.
             raise BackendError(
                 one_line(
-                    f"{self.model}: empty answer"
-                    f" (finish_reason: {raison or 'none'})"
+                    f"{self.model}: empty answer (finish_reason: {raison or 'none'})"
                 )
             )
         faits = {
@@ -269,9 +266,7 @@ class HttpBackend:
         flux = self._create(appel, stream=True)
         try:
             for evenement in flux:
-                faits["model"] = (
-                    getattr(evenement, "model", "") or faits["model"]
-                )
+                faits["model"] = getattr(evenement, "model", "") or faits["model"]
                 usage = _usage(getattr(evenement, "usage", None))
                 if usage:
                     faits["usage"] = usage
@@ -367,9 +362,7 @@ class ClaudeCliBackend:
         self._run = run
 
     def argv(self) -> list[str]:
-        return claude_argv(
-            session_id=self.session_id, cwd=self.cwd, fork=self.fork
-        )
+        return claude_argv(session_id=self.session_id, cwd=self.cwd, fork=self.fork)
 
     def send(self, messages, *, on_chunk=None) -> tuple[str, dict]:
         """Envoie le dernier tour utilisateur et rend `(résultat, faits)`.
@@ -429,9 +422,7 @@ class ClaudeCliBackend:
             enveloppe = json.loads(texte)
         except ValueError:
             detail = texte or (erreur or "").strip()
-            raise BackendError(
-                one_line(f"claude rc={code}: {detail}")
-            ) from None
+            raise BackendError(one_line(f"claude rc={code}: {detail}")) from None
         if not isinstance(enveloppe, dict):
             raise BackendError(f"claude rc={code}: unexpected envelope")
         return enveloppe

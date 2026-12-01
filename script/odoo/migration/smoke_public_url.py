@@ -370,13 +370,9 @@ def render(lst_url, lst_failure, lst_key=None):
     if not lst_url:
         return f"⚠️ {t('The sitemap listed no URL: nothing was tested.')}\n"
     if not lst_failure:
-        return (
-            f"✅ -> {len(lst_url)} {t('public URL(s) answered without error.')}"
-            "\n"
-        )
+        return f"✅ -> {len(lst_url)} {t('public URL(s) answered without error.')}\n"
     lines = [
-        f"❌ {len(lst_failure)} {t('of')} {len(lst_url)}"
-        f" {t('public URL(s) failed')} :"
+        f"❌ {len(lst_failure)} {t('of')} {len(lst_url)} {t('public URL(s) failed')} :"
     ]
     for url, status, lst_parent, finale in lst_failure:
         label = status or t("no answer")
@@ -388,8 +384,7 @@ def render(lst_url, lst_failure, lst_key=None):
             lines.append(f"       → {t('failed at')} {finale}")
         if lst_parent:
             lines.append(
-                f"       {t('parent view(s) in cause')} :"
-                f" {', '.join(lst_parent)}"
+                f"       {t('parent view(s) in cause')} : {', '.join(lst_parent)}"
             )
     if lst_key:
         lines.append(
@@ -415,9 +410,7 @@ def apply_reset(database, lst_key):
     """
     cmd = [
         sys.executable,
-        os.path.join(
-            "script", "odoo", "migration", "reset_stale_cow_views.py"
-        ),
+        os.path.join("script", "odoo", "migration", "reset_stale_cow_views.py"),
         "-d",
         database,
     ]
@@ -500,14 +493,10 @@ def render_internal(internal):
             # panne doit compter comme un échec, sinon le code de sortie
             # annonce que tout va bien.
             print(
-                f"\n⚠️  {t('Back office NOT browsed')}{reprise} :"
-                f" {internal['skipped']}"
+                f"\n⚠️  {t('Back office NOT browsed')}{reprise} : {internal['skipped']}"
             )
             return True
-        print(
-            f"\nℹ️  {t('Back office not browsed')}{reprise} :"
-            f" {internal['skipped']}"
-        )
+        print(f"\nℹ️  {t('Back office not browsed')}{reprise} : {internal['skipped']}")
         return False
     import smoke_internal_ui
 
@@ -529,9 +518,7 @@ def attach_internal_log(internal_report, log_path):
         import smoke_internal_ui
     except ImportError:
         return
-    smoke_internal_ui.attach_log_reason(
-        internal_report["failures"], read_log(log_path)
-    )
+    smoke_internal_ui.attach_log_reason(internal_report["failures"], read_log(log_path))
 
 
 def internal_needs_retry(internal_report):
@@ -543,9 +530,7 @@ def internal_needs_retry(internal_report):
     """
     if not internal_report:
         return False
-    return bool(
-        internal_report.get("failures") or internal_report.get("skipped")
-    )
+    return bool(internal_report.get("failures") or internal_report.get("skipped"))
 
 
 def internal_phase(
@@ -662,9 +647,7 @@ def run(
     server = start_server(database, port, config_path, log_path=log_path)
     try:
         if not wait_ready(base_url, timeout=boot):
-            raise RuntimeError(
-                f"{t('The server never answered on')} {base_url}"
-            )
+            raise RuntimeError(f"{t('The server never answered on')} {base_url}")
         lst_url, status = sitemap_urls(base_url)
         if not status:
             raise RuntimeError(f"{t('Could not read')} {base_url}/sitemap.xml")
@@ -770,12 +753,8 @@ def recheck_after_reset(
     server = start_server(database, port, config_path, log_path=log_path)
     try:
         if not wait_ready(base_url, timeout=boot):
-            raise RuntimeError(
-                f"{t('The server never answered on')} {base_url}"
-            )
-        lst_again = check_urls(
-            [echec[0] for echec in lst_failure], timeout=timeout
-        )
+            raise RuntimeError(f"{t('The server never answered on')} {base_url}")
+        lst_again = check_urls([echec[0] for echec in lst_failure], timeout=timeout)
         if internal_needs_retry(internal_report):
             reprise = internal_phase(
                 base_url,
@@ -879,15 +858,11 @@ def main(argv=None):
     parser.add_argument(
         "--portal",
         default="/my",
-        help="portal paths opened while signed in (comma separated, empty"
-        " to skip)",
+        help="portal paths opened while signed in (comma separated, empty to skip)",
     )
     config = parser.parse_args(argv)
 
-    print(
-        f"⧖ {t('Starting Odoo on')} '{config.database}'"
-        f" ({t('port')} {config.port})…"
-    )
+    print(f"⧖ {t('Starting Odoo on')} '{config.database}' ({t('port')} {config.port})…")
     interactive = not config.report_only and can_ask()
     try:
         lst_url, lst_failure, lst_key, lst_again, internal = run(

@@ -20,9 +20,7 @@ import unittest
 import zipfile
 from contextlib import redirect_stdout
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.analyse import check_filestore as fs  # noqa: E402
 from script.todo import todo_i18n  # noqa: E402
@@ -92,17 +90,13 @@ class TestClassify(unittest.TestCase):
         self.assertEqual(verdict[0], "dead_field")
 
     def test_a_living_field_is_not_mistaken_for_a_dead_one(self):
-        verdict = self.juge(
-            piece("aa/bb", model="res.partner", field="image_1920")
-        )
+        verdict = self.juge(piece("aa/bb", model="res.partner", field="image_1920"))
         self.assertEqual(verdict, ("lost", None))
 
     def test_an_attachment_without_a_field_is_never_dead(self):
         # Un document téléversé n'a pas de `res_field` : le juger sur un
         # champ absent le ferait disparaître du rapport.
-        self.assertEqual(
-            self.juge(piece("aa/bb", model="project.task"))[0], "lost"
-        )
+        self.assertEqual(self.juge(piece("aa/bb", model="project.task"))[0], "lost")
 
     def test_every_verdict_has_an_icon_and_a_wording(self):
         for verdict in fs.VERDICTS:
@@ -324,12 +318,9 @@ class TestTheReport(unittest.TestCase):
         # l'écran annonçait « … 3 de plus » et ne montrait rien du tout.
         groupes = {v: [] for v in fs.VERDICTS}
         groupes["lost"] = [
-            piece(f"a/{i}", "project.task", name=f"perdu{i}.png")
-            for i in range(3)
+            piece(f"a/{i}", "project.task", name=f"perdu{i}.png") for i in range(3)
         ]
-        texte = "\n".join(
-            fs.render(self.rapport(missing=3, groups=groupes), limit=0)
-        )
+        texte = "\n".join(fs.render(self.rapport(missing=3, groups=groupes), limit=0))
         for i in range(3):
             self.assertIn(f"perdu{i}.png", texte)
         self.assertNotIn(todo_i18n.t("more"), texte)
@@ -337,12 +328,9 @@ class TestTheReport(unittest.TestCase):
     def test_a_limit_still_caps_and_says_how_many_were_hidden(self):
         groupes = {v: [] for v in fs.VERDICTS}
         groupes["lost"] = [
-            piece(f"a/{i}", "project.task", name=f"perdu{i}.png")
-            for i in range(5)
+            piece(f"a/{i}", "project.task", name=f"perdu{i}.png") for i in range(5)
         ]
-        texte = "\n".join(
-            fs.render(self.rapport(missing=5, groups=groupes), limit=2)
-        )
+        texte = "\n".join(fs.render(self.rapport(missing=5, groups=groupes), limit=2))
         self.assertIn("perdu0.png", texte)
         self.assertNotIn("perdu4.png", texte)
         self.assertIn(f"3 {todo_i18n.t('more')}", texte)
@@ -387,25 +375,19 @@ class TestTheLivingRecord(unittest.TestCase):
 
     def test_a_living_record_is_reported_as_such(self):
         self.branche(["project_task"], [15])
-        vivants = fs.resources_alive(
-            "db", [piece("a/1", "project.task", res_id="15")]
-        )
+        vivants = fs.resources_alive("db", [piece("a/1", "project.task", res_id="15")])
         self.assertIs(vivants[("project.task", "15")], True)
 
     def test_a_deleted_record_is_reported_as_gone(self):
         self.branche(["project_task"], [])
-        vivants = fs.resources_alive(
-            "db", [piece("a/1", "project.task", res_id="15")]
-        )
+        vivants = fs.resources_alive("db", [piece("a/1", "project.task", res_id="15")])
         self.assertIs(vivants[("project.task", "15")], False)
 
     def test_a_model_without_a_table_is_left_UNKNOWN(self):
         # « on n'a pas pu vérifier » ne doit pas se lire « il a disparu » :
         # une vraie perte serait classée en fausse alerte.
         self.branche([], [])
-        vivants = fs.resources_alive(
-            "db", [piece("a/1", "un.abstrait", res_id="1")]
-        )
+        vivants = fs.resources_alive("db", [piece("a/1", "un.abstrait", res_id="1")])
         self.assertEqual(vivants, {})
 
     def test_an_attachment_without_a_record_is_not_queried(self):
@@ -483,16 +465,12 @@ class TestTidyingTheNested(unittest.TestCase):
         # Écraser un fichier présent par une copie identique ne gagne
         # rien et brouille la trace : les deux tas restent distincts.
         remonter, doublons = fs.tidy_nested_plan({"root": self.base})
-        self.assertEqual(
-            [os.path.basename(a) for a, _b in remonter], ["absent"]
-        )
+        self.assertEqual([os.path.basename(a) for a, _b in remonter], ["absent"])
         self.assertEqual([os.path.basename(a) for a, _b in doublons], ["deja"])
 
     def test_the_destination_is_the_right_level(self):
         remonter, _d = fs.tidy_nested_plan({"root": self.base})
-        self.assertEqual(
-            remonter[0][1], os.path.join(self.base, "bb", "absent")
-        )
+        self.assertEqual(remonter[0][1], os.path.join(self.base, "bb", "absent"))
 
     def test_no_nested_directory_gives_an_empty_plan(self):
         shutil.rmtree(os.path.join(self.base, "filestore"))
@@ -545,26 +523,20 @@ class TestTheRepairMenu(unittest.TestCase):
     def test_saying_no_deletes_nothing(self):
         self.repond("n")
         with redirect_stdout(io.StringIO()):
-            self.obj._filestore_purge_dead(
-                "db", self.rapport([piece("a/1")], [3])
-            )
+            self.obj._filestore_purge_dead("db", self.rapport([piece("a/1")], [3]))
         self.assertEqual(self.lancees, [])
 
     def test_pressing_enter_deletes_nothing(self):
         # Le défaut d'une SUPPRESSION doit être de ne rien faire.
         self.repond("")
         with redirect_stdout(io.StringIO()):
-            self.obj._filestore_purge_dead(
-                "db", self.rapport([piece("a/1")], [3])
-            )
+            self.obj._filestore_purge_dead("db", self.rapport([piece("a/1")], [3]))
         self.assertEqual(self.lancees, [])
 
     def test_accepting_runs_a_command_that_actually_exists(self):
         self.repond("y")
         with redirect_stdout(io.StringIO()):
-            self.obj._filestore_purge_dead(
-                "db", self.rapport([piece("a/1")], [3])
-            )
+            self.obj._filestore_purge_dead("db", self.rapport([piece("a/1")], [3]))
         self.assertEqual(len(self.lancees), 1)
         self.assertIn("psql -d db", self.lancees[0])
         self.assertIn("WHERE id IN (3)", self.lancees[0])
@@ -580,9 +552,7 @@ class TestTheRepairMenu(unittest.TestCase):
         self.assertEqual(self.lancees, [])
 
     def test_the_menu_offers_both_repairs(self):
-        racine = os.path.normpath(
-            os.path.join(os.path.dirname(__file__), "..")
-        )
+        racine = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
         with io.open(
             os.path.join(racine, "script", "todo", "todo.py"), encoding="utf-8"
         ) as handle:
@@ -598,39 +568,27 @@ class TestTheRepairMenu(unittest.TestCase):
         # déjà faite annonçait donc un travail qui n'avait pas eu lieu.
         def rien(_self, cmd, **kw):
             self.lancees.append(cmd)
-            return (
-                (0, ["DELETE 0"]) if kw.get("return_status_and_output") else 0
-            )
+            return (0, ["DELETE 0"]) if kw.get("return_status_and_output") else 0
 
         self.obj.execute = type("E", (), {"exec_command_live": rien})()
         self.repond("y")
         tampon = io.StringIO()
         with redirect_stdout(tampon):
-            self.obj._filestore_purge_dead(
-                "db", self.rapport([piece("a/1")], [3])
-            )
+            self.obj._filestore_purge_dead("db", self.rapport([piece("a/1")], [3]))
         self.assertIn("0 ", tampon.getvalue())
         self.assertNotIn("✅ 1 ", tampon.getvalue())
 
     def test_a_silent_command_is_flagged_not_counted(self):
         def muet(_self, cmd, **kw):
             self.lancees.append(cmd)
-            return (
-                (0, ["rien du tout"])
-                if kw.get("return_status_and_output")
-                else 0
-            )
+            return (0, ["rien du tout"]) if kw.get("return_status_and_output") else 0
 
         self.obj.execute = type("E", (), {"exec_command_live": muet})()
         self.repond("y")
         tampon = io.StringIO()
         with redirect_stdout(tampon):
-            self.obj._filestore_purge_dead(
-                "db", self.rapport([piece("a/1")], [3])
-            )
-        self.assertIn(
-            todo_i18n.t("The purge ran but said nothing."), tampon.getvalue()
-        )
+            self.obj._filestore_purge_dead("db", self.rapport([piece("a/1")], [3]))
+        self.assertIn(todo_i18n.t("The purge ran but said nothing."), tampon.getvalue())
 
     def test_a_repair_reports_whether_it_did_something(self):
         # C'est ce booléen qui déclenche la relecture du rapport : sans
@@ -744,24 +702,18 @@ class TestTidyingForReal(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             self.obj._filestore_tidy_nested({"root": self.base})
         self.assertTrue(
-            os.path.isfile(
-                os.path.join(self.base, "filestore", "bb", "absent")
-            )
+            os.path.isfile(os.path.join(self.base, "filestore", "bb", "absent"))
         )
 
     def test_accepting_moves_up_and_removes_the_nest(self):
         self.auto_ask.ask = lambda p, default="", seconds=None: "y"
         with redirect_stdout(io.StringIO()):
             self.obj._filestore_tidy_nested({"root": self.base})
-        self.assertTrue(
-            os.path.isfile(os.path.join(self.base, "bb", "absent"))
-        )
+        self.assertTrue(os.path.isfile(os.path.join(self.base, "bb", "absent")))
         self.assertFalse(os.path.isdir(os.path.join(self.base, "filestore")))
         # Le fichier déjà présent n'a pas été ÉCRASÉ par sa copie :
         # vérifier sa seule existence laisserait passer l'écrasement.
-        with io.open(
-            os.path.join(self.base, "aa", "deja"), encoding="utf-8"
-        ) as handle:
+        with io.open(os.path.join(self.base, "aa", "deja"), encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "bon")
 
 
@@ -927,9 +879,7 @@ class TestTheMigrationWiring(unittest.TestCase):
     RACINE = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
 
     def source(self, chemin):
-        with io.open(
-            os.path.join(self.RACINE, chemin), encoding="utf-8"
-        ) as handle:
+        with io.open(os.path.join(self.RACINE, chemin), encoding="utf-8") as handle:
             return handle.read()
 
     def test_the_purge_runs_ONCE_at_the_end_not_between_bumps(self):
@@ -940,9 +890,7 @@ class TestTheMigrationWiring(unittest.TestCase):
         appel = "self.prompt_purge_dead_attachments(database_name_upgrade)"
         self.assertEqual(src.count(appel), 1)
         boucle = src.index("for index, next_version in enumerate(")
-        self.assertGreater(
-            src.index(appel), boucle, "l'appel doit suivre la boucle"
-        )
+        self.assertGreater(src.index(appel), boucle, "l'appel doit suivre la boucle")
         etape = src.index('"5 - Cleaning up database after upgrade"')
         self.assertGreater(src.index(appel), etape)
 
@@ -1013,9 +961,7 @@ class TestVerifyingARestore(unittest.TestCase):
 
     def test_a_nested_restore_is_caught(self):
         # Toute la sauvegarde sous filestore/, là où Odoo ne lit jamais.
-        self.pose(
-            ["filestore/aa/un", "filestore/bb/deux", "filestore/cc/trois"]
-        )
+        self.pose(["filestore/aa/un", "filestore/bb/deux", "filestore/cc/trois"])
         r = fs.verify_restore("ma_base", self.zip)
         self.assertEqual(r["nested"], 3)
         self.assertEqual(r["placed"], 0)
@@ -1061,17 +1007,13 @@ class TestVerifyingARestore(unittest.TestCase):
 
     def test_the_fix_command_names_the_real_directory(self):
         self.pose(["filestore/aa/un"])
-        texte = "\n".join(
-            fs.render_verify(fs.verify_restore("ma_base", self.zip))
-        )
+        texte = "\n".join(fs.render_verify(fs.verify_restore("ma_base", self.zip)))
         self.assertIn(os.path.join(self.fs, "ma_base"), texte)
         self.assertIn(todo_i18n.t("To fix:"), texte)
 
     def test_a_clean_restore_still_says_so_briefly(self):
         self.pose(["aa/un", "bb/deux", "cc/trois"])
-        texte = "\n".join(
-            fs.render_verify(fs.verify_restore("ma_base", self.zip))
-        )
+        texte = "\n".join(fs.render_verify(fs.verify_restore("ma_base", self.zip)))
         self.assertIn(todo_i18n.t("Filestore restored:"), texte)
         self.assertNotIn(todo_i18n.t("To fix:"), texte)
 
@@ -1080,9 +1022,7 @@ class TestTheRestoreWiring(unittest.TestCase):
     RACINE = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
 
     def source(self, chemin):
-        with io.open(
-            os.path.join(self.RACINE, chemin), encoding="utf-8"
-        ) as handle:
+        with io.open(os.path.join(self.RACINE, chemin), encoding="utf-8") as handle:
             return handle.read()
 
     def test_db_restore_checks_after_a_real_restore(self):
@@ -1118,9 +1058,7 @@ class TestTheRestoreWiring(unittest.TestCase):
         self.assertIn("{arg_base} duplicate", src)
         debut = src.index("{arg_base} duplicate")
         marque = "verify_filestore(config.database"
-        self.assertIn(
-            marque, src, "le contrôle d'après-restauration a disparu"
-        )
+        self.assertIn(marque, src, "le contrôle d'après-restauration a disparu")
         fin = src.index("\ndef ", debut)
         self.assertNotIn("verify_filestore", src[debut:fin])
 
@@ -1136,9 +1074,7 @@ class TestTheRestoreWiring(unittest.TestCase):
         fin = src.index('print(t("Command not found !"))', debut)
         bloc = src[debut:fin]
         entrees = bloc.count('"prompt_description"')
-        branches = sum(
-            f'status == "{n}"' in bloc for n in range(1, entrees + 2)
-        )
+        branches = sum(f'status == "{n}"' in bloc for n in range(1, entrees + 2))
         self.assertEqual(entrees, branches)
 
 

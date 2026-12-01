@@ -36,9 +36,7 @@ MAINTENANT = datetime.datetime(2026, 3, 4, 10, 30)
 def setUpModule():
     global _PILE
     with contextlib.ExitStack() as pile:
-        pile.callback(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        pile.callback(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "fr"
         _PILE = pile.pop_all()
 
@@ -131,16 +129,12 @@ class Banc(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.vus = []
         self.lances_popen = []
-        self.run = mock.Mock(
-            side_effect=AssertionError("subprocess.run inattendu")
-        )
+        self.run = mock.Mock(side_effect=AssertionError("subprocess.run inattendu"))
         self.processus = FauxProcessus([])
         for patch in (
             mock.patch(
                 "builtins.print",
-                side_effect=lambda *a, **k: self.vus.append(
-                    " ".join(map(str, a))
-                ),
+                side_effect=lambda *a, **k: self.vus.append(" ".join(map(str, a))),
             ),
             mock.patch("subprocess.run", self.run),
             mock.patch("subprocess.Popen", side_effect=self._popen),
@@ -164,9 +158,7 @@ class Banc(unittest.TestCase):
         )
 
     def _popen(self, argv, **kw):
-        self.lances_popen.append(
-            {"argv": list(argv), "kw": kw, "vus": list(self.vus)}
-        )
+        self.lances_popen.append({"argv": list(argv), "kw": kw, "vus": list(self.vus)})
         return self.processus
 
     def patcher(self, cible, nom, **kw):
@@ -187,10 +179,7 @@ class Banc(unittest.TestCase):
             return self.lancer("_system_journal_lire", reponses, **kw)
 
     def lances(self):
-        return [
-            c.args[0]
-            for c in self.todo.execute.exec_command_live.call_args_list
-        ]
+        return [c.args[0] for c in self.todo.execute.exec_command_live.call_args_list]
 
     def texte(self):
         return "\n".join(self.vus)
@@ -248,9 +237,7 @@ class TestLesQuestions(Banc):
     def test_questions_build_params(self):
         # Période 6 (dates), début, fin, portée 3 (noyau), priorité 3
         # (err), recherche 2 (oom).
-        params = self.questions(
-            ["6", "2026-03-04 08:00", "09:15", "3", "3", "2"]
-        )
+        params = self.questions(["6", "2026-03-04 08:00", "09:15", "3", "3", "2"])
         self.assertEqual(params["periode"], "range")
         self.assertEqual(params["debut"], "2026-03-04 08:00:00")
         self.assertEqual(params["fin"], "2026-03-04 09:15:00")
@@ -340,14 +327,10 @@ class TestLaLecture(Banc):
 
     def test_search_groups_flood(self):
         lignes = [
-            json_entree(
-                "demon", 316, "le même message", 1_700_000_000_000_000 + i
-            )
+            json_entree("demon", 316, "le même message", 1_700_000_000_000_000 + i)
             for i in range(1000)
         ]
-        lignes.append(
-            json_entree("appli", 42, "Out of memory: Killed process")
-        )
+        lignes.append(json_entree("appli", 42, "Out of memory: Killed process"))
         lignes.append(json_entree(sj.IDENT_SURVEILLANCE, 7, "oom-kill"))
         self.processus = FauxProcessus(lignes)
         # Détail du groupe 1, puis ni less (pas de terminal) ni sauvegarde.
@@ -356,9 +339,7 @@ class TestLaLecture(Banc):
         self.assertIn("-o", argv)
         self.assertEqual(argv[argv.index("-o") + 1], "json")
         texte = self.texte()
-        self.assertRegex(
-            texte, r"\[1\] demon\[316\] ×1000, du .* au .* : le même"
-        )
+        self.assertRegex(texte, r"\[1\] demon\[316\] ×1000, du .* au .* : le même")
         self.assertRegex(texte, r"\[2\] appli\[42\] ×1, du .* : Out of memory")
         self.assertNotIn(sj.IDENT_SURVEILLANCE, texte)
         details = [v for v in self.vus if "demon[316]: le même message" in v]
@@ -398,9 +379,7 @@ class TestLaLecture(Banc):
     def test_streaming_stops_after_the_time_limit(self):
         temps = iter([0, 1, 2, 500, 501, 502])
         self.processus = FauxProcessus([f"l{i}\n" for i in range(5)])
-        with mock.patch.object(
-            sjm.Flux, "horloge", staticmethod(lambda: next(temps))
-        ):
+        with mock.patch.object(sjm.Flux, "horloge", staticmethod(lambda: next(temps))):
             self.lire({}, ["n"])
         self.assertTrue(self.processus.tue)
         self.assertIn("l0", self.vus)
@@ -409,9 +388,7 @@ class TestLaLecture(Banc):
         self.assertIn("120 s", self.texte())
 
     def test_ctrl_c_keeps_what_was_read(self):
-        self.processus = FauxProcessus(
-            ["premiere\n", "deuxieme\n"], interruption=True
-        )
+        self.processus = FauxProcessus(["premiere\n", "deuxieme\n"], interruption=True)
         self.lire({}, ["o"])
         self.assertIn("premiere", self.vus)
         self.assertIn("deuxieme", self.vus)
@@ -545,10 +522,7 @@ class TestLaLecture(Banc):
 
     def test_only_the_first_groups_are_printed(self):
         self.processus = FauxProcessus(
-            [
-                json_entree("demon", 1000 + i, "Killed process")
-                for i in range(100)
-            ]
+            [json_entree("demon", 1000 + i, "Killed process") for i in range(100)]
         )
         self.lire({"recherche": "oom"}, ["", "o"])
         imprimes = [v for v in self.vus if re.match(r"  \[\d+\] demon\[", v)]
@@ -709,9 +683,7 @@ class TestLeChoixDeLInterface(Banc):
                 side_effect=lambda n: None if n == "less" else "/usr/bin/x",
             ),
         ):
-            self.assertEqual(
-                sjm.formulaire_journal(dict(sjm.DEFAUTS)), "sans-tui"
-            )
+            self.assertEqual(sjm.formulaire_journal(dict(sjm.DEFAUTS)), "sans-tui")
             # Quatre Entrée aux questions, puis pas de sauvegarde.
             self.lancer("_system_journal_lire", ["", "", "", "", "n"])
         self.assertEqual(len(self.lances_popen), 1)
@@ -745,9 +717,7 @@ class TestLeChoixDeLInterface(Banc):
 class TestLeRegroupement(unittest.TestCase):
     def test_group_store_is_bounded_and_compact(self):
         lignes = [
-            json_entree(
-                "demon", 316, f"message {i}", 1_700_000_000_000_000 + i
-            )
+            json_entree("demon", 316, f"message {i}", 1_700_000_000_000_000 + i)
             for i in range(120)
         ]
         groupes, derniers = sjm.grouper(iter(lignes), None)
@@ -769,9 +739,7 @@ class TestLaValidation(unittest.TestCase):
         champs = dict(sjm.DEFAUTS, periode="range", debut="hier")
         self.assertEqual(sjm.valider(champs, MAINTENANT), (None, "bad-start"))
         champs.update(debut="08:00", fin="07:00")
-        self.assertEqual(
-            sjm.valider(champs, MAINTENANT), (None, "end-before-start")
-        )
+        self.assertEqual(sjm.valider(champs, MAINTENANT), (None, "end-before-start"))
         champs.update(fin="demain")
         self.assertEqual(sjm.valider(champs, MAINTENANT), (None, "bad-end"))
         champs.update(fin="", recherche="libre", motif="  ")
@@ -884,9 +852,7 @@ class TestLaPersistance(Banc):
         self.lancer("_system_journal_persistance", ["o", "", "o"])
         lances = self.lances()
         self.assertEqual(lances[0], "sudo mkdir -p /var/log/journal")
-        self.assertTrue(
-            any(sj.DROPIN_TAILLE in c and "install" in c for c in lances)
-        )
+        self.assertTrue(any(sj.DROPIN_TAILLE in c and "install" in c for c in lances))
         self.assertEqual(
             lances[-2:],
             [
@@ -921,9 +887,7 @@ class TestLaPersistance(Banc):
         )
         # [2] retirer, puis lancer ? oui.
         self.lancer("_system_journal_persistance", ["2", "o"])
-        self.assertIn(
-            "[1] Changer le plafond de taille du journal", self.texte()
-        )
+        self.assertIn("[1] Changer le plafond de taille du journal", self.texte())
         self.assertIn(
             "[2] Retirer les drop-ins journald écrits par ERPLibre",
             self.texte(),
@@ -946,9 +910,7 @@ class TestLaPersistance(Banc):
         self.lancer("_system_journal_persistance", ["1", "1g", "o"])
         lances = self.lances()
         self.assertFalse([c for c in lances if "rm -f" in c or "mkdir" in c])
-        self.assertTrue(
-            any(sj.DROPIN_TAILLE in c and "install" in c for c in lances)
-        )
+        self.assertTrue(any(sj.DROPIN_TAILLE in c and "install" in c for c in lances))
         self.assertEqual(
             lances[-2:],
             [
@@ -971,9 +933,7 @@ class TestLaPersistance(Banc):
         self.lancer("_system_journal_persistance", ["o", "", "o"])
         lances = self.lances()
         self.assertFalse([c for c in lances if "mkdir" in c])
-        self.assertTrue(
-            any(sj.DROPIN_TAILLE in c and "install" in c for c in lances)
-        )
+        self.assertTrue(any(sj.DROPIN_TAILLE in c and "install" in c for c in lances))
         self.assertEqual(
             lances[-2:],
             [
@@ -1016,9 +976,7 @@ class TestLaPersistance(Banc):
         self.etat.return_value = etat_journal(self.tmp.name, nix=True)
         self.lancer("_system_journal_persistance", ["o", ""])
         self.assertEqual(self.lances(), [])
-        self.assertIn(
-            'services.journald.storage = "persistent";', self.texte()
-        )
+        self.assertIn('services.journald.storage = "persistent";', self.texte())
 
 
 class TestLesTraductions(unittest.TestCase):

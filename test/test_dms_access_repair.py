@@ -19,9 +19,7 @@ import sys
 import unittest
 from contextlib import redirect_stdout
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.odoo.migration import dms_access_repair as repair  # noqa: E402
 from script.todo import todo_i18n  # noqa: E402
@@ -102,9 +100,7 @@ class TestTheReport(unittest.TestCase):
 
     def test_a_dry_run_says_nothing_was_written(self):
         texte = "\n".join(repair.render(self.PLEIN, dry_run=True))
-        self.assertIn(
-            todo_i18n.t("Nothing written. Re-run with --apply."), texte
-        )
+        self.assertIn(todo_i18n.t("Nothing written. Re-run with --apply."), texte)
 
     def test_an_applied_run_reports_the_new_visibility(self):
         rapport = dict(self.PLEIN, after={"directories": 16, "files": 69})
@@ -114,21 +110,15 @@ class TestTheReport(unittest.TestCase):
     def test_an_already_repaired_database_says_so_and_stops(self):
         rapport = dict(self.PLEIN, already_repaired=True)
         texte = "\n".join(repair.render(rapport, dry_run=True))
-        self.assertIn(
-            todo_i18n.t("Already repaired: the group exists."), texte
-        )
-        self.assertNotIn(
-            todo_i18n.t("Would create one access group over"), texte
-        )
+        self.assertIn(todo_i18n.t("Already repaired: the group exists."), texte)
+        self.assertNotIn(todo_i18n.t("Would create one access group over"), texte)
 
     def test_no_witness_is_flagged_not_silently_fine(self):
         # Sans utilisateur témoin on ne SAIT pas : le taire ferait passer
         # une base muette pour une base saine.
         rapport = dict(self.PLEIN, before=None, witness=None)
         texte = "\n".join(repair.render(rapport, dry_run=True))
-        self.assertIn(
-            todo_i18n.t("No DMS user to test visibility with."), texte
-        )
+        self.assertIn(todo_i18n.t("No DMS user to test visibility with."), texte)
 
     def test_every_translation_key_exists(self):
         with io.open(
@@ -158,9 +148,7 @@ class TestTheVersionGuard(unittest.TestCase):
         self.vraie = database_cleanup.require_matching_version
         self.vrai_shell = database_cleanup.run_shell
         self.appels = []
-        database_cleanup.run_shell = lambda *a, **k: (
-            self.appels.append(a) or {}
-        )
+        database_cleanup.run_shell = lambda *a, **k: self.appels.append(a) or {}
 
     def tearDown(self):
         self.cleanup.require_matching_version = self.vraie

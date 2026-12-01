@@ -43,10 +43,7 @@ def spec_usb_receiver(spec, vm=None) -> str:
     à créer se ramène à `vm`."""
     vms = spec.get("vms") or ([vm] if vm else [])
     return usb_receiver(
-        [
-            dict(v, desktop=v.get("desktop", spec.get("desktop")) or "")
-            for v in vms
-        ]
+        [dict(v, desktop=v.get("desktop", spec.get("desktop")) or "") for v in vms]
     )
 
 
@@ -164,9 +161,7 @@ class QemuDeployMixin:
         # PROD on ne touche à rien : les correctifs de sécurité automatiques
         # doivent rester actifs.
         no_auto_upgrade = self._qemu_no_auto_upgrade(prod, app_store)
-        tools_cmd = self._qemu_tools_remote_cmd(
-            tools, prod, "before", ai_agent
-        )
+        tools_cmd = self._qemu_tools_remote_cmd(tools, prod, "before", ai_agent)
         # La compilation mobile vient APRÈS l'installation : elle a besoin du
         # dépôt, du venv d'outils qui synchronise le manifeste, et de node que
         # « make install_os » installe. Liée par « && » et NON gardée, pour que
@@ -385,10 +380,7 @@ class QemuDeployMixin:
         ligne d'information ne doit jamais faire échouer l'installation.
         """
         fmt = shlex.quote("   Commit       : %h %s")
-        return (
-            f"git -C {depot} log -1 --abbrev=12 --format={fmt} "
-            "2>/dev/null || true; "
-        )
+        return f"git -C {depot} log -1 --abbrev=12 --format={fmt} 2>/dev/null || true; "
 
     def _qemu_install_erplibre_monitored(
         self,
@@ -500,9 +492,7 @@ class QemuDeployMixin:
                 # décide des outils installés : une VM ARM prise pour x86_64
                 # recevait Android Studio, qui n'existe pas pour elle.
                 d, v, a = (meta or {}).get(name) or (
-                    self._qemu_vm_meta(name, mod)
-                    if mod
-                    else (None, None, None)
+                    self._qemu_vm_meta(name, mod) if mod else (None, None, None)
                 )
                 # Le bureau de CETTE VM : sa saveur propre si la carte en
                 # donne une, sinon celle du parc. Prendre « rien » quand la
@@ -588,9 +578,7 @@ class QemuDeployMixin:
             # une entrée remplacée garde sa place dans le manifeste, elle
             # n'est pas en queue.
             with open(manifest, encoding="utf-8") as _fh:
-                par_nom = {
-                    e.get("name"): e for e in json.load(_fh).get("vms", [])
-                }
+                par_nom = {e.get("name"): e for e in json.load(_fh).get("vms", [])}
             return [par_nom[v["name"]] for v in vms if v["name"] in par_nom]
         if guet_hors_ligne:
             self._qemu_confier_la_levee(manifest)
@@ -610,9 +598,7 @@ class QemuDeployMixin:
 
             if textual_setup.ensure():
                 run_monitor(manifest, todo=self)
-        print(
-            f"\n{t('Monitor closed. Installs keep running in the background.')}"
-        )
+        print(f"\n{t('Monitor closed. Installs keep running in the background.')}")
         logdir = os.path.dirname(manifest)
         print(f"  {t('Logs:')} {logdir}")
         # Commande prête à copier pour relire/partager tous les logs.
@@ -657,17 +643,14 @@ class QemuDeployMixin:
         if ip is None:
             ip = self._qemu_vm_ip(name)
         if not ip:
-            print(
-                f"  {name}: {t('no IP obtained, ERPLibre install skipped.')}"
-            )
+            print(f"  {name}: {t('no IP obtained, ERPLibre install skipped.')}")
             return
         # Attend que le SSH soit prêt (évite « Connection refused » quand
         # l'install démarre avant le sshd de la VM).
         print(f"  {name} ({ip}): {t('waiting for SSH...')}")
         if not self._qemu_wait_ssh(ip, user=user):
             print(
-                f"  {name} ({ip}): "
-                f"{t('SSH not reachable, ERPLibre install skipped.')}"
+                f"  {name} ({ip}): {t('SSH not reachable, ERPLibre install skipped.')}"
             )
             return
         # Distribution et architecture de CETTE VM : les outils s'y filtrent
@@ -694,9 +677,7 @@ class QemuDeployMixin:
             keep_login=keep_login,
         )
         cible = shlex.quote(f"{user}@{ip}")
-        if vm_password and self._qemu_vm_login_file_needed(
-            desktop, keep_login
-        ):
+        if vm_password and self._qemu_vm_login_file_needed(desktop, keep_login):
             self.execute.exec_command_live(
                 vm_login_push_cmd(cible),
                 source_erplibre=False,
@@ -815,9 +796,7 @@ class QemuDeployMixin:
         littérale, vide garde la valeur actuelle. Les suggestions sont
         réparties sur plusieurs lignes pour rester lisibles.
         """
-        lst_item = [
-            f"[{chr(ord('a') + i)}] {fmt(p)}" for i, p in enumerate(presets)
-        ]
+        lst_item = [f"[{chr(ord('a') + i)}] {fmt(p)}" for i, p in enumerate(presets)]
         for start in range(0, len(lst_item), 5):
             print("    " + "  ".join(lst_item[start : start + 5]))
         answer = input(f"  {label} ({current}): ").strip()
@@ -896,11 +875,7 @@ class QemuDeployMixin:
         base_vcpus = self._QEMU_BASE_VCPUS
         print(f"\n{t('Resources per VM (x1 = catalog minimum):')}")
         cpu_txt = f"{host_cpu} vCPU"
-        ram_txt = (
-            f"~{free_ram} Mo {t('free')}"
-            if free_ram
-            else t("free RAM unknown")
-        )
+        ram_txt = f"~{free_ram} Mo {t('free')}" if free_ram else t("free RAM unknown")
         print(f"  {t('Host:')} {cpu_txt}, {ram_txt}")
         for n in (1, 2, 3, 4):
             vcpus = min(base_vcpus * n, host_cpu)
@@ -925,15 +900,12 @@ class QemuDeployMixin:
         if mult != 5:
             vcpus = min(base_vcpus * mult, host_cpu)
             return f"x{mult}", [
-                (d, v, ram * mult, disk, a, vcpus)
-                for (d, v, ram, disk, a) in selected
+                (d, v, ram * mult, disk, a, vcpus) for (d, v, ram, disk, a) in selected
             ]
 
         # Personnalisé : une réponse vide garde la valeur du catalogue, qui
         # peut différer d'une VM à l'autre — d'où « varié » comme « actuel ».
-        cpu = self._qemu_ask_cpu(
-            t("vCPU per VM, blank = keep"), base_vcpus, host_cpu
-        )
+        cpu = self._qemu_ask_cpu(t("vCPU per VM, blank = keep"), base_vcpus, host_cpu)
         ram = self._qemu_ask_ram(
             t("New RAM in MB, blank = keep"),
             self._qemu_shared_value([s[2] for s in selected]),
@@ -959,9 +931,7 @@ class QemuDeployMixin:
         `selected` = liste de (d, v, ram, disk, a, vcpus) où les valeurs sont
         déjà FINALES (profil de ressources appliqué).
         Renvoie (names, selected_maj). Défaut : rien ne change."""
-        names = [
-            self._qemu_infra_name(d, v, a) for d, v, _r, _dk, a, _c in selected
-        ]
+        names = [self._qemu_infra_name(d, v, a) for d, v, _r, _dk, a, _c in selected]
         sel = [list(s) for s in selected]  # mutable
 
         def show():
@@ -987,19 +957,13 @@ class QemuDeployMixin:
             if not (0 <= i < len(sel)):
                 continue
             # Pour la VM i : nom, disque, RAM, vCPU (vide = garder la valeur).
-            new = input(
-                f"  {names[i]} — {t('new name (blank = keep):')} "
-            ).strip()
+            new = input(f"  {names[i]} — {t('new name (blank = keep):')} ").strip()
             if new:
                 names[i] = new
-            dk = self._qemu_ask_disk(
-                t("New disk size in G, blank = keep"), sel[i][3]
-            )
+            dk = self._qemu_ask_disk(t("New disk size in G, blank = keep"), sel[i][3])
             if dk:
                 sel[i][3] = dk
-            rm = self._qemu_ask_ram(
-                t("New RAM in MB, blank = keep"), sel[i][2]
-            )
+            rm = self._qemu_ask_ram(t("New RAM in MB, blank = keep"), sel[i][2])
             if rm:
                 sel[i][2] = rm
             cpu = self._qemu_ask_cpu(
@@ -1083,9 +1047,7 @@ class QemuDeployMixin:
                 print(f"   {name:<28.28} {skipped}")
         if orphans:
             return self._qemu_offer_orphan_removal(pending_names)
-        return self._is_yes(
-            input(f"{t('Continue despite these collisions? (y/N): ')}")
-        )
+        return self._is_yes(input(f"{t('Continue despite these collisions? (y/N): ')}"))
 
     @staticmethod
     def _qemu_per_vm(carte, commun):
@@ -1166,8 +1128,7 @@ class QemuDeployMixin:
             print(
                 f"     {vm['name']:<30} {vm['distro']} {vm['version']:<7} "
                 f"[{vm['arch']:<5}] {vm['vcpus']} vCPU  RAM {ram}  "
-                f"{t('disk')} {gigs}G"
-                + (f"  ⟵ {' · '.join(apart)}" if apart else "")
+                f"{t('disk')} {gigs}G" + (f"  ⟵ {' · '.join(apart)}" if apart else "")
             )
         if existing:
             print(f"  {t('Existing, left untouched:')} {', '.join(existing)}")
@@ -1184,8 +1145,7 @@ class QemuDeployMixin:
             # exactement ce qu'on relit ici pour eviter de se tromper.
             used_br = {vm.get("branch") or branch for vm in spec["vms"]}
             used_lb = {
-                vm.get("install_label") or install["label"]
-                for vm in spec["vms"]
+                vm.get("install_label") or install["label"] for vm in spec["vms"]
             }
             varies = t("varies, see each line")
             # L'écart se mesure sur les branches RÉELLES : « varie » n'est
@@ -1210,12 +1170,8 @@ class QemuDeployMixin:
             print(f"  {t('Install:')} {t('no')}")
         flavour = spec.get("desktop")
         if flavour:
-            label = (self._QEMU_DESKTOP.get(flavour) or {}).get(
-                "label", flavour
-            )
-            print(
-                f"  {t('VM type:')} {t('Graphical (server + desktop):')} {label}"
-            )
+            label = (self._QEMU_DESKTOP.get(flavour) or {}).get("label", flavour)
+            print(f"  {t('VM type:')} {t('Graphical (server + desktop):')} {label}")
         tools = spec.get("vm_tools") or ()
         if tools:
             # Les Go sont dits ici parce que c'est le dernier écran avant de
@@ -1235,12 +1191,9 @@ class QemuDeployMixin:
         print(f"  {self._qemu_login_line(spec)}")
         if spec.get("keep_login_in_vm"):
             print(
-                f"  {t('Password kept in the VM, read it with:')} "
-                f"{VM_LOGIN_READ_CMD}"
+                f"  {t('Password kept in the VM, read it with:')} {VM_LOGIN_READ_CMD}"
             )
-        cfg = (
-            t("one entry per VM") if spec["add_ssh_config"] else t("untouched")
-        )
+        cfg = t("one entry per VM") if spec["add_ssh_config"] else t("untouched")
         print(f"  {t('~/.ssh/config:')} {cfg}")
         print(f"  {t('Parallelism:')} {spec['parallelism']} {t('at a time')}")
         # Avant la ligne du mot de passe : le système de base d'une VM se dit
@@ -1310,16 +1263,11 @@ class QemuDeployMixin:
                 % (chemin, proprio, mode)
             )
         lignes.append(
-            t(
-                "the libvirt group opens the qemu:///system socket, not this"
-                " directory"
-            )
+            t("the libvirt group opens the qemu:///system socket, not this directory")
             if ecritures
             else t("the system steps of the script (service, group)")
         )
-        if any(
-            cle == "socket" and valeurs[0] == "non" for cle, valeurs in faits
-        ):
+        if any(cle == "socket" and valeurs[0] == "non" for cle, valeurs in faits):
             lignes.append(
                 t(
                     "the libvirt socket does not answer without sudo either:"
@@ -1550,9 +1498,7 @@ class QemuDeployMixin:
             # elle décide de la marge disque et de ce que le guide annonce.
             # Une VM Proxmox recevait sinon les cinq gigaoctets d'ERPLibre et
             # une cible make qu'elle n'aurait jamais.
-            install_cmd=(
-                vm.get("install_cmd") or (install or {}).get("cmd") or ""
-            ),
+            install_cmd=(vm.get("install_cmd") or (install or {}).get("cmd") or ""),
             vm_tools=spec.get("vm_tools") or (),
             gpu3d=bool(spec.get("gpu3d")),
             git_name=spec.get("git_name") or "",
@@ -1568,9 +1514,7 @@ class QemuDeployMixin:
             # Le chemin est relu à chaque commande : désinstaller le cache
             # entre deux déploiements ne doit pas laisser une VM approuver une
             # autorité disparue.
-            cache_ca=(
-                self._qemu_cache_ca_path() if self._qemu_cache_active() else ""
-            ),
+            cache_ca=(self._qemu_cache_ca_path() if self._qemu_cache_active() else ""),
             cache_bypass=bool(spec.get("cache_bypass")),
             offline=bool(spec.get("offline")),
             user=spec.get("user") or "",
@@ -1624,9 +1568,7 @@ class QemuDeployMixin:
         if not secret or not empreinte:
             return False
         try:
-            verifier = getattr(
-                self._qemu_import_module(), "password_matches_hash"
-            )
+            verifier = getattr(self._qemu_import_module(), "password_matches_hash")
             ok = verifier(secret, empreinte)
         except (Exception, SystemExit):
             return False
@@ -1696,9 +1638,7 @@ class QemuDeployMixin:
             raison = ""
         if raison:
             raise RuntimeError(
-                t("Cannot compute the VM password hash: {reason}").format(
-                    reason=raison
-                )
+                t("Cannot compute the VM password hash: {reason}").format(reason=raison)
             )
         self._qemu_vm_hash_memo = (secret, empreinte)
         return empreinte
@@ -1713,9 +1653,7 @@ class QemuDeployMixin:
             # il serait pour l'analyse de code un mot de passe qui atteint la
             # sortie.
             return f"{t('Default login:')} {user} / erplibre"
-        return (
-            f"{t('VM login:')} {user} / {t('password chosen at deployment')}"
-        )
+        return f"{t('VM login:')} {user} / {t('password chosen at deployment')}"
 
     def _qemu_vm_login_file_needed(self, flavour, keep):
         """Vrai si l'invité doit recevoir le mot de passe en clair : un
@@ -1880,14 +1818,10 @@ class QemuDeployMixin:
 
         print(f"\n⚠  {t('virsh cannot reach qemu:///system without sudo.')}")
         print(f"   {t('The install monitor runs detached and cannot type a')}")
-        print(
-            f"   {t('password: it would lose the VM when its lease moves.')}"
-        )
+        print(f"   {t('password: it would lose the VM when its lease moves.')}")
 
         if declared and not active:
-            print(
-                f"\n   {t('You are in the libvirt group, but this session')}"
-            )
+            print(f"\n   {t('You are in the libvirt group, but this session')}")
             print(f"   {t('predates it. Log out and back in, or run:')}")
             print(f"     newgrp libvirt")
             return
@@ -1929,27 +1863,17 @@ class QemuDeployMixin:
             module = "kvm"
         print(f"\n⚠  {t('KVM is unavailable: the VMs will be EMULATED.')}")
         print(f"   {t('A boot then takes 10-15 min, not under a minute.')}")
-        print(
-            f"   {t('Cause: /dev/kvm is missing. This host is itself a VM')}"
-        )
-        print(
-            f"   {t('whose hypervisor does not expose nested virtualization.')}"
-        )
+        print(f"   {t('Cause: /dev/kvm is missing. This host is itself a VM')}")
+        print(f"   {t('whose hypervisor does not expose nested virtualization.')}")
         print(f"\n   {t('To fix it ON THE PARENT HYPERVISOR, not here:')}")
         print(
             f'     echo "options {module} nested=1"'
             f" | sudo tee /etc/modprobe.d/kvm-nested.conf"
         )
         print(f"     sudo modprobe -r {module} && sudo modprobe {module}")
-        print(
-            f"   {t('then set this VM to the host-passthrough CPU mode and')}"
-        )
-        print(
-            f"   {t('stop it and start it again - a reboot is not enough.')}"
-        )
-        print(
-            f"\n   {t('Without access to that hypervisor, nothing to do here.')}"
-        )
+        print(f"   {t('then set this VM to the host-passthrough CPU mode and')}")
+        print(f"   {t('stop it and start it again - a reboot is not enough.')}")
+        print(f"\n   {t('Without access to that hypervisor, nothing to do here.')}")
 
     def _qemu_ask_ui(self):
         """Interface du déploiement : formulaire TUI ou invites en ligne.
@@ -1989,9 +1913,7 @@ class QemuDeployMixin:
             entries = self._qemu_catalog_entries(mod, distros, a)
             for e in entries:
                 # Le nom est calculé ici : le formulaire reste pure donnée.
-                e["name"] = self._qemu_infra_name(
-                    e["distro"], e["version"], e["arch"]
-                )
+                e["name"] = self._qemu_infra_name(e["distro"], e["version"], e["arch"])
             # Trié pour la liste à cocher seulement : la CLI granulaire garde
             # l'ordre du catalogue, ses numéros sont ceux qu'on retape.
             catalog[a] = catalog_order(entries)
@@ -2086,10 +2008,7 @@ class QemuDeployMixin:
             )
         oui = self._is_yes(
             input(
-                t(
-                    "Attach the plugged Stream Decks (USB passthrough +"
-                    " SPICE)? (y/N): "
-                )
+                t("Attach the plugged Stream Decks (USB passthrough + SPICE)? (y/N): ")
             )
         )
         if not oui:
@@ -2214,16 +2133,13 @@ class QemuDeployMixin:
         deja = sorted(suivis.intersection(noms))
         if deja:
             print(
-                f"{t('Already in the monitor:')} {', '.join(deja)}."
-                f" {t('Cancelled.')}"
+                f"{t('Already in the monitor:')} {', '.join(deja)}. {t('Cancelled.')}"
             )
             return None
         ecartees = sorted(suivis.intersection(spec.get("existing") or []))
         if ecartees:
             print(f"{t('Already in the monitor:')} {', '.join(ecartees)}.")
-        spec["existing"] = [
-            n for n in spec.get("existing") or [] if n not in suivis
-        ]
+        spec["existing"] = [n for n in spec.get("existing") or [] if n not in suivis]
         if not noms and not spec["existing"]:
             print(t("No VM to install."))
             return None
@@ -2296,12 +2212,8 @@ class QemuDeployMixin:
             )
             print(f"  [{i}] {d} ({vers}){self._qemu_stat_avg('distro', d)}")
         print(f"  [all] {t('Whole catalog (every version)')}")
-        print(
-            f"  [principal] {t('The main version of each distro (marked *)')}"
-        )
-        print(
-            f"  [granulaire] {t('Pick exact versions (comma-separated list)')}"
-        )
+        print(f"  [principal] {t('The main version of each distro (marked *)')}")
+        print(f"  [granulaire] {t('Pick exact versions (comma-separated list)')}")
         raw = (
             input(
                 t(
@@ -2331,11 +2243,7 @@ class QemuDeployMixin:
                     f"  [{i}] {e['distro']} {e['version']}{star} "
                     f"[{e['arch']}]  (RAM≥{e['ram']}Mo, {e['disk']})"
                 )
-            r = (
-                input(t("Selection (comma-separated numbers): "))
-                .strip()
-                .lower()
-            )
+            r = input(t("Selection (comma-separated numbers): ")).strip().lower()
             for e in self._parse_index_selection(r, flat):
                 selected.append(
                     (e["distro"], e["version"], e["ram"], e["disk"], e["arch"])
@@ -2349,9 +2257,7 @@ class QemuDeployMixin:
                     selected.append((d, default_v, ram_for(a, ram), disk, a))
         else:
             sel_distros = (
-                distros
-                if catalog_all
-                else self._parse_index_selection(raw, distros)
+                distros if catalog_all else self._parse_index_selection(raw, distros)
             )
             if not sel_distros:
                 print(t("Nothing selected."))
@@ -2390,9 +2296,7 @@ class QemuDeployMixin:
         # finales — RAM, disque et vCPU — pour chaque VM.
         host_cpu = os.cpu_count() or 2
         free_ram = self._host_free_ram_mb()
-        res_label, selected = self._qemu_prompt_resources(
-            selected, host_cpu, free_ram
-        )
+        res_label, selected = self._qemu_prompt_resources(selected, host_cpu, free_ram)
 
         # 2c) Personnalisation par VM : nom, disque, RAM, vCPU (à la demande).
         names, selected = self._qemu_customize_vms(selected, host_cpu)
@@ -2417,9 +2321,7 @@ class QemuDeployMixin:
                 f"{t('disk')} {vm['disk']}"
             )
         cpu_warn = (
-            f"   ⚠ {t('> host cores')} ({host_cpu})"
-            if (total_cpu > host_cpu)
-            else ""
+            f"   ⚠ {t('> host cores')} ({host_cpu})" if (total_cpu > host_cpu) else ""
         )
         print(f"\n  {t('Total vCPU (all running):')} {total_cpu}{cpu_warn}")
         print(f"  {t('Total RAM (all running):')} {total_ram} Mo")
@@ -2428,8 +2330,7 @@ class QemuDeployMixin:
             print(f"  {t('Host RAM available:')} {free_ram} Mo")
             if total_ram > free_ram:
                 warn = t(
-                    "Total RAM exceeds host free RAM: not all VMs will run"
-                    " at once."
+                    "Total RAM exceeds host free RAM: not all VMs will run at once."
                 )
                 print(f"  ⚠ {warn}")
 
@@ -2445,18 +2346,12 @@ class QemuDeployMixin:
         if not relevees:
             return relevees
         noms = ", ".join(vm["name"] for vm in relevees)
-        print(
-            f"  ⚠ {t('RAM raised to the desktop minimum')} ({plancher} Mo):"
-            f" {noms}"
-        )
+        print(f"  ⚠ {t('RAM raised to the desktop minimum')} ({plancher} Mo): {noms}")
         total = sum(vm["ram"] for vm in vms)
         print(f"  {t('Total RAM (all running):')} {total} Mo")
         libre = self._host_free_ram_mb()
         if libre and total > libre:
-            warn = t(
-                "Total RAM exceeds host free RAM: not all VMs will run"
-                " at once."
-            )
+            warn = t("Total RAM exceeds host free RAM: not all VMs will run at once.")
             print(f"  ⚠ {warn}")
         return relevees
 
@@ -2614,9 +2509,7 @@ class QemuDeployMixin:
             sys.__stdout__.flush()
         elif choix:
             secret = self._qemu_type_vm_password()
-        keep = self._is_yes(
-            input(f"  {t('Keep the password in the VM? (y/N): ')}")
-        )
+        keep = self._is_yes(input(f"  {t('Keep the password in the VM? (y/N): ')}"))
         if keep:
             print(f"    {t('Read it with:')} {VM_LOGIN_READ_CMD}")
         self._qemu_set_vm_secret(secret)
@@ -2749,9 +2642,7 @@ class QemuDeployMixin:
         print(f"  {aide}")
         while True:
             raw = input(t("RAM max (balloon), empty = RAM (e.g. 8G): "))
-            mib, erreur = balloon_max(
-                raw, vms, self.QEMU_DESKTOP_MIN_RAM_MB, desktop
-            )
+            mib, erreur = balloon_max(raw, vms, self.QEMU_DESKTOP_MIN_RAM_MB, desktop)
             if not erreur:
                 return mib
             print(f"  ⚠ {erreur}")
@@ -2773,9 +2664,7 @@ class QemuDeployMixin:
         )
         print(f"  {aide}")
         while True:
-            raw = input(
-                t("RAM hotplug (virtio-mem), empty = none (e.g. 32G): ")
-            )
+            raw = input(t("RAM hotplug (virtio-mem), empty = none (e.g. 32G): "))
             mib, erreur = hotplug_max(
                 raw, vms, self.QEMU_DESKTOP_MIN_RAM_MB, desktop, max_ram
             )
@@ -2806,9 +2695,7 @@ class QemuDeployMixin:
 
         timezone = self._qemu_ask_timezone()
         locale = self._qemu_ask_locale()
-        desktop = self._qemu_ask_desktop(
-            sorted({vm.get("distro") or "" for vm in vms})
-        )
+        desktop = self._qemu_ask_desktop(sorted({vm.get("distro") or "" for vm in vms}))
         # La CLI ne pose qu'un type pour tout le parc : on le recopie sur chaque
         # VM avant de décider du magasin, qui ne concerne que les graphiques.
         # Le nom suit le type, exactement comme dans le formulaire — c'est la
@@ -2835,36 +2722,27 @@ class QemuDeployMixin:
         self._qemu_raise_desktop_ram_cli(vms)
         app_store = self._qemu_ask_app_store(vms)
         vm_tools = self._qemu_ask_vm_tools(vms)
-        python_provider = self._qemu_ask_python_provider(
-            [vm["arch"] for vm in vms]
-        )
+        python_provider = self._qemu_ask_python_provider([vm["arch"] for vm in vms])
 
         # 4) Option : installer ERPLibre dans ~/git/erplibre de chaque VM.
         install = None
-        ans = input(
-            t("Install ERPLibre into ~/git/erplibre on each VM? (Y/n): ")
-        )
+        ans = input(t("Install ERPLibre into ~/git/erplibre on each VM? (Y/n): "))
         if not self._is_yes_default_yes(ans) and any(
             v.get("distro") == "proxmox" for v in vms
         ):
             # C'est par cette étape que passe l'installation de Proxmox : sans
             # elle la VM reste une Debian nue, ce qui n'est pas ce qu'on a
             # demandé en choisissant « Proxmox VE » comme système.
+            print(f"\n  ⚠ {t('Proxmox will NOT be installed: plain Debian VM.')}")
             print(
-                f"\n  ⚠ {t('Proxmox will NOT be installed: plain Debian VM.')}"
-            )
-            print(
-                f"    {t('Later, in the VM:')}"
-                " sudo ./script/proxmox/install_proxmox.sh"
+                f"    {t('Later, in the VM:')} sudo ./script/proxmox/install_proxmox.sh"
             )
         if self._is_yes_default_yes(ans):
             branch = self._qemu_pick_branch()
             # dev (~/git, SELinux relâché) vs prod (/opt, confiné)
             prod = self._qemu_ask_prod()
             label, cmd = self._qemu_pick_install_profile(
-                "proxmox"
-                if any(v.get("distro") == "proxmox" for v in vms)
-                else ""
+                "proxmox" if any(v.get("distro") == "proxmox" for v in vms) else ""
             )
             monitor = self._is_yes_default_yes(
                 input(t("Interactive monitoring dashboard? (y/N): "))
@@ -2889,9 +2767,7 @@ class QemuDeployMixin:
         # Posée même sans bureau : une VM sans console peut vouloir un
         # virtio-gpu accéléré, et c'est ce que « auto » n'accorde jamais.
         gpu3d = self._is_yes(
-            input(
-                t("3D acceleration (host GPU), even without a screen? (y/N): ")
-            )
+            input(t("3D acceleration (host GPU), even without a screen? (y/N): "))
         )
         # Matériel de la VM, comme la 3D : posée après elle.
         usb_hostdev, spice_usbredir = self._qemu_ask_usb_decks(vms)
@@ -2918,17 +2794,13 @@ class QemuDeployMixin:
         # 5) Sépare les VM à CRÉER des déjà existantes AVANT de proposer le
         # parallélisme : on connaît alors le vrai nombre à déployer (affiché
         # dans le prompt) et on peut numéroter chaque tâche.
-        pending, existing = self._qemu_split_existing(
-            vms, self._qemu_list_domains()
-        )
+        pending, existing = self._qemu_split_existing(vms, self._qemu_list_domains())
         n_jobs = len(pending)
 
         # Collisions de noms : une VM déjà définie est ignorée (rien n'est
         # écrasé), mais un qcow2 orphelin fera ÉCHOUER deploy_qemu, qui refuse
         # d'écraser sans --force. On le dit avant, pas après l'attente.
-        if not self._qemu_confirm_collisions(
-            existing, [vm["name"] for vm in pending]
-        ):
+        if not self._qemu_confirm_collisions(existing, [vm["name"] for vm in pending]):
             print(t("Cancelled."))
             return None
         if not pending:
@@ -3018,9 +2890,7 @@ class QemuDeployMixin:
         def _run(job):
             jid, jname, jparts = job
             j0 = time.time()
-            res = subprocess.run(
-                jparts, capture_output=True, text=True, stdin=stdin
-            )
+            res = subprocess.run(jparts, capture_output=True, text=True, stdin=stdin)
             out = (res.stdout or "") + (res.stderr or "")
             return jid, jname, res.returncode, out, time.time() - j0
 
@@ -3070,9 +2940,7 @@ class QemuDeployMixin:
         try:
             from script.todo.qemu_install_monitor import session_dir
 
-            sur = "".join(
-                c if c.isalnum() or c in "-_." else "_" for c in name
-            )
+            sur = "".join(c if c.isalnum() or c in "-_." else "_" for c in name)
             chemin = session_dir() / f"{sur}-create.log"
             chemin.write_text(out, encoding="utf-8", errors="replace")
             return chemin
@@ -3155,12 +3023,9 @@ class QemuDeployMixin:
             raise _SansInternetImpossible()
         with self._qemu_verrou_hors_ligne() as libre:
             if not libre:
+                print(f"\n  ✗ {t('Another offline deployment is starting or')}")
                 print(
-                    f"\n  ✗ {t('Another offline deployment is starting or')}"
-                )
-                print(
-                    f"    {t('running in another terminal.')} "
-                    f"{t('Nothing deployed.')}"
+                    f"    {t('running in another terminal.')} {t('Nothing deployed.')}"
                 )
                 raise _SansInternetImpossible()
             if not self._qemu_coupure_libre():
@@ -3175,17 +3040,11 @@ class QemuDeployMixin:
                         # bâtie avec l'amont debout se bâtit toujours, et son
                         # succès se lirait comme une preuve hors ligne qu'elle
                         # n'est pas.
-                        print(
-                            f"\n  ✗ {t('Upstream not cut: nothing deployed.')}"
-                        )
-                        faux = t(
-                            "The result would look offline without being so."
-                        )
+                        print(f"\n  ✗ {t('Upstream not cut: nothing deployed.')}")
+                        faux = t("The result would look offline without being so.")
                         print(f"    {faux}")
                         raise _SansInternetImpossible()
-                    print(
-                        f"\n  ✂ {t('Cache upstream cut for this deployment.')}"
-                    )
+                    print(f"\n  ✂ {t('Cache upstream cut for this deployment.')}")
                     yield True
                 finally:
                     if lever:
@@ -3295,20 +3154,15 @@ class QemuDeployMixin:
             print(f"    {t('installation ends, at most')} {heures} h.")
             print(f"    {t('This deployment would therefore run offline.')}")
             print(
-                f"    {t('Lift it now with:')} "
-                f"{cache_offline.lever_maintenant_cmd()}"
+                f"    {t('Lift it now with:')} {cache_offline.lever_maintenant_cmd()}"
             )
         elif self._qemu_verrou_tenu_ailleurs():
             print(f"\n  ⚠ {t('An offline deployment is starting in another')}")
-            print(
-                f"    {t('terminal: the cache upstream is cut until it ends.')}"
-            )
+            print(f"    {t('terminal: the cache upstream is cut until it ends.')}")
             print(f"    {t('This deployment would therefore run offline.')}")
         else:
             return True
-        if not self._is_yes(
-            input(f"  {t('Deploy anyway, offline? (y/N): ')}")
-        ):
+        if not self._is_yes(input(f"  {t('Deploy anyway, offline? (y/N): ')}")):
             print(f"  {t('Nothing deployed.')}")
             return False
         return True
@@ -3358,9 +3212,7 @@ class QemuDeployMixin:
         """
         for num, ancien in anciens.items():
             try:
-                signal.signal(
-                    num, signal.SIG_DFL if ancien is None else ancien
-                )
+                signal.signal(num, signal.SIG_DFL if ancien is None else ancien)
             except (ValueError, OSError, TypeError):
                 continue
 
@@ -3377,16 +3229,13 @@ class QemuDeployMixin:
         from script.qemu import cache_offline
 
         if self._qemu_shell(cache_offline.guet_actif_cmd()) == 0:
-            print(
-                f"\n  ✗ {t('An offline deployment is still running: the cut')}"
-            )
+            print(f"\n  ✗ {t('An offline deployment is still running: the cut')}")
             print(
                 f"    {t('is shared, and its end would lift yours.')} "
                 f"{t('Nothing deployed.')}"
             )
             print(
-                f"    {t('Lift it now with:')} "
-                f"{cache_offline.lever_maintenant_cmd()}"
+                f"    {t('Lift it now with:')} {cache_offline.lever_maintenant_cmd()}"
             )
             return False
         if self._qemu_shell(cache_offline.table_posee_cmd()) != 0:
@@ -3454,9 +3303,7 @@ class QemuDeployMixin:
         if (
             journaux
             and cache_offline.chemins_surs(journaux)
-            and not self._qemu_shell(
-                cache_offline.guet_cmd(journaux, EXIT_MARKER)
-            )
+            and not self._qemu_shell(cache_offline.guet_cmd(journaux, EXIT_MARKER))
         ):
             print(f"\n  ✂ {t('The cache upstream comes back when the last')}")
             print(
@@ -3466,9 +3313,7 @@ class QemuDeployMixin:
             return True
         print(f"\n  ⚠ {t('Could not hand the lift over to systemd-run:')}")
         print(f"    {t('the cache upstream comes back when the monitor')}")
-        print(
-            f"    {t('closes; closing it early finishes the installs online.')}"
-        )
+        print(f"    {t('closes; closing it early finishes the installs online.')}")
         return False
 
     @staticmethod
@@ -3614,17 +3459,13 @@ class QemuDeployMixin:
         « recreate » n'y est pas gardée : c'est la demande du moment, pas un
         paramètre de la VM."""
         reduite = {
-            k: v
-            for k, v in spec.items()
-            if k not in ("vms", "existing", "recreate")
+            k: v for k, v in spec.items() if k not in ("vms", "existing", "recreate")
         }
         reduite["vms"] = [dict(vm)]
         reduite["existing"] = []
         # Seule la VM qui a reçu les decks les reçoit à nouveau : rejouée
         # seule, toute VM graphique serait la première du parc.
-        if "usb_hostdev" in reduite and vm.get("name") != spec_usb_receiver(
-            spec, vm
-        ):
+        if "usb_hostdev" in reduite and vm.get("name") != spec_usb_receiver(spec, vm):
             reduite["usb_hostdev"] = []
         return reduite
 
@@ -3643,12 +3484,9 @@ class QemuDeployMixin:
         (_qemu_vm_meta) ; inconnue, le bureau du parc reste."""
         desktop_default = spec.get("desktop") or ""
         desktop_map = {
-            vm["name"]: (vm.get("desktop", desktop_default) or "")
-            for vm in spec["vms"]
+            vm["name"]: (vm.get("desktop", desktop_default) or "") for vm in spec["vms"]
         }
-        existantes = [
-            n for n in spec.get("existing") or [] if n not in desktop_map
-        ]
+        existantes = [n for n in spec.get("existing") or [] if n not in desktop_map]
         if not existantes:
             return desktop_map
         if not desktop_default:
@@ -3661,9 +3499,7 @@ class QemuDeployMixin:
         for name in existantes:
             distro = (self._qemu_vm_meta(name, mod)[0] if mod else None) or ""
             offertes = self._qemu_desktops_for(distro)
-            desktop_map[name] = (
-                desktop_default if desktop_default in offertes else ""
-            )
+            desktop_map[name] = desktop_default if desktop_default in offertes else ""
         return desktop_map
 
     def _qemu_deploie_spec_corps(self, spec, coupee, session):
@@ -3689,16 +3525,13 @@ class QemuDeployMixin:
         vm_tools = tuple(spec.get("vm_tools") or ())
         # Branche par VM : « » sur une VM veut dire « celle du formulaire ».
         branch_map = {
-            vm["name"]: (vm.get("branch") or install_branch or "")
-            for vm in pending
+            vm["name"]: (vm.get("branch") or install_branch or "") for vm in pending
         }
         for _n in deployed:
             branch_map.setdefault(_n, install_branch or "")
         branch_multi = self._qemu_per_vm(branch_map, install_branch or "")
         base_cmd = install["cmd"] if install else None
-        cmd_map = {
-            vm["name"]: (vm.get("install_cmd") or base_cmd) for vm in pending
-        }
+        cmd_map = {vm["name"]: (vm.get("install_cmd") or base_cmd) for vm in pending}
         for _n in deployed:
             cmd_map.setdefault(_n, base_cmd)
         cmd_multi = self._qemu_per_vm(cmd_map, base_cmd)
@@ -3720,9 +3553,7 @@ class QemuDeployMixin:
             for n in spec.get("existing") or []
             if n not in created
         }
-        users.update(
-            dict.fromkeys(created, spec.get("user") or VM_USER_DEFAULT)
-        )
+        users.update(dict.fromkeys(created, spec.get("user") or VM_USER_DEFAULT))
         keep_login = bool(spec.get("keep_login_in_vm"))
         vm_password = self._qemu_vm_password(spec)
 
@@ -3741,8 +3572,7 @@ class QemuDeployMixin:
         if jobs:
             workers = min(parallelism, len(jobs))
             print(
-                f"\n{t('Deploying')} {len(jobs)} VM "
-                f"({t('parallel jobs:')} {workers})…"
+                f"\n{t('Deploying')} {len(jobs)} VM ({t('parallel jobs:')} {workers})…"
             )
             # Une App Textual ne s'ouvre pas dans le suivi qui tourne déjà.
             if not session and todo_prefs.get("qemu_deploy_progress") == "tui":
@@ -3775,12 +3605,8 @@ class QemuDeployMixin:
         # `desktop` compte aussi : sans IP résolue, l'installation du bureau
         # n'aurait aucune VM à joindre.
         # Le suivi d'une session ouverte joint lui aussi chaque VM par son IP.
-        if deployed and (
-            add_ssh_config or install_branch or desktop or session
-        ):
-            labels = {
-                nm: f"{k}/{len(deployed)}" for k, nm in enumerate(deployed, 1)
-            }
+        if deployed and (add_ssh_config or install_branch or desktop or session):
+            labels = {nm: f"{k}/{len(deployed)}" for k, nm in enumerate(deployed, 1)}
             ip_map = self._qemu_resolve_ips(deployed, labels)
 
         if add_ssh_config:
@@ -3841,10 +3667,7 @@ class QemuDeployMixin:
                     vm_password=vm_password,
                 )
             elif install:
-                print(
-                    f"\n{t('Installing ERPLibre on each VM')} "
-                    f"({install_branch})…"
-                )
+                print(f"\n{t('Installing ERPLibre on each VM')} ({install_branch})…")
                 for name in deployed:
                     self._qemu_install_erplibre_vm(
                         name,
@@ -3878,9 +3701,7 @@ class QemuDeployMixin:
             f"  {t('VMs deployed:')} {n_ok}/{len(jobs) if jobs else 0}"
             f"  ({t('total incl. existing:')} {len(deployed)})"
         )
-        print(
-            f"  {t('Total time:')} {self._fmt_dur(time.time() - deploy_start)}"
-        )
+        print(f"  {t('Total time:')} {self._fmt_dur(time.time() - deploy_start)}")
         print(f"{'═' * 60}")
         print(f"\n✅ {t('ERPLibre infra deployment done.')}")
         print(f"   {self._qemu_login_line(spec)}")

@@ -46,9 +46,7 @@ def _file_browser():
         def refresh_list(self):
             """Updates the list of files and directories."""
             self.list_walker.clear()
-            self.list_walker.append(
-                urwid.Button("..", on_press=self.go_up_directory)
-            )
+            self.list_walker.append(urwid.Button("..", on_press=self.go_up_directory))
             if self.open_dir:
                 self.list_walker.append(
                     urwid.Button(".", on_press=self.select_directory)
@@ -61,9 +59,7 @@ def _file_browser():
                     full_path = os.path.join(self.current_path, entry)
                     if os.path.isdir(full_path):
                         self.list_walker.append(
-                            urwid.Button(
-                                f"{entry}/", on_press=self.open_directory
-                            )
+                            urwid.Button(f"{entry}/", on_press=self.open_directory)
                         )
                     elif not self.open_dir:
                         self.list_walker.append(
@@ -119,9 +115,7 @@ def _file_browser():
         def run_main_frame(self):
             main_frame = urwid.Frame(
                 body=self,
-                header=urwid.Text(
-                    ("header", f"Navigate: {self.current_path}")
-                ),
+                header=urwid.Text(("header", f"Navigate: {self.current_path}")),
                 footer=urwid.Text(
                     (
                         "footer",

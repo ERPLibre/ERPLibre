@@ -18,9 +18,7 @@ import shlex
 import subprocess
 import sys
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from script.analyse import check_migration_quality as quality  # noqa: E402
 from script.todo import migration_status as status  # noqa: E402
@@ -138,9 +136,7 @@ def extra_rows(presents, dct=None):
         {
             "kind": "header",
             "label": f"── {t('Verdicts')} ──",
-            "detail": (
-                f"{len(ratés)}/{len(tous)}" if ratés else f"✅ {len(tous)}"
-            ),
+            "detail": (f"{len(ratés)}/{len(tous)}" if ratés else f"✅ {len(tous)}"),
         }
     )
     if not tous:
@@ -179,9 +175,7 @@ def extra_rows(presents, dct=None):
         )
 
     # ── Validation ──
-    lst.append(
-        {"kind": "header", "label": f"── {t('Validation')} ──", "detail": ""}
-    )
+    lst.append({"kind": "header", "label": f"── {t('Validation')} ──", "detail": ""})
     for role, chemin, existe, _quoi in quality.log_sources():
         lst.append(
             {
@@ -200,9 +194,7 @@ def extra_rows(presents, dct=None):
     )
 
     # ── Revue ──
-    lst.append(
-        {"kind": "header", "label": f"── {t('Review')} ──", "detail": ""}
-    )
+    lst.append({"kind": "header", "label": f"── {t('Review')} ──", "detail": ""})
     for rang, (question, commande, clef) in enumerate(quality.REVUE, 1):
         lst.append(
             {
@@ -217,16 +209,12 @@ def extra_rows(presents, dct=None):
                 ),
                 # Les étapes qui nomment une base ont le même écueil que
                 # les verdicts : le checkout doit être au bon palier.
-                "switch": (
-                    switch_needed(cible, dct) if "{db}" in commande else None
-                ),
+                "switch": (switch_needed(cible, dct) if "{db}" in commande else None),
                 # Le « shell » est un REPL : le passer par un tube lui
                 # ferait perdre son invite. Les sept autres écrivent et
                 # s'arrêtent, on peut donc en garder une copie.
                 "capture": (
-                    run_log_path(f"review_{clef}")
-                    if clef and clef != "shell"
-                    else None
+                    run_log_path(f"review_{clef}") if clef and clef != "shell" else None
                 ),
             }
         )
@@ -261,11 +249,7 @@ def head_text(lst_snapshot):
     return (
         f"{presents[0]['database']}  ·  {len(presents)} {t('steps')}"
         f"  ·  {presents[0]['odoo']} → {presents[-1]['odoo']}"
-        + (
-            f"  ·  ⚠️ {manquants} {t('database not found')}"
-            if manquants
-            else ""
-        )
+        + (f"  ·  ⚠️ {manquants} {t('database not found')}" if manquants else "")
     )
 
 
@@ -404,9 +388,7 @@ def log_excerpt_lines(row, colour=False):
     if rang is not None:
         debut = max(0, rang - 18)
         rang_relatif = rang - debut
-    if rang_relatif is None or not quality.excerpt_has_output(
-        extrait, rang_relatif
-    ):
+    if rang_relatif is None or not quality.excerpt_has_output(extrait, rang_relatif):
         for phrase in (
             "the tool output is not in there: it goes to the",
             "terminal, which a pipe would make full-screen tools",
@@ -446,8 +428,7 @@ def verdict_pane(row, colour=False):
         # « 4.1.I » désigne la première étape du quatrième bloc, et la
         # migration en est alors au palier 14. Les afficher tous deux sous
         # le même mot faisait lire « palier 4.1 », qui n'existe pas.
-        f"   {t('step'):<10} {quality.event_step(event)}"
-        f"   ({event.get('step')})",
+        f"   {t('step'):<10} {quality.event_step(event)}   ({event.get('step')})",
         f"   {t('when'):<10} {event.get('at')[:19]}",
         f"   {t('status'):<10} {event.get('status')}"
         f"   ({t(SENS_DU_CODE.get(event.get('status'), 'the tool failed'))})",
@@ -457,12 +438,8 @@ def verdict_pane(row, colour=False):
         "",
     ]
     sens = {
-        "smoke_public_url": t(
-            "1 means a public page failed — not merely a finding."
-        ),
-        "database_cleanup": t(
-            "1 means leftovers remain that it could not drop."
-        ),
+        "smoke_public_url": t("1 means a public page failed — not merely a finding."),
+        "database_cleanup": t("1 means leftovers remain that it could not drop."),
     }.get(event.get("name"), "")
     if sens and rate:
         lignes.append(f"   {sens}")
@@ -480,21 +457,15 @@ def verdict_pane(row, colour=False):
                 colour,
             )
         )
-        lignes.append(
-            f"      {t('r offers to run')} « make {cible} » {t('first')}"
-        )
+        lignes.append(f"      {t('r offers to run')} « make {cible} » {t('first')}")
         lignes.append("")
     if row.get("command"):
         lignes.append(
-            status.paint(
-                f"   ▶ {t('press r to run it again')}", "step", colour
-            )
+            status.paint(f"   ▶ {t('press r to run it again')}", "step", colour)
         )
         lignes.append(f"      {row['command']}")
         lignes.append("")
-        lignes.append(
-            f"   {t('The screen steps aside, the test takes the terminal,')}"
-        )
+        lignes.append(f"   {t('The screen steps aside, the test takes the terminal,')}")
         lignes.append(f"   {t('and you come back with Enter.')}")
     else:
         lignes.append(f"   {t('No known way to replay this one.')}")
@@ -535,28 +506,20 @@ def logscan_pane(colour=False):
     if not rapport["exists"]:
         lignes.append("")
         lignes.append(
-            status.paint(
-                f"   ∅ {t('This file does not exist.')}", "warn", colour
-            )
+            status.paint(f"   ∅ {t('This file does not exist.')}", "warn", colour)
         )
         lignes.append("")
-        lignes.append(
-            f"   {t('config.conf has an empty logfile=, so Odoo writes to')}"
-        )
+        lignes.append(f"   {t('config.conf has an empty logfile=, so Odoo writes to')}")
         lignes.append(
             f"   {t('the terminal and its output dies with it. To keep it:')}"
         )
         lignes.append("")
-        lignes.append(
-            f"      logfile = {os.path.abspath(quality.JOURNAL_ODOO)}"
-        )
+        lignes.append(f"      logfile = {os.path.abspath(quality.JOURNAL_ODOO)}")
         return "\n".join(lignes)
     lignes.append("")
     for motif, combien in rapport["counts"].items():
         teinte = "fail" if combien else "ok"
-        lignes.append(
-            f"   {status.paint(motif.ljust(10), teinte, colour)} {combien}"
-        )
+        lignes.append(f"   {status.paint(motif.ljust(10), teinte, colour)} {combien}")
     if rapport["lines"]:
         lignes.append("")
         lignes.append(f"   {t('last offending lines')}")
@@ -582,9 +545,7 @@ def run_log_lines(row, colour=False):
             return []
         return [
             status.paint(f"   ── {t('last run')} ──", "step", colour),
-            status.paint(
-                f"      {t('never run from here yet')}", "dim", colour
-            ),
+            status.paint(f"      {t('never run from here yet')}", "dim", colour),
             "",
         ]
     lignes = [
@@ -608,22 +569,14 @@ def review_pane(row, colour=False):
     if row.get("command"):
         lignes.append(f"   {row['command']}")
         lignes.append("")
-        lignes.append(
-            status.paint(f"   ▶ {t('press r to run it')}", "step", colour)
-        )
+        lignes.append(status.paint(f"   ▶ {t('press r to run it')}", "step", colour))
     else:
         lignes.append(f"   {t('Read it in the Verdicts section above.')}")
     lignes.extend(run_log_lines(row, colour))
     lignes.append(f"   {t('What none of these can see')}")
-    lignes.append(
-        f"      {t('They all read the DATABASE. A module that kept a')}"
-    )
-    lignes.append(
-        f"      {t('pre-18 view type, or an image URL Odoo no longer')}"
-    )
-    lignes.append(
-        f"      {t('accepts, breaks at runtime on a perfectly sound one.')}"
-    )
+    lignes.append(f"      {t('They all read the DATABASE. A module that kept a')}")
+    lignes.append(f"      {t('pre-18 view type, or an image URL Odoo no longer')}")
+    lignes.append(f"      {t('accepts, breaks at runtime on a perfectly sound one.')}")
     return "\n".join(lignes)
 
 
@@ -764,9 +717,7 @@ def run_with_switch(command, switch, wait=True, capture=None):
                 True,
             )
         )
-        print(
-            f"  {t('opening it with the wrong version writes before it fails.')}"
-        )
+        print(f"  {t('opening it with the wrong version writes before it fails.')}")
         print()
         if not ask_yes(f"  {t('run')} « make {cible} » {t('first?')}"):
             print(f"  {t('left as is — the test will refuse and return 2.')}")
@@ -872,9 +823,7 @@ def build_app(lst_snapshot):
             table.add_columns(t("steps"), "▼")
             for row in self.lst_row:
                 table.add_row(row["label"][:34], row["detail"])
-            self.query_one("#head", Static).update(
-                head_text(self.lst_snapshot)
-            )
+            self.query_one("#head", Static).update(head_text(self.lst_snapshot))
             self._show()
 
         def _show(self):
@@ -937,9 +886,7 @@ def build_app(lst_snapshot):
                 self.bell()
                 return
             with self.suspend():
-                run_with_switch(
-                    commande, row.get("switch"), capture=row.get("capture")
-                )
+                run_with_switch(commande, row.get("switch"), capture=row.get("capture"))
             self.refresh()
 
         def action_pane_up(self):
@@ -972,10 +919,7 @@ def run_tui(lst_snapshot, run_app=True):
     try:
         app = build_app(lst_snapshot)
     except ImportError:
-        print(
-            f"ℹ️  {t('Textual is missing from this interpreter:')}"
-            f" {sys.executable}"
-        )
+        print(f"ℹ️  {t('Textual is missing from this interpreter:')} {sys.executable}")
         return False
     if not run_app:
         return app

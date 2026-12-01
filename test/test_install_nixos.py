@@ -528,9 +528,7 @@ class LAutoriteAtteintToutCeQuiTelecharge(unittest.TestCase):
         """« optionalAttrs » et non un défaut : le faisceau n'existe pas
         partout, et l'installeur laisse le marqueur vide dans ce cas."""
         self.assertIn('lib.optionalAttrs ("@EL_CA_BUNDLE@" != "")', self.src)
-        self.assertIn(
-            '[ -r "${EL_CA_BUNDLE}" ] || EL_CA_BUNDLE=""', self.script
-        )
+        self.assertIn('[ -r "${EL_CA_BUNDLE}" ] || EL_CA_BUNDLE=""', self.script)
 
 
 class SudoNEffacePasLAutorite(unittest.TestCase):
@@ -624,9 +622,7 @@ class LePortDOdooTraverseLePareFeu(unittest.TestCase):
 
     def test_the_port_probed_from_the_host_is_the_one_opened(self):
         port = self._port_sonde()
-        self.assertIn(
-            f"networking.firewall.allowedTCPPorts = [ {port} ];", self.src
-        )
+        self.assertIn(f"networking.firewall.allowedTCPPorts = [ {port} ];", self.src)
 
     def test_the_firewall_is_not_simply_turned_off(self):
         """Le couper ouvrirait TOUT. PostgreSQL n'écoute aujourd'hui que sur
@@ -726,9 +722,7 @@ class LAutoriteEstExporteeApresQueCloudInitLAEcrite(unittest.TestCase):
         """« cloud-init status --wait » rend la main trop tôt : c'est
         l'attente de l'unité finale qui garantit le fichier écrit."""
         attente = self._todo()._qemu_cloud_init_wait()
-        self.assertLess(
-            attente.index("cloud-final"), attente.index("ca-bundle.crt")
-        )
+        self.assertLess(attente.index("cloud-final"), attente.index("ca-bundle.crt"))
 
     def test_every_remote_command_carries_them_exactly_once(self):
         """Les trois points de sortie — bureau seul, bureau et outils,
@@ -750,9 +744,7 @@ class LAutoriteEstExporteeApresQueCloudInitLAEcrite(unittest.TestCase):
     def test_no_caller_puts_them_back_in_front(self):
         """Un appelant qui les rajouterait en tête ramènerait le défaut sans
         que rien d'autre ne change."""
-        source = (RACINE / "script/todo/qemu_deploy.py").read_text(
-            encoding="utf-8"
-        )
+        source = (RACINE / "script/todo/qemu_deploy.py").read_text(encoding="utf-8")
         self.assertNotIn("_qemu_ca_exports()", source)
 
 
@@ -778,8 +770,7 @@ class LeServiceAttendQuOdooSoitLa(unittest.TestCase):
 
     def test_the_unit_waits_for_what_run_sh_executes(self):
         self.assertIn(
-            'unitConfig.ConditionPathExistsGlob = "@EL_DIR@/odoo*/odoo/'
-            'odoo-bin";',
+            'unitConfig.ConditionPathExistsGlob = "@EL_DIR@/odoo*/odoo/odoo-bin";',
             self.src,
         )
 

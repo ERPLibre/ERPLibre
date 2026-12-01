@@ -126,9 +126,7 @@ class TestCheminCommitable(unittest.TestCase):
         defaut = os.path.join(racine, seal_menu.DOSSIER_DEFAUT, NOM_P12)
         self.assertFalse(chemin_commitable(defaut))
         # private/ seul est versionné : il ne protège pas une clé.
-        self.assertTrue(
-            chemin_commitable(os.path.join(racine, "private", NOM_P12))
-        )
+        self.assertTrue(chemin_commitable(os.path.join(racine, "private", NOM_P12)))
 
 
 class TestCommandes(unittest.TestCase):
@@ -176,9 +174,7 @@ class TestGeneration(unittest.TestCase):
         )  # fmt: skip
 
     def test_le_sceau_s_ouvre_par_son_mot_de_passe(self):
-        crt, p12 = generer_sceau(
-            self.dossier, "Sceau inventé", 30, MOT_DE_PASSE
-        )
+        crt, p12 = generer_sceau(self.dossier, "Sceau inventé", 30, MOT_DE_PASSE)
         self.assertTrue(a_la_non_repudiation(crt))
         ouvert = self._ouvre_p12(p12, MOT_DE_PASSE)
         self.assertEqual(ouvert.returncode, 0, ouvert.stderr)
@@ -186,9 +182,7 @@ class TestGeneration(unittest.TestCase):
         self.assertNotEqual(self._ouvre_p12(p12, "autre").returncode, 0)
 
     def test_un_nom_accentue_arrive_tel_quel_dans_le_sujet(self):
-        crt, _p12 = generer_sceau(
-            self.dossier, "Sceau inventé", 30, MOT_DE_PASSE
-        )
+        crt, _p12 = generer_sceau(self.dossier, "Sceau inventé", 30, MOT_DE_PASSE)
         sujet = subprocess.run(
             [OPENSSL, "x509", "-in", crt, "-noout", "-subject",
              "-nameopt", "utf8"],
@@ -199,14 +193,10 @@ class TestGeneration(unittest.TestCase):
 
     def test_aucune_cle_en_clair_ne_reste(self):
         generer_sceau(self.dossier, "Sceau inventé", 30, MOT_DE_PASSE)
-        self.assertEqual(
-            sorted(os.listdir(self.dossier)), sorted([NOM_CRT, NOM_P12])
-        )
+        self.assertEqual(sorted(os.listdir(self.dossier)), sorted([NOM_CRT, NOM_P12]))
 
     def test_rien_n_est_lisible_par_un_autre_compte(self):
-        crt, p12 = generer_sceau(
-            self.dossier, "Sceau inventé", 30, MOT_DE_PASSE
-        )
+        crt, p12 = generer_sceau(self.dossier, "Sceau inventé", 30, MOT_DE_PASSE)
         self.assertEqual(stat.S_IMODE(os.stat(self.dossier).st_mode), 0o700)
         for chemin in (crt, p12):
             self.assertEqual(stat.S_IMODE(os.stat(chemin).st_mode), 0o600)
@@ -218,9 +208,7 @@ class TestGeneration(unittest.TestCase):
             with open(chemin, "w") as fichier:
                 fichier.write("ancien")
             os.chmod(chemin, 0o644)
-        crt, p12 = generer_sceau(
-            self.dossier, "Sceau inventé", 30, MOT_DE_PASSE
-        )
+        crt, p12 = generer_sceau(self.dossier, "Sceau inventé", 30, MOT_DE_PASSE)
         for chemin in (crt, p12):
             self.assertEqual(stat.S_IMODE(os.stat(chemin).st_mode), 0o600)
         self.assertTrue(a_la_non_repudiation(crt))
@@ -278,9 +266,7 @@ class TestLeMenu(_Isole):
         sortie = io.StringIO()
         with (
             patch("builtins.input", side_effect=list(reponses)),
-            patch.object(
-                seal_menu.getpass, "getpass", side_effect=list(mots_de_passe)
-            ),
+            patch.object(seal_menu.getpass, "getpass", side_effect=list(mots_de_passe)),
             redirect_stdout(sortie),
         ):
             _Menu().execute_generate_seal()
@@ -359,9 +345,7 @@ class TestLeMenu(_Isole):
 
     def test_deux_mots_de_passe_differents_n_ecrivent_rien(self):
         dossier = os.path.join(self.tmp, "sceau")
-        self._lance(
-            [dossier, "", "", ""], mots_de_passe=(MOT_DE_PASSE, "autre")
-        )
+        self._lance([dossier, "", "", ""], mots_de_passe=(MOT_DE_PASSE, "autre"))
         self.assertFalse(os.path.exists(dossier))
 
 
@@ -380,9 +364,7 @@ class TestInfosCertificat(unittest.TestCase):
         self.assertIn("O=Org inventée", infos["sujet"])
         self.assertTrue(infos["non_repudiation"])
         # SHA-256 : 32 octets en hexadécimal, séparés par des deux-points.
-        self.assertRegex(
-            infos["empreinte"], r"^([0-9A-F]{2}:){31}[0-9A-F]{2}$"
-        )
+        self.assertRegex(infos["empreinte"], r"^([0-9A-F]{2}:){31}[0-9A-F]{2}$")
         self.assertIn(seal_menu.jours_restants(infos["fin"]), (28, 29, 30))
         self.assertLess(infos["debut"], infos["fin"])
 
@@ -449,9 +431,7 @@ class TestRegistre(_Isole):
         self.assertEqual(seal_menu.sceaux_connus(dossier_defaut=defaut), [])
         os.makedirs(defaut)
         open(os.path.join(defaut, NOM_CRT), "w").close()
-        self.assertEqual(
-            seal_menu.sceaux_connus(dossier_defaut=defaut), [defaut]
-        )
+        self.assertEqual(seal_menu.sceaux_connus(dossier_defaut=defaut), [defaut])
 
 
 class TestClesAPorteeDeGit(unittest.TestCase):
@@ -529,9 +509,7 @@ class TestClesAPorteeDeGit(unittest.TestCase):
         )  # fmt: skip
         self._ecrit(".repo/project.list", "addons/x\n")
         notre = hashlib.sha256(b"notre sceau").hexdigest()
-        cles, _muets = seal_menu.cles_a_portee_de_git(
-            self.depot, empreintes={notre}
-        )
+        cles, _muets = seal_menu.cles_a_portee_de_git(self.depot, empreintes={notre})
         self.assertEqual(
             sorted(cles),
             [

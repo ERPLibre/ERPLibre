@@ -76,9 +76,7 @@ class StatsCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.account = account_from_preset("perso", "moi@x.ca", "generic")
-        self.store = Store(
-            self.account, mode="clear", base=Path(self.tmp.name)
-        )
+        self.store = Store(self.account, mode="clear", base=Path(self.tmp.name))
         self.store.open()
         self.inbox = self.store.upsert_folder("INBOX", "Boîte", "inbox")
         self.sent = self.store.upsert_folder("Sent", "Envoyés", "sent")
@@ -151,21 +149,15 @@ class TestVolume(StatsCase):
     def test_the_period_filter_excludes_what_is_outside(self):
         self.remplir()
         depuis = DEPART + JOUR
-        total = sum(
-            n for _, n, _ in self.store.stats_volume("day", since=depuis)
-        )
+        total = sum(n for _, n, _ in self.store.stats_volume("day", since=depuis))
         self.assertEqual(total, 2)
 
 
 class TestFolders(StatsCase):
     def test_each_folder_reports_count_unseen_and_size(self):
         self.remplir()
-        boite = next(
-            d for d in self.store.stats_folders() if d["name"] == "INBOX"
-        )
-        self.assertEqual(
-            (boite["count"], boite["unseen"], boite["size"]), (3, 1, 3000)
-        )
+        boite = next(d for d in self.store.stats_folders() if d["name"] == "INBOX")
+        self.assertEqual((boite["count"], boite["unseen"], boite["size"]), (3, 1, 3000))
 
     def test_an_empty_folder_still_appears(self):
         """Un dossier vide EST une information. Une jointure interne
@@ -194,9 +186,7 @@ class TestFolders(StatsCase):
         sans_date = self.msg(99, 0, "c@x.ca", "moi@x.ca")
         sans_date.date = 0
         self.store.upsert_messages(self.inbox, [sans_date])
-        boite = next(
-            d for d in self.store.stats_folders() if d["name"] == "INBOX"
-        )
+        boite = next(d for d in self.store.stats_folders() if d["name"] == "INBOX")
         self.assertEqual(boite["count"], 3)
         self.assertEqual(self.store.stats_undated(), 1)
 
@@ -222,9 +212,7 @@ class TestCorrespondents(StatsCase):
         self.store.upsert_messages(
             self.inbox, [self.msg(50, 0, "Sans adresse", "moi@x.ca")]
         )
-        self.assertNotIn(
-            "sans adresse", self.store.stats_correspondents("from")
-        )
+        self.assertNotIn("sans adresse", self.store.stats_correspondents("from"))
 
 
 class TestReplyDelays(StatsCase):
@@ -233,9 +221,7 @@ class TestReplyDelays(StatsCase):
         self.assertEqual(self.store.stats_reply_delays(), [2 * JOUR])
 
     def test_a_message_answering_nobody_yields_nothing(self):
-        self.store.upsert_messages(
-            self.inbox, [self.msg(1, 0, "a@x.ca", "moi@x.ca")]
-        )
+        self.store.upsert_messages(self.inbox, [self.msg(1, 0, "a@x.ca", "moi@x.ca")])
         self.assertEqual(self.store.stats_reply_delays(), [])
 
     def test_a_negative_delay_is_dropped(self):

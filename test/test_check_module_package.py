@@ -20,9 +20,7 @@ import sys
 import unittest
 from contextlib import redirect_stdout
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.analyse import check_module_package as modules  # noqa: E402
 from script.todo import todo_i18n  # noqa: E402
@@ -98,9 +96,7 @@ class TestWhatAPackageSuggests(unittest.TestCase):
 
     def test_the_real_18_package_has_its_eighteen(self):
         reel = modules.read_packages()
-        self.assertEqual(
-            len(modules.package_modules("odoo18.0_base", reel)), 18
-        )
+        self.assertEqual(len(modules.package_modules("odoo18.0_base", reel)), 18)
 
 
 class TestTheVersion(unittest.TestCase):
@@ -145,16 +141,12 @@ class TestTheVerdicts(unittest.TestCase):
             ("casse", "uninstallable"),
             ("en_cours", "pending"),
         ):
-            self.assertEqual(
-                modules.verdict_of(nom, self.CONNUS), attendu, nom
-            )
+            self.assertEqual(modules.verdict_of(nom, self.CONNUS), attendu, nom)
 
     def test_a_module_the_database_never_heard_of_is_unknown(self):
         # Le distinguer de « disponible » est tout l'intérêt : il n'y a
         # rien à installer tant que le chemin des addons est incomplet.
-        self.assertEqual(
-            modules.verdict_of("jamais_vu", self.CONNUS), "unknown"
-        )
+        self.assertEqual(modules.verdict_of("jamais_vu", self.CONNUS), "unknown")
 
     def test_an_unexpected_state_is_not_silently_installed(self):
         # Un état qu'Odoo ajouterait demain ne doit pas passer pour
@@ -179,9 +171,7 @@ class TestBlockingDependencies(unittest.TestCase):
         )
 
     def test_no_dependency_is_no_problem(self):
-        self.assertEqual(
-            modules.blocking_dependencies("moi", self.CONNUS, {}), []
-        )
+        self.assertEqual(modules.blocking_dependencies("moi", self.CONNUS, {}), [])
 
 
 class FakeBase:
@@ -226,9 +216,7 @@ class FakeBase:
         if "latest_version" in sql:
             return [["18.0.1.3"]]
         if "ir_module_module_dependency" in sql:
-            return [
-                [mod, dep] for mod, lst in self.depend.items() for dep in lst
-            ]
+            return [[mod, dep] for mod, lst in self.depend.items() for dep in lst]
         if "FROM ir_module_module" in sql:
             if self.sans_recensement:
                 return None
@@ -255,9 +243,7 @@ class TestTheAudit(unittest.TestCase):
         modules.run_psql = self.vrai
 
     def audite(self, connus=None, depend=None, jsonb=False, package=None):
-        modules.run_psql = FakeBase(
-            CONNUS if connus is None else connus, depend, jsonb
-        )
+        modules.run_psql = FakeBase(CONNUS if connus is None else connus, depend, jsonb)
         return modules.audit("db", package=package, packages=PACKAGES)
 
     def test_it_finds_the_package_from_the_database_version(self):
@@ -268,26 +254,18 @@ class TestTheAudit(unittest.TestCase):
 
     def test_it_classifies_each_suggested_module(self):
         rapport = self.audite()
-        verdicts = {
-            ligne["module"]: ligne["verdict"] for ligne in rapport["lines"]
-        }
+        verdicts = {ligne["module"]: ligne["verdict"] for ligne in rapport["lines"]}
         self.assertEqual(
             verdicts, {"queue_job": "available", "web_dark_mode": "installed"}
         )
 
     def test_a_module_absent_from_the_database_is_unknown(self):
-        rapport = self.audite(
-            connus={"base": ("installed", "", False, "Odoo")}
-        )
-        verdicts = {
-            ligne["module"]: ligne["verdict"] for ligne in rapport["lines"]
-        }
+        rapport = self.audite(connus={"base": ("installed", "", False, "Odoo")})
+        verdicts = {ligne["module"]: ligne["verdict"] for ligne in rapport["lines"]}
         self.assertEqual(verdicts["queue_job"], "unknown")
 
     def test_it_reports_what_installing_would_still_need(self):
-        rapport = self.audite(
-            depend={"queue_job": ["casse", "base", "fantome"]}
-        )
+        rapport = self.audite(depend={"queue_job": ["casse", "base", "fantome"]})
         ligne = [x for x in rapport["lines"] if x["module"] == "queue_job"][0]
         self.assertEqual(ligne["needs"], ["casse", "fantome"])
 
@@ -399,9 +377,7 @@ class TestTheRendering(unittest.TestCase):
 
     def test_a_clean_database_says_so(self):
         texte = "\n".join(modules.render(self.rapport()))
-        self.assertIn(
-            todo_i18n.t("Every suggested module is installed."), texte
-        )
+        self.assertIn(todo_i18n.t("Every suggested module is installed."), texte)
 
     def test_an_unknown_package_never_claims_success(self):
         # Comparé à rien, TOUT semble installé : le dire serait un
@@ -409,12 +385,8 @@ class TestTheRendering(unittest.TestCase):
         texte = "\n".join(
             modules.render(self.rapport(package_known=False, package="?"))
         )
-        self.assertNotIn(
-            todo_i18n.t("Every suggested module is installed."), texte
-        )
-        self.assertIn(
-            todo_i18n.t("No default package known for this version"), texte
-        )
+        self.assertNotIn(todo_i18n.t("Every suggested module is installed."), texte)
+        self.assertIn(todo_i18n.t("No default package known for this version"), texte)
 
     def test_a_missing_module_names_the_action(self):
         ligne = {
@@ -433,9 +405,7 @@ class TestTheRendering(unittest.TestCase):
         )
 
     def test_an_unreadable_database_renders_without_crashing(self):
-        texte = "\n".join(
-            modules.render({"unavailable": True, "database": "x"})
-        )
+        texte = "\n".join(modules.render({"unavailable": True, "database": "x"}))
         self.assertIn("x", texte)
 
     def test_the_limit_caps_the_list_and_says_how_many_were_hidden(self):
@@ -560,9 +530,7 @@ class TestTheWiring(unittest.TestCase):
         self.assertLess(debut, fin)
         bloc = src[debut:fin]
         entrees = bloc.count('"prompt_description"')
-        branches = sum(
-            f'status == "{n}"' in bloc for n in range(1, entrees + 2)
-        )
+        branches = sum(f'status == "{n}"' in bloc for n in range(1, entrees + 2))
         self.assertEqual(entrees, branches)
 
 
@@ -595,9 +563,7 @@ class TestWhatCanBeInstalled(unittest.TestCase):
         self.assertEqual(modules.installable(r), ["a"])
 
     def test_nothing_available_offers_nothing(self):
-        self.assertEqual(
-            modules.installable(self.rapport(("b", "unknown"))), []
-        )
+        self.assertEqual(modules.installable(self.rapport(("b", "unknown"))), [])
 
 
 class TestTheSelection(unittest.TestCase):
@@ -663,9 +629,7 @@ class TestThePermissions(unittest.TestCase):
         for chemin in sorted(glob.glob(os.path.join(self.DOSSIER, "*.py"))):
             with io.open(chemin, encoding="utf-8") as handle:
                 shebang = handle.readline().startswith("#!")
-            executable = bool(
-                stat.S_IMODE(os.stat(chemin).st_mode) & stat.S_IXUSR
-            )
+            executable = bool(stat.S_IMODE(os.stat(chemin).st_mode) & stat.S_IXUSR)
             self.assertEqual(shebang, executable, os.path.basename(chemin))
 
 
@@ -723,11 +687,7 @@ class TestTheInstallOffer(unittest.TestCase):
         self.obj.execute = type(
             "E",
             (),
-            {
-                "exec_command_live": lambda _s, cmd, **k: self.lancees.append(
-                    cmd
-                )
-            },
+            {"exec_command_live": lambda _s, cmd, **k: self.lancees.append(cmd)},
         )()
 
     def tearDown(self):
@@ -788,10 +748,7 @@ class TestTheInstallOffer(unittest.TestCase):
         self.joue("y", "a", "y")
         self.assertEqual(
             self.lancees,
-            [
-                "./script/addons/install_addons.sh ma_base"
-                " queue_job,web_dark_mode"
-            ],
+            ["./script/addons/install_addons.sh ma_base queue_job,web_dark_mode"],
         )
 
     def test_the_unknown_module_is_never_offered(self):

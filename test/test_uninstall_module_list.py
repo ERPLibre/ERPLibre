@@ -21,9 +21,7 @@ import os
 import sys
 import unittest
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.todo.todo_upgrade import TodoUpgrade  # noqa: E402
 
@@ -37,9 +35,7 @@ def lecteur():
 
 class TestTheSeventeenToEighteenList(unittest.TestCase):
     def test_the_file_exists_where_the_driver_looks(self):
-        chemin = os.path.join(
-            DOSSIER, "uninstall_module_list_odoo170_to_odoo180.txt"
-        )
+        chemin = os.path.join(DOSSIER, "uninstall_module_list_odoo170_to_odoo180.txt")
         self.assertTrue(os.path.isfile(chemin), chemin)
 
     def test_it_names_web_responsive(self):
@@ -64,9 +60,7 @@ class TestEveryListIsWellFormed(unittest.TestCase):
     def fichiers(self):
         import glob
 
-        return sorted(
-            glob.glob(os.path.join(DOSSIER, "uninstall_module_list_*.txt"))
-        )
+        return sorted(glob.glob(os.path.join(DOSSIER, "uninstall_module_list_*.txt")))
 
     def test_there_is_at_least_one(self):
         # Sans cette borne, le test suivant passerait en ne vérifiant
@@ -221,9 +215,7 @@ class TestUninstallListFor(unittest.TestCase):
 
         def read_uninstall_module_list(self, depart, database_name):
             self.depart = depart
-            return list(self.fichier), [
-                (nom, "raison", "f") for nom in self.fichier
-            ]
+            return list(self.fichier), [(nom, "raison", "f") for nom in self.fichier]
 
         def print_uninstall_reason(self, detail):
             self.affiche.append(detail)
@@ -257,9 +249,7 @@ class TestUninstallListFor(unittest.TestCase):
 
     def test_it_stays_quiet_when_the_step_has_no_list(self):
         faux = self.Faux([])
-        self.assertEqual(
-            faux.uninstall_list_for(18, "b", ["choisi"]), ["choisi"]
-        )
+        self.assertEqual(faux.uninstall_list_for(18, "b", ["choisi"]), ["choisi"])
         self.assertEqual(faux.affiche, [])
 
 

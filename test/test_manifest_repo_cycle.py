@@ -66,9 +66,7 @@ class Base(unittest.TestCase):
         self.racine = self.tmp.name
         self.manifestes = os.path.join(self.racine, "manifest")
         os.makedirs(self.manifestes)
-        self.fichier = os.path.join(
-            self.manifestes, "git_manifest_odoo18.0.xml"
-        )
+        self.fichier = os.path.join(self.manifestes, "git_manifest_odoo18.0.xml")
         with open(self.fichier, "w") as fh:
             fh.write(MANIFESTE.format(gel=GEL))
         patch = mock.patch.object(mr.repo_upgrade, "DOSSIER", self.manifestes)
@@ -125,9 +123,7 @@ class TestSynchroniser(Base):
 
     def test_the_mode_of_the_checkout_is_kept(self):
         self.local(GEL)
-        fusion, synchro = mr.commandes_synchro(
-            self.racine, "odoo18.0/addons/OCA_ai"
-        )
+        fusion, synchro = mr.commandes_synchro(self.racine, "odoo18.0/addons/OCA_ai")
         self.assertIn("--freeze", fusion)
         self.assertEqual(synchro[-1], "odoo18.0/addons/OCA_ai")
         self.local("18.0")
@@ -140,9 +136,7 @@ class TestSynchroniser(Base):
         self.assertTrue(synchro[-1].startswith("-j"))
 
     def test_execution_stops_at_the_first_failure(self):
-        with mock.patch.object(
-            mr.subprocess, "call", side_effect=[3, 0]
-        ) as appel:
+        with mock.patch.object(mr.subprocess, "call", side_effect=[3, 0]) as appel:
             self.assertEqual(mr.executer([["a"], ["b"]], self.racine), 3)
         self.assertEqual(appel.call_count, 1)
 
@@ -155,9 +149,7 @@ class TestRegeler(Base):
             ["init", "-q", "-b", "18.0"],
             ["commit", "-q", "--allow-empty", "-m", "x"],
         ):
-            subprocess.run(
-                ["git", "-C", clone, *args], check=True, capture_output=True
-            )
+            subprocess.run(["git", "-C", clone, *args], check=True, capture_output=True)
         return (
             clone,
             subprocess.run(
@@ -177,9 +169,7 @@ class TestRegeler(Base):
             ["git", "-C", clone, "update-ref", "refs/remotes/Seul/18.0", tete],
             check=True,
         )
-        self.assertTrue(
-            mr.regeler("18.0", "Seul_outil", self.racine)["pousse"]
-        )
+        self.assertTrue(mr.regeler("18.0", "Seul_outil", self.racine)["pousse"])
 
     def test_a_fork_gets_its_upstream_base_again(self):
         _c, tete = self.clone("odoo18.0/addons/OCA_ai")
@@ -210,9 +200,7 @@ class TestLaLigneDeCommande(Base):
             mock.patch("builtins.print"),
         ):
             self.assertEqual(
-                mr.main(
-                    ["remove", "Seul_outil", "--version", "18.0", "--apply"]
-                ),
+                mr.main(["remove", "Seul_outil", "--version", "18.0", "--apply"]),
                 0,
             )
         self.assertIn("-l", executer.call_args.args[0][1])
@@ -223,12 +211,8 @@ class TestLaLigneDeCommande(Base):
             mock.patch.object(mr, "_racine", return_value=self.racine),
             mock.patch.object(mr, "executer", return_value=0) as executer,
         ):
-            self.assertEqual(
-                mr.main(["sync", "OCA_ai", "--version", "18.0"]), 0
-            )
-        self.assertEqual(
-            executer.call_args.args[0][1][-1], "odoo18.0/addons/OCA_ai"
-        )
+            self.assertEqual(mr.main(["sync", "OCA_ai", "--version", "18.0"]), 0)
+        self.assertEqual(executer.call_args.args[0][1][-1], "odoo18.0/addons/OCA_ai")
 
 
 if __name__ == "__main__":

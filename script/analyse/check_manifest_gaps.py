@@ -46,9 +46,7 @@ import sys
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 try:
     from script.todo.todo_i18n import t
@@ -117,9 +115,7 @@ def declarations(dossier=DOSSIER):
             racine = ET.parse(chemin).getroot()
         except ET.ParseError:
             continue
-        fetch = {
-            r.get("name"): r.get("fetch") or "" for r in racine.iter("remote")
-        }
+        fetch = {r.get("name"): r.get("fetch") or "" for r in racine.iter("remote")}
         for projet in racine.iter("project"):
             nom = projet.get("name")
             if not nom:
@@ -142,9 +138,7 @@ def gaps(par_depot, toutes_versions=None):
     for nom, par_version in sorted(par_depot.items()):
         presentes = sorted(par_version, key=rang)
         debut, fin = ordre.index(presentes[0]), ordre.index(presentes[-1])
-        manquantes = [
-            v for v in ordre[debut : fin + 1] if v not in par_version
-        ]
+        manquantes = [v for v in ordre[debut : fin + 1] if v not in par_version]
         if manquantes:
             url = par_version[presentes[-1]] or par_version[presentes[0]]
             lst.append((nom, presentes, manquantes, url))
@@ -262,9 +256,7 @@ def render(juges, verifie, colour=True):
             )
         )
         for nom, manq, _o, _e in inconnus:
-            lignes.append(
-                paint(f"      {nom} — {', '.join(manq)}", "dim", colour)
-            )
+            lignes.append(paint(f"      {nom} — {', '.join(manq)}", "dim", colour))
 
     if legitimes:
         lignes.append("")

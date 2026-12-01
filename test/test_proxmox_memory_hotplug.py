@@ -94,9 +94,7 @@ def attente(mib=None):
 class LesFonctionsAChaud(unittest.TestCase):
     def test_absent_and_one_are_the_proxmox_default(self):
         for valeur in (None, "", "1", 1, True):
-            self.assertEqual(
-                ["network", "disk", "usb"], pve.hotplug_features(valeur)
-            )
+            self.assertEqual(["network", "disk", "usb"], pve.hotplug_features(valeur))
 
     def test_zero_turns_everything_off(self):
         for valeur in ("0", 0, False):
@@ -188,8 +186,7 @@ class LesCommandesDeLaMemoire(unittest.TestCase):
 
     def test_the_pending_values_are_read_as_json(self):
         self.assertEqual(
-            f"pvesh get /nodes/{NOEUD}/qemu/{VMID}/pending"
-            " --output-format json",
+            f"pvesh get /nodes/{NOEUD}/qemu/{VMID}/pending --output-format json",
             pve.pending_cmd(NOEUD, VMID),
         )
         self.assertEqual(6144, pve.pending_memory_mib(attente(6144)))
@@ -199,9 +196,7 @@ class LesCommandesDeLaMemoire(unittest.TestCase):
             self.assertEqual(0, pve.pending_memory_mib(texte))
 
     def test_the_names_are_quoted(self):
-        self.assertIn(
-            "'/nodes/a b/qemu/101/config'", pve.memory_set_cmd("a b", 101, 2)
-        )
+        self.assertIn("'/nodes/a b/qemu/101/config'", pve.memory_set_cmd("a b", 101, 2))
 
     def test_enabling_keeps_the_existing_features(self):
         cas = [
@@ -234,24 +229,18 @@ class LesCommandesDeLaMemoire(unittest.TestCase):
             with self.subTest(memory=memory):
                 self.assertEqual(
                     f"qm set {VMID} --numa 1 --hotplug memory{ajout}",
-                    pve.memory_hotplug_enable_cmds(VMID, ["memory"], memory)[
-                        0
-                    ],
+                    pve.memory_hotplug_enable_cmds(VMID, ["memory"], memory)[0],
                 )
 
 
 class LePlanAuDelaDuMax(unittest.TestCase):
     def _plan(self, want, avail=16384, **kw):
-        return hw.pve_memory_plan(
-            vue_hp(**kw), NOEUD, VMID, want, avail, MAINTENANT
-        )
+        return hw.pve_memory_plan(vue_hp(**kw), NOEUD, VMID, want, avail, MAINTENANT)
 
     def test_up_to_the_max_the_balloon_plan_is_unchanged(self):
         view = vue_hp(actual=3072)
         plan = hw.pve_memory_plan(view, NOEUD, VMID, 3584, 16384, MAINTENANT)
-        ballon = hw.pve_live_ram_plan(
-            view, NOEUD, VMID, 3584, 16384, MAINTENANT
-        )
+        ballon = hw.pve_live_ram_plan(view, NOEUD, VMID, 3584, 16384, MAINTENANT)
         self.assertTrue(plan["ok"], plan)
         self.assertEqual([ballon["cmd"]], plan["cmds"])
         self.assertEqual(ballon["what"], plan["what"])
@@ -273,9 +262,7 @@ class LePlanAuDelaDuMax(unittest.TestCase):
         self.assertEqual([pve.memory_set_cmd(NOEUD, VMID, 8192)], plan["cmds"])
         self.assertEqual((0, 8192), (plan["target_mib"], plan["memory_mib"]))
         self.assertTrue(
-            plan["what"].startswith(
-                f"RAM {hw.fmt_mib(4096)} → {hw.fmt_mib(8192)}"
-            ),
+            plan["what"].startswith(f"RAM {hw.fmt_mib(4096)} → {hw.fmt_mib(8192)}"),
             plan["what"],
         )
         self.assertFalse(self._plan(8000, avail=4607, balloon=0)["ok"])
@@ -308,9 +295,7 @@ class LePlanAuDelaDuMax(unittest.TestCase):
     def test_auto_ballooning_and_a_stopped_vm_are_still_refused(self):
         plan = self._plan(8192, balloon=2048)
         self.assertFalse(plan["ok"])
-        self.assertIn(
-            t("Proxmox auto-ballooning manages this VM"), plan["reason"]
-        )
+        self.assertIn(t("Proxmox auto-ballooning manages this VM"), plan["reason"])
         view = dict(vue_hp(), running=False)
         plan = hw.pve_memory_plan(view, NOEUD, VMID, 8192, 16384, MAINTENANT)
         self.assertFalse(plan["ok"])
@@ -339,9 +324,7 @@ class LePlanAuDelaDuMax(unittest.TestCase):
     def test_without_numa_the_enable_commands_are_named_too(self):
         plan = self._plan(8192, numa=None, hotplug="0")
         self.assertFalse(plan["ok"])
-        self.assertIn(
-            f"qm set {VMID} --numa 1 --hotplug memory", plan["reason"]
-        )
+        self.assertIn(f"qm set {VMID} --numa 1 --hotplug memory", plan["reason"])
 
     def test_a_blocker_is_named(self):
         plan = self._plan(8192, hugepages="1024")
@@ -356,9 +339,7 @@ class LePlanAuDelaDuMax(unittest.TestCase):
         plan = self._plan(6144)
         self.assertTrue(plan["ok"], plan)
         self.assertEqual([pve.memory_set_cmd(NOEUD, VMID, 6144)], plan["cmds"])
-        self.assertEqual(
-            (6144, 6144), (plan["target_mib"], plan["memory_mib"])
-        )
+        self.assertEqual((6144, 6144), (plan["target_mib"], plan["memory_mib"]))
         self.assertIn(
             t("the RAM max stays at this size after a restart:")
             + " "
@@ -435,9 +416,7 @@ class LeMenuDesModules(unittest.TestCase):
         pile, sortie, reste = saisir(reponses)
         with pile:
             pile.enter_context(mock.patch.object(pve, "run", lancer))
-            pile.enter_context(
-                mock.patch("script.todo.qemu_manage.time.sleep")
-            )
+            pile.enter_context(mock.patch("script.todo.qemu_manage.time.sleep"))
             pile.enter_context(
                 mock.patch(
                     "script.todo.proxmox_menu.time.time",
@@ -480,15 +459,11 @@ class LeMenuDesModules(unittest.TestCase):
         annonces = vu["texte"][: vu["positions"][0]]
         self.assertEqual(2, annonces.count(t("Will execute:")))
         self.assertIn(f"· {t('memory hotplug')}", vu["texte"])
-        self.assertIn(
-            f"{t('Balloon now at:')} {hw.fmt_mib(6000)}", vu["texte"]
-        )
+        self.assertIn(f"{t('Balloon now at:')} {hw.fmt_mib(6000)}", vu["texte"])
         self.assertEqual([], vu["reste"])
 
     def test_without_hotplug_nothing_is_sent(self):
-        vu = self._lancer(
-            [sonde_hp(hotplug=None), sonde_hp(hotplug=None)], ["8G"]
-        )
+        vu = self._lancer([sonde_hp(hotplug=None), sonde_hp(hotplug=None)], ["8G"])
         self.assertEqual([], vu["lances"])
         self.assertIn(f"qm reboot {VMID}", vu["texte"])
         self.assertNotIn(f"· {t('memory hotplug')}", vu["texte"])
@@ -510,12 +485,8 @@ class LeMenuDesModules(unittest.TestCase):
             + f" {hw.fmt_mib(6144)}",
             vu["texte"],
         )
-        self.assertIn(
-            t("the RAM max did not reach the requested size"), vu["texte"]
-        )
-        self.assertNotIn(
-            t("still pending at this reading; check with:"), vu["texte"]
-        )
+        self.assertIn(t("the RAM max did not reach the requested size"), vu["texte"])
+        self.assertNotIn(t("still pending at this reading; check with:"), vu["texte"])
         self.assertNotIn(t("Balloon now at:"), vu["texte"])
 
     def test_a_refused_change_stops_and_names_the_revert_on_no(self):
@@ -547,8 +518,7 @@ class LeMenuDesModules(unittest.TestCase):
             ["6G", "y", "y"],
         )
         self.assertIn(
-            f"{t('still pending at this reading; check with:')}"
-            f" qm pending {VMID}",
+            f"{t('still pending at this reading; check with:')} qm pending {VMID}",
             vu["texte"],
         )
 
@@ -576,9 +546,7 @@ class LeMenuDesModules(unittest.TestCase):
         )
         self.assertIn(t("this VM has no balloon device"), vu["texte"])
         self.assertIn(
-            t(
-                "only a raise above the RAM max goes through, by memory hotplug"
-            ),
+            t("only a raise above the RAM max goes through, by memory hotplug"),
             vu["texte"],
         )
         self.assertEqual([pve.memory_set_cmd(NOEUD, VMID, 8192)], vu["lances"])
@@ -596,9 +564,7 @@ class LeMenuDesModules(unittest.TestCase):
 
     def test_auto_ballooning_is_refused_before_the_size(self):
         vu = self._lancer([sonde_hp(balloon=2048)], ["8G"])
-        self.assertIn(
-            t("Proxmox auto-ballooning manages this VM"), vu["texte"]
-        )
+        self.assertIn(t("Proxmox auto-ballooning manages this VM"), vu["texte"])
         self.assertEqual(["8G"], vu["reste"])
 
     def test_an_unreadable_reread_after_a_success_lets_the_balloon_go(self):
@@ -613,13 +579,9 @@ class LeMenuDesModules(unittest.TestCase):
             ],
             ["6G", "y"],
         )
-        self.assertIn(
-            t("the RAM max in effect could not be read again"), vu["texte"]
-        )
+        self.assertIn(t("the RAM max in effect could not be read again"), vu["texte"])
         self.assertNotIn(t("RAM max in effect:"), vu["texte"])
-        self.assertNotIn(
-            t("the RAM max did not reach the requested size"), vu["texte"]
-        )
+        self.assertNotIn(t("the RAM max did not reach the requested size"), vu["texte"])
         self.assertEqual(
             [
                 pve.memory_set_cmd(NOEUD, VMID, 6144),
@@ -636,13 +598,9 @@ class LeMenuDesModules(unittest.TestCase):
             ["6G", "y", "n"],
             runs=[(255, "")],
         )
-        self.assertIn(
-            t("the RAM max in effect could not be read again"), vu["texte"]
-        )
+        self.assertIn(t("the RAM max in effect could not be read again"), vu["texte"])
         self.assertNotIn(t("RAM max in effect:"), vu["texte"])
-        self.assertIn(
-            t("the RAM max did not reach the requested size"), vu["texte"]
-        )
+        self.assertIn(t("the RAM max did not reach the requested size"), vu["texte"])
         self.assertIn(t("It stays pending; to drop it:"), vu["texte"])
         self.assertEqual([pve.memory_set_cmd(NOEUD, VMID, 6144)], vu["lances"])
 
@@ -656,15 +614,11 @@ class LaCreationAChaud(unittest.TestCase):
         self.assertNotIn("--numa", cmds[0])
         self.assertEqual(
             cmds,
-            pve.create_cmds(
-                VMID, spec_creation(memory=3000, memory_hotplug=False)
-            ),
+            pve.create_cmds(VMID, spec_creation(memory=3000, memory_hotplug=False)),
         )
 
     def test_the_option_adds_numa_and_memory_hotplug(self):
-        cmds = pve.create_cmds(
-            VMID, spec_creation(memory=8192, memory_hotplug=True)
-        )
+        cmds = pve.create_cmds(VMID, spec_creation(memory=8192, memory_hotplug=True))
         self.assertIn("--memory 8192" + self.FLAGS, cmds[0])
 
     def test_an_unaligned_ram_is_rounded_up_and_keeps_its_min(self):
@@ -778,9 +732,7 @@ class LaCreationAChaudEnConsole(unittest.TestCase):
         pile, sortie, _reste = saisir(["n"])
         with pile:
             todo._pve_confirm_spec(HOTE, spec)
-        self.assertIn(
-            f"4096 Mo [{t('memory hotplug')}]  32G", sortie.getvalue()
-        )
+        self.assertIn(f"4096 Mo [{t('memory hotplug')}]  32G", sortie.getvalue())
 
 
 @unittest.skipUnless(TEXTUAL, "Textual absent")

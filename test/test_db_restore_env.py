@@ -23,9 +23,7 @@ import unittest
 import zipfile
 from unittest import mock
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.database import db_restore  # noqa: E402
 
@@ -81,9 +79,7 @@ class TestBesoinExtraction(unittest.TestCase):
     def test_beaucoup_de_petits_fichiers_pesent_plus_que_leur_somme(self):
         # Le mode de défaillance : la somme brute dit 100 Mio, le tmpfs en
         # demande 400 — un quota jugé suffisant ne l'est pas.
-        membres = [
-            (f"filestore/{i % 256:02x}/{i}", 1000) for i in range(100000)
-        ]
+        membres = [(f"filestore/{i % 256:02x}/{i}", 1000) for i in range(100000)]
         brut = sum(taille for _, taille in membres)
         besoin, _ = db_restore.besoin_extraction(membres, page=4096)
         self.assertGreater(besoin, 4 * brut)
@@ -156,9 +152,7 @@ class TestRaisonDExtraireAilleurs(unittest.TestCase):
         self.assertEqual(raison[0], "inodes")
 
     def test_tout_suffit(self):
-        self.assertIsNone(
-            self.decide(MIO, quota=8 * GIO, inodes=1000000, entrees=10)
-        )
+        self.assertIsNone(self.decide(MIO, quota=8 * GIO, inodes=1000000, entrees=10))
 
 
 class TestTypeSystemeFichiers(unittest.TestCase):
@@ -182,17 +176,11 @@ class TestTypeSystemeFichiers(unittest.TestCase):
             self.assertEqual(
                 db_restore.type_systeme_fichiers("/tmp/a/b", chemin), "tmpfs"
             )
-            self.assertEqual(
-                db_restore.type_systeme_fichiers("/tmp", chemin), "tmpfs"
-            )
+            self.assertEqual(db_restore.type_systeme_fichiers("/tmp", chemin), "tmpfs")
             # « /tmpx » n'est pas sous « /tmp » : un préfixe de texte ne
             # fait pas un sous-dossier.
-            self.assertEqual(
-                db_restore.type_systeme_fichiers("/tmpx/a", chemin), "xfs"
-            )
-            self.assertEqual(
-                db_restore.type_systeme_fichiers("/home", chemin), "ext4"
-            )
+            self.assertEqual(db_restore.type_systeme_fichiers("/tmpx/a", chemin), "xfs")
+            self.assertEqual(db_restore.type_systeme_fichiers("/home", chemin), "ext4")
 
     def test_le_dernier_montage_au_meme_endroit_masque_l_autre(self):
         chemin = self.mounts(
@@ -201,9 +189,7 @@ class TestTypeSystemeFichiers(unittest.TestCase):
             "tmpfs /tmp tmpfs rw 0 0\n"
         )
         with mock.patch("os.path.realpath", side_effect=lambda p: p):
-            self.assertEqual(
-                db_restore.type_systeme_fichiers("/tmp", chemin), "tmpfs"
-            )
+            self.assertEqual(db_restore.type_systeme_fichiers("/tmp", chemin), "tmpfs")
 
     def test_l_espace_echappe_en_octal_est_decode(self):
         chemin = self.mounts(
@@ -255,16 +241,12 @@ class TestRestoreEnv(unittest.TestCase):
             patch = mock.patch.object(db_restore, nom, return_value=valeur)
             patch.start()
             self.addCleanup(patch.stop)
-        patch = mock.patch.dict(
-            os.environ, {"HOME": self.maison, "XDG_CACHE_HOME": ""}
-        )
+        patch = mock.patch.dict(os.environ, {"HOME": self.maison, "XDG_CACHE_HOME": ""})
         patch.start()
         self.addCleanup(patch.stop)
 
     def test_le_manifeste_n_entre_pas_dans_le_besoin(self):
-        membres = db_restore.membres_extraits(
-            os.path.join("image_db", "essai.zip")
-        )
+        membres = db_restore.membres_extraits(os.path.join("image_db", "essai.zip"))
         self.assertEqual(
             sorted(nom for nom, _ in membres), ["dump.sql", "filestore/ab/1"]
         )
@@ -354,12 +336,8 @@ class TestRestoreEnv(unittest.TestCase):
         self.assertEqual(db_restore.chemin_image("essai"), attendu)
         self.assertEqual(db_restore.chemin_image("essai.zip"), attendu)
         # Un chemin est gardé tel quel, « .zip » ajouté s'il manque.
-        self.assertEqual(
-            db_restore.chemin_image("sous/essai"), "sous/essai.zip"
-        )
-        self.assertEqual(
-            db_restore.chemin_image("/abs/essai.zip"), "/abs/essai.zip"
-        )
+        self.assertEqual(db_restore.chemin_image("sous/essai"), "sous/essai.zip")
+        self.assertEqual(db_restore.chemin_image("/abs/essai.zip"), "/abs/essai.zip")
 
     def test_x_et_x_zip_partagent_un_cache_un_chemin_n_en_a_pas(self):
         self.assertEqual(db_restore.nom_cache("essai"), "_cache_essai")

@@ -31,9 +31,7 @@ class SignatureCase(unittest.IsolatedAsyncioTestCase):
         os.environ["HOME"] = self.fake_home.name
         self.tmp = tempfile.TemporaryDirectory()
         self.account = account_from_preset("perso", "moi@x.ca", "generic")
-        self.store = Store(
-            self.account, mode="clear", base=Path(self.tmp.name)
-        )
+        self.store = Store(self.account, mode="clear", base=Path(self.tmp.name))
         self.store.open()
         self.inbox = self.store.upsert_folder("INBOX", "Boîte", "inbox")
 
@@ -87,9 +85,7 @@ class SignatureCase(unittest.IsolatedAsyncioTestCase):
         try:
             run_tui(
                 run_app=False,
-                sessions=[
-                    Session(self.account, self.store, None, password="x")
-                ],
+                sessions=[Session(self.account, self.store, None, password="x")],
             )
         finally:
             textual.app.App.__init__ = orig
@@ -158,9 +154,7 @@ class TestTheFieldItself(unittest.TestCase):
     def test_it_survives_a_round_trip(self):
         compte = account_from_preset("perso", "moi@x.ca", "generic")
         compte.signature = "Ana\nCoop"
-        self.assertEqual(
-            Account.from_dict(compte.to_dict()).signature, "Ana\nCoop"
-        )
+        self.assertEqual(Account.from_dict(compte.to_dict()).signature, "Ana\nCoop")
 
     def test_a_file_written_before_it_existed_still_loads(self):
         """Un compte écrit par une version qui ignorait le champ garde tout

@@ -48,9 +48,7 @@ DRAPEAU = "-include ${PWD}/script/install/swig_compat.h"
 
 # Le bloc du script qui bâtit CPPFLAGS, de la variable à l'export : exécuté
 # tel quel par les tests plutôt que recopié.
-BLOC = re.search(
-    r"^\s*swig_compat=.*?^\s*export CPPFLAGS=[^\n]*$", SOURCE, re.S | re.M
-)
+BLOC = re.search(r"^\s*swig_compat=.*?^\s*export CPPFLAGS=[^\n]*$", SOURCE, re.S | re.M)
 
 # La ligne que SWIG <= 4.2 plaçait lui-même dans le wrapper généré.
 SWIG_42 = "#define PyInt_FromLong(x) PyLong_FromLong(x)"
@@ -179,9 +177,7 @@ class TestLeDrapeauDansLeScript(unittest.TestCase):
         chemin doit rester un seul argument."""
         with tempfile.TemporaryDirectory(suffix=" a b") as tmp:
             mots = shlex.split(_cppflags(tmp))
-        self.assertEqual(
-            ["-include", f"{tmp}/script/install/swig_compat.h"], mots
-        )
+        self.assertEqual(["-include", f"{tmp}/script/install/swig_compat.h"], mots)
 
     def test_the_script_still_parses(self):
         res = subprocess.run(
@@ -196,9 +192,7 @@ class TestLEnTete(unittest.TestCase):
 
     def test_it_is_guarded(self):
         """Gardé par #ifndef : un alias déjà posé par l'appelant prime."""
-        self.assertIn(
-            "#ifndef PyInt_FromLong", ENTETE.read_text(encoding="utf-8")
-        )
+        self.assertIn("#ifndef PyInt_FromLong", ENTETE.read_text(encoding="utf-8"))
 
 
 @unittest.skipUnless(shutil.which("make"), "make absent")
@@ -211,9 +205,7 @@ class TestAutotools(unittest.TestCase):
     def test_a_function_like_define_breaks_the_recipe(self):
         """Sans quoi le test suivant ne prouverait rien. « Syntax error »
         chez dash, le /bin/sh de Debian, « syntax error » chez bash."""
-        res = _make(
-            MAKEFILE_AUTOTOOLS, "-DPyInt_FromLong(x)=PyLong_FromLong(x)"
-        )
+        res = _make(MAKEFILE_AUTOTOOLS, "-DPyInt_FromLong(x)=PyLong_FromLong(x)")
         self.assertNotEqual(0, res.returncode)
         self.assertIn("syntax error", res.stderr.lower())
 

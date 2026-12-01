@@ -177,8 +177,7 @@ def match_driver(answer, names):
     matches = [
         name
         for name in names
-        if DRIVERS[name].label.lower().startswith(answer)
-        or name.startswith(answer)
+        if DRIVERS[name].label.lower().startswith(answer) or name.startswith(answer)
     ]
     if len(matches) == 1:
         return matches[0]
@@ -197,16 +196,8 @@ class VpnMenuMixin:
             {"prompt_description": t("VPN - Disconnect a profile")},
             {"prompt_description": t("VPN - Status and diagnosis")},
             {"section": t("Profiles & secrets")},
-            {
-                "prompt_description": t(
-                    "VPN - Create a profile from a site preset"
-                )
-            },
-            {
-                "prompt_description": t(
-                    "VPN - Import an AnyConnect profile (.xml)"
-                )
-            },
+            {"prompt_description": t("VPN - Create a profile from a site preset")},
+            {"prompt_description": t("VPN - Import an AnyConnect profile (.xml)")},
             {"prompt_description": t("VPN - Add or edit a profile")},
             {"prompt_description": t("VPN - Store secrets in the vault")},
             {
@@ -420,9 +411,7 @@ class VpnMenuMixin:
             return
         preset = found[int(answer) - 1]
         print(f"\n{t('An empty answer keeps the preset value.')}")
-        name = input(
-            f"{t('Profile name (lowercase, digits, - or _)')} : "
-        ).strip()
+        name = input(f"{t('Profile name (lowercase, digits, - or _)')} : ").strip()
         if not name:
             return
         existing = profiles.load(name)
@@ -477,9 +466,7 @@ class VpnMenuMixin:
             print(f"  {t('Found')} : {start}")
             if self._is_yes(input(f"{t('Browse it? (Y/n)')} : ") or "o"):
                 self._xml_path = ""
-                browser = todo_file_browser.FileBrowser(
-                    start, self._on_xml_selected
-                )
+                browser = todo_file_browser.FileBrowser(start, self._on_xml_selected)
                 browser.run_main_frame()
                 if self._xml_path and os.path.isfile(self._xml_path):
                     return self._xml_path
@@ -515,8 +502,7 @@ class VpnMenuMixin:
             print(f"  {presets.label(preset)}")
             print(f"    {t('Gateway')}          : {preset['server']}")
             print(
-                f"    {t('Connection group')} :"
-                f" {preset['oc_usergroup'] or t('none')}"
+                f"    {t('Connection group')} : {preset['oc_usergroup'] or t('none')}"
             )
         stem = os.path.splitext(os.path.basename(path))[0]
         stem = presets.slug_stem(stem)
@@ -549,9 +535,7 @@ class VpnMenuMixin:
                 print(f"✗ {t('Unknown driver: ')}{current.get('driver')}")
                 return
         else:
-            name = input(
-                f"{t('Profile name (lowercase, digits, - or _)')} : "
-            ).strip()
+            name = input(f"{t('Profile name (lowercase, digits, - or _)')} : ").strip()
             if not name:
                 return
             current = profiles.load(name) or {"name": name}
@@ -592,9 +576,7 @@ class VpnMenuMixin:
         )
         if self._is_yes(input(f"{t('Advanced settings? (y/N)')} : ")):
             if driver_cls.uses_mtu:
-                draft["mtu"] = self._vpn_ask(
-                    t("MTU"), str(draft.get("mtu", 1280))
-                )
+                draft["mtu"] = self._vpn_ask(t("MTU"), str(draft.get("mtu", 1280)))
             self._vpn_ask_fields(draft, driver_cls, advanced=True)
 
         try:
@@ -608,9 +590,7 @@ class VpnMenuMixin:
         if driver_cls.secret_fields:
             print(f"  {t('Next step: store its secrets in the vault.')}")
         else:
-            print(
-                f"  {t('No secret to store: this one authenticates over SSH.')}"
-            )
+            print(f"  {t('No secret to store: this one authenticates over SSH.')}")
 
     def _vpn_ask_fields(self, draft, driver_cls, advanced):
         """Déroule les champs déclarés par le pilote."""
@@ -618,13 +598,9 @@ class VpnMenuMixin:
             if bool(is_advanced) != advanced:
                 continue
             if kind == "flag":
-                draft[key] = self._vpn_ask_flag(
-                    t(label), draft.get(key, False)
-                )
+                draft[key] = self._vpn_ask_flag(t(label), draft.get(key, False))
             else:
-                draft[key] = self._vpn_ask(
-                    t(label), str(draft.get(key, "") or "")
-                )
+                draft[key] = self._vpn_ask(t(label), str(draft.get(key, "") or ""))
 
     @staticmethod
     def _vpn_pick_driver(current):
@@ -653,10 +629,7 @@ class VpnMenuMixin:
             # marquées décaleraient leur conseil et la liste se lirait mal.
             star = " " if driver_cls.proven else "*"
             unproven = unproven or not driver_cls.proven
-            print(
-                f"[{letter}] {driver_cls.label:<16}{star}"
-                f" {t(driver_cls.hint)}{mark}"
-            )
+            print(f"[{letter}] {driver_cls.label:<16}{star} {t(driver_cls.hint)}{mark}")
         if unproven:
             print(f"    * {t(UNPROVEN_NOTE)}")
         print(f"{retour(t('Back'))}")
@@ -682,9 +655,7 @@ class VpnMenuMixin:
         name = self._vpn_select_profile()
         if not name:
             return
-        if not self._is_yes(
-            input(f"{t('Delete profile')} « {name} » ? (y/N) : ")
-        ):
+        if not self._is_yes(input(f"{t('Delete profile')} « {name} » ? (y/N) : ")):
             return
         if profiles.delete(name):
             print(f"✓ {t('Profile deleted.')}")
@@ -709,9 +680,7 @@ class VpnMenuMixin:
             print(f"✗ {t('Unknown driver: ')}{profile['driver']}")
             return
         if not driver_cls.secret_fields:
-            print(
-                f"{t('No secret to store: this one authenticates over SSH.')}"
-            )
+            print(f"{t('No secret to store: this one authenticates over SSH.')}")
             return
         vault = VpnVault(self.config_file, self.kdbx_manager)
         try:

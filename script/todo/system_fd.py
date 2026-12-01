@@ -360,8 +360,7 @@ def code_sudo():
         morceaux.append(inspect.getsource(fonction))
     morceaux.append("compter = compter_stdlib")
     morceaux.append(
-        "print(json.dumps(lister("
-        '(sys.argv[1:2] or ["/proc"])[0], psutil_ok=False)))'
+        'print(json.dumps(lister((sys.argv[1:2] or ["/proc"])[0], psutil_ok=False)))'
     )
     return "\n\n".join(morceaux)
 
@@ -512,9 +511,7 @@ def plan_prlimit(cible, soft, hard, nr_open, uid_courant):
     if autre and (_plus_grand(actuel_soft, soft) or baisse_hard):
         return refus("lower-other-account")
     argv = ["prlimit", "--pid", str(cible["pid"])]
-    argv.append(
-        f"--nofile={soft}:" if hard is None else f"--nofile={soft}:{hard}"
-    )
+    argv.append(f"--nofile={soft}:" if hard is None else f"--nofile={soft}:{hard}")
     if autre or (hard is not None and _plus_grand(hard, actuel_hard)):
         argv = ["sudo", "--"] + argv
     warnings = []
@@ -632,8 +629,7 @@ def etat_session(racine="/", proc="/proc", lancer=subprocess.run, home=None):
         os.path.join(racine, "var/lib/systemd/linger", nom)
     )
     return {
-        "lecture_ok": "DefaultLimitNOFILESoft" in lues
-        and "DefaultLimitNOFILE" in lues,
+        "lecture_ok": "DefaultLimitNOFILESoft" in lues and "DefaultLimitNOFILE" in lues,
         "soft": lues.get("DefaultLimitNOFILESoft"),
         "hard": lues.get("DefaultLimitNOFILE"),
         "manager_hard": _manager_hard(proc, uid),
@@ -722,9 +718,7 @@ def plan_session(etat, soft, hard, dossier_tmp, stamp):
     alertes = []
     if etat.get("lecture_ok") is False:
         alertes.append({"code": "unknown-current"})
-    elif _plus_grand(etat.get("soft"), soft) or _plus_grand(
-        etat.get("hard"), hard
-    ):
+    elif _plus_grand(etat.get("soft"), soft) or _plus_grand(etat.get("hard"), hard):
         alertes.append({"code": "lower-session"})
     if soft > 1024:
         alertes.append({"code": "select-soft"})
@@ -739,9 +733,7 @@ def plan_session(etat, soft, hard, dossier_tmp, stamp):
     contenu = f"[Manager]\nDefaultLimitNOFILE={soft}:{hard}\n"
     if etat.get("nix"):
         res = resultat(True, "nixos", warnings=alertes)
-        res["nix"] = (
-            f'systemd.user.extraConfig = "DefaultLimitNOFILE={soft}:{hard}";'
-        )
+        res["nix"] = f'systemd.user.extraConfig = "DefaultLimitNOFILE={soft}:{hard}";'
         return res
     plan, files = system_swap._installer_fichier(
         etat,

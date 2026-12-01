@@ -47,9 +47,7 @@ from __future__ import annotations
 import os
 import sys
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 try:
     from script.todo.todo_i18n import t
@@ -614,9 +612,7 @@ SELECT f.model || '\x1f' || f.name || '\x1f' || f.ttype || '\x1f'
 
 def inspect(database, config_path=None):
     """Tous les champs remplaçables de la base, avec leurs trois vérités."""
-    brut = lib_analyse.run_psql(
-        database, REQUETE_CHAMPS, config_path=config_path
-    )
+    brut = lib_analyse.run_psql(database, REQUETE_CHAMPS, config_path=config_path)
     champs = []
     for ligne in brut.splitlines():
         parts = ligne.split(SEP)
@@ -654,9 +650,7 @@ def plan(
     Rendu séparément de l'exécution pour que le mode « à blanc » montre
     EXACTEMENT ce que `--apply` ferait, et non une approximation.
     """
-    modeles = choisir_modeles(
-        {c["model"] for c in champs}, mode, whitelist, blacklist
-    )
+    modeles = choisir_modeles({c["model"] for c in champs}, mode, whitelist, blacklist)
     retenus = set(modeles)
     par_modele = {}
     # Ce qu'on ÉCARTE parce qu'aucune règle mécanique ne sait le
@@ -676,11 +670,7 @@ def plan(
     for modele in modeles:
         laisses = sorted(abstenus.get(modele, ()))
         liste = par_modele.get(modele)
-        sql = (
-            sql_pour_table(table_de(modele), liste, mots, calibre)
-            if liste
-            else None
-        )
+        sql = sql_pour_table(table_de(modele), liste, mots, calibre) if liste else None
         if sql:
             etapes.append(
                 {
@@ -757,9 +747,7 @@ def sonder_colonnes(database, etapes, config_path=None):
             + f" FROM {ident(table_de(etape['model']))}"
         )
         try:
-            brut = lib_analyse.run_psql(
-                database, sql, config_path=config_path
-            ).strip()
+            brut = lib_analyse.run_psql(database, sql, config_path=config_path).strip()
         except Exception:  # noqa: BLE001 - une table illisible ne bloque pas
             continue
         mesures = brut.split(SEP)
@@ -879,8 +867,7 @@ def render(etapes, applique=False, verbeux=False):
         if verbeux:
             for champ in etape["fields"]:
                 lignes.append(
-                    f"        {champ['name']:<30} {champ['ttype']}"
-                    f" / {champ['pg_type']}"
+                    f"        {champ['name']:<30} {champ['ttype']} / {champ['pg_type']}"
                 )
     if travail and not applique:
         lignes.append("")
@@ -1010,16 +997,13 @@ def main(argv=None):
     # route qu'il a lancé cela sur la mauvaise base.
     if args.apply and args.confirm != args.database:
         print(
-            f"❌ {t('Refusing to write: --confirm must repeat')}"
-            f" '{args.database}'.",
+            f"❌ {t('Refusing to write: --confirm must repeat')} '{args.database}'.",
             file=sys.stderr,
         )
         return 2
 
     try:
-        lib_analyse.require_odoo_database(
-            args.database, config_path=args.config
-        )
+        lib_analyse.require_odoo_database(args.database, config_path=args.config)
     except Exception as exc:  # noqa: BLE001
         print(f"❌ {exc}", file=sys.stderr)
         return 2

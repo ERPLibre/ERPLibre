@@ -31,16 +31,8 @@ class StudioMenuMixin:
             {"prompt_description": t("All scenarios")},
             {"prompt_description": t("One scenario")},
             {"prompt_description": t("Failed scenarios of the last run")},
-            {
-                "prompt_description": t(
-                    "All scenarios, with Odoo module coverage"
-                )
-            },
-            {
-                "prompt_description": t(
-                    "Drop databases left by an interrupted run"
-                )
-            },
+            {"prompt_description": t("All scenarios, with Odoo module coverage")},
+            {"prompt_description": t("Drop databases left by an interrupted run")},
         ]
         help_info = self.fill_help_info(choices)
 
@@ -115,9 +107,7 @@ class StudioMenuMixin:
         Rend son code de retour, ou None quand le lanceur manque au
         checkout."""
         if not os.path.exists(STUDIO_LANCEUR):
-            print(
-                f"❌ {t('Odoo scenario launcher missing:')} {STUDIO_LANCEUR}"
-            )
+            print(f"❌ {t('Odoo scenario launcher missing:')} {STUDIO_LANCEUR}")
             return None
         cmd = [STUDIO_LANCEUR] + (["--tui"] if tableau else []) + list(args)
         code = todo_journal.lancer_au_terminal(

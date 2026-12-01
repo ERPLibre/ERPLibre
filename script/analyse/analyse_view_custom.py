@@ -46,9 +46,7 @@ import os
 import sys
 import textwrap
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.analyse.lib_analyse import (  # noqa: E402
@@ -322,9 +320,7 @@ def add_reference_arch(database, lst_finding, config_path=None, timeout=600):
         return "none", str(exc)
 
     for row in lst_todo:
-        differs, comparable = arch_differs(
-            row.get("arch_ref"), row.get("arch_db_text")
-        )
+        differs, comparable = arch_differs(row.get("arch_ref"), row.get("arch_db_text"))
         row["comparable"] = comparable
         row["differs"] = differs
         if comparable:
@@ -383,9 +379,7 @@ def _cow_twin_arch(database, lst_key, **kwargs):
     """{clé: (id, arch)} des vues de module masquées par ces copies."""
     if not lst_key:
         return {}
-    values = ", ".join(
-        "'" + k.replace("'", "''") + "'" for k in sorted(set(lst_key))
-    )
+    values = ", ".join("'" + k.replace("'", "''") + "'" for k in sorted(set(lst_key)))
     rows = json_query(
         database,
         f"""
@@ -413,8 +407,7 @@ def _cow_copy_arch(database, lst_id, **kwargs):
     ids = ", ".join(str(int(i)) for i in lst_id)
     rows = json_query(
         database,
-        "SELECT id AS id, arch_db::text AS arch"
-        f" FROM ir_ui_view WHERE id IN ({ids})",
+        f"SELECT id AS id, arch_db::text AS arch FROM ir_ui_view WHERE id IN ({ids})",
         **kwargs,
     )
     return {r["id"]: normalise_arch(r["arch"]) for r in rows}
@@ -432,9 +425,7 @@ def add_cow_twin_diff(database, lst_finding, **kwargs):
     dct_twin = _cow_twin_arch(
         database, [row["key"] for row in lst_copy if row.get("key")], **kwargs
     )
-    dct_copy = _cow_copy_arch(
-        database, [row["id"] for row in lst_copy], **kwargs
-    )
+    dct_copy = _cow_copy_arch(database, [row["id"] for row in lst_copy], **kwargs)
     return attach_cow_twin_diff(lst_finding, dct_twin, dct_copy)
 
 
@@ -490,8 +481,7 @@ def collect(
             # Le dire en une seconde vaut mieux que trente secondes de
             # chargement pour aboutir à la même conclusion.
             arch_ref_error = (
-                f"{t('Database is Odoo')} {odoo_version},"
-                f" {t('checkout is')} {checkout}"
+                f"{t('Database is Odoo')} {odoo_version}, {t('checkout is')} {checkout}"
             )
         else:
             # « flagged » ne compare que ce qui porte déjà un signe. C'est
@@ -623,9 +613,7 @@ def collect_from_backup(zip_path):
                 "theme_template_id": row.get("theme_template_id") or None,
                 "xmlid_modules": sorted(dct_xmlid.get(res_id) or []),
                 "noupdate": dct_noupdate.get(res_id, False),
-                "has_module_twin": bool(
-                    row.get("key") and row.get("key") in set_twin
-                ),
+                "has_module_twin": bool(row.get("key") and row.get("key") in set_twin),
                 "arch_bytes": len(row.get("arch_db") or ""),
             }
         )
@@ -742,8 +730,7 @@ def render(data, verbose=False, top=TOP_DEFAULT, category=None, hints=True):
             ),
         )
         lines += [
-            "     ./script/odoo/migration/check_cow_views.py"
-            " -d DB -t odooXX.0",
+            "     ./script/odoo/migration/check_cow_views.py -d DB -t odooXX.0",
             "     ./script/odoo/migration/reset_stale_cow_views.py -d DB",
         ]
 
@@ -782,8 +769,7 @@ def render(data, verbose=False, top=TOP_DEFAULT, category=None, hints=True):
             ' env.cr.commit()" \\'
         )
         lines.append(
-            f"       | ./odoo_bin.sh shell -c ./config.conf"
-            f" -d {data['database']}"
+            f"       | ./odoo_bin.sh shell -c ./config.conf -d {data['database']}"
         )
     elif data.get("from_backup_no_registry"):
         lines += wrap_note(
@@ -829,18 +815,13 @@ def render_diff(row, width=78):
     """
     lines = [
         "",
-        f"── id={row['id']} {row.get('key') or '—'} "
-        f"({row.get('arch_fs') or '—'}) ──",
+        f"── id={row['id']} {row.get('key') or '—'} ({row.get('arch_fs') or '—'}) ──",
     ]
     half = (width - 4) // 2
-    for mark, left, right in side_by_side(
-        row.get("arch_ref"), row.get("arch_db_text")
-    ):
+    for mark, left, right in side_by_side(row.get("arch_ref"), row.get("arch_db_text")):
         if mark == " ":
             continue
-        lines.append(
-            f"  {mark} {(left or '')[:half]:<{half}} │ {(right or '')[:half]}"
-        )
+        lines.append(f"  {mark} {(left or '')[:half]:<{half}} │ {(right or '')[:half]}")
     return lines
 
 
@@ -875,10 +856,7 @@ def open_tui(data):
             f"   echo \"env['ir.ui.view'].browse({row['id']})"
             f".reset_arch('hard'); env.cr.commit()\" \\"
         )
-        print(
-            f"     | ./odoo_bin.sh shell -c ./config.conf"
-            f" -d {data['database']}"
-        )
+        print(f"     | ./odoo_bin.sh shell -c ./config.conf -d {data['database']}")
     return True
 
 

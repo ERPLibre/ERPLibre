@@ -42,9 +42,7 @@ class TestTheScriptShape(unittest.TestCase):
         self.assertTrue(os.access(SCRIPT, os.X_OK))
 
     def test_it_parses(self):
-        done = subprocess.run(
-            ["bash", "-n", SCRIPT], capture_output=True, text=True
-        )
+        done = subprocess.run(["bash", "-n", SCRIPT], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_it_goes_through_theme_remove(self):
@@ -86,9 +84,7 @@ class TestTheLeftoverReport(unittest.TestCase):
         # langue du poste, et passeraient ou non selon la machine.
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def test_nothing_left_is_said_plainly(self):
@@ -137,9 +133,7 @@ class TestTheMigrationOffersIt(unittest.TestCase):
     def setUp(self):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def upgrade(self, lst_theme, answer):
@@ -207,9 +201,7 @@ class TestTheMigrationOffersIt(unittest.TestCase):
     def test_yes_runs_the_proper_uninstaller(self):
         lst_cmd, _ = self.run_prompt(["theme_technolibre"], "y")
         self.assertEqual(len(lst_cmd), 1)
-        self.assertIn(
-            "uninstall_addons_theme.sh db theme_technolibre", lst_cmd[0]
-        )
+        self.assertIn("uninstall_addons_theme.sh db theme_technolibre", lst_cmd[0])
 
     def test_every_theme_is_offered_together(self):
         lst_cmd, _ = self.run_prompt(["theme_a", "theme_b"], "Y")
@@ -252,9 +244,7 @@ class TestKeepOrDeleteTheLeftovers(unittest.TestCase):
     def setUp(self):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
         self.rows = ["1201|/theme_x/static/a.scss|2021-03-04"]
         self.saved = []
@@ -264,12 +254,10 @@ class TestKeepOrDeleteTheLeftovers(unittest.TestCase):
         theme_leftover.backup_attachments = lambda db, th, rows, fs=None: (
             self.saved.append(rows) or ["/tmp/x"]
         )
-        theme_leftover.delete_attachments = (
-            lambda db, rows, cfg="./config.conf": (
-                self.deleted.append(rows),
-                (0, "ok"),
-            )[1]
-        )
+        theme_leftover.delete_attachments = lambda db, rows, cfg="./config.conf": (
+            self.deleted.append(rows),
+            (0, "ok"),
+        )[1]
         self.addCleanup(
             setattr,
             theme_leftover,
@@ -310,8 +298,9 @@ class TestKeepOrDeleteTheLeftovers(unittest.TestCase):
         self.assertEqual(len(self.deleted), 1)
 
     def test_a_failed_deletion_says_nothing_was_removed(self):
-        theme_leftover.delete_attachments = (
-            lambda db, rows, cfg="./config.conf": (1, "boom")
+        theme_leftover.delete_attachments = lambda db, rows, cfg="./config.conf": (
+            1,
+            "boom",
         )
         done, text = self.run_prompt("d")
         self.assertFalse(done)
@@ -461,9 +450,7 @@ class TestTheMisleadingErrorCode(unittest.TestCase):
 
         source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
         avant = source[: source.index("check_cow_views.py")]
-        terminal = max(
-            avant.rfind("run_on_terminal("), avant.rfind("run_captured(")
-        )
+        terminal = max(avant.rfind("run_on_terminal("), avant.rfind("run_captured("))
         self.assertGreater(terminal, avant.rfind("todo_upgrade_execute("))
 
 

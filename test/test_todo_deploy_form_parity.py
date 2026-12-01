@@ -244,9 +244,7 @@ class TestLesDeuxEcrans(unittest.TestCase):
                 if action in ("history", "undo", "redo")
             }
         self.assertEqual(touches["QEMU/KVM"], touches["Proxmox"])
-        self.assertEqual(
-            {"history", "undo", "redo"}, set(touches["Proxmox"].values())
-        )
+        self.assertEqual({"history", "undo", "redo"}, set(touches["Proxmox"].values()))
 
     def test_parallelism_follows_the_host_on_both_screens(self):
         # L'écran Proxmox plafonnait à quatre choix et en proposait UN, quel
@@ -277,9 +275,7 @@ class TestCeQueLeBureauChange(unittest.TestCase):
         from script.todo.proxmox_deploy_form import run_proxmox_form
 
         todo = todo_muet()
-        vu = releve(
-            run_proxmox_form, contexte_proxmox(todo), gestes=self._bureau()
-        )
+        vu = releve(run_proxmox_form, contexte_proxmox(todo), gestes=self._bureau())
         # Sans suffixe, une VM graphique et sa jumelle serveur portent le même
         # nom : la seconde est signalée « existe déjà » et ignorée.
         self.assertTrue(vu["noms"][0].endswith("-gnome"), vu["noms"])
@@ -385,9 +381,7 @@ class TestLeFuseauDUneVmProxmox(unittest.TestCase):
     def test_a_free_value_is_quoted(self):
         # La liste laisse la saisie libre : ce qui en sort part dans une
         # commande distante, donc il est cité.
-        self.assertIn(
-            "'a b; rm -rf /'", self._pose({"timezone": "a b; rm -rf /"})
-        )
+        self.assertIn("'a b; rm -rf /'", self._pose({"timezone": "a b; rm -rf /"}))
 
     def test_no_timezone_means_no_command(self):
         self.assertEqual(self._pose({}), "")

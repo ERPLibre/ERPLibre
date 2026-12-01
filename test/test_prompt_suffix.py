@@ -73,9 +73,7 @@ def _invites():
                 continue
             suffixe = None
             for mot in noeud.keywords:
-                if mot.arg == "prompt_suffix" and isinstance(
-                    mot.value, ast.Constant
-                ):
+                if mot.arg == "prompt_suffix" and isinstance(mot.value, ast.Constant):
                     suffixe = mot.value.value
             ou = f"{chemin.relative_to(RACINE)}:{noeud.lineno}"
             trouves.append((ou, cle, suffixe))

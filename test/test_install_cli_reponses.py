@@ -166,9 +166,7 @@ class TestManquantes(unittest.TestCase):
 
 class TestPreparer(unittest.TestCase):
     def preparer(self, argv, mise=False, **env):
-        with unittest.mock.patch.object(
-            ni, "mise_requis", lambda environ: mise
-        ):
+        with unittest.mock.patch.object(ni, "mise_requis", lambda environ: mise):
             return ni.preparer(argv, environnement(**env))
 
     def test_hors_mode_aucune_erreur(self):
@@ -185,9 +183,7 @@ class TestPreparer(unittest.TestCase):
         argv = ["--non-interactive", "--target", "q", "--system", "no"]
         erreurs = self.preparer(argv, mise=True)[2]
         self.assertTrue(any("--mise" in e for e in erreurs))
-        self.assertEqual(
-            self.preparer(argv + ["--mise", "no"], mise=True)[2], []
-        )
+        self.assertEqual(self.preparer(argv + ["--mise", "no"], mise=True)[2], [])
 
     def test_verifier_rend_2_et_nomme_les_options(self):
         sortie = io.StringIO()
@@ -202,9 +198,7 @@ class TestPreparer(unittest.TestCase):
 
 class TestMiseRequis(unittest.TestCase):
     def test_pyenv_impose_ne_demande_rien(self):
-        self.assertFalse(
-            ni.mise_requis(environnement(EL_PYTHON_PROVIDER="pyenv"))
-        )
+        self.assertFalse(ni.mise_requis(environnement(EL_PYTHON_PROVIDER="pyenv")))
 
     def test_mise_introuvable(self):
         with tempfile.TemporaryDirectory() as home:
@@ -242,9 +236,7 @@ class TestInstallSh(unittest.TestCase):
             cible.parent.mkdir(parents=True, exist_ok=True)
             cible.write_bytes((RACINE / fichier).read_bytes())
         (self.racine / "conf").mkdir()
-        (self.racine / "conf/python-erplibre-venv").write_text(
-            ".venv.absent\n"
-        )
+        (self.racine / "conf/python-erplibre-venv").write_text(".venv.absent\n")
         (self.racine / "conf/python-erplibre-version").write_text("99.0.0\n")
         amorce = self.racine / "script/todo/source_todo.sh"
         amorce.write_text(
@@ -339,9 +331,7 @@ class TestPointsDEntreeTodo(unittest.TestCase):
 
 class TestCibleMake(unittest.TestCase):
     def test_cible_make(self):
-        texte = (RACINE / "conf/make.installation.Makefile").read_text(
-            encoding="utf-8"
-        )
+        texte = (RACINE / "conf/make.installation.Makefile").read_text(encoding="utf-8")
         self.assertIn("install_non_interactive:", texte)
         self.assertIn("./todo.sh install --non-interactive", texte)
         self.assertIn("env -u EL_FREEZE", texte)

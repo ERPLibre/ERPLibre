@@ -72,9 +72,7 @@ class CowCase(unittest.TestCase):
     """Langue anglaise, sortie capturée, et aucun psql réel possible."""
 
     def setUp(self):
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
         garde = mock.patch(
             "subprocess.run",
@@ -102,9 +100,7 @@ class CowCase(unittest.TestCase):
         sortie = io.StringIO()
         pile = contextlib.ExitStack()
         if argv is not None:
-            pile.enter_context(
-                mock.patch.object(sys, "argv", ["outil"] + list(argv))
-            )
+            pile.enter_context(mock.patch.object(sys, "argv", ["outil"] + list(argv)))
         with pile, contextlib.redirect_stdout(sortie):
             valeur = fonction(*args)
         return valeur, sortie.getvalue()
@@ -140,9 +136,7 @@ class TestLesEnveloppesPsql(CowCase):
         self.subprocess_run.return_value = psql_termine(stdout="42\n")
         for module in self.MODULES:
             with self.subTest(module=module.__name__):
-                self.assertEqual(
-                    "42", self.appeler(module, "SELECT 1").strip()
-                )
+                self.assertEqual("42", self.appeler(module, "SELECT 1").strip())
                 commande = self.subprocess_run.call_args[0][0]
                 self.assertEqual(commande[0], "psql")
                 self.assertEqual(commande[commande.index("-d") + 1], BASE)
@@ -168,9 +162,7 @@ class TestLaFormeDeLArch(CowCase):
 
     def test_data_et_xpath_sont_des_specs(self):
         """Une racine <data> ou <xpath> est une spec d'héritage."""
-        self.assertTrue(
-            check.arch_is_inheritance_spec("<data><xpath/></data>")
-        )
+        self.assertTrue(check.arch_is_inheritance_spec("<data><xpath/></data>"))
         self.assertTrue(
             check.arch_is_inheritance_spec("<XPath expr='//a' position='x'/>")
         )
@@ -209,9 +201,7 @@ class TestLaFormeDeLArch(CowCase):
             check.arch_is_inheritance_spec(json.dumps({"en_US": "<data/>"}))
         )
         self.assertFalse(
-            check.arch_is_inheritance_spec(
-                json.dumps({"fr_CA": "<t t-name='x'/>"})
-            )
+            check.arch_is_inheritance_spec(json.dumps({"fr_CA": "<t t-name='x'/>"}))
         )
 
     def test_un_jsonb_tronque_se_lit_quand_meme(self):
@@ -258,9 +248,7 @@ class TestLesSourcesDeLaCible(CowCase):
     def setUp(self):
         super().setUp()
         self.cible = self.dossier()
-        self.ecrire(
-            self.cible, "odoo/addons/website/views/demo.xml", self.VUES
-        )
+        self.ecrire(self.cible, "odoo/addons/website/views/demo.xml", self.VUES)
         self.module = os.path.join(self.cible, "odoo", "addons", "website")
 
     def test_un_module_se_trouve_dans_les_trois_dispositions(self):
@@ -268,9 +256,7 @@ class TestLesSourcesDeLaCible(CowCase):
         addons/<dépôt>, et rend None pour un module absent."""
         self.ecrire(self.cible, "odoo/odoo/addons/base/__init__.py", "")
         self.ecrire(self.cible, "addons/demo_repo/demo_mod/__init__.py", "")
-        self.assertEqual(
-            check.find_module_dir(self.cible, "website"), self.module
-        )
+        self.assertEqual(check.find_module_dir(self.cible, "website"), self.module)
         self.assertTrue(
             check.find_module_dir(self.cible, "base").endswith(
                 os.path.join("odoo", "odoo", "addons", "base")
@@ -390,12 +376,8 @@ class TestLeRelevePsqlDesCopies(CowCase):
 
     def test_installed_modules_lit_une_ligne_par_module(self):
         """Les lignes vides de psql ne deviennent pas des modules."""
-        with mock.patch.object(
-            check, "run_sql", return_value="website\n\n base \n"
-        ):
-            self.assertEqual(
-                ["website", "base"], check.installed_modules(BASE)
-            )
+        with mock.patch.object(check, "run_sql", return_value="website\n\n base \n"):
+            self.assertEqual(["website", "base"], check.installed_modules(BASE))
 
 
 class TestLeTriDesCopies(CowCase):
@@ -449,9 +431,7 @@ class TestLeTriDesCopies(CowCase):
 
     def test_des_specs_pour_une_cible_racine_sont_a_risque(self):
         """La cible est une vue racine et la copie porte des specs."""
-        risque, _, _ = self.trier(
-            [(4, "website.layout", "extension", "1", "<data/>")]
-        )
+        risque, _, _ = self.trier([(4, "website.layout", "extension", "1", "<data/>")])
         self.assertEqual(
             "target is a root view, copy holds inheritance specs",
             risque[0][5],
@@ -520,9 +500,7 @@ class TestLeRapportDeCheck(CowCase):
                 "analyse",
                 return_value=(list(a_risque), list(absents), list(sans)),
             ),
-            mock.patch.object(
-                check, "will_not_render", return_value=list(rendu)
-            ),
+            mock.patch.object(check, "will_not_render", return_value=list(rendu)),
         ):
             return self.lancer(check.main, argv=argv)
 
@@ -550,9 +528,7 @@ class TestLeRapportDeCheck(CowCase):
         )
         self.assertEqual(1, code)
         self.assertIn("id=3 website=1 website.frontend", texte)
-        self.assertIn(
-            f"neutralize_cow_views.py -d {BASE} -t {cible} --apply", texte
-        )
+        self.assertIn(f"neutralize_cow_views.py -d {BASE} -t {cible} --apply", texte)
         self.assertIn(f"cow_drift.py -d {BASE} -t {cible} --shape", texte)
 
     def test_une_copie_qui_ne_rendra_pas_suffit_a_rendre_1(self):
@@ -570,9 +546,7 @@ class TestLeRapportDeCheck(CowCase):
         cible = self.dossier()
         sans = [(9, "website.demo_page", "primary", 1)]
         _code, court = self.lancer_main(["-d", BASE, "-t", cible], sans=sans)
-        _code, long_ = self.lancer_main(
-            ["-d", BASE, "-t", cible, "-v"], sans=sans
-        )
+        _code, long_ = self.lancer_main(["-d", BASE, "-t", cible, "-v"], sans=sans)
         self.assertNotIn("website.demo_page", court)
         self.assertIn("Use -v", court)
         self.assertIn("id=9 website=1 website.demo_page", long_)
@@ -645,9 +619,7 @@ class TestLesRequetesDeDrift(CowCase):
 
     def test_fetch_arch_force_un_id_entier(self):
         """L'id est converti en entier avant d'entrer dans la requête."""
-        with mock.patch.object(
-            drift, "run_psql", return_value="<t/>\n"
-        ) as psql:
+        with mock.patch.object(drift, "run_psql", return_value="<t/>\n") as psql:
             drift.fetch_arch(BASE, "15")
         self.assertIn("WHERE id = 15;", psql.call_args[0][1])
         with self.assertRaises(ValueError):
@@ -664,9 +636,7 @@ class TestLesRequetesDeDrift(CowCase):
             with self.subTest(sortie=sortie):
                 with mock.patch.object(drift, "run_psql", return_value=sortie):
                     self.assertEqual(attendu, drift.database_version_dir(BASE))
-        with mock.patch.object(
-            drift, "run_psql", side_effect=RuntimeError("down")
-        ):
+        with mock.patch.object(drift, "run_psql", side_effect=RuntimeError("down")):
             self.assertIsNone(drift.database_version_dir(BASE))
 
 
@@ -730,9 +700,7 @@ def constat(**kw):
 class TestLeRenduDeDrift(CowCase):
     def test_le_diff_compte_ce_que_la_copie_ajoute_et_retire(self):
         """Le diff nomme les deux vues et compte les lignes de chaque côté."""
-        texte = drift.render_diff(
-            constat(copy_arch="<t>\n<a/>\n<b/>\n<d/>\n</t>")
-        )
+        texte = drift.render_diff(constat(copy_arch="<t>\n<a/>\n<b/>\n<d/>\n</t>"))
         self.assertIn("module id=3", texte)
         self.assertIn("copy id=21", texte)
         self.assertIn("2 line(s) added, 1 removed", texte)
@@ -782,9 +750,7 @@ class TestLeRenduDeDrift(CowCase):
             '    <field name="inherit_id" ref="web.frontend_layout"/>\n'
             '    <field name="arch" type="xml">'
         )
-        texte = drift.render_shape(
-            constat(decl_target=("v13/website/v.xml", extrait))
-        )
+        texte = drift.render_shape(constat(decl_target=("v13/website/v.xml", extrait)))
         cible = texte.split("<!-- odoo13.0 -->")[1]
         self.assertIn("-> inheritance specs (needs inherit_id)", cible)
 
@@ -815,19 +781,13 @@ class TestLaCollecteDeDrift(CowCase):
         with (
             mock.patch.object(drift, "analyse", return_value=(risque, [], [])),
             mock.patch.object(drift, "run_psql", side_effect=self.faux_psql),
-            mock.patch.object(
-                drift, "declaration", side_effect=lambda v, k: (v, k)
-            ),
+            mock.patch.object(drift, "declaration", side_effect=lambda v, k: (v, k)),
         ):
             (seul,) = drift.collect(BASE, "odoo13.0")
         self.assertEqual("<t>copie</t>\n", seul["copy_arch"])
-        self.assertEqual(
-            (3, "<t>module</t>"), (seul["module_id"], seul["module_arch"])
-        )
+        self.assertEqual((3, "<t>module</t>"), (seul["module_id"], seul["module_arch"]))
         self.assertEqual("odoo12.0", seul["current_version"])
-        self.assertEqual(
-            ("odoo12.0", "website.frontend"), seul["decl_current"]
-        )
+        self.assertEqual(("odoo12.0", "website.frontend"), seul["decl_current"])
         self.assertEqual(("odoo13.0", "website.frontend"), seul["decl_target"])
 
     def test_sans_version_courante_rien_n_est_lu_dans_les_sources(self):
@@ -860,9 +820,7 @@ class TestLeMainDeDrift(CowCase):
         with mock.patch.object(
             drift, "collect", side_effect=RuntimeError("Query failed")
         ):
-            code, texte = self.lancer(
-                drift.main, ["-d", BASE, "-t", self.dossier()]
-            )
+            code, texte = self.lancer(drift.main, ["-d", BASE, "-t", self.dossier()])
         self.assertEqual(2, code)
         self.assertIn("❌ Query failed", texte)
 
@@ -870,9 +828,7 @@ class TestLeMainDeDrift(CowCase):
         """1 avec des constats, 0 sans ; --shape imprime les déclarations."""
         cible = self.dossier()
         with mock.patch.object(drift, "collect", return_value=[constat()]):
-            code, texte = self.lancer(
-                drift.main, ["-d", BASE, "-t", cible, "--shape"]
-            )
+            code, texte = self.lancer(drift.main, ["-d", BASE, "-t", cible, "--shape"])
         self.assertEqual(1, code)
         self.assertIn("<!-- odoo13.0 -->", texte)
         with mock.patch.object(drift, "collect", return_value=[]):
@@ -938,8 +894,7 @@ class PsqlSqlite:
 
     def etat(self):
         return {
-            i: (k, bool(a))
-            for i, k, a in self.db.execute("SELECT * FROM ir_ui_view")
+            i: (k, bool(a)) for i, k, a in self.db.execute("SELECT * FROM ir_ui_view")
         }
 
 
@@ -956,9 +911,7 @@ class TestNeutraliserEtRestaurer(CowCase):
             ]
         )
         self.addCleanup(self.psql.db.close)
-        patch = mock.patch.object(
-            neutralize, "run_psql", side_effect=self.psql
-        )
+        patch = mock.patch.object(neutralize, "run_psql", side_effect=self.psql)
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -975,9 +928,7 @@ class TestNeutraliserEtRestaurer(CowCase):
         """Une vue déjà préfixée est sautée : rien n'est compté."""
         neutralize.neutralize(BASE, [1], self.PREFIXE)
         self.assertEqual(0, neutralize.neutralize(BASE, [1], self.PREFIXE))
-        self.assertEqual(
-            f"{self.PREFIXE}.website.layout", self.psql.etat()[1][0]
-        )
+        self.assertEqual(f"{self.PREFIXE}.website.layout", self.psql.etat()[1][0])
 
     def test_une_liste_vide_n_interroge_pas_la_base(self):
         """Sans id, aucune requête : un `IN ()` vide serait une erreur SQL."""
@@ -1006,9 +957,7 @@ class TestLaListeDesArchives(CowCase):
         """id, clé sans préfixe, site (None si vide), actif et taille ; une
         ligne incomplète est ignorée."""
         sortie = "41|website.layout|1|f|1200\n42|website.x||t|\n\n43|incomplet"
-        with mock.patch.object(
-            neutralize, "run_psql", return_value=sortie
-        ) as psql:
+        with mock.patch.object(neutralize, "run_psql", return_value=sortie) as psql:
             lignes = neutralize.list_archived(BASE, "zz_demo")
         self.assertEqual(
             [
@@ -1055,9 +1004,7 @@ class TestLeMainDeNeutralize(CowCase):
 
     def test_apply_neutralise_les_ids_a_risque(self):
         """--apply passe les ids à risque et le préfixe choisi, puis rend 0."""
-        with mock.patch.object(
-            neutralize, "neutralize", return_value=1
-        ) as ecrire:
+        with mock.patch.object(neutralize, "neutralize", return_value=1) as ecrire:
             code, texte = self.lancer_main(
                 [
                     "-d",
@@ -1096,9 +1043,7 @@ class TestLeMainDeNeutralize(CowCase):
         """--restore rend le compte ; --list décrit chaque archive, ou dit
         qu'il n'y en a aucune."""
         with mock.patch.object(neutralize, "restore", return_value=3):
-            code, texte = self.lancer(
-                neutralize.main, argv=["-d", BASE, "--restore"]
-            )
+            code, texte = self.lancer(neutralize.main, argv=["-d", BASE, "--restore"])
         self.assertEqual((0, True), (code, "3 COW view(s) restored" in texte))
         archive = {
             "id": 41,
@@ -1107,18 +1052,12 @@ class TestLeMainDeNeutralize(CowCase):
             "active": False,
             "arch_bytes": 9,
         }
-        with mock.patch.object(
-            neutralize, "list_archived", return_value=[archive]
-        ):
-            code, texte = self.lancer(
-                neutralize.main, argv=["-d", BASE, "--list"]
-            )
+        with mock.patch.object(neutralize, "list_archived", return_value=[archive]):
+            code, texte = self.lancer(neutralize.main, argv=["-d", BASE, "--list"])
         self.assertEqual(0, code)
         self.assertIn("id=41 website=- website.layout (inactive, 9 B)", texte)
         with mock.patch.object(neutralize, "list_archived", return_value=[]):
-            _code, texte = self.lancer(
-                neutralize.main, argv=["-d", BASE, "--list"]
-            )
+            _code, texte = self.lancer(neutralize.main, argv=["-d", BASE, "--list"])
         self.assertIn("No view with this prefix", texte)
 
     def test_une_base_injoignable_rend_2_sans_trace(self):
@@ -1126,9 +1065,7 @@ class TestLeMainDeNeutralize(CowCase):
         with mock.patch.object(
             neutralize, "restore", side_effect=RuntimeError("Query failed")
         ):
-            code, texte = self.lancer(
-                neutralize.main, argv=["-d", BASE, "--restore"]
-            )
+            code, texte = self.lancer(neutralize.main, argv=["-d", BASE, "--restore"])
         self.assertEqual(2, code)
         self.assertIn("❌ Query failed", texte)
 
@@ -1192,12 +1129,8 @@ class TestLaResolution(CowCase):
 
     def test_un_xpath_resout_ou_non(self):
         """Vrai si l'expression trouve un nœud, faux sinon."""
-        self.assertTrue(
-            reset.resolve(self.etree, ARCH_MODULE, "//script[@id]")
-        )
-        self.assertFalse(
-            reset.resolve(self.etree, ARCH_COPIE, "//script[@id]")
-        )
+        self.assertTrue(reset.resolve(self.etree, ARCH_MODULE, "//script[@id]"))
+        self.assertFalse(reset.resolve(self.etree, ARCH_COPIE, "//script[@id]"))
 
     def test_ce_qui_ne_s_evalue_pas_n_invente_pas_de_rupture(self):
         """Une arch illisible ou un xpath invalide comptent comme résolus."""
@@ -1216,9 +1149,7 @@ class TestLaDeriveDifferentielle(CowCase):
     """`reset_stale_cow_views.analyse` compare la copie à sa jumelle."""
 
     def analyser(self, *lignes):
-        with mock.patch.object(
-            reset, "fetch_views", return_value=parc(*lignes)
-        ):
+        with mock.patch.object(reset, "fetch_views", return_value=parc(*lignes)):
             return reset.analyse(BASE)
 
     def test_un_ancrage_perdu_par_la_copie_est_signale(self):
@@ -1229,9 +1160,7 @@ class TestLaDeriveDifferentielle(CowCase):
             vue(3, "demo.child", ARCH_ENFANT, inherit_id=2),
         )
         self.assertEqual((2, 1), (copie["id"], jumelle["id"]))
-        self.assertEqual(
-            [(3, "//script[@id='web.layout.odooscript']")], casses
-        )
+        self.assertEqual([(3, "//script[@id='web.layout.odooscript']")], casses)
 
     def test_un_ancrage_venu_d_un_ancetre_n_est_pas_une_derive(self):
         """L'xpath ne résout ni dans la jumelle ni dans la copie : il vise
@@ -1295,9 +1224,7 @@ class TestLaSauvegardeEtLaRemise(CowCase):
         copie = vue(2, "website.layout", ARCH_COPIE, website_id=1)
         chemin = reset.backup(BASE, copie, dossier)
         self.assertEqual(dossier, os.path.dirname(chemin))
-        self.assertTrue(
-            os.path.basename(chemin).startswith("website.layout_2_")
-        )
+        self.assertTrue(os.path.basename(chemin).startswith("website.layout_2_"))
         with open(chemin, encoding="utf-8") as handle:
             contenu = json.load(handle)
         self.assertEqual(
@@ -1428,9 +1355,7 @@ class TestLeMainDeReset(CowCase):
                     "--reset", "website.layout", "--reset", cle, "--apply"
                 )
                 self.assertEqual(2, code)
-        self.assertTrue(
-            any("c.id = 2 AND m.id = 1" in sql for sql in self.updates())
-        )
+        self.assertTrue(any("c.id = 2 AND m.id = 1" in sql for sql in self.updates()))
 
     @unittest.expectedFailure
     def test_tui_seul_ouvre_le_plein_ecran(self):
@@ -1480,9 +1405,7 @@ class TestLeReleve(CowCase):
         psql, appels = psql_releve([], colonnes=("id", "key", "mode"))
         with mock.patch.object(snapshot, "run_psql", side_effect=psql):
             self.assertEqual([], snapshot.collect(BASE))
-        self.assertIn(
-            "SELECT id, key, mode, arch_db::text AS arch_db", appels[1]
-        )
+        self.assertIn("SELECT id, key, mode, arch_db::text AS arch_db", appels[1])
         self.assertNotIn("arch_updated", appels[1])
 
     def test_chaque_vue_recoit_l_empreinte_et_la_taille_de_son_arch(self):
@@ -1500,9 +1423,7 @@ class TestLeReleve(CowCase):
             hashlib.md5("<t>é</t>".encode("utf-8")).hexdigest(),
             vues[0]["arch_md5"],
         )
-        self.assertEqual(
-            (8, "<t>é</t>"), (vues[0]["arch_len"], vues[0]["arch_db"])
-        )
+        self.assertEqual((8, "<t>é</t>"), (vues[0]["arch_len"], vues[0]["arch_db"]))
         self.assertEqual((0, ""), (vues[1]["arch_len"], vues[1]["arch_db"]))
 
     def test_save_ecrit_le_releve_sous_son_etiquette(self):
@@ -1511,9 +1432,7 @@ class TestLeReleve(CowCase):
         dossier = os.path.join(self.dossier(), "releves")
         psql, _ = psql_releve([{"id": 1, "key": "k", "arch_db": "<t/>"}])
         with mock.patch.object(snapshot, "run_psql", side_effect=psql):
-            chemin, texte = self.lancer(
-                snapshot.save, BASE, "avant_13", dossier
-            )
+            chemin, texte = self.lancer(snapshot.save, BASE, "avant_13", dossier)
         self.assertEqual(os.path.join(dossier, "avant_13.json"), chemin)
         with open(chemin, encoding="utf-8") as handle:
             contenu = json.load(handle)
@@ -1600,9 +1519,7 @@ class TestLaComparaisonDesReleves(CowCase):
                     [{"id": 1, "key": "website.demo", "arch_db": stockee}]
                 )[0],
             ):
-                chemins.append(
-                    self.lancer(snapshot.save, BASE, nom, dossier)[0]
-                )
+                chemins.append(self.lancer(snapshot.save, BASE, nom, dossier)[0])
         _code, texte = self.lancer(snapshot.diff, *chemins)
         self.assertNotIn("arch rewritten", texte)
 
@@ -1611,9 +1528,7 @@ class TestLaComparaisonDesReleves(CowCase):
         est refusé par argparse."""
         dossier = self.dossier()
         chemin = self.releve(dossier, "seul", [self.v(1)])
-        code, texte = self.lancer(
-            snapshot.main, argv=["--diff", chemin, chemin]
-        )
+        code, texte = self.lancer(snapshot.main, argv=["--diff", chemin, chemin])
         self.assertEqual(0, code)
         self.assertIn("No change", texte)
         with self.assertRaises(SystemExit) as ctx:

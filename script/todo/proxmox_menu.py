@@ -217,10 +217,7 @@ class ProxmoxMenuMixin:
 
         Le script du dépôt, poussé par le tube : il est autonome, donc
         « bash -s » suffit et il n'y a rien à copier d'abord."""
-        return (
-            f"cat {self.PVE_INSTALL_SCRIPT} | "
-            f"ssh {host['target']} sudo bash -s"
-        )
+        return f"cat {self.PVE_INSTALL_SCRIPT} | ssh {host['target']} sudo bash -s"
 
     def _pve_add_hostkey(self, host):
         """Enregistre la clé d'hôte, après accord explicite.
@@ -255,9 +252,7 @@ class ProxmoxMenuMixin:
         chemin = os.path.expanduser("~/.ssh/known_hosts")
         os.makedirs(os.path.dirname(chemin), exist_ok=True)
         with open(chemin, "a", encoding="utf-8") as fh:
-            fh.write(
-                res.stdout if res.stdout.endswith("\n") else res.stdout + "\n"
-            )
+            fh.write(res.stdout if res.stdout.endswith("\n") else res.stdout + "\n")
         lignes = len(res.stdout.strip().splitlines())
         print(f"  ✓ {lignes} {t('key(s) recorded in ~/.ssh/known_hosts')}")
         return True
@@ -298,15 +293,11 @@ class ProxmoxMenuMixin:
                 )
                 print(f"  → {t('Install it:')}")
                 print(f"    {self._pve_install_hint(host)}")
-                print(
-                    f"  → {t('Or redeploy the VM with the hypervisor profile.')}"
-                )
+                print(f"  → {t('Or redeploy the VM with the hypervisor profile.')}")
             else:
                 print(f"  ✗ {t('SSH does not get through:')}")
                 print(f"    {detail}")
-                print(
-                    f"  → {t('Check the address, the SSH access and pveversion.')}"
-                )
+                print(f"  → {t('Check the address, the SSH access and pveversion.')}")
             return None
         # « qm » exige les privilèges. La voie « VM QEMU locale » donne
         # l'accès d'erplibre, pas de root : il faut donc sudo, et il faut le
@@ -370,12 +361,8 @@ class ProxmoxMenuMixin:
         # compris. Sans « -J », la ligne copiée rend « no route to host » —
         # et c'est quand une étape échoue au milieu d'une réparation qu'on a
         # besoin de la rejouer à la main.
-        argv = pve.ssh_argv(
-            host, pve.wrap_privilege(remote, host.get("sudo") or "")
-        )
-        print(
-            f"\n{t('Will execute:')} " + " ".join(shlex.quote(a) for a in argv)
-        )
+        argv = pve.ssh_argv(host, pve.wrap_privilege(remote, host.get("sudo") or ""))
+        print(f"\n{t('Will execute:')} " + " ".join(shlex.quote(a) for a in argv))
 
     # Ce que « --vga virtio-gl » exige de l'hôte : le chemin qui le prouve,
     # et le nom qui sert à le poser. Les noms sont ceux des paquets, car
@@ -421,9 +408,7 @@ class ProxmoxMenuMixin:
         dites = [l.strip() for l in (sortie or "").splitlines() if l.strip()]
         if code or "FIN" not in dites:
             return False, ""
-        manque = [
-            jeton for _c, jeton in self._PVE_GPU_PIECES if jeton in dites
-        ]
+        manque = [jeton for _c, jeton in self._PVE_GPU_PIECES if jeton in dites]
         return (not manque), " ".join(manque)
 
     def _pve_vms(self):
@@ -466,10 +451,7 @@ class ProxmoxMenuMixin:
         if not vms:
             print(f"\n{t('No VM on this Proxmox host.')}")
             return
-        print(
-            f"\n{'VMID':<7} {'Nom':<30} {'État':<10} {'RAM (Mo)':>9}"
-            f" {'Disque':>10}"
-        )
+        print(f"\n{'VMID':<7} {'Nom':<30} {'État':<10} {'RAM (Mo)':>9} {'Disque':>10}")
         print("─" * 70)
         for vm in vms:
             print(
@@ -501,9 +483,7 @@ class ProxmoxMenuMixin:
             return
         print(f"\n{t('Available VMs:')}")
         for i, vm in enumerate(vms, 1):
-            print(
-                f"  [{i}] {vm['vmid']:<7} {vm['name'][:34]:<34} {vm['status']}"
-            )
+            print(f"  [{i}] {vm['vmid']:<7} {vm['name'][:34]:<34} {vm['status']}")
         print(f"  [all] {t('select all')}")
         brut = input(t("Selection (numbers, or 'all'): ")).strip().lower()
         if not brut:
@@ -557,9 +537,7 @@ class ProxmoxMenuMixin:
         for remote in commandes:
             self._pve_print_command(host, remote)
         with ThreadPoolExecutor(max_workers=self._PVE_PARALLELE) as pool:
-            resultats = pool.map(
-                lambda remote: pve.run(host, remote, 300), commandes
-            )
+            resultats = pool.map(lambda remote: pve.run(host, remote, 300), commandes)
             for vm, (code, out) in zip(choisies, resultats):
                 if out.strip():
                     print(out.rstrip())
@@ -613,9 +591,7 @@ class ProxmoxMenuMixin:
         """Taille du ballon en Mio, None si illisible."""
         from script.proxmox import proxmox_deploy as pve
 
-        code, out = self._pve_show(
-            pve.balloon_status_cmd(node, vmid), quiet=True
-        )
+        code, out = self._pve_show(pve.balloon_status_cmd(node, vmid), quiet=True)
         return pve.balloon_actual_mib(out) if code == 0 else None
 
     def _pve_balloon_probe(self, node, vmid):
@@ -628,9 +604,7 @@ class ProxmoxMenuMixin:
         from script.proxmox import proxmox_deploy as pve
         from script.todo import qemu_hardware as hw
 
-        code, out = self._pve_show(
-            pve.balloon_probe_cmd(node, vmid), quiet=True
-        )
+        code, out = self._pve_show(pve.balloon_probe_cmd(node, vmid), quiet=True)
         sonde = pve.parse_balloon_probe(out) if code == 0 else {}
         statut = sonde.get("status") or {}
         if not statut:
@@ -675,9 +649,7 @@ class ProxmoxMenuMixin:
             )
         attente = self._pve_pending_memory(node, vmid)
         if attente:
-            texte = t(
-                "Proxmox keeps this memory value pending, for the next start:"
-            )
+            texte = t("Proxmox keeps this memory value pending, for the next start:")
             print(f"  ⚠ {texte} {hw.fmt_mib(attente)}")
             annuler = pve.memory_revert_cmd(node, vmid)
             if self._is_yes(
@@ -764,13 +736,10 @@ class ProxmoxMenuMixin:
             refus = hw.pve_balloon_refusal(view, vmid, now)
             if refus:
                 print(f"  ⚠ {refus}")
-                if not view["hotplug"] or hw.pve_hotplug_refusal(
-                    view, vmid, now
-                ):
+                if not view["hotplug"] or hw.pve_hotplug_refusal(view, vmid, now):
                     continue
                 texte = t(
-                    "only a raise above the RAM max goes through, by memory"
-                    " hotplug"
+                    "only a raise above the RAM max goes through, by memory hotplug"
                 )
                 print(f"  ⚠ {texte}")
             want = hw.parse_ram(input(f"  {t('New RAM (e.g. 6G):')} "))
@@ -803,9 +772,7 @@ class ProxmoxMenuMixin:
             self._qemu_balloon_follow(
                 nom,
                 plan["target_mib"],
-                read_actual=lambda n=node, v=vmid: self._pve_balloon_actual(
-                    n, v
-                ),
+                read_actual=lambda n=node, v=vmid: self._pve_balloon_actual(n, v),
             )
 
     def _pve_vm_ip(self):
@@ -851,9 +818,7 @@ class ProxmoxMenuMixin:
             shlex.quote(a)
             for a in pve.ssh_argv(
                 host,
-                pve.wrap_privilege(
-                    pve.console_cmd(vm["vmid"]), host.get("sudo") or ""
-                ),
+                pve.wrap_privilege(pve.console_cmd(vm["vmid"]), host.get("sudo") or ""),
                 tty=True,
             )
         )
@@ -929,9 +894,7 @@ class ProxmoxMenuMixin:
         proxmox_deploy.parse_hardware_usb), ou None quand pvesh échoue."""
         from script.proxmox import proxmox_deploy as pve
 
-        code, out = self._pve_show(
-            pve.usb_list_cmd(self._pve_node_name()), quiet=True
-        )
+        code, out = self._pve_show(pve.usb_list_cmd(self._pve_node_name()), quiet=True)
         return None if code else pve.parse_hardware_usb(out)
 
     def _pve_usb_hostdev(self, valeur):
@@ -1005,9 +968,7 @@ class ProxmoxMenuMixin:
         )
         print(f"\n  ℹ {avis}")
         while True:
-            code, cfg = self._pve_show(
-                f"qm config {int(vm['vmid'])}", quiet=True
-            )
+            code, cfg = self._pve_show(f"qm config {int(vm['vmid'])}", quiet=True)
             if code:
                 print(f"  ⚠ {t('exit code')} {code}")
                 return
@@ -1063,8 +1024,7 @@ class ProxmoxMenuMixin:
         deja = pve.usb_slots_for(ports, selecteur)
         if deja:
             print(
-                f"\n  ✓ {t('Already in this Proxmox VM:')}"
-                f" usb{deja[0]} ({selecteur})"
+                f"\n  ✓ {t('Already in this Proxmox VM:')} usb{deja[0]} ({selecteur})"
             )
             return
         hote = self._pve_host(ask=False) or {}
@@ -1148,12 +1108,8 @@ class ProxmoxMenuMixin:
         hote = self._pve_host(ask=False) or {}
         if not hote:
             return
-        display = os.environ.get("DISPLAY") or os.environ.get(
-            "WAYLAND_DISPLAY"
-        )
-        decks = [
-            d for d in (self._qemu_usb_host_devices() or []) if d["is_deck"]
-        ]
+        display = os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+        decks = [d for d in (self._qemu_usb_host_devices() or []) if d["is_deck"]]
         if not decks:
             avis = t(
                 "No Stream Deck plugged into this workstation: one plugged in"
@@ -1185,12 +1141,8 @@ class ProxmoxMenuMixin:
             arrete = self._qemu_usb_deck_conflict()
             if arrete is None:
                 return
-        if not self._qemu_ensure_virt_viewer() or not shutil.which(
-            "remote-viewer"
-        ):
-            print(
-                f"  ⚠ {t('remote-viewer is missing (package virt-viewer).')}"
-            )
+        if not self._qemu_ensure_virt_viewer() or not shutil.which("remote-viewer"):
+            print(f"  ⚠ {t('remote-viewer is missing (package virt-viewer).')}")
             return
         port = self._pve_spice_tunnel(hote)
         if port is None:
@@ -1256,14 +1208,11 @@ class ProxmoxMenuMixin:
         vmid = int(vm["vmid"])
         _c, etat = self._pve_show(f"qm status {vmid}", quiet=True)
         if re.search(r"^status:\s*running\b", etat or "", re.M):
-            code, cur = self._pve_show(
-                pve.config_current_cmd(vmid), quiet=True
-            )
+            code, cur = self._pve_show(pve.config_current_cmd(vmid), quiet=True)
             if code == 0 and pve.spice_ready(cur):
                 return True
             avis = t(
-                "The running VM does not use SPICE redirection yet: it needs"
-                " a restart."
+                "The running VM does not use SPICE redirection yet: it needs a restart."
             )
             print(f"\n  ⚠ {avis}")
             question = t("Restart the VM now (qm reboot)? (y/N): ")
@@ -1281,9 +1230,7 @@ class ProxmoxMenuMixin:
     def _pve_free_port():
         """Port TCP libre sur la boucle locale de ce poste, choisi par le
         noyau."""
-        with contextlib.closing(
-            socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        ) as s:
+        with contextlib.closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as s:
             s.bind(("127.0.0.1", 0))
             return s.getsockname()[1]
 
@@ -1306,9 +1253,7 @@ class ProxmoxMenuMixin:
         except (OSError, subprocess.SubprocessError):
             code = None
         if code != 0:
-            avis = t(
-                "The SSH tunnel to the SPICE proxy of the node did not open."
-            )
+            avis = t("The SSH tunnel to the SPICE proxy of the node did not open.")
             print(f"  ⚠ {avis}")
             return None
         return port
@@ -1321,9 +1266,7 @@ class ProxmoxMenuMixin:
         lui."""
         if self._PVE_VIEWER_LOG:
             return self._PVE_VIEWER_LOG
-        base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser(
-            "~/.cache"
-        )
+        base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
         return os.path.join(base, "erplibre", "remote-viewer.log")
 
     @staticmethod
@@ -1395,21 +1338,15 @@ class ProxmoxMenuMixin:
         fin = time.time() + attente
         mac = ""
         while True:
-            code, out = self._pve_show(
-                pve.guest_ip_cmd(vmid), timeout=30, quiet=True
-            )
+            code, out = self._pve_show(pve.guest_ip_cmd(vmid), timeout=30, quiet=True)
             ips = pve.parse_guest_ips(out) if code == 0 else []
             if ips:
                 return ips[0]
             if not mac:
-                _c, cfg = self._pve_show(
-                    f"qm config {vmid}", timeout=30, quiet=True
-                )
+                _c, cfg = self._pve_show(f"qm config {vmid}", timeout=30, quiet=True)
                 mac = pve.mac_from_config(cfg)
             if mac:
-                _c, neigh = self._pve_show(
-                    "ip -4 neigh show", timeout=30, quiet=True
-                )
+                _c, neigh = self._pve_show("ip -4 neigh show", timeout=30, quiet=True)
                 ip = pve.ip_from_neigh(neigh, mac)
                 if ip:
                     return ip
@@ -1417,9 +1354,7 @@ class ProxmoxMenuMixin:
                 return ""
             time.sleep(5)
 
-    def _pve_user_data(
-        self, mod, distro, nom, cle_locale, user="", password_hash=""
-    ):
+    def _pve_user_data(self, mod, distro, nom, cle_locale, user="", password_hash=""):
         """Le user-data du DÉPÔT pour une VM Proxmox, ou "".
 
         Le même que le chemin qemu envoie : un bloc « users: » explicite, avec
@@ -1461,17 +1396,14 @@ class ProxmoxMenuMixin:
         """Recopie la clé publique SUR l'hôte : « qm set --sshkeys » attend un
         FICHIER là-bas, pas une clé en ligne."""
         try:
-            with open(
-                os.path.expanduser(chemin_local), encoding="utf-8"
-            ) as fh:
+            with open(os.path.expanduser(chemin_local), encoding="utf-8") as fh:
                 cle = fh.read().strip()
         except OSError as exc:
             print(f"  ⚠ {t('SSH key unreadable:')} {exc}")
             return ""
         distant = "/root/.ssh/erplibre-deploy.pub"
         code, _out = self._pve_show(
-            "mkdir -p /root/.ssh && printf '%s\\n' "
-            f"{shlex.quote(cle)} > {distant}",
+            f"mkdir -p /root/.ssh && printf '%s\\n' {shlex.quote(cle)} > {distant}",
             quiet=True,
         )
         return distant if code == 0 else ""
@@ -1523,9 +1455,7 @@ class ProxmoxMenuMixin:
         if etat is None:
             etat, quoi = self._pve_cluster_state(host)
         if not etat["lu"]:
-            return [
-                f"⚠ {t('The cluster probe did not answer: cause unknown.')}"
-            ]
+            return [f"⚠ {t('The cluster probe did not answer: cause unknown.')}"]
         if etat["monte"]:
             return []
         lignes = [
@@ -1558,9 +1488,7 @@ class ProxmoxMenuMixin:
         """
         from script.proxmox import nesting
 
-        return nesting.depth_from_jumps(
-            self._ssh_jump_depth(host.get("target") or "")
-        )
+        return nesting.depth_from_jumps(self._ssh_jump_depth(host.get("target") or ""))
 
     def _pve_depth_note(self, host, cpu):
         """(cpu borné, lignes à dire). Ce que la profondeur impose.
@@ -1599,9 +1527,7 @@ class ProxmoxMenuMixin:
         """
         from script.proxmox import proxmox_deploy as pve
 
-        _c, out = pve.run(
-            dict(host, sudo=""), 'printf %s "$SSH_CONNECTION"', 20
-        )
+        _c, out = pve.run(dict(host, sudo=""), 'printf %s "$SSH_CONNECTION"', 20)
         return pve.ssh_server_ip(out)
 
     def _pve_restart_units(self, remonte):
@@ -1627,9 +1553,7 @@ class ProxmoxMenuMixin:
             if f"KO {unite}" in texte or f"SKIP {unite}" in texte:
                 if unite == "pve-cluster":
                     lignes = [
-                        ligne
-                        for ligne in texte.strip().splitlines()
-                        if ligne.strip()
+                        ligne for ligne in texte.strip().splitlines() if ligne.strip()
                     ]
                     return False, lignes[-8:]
         return True, []
@@ -1656,9 +1580,7 @@ class ProxmoxMenuMixin:
             return bool(etat["monte"])
         print(f"\n  {t('Repair it from here?')}")
         if quoi == "hosts":
-            print(
-                f"  [1] {t('freeze cloud-init, fix /etc/hosts, restart pmxcfs')}"
-            )
+            print(f"  [1] {t('freeze cloud-init, fix /etc/hosts, restart pmxcfs')}")
         else:
             print(f"  [1] {t('restart pmxcfs only (the address is fine)')}")
         print(f"  [0] {t('leave it alone')}")
@@ -1667,9 +1589,7 @@ class ProxmoxMenuMixin:
         if quoi == "hosts":
             ip = self._pve_ssh_ip(host)
             if not ip:
-                print(
-                    f"  ✗ {t('Cannot tell which address reaches this host.')}"
-                )
+                print(f"  ✗ {t('Cannot tell which address reaches this host.')}")
                 return False
             print(f"  {t('address the node will answer for')} : {ip}")
             # Le gel d'abord : sans lui la correction ne survit pas au
@@ -1709,9 +1629,7 @@ class ProxmoxMenuMixin:
         # le montage manque quand même : c'est le seul cas où le résolveur
         # peut l'expliquer.
         if quoi == "hosts":
-            print(
-                f"  {t('The address written may not be the one pmxcfs needs.')}"
-            )
+            print(f"  {t('The address written may not be the one pmxcfs needs.')}")
         return False
 
     def _pve_internal_cidr(self, host):
@@ -1847,9 +1765,7 @@ class ProxmoxMenuMixin:
             print("        address <ip-de-l-hôte>/24")
             print("        gateway <passerelle>")
             print("        bridge-ports <interface>")
-            print(
-                f"  ⚠ {t('This moves the host address: do it from a console.')}"
-            )
+            print(f"  ⚠ {t('This moves the host address: do it from a console.')}")
             return ""
         ok, lignes = self._pve_nat_ready(host) if host else (True, [])
         if not ok:
@@ -1915,9 +1831,7 @@ class ProxmoxMenuMixin:
 
         try:
             with self._qemu_sans_internet(bool(spec.get("offline"))) as coupee:
-                return self._pve_deploy_spec(
-                    host, spec, mod, dry_run, coupee=coupee
-                )
+                return self._pve_deploy_spec(host, spec, mod, dry_run, coupee=coupee)
         except _SansInternetImpossible:
             return
 
@@ -1944,9 +1858,7 @@ class ProxmoxMenuMixin:
                 distros = [d for d in distros if d in allowed]
             entries = self._qemu_catalog_entries(mod, distros, a)
             for e in entries:
-                e["name"] = self._qemu_infra_name(
-                    e["distro"], e["version"], e["arch"]
-                )
+                e["name"] = self._qemu_infra_name(e["distro"], e["version"], e["arch"])
             # Le même ordre que le formulaire QEMU/KVM : par système, puis par
             # version comparée comme un nombre.
             catalog[a] = catalog_order(entries)
@@ -1966,9 +1878,7 @@ class ProxmoxMenuMixin:
             for ligne in self._pve_cluster_reason(host, etat_pve, quoi_pve):
                 print(f"  {ligne}")
             if self._pve_offer_cluster_fix(host, etat_pve, quoi_pve):
-                _c, out = self._pve_show(
-                    "pvesm status --content images", quiet=True
-                )
+                _c, out = self._pve_show("pvesm status --content images", quiet=True)
                 stockages = pve.parse_storages(out)
         _c, out = self._pve_show("ip -o link show type bridge", quiet=True)
         ponts = pve.parse_bridges(out)
@@ -1977,9 +1887,7 @@ class ProxmoxMenuMixin:
             # question. L'écran sait aussi le faire, mais sans pouvoir
             # expliquer les deux voies ni montrer ce qu'il exécute.
             if self._pve_offer_bridge():
-                _c, out = self._pve_show(
-                    "ip -o link show type bridge", quiet=True
-                )
+                _c, out = self._pve_show("ip -o link show type bridge", quiet=True)
                 ponts = pve.parse_bridges(out)
         _c, cfg = self._pve_show("cat /etc/network/interfaces", quiet=True)
         infos = pve.parse_bridge_config(cfg)
@@ -2049,9 +1957,7 @@ class ProxmoxMenuMixin:
             # La place libre par stockage, en octets : « pvesm status » la
             # donne dans la même sortie, donc l'écran peut dire si le plan
             # rentre sans un aller-retour de plus vers l'hôte.
-            "storage_avail": {
-                s["name"]: s.get("avail") or 0 for s in stockages
-            },
+            "storage_avail": {s["name"]: s.get("avail") or 0 for s in stockages},
             "bridges": ponts,
             "bridge": pve.pick_bridge(ponts),
             "ipconfig": ipconfig,
@@ -2181,9 +2087,7 @@ class ProxmoxMenuMixin:
         # Le bureau choisit l'image Debian : la variante cloud n'a pas de
         # pilote d'affichage. Même lecture que _pve_disk_with_margin.
         bureau = bool(vm.get("desktop", spec.get("desktop")))
-        url = mod.image_url(
-            vm["distro"], code, vm["arch"], vm["version"], bureau
-        )
+        url = mod.image_url(vm["distro"], code, vm["arch"], vm["version"], bureau)
         image = mod.default_image_name(
             vm["distro"], code, vm["arch"], vm["version"], bureau
         )
@@ -2244,9 +2148,9 @@ class ProxmoxMenuMixin:
         # c'est la seule chose qui distingue une image tierce revue de
         # n'importe quel fichier servi sous la même URL.
         somme = mod.pinned_sha256(vm.get("distro") or "")
-        return [
-            pve.image_fetch_cmd(url, image, sha256=somme)
-        ] + pve.create_cmds(vm["vmid"], detail)
+        return [pve.image_fetch_cmd(url, image, sha256=somme)] + pve.create_cmds(
+            vm["vmid"], detail
+        )
 
     def _pve_deploy_spec(
         self,
@@ -2297,11 +2201,7 @@ class ProxmoxMenuMixin:
             if not valeur:
                 print(f"\n  ✗ {message}")
                 return echec
-        if (
-            not dry_run
-            and not session
-            and not self._pve_confirm_spec(host, spec)
-        ):
+        if not dry_run and not session and not self._pve_confirm_spec(host, spec):
             # Le clair posé par l'écran ne survit pas au refus.
             self._qemu_set_vm_secret(None)
             print(t("Cancelled."))
@@ -2361,8 +2261,7 @@ class ProxmoxMenuMixin:
             if ip:
                 compte = (spec.get("user") or VM_USER_DEFAULT) + "@" + ip
                 cibles_ssh[vm["name"]] = (
-                    f"ssh -J {shlex.quote(host['target'])} "
-                    f"{shlex.quote(compte)}"
+                    f"ssh -J {shlex.quote(host['target'])} {shlex.quote(compte)}"
                 )
         # Ce qui attend derrière cet écran : sans le dire, on reste devant
         # une fenêtre « terminée » sans savoir que l'installation d'ERPLibre
@@ -2634,9 +2533,7 @@ class ProxmoxMenuMixin:
             return False
         mac = self._qemu_domain_mac(nom)
         if not mac:
-            self._pve_note(
-                vm, f"  ⚠ {t('download cache: host MAC not found')} : {nom}"
-            )
+            self._pve_note(vm, f"  ⚠ {t('download cache: host MAC not found')} : {nom}")
             return False
         geste = (
             f"{shlex.quote(mod.CACHE_BIN)} --bypass-add {shlex.quote(mac)}"
@@ -2658,16 +2555,10 @@ class ProxmoxMenuMixin:
             print(f"  ⚠ {t('download cache bypass not set')} ({souci})")
             return False
         if fini.returncode:
-            print(
-                f"  ⚠ {t('download cache bypass not set')} ({fini.returncode})"
-            )
+            print(f"  ⚠ {t('download cache bypass not set')} ({fini.returncode})")
             return False
-        self._pve_note(
-            vm, f"  ✓ {t('host taken out of the download cache')} : {nom}"
-        )
-        self._pve_note(
-            vm, f"    {t('its own downloads stop being cached too.')}"
-        )
+        self._pve_note(vm, f"  ✓ {t('host taken out of the download cache')} : {nom}")
+        self._pve_note(vm, f"    {t('its own downloads stop being cached too.')}")
         return True
 
     def _qemu_domain_mac(self, nom):
@@ -2722,9 +2613,7 @@ class ProxmoxMenuMixin:
             # chaque téléchargement HTTPS échouera sur « self-signed
             # certificate in certificate chain » — plus tard, dans la VM,
             # loin d'ici. C'est pourquoi il est nommé.
-            cle = (
-                "no trust store for this distribution, its downloads will fail"
-            )
+            cle = "no trust store for this distribution, its downloads will fail"
             self._pve_note(vm, f"  ⚠ {t(cle)} : {vm.get('distro') or '?'}")
             return False
         morceaux = []
@@ -2734,14 +2623,10 @@ class ProxmoxMenuMixin:
                 f"printf '%s' {shlex.quote(contenu)} | sudo tee {q} "
                 f">/dev/null && sudo chmod {mode} {q}"
             )
-        morceaux += [
-            f"sudo sh -c {shlex.quote(c)}" for c in mod.cache_commands(args)
-        ]
+        morceaux += [f"sudo sh -c {shlex.quote(c)}" for c in mod.cache_commands(args)]
         code, _o = self._pve_ssh(cible, " && ".join(morceaux), timeout=120)
         if code:
-            print(
-                f"  ⚠ {t('download cache authority not installed')} ({code})"
-            )
+            print(f"  ⚠ {t('download cache authority not installed')} ({code})")
             return False
         self._pve_note(vm, f"  ✓ {t('download cache authority installed')}")
         return True
@@ -2877,9 +2762,7 @@ class ProxmoxMenuMixin:
             # qui annonce un dépôt absent est un guide qui ment.
             erplibre_dir=(
                 self._qemu_guide_dir(False)
-                if self._qemu_installs_erplibre(
-                    install.get("branch"), cmd_install
-                )
+                if self._qemu_installs_erplibre(install.get("branch"), cmd_install)
                 else ""
             ),
             erplibre_make=self._qemu_make_target(cmd_install),
@@ -2986,9 +2869,7 @@ class ProxmoxMenuMixin:
             # noyau avant de conclure. La note ne sert donc QUE sans suivi —
             # la voie en série, elle, s'arrête à la fin du script. L'afficher
             # dans les deux cas demanderait un redémarrage déjà fait.
-            if not spec.get("monitor", True) and self._pve_installs_proxmox(
-                vm, spec
-            ):
+            if not spec.get("monitor", True) and self._pve_installs_proxmox(vm, spec):
                 print(
                     f"      ⚠ {t('reboot it to boot the Proxmox kernel:')}"
                     f" ssh {vm.get('alias') or vm['name']} sudo reboot"
@@ -3038,8 +2919,7 @@ class ProxmoxMenuMixin:
         print(f"  {self._qemu_login_line(spec)}")
         if spec.get("keep_login_in_vm"):
             print(
-                f"  {t('Password kept in the VM, read it with:')} "
-                f"{VM_LOGIN_READ_CMD}"
+                f"  {t('Password kept in the VM, read it with:')} {VM_LOGIN_READ_CMD}"
             )
         if spec.get("install"):
             print(
@@ -3053,9 +2933,7 @@ class ProxmoxMenuMixin:
                 spec["install"].get("branch") or ""
             ):
                 print(f"  {ligne}")
-        return self._is_yes_default_yes(
-            input(f"\n{t('Deploy this VM now? (Y/n): ')}")
-        )
+        return self._is_yes_default_yes(input(f"\n{t('Deploy this VM now? (Y/n): ')}"))
 
     def _pve_after_create(
         self,
@@ -3123,9 +3001,7 @@ class ProxmoxMenuMixin:
                 print(f"\n  {t('Waiting for the VM address…')} {vm['name']}")
                 ip = self._pve_guest_ip(vm["vmid"])
             if not ip:
-                print(
-                    f"  ⚠ {vm['name']} : {t('No address yet. Try [6] later.')}"
-                )
+                print(f"  ⚠ {vm['name']} : {t('No address yet. Try [6] later.')}")
                 continue
             print(f"  ✓ {vm['name']} : {ip}")
             # Un nom qui existe DÉJÀ comme domaine local est un piège : l'alias
@@ -3160,9 +3036,7 @@ class ProxmoxMenuMixin:
                     ip,
                     identity_file=self._ssh_private_key(cle_locale),
                     proxy_jump=host["target"],
-                    also_drop=self._pve_alias_perime(
-                        vm["name"], host["target"]
-                    ),
+                    also_drop=self._pve_alias_perime(vm["name"], host["target"]),
                 )
                 alias[vm["name"]] = noms_alias[0]
                 print(f"  ✓ ~/.ssh/config : ssh {noms_alias[0]}")
@@ -3232,24 +3106,18 @@ class ProxmoxMenuMixin:
         # installe son hyperviseur, ses voisines ERPLibre. Une commande
         # unique en aurait imposé une aux deux.
         commun = (install or {}).get("cmd") or ""
-        cartes = {
-            vm["name"]: (vm.get("install_cmd") or commun) for vm in joignables
-        }
+        cartes = {vm["name"]: (vm.get("install_cmd") or commun) for vm in joignables}
         finale = cartes if self._qemu_per_vm(cartes, commun) else commun
         branche = (install or {}).get("branch") or ""
         # Même règle pour la branche et pour le type de VM : depuis que le
         # plan les porte PAR RANGÉE, lire la seule valeur commune revenait à
         # jeter le choix. Un parc mixte — un hyperviseur imbriqué à côté de VM
         # ERPLibre — est justement ce qu'on déploie ici le plus souvent.
-        branches_vm = {
-            vm["name"]: (vm.get("branch") or branche) for vm in joignables
-        }
+        branches_vm = {vm["name"]: (vm.get("branch") or branche) for vm in joignables}
         if self._qemu_per_vm(branches_vm, branche):
             branche = branches_vm
         bureau = spec.get("desktop") or ""
-        bureaux = {
-            vm["name"]: vm.get("desktop", bureau) or "" for vm in joignables
-        }
+        bureaux = {vm["name"]: vm.get("desktop", bureau) or "" for vm in joignables}
         if self._qemu_per_vm(bureaux, bureau):
             bureau = bureaux
         # Le compte du déploiement : toutes ces VM viennent d'être créées
@@ -3428,10 +3296,7 @@ class ProxmoxMenuMixin:
         print(f"  {aide}")
         while True:
             raw = input(
-                t(
-                    "RAM min (balloon), empty = none, 0 = no balloon device"
-                    " (e.g. 2G): "
-                )
+                t("RAM min (balloon), empty = none, 0 = no balloon device (e.g. 2G): ")
             )
             mib, erreur = balloon_min(raw, [{"ram": r} for r in rams])
             if erreur:
@@ -3462,21 +3327,11 @@ class ProxmoxMenuMixin:
             input(t("VM name (default: erplibre-<distro>): ")).strip()
             or f"erplibre-{distro}"
         )
-        memoire = (
-            self._qemu_ask_ram(t("RAM in MB, blank = 4096"), 4096) or 4096
-        )
-        vcpus = (
-            self._qemu_ask_cpu(t("vCPU, blank = 2"), 2, os.cpu_count() or 2)
-            or 2
-        )
+        memoire = self._qemu_ask_ram(t("RAM in MB, blank = 4096"), 4096) or 4096
+        vcpus = self._qemu_ask_cpu(t("vCPU, blank = 2"), 2, os.cpu_count() or 2) or 2
         ballon = self._pve_ask_balloon([memoire])
         a_chaud = self._is_yes(
-            input(
-                t(
-                    "Memory hotplug, to raise the RAM while the VM runs?"
-                    " (y/N): "
-                )
-            )
+            input(t("Memory hotplug, to raise the RAM while the VM runs? (y/N): "))
         )
         if a_chaud:
             note = self._pve_hotplug_note({"memory_hotplug": True}, memoire)
@@ -3493,9 +3348,7 @@ class ProxmoxMenuMixin:
         stockages = pve.parse_storages(out)
         _c, out = self._pve_show("ip -o link show type bridge", quiet=True)
         ponts = pve.parse_bridges(out)
-        _c, cfg_reseau = self._pve_show(
-            "cat /etc/network/interfaces", quiet=True
-        )
+        _c, cfg_reseau = self._pve_show("cat /etc/network/interfaces", quiet=True)
         infos_ponts = pve.parse_bridge_config(cfg_reseau)
         stockage = pve.pick_storage(stockages)
         pont = pve.pick_bridge(ponts)
@@ -3508,9 +3361,7 @@ class ProxmoxMenuMixin:
                 print(f"  {ligne}")
             if not self._pve_offer_cluster_fix(host, etat_pve, quoi_pve):
                 return
-            _c, out = self._pve_show(
-                "pvesm status --content images", quiet=True
-            )
+            _c, out = self._pve_show("pvesm status --content images", quiet=True)
             stockage = pve.pick_storage(pve.parse_storages(out))
             if not stockage:
                 print(f"  ✗ {t('No storage able to hold a VM disk.')}")
@@ -3519,9 +3370,7 @@ class ProxmoxMenuMixin:
             pont = self._pve_offer_bridge()
             if not pont:
                 return
-            _c, cfg_reseau = self._pve_show(
-                "cat /etc/network/interfaces", quiet=True
-            )
+            _c, cfg_reseau = self._pve_show("cat /etc/network/interfaces", quiet=True)
             infos_ponts = pve.parse_bridge_config(cfg_reseau)
         elif not pont:
             pont = pve.INTERNAL_BRIDGE
@@ -3529,9 +3378,7 @@ class ProxmoxMenuMixin:
         # l'afficher avant de l'avoir choisi ne pouvait pas marcher.
         vmid = pve.next_vmid(self._pve_vms())
         ipconfig = pve.ipconfig_for(infos_ponts.get(pont, {}), vmid)
-        print(
-            f"\n  {t('storage')} : {stockage}   ({len(stockages)} {t('offered')})"
-        )
+        print(f"\n  {t('storage')} : {stockage}   ({len(stockages)} {t('offered')})")
         print(f"  {t('bridge')}  : {pont}")
         print(f"  {t('address')} {ipconfig}")
         print(f"  VMID    : {vmid}")
@@ -3571,26 +3418,24 @@ class ProxmoxMenuMixin:
             "ipconfig": ipconfig,
         }
         somme = mod.pinned_sha256(distro)
-        etapes = [
-            pve.image_fetch_cmd(url, image, sha256=somme)
-        ] + pve.create_cmds(vmid, spec)
+        etapes = [pve.image_fetch_cmd(url, image, sha256=somme)] + pve.create_cmds(
+            vmid, spec
+        )
         if dry_run:
             print(f"\n── {t('Would run on')} {host['target']} ──")
             print(f"  # {t('SSH key ->')} {spec['sshkey_path']}")
             for cmd in etapes:
                 print(f"  {cmd}")
             return
-        if not self._is_yes_default_yes(
-            input(f"\n{t('Deploy this VM now? (Y/n): ')}")
-        ):
+        if not self._is_yes_default_yes(input(f"\n{t('Deploy this VM now? (Y/n): ')}")):
             print(t("Cancelled."))
             return
         if cle_locale and not self._pve_push_key(cle_locale):
             print(f"  ⚠ {t('SSH key not pushed: password login only.')}")
             spec.pop("sshkey_path", None)
-            etapes = [
-                pve.image_fetch_cmd(url, image, sha256=somme)
-            ] + pve.create_cmds(vmid, spec)
+            etapes = [pve.image_fetch_cmd(url, image, sha256=somme)] + pve.create_cmds(
+                vmid, spec
+            )
         for cmd in etapes:
             code, _out = self._pve_show(cmd, timeout=1800)
             if code:
@@ -3613,9 +3458,7 @@ class ProxmoxMenuMixin:
         # « pve » (donc aucune colonne vivante dans le suivi), pas de
         # sommaire. Trouvé par l'audit, jamais à l'usage.
         install = None
-        if self._is_yes_default_yes(
-            input(f"\n{t('Install ERPLibre on it? (Y/n): ')}")
-        ):
+        if self._is_yes_default_yes(input(f"\n{t('Install ERPLibre on it? (Y/n): ')}")):
             branch = self._qemu_pick_branch()
             label, cmd = self._qemu_pick_install_profile(distro)
             print(f"  {label}")
@@ -3652,9 +3495,7 @@ class ProxmoxMenuMixin:
             # voie libvirt reprend le fuseau de l'hôte depuis toujours.
             "timezone": self._qemu_host_timezone(),
         }
-        joignables = self._pve_after_create(
-            host, spec_finale, [nom], cle_locale
-        )
+        joignables = self._pve_after_create(host, spec_finale, [nom], cle_locale)
         self._pve_print_summary(spec_finale, joignables or [], "")
 
     def _pve_ssh_config(self):
@@ -3680,9 +3521,7 @@ class ProxmoxMenuMixin:
         # `vms` : _pve_alias_perime relit ce que l'entrée d'avant a écrit.
         with ThreadPoolExecutor(max_workers=self._PVE_PARALLELE) as pool:
             ips = list(
-                pool.map(
-                    lambda vm: self._pve_guest_ip(vm["vmid"], attente=0), vms
-                )
+                pool.map(lambda vm: self._pve_guest_ip(vm["vmid"], attente=0), vms)
             )
         for vm, ip in zip(vms, ips):
             if not ip:
@@ -3720,9 +3559,7 @@ class ProxmoxMenuMixin:
                 proxy_jump=host["target"],
                 also_drop=self._pve_alias_perime(vm["name"], host["target"]),
             )
-            print(
-                f"  ✓ ssh {noms[0]}   ({ip} {t('through')} {host['target']})"
-            )
+            print(f"  ✓ ssh {noms[0]}   ({ip} {t('through')} {host['target']})")
 
     def _pve_test_vm(self):
         """Ouvre Odoo (:8069) d'une VM Proxmox dans un navigateur en ligne.
@@ -3740,9 +3577,7 @@ class ProxmoxMenuMixin:
             return
         if not self._qemu_ip_reachable(ip, port=8069, timeout=3):
             print(f"\n  ⚠ {ip}:8069 {t('unreachable from here.')}")
-            print(
-                f"  → {t('Use [13] to add a ProxyJump entry, then a tunnel.')}"
-            )
+            print(f"  → {t('Use [13] to add a ProxyJump entry, then a tunnel.')}")
             return
         navigateur = self._qemu_choose_cli_browser()
         if not navigateur:
@@ -3767,9 +3602,7 @@ class ProxmoxMenuMixin:
             "sshkey_path": "/root/.ssh/erplibre-deploy.pub",
         }
         print(f"\n── {t('Example: demo-vm, Debian 13, on a Proxmox host')} ──")
-        print(
-            f"  {pve.image_fetch_cmd('https://…/debian-13.qcow2', spec['image'])}"
-        )
+        print(f"  {pve.image_fetch_cmd('https://…/debian-13.qcow2', spec['image'])}")
         for cmd in pve.create_cmds(101, spec):
             print(f"  {cmd}")
 
@@ -3799,17 +3632,9 @@ class ProxmoxMenuMixin:
         choices = [
             {"section": t("Deployment")},
             {"prompt_description": t("Deploy a VM on the Proxmox host")},
-            {
-                "prompt_description": t(
-                    "Preview a deployment (dry-run, nothing sent)"
-                )
-            },
+            {"prompt_description": t("Preview a deployment (dry-run, nothing sent)")},
             {"prompt_description": t("Download a cloud image on the host")},
-            {
-                "prompt_description": t(
-                    "Reopen install monitoring (last run / history)"
-                )
-            },
+            {"prompt_description": t("Reopen install monitoring (last run / history)")},
             {"section": t("Manage")},
             {"prompt_description": t("List VMs (qm list)")},
             {"prompt_description": t("Show a VM IP address")},
@@ -3817,27 +3642,11 @@ class ProxmoxMenuMixin:
             {"prompt_description": t("Resize a VM disk")},
             {"prompt_description": t("Delete VM(s)")},
             {"prompt_description": t("Clean up (orphan disks)")},
-            {
-                "prompt_description": t(
-                    "Test a VM (open Odoo in a CLI browser)"
-                )
-            },
+            {"prompt_description": t("Test a VM (open Odoo in a CLI browser)")},
             {"prompt_description": t("Statistics (host and VMs)")},
-            {
-                "prompt_description": t(
-                    "SSH configuration (~/.ssh/config, ProxyJump)"
-                )
-            },
-            {
-                "prompt_description": t(
-                    "Remote desktop tunnel (VNC/RDP over SSH)"
-                )
-            },
-            {
-                "prompt_description": t(
-                    "Android emulator (start, tunnel, scrcpy)"
-                )
-            },
+            {"prompt_description": t("SSH configuration (~/.ssh/config, ProxyJump)")},
+            {"prompt_description": t("Remote desktop tunnel (VNC/RDP over SSH)")},
+            {"prompt_description": t("Android emulator (start, tunnel, scrcpy)")},
             {"prompt_description": t("USB devices (Stream Deck)")},
             {"section": t("Catalog")},
             {"prompt_description": t("List available images and their specs")},

@@ -88,15 +88,11 @@ class TestRewrite(unittest.TestCase):
         neuf, cles = mf.rewrite(BLOC, freeze={CLE_ALPHA: SHA_A})
         self.assertEqual(cles, [CLE_ALPHA])
         self.assertIn(
-            '    revision="X_dev"\n'
-            f'    freeze-revision="{SHA_A}"\n'
-            '    groups="g"\n',
+            f'    revision="X_dev"\n    freeze-revision="{SHA_A}"\n    groups="g"\n',
             neuf,
         )
         # Le reste du fichier, dont l'autre projet, est rendu tel quel.
-        self.assertEqual(
-            neuf.replace(f'\n    freeze-revision="{SHA_A}"', ""), BLOC
-        )
+        self.assertEqual(neuf.replace(f'\n    freeze-revision="{SHA_A}"', ""), BLOC)
 
     def test_balise_d_une_ligne(self):
         neuf, cles = mf.rewrite(BLOC, freeze={CLE_BETA: SHA_B})
@@ -163,9 +159,7 @@ class TestRewrite(unittest.TestCase):
 
     def test_le_chemin_fait_partie_de_la_cle(self):
         """Le même dépôt cloné à un autre chemin est un autre projet."""
-        neuf, cles = mf.rewrite(
-            BLOC, freeze={"alpha.git+odooY/addons/R_alpha": SHA_C}
-        )
+        neuf, cles = mf.rewrite(BLOC, freeze={"alpha.git+odooY/addons/R_alpha": SHA_C})
         self.assertEqual(cles, [])
         self.assertEqual(neuf, BLOC)
 
@@ -401,14 +395,10 @@ class TestApplyFreeze(unittest.TestCase):
     def test_un_projet_sans_commit_suit_sa_branche(self):
         projets = self.projets()
         mf.apply_freeze(projets, True)
-        self.assertEqual(
-            projets["gamma.git+odooX/addons/R_gamma"], {"@revision": "X"}
-        )
+        self.assertEqual(projets["gamma.git+odooX/addons/R_gamma"], {"@revision": "X"})
 
     def test_une_revision_deja_commit_ne_devient_pas_une_branche(self):
-        projets = {
-            CLE_ALPHA: {"@revision": SHA_C, f"@{mf.FREEZE_ATTR}": SHA_A}
-        }
+        projets = {CLE_ALPHA: {"@revision": SHA_C, f"@{mf.FREEZE_ATTR}": SHA_A}}
         mf.apply_freeze(projets, True)
         self.assertEqual(projets[CLE_ALPHA], {"@revision": SHA_A})
 
@@ -425,9 +415,7 @@ class TestApplyFreeze(unittest.TestCase):
         geles, manquants = mf.apply_freeze(projets, False)
         self.assertEqual((geles, manquants), ([], []))
         self.assertEqual(projets[CLE_ALPHA], {"@revision": "X_dev"})
-        self.assertEqual(
-            projets[CLE_BETA], {"@revision": "X", "@upstream": "X_amont"}
-        )
+        self.assertEqual(projets[CLE_BETA], {"@revision": "X", "@upstream": "X_amont"})
 
     def test_l_attribut_est_toujours_retire(self):
         """git-repo ne connaît pas « freeze-revision » : il ne doit jamais
@@ -498,9 +486,7 @@ class TestPlanFreeze(unittest.TestCase):
     def test_les_refus_et_leur_motif(self):
         _, refus, _ = self.plan()
         motifs = dict(refus)
-        self.assertEqual(
-            motifs["gamma.git+odooX/addons/R_gamma"], "not cloned"
-        )
+        self.assertEqual(motifs["gamma.git+odooX/addons/R_gamma"], "not cloned")
         self.assertEqual(
             motifs["delta.git+odooX/addons/R_delta"],
             "commit on no remote branch",
@@ -567,9 +553,7 @@ class TestPlanFreeze(unittest.TestCase):
         self.assertEqual(par_fichier, {"m/deux.xml": {CLE_BETA: SHA_B}})
         # Le double, défini aussi dans m/un.xml, reste refusé ; les projets
         # de m/un.xml seul ne sont ni gelés ni listés.
-        self.assertEqual(
-            [c for c, _ in refus], ["double.git+odooX/addons/R_double"]
-        )
+        self.assertEqual([c for c, _ in refus], ["double.git+odooX/addons/R_double"])
 
 
 class TestReadWriteSources(unittest.TestCase):
@@ -598,27 +582,21 @@ class TestReadWriteSources(unittest.TestCase):
         self.assertEqual([f for f, _ in defs[CLE_BETA]], [self.un, self.deux])
 
     def test_dry_run_n_ecrit_rien(self):
-        changes = gel.write_sources(
-            {self.un: {CLE_ALPHA: SHA_A}}, dry_run=True
-        )
+        changes = gel.write_sources({self.un: {CLE_ALPHA: SHA_A}}, dry_run=True)
         self.assertEqual(changes, {self.un: [CLE_ALPHA]})
         self.assertEqual(self.lire(self.un), BLOC)
 
     def test_ecriture_puis_degel(self):
         gel.write_sources({self.un: {CLE_ALPHA: SHA_A, CLE_BETA: SHA_B}})
         self.assertEqual(self.lire(self.un).count(mf.FREEZE_ATTR), 2)
-        changes = gel.write_sources(
-            {}, unfreeze=True, sources=[self.un, self.deux]
-        )
+        changes = gel.write_sources({}, unfreeze=True, sources=[self.un, self.deux])
         self.assertEqual(list(changes), [self.un])
         self.assertEqual(self.lire(self.un), BLOC)
 
     def test_degel_dry_run_n_ecrit_rien(self):
         gel.write_sources({self.un: {CLE_ALPHA: SHA_A}})
         gele = self.lire(self.un)
-        changes = gel.write_sources(
-            {}, unfreeze=True, dry_run=True, sources=[self.un]
-        )
+        changes = gel.write_sources({}, unfreeze=True, dry_run=True, sources=[self.un])
         self.assertEqual(changes, {self.un: [CLE_ALPHA]})
         self.assertEqual(self.lire(self.un), gele)
 
@@ -659,9 +637,7 @@ class _CheckoutFactice(unittest.TestCase):
             "prive.xml",
         ):
             open(os.path.join("manifest", nom), "w").close()
-        self.csv(
-            fusion.DEFAULT_PATH_MANIFEST_ODOO_CONF, ["manifest/commun.xml"]
-        )
+        self.csv(fusion.DEFAULT_PATH_MANIFEST_ODOO_CONF, ["manifest/commun.xml"])
         self.csv(fusion.DEFAULT_PATH_MANIFEST_CONF, ["manifest/commun.xml"])
         self.csv(
             fusion.DEFAULT_PATH_MANIFEST_PRIVATE_CONF,
@@ -679,16 +655,13 @@ class _CheckoutFactice(unittest.TestCase):
             fh.write("filepath\n" + "".join(f"{f}\n" for f in fichiers))
 
     PROJET = (
-        '  <project name="{n}.git" path="odooX.0/addons/{n}"'
-        ' revision="X.0"{gel}/>\n'
+        '  <project name="{n}.git" path="odooX.0/addons/{n}" revision="X.0"{gel}/>\n'
     )
 
     def ecrire(self, fichier, *projets):
         """Écrit `manifest/<fichier>` ; `projets` : (nom, sha ou None)."""
         lignes = "".join(
-            self.PROJET.format(
-                n=nom, gel=f' {mf.FREEZE_ATTR}="{sha}"' if sha else ""
-            )
+            self.PROJET.format(n=nom, gel=f' {mf.FREEZE_ATTR}="{sha}"' if sha else "")
             for nom, sha in projets
         )
         with open(os.path.join("manifest", fichier), "w") as fh:
@@ -731,9 +704,7 @@ class _CheckoutFactice(unittest.TestCase):
             patch("builtins.print") as imprime,
         ):
             code = gel.main(list(argv))
-        return code, "\n".join(
-            " ".join(map(str, a.args)) for a in imprime.mock_calls
-        )
+        return code, "\n".join(" ".join(map(str, a.args)) for a in imprime.mock_calls)
 
 
 class TestDefaultInputPaths(_CheckoutFactice):
@@ -754,9 +725,7 @@ class TestDefaultInputPaths(_CheckoutFactice):
             self.assertEqual(fusion.default_input_paths(), premier)
 
     def test_extra_ajoute_apres_les_versions(self):
-        open(
-            os.path.join("manifest", "git_manifest_extra_odooX.0.xml"), "w"
-        ).close()
+        open(os.path.join("manifest", "git_manifest_extra_odooX.0.xml"), "w").close()
         with patch.object(fusion, "get_version_extra", return_value=["e"]):
             chemins = fusion.default_input_paths()
         self.assertEqual(
@@ -765,9 +734,7 @@ class TestDefaultInputPaths(_CheckoutFactice):
         )
 
     def test_freeze_sources_la_version_active_seule(self):
-        open(
-            os.path.join("manifest", "git_manifest_extra_odooX.0.xml"), "w"
-        ).close()
+        open(os.path.join("manifest", "git_manifest_extra_odooX.0.xml"), "w").close()
         open(os.path.join("manifest", "git_manifest_odooY.0.xml"), "w").close()
         self.assertEqual(
             gel.freeze_sources(),
@@ -828,9 +795,7 @@ class TestDefaultInputPaths(_CheckoutFactice):
         self.assertIn('name="un.git"', public)
         self.assertEqual(texte_prive.count(mf.FREEZE_ATTR), 1)
         self.assertIn(f'{mf.FREEZE_ATTR}="{SHA_A}"', texte_prive)
-        self.assertNotIn(
-            mf.FREEZE_ATTR, self.lire(os.path.relpath(autre, "manifest"))
-        )
+        self.assertNotIn(mf.FREEZE_ATTR, self.lire(os.path.relpath(autre, "manifest")))
 
     def test_un_csv_en_point_slash_ne_double_pas_le_manifeste_prive(self):
         """Le CSV privé qui cite « ./private/… » nomme le même fichier que
@@ -841,9 +806,7 @@ class TestDefaultInputPaths(_CheckoutFactice):
         code, sortie = self.geler()
         self.assertEqual(code, 0, sortie)
         self.assertNotIn("defined in several sources", sortie)
-        self.assertIn(
-            mf.FREEZE_ATTR, self.lire(os.path.relpath(prive, "manifest"))
-        )
+        self.assertIn(mf.FREEZE_ATTR, self.lire(os.path.relpath(prive, "manifest")))
 
     def test_source_manifeste_prive_acceptee_seul(self):
         self.ecrire("git_manifest_odooX.0.xml", ("un", None))
@@ -851,9 +814,7 @@ class TestDefaultInputPaths(_CheckoutFactice):
         code, _ = self.geler("--source", prive)
         self.assertEqual(code, 0)
         self.assertNotIn(mf.FREEZE_ATTR, self.lire("git_manifest_odooX.0.xml"))
-        self.assertIn(
-            mf.FREEZE_ATTR, self.lire(os.path.relpath(prive, "manifest"))
-        )
+        self.assertIn(mf.FREEZE_ATTR, self.lire(os.path.relpath(prive, "manifest")))
 
     def test_un_projet_prive_aussi_public_est_refuse(self):
         self.ecrire("git_manifest_odooX.0.xml", ("un", None))
@@ -861,9 +822,7 @@ class TestDefaultInputPaths(_CheckoutFactice):
         code, sortie = self.geler()
         self.assertEqual(code, 1)
         self.assertIn("defined in several sources", sortie)
-        self.assertNotIn(
-            mf.FREEZE_ATTR, self.lire(os.path.relpath(prive, "manifest"))
-        )
+        self.assertNotIn(mf.FREEZE_ATTR, self.lire(os.path.relpath(prive, "manifest")))
 
     def test_le_degel_vide_les_manifestes_prives(self):
         """Le dégel couvre le manifeste privé de chaque version : un gel
@@ -902,9 +861,7 @@ class TestDefaultInputPaths(_CheckoutFactice):
         ]
         with patch("sys.argv", argv), patch("builtins.print") as imprime:
             fusion.main()
-        texte = " ".join(
-            " ".join(map(str, a.args)) for a in imprime.mock_calls
-        )
+        texte = " ".join(" ".join(map(str, a.args)) for a in imprime.mock_calls)
         with open(sortie) as fh:
             local = fh.read()
         self.assertIn(f'revision="{SHA_A}"', local)
@@ -919,9 +876,7 @@ class TestDefaultInputPaths(_CheckoutFactice):
             code, sortie = self.geler(*argv)
             self.assertEqual(code, 1, argv)
             self.assertIn("defined in several sources", sortie)
-            self.assertNotIn(
-                mf.FREEZE_ATTR, self.lire("git_manifest_odooX.0.xml")
-            )
+            self.assertNotIn(mf.FREEZE_ATTR, self.lire("git_manifest_odooX.0.xml"))
 
     def test_source_hors_de_la_version_active_refusee(self):
         self.ecrire("git_manifest_odooX.0.xml", ("un", None))
@@ -960,9 +915,7 @@ class TestDefaultInputPaths(_CheckoutFactice):
     def test_source_d_une_version_installee_acceptee(self):
         self.ecrire("git_manifest_odooX.0.xml", ("un", None))
         self.installer_y(("deux", None))
-        code, sortie = self.geler(
-            "--source", "manifest/git_manifest_odooY.0.xml"
-        )
+        code, sortie = self.geler("--source", "manifest/git_manifest_odooY.0.xml")
         self.assertEqual(code, 0, sortie)
         self.assertIn(mf.FREEZE_ATTR, self.lire("git_manifest_odooY.0.xml"))
         self.assertNotIn(mf.FREEZE_ATTR, self.lire("git_manifest_odooX.0.xml"))
@@ -987,8 +940,7 @@ class TestDefaultInputPaths(_CheckoutFactice):
         self.ecrire("git_manifest_odooX.0.xml", ("un", SHA_A))
         self.installer_y(("deux", None), ("trois", None))
         cles = [
-            mf.project_key(f"{n}.git", f"odooX.0/addons/{n}")
-            for n in ("deux", "trois")
+            mf.project_key(f"{n}.git", f"odooX.0/addons/{n}") for n in ("deux", "trois")
         ]
         with patch("builtins.print") as imprime:
             fusion.print_missing_freeze(cles)
@@ -1054,9 +1006,7 @@ class TestDefaultInputPaths(_CheckoutFactice):
                     patch("builtins.print") as imprime,
                 ):
                     fusion.main()
-                texte = " ".join(
-                    " ".join(map(str, a.args)) for a in imprime.mock_calls
-                )
+                texte = " ".join(" ".join(map(str, a.args)) for a in imprime.mock_calls)
                 with open(sortie) as fh:
                     local = fh.read()
                 self.assertIn(f'revision="{SHA_A}"', local)
@@ -1082,9 +1032,7 @@ class TestDefaultInputPaths(_CheckoutFactice):
         ]
         with patch("sys.argv", argv), patch("builtins.print") as imprime:
             fusion.main()
-        texte = " ".join(
-            " ".join(map(str, a.args)) for a in imprime.mock_calls
-        )
+        texte = " ".join(" ".join(map(str, a.args)) for a in imprime.mock_calls)
         with open(sortie) as fh:
             local = fh.read()
         self.assertIn(f'revision="{SHA_A}"', local)
@@ -1098,9 +1046,7 @@ class TestDefaultInputPaths(_CheckoutFactice):
         self.assertEqual(gel.installed_versions(), ["Y.0", "X.0"])
         self.assertEqual(gel.honored_versions(), ["X.0", "Y.0"])
         open(os.path.join("manifest", "git_manifest_odooY.0.xml"), "w").close()
-        self.assertIn(
-            "manifest/git_manifest_odooY.0.xml", gel.honored_sources()
-        )
+        self.assertIn("manifest/git_manifest_odooY.0.xml", gel.honored_sources())
         self.assertEqual(
             gel.freeze_sources(),
             [
@@ -1126,9 +1072,7 @@ class TestDefaultInputPaths(_CheckoutFactice):
         ]
         with patch("sys.argv", argv), patch("builtins.print") as imprime:
             code = fusion.main()
-        texte = " ".join(
-            " ".join(map(str, a.args)) for a in imprime.mock_calls
-        )
+        texte = " ".join(" ".join(map(str, a.args)) for a in imprime.mock_calls)
         self.assertEqual(code, 1)
         self.assertFalse(os.path.exists(sortie))
         self.assertIn("--strict refuses a branch", texte)
@@ -1196,9 +1140,7 @@ class TestDefaultInputPaths(_CheckoutFactice):
 
     def test_default_sources_ne_garde_que_le_xml(self):
         open(os.path.join("private", "notes.txt"), "w").close()
-        self.csv(
-            fusion.DEFAULT_PATH_MANIFEST_PRIVATE_CONF, ["private/notes.txt"]
-        )
+        self.csv(fusion.DEFAULT_PATH_MANIFEST_PRIVATE_CONF, ["private/notes.txt"])
         self.assertNotIn("private/notes.txt", gel.default_sources())
         self.assertIn("private/notes.txt", fusion.default_input_paths())
 
@@ -1232,9 +1174,7 @@ class TestInspectClone(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dossier, True)
         # git ne remonte pas au-dessus du dossier temporaire : un dossier
         # qui n'est pas un clone ne doit pas trouver un dépôt parent.
-        plafond = patch.dict(
-            os.environ, {"GIT_CEILING_DIRECTORIES": self.dossier}
-        )
+        plafond = patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": self.dossier})
         plafond.start()
         self.addCleanup(plafond.stop)
         self.nu = os.path.join(self.dossier, "distant.git")
@@ -1262,16 +1202,12 @@ class TestInspectClone(unittest.TestCase):
         ).stdout.strip()
 
     def test_commit_pousse_et_arbre_propre(self):
-        self.assertEqual(
-            gel.inspect_clone(self.clone), (self.head(), None, False)
-        )
+        self.assertEqual(gel.inspect_clone(self.clone), (self.head(), None, False))
 
     def test_arbre_modifie_est_signale_sans_refus(self):
         with open(self.fichier, "w") as fh:
             fh.write("modifié")
-        self.assertEqual(
-            gel.inspect_clone(self.clone), (self.head(), None, True)
-        )
+        self.assertEqual(gel.inspect_clone(self.clone), (self.head(), None, True))
 
     def test_fichier_non_suivi_n_est_pas_une_modification(self):
         open(os.path.join(self.clone, "nouveau.txt"), "w").close()
@@ -1296,9 +1232,7 @@ class TestInspectClone(unittest.TestCase):
         distant : un commit qu'elle seule contient reste refusé."""
         self.commit("deux")
         _git(self.clone, "update-ref", "refs/remotes/m/principale", "HEAD")
-        self.assertEqual(
-            gel.inspect_clone(self.clone)[1], "commit on no remote branch"
-        )
+        self.assertEqual(gel.inspect_clone(self.clone)[1], "commit on no remote branch")
 
     def test_ref_du_remote_amont_ne_prouve_rien(self):
         """La branche de suivi du remote amont nommé dit que l'AMONT a le
@@ -1315,9 +1249,7 @@ class TestInspectClone(unittest.TestCase):
         de ce dépôt parent."""
         sous = os.path.join(self.clone, "sous")
         os.mkdir(sous)
-        self.assertEqual(
-            gel.inspect_clone(sous), (None, "not a git clone", False)
-        )
+        self.assertEqual(gel.inspect_clone(sous), (None, "not a git clone", False))
 
     def test_chemin_absent(self):
         self.assertEqual(
@@ -1328,16 +1260,12 @@ class TestInspectClone(unittest.TestCase):
     def test_dossier_qui_n_est_pas_un_clone(self):
         vide = os.path.join(self.dossier, "vide")
         os.mkdir(vide)
-        self.assertEqual(
-            gel.inspect_clone(vide), (None, "not a git clone", False)
-        )
+        self.assertEqual(gel.inspect_clone(vide), (None, "not a git clone", False))
 
     def test_clone_sans_commit(self):
         neuf = os.path.join(self.dossier, "neuf")
         _git(self.dossier, "init", "-q", neuf)
-        self.assertEqual(
-            gel.inspect_clone(neuf), (None, "not a git clone", False)
-        )
+        self.assertEqual(gel.inspect_clone(neuf), (None, "not a git clone", False))
 
 
 class TestBaseBranch(unittest.TestCase):
@@ -1346,9 +1274,7 @@ class TestBaseBranch(unittest.TestCase):
         self.assertEqual(mf.base_branch("X.0_dev_maj_20990101"), "X.0_dev")
 
     def test_suffixes_repetes(self):
-        self.assertEqual(
-            mf.base_branch("X.0_maj_20990101_maj_20990202"), "X.0"
-        )
+        self.assertEqual(mf.base_branch("X.0_maj_20990101_maj_20990202"), "X.0")
 
     def test_le_reste_se_rend_tel_quel(self):
         for valeur in (None, "", "X.0", "X.0_maj", "X.0_maj_123", SHA_A):
@@ -1372,8 +1298,7 @@ class TestRewriteBranche(unittest.TestCase):
         )
         # L'autre projet et le reste du fichier ne bougent pas.
         self.assertIn(
-            '<project name="beta.git" path="odooX/addons/R_beta"'
-            ' revision="X"/>',
+            '<project name="beta.git" path="odooX/addons/R_beta" revision="X"/>',
             neuf,
         )
 
@@ -1399,9 +1324,7 @@ class TestRewriteBranche(unittest.TestCase):
         neuf, _ = mf.rewrite(
             texte, freeze={CLE_ALPHA: SHA_B}, revisions={CLE_ALPHA: "X_maj"}
         )
-        self.assertEqual(
-            neuf, texte.replace('revision="X"', 'revision="X_maj"')
-        )
+        self.assertEqual(neuf, texte.replace('revision="X"', 'revision="X_maj"'))
 
     def test_balise_sans_revision_la_recoit_apres_le_chemin(self):
         texte = (
@@ -1520,9 +1443,7 @@ class TestInspectBranch(unittest.TestCase):
     def setUp(self):
         self.dossier = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dossier, True)
-        plafond = patch.dict(
-            os.environ, {"GIT_CEILING_DIRECTORIES": self.dossier}
-        )
+        plafond = patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": self.dossier})
         plafond.start()
         self.addCleanup(plafond.stop)
         self.nu = os.path.join(self.dossier, "distant.git")
@@ -1553,16 +1474,12 @@ class TestInspectBranch(unittest.TestCase):
 
     def test_nouvelle_branche_absente_du_distant(self):
         _git(self.clone, "checkout", "-q", "-b", "principale_maj_1")
-        self.assertEqual(
-            self.inspecter(), ("principale_maj_1", gel.BRANCHE_ABSENTE)
-        )
+        self.assertEqual(self.inspecter(), ("principale_maj_1", gel.BRANCHE_ABSENTE))
 
     def test_branche_publiee_est_retenue(self):
         _git(self.clone, "checkout", "-q", "-b", "principale_maj_1")
         self.commit("deux")
-        code, err = gel.publier_branche(
-            self.clone, "origin", "principale_maj_1"
-        )
+        code, err = gel.publier_branche(self.clone, "origin", "principale_maj_1")
         self.assertEqual(code, 0, err)
         self.assertEqual(self.inspecter(), ("principale_maj_1", None))
 
@@ -1570,9 +1487,7 @@ class TestInspectBranch(unittest.TestCase):
         _git(self.clone, "checkout", "-q", "-b", "principale_maj_1")
         gel.publier_branche(self.clone, "origin", "principale_maj_1")
         self.commit("deux")
-        self.assertEqual(
-            self.inspecter(), ("principale_maj_1", gel.BRANCHE_EN_AVANCE)
-        )
+        self.assertEqual(self.inspecter(), ("principale_maj_1", gel.BRANCHE_EN_AVANCE))
         self.assertEqual(
             gel.publier_branche(self.clone, "origin", "principale_maj_1")[0],
             0,
@@ -1594,9 +1509,7 @@ class TestInspectBranch(unittest.TestCase):
 
     def test_revision_commit_ne_devient_pas_une_branche(self):
         _git(self.clone, "checkout", "-q", "-b", "principale_maj_1")
-        self.assertEqual(
-            self.inspecter(SHA_A)[1], "revision pinned to a commit"
-        )
+        self.assertEqual(self.inspecter(SHA_A)[1], "revision pinned to a commit")
 
     def test_sans_remote(self):
         _git(self.clone, "checkout", "-q", "-b", "principale_maj_1")
@@ -1607,9 +1520,7 @@ class TestInspectBranch(unittest.TestCase):
         étiquette porte le même nom."""
         _git(self.clone, "checkout", "-q", "-b", "principale_maj_1")
         _git(self.clone, "tag", "principale_maj_1")
-        self.assertEqual(
-            self.inspecter(), ("principale_maj_1", gel.BRANCHE_ABSENTE)
-        )
+        self.assertEqual(self.inspecter(), ("principale_maj_1", gel.BRANCHE_ABSENTE))
         _git(self.clone, "checkout", "-q", "principale")
         _git(self.clone, "tag", "principale")
         self.assertEqual(self.inspecter(), (None, None))
@@ -1637,9 +1548,7 @@ class TestInspectBranch(unittest.TestCase):
         _git(self.clone, "checkout", "-q", "-b", "principale_maj_20990101")
         self.commit("deux")
         gel.publier_branche(self.clone, "origin", "principale_maj_20990101")
-        self.assertEqual(
-            self.inspecter("principale_maj_20990101"), (None, None)
-        )
+        self.assertEqual(self.inspecter("principale_maj_20990101"), (None, None))
 
     def test_sous_dossier_d_un_depot_n_est_pas_un_clone(self):
         """Un dossier non cloné sous un autre dépôt ne rend pas la branche
@@ -1672,9 +1581,7 @@ class TestMainBranches(_CheckoutFactice):
         code, sortie = self.geler_branches(("X.0_maj_1", None), "--branches")
         self.assertEqual(code, 0)
         texte = self.lire("git_manifest_odooX.0.xml")
-        self.assertIn(
-            f'revision="X.0_maj_1" {mf.FREEZE_ATTR}="{SHA_A}"', texte
-        )
+        self.assertIn(f'revision="X.0_maj_1" {mf.FREEZE_ATTR}="{SHA_A}"', texte)
         self.assertIn("X.0 → X.0_maj_1", sortie)
 
     def test_sans_l_option_la_branche_reste(self):
@@ -1707,13 +1614,9 @@ class TestMainBranches(_CheckoutFactice):
             fh.write(texte.replace('revision="X.0"', 'revision="X.0_maj_1"'))
         # La règle ne lit que la forme du nom : « _maj_1 » n'est pas daté.
         code, _ = self.geler_branches(("X.0", None))
-        self.assertIn(
-            'revision="X.0_maj_1"', self.lire("git_manifest_odooX.0.xml")
-        )
+        self.assertIn('revision="X.0_maj_1"', self.lire("git_manifest_odooX.0.xml"))
         with open(chemin, "w") as fh:
-            fh.write(
-                texte.replace('revision="X.0"', 'revision="X.0_maj_20990101"')
-            )
+            fh.write(texte.replace('revision="X.0"', 'revision="X.0_maj_20990101"'))
         code, sortie = self.geler_branches(("X.0", None))
         self.assertEqual(code, 0)
         self.assertIn('revision="X.0"', self.lire("git_manifest_odooX.0.xml"))
@@ -1721,9 +1624,7 @@ class TestMainBranches(_CheckoutFactice):
 
     def test_passe_a_sec_dit_ce_qui_s_ecrirait(self):
         self.ecrire("git_manifest_odooX.0.xml", ("un", None))
-        _, sortie = self.geler_branches(
-            ("X.0_maj_1", None), "--branches", "--dry-run"
-        )
+        _, sortie = self.geler_branches(("X.0_maj_1", None), "--branches", "--dry-run")
         self.assertIn("1 would be written", sortie)
 
     def test_get_config_branches(self):

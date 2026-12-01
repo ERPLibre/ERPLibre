@@ -60,9 +60,7 @@ class DeuxComptesCase(MailSandboxCase):
         )
 
     def _sujets(self, sandbox, boite):
-        return [
-            m.parsed.get("Subject") for m in sandbox.folder(boite).messages
-        ]
+        return [m.parsed.get("Subject") for m in sandbox.folder(boite).messages]
 
 
 @requires_servers
@@ -93,9 +91,7 @@ class TestDepositingInTheOtherAccount(DeuxComptesCase):
 
     def test_the_flags_travel_with_it(self):
         self.lien_cible.append("Archives", DEVIS, ["\\Seen"])
-        self.assertIn(
-            "\\Seen", self.cible.folder("Archives").messages[0].flags
-        )
+        self.assertIn("\\Seen", self.cible.folder("Archives").messages[0].flags)
 
 
 @requires_servers

@@ -24,9 +24,7 @@ class TestInfraName(unittest.TestCase):
     """Ce que le nom porte selon la distribution et l'architecture."""
 
     def setUp(self):
-        patcher = patch.object(
-            TODO, "_native_arch", staticmethod(lambda: "amd64")
-        )
+        patcher = patch.object(TODO, "_native_arch", staticmethod(lambda: "amd64"))
         patcher.start()
         self.addCleanup(patcher.stop)
 

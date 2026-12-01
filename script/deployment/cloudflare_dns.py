@@ -32,9 +32,7 @@ def get_config():
         epilog="""\
 """,
     )
-    parser.add_argument(
-        "--ip", required=False, help="Ip to replace the old ip."
-    )
+    parser.add_argument("--ip", required=False, help="Ip to replace the old ip.")
     parser.add_argument(
         "--domain",
         required=False,
@@ -59,9 +57,7 @@ class ManageCloudFlare:
     def set_ip_to_domain(self, parser):
         api_token = os.environ.get("CLOUDFLARE_API_TOKEN")
         if not api_token:
-            raise Exception(
-                "Missing environment variable CLOUDFLARE_API_TOKEN"
-            )
+            raise Exception("Missing environment variable CLOUDFLARE_API_TOKEN")
         public_ip = parser.ip
         website_domain = parser.domain
         cf = Cloudflare(api_token=api_token)
@@ -71,17 +67,14 @@ class ManageCloudFlare:
         zones = [a for a in cf.zones.list() if a.name == url_domain_only]
         if not zones:
             raise Exception(
-                "Cannot found domain %s on your cloudflare account."
-                % url_domain_only
+                "Cannot found domain %s on your cloudflare account." % url_domain_only
             )
         zone = zones[0]
         # id_zone = zone.account.id
         id_zone = zone.id
 
         # Comment is limited to 100 char
-        records_dns = cf.dns.records.list(
-            zone_id=id_zone, name=domain_to_create
-        )
+        records_dns = cf.dns.records.list(zone_id=id_zone, name=domain_to_create)
         lst_dns = [a for a in records_dns]
         if lst_dns:
             for dns in lst_dns:

@@ -64,9 +64,7 @@ class TestLaMACChoisie(unittest.TestCase):
         """Une MAC posée à la main sert une réservation DHCP : la remplacer
         casserait ce que l'appelant a réglé ailleurs."""
         reseau = "network=default,model=virtio,mac=52:54:00:de:ad:be"
-        self.assertEqual(
-            deploy_qemu.mac_du_network(reseau), "52:54:00:de:ad:be"
-        )
+        self.assertEqual(deploy_qemu.mac_du_network(reseau), "52:54:00:de:ad:be")
         self.assertEqual(
             deploy_qemu.network_avec_mac(reseau, "52:54:00:11:11:11"), reseau
         )
@@ -75,12 +73,8 @@ class TestLaMACChoisie(unittest.TestCase):
         reseau = deploy_qemu.network_avec_mac(
             "network=default,model=virtio", "52:54:00:11:22:33"
         )
-        self.assertEqual(
-            reseau, "network=default,model=virtio,mac=52:54:00:11:22:33"
-        )
-        self.assertEqual(
-            deploy_qemu.mac_du_network(reseau), "52:54:00:11:22:33"
-        )
+        self.assertEqual(reseau, "network=default,model=virtio,mac=52:54:00:11:22:33")
+        self.assertEqual(deploy_qemu.mac_du_network(reseau), "52:54:00:11:22:33")
 
     def test_la_mac_tiree_porte_le_prefixe_qemu(self):
         mac = deploy_qemu.mac_neuve(set())
@@ -105,15 +99,9 @@ class TestLExceptionEstPoseeAvant(unittest.TestCase):
         args = args_neufs()
         runner = FauxRunner({"is-active": (0, "")})
         with (
-            mock.patch.object(
-                deploy_qemu.os.path, "isfile", return_value=True
-            ),
-            mock.patch.object(
-                deploy_qemu.shutil, "which", return_value="/usr/bin/nft"
-            ),
-            mock.patch.object(
-                deploy_qemu, "macs_deja_prises", return_value=set()
-            ),
+            mock.patch.object(deploy_qemu.os.path, "isfile", return_value=True),
+            mock.patch.object(deploy_qemu.shutil, "which", return_value="/usr/bin/nft"),
+            mock.patch.object(deploy_qemu, "macs_deja_prises", return_value=set()),
         ):
             mac = deploy_qemu.cache_bypass_apply(args, runner)
         self.assertTrue(mac, "aucune MAC retenue")
@@ -129,15 +117,9 @@ class TestLExceptionEstPoseeAvant(unittest.TestCase):
         args.lang = "en"
         runner = FauxRunner({"is-active": (0, "")})
         with (
-            mock.patch.object(
-                deploy_qemu.os.path, "isfile", return_value=True
-            ),
-            mock.patch.object(
-                deploy_qemu.shutil, "which", return_value="/usr/bin/nft"
-            ),
-            mock.patch.object(
-                deploy_qemu, "macs_deja_prises", return_value=set()
-            ),
+            mock.patch.object(deploy_qemu.os.path, "isfile", return_value=True),
+            mock.patch.object(deploy_qemu.shutil, "which", return_value="/usr/bin/nft"),
+            mock.patch.object(deploy_qemu, "macs_deja_prises", return_value=set()),
         ):
             deploy_qemu.cache_bypass_apply(args, runner)
         pose = [c for c in runner.commandes if "--bypass-add" in " ".join(c)]
@@ -148,9 +130,7 @@ class TestLExceptionEstPoseeAvant(unittest.TestCase):
         sans lui, rien n'intercepte."""
         args = args_neufs()
         runner = FauxRunner()
-        with mock.patch.object(
-            deploy_qemu.os.path, "isfile", return_value=False
-        ):
+        with mock.patch.object(deploy_qemu.os.path, "isfile", return_value=False):
             self.assertEqual(deploy_qemu.cache_bypass_apply(args, runner), "")
         self.assertEqual(runner.commandes, [])
         self.assertNotIn("mac=", args.network)
@@ -158,9 +138,7 @@ class TestLExceptionEstPoseeAvant(unittest.TestCase):
     def test_service_arrete_rien_nest_pose(self):
         args = args_neufs()
         runner = FauxRunner({"is-active": (3, "")})
-        with mock.patch.object(
-            deploy_qemu.os.path, "isfile", return_value=True
-        ):
+        with mock.patch.object(deploy_qemu.os.path, "isfile", return_value=True):
             self.assertEqual(deploy_qemu.cache_bypass_apply(args, runner), "")
         self.assertNotIn("mac=", args.network)
 
@@ -176,13 +154,9 @@ class TestLExceptionEstPoseeAvant(unittest.TestCase):
         args = args_neufs()
         runner = FauxRunner({"is-active": (0, "")})
         with (
-            mock.patch.object(
-                deploy_qemu.os.path, "isfile", return_value=True
-            ),
+            mock.patch.object(deploy_qemu.os.path, "isfile", return_value=True),
             mock.patch.object(deploy_qemu.shutil, "which", return_value=None),
-            mock.patch.object(
-                deploy_qemu, "macs_deja_prises", return_value=set()
-            ),
+            mock.patch.object(deploy_qemu, "macs_deja_prises", return_value=set()),
         ):
             deploy_qemu.cache_bypass_apply(args, runner)
         dit = [" ".join(c) for c in runner.commandes]
@@ -258,9 +232,7 @@ class TestLeMenageDesExceptions(unittest.TestCase):
             ("52:54:00:00:00:01", "vm-vivante"),
             ("52:54:00:00:00:02", "vm-detruite"),
         ]
-        with mock.patch.object(
-            M, "_cache_domaines", return_value={"vm-vivante"}
-        ):
+        with mock.patch.object(M, "_cache_domaines", return_value={"vm-vivante"}):
             orphelines = M._cache_bypass_orphelines(entrees)
         self.assertEqual(orphelines, [("52:54:00:00:00:02", "vm-detruite")])
 

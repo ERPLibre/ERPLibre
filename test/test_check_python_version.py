@@ -123,9 +123,7 @@ class TestCeQuIlReconnait(unittest.TestCase):
         """Les deux hooks du dépôt n'ont pas de suffixe : ils comptent."""
         with tempfile.TemporaryDirectory() as coin:
             hook = Path(coin) / "pre-commit"
-            hook.write_text(
-                "#!/usr/bin/env python3\nx = 1\n", encoding="utf-8"
-            )
+            hook.write_text("#!/usr/bin/env python3\nx = 1\n", encoding="utf-8")
             self.assertTrue(controle.est_python(str(hook)))
 
     def test_un_fichier_sans_suffixe_ni_hashbang_python_est_ignore(self):

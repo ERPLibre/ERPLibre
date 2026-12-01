@@ -110,8 +110,7 @@ def identite():
         or donnees.get("Hostname")
         or platform.node()
         or None,
-        "os": donnees.get("OperatingSystemPrettyName")
-        or osr.get("PRETTY_NAME"),
+        "os": donnees.get("OperatingSystemPrettyName") or osr.get("PRETTY_NAME"),
         "kernel": " ".join(
             x
             for x in (
@@ -147,9 +146,7 @@ def processeur():
                 break
     physiques = None
     try:
-        physiques = int(champs["Core(s) per socket"]) * int(
-            champs.get("Socket(s)", 1)
-        )
+        physiques = int(champs["Core(s) per socket"]) * int(champs.get("Socket(s)", 1))
     except (KeyError, ValueError):
         pass
     return {
@@ -183,9 +180,7 @@ def cartes_graphiques():
     return [
         ligne.split(": ", 1)[-1]
         for ligne in brut.splitlines()
-        if any(
-            m in ligne for m in ("VGA", "3D controller", "Display controller")
-        )
+        if any(m in ligne for m in ("VGA", "3D controller", "Display controller"))
     ]
 
 
@@ -217,9 +212,7 @@ def partitions(racine=".", chemin_mounts="/proc/mounts"):
             continue
         montes[desechapper(champs[1])] = (champs[0], champs[2])
     contenants = [
-        p
-        for p in montes
-        if racine == p or racine.startswith(p.rstrip("/") + "/")
+        p for p in montes if racine == p or racine.startswith(p.rstrip("/") + "/")
     ]
     point_depot = max(contenants, key=len) if contenants else None
     par_appareil = {}
@@ -278,8 +271,7 @@ def erplibre(racine="."):
         venvs = sorted(
             n
             for n in os.listdir(racine)
-            if n.startswith(".venv.")
-            and os.path.isdir(os.path.join(racine, n))
+            if n.startswith(".venv.") and os.path.isdir(os.path.join(racine, n))
         )
     except OSError:
         venvs = []

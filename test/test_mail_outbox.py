@@ -58,8 +58,7 @@ class OutboxCase(unittest.TestCase):
     def vider(self, send_fn=None):
         return flush_outbox(
             self.en_ligne(),
-            send_fn=send_fn
-            or (lambda a, m, t: self.envoyes.append(m) or ["a@y.ca"]),
+            send_fn=send_fn or (lambda a, m, t: self.envoyes.append(m) or ["a@y.ca"]),
             connect_fn=lambda a, p: FauxTransport(),
         )
 
@@ -141,9 +140,7 @@ class TestFlushing(OutboxCase):
 
         partis, _, echoues = self.vider(send_fn=selectif)
         self.assertEqual((partis, echoues), (1, 1))
-        self.assertEqual(
-            [e["subject"] for e in self.store.outbox()], ["casse"]
-        )
+        self.assertEqual([e["subject"] for e in self.store.outbox()], ["casse"])
 
     def test_an_offline_flush_does_nothing(self):
         deliver(self.hors_ligne(), self.msg)
@@ -189,9 +186,7 @@ class TestQueuedMessagesAreSealed(OutboxCase):
             raise OSError("550 5.1.1 <a@y.ca> : destinataire refusé")
 
         self.vider(send_fn=refuse)
-        self.assertIn(
-            "destinataire refusé", self.store.outbox()[0]["last_error"]
-        )
+        self.assertIn("destinataire refusé", self.store.outbox()[0]["last_error"])
 
 
 class TestAnOlderCacheStopsLeaking(OutboxCase):
@@ -235,9 +230,7 @@ class TestAnOlderCacheStopsLeaking(OutboxCase):
         deliver(self.hors_ligne(), self.msg)
         self._rendre_v4("550 refusé")
         self._rouvrir()
-        self.assertEqual(
-            [e["subject"] for e in self.store.outbox()], ["Devis"]
-        )
+        self.assertEqual([e["subject"] for e in self.store.outbox()], ["Devis"])
 
 
 if __name__ == "__main__":

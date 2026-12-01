@@ -190,9 +190,7 @@ class LeBalayage(unittest.TestCase):
             return C.assemble(files=["source.txt"], termes=termes, root=base)
 
     def test_une_adresse_et_un_chemin_de_compte_sont_trouves(self):
-        texte, trouvailles = self._assembler(
-            f"la machine {ADRESSE} et {COMPTE}/x"
-        )
+        texte, trouvailles = self._assembler(f"la machine {ADRESSE} et {COMPTE}/x")
         self.assertTrue(trouvailles, "le filtre n'a rien vu")
         motifs = {t["motif"] for t in trouvailles}
         self.assertIn("adresse", motifs)
@@ -219,9 +217,7 @@ class LeBalayage(unittest.TestCase):
             base = Path(dossier).resolve()
             (base / "private").mkdir()
             (base / "private" / "x.txt").write_text("secret")
-            texte, _ = C.assemble(
-                files=["private/x.txt"], termes=(), root=base
-            )
+            texte, _ = C.assemble(files=["private/x.txt"], termes=(), root=base)
         self.assertIn("private", texte)
         self.assertNotIn("secret", texte)
 
@@ -276,9 +272,7 @@ class LesCommandesAssemblees(unittest.TestCase):
         def lanceur(argv, delai):
             raise OSError("commande absente")
 
-        texte, _ = C.assemble(
-            commands=[{"argv": PERMISE}], run=lanceur, termes=()
-        )
+        texte, _ = C.assemble(commands=[{"argv": PERMISE}], run=lanceur, termes=())
         self.assertIn("commande absente", texte)
 
     def test_le_delai_total_borne_les_commandes(self):
@@ -337,9 +331,7 @@ class LaPorte(unittest.TestCase):
     def test_une_liste_vide_n_empeche_pas_un_envoi_local(self):
         """Le refus vise la divulgation, pas la lecture : en local il n'y a
         personne à qui divulguer."""
-        self.assertEqual(
-            C.gate([], "loopback", names_checkable=False)[0], C.OK
-        )
+        self.assertEqual(C.gate([], "loopback", names_checkable=False)[0], C.OK)
 
 
 class LaFrontiere(unittest.TestCase):

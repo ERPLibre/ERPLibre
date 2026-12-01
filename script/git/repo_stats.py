@@ -184,9 +184,7 @@ def agreger(lignes, prefixes=PREFIXES_DEFAUT):
         retraits_total += retraits
 
         nom = langage(chemin)
-        entree = langs.setdefault(
-            nom, {"ajouts": 0, "retraits": 0, "fichiers": 0}
-        )
+        entree = langs.setdefault(nom, {"ajouts": 0, "retraits": 0, "fichiers": 0})
         entree["ajouts"] += ajouts
         entree["retraits"] += retraits
         entree["fichiers"] += 1
@@ -197,20 +195,15 @@ def agreger(lignes, prefixes=PREFIXES_DEFAUT):
             mod["seaux"].add(seau)
             mod["fichiers"] += 1
 
-    modules_doc = sorted(
-        n for n, m in modules.items() if "code" not in m["seaux"]
-    )
-    modules_code = sorted(
-        n for n, m in modules.items() if "code" in m["seaux"]
-    )
+    modules_doc = sorted(n for n, m in modules.items() if "code" not in m["seaux"])
+    modules_code = sorted(n for n, m in modules.items() if "code" in m["seaux"])
     return {
         "fichiers": len(lignes),
         "ajouts": ajouts_total,
         "retraits": retraits_total,
         "seaux": seaux,
         "langages": {
-            n: v
-            for n, v in sorted(langs.items(), key=lambda kv: -kv[1]["ajouts"])
+            n: v for n, v in sorted(langs.items(), key=lambda kv: -kv[1]["ajouts"])
         },
         "modules": sorted(modules),
         "modules_doc": modules_doc,

@@ -135,13 +135,9 @@ class TestLesRegles(unittest.TestCase):
             )
 
     def test_le_pont_vient_des_reglages_du_service(self):
-        with mock.patch.object(
-            cache_offline, "reglage", lambda nom, conf="": "virbr7"
-        ):
+        with mock.patch.object(cache_offline, "reglage", lambda nom, conf="": "virbr7"):
             self.assertIn('iifname "virbr7"', cache_offline.cut_cmd())
-        with mock.patch.object(
-            cache_offline, "reglage", lambda nom, conf="": ""
-        ):
+        with mock.patch.object(cache_offline, "reglage", lambda nom, conf="": ""):
             self.assertIn(
                 f'iifname "{cache_offline.PONT_PAR_DEFAUT}"',
                 cache_offline.cut_cmd(),
@@ -239,9 +235,7 @@ class TestLeResolveurFictif(unittest.TestCase):
             with open(chemin, "w", encoding="utf-8") as fh:
                 fh.write(f"#!/bin/sh\n{corps}\n")
             os.chmod(chemin, 0o755)
-        dns = cache_offline.dns_cmd(
-            pont="virbr9", binaire="/inexistant/dnsmasq"
-        )
+        dns = cache_offline.dns_cmd(pont="virbr9", binaire="/inexistant/dnsmasq")
         cmd = cache_offline.cut_cmd(pont="virbr9", dns=dns)
         env = {"PATH": f"{d}:/usr/bin:/bin"}
         rc = subprocess.run(["/bin/sh", "-c", cmd], env=env).returncode
@@ -253,9 +247,7 @@ class TestLeResolveurFictif(unittest.TestCase):
         self.assertNotEqual(rc, 0, "la pose a réussi sans résolveur")
         self.assertEqual(appels[0], "nft -f - refus")
         self.assertEqual(appels[1], "systemd-run")
-        self.assertIn(
-            f"nft delete table inet {cache_offline.TABLE}", appels[2]
-        )
+        self.assertIn(f"nft delete table inet {cache_offline.TABLE}", appels[2])
         self.assertIn(f"systemctl stop {cache_offline.UNITE_DNS}", appels[3])
 
     def test_une_pose_complete_ne_retire_rien(self):
@@ -268,9 +260,7 @@ class TestLeResolveurFictif(unittest.TestCase):
         refus : la pose retombe sur le jeu qui jette, sans demi-coupure."""
         rc, appels = self._poser(systemd_run_rc=0, nft_refuse_le_refus=True)
         self.assertEqual(rc, 0)
-        self.assertEqual(
-            appels, ["nft -f - refus", "nft -f - jet", "systemd-run"]
-        )
+        self.assertEqual(appels, ["nft -f - refus", "nft -f - jet", "systemd-run"])
 
     def test_le_repli_jette_partout(self):
         repli = cache_offline.nft_rules(refus=False)
@@ -286,9 +276,9 @@ class TestLeCompteDuService(unittest.TestCase):
     en étant en ligne."""
 
     def test_le_meme_compte_que_le_script_dinstallation(self):
-        src = (
-            RACINE / "script" / "install" / "install_qemu_cache.sh"
-        ).read_text(encoding="utf-8")
+        src = (RACINE / "script" / "install" / "install_qemu_cache.sh").read_text(
+            encoding="utf-8"
+        )
         trouve = re.search(r'^SERVICE_USER="([^"]+)"', src, re.M)
         self.assertIsNotNone(trouve, "SERVICE_USER absent du script")
         self.assertEqual(trouve.group(1), cache_offline.SERVICE_USER)
@@ -299,9 +289,7 @@ class TestLeTestLongEtLeFormulaireCoupentPareil(unittest.TestCase):
     exactement ce que la contre-épreuve du test long mesure."""
 
     def test_le_test_long_ne_recopie_pas_les_regles(self):
-        src = (RACINE / "long_test" / "qemu_cache.py").read_text(
-            encoding="utf-8"
-        )
+        src = (RACINE / "long_test" / "qemu_cache.py").read_text(encoding="utf-8")
         self.assertIn("cache_offline.cut_cmd()", src)
         self.assertNotIn("meta skuid", src)
 
@@ -362,17 +350,13 @@ class TestLeCablageDuDeploiement(unittest.TestCase):
         """Après lui, elle ne mesurerait plus rien : c'est l'installation qui
         télécharge."""
         vu = self._lance(offline=True)
-        self.assertEqual(
-            vu["ordre"], ["coupure", "déploiement", "rebranchement"]
-        )
+        self.assertEqual(vu["ordre"], ["coupure", "déploiement", "rebranchement"])
 
     def test_le_rebranchement_a_lieu_meme_si_le_deploiement_plante(self):
         """Une coupure laissée en place prive le cache de réseau bien après,
         et la panne se découvre ailleurs."""
         vu = self._lance(offline=True, plante=True)
-        self.assertEqual(
-            vu["ordre"], ["coupure", "déploiement", "rebranchement"]
-        )
+        self.assertEqual(vu["ordre"], ["coupure", "déploiement", "rebranchement"])
 
     def test_une_coupure_impossible_ne_deploie_rien(self):
         """Une VM bâtie avec l'amont debout se bâtit toujours : son succès se
@@ -458,22 +442,18 @@ class TestLeDiagnosticVoitLaCoupure(unittest.TestCase):
                 return_value=[],
             ),
             mock.patch(
-                "script.todo.qemu_cache_menu.QemuCacheMenuMixin"
-                "._cache_compte_issues",
+                "script.todo.qemu_cache_menu.QemuCacheMenuMixin._cache_compte_issues",
                 return_value={},
             ),
             mock.patch(
-                "script.todo.qemu_cache_menu.QemuCacheMenuMixin"
-                "._cache_bypass_lire",
+                "script.todo.qemu_cache_menu.QemuCacheMenuMixin._cache_bypass_lire",
                 return_value=[],
             ),
             contextlib.redirect_stdout(_io.StringIO()) as sortie,
         ):
             faux._cache_diagnostic()
         ecrit = sortie.getvalue()
-        self.assertIn(
-            "504", ecrit, "le symptôme n'est pas rattaché à sa cause"
-        )
+        self.assertIn("504", ecrit, "le symptôme n'est pas rattaché à sa cause")
         self.assertIn(
             cache_offline.restore_cmd(),
             ecrit,
@@ -508,9 +488,7 @@ class TestCeQueLeCacheDetient(unittest.TestCase):
             cache_offline.jeton_de_suite("ubuntu", "26.04"),
             "/dists/resolute/",
         )
-        self.assertEqual(
-            cache_offline.jeton_de_suite("debian", "13"), "/dists/trixie/"
-        )
+        self.assertEqual(cache_offline.jeton_de_suite("debian", "13"), "/dists/trixie/")
 
     def test_aucun_verdict_hors_des_familles_apt(self):
         """« /repodata/ » ne dit pas quelle VERSION il sert : un cache rempli
@@ -527,9 +505,7 @@ class TestCeQueLeCacheDetient(unittest.TestCase):
                 }
             ]
         )
-        self.assertTrue(
-            cache_offline.detient_la_suite("ubuntu", "26.04", chemin)
-        )
+        self.assertTrue(cache_offline.detient_la_suite("ubuntu", "26.04", chemin))
 
     def test_une_suite_jamais_servie_est_signalee(self):
         chemin = self._journal(
@@ -540,9 +516,7 @@ class TestCeQueLeCacheDetient(unittest.TestCase):
                 }
             ]
         )
-        self.assertFalse(
-            cache_offline.detient_la_suite("ubuntu", "26.04", chemin)
-        )
+        self.assertFalse(cache_offline.detient_la_suite("ubuntu", "26.04", chemin))
 
     def test_un_304_ne_compte_pas_pour_une_reserve(self):
         """« fetched » couvre aussi la revalidation, qui n'a pas de corps :
@@ -556,9 +530,7 @@ class TestCeQueLeCacheDetient(unittest.TestCase):
                 }
             ]
         )
-        self.assertFalse(
-            cache_offline.detient_la_suite("ubuntu", "26.04", chemin)
-        )
+        self.assertFalse(cache_offline.detient_la_suite("ubuntu", "26.04", chemin))
 
     def test_un_journal_illisible_ne_crie_pas_au_loup(self):
         """Un avertissement qui se déclenche sans savoir apprend à passer
@@ -726,9 +698,7 @@ class TestLeGuetRendu(unittest.TestCase):
     def _argv(self):
         import shlex
 
-        return shlex.split(
-            cache_offline.guet_cmd(self.JOURNAUX, self.MARQUEUR)
-        )
+        return shlex.split(cache_offline.guet_cmd(self.JOURNAUX, self.MARQUEUR))
 
     def _attente(self, argv):
         """Le script d'attente : l'argument qui suit « /bin/sh -c »."""
@@ -740,9 +710,7 @@ class TestLeGuetRendu(unittest.TestCase):
         argv = self._argv()
         self.assertEqual(argv[:2], ["sudo", "systemd-run"])
         self.assertIn(f"--unit={cache_offline.UNITE_GUET}", argv)
-        self.assertIn(
-            "--collect", argv, "une unité en échec garderait son nom pris"
-        )
+        self.assertIn("--collect", argv, "une unité en échec garderait son nom pris")
 
     def test_elle_ne_vit_pas_plus_de_douze_heures(self):
         """Un marqueur qui ne vient jamais ne prive pas le cache d'amont
@@ -916,9 +884,7 @@ class TestLaLeveeConfieeAuGuet(_SansSysteme, unittest.TestCase):
                 todo = _todo()
                 todo._qemu_shell = hote.shell
                 vus = []
-                todo._qemu_install_erplibre_monitored = lambda *a, **kw: (
-                    vus.append(kw)
-                )
+                todo._qemu_install_erplibre_monitored = lambda *a, **kw: vus.append(kw)
                 todo._qemu_resolve_ips = lambda names, labels=None: {}
                 with contextlib.redirect_stdout(io.StringIO()):
                     todo._qemu_run_spec(
@@ -956,9 +922,7 @@ class TestLeFinallyDuGuet(_SansSysteme, unittest.TestCase):
 
         hote = _FauxHote()
         vu = _joue_la_spec(hote)
-        self.assertEqual(
-            hote.ordre, ["coupure", "déploiement", "rebranchement"]
-        )
+        self.assertEqual(hote.ordre, ["coupure", "déploiement", "rebranchement"])
         self.assertFalse(hote.table)
         self.assertIn(t("Cache upstream restored."), vu["ecrit"])
 
@@ -976,9 +940,7 @@ class TestLeFinallyDuGuet(_SansSysteme, unittest.TestCase):
 
         hote = _FauxHote(lecture=False)
         vu = _joue_la_spec(hote)
-        self.assertEqual(
-            hote.ordre, ["coupure", "déploiement", "rebranchement"]
-        )
+        self.assertEqual(hote.ordre, ["coupure", "déploiement", "rebranchement"])
         self.assertNotIn(t("Cache upstream restored."), vu["ecrit"])
 
 
@@ -993,9 +955,7 @@ class TestUneSecondeCoupure(_SansSysteme, unittest.TestCase):
         hote = _FauxHote(table=True, guet=True)
         vu = _joue_la_spec(hote)
         self.assertEqual(hote.ordre, [], "une seconde coupure a été posée")
-        self.assertIn(
-            t("An offline deployment is still running: the cut"), vu["ecrit"]
-        )
+        self.assertIn(t("An offline deployment is still running: the cut"), vu["ecrit"])
 
     def test_un_guet_actif_refuse_meme_table_levee_a_la_main(self):
         hote = _FauxHote(table=False, guet=True)
@@ -1161,18 +1121,14 @@ class TestLecartHorsLigne(_SansSysteme, unittest.TestCase):
 
         texte = "\n".join(self._lignes(False))
         self.assertIn(f"git push {t('to deploy your own work.')}", texte)
-        self.assertFalse(
-            [a for a in self.appels if a[:2] == ["git", "ls-remote"]]
-        )
+        self.assertFalse([a for a in self.appels if a[:2] == ["git", "ls-remote"]])
 
     def test_sans_miroir_on_se_tait_et_retombe_sur_origin(self):
         from script.todo.todo_i18n import t
 
         texte = "\n".join(self._lignes(True, miroir=""))
         self.assertIn(f"git push {t('to deploy your own work.')}", texte)
-        self.assertFalse(
-            [a for a in self.appels if a[:2] == ["git", "ls-remote"]]
-        )
+        self.assertFalse([a for a in self.appels if a[:2] == ["git", "ls-remote"]])
 
     def test_un_miroir_a_jour_na_rien_a_dire(self):
         self.assertEqual(self._lignes(True, sha_ici=self.SHA_MIROIR), [])
@@ -1249,9 +1205,7 @@ class TestLecartHorsLigne(_SansSysteme, unittest.TestCase):
         from script.todo.todo_i18n import t
 
         texte = self._recap(refs={"dev": self.SHA_ICI, "stable": ""})
-        self.assertEqual(
-            self._refs_lues(), ["refs/heads/dev", "refs/heads/stable"]
-        )
+        self.assertEqual(self._refs_lues(), ["refs/heads/dev", "refs/heads/stable"])
         self.assertIn(
             f"{t('The cache mirror has no branch')} stable: "
             f"{t('an offline clone will fail.')}",
@@ -1259,8 +1213,7 @@ class TestLecartHorsLigne(_SansSysteme, unittest.TestCase):
         )
         self.assertNotIn(f"{t('The cache mirror has no branch')} dev", texte)
         self.assertNotIn(
-            f"{t('The cache mirror has no branch')} "
-            f"{t('varies, see each line')}",
+            f"{t('The cache mirror has no branch')} {t('varies, see each line')}",
             texte,
         )
 
@@ -1269,16 +1222,12 @@ class TestLecartHorsLigne(_SansSysteme, unittest.TestCase):
 
         texte = self._recap(refs={"dev": self.SHA_ICI, "stable": self.SHA_ICI})
         self.assertNotIn(t("The cache mirror has no branch"), texte)
-        self.assertNotIn(
-            t("Offline, the VM clones the cache mirror of"), texte
-        )
+        self.assertNotIn(t("Offline, the VM clones the cache mirror of"), texte)
 
     def test_deux_branches_le_retard_nomme_la_sienne(self):
         from script.todo.todo_i18n import t
 
-        texte = self._recap(
-            refs={"dev": self.SHA_MIROIR, "stable": self.SHA_ICI}
-        )
+        texte = self._recap(refs={"dev": self.SHA_MIROIR, "stable": self.SHA_ICI})
         self.assertIn(
             f"{t('Offline, the VM clones the cache mirror of')} dev: "
             f"{self.SHA_MIROIR[:12]}",
@@ -1317,9 +1266,7 @@ class TestLecartHorsLigne(_SansSysteme, unittest.TestCase):
             with self.subTest(hors_ligne=hors_ligne):
                 todo = _todo()
                 vus = []
-                todo._qemu_branch_gap_lines = lambda br, **kw: (
-                    vus.append(kw) or []
-                )
+                todo._qemu_branch_gap_lines = lambda br, **kw: vus.append(kw) or []
                 todo._qemu_sudo_lines = lambda: []
                 spec = {
                     "vms": [
@@ -1434,9 +1381,7 @@ class TestLeGuetAttendLesJournauxQuiNExistentPasEncore(unittest.TestCase):
 
         proc = self._lancer(os.path.join(self._tmp(), "pas-encore.log"))
         time.sleep(1.5)
-        self.assertIsNone(
-            proc.poll(), "le guet a rendu la main sur un journal absent"
-        )
+        self.assertIsNone(proc.poll(), "le guet a rendu la main sur un journal absent")
 
     def test_un_journal_fini_et_un_absent_attendent_encore(self):
         import os
@@ -1488,9 +1433,7 @@ def setUpModule():
         # ce remplacement, un hôte sans dnsmasq rendrait « false » pour la
         # pose.
         pile.enter_context(
-            mock.patch.object(
-                cache_offline, "dnsmasq", lambda: "/usr/sbin/dnsmasq"
-            )
+            mock.patch.object(cache_offline, "dnsmasq", lambda: "/usr/sbin/dnsmasq")
         )
         _PILE = pile.pop_all()
 
@@ -1544,9 +1487,7 @@ class TestUnDeploiementEnLigneSousLaCoupure(_SansSysteme, unittest.TestCase):
         hote = _FauxHote(table=True, guet=True)
         vu = _joue_la_spec(hote, reponse="n", hors_ligne=False)
         self.assertEqual(hote.ordre, [], "déployé sans accord")
-        self.assertIn(
-            t("This deployment would therefore run offline."), vu["ecrit"]
-        )
+        self.assertIn(t("This deployment would therefore run offline."), vu["ecrit"])
         self.assertIn(cache_offline.lever_maintenant_cmd(), vu["ecrit"])
         self.assertIn("12 h", vu["ecrit"])
         self.assertIn(t("Nothing deployed."), vu["ecrit"])
@@ -1609,9 +1550,7 @@ class TestLeVerrouDesDeploiementsHorsLigne(_SansSysteme, unittest.TestCase):
 
     def test_tenu_pendant_le_bloc_et_rendu_apres(self):
         hote = _FauxHote()
-        vu = _joue_la_spec(
-            hote, pendant=lambda vu: vu.update(libre=_verrou_libre())
-        )
+        vu = _joue_la_spec(hote, pendant=lambda vu: vu.update(libre=_verrou_libre()))
         self.assertIs(vu["libre"], False, "le verrou n'est pas tenu")
         self.assertTrue(_verrou_libre(), "le verrou n'est pas rendu")
 
@@ -1644,8 +1583,7 @@ class TestLesSignauxPendantLaCoupure(_SansSysteme, unittest.TestCase):
         import signal
 
         vu["pendant"] = {
-            nom: signal.getsignal(getattr(signal, nom))
-            for nom in ("SIGHUP", "SIGTERM")
+            nom: signal.getsignal(getattr(signal, nom)) for nom in ("SIGHUP", "SIGTERM")
         }
 
     def _rendus(self):
@@ -1671,9 +1609,7 @@ class TestLesSignauxPendantLaCoupure(_SansSysteme, unittest.TestCase):
 
         vu = _joue_la_spec(_FauxHote(), pendant=pendant)
         for nom in self.SIGNAUX:
-            self.assertTrue(
-                callable(vu["pendant"][nom]), f"{nom} non intercepté"
-            )
+            self.assertTrue(callable(vu["pendant"][nom]), f"{nom} non intercepté")
         self.assertEqual(vu["code"], 128 + signal.SIGTERM)
         self.assertIsNone(vu["second"])
         self._rendus()
@@ -1687,9 +1623,7 @@ class TestLesSignauxPendantLaCoupure(_SansSysteme, unittest.TestCase):
         hote = _FauxHote()
         vu = _joue_la_spec(hote, pendant=pendant)
         self.assertEqual(vu["sortie"], 128 + signal.SIGHUP)
-        self.assertEqual(
-            hote.ordre, ["coupure", "déploiement", "rebranchement"]
-        )
+        self.assertEqual(hote.ordre, ["coupure", "déploiement", "rebranchement"])
         self.assertFalse(hote.table)
         self._rendus()
         self.assertTrue(_verrou_libre())
@@ -1745,9 +1679,7 @@ class TestLesSignauxPendantLaCoupure(_SansSysteme, unittest.TestCase):
             vu = _joue_la_spec(hote)
         self.assertEqual(hote.ordre, [], "une commande est partie")
         self.assertEqual(vu["lances"], [])
-        self.assertIn(
-            t("dnsmasq is missing on the host: names cannot"), vu["ecrit"]
-        )
+        self.assertIn(t("dnsmasq is missing on the host: names cannot"), vu["ecrit"])
         self._rendus()
         self.assertTrue(_verrou_libre())
 
@@ -1765,9 +1697,7 @@ class TestLesSignauxPendantLaCoupure(_SansSysteme, unittest.TestCase):
         import signal
 
         vu = _joue_la_spec(_FauxHote(), hors_ligne=False, pendant=self._releve)
-        self.assertEqual(
-            vu["pendant"], {nom: signal.SIG_DFL for nom in self.SIGNAUX}
-        )
+        self.assertEqual(vu["pendant"], {nom: signal.SIG_DFL for nom in self.SIGNAUX})
 
     def test_hors_du_fil_principal_le_deploiement_passe(self):
         """`signal.signal` lève ValueError hors du fil principal."""
@@ -1786,9 +1716,7 @@ class TestLesSignauxPendantLaCoupure(_SansSysteme, unittest.TestCase):
         fil_de_test.start()
         fil_de_test.join(timeout=30)
         self.assertEqual(erreurs, [])
-        self.assertEqual(
-            hote.ordre, ["coupure", "déploiement", "rebranchement"]
-        )
+        self.assertEqual(hote.ordre, ["coupure", "déploiement", "rebranchement"])
         self._rendus()
 
 
@@ -1818,9 +1746,7 @@ class TestLeDebutDuDeploiementDansLaSession(_SansSysteme, unittest.TestCase):
             mock.patch.object(mon, "_launch_one", lambda *a, **k: None),
             mock.patch.object(mon, "local_uuid", lambda nom: ""),
         ):
-            chemin = mon.launch_installs(
-                [dict(self.VM)], "develop", "true", **kw
-            )
+            chemin = mon.launch_installs([dict(self.VM)], "develop", "true", **kw)
         with open(chemin, encoding="utf-8") as fh:
             return json.load(fh)
 
@@ -1928,9 +1854,7 @@ class TestLeSuiviDOfficeHorsLigne(_SansSysteme, unittest.TestCase):
 
         todo = _todo()
         appels = []
-        todo._qemu_install_erplibre_monitored = lambda *a, **k: appels.append(
-            "suivi"
-        )
+        todo._qemu_install_erplibre_monitored = lambda *a, **k: appels.append("suivi")
         todo._qemu_install_erplibre_vm = lambda *a, **k: appels.append("muet")
         todo._qemu_resolve_ips = lambda names, labels=None: {}
         base = {
@@ -1953,9 +1877,7 @@ class TestLeSuiviDOfficeHorsLigne(_SansSysteme, unittest.TestCase):
     }
 
     def test_rien_a_installer_le_suivi_souvre_quand_meme(self):
-        self.assertEqual(
-            self._joue({"monitor": False, "offline": True}), ["suivi"]
-        )
+        self.assertEqual(self._joue({"monitor": False, "offline": True}), ["suivi"])
         self.assertEqual(self._joue({"monitor": False}), [])
 
     def test_une_install_sans_suivi_prend_la_voie_suivie(self):

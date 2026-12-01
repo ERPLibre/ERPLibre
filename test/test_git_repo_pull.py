@@ -184,8 +184,7 @@ class Banc(unittest.TestCase):
         ]
         for nom, chemin, revision in projets:
             lignes.append(
-                f'  <project name="{nom}" path="{chemin}"'
-                f' revision="{revision}"/>'
+                f'  <project name="{nom}" path="{chemin}" revision="{revision}"/>'
             )
         lignes.append("</manifest>")
         return "\n".join(lignes) + "\n"
@@ -235,9 +234,7 @@ class Banc(unittest.TestCase):
     def constat(self, donnees, chemin=CHEMIN_A):
         return next(c for c in donnees["depots"] if c["chemin"] == chemin)
 
-    def appliquer(
-        self, donnees, approfondir=False, attendus=None, epingles=True, **kw
-    ):
+    def appliquer(self, donnees, approfondir=False, attendus=None, epingles=True, **kw):
         lst = list(donnees["attendus"])
         if approfondir:
             lst += donnees["attendus_superficiel"]
@@ -298,15 +295,9 @@ class TestBrancheMode(Banc):
         res = self.resultat(charge)
         self.assertEqual(res["etat"], "tire")
         self.assertEqual(_git(self.depot(), "rev-parse", "HEAD~1"), cible)
-        self.assertEqual(
-            _git(self.depot(), "log", "-1", "--format=%s"), "local"
-        )
-        self.assertEqual(
-            _git(self.depot(), "rev-parse", res["sauvegarde"]), local
-        )
-        self.assertEqual(
-            _git(self.depot(), "symbolic-ref", "--short", "HEAD"), VERSION
-        )
+        self.assertEqual(_git(self.depot(), "log", "-1", "--format=%s"), "local")
+        self.assertEqual(_git(self.depot(), "rev-parse", res["sauvegarde"]), local)
+        self.assertEqual(_git(self.depot(), "symbolic-ref", "--short", "HEAD"), VERSION)
 
     def test_merge_fait_un_commit_a_deux_parents(self):
         self.commit(self.depot(), {"b.txt": "local\n"}, "local")
@@ -340,18 +331,14 @@ class TestBrancheMode(Banc):
         self.assertEqual(res["conflits"], ["a.txt"])
         self.assertIsNone(res["sauvegarde"])
         self.assertEqual(self.head(), depart)
-        self.assertEqual(
-            _git(self.depot(), "symbolic-ref", "--short", "HEAD"), VERSION
-        )
+        self.assertEqual(_git(self.depot(), "symbolic-ref", "--short", "HEAD"), VERSION)
         self.assertIsNone(repo_pull.operation_en_cours(self.depot()))
         self.assertNotIn(f"{VERSION}_avant_pull_{STAMP}", self.branches())
         self.assertEqual(_git(self.depot(), "stash", "list"), "")
         if sale:
             self.assertEqual(res["stash"]["etat"], "reapplique")
             self.assertEqual(self.lire(self.depot(), "b.txt"), "en cours\n")
-            self.assertEqual(
-                _git(self.depot(), "status", "--porcelain"), "M b.txt"
-            )
+            self.assertEqual(_git(self.depot(), "status", "--porcelain"), "M b.txt")
         else:
             self.assertEqual(res["stash"]["etat"], "aucun")
             self.assertEqual(_git(self.depot(), "status", "--porcelain"), "")
@@ -578,8 +565,7 @@ class BancSuperficiel(Banc):
         super().setUp()
         self.creer_distant("s.git", {"s.txt": "0\n"})
         self.historique = [
-            self.avancer("s.git", {"s.txt": f"{i}\n"}, f"s{i}")
-            for i in range(1, 30)
+            self.avancer("s.git", {"s.txt": f"{i}\n"}, f"s{i}") for i in range(1, 30)
         ]
         self.cloner("s.git", self.CHEMIN_S, profondeur=3)
         self.manifeste_local(
@@ -587,9 +573,7 @@ class BancSuperficiel(Banc):
         )
 
     def compte(self):
-        return int(
-            _git(self.depot(self.CHEMIN_S), "rev-list", "--count", "HEAD")
-        )
+        return int(_git(self.depot(self.CHEMIN_S), "rev-list", "--count", "HEAD"))
 
     def diverger_sous_la_frontiere(self):
         """Un commit local, et l'amont réécrit depuis le dixième commit :
@@ -657,9 +641,7 @@ class TestSuperficiel(BancSuperficiel):
         res = self.resultat(charge, self.CHEMIN_S)
         self.assertEqual(res["etat"], "tire", res)
         self.assertEqual(res["approfondi"]["profondeur"], 50)
-        self.assertEqual(
-            _git(self.depot(self.CHEMIN_S), "rev-parse", "HEAD~1"), cible
-        )
+        self.assertEqual(_git(self.depot(self.CHEMIN_S), "rev-parse", "HEAD~1"), cible)
 
     def test_sans_consentement_le_superficiel_est_saute(self):
         self.diverger_par_une_fusion_ancienne()
@@ -674,9 +656,7 @@ class TestSuperficiel(BancSuperficiel):
         self.diverger_sous_la_frontiere()
         depart = self.head(self.CHEMIN_S)
         donnees = self.diag()
-        self.assertEqual(
-            self.constat(donnees, self.CHEMIN_S)["verdict"], "superficiel"
-        )
+        self.assertEqual(self.constat(donnees, self.CHEMIN_S)["verdict"], "superficiel")
         with patch.object(git_freeze_manifest, "PROFONDEUR_MAX", 100):
             charge, _code = self.appliquer(donnees, approfondir=True)
         res = self.resultat(charge, self.CHEMIN_S)
@@ -727,9 +707,7 @@ class TestManifeste(Banc):
             _git(self.depot(), "rev-parse", "--abbrev-ref", "HEAD"), "HEAD"
         )
         self.assertEqual(res["sauvegarde"], f"Y.0_avant_pull_{STAMP}")
-        self.assertEqual(
-            _git(self.depot(), "rev-parse", res["sauvegarde"]), depart
-        )
+        self.assertEqual(_git(self.depot(), "rev-parse", res["sauvegarde"]), depart)
         self.assertTrue(charge["manifeste"]["ecrit"])
         local = self.lire(self.racine, repo_pull.repo_state.MANIFESTE_LOCAL)
         self.assertIn('revision="Y.0"', local)
@@ -798,9 +776,7 @@ class TestManifeste(Banc):
         self.assertNotIn("motdepasse", json.dumps(donnees))
 
     def test_nouveau_depot_liste_et_url_nettoyee(self):
-        self.predit = self.manifeste_texte(
-            [("a.git", CHEMIN_A, VERSION)]
-        ).replace(
+        self.predit = self.manifeste_texte([("a.git", CHEMIN_A, VERSION)]).replace(
             "</manifest>",
             '  <remote name="web"'
             ' fetch="https://jeton:secret@example.invalid/org/"/>\n'
@@ -876,9 +852,7 @@ class TestClones(Banc):
         « sync » crée le dépôt B."""
 
         def lancer(argv, delai, cwd, env, en_direct=False):
-            self.appels.append(
-                (argv, {"delai": delai, "cwd": cwd, "env": env})
-            )
+            self.appels.append((argv, {"delai": delai, "cwd": cwd, "env": env}))
             if argv[1] == "list":
                 return 0, connus
             os.makedirs(os.path.join(self.racine, CHEMIN_B))
@@ -894,9 +868,7 @@ class TestClones(Banc):
             "lancer",
             side_effect=self.faux_lancer(f"{CHEMIN_A}\n{CHEMIN_B}\n"),
         ):
-            lst = repo_pull.cloner_nouveaux(
-                self.racine, self.nouveaux, [CHEMIN_B]
-            )
+            lst = repo_pull.cloner_nouveaux(self.racine, self.nouveaux, [CHEMIN_B])
         self.assertEqual(lst[0]["etat"], "clone")
         self.assertTrue(lst[0]["arrivee"])
         argv, kw = self.appels[1]
@@ -936,9 +908,7 @@ class TestClones(Banc):
             "lancer",
             side_effect=self.faux_lancer(f"{CHEMIN_B}\n"),
         ):
-            lst = repo_pull.cloner_nouveaux(
-                self.racine, self.nouveaux, [CHEMIN_B]
-            )
+            lst = repo_pull.cloner_nouveaux(self.racine, self.nouveaux, [CHEMIN_B])
         self.assertEqual(lst[0]["etat"], "clone_refuse")
         self.assertIn("drops 1 projects", lst[0]["motif"])
         self.assertEqual([a[0][1] for a in self.appels], ["list"])
@@ -946,9 +916,7 @@ class TestClones(Banc):
     def test_chemin_occupe(self):
         self.ecrire(self.racine, f"{CHEMIN_B}/la.txt", "x")
         with patch.object(repo_pull, "lancer") as run:
-            lst = repo_pull.cloner_nouveaux(
-                self.racine, self.nouveaux, [CHEMIN_B]
-            )
+            lst = repo_pull.cloner_nouveaux(self.racine, self.nouveaux, [CHEMIN_B])
         self.assertEqual(lst[0]["etat"], "clone_chemin_occupe")
         run.assert_not_called()
 
@@ -979,15 +947,11 @@ class TestSauvegardes(Banc):
         )
 
     def test_revenir(self):
-        charge, code = repo_pull.restaurer_sauvegarde(
-            self.racine, CHEMIN_A, self.nom
-        )
+        charge, code = repo_pull.restaurer_sauvegarde(self.racine, CHEMIN_A, self.nom)
         self.assertEqual(code, 0)
         res = charge["resultats"][0]
         self.assertEqual(res["etat"], "revenu")
-        self.assertEqual(
-            (res["depart"], res["arrivee"]), (self.cible, self.depart)
-        )
+        self.assertEqual((res["depart"], res["arrivee"]), (self.cible, self.depart))
         self.assertEqual(self.head(), self.depart)
         self.assertIn(self.nom, self.branches(), "la sauvegarde reste")
         passe = repo_pull.lire_passe(STAMP, self.racine)
@@ -995,17 +959,13 @@ class TestSauvegardes(Banc):
 
     def test_revenir_refuse_un_arbre_sale(self):
         self.ecrire(self.depot(), "b.txt", "modifie\n")
-        charge, _code = repo_pull.restaurer_sauvegarde(
-            self.racine, CHEMIN_A, self.nom
-        )
+        charge, _code = repo_pull.restaurer_sauvegarde(self.racine, CHEMIN_A, self.nom)
         self.assertEqual(charge["resultats"][0]["etat"], "refuse_sale")
         self.assertEqual(self.head(), self.cible)
 
     def test_revenir_refuse_une_autre_branche(self):
         _git(self.depot(), "checkout", "-q", "-b", "ailleurs")
-        charge, _code = repo_pull.restaurer_sauvegarde(
-            self.racine, CHEMIN_A, self.nom
-        )
+        charge, _code = repo_pull.restaurer_sauvegarde(self.racine, CHEMIN_A, self.nom)
         self.assertEqual(charge["resultats"][0]["etat"], "branche_changee")
 
     def test_nom_hors_motif_et_absent(self):
@@ -1019,21 +979,15 @@ class TestSauvegardes(Banc):
         self.assertEqual(code, repo_pull.EXIT_CIBLE)
 
     def test_supprimer(self):
-        charge, code = repo_pull.supprimer_sauvegarde(
-            self.racine, CHEMIN_A, self.nom
-        )
+        charge, code = repo_pull.supprimer_sauvegarde(self.racine, CHEMIN_A, self.nom)
         self.assertEqual(charge["resultats"][0]["etat"], "supprime")
         self.assertNotIn(self.nom, self.branches())
-        _c, code = repo_pull.supprimer_sauvegarde(
-            self.racine, CHEMIN_A, self.nom
-        )
+        _c, code = repo_pull.supprimer_sauvegarde(self.racine, CHEMIN_A, self.nom)
         self.assertEqual(code, repo_pull.EXIT_CIBLE)
 
     def test_supprimer_refuse_la_branche_courante(self):
         _git(self.depot(), "checkout", "-q", self.nom)
-        charge, _code = repo_pull.supprimer_sauvegarde(
-            self.racine, CHEMIN_A, self.nom
-        )
+        charge, _code = repo_pull.supprimer_sauvegarde(self.racine, CHEMIN_A, self.nom)
         self.assertEqual(charge["resultats"][0]["etat"], "refuse_courante")
 
 
@@ -1095,15 +1049,12 @@ class TestDependances(Banc):
             {f"requirement/poetry.{self.COUPLE}.lock": "deux\n"},
         )
         deps = self.diag()["dependances"]
-        self.assertEqual(
-            deps["fichiers"], [f"requirement/poetry.{self.COUPLE}.lock"]
-        )
+        self.assertEqual(deps["fichiers"], [f"requirement/poetry.{self.COUPLE}.lock"])
         self.assertTrue(deps["a_installer"])
         self.assertFalse(deps["changement_de_version"])
         self.assertEqual(
             deps["commande"],
-            f"source .venv.{self.COUPLE}/bin/activate"
-            " && poetry install --no-root",
+            f"source .venv.{self.COUPLE}/bin/activate && poetry install --no-root",
         )
 
     def test_approve_deps_enchaine_l_installation(self):
@@ -1156,9 +1107,7 @@ class TestDependances(Banc):
             patch.dict(os.environ, {"PYTHONPATH": "/ailleurs"}),
             patch.object(repo_pull, "lancer", side_effect=lancer),
         ):
-            charge, code = repo_pull.installer_dependances(
-                self.racine, VERSION, STAMP
-            )
+            charge, code = repo_pull.installer_dependances(self.racine, VERSION, STAMP)
         self.assertEqual(code, 0, charge)
         argv, kw = appels[0]
         self.assertEqual(
@@ -1173,18 +1122,12 @@ class TestDependances(Banc):
         self.assertEqual(kw["cwd"], self.racine)
         self.assertEqual(kw["delai"], repo_pull.DELAI_DEPS)
         self.assertEqual(kw["env"]["VIRTUAL_ENV"], venv)
-        self.assertTrue(
-            kw["env"]["PATH"].startswith(os.path.join(venv, "bin"))
-        )
+        self.assertTrue(kw["env"]["PATH"].startswith(os.path.join(venv, "bin")))
         self.assertNotIn("PYTHONPATH", kw["env"])
-        self.assertFalse(
-            os.path.exists(os.path.join(self.racine, "artifacts"))
-        )
+        self.assertFalse(os.path.exists(os.path.join(self.racine, "artifacts")))
         self.assertTrue(
             os.path.isfile(
-                os.path.join(
-                    repo_pull.dossier_passe(STAMP, self.racine), "deps.log"
-                )
+                os.path.join(repo_pull.dossier_passe(STAMP, self.racine), "deps.log")
             )
         )
 
@@ -1197,24 +1140,17 @@ class TestDependances(Banc):
         """Un vrai processus : un « poetry » factice affiche une URL
         porteuse d'identifiants, que ni la charge ni « deps.log » ne
         gardent."""
-        poetry = os.path.join(
-            self.racine, f".venv.{self.COUPLE}", "bin", "poetry"
-        )
+        poetry = os.path.join(self.racine, f".venv.{self.COUPLE}", "bin", "poetry")
         self.ecrire(
             os.path.dirname(poetry),
             "poetry",
-            "#!/bin/sh\n"
-            "echo Cloning https://jeton:motdepasse@example.invalid/x.git\n",
+            "#!/bin/sh\necho Cloning https://jeton:motdepasse@example.invalid/x.git\n",
         )
         os.chmod(poetry, 0o755)
-        charge, code = repo_pull.installer_dependances(
-            self.racine, VERSION, STAMP
-        )
+        charge, code = repo_pull.installer_dependances(self.racine, VERSION, STAMP)
         self.assertEqual(code, 0, charge)
         self.assertIn("https://example.invalid/x.git", charge["sortie"])
-        journal = self.lire(
-            repo_pull.dossier_passe(STAMP, self.racine), "deps.log"
-        )
+        journal = self.lire(repo_pull.dossier_passe(STAMP, self.racine), "deps.log")
         self.assertIn("https://example.invalid/x.git", journal)
         self.assertNotIn("motdepasse", journal)
         self.assertNotIn("motdepasse", charge["sortie"])
@@ -1290,9 +1226,7 @@ class TestRetourProtege(Banc):
         self.nom = self.resultat(charge)["sauvegarde"]
 
     def revenir(self):
-        charge, code = repo_pull.restaurer_sauvegarde(
-            self.racine, CHEMIN_A, self.nom
-        )
+        charge, code = repo_pull.restaurer_sauvegarde(self.racine, CHEMIN_A, self.nom)
         self.assertEqual(code, 0, charge)
         return charge["resultats"][0]["etat"]
 
@@ -1325,9 +1259,7 @@ class TestRetourProtege(Banc):
     def test_sans_enregistrement_sauvegarde_hors_historique_refusee(self):
         self.oublier_la_passe()
         _git(self.depot(), "reset", "-q", "--hard", self.nom)
-        _git(
-            self.depot(), "branch", "-q", "-f", self.nom, f"{REMOTE}/{VERSION}"
-        )
+        _git(self.depot(), "branch", "-q", "-f", self.nom, f"{REMOTE}/{VERSION}")
         self.commit(self.depot(), {"b.txt": "ailleurs\n"})
         self.assertEqual(self.revenir(), "head_deplacee")
 
@@ -1363,9 +1295,7 @@ class TestBascule(Banc):
         self.assertEqual(
             _git(self.depot(), "rev-parse", "--abbrev-ref", "HEAD"), "HEAD"
         )
-        self.assertEqual(
-            _git(self.depot(), "rev-parse", res["sauvegarde"]), depart
-        )
+        self.assertEqual(_git(self.depot(), "rev-parse", res["sauvegarde"]), depart)
 
     def test_bascule_meme_en_ff(self):
         donnees = self.diag("manifeste", strategie="ff")
@@ -1410,22 +1340,16 @@ class TestFichiersEcrases(Banc):
         res = self.resultat(self.appliquer(donnees)[0])
         self.assertEqual(res["etat"], "avance")
         self.assertEqual(res["ecrases"], ["reglages.conf"])
-        self.assertEqual(
-            self.lire(self.depot(), "reglages.conf"), "defaut amont\n"
-        )
+        self.assertEqual(self.lire(self.depot(), "reglages.conf"), "defaut amont\n")
         with open(self.copie()) as fh:
             self.assertEqual(fh.read(), "reglage local\n")
 
     def _conflit(self, strategie):
         self.commit(self.depot(), {"a.txt": "local\n"}, "local")
-        self.avancer(
-            "a.git", {"a.txt": "amont\n", "reglages.conf": "defaut amont\n"}
-        )
+        self.avancer("a.git", {"a.txt": "amont\n", "reglages.conf": "defaut amont\n"})
         res = self.resultat(self.appliquer(self.diag(strategie=strategie))[0])
         self.assertEqual(res["etat"], "conflit_annule")
-        self.assertEqual(
-            self.lire(self.depot(), "reglages.conf"), "reglage local\n"
-        )
+        self.assertEqual(self.lire(self.depot(), "reglages.conf"), "reglage local\n")
 
     def test_conflit_de_rebase_remet_le_fichier(self):
         self._conflit("rebase")
@@ -1523,9 +1447,7 @@ class TestSuperficielSuite(BancSuperficiel):
             },
         )
         self.commit(source, {"d.txt": "apres\n"}, "apres")
-        _git(
-            source, "push", "-q", self.distant("decale.git"), f"HEAD:{VERSION}"
-        )
+        _git(source, "push", "-q", self.distant("decale.git"), f"HEAD:{VERSION}")
         self.sources["decale.git"] = source
         chemin = "odooX.0/addons/D"
         self.cloner("decale.git", chemin, profondeur=4)
@@ -1537,9 +1459,7 @@ class TestSuperficielSuite(BancSuperficiel):
         self.avancer("decale.git", {"d.txt": "neuf\n"})
         c = self.constat(self.diag(), chemin)
         self.assertEqual(c["verdict"], "avance_rapide")
-        self.assertEqual(
-            _git(self.depot(chemin), "rev-list", "--count", "HEAD"), avant
-        )
+        self.assertEqual(_git(self.depot(chemin), "rev-list", "--count", "HEAD"), avant)
 
     def test_ff_apres_approfondissement_refuse(self):
         self.diverger_par_une_fusion_ancienne()
@@ -1552,9 +1472,7 @@ class TestSuperficielSuite(BancSuperficiel):
         self.assertEqual(res["etat"], "refuse_ff")
         self.assertIsNone(res["sauvegarde"])
         self.assertEqual(self.head(self.CHEMIN_S), depart)
-        self.assertNotIn(
-            f"{VERSION}_avant_pull_{STAMP}", self.branches(self.CHEMIN_S)
-        )
+        self.assertNotIn(f"{VERSION}_avant_pull_{STAMP}", self.branches(self.CHEMIN_S))
 
     def test_manifeste_change_de_branche_sous_la_frontiere(self):
         """Le manifeste mène « S » sur « Y.0 », partie du cinquième commit,
@@ -1580,9 +1498,7 @@ class TestSuperficielSuite(BancSuperficiel):
         res = self.resultat(charge, self.CHEMIN_S)
         self.assertEqual(res["etat"], "tire", res)
         self.assertEqual(res["approfondi"]["profondeur"], 50)
-        self.assertEqual(
-            _git(self.depot(self.CHEMIN_S), "rev-parse", "HEAD~1"), cible
-        )
+        self.assertEqual(_git(self.depot(self.CHEMIN_S), "rev-parse", "HEAD~1"), cible)
 
 
 class TestEcheance(Banc):
@@ -1603,9 +1519,7 @@ class TestEcheance(Banc):
         self.assertEqual(res["etat"], "saute_delai")
         self.assertTrue(charge["budget_epuise"])
         self.assertEqual(self.head(), depart)
-        self.assertEqual(
-            self.branches().count(f"{VERSION}_avant_pull_{STAMP}"), 0
-        )
+        self.assertEqual(self.branches().count(f"{VERSION}_avant_pull_{STAMP}"), 0)
         passe = repo_pull.lire_passe(STAMP, self.racine)
         self.assertTrue(passe["termine"])
         self.assertTrue(passe["budget_epuise"])
@@ -1825,12 +1739,8 @@ class TestBasesParDefaut(Banc):
             git_freeze_manifest._bases(self.depot(), head),
             git_freeze_manifest._bases(self.depot(), head, cible="FETCH_HEAD"),
         )
-        self.assertEqual(
-            git_freeze_manifest._bases(self.depot(), head), [head]
-        )
-        self.assertTrue(
-            git_freeze_manifest._bases_sures(self.depot(), head, [head])
-        )
+        self.assertEqual(git_freeze_manifest._bases(self.depot(), head), [head])
+        self.assertTrue(git_freeze_manifest._bases_sures(self.depot(), head, [head]))
 
 
 @unittest.skipIf(os.geteuid() == 0, "root écrit partout : aucun refus")
@@ -1855,9 +1765,7 @@ class TestEcritureRefusee(Banc):
         )
         c = self.constat(donnees)
         self.assertEqual(c["verdict"], "fetch_echoue")
-        self.assertIn(
-            f"{os.path.realpath(objets)} is not writable", c["motif"]
-        )
+        self.assertIn(f"{os.path.realpath(objets)} is not writable", c["motif"])
         self.assertNotIn("ERPLIBRE_CODE_OWNER", c["motif"])
         self.assertEqual(self.constat(donnees, ".")["verdict"], "a_jour")
 
@@ -1959,12 +1867,8 @@ class TestRetourEssai(BancRetour):
         self.assertEqual(b["verdict"], "deplacement")
         self.assertEqual((b["quittes"], b["locaux"]), (0, 0))
         self.assertEqual(self.constat(donnees, ".")["verdict"], "a_jour")
-        self.assertEqual(
-            self.constat(donnees, "odooX.0/addons/C")["verdict"], "absent"
-        )
-        self.assertEqual(
-            donnees["hors_instantane"], ["odoo99.0/addons/E", chemin_d]
-        )
+        self.assertEqual(self.constat(donnees, "odooX.0/addons/C")["verdict"], "absent")
+        self.assertEqual(donnees["hors_instantane"], ["odoo99.0/addons/E", chemin_d])
         self.assertEqual(donnees["plan"], [CHEMIN_A, CHEMIN_B])
         self.assertEqual(
             donnees["attendus"],
@@ -1987,9 +1891,7 @@ class TestRetourEssai(BancRetour):
         avant = self.branches()
         c = self.constat(self.diag_retour(self.cible_a(cache, None)))
         self.assertEqual((c["verdict"], c["fetch"]), ("deplacement", "ok"))
-        self.assertEqual(
-            repo_pull.repo_state.resoudre(self.depot(), cache), cache
-        )
+        self.assertEqual(repo_pull.repo_state.resoudre(self.depot(), cache), cache)
         self.assertEqual(self.head(), self.c1, "l'essai à sec ne bouge rien")
         self.assertEqual(self.branches(), avant)
 
@@ -2038,9 +1940,7 @@ class TestRetourApplication(BancRetour):
         self.assertEqual(res["sauvegarde"], nom)
         self.assertEqual(res["stash"]["etat"], "aucun")
         self.assertEqual(self.head(), self.i0)
-        self.assertEqual(
-            _git(self.depot(), "branch", "--show-current"), VERSION
-        )
+        self.assertEqual(_git(self.depot(), "branch", "--show-current"), VERSION)
         passe = repo_pull.lire_passe(STAMP, self.racine)
         self.assertEqual(passe["mode"], "instantane")
         self.assertTrue(passe["termine"])
@@ -2049,9 +1949,7 @@ class TestRetourApplication(BancRetour):
             [(x["nom"], x["sha"], x["branche"]) for x in lst],
             [(nom, self.c1, VERSION)],
         )
-        charge, code = repo_pull.restaurer_sauvegarde(
-            self.racine, CHEMIN_A, nom
-        )
+        charge, code = repo_pull.restaurer_sauvegarde(self.racine, CHEMIN_A, nom)
         self.assertEqual(charge["resultats"][0]["etat"], "revenu", charge)
         self.assertEqual(self.head(), self.c1)
 
@@ -2086,35 +1984,27 @@ class TestRetourApplication(BancRetour):
         res = self.resultat(charge)
         self.assertEqual(res["etat"], "recule")
         self.assertEqual(res["branche_arrivee"], "ancienne")
-        self.assertEqual(
-            _git(self.depot(), "branch", "--show-current"), "ancienne"
-        )
+        self.assertEqual(_git(self.depot(), "branch", "--show-current"), "ancienne")
         self.assertEqual(self.head(), self.i0)
         self.assertEqual(_git(self.depot(), "rev-parse", VERSION), self.c1)
         charge, _code = repo_pull.restaurer_sauvegarde(
             self.racine, CHEMIN_A, res["sauvegarde"]
         )
         self.assertEqual(charge["resultats"][0]["etat"], "revenu", charge)
-        self.assertEqual(
-            _git(self.depot(), "branch", "--show-current"), VERSION
-        )
+        self.assertEqual(_git(self.depot(), "branch", "--show-current"), VERSION)
         self.assertEqual(self.head(), self.c1)
 
     def test_autre_branche_existante_sauvegardee_puis_rendue(self):
         _git(self.depot(), "branch", "ancienne", self.c1)
         charge, _code = self.retour(self.cible_a(branche="ancienne"))
         res = self.resultat(charge)
-        self.assertEqual(
-            res["sauvegarde_cible"], f"ancienne_avant_retour_{STAMP}"
-        )
+        self.assertEqual(res["sauvegarde_cible"], f"ancienne_avant_retour_{STAMP}")
         self.assertEqual(_git(self.depot(), "rev-parse", "ancienne"), self.i0)
         charge, _code = repo_pull.restaurer_sauvegarde(
             self.racine, CHEMIN_A, res["sauvegarde"]
         )
         self.assertEqual(charge["resultats"][0]["etat"], "revenu", charge)
-        self.assertEqual(
-            _git(self.depot(), "branch", "--show-current"), VERSION
-        )
+        self.assertEqual(_git(self.depot(), "branch", "--show-current"), VERSION)
         self.assertEqual(_git(self.depot(), "rev-parse", "ancienne"), self.c1)
 
     def test_racine_en_dernier_puis_manifeste_regenere(self):
@@ -2152,9 +2042,7 @@ class TestRetourApplication(BancRetour):
     def test_clone_hors_manifeste_revient_par_sa_sauvegarde(self):
         chemin = "odoo99.0/addons/E"
         self.cloner("a.git", chemin)
-        charge, _code = self.retour(
-            {chemin: {"head": self.i0, "branch": VERSION}}
-        )
+        charge, _code = self.retour({chemin: {"head": self.i0, "branch": VERSION}})
         nom = self.resultat(charge, chemin)["sauvegarde"]
         self.assertEqual(self.head(chemin), self.i0)
         designe = repo_pull.lire_designation(self.racine, f"{chemin}={nom}")
@@ -2180,9 +2068,7 @@ class TestRetourApplication(BancRetour):
         self.assertEqual(code, repo_pull.EXIT_PLAN_CHANGE)
         self.assertEqual(charge["derives"][0]["cle"], "head")
         self.assertNotIn(f"{VERSION}_avant_retour_{STAMP}", self.branches())
-        self.assertFalse(
-            os.path.exists(repo_pull.dossier_passe(STAMP, self.racine))
-        )
+        self.assertFalse(os.path.exists(repo_pull.dossier_passe(STAMP, self.racine)))
 
     def test_plan_different(self):
         donnees = self.diag_retour(self.cible_a())
@@ -2200,9 +2086,7 @@ class TestRetourSuperficiel(BancSuperficiel):
             json.dump(
                 {
                     "racine": None,
-                    "depots": {
-                        self.CHEMIN_S: {"head": ancien, "branch": None}
-                    },
+                    "depots": {self.CHEMIN_S: {"head": ancien, "branch": None}},
                 },
                 fh,
             )
@@ -2234,9 +2118,7 @@ class TestReappliquerStash(BancRetour):
         self.sha = self.resultat(charge)["stash"]["sha"]
 
     def reappliquer(self):
-        charge, code = repo_pull.reappliquer_stash(
-            self.racine, CHEMIN_A, self.sha
-        )
+        charge, code = repo_pull.reappliquer_stash(self.racine, CHEMIN_A, self.sha)
         return charge, code
 
     def test_applique_et_garde_le_stash(self):
@@ -2261,9 +2143,7 @@ class TestReappliquerStash(BancRetour):
         charge, _code = self.reappliquer()
         self.assertEqual(charge["etat"], "conflit", charge)
         self.assertEqual(
-            _git(
-                self.depot(), "status", "--porcelain", "--untracked-files=no"
-            ),
+            _git(self.depot(), "status", "--porcelain", "--untracked-files=no"),
             "",
         )
         self.assertIn(self.sha, self.stashs())
@@ -2318,9 +2198,7 @@ class TestRetourLigneDeCommande(BancRetour):
             "--dry-run", "--mode", "instantane", "--targets", self.fichier
         )
         self.assertEqual(code, repo_pull.EXIT_USAGE)
-        _c, code = self.main(
-            "--apply-stash", "z=" + "ab" * 20, "--confirm", VERSION
-        )
+        _c, code = self.main("--apply-stash", "z=" + "ab" * 20, "--confirm", VERSION)
         self.assertEqual(code, repo_pull.EXIT_CIBLE)
 
 

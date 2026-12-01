@@ -17,9 +17,7 @@ from collections import defaultdict
 
 from dateutil.relativedelta import relativedelta
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script import lib_asyncio
@@ -74,9 +72,7 @@ DCT_VERSION_RELEASE = {
 # Les branches analysées par défaut : chaque version de la table à partir de
 # la 6.1. Une version ajoutée à la table entre dans la statistique sans
 # autre changement.
-BRANCHES_PAR_DEFAUT = ",".join(
-    v for v in DCT_VERSION_RELEASE if float(v) >= 6.1
-)
+BRANCHES_PAR_DEFAUT = ",".join(v for v in DCT_VERSION_RELEASE if float(v) >= 6.1)
 CSV_HEADER_MODULE_NAME = "Nom technique"
 # TODO use rich progress bar when clone
 # TODO support conflict repo name
@@ -196,18 +192,13 @@ def get_config():
     args.branches = ",".join([a for a in args.branches.split(",") if a])
     die(
         any(
-            [
-                a
-                for a in args.branches.split(",")
-                if a not in DCT_VERSION_RELEASE.keys()
-            ]
+            [a for a in args.branches.split(",") if a not in DCT_VERSION_RELEASE.keys()]
         ),
         "The params branches contain not supported version, check"
         f" DCT_VERSION_RELEASE : {list(DCT_VERSION_RELEASE.keys())}",
     )
     die(
-        args.compare_csv
-        and (args.more_year > 0 or len(args.branches.split(",")) > 1),
+        args.compare_csv and (args.more_year > 0 or len(args.branches.split(",")) > 1),
         f"When use param compare_csv, cannot use more_year and only 1 branch.",
     )
     if args.compare_csv:
@@ -268,16 +259,12 @@ def main():
         if before_date:
             from_date += relativedelta(years=nb_year)
             if not config.ignore_release_date:
-                lst_branch_adapt = get_branches_supported_date(
-                    lst_branch, from_date
-                )
+                lst_branch_adapt = get_branches_supported_date(lst_branch, from_date)
 
         # for branch in lst_branch_adapt:
         for repo_name, repo_path in lst_repo_path:
             lst_task.append(
-                extract_module(
-                    lst_branch_adapt, repo_name, repo_path, from_date
-                )
+                extract_module(lst_branch_adapt, repo_name, repo_path, from_date)
             )
             if config.debug:
                 _logger.info(
@@ -311,9 +298,7 @@ def main():
             # lst_module, branch, path, repo, before_date
             before_date = dct_result_module.get("before_date")
             lst_module = dct_result_module.get("lst_module")
-            lst_uninstallable_module = dct_result_module.get(
-                "lst_uninstallable_module"
-            )
+            lst_uninstallable_module = dct_result_module.get("lst_uninstallable_module")
             branch = dct_result_module.get("branch")
             # path = dct_result_module.get("path")
             repo = dct_result_module.get("repo")
@@ -379,12 +364,8 @@ def main():
                     if module_name not in lst_unique_uninstallable_module:
                         lst_unique_module_csv.add(module_name)
 
-        lst_missing_module_repo = lst_unique_module_csv.difference(
-            lst_unique_module
-        )
-        lst_missing_module_csv = lst_unique_module.difference(
-            lst_unique_module_csv
-        )
+        lst_missing_module_repo = lst_unique_module_csv.difference(lst_unique_module)
+        lst_missing_module_csv = lst_unique_module.difference(lst_unique_module_csv)
         print("CSV compare")
         print(f"Module missing from CSV '{len(lst_missing_module_repo)}':")
         print(lst_missing_module_repo)
@@ -403,9 +384,7 @@ def fichier_donnees(filtre, dossier=None):
     filtre « evolution_modules.json », sinon le filtre réduit à ses lettres
     et chiffres, « /OCA/ » donnant « evolution_modules_OCA.json »."""
     nom = re.sub(r"[^A-Za-z0-9]+", "_", filtre or "").strip("_")
-    fichier = (
-        f"{PREFIXE_DONNEES}_{nom}.json" if nom else f"{PREFIXE_DONNEES}.json"
-    )
+    fichier = f"{PREFIXE_DONNEES}_{nom}.json" if nom else f"{PREFIXE_DONNEES}.json"
     return os.path.join(dossier or CACHE_CLONE_PATH, fichier)
 
 
@@ -432,12 +411,8 @@ def donnees_evolution(
         }
         if par_depot is not None:
             annee["par_depot"] = {
-                depot: dict(
-                    sorted(versions.items(), key=lambda b: float(b[0]))
-                )
-                for depot, versions in sorted(
-                    (par_depot.get(date) or {}).items()
-                )
+                depot: dict(sorted(versions.items(), key=lambda b: float(b[0])))
+                for depot, versions in sorted((par_depot.get(date) or {}).items())
             }
         annees.append(annee)
     return {
@@ -491,9 +466,7 @@ async def extract_module(lst_branch, repo, path, before_date):
             commit,
             _,
             status,
-        ) = await lib_asyncio.run_command_get_output_and_status(
-            *lst_args, cwd=path
-        )
+        ) = await lib_asyncio.run_command_get_output_and_status(*lst_args, cwd=path)
 
         if status:
             # The branch doesn't exist
@@ -672,9 +645,7 @@ def urls_des_manifestes(dossier=repo_upgrade.DOSSIER):
         trouve = re.fullmatch(r"git_manifest_odoo(\d+\.\d+)\.xml", nom)
         if not trouve:
             continue
-        remotes, projets = repo_upgrade.lire_manifestes(
-            trouve.group(1), dossier
-        )
+        remotes, projets = repo_upgrade.lire_manifestes(trouve.group(1), dossier)
         for projet in projets.values():
             amont = repo_upgrade.resoudre_amont(projet, remotes)
             if amont and amont["url"]:

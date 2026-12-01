@@ -176,9 +176,7 @@ class TestTheCountdownSpeaksThePromptsLanguage(EnvCase):
         super().setUp()
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def tick(self, default):
@@ -457,15 +455,12 @@ class TestNoPromptOfTheMigrationCanHang(unittest.TestCase):
         return [
             node.lineno
             for node in ast.walk(cible[0])
-            if isinstance(node, ast.Call)
-            and getattr(node.func, "id", "") == "input"
+            if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "input"
         ]
 
     def test_none_of_them_asks_outside_the_timer(self):
         coupables = {
-            nom: self.bare_inputs(nom)
-            for nom in self.METHODES
-            if self.bare_inputs(nom)
+            nom: self.bare_inputs(nom) for nom in self.METHODES if self.bare_inputs(nom)
         }
         self.assertEqual(coupables, {}, "invites hors du mode auto")
 

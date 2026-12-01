@@ -26,9 +26,7 @@ import argparse
 import os
 import sys
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if new_path not in sys.path:
     sys.path.append(new_path)
 
@@ -104,9 +102,7 @@ def _build(args, want_secrets=True, secrets_required=True):
     # passe maître pour rien.
     if want_secrets and driver_cls.wants_secrets(profile):
         try:
-            secrets = _load_secrets(
-                profile, driver_cls, required=secrets_required
-            )
+            secrets = _load_secrets(profile, driver_cls, required=secrets_required)
         except VaultError as err:
             print(f"✗ {err}")
             return None, None, None

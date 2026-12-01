@@ -34,19 +34,13 @@ class TestRefreshMuk(unittest.TestCase):
     def setUpClass(cls):
         if not shutil.which("psql") or not shutil.which("createdb"):
             raise unittest.SkipTest("PostgreSQL absent")
-        subprocess.run(
-            ["dropdb", "-w", "--if-exists", cls.BASE], capture_output=True
-        )
-        if subprocess.run(
-            ["createdb", "-w", cls.BASE], capture_output=True
-        ).returncode:
+        subprocess.run(["dropdb", "-w", "--if-exists", cls.BASE], capture_output=True)
+        if subprocess.run(["createdb", "-w", cls.BASE], capture_output=True).returncode:
             raise unittest.SkipTest("createdb impossible")
 
     @classmethod
     def tearDownClass(cls):
-        subprocess.run(
-            ["dropdb", "-w", "--if-exists", cls.BASE], capture_output=True
-        )
+        subprocess.run(["dropdb", "-w", "--if-exists", cls.BASE], capture_output=True)
 
     def sql(self, requete):
         fait = subprocess.run(
@@ -67,12 +61,9 @@ class TestRefreshMuk(unittest.TestCase):
         self.assertEqual(fait.returncode, 0, fait.stderr)
 
     def setUp(self):
+        self.sql("DROP TABLE IF EXISTS base_automation, ir_cron, ir_act_server")
         self.sql(
-            "DROP TABLE IF EXISTS base_automation, ir_cron, ir_act_server"
-        )
-        self.sql(
-            "CREATE TABLE ir_act_server"
-            " (id serial PRIMARY KEY, state varchar NOT NULL)"
+            "CREATE TABLE ir_act_server (id serial PRIMARY KEY, state varchar NOT NULL)"
         )
         for table, colonne in (
             ("base_automation", "action_server_id"),
@@ -98,24 +89,17 @@ class TestRefreshMuk(unittest.TestCase):
         self.assertEqual(
             self.sql("SELECT state FROM ir_act_server ORDER BY id"), "code"
         )
-        self.assertEqual(
-            self.sql("SELECT action_server_id FROM base_automation"), code
-        )
+        self.assertEqual(self.sql("SELECT action_server_id FROM base_automation"), code)
 
     def test_an_action_a_cron_points_at_stays(self):
         refresh = self.action("refresh")
-        self.sql(
-            f"INSERT INTO ir_cron (ir_actions_server_id) VALUES ({refresh})"
-        )
+        self.sql(f"INSERT INTO ir_cron (ir_actions_server_id) VALUES ({refresh})")
         self.appliquer()
         self.assertEqual(self.sql("SELECT count(*) FROM ir_act_server"), "1")
 
     def test_it_can_run_twice(self):
         refresh = self.action("refresh")
-        self.sql(
-            "INSERT INTO base_automation (action_server_id)"
-            f" VALUES ({refresh})"
-        )
+        self.sql(f"INSERT INTO base_automation (action_server_id) VALUES ({refresh})")
         self.appliquer()
         self.appliquer()
         self.assertEqual(self.sql("SELECT count(*) FROM ir_act_server"), "0")

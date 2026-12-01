@@ -21,9 +21,7 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 
@@ -59,9 +57,7 @@ VENV_PYTHON = os.path.join(VENV_DIR, "bin", "python")
 # Interpréteur du venv dédié au Stream Deck. Les jeux tournent sous lui et
 # non par leur shebang : un shebang ne peut pas nommer un chemin relatif au
 # checkout, et le python du système n'a pas les modules du deck.
-VENV_STREAMDECK_PYTHON = os.path.join(
-    new_path, ".venv.streamdeck", "bin", "python"
-)
+VENV_STREAMDECK_PYTHON = os.path.join(new_path, ".venv.streamdeck", "bin", "python")
 # Passe le deck du service Stream Deck au jeu, puis le lui rend.
 ERPLIBRE_HOME_STREAMDECK_HANDOVER = os.path.join(
     new_path, "script", "install", "erplibre_home_streamdeck_handover.sh"
@@ -257,8 +253,7 @@ if not ENABLE_CRASH and __name__ == "__main__":
 
 logging.basicConfig(
     format=(
-        "%(asctime)s,%(msecs)d %(levelname)-8s [%(filename)s:%(lineno)d]"
-        " %(message)s"
+        "%(asctime)s,%(msecs)d %(levelname)-8s [%(filename)s:%(lineno)d] %(message)s"
     ),
     datefmt="%Y-%m-%d:%H:%M:%S",
     level=logging.INFO,
@@ -690,9 +685,7 @@ class TODO(
         print(f"❌ {t('sudo refused: nothing was installed.')}")
         return False
 
-    def _install_system_step(
-        self, systeme=None, non_interactif=False, prefixe=""
-    ):
+    def _install_system_step(self, systeme=None, non_interactif=False, prefixe=""):
         """Installe la pile de l'OS pour Odoo si l'utilisateur le demande,
         et propose d'ouvrir PyCharm.
 
@@ -712,16 +705,12 @@ class TODO(
                     cmd, source_erplibre=False, single_source_erplibre=True
                 )
                 if code:
-                    print(
-                        f"❌ {t('The system installation failed with code')} {code}."
-                    )
+                    print(f"❌ {t('The system installation failed with code')} {code}.")
                     return code
             else:
                 self.execute.exec_command_live(cmd, source_erplibre=True)
                 print(
-                    t(
-                        "Wait for the system installation to finish before continuing."
-                    )
+                    t("Wait for the system installation to finish before continuing.")
                 )
         if non_interactif:
             return 0
@@ -745,9 +734,7 @@ class TODO(
                 text=True,
             )
             has_pycharm_community = result.returncode == 0
-        if (has_pycharm or has_pycharm_community) and not os.path.exists(
-            ".idea"
-        ):
+        if (has_pycharm or has_pycharm_community) and not os.path.exists(".idea"):
             pycharm_configuration_input = (
                 input(f"💬 {t('Open PyCharm? (y/N): ')}").strip().lower()
             )
@@ -793,9 +780,7 @@ class TODO(
             )
             if encore.returncode != 0:
                 return
-            print(
-                f"⚠️  {t('PyCharm is still running: close it before continuing.')}"
-            )
+            print(f"⚠️  {t('PyCharm is still running: close it before continuing.')}")
 
     def install_cli(self, argv):
         """« ./todo.sh install [options] » : le menu Installation, ses
@@ -823,16 +808,12 @@ class TODO(
                         " && el_sudo_preflight",
                     ],
                     cwd=os.path.dirname(
-                        os.path.dirname(
-                            os.path.dirname(os.path.abspath(__file__))
-                        )
+                        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
                     ),
                 )
                 if preflight.returncode:
                     return 1
-        code = self.prompt_install(
-            reponses=reponses, non_interactif=non_interactif
-        )
+        code = self.prompt_install(reponses=reponses, non_interactif=non_interactif)
         return 0 if code is None else code
 
     def prompt_install(self, reponses=None, non_interactif=False):
@@ -889,9 +870,7 @@ class TODO(
             ),
         }
         commands_end = {}
-        versions, installed_versions, odoo_installed_version = (
-            get_odoo_version()
-        )
+        versions, installed_versions, odoo_installed_version = get_odoo_version()
 
         if not depuis_cli:
             presentes = self._versions_installees_presentes(installed_versions)
@@ -933,9 +912,7 @@ class TODO(
         if cible is not None:
             odoo_version_input = self._cle_de_cible(cible, version_par_cle)
             if odoo_version_input is None:
-                valides = ", ".join(
-                    ["q", "w", "m"] + list(version_par_cle.values())
-                )
+                valides = ", ".join(["q", "w", "m"] + list(version_par_cle.values()))
                 print(
                     f"❌ {t('Unknown install target:')} '{cible}'"
                     f" ({t('expected')} {valides})"
@@ -943,17 +920,13 @@ class TODO(
                 return 2
         while odoo_version_input not in install_commands:
             if odoo_version_input:
-                print(
-                    f"{t('Error, cannot understand value')} '{odoo_version_input}'"
-                )
+                print(f"{t('Error, cannot understand value')} '{odoo_version_input}'")
             str_input_dyn_odoo_version = (
                 f"💬 {t('Choose a version:')}\n\t"
                 + "\n\t".join([a[1] for a in install_commands.values()])
                 + f"\n{t('Select: ')}"
             )
-            odoo_version_input = (
-                input(str_input_dyn_odoo_version).strip().lower()
-            )
+            odoo_version_input = input(str_input_dyn_odoo_version).strip().lower()
 
         if odoo_version_input == "0":
             return
@@ -985,14 +958,10 @@ class TODO(
                 ),
                 "0": ("0", bleu_poudre(f"0: {t('Back')}")),
             }
-            extra_input = {"standard": "1", "extra": "2"}.get(
-                reponses.get("type"), ""
-            )
+            extra_input = {"standard": "1", "extra": "2"}.get(reponses.get("type"), "")
             while extra_input not in extra_choices:
                 if extra_input:
-                    print(
-                        f"{t('Error, cannot understand value')} '{extra_input}'"
-                    )
+                    print(f"{t('Error, cannot understand value')} '{extra_input}'")
                 str_extra = (
                     f"💬 {t('Install type:')}\n\t"
                     + "\n\t".join([a[1] for a in extra_choices.values()])
@@ -1058,9 +1027,7 @@ class TODO(
                 cmd_intern, shell=True, executable="/bin/bash", check=True
             )
         except subprocess.CalledProcessError as e:
-            print(
-                f"{t('The Bash script failed with return code')} {e.returncode}."
-            )
+            print(f"{t('The Bash script failed with return code')} {e.returncode}.")
             print(
                 t(
                     "Wait for the installation to finish, then open the projects from a terminal:"
@@ -1127,9 +1094,7 @@ class TODO(
                 return cle
         return None
 
-    def _proposer_identite_git(
-        self, nom=None, courriel=None, non_interactif=False
-    ):
+    def _proposer_identite_git(self, nom=None, courriel=None, non_interactif=False):
         """Propose de saisir l'identité git que repo init demanderait.
 
         `nom` et `courriel`, donnés ensemble, sont écrits sans rien
@@ -1159,9 +1124,7 @@ class TODO(
         print(
             f"⚠  {t('No git identity (user.name, user.email): repo init would ask for it.')}"
         )
-        if not self._is_yes_default_yes(
-            input(f"💬 {t('Configure it now? (Y/n): ')}")
-        ):
+        if not self._is_yes_default_yes(input(f"💬 {t('Configure it now? (Y/n): ')}")):
             print(t("Skipped: the installation will not ask for it."))
             return
         nom = courriel = ""
@@ -1261,9 +1224,7 @@ class TODO(
         if saisie == "0":
             return None
         if saisie == "2" and geles:
-            print(
-                f"🧊 {t('Production: each repository on its frozen commit.')}"
-            )
+            print(f"🧊 {t('Production: each repository on its frozen commit.')}")
             return "EL_FREEZE=1"
         if saisie == "2":
             print(
@@ -1304,9 +1265,7 @@ class TODO(
                 single_source_erplibre=True,
             )
             if status:
-                _logger.error(
-                    f"Status {status} - exit execute_from_configuration"
-                )
+                _logger.error(f"Status {status} - exit execute_from_configuration")
                 return
 
         if exec_run_db:
@@ -1650,17 +1609,9 @@ class TODO(
                     healthcheck.PORTEES_FICHIERS
                 )
             elif numero == 4:
-                portee_depots = (portee_depots + 1) % len(
-                    healthcheck.PORTEES_DEPOTS
-                )
-            elif (
-                premiere_resolution
-                <= numero
-                < premiere_resolution + len(offertes)
-            ):
-                verification, resolution = offertes[
-                    numero - premiere_resolution
-                ]
+                portee_depots = (portee_depots + 1) % len(healthcheck.PORTEES_DEPOTS)
+            elif premiere_resolution <= numero < premiere_resolution + len(offertes):
+                verification, resolution = offertes[numero - premiere_resolution]
                 healthcheck.executer_resolution(
                     ctx,
                     resolution,
@@ -1745,9 +1696,7 @@ class TODO(
             elif status == "4":
                 self._pref_edit("migration_ui")
             elif status == "5":
-                self.execute.exec_command_live(
-                    "make todo", source_erplibre=True
-                )
+                self.execute.exec_command_live("make todo", source_erplibre=True)
             elif status == "6":
                 n = todo_prefs.reset()
                 print(f"✅ {t('Preferences reset')} ({n})")
@@ -1810,9 +1759,7 @@ class TODO(
                     int_cmd = int(status)
                     if 1 < int_cmd <= init_len:
                         cmd_no_found = False
-                        status = click.confirm(
-                            t("Do you want a new instance?")
-                        )
+                        status = click.confirm(t("Do you want a new instance?"))
                         instance = choices[int_cmd - 1]
                         self.execute_from_configuration(
                             instance,
@@ -1925,34 +1872,14 @@ class TODO(
             {"section": t("Local")},
             {"prompt_description": t("Clone ERPLibre locally (git clone)")},
             {"prompt_description": t("Configure sshfs")},
-            {
-                "prompt_description": t(
-                    "SSH port forwarding (open Odoo in the browser)"
-                )
-            },
+            {"prompt_description": t("SSH port forwarding (open Odoo in the browser)")},
             {"prompt_description": t("Configure a SOCKS proxy over SSH")},
             {"section": t("Remote & services")},
             {"prompt_description": t("SSH (remote host)...")},
-            {
-                "prompt_description": t(
-                    "QEMU/KVM - Deploy an Ubuntu VM (libvirt)"
-                )
-            },
-            {
-                "prompt_description": t(
-                    "Proxmox VE - Deploy a VM on a remote host"
-                )
-            },
-            {
-                "prompt_description": t(
-                    "Deploy - Install NTFY notification server"
-                )
-            },
-            {
-                "prompt_description": t(
-                    "QEMU cache - Download mirror for local VMs"
-                )
-            },
+            {"prompt_description": t("QEMU/KVM - Deploy an Ubuntu VM (libvirt)")},
+            {"prompt_description": t("Proxmox VE - Deploy a VM on a remote host")},
+            {"prompt_description": t("Deploy - Install NTFY notification server")},
+            {"prompt_description": t("QEMU cache - Download mirror for local VMs")},
             {
                 "prompt_description": t(
                     "Deploy - Install Asterisk VoIP server (hardened)"
@@ -2167,9 +2094,7 @@ class TODO(
                 continue
             print(f"  ⤴  ssh-copy-id {alias}")
             try:
-                res = subprocess.run(
-                    ["ssh-copy-id", "-i", pub, alias], timeout=180
-                )
+                res = subprocess.run(["ssh-copy-id", "-i", pub, alias], timeout=180)
                 ok = res.returncode == 0
             except (OSError, subprocess.SubprocessError) as exc:
                 print(f"     ⚠ {exc}")
@@ -2203,10 +2128,7 @@ class TODO(
     def _virt_manager_set_label(self, uri, label):
         """Fixe le nom affiché d'une connexion. Sans lui, virt-manager
         fabrique un libellé à partir de l'URI, où l'imbrication se lit mal."""
-        target = (
-            f"{self._VIRT_MANAGER_CONN_SCHEMA}:"
-            f"{self._virt_manager_conn_path(uri)}"
-        )
+        target = f"{self._VIRT_MANAGER_CONN_SCHEMA}:{self._virt_manager_conn_path(uri)}"
         try:
             res = subprocess.run(
                 ["gsettings", "set", target, "pretty-name", label],
@@ -2440,8 +2362,7 @@ class TODO(
                 return
             fin = len(block)
             while fin > 1 and (
-                not block[fin - 1].strip()
-                or block[fin - 1].lstrip().startswith("#")
+                not block[fin - 1].strip() or block[fin - 1].lstrip().startswith("#")
             ):
                 fin -= 1
             if restants:
@@ -2526,17 +2447,12 @@ class TODO(
         block = f"Host {' '.join(names)}\n    HostName {ip}\n    User {user}\n"
         if trust_any_host_key:
             # IP DHCP réutilisées entre VM -> on évite l'erreur de clé d'hôte.
-            block += (
-                "    StrictHostKeyChecking no\n"
-                "    UserKnownHostsFile /dev/null\n"
-            )
+            block += "    StrictHostKeyChecking no\n    UserKnownHostsFile /dev/null\n"
         if identity_file:
             # IdentitiesOnly : sans lui, IdentityFile s'AJOUTE aux clés de
             # l'agent au lieu de les remplacer, et le serveur coupe après
             # 5 essais infructueux.
-            block += (
-                f"    IdentityFile {identity_file}\n    IdentitiesOnly yes\n"
-            )
+            block += f"    IdentityFile {identity_file}\n    IdentitiesOnly yes\n"
         if proxy_jump:
             block += f"    ProxyJump {proxy_jump}\n"
         content = (existing + "\n\n" + block) if existing else block
@@ -2704,9 +2620,7 @@ class TODO(
             return False
         # GAMES=off, ou une valeur inconnue, coupe la bibliothèque de jeux ;
         # le programme du deck n'en dépend pas.
-        if not service.games_enabled(
-            service.read_settings(service.settings_path())
-        ):
+        if not service.games_enabled(service.read_settings(service.settings_path())):
             print(
                 t(
                     "Stream Deck games are disabled (GAMES): enable them in"
@@ -2866,16 +2780,9 @@ class TODO(
         à jour. Rend False : le menu reste ouvert."""
         niveau = erplibre_home_status.installed_level(ERPLIBRE_HOME_RACINE)
         if niveau == erplibre_home_status.LEVEL_STREAM_DECK:
-            print(
-                t("ERPLibre Home with the Stream Deck is already installed.")
-            )
+            print(t("ERPLibre Home with the Stream Deck is already installed."))
             if self._is_yes(
-                input(
-                    t(
-                        "Reinstall it to update the extension and the deck?"
-                        " (y/N): "
-                    )
-                )
+                input(t("Reinstall it to update the extension and the deck? (y/N): "))
             ):
                 return self._erplibre_home_streamdeck_install_local()
             return False
@@ -2884,12 +2791,7 @@ class TODO(
         elif not self._is_yes_default_yes(
             input(t("Install the GNOME extension? (Y/n): "))
         ):
-            print(
-                t(
-                    "Nothing to install: the Stream Deck needs the GNOME"
-                    " extension."
-                )
-            )
+            print(t("Nothing to install: the Stream Deck needs the GNOME extension."))
             return False
         if self._is_yes(
             input(t("Add the Stream Deck (deck program and service)? (y/N): "))
@@ -2916,18 +2818,13 @@ class TODO(
         options = self._erplibre_home_streamdeck_options()
         if options is None:
             return False
-        commande = " ".join(
-            [self._ERPLIBRE_HOME_INSTALLER, "--stream-deck", *options]
-        )
+        commande = " ".join([self._ERPLIBRE_HOME_INSTALLER, "--stream-deck", *options])
         return self._erplibre_home_run_installer(commande)
 
     def _erplibre_home_run_installer(
         self,
         commande,
-        succes=(
-            "ERPLibre Home installed. Log out and back in to load the"
-            " extension."
-        ),
+        succes=("ERPLibre Home installed. Log out and back in to load the extension."),
         echec="ERPLibre Home installation failed, see the output above.",
         annoncee=False,
     ):
@@ -2967,9 +2864,7 @@ class TODO(
             )
             if not raison:
                 raison = t("no reason reported by the installer")
-            print(
-                f"⛔ {t('ERPLibre Home not supported on this system:')} {raison}"
-            )
+            print(f"⛔ {t('ERPLibre Home not supported on this system:')} {raison}")
         elif status:
             print("❌ " + t(echec))
         else:
@@ -3047,9 +2942,7 @@ class TODO(
         lignes = []
         while True:
             rang = len(lignes) + 1
-            hote = input(
-                t("SIP trunk host #%s (blank to finish): ") % rang
-            ).strip()
+            hote = input(t("SIP trunk host #%s (blank to finish): ") % rang).strip()
             if not hote:
                 break
             nom = (
@@ -3078,10 +2971,7 @@ class TODO(
                 )
             )
         else:
-            print(
-                t("Lines to configure: %s")
-                % ", ".join(n for n, _, _, _ in lignes)
-            )
+            print(t("Lines to configure: %s") % ", ".join(n for n, _, _, _ in lignes))
 
         # Les mots de passe voyagent par l'environnement du sous-processus,
         # jamais dans la commande : elle est affichee, journalisee, et reste
@@ -3103,9 +2993,7 @@ class TODO(
                 os.environ["AST_TRUNKS"] = precedent
 
     def _deploy_ntfy_server(self):
-        print(
-            f"\n{t('Deploy a local NTFY push notification server (Ubuntu/Arch)')}"
-        )
+        print(f"\n{t('Deploy a local NTFY push notification server (Ubuntu/Arch)')}")
         port = input(t("NTFY server port (default: 8080): ")).strip() or "8080"
         import socket
 
@@ -3134,11 +3022,7 @@ class TODO(
             return
 
         print(f"\n{t('Installing NTFY server (requires sudo)...')}")
-        cmd = (
-            f"sudo NTFY_PORT={port}"
-            f" NTFY_BASE_URL={base_url}"
-            f" bash {script_path}"
-        )
+        cmd = f"sudo NTFY_PORT={port} NTFY_BASE_URL={base_url} bash {script_path}"
         print(f"{t('Will execute:')} {cmd}\n")
         try:
             self.execute.exec_command_live(cmd, source_erplibre=False)
@@ -3161,18 +3045,12 @@ class TODO(
         )
 
         http_port = (
-            input(t("HTTP port of the cache (default: 8898): ")).strip()
-            or "8898"
+            input(t("HTTP port of the cache (default: 8898): ")).strip() or "8898"
         )
-        tls_port = (
-            input(t("TLS port of the cache (default: 8899): ")).strip()
-            or "8899"
-        )
+        tls_port = input(t("TLS port of the cache (default: 8899): ")).strip() or "8899"
         cache_dir = (
             input(
-                t(
-                    "Cache directory (default: /var/cache/erplibre_go_qemu_cache): "
-                )
+                t("Cache directory (default: /var/cache/erplibre_go_qemu_cache): ")
             ).strip()
             or "/var/cache/erplibre_go_qemu_cache"
         )
@@ -3194,9 +3072,7 @@ class TODO(
         print(f"  {t('The rules exist only while the service runs')}")
         if not shutil.which("go"):
             print(f"  {t('Go is absent; the installer lays it down')}")
-        print(
-            f"  {t('No eviction is written: this cache never shrinks by itself')}"
-        )
+        print(f"  {t('No eviction is written: this cache never shrinks by itself')}")
 
         cmd = (
             f"sudo EL_HTTP_PORT={http_port}"
@@ -3209,9 +3085,7 @@ class TODO(
         if not click.confirm(t("Install the QEMU download cache?")):
             return
 
-        print(
-            f"\n{t('Installing the QEMU download cache (requires sudo)...')}"
-        )
+        print(f"\n{t('Installing the QEMU download cache (requires sudo)...')}")
         try:
             code = self.execute.exec_command_live(cmd, source_erplibre=False)
         except Exception as e:
@@ -3339,9 +3213,7 @@ class TODO(
                         )
                         continue
                     if matching:
-                        found = re.match(
-                            r"^User[ \t]+(\S+)", stripped, re.IGNORECASE
-                        )
+                        found = re.match(r"^User[ \t]+(\S+)", stripped, re.IGNORECASE)
                         if found:
                             return found.group(1)
         except OSError:
@@ -3378,10 +3250,7 @@ class TODO(
         non la table d'écoute : c'est exactement ce que fera le tunnel, y
         compris le choix IPv4/IPv6 de la résolution.
         """
-        probe = (
-            f"exec 3<>/dev/tcp/localhost/{int(port)} && echo OPEN"
-            " || echo CLOSED"
-        )
+        probe = f"exec 3<>/dev/tcp/localhost/{int(port)} && echo OPEN || echo CLOSED"
         try:
             res = subprocess.run(
                 [
@@ -3437,10 +3306,7 @@ class TODO(
         print(f"  {t('Checking the remote port...')}")
         listening = self._remote_port_open(host, remote)
         if listening is False:
-            print(
-                f"  ⚠ {t('Nothing is listening on port')} {remote}"
-                f" {t('of')} {host}"
-            )
+            print(f"  ⚠ {t('Nothing is listening on port')} {remote} {t('of')} {host}")
             print(f"    {t('Start the service there, or continue anyway.')}")
             if not self._is_yes(input(t("Continue anyway? (y/N): "))):
                 return
@@ -3658,9 +3524,7 @@ class TODO(
                 else:
                     # Annoncer une commande puis n'en donner aucune serait
                     # pire que se taire : on dit ce qui manque.
-                    print(
-                        f"  → {t('ssh -G resolved nothing: check ~/.ssh/config.')}"
-                    )
+                    print(f"  → {t('ssh -G resolved nothing: check ~/.ssh/config.')}")
             else:
                 print(f"  → {t('Is sshfs (and fuse) installed here?')}")
             return
@@ -3668,9 +3532,7 @@ class TODO(
         if indice:
             print(f"  ✗ {t('SSH fails too:')} {t(indice)}")
         else:
-            print(
-                f"  ✗ {t('SSH fails too:')} {err.splitlines()[0] if err else code}"
-            )
+            print(f"  ✗ {t('SSH fails too:')} {err.splitlines()[0] if err else code}")
         print(f"  → {t('Update ~/.ssh/config, or check the server is up.')}")
 
     def _ask_ssh_target(self):
@@ -3769,9 +3631,7 @@ class TODO(
         if not hostname:
             print(t("SSH host is required!"))
             return None
-        if not self._ssh_host_valid(hostname) or not self._SSH_USER_RE.match(
-            user
-        ):
+        if not self._ssh_host_valid(hostname) or not self._SSH_USER_RE.match(user):
             print(f"{t('Invalid address:')} {ssh_host}")
             return None
         if hostname in known:
@@ -3886,18 +3746,14 @@ class TODO(
             default = self._ssh_alias_suggestion(hostname, taken)
         while True:
             alias = (
-                input(f"{t('Name for ~/.ssh/config')} ({default}): ").strip()
-                or default
+                input(f"{t('Name for ~/.ssh/config')} ({default}): ").strip() or default
             )
             if not self._SSH_ALIAS_RE.match(alias):
-                print(
-                    f"  ⚠ {t('Invalid name: one word, letters, digits, . _ -')}"
-                )
+                print(f"  ⚠ {t('Invalid name: one word, letters, digits, . _ -')}")
                 continue
             if self._ssh_alias_taken(alias, taken):
                 print(
-                    f"  ⚠ {t('Name already in ~/.ssh/config, pick another:')}"
-                    f" {alias}"
+                    f"  ⚠ {t('Name already in ~/.ssh/config, pick another:')} {alias}"
                 )
                 continue
             break
@@ -3905,9 +3761,7 @@ class TODO(
         print(f"    Host {alias}")
         print(f"        HostName {hostname}")
         print(f"        User {user}")
-        self._write_ssh_config_entry(
-            alias, user, hostname, trust_any_host_key=False
-        )
+        self._write_ssh_config_entry(alias, user, hostname, trust_any_host_key=False)
         resolu = self._ssh_resolve(alias)
         if resolu and (
             resolu.get("user") != user
@@ -4057,15 +3911,11 @@ class TODO(
             print(t("SSH host is required!"))
             return None
         user = (
-            click.prompt(
-                t("SSH user (default: erplibre): "), prompt_suffix=""
-            ).strip()
+            click.prompt(t("SSH user (default: erplibre): "), prompt_suffix="").strip()
             or "erplibre"
         )
         port = (
-            click.prompt(
-                t("SSH port (default: 22): "), prompt_suffix=""
-            ).strip()
+            click.prompt(t("SSH port (default: 22): "), prompt_suffix="").strip()
             or "22"
         )
         key = click.prompt(
@@ -4189,9 +4039,7 @@ class TODO(
         if not target:
             print(t("SSH host is required!"))
             return
-        cmd = self._build_ssh_make_cmd(
-            "ssh_make", params, extra={"SSH_TARGET": target}
-        )
+        cmd = self._build_ssh_make_cmd("ssh_make", params, extra={"SSH_TARGET": target})
         print(f"{t('Will execute:')} {cmd}")
         self.execute.exec_command_live(
             cmd, source_erplibre=False, single_source_erplibre=True
@@ -4395,9 +4243,7 @@ class TODO(
                 "method": "_git_synchroniser_depot",
             },
             {
-                "prompt_description": t(
-                    "🧊 Freeze one repository on a commit"
-                ),
+                "prompt_description": t("🧊 Freeze one repository on a commit"),
                 "method": "_git_regeler_depot",
             },
             {"section": t("Manifest")},
@@ -4412,22 +4258,16 @@ class TODO(
                 "method": "_git_ajouter_existant",
             },
             {
-                "prompt_description": t(
-                    "➖ Remove a repository from a manifest"
-                ),
+                "prompt_description": t("➖ Remove a repository from a manifest"),
                 "method": "_git_retirer_depot",
             },
             {"section": t("Forks")},
             {
-                "prompt_description": t(
-                    "🍴 Fork a repository for an organisation"
-                ),
+                "prompt_description": t("🍴 Fork a repository for an organisation"),
                 "method": "_git_fork_organisation",
             },
             {
-                "prompt_description": t(
-                    "🔭 Add the upstream remote of a repository"
-                ),
+                "prompt_description": t("🔭 Add the upstream remote of a repository"),
                 "method": "_git_ajouter_amont",
             },
             {
@@ -4437,9 +4277,7 @@ class TODO(
                 "method": "_git_mettre_forks_a_jour",
             },
             {
-                "prompt_description": t(
-                    "🪦 List the orphan forks of an organisation"
-                ),
+                "prompt_description": t("🪦 List the orphan forks of an organisation"),
                 "method": "_git_forks_orphelins",
             },
             {
@@ -4460,16 +4298,12 @@ class TODO(
                 "method": "_git_creer_branche_plusieurs",
             },
             {
-                "prompt_description": t(
-                    "🧹 Clean the merged branches of a repository"
-                ),
+                "prompt_description": t("🧹 Clean the merged branches of a repository"),
                 "method": "_git_nettoyer_branches",
             },
             {"section": t("Worktrees")},
             {
-                "prompt_description": t(
-                    "🗂  List the worktrees with their path"
-                ),
+                "prompt_description": t("🗂  List the worktrees with their path"),
                 "method": "_git_worktree_lister",
             },
             {
@@ -4487,16 +4321,12 @@ class TODO(
                 "method": "_git_worktree_nettoyer",
             },
             {
-                "prompt_description": t(
-                    "📍 Find the worktree that holds a branch"
-                ),
+                "prompt_description": t("📍 Find the worktree that holds a branch"),
                 "method": "_git_worktree_branche",
             },
             {"section": t("Pull requests")},
             {
-                "prompt_description": t(
-                    "📋 List the pull requests of an organisation"
-                ),
+                "prompt_description": t("📋 List the pull requests of an organisation"),
                 "method": "_git_lister_pull_requests",
             },
             {
@@ -4513,15 +4343,11 @@ class TODO(
             },
             {"section": t("Settings")},
             {
-                "prompt_description": t(
-                    "Install git hooks (commit-msg, pre-commit)"
-                ),
+                "prompt_description": t("Install git hooks (commit-msg, pre-commit)"),
                 "method": "_git_install_hooks",
             },
             {
-                "prompt_description": t(
-                    "Set merge.conflictStyle to zdiff3 (global)"
-                ),
+                "prompt_description": t("Set merge.conflictStyle to zdiff3 (global)"),
                 "method": "_git_set_conflict_style",
             },
             *groupes["configuration"],
@@ -4544,8 +4370,7 @@ class TODO(
 
     def _git_add_remote(self):
         remote_name = (
-            input(t("Remote name (default: localhost): ")).strip()
-            or "localhost"
+            input(t("Remote name (default: localhost): ")).strip() or "localhost"
         )
         remote_url = input(
             t("Repository address (e.g.: git://192.168.1.100/my-repo.git): ")
@@ -4607,9 +4432,7 @@ class TODO(
             source_erplibre=False,
         )
         if status:
-            print(
-                f"❌ {t('Failed to set merge.conflictStyle, see the output above.')}"
-            )
+            print(f"❌ {t('Failed to set merge.conflictStyle, see the output above.')}")
             return
         result = self.execute.exec_command_live(
             "git config --global --get merge.conflictStyle",
@@ -4617,9 +4440,7 @@ class TODO(
             quiet=True,
             return_status_and_output=True,
         )
-        value = (
-            " ".join(result[1]).strip() if isinstance(result, tuple) else ""
-        )
+        value = " ".join(result[1]).strip() if isinstance(result, tuple) else ""
         print(f"✅ merge.conflictStyle = {value}")
 
     # Le shell -> son fichier de configuration.
@@ -4666,9 +4487,7 @@ class TODO(
         print(f"\n{t('Which shell configuration?')}")
         for i, nom in enumerate(presents, 1):
             print(f"  [{i}] {nom:<5} {self._SHELL_RC[nom]}")
-        sel = input(
-            f"{t('Choice (number or name, default:')} {defaut}) : "
-        ).strip()
+        sel = input(f"{t('Choice (number or name, default:')} {defaut}) : ").strip()
         if not sel:
             return defaut
         if sel in presents:
@@ -4736,9 +4555,7 @@ class TODO(
         if shutil.which("starship") is None:
             self._shell_install_starship_binary()
         if shutil.which("starship") is None:
-            print(
-                f"❌ {t('starship is not installed, shell left untouched.')}"
-            )
+            print(f"❌ {t('starship is not installed, shell left untouched.')}")
             return
         self._shell_hook_starship()
 
@@ -4823,11 +4640,7 @@ class TODO(
     def prompt_execute_git_local_server(self):
         print(f"🤖 {t('Manage local git repository server!')}")
         choices = [
-            {
-                "prompt_description": t(
-                    "Deploy a local git server (~/.git-server)"
-                )
-            },
+            {"prompt_description": t("Deploy a local git server (~/.git-server)")},
             {
                 "prompt_description": t(
                     "Deploy a production git server (/srv/git, root required)"
@@ -4856,11 +4669,7 @@ class TODO(
         )
         print(f"🤖 {mode}")
         choices = [
-            {
-                "prompt_description": t(
-                    "Run all (init + remote + push + serve)"
-                )
-            },
+            {"prompt_description": t("Run all (init + remote + push + serve)")},
             {"prompt_description": t("Init - Create bare repos")},
             {"prompt_description": t("Remote - Add local remotes")},
             {"prompt_description": t("Push - Push to local server")},
@@ -4915,11 +4724,7 @@ class TODO(
         print(f"🤖 {t('AI assistant tools for development!')}")
         choices = [
             {"prompt_description": t("Configure Claude Code configurations")},
-            {
-                "prompt_description": t(
-                    "Add an automation with Claude in todo.py"
-                )
-            },
+            {"prompt_description": t("Add an automation with Claude in todo.py")},
             {
                 "prompt_description": t(
                     "RTK - CLI proxy to reduce LLM token consumption"
@@ -4977,11 +4782,7 @@ class TODO(
                     "Check upstream: changes and references without target"
                 )
             },
-            {
-                "prompt_description": t(
-                    "Upgrade to the head of the followed branch"
-                )
-            },
+            {"prompt_description": t("Upgrade to the head of the followed branch")},
         ]
         help_info = self.fill_help_info(choices)
         script = "./script/claude/sync_odoo_skills.sh"
@@ -5024,9 +4825,7 @@ class TODO(
         """Le chemin du diff complet que `sync_odoo_skills.sh --check` nomme
         sur sa ligne « Diff complet (N lignes) : <chemin> », ou None."""
         for ligne in lignes or []:
-            trouve = re.match(
-                r"^Diff complet \(\d+ lignes\) : (.+)$", ligne.strip()
-            )
+            trouve = re.match(r"^Diff complet \(\d+ lignes\) : (.+)$", ligne.strip())
             if trouve and os.path.isfile(trouve.group(1)):
                 return trouve.group(1)
         return None
@@ -5039,9 +4838,7 @@ class TODO(
             chemin
             and sys.stdout.isatty()
             and shutil.which("less")
-            and self._oui_odoo_skills(
-                f"💬 {t('Read the full diff in less? (y/N): ')}"
-            )
+            and self._oui_odoo_skills(f"💬 {t('Read the full diff in less? (y/N): ')}")
         ):
             return
         try:
@@ -5069,8 +4866,7 @@ class TODO(
             },
             {
                 "prompt_description": t(
-                    "Todo Add Command + Plan Max - Plan and add a todo.py"
-                    " command"
+                    "Todo Add Command + Plan Max - Plan and add a todo.py command"
                 )
             },
             {
@@ -5261,12 +5057,8 @@ class TODO(
     @staticmethod
     def _compte_diff(diff):
         """(ajoutées, retirées) d'un diff unifié, en-têtes exclus."""
-        plus = sum(
-            1 for x in diff if x.startswith("+") and not x.startswith("+++")
-        )
-        moins = sum(
-            1 for x in diff if x.startswith("-") and not x.startswith("---")
-        )
+        plus = sum(1 for x in diff if x.startswith("+") and not x.startswith("+++"))
+        moins = sum(1 for x in diff if x.startswith("-") and not x.startswith("---"))
         return plus, moins
 
     def _redeploy_claude_command(self, command_name, template_filename):
@@ -5289,9 +5081,9 @@ class TODO(
             with open(dest_file, encoding="utf-8", errors="replace") as fh:
                 identite = self._IDENTITE_GIT.search(fh.read())
             if identite:
-                content = content.replace(
-                    "Your Name", identite.group("nom")
-                ).replace("your@email.com", identite.group("courriel"))
+                content = content.replace("Your Name", identite.group("nom")).replace(
+                    "your@email.com", identite.group("courriel")
+                )
             with open(dest_file, "w", encoding="utf-8") as fh:
                 fh.write(content)
         except OSError as e:
@@ -5311,9 +5103,7 @@ class TODO(
         )
         if os.path.isfile(dest):
             return self._redeploy_claude_command(commande, gabarit)
-        self._setup_claude_command(
-            commande, gabarit, personalize=commande == "commit"
-        )
+        self._setup_claude_command(commande, gabarit, personalize=commande == "commit")
         return os.path.isfile(dest)
 
     def _list_claude_commands(self):
@@ -5327,15 +5117,11 @@ class TODO(
         commands_dir = os.path.expanduser(self._CLAUDE_COMMANDS_DIR)
         installees = set()
         if os.path.isdir(commands_dir):
-            installees = {
-                f[:-3] for f in os.listdir(commands_dir) if f.endswith(".md")
-            }
+            installees = {f[:-3] for f in os.listdir(commands_dir) if f.endswith(".md")}
 
         def date_de(nom):
             mtime = os.path.getmtime(os.path.join(commands_dir, f"{nom}.md"))
-            return datetime.datetime.fromtimestamp(mtime).strftime(
-                "%Y-%m-%d %H:%M"
-            )
+            return datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M")
 
         largeur = 70
         print(t("Claude Code custom commands:"))
@@ -5382,22 +5168,16 @@ class TODO(
                 for ligne in diff:
                     print(ligne.rstrip("\n"))
         print()
-        question = t("Redeploy the %s outdated command(s)? [o/N] ") % len(
-            perimees
-        )
+        question = t("Redeploy the %s outdated command(s)? [o/N] ") % len(perimees)
         if not self._is_yes(input(question)):
             print(t("Nothing to do."))
             return
         for nom, _ in perimees:
-            self._redeploy_claude_command(
-                nom, self._CLAUDE_COMMAND_TEMPLATES[nom]
-            )
+            self._redeploy_claude_command(nom, self._CLAUDE_COMMAND_TEMPLATES[nom])
 
     def _claude_context_root(self):
         """La racine du dépôt, deux niveaux au-dessus de ce fichier."""
-        return os.path.normpath(
-            os.path.join(os.path.dirname(__file__), "..", "..")
-        )
+        return os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
     def _compte_lignes(self, chemin):
         """Le nombre de lignes d'un fichier ; 0 s'il est illisible."""
@@ -5433,9 +5213,7 @@ class TODO(
         """
         racine = self._claude_context_root()
         projet = racine.replace(os.sep, "-")
-        return os.path.expanduser(
-            os.path.join("~/.claude/projects", projet, "memory")
-        )
+        return os.path.expanduser(os.path.join("~/.claude/projects", projet, "memory"))
 
     def _show_claude_context(self):
         """Ce que Claude reçoit avant la première question : sources et état.
@@ -5458,9 +5236,7 @@ class TODO(
         regles = os.path.join(racine, ".claude", "rules")
         if os.path.isdir(regles):
             noms = sorted(f for f in os.listdir(regles) if f.endswith(".md"))
-            total = sum(
-                self._compte_lignes(os.path.join(regles, f)) for f in noms
-            )
+            total = sum(self._compte_lignes(os.path.join(regles, f)) for f in noms)
             print(
                 f"{t('Rules'):<22} .claude/rules/  {len(noms)}"
                 f" {t('files')}, {total} {t('lines')}"
@@ -5494,16 +5270,12 @@ class TODO(
             print(f"{'':<22}   /{nom:<26} {etat}")
 
         chemin_hooks = self._git_hooks_path(racine)
-        print(
-            f"{t('Git hooks'):<22} {chemin_hooks or t('hook not installed')}"
-        )
+        print(f"{t('Git hooks'):<22} {chemin_hooks or t('hook not installed')}")
         if chemin_hooks:
             absolu = os.path.join(racine, chemin_hooks)
             for hook in self._GIT_HOOKS:
                 pose = os.access(os.path.join(absolu, hook), os.X_OK)
-                marque = (
-                    t("hook installed") if pose else t("hook not installed")
-                )
+                marque = t("hook installed") if pose else t("hook not installed")
                 print(f"{'':<22}   {hook:<26} {marque}")
 
         memoire = self._claude_memory_dir()
@@ -5530,9 +5302,7 @@ class TODO(
         chemin = sortie.stdout.strip()
         return chemin or None
 
-    def _setup_claude_command(
-        self, command_name, template_filename, personalize=False
-    ):
+    def _setup_claude_command(self, command_name, template_filename, personalize=False):
         dest_dir = os.path.expanduser("~/.claude/commands")
         dest_file = os.path.join(dest_dir, f"{command_name}.md")
 
@@ -5576,9 +5346,7 @@ class TODO(
         if not command:
             return
         section = (
-            input(
-                t("Menu section (git/code/config/network/process): ")
-            ).strip()
+            input(t("Menu section (git/code/config/network/process): ")).strip()
             or "git"
         )
         section_key = f"{section}_from_makefile"
@@ -5622,21 +5390,13 @@ class TODO(
             {"prompt_description": t("List installed plugins")},
             {"prompt_description": t("List configured marketplaces")},
             {"prompt_description": t("Search a plugin in the marketplaces")},
-            {
-                "prompt_description": t(
-                    "Show a plugin detail and its token cost"
-                )
-            },
+            {"prompt_description": t("Show a plugin detail and its token cost")},
             {"section": t("Install plugins")},
             {"prompt_description": t("Install the ERPLibre preferred list")},
             {"prompt_description": t("Install a plugin by name")},
             {"prompt_description": t("Add a marketplace")},
             {"section": t("Maintenance")},
-            {
-                "prompt_description": t(
-                    "Update the marketplaces and the plugins"
-                )
-            },
+            {"prompt_description": t("Update the marketplaces and the plugins")},
             {"prompt_description": t("Uninstall a plugin")},
         ]
         help_info = self.fill_help_info(choices)
@@ -5751,9 +5511,7 @@ class TODO(
         print(t("A restart of Claude Code applies the change."))
 
     def _claude_marketplace_add(self):
-        source = input(
-            t("Marketplace source (URL, path or owner/repo): ")
-        ).strip()
+        source = input(t("Marketplace source (URL, path or owner/repo): ")).strip()
         if not source:
             print(t("Nothing to do."))
             return
@@ -5795,9 +5553,7 @@ class TODO(
             for plugin in contenu.get("plugins", []):
                 nom = plugin.get("name", "")
                 if nom:
-                    catalogue.append(
-                        (nom, nom_marche, plugin.get("description", ""))
-                    )
+                    catalogue.append((nom, nom_marche, plugin.get("description", "")))
         return catalogue
 
     def _claude_plugin_search(self):
@@ -5842,9 +5598,7 @@ class TODO(
             if status == "0":
                 return False
             elif status == "1":
-                str_version = input(
-                    "Select version to upgrade Odoo CE (5-17) : "
-                )
+                str_version = input("Select version to upgrade Odoo CE (5-17) : ")
                 try:
                     int_version = int(str_version)
                     print(
@@ -5880,11 +5634,7 @@ class TODO(
         choices = [
             {"section": t("Backup")},
             {"prompt_description": t("Create backup (.zip)")},
-            {
-                "prompt_description": t(
-                    "Download database to create backup (.zip)"
-                )
-            },
+            {"prompt_description": t("Download database to create backup (.zip)")},
             {"section": t("Restore")},
             {"prompt_description": t("Restore from backup (.zip)")},
             {"section": t("Duplicate")},
@@ -5929,27 +5679,15 @@ class TODO(
             {"section": t("Structure")},
             {"prompt_description": t("Tables and database size")},
             {"section": t("Customisation")},
-            {
-                "prompt_description": t(
-                    "Customised views, website copies included"
-                )
-            },
+            {"prompt_description": t("Customised views, website copies included")},
             {"prompt_description": t("Studio and hand-made x_ fields")},
             {"section": t("Migration")},
             {"prompt_description": t("Quality of a migration, step by step")},
             {"section": t("Modules")},
-            {
-                "prompt_description": t(
-                    "Modules missing from the default package"
-                )
-            },
+            {"prompt_description": t("Modules missing from the default package")},
             {"prompt_description": t("Dependencies between modules")},
             {"section": t("Files")},
-            {
-                "prompt_description": t(
-                    "Attachment files missing from the filestore"
-                )
-            },
+            {"prompt_description": t("Attachment files missing from the filestore")},
             {"section": t("Instance")},
             {
                 "prompt_description": t(
@@ -6227,10 +5965,7 @@ class TODO(
         dossier = filestore.nested_dir(rapport)
         if dossier:
             shutil.rmtree(dossier, ignore_errors=True)
-        print(
-            f"✅ {deplaces} {t('moved up')}, {effaces}"
-            f" {t('duplicate(s) removed')}."
-        )
+        print(f"✅ {deplaces} {t('moved up')}, {effaces} {t('duplicate(s) removed')}.")
         return True
 
     def _analyse_offer_install(self, database, rapport):
@@ -6301,8 +6036,7 @@ class TODO(
             print(f"ℹ️  {t('Nothing selected.')}")
             return
         self.execute.exec_command_live(
-            f"./script/addons/install_addons.sh {database}"
-            f" {','.join(choisis)}",
+            f"./script/addons/install_addons.sh {database} {','.join(choisis)}",
             source_erplibre=False,
             single_source_erplibre=True,
         )
@@ -6390,9 +6124,7 @@ class TODO(
         options sont donc devenues des entrées, et les conseils en ligne de
         commande ne s'affichent plus que dans la vraie ligne de commande.
         """
-        help_info = self.fill_help_info(
-            [{"section": t("Go further")}] + choices
-        )
+        help_info = self.fill_help_info([{"section": t("Go further")}] + choices)
         while True:
             status = click.prompt(help_info)
             print()
@@ -6555,11 +6287,7 @@ class TODO(
                         "Compare the flagged views with the module source"
                     )
                 },
-                {
-                    "prompt_description": t(
-                        "Compare every view (slower, noisier)"
-                    )
-                },
+                {"prompt_description": t("Compare every view (slower, noisier)")},
                 {"prompt_description": t("Browse the differences (TUI)")},
             ]
         lst_choice.append({"prompt_description": t("Export as JSON")})
@@ -6717,10 +6445,7 @@ class TODO(
                 # l'annonçant anonymisée.
                 print(f"↩️  {t('Nothing to anonymise: nothing to confirm.')}")
             elif code != anonymize.SORTIE_REFUS:
-                print(
-                    f"❌ {t('The dry run ended on an unexpected code:')}"
-                    f" {code}"
-                )
+                print(f"❌ {t('The dry run ended on an unexpected code:')} {code}")
             return False
         print()
         print(
@@ -6809,11 +6534,7 @@ class TODO(
         print(f"[2] {t('An instance in service')}")
         answer = click.prompt(t("Command:"), prompt_suffix=" ")
         print()
-        return (
-            check_instance_state.LIVE
-            if answer == "2"
-            else check_instance_state.COPY
-        )
+        return check_instance_state.LIVE if answer == "2" else check_instance_state.COPY
 
     def _monitoring_select_source(self):
         """(genre, cible), ou None si l'on renonce.
@@ -6844,9 +6565,7 @@ class TODO(
             database = self._monitoring_restore(path) if path else None
             return (monitoring.KIND_DATABASE, database) if database else None
         if answer == "3":
-            status, path, _name = (
-                self.db_manager.download_database_backup_cli()
-            )
+            status, path, _name = self.db_manager.download_database_backup_cli()
             if status or not path or not os.path.isfile(path):
                 print(f"❌ {t('The download did not produce a usable file.')}")
                 return None
@@ -6879,15 +6598,11 @@ class TODO(
         print(f"[1] {t('An API key')}")
         print(f"[2] {t('A password')}")
         genre = click.prompt(t("Command:"), prompt_suffix=" ")
-        secret = getpass.getpass(
-            t("API key: ") if genre == "1" else t("Password: ")
-        )
+        secret = getpass.getpass(t("API key: ") if genre == "1" else t("Password: "))
         if not secret:
             return None
         try:
-            uid, version = monitoring.live_connect(
-                base_url, database, login, secret
-            )
+            uid, version = monitoring.live_connect(base_url, database, login, secret)
         except Exception as exc:
             print(f"❌ {t('Cannot connect: ')}{exc}")
             return None
@@ -6910,9 +6625,7 @@ class TODO(
         if not image:
             return None
         defaut = image
-        database = input(
-            f"💬 {t('Database name (default=')}{defaut}) : "
-        ).strip()
+        database = input(f"💬 {t('Database name (default=')}{defaut}) : ").strip()
         database = database or defaut
 
         neutralise = (
@@ -7066,9 +6779,7 @@ class TODO(
         if not tout:
             active = odoo_version_remove.lire_active(".")
             choix = [
-                v
-                for v in odoo_version_remove.versions_connues(".")
-                if v != active
+                v for v in odoo_version_remove.versions_connues(".") if v != active
             ]
             if not choix:
                 print(t("No Odoo version to remove besides the active one."))
@@ -7097,11 +6808,7 @@ class TODO(
         print(f"🤖 {t('Database images for a quick installation!')}")
         choices = [
             {"prompt_description": t("List the images of an Odoo version")},
-            {
-                "prompt_description": t(
-                    "Regenerate every image of an Odoo version"
-                )
-            },
+            {"prompt_description": t("Regenerate every image of an Odoo version")},
             {"prompt_description": t("Regenerate one image")},
         ]
         help_info = self.fill_help_info(choices)
@@ -7151,9 +6858,7 @@ class TODO(
             return version
         if version not in installees:
             print(
-                t(
-                    "Odoo %s is not installed: install it first (TODO › Installation)."
-                )
+                t("Odoo %s is not installed: install it first (TODO › Installation).")
                 % version
             )
             return None
@@ -7191,11 +6896,7 @@ class TODO(
             return
         if tout:
             if not shutil.which("parallel"):
-                print(
-                    t(
-                        "GNU parallel is missing: install the « parallel » package."
-                    )
-                )
+                print(t("GNU parallel is missing: install the « parallel » package."))
                 return
             cmd = (
                 "./script/database/db_restore.py --clean_cache"
@@ -7206,9 +6907,7 @@ class TODO(
                 " ; exit $status"
             )
         else:
-            images = image_db.images_of_version(
-                image_db.load_image_config(), version
-            )
+            images = image_db.images_of_version(image_db.load_image_config(), version)
             for i, nom in enumerate(images, 1):
                 print(f"[{i}] {nom}")
             print(f"{retour(t('Back'))}")
@@ -7222,9 +6921,7 @@ class TODO(
         self.execute.exec_command_live(cmd, source_erplibre=False)
 
     def prompt_execute_rtk(self):
-        print(
-            f"🤖 {t('Manage RTK (Rust Token Killer) for token optimization!')}"
-        )
+        print(f"🤖 {t('Manage RTK (Rust Token Killer) for token optimization!')}")
         choices = [
             {"section": t("Setup")},
             {"prompt_description": t("Install RTK")},
@@ -7328,9 +7025,7 @@ class TODO(
                 f" {t('Installation ended without error, but no rtk binary was found.')}"
             )
             return
-        print(
-            f"✅ {t('RTK is installed, version: ')}{self.rtk_version(rtk_path)}"
-        )
+        print(f"✅ {t('RTK is installed, version: ')}{self.rtk_version(rtk_path)}")
         print(f"   {rtk_path}")
         if not in_path:
             self.rtk_report_path_warning()
@@ -7340,11 +7035,7 @@ class TODO(
         choices = [
             {"prompt_description": t("curl - Automatic install script")},
             {"prompt_description": t("brew - Homebrew (macOS/Linux)")},
-            {
-                "prompt_description": t(
-                    "cargo - Build from source (Rust required)"
-                )
-            },
+            {"prompt_description": t("cargo - Build from source (Rust required)")},
         ]
         help_info = self.fill_help_info(choices)
         status = click.prompt(help_info)
@@ -7387,9 +7078,7 @@ class TODO(
             print(t("RTK is not installed. Use option 1 to install it."))
             return
 
-        print(
-            f"{t('RTK is installed, version: ')}{self.rtk_version(rtk_path)}"
-        )
+        print(f"{t('RTK is installed, version: ')}{self.rtk_version(rtk_path)}")
         print(f"   {rtk_path}")
         if not in_path:
             self.rtk_report_path_warning()
@@ -7435,11 +7124,7 @@ class TODO(
         print(f"🤖 {t('Network tools!')}")
         choices = [
             {"prompt_description": t("SSH port-forwarding")},
-            {
-                "prompt_description": t(
-                    "Network performance request per second"
-                )
-            },
+            {"prompt_description": t("Network performance request per second")},
             {
                 "prompt_description": t(
                     "VPN - Tunnels (L2TP/IPsec, WireGuard, OpenVPN...)"
@@ -7450,11 +7135,7 @@ class TODO(
                     "Odoo reverse proxy (pages and websocket on one port)"
                 )
             },
-            {
-                "prompt_description": t(
-                    "Local TLS certificates for testing (HTTPS)"
-                )
-            },
+            {"prompt_description": t("Local TLS certificates for testing (HTTPS)")},
         ]
         help_info = self.fill_help_info(choices)
 
@@ -7500,9 +7181,7 @@ class TODO(
             single_source_erplibre=True,
         )
 
-    def network_reverse_proxy(
-        self, config_path="./config.conf", cert_dir=None
-    ):
+    def network_reverse_proxy(self, config_path="./config.conf", cert_dir=None):
         """Lance script/reverse_proxy/main.py avec les ports de config_path.
 
         Demande l'écoute — la machine seule ou tout le réseau — et le
@@ -7533,17 +7212,10 @@ class TODO(
             if not local_cert.exists(cert_dir):
                 print(t("No local certificate yet: issuing one."))
                 local_cert.issue(cert_dir, local_cert.default_names())
-            print(
-                f"{t('Authority to import in the browser:')} {files['ca_crt']}"
-            )
-            tls = (
-                f" --tls-cert {files['server_crt']}"
-                f" --tls-key {files['server_key']}"
-            )
+            print(f"{t('Authority to import in the browser:')} {files['ca_crt']}")
+            tls = f" --tls-cert {files['server_crt']} --tls-key {files['server_key']}"
         if listen == "0.0.0.0":
-            reachable = t(
-                "The proxy is reachable by every machine on the network."
-            )
+            reachable = t("The proxy is reachable by every machine on the network.")
             print(f"⚠️  {reachable}")
         print(
             f"{t('Ports read from')} {config_path} : web"
@@ -7576,9 +7248,7 @@ class TODO(
         cert_dir = cert_dir or local_cert.DEFAULT_DIR
         names = local_cert.default_names()
         print(f"{t('Names covered:')} {', '.join(names)}")
-        extra = input(
-            t("Other names or addresses, comma separated (Enter: none): ")
-        )
+        extra = input(t("Other names or addresses, comma separated (Enter: none): "))
         for name in (n.strip() for n in extra.split(",")):
             if name and name not in names:
                 names.append(name)
@@ -7665,9 +7335,7 @@ class TODO(
             return
 
         # Database name
-        db_name = input(
-            t("Temporary database name (default: test_todo_tmp): ")
-        ).strip()
+        db_name = input(t("Temporary database name (default: test_todo_tmp): ")).strip()
         if not db_name:
             db_name = "test_todo_tmp"
 
@@ -7735,9 +7403,7 @@ class TODO(
         if keep:
             print(f"{t('Database kept')}: {db_name}")
         else:
-            print(
-                f"\n--- {t('Cleaning up temporary database')} '{db_name}' ---"
-            )
+            print(f"\n--- {t('Cleaning up temporary database')} '{db_name}' ---")
             cmd_drop = f"./odoo_bin.sh db drop {db_name}"
             self.execute.exec_command_live(
                 cmd_drop,
@@ -7763,9 +7429,7 @@ class TODO(
         if status_code == 0:
             print(f"\n✅ {t('All unit tests passed')}")
         else:
-            print(
-                f"\n❌ {t('Some unit tests failed, exit code')}: {status_code}"
-            )
+            print(f"\n❌ {t('Some unit tests failed, exit code')}: {status_code}")
 
     # Couverture de code : script/test/couverture.py tient les données,
     # les rapports et l'historique de chaque jeu, que
@@ -7834,9 +7498,7 @@ class TODO(
     def _coverage_choose_set(self):
         """Le jeu de couverture choisi, « erplibre » ou « odoo », ou None
         sur 0."""
-        print(
-            f"[1] erplibre - {t('ERPLibre code, measured by the unit tests')}"
-        )
+        print(f"[1] erplibre - {t('ERPLibre code, measured by the unit tests')}")
         print(f"[2] odoo - {t('Odoo modules, measured by ERPLibre studio')}")
         print(retour(t("Back")))
         choix = click.prompt(t("Coverage set"), default="1")
@@ -7861,9 +7523,7 @@ class TODO(
         if couverture_tui.ouvrir(chemin):
             print(chemin)
         else:
-            print(
-                f"{t('No program to open it; the report is here:')} {chemin}"
-            )
+            print(f"{t('No program to open it; the report is here:')} {chemin}")
         return chemin
 
     def _coverage_erase(self):
@@ -7888,9 +7548,7 @@ class TODO(
         return nom
 
     def execute_pip_audit(self):
-        versions, installed_versions, odoo_installed_version = (
-            get_odoo_version()
-        )
+        versions, installed_versions, odoo_installed_version = get_odoo_version()
 
         # Build list of installed environments
         environments = {}
@@ -7920,11 +7578,7 @@ class TODO(
             }
 
         if not environments:
-            print(
-                t(
-                    "No installed environment found. Install an Odoo version first."
-                )
-            )
+            print(t("No installed environment found. Install an Odoo version first."))
             # Les venvs cherchés sont ceux du json : un checkout resté sur un
             # Python qui n'y figure plus a un venv que cette liste ignore.
             self._afficher_versions_supportees()
@@ -8075,12 +7729,8 @@ class TODO(
     ):
         cmd_server = f"./run.sh -d {db_name};bash"
         self.execute.exec_command_live(cmd_server)
-        cmd_client = (
-            f"sleep 3;./script/selenium/web_login.py{extra_cmd_web_login};bash"
-        )
-        self.execute.exec_command_live(
-            cmd_client, new_env=web_login_env or None
-        )
+        cmd_client = f"sleep 3;./script/selenium/web_login.py{extra_cmd_web_login};bash"
+        self.execute.exec_command_live(cmd_client, new_env=web_login_env or None)
 
     def prompt_execute_selenium(
         self, command=None, extra_cmd_web_login="", web_login_env=None
@@ -8110,9 +7760,7 @@ class TODO(
 
     def crash_diagnostic(self, e):
         # TODO show message at start if os.path.exists(ERROR_LOG_PATH)
-        if os.path.exists(ERROR_LOG_PATH) and not os.path.exists(
-            VENV_ERPLIBRE
-        ):
+        if os.path.exists(ERROR_LOG_PATH) and not os.path.exists(VENV_ERPLIBRE):
             print("Got error : ")
             print(e)
             print("Got error at first execution.", ERROR_LOG_PATH)
@@ -8231,9 +7879,7 @@ class TODO(
             return
         # Le nouveau verrou n'est pas encore dans le venv d'Odoo.
         if self._is_yes(
-            input(
-                t("Install the new dependencies in the Odoo venv now? [y/N] ")
-            )
+            input(t("Install the new dependencies in the Odoo venv now? [y/N] "))
         ):
             self.execute.exec_command_live(
                 "EL_PHASE=poetry ./script/install/install_locally.sh",
@@ -8272,9 +7918,7 @@ class TODO(
         print(f"🤖 {t('Reboot TODO ...')}")
         # os.execv(sys.executable, ['python'] + sys.argv)
         # TODO mettre check que le répertoire est créé, s'il existe, auto-loop à corriger
-        if os.path.exists(VENV_ERPLIBRE) and not os.path.exists(
-            ERROR_LOG_PATH
-        ):
+        if os.path.exists(VENV_ERPLIBRE) and not os.path.exists(ERROR_LOG_PATH):
             # TODO mettre check import suivant ne vont pas planter
             try:
                 with open(ERROR_LOG_PATH, "w") as f_file:
@@ -8320,12 +7964,8 @@ class TODO(
         dotenv_file = dotenv.find_dotenv(
             filename=os.path.join(MOBILE_HOME_PATH, "src", ".env.production")
         )
-        default_project_url_name = dotenv.get_key(
-            dotenv_file, "VITE_WEBSITE_URL"
-        )
-        default_project_note_subject = dotenv.get_key(
-            dotenv_file, "VITE_LABEL_NOTE"
-        )
+        default_project_url_name = dotenv.get_key(dotenv_file, "VITE_WEBSITE_URL")
+        default_project_note_subject = dotenv.get_key(dotenv_file, "VITE_LABEL_NOTE")
 
         default_debug = False
         default_skip_repos = False
@@ -8406,8 +8046,7 @@ class TODO(
             )
             do_change_picture_menu = self._is_yes(
                 input(
-                    "Want to change picture from menu, you need"
-                    " android-studio (Y) : "
+                    "Want to change picture from menu, you need android-studio (Y) : "
                 )
             )
 
@@ -8418,9 +8057,7 @@ class TODO(
         # dotenv_mobile = dotenv.dotenv_values(dotenv_file)
         # dotenv_mobile["VITE_TITLE"] = project_name
         # dotenv_mobile["VITE_WEBSITE_URL"] = project_url_name
-        dotenv.set_key(
-            dotenv_file, "VITE_TITLE", project_name, quote_mode="always"
-        )
+        dotenv.set_key(dotenv_file, "VITE_TITLE", project_name, quote_mode="always")
         dotenv.set_key(
             dotenv_file,
             "VITE_WEBSITE_URL",
@@ -8476,9 +8113,7 @@ class TODO(
             # rien, et chaque reconstruction ordinaire remplace l'APK qui le
             # tolerait.
             print(t("mobile_lan_cleartext_warning"))
-            do_lan_cleartext = self._is_yes(
-                input(t("mobile_lan_cleartext_ask"))
-            )
+            do_lan_cleartext = self._is_yes(input(t("mobile_lan_cleartext_ask")))
             commande = "./mobile/compile_and_run.sh"
             if do_lan_cleartext:
                 commande += " --lan-cleartext"

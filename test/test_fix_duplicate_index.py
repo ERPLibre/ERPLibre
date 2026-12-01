@@ -19,9 +19,7 @@ import os
 import sys
 import unittest
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.odoo.migration import fix_duplicate_index as idx  # noqa: E402
 
@@ -41,19 +39,13 @@ def paire(table, a, b, a_ctr=False, b_ctr=False, a_size=100, b_size=90):
 class TestTheNamingConvention(unittest.TestCase):
     def test_the_modern_name_carries_two_underscores(self):
         # `make_index_name` d'Odoo 18 : f"{table}__{colonne}_index".
-        self.assertTrue(
-            idx.modern_name("res_partner", "res_partner__name_index")
-        )
+        self.assertTrue(idx.modern_name("res_partner", "res_partner__name_index"))
 
     def test_the_legacy_name_does_not(self):
-        self.assertFalse(
-            idx.modern_name("res_partner", "res_partner_name_index")
-        )
+        self.assertFalse(idx.modern_name("res_partner", "res_partner_name_index"))
 
     def test_a_name_from_another_table_is_not_modern_here(self):
-        self.assertFalse(
-            idx.modern_name("res_partner", "res_users__name_index")
-        )
+        self.assertFalse(idx.modern_name("res_partner", "res_users__name_index"))
 
 
 class TestWhatItAgreesToDrop(unittest.TestCase):
@@ -198,9 +190,7 @@ class TestTheSqlItWrites(unittest.TestCase):
         self.assertEqual(1, idx.drop_sql(lot).count("DROP INDEX"))
 
     def test_nothing_safe_writes_nothing(self):
-        self.assertEqual(
-            "", idx.drop_sql([("constraint", "m", None, None, 0, {})])
-        )
+        self.assertEqual("", idx.drop_sql([("constraint", "m", None, None, 0, {})]))
 
 
 class TestTheReport(unittest.TestCase):

@@ -42,8 +42,7 @@ DQ = _deploy_qemu()
 # premier renouvellement d'image.
 FORMATS = {
     "ubuntu": (
-        "aaaa *autre-image-amd64.img\n"
-        "bbbb *ubuntu-24.04-server-cloudimg-amd64.img\n",
+        "aaaa *autre-image-amd64.img\nbbbb *ubuntu-24.04-server-cloudimg-amd64.img\n",
         "ubuntu-24.04-server-cloudimg-amd64.img",
         "bbbb",
     ),
@@ -128,9 +127,7 @@ class OuChaqueDistributionPublie(unittest.TestCase):
         """NixOS a sa somme ÉPINGLÉE dans le dépôt, vérifiée toujours ; son
         image tierce ne publie rien à côté."""
         self.assertNotIn("nixos", DQ.SUMS_SOURCE)
-        self.assertEqual(
-            ("", ""), DQ.sums_url_for("https://x/i.qcow2", "nixos")
-        )
+        self.assertEqual(("", ""), DQ.sums_url_for("https://x/i.qcow2", "nixos"))
 
 
 class LaVerificationEstLeDefaut(unittest.TestCase):
@@ -241,9 +238,7 @@ class UneImageGardeeQuiAVieilli(unittest.TestCase):
     def test_une_image_perimee_est_reprise_une_fois(self):
         sorti, n, final = self.jouer(b"vieille", b"publie")
         self.assertFalse(sorti, "une péremption arrête encore le déploiement")
-        self.assertEqual(
-            1, n, "l'image n'a pas été reprise exactement une fois"
-        )
+        self.assertEqual(1, n, "l'image n'a pas été reprise exactement une fois")
         self.assertEqual(b"publie", final)
 
     def test_un_second_ecart_arrete_tout(self):
@@ -254,9 +249,7 @@ class UneImageGardeeQuiAVieilli(unittest.TestCase):
         sorti, n, final = self.jouer(b"vieille", b"faux-aussi")
         self.assertTrue(sorti, "une image fausse deux fois passe")
         self.assertEqual(1, n, "la reprise boucle au lieu d'arrêter")
-        self.assertEqual(
-            b"vieille", final, "la reprise refusée a remplacé l'image"
-        )
+        self.assertEqual(b"vieille", final, "la reprise refusée a remplacé l'image")
 
     def test_sans_miroir_le_comportement_ne_change_pas(self):
         """Appelée sans liste de miroirs — le mode épinglé, un appelant tiers

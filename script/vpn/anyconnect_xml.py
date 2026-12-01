@@ -138,8 +138,7 @@ def parse(text: str) -> list[dict]:
         )
     if not presets:
         raise ProfileXmlError(
-            "Chaque « HostEntry » est sans « HostAddress » : aucun serveur"
-            " à joindre."
+            "Chaque « HostEntry » est sans « HostAddress » : aucun serveur à joindre."
         )
     return presets
 

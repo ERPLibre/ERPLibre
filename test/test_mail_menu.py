@@ -37,9 +37,7 @@ class TestCacheSummary(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_one_row_per_account(self):
-        rows = cache_summary(
-            self.accounts, base=self.base, prefs_get=self.CLEAR
-        )
+        rows = cache_summary(self.accounts, base=self.base, prefs_get=self.CLEAR)
         self.assertEqual([r["name"] for r in rows], ["perso", "travail"])
 
     def test_reports_the_effective_mode(self):
@@ -51,9 +49,7 @@ class TestCacheSummary(unittest.TestCase):
         self.assertEqual(rows[1]["mode"], "clear")
 
     def test_size_is_zero_before_any_sync(self):
-        rows = cache_summary(
-            self.accounts, base=self.base, prefs_get=self.CLEAR
-        )
+        rows = cache_summary(self.accounts, base=self.base, prefs_get=self.CLEAR)
         self.assertEqual(rows[0]["size"], 0)
 
     def test_size_grows_with_the_cache(self):
@@ -62,9 +58,7 @@ class TestCacheSummary(unittest.TestCase):
         store.upsert_folder("INBOX")
         store.write_body("INBOX", 1, b"x" * 4096)
         store.close()
-        rows = cache_summary(
-            self.accounts, base=self.base, prefs_get=self.CLEAR
-        )
+        rows = cache_summary(self.accounts, base=self.base, prefs_get=self.CLEAR)
         self.assertGreater(rows[0]["size"], 4000)
 
     def test_missing_cache_does_not_raise(self):
@@ -152,9 +146,7 @@ class TestOpenTuiAllowsEmptyAccounts(unittest.TestCase):
         todo = MagicMock()
         with (
             patch.object(menu, "_load_accounts", return_value=[]),
-            patch(
-                "script.todo.mail.tui.open_sessions", return_value=[]
-            ) as mock_open,
+            patch("script.todo.mail.tui.open_sessions", return_value=[]) as mock_open,
             patch("script.todo.mail.tui.run_tui") as mock_run,
         ):
             menu._open_tui(todo)
@@ -206,9 +198,7 @@ class TestSyncNowSurfacesResync(unittest.TestCase):
                 self.error = ""
 
             def sync(self):
-                return SimpleNamespace(
-                    new_messages=1, errors=[], purged=["INBOX"]
-                )
+                return SimpleNamespace(new_messages=1, errors=[], purged=["INBOX"])
 
             def close(self):
                 pass
@@ -536,9 +526,7 @@ class TestCacheSizeAndPurge(unittest.TestCase):
         vault = {}
         secrets = MagicMock()
         secrets.get.side_effect = vault.get
-        secrets.set.side_effect = lambda ref, value: vault.__setitem__(
-            ref, value
-        )
+        secrets.set.side_effect = lambda ref, value: vault.__setitem__(ref, value)
 
         with (
             patch.object(menu, "_load_accounts", return_value=[account]),
@@ -624,9 +612,7 @@ class TestEnsureKdbx(unittest.TestCase):
 
         import script.todo.mail.menu as menu
 
-        self.todo.config_file.set_config_value(
-            ["kdbx", "path"], "/already/there.kdbx"
-        )
+        self.todo.config_file.set_config_value(["kdbx", "path"], "/already/there.kdbx")
         with mock_patch("builtins.input") as mock_input:
             result = menu._ensure_kdbx(self.todo)
         self.assertTrue(result)
@@ -658,9 +644,7 @@ class TestEnsureKdbx(unittest.TestCase):
         kdbx_path = os.path.join(self.tmp.name, "new.kdbx")
         with (
             mock_patch("builtins.input", side_effect=["1", kdbx_path]),
-            mock_patch(
-                "getpass.getpass", side_effect=["hunter2", "somethingelse"]
-            ),
+            mock_patch("getpass.getpass", side_effect=["hunter2", "somethingelse"]),
         ):
             result = menu._ensure_kdbx(self.todo)
         self.assertFalse(result)
@@ -668,9 +652,7 @@ class TestEnsureKdbx(unittest.TestCase):
         # Le squelette du vrai `todo.json` donne "" (pas None) tant que
         # rien n'a été configuré — c'est la valeur falsy que teste
         # `_ensure_kdbx`, peu importe sa forme exacte.
-        self.assertFalse(
-            self.todo.config_file.get_config_value(["kdbx", "path"])
-        )
+        self.assertFalse(self.todo.config_file.get_config_value(["kdbx", "path"]))
 
     def test_choosing_a_nonexistent_file_is_refused(self):
         from unittest.mock import patch as mock_patch
@@ -684,9 +666,7 @@ class TestEnsureKdbx(unittest.TestCase):
         # Le squelette du vrai `todo.json` donne "" (pas None) tant que
         # rien n'a été configuré — c'est la valeur falsy que teste
         # `_ensure_kdbx`, peu importe sa forme exacte.
-        self.assertFalse(
-            self.todo.config_file.get_config_value(["kdbx", "path"])
-        )
+        self.assertFalse(self.todo.config_file.get_config_value(["kdbx", "path"]))
 
     def test_choosing_an_existing_file_records_its_path(self):
         from unittest.mock import patch as mock_patch
@@ -717,9 +697,7 @@ class TestEnsureKdbx(unittest.TestCase):
         # Le squelette du vrai `todo.json` donne "" (pas None) tant que
         # rien n'a été configuré — c'est la valeur falsy que teste
         # `_ensure_kdbx`, peu importe sa forme exacte.
-        self.assertFalse(
-            self.todo.config_file.get_config_value(["kdbx", "path"])
-        )
+        self.assertFalse(self.todo.config_file.get_config_value(["kdbx", "path"]))
 
 
 class TestMailKeysAreTranslated(unittest.TestCase):
@@ -741,13 +719,9 @@ class TestMailKeysAreTranslated(unittest.TestCase):
         used = set()
         for path in Path(mail_pkg.__file__).parent.glob("*.py"):
             used |= {m.group(2) for m in pattern.finditer(path.read_text())}
-        self.assertTrue(
-            used, "aucune clé trouvée : le motif ne correspond plus"
-        )
+        self.assertTrue(used, "aucune clé trouvée : le motif ne correspond plus")
         missing = sorted(used - set(TRANSLATIONS))
-        self.assertEqual(
-            missing, [], f"clés utilisées mais non traduites : {missing}"
-        )
+        self.assertEqual(missing, [], f"clés utilisées mais non traduites : {missing}")
 
 
 class TestTodoWiring(unittest.TestCase):
@@ -863,9 +837,7 @@ class TestAddingAnOAuthAccount(unittest.TestCase):
             "jeton-collé",
         )
         self.assertEqual(compte.auth, "oauth")
-        coffre.set.assert_called_once_with(
-            compte.refresh_token_ref(), "jeton-collé"
-        )
+        coffre.set.assert_called_once_with(compte.refresh_token_ref(), "jeton-collé")
 
     def test_a_gmail_account_may_choose_between_the_two(self):
         """Gmail accepte encore les deux : la question se pose, et la
@@ -876,9 +848,7 @@ class TestAddingAnOAuthAccount(unittest.TestCase):
             "jeton-collé",
         )
         self.assertEqual(compte.auth, "oauth")
-        coffre.set.assert_called_once_with(
-            compte.refresh_token_ref(), "jeton-collé"
-        )
+        coffre.set.assert_called_once_with(compte.refresh_token_ref(), "jeton-collé")
 
     def test_the_default_answer_keeps_the_app_password(self):
         coffre, compte = self._ajouter(
@@ -931,9 +901,7 @@ class TestReplacingAToken(unittest.TestCase):
 
     def test_the_token_replaces_the_old_one_under_its_own_reference(self):
         compte, coffre, _ = self._lancer()
-        coffre.set.assert_called_once_with(
-            compte.refresh_token_ref(), "jeton-neuf"
-        )
+        coffre.set.assert_called_once_with(compte.refresh_token_ref(), "jeton-neuf")
 
     def test_an_empty_entry_writes_nothing(self):
         """Abandonner ne doit pas effacer le jeton en place : sans lui, le
@@ -996,18 +964,14 @@ class TestAuthorisingInTheBrowser(unittest.TestCase):
     def test_pasting_stays_available(self):
         compte, coffre, mock_auth, _ = self._lancer("un-client", ["1", "2"])
         mock_auth.assert_not_called()
-        coffre.set.assert_called_once_with(
-            compte.refresh_token_ref(), "jeton-collé"
-        )
+        coffre.set.assert_called_once_with(compte.refresh_token_ref(), "jeton-collé")
 
     def test_without_a_client_id_the_question_is_not_asked(self):
         """Une seule saisie consommée : le choix du compte. Poser la
         question ferait offrir une voie qui ne peut pas aboutir."""
         compte, coffre, mock_auth, _ = self._lancer(None, ["1"])
         mock_auth.assert_not_called()
-        coffre.set.assert_called_once_with(
-            compte.refresh_token_ref(), "jeton-collé"
-        )
+        coffre.set.assert_called_once_with(compte.refresh_token_ref(), "jeton-collé")
 
     def test_a_failed_authorisation_writes_nothing(self):
         """Le compte garde le jeton qu'il avait : un parcours abandonné ne
@@ -1017,9 +981,7 @@ class TestAuthorisingInTheBrowser(unittest.TestCase):
         def echoue(*a, **k):
             raise OAuthError("autorisation refusée")
 
-        _, coffre, _, sortie = self._lancer(
-            "un-client", ["1", "1"], autoriser=echoue
-        )
+        _, coffre, _, sortie = self._lancer("un-client", ["1", "1"], autoriser=echoue)
         coffre.set.assert_not_called()
         self.assertIn("refusée", sortie)
 
@@ -1221,9 +1183,7 @@ class TestRetryPassword(unittest.TestCase):
 
         with patch("getpass.getpass", return_value=""):
             self.assertFalse(
-                retry_password(
-                    self._todo(), self.account, connect_fn=lambda a, p: None
-                )
+                retry_password(self._todo(), self.account, connect_fn=lambda a, p: None)
             )
 
 

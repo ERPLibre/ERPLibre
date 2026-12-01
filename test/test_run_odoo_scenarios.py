@@ -192,9 +192,7 @@ class TestCampagne(Bac):
             env = self.campagne(coverage=True).env(None, self.tmp)
         self.assertTrue(env["COVERAGE_RCFILE"].endswith("coverage.odoo.cfg"))
         self.assertTrue(
-            env["COVERAGE_FILE"].startswith(
-                os.path.join(donnees, "odoo") + os.sep
-            )
+            env["COVERAGE_FILE"].startswith(os.path.join(donnees, "odoo") + os.sep)
         )
 
     def test_state_files_belong_to_the_campaign(self):
@@ -203,9 +201,7 @@ class TestCampagne(Bac):
         self.assertEqual(
             c.fichier_durees, os.path.join(cache, "odoo_scenarios.durations")
         )
-        self.assertEqual(
-            c.fichier_echecs, os.path.join(cache, "odoo_scenarios.failed")
-        )
+        self.assertEqual(c.fichier_echecs, os.path.join(cache, "odoo_scenarios.failed"))
         self.assertFalse(c.tranches)
         self.assertEqual((c.grace, c.signal), (60.0, 300))
 
@@ -274,9 +270,7 @@ class TestDemontage(Bac):
         return e
 
     def test_declared_paths_restored_only_if_clean_at_start(self):
-        depot = self.depot(
-            "depot_fictif", {"mod/i18n/fr.po": "a\n", "x": "1\n"}
-        )
+        depot = self.depot("depot_fictif", {"mod/i18n/fr.po": "a\n", "x": "1\n"})
         fichier = os.path.join(depot, "mod/i18n/fr.po")
         c = self.campagne([self._entree_origine()])
         c.depots = ["./depot_fictif"]
@@ -405,18 +399,14 @@ class TestMakeTestLog(Bac):
         os.makedirs(os.path.join(self.racine, ".venv.odoo99.0_python9.9"))
         self.assertEqual(
             r.chemin_make_test_log(self.racine),
-            os.path.join(
-                self.racine, ".venv.odoo99.0_python9.9", "make_test.log"
-            ),
+            os.path.join(self.racine, ".venv.odoo99.0_python9.9", "make_test.log"),
         )
 
 
 class TestPurge(Bac):
     def setUp(self):
         super().setUp()
-        patcher = mock.patch.dict(
-            os.environ, {"PATH": self.env_factice()["PATH"]}
-        )
+        patcher = mock.patch.dict(os.environ, {"PATH": self.env_factice()["PATH"]})
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -440,9 +430,7 @@ class AvecVerrou(Bac):
     def setUp(self):
         super().setUp()
         self.addCleanup(os.chdir, os.getcwd())
-        self.addCleanup(
-            signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM)
-        )
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
         patcher = mock.patch.object(
             moteur, "VERROU", os.path.join(self.tmp, "campagne.lock")
         )
@@ -473,9 +461,7 @@ class TestMain(AvecVerrou):
                 ' "test_name": "inoffensif", "script": "./absent_fictif.sh"}]}'
             )
         with moteur.verrou_campagne("suite fictive"):
-            code, sortie = self.main(
-                "--json", inoffensif, "--ignore_init_check_git"
-            )
+            code, sortie = self.main("--json", inoffensif, "--ignore_init_check_git")
         self.assertEqual(code, 1)
         self.assertIn("suite fictive", sortie)
 
@@ -507,9 +493,7 @@ class TestPassageComplet(AvecVerrou):
 
     def setUp(self):
         super().setUp()
-        patcher = mock.patch.dict(
-            os.environ, {"PATH": self.env_factice()["PATH"]}
-        )
+        patcher = mock.patch.dict(os.environ, {"PATH": self.env_factice()["PATH"]})
         patcher.start()
         self.addCleanup(patcher.stop)
         for nom, contenu in (
@@ -519,9 +503,7 @@ class TestPassageComplet(AvecVerrou):
             with open(os.path.join(self.racine, nom), "w") as fh:
                 fh.write(contenu)
         os.makedirs(os.path.join(self.racine, ".venv.odoo99.0_python9.9"))
-        self.script(
-            os.path.join(self.racine, "vert.sh"), "echo tout va bien\n"
-        )
+        self.script(os.path.join(self.racine, "vert.sh"), "echo tout va bien\n")
         self.script(
             os.path.join(self.racine, "rouge.sh"),
             "echo 2031-01-01 4242 ERROR base_fictive odoo.registry: boum\n",
@@ -554,9 +536,7 @@ class TestPassageComplet(AvecVerrou):
             xml = fh.read()
         self.assertIn('name="script"', xml)
         self.assertIn("odoo.registry: boum", xml)
-        journal = os.path.join(
-            self.racine, ".venv.odoo99.0_python9.9", "make_test.log"
-        )
+        journal = os.path.join(self.racine, ".venv.odoo99.0_python9.9", "make_test.log")
         with open(journal) as fh:
             texte = fh.read()
         self.assertIn("vert_a", texte)
@@ -572,9 +552,7 @@ class TestPassageComplet(AvecVerrou):
             self.assertEqual(
                 sorted(ligne.split()[1] for ligne in fh), ["rouge_b", "vert_a"]
             )
-        self.assertFalse(
-            any(n.startswith("run_unit_test.") for n in os.listdir(cache))
-        )
+        self.assertFalse(any(n.startswith("run_unit_test.") for n in os.listdir(cache)))
 
 
 if __name__ == "__main__":

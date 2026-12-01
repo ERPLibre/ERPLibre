@@ -128,8 +128,7 @@ class LeClavier(unittest.TestCase):
                 except Exception:
                     continue
                 via_debian = any(
-                    c.args and c.args[0] == "debian"
-                    for c in espion.call_args_list
+                    c.args and c.args[0] == "debian" for c in espion.call_args_list
                 )
                 if via_debian:
                     self.assertIn(distro, DQ.DISTROS_CLAVIER_PAR_FICHIER)
@@ -210,8 +209,7 @@ class LAutoriteDuCacheDansLeSeedAssemble(unittest.TestCase):
         self.ca = os.path.join(dossier, "ca.crt")
         with open(self.ca, "w", encoding="utf-8") as fh:
             fh.write(
-                "-----BEGIN CERTIFICATE-----\nZXNzYWk=\n"
-                "-----END CERTIFICATE-----\n"
+                "-----BEGIN CERTIFICATE-----\nZXNzYWk=\n-----END CERTIFICATE-----\n"
             )
 
     def _chemins(self, distro):
@@ -225,9 +223,7 @@ class LAutoriteDuCacheDansLeSeedAssemble(unittest.TestCase):
             with self.subTest(distro=distro):
                 texte = _cloud_config(distro, self.ca)
                 lignes = texte.splitlines()
-                self.assertEqual(
-                    1, lignes.count("write_files:"), "\n".join(lignes[:5])
-                )
+                self.assertEqual(1, lignes.count("write_files:"), "\n".join(lignes[:5]))
 
     def test_the_authority_reaches_the_assembled_document(self):
         """Ce qu'aucun test ne gardait : l'autorité peut disparaître du

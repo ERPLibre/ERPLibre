@@ -14,9 +14,7 @@ texte : un seul assemblage, donc une seule vérité sur la même base.
 import os
 import sys
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from script.analyse import check_module_dependency as dependency  # noqa: E402
 
@@ -202,9 +200,7 @@ def build_app(rapport):
             table = self.query_one("#left", DataTable)
             table.add_columns(t("module"), "↓↑")
             hide_find(self.query_one("#find", Input), table)
-            self.query_one("#head", Static).update(
-                dependency.head_text(self.rapport)
-            )
+            self.query_one("#head", Static).update(dependency.head_text(self.rapport))
             self._fill()
 
         def _fill(self):
@@ -327,10 +323,7 @@ def run_tui(rapport, run_app=True):
     try:
         app = build_app(rapport)
     except ImportError:
-        print(
-            f"ℹ️  {t('Textual is missing from this interpreter:')}"
-            f" {sys.executable}"
-        )
+        print(f"ℹ️  {t('Textual is missing from this interpreter:')} {sys.executable}")
         return False
     if not run_app:
         return app

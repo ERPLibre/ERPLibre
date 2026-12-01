@@ -41,9 +41,7 @@ import os
 import sys
 import textwrap
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.analyse.lib_analyse import (  # noqa: E402
@@ -245,9 +243,7 @@ def collect(database, config_path=None, timeout=120):
         if table and table not in dct_columns:
             dct_columns[table] = existing_columns(database, table, **kwargs)
 
-    lst_blocker = _judge(
-        lst_field, set_model, set_table, dct_columns, dct_selection
-    )
+    lst_blocker = _judge(lst_field, set_model, set_table, dct_columns, dct_selection)
     return _result(
         database,
         odoo_version,
@@ -276,9 +272,7 @@ def _judge(lst_field, set_model, set_table, dct_columns, dct_selection):
             # avoir un _table surchargé qu'on ne connaît pas, ou ne plus
             # exister du tout — deux choses qu'on ne confond pas ici.
             row["blocker"] = (
-                "model_gone"
-                if row["model"] not in set_model
-                else "table_unknown"
+                "model_gone" if row["model"] not in set_model else "table_unknown"
             )
         elif (
             row["store"]
@@ -402,13 +396,10 @@ def collect_from_backup(zip_path):
             "description": normalise_arch(row.get("name")),
             "state": row.get("state"),
             "transient": row.get("transient") == "t",
-            "xmlid_modules": sorted(
-                dct_xmlid.get(("ir.model", row.get("id"))) or []
-            ),
+            "xmlid_modules": sorted(dct_xmlid.get(("ir.model", row.get("id"))) or []),
         }
         for row in dct_rows["ir_model"]
-        if row.get("state") == "manual"
-        or (row.get("model") or "").startswith("x_")
+        if row.get("state") == "manual" or (row.get("model") or "").startswith("x_")
     ]
 
     set_model = {row.get("model") for row in dct_rows["ir_model"]}
@@ -499,9 +490,7 @@ def render(data, verbose=False, top=TOP_DEFAULT, hints=True):
     if data["models"]:
         lines += ["", f"── 🧱 {t('Custom models')} ({len(data['models'])}) ──"]
         for row in data["models"][: len(data["models"]) if verbose else top]:
-            lines.append(
-                f"  {row['model']:<32}{(row.get('description') or '')[:40]}"
-            )
+            lines.append(f"  {row['model']:<32}{(row.get('description') or '')[:40]}")
 
     lines.append("")
     lines += wrap_note(

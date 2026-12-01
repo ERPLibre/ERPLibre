@@ -61,9 +61,7 @@ class TestClampPaneSize(unittest.TestCase):
     def test_a_larger_sibling_minimum_lowers_the_ceiling_further(self):
         # total=80, minimum=4, sibling_minimum=8 (le voisin est lui-même un
         # conteneur à deux enfants) -> plafond 72, pas 76.
-        self.assertEqual(
-            clamp_pane_size(9999, 80, minimum=4, sibling_minimum=8), 72
-        )
+        self.assertEqual(clamp_pane_size(9999, 80, minimum=4, sibling_minimum=8), 72)
 
 
 class TestResolvePaneSizes(unittest.TestCase):
@@ -77,14 +75,10 @@ class TestResolvePaneSizes(unittest.TestCase):
         self.assertEqual(resolve_pane_sizes("bogus", "columns"), {})
 
     def test_layout_absent_from_store_yields_nothing(self):
-        self.assertEqual(
-            resolve_pane_sizes({"split": {"folders": 30}}, "columns"), {}
-        )
+        self.assertEqual(resolve_pane_sizes({"split": {"folders": 30}}, "columns"), {})
 
     def test_per_layout_entry_not_a_dict_yields_nothing(self):
-        self.assertEqual(
-            resolve_pane_sizes({"columns": "bogus"}, "columns"), {}
-        )
+        self.assertEqual(resolve_pane_sizes({"columns": "bogus"}, "columns"), {})
 
     def test_valid_entries_are_kept(self):
         stored = {"columns": {"folders": 30, "list_pane": 22}}
@@ -109,9 +103,7 @@ class TestResolvePaneSizes(unittest.TestCase):
 
     def test_an_unknown_slot_key_is_ignored(self):
         stored = {"columns": {"folders": 30, "bogus_slot": 99}}
-        self.assertEqual(
-            resolve_pane_sizes(stored, "columns"), {"folders": 30}
-        )
+        self.assertEqual(resolve_pane_sizes(stored, "columns"), {"folders": 30})
 
     def test_a_float_slot_value_is_kept_as_int(self):
         stored = {"columns": {"folders": 30.7}}
@@ -348,16 +340,12 @@ class TestPaneSizePersistence(ResizeCase):
         async with app2.run_test() as pilot:
             await app2.workers.wait_for_complete()
             await pilot.pause()
-            self.assertEqual(
-                app2.query_one("#list_pane").region.width, grown_width
-            )
+            self.assertEqual(app2.query_one("#list_pane").region.width, grown_width)
 
     async def test_a_corrupt_stored_size_falls_back_without_raising(self):
         from script.todo import todo_prefs
 
-        todo_prefs.set(
-            "mail_pane_sizes", {"columns": {"folders": "not-a-size"}}
-        )
+        todo_prefs.set("mail_pane_sizes", {"columns": {"folders": "not-a-size"}})
         app = await self._mounted_app()
         async with app.run_test() as pilot:
             await app.workers.wait_for_complete()
@@ -473,9 +461,7 @@ class TestFullscreenKey(ResizeCase):
             await app.workers.wait_for_complete()
             await pilot.pause()
             active = app.screen.active_bindings["z"]
-            self.assertEqual(
-                active.binding.description, t("mail_fullscreen_binding")
-            )
+            self.assertEqual(active.binding.description, t("mail_fullscreen_binding"))
 
 
 if __name__ == "__main__":

@@ -145,11 +145,7 @@ def _set_attr(tag, attr, valeur):
     for ancre in _ANCRES[attr]:
         m = re.search(r'(\s+)%s="[^"]*"' % re.escape(ancre), tag)
         if m:
-            return (
-                tag[: m.end()]
-                + f'{m.group(1)}{attr}="{valeur}"'
-                + tag[m.end() :]
-            )
+            return tag[: m.end()] + f'{m.group(1)}{attr}="{valeur}"' + tag[m.end() :]
     return tag
 
 
@@ -174,9 +170,7 @@ def _set_freeze(tag, sha, base=_INCHANGEE):
     vaut que pour lui.
     """
     if sha is not None:
-        if dict(_ATTRS.findall(tag)).get(FREEZE_ATTR) != sha and (
-            base is _INCHANGEE
-        ):
+        if dict(_ATTRS.findall(tag)).get(FREEZE_ATTR) != sha and (base is _INCHANGEE):
             base = None
         tag = _set_attr(tag, FREEZE_ATTR, sha)
     if base is _INCHANGEE:
@@ -217,9 +211,7 @@ def rewrite(text, freeze=None, unfreeze=False, upstream=None, revisions=None):
         if unfreeze:
             neuf = _drop_freeze(tag)
         elif cle in freeze or cle in upstream or cle in revisions:
-            neuf = _set_freeze(
-                tag, freeze.get(cle), upstream.get(cle, _INCHANGEE)
-            )
+            neuf = _set_freeze(tag, freeze.get(cle), upstream.get(cle, _INCHANGEE))
             if cle in revisions:
                 neuf = _set_attr(neuf, REVISION_ATTR, revisions[cle])
         else:

@@ -33,9 +33,7 @@ class TestDecodage(unittest.TestCase):
     def test_seul_le_bit_de_la_messagerie_vocale_compte(self):
         """Un fax en attente n'est pas un message vocal."""
         self.assertEqual(mv.decoder('+CRSM: 144,0,"0200000000"')[0], mv.VIDE)
-        self.assertEqual(
-            mv.decoder('+CRSM: 144,0,"0103000000"')[0], mv.ATTENTE
-        )
+        self.assertEqual(mv.decoder('+CRSM: 144,0,"0103000000"')[0], mv.ATTENTE)
 
     def test_un_fichier_absent_n_est_pas_une_boite_vide(self):
         """Une SIM sans ce fichier ne peut rien annoncer : dire « aucun
@@ -61,9 +59,7 @@ class TestEtatDuService(unittest.TestCase):
         self.maintenant = datetime(2026, 9, 17, 15, 0, tzinfo=timezone.utc)
 
     def _poser(self, attente, il_y_a):
-        lu = (self.maintenant - il_y_a).astimezone(
-            timezone(timedelta(hours=-4))
-        )
+        lu = (self.maintenant - il_y_a).astimezone(timezone(timedelta(hours=-4)))
         with open(self.chemin, "w", encoding="utf-8") as flux:
             json.dump({"attente": attente, "lu_le": lu.isoformat()}, flux)
 
@@ -93,9 +89,7 @@ class TestEtatDuService(unittest.TestCase):
         """Le service relit chaque minute : un etat vieux de plusieurs heures
         dit qu'il ne lit plus, et ne doit pas se presenter comme courant."""
         self._poser(False, timedelta(hours=3))
-        self.assertTrue(
-            mv.lire_etat_service(self.maintenant, self.chemin)["perime"]
-        )
+        self.assertTrue(mv.lire_etat_service(self.maintenant, self.chemin)["perime"])
 
     def test_pas_de_fichier_pas_d_etat(self):
         self.assertIsNone(mv.lire_etat_service(self.maintenant, self.chemin))
@@ -114,29 +108,21 @@ class TestLecture(unittest.TestCase):
         self.maintenant = datetime(2026, 9, 17, 15, 0, tzinfo=timezone.utc)
 
     def test_port_libre_la_sim_fait_foi(self):
-        lecture = mv.lire(
-            lambda _c: (True, LEVE), self.maintenant, self.chemin
-        )
-        self.assertEqual(
-            (lecture["etat"], lecture["source"]), (mv.ATTENTE, "sim")
-        )
+        lecture = mv.lire(lambda _c: (True, LEVE), self.maintenant, self.chemin)
+        self.assertEqual((lecture["etat"], lecture["source"]), (mv.ATTENTE, "sim"))
 
     def test_port_tenu_l_etat_du_service_prend_le_relais(self):
         with open(self.chemin, "w", encoding="utf-8") as flux:
             json.dump(
                 {
                     "attente": False,
-                    "lu_le": (
-                        self.maintenant - timedelta(seconds=40)
-                    ).isoformat(),
+                    "lu_le": (self.maintenant - timedelta(seconds=40)).isoformat(),
                 },
                 flux,
             )
         tenu = lambda _c: (False, "PORT_TENU : le port est tenu")  # noqa: E731
         lecture = mv.lire(tenu, self.maintenant, self.chemin)
-        self.assertEqual(
-            (lecture["etat"], lecture["source"]), (mv.VIDE, "service")
-        )
+        self.assertEqual((lecture["etat"], lecture["source"]), (mv.VIDE, "service"))
         self.assertEqual(lecture["age"], 40)
 
     def test_port_tenu_sans_etat_le_dit(self):
@@ -160,17 +146,13 @@ class TestNumeroDeMessagerie(unittest.TestCase):
         )
 
     def test_une_messagerie_desactivee_n_a_pas_de_numero(self):
-        numero, raison = mv.numero_messagerie(
-            lambda _c: (True, '+CSVM: 0,"",129\nOK')
-        )
+        numero, raison = mv.numero_messagerie(lambda _c: (True, '+CSVM: 0,"",129\nOK'))
         self.assertEqual(numero, "")
         self.assertIn("aucun numero", raison)
 
     def test_port_tenu_dit_quoi_arreter(self):
         """Le clavier aurait besoin du meme port : le dire avant de l'ouvrir."""
-        numero, raison = mv.numero_messagerie(
-            lambda _c: (False, "PORT_TENU : tenu")
-        )
+        numero, raison = mv.numero_messagerie(lambda _c: (False, "PORT_TENU : tenu"))
         self.assertEqual(numero, "")
         self.assertIn("erplibre-sip-go", raison)
 
@@ -227,9 +209,7 @@ class TestVerrouDuPort(unittest.TestCase):
             envoye = os.read(maitre, 100)
         except BlockingIOError:
             envoye = b""
-        self.assertEqual(
-            envoye, b"", "une commande est partie malgre le verrou"
-        )
+        self.assertEqual(envoye, b"", "une commande est partie malgre le verrou")
 
 
 if __name__ == "__main__":

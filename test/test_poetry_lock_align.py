@@ -41,9 +41,7 @@ version = "7.6"
 
 class TestAlignement(unittest.TestCase):
     def setUp(self):
-        fichier = tempfile.NamedTemporaryFile(
-            "w", suffix=".lock", delete=False
-        )
+        fichier = tempfile.NamedTemporaryFile("w", suffix=".lock", delete=False)
         fichier.write(VERROU)
         fichier.close()
         self.chemin = fichier.name

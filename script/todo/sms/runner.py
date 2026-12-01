@@ -74,9 +74,7 @@ def ssh_target(todo, spec: DemoSpec, state=None) -> str:
     return todo._qemu_ssh_target(spec.vm_name, "libvirt")
 
 
-def ssh_run(
-    todo, spec: DemoSpec, command: str, timeout: int = 900, state=None
-):
+def ssh_run(todo, spec: DemoSpec, command: str, timeout: int = 900, state=None):
     """Exécute une commande dans la VM. Renvoie `subprocess.CompletedProcess`.
 
     La commande est passée quotée : elle traverse un shell distant, et une
@@ -87,9 +85,7 @@ def ssh_run(
     if not cible:
         raise RuntimeError(t("sms_err_no_ip"))
     argv = ["ssh"] + list(todo._qemu_ssh_opts("libvirt")) + [cible, command]
-    return subprocess.run(
-        argv, capture_output=True, text=True, timeout=timeout
-    )
+    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
 
 
 # ----------------------------------------------------------------------
@@ -158,9 +154,7 @@ def sudo_disponible() -> bool:
     minutes, pour une VM qui n'existait meme pas.
     """
     try:
-        res = subprocess.run(
-            ["sudo", "-n", "true"], capture_output=True, timeout=15
-        )
+        res = subprocess.run(["sudo", "-n", "true"], capture_output=True, timeout=15)
         return res.returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
@@ -316,9 +310,7 @@ def step_odoo(todo, state):
         f"{source}/",
         f"{cible}:{REMOTE_ADDONS}/{spec.module}/",
     ]
-    prep = ssh_run(
-        todo, spec, f"mkdir -p {REMOTE_ADDONS}", timeout=60, state=state
-    )
+    prep = ssh_run(todo, spec, f"mkdir -p {REMOTE_ADDONS}", timeout=60, state=state)
     if prep.returncode != 0:
         return False, prep.stderr.strip()[:500]
     copie = subprocess.run(argv, capture_output=True, text=True, timeout=600)

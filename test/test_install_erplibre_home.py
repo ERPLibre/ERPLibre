@@ -110,9 +110,7 @@ OS_RELEASE = {
     "almalinux:10": (
         'ID="almalinux"\nID_LIKE="rhel centos fedora"\nVERSION_ID="10.0"\n'
     ),
-    "rocky:10": (
-        'ID="rocky"\nID_LIKE="rhel centos fedora"\nVERSION_ID="10.0"\n'
-    ),
+    "rocky:10": ('ID="rocky"\nID_LIKE="rhel centos fedora"\nVERSION_ID="10.0"\n'),
     "centos:10": 'ID="centos"\nID_LIKE="rhel fedora"\nVERSION_ID="10"\n',
     "rhel:10": 'ID="rhel"\nID_LIKE="fedora"\nVERSION_ID="10.0"\n',
     "opensuse-leap:16.0": (
@@ -151,11 +149,9 @@ BASE = {
 }
 # --stream-deck : la base, puis les paquets du deck qu'elle ne porte pas.
 DECK = {
-    "debian": BASE["debian"]
-    + " libhidapi-libusb0 libusb-1.0-0 python3-venv wmctrl",
+    "debian": BASE["debian"] + " libhidapi-libusb0 libusb-1.0-0 python3-venv wmctrl",
     "rhel": BASE["rhel"] + " hidapi libusb1 wmctrl",
-    "suse": BASE["suse"]
-    + " libhidapi-libusb0 libusb-1_0-0 libgthread-2_0-0 wmctrl",
+    "suse": BASE["suse"] + " libhidapi-libusb0 libusb-1_0-0 libgthread-2_0-0 wmctrl",
     "arch": BASE["arch"] + " hidapi libusb wmctrl",
 }
 FAMILLES = {
@@ -268,17 +264,11 @@ class Installateur(unittest.TestCase):
         # vrai checkout, en --dry-run, qui n'appelle jamais repo ; une
         # pose écrirait dans le checkout.
         self.trace_repo = self.tmp / "repo_appele"
-        self._commande(
-            "repo_interdit", 'echo "$@" >> "%s"\nexit 1\n' % self.trace_repo
-        )
-        self.lien = str(
-            self.home / ".local/share/gnome-shell/extensions" / UUID
-        )
+        self._commande("repo_interdit", 'echo "$@" >> "%s"\nexit 1\n' % self.trace_repo)
+        self.lien = str(self.home / ".local/share/gnome-shell/extensions" / UUID)
         self.venv = str(RACINE / ".venv.streamdeck")
         self.unite = str(self.home / ".config/systemd/user" / UNITE)
-        self.reglages = str(
-            self.home / ".config/erplibre-home/streamdeck.conf"
-        )
+        self.reglages = str(self.home / ".config/erplibre-home/streamdeck.conf")
 
     def _commande(self, nom, corps):
         """Pose une commande factice en tête du PATH du script."""
@@ -413,20 +403,14 @@ class LaFamille(Installateur):
                 self.assertEqual(0, fini.returncode, fini.stderr)
                 self.assertEqual([famille], self.lignes(fini, "family="))
                 self.assertEqual(["48.1"], self.lignes(fini, "gnome="))
-                self.assertEqual(
-                    [BASE[famille]], self.lignes(fini, "packages: ")
-                )
+                self.assertEqual([BASE[famille]], self.lignes(fini, "packages: "))
 
     def test_stream_deck_adds_its_rows_to_the_base(self):
         for systeme, famille in FAMILLES.items():
             with self.subTest(systeme=systeme):
-                fini = self.lancer(
-                    "--dry-run", "--stream-deck", systeme=systeme
-                )
+                fini = self.lancer("--dry-run", "--stream-deck", systeme=systeme)
                 self.assertEqual(0, fini.returncode, fini.stderr)
-                self.assertEqual(
-                    DECK[famille], self.lignes(fini, "packages: ")[-1]
-                )
+                self.assertEqual(DECK[famille], self.lignes(fini, "packages: ")[-1])
 
     def test_epel_comes_first_with_stream_deck_on_el_rebuilds_only(self):
         """EPEL suit la famille RHEL hors Fedora : un ID de RHEL ou de ses
@@ -511,8 +495,7 @@ class LOffreDesExtras(Installateur):
         if extras:
             outils, modules = avec_les_extras(dossier)
             env = {
-                "PATH": "%s:%s:%s"
-                % (self.bin, outils, os.environ.get("PATH", "")),
+                "PATH": "%s:%s:%s" % (self.bin, outils, os.environ.get("PATH", "")),
                 "PYTHONPATH": modules,
             }
         else:
@@ -580,9 +563,7 @@ class LeDryRun(Installateur):
             ecrits,
         )
         # Le gabarit .pot n'est pas une langue.
-        self.assertFalse(
-            [e for e in ecrits if "locale/erplibre-home/" in e], ecrits
-        )
+        self.assertFalse([e for e in ecrits if "locale/erplibre-home/" in e], ecrits)
         # La migration de l'ancienne identité précède le lien.
         migration = str(EXTENSION / "tools/migrate_legacy.py")
         sortie = fini.stdout.splitlines()
@@ -666,9 +647,7 @@ class LeDryRun(Installateur):
         ]
         self.assertEqual(sorties, ["%s.mo" % domaine()] * len(langues()))
         schema = next((EXTENSION / "schemas").glob("*.gschema.xml"))
-        self.assertEqual(
-            ET.parse(schema).getroot().get("gettext-domain"), domaine()
-        )
+        self.assertEqual(ET.parse(schema).getroot().get("gettext-domain"), domaine())
 
     def test_it_calls_no_sudo_and_writes_nothing(self):
         fini = self.lancer("--dry-run", "--stream-deck", "--with-extras")
@@ -719,9 +698,7 @@ class LeDryRun(Installateur):
 
     @SANS_EXTENSION
     def test_uninstall_lists_what_it_removes_and_keeps_packages(self):
-        fini = self.lancer(
-            "--uninstall", "--dry-run", systeme="nixos", gnome="none"
-        )
+        fini = self.lancer("--uninstall", "--dry-run", systeme="nixos", gnome="none")
         self.assertEqual(0, fini.returncode, fini.stderr)
         self.assertEqual(
             [self.lien, self.unite, self.reglages, REGLE, self.venv],
@@ -771,19 +748,13 @@ class LesRefus(Installateur):
         self.assertNonSupporte(self.lancer("--dry-run"), "macOS")
 
     def test_nixos_is_unsupported(self):
-        self.assertNonSupporte(
-            self.lancer("--dry-run", systeme="nixos"), "NixOS"
-        )
+        self.assertNonSupporte(self.lancer("--dry-run", systeme="nixos"), "NixOS")
 
     def test_an_unknown_distribution_is_unsupported(self):
-        self.assertNonSupporte(
-            self.lancer("--dry-run", systeme="inconnu"), "exempleos"
-        )
+        self.assertNonSupporte(self.lancer("--dry-run", systeme="inconnu"), "exempleos")
 
     def test_no_gnome_shell_is_unsupported(self):
-        self.assertNonSupporte(
-            self.lancer("--dry-run", gnome="none"), "no GNOME Shell"
-        )
+        self.assertNonSupporte(self.lancer("--dry-run", gnome="none"), "no GNOME Shell")
 
     @SANS_EXTENSION
     def test_gnome_outside_shell_version_is_unsupported(self):
@@ -841,9 +812,7 @@ class LesRefus(Installateur):
         self.assertNotIn("UNSUPPORTED", fini.stderr)
 
     def test_a_broken_os_release_is_unsupported(self):
-        self.assertNonSupporte(
-            self.lancer("--dry-run", systeme="casse"), "unreadable"
-        )
+        self.assertNonSupporte(self.lancer("--dry-run", systeme="casse"), "unreadable")
 
     def test_root_is_refused(self):
         fini = self.lancer("--dry-run", uid="0")
@@ -869,9 +838,7 @@ def sourcer(fragment, env=None, entree=subprocess.DEVNULL):
     désigne ne sont jamais ceux du compte qui lance les tests. `entree` est
     l'entrée standard, /dev/null par défaut. Rend le CompletedProcess.
     """
-    if "ERPLIBRE_HOME_SOURCE_ONLY" not in INSTALLEUR.read_text(
-        encoding="utf-8"
-    ):
+    if "ERPLIBRE_HOME_SOURCE_ONLY" not in INSTALLEUR.read_text(encoding="utf-8"):
         raise AssertionError(
             "install_erplibre_home.sh has no ERPLIBRE_HOME_SOURCE_ONLY guard: "
             "sourcing it would run main"
@@ -948,9 +915,7 @@ class TestListeEnabledExtensions(unittest.TestCase):
         """Un seul lecteur des listes de gsettings : celui que partagent
         migrate_legacy.py et enable_next_login.py."""
         texte = INSTALLEUR.read_text(encoding="utf-8")
-        self.assertIn(
-            "from gsettings_strv import format_strv, parse_strv", texte
-        )
+        self.assertIn("from gsettings_strv import format_strv, parse_strv", texte)
         self.assertIn('"${EXT_SRC}/tools" "$@"', texte)
 
 
@@ -1211,9 +1176,7 @@ class TestQuestionDesExtras(unittest.TestCase):
                 self.assertEqual(manque, "python-lz4" in fait.stdout)
 
     def test_the_system_python_is_usr_bin_python3_by_default(self):
-        fait = sourcer(
-            'echo "$SYSTEM_PYTHON"\n', {"ERPLIBRE_HOME_SYSTEM_PYTHON": ""}
-        )
+        fait = sourcer('echo "$SYSTEM_PYTHON"\n', {"ERPLIBRE_HOME_SYSTEM_PYTHON": ""})
         self.assertEqual(fait.returncode, 0, fait.stderr)
         self.assertEqual("/usr/bin/python3\n", fait.stdout)
 
@@ -1372,9 +1335,7 @@ def depot_nu(amont, nom, fichiers):
     _git(travail, "add", "-A")
     _git(travail, "commit", "-q", "-m", "un")
     nu = Path(amont, nom + ".git")
-    subprocess.run(
-        ["git", "clone", "-q", "--bare", str(travail), str(nu)], check=True
-    )
+    subprocess.run(["git", "clone", "-q", "--bare", str(travail), str(nu)], check=True)
     return nu
 
 
@@ -1444,15 +1405,11 @@ class CopieDuCheckout(unittest.TestCase):
         self.deck = self.depot / DECK_CHEMIN
         self.jeux = self.depot / JEUX_CHEMIN
         self.local = self.depot / ".repo/local_manifests/erplibre_manifest.xml"
-        self.installeur = (
-            self.depot / "script/install/install_erplibre_home.sh"
-        )
+        self.installeur = self.depot / "script/install/install_erplibre_home.sh"
 
     def depot_amont_ext(self):
         """Le dépôt nu de l'extension ; une sous-classe en pose un autre."""
-        depot_nu(
-            self.amont, "erplibre_home", {"metadata.json": METADATA_MINIMAL}
-        )
+        depot_nu(self.amont, "erplibre_home", {"metadata.json": METADATA_MINIMAL})
 
     def environ(self, env=None):
         environ = {
@@ -1483,8 +1440,7 @@ class CopieDuCheckout(unittest.TestCase):
             [
                 "bash",
                 "-c",
-                'ERPLIBRE_HOME_SOURCE_ONLY=1 source "$INSTALLEUR"\n'
-                + fragment,
+                'ERPLIBRE_HOME_SOURCE_ONLY=1 source "$INSTALLEUR"\n' + fragment,
             ],
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -1510,9 +1466,7 @@ class CopieDuCheckout(unittest.TestCase):
             fragment += 'printf "%s\\n" "${DONE[@]}"\n'
         return self.jouer(fragment, env)
 
-    def lancer(
-        self, *options, gnome="48.1", env=None, entree=subprocess.DEVNULL
-    ):
+    def lancer(self, *options, gnome="48.1", env=None, entree=subprocess.DEVNULL):
         """Lance le script entier de la copie, sous Ubuntu et GNOME
         `gnome`, un faux sudo en tête du PATH ; `entree` est son entrée
         standard."""
@@ -1589,9 +1543,7 @@ class TestPoseParRepo(CopieDuCheckout):
         self.assertTrue((self.ext / "metadata.json").is_file())
         bilan = fait.stdout.splitlines()
         self.assertIn("repo init: %s/.repo" % self.depot, bilan)
-        self.assertIn(
-            "manifest: %s added to %s" % (EXT_CHEMIN, self.local), bilan
-        )
+        self.assertIn("manifest: %s added to %s" % (EXT_CHEMIN, self.local), bilan)
         self.assertIn("extension synced: %s (main)" % self.ext, bilan)
         # Le bruit de repo va au journal, jamais sur la sortie d'erreur.
         self.assertEqual("", fait.stderr)
@@ -1618,9 +1570,7 @@ class TestPoseParRepo(CopieDuCheckout):
         racine = ET.fromstring(texte)
         (remote,) = racine.findall("remote")
         self.assertEqual("TechnoLibre", remote.get("name"))
-        self.assertEqual(
-            "https://github.com/TechnoLibre/", remote.get("fetch")
-        )
+        self.assertEqual("https://github.com/TechnoLibre/", remote.get("fetch"))
         (projet,) = racine.findall("project")
         self.assertEqual(EXT_CHEMIN, projet.get("path"))
         self.assertEqual("TechnoLibre", projet.get("remote"))
@@ -1636,8 +1586,7 @@ class TestPoseParRepo(CopieDuCheckout):
         (self.depot / ".repo/manifest.xml").write_text("<manifest />\n")
         self.local.parent.mkdir(parents=True)
         remote = (
-            '  <remote name="TechnoLibre"'
-            ' fetch="https://github.com/TechnoLibre/"/>\n'
+            '  <remote name="TechnoLibre" fetch="https://github.com/TechnoLibre/"/>\n'
             if avec_remote
             else ""
         )
@@ -1666,9 +1615,7 @@ class TestPoseParRepo(CopieDuCheckout):
                 self.assertTrue(apres.startswith(avant[:fin]), apres)
                 self.assertTrue(apres.endswith(avant[fin:]), apres)
                 ajout = apres[fin : len(apres) - len(avant) + fin].decode()
-                self.assertEqual(
-                    0 if avec_remote else 1, ajout.count("<remote ")
-                )
+                self.assertEqual(0 if avec_remote else 1, ajout.count("<remote "))
                 self.assertEqual(1, ajout.count("<project"))
                 self.assertIn('path="%s"' % EXT_CHEMIN, ajout)
                 self.assertNotIn("init", "".join(self.appels()))
@@ -1683,9 +1630,7 @@ class TestPoseParRepo(CopieDuCheckout):
         self.assertEqual(0, fait.returncode, fait.stderr)
         self.assertEqual(avant, self.local.read_bytes())
         self.assertIn('path="%s"' % DECK_CHEMIN, self.local.read_text())
-        self.assertTrue(
-            (self.deck / "erplibre_streamdeck/__main__.py").is_file()
-        )
+        self.assertTrue((self.deck / "erplibre_streamdeck/__main__.py").is_file())
         self.assertEqual(
             [
                 "list -p --all",
@@ -1715,9 +1660,7 @@ class TestPoseParRepo(CopieDuCheckout):
         fait = self.poser()
         self.assertEqual(0, fait.returncode, fait.stderr)
         self.assertEqual(voulu, _git(self.ext, "rev-parse", "HEAD"))
-        self.assertEqual(
-            "extension updated: %s (main)\n" % self.ext, fait.stdout
-        )
+        self.assertEqual("extension updated: %s (main)\n" % self.ext, fait.stdout)
 
     def test_a_failed_fetch_on_a_checkout_exits_zero_not_updated(self):
         self.assertEqual(0, self.poser().returncode)
@@ -1730,9 +1673,7 @@ class TestPoseParRepo(CopieDuCheckout):
         self.assertRegex(
             fait.stdout, r"^extension NOT updated: fetch failed; log: \S+\n$"
         )
-        self.assertEqual(
-            ["list -p --all", "sync -n -c " + EXT_CHEMIN], self.appels()
-        )
+        self.assertEqual(["list -p --all", "sync -n -c " + EXT_CHEMIN], self.appels())
         self.assertEqual(avant, _git(self.ext, "rev-parse", "HEAD"))
 
     def test_a_refused_local_sync_on_a_checkout_exits_zero(self):
@@ -1833,8 +1774,7 @@ class TestPoseParRepo(CopieDuCheckout):
                 sauvegarde = self.ext.parent / sauvegarde
                 self.assertEqual(avant, self.arbre(sauvegarde))
                 self.assertIn(
-                    "extension set aside: %s moved to %s"
-                    % (self.ext, sauvegarde),
+                    "extension set aside: %s moved to %s" % (self.ext, sauvegarde),
                     fait.stdout.splitlines(),
                 )
                 shutil.rmtree(self.ext)
@@ -1896,9 +1836,7 @@ class TestPoseParRepo(CopieDuCheckout):
         self.assertEqual(1, fait.returncode, fait.stdout)
         self.assertEqual(1, len(fait.stderr.splitlines()), fait.stderr)
         self.assertIn("remis en place depuis %s" % recente, fait.stderr)
-        self.assertEqual(
-            {"notes.txt": recente.name.encode()}, self.arbre(self.ext)
-        )
+        self.assertEqual({"notes.txt": recente.name.encode()}, self.arbre(self.ext))
         self.assertEqual([ancienne.name], self.mis_de_cote(self.ext))
         # Remis en place, ce contenu est mis de côté à la pose suivante.
         fait = self.poser()
@@ -2007,12 +1945,8 @@ class TestPoseParRepo(CopieDuCheckout):
         fait = self.poser("extension", "deck")
         self.assertEqual(0, fait.returncode, fait.stderr)
         self.assertPose(self.deck)
-        self.assertTrue(
-            (self.deck / "erplibre_streamdeck/__main__.py").is_file()
-        )
-        self.assertIn(
-            "deck synced: %s (main)" % self.deck, fait.stdout.splitlines()
-        )
+        self.assertTrue((self.deck / "erplibre_streamdeck/__main__.py").is_file())
+        self.assertIn("deck synced: %s (main)" % self.deck, fait.stdout.splitlines())
         appels = self.appels()
         self.assertEqual(1, sum(a.startswith("init ") for a in appels))
         self.assertEqual(
@@ -2031,9 +1965,7 @@ class TestPoseParRepo(CopieDuCheckout):
         self.assertEqual(0, fait.returncode, fait.stderr)
         self.assertPose(self.jeux)
         self.assertTrue((self.jeux / "games_cli.py").is_file())
-        self.assertIn(
-            "games synced: %s (main)" % self.jeux, fait.stdout.splitlines()
-        )
+        self.assertIn("games synced: %s (main)" % self.jeux, fait.stdout.splitlines())
         self.assertEqual(
             ["sync -n -c " + JEUX_CHEMIN, "sync -l -c " + JEUX_CHEMIN],
             self.appels()[-2:],
@@ -2066,8 +1998,7 @@ class TestPoseParRepo(CopieDuCheckout):
             (self.jeux.parent / mis / "save/partie.json").read_text(),
         )
         self.assertIn(
-            "games set aside: %s moved to %s"
-            % (self.jeux, self.jeux.parent / mis),
+            "games set aside: %s moved to %s" % (self.jeux, self.jeux.parent / mis),
             fait.stdout.splitlines(),
         )
 
@@ -2248,9 +2179,7 @@ class TestPoseParRepo(CopieDuCheckout):
         self.assertEqual(0, fait.returncode, fait.stderr)
         self.assertFalse(os.path.lexists(lien))
         self.assertEqual(manifeste, self.local.read_bytes())
-        self.assertEqual(
-            liste, (self.depot / ".repo/project.list").read_bytes()
-        )
+        self.assertEqual(liste, (self.depot / ".repo/project.list").read_bytes())
         self.assertPose(self.ext)
         self.assertPose(self.deck)
         self.assertEqual([], self.appels())
@@ -2269,9 +2198,7 @@ class TestPoseParRepo(CopieDuCheckout):
             "step_shell_version",
         ]
         self.assertEqual(ordre, sorted(ordre, key=corps.index))
-        self.assertLess(
-            corps.index("step_uninstall"), corps.index("check_fetch_tools")
-        )
+        self.assertLess(corps.index("step_uninstall"), corps.index("check_fetch_tools"))
 
     def test_the_deck_comes_before_the_venv_at_the_stream_deck_level(self):
         texte = INSTALLEUR.read_text(encoding="utf-8")
@@ -2332,8 +2259,7 @@ class TestLeScriptEntier(CopieDuCheckout):
                 self.assertEqual([], self.appels())
         fait = self.lancer("--dry-run")
         self.assertIn(
-            "check: shell-version of %s/metadata.json after the sync"
-            % self.ext,
+            "check: shell-version of %s/metadata.json after the sync" % self.ext,
             fait.stdout.splitlines(),
         )
         self.assertIn("gnome=48.1", fait.stdout.splitlines())
@@ -2354,8 +2280,7 @@ class TestLeScriptEntier(CopieDuCheckout):
         )
         self.assertNotIn("gsettings: ", fait.stdout)
         self.assertIn(
-            "remove: %s/.local/share/gnome-shell/extensions/%s"
-            % (self.home, UUID),
+            "remove: %s/.local/share/gnome-shell/extensions/%s" % (self.home, UUID),
             lignes,
         )
         self.assertEqual([], self.appels())
@@ -2384,9 +2309,7 @@ class TestLeScriptEntier(CopieDuCheckout):
         devient pas celui du script : tout échec autre qu'UNSUPPORTED sort
         en 1. Le faux sudo ne lance que le faux apt-get."""
         sudo = self.bin / "sudo"
-        sudo.write_text(
-            '#!/bin/sh\ncase "$1" in apt-get) exec "$@" ;; esac\nexit 1\n'
-        )
+        sudo.write_text('#!/bin/sh\ncase "$1" in apt-get) exec "$@" ;; esac\nexit 1\n')
         sudo.chmod(0o755)
         apt = self.bin / "apt-get"
         apt.write_text("#!/bin/sh\nexit 100\n")
@@ -2419,9 +2342,7 @@ class TestLeScriptEntier(CopieDuCheckout):
             with self.subTest(frappe=frappe):
                 with terminal(frappe) as entree:
                     fait = self.lancer(env=env, entree=entree)
-                self.assertIn(
-                    "Install the optional tools? (y/N): ", fait.stdout
-                )
+                self.assertIn("Install the optional tools? (y/N): ", fait.stdout)
                 for extra in extras:
                     self.assertIn("    " + APT + extra + "\n", fait.stdout)
                 appels = self.trace_sudo().read_text().splitlines()
@@ -2469,9 +2390,7 @@ class TestLeScriptEntier(CopieDuCheckout):
             self.ext.parent.chmod(0o755)
         self.assertEqual(1, fait.returncode, fait.stdout)
         self.assertIn("mise de côté impossible", fait.stderr)
-        self.assertEqual(
-            ["metadata.json", "travail.js"], sorted(os.listdir(self.ext))
-        )
+        self.assertEqual(["metadata.json", "travail.js"], sorted(os.listdir(self.ext)))
         self.assertEqual([], self.mis_de_cote(self.ext))
 
 
@@ -2551,9 +2470,7 @@ class TestAvecVraiRepo(CopieDuCheckout):
         self.assertEqual(0, fait.returncode, fait.stdout + fait.stderr)
         self.assertEqual("", fait.stderr)
         self.assertPose(self.ext)
-        self.assertEqual(
-            ["TechnoLibre"], _git(self.ext, "remote").splitlines()
-        )
+        self.assertEqual(["TechnoLibre"], _git(self.ext, "remote").splitlines())
         self.assertEqual([EXT_CHEMIN], self.liste())
         # Un projet d'addon, comme la fusion en écrit, synchronisé à part.
         texte = self.local.read_text().replace(
@@ -2562,9 +2479,7 @@ class TestAvecVraiRepo(CopieDuCheckout):
             ' remote="TechnoLibre" revision="main"/>\n</manifest>',
         )
         self.local.write_text(texte)
-        self.assertEqual(
-            0, self.repo("sync", "odoo18.0/addons/addon").returncode
-        )
+        self.assertEqual(0, self.repo("sync", "odoo18.0/addons/addon").returncode)
         # Le deck : ajouté au manifeste, l'addon et l'extension restent.
         fait = self.poser("deck", env=self.env)
         self.assertEqual(0, fait.returncode, fait.stdout + fait.stderr)
@@ -2575,9 +2490,7 @@ class TestAvecVraiRepo(CopieDuCheckout):
         fait = self.poser(env=self.env)
         self.assertEqual(0, fait.returncode, fait.stdout + fait.stderr)
         self.assertEqual(attendus, self.liste())
-        self.assertTrue(
-            (self.deck / "erplibre_streamdeck/__main__.py").is_file()
-        )
+        self.assertTrue((self.deck / "erplibre_streamdeck/__main__.py").is_file())
         self.assertTrue((self.depot / "odoo18.0/addons/addon/.git").exists())
         # main avance en amont : la relance l'amène.
         voulu = pousser(self.amont, "erplibre_home", "extension.js")
@@ -2741,10 +2654,7 @@ class TestActivation(unittest.TestCase):
             environ = {"DOSSIER": dossier, "FAUX": str(faux)}
             environ.update(env or {})
             fait = sourcer(fragment, environ)
-            etat = {
-                cle: Path(dossier, cle).read_text().strip()
-                for cle in self.CLES
-            }
+            etat = {cle: Path(dossier, cle).read_text().strip() for cle in self.CLES}
             appels = Path(dossier, "appels").read_text().splitlines()
             return fait, etat, appels
 
@@ -2779,9 +2689,7 @@ class TestActivation(unittest.TestCase):
         self.assertEqual(fait.returncode, 0, fait.stderr)
         self.assertEqual(etat["disabled-extensions"], "['autre@exemple.org']")
         self.assertEqual(etat["enabled-extensions"], "['%s']" % UUID)
-        retrait = (
-            "set org.gnome.shell disabled-extensions ['autre@exemple.org']"
-        )
+        retrait = "set org.gnome.shell disabled-extensions ['autre@exemple.org']"
         ajout = "set org.gnome.shell enabled-extensions ['%s']" % UUID
         self.assertLess(appels.index(retrait), appels.index(ajout))
 
@@ -2808,9 +2716,7 @@ class TestActivation(unittest.TestCase):
             with self.subTest(shell=shell):
                 fait, _etat, appels = self.jouer("@as []", "true", shell=shell)
                 self.assertEqual(fait.returncode, 0, fait.stderr)
-                self.assertEqual(
-                    shell, "gnome-extensions enable %s" % UUID in appels
-                )
+                self.assertEqual(shell, "gnome-extensions enable %s" % UUID in appels)
 
     def test_a_refused_gnome_extensions_enable_stays_quiet(self):
         """Juste après le lien, GNOME Shell ne connaît pas encore
@@ -2823,9 +2729,7 @@ class TestActivation(unittest.TestCase):
                 env = {"ECHEC_EXT": "absente", "LC_ALL": "", "LANG": "C"}
                 env["LC_MESSAGES"] = ""
                 env.update(langue)
-                fait, etat, appels = self.jouer(
-                    "@as []", "true", shell=True, env=env
-                )
+                fait, etat, appels = self.jouer("@as []", "true", shell=True, env=env)
                 self.assertEqual(fait.returncode, 0, fait.stderr)
                 self.assertIn("gnome-extensions enable %s" % UUID, appels)
                 self.assertEqual(etat["enabled-extensions"], "['%s']" % UUID)
@@ -2884,8 +2788,7 @@ class TestBusDeSession(unittest.TestCase):
     def test_sans_variable_le_socket_du_compte_sert(self):
         """ssh dans une machine dont la session graphique est ouverte."""
         fait = sourcer(
-            'shell_bus_address() { echo "unix:path=/exemple/bus"; }\n'
-            + self.FRAGMENT
+            'shell_bus_address() { echo "unix:path=/exemple/bus"; }\n' + self.FRAGMENT
         )
         self.assertEqual(fait.returncode, 0, fait.stderr)
         self.assertEqual(fait.stdout.strip(), self.SUR_LE_BUS)
@@ -2895,8 +2798,7 @@ class TestBusDeSession(unittest.TestCase):
         self.assertEqual(fait.returncode, 0, fait.stderr)
         self.assertEqual(
             fait.stdout.strip(),
-            "drs -- gsettings set org.gnome.shell disable-user-extensions"
-            " false",
+            "drs -- gsettings set org.gnome.shell disable-user-extensions false",
         )
 
 
@@ -3011,9 +2913,7 @@ class TestDesinstallation(unittest.TestCase):
                     self.assertEqual(0, fait.returncode, fait.stderr)
                     self.assertFalse(Path(dossier, "venv").exists())
                     self.assertTrue(jeux.is_dir())
-                    self.assertEqual(
-                        [".git", "games_cli.py"], sorted(os.listdir(jeux))
-                    )
+                    self.assertEqual([".git", "games_cli.py"], sorted(os.listdir(jeux)))
                     self.assertNotIn(str(jeux), fait.stdout)
 
     # gsettings simulé : « get » lit le fichier de la clé, « set »
@@ -3141,16 +3041,12 @@ class LesOptionsDuService(Installateur):
                 self.assertEqual([], self.lignes(fini, "family="))
 
     def test_with_uninstall_they_are_a_usage_error(self):
-        fini = self.lancer(
-            "--uninstall", "--stream-deck", "--autostart", "--dry-run"
-        )
+        fini = self.lancer("--uninstall", "--stream-deck", "--autostart", "--dry-run")
         self.assertEqual(1, fini.returncode, fini.stdout)
         self.assertEqual([], self.lignes(fini, "remove: "))
 
     def test_an_unknown_program_is_a_usage_error(self):
-        fini = self.lancer(
-            "--stream-deck", "--deck-program=exemple", "--dry-run"
-        )
+        fini = self.lancer("--stream-deck", "--deck-program=exemple", "--dry-run")
         self.assertEqual(1, fini.returncode, fini.stdout)
         self.assertIn("exemple", fini.stderr)
         self.assertEqual([], self.lignes(fini, "family="))
@@ -3200,9 +3096,7 @@ class LesOptionsDuService(Installateur):
             ["DECK_PROGRAM=tiler", "RESTART_AFTER_GAME=yes"],
             self.lignes(fini, "setting: "),
         )
-        self.assertEqual(
-            ["--user daemon-reload"], self.lignes(fini, "systemctl: ")
-        )
+        self.assertEqual(["--user daemon-reload"], self.lignes(fini, "systemctl: "))
 
     def test_the_options_reach_the_settings_and_the_enable(self):
         fini = self.lancer(
@@ -3316,9 +3210,7 @@ class TestUniteDuService(unittest.TestCase):
         )
         self.assertNotIn("$$", fait.stdout)
 
-    @unittest.skipUnless(
-        shutil.which("systemd-analyze"), "systemd-analyze absent"
-    )
+    @unittest.skipUnless(shutil.which("systemd-analyze"), "systemd-analyze absent")
     def test_systemd_loads_the_unit_of_a_checkout_with_space_and_percent(
         self,
     ):
@@ -3335,9 +3227,7 @@ class TestUniteDuService(unittest.TestCase):
                 "erplibre_home_settings.sh",
                 "erplibre_home_deck.sh",
             ):
-                shutil.copy2(
-                    RACINE / "script/install" / nom, depot / "script/install"
-                )
+                shutil.copy2(RACINE / "script/install" / nom, depot / "script/install")
             unite = Path(dossier, UNITE)
             fait = sourcer(
                 'unit_content >"$UNITE"\n',
@@ -3355,9 +3245,7 @@ class TestUniteDuService(unittest.TestCase):
                 text=True,
                 timeout=60,
             )
-        self.assertEqual(
-            verifie.returncode, 0, verifie.stdout + verifie.stderr
-        )
+        self.assertEqual(verifie.returncode, 0, verifie.stdout + verifie.stderr)
         self.assertNotIn("not executable", verifie.stderr)
         self.assertNotIn("Unknown key", verifie.stderr)
 
@@ -3374,8 +3262,7 @@ class TestUniteDuService(unittest.TestCase):
 
     def test_space_and_percent_pass(self):
         fait = sourcer(
-            'RACINE="/srv/depot de test 100%"\ncheck_checkout_path\n'
-            "echo passe\n"
+            'RACINE="/srv/depot de test 100%"\ncheck_checkout_path\necho passe\n'
         )
         self.assertEqual(fait.returncode, 0, fait.stderr)
         self.assertEqual("passe\n", fait.stdout)
@@ -3444,9 +3331,7 @@ class TestServiceInstalle(unittest.TestCase):
 
     def test_it_enables_only_with_autostart_and_never_starts(self):
         with tempfile.TemporaryDirectory() as dossier:
-            fait, appels, _unite, _conf = self.jouer(
-                dossier, env={"T_AUTOSTART": "1"}
-            )
+            fait, appels, _unite, _conf = self.jouer(dossier, env={"T_AUTOSTART": "1"})
             self.assertEqual(fait.returncode, 0, fait.stderr)
             self.assertEqual(
                 [
@@ -3467,8 +3352,7 @@ class TestServiceInstalle(unittest.TestCase):
             )
             self.assertEqual(fait.returncode, 0, fait.stderr)
             self.assertEqual(
-                "# note\nEXEMPLE=1\nDECK_PROGRAM=controller\n"
-                "RESTART_AFTER_GAME=no\n",
+                "# note\nEXEMPLE=1\nDECK_PROGRAM=controller\nRESTART_AFTER_GAME=no\n",
                 conf.read_text(),
             )
 
@@ -3520,9 +3404,7 @@ class TestServiceInstalle(unittest.TestCase):
             Path(dossier, "appels").write_text("")
             fait, appels, unite, conf = self.jouer(dossier, env=env)
             self.assertEqual(fait.returncode, 0, fait.stderr)
-            self.assertEqual(
-                avant, (unite.stat().st_mtime_ns, conf.stat().st_mtime_ns)
-            )
+            self.assertEqual(avant, (unite.stat().st_mtime_ns, conf.stat().st_mtime_ns))
             self.assertEqual(
                 [
                     "systemctl --user daemon-reload",
@@ -3564,9 +3446,7 @@ class TestServiceInstalle(unittest.TestCase):
         passage sans gestionnaire n'a pas pu faire est refait par le
         suivant, même si l'unité n'a pas changé."""
         with tempfile.TemporaryDirectory() as dossier:
-            fait, _appels, _unite, _conf = self.jouer(
-                dossier, env={"ECHEC": "1"}
-            )
+            fait, _appels, _unite, _conf = self.jouer(dossier, env={"ECHEC": "1"})
             self.assertEqual(fait.returncode, 0, fait.stderr)
             self.assertIn(
                 "after the next login, run: systemctl --user daemon-reload",
@@ -3595,9 +3475,7 @@ class TestServiceInstalle(unittest.TestCase):
                         bloque.chmod(0o755)
                     self.assertEqual(fait.returncode, 1, fait.stdout)
                     erreurs = [
-                        ligne
-                        for ligne in fait.stderr.splitlines()
-                        if "ERREUR" in ligne
+                        ligne for ligne in fait.stderr.splitlines() if "ERREUR" in ligne
                     ]
                     self.assertEqual(1, len(erreurs), fait.stderr)
                     self.assertIn(str(bloque), erreurs[0])
@@ -3845,9 +3723,7 @@ class TestServiceRetire(unittest.TestCase):
                     self.assertIn(f"removed {unite}", fait.stdout)
 
 
-OUTILS_EXTENSION = shutil.which("glib-compile-schemas") and shutil.which(
-    "msgfmt"
-)
+OUTILS_EXTENSION = shutil.which("glib-compile-schemas") and shutil.which("msgfmt")
 
 
 @SANS_EXTENSION
@@ -3896,9 +3772,7 @@ class TestExtensionSeule(CopieDuCheckout):
         # l'appeler, et s'il le fait, rien ne s'exécute en root.
         self.trace_sudo = self.tmp / "sudo.appele"
         sudo = self.bin / "sudo"
-        sudo.write_text(
-            '#!/bin/sh\necho "$@" >>"%s"\nexit 1\n' % self.trace_sudo
-        )
+        sudo.write_text('#!/bin/sh\necho "$@" >>"%s"\nexit 1\n' % self.trace_sudo)
         sudo.chmod(0o755)
         self.source = self.ext
         fait = self.poser()
@@ -3907,9 +3781,7 @@ class TestExtensionSeule(CopieDuCheckout):
     def lancer(self, *options, env=None):
         return super().lancer("--extension-only", *options, env=env)
 
-    @unittest.skipUnless(
-        OUTILS_EXTENSION, "glib-compile-schemas ou msgfmt absent"
-    )
+    @unittest.skipUnless(OUTILS_EXTENSION, "glib-compile-schemas ou msgfmt absent")
     def test_lien_schemas_et_locales(self):
         fait = self.lancer()
         self.assertEqual(fait.returncode, 0, fait.stderr)
@@ -3922,12 +3794,7 @@ class TestExtensionSeule(CopieDuCheckout):
         for langue in langues:
             with self.subTest(langue=langue):
                 self.assertTrue(
-                    (
-                        self.source
-                        / "locale"
-                        / langue
-                        / "LC_MESSAGES/erplibre-home.mo"
-                    )
+                    (self.source / "locale" / langue / "LC_MESSAGES/erplibre-home.mo")
                     .stat()
                     .st_size
                 )
@@ -3935,9 +3802,7 @@ class TestExtensionSeule(CopieDuCheckout):
         # Ni venv ni polib : la base n'en a pas.
         self.assertFalse((self.depot / ".venv.streamdeck").exists())
 
-    @unittest.skipUnless(
-        OUTILS_EXTENSION, "glib-compile-schemas ou msgfmt absent"
-    )
+    @unittest.skipUnless(OUTILS_EXTENSION, "glib-compile-schemas ou msgfmt absent")
     def test_un_checkout_dont_le_chemin_porte_une_espace(self):
         """Le lien vise le chemin entier, espace comprise, et non le
         morceau qui la précède."""
@@ -3949,9 +3814,7 @@ class TestExtensionSeule(CopieDuCheckout):
         self.assertTrue((self.lien / "metadata.json").exists())
         self.assertFalse(Path(str(self.depot).split(" ")[0]).exists())
 
-    @unittest.skipUnless(
-        OUTILS_EXTENSION, "glib-compile-schemas ou msgfmt absent"
-    )
+    @unittest.skipUnless(OUTILS_EXTENSION, "glib-compile-schemas ou msgfmt absent")
     def test_une_seconde_execution_laisse_le_lien(self):
         self.assertEqual(self.lancer().returncode, 0)
         avant = os.lstat(self.lien).st_mtime_ns
@@ -3965,26 +3828,20 @@ class TestExtensionSeule(CopieDuCheckout):
         self.assertIn("write: %s" % self.lien, fait.stdout)
         self.assertFalse(os.path.lexists(self.lien))
 
-    @unittest.skipUnless(
-        OUTILS_EXTENSION, "glib-compile-schemas ou msgfmt absent"
-    )
+    @unittest.skipUnless(OUTILS_EXTENSION, "glib-compile-schemas ou msgfmt absent")
     def test_un_schema_invalide_fait_echouer(self):
         schema = next((self.source / "schemas").glob("*.gschema.xml"))
         schema.write_text("<schemalist><schema id='casse'>")
         fait = self.lancer()
         self.assertEqual(fait.returncode, 1)
 
-    @unittest.skipUnless(
-        OUTILS_EXTENSION, "glib-compile-schemas ou msgfmt absent"
-    )
+    @unittest.skipUnless(OUTILS_EXTENSION, "glib-compile-schemas ou msgfmt absent")
     def test_un_po_refuse_par_msgfmt_fait_echouer(self):
         (self.source / "po/fr.po").write_text('msgid "x"\n')
         fait = self.lancer()
         self.assertEqual(fait.returncode, 1)
 
-    @unittest.skipUnless(
-        OUTILS_EXTENSION, "glib-compile-schemas ou msgfmt absent"
-    )
+    @unittest.skipUnless(OUTILS_EXTENSION, "glib-compile-schemas ou msgfmt absent")
     def test_un_code_2_d_une_commande_sort_en_1(self):
         """2 est réservé à UNSUPPORTED : une commande qui rend 2 et arrête
         le script sous set -e le fait sortir en 1."""
@@ -3995,9 +3852,7 @@ class TestExtensionSeule(CopieDuCheckout):
         self.assertEqual(fait.returncode, 1, fait.stderr)
         self.assertNotIn("UNSUPPORTED", fait.stderr)
 
-    @unittest.skipUnless(
-        OUTILS_EXTENSION, "glib-compile-schemas ou msgfmt absent"
-    )
+    @unittest.skipUnless(OUTILS_EXTENSION, "glib-compile-schemas ou msgfmt absent")
     def test_une_migration_en_echec_n_arrete_pas_l_installation(self):
         """Sous « set -e », une migration qui rend non nul arrêterait
         l'installation avant le lien : elle est notée et le lien se pose."""
@@ -4008,9 +3863,7 @@ class TestExtensionSeule(CopieDuCheckout):
         self.assertIn("legacy migration did not run", fait.stdout)
         self.assertEqual(os.readlink(self.lien), str(self.source))
 
-    @unittest.skipUnless(
-        OUTILS_EXTENSION, "glib-compile-schemas ou msgfmt absent"
-    )
+    @unittest.skipUnless(OUTILS_EXTENSION, "glib-compile-schemas ou msgfmt absent")
     def test_une_migration_sans_bit_d_execution_n_arrete_rien(self):
         (self.source / "tools/migrate_legacy.py").chmod(0o644)
         fait = self.lancer()
@@ -4162,9 +4015,7 @@ class TestMakefile(unittest.TestCase):
             lignes[0],
             "@./script/install/install_erplibre_home.sh --extension-only",
         )
-        self.assertFalse(
-            any("glib-compile-schemas" in ligne for ligne in lignes)
-        )
+        self.assertFalse(any("glib-compile-schemas" in ligne for ligne in lignes))
         self.assertFalse(any("ln -s" in ligne for ligne in lignes))
         # La migration de l'ancienne identité a quitté la recette pour le
         # lien de l'installateur, qui la lance avant « ln -sfn » : elle
@@ -4177,10 +4028,7 @@ class TestMakefile(unittest.TestCase):
         )
         # Les indications pour recharger restent.
         self.assertTrue(
-            any(
-                "make erplibre_home_enable_extension" in ligne
-                for ligne in lignes
-            )
+            any("make erplibre_home_enable_extension" in ligne for ligne in lignes)
         )
 
     def test_l_installation_dit_de_rouvrir_la_session_sous_wayland(self):
@@ -4211,9 +4059,7 @@ class TestMakefile(unittest.TestCase):
             cible = "erplibre_home_" + suffixe
             with self.subTest(cible=cible):
                 self.assertIn(".PHONY: %s\n" % cible, texte)
-                self.assertTrue(
-                    any(extrait in ligne for ligne in recette(cible))
-                )
+                self.assertTrue(any(extrait in ligne for ligne in recette(cible)))
         for script in ("dev_nested.sh", "test/e2e_nested.sh"):
             with self.subTest(script=script):
                 self.assertTrue(os.access(EXTENSION / script, os.X_OK))
@@ -4279,9 +4125,7 @@ class TestCiblesDeLExtension(unittest.TestCase):
         python.chmod(0o755)
         reglages = self.depot / "script/install/erplibre_home_settings.sh"
         reglages.parent.mkdir(parents=True)
-        shutil.copy2(
-            RACINE / "script/install/erplibre_home_settings.sh", reglages
-        )
+        shutil.copy2(RACINE / "script/install/erplibre_home_settings.sh", reglages)
         self.source.mkdir(parents=True)
         (self.source / "metadata.json").write_text("{}")
 
@@ -4326,9 +4170,7 @@ class TestCiblesDeLExtension(unittest.TestCase):
         )
         # Les commandes de test que l'article 2 du contrat énonce.
         self.assertTrue(tests)
-        self.assertEqual(
-            self.trace_node.read_text().split(), ["--test", *tests]
-        )
+        self.assertEqual(self.trace_node.read_text().split(), ["--test", *tests])
         # Les tests Python des outils, que le dépôt de l'extension porte.
         self.assertEqual(
             self.trace_python.read_text().split(),
@@ -4447,10 +4289,7 @@ class TestCiblesDeLExtension(unittest.TestCase):
                 str(p.relative_to(self.source / "locale"))
                 for p in (self.source / "locale").rglob("*.mo")
             ),
-            [
-                "%s/LC_MESSAGES/%s.mo" % (langue, domaine())
-                for langue in langues()
-            ],
+            ["%s/LC_MESSAGES/%s.mo" % (langue, domaine()) for langue in langues()],
         )
 
 

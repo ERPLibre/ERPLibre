@@ -77,9 +77,7 @@ class AesGcmCrypto(MailCrypto):
             from cryptography.exceptions import InvalidTag
             from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         except ImportError as exc:  # pragma: no cover - dépendance absente
-            raise CryptoError(
-                t("mail_err_cryptography_not_installed")
-            ) from exc
+            raise CryptoError(t("mail_err_cryptography_not_installed")) from exc
         self._aes = AESGCM(bytes(key))
         self._invalid_tag = InvalidTag
 
@@ -99,9 +97,7 @@ class AesGcmCrypto(MailCrypto):
         except self._invalid_tag as exc:
             raise CryptoError(t("mail_err_decrypt_refused")) from exc
         except ValueError as exc:
-            raise CryptoError(
-                f"{t('mail_err_envelope_unreadable')} {exc}"
-            ) from exc
+            raise CryptoError(f"{t('mail_err_envelope_unreadable')} {exc}") from exc
         # Toute autre exception remonte telle quelle : un bug de programmation
         # ne doit JAMAIS se déguiser en « mauvaise clé ».
 
@@ -113,8 +109,7 @@ def build_crypto(mode: str, key: bytes | None) -> MailCrypto:
     if mode in ("encrypted", "ephemeral"):
         if key is None:
             raise CryptoError(
-                f"{t('mail_err_mode_prefix')} {mode}"
-                f" {t('mail_err_mode_requires_key')}"
+                f"{t('mail_err_mode_prefix')} {mode} {t('mail_err_mode_requires_key')}"
             )
         return AesGcmCrypto(key)
     raise CryptoError(f"{t('mail_err_unknown_cache_mode')} {mode}")

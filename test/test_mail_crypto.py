@@ -41,9 +41,7 @@ class TestAesGcmCrypto(unittest.TestCase):
         self.assertEqual(box.open(box.seal(b"bonjour")), b"bonjour")
 
     def test_envelope_is_marked_sealed(self):
-        self.assertTrue(
-            AesGcmCrypto(self.key).seal(b"x").startswith(SEALED_MAGIC)
-        )
+        self.assertTrue(AesGcmCrypto(self.key).seal(b"x").startswith(SEALED_MAGIC))
 
     def test_ciphertext_hides_plaintext(self):
         blob = AesGcmCrypto(self.key).seal(b"sujet confidentiel")
@@ -98,14 +96,10 @@ class TestBuildCrypto(unittest.TestCase):
         self.assertIsInstance(build_crypto("clear", None), NullCrypto)
 
     def test_encrypted_mode(self):
-        self.assertIsInstance(
-            build_crypto("encrypted", new_key()), AesGcmCrypto
-        )
+        self.assertIsInstance(build_crypto("encrypted", new_key()), AesGcmCrypto)
 
     def test_ephemeral_mode(self):
-        self.assertIsInstance(
-            build_crypto("ephemeral", new_key()), AesGcmCrypto
-        )
+        self.assertIsInstance(build_crypto("ephemeral", new_key()), AesGcmCrypto)
 
     def test_encrypted_without_key_raises(self):
         with self.assertRaises(CryptoError):

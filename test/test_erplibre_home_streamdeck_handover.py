@@ -93,9 +93,7 @@ VU_DU_JEU = (
 
 
 def charger_verrou():
-    spec = importlib.util.spec_from_file_location(
-        "deck_lock", DECK / "deck_lock.py"
-    )
+    spec = importlib.util.spec_from_file_location("deck_lock", DECK / "deck_lock.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -139,9 +137,7 @@ class Banc(unittest.TestCase):
         self.reglages.write_text(texte, encoding="utf-8")
 
     def environ(self, env=None):
-        environ = {
-            k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"
-        }
+        environ = {k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"}
         environ.update(
             {
                 "HOME": str(self.home),
@@ -224,9 +220,7 @@ class Passation(Banc):
         self.unite("inactive")
         fini, journal = self.jouer()
         self.assertEqual(7, fini.returncode, fini.stderr)
-        self.assertEqual(
-            [f"systemctl --user is-active {UNITE}", "jeu"], journal
-        )
+        self.assertEqual([f"systemctl --user is-active {UNITE}", "jeu"], journal)
 
     def test_restart_after_game_no_leaves_it_stopped(self):
         self.unite("active")
@@ -285,9 +279,7 @@ class Passation(Banc):
                     start_new_session=True,
                 )
                 self.assertEqual(code, fini.returncode, fini.stderr)
-                self.assertEqual(
-                    f"systemctl --user start {UNITE}", journal[-1]
-                )
+                self.assertEqual(f"systemctl --user start {UNITE}", journal[-1])
 
     def test_sigterm_to_the_script_alone_lets_the_game_finish(self):
         """bash attend la fin du jeu avant de traiter un signal qui ne vise
@@ -298,8 +290,7 @@ class Passation(Banc):
                 str(self.passation),
                 "sh",
                 "-c",
-                'echo debut >>"$JOURNAL"; sleep 1; echo jeu >>"$JOURNAL";'
-                " exit 7",
+                'echo debut >>"$JOURNAL"; sleep 1; echo jeu >>"$JOURNAL"; exit 7',
             ],
             env=self.environ(),
             stderr=subprocess.DEVNULL,
@@ -352,10 +343,7 @@ class Passation(Banc):
         copie = copier_depot(self.tmp / "sans_jeux", jeux=False)
         fini = subprocess.run(
             [
-                str(
-                    copie
-                    / "script/install/erplibre_home_streamdeck_handover.sh"
-                ),
+                str(copie / "script/install/erplibre_home_streamdeck_handover.sh"),
                 "sh",
                 "-c",
                 'echo jeu >>"$JOURNAL"',
@@ -383,10 +371,7 @@ class Passation(Banc):
         copie = copier_depot(self.tmp / "sans_deck", deck=False)
         fini = subprocess.run(
             [
-                str(
-                    copie
-                    / "script/install/erplibre_home_streamdeck_handover.sh"
-                ),
+                str(copie / "script/install/erplibre_home_streamdeck_handover.sh"),
                 "sh",
                 "-c",
                 'echo jeu >>"$JOURNAL"',
@@ -444,9 +429,7 @@ class LeContratDuDeck(Banc):
         (None : pas de CONTRACT.md) ; vérifie que ni systemctl ni le jeu
         n'ont tourné, et rend le stderr."""
         self.unite("active")
-        copie = copier_depot(
-            self.tmp / ("c%s" % contrat), contrat=contrat or "0.0"
-        )
+        copie = copier_depot(self.tmp / ("c%s" % contrat), contrat=contrat or "0.0")
         if contrat is None:
             (copie / "script/stream_deck/deck/CONTRACT.md").unlink()
         (copie / "script/stream_deck/deck_contract").write_text(
@@ -454,10 +437,7 @@ class LeContratDuDeck(Banc):
         )
         fini = subprocess.run(
             [
-                str(
-                    copie
-                    / "script/install/erplibre_home_streamdeck_handover.sh"
-                ),
+                str(copie / "script/install/erplibre_home_streamdeck_handover.sh"),
                 "sh",
                 "-c",
                 'echo jeu >>"$JOURNAL"',
@@ -483,9 +463,7 @@ class LeContratDuDeck(Banc):
     def test_another_major_refuses(self):
         for contrat in ("2.1", "0.9"):
             with self.subTest(contrat=contrat):
-                self.assertIn(
-                    "has contract %s" % contrat, self.refuser(contrat)
-                )
+                self.assertIn("has contract %s" % contrat, self.refuser(contrat))
 
     def test_a_clone_without_a_contract_version_refuses(self):
         self.assertIn("has contract ?", self.refuser(None))

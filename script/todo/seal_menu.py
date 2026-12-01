@@ -204,9 +204,7 @@ def format_commande(commande):
     lignes, courante = [], []
     for i, jeton in enumerate(commande):
         option = jeton.startswith("-")
-        suit_une_option = (
-            i > 0 and commande[i - 1].startswith("-") and not option
-        )
+        suit_une_option = i > 0 and commande[i - 1].startswith("-") and not option
         if option and courante:
             lignes.append(" ".join(courante))
             courante = []
@@ -272,9 +270,9 @@ def _date_iso(valeur):
     """``AAAA-MM-JJ HH:MM:SSZ``, la forme de ``-dateopt iso_8601``, en
     datetime UTC ; None quand openssl a écrit autre chose."""
     try:
-        return datetime.datetime.strptime(
-            valeur.strip(), "%Y-%m-%d %H:%M:%SZ"
-        ).replace(tzinfo=datetime.timezone.utc)
+        return datetime.datetime.strptime(valeur.strip(), "%Y-%m-%d %H:%M:%SZ").replace(
+            tzinfo=datetime.timezone.utc
+        )
     except ValueError:
         return None
 
@@ -381,12 +379,8 @@ def sceaux_connus(registre=None, dossier_defaut=None):
     """Les dossiers dont l'état rend compte : ceux du registre, puis le
     dossier par défaut s'il porte un certificat sans y être inscrit."""
     dossiers = lire_registre(registre)
-    defaut = os.path.abspath(
-        dossier_defaut or os.path.join(RACINE, DOSSIER_DEFAUT)
-    )
-    if defaut not in dossiers and os.path.isfile(
-        os.path.join(defaut, NOM_CRT)
-    ):
+    defaut = os.path.abspath(dossier_defaut or os.path.join(RACINE, DOSSIER_DEFAUT))
+    if defaut not in dossiers and os.path.isfile(os.path.join(defaut, NOM_CRT)):
         dossiers.append(defaut)
     return dossiers
 
@@ -536,11 +530,7 @@ class SealMenuMixin:
             # Les textes de ce fichier citent ces numéros (ENTREE_*).
             {"prompt_description": t("Status of the generated seals")},
             {"prompt_description": t("Internal or external key?")},
-            {
-                "prompt_description": t(
-                    "Generate an internal PAdES seal (self-signed)"
-                )
-            },
+            {"prompt_description": t("Generate an internal PAdES seal (self-signed)")},
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -561,9 +551,7 @@ class SealMenuMixin:
         print(t("Status of the generated seals"))
         dossiers = sceaux_connus()
         if not dossiers:
-            print(
-                t("No seal generated yet: use entry « %s ».") % ENTREE_GENERER
-            )
+            print(t("No seal generated yet: use entry « %s ».") % ENTREE_GENERER)
         vides = [d for d in dossiers if not self._seal_status_folder(d)]
         empreintes = {
             _empreinte_fichier(os.path.join(d, NOM_P12)) for d in dossiers
@@ -618,9 +606,7 @@ class SealMenuMixin:
                     f"\t⚠️ {t('The .p12 file is readable by other accounts (%s): chmod 600.') % oct(mode)}"
                 )
             else:
-                print(
-                    f"\t✅ {t('.p12 file present, readable by its owner only')}"
-                )
+                print(f"\t✅ {t('.p12 file present, readable by its owner only')}")
         if any(chemin_commitable(p) for p in (crt, p12)):
             print(f"\t❌ {t('Git could commit this seal.')}")
         else:
@@ -638,24 +624,16 @@ class SealMenuMixin:
             print(f"\t⚠️ {t('Validity:')} {periode}, {t('expires today')}")
         elif reste < 0:
             print(
-                f"\t❌ {t('Validity:')} {periode},"
-                f" {t('expired %s days ago') % -reste}"
+                f"\t❌ {t('Validity:')} {periode}, {t('expired %s days ago') % -reste}"
             )
         elif reste < JOURS_ALERTE:
-            print(
-                f"\t⚠️ {t('Validity:')} {periode},"
-                f" {t('expires in %s days') % reste}"
-            )
+            print(f"\t⚠️ {t('Validity:')} {periode}, {t('expires in %s days') % reste}")
         else:
-            print(
-                f"\t✅ {t('Validity:')} {periode}, {t('%s days left') % reste}"
-            )
+            print(f"\t✅ {t('Validity:')} {periode}, {t('%s days left') % reste}")
 
     def _seal_status_keys_in_git(self, empreintes=frozenset()):
         cles, muets = cles_a_portee_de_git(empreintes=empreintes)
-        print(
-            f"\n🔑 {t('Key files git can see in the repositories of the checkout:')}"
-        )
+        print(f"\n🔑 {t('Key files git can see in the repositories of the checkout:')}")
         print(
             f"\t{t('Test keys the upstream repositories (Odoo, OCA) commit are not listed.')}"
         )
@@ -696,10 +674,7 @@ class SealMenuMixin:
             )
         if "non suivi" in etats:
             print(
-                t(
-                    "Delete these files, or move them out of the repository"
-                    " or into %s."
-                )
+                t("Delete these files, or move them out of the repository or into %s.")
                 % DOSSIER_DEFAUT
             )
 
@@ -828,13 +803,9 @@ class SealMenuMixin:
         )
         crt = os.path.join(dossier, NOM_CRT)
         p12 = os.path.join(dossier, NOM_P12)
-        commitables = [
-            p for p in chemins_a_proteger(dossier) if chemin_commitable(p)
-        ]
+        commitables = [p for p in chemins_a_proteger(dossier) if chemin_commitable(p)]
         if commitables:
-            print(
-                f"❌ {t('Git could commit this file, which holds a private key:')}"
-            )
+            print(f"❌ {t('Git could commit this file, which holds a private key:')}")
             for p in commitables:
                 print(f"\t{p}")
             print(
@@ -857,17 +828,13 @@ class SealMenuMixin:
     def _seal_ask_identity(self):
         """``(organisation, nom commun, jours)``, ou None quand une réponse
         est refusée."""
-        organisation = input(
-            f"💬 {t('Organisation name (optional): ')}"
-        ).strip()
+        organisation = input(f"💬 {t('Organisation name (optional): ')}").strip()
         if organisation and nom_refuse(organisation):
             print(nom_refuse(organisation))
             return None
         defaut_cn = t("Document seal")
         nom_commun = (
-            input(
-                f"💬 {t('Certificate name (default: %s): ') % defaut_cn}"
-            ).strip()
+            input(f"💬 {t('Certificate name (default: %s): ') % defaut_cn}").strip()
             or defaut_cn
         )
         if nom_refuse(nom_commun):
@@ -985,10 +952,7 @@ class SealMenuMixin:
         try:
             inscrire_sceau(dossier)
         except (OSError, ValueError) as erreur:
-            print(
-                f"⚠️ {t('The seal is written, but not its registration:')}"
-                f" {erreur}"
-            )
+            print(f"⚠️ {t('The seal is written, but not its registration:')} {erreur}")
         if not a_la_non_repudiation(crt):
             print(
                 f"⚠️ {t('The certificate lacks the non repudiation key usage: pyHanko will report its seals as untrusted.')}"

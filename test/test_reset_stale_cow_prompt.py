@@ -26,9 +26,7 @@ from script.todo.todo_upgrade import TodoUpgrade  # noqa: E402
 
 class PromptCase(unittest.TestCase):
     def setUp(self):
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def run_prompt(self, answer, lst_key=None):

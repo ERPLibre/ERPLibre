@@ -31,9 +31,7 @@ def _depot(chemin, url=HTTPS):
     l'écriture des remotes par git qu'on vérifie."""
     os.makedirs(chemin, exist_ok=True)
     subprocess.run(["git", "init", "-q", chemin], check=True)
-    subprocess.run(
-        ["git", "-C", chemin, "remote", "add", "origin", url], check=True
-    )
+    subprocess.run(["git", "-C", chemin, "remote", "add", "origin", url], check=True)
     return chemin
 
 
@@ -60,9 +58,7 @@ class UnDepotFautifNArretePasLeLot(unittest.TestCase):
         with TemporaryDirectory() as racine:
             _depot(os.path.join(racine, "addons/Bon"))
             os.makedirs(os.path.join(racine, "addons/Vide"))
-            changed, skipped, _ = self._lot(
-                racine, ["addons/Bon", "addons/Vide"]
-            )
+            changed, skipped, _ = self._lot(racine, ["addons/Bon", "addons/Vide"])
             self.assertEqual(_url(os.path.join(racine, "addons/Bon")), GIT)
         self.assertEqual(changed, 1)
         self.assertEqual(len(skipped), 1)
@@ -74,9 +70,7 @@ class UnDepotFautifNArretePasLeLot(unittest.TestCase):
         with TemporaryDirectory() as racine:
             os.makedirs(os.path.join(racine, "addons/Vide"))
             _depot(os.path.join(racine, "addons/Apres"))
-            changed, skipped, _ = self._lot(
-                racine, ["addons/Vide", "addons/Apres"]
-            )
+            changed, skipped, _ = self._lot(racine, ["addons/Vide", "addons/Apres"])
             self.assertEqual(_url(os.path.join(racine, "addons/Apres")), GIT)
         self.assertEqual(changed, 1)
         self.assertEqual(len(skipped), 1)
@@ -150,9 +144,7 @@ class LesDepotsDeclaresParERPLibre(unittest.TestCase):
             repos = GitTool().add_declared_repos(deja, racine)
             self.assertEqual(["", "script/outil"], [r["name"] for r in repos])
             (outil,) = [r for r in repos if r["name"] == "script/outil"]
-            self.assertEqual(
-                "git@github.com:TechnoLibre/outil.git", outil["url_git"]
-            )
+            self.assertEqual("git@github.com:TechnoLibre/outil.git", outil["url_git"])
             again = GitTool().add_declared_repos(list(repos), racine)
             self.assertEqual(repos, again)
 

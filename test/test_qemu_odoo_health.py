@@ -78,9 +78,7 @@ class Base(unittest.TestCase):
             f.chmod(0o755)
         svc = Path(tmp.name, "svc")
         svc.mkdir()
-        (svc / "config.conf").write_text(
-            "[options]\n" + conf, encoding="utf-8"
-        )
+        (svc / "config.conf").write_text("[options]\n" + conf, encoding="utf-8")
         journal = Path(tmp.name, "journal")
         # PATH minimal : les vrais psql et curl de l'hôte ne doivent pas
         # répondre à la place des faux, ni manquer quand on les veut absents.
@@ -168,9 +166,7 @@ class TestOdooCasse(Base):
     def test_un_service_qui_redemarre_en_boucle_echoue(self):
         """Restart=always le relance sans fin : « is-active » le voit souvent
         actif, NRestarts le trahit."""
-        res, _ = self.lance(
-            delai=0, FAUX_CODES="000", FAUX_ACTIF=0, FAUX_REDEM=3
-        )
+        res, _ = self.lance(delai=0, FAUX_CODES="000", FAUX_ACTIF=0, FAUX_REDEM=3)
         self.assertEqual(1, res.returncode, res.stdout)
         self.assertIn("redémarré 3 fois", res.stdout)
 
@@ -224,9 +220,7 @@ class TestPlaceDansLeService(unittest.TestCase):
                     QemuInstallMixin(), prod=prod
                 )
                 self.assertTrue(
-                    cmd.endswith(
-                        "fi; " + QemuInstallMixin._qemu_odoo_health_cmd()
-                    )
+                    cmd.endswith("fi; " + QemuInstallMixin._qemu_odoo_health_cmd())
                 )
 
     def test_svc_dir_est_pose_avant_l_aiguillage(self):

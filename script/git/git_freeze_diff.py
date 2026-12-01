@@ -32,9 +32,7 @@ import subprocess
 import sys
 import time
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.git import command_echo, manifest_freeze  # noqa: E402
@@ -112,9 +110,7 @@ def _entries_from_texts(textes, portee=None):
     for fichier, texte in textes:
         hors_portee = portee is not None and fichier not in portee
         for _, _, attrs in manifest_freeze.iter_projects(texte):
-            cle = manifest_freeze.project_key(
-                attrs.get("name"), attrs.get("path")
-            )
+            cle = manifest_freeze.project_key(attrs.get("name"), attrs.get("path"))
             entrees[cle] = {
                 "name": attrs.get("name"),
                 "path": attrs.get("path") or attrs.get("name"),
@@ -126,8 +122,7 @@ def _entries_from_texts(textes, portee=None):
                 "upstream_base": (
                     None
                     if hors_portee
-                    else attrs.get(manifest_freeze.FORK_UPSTREAM_FREEZE_ATTR)
-                    or None
+                    else attrs.get(manifest_freeze.FORK_UPSTREAM_FREEZE_ATTR) or None
                 ),
                 "branch": attrs.get("revision"),
                 "remote": attrs.get("remote"),
@@ -169,9 +164,7 @@ def _hors_manifest_dir(racine):
     """Les fichiers que le gel écrit hors de `manifest/` : les manifestes
     privés des versions d'Odoo active et installées, quand ils existent."""
     return [
-        f
-        for f in freeze_sources(racine)
-        if not f.startswith(MANIFEST_DIR + os.sep)
+        f for f in freeze_sources(racine) if not f.startswith(MANIFEST_DIR + os.sep)
     ]
 
 
@@ -192,9 +185,7 @@ def read_worktree(racine):
 
 def resolve_ref(racine, ref):
     """Le commit complet d'une révision d'ERPLibre, ou None si inconnue."""
-    code, sha = _git(
-        racine, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"
-    )
+    code, sha = _git(racine, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
     return sha if not code and sha else None
 
 
@@ -468,9 +459,7 @@ def project_stats(chemin, ancien, neuf):
     code, compte = _git(
         chemin, "rev-list", "--left-right", "--count", f"{ancien}...{neuf}"
     )
-    behind, ahead = (
-        (int(x) for x in compte.split()) if not code else (None, None)
-    )
+    behind, ahead = (int(x) for x in compte.split()) if not code else (None, None)
     return {
         "missing": [],
         "ahead": ahead,
@@ -527,9 +516,7 @@ def fill_stats(racine, lignes, jobs=None):
     qui ne change pas."""
     for lg in lignes:
         if lg["status"] in (STATUS_CHANGED, STATUS_SAME):
-            lg["upstream"] = upstream_change(
-                os.path.join(racine, lg["path"]), lg
-            )
+            lg["upstream"] = upstream_change(os.path.join(racine, lg["path"]), lg)
     changees = [lg for lg in lignes if lg["status"] == STATUS_CHANGED]
 
     def calcul(lg):
@@ -576,9 +563,7 @@ def _compte(chemin, plage):
 
 
 def _refs(chemin, option, sha):
-    code, noms = _git(
-        chemin, "for-each-ref", option, sha, "--format=%(refname:short)"
-    )
+    code, noms = _git(chemin, "for-each-ref", option, sha, "--format=%(refname:short)")
     return noms.splitlines() if not code else []
 
 
@@ -677,8 +662,7 @@ def frozen_refs(racine, limite=ERPLIBRE_REFS_LIMIT):
         racine,
         "for-each-ref",
         "--sort=-committerdate",
-        "--format=%(refname)%09%(refname:short)%09%(objectname)"
-        "%09%(*objectname)",
+        "--format=%(refname)%09%(refname:short)%09%(objectname)%09%(*objectname)",
         "refs/heads",
         "refs/remotes",
         "refs/tags",
@@ -719,9 +703,7 @@ def erplibre_freezes(racine, refs):
             gel = read_ref(racine, commit)
         except ValueError:
             continue
-        tables.append(
-            (noms, {c: e["sha"] for c, e in gel.items() if e["sha"]})
-        )
+        tables.append((noms, {c: e["sha"] for c, e in gel.items() if e["sha"]}))
     return tables
 
 
@@ -877,14 +859,10 @@ def uncommitted_freeze(racine):
             apres.get("upstream_base"),
         ):
             return True
-        return bool(avant and apres) and (
-            avant.get("branch") != apres.get("branch")
-        )
+        return bool(avant and apres) and (avant.get("branch") != apres.get("branch"))
 
     return sorted(
-        c
-        for c in set(engage) | set(ecrit)
-        if differe(engage.get(c), ecrit.get(c))
+        c for c in set(engage) | set(ecrit) if differe(engage.get(c), ecrit.get(c))
     )
 
 
@@ -894,9 +872,7 @@ def _gel_du_fichier(racine, ref, fichier):
     code, texte = _git(racine, "show", f"{ref}:{fichier}")
     if code:
         return {}
-    return {
-        c: e["sha"] for c, e in _entries_from_texts([(fichier, texte)]).items()
-    }
+    return {c: e["sha"] for c, e in _entries_from_texts([(fichier, texte)]).items()}
 
 
 def is_freeze_commit(racine, sha):
@@ -988,9 +964,7 @@ def build(racine, gauche, droite, jobs=None):
         clones = read_clones(racine, definitions, jobs=jobs)
         cote_g = clones if cote_g is None else cote_g
         cote_d = clones if cote_d is None else cote_d
-    cote_clones = (
-        "right" if droite == CLONES else "left" if gauche == CLONES else None
-    )
+    cote_clones = "right" if droite == CLONES else "left" if gauche == CLONES else None
     lignes = compare(cote_g, cote_d, clones_side=cote_clones)
     fill_stats(racine, lignes, jobs=jobs)
     rapport = {
@@ -1009,9 +983,7 @@ def build(racine, gauche, droite, jobs=None):
     if WORKTREE not in (gauche, droite):
         rapport["uncommitted"] = uncommitted_freeze(racine)
     if CLONES in (gauche, droite):
-        rapport["dirty"] = sorted(
-            e["path"] for e in clones.values() if e.get("dirty")
-        )
+        rapport["dirty"] = sorted(e["path"] for e in clones.values() if e.get("dirty"))
     refs, ecartes = frozen_refs(racine)
     rapport["erplibre"] = erplibre_freezes(racine, refs)
     rapport["erplibre_dropped"] = ecartes
@@ -1083,10 +1055,7 @@ def _totaux(fichiers):
 def _note_amont(change):
     """« upstream a -> b +N -M » d'un `upstream_change` ; « - » pour une
     base absente, compteurs omis quand ils manquent."""
-    texte = (
-        f"upstream {(change['old'] or '-')[:12]}"
-        f" -> {(change['new'] or '-')[:12]}"
-    )
+    texte = f"upstream {(change['old'] or '-')[:12]} -> {(change['new'] or '-')[:12]}"
     if change["ahead"] is not None:
         texte += f" +{change['ahead']}"
         if change["behind"]:
@@ -1130,10 +1099,7 @@ def _colonne_branche(ligne):
         return ""
     if not ctx.get("tip"):
         return f"{ctx['branch']} (no ref)"
-    return (
-        f"{ctx['branch']} {_position(ctx.get('old'))}"
-        f"->{_position(ctx.get('new'))}"
-    )
+    return f"{ctx['branch']} {_position(ctx.get('old'))}->{_position(ctx.get('new'))}"
 
 
 def _jours(rapport, epoch):
@@ -1232,9 +1198,7 @@ def _summary_totals(changees):
     if manquants:
         exclus.append(f"{manquants} with a missing commit, in no total")
     if sans_compte:
-        exclus.append(
-            f"{sans_compte} without a commit count (shallow), lines only"
-        )
+        exclus.append(f"{sans_compte} without a commit count (shallow), lines only")
     if exclus:
         out.append(f"  not counted: {'; '.join(exclus)}")
     return out
@@ -1244,15 +1208,11 @@ def _summary_table(changees):
     """Le tableau compact des projets changés, numérotés à partir de 1."""
     if not changees:
         return []
-    stats = [
-        lg.get("stats") or {"missing": ["?"], "files": []} for lg in changees
-    ]
+    stats = [lg.get("stats") or {"missing": ["?"], "files": []} for lg in changees]
     largeur = max(len(lg["path"]) for lg in changees)
     largeur = max(min(largeur, 50), len("project"))
     large_c = max([len("commits")] + [len(_commits(st)) for st in stats])
-    large_b = max(
-        [len("vs branch")] + [len(_colonne_branche(lg)) for lg in changees]
-    )
+    large_b = max([len("vs branch")] + [len(_colonne_branche(lg)) for lg in changees])
     out = [
         "",
         f" {'#':>3}  {'project':<{largeur}}  {'old':<8}  {'new':<8}"
@@ -1305,13 +1265,10 @@ def _summary_lists(rapport, aide, show_all):
             continue
         montres = liste if show_all else liste[:LIST_LIMIT]
         out.extend(
-            f"  - {lg['path']} {_court(lg['old'] or lg['new'])}"
-            for lg in montres
+            f"  - {lg['path']} {_court(lg['old'] or lg['new'])}" for lg in montres
         )
         if len(montres) < len(liste):
-            out.append(
-                f"  ... {len(liste) - len(montres)} more ({aide['all']})"
-            )
+            out.append(f"  ... {len(liste) - len(montres)} more ({aide['all']})")
     bases = [
         lg
         for lg in rapport["rows"]
@@ -1320,9 +1277,7 @@ def _summary_lists(rapport, aide, show_all):
     if bases:
         out.append("")
         out.append(f"Upstream base changed, same frozen commit: {len(bases)}")
-        out.extend(
-            f"  - {lg['path']}: {_note_amont(lg['upstream'])}" for lg in bases
-        )
+        out.extend(f"  - {lg['path']}: {_note_amont(lg['upstream'])}" for lg in bases)
     return out
 
 
@@ -1355,9 +1310,7 @@ def _summary_warnings(rapport, aide, changees):
         for lg in manquantes:
             for cote in lg["stats"]["missing"]:
                 out.append(f"  - {lg['path']}: {cote} {lg[cote]}")
-    superficiels = [
-        lg for lg in changees if (lg.get("stats") or {}).get("shallow")
-    ]
+    superficiels = [lg for lg in changees if (lg.get("stats") or {}).get("shallow")]
     if superficiels:
         out += [
             "",
@@ -1408,8 +1361,7 @@ def render_summary(rapport, show_all=False, menu=False):
 def auto_stat_count(rapport):
     """Le bornage du diffstat : 0 (tout) quand le total est court."""
     total = sum(
-        len((lg.get("stats") or {}).get("files") or [])
-        for lg in changed_rows(rapport)
+        len((lg.get("stats") or {}).get("files") or []) for lg in changed_rows(rapport)
     )
     return 0 if total <= AUTO_FULL_FILES else AUTO_STAT_COUNT
 
@@ -1472,9 +1424,7 @@ def render_logs(rapport):
     for i, lg in enumerate(changed_rows(rapport), 1):
         if (lg.get("stats") or {}).get("missing"):
             continue
-        out.append(
-            f"[{i}] {lg['path']}  {_court(lg['old'])} -> {_court(lg['new'])}"
-        )
+        out.append(f"[{i}] {lg['path']}  {_court(lg['old'])} -> {_court(lg['new'])}")
         out.extend(f"    {c}" for c in log_oneline(rapport["racine"], lg))
     return out
 
@@ -1496,9 +1446,7 @@ def render_branches(rapport, ligne, indent="    "):
             + f", {_jours(rapport, ctx['fetched'])} days ago"
         )
         cible = f" = {ctx['tip']}" if ctx["tip"] else ", no such ref here"
-        out.append(
-            f"{indent}branch {ctx['branch'] or '-'}{cible}; refs as of {quand}"
-        )
+        out.append(f"{indent}branch {ctx['branch'] or '-'}{cible}; refs as of {quand}")
     tables = rapport.get("erplibre") or []
     for cote in ("old", "new"):
         sha = ligne[cote]
@@ -1507,9 +1455,7 @@ def render_branches(rapport, ligne, indent="    "):
         if c:
             if c.get("behind") is not None:
                 place = (
-                    "at the tip"
-                    if not c["behind"]
-                    else f"{c['behind']} behind the tip"
+                    "at the tip" if not c["behind"] else f"{c['behind']} behind the tip"
                 )
                 if c.get("off"):
                     place += f", {c['off']} not on the branch"
@@ -1586,9 +1532,7 @@ def matrix(racine, specs, jobs=None):
     ou None par colonne]), triée par chemin ; un projet sans commit nulle
     part n'en produit pas. Lève ValueError sur une révision inconnue.
     """
-    tables = [
-        None if s == CLONES else read_side(racine, s, jobs=jobs) for s in specs
-    ]
+    tables = [None if s == CLONES else read_side(racine, s, jobs=jobs) for s in specs]
     if CLONES in specs:
         definitions = _clone_definitions(racine, tables)
         clones = read_clones(racine, definitions, jobs=jobs)
@@ -1619,16 +1563,13 @@ def render_matrix(table, show_all=False):
     largeur = min(max(len(p) for p, _ in lignes), 50)
     out.append(
         (
-            f"  {'project':<{largeur}}  "
-            + "  ".join(f"{c:<14}" for c in colonnes)
+            f"  {'project':<{largeur}}  " + "  ".join(f"{c:<14}" for c in colonnes)
         ).rstrip()
     )
     for chemin, shas in lignes:
         cases = []
         for i, sha in enumerate(shas):
-            cases.append(
-                "=" if i and sha and sha == shas[i - 1] else _court(sha)
-            )
+            cases.append("=" if i and sha and sha == shas[i - 1] else _court(sha))
         out.append(
             (
                 f"  {_abrege(chemin, largeur):<{largeur}}  "
@@ -1690,14 +1631,7 @@ def render_details(
             out.append("    log:")
             out.extend(f"      {c}" for c in log_oneline(racine, lg))
     if (
-        len(
-            [
-                lg
-                for lg in changees
-                if not (lg.get("stats") or {}).get("missing")
-            ]
-        )
-        > 1
+        len([lg for lg in changees if not (lg.get("stats") or {}).get("missing")]) > 1
         and not numeros
     ):
         out.append("")
@@ -1709,9 +1643,7 @@ def render_details(
 def render_tip(rapport):
     """La suggestion de worktree : lire un ancien commit à côté du clone."""
     changees = [
-        lg
-        for lg in changed_rows(rapport)
-        if not (lg.get("stats") or {}).get("missing")
+        lg for lg in changed_rows(rapport) if not (lg.get("stats") or {}).get("missing")
     ]
     if not changees:
         return []
@@ -1734,9 +1666,7 @@ def open_history(racine, ligne):
     l'appelant continue d'attendre sa fin plutôt que de s'interrompre.
     Rend son code de sortie, négatif s'il a été tué par un signal.
     """
-    return open_range(
-        os.path.join(racine, ligne["path"]), history_range(ligne)
-    )
+    return open_range(os.path.join(racine, ligne["path"]), history_range(ligne))
 
 
 def open_range(chemin, plage):
@@ -1760,8 +1690,7 @@ def get_config(argv=None):
     parser = argparse.ArgumentParser(
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description=(
-            "Compare two freezes: what each repository changed from one to"
-            " the other."
+            "Compare two freezes: what each repository changed from one to the other."
         ),
         epilog=(
             "A side is an ERPLibre revision (HEAD, a tag, a commit),"
@@ -1785,9 +1714,7 @@ def get_config(argv=None):
         dest="droite",
         default=CLONES,
         metavar="SIDE",
-        help=(
-            f"An ERPLibre revision, {WORKTREE} or {CLONES}. Default: {CLONES}."
-        ),
+        help=(f"An ERPLibre revision, {WORKTREE} or {CLONES}. Default: {CLONES}."),
     )
     parser.add_argument(
         "--previous",
@@ -1802,9 +1729,7 @@ def get_config(argv=None):
     parser.add_argument(
         "--list-refs",
         action="store_true",
-        help=(
-            "List the ERPLibre branches and tags holding a freeze, then stop."
-        ),
+        help=("List the ERPLibre branches and tags holding a freeze, then stop."),
     )
     parser.add_argument(
         "--matrix",
@@ -1876,9 +1801,7 @@ def select_rows(rapport, choix):
     """Les lignes changées que désigne `choix` : « all », un numéro du
     tableau ou un chemin. Rend [] si rien ne correspond."""
     changees = [
-        lg
-        for lg in changed_rows(rapport)
-        if not (lg.get("stats") or {}).get("missing")
+        lg for lg in changed_rows(rapport) if not (lg.get("stats") or {}).get("missing")
     ]
     if choix == "all":
         return changees

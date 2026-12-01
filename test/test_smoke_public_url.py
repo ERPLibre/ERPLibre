@@ -80,8 +80,7 @@ class TestReadingTheSitemap(unittest.TestCase):
         # site, et conclure « tout va bien ».
         self.answers["http://h/sitemap.xml"] = (
             200,
-            "<sitemapindex><loc>https://a.ca/sitemap-1-1.xml</loc>"
-            "</sitemapindex>",
+            "<sitemapindex><loc>https://a.ca/sitemap-1-1.xml</loc></sitemapindex>",
         )
         self.answers["http://h/sitemap-1-1.xml"] = (
             200,
@@ -149,9 +148,7 @@ class TestTheReport(unittest.TestCase):
     def setUp(self):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def test_all_green_says_how_many(self):
@@ -160,9 +157,7 @@ class TestTheReport(unittest.TestCase):
         self.assertIn("✅", text)
 
     def test_a_failure_shows_the_status_and_the_url(self):
-        text = smoke.render(
-            ["a"], [("http://h/blog/x", 500, [], "http://h/blog/x")]
-        )
+        text = smoke.render(["a"], [("http://h/blog/x", 500, [], "http://h/blog/x")])
         self.assertIn("500", text)
         self.assertIn("http://h/blog/x", text)
 
@@ -192,8 +187,8 @@ class TestTheServerIsAlwaysStopped(unittest.TestCase):
         original_wait = smoke.wait_ready
         original_stop = smoke.stop_server
         original_port = smoke.port_is_taken
-        smoke.start_server = (
-            lambda db, port, cfg="./config.conf", log_path=None: FakeServer()
+        smoke.start_server = lambda db, port, cfg="./config.conf", log_path=None: (
+            FakeServer()
         )
         smoke.wait_ready = lambda base, timeout=180, sleep=2: False
         smoke.stop_server = lambda server: stopped.append("terminate")
@@ -389,9 +384,7 @@ class TestOfferingTheFix(unittest.TestCase):
     def setUp(self):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
         self.applied = []
         original = smoke.apply_reset
@@ -452,9 +445,7 @@ class TestTheMigrationOffersIt(unittest.TestCase):
     def setUp(self):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def run_prompt(self, answer):
@@ -499,9 +490,7 @@ class TestTheMigrationOffersIt(unittest.TestCase):
         source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
         self.assertEqual(source.count("prompt_smoke_public_url"), 2)
         premier = source.index("prompt_smoke_public_url")
-        self.assertLess(
-            premier, source.index("4 - Upgrade version with OpenUpgrade")
-        )
+        self.assertLess(premier, source.index("4 - Upgrade version with OpenUpgrade"))
 
     def test_the_baseline_runs_on_the_database_before_the_bump(self):
         # Sur la base d'AVANT, pas sur une base de palier qui n'existe pas
@@ -526,9 +515,7 @@ class TestTheMigrationOffersIt(unittest.TestCase):
         from script.todo import todo_i18n
         from script.todo.todo_upgrade import TodoUpgrade
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
         upgrade = TodoUpgrade.__new__(TodoUpgrade)
         upgrade.dct_progression = {}

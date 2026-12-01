@@ -89,9 +89,7 @@ class TestLaCommandeDistante(unittest.TestCase):
 
     def test_a_desktop_only_vm_still_installs_its_desktop(self):
         """Le chemin qui marchait déjà ne doit pas changer de sens."""
-        self.todo._qemu_desktop_remote_cmd = lambda d, s, **k: (
-            "INSTALLE_BUREAU; "
-        )
+        self.todo._qemu_desktop_remote_cmd = lambda d, s, **k: "INSTALLE_BUREAU; "
         self.todo._qemu_tools_remote_cmd = lambda *a, **k: ""
         self.todo._qemu_no_auto_upgrade = lambda *a, **k: ""
         cmd = self.todo._qemu_erplibre_remote_cmd(None, desktop="gnome")
@@ -130,9 +128,7 @@ class TestLaDecisionDuDeploiement(unittest.TestCase):
     def _joue(self, spec):
         todo = TODO.__new__(TODO)
         appels = []
-        todo._qemu_install_erplibre_monitored = lambda *a, **k: appels.append(
-            "suivi"
-        )
+        todo._qemu_install_erplibre_monitored = lambda *a, **k: appels.append("suivi")
         todo._qemu_install_erplibre_vm = lambda *a, **k: appels.append("muet")
         todo._qemu_resolve_ips = lambda names, labels=None: {}
         # Même en ligne, le déploiement relit l'état de la coupure : un hôte
@@ -254,8 +250,8 @@ class TestLeJournal(unittest.TestCase):
         # « **kw » et non une liste figée : chaque paramètre ajouté au
         # lanceur (comme « pve ») casserait sinon ce test, qui ne vérifie
         # pourtant que le prologue du journal.
-        mon._launch_one = lambda ip, cmd, log, name="", installs=True, **kw: (
-            vus.append(installs)
+        mon._launch_one = lambda ip, cmd, log, name="", installs=True, **kw: vus.append(
+            installs
         )
         # session_dir détournée : sans cela le test écrivait de VRAIES sessions
         # dans ~/.erplibre/qemu-install, qui polluaient l'historique que

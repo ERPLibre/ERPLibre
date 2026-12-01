@@ -226,9 +226,7 @@ class SshTarget(unittest.TestCase):
 
     def test_non_utf8_config_is_not_rewritten(self):
         os.makedirs(os.path.dirname(self.cfg), exist_ok=True)
-        brut = (
-            b"# commentaire \xe9\nHost banc-essai\n    HostName 203.0.113.7\n"
-        )
+        brut = b"# commentaire \xe9\nHost banc-essai\n    HostName 203.0.113.7\n"
         with open(self.cfg, "wb") as fh:
             fh.write(brut)
         res, _, _ = self._demander("1", "moi@203.0.113.9", "")

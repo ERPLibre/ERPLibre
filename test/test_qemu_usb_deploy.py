@@ -103,9 +103,7 @@ class LesSelecteurs(unittest.TestCase):
 class LeHostdev(unittest.TestCase):
     def test_a_unique_device_goes_by_vid_pid(self):
         args, lignes = DQ.usb_hostdev_args(["0fd9:0080"], [DECK, CLAVIER])
-        self.assertEqual(
-            ["--hostdev", "0fd9:0080,source.startupPolicy=optional"], args
-        )
+        self.assertEqual(["--hostdev", "0fd9:0080,source.startupPolicy=optional"], args)
         self.assertIn("Stream Deck MK.2", lignes[0])
 
     def test_an_absent_device_is_skipped_with_a_warning(self):
@@ -133,9 +131,7 @@ class LeHostdev(unittest.TestCase):
 
     def test_a_bus_dev_selector_reaches_its_device(self):
         args, _ = DQ.usb_hostdev_args(["3.9"], [DECK, JUMEAU])
-        self.assertEqual(
-            ["--hostdev", "3.9,source.startupPolicy=optional"], args
-        )
+        self.assertEqual(["--hostdev", "3.9,source.startupPolicy=optional"], args)
 
 
 def _args(**kw):
@@ -188,9 +184,7 @@ class LeRefus(unittest.TestCase):
         self.assertIn("--usb-hostdev", refus)
 
     def test_a_hostdev_on_a_server_is_accepted(self):
-        self.assertEqual(
-            "", DQ.usb_refusal(_args(usb_hostdev=["3.5"], desktop=False))
-        )
+        self.assertEqual("", DQ.usb_refusal(_args(usb_hostdev=["3.5"], desktop=False)))
 
 
 class LeNoyau(unittest.TestCase):
@@ -280,9 +274,7 @@ class LaCommande(unittest.TestCase):
         self.assertIn("Stream Deck", sortie)
 
     def test_an_absent_deck_does_not_stop_the_install(self):
-        lances, sortie = self._lancer(
-            _args(usb_hostdev=["0fd9:0080"]), devs=()
-        )
+        lances, sortie = self._lancer(_args(usb_hostdev=["0fd9:0080"]), devs=())
         self.assertEqual(1, len(lances))
         self.assertNotIn("--hostdev", lances[0])
         self.assertIn("⚠", sortie)
@@ -308,21 +300,15 @@ class LaCommande(unittest.TestCase):
             ):
                 faux_os.getuid.return_value = 1000
                 runner = SimpleNamespace(
-                    run=lambda cmd, **kw: (
-                        (0, "") if kw.get("capture") else None
-                    )
+                    run=lambda cmd, **kw: (0, "") if kw.get("capture") else None
                 )
-                DQ.virt_install(
-                    args, Path("/d"), Path("/s"), "ubuntu26.04", runner
-                )
+                DQ.virt_install(args, Path("/d"), Path("/s"), "ubuntu26.04", runner)
         self.assertEqual([], appels)
 
     def test_both_survive_the_egl_fallback(self):
         """SPICE est avant la tranche 3D, --hostdev après : le repli EGL,
         qui ne retire que la tranche, les garde tous les deux."""
-        args = _args(
-            spice_usbredir=True, usb_hostdev=["0fd9:0080"], gpu="auto"
-        )
+        args = _args(spice_usbredir=True, usb_hostdev=["0fd9:0080"], gpu="auto")
         lances = []
 
         class FauxRunner:
@@ -341,9 +327,7 @@ class LaCommande(unittest.TestCase):
             redirect_stdout(io.StringIO()),
         ):
             faux_os.getuid.return_value = 1000
-            DQ.virt_install(
-                args, Path("/d"), Path("/s"), "ubuntu26.04", FauxRunner()
-            )
+            DQ.virt_install(args, Path("/d"), Path("/s"), "ubuntu26.04", FauxRunner())
         premier, dernier = lances[0], lances[-1]
         self.assertIn("model.acceleration.accel3d=on", " ".join(premier))
         self.assertNotIn("accel3d", " ".join(dernier))
@@ -389,14 +373,10 @@ class LaRegle(unittest.TestCase):
         self.assertEqual("", dfl.usb_receiver([_vm("vm-srv", desktop="")]))
 
     def test_selectors_name_decks_only(self):
-        self.assertEqual(
-            ["0fd9:0080"], dfl.usb_deck_selectors([DECK, CLAVIER])
-        )
+        self.assertEqual(["0fd9:0080"], dfl.usb_deck_selectors([DECK, CLAVIER]))
 
     def test_identical_decks_are_pinned(self):
-        self.assertEqual(
-            ["3.5", "3.9"], dfl.usb_deck_selectors([DECK, JUMEAU])
-        )
+        self.assertEqual(["3.5", "3.9"], dfl.usb_deck_selectors([DECK, JUMEAU]))
 
     def test_the_spec_carries_both_keys(self):
         form = {
@@ -471,18 +451,14 @@ class LaSpecAtteintLaCommande(unittest.TestCase):
 
     def test_without_the_box_nothing_is_added(self):
         vm = _vm("vm-a")
-        parts = self._parts(
-            vm, self._spec([vm], usb_hostdev=[], spice_usbredir=False)
-        )
+        parts = self._parts(vm, self._spec([vm], usb_hostdev=[], spice_usbredir=False))
         self.assertNotIn("--usb-hostdev", parts)
         self.assertNotIn("--spice-usbredir", parts)
 
     def test_recreating_replays_what_each_vm_received(self):
         a, b = _vm("vm-a"), _vm("vm-b")
         spec = self._spec([a, b])
-        self.assertEqual(
-            ["0fd9:0080"], TODO._qemu_spec_vm(spec, a)["usb_hostdev"]
-        )
+        self.assertEqual(["0fd9:0080"], TODO._qemu_spec_vm(spec, a)["usb_hostdev"])
         reduite = TODO._qemu_spec_vm(spec, b)
         self.assertEqual([], reduite["usb_hostdev"])
         self.assertTrue(reduite["spice_usbredir"])

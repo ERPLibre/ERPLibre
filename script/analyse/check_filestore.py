@@ -49,9 +49,7 @@ import subprocess
 import sys
 import zipfile
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 try:
     from script.todo.todo_i18n import t
@@ -160,9 +158,7 @@ def live_fields(database):
     Sans eux, une pièce jointe orpheline d'un champ supprimé passerait
     pour une perte alors qu'il n'y a rien à perdre.
     """
-    lignes = run_psql(
-        database, "SELECT model || '.' || name FROM ir_model_fields"
-    )
+    lignes = run_psql(database, "SELECT model || '.' || name FROM ir_model_fields")
     return {ligne[0] for ligne in lignes or [] if ligne and ligne[0]}
 
 
@@ -218,9 +214,7 @@ def scan_backups(dossier):
         try:
             with zipfile.ZipFile(chemin) as archive:
                 for membre in archive.namelist():
-                    if membre.startswith("filestore/") and not membre.endswith(
-                        "/"
-                    ):
+                    if membre.startswith("filestore/") and not membre.endswith("/"):
                         trouves.setdefault(membre[len("filestore/") :], nom)
         except (OSError, zipfile.BadZipFile):
             continue
@@ -249,15 +243,11 @@ def resources_alive(database, pieces):
         # Un modèle abstrait ou transitoire n'a pas de table : interroger
         # une table absente rendrait None, qu'on lirait « n'existe pas ».
         # Ce serait un mensonge, et le pire sens du mensonge ici.
-        existe = run_psql(
-            database, f"SELECT to_regclass('{table}') IS NOT NULL"
-        )
+        existe = run_psql(database, f"SELECT to_regclass('{table}') IS NOT NULL")
         if not existe or existe[0][0] != "t":
             continue
         liste = ", ".join(str(i) for i in sorted(ids))
-        lignes = run_psql(
-            database, f"SELECT id FROM {table} WHERE id IN ({liste})"
-        )
+        lignes = run_psql(database, f"SELECT id FROM {table} WHERE id IN ({liste})")
         if lignes is None:
             continue
         trouves = {int(ligne[0]) for ligne in lignes if ligne and ligne[0]}
@@ -353,8 +343,7 @@ def render_verify(rapport):
     lignes = [
         f"⚠  {t('Filestore restore looks wrong for')} {rapport['database']}"
         f" ({rapport['zip']}) :",
-        f"     {rapport['placed']}/{rapport['expected']}"
-        f" {t('file(s) in place')}",
+        f"     {rapport['placed']}/{rapport['expected']} {t('file(s) in place')}",
     ]
     if rapport["nested"]:
         lignes.append(
@@ -509,11 +498,7 @@ def render(rapport, limit=20):
                 lignes.append(f"         … {len(apercu) - 4} {t('more')}")
             continue
         for piece in groupe[: limit or None]:
-            ou = (
-                f"{piece['model']} #{piece['res_id']}"
-                if piece["model"]
-                else "—"
-            )
+            ou = f"{piece['model']} #{piece['res_id']}" if piece["model"] else "—"
             champ = f" [{piece['field']}]" if piece["field"] else ""
             lignes.append(
                 f"         {piece['name'][:44] or '(sans nom)':<46}"
@@ -687,9 +672,7 @@ def main(argv=None):
     if config.json:
         import json
 
-        print(
-            json.dumps(rapport, indent=2, sort_keys=True, ensure_ascii=False)
-        )
+        print(json.dumps(rapport, indent=2, sort_keys=True, ensure_ascii=False))
     else:
         print("\n".join(render(rapport, config.limit)))
     return 1 if rapport["groups"]["lost"] else 0

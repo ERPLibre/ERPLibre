@@ -70,9 +70,7 @@ class QemuNetworkMixin:
         print(f"  0. {t('shut down the VMs attached to the network')}")
         print(f"  1. {t('redefine the network on the wanted prefix')}")
         print(f"  2. {t('start those same VMs again')}")
-        prefixe = input(
-            f"\n{t('Target prefix')} [{PREFIXE_LIBVIRT}] : "
-        ).strip()
+        prefixe = input(f"\n{t('Target prefix')} [{PREFIXE_LIBVIRT}] : ").strip()
         prefixe = prefixe or PREFIXE_LIBVIRT
         reseau = input(f"{t('libvirt network')} [default] : ").strip()
         reseau = reseau or "default"

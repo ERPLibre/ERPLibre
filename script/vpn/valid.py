@@ -26,9 +26,7 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,30}$")
 # Nom d'hôte ou adresse, avec un « utilisateur@ » facultatif — sshuttle vise
 # une cible SSH, pas seulement une machine. Volontairement plus strict que la
 # RFC : ce qui n'est ni lettre, ni chiffre, ni `.-_` est refusé.
-SERVER_RE = re.compile(
-    r"^([A-Za-z0-9._-]+@)?[A-Za-z0-9][A-Za-z0-9._-]{0,252}$"
-)
+SERVER_RE = re.compile(r"^([A-Za-z0-9._-]+@)?[A-Za-z0-9][A-Za-z0-9._-]{0,252}$")
 # Nom d'hôte seul (domaine de recherche DNS, alias) : pas d'« utilisateur@ ».
 HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$")
 # Clé WireGuard : 32 octets en base64, donc 43 caractères + « = ».

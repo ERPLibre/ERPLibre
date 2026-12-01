@@ -24,9 +24,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 sys.argv = ["todo.py"]
 
 from script.todo.todo import TODO  # noqa: E402
@@ -101,9 +99,7 @@ class MatchDriver(unittest.TestCase):
             with self.subTest(name=name):
                 letter = DRIVER_LETTERS[index]
                 self.assertEqual(match_driver(letter, self.names), name)
-                self.assertEqual(
-                    match_driver(letter.upper(), self.names), name
-                )
+                self.assertEqual(match_driver(letter.upper(), self.names), name)
 
     def test_the_rank_still_works(self):
         """Quelqu'un tapera un chiffre, et il a raison de le faire vu le
@@ -225,9 +221,7 @@ class DriverPicker(MenuBase):
             if line.startswith("[") and "*" in line
         }
         expected = {
-            cls.label.split(" ")[0]
-            for cls in DRIVERS.values()
-            if not cls.proven
+            cls.label.split(" ")[0] for cls in DRIVERS.values() if not cls.proven
         }
         self.assertEqual(starred, expected)
 
@@ -474,9 +468,7 @@ class SecretsOnlyWhenThereAreSome(MenuBase):
             }
         )
         buffer = io.StringIO()
-        with patch.object(
-            self.todo, "_vpn_select_profile", return_value="acme-ssh"
-        ):
+        with patch.object(self.todo, "_vpn_select_profile", return_value="acme-ssh"):
             with patch.object(self.todo.kdbx_manager, "get_kdbx") as opened:
                 with redirect_stdout(buffer):
                     self.todo._vpn_store_secrets()
@@ -508,9 +500,7 @@ class SecretsOnlyWhenThereAreSome(MenuBase):
                 return "maitre"
             return "secret"
 
-        with patch.object(
-            self.todo, "_vpn_select_profile", return_value="cortalis"
-        ):
+        with patch.object(self.todo, "_vpn_select_profile", return_value="cortalis"):
             with self.answering(coffre, "o"):
                 with patch("getpass.getpass", masked):
                     with redirect_stdout(io.StringIO()):
@@ -543,9 +533,7 @@ class SecretsOnlyWhenThereAreSome(MenuBase):
             return "LaClePSK" if len(typed) <= 4 else ""
 
         buffer = io.StringIO()
-        with patch.object(
-            self.todo, "_vpn_select_profile", return_value="cortalis"
-        ):
+        with patch.object(self.todo, "_vpn_select_profile", return_value="cortalis"):
             with self.answering(coffre, "o"):
                 with patch("getpass.getpass", masked):
                     with redirect_stdout(buffer):
@@ -577,9 +565,7 @@ class SecretsOnlyWhenThereAreSome(MenuBase):
                 return "maitre"
             return "valeur"
 
-        with patch.object(
-            self.todo, "_vpn_select_profile", return_value="cortalis"
-        ):
+        with patch.object(self.todo, "_vpn_select_profile", return_value="cortalis"):
             with self.answering(coffre, "o"):
                 with patch("getpass.getpass", masked):
                     with redirect_stdout(io.StringIO()):
@@ -616,9 +602,7 @@ class SsoHelperOffer(MenuBase):
     def installing(self, driver, absent, *answers):
         """Déroule `_vpn_install` et rend (sortie, commandes lancées)."""
         launched = []
-        with patch(
-            "script.todo.vpn_menu._sso_helper_seen", return_value=not absent
-        ):
+        with patch("script.todo.vpn_menu._sso_helper_seen", return_value=not absent):
             with patch.object(
                 self.todo, "_vpn_pick_driver", return_value=DRIVERS[driver]
             ):
@@ -671,9 +655,7 @@ def largeur_affichee(texte):
     caractère. Une colonne alignée à l'écran ne l'est donc pas dans
     l'index de la chaîne, et l'inverse.
     """
-    return sum(
-        2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in texte
-    )
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in texte)
 
 
 class TheDefaultRouteQuestion(MenuBase):
@@ -801,17 +783,14 @@ class ShowingWhatIsConnected(MenuBase):
         lignes = [l for l in printed.splitlines() if "example-campus" in l]
         self.assertEqual(len(lignes), 2, printed)
         colonnes = {
-            largeur_affichee(l[: l.index("ssl.vpn.example-campus.net")])
-            for l in lignes
+            largeur_affichee(l[: l.index("ssl.vpn.example-campus.net")]) for l in lignes
         }
         self.assertEqual(len(colonnes), 1, lignes)
 
     def test_an_unknown_driver_does_not_break_the_listing(self):
         """Un pilote retiré de la configuration ne doit pas empêcher de
         lister les profils, ni de supprimer celui qui le nomme."""
-        self.assertFalse(
-            self.todo._vpn_is_up({"name": "x", "driver": "disparu"})
-        )
+        self.assertFalse(self.todo._vpn_is_up({"name": "x", "driver": "disparu"}))
 
     def test_connecting_what_is_already_up_asks_first(self):
         """Remonter un tunnel qui tient rejoue toute l'authentification —
@@ -819,9 +798,7 @@ class ShowingWhatIsConnected(MenuBase):
         existait déjà."""
         launched = []
         with patch.object(OpenconnectDriver, "is_up", lambda self: True):
-            with patch.object(
-                self.todo, "_vpn_select_profile", return_value="vivant"
-            ):
+            with patch.object(self.todo, "_vpn_select_profile", return_value="vivant"):
                 with patch.object(
                     self.todo,
                     "_vpn_cli",
@@ -839,9 +816,7 @@ class ShowingWhatIsConnected(MenuBase):
         /run par un tunnel mort sans lui."""
         launched = []
         with patch.object(OpenconnectDriver, "is_up", lambda self: False):
-            with patch.object(
-                self.todo, "_vpn_select_profile", return_value="mort"
-            ):
+            with patch.object(self.todo, "_vpn_select_profile", return_value="mort"):
                 with patch.object(
                     self.todo,
                     "_vpn_cli",
@@ -919,9 +894,7 @@ class ChoosingTheXmlProfile(MenuBase):
         """Ouvrir un parcours sur un chemin absent afficherait une liste
         vide, ce qui ressemble à une panne. Liste de réponses courte : si
         la question était posée, le test lèverait StopIteration."""
-        path, started = self.browsing(
-            self.xml, self.xml, dirs=("/nowhere/cisco",)
-        )
+        path, started = self.browsing(self.xml, self.xml, dirs=("/nowhere/cisco",))
         self.assertEqual(path, self.xml)
         self.assertEqual(started, [])
 

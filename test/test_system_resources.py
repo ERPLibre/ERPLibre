@@ -248,15 +248,9 @@ class LesDisques(Base):
             "proc/mounts",
             "/dev/vdz1 %s ext4 rw 0 0\n/dev/vdz1 %s ext4 rw 0 0\n" % (a, b),
         )
-        faux = mock.Mock(
-            return_value=mock.Mock(total=4 * GIO, used=GIO, free=3 * GIO)
-        )
-        with mock.patch.object(
-            res.system_diagnostic.shutil, "disk_usage", faux
-        ):
-            disques = [
-                m for m in self.sampler().sample() if m["kind"] == "disk"
-            ]
+        faux = mock.Mock(return_value=mock.Mock(total=4 * GIO, used=GIO, free=3 * GIO))
+        with mock.patch.object(res.system_diagnostic.shutil, "disk_usage", faux):
+            disques = [m for m in self.sampler().sample() if m["kind"] == "disk"]
         self.assertEqual(["disk:%s" % a], [m["id"] for m in disques])
         self.assertEqual("25%", disques[0]["text"])
 
@@ -273,9 +267,7 @@ class LeReseau(Base):
         self.poste.interface("eth9", vitesse=100)
         self.poste.ecrire("proc/net/dev", net_dev({"eth9": (0, 0)}))
         s = self.sampler()
-        self.poste.ecrire(
-            "proc/net/dev", net_dev({"eth9": (2_500_000, 500_000)})
-        )
+        self.poste.ecrire("proc/net/dev", net_dev({"eth9": (2_500_000, 500_000)}))
         self.horloge.t += 2
         net = self.par_id(s.sample())["net"]
         self.assertEqual(12_500_000.0, net["high"])
@@ -298,9 +290,7 @@ class LeReseau(Base):
         self.assertEqual(0.0, net["value"])
         self.assertAlmostEqual(8_000_000.0 * 0.99**60, net["high"], places=3)
         self.horloge.t += 3600
-        self.assertEqual(
-            res.PEAK_FLOOR, self.par_id(s.sample())["net"]["high"]
-        )
+        self.assertEqual(res.PEAK_FLOOR, self.par_id(s.sample())["net"]["high"])
 
     def test_no_default_route_gives_no_network_key(self):
         self.poste.ecrire("proc/net/route", ROUTE.splitlines()[0] + "\n")
@@ -366,16 +356,10 @@ class LesTemperatures(Base):
         self.assertEqual("61°", m["text"])
 
     def test_an_implausible_crit_takes_max_or_the_default(self):
-        self.poste.hwmon(
-            0, "k10temp", {1: {"input": 50000, "crit": 0, "max": 90000}}
-        )
-        self.assertEqual(
-            (50.0, 90.0), res.cpu_temperature(str(self.poste.sys))
-        )
+        self.poste.hwmon(0, "k10temp", {1: {"input": 50000, "crit": 0, "max": 90000}})
+        self.assertEqual((50.0, 90.0), res.cpu_temperature(str(self.poste.sys)))
         self.poste.hwmon(1, "zenpower", {1: {"input": 40000}})
-        self.assertEqual(
-            (50.0, 90.0), res.cpu_temperature(str(self.poste.sys))
-        )
+        self.assertEqual((50.0, 90.0), res.cpu_temperature(str(self.poste.sys)))
 
     def test_a_value_past_its_crit_keeps_the_crit_and_is_red(self):
         """Au-delà de sa limite critique, le capteur la garde : la jauge
@@ -393,9 +377,7 @@ class LesTemperatures(Base):
         self.poste.ecrire(base + "temp", "91000\n")
         self.poste.ecrire(base + "trip_point_0_type", "critical\n")
         self.poste.ecrire(base + "trip_point_0_temp", "88000\n")
-        self.assertEqual(
-            (91.0, 88.0), res.cpu_temperature(str(self.poste.sys))
-        )
+        self.assertEqual((91.0, 88.0), res.cpu_temperature(str(self.poste.sys)))
 
     def test_thermal_zones_without_dummy_ones(self):
         base = "sys/class/thermal/"
@@ -403,19 +385,13 @@ class LesTemperatures(Base):
         self.poste.ecrire(base + "thermal_zone0/temp", "95000\n")
         self.poste.ecrire(base + "thermal_zone1/type", "x86_pkg_temp\n")
         self.poste.ecrire(base + "thermal_zone1/temp", "47000\n")
-        self.poste.ecrire(
-            base + "thermal_zone1/trip_point_0_type", "passive\n"
-        )
+        self.poste.ecrire(base + "thermal_zone1/trip_point_0_type", "passive\n")
         self.poste.ecrire(base + "thermal_zone1/trip_point_0_temp", "80000\n")
-        self.poste.ecrire(
-            base + "thermal_zone1/trip_point_1_type", "critical\n"
-        )
+        self.poste.ecrire(base + "thermal_zone1/trip_point_1_type", "critical\n")
         self.poste.ecrire(base + "thermal_zone1/trip_point_1_temp", "105000\n")
         self.poste.ecrire(base + "thermal_zone2/type", "acpitz\n")
         self.poste.ecrire(base + "thermal_zone2/temp", "-274000\n")
-        self.assertEqual(
-            (47.0, 105.0), res.cpu_temperature(str(self.poste.sys))
-        )
+        self.assertEqual((47.0, 105.0), res.cpu_temperature(str(self.poste.sys)))
 
     def test_no_sensor_gives_no_temperature_key(self):
         self.assertNotIn("cpu_temp", self.par_id(self.sampler().sample()))
@@ -490,9 +466,7 @@ class LesCartesGraphiques(Base):
         self.assertIsNone(res.nvidia_metrics(which=lambda n: None))
         self.assertEqual(
             [],
-            res.nvidia_metrics(
-                run=lambda a, t: (None, ""), which=lambda n: "/x/" + n
-            ),
+            res.nvidia_metrics(run=lambda a, t: (None, ""), which=lambda n: "/x/" + n),
         )
 
 

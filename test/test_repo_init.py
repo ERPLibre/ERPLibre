@@ -108,9 +108,7 @@ class TestCouleur(Banc):
         (ailleurs / "git/config").write_text("")
         self.env["XDG_CONFIG_HOME"] = str(ailleurs)
         self._lancer()
-        self.assertEqual(
-            self._lire(ailleurs / "git/config", "color.ui"), "auto"
-        )
+        self.assertEqual(self._lire(ailleurs / "git/config", "color.ui"), "auto")
         self.assertFalse(self.gitconfig.exists())
 
     def test_xdg_config_home_vide_comme_repo(self):
@@ -233,9 +231,7 @@ class TestScriptsDeManifeste(unittest.TestCase):
         for script in SCRIPTS:
             texte = script.read_text(encoding="utf-8")
             with self.subTest(script=script.name):
-                self.assertIsNone(
-                    re.search(r"^[^#\n]*bin/repo init", texte, re.M)
-                )
+                self.assertIsNone(re.search(r"^[^#\n]*bin/repo init", texte, re.M))
                 appel = re.search(r"^[ \t]*repo_init ", texte, re.M)
                 source = texte.find(". ./script/manifest/repo_init.sh")
                 self.assertTrue(appel and source >= 0)

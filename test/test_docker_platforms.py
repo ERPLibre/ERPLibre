@@ -55,9 +55,7 @@ class TestRefus(unittest.TestCase):
         self.assertIn("ne publie pas s390x", sortie.stdout)
 
     def test_architecture_sans_emulation(self):
-        sortie, _ = lancer(
-            "--odoo_18", "--platform=amd64,arm64", emulees="linux/amd64"
-        )
+        sortie, _ = lancer("--odoo_18", "--platform=amd64,arm64", emulees="linux/amd64")
         self.assertNotEqual(0, sortie.returncode)
         self.assertIn("aucune émulation de linux/arm64", sortie.stdout)
         self.assertIn("install_container.sh --multiarch", sortie.stdout)
@@ -81,9 +79,7 @@ class TestRefus(unittest.TestCase):
 
 class TestEtiquettes(unittest.TestCase):
     def test_l_hote_garde_l_etiquette_sans_suffixe(self):
-        boucle = TEXTE[
-            TEXTE.index("for arch in ${PLATEFORMES}; do\n  suffixe") :
-        ]
+        boucle = TEXTE[TEXTE.index("for arch in ${PLATEFORMES}; do\n  suffixe") :]
         self.assertIn('suffixe="-${arch}"', boucle)
         self.assertIn(
             'if [ "${POUSSER}" == false ] && [ "${arch}" == "${ARCH_HOTE}" ]; then',
@@ -106,9 +102,7 @@ class TestEtiquettes(unittest.TestCase):
     def test_compose_seulement_si_l_hote_est_bati(self):
         fin = TEXTE[TEXTE.rindex("cd -") :]
         self.assertIn('if [ "${hote_bati}" == true ]; then', fin)
-        self.assertLess(
-            fin.index("hote_bati"), fin.index("docker compose up -d")
-        )
+        self.assertLess(fin.index("hote_bati"), fin.index("docker compose up -d"))
 
 
 if __name__ == "__main__":

@@ -169,15 +169,12 @@ def _echanger(token_url: str, champs: dict, timeout: int) -> bytes:
                 f"{t('mail_err_token_revoked')} {_message(detail)}"
             ) from exc
         raise OAuthError(
-            f"{t('mail_err_token_endpoint_refused')} {exc.code}"
-            f" {_message(detail)}"
+            f"{t('mail_err_token_endpoint_refused')} {exc.code} {_message(detail)}"
         ) from exc
     except Exception as exc:
         # Socket coupée en plein corps, DNS muet, délai dépassé : le jeton en
         # place reste valable, donc l'appelant réessaiera.
-        raise OAuthError(
-            f"{t('mail_err_token_endpoint_unreachable')} {exc}"
-        ) from exc
+        raise OAuthError(f"{t('mail_err_token_endpoint_unreachable')} {exc}") from exc
 
 
 def _est_revoque(detail: bytes) -> bool:
@@ -212,9 +209,7 @@ def _verificateur() -> tuple:
     """
     verificateur = secrets.token_urlsafe(64)
     empreinte = (
-        base64.urlsafe_b64encode(
-            hashlib.sha256(verificateur.encode("ascii")).digest()
-        )
+        base64.urlsafe_b64encode(hashlib.sha256(verificateur.encode("ascii")).digest())
         .decode("ascii")
         .rstrip("=")
     )
@@ -262,9 +257,7 @@ class _RedirectionHandler(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):  # noqa: N802 - nom imposé par http.server
-        params = dict(
-            urllib.parse.parse_qsl(urllib.parse.urlparse(self.path).query)
-        )
+        params = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(self.path).query))
         self.server.recu = params
         fini = params.get("code") and not params.get("error")
         corps = t("mail_oauth_page_ok") if fini else t("mail_oauth_page_ko")
@@ -332,9 +325,7 @@ def authorize(
     if recu.get("state") != etat:
         raise OAuthError(t("mail_err_authorization_state"))
     if recu.get("error"):
-        raise OAuthError(
-            f"{t('mail_err_authorization_refused')} {recu['error']}"
-        )
+        raise OAuthError(f"{t('mail_err_authorization_refused')} {recu['error']}")
     if not recu.get("code"):
         raise OAuthError(t("mail_err_authorization_no_code"))
 
@@ -372,9 +363,7 @@ def settings_for(account, config_get=None) -> dict:
     preset = PRESETS.get(account.preset, {})
     points = preset.get("oauth")
     if not points:
-        raise OAuthError(
-            f"{t('mail_err_provider_without_oauth')} {account.preset}"
-        )
+        raise OAuthError(f"{t('mail_err_provider_without_oauth')} {account.preset}")
 
     def regle(nom: str) -> str:
         if config_get is not None:

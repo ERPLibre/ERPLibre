@@ -72,9 +72,7 @@ class TestLaunchInstallsSession(unittest.TestCase):
         rendu = self._ajoute(str(session), ["vm-b", "vm-c"])
         self.assertEqual(str(session), rendu)
         manifest = json.loads(session.read_text())
-        self.assertEqual(
-            ["vm-a", "vm-b", "vm-c"], [v["name"] for v in manifest["vms"]]
-        )
+        self.assertEqual(["vm-a", "vm-b", "vm-c"], [v["name"] for v in manifest["vms"]])
         for vm in manifest["vms"][1:]:
             self.assertEqual(session.parent, Path(vm["log"]).parent)
             self.assertTrue(Path(vm["log"]).is_file())
@@ -84,9 +82,7 @@ class TestLaunchInstallsSession(unittest.TestCase):
 
     def test_session_fields_are_kept(self):
         session = _session(self.dossier)
-        self._ajoute(
-            str(session), ["vm-b"], deploy_started=5.0, hors_ligne=True
-        )
+        self._ajoute(str(session), ["vm-b"], deploy_started=5.0, hors_ligne=True)
         manifest = json.loads(session.read_text())
         self.assertEqual(1000.0, manifest["started"])
         self.assertEqual(900.0, manifest["deploy_started"])
@@ -160,15 +156,11 @@ class TestDeploieSpecSession(unittest.TestCase):
 
         def cli(jobs, workers, stdin=None):
             self.jobs.extend(jobs)
-            return [
-                (n, 1 if n == "vm-bad" else 0, "", 1.0) for _, n, _ in jobs
-            ]
+            return [(n, 1 if n == "vm-bad" else 0, "", 1.0) for _, n, _ in jobs]
 
         todo._qemu_deploy_jobs_cli = cli
         todo._qemu_deploy_jobs_tui = lambda jobs, w: self.tui.append(1)
-        todo._qemu_resolve_ips = lambda noms, labels=None: {
-            "vm-new": "192.0.2.10"
-        }
+        todo._qemu_resolve_ips = lambda noms, labels=None: {"vm-new": "192.0.2.10"}
         todo._qemu_import_module = mock.Mock(side_effect=RuntimeError)
         todo._ssh_private_key = lambda pub: ""
         todo._qemu_cache_active = lambda: False
@@ -217,9 +209,7 @@ class TestDeploieSpecSession(unittest.TestCase):
         self.assertEqual(["vm-noip"], bilan["no_ip"])
         self.assertEqual(["vm-new"], [e["name"] for e in bilan["added"]])
         manifest = json.loads(session.read_text())
-        self.assertEqual(
-            ["vm-a", "vm-new"], [v["name"] for v in manifest["vms"]]
-        )
+        self.assertEqual(["vm-a", "vm-new"], [v["name"] for v in manifest["vms"]])
 
     def test_virsh_never_prompts_in_session_mode(self):
         """Hors terminal, un virsh sous « sudo » nu demanderait un mot de
@@ -235,14 +225,12 @@ class TestDeploieSpecSession(unittest.TestCase):
         with mock.patch.object(qemu_privilege, "needs_sudo", lambda: True):
             self._joue(str(_session(self.dossier)))
             self.assertEqual([["sudo", "-n"]], vus)
-            self.assertEqual(
-                ["sudo", "virsh"], qemu_privilege.virsh_argv("list")[:2]
-            )
+            self.assertEqual(["sudo", "virsh"], qemu_privilege.virsh_argv("list")[:2])
 
     def test_without_session_nothing_changes(self):
         suivi = []
-        self.todo._qemu_install_erplibre_monitored = lambda *a, **k: (
-            suivi.append(k.get("session"))
+        self.todo._qemu_install_erplibre_monitored = lambda *a, **k: suivi.append(
+            k.get("session")
         )
         self.todo._qemu_deploy_jobs_tui = lambda jobs, w: (
             self.jobs.extend(jobs) or [(n, 0, "", 1.0) for _, n, _ in jobs]
@@ -270,9 +258,7 @@ class TestCollecteSession(unittest.TestCase):
         todo._qemu_en_ligne_malgre_la_coupure = lambda: (
             self.appels.append("coupure") or True
         )
-        todo._qemu_ensure_spec_ssh_key = lambda spec: (
-            self.appels.append("cle") or True
-        )
+        todo._qemu_ensure_spec_ssh_key = lambda spec: self.appels.append("cle") or True
 
     def _collecte(self, suivis):
         with contextlib.redirect_stdout(io.StringIO()):
@@ -380,9 +366,7 @@ class TestCollectProgram(unittest.TestCase):
 class TestSudoNonInteractif(unittest.TestCase):
     def test_block_adds_dash_n_and_restores(self):
         with mock.patch.object(qemu_privilege, "needs_sudo", lambda: True):
-            self.assertEqual(
-                ["sudo", "virsh"], qemu_privilege.virsh_argv()[:2]
-            )
+            self.assertEqual(["sudo", "virsh"], qemu_privilege.virsh_argv()[:2])
             with qemu_privilege.sudo_non_interactif():
                 self.assertEqual(
                     ["sudo", "-n", "virsh"], qemu_privilege.virsh_argv()[:3]

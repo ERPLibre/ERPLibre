@@ -22,9 +22,7 @@ import sys
 import tempfile
 import unittest
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.todo import todo_i18n  # noqa: E402
 from script.todo.todo_upgrade import TodoUpgrade  # noqa: E402
@@ -47,12 +45,8 @@ class TestTheDetection(unittest.TestCase):
             handle.write(texte)
 
     def test_a_theme_named_by_the_error_is_blamed(self):
-        self.journal(
-            "ERROR ... /addons/odoo_design-themes/theme_buzzy/data/x.xml"
-        )
-        self.assertEqual(
-            self.obj.theme_blamed_by_the_error("db"), ["theme_buzzy"]
-        )
+        self.journal("ERROR ... /addons/odoo_design-themes/theme_buzzy/data/x.xml")
+        self.assertEqual(self.obj.theme_blamed_by_the_error("db"), ["theme_buzzy"])
 
     def test_an_error_that_never_mentions_it_blames_nothing(self):
         # C'est LA protection : une erreur de compte ne doit pas faire
@@ -86,9 +80,7 @@ class TestTheDetection(unittest.TestCase):
     def test_only_the_themes_actually_named_are_returned(self):
         self.obj.installed_theme = lambda base: ["theme_buzzy", "theme_zap"]
         self.journal("erreur dans theme_zap/data/ir_asset.xml")
-        self.assertEqual(
-            self.obj.theme_blamed_by_the_error("db"), ["theme_zap"]
-        )
+        self.assertEqual(self.obj.theme_blamed_by_the_error("db"), ["theme_zap"])
 
 
 class TestReadingTheTail(unittest.TestCase):
@@ -185,9 +177,7 @@ class TestTheMenu(unittest.TestCase):
         self.assertNotIn("todo_upgrade_execute", fenetre)
 
     def test_the_label_is_translated(self):
-        self.assertIn(
-            "Uninstall the theme(s) the error names", todo_i18n.TRANSLATIONS
-        )
+        self.assertIn("Uninstall the theme(s) the error names", todo_i18n.TRANSLATIONS)
 
 
 if __name__ == "__main__":

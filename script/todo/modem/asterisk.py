@@ -14,9 +14,7 @@ CHEMIN_SECRETS = "/etc/erplibre/asterisk.env"
 
 def _run(args, timeout=30):
     try:
-        r = subprocess.run(
-            args, capture_output=True, text=True, timeout=timeout
-        )
+        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
         return r.returncode, (r.stdout or "") + (r.stderr or "")
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as e:
         return 1, str(e)
@@ -75,14 +73,10 @@ def etat_endpoints():
     """Etat vu par Asterisk lui-meme. Vide si le service est arrete."""
     if not actif():
         return []
-    code, sortie = _run(
-        ["sudo", "-n", "asterisk", "-rx", "pjsip show endpoints"]
-    )
+    code, sortie = _run(["sudo", "-n", "asterisk", "-rx", "pjsip show endpoints"])
     if code != 0:
         return []
-    return [
-        l for l in sortie.splitlines() if l.strip().startswith("Endpoint:")
-    ]
+    return [l for l in sortie.splitlines() if l.strip().startswith("Endpoint:")]
 
 
 def secrets_poses():

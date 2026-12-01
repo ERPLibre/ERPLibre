@@ -125,23 +125,18 @@ def _valider_entree(rang, entree):
             " « run_test_exec » à true"
         )
     sorte = sortes[0]
-    permises = dict(
-        _COMMUNES, **(_COMMANDE if sorte == "run_command" else _EXEC)
-    )
+    permises = dict(_COMMUNES, **(_COMMANDE if sorte == "run_command" else _EXEC))
     for cle, valeur in entree.items():
         if cle not in permises:
             raise SchemaInvalide(f"{qui} : clé inconnue « {cle} » ({sorte})")
         if not _type_ok(valeur, permises[cle]):
             raise SchemaInvalide(
-                f"{qui} : « {cle} » doit être un"
-                f" {_nom_de_type(permises[cle])} non vide"
+                f"{qui} : « {cle} » doit être un {_nom_de_type(permises[cle])} non vide"
             )
     for cle in _OBLIGATOIRES[sorte]:
         if cle not in entree:
             raise SchemaInvalide(f"{qui} : clé obligatoire « {cle} » absente")
-    if entree.get("file_to_restore_origin") and not entree.get(
-        "file_to_restore"
-    ):
+    if entree.get("file_to_restore_origin") and not entree.get("file_to_restore"):
         raise SchemaInvalide(
             f"{qui} : « file_to_restore_origin » sans « file_to_restore »"
         )
@@ -172,8 +167,7 @@ def charger_et_valider(texte):
         nom = entree["test_name"]
         if nom in vus:
             raise SchemaInvalide(
-                f"entrée {rang} « {nom} » : nom déjà pris par l'entrée"
-                f" {vus[nom]}"
+                f"entrée {rang} « {nom} » : nom déjà pris par l'entrée {vus[nom]}"
             )
         vus[nom] = rang
     return entrees
@@ -228,9 +222,7 @@ def elements(entrees):
     """Un lanceur.Element par entrée : nommé par le scénario, en phase
     `sequence`."""
     return [
-        lanceur.Element(
-            e["test_name"], phase=e["sequence"], nom=e["test_name"]
-        )
+        lanceur.Element(e["test_name"], phase=e["sequence"], nom=e["test_name"])
         for e in entrees
     ]
 
@@ -252,9 +244,7 @@ def chemins_origine(e):
     """Les chemins, relatifs à la racine du dépôt, que le scénario `e`
     modifie sur le dépôt d'ORIGINE et qu'une restauration git rétablit."""
     if e["sorte"] == "run_command":
-        return [
-            os.path.normpath(c) for c in _csv(e.get("origin_file_to_restore"))
-        ]
+        return [os.path.normpath(c) for c in _csv(e.get("origin_file_to_restore"))]
     if e.get("file_to_restore_origin"):
         return [
             os.path.normpath(os.path.join(e["path_module_check"], c))
@@ -346,9 +336,7 @@ def reecrire_hooks(source, bac, template=None):
         )
     else:
         nouveau = source[: debut + len(trouvee)] + f'"{bac}"' + source[fin:]
-    nouveau = nouveau.replace(
-        "# path_module_generate = ", "path_module_generate = "
-    )
+    nouveau = nouveau.replace("# path_module_generate = ", "path_module_generate = ")
     return nouveau.replace(
         '# "path_sync_code": path_module_generate,',
         '"path_sync_code": path_module_generate,',
@@ -386,9 +374,7 @@ def lire_version(racine):
 
 
 def json_par_defaut(racine, version):
-    return os.path.join(
-        racine, "script", "test", f"config_testcase.odoo{version}.json"
-    )
+    return os.path.join(racine, "script", "test", f"config_testcase.odoo{version}.json")
 
 
 def depots_du_generateur(version):

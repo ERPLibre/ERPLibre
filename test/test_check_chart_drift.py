@@ -106,15 +106,11 @@ class TestWhatItJudges(Base):
         return drift.inspect("apres", "avant")
 
     def test_nothing_added_is_nothing_to_report(self):
-        rapport = self.rapport(
-            {"account_account": 96}, {"account_account": 96}
-        )
+        rapport = self.rapport({"account_account": 96}, {"account_account": 96})
         self.assertEqual([], drift.judge(rapport))
 
     def test_a_chart_that_quadruples_is_a_finding(self):
-        rapport = self.rapport(
-            {"account_account": 96}, {"account_account": 427}
-        )
+        rapport = self.rapport({"account_account": 96}, {"account_account": 427})
         trouve = drift.judge(rapport)
         self.assertEqual(1, len(trouve))
         self.assertEqual(331, trouve[0][1]["delta"])
@@ -122,9 +118,7 @@ class TestWhatItJudges(Base):
     def test_a_chart_that_SHRINKS_is_not_reported_here(self):
         # Ce n'est pas le sujet de cet outil, et le dire ferait deux
         # constats pour deux causes différentes sous un seul nom.
-        rapport = self.rapport(
-            {"account_account": 427}, {"account_account": 96}
-        )
+        rapport = self.rapport({"account_account": 427}, {"account_account": 96})
         self.assertEqual([], drift.judge(rapport))
 
     def test_groups_appearing_from_nothing_are_judged(self):
@@ -182,9 +176,7 @@ class TestTheReport(Base):
         self.poser("avant", account_account=96)
         self.poser("apres", account_account=96)
         texte = drift.render(drift.inspect("apres", "avant"), colour=False)
-        self.assertIn(
-            drift.t("Nothing was added to the reference data."), texte
-        )
+        self.assertIn(drift.t("Nothing was added to the reference data."), texte)
         self.assertNotIn("❌", texte)
 
     def test_it_points_at_the_replay_not_at_surgery(self):
@@ -231,9 +223,7 @@ class TestFindingThePreviousStep(unittest.TestCase):
         self.assertIsNone(drift.previous_database("base", self.chaine()))
 
     def test_a_database_outside_the_chain_is_not_guessed(self):
-        self.assertIsNone(
-            drift.previous_database("une_autre_base", self.chaine())
-        )
+        self.assertIsNone(drift.previous_database("une_autre_base", self.chaine()))
 
 
 class TestTheCommand(Base):
@@ -262,18 +252,14 @@ class TestTheCommand(Base):
     def test_no_drift_exits_zero(self):
         self.poser("avant", account_account=96)
         self.poser("apres", account_account=96)
-        code, _ = self.lancer(
-            ["-d", "apres", "--before", "avant", "--no-color"]
-        )
+        code, _ = self.lancer(["-d", "apres", "--before", "avant", "--no-color"])
         self.assertEqual(0, code)
 
     def test_drift_exits_one(self):
         # 1 = des trouvailles, la convention des outils du dépôt.
         self.poser("avant", account_account=96)
         self.poser("apres", account_account=427)
-        code, _ = self.lancer(
-            ["-d", "apres", "--before", "avant", "--no-color"]
-        )
+        code, _ = self.lancer(["-d", "apres", "--before", "avant", "--no-color"])
         self.assertEqual(1, code)
 
     def test_the_json_carries_both_counts(self):
@@ -281,9 +267,7 @@ class TestTheCommand(Base):
 
         self.poser("avant", account_account=96)
         self.poser("apres", account_account=427)
-        _code, texte = self.lancer(
-            ["-d", "apres", "--before", "avant", "--json"]
-        )
+        _code, texte = self.lancer(["-d", "apres", "--before", "avant", "--json"])
         dct = json.loads(texte)
         ligne = [x for x in dct["tables"] if x["key"] == "account"][0]
         self.assertEqual(96, ligne["before"])
@@ -329,9 +313,7 @@ class TestItNeverWrites(unittest.TestCase):
         ]
         self.assertTrue(requetes)
         for requete in requetes:
-            self.assertTrue(
-                requete.upper().lstrip().startswith("SELECT"), requete[:40]
-            )
+            self.assertTrue(requete.upper().lstrip().startswith("SELECT"), requete[:40])
 
 
 if __name__ == "__main__":

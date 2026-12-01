@@ -133,9 +133,7 @@ def bound_names(content):
 def run_psql(database, sql):
     """Interroger la base, lecture seule garantie par le serveur."""
     env = os.environ.copy()
-    env["PGOPTIONS"] = (
-        "-c default_transaction_read_only=on -c statement_timeout=60000"
-    )
+    env["PGOPTIONS"] = "-c default_transaction_read_only=on -c statement_timeout=60000"
     env["PSQLRC"] = ""
     done = subprocess.run(
         [
@@ -309,14 +307,12 @@ def render_diff(finding):
     lines = [
         f"── id={finding['id']} {finding['url']} ──",
         "",
-        f"  {t('Missing:')} "
-        + ", ".join("$" + name for name in finding["missing"]),
+        f"  {t('Missing:')} " + ", ".join("$" + name for name in finding["missing"]),
         "",
     ]
     if not finding["module_path"]:
         lines += [
-            f"  {t('No module file of that name in')}"
-            f" {finding['version_dir']} :",
+            f"  {t('No module file of that name in')} {finding['version_dir']} :",
             f"  {t('the target no longer ships it, so there is nothing to')}",
             f"  {t('fall back on. Read the copy before dropping it.')}",
         ]
@@ -412,8 +408,7 @@ def apply_reset(lst_finding, database, config_path="./config.conf"):
     n'est pas une politesse mais la condition pour dire « oui » sans risque.
     """
     script = "\n".join(
-        "env['web_editor.assets'].reset_asset"
-        f"('{f['base_url']}', '{f['bundle']}')"
+        f"env['web_editor.assets'].reset_asset('{f['base_url']}', '{f['bundle']}')"
         for f in lst_finding
     )
     done = subprocess.run(
@@ -431,15 +426,11 @@ def backup_custom(lst_finding, database):
     reset_asset supprime la pièce jointe : sans ceci, les lignes réellement
     personnalisées ne seraient plus nulle part.
     """
-    directory = os.path.join(
-        "private", "odoo", "migration", database, "scss_backup"
-    )
+    directory = os.path.join("private", "odoo", "migration", database, "scss_backup")
     os.makedirs(directory, exist_ok=True)
     lst_path = []
     for finding in lst_finding:
-        name = f"{finding['id']}_" + finding["url"].strip("/").replace(
-            "/", "_"
-        )
+        name = f"{finding['id']}_" + finding["url"].strip("/").replace("/", "_")
         path = os.path.join(directory, name)
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(finding["custom"])
@@ -449,9 +440,7 @@ def backup_custom(lst_finding, database):
 
 def render(lst_finding, database, version_dir):
     if not lst_finding:
-        return (
-            f"✅ -> {t('No customized SCSS is at risk in')} {version_dir}.\n"
-        )
+        return f"✅ -> {t('No customized SCSS is at risk in')} {version_dir}.\n"
     lines = [
         f"⚠️ {len(lst_finding)}"
         f" {t('customized SCSS use(s) a variable that')} {version_dir}"
@@ -459,16 +448,13 @@ def render(lst_finding, database, version_dir):
     ]
     for finding in lst_finding:
         lines.append(f"   - id={finding['id']} {finding['url']}")
-        lines.append(
-            "       " + ", ".join("$" + name for name in finding["missing"])
-        )
+        lines.append("       " + ", ".join("$" + name for name in finding["missing"]))
     lines += [
         f"   {t('Each one is a copy frozen on an older version. Dropping it')}"
         f" {t('restores the module file:')}",
     ]
     lines += [
-        "     " + line
-        for line in reset_command(lst_finding, database).splitlines()
+        "     " + line for line in reset_command(lst_finding, database).splitlines()
     ]
     lines.append(
         f"   {t('Read it first: what it holds beyond the stale variable is')}"
@@ -500,11 +486,7 @@ def prompt(lst_finding, database, config_path="./config.conf", ask=None):
             else (lambda prompt="": input(prompt) or defaut)
         )
     while True:
-        choix = (
-            f" {t('Enter = reset them onto the module file')},"
-            if can_reset
-            else ""
-        )
+        choix = f" {t('Enter = reset them onto the module file')}," if can_reset else ""
         answer = (
             ask(
                 f"💬 {t('What do you want to do with these customizations?')}"
@@ -608,14 +590,11 @@ def main(argv=None):
 
     if not os.path.isdir(config.target_version):
         print(
-            f"❌ {t('Target version directory not found')} :"
-            f" '{config.target_version}'"
+            f"❌ {t('Target version directory not found')} : '{config.target_version}'"
         )
         return 2
     try:
-        lst_finding = analyse(
-            config.database, config.target_version, config.filestore
-        )
+        lst_finding = analyse(config.database, config.target_version, config.filestore)
     except RuntimeError as exc:
         print(f"❌ {exc}")
         return 2
@@ -643,9 +622,7 @@ def main(argv=None):
         print(f"📦 {t('Saved before resetting')} :")
         for path in lst_path:
             print(f"   {path}")
-        status, output = apply_reset(
-            lst_finding, config.database, config.config
-        )
+        status, output = apply_reset(lst_finding, config.database, config.config)
         print(output.strip()[-2000:])
         if status:
             print(f"❌ {t('Reset failed, nothing was changed.')}")

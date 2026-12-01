@@ -39,9 +39,7 @@ class TestJournal(unittest.TestCase):
     def test_le_meme_numero_ne_fait_qu_un_fil(self):
         """« +1 514-555-0142 » a l'arrivee et « 5145550142 » a la saisie sont
         le meme correspondant : sans normalisation, le fil se scinde."""
-        journal.ajouter(
-            "out", "5145550142", "un", "2026-09-18T10:00:00", self.fichier
-        )
+        journal.ajouter("out", "5145550142", "un", "2026-09-18T10:00:00", self.fichier)
         journal.ajouter(
             "in",
             "+1 514-555-0142",
@@ -54,9 +52,7 @@ class TestJournal(unittest.TestCase):
         self.assertEqual(len(conversations[0][1]), 2)
 
     def test_le_fil_va_du_plus_ancien_au_plus_recent(self):
-        journal.ajouter(
-            "in", "5145550142", "hier", "2026-09-17T09:00:00", self.fichier
-        )
+        journal.ajouter("in", "5145550142", "hier", "2026-09-17T09:00:00", self.fichier)
         journal.ajouter(
             "out",
             "5145550142",
@@ -65,20 +61,15 @@ class TestJournal(unittest.TestCase):
             self.fichier,
         )
         _numero, messages = journal.par_correspondant(self.fichier)[0]
-        self.assertEqual(
-            [m["texte"] for m in messages], ["hier", "aujourd'hui"]
-        )
+        self.assertEqual([m["texte"] for m in messages], ["hier", "aujourd'hui"])
 
     def test_la_conversation_la_plus_recente_vient_en_tete(self):
         journal.ajouter(
             "in", "5145550142", "vieux", "2026-09-17T09:00:00", self.fichier
         )
-        journal.ajouter(
-            "in", "5145550199", "neuf", "2026-09-18T10:00:00", self.fichier
-        )
+        journal.ajouter("in", "5145550199", "neuf", "2026-09-18T10:00:00", self.fichier)
         premiers = [
-            journal.cle_numero(n)
-            for n, _m in journal.par_correspondant(self.fichier)
+            journal.cle_numero(n) for n, _m in journal.par_correspondant(self.fichier)
         ]
         self.assertEqual(premiers[0], "15145550199")
 
@@ -114,9 +105,7 @@ class TestJournal(unittest.TestCase):
 
     def test_une_ligne_illisible_ne_coute_que_son_message(self):
         """Une ecriture interrompue ne doit pas emporter tout l'historique."""
-        journal.ajouter(
-            "in", "5145550142", "bon", "2026-09-18T10:00:00", self.fichier
-        )
+        journal.ajouter("in", "5145550142", "bon", "2026-09-18T10:00:00", self.fichier)
         with open(self.fichier, "a", encoding="utf-8") as flux:
             flux.write('{"sens": "in", tronque\n')
         self.assertEqual(len(journal.lister(self.fichier)), 1)
@@ -133,9 +122,7 @@ class TestJournal(unittest.TestCase):
         self.assertEqual(oct(os.stat(self.fichier).st_mode)[-3:], "600")
 
     def test_le_journal_vit_sous_private(self):
-        self.assertTrue(
-            journal.chemin().endswith("private/sms/historique.jsonl")
-        )
+        self.assertTrue(journal.chemin().endswith("private/sms/historique.jsonl"))
 
     def test_le_sens_vient_de_l_etat_du_modem(self):
         journal.fusionner_du_modem(
@@ -154,9 +141,7 @@ class TestJournal(unittest.TestCase):
 
     def test_un_message_sans_numero_est_ignore(self):
         """Sans numero, il n'appartient a aucun fil."""
-        journal.fusionner_du_modem(
-            [{"numero": "", "texte": "orphelin"}], self.fichier
-        )
+        journal.fusionner_du_modem([{"numero": "", "texte": "orphelin"}], self.fichier)
         self.assertEqual(journal.lister(self.fichier), [])
 
 

@@ -38,9 +38,7 @@ import sys
 
 import click
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.git import (  # noqa: E402
@@ -65,9 +63,7 @@ PYTHON_ERPLIBRE = "./.venv.erplibre/bin/python"
 FREEZE_SCRIPT = "script/git/git_freeze_manifest.py"
 # Le manifeste que git-repo lit, produit par la fusion des fichiers de
 # `manifest/`. Ses « revision » disent ce que le checkout suit réellement.
-MANIFESTE_LOCAL = os.path.join(
-    ".repo", "local_manifests", "erplibre_manifest.xml"
-)
+MANIFESTE_LOCAL = os.path.join(".repo", "local_manifests", "erplibre_manifest.xml")
 
 # Les états que « repo_apply » rend, traduits en clés d'affichage. Les clés
 # du catalogue sont des phrases anglaises ; les états sont des identifiants
@@ -117,9 +113,7 @@ def etat_manifeste_local(racine=RACINE):
     except OSError:
         return None
     projets = [attrs for _, _, attrs in manifest_freeze.iter_projects(texte)]
-    epingles = [
-        p for p in projets if manifest_freeze.is_sha(p.get("revision"))
-    ]
+    epingles = [p for p in projets if manifest_freeze.is_sha(p.get("revision"))]
     return len(epingles), len(projets)
 
 
@@ -173,9 +167,7 @@ def ligne_du_gel(sources, forks, versions=()):
     """
     if not sources:
         return None
-    ligne = (
-        f"   {t('Frozen in the manifest files:')} {sources[0]}/{sources[1]}"
-    )
+    ligne = f"   {t('Frozen in the manifest files:')} {sources[0]}/{sources[1]}"
     if len(versions) > 1:
         ligne += f" (Odoo {', '.join(versions)})"
     if forks:
@@ -419,9 +411,7 @@ class GitRepoMenuMixin:
         print()
         print(repo_pull.render_diagnostic(donnees, colour=True))
         if code or not (
-            donnees["plan"]
-            or donnees["plan_superficiel"]
-            or donnees["plan_nouveaux"]
+            donnees["plan"] or donnees["plan_superficiel"] or donnees["plan_nouveaux"]
         ):
             print(f"\n↩️  {t('Nothing to pull: nothing to confirm.')}")
             return 0
@@ -433,9 +423,7 @@ class GitRepoMenuMixin:
             print(f"⚠️  {avis}")
             for chemin in donnees["plan_superficiel"]:
                 print(f"     {chemin}")
-            reponse = input(
-                f"💬 {t('Deepen the shallow clones (network)? (y/N): ')}"
-            )
+            reponse = input(f"💬 {t('Deepen the shallow clones (network)? (y/N): ')}")
             approfondir = reponse.strip().lower() in oui
         cloner = False
         if donnees["plan_nouveaux"]:
@@ -488,9 +476,7 @@ class GitRepoMenuMixin:
             attendus_clone=donnees["plan_nouveaux"] if cloner else (),
         )
         if code == repo_pull.EXIT_PLAN_CHANGE:
-            avis = t(
-                "The remote moved since the dry run: nothing was written."
-            )
+            avis = t("The remote moved since the dry run: nothing was written.")
             print(f"⚠  {avis}")
             return 0
         print(repo_pull.render_passe(charge, colour=True))
@@ -504,13 +490,8 @@ class GitRepoMenuMixin:
                 "Install the Python dependencies now"
                 " (poetry install --no-root)? (y/N): "
             )
-            plus_tard = (
-                f"     {commande} --install-deps --confirm {version}"
-                + (
-                    f" --pass {charge['horodatage']}"
-                    if charge.get("horodatage")
-                    else ""
-                )
+            plus_tard = f"     {commande} --install-deps --confirm {version}" + (
+                f" --pass {charge['horodatage']}" if charge.get("horodatage") else ""
             )
             if input(f"💬 {question}").strip().lower() in oui:
                 resultat, code_deps = repo_pull.installer_dependances(
@@ -529,9 +510,7 @@ class GitRepoMenuMixin:
                         print(f"   {t('Log:')} {journal}")
                     print(f"   {t('To retry:')}")
                     print(plus_tard)
-                    print(
-                        f"   {t('The server can also restart without installing.')}"
-                    )
+                    print(f"   {t('The server can also restart without installing.')}")
                 else:
                     print(f"✅ {t('The Python dependencies are installed.')}")
             else:
@@ -543,15 +522,9 @@ class GitRepoMenuMixin:
                 continue
             designation = f"{res['chemin']}={res['sauvegarde']}"
             print(f"   {res['chemin']} — {t('To restore:')}")
-            print(
-                f"     {commande} --restore-backup {designation}"
-                f" --confirm {version}"
-            )
+            print(f"     {commande} --restore-backup {designation} --confirm {version}")
             print(f"   {t('To delete:')}")
-            print(
-                f"     {commande} --delete-backup {designation}"
-                f" --confirm {version}"
-            )
+            print(f"     {commande} --delete-backup {designation} --confirm {version}")
         return len(
             [
                 r
@@ -580,9 +553,7 @@ class GitRepoMenuMixin:
         versions = repo_upgrade.versions_installees(RACINE)
         if not versions:
             versions = [repo_upgrade.version_active(RACINE) or "?"]
-        print(
-            f"🌐 {t('Add the upstream remotes')} — Odoo {', '.join(versions)}"
-        )
+        print(f"🌐 {t('Add the upstream remotes')} — Odoo {', '.join(versions)}")
         print(f"   {t('Querying each upstream, this takes a few seconds.')}")
         recuperes = 0
         for version in versions:
@@ -610,9 +581,7 @@ class GitRepoMenuMixin:
         print(repo_upgrade.render_diagnostic(lst, version, colour=True))
         lst = self._git_repo_approfondir(lst, version)
         a_decider = [
-            x
-            for x in lst
-            if x["verdict"] in ("a_rebaser", "en_conflit", "absorbe")
+            x for x in lst if x["verdict"] in ("a_rebaser", "en_conflit", "absorbe")
         ]
         return len(a_decider)
 
@@ -643,17 +612,14 @@ class GitRepoMenuMixin:
             # sans ce chiffre, le long silence du fetch passe pour un blocage.
             poids = (
                 f" — {t('Odoo core: about 4 GiB to download')}"
-                if repo_upgrade.prefixes_module(x)
-                == repo_stats.PREFIXES_ODOO_CORE
+                if repo_upgrade.prefixes_module(x) == repo_stats.PREFIXES_ODOO_CORE
                 else ""
             )
             print(
                 f"     {x['chemin']} ({x['revision']} ·"
                 f" {amont['remote']}/{amont['branche']}){poids}"
             )
-        reponse = input(
-            f"💬 {t('Deepen the shallow clones (network)? (y/N): ')}"
-        )
+        reponse = input(f"💬 {t('Deepen the shallow clones (network)? (y/N): ')}")
         if reponse.strip().lower() not in ("o", "oui", "y", "yes"):
             print(f"↩️  {t('Not deepened: these forks stay out of it.')}")
             return lst
@@ -694,9 +660,7 @@ class GitRepoMenuMixin:
         print()
         print(repo_upgrade.render(lst, True, colour=True))
         self._git_repo_parcourir_forks(lst)
-        return len(
-            [x for x in lst if x["etat"] in repo_upgrade.ETATS_A_CORRIGER]
-        )
+        return len([x for x in lst if x["etat"] in repo_upgrade.ETATS_A_CORRIGER])
 
     def _git_repo_parcourir_forks(self, forks):
         """La table des forks qui portent un commit gelé ET une base amont
@@ -719,10 +683,7 @@ class GitRepoMenuMixin:
                 fin = f"⚠ {lg['motif']}"
             else:
                 fin = f"+{lg['nos']} {t('ours')}"
-            print(
-                f"  {numero:>3}  {lg['chemin'] or '':<{largeur}}"
-                f"  {plage}  {fin}"
-            )
+            print(f"  {numero:>3}  {lg['chemin'] or '':<{largeur}}  {plage}  {fin}")
         if all(lg["motif"] for lg in lignes):
             return
         while True:
@@ -769,9 +730,7 @@ class GitRepoMenuMixin:
         print()
         print(repo_upgrade.render_diagnostic(lst, version, colour=True))
         lst = self._git_repo_approfondir(lst, version)
-        a_faire = [
-            x for x in lst if x["verdict"] in repo_apply.VERDICTS_A_APPLIQUER
-        ]
+        a_faire = [x for x in lst if x["verdict"] in repo_apply.VERDICTS_A_APPLIQUER]
         if not a_faire:
             print(f"\n↩️  {t('Nothing to upgrade: nothing to confirm.')}")
             return 0
@@ -783,14 +742,8 @@ class GitRepoMenuMixin:
             f" {t('A dated branch is created; the current one stays.')}"
         )
         for x in a_faire:
-            branche = repo_apply.nom_branche(
-                x.get("revision") or "HEAD", horodatage
-            )
-            avance = (
-                f" ({t('fast-forward')})"
-                if x["verdict"] == "en_retard"
-                else ""
-            )
+            branche = repo_apply.nom_branche(x.get("revision") or "HEAD", horodatage)
+            avance = f" ({t('fast-forward')})" if x["verdict"] == "en_retard" else ""
             print(f"     {x['chemin']} → {branche}{avance}")
         print(f"   {t('Nothing is pushed.')}")
         reponse = input(f"💬 {t('Apply the upgrade? (y/N): ')}")
@@ -805,9 +758,7 @@ class GitRepoMenuMixin:
         )
         self._git_repo_resume_passe(resultats)
         print(f"   {t('Pass recorded in')} {dossier}")
-        return len(
-            [r for r in resultats if r["etat"] in repo_apply.ETATS_PUBLIABLES]
-        )
+        return len([r for r in resultats if r["etat"] in repo_apply.ETATS_PUBLIABLES])
 
     def _git_repo_resume_passe(self, resultats):
         """Une ligne par état, et la façon de reprendre ce qui a buté."""
@@ -816,10 +767,7 @@ class GitRepoMenuMixin:
             par_etat.setdefault(res["etat"], []).append(res)
         rebases = len(par_etat.get("rebase", []))
         conflits = par_etat.get("conflit", [])
-        ligne = (
-            f"✅ {decompte(rebases, 'rebase')}"
-            f" · {len(conflits)} {t('conflicting')}"
-        )
+        ligne = f"✅ {decompte(rebases, 'rebase')} · {len(conflits)} {t('conflicting')}"
         for etat in ("avance", "publie"):
             if par_etat.get(etat):
                 ligne += f" · {decompte(len(par_etat[etat]), etat)}"
@@ -833,9 +781,7 @@ class GitRepoMenuMixin:
                     ligne += f" — {t('put back on its start commit')}"
                 print(ligne)
                 if res.get("restaure") is False:
-                    print(
-                        f"      {t('could not be put back on its start commit')}"
-                    )
+                    print(f"      {t('could not be put back on its start commit')}")
                     for x in (res.get("sortie") or "").splitlines()[-1:]:
                         print(f"      {x}")
         if conflits:
@@ -859,10 +805,7 @@ class GitRepoMenuMixin:
         for res in passe["resultats"]:
             if res["etat"] == "ignore":
                 continue
-            ligne = (
-                f"   {res['chemin']:44s}"
-                f" {t(ETATS.get(res['etat'], res['etat']))}"
-            )
+            ligne = f"   {res['chemin']:44s} {t(ETATS.get(res['etat'], res['etat']))}"
             if res.get("branche"):
                 ligne += f"  [{res['branche']}]"
             print(ligne)
@@ -888,9 +831,7 @@ class GitRepoMenuMixin:
             file_attente = [
                 res
                 for res in passe["resultats"]
-                if repo_apply.rebase_en_cours(
-                    os.path.join(RACINE, res["chemin"])
-                )
+                if repo_apply.rebase_en_cours(os.path.join(RACINE, res["chemin"]))
             ]
             if not file_attente:
                 print(f"✅ {t('No repository is left in conflict.')}")
@@ -904,9 +845,7 @@ class GitRepoMenuMixin:
                     f"  [{i}] {res['chemin']} — {len(fichiers)} "
                     f"{t('conflicting files')}"
                 )
-            choix = input(
-                f"💬 {t('Repository number (empty to go back): ')}"
-            ).strip()
+            choix = input(f"💬 {t('Repository number (empty to go back): ')}").strip()
             if not choix:
                 return len(file_attente)
             try:
@@ -994,9 +933,7 @@ class GitRepoMenuMixin:
     def _git_repo_reconcilier(self, passe):
         """Aligne `passe` sur l'état réel des dépôts, voir
         `repo_apply.reconcilier_passe`, et dit ce qui a changé ou non."""
-        for res, avant, apres in repo_apply.reconcilier_passe(
-            passe, racine=RACINE
-        ):
+        for res, avant, apres in repo_apply.reconcilier_passe(passe, racine=RACINE):
             if apres:
                 print(
                     f"   🔁 {res['chemin']}: {t(ETATS.get(avant, avant))}"
@@ -1060,12 +997,8 @@ class GitRepoMenuMixin:
                 publies.append(res["chemin"])
         print(f"\n✅ {decompte(len(publies), 'publie')}")
         if publies:
-            print(
-                f"   {t('The manifest still holds the old frozen commits.')}"
-            )
-            if click.confirm(
-                t("Freeze the versions again now?"), default=True
-            ):
+            print(f"   {t('The manifest still holds the old frozen commits.')}")
+            if click.confirm(t("Freeze the versions again now?"), default=True):
                 self._git_repo_geler()
             else:
                 print(f"   {t('Freeze the versions, then commit manifest/.')}")
@@ -1082,9 +1015,7 @@ class GitRepoMenuMixin:
         if plan.get("refus"):
             print(f"  ⚠  {plan['refus']}")
             return False
-        if plan["a_retenir"] and not self._git_repo_retenir(
-            chemin, plan, passe
-        ):
+        if plan["a_retenir"] and not self._git_repo_retenir(chemin, plan, passe):
             return False
         ancien = (plan["ancien"] or "—")[:12]
         genre = t("forced (lease)") if plan["force"] else t("fast-forward")
@@ -1132,13 +1063,9 @@ class GitRepoMenuMixin:
                 horodatage,
             )
         else:
-            defaut = repo_apply.nom_par_defaut_branche(
-                plan["revision"], horodatage
-            )
+            defaut = repo_apply.nom_par_defaut_branche(plan["revision"], horodatage)
         nom = click.prompt(f"  {t('Name')}", default=defaut).strip()
-        question = (
-            f"{t('Push')} {genre} {nom} ({ancien[:12]}) → {plan['remote']}?"
-        )
+        question = f"{t('Push')} {genre} {nom} ({ancien[:12]}) → {plan['remote']}?"
         if not nom or not click.confirm(question, default=False):
             print(f"  ↩️  {t('Cancelled: nothing was pushed.')}")
             return False
@@ -1226,9 +1153,7 @@ class GitRepoMenuMixin:
                 default=False,
             ):
                 script += " --upstream"
-                attente = t(
-                    "Querying each upstream, this takes a few seconds."
-                )
+                attente = t("Querying each upstream, this takes a few seconds.")
                 print(f"   {attente}")
             versions = git_freeze_manifest.honored_versions(racine=RACINE)
             toutes = len(versions) > 1 and click.confirm(
@@ -1303,9 +1228,7 @@ class GitRepoMenuMixin:
                 if e["motif"] == git_freeze_manifest.BRANCHE_ABSENTE
                 else t("fast-forward")
             )
-            print(
-                f"   ▸ {e['chemin']}: {e['branche']} → {e['remote']} · {genre}"
-            )
+            print(f"   ▸ {e['chemin']}: {e['branche']} → {e['remote']} · {genre}")
         choix = click.prompt(
             f"💬 {t('Push them? all, each or none')}",
             type=click.Choice(["all", "each", "none"]),
@@ -1364,15 +1287,10 @@ class GitRepoMenuMixin:
         """(gauche, droite) que l'on compare, ou None pour revenir."""
         print(f"  [1] 💻 {t('Committed freeze → clones (real state)')}")
         print(f"  [2] 📝 {t('Written freeze (manifest/) → clones')}")
-        print(
-            f"  [3] 🚧 {t('Committed freeze → written freeze, not committed')}"
-        )
+        print(f"  [3] 🚧 {t('Committed freeze → written freeze, not committed')}")
         print(f"  [4] ⏪ {t('Previous freeze → last freeze')}")
         print(f"  [5] 🎯 {t('Two revisions of your choice')}")
-        print(
-            "  [6] 🧮"
-            f" {t('Matrix: the ERPLibre branches and tags side by side')}"
-        )
+        print(f"  [6] 🧮 {t('Matrix: the ERPLibre branches and tags side by side')}")
         print(f"  {retour(t('Back'))}")
         choix = input("  : ").strip()
         cas = {
@@ -1429,9 +1347,7 @@ class GitRepoMenuMixin:
         """Affiche la matrice des gels : les branches et tags d'ERPLibre qui
         en portent un, le disque et les clones, ou les côtés saisis."""
         defaut = ",".join(git_freeze_diff.default_matrix_sides(RACINE))
-        cotes = click.prompt(
-            f"  {t('Sides, separated by commas')}", default=defaut
-        )
+        cotes = click.prompt(f"  {t('Sides, separated by commas')}", default=defaut)
         try:
             table = git_freeze_diff.matrix(
                 RACINE, [c.strip() for c in cotes.split(",") if c.strip()]
@@ -1492,9 +1408,7 @@ class GitRepoMenuMixin:
             print(f"  s N 📊 {t('Full diffstat of project N')}")
             print(f"  b N 🌿 {t('Graph of project N with its branches')}")
             print(f"  g   🗂  {t('Next grouping: file type, module, folder')}")
-            print(
-                f"  f   📥 {t('Refresh: branches, tags and missing commits')}"
-            )
+            print(f"  f   📥 {t('Refresh: branches, tags and missing commits')}")
             print(f"  w   🌳 {t('Open an old commit in a git worktree')}")
             print(f"  {bleu_poudre('⏎   ' + t('Back'))}")
             choix = input("  : ").strip().lower()
@@ -1523,14 +1437,8 @@ class GitRepoMenuMixin:
                 print(f"  📥 {t('Refreshing the clones, in parallel.')}")
                 restes = git_freeze_diff.fetch_missing(RACINE, rapport["rows"])
                 for chemin, shas in sorted(restes.items()):
-                    print(
-                        f"⚠  {t('Still missing:')} {chemin} {', '.join(shas)}"
-                    )
-                print(
-                    "\n".join(
-                        git_freeze_diff.render_summary(rapport, menu=True)
-                    )
-                )
+                    print(f"⚠  {t('Still missing:')} {chemin} {', '.join(shas)}")
+                print("\n".join(git_freeze_diff.render_summary(rapport, menu=True)))
             elif choix == "w":
                 print("\n".join(git_freeze_diff.render_tip(rapport)))
             else:

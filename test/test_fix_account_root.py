@@ -52,9 +52,7 @@ class Base(unittest.TestCase):
         subprocess.run(["dropdb", "--if-exists", BASE], capture_output=True)
         done = subprocess.run(["createdb", BASE], capture_output=True)
         if done.returncode:
-            raise unittest.SkipTest(
-                "createdb refusé : " + done.stderr.decode()
-            )
+            raise unittest.SkipTest("createdb refusé : " + done.stderr.decode())
 
     @classmethod
     def tearDownClass(cls):
@@ -87,9 +85,7 @@ class Base(unittest.TestCase):
 
     def vue_presente(self):
         return (
-            self.lire(
-                "SELECT (to_regclass('public.account_root') IS NOT NULL)::text"
-            )
+            self.lire("SELECT (to_regclass('public.account_root') IS NOT NULL)::text")
             == "true"
         )
 
@@ -157,8 +153,7 @@ class TestWhatItRefusesToTouch(Base):
         self.sql(
             "CREATE TABLE account_account ("
             " id serial PRIMARY KEY, code varchar, code_store jsonb)",
-            "CREATE VIEW account_root AS SELECT id, code_store"
-            " FROM account_account",
+            "CREATE VIEW account_root AS SELECT id, code_store FROM account_account",
         )
         code, err = self.appliquer()
         self.assertEqual(0, code)
@@ -178,17 +173,14 @@ class TestWhatItRefusesToTouch(Base):
     def test_a_table_named_account_root_is_never_dropped(self):
         # relkind = 'v' : une TABLE de ce nom porterait des données.
         self.sql(
-            "CREATE TABLE account_account ("
-            " id serial PRIMARY KEY, code varchar)",
+            "CREATE TABLE account_account ( id serial PRIMARY KEY, code varchar)",
             "CREATE TABLE account_root (id int, name varchar)",
         )
         code, _err = self.appliquer()
         self.assertEqual(0, code)
         self.assertEqual(
             "r",
-            self.lire(
-                "SELECT relkind FROM pg_class WHERE relname = 'account_root'"
-            ),
+            self.lire("SELECT relkind FROM pg_class WHERE relname = 'account_root'"),
         )
 
     def test_a_database_without_account_stays_silent(self):
@@ -217,9 +209,7 @@ class TestItNeverTouchesTheColumns(unittest.TestCase):
         with io.open(FIX, encoding="utf-8") as handle:
             source = handle.read()
         return "\n".join(
-            ligne
-            for ligne in source.split("\n")
-            if not ligne.strip().startswith("--")
+            ligne for ligne in source.split("\n") if not ligne.strip().startswith("--")
         )
 
     def test_the_file_carries_no_drop_column(self):

@@ -58,9 +58,7 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.git import (  # noqa: E402
@@ -373,9 +371,7 @@ def branches_a_publier(odoo_version=None, toutes_versions=False):
         else freeze_sources(odoo_version)
     )
     lus = list(dict.fromkeys(default_sources() + portee))
-    _, ecartees = plan_branches(
-        read_sources(lus), read_default(lus), ecrits=portee
-    )
+    _, ecartees = plan_branches(read_sources(lus), read_default(lus), ecrits=portee)
     return sorted(
         (e for e in ecartees if e["motif"] in A_PUBLIER),
         key=lambda e: e["chemin"],
@@ -402,9 +398,7 @@ def read_sources(sources):
         with open(fichier) as fh:
             texte = fh.read()
         for _, _, attrs in manifest_freeze.iter_projects(texte):
-            cle = manifest_freeze.project_key(
-                attrs.get("name"), attrs.get("path")
-            )
+            cle = manifest_freeze.project_key(attrs.get("name"), attrs.get("path"))
             definitions.setdefault(cle, []).append((fichier, attrs))
     return definitions
 
@@ -415,11 +409,7 @@ def default_sources():
     `freeze_sources`, et ne le fait pas lire deux fois."""
     from script.git.git_merge_repo_manifest import default_input_paths
 
-    chemins = [
-        os.path.normpath(p)
-        for p in default_input_paths()
-        if p.endswith(".xml")
-    ]
+    chemins = [os.path.normpath(p) for p in default_input_paths() if p.endswith(".xml")]
     return list(dict.fromkeys(chemins))
 
 
@@ -521,9 +511,7 @@ def freeze_sources(odoo_version=None):
 
 # Le nom d'un manifeste propre à une version d'Odoo : le principal, son
 # fragment _dev et ses modules extra.
-_VERSION_MANIFEST = re.compile(
-    r"git_manifest_(extra_)?odoo\d+\.\d+(_dev)?\.xml"
-)
+_VERSION_MANIFEST = re.compile(r"git_manifest_(extra_)?odoo\d+\.\d+(_dev)?\.xml")
 
 
 def common_sources(racine=""):
@@ -550,9 +538,7 @@ def honored_freeze_sources(odoo_version=None):
     fichiers = freeze_sources(versions[0]) if versions else []
     for version in versions[1:]:
         # La fusion ne lit les modules extra que de la version active.
-        extra = os.path.join(
-            "manifest", f"git_manifest_extra_odoo{version}.xml"
-        )
+        extra = os.path.join("manifest", f"git_manifest_extra_odoo{version}.xml")
         fichiers += [f for f in freeze_sources(version) if f != extra]
     return list(dict.fromkeys(fichiers))
 
@@ -568,9 +554,7 @@ def honored_sources(odoo_version=None):
     pour chaque version. Le gel de tout autre fichier, privé compris, reste
     ignoré.
     """
-    return list(
-        dict.fromkeys(honored_freeze_sources(odoo_version) + common_sources())
-    )
+    return list(dict.fromkeys(honored_freeze_sources(odoo_version) + common_sources()))
 
 
 def unfreeze_sources():
@@ -581,15 +565,11 @@ def unfreeze_sources():
     plus, doit pouvoir être dégelé après coup.
     """
     prives = glob.glob(
-        os.path.join(
-            PRIVATE_MANIFEST_DIR, PRIVATE_MANIFEST.format(version="*")
-        )
+        os.path.join(PRIVATE_MANIFEST_DIR, PRIVATE_MANIFEST.format(version="*"))
     )
     return list(
         dict.fromkeys(
-            sorted(glob.glob("manifest/*.xml"))
-            + sorted(prives)
-            + default_sources()
+            sorted(glob.glob("manifest/*.xml")) + sorted(prives) + default_sources()
         )
     )
 
@@ -655,17 +635,13 @@ def read_remotes(sources):
 def _bases(chemin, sha, cible="FETCH_HEAD"):
     """Les bases de fusion de `sha` et de `cible` (FETCH_HEAD par défaut),
     triées ; [] si aucune."""
-    out, _err, code = repo_upgrade.git(
-        ["merge-base", "--all", sha, cible], chemin
-    )
+    out, _err, code = repo_upgrade.git(["merge-base", "--all", sha, cible], chemin)
     return sorted(out.split()) if code == 0 else []
 
 
 def _compter(chemin, intervalle):
     """Le nombre de commits de `intervalle` (« a..b »), ou None."""
-    out, _err, code = repo_upgrade.git(
-        ["rev-list", "--count", intervalle], chemin
-    )
+    out, _err, code = repo_upgrade.git(["rev-list", "--count", intervalle], chemin)
     return int(out) if code == 0 and out.strip().isdigit() else None
 
 
@@ -688,9 +664,7 @@ def _frontieres(chemin):
     désigne, chemin relatif au clone. Un clone approfondi jusqu'à sa racine
     n'a plus ce fichier : l'ensemble est alors vide.
     """
-    out, _err, code = repo_upgrade.git(
-        ["rev-parse", "--git-path", "shallow"], chemin
-    )
+    out, _err, code = repo_upgrade.git(["rev-parse", "--git-path", "shallow"], chemin)
     if code or not out.strip():
         return None
     fichier = os.path.join(chemin, out.strip())
@@ -809,9 +783,7 @@ def base_amont(chemin, sha, amont, remote=None, ref=None):
         constat["motif"] = "no upstream branch"
         return constat
     if repo_upgrade.est_superficiel(chemin):
-        bases = _bases_superficiel(
-            chemin, sha, amont, remote, ref or sha, constat
-        )
+        bases = _bases_superficiel(chemin, sha, amont, remote, ref or sha, constat)
         if constat["motif"]:
             return constat
     elif repo_upgrade.recuperer_amont(chemin, amont["url"], amont["branche"]):
@@ -896,10 +868,7 @@ def print_upstream(constats):
             ligne += f" (shallow, deepened to {k['profondeur']})"
         print(ligne)
     sans = sorted((c, k["motif"]) for c, k in constats.items() if k["motif"])
-    print(
-        f"Upstream: {len(trouves)} bases found, {len(sans)} forks without"
-        " base."
-    )
+    print(f"Upstream: {len(trouves)} bases found, {len(sans)} forks without base.")
     if sans:
         print(f"WARNING: no upstream base: {len(sans)}")
         for cle, motif in sans:
@@ -976,8 +945,7 @@ def main(argv=None):
     # d'abord ramené à cette racine.
     if config.source:
         config.source = [
-            os.path.relpath(os.path.abspath(s), new_path)
-            for s in config.source
+            os.path.relpath(os.path.abspath(s), new_path) for s in config.source
         ]
     os.chdir(new_path)
     verbe = "would change" if config.dry_run else "changed"
@@ -1003,9 +971,7 @@ def main(argv=None):
     # version active et des versions installées. Par défaut, seule l'active
     # s'écrit ; --all-versions y ajoute les installées.
     portee = honored_freeze_sources()
-    ecrits = config.source or (
-        portee if config.all_versions else freeze_sources()
-    )
+    ecrits = config.source or (portee if config.all_versions else freeze_sources())
     dehors = [f for f in ecrits if f not in portee]
     if dehors:
         # La fusion n'appliquerait pas un gel écrit ailleurs.

@@ -77,9 +77,7 @@ def config():
 def configure():
     c = config()
     return bool(
-        c.get("VOIP_TRUNK")
-        and c.get("VOIP_USER")
-        and c.get("mot_de_passe_pose")
+        c.get("VOIP_TRUNK") and c.get("VOIP_USER") and c.get("mot_de_passe_pose")
     )
 
 
@@ -130,9 +128,7 @@ def appeler(numero, annonce=None, verbeux=True, transport="modem"):
     # Passe par commande_appel : c'est elle qui sait qu'un processus prive du
     # groupe du port doit etre relance par « sg ». La reconstruire ici
     # donnerait une commande AFFICHEE differente de la commande LANCEE.
-    args = commande_appel(
-        numero, annonce, transport=transport, verbeux=verbeux
-    )
+    args = commande_appel(numero, annonce, transport=transport, verbeux=verbeux)
     try:
         r = subprocess.run(
             args,
@@ -493,9 +489,7 @@ class PiloteAppel:
         « 1 pour ecouter ». Les caracteres hors clavier telephonique sont
         ecartes ICI, avant de partir : le binaire les refuserait en bloc.
         """
-        propres = "".join(
-            c for c in str(touches).upper() if c in "0123456789*#ABCD"
-        )
+        propres = "".join(c for c in str(touches).upper() if c in "0123456789*#ABCD")
         if not propres:
             return False
         return self.commander("touches " + propres)

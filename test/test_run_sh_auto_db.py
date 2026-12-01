@@ -67,9 +67,7 @@ SONDE_CASSEE = BOUCHON % (
 class Banc:
     """Un dépôt jetable : run.sh ne fait aucun `cd` et résout tout du cwd."""
 
-    def __init__(
-        self, bouchon=TROIS_BASES, config="[options]\ndb_name = False\n"
-    ):
+    def __init__(self, bouchon=TROIS_BASES, config="[options]\ndb_name = False\n"):
         self.dossier = tempfile.mkdtemp(prefix="el_run_sh_")
         chemin = pathlib.Path(self.dossier)
         (chemin / "script" / "database").mkdir(parents=True)
@@ -193,17 +191,13 @@ class TestTheScriptsAreValid(unittest.TestCase):
 
     def test_the_library_announces_itself_sourceable(self):
         # Convention du dépôt : lib_pip_provider.sh, lib_python_provider.sh.
-        self.assertIn(
-            "Bibliothèque SOURÇABLE", LIB.read_text(encoding="utf-8")
-        )
+        self.assertIn("Bibliothèque SOURÇABLE", LIB.read_text(encoding="utf-8"))
 
     def test_the_library_sets_no_shell_option(self):
         # Une bibliothèque sourcée imposerait ses options à run.sh, qui lit
         # $ODOO_MODE_TEST sans valeur par défaut : `set -u` le tuerait.
         for ligne in LIB.read_text(encoding="utf-8").splitlines():
-            self.assertFalse(
-                ligne.strip().startswith("set -"), f"« {ligne.strip()} »"
-            )
+            self.assertFalse(ligne.strip().startswith("set -"), f"« {ligne.strip()} »")
 
 
 class TestNothingHappensWhereNobodyAsked(BancTest):
@@ -226,9 +220,7 @@ class TestNothingHappensWhereNobodyAsked(BancTest):
         # mémoire viennent de config.conf, et aucune option de la ligne de
         # commande ne vient les écraser.
         res = self.banc.lancer()
-        self.assertEqual(
-            "ARGS:[-c][./config.conf]", res.stdout.strip(), res.stderr
-        )
+        self.assertEqual("ARGS:[-c][./config.conf]", res.stdout.strip(), res.stderr)
 
     def test_dev_mode_lifts_the_limits_and_keeps_http(self):
         # dev.sh : HTTP actif et workers de config.conf, contrairement à
@@ -268,9 +260,7 @@ class TestNothingHappensWhereNobodyAsked(BancTest):
     def test_the_test_mode_branch_behaves_the_same(self):
         res = self.banc.lancer(env={"ODOO_MODE_TEST": "true"})
         self.assertIn("[--test-enable]", res.stdout, res.stderr)
-        self.assertIn(
-            "[--limit-memory-hard=0][--limit-memory-soft=0]", res.stdout
-        )
+        self.assertIn("[--limit-memory-hard=0][--limit-memory-soft=0]", res.stdout)
         self.assertNotIn("[-d]", res.stdout)
         self.assertFalse(self.banc.sonde_appelee())
 
@@ -304,9 +294,7 @@ class TestNothingHappensWhereNobodyAsked(BancTest):
                 # Rien d'ajouté : la ligne se termine sur ce que l'appelant
                 # a écrit, sans « -d » de plus derrière.
                 attendu = "".join(f"[{arg}]" for arg in forme)
-                self.assertTrue(
-                    res.stdout.strip().endswith(attendu), res.stdout
-                )
+                self.assertTrue(res.stdout.strip().endswith(attendu), res.stdout)
 
 
 class TestTheExitContractIsUnchanged(unittest.TestCase):
@@ -338,9 +326,7 @@ class TestTheExitContractIsUnchanged(unittest.TestCase):
 
 class TestTheTwoOptionsNeverReachOdoo(BancTest):
     def test_both_are_stripped(self):
-        res = self.banc.lancer(
-            "--auto-erplibre", "--no-cli-erplibre", "--workers", "0"
-        )
+        res = self.banc.lancer("--auto-erplibre", "--no-cli-erplibre", "--workers", "0")
         self.assertNotIn("auto-erplibre", res.stdout, res.stdout)
         self.assertNotIn("no-cli-erplibre", res.stdout, res.stdout)
         self.assertIn("[--workers][0]", res.stdout)
@@ -658,9 +644,7 @@ class TestTheLibraryOnItsOwn(unittest.TestCase):
         # run.sh n'ajoute « -d » que si stdout porte un nom : « Tous » doit
         # le laisser vide, et rendre son propre code — ni 0, qui lancerait
         # la sonde de réveil, ni 130, qui renoncerait.
-        res = self.bash(
-            "el_db_choose alpha zebre; echo rc=$? >&2", entree="0\n"
-        )
+        res = self.bash("el_db_choose alpha zebre; echo rc=$? >&2", entree="0\n")
         self.assertEqual("", res.stdout, res.stdout)
         self.assertIn("rc=10", res.stderr)
 

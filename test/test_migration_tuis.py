@@ -107,9 +107,7 @@ class TuiCase(unittest.TestCase):
     def setUp(self):
         from script.todo import todo_i18n
 
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
     def drive(self, app, *keys, clipboard=None):
@@ -167,9 +165,7 @@ class TestScssWhyItBreaks(TuiCase):
     def test_the_module_file_a_reset_restores_is_named(self):
         """Le fichier que la réinitialisation rend est nommé en clair."""
         text = scss_tui.render_missing(scss_finding())
-        self.assertIn(
-            "addons/demo_theme/static/src/scss/demo_primary.scss", text
-        )
+        self.assertIn("addons/demo_theme/static/src/scss/demo_primary.scss", text)
 
     def test_a_target_without_the_file_says_there_is_nothing(self):
         """Sans fichier module, l'écran dit qu'il n'y a rien à rendre."""
@@ -324,9 +320,7 @@ class TestScssRunTui(TuiCase):
             mock.patch.object(textual_setup, "ensure", return_value=True),
             mock.patch.object(scss_tui, "build_app", return_value=fake),
         ):
-            result, _out = self.run_on_terminal(
-                scss_tui.run_tui, [scss_finding()]
-            )
+            result, _out = self.run_on_terminal(scss_tui.run_tui, [scss_finding()])
         self.assertIs(result, True)
         fake.run.assert_called_once_with()
 
@@ -338,9 +332,7 @@ class TestScssRunTui(TuiCase):
             mock.patch.object(textual_setup, "ensure", return_value=False),
             mock.patch.object(scss_tui, "build_app") as build,
         ):
-            result, out = self.run_on_terminal(
-                scss_tui.run_tui, [scss_finding()]
-            )
+            result, out = self.run_on_terminal(scss_tui.run_tui, [scss_finding()])
         self.assertFalse(result)
         build.assert_not_called()
         self.assertNotIn("Run it with", out)
@@ -352,9 +344,7 @@ class TestScssRunTui(TuiCase):
             mock.patch.object(textual_setup, "in_venv", return_value=False),
             mock.patch.object(textual_setup, "ensure", return_value=False),
         ):
-            result, out = self.run_on_terminal(
-                scss_tui.run_tui, [scss_finding()]
-            )
+            result, out = self.run_on_terminal(scss_tui.run_tui, [scss_finding()])
         self.assertFalse(result)
         self.assertIn(sys.executable, out)
         self.assertIn(".venv.erplibre/bin/python3", out)
@@ -365,9 +355,7 @@ class TestScssRunTui(TuiCase):
             mock.patch.object(textual_setup, "ensure", return_value=True),
             mock.patch.object(scss_tui, "build_app", side_effect=ImportError),
         ):
-            result, out = self.run_on_terminal(
-                scss_tui.run_tui, [scss_finding()]
-            )
+            result, out = self.run_on_terminal(scss_tui.run_tui, [scss_finding()])
         self.assertFalse(result)
         self.assertIn("Textual is missing", out)
         self.assertIn(sys.executable, out)
@@ -404,25 +392,19 @@ class TestResetScreen(TuiCase):
         """La vue de départ est le diff de la ligne de commande."""
         cow, module, _broken = cow_finding()
         seen = self.drive(reset_tui.build_app([cow_finding()], "demo_db"))
-        self.assertEqual(
-            seen["content"], reset.render_diff(module, cow, indent="  ")
-        )
+        self.assertEqual(seen["content"], reset.render_diff(module, cow, indent="  "))
         self.assertIn("website=2", seen["head"])
         self.assertIn("what the copy holds", seen["head"])
 
     def test_space_shows_the_failing_children(self):
         """L'espace passe à la liste des enfants qui ne s'ancrent plus."""
-        seen = self.drive(
-            reset_tui.build_app([cow_finding()], "demo_db"), "space"
-        )
+        seen = self.drive(reset_tui.build_app([cow_finding()], "demo_db"), "space")
         self.assertEqual(seen["content"], reset.render_broken(*cow_finding()))
         self.assertIn("why it breaks", seen["head"])
 
     def test_a_copy_without_module_twin_says_there_is_nothing_to_reset(self):
         """Sans jumelle module, le diff laisse place à une phrase claire."""
-        seen = self.drive(
-            reset_tui.build_app(self.two_findings(), "demo_db"), "down"
-        )
+        seen = self.drive(reset_tui.build_app(self.two_findings(), "demo_db"), "down")
         self.assertEqual(seen["index"], 1)
         self.assertIn("No module view carries this key", seen["content"])
 
@@ -432,9 +414,7 @@ class TestResetScreen(TuiCase):
             cow_finding(),
             cow_finding(cow={"id": 4103, "key": "demo_website.other"}),
         ]
-        seen = self.drive(
-            reset_tui.build_app(findings, "demo_db"), "down", "c"
-        )
+        seen = self.drive(reset_tui.build_app(findings, "demo_db"), "down", "c")
         self.assertEqual(
             seen["copied"],
             [
@@ -471,9 +451,7 @@ class TestResetScreen(TuiCase):
         `Static` affiche « //section » : le prédicat, qui dit QUEL ancrage
         manque, est lu comme une balise et effacé.
         """
-        seen = self.drive(
-            reset_tui.build_app([cow_finding()], "demo_db"), "space"
-        )
+        seen = self.drive(reset_tui.build_app([cow_finding()], "demo_db"), "space")
         self.assertIn("//section[@id='demo_anchor']", seen["content_shown"])
 
 
@@ -534,15 +512,11 @@ class TestResetToolOpensTheScreen(TuiCase):
     def run_main(self, *argv):
         findings = [cow_finding()]
         with (
-            mock.patch.object(
-                sys, "argv", ["reset_stale_cow_views.py", *argv]
-            ),
+            mock.patch.object(sys, "argv", ["reset_stale_cow_views.py", *argv]),
             mock.patch.object(reset, "analyse", return_value=findings),
             mock.patch.object(reset, "reset") as write,
             mock.patch.object(reset, "backup") as save,
-            mock.patch.object(
-                reset_tui, "run_tui", return_value=True
-            ) as screen,
+            mock.patch.object(reset_tui, "run_tui", return_value=True) as screen,
             redirect_stdout(io.StringIO()),
         ):
             code = reset.main()
@@ -676,9 +650,7 @@ class TestDriftRunTui(TuiCase):
             mock.patch.object(textual_setup, "ensure", return_value=True),
             mock.patch.object(drift_tui, "build_app", return_value=fake),
         ):
-            result, _out = self.run_on_terminal(
-                drift_tui.run_tui, [drift_finding()]
-            )
+            result, _out = self.run_on_terminal(drift_tui.run_tui, [drift_finding()])
         self.assertIs(result, True)
         fake.run.assert_called_once_with()
 
@@ -690,9 +662,7 @@ class TestDriftRunTui(TuiCase):
             mock.patch.object(textual_setup, "ensure", return_value=False),
             mock.patch.object(drift_tui, "build_app") as build,
         ):
-            result, out = self.run_on_terminal(
-                drift_tui.run_tui, [drift_finding()]
-            )
+            result, out = self.run_on_terminal(drift_tui.run_tui, [drift_finding()])
         self.assertFalse(result)
         build.assert_not_called()
         self.assertIn(".venv.erplibre/bin/python3", out)
@@ -703,9 +673,7 @@ class TestDriftRunTui(TuiCase):
             mock.patch.object(textual_setup, "ensure", return_value=True),
             mock.patch.object(drift_tui, "build_app", side_effect=ImportError),
         ):
-            result, out = self.run_on_terminal(
-                drift_tui.run_tui, [drift_finding()]
-            )
+            result, out = self.run_on_terminal(drift_tui.run_tui, [drift_finding()])
         self.assertFalse(result)
         self.assertIn(sys.executable, out)
         self.assertIn(".venv.erplibre/bin/python3", out)

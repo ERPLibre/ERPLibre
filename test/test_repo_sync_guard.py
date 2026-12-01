@@ -75,9 +75,7 @@ class TestBranchesDatees(unittest.TestCase):
 
     def lister(self, *chemins):
         os.makedirs(os.path.join(self.racine, ".repo"), exist_ok=True)
-        with open(
-            os.path.join(self.racine, repo_sync_guard.LISTE_PROJETS), "w"
-        ) as fh:
+        with open(os.path.join(self.racine, repo_sync_guard.LISTE_PROJETS), "w") as fh:
             fh.write("".join(f"{x}\n" for x in chemins))
 
     def test_seules_les_branches_datees_sont_nommees(self):
@@ -85,9 +83,7 @@ class TestBranchesDatees(unittest.TestCase):
         self.clone("a/ordinaire")
         self.clone("a/detachee", DATEE, detache=True)
         self.clone("a/avant", AVANT)
-        self.lister(
-            "a/datee", "a/ordinaire", "a/detachee", "a/absent", "a/avant"
-        )
+        self.lister("a/datee", "a/ordinaire", "a/detachee", "a/absent", "a/avant")
         self.assertEqual(
             repo_sync_guard.branches_datees(self.racine),
             [("a/datee", DATEE), ("a/avant", AVANT)],
@@ -137,9 +133,7 @@ class TestBranchesDatees(unittest.TestCase):
         chemin = os.path.join(self.racine, repo_sync_guard.MANIFESTE_LOCAL)
         os.makedirs(os.path.dirname(chemin), exist_ok=True)
         lignes = [
-            "<project "
-            + " ".join(f'{k}="{v}"' for k, v in attrs.items())
-            + " />"
+            "<project " + " ".join(f'{k}="{v}"' for k, v in attrs.items()) + " />"
             for attrs in projets
         ]
         with open(chemin, "w") as fh:
@@ -201,9 +195,7 @@ class TestBranchesDatees(unittest.TestCase):
         self.lister("a/ordinaire")
         erreur = io.StringIO()
         with redirect_stderr(erreur):
-            self.assertEqual(
-                repo_sync_guard.main(["--racine", self.racine]), 0
-            )
+            self.assertEqual(repo_sync_guard.main(["--racine", self.racine]), 0)
         self.assertEqual(erreur.getvalue(), "")
 
 
@@ -227,14 +219,17 @@ class TestBranchements(unittest.TestCase):
 
     def test_la_synchro_de_manifest_repo_avertit_d_abord(self):
         ordre = []
-        with mock.patch.object(
-            repo_sync_guard,
-            "avertir",
-            side_effect=lambda *a, **k: ordre.append(("avertir", a)),
-        ), mock.patch.object(
-            manifest_repo,
-            "executer",
-            side_effect=lambda *a, **k: ordre.append(("executer", a)) or 0,
+        with (
+            mock.patch.object(
+                repo_sync_guard,
+                "avertir",
+                side_effect=lambda *a, **k: ordre.append(("avertir", a)),
+            ),
+            mock.patch.object(
+                manifest_repo,
+                "executer",
+                side_effect=lambda *a, **k: ordre.append(("executer", a)) or 0,
+            ),
         ):
             manifest_repo.synchroniser("/r", "odooX.0/addons/R_web")
         self.assertEqual([x[0] for x in ordre], ["avertir", "executer"], ordre)

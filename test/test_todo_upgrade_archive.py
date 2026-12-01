@@ -49,9 +49,7 @@ class ArchiveCase(unittest.TestCase):
         os.chdir(tree)
 
     def archives(self):
-        return sorted(
-            glob.glob("private/odoo/migration/*/migration_log/*.json")
-        )
+        return sorted(glob.glob("private/odoo/migration/*/migration_log/*.json"))
 
 
 class TestWhatIsKept(ArchiveCase):
@@ -65,9 +63,7 @@ class TestWhatIsKept(ArchiveCase):
     def test_the_copy_says_when_and_from_which_database(self):
         # La demande, mot pour mot : une date de la copie et le nom de la base
         # d'origine.
-        path = TodoUpgrade.archive_progression(
-            progression(), "restart_from_zero"
-        )
+        path = TodoUpgrade.archive_progression(progression(), "restart_from_zero")
         saved = json.load(open(path))
         self.assertEqual(
             saved["archived_database"], "technolibre_migration_01_neutralize"
@@ -79,9 +75,7 @@ class TestWhatIsKept(ArchiveCase):
         # Pour qu'un fichier déplacé hors de son dossier se décrive encore.
         path = TodoUpgrade.archive_progression(progression(), "x")
         name = os.path.basename(path)
-        self.assertTrue(
-            name.startswith("technolibre_migration_01_neutralize_")
-        )
+        self.assertTrue(name.startswith("technolibre_migration_01_neutralize_"))
         self.assertRegex(name, r"_\d{4}-\d{2}-\d{2}_\d{2}h\d{2}m\d{2}s\.json$")
 
     def test_it_lands_under_private_not_in_the_venv(self):
@@ -107,12 +101,8 @@ class TestWhatIsKept(ArchiveCase):
         )
         self.assertNotEqual(first, second)
         self.assertEqual(len(self.archives()), 2)
-        self.assertEqual(
-            json.load(open(first))["date_update"], "2026-08-12 01:13:23"
-        )
-        self.assertEqual(
-            json.load(open(second))["date_update"], "2026-08-12 02:00:00"
-        )
+        self.assertEqual(json.load(open(first))["date_update"], "2026-08-12 01:13:23")
+        self.assertEqual(json.load(open(second))["date_update"], "2026-08-12 02:00:00")
 
 
 class TestWhenNothingIsKept(ArchiveCase):

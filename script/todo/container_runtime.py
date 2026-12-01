@@ -364,9 +364,7 @@ def commande(fiche, args):
 # Les colonnes d'une image. Un gabarit explicite plutôt que « {{json .}} » :
 # Docker rend alors un objet par ligne et Podman un tableau, alors que ces
 # cinq champs s'écrivent pareil chez les deux.
-FORMAT_IMAGES = (
-    "{{.ID}}\t{{.Repository}}\t{{.Tag}}\t{{.Size}}\t{{.CreatedSince}}"
-)
+FORMAT_IMAGES = "{{.ID}}\t{{.Repository}}\t{{.Tag}}\t{{.Size}}\t{{.CreatedSince}}"
 
 # L'étiquette qui range un conteneur dans son projet compose. Docker Compose
 # pose la première ; podman-compose pose la seconde.
@@ -397,9 +395,7 @@ def reference_image(image):
 
 def lister_images(fiche, lanceur=lancer):
     """Les images du moteur, dans l'ordre qu'il rend, ou [] s'il se tait."""
-    code, sortie = lanceur(
-        commande(fiche, ["images", "--format", FORMAT_IMAGES])
-    )
+    code, sortie = lanceur(commande(fiche, ["images", "--format", FORMAT_IMAGES]))
     if code != 0:
         return []
     images = []
@@ -446,9 +442,7 @@ def _inspecter_conteneurs(fiche, lanceur=lancer):
         fiches.append(
             {
                 "nom": (conteneur.get("Name") or "").lstrip("/"),
-                "image": config.get("Image")
-                or conteneur.get("ImageName")
-                or "",
+                "image": config.get("Image") or conteneur.get("ImageName") or "",
                 # « sha256:abc… » chez Docker, « abc… » chez Podman.
                 "image_id": (conteneur.get("Image") or "").split(":")[-1],
                 "etat": (conteneur.get("State") or {}).get("Status", ""),

@@ -157,12 +157,8 @@ def find(database):
     lst = []
     for paire in paires:
         verdict, garder, supprimer = classify(paire)
-        octets = (
-            paire["b_size"] if supprimer == paire["b"] else paire["a_size"]
-        )
-        lst.append(
-            (verdict, paire["table"], garder, supprimer, octets or 0, paire)
-        )
+        octets = paire["b_size"] if supprimer == paire["b"] else paire["a_size"]
+        lst.append((verdict, paire["table"], garder, supprimer, octets or 0, paire))
     return sorted(lst, key=lambda x: (x[0], x[1], x[3] or ""))
 
 

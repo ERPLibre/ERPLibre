@@ -38,9 +38,7 @@ def aller_retour(test):
 
 
 class TestLaDoublure(unittest.TestCase):
-    ARGS = dict(
-        time_cost=2, memory_cost=65536, parallelism=2, hash_len=32, type=2
-    )
+    ARGS = dict(time_cost=2, memory_cost=65536, parallelism=2, hash_len=32, type=2)
 
     def test_it_is_deterministic(self):
         self.assertEqual(
@@ -50,12 +48,8 @@ class TestLaDoublure(unittest.TestCase):
 
     def test_the_key_follows_the_password_and_the_salt(self):
         cle = derivation_rapide(b"secret", b"sel", **self.ARGS)
-        self.assertNotEqual(
-            cle, derivation_rapide(b"autre", b"sel", **self.ARGS)
-        )
-        self.assertNotEqual(
-            cle, derivation_rapide(b"secret", b"sal", **self.ARGS)
-        )
+        self.assertNotEqual(cle, derivation_rapide(b"autre", b"sel", **self.ARGS))
+        self.assertNotEqual(cle, derivation_rapide(b"secret", b"sal", **self.ARGS))
         self.assertEqual(len(cle), 32)
 
     def test_a_vault_still_opens_and_refuses_a_wrong_password(self):

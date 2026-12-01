@@ -40,9 +40,7 @@ class EnAnglais(unittest.TestCase):
     """Fixe la langue des messages, et la rend à la fin du test."""
 
     def setUp(self):
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
 
@@ -73,14 +71,10 @@ class TestLeTransportHttp(unittest.TestCase):
         statut, corps = self.session.open("/my")
         self.assertEqual(statut, 200)
         self.assertEqual(corps, "<html>connexion</html>")
-        self.assertEqual(
-            self.session.last_url, BASE_URL + "/web/login?redirect=/my"
-        )
+        self.assertEqual(self.session.last_url, BASE_URL + "/web/login?redirect=/my")
         requete = self.session.opener.open.call_args.args[0]
         self.assertEqual(requete.full_url, BASE_URL + "/my")
-        self.assertEqual(
-            self.session.opener.open.call_args.kwargs, {"timeout": 60}
-        )
+        self.assertEqual(self.session.opener.open.call_args.kwargs, {"timeout": 60})
 
     def test_une_erreur_http_rend_son_statut_et_son_corps(self):
         erreur = urllib.error.HTTPError(
@@ -125,9 +119,7 @@ class TestLAppelJsonRpc(unittest.TestCase):
         session.call_kw("res.partner", "read", [[1]], {"limit": 3})
         envoi = json.loads(self.vu["data"].decode("utf-8"))
         self.assertEqual(self.vu["path"], "/web/dataset/call_kw")
-        self.assertEqual(
-            self.vu["headers"]["Content-Type"], "application/json"
-        )
+        self.assertEqual(self.vu["headers"]["Content-Type"], "application/json")
         self.assertEqual(envoi["jsonrpc"], "2.0")
         self.assertEqual(envoi["method"], "call")
         self.assertEqual(
@@ -155,9 +147,7 @@ class TestLAppelJsonRpc(unittest.TestCase):
     def test_un_corps_qui_n_est_pas_du_json_nomme_le_statut_http(self):
         resultat, erreur = self.session(502, "  Bad Gateway  ").rpc("/x", {})
         self.assertIsNone(resultat)
-        self.assertEqual(
-            erreur, {"name": "HTTP 502", "message": "Bad Gateway"}
-        )
+        self.assertEqual(erreur, {"name": "HTTP 502", "message": "Bad Gateway"})
 
     def test_une_erreur_odoo_rendue_en_200_n_est_pas_un_succes(self):
         corps = json.dumps(
@@ -257,9 +247,7 @@ class TestLaConnexionComplete(EnAnglais):
         self.assertEqual(self.envois[2][0], "/web/session/get_session_info")
 
     def test_sans_uid_c_est_un_mot_de_passe_refuse(self):
-        session = self.session(
-            self.PAGE, json.dumps({"result": {"uid": False}})
-        )
+        session = self.session(self.PAGE, json.dumps({"result": {"uid": False}}))
         ok, raison = session.log_in("demo_base", "test", "faux")
         self.assertFalse(ok)
         self.assertEqual(raison, ui.t("Wrong login or password for user"))
@@ -267,11 +255,7 @@ class TestLaConnexionComplete(EnAnglais):
 
     def test_une_erreur_de_la_question_est_rapportee_telle_quelle(self):
         info = json.dumps(
-            {
-                "error": {
-                    "data": {"name": "SessionExpired", "message": "perdue"}
-                }
-            }
+            {"error": {"data": {"name": "SessionExpired", "message": "perdue"}}}
         )
         ok, raison = self.session(self.PAGE, info).log_in("d", "test", "test")
         self.assertFalse(ok)
@@ -386,8 +370,7 @@ class TestLesPetitsAnalyseurs(unittest.TestCase):
         )
         self.assertEqual(
             ui.error_from_page(page),
-            "psycopg2.errors.UndefinedColumnError: column demo_col does not"
-            " exist",
+            "psycopg2.errors.UndefinedColumnError: column demo_col does not exist",
         )
 
     def test_les_exceptions_du_journal_sont_rendues_dans_l_ordre(self):
@@ -510,9 +493,7 @@ class TestOuvrirUneEntreeDeMenu(unittest.TestCase):
     MENU = {"name": "Devis", "action": "ir.actions.act_window,42"}
 
     def ouvrir(self, base, menu=None, limit=20):
-        return ui.check_entry(
-            base.session(), self.APP, menu or self.MENU, limit
-        )
+        return ui.check_entry(base.session(), self.APP, menu or self.MENU, limit)
 
     def test_une_page_saine_lit_ses_colonnes_et_pas_le_champ_disparu(self):
         base = FausseBase()
@@ -563,9 +544,7 @@ class TestOuvrirUneEntreeDeMenu(unittest.TestCase):
 
     def test_une_action_disparue_ou_sans_modele_n_est_pas_un_echec(self):
         for lecture in ([], [{"res_model": False}]):
-            base = FausseBase(
-                {("ir.actions.act_window", "read"): (lecture, None)}
-            )
+            base = FausseBase({("ir.actions.act_window", "read"): (lecture, None)})
             resultat = self.ouvrir(base)
             self.assertIsNone(resultat["error"])
             self.assertEqual(len(base.appels), 1)
@@ -602,9 +581,7 @@ class TestOuvrirUneEntreeDeMenu(unittest.TestCase):
             "context": "[1]",
             "limit": False,
         }
-        base = FausseBase(
-            {("ir.actions.act_window", "read"): ([action], None)}
-        )
+        base = FausseBase({("ir.actions.act_window", "read"): ([action], None)})
         resultat = self.ouvrir(base, limit=7)
         self.assertTrue(resultat["domain_ignored"])
         _m, _meth, args, kwargs = base.appel("search_read")
@@ -653,9 +630,7 @@ class TestLeParcours(EnAnglais):
 
     def test_par_defaut_une_seule_page_par_application(self):
         lst, echecs = ui.crawl(self.session((self.MENUS, None)), lst_portal=[])
-        self.assertEqual(
-            [(x["app"], x["menu"]) for x in lst], [("Ventes", "Devis")]
-        )
+        self.assertEqual([(x["app"], x["menu"]) for x in lst], [("Ventes", "Devis")])
         self.assertEqual(echecs, [])
 
     def test_tous_les_menus_remontent_a_leur_application(self):
@@ -702,9 +677,7 @@ class TestLeRapportDuPortail(EnAnglais):
 
     def test_une_action_non_ouvrable_est_comptee_a_part(self):
         texte = ui.render([self.appli(kind="ir.actions.client")], [])
-        self.assertIn(
-            "1 " + ui.t("not openable this way (client or server"), texte
-        )
+        self.assertIn("1 " + ui.t("not openable this way (client or server"), texte)
 
     def test_un_echec_montre_l_etape_et_la_premiere_ligne(self):
         item = self.appli(
@@ -740,9 +713,7 @@ class TestSeConnecterPuisParcourir(EnAnglais):
             mock.patch.object(ui, "crawl", return_value=([], [])) as crawl,
         ):
             self.assertEqual(
-                ui.run(
-                    BASE_URL, "demo_base", "test", "test", 5, True, ["/my/a"]
-                ),
+                ui.run(BASE_URL, "demo_base", "test", "test", 5, True, ["/my/a"]),
                 ([], []),
             )
         kwargs = crawl.call_args.kwargs
@@ -762,21 +733,15 @@ class TestLEtatDuCompteTest(unittest.TestCase):
         )
 
     def test_seul_present_vaut_oui(self):
-        self.assertTrue(
-            ui.user_exists("demo_base", run_psql=lambda b, s: [["1"]])
-        )
-        self.assertFalse(
-            ui.user_exists("demo_base", run_psql=lambda b, s: [["0"]])
-        )
+        self.assertTrue(ui.user_exists("demo_base", run_psql=lambda b, s: [["1"]]))
+        self.assertFalse(ui.user_exists("demo_base", run_psql=lambda b, s: [["0"]]))
         self.assertFalse(ui.user_exists("demo_base", run_psql=lambda b, s: []))
 
     def test_sans_executeur_fourni_celui_du_test_public_est_pris(self):
         with mock.patch.object(
             smoke_public_url, "run_psql", return_value=[["1"]]
         ) as psql:
-            self.assertEqual(
-                ui.user_state("demo_base", "demo_login"), "present"
-            )
+            self.assertEqual(ui.user_state("demo_base", "demo_login"), "present")
         base, sql = psql.call_args.args
         self.assertEqual(base, "demo_base")
         self.assertIn("login = 'demo_login'", sql)
@@ -788,9 +753,7 @@ class TestLEtatDuCompteTest(unittest.TestCase):
         psql échoue, et l'outil répond « inconnu » pour un compte qui
         existe. L'apostrophe n'est pas doublée."""
         vu = []
-        ui.user_state(
-            "demo_base", "o'demo", run_psql=lambda b, s: vu.append(s)
-        )
+        ui.user_state("demo_base", "o'demo", run_psql=lambda b, s: vu.append(s))
         self.assertIn("login = 'o''demo'", vu[0])
 
 
@@ -800,9 +763,7 @@ class TestLePointDEntreeDuBackOffice(EnAnglais):
     def lancer(self, etat, mismatch=None, pris=False):
         sortie = io.StringIO()
         with (
-            mock.patch.object(
-                ui, "user_state", return_value=etat
-            ) as etat_mock,
+            mock.patch.object(ui, "user_state", return_value=etat) as etat_mock,
             mock.patch.object(
                 smoke_public_url,
                 "require_matching_version",
@@ -915,30 +876,22 @@ class TestLePointDEntreeDesReglages(EnAnglais):
         self.assertIn("odoo-bin absent", texte)
 
     def test_une_erreur_du_script_est_un_echec(self):
-        code, texte = self.lancer(
-            [], rapport=rapport_conf(error="KeyError: x")
-        )
+        code, texte = self.lancer([], rapport=rapport_conf(error="KeyError: x"))
         self.assertEqual(code, 2)
         self.assertIn("KeyError: x", texte)
 
     def test_une_base_saine_rend_zero(self):
-        code, _texte = self.lancer(
-            [], rapport=rapport_conf(reconcile_before=3)
-        )
+        code, _texte = self.lancer([], rapport=rapport_conf(reconcile_before=3))
         self.assertEqual(code, 0)
 
     def test_un_manque_sans_apply_rend_un(self):
         code, texte = self.lancer([], rapport=rapport_conf())
         self.assertEqual(code, 1)
         self.assertIn(ui.t("No bank reconciliation model, for"), texte)
-        self.assertNotIn(
-            ui.t("No pricelist, and the pricelist feature is on."), texte
-        )
+        self.assertNotIn(ui.t("No pricelist, and the pricelist feature is on."), texte)
 
     def test_une_reparation_reussie_rend_zero(self):
-        code, texte = self.lancer(
-            ["--apply"], rapport=rapport_conf(reconcile_after=4)
-        )
+        code, texte = self.lancer(["--apply"], rapport=rapport_conf(reconcile_after=4))
         self.assertEqual(code, 0)
         self.assertIn(conf.t("Odoo recreated them."), texte)
 
@@ -948,9 +901,7 @@ class TestLePointDEntreeDesReglages(EnAnglais):
             rapport=rapport_conf(pricelist_before=0, pricelist_after=1),
         )
         self.assertEqual(code, 1)
-        self.assertIn(
-            conf.t("Still missing after the repair.") + " reconcile", texte
-        )
+        self.assertIn(conf.t("Still missing after the repair.") + " reconcile", texte)
         self.assertIn(conf.t("pricelists:") + " 0 → 1", texte)
         self.assertIn(conf.t("reconcile models:") + " 0 → 0", texte)
 
@@ -1005,9 +956,7 @@ class TestLePointDEntreeDms(EnAnglais):
     def test_sans_dms_il_n_y_a_rien_a_faire(self):
         code, texte = self.lancer(["--apply"], rapport={"absent": True})
         self.assertEqual(code, 0)
-        self.assertIn(
-            repair.t("No DMS in this database, nothing to repair."), texte
-        )
+        self.assertIn(repair.t("No DMS in this database, nothing to repair."), texte)
 
     def test_des_documents_invisibles_sont_a_reparer(self):
         code, _texte = self.lancer([], rapport=self.rapport())

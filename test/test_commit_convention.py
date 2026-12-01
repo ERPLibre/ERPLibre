@@ -63,9 +63,7 @@ class TestClassifyProject(unittest.TestCase):
         self.assertEqual(classify_project({"remote": "OCA"})[0], OCA)
 
     def test_fork_of_oca_by_remote_name_is_oca(self):
-        self.assertEqual(
-            classify_project({"remote": "Exemple_origin_OCA"})[0], OCA
-        )
+        self.assertEqual(classify_project({"remote": "Exemple_origin_OCA"})[0], OCA)
 
     def test_fork_of_oca_by_upstream_attribute_is_oca(self):
         attrs = {"remote": "Exemple", "fork-upstream-remote": "OCA"}
@@ -83,19 +81,13 @@ class TestClassifyUrls(unittest.TestCase):
     """Le repli sur les URL des remotes git, en HTTPS comme en SSH."""
 
     def test_odoo_organisation_is_odoo(self):
-        self.assertEqual(
-            classify_urls(["https://github.com/odoo/odoo.git"])[0], ODOO
-        )
+        self.assertEqual(classify_urls(["https://github.com/odoo/odoo.git"])[0], ODOO)
 
     def test_ocb_is_odoo(self):
-        self.assertEqual(
-            classify_urls(["git@github.com:OCA/OCB.git"])[0], ODOO
-        )
+        self.assertEqual(classify_urls(["git@github.com:OCA/OCB.git"])[0], ODOO)
 
     def test_oca_ssh_is_oca(self):
-        self.assertEqual(
-            classify_urls(["git@github.com:OCA/outils.git"])[0], OCA
-        )
+        self.assertEqual(classify_urls(["git@github.com:OCA/outils.git"])[0], OCA)
 
     def test_other_owner_is_erplibre(self):
         self.assertEqual(
@@ -114,9 +106,7 @@ class TestClassifyCheckout(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root)
         (self.root / "manifest").mkdir()
-        (self.root / "manifest" / "git_manifest_exemple.xml").write_text(
-            MANIFEST
-        )
+        (self.root / "manifest" / "git_manifest_exemple.xml").write_text(MANIFEST)
         (self.root / "manifest" / "casse.xml").write_text("<manifest>")
         _git_init(self.root)
 
@@ -143,9 +133,7 @@ class TestClassifyCheckout(unittest.TestCase):
         for relative, expected in cases.items():
             with self.subTest(relative=relative):
                 _git_init(self.root / relative)
-                self.assertEqual(
-                    classify(self.root / relative, self.root)[0], expected
-                )
+                self.assertEqual(classify(self.root / relative, self.root)[0], expected)
 
     def test_subdirectory_resolves_to_its_repository(self):
         repo = self.root / "odoo18.0/addons/OCA_outils"

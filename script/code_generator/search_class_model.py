@@ -94,8 +94,7 @@ def get_config():
         "--extract_field",
         action="store_true",
         help=(
-            "Return list of field for each model, detected. With inherit"
-            " information"
+            "Return list of field for each model, detected. With inherit information"
         ),
     )
     parser.add_argument(
@@ -123,9 +122,10 @@ def search_and_replace(
         return -1
     # find next character
     i = 1
-    while t_index_equation + i < len(f_lines) and f_lines[
-        t_index_equation + i
-    ] in (" ", "\n"):
+    while t_index_equation + i < len(f_lines) and f_lines[t_index_equation + i] in (
+        " ",
+        "\n",
+    ):
         i += 1
     if t_index_equation + i >= len(f_lines):
         # « = » ends the file: no value follows it.
@@ -142,9 +142,7 @@ def search_and_replace(
     # t_index_first_quote = f_lines.index(first_char, t_index + 1)
     t_index_second_quote = f_lines.find(first_char, t_index_equation + i)
     if t_index_second_quote == -1:
-        _logger.error(
-            f'Cannot find {search_word} = "##" in file {hooks_file_path}'
-        )
+        _logger.error(f'Cannot find {search_word} = "##" in file {hooks_file_path}')
         return -1
     t_index_third_quote = f_lines.find(second_char, t_index_second_quote + 1)
     if t_index_third_quote == -1:
@@ -222,9 +220,7 @@ def fill_search_field(ast_obj, var_name="", py_filename=""):
     elif ast_obj_type is ast.Tuple:
         result = tuple(
             [
-                fill_search_field(
-                    a, var_name=var_name, py_filename=py_filename
-                )
+                fill_search_field(a, var_name=var_name, py_filename=py_filename)
                 for a in ast_obj.elts
             ]
         )
@@ -307,8 +303,7 @@ def main():
 
                             if (
                                 lst_search_inherit_target
-                                and node.targets[0].id
-                                in lst_search_inherit_target
+                                and node.targets[0].id in lst_search_inherit_target
                             ):
                                 is_inherit = True
                                 if node.value.value in lst_model_inherit_name:
@@ -318,9 +313,7 @@ def main():
                                     )
                                 else:
                                     model_name = node.value.value
-                                    lst_model_inherit_name.append(
-                                        node.value.value
-                                    )
+                                    lst_model_inherit_name.append(node.value.value)
                             dct_fields = {}
                             if model_name:
                                 dct_model[model_name] = {
@@ -333,24 +326,18 @@ def main():
                                 type(node.value) is ast.Constant
                                 and node.value.value == model_name
                                 or type(node.value) is ast.List
-                                and model_name
-                                in [a.s for a in node.value.elts]
+                                and model_name in [a.s for a in node.value.elts]
                             ):
                                 find_children = children
-                                for sequence, node in enumerate(
-                                    find_children.body
-                                ):
+                                for sequence, node in enumerate(find_children.body):
                                     # Only fields.Xxx(...) is a field; a bare
                                     # call such as _("...") is skipped
                                     if (
                                         type(node) is ast.Assign
                                         and type(node.value) is ast.Call
-                                        and type(node.value.func)
-                                        is ast.Attribute
-                                        and type(node.value.func.value)
-                                        is ast.Name
-                                        and node.value.func.value.id
-                                        == "fields"
+                                        and type(node.value.func) is ast.Attribute
+                                        and type(node.value.func.value) is ast.Name
+                                        and node.value.func.value.id == "fields"
                                     ):
                                         var_name = node.targets[0].id
                                         d = {
@@ -379,17 +366,11 @@ def main():
                                             for (
                                                 index_arg_position,
                                                 default_arg_position,
-                                            ) in enumerate(
-                                                lst_default_arg_position
-                                            ):
-                                                if index_arg_position < len(
-                                                    lst_args
-                                                ):
-                                                    d[default_arg_position] = (
-                                                        lst_args[
-                                                            index_arg_position
-                                                        ]
-                                                    )
+                                            ) in enumerate(lst_default_arg_position):
+                                                if index_arg_position < len(lst_args):
+                                                    d[default_arg_position] = lst_args[
+                                                        index_arg_position
+                                                    ]
                                         for keyword in node.value.keywords:
                                             value = fill_search_field(
                                                 keyword.value,
@@ -424,22 +405,16 @@ def main():
 
     if config.template_dir:
         if not os.path.exists(config.template_dir):
-            _logger.error(
-                f"Path template dir {config.template_dir} not exist."
-            )
+            _logger.error(f"Path template dir {config.template_dir} not exist.")
             return -1
         hooks_file_path = os.path.join(config.template_dir, "hooks.py")
         if not os.path.exists(hooks_file_path):
-            _logger.error(
-                f"Path template hooks.py file {hooks_file_path} not exist."
-            )
+            _logger.error(f"Path template hooks.py file {hooks_file_path} not exist.")
             return -1
 
         with open(hooks_file_path, "r") as source:
             f_lines = source.read()
-            new_file_content = search_and_replace(
-                f_lines, hooks_file_path, models_name
-            )
+            new_file_content = search_and_replace(f_lines, hooks_file_path, models_name)
             if models_inherit_name and new_file_content != -1:
                 new_file_content = search_and_replace(
                     new_file_content,

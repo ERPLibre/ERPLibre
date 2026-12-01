@@ -85,8 +85,7 @@ def secrets_from_env(fields) -> dict | None:
     if os.environ.get(ENV_MARKER) != "1":
         return None
     return {
-        field: os.environ.get(f"{ENV_PREFIX}{field.upper()}", "")
-        for field in fields
+        field: os.environ.get(f"{ENV_PREFIX}{field.upper()}", "") for field in fields
     }
 
 
@@ -300,9 +299,7 @@ class VpnVault:
         return group
 
     def exists(self, title: str) -> bool:
-        return (
-            self._open().find_entries_by_title(title, first=True) is not None
-        )
+        return self._open().find_entries_by_title(title, first=True) is not None
 
 
 def redact(text: str, values) -> str:

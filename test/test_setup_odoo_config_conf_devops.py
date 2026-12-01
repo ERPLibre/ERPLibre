@@ -41,24 +41,18 @@ class TestSetupOdooConfigConfDevops(unittest.TestCase):
             "server_wide_modules = base,web,queue_job\n\n"
             "[queue_job]\nchannels = root:2,root.mail:1\n"
         )
-        self.assertEqual(
-            parser.get("queue_job", "channels"), "root:2,root.mail:1"
-        )
+        self.assertEqual(parser.get("queue_job", "channels"), "root:2,root.mail:1")
 
     def test_section_without_channels_gets_default(self):
         parser = self._run(
             "[options]\nworkers = 0\n\n[queue_job]\njobrunner_db_port = 5432\n"
         )
-        self.assertEqual(
-            parser.get("queue_job", "channels"), f"root:{os.cpu_count()}"
-        )
+        self.assertEqual(parser.get("queue_job", "channels"), f"root:{os.cpu_count()}")
         self.assertEqual(parser.get("queue_job", "jobrunner_db_port"), "5432")
 
     def test_missing_section_is_created(self):
         parser = self._run("[options]\nworkers = 4\n")
-        self.assertEqual(
-            parser.get("queue_job", "channels"), f"root:{os.cpu_count()}"
-        )
+        self.assertEqual(parser.get("queue_job", "channels"), f"root:{os.cpu_count()}")
         self.assertEqual(parser.get("options", "workers"), "0")
         self.assertEqual(
             parser.get("options", "server_wide_modules"),
@@ -82,14 +76,10 @@ class TestSetupOdooConfigConfDevops(unittest.TestCase):
             "--channel",
             "root.ms_graph:1",
         )
-        self.assertEqual(
-            parser.get("queue_job", "channels"), "root:2,root.ms_graph:1"
-        )
+        self.assertEqual(parser.get("queue_job", "channels"), "root:2,root.ms_graph:1")
 
     def test_channel_added_to_default(self):
-        parser = self._run(
-            "[options]\nworkers = 0\n", "--channel", "root.ms_graph:1"
-        )
+        parser = self._run("[options]\nworkers = 0\n", "--channel", "root.ms_graph:1")
         self.assertEqual(
             parser.get("queue_job", "channels"),
             f"root:{os.cpu_count()},root.ms_graph:1",

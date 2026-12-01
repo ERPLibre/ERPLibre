@@ -92,9 +92,7 @@ def main():
             f"./script/nginx/template_nginx_ssl_odoo_{config.odoo_version}.txt"
         )
     else:
-        template_name = (
-            f"./script/nginx/template_nginx_odoo_{config.odoo_version}.txt"
-        )
+        template_name = f"./script/nginx/template_nginx_odoo_{config.odoo_version}.txt"
     if not os.path.exists(template_name):
         raise ValueError(f"Cannot find template path '{template_name}'")
 
@@ -142,9 +140,7 @@ def main():
                 f"--email {config.admin_email} --non-interactive --agree-tos "
             )
 
-        cmd_certbot = (
-            f"sudo certbot {cmd_more_certbot_cmd}--nginx{cmd_lst_domain}"
-        )
+        cmd_certbot = f"sudo certbot {cmd_more_certbot_cmd}--nginx{cmd_lst_domain}"
         print(cmd_certbot)
         os.system(cmd_certbot)
 

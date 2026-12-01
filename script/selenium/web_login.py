@@ -7,9 +7,7 @@ import os
 import sys
 import time
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from selenium.common.exceptions import (
@@ -62,9 +60,7 @@ def fill_parser(parser):
     )
 
 
-def attendre_issue_connexion(
-    driver, page_avant, delai=DELAI_CONNEXION, pas=0.5
-):
+def attendre_issue_connexion(driver, page_avant, delai=DELAI_CONNEXION, pas=0.5):
     """Attend l'issue d'un envoi du formulaire de connexion.
 
     Rend True quand l'URL a quitté /web/login, False quand une NOUVELLE page
@@ -117,9 +113,7 @@ def run(
     """
     # Trouvez les éléments du formulaire
     courriel_input = selenium_tool.get_element(by=By.NAME, value="login")
-    mot_de_passe_input = selenium_tool.get_element(
-        by=By.NAME, value="password"
-    )
+    mot_de_passe_input = selenium_tool.get_element(by=By.NAME, value="password")
     # div_connexion_button = selenium_tool.get_element(by=By.CLASS_NAME, value="oe_login_buttons")
     connexion_button = selenium_tool.get_element(
         by=By.CSS_SELECTOR, value="[type='submit']"
@@ -139,9 +133,7 @@ def run(
     #     )
 
     # Remplissez le courriel et le mot de passe
-    email_auth = (
-        default_email_auth if default_email_auth else config.default_email_auth
-    )
+    email_auth = default_email_auth if default_email_auth else config.default_email_auth
     # L'environnement l'emporte : /proc/<pid>/cmdline est lisible par tout
     # utilisateur de la machine, /proc/<pid>/environ par son seul
     # propriétaire. Le nom de la variable, lui, n'est pas un secret.
@@ -163,19 +155,13 @@ def run(
     try:
         connexion_button.click()
     except Exception as e:
-        if (
-            'class="modal o_technical_modal show modal_shown"> obscures it'
-            in str(e)
-        ):
+        if 'class="modal o_technical_modal show modal_shown"> obscures it' in str(e):
             # Click it
             # xpath_button = "//div[hasclass('o_technical_modal')]/div/div/footer/button"
             xpath_button = (
-                "//div[contains(@class,"
-                " 'o_technical_modal')]/div/div/footer/button"
+                "//div[contains(@class, 'o_technical_modal')]/div/div/footer/button"
             )
-            error_button = selenium_tool.driver.find_element(
-                By.XPATH, xpath_button
-            )
+            error_button = selenium_tool.driver.find_element(By.XPATH, xpath_button)
             error_button.click()
 
             # Les valeurs RÉSOLUES, pas celles du config : la reprise

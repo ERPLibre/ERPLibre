@@ -23,9 +23,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-sys.path.insert(
-    0, os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.test import record_requirement_python_tests as rpt  # noqa: E402
 
@@ -180,9 +178,7 @@ class TestVerdict(unittest.TestCase):
             ),
         )
         self.assertEqual(v["resultat"], "passed")
-        self.assertEqual(
-            v["tests"], [{"nom": "TestA.test_x", "resultat": "passed"}]
-        )
+        self.assertEqual(v["tests"], [{"nom": "TestA.test_x", "resultat": "passed"}])
         self.assertEqual(v["duree"], 3.0)
         self.assertIn("passed: TestA.test_x", v["journal"])
 
@@ -319,12 +315,8 @@ class TestVerdict(unittest.TestCase):
             demarre(2, MOD_A, "TestA.test_x"),
             bilan(3, failed=1, tests=2),
         )
-        self.assertEqual(
-            verdict(f"{MOD_A}.TestA", lignes)["resultat"], "passed"
-        )
-        self.assertEqual(
-            verdict(f"{MOD_A}.TestAB", lignes)["resultat"], "failed"
-        )
+        self.assertEqual(verdict(f"{MOD_A}.TestA", lignes)["resultat"], "passed")
+        self.assertEqual(verdict(f"{MOD_A}.TestAB", lignes)["resultat"], "failed")
         self.assertEqual(
             verdict(f"{MOD_A}.TestA.test_x", lignes)["tests"],
             [{"nom": "TestA.test_x", "resultat": "passed"}],
@@ -337,12 +329,8 @@ class TestVerdict(unittest.TestCase):
             echec(2, MOD_B, "FAIL", "TestA.test_x"),
             bilan(3, failed=1, tests=2),
         )
-        self.assertEqual(
-            verdict(f"{MOD_A}.TestA.test_x", lignes)["resultat"], "passed"
-        )
-        self.assertEqual(
-            verdict(f"{MOD_B}.TestA.test_x", lignes)["resultat"], "failed"
-        )
+        self.assertEqual(verdict(f"{MOD_A}.TestA.test_x", lignes)["resultat"], "passed")
+        self.assertEqual(verdict(f"{MOD_B}.TestA.test_x", lignes)["resultat"], "failed")
 
     def test_journal_tronque(self):
         lignes = journal(demarre(1, MOD_A, "TestA.test_x"))
@@ -432,18 +420,14 @@ class TestVerdict(unittest.TestCase):
             "\x1b[1;32m" + x if "Starting TestA" in x else x
             for x in journal(demarre(1, MOD_A, "TestA.test_x"), bilan(2))
         ]
-        self.assertEqual(
-            verdict(f"{MOD_A}.TestA", lignes)["resultat"], "passed"
-        )
+        self.assertEqual(verdict(f"{MOD_A}.TestA", lignes)["resultat"], "passed")
 
     def test_trace_bornee_fin_gardee(self):
         longue = "x" * 5000 + "\nAssertionError: fin"
         bornee = rpt.borner_trace(longue)
         self.assertLessEqual(len(bornee), rpt.LIMITE_TRACE)
         self.assertTrue(bornee.endswith("AssertionError: fin"))
-        self.assertLessEqual(
-            len(rpt.tronquer("y" * 20000)), rpt.LIMITE_JOURNAL
-        )
+        self.assertLessEqual(len(rpt.tronquer("y" * 20000)), rpt.LIMITE_JOURNAL)
 
 
 class TestCodeDeSortie(unittest.TestCase):
@@ -463,9 +447,7 @@ class TestCodeDeSortie(unittest.TestCase):
         self.assertEqual(rpt.code_de_sortie([self.ligne("failed")]), 1)
         self.assertEqual(rpt.code_de_sortie([self.ligne(None)]), 2)
         self.assertEqual(rpt.code_de_sortie([]), 2)
-        self.assertEqual(
-            rpt.code_de_sortie([self.ligne("passed", remonte=False)]), 2
-        )
+        self.assertEqual(rpt.code_de_sortie([self.ligne("passed", remonte=False)]), 2)
         self.assertEqual(
             rpt.code_de_sortie(
                 [self.ligne("failed"), self.ligne(None, erreur="illisible")]
@@ -531,9 +513,7 @@ class TestBoutEnBout(unittest.TestCase):
             mock.patch.object(rpt.Rpc, "appel", side_effect=self.faux.appel),
             mock.patch("builtins.print"),
         ):
-            code = rpt.main(
-                argv, environ=self.ENV if environ is None else environ
-            )
+            code = rpt.main(argv, environ=self.ENV if environ is None else environ)
         return code
 
     def lire_rapport(self):
@@ -553,9 +533,7 @@ class TestBoutEnBout(unittest.TestCase):
         self.assertNotIn("mdp-invente-5150", json.dumps(rapport))
 
     def test_require_all_seen_ecrit_les_vues_et_sort_a_2(self):
-        self.assertEqual(
-            self.lancer("--log", self.journal, "--require_all_seen"), 2
-        )
+        self.assertEqual(self.lancer("--log", self.journal, "--require_all_seen"), 2)
         self.assertEqual(len(self.faux.ecrits), 2)
         self.assertIn("non vue", self.lire_rapport()["erreur_outil"])
 

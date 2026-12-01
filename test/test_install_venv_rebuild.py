@@ -61,9 +61,7 @@ exit 0
 
 def pose_bouchon(chemin, version):
     chemin.parent.mkdir(parents=True, exist_ok=True)
-    chemin.write_text(
-        BOUCHON.replace("__VERSION__", version), encoding="utf-8"
-    )
+    chemin.write_text(BOUCHON.replace("__VERSION__", version), encoding="utf-8")
     chemin.chmod(0o755)
 
 
@@ -113,9 +111,7 @@ class TestCeQuIlConserve(BancInstallVenv):
         venv = self.venv_factice("bon", VOULUE)
         fin = self.lance(venv)
         self.assertEqual(0, fin.returncode, fin.stdout + fin.stderr)
-        self.assertTrue(
-            (venv / "TEMOIN").exists(), "il a été rebâti pour rien"
-        )
+        self.assertTrue((venv / "TEMOIN").exists(), "il a été rebâti pour rien")
 
     def test_un_chemin_neuf_est_simplement_cree(self):
         venv = self.coin / "neuf"

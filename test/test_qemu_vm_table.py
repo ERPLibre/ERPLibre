@@ -141,9 +141,7 @@ class TestTheTable(unittest.TestCase):
         todo._qemu_domstate = lambda n: "running"
         todo._qemu_dominfo = staticmethod(lambda n: (8, 12 * 1024 * 1024))
         todo._qemu_main_disk = lambda n: "/var/lib/libvirt/images/x.qcow2"
-        todo._qemu_disk_sizes = staticmethod(
-            lambda d: (65 * (1 << 30), 62 * (1 << 30))
-        )
+        todo._qemu_disk_sizes = staticmethod(lambda d: (65 * (1 << 30), 62 * (1 << 30)))
         todo._qemu_dommemstat = staticmethod(lambda n: mem)
         todo._qemu_domain_uptime = staticmethod(lambda n: uptime)
         buf = io.StringIO()

@@ -136,17 +136,13 @@ class LaMatrice(unittest.TestCase):
         for entree in sd.MATRICE + sd.NON_SUPPORTES:
             with self.subTest(cle=sd.cle(entree)):
                 self.assertIn(entree["distro"], catalogue)
-                self.assertIn(
-                    entree["version"], catalogue[entree["distro"]][0]
-                )
+                self.assertIn(entree["version"], catalogue[entree["distro"]][0])
 
     @SANS_EXTENSION
     def test_every_expected_gnome_is_declared_by_the_extension(self):
         """Un GNOME attendu hors « shell-version » promettrait ACTIVE là où
         l'installateur rendra 2."""
-        meta = json.loads(
-            (EXTENSION / "metadata.json").read_text(encoding="utf-8")
-        )
+        meta = json.loads((EXTENSION / "metadata.json").read_text(encoding="utf-8"))
         for entree in sd.MATRICE:
             with self.subTest(cle=sd.cle(entree)):
                 self.assertIn(entree["gnome_attendu"], meta["shell-version"])
@@ -202,9 +198,7 @@ class LePlan(unittest.TestCase):
 
     def test_only_keeps_the_order_asked_for(self):
         choisis = sd.plan("fedora:44, ubuntu:24.04,fedora:44")
-        self.assertEqual(
-            [sd.cle(e) for e in choisis], ["fedora:44", "ubuntu:24.04"]
-        )
+        self.assertEqual([sd.cle(e) for e in choisis], ["fedora:44", "ubuntu:24.04"])
 
     def test_an_unknown_key_is_refused(self):
         with self.assertRaises(ValueError) as ctx:
@@ -230,9 +224,7 @@ class LaReponseDeGnomeShell(unittest.TestCase):
     def test_error(self):
         info = sd.analyser_extension_info(INFO_ERREUR)
         self.assertEqual(info["state"], 3.0)
-        self.assertEqual(
-            info["error"], "TypeError: this.foo is not a function"
-        )
+        self.assertEqual(info["error"], "TypeError: this.foo is not a function")
         self.assertFalse(sd.est_active(info))
 
     def test_out_of_date(self):
@@ -248,9 +240,7 @@ class LaReponseDeGnomeShell(unittest.TestCase):
         self.assertFalse(sd.est_active(info))
 
     def test_no_answer_at_all(self):
-        self.assertEqual(
-            sd.analyser_extension_info(""), {"state": None, "error": ""}
-        )
+        self.assertEqual(sd.analyser_extension_info(""), {"state": None, "error": ""})
         self.assertFalse(sd.est_active(None))
 
     def test_a_double_quoted_error_is_read_and_unescaped(self):
@@ -266,9 +256,7 @@ class LaReponseDeGnomeShell(unittest.TestCase):
 class LesCommandesVisentLExtension(unittest.TestCase):
     @SANS_EXTENSION
     def test_the_uuid_is_the_one_of_metadata(self):
-        meta = json.loads(
-            (EXTENSION / "metadata.json").read_text(encoding="utf-8")
-        )
+        meta = json.loads((EXTENSION / "metadata.json").read_text(encoding="utf-8"))
         self.assertEqual(sd.UUID_EXTENSION, meta["uuid"])
 
     @SANS_EXTENSION
@@ -317,9 +305,7 @@ class LesCommandesVisentLExtension(unittest.TestCase):
                     mock.patch.object(sd, "sonder", sonder),
                     mock.patch.dict(sd.DELAIS_CONTROLE, {"session": 0}),
                 ):
-                    self.assertEqual(
-                        sd.session_ouverte("vm"), (ouverte, sortie)
-                    )
+                    self.assertEqual(sd.session_ouverte("vm"), (ouverte, sortie))
                 self.assertEqual(lues, [sd.CMD_SESSION])
 
     def test_the_gnome_version_is_read(self):
@@ -335,9 +321,7 @@ class LesCommandesVisentLExtension(unittest.TestCase):
         )
         self.assertEqual(sd.raison_non_supportee("ok\n"), "")
         # Les lignes de la migration ne sont pas une raison.
-        self.assertEqual(
-            sd.raison_non_supportee("migrate: no session bus\nok\n"), ""
-        )
+        self.assertEqual(sd.raison_non_supportee("migrate: no session bus\nok\n"), "")
 
 
 class LesIndicateursNonMontes(unittest.TestCase):
@@ -380,8 +364,7 @@ class LesIndicateursNonMontes(unittest.TestCase):
         self.assertFalse(sd.journal_lu(""))
         self.assertFalse(
             sd.journal_lu(
-                "[ERPLibreHome] mount pencil failed: boom\n"
-                "[ERPLibreHome] disabled\n"
+                "[ERPLibreHome] mount pencil failed: boom\n[ERPLibreHome] disabled\n"
             )
         )
 
@@ -417,9 +400,7 @@ class LeJournalSansDroitDeLecture(unittest.TestCase):
             "esac\n"
         )
         sudo = Path(bac) / "sudo"
-        sudo.write_text(
-            '#!/bin/sh\n[ "$1" = -n ] || exit 9\nshift\nexec "$@"\n'
-        )
+        sudo.write_text('#!/bin/sh\n[ "$1" = -n ] || exit 9\nshift\nexec "$@"\n')
         for f in (journalctl, sudo):
             f.chmod(0o755)
         env = dict(
@@ -507,9 +488,7 @@ class LeJournalSansDroitDeLecture(unittest.TestCase):
         self.assertEqual(sortie.strip().splitlines(), gardees[-200:])
 
     def test_el10_expects_gnome_49(self):
-        gnomes = {
-            (e["distro"], e["version"]): e["gnome_attendu"] for e in sd.MATRICE
-        }
+        gnomes = {(e["distro"], e["version"]): e["gnome_attendu"] for e in sd.MATRICE}
         self.assertEqual(gnomes[("almalinux", "10")], "49")
         self.assertEqual(gnomes[("rocky", "10")], "49")
 
@@ -622,9 +601,7 @@ class LesEtapes(unittest.TestCase):
                 for controle in etape["controles"]:
                     self.assertIn(controle, ligne)
                 if etape["option"]:
-                    self.assertIn(
-                        "install_erplibre_home.sh " + etape["option"], ligne
-                    )
+                    self.assertIn("install_erplibre_home.sh " + etape["option"], ligne)
         self.assertIn("redémarrage", lignes[4])
         self.assertNotIn("--with-extras", " ".join(lignes))
         extras = sd.decrire_etapes(extras=True)
@@ -665,8 +642,7 @@ class LesEtapes(unittest.TestCase):
                 ('SUBSYSTEM=="usb", TAG+="uaccess"\n', ""),
                 ('ATTRS{idVendor}=="0fd9", MODE="0660"\n', ""),
                 (
-                    'SUBSYSTEM=="usb", ATTRS{idVendor}=="0fd9",'
-                    ' TAG+="uaccess"\n',
+                    'SUBSYSTEM=="usb", ATTRS{idVendor}=="0fd9", TAG+="uaccess"\n',
                     "ok",
                 ),
             ):
@@ -683,8 +659,7 @@ class LesEtapes(unittest.TestCase):
     def test_the_service_checks_name_the_unit_and_the_checkout(self):
         self.assertIn(sd.FICHIER_UNITE, sd.CMD_UNITE)
         self.assertIn(
-            '"ExecStart=\\"$HOME/git/erplibre/script/install/'
-            'erplibre_home_deck.sh\\""',
+            '"ExecStart=\\"$HOME/git/erplibre/script/install/erplibre_home_deck.sh\\""',
             sd.CMD_UNITE,
         )
         for commande in (
@@ -710,10 +685,8 @@ class LesEtapes(unittest.TestCase):
         valent, avec les trois autres preuves."""
         raison = f"[autre]\n{sd.RAISON_SAUT}\n"
         for sortie in (
-            "ActiveState=inactive\nResult=success\n"
-            "ExecMainStartTimestampMonotonic=0\n",
-            "ExecMainStartTimestampMonotonic=0\nResult=success\n"
-            "ActiveState=inactive",
+            "ActiveState=inactive\nResult=success\nExecMainStartTimestampMonotonic=0\n",
+            "ExecMainStartTimestampMonotonic=0\nResult=success\nActiveState=inactive",
             "ActiveState=inactive\nResult=exec-condition\n"
             "ExecMainStartTimestampMonotonic=0\n",
         ):
@@ -724,12 +697,9 @@ class LesEtapes(unittest.TestCase):
                 self.assertFalse(sd.condition_sautee(etat, "autre"))
                 self.assertFalse(sd.condition_sautee(etat, None))
         for sortie in (
-            "ActiveState=active\nResult=success\n"
-            "ExecMainStartTimestampMonotonic=0\n",
-            "ActiveState=failed\nResult=exit-code\n"
-            "ExecMainStartTimestampMonotonic=0\n",
-            "ActiveState=inactive\nResult=failed\n"
-            "ExecMainStartTimestampMonotonic=0\n",
+            "ActiveState=active\nResult=success\nExecMainStartTimestampMonotonic=0\n",
+            "ActiveState=failed\nResult=exit-code\nExecMainStartTimestampMonotonic=0\n",
+            "ActiveState=inactive\nResult=failed\nExecMainStartTimestampMonotonic=0\n",
             # ExecCondition sorti en 255 : un échec, même Result.
             "ActiveState=failed\nResult=exec-condition\n"
             "ExecMainStartTimestampMonotonic=0\n",
@@ -765,9 +735,7 @@ class LesEtapes(unittest.TestCase):
         lecture d'une liste qui le réclame, avec la commande qui le pose."""
         with tempfile.TemporaryDirectory() as vide:
             with mock.patch.object(sd, "EXTENSION", vide):
-                with self.assertRaisesRegex(
-                    RuntimeError, "make erplibre_home_install"
-                ):
+                with self.assertRaisesRegex(RuntimeError, "make erplibre_home_install"):
                     sd.liste_extensions("@as []")
 
     @SANS_EXTENSION
@@ -802,12 +770,8 @@ class LeServiceParti(unittest.TestCase):
         self.path = "%s:%s" % (bin_, os.environ.get("PATH", ""))
 
     def constat(self, reponse="not-found"):
-        environ = {
-            k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"
-        }
-        environ.update(
-            {"HOME": str(self.home), "PATH": self.path, "REPONSE": reponse}
-        )
+        environ = {k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"}
+        environ.update({"HOME": str(self.home), "PATH": self.path, "REPONSE": reponse})
         return subprocess.run(
             ["bash", "-c", sd.CMD_SANS_SERVICE],
             capture_output=True,
@@ -840,8 +804,7 @@ class LeServiceParti(unittest.TestCase):
 
     def test_a_dangling_wants_link_fails(self):
         self.poser(
-            ".config/systemd/user/graphical-session.target.wants/"
-            + sd.UNITE_DECK,
+            ".config/systemd/user/graphical-session.target.wants/" + sd.UNITE_DECK,
             lien="/exemple/absent",
         )
         self.assertEqual("", self.constat())
@@ -900,15 +863,9 @@ class LAutologin(unittest.TestCase):
         return dict(cp["daemon"])
 
     def test_the_file_of_each_family(self):
-        self.assertEqual(
-            sd.autologin("debian", "erplibre")[0], "/etc/gdm3/custom.conf"
-        )
-        self.assertEqual(
-            sd.autologin("rhel", "erplibre")[0], "/etc/gdm/custom.conf"
-        )
-        self.assertEqual(
-            sd.autologin("arch", "erplibre")[0], "/etc/gdm/custom.conf"
-        )
+        self.assertEqual(sd.autologin("debian", "erplibre")[0], "/etc/gdm3/custom.conf")
+        self.assertEqual(sd.autologin("rhel", "erplibre")[0], "/etc/gdm/custom.conf")
+        self.assertEqual(sd.autologin("arch", "erplibre")[0], "/etc/gdm/custom.conf")
         self.assertEqual(
             sd.autologin("suse", "erplibre")[0],
             "/etc/sysconfig/displaymanager",
@@ -966,10 +923,7 @@ class LAutologin(unittest.TestCase):
         )
 
     def test_suse_sets_its_sysconfig_key(self):
-        livre = (
-            '## Type: string\nDISPLAYMANAGER_AUTOLOGIN=""\n'
-            'DISPLAYMANAGER="gdm"\n'
-        )
+        livre = '## Type: string\nDISPLAYMANAGER_AUTOLOGIN=""\nDISPLAYMANAGER="gdm"\n'
         texte = self._jouer("suse", livre, fois=2)
         self.assertEqual(texte.count("DISPLAYMANAGER_AUTOLOGIN="), 1, texte)
         self.assertIn('DISPLAYMANAGER_AUTOLOGIN="erplibre"', texte)
@@ -1027,9 +981,7 @@ class LeVerdict(unittest.TestCase):
 
     def test_an_install_without_a_code_is_an_install_failure(self):
         ligne = sd.verdict_systeme(self.UBUNTU, None, None, "")
-        self.assertEqual(
-            (ligne["verdict"], ligne["etape"]), ("FAILED", "install")
-        )
+        self.assertEqual((ligne["verdict"], ligne["etape"]), ("FAILED", "install"))
 
     def test_exit_2_is_unsupported_with_the_reason(self):
         ligne = sd.verdict_systeme(
@@ -1042,17 +994,11 @@ class LeVerdict(unittest.TestCase):
 
     def test_exit_1_is_an_install_failure(self):
         ligne = sd.verdict_systeme(self.UBUNTU, 1, None, "")
-        self.assertEqual(
-            (ligne["verdict"], ligne["etape"]), ("FAILED", "install")
-        )
+        self.assertEqual((ligne["verdict"], ligne["etape"]), ("FAILED", "install"))
 
     def test_a_failed_check_is_named(self):
-        ligne = sd.verdict_systeme(
-            self.UBUNTU, 0, None, "46.0", echec="session"
-        )
-        self.assertEqual(
-            (ligne["verdict"], ligne["etape"]), ("FAILED", "session")
-        )
+        ligne = sd.verdict_systeme(self.UBUNTU, 0, None, "46.0", echec="session")
+        self.assertEqual((ligne["verdict"], ligne["etape"]), ("FAILED", "session"))
 
     def test_a_stage_command_or_check_is_named(self):
         """Après l'installation de la base, l'échec d'une étape porte le nom
@@ -1066,9 +1012,7 @@ class LeVerdict(unittest.TestCase):
                     "46.0",
                     echec=echec,
                 )
-                self.assertEqual(
-                    (ligne["verdict"], ligne["etape"]), ("FAILED", echec)
-                )
+                self.assertEqual((ligne["verdict"], ligne["etape"]), ("FAILED", echec))
 
     def test_an_extension_in_error_is_not_active(self):
         ligne = sd.verdict_systeme(
@@ -1089,9 +1033,7 @@ class LeVerdict(unittest.TestCase):
 class LeCodeDeSortie(unittest.TestCase):
     @staticmethod
     def _ligne(entree, verdict):
-        return dict(
-            sd.ligne_non_supportee(dict(entree, raison="")), verdict=verdict
-        )
+        return dict(sd.ligne_non_supportee(dict(entree, raison="")), verdict=verdict)
 
     def test_all_active_is_zero(self):
         lignes = [self._ligne(e, "ACTIVE") for e in sd.MATRICE]
@@ -1100,9 +1042,7 @@ class LeCodeDeSortie(unittest.TestCase):
     def test_unsupported_is_allowed_only_where_rolling(self):
         arch = next(e for e in sd.MATRICE if e["distro"] == "arch")
         self.assertEqual(sd.code_sortie([self._ligne(arch, "UNSUPPORTED")]), 0)
-        self.assertEqual(
-            sd.code_sortie([self._ligne(sd.MATRICE[0], "UNSUPPORTED")]), 1
-        )
+        self.assertEqual(sd.code_sortie([self._ligne(sd.MATRICE[0], "UNSUPPORTED")]), 1)
 
     def test_one_failure_is_one(self):
         lignes = [self._ligne(e, "ACTIVE") for e in sd.MATRICE]
@@ -1116,11 +1056,7 @@ class LeCodeDeSortie(unittest.TestCase):
 
     def test_the_summary_flags_a_gnome_mismatch(self):
         lignes = sd.resume(
-            [
-                sd.verdict_systeme(
-                    sd.MATRICE[0], 0, {"state": 1.0, "error": ""}, "47.1"
-                )
-            ]
+            [sd.verdict_systeme(sd.MATRICE[0], 0, {"state": 1.0, "error": ""}, "47.1")]
         )
         self.assertIn("ubuntu:24.04", lignes[1])
         self.assertIn("≠", lignes[1])
@@ -1162,9 +1098,7 @@ class LaCreation(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 0)
 
         with (
-            mock.patch.object(
-                sd.Descente, "uuid_libvirt", side_effect=["", "u-vm"]
-            ),
+            mock.patch.object(sd.Descente, "uuid_libvirt", side_effect=["", "u-vm"]),
             mock.patch.object(sd, "cle_publique", lambda: None),
             mock.patch.object(sd, "drapeaux_cache", lambda: []),
             mock.patch.object(sd.subprocess, "run", run),
@@ -1174,10 +1108,7 @@ class LaCreation(unittest.TestCase):
         self.assertEqual(rendu, ("long-sd-x", "u-vm", True))
         self.assertEqual(
             lancees,
-            [
-                ["sudo"]
-                + sd.argv_creation(sd.MATRICE[0], "long-sd-x", None, [])
-            ],
+            [["sudo"] + sd.argv_creation(sd.MATRICE[0], "long-sd-x", None, [])],
         )
 
     def test_without_a_key_none_is_passed(self):
@@ -1185,9 +1116,7 @@ class LaCreation(unittest.TestCase):
 
     def test_the_vm_name_is_a_plain_host_name(self):
         opensuse = next(e for e in sd.MATRICE if e["version"] == "16.0")
-        self.assertEqual(
-            sd.nom_vm(opensuse, "120000"), "long-sd-opensuse-16-0-120000"
-        )
+        self.assertEqual(sd.nom_vm(opensuse, "120000"), "long-sd-opensuse-16-0-120000")
 
 
 class LArbreDeTravail(unittest.TestCase):
@@ -1289,9 +1218,7 @@ class LeScript(unittest.TestCase):
         """detruire() demande « OUI » : entre deux systèmes, la course
         n'attend personne. Il ne sert qu'à --detruire."""
         self.assertEqual(SRC.count("detruire(famille"), 1)
-        self.assertLess(
-            SRC.index("if args.detruire:"), SRC.index("detruire(famille")
-        )
+        self.assertLess(SRC.index("if args.detruire:"), SRC.index("detruire(famille"))
         corps = SRC.split("for entree in systemes:\n        try:")[1]
         self.assertIn("detruire_etage1(", corps)
         self.assertIn("retirer_alias(", corps)
@@ -1339,8 +1266,7 @@ class LEssaiABlanc(unittest.TestCase):
             with self.subTest(cle=sd.cle(entree)):
                 self.assertIn(sd.cle(entree), sortie)
                 self.assertIn(
-                    f"--distro {entree['distro']} --version"
-                    f" {entree['version']}",
+                    f"--distro {entree['distro']} --version {entree['version']}",
                     sortie,
                 )
         for entree in sd.NON_SUPPORTES:
@@ -1365,9 +1291,7 @@ class LEssaiABlanc(unittest.TestCase):
 
     def test_the_report_holds_the_unsupported_lines(self):
         _mener("--dry-run", maison=self.maison)
-        chemin = os.path.join(
-            self.maison, ".erplibre/longtest", self._rapports()[0]
-        )
+        chemin = os.path.join(self.maison, ".erplibre/longtest", self._rapports()[0])
         with open(chemin, encoding="utf-8") as fh:
             rapport = json.load(fh)
         self.assertEqual(rapport["outil"], "install_erplibre_home")
@@ -1390,9 +1314,7 @@ class LEssaiABlanc(unittest.TestCase):
         self.assertIn("--extras ne vaut que pour ubuntu:24.04", sortie)
 
     def test_an_unsupported_key_is_refused_with_its_reason(self):
-        code, sortie = _mener(
-            "--dry-run", "--only", "debian:12", maison=self.maison
-        )
+        code, sortie = _mener("--dry-run", "--only", "debian:12", maison=self.maison)
         self.assertEqual(1, code)
         self.assertIn("GNOME 43 < 45", sortie)
 
@@ -1421,9 +1343,7 @@ class LArbreModifieEstRefuse(unittest.TestCase):
     def test_the_dry_run_only_warns(self):
         sd.arbre_propre = lambda racine: False
         with contextlib.redirect_stdout(io.StringIO()) as sortie:
-            self.assertEqual(
-                0, sd.mener(["--dry-run", "--only", "ubuntu:24.04"])
-            )
+            self.assertEqual(0, sd.mener(["--dry-run", "--only", "ubuntu:24.04"]))
         self.assertIn("la course réelle refusera", sortie.getvalue())
 
 
@@ -1496,9 +1416,7 @@ class LeDefaire(unittest.TestCase):
         for options in (("--dry-run",), ()):
             with self.subTest(options=options):
                 with mock.patch("builtins.input", side_effect=AssertionError):
-                    code, sortie = _mener(
-                        "--detruire", *options, maison=self.maison
-                    )
+                    code, sortie = _mener("--detruire", *options, maison=self.maison)
                 self.assertEqual(0, code, sortie)
                 self.assertIn("rien à défaire", sortie)
                 self.assertNotIn("long-sd-1", sortie)
@@ -1545,8 +1463,8 @@ class LeVerrouEtLeMenu(unittest.TestCase):
 
         vus = []
         self.todo.fill_help_info = lambda choix: ""
-        self.todo._longtest_run = lambda nom, args="", demander=None: (
-            vus.append((nom, args))
+        self.todo._longtest_run = lambda nom, args="", demander=None: vus.append(
+            (nom, args)
         )
         self.todo._longtest_defaire = lambda: vus.append("défaire")
         with mock.patch(
@@ -1609,9 +1527,7 @@ class DeuxCoursesDeSuite(unittest.TestCase):
         course = self._course(self.PREMIERE)
         self.assertEqual(course.horodatage, "19990101-000000")
         self.assertTrue(
-            sd.nom_vm(sd.MATRICE[0], course.horodatage).endswith(
-                "-19990101-000000"
-            )
+            sd.nom_vm(sd.MATRICE[0], course.horodatage).endswith("-19990101-000000")
         )
 
     def test_a_name_libvirt_already_defines_never_enters_the_report(self):
@@ -1621,9 +1537,7 @@ class DeuxCoursesDeSuite(unittest.TestCase):
 
         course = self._course(self.PREMIERE)
         with (
-            mock.patch.object(
-                sd.Descente, "uuid_libvirt", return_value="u-ancienne"
-            ),
+            mock.patch.object(sd.Descente, "uuid_libvirt", return_value="u-ancienne"),
             mock.patch.object(
                 sd.subprocess,
                 "run",
@@ -1723,13 +1637,9 @@ class UneVMQuiSurvit:
 
         def mener_un(course, entree):
             nom = sd.nom_vm(entree, course.horodatage)
-            course.inscrire(
-                {"niveau": 1, "nom": nom, "uuid": "", "alias": nom}
-            )
+            course.inscrire({"niveau": 1, "nom": nom, "uuid": "", "alias": nom})
             self.creees.append(nom)
-            return sd.verdict_systeme(
-                entree, 0, {"state": 1.0, "error": ""}, "46.0"
-            )
+            return sd.verdict_systeme(entree, 0, {"state": 1.0, "error": ""}, "46.0")
 
         def detruire_etage1(journal, nom, dry_run=False, attendu=None, **k):
             self.defaites.append(nom)
@@ -1744,9 +1654,7 @@ class UneVMQuiSurvit:
                 mener_un=mener_un,
                 detruire_etage1=detruire_etage1,
                 retirer_alias=lambda *a, **k: None,
-                rafraichir_sudo=lambda journal: self.renouvellements.append(
-                    journal
-                ),
+                rafraichir_sudo=lambda journal: self.renouvellements.append(journal),
             ),
             contextlib.redirect_stdout(io.StringIO()),
         ):
@@ -1840,9 +1748,7 @@ class LeBureauInstalleParLaCourse(unittest.TestCase):
 
     def test_a_desktop_step_without_gnome_shell_fails_at_desktop(self):
         ligne = self._mener(False)
-        self.assertEqual(
-            (ligne["verdict"], ligne["etape"]), ("FAILED", "desktop")
-        )
+        self.assertEqual((ligne["verdict"], ligne["etape"]), ("FAILED", "desktop"))
         self.assertEqual(self.appels, [])
         self.assertTrue(any("gnome-shell" in c for c in self.sondes))
 
@@ -1867,9 +1773,7 @@ class LeRenouvellementDeSudo(unittest.TestCase):
 
         with (
             mock.patch.object(sd.subprocess, "run", run),
-            mock.patch.object(
-                sd.sys, "stdin", mock.Mock(isatty=lambda: terminal)
-            ),
+            mock.patch.object(sd.sys, "stdin", mock.Mock(isatty=lambda: terminal)),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             rendu = sd.rafraichir_sudo(None)
@@ -1879,9 +1783,7 @@ class LeRenouvellementDeSudo(unittest.TestCase):
         self.assertEqual(self._argv(True), ([["sudo", "-v"]], True))
 
     def test_without_a_terminal_it_never_prompts(self):
-        self.assertEqual(
-            self._argv(False, code=1), ([["sudo", "-n", "-v"]], False)
-        )
+        self.assertEqual(self._argv(False, code=1), ([["sudo", "-n", "-v"]], False))
 
 
 class VMSimulee:
@@ -1960,9 +1862,7 @@ class VMSimulee:
             sd.CMD_EXTENSION: "ok" if self.extension else "",
             sd.CMD_LIEN: "ok" if self.lien else "",
             sd.CMD_SANS_LIEN: "" if self.lien else "ok",
-            sd.CMD_ENABLED: (
-                f"['{sd.UUID_EXTENSION}']" if self.uuid else "@as []"
-            ),
+            sd.CMD_ENABLED: (f"['{sd.UUID_EXTENSION}']" if self.uuid else "@as []"),
             sd.CMD_MTIMES: "dates du deck",
             sd.CMD_MTIME_LIEN: "date du lien",
             sd.CMD_UNITE: "ok" if self.service else "",
@@ -2076,9 +1976,7 @@ class LesCinqEtapes(unittest.TestCase):
             " && test -f metadata.json",
             sd.CMD_EXTENSION,
         )
-        self.assertIn(
-            "refs/remotes/TechnoLibre/main^{commit}", sd.CMD_EXTENSION
-        )
+        self.assertIn("refs/remotes/TechnoLibre/main^{commit}", sd.CMD_EXTENSION)
         self.assertIn("refs/remotes/TechnoLibre/main^{commit}", sd.CMD_DECK)
         self.assertNotIn("origin", sd.CMD_EXTENSION + sd.CMD_DECK)
         vm = VMSimulee([self.ENTIER], extension=False)
@@ -2214,9 +2112,7 @@ class LesCinqEtapes(unittest.TestCase):
     def test_a_skip_passes_with_either_result_of_systemd(self):
         for resultat in ("exec-condition", "success"):
             with self.subTest(resultat=resultat):
-                vm = VMSimulee(
-                    [self.ENTIER] * 3, apres={DECK: {"resultat": resultat}}
-                )
+                vm = VMSimulee([self.ENTIER] * 3, apres={DECK: {"resultat": resultat}})
                 self.assertIsNone(self._controler(vm)[0])
 
     def test_the_partial_uninstall_keeps_the_extension(self):
@@ -2247,15 +2143,11 @@ class LesCinqEtapes(unittest.TestCase):
         cas = (
             (VMSimulee([self.ENTIER, self.ECHEC]), "reinstall-indicators"),
             (
-                VMSimulee(
-                    [self.ENTIER], apres={"redemarrage": {"actif": False}}
-                ),
+                VMSimulee([self.ENTIER], apres={"redemarrage": {"actif": False}}),
                 "reinstall-active",
             ),
             (
-                VMSimulee(
-                    [self.ENTIER, self.ENTIER], apres={"": {"regle": True}}
-                ),
+                VMSimulee([self.ENTIER, self.ENTIER], apres={"": {"regle": True}}),
                 "reinstall-no-udev",
             ),
         )
@@ -2267,9 +2159,7 @@ class LesCinqEtapes(unittest.TestCase):
     def _controles(self):
         """(nom, issue) de chaque ligne « ── contrôle » du journal, dans
         l'ordre."""
-        return re.findall(
-            r"^── contrôle (\S+) : (\S+)$", self._journal(), re.MULTILINE
-        )
+        return re.findall(r"^── contrôle (\S+) : (\S+)$", self._journal(), re.MULTILINE)
 
     def test_the_log_names_every_check_and_its_command(self):
         """Le journal d'une VM saine prouve chaque contrôle et chaque
@@ -2283,9 +2173,7 @@ class LesCinqEtapes(unittest.TestCase):
             if etape["commande"]:
                 attendus.append(etape["commande"])
             attendus.extend(etape["controles"])
-        self.assertEqual(
-            self._controles(), [(nom, "réussi") for nom in attendus]
-        )
+        self.assertEqual(self._controles(), [(nom, "réussi") for nom in attendus])
         journal = self._journal()
         for bloc in journal.split("── contrôle ")[1:]:
             self.assertIn("\n   $ ", bloc, bloc)
@@ -2305,8 +2193,7 @@ class LesCinqEtapes(unittest.TestCase):
             (
                 {"echoue": {DECK}},
                 "install-stream-deck",
-                f"   $ install_erplibre_home.sh {DECK}\n"
-                "   → code de sortie 1\n",
+                f"   $ install_erplibre_home.sh {DECK}\n   → code de sortie 1\n",
             ),
             (
                 {"apres": {DECK: {"condition": False}}},
@@ -2440,9 +2327,7 @@ class UnSystemeMene(unittest.TestCase):
         self.assertEqual(self.etape(ligne), ("FAILED", "ssh"))
 
     def test_a_failed_creation_that_defined_the_vm_is_inscribed(self):
-        ligne = self.mener(
-            creer_vm=self.noter("creer_vm", ("vm", "u-vm", False))
-        )
+        ligne = self.mener(creer_vm=self.noter("creer_vm", ("vm", "u-vm", False)))
         self.assertEqual(self.etape(ligne), ("FAILED", "vm"))
         self.assertEqual(self.course.rapport["etages"], [self.etage()])
         self.assertEqual(self.appels, ["creer_vm"])
@@ -2481,9 +2366,7 @@ class UnSystemeMene(unittest.TestCase):
     def test_a_failed_tooling_venv_stops_before_the_installer(self):
         """Sans .venv.erplibre, l'installateur n'a pas de repo : l'étape
         tombe à son nom, avant l'installation."""
-        ligne = self.mener(
-            poser_venv_erplibre=self.noter("poser_venv_erplibre", False)
-        )
+        ligne = self.mener(poser_venv_erplibre=self.noter("poser_venv_erplibre", False))
         self.assertEqual(self.etape(ligne), ("FAILED", "erplibre-venv"))
         self.assertNotIn("installer", self.appels)
         self.assertNotIn("joindre_diagnostic", self.appels)
@@ -2585,8 +2468,7 @@ class LeVenvDOutillage(unittest.TestCase):
         script = os.path.join(installe, "install_erplibre.sh")
         with open(script, "w", encoding="utf-8") as fh:
             fh.write(
-                "#!/bin/bash\nmkdir .venv.erplibre\n"
-                'echo passe >> "$HOME/passages"\n'
+                '#!/bin/bash\nmkdir .venv.erplibre\necho passe >> "$HOME/passages"\n'
             )
         os.chmod(script, 0o755)
         commande = "cd ~/git/erplibre && " + self.venv_cmd
@@ -2720,9 +2602,7 @@ class LeCodeDeposeDansLaVM(unittest.TestCase):
             return 0
 
         with mock.patch.object(sd, "lancer", lancer):
-            self.assertTrue(
-                sd.deposer_code("vm", "rhel", chemin, voulu, "x.log")
-            )
+            self.assertTrue(sd.deposer_code("vm", "rhel", chemin, voulu, "x.log"))
         git, scp, clone = lancees
         self.assertEqual(git, sd.ssh_base("vm") + [sd.COMMANDE_GIT["rhel"]])
         self.assertEqual(
@@ -2744,9 +2624,7 @@ class LeCodeDeposeDansLaVM(unittest.TestCase):
             capture_output=True,
             timeout=60,
         )
-        self.assertEqual(
-            self.tete(os.path.join(maison, "git/erplibre")), voulu
-        )
+        self.assertEqual(self.tete(os.path.join(maison, "git/erplibre")), voulu)
 
     def test_a_failed_step_stops_the_others(self):
         from unittest import mock
@@ -2882,15 +2760,11 @@ class LeJournalDUnSysteme(unittest.TestCase):
 class LeReadme(unittest.TestCase):
     def test_the_readme_documents_it_in_both_languages(self):
         """La source est le .base.md ; les deux .md en sont générés."""
-        base = (RACINE / "long_test/README.base.md").read_text(
-            encoding="utf-8"
-        )
+        base = (RACINE / "long_test/README.base.md").read_text(encoding="utf-8")
         self.assertEqual(base.count("## install_erplibre_home.py"), 2)
         for nom in ("README.md", "README.fr.md"):
             with self.subTest(nom=nom):
-                texte = (RACINE / "long_test" / nom).read_text(
-                    encoding="utf-8"
-                )
+                texte = (RACINE / "long_test" / nom).read_text(encoding="utf-8")
                 self.assertIn("## install_erplibre_home.py", texte)
 
 

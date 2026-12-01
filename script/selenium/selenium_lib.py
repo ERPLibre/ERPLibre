@@ -35,9 +35,7 @@ from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 from script.config import config_file
@@ -56,8 +54,7 @@ except ModuleNotFoundError:
 
 logging.basicConfig(
     format=(
-        "%(asctime)s,%(msecs)d %(levelname)-8s [%(filename)s:%(lineno)d]"
-        " %(message)s"
+        "%(asctime)s,%(msecs)d %(levelname)-8s [%(filename)s:%(lineno)d] %(message)s"
     ),
     datefmt="%Y-%m-%d:%H:%M:%S",
     level=logging.INFO,
@@ -388,9 +385,7 @@ class SeleniumLib(object):
 
         # Définissez la préférence pour les notifications de bureau
         # 1 signifie "autoriser", 2 signifie "bloquer"
-        firefox_options.set_preference(
-            "permissions.default.desktop-notification", 1
-        )
+        firefox_options.set_preference("permissions.default.desktop-notification", 1)
         firefox_options.set_preference("browser.download.folderList", 2)
         firefox_options.set_preference("browser.download.useDownloadDir", True)
         firefox_options.set_preference(
@@ -413,9 +408,7 @@ class SeleniumLib(object):
         firefox_options.set_preference("pdfjs.disabled", True)
         firefox_services = None
         if self.config.firefox_binary_path:
-            firefox_services = Service(
-                executable_path=self.config.firefox_binary_path
-            )
+            firefox_services = Service(executable_path=self.config.firefox_binary_path)
         if self.config.gecko_binary_path:
             firefox_options.binary_location = self.config.gecko_binary_path
 
@@ -427,9 +420,7 @@ class SeleniumLib(object):
             print(f"INFO: Execute by user: {user}, UID: {uid}, GID: {gid}")
 
             # Exécuter la commande 'whoami' pour confirmation
-            whoami_result = subprocess.run(
-                ["whoami"], capture_output=True, text=True
-            )
+            whoami_result = subprocess.run(["whoami"], capture_output=True, text=True)
             print(f"INFO: Result 'whoami': {whoami_result.stdout.strip()}")
 
         except Exception as e:
@@ -459,9 +450,7 @@ class SeleniumLib(object):
                 if self.bidi:
                     chrome_options.enable_bidi = True
                 if self.config.use_network:
-                    chrome_options.set_capability(
-                        "se:name", "ERPLibre selenium"
-                    )
+                    chrome_options.set_capability("se:name", "ERPLibre selenium")
                     chrome_options.enable_downloads = True
                     self.driver = webdriver.Remote(
                         options=chrome_options,
@@ -506,14 +495,10 @@ class SeleniumLib(object):
                     firefox_options.add_argument("--private")
 
                 if self.config.firefox_binary_path:
-                    firefox_options.binary_location = (
-                        self.config.firefox_binary_path
-                    )
+                    firefox_options.binary_location = self.config.firefox_binary_path
                 elif not self.config.use_network:
                     # test snap firefox for Ubuntu first
-                    snap_firefox_path = (
-                        "/snap/firefox/current/usr/lib/firefox/firefox"
-                    )
+                    snap_firefox_path = "/snap/firefox/current/usr/lib/firefox/firefox"
                     firefox_path_exist = Path(snap_firefox_path).exists()
                     if firefox_path_exist:
                         firefox_options.binary_location = snap_firefox_path
@@ -524,22 +509,14 @@ class SeleniumLib(object):
                         firefox_options.binary_location = status_location
 
                 firefox_profile = webdriver.FirefoxProfile()
-                firefox_profile.set_preference(
-                    "browser.cache.disk.enable", False
-                )
-                firefox_profile.set_preference(
-                    "browser.cache.memory.enable", False
-                )
-                firefox_profile.set_preference(
-                    "browser.cache.offline.enable", False
-                )
+                firefox_profile.set_preference("browser.cache.disk.enable", False)
+                firefox_profile.set_preference("browser.cache.memory.enable", False)
+                firefox_profile.set_preference("browser.cache.offline.enable", False)
                 firefox_profile.set_preference("network.http.use-cache", False)
                 firefox_options.set_preference(
                     "permissions.default.desktop-notification", 1
                 )
-                firefox_options.set_preference(
-                    "browser.download.folderList", 2
-                )
+                firefox_options.set_preference("browser.download.folderList", 2)
                 firefox_options.set_preference(
                     "browser.download.manager.showWhenStarting", False
                 )
@@ -571,9 +548,7 @@ class SeleniumLib(object):
                 if self.bidi:
                     firefox_options.enable_bidi = True
                 if self.config.use_network:
-                    firefox_options.set_capability(
-                        "se:name", "ERPLibre selenium"
-                    )
+                    firefox_options.set_capability("se:name", "ERPLibre selenium")
                     firefox_options.enable_downloads = True
                     self.driver = webdriver.Remote(
                         options=firefox_options,
@@ -635,9 +610,7 @@ class SeleniumLib(object):
                 self._install_addon(
                     "script/selenium/darkreader-firefox.xpi", allow_private
                 )
-                self._install_addon(
-                    "script/selenium/odoo_debug-4.0.xpi", allow_private
-                )
+                self._install_addon("script/selenium/odoo_debug-4.0.xpi", allow_private)
 
         # Ouvrez la page web
         if not ignore_open_web:
@@ -655,14 +628,11 @@ class SeleniumLib(object):
             return self.kdbx
         print("Open KDBX")
         # Open file
-        chemin_fichier_kdbx = self.config_file.get_config_value(
-            ["kdbx", "path"]
-        )
+        chemin_fichier_kdbx = self.config_file.get_config_value(["kdbx", "path"])
         if not chemin_fichier_kdbx:
             if tk is None:
                 _logger.error(
-                    "tkinter is not available, please fill"
-                    f" {config_file.CONFIG_FILE}"
+                    f"tkinter is not available, please fill {config_file.CONFIG_FILE}"
                 )
                 return
             root = tk.Tk()
@@ -675,13 +645,9 @@ class SeleniumLib(object):
             # _logger.error(f"KDBX is not configured, please fill {CONFIG_FILE}")
             return
 
-        mot_de_passe_kdbx = self.config_file.get_config_value(
-            ["kdbx", "password"]
-        )
+        mot_de_passe_kdbx = self.config_file.get_config_value(["kdbx", "password"])
         if not mot_de_passe_kdbx:
-            mot_de_passe_kdbx = getpass.getpass(
-                prompt="Entrez votre mot de passe : "
-            )
+            mot_de_passe_kdbx = getpass.getpass(prompt="Entrez votre mot de passe : ")
 
         kp = PyKeePass(chemin_fichier_kdbx, password=mot_de_passe_kdbx)
 
@@ -783,9 +749,7 @@ class SeleniumLib(object):
             return ele
         return ele[0]
 
-    def get_element_not_visible(
-        self, by: str = By.ID, value: str = None, timeout=None
-    ):
+    def get_element_not_visible(self, by: str = By.ID, value: str = None, timeout=None):
         if timeout is None:
             timeout = self.defaut_timeout
         wait = WebDriverWait(self.driver, timeout)
@@ -825,9 +789,7 @@ class SeleniumLib(object):
         ele = self.get_element(by, value, timeout=timeout)
         return ele.text
 
-    def get_all_element(
-        self, by: str = By.ID, value: str = None, timeout=None
-    ):
+    def get_all_element(self, by: str = By.ID, value: str = None, timeout=None):
         if timeout is None:
             timeout = self.defaut_timeout
         wait = WebDriverWait(self.driver, timeout)
@@ -932,9 +894,7 @@ class SeleniumLib(object):
         number_goal = actual_number + 1
         while actual_number < number_goal:
             time.sleep(delay_wait)
-            element_goal = self.get_element(
-                by=by, value=value, timeout=timeout
-            )
+            element_goal = self.get_element(by=by, value=value, timeout=timeout)
             actual_number = int(element_goal.text)
             print(f"Waiting {delay_wait} seconds after value '{value}'")
         self.click_with_mouse_move(element=element_init, no_scroll=True)
@@ -967,9 +927,7 @@ class SeleniumLib(object):
             if support_multiple_click:
                 ele = self.get_elements(by, value, timeout)
             else:
-                ele = self.get_element(
-                    by, value, timeout, is_visible=is_visible
-                )
+                ele = self.get_element(by, value, timeout, is_visible=is_visible)
         if not no_scroll:
             viewport_ele = None
             if viewport_ele_value:
@@ -980,9 +938,7 @@ class SeleniumLib(object):
                 for one_ele in ele:
                     self.scrollto_element(one_ele, viewport_ele=viewport_ele)
                     # ActionChains(self.driver).move_to_element(one_ele).click().perform()
-                    ActionChains(self.driver).move_to_element(
-                        one_ele
-                    ).perform()
+                    ActionChains(self.driver).move_to_element(one_ele).perform()
             else:
                 self.scrollto_element(ele, viewport_ele=viewport_ele)
                 # ActionChains(self.driver).move_to_element(ele).click().perform()
@@ -1052,9 +1008,7 @@ class SeleniumLib(object):
                 print(e)
                 if support_multiple_click:
                     for btn in button:
-                        self.driver.execute_script(
-                            "arguments[0].click();", btn
-                        )
+                        self.driver.execute_script("arguments[0].click();", btn)
                 else:
                     self.driver.execute_script("arguments[0].click();", button)
         return button
@@ -1146,9 +1100,7 @@ class SeleniumLib(object):
         footer = self.driver.find_element(By.XPATH, xpath)
         # footer = self.get_element(By.XPATH, xpath)
         scroll_origin = ScrollOrigin.from_element(footer)
-        ActionChains(self.driver).scroll_from_origin(
-            scroll_origin, 0, 100
-        ).perform()
+        ActionChains(self.driver).scroll_from_origin(scroll_origin, 0, 100).perform()
         time.sleep(0.5)
 
     def scrollto_xpath3(self, xpath):
@@ -1213,9 +1165,7 @@ class SeleniumLib(object):
         else:
             scroll_origin = ScrollOrigin.from_viewport(10, 10)
         delta_y = element.rect["y"]
-        target_distance = (
-            delta_y - (viewport_height - element_height) / 2 - window_y
-        )
+        target_distance = delta_y - (viewport_height - element_height) / 2 - window_y
         if window_y < delta_y < window_y + viewport_height - 50:
             # No need to scroll
             return
@@ -1306,9 +1256,7 @@ class SeleniumLib(object):
         full_name = f"{first_name} {second_name}"
         domain = self.get_french_word_no_space_no_accent().lower()
 
-        self.input_text_with_mouse_move(
-            By.NAME, "login", f"{password}@{domain}.com"
-        )
+        self.input_text_with_mouse_move(By.NAME, "login", f"{password}@{domain}.com")
         self.input_text_with_mouse_move(By.NAME, "name", full_name)
         self.input_text_with_mouse_move(By.NAME, "password", password)
         self.input_text_with_mouse_move(By.NAME, "confirm_password", password)
@@ -1333,10 +1281,7 @@ class SeleniumLib(object):
         self.driver.refresh()
         if wait_ready:
             WebDriverWait(self.driver, 15).until(
-                lambda d: (
-                    d.execute_script("return document.readyState")
-                    == "complete"
-                )
+                lambda d: d.execute_script("return document.readyState") == "complete"
             )
 
     def check_bot_chat_and_close(self):
@@ -1466,8 +1411,7 @@ class SeleniumLib(object):
     def odoo_website_menu_click(self, from_text=""):
         if not from_text:
             raise Exception(
-                "Cannot click, empty parameter from method"
-                " odoo_website_menu_click"
+                "Cannot click, empty parameter from method odoo_website_menu_click"
             )
         button = self.click_with_mouse_move(
             By.LINK_TEXT, from_text, timeout=self.defaut_timeout
@@ -1611,9 +1555,7 @@ class SeleniumLib(object):
         # selenium_tool.driver.execute_script("arguments[0].click();", button)
         return button
 
-    def odoo_web_form_click_statusbar_button_status(
-        self, status_label, timeout=None
-    ):
+    def odoo_web_form_click_statusbar_button_status(self, status_label, timeout=None):
         if timeout is None:
             timeout = self.defaut_timeout
         try:
@@ -1768,15 +1710,11 @@ class SeleniumLib(object):
         capacites = getattr(self.driver, "capabilities", None) or {}
         if not self.bidi or not capacites.get("webSocketUrl"):
             return False
-        corps = (
-            f"(function () {{ {_JS_TOUR_CROCHET} }})({json.dumps(_TOUR_CLE)});"
-        )
+        corps = f"(function () {{ {_JS_TOUR_CROCHET} }})({json.dumps(_TOUR_CLE)});"
         try:
             self.driver.script.add_preload_script(f"() => {{ {corps} }}")
         except Exception as e:
-            print(
-                f"Enveloppe de la console non préchargée ({e}) : réinjection."
-            )
+            print(f"Enveloppe de la console non préchargée ({e}) : réinjection.")
             return False
         self._crochet_permanent = True
         return True
@@ -1809,17 +1747,13 @@ class SeleniumLib(object):
         Le tour joué en auto sur une base réelle Y LAISSE les enregistrements
         qu'il crée : rien ne les annule comme le fait un HttpCase.
         """
-        ok, message = self.odoo_wait_tour_registry(
-            tour_name, timeout=min(60, timeout)
-        )
+        ok, message = self.odoo_wait_tour_registry(tour_name, timeout=min(60, timeout))
         if not ok:
             return None, message
         driver = self.driver
         # Avant de charger l'url du tour : cette page a déjà l'enveloppe.
         self.odoo_pose_crochet_permanent()
-        url_tour = (
-            driver.execute_script(_JS_TOUR_SONDE, tour_name) or {}
-        ).get("url")
+        url_tour = (driver.execute_script(_JS_TOUR_SONDE, tour_name) or {}).get("url")
         if url_tour:
             driver.get(self._url_absolue(url_tour))
             ok, message = self.odoo_wait_tour_registry(
@@ -1912,9 +1846,7 @@ class SeleniumLib(object):
                 releve,
             )
         if verdict == "succes":
-            return True, cls._tour_texte(
-                f"tour « {tour_name} » réussi", releve
-            )
+            return True, cls._tour_texte(f"tour « {tour_name} » réussi", releve)
         if verdict == "echec":
             return False, cls._tour_texte(releve.get("message"), releve)
         return None, cls._tour_texte(
@@ -1943,16 +1875,13 @@ class SeleniumLib(object):
             timeout = self.defaut_timeout
         status_button = self.click_with_mouse_move(
             By.XPATH,
-            "//button[contains(@class, 'o_arrow_button') and"
-            f" text()='{status_label}']",
+            f"//button[contains(@class, 'o_arrow_button') and text()='{status_label}']",
             timeout=timeout,
         )
         print(f"Bouton du statusbar avec le label '{status_label}' cliqué.")
         return status_button
 
-    def odoo_web_form_click_button_statusbar(
-        self, btn_label, btn_class="btn-primary"
-    ):
+    def odoo_web_form_click_button_statusbar(self, btn_label, btn_class="btn-primary"):
         status_button = self.click_with_mouse_move(
             By.XPATH,
             f"//button[contains(@class, '{btn_class}') and contains(span,"
@@ -1970,9 +1899,7 @@ class SeleniumLib(object):
         return status_button
 
     def odoo_web_form_click_save_action(self):
-        return self.odoo_web_form_click_by_classname_action(
-            "o_form_button_save"
-        )
+        return self.odoo_web_form_click_by_classname_action("o_form_button_save")
 
     def odoo_web_change_view(self, view_name="list", raise_error=False):
         if view_name not in ["list", "kanban", "timeline"]:
@@ -2054,9 +1981,7 @@ class SeleniumLib(object):
         checkbox_div = self.driver.find_element(
             By.XPATH, f"//div[@name='{field_name}']"
         )
-        checkbox = checkbox_div.find_element(
-            By.CSS_SELECTOR, 'input[type="checkbox"]'
-        )
+        checkbox = checkbox_div.find_element(By.CSS_SELECTOR, 'input[type="checkbox"]')
         is_selected = checkbox.get_attribute("selected")
         # Check if already set
         if is_selected == "true" and value:
@@ -2116,15 +2041,11 @@ class SeleniumLib(object):
             has_sync_error = False
             if self.config.sync_file_record_read:
                 if not self.config.sync_file_record_write:
-                    print(
-                        "Error, cannot sync, missing 'sync_file_record_write'"
-                    )
+                    print("Error, cannot sync, missing 'sync_file_record_write'")
                     has_sync_error = True
             if self.config.sync_file_record_write:
                 if not self.config.sync_file_record_read:
-                    print(
-                        "Error, cannot sync, missing 'sync_file_record_read'"
-                    )
+                    print("Error, cannot sync, missing 'sync_file_record_read'")
                     has_sync_error = True
             if (
                 not has_sync_error
@@ -2132,15 +2053,18 @@ class SeleniumLib(object):
                 and self.config.sync_file_record_write
             ):
                 # Do sync
-                file_name_1 = f"/tmp/erplibre_sync_temp_file{self.config.sync_file_record_write}"
-                file_name_2 = f"/tmp/erplibre_sync_temp_file{self.config.sync_file_record_read}"
+                file_name_1 = (
+                    f"/tmp/erplibre_sync_temp_file{self.config.sync_file_record_write}"
+                )
+                file_name_2 = (
+                    f"/tmp/erplibre_sync_temp_file{self.config.sync_file_record_read}"
+                )
                 with open(file_name_1, "w") as file:
                     file.write(f"Recording {self.filename_recording}\n")
                 while not os.path.exists(file_name_2):
                     var_wait_time = 0.001
                     print(
-                        f"File {self.filename_recording} wait"
-                        f" {var_wait_time} seconds"
+                        f"File {self.filename_recording} wait {var_wait_time} seconds"
                     )
                     time.sleep(var_wait_time)
             self.video_recorder.start()
@@ -2158,15 +2082,15 @@ class SeleniumLib(object):
             print("End of recording video")
             print(self.filename_recording)
 
-            filename_recording_mp4 = self.filename_recording.replace(
-                ".webm", ".mp4"
-            )
+            filename_recording_mp4 = self.filename_recording.replace(".webm", ".mp4")
             if self.config.selenium_video_auto_convert_mp4:
                 with_auto_fix = True
                 if with_auto_fix:
                     cmd = f'ffmpeg -i {self.filename_recording} -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -pix_fmt yuv420p -crf 23 -preset veryfast -c:a aac -b:a 160k -movflags +faststart {filename_recording_mp4}'
                 else:
-                    cmd = f"ffmpeg -i {self.filename_recording} {filename_recording_mp4}"
+                    cmd = (
+                        f"ffmpeg -i {self.filename_recording} {filename_recording_mp4}"
+                    )
                 print(cmd)
                 os.popen(cmd)
 
@@ -2264,17 +2188,13 @@ class SeleniumLib(object):
     def select_date(self, driver, date_to_select):
         # 1) ouvrir/viser le datepicker (si besoin, clique l'input avant)
         picker = WebDriverWait(driver, 10).until(
-            EC.visibility_of_element_located(
-                (By.CSS_SELECTOR, ".o_datetime_picker")
-            )
+            EC.visibility_of_element_located((By.CSS_SELECTOR, ".o_datetime_picker"))
         )
 
         # 2) naviguer au bon mois
         max_hops = 24  # sécurité (2 ans)
         for _ in range(max_hops):
-            mois_vis, annee_vis, header_txt = self._get_visible_month_year(
-                picker
-            )
+            mois_vis, annee_vis, header_txt = self._get_visible_month_year(picker)
             if (annee_vis, mois_vis) == (
                 date_to_select.year,
                 date_to_select.month,
@@ -2392,10 +2312,7 @@ class SeleniumLib(object):
             )
 
         # Préfixer avec la déclaration XML pour un fichier .svg standalone
-        return (
-            '<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n'
-            + svg_html
-        )
+        return '<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n' + svg_html
 
     def convertir_svg_en_png_via_selenium(
         self,
@@ -2409,9 +2326,7 @@ class SeleniumLib(object):
         """
 
         try:
-            svg_element = self.get_element(
-                by=By.ID, value=container_id, timeout=5
-            )
+            svg_element = self.get_element(by=By.ID, value=container_id, timeout=5)
         except Exception as e:
             return False
 
@@ -2462,9 +2377,7 @@ class SeleniumLib(object):
             init_list_file = set(self.driver.get_downloadable_files())
         else:
             if os.path.isdir(self.default_download_dir_path):
-                init_list_file = set(
-                    os.listdir(self.default_download_dir_path)
-                )
+                init_list_file = set(os.listdir(self.default_download_dir_path))
             else:
                 init_list_file = set()
         return init_list_file
@@ -2480,13 +2393,13 @@ class SeleniumLib(object):
         i_wait = 0
         while not finish_download:
             if self.config.use_network:
-                fichiers = set(
-                    self.driver.get_downloadable_files()
-                ).difference(init_list_file)
+                fichiers = set(self.driver.get_downloadable_files()).difference(
+                    init_list_file
+                )
             else:
-                fichiers = set(
-                    os.listdir(self.default_download_dir_path)
-                ).difference(init_list_file)
+                fichiers = set(os.listdir(self.default_download_dir_path)).difference(
+                    init_list_file
+                )
             diff_list_fichiers = list(fichiers.difference(lst_unique_file))
             if diff_list_fichiers:
                 new_file_name = diff_list_fichiers[-1]
@@ -2591,10 +2504,7 @@ def fill_parser(parser):
     group_browser.add_argument(
         "--no_dark_mode",
         action="store_true",
-        help=(
-            "By default, will be in dark mode, because the main developer"
-            " like it!"
-        ),
+        help=("By default, will be in dark mode, because the main developer like it!"),
     )
     group_browser.add_argument(
         "--firefox_binary_path",
@@ -2623,18 +2533,12 @@ def fill_parser(parser):
     parser.add_argument(
         "--sync_file_record_read",
         default="",
-        help=(
-            "Will sync and check file from tmp before record, write before"
-            " read."
-        ),
+        help=("Will sync and check file from tmp before record, write before read."),
     )
     parser.add_argument(
         "--sync_file_record_write",
         default="",
-        help=(
-            "Will sync and check file from tmp before record, write before"
-            " read."
-        ),
+        help=("Will sync and check file from tmp before record, write before read."),
     )
     group_record.add_argument(
         "--selenium_video_time_waiting_end",

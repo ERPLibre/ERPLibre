@@ -189,9 +189,7 @@ def _localai(bodies, port, host):
     status, body = answer
     if status == 200 and not body.strip():
         return ""
-    if status == 503 and _text(
-        _json(bodies, "/readyz", statuses=(503,)), "status"
-    ):
+    if status == 503 and _text(_json(bodies, "/readyz", statuses=(503,)), "status"):
         # Le préchargement d'un modèle : le serveur est identifié et vivant,
         # il n'est pas encore prêt à répondre.
         return ""

@@ -21,9 +21,7 @@ import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.database import db_restore  # noqa: E402
 
@@ -39,9 +37,7 @@ class TestRecognisingTheRefusal(unittest.TestCase):
     def test_the_class_is_what_we_match_not_the_message(self):
         # Le message est traduit : « Accès refusé » en français. La
         # CLASSE, elle, ne bouge pas.
-        self.assertTrue(
-            db_restore.password_refused("odoo.exceptions.AccessDenied")
-        )
+        self.assertTrue(db_restore.password_refused("odoo.exceptions.AccessDenied"))
         self.assertFalse(db_restore.password_refused("Accès refusé"))
 
     def test_anything_else_is_NOT_a_refusal(self):
@@ -241,9 +237,7 @@ class TestTheProbeName(unittest.TestCase):
 
     def test_it_is_long_enough_to_be_unguessable(self):
         # Un uuid4 en hexadécimal : 32 caractères après le préfixe.
-        self.assertGreaterEqual(
-            len(db_restore.probe_name()), len("el_probe_") + 32
-        )
+        self.assertGreaterEqual(len(db_restore.probe_name()), len("el_probe_") + 32)
 
     def test_it_is_a_legal_postgresql_identifier(self):
         # Un nom que PostgreSQL refuserait ferait échouer la sonde pour

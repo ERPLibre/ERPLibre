@@ -133,9 +133,7 @@ class TestStructure(unittest.TestCase):
         appels = []
         entrees = (("un", lambda: appels.append("un")),)
         with (
-            mock.patch.object(
-                menu.click, "prompt", side_effect=["9", "x", "0"]
-            ),
+            mock.patch.object(menu.click, "prompt", side_effect=["9", "x", "0"]),
             redirect_stdout(io.StringIO()),
         ):
             menu._sous_menu("essai", entrees)
@@ -149,16 +147,12 @@ class TestStructure(unittest.TestCase):
             mock.patch.object(menu, "_etat_repondeur", return_value="eteint"),
             mock.patch.object(menu, "_etat_regle_audio", return_value="posee"),
             mock.patch.object(menu, "_etat_messagerie", return_value="📭"),
-            mock.patch.object(
-                menu.device_mod, "premier_modem", return_value=0
-            ),
+            mock.patch.object(menu.device_mod, "premier_modem", return_value=0),
             mock.patch.object(menu.device_mod, "etat", return_value={}),
             mock.patch.object(
                 menu.calls_mod, "voix_disponible", return_value=(True, "")
             ),
-            mock.patch.object(
-                menu.udev_mod, "port_reserve", return_value="/dev/x"
-            ),
+            mock.patch.object(menu.udev_mod, "port_reserve", return_value="/dev/x"),
         ):
             bandeau = menu._bandeau()
         self.assertIn("eteint", bandeau)

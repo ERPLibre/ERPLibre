@@ -34,9 +34,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.todo.assistant import servers  # noqa: E402
 
@@ -87,9 +85,7 @@ class Poignees(unittest.TestCase):
         premier = servers.load(get_config=lambda keys: entrees)
         second = servers.load(get_config=lambda keys: entrees)
         self.assertEqual([s.handle for s in premier], ["server-1", "server-2"])
-        self.assertEqual(
-            [s.handle for s in second], [s.handle for s in premier]
-        )
+        self.assertEqual([s.handle for s in second], [s.handle for s in premier])
 
     def test_la_poignee_stockee_n_est_jamais_relue(self):
         """Une poignée écrite à la main ne doit pas pouvoir en dupliquer une
@@ -185,15 +181,11 @@ class OuLEcritureVa(unittest.TestCase):
             )
 
     def test_un_serveur_sans_secret_a_une_reference_vide(self):
-        charge = servers.load(
-            get_config=lambda keys: [an_entry(secret_ref=None)]
-        )
+        charge = servers.load(get_config=lambda keys: [an_entry(secret_ref=None)])
         self.assertTrue(charge, "l'entrée aurait dû être chargée")
         self.assertEqual(charge[0].secret_ref, "")
         ecrits = []
-        servers.save(
-            charge, set_config=lambda keys, value: ecrits.append(value)
-        )
+        servers.save(charge, set_config=lambda keys, value: ecrits.append(value))
         self.assertEqual(ecrits[0][0]["secret_ref"], "")
 
 
@@ -253,9 +245,7 @@ class Chargement(unittest.TestCase):
             self.assertEqual(charges[0].hosting, "global")
 
     def test_un_libelle_absent_retombe_sur_l_hote(self):
-        charges = servers.load(
-            get_config=lambda keys: [an_entry(label={"a": 1})]
-        )
+        charges = servers.load(get_config=lambda keys: [an_entry(label={"a": 1})])
         self.assertTrue(charges, "l'entrée aurait dû être chargée")
         self.assertEqual(charges[0].label, HOST_A)
 

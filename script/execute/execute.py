@@ -124,9 +124,7 @@ def redact_secrets(text):
     if not text:
         return text
     masque = "'***'"
-    text = _PEM_BLOC.sub(
-        lambda m: m.group("debut") + masque + m.group("fin"), text
-    )
+    text = _PEM_BLOC.sub(lambda m: m.group("debut") + masque + m.group("fin"), text)
     text = _SECRET_OPTION.sub(lambda m: m.group("opt") + masque, text)
     text = _SECRET_OUTIL.sub(lambda m: m.group("opt") + masque, text)
     text = _SECRET_ENV.sub(lambda m: m.group("var") + masque, text)
@@ -153,16 +151,13 @@ def _caviarder_ligne(ligne, dans_cle):
     return redact_secrets(ligne), False
 
 
-new_path = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
 
 logging.basicConfig(
     format=(
-        "%(asctime)s,%(msecs)d %(levelname)-8s [%(filename)s:%(lineno)d]"
-        " %(message)s"
+        "%(asctime)s,%(msecs)d %(levelname)-8s [%(filename)s:%(lineno)d] %(message)s"
     ),
     datefmt="%Y-%m-%d:%H:%M:%S",
     level=logging.INFO,
@@ -220,8 +215,7 @@ class Execute:
         exec_path_gnome_terminal = shutil.which("gnome-terminal")
         if exec_path_gnome_terminal:
             self.cmd_source_erplibre = (
-                f"gnome-terminal -- bash -c 'source"
-                f" ./{VENV_ERPLIBRE}/bin/activate;%s'"
+                f"gnome-terminal -- bash -c 'source ./{VENV_ERPLIBRE}/bin/activate;%s'"
             )
             self.cmd_source_default = f"gnome-terminal -- bash -c '%s'"
         else:
@@ -234,9 +228,7 @@ class Execute:
                 self.cmd_source_erplibre += f"cd {os.getcwd()}; source ./{VENV_ERPLIBRE}/bin/activate; %s\" in front window'"
                 self.cmd_source_erplibre += " -e 'end tell'"
             else:
-                self.cmd_source_erplibre = (
-                    f"source ./{VENV_ERPLIBRE}/bin/activate;%s"
-                )
+                self.cmd_source_erplibre = f"source ./{VENV_ERPLIBRE}/bin/activate;%s"
 
     def exec_command_live(self, command: str, *args, **kwargs):
         """Execute a command and display its output live.
@@ -268,12 +260,7 @@ class Execute:
         return_status_and_output_and_command: bool = False,
         announce: bool = True,
         recap: bool = True,
-    ) -> (
-        int
-        | tuple[int, str]
-        | tuple[int, list[str]]
-        | tuple[int, str, list[str]]
-    ):
+    ) -> int | tuple[int, str] | tuple[int, list[str]] | tuple[int, str, list[str]]:
         """
         Execute a command and display its output live.
 
@@ -386,15 +373,10 @@ class Execute:
                         sink.write(clean)
                     except Exception:
                         sink = None
-                if (
-                    return_status_and_output
-                    or return_status_and_output_and_command
-                ):
+                if return_status_and_output or return_status_and_output_and_command:
                     # Remove last \n char
                     output_lines.append(
-                        clean.removesuffix("\r\n")
-                        .removesuffix("\n")
-                        .removesuffix("\r")
+                        clean.removesuffix("\r\n").removesuffix("\n").removesuffix("\r")
                     )
 
             while True:

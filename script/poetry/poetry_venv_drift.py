@@ -116,9 +116,7 @@ def environnement(racine, venv):
     chemin_venv = os.path.abspath(os.path.join(racine, venv))
     env = dict(os.environ)
     env["VIRTUAL_ENV"] = chemin_venv
-    env["PATH"] = (
-        os.path.join(chemin_venv, "bin") + os.pathsep + env.get("PATH", "")
-    )
+    env["PATH"] = os.path.join(chemin_venv, "bin") + os.pathsep + env.get("PATH", "")
     env["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"
     env.pop("PYTHONHOME", None)
     return env
@@ -152,9 +150,7 @@ def venvs(racine, active=None):
             outillage = fh.read().strip()
     except OSError:
         outillage = ""
-    if outillage and os.path.isfile(
-        os.path.join(racine, outillage, "bin", "python")
-    ):
+    if outillage and os.path.isfile(os.path.join(racine, outillage, "bin", "python")):
         rendus.append(
             {
                 "venv": outillage,
@@ -278,9 +274,7 @@ def relever(racine, version_erplibre, executer=subprocess.run):
     plutôt que d'inventer un état.
     """
     python = os.path.join(racine, chemins(version_erplibre)["python"])
-    fini = executer(
-        [python, "-c", RELEVE], cwd=racine, capture_output=True, text=True
-    )
+    fini = executer([python, "-c", RELEVE], cwd=racine, capture_output=True, text=True)
     if fini.returncode:
         return {}
     try:

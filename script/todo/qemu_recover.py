@@ -125,9 +125,7 @@ class QemuRecoverMixin:
             print(f"   {t('Unknown package manager: install libguestfs.')}")
             return not manque_essentiel
         print(f"   {t('Will execute:')} {install}")
-        if not self._is_yes_default_yes(
-            input(t("Install libguestfs now? (Y/n): "))
-        ):
+        if not self._is_yes_default_yes(input(t("Install libguestfs now? (Y/n): "))):
             return not manque_essentiel
         self.execute.exec_command_live(
             install, source_erplibre=False, new_env={"PATH": system_path()}
@@ -304,9 +302,7 @@ class QemuRecoverMixin:
         chemin = input(t("Directory to list [/]: ")).strip() or "/"
         while True:
             self._qemu_recover_browse(disk, part, chemin)
-            suite = input(
-                t("Another directory, or Enter to extract: ")
-            ).strip()
+            suite = input(t("Another directory, or Enter to extract: ")).strip()
             if not suite:
                 break
             chemin = suite

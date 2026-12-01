@@ -156,9 +156,7 @@ def is_websocket_path(target, config):
 
 def is_upgrade(headers):
     """Vrai quand la requête demande une montée de protocole (WebSocket)."""
-    connection = ",".join(
-        v for n, v in headers if n.lower() == "connection"
-    ).lower()
+    connection = ",".join(v for n, v in headers if n.lower() == "connection").lower()
     has_upgrade = any(n.lower() == "upgrade" for n, _ in headers)
     return has_upgrade and "upgrade" in connection
 
@@ -187,9 +185,7 @@ def rewrite_head(method, target, version, headers, client_ip, config):
     if config.trust_forwarded:
         # Derrière un autre mandataire : sa chaîne est prolongée, et ce qu'il
         # dit de l'hôte et du protocole du visiteur l'emporte.
-        chain = ", ".join(
-            v for n, v in headers if n.lower() == "x-forwarded-for"
-        )
+        chain = ", ".join(v for n, v in headers if n.lower() == "x-forwarded-for")
         if chain:
             forwarded_for = f"{chain}, {client_ip}"
             real_ip = chain.split(",")[0].strip()
@@ -290,9 +286,7 @@ async def handle(reader, writer, config):
     def journal():
         if config.log is not None:
             ms = int((time.monotonic() - started) * 1000)
-            config.log(
-                f"{client_ip} {request} → {route} {status['code']} {ms} ms"
-            )
+            config.log(f"{client_ip} {request} → {route} {status['code']} {ms} ms")
 
     try:
         try:
@@ -351,13 +345,9 @@ async def handle(reader, writer, config):
         # Ce que le client a déjà envoyé après la tête — un début de corps —
         # est dans le tampon du lecteur : _pipe le relaie en premier.
         to_client = asyncio.create_task(
-            _pipe(
-                upstream_reader, writer, half_close=False, on_first=note_status
-            )
+            _pipe(upstream_reader, writer, half_close=False, on_first=note_status)
         )
-        to_odoo = asyncio.create_task(
-            _pipe(reader, upstream_writer, half_close=True)
-        )
+        to_odoo = asyncio.create_task(_pipe(reader, upstream_writer, half_close=True))
         # La fin de la réponse clôt l'échange ; un client qui ferme le premier
         # (onglet fermé, WebSocket quittée) le clôt aussi.
         done, _ = await asyncio.wait(
@@ -423,9 +413,7 @@ def startup_warnings(state, config):
     if not state.get("web"):
         warnings.append(unreachable_detail(config, config.web_port).strip())
     if not state.get("bus"):
-        warnings.append(
-            unreachable_detail(config, config.websocket_port).strip()
-        )
+        warnings.append(unreachable_detail(config, config.websocket_port).strip())
     return warnings
 
 
@@ -463,8 +451,7 @@ def get_config(argv=None):
         "--forwarded-proto",
         choices=("http", "https"),
         help=(
-            "Valeur de X-Forwarded-Proto. Défaut : https avec --tls-cert,"
-            " http sinon."
+            "Valeur de X-Forwarded-Proto. Défaut : https avec --tls-cert, http sinon."
         ),
     )
     parser.add_argument(
@@ -499,8 +486,7 @@ def config_from_args(args):
         web_port=args.web_port,
         websocket_port=args.websocket_port,
         websocket_paths=tuple(args.websocket_path or DEFAULT_WEBSOCKET_PATHS),
-        forwarded_proto=args.forwarded_proto
-        or ("https" if args.tls_cert else "http"),
+        forwarded_proto=args.forwarded_proto or ("https" if args.tls_cert else "http"),
         trust_forwarded=args.trust_forwarded,
         log=None if args.quiet else print,
     )

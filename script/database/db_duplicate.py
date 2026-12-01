@@ -68,9 +68,7 @@ import os
 import subprocess
 import sys
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 try:
     from script.todo.todo_i18n import t
@@ -202,9 +200,7 @@ def bases_existantes():
         return None
     if fait.returncode:
         return None
-    return {
-        ligne.strip() for ligne in fait.stdout.splitlines() if ligne.strip()
-    }
+    return {ligne.strip() for ligne in fait.stdout.splitlines() if ligne.strip()}
 
 
 def verifier(source, cible, neutraliser):
@@ -252,9 +248,7 @@ def neutraliser_par_script(cible, timeout=3600):
     return 0, (fait.stdout or "").strip()
 
 
-def dupliquer(
-    source, cible, neutraliser=False, config="config.conf", timeout=3600
-):
+def dupliquer(source, cible, neutraliser=False, config="config.conf", timeout=3600):
     """Faire la copie, puis la neutraliser par le chemin de la version.
 
     La copie d'abord, la neutralisation ensuite : si la seconde échoue,
@@ -267,9 +261,7 @@ def dupliquer(
     if not racine or not os.path.isdir(racine):
         return 2, t("Cannot find the Odoo source for this checkout.")
 
-    par_odoo = neutraliser and (
-        technique_neutralisation() == NEUTRALISATION_ODOO
-    )
+    par_odoo = neutraliser and (technique_neutralisation() == NEUTRALISATION_ODOO)
     fait = subprocess.run(
         [python, "-c", script_python(source, cible, par_odoo, config)],
         cwd=REPO_ROOT,
@@ -314,15 +306,12 @@ def main(argv=None):
         comment = (
             t("Odoo's own neutralisation")
             if technique == NEUTRALISATION_ODOO
-            else f"{SCRIPT_PROD_TO_DEV} ({t('Odoo')}"
-            f" {lire_version('.odoo-version')})"
+            else f"{SCRIPT_PROD_TO_DEV} ({t('Odoo')} {lire_version('.odoo-version')})"
         )
         print(f"🧬 {args.source} → {args.database} — {comment}")
     else:
         print(f"🧬 {args.source} → {args.database}")
-    code, sortie = dupliquer(
-        args.source, args.database, args.neutralize, args.config
-    )
+    code, sortie = dupliquer(args.source, args.database, args.neutralize, args.config)
     if code:
         print(f"❌ {t('The duplication failed.')}", file=sys.stderr)
         if sortie:

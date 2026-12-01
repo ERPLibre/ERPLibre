@@ -57,9 +57,7 @@ def snapshot(**override):
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.addCleanup(
-            setattr, todo_i18n, "_current_lang", todo_i18n._current_lang
-        )
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
         todo_i18n._current_lang = "en"
 
 
@@ -85,9 +83,7 @@ class TestFindingTheChain(Base):
     def test_the_first_one_is_the_origin_database(self):
         # Le palier 12 n'a pas de base « _upgrade_12 » : c'est la base
         # d'origine, celle qu'on a restaurée.
-        self.assertEqual(
-            quality.chain(self.PROGRESSION)[0][1], "test_neutralize"
-        )
+        self.assertEqual(quality.chain(self.PROGRESSION)[0][1], "test_neutralize")
 
     def test_the_others_follow_the_naming_of_the_driver(self):
         noms = [db for _v, db in quality.chain(self.PROGRESSION)]
@@ -132,9 +128,7 @@ class TestWhatIsGainedAndLost(Base):
         self.assertEqual(diff["rows_lost"], [("ma_table", 651, 0, None)])
 
     def test_a_table_that_disappears_counts_as_emptied(self):
-        diff = quality.compare(
-            snapshot(table={"ma_table": 651}), snapshot(table={})
-        )
+        diff = quality.compare(snapshot(table={"ma_table": 651}), snapshot(table={}))
         self.assertEqual(diff["rows_lost"], [("ma_table", 651, 0, None)])
 
     def test_an_empty_table_that_disappears_is_not_a_loss(self):
@@ -207,9 +201,7 @@ class TestNotCryingWolfOnRenames(Base):
             snapshot(table={"muk_dms_directory": 7}),
             snapshot(table={"dms_directory": 7}),
         )
-        self.assertEqual(
-            diff["renamed"], [("muk_dms_directory", "dms_directory", 7)]
-        )
+        self.assertEqual(diff["renamed"], [("muk_dms_directory", "dms_directory", 7)])
         self.assertIn(("muk_dms_directory", 7, 0, None), diff["rows_lost"])
 
     def test_the_report_says_it_is_only_probable(self):
@@ -293,9 +285,7 @@ class TestTheSemanticMap(Base):
 
     def test_the_partition_loses_nothing(self):
         diff = quality.compare(
-            snapshot(
-                odoo="12.0", table={"ir_translation": 100, "ma_table": 50}
-            ),
+            snapshot(odoo="12.0", table={"ir_translation": 100, "ma_table": 50}),
             snapshot(odoo="18.0", table={}),
         )
         perdues = diff["rows_lost"]
@@ -326,9 +316,7 @@ class TestTheSemanticMap(Base):
 
     def test_the_report_puts_the_unexplained_FIRST(self):
         diff = quality.compare(
-            snapshot(
-                odoo="12.0", table={"ir_translation": 100, "ma_table": 50}
-            ),
+            snapshot(odoo="12.0", table={"ir_translation": 100, "ma_table": 50}),
             snapshot(odoo="18.0", table={}),
         )
         texte = "\n".join(quality.render_compare(diff, colour=False))
@@ -380,9 +368,7 @@ class TestTheSemanticMap(Base):
             for cle in ("since", "table", "into", "kind", "why"):
                 self.assertIn(cle, entree, entree)
             self.assertTrue(entree["why"], entree)
-            self.assertIn(
-                entree["kind"], ("merged", "renamed", "retired", "pruned")
-            )
+            self.assertIn(entree["kind"], ("merged", "renamed", "retired", "pruned"))
 
     def test_a_pruned_entry_never_claims_a_destination(self):
         # « pruned » dit que les lignes ne continuent NULLE PART. Lui donner
@@ -440,9 +426,7 @@ class TestTheSemanticMap(Base):
         # Afficher 81 quand 14 sont des refontes voulues ferait fuir le
         # lecteur du seul chiffre qui demande une réponse.
         lst = [
-            snapshot(
-                odoo="12.0", table={"ir_translation": 100, "ma_table": 50}
-            ),
+            snapshot(odoo="12.0", table={"ir_translation": 100, "ma_table": 50}),
             snapshot(odoo="18.0", table={}),
         ]
         self.assertEqual(qtui.rows(lst)[1]["detail"], "1")
@@ -500,9 +484,7 @@ class TestTheReportItself(Base):
     def test_missing_attachment_files_are_surfaced(self):
         # La trouvaille faite à la main sur une vraie migration : 254
         # fichiers absents du filestore, que rien ne signalait.
-        texte = quality.render_text(
-            [snapshot(attachment_missing=254)], colour=False
-        )
+        texte = quality.render_text([snapshot(attachment_missing=254)], colour=False)
         self.assertIn("254", texte)
 
     def test_it_ends_with_the_start_to_finish_comparison(self):
@@ -544,8 +526,7 @@ class TestTheStatisticsCarryTheirDelta(Base):
 
     def test_every_figure_of_the_pane_is_covered(self):
         libelles = [
-            libelle
-            for libelle, _v, _e in qtui.statistics(snapshot(), snapshot())
+            libelle for libelle, _v, _e in qtui.statistics(snapshot(), snapshot())
         ]
         for attendu in ("modules", "models", "views", "menus", "attachments"):
             self.assertIn(attendu, libelles)
@@ -628,9 +609,7 @@ class TestListingTheMissingFiles(Base):
 
     def test_the_grouping_comes_first(self):
         texte = self.render()
-        self.assertLess(
-            texte.index("by model and field"), texte.index("one by one")
-        )
+        self.assertLess(texte.index("by model and field"), texte.index("one by one"))
 
     def test_the_grouping_counts_by_model_AND_field(self):
         """Le champ est le renseignement le plus utile du lot.
@@ -641,9 +620,7 @@ class TestListingTheMissingFiles(Base):
         perdrait exactement ce qu'on venait chercher.
         """
         entete = self.render().split("one by one")[0]
-        lignes = [
-            ligne for ligne in entete.splitlines() if "res.country" in ligne
-        ]
+        lignes = [ligne for ligne in entete.splitlines() if "res.country" in ligne]
         self.assertEqual(len(lignes), 2, entete)
         self.assertTrue(any("image_128" in ligne for ligne in lignes))
 
@@ -676,9 +653,7 @@ class TestListingTheMissingFiles(Base):
         import inspect
 
         self.assertNotIn("missing_detail", inspect.getsource(quality.inspect))
-        self.assertIn(
-            "missing_detail", inspect.getsource(quality.render_missing)
-        )
+        self.assertIn("missing_detail", inspect.getsource(quality.render_missing))
 
     def test_the_names_are_kept_but_bounded(self):
         # Une base peut en aligner des dizaines de milliers ; l'écran n'en
@@ -701,11 +676,7 @@ class TestListingTheMissingFiles(Base):
 class TestTheMissingFilesButton(Base):
     def test_m_is_bound(self):
         app = qtui.build_app([snapshot()])
-        touches = {
-            touche
-            for entree in app.BINDINGS
-            for touche in entree[0].split(",")
-        }
+        touches = {touche for entree in app.BINDINGS for touche in entree[0].split(",")}
         self.assertIn("m", touches)
 
     def test_the_action_exists(self):
@@ -718,9 +689,7 @@ class TestTheMissingFilesButton(Base):
         self.addCleanup(setattr, quality, "missing_detail", original)
         row = {
             "kind": "step",
-            "data": snapshot(
-                attachment_missing=3, attachment_missing_list=["a"]
-            ),
+            "data": snapshot(attachment_missing=3, attachment_missing_list=["a"]),
             "previous": None,
             "diff": None,
         }
@@ -785,21 +754,15 @@ class TestTheMenuEntryLooksLikeItsNeighbours(Base):
         for cle in self.ENTREES:
             for langue in ("fr", "en"):
                 texte = self.libelle(cle, langue)
-                attendu = (
-                    2 if unicodedata.east_asian_width(texte[0]) == "N" else 1
-                )
+                attendu = 2 if unicodedata.east_asian_width(texte[0]) == "N" else 1
                 espaces = len(texte[1:]) - len(texte[1:].lstrip(" "))
-                self.assertEqual(
-                    espaces, attendu, f"{cle} ({langue}) : {texte!r}"
-                )
+                self.assertEqual(espaces, attendu, f"{cle} ({langue}) : {texte!r}")
 
     def test_the_quality_entry_wears_the_report_s_own_symbol(self):
         # Le même symbole pour la même chose. Un libellé de MENU porte
         # son icône dans la traduction — elle se traduit avec lui.
         self.assertTrue(
-            self.libelle(
-                "Quality of a migration, step by step", "fr"
-            ).startswith("📐")
+            self.libelle("Quality of a migration, step by step", "fr").startswith("📐")
         )
         # Le titre du rapport, lui, porte son symbole dans le CODE de
         # rendu, à côté de ses voisins 📍, 🧪 et 🔷 : deux conventions
@@ -841,9 +804,7 @@ class TestAttackingTheListFromTheTop(Base):
             snapshot(odoo="12.0", table={"grosse": 10000, "vidée": 1000}),
             snapshot(odoo="18.0", table={"grosse": 9998}),
         )
-        self.assertEqual(
-            [x[0] for x in diff["rows_lost"]], ["vidée", "grosse"]
-        )
+        self.assertEqual([x[0] for x in diff["rows_lost"]], ["vidée", "grosse"])
 
 
 class TestTheFullLists(Base):
@@ -975,11 +936,7 @@ class TestTheInventoryItself(Base):
 class TestTheDetailButton(Base):
     def test_d_is_bound(self):
         app = qtui.build_app([snapshot()])
-        touches = {
-            touche
-            for entree in app.BINDINGS
-            for touche in entree[0].split(",")
-        }
+        touches = {touche for entree in app.BINDINGS for touche in entree[0].split(",")}
         self.assertIn("d", touches)
 
     def test_the_cycle_visits_every_category_and_comes_back(self):
@@ -1000,9 +957,7 @@ class TestTheDetailButton(Base):
     def test_every_mode_has_a_name(self):
         # Un panneau qui change sans dire pourquoi se lit comme un écran
         # cassé, et avec sept modes on ne devine pas.
-        noms = {
-            qtui.mode_label(m) for m in (None, "missing") + quality.DETAILS
-        }
+        noms = {qtui.mode_label(m) for m in (None, "missing") + quality.DETAILS}
         self.assertEqual(len(noms), 7)
         for nom in noms:
             self.assertTrue(nom.strip())
@@ -1093,9 +1048,7 @@ class TestTheFullScreen(Base):
         self.assertNotIn("verdict", [x["kind"] for x in avec])
 
     def test_a_missing_database_gets_its_own_row(self):
-        lignes = qtui.rows(
-            [snapshot(), {"database": "absente", "exists": False}]
-        )
+        lignes = qtui.rows([snapshot(), {"database": "absente", "exists": False}])
         self.assertIn("missing", [x["kind"] for x in lignes])
 
     def test_the_column_counts_the_lost_tables(self):
@@ -1112,9 +1065,7 @@ class TestTheFullScreen(Base):
     def test_the_pane_uses_the_same_comparison_as_the_text(self):
         import inspect
 
-        self.assertIn(
-            "quality.render_compare", inspect.getsource(qtui.pane_text)
-        )
+        self.assertIn("quality.render_compare", inspect.getsource(qtui.pane_text))
 
     def test_a_pipe_is_explained_rather_than_silent(self):
         out = io.StringIO()
@@ -1210,9 +1161,7 @@ class TestItRefusesToNestItself(Base):
         import inspect
 
         source = inspect.getsource(qtui.run_tui)
-        self.assertLess(
-            source.index("in_event_loop()"), source.index("app.run()")
-        )
+        self.assertLess(source.index("in_event_loop()"), source.index("app.run()"))
 
     def test_the_refusal_says_what_to_do_instead(self):
         import inspect
@@ -1258,9 +1207,7 @@ class TestTheOpenUpgradeOverlay(unittest.TestCase):
         self.oa.analysed_modules = self.vrai
 
     def pose(self, modeles=(), champs=(), origines=None):
-        return quality.overlay_declared(
-            18, list(modeles), list(champs), origines
-        )
+        return quality.overlay_declared(18, list(modeles), list(champs), origines)
 
     def test_a_declared_obsolete_model_is_not_a_finding(self):
         d = self.pose(modeles=["account.unreconcile"])
@@ -1269,9 +1216,7 @@ class TestTheOpenUpgradeOverlay(unittest.TestCase):
 
     def test_a_renamed_model_names_its_destination(self):
         d = self.pose(modeles=["pos.combo"])
-        self.assertEqual(
-            d["models"]["renamed"], [("pos.combo", "product.combo")]
-        )
+        self.assertEqual(d["models"]["renamed"], [("pos.combo", "product.combo")])
 
     def test_an_unknown_model_stays_undeclared(self):
         d = self.pose(modeles=["ma.bebelle"])
@@ -1292,12 +1237,8 @@ class TestTheOpenUpgradeOverlay(unittest.TestCase):
                 "account.cash.rounding.loss_account_id",
             ]
         )
-        self.assertEqual(
-            d["fields"]["del"], ["account.journal.secure_sequence_id"]
-        )
-        self.assertEqual(
-            d["fields"]["moved"], [("pos.combo.base_price", "product")]
-        )
+        self.assertEqual(d["fields"]["del"], ["account.journal.secure_sequence_id"])
+        self.assertEqual(d["fields"]["moved"], [("pos.combo.base_price", "product")])
         self.assertEqual(
             d["fields"]["company_dependent"],
             ["account.cash.rounding.loss_account_id"],
@@ -1311,9 +1252,7 @@ class TestTheOpenUpgradeOverlay(unittest.TestCase):
             modeles=["account.unreconcile"],
             champs=["account.unreconcile.name"],
         )
-        self.assertEqual(
-            d["fields"]["model_gone"], ["account.unreconcile.name"]
-        )
+        self.assertEqual(d["fields"]["model_gone"], ["account.unreconcile.name"])
         self.assertEqual(d["fields"]["undeclared"], [])
 
     def test_a_field_of_an_unanalysed_module_is_not_accused(self):
@@ -1333,9 +1272,7 @@ class TestTheOpenUpgradeOverlay(unittest.TestCase):
             champs=["account.account.mystere"],
             origines={"account.account.mystere": ["account"]},
         )
-        self.assertEqual(
-            d["fields"]["undeclared"], ["account.account.mystere"]
-        )
+        self.assertEqual(d["fields"]["undeclared"], ["account.account.mystere"])
 
     def test_no_analysis_is_said_not_shown_as_zero(self):
         # « 0 déclaré » et « analyse absente » se ressemblent à l'œil.
@@ -1344,9 +1281,7 @@ class TestTheOpenUpgradeOverlay(unittest.TestCase):
         self.assertFalse(d["available"])
         self.assertEqual(d["reason"], "missing")
         texte = "\n".join(quality.render_declared(d, False))
-        self.assertIn(
-            todo_i18n.t("No OpenUpgrade analysis for this step."), texte
-        )
+        self.assertIn(todo_i18n.t("No OpenUpgrade analysis for this step."), texte)
 
     def test_an_unknown_version_declares_nothing_quietly(self):
         d = quality.overlay_declared(None, ["x.y"], [])
@@ -1366,9 +1301,7 @@ class TestGroupingByFieldName(unittest.TestCase):
         self.assertEqual(groupes[0][1], 391)
 
     def test_the_most_widespread_comes_first(self):
-        groupes = quality.group_by_field_name(
-            ["a.zzz", "b.zzz", "c.zzz", "d.aaa"]
-        )
+        groupes = quality.group_by_field_name(["a.zzz", "b.zzz", "c.zzz", "d.aaa"])
         self.assertEqual([nom for nom, _n, _e in groupes], ["zzz", "aaa"])
 
     def test_a_lone_field_keeps_its_full_key_as_example(self):
@@ -1529,8 +1462,7 @@ class TestFieldsThatHeldNoData(TestTheOpenUpgradeOverlay):
 
     def test_the_bucket_has_a_label_and_a_quiet_tint(self):
         table = dict(
-            (cle, (libelle, teinte))
-            for cle, libelle, teinte in quality.DECLARE_CHAMPS
+            (cle, (libelle, teinte)) for cle, libelle, teinte in quality.DECLARE_CHAMPS
         )
         self.assertIn("no_data", table)
         libelle, teinte = table["no_data"]
@@ -1586,9 +1518,7 @@ class TestWhyAnAttachmentWentAway(Base):
 
     def test_an_attachment_that_stayed_is_not_counted(self):
         lignes = {"7": ("res.partner", "image_1920", "1", True)}
-        seaux = quality.classify_attachments(
-            self.etat(lignes), self.etat(lignes)
-        )
+        seaux = quality.classify_attachments(self.etat(lignes), self.etat(lignes))
         self.assertEqual([], seaux["undeclared"])
         self.assertEqual([], seaux["field_debt"])
 
@@ -1596,9 +1526,7 @@ class TestWhyAnAttachmentWentAway(Base):
         # Un instantané pris par une version antérieure n'a pas
         # `attachment_row`. Rendre des seaux vides ferait croire à une
         # explication complète.
-        self.assertIsNone(
-            quality.classify_attachments({"exists": True}, self.etat({}))
-        )
+        self.assertIsNone(quality.classify_attachments({"exists": True}, self.etat({})))
 
     def test_the_red_bucket_is_the_only_one_that_warns(self):
         table = {cle: teinte for cle, _l, teinte in quality.ATTACHMENT_KIND}
@@ -1614,9 +1542,7 @@ class TestWhyAnAttachmentWentAway(Base):
         texte = "\n".join(quality.render_attachment_kind(connu, colour=False))
         self.assertIn("452", texte)
         self.assertIn("1", texte)
-        self.assertIn(
-            quality.t("their field was already gone before this step"), texte
-        )
+        self.assertIn(quality.t("their field was already gone before this step"), texte)
 
     def test_a_bucket_at_zero_is_not_printed(self):
         connu = {"buckets": {"field_debt": 0, "undeclared": 3}}
@@ -1686,9 +1612,7 @@ class TestTheVerdictsAreReadFromTheFile(Base):
         lus = quality.read_events(
             {
                 "lst_event": [
-                    evenement(
-                        kind="command", name="./odoo_bin.sh db duplicate"
-                    ),
+                    evenement(kind="command", name="./odoo_bin.sh db duplicate"),
                     evenement(kind="test"),
                 ]
             }
@@ -1722,9 +1646,7 @@ class TestTheMapOfTraces(Base):
     """Documenter les chemins EST la fonctionnalité."""
 
     def test_both_places_are_named_even_when_one_is_empty(self):
-        sources = quality.log_sources(
-            path="rien.json", journal="rien_non_plus.log"
-        )
+        sources = quality.log_sources(path="rien.json", journal="rien_non_plus.log")
         self.assertEqual(2, len(sources))
         for _role, _chemin, existe, _quoi in sources:
             self.assertFalse(existe)
@@ -1801,9 +1723,7 @@ class TestTheReviewChecklist(Base):
     def test_the_checkout_step_needs_no_database(self):
         # C'est l'angle mort des six autres : elles lisent toutes la BASE
         # et ne peuvent pas voir un dépôt d'addons absent d'un palier.
-        sans_base = [
-            (q, c) for q, c, k in quality.REVUE if k and "{db}" not in c
-        ]
+        sans_base = [(q, c) for q, c, k in quality.REVUE if k and "{db}" not in c]
         self.assertTrue(sans_base)
         for _question, commande in sans_base:
             self.assertTrue(commande.startswith("script/analyse/"), commande)
@@ -1928,11 +1848,7 @@ class TestEveryVerdictIsListed(Base):
 
     def test_a_finding_and_a_success_sit_side_by_side(self):
         lst = qtui.extra_rows([], self.journal(1, 0))
-        icones = [
-            r["label"].strip().split()[0]
-            for r in lst
-            if r["kind"] == "verdict"
-        ]
+        icones = [r["label"].strip().split()[0] for r in lst if r["kind"] == "verdict"]
         self.assertEqual(["⚠", "✅"], icones)
 
     def test_the_header_counts_failures_over_the_total(self):
@@ -1961,9 +1877,7 @@ class TestEveryVerdictIsListed(Base):
             "target_odoo_version": "18.0",
             "state_4_upgrade_odoo_lst": [1, 2, 3, 4, 5, 6],
         }
-        ligne = [
-            r for r in qtui.extra_rows([], dct) if r["kind"] == "verdict"
-        ][0]
+        ligne = [r for r in qtui.extra_rows([], dct) if r["kind"] == "verdict"][0]
         self.assertIn("12", ligne["label"])
         self.assertNotIn(" 2 ", ligne["label"])
 
@@ -1972,13 +1886,9 @@ class TestEveryVerdictIsListed(Base):
         # lister ferait sept faux échecs par migration.
         dct = self.journal(0)
         dct["lst_event"].append(
-            evenement(
-                kind="command", name="./odoo_bin.sh db duplicate", status=1
-            )
+            evenement(kind="command", name="./odoo_bin.sh db duplicate", status=1)
         )
-        lignes = [
-            r for r in qtui.extra_rows([], dct) if r["kind"] == "verdict"
-        ]
+        lignes = [r for r in qtui.extra_rows([], dct) if r["kind"] == "verdict"]
         self.assertEqual(1, len(lignes))
 
 
@@ -2087,9 +1997,7 @@ class TestTheStepLogInThePanel(Base):
             ]
         )
         texte = qtui.extra_pane(self.ligne_verdict(chemin))
-        self.assertIn(
-            qtui.t("the tool output is not in there: it goes to the"), texte
-        )
+        self.assertIn(qtui.t("the tool output is not in there: it goes to the"), texte)
 
     def test_the_path_and_the_size_are_documented(self):
         chemin = self.journal(["a"] * 40)
@@ -2192,9 +2100,7 @@ class TestTheStepLogInThePanel(Base):
     def test_a_verdict_launched_by_no_script_matches_nothing(self):
         # Sans « .py » dans la commande on ne sait pas quoi chercher ;
         # deviner accrocherait la première ligne venue.
-        chemin = self.journal(
-            ["[2026-08-26 03:19:44.000000] $ make quelque_chose"]
-        )
+        chemin = self.journal(["[2026-08-26 03:19:44.000000] $ make quelque_chose"])
         with io.open(chemin, encoding="utf-8") as handle:
             brut = handle.read().splitlines()
         _extrait, rang = quality.event_excerpt(
@@ -2262,9 +2168,7 @@ class TestKeepingWhatARunWrote(Base):
 
     def test_a_key_that_could_escape_the_directory_cannot(self):
         chemin = os.path.realpath(qtui.run_log_path("../../etc/passwd"))
-        dossier = os.path.realpath(
-            os.path.join(qtui.REPO_ROOT, qtui.REVIEW_LOG_DIR)
-        )
+        dossier = os.path.realpath(os.path.join(qtui.REPO_ROOT, qtui.REVIEW_LOG_DIR))
         self.assertEqual(dossier, os.path.dirname(chemin))
         self.assertNotIn(os.sep, os.path.basename(chemin))
 
@@ -2272,9 +2176,7 @@ class TestKeepingWhatARunWrote(Base):
         self.assertIsNone(qtui.run_log_path(""))
 
     def test_a_missing_file_reads_as_nothing(self):
-        lst, total = qtui.read_run_log(
-            os.path.join(self.dossier, "jamais_ecrit.log")
-        )
+        lst, total = qtui.read_run_log(os.path.join(self.dossier, "jamais_ecrit.log"))
         self.assertEqual(([], 0), (lst, total))
 
     def test_the_total_is_told_even_when_the_tail_is_kept(self):
@@ -2315,9 +2217,7 @@ class TestKeepingWhatARunWrote(Base):
             "command": "",
             "capture": os.path.join(self.dossier, "absent.log"),
         }
-        self.assertNotIn(
-            qtui.t("never run from here yet"), qtui.extra_pane(row)
-        )
+        self.assertNotIn(qtui.t("never run from here yet"), qtui.extra_pane(row))
 
     def test_the_repl_step_is_not_captured(self):
         # Le passer par un tube lui ferait perdre son invite.
@@ -2325,8 +2225,7 @@ class TestKeepingWhatARunWrote(Base):
         shell = [
             row
             for row in lignes
-            if row["kind"] == "review"
-            and "shell" in (row.get("command") or "")
+            if row["kind"] == "review" and "shell" in (row.get("command") or "")
         ]
         self.assertTrue(shell)
         self.assertIsNone(shell[0].get("capture"))
@@ -2334,9 +2233,7 @@ class TestKeepingWhatARunWrote(Base):
     def test_every_other_runnable_step_is_captured(self):
         lignes = qtui.rows([snapshot(odoo="18.0")], {})
         lancables = [
-            row
-            for row in lignes
-            if row["kind"] == "review" and row.get("command")
+            row for row in lignes if row["kind"] == "review" and row.get("command")
         ]
         self.assertTrue(lancables)
         sans = [r for r in lancables if not r.get("capture")]
@@ -2363,9 +2260,7 @@ class TestSwitchingTheCheckoutFirst(Base):
 
     def test_the_same_version_needs_no_switch(self):
         courante = quality.checkout_version()
-        self.assertIsNone(
-            qtui.switch_needed("base_upgrade_%d" % courante, self.dct())
-        )
+        self.assertIsNone(qtui.switch_needed("base_upgrade_%d" % courante, self.dct()))
 
     def test_another_tier_names_its_make_target(self):
         courante = quality.checkout_version()
@@ -2444,9 +2339,7 @@ class TestReplayingAVerdict(Base):
         self.assertNotIn("--internal-required", commande)
 
     def test_an_unknown_tool_offers_nothing(self):
-        self.assertEqual(
-            "", qtui.rerun_command(evenement(name="autre_chose"), "base")
-        )
+        self.assertEqual("", qtui.rerun_command(evenement(name="autre_chose"), "base"))
 
     def test_without_a_database_there_is_nothing_to_run(self):
         self.assertEqual("", qtui.rerun_command(evenement(), ""))
@@ -2495,9 +2388,7 @@ class TestRunningATestFromTheScreen(Base):
         self.lancer("script/odoo/migration/smoke_public_url.py -d base")
         _argv, cwd = self.appels[0]
         self.assertEqual(qtui.REPO_ROOT, cwd)
-        self.assertTrue(
-            os.path.isdir(os.path.join(cwd, "script", "odoo", "migration"))
-        )
+        self.assertTrue(os.path.isdir(os.path.join(cwd, "script", "odoo", "migration")))
 
     def test_a_plain_command_keeps_its_own_program(self):
         self.lancer("./odoo_bin.sh shell -d base")

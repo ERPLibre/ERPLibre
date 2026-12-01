@@ -285,9 +285,7 @@ def script_sh(operations):
         if op[0] == "mkdir":
             lignes.append(f"mkdir -p {shlex.quote(op[1])}")
         elif op[0] == "ecrire":
-            lignes.append(
-                f"printf '{_printf_octal(op[2])}' > {shlex.quote(op[1])}"
-            )
+            lignes.append(f"printf '{_printf_octal(op[2])}' > {shlex.quote(op[1])}")
         elif op[0] == "lien":
             lignes.append(f"ln -s {shlex.quote(op[1])} {shlex.quote(op[2])}")
         else:
@@ -756,9 +754,7 @@ class Course:
 
     def info_usb(self, domaine):
         """parse_info_usb() de « info usb », [] quand QEMU ne répond pas."""
-        code, sortie = self.virsh(
-            "qemu-monitor-command", domaine, "--hmp", "info usb"
-        )
+        code, sortie = self.virsh("qemu-monitor-command", domaine, "--hmp", "info usb")
         return parse_info_usb(sortie) if code == 0 else []
 
     def deck_hote(self):
@@ -803,9 +799,7 @@ class Course:
         lecture se refait quelques secondes."""
         return bool(
             attendre_que(
-                lambda: all(
-                    a in self.journal_unite(nom, depuis) for a in attendu
-                ),
+                lambda: all(a in self.journal_unite(nom, depuis) for a in attendu),
                 10,
                 pas=1,
             )
@@ -925,9 +919,7 @@ def etape_mecanique(course):
     bus_dev = f"{course.deck['busnum']}.{course.deck['devnum']}"
     course.controle("meca-define", course.definir(dom), dom)
     course.virsh("start", dom)
-    course.controle(
-        "meca-start", course.etat_domaine(dom) == "running", "running"
-    )
+    course.controle("meca-start", course.etat_domaine(dom) == "running", "running")
 
     code, _ = course.cli("attach", dom, bus_dev, "--live")
     live = course.hostdevs_deck(dom)
@@ -961,9 +953,7 @@ def etape_mecanique(course):
     code, _ = course.cli("detach", dom, f"{VID}:{PID}", "--live", "--config")
     course.controle(
         "detach-both",
-        code == 0
-        and _compte(course, dom) == (0, 0)
-        and not _produit_vu(course, dom),
+        code == 0 and _compte(course, dom) == (0, 0) and not _produit_vu(course, dom),
         f"(live, config) = {_compte(course, dom)}",
     )
     retour = attendre_que(
@@ -1026,9 +1016,7 @@ def etape_spice(course):
         f" filtre {[(r['vendor'], r['allow']) for r in filtre]}",
     )
     course.virsh("start", dom)
-    course.controle(
-        "spice-start", course.etat_domaine(dom) == "running", "running"
-    )
+    course.controle("spice-start", course.etat_domaine(dom) == "running", "running")
     live = course.etat(dom)
     ids = [i for _p, i in course.info_usb(dom)]
     course.controle(
@@ -1078,10 +1066,7 @@ def _poser_autoreattach(course, domaine):
     course.controle(
         "mapping-add",
         code == 0
-        and any(
-            e["domain"] == domaine and e.get("serial") == SERIE
-            for e in entrees
-        ),
+        and any(e["domain"] == domaine and e.get("serial") == SERIE for e in entrees),
         f"{len(entrees)} entrée(s)",
     )
 
@@ -1127,9 +1112,7 @@ def _rebrancher(course, prefixe, ancien):
     """Rebranche le deck ; contrôles `prefixe`-udc et
     `prefixe`-enumerated. Rend (deck au nouveau numéro, époque)."""
     depuis = time.time() - 1
-    course.controle(
-        f"{prefixe}-udc", course.branchement(True), f"UDC {course.udc}"
-    )
+    course.controle(f"{prefixe}-udc", course.branchement(True), f"UDC {course.udc}")
     nouveau = course.attendre_deck(ancien_devnum=ancien)
     course.controle(
         f"{prefixe}-enumerated",
@@ -1175,8 +1158,7 @@ def etape_rattachement(course):
     adresse = (nouveau["busnum"], nouveau["devnum"])
     rattache = attendre_que(
         lambda: (
-            [(h["bus"], h["dev"]) for h in course.hostdevs_deck(dom)]
-            == [adresse]
+            [(h["bus"], h["dev"]) for h in course.hostdevs_deck(dom)] == [adresse]
             and _produit_vu(course, dom)
         ),
         DELAI_UNITE,
@@ -1196,9 +1178,7 @@ def etape_rattachement(course):
         nom_unite,
     )
 
-    course.controle(
-        "autoreattach-remove", _retirer_autoreattach(course), "retiré"
-    )
+    course.controle("autoreattach-remove", _retirer_autoreattach(course), "retiré")
     restes = restes_autoreattach(course.rapport["hote"])
     course.controle(
         "autoreattach-nothing-left",
@@ -1263,9 +1243,7 @@ def etape_invite(course):
     )
     course.controle("guest-ssh", joint, dom)
 
-    deck = attendre_que(
-        lambda: deck_simule(_usb_invite(course, dom)), 30, pas=3
-    )
+    deck = attendre_que(lambda: deck_simule(_usb_invite(course, dom)), 30, pas=3)
     course.controle(
         "guest-sees-deck",
         bool(deck)
@@ -1282,9 +1260,7 @@ def etape_invite(course):
         entree=archive_statut(),
         delai=60,
     )
-    code2, sortie = course.lancer(
-        ssh_base(dom) + [commande_decks_invite()], delai=60
-    )
+    code2, sortie = course.lancer(ssh_base(dom) + [commande_decks_invite()], delai=60)
     vu = deck_simule(liste_json(sortie) if code2 == 0 else [])
     course.controle(
         "guest-plugged-decks",
@@ -1299,8 +1275,7 @@ def etape_invite(course):
     bus, dev, depuis = _debrancher(course, "guest-unplug-udc")
     parti = attendre_que(
         lambda: (
-            not course.hostdevs_deck(dom)
-            and not deck_simule(_usb_invite(course, dom))
+            not course.hostdevs_deck(dom) and not deck_simule(_usb_invite(course, dom))
         ),
         DELAI_INVITE_USB,
         pas=2,
@@ -1324,8 +1299,7 @@ def etape_invite(course):
         bool(revenu)
         and [(h["bus"], h["dev"]) for h in course.hostdevs_deck(dom)]
         == [(nouveau["busnum"], nouveau["devnum"])],
-        f"invité : {revenu} ; hôte {nouveau['busnum']:03d}."
-        f"{nouveau['devnum']:03d}",
+        f"invité : {revenu} ; hôte {nouveau['busnum']:03d}.{nouveau['devnum']:03d}",
     )
     return f"{dom} : deck vu, perdu puis retrouvé ({revenu['sysname']})"
 
@@ -1346,9 +1320,7 @@ def etape_statut(course):
         f" propriétaire {deck.get('owner_uid')}",
     )
     attendu = f"{t('passed to VM')} {dom}"
-    lignes = [
-        ligne for ligne in statut.status_lines(faits) if attendu in ligne
-    ]
+    lignes = [ligne for ligne in statut.status_lines(faits) if attendu in ligne]
     course.controle("status-line", bool(lignes), lignes[0] if lignes else "")
     return lignes[0]
 
@@ -1616,9 +1588,7 @@ def prerequis(course):
     if not os.path.ismount(os.path.dirname(CONFIGFS)):
         raisons.append("configfs n'est pas monté sur /sys/kernel/config")
     for module in MODULES:
-        fini = subprocess.run(
-            ["modinfo", "-n", module], capture_output=True, text=True
-        )
+        fini = subprocess.run(["modinfo", "-n", module], capture_output=True, text=True)
         if fini.returncode:
             raisons.append(f"module {module} introuvable")
     if gadget_vivant():
@@ -1656,16 +1626,13 @@ def prerequis(course):
     )
     if fini.stdout.strip() == "active":
         raisons.append(
-            "le service deck d'ERPLibre Home tourne : il prendrait le deck"
-            " simulé"
+            "le service deck d'ERPLibre Home tourne : il prendrait le deck simulé"
         )
     if not os.access(PYTHON_VENV, os.X_OK):
         raisons.append(f"{PYTHON_VENV} absent : deploy_qemu.py s'y lance")
     autres = autre_descente()
     if autres:
-        raisons.append(
-            f"un autre test long tourne ({', '.join(map(str, autres))})"
-        )
+        raisons.append(f"un autre test long tourne ({', '.join(map(str, autres))})")
     return raisons
 
 

@@ -66,9 +66,7 @@ LIGNE_DE_VERSION = re.compile(r"^\*\*Contract version: (\d+\.\d+)\*\*$", re.M)
 
 
 def git(*args):
-    return subprocess.run(
-        ["git", *args], cwd=ROOT, capture_output=True, text=True
-    )
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
 
 
 def texte(chemin):
@@ -89,9 +87,7 @@ class LaFrontiere(unittest.TestCase):
             CHEMIN + ".avant-repo-20260101-000000/metadata.json",
         ):
             with self.subTest(chemin=chemin):
-                self.assertEqual(
-                    0, git("check-ignore", "-q", chemin).returncode
-                )
+                self.assertEqual(0, git("check-ignore", "-q", chemin).returncode)
 
     def test_the_contract_version_file_is_tracked(self):
         relatif = str(CONTRAT.relative_to(ROOT))
@@ -109,12 +105,8 @@ class LeManifeste(unittest.TestCase):
     def test_it_follows_the_main_branch_of_the_extension(self):
         """Une version MAJEURE du contrat qui change sur main touche tout
         checkout à sa prochaine mise à jour : LeContrat le surveille."""
-        remotes = {
-            r.get("name"): r.get("fetch") for r in self.racine.iter("remote")
-        }
-        self.assertEqual(
-            "erplibre-home-gnome-extension.git", self.projet.get("name")
-        )
+        remotes = {r.get("name"): r.get("fetch") for r in self.racine.iter("remote")}
+        self.assertEqual("erplibre-home-gnome-extension.git", self.projet.get("name"))
         self.assertEqual(
             "https://github.com/TechnoLibre/",
             remotes[self.projet.get("remote")],
@@ -129,13 +121,10 @@ class LeManifeste(unittest.TestCase):
         self.assertEqual("TechnoLibre", self.projet.get("remote"))
         mobile = ET.parse(ROOT / "manifest/git_manifest_mobile_home.xml")
         remotes_du_mobile = {
-            r.get("name"): r.get("fetch")
-            for r in mobile.getroot().iter("remote")
+            r.get("name"): r.get("fetch") for r in mobile.getroot().iter("remote")
         }
         (remote,) = [
-            r
-            for r in self.racine.iter("remote")
-            if r.get("name") == "TechnoLibre"
+            r for r in self.racine.iter("remote") if r.get("name") == "TechnoLibre"
         ]
         self.assertEqual(remotes_du_mobile["TechnoLibre"], remote.get("fetch"))
 
@@ -152,17 +141,13 @@ class LeManifeste(unittest.TestCase):
         ):
             with self.subTest(liste=liste):
                 with open(ROOT / "conf" / liste, encoding="utf-8") as fh:
-                    fichiers = [
-                        ligne["filepath"] for ligne in csv.DictReader(fh)
-                    ]
+                    fichiers = [ligne["filepath"] for ligne in csv.DictReader(fh)]
                 self.assertEqual(nomme, MANIFESTE in fichiers)
 
     def test_the_code_generator_init_keeps_the_erplibre_home_group(self):
         """Un groupe absent de l'init fait supprimer par repo le répertoire
         du projet : l'extension que la session a chargée."""
-        script = ROOT / (
-            "script/manifest/update_manifest_local_dev_code_generator.sh"
-        )
+        script = ROOT / ("script/manifest/update_manifest_local_dev_code_generator.sh")
         (init,) = [
             ligne
             for ligne in texte(script).splitlines()
@@ -224,9 +209,7 @@ def appels_d_bus():
                 continue
             methode = noeud.args[0]
             if isinstance(methode, ast.Constant):
-                appels.setdefault(methode.value, set()).add(
-                    len(noeud.args) - 1
-                )
+                appels.setdefault(methode.value, set()).add(len(noeud.args) - 1)
     return appels
 
 
@@ -247,16 +230,13 @@ class LInterfaceDBus(unittest.TestCase):
         valeurs = {
             cible.id: noeud.value.value
             for noeud in ast.walk(client)
-            if isinstance(noeud, ast.Assign)
-            and isinstance(noeud.value, ast.Constant)
+            if isinstance(noeud, ast.Assign) and isinstance(noeud.value, ast.Constant)
             for cible in noeud.targets
             if isinstance(cible, ast.Name)
         }
         self.assertEqual("org.gnome.Shell", valeurs["DEST"])
         self.assertIn("`org.gnome.Shell`", contrat_a_plat())
-        self.assertEqual(
-            objet_et_interface(), (valeurs["PATH"], valeurs["IFACE"])
-        )
+        self.assertEqual(objet_et_interface(), (valeurs["PATH"], valeurs["IFACE"]))
 
     def test_every_call_is_promised_with_its_arguments(self):
         appels = appels_d_bus()
@@ -326,9 +306,7 @@ class LesChemins(unittest.TestCase):
             "script/todo/todo.py",
         ):
             self.assertIn(attendu, chemins)
-        self.assertIn(
-            "script/stream_deck/erplibre_controller.py", self.anciens()
-        )
+        self.assertIn("script/stream_deck/erplibre_controller.py", self.anciens())
         for relatif in sorted(chemins - self.anciens()):
             if not (ROOT / relatif).parent.is_dir():
                 continue
@@ -337,15 +315,11 @@ class LesChemins(unittest.TestCase):
 
     def test_the_deck_python_is_the_venv_the_installer_creates(self):
         installateur = texte(ROOT / "script/install/install_erplibre_home.sh")
-        (venv,) = re.findall(
-            r'^VENV="\$\{RACINE\}/([^"]+)"$', installateur, re.M
-        )
+        (venv,) = re.findall(r'^VENV="\$\{RACINE\}/([^"]+)"$', installateur, re.M)
         self.assertIn("`%s/bin/python`" % venv, self.section)
 
     def galerie(self):
-        (relatif,) = re.findall(
-            r"`(script/[\w./-]+/gallery_server\.py)`", self.section
-        )
+        (relatif,) = re.findall(r"`(script/[\w./-]+/gallery_server\.py)`", self.section)
         return relatif
 
     def test_the_gallery_is_the_one_of_the_games_clone(self):

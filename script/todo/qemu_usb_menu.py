@@ -154,9 +154,7 @@ class QemuUsbMixin:
 
     def _qemu_usb_virsh(self, target, argv):
         """Sortie d'un virsh muet sur la cible, "" en cas d'échec."""
-        code, out = self._qemu_usb_capture(
-            self._qemu_usb_prefix(target) + list(argv)
-        )
+        code, out = self._qemu_usb_capture(self._qemu_usb_prefix(target) + list(argv))
         return out if code == 0 else ""
 
     def _qemu_usb_host_devices(self, jump=""):
@@ -174,9 +172,7 @@ class QemuUsbMixin:
                 source = fh.read()
         except OSError:
             return None
-        source += (
-            "\nimport json as _json\nprint(_json.dumps(host_usb_devices()))\n"
-        )
+        source += "\nimport json as _json\nprint(_json.dumps(host_usb_devices()))\n"
         code, out = self._qemu_usb_capture(
             ["ssh", *SSH_OPTS, jump, "python3", "-I", "-"],
             stdin_text=source,
@@ -272,9 +268,7 @@ class QemuUsbMixin:
         if self._hypervisor_is_proxmox(jump):
             message = t("{host} is a Proxmox VE host: no libvirt there.")
             print(f"\n  ⚠ {message.format(host=jump)}")
-            print(
-                f"  {t('Use the Proxmox VE menu; a Proxmox USB assignment')}"
-            )
+            print(f"  {t('Use the Proxmox VE menu; a Proxmox USB assignment')}")
             print(f"  {t('is always persistent (no live or config choice).')}")
             return None
         return {
@@ -293,21 +287,14 @@ class QemuUsbMixin:
         celui de la VM en marche, None quand elle ne tourne pas. Rend None,
         en le disant, quand libvirt ne répond pas."""
         uri, domain = target["uri"], target["domain"]
-        etat = self._qemu_usb_virsh(
-            target, qu.domstate_argv(uri, domain)
-        ).strip()
+        etat = self._qemu_usb_virsh(target, qu.domstate_argv(uri, domain)).strip()
         cfg_xml = (
-            self._qemu_usb_virsh(
-                target, qu.dumpxml_argv(uri, domain, inactive=True)
-            )
+            self._qemu_usb_virsh(target, qu.dumpxml_argv(uri, domain, inactive=True))
             if etat
             else ""
         )
         if not etat or not cfg_xml.strip():
-            print(
-                f"  ⚠ {t('Cannot read this VM through libvirt:')}"
-                f" {uri} {domain}"
-            )
+            print(f"  ⚠ {t('Cannot read this VM through libvirt:')} {uri} {domain}")
             return None
         running = etat == "running"
         live_xml = (
@@ -389,9 +376,7 @@ class QemuUsbMixin:
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as fh:
                     fh.write(step.get("xml", ""))
-                argv = self._qemu_usb_prefix(target) + qu.bind_xml(
-                    step["argv"], path
-                )
+                argv = self._qemu_usb_prefix(target) + qu.bind_xml(step["argv"], path)
                 ok = self._qemu_usb_exec(shlex.join(argv))
             finally:
                 try:
@@ -438,9 +423,7 @@ class QemuUsbMixin:
         if not etat["installed"] or etat["active"]:
             return
         host = jump or t("this machine")
-        question = t(
-            "Restart the ERPLibre Home deck service on {host}? (y/N): "
-        )
+        question = t("Restart the ERPLibre Home deck service on {host}? (y/N): ")
         if self._is_yes(input(question.format(host=host))):
             self._qemu_usb_exec(self._qemu_usb_service_cmd("start", jump))
 
@@ -463,9 +446,7 @@ class QemuUsbMixin:
             return []
         host = jump or t("this machine")
         print(f"\n  {t('No mapping sends a deck to a VM anymore.')}")
-        question = t(
-            "Restart the ERPLibre Home deck service on {host}? (y/N): "
-        )
+        question = t("Restart the ERPLibre Home deck service on {host}? (y/N): ")
         if self._is_yes(input(question.format(host=host))):
             return ["--yes"]
         return ["--no-restart"]
@@ -505,9 +486,7 @@ class QemuUsbMixin:
         want = dict(qu.want_for(dev, devs), action="attach")
         if want["bus"] is not None:
             print(f"  ⚠ {t('Two identical devices: this one is pinned by')}")
-            print(
-                f"    {t('its address, which changes when it is replugged.')}"
-            )
+            print(f"    {t('its address, which changes when it is replugged.')}")
         info = self._qemu_usb_read(target)
         if not info:
             return
@@ -532,9 +511,7 @@ class QemuUsbMixin:
         # Seule une étape live prend le deck maintenant : config seule, ou
         # VM arrêtée, laisse le service de l'hôte tranquille.
         stop = False
-        if dev.get("is_deck") and any(
-            s.get("view") == "live" for s in runnable
-        ):
+        if dev.get("is_deck") and any(s.get("view") == "live" for s in runnable):
             stop = self._qemu_usb_deck_conflict(target["jump"])
             if stop is None:
                 return
@@ -542,17 +519,13 @@ class QemuUsbMixin:
             print(t("Cancelled."))
             return
         if stop:
-            self._qemu_usb_exec(
-                self._qemu_usb_service_cmd("stop", target["jump"])
-            )
+            self._qemu_usb_exec(self._qemu_usb_service_cmd("stop", target["jump"]))
         if not self._qemu_usb_run_steps(target, runnable):
             # Le service arrêté pour rien : le deck est resté à l'hôte.
             if stop:
                 self._qemu_usb_offer_restart(target["jump"])
             return
-        print(
-            f"✅ {qu.device_id(dev['vid'], dev['pid'])} → {target['domain']}"
-        )
+        print(f"✅ {qu.device_id(dev['vid'], dev['pid'])} → {target['domain']}")
         if dev.get("is_deck"):
             print(f"  {t('In the VM, ERPLibre Home takes the deck when its')}")
             print(f"  {t('service autostarts (ERPLibre Home > Autostart).')}")
@@ -614,9 +587,7 @@ class QemuUsbMixin:
             print(f"  {t('No USB device is attached to this VM.')}")
             return
         for i, row in enumerate(rows, 1):
-            ident = qu.device_id(
-                row["vid"], row["pid"], row["bus"], row["dev"]
-            )
+            ident = qu.device_id(row["vid"], row["pid"], row["bus"], row["dev"])
             print(f"  [{i}] {ident}  ({', '.join(row['views'])})")
         answer = input(f"{t('Which device?')} [1]: ").strip() or "1"
         if not answer.isdigit() or not 1 <= int(answer) <= len(rows):
@@ -682,9 +653,7 @@ class QemuUsbMixin:
             print(f"  {t('No USB device is attached to this VM.')}")
             return
         for i, row in enumerate(rows, 1):
-            ident = qu.device_id(
-                row["vid"], row["pid"], row["bus"], row["dev"]
-            )
+            ident = qu.device_id(row["vid"], row["pid"], row["bus"], row["dev"])
             print(f"  [{i}] {ident}  ({', '.join(row['views'])})")
         answer = input(f"{t('Which device?')} [1]: ").strip() or "1"
         if not answer.isdigit() or not 1 <= int(answer) <= len(rows):
@@ -731,9 +700,7 @@ class QemuUsbMixin:
             print(t("Cancelled."))
             return
         if stop:
-            self._qemu_usb_exec(
-                self._qemu_usb_service_cmd("stop", target["jump"])
-            )
+            self._qemu_usb_exec(self._qemu_usb_service_cmd("stop", target["jump"]))
         if not self._qemu_usb_run_steps(target, detach):
             return
         if not self._qemu_usb_run_steps(target, attach):
@@ -767,11 +734,7 @@ class QemuUsbMixin:
                 continue
             for h in state["hostdevs"]:
                 ident = qu.device_id(h["vid"], h["pid"], h["bus"], h["dev"])
-                deck = (
-                    f"  ★ {t('Stream Deck')}"
-                    if h["vid"] == qu.DECK_VENDOR
-                    else ""
-                )
+                deck = f"  ★ {t('Stream Deck')}" if h["vid"] == qu.DECK_VENDOR else ""
                 absent = f"  ({t('absent at start')})" if h["missing"] else ""
                 print(f"  hostdev {ident}{deck}{absent}")
             if not state["hostdevs"]:
@@ -782,9 +745,7 @@ class QemuUsbMixin:
         print(f"\n── {t('SPICE USB redirection')} ──")
         ordre = " → ".join(cfg["graphics"]) or t("none")
         print(f"  {t('Displays, in order:')} {ordre}")
-        print(
-            f"  {t('Redirection slots:')} {cfg['redirdevs'].count('spicevmc')}"
-        )
+        print(f"  {t('Redirection slots:')} {cfg['redirdevs'].count('spicevmc')}")
         if qu.usbredir_ready(cfg) and qu.spice_first(cfg):
             print(f"  ✅ {t('Ready: virt-viewer offers USB redirection.')}")
         else:
@@ -820,13 +781,9 @@ class QemuUsbMixin:
                 print(f"  {t('entry 6 enables it.')}")
             return
         if not qu.spice_first(state):
-            print(
-                f"  ⚠ {t('virt-viewer opens the first display, not SPICE:')}"
-            )
+            print(f"  ⚠ {t('virt-viewer opens the first display, not SPICE:')}")
             print(f"    {t('entry 6 puts SPICE first.')}")
-        display = os.environ.get("DISPLAY") or os.environ.get(
-            "WAYLAND_DISPLAY"
-        )
+        display = os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
         decks = [d for d in self._qemu_usb_host_devices() if d.get("is_deck")]
         if display and decks:
             stop = self._qemu_usb_deck_conflict()
@@ -871,9 +828,9 @@ class QemuUsbMixin:
         info = self._qemu_usb_read(target)
         if not info:
             return
-        question = t(
-            "Redirect only Stream Decks (vendor {vendor})? (y/N): "
-        ).format(vendor=qu.DECK_VENDOR)
+        question = t("Redirect only Stream Decks (vendor {vendor})? (y/N): ").format(
+            vendor=qu.DECK_VENDOR
+        )
         vendors = (qu.DECK_VENDOR,) if self._is_yes(input(question)) else None
         self._qemu_usb_redefine(
             target,
@@ -949,9 +906,7 @@ class QemuUsbMixin:
             steps = make_steps(info["config_xml"])
         print(f"\n{t('Will execute:')}")
         runnable = self._qemu_usb_show_plan(target, steps)
-        if runnable and not self._is_yes(
-            input(t("Run these commands? (y/N): "))
-        ):
+        if runnable and not self._is_yes(input(t("Run these commands? (y/N): "))):
             print(t("Cancelled."))
             runnable = []
         ok = self._qemu_usb_run_steps(target, runnable) if runnable else False
@@ -1153,21 +1108,12 @@ class QemuUsbMixin:
         if dev.get("serial") and qu.ambiguous(devs, dev["vid"], dev["pid"]):
             args += ["--serial", dev["serial"]]
         if self._qemu_usb_confirm_run(
-            [
-                self._qemu_usb_root_cmd(
-                    jump, self._qemu_usb_host_cli(jump), *args
-                )
-            ]
+            [self._qemu_usb_root_cmd(jump, self._qemu_usb_host_cli(jump), *args)]
         ):
             ident = qu.device_id(dev["vid"], dev["pid"])
             print(f"✅ {ident} → {target['domain']}")
-        if (
-            dev.get("is_deck")
-            and self._qemu_usb_service_state(jump)["installed"]
-        ):
-            print(
-                f"  ⚠ {t('The ERPLibre Home deck service of this host also')}"
-            )
+        if dev.get("is_deck") and self._qemu_usb_service_state(jump)["installed"]:
+            print(f"  ⚠ {t('The ERPLibre Home deck service of this host also')}")
             print(f"    {t('starts on replug: disable its autostart there.')}")
 
     def _qemu_usb_unmap(self, target):
@@ -1198,11 +1144,7 @@ class QemuUsbMixin:
         )
         args += self._qemu_usb_restart_option(jump, toutes, reste)
         if self._qemu_usb_confirm_run(
-            [
-                self._qemu_usb_root_cmd(
-                    jump, self._qemu_usb_host_cli(jump), *args
-                )
-            ]
+            [self._qemu_usb_root_cmd(jump, self._qemu_usb_host_cli(jump), *args)]
         ):
             print(f"✅ {t('Mapping removed.')}")
 
@@ -1215,6 +1157,5 @@ class QemuUsbMixin:
             serial = f"  [{e['serial']}]" if e.get("serial") else ""
             mark = "  ←" if e["domain"] == target["domain"] else ""
             print(
-                f"  {qu.device_id(e['vid'], e['pid'])}{serial}"
-                f"  → {e['domain']}{mark}"
+                f"  {qu.device_id(e['vid'], e['pid'])}{serial}  → {e['domain']}{mark}"
             )

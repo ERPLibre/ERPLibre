@@ -50,16 +50,13 @@ class TestDebianVariant(unittest.TestCase):
                     for url in urls:
                         self.assertTrue(
                             url.endswith(
-                                f"/trixie/latest/debian-13-generic-{arch}"
-                                ".qcow2"
+                                f"/trixie/latest/debian-13-generic-{arch}.qcow2"
                             ),
                             url,
                         )
                     self.assertEqual(
                         f"debian-13-generic-{arch}.qcow2",
-                        DQ.default_image_name(
-                            "debian", "trixie", arch, "13", bureau
-                        ),
+                        DQ.default_image_name("debian", "trixie", arch, "13", bureau),
                     )
 
     def test_debian_12_server_keeps_genericcloud(self):
@@ -74,21 +71,15 @@ class TestDebianVariant(unittest.TestCase):
         for arch in ("amd64", "arm64"):
             with self.subTest(arch=arch):
                 url = DQ.image_url("debian", "bookworm", arch, "12", True)
-                self.assertTrue(
-                    url.endswith(f"debian-12-generic-{arch}.qcow2"), url
-                )
+                self.assertTrue(url.endswith(f"debian-12-generic-{arch}.qcow2"), url)
                 self.assertEqual(
                     f"debian-12-generic-{arch}.qcow2",
-                    DQ.default_image_name(
-                        "debian", "bookworm", arch, "12", True
-                    ),
+                    DQ.default_image_name("debian", "bookworm", arch, "12", True),
                 )
 
     def test_the_two_variants_never_share_a_cache_name(self):
         serveur = DQ.default_image_name("debian", "bookworm", "amd64", "12")
-        bureau = DQ.default_image_name(
-            "debian", "bookworm", "amd64", "12", True
-        )
+        bureau = DQ.default_image_name("debian", "bookworm", "amd64", "12", True)
         self.assertNotEqual(serveur, bureau)
 
     def test_an_unlisted_version_gets_generic(self):
@@ -107,15 +98,11 @@ class TestDebianVariant(unittest.TestCase):
             with self.subTest(distro=distro):
                 self.assertEqual(
                     DQ.image_candidates(distro, code, "amd64", version, True),
-                    DQ.image_candidates(
-                        distro, code, "amd64", version, True, True
-                    ),
+                    DQ.image_candidates(distro, code, "amd64", version, True, True),
                 )
                 self.assertEqual(
                     DQ.default_image_name(distro, code, "amd64", version),
-                    DQ.default_image_name(
-                        distro, code, "amd64", version, True
-                    ),
+                    DQ.default_image_name(distro, code, "amd64", version, True),
                 )
 
     def test_the_sums_file_is_the_same_directory(self):
@@ -134,9 +121,7 @@ class TestDebianVariant(unittest.TestCase):
             "bbbb  debian-12-generic-amd64.qcow2\n"
             "cccc  debian-12-nocloud-amd64.qcow2\n"
         )
-        self.assertEqual(
-            "bbbb", DQ.expected_sum(sums, "debian-12-generic-amd64.qcow2")
-        )
+        self.assertEqual("bbbb", DQ.expected_sum(sums, "debian-12-generic-amd64.qcow2"))
         self.assertEqual(
             "aaaa",
             DQ.expected_sum(sums, "debian-12-genericcloud-amd64.qcow2"),
@@ -164,9 +149,7 @@ class TestDebianVariant(unittest.TestCase):
                 text=True,
                 timeout=60,
             )
-            sans = subprocess.run(
-                base, capture_output=True, text=True, timeout=60
-            )
+            sans = subprocess.run(base, capture_output=True, text=True, timeout=60)
         self.assertEqual(0, avec.returncode, avec.stderr)
         self.assertEqual(0, sans.returncode, sans.stderr)
         self.assertIn("latest/debian-12-generic-amd64.qcow2 ->", avec.stdout)
@@ -202,9 +185,7 @@ class TestFedoraCatalogue(unittest.TestCase):
         s390x = DQ.ARCH_ONLY_VERSIONS["s390x"]["fedora"]
         self.assertEqual(("44", "45"), s390x)
         versions = DQ.DISTROS["fedora"][0]
-        self.assertEqual(
-            list(s390x), DQ.arch_versions("fedora", "s390x", versions)
-        )
+        self.assertEqual(list(s390x), DQ.arch_versions("fedora", "s390x", versions))
 
     def test_the_url_pattern_per_arch(self):
         for arch, a, arbre in (
@@ -216,9 +197,7 @@ class TestFedoraCatalogue(unittest.TestCase):
                 url = DQ.resolve_fedora_url("45", arch, True)
                 self.assertIn(f"/{arbre}/releases/45/Cloud/{a}/images/", url)
                 self.assertTrue(
-                    url.endswith(
-                        f"Fedora-Cloud-Base-Generic-45-<build>.{a}.qcow2"
-                    ),
+                    url.endswith(f"Fedora-Cloud-Base-Generic-45-<build>.{a}.qcow2"),
                     url,
                 )
 
@@ -260,9 +239,7 @@ class TestFedoraCatalogue(unittest.TestCase):
             ),
             contextlib.redirect_stdout(io.StringIO()),
         ):
-            self.assertEqual(
-                "fedora-unknown", DQ.osinfo_arg("fedora45", "fedora")
-            )
+            self.assertEqual("fedora-unknown", DQ.osinfo_arg("fedora45", "fedora"))
 
     def test_without_a_family_id_detection_is_the_last_resort(self):
         with (

@@ -200,18 +200,13 @@ class PythonMenuMixin:
         une saisie qui porte un numéro invalide est redemandée en entier."""
         valides = {str(n) for n in range(1, len(actions) + 1)}
         while True:
-            reponse = input(
-                f"💬 {t('Numbers separated by spaces, 0 to go back: ')}"
-            )
+            reponse = input(f"💬 {t('Numbers separated by spaces, 0 to go back: ')}")
             numeros = reponse.replace(",", " ").split()
             if numeros == ["0"] or not numeros:
                 return []
             fautifs = [n for n in numeros if n not in valides]
             if fautifs:
-                print(
-                    f"{t('Error, cannot understand value')}"
-                    f" '{' '.join(fautifs)}'"
-                )
+                print(f"{t('Error, cannot understand value')} '{' '.join(fautifs)}'")
                 continue
             choisies = []
             for numero in numeros:
@@ -225,8 +220,7 @@ class PythonMenuMixin:
         """Les trois commandes d'une cible, dans l'ordre où elles tournent."""
         cible = entree["cible"]
         return [
-            f'./script/install/install_venv.sh "Odoo" .venv.{cible}'
-            f" {entree['python']}",
+            f'./script/install/install_venv.sh "Odoo" .venv.{cible} {entree["python"]}',
             f"./script/version/update_env_version.py --erplibre_version"
             f" {cible} --switch",
             "EL_PHASE=poetry ./script/install/install_locally.sh",
@@ -245,9 +239,7 @@ class PythonMenuMixin:
         for entree in cibles:
             reussi = True
             for commande in self._python_versions_commandes(entree):
-                status = self.execute.exec_command_live(
-                    commande, source_erplibre=False
-                )
+                status = self.execute.exec_command_live(commande, source_erplibre=False)
                 if status:
                     print(f"❌ {t('Step failed, the next ones are skipped:')}")
                     print(f"   {commande}")
@@ -282,9 +274,7 @@ class PythonMenuMixin:
     def _python_versions_change_odoo(active, cibles):
         """Vrai si la dernière cible n'est pas de l'Odoo de départ."""
         return bool(
-            active
-            and cibles
-            and _odoo_de(cibles[-1]["cible"]) != _odoo_de(active)
+            active and cibles and _odoo_de(cibles[-1]["cible"]) != _odoo_de(active)
         )
 
     def _python_versions_retour_prevu(self, active, cibles):
@@ -356,15 +346,11 @@ class PythonMenuMixin:
 
     def execute_install_mise(self):
         """mise pose un CPython précompilé : la cible du Makefile décide."""
-        self.execute.exec_command_live(
-            "make install_mise", source_erplibre=False
-        )
+        self.execute.exec_command_live("make install_mise", source_erplibre=False)
 
     def execute_install_uv(self):
         """uv installe les paquets plus vite que pip, dans le venv d'outils."""
-        self.execute.exec_command_live(
-            "make install_uv", source_erplibre=False
-        )
+        self.execute.exec_command_live("make install_uv", source_erplibre=False)
 
     def _poetry_drift_version(self):
         """La version d'ERPLibre active, lue dans .erplibre-version."""
@@ -438,10 +424,7 @@ class PythonMenuMixin:
                         f" (Python {remplacante['python_version']},"
                         f" Poetry {remplacante.get('poetry_version', '?')})"
                     )
-                    print(
-                        f"   {t('To switch to it:')}"
-                        f" make install_odoo_{majeure}"
-                    )
+                    print(f"   {t('To switch to it:')} make install_odoo_{majeure}")
             elif not venv:
                 print(f"   {t('To install it:')} make install_odoo_{majeure}")
         print(t("Supported versions (conf/supported_version_erplibre.json):"))
@@ -590,13 +573,9 @@ class PythonMenuMixin:
                 return
         with drift.projet_temporaire(".", version) as projet:
             simulation = drift.simuler(".", version, projet=projet)
-            if not self._poetry_drift_afficher(
-                version, simulation, lock=c["lock"]
-            ):
+            if not self._poetry_drift_afficher(version, simulation, lock=c["lock"]):
                 return
-            question = t(
-                "Update the venv to match the lock (y/N, default: N)? "
-            )
+            question = t("Update the venv to match the lock (y/N, default: N)? ")
             if demander and not self._is_yes(input(f"💬 {question}")):
                 return
             self._poetry_drift_mettre_a_jour(
@@ -651,10 +630,7 @@ class PythonMenuMixin:
         print(f"🐍 {venv} ↔ {drift.EXIGENCES_OUTILLAGE}")
         ecarts = len(etat["manquantes"]) + len(etat["hors_bornes"])
         if not ecarts:
-            print(
-                f"✅ {t('The venv satisfies its requirements:')}"
-                f" {etat['exigences']}"
-            )
+            print(f"✅ {t('The venv satisfies its requirements:')} {etat['exigences']}")
         else:
             print(f"⚠️  {t('Requirements not satisfied:')} {ecarts}")
             for exigence in etat["manquantes"]:
@@ -683,14 +659,10 @@ class PythonMenuMixin:
         encore. Par défaut, par le chemin de l'installation pour la version
         active ; `commande` et `projet` servent une autre version (voir
         `_poetry_drift_autre`)."""
-        commande = (
-            commande or "EL_PHASE=poetry ./script/install/install_locally.sh"
-        )
+        commande = commande or "EL_PHASE=poetry ./script/install/install_locally.sh"
         avant = drift.relever(".", version)
         print(f"   $ {commande}")
-        status = self.execute.exec_command_live(
-            commande, source_erplibre=False
-        )
+        status = self.execute.exec_command_live(commande, source_erplibre=False)
         apres = drift.relever(".", version)
         simulation_apres = drift.simuler(".", version, projet=projet)
         texte = self._poetry_drift_rapport(
@@ -711,11 +683,7 @@ class PythonMenuMixin:
             "",
             f"- {t('Lock:')} {os.path.realpath(c['lien_lock'])}",
             f"- {t('Installation:')} "
-            + (
-                t("success")
-                if not status
-                else f"{t('failure, code')} {status}"
-            ),
+            + (t("success") if not status else f"{t('failure, code')} {status}"),
             "",
         ]
         if not avant or not apres:
@@ -735,9 +703,7 @@ class PythonMenuMixin:
             lignes.append(t("Poetry refuses to compare:"))
             lignes += [
                 f"    {ligne}"
-                for ligne in simulation_apres["sortie"]
-                .strip()
-                .splitlines()[-6:]
+                for ligne in simulation_apres["sortie"].strip().splitlines()[-6:]
             ]
         else:
             restants = [
@@ -753,9 +719,7 @@ class PythonMenuMixin:
                     f" {op['avant'] or ''} → {op['apres'] or ''}".rstrip()
                 )
         avant_ecarts = sum(
-            1
-            for op in simulation_avant["operations"]
-            if op["action"] in drift.ECARTS
+            1 for op in simulation_avant["operations"] if op["action"] in drift.ECARTS
         )
         lignes += ["", f"{t('Differences before the update:')} {avant_ecarts}"]
         return "\n".join(lignes) + "\n"

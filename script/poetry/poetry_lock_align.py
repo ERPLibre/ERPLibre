@@ -43,9 +43,7 @@ def versions_du_verrou(chemin):
         verrou = tomllib.load(fh)
     vues = {}
     for paquet in verrou.get("package", []):
-        vues.setdefault(normaliser(paquet["name"]), set()).add(
-            paquet["version"]
-        )
+        vues.setdefault(normaliser(paquet["name"]), set()).add(paquet["version"])
     return {nom: v.pop() for nom, v in vues.items() if len(v) == 1}
 
 

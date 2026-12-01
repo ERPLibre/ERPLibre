@@ -178,8 +178,7 @@ def run_tui(lst_finding, database, run_app=True):
     if textual_setup and not textual_setup.available():
         if not textual_setup.in_venv():
             print(
-                f"ℹ️  {t('Textual is missing from this interpreter:')}"
-                f" {sys.executable}"
+                f"ℹ️  {t('Textual is missing from this interpreter:')} {sys.executable}"
             )
             print(f"   {t('Run it with')} .venv.erplibre/bin/python3")
     if textual_setup and not textual_setup.ensure():
@@ -187,10 +186,7 @@ def run_tui(lst_finding, database, run_app=True):
     try:
         app = build_app(lst_finding, database)
     except ImportError:
-        print(
-            f"ℹ️  {t('Textual is missing from this interpreter:')}"
-            f" {sys.executable}"
-        )
+        print(f"ℹ️  {t('Textual is missing from this interpreter:')} {sys.executable}")
         return False
     if not run_app:
         return app

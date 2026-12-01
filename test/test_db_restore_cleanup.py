@@ -28,9 +28,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-sys.path.append(
-    os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
 
 from script.database import db_restore  # noqa: E402
 
@@ -157,9 +155,7 @@ class Base(unittest.TestCase):
         # Les verrous vivent sous le répertoire personnel : un jetable.
         maison = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, maison)
-        patch = mock.patch.dict(
-            os.environ, {"HOME": maison, "XDG_CACHE_HOME": ""}
-        )
+        patch = mock.patch.dict(os.environ, {"HOME": maison, "XDG_CACHE_HOME": ""})
         patch.start()
         self.addCleanup(patch.stop)
         self.maison = maison
@@ -294,9 +290,7 @@ class TestConseilTmpdir(Base):
 
     def setUp(self):
         self.remplacer(sys, "argv", list(self.COMMANDE))
-        self.remplacer(
-            db_restore, "espace_utilisable", lambda c: 40 * db_restore.GIO
-        )
+        self.remplacer(db_restore, "espace_utilisable", lambda c: 40 * db_restore.GIO)
 
     def test_le_quota_donne_la_commande_avec_le_cache_utilisateur(self):
         odoo = self.brancher(FauxOdoo())
@@ -329,9 +323,7 @@ class TestConseilTmpdir(Base):
         odoo = self.brancher(FauxOdoo())
         odoo.echec_restauration = True
         repli = db_restore.dossier_travail()
-        self.remplacer(
-            db_restore, "restore_env", lambda image: {"TMPDIR": repli}
-        )
+        self.remplacer(db_restore, "restore_env", lambda image: {"TMPDIR": repli})
         with self.assertRaises(SystemExit) as sortie:
             db_restore.restaurer(ARG_BASE, "essai", "_cache_essai")
         message = str(sortie.exception)
@@ -489,9 +481,7 @@ class TestCacheVide(Base):
         self.assertIn("essai_db", odoo.bases)
 
     def test_seul_le_cache_vise_est_touche(self):
-        odoo = self.brancher(
-            FauxOdoo({"_cache_essai": False, "_cache_autre": False})
-        )
+        odoo = self.brancher(FauxOdoo({"_cache_essai": False, "_cache_autre": False}))
         with self.assertLogs(db_restore._logger, "WARNING"):
             self.lancer(odoo, self.config())
         self.assertEqual(odoo.supprimees, ["_cache_essai"])

@@ -103,15 +103,9 @@ def build_app(lst_finding):
                     n=0,
                 )
             )
-            plus = sum(
-                1
-                for x in diff
-                if x.startswith("+") and not x.startswith("+++")
-            )
+            plus = sum(1 for x in diff if x.startswith("+") and not x.startswith("+++"))
             minus = sum(
-                1
-                for x in diff
-                if x.startswith("-") and not x.startswith("---")
+                1 for x in diff if x.startswith("-") and not x.startswith("---")
             )
             return f"+{plus}/-{minus}"
 
@@ -145,9 +139,7 @@ def build_app(lst_finding):
             render = render_shape if self.shape else render_diff
             # Truncated keeping the END: that is where the added lines are,
             # and what someone is most often after.
-            self.copy_to_clipboard(
-                render(self.lst_finding[self.index])[-100_000:]
-            )
+            self.copy_to_clipboard(render(self.lst_finding[self.index])[-100_000:])
             self.notify("Copied.")
 
     return DriftApp(lst_finding)
@@ -181,8 +173,7 @@ def run_tui(lst_finding, run_app=True):
         # « --user » répond à côté de la question.
         if not textual_setup.in_venv():
             print(
-                f"ℹ️  {t('Textual is missing from this interpreter:')}"
-                f" {sys.executable}"
+                f"ℹ️  {t('Textual is missing from this interpreter:')} {sys.executable}"
             )
             print(f"   {t('Run it with')} .venv.erplibre/bin/python3")
     if textual_setup and not textual_setup.ensure():
@@ -190,10 +181,7 @@ def run_tui(lst_finding, run_app=True):
     try:
         app = build_app(lst_finding)
     except ImportError:
-        print(
-            f"ℹ️  {t('Textual is missing from this interpreter:')}"
-            f" {sys.executable}"
-        )
+        print(f"ℹ️  {t('Textual is missing from this interpreter:')} {sys.executable}")
         print(f"   {t('Run it with')} .venv.erplibre/bin/python3")
         return False
     if not run_app:
