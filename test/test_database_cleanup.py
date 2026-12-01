@@ -703,6 +703,38 @@ class TestADeadCreateDoesNotContaminate(unittest.TestCase):
 
 
 class TestGoingRoundAgain(unittest.TestCase):
+    def test_an_entry_back_after_its_purge_is_a_leftover(self):
+        # Un module laissé « to remove » : purge() rend la main sans
+        # erreur, et find() le ramène à la passe suivante. Le recompter
+        # faisait tourner toutes les passes pour annoncer « rien ne reste ».
+        journal = []
+
+        class Revenant(FakeLine):
+            def purge(self):
+                self.journal.append(("purge", self.name))
+                return True
+
+        modele = cleanup.ORDER[1][1]
+        models = {
+            modele: FakeModel(
+                [
+                    Revenant("coince", journal=journal),
+                    FakeLine("sain", journal=journal),
+                ]
+            )
+        }
+        report, _got = run_script(models, max_round=10)
+        self.assertEqual(len(report["rounds"]), 2)
+        self.assertEqual(report["rounds"][0][0]["purged"], 2)
+        self.assertEqual(report["rounds"][1][0]["purged"], 0)
+        self.assertEqual(
+            [nom for nom, _msg in report["rounds"][1][0]["errors"]],
+            ["coince"],
+        )
+        self.assertEqual(journal.count(("purge", "coince")), 1)
+        restes = cleanup.leftovers(report)
+        self.assertEqual([nom for _k, nom, _m in restes], ["coince"])
+
     def test_what_one_pass_refused_the_next_may_take(self):
         # LE point, et la raison même de boucler : une entrée refuse TANT QUE
         # sa voisine est là. Une ligne qui guérirait toute seule n'existe pas

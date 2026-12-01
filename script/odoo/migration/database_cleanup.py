@@ -154,6 +154,13 @@ def recover():
         pass
 
 
+# Ce que chaque catégorie a dit purger à la passe précédente. Un purge()
+# qui rend la main sans rien faire — un module laissé « to remove », dont
+# la désinstallation n'aboutit pas — ramène la même entrée à la passe
+# suivante : la recompter faisait tourner les dix passes à vide et
+# annoncer « rien ne reste ».
+previous = {}
+
 try:
     for index in range(MAX_ROUND):
         this_round = []
@@ -188,6 +195,12 @@ try:
                 recover()
                 note(label, "-", exc)
                 continue
+            last = previous.pop(label, set())
+            back = [n for _line, n in todo if n in last]
+            if back and not DRY_RUN:
+                errors = [[n, "still there after the previous pass purged it"]
+                          for n in back]
+                todo = [(ligne, n) for ligne, n in todo if n not in back]
             # find() peut avoir purgé de lui-même : on garde ce qu'il a fait.
             if not DRY_RUN:
                 try:
@@ -211,9 +224,16 @@ try:
                 # lorsqu'il sert vraiment, c'est-à-dire après un échec.
                 step(label, t_all, 0, len(todo))
                 try:
-                    wizard.purge_line_ids.purge()
+                    if back:
+                        # Les revenants écartés, le lot n'est plus celui
+                        # de l'assistant : chaque ligne restante, une à une.
+                        for ligne, _name in todo:
+                            ligne.purge()
+                    else:
+                        wizard.purge_line_ids.purge()
                     env.cr.commit()
                     ok = len(todo)
+                    previous[label] = set(n for _line, n in todo)
                 except Exception:
                     recover()
                     for index, (line, name) in enumerate(todo, start=1):
@@ -225,6 +245,7 @@ try:
                             # réparé.
                             env.cr.commit()
                             ok += 1
+                            previous.setdefault(label, set()).add(name)
                         except Exception as exc:
                             recover()
                             errors.append([name, texte(exc, 160)])
