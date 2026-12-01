@@ -265,6 +265,22 @@ class LeLancement(Copie):
         sortie, _ = proc.communicate(timeout=30)
         self.assertEqual(str(proc.pid), sortie.strip())
 
+    def test_the_program_starts_with_sighup_ignored(self):
+        """SIGHUP (ExecReload) arrivé avant que le programme pose son
+        gestionnaire ne le termine pas : la disposition ignorée traverse
+        l'exec. Le faux python lit son masque SigIgn ; SIGHUP est le bit 0."""
+        python = self.depot / ".venv.streamdeck/bin/python"
+        python.parent.mkdir(parents=True)
+        python.write_text(
+            "#!/bin/sh\nsed -n 's/^SigIgn:[[:space:]]*//p' /proc/$$/status\n",
+            encoding="utf-8",
+        )
+        python.chmod(0o755)
+        fini = self.lancer()
+        self.assertEqual(0, fini.returncode, fini.stderr)
+        masque = int(fini.stdout.strip(), 16)
+        self.assertTrue(masque & 1, fini.stdout)
+
     def test_games_off_or_unknown_never_gates_the_launch(self):
         """GAMES ne coupe que les jeux : sans option, le programme du deck
         démarre quelle que soit sa valeur."""

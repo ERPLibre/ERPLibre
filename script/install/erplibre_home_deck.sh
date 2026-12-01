@@ -66,4 +66,9 @@ fi
 [ -x "${VENV_PYTHON}" ] \
     || fail "${VENV_PYTHON} missing: make erplibre_home_streamdeck_install"
 deck_repo_present || { deck_repo_absent_message >&2; exit 1; }
+# SIGHUP est le rechargement du service (ExecReload). Ignoré ici, il le
+# reste à travers l'exec jusqu'à ce que le programme pose son gestionnaire :
+# son action par défaut terminerait le processus, et systemd ne relance pas
+# une unité qu'un SIGHUP a terminée.
+trap '' HUP
 exec "${VENV_PYTHON}" "${RACINE}/${SCRIPT}"
