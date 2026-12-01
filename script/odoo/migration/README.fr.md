@@ -49,7 +49,13 @@ page :
 - le contenu de démonstration d'Odoo qu'un gabarit par défaut a ramené
   (`+1 555-555-5556`) ;
 - les menus, les redirections 301 à créer, les modules sans successeur, et ce
-  que chaque version a fait des personnalisations du site.
+  que chaque version a fait des personnalisations du site ;
+- pour chaque page, sa capture à chaque version intermédiaire et la première où
+  elle a changé (`--no-hops` les saute) ;
+- la première page de chaque application du back-office, avec l'utilisateur
+  test de la base neutralisée (`--no-backoffice` la saute) ;
+- la palette du thème de la première version face à celle de la dernière : la
+  migration convertit les classes de couleur des blocs, pas les couleurs.
 
 Chaque base est servie par l'Odoo de sa propre version, démarré depuis son
 venv : la version active du checkout n'importe pas. Le rapport s'écrit dans
@@ -60,4 +66,5 @@ captures dans `images/` et ses données dans `report.json`.
 ./script/odoo/migration/report_migration.py -s <base_12> -t <base_12>_upgrade_19
 ./script/odoo/migration/report_migration.py --apply-redirects private/odoo/migration/<base_12>/report_migration/report.json
 ./script/odoo/migration/report_migration.py --restore-pages private/odoo/migration/<base_12>/report_migration/report.json --path /aboutus --apply
+./script/odoo/migration/report_migration.py --restore-theme private/odoo/migration/<base_12>/report_migration/report.json --apply
 ```

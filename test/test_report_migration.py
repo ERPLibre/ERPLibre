@@ -544,6 +544,7 @@ class TestTheHtml(unittest.TestCase):
             "menus",
             "redirects",
             "migration",
+            "backoffice",
         ):
             self.assertIn(f"id='{ancre}'", sortie)
         self.assertIn("data-state='removed'", sortie)
@@ -677,6 +678,170 @@ class TestTheRemovedPagesAreRestored(unittest.TestCase):
             ):
                 self.assertEqual(report.restore_pages(chemin), 1)
             run.assert_not_called()
+
+
+class TestTheVersionWhereItChanged(unittest.TestCase):
+    def test_the_intermediate_databases_are_found_by_name(self):
+        versions = {
+            "b": "12.0",
+            "b_upgrade_13": "13.0",
+            "b_upgrade_15": "15.0",
+            "b_upgrade_16": "16.0",
+        }
+        with mock.patch.object(
+            report, "database_version", side_effect=versions.get
+        ):
+            self.assertEqual(
+                report.intermediate_databases("b", "b_upgrade_16"),
+                # 14 manque : il est simplement absent de la frise.
+                [("13.0", "b_upgrade_13"), ("15.0", "b_upgrade_15")],
+            )
+
+    def test_the_first_differing_version_is_named(self):
+        source = {"version": "12.0", "pages": [page("/a", text=LONG)]}
+        hops = [
+            {"version": "13.0", "pages": [page("/a", text=LONG)]},
+            {"version": "14.0", "pages": [page("/a", status=404)]},
+        ]
+        target = {"version": "15.0", "pages": [page("/a", status=404)]}
+        entries = report.compare_pages(source["pages"], target["pages"])
+        report.add_timeline(entries, source, hops, target, "/nulle/part")
+        item = entries[0]
+        self.assertEqual(item["changed_at"], "14.0")
+        self.assertEqual(
+            [e["version"] for e in item["timeline"]],
+            ["12.0", "13.0", "14.0", "15.0"],
+        )
+        self.assertEqual(item["timeline"][2]["changes"], ["HTTP 404"])
+        # Toujours 404 au palier suivant : rien de NOUVEAU n'y change.
+        self.assertEqual(item["timeline"][3]["changes"], [])
+
+    def test_a_text_change_is_dated(self):
+        neuf = LONG.replace("numéro 1 ", "numéro un ")
+        changes = report.hop_changes(
+            page("/a", text=LONG), page("/a", text=neuf), "/nulle/part"
+        )
+        self.assertEqual(len(changes), 1)
+
+    def test_the_strip_needs_more_than_two_versions(self):
+        deux = {"timeline": [{"version": "12.0"}, {"version": "19.0"}]}
+        self.assertEqual(report.timeline_html(deux), "")
+        trois = {
+            "changed_at": "14.0",
+            "timeline": [
+                {"version": v, "status": 200, "file": None, "changes": c}
+                for v, c in (
+                    ("12.0", []),
+                    ("14.0", ["HTTP 404"]),
+                    ("19.0", []),
+                )
+            ],
+        }
+        sortie = report.timeline_html(trois)
+        self.assertIn("class='hop changed'", sortie)
+        self.assertIn("14.0", sortie)
+
+
+class TestTheTheme(unittest.TestCase):
+    PALETTE_12 = {
+        "alpha": "#f15928",
+        "beta": "#280353",
+        "gamma": "#8AA8A1",
+        "delta": "#cdd4d2",
+        "epsilon": "#5f716e",
+        "menu": "#280353",
+        "footer": "#280353",
+    }
+
+    def test_the_named_colours_become_numbered(self):
+        plan = report.theme_plan(self.PALETTE_12)
+        self.assertEqual(plan["o-color-1"], "#f15928")
+        self.assertEqual(plan["o-color-2"], "#280353")
+        self.assertEqual(plan["o-color-3"], "#8AA8A1")
+        self.assertEqual(plan["o-color-5"], "#5f716e")
+        # o-color-4 est le fond de toutes les pages depuis la 14.
+        self.assertNotIn("o-color-4", plan)
+
+    def test_header_and_footer_take_the_preset_with_their_background(self):
+        plan = report.theme_plan(self.PALETTE_12)
+        # beta → o-color-2, fond de la combinaison o_cc3.
+        self.assertEqual(plan["menu"], "3")
+        self.assertEqual(plan["footer"], "3")
+
+    def test_a_colour_outside_the_palette_sets_no_preset(self):
+        plan = report.theme_plan({"alpha": "#111111", "menu": "#222222"})
+        self.assertNotIn("menu", plan)
+
+    def test_the_scss_maps_are_read(self):
+        texte = (
+            "$o-user-theme-color-palette: map-merge(x, o-map-omit((\n"
+            "    'alpha': #f15928,\n    'footer': 5,\n"
+            "    // -- hook --\n)));"
+        )
+        self.assertEqual(
+            dict(report.RE_SCSS_COLOR.findall(texte)),
+            {"alpha": "#f15928", "footer": "5"},
+        )
+
+    def test_the_pushed_script_is_valid_python(self):
+        import ast
+
+        ast.parse(report.THEME_SCRIPT % {"data": json.dumps({"plan": {}})})
+
+    def test_the_section_shows_before_after_and_the_command(self):
+        rapport = {
+            "theme": {
+                "source": self.PALETTE_12,
+                "target": {"footer": "5"},
+                "plan": report.theme_plan(self.PALETTE_12),
+            },
+            "command_theme": "cmd --restore-theme r.json --apply",
+        }
+        sortie = report.theme_html(rapport, "Odoo 12.0", "Odoo 19.0")
+        self.assertIn("background:#f15928", sortie)
+        self.assertIn("--restore-theme", sortie)
+        self.assertEqual(report.theme_html({}, "a", "b"), "")
+
+
+class TestTheBackOffice(unittest.TestCase):
+    def test_the_web_client_address_follows_the_version(self):
+        self.assertEqual(
+            report.app_url("12.0", 5, 42), "/web#action=42&menu_id=5"
+        )
+        self.assertEqual(
+            report.app_url("17.0", 5, 42), "/web#action=42&menu_id=5"
+        )
+        self.assertEqual(report.app_url("18.0", 5, 42), "/odoo/action-42")
+        self.assertEqual(report.app_url("19.0", 5, 42), "/odoo/action-42")
+
+    def test_the_apps_are_paired_by_name(self):
+        avant = [{"name": "CRM"}, {"name": "Agile"}]
+        apres = [{"name": "CRM"}, {"name": "Documents"}]
+        paires = {n: (a, b) for n, a, b in report.compare_apps(avant, apres)}
+        self.assertTrue(all(paires["CRM"]))
+        self.assertIsNone(paires["Agile"][1])
+        self.assertIsNone(paires["Documents"][0])
+
+    def test_each_state_is_shown(self):
+        rapport = {
+            "apps": report.compare_apps(
+                [{"name": "CRM", "menu": "Pipeline"}, {"name": "Agile"}],
+                [
+                    {"name": "CRM", "menu": "Pipeline", "error": "Boum <b>"},
+                    {"name": "Documents", "menu": "Fichiers"},
+                ],
+            )
+        }
+        sortie = report.backoffice_html(rapport, "Odoo 12.0", "Odoo 19.0")
+        self.assertIn("data-state='error'", sortie)
+        self.assertIn("data-state='removed'", sortie)
+        self.assertIn("data-state='added'", sortie)
+        self.assertIn("Boum &lt;b&gt;", sortie)
+
+    def test_no_test_user_is_said(self):
+        sortie = report.backoffice_html({"apps": []}, "a", "b")
+        self.assertIn("id='backoffice'", sortie)
+        self.assertIn("--no-backoffice", sortie)
 
 
 class TestTheEndOfMigrationOffersIt(unittest.TestCase):
