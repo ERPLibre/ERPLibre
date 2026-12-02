@@ -126,9 +126,11 @@ class TestCreate(Base):
                 os.readlink(os.path.join(chemin, relatif)),
                 os.path.join(self.principal, relatif),
             )
-        # Le cluster n'existe pas dans le principal : pas de lien mort.
-        self.assertFalse(
-            os.path.lexists(os.path.join(chemin, "private", "postgresql"))
+        # Le cluster de migration est UN par machine, même absent encore :
+        # le dossier est créé dans le principal, puis lié.
+        self.assertEqual(
+            os.readlink(os.path.join(chemin, "private", "postgresql")),
+            os.path.join(self.principal, "private", "postgresql"),
         )
         # L'état de la migration, lui, reste propre au checkout.
         self.assertFalse(
