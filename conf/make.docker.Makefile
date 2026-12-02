@@ -58,6 +58,12 @@ docker_exec_erplibre_make_test:
 docker_exec_erplibre_repo_show_status:
 	./script/docker/docker_repo_show_status.sh
 
+# Shell en root avec toutes les capacités, pour apt-get install par exemple.
+# docker_exec_erplibre ouvre le sien en odoo, le propriétaire du code.
+.PHONY: docker_exec_erplibre_privilege
+docker_exec_erplibre_privilege:
+	./script/docker/docker_exec.sh --privilege
+
 # build docker
 .PHONY: docker_build_odoo_18
 docker_build_odoo_18:
