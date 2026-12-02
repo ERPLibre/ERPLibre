@@ -36,6 +36,15 @@ DEFAULTS = {
     # (cluster de script/database/migration_cluster.py, pour une sauvegarde
     # produite par un PostgreSQL 16 ou plus ancien).
     "migration_postgresql": "system",
+    # Checkouts de travail (script/git/worktree_checkout.py), un par
+    # migration en parallèle : "common" les range sous worktree_root,
+    # "beside" à côté du checkout principal, « <checkout>_<nom> ».
+    "worktree_location": "common",
+    "worktree_root": "~/erplibre_worktree",
+    # D'où ils empruntent leurs objets git : "main" (le checkout principal)
+    # ou "mirror" (le miroir dédié worktree_mirror, qu'on crée à part).
+    "worktree_reference": "main",
+    "worktree_mirror": "~/erplibre_worktree/.mirror",
     # Balayage de découverte des serveurs LLM : connexions en vol. Sert
     # seulement quand il est INFÉRIEUR au nombre de sondes, le balayage
     # plafonnant à celui-ci — un /24 sur onze ports en compte 2 794. Monter

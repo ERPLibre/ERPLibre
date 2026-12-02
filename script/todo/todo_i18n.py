@@ -18115,6 +18115,175 @@ TRANSLATIONS = {
         "fr": "(b = revenir à une étape précédente)",
         "en": "(b = go back to a previous step)",
     },
+    # Checkouts de travail (script/git/worktree_checkout.py)
+    'A migration is running in': {
+        "fr": 'Une migration tourne dans',
+        "en": 'A migration is running in',
+    },
+    'Another migration can run in a working checkout.': {
+        "fr": 'Une autre migration peut tourner dans un checkout de travail.',
+        "en": 'Another migration can run in a working checkout.',
+    },
+    'Beside the checkout, <checkout>_<name>': {
+        "fr": 'À côté du checkout, <checkout>_<nom>',
+        "en": 'Beside the checkout, <checkout>_<name>',
+    },
+    'Borrowed from the dedicated mirror': {
+        "fr": 'Empruntés au miroir dédié',
+        "en": 'Borrowed from the dedicated mirror',
+    },
+    'Borrowed from the main checkout': {
+        "fr": 'Empruntés au checkout principal',
+        "en": 'Borrowed from the main checkout',
+    },
+    'Choice (Enter = create)': {
+        "fr": 'Choix (Entrée = créer)',
+        "en": 'Choice (Enter = create)',
+    },
+    'Common folder of the working checkouts': {
+        "fr": 'Dossier commun des checkouts de travail',
+        "en": 'Common folder of the working checkouts',
+    },
+    'Create a working checkout': {
+        "fr": 'Créer un checkout de travail',
+        "en": 'Create a working checkout',
+    },
+    'Create or update it?': {
+        "fr": 'Le créer ou le mettre à jour ?',
+        "en": 'Create or update it?',
+    },
+    'Dedicated mirror': {
+        "fr": 'Miroir dédié',
+        "en": 'Dedicated mirror',
+    },
+    'Git objects of the working checkouts': {
+        "fr": 'Objets git des checkouts de travail',
+        "en": 'Git objects of the working checkouts',
+    },
+    'Invalid working checkout name': {
+        "fr": 'Nom de checkout de travail invalide',
+        "en": 'Invalid working checkout name',
+    },
+    'It holds every repository once, about 10 GB, and only fetches.': {
+        "fr": 'Il garde chaque dépôt une fois, environ 10 Go, et ne fait que des fetch.',
+        "en": 'It holds every repository once, about 10 GB, and only fetches.',
+    },
+    'Its databases stay.': {
+        "fr": 'Ses bases restent.',
+        "en": 'Its databases stay.',
+    },
+    'Location of the working checkouts': {
+        "fr": 'Emplacement des checkouts de travail',
+        "en": 'Location of the working checkouts',
+    },
+    'Migration in the working checkout': {
+        "fr": 'Migration dans le checkout de travail',
+        "en": 'Migration in the working checkout',
+    },
+    'Name of the working checkout': {
+        "fr": 'Nom du checkout de travail',
+        "en": 'Name of the working checkout',
+    },
+    'Name of the working checkout (Enter to cancel): ': {
+        "fr": 'Nom du checkout de travail (Entrée pour annuler) : ',
+        "en": 'Name of the working checkout (Enter to cancel): ',
+    },
+    'None yet.': {
+        "fr": "Aucun pour l'instant.",
+        "en": 'None yet.',
+    },
+    'Not a working checkout:': {
+        "fr": 'Pas un checkout de travail :',
+        "en": 'Not a working checkout:',
+    },
+    'Number (Enter to cancel): ': {
+        "fr": 'Numéro (Entrée pour annuler) : ',
+        "en": 'Number (Enter to cancel): ',
+    },
+    'Odoo venvs: Enter = link those of the main checkout, c = create its own': {
+        "fr": "Venvs d'Odoo : Entrée = lier ceux du checkout principal, c = créer les siens",
+        "en": 'Odoo venvs: Enter = link those of the main checkout, c = create its own',
+    },
+    'Odoo version to add, e.g. 18: ': {
+        "fr": "Version d'Odoo à ajouter, ex. 18 : ",
+        "en": 'Odoo version to add, e.g. 18: ',
+    },
+    'Other': {
+        "fr": 'Autre',
+        "en": 'Other',
+    },
+    'Remove the working checkout': {
+        "fr": 'Retirer le checkout de travail',
+        "en": 'Remove the working checkout',
+    },
+    'Resume in': {
+        "fr": 'Reprendre dans',
+        "en": 'Resume in',
+    },
+    'The dedicated mirror does not exist yet:': {
+        "fr": "Le miroir dédié n'existe pas encore :",
+        "en": 'The dedicated mirror does not exist yet:',
+    },
+    'The main checkout has no venv for Odoo': {
+        "fr": "Le checkout principal n'a pas de venv pour Odoo",
+        "en": 'The main checkout has no venv for Odoo',
+    },
+    'This is a working checkout: remove it from Working checkouts.': {
+        "fr": "C'est un checkout de travail : retirez-le par Checkouts de travail.",
+        "en": 'This is a working checkout: remove it from Working checkouts.',
+    },
+    'This path already exists:': {
+        "fr": 'Ce chemin existe déjà :',
+        "en": 'This path already exists:',
+    },
+    'Under a common folder': {
+        "fr": 'Sous un dossier commun',
+        "en": 'Under a common folder',
+    },
+    'Unknown Odoo version:': {
+        "fr": "Version d'Odoo inconnue :",
+        "en": 'Unknown Odoo version:',
+    },
+    'Working checkout created:': {
+        "fr": 'Checkout de travail créé :',
+        "en": 'Working checkout created:',
+    },
+    'Working checkout removed:': {
+        "fr": 'Checkout de travail retiré :',
+        "en": 'Working checkout removed:',
+    },
+    'Working checkouts': {
+        "fr": 'Checkouts de travail',
+        "en": 'Working checkouts',
+    },
+    'blank = keep': {
+        "fr": 'vide = garder',
+        "en": 'blank = keep',
+    },
+    'lowercase letters, digits, - and _ only': {
+        "fr": 'minuscules, chiffres, - et _ seulement',
+        "en": 'lowercase letters, digits, - and _ only',
+    },
+    '➕ Create a working checkout': {
+        "fr": '➕ Créer un checkout de travail',
+        "en": '➕ Create a working checkout',
+    },
+    '📦 Add an Odoo version to a working checkout': {
+        "fr": "📦 Ajouter une version d'Odoo à un checkout de travail",
+        "en": '📦 Add an Odoo version to a working checkout',
+    },
+    '🗑  Remove a working checkout': {
+        "fr": '🗑  Retirer un checkout de travail',
+        "en": '🗑  Remove a working checkout',
+    },
+    '🧳 List the working checkouts (one per migration)': {
+        "fr": '🧳 Lister les checkouts de travail (un par migration)',
+        "en": '🧳 List the working checkouts (one per migration)',
+    },
+    '🪞 Create or update the dedicated mirror': {
+        "fr": '🪞 Créer ou mettre à jour le miroir dédié',
+        "en": '🪞 Create or update the dedicated mirror',
+    },
     # Verrou de migration du checkout
     "These databases already exist and the migration will drop and recreate them": {
         "fr": "Ces bases existent déjà et la migration va les supprimer puis les recréer",

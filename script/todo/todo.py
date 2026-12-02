@@ -176,6 +176,7 @@ from script.todo.database_manager import DatabaseManager
 from script.todo.format_menu import FormatMenuMixin
 from script.todo.git_fork_menu import GitForkMenuMixin
 from script.todo.git_worktree_menu import GitWorktreeMenuMixin
+from script.todo.worktree_checkout_menu import WorktreeCheckoutMenuMixin
 from script.todo.git_repo_menu import GitRepoMenuMixin, gel_des_sources
 from script.todo.install_update_menu import InstallUpdateMenuMixin
 from script.todo.kdbx_manager import KdbxManager
@@ -297,6 +298,7 @@ class TODO(
     GitRepoMenuMixin,
     GitForkMenuMixin,
     GitWorktreeMenuMixin,
+    WorktreeCheckoutMenuMixin,
     InstallUpdateMenuMixin,
     ModuleMenuMixin,
     FormatMenuMixin,
@@ -1688,7 +1690,40 @@ class TODO(
                 ("16", "PostgreSQL 16 cluster of the migration"),
             ),
         ),
+        "worktree_location": (
+            "Location of the working checkouts",
+            (
+                ("common", "Under a common folder"),
+                ("beside", "Beside the checkout, <checkout>_<name>"),
+            ),
+        ),
+        "worktree_reference": (
+            "Git objects of the working checkouts",
+            (
+                ("main", "Borrowed from the main checkout"),
+                ("mirror", "Borrowed from the dedicated mirror"),
+            ),
+        ),
     }
+
+    def _worktree_location_label(self):
+        """« Sous un dossier commun (~/erplibre_worktree) » ou « À côté… »."""
+        label = self._pref_label("worktree_location")
+        if todo_prefs.get("worktree_location") == "common":
+            label += f" ({todo_prefs.get('worktree_root')})"
+        return label
+
+    def _worktree_location_edit(self):
+        """Le mode d'emplacement, puis, en dossier commun, son chemin."""
+        self._pref_edit("worktree_location")
+        if todo_prefs.get("worktree_location") != "common":
+            return
+        titre = t("Common folder of the working checkouts")
+        actuel = todo_prefs.get("worktree_root")
+        chemin = input(f"{titre} ({actuel}, {t('blank = keep')}) : ")
+        if chemin.strip():
+            todo_prefs.set("worktree_root", chemin.strip())
+            print(f"  ✅ {titre} : {chemin.strip()}")
 
     def _pref_label(self, key):
         """Libellé traduit de la valeur courante d'une préférence."""
@@ -1919,6 +1954,20 @@ class TODO(
                         f"({self._pref_label('migration_postgresql')})"
                     )
                 },
+                {"section": t("Working checkouts")},
+                {
+                    "prompt_description": (
+                        f"{t('Location of the working checkouts')}  "
+                        f"({self._worktree_location_label()})"
+                    )
+                },
+                {
+                    "prompt_description": (
+                        f"{t('Git objects of the working checkouts')}  "
+                        f"({self._pref_label('worktree_reference')})"
+                    )
+                },
+                {"section": t("Other")},
                 {"prompt_description": t("Fork - Open TODO in a new tab")},
                 {"section": t("Maintenance")},
                 {"prompt_description": t("Reset all preferences")},
@@ -1938,10 +1987,14 @@ class TODO(
             elif status == "5":
                 self._pref_edit("migration_postgresql")
             elif status == "6":
+                self._worktree_location_edit()
+            elif status == "7":
+                self._pref_edit("worktree_reference")
+            elif status == "8":
                 self.execute.exec_command_live(
                     "make todo", source_erplibre=True
                 )
-            elif status == "7":
+            elif status == "9":
                 n = todo_prefs.reset()
                 print(f"✅ {t('Preferences reset')} ({n})")
             else:
@@ -4600,6 +4653,33 @@ class TODO(
             {
                 "prompt_description": t("📍 Find the worktree that holds a branch"),
                 "method": "_git_worktree_branche",
+            },
+            {"section": t("Working checkouts")},
+            {
+                "prompt_description": t(
+                    "🧳 List the working checkouts (one per migration)"
+                ),
+                "method": "_wt_checkout_lister",
+            },
+            {
+                "prompt_description": t("➕ Create a working checkout"),
+                "method": "_wt_checkout_creer",
+            },
+            {
+                "prompt_description": t(
+                    "📦 Add an Odoo version to a working checkout"
+                ),
+                "method": "_wt_checkout_ajouter_version",
+            },
+            {
+                "prompt_description": t("🗑  Remove a working checkout"),
+                "method": "_wt_checkout_retirer",
+            },
+            {
+                "prompt_description": t(
+                    "🪞 Create or update the dedicated mirror"
+                ),
+                "method": "_wt_checkout_miroir",
             },
             {"section": t("Pull requests")},
             {
@@ -8544,6 +8624,11 @@ if __name__ == "__main__":
         # quand même la durée et le journal.
         if sys.argv[1:2] == ["install"]:
             raise SystemExit(todo.install_cli(sys.argv[2:]))
+        # La migration d'une base, sans passer par le menu : c'est ainsi
+        # qu'une migration se lance dans un checkout de travail.
+        if sys.argv[1:2] == ["migration"]:
+            todo._update_odoo_migration()
+            raise SystemExit(0)
         if sys.argv[1:2] == ["fd-limit"]:
             raise SystemExit(todo.fd_limit_cli(sys.argv[2:]))
         if (

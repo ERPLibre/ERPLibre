@@ -780,6 +780,15 @@ class TestGitMenuNumbering(MenuCoherence, unittest.TestCase):
         "🗑  Delete a worktree": "_git_worktree_supprimer",
         "🧽 Forget the worktrees whose directory is gone": "_git_worktree_nettoyer",
         "📍 Find the worktree that holds a branch": "_git_worktree_branche",
+        "🧳 List the working checkouts (one per migration)": (
+            "_wt_checkout_lister"
+        ),
+        "➕ Create a working checkout": "_wt_checkout_creer",
+        "📦 Add an Odoo version to a working checkout": (
+            "_wt_checkout_ajouter_version"
+        ),
+        "🗑  Remove a working checkout": "_wt_checkout_retirer",
+        "🪞 Create or update the dedicated mirror": "_wt_checkout_miroir",
         "📋 List the pull requests of an organisation": "_git_lister_pull_requests",
         "📬 Open a pull request from the current branch": "_git_creer_pull_request",
         "🚦 Status of my pull requests (review, CI, merged)": "_git_statut_mes_pull_requests",
@@ -904,6 +913,20 @@ class TestGitMenuSections(unittest.TestCase):
                     t("📍 Find the worktree that holds a branch"),
                 ),
                 (
+                    t("Working checkouts"),
+                    t("🧳 List the working checkouts (one per migration)"),
+                ),
+                (t("Working checkouts"), t("➕ Create a working checkout")),
+                (
+                    t("Working checkouts"),
+                    t("📦 Add an Odoo version to a working checkout"),
+                ),
+                (t("Working checkouts"), t("🗑  Remove a working checkout")),
+                (
+                    t("Working checkouts"),
+                    t("🪞 Create or update the dedicated mirror"),
+                ),
+                (
                     t("Pull requests"),
                     t("📋 List the pull requests of an organisation"),
                 ),
@@ -954,7 +977,7 @@ class TestGitMenuSections(unittest.TestCase):
         self.assertIn((t("Tools"), "Y"), rangs)
 
     def test_the_typed_number_skips_the_sections(self):
-        """[27] est l'éditeur vim, après vingt-six entrées et sept sections."""
+        """[32] est l'éditeur vim, après 31 entrées et huit sections."""
         from unittest import mock
 
         self.obj.config_file = mock.Mock()
@@ -962,7 +985,9 @@ class TestGitMenuSections(unittest.TestCase):
         appels = []
         with (
             mock.patch.object(self.TODO, "fill_help_info", return_value=""),
-            mock.patch("script.todo.todo.click.prompt", side_effect=["27", "1", "0"]),
+            mock.patch(
+                "script.todo.todo.click.prompt", side_effect=["32", "1", "0"]
+            ),
             mock.patch.object(
                 self.TODO,
                 "execute_from_configuration",
