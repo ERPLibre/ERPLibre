@@ -196,6 +196,16 @@ class TestAddVersion(Base):
             wt.read_marker(self.chemin)["groups"], ["base", "odoo18.0"]
         )
 
+    def test_the_first_version_becomes_the_active_one(self):
+        runner = Runner()
+        wt.add_version("18", racine=self.chemin, runner=runner)
+        self.assertEqual(runner.lst[-1][0], ["make", "switch_odoo_18"])
+        with open(os.path.join(self.chemin, ".odoo-version"), "w") as f:
+            f.write("18.0")
+        runner = Runner()
+        wt.add_version("18", racine=self.chemin, runner=runner)
+        self.assertFalse(runner.avec("make"))
+
     def test_twice_does_not_repeat_the_group(self):
         wt.add_version("18", racine=self.chemin, runner=Runner())
         runner = Runner()

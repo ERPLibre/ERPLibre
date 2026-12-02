@@ -390,6 +390,12 @@ def add_version(version, racine=".", venv=None, runner=subprocess.run):
             runner,
         )
         _run(["./script/install/install_locally.sh"], racine, runner)
+    # Un checkout neuf n'a encore aucune version active : la migration lit
+    # `.odoo-version` dès la première installée. La première ajoutée le
+    # devient, comme après « make install_odoo_<N> » ; les suivantes
+    # attendent la bascule de la migration.
+    if not os.path.isfile(os.path.join(racine, ".odoo-version")):
+        _run(["make", f"switch_odoo_{version.split('.')[0]}"], racine, runner)
     return cle
 
 
