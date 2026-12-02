@@ -41,6 +41,8 @@ import sys
 
 sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
+from script.todo import migration_state  # noqa: E402
+
 try:
     from script.todo.todo_i18n import t
 except Exception:  # pragma: no cover - repli si i18n indisponible
@@ -49,7 +51,7 @@ except Exception:  # pragma: no cover - repli si i18n indisponible
         return key
 
 
-DEFAULT_PROGRESSION = ".venv.erplibre/odoo_database_migration_log.json"
+DEFAULT_PROGRESSION = migration_state.PROGRESSION
 FILESTORE = os.path.join(
     os.path.expanduser("~"), ".local", "share", "Odoo", "filestore"
 )
@@ -78,6 +80,8 @@ def run_psql(database, sql):
 
 
 def read_progression(path=DEFAULT_PROGRESSION):
+    if path == DEFAULT_PROGRESSION:
+        migration_state.adopt_legacy()
     try:
         with open(path, "r", encoding="utf-8") as handle:
             return json.load(handle)

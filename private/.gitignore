@@ -28,3 +28,7 @@ sms/
 # fabricant et modèle, points de montage, venvs. Ils décrivent UNE machine et
 # n'ont rien à faire dans un dépôt dont le distant est public.
 diagnostic/
+
+# État des migrations de base de ce checkout : progression, verrou. Il nomme
+# les bases clientes en cours de migration.
+migration/

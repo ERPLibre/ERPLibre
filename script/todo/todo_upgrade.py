@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from script.todo import (
     auto_ask,
+    migration_state,
     migration_status,
     todo_file_browser,
     todo_prefs,
@@ -48,8 +49,9 @@ from script.todo.version_manager import odoo_tree_layout  # noqa: F401
 _logger = logging.getLogger(__name__)
 
 PYTHON_BIN = ".venv.erplibre/bin/python3"
-UPGRADE_DATABASE_CONFIG_LOG = ".venv.erplibre/odoo_database_migration_log.json"
-UPGRADE_LOCK = ".venv.erplibre/odoo_database_migration.lock"
+# L'état d'une migration appartient au checkout (migration_state).
+UPGRADE_DATABASE_CONFIG_LOG = migration_state.PROGRESSION
+UPGRADE_LOCK = migration_state.LOCK
 # UPGRADE_MODULE_CONFIG_LOG = ".venv.erplibre/odoo_module_migration_log.json"
 VENV_NAME_MODULE_MIGRATOR = ".venv"
 LST_PATH_OCA_ODOO_MODULE_MIGRATOR = ["script", "OCA_odoo-module-migrator"]
@@ -437,6 +439,7 @@ class TodoUpgrade:
         self.file_path = None
         self.dir_path = None
         self.todo = todo
+        migration_state.adopt_legacy()
         self.dct_progression = {}
         self.lst_command_executed = []
         self.dct_module_per_version = {}
@@ -452,6 +455,9 @@ class TodoUpgrade:
             value = self.dct_progression["command_executed"]
             del self.dct_progression["command_executed"]
             self.dct_progression["command_executed"] = value
+        os.makedirs(
+            os.path.dirname(UPGRADE_DATABASE_CONFIG_LOG), exist_ok=True
+        )
         with open(UPGRADE_DATABASE_CONFIG_LOG, "w") as f:
             json.dump(self.dct_progression, f, indent=4)
 
