@@ -836,6 +836,59 @@ class TestFirewallRollback(unittest.TestCase):
         self.assertEqual("No SSH guard is pending", err.exception.key)
 
 
+class TestBareHostInstalls(unittest.TestCase):
+    """Sur un hôte sans pare-feu ni fail2ban, le plan installe l'outil
+    habituel du gestionnaire de paquets et fail2ban ; rien de ce qui est
+    déjà là ; aucun gestionnaire connu : refus."""
+
+    def test_backend_and_packages_per_package_manager(self):
+        cases = {
+            "debian": ("ufw", "sh"),
+            "fedora": ("firewalld", "dnf"),
+            "arch": ("nftables", "pacman"),
+            "opensuse-leap": ("nftables", "zypper"),
+        }
+        bare = f2b_facts(installed=False, version=None, actions=None)
+        for os_id, (backend, program) in cases.items():
+            with self.subTest(os_id=os_id):
+                built = P.plan_firewall(
+                    FW_CFG(), host(os_id=os_id), sec(probe(NOTHING)), []
+                )
+                steps = by_id(built)
+                self.assertEqual(program, steps["fw-install"].argv[0])
+                self.assertEqual(
+                    P.FIREWALL_PACKAGES[backend], steps["fw-install"].argv[-1]
+                )
+                self.assertTrue(steps["fw-install"].needs_sudo)
+                built = P.plan_fail2ban(
+                    F2B_CFG(), host(os_id=os_id), sec(probe(NOTHING), bare), []
+                )
+                install = by_id(built)["f2b-install"]
+                self.assertEqual(program, install.argv[0])
+                self.assertIn("fail2ban", install.argv)
+
+    def test_nothing_installed_when_present(self):
+        built = P.plan_firewall(FW_CFG(), host(), sec(probe(UFW_INACTIVE)), [])
+        self.assertNotIn("fw-install", ids(built))
+        built = P.plan_fail2ban(
+            F2B_CFG(), host(), sec(probe(UFW_INACTIVE)), []
+        )
+        self.assertFalse(
+            [i for i in ids(built) if i.startswith("f2b-install")]
+        )
+
+    def test_unknown_package_manager_is_refused(self):
+        with self.assertRaises(ValidationError):
+            P.plan_firewall(
+                FW_CFG(), host(os_id="inconnu"), sec(probe(NOTHING)), []
+            )
+        bare = f2b_facts(installed=False, version=None, actions=None)
+        with self.assertRaises(common.MissingDependency):
+            P.plan_fail2ban(
+                F2B_CFG(), host(os_id="inconnu"), sec(probe(NOTHING), bare), []
+            )
+
+
 # --------------------------------------------------------------------------- #
 # fail2ban
 # --------------------------------------------------------------------------- #

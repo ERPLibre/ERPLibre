@@ -182,60 +182,60 @@ class TestSousMenu(unittest.TestCase):
     # Chaque entrée, par sa clé i18n, et la méthode (avec son argument)
     # qu'elle DOIT atteindre. Le rang se lit dans la liste, jamais en dur.
     ATTENDU = {
-        "Local deploy - Assistant (all-in-one, plan before running)": (
+        "Deploy - Assistant (all-in-one, plan before running)": (
             "_deploy_local_assistant",
             None,
         ),
-        "Local deploy - View workspaces": ("_deploy_local_view", None),
-        "Local deploy - Choose target (this machine or SSH host)": (
+        "Deploy - View workspaces": ("_deploy_local_view", None),
+        "Deploy - Change target (this machine or SSH host)": (
             "_deploy_local_choose_target",
             None,
         ),
-        "Local deploy - New workspace with Docker": (
+        "Deploy - New workspace with Docker": (
             "_deploy_local_new_docker",
             None,
         ),
-        "Local deploy - New workspace with git clone": (
+        "Deploy - New workspace with git clone": (
             "_deploy_local_new_git",
             None,
         ),
-        "Local deploy - Docker image (Docker Hub tag history)": (
+        "Deploy - Docker image (Docker Hub tag history)": (
             "_deploy_local_image",
             None,
         ),
-        "Local deploy - Ports": ("_deploy_local_ports", None),
-        "Local deploy - Workers and queue_job": (
+        "Deploy - Ports": ("_deploy_local_ports", None),
+        "Deploy - Workers and queue_job": (
             "_deploy_local_workers",
             None,
         ),
-        "Local deploy - Database filter and database manager": (
+        "Deploy - Database filter and database manager": (
             "_deploy_local_dbfilter",
             None,
         ),
-        "Local deploy - Firewall": ("_deploy_local_firewall", None),
-        "Local deploy - fail2ban": ("_deploy_local_fail2ban", None),
-        "Local deploy - nginx vhost": ("_deploy_local_nginx", None),
-        "Local deploy - SSL certificate": ("_deploy_local_ssl", None),
-        "Local deploy - Cloudflare API key": (
+        "Deploy - Firewall": ("_deploy_local_firewall", None),
+        "Deploy - fail2ban": ("_deploy_local_fail2ban", None),
+        "Deploy - nginx vhost": ("_deploy_local_nginx", None),
+        "Deploy - SSL certificate": ("_deploy_local_ssl", None),
+        "Deploy - Cloudflare API key": (
             "_deploy_local_cloudflare_key",
             None,
         ),
-        "Local deploy - Cloudflare DNS record": ("_deploy_local_dns", None),
-        "Local deploy - Renew certificates": ("_deploy_local_renew", None),
-        "Local deploy - Start": ("_deploy_local_service", "start"),
-        "Local deploy - Stop": ("_deploy_local_service", "stop"),
-        "Local deploy - Restart": ("_deploy_local_service", "restart"),
-        "Local deploy - Status": ("_deploy_local_service", "status"),
-        "Local deploy - Logs": ("_deploy_local_service", "logs"),
-        "Local deploy - Install systemd service (git clone)": (
+        "Deploy - Cloudflare DNS record": ("_deploy_local_dns", None),
+        "Deploy - Renew certificates": ("_deploy_local_renew", None),
+        "Deploy - Start": ("_deploy_local_service", "start"),
+        "Deploy - Stop": ("_deploy_local_service", "stop"),
+        "Deploy - Restart": ("_deploy_local_service", "restart"),
+        "Deploy - Status": ("_deploy_local_service", "status"),
+        "Deploy - Logs": ("_deploy_local_service", "logs"),
+        "Deploy - Install systemd service (git clone)": (
             "_deploy_local_systemd",
             None,
         ),
-        "Local deploy - Inspect host (probes)": (
+        "Deploy - Inspect host (probes)": (
             "_deploy_local_inspect",
             None,
         ),
-        "Local deploy - Check external access": (
+        "Deploy - Check external access": (
             "_deploy_local_check_external",
             None,
         ),
@@ -259,8 +259,8 @@ class TestSousMenu(unittest.TestCase):
     def test_le_menu_d_un_workspace_mene_au_pare_feu_et_a_fail2ban(self):
         libelles, branches = cablage(MENU_PY, "_deploy_local_workspace_menu")
         for libelle, methode in (
-            ("Local deploy - Firewall", "_deploy_local_firewall"),
-            ("Local deploy - fail2ban", "_deploy_local_fail2ban"),
+            ("Deploy - Firewall", "_deploy_local_firewall"),
+            ("Deploy - fail2ban", "_deploy_local_fail2ban"),
         ):
             rang = str(libelles.index(libelle) + 1)
             self.assertEqual(branches[rang][0], methode, libelle)
@@ -268,7 +268,7 @@ class TestSousMenu(unittest.TestCase):
     def test_le_menu_d_un_workspace_verifie_l_acces_externe_en_15(self):
         libelles, branches = cablage(MENU_PY, "_deploy_local_workspace_menu")
         self.assertEqual(len(libelles), 15)
-        self.assertEqual(libelles[14], "Local deploy - Check external access")
+        self.assertEqual(libelles[14], "Deploy - Check external access")
         self.assertEqual(branches["15"][0], "_deploy_local_check_external")
         self.assertEqual(branches["12"][0], "_deploy_local_assistant")
 
@@ -290,16 +290,16 @@ class TestSousMenu(unittest.TestCase):
         libelles, _branches = cablage(MENU_PY, "prompt_execute_deploy_local")
         rang = libelles.index
         self.assertEqual(
-            rang("Local deploy - Firewall"),
-            rang("Local deploy - Database filter and database manager") + 1,
+            rang("Deploy - Firewall"),
+            rang("Deploy - Database filter and database manager") + 1,
         )
         self.assertEqual(
-            rang("Local deploy - fail2ban"),
-            rang("Local deploy - Firewall") + 1,
+            rang("Deploy - fail2ban"),
+            rang("Deploy - Firewall") + 1,
         )
         self.assertEqual(
-            rang("Local deploy - nginx vhost"),
-            rang("Local deploy - fail2ban") + 1,
+            rang("Deploy - nginx vhost"),
+            rang("Deploy - fail2ban") + 1,
         )
 
     def test_les_actions_de_service_suivent_leurs_numeros(self):
@@ -307,7 +307,7 @@ class TestSousMenu(unittest.TestCase):
         action garde le numéro que son libellé occupe."""
         libelles, branches = cablage(MENU_PY, "prompt_execute_deploy_local")
         for action in deploy_local_menu.SERVICE_ACTIONS:
-            libelle = "Local deploy - " + action.capitalize()
+            libelle = "Deploy - " + action.capitalize()
             rang = str(libelles.index(libelle) + 1)
             self.assertEqual(
                 branches[rang], ("_deploy_local_service", action), libelle
@@ -321,7 +321,7 @@ class TestSousMenu(unittest.TestCase):
     def test_le_fil_d_ariane_nomme_les_deux_menus(self):
         self.assertEqual(
             TODO._MENU_LABELS.get("prompt_execute_deploy_local"),
-            "Local deploy",
+            "Automatic deployment",
         )
         self.assertIn("_deploy_local_workspace_menu", TODO._MENU_LABELS)
 
@@ -329,22 +329,20 @@ class TestSousMenu(unittest.TestCase):
 class TestSousMenusSecurite(unittest.TestCase):
     ATTENDU = {
         "_deploy_local_firewall": {
-            "Local deploy - Firewall - Configure": "_dl_firewall_configure",
-            "Local deploy - Firewall - Status": "_dl_firewall_status",
-            "Local deploy - Firewall - Remove the ERPLibre rules": (
+            "Deploy - Firewall - Configure": "_dl_firewall_configure",
+            "Deploy - Firewall - Status": "_dl_firewall_status",
+            "Deploy - Firewall - Remove the ERPLibre rules": (
                 "_dl_firewall_remove"
             ),
-            "Local deploy - Firewall - Roll back now": (
-                "_dl_firewall_rollback"
-            ),
+            "Deploy - Firewall - Roll back now": ("_dl_firewall_rollback"),
         },
         "_deploy_local_fail2ban": {
-            "Local deploy - fail2ban - Configure": "_dl_fail2ban_configure",
-            "Local deploy - fail2ban - Status and banned IPs": (
+            "Deploy - fail2ban - Configure": "_dl_fail2ban_configure",
+            "Deploy - fail2ban - Status and banned IPs": (
                 "_dl_fail2ban_status"
             ),
-            "Local deploy - fail2ban - Unban an IP": "_dl_fail2ban_unban",
-            "Local deploy - fail2ban - Remove the ERPLibre jails": (
+            "Deploy - fail2ban - Unban an IP": "_dl_fail2ban_unban",
+            "Deploy - fail2ban - Remove the ERPLibre jails": (
                 "_dl_fail2ban_remove"
             ),
         },
@@ -433,6 +431,12 @@ class TestAffichage(unittest.TestCase):
 # --------------------------------------------------------------------------- #
 # Actions jouées
 # --------------------------------------------------------------------------- #
+def click_abort():
+    """L'abandon d'une invite click (Ctrl+C), comme réponse écrite
+    d'avance à `click.prompt`."""
+    return deploy_local_menu.click.exceptions.Abort()
+
+
 def faits(**kw):
     valeurs = dict(
         target="local",
@@ -826,6 +830,92 @@ class TestNouveauWorkspace(Banc):
         self.assertTrue(config["list_db"])
 
 
+class RunnerOutils(RunnerFactice):
+    """Un exécuteur dont la sonde des outils de compilation rend `sortie`
+    (BUILD_PROBE_SCRIPT) ; toute autre lecture échoue."""
+
+    def __init__(self, sortie="", **kw):
+        super().__init__(**kw)
+        self.sortie = sortie
+
+    def capture(self, argv, timeout=10, **kwargs):
+        if kwargs.get("stdin") == probe_mod.BUILD_PROBE_SCRIPT:
+            return 0, self.sortie
+        return 1, ""
+
+
+class TestNouveauWorkspaceGit(Banc):
+    """La question « make install_os » d'un nouveau workspace git : posée
+    seulement avec l'installation, son défaut suit la sonde des outils."""
+
+    QUESTION = "Install the system build dependencies (make install_os)?"
+
+    def deployer(self, runner, install=True, install_os=None):
+        """Joue l'entrée [5] ; rend {question: défaut proposé}. Chaque
+        invite prend son défaut, sauf le workspace ; chaque confirmation
+        répond non, sauf l'installation (`install`), la question
+        install_os (`install_os`, None : son défaut) et l'exécution."""
+        todo = self.todo(runner)
+        vues = {}
+
+        def demander(label, default=None, show_default=None, **kw):
+            if label == T("Workspace directory"):
+                return "~/erplibre_git"
+            return default
+
+        def confirmer(texte, default=False, **kw):
+            vues[texte] = default
+            if texte == T("Install Odoo after the clone (make install)?"):
+                return install
+            if texte == T(self.QUESTION):
+                return default if install_os is None else install_os
+            return texte == T("Run this plan?")
+
+        with mock.patch.object(
+            probe_mod, "list_branches", return_value=(["18.0"], None)
+        ):
+            with self.reponses():
+                with (
+                    mock.patch.object(
+                        deploy_local_menu.click, "prompt", side_effect=demander
+                    ),
+                    mock.patch.object(
+                        deploy_local_menu.click,
+                        "confirm",
+                        side_effect=confirmer,
+                    ),
+                ):
+                    todo._deploy_local_new_git()
+        return vues
+
+    def test_outil_manquant_oui_par_defaut_et_etape_au_plan(self):
+        runner = RunnerOutils("b_gcc=1\nb_make=1\nb_pyh=0\n")
+        vues = self.deployer(runner)
+        self.assertIs(True, vues[T(self.QUESTION)])
+        self.assertEqual(1, len(runner.plans))
+        ids = [s.id for s in runner.plans[0].steps]
+        self.assertLess(ids.index("install-os"), ids.index("install"))
+        self.assertTrue(runner.plans[0].config["install_os"])
+
+    def test_tous_presents_non_par_defaut(self):
+        runner = RunnerOutils("b_gcc=1\nb_make=1\nb_pyh=1\n")
+        vues = self.deployer(runner)
+        self.assertIs(False, vues[T(self.QUESTION)])
+        ids = [s.id for s in runner.plans[0].steps]
+        self.assertNotIn("install-os", ids)
+
+    def test_cible_muette_oui_par_defaut(self):
+        vues = self.deployer(RunnerOutils(""))
+        self.assertIs(True, vues[T(self.QUESTION)])
+
+    def test_sans_installation_aucune_question(self):
+        runner = RunnerOutils("b_pyh=0\n")
+        vues = self.deployer(runner, install=False)
+        self.assertNotIn(T(self.QUESTION), vues)
+        ids = [s.id for s in runner.plans[0].steps]
+        self.assertNotIn("install-os", ids)
+
+
 class TestCible(Banc):
     def test_un_hote_ssh_devient_la_cible_de_la_session(self):
         ancien = RunnerFactice()
@@ -843,15 +933,18 @@ class TestCible(Banc):
             runner_mod.SshRunner, "from_params", return_value=distant
         ):
             with self.reponses(prompts=["2"]) as sortie:
-                todo._deploy_local_choose_target()
+                self.assertTrue(todo._deploy_local_choose_target())
         self.assertTrue(distant.opened)
         self.assertTrue(ancien.closed)
         self.assertIs(todo._deploy_local_runner, distant)
-        self.assertIn("ssh:exemple@hote.example.test", sortie.getvalue())
+        self.assertEqual(
+            todo._deploy_local_target, "ssh:exemple@hote.example.test"
+        )
+        self.assertIn(T("A remote host (SSH)"), sortie.getvalue())
 
 
 class TestCibleDepuisSshConfig(Banc):
-    """[3] Choisir la cible : la méthode « Depuis ~/.ssh/config » est le
+    """[3] Changer de cible : la méthode « Depuis ~/.ssh/config » est le
     défaut dès que le fichier déclare un hôte."""
 
     ENTREES = [
@@ -904,10 +997,15 @@ class TestCibleDepuisSshConfig(Banc):
         _todo, params, _texte = self.choisir([], [])
         self.assertEqual(params["SSH_HOST"], "manuel.example.test")
 
-    def test_choix_invalide_garde_la_cible(self):
-        todo, params, _texte = self.choisir(self.ENTREES, ["9"])
+    def test_choix_invalide_redemande_la_cible(self):
+        """Un hôte non donné repose la question de la cible ; l'abandon
+        qui suit garde la cible."""
+        todo, params, texte = self.choisir(
+            self.ENTREES, ["9"], prompts=[click_abort()]
+        )
         self.assertIsNone(params)
         self.assertEqual(todo._deploy_local_target, "local")
+        self.assertEqual(texte.count(T("Which machine to run on?")), 2)
 
 
 class TestVue(Banc):
@@ -1043,7 +1141,6 @@ class TestCoutureAvecLAssistant(Banc):
                 )
             return (retour, cfg)
 
-        todo._dl_assistant_target = mock.Mock(return_value=True)
         with mock.patch.object(textual_setup, "ensure", return_value=True):
             with mock.patch.object(
                 deploy_local_form, "run_deploy_local_form", ecran
@@ -1100,7 +1197,6 @@ class TestCoutureAvecLAssistant(Banc):
         todo = self.todo(RunnerFactice())
         todo.config_file = mock.Mock()
         todo.config_file.get_config_value.return_value = None
-        todo._dl_assistant_target = mock.Mock(return_value=True)
         todo._dl_after_deploy_check = mock.Mock(
             side_effect=AssertionError("aucune vérification")
         )
@@ -1512,7 +1608,6 @@ class TestDeploiementSecurise(BancSecurite):
             ctx["build_plan"](self.config())
         self.sec = securite()
         todo = self.todo(runner)
-        todo._dl_assistant_target = mock.Mock(return_value=True)
         lances = []
         with (
             sondes_factices(),
@@ -1548,8 +1643,9 @@ class BancAssistant(Banc):
     """L'assistant avec l'écran remplacé par une liste de retours.
 
     Chaque retour est un tuple, None, ou une fonction de ctx. Les
-    contextes reçus restent dans `self.ctxs` ; la cible est demandée par
-    `_dl_assistant_target`, remplacé (`cibles` : ses retours successifs).
+    contextes reçus restent dans `self.ctxs`. L'assistant ne demande la
+    cible que sur « Changer de cible », par `_deploy_local_choose_target`,
+    remplacé (`cibles` : ses retours successifs ; vide, tout appel lève).
     `_dl_context` lève : la boucle ne doit jamais redécouvrir.
     """
 
@@ -1571,7 +1667,7 @@ class BancAssistant(Banc):
         retours,
         todo=None,
         record=None,
-        cibles=(True,),
+        cibles=(),
         hote=None,
         prompts=(),
         confirms=(),
@@ -1585,11 +1681,13 @@ class BancAssistant(Banc):
             suite = list(cibles)
 
             def demander():
+                if not suite:
+                    raise AssertionError("cible demandée sans raison")
                 retour = suite.pop(0)
                 return retour() if callable(retour) else retour
 
             cibles = mock.Mock(side_effect=demander)
-        todo._dl_assistant_target = cibles
+        todo._deploy_local_choose_target = cibles
 
         def ecran(ctx, run_app=True):
             self.ctxs.append(ctx)
@@ -1620,19 +1718,16 @@ class BancAssistant(Banc):
 
 
 class TestAssistantCible(BancAssistant):
-    def test_la_cible_se_demande_avant_l_ecran(self):
-        ordre = []
-        cibles = mock.Mock(side_effect=lambda: ordre.append("cible") or True)
-        self.lancer(
-            [lambda ctx: ordre.append("ecran")],
-            cibles=cibles,
-        )
-        self.assertEqual(ordre, ["cible", "ecran"])
-
-    def test_une_cible_abandonnee_n_ouvre_rien(self):
-        self.lancer([], cibles=(False,))
-        self.assertEqual(self.ctxs, [])
-        self.hote.assert_not_called()
+    def test_l_assistant_sonde_la_cible_de_la_session_sans_la_demander(self):
+        """[1] reprend la cible prise à l'entrée du menu : aucune question
+        de cible avant les sondes ni avant l'écran."""
+        runner = RunnerFactice(target="ssh:exemple@hote-demo")
+        todo = self.preparer(runner)
+        self.lancer([None], todo=todo)
+        todo._deploy_local_choose_target.assert_not_called()
+        self.hote.assert_called_once()
+        self.assertEqual(self.ctxs[0]["target"], "ssh:exemple@hote-demo")
+        self.assertNotIn(T("Which machine to run on?"), self.sortie)
 
     def test_reconfigurer_un_workspace_ne_demande_pas_la_cible(self):
         record = workspace_docker()
@@ -1646,13 +1741,31 @@ class TestAssistantCible(BancAssistant):
         todo = self.todo(RunnerFactice(target="ssh:exemple@hote-demo"))
         todo._deploy_local_target = "ssh:exemple@hote-demo"
         with self.reponses(prompts=["1"]) as sortie:
-            self.assertTrue(todo._dl_assistant_target())
+            self.assertEqual(
+                todo._dl_ask_target(), deploy_local_menu.TARGET_OK
+            )
         texte = sortie.getvalue()
         garder = T("Keep the current target: {target}").format(
             target="ssh:exemple@hote-demo"
         )
         self.assertIn("[1] " + garder, texte)
         self.assertEqual(todo._deploy_local_target, "ssh:exemple@hote-demo")
+        # Garder la cible vérifie sa connexion dans le terminal.
+        self.assertTrue(todo._deploy_local_runner.opened)
+
+    def test_sans_cible_ssh_pas_d_option_garder(self):
+        todo = self.todo()
+        with self.reponses(prompts=["1"]) as sortie:
+            self.assertEqual(
+                todo._dl_ask_target(), deploy_local_menu.TARGET_OK
+            )
+        texte = sortie.getvalue()
+        self.assertNotIn(
+            T("Keep the current target: {target}").split("{", 1)[0], texte
+        )
+        self.assertIn("[1] " + T("This machine"), texte)
+        self.assertIn("[2] " + T("A remote host (SSH)"), texte)
+        self.assertNotIn("[3]", texte)
 
     def test_cette_machine_remplace_une_cible_ssh(self):
         distant = RunnerFactice(target="ssh:exemple@hote-demo")
@@ -1660,7 +1773,9 @@ class TestAssistantCible(BancAssistant):
         todo._deploy_local_target = distant.target
         todo._deploy_local_roots = ["/srv/exemple"]
         with self.reponses(prompts=["2"]) as sortie:
-            self.assertTrue(todo._dl_assistant_target())
+            self.assertEqual(
+                todo._dl_ask_target(), deploy_local_menu.TARGET_OK
+            )
         self.assertTrue(distant.closed)
         self.assertEqual(todo._deploy_local_target, "local")
         self.assertEqual(todo._deploy_local_roots, [])
@@ -1723,9 +1838,9 @@ class TestAssistantBoucle(BancAssistant):
             self.lancer(
                 [("retarget", gardees), None],
                 todo=todo,
-                cibles=[True, changer],
+                cibles=[changer],
             )
-        self.assertEqual(todo._dl_assistant_target.call_count, 2)
+        self.assertEqual(todo._deploy_local_choose_target.call_count, 1)
         self.assertEqual(todo._deploy_local_roots, [])
         self.assertEqual(self.ctxs[1]["kept_values"], gardees)
         self.assertEqual(self.ctxs[1]["kept_target"], "local")
@@ -1760,6 +1875,26 @@ class TestAssistantBoucle(BancAssistant):
 
         self.lancer([], hote=hote, prompts=["3"])
         self.assertEqual(self.ctxs, [])
+
+    def test_changer_de_cible_apres_un_echec_pose_la_question(self):
+        """« Changer de cible » après des sondes en échec passe par la
+        question de l'entrée du menu, puis les sondes reprennent."""
+        appels = []
+
+        def hote(runner, **kw):
+            appels.append(kw)
+            if len(appels) == 1:
+                raise ProbeError(
+                    "Cannot read the host facts on {target}: {output}",
+                    target="local",
+                    output="hors service",
+                )
+            return rapport_factice()
+
+        todo = self.lancer([None], hote=hote, prompts=["2"], cibles=[True])
+        self.assertEqual(todo._deploy_local_choose_target.call_count, 1)
+        self.assertEqual(len(appels), 2)
+        self.assertEqual(len(self.ctxs), 1)
 
     def test_le_jeton_quitte_l_environnement_avant_les_faits(self):
         """Les faits d'une cible locale lancent un `sh` qui hériterait de
@@ -2031,6 +2166,33 @@ class TestJetonDesSondes(Banc):
 # --------------------------------------------------------------------------- #
 # Sondes affichées, accès externe
 # --------------------------------------------------------------------------- #
+class TestEnTeteDuPlan(Banc):
+    """L'en-tête d'un plan nomme la cible comme l'en-tête du menu."""
+
+    def afficher(self, runner):
+        todo = self.todo(runner)
+        plan = SimpleNamespace(
+            title="Install the systemd service",
+            display_lines=lambda tr: [],
+            warnings=[],
+        )
+        with self.reponses() as sortie:
+            todo._dl_show_plan(plan)
+        return sortie.getvalue()
+
+    def test_cette_machine(self):
+        texte = self.afficher(RunnerFactice())
+        self.assertIn(
+            f"📋 {T('Install the systemd service')} — {T('this machine')}",
+            texte,
+        )
+        self.assertNotIn("— local", texte)
+
+    def test_hote_ssh(self):
+        texte = self.afficher(RunnerFactice(target="ssh:exemple@hote-demo"))
+        self.assertIn("— ssh:exemple@hote-demo", texte)
+
+
 class TestInspecter(Banc):
     def test_les_sondes_s_affichent_traduites(self):
         runner = RunnerFactice()
@@ -2054,7 +2216,10 @@ class TestInspecter(Banc):
         with sondes_factices(hote), self.reponses() as sortie:
             todo._deploy_local_inspect()
         texte = sortie.getvalue()
-        self.assertIn(T("Probing {target}…").format(target="local"), texte)
+        self.assertIn(
+            T("Probing {target}…").format(target=T("this machine")), texte
+        )
+        self.assertNotIn(T("Probing {target}…").format(target="local"), texte)
         self.assertIn("⏳ " + T("Probing the host…"), texte)
         self.assertIn("🔬 " + T("Host"), texte)
         self.assertIn("🔬 " + T("Security"), texte)
@@ -2293,13 +2458,195 @@ class TestCibleRefusee(Banc):
         with mock.patch.object(
             runner_mod.SshRunner, "from_params", return_value=distant
         ):
-            with self.reponses(prompts=["2"]) as sortie:
-                todo._deploy_local_choose_target()
+            with self.reponses(prompts=["2", click_abort()]) as sortie:
+                self.assertFalse(todo._deploy_local_choose_target())
         self.assertIs(todo._deploy_local_runner, ancien)
         self.assertFalse(ancien.closed)
         self.assertTrue(distant.closed)
         self.assertEqual(todo._deploy_local_target, "local")
         self.assertIn("rc 255", sortie.getvalue())
+
+
+class TestEntreeDuSousMenu(Banc):
+    """La cible se demande en entrant dans le menu, avant ses entrées."""
+
+    ENTREES = [("vm_demo", {"hostname": "192.0.2.10", "user": "exemple"})]
+
+    def entrer(self, todo, prompts, saisies=(), distant=None):
+        """Le menu joué de l'entrée à la sortie ; rend (retour, sortie,
+        fabrique de SshRunner, fill_help_info)."""
+        todo.fill_help_info = mock.Mock(return_value="MENU-DEMO")
+        with (
+            mock.patch.object(
+                runner_mod.SshRunner,
+                "from_params",
+                return_value=distant or RunnerFactice(target="ssh:vm_demo"),
+            ) as fabrique,
+            mock.patch("builtins.input", side_effect=list(saisies)),
+            self.reponses(prompts=prompts) as sortie,
+        ):
+            retour = todo.prompt_execute_deploy_local()
+        return retour, sortie.getvalue(), fabrique, todo.fill_help_info
+
+    def test_un_abandon_revient_sans_afficher_le_menu(self):
+        todo = self.todo()
+        retour, texte, _fabrique, menu = self.entrer(todo, [click_abort()])
+        self.assertFalse(retour)
+        menu.assert_not_called()
+        self.assertIn(T("Which machine to run on?"), texte)
+        self.assertIn(T("Cancelled."), texte)
+        self.assertNotIn(T("Target: {target}").split("{", 1)[0], texte)
+
+    def test_cette_machine_puis_le_menu(self):
+        distant = RunnerFactice(target="ssh:exemple@hote-demo")
+        todo = self.todo(distant)
+        # Cible SSH en cours : « garder » vient en [1], cette machine en [2].
+        retour, texte, _fabrique, menu = self.entrer(todo, ["2", "0"])
+        self.assertFalse(retour)
+        menu.assert_called_once()
+        self.assertTrue(distant.closed)
+        self.assertEqual(todo._deploy_local_target, "local")
+        self.assertLess(
+            texte.index(T("Which machine to run on?")),
+            texte.index(
+                T("Target: {target}").format(target=T("this machine"))
+            ),
+        )
+
+    def test_hote_distant_choisi_dans_ssh_config(self):
+        todo = self.todo()
+        todo._ssh_config_entries = lambda path: list(self.ENTREES)
+        retour, texte, fabrique, menu = self.entrer(
+            todo, ["2", "~/erplibre_demo", "0"], saisies=["", "1"]
+        )
+        self.assertFalse(retour)
+        self.assertEqual(
+            fabrique.call_args[0][0],
+            {
+                "SSH_HOST": "vm_demo",
+                "SSH_USER": "",
+                "SSH_PORT": "",
+                "SSH_KEY": "",
+                "SSH_PATH": "~/erplibre_demo",
+                "SSH_FROM_CONFIG": "1",
+            },
+        )
+        menu.assert_called_once()
+        self.assertIn(
+            T("Target: {target}").format(target="ssh:vm_demo"), texte
+        )
+
+    def test_une_connexion_refusee_repose_la_question(self):
+        todo = self.todo()
+        todo._get_ssh_params = lambda: {"SSH_HOST": "hote-demo"}
+        distant = RunnerFactice(target="ssh:exemple@hote-demo")
+        distant.open = mock.Mock(
+            side_effect=ProbeError(
+                "Cannot open the SSH connection to {target}: {error}",
+                target="ssh:exemple@hote-demo",
+                error="rc 255",
+            )
+        )
+        retour, texte, _fabrique, menu = self.entrer(
+            todo, ["2", "1", "0"], distant=distant
+        )
+        self.assertFalse(retour)
+        self.assertIn("rc 255", texte)
+        self.assertEqual(texte.count(T("Which machine to run on?")), 2)
+        self.assertEqual(todo._deploy_local_target, "local")
+        menu.assert_called_once()
+
+    def test_un_hote_non_donne_repose_la_question(self):
+        todo = self.todo()
+        todo._get_ssh_params = lambda: None
+        retour, texte, fabrique, menu = self.entrer(todo, ["2", "1", "0"])
+        self.assertFalse(retour)
+        fabrique.assert_not_called()
+        self.assertEqual(texte.count(T("Which machine to run on?")), 2)
+        menu.assert_called_once()
+
+    def test_l_entree_3_repose_la_meme_question(self):
+        """[3] et l'entrée du menu passent par `_dl_ask_target` ; une
+        réponse qui n'aboutit pas se repose, le menu reste ouvert."""
+        todo = self.todo()
+        ok, erreur = (
+            deploy_local_menu.TARGET_OK,
+            deploy_local_menu.TARGET_ERROR,
+        )
+        todo._dl_ask_target = mock.Mock(side_effect=[ok, erreur, ok])
+        retour, _texte, _fabrique, menu = self.entrer(todo, ["3", "0"])
+        self.assertFalse(retour)
+        self.assertEqual(todo._dl_ask_target.call_count, 3)
+        menu.assert_called_once()
+
+    def test_changer_de_cible_dans_l_assistant_pose_la_meme_question(self):
+        todo = self.todo()
+        todo._dl_ask_target = mock.Mock(
+            return_value=deploy_local_menu.TARGET_ABORTED
+        )
+        record = workspace_docker()
+        self.assertIs(todo._dl_retarget(record), record)
+        todo._dl_ask_target.assert_called_once_with()
+
+
+class TestGarderUneCibleQuiNeRepondPas(Banc):
+    """Garder la cible SSH après la sortie du menu rouvre sa connexion :
+    un échec ferme l'exécuteur fabriqué, son répertoire de contrôle part
+    avec lui, et la cible reste."""
+
+    PARAMS = {"SSH_HOST": "hote-demo", "SSH_PATH": "~/erplibre_demo"}
+
+    def session_ssh_sans_connexion(self):
+        todo = self.todo()
+        todo._deploy_local_runner = None
+        todo._deploy_local_ssh_params = dict(self.PARAMS)
+        todo._deploy_local_target = "ssh:exemple@hote-demo"
+        return todo
+
+    def test_connexion_refusee(self):
+        todo = self.session_ssh_sans_connexion()
+        fabrique = []
+
+        def fabriquer(params):
+            distant = RunnerFactice(target="ssh:exemple@hote-demo")
+            distant.open = mock.Mock(
+                side_effect=ProbeError(
+                    "Cannot open the SSH connection to {target}: {error}",
+                    target="ssh:exemple@hote-demo",
+                    error="rc 255",
+                )
+            )
+            fabrique.append(distant)
+            return distant
+
+        with mock.patch.object(
+            runner_mod.SshRunner, "from_params", side_effect=fabriquer
+        ):
+            with self.reponses(prompts=["1", "1", click_abort()]) as sortie:
+                self.assertFalse(todo._deploy_local_choose_target())
+        self.assertEqual(len(fabrique), 2)
+        for distant in fabrique:
+            self.assertTrue(distant.closed)
+        self.assertIsNone(todo._deploy_local_runner)
+        self.assertEqual(todo._deploy_local_target, "ssh:exemple@hote-demo")
+        self.assertEqual(todo._deploy_local_ssh_params, self.PARAMS)
+        self.assertIn("rc 255", sortie.getvalue())
+
+    def test_ctrl_c_a_l_invite_du_mot_de_passe(self):
+        todo = self.session_ssh_sans_connexion()
+        distant = RunnerFactice(target="ssh:exemple@hote-demo")
+        distant.open = mock.Mock(side_effect=KeyboardInterrupt)
+        with mock.patch.object(
+            runner_mod.SshRunner, "from_params", return_value=distant
+        ):
+            with self.reponses(prompts=["1"]) as sortie:
+                self.assertEqual(
+                    todo._dl_ask_target(), deploy_local_menu.TARGET_ABORTED
+                )
+        self.assertTrue(distant.closed)
+        self.assertIsNone(todo._deploy_local_runner)
+        self.assertEqual(todo._deploy_local_target, "ssh:exemple@hote-demo")
+        self.assertIn(T("Cancelled."), sortie.getvalue())
 
 
 class TestCibleInterrompue(Banc):

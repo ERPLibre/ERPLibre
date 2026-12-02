@@ -26638,10 +26638,6 @@ TRANSLATIONS = {
         "fr": "🚀 Déploiement automatique (Docker ou git, nginx, SSL)…",
         "en": "🚀 Automatic deployment (Docker or git, nginx, SSL)...",
     },
-    "Local deploy": {
-        "fr": "Déploiement local",
-        "en": "Local deploy",
-    },
     "Workspace": {
         "fr": "Workspace",
         "en": "Workspace",
@@ -26662,89 +26658,89 @@ TRANSLATIONS = {
         "fr": "🌐 Web et SSL",
         "en": "🌐 Web & SSL",
     },
-    "Local deploy - Assistant (all-in-one, plan before running)": {
-        "fr": "🧙 Déploiement local - Assistant (tout en un, plan avant exécution)",
-        "en": "🧙 Local deploy - Assistant (all-in-one, plan before running)",
+    "Deploy - Assistant (all-in-one, plan before running)": {
+        "fr": "🧙 Déploiement - Assistant (tout en un, plan avant exécution)",
+        "en": "🧙 Deploy - Assistant (all-in-one, plan before running)",
     },
-    "Local deploy - View workspaces": {
-        "fr": "🗂️ Déploiement local - Voir les workspaces",
-        "en": "🗂️ Local deploy - View workspaces",
+    "Deploy - View workspaces": {
+        "fr": "🗂️ Déploiement - Voir les workspaces",
+        "en": "🗂️ Deploy - View workspaces",
     },
-    "Local deploy - Choose target (this machine or SSH host)": {
-        "fr": "🎯 Déploiement local - Choisir la cible (cette machine ou hôte SSH)",
-        "en": "🎯 Local deploy - Choose target (this machine or SSH host)",
+    "Deploy - Change target (this machine or SSH host)": {
+        "fr": "🎯 Déploiement - Changer de cible (cette machine ou hôte SSH)",
+        "en": "🎯 Deploy - Change target (this machine or SSH host)",
     },
-    "Local deploy - New workspace with Docker": {
-        "fr": "🐳 Déploiement local - Nouveau workspace avec Docker",
-        "en": "🐳 Local deploy - New workspace with Docker",
+    "Deploy - New workspace with Docker": {
+        "fr": "🐳 Déploiement - Nouveau workspace avec Docker",
+        "en": "🐳 Deploy - New workspace with Docker",
     },
-    "Local deploy - New workspace with git clone": {
-        "fr": "📥 Déploiement local - Nouveau workspace avec git clone",
-        "en": "📥 Local deploy - New workspace with git clone",
+    "Deploy - New workspace with git clone": {
+        "fr": "📥 Déploiement - Nouveau workspace avec git clone",
+        "en": "📥 Deploy - New workspace with git clone",
     },
-    "Local deploy - Docker image (Docker Hub tag history)": {
-        "fr": "🏷️ Déploiement local - Image Docker (historique des tags Docker Hub)",
-        "en": "🏷️ Local deploy - Docker image (Docker Hub tag history)",
+    "Deploy - Docker image (Docker Hub tag history)": {
+        "fr": "🏷️ Déploiement - Image Docker (historique des tags Docker Hub)",
+        "en": "🏷️ Deploy - Docker image (Docker Hub tag history)",
     },
-    "Local deploy - Ports": {
-        "fr": "🔌 Déploiement local - Ports",
-        "en": "🔌 Local deploy - Ports",
+    "Deploy - Ports": {
+        "fr": "🔌 Déploiement - Ports",
+        "en": "🔌 Deploy - Ports",
     },
-    "Local deploy - Workers and queue_job": {
-        "fr": "⚙️ Déploiement local - Workers et queue_job",
-        "en": "⚙️ Local deploy - Workers and queue_job",
+    "Deploy - Workers and queue_job": {
+        "fr": "⚙️ Déploiement - Workers et queue_job",
+        "en": "⚙️ Deploy - Workers and queue_job",
     },
-    "Local deploy - Database filter and database manager": {
-        "fr": "🗄️ Déploiement local - Filtre de bases et gestionnaire de bases",
-        "en": "🗄️ Local deploy - Database filter and database manager",
+    "Deploy - Database filter and database manager": {
+        "fr": "🗄️ Déploiement - Filtre de bases et gestionnaire de bases",
+        "en": "🗄️ Deploy - Database filter and database manager",
     },
-    "Local deploy - nginx vhost": {
-        "fr": "🌐 Déploiement local - Vhost nginx",
-        "en": "🌐 Local deploy - nginx vhost",
+    "Deploy - nginx vhost": {
+        "fr": "🌐 Déploiement - Vhost nginx",
+        "en": "🌐 Deploy - nginx vhost",
     },
-    "Local deploy - SSL certificate": {
-        "fr": "🔒 Déploiement local - Certificat SSL",
-        "en": "🔒 Local deploy - SSL certificate",
+    "Deploy - SSL certificate": {
+        "fr": "🔒 Déploiement - Certificat SSL",
+        "en": "🔒 Deploy - SSL certificate",
     },
-    "Local deploy - Cloudflare API key": {
-        "fr": "🔑 Déploiement local - Clé API Cloudflare",
-        "en": "🔑 Local deploy - Cloudflare API key",
+    "Deploy - Cloudflare API key": {
+        "fr": "🔑 Déploiement - Clé API Cloudflare",
+        "en": "🔑 Deploy - Cloudflare API key",
     },
-    "Local deploy - Cloudflare DNS record": {
-        "fr": "📡 Déploiement local - Enregistrement DNS Cloudflare",
-        "en": "📡 Local deploy - Cloudflare DNS record",
+    "Deploy - Cloudflare DNS record": {
+        "fr": "📡 Déploiement - Enregistrement DNS Cloudflare",
+        "en": "📡 Deploy - Cloudflare DNS record",
     },
-    "Local deploy - Renew certificates": {
-        "fr": "♻️ Déploiement local - Renouveler les certificats",
-        "en": "♻️ Local deploy - Renew certificates",
+    "Deploy - Renew certificates": {
+        "fr": "♻️ Déploiement - Renouveler les certificats",
+        "en": "♻️ Deploy - Renew certificates",
     },
-    "Local deploy - Start": {
-        "fr": "🟢 Déploiement local - Démarrer",
-        "en": "🟢 Local deploy - Start",
+    "Deploy - Start": {
+        "fr": "🟢 Déploiement - Démarrer",
+        "en": "🟢 Deploy - Start",
     },
-    "Local deploy - Stop": {
-        "fr": "🔴 Déploiement local - Arrêter",
-        "en": "🔴 Local deploy - Stop",
+    "Deploy - Stop": {
+        "fr": "🔴 Déploiement - Arrêter",
+        "en": "🔴 Deploy - Stop",
     },
-    "Local deploy - Restart": {
-        "fr": "🔁 Déploiement local - Redémarrer",
-        "en": "🔁 Local deploy - Restart",
+    "Deploy - Restart": {
+        "fr": "🔁 Déploiement - Redémarrer",
+        "en": "🔁 Deploy - Restart",
     },
-    "Local deploy - Status": {
-        "fr": "📊 Déploiement local - Statut",
-        "en": "📊 Local deploy - Status",
+    "Deploy - Status": {
+        "fr": "📊 Déploiement - Statut",
+        "en": "📊 Deploy - Status",
     },
-    "Local deploy - Logs": {
-        "fr": "📜 Déploiement local - Journaux",
-        "en": "📜 Local deploy - Logs",
+    "Deploy - Logs": {
+        "fr": "📜 Déploiement - Journaux",
+        "en": "📜 Deploy - Logs",
     },
-    "Local deploy - Install systemd service (git clone)": {
-        "fr": "🧩 Déploiement local - Installer le service systemd (git clone)",
-        "en": "🧩 Local deploy - Install systemd service (git clone)",
+    "Deploy - Install systemd service (git clone)": {
+        "fr": "🧩 Déploiement - Installer le service systemd (git clone)",
+        "en": "🧩 Deploy - Install systemd service (git clone)",
     },
-    "Local deploy - Reconfigure in the assistant": {
-        "fr": "🛠️ Déploiement local - Reconfigurer dans l'assistant",
-        "en": "🛠️ Local deploy - Reconfigure in the assistant",
+    "Deploy - Reconfigure in the assistant": {
+        "fr": "🛠️ Déploiement - Reconfigurer dans l'assistant",
+        "en": "🛠️ Deploy - Reconfigure in the assistant",
     },
     "JSON of the workspace record": {
         "fr": "JSON de la fiche du workspace",
@@ -26774,17 +26770,13 @@ TRANSLATIONS = {
         "fr": "Cert.",
         "en": "Cert",
     },
-    "Where to deploy?": {
-        "fr": "Où déployer ?",
-        "en": "Where to deploy?",
-    },
     "This machine": {
         "fr": "Cette machine",
         "en": "This machine",
     },
-    "An SSH host": {
-        "fr": "Un hôte SSH",
-        "en": "An SSH host",
+    "A remote host (SSH)": {
+        "fr": "Une machine distante (SSH)",
+        "en": "A remote host (SSH)",
     },
     "Type it again: ": {
         "fr": "Retapez-le : ",
@@ -26889,14 +26881,6 @@ TRANSLATIONS = {
     "Install the missing packages": {
         "fr": "Installer les paquets manquants",
         "en": "Install the missing packages",
-    },
-    "nginx is not installed.": {
-        "fr": "nginx n'est pas installé.",
-        "en": "nginx is not installed.",
-    },
-    "certbot or its {plugin} plugin is missing.": {
-        "fr": "certbot ou son greffon {plugin} manque.",
-        "en": "certbot or its {plugin} plugin is missing.",
     },
     "No certbot renewal timer is active.": {
         "fr": "Aucun minuteur de renouvellement certbot n'est actif.",
@@ -27232,45 +27216,45 @@ TRANSLATIONS = {
     },
     # Déploiement local — sécurité : sous-menus Pare-feu et fail2ban
     # (deploy_local_menu.py).
-    "Local deploy - Firewall": {
-        "fr": "🧱 Déploiement local - Pare-feu",
-        "en": "🧱 Local deploy - Firewall",
+    "Deploy - Firewall": {
+        "fr": "🧱 Déploiement - Pare-feu",
+        "en": "🧱 Deploy - Firewall",
     },
-    "Local deploy - fail2ban": {
-        "fr": "🚨 Déploiement local - fail2ban",
-        "en": "🚨 Local deploy - fail2ban",
+    "Deploy - fail2ban": {
+        "fr": "🚨 Déploiement - fail2ban",
+        "en": "🚨 Deploy - fail2ban",
     },
-    "Local deploy - Firewall - Configure": {
-        "fr": "⚙️ Déploiement local - Pare-feu - Configurer",
-        "en": "⚙️ Local deploy - Firewall - Configure",
+    "Deploy - Firewall - Configure": {
+        "fr": "⚙️ Déploiement - Pare-feu - Configurer",
+        "en": "⚙️ Deploy - Firewall - Configure",
     },
-    "Local deploy - Firewall - Status": {
-        "fr": "📊 Déploiement local - Pare-feu - État",
-        "en": "📊 Local deploy - Firewall - Status",
+    "Deploy - Firewall - Status": {
+        "fr": "📊 Déploiement - Pare-feu - État",
+        "en": "📊 Deploy - Firewall - Status",
     },
-    "Local deploy - Firewall - Remove the ERPLibre rules": {
-        "fr": "🗑️ Déploiement local - Pare-feu - Retirer les règles ERPLibre",
-        "en": "🗑️ Local deploy - Firewall - Remove the ERPLibre rules",
+    "Deploy - Firewall - Remove the ERPLibre rules": {
+        "fr": "🗑️ Déploiement - Pare-feu - Retirer les règles ERPLibre",
+        "en": "🗑️ Deploy - Firewall - Remove the ERPLibre rules",
     },
-    "Local deploy - Firewall - Roll back now": {
-        "fr": "⏪ Déploiement local - Pare-feu - Annuler maintenant",
-        "en": "⏪ Local deploy - Firewall - Roll back now",
+    "Deploy - Firewall - Roll back now": {
+        "fr": "⏪ Déploiement - Pare-feu - Annuler maintenant",
+        "en": "⏪ Deploy - Firewall - Roll back now",
     },
-    "Local deploy - fail2ban - Configure": {
-        "fr": "⚙️ Déploiement local - fail2ban - Configurer",
-        "en": "⚙️ Local deploy - fail2ban - Configure",
+    "Deploy - fail2ban - Configure": {
+        "fr": "⚙️ Déploiement - fail2ban - Configurer",
+        "en": "⚙️ Deploy - fail2ban - Configure",
     },
-    "Local deploy - fail2ban - Status and banned IPs": {
-        "fr": "📊 Déploiement local - fail2ban - État et IP bannies",
-        "en": "📊 Local deploy - fail2ban - Status and banned IPs",
+    "Deploy - fail2ban - Status and banned IPs": {
+        "fr": "📊 Déploiement - fail2ban - État et IP bannies",
+        "en": "📊 Deploy - fail2ban - Status and banned IPs",
     },
-    "Local deploy - fail2ban - Unban an IP": {
-        "fr": "🔓 Déploiement local - fail2ban - Débannir une IP",
-        "en": "🔓 Local deploy - fail2ban - Unban an IP",
+    "Deploy - fail2ban - Unban an IP": {
+        "fr": "🔓 Déploiement - fail2ban - Débannir une IP",
+        "en": "🔓 Deploy - fail2ban - Unban an IP",
     },
-    "Local deploy - fail2ban - Remove the ERPLibre jails": {
-        "fr": "🗑️ Déploiement local - fail2ban - Retirer les prisons ERPLibre",
-        "en": "🗑️ Local deploy - fail2ban - Remove the ERPLibre jails",
+    "Deploy - fail2ban - Remove the ERPLibre jails": {
+        "fr": "🗑️ Déploiement - fail2ban - Retirer les prisons ERPLibre",
+        "en": "🗑️ Deploy - fail2ban - Remove the ERPLibre jails",
     },
     "Firewall of {target}": {
         "fr": "Pare-feu de {target}",
@@ -27406,9 +27390,9 @@ TRANSLATIONS = {
     },
     # Déploiement automatique local — assistant Textual
     # (deploy_local_form.py).
-    "Local deploy - Assistant": {
-        "fr": "Déploiement local - Assistant",
-        "en": "Local deploy - Assistant",
+    "Deploy - Assistant": {
+        "fr": "Déploiement - Assistant",
+        "en": "Deploy - Assistant",
     },
     "Free input…": {
         "fr": "Saisie libre…",
@@ -28125,10 +28109,6 @@ TRANSLATIONS = {
     "Install Odoo {version}": {
         "fr": "Installer Odoo {version}",
         "en": "Install Odoo {version}",
-    },
-    "Install certbot and its {plugins} plugin: {command}": {
-        "fr": "Installer certbot et son greffon {plugins} : {command}",
-        "en": "Install certbot and its {plugins} plugin: {command}",
     },
     "Invalid Cloudflare token": {
         "fr": "Jeton Cloudflare invalide",
@@ -29504,9 +29484,9 @@ TRANSLATIONS = {
         "fr": "sudo n'a pas pu être renouvelé : le garde-fou SSH remettra le pare-feu en état",
         "en": "sudo could not be refreshed: the SSH guard will roll the firewall back",
     },
-    "{path} needs a security fix: run Local deploy - Firewall or fail2ban": {
-        "fr": "{path} a besoin d'une correction de sécurité : lancez Déploiement local - Pare-feu ou fail2ban",
-        "en": "{path} needs a security fix: run Local deploy - Firewall or fail2ban",
+    "{path} needs a security fix: run Deploy - Firewall or fail2ban": {
+        "fr": "{path} a besoin d'une correction de sécurité : lancez Déploiement - Pare-feu ou fail2ban",
+        "en": "{path} needs a security fix: run Deploy - Firewall or fail2ban",
     },
     # Déploiement local — assistant : cible locale ou SSH choisie dans le
     # terminal, sondes, vérification de l'accès externe
@@ -29515,13 +29495,13 @@ TRANSLATIONS = {
         "fr": "Vérifications",
         "en": "Checks",
     },
-    "Local deploy - Inspect host (probes)": {
-        "fr": "🔬 Déploiement local - Inspecter l'hôte (sondes)",
-        "en": "🔬 Local deploy - Inspect host (probes)",
+    "Deploy - Inspect host (probes)": {
+        "fr": "🔬 Déploiement - Inspecter l'hôte (sondes)",
+        "en": "🔬 Deploy - Inspect host (probes)",
     },
-    "Local deploy - Check external access": {
-        "fr": "🌐 Déploiement local - Vérifier l'accès externe",
-        "en": "🌐 Local deploy - Check external access",
+    "Deploy - Check external access": {
+        "fr": "🌐 Déploiement - Vérifier l'accès externe",
+        "en": "🌐 Deploy - Check external access",
     },
     "Search roots reset for {target}": {
         "fr": "Répertoires de recherche réinitialisés pour {target}",
@@ -29531,9 +29511,9 @@ TRANSLATIONS = {
         "fr": "Garder la cible actuelle : {target}",
         "en": "Keep the current target: {target}",
     },
-    "Deployment target": {
-        "fr": "Cible du déploiement",
-        "en": "Deployment target",
+    "Which machine to run on?": {
+        "fr": "Sur quelle machine exécuter ?",
+        "en": "Which machine to run on?",
     },
     "The probes failed": {
         "fr": "Les sondes ont échoué",
@@ -29814,6 +29794,94 @@ TRANSLATIONS = {
     "No KeePass vault configured": {
         "fr": "Aucun coffre KeePass configuré",
         "en": "No KeePass vault configured",
+    },
+    "Enable nginx at boot": {
+        "fr": "Activer nginx au démarrage",
+        "en": "Enable nginx at boot",
+    },
+    "Enable the certbot renewal timer": {
+        "fr": "Activer le minuteur de renouvellement de certbot",
+        "en": "Enable the certbot renewal timer",
+    },
+    "nginx is not installed on the host: enable Install nginx in the Web tab": {
+        "fr": "nginx n'est pas installé sur l'hôte : cochez « Installer nginx » dans l'onglet Web",
+        "en": "nginx is not installed on the host: enable Install nginx in the Web tab",
+    },
+    "{tool} is missing and no known package manager can install it: install it on the host, then re-run probes": {
+        "fr": "{tool} manque et aucun gestionnaire de paquets connu ne peut l'installer : installez-le sur l'hôte, puis relancez les sondes",
+        "en": "{tool} is missing and no known package manager can install it: install it on the host, then re-run probes",
+    },
+    "nginx will be installed by the plan": {
+        "fr": "nginx sera installé par le plan",
+        "en": "nginx will be installed by the plan",
+    },
+    "Install the system build dependencies (make install_os)": {
+        "fr": "Installer les dépendances système de compilation (make install_os)",
+        "en": "Install the system build dependencies (make install_os)",
+    },
+    "Install the system build dependencies (make install_os)?": {
+        "fr": "Installer les dépendances système de compilation (make install_os) ?",
+        "en": "Install the system build dependencies (make install_os)?",
+    },
+    "{tools} will be installed by the plan (make install_os)": {
+        "fr": "{tools} seront installés par le plan (make install_os)",
+        "en": "{tools} will be installed by the plan (make install_os)",
+    },
+    "No prebuilt wheels for {arch}: the install compiles, and needs {tools}: enable Install the system build dependencies in the Git clone tab": {
+        "fr": "Aucun wheel précompilé pour {arch} : l'installation compile et a besoin de {tools} : cochez « Installer les dépendances système de compilation » dans l'onglet Clone git",
+        "en": "No prebuilt wheels for {arch}: the install compiles, and needs {tools}: enable Install the system build dependencies in the Git clone tab",
+    },
+    "The install compiles, and needs {tools}: enable Install the system build dependencies in the Git clone tab": {
+        "fr": "L'installation compile et a besoin de {tools} : cochez « Installer les dépendances système de compilation » dans l'onglet Clone git",
+        "en": "The install compiles, and needs {tools}: enable Install the system build dependencies in the Git clone tab",
+    },
+    "certbot and its {plugin} plugin will be installed by the plan": {
+        "fr": "certbot et son greffon {plugin} seront installés par le plan",
+        "en": "certbot and its {plugin} plugin will be installed by the plan",
+    },
+    "The certbot {plugin} plugin will be installed by the plan": {
+        "fr": "Le greffon certbot {plugin} sera installé par le plan",
+        "en": "The certbot {plugin} plugin will be installed by the plan",
+    },
+    "No active firewall on the host: enable it in the Security tab": {
+        "fr": "Aucun pare-feu actif sur l'hôte : activez-le dans l'onglet Sécurité",
+        "en": "No active firewall on the host: enable it in the Security tab",
+    },
+    "{backend} will be installed and enabled by the plan": {
+        "fr": "{backend} sera installé et activé par le plan",
+        "en": "{backend} will be installed and enabled by the plan",
+    },
+    "{backend} will be enabled by the plan": {
+        "fr": "{backend} sera activé par le plan",
+        "en": "{backend} will be enabled by the plan",
+    },
+    "fail2ban is not running on the host: enable it in the Security tab": {
+        "fr": "fail2ban ne tourne pas sur l'hôte : activez-le dans l'onglet Sécurité",
+        "en": "fail2ban is not running on the host: enable it in the Security tab",
+    },
+    "fail2ban will be installed and enabled by the plan": {
+        "fr": "fail2ban sera installé et activé par le plan",
+        "en": "fail2ban will be installed and enabled by the plan",
+    },
+    "fail2ban will be enabled by the plan": {
+        "fr": "fail2ban sera activé par le plan",
+        "en": "fail2ban will be enabled by the plan",
+    },
+    "Install nginx (missing on the host)": {
+        "fr": "Installer nginx (absent de l'hôte)",
+        "en": "Install nginx (missing on the host)",
+    },
+    "The plan installs nginx with {manager} before writing the vhost": {
+        "fr": "Le plan installe nginx avec {manager} avant d'écrire le vhost",
+        "en": "The plan installs nginx with {manager} before writing the vhost",
+    },
+    "{backend} is not installed: tick the box to install and enable it": {
+        "fr": "{backend} n'est pas installé : cochez la case pour l'installer et l'activer",
+        "en": "{backend} is not installed: tick the box to install and enable it",
+    },
+    "fail2ban is not installed: tick the box to install and enable it": {
+        "fr": "fail2ban n'est pas installé : cochez la case pour l'installer et l'activer",
+        "en": "fail2ban is not installed: tick the box to install and enable it",
     },
     "No active firewall on the host": {
         "fr": "Aucun pare-feu actif sur l'hôte",

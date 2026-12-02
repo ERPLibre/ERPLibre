@@ -51,6 +51,7 @@ from .common import (
     DEFAULT_GIT_URL,
     DEFAULT_ODOO_VERSION,
     REDACTED,
+    DeployLocalError,
     Message,
     MissingDependency,
     Ports,
@@ -84,8 +85,16 @@ ENGINE_ROOT = os.path.dirname(
 )
 ENTRYPOINT_REL = "docker/entrypoint_pip_extra.sh"
 BUILD_SCRIPT_REL = "script/docker/docker_build.sh"
-# Les étapes du plan web qu'un déploiement complet lance avant le workspace.
+# Les étapes du plan web qu'un déploiement complet lance avant le workspace :
+# les installations (préfixes de WEB_INSTALLS, « certbot-install-2 »…),
+# puis les vérifications de WEB_PRECHECKS.
 WEB_PRECHECKS = ("nginx-test-before", "cf-ini-check")
+WEB_INSTALLS = (
+    "nginx-install",
+    "nginx-enable",
+    "certbot-install",
+    "certbot-timer",
+)
 BUILD_ONLY_FLAG = "--build_only"
 
 STEP_KINDS = ("run", "write", "capture", "action", "message")
@@ -610,6 +619,11 @@ class DeployConfig:
     service_name: Optional[str] = None
     service_user: Optional[str] = None
     install: bool = True
+    # `install_os` : avec `install`, l'étape « install-os » (make
+    # install_os) pose les dépendances système de compilation avant
+    # l'installation d'Odoo ; faux par défaut, l'assistant et le menu
+    # le proposent selon la sonde host.build
+    install_os: bool = False
     db_name: Optional[str] = None
     # réglages d'Odoo
     ports: Ports = field(default_factory=lambda: Ports(xmlrpcs=None))
@@ -618,8 +632,10 @@ class DeployConfig:
     dbfilter: Optional[str] = None
     list_db: Optional[bool] = None
     admin_passwd: Optional[Secret] = None
-    # nginx / ssl / dns
+    # nginx / ssl / dns ; `install_nginx` : nginx sondé absent, le plan
+    # l'installe (faux : un avertissement seulement)
     nginx: bool = False
+    install_nginx: bool = True
     domains: List[str] = field(default_factory=list)
     ssl_mode: str = "none"
     cert_email: Optional[str] = None
@@ -1714,12 +1730,26 @@ def _git_prompt_kw(url: str) -> Dict[str, object]:
     return {"env": {"GIT_TERMINAL_PROMPT": "0"}}
 
 
+# La commande de la cible « make install_os »
+# (conf/make.installation.Makefile), lancée par python3 sans make : sur un
+# hôte sans make, c'est elle qui le pose avant « make install_odoo_N ».
+# python3 est déjà exigé par le mode git.
+INSTALL_OS_ARGV = (
+    "python3",
+    "./script/version/update_env_version.py",
+    "--install",
+)
+
+
 def plan_workspace_git(cfg: DeployConfig, facts) -> List[Step]:
     """Les étapes d'un workspace git clone, jusqu'au service démarré.
 
     Avec `cfg.git_branch`, l'étape « git-switch » suit le clone : un
     workspace existant passe sur la branche demandée, et l'installation
-    qui suit le reconstruit pour elle.
+    qui suit le reconstruit pour elle. Avec `cfg.install` et
+    `cfg.install_os`, « install-os » (ce que lance make install_os, sans
+    make) précède « install » : pip compile ce qu'aucun wheel ne fournit
+    pour l'hôte.
     """
     ws = cfg.workspace
     major = odoo_major(cfg.odoo_version)
@@ -1747,6 +1777,23 @@ def plan_workspace_git(cfg: DeployConfig, facts) -> List[Step]:
                 argv=["sh", "-c", SWITCH_SCRIPT, "sh", ws, branch],
                 skip_if=["sh", "-c", SWITCH_DONE_SCRIPT, "sh", ws, branch],
                 **_git_prompt_kw(cfg.git_url),
+            )
+        )
+    if cfg.install and cfg.install_os:
+        # Les scripts de distribution appellent sudo eux-mêmes : l'étape
+        # passe au terminal, où sudo peut demander son mot de passe.
+        # INSTALL_OS_ARGV est ce que lance la cible make install_os, sans
+        # passer par make : make fait partie des outils que l'étape pose.
+        steps.append(
+            Step(
+                id="install-os",
+                description=(
+                    "Install the system build dependencies (make install_os)"
+                ),
+                argv=list(INSTALL_OS_ARGV),
+                cwd=ws,
+                interactive=True,
+                timeout=None,
             )
         )
     if cfg.install:
@@ -1888,8 +1935,8 @@ def plan_deploy(
         # tête : une configuration nginx déjà cassée ou un .ini Cloudflare
         # absent arrête le plan avant qu'Odoo soit déployé, au lieu de le
         # laisser déployé sans vhost ni certificat.
-        early = [s for s in web if s.id in WEB_PRECHECKS]
-        steps = early + steps + [s for s in web if s.id not in WEB_PRECHECKS]
+        early = [s for s in web if _web_early(s)]
+        steps = early + steps + [s for s in web if not _web_early(s)]
         warnings.extend(web_warnings(cfg, facts, nginx_index))
     ruleset = None
     if deferred:
@@ -2919,12 +2966,13 @@ def _issuance_steps(
 
 
 def web_warnings(cfg: DeployConfig, facts, nginx_index=None) -> List[Message]:
-    """Ce que le plan web ne corrige pas lui-même : nginx ou certbot
-    absents, inclusion manquante, nom servi par un autre vhost, minuteur de
-    renouvellement, autorité interne à importer."""
+    """Ce que le plan web ne corrige pas lui-même : nginx absent quand
+    `cfg.install_nginx` est faux, inclusion manquante, nom servi par un
+    autre vhost, minuteur de renouvellement, autorité interne à importer ;
+    puis les notes des installations du plan (EPEL sur RHEL)."""
     warnings: List[Message] = []
     spec = vhost_spec(cfg, facts)
-    if facts is not None and not facts.has("nginx"):
+    if not cfg.install_nginx and certificate.nginx_missing(facts):
         hint = certificate.nginx_install_hint(facts)
         warnings.append(
             Message(
@@ -2946,20 +2994,6 @@ def web_warnings(cfg: DeployConfig, facts, nginx_index=None) -> List[Message]:
             )
         )
     if cfg.ssl_mode in nginx_vhost.CERTBOT_MODES and facts is not None:
-        plugin = (
-            "nginx" if cfg.ssl_mode == "certbot_nginx" else "dns-cloudflare"
-        )
-        hint = certificate.install_hint(facts, plugins=(plugin,))
-        if hint:
-            warnings.append(
-                Message(
-                    "Install certbot and its {plugins} plugin: {command}",
-                    {
-                        "plugins": plugin,
-                        "command": " ; ".join(quote_argv(a) for a in hint),
-                    },
-                )
-            )
         timer = certificate.timer_hint(facts)
         if timer:
             warnings.append(
@@ -2975,7 +3009,98 @@ def web_warnings(cfg: DeployConfig, facts, nginx_index=None) -> List[Message]:
                 {"path": certificate.PUBLIC_CA_CERT},
             )
         )
+    try:
+        _steps, notes = web_install_steps(cfg, facts)
+    except DeployLocalError:
+        notes = []
+    for note in notes:
+        if note not in warnings:
+            warnings.append(note)
     return warnings
+
+
+def _web_early(step: Step) -> bool:
+    """L'étape web passe-t-elle avant le workspace (WEB_INSTALLS,
+    WEB_PRECHECKS) ?"""
+    return step.id in WEB_PRECHECKS or step.id.startswith(WEB_INSTALLS)
+
+
+def web_install_steps(
+    cfg: DeployConfig, facts
+) -> Tuple[List[Step], List[Message]]:
+    """(étapes, notes) des paquets que le plan web installe avant de s'en
+    servir.
+
+    nginx, sondé absent et `cfg.install_nginx` vrai : son paquet, puis son
+    activation au démarrage quand systemd est là (le paquet de Debian
+    l'active, pas ceux de Fedora, Arch ni openSUSE) ; sous pacman, une note
+    dit d'ajouter l'inclusion du répertoire des vhosts. certbot et le greffon
+    du mode SSL (`certificate.SSL_PLUGINS`) manquants : `certbot_install`,
+    puis, quand certbot lui-même manquait, le minuteur de renouvellement
+    de son paquet. Rien de ce qui n'a pas été sondé absent. Lève
+    MissingDependency quand un paquet manque et qu'aucun gestionnaire
+    connu ne peut l'installer.
+    """
+    steps: List[Step] = []
+    notes: List[Message] = []
+    if facts is None or not cfg.nginx:
+        return steps, notes
+    systemd = facts.has("systemctl")
+    if cfg.install_nginx and certificate.nginx_missing(facts):
+        steps += _install_steps(
+            facts, "nginx-install", [certificate.NGINX_PACKAGE], notes
+        )
+        if firewall.package_manager(facts) == "pacman":
+            # Le nginx.conf du paquet d'Arch n'inclut aucun des deux
+            # répertoires où le vhost s'écrit.
+            notes.append(
+                Message(
+                    "nginx.conf includes neither {a} nor {b}: add the"
+                    " include line",
+                    {
+                        "a": nginx_vhost.NGINX_DIR + "/sites-enabled",
+                        "b": nginx_vhost.NGINX_DIR + "/conf.d",
+                    },
+                )
+            )
+        if systemd:
+            steps.append(
+                _sudo_run(
+                    "nginx-enable",
+                    "Enable nginx at boot",
+                    ["systemctl", "enable", "nginx"],
+                    skip_if=["systemctl", "is-enabled", "--quiet", "nginx"],
+                )
+            )
+    plugin = certificate.SSL_PLUGINS.get(cfg.ssl_mode)
+    if plugin is None:
+        return steps, notes
+    missing = certificate.certbot_missing(facts, (plugin,))
+    argvs, packages = certificate.certbot_install(facts, (plugin,))
+    notes.extend(firewall.install_notes(facts, packages))
+    label = " ".join(packages) or "certbot-" + plugin
+    for n, argv in enumerate(argvs, 1):
+        steps.append(
+            Step(
+                id="certbot-install" if n == 1 else "certbot-install-%d" % n,
+                description="Install {packages}",
+                params={"packages": label},
+                argv=argv,
+                needs_sudo=True,
+                timeout=900,
+            )
+        )
+    timer = certificate.renewal_timer(facts)
+    if argvs and "certbot" in missing and timer and systemd:
+        steps.append(
+            _sudo_run(
+                "certbot-timer",
+                "Enable the certbot renewal timer",
+                ["systemctl", "enable", "--now", timer],
+                check=False,
+            )
+        )
+    return steps, notes
 
 
 def plan_web(
@@ -2986,6 +3111,8 @@ def plan_web(
 ) -> List[Step]:
     """nginx, DNS et certificat, dans l'ordre qui les rend possibles.
 
+    0. Les paquets manquants (`web_install_steps`) : nginx, certbot et son
+       greffon, installés avant leur premier usage.
     1. `nginx -t` avant tout : une configuration déjà cassée arrête le plan.
     2. DNS avant l'émission : le défi HTTP-01 a besoin de l'enregistrement.
     3. certbot nginx : tant que le certificat n'existe pas, un vhost du
@@ -2999,7 +3126,8 @@ def plan_web(
     if not cfg.nginx:
         raise ValidationError("A certificate needs the nginx vhost")
     spec = vhost_spec(cfg, facts)
-    steps = [
+    steps, _notes = web_install_steps(cfg, facts)
+    steps += [
         Step(
             id="nginx-test-before",
             description="Test the current nginx configuration",
@@ -3318,7 +3446,7 @@ _UFW_DEFAULTS = "/etc/default/ufw"
 def security_fix_warning(path: str) -> Message:
     """Un autre workspace qu'un déploiement ne corrige pas lui-même."""
     return Message(
-        "{path} needs a security fix: run Local deploy - Firewall or fail2ban",
+        "{path} needs a security fix: run Deploy - Firewall or fail2ban",
         {"path": path},
     )
 

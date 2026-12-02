@@ -268,6 +268,36 @@ class TestParsers(unittest.TestCase):
         )
         self.assertEqual(fini.returncode, 0, fini.stderr)
 
+    def test_facts_script_sees_sbin(self):
+        # nginx vit dans /usr/sbin : le script l'ajoute au PATH d'un
+        # utilisateur ordinaire avant de sonder les commandes.
+        head = common.FACTS_SCRIPT.split("\nt() {", 1)[0]
+        fini = subprocess.run(
+            ["/bin/sh", "-s"],
+            input=head + '\necho "$PATH"\n',
+            capture_output=True,
+            text=True,
+            env={"PATH": "/usr/bin:/bin"},
+        )
+        self.assertEqual(fini.returncode, 0, fini.stderr)
+        dirs = fini.stdout.strip().split(":")
+        for d in ("/usr/sbin", "/sbin", "/usr/local/sbin", "/usr/bin"):
+            self.assertIn(d, dirs)
+        self.assertLess(
+            common.FACTS_SCRIPT.index("PATH="),
+            common.FACTS_SCRIPT.index("for c in docker"),
+        )
+
+    def test_nginx_in_sbin_is_not_missing(self):
+        from script.deploy_local import certificate
+
+        facts = common.parse_facts(
+            "cmd_nginx=1\nnginx_version=1.22.1\nnginx_layout=debian\n"
+            "nginx_include=/etc/nginx/sites-enabled/*\nos_id=debian\n"
+        )
+        self.assertFalse(certificate.nginx_missing(facts))
+        self.assertIsNone(certificate.nginx_install_hint(facts))
+
 
 class TestNames(unittest.TestCase):
     def test_domains(self):
