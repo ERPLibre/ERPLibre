@@ -82,6 +82,19 @@ class TestTheRepair(unittest.TestCase):
         )
         self.assertIn('"web_editor.assets"', report.THEME_SCRIPT)
 
+    def test_a_palette_left_by_an_older_version_is_dropped_first(self):
+        # Une règle « replace » d'un ancien format d'URL, ou d'un autre
+        # bundle, fait répondre 500 à toutes les pages en 17+.
+        script = report.THEME_SCRIPT
+        self.assertIn("_get_related_bundle(", script)
+        self.assertIn("r.path != url_custom or r.bundle != attendu", script)
+        self.assertLess(
+            script.index("perimees.unlink()"),
+            script.index("Assets.make_scss_customization("),
+        )
+        # Le script passe par « % » : il doit rester formatable.
+        self.assertIn("ERPLIBRE_THEME", script % {"data": "{}"})
+
 
 class TestTheMigrationRunsIt(unittest.TestCase):
     def test_every_hop_from_14_runs_the_repair(self):

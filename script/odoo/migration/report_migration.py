@@ -1447,7 +1447,37 @@ site = env["website"].search([], limit=1)
 # web_editor.assets jusqu'à la 18, website.assets depuis la 19.
 modele = "website.assets" if "website.assets" in env else "web_editor.assets"
 Assets = env[modele].with_context(website_id=site.id)
-resultat = {"palette": False, "views": []}
+resultat = {"palette": False, "views": [], "stale": []}
+# Une palette écrite par une version antérieure garde le format d'URL de
+# cette version (`.custom.<bundle>.scss` jusqu'à la 16, `/_custom/` depuis
+# la 17) : sa règle « replace » survit à la montée et, à côté de celle que
+# l'éditeur crée, en fait chercher la cible dans le mauvais bundle — toutes
+# les pages répondent 500. Toute règle sur la palette qui n'a pas l'URL et
+# le bundle que cette version écrirait part, avec son fichier, et
+# l'éditeur la recrée.
+if (
+    data["plan"]
+    and "ir.asset" in env
+    and hasattr(Assets, "_make_custom_asset_url")
+):
+    IrAsset = env["ir.asset"].sudo().with_context(active_test=False)
+    regles = IrAsset.search([("target", "=", data["url"])])
+    actives = regles.filtered("active")
+    actives.write({"active": False})
+    attendu = IrAsset._get_related_bundle(data["url"], "web.assets_frontend")
+    actives.write({"active": True})
+    url_custom = Assets._make_custom_asset_url(
+        data["url"], "web.assets_frontend"
+    )
+    perimees = regles.filtered(
+        lambda r: r.path != url_custom or r.bundle != attendu
+    )
+    if perimees:
+        resultat["stale"] = perimees.mapped("path")
+        env["ir.attachment"].sudo().search(
+            [("url", "in", perimees.mapped("path"))]
+        ).unlink()
+        perimees.unlink()
 if data["plan"]:
     Assets.make_scss_customization(data["url"], data["plan"])
     resultat["palette"] = True
