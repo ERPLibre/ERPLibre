@@ -196,9 +196,17 @@ def reference_for(principal, reference, miroir):
 
 
 def _link_shared(principal, dest):
+    """Lie les SHARED du principal dans dest.
+
+    Les dossiers de private/ sont créés dans le principal s'ils manquent :
+    sans lien, un checkout de travail initialiserait son PROPRE cluster de
+    migration, sur le même port que celui du principal.
+    """
     for relatif in SHARED:
         source = os.path.join(principal, relatif)
         cible = os.path.join(dest, relatif)
+        if relatif.startswith("private"):
+            os.makedirs(source, exist_ok=True)
         if not os.path.exists(source) or os.path.lexists(cible):
             continue
         os.makedirs(os.path.dirname(cible) or dest, exist_ok=True)
