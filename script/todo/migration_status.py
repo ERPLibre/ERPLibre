@@ -26,6 +26,8 @@ import sys
 
 sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
+from script.todo import migration_state  # noqa: E402
+
 try:
     from script.todo.todo_i18n import t
 except Exception:  # pragma: no cover - repli si i18n indisponible
@@ -34,7 +36,7 @@ except Exception:  # pragma: no cover - repli si i18n indisponible
         return key
 
 
-DEFAULT_PATH = ".venv.erplibre/odoo_database_migration_log.json"
+DEFAULT_PATH = migration_state.PROGRESSION
 PATH_MIGRATION_PRIVATE = os.path.join("private", "odoo", "migration")
 STEP_LOG_DIR = "step_log"
 EVENT_FILE = "events.jsonl"
@@ -119,6 +121,8 @@ def read(path=DEFAULT_PATH):
     c'est justement en revenant après une interruption qu'on a besoin de
     ce qui s'est passé avant.
     """
+    if path == DEFAULT_PATH:
+        migration_state.adopt_legacy()
     try:
         with open(path, "r", encoding="utf-8") as handle:
             dct = json.load(handle)
