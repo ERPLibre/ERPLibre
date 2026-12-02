@@ -44,6 +44,8 @@ pyproject.toml
 .erplibre-semver-version
 # State of what this checkout has installed.
 .erplibre-state.json
+# Un checkout de travail (script/git/worktree_checkout.py) : d'où il vient.
+.erplibre-worktree.json
 .erplibre-mise-refus
 .erplibre-version
 .odoo-version

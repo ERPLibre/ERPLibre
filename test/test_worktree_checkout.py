@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+# © 2021-2026 TechnoLibre (http://www.technolibre.ca)
+# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
+
+"""Les checkouts de travail : une migration de plus, un ERPLibre de plus.
+
+Les commandes git et repo passent par un runner factice : ces tests
+vérifient ce qui est demandé et ce qui est écrit sur disque, sans réseau ni
+dépôts. Le vrai parcours (création, Odoo 18, installation de base, retrait)
+se rejoue à la main par script/git/worktree_checkout.py.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+RACINE = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.append(RACINE)
+
+from script.git import worktree_checkout as wt  # noqa: E402
+from script.todo import migration_state, todo_upgrade  # noqa: E402
+
+REGLAGES = {
+    "location": "common",
+    "root": None,
+    "reference": "main",
+    "mirror": "/nulle/part",
+}
+
+
+class Runner:
+    """Note chaque commande ; « git worktree add » crée le dossier."""
+
+    def __init__(self):
+        self.lst = []
+
+    def __call__(self, argv, cwd=None):
+        self.lst.append((list(argv), cwd))
+        if argv[:3] == ["git", "worktree", "add"]:
+            os.makedirs(os.path.join(argv[-2], ".repo"), exist_ok=True)
+        return subprocess.CompletedProcess(argv, 0)
+
+    def avec(self, mot):
+        return [a for a, _cwd in self.lst if mot in a]
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dossier.cleanup)
+        self.principal = os.path.join(self.dossier.name, "erplibre")
+        os.makedirs(os.path.join(self.principal, ".repo", "local_manifests"))
+        with open(
+            os.path.join(
+                self.principal, ".repo", "local_manifests", "erplibre.xml"
+            ),
+            "w",
+        ) as fichier:
+            fichier.write("<manifest/>")
+        os.makedirs(os.path.join(self.principal, ".venv.erplibre"))
+        os.makedirs(os.path.join(self.principal, "private", "odoo"))
+        subprocess.run(
+            ["git", "init", "-q", "-b", "dev", self.principal], check=True
+        )
+        self.reglages = dict(
+            REGLAGES, root=os.path.join(self.dossier.name, "wt")
+        )
+
+    def creer(self, nom="client_a", **kwargs):
+        runner = Runner()
+        chemin = wt.create(
+            nom,
+            principal=self.principal,
+            reglages=self.reglages,
+            runner=runner,
+            **kwargs,
+        )
+        return chemin, runner
+
+
+class TestWhereTheyLive(unittest.TestCase):
+    def test_common_folder_by_default(self):
+        self.assertEqual(
+            wt.path_for("a", "/g/erplibre", dict(REGLAGES, root="/w")),
+            "/w/a",
+        )
+
+    def test_beside_the_main_checkout(self):
+        self.assertEqual(
+            wt.path_for("a", "/g/erplibre", dict(REGLAGES, location="beside")),
+            "/g/erplibre_a",
+        )
+
+    def test_a_name_is_a_plain_word(self):
+        for nom in ("", "../x", "a b", "A", "x/y"):
+            with self.assertRaises(wt.Refused, msg=nom):
+                wt.check_name(nom)
+        wt.check_name("client_a-2")
+
+
+class TestCreate(Base):
+    def test_it_borrows_the_objects_and_starts_with_base_only(self):
+        chemin, runner = self.creer()
+        self.assertEqual(
+            chemin, os.path.join(self.reglages["root"], "client_a")
+        )
+        (init,) = runner.avec("init")
+        self.assertIn(f"--reference={self.principal}", init)
+        self.assertEqual(init[init.index("-g") + 1], "base")
+        self.assertEqual(init[init.index("-b") + 1], "dev")
+        self.assertTrue(runner.avec("sync"))
+
+    def test_the_marker_and_the_shared_links(self):
+        chemin, _ = self.creer(venv="create")
+        marker = wt.read_marker(chemin)
+        self.assertEqual(marker["main"], self.principal)
+        self.assertEqual(marker["venv"], "create")
+        self.assertEqual(marker["groups"], ["base"])
+        self.assertTrue(marker["manifest"])
+        for relatif in (".venv.erplibre", os.path.join("private", "odoo")):
+            self.assertEqual(
+                os.readlink(os.path.join(chemin, relatif)),
+                os.path.join(self.principal, relatif),
+            )
+        # Le cluster n'existe pas dans le principal : pas de lien mort.
+        self.assertFalse(
+            os.path.lexists(os.path.join(chemin, "private", "postgresql"))
+        )
+        # L'état de la migration, lui, reste propre au checkout.
+        self.assertFalse(
+            os.path.islink(os.path.join(chemin, migration_state.STATE_DIR))
+        )
+
+    def test_an_existing_path_is_refused(self):
+        self.creer()
+        with self.assertRaises(wt.Refused):
+            self.creer()
+
+    def test_the_mirror_must_exist_first(self):
+        with self.assertRaises(wt.Refused):
+            self.creer(reference="mirror")
+
+    def test_a_checkout_made_from_a_checkout_borrows_from_the_main(self):
+        chemin, _ = self.creer()
+        self.assertEqual(wt.main_root(chemin), self.principal)
+
+
+class TestAddVersion(Base):
+    def setUp(self):
+        super().setUp()
+        os.makedirs(os.path.join(self.principal, "conf"))
+        with open(
+            os.path.join(self.principal, wt.VERSIONS_FILE), "w"
+        ) as fichier:
+            json.dump(
+                {"odoo18.0_python3.12.16": {"odoo_version": "18.0"}}, fichier
+            )
+        os.makedirs(
+            os.path.join(self.principal, ".venv.odoo18.0_python3.12.16")
+        )
+        with open(os.path.join(self.principal, wt.STATE_FILE), "w") as fichier:
+            json.dump(
+                {
+                    "odoo_versions": {
+                        "18.0": {"installed": True, "python": "3.12.16"}
+                    }
+                },
+                fichier,
+            )
+        self.chemin, _ = self.creer()
+
+    def test_link_mode_syncs_the_group_and_links_the_venv(self):
+        runner = Runner()
+        wt.add_version("18", racine=self.chemin, runner=runner)
+        (init,) = runner.avec("init")
+        self.assertEqual(init[init.index("-g") + 1], "base,odoo18.0")
+        self.assertIn("-m", init)
+        self.assertEqual(
+            os.readlink(
+                os.path.join(self.chemin, ".venv.odoo18.0_python3.12.16")
+            ),
+            os.path.join(self.principal, ".venv.odoo18.0_python3.12.16"),
+        )
+        with open(os.path.join(self.chemin, wt.INSTALLED)) as fichier:
+            self.assertEqual(fichier.read().split(), ["odoo18.0"])
+        with open(os.path.join(self.chemin, wt.STATE_FILE)) as fichier:
+            entree = json.load(fichier)["odoo_versions"]["18.0"]
+        self.assertEqual(entree["python"], "3.12.16")
+        self.assertEqual(
+            wt.read_marker(self.chemin)["groups"], ["base", "odoo18.0"]
+        )
+
+    def test_twice_does_not_repeat_the_group(self):
+        wt.add_version("18", racine=self.chemin, runner=Runner())
+        runner = Runner()
+        wt.add_version("18.0", racine=self.chemin, runner=runner)
+        self.assertFalse(runner.avec("init"))
+        with open(os.path.join(self.chemin, wt.INSTALLED)) as fichier:
+            self.assertEqual(fichier.read().split(), ["odoo18.0"])
+
+    def test_create_mode_installs_locally_without_touching_repos(self):
+        runner = Runner()
+        wt.add_version("18", racine=self.chemin, venv="create", runner=runner)
+        self.assertTrue(runner.avec("./script/install/install_locally.sh"))
+        self.assertFalse(
+            os.path.lexists(
+                os.path.join(self.chemin, ".venv.odoo18.0_python3.12.16")
+            )
+        )
+
+    def test_an_unknown_version_is_refused(self):
+        with self.assertRaises(wt.Refused):
+            wt.add_version("7", racine=self.chemin, runner=Runner())
+
+
+class TestRemove(Base):
+    def test_a_running_migration_keeps_its_checkout(self):
+        chemin, _ = self.creer()
+        tenir = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                "import sys, time; sys.path.insert(0, %r);"
+                "from script.todo.todo_upgrade import migration_lock;"
+                "lock = migration_lock(%r); lock.__enter__();"
+                "print('tenu', flush=True); time.sleep(30)"
+                % (RACINE, os.path.join(chemin, migration_state.LOCK)),
+            ],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            self.assertEqual(tenir.stdout.readline().strip(), "tenu")
+            self.assertTrue(wt.is_busy(chemin))
+            with self.assertRaises(wt.Refused):
+                wt.remove(chemin, runner=Runner())
+        finally:
+            tenir.kill()
+            tenir.wait()
+        self.assertFalse(wt.is_busy(chemin))
+
+    def test_the_links_go_first_and_their_targets_stay(self):
+        chemin, _ = self.creer()
+        runner = Runner()
+        wt.remove(chemin, runner=runner)
+        self.assertFalse(
+            os.path.lexists(os.path.join(chemin, ".venv.erplibre"))
+        )
+        self.assertTrue(
+            os.path.isdir(os.path.join(self.principal, ".venv.erplibre"))
+        )
+        self.assertEqual(
+            runner.lst[-1][0], ["git", "worktree", "remove", "--force", chemin]
+        )
+
+
+class TestTheMigrationUsesThem(unittest.TestCase):
+    def upgrade(self):
+        upgrade = todo_upgrade.TodoUpgrade.__new__(todo_upgrade.TodoUpgrade)
+        upgrade.dct_progression = {}
+        return upgrade
+
+    def test_enter_creates_one_and_runs_the_migration_there(self):
+        upgrade = self.upgrade()
+        with (
+            mock.patch.object(upgrade, "ask", side_effect=["", "", "", ""]),
+            mock.patch.object(wt, "list_worktrees", return_value=[]),
+            mock.patch.object(wt, "create", return_value="/w/m") as create,
+            mock.patch.object(wt, "remove") as remove,
+            mock.patch.object(todo_upgrade.subprocess, "call") as call,
+            mock.patch("builtins.print"),
+        ):
+            self.assertEqual(upgrade.run_in_worktree(), "/w/m")
+        self.assertEqual(create.call_args.kwargs["venv"], "link")
+        call.assert_called_once_with(["./todo.sh", "migration"], cwd="/w/m")
+        remove.assert_not_called()
+
+    def test_a_free_checkout_is_resumed(self):
+        upgrade = self.upgrade()
+        libre = {"name": "a", "path": "/w/a", "busy": False, "versions": []}
+        with (
+            mock.patch.object(upgrade, "ask", side_effect=["1", "y"]),
+            mock.patch.object(wt, "list_worktrees", return_value=[libre]),
+            mock.patch.object(wt, "create") as create,
+            mock.patch.object(wt, "remove") as remove,
+            mock.patch.object(todo_upgrade.subprocess, "call") as call,
+            mock.patch("builtins.print"),
+        ):
+            upgrade.run_in_worktree()
+        create.assert_not_called()
+        call.assert_called_once_with(["./todo.sh", "migration"], cwd="/w/a")
+        remove.assert_called_once_with("/w/a")
+
+    def test_only_the_database_migration_offers_one(self):
+        upgrade = self.upgrade()
+        with (
+            mock.patch.object(
+                todo_upgrade,
+                "migration_lock",
+                side_effect=todo_upgrade.MigrationBusy("1 x"),
+            ),
+            mock.patch.object(
+                todo_upgrade.TodoUpgrade, "run_in_worktree"
+            ) as offre,
+            mock.patch("builtins.print"),
+        ):
+            upgrade.execute_module_upgrade()
+            offre.assert_not_called()
+            upgrade.execute_odoo_upgrade()
+            offre.assert_called_once()
+
+    def test_a_missing_version_is_added_not_installed(self):
+        import inspect
+
+        source = inspect.getsource(
+            todo_upgrade.TodoUpgrade.execute_odoo_upgrade
+        )
+        bloc = source[source.index("if worktree_marker():") :][:400]
+        self.assertIn("worktree_checkout.py", bloc)
+        self.assertIn("add-version", bloc)
+        self.assertIn("make install_odoo_", bloc)
+
+    def test_todo_runs_the_migration_from_the_command_line(self):
+        with open(
+            os.path.join(RACINE, "script", "todo", "todo.py")
+        ) as fichier:
+            source = fichier.read()
+        bloc = source[source.index('if sys.argv[1:2] == ["migration"]:') :][
+            :200
+        ]
+        self.assertIn("todo._update_odoo_migration()", bloc)
+
+
+if __name__ == "__main__":
+    unittest.main()

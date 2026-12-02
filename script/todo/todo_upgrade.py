@@ -26,7 +26,7 @@ from script.todo import (
 from script.todo.version_manager import get_odoo_version
 
 try:
-    from script.todo.todo_couleur import retour
+    from script.todo.todo_couleur import bleu_poudre, retour
     from script.todo.todo_i18n import t
 except Exception:  # pragma: no cover - fallback when i18n is unavailable
 
@@ -35,6 +35,9 @@ except Exception:  # pragma: no cover - fallback when i18n is unavailable
 
     def retour(libelle: str) -> str:
         return f"[0] {libelle}"
+
+    def bleu_poudre(texte: str) -> str:
+        return texte
 
 
 new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -174,6 +177,15 @@ class MigrationRewind(Exception):
     """
 
 
+def worktree_marker(racine="."):
+    """Le marqueur d'un checkout de travail, ou None (worktree_checkout)."""
+    try:
+        with open(os.path.join(racine, ".erplibre-worktree.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
 class MigrationBusy(Exception):
     """Une autre migration tient le verrou du checkout ; args[0] dit qui."""
 
@@ -210,19 +222,27 @@ def migration_lock(path=UPGRADE_LOCK):
         fh.close()
 
 
-def under_migration_lock(methode):
+def under_migration_lock(methode=None, *, offer_worktree=False):
     """Décore une méthode de TodoUpgrade : elle tourne sous migration_lock.
 
     Passe par self.run_locked, qui refuse en le disant quand une autre
-    migration tient le checkout. functools.wraps garde le nom et le source
-    de la méthode, que lisent inspect et les tests.
+    migration tient le checkout ; avec offer_worktree, il propose alors
+    d'en lancer une dans un checkout de travail. S'emploie nu
+    (`@under_migration_lock`) ou paramétré. functools.wraps garde le nom et
+    le source de la méthode, que lisent inspect et les tests.
     """
 
-    @functools.wraps(methode)
-    def enveloppe(self, *args, **kwargs):
-        return self.run_locked(lambda: methode(self, *args, **kwargs))
+    def decorer(fonction):
+        @functools.wraps(fonction)
+        def enveloppe(self, *args, **kwargs):
+            return self.run_locked(
+                lambda: fonction(self, *args, **kwargs),
+                offer_worktree=offer_worktree,
+            )
 
-    return enveloppe
+        return enveloppe
+
+    return decorer(methode) if methode else decorer
 
 
 # Le pilote suffixe le nom choisi : « _neutralize » à l'étape 1, puis
@@ -1526,11 +1546,12 @@ class TodoUpgrade:
                     f"💬 {t('Check the migrated code, press to continue')} (17) : "
                 )
 
-    def run_locked(self, fonction):
+    def run_locked(self, fonction, offer_worktree=False):
         """Exécute fonction sous migration_lock ; Faux si le verrou est pris.
 
         Les exceptions de fonction, MigrationRewind comprise, remontent
-        après la libération du verrou.
+        après la libération du verrou. Verrou pris et offer_worktree : la
+        migration est proposée dans un checkout de travail (run_in_worktree).
         """
         try:
             with migration_lock():
@@ -1543,10 +1564,85 @@ class TodoUpgrade:
             print(
                 f"   {t('One checkout runs one migration at a time: use another checkout to migrate in parallel.')}"
             )
+            if offer_worktree:
+                self.run_in_worktree()
             return False
         return True
 
-    @under_migration_lock
+    def run_in_worktree(self):
+        """Lance la migration dans un checkout de travail, ce terminal-ci.
+
+        Reprend un checkout de travail libre, ou en crée un (le défaut, que
+        prend l'auto-exécution) : script/git/worktree_checkout.py. La
+        migration y tourne par « ./todo.sh migration », avec son propre
+        verrou et sa propre progression. Au retour, propose de retirer le
+        checkout, Non par défaut : il garde de quoi relancer les tests et le
+        rapport. Rend le chemin du checkout, ou None.
+        """
+        from script.git import worktree_checkout as wt
+
+        try:
+            lst_libre = [w for w in wt.list_worktrees() if not w["busy"]]
+        except OSError:
+            lst_libre = []
+        print(f"\n💡 {t('Another migration can run in a working checkout.')}")
+        for numero, wt_libre in enumerate(lst_libre, 1):
+            print(
+                f"  [{numero}] {t('Resume in')} {wt_libre['name']}"
+                f" ({wt_libre['path']})"
+                f" [{', '.join(wt_libre['versions']) or '-'}]"
+            )
+        print(f"  [c] {t('Create a working checkout')} *")
+        print("  " + bleu_poudre("[q] " + t("Quit")))
+        reponse = self.ask(f"💬 {t('Choice (Enter = create)')} : ").strip()
+        if reponse.lower() == "q":
+            return None
+        if reponse.isdigit() and 1 <= int(reponse) <= len(lst_libre):
+            chemin = lst_libre[int(reponse) - 1]["path"]
+        else:
+            defaut = f"migration_{datetime.datetime.now():%Y%m%d_%H%M%S}"
+            nom = (
+                self.ask(
+                    f"💬 {t('Name of the working checkout')} ({defaut}) : "
+                ).strip()
+                or defaut
+            )
+            venv = (
+                self.ask(
+                    f"💬 {t('Odoo venvs: Enter = link those of the main checkout, c = create its own')} : "
+                )
+                .strip()
+                .lower()
+            )
+            try:
+                chemin = wt.create(
+                    nom, venv="create" if venv == "c" else "link"
+                )
+            except wt.Refused as exc:
+                print(f"⛔ {exc.args[0]}")
+                return None
+            except subprocess.CalledProcessError as exc:
+                print(f"❌ {exc}")
+                return None
+        print(f"\n➤ {t('Migration in the working checkout')} {chemin}\n")
+        subprocess.call(["./todo.sh", "migration"], cwd=chemin)
+        reponse = (
+            self.ask(
+                f"💬 {t('Remove the working checkout')} {chemin} ?"
+                f" {t('Its databases stay.')} (y/N) : ",
+                default="n",
+            )
+            .strip()
+            .lower()
+        )
+        if reponse in ("y", "o", "yes", "oui"):
+            try:
+                wt.remove(chemin)
+            except (wt.Refused, subprocess.CalledProcessError) as exc:
+                print(f"⛔ {exc}")
+        return chemin
+
+    @under_migration_lock(offer_worktree=True)
     def execute_odoo_upgrade(self):
         # TODO update dev environment for git project
         # TODO Redeploy new production after upgrade
@@ -1773,7 +1869,16 @@ class TodoUpgrade:
                 )
                 if want_continue.strip().lower() not in ("", "y"):
                     return
-                self.todo_upgrade_execute(f"make install_odoo_{iter_range_version}")
+                # Un checkout de travail synchronise la version et lie
+                # son venv ; l'installation complète referait les deux.
+                if worktree_marker():
+                    cmd_install = (
+                        f"{PYTHON_BIN} ./script/git/worktree_checkout.py"
+                        f" add-version {iter_range_version}"
+                    )
+                else:
+                    cmd_install = f"make install_odoo_{iter_range_version}"
+                self.todo_upgrade_execute(cmd_install)
 
                 if not os.path.isfile(FILENAME_ODOO_VERSION):
                     print(

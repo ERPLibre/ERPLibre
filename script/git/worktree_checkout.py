@@ -1,0 +1,533 @@
+#!/usr/bin/env python3
+# © 2021-2026 TechnoLibre (http://www.technolibre.ca)
+# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
+"""Les checkouts de travail : un ERPLibre de plus, pour une migration de plus.
+
+Un checkout n'a qu'une version d'Odoo active, que chaque palier d'une
+migration rebascule : deux migrations en parallèle demandent deux checkouts.
+Un checkout de travail est :
+
+- un `git worktree` d'ERPLibre, détaché sur le HEAD du checkout principal ;
+- ses dépôts par `repo`, dont les objets git sont EMPRUNTÉS (`--reference`)
+  au checkout principal ou à un miroir dédié : seuls les fichiers extraits
+  occupent le disque, environ 2,3 Go pour Odoo 18 ;
+- les versions d'Odoo synchronisées à la demande (`add-version`) : le groupe
+  `odooNN.0` de repo, OpenUpgrade compris, et son venv ;
+- `.venv.erplibre`, lié à celui du principal, l'état d'une migration vivant
+  dans `private/migration/` (script/todo/migration_state.py) ;
+- `private/odoo` et `private/postgresql` liés au principal : les listes de
+  modules par base, les rapports, et LE cluster PostgreSQL de migration,
+  dont le port est unique sur la machine.
+
+Le fichier MARKER, à la racine du checkout de travail, dit d'où il vient et
+comment il a été fait ; il est ignoré par git.
+
+Sous-commandes : create, add-version, list, remove, mirror. Codes de
+sortie : 0 fait, 1 refusé, 2 échec d'une commande.
+"""
+
+import argparse
+import datetime
+import fcntl
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+sys.path.append(
+    os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
+)
+
+from script.todo import migration_state  # noqa: E402
+
+try:
+    from script.todo.todo_i18n import t
+except Exception:  # pragma: no cover - repli si i18n indisponible
+
+    def t(key: str) -> str:
+        return key
+
+
+MARKER = ".erplibre-worktree.json"
+DEFAULT_ROOT = os.path.join("~", "erplibre_worktree")
+DEFAULT_MIRROR = os.path.join("~", "erplibre_worktree", ".mirror")
+# Les préférences (script/todo/todo_prefs.py) qui règlent l'emplacement.
+PREF_LOCATION = "worktree_location"
+PREF_ROOT = "worktree_root"
+PREF_REFERENCE = "worktree_reference"
+PREF_MIRROR = "worktree_mirror"
+# Ce qui reste commun à tous les checkouts, lié depuis le principal.
+SHARED = (
+    ".venv.erplibre",
+    os.path.join("private", "odoo"),
+    os.path.join("private", "postgresql"),
+)
+DEFAULT_MANIFEST = "./manifest/git_manifest_erplibre.xml"
+INSTALLED = os.path.join(".repo", "installed_odoo_version.txt")
+STATE_FILE = ".erplibre-state.json"
+VERSIONS_FILE = os.path.join("conf", "supported_version_erplibre.json")
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
+
+
+class Refused(Exception):
+    """Une demande que l'outil refuse ; args[0] dit pourquoi."""
+
+
+def read_marker(racine):
+    """Le MARKER de racine, ou None hors d'un checkout de travail."""
+    try:
+        with open(os.path.join(racine, MARKER), encoding="utf-8") as fichier:
+            return json.load(fichier)
+    except (OSError, ValueError):
+        return None
+
+
+def write_marker(racine, marker):
+    with open(os.path.join(racine, MARKER), "w", encoding="utf-8") as fichier:
+        json.dump(marker, fichier, indent=2)
+
+
+def main_root(racine="."):
+    """Le checkout principal : celui que nomme le MARKER, sinon racine.
+
+    Un checkout de travail créé depuis un autre se rattache ainsi au même
+    principal, et ses objets git ne dépendent jamais d'un pair.
+    """
+    racine = os.path.abspath(racine)
+    marker = read_marker(racine)
+    return marker["main"] if marker and marker.get("main") else racine
+
+
+def prefs():
+    """Les préférences d'emplacement, avec leurs défauts."""
+    try:
+        from script.todo import todo_prefs
+
+        lire = todo_prefs.get
+    except Exception:  # pragma: no cover - préférences illisibles
+
+        def lire(_cle, defaut=None):
+            return defaut
+
+    return {
+        "location": lire(PREF_LOCATION, "common") or "common",
+        "root": lire(PREF_ROOT, DEFAULT_ROOT) or DEFAULT_ROOT,
+        "reference": lire(PREF_REFERENCE, "main") or "main",
+        "mirror": lire(PREF_MIRROR, DEFAULT_MIRROR) or DEFAULT_MIRROR,
+    }
+
+
+def path_for(nom, principal, reglages):
+    """Où vit le checkout de travail nom : « common » le range sous la
+    racine commune, « beside » à côté du principal, `<principal>_<nom>`."""
+    if reglages["location"] == "beside":
+        return os.path.join(
+            os.path.dirname(principal),
+            f"{os.path.basename(principal)}_{nom}",
+        )
+    return os.path.join(os.path.expanduser(reglages["root"]), nom)
+
+
+def check_name(nom):
+    if not NAME_RE.match(nom or ""):
+        raise Refused(
+            f"{t('Invalid working checkout name')} '{nom}' :"
+            f" {t('lowercase letters, digits, - and _ only')}"
+        )
+
+
+def repo_argv(principal):
+    """Lance l'outil repo du principal avec le Python de son venv : le
+    lanceur de `.venv.erplibre/bin/repo` porte un interpréteur relatif."""
+    return [
+        os.path.join(principal, ".venv.erplibre", "bin", "python"),
+        os.path.join(principal, ".repo", "repo", "repo"),
+    ]
+
+
+def _run(argv, cwd, runner):
+    print(f"$ {' '.join(argv)}", flush=True)
+    done = runner(argv, cwd=cwd)
+    if done.returncode:
+        raise subprocess.CalledProcessError(done.returncode, argv)
+    return done
+
+
+def _git_out(argv, cwd):
+    """La sortie de argv dans cwd ; « » si cwd manque ou si la commande
+    échoue : l'appelant a sa valeur de repli."""
+    try:
+        done = subprocess.run(argv, cwd=cwd, capture_output=True, text=True)
+    except OSError:
+        return ""
+    return done.stdout.strip() if not done.returncode else ""
+
+
+def manifest_settings(principal):
+    """(branche ou commit, nom du manifeste) du checkout principal."""
+    revision = _git_out(["git", "branch", "--show-current"], principal) or (
+        _git_out(["git", "rev-parse", "HEAD"], principal)
+    )
+    nom = _git_out(
+        [
+            "git",
+            "config",
+            "-f",
+            os.path.join(".repo", "manifests.git", "config"),
+            "repo.syncstate.options.manifestname",
+        ],
+        principal,
+    )
+    return revision, nom or DEFAULT_MANIFEST
+
+
+def reference_for(principal, reference, miroir):
+    """Le dossier dont repo emprunte les objets."""
+    if reference == "mirror":
+        miroir = os.path.expanduser(miroir)
+        if not os.path.isdir(os.path.join(miroir, ".repo")):
+            raise Refused(
+                f"{t('The dedicated mirror does not exist yet:')} {miroir}"
+            )
+        return miroir
+    return principal
+
+
+def _link_shared(principal, dest):
+    for relatif in SHARED:
+        source = os.path.join(principal, relatif)
+        cible = os.path.join(dest, relatif)
+        if not os.path.exists(source) or os.path.lexists(cible):
+            continue
+        os.makedirs(os.path.dirname(cible) or dest, exist_ok=True)
+        os.symlink(source, cible)
+
+
+def create(
+    nom,
+    reference=None,
+    venv="link",
+    principal=None,
+    reglages=None,
+    runner=subprocess.run,
+):
+    """Crée le checkout de travail nom ; rend son chemin.
+
+    Sans version d'Odoo : `add_version` les ajoute une à une, à la demande
+    de la migration. venv vaut « link » ou « create » et s'applique à
+    chaque version ajoutée ensuite.
+    """
+    check_name(nom)
+    principal = main_root(principal or ".")
+    reglages = reglages or prefs()
+    reference = reference or reglages["reference"]
+    dest = path_for(nom, principal, reglages)
+    if os.path.lexists(dest):
+        raise Refused(f"{t('This path already exists:')} {dest}")
+    source_objets = reference_for(principal, reference, reglages["mirror"])
+    revision, manifeste = manifest_settings(principal)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    _run(
+        ["git", "worktree", "add", "--detach", dest, "HEAD"], principal, runner
+    )
+    locaux = os.path.join(principal, ".repo", "local_manifests")
+    if os.path.isdir(locaux):
+        shutil.copytree(locaux, os.path.join(dest, ".repo", "local_manifests"))
+    _link_shared(principal, dest)
+    write_marker(
+        dest,
+        {
+            "main": principal,
+            "name": nom,
+            "reference": source_objets,
+            "venv": venv,
+            "groups": ["base"],
+            "manifest": manifeste,
+            "revision": revision,
+            "created": datetime.datetime.now().isoformat(timespec="seconds"),
+        },
+    )
+    _run(
+        repo_argv(principal)
+        + [
+            "init",
+            "-u",
+            f"file://{principal}",
+            "-b",
+            revision,
+            "-m",
+            manifeste,
+            f"--reference={source_objets}",
+            "-g",
+            "base",
+            f"--repo-url={os.path.join(principal, '.repo', 'repo')}",
+            "--repo-rev="
+            + (
+                _git_out(
+                    ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                    os.path.join(principal, ".repo", "repo"),
+                )
+                or "stable"
+            ),
+            "--no-repo-verify",
+        ],
+        dest,
+        runner,
+    )
+    _run(repo_argv(principal) + ["sync", "-c", "-j8"], dest, runner)
+    return dest
+
+
+def venv_key(version, principal):
+    """La clé de conf/supported_version_erplibre.json pour version
+    (« 18 » ou « 18.0 ») : « odoo18.0_python3.12.16 », ou None."""
+    version = f"{int(float(version))}.0"
+    with open(os.path.join(principal, VERSIONS_FILE)) as fichier:
+        donnees = json.load(fichier)
+    for cle, valeur in donnees.items():
+        if valeur.get("odoo_version") == version:
+            return cle
+    return None
+
+
+def _mark_installed(racine, version, principal):
+    """Inscrit odoo<version> comme installé, comme le fait l'installation :
+    `.repo/installed_odoo_version.txt` et `.erplibre-state.json`, dont
+    l'entrée est copiée du principal."""
+    chemin = os.path.join(racine, INSTALLED)
+    ligne = f"odoo{version}"
+    lignes = []
+    if os.path.isfile(chemin):
+        with open(chemin) as fichier:
+            lignes = fichier.read().split()
+    if ligne not in lignes:
+        with open(chemin, "a") as fichier:
+            fichier.write(ligne + "\n")
+    try:
+        with open(os.path.join(principal, STATE_FILE)) as fichier:
+            entree = json.load(fichier)["odoo_versions"].get(version)
+    except (OSError, ValueError, KeyError):
+        entree = None
+    etat_chemin = os.path.join(racine, STATE_FILE)
+    try:
+        with open(etat_chemin) as fichier:
+            etat = json.load(fichier)
+    except (OSError, ValueError):
+        etat = {"odoo_versions": {}}
+    etat.setdefault("odoo_versions", {})[version] = entree or {
+        "installed": True
+    }
+    with open(etat_chemin, "w") as fichier:
+        json.dump(etat, fichier, indent=4)
+
+
+def add_version(version, racine=".", venv=None, runner=subprocess.run):
+    """Synchronise Odoo version dans le checkout de travail racine.
+
+    Ajoute le groupe `odooNN.0` (le code, ses addons, OpenUpgrade) et
+    resynchronise ; puis le venv : lié à celui du principal, ou créé par
+    l'installation locale (`install_locally.sh`, sans toucher aux dépôts).
+    """
+    racine = os.path.abspath(racine)
+    marker = read_marker(racine)
+    if not marker:
+        raise Refused(f"{t('Not a working checkout:')} {racine}")
+    principal = marker["main"]
+    version = f"{int(float(version))}.0"
+    venv = venv or marker.get("venv", "link")
+    cle = venv_key(version, principal)
+    if not cle:
+        raise Refused(f"{t('Unknown Odoo version:')} {version}")
+    groupe = f"odoo{version}"
+    groupes = list(marker.get("groups") or ["base"])
+    if groupe not in groupes:
+        groupes.append(groupe)
+        _run(
+            # repo ne garde pas le manifeste d'un init à l'autre.
+            repo_argv(principal)
+            + [
+                "init",
+                "-m",
+                marker.get("manifest") or DEFAULT_MANIFEST,
+                "-g",
+                ",".join(groupes),
+            ],
+            racine,
+            runner,
+        )
+        marker["groups"] = groupes
+        write_marker(racine, marker)
+    _run(repo_argv(principal) + ["sync", "-c", "-j8"], racine, runner)
+    nom_venv = f".venv.{cle}"
+    if venv == "link":
+        source = os.path.join(principal, nom_venv)
+        if not os.path.isdir(source):
+            raise Refused(
+                f"{t('The main checkout has no venv for Odoo')} {version} :"
+                f" {source}"
+            )
+        if not os.path.lexists(os.path.join(racine, nom_venv)):
+            os.symlink(source, os.path.join(racine, nom_venv))
+        _mark_installed(racine, version, principal)
+    else:
+        _run(
+            [
+                "./script/version/update_env_version.py",
+                "--erplibre_version",
+                cle,
+            ],
+            racine,
+            runner,
+        )
+        _run(["./script/install/install_locally.sh"], racine, runner)
+    return cle
+
+
+def is_busy(racine):
+    """Vrai quand une migration tient le verrou du checkout racine."""
+    chemin = os.path.join(racine, migration_state.LOCK)
+    if not os.path.isfile(chemin):
+        return False
+    with open(chemin, "a+") as fichier:
+        try:
+            fcntl.flock(fichier.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return True
+    return False
+
+
+def list_worktrees(principal=None):
+    """[{name, path, busy, versions, venv}] des checkouts de travail du
+    principal, d'après `git worktree list` : un dossier effacé à la main
+    n'y figure plus après `git worktree prune`."""
+    principal = main_root(principal or ".")
+    sortie = _git_out(["git", "worktree", "list", "--porcelain"], principal)
+    lst = []
+    for ligne in sortie.splitlines():
+        if not ligne.startswith("worktree "):
+            continue
+        chemin = ligne[len("worktree ") :]
+        marker = read_marker(chemin)
+        if not marker or os.path.abspath(chemin) == principal:
+            continue
+        lst.append(
+            {
+                "name": marker.get("name") or os.path.basename(chemin),
+                "path": chemin,
+                "busy": is_busy(chemin),
+                "versions": [
+                    g[len("odoo") :]
+                    for g in marker.get("groups") or []
+                    if g.startswith("odoo")
+                ],
+                "venv": marker.get("venv", "link"),
+            }
+        )
+    return lst
+
+
+def remove(chemin, principal=None, runner=subprocess.run):
+    """Retire le checkout de travail chemin : ses fichiers, pas ses bases.
+
+    Refuse un checkout dont une migration tient le verrou. Les liens vers le
+    principal partent avec le dossier, sans toucher à leur cible.
+    """
+    chemin = os.path.abspath(chemin)
+    marker = read_marker(chemin)
+    if not marker:
+        raise Refused(f"{t('Not a working checkout:')} {chemin}")
+    if is_busy(chemin):
+        raise Refused(f"{t('A migration is running in')} {chemin}")
+    principal = main_root(principal or marker["main"])
+    # Les liens d'abord : « git worktree remove » ne doit rien suivre.
+    for relatif in SHARED:
+        cible = os.path.join(chemin, relatif)
+        if os.path.islink(cible):
+            os.unlink(cible)
+    for nom in os.listdir(chemin):
+        if nom.startswith(".venv.") and os.path.islink(
+            os.path.join(chemin, nom)
+        ):
+            os.unlink(os.path.join(chemin, nom))
+    _run(["git", "worktree", "remove", "--force", chemin], principal, runner)
+    return chemin
+
+
+def mirror(principal=None, chemin=None, runner=subprocess.run):
+    """Crée ou met à jour le miroir dédié : `repo init --mirror` puis
+    `repo sync`. Il ne fait que des fetch ; aucun checkout n'y travaille."""
+    principal = main_root(principal or ".")
+    chemin = os.path.expanduser(chemin or prefs()["mirror"])
+    revision, manifeste = manifest_settings(principal)
+    os.makedirs(chemin, exist_ok=True)
+    if not os.path.isdir(os.path.join(chemin, ".repo")):
+        locaux = os.path.join(principal, ".repo", "local_manifests")
+        if os.path.isdir(locaux):
+            shutil.copytree(
+                locaux, os.path.join(chemin, ".repo", "local_manifests")
+            )
+        _run(
+            repo_argv(principal)
+            + [
+                "init",
+                "--mirror",
+                "-u",
+                f"file://{principal}",
+                "-b",
+                revision,
+                "-m",
+                manifeste,
+                f"--repo-url={os.path.join(principal, '.repo', 'repo')}",
+                "--no-repo-verify",
+            ],
+            chemin,
+            runner,
+        )
+    _run(repo_argv(principal) + ["sync", "-j8"], chemin, runner)
+    return chemin
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sous = parser.add_subparsers(dest="cmd", required=True)
+    creer = sous.add_parser("create")
+    creer.add_argument("name")
+    creer.add_argument("--reference", choices=("main", "mirror"))
+    creer.add_argument("--venv", choices=("link", "create"), default="link")
+    ajout = sous.add_parser("add-version")
+    ajout.add_argument("version")
+    ajout.add_argument("--venv", choices=("link", "create"))
+    sous.add_parser("list")
+    retrait = sous.add_parser("remove")
+    retrait.add_argument("path")
+    sous.add_parser("mirror")
+    args = parser.parse_args(argv)
+    try:
+        if args.cmd == "create":
+            print(create(args.name, args.reference, args.venv))
+        elif args.cmd == "add-version":
+            add_version(args.version, venv=args.venv)
+        elif args.cmd == "list":
+            for wt in list_worktrees():
+                etat = "🔒" if wt["busy"] else "  "
+                print(
+                    f"{etat} {wt['name']:<20} {wt['path']}"
+                    f"  [{', '.join(wt['versions']) or '-'}] venv={wt['venv']}"
+                )
+        elif args.cmd == "remove":
+            remove(args.path)
+        elif args.cmd == "mirror":
+            print(mirror())
+    except Refused as exc:
+        print(f"⛔ {exc.args[0]}")
+        return 1
+    except subprocess.CalledProcessError as exc:
+        print(f"❌ {exc}")
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
