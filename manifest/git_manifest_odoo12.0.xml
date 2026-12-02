@@ -977,7 +977,7 @@
         revision="ERPLibre/12.0"
         freeze-revision="095e0aaff17206804ad76589b22ebb1cdb068b76"
         clone-depth="20"
-        groups="odoo"
+        groups="odoo,odoo12.0"
     />
     <project
         name="odoo_addons.git"
