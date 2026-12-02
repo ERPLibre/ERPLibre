@@ -129,6 +129,32 @@ class TestTheRankItself(unittest.TestCase):
             7,
         )
 
+    def test_the_erplibre_default_caps_it(self):
+        # 19.0 au catalogue, 18.0 par défaut d'ERPLibre : une base en 12.0
+        # vise 18.0 ([6]), 19.0 reste au choix.
+        lst = ["13.0", "14.0", "15.0", "16.0", "17.0", "18.0", "19.0"]
+        self.assertEqual(
+            default_target_index(lst, "12.0", lambda v: True, plafond=18), 6
+        )
+
+    def test_a_database_at_the_default_goes_beyond(self):
+        self.assertEqual(
+            default_target_index(["19.0"], "18.0", lambda v: True, plafond=18),
+            1,
+        )
+
+    def test_the_default_comes_from_the_version_catalogue(self):
+        from script.todo.todo_upgrade import erplibre_default_version
+
+        chemin = os.path.join(
+            os.path.dirname(__file__),
+            "..",
+            "conf",
+            "supported_version_erplibre.json",
+        )
+        self.assertIsInstance(erplibre_default_version(chemin), int)
+        self.assertIsNone(erplibre_default_version("/nulle/part.json"))
+
     def test_an_unsorted_list_points_at_the_highest(self):
         self.assertEqual(self.rank(["18.0", "16.0", "17.0"]), 1)
 
