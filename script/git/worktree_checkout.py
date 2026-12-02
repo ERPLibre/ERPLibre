@@ -431,7 +431,10 @@ def add_version(version, racine=".", venv=None, runner=subprocess.run):
     # Les seuls projets du groupe : un sync complet refetcherait sur le
     # réseau chaque version déjà présente, à chaque version ajoutée.
     lst_chemin = _git_out(
-        repo_argv(principal) + ["list", "-g", groupe, "-p"], racine
+        # -a : sans lui, repo ne nomme que les projets déjà extraits, et
+        # une version neuve n'en a aucun.
+        repo_argv(principal) + ["list", "-a", "-g", groupe, "-p"],
+        racine,
     ).split()
     _sync(principal, racine, lst_chemin, runner)
     # Dossier d'addons locaux de la version, cité par config.conf
@@ -441,6 +444,9 @@ def add_version(version, racine=".", venv=None, runner=subprocess.run):
         os.path.join(racine, f"odoo{version}", "addons", "addons"),
         exist_ok=True,
     )
+    coeur = os.path.join(racine, f"odoo{version}", "odoo")
+    if not os.path.isdir(coeur):
+        raise Refused(f"{t('Odoo itself was not synced:')} {coeur}")
     nom_venv = f".venv.{cle}"
     if venv == "link":
         source = os.path.join(principal, nom_venv)
