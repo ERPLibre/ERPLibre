@@ -18115,6 +18115,27 @@ TRANSLATIONS = {
         "fr": "(b = revenir à une étape précédente)",
         "en": "(b = go back to a previous step)",
     },
+    # Verrou de migration du checkout
+    "These databases already exist and the migration will drop and recreate them": {
+        "fr": "Ces bases existent déjà et la migration va les supprimer puis les recréer",
+        "en": "These databases already exist and the migration will drop and recreate them",
+    },
+    "Enter = overwrite them, or type another database name": {
+        "fr": "Entrée = les écraser, ou tapez un autre nom de base",
+        "en": "Enter = overwrite them, or type another database name",
+    },
+    "Another migration is already running in this checkout": {
+        "fr": "Une autre migration est déjà en cours dans ce checkout",
+        "en": "Another migration is already running in this checkout",
+    },
+    "process and start": {
+        "fr": "processus et début",
+        "en": "process and start",
+    },
+    "One checkout runs one migration at a time: use another checkout to migrate in parallel.": {
+        "fr": "Un checkout fait une migration à la fois : utilisez un autre checkout pour migrer en parallèle.",
+        "en": "One checkout runs one migration at a time: use another checkout to migrate in parallel.",
+    },
     "Neutralize the database? Enter = yes, n = no": {
         "fr": "Neutraliser la base ? Entrée = oui, n = non",
         "en": "Neutralize the database? Enter = yes, n = no",
