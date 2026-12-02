@@ -59,6 +59,42 @@ class TestTheDoomedPagesAreFound(unittest.TestCase):
         self.assertIn("d.module || '.' || d.name = g.key", sql)
 
 
+class TestAQualifiedIdIsStillAModuleView(unittest.TestCase):
+    """`<template id="website.contactus">` déclare la même vue que
+    `id="contactus"` : la lire comme absente détache la page de site, et la
+    mise à jour crée alors une seconde page « -1 » à l'URL voisine."""
+
+    def ecrire(self, dossier, ident):
+        os.makedirs(os.path.join(dossier, "website", "data"))
+        with open(
+            os.path.join(dossier, "website", "data", "d.xml"), "w"
+        ) as fichier:
+            fichier.write(
+                f'<odoo><template id="{ident}" name="x"><div/></template>'
+                "</odoo>"
+            )
+        return os.path.join(dossier, "website")
+
+    def test_both_spellings_are_found(self):
+        import tempfile
+
+        for ident in ("contactus", "website.contactus"):
+            with tempfile.TemporaryDirectory() as dossier:
+                module = self.ecrire(dossier, ident)
+                self.assertEqual(
+                    check.declared_view_shape(module, "contactus"),
+                    ("primary", False),
+                    ident,
+                )
+
+    def test_another_module_prefix_is_not_this_view(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as dossier:
+            module = self.ecrire(dossier, "autre.contactus")
+            self.assertIsNone(check.declared_view_shape(module, "contactus"))
+
+
 class TestTheDetachKeepsThePage(unittest.TestCase):
     def setUp(self):
         self.sql = []
