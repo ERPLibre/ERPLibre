@@ -367,7 +367,16 @@ def add_version(version, racine=".", venv=None, runner=subprocess.run):
         )
         marker["groups"] = groupes
         write_marker(racine, marker)
-    _run(repo_argv(principal) + ["sync", "-c", "-j8"], racine, runner)
+    # Les seuls projets du groupe : un sync complet refetcherait sur le
+    # réseau chaque version déjà présente, à chaque version ajoutée.
+    lst_chemin = _git_out(
+        repo_argv(principal) + ["list", "-g", groupe, "-p"], racine
+    ).split()
+    _run(
+        repo_argv(principal) + ["sync", "-c", "-j8"] + lst_chemin,
+        racine,
+        runner,
+    )
     nom_venv = f".venv.{cle}"
     if venv == "link":
         source = os.path.join(principal, nom_venv)
